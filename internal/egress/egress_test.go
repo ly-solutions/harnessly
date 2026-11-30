@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/json"
 	"encoding/pem"
 	"io"
 	"math/big"
@@ -211,9 +212,20 @@ func TestKeepTakesTheHubsPolicyAndKeepsItForARestart(t *testing.T) {
 	}))
 	dir := t.TempDir()
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	defer hub.Close()
 	Keep(ctx, hub.URL, dir, Policy{NoProxy: []string{"localhost"}}, func(string, error) {})
+	// Current can change before the cache write finishes. Wait for the complete persisted policy before restarting.
 	deadline := time.Now().Add(5 * time.Second)
-	for !Current().IsInternal("crm.example.corp") && time.Now().Before(deadline) {
+	for {
+		raw, err := os.ReadFile(filepath.Join(dir, CacheFile))
+		var kept Wire
+		if err == nil && json.Unmarshal(raw, &kept) == nil && kept.Proxy == "http://proxy.example.corp:3128" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("network policy was not cached: %v", err)
+		}
 		time.Sleep(20 * time.Millisecond)
 	}
 	if p := Current(); !p.IsInternal("crm.example.corp") || p.Proxy == nil || len(p.NoProxy) != 1 {
