@@ -2,7 +2,7 @@
 // the queue and the composer. Every action goes through a command and ends in the UI (spec §12): the control is busy
 // at once, the draft goes only once the machine has the message, a refusal says why.
 import { continueMoveWithAgent } from '@/next/bindings/machine-move';
-import { moveCodes, moveLine, moveStopped } from '@/next/features/settings/machine-move';
+import { moveSummary, moveLine, moveStopped } from '@/next/features/settings/machine-move';
 import { retryMove, useMachineMove } from '@/next/stores/machine-move';
 import {
   clearQuotes,
@@ -297,7 +297,12 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
     return {
       kind: 'move',
       line: moveLine(move, machineName) ?? '',
-      codes: moveCodes(move),
+      codes: moveSummary(move),
+      files: move.failures.map((f) => ({
+        id: f.kind + '/' + f.object,
+        label: f.name || f.object,
+        code: f.code,
+      })),
       onRetry: async () => {
         if (!(await retryMove(machine))) throw new Error('the machine did not take the retry');
       },

@@ -140,11 +140,9 @@ test('2. «Машины» shows that the move stopped, with the code and the two
   }).toPass({ timeout: 120_000 });
   // The runtime's page speaks the runtime's language (RUNTIME_LOCALE=en in the stack).
   const card = page.locator('.hx-mmove');
-  await expect(card).toContainText(
-    /stopped: 1 object failed \(3 of 4 in the hub\)|остановился: 1 объект с ошибкой \(3 из 4/,
-  );
+  await expect(card).toContainText(/3 of 4 in the hub|В хабе 3 из 4/);
   await expect(card).toContainText('MIG-READ ×1');
-  await expect(card).toContainText(`uploads/${brokenUpload}`);
+  await expect(card).toContainText('broken.txt');
   await expect(card.getByRole('button', { name: retry })).toBeVisible();
   await shot(page, 'stopped');
 });

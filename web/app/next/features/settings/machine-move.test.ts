@@ -6,6 +6,7 @@ import {
   moveDone,
   moveLine,
   moveStopped,
+  moveSummary,
   readMove,
 } from '@/next/features/settings/machine-move';
 
@@ -54,8 +55,12 @@ describe('the move of a machine’s data into the hub (HRN-883)', () => {
   it('says how far it is, that it stopped, and nothing once it is over', () => {
     const m = readMove(stopped)!;
     expect(moveStopped(m)).toBe(true);
-    expect(moveLine(m, 'vm-1')).toContain('vm-1');
+    expect(moveLine(m, 'vm-1')).toContain('412 of 420');
     expect(moveCodes(m)).toBe('MIG-READ ×2, MIG-HASH ×1');
+    expect(
+      moveSummary(readMove({ ...stopped, failures: [{ ...stopped.failures[1], name: 'example.png' }] })!),
+    ).toContain('example.png');
+    expect(moveLine({ ...m, skipped: 2 }, 'vm-1')).toContain('412 of 420');
     const moving = { ...m, failed: 0, failures: [], pending: 8 };
     expect(moveStopped(moving)).toBe(false);
     expect(moveLine(moving, 'vm-1')).toContain('412');

@@ -1924,6 +1924,16 @@
 .hx-check__seen {
   overflow-wrap: anywhere;
 }
+.hx-check__author,
+.hx-check__author label {
+  display: grid;
+  gap: 0.4em;
+  min-width: 0;
+}
+.hx-check__author input {
+  max-width: 100%;
+  min-width: 0;
+}
 .hx-check__cmd {
   display: block;
   margin-top: 6px;
