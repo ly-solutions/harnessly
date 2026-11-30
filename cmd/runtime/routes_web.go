@@ -157,6 +157,10 @@ func (c *webConfig) handler() http.HandlerFunc {
 			http.Redirect(w, r, c.base+"/", http.StatusFound)
 			return
 		}
+		if r.URL.Path == c.base+webstatic.DeviceFramePath {
+			webstatic.ServeDeviceFrame(w, r)
+			return
+		}
 		name := strings.TrimPrefix(path.Clean(strings.TrimPrefix(r.URL.Path, c.base)), "/")
 		if name != "" && name != "index.html" {
 			if c.serveStatic(w, r, name) {

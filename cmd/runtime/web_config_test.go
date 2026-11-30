@@ -45,7 +45,7 @@ func TestPageConfigFromEnv(t *testing.T) {
 	if c.TrackerIssueURL == nil || *c.TrackerIssueURL != "https://tracker.example.com/issue/{key}" || c.TaskKeyPattern != "(ABC|DEF)-[0-9]{1,6}" {
 		t.Fatalf("tracker %v %q", c.TrackerIssueURL, c.TaskKeyPattern)
 	}
-	if !c.Features["efficiency"] || !c.Features["vault"] || c.Features["next-ui"] || c.Features["chats"] || c.Features["design"] || c.Features["languages"] || len(c.Features) != 5 {
+	if !c.Features["efficiency"] || !c.Features["vault"] || c.Features["next-ui"] || c.Features["chats"] || c.Features["design"] || c.Features["languages"] || c.Features["unified-connections"] || len(c.Features) != 6 {
 		t.Fatalf("features %v", c.Features)
 	}
 	if c.People["ada"] != "Ada" || len(c.GitlabHosts) != 2 || c.SpeedPosthogHost != nil {
@@ -62,6 +62,17 @@ func TestPageConfigFromEnv(t *testing.T) {
 	// No hub: the key is there and null, as the page reads it.
 	if v, ok := back["hubUrl"]; !ok || v != nil || c.HubURL != nil {
 		t.Fatalf("hubUrl without a hub: %v %v", v, ok)
+	}
+}
+
+func TestPageConfigUnifiedConnections(t *testing.T) {
+	t.Setenv("RUNTIME_WEB_FEATURES", "")
+	if pageConfigFromEnv().Features["unified-connections"] {
+		t.Fatal("unified connections must be off by default")
+	}
+	t.Setenv("RUNTIME_WEB_FEATURES", "unified-connections")
+	if !pageConfigFromEnv().Features["unified-connections"] {
+		t.Fatal("the runtime opt-in must reach the web app")
 	}
 }
 

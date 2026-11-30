@@ -11,7 +11,7 @@ func TestWithFramesAddsOnlyTheNamedOrigins(t *testing.T) {
 		t.Errorf("no origins: %q", got)
 	}
 	got := withFrames(csp, []string{"https://views.example.com"})
-	if !strings.HasSuffix(got, "; frame-src https://views.example.com") || !strings.Contains(got, "frame-ancestors 'none'") {
+	if !strings.HasSuffix(got, "; frame-src 'self' https://views.example.com") || !strings.Contains(got, "frame-ancestors 'none'") {
 		t.Errorf("one origin: %q", got)
 	}
 }
