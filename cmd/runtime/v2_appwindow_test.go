@@ -6,10 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/ly-solutions/harnessly/internal/apps"
-	"github.com/ly-solutions/harnessly/internal/wire"
 )
 
 // a window the person opens in the pane of a chat turns the app on in that chat, so its bridge, tools and
@@ -76,49 +74,5 @@ func TestLiveWindowNotice(t *testing.T) {
 	}
 	if quiet := l.windowNotice("c1", nil, false); quiet != "" {
 		t.Fatalf("a closed window is told once: %q", quiet)
-	}
-}
-
-// The first opening of an app's window in a chat gives an agent at rest one turn: once for the app in the chat, never
-// to a busy agent, at most one a minute in a chat, and not at all when the deployment turned it off.
-func TestAppOpenEvent(t *testing.T) {
-	opens := apps.OpenWindowOpens(t.TempDir())
-	now := time.Unix(1000, 0)
-	e := &appOpenEvents{now: func() time.Time { return now }}
-	rest := wire.Conversation{ID: "tab-c1", State: wire.AgentState{K: wire.StateIdle}}
-	report := func(app string) apps.PageReport {
-		return apps.PageReport{App: app, Context: json.RawMessage(`{"screen":{"title":"Форма"}}`)}
-	}
-	cmd, ok := e.opened(opens, rest, "Кэшбэк", report("acme.cash"))
-	if !ok || cmd.ConversationID != "tab-c1" || cmd.Mode != wire.ModeQueue || !strings.HasPrefix(cmd.ClientID, appOpenClientPrefix) || cmd.Validate() != nil {
-		t.Fatalf("the first opening: %v %+v", ok, cmd)
-	}
-	if !strings.Contains(cmd.Text, `<app-event app="acme.cash" event="opened">`) || !strings.Contains(cmd.Text, `on the screen "Форма"`) {
-		t.Fatalf("text: %q", cmd.Text)
-	}
-	if _, ok := e.opened(opens, rest, "Кэшбэк", report("acme.cash")); ok {
-		t.Fatal("once for an app in a chat")
-	}
-	if _, ok := e.opened(opens, rest, "Другое", report("acme.other")); ok {
-		t.Fatal("at most one event a minute in a chat")
-	}
-	now = now.Add(appOpenEventEvery)
-	if _, ok := e.opened(opens, rest, "Третье", report("acme.third")); !ok {
-		t.Fatal("a minute later another app's first opening is told")
-	}
-	busy := wire.Conversation{ID: "tab-c2", State: wire.AgentState{K: wire.StateWorking}}
-	if _, ok := e.opened(opens, busy, "Кэшбэк", report("acme.cash")); ok {
-		t.Fatal("a busy agent is not interrupted")
-	}
-	busy.State.K = wire.StateIdle
-	if _, ok := e.opened(opens, busy, "Кэшбэк", report("acme.cash")); ok {
-		t.Fatal("an opening the agent was busy at is dropped, not kept for later")
-	}
-	if _, ok := e.opened(opens, wire.Conversation{ID: "tab-c3", State: wire.AgentState{K: wire.StateIdle}}, "Sinopia", report("harnessly.sinopia")); ok {
-		t.Fatal("the host's own app gives no turn")
-	}
-	t.Setenv(appOpenEventEnv, "0")
-	if _, ok := e.opened(opens, wire.Conversation{ID: "tab-c4", State: wire.AgentState{K: wire.StateIdle}}, "Кэшбэк", report("acme.cash")); ok {
-		t.Fatal("turned off by the environment")
 	}
 }

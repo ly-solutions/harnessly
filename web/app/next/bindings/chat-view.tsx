@@ -27,6 +27,7 @@ import { useCentralFeed } from '@/next/bindings/use-central';
 import ChatDock, { type IDockExtra } from '@/next/bindings/chat-dock';
 import { uploadSrc } from '@/next/commands/uploads';
 import { AttachmentSrc } from '@/next/ui/attachment-thumb';
+import { useRecoverFinishedTurn } from '@/next/bindings/use-recover-finished-turn';
 import { useFeedItems, withOrigin } from '@/next/bindings/feed-items';
 import { useChatHandoff } from '@/next/bindings/chat-handoff';
 import { useChatMove } from '@/next/bindings/chat-move';
@@ -166,6 +167,7 @@ const ChatView = ({
   const connection = useConnection(machine);
   const machineView = useMachine(machine);
   const record = useConversation(conv);
+  useRecoverFinishedTurn(machine, conv, connection?.k === 'live', record?.lastTurn);
   const handoff = useChatHandoff(machine, conv, record);
   const move = useChatMove(machine, conv);
   const hasOlderTurns = (feed?.beforeTurnId ?? null) !== null;

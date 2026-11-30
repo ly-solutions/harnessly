@@ -168,9 +168,9 @@ const useMachineChecks = (machine: MachineId) => {
   }, [machine]);
   const checks = [...(read?.machine === machine ? read.value : []), ...browser];
   // Pessimistic: the row goes when the machine says the check passes now.
-  const fix = async (id: string) => {
+  const fix = async (id: string, author?: { name: string; email: string }) => {
     setFixing(id);
-    const next = await fixMachineCheck(machine, id);
+    const next = await fixMachineCheck(machine, id, author);
     setFixing(null);
     if (!next) {
       toast(t('next.settings.checks.fixFailed'), { tone: 'error' });
@@ -372,7 +372,8 @@ export const GeneralPage = ({ machine, name, pending, changes }: IGeneralPagePro
             checks={machineChecks.checks}
             fixing={machineChecks.fixing}
             onCopy={machineChecks.copy}
-            onFix={(id) => void machineChecks.fix(id)}
+            key={machine}
+            onFix={machineChecks.fix}
           />
           <BaseSkipped
             items={baseSkipped.items}

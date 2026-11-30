@@ -55,6 +55,7 @@ export interface Sink {
   channelError(machine: MachineId, ch: Channel, code: FrameErrorCode): void;
   /** Where a channel stopped before: a cached chat resumes from it. */
   resumeOf(machine: MachineId, ch: Channel): { cursor: Cursor | null; lastEntryId: EntryId | null };
+  forgetResume(machine: MachineId, ch: Channel): void;
   noteCursor(machine: MachineId, ch: Channel, cursor: Cursor): void;
   connection(machine: MachineId, c: Connection): void;
 }
@@ -256,6 +257,7 @@ export class RealtimeClient {
   resnapshot(ch: Channel): void {
     const sub = this.subs.get(ch);
     if (!sub || (this.conn.k !== 'live' && this.conn.k !== 'stale')) return;
+    this.o.sink.forgetResume(this.machine, ch);
     sub.cursor = null;
     sub.resyncing = false;
     this.sendSub(ch);
@@ -436,10 +438,7 @@ export class RealtimeClient {
     const n = (sub.unreadable ?? 0) + 1;
     if (n > UNREADABLE_FRAMES_PER_CHANNEL) return false;
     sub.unreadable = n;
-    // No cursor: the events until the snapshot are dropped, and the sub goes without afterSeq, so no replay of the frame.
-    sub.cursor = null;
-    sub.resyncing = false;
-    this.sendSub(ch);
+    this.resnapshot(ch);
     return true;
   }
 

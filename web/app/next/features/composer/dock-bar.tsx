@@ -152,6 +152,18 @@ const DockBar = ({ notice }: { notice: DockNotice | null }) => {
       </button>
       {actions.length > 0 && (
         <span className="hx-dockbar__acts">
+          {value.kind === 'move' && !!value.files?.length && (
+            <details>
+              <summary>{t('next.move.details')}</summary>
+              <ul>
+                {value.files.map((f) => (
+                  <li key={f.id}>
+                    {f.label} ({f.code})
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
           {actions.map((item) => (
             <button
               key={item.key}

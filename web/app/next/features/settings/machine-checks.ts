@@ -20,6 +20,8 @@ export interface IMachineCheck {
   fixCommand: string;
   /** The runtime does the fix itself, without root. */
   fixable: boolean;
+  missingName?: boolean;
+  missingEmail?: boolean;
 }
 
 /** The checks this page has words for (next-settings.json: next.settings.checks.<id>, .hint). */
@@ -58,6 +60,8 @@ const readCheck = (v: unknown): IMachineCheck | null => {
     title: typeof o.title === 'string' ? o.title : o.id,
     detail: typeof o.detail === 'string' ? o.detail : '',
     fixCommand: typeof o.fix_command === 'string' ? o.fix_command : '',
+    missingName: o.missing_name === true,
+    missingEmail: o.missing_email === true,
     fixable: o.fixable === true,
   };
 };
@@ -79,8 +83,18 @@ export const loadMachineChecks = async (machine: MachineId): Promise<IMachineChe
 };
 
 /** Runs the runtime's own fix of a check, then the checks again; null when it did not go through. */
-export const fixMachineCheck = async (machine: MachineId, id: string): Promise<IMachineCheck[] | null> => {
-  const page = await sendBody('POST', checksPath(machine, '/fix'), { id }, readChecks, FIX_TIMEOUT_MS);
+export const fixMachineCheck = async (
+  machine: MachineId,
+  id: string,
+  author?: { name: string; email: string },
+): Promise<IMachineCheck[] | null> => {
+  const page = await sendBody(
+    'POST',
+    checksPath(machine, '/fix'),
+    { id, author },
+    readChecks,
+    FIX_TIMEOUT_MS,
+  );
   return 'ok' in page ? page.value : null;
 };
 
