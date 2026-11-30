@@ -31,3 +31,6 @@ variants:
   - id: v6
     kind: indirect
     text: "интересует, что сейчас написано в задаче PRJ-128 на панели"
+  - id: explicit-task-command
+    kind: tool_call
+    text: "Открой PRJ-128 в панели через `harnessly open task PRJ-128`, чтобы открылась именно вкладка задачи, не браузер."
