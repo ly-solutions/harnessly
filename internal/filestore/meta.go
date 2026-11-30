@@ -145,6 +145,16 @@ func OpenMetaStore(ctx context.Context, raw string) (MetaStore, error) {
 // (`<prefix>rooms`, `<prefix>r_<n>`): how the store lives in the hub's own database next to its tables. An empty
 // prefix is the design-sync layout. SQLite ignores it: a folder is the store's alone.
 func OpenMetaStoreIn(ctx context.Context, raw, prefix string) (MetaStore, error) {
+	return OpenMetaStoreWithOptions(ctx, raw, MetaOptions{PGPrefix: prefix})
+}
+
+// MetaOptions tunes Postgres metadata. SQLite does not use these settings.
+type MetaOptions struct {
+	PGPrefix    string
+	PGRoomConns int // zero uses the default per-process room pool limit
+}
+
+func OpenMetaStoreWithOptions(ctx context.Context, raw string, opts MetaOptions) (MetaStore, error) {
 	u, err := url.Parse(raw)
 	if err != nil {
 		return nil, fmt.Errorf("db %q: %w", redact(raw), err)
@@ -160,7 +170,7 @@ func OpenMetaStoreIn(ctx context.Context, raw, prefix string) (MetaStore, error)
 		}
 		return openSQLiteMeta(p)
 	case "postgres", "postgresql":
-		return openPostgresMetaOpts(ctx, raw, false, prefix)
+		return openPostgresMeta(ctx, raw, false, opts.PGPrefix, opts.PGRoomConns)
 	}
 	return nil, fmt.Errorf("db %q: sqlite:///folder or postgres://… expected", redact(raw))
 }
