@@ -45,7 +45,7 @@ func (m *Mover) statusLocked() hubproto.MigrationStatus {
 			}
 			if len(st.Failures) < hubproto.MigrationFailuresMax {
 				st.Failures = append(st.Failures, hubproto.MigrationObject{Kind: r.Kind, Object: r.Object, Sha256: r.Sha256,
-					Size: r.Size, State: r.State, Code: r.Code, Error: r.Error, Attempts: r.Attempts, ChangedAt: ms(r.At)})
+					Size: r.Size, Name: r.Name, State: r.State, Code: r.Code, Error: r.Error, Attempts: r.Attempts, ChangedAt: ms(r.At)})
 			}
 		default:
 			st.Pending++

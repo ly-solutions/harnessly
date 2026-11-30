@@ -421,6 +421,7 @@ Markers (here and in the organization's series) carry what the chart draws:
 | `POST …/signals/{id}/snooze` | the addressee or above | `{ until }` (≤ 30 days) | `{ signal: Signal }`; journal `signal.snooze` |
 | `DELETE …/signals/{id}/snooze` | the addressee or above | | `{ signal: Signal }` back in the list; journal `signal.unsnooze` |
 | `GET …/spend?scope=&by=team\|person\|model\|account\|tenant&period=` | money | | `SpendResponse` — each row with its limit and forecast; sums of rows equal the total |
+| `GET …/spend/daily?scope=&period=&split=team\|model` | money | | `DailySpend` — the hourly rollup summed per day of the organization's time zone and split by team (default) or model, at API prices: `days`, `lines[{key, values}]`, and `cmpTotalUsd` when `cmpFrom`/`cmpTo` are asked |
 | `GET …/subscriptions?scope=` | money | | `SubscriptionsResponse` — each subscription's fee split between people, its windows |
 | `GET …/limit-windows?scope=&from=&to=` | money | | `LimitWindowsResponse` — the history of the windows of the subscriptions the scope reaches ([below](#limit-windows-hrn-786)) |
 | `GET …/kpis?scope=&from=&to=&cmpFrom=&cmpTo=&series=team` | view | | `KpisResponse` — all fifteen with the comparison; `series=team` adds them per team («Команды рядом») |
@@ -521,7 +522,8 @@ As built (machines):
   minutes), `people` from those sessions of the last 30 days, `access` from the new `machine_access` table (migration
   `0010_machines.sql`; empty means the whole tenant). `opensRuntime` is false when the machine's last policy refused
   runtime sessions (a machine the hub only watches): the page hides «Открыть» and `…/open` answers 409 `observe_only`
- .
+ . `awaitsOwner` (`{ heldBy: PersonRef | null }`) is set while the owner has not accepted the keys the
+  machine holds ([Whose keys](machine.md#whose-keys)), else null.
 - Problems: `disabled` (alone, when the machine is switched off), `offline` (seen once, no link now), `idle_week` (no
   chat for 7 days; not for a machine that never connected), `agent_old` (below `HUB_MIN_AGENT_VERSION`), `disk_low`
   (the last preflight reported less than 10% or 5 GiB free), `login_expired` (an installed agent reports

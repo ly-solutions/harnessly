@@ -2,7 +2,13 @@
 // answers to. The shapes are the gateway's (its access types). A gateway that does not know the route
 // yet answers nothing usable: `fetchView` says null and the caller keeps the older dialog. Every change waits for the
 // gateway and answers with the resource's fresh view.
-import { AccessError, send, type ILogEntry, type TTtlValue } from '@/next/features/designly/access/api';
+import {
+  AccessError,
+  send,
+  type ILogEntry,
+  type TCan,
+  type TTtlValue,
+} from '@/next/features/designly/access/api';
 import { t } from '@/next/i18n';
 
 export type TShareRole = 'view' | 'comment' | 'edit';
@@ -59,6 +65,8 @@ export interface IResourceView {
   role: 'owner' | TShareRole | null;
   until: string | null;
   canManage: boolean;
+  /** The hub's table for this person (absent from an older hub): read it through mayDo. */
+  can?: TCan;
   /** Runs the access fully: the team's access, «may share», those who may. */
   manager: boolean;
   /** The home team's lead or its organization's admin. */
@@ -71,7 +79,18 @@ export interface IResourceView {
   /** Links without sign-in, for those who run the access; absent from a gateway before stage «г». */
   links?: IAccessLink[];
   staticGuestSnapshots?: boolean;
+  /** «Общий доступ»: anyone with the address opens it without an account; absent from an older gateway. */
+  general?: IGeneralAccess;
   myRequest: { id: string; level: 'comment' | 'edit'; status: 'open' | 'allowed' | 'denied' } | null;
+}
+
+export type TGeneralLevel = 'none' | 'view' | 'comment';
+
+export interface IGeneralAccess {
+  level: TGeneralLevel;
+  /** The address anyone opens; null while it is off or the hub cannot give it again. */
+  url: string | null;
+  opens?: number;
 }
 
 export interface IDirectory {
@@ -123,6 +142,10 @@ export const putGrant = (ref: IResourceRef, type: IGrant['type'], subject: strin
 
 export const removeGrant = (ref: IResourceRef, type: IGrant['type'], subject: string) =>
   fresh(send('DELETE', `${at(ref)}/grants/${type}/${encodeURIComponent(subject)}`));
+
+/** «Общий доступ»: none restricts it again, view or comment opens it to anyone at its one address. */
+export const putGeneral = (ref: IResourceRef, level: TGeneralLevel) =>
+  fresh(send('PUT', `${at(ref)}/general`, { level }));
 
 export const putEditorsCanShare = (ref: IResourceRef, value: boolean) =>
   fresh(send('PUT', `${at(ref)}/settings`, { editorsCanShare: value }));

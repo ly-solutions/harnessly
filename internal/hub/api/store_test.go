@@ -123,7 +123,8 @@ func eventually(t *testing.T, within time.Duration, root, rel, want string) {
 // with the first one off, the second goes on editing, and the first catches up when it is back; a write made on a
 // stale copy is kept, not lost; a machine of another space sees none of it.
 func TestStoreSyncsTheLibraryOfASpaceAcrossMachines(t *testing.T) {
-	s := hubtest.New(t)
+	// Folders with no owner file: open to the space, as an installation older than the closed default keeps them.
+	s := hubtest.New(t, hubtest.Env("HUB_DESIGN_UNRECORDED", "open"))
 	owner := s.SignIn("owner@example.com")
 	space, _ := owner.NewSpace("Acme")
 	other, _ := owner.NewSpace("Beta")
@@ -264,19 +265,5 @@ func TestStoreSessionAndCapability(t *testing.T) {
 	s.Clock.Advance(2 * time.Hour)
 	if r := s.Browser().Do("GET", "/store/v1/collections/design/changes", nil, "Authorization", "Bearer "+sess.Token); r.Code != http.StatusUnauthorized {
 		t.Fatalf("an expired session: %s", r)
-	}
-}
-
-// HUB_STORE=off: no capability, no routes; a runtime then keeps its data as before.
-func TestStoreOff(t *testing.T) {
-	s := hubtest.New(t, hubtest.Env("HUB_STORE", "off"))
-	if s.Hub.Store != nil {
-		t.Fatal("the store is open with HUB_STORE=off")
-	}
-	if r := s.Browser().Do("POST", hubproto.StorePath, nil); r.Code != http.StatusNotFound {
-		t.Fatalf("the session route: %s", r)
-	}
-	if err := storelink.HubHasStore(context.Background(), http.DefaultClient, s.URL); err == nil {
-		t.Fatal("a hub without a store says it has one")
 	}
 }

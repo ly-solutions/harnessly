@@ -1,6 +1,7 @@
 package filestore
 
 import (
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -33,6 +34,9 @@ var (
 type Access struct {
 	Member string
 	Room   string
+	// Holder, when set, is the caller's identity no other caller shares (a member's name may be shared by two): the
+	// contents it has sent and its uploads are kept under it (proofs.go).
+	Holder string
 	// Sees, when set, is which paths of the room the caller may read: the others are left out of its changes and
 	// answer 404 (a machine gets only the design projects its people have a role in). Nil: the whole room.
 	Sees func(path string) bool
@@ -40,10 +44,30 @@ type Access struct {
 	Writes func(path string) bool
 	// Scope names what Sees lets through and changes whenever that does, so the caller knows to read the room again.
 	Scope string
+	// Nudge, when set, gives a channel closed when what the caller may see could have changed (a role given or taken,
+	// on this replica or another); Rescope then names the scope as it is now. A held changes request that hears it and
+	// finds another scope answers at once, so a machine gets a project within a round trip of the grant (GitHub #193).
+	Nudge   func() <-chan struct{}
+	Rescope func(ctx context.Context) string
 	// Committed, when set, hears every revision the caller's commit made, before the answer goes back.
 	Committed func(ctx context.Context, e Entry)
 	// Admits, when set, judges a commit whole (its path and size) after Writes; an error refuses it with 403.
 	Admits func(req CommitRequest) error
+	// Leases, when set, is what the caller may do with the lease on a key. Nil: everything in a room the caller reads
+	// and writes whole, nothing in one whose paths are filtered (a key is not a path, so no path rule speaks for it).
+	Leases func(key string) LeaseRight
+}
+
+// LeaseRight is what a caller may do with the lease on one key: see it listed, take, renew or release it as its own,
+// force another's off.
+type LeaseRight struct{ See, Take, Force bool }
+
+func (a Access) lease(key string) LeaseRight {
+	if a.Leases != nil {
+		return a.Leases(key)
+	}
+	all := a.Sees == nil && a.Writes == nil
+	return LeaseRight{See: all, Take: all, Force: all}
 }
 
 func (a Access) sees(p string) bool { return a.Sees == nil || a.Sees(p) }
@@ -234,6 +258,9 @@ func (s *Server) room(h func(http.ResponseWriter, *http.Request, caller)) http.H
 			http.Error(w, "the store takes no requests", http.StatusUnauthorized)
 			return
 		}
+		if acceptsGzip(r) {
+			w.Header().Set("Accept-Encoding", "gzip")
+		}
 		acc, err := s.authorize(r, coll)
 		switch {
 		case errors.Is(err, ErrUnauthorized):
@@ -271,7 +298,11 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func (s *Server) headBlob(w http.ResponseWriter, r *http.Request, c caller) {
-	ok, err := c.store.HasBlob(r.Context(), r.PathValue("sha"))
+	sha := r.PathValue("sha")
+	ok, err := c.store.HasBlob(r.Context(), sha)
+	if err == nil && ok {
+		ok, err = c.holds(r.Context(), sha)
+	}
 	switch {
 	case err != nil:
 		slog.Error("head blob", "err", err)
@@ -292,6 +323,9 @@ func (s *Server) missingBlobs(w http.ResponseWriter, r *http.Request, c caller) 
 		return
 	}
 	missing, err := c.store.MissingBlobs(r.Context(), req.Shas)
+	if err == nil {
+		missing, err = c.andNotHeld(r.Context(), req.Shas, missing)
+	}
 	switch {
 	case errors.Is(err, ErrBadRequest):
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -305,6 +339,16 @@ func (s *Server) missingBlobs(w http.ResponseWriter, r *http.Request, c caller) 
 
 func (s *Server) getBlob(w http.ResponseWriter, r *http.Request, c caller) {
 	sha := r.PathValue("sha")
+	held, err := c.holds(r.Context(), sha)
+	if err != nil {
+		slog.Error("get blob", "err", err)
+		http.Error(w, "cannot read", http.StatusInternalServerError)
+		return
+	}
+	if !held {
+		http.NotFound(w, r)
+		return
+	}
 	f, err := c.store.OpenBlob(r.Context(), sha)
 	if errors.Is(err, os.ErrNotExist) {
 		http.NotFound(w, r)
@@ -319,12 +363,28 @@ func (s *Server) getBlob(w http.ResponseWriter, r *http.Request, c caller) {
 	w.Header().Set("Content-Type", "application/octet-stream")
 	// A hash names the same bytes forever.
 	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
-	w.Header().Set("ETag", `"`+sha+`"`)
-	_, _ = io.Copy(w, f)
+	sendBlob(w, r, sha, f)
 }
 
 func (s *Server) putBlob(w http.ResponseWriter, r *http.Request, c caller) {
-	err := c.store.PutBlob(r.Context(), r.PathValue("sha"), http.MaxBytesReader(w, r.Body, MaxFileSize+1024))
+	body, err := blobBody(w, r, MaxFileSize+1024)
+	if err != nil {
+		http.Error(w, "not a gzip body", http.StatusBadRequest)
+		return
+	}
+	sha := r.PathValue("sha")
+	sent := newChecked(body)
+	err = c.store.PutBlob(r.Context(), sha, sent)
+	if err == nil {
+		err = sent.is(sha)
+	}
+	if err == nil {
+		err = c.prove(r.Context(), sha)
+	}
+	if errors.Is(err, gzip.ErrChecksum) || errors.Is(err, gzip.ErrHeader) {
+		http.Error(w, "not a gzip body", http.StatusBadRequest)
+		return
+	}
 	if errors.Is(err, ErrBadRequest) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -355,6 +415,19 @@ func (s *Server) commit(w http.ResponseWriter, r *http.Request, c caller) {
 	if c.acc.Admits != nil {
 		if err := c.acc.Admits(req); err != nil {
 			http.Error(w, err.Error(), http.StatusForbidden)
+			return
+		}
+	}
+	// Contents the caller may not have are, to it, contents the room does not hold: it sends them (428).
+	if !req.Deleted && ValidSha(req.Sha) {
+		held, err := c.holds(r.Context(), req.Sha)
+		if err != nil {
+			slog.Error("commit", "path", req.Path, "err", err)
+			http.Error(w, "cannot commit", http.StatusInternalServerError)
+			return
+		}
+		if !held {
+			http.Error(w, ErrNoBlob.Error(), http.StatusPreconditionRequired)
 			return
 		}
 	}
@@ -395,8 +468,17 @@ func (s *Server) changes(w http.ResponseWriter, r *http.Request, c caller) {
 	}
 	deadline := time.NewTimer(wait)
 	defer deadline.Stop()
+	nudge := c.acc.nudge()
 	for {
 		wake := c.store.Wake()
+		if closed(nudge) {
+			if scope, moved := c.acc.rescoped(r.Context()); moved {
+				// The cursor stays: the new scope makes the caller read the room again, which brings what it may now see.
+				writeJSON(w, http.StatusOK, Changes{Rev: since, Scope: scope})
+				return
+			}
+			nudge = c.acc.nudge()
+		}
 		out, err := c.store.Changes(r.Context(), since, 2000)
 		if err != nil {
 			slog.Error("changes", "err", err)
@@ -411,6 +493,7 @@ func (s *Server) changes(w http.ResponseWriter, r *http.Request, c caller) {
 		}
 		select {
 		case <-wake:
+		case <-nudge:
 		case <-deadline.C:
 			writeJSON(w, http.StatusOK, c.acc.filter(out))
 			return
@@ -418,6 +501,36 @@ func (s *Server) changes(w http.ResponseWriter, r *http.Request, c caller) {
 			return
 		}
 	}
+}
+
+func closed(ch <-chan struct{}) bool {
+	if ch == nil {
+		return false
+	}
+	select {
+	case <-ch:
+		return true
+	default:
+		return false
+	}
+}
+
+// nudge is the channel that tells a held request the caller's scope may have changed; nil (never ready) without one.
+// The first one an Access gives is the one it held when it was built, so a grant made in between is not missed.
+func (a Access) nudge() <-chan struct{} {
+	if a.Nudge == nil {
+		return nil
+	}
+	return a.Nudge()
+}
+
+// rescoped is the caller's scope now and whether it is no longer the one its request started with.
+func (a Access) rescoped(ctx context.Context) (string, bool) {
+	if a.Rescope == nil || a.Nudge == nil {
+		return a.Scope, false
+	}
+	now := a.Rescope(ctx)
+	return now, now != a.Scope
 }
 
 // filter leaves out of changes what the caller does not see; the cursor still moves past it.
@@ -530,7 +643,6 @@ func (s *Server) snapshot(w http.ResponseWriter, r *http.Request, c caller) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// leases lists the live leases of the room.
 // keys lists the room key as wrapped for each member of a profile room (design-sync's machines): a machine of
 // the person that still has a design-sync identity opens the one wrapped for it and keeps the key in the hub's safe.
 // Each is sealed to its member's age identity, so the list gives nothing to anyone else.
@@ -561,6 +673,7 @@ func (s *Server) keys(w http.ResponseWriter, r *http.Request, c caller) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+// leases lists the live leases of the room that the caller may see.
 func (s *Server) leases(w http.ResponseWriter, r *http.Request, c caller) {
 	ls, err := c.store.meta.Leases(r.Context(), time.Now().UnixMilli())
 	if err != nil {
@@ -568,7 +681,16 @@ func (s *Server) leases(w http.ResponseWriter, r *http.Request, c caller) {
 		http.Error(w, "cannot read leases", http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, http.StatusOK, Leases{Leases: ls})
+	seen := ls[:0:0]
+	for _, l := range ls {
+		if c.acc.lease(l.Key).See {
+			seen = append(seen, l)
+		}
+	}
+	if seen == nil {
+		seen = []Lease{}
+	}
+	writeJSON(w, http.StatusOK, Leases{Leases: seen})
 }
 
 // leaseTake gives the caller's chat the lease on a key, or answers 409 with the live holder. The machine is the one
@@ -577,6 +699,10 @@ func (s *Server) leaseTake(w http.ResponseWriter, r *http.Request, c caller) {
 	var req LeaseRequest
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<14)).Decode(&req); err != nil || req.Key == "" || req.Chat == "" || len(req.Key) > 512 {
 		http.Error(w, "bad json: key and chat are required", http.StatusBadRequest)
+		return
+	}
+	if !c.acc.lease(req.Key).Take {
+		http.Error(w, "this caller may not take the lease on "+req.Key, http.StatusForbidden)
 		return
 	}
 	l, held, err := c.store.meta.LeaseTake(r.Context(), req, c.member, time.Now().UnixMilli())
@@ -596,6 +722,10 @@ func (s *Server) leaseRelease(w http.ResponseWriter, r *http.Request, c caller) 
 	var req LeaseRelease
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<14)).Decode(&req); err != nil || req.Key == "" {
 		http.Error(w, "bad json: key is required", http.StatusBadRequest)
+		return
+	}
+	if right := c.acc.lease(req.Key); req.Force && !right.Force || !req.Force && !right.Take {
+		http.Error(w, "this caller may not release the lease on "+req.Key, http.StatusForbidden)
 		return
 	}
 	dropped, err := c.store.meta.LeaseDrop(r.Context(), req, c.member, time.Now().UnixMilli())

@@ -75,6 +75,8 @@ const TAKEN: ReadonlySet<string> = new Set(['typing', 'in-input', 'accepted']);
 const sameList = <T>(a: readonly T[] | null, b: readonly T[] | null): boolean =>
   a === b || (!!a && !!b && a.length === b.length && a.every((x, i) => x === b[i]));
 
+const isAppOpenEvent = (id: string | null) => !!id && /^app-event-[0-9a-f]{16}$/.test(id);
+
 /**
  * Messages on their way and not in the queue strip: the feed shows them where they will land, at the end, until a
  * turn's prompt is the same message (by its client id, or the entry the runtime confirmed it as).
@@ -85,6 +87,7 @@ const isOutgoing = (
   prompted: ReadonlySet<string>,
   fed: ReadonlySet<string>,
 ): boolean =>
+  !isAppOpenEvent(m.clientId) &&
   !fed.has(m.clientId) &&
   m.state.k !== 'cancelled' &&
   m.state.k !== 'done' &&
@@ -508,7 +511,8 @@ export class ItemsBuilder {
   ): TurnItem {
     const turn = view.turn!;
     const promptEntry = entryStore.get(key(this.conv, id));
-    const prompt = promptEntry ? userOf(promptEntry) : this.sentPrompt(id);
+    const opener = promptEntry ? userOf(promptEntry) : this.sentPrompt(id);
+    const prompt = opener && isAppOpenEvent(opener.clientId) ? null : opener;
     const answerEntry = turn.answerEntryId ? entryStore.get(key(this.conv, turn.answerEntryId)) : undefined;
     const answer = answerEntry?.t === 'say' ? answerEntry : null;
     const woke = promptEntry?.t === 'subagent' ? promptEntry : null;
@@ -523,7 +527,9 @@ export class ItemsBuilder {
     const counted = held.filter((e) => e.t !== 'user').length + (woke ? 1 : 0) + (answer ? 1 : 0);
     const partial = turn.status !== 'live' && held.length > 0 && counted < turn.stepCount;
     // «Stopped» is said under the turn (TurnEnd): the transcript's interrupt line is no step to draw.
-    const entries: Entry[] = held.filter((e) => e.t !== 'interrupt');
+    const entries: Entry[] = held.filter(
+      (e) => e.t !== 'interrupt' && !(e.t === 'user' && isAppOpenEvent(e.clientId)),
+    );
     entries.push(...this.unmarkedGates(id, entries));
     // A finished turn that has steps but none loaded yet is folded with its answer only: they load when it unfolds.
     const notLoaded = turn.status !== 'live' && turn.stepCount - (woke ? 1 : 0) > 0 && held.length === 0;

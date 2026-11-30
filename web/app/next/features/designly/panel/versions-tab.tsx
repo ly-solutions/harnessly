@@ -11,10 +11,15 @@ import {
   saveProjectVersion,
   type IProjectHistory,
   type IProjectPoint,
+  type IVersionsVia,
 } from '@/next/features/designly/versions/versions-api';
-import { whenOf } from '@/next/features/designly/panel/when';
+import { whenOf, whoOf } from '@/next/features/designly/panel/when';
 
 export interface IVersionsTabProps {
+  /** The project's owner: the person behind this machine's own edits. */
+  owner: string | null;
+  /** A person's name by their address, where it is known. */
+  nameOf?: (email: string) => string | null;
   machine: MachineId;
   id: string;
   origin: string | null;
@@ -24,9 +29,13 @@ export interface IVersionsTabProps {
   error: string | null;
   reload: () => void;
   onRestored: () => void;
+  /** Where the versions come from; the hub's store has no named versions to save. */
+  via?: IVersionsVia;
 }
 
 const VersionsTab = ({
+  owner,
+  nameOf,
   machine,
   id,
   origin,
@@ -36,6 +45,7 @@ const VersionsTab = ({
   error,
   reload,
   onRestored,
+  via,
 }: IVersionsTabProps) => {
   const [name, setName] = useState('');
   const [saving, setSaving] = useState(false);
@@ -60,7 +70,7 @@ const VersionsTab = ({
     setRestoring(point.id);
     setFailure(null);
     try {
-      await restoreProjectVersion(machine, id, point.id);
+      await restoreProjectVersion(machine, id, point.id, via?.hub ? via : undefined);
       reload();
       onRestored();
     } catch (e) {
@@ -73,7 +83,7 @@ const VersionsTab = ({
   const named = new Set(history?.named.map((n) => n.id) ?? []);
   return (
     <div className="hx-ds__pane">
-      {mayEdit && (
+      {mayEdit && via?.hub !== true && (
         <form
           className="hx-ds-save"
           onSubmit={(e) => {
@@ -107,7 +117,7 @@ const VersionsTab = ({
               <div className="hx-ds-ver__main">
                 <div className="hx-ds-ver__t">{p.name ?? p.subject}</div>
                 <div className="hx-ds__muted">
-                  {whenOf(p.at)} · {p.who}
+                  {whenOf(p.at)} · {whoOf(p.who, p.agent, owner, nameOf)}
                 </div>
               </div>
               {current ? (
@@ -140,7 +150,7 @@ const VersionsTab = ({
               )}
             </div>
             {comparing === p.id && (
-              <Compare machine={machine} id={id} origin={origin} point={p} page={page} />
+              <Compare machine={machine} id={id} origin={origin} point={p} page={page} via={via} />
             )}
           </div>
         );

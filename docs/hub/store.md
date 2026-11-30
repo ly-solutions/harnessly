@@ -20,15 +20,19 @@ Every space has its own collections; a machine reaches only the ones of the spac
 | `handoff` | what one machine passes to another |
 | `resume` | one room per person (`resume-<user id>`), not per space: each machine's sealed snapshots of its chats, read only by the person's own machines, 403 to anyone else ([resume.md](resume.md)) |
 | `apps` | the files of a space's apps: their storage areas under `storage/` (docs/apps.md); a machine sees only its own person's user and chat areas; the team's apps (`team/`), the guest links (`guests/<person>/`) and their packages (`bundles/`) |
-| `projects`, `systems`, `videos`, `decks` | the records of a library's entities: one small JSON file `<project id>.json` per project (`projects`: a site or anything not named below), design system, video or deck, `{id, title, kind, preview, kit, machine, at}`. They follow the access of the project they name: a person's machine sees and writes only the records of projects open to them. With the switch `hub-design-owner` the hub also takes each committed record into the project's row (`design_projects`: title, kind, preview, kit, working-copy machine) unless the hub has a newer edit of its own. The files of the entity stay in `design`. The runtime keeps the same records in its own store, with or without a hub (see «Who owns a design entity») |
+| `projects`, `systems`, `videos`, `decks` | the records of a library's entities: one small JSON file `<project id>.json` per project (`projects`: a site or anything not named below), design system, video or deck, `{id, title, kind, preview, kit, machine, at}`. They follow the access of the project they name: a person's machine sees and writes only the records of projects open to them. The hub also takes each committed record into the project's row (`design_projects`: title, kind, preview, kit, working-copy machine) unless the hub has a newer edit of its own. The files of the entity stay in `design`. The runtime keeps the same records in its own store, with or without a hub (see «Who owns a design entity») |
+
+A shelf (`.folders/<person>.json`) names a person's projects and folders, so it is not shared with the space: it
+reaches the machines of that person and the machines whose access names them, by person or team. A shared machine that
+does not name them keeps a shelf only while the latest revision is its own. A machine open to the whole space has its
+maker's shelf and the ones it wrote.
 
 `design` takes only the files of a library (no executables, no tool configuration). The others take any relative path.
 A collection is a room of the store named `<collection>-<space id>`.
 
 ## How a machine reaches it
 
-1. The runtime reads the hub's `GET /api/capabilities`. Without the capability `store` (an older hub, or
-   `HUB_STORE=off`) it keeps its data as before and asks again every ten minutes.
+1. The runtime reads the hub's `GET /api/capabilities`. Without the capability `store` (an older hub) it keeps its data as before and asks again every ten minutes.
 2. It asks for a session with `POST /agent/store`, signed with the machine's own Ed25519 key, the same key it dials the
    hub with (`machine.json`). Nobody hands out a token: a machine that is revoked, switched off or moved to another
    space loses the store within thirty seconds, with its session still in hand.
@@ -54,7 +58,8 @@ A blob read by its hash is the same bytes forever: it is served with `ETag` and 
 
 The `design` collection is the space's library, but a machine gets only the projects its person — the one its runtime
 runs for — has a role in ([design access](design-access.md)): the files of a personal project never reach a machine of
-someone with no role in it. A project the hub has no row for (made before access existed, a kit) is open to all.
+someone with no role in it. A project the hub has no row for (made before access existed, a kit) is open to all, unless
+the hub keeps such projects closed (`HUB_DESIGN_UNRECORDED=closed`).
 
 - `changes`, `current`, `history` and `snapshot` leave out what the machine does not see; `changes` names that in
   `scope`. When the scope changes (a role given or taken), the machine reads the room again from the start: a project it
@@ -72,6 +77,34 @@ someone with no role in it. A project the hub has no row for (made before access
 - One runtime of a machine syncs a folder at a time (`<folder>/.store-sync.lock`); the others wait. A library the
   runtimes of several people share (`RUNTIME_DESIGN_SHARED_DIR`) is synced by each of them with its own person's
   projects (a lock of its own per runtime): the folder holds what any of the machine's people has a role in.
+
+A hash is not a right. A machine that sees only some paths of a room gets contents, or names them in a
+commit, only when a revision of a path it sees has them, or after it has sent those contents itself within a day. To
+anyone else the store answers as if it did not hold them (`404`, listed as missing, `428` on a commit), so knowing a
+hash from a log or from access since revoked neither reads a file nor copies it into another project.
+
+What follows the same access:
+
+- **Leases.** A lease is listed to who sees the project of its key, taken and forced off by who may edit it
+  (`ask/…`, asking the holder to let go, needs only sight). Rooms other than `design` that filter paths take no leases.
+- **Closed unrecorded projects** take a write only while the folder holds nothing but revisions of the person's own
+  machines, or on a path whose latest revision is theirs; a record, cover or thumbnail of one is started by anyone and
+  changed by its writer's person. A writer is known by the machine's name: a name two people's machines share counts as
+  another's.
+- **Apps.** A package (`bundles/<app>/<sum>.tgz`) is put only under its own sum and never replaced or removed. A guest
+  link's area (`doc/guest-<id>.json`) is its link maker's (and its latest writer's). With closed unrecorded projects a
+  document the hub has no row for is its writer's person's.
+- **Kits.** A kit nobody recorded that holds another person's revisions is not claimed.
+- **`uploads`, `files`, `handoff`.** The space reads them by hash as before; a path is changed or removed only by the
+  person whose machine wrote it.
+
+## Transfer
+
+Contents travel eight at a time: a machine fetches the blobs of up to 64 revisions ahead into its tmp folder
+and then applies the revisions one by one in their order; an upload sends a small group's blobs together and then commits
+them one by one (an owner file has to be first, so commits are never sent at once). Text travels as gzip: a download for
+a caller that asks (`Accept-Encoding: gzip`), an upload with `Content-Encoding: gzip` after the store answered
+`Accept-Encoding: gzip`. A blob's sha names the bytes as they are, and an older machine or hub gets them plain.
 
 ## History, versions and pins
 
@@ -129,7 +162,7 @@ The store reuses the hub's database and bucket settings and has none of its own 
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `HUB_STORE` | `on` | `off`: no store, no capability, no routes; machines keep their data as before |
+| `HUB_STORE` | `on` | Always on since HRN-1795: `off` stops the hub at start, remove the variable |
 | `HUB_STORE_DIR` | `<HUB_DATA_DIR>/store` | the SQLite databases and, without S3, the blobs |
 | `HUB_STORE_DATABASE_URL` | the hub's database | another database for the revisions, `sqlite:///folder` or `postgres://…`. A Postgres named here is read in the layout of a design-sync center (`ds_rooms`, `r_*`) |
 | `HUB_STORE_S3_ENDPOINT` | not set | a bucket of the store's own, with `HUB_STORE_S3_REGION`, `HUB_STORE_S3_BUCKET`, `HUB_STORE_S3_PREFIX`, `HUB_STORE_S3_ACCESS_KEY`, `HUB_STORE_S3_SECRET_KEY` (path style): a design-sync center's blobs, while the hub's other files stay on its disk |
@@ -224,38 +257,35 @@ database and files are apart. Running it again copies only what is new.
 
 ## Who owns a design entity
 
-HRN-1419, switch `hub-design-owner` (off by default). A design project, a system, a video, a deck are the hub's: the
+HRN-1419; for everyone since HRN-1795, the switch `hub-design-owner` is gone. A design project, a system, a video, a deck are the hub's: the
 facts that name them (title, kind, preview, the kit they are built on, the team, the machine whose folder holds the
 working copy now) are columns of `design_projects` (migration 0069, columns are nullable, a row made before reads as
 kind = `subkind` and working copy = the machine it is under). A machine writes a record of them into the collections
 above on every change; the hub takes it only if it is not older than what the hub has, so a machine's old snapshot does not overwrite a newer
-edit made in the hub. With the switch on, the library of the hub (`GET <platform>/design/store-library`) lists a recorded
-project whether or not its machine is on and whether or not the store has its files. With it off the library lists
-what the store has files of, as before. A runtime without a hub keeps the records in its embedded store (SQLite or
+edit made in the hub. The library of the hub (`GET <platform>/design/store-library`) lists a recorded
+project whether or not its machine is on and whether or not the store has its files. A runtime without a hub keeps the records in its embedded store (SQLite or
 Postgres, `RUNTIME_STORE_DB`) and always serves them.
 
 ### The runtime writes the records
 
 A runtime puts a record of every library entity into the store once the store is ready: all of them at connect, then a few
 seconds after each change of the library and every five minutes (an entity whose record has not changed is skipped).
-It does so with a hub and without one, whatever the switch `hub-design-owner` says; the switch only decides whether
-the hub's library reads the rows the records fill. After the first push the runtime checks that the store has as many
+It does so with a hub and without one. After the first push the runtime checks that the store has as many
 as the machine and logs the answer (`design records: …`). `GET /api/platform/design/records-check` on the runtime gives the same check
 at any time: `{OK, Counts, Missing, Extra}`, where `OK` means nothing the machine has is missing in the store.
 
 ### Editing with the owner machine off
 
-`POST /api/platform/design/store-work-machine` `{"project": "<id>"}`, through a live machine of the person, with the switch
-`hub-design-owner` on: the hub records that machine as the project's working-copy machine (`workMachine` in the store
+`POST /api/platform/design/store-work-machine` `{"project": "<id>"}`, through a live machine of the person: the hub records that machine as the project's working-copy machine (`workMachine` in the store
 library). The files are already in the hub's `design` collection, and the machine's library folder sync unfolds them onto its disk;
 the person edits there and every save goes back to the store. Only a person with the edit role (or above) can move the working copy;
-a viewer, an unrecorded project or a hub with the switch off gets an error and nothing changes.
+a viewer or an unrecorded project gets an error and nothing changes.
 
 ### Covers
 
 The cover of a project (the first shot of its last check) is kept apart from the design's revisions, in the `covers` collection:
 `<project id>.jpg`, at most 1 MB, with the access of the project (the same filter as the records). A runtime puts it there
-together with the records, under a hub and without one. With the switch `hub-design-owner` the hub's library points the card's
+together with the records, under a hub and without one. The hub's library points the card's
 `cover` at `GET /api/platform/design/store-cover?project=<id>&v=<sha>`, which gives the picture only to a person who may open the
 project (a closed project answers 404 like a missing cover). The hub reads a cover by its path
 (`Current` + blob) and lists them by the collection's changes.
@@ -266,7 +296,7 @@ The picture of a board the library card shows is drawn by the machine into `.thu
 each board goes to the `thumbs` collection: `<project id>/<first 16 hex of sha1(board path)>.jpg`, at most 1 MB, with the access
 of the project. A runtime pushes them with the covers (on a library change and every 5 minutes), reads a file only when its
 name changed and writes it only when its bytes did; it draws nothing for the store. A machine that is on answers
-`GET /api/<platform>/design/library/thumb` itself, as before. While it is off and the switch `hub-design-owner` is on, the hub
+`GET /api/<platform>/design/library/thumb` itself, as before. While it is off, the hub
 answers that route from the store: the picture only to a person who may open the project, `Cache-Control: private, no-cache`
 with an `ETag`, 404 with `no-store` when there is none. The picture may be of an earlier version of the board; pictures of
 deleted boards stay in the collection.

@@ -85,6 +85,7 @@ import {
 import { pageOffer } from '@/next/features/app-views/page-tools';
 import { askConfirm } from '@/next/features/app-views/confirm';
 import { confirmText, consentText, runConnection } from '@/next/features/app-views/connections';
+import { routinesHandler } from '@/next/features/app-views/routines';
 import { hostKeys } from '@/next/features/app-views/host-keys';
 import { isBlankDocument, watchLoads } from '@/next/features/app-views/frame-loads';
 import { isSpaceApp } from '@/next/features/app-views/service-health';
@@ -605,8 +606,7 @@ const AppFrame = ({
       seenNow.loadedAt = Date.now();
       // A site is up when its page loaded: it shows its own states, and owes the host no handshake to be seen. A built-in
       // service's view (Доски, Документы) always shakes hands through its bridge shim: a load is not enough for it, since
-      // a frame the site refused (frame-ancestors, a gateway's error page) loads too, white, and the card never came
-      //
+      // a frame the site refused (frame-ancestors, a gateway's error page) loads too, white, and the card never came.
       if (remote && !isSpaceApp(app.id)) send({ k: 'handshake' });
       journal(
         {
@@ -872,6 +872,7 @@ const AppFrame = ({
             askConfirm(app.name, q.kind === 'consent' ? consentText(q.card, t) : confirmText(q.change, t)),
         });
       },
+      routines: routinesHandler(machine),
       terminalRead: async (params) => {
         const sid = await need();
         return callTerminalRead(machine, sid, params);

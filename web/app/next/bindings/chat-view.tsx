@@ -27,6 +27,7 @@ import { useCentralFeed } from '@/next/bindings/use-central';
 import ChatDock, { type IDockExtra } from '@/next/bindings/chat-dock';
 import { uploadSrc } from '@/next/commands/uploads';
 import { AttachmentSrc } from '@/next/ui/attachment-thumb';
+import { useRecoverFinishedTurn } from '@/next/bindings/use-recover-finished-turn';
 import { useFeedItems, withOrigin } from '@/next/bindings/feed-items';
 import { useChatHandoff } from '@/next/bindings/chat-handoff';
 import { useChatMove } from '@/next/bindings/chat-move';
@@ -52,6 +53,7 @@ import { downloadUrl, viewUrl } from '@/next/features/pane/delivered';
 import { saveFrom } from '@/next/features/pane/download';
 import { useAutoDownload } from '@/next/features/chat/auto-download';
 import { linkReason, useConnection, useLinkRestored } from '@/next/stores/connection';
+import { checkNet, useOffline } from '@/next/offline/net';
 import { useBackground, useFeed, useGates, usePictures, useQueue } from '@/next/stores/conversation';
 import { runsByCall, WorkflowRuns } from '@/next/features/workflows/run';
 import { machineApi } from '@/next/core/net/machine';
@@ -64,6 +66,8 @@ import { convOfRef, parsePeer, PeerActions, type IPeerActions } from '@/next/fea
 import { AskSource, type IAskSource } from '@/next/features/asks/parse';
 import { AppViewHost, type IAppViewHost } from '@/next/features/app-views/host';
 import PostedCards from '@/next/features/app-views/posted';
+import { RoutineResultCard, RoutineStartCard } from '@/next/features/app-views/routines-app/cards';
+import { useIsRunChat } from '@/next/features/app-views/routines-app/store';
 import { RewindActions, type IRewindActions } from '@/next/features/chat/rewind';
 import {
   DelegatedChats,
@@ -163,6 +167,7 @@ const ChatView = ({
   const connection = useConnection(machine);
   const machineView = useMachine(machine);
   const record = useConversation(conv);
+  useRecoverFinishedTurn(machine, conv, connection?.k === 'live', record?.lastTurn);
   const handoff = useChatHandoff(machine, conv, record);
   const move = useChatMove(machine, conv);
   const hasOlderTurns = (feed?.beforeTurnId ?? null) !== null;
@@ -229,9 +234,13 @@ const ChatView = ({
   const notFound = feed?.error === 'not-found';
   const wait = useDeadline(items === null && !notFound);
   const failedReason = linkReason(connection) ?? t('next.load.noAnswer');
+  // Offline, a chat this device did not keep cannot come: it says so at once, and opens by itself once the network is
+  // back.
+  const offline = useOffline();
+  const offlineMissing = offline && items === null && !notFound;
   // The feed drawn from the browser's copy until the runtime's snapshot (or the end of its replay) comes; while the
   // machine is offline the strip over the field says why nothing comes, the bar does not run for ever.
-  const catchingUp = feed?.source === 'cached' && !feed.error && connection?.k !== 'offline';
+  const catchingUp = feed?.source === 'cached' && !feed.error && connection?.k !== 'offline' && !offline;
 
   const onLoadSteps = useCallback(
     (turnId: string) => {
@@ -404,6 +413,17 @@ const ChatView = ({
   // The apps' cards in this feed work beside this chat.
   const appViewHost = useMemo<IAppViewHost>(() => ({ machine, conversation: conv }), [machine, conv]);
 
+  // A chat the hub started for a routine's run: the routines app's cards stand at its head and, once it reported, its end.
+  const runChat = useIsRunChat(conv);
+  const feedLead = runChat ? (
+    <>
+      {lead}
+      <RoutineStartCard machine={machine} chat={conv} />
+    </>
+  ) : (
+    lead
+  );
+
   const metGoal = record?.goal?.status === 'met' ? record.goal : null;
   const goalReached =
     metGoal === null
@@ -431,13 +451,24 @@ const ChatView = ({
                                 <WorkflowRuns value={workflowRuns}>
                                   <Feed
                                     items={items}
-                                    lead={lead}
+                                    lead={feedLead}
                                     placeKey={conv}
                                     onCopyChatLink={() => copyLink(chatUrl(conv))}
                                     onReloadChat={() => hub.reloadConversation(machine, conv)}
-                                    failed={notFound || wait.expired}
-                                    failedReason={notFound ? null : failedReason}
+                                    failed={notFound || wait.expired || offlineMissing}
+                                    failedTitle={offlineMissing ? t('next.offline.chatTitle') : undefined}
+                                    failedReason={
+                                      offlineMissing
+                                        ? t('next.offline.chatBody')
+                                        : notFound
+                                          ? null
+                                          : failedReason
+                                    }
                                     onRetryLoad={() => {
+                                      if (offlineMissing) {
+                                        void checkNet();
+                                        return;
+                                      }
                                       onRetryLoad();
                                       wait.restart();
                                     }}
@@ -466,6 +497,7 @@ const ChatView = ({
                                     terminalFailure={
                                       <>
                                         <PostedCards />
+                                        {runChat && <RoutineResultCard machine={machine} chat={conv} />}
                                         <TerminalFailureCard
                                           failure={record?.terminalFailure ?? null}
                                           onChooseTarget={

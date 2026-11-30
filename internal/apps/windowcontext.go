@@ -60,19 +60,6 @@ func readWindowContext(raw json.RawMessage) (windowContext, bool) {
 	return c, true
 }
 
-// WindowScreen is the title of the screen a window's context names, or its route when it has no title; "" when the
-// context names no screen.
-func WindowScreen(raw json.RawMessage) string {
-	c, ok := readWindowContext(raw)
-	if !ok || c.Screen == nil {
-		return ""
-	}
-	if c.Screen.Title != "" {
-		return oneLine(c.Screen.Title, windowBriefDesc)
-	}
-	return oneLine(c.Screen.Route, windowBriefDesc)
-}
-
 func oneLine(s string, n int) string {
 	return clip(strings.Join(strings.Fields(s), " "), n)
 }

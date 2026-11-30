@@ -28,10 +28,7 @@ const MoveCard = ({ card }: { card: IMoveCard }) => (
         <ul className="hx-mmove__list">
           {card.failures.slice(0, SHOWN).map((f) => (
             <li key={`${f.kind}/${f.object}`}>
-              <span className="hx-mmove__obj">
-                {f.kind}/{f.object}
-              </span>{' '}
-              {f.code}: {f.error}
+              <span className="hx-mmove__obj">{f.name || `${f.kind}/${f.object}`}</span> {f.code}: {f.error}
             </li>
           ))}
           {card.failures.length > SHOWN && (

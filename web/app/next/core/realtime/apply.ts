@@ -2,7 +2,7 @@
 // frame merges by id and rev, so a replay, a resent snapshot or a snapshot after a restart changes only what is new.
 
 import { machineNow, noteServerTime, pageClock } from '@/next/core/clock';
-import { noteCursor, noteLastEntry, resumeOf } from '@/next/core/realtime/cursors';
+import { forgetResume, noteCursor, noteLastEntry, resumeOf } from '@/next/core/realtime/cursors';
 import type { Sink } from '@/next/core/realtime/client';
 import { shownConnection } from '@/next/core/realtime/grace';
 import { noteAppsChanged } from '@/next/stores/apps-changed';
@@ -359,6 +359,7 @@ export const storeSink: Sink = {
     }
   },
   resumeOf,
+  forgetResume,
   noteCursor,
   connection(machine, c) {
     shownConnection(machine, c, (m, shown) => connectionStore.set(m, shown));

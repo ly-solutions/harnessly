@@ -882,7 +882,7 @@ func appRouteList(d deps, reg *apps.Registry, version string, chats appChats) []
 			journal.Add(journal.Entry{Level: journal.Warn, Source: journal.SourceRuntime, Event: "app.command", Text: "the journal of window commands could not be opened: " + err.Error()})
 		}
 	}
-	routes = append(routes, appPageRoutes(d, reg, appPages, chats)...)
+	routes = append(routes, appPageRoutes(d, reg, appPages, chats.record)...)
 	routes = append(routes, noticeRoutes(d, reg, viewServer, chats)...)
 	routes = append(routes, notificationRoutes(d)...)
 	routes = append(routes, appSetupRoutes(d, reg, storage)...)
