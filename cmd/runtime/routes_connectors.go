@@ -13,12 +13,16 @@ package main
 //	PATCH  <platform>/connectors/<id>                     {name} → {connection}
 //	DELETE <platform>/connectors/<id>
 //	GET    <platform>/connector-actions[?rev=N]           {proposals, rev}: with rev, waits up to 25 s for a change
-//	POST   <platform>/connector-actions/<id>/<approve|decline>  → {proposal}
+//	POST   <platform>/connector-actions/<id>/<approve|decline>  → {proposal}; approve?trust=1 also trusts its recipients
+//	GET    <platform>/connector-trusted                   {trusted}: recipients the person lets the agent reach without a card
+//	DELETE <platform>/connector-trusted?connection=&key=   takes one back
+//	GET    /api/cli/connectors/trusted                    {trusted} (the agent reads, never changes it)
 //	GET    <platform>/connector-sends                     {sent} (the journal of sends, newest first)
 //	GET    /api/cli/connectors                            {catalog, connections}
 //	POST   /api/cli/connectors/read                       {connection, tool, args} → {text}
 //	POST   <platform>/connector-webhook                    {connection, path, header, body}: a request the hub passed on
 //	                                                      from a webhook's address (the machine agent) → {status}
+//	GET    <platform>/connectors/trace[/stream]          the developer mode's trace (routes_connector_trace.go)
 //	POST   /api/cli/connectors/act                        {connection, action, args, why, wait, id} → {proposal}
 
 import (
@@ -46,6 +50,7 @@ import (
 	_ "github.com/ly-solutions/harnessly/internal/connectors/folder"
 	_ "github.com/ly-solutions/harnessly/internal/connectors/imap"
 	"github.com/ly-solutions/harnessly/internal/connectors/mcprecipe"
+	_ "github.com/ly-solutions/harnessly/internal/connectors/obsidian"
 	_ "github.com/ly-solutions/harnessly/internal/connectors/rss"
 	"github.com/ly-solutions/harnessly/internal/connectors/rules"
 	"github.com/ly-solutions/harnessly/internal/connectors/telegram"
@@ -53,8 +58,8 @@ import (
 	"github.com/ly-solutions/harnessly/internal/connectors/webhook"
 	"github.com/ly-solutions/harnessly/internal/gate"
 	"github.com/ly-solutions/harnessly/internal/locale"
-	"github.com/ly-solutions/harnessly/internal/mcpconn"
 	"github.com/ly-solutions/harnessly/internal/notifybots"
+	"github.com/ly-solutions/harnessly/internal/push"
 	"github.com/ly-solutions/harnessly/internal/sameorigin"
 	"github.com/ly-solutions/harnessly/internal/wire"
 )
@@ -81,8 +86,9 @@ func connectorsFor(d deps) *connectors.Service {
 		return "connector " + strings.TrimPrefix(name, "connector-")
 	}}
 	webhook.Base = func() string { return webhookBase(d.DataDir) }
-	// The MCP connections of this runtime, for poll recipes.
-	mcprecipe.Service = mcpconn.New(d.DataDir, nil, nil)
+	// The MCP connections of this runtime, for poll recipes: the runtime's one service with the safe, so a
+	// server signed in with a key or OAuth answers the poll, and token refreshes share its locks.
+	mcprecipe.Service = recipeMCP(d)
 	s := connectors.New(filepath.Join(d.DataDir, "connectors"), sec, connections.NewHTTP(nil).Client)
 	header := os.Getenv("RUNTIME_AGENT_TOKEN_HEADER")
 	s.Start(context.Background(),
@@ -165,6 +171,15 @@ func connectorRefusal(w http.ResponseWriter, err error) {
 
 func connectorRoutes(d deps, c *core) []gate.Route {
 	svc := connectorsFor(d)
+	// A proposal is a push to the person's devices with its buttons.
+	var sender *push.Sender
+	if c != nil {
+		sender = c.push
+	}
+	approvalPushes := newApprovals(sender, svc, func(conv string) string { return secretIdentity(c, conv).Title })
+	if sender != nil {
+		svc.OnPropose = approvalPushes.propose
+	}
 	rulesCore.Store(c)
 	ruleEngine := rulesFor(d, svc)
 	telegram.SetHooks(telegramHooks(d, c))
@@ -187,6 +202,7 @@ func connectorRoutes(d deps, c *core) []gate.Route {
 	}
 	base, actionsBase := platformAPI+"/connectors", platformAPI+"/connector-actions"
 	sendsBase, cliBase := platformAPI+"/connector-sends", "/api/cli/connectors"
+	trustedBase := platformAPI + "/connector-trusted"
 	under := func(r *http.Request, p string) (string, bool) {
 		for _, prefix := range []string{p + "/", "/agents" + p + "/"} {
 			if rest, ok := strings.CutPrefix(r.URL.Path, prefix); ok && rest != "" {
@@ -335,7 +351,10 @@ func connectorRoutes(d deps, c *core) []gate.Route {
 				after, _ := strconv.ParseUint(v, 10, 64)
 				svc.WaitRev(r.Context(), after, 25*time.Second)
 			}
-			secretJSON(w, http.StatusOK, map[string]any{"proposals": svc.Proposals(), "rev": strconv.FormatUint(svc.Rev(), 10)})
+			// pushAsk: the chats whose agent asks the person to turn notifications on; pushDevices: how many devices get
+			// them, so a chat with a card offers to turn them on when none does.
+			secretJSON(w, http.StatusOK, map[string]any{"proposals": svc.Proposals(), "rev": strconv.FormatUint(svc.Rev(), 10),
+				"pushAsk": approvalPushes.asking(), "pushDevices": approvalPushes.deviceCount()})
 			return
 		}
 		id, verb, _ := strings.Cut(rest, "/")
@@ -345,13 +364,44 @@ func connectorRoutes(d deps, c *core) []gate.Route {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), connectorCallMax)
 		defer cancel()
-		p, err := svc.Answer(ctx, id, verb == "approve")
+		var p connectors.Proposal
+		var err error
+		if verb == "approve" && r.URL.Query().Get("trust") == "1" {
+			p, err = svc.AnswerTrusting(ctx, id)
+		} else {
+			p, err = svc.Answer(ctx, id, verb == "approve")
+		}
 		if err != nil {
 			connectorRefusal(w, err)
 			return
 		}
 		agent.Log("info", "connectors: the person answered an action", agent.F{K: "proposal", V: id}, agent.F{K: "state", V: p.State})
 		secretJSON(w, http.StatusOK, map[string]any{"proposal": p})
+	}
+
+	trusted := func(w http.ResponseWriter, r *http.Request) {
+		if !pageOK(w, r) {
+			return
+		}
+		switch r.Method {
+		case http.MethodGet:
+		case http.MethodDelete:
+			q := r.URL.Query()
+			if err := svc.Untrust(q.Get("connection"), q.Get("key")); err != nil {
+				connectorRefusal(w, err)
+				return
+			}
+			agent.Log("info", "connectors: the person took a trust back", agent.F{K: "connection", V: q.Get("connection")})
+		default:
+			notAllowed(w)
+			return
+		}
+		list, err := svc.TrustedList()
+		if err != nil {
+			connectorRefusal(w, err)
+			return
+		}
+		secretJSON(w, http.StatusOK, map[string]any{"trusted": list})
 	}
 
 	sends := func(w http.ResponseWriter, r *http.Request) {
@@ -430,6 +480,13 @@ func connectorRoutes(d deps, c *core) []gate.Route {
 		switch {
 		case rest == "" && r.Method == http.MethodGet:
 			listing(w, r, false)
+		case rest == "trusted" && r.Method == http.MethodGet:
+			list, err := svc.TrustedList()
+			if err != nil {
+				connectorRefusal(w, err)
+				return
+			}
+			secretJSON(w, http.StatusOK, map[string]any{"trusted": list})
 		case rest == "read" && r.Method == http.MethodPost:
 			var b struct {
 				Connection string            `json:"connection"`
@@ -456,13 +513,17 @@ func connectorRoutes(d deps, c *core) []gate.Route {
 				Wait       float64           `json:"wait"`
 				// ID is the proposal a repeated request keeps waiting on.
 				ID string `json:"id"`
+				// Notify is where the push about the card goes (a device id, last, mobile, all, none).
+				Notify string `json:"notify"`
 			}
 			if !read(w, r, &b) {
 				return
 			}
 			wait := max(min(time.Duration(b.Wait*float64(time.Second)), connectorActWaitMax), 0)
 			if b.ID == "" {
-				p, err := svc.Propose(b.Connection, b.Action, b.Args, b.Why, byOf(r))
+				by := byOf(r)
+				by.Notify = b.Notify
+				p, err := svc.Propose(b.Connection, b.Action, b.Args, b.Why, by)
 				if err != nil {
 					connectorRefusal(w, err)
 					return
@@ -481,13 +542,18 @@ func connectorRoutes(d deps, c *core) []gate.Route {
 		}
 	}
 
-	return []gate.Route{
+	pushed := pushRoutes(d, approvalPushes, func(r *http.Request) string { conv, _ := callers.of(r); return conv })
+
+	// The developer mode's trace first: its paths are under the connections' own.
+	pushed = append(connectorTraceRoutes(d), pushed...)
+	return append(pushed, []gate.Route{
 		{Match: func(r *http.Request) bool { _, ok := under(r, base); return pathIs(r, base) || ok }, Handler: http.HandlerFunc(page)},
 		{Match: func(r *http.Request) bool { _, ok := under(r, actionsBase); return pathIs(r, actionsBase) || ok }, Handler: http.HandlerFunc(actions)},
 		{Match: func(r *http.Request) bool { return pathIs(r, sendsBase) }, Handler: http.HandlerFunc(sends)},
+		{Match: func(r *http.Request) bool { return pathIs(r, trustedBase) }, Handler: http.HandlerFunc(trusted)},
 		{Match: func(r *http.Request) bool { return pathIs(r, platformAPI+"/connector-webhook") }, Handler: http.HandlerFunc(incoming)},
 		{Match: func(r *http.Request) bool { _, ok := under(r, cliBase); return pathIs(r, cliBase) || ok }, Handler: http.HandlerFunc(cli)},
-	}
+	}...)
 }
 
 // telegramChatLink is the address of a chat of this machine on its hub, the same the hub gives its chats
@@ -547,3 +613,6 @@ func telegramHooks(d deps, c *core) telegram.Hooks {
 		Russian: func() bool { return locale.Pick("en", "ru") == "ru" },
 	}
 }
+
+// recipeMCP is what poll recipes call: the runtime's MCP service, credentials and all.
+func recipeMCP(d deps) mcprecipe.MCP { return mcpFor(d) }

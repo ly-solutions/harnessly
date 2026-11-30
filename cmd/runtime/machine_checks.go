@@ -48,7 +48,9 @@ type machineCheck struct {
 	Detail     string `json:"detail"`
 	FixCommand string `json:"fix_command"`
 	// Fixable: POST …/fix with this id does it.
-	Fixable bool `json:"fixable"`
+	Fixable      bool `json:"fixable"`
+	MissingName  bool `json:"missing_name,omitempty"`
+	MissingEmail bool `json:"missing_email,omitempty"`
 }
 
 // machineProbe is what the checks look at; a test puts its own in.
@@ -259,6 +261,8 @@ func (p machineProbe) run(ctx context.Context) []machineCheck {
 	if gitOK {
 		identity := machineCheck{ID: "git_identity", OK: author.Name != "" && author.Email != "", Title: "git user.name / user.email"}
 		if !identity.OK {
+			identity.MissingName = author.Name == "" && p.SetGitIdentity != nil
+			identity.MissingEmail = author.Email == "" && p.SetGitIdentity != nil
 			var commands []string
 			if author.Name == "" {
 				commands = append(commands, `git config --global user.name "Your Name"`)
@@ -376,8 +380,7 @@ func (p machineProbe) run(ctx context.Context) []machineCheck {
 		add(*c)
 	}
 	if p.LaunchEnvUndeclared != nil && p.LaunchEnvUndeclared() {
-		add(machineCheck{ID: "launch_env_reserved", Title: extproviders.ReservedPrefixesEnv,
-			FixCommand: extproviders.ReservedPrefixesEnv + "=ACME_,WRAPPER_"})
+		add(machineCheck{ID: "launch_env_reserved", Title: extproviders.ReservedPrefixesEnv})
 	}
 	return out
 }
@@ -501,7 +504,7 @@ func withSessionPerson(ctx context.Context, d deps, r *http.Request) context.Con
 type gitPerson struct{ Name, Email string }
 
 func (p gitPerson) missingFrom(who gitPerson) (gitPerson, bool) {
-	if who.Email == "" || (p.Name == "" && who.Name == "") {
+	if (p.Email == "" && who.Email == "") || (p.Name == "" && who.Name == "") {
 		return gitPerson{}, false
 	}
 	if p.Name != "" {
@@ -721,7 +724,8 @@ func machineCheckRoutes(d deps, self *selfupdate.Updater) []gate.Route {
 					return
 				}
 				var body struct {
-					ID string `json:"id"`
+					ID     string     `json:"id"`
+					Author *gitPerson `json:"author"`
 				}
 				raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<10))
 				if err == nil {
@@ -734,6 +738,14 @@ func machineCheckRoutes(d deps, self *selfupdate.Updater) []gate.Route {
 				ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Minute)
 				defer cancel()
 				ctx = withSessionPerson(ctx, d, r)
+				if body.Author != nil {
+					name, email := strings.TrimSpace(body.Author.Name), strings.TrimSpace(body.Author.Email)
+					if body.ID != "git_identity" || strings.ContainsAny(name+email, "\r\n\x00<>") || (email != "" && (!strings.Contains(email, "@") || strings.ContainsAny(email, " \t"))) {
+						peerJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid git author"})
+						return
+					}
+					ctx = withPerson(ctx, name, email)
+				}
 				if err := probe.fix(ctx, body.ID); err != nil {
 					status := http.StatusInternalServerError
 					if errors.Is(err, errNoFix) {

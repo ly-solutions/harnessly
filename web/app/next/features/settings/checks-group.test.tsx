@@ -64,6 +64,22 @@ describe('ChecksGroup', () => {
     expect((screen.getByRole('button', { name: /Fix/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it('asks only for the missing Git author field', () => {
+    const onFix = vi.fn();
+    render(
+      <ChecksGroup
+        checks={[check({ id: 'git_identity', ok: false, missingName: true })]}
+        fixing={null}
+        onCopy={vi.fn()}
+        onFix={onFix}
+      />,
+    );
+    expect(screen.queryByLabelText('Commit email')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Commit author name'), { target: { value: 'Ada' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(onFix).toHaveBeenCalledWith('git_identity', { name: 'Ada', email: '' });
+  });
+
   it('names a check it has no words for by the runtime title', () => {
     render(
       <ChecksGroup
@@ -81,7 +97,18 @@ describe('readChecks', () => {
   it('reads the runtime answer and drops what does not hold together', () => {
     expect(
       readChecks({ checks: [{ id: 'git', ok: false, fix_command: 'x', fixable: true }, { id: 1 }] }),
-    ).toEqual([{ id: 'git', ok: false, title: 'git', detail: '', fixCommand: 'x', fixable: true }]);
+    ).toEqual([
+      {
+        id: 'git',
+        ok: false,
+        title: 'git',
+        detail: '',
+        fixCommand: 'x',
+        fixable: true,
+        missingName: false,
+        missingEmail: false,
+      },
+    ]);
     expect(readChecks({})).toBeNull();
   });
 });

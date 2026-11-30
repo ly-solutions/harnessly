@@ -25,6 +25,7 @@ import { applyMachineUpdate, loadUpdateInfo, type TUpdateInfo } from '@/next/fea
 import { machineRows } from '@/next/features/settings/machines';
 import { ObjectActions } from '@/next/features/app-views/slot-pages';
 import MachinesSection from '@/next/features/settings/machines-section';
+import ThisComputerCard from '@/next/features/settings/this-computer-card';
 import { loadRuntimeSettings, saveRuntimeSettings, signOut } from '@/next/features/settings/api';
 import { useEffect, useState } from 'react';
 import { locale, t } from '@/next/i18n';
@@ -167,9 +168,9 @@ const useMachineChecks = (machine: MachineId) => {
   }, [machine]);
   const checks = [...(read?.machine === machine ? read.value : []), ...browser];
   // Pessimistic: the row goes when the machine says the check passes now.
-  const fix = async (id: string) => {
+  const fix = async (id: string, author?: { name: string; email: string }) => {
     setFixing(id);
-    const next = await fixMachineCheck(machine, id);
+    const next = await fixMachineCheck(machine, id, author);
     setFixing(null);
     if (!next) {
       toast(t('next.settings.checks.fixFailed'), { tone: 'error' });
@@ -371,7 +372,8 @@ export const GeneralPage = ({ machine, name, pending, changes }: IGeneralPagePro
             checks={machineChecks.checks}
             fixing={machineChecks.fixing}
             onCopy={machineChecks.copy}
-            onFix={(id) => void machineChecks.fix(id)}
+            key={machine}
+            onFix={machineChecks.fix}
           />
           <BaseSkipped
             items={baseSkipped.items}
@@ -420,6 +422,9 @@ export const MachinesPage = ({ now, pending }: IMachinesPageProps) => {
         busy={new Set(waiting.keys())}
         onMakeMain={(id) => void run(id, t('next.settings.failed'), () => savePerson({ defaultMachine: id }))}
         below={(row) => <MachineMoveCard machine={row.id} name={row.name} online={row.online} />}
+      />
+      <ThisComputerCard
+        machines={(rows ?? []).filter((row) => row.online).map((row) => ({ id: row.id, name: row.name }))}
       />
       {(rows ?? []).map((row) => (
         <ObjectActions

@@ -38,6 +38,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/hub/vaultsvc"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
 	"github.com/ly-solutions/harnessly/internal/sameorigin"
+	"github.com/ly-solutions/harnessly/internal/viewonly"
 	"github.com/ly-solutions/harnessly/internal/webstatic"
 	"github.com/ly-solutions/harnessly/internal/wire"
 )
@@ -412,11 +413,19 @@ func isNavigation(r *http.Request) bool {
 // another origin could show the machine under its own buttons and have the person click through (clickjacking), so
 // only Sec-Fetch-Dest: document passes. Without Fetch Metadata the Origin header says the same for the requests that
 // carry one, and frameHeaders closes the rest.
+//
+// The app's service worker (web/public/sw.js) answers the app's pages and fetches them itself; that fetch keeps the
+// navigation's mode and has no destination (Sec-Fetch-Dest: empty). No page can make such a request: a navigate mode is
+// the browser's own, and only the worker of the hub's origin sees the navigations to the hub. So a navigation with no
+// destination is a whole page opened through the hub's worker — a link to a chat from another site — and
+// passes as a document does; a frame is still closed by frameHeaders.
+func pageDest(dest string) bool { return dest == "document" || dest == "empty" }
+
 func refuseCrossSite(w http.ResponseWriter, r *http.Request) bool {
 	if !sameorigin.CrossSite(r) {
 		return false
 	}
-	if isNavigation(r) && r.Header.Get("Sec-Fetch-Mode") == "navigate" && r.Header.Get("Sec-Fetch-Dest") == "document" {
+	if isNavigation(r) && r.Header.Get("Sec-Fetch-Mode") == "navigate" && pageDest(r.Header.Get("Sec-Fetch-Dest")) {
 		return false
 	}
 	httpx.WriteError(w, r, httpx.ErrCrossSite)
@@ -457,8 +466,11 @@ func (s *Service) servePath(w http.ResponseWriter, r *http.Request, id string) {
 	if s.serveMachineHub(w, r, p, id) {
 		return
 	}
-	if lvl < machaccess.LevelTasks && s.serveViewer(w, r, p.User, m) {
-		return
+	if lvl < machaccess.LevelTasks {
+		if s.serveViewer(w, r, p.User, m) {
+			return
+		}
+		r = r.WithContext(viewonly.With(r.Context()))
 	}
 	if s.serveHome(w, r, p.User, m, func(ctx context.Context, w http.ResponseWriter) { s.forward(w, r.Clone(ctx), p.User, m) }) {
 		return
@@ -522,8 +534,11 @@ func (s *Service) serveRuntimeHost(w http.ResponseWriter, r *http.Request, id st
 	if s.serveMachineHub(w, r, p, id) {
 		return
 	}
-	if lvl < machaccess.LevelTasks && s.serveViewer(w, r, p.User, m) {
-		return
+	if lvl < machaccess.LevelTasks {
+		if s.serveViewer(w, r, p.User, m) {
+			return
+		}
+		r = r.WithContext(viewonly.With(r.Context()))
 	}
 	if s.serveHome(w, r, p.User, m, func(ctx context.Context, w http.ResponseWriter) { s.forward(w, r.Clone(ctx), p.User, m) }) {
 		return
@@ -641,7 +656,13 @@ func (s *Service) grant(ctx context.Context, u store.User, m store.Machine) (hub
 }
 
 func (s *Service) grantFor(ctx context.Context, u store.User, m store.Machine, verifiedOwner bool) (hubproto.SessionGrant, error) {
+	// A watcher's session is another one: it says so to the runtime.
+	watching := viewonly.Watching(ctx)
 	key := u.ID + "/" + m.ID
+	if watching {
+		verifiedOwner = false
+		key = "view/" + key
+	}
 	if verifiedOwner {
 		key = "verified-owner:" + u.Email + "/" + key
 	}
@@ -667,7 +688,11 @@ func (s *Service) grantFor(ctx context.Context, u store.User, m store.Machine, v
 	gctx, cancel := context.WithTimeout(context.Background(), grantTimeout)
 	defer cancel()
 	var g hubproto.SessionGrant
-	err := s.reg.DoInto(gctx, m.ID, hubproto.OpRuntimeSess, map[string]any{"subject": u.Email, "name": u.Name, "verifiedOwner": verifiedOwner}, &g, grantTimeout)
+	params := map[string]any{"subject": u.Email, "name": u.Name, "verifiedOwner": verifiedOwner}
+	if watching {
+		params["view"] = true
+	}
+	err := s.reg.DoInto(gctx, m.ID, hubproto.OpRuntimeSess, params, &g, grantTimeout)
 	if err == nil && (g.Token == "" || g.CookieName == "" || strings.ContainsAny(g.Token+g.CookieName, "; \r\n,")) {
 		err = httpx.New(http.StatusBadGateway, "machine_error", "Машина выдала непонятный сеанс")
 	}
@@ -791,6 +816,14 @@ func (s *Service) Kick(spaceID, userID string) {
 	}
 }
 
+// dropAssertion takes the gateway's sign-in assertion (config.ProxyJWT) off a request that goes on to a machine: it
+// signs its bearer in to the hub, so it ends here, like the cookie.
+func (s *Service) dropAssertion(h http.Header) {
+	if s.cfg.ProxyJWT.On() {
+		h.Del(s.cfg.ProxyJWT.Header)
+	}
+}
+
 // runtimeCookie is the cookie header the runtime takes for a signed-in person.
 func runtimeCookie(g hubproto.SessionGrant) string { return g.CookieName + "=" + g.Token }
 
@@ -859,6 +892,7 @@ func (s *Service) forward(w http.ResponseWriter, r *http.Request, u store.User, 
 			h := pr.Out.Header
 			h.Del("Authorization")
 			h.Del("Proxy-Authorization")
+			s.dropAssertion(h)
 			h.Set("Cookie", runtimeCookie(g))
 			// The person's settings a runtime works by are the hub's word, never the browser's.
 			h.Del(wire.PersonHeader)
@@ -974,3 +1008,9 @@ a{color:#1c1b19;font-weight:600}
 </style></head>
 <body><main><h1>%s</h1><p>%s</p><a href="%s">Вернуться в harnessly</a></main></body></html>
 `
+
+// ForwardAs sends a request the hub made itself to the machine as the person u, the way their own would go (HRN-1799:
+// a comment to the agent kept while the machine was off). path is the runtime's, without /m/<id>.
+func (s *Service) ForwardAs(w http.ResponseWriter, r *http.Request, u store.User, m store.Machine) {
+	s.forward(w, r, u, m)
+}

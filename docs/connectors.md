@@ -219,7 +219,8 @@ said on the page (the source's error), never the token. Without a token the addr
 **The address and where the body is.** `https://<hub>/api/platform/automations/hook/m/<machine>/<connection>` (with
 `/<secret>` when the secret is in the address): the hub's automation hook, next to `/hook`, not a second receiver of
 its own. The hub keeps nothing of the request and does not know the secret: it checks the shape of the address,
-limits the size (1 MiB, else 413) and the rate (60 a minute per address, 30 at once, else 429), and passes the body
+limits the size (1 MiB, else 413) and the rate (600 a minute from one sender's IP, 300 at once; 60 a minute per
+address of a machine the hub has, 30 at once; else 429), reads nothing for an unknown machine (503), and passes the body
 and the headers the presets read over the machine's link (`connectors.webhook`, served while the machine lets the hub
 reach the runtime for automations). The body lives in the hub's memory for the time of that call only and is never
 logged; the machine away is 503, and the sender tries again. On the machine the runtime checks the proof by the secret
@@ -260,20 +261,79 @@ the loop.
 
 - **Connect.** Settings → Connections → Feeds → «MCP recipe»: the MCP server (a choice of the connected ones) and
   the recipe. The check is a dry run: the tool is called once and the form shows how many things it found and the
-  first one — what the events will look like.
+  first one — what the events will look like. The usual way now is the trigger form below, or trigger_add.
 - **Only reads.** A tool the server marks destructive never runs; one it does not mark read-only is refused unless
   the person allows it in the form.
 - **The answer** is the tool's `structuredContent`, else its first text content read as JSON; paths are dotted
   (`data.items`, `items.0.id`); a time is RFC 3339 or Unix seconds or milliseconds. `{{cursor}}` in a string argument
-  is the greatest value of the field `cursor` seen so far ("" on the first poll).
+  is the greatest value of the field `cursor` seen so far; an argument that is `"{{cursor}}"` alone is left out on the
+  first poll, and `"{{cursor:number}}"` passes it as a number (Mattermost's `since` in milliseconds). The list may be an
+  object of id → thing (Mattermost's `posts`): its values are the things. `filter` ({path: text}) keeps only things
+  whose field contains the text; `mode` (digest, notify, agent) is the trigger's mode the first time the hub sees it
+  (the fact `mode`, read by the hub and not journaled); `via` calls a tool behind a gateway server (below).
 - **Events.** `feed.item`, one per thing not seen before, its id `<trigger>:<thing's id>`, the facts `trigger` and
   `server`. The first poll gives none: it learns what is there, so connecting a service does not pour its past into
   the digest. Every `every` (1m–24h, 10m by default). They go to the hub's journal and the inbox (`feed`) like any
   connector's, and each recipe is a trigger of its own in the catalog (`/events` → «Триггеры»).
 
-A tool can return a checkpoint for an entire page, including an empty first page. Set
-`pageCursor` to the path of that string. The next poll passes it through `{{cursor}}`.
-When configured, a missing checkpoint fails the poll and retains the existing cursor.
+A source can return an opaque checkpoint for one complete response, including an empty item list. Set
+`pageCursor` to the path of that non-empty string. The next poll passes it through `{{cursor}}`. A missing
+checkpoint or item list fails the poll without advancing the cursor. Use `pageCursor` instead of the per-item
+`cursor`; a source that needs `next` for pagination within a poll uses the per-item cursor instead.
+
+### Recipe v2
+
+- **`watch`** (up to 8 dotted paths): a change of one of them on a thing already seen is an event `item.changed`, its
+  facts `changed` (the fields) and `<field>: "was → now"` — a generation's `status: "running → done"`. The memo keeps a
+  hash of each watched value; a short status-like value (letters, digits, `_ . : / -`, at most 32) is kept beside its
+  hash to say «was», a longer one only as its hash («… → now»).
+- **`facts`** (up to 8 paths): put into every event's facts, values clipped at 120 characters, for rules to filter by.
+- **`next`** `{path, arg}`: the next page's cursor in the answer and the argument (or query parameter) it goes in; at
+  most 5 pages a poll. More pages than that: a warning in the trace and on the connection (`warning`, shown in the
+  list), and the rest is read at the next poll — nothing is lost silently. The warning goes away when a poll reads all.
+- **Times** in the cursor compare as times (RFC 3339 of any precision and zone, `2006-01-02 15:04:05`, a date), not as
+  text; numbers as numbers.
+- **An API source**: `path` (and `query`) instead of `tool` — the recipe's connection is an API (transport `api`), the
+  runtime makes a GET to it with the person's keys (`mcpconn.Service.CallAPI`); `{{cursor}}` in the path or a query
+  value is the cursor. Only GET: a recipe never writes.
+- **`script`**: a JavaScript function `(answer, memo) => ({items, memo})` that reshapes each answer when paths are not
+  enough; `items` are then the things (mapped by `id`, `at`, … as usual) and `memo` comes back at the next poll. It runs
+  in `internal/scriptbox`: node under Landlock and seccomp (no sockets, nothing writable, only system and node folders
+  readable, empty environment, `--max-old-space-size=32`, killed after 5 s), the script in a fresh vm context without
+  require, process, timers, fetch or code from strings, with a 200 ms timeout. The runtime makes every call to the
+  service; the script only transforms. A machine without node or Landlock refuses a recipe with a script.
+- **Versions**: `version` counts a trigger's recipes. A change goes through the person: the trigger form, or
+  `trigger_add` with `replace: <connection id>`, whose card says «version N → N+1» and how the script changed (its
+  sha256), and keeps the trigger's cursor and memo (`connectors.Service.Reconfigure`).
+
+### Which tools can be a trigger
+
+- **Classifier, no model** (`internal/mcpconn/triggers.go`): each tool gets a score and its reasons. For: `readOnlyHint`;
+  a name that lists (`list_`, `search_`) or is about what is new (`updates`, `history`, `recent`, `feed`, `unread`…);
+  an argument `since`/`updated_after`/`after`/`cursor` (the best one takes the cursor) or `page`/`limit`; an output
+  schema that is a list of things with an id and a time. Against, and excluded: `destructiveHint`; a name whose verb
+  changes something (`create`, `send`, `post_`, `delete`, `update`, `generate`, `upload`, `edit`, …). A person's name of
+  what it catches comes from the tool's name and description («Новые сообщения в канале»). The reasons go to the
+  developer mode's trace (`mcp:<slug>`, part `classify`).
+- **Gateways** (one MCP server in front of many, with `list_tools` / `call_tool`): unfolded through the list tool;
+  the candidate is the tool behind it, and its recipe has `via` — the call tool and its argument names. The guard
+  judges the tool behind the gateway by what the list says of it, never the call tool.
+- **Draft**: one call of the tool, only when asked, and its answer's shape guesses `items`, `id`
+  (`id`/`uuid`…), `at` (`created_at`/`create_at`/`ts`/`time`…), `title` (`message`/`title`/`name`/`text`…), `actor`
+  (`user_id`/`author`…), `url` (`permalink`/`url`…), `thread`, and the cursor.
+- **Routes** (the page's session): `GET <platform>/mcp/<id>/triggers` → candidates; `POST …/triggers/draft` → a draft
+  recipe and the newest things; `POST …/triggers/try` → the newest things as they will be events; `POST …/triggers` →
+  the trigger made, a connection of `mcp-recipe` (`cmd/runtime/routes_mcp_triggers.go`).
+- **The page**: on an MCP connection in Settings → Connections, chips «Может быть триггером: …»; «Сделать триггером»
+  opens the form (the tool's arguments, a draft from one call, the paths, how often, a filter, the mode), «Проверить»
+  shows three newest things as events, «Сохранить» makes it and links to the hub's `/events?tab=triggers`.
+- **Agents**: the hub's `trigger_add(connection, recipe)` — `candidates: true` lists the tools that fit; `dry_run` runs
+  the recipe once; then the person says yes on a card in the chat (as for `connection_add`), and only then the trigger
+  exists. The hub's guide (step 9) sends agents there instead of handing the person JSON.
+- **Mattermost** (`mattermost-mcp`, `@bryanberger/mattermost-mcp@0.5.0`): `get_channel_posts` is «New messages in a
+  channel»; its draft is `{"tool": "get_channel_posts", "args": {"channel_id": "<channel>", "since":
+  "{{cursor:number}}"}, "items": "posts", "id": "id", "at": "create_at", "actor": "user_id", "title": "message",
+  "thread": "root_id", "cursor": "create_at"}`.
 
 ## Folder (`internal/connectors/folder`)
 
@@ -296,6 +356,63 @@ in one batch (a checkout, a sync) is one event with `change: bulk` and `count`. 
 query=<words>` — matching lines as `path:line: text`. All as untrusted data. No action: writing into the folder is the
 agent's ordinary work with files.
 
+## Obsidian (`internal/connectors/obsidian`, plugin `clients/obsidian`)
+
+The vault stays on the person's device (a laptop, a phone, any Obsidian): the harnessly plugin of Obsidian pushes the
+notes the person chose to the machine, through the hub, as a webhook. The Folder connector above is for a vault that
+lives on the machine itself.
+
+**Connect.** Settings → Connections → Files → «Obsidian». The steps show the plugin's archive
+(`<hub>/dl/obsidian/harnessly-obsidian.zip`: a `harnessly/` folder for `<vault>/.obsidian/plugins/`; the hub also
+serves `main.js`, `styles.css`, `manifest.json` there, which the plugin reads to offer its updates), then the pairing
+link `obsidian://harnessly?pair=hly1.…` with its QR code. The code is base64url JSON `{u, s, n, p}`: the connection's
+hook address, its generated key, its name and the plugin address; the plugin takes only https (http for localhost).
+On pairing the person picks «choose what to share» (nothing goes) or «share the whole vault» (all but `#private`).
+
+**What is shared** is decided in Obsidian, per note, in this order: frontmatter `harnessly: true|false`; the «never»
+tags (`private` by default, a tag covers its nested tags); the note's own switch; the «always» tags; the nearest
+folder's switch (the vault root included); otherwise private. The Harnessly panel shows the folder tree with
+three-state switches and counts, the tags and the notes over 512 KiB that are not sent; the file menu, the commands
+and a dot in the file explorer do the same. A note's links go only to notes that are shared too, so a private note's
+name never leaves the vault.
+
+**The wire.** `POST` to the hook with `X-Signature-256: sha256=<hex HMAC-SHA256 of the body>` and the JSON `{v: 1, id,
+at, vault, device, plugin, upsert: [{path, text, mtime, ctime, title, tags, links}], delete: [paths], manifest: {sync,
+part, parts, paths}}`. A wrong signature is 401, a batch more than 10 minutes off or repeated by `id` is refused.
+Bodies stay under the hub's 1 MiB and its 60 requests a minute. A full sync (on start, on a change of the rules, on
+«Sync now») ends with the manifest — every shared path, in parts of 4000 — and the machine drops what is not in it:
+a note made private is gone from the machine at the next send. Paths are relative `.md`/`.canvas`, without `..`.
+
+**Events.** Only after the first full manifest (the first sync teaches, it does not flood): `note.created`,
+`note.changed` (`change: modified|removed`, one per note in 15 minutes) and `note.task` for a new open task with a
+date (`- [ ] … 📅 2026-12-01` or `due:: …`), facts `path`, `folder`, `vault`, `tags`; more than 100 in one batch is one
+`change: bulk` event with `count`.
+
+**Reads**, all untrusted data: `notes [folder=] [tag=] [limit=100]` (newest first), `note path=` (with links and
+backlinks among shared notes), `search query=`, `tags`, `links path=`, `changes [since=24h] [limit=]`. No action:
+the agent does not write into the vault.
+
+## Developer mode
+
+Settings → Developer mode (`developerMode` in the machine's settings file, `PATCH /api/config`) turns on a trace of
+the connectors. Computer only: on a phone the section is left out of the list and the panel is never drawn.
+
+- **What is written** (`internal/connectors/trace.go`, a ring of the last 300 lines per connection, in memory): each
+  check (`Service.Check`, `Connect`) and poll (`polling.Watch`) with its time, how many events, their ids and the
+  cursor before and after; a source that stopped and why; each event's raw envelope and its destinations at commit;
+  what each destination (the hub's journal, the inbox, the rules) took at delivery. The MCP recipe adds the tool's
+  arguments, time and answer (clipped at 16 KB), how many things, the new ids, the cursor, and a refusal of its guard
+  with the reason. The key `mcp-sync` lists what is in `mcp-connections.json` (at most once a minute);
+  `connectors.TraceSyncSeen` is the hook the synchronization of the agents' MCP writes to.
+- **Nothing is written while the mode is off** (`Trace.On()` reads the settings file, cached for 2 s).
+- **The trace stays on the machine.** No destination reads it; the services' answers never reach the hub's journal.
+  Only the person's page session reads it (an agent's CLI token is refused):
+  `GET <platform>/connectors/trace[?conn=<id>&limit=N]` → `{on, entries, conns}`, and
+  `GET <platform>/connectors/trace/stream[?conn=<id>]` (SSE, one entry per `data:`).
+- **The page**: a folding panel at the bottom of Settings → Connections (`features/devmode/trace-panel.tsx`) with a
+  filter by connection; a line shows time, level, connection, part and message, and unfolds to its raw JSON. The
+  hub's `/events` page has no panel: it is the hub's, and the trace is a machine's that never goes to the hub.
+
 ## The page
 
 Settings → Connections has a part «Mail, calendars, feeds» drawn from the catalog (`GET <platform>/connectors`):
@@ -303,6 +420,27 @@ cards grouped by kind, a card opens the form of its `Spec.Fields` (a choice is a
 field), the connected ones with «Check» and «Disconnect» and words only when something is wrong. A proposed action is
 a card over the field of the chat that asked (`web/app/next/bindings/connector-actions.tsx`), kept in step by a long
 wait on `<platform>/connector-actions?rev=`. A new connector needs nothing on the page: its `Spec` is enough.
+
+## The push to the person's phone
+
+Every proposal that waits for the person (`Service.OnPropose`) is also a web push (`cmd/runtime/push_approvals.go`):
+title «Send a message · Telegram: Misha?», then the subject, a preview of the text and why. It goes to the phone the
+person used most recently (else to every device), and to none while a device shows the chat with the card;
+`harnessly connector act … --notify <device id>|last|mobile|all|none` picks. The notification has «Send / Don't send»
+buttons where the browser shows them (Android, desktop Chrome; iOS shows none — a tap opens the chat with the card).
+A button posts `/api/push/act {proposal, verb, token}`: the token is random, made for that proposal only, kept in the
+runtime's memory, single-use, gone with the proposal; it is in no proposal JSON and no CLI or MCP answer, only in the
+encrypted push. Once the proposal is answered anywhere, a quiet notification with the outcome replaces it (same tag).
+Trusted and direct sends make no card and no push. The devices (`push-subscriptions.json`) carry a name from the
+browser, when they were stored, seen and last used: `harnessly devices` lists them, `harnessly push send --device …`
+is an agent's own push (6 in 10 minutes).
+
+A device that gets no push from the machine sees, in the chat, a card «Turn on notifications on this device»
+(`web/app/next/bindings/push-offer.tsx`): one tap asks the browser and subscribes (a browser lets a page ask only from a
+tap); «Not now» hides it for a week. It comes back regardless when the chat's agent runs `harnessly push ask [--why]`
+(it waits and prints the devices that subscribed) or proposes a send while no device is subscribed (`pushAsk` and
+`pushDevices` in `<platform>/connector-actions`). A Safari tab on an iPhone is told to add the app to the Home Screen;
+a blocked permission, where to allow it. The system switch of Settings → Notifications subscribes too.
 
 ## The calendar (`caldav`)
 

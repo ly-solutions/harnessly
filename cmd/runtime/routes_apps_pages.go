@@ -9,6 +9,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/apps"
 	"github.com/ly-solutions/harnessly/internal/gate"
 	"github.com/ly-solutions/harnessly/internal/sameorigin"
+	"github.com/ly-solutions/harnessly/internal/wire"
 )
 
 // appPages are the tools and the context the views of a chat's apps offer from the page (internal/apps/pagetools.go).
@@ -26,7 +27,7 @@ var appPages = apps.NewPageTools()
 //
 // Only an app that is on in the chat is heard, and of it only what its rights open: tools with tools.page, the context
 // with context.publish.
-func appPageRoutes(d deps, reg *apps.Registry, pages *apps.PageTools, chats appChats) []gate.Route {
+func appPageRoutes(d deps, reg *apps.Registry, pages *apps.PageTools, record func(string) (wire.Conversation, bool)) []gate.Route {
 	guard := func(method string, w http.ResponseWriter, r *http.Request) bool {
 		if sameorigin.Refuse(w, r) {
 			return false
@@ -48,7 +49,6 @@ func appPageRoutes(d deps, reg *apps.Registry, pages *apps.PageTools, chats appC
 	bad := func(w http.ResponseWriter) {
 		secretJSON(w, http.StatusBadRequest, map[string]string{"error": "bad-request"})
 	}
-	opens := apps.OpenWindowOpens(d.DataDir)
 	report := func(w http.ResponseWriter, r *http.Request) {
 		if !guard(http.MethodPost, w, r) {
 			return
@@ -61,38 +61,22 @@ func appPageRoutes(d deps, reg *apps.Registry, pages *apps.PageTools, chats appC
 			bad(w)
 			return
 		}
-		rec, ok := chats.record(b.Conversation)
+		rec, ok := record(b.Conversation)
 		if !ok {
 			secretJSON(w, http.StatusNotFound, map[string]string{"error": "no-chat"})
 			return
 		}
 		var kept []apps.PageReport
-		names := map[string]string{}
 		for _, a := range b.Apps {
 			m := apps.PageApp(a.App, rec.Apps, reg)
 			if m == nil {
 				continue
 			}
 			kept = append(kept, apps.PageReportAllowed(m, a))
-			// An app that works in the background has its view up without the person opening it: no event for it.
-			if !m.Allows("background") {
-				names[a.App] = m.Name
-			}
 		}
 		if err := pages.Report(b.Conversation, kept); err != nil {
 			bad(w)
 			return
-		}
-		// The first report of an app in the chat: its window is up, and the agent at rest is given a turn (v2_appopen.go).
-		// The send waits for the chat's actor, so the page's report does not wait for it.
-		for _, a := range kept {
-			name, greets := names[a.App]
-			if !greets {
-				continue
-			}
-			if cmd, ok := appOpens.opened(opens, rec, name, a); ok {
-				go appOpens.send(chats, cmd)
-			}
 		}
 		secretJSON(w, http.StatusOK, map[string]any{"kept": len(kept)})
 	}

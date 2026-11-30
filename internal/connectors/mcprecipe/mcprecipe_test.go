@@ -110,6 +110,53 @@ func TestPickAndWhen(t *testing.T) {
 	}
 }
 
+func TestRecipeWritesTheTrace(t *testing.T) {
+	old := connectors.Trace
+	connectors.Trace = connectors.NewTracer(50)
+	defer func() { connectors.Trace = old }()
+	f := &fakeMCP{specs: []mcpconn.ToolSpec{{Name: "list_jobs", Annotations: &mcpconn.ToolAnnotations{ReadOnlyHint: yes()}}},
+		jobs: []map[string]any{{"id": 1, "done_at": "2026-11-21T09:00:00Z", "prompt": "a cat"}}}
+	Service = f
+	defer func() { Service = nil }()
+	in, _ := instance()
+	ctx := context.Background()
+	c := conn{}
+	// Off: nothing is kept.
+	if _, _, err := c.Poll(ctx, in, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := connectors.Trace.Recent("c1", 0); len(got) != 0 {
+		t.Fatalf("written while off: %+v", got)
+	}
+	connectors.Trace.SetEnabled(func() bool { return true })
+	f.jobs = append(f.jobs, map[string]any{"id": 2, "done_at": "2026-11-21T10:00:00Z", "prompt": "a dog"})
+	if _, _, err := c.Poll(ctx, in, ""); err != nil {
+		t.Fatal(err)
+	}
+	got := connectors.Trace.Recent("c1", 0)
+	if len(got) != 2 {
+		t.Fatalf("entries: %+v", got)
+	}
+	call, poll := string(got[0].Data), string(got[1].Data)
+	if !strings.Contains(got[0].Message, "2 items") || !strings.Contains(call, `"since":"2026-11-21T09:00:00Z"`) ||
+		!strings.Contains(call, `"answer"`) || !strings.Contains(call, `"ms"`) {
+		t.Fatalf("call: %s %s", got[0].Message, call)
+	}
+	if !strings.Contains(poll, `"new":["generation.done:2"]`) || !strings.Contains(poll, `"cursorBefore":"2026-11-21T09:00:00Z"`) ||
+		!strings.Contains(poll, `"cursorAfter":"2026-11-21T10:00:00Z"`) {
+		t.Fatalf("poll: %s", poll)
+	}
+	// A refusal of the guard is written with its reason.
+	f.specs[0].Annotations = &mcpconn.ToolAnnotations{DestructiveHint: yes()}
+	if _, _, err := c.Poll(ctx, in, ""); err == nil {
+		t.Fatal("destructive tool polled")
+	}
+	last := connectors.Trace.Recent("c1", 1)[0]
+	if last.Level != connectors.TraceWarn || !strings.Contains(last.Message, "guard refused") || !strings.Contains(string(last.Data), "destructive") {
+		t.Fatalf("guard: %+v %s", last, last.Data)
+	}
+}
+
 type mentionMCP struct {
 	fakeMCP
 	reply string
@@ -128,12 +175,16 @@ func TestMentionCheckpointSurvivesEmptyPageAndFailedPoll(t *testing.T) {
 	t.Cleanup(func() { Service = nil })
 	in, _ := instance()
 	in.Config["recipe"] = `{"trigger":"sample.event","tool":"list_events","args":{"cursor":"{{cursor}}"},"items":"items","id":"id","thread":"thread_id","pageCursor":"cursor"}`
+	var cursor connectors.Cursor
 	poll := func(reply string) ([]connectors.Event, error) {
 		f.reply = reply
-		events, _, err := (conn{}).Poll(context.Background(), in, "")
+		events, next, err := (conn{}).Poll(context.Background(), in, cursor)
+		if err == nil {
+			cursor = next
+		}
 		return events, err
 	}
-	if ev, err := poll(`{"structuredContent":{"items":[],"cursor":"75"}}`); err != nil || len(ev) != 0 {
+	if ev, err := poll(`{"structuredContent":{"items":[],"cursor":"opaque/previous"}}`); err != nil || len(ev) != 0 {
 		t.Fatalf("initial checkpoint: %v, %v", ev, err)
 	}
 	for _, invalid := range []string{`{"structuredContent":{"cursor":"80"}}`, `{"structuredContent":{"items":[]}}`} {
@@ -141,11 +192,11 @@ func TestMentionCheckpointSurvivesEmptyPageAndFailedPoll(t *testing.T) {
 			t.Fatalf("accepted malformed page %s", invalid)
 		}
 	}
-	ev, err := poll(`{"structuredContent":{"items":[{"id":"77","thread_id":"thread"}],"cursor":"79"}}`)
-	if err != nil || len(ev) != 1 || ev[0].Thread != "thread" || f.args[len(f.args)-1] != `{"cursor":"75"}` {
+	ev, err := poll(`{"structuredContent":{"items":[{"id":"77","thread_id":"thread"}],"cursor":"opaque/next"}}`)
+	if err != nil || len(ev) != 1 || ev[0].Thread != "thread" || f.args[len(f.args)-1] != `{"cursor":"opaque/previous"}` {
 		t.Fatalf("delivery: events=%v args=%v err=%v", ev, f.args, err)
 	}
-	if ev, err := poll(`{"structuredContent":{"items":[],"cursor":"79"}}`); err != nil || len(ev) != 0 || f.args[len(f.args)-1] != `{"cursor":"79"}` {
+	if ev, err := poll(`{"structuredContent":{"items":[],"cursor":"opaque/next"}}`); err != nil || len(ev) != 0 || f.args[len(f.args)-1] != `{"cursor":"opaque/next"}` {
 		t.Fatalf("continuation: events=%v args=%v err=%v", ev, f.args, err)
 	}
 }
