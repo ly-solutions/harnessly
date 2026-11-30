@@ -228,6 +228,8 @@ type View struct {
 	Title        string        `json:"title,omitempty"`
 	Entry        string        `json:"entry"`
 	Targets      []string      `json:"targets"`
+	// ObjectLinks are exact HTTPS address templates ending in /{object}, handled by this pane view.
+	ObjectLinks []string `json:"objectLinks,omitempty"`
 	// Height is "stage" for a view of the start page (home) that takes the whole stage under the field instead of a
 	// block there; nothing else is run.
 	Height string `json:"height,omitempty"`
@@ -399,6 +401,9 @@ const (
 	maxLinkCards = 8
 	maxStarter   = 140
 )
+
+// objectLinkRe accepts just a fixed origin, a fixed path prefix, and one object segment.
+var objectLinkRe = regexp.MustCompile(`^https://[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(/[a-zA-Z0-9_-]+)*/\{object\}$`)
 
 // linkMatchRe is the form of a link kind: https, a host (a leading "*." for its subdomains), a path that may end with *.
 var linkMatchRe = regexp.MustCompile(`^https://(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(/[^\s*?#]*\*?)?$`)
@@ -821,6 +826,17 @@ func (m *Manifest) Check() Problems {
 		}
 		if m.Trust == TrustDeclarative && (strings.HasPrefix(v.Entry, "https://") || installAt(v.Entry, false)) {
 			add(path+".entry", "a declarative app serves its views from the package")
+		}
+		if len(v.ObjectLinks) > 0 && !contains(v.Targets, TargetPane) {
+			add(path+".objectLinks", "requires a view with the pane target")
+		}
+		if len(v.ObjectLinks) > 8 {
+			add(path+".objectLinks", "at most 8 address templates per view")
+		}
+		for j, link := range v.ObjectLinks {
+			if len(link) > 512 || !objectLinkRe.MatchString(link) {
+				add(fmt.Sprintf("%s.objectLinks[%d]", path, j), "expected an exact HTTPS address template ending in /{object}")
+			}
 		}
 		// The one height the host runs: a view of the start page that takes the whole stage under the field.
 		if v.Height == HeightStage {

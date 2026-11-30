@@ -36,6 +36,8 @@ export interface IObjectReport {
 
 export interface IAppView {
   objectReport?: IObjectReport;
+  /** Exact HTTPS address templates ending in /{object}; metadata only, independent of agent activation. */
+  objectLinks?: string[];
   id: string;
   title?: string;
   targets: string[];
@@ -361,6 +363,8 @@ interface IViewAsk {
   view: string;
   target: TTarget;
   conversation: string | null;
+  /** Do not turn the app on to obtain a chat-bound session. */
+  noActivate?: boolean;
   /** The Sinopia document a view of target `sinopia.<kind>` is shown in. */
   document?: string;
 }
@@ -382,7 +386,7 @@ const askSession = async (m: MachineId, view: IViewAsk): Promise<IViewSession> =
 const READY_MS = 20_000;
 const ready = new Map<string, { at: number; made: Promise<IViewSession> }>();
 const readyKey = (m: MachineId, v: IViewAsk) =>
-  [m, v.app, v.view, v.target, v.conversation ?? '', v.document ?? ''].join('|');
+  [m, v.app, v.view, v.target, v.conversation ?? '', v.document ?? '', v.noActivate === true].join('|');
 
 export const prepareViewSession = (m: MachineId, view: IViewAsk): void => {
   const key = readyKey(m, view);

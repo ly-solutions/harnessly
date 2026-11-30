@@ -110,6 +110,25 @@ describe('planIntents', () => {
     expect(plan?.settled).toEqual(['d', 'a', 'r']);
   });
 
+  it('holds qualifying app objects until the catalog arrives without holding the other intents', () => {
+    const link = open('app-object', 'https://work.example.test/notes/note', { auto: true });
+    const list = [
+      intent('note', link),
+      intent('old', link, NOW, NOW),
+      intent('other', open('task', 'PROJ-1')),
+    ];
+    const first = planIntents(list, null, NOW, { auto: true, appCatalogPending: true });
+    expect(first?.apply.map((x) => x.id)).toEqual(['other']);
+    expect(first?.settled).toEqual(['old', 'other']);
+    expect(planIntents(list, first!.settled, NOW, { auto: true })?.apply.map((x) => x.id)).toEqual(['note']);
+    const kinds = { design: true, artifacts: false, browser: false, files: true };
+    expect(planIntents(list, null, NOW, { auto: true, kinds, appCatalogPending: true })?.settled).toEqual([
+      'note',
+      'old',
+      'other',
+    ]);
+  });
+
   it('the browser kind off holds even the agent’s own open of a stand: its card opens it on a click (HRN-1623)', () => {
     const list = [
       intent('ab', open('agent-browser', undefined, { auto: true })),

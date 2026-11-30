@@ -370,6 +370,7 @@ const KeptFrame = ({ frame }: { frame: IKeptFrame }) => {
             target="pane"
             viewPort={list.viewPort}
             conversation={frame.conversation}
+            objectPane={asked !== null}
             reloadToken={frame.reload}
             key={asked ?? ''}
             data={opens ? { object: opens } : undefined}

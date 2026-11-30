@@ -50,6 +50,7 @@ export const usePaneIntents = (
   apply: (intents: IPaneIntent[]) => void,
   /** Every live intent of the conversation, on each look: what is told by intents already applied (whose a tab is). */
   onList?: (intents: IPaneIntent[]) => void,
+  appCatalogPending = false,
 ): void => {
   const last = useRef<string | null>(null);
   /** One read; true when the machine's list changed. */
@@ -62,8 +63,12 @@ export const usePaneIntents = (
     const intents = parseIntents(body);
     if (changed) onList?.(intents);
     const auto = paneAutoStateSnapshot();
-    const plan = planIntents(intents, readSeen(tab), Date.now(), { auto: auto.on, kinds: auto.kinds });
-    if (!plan) return changed;
+    const plan = planIntents(intents, readSeen(tab), Date.now(), {
+      auto: auto.on,
+      kinds: auto.kinds,
+      appCatalogPending,
+    });
+    if (!plan || plan.settled.length === 0) return changed;
     writeSeen(tab, plan.settled);
     if (plan.apply.length === 0) return changed;
     apply(plan.apply);

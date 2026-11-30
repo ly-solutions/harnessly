@@ -243,6 +243,12 @@ The frame is shown at once, as a site: the page does not wait for the machine's 
 waits for it instead), and the view counts as up when its page has loaded, with or without a handshake. So a remote view
 should read its own data from its own server and move between its own screens by itself (the History API keeps the
 bridge), and use the bridge for what only the host has: the theme, the chat, a tool call that signs the person in.
+A pane view can declare `objectLinks`, for example `["https://boards.example.org/b/{object}"]`.
+A matching chat link offers a native **Open in pane** action for the installed, available app, without
+activating its agent integration or running the view until opened. The original link remains available in
+the browser; the app receives only the object ID, not the link's query or fragment. Only the last path
+segment may vary, and two different apps claiming the same address do not choose a winner automatically.
+
 An entry may declare `{object}`. Opening `app:<id>/<view>/<object>` replaces it with the validated object (letters, digits,
 `.`/`_`/`-`, at most 128 characters); a missing or unsafe object refuses the frame. This keeps a dynamic remote page on its
 own origin; nesting it inside a package view would instead inherit that view's opaque-origin sandbox.

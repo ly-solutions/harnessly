@@ -6,14 +6,15 @@
 // what a turn made, «Документы» of the right column, the agent's `open`) is the same slug, so it opens in the same app tab;
 // before HRN-1647 it fell through to the old documents tab of the pane and one document stood in two views.
 import type { IInstalledApp } from '@/next/features/app-views/api';
+import { APP_OBJECT_RE } from '@/next/routes/app-object';
 import { boardPlaceOf, type IBoardPlace } from '@/next/features/pane/board-link';
+import { cardKindOf } from '@/next/features/chat/link-card';
 import { appConfig, type IAppConfig } from '@/platform/config';
 
 /** The documents app's id, as its package names it (platform/docs-redirect DOCS_APP). */
 export const DOCS_APP = 'harnessly.docs';
 
 const DOC_PATH_RE = /^(?:\/[^/]+)*\/docs\/([^/]+)\/?$/;
-const SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const READER_ONLY = ['v', 'thread', 'focus', 'legacy'] as const;
 /** A document of another service, as the runtime names it (internal/docprovider alias.go). */
 const ALIAS_PREFIX = 'x-';
@@ -58,7 +59,7 @@ export const docSlugOf = (
   } catch {
     return null;
   }
-  return SLUG_RE.test(slug) && !slug.startsWith(ALIAS_PREFIX) ? slug : null;
+  return APP_OBJECT_RE.test(slug) && !slug.startsWith(ALIAS_PREFIX) ? slug : null;
 };
 
 /** Where a document opens in the pane: the documents app's view for the pane and the document's slug; null when the
@@ -72,13 +73,48 @@ export const docPlaceOf = (
   const slug = docSlugOf(target, origin, config);
   if (slug === null || !apps) return null;
   const app = apps.find((a) => a.id === DOCS_APP);
-  if (!app || app.muted || app.off || (app.state !== undefined && app.state !== 'ready')) return null;
+  if (!app || app.muted || app.off || app.consent || (app.state !== undefined && app.state !== 'ready'))
+    return null;
   const view = app.views.find((v) => v.targets.includes('pane'));
   return view ? { app: app.id, view: view.id, slug } : null;
 };
 
+// Declared matches never use credentials, queries or fragments as view data. Only one validated slug crosses into
+// the app's pane view. Ambiguous claims do not select an app silently.
+function* declaredObjectPlaces(target: string, apps: readonly IInstalledApp[]) {
+  if (!target.startsWith('https://')) return;
+  try {
+    const url = new URL(target);
+    if (url.username || url.password) return;
+    for (const app of apps) {
+      for (const view of app.views) {
+        if (!view.targets.includes('pane')) continue;
+        for (const link of view.objectLinks ?? []) {
+          if (!link.endsWith('/{object}')) continue;
+          const prefix = new URL(link.slice(0, -'{object}'.length));
+          if (url.origin !== prefix.origin || !url.pathname.startsWith(prefix.pathname)) continue;
+          let slug: string;
+          try {
+            slug = decodeURIComponent(url.pathname.slice(prefix.pathname.length).replace(/\/$/, ''));
+          } catch {
+            continue;
+          }
+          if (!APP_OBJECT_RE.test(slug)) continue;
+          yield { app, view, slug };
+        }
+      }
+    }
+  } catch {
+    return;
+  }
+}
+
+/** Even an unavailable app's object link retains a link to the original. */
+export const isDeclaredObjectLink = (target: string, apps: readonly IInstalledApp[]): boolean =>
+  !declaredObjectPlaces(target, apps).next().done;
+
 /**
- * The one rule of the pane for a document or a board: whatever opened it (the agent's `open`, a chip, a card
+ * The one rule of the pane for a document, board or app object: whatever opened it (the agent's `open`, a chip, a card
  * of the turn, «Документы» of the right column, the old documents list), a board goes to the boards app's tab and a
  * document to the documents app's, one tab each, which comes forward with the object when it is there. Null leaves
  * the address to its old tab (the app is not here, a version or a thread of the reader, another service's document).
@@ -87,5 +123,23 @@ export const objectPlaceOf = (
   target: string,
   apps: readonly IInstalledApp[] | null | undefined,
   origin: string,
-  config?: Pick<IAppConfig, 'artifactsUrl' | 'boardsUrl'>,
-): IBoardPlace | null => boardPlaceOf(target, apps, config) ?? docPlaceOf(target, apps, origin, config);
+  config: Pick<IAppConfig, 'artifactsUrl' | 'boardsUrl' | 'readerUrl'> = appConfig(),
+): IBoardPlace | null => {
+  const builtin = boardPlaceOf(target, apps, config) ?? docPlaceOf(target, apps, origin, config);
+  if (builtin) return builtin;
+  // Keep the portal's document/board URLs reserved, including links with reader-only options.
+  if (!apps || cardKindOf(target, config) !== null) return null;
+  try {
+    const url = new URL(target, origin);
+    if (url.origin === origin && DOC_PATH_RE.test(url.pathname)) return null;
+  } catch {
+    return null;
+  }
+  let found: IBoardPlace | null = null;
+  for (const { app, view, slug } of declaredObjectPlaces(target, apps)) {
+    if (app.muted || app.off || app.consent || (app.state !== undefined && app.state !== 'ready')) continue;
+    if (found && (found.app !== app.id || found.view !== view.id || found.slug !== slug)) return null;
+    found = { app: app.id, view: view.id, slug };
+  }
+  return found;
+};

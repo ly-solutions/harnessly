@@ -34,14 +34,23 @@ func TestOpeningAWindowTurnsTheAppOn(t *testing.T) {
 	if code, body := open("app"); code != http.StatusForbidden || !strings.Contains(body, "not-on") || len(conv.Apps) != 0 {
 		t.Fatalf("only the pane's window turns the app on: %d %s %v", code, body, conv.Apps)
 	}
+	openObject := func(conversation string) (int, string) {
+		return call("POST", platformAPI+"/apps/session", `{"app":"acme.demo","view":"main","target":"pane","noActivate":true,"conversation":"`+conversation+`"}`, page)
+	}
+	if code, body := openObject("tab-1"); code != http.StatusForbidden || !strings.Contains(body, "not-on") || len(conv.Apps) != 0 {
+		t.Fatalf("an object cannot obtain a chat-bound session with the app off: %d %s %v", code, body, conv.Apps)
+	}
+	if code, body := openObject(""); code != http.StatusOK || len(conv.Apps) != 0 {
+		t.Fatalf("an object can open without the chat: %d %s %v", code, body, conv.Apps)
+	}
 	code, body := open("pane")
 	var got struct{ Session, Path string }
 	_ = json.Unmarshal([]byte(body), &got)
 	if code != http.StatusOK || got.Session == "" || len(conv.Apps) != 1 || conv.Apps[0] != "acme.demo" {
 		t.Fatalf("the pane's window: %d %s, apps %v", code, body, conv.Apps)
 	}
-	if code, _ := open("pane"); code != http.StatusOK || len(conv.Apps) != 1 {
-		t.Fatalf("a second window of an app that is on: %d %v", code, conv.Apps)
+	if code, _ := openObject("tab-1"); code != http.StatusOK || len(conv.Apps) != 1 {
+		t.Fatalf("an object of an app that is already on can use the chat: %d %v", code, conv.Apps)
 	}
 }
 
