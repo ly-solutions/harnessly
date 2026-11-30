@@ -537,6 +537,8 @@ check "without a SIGHUP the terminal stays off" bash -c "curl -fsS -b '$OWNER' '
 kill -HUP "$AGENT_PID"
 wait_for "after a SIGHUP the policy is back to the defaults" 30 bash -c "curl -fsS -b '$OWNER' '$HUB/api/machines/$MID' | jq -e '.machine.policy.terminal == true'" || true
 machine_env "$T/bin/harnessly-agent" off >/dev/null
+# The policy reload can briefly reconnect the agent. An offline status during that reconnect is not the kill switch.
+wait_for "the agent sees the local kill switch" 15 grep -Fq 'switched off on this machine, closing the hub link' "$T/agent.log" || true
 wait_for "the kill switch takes the machine offline" 40 machine_is "$OWNER" offline || true
 call "$OWNER" POST "/api/machines/$MID/preflight" '{}'
 expect "an offline machine answers machine_offline" "$(j .error)" machine_offline
