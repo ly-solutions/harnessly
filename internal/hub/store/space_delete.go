@@ -47,6 +47,8 @@ var SpaceCascade = []SpaceCascadeStep{
 	{"resource_guest_links", bySpace},
 	{"bus_events", bySpace}, // a space's team events go with it; its members' own events without a space stay theirs
 	{"design_derived", bySpace},
+	{"design_edit_leases", bySpace},
+	{"design_render_jobs", bySpace},
 	{"search_docs", bySpace},
 	{"chat_shares", bySpace},
 	{"resource_access_log", bySpace},
@@ -58,6 +60,7 @@ var SpaceCascade = []SpaceCascadeStep{
 	{"board_bindings", bySpace},
 
 	// Designs are projects of the space's machines.
+	{"design_agent_comments", byMachine},
 	{"design_private_snapshot_pages", byMachine},
 	{"design_private_snapshots", byMachine},
 	{"design_static_pages", `link_id IN (SELECT id FROM design_share_links WHERE ` + byMachine + `)`},
@@ -178,7 +181,10 @@ var SpaceCascade = []SpaceCascadeStep{
 
 // keptOnSpaceDelete lists the tables a space's deletion leaves alone, each with why.
 var keptOnSpaceDelete = map[string]string{
-	"schema_migrations": "installation", "currency_rates": "installation", "prices": "installation",
+	"automation_operators": "the person's right, not the space's",
+	// A row of the space stays too: an emptied list would make an upgraded installation look new (SafeRefTenant).
+	"safe_ref_tenants":  "installation",
+	"schema_migrations": "installation", "instance_defaults": "installation", "currency_rates": "installation", "prices": "installation",
 	"job_leases":      "installation: which replica does a background job",
 	"auth_challenges": "installation", "auth_events": "installation: the record of the deletion itself is here",
 	"users": "person", "identities": "person", "passkeys": "person", "person_settings": "person", "api_tokens": "person", "notice_items": "person", "notice_settings": "person",

@@ -9,6 +9,7 @@
 // an explicit union with the moment of the next try, for the banner «Нет связи · через N с · Сейчас».
 
 import { batch } from '@/next/core/store';
+import { noteNoAnswer, onBackOnline } from '@/next/offline/net';
 import type { Clock } from '@/next/core/clock';
 import {
   parseServerFrame,
@@ -54,6 +55,7 @@ export interface Sink {
   channelError(machine: MachineId, ch: Channel, code: FrameErrorCode): void;
   /** Where a channel stopped before: a cached chat resumes from it. */
   resumeOf(machine: MachineId, ch: Channel): { cursor: Cursor | null; lastEntryId: EntryId | null };
+  forgetResume(machine: MachineId, ch: Channel): void;
   noteCursor(machine: MachineId, ch: Channel, cursor: Cursor): void;
   connection(machine: MachineId, c: Connection): void;
 }
@@ -80,7 +82,11 @@ export const browserEnv: Env = {
     if (typeof window === 'undefined') return () => {};
     if (event === 'online') {
       window.addEventListener('online', fn);
-      return () => window.removeEventListener('online', fn);
+      const stopBack = onBackOnline(fn);
+      return () => {
+        window.removeEventListener('online', fn);
+        stopBack();
+      };
     }
     const onVis = () => {
       if (document.visibilityState === 'visible') fn();
@@ -251,6 +257,7 @@ export class RealtimeClient {
   resnapshot(ch: Channel): void {
     const sub = this.subs.get(ch);
     if (!sub || (this.conn.k !== 'live' && this.conn.k !== 'stale')) return;
+    this.o.sink.forgetResume(this.machine, ch);
     sub.cursor = null;
     sub.resyncing = false;
     this.sendSub(ch);
@@ -431,10 +438,7 @@ export class RealtimeClient {
     const n = (sub.unreadable ?? 0) + 1;
     if (n > UNREADABLE_FRAMES_PER_CHANNEL) return false;
     sub.unreadable = n;
-    // No cursor: the events until the snapshot are dropped, and the sub goes without afterSeq, so no replay of the frame.
-    sub.cursor = null;
-    sub.resyncing = false;
-    this.sendSub(ch);
+    this.resnapshot(ch);
     return true;
   }
 
@@ -540,6 +544,7 @@ export class RealtimeClient {
     const now = this.o.clock.now();
     // Without a probe every failure is the network's; the probe tells a sleeping machine from a dead link.
     const cause: OfflineCause = this.endCause ?? 'network';
+    if (cause === 'network') noteNoAnswer();
     if (cause === 'unauthorized') {
       this.setConn({ k: 'offline', retryAt: Number.POSITIVE_INFINITY, cause });
       return;

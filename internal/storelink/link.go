@@ -125,7 +125,10 @@ func Open(o Options) (*Link, error) {
 	}
 	hc := o.HTTP
 	if hc == nil {
-		hc = &http.Client{Timeout: 5 * time.Minute}
+		// Contents travel several at a time: over HTTP/1.1 the connections are kept for the next ones.
+		t := http.DefaultTransport.(*http.Transport).Clone()
+		t.MaxIdleConnsPerHost = 16
+		hc = &http.Client{Timeout: 5 * time.Minute, Transport: t}
 	}
 	name := o.Name
 	if name == "" {
@@ -387,6 +390,15 @@ func (l *Link) PushNow(ctx context.Context, collection, rel string) error {
 		return ErrNotSyncing
 	}
 	return a.(*filesync.Agent).Scan(ctx, rel)
+}
+
+// HeadUnder is the newest revision of the store the synced folder holds under rel (filesync.Agent.HeadUnder).
+func (l *Link) HeadUnder(collection, rel string) (int64, error) {
+	a, ok := l.running.Load(collection)
+	if !ok {
+		return 0, ErrNotSyncing
+	}
+	return a.(*filesync.Agent).HeadUnder(rel)
 }
 
 // designRefusalGroup names the paths of the design library the store refuses together: a write is judged by the

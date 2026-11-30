@@ -121,6 +121,18 @@ const steered = (state: Message['state'], rev: number): Message => ({
   rev,
 });
 
+it.each(['app-event-0123456789abcdef', 'm-user'])(
+  'recognizes historical app prompts by producer ID (%s)',
+  (clientId) => {
+    const text = '<app-event app="demo" event="opened">window opened</app-event>';
+    loaded([]);
+    applyStep(CONV, { ...prompt0, text, clientId }, null);
+    const item = new ItemsBuilder(CONV, 'local').snapshot()?.find((i) => i.kind === 'turn');
+    expect(item).toBeDefined();
+    expect(item?.prompt?.text).toBe(clientId === 'm-user' ? text : undefined);
+  },
+);
+
 describe('a steered message', () => {
   it("stands in the stack «handed» while it waits in the agent's queue, and is the turn's once the agent read it", () => {
     loaded([]);

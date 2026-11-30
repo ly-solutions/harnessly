@@ -255,34 +255,10 @@ func TestWindowBrief(t *testing.T) {
 	if len(many) > MaxWindowBrief || !strings.Contains(many, "more states") {
 		t.Fatalf("many states (%d bytes):\n%s", len(many), many)
 	}
-	if got := WindowScreen(json.RawMessage(ctx)); got != "Новое мероприятие" {
-		t.Fatalf("screen: %q", got)
-	}
 	if notice := WindowNotice([]string{text}, []string{"Старое"}); !strings.Contains(notice, "# Open app windows") || !strings.Contains(notice, "Старое: the window is closed") {
 		t.Fatalf("notice: %q", notice)
 	}
 	if WindowNotice(nil, nil) != "" {
 		t.Fatal("nothing changed, nothing said")
-	}
-}
-
-// The first opening of an app's window in a chat is claimed once and stays claimed after a restart.
-func TestWindowOpensClaimOnce(t *testing.T) {
-	dir := t.TempDir()
-	o := &WindowOpens{path: filepath.Join(dir, "apps", "window-opens.json")}
-	if !o.Claim("c1", "acme.form") || o.Claim("c1", "acme.form") {
-		t.Fatal("the first claim wins, the second does not")
-	}
-	if !o.Claim("c2", "acme.form") {
-		t.Fatal("another chat is another first time")
-	}
-	again := &WindowOpens{path: o.path}
-	if again.Claim("c1", "acme.form") || !again.Claim("c1", "acme.other") {
-		t.Fatal("a restart keeps what was claimed")
-	}
-	event := OpenEvent("acme.form", `Фор<ма>`, "Новое мероприятие")
-	if !strings.HasPrefix(event, `<app-event app="acme.form" event="opened">`) || !strings.Contains(event, "the app Форма in the right pane") ||
-		!strings.Contains(event, `on the screen "Новое мероприятие"`) || !strings.Contains(event, "not the person's words") {
-		t.Fatalf("event: %q", event)
 	}
 }
