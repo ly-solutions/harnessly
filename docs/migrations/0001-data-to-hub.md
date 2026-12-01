@@ -71,7 +71,9 @@ Fix: none needed.
 
 ### MIG-HASH
 
-The bytes read do not hash to what the machine recorded for them: the file changed while it was read, or it is damaged.
+A delivered file at its working path has different bytes from the version recorded in the chat. The runtime checks
+the hub for the original SHA-256. If the hub already holds it, the original is verified. If the hub lacks it,
+the move reports this code and keeps both the chat record and the working file intact.
 
 Fix: `harnessly migrate retry`. If it fails again, the file on the disk is not what the chat showed; keep a copy aside
 and `harnessly migrate skip` it.

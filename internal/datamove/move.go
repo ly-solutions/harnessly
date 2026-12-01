@@ -56,8 +56,10 @@ type Item struct {
 	Path   string
 	// Sha256 is what the machine recorded for the bytes ("" when it recorded nothing: they are what they hash to).
 	Sha256 string
-	Mime   string
-	Name   string
+	// RecordedSize is the size in a delivered file's link, even when its path now holds another version.
+	RecordedSize int64
+	Mime         string
+	Name         string
 	// Deliver, when set, is an object that is no file: Data goes to the hub by Deliver instead of into a store
 	// collection, and is delivered again whenever it changes (the machine's sidebar).
 	Data    []byte
@@ -175,6 +177,8 @@ type record struct {
 	// Limit is the biggest object the store took when it refused this one for its size (MIG-TOO-BIG); 0 in a journal
 	// written before it was kept, which was MaxBytes.
 	Limit int64 `json:"limit,omitempty"`
+	// CheckedOriginal records a definitive lookup after the delivered file changed or disappeared.
+	CheckedOriginal bool `json:"checkedOriginal,omitempty"`
 	// Retry is a person's ask to try a failed object again.
 	Retry bool `json:"retry,omitempty"`
 	// Dirty: changed since the hub last took it.
@@ -365,6 +369,10 @@ func (m *Mover) due(it Item) bool {
 	switch {
 	case r == nil:
 		return false
+	case !r.CheckedOriginal && it.Kind == KindFiles && it.Sha256 != "" &&
+		(r.State == hubproto.MigrationFailed && r.Code == CodeHash || r.State == hubproto.MigrationSkipped && r.Code == CodeGone):
+		// Older journals classified the local path without looking for the original in the store.
+		return true
 	case r.State == hubproto.MigrationSkipped && settled(r.Code):
 		return back(it, r) || r.Code == CodeTooBig && m.limitOf(it.Kind) > m.refusedAt(r)
 	case r.State == hubproto.MigrationSkipped:
@@ -409,6 +417,19 @@ func sizeOf(it Item) int64 {
 
 func (m *Mover) move(ctx context.Context, it Item) {
 	sha, size, mtime, code, err := m.put(ctx, it)
+	checkedOriginal := it.Kind == KindFiles && it.Sha256 != "" && (code == CodeHash || code == CodeGone)
+	if checkedOriginal {
+		// Delivery links refer to the original bytes, regardless of what the working path holds now.
+		has, checkErr := m.hasBlob(ctx, it, it.Sha256)
+		switch {
+		case errors.Is(checkErr, ErrUnauthorized):
+			code, err = CodeSession, checkErr
+		case checkErr != nil:
+			code, err = CodeVerify, checkErr
+		case has:
+			sha, size, mtime, code, err = it.Sha256, it.RecordedSize, 0, "", nil
+		}
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	r := m.st.Records[key(it.Kind, it.Object)]
@@ -416,6 +437,7 @@ func (m *Mover) move(ctx context.Context, it Item) {
 		return
 	}
 	r.Dirty, r.Retry, r.At = true, false, m.o.Now().UnixMilli()
+	r.CheckedOriginal = checkedOriginal && (code == CodeHash || code == CodeGone)
 	if code == CodeNotKept || settled(code) {
 		if settled(code) && r.State != hubproto.MigrationSkipped {
 			m.o.Log.Info("move: an object is skipped", "kind", it.Kind, "object", it.Object, "code", code, "err", err)
@@ -468,10 +490,8 @@ func (m *Mover) put(ctx context.Context, it Item) (sha string, size, mtime int64
 		return "", 0, 0, CodeHash, errors.New("the bytes on the disk are not the ones the machine recorded")
 	}
 	size, mtime = int64(len(data)), fi.ModTime().UnixMilli()
-	var has bool
-	if lacks, asked := m.lacks[it.Kind]; asked && it.Sha256 == sha {
-		has = !lacks[sha]
-	} else if has, err = m.o.Target.HasBlob(ctx, it.Kind, sha); err != nil {
+	has, err := m.hasBlob(ctx, it, sha)
+	if err != nil {
 		return "", 0, 0, storeCode(err, CodePut), err
 	}
 	if has {
@@ -488,6 +508,13 @@ func (m *Mover) put(ctx context.Context, it Item) (sha string, size, mtime int64
 		return "", 0, 0, CodeVerify, errors.New("the store answered the upload and then did not have the blob")
 	}
 	return sha, size, mtime, "", nil
+}
+
+func (m *Mover) hasBlob(ctx context.Context, it Item, sha string) (bool, error) {
+	if missing, asked := m.lacks[it.Kind]; asked && it.Sha256 == sha {
+		return !missing[sha], nil
+	}
+	return m.o.Target.HasBlob(ctx, it.Kind, sha)
 }
 
 // storeLimits asks the store once per kind of the files how big an object it takes.

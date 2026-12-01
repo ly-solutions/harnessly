@@ -254,6 +254,95 @@ func TestAHandedOverFileThatChangedIsAHashFailure(t *testing.T) {
 	}
 }
 
+func TestHistoricalDeliveryAlreadyInStore(t *testing.T) {
+	for _, changed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("changed=%t", changed), func(t *testing.T) {
+			data, transcripts := oldInstall(t)
+			path := filepath.Join(data, "work", "report.pdf")
+			if changed {
+				write(t, path, "revised report")
+			} else if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			sha := shaOf("pdf-bytes")
+			st := &fakeStore{blobs: map[string][]byte{key(KindFiles, sha): []byte("pdf-bytes")}}
+			j := &fakeJournal{}
+			m := newMover(data, transcripts, st, j)
+			m.pass(context.Background())
+			rec := j.last(KindFiles, sha)
+			if rec == nil || rec.State != hubproto.MigrationVerified || rec.Sha256 != sha || rec.Size != 9 {
+				t.Fatalf("the hub was told %+v of the original file", rec)
+			}
+			if s := m.Status(); s.Verified != 4 || !s.MigrationDone() || st.puts != 3 {
+				t.Fatalf("status = %+v after %d puts", s, st.puts)
+			}
+		})
+	}
+}
+
+type unavailableDeliveryStore struct {
+	*fakeStore
+	err error
+}
+
+func (s unavailableDeliveryStore) HasBlob(ctx context.Context, kind, sha string) (bool, error) {
+	if kind == KindFiles {
+		return false, s.err
+	}
+	return s.fakeStore.HasBlob(ctx, kind, sha)
+}
+
+func TestHistoricalDeliveryLookupRetriesAnUnavailableStore(t *testing.T) {
+	data, transcripts := oldInstall(t)
+	write(t, filepath.Join(data, "work", "report.pdf"), "revised report")
+	st := &fakeStore{blobs: map[string][]byte{}}
+	m := newMover(data, transcripts, st, nil)
+	for _, tc := range []struct {
+		err  error
+		code string
+	}{{ErrUnauthorized, CodeSession}, {ErrTooBig, CodeVerify}} {
+		m.o.Target = unavailableDeliveryStore{st, tc.err}
+		m.pass(context.Background())
+		if s := m.Status(); s.Failed != 1 || s.Failures[0].Code != tc.code {
+			t.Fatalf("lookup returned %v: %+v", tc.err, s)
+		}
+	}
+
+	m.o.Target = st
+	m.pass(context.Background())
+	if s := m.Status(); s.Failed != 1 || s.Failures[0].Code != CodeHash {
+		t.Fatalf("missing original: %+v", s)
+	}
+}
+
+func TestOlderHashFailureChecksTheStoreOnce(t *testing.T) {
+	data, transcripts := oldInstall(t)
+	write(t, filepath.Join(data, "work", "report.pdf"), "revised report")
+	st := &fakeStore{blobs: map[string][]byte{}}
+	m := newMover(data, transcripts, st, nil)
+	m.pass(context.Background())
+	k := key(KindFiles, shaOf("pdf-bytes"))
+	m.st.Records[k].CheckedOriginal = false // journal from before original delivery lookups
+	m.save()
+
+	m = newMover(data, transcripts, st, nil)
+	m.pass(context.Background())
+	if s := m.Status(); s.Failed != 1 || s.Failures[0].Attempts != 2 {
+		t.Fatalf("legacy failure wasn't retried: %+v", s)
+	}
+	m = newMover(data, transcripts, st, nil)
+	m.pass(context.Background())
+	if s := m.Status(); s.Failed != 1 || s.Failures[0].Attempts != 2 {
+		t.Fatalf("checked failure retried again: %+v", s)
+	}
+	st.blobs[k] = []byte("pdf-bytes")
+	m.Retry(nil)
+	m.pass(context.Background())
+	if s := m.Status(); s.Verified != 4 || !s.MigrationDone() {
+		t.Fatalf("retry with original available: %+v", s)
+	}
+}
+
 func TestTheHubsAsksAreTakenAndAnOlderHubIsSaid(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root reads everything")

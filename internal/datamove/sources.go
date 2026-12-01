@@ -206,7 +206,7 @@ func scanTranscript(path string) ([]Item, error) {
 			for _, link := range deliveredRe.FindAllString(text, -1) {
 				i, ok := delivery.ParseLink(link)
 				if ok && len(i.SHA256) == 64 {
-					out = append(out, Item{Kind: KindFiles, Object: i.SHA256, Path: i.Path, Sha256: i.SHA256, Mime: i.Mime, Name: i.Name})
+					out = append(out, Item{Kind: KindFiles, Object: i.SHA256, Path: i.Path, Sha256: i.SHA256, RecordedSize: i.Size, Mime: i.Mime, Name: i.Name})
 				}
 			}
 		}
