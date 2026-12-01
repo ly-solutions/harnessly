@@ -75,7 +75,8 @@ func ParseAntigravityContentAt(content string, start int64) []*jsvalue.Object {
 					text, _, _ = strings.Cut(text, "<ADDITIONAL_METADATA>")
 					text, _, _ = strings.Cut(text, "<USER_SETTINGS_CHANGE>")
 				}
-				if text = strings.TrimSpace(text); text != "" {
+				// The harnessly bridge's own continuation after a server error is not the person's message.
+				if text = strings.TrimSpace(text); text != "" && !strings.HasPrefix(text, "<harnessly-retry/>") {
 					add("user-message", "text", text)
 				}
 			case r.Source == "MODEL" && r.Type == "PLANNER_RESPONSE":

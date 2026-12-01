@@ -344,12 +344,14 @@ func TestFramesArePacedAndStillShotIsSharp(t *testing.T) {
 	pages := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		if r.URL.Path == "/moving" {
+			// Animate a compositor layer so the page keeps presenting frames while the pane holds its acks.
 			_, _ = w.Write([]byte(`<body><div style="width:80px;height:80px;background:#f06;animation:a .4s linear infinite alternate"></div>` +
-				`<style>@keyframes a{from{background-color:#f06}to{background-color:#06f}}</style></body>`))
+				`<style>@keyframes a{to{transform:translateX(120px)}}</style></body>`))
 			return
 		}
 		_, _ = w.Write([]byte(`<body style="font:16px system-ui;padding:24px"><h1>Тихая страница</h1><p>Текст.</p><input autofocus>
-			<script>addEventListener("keydown", () => { document.body.style.backgroundColor = "lightblue" })</script></body>`))
+			<style>@keyframes key-motion{to{transform:translateX(40px)}}</style>
+			<script>addEventListener("keydown", () => { document.querySelector("h1").style.animation = "key-motion 1s linear both" })</script></body>`))
 	}))
 	defer pages.Close()
 	// The pages' server by a name: the gate refuses an address of the machine itself, the test resolver maps the name.
@@ -406,10 +408,22 @@ func TestFramesArePacedAndStillShotIsSharp(t *testing.T) {
 			}
 		}
 	}
+	dump := func() {
+		if tab := s.has("paced"); tab != nil {
+			var state any
+			err := tab.Evaluate(`({url: location.href, input: document.querySelector('input')?.value,
+				animation: document.querySelector('h1')?.style.animation, focus: document.activeElement?.tagName})`, &state)
+			tab.mu.Lock()
+			t.Logf("page: %v (%v), casting: %v, held: %v, inflight: %d, last frame: %v, last touch: %v",
+				state, err, tab.casting, tab.held, tab.inflight, tab.lastAt, tab.touchedAt)
+			tab.mu.Unlock()
+		}
+	}
 	send(map[string]any{"t": "open", "url": site + "/moving", "w": 500, "h": 400, "dpr": 2, "ack": true})
 	// The browser starts first: its first picture is waited for and acked.
 	for start := time.Now(); len(frames(500*time.Millisecond, true)) == 0; {
 		if time.Since(start) > 20*time.Second {
+			dump()
 			t.Fatal("no first picture")
 		}
 	}
@@ -417,6 +431,7 @@ func TestFramesArePacedAndStillShotIsSharp(t *testing.T) {
 	// Without acks the machine stops after two pictures, however much the page moves.
 	held := frames(2500*time.Millisecond, false)
 	if len(held) == 0 || len(held) > inflightMax {
+		dump()
 		t.Fatalf("unacked pictures: %d (%v)", len(held), held)
 	}
 	for range held {
@@ -424,6 +439,7 @@ func TestFramesArePacedAndStillShotIsSharp(t *testing.T) {
 	}
 	// Acks let them go on.
 	if got := frames(1500*time.Millisecond, true); len(got) < 3 {
+		dump()
 		t.Fatalf("acked pictures: %d", len(got))
 	}
 	// A still page: the screencast's 1x pictures first, then the still shot in the screen's scale (2x), and no 1x
@@ -445,8 +461,8 @@ func TestFramesArePacedAndStillShotIsSharp(t *testing.T) {
 		}
 	}
 	// A key brings the screencast back: a 1x picture comes (a still shot taken before the key may land first).
-	send(map[string]any{"t": "key", "k": "down", "key": "a", "code": "KeyA", "text": "a"})
-	send(map[string]any{"t": "key", "k": "up", "key": "a", "code": "KeyA"})
+	send(map[string]any{"t": "key", "k": "down", "key": "a", "code": "KeyA", "text": "a", "vk": 65})
+	send(map[string]any{"t": "key", "k": "up", "key": "a", "code": "KeyA", "vk": 65})
 	var afterKey []int
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
 		afterKey = append(afterKey, frames(150*time.Millisecond, true)...)
@@ -454,5 +470,6 @@ func TestFramesArePacedAndStillShotIsSharp(t *testing.T) {
 			return
 		}
 	}
+	dump()
 	t.Fatalf("after a key: %v", afterKey)
 }

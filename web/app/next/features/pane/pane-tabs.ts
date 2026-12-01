@@ -258,6 +258,9 @@ export const placeRequest = (state: IPaneTabs, request: IPaneRequest, ctx: IPlac
     case 'files':
       if (reload) return nothing(state);
       return placeFiles(state, request.target, ctx);
+    case 'app-object':
+      // The caller resolves a published object URL against the current installed app metadata.
+      return nothing(state);
     case 'app':
       if (reload) return nothing(state);
       return placeApp(state, request.target, ctx);

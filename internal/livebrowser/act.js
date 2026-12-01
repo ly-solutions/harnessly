@@ -297,8 +297,11 @@
     let last = el.currentTime;
     for (;;) {
       const now = el.currentTime;
-      // A clip that loops, or that the page starts over, never ends: its jump back to the start counts as its end.
-      const over = el.ended === true || (last > 0.5 && now + 0.5 < last) || (Number.isFinite(el.duration) && el.duration > 0 && now >= el.duration - 0.05);
+      // A clip the page starts over can jump back between polls. A playing loop can also be caught just before
+      // it wraps. A regular clip at its requested duration is not finished until the browser sets `ended`.
+      const wrapped = last > 0.5 && now + 0.5 < last;
+      const atLoopEnd = el.loop && !el.paused && Number.isFinite(el.duration) && el.duration > 0 && now >= el.duration - 0.05;
+      const over = el.ended === true || wrapped || atLoopEnd;
       const met = event === 'ended' ? over : event === 'playing' ? !el.paused && !el.ended : el.paused;
       if (met) {
         const verb = event === 'ended' ? (el.ended ? 'has ended' : 'played to its end') : event === 'playing' ? 'is playing' : 'is paused';

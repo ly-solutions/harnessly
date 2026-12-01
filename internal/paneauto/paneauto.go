@@ -47,6 +47,8 @@ type Env struct {
 	BrowserServer string
 	// Targets classifies the links a call names, by the rules of `open`.
 	Targets panel.Targets
+	// ObjectLink recognizes a published address declared by an installed pane view.
+	ObjectLink func(address string) bool
 	// DesignOf is the design of the library an absolute path lies in, "" for none; nil: the machine has no library.
 	DesignOf func(path string) string
 	// Intents keeps what the pane is asked; TabOf is the layout tab of a conversation, whose pane it is ("" for none).
@@ -107,12 +109,16 @@ func Detect(e wire.Entry, env Env) []Found {
 		if e.Output != nil {
 			texts = append([]string{e.Output.Text}, texts...)
 		}
-		for _, text := range texts {
+		for i, text := range texts {
 			for _, link := range linkRe.FindAllString(text, -1) {
 				link = strings.TrimRight(link, ".,;:!?")
 				if tab, target := env.Targets.Classify(link); tab == "artifacts" {
 					// A board draws itself again as it changes; a document is read again.
 					return []Found{{Tab: tab, Target: target, Reloadable: publish && !strings.Contains(target, "/b/")}}
+				}
+				// Only a successful publisher's output, never an address it took as input or a chat message.
+				if i == 0 && e.Output != nil && env.ObjectLink != nil && env.ObjectLink(link) {
+					return []Found{{Tab: "app-object", Target: link}}
 				}
 			}
 		}

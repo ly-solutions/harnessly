@@ -123,7 +123,7 @@ const isBrowser = (intent: IPaneIntent): boolean =>
 export const autoKindOf = (command: TIntentCommand): TPaneAutoKind => {
   if (command.kind !== 'open') return 'files';
   if (command.tab === 'design') return 'design';
-  if (command.tab === 'artifacts') return 'artifacts';
+  if (command.tab === 'artifacts' || command.tab === 'app-object') return 'artifacts';
   if (command.tab === 'agent-browser' || command.tab === 'browser') return 'browser';
   return 'files';
 };
@@ -140,6 +140,8 @@ export interface IPlanOptions {
   auto: boolean;
   /** Which kinds of it: a kind switched off is settled without acting. All on when absent. */
   kinds?: TPaneAutoKinds;
+  /** Only declared app objects need the installed-app catalog to resolve their destination. */
+  appCatalogPending?: boolean;
 }
 
 /**
@@ -167,6 +169,11 @@ export const planIntents = (
           (!isBrowser(intent) || (options.kinds?.browser ?? true))),
     )
     .sort((a, b) => a.createdAt - b.createdAt);
+  const waiting = new Set<string>();
+  if (options.appCatalogPending)
+    for (const { id, command } of live)
+      if (command.kind === 'open' && command.tab === 'app-object') waiting.add(id);
+  const ready = live.filter(({ id }) => !waiting.has(id));
   // The window's budget: what the runtime opened by itself lately (applied on some page) counts against the new.
   const spent = intents.filter(
     (intent) =>
@@ -176,16 +183,16 @@ export const planIntents = (
       intent.appliedAt !== null &&
       intent.createdAt >= now - AUTO_WINDOW_MS,
   ).length;
-  const quiet = live.filter((intent) => isAuto(intent) && !isReload(intent));
+  const quiet = ready.filter((intent) => isAuto(intent) && !isReload(intent));
   const allowed = new Set(quiet.slice(quiet.length - Math.max(0, AUTO_PER_WINDOW - spent)));
   const opens = new Set(
-    live
+    ready
       .filter((intent) => !isReload(intent) && (!isAuto(intent) || allowed.has(intent)))
       .slice(-INTENTS_AT_ONCE),
   );
   return {
-    apply: live.filter((intent) => isReload(intent) || opens.has(intent)),
-    settled: fresh.map((intent) => intent.id),
+    apply: ready.filter((intent) => isReload(intent) || opens.has(intent)),
+    settled: fresh.filter(({ id }) => !waiting.has(id)).map(({ id }) => id),
   };
 };
 
@@ -235,6 +242,7 @@ export type IPaneRequest = { reload: boolean } & (
   | { k: 'design'; target: string | null }
   | { k: 'files'; target: string | null }
   | { k: 'app'; target: string | null }
+  | { k: 'app-object'; target: string | null }
   | { k: 'plan' }
   | { k: 'agent-browser' }
   | { k: 'subagent' }
@@ -262,6 +270,8 @@ export const requestOf = (command: TIntentCommand): IPaneRequest | null => {
       return { k: 'files', target, reload };
     case 'app':
       return { k: 'app', target, reload };
+    case 'app-object':
+      return { k: 'app-object', target, reload };
     case 'plan':
       return { k: 'plan', reload };
     case 'agent-browser':

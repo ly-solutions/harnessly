@@ -25,7 +25,8 @@ export const boardPlaceOf = (
   const slug = boardSlugOf(href, config);
   if (slug === null || !apps) return null;
   const app = apps.find((a) => a.id === BOARDS_APP);
-  if (!app || app.muted || app.off || (app.state !== undefined && app.state !== 'ready')) return null;
+  if (!app || app.muted || app.off || app.consent || (app.state !== undefined && app.state !== 'ready'))
+    return null;
   const view = app.views.find((v) => v.targets.includes('pane'));
   return view ? { app: app.id, view: view.id, slug } : null;
 };

@@ -1638,13 +1638,19 @@ export const useRightPane = (
     let show = false;
     for (const request of requests) {
       const still = quiet.has(request);
-      // A document of the hub opens in the documents app's view, as on the whole screen.
-      const doc =
-        (request.k === 'legacy' && request.kind === 'artifacts') || request.k === 'browser'
+      // Published app objects and built-in object URLs use the same mapping as an explicit click.
+      const object =
+        (request.k === 'legacy' && request.kind === 'artifacts') ||
+        request.k === 'browser' ||
+        request.k === 'app-object'
           ? request.target && placeOf(request.target)
           : null;
-      const placed = doc
-        ? placeAppObject(tabs, doc.app, doc.view, doc.slug, { busy: busy || still, cwd: conv.cwd, nextId })
+      const placed = object
+        ? placeAppObject(tabs, object.app, object.view, object.slug, {
+            busy: busy || still,
+            cwd: conv.cwd,
+            nextId,
+          })
         : placeRequest(tabs, request, { busy: busy || still, cwd: conv.cwd, nextId });
       tabs = placed.next;
       show = show || (placed.show && !still);
@@ -1711,7 +1717,7 @@ export const useRightPane = (
       was.conv === convId && sameWorks(was.works, next) ? was : { conv: convId, works: next },
     );
   };
-  usePaneIntents(conv?.machineId ?? null, legacy.tabId, applyIntents, listIntents);
+  usePaneIntents(conv?.machineId ?? null, legacy.tabId, applyIntents, listIntents, apps.list === null);
   // What was asked for this chat while the person was in another one is placed now that they are back; a tab of
   // Legacy's pane waits for it to come.
   const applyPending = useEffectEvent(applyRequests);

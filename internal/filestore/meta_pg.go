@@ -3,10 +3,10 @@ package filestore
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
-	"net/url"
 	"sync"
 	"time"
 
@@ -14,7 +14,10 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
-const pgChannel = "design_sync"
+const (
+	pgChannel          = "design_sync"
+	defaultPGRoomConns = 4
+)
 
 // pgPollEvery is how often a replica looks at the revision counters when no notification came: the fallback for a
 // broken LISTEN connection, a proxy that drops notifications (PgBouncer in transaction mode), or a missed message.
@@ -28,7 +31,8 @@ var pgPollHeardEvery = 3 * time.Minute
 // registry of rooms in the default schema. Any number of hub replicas may share it.
 type pgMeta struct {
 	raw      string
-	admin    *sql.DB
+	admin    *sql.DB // registry, DDL and session advisory locks
+	roomDB   *sql.DB // one pool for room queries across all schemas
 	noListen bool
 	// registry is the table of rooms, schema the prefix of a room's schema: ds_rooms and r_ in a design-sync
 	// database, led by the store's prefix in a database shared with other tables.
@@ -50,7 +54,12 @@ type pgMeta struct {
 	wg   sync.WaitGroup
 }
 
-func openPostgresMetaOpts(ctx context.Context, raw string, noListen bool, prefix string) (*pgMeta, error) {
+func openPostgresMeta(ctx context.Context, raw string, noListen bool, prefix string, roomConns int) (*pgMeta, error) {
+	if roomConns == 0 {
+		roomConns = defaultPGRoomConns
+	} else if roomConns < 0 {
+		return nil, errors.New("room connections must be positive")
+	}
 	if !validPrefix(prefix) {
 		return nil, fmt.Errorf("db prefix %q: lowercase letters, digits and underscores", prefix)
 	}
@@ -64,13 +73,21 @@ func openPostgresMetaOpts(ctx context.Context, raw string, noListen bool, prefix
 		admin.Close()
 		return nil, fmt.Errorf("db %s: %w", redact(raw), err)
 	}
-	m := &pgMeta{raw: raw, admin: admin, rooms: map[string]*sqlRoom{}, notifiers: map[string]*notifier{}, lastRev: map[string]int64{}, noListen: noListen,
+	roomDB, err := sql.Open("pgx", raw)
+	if err != nil {
+		admin.Close()
+		return nil, fmt.Errorf("db %s: %w", redact(raw), err)
+	}
+	roomDB.SetMaxOpenConns(roomConns)
+	roomDB.SetConnMaxIdleTime(time.Minute)
+	m := &pgMeta{raw: raw, admin: admin, roomDB: roomDB, rooms: map[string]*sqlRoom{}, notifiers: map[string]*notifier{}, lastRev: map[string]int64{}, noListen: noListen,
 		heard: map[string]int64{}, seenHeard: map[string]int64{},
 		registry: "ds_rooms", schema: "r_"}
 	if prefix != "" {
 		m.registry, m.schema = prefix+"rooms", prefix+"r_"
 	}
-	if err := m.ddl(ctx, admin, `CREATE TABLE IF NOT EXISTS `+m.registry+` (room TEXT PRIMARY KEY, id BIGSERIAL UNIQUE, at BIGINT NOT NULL);`); err != nil {
+	if err := m.ddl(ctx, "", `CREATE TABLE IF NOT EXISTS `+m.registry+` (room TEXT PRIMARY KEY, id BIGSERIAL UNIQUE, at BIGINT NOT NULL);`); err != nil {
+		roomDB.Close()
 		admin.Close()
 		return nil, err
 	}
@@ -86,14 +103,20 @@ func openPostgresMetaOpts(ctx context.Context, raw string, noListen bool, prefix
 }
 
 // ddl runs schema statements under one cluster-wide lock: replicas starting together must not race on the catalog.
-func (m *pgMeta) ddl(ctx context.Context, db *sql.DB, stmts string) error {
-	tx, err := db.BeginTx(ctx, nil)
+func (m *pgMeta) ddl(ctx context.Context, schema string, stmts string) error {
+	tx, err := m.admin.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('design-sync-ddl', 0))`); err != nil {
 		return err
+	}
+	if schema != "" {
+		// Use the room schema only for its DDL transaction; never change the registry connection's session defaults.
+		if _, err := tx.ExecContext(ctx, `SET LOCAL search_path TO `+pgx.Identifier{schema}.Sanitize()); err != nil {
+			return err
+		}
 	}
 	if _, err := tx.ExecContext(ctx, stmts); err != nil {
 		return err
@@ -156,32 +179,16 @@ func (m *pgMeta) Room(ctx context.Context, room string) (RoomMeta, error) {
 	if err != nil {
 		return nil, err
 	}
-	u, err := url.Parse(m.raw)
-	if err != nil {
-		return nil, err
-	}
-	q := u.Query()
-	q.Set("search_path", schema)
-	u.RawQuery = q.Encode()
-	db, err := sql.Open("pgx", u.String())
-	if err != nil {
-		return nil, err
-	}
-	db.SetMaxOpenConns(8)
-	db.SetMaxIdleConns(2)
-	db.SetConnMaxIdleTime(time.Minute)
-	if err := m.ddl(ctx, db, roomSchema); err != nil {
-		db.Close()
+	if err := m.ddl(ctx, schema, roomSchema); err != nil {
 		return nil, err
 	}
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if r, ok := m.rooms[room]; ok { // another request opened it meanwhile
-		db.Close()
 		return r, nil
 	}
-	r := &sqlRoom{db: db, d: dialect{pg: true}, n: m.notifierLocked(room), mu: newChanLock(false),
+	r := &sqlRoom{db: m.roomDB, d: dialect{pg: true}, schemaPrefix: pgx.Identifier{schema}.Sanitize() + ".", n: m.notifierLocked(room), mu: newChanLock(false),
 		notifyPG: func(ctx context.Context, tx *sql.Tx) error {
 			_, err := tx.ExecContext(ctx, `SELECT pg_notify($1, $2)`, pgChannel, room)
 			return err
@@ -332,7 +339,7 @@ func (m *pgMeta) poll(ctx context.Context) {
 		m.mu.Unlock()
 		for name, r := range rooms {
 			var top int64
-			if err := r.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(rev), 0) FROM history`).Scan(&top); err != nil {
+			if err := r.db.QueryRowContext(ctx, r.q(`SELECT COALESCE(MAX(rev), 0) FROM {room}.history`)).Scan(&top); err != nil {
 				continue
 			}
 			if m.noteRev(name, top) {
@@ -345,12 +352,7 @@ func (m *pgMeta) poll(ctx context.Context) {
 func (m *pgMeta) Close() error {
 	m.stop()
 	m.wg.Wait()
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for _, r := range m.rooms {
-		r.db.Close()
-	}
-	return m.admin.Close()
+	return errors.Join(m.roomDB.Close(), m.admin.Close())
 }
 
 // validPrefix: a prefix that cannot break out of an identifier.

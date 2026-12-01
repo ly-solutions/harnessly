@@ -177,7 +177,9 @@ func Open(ctx context.Context, o Options) (*Store, error) {
 
 // OpenDrivers opens the store's metadata and contents as the configuration names them.
 func OpenDrivers(ctx context.Context, cfg *config.Config) (filestore.MetaStore, filestore.BlobStore, error) {
-	meta, err := filestore.OpenMetaStoreIn(ctx, cfg.Store.DatabaseURL, cfg.Store.PGPrefix)
+	meta, err := filestore.OpenMetaStoreWithOptions(ctx, cfg.Store.DatabaseURL, filestore.MetaOptions{
+		PGPrefix: cfg.Store.PGPrefix, PGRoomConns: cfg.Store.PGRoomConns,
+	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("store database: %w", err)
 	}

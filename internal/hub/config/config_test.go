@@ -708,6 +708,15 @@ func TestStore(t *testing.T) {
 		t.Fatal("a negative upload limit was taken")
 	}
 	delete(m, "HUB_STORE_MAX_UPLOAD_MB")
+	m["HUB_STORE_PG_ROOM_CONNS"] = "1"
+	if c, err = Load(env(m)); err != nil || c.Store.PGRoomConns != 1 {
+		t.Fatalf("room pool limit: %v %+v", err, c.Store)
+	}
+	m["HUB_STORE_PG_ROOM_CONNS"] = "0"
+	if _, err := Load(env(m)); err == nil {
+		t.Fatal("an unlimited room pool was accepted")
+	}
+	delete(m, "HUB_STORE_PG_ROOM_CONNS")
 	m["HUB_DATABASE_URL"], m["HUB_DB_MIGRATE_URL"] = "postgres://u:p@pooler/hub", "postgres://u:p@db/hub"
 	if c, err = Load(env(m)); err != nil || c.Store.DatabaseURL != "postgres://u:p@db/hub" || c.Store.PGPrefix != "filestore_" {
 		t.Fatalf("the hub's Postgres, directly: %v %+v", err, c.Store)

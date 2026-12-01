@@ -6,7 +6,7 @@ import { placeAppObject, type IPaneTabs } from '@/next/features/pane/pane-tabs';
 import type { IInstalledApp } from '@/next/features/app-views/api';
 
 const ORIGIN = 'https://ai.example.com';
-const config = { artifactsUrl: 'https://a.example.com', boardsUrl: 'https://a.example.com' };
+const config = { artifactsUrl: 'https://a.example.com', boardsUrl: 'https://a.example.com', readerUrl: null };
 
 const app = (id: string, view: string): IInstalledApp =>
   ({
@@ -90,5 +90,61 @@ describe('handedTabs: the old documents tab of a document an app shows is handed
   });
   it('keeps them while the list of apps is not known yet', () => {
     expect(handedTabs(tabs, null).map((x) => x.id)).toEqual(['f']);
+  });
+});
+
+describe('installed app object links are independent of the agent integration', () => {
+  const templates = ['https://work.example.com/notes/{object}'];
+  const plugin = app('acme.workspace', 'note');
+  const reader = 'https://reader.example.com/agents/docs';
+  const cfg = { ...config, readerUrl: reader };
+  const claim = (app: IInstalledApp, objectLinks = templates): IInstalledApp => ({
+    ...app,
+    views: app.views.map((view) => ({ ...view, objectLinks })),
+  });
+  const href = 'https://work.example.com/notes/plan%2D3/?privacy=local#text';
+  it('passes only one valid object id to the declared view', () => {
+    expect(objectPlaceOf(href, [claim(plugin)], ORIGIN, cfg)).toEqual({
+      app: plugin.id,
+      view: 'note',
+      slug: 'plan-3',
+    });
+  });
+  it.each([
+    'https://work.example.com.attacker.test/notes/plan',
+    'https://work.example.com:444/notes/plan',
+    'https://work.example.com/noteworthy/plan',
+    'https://work.example.com/notes/plan%2Fedit',
+    'https://work.example.com/notes/plan/more',
+    'https://user@work.example.com/notes/plan',
+  ])('does not claim %s', (url) => {
+    expect(objectPlaceOf(url, [claim(plugin)], ORIGIN, cfg)).toBeNull();
+  });
+  it('ignores unavailable apps and declines to choose between eligible claimants', () => {
+    for (const unavailable of [
+      { ...plugin, off: true },
+      { ...plugin, consent: true },
+      { ...plugin, state: 'waiting' as const },
+    ]) {
+      expect(objectPlaceOf(href, [claim(unavailable)], ORIGIN, cfg)).toBeNull();
+    }
+    expect(objectPlaceOf(href, [claim(plugin), claim(app('acme.other', 'home'))], ORIGIN, cfg)).toBeNull();
+  });
+  it('leaves official reader-only routes and the former fallbacks in place', () => {
+    const claimant = claim(plugin, [
+      'https://a.example.com/a/{object}',
+      `${ORIGIN}/agents/docs/{object}`,
+      `${reader}/{object}`,
+    ]);
+    for (const url of [
+      'https://a.example.com/a/plan?v=2',
+      `${ORIGIN}/agents/docs/x-plan`,
+      `${reader}/plan?thread=p`,
+    ]) {
+      expect(objectPlaceOf(url, [...APPS, claimant], ORIGIN, cfg)).toBeNull();
+    }
+    expect(objectPlaceOf('https://a.example.com/a/room-backstage', [...APPS, claimant], ORIGIN, cfg)).toEqual(
+      DOC,
+    );
   });
 });
