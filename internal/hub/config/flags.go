@@ -222,6 +222,7 @@ var Flags = []Flag{
 	{Name: "HUB_STORE_GC_HOURS", Owner: "store"},
 	{Name: "HUB_STORE_LEGACY_SPACE", Owner: "store", Temporary: true, RemoveAfter: "2027-03-01"},
 	{Name: "HUB_STORE_MAX_UPLOAD_MB", Owner: "store"},
+	{Name: "HUB_STORE_PG_ROOM_CONNS", Owner: "store"},
 	{Name: "HUB_STORE_PROFILE_ROOMS", Owner: "store"},
 	{Name: "HUB_STORE_S3_ACCESS_KEY", Owner: "store"},
 	{Name: "HUB_STORE_S3_BUCKET", Owner: "store"},

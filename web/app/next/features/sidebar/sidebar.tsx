@@ -931,7 +931,16 @@ const Sidebar = ({
   useLayoutEffect(() => {
     latest.current = { actions, run, onOpen, renameEnd, favView, toggleKids };
   });
-  const { onCopyLink, onOpenInNewTab, onTerminal, onStopTerminal, onFork, onContinue, onMoveVm } = actions;
+  const {
+    onCopyLink,
+    onOpenInNewTab,
+    onTerminal,
+    onStopTerminal,
+    onFork,
+    onContinue,
+    onMoveVm,
+    onDeleteProject,
+  } = actions;
   const hasCopyLink = onCopyLink !== undefined;
   const hasNewTab = onOpenInNewTab !== undefined;
   const hasTerminal = onTerminal !== undefined;
@@ -1502,6 +1511,14 @@ const Sidebar = ({
                     onLook={() => openLookEditor({ k: 'folder', id: project.id })}
                     onSettings={
                       actions.onProjectSettings ? () => actions.onProjectSettings?.(project.id) : undefined
+                    }
+                    onDelete={
+                      onDeleteProject &&
+                      (async () => {
+                        await onDeleteProject(project);
+                        // The chats leave this folder even while the sidebar is holding rows in place.
+                        setHeld(null);
+                      })
                     }
                   />
                   {!open && folderPrefs.peek && (

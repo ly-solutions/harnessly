@@ -165,6 +165,7 @@ The store reuses the hub's database and bucket settings and has none of its own 
 | `HUB_STORE` | `on` | Always on since HRN-1795: `off` stops the hub at start, remove the variable |
 | `HUB_STORE_DIR` | `<HUB_DATA_DIR>/store` | the SQLite databases and, without S3, the blobs |
 | `HUB_STORE_DATABASE_URL` | the hub's database | another database for the revisions, `sqlite:///folder` or `postgres://…`. A Postgres named here is read in the layout of a design-sync center (`ds_rooms`, `r_*`) |
+| `HUB_STORE_PG_ROOM_CONNS` | `4` | maximum PostgreSQL connections used for room queries per process, shared across all rooms; ignored for SQLite |
 | `HUB_STORE_S3_ENDPOINT` | not set | a bucket of the store's own, with `HUB_STORE_S3_REGION`, `HUB_STORE_S3_BUCKET`, `HUB_STORE_S3_PREFIX`, `HUB_STORE_S3_ACCESS_KEY`, `HUB_STORE_S3_SECRET_KEY` (path style): a design-sync center's blobs, while the hub's other files stay on its disk |
 | `HUB_STORE_S3_BUCKET` | `HUB_S3_BUCKET` | another bucket of the same S3 for the blobs |
 | `HUB_STORE_S3_PREFIX` | `<HUB_S3_PREFIX>store/` | where in the bucket the blobs are; a blob is `<prefix>rooms/<room>/blobs/<sha[:2]>/<sha>` |
@@ -172,6 +173,10 @@ The store reuses the hub's database and bucket settings and has none of its own 
 | `HUB_STORE_GC_HOURS` | `0` (off) | how often the leader collects the store as `hub store gc` does with its defaults (below) |
 | `HUB_STORE_MAX_UPLOAD_MB` | `0` (no limit) | the biggest file a machine sends in parts, for an installation that wants one (one PUT of a blob takes 50 MiB) |
 | `HUB_STORE_PROFILE_ROOMS` | not set | `<user id>=profile-sergey,<user id>=profile-rsk`: the rooms a design-sync center kept people's Claude profiles in, bound by user id (not by email, which an account may merely claim); the person's machines sync those instead of `profile-<user id>` |
+
+With PostgreSQL, budget up to `HUB_STORE_PG_ROOM_CONNS + 8 + 1` Store connections per process:
+room queries, the registry/DDL/session-lock pool, and the LISTEN connection respectively. This is in addition
+to the hub's other database pools. Prefer a direct endpoint or a session pooler for LISTEN and advisory locks.
 
 `hub check-config` prints where the store is.
 

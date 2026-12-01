@@ -75,7 +75,12 @@ import {
 } from '@/next/stores/machines';
 import { movedKey, useCentral, type CentralView } from '@/next/stores/central';
 import { useFavorites } from '@/next/stores/favorites';
-import { useHubProjects, withHubProjects } from '@/next/features/manage/hub-projects';
+import {
+  profileHubProjects,
+  useHubProjects,
+  withHubProjects,
+  withoutListedProject,
+} from '@/next/features/manage/hub-projects';
 import { useProjects } from '@/next/stores/projects';
 import {
   editProfileSidebar,
@@ -663,15 +668,10 @@ export function useShellModel(): IShellModel {
   const listedProjects = useProjects(here);
   // with the person's hub-projects switch on, the registry's projects of the other machines join the list, one
   // row a name: a project is the person's, whichever machine its folder is on.
-  const hubProjects = useHubProjects();
+  const { rows: hubProjects, readyForDeletion: hubProjectsReady } = useHubProjects();
   const builtProjects = useMemo(() => {
     if (!convs || sharedWaits) return null;
-    if (shared)
-      return withHubProjects(
-        shared.projects.map((p) => ({ id: p.id, name: p.name })).sort((a, b) => a.name.localeCompare(b.name)),
-        hubProjects,
-        (machineId, projectId) => projectIndex?.has(`${machineId}/${projectId}`) === true,
-      );
+    if (shared) return profileHubProjects(shared, hubProjects);
     return withHubProjects(
       projectsOf(
         convs.filter((c) => c.machineId === here),
@@ -679,7 +679,7 @@ export function useShellModel(): IShellModel {
       ),
       hubProjects,
     );
-  }, [convs, sharedWaits, shared, here, listedProjects, hubProjects, projectIndex]);
+  }, [convs, sharedWaits, shared, here, listedProjects, hubProjects]);
   // a frame of one chat rebuilds the lists; the rows of the chats it did not touch keep their items.
   const chats = useKeptItems(builtChats, chatKey);
   const projects = useKeptItems(builtProjects, projectKey);
@@ -788,6 +788,12 @@ export function useShellModel(): IShellModel {
       : {};
     return {
       ...(sharedOn ? personGroups : machineGroups),
+      onDeleteProject:
+        sharedOn && hubProjectsReady
+          ? async (project) => {
+              await editProfileSidebar((doc) => withoutListedProject(doc, project, hubProjects));
+            }
+          : undefined,
       onRename: (id, title) =>
         settled(renameConversation(machineOfChat(id), id as Conversation['id'], title)),
       onRetitle: retitle
@@ -825,7 +831,7 @@ export function useShellModel(): IShellModel {
         requestMoveVm(id);
       },
     };
-  }, [here, retitle, sharedOn]);
+  }, [here, hubProjects, hubProjectsReady, retitle, sharedOn]);
 
   const pickMachine = useCallback((id: string) => {
     homeMachineStore.set(id);

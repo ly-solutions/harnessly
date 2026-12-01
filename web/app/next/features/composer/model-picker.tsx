@@ -560,7 +560,13 @@ const ModelPicker = ({
                       data-mode={mode}
                       title={t(`next.picker.permissionHint.${mode}`)}
                       disabled={
-                        frozen || (value.provider === 'antigravity' && mode !== 'ask' && mode !== 'plan')
+                        // Antigravity without its bridge runs ask and plan only; beside the bridge (it switches
+                        // models live) it takes bypass too.
+                        frozen ||
+                        (value.provider === 'antigravity' &&
+                          !agent?.canSwitch &&
+                          mode !== 'ask' &&
+                          mode !== 'plan')
                       }
                       onClick={() => {
                         if (mode !== permissionShown) onChange({ ...value, ...keep, permission: mode });

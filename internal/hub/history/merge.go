@@ -19,9 +19,10 @@ import (
 
 // ProfileDoc is the person's sidebar document (the page's ProfileSidebar).
 type ProfileDoc struct {
-	Projects  []ProfileProject `json:"projects"`
-	Favorites ProfileFavorites `json:"favorites"`
-	Merged    []string         `json:"merged"`
+	Projects              []ProfileProject `json:"projects"`
+	Favorites             ProfileFavorites `json:"favorites"`
+	Merged                []string         `json:"merged"`
+	RemovedProjectMembers []ProfileMember  `json:"removedProjectMembers,omitempty"`
 }
 
 // ProfileProject is a project of the profile and the machine projects it stands for.
@@ -74,22 +75,25 @@ func randomID(prefix string) string {
 // MergeMachine merges one machine's projects and favorites into doc; changed is false when nothing is new.
 func MergeMachine(doc ProfileDoc, machine string, projects []MachineProject, favorites *ProfileFavorites) (ProfileDoc, bool) {
 	changed := false
-	known := map[string]bool{}
+	known := map[ProfileMember]bool{}
+	for _, m := range doc.RemovedProjectMembers {
+		known[m] = true
+	}
 	for _, p := range doc.Projects {
 		for _, m := range p.Members {
-			known[m.MachineID+"/"+m.ProjectID] = true
+			known[m] = true
 		}
 	}
 	ps := append([]MachineProject{}, projects...)
 	sort.SliceStable(ps, func(i, j int) bool { return ps[i].CreatedAt < ps[j].CreatedAt })
 	for _, p := range ps {
 		// A project the document could not keep (no name, an id out of shape) stays the machine's own.
-		if !sidebarID.MatchString(p.ID) || !sidebarName(&p.Name) || known[machine+"/"+p.ID] {
+		member := ProfileMember{MachineID: machine, ProjectID: p.ID}
+		if !sidebarID.MatchString(p.ID) || !sidebarName(&p.Name) || known[member] {
 			continue
 		}
-		known[machine+"/"+p.ID] = true
+		known[member] = true
 		changed = true
-		member := ProfileMember{MachineID: machine, ProjectID: p.ID}
 		joined := false
 		for i := range doc.Projects {
 			if sameName(doc.Projects[i].Name, p.Name) && len(doc.Projects[i].Members) < 50 {

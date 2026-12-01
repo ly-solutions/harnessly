@@ -12,13 +12,23 @@ export interface IProjectHeadProps {
   onNewChat?: () => void;
   onLook: () => void;
   onSettings?: () => void;
+  onDelete?: () => Promise<void>;
 }
 
 /**
  * A project's head: the folder and the name over almost the whole row, «⋯» at the end. The row's buttons (new chat, look,
  * settings) live in the menu, which a right click or two fingers open as well, as on a chat.
  */
-const ProjectHead = ({ id, name, open, onToggle, onNewChat, onLook, onSettings }: IProjectHeadProps) => {
+const ProjectHead = ({
+  id,
+  name,
+  open,
+  onToggle,
+  onNewChat,
+  onLook,
+  onSettings,
+  onDelete,
+}: IProjectHeadProps) => {
   const [mounted, setMounted] = useState(false);
   const [at, setAt] = useState<IMenuPoint | null>(null);
   const [held, setHeld] = useState(false);
@@ -91,6 +101,7 @@ const ProjectHead = ({ id, name, open, onToggle, onNewChat, onLook, onSettings }
             onNewChat={onNewChat}
             onLook={onLook}
             onSettings={onSettings}
+            onDelete={onDelete}
           />
         )}
       </span>

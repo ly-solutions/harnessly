@@ -81,6 +81,7 @@ export interface ISidebarProject {
   name: string;
   /** A project only another machine has (the hub's registry): shown, but no chat of this one moves into it. */
   elsewhere?: boolean;
+  registryMachineId?: string;
 }
 
 /** A group inside the favorites, the ids of its chats in the order shown. */
@@ -213,6 +214,8 @@ export interface IChatActions {
   onNewChatIn?: (projectId: string) => void;
   /** Opens the project's settings: its name and the folder its new chats start in. */
   onProjectSettings?: (projectId: string) => void;
+  /** Remove the grouping; its chats remain. */
+  onDeleteProject?: (project: ISidebarProject) => Promise<void>;
   onCopyLink?: (id: string) => Promise<void>;
   /** The chat in a tab of its own behind the one on screen; absent where there is no strip of tabs. */
   onOpenInNewTab?: (id: string) => void;

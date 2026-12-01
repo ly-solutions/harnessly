@@ -183,7 +183,7 @@ export const TabTitle = ({ paneTab, cwd }: ITabTitleProps) => {
     return <>{paneTab.title ?? t('pane.conversationPane.board')}</>;
   // A task or page of a connection is named by the provider's own key.
   const conn = paneTab.kind === 'task' ? parseConnTarget(paneTab.target) : null;
-  if (conn) return <>{paneTab.title ?? conn.key}</>;
+  if (conn) return <>{paneTab.title && paneTab.title !== paneTab.target ? paneTab.title : conn.key}</>;
   // A tab an agent asked for comes without a name: a merge request or a commit is named after what its address says.
   if (paneTab.target)
     return <>{paneTab.title ?? paneRequestOf(paneTab.target)?.title ?? baseName(paneTab.target)}</>;

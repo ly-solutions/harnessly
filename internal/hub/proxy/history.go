@@ -360,6 +360,10 @@ func (s *Service) serveSidebar(w http.ResponseWriter, r *http.Request, p *auth.P
 		return
 	}
 	rev, err := history.WriteSidebar(ctx, s.db, p.User.ID, int64(*body.BaseRev), doc, time.Now().UnixMilli())
+	if errors.Is(err, history.ErrSidebarTooLarge) {
+		httpx.WriteError(w, r, httpx.New(http.StatusBadRequest, "bad_request", "Некорректный запрос"))
+		return
+	}
 	if errors.Is(err, history.ErrSidebarChanged) {
 		cur, curDoc, err := history.Sidebar(ctx, s.db, p.User.ID)
 		if err != nil {

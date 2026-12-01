@@ -53,7 +53,16 @@ import type { MadeItem, MessageRef } from '@/next/protocol/v2';
 import { loadKindDocs } from '@/next/features/app-catalog/api';
 import { goTo, ROUTE } from '@/next/routes/routes';
 import { openPlace } from '@/next/features/pane/open-place';
+import {
+  deviceSiteOf,
+  hasNativeLinkCandidate,
+  nativeLookupRef,
+  usesMachinePreview,
+} from '@/next/features/pane/device-site';
+import { DeviceSiteView } from '@/next/features/pane/device-site-view';
+import { changeLinkLabel } from '@/next/features/chat/refs';
 import { opensOutside, openOutside } from '@/next/features/chat/pane-sites';
+import { appConfig } from '@/platform/config';
 import { useSubagents } from '@/next/bindings/subagents';
 import { setPaneOpen } from '@/next/bindings/pane-open';
 import { usePaneOpenBeside } from '@/next/bindings/pane-beside';
@@ -110,6 +119,7 @@ import {
   MACHINE,
   browserAt,
   placeAppObject,
+  placeDeviceSite,
   placeRequest,
   type IPaneTabs,
   type TTab,
@@ -276,6 +286,13 @@ const tabInfo = (
       sub: t('next.agentBrowser.hint'),
     };
   if (tab.kind === 'shell') return { id: tab.id, icon: 'terminal', name: t('next.pane.shell'), sub: machine };
+  if (tab.kind === 'device-site')
+    return {
+      id: tab.id,
+      icon: 'globe',
+      name: deviceSiteOf(tab.address)?.host ?? t('next.pane.browser'),
+      sub: t('next.pane.deviceNetwork'),
+    };
   const at = tab.hist[tab.hi];
   return {
     id: tab.id,
@@ -1264,6 +1281,9 @@ const PaneBody = (props: IPaneBodyProps) => {
           url={runtimeSocket(`/api/agent-browser?conv=${encodeURIComponent(conv.id)}`, conv.machineId)}
         />
       )}
+      {tab?.kind === 'device-site' && (
+        <DeviceSiteView key={tab.id} address={tab.address} externalOnly={tab.externalOnly} />
+      )}
       {tab?.kind === 'browser' && (
         <PaneBrowser
           key={tab.id}
@@ -1612,13 +1632,19 @@ export const useRightPane = (
     let show = false;
     for (const request of requests) {
       const still = quiet.has(request);
-      // A document of the hub opens in the documents app's view, as on the whole screen.
-      const doc =
-        (request.k === 'legacy' && request.kind === 'artifacts') || request.k === 'browser'
+      // Published app objects and built-in object URLs use the same mapping as an explicit click.
+      const object =
+        (request.k === 'legacy' && request.kind === 'artifacts') ||
+        request.k === 'browser' ||
+        request.k === 'app-object'
           ? request.target && placeOf(request.target)
           : null;
-      const placed = doc
-        ? placeAppObject(tabs, doc.app, doc.view, doc.slug, { busy: busy || still, cwd: conv.cwd, nextId })
+      const placed = object
+        ? placeAppObject(tabs, object.app, object.view, object.slug, {
+            busy: busy || still,
+            cwd: conv.cwd,
+            nextId,
+          })
         : placeRequest(tabs, request, { busy: busy || still, cwd: conv.cwd, nextId });
       tabs = placed.next;
       show = show || (placed.show && !still);
@@ -1685,7 +1711,7 @@ export const useRightPane = (
       was.conv === convId && sameWorks(was.works, next) ? was : { conv: convId, works: next },
     );
   };
-  usePaneIntents(conv?.machineId ?? null, legacy.tabId, applyIntents, listIntents);
+  usePaneIntents(conv?.machineId ?? null, legacy.tabId, applyIntents, listIntents, apps.list === null);
   // What was asked for this chat while the person was in another one is placed now that they are back; a tab of
   // Legacy's pane waits for it to come.
   const applyPending = useEffectEvent(applyRequests);
@@ -1865,9 +1891,29 @@ export const useRightPane = (
       });
       return;
     }
+    const config = appConfig();
+    const url = config.features['unified-connections'] === true ? deviceSiteOf(ref) : null;
+    const device = url && !usesMachinePreview(url, config.standDomain) ? url : null;
+    const showDevice = (externalOnly = false) => {
+      setOpen(true);
+      setState((s) => ({ ...s, ...placeDeviceSite(s, ref, externalOnly, nextId) }));
+    };
+    if (device && !hasNativeLinkCandidate(device, config, changeLinkLabel(ref) !== null)) {
+      showDevice();
+      return;
+    }
     const forConv = conv.id;
     const forMachine = conv.machineId;
-    void loadOpenTarget(conv.machineId, conv.id, ref).then((res) => {
+    const lookup = device ? nativeLookupRef(device) : ref;
+    void loadOpenTarget(conv.machineId, conv.id, lookup, device ? 3000 : undefined).then((res) => {
+      if (device) {
+        const place = 'ok' in res ? res.value : null;
+        if (!place || place.tab === 'browser' || (place.tab === 'link' && place.reason === 'embed')) {
+          if (shownConv.current !== forConv) return;
+          showDevice(place?.reason === 'embed');
+          return;
+        }
+      }
       if ('ok' in res && shownConv.current !== forConv) {
         // The person went to another chat meanwhile: the place waits for them in the chat it was asked from.
         const request = requestOf({ kind: 'open', tab: res.value.tab, target: res.value.target });

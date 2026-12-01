@@ -397,6 +397,30 @@ describe('scope of the permission mode and the catalog of the models (GitHub #12
     expect(view.getByText(/Changes once the agent confirms/)).toBeTruthy();
     expect(view.getByRole('radio', { name: 'Auto' }).getAttribute('aria-checked')).toBe('true');
   });
+  it('offers Antigravity bypass only beside its bridge', () => {
+    const agy = (canSwitch: boolean): IPickerAgent => ({
+      ...agent,
+      provider: 'antigravity',
+      name: 'Antigravity',
+      short: 'Antigravity',
+      canSwitch,
+    });
+    const auto = (canSwitch: boolean) => {
+      cleanup();
+      const view = render(
+        <ModelPicker
+          value={choice({ provider: 'antigravity', permission: 'ask' })}
+          agents={[agy(canSwitch)]}
+          locked={false}
+          onChange={vi.fn()}
+        />,
+      );
+      act(() => view.container.querySelector<HTMLButtonElement>('.hx-model')?.click());
+      return view.getByRole('radio', { name: 'Auto' }) as HTMLButtonElement;
+    };
+    expect(auto(false).disabled).toBe(true);
+    expect(auto(true).disabled).toBe(false);
+  });
   it('says the list is the built-in fallback, or a cache with its date', () => {
     expect(catalogNote(codex)).toContain('Built-in model list');
     expect(

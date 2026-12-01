@@ -56,6 +56,24 @@ func TestAMachineJoinsTheSidebarAsThePageJoinsIt(t *testing.T) {
 	}
 }
 
+func TestMergeMachineSkipsRemovedProjectMembers(t *testing.T) {
+	var doc ProfileDoc
+	if err := json.Unmarshal([]byte(`{"projects":[],"favorites":{"groups":[],"loose":[]},"merged":["old"],"removedProjectMembers":[{"machineId":"old","projectId":"prj-old"}]}`), &doc); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := MergeMachine(doc, "old", []MachineProject{
+		{ID: "prj-old", Name: "Work", CreatedAt: 1}, {ID: "prj-new", Name: "Work", CreatedAt: 2},
+	}, nil)
+	want := ProfileMember{MachineID: "old", ProjectID: "prj-new"}
+	if len(got.Projects) != 1 || len(got.Projects[0].Members) != 1 || got.Projects[0].Members[0] != want {
+		t.Fatalf("only the new member should join: %+v", got.Projects)
+	}
+	stored, err := json.Marshal(got)
+	if err != nil || !strings.Contains(string(stored), `"projectId":"prj-old"`) {
+		t.Fatalf("removed member was not kept for the next merge: %s (%v)", stored, err)
+	}
+}
+
 func TestTheMergeIsWrittenOnTheRevisionItRead(t *testing.T) {
 	ctx, db := context.Background(), openDB(t)
 	if ok, _ := MachineMerged(ctx, db, "u-sergey", "m-1"); ok {

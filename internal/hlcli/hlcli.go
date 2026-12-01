@@ -229,6 +229,8 @@ func (c *cli) run(args []string) error {
 		return c.doctor(rest)
 	case "antigravity":
 		return c.antigravityPrepare(rest)
+	case "antigravity-acp":
+		return c.antigravityACP(rest)
 	case "antigravity-mcp":
 		if len(rest) != 0 {
 			return usageErr("antigravity-mcp takes no arguments")
@@ -956,7 +958,7 @@ func (c *cli) resolveOpen(args []string) (tab, target string, err error) {
 	if len(args) == 0 {
 		return "", "", usageErr("open needs a target: a link, a file, a port or a tab kind")
 	}
-	if isPaneKind(args[0]) && args[0] != "task" {
+	if isPaneKind(args[0]) {
 		if args[0] == "design" && len(args) > 2 {
 			// A design's title may come unquoted.
 			args = []string{"design", strings.Join(args[1:], " ")}

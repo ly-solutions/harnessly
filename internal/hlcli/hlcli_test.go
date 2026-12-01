@@ -209,6 +209,13 @@ func TestOpenByKindAndErrors(t *testing.T) {
 	if cmd["tab"] != "changes" || cmd["target"] != "/home/a/work/src" {
 		t.Errorf("by kind: %v", cmd)
 	}
+	const issueURL = "https://jira.example.org/browse/PROJ-123"
+	if r := f.run(t, "hs-me", "open", "task", issueURL); r.code != 0 {
+		t.Fatal(r.errs)
+	}
+	if cmd := f.last().Body["command"].(map[string]any); cmd["tab"] != "task" || cmd["target"] != issueURL {
+		t.Errorf("task URL: %v", cmd)
+	}
 	if r := f.run(t, "hs-me", "open", "files"); r.code != 0 {
 		t.Fatal(r.errs)
 	}

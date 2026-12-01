@@ -63,12 +63,13 @@ func contentSecurityPolicy(index []byte) string {
 	}, "; ")
 }
 
-// withFrames lets the page frame the views of the extensions, by origin; without any the policy is unchanged.
+// withFrames lets the page frame its own isolated device viewer and the configured extension views. The shell's
+// default-src already permits same-origin frames; preserve that permission when adding extension origins.
 func withFrames(csp string, origins []string) string {
 	if len(origins) == 0 {
 		return csp
 	}
-	return csp + "; frame-src " + strings.Join(origins, " ")
+	return csp + "; frame-src 'self' " + strings.Join(origins, " ")
 }
 
 func newUI(fsys fs.FS, reload bool, base string) *ui {
@@ -110,6 +111,10 @@ func (u *ui) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if r.URL.Path == webstatic.DeviceFramePath {
+		webstatic.ServeDeviceFrame(w, r)
 		return
 	}
 	name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")

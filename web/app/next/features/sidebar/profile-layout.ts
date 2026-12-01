@@ -35,7 +35,7 @@ export const newFavGroupId = (): string => `fg-${hex(6)}`;
 const sameName = (a: string, b: string): boolean =>
   a.trim().toLocaleLowerCase() === b.trim().toLocaleLowerCase();
 
-const memberKey = (machine: MachineId, project: string): string => `${machine}/${project}`;
+export const memberKey = (machine: MachineId, project: string): string => JSON.stringify([machine, project]);
 
 /** The project of the profile each machine project stands in, by `machine/project`. */
 export const profileProjectOf = (doc: IProfileSidebar): ReadonlyMap<string, string> =>
@@ -81,6 +81,26 @@ export const withProject = (
   projects: [...doc.projects, { id, name: name.trim(), createdAt: now, members: [] }],
 });
 
+/** Remove only the grouping; remember its machine projects so that a sync cannot bring it back. */
+export const withoutProject = (
+  doc: IProfileSidebar,
+  projectId: string | null,
+  registryMembers: readonly IProfileMember[] = [],
+): IProfileSidebar => {
+  const project = doc.projects.find((p) => p.id === projectId);
+  const previous = doc.removedProjectMembers ?? [];
+  const removed = new Map(previous.map((member) => [memberKey(member.machineId, member.projectId), member]));
+  for (const member of [...(project?.members ?? []), ...registryMembers]) {
+    removed.set(memberKey(member.machineId, member.projectId), member);
+  }
+  if (!project && removed.size === previous.length) return doc;
+  return {
+    ...doc,
+    projects: project ? doc.projects.filter((p) => p.id !== project.id) : doc.projects,
+    ...(removed.size > 0 ? { removedProjectMembers: [...removed.values()] } : {}),
+  };
+};
+
 /**
  * The projects and the favorites of one machine merged into the profile's, nothing lost: a project joins the profile's of
  * the same name or becomes one of its own; the favorites' groups join by name, their chats added where missing, and the
@@ -98,9 +118,14 @@ export const mergeMachine = (
   },
 ): IProfileSidebar => {
   let next = doc;
-  const known = profileProjectOf(doc);
+  const known = new Set(profileProjectOf(doc).keys());
+  for (const member of doc.removedProjectMembers ?? []) {
+    known.add(memberKey(member.machineId, member.projectId));
+  }
   for (const p of [...projects].sort((a, b) => a.createdAt - b.createdAt)) {
-    if (known.has(memberKey(machine, p.id))) continue;
+    const key = memberKey(machine, p.id);
+    if (known.has(key)) continue;
+    known.add(key);
     const same = next.projects.find((q) => sameName(q.name, p.name));
     const member = { machineId: machine, projectId: p.id };
     next = same

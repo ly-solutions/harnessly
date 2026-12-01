@@ -1,3 +1,4 @@
+import { remoteObjectReport } from './space-context';
 // An app's view in a sandboxed frame: shown through a preview slot (so it runs on an origin of its own, never the
 // page's, and the preview's DevTools see it), and talked to only through the bridge (bridge.ts).
 import {
@@ -224,6 +225,8 @@ export interface IAppFrameProps {
   notice?: IViewNotice | null;
   /** The view belongs to the chat whatever its apps (an agent's own widget): it gets the chat without being turned on. */
   inChat?: boolean;
+  /** A pane opened for an object, rather than to turn the app on in the chat. */
+  objectPane?: boolean;
   /** What stands in the view's place while it starts, in place of its icon and name (a space's own shape). */
   skeleton?: ReactNode;
   /**
@@ -280,6 +283,7 @@ const AppFrame = ({
   onOpenObject,
   onShareObject,
   inChat = false,
+  objectPane = false,
   skeleton,
   onPublish,
 }: IAppFrameProps) => {
@@ -346,10 +350,10 @@ const AppFrame = ({
       }),
     [key],
   );
-  // An app gets a chat only where the person turned it on; the runtime checks the same when it issues the session.
-  // Its window in the pane of a chat is the person turning it on there: the runtime does it as it issues the session.
+  // Opening the app's pane window can turn it on. Opening one of its objects does not: the runtime also checks
+  // activation for its session, in case the app was turned off after this frame last read the chat.
   const turnedOn = useConversation(conversation)?.apps?.includes(app.id) ?? false;
-  const on = inChat || turnedOn || (conversation !== null && target === 'pane');
+  const on = inChat || turnedOn || (conversation !== null && target === 'pane' && !objectPane);
   const chat = on ? conversation : null;
   const work = useHostHandlers(machine, conversation, app, on);
   // The bridge is rebuilt only when the set of the chat's handlers changes, never for another chat.
@@ -422,6 +426,7 @@ const AppFrame = ({
         view: view.id,
         target,
         conversation: chat,
+        ...(objectPane ? { noActivate: true } : {}),
         ...(doc === undefined ? {} : { document: doc }),
       }).then((m) => m.session);
       heldSession.current = { key, made };
@@ -452,6 +457,7 @@ const AppFrame = ({
           view: view.id,
           target,
           conversation: chat,
+          ...(objectPane ? { noActivate: true } : {}),
           ...(doc === undefined ? {} : { document: doc }),
         }),
         SESSION_WAIT_MS,
@@ -494,6 +500,7 @@ const AppFrame = ({
     lease,
     app.id,
     target,
+    objectPane,
     slotKeepsCookie,
     chat,
     doc,
@@ -517,6 +524,7 @@ const AppFrame = ({
       view: view.id,
       target,
       conversation: chat,
+      ...(objectPane ? { noActivate: true } : {}),
       ...(doc === undefined ? {} : { document: doc }),
     }).then((m) => m.session);
     heldSession.current = { key, made };
@@ -530,7 +538,7 @@ const AppFrame = ({
     return () => {
       live = false;
     };
-  }, [view.url, view.id, waits, chat, machine, app.id, target, doc, key, sessionRetry]);
+  }, [view.url, view.id, waits, chat, machine, app.id, target, doc, key, sessionRetry, objectPane]);
 
   // The slot went to a page used less recently: ask again, and get another. Not for a widget: its page and its files are
   // loaded (a view's files go to the view server with no cookie), so a slot taken from it changes nothing, and asking again
@@ -1126,6 +1134,31 @@ const AppFrame = ({
     }, AUTO_RETRY_MS);
     return () => clearTimeout(id);
   }, [retrying]);
+
+  const reportAllowed = app.permissions.includes('context.publish');
+  useEffect(() => {
+    const config = view.objectReport;
+    if (!config || !reportAllowed || !view.url || !frame || !ready) return;
+    const origin = new URL(view.url).origin;
+    const publish = (object: string | null) => {
+      const data = { object };
+      publishTo.current?.(data, null);
+      offered.current.context = data;
+      void Promise.resolve(offerRef.current?.publish(data)).catch(() => undefined);
+    };
+    const clear = () => publish(null);
+    const receive = (event: MessageEvent) => {
+      const id = remoteObjectReport(event, frame.contentWindow, origin, config);
+      if (id !== undefined) publish(id);
+    };
+    window.addEventListener('message', receive);
+    frame.addEventListener('load', clear);
+    return () => {
+      window.removeEventListener('message', receive);
+      frame.removeEventListener('load', clear);
+      clear();
+    };
+  }, [reportAllowed, view.url, view.objectReport, frame, ready]);
 
   // What the view says before the SDK is up (the shim of every page, or the server's page of refusal): a file that did
   // not load, an exception, a blocked request. It goes to the journal, and the most telling of it is the card's reason.

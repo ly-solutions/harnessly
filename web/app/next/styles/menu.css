@@ -131,6 +131,10 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.hx-cmenu__hint--wrap {
+  color: var(--cm-fg2);
+  white-space: normal;
+}
 .hx-cmenu__chev {
   margin-left: auto;
   color: var(--cm-fg3);
@@ -251,4 +255,9 @@
   opacity: 0.38;
   cursor: default;
   pointer-events: none;
+}
+/* Keep the explanation legible while the choice is disabled. */
+.hx-cmenu__item--unavailable[data-disabled] {
+  color: var(--cm-fg2);
+  opacity: 1;
 }

@@ -514,6 +514,7 @@ type StoreConfig struct {
 	// Postgres under PGPrefix, or keeps SQLite in Dir next to a SQLite hub.
 	DatabaseURL string
 	PGPrefix    string
+	PGRoomConns int // HUB_STORE_PG_ROOM_CONNS; zero uses the filestore default
 	// Dir is the store's folder: its SQLite and, without a bucket, its blobs (HUB_STORE_DIR, default <data>/store).
 	Dir string
 	// S3 is the bucket of the contents: a bucket of the store's own (HUB_STORE_S3_ENDPOINT and its keys, a design-sync
@@ -1706,6 +1707,13 @@ func (c *Config) loadStore(get func(string) string, def func(string, string) str
 		bad("HUB_STORE must be on")
 	}
 	c.Store.Dir = def("HUB_STORE_DIR", filepath.Join(c.DataDir, "store"))
+	if v := strings.TrimSpace(get("HUB_STORE_PG_ROOM_CONNS")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			c.Store.PGRoomConns = n
+		} else {
+			bad("HUB_STORE_PG_ROOM_CONNS must be a positive whole number, got %q", v)
+		}
+	}
 	c.Store.MaxUpload = 0
 	if v := strings.TrimSpace(get("HUB_STORE_MAX_UPLOAD_MB")); v != "" {
 		if n, err := strconv.ParseInt(v, 10, 64); err == nil && n >= 0 && n <= 1<<30 {
@@ -1745,8 +1753,7 @@ func (c *Config) loadStore(get func(string) string, def func(string, string) str
 			bad("HUB_STORE_DATABASE_URL must be sqlite:///folder or postgres://…")
 		}
 	case c.IsPostgres():
-		// The direct connection when there is one: a pooler in transaction mode may drop the search_path the store's
-		// rooms are kept apart by.
+		// Prefer the direct connection: LISTEN and session advisory locks need session affinity.
 		c.Store.DatabaseURL = c.DatabaseURL
 		if c.DBMigrateURL != "" {
 			c.Store.DatabaseURL = c.DBMigrateURL

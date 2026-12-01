@@ -134,11 +134,12 @@ func TestChromeAttachedPerProfileLifecycle(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	go func() { _ = c.Run(ctx) }()
-	raw, err := c.Call(ctx, "Target.getTargets", nil, "")
-	must(t, err)
-	if strings.Contains(string(raw), a.ID) {
-		t.Fatal("dormant attached registry cleanup retained owned target")
-	}
+	// Chrome acknowledges closeTarget before the target has finished closing.
+	eventually(t, 5*time.Second, func() bool {
+		raw, err := c.Call(ctx, "Target.getTargets", nil, "")
+		must(t, err)
+		return !strings.Contains(string(raw), a.ID)
+	})
 	if !next.ConversationHasTabs("other") || next.ConversationHasTabs("chat") {
 		t.Fatal("dormant attached cleanup removed wrong metadata")
 	}

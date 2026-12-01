@@ -32,8 +32,8 @@ func (svcFake) Kind() connections.Kind { return svcFakeKind }
 func (svcFake) Detect(context.Context, *connections.Prober, *url.URL) (*connections.Detection, error) {
 	return nil, nil
 }
-func (svcFake) Open(connections.Conn, connections.Credentials, *connections.HTTP) connections.Client {
-	return svcFakeClient{}
+func (svcFake) Open(c connections.Conn, _ connections.Credentials, _ *connections.HTTP) connections.Client {
+	return svcFakeClient{base: c.BaseURL}
 }
 func (svcFake) Link(_ connections.Conn, u *url.URL) (connections.LinkTarget, bool) {
 	if k, ok := strings.CutPrefix(u.Path, "/browse/"); ok {
@@ -45,7 +45,7 @@ func (svcFake) Link(_ connections.Conn, u *url.URL) (connections.LinkTarget, boo
 	return connections.LinkTarget{}, false
 }
 
-type svcFakeClient struct{}
+type svcFakeClient struct{ base string }
 
 func (svcFakeClient) Me(context.Context) (*connections.Person, error) {
 	return &connections.Person{Login: "ann"}, nil
@@ -69,7 +69,7 @@ func (svcFakeClient) Search(_ context.Context, q connections.Query) ([]connectio
 	}
 	return out, nil
 }
-func (svcFakeClient) Issue(_ context.Context, key string) (*connections.Issue, error) {
+func (c svcFakeClient) Issue(_ context.Context, key string) (*connections.Issue, error) {
 	svcFakeMu.Lock()
 	defer svcFakeMu.Unlock()
 	svcFakeCalls++
@@ -77,7 +77,7 @@ func (svcFakeClient) Issue(_ context.Context, key string) (*connections.Issue, e
 		return nil, svcFakeErr
 	}
 	for _, i := range svcFakeIssues {
-		if i.Key == key {
+		if i.Key == key && strings.HasPrefix(i.URL, c.base+"/") {
 			return &i, nil
 		}
 	}
@@ -291,6 +291,39 @@ func TestTaskCardWithoutConnectionsIsUnchanged(t *testing.T) {
 	h := &Handlers{S: New(Config{}), Session: func(*http.Request) bool { return true }}
 	if code, out := serve(h.Task, "/task?key=JR-2"); code != 400 || out["error"] != "Unsupported key" {
 		t.Fatalf("%d %v", code, out)
+	}
+}
+
+func TestTaskCardBareKeyFallsBackToAnotherPersonalTracker(t *testing.T) {
+	t.Setenv("YOUTRACK_TOKEN", "")
+	issues := append(fakeIssues(), connections.Issue{
+		Key: "JR-1", Title: "Same key in the primary tracker", URL: "https://primary.test/browse/JR-1",
+	})
+	setFakeIssues(t, issues, nil)
+	cs, jira := connService(t)
+	primary, err := cs.Connect(context.Background(), connections.ConnectInput{
+		Detection: connections.Detection{Kind: svcFakeKind, BaseURL: "https://primary.test",
+			Methods:      []connections.Method{{ID: "pat", Fields: []connections.Field{{ID: connections.FieldToken, Secret: true}}}},
+			Capabilities: []connections.Capability{connections.Issues}},
+		Method: "pat", Cred: connections.Credentials{connections.FieldToken: "t"}, Name: "Primary tracker",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cs.SetPrimary(primary.ID); err != nil {
+		t.Fatal(err)
+	}
+	s := New(Config{Connections: cs, TaskKey: regexp.MustCompile(`^JR-[0-9]+$`)})
+	h := &Handlers{S: s, Session: func(*http.Request) bool { return true }}
+	if code, task := serve(h.Task, "/task?key=JR-2"); code != 200 ||
+		task["title"] != "Child" || task["connectionId"] != jira.ID || task["url"] != "https://jira.test/browse/JR-2" {
+		t.Fatalf("secondary tracker: %d %v", code, task)
+	}
+	if code, task := serve(h.Task, "/task?key=JR-1"); code != 200 || task["connectionId"] != primary.ID {
+		t.Fatalf("common key: %d %v", code, task)
+	}
+	if code, task := serve(h.Task, "/task?key=JR-2&conn="+primary.ID); code != 404 || task["error"] != TaskNotFound {
+		t.Fatalf("explicit connection: %d %v", code, task)
 	}
 }
 

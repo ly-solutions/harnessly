@@ -9,8 +9,7 @@ import (
 	"strings"
 )
 
-// The two SQL drivers share one set of queries over database/sql. A dialect only changes how placeholders are
-// written and how the room is locked.
+// The two SQL drivers share one set of queries over database/sql. A dialect changes how placeholders and schema names are written.
 type dialect struct {
 	pg bool
 }
@@ -37,13 +36,13 @@ func (d dialect) rebind(q string) string {
 // Postgres: the counter row is locked FOR UPDATE, so writers of one room queue up across all replicas and a
 // reader never sees revision n+1 before n. SQLite: a no-op write that takes the database write lock at once
 // (a deferred transaction that read first and wrote later could fail with a stale snapshot).
-func (d dialect) lockRoom(ctx context.Context, tx *sql.Tx) (int64, error) {
+func (s *sqlRoom) lockRoom(ctx context.Context, tx *sql.Tx) (int64, error) {
 	var v int64
-	if d.pg {
-		err := tx.QueryRowContext(ctx, `SELECT v FROM counters WHERE k = 'rev' FOR UPDATE`).Scan(&v)
+	if s.d.pg {
+		err := tx.QueryRowContext(ctx, s.q(`SELECT v FROM {room}.counters WHERE k = 'rev' FOR UPDATE`)).Scan(&v)
 		return v, err
 	}
-	err := tx.QueryRowContext(ctx, `UPDATE counters SET v = v WHERE k = 'rev' RETURNING v`).Scan(&v)
+	err := tx.QueryRowContext(ctx, s.q(`UPDATE {room}.counters SET v = v WHERE k = 'rev' RETURNING v`)).Scan(&v)
 	return v, err
 }
 
@@ -132,12 +131,13 @@ CREATE TABLE IF NOT EXISTS upload_parts (
 INSERT INTO counters (k, v) SELECT 'rev', COALESCE(MAX(rev), 0) FROM history WHERE true ON CONFLICT (k) DO NOTHING;
 `
 
-// sqlRoom is one room's metadata over a database whose tables (unqualified) are this room's alone: a SQLite file of
-// its own, or a Postgres schema of its own.
+// sqlRoom uses a dedicated SQLite database or a schema in the shared Postgres pool.
 type sqlRoom struct {
 	db *sql.DB
 	d  dialect
 	n  *notifier
+	// schemaPrefix is a quoted Postgres schema followed by a dot, or empty for SQLite.
+	schemaPrefix string
 	// A single SQLite connection serializes the statements, but a read-then-write decision spans several: one
 	// writer at a time in this process. (Postgres needs no such thing; the database's row lock is the guard.)
 	mu chanLock
@@ -171,7 +171,11 @@ func (l chanLock) unlock() {
 	}
 }
 
-func (s *sqlRoom) q(query string) string { return s.d.rebind(query) }
+// q substitutes only explicit table qualifiers in our SQL literals. A shared connection never
+// needs room-specific session state, including when a transaction pooler picks the connection.
+func (s *sqlRoom) q(query string) string {
+	return s.d.rebind(strings.ReplaceAll(query, "{room}.", s.schemaPrefix))
+}
 
 func scanEntry(row interface{ Scan(...any) error }) (*Entry, error) {
 	var e Entry
@@ -192,7 +196,7 @@ type queryer interface {
 }
 
 func (s *sqlRoom) current(ctx context.Context, x queryer, path string) (*Entry, error) {
-	e, err := scanEntry(x.QueryRowContext(ctx, s.q(`SELECT `+entryColumns+` FROM files f JOIN history h ON h.rev = f.rev WHERE f.path = ?`), path))
+	e, err := scanEntry(x.QueryRowContext(ctx, s.q(`SELECT `+entryColumns+` FROM {room}.files f JOIN {room}.history h ON h.rev = f.rev WHERE f.path = ?`), path))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -222,7 +226,7 @@ func (s *sqlRoom) Apply(ctx context.Context, req CommitRequest, machine string, 
 		return nil, false, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	counter, err := s.d.lockRoom(ctx, tx)
+	counter, err := s.lockRoom(ctx, tx)
 	if err != nil {
 		return nil, false, err
 	}
@@ -244,19 +248,19 @@ func (s *sqlRoom) Apply(ctx context.Context, req CommitRequest, machine string, 
 	}
 	// The counter can trail the history only when an older binary wrote to this database: never hand out a taken rev.
 	var top int64
-	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(rev), 0) FROM history`).Scan(&top); err != nil {
+	if err := tx.QueryRowContext(ctx, s.q(`SELECT COALESCE(MAX(rev), 0) FROM {room}.history`)).Scan(&top); err != nil {
 		return nil, false, err
 	}
 	e := newEntry(req, machine, now)
 	e.Rev = max(counter, top) + 1
-	if _, err := tx.ExecContext(ctx, s.q(`INSERT INTO history (rev, path, sha, tag, size, exec, deleted, author, machine, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+	if _, err := tx.ExecContext(ctx, s.q(`INSERT INTO {room}.history (rev, path, sha, tag, size, exec, deleted, author, machine, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
 		e.Rev, e.Path, e.Sha, e.Tag, e.Size, b2i(e.Exec), b2i(e.Deleted), e.Author, e.Machine, e.At); err != nil {
 		return nil, false, err
 	}
-	if _, err := tx.ExecContext(ctx, s.q(`INSERT INTO files (path, rev) VALUES (?, ?) ON CONFLICT (path) DO UPDATE SET rev = excluded.rev`), e.Path, e.Rev); err != nil {
+	if _, err := tx.ExecContext(ctx, s.q(`INSERT INTO {room}.files (path, rev) VALUES (?, ?) ON CONFLICT (path) DO UPDATE SET rev = excluded.rev`), e.Path, e.Rev); err != nil {
 		return nil, false, err
 	}
-	if _, err := tx.ExecContext(ctx, s.q(`UPDATE counters SET v = ? WHERE k = 'rev'`), e.Rev); err != nil {
+	if _, err := tx.ExecContext(ctx, s.q(`UPDATE {room}.counters SET v = ? WHERE k = 'rev'`), e.Rev); err != nil {
 		return nil, false, err
 	}
 	if s.notifyPG != nil {
@@ -288,7 +292,7 @@ func (s *sqlRoom) Changes(ctx context.Context, since int64, limit int) (Changes,
 		return out, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	rows, err := tx.QueryContext(ctx, s.q(`SELECT `+entryColumns+` FROM files f JOIN history h ON h.rev = f.rev WHERE f.rev > ? ORDER BY f.rev LIMIT ?`), since, limit+1)
+	rows, err := tx.QueryContext(ctx, s.q(`SELECT `+entryColumns+` FROM {room}.files f JOIN {room}.history h ON h.rev = f.rev WHERE f.rev > ? ORDER BY f.rev LIMIT ?`), since, limit+1)
 	if err != nil {
 		return out, err
 	}
@@ -314,7 +318,7 @@ func (s *sqlRoom) Changes(ctx context.Context, since int64, limit int) (Changes,
 	if !out.More {
 		// The cursor moves to the newest revision even when it was superseded: a file written twice is one entry.
 		var max sql.NullInt64
-		if err := tx.QueryRowContext(ctx, `SELECT MAX(rev) FROM history`).Scan(&max); err != nil {
+		if err := tx.QueryRowContext(ctx, s.q(`SELECT MAX(rev) FROM {room}.history`)).Scan(&max); err != nil {
 			return out, err
 		}
 		// Below `since` only when the hub lost revisions (restored from an older backup): the agent sees its cursor
@@ -327,7 +331,7 @@ func (s *sqlRoom) Changes(ctx context.Context, since int64, limit int) (Changes,
 }
 
 func (s *sqlRoom) History(ctx context.Context, path string, limit int) ([]Entry, error) {
-	rows, err := s.db.QueryContext(ctx, s.q(`SELECT `+entryColumns+` FROM history h WHERE h.path = ? ORDER BY h.rev DESC LIMIT ?`), path, limit)
+	rows, err := s.db.QueryContext(ctx, s.q(`SELECT `+entryColumns+` FROM {room}.history h WHERE h.path = ? ORDER BY h.rev DESC LIMIT ?`), path, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -345,7 +349,7 @@ func (s *sqlRoom) History(ctx context.Context, path string, limit int) ([]Entry,
 
 // HistoryUnder is the newest revisions of the paths under a prefix.
 func (s *sqlRoom) HistoryUnder(ctx context.Context, prefix string, limit int) ([]Entry, error) {
-	rows, err := s.db.QueryContext(ctx, s.q(`SELECT `+entryColumns+` FROM history h WHERE substr(h.path, 1, ?) = ? ORDER BY h.rev DESC LIMIT ?`), len(prefix), prefix, limit)
+	rows, err := s.db.QueryContext(ctx, s.q(`SELECT `+entryColumns+` FROM {room}.history h WHERE substr(h.path, 1, ?) = ? ORDER BY h.rev DESC LIMIT ?`), len(prefix), prefix, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -365,14 +369,14 @@ func (s *sqlRoom) HistoryUnder(ctx context.Context, prefix string, limit int) ([
 // ASCII only, so the prefix must be ASCII for the count to be whole.
 func (s *sqlRoom) CountUnder(ctx context.Context, prefix string, limit int) (int, error) {
 	var n int
-	err := s.db.QueryRowContext(ctx, s.q(`SELECT COUNT(*) FROM (SELECT 1 FROM history WHERE lower(substr(path, 1, ?)) = ? LIMIT ?) c`),
+	err := s.db.QueryRowContext(ctx, s.q(`SELECT COUNT(*) FROM (SELECT 1 FROM {room}.history WHERE lower(substr(path, 1, ?)) = ? LIMIT ?) c`),
 		len(prefix), strings.ToLower(prefix), limit).Scan(&n)
 	return n, err
 }
 
 // WrittenByOthers: some revision under a prefix, in any ASCII case, was written by none of the members.
 func (s *sqlRoom) WrittenByOthers(ctx context.Context, prefix string, members []string) (bool, error) {
-	q := `SELECT COUNT(*) FROM (SELECT 1 FROM history WHERE lower(substr(path, 1, ?)) = ?`
+	q := `SELECT COUNT(*) FROM (SELECT 1 FROM {room}.history WHERE lower(substr(path, 1, ?)) = ?`
 	args := []any{len(prefix), strings.ToLower(prefix)}
 	if len(members) > 0 {
 		q += ` AND machine NOT IN (` + strings.TrimSuffix(strings.Repeat("?, ", len(members)), ", ") + `)`
@@ -387,8 +391,8 @@ func (s *sqlRoom) WrittenByOthers(ctx context.Context, prefix string, members []
 
 // Snapshot reads the folder as it was at a revision: per path, the newest revision not newer than at.
 func (s *sqlRoom) Snapshot(ctx context.Context, prefix string, at int64) ([]Entry, error) {
-	rows, err := s.db.QueryContext(ctx, s.q(`SELECT `+entryColumns+` FROM history h WHERE substr(h.path, 1, ?) = ?
-  AND h.rev = (SELECT MAX(h2.rev) FROM history h2 WHERE h2.path = h.path AND h2.rev <= ?) ORDER BY h.path`), len(prefix), prefix, at)
+	rows, err := s.db.QueryContext(ctx, s.q(`SELECT `+entryColumns+` FROM {room}.history h WHERE substr(h.path, 1, ?) = ?
+  AND h.rev = (SELECT MAX(h2.rev) FROM {room}.history h2 WHERE h2.path = h.path AND h2.rev <= ?) ORDER BY h.path`), len(prefix), prefix, at)
 	if err != nil {
 		return nil, err
 	}
@@ -415,7 +419,7 @@ func (s *sqlRoom) inRoomTx(ctx context.Context, fn func(tx *sql.Tx) error) error
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := s.d.lockRoom(ctx, tx); err != nil {
+	if _, err := s.lockRoom(ctx, tx); err != nil {
 		return err
 	}
 	if err := fn(tx); err != nil {
@@ -427,24 +431,24 @@ func (s *sqlRoom) inRoomTx(ctx context.Context, fn func(tx *sql.Tx) error) error
 func (s *sqlRoom) RegisterMember(ctx context.Context, name, recipient string, now int64) error {
 	return s.inRoomTx(ctx, func(tx *sql.Tx) error {
 		var old string
-		err := tx.QueryRowContext(ctx, s.q(`SELECT recipient FROM members WHERE name = ?`), name).Scan(&old)
+		err := tx.QueryRowContext(ctx, s.q(`SELECT recipient FROM {room}.members WHERE name = ?`), name).Scan(&old)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
 		if err == nil && old == recipient {
 			return nil
 		}
-		if _, err := tx.ExecContext(ctx, s.q(`INSERT INTO members (name, recipient, at) VALUES (?, ?, ?) ON CONFLICT (name) DO UPDATE SET recipient = excluded.recipient, at = excluded.at`),
+		if _, err := tx.ExecContext(ctx, s.q(`INSERT INTO {room}.members (name, recipient, at) VALUES (?, ?, ?) ON CONFLICT (name) DO UPDATE SET recipient = excluded.recipient, at = excluded.at`),
 			name, recipient, now); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, s.q(`DELETE FROM room_keys WHERE member = ?`), name)
+		_, err = tx.ExecContext(ctx, s.q(`DELETE FROM {room}.room_keys WHERE member = ?`), name)
 		return err
 	})
 }
 
 func (s *sqlRoom) Members(ctx context.Context) ([]Member, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT m.name, m.recipient, m.at, k.member IS NOT NULL FROM members m LEFT JOIN room_keys k ON k.member = m.name ORDER BY m.name`)
+	rows, err := s.db.QueryContext(ctx, s.q(`SELECT m.name, m.recipient, m.at, k.member IS NOT NULL FROM {room}.members m LEFT JOIN {room}.room_keys k ON k.member = m.name ORDER BY m.name`))
 	if err != nil {
 		return nil, err
 	}
@@ -463,10 +467,10 @@ func (s *sqlRoom) Members(ctx context.Context) ([]Member, error) {
 func (s *sqlRoom) PutKey(ctx context.Context, member, wrapped, by string, now int64) error {
 	return s.inRoomTx(ctx, func(tx *sql.Tx) error {
 		var keys, byHas, isMember int
-		if err := tx.QueryRowContext(ctx, s.q(`SELECT COUNT(*), COUNT(*) FILTER (WHERE member = ?) FROM room_keys`), by).Scan(&keys, &byHas); err != nil {
+		if err := tx.QueryRowContext(ctx, s.q(`SELECT COUNT(*), COUNT(*) FILTER (WHERE member = ?) FROM {room}.room_keys`), by).Scan(&keys, &byHas); err != nil {
 			return err
 		}
-		if err := tx.QueryRowContext(ctx, s.q(`SELECT COUNT(*) FROM members WHERE name = ?`), member).Scan(&isMember); err != nil {
+		if err := tx.QueryRowContext(ctx, s.q(`SELECT COUNT(*) FROM {room}.members WHERE name = ?`), member).Scan(&isMember); err != nil {
 			return err
 		}
 		switch {
@@ -477,7 +481,7 @@ func (s *sqlRoom) PutKey(ctx context.Context, member, wrapped, by string, now in
 		default:
 			return fmt.Errorf("%w: only a member holding the key can wrap it", ErrForbidden)
 		}
-		_, err := tx.ExecContext(ctx, s.q(`INSERT INTO room_keys (member, wrapped, by, at) VALUES (?, ?, ?, ?) ON CONFLICT (member) DO UPDATE SET wrapped = excluded.wrapped, by = excluded.by, at = excluded.at`),
+		_, err := tx.ExecContext(ctx, s.q(`INSERT INTO {room}.room_keys (member, wrapped, by, at) VALUES (?, ?, ?, ?) ON CONFLICT (member) DO UPDATE SET wrapped = excluded.wrapped, by = excluded.by, at = excluded.at`),
 			member, wrapped, by, now)
 		return err
 	})
@@ -485,7 +489,7 @@ func (s *sqlRoom) PutKey(ctx context.Context, member, wrapped, by string, now in
 
 func (s *sqlRoom) Key(ctx context.Context, member string) (string, error) {
 	var w string
-	err := s.db.QueryRowContext(ctx, s.q(`SELECT wrapped FROM room_keys WHERE member = ?`), member).Scan(&w)
+	err := s.db.QueryRowContext(ctx, s.q(`SELECT wrapped FROM {room}.room_keys WHERE member = ?`), member).Scan(&w)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -494,7 +498,7 @@ func (s *sqlRoom) Key(ctx context.Context, member string) (string, error) {
 
 func (s *sqlRoom) Approval(ctx context.Context) (string, error) {
 	var v string
-	err := s.db.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = 'approve'`).Scan(&v)
+	err := s.db.QueryRowContext(ctx, s.q(`SELECT value FROM {room}.settings WHERE key = 'approve'`)).Scan(&v)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "auto", nil
 	}
@@ -502,7 +506,7 @@ func (s *sqlRoom) Approval(ctx context.Context) (string, error) {
 }
 
 func (s *sqlRoom) RequireManualApproval(ctx context.Context) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES ('approve', 'manual') ON CONFLICT (key) DO UPDATE SET value = 'manual'`)
+	_, err := s.db.ExecContext(ctx, s.q(`INSERT INTO {room}.settings (key, value) VALUES ('approve', 'manual') ON CONFLICT (key) DO UPDATE SET value = 'manual'`))
 	return err
 }
 
@@ -515,7 +519,7 @@ func (s *sqlRoom) Prune(ctx context.Context, keep int, before int64) (int64, err
 	if keep <= 0 && before <= 0 {
 		return 0, nil
 	}
-	cond, args := "r.rev NOT IN (SELECT rev FROM files)", []any{}
+	cond, args := "r.rev NOT IN (SELECT rev FROM {room}.files)", []any{}
 	if keep > 0 {
 		cond += " AND r.rn > ?"
 		args = append(args, keep)
@@ -526,8 +530,8 @@ func (s *sqlRoom) Prune(ctx context.Context, keep int, before int64) (int64, err
 	}
 	var n int64
 	err := s.inRoomTx(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, s.q(`DELETE FROM history WHERE rev IN (
-  SELECT r.rev FROM (SELECT rev, at, ROW_NUMBER() OVER (PARTITION BY path ORDER BY rev DESC) AS rn FROM history) r WHERE `+cond+`)`), args...)
+		res, err := tx.ExecContext(ctx, s.q(`DELETE FROM {room}.history WHERE rev IN (
+  SELECT r.rev FROM (SELECT rev, at, ROW_NUMBER() OVER (PARTITION BY path ORDER BY rev DESC) AS rn FROM {room}.history) r WHERE `+cond+`)`), args...)
 		if err != nil {
 			return err
 		}
@@ -538,7 +542,7 @@ func (s *sqlRoom) Prune(ctx context.Context, keep int, before int64) (int64, err
 }
 
 func (s *sqlRoom) PathsOf(ctx context.Context, sha string) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, s.q(`SELECT DISTINCT path FROM history WHERE sha = ?`), sha)
+	rows, err := s.db.QueryContext(ctx, s.q(`SELECT DISTINCT path FROM {room}.history WHERE sha = ?`), sha)
 	if err != nil {
 		return nil, err
 	}
@@ -555,17 +559,17 @@ func (s *sqlRoom) PathsOf(ctx context.Context, sha string) ([]string, error) {
 }
 
 func (s *sqlRoom) Prove(ctx context.Context, holder, sha string, now, stale int64) error {
-	if _, err := s.db.ExecContext(ctx, s.q(`DELETE FROM blob_proofs WHERE holder = ? AND at < ?`), holder, stale); err != nil {
+	if _, err := s.db.ExecContext(ctx, s.q(`DELETE FROM {room}.blob_proofs WHERE holder = ? AND at < ?`), holder, stale); err != nil {
 		return err
 	}
-	_, err := s.db.ExecContext(ctx, s.q(`INSERT INTO blob_proofs (holder, sha, at) VALUES (?, ?, ?)
+	_, err := s.db.ExecContext(ctx, s.q(`INSERT INTO {room}.blob_proofs (holder, sha, at) VALUES (?, ?, ?)
 		ON CONFLICT (holder, sha) DO UPDATE SET at = excluded.at`), holder, sha, now)
 	return err
 }
 
 func (s *sqlRoom) Proven(ctx context.Context, holder, sha string, since int64) (bool, error) {
 	var one int
-	err := s.db.QueryRowContext(ctx, s.q(`SELECT 1 FROM blob_proofs WHERE holder = ? AND sha = ? AND at >= ?`), holder, sha, since).Scan(&one)
+	err := s.db.QueryRowContext(ctx, s.q(`SELECT 1 FROM {room}.blob_proofs WHERE holder = ? AND sha = ? AND at >= ?`), holder, sha, since).Scan(&one)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -573,7 +577,7 @@ func (s *sqlRoom) Proven(ctx context.Context, holder, sha string, since int64) (
 }
 
 func (s *sqlRoom) ReferencedShas(ctx context.Context) (map[string]struct{}, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT sha FROM history WHERE sha <> ''`)
+	rows, err := s.db.QueryContext(ctx, s.q(`SELECT DISTINCT sha FROM {room}.history WHERE sha <> ''`))
 	if err != nil {
 		return nil, err
 	}
@@ -591,7 +595,7 @@ func (s *sqlRoom) ReferencedShas(ctx context.Context) (map[string]struct{}, erro
 
 func (s *sqlRoom) Referenced(ctx context.Context, sha string) (bool, error) {
 	var one int
-	err := s.db.QueryRowContext(ctx, s.q(`SELECT 1 FROM history WHERE sha = ? LIMIT 1`), sha).Scan(&one)
+	err := s.db.QueryRowContext(ctx, s.q(`SELECT 1 FROM {room}.history WHERE sha = ? LIMIT 1`), sha).Scan(&one)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -602,7 +606,7 @@ func (s *sqlRoom) DeleteUnreferenced(ctx context.Context, sha string, del func(c
 	deleted := false
 	err := s.inRoomTx(ctx, func(tx *sql.Tx) error {
 		var one int
-		err := tx.QueryRowContext(ctx, s.q(`SELECT 1 FROM history WHERE sha = ? LIMIT 1`), sha).Scan(&one)
+		err := tx.QueryRowContext(ctx, s.q(`SELECT 1 FROM {room}.history WHERE sha = ? LIMIT 1`), sha).Scan(&one)
 		if err == nil {
 			return nil // referenced: keep
 		}
@@ -619,7 +623,7 @@ func (s *sqlRoom) DeleteUnreferenced(ctx context.Context, sha string, del func(c
 }
 
 func (s *sqlRoom) GCMarks(ctx context.Context) (map[string]int64, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT sha, since FROM gc_marks`)
+	rows, err := s.db.QueryContext(ctx, s.q(`SELECT sha, since FROM {room}.gc_marks`))
 	if err != nil {
 		return nil, err
 	}
@@ -643,12 +647,12 @@ func (s *sqlRoom) PutGCMarks(ctx context.Context, add map[string]int64, drop []s
 	}
 	defer func() { _ = tx.Rollback() }()
 	for sha, since := range add {
-		if _, err := tx.ExecContext(ctx, s.q(`INSERT INTO gc_marks (sha, since) VALUES (?, ?) ON CONFLICT (sha) DO NOTHING`), sha, since); err != nil {
+		if _, err := tx.ExecContext(ctx, s.q(`INSERT INTO {room}.gc_marks (sha, since) VALUES (?, ?) ON CONFLICT (sha) DO NOTHING`), sha, since); err != nil {
 			return err
 		}
 	}
 	for _, sha := range drop {
-		if _, err := tx.ExecContext(ctx, s.q(`DELETE FROM gc_marks WHERE sha = ?`), sha); err != nil {
+		if _, err := tx.ExecContext(ctx, s.q(`DELETE FROM {room}.gc_marks WHERE sha = ?`), sha); err != nil {
 			return err
 		}
 	}
@@ -658,7 +662,7 @@ func (s *sqlRoom) PutGCMarks(ctx context.Context, add map[string]int64, drop []s
 // --- copying a room (migrate) ---
 
 func (s *sqlRoom) ExportHistory(ctx context.Context, after int64, limit int) ([]Entry, error) {
-	rows, err := s.db.QueryContext(ctx, s.q(`SELECT `+entryColumns+` FROM history h WHERE h.rev > ? ORDER BY h.rev LIMIT ?`), after, limit)
+	rows, err := s.db.QueryContext(ctx, s.q(`SELECT `+entryColumns+` FROM {room}.history h WHERE h.rev > ? ORDER BY h.rev LIMIT ?`), after, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -678,20 +682,20 @@ func (s *sqlRoom) ImportHistory(ctx context.Context, es []Entry) error {
 	return s.inRoomTx(ctx, func(tx *sql.Tx) error {
 		var top int64
 		for _, e := range es {
-			if _, err := tx.ExecContext(ctx, s.q(`INSERT INTO history (rev, path, sha, tag, size, exec, deleted, author, machine, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (rev) DO NOTHING`),
+			if _, err := tx.ExecContext(ctx, s.q(`INSERT INTO {room}.history (rev, path, sha, tag, size, exec, deleted, author, machine, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (rev) DO NOTHING`),
 				e.Rev, e.Path, e.Sha, e.Tag, e.Size, b2i(e.Exec), b2i(e.Deleted), e.Author, e.Machine, e.At); err != nil {
 				return err
 			}
 			top = max(top, e.Rev)
 		}
-		_, err := tx.ExecContext(ctx, s.q(`UPDATE counters SET v = ? WHERE k = 'rev' AND v < ?`), top, top)
+		_, err := tx.ExecContext(ctx, s.q(`UPDATE {room}.counters SET v = ? WHERE k = 'rev' AND v < ?`), top, top)
 		return err
 	})
 }
 
 func (s *sqlRoom) ExportState(ctx context.Context) (RoomState, error) {
 	st := RoomState{Files: map[string]int64{}, Settings: map[string]string{}}
-	rows, err := s.db.QueryContext(ctx, `SELECT path, rev FROM files`)
+	rows, err := s.db.QueryContext(ctx, s.q(`SELECT path, rev FROM {room}.files`))
 	if err != nil {
 		return st, err
 	}
@@ -705,7 +709,7 @@ func (s *sqlRoom) ExportState(ctx context.Context) (RoomState, error) {
 		st.Files[p] = r
 	}
 	rows.Close()
-	rows, err = s.db.QueryContext(ctx, `SELECT name, recipient, at FROM members ORDER BY name`)
+	rows, err = s.db.QueryContext(ctx, s.q(`SELECT name, recipient, at FROM {room}.members ORDER BY name`))
 	if err != nil {
 		return st, err
 	}
@@ -718,7 +722,7 @@ func (s *sqlRoom) ExportState(ctx context.Context) (RoomState, error) {
 		st.Members = append(st.Members, m)
 	}
 	rows.Close()
-	rows, err = s.db.QueryContext(ctx, "SELECT member, wrapped, by, at FROM room_keys ORDER BY member")
+	rows, err = s.db.QueryContext(ctx, s.q("SELECT member, wrapped, by, at FROM {room}.room_keys ORDER BY member"))
 	if err != nil {
 		return st, err
 	}
@@ -731,7 +735,7 @@ func (s *sqlRoom) ExportState(ctx context.Context) (RoomState, error) {
 		st.Keys = append(st.Keys, k)
 	}
 	rows.Close()
-	rows, err = s.db.QueryContext(ctx, `SELECT key, value FROM settings`)
+	rows, err = s.db.QueryContext(ctx, s.q(`SELECT key, value FROM {room}.settings`))
 	if err != nil {
 		return st, err
 	}
@@ -751,30 +755,30 @@ func (s *sqlRoom) ExportState(ctx context.Context) (RoomState, error) {
 func (s *sqlRoom) ImportState(ctx context.Context, st RoomState) error {
 	return s.inRoomTx(ctx, func(tx *sql.Tx) error {
 		for p, r := range st.Files {
-			if _, err := tx.ExecContext(ctx, s.q(`INSERT INTO files (path, rev) VALUES (?, ?) ON CONFLICT (path) DO UPDATE SET rev = excluded.rev WHERE files.rev < excluded.rev`), p, r); err != nil {
+			if _, err := tx.ExecContext(ctx, s.q(`INSERT INTO {room}.files (path, rev) VALUES (?, ?) ON CONFLICT (path) DO UPDATE SET rev = excluded.rev WHERE files.rev < excluded.rev`), p, r); err != nil {
 				return err
 			}
 		}
 		// Members and wrapped keys are copied as a set, not merged: a key the source dropped (its member got a new
 		// recipient) must not survive in the destination.
-		if _, err := tx.ExecContext(ctx, `DELETE FROM room_keys`); err != nil {
+		if _, err := tx.ExecContext(ctx, s.q(`DELETE FROM {room}.room_keys`)); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM members`); err != nil {
+		if _, err := tx.ExecContext(ctx, s.q(`DELETE FROM {room}.members`)); err != nil {
 			return err
 		}
 		for _, m := range st.Members {
-			if _, err := tx.ExecContext(ctx, s.q(`INSERT INTO members (name, recipient, at) VALUES (?, ?, ?) ON CONFLICT (name) DO UPDATE SET recipient = excluded.recipient, at = excluded.at`), m.Name, m.Recipient, m.At); err != nil {
+			if _, err := tx.ExecContext(ctx, s.q(`INSERT INTO {room}.members (name, recipient, at) VALUES (?, ?, ?) ON CONFLICT (name) DO UPDATE SET recipient = excluded.recipient, at = excluded.at`), m.Name, m.Recipient, m.At); err != nil {
 				return err
 			}
 		}
 		for _, k := range st.Keys {
-			if _, err := tx.ExecContext(ctx, s.q(`INSERT INTO room_keys (member, wrapped, by, at) VALUES (?, ?, ?, ?) ON CONFLICT (member) DO UPDATE SET wrapped = excluded.wrapped, by = excluded.by, at = excluded.at`), k.Member, k.Wrapped, k.By, k.At); err != nil {
+			if _, err := tx.ExecContext(ctx, s.q(`INSERT INTO {room}.room_keys (member, wrapped, by, at) VALUES (?, ?, ?, ?) ON CONFLICT (member) DO UPDATE SET wrapped = excluded.wrapped, by = excluded.by, at = excluded.at`), k.Member, k.Wrapped, k.By, k.At); err != nil {
 				return err
 			}
 		}
 		for k, v := range st.Settings {
-			if _, err := tx.ExecContext(ctx, s.q(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = CASE WHEN settings.value = 'manual' THEN 'manual' ELSE excluded.value END`), k, v); err != nil {
+			if _, err := tx.ExecContext(ctx, s.q(`INSERT INTO {room}.settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = CASE WHEN settings.value = 'manual' THEN 'manual' ELSE excluded.value END`), k, v); err != nil {
 				return err
 			}
 		}
@@ -784,9 +788,9 @@ func (s *sqlRoom) ImportState(ctx context.Context, st RoomState) error {
 
 func (s *sqlRoom) Counts(ctx context.Context) (RoomCounts, error) {
 	var c RoomCounts
-	err := s.db.QueryRowContext(ctx, `SELECT
-  (SELECT COUNT(*) FROM history), (SELECT COUNT(*) FROM files), (SELECT COUNT(*) FROM members),
-  (SELECT COUNT(*) FROM room_keys), (SELECT COALESCE(MAX(rev), 0) FROM history)`).Scan(&c.History, &c.Files, &c.Members, &c.Keys, &c.MaxRev)
+	err := s.db.QueryRowContext(ctx, s.q(`SELECT
+  (SELECT COUNT(*) FROM {room}.history), (SELECT COUNT(*) FROM {room}.files), (SELECT COUNT(*) FROM {room}.members),
+  (SELECT COUNT(*) FROM {room}.room_keys), (SELECT COALESCE(MAX(rev), 0) FROM {room}.history)`)).Scan(&c.History, &c.Files, &c.Members, &c.Keys, &c.MaxRev)
 	return c, err
 }
 
@@ -803,7 +807,7 @@ func scanLease(row interface{ Scan(...any) error }) (*Lease, error) {
 func leaseLive(l *Lease, now int64) bool { return now-l.Beat < LeaseTTLMs }
 
 func (s *sqlRoom) lease(ctx context.Context, tx *sql.Tx, key string) (*Lease, error) {
-	l, err := scanLease(tx.QueryRowContext(ctx, s.q(`SELECT `+leaseColumns+` FROM leases WHERE key = ?`), key))
+	l, err := scanLease(tx.QueryRowContext(ctx, s.q(`SELECT `+leaseColumns+` FROM {room}.leases WHERE key = ?`), key))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -840,7 +844,7 @@ func (s *sqlRoom) LeaseTake(ctx context.Context, req LeaseRequest, machine strin
 				l.Edit = now
 			}
 		}
-		if _, err := tx.ExecContext(ctx, s.q(`INSERT INTO leases (`+leaseColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		if _, err := tx.ExecContext(ctx, s.q(`INSERT INTO {room}.leases (`+leaseColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (key) DO UPDATE SET machine = excluded.machine, chat = excluded.chat, usr = excluded.usr, chat_title = excluded.chat_title,
   turn = excluded.turn, since = excluded.since, beat = excluded.beat, edit = excluded.edit`),
 			l.Key, l.Machine, l.Chat, l.User, l.ChatTitle, l.Turn, l.Since, l.Beat, l.Edit); err != nil {
@@ -862,7 +866,7 @@ func (s *sqlRoom) LeaseDrop(ctx context.Context, req LeaseRelease, machine strin
 		if !req.Force && (cur.Machine != machine || cur.Chat != req.Chat) {
 			return nil
 		}
-		if _, err := tx.ExecContext(ctx, s.q(`DELETE FROM leases WHERE key = ?`), req.Key); err != nil {
+		if _, err := tx.ExecContext(ctx, s.q(`DELETE FROM {room}.leases WHERE key = ?`), req.Key); err != nil {
 			return err
 		}
 		if leaseLive(cur, now) {
@@ -874,7 +878,7 @@ func (s *sqlRoom) LeaseDrop(ctx context.Context, req LeaseRelease, machine strin
 }
 
 func (s *sqlRoom) Leases(ctx context.Context, now int64) ([]Lease, error) {
-	rows, err := s.db.QueryContext(ctx, s.q(`SELECT `+leaseColumns+` FROM leases WHERE beat > ? ORDER BY key`), now-LeaseTTLMs)
+	rows, err := s.db.QueryContext(ctx, s.q(`SELECT `+leaseColumns+` FROM {room}.leases WHERE beat > ? ORDER BY key`), now-LeaseTTLMs)
 	if err != nil {
 		return nil, err
 	}

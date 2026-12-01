@@ -10,19 +10,17 @@ const mermaidMock = vi.hoisted(() => ({
   }),
 }));
 vi.mock('mermaid', () => ({ default: mermaidMock }));
-vi.mock('@/platform/config', () => ({
-  appConfig: () => ({
-    taskKeyPattern: '[A-Z][A-Z0-9]{1,9}-\\d{1,6}',
-    artifactsUrl: 'https://docs.example.com',
-    boardsUrl: 'https://boards.example.com',
-    readerUrl: null,
-    standDomain: null,
-    trackerHosts: [],
-    gitlabHosts: [],
-    paneHosts: [],
-    defaultPins: [],
-  }),
-}));
+vi.mock('@/platform/config', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/platform/config')>();
+  return {
+    ...actual,
+    appConfig: () => ({
+      ...actual.appConfig(),
+      artifactsUrl: 'https://docs.example.com',
+      boardsUrl: 'https://boards.example.com',
+    }),
+  };
+});
 
 import Markdown from '@/next/features/chat/markdown';
 import { RefContext } from '@/next/features/chat/ref-chip';

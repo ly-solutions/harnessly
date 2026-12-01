@@ -28,6 +28,7 @@ import { splitMarkup, withImagePaths } from '@/next/features/chat/markup';
 import { MarkupBlock } from '@/next/features/chat/markup-block';
 import CopyButton from '@/next/features/chat/copy-button';
 import { RefChips } from '@/next/features/chat/ref-chips';
+import { AppLinkParagraph } from '@/next/features/app-views/link-card';
 
 export { splitPasted };
 
@@ -346,6 +347,10 @@ const UserMessage = ({
                 splitMarkup(part.text).map((piece) =>
                   piece.block ? (
                     <MarkupBlock key={part.key + piece.key} block={piece.block} />
+                  ) : /^https:\/\/[^\s<>]+$/.test(piece.text.trim()) ? (
+                    <AppLinkParagraph key={part.key + piece.key} href={piece.text.trim()} pasted>
+                      {piece.text}
+                    </AppLinkParagraph>
                   ) : (
                     <p key={part.key + piece.key}>{piece.text}</p>
                   ),

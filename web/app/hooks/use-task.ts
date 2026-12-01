@@ -28,17 +28,27 @@ const request = async (key: string, conn: string | null, signal: AbortSignal): P
  *  again on `reload`. */
 const useTask = (key: string | null, conn: string | null = null): [TTaskLoad, () => void] => {
   const [attempt, setAttempt] = useState(0);
-  const [load, setLoad] = useState<{ key: string; attempt: number; state: TTaskLoad } | null>(null);
+  const [load, setLoad] = useState<{
+    key: string;
+    conn: string | null;
+    attempt: number;
+    state: TTaskLoad;
+  } | null>(null);
   useEffect(() => {
     if (!key) return;
     const controller = new AbortController();
     void request(key, conn, controller.signal).then((state) => {
-      if (!controller.signal.aborted) setLoad({ key, attempt, state });
+      if (!controller.signal.aborted) setLoad({ key, conn, attempt, state });
     });
     return () => controller.abort();
   }, [key, conn, attempt]);
   const reload = useCallback(() => setAttempt((value) => value + 1), []);
-  return [load && load.key === key && load.attempt === attempt ? load.state : { status: 'loading' }, reload];
+  return [
+    load && load.key === key && load.conn === conn && load.attempt === attempt
+      ? load.state
+      : { status: 'loading' },
+    reload,
+  ];
 };
 
 export default useTask;

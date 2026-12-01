@@ -116,3 +116,12 @@ func TestAntigravityRootConfinement(t *testing.T) {
 		t.Fatal("empty root accepted")
 	}
 }
+
+func TestAntigravityBridgeRetryIsNoUserMessage(t *testing.T) {
+	line := `{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-11-18T15:43:36Z","content":"<USER_REQUEST><harnessly-retry/> Continue.</USER_REQUEST>"}` + "\n"
+	for _, e := range ParseAntigravityContent(line) {
+		if e.String("type") == "user-message" {
+			t.Fatal("the bridge's continuation showed as the person's message")
+		}
+	}
+}

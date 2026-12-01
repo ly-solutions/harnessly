@@ -276,6 +276,11 @@ the loop.
   the digest. Every `every` (1m–24h, 10m by default). They go to the hub's journal and the inbox (`feed`) like any
   connector's, and each recipe is a trigger of its own in the catalog (`/events` → «Триггеры»).
 
+A source can return an opaque checkpoint for one complete response, including an empty item list. Set
+`pageCursor` to the path of that non-empty string. The next poll passes it through `{{cursor}}`. A missing
+checkpoint or item list fails the poll without advancing the cursor. Use `pageCursor` instead of the per-item
+`cursor`; a source that needs `next` for pagination within a poll uses the per-item cursor instead.
+
 ### Recipe v2
 
 - **`watch`** (up to 8 dotted paths): a change of one of them on a thing already seen is an event `item.changed`, its

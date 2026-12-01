@@ -106,6 +106,44 @@ func TestSearchFindsThePersonsMessagesByEveryWord(t *testing.T) {
 	}
 }
 
+func TestParseSidebarRemovedProjectMembers(t *testing.T) {
+	const base = `{"projects":[],"favorites":{"groups":[],"loose":[]},"merged":[]`
+	for _, tc := range []struct {
+		suffix string
+		want   bool
+	}{
+		{"", true},
+		{`,"removedProjectMembers":[{"machineId":"old","projectId":"prj-one"}]`, true},
+		{`,"removedProjectMembers":[{"machineId":"old","projectId":"legacy/` + strings.Repeat("x", 121) + `"}]`, true},
+		{`,"removedProjectMembers":[{"machineId":"old","projectId":""}]`, false},
+		{`,"removedProjectMembers":null`, false},
+	} {
+		if _, ok := ParseSidebar(json.RawMessage(base + tc.suffix + "}")); ok != tc.want {
+			t.Errorf("ParseSidebar(%s) = %t, want %t", tc.suffix, ok, tc.want)
+		}
+	}
+}
+
+func TestOldSidebarWriterCannotResurrectRemovedProjects(t *testing.T) {
+	ctx, db := context.Background(), openDB(t)
+	removed := json.RawMessage(`{"projects":[],"favorites":{"groups":[],"loose":[]},"merged":["old"],"removedProjectMembers":[{"machineId":"old","projectId":"prj-old"}]}`)
+	legacy := json.RawMessage(`{"projects":[{"id":"pp-resurrected","name":"Work","createdAt":1,"members":[{"machineId":"old","projectId":"prj-old"}]},{"id":"pp-new","name":"New","createdAt":2,"members":[]}],"favorites":{"groups":[],"loose":["tab-a"]},"merged":["old"]}`)
+	if _, err := WriteSidebar(ctx, db, "u", 0, removed, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := WriteSidebar(ctx, db, "u", 1, legacy, 2); err != nil {
+		t.Fatal(err)
+	}
+	_, stored, err := Sidebar(ctx, db, "u")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(stored), `"removedProjectMembers"`) || strings.Contains(string(stored), `"pp-resurrected"`) ||
+		!strings.Contains(string(stored), `"pp-new"`) || !strings.Contains(string(stored), `"tab-a"`) {
+		t.Fatalf("old writer did not preserve removal and its unrelated changes: %s", stored)
+	}
+}
+
 func TestTheSidebarIsWrittenOnItsRevisionOnly(t *testing.T) {
 	ctx, db := context.Background(), openDB(t)
 	doc := json.RawMessage(`{"projects":[{"id":"p1","name":"Работа","createdAt":1,"members":[{"machineId":"m-1","projectId":"x"}]}],"favorites":{"groups":[],"loose":["tab-a"]},"merged":["m-1"]}`)

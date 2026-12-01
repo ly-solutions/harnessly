@@ -76,6 +76,8 @@ export interface ITaskField {
 export interface ITask {
   key: string;
   title: string;
+  connectionId?: string;
+  url?: string | null;
   project: string | null;
   type: string | null;
   state: string | null;

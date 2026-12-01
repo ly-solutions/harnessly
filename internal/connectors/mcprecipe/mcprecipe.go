@@ -77,6 +77,8 @@ type Recipe struct {
 	Facts []string `json:"facts,omitempty"`
 	// Next reads further pages: the path of the next page's cursor in the answer and the argument it goes in.
 	Next *Next `json:"next,omitempty"`
+	// PageCursor is an opaque checkpoint on a complete response, even one with an empty item list.
+	PageCursor string `json:"pageCursor,omitempty"`
 	// Path and Query make the source an API connection's GET instead of a tool: "{{cursor}}" in them is the cursor.
 	Path  string            `json:"path,omitempty"`
 	Query map[string]string `json:"query,omitempty"`
@@ -111,6 +113,8 @@ func (r Recipe) check() error {
 		return connectors.Sayf("The recipe's facts: at most 8 fields")
 	case len(r.Watch) > 8:
 		return connectors.Sayf("The recipe's watch: at most 8 fields")
+	case r.PageCursor != "" && (r.Next != nil || r.Cursor != ""):
+		return connectors.Sayf("The recipe's pageCursor is for a single response: use it without cursor or next")
 	case r.Next != nil && (r.Next.Path == "" || r.Next.Arg == ""):
 		return connectors.Sayf("The recipe's next names the path of the next page's cursor and the argument it goes in")
 	case len(r.Script) > scriptbox.ScriptMax:
@@ -465,7 +469,9 @@ func (conn) Poll(ctx context.Context, in connectors.Instance, from connectors.Cu
 	}
 	var m memo
 	if in.Load != nil {
-		_ = in.Load(&m)
+		if err := in.Load(&m); err != nil {
+			return nil, from, err
+		}
 	}
 	before := m.Cursor
 	res, err := run(ctx, in, r, m.Cursor, m.Script)
@@ -549,6 +555,9 @@ func (conn) Poll(ctx context.Context, in connectors.Instance, from connectors.Cu
 		}
 		events = append(events, connectors.Event{Type: EventItem, ID: r.Trigger + ":" + t.id, At: t.at, Actor: t.actor,
 			Title: t.title, URL: t.url, Thread: t.thread, Facts: facts})
+	}
+	if res.checkpoint != "" {
+		m.Cursor = res.checkpoint
 	}
 	if connectors.Trace.On() {
 		fresh := make([]string, 0, len(events))

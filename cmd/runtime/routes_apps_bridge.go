@@ -75,6 +75,8 @@ type bridgeBody struct {
 	View         string `json:"view"`
 	Target       string `json:"target"`
 	Conversation string `json:"conversation"`
+	// NoActivate asks for a view without turning its app on in the chat as a side effect.
+	NoActivate bool `json:"noActivate"`
 	// Document is the Sinopia document a view of a sinopia target is shown in.
 	Document string `json:"document"`
 }
@@ -230,16 +232,15 @@ func appBridgeRoutes(d deps, reg *apps.Registry, storage *apps.Storage, views *a
 		if b.Conversation != "" && !apps.ValidOwner(b.Conversation) {
 			return refused(apps.ErrStorageArgs)
 		}
-		// An app gets a chat only where the person turned it on there: the server is the check, not the page. Opening its
-		// window in the pane of the chat is the person turning it on: the same command as the toggle, so the
-		// agent hears of the app the same way. An app that waits for the person's consent is not among the installed (reg.Get).
+		// Opening an app's window or its pinned view can turn it on, like its toggle. Opening an object does not:
+		// it can use a view session without a chat, or bind to a chat where the app is already on.
 		if b.Conversation != "" {
 			rec, ok := chats.record(b.Conversation)
 			on := ok && slices.Contains(rec.Apps, b.App)
 			// A view of a document of the app's own type in the pane beside it (its pinned tab) is the person working on
 			// that document in this chat: the app turns on there too.
 			ownDoc := apps.IsSinopiaTarget(b.Target) && b.Document != "" && m.PinnedView(strings.TrimPrefix(b.Target, "sinopia.")) != nil
-			if ok && !on && (b.Target == apps.TargetPane || ownDoc) {
+			if ok && !on && !b.NoActivate && (b.Target == apps.TargetPane || ownDoc) {
 				res := chats.do(ctx, wire.ConversationAppsCmd{OpID: "open-apps-" + strconv.FormatInt(time.Now().UnixNano(), 36),
 					ID: b.Conversation, Apps: append(slices.Clone(rec.Apps), b.App)})
 				on = res.R == wire.ResultAccepted

@@ -191,3 +191,21 @@ func TestHubDocsPublishOpensDocument(t *testing.T) {
 		t.Fatal("docs search is no publish")
 	}
 }
+
+func TestDeclaredAppObjectOpensOnlyAfterPublish(t *testing.T) {
+	r := newRig(t)
+	const link = "https://walls.example.org/b/plan-2"
+	r.w.env.ObjectLink = func(s string) bool { return s == link }
+	r.w.Entry("c1", wire.Entry{T: wire.EntryUser, Summary: link})
+	r.w.Entry("c1", r.tool("Bash", "$ curl "+link, link, &yes))
+	r.w.Entry("c1", r.tool("Bash", "$ example-board create "+link, "no address in output", &yes))
+	r.w.Entry("c1", r.tool("Bash", "$ example-board create", link, &no))
+	if got := r.commands(); len(got) != 0 {
+		t.Fatal(got)
+	}
+	r.w.Entry("c1", r.tool("Bash", "$ example-board create", "Published: "+link+".\n", &yes))
+	got := r.commands()
+	if len(got) != 1 || got[0] != `{"kind":"open","tab":"app-object","target":"`+link+`","auto":true}` {
+		t.Fatal(got)
+	}
+}

@@ -4,6 +4,8 @@
 import { useEffect, useState } from 'react';
 import { appConfig } from '@/platform/config';
 import type { ISidebarProject } from '@/next/features/sidebar/types';
+import { memberKey, profileProjectOf, withoutProject } from '@/next/features/sidebar/profile-layout';
+import type { ProfileSidebar } from '@/next/protocol/v2';
 import { useHubSwitches } from './hub-switches';
 import { keepRead, keptRead } from '@/next/stores/kept-reads';
 
@@ -33,19 +35,22 @@ const readProjects = (v: unknown): IHubProject[] =>
     : [];
 const NONE: readonly IHubProject[] = [];
 
-/** The registry's projects, or [] while the switch is off, the hub has not answered or answers no. */
-export const useHubProjects = (): readonly IHubProject[] => {
+/** Cached rows may draw at once, but only a fresh registry is safe to use when removing a project. */
+export const useHubProjects = () => {
   const hubUrl = appConfig().hubUrl;
-  const on = useHubSwitches()?.projects === true;
-  // the rows the last page read draw until the hub answers.
-  const [rows, setRows] = useState<readonly IHubProject[]>(() => readProjects(keptRead<unknown>(KEPT)));
+  const switches = useHubSwitches();
+  const on = switches?.projects === true;
+  const [snapshot, setSnapshot] = useState(() => ({
+    rows: readProjects(keptRead<unknown>(KEPT)),
+    readyForDeletion: false,
+  }));
   useEffect(() => {
     if (!hubUrl || !on) return undefined;
     let cancelled = false;
     const load = () => {
       fetch(`${hubUrl}/api/me/projects`, { credentials: 'include' })
         .then(async (res) => {
-          if (!res.ok) return [] as IHubProject[];
+          if (!res.ok) return null;
           const list = readProjects(((await res.json()) as { projects?: unknown }).projects);
           keepRead(KEPT, list);
           return list;
@@ -53,7 +58,12 @@ export const useHubProjects = (): readonly IHubProject[] => {
         // Offline: the rows the page has stay.
         .catch(() => null)
         .then((list) => {
-          if (!cancelled && list !== null) setRows(list);
+          if (cancelled) return;
+          if (list !== null) setSnapshot({ rows: list, readyForDeletion: true });
+          else
+            setSnapshot((previous) =>
+              previous.readyForDeletion ? { ...previous, readyForDeletion: false } : previous,
+            );
         });
     };
     load();
@@ -64,7 +74,43 @@ export const useHubProjects = (): readonly IHubProject[] => {
     };
   }, [hubUrl, on]);
   // Off, the rows kept from before are not shown: no setState in the effect for it (react-hooks/set-state-in-effect).
-  return hubUrl && on ? rows : NONE;
+  return hubUrl && on ? snapshot : { rows: NONE, readyForDeletion: !hubUrl || switches !== null };
+};
+
+const nameKey = (name: string) => name.trim().toLocaleLowerCase();
+
+export const profileHubProjects = (
+  doc: ProfileSidebar,
+  registry: readonly IHubProject[],
+): readonly ISidebarProject[] => {
+  const known = new Set(profileProjectOf(doc).keys());
+  for (const m of doc.removedProjectMembers ?? []) known.add(memberKey(m.machineId, m.projectId));
+  return withHubProjects(
+    doc.projects.map(({ id, name }) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)),
+    registry,
+    (machineId, projectId) => known.has(memberKey(machineId, projectId)),
+  );
+};
+
+/** The registry collapses same-name rows, so remove all the member IDs behind the row, not the name. */
+export const withoutListedProject = (
+  doc: ProfileSidebar,
+  target: ISidebarProject,
+  registry: readonly IHubProject[],
+): ProfileSidebar | null => {
+  const index = profileProjectOf(doc);
+  const project = target.elsewhere ? undefined : doc.projects.find((p) => p.id === target.id);
+  if (target.elsewhere) {
+    const machine = target.registryMachineId;
+    if (!machine || index.has(memberKey(machine, target.id))) return null;
+    if (!registry.some((p) => p.machineId === machine && p.id === target.id)) return null;
+  } else if (!project) return doc;
+  const members = registry.flatMap((p) =>
+    nameKey(p.name) === nameKey(target.name) && !index.has(memberKey(p.machineId, p.id))
+      ? [{ machineId: p.machineId, projectId: p.id }]
+      : [],
+  );
+  return withoutProject(doc, project?.id ?? null, members);
 };
 
 /** The sidebar's projects with the registry's added. A project is the person's, not a machine's: the same name on
@@ -77,15 +123,14 @@ export const withHubProjects = (
   inProfile: (machineId: string, projectId: string) => boolean = () => false,
 ): readonly ISidebarProject[] => {
   if (hub.length === 0) return own;
-  const key = (name: string) => name.trim().toLocaleLowerCase();
   const known = new Set(own.map((p) => p.id));
-  const names = new Set(own.map((p) => key(p.name)));
+  const names = new Set(own.map((p) => nameKey(p.name)));
   const added: ISidebarProject[] = [];
   for (const p of hub) {
-    if (known.has(p.id) || names.has(key(p.name)) || inProfile(p.machineId, p.id)) continue;
+    if (known.has(p.id) || names.has(nameKey(p.name)) || inProfile(p.machineId, p.id)) continue;
     known.add(p.id);
-    names.add(key(p.name));
-    added.push({ id: p.id, name: p.name, elsewhere: true });
+    names.add(nameKey(p.name));
+    added.push({ id: p.id, name: p.name, elsewhere: true, registryMachineId: p.machineId });
   }
   if (added.length === 0) return own;
   return [...own, ...added].sort((a, b) => a.name.localeCompare(b.name));

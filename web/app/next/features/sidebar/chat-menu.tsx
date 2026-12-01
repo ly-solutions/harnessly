@@ -288,23 +288,33 @@ const ChatMenu = ({
             <Icon name="chevron-left" size="sm" />
             {t('next.rowMenu.move')}
           </MenuItem>
-          {(projects ?? [])
-            .filter((project) => !project.elsewhere)
-            .map((project) => (
-              <MenuItem
-                key={project.id}
-                className="hx-cmenu__item"
-                role="menuitemradio"
-                aria-checked={project.id === projectId}
-                onClick={() => {
-                  if (project.id !== projectId) onMove(project.id);
-                }}
-              >
-                <Icon name="folder" size="sm" />
-                <span className="hx-cmenu__txt">{project.name}</span>
-                <Icon name="check" size="sm" className="hx-cmenu__check" />
-              </MenuItem>
-            ))}
+          {(projects ?? []).map((project) => (
+            <MenuItem
+              key={project.id}
+              className={
+                project.elsewhere
+                  ? 'hx-cmenu__item hx-cmenu__item--two hx-cmenu__item--unavailable'
+                  : 'hx-cmenu__item'
+              }
+              role="menuitemradio"
+              aria-checked={project.id === projectId}
+              disabled={project.elsewhere}
+              onClick={() => {
+                if (!project.elsewhere && project.id !== projectId) onMove(project.id);
+              }}
+            >
+              <Icon name="folder" size="sm" />
+              <span className="hx-cmenu__txt">
+                {project.name}
+                {project.elsewhere && (
+                  <span className="hx-cmenu__hint hx-cmenu__hint--wrap">
+                    {t('next.rowMenu.projectNotLinked')}
+                  </span>
+                )}
+              </span>
+              {!project.elsewhere && <Icon name="check" size="sm" className="hx-cmenu__check" />}
+            </MenuItem>
+          ))}
           {projectId !== null && (
             <MenuItem className="hx-cmenu__item" onClick={() => onMove(null)}>
               <Icon name="x" size="sm" />

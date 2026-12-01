@@ -237,11 +237,16 @@ export const loadChatGlance = (m: MachineId, conv: ConvId): Promise<PageOutcome<
   );
 
 /** Where a chip or a link of the conversation opens in the right pane: the runtime's rules, the agent's open command's. */
-export const loadOpenTarget = (m: MachineId, conv: ConvId, ref: string): Promise<PageOutcome<OpenTarget>> =>
+export const loadOpenTarget = (
+  m: MachineId,
+  conv: ConvId,
+  ref: string,
+  maxMs = Infinity,
+): Promise<PageOutcome<OpenTarget>> =>
   getPage(
     machineApi(m).http(`/conversations/${enc(conv)}/open?ref=${encodeURIComponent(ref)}`),
     parsePage.open,
-    limitsOf(m).cmdTimeoutMs,
+    Math.min(limitsOf(m).cmdTimeoutMs, maxMs),
   );
 
 /** What the chat made, opened or changed (documents, boards, designs, tracker tasks), newest first. */

@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"sort"
 	"testing"
+	"time"
 
 	"github.com/ly-solutions/harnessly/internal/hub/hubtest"
 )
@@ -93,6 +94,8 @@ func scrub(b []byte) []byte { return randomID.ReplaceAll(b, []byte(`"-"`)) }
 func TestMeManageFixturesAreCurrent(t *testing.T) {
 	t.Run("empty", func(t *testing.T) {
 		s := hubtest.New(t, hubtest.Env("HUB_ORGS", "on"))
+		// These snapshots include both the current billing month and the daily currency rate date.
+		s.Clock.Advance(time.Date(2026, 11, 1, 16, 0, 0, 0, time.UTC).Sub(s.Clock.Now()))
 		s.SignIn("root@example.com")
 		capture(t, s.SignIn("solo@example.com"), "empty")
 	})

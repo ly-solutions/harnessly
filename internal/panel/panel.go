@@ -523,6 +523,13 @@ func (t Targets) parseOpen(tab, target any) (Command, string) {
 	switch k {
 	case port:
 		c = t.portTarget(text)
+		if c == "" && urlTarget(text) != "" {
+			target, refusal := t.resolvedFor("task", text)
+			if target != "" {
+				return Command{Kind: "open", Tab: "task", Target: target}, ""
+			}
+			blocked = refusal
+		}
 	case path:
 		c = pathTarget(text)
 	case doc:

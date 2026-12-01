@@ -135,9 +135,18 @@ turn() {
   esac
   if [ -f "$HOME/.fake-widget" ]; then widget=$(cat "$HOME/.fake-widget"); widget=${widget:-1}
     command="harnessly widget render --title Sales --html @w.html --js @w.js --data @d.json --id sales"; fi
+  # A test publisher prints an object URL as output of a completed publishing call, not merely as chat text.
+  case "$1" in
+    'publish fixture board') command='example-board create' ;;
+    'publish fixture note') command='example-artifact publish note.md' ;;
+  esac
   printf '{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_%s","name":"Bash","input":{"command":"%s","description":"List files"}}]},"uuid":"t-%s","timestamp":"%s","sessionId":"%s","cwd":"%s"}\n' "$n" "$command" "$n" "$(now)" "$sid" "$cwd" >> "$transcript"
   if [ $long = 1 ]; then wait_for 20000; else wait_for 500; fi
   out='total 0'
+  case "$1" in
+    'publish fixture board') out='Published: https://work.example.test/boards/published-board' ;;
+    'publish fixture note') out='Published: https://work.example.test/notes/published-note' ;;
+  esac
   if [ "$widget" != 0 ]; then
     printf '<div class="stat" id="n"></div>' > "$HOME/w.html"
     printf 'document.getElementById("n").textContent = "Sales " + window.widgetData.n;' > "$HOME/w.js"

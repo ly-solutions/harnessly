@@ -10,8 +10,9 @@ import {
   profileProjectOf,
   withMember,
   withProject,
+  withoutProject,
 } from '@/next/features/sidebar/profile-layout';
-import type { Favorites, Project } from '@/next/protocol/v2';
+import { parseCentral, type Favorites, type Project } from '@/next/protocol/v2';
 
 const project = (machineId: string, id: string, name: string, createdAt = 1): Project => ({
   id,
@@ -51,6 +52,52 @@ describe('the person sidebar', () => {
     expect(chatProjectOf(index, 'dev', 'prj-9')).not.toBeNull();
     expect(chatProjectOf(index, 'dev', null)).toBeNull();
     expect(chatProjectOf(index, 'dev', 'prj-unknown')).toBeNull();
+  });
+
+  it('removes a project without grouping its old chats again', () => {
+    const first = project('old', 'prj-one', 'Work');
+    const second = project('other', 'prj-two', 'Work');
+    const doc = mergeMachine(
+      mergeMachine(
+        EMPTY_PROFILE,
+        'old',
+        [first, project('old', 'prj-stay', 'Stay')],
+        fav([], ['tab-1']),
+        ids,
+      ),
+      'other',
+      [second],
+      null,
+      ids,
+    );
+    const oldId = doc.projects[0].id;
+    const removed = withoutProject(doc, oldId);
+    expect(removed.projects.map((p) => p.name)).toEqual(['Stay']);
+    expect(removed.favorites.loose).toEqual(['tab-1']);
+    expect(removed.merged).toEqual(['old', 'other']);
+    expect(chatProjectOf(profileProjectOf(removed), 'old', 'prj-one')).toBeNull();
+    expect(chatProjectOf(profileProjectOf(removed), 'other', 'prj-two')).toBeNull();
+    expect(mergeMachine(mergeMachine(removed, 'old', [first], null, ids), 'other', [second], null, ids)).toBe(
+      removed,
+    );
+    const recreated = withProject(removed, 'Work', 'pp-new', 5);
+    const merged = mergeMachine(recreated, 'old', [first, project('old', 'prj-new', 'Work')], null, ids);
+    expect(merged.projects.find((p) => p.id === 'pp-new')?.members).toEqual([
+      { machineId: 'old', projectId: 'prj-new' },
+    ]);
+    expect(withoutProject(removed, oldId)).toBe(removed);
+  });
+
+  it('keeps removed members when reading a stored sidebar', () => {
+    const old = {
+      enabled: true,
+      rev: 1,
+      doc: { projects: [], favorites: { groups: [], loose: [] }, merged: [] },
+    };
+    expect(parseCentral.sidebar(old).doc?.projects).toEqual([]);
+    const removedProjectMembers = [{ machineId: 'old', projectId: 'prj-one' }];
+    const next = parseCentral.sidebar({ ...old, doc: { ...old.doc, removedProjectMembers } });
+    expect(next.doc?.removedProjectMembers).toEqual(removedProjectMembers);
   });
 
   it('changes nothing for what is merged already', () => {

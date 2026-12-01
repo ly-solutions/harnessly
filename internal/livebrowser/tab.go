@@ -336,13 +336,10 @@ func (t *Tab) handle(ev Event) {
 		case "Page.frameStoppedLoading", "Page.loadEventFired":
 			t.loading = false
 		}
-		casting := t.casting
 		t.mu.Unlock()
 		t.Touched()
-		if ev.Method == "Page.frameNavigated" && casting {
-			// A page of another site comes in another process: the pictures are asked for again there.
-			go func() { _ = t.StartScreencast() }()
-		}
+		// Chrome retargets a running screencast to the new renderer. Keep the cast and its frame acknowledgements
+		// intact across navigation; stopping capture while the replacement surface is coming up can stall it.
 		go t.tell()
 	case "Page.javascriptDialogOpening":
 		// The page's own dialogs have no window here: an alert is read and closed, a question answered «no».

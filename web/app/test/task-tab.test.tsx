@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import TaskTab from '@/components/agents/pane/task-tab';
 import type { ITask } from '@/lib/hl-task';
@@ -59,5 +59,15 @@ describe('TaskTab fields', () => {
     const { container } = render(<TaskTab taskKey="conn:c1:issue:EX-1" onOpenTask={() => {}} />);
     expect(await screen.findByText('One')).toBeTruthy();
     expect(container.querySelector('.tw-task-fields')).toBeNull();
+  });
+
+  it('keeps the original and a related issue on the resolved tracker', async () => {
+    const original = 'https://jira.example.com/browse/EX-1';
+    const onOpenTask = vi.fn();
+    serve({ ...TASK, url: original, connectionId: 'jira', parent: { key: 'EX-2', title: 'Parent' } });
+    render(<TaskTab taskKey="conn:jira:issue:EX-1" onOpenTask={onOpenTask} />);
+    expect((await screen.findByRole('link')).getAttribute('href')).toBe(original);
+    fireEvent.click(screen.getByRole('button', { name: /Parent/ }));
+    expect(onOpenTask).toHaveBeenCalledWith('conn:jira:issue:EX-2', 'EX-2');
   });
 });

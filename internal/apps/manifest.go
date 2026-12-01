@@ -210,12 +210,26 @@ type ToolWhen struct {
 	Confirm []string `json:"confirm,omitempty"`
 }
 
+// ObjectReport selects a single object identifier from messages sent by a remote view.
+type ObjectReport struct {
+	Type       string   `json:"type"`
+	IDPath     string   `json:"idPath"`
+	MatchPath  string   `json:"matchPath,omitempty"`
+	MatchValue string   `json:"matchValue,omitempty"`
+	Clear      []string `json:"clear,omitempty"`
+}
+
+var reportPath = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*){0,7}$`)
+
 // View is a page of the app: a tab, a full screen, a card in the chat or a Sinopia panel.
 type View struct {
-	ID      string   `json:"id"`
-	Title   string   `json:"title,omitempty"`
-	Entry   string   `json:"entry"`
-	Targets []string `json:"targets"`
+	ObjectReport *ObjectReport `json:"objectReport,omitempty"`
+	ID           string        `json:"id"`
+	Title        string        `json:"title,omitempty"`
+	Entry        string        `json:"entry"`
+	Targets      []string      `json:"targets"`
+	// ObjectLinks are exact HTTPS address templates ending in /{object}, handled by this pane view.
+	ObjectLinks []string `json:"objectLinks,omitempty"`
 	// Height is "stage" for a view of the start page (home) that takes the whole stage under the field instead of a
 	// block there; nothing else is run.
 	Height string `json:"height,omitempty"`
@@ -387,6 +401,9 @@ const (
 	maxLinkCards = 8
 	maxStarter   = 140
 )
+
+// objectLinkRe accepts just a fixed origin, a fixed path prefix, and one object segment.
+var objectLinkRe = regexp.MustCompile(`^https://[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(/[a-zA-Z0-9_-]+)*/\{object\}$`)
 
 // linkMatchRe is the form of a link kind: https, a host (a leading "*." for its subdomains), a path that may end with *.
 var linkMatchRe = regexp.MustCompile(`^https://(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(/[^\s*?#]*\*?)?$`)
@@ -810,6 +827,17 @@ func (m *Manifest) Check() Problems {
 		if m.Trust == TrustDeclarative && (strings.HasPrefix(v.Entry, "https://") || installAt(v.Entry, false)) {
 			add(path+".entry", "a declarative app serves its views from the package")
 		}
+		if len(v.ObjectLinks) > 0 && !contains(v.Targets, TargetPane) {
+			add(path+".objectLinks", "requires a view with the pane target")
+		}
+		if len(v.ObjectLinks) > 8 {
+			add(path+".objectLinks", "at most 8 address templates per view")
+		}
+		for j, link := range v.ObjectLinks {
+			if len(link) > 512 || !objectLinkRe.MatchString(link) {
+				add(fmt.Sprintf("%s.objectLinks[%d]", path, j), "expected an exact HTTPS address template ending in /{object}")
+			}
+		}
 		// The one height the host runs: a view of the start page that takes the whole stage under the field.
 		if v.Height == HeightStage {
 			if !contains(v.Targets, TargetHome) {
@@ -823,6 +851,14 @@ func (m *Manifest) Check() Problems {
 				add(path+".chrome", "the one value is %q", ChromeNone)
 			} else if !contains(v.Targets, TargetApp) {
 				add(path+".chrome", "%q is for a view of the app's own screen (target app)", ChromeNone)
+			}
+		}
+		if r := v.ObjectReport; r != nil {
+			if !strings.HasPrefix(v.Entry, "https://") || !permissions["context.publish"] {
+				add(path+".objectReport", "requires a remote view and context.publish")
+			}
+			if r.Type == "" || !reportPath.MatchString(r.IDPath) || ((r.MatchPath == "") != (r.MatchValue == "")) || (r.MatchPath != "" && !reportPath.MatchString(r.MatchPath)) {
+				add(path+".objectReport", "provide a message type, idPath, and optional matchPath with matchValue")
 			}
 		}
 		if v.Feed != "" {

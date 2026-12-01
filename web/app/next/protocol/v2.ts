@@ -2309,6 +2309,8 @@ export interface ProfileSidebar {
   projects: ProfileProject[];
   favorites: Favorites;
   merged: MachineId[];
+  /** Former project members that a machine sync must not import again. */
+  removedProjectMembers?: ProfileMember[];
 }
 /** The gateway's sidebar: off when the cluster keeps none for the person; revision 0 and no document before the first write. */
 export interface ProfileSidebarPage {
@@ -3799,17 +3801,17 @@ const centralChat: Decoder<CentralChat> = object(
   { complete: bool },
 );
 
+const profileMember: Decoder<ProfileMember> = object({ machineId: id, projectId: id });
 const profileProject: Decoder<ProfileProject> = object({
   id,
   name: str,
   createdAt: ms,
-  members: array(object({ machineId: id, projectId: id })),
+  members: array(profileMember),
 });
-const profileSidebar: Decoder<ProfileSidebar> = object({
-  projects: array(profileProject),
-  favorites,
-  merged: array(id),
-});
+const profileSidebar: Decoder<ProfileSidebar> = object(
+  { projects: array(profileProject), favorites, merged: array(id) },
+  { removedProjectMembers: array(profileMember) },
+);
 
 /** The gateway's answers about the person's chats on every machine: not runtime pages, so outside HttpKind. */
 export const parseCentral = {

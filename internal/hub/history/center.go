@@ -181,6 +181,9 @@ const SidebarMaxBytes = 256 * 1024
 // ErrSidebarChanged: the document was changed since the revision the write was made on.
 var ErrSidebarChanged = errors.New("history: the sidebar changed")
 
+// ErrSidebarTooLarge: the document and the retained project removals exceed the sidebar limit.
+var ErrSidebarTooLarge = errors.New("history: the sidebar is too large")
+
 // Sidebar is the person's sidebar document and its revision; rev 0 and a nil doc when there is none yet.
 func Sidebar(ctx context.Context, db *store.DB, userID string) (int64, json.RawMessage, error) {
 	var rev int64
@@ -204,6 +207,20 @@ func WriteSidebar(ctx context.Context, db *store.DB, userID string, baseRev int6
 		res, err = db.Exec(ctx, `INSERT INTO history_sidebars (owner_id, rev, doc, updated_at) VALUES (?, 1, ?, ?)
 			ON CONFLICT (owner_id) DO NOTHING`, userID, string(doc), nowMs)
 	} else {
+		rev, previous, readErr := Sidebar(ctx, db, userID)
+		if readErr != nil {
+			return 0, readErr
+		}
+		if rev != baseRev {
+			return 0, ErrSidebarChanged
+		}
+		doc, err = keepProjectRemovals(previous, doc)
+		if err != nil {
+			return 0, err
+		}
+		if len(doc) > SidebarMaxBytes {
+			return 0, ErrSidebarTooLarge
+		}
 		res, err = db.Exec(ctx, `UPDATE history_sidebars SET rev = rev + 1, doc = ?, updated_at = ? WHERE owner_id = ? AND rev = ?`,
 			string(doc), nowMs, userID, baseRev)
 	}
@@ -216,17 +233,84 @@ func WriteSidebar(ctx context.Context, db *store.DB, userID string, baseRev int6
 	return baseRev + 1, nil
 }
 
+// Older pages may drop unknown fields and merge old groups again. Keep removals
+// on the revision being written and discard only the removed members they send back.
+func keepProjectRemovals(previous, doc json.RawMessage) (json.RawMessage, error) {
+	const key = "removedProjectMembers"
+	var before struct {
+		Removed []ProfileMember `json:"removedProjectMembers"`
+	}
+	if err := json.Unmarshal(previous, &before); err != nil {
+		return nil, err
+	}
+	if len(before.Removed) == 0 {
+		return doc, nil
+	}
+	var next map[string]json.RawMessage
+	if err := json.Unmarshal(doc, &next); err != nil {
+		return nil, err
+	}
+	var removed []ProfileMember
+	if raw := next[key]; raw != nil {
+		if err := json.Unmarshal(raw, &removed); err != nil {
+			return nil, err
+		}
+	}
+	known := make(map[ProfileMember]bool, len(removed)+len(before.Removed))
+	for _, member := range removed {
+		known[member] = true
+	}
+	changed := false
+	for _, member := range before.Removed {
+		if !known[member] {
+			known[member] = true
+			removed = append(removed, member)
+			changed = true
+		}
+	}
+	if changed {
+		next[key], _ = json.Marshal(removed)
+	}
+	var projects []map[string]json.RawMessage
+	if err := json.Unmarshal(next["projects"], &projects); err != nil {
+		return nil, err
+	}
+	kept := projects[:0]
+	for _, project := range projects {
+		var members []ProfileMember
+		if err := json.Unmarshal(project["members"], &members); err != nil {
+			return nil, err
+		}
+		active := members[:0]
+		for _, member := range members {
+			if !known[member] {
+				active = append(active, member)
+			}
+		}
+		if len(active) != len(members) {
+			changed = true
+			if len(active) == 0 {
+				continue
+			}
+			project["members"], _ = json.Marshal(active)
+		}
+		kept = append(kept, project)
+	}
+	if !changed {
+		return doc, nil
+	}
+	next["projects"], _ = json.Marshal(kept)
+	return json.Marshal(next)
+}
+
 // The shape of a sidebar document, as the gateway checks it: the projects of the
 // profile with the machine projects each stands for, the favorites' layout by chat id, the machines already merged in.
 type sidebarDoc struct {
 	Projects []struct {
-		ID        *string  `json:"id"`
-		Name      *string  `json:"name"`
-		CreatedAt *float64 `json:"createdAt"`
-		Members   []struct {
-			MachineID *string `json:"machineId"`
-			ProjectID *string `json:"projectId"`
-		} `json:"members"`
+		ID        *string         `json:"id"`
+		Name      *string         `json:"name"`
+		CreatedAt *float64        `json:"createdAt"`
+		Members   []ProfileMember `json:"members"`
 	} `json:"projects"`
 	Favorites *struct {
 		Groups []struct {
@@ -236,7 +320,8 @@ type sidebarDoc struct {
 		} `json:"groups"`
 		Loose []string `json:"loose"`
 	} `json:"favorites"`
-	Merged []string `json:"merged"`
+	Merged                []string        `json:"merged"`
+	RemovedProjectMembers json.RawMessage `json:"removedProjectMembers"`
 }
 
 var sidebarID = regexp.MustCompile(`^[A-Za-z0-9_:.-]{1,120}$`)
@@ -275,7 +360,19 @@ func ParseSidebar(raw json.RawMessage) (json.RawMessage, bool) {
 			return nil, false
 		}
 		for _, m := range p.Members {
-			if m.MachineID == nil || m.ProjectID == nil || !sidebarID.MatchString(*m.MachineID) || !sidebarID.MatchString(*m.ProjectID) {
+			if !sidebarID.MatchString(m.MachineID) || !sidebarID.MatchString(m.ProjectID) {
+				return nil, false
+			}
+		}
+	}
+	if d.RemovedProjectMembers != nil {
+		var removed []ProfileMember
+		if json.Unmarshal(d.RemovedProjectMembers, &removed) != nil || removed == nil {
+			return nil, false
+		}
+		for _, m := range removed {
+			// Registry IDs are opaque; the byte cap bounds this list.
+			if m.MachineID == "" || m.ProjectID == "" {
 				return nil, false
 			}
 		}

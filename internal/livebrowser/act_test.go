@@ -297,6 +297,16 @@ func TestAgentReadsAndWaitsForVideo(t *testing.T) {
 	if bad := tab.Act(ctx, Act{ID: "5", Op: "wait", Event: "ended", Ref: ref("Играть")}); bad.OK || !strings.Contains(bad.Text, "is not a video or audio") {
 		t.Fatalf("wait on a button: %+v", bad)
 	}
+	// A seek can leave a paused clip close to its end without playing it to completion.
+	if err := tab.Evaluate(`(() => { const el = document.getElementById('clip'); el.currentTime = el.duration - 0.02; })()`, nil); err != nil {
+		t.Fatal(err)
+	}
+	if paused := tab.Act(ctx, Act{ID: "near-end", Op: "wait", Event: "ended", Ref: ref("Ролик"), MS: 300}); paused.OK {
+		t.Fatalf("a paused clip near its end was reported as ended: %+v", paused)
+	}
+	if err := tab.Evaluate(`document.getElementById('clip').currentTime = 0`, nil); err != nil {
+		t.Fatal(err)
+	}
 	// The click is the person's gesture the autoplay rule wants; the clip is two seconds long.
 	if c := tab.Act(ctx, Act{ID: "6", Op: "click", Ref: ref("Играть")}); !c.OK {
 		t.Fatalf("click: %+v", c)

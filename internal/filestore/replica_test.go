@@ -24,7 +24,7 @@ func pgRig(t *testing.T) *rig {
 // replica is a second hub process: its own connections, its own notifier, the same database and blobs.
 func (r *rig) replica(t *testing.T, noListen bool) *Store {
 	t.Helper()
-	m, err := openPostgresMetaOpts(context.Background(), r.dbURL, noListen, "")
+	m, err := openPostgresMeta(context.Background(), r.dbURL, noListen, "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,10 +100,66 @@ func TestReplicasAgreeOnWhoWins(t *testing.T) {
 	}
 }
 
+func TestReplicasShareBoundedRoomPools(t *testing.T) {
+	r := pgRig(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	open := func() *pgMeta {
+		t.Helper()
+		m, err := openPostgresMeta(ctx, r.dbURL, true, "shared_", 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = m.Close() })
+		return m
+	}
+	a, b := open(), open()
+	const rooms = 12
+	const path = "p/same.html"
+	for i := range rooms {
+		name := fmt.Sprintf("room-%d", i)
+		rm, err := a.Room(ctx, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(t, NewStore(name, rm, r.blobs, Files{}), path, 0, name)
+	}
+	for i := range rooms {
+		name := fmt.Sprintf("room-%d", i)
+		rm, err := b.Room(ctx, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := NewStore(name, rm, r.blobs, Files{})
+		got, err := s.Current(ctx, path)
+		if err != nil || got == nil || got.Rev != 1 || got.Sha != sum([]byte(name)) {
+			t.Fatalf("replica B, %s: got %+v, err %v", name, got, err)
+		}
+		write(t, s, path, got.Rev, "updated-"+name)
+	}
+	for i := range rooms {
+		name := fmt.Sprintf("room-%d", i)
+		rm, err := a.Room(ctx, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := rm.Current(ctx, path)
+		if err != nil || got == nil || got.Rev != 2 || got.Sha != sum([]byte("updated-"+name)) {
+			t.Fatalf("replica A, %s: got %+v, err %v", name, got, err)
+		}
+	}
+	for _, m := range []*pgMeta{a, b} {
+		if stats := m.roomDB.Stats(); stats.MaxOpenConnections != 1 || stats.OpenConnections != 1 {
+			t.Errorf("room connection budget = %+v; want one open connection for all rooms", stats)
+		}
+	}
+}
+
 func TestRoomKeyIsMintedOnceAcrossReplicas(t *testing.T) {
 	r := pgRig(t)
 	open := func() *Store {
-		m, err := openPostgresMetaOpts(context.Background(), r.dbURL, true, "")
+		m, err := openPostgresMeta(context.Background(), r.dbURL, true, "", 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -184,7 +240,7 @@ func TestReplicasStartingTogetherCreateTheSchemaOnce(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			m, err := openPostgresMetaOpts(context.Background(), r.dbURL, true, "")
+			m, err := openPostgresMeta(context.Background(), r.dbURL, true, "", 0)
 			if err != nil {
 				errs <- err
 				return
