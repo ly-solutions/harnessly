@@ -1127,7 +1127,13 @@ export type AppId = (typeof APP_IDS)[number];
 /** `ready`: the sections are the app's answer; `off`: the machine is not set up for it; `failed`: it did not answer. */
 export const APP_STATES = ['ready', 'off', 'failed'] as const;
 export type AppState = (typeof APP_STATES)[number];
-export const APP_REASONS = ['not-configured', 'no-token', 'denied', 'unreachable'] as const;
+export const APP_REASONS = [
+  'not-configured',
+  'no-token',
+  'denied',
+  'unreachable',
+  'account-required',
+] as const;
 export type AppReason = (typeof APP_REASONS)[number];
 export const APP_SECTION_IDS = ['epics', 'tasks', 'mrs'] as const;
 export type AppSectionId = (typeof APP_SECTION_IDS)[number];
@@ -1339,7 +1345,7 @@ export interface LegacyTab {
 export const OPEN_TABS = ['task', 'gitlab', 'artifacts', 'browser', 'design', 'link'] as const;
 /** Why a `link` answer opens nothing: the connection's sign-in was refused (`connect`), or the provider cannot be
  *  shown inside a page (`embed`). The target is then the original address. */
-export const OPEN_REASONS = ['connect', 'embed'] as const;
+export const OPEN_REASONS = ['connect', 'embed', 'account'] as const;
 export type OpenReason = (typeof OPEN_REASONS)[number];
 export type OpenTab = (typeof OPEN_TABS)[number];
 export interface OpenTarget {

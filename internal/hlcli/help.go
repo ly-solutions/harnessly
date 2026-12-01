@@ -21,6 +21,7 @@ SHOW THINGS TO THE PERSON
     https://<host>/<group>/<project>/-/merge_requests/12   a merge request or commit with its diff (GitLab)
     https://github.com/<owner>/<repo>/pull/12   a pull request, commit or issue (GitHub), same tab
     PROJ-123                        a tracker task, when the deployment has a tracker
+    task <issue URL>                a task from the connection that owns the address
     files|changes|terminal [path]   a tab by kind; other kinds: overview tools browser disk artifacts gitlab
                                     subagents economics plan peers design side-chat gallery task
 

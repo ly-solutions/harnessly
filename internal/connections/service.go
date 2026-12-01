@@ -248,8 +248,8 @@ func methodOf(d Detection, id string) (Method, bool) {
 	return Method{}, false
 }
 
-// Connect checks the credentials against the instance and keeps the connection. A connection to the same instance
-// with the same login is replaced, so connecting again is how a token is rotated.
+// Connect checks the credentials against the instance and keeps the connection. Reconnecting the same verified
+// account rotates its token; a login supplied by the client does not establish account identity.
 func (s *Service) Connect(ctx context.Context, in ConnectInput) (Conn, error) {
 	d := in.Detection
 	p := ProviderOf(d.Kind)
@@ -296,17 +296,40 @@ func (s *Service) Connect(ctx context.Context, in ConnectInput) (Conn, error) {
 		return Conn{}, err
 	}
 	c.Me, c.State, c.CheckedAt, c.UpdatedAt = me, "ok", now, now
+	if me != nil {
+		c.AccountID = me.ID
+	}
 	raw, _ := json.Marshal(cred)
 
-	defer s.push()
+	shared := s.sharedSafe() != nil
+	if shared {
+		// Include the person's other machines before deciding that this account is new. If the
+		// hub is unavailable we still keep local changes; Sync guards their later publication.
+		if err := s.Sync(); errors.Is(err, ErrSharedAccountConflict) {
+			return Conn{}, err
+		}
+	}
+	legacy, err := s.verifyLegacyAccount(ctx, c)
+	if err != nil {
+		return Conn{}, err
+	}
+	changed := false
+	defer func() {
+		if changed {
+			s.push()
+		}
+	}()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	list, err := s.read()
 	if err != nil {
 		return Conn{}, err
 	}
+	c.UpdatedAt = s.now().UTC()
 	for i, old := range list {
-		if old.Kind == c.Kind && old.BaseURL == c.BaseURL && old.Login == c.Login {
+		verifiedLegacy := legacy != nil && old.ID == legacy.ID &&
+			sameJSON(shareable([]Conn{old}), shareable([]Conn{*legacy}))
+		if sameAccount(old, c) || verifiedLegacy {
 			c.ID, c.CreatedAt, c.Primary = old.ID, old.CreatedAt, old.Primary
 			if in.Name == "" {
 				c.Name = old.Name
@@ -315,14 +338,58 @@ func (s *Service) Connect(ctx context.Context, in ConnectInput) (Conn, error) {
 			break
 		}
 	}
+	list = append(list, c)
+	if shared && !legacyIndexCanRepresent(list) {
+		return Conn{}, ErrSharedAccountConflict
+	}
 	if err := s.secrets.Put(secretName(c.ID), string(raw)); err != nil {
 		return Conn{}, err
 	}
-	list = append(list, c)
 	if err := s.write(list); err != nil {
 		return Conn{}, err
 	}
+	changed = true
 	return c, nil
+}
+
+// verifyLegacyAccount lets an account connected before subject IDs keep its connection ID on rotation. The login
+// only narrows the candidate; even a matching cached Me is not proof that the stored credential currently signs in
+// to that subject. Do not hold mu across the safe lookup or the provider call.
+func (s *Service) verifyLegacyAccount(ctx context.Context, incoming Conn) (*Conn, error) {
+	if incoming.AccountID == "" {
+		return nil, nil
+	}
+	s.mu.Lock()
+	list, err := s.read()
+	s.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	var candidate *Conn
+	for i := range list {
+		old := &list[i]
+		if sameAccount(*old, incoming) {
+			return nil, nil
+		}
+		if old.AccountID != "" || !sameInstance(*old, incoming) || legacyKey(*old) != legacyKey(incoming) {
+			continue
+		}
+		if candidate != nil {
+			return nil, nil // There is no unique old ID to preserve.
+		}
+		candidate = old
+	}
+	if candidate == nil {
+		return nil, nil
+	}
+	cl, err := s.Open(*candidate)
+	if err == nil {
+		me, err := cl.Me(ctx)
+		if err == nil && me != nil && me.ID == incoming.AccountID {
+			return candidate, ctx.Err()
+		}
+	}
+	return nil, ctx.Err()
 }
 
 // update changes a kept connection under the lock; a change of the person's (not a check) is marked and shared.
@@ -577,6 +644,64 @@ func (s *Service) Pages(c Conn) (PageSource, error) {
 		return nil, fmt.Errorf("%w: %s has no pages", ErrUnsupported, c.Kind)
 	}
 	return src, nil
+}
+
+// LinkMatch pins a provider's interpretation of a link to the exact connection that can open it.
+type LinkMatch struct {
+	Connection Conn       `json:"connection"`
+	Target     LinkTarget `json:"target"`
+}
+
+// MatchLink classifies a link without fetching the resource. It returns an exact match, a sole marked default on
+// the same instance, or the candidates in an ambiguous case. It never falls back from a requested connection ID.
+func (s *Service) MatchLink(raw, id string) (selected *LinkMatch, candidates []LinkMatch, err error) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Host == "" || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return nil, nil, nil
+	}
+	list, err := s.List()
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, c := range list {
+		if id != "" && c.ID != id {
+			continue
+		}
+		base, err := url.Parse(c.BaseURL)
+		if err != nil || !strings.EqualFold(base.Host, u.Host) {
+			continue
+		}
+		p := ProviderOf(c.Kind)
+		if p == nil {
+			continue
+		}
+		if t, ok := p.Link(c, u); ok && t.Key != "" {
+			candidates = append(candidates, LinkMatch{Connection: c, Target: t})
+		}
+	}
+	switch len(candidates) {
+	case 0:
+		return nil, nil, nil
+	case 1:
+		return &candidates[0], nil, nil
+	}
+	var primary *LinkMatch
+	for i := range candidates {
+		m := &candidates[i]
+		if !sameInstance(candidates[0].Connection, m.Connection) || m.Target != candidates[0].Target {
+			return nil, candidates, nil
+		}
+		if m.Connection.Primary {
+			if primary != nil {
+				return nil, candidates, nil
+			}
+			primary = m
+		}
+	}
+	if primary != nil {
+		return primary, nil, nil
+	}
+	return nil, candidates, nil
 }
 
 // Resolve finds which connection a link belongs to and what it points at. ok is false for a link on no connection.

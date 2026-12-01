@@ -267,15 +267,20 @@ func connStatus(reason string) int {
 		return http.StatusNotFound
 	case "unsupported", "bad-request":
 		return http.StatusBadRequest
-	case "read-only":
+	case "read-only", "shared-account-conflict", "account-required":
 		return http.StatusConflict
 	}
 	return http.StatusBadGateway
 }
 
 func connReason(err error) string {
-	if errors.Is(err, connections.ErrReadOnly) {
+	switch {
+	case errors.Is(err, connections.ErrReadOnly):
 		return "read-only"
+	case errors.Is(err, connections.ErrSharedAccountConflict):
+		return "shared-account-conflict"
+	case errors.Is(err, connections.ErrAccountRequired):
+		return "account-required"
 	}
 	return connections.Reason(err)
 }
@@ -305,6 +310,7 @@ func connectionRoutes(d deps) []gate.Route {
 
 func connectionRoutesOf(d deps, cs *connections.Service) []gate.Route {
 	base, cliBase := platformAPI+"/connections", "/api/cli/connections"
+	strict := pageFeatures(os.Getenv("RUNTIME_WEB_FEATURES"))["unified-connections"]
 	under := func(r *http.Request, p string) (string, bool) {
 		for _, prefix := range []string{p + "/", "/agents" + p + "/"} {
 			if rest, ok := strings.CutPrefix(r.URL.Path, prefix); ok && rest != "" {
@@ -358,11 +364,56 @@ func connectionRoutesOf(d deps, cs *connections.Service) []gate.Route {
 		for _, p := range connections.Providers() {
 			kinds = append(kinds, p.Kind())
 		}
-		connJSON(w, http.StatusOK, map[string]any{"connections": conns, "kinds": kinds})
+		out := map[string]any{"connections": conns, "kinds": kinds}
+		if strict {
+			out["accountSelection"] = true
+		}
+		connJSON(w, http.StatusOK, out)
+	}
+
+	selectAccount := func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if ids := q["connection"]; len(ids) > 1 || len(ids) == 1 && ids[0] == "" {
+			badBody(w)
+			return
+		}
+		c, choices, err := cs.Select(connections.Capability(q.Get("capability")), q.Get("connection"))
+		if err != nil {
+			var extra map[string]any
+			if len(choices) > 0 {
+				extra = map[string]any{"choices": choices}
+			}
+			connRefusal(w, err, extra)
+			return
+		}
+		connJSON(w, http.StatusOK, map[string]any{"connection": c})
 	}
 
 	resolve := func(w http.ResponseWriter, r *http.Request) {
-		c, t, ok := cs.Resolve(r.URL.Query().Get("url"))
+		var c connections.Conn
+		var t connections.LinkTarget
+		var ok bool
+		query := r.URL.Query()
+		if strict || query.Has("connection") {
+			if ids := query["connection"]; len(ids) > 1 || len(ids) == 1 && ids[0] == "" {
+				badBody(w)
+				return
+			}
+			match, candidates, err := cs.MatchLink(query.Get("url"), query.Get("connection"))
+			if err != nil {
+				connRefusal(w, err, nil)
+				return
+			}
+			if len(candidates) > 1 {
+				connJSON(w, http.StatusConflict, map[string]any{"error": "account-required", "choices": candidates})
+				return
+			}
+			if match != nil {
+				c, t, ok = match.Connection, match.Target, true
+			}
+		} else {
+			c, t, ok = cs.Resolve(r.URL.Query().Get("url"))
+		}
 		if !ok {
 			connJSON(w, http.StatusNotFound, map[string]string{"error": "not-found"})
 			return
@@ -629,6 +680,10 @@ func connectionRoutesOf(d deps, cs *connections.Service) []gate.Route {
 			return
 		}
 		rest, _ := under(r, cliBase)
+		if strict && rest == "select" {
+			selectAccount(w, r)
+			return
+		}
 		if rest == "resolve" {
 			resolve(w, r)
 			return

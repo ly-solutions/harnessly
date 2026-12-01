@@ -47,14 +47,15 @@ func cliTokenFirst(dataDir string, headers []string) func(*http.Request) bool {
 
 func panelTargets() panel.Targets {
 	t := panel.Targets{
-		StandDomain:  os.Getenv("RUNTIME_STAND_DOMAIN"),
-		PortalHost:   os.Getenv("RUNTIME_DOCS_HOST"),
-		ReaderHost:   os.Getenv("RUNTIME_PLATFORM_HOST"),
-		ReaderPath:   env("RUNTIME_DOCS_READER_PATH", appBase()+"/docs/"),
-		GitLabHosts:  splitList(os.Getenv("RUNTIME_GITLAB_HOSTS")),
-		GitHubHost:   strings.TrimSpace(os.Getenv("RUNTIME_GITHUB_HOST")),
-		TaskExamples: os.Getenv("RUNTIME_TASK_EXAMPLES"),
-		TrackerHosts: splitList(os.Getenv("RUNTIME_TRACKER_HOSTS")),
+		StandDomain:       os.Getenv("RUNTIME_STAND_DOMAIN"),
+		PortalHost:        os.Getenv("RUNTIME_DOCS_HOST"),
+		ReaderHost:        os.Getenv("RUNTIME_PLATFORM_HOST"),
+		ReaderPath:        env("RUNTIME_DOCS_READER_PATH", appBase()+"/docs/"),
+		GitLabHosts:       splitList(os.Getenv("RUNTIME_GITLAB_HOSTS")),
+		GitHubHost:        strings.TrimSpace(os.Getenv("RUNTIME_GITHUB_HOST")),
+		TaskExamples:      os.Getenv("RUNTIME_TASK_EXAMPLES"),
+		TrackerHosts:      splitList(os.Getenv("RUNTIME_TRACKER_HOSTS")),
+		NativeConnections: pageFeatures(os.Getenv("RUNTIME_WEB_FEATURES"))["unified-connections"],
 	}
 	// The servers of an open install: documents and boards each on their own address.
 	integ := integrations.FromEnv(os.Getenv)

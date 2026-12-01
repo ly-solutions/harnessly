@@ -2,6 +2,7 @@ package connections
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -22,7 +23,10 @@ func (syncProvider) Detect(context.Context, *Prober, *url.URL) (*Detection, erro
 func (syncProvider) Open(_ Conn, cred Credentials, _ *HTTP) Client {
 	return syncClient{cred[FieldToken]}
 }
-func (syncProvider) Link(Conn, *url.URL) (LinkTarget, bool) { return LinkTarget{}, false }
+func (syncProvider) Link(_ Conn, u *url.URL) (LinkTarget, bool) {
+	key, ok := strings.CutPrefix(u.Path, "/browse/")
+	return LinkTarget{Kind: "issue", Key: key}, ok && key != ""
+}
 
 type syncClient struct{ token string }
 
@@ -30,7 +34,11 @@ func (c syncClient) Me(context.Context) (*Person, error) {
 	if !strings.HasPrefix(c.token, "tok-") {
 		return nil, ErrDenied
 	}
-	return &Person{ID: "u1", Login: "ann"}, nil
+	id := "u1"
+	if strings.HasPrefix(c.token, "tok-other-") {
+		id = "u2"
+	}
+	return &Person{ID: id, Login: "ann"}, nil
 }
 
 func init() { Register(syncProvider{}) }
@@ -259,6 +267,101 @@ func TestSharedConnectionsKeepOneOfTheSameAccount(t *testing.T) {
 	}
 	if _, ok := ann.secrets[secretName(old.ID)]; ok {
 		t.Fatal("the replaced duplicate's credentials stay in the safe")
+	}
+}
+
+func TestSharedAccountsDoNotPublishAV1LoginCollision(t *testing.T) {
+	clk := &clock{t: time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC)}
+	ann := newPerson()
+	first, offline, fresh := machine(t, ann, clk), machine(t, ann, clk), machine(t, ann, clk)
+	a := connectSync(t, first, clk, "tok-1", "Account A")
+	raw := ann.record
+	input := ConnectInput{Detection: Detection{Kind: syncKind, BaseURL: a.BaseURL,
+		Methods: []Method{{ID: "pat", Fields: []Field{{ID: FieldEmail}, {ID: FieldToken}}}}}, Method: "pat",
+		Cred: Credentials{FieldEmail: a.Login, FieldToken: "tok-other-1"}}
+	clk.tick()
+	if _, err := fresh.Connect(context.Background(), input); !errors.Is(err, ErrSharedAccountConflict) {
+		t.Fatalf("an online machine should refuse an unshareable account: %v", err)
+	}
+	if ann.record != raw || len(ann.secrets) != 1 {
+		t.Fatal("the rejected login changed the shared index or credentials")
+	}
+	// An empty VM may not know about the first account while disconnected. That still must not expose
+	// the second ID to an old reader (where the old merge could delete either ID's saved credential).
+	ann.down = true
+	b := connectSync(t, offline, clk, "tok-other-1", "Account B")
+	ann.down = false
+	if err := offline.Sync(); !errors.Is(err, ErrSharedAccountConflict) {
+		t.Fatalf("reconnecting published an unsafe index: %v", err)
+	}
+	if ann.record != raw || tokenOf(t, offline, b.ID) != "tok-other-1" || tokenOf(t, first, a.ID) != "tok-1" {
+		t.Fatal("the conflicting sync changed either credential or the shared index")
+	}
+}
+
+func TestLocalAccountsWithIdenticalLoginStaySeparate(t *testing.T) {
+	clk := &clock{t: time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC)}
+	first := machine(t, newPerson(), clk)
+	first.SetShared(nil)
+	a := connectSync(t, first, clk, "tok-1", "Account A")
+	b := connectSync(t, first, clk, "tok-other-1", "Account B")
+	if a.ID == b.ID || a.AccountID == b.AccountID || a.Login != b.Login {
+		t.Fatalf("verified accounts sharing a login were not kept separately: %s %s", a.ID, b.ID)
+	}
+	address := "https://tracker.example/browse/DEMO-1"
+	if got, choices, err := first.MatchLink(address, ""); err != nil || got != nil || len(choices) != 2 {
+		t.Fatalf("a link without a selected account must ask: %+v %+v %v", got, choices, err)
+	}
+	if got, choices, err := first.MatchLink(address, b.ID); err != nil || got == nil || got.Connection.ID != b.ID || len(choices) != 0 {
+		t.Fatalf("explicit account selection: %+v %+v %v", got, choices, err)
+	}
+	if got, choices, err := first.MatchLink(address, "missing"); err != nil || got != nil || len(choices) != 0 {
+		t.Fatalf("unknown explicit account must not fall back: %+v %+v %v", got, choices, err)
+	}
+	if _, err := first.SetPrimary(b.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, choices, err := first.MatchLink(address, ""); err != nil || got == nil || got.Connection.ID != b.ID || len(choices) != 0 {
+		t.Fatalf("default account selection: %+v %+v %v", got, choices, err)
+	}
+	if again := connectSync(t, first, clk, "tok-other-2", ""); again.ID != b.ID {
+		t.Fatal("reconnecting the same verified account changed its connection ID")
+	}
+	if tokenOf(t, first, a.ID) != "tok-1" || tokenOf(t, first, b.ID) != "tok-other-2" {
+		t.Fatal("rotation changed a different account")
+	}
+}
+
+func TestSharedLegacyRotationProvesTheCredentialAndPreservesTheID(t *testing.T) {
+	clk := &clock{t: time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC)}
+	ann := newPerson()
+	old := connectSync(t, machine(t, ann, clk), clk, "tok-1", "Work tracker")
+	old.AccountID = "" // A v1 writer never recorded the verified subject.
+	old.Primary = true
+	old.Me = &Person{ID: "u2", Login: "ann"} // An observation in the index is not proof of today's credential.
+	raw, err := json.Marshal(sharedRecord{Version: 1, Connections: []Conn{old}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ann.record = string(raw)
+	second := machine(t, ann, clk)
+	input := ConnectInput{Detection: Detection{Kind: syncKind, BaseURL: old.BaseURL,
+		Methods: []Method{{ID: "pat", Fields: []Field{{ID: FieldEmail}, {ID: FieldToken}}}}}, Method: "pat",
+		Cred: Credentials{FieldEmail: old.Login, FieldToken: "tok-other-1"}}
+	clk.tick()
+	if _, err := second.Connect(context.Background(), input); !errors.Is(err, ErrSharedAccountConflict) {
+		t.Fatalf("a matching display login and cached identity proved a different account: %v", err)
+	}
+	if got := tokenOf(t, second, old.ID); got != "tok-1" {
+		t.Fatal("the rejected rotation changed the old credential")
+	}
+	rotated := connectSync(t, second, clk, "tok-2", "")
+	if rotated.ID != old.ID || rotated.AccountID != "u1" || rotated.Name != old.Name || !rotated.Primary {
+		t.Fatalf("verified rotation lost the old record: %+v", rotated)
+	}
+	third := machine(t, ann, clk)
+	if got := tokenOf(t, third, old.ID); got != "tok-2" {
+		t.Fatal("the third machine did not read the rotated credential under the old ID")
 	}
 }
 

@@ -486,6 +486,16 @@ describe('AppsView: picking and the chat', () => {
 });
 
 describe('AppsView: what cannot be read', () => {
+  it('asks for a primary tracker account instead of showing an empty feed', () => {
+    const onRetry = vi.fn();
+    const app: AppFeed = { ...tracker([]), state: 'off', reason: 'account-required', sections: [] };
+    render(<AppsView {...props({ app: 'tracker', onRetry, feed: feedOf(app, gitlab([])) })} />);
+    expect(screen.getByText('Choose a tracker account')).toBeTruthy();
+    expect(screen.getByText(/Make the intended account primary in Settings/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(onRetry).toHaveBeenCalledOnce();
+  });
+
   it('says why an app is not there, with the host, and offers another look unless nothing can change', () => {
     const onRetry = vi.fn();
     const off = (patch: Partial<AppFeed>) => feedOf(tracker([]), gitlab([], { sections: [], ...patch }));

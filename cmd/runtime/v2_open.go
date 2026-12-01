@@ -102,7 +102,12 @@ func (o v2Open) open(ctx context.Context, rec wire.Conversation, ref string) *wi
 	if l.Tab == "" {
 		return nil
 	}
-	return &wire.OpenTarget{Tab: wire.OpenTab(l.Tab), Target: l.Target, Reason: l.Reason}
+	out := &wire.OpenTarget{Tab: wire.OpenTab(l.Tab), Target: l.Target, Reason: l.Reason}
+	for _, c := range l.Choices[:min(len(l.Choices), wire.OpenChoicesMax)] {
+		detail := c.Detail
+		out.Choices = append(out.Choices, wire.OpenChoice{Tab: wire.OpenTask, Target: c.Target, Label: c.Label, Detail: &detail})
+	}
+	return out
 }
 
 func (o v2Open) openMR(ctx context.Context, rec wire.Conversation, name, iid string) *wire.OpenTarget {

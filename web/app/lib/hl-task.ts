@@ -76,6 +76,8 @@ export interface ITaskField {
 export interface ITask {
   key: string;
   title: string;
+  connectionId?: string;
+  url?: string | null;
   project: string | null;
   type: string | null;
   state: string | null;
@@ -91,7 +93,7 @@ export interface ITask {
   updated: number | null;
 }
 
-export type TTaskError = 'not-found' | 'no-token' | 'tracker';
+export type TTaskError = 'not-found' | 'no-token' | 'tracker' | 'account-required';
 
 /** `fields` of the one request that brings a whole task. */
 export const TASK_FIELDS = [

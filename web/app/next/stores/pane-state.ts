@@ -175,7 +175,26 @@ export const capKept = (kept: TKept, max: number = MAX_CHATS, isShown?: (key: st
 };
 
 export const serializeKept = (kept: TKept): string =>
-  JSON.stringify({ v: VERSION, chats: Object.fromEntries(capKept(kept)) });
+  JSON.stringify({
+    v: VERSION,
+    chats: Object.fromEntries(
+      [...capKept(kept)].map(([id, pane]) => {
+        // An arbitrary link can carry access data in its path, query or fragment. Never write it to browser storage.
+        const transient = pane.tabs.filter((tab) => tab.kind === 'device-site');
+        if (!transient.length) return [id, pane];
+        const transientIds = new Set(transient.map((tab) => tab.id));
+        return [
+          id,
+          {
+            ...pane,
+            tabs: pane.tabs.filter((tab) => !transientIds.has(tab.id)),
+            active: transientIds.has(pane.active) ? '' : pane.active,
+            unread: pane.unread.filter((tab) => !transientIds.has(tab)),
+          },
+        ];
+      }),
+    ),
+  });
 
 export interface IPruneContext {
   /** The machine's own list has come: what it lacks is gone. */

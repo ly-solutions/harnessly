@@ -55,6 +55,7 @@ import '@/next/styles/vendor-devices.css';
 import '@/next/styles/site-tools.css';
 import '@/next/styles/site-pane.css';
 import '@/next/styles/site-bar.css';
+import '@/next/styles/device-site.css';
 import '@/next/styles/draw.css';
 import '@/next/styles/design-devices.css';
 import '@/next/styles/deck.css';

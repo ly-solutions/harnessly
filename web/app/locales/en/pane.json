@@ -39,6 +39,7 @@
   "pane.taskTab.errorNotFound": "This task is not in the tracker, or it is closed to you.",
   "pane.taskTab.errorNoToken": "This machine has no access to the tracker, so the card cannot be shown.",
   "pane.taskTab.errorTracker": "The tracker did not respond.",
+  "pane.taskTab.errorAccountRequired": "More than one account can read tasks. Make the intended account primary in Settings → Connections, then try again.",
   "pane.taskTab.pageNotFound": "This page is not there, or it is closed to you.",
   "pane.taskTab.pageDenied": "This connection has no access to the page. Reconnect it in Settings.",
   "pane.taskTab.pageFailed": "The service did not respond.",

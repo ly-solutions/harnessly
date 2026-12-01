@@ -31,9 +31,10 @@ const (
 
 // Task errors and their statuses.
 const (
-	TaskNotFound = "not-found"
-	TaskNoToken  = "no-token"
-	TaskTracker  = "tracker"
+	TaskNotFound        = "not-found"
+	TaskNoToken         = "no-token"
+	TaskTracker         = "tracker"
+	TaskAccountRequired = "account-required"
 )
 
 type taskEntry struct {

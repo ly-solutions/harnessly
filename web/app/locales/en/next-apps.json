@@ -113,6 +113,7 @@
   "next.apps.discuss": "Discuss in a new chat",
   "next.apps.retry": "Try again",
   "next.apps.off.title": "Not connected",
+  "next.apps.off.chooseAccount": "Choose a tracker account",
   "next.apps.off.notConfigured.tracker": "This machine has no tracker address, so there is nothing to read tasks from.",
   "next.apps.off.notConfigured.gitlab": "This machine has no GitLab address, so there is nothing to read merge requests from.",
   "next.apps.off.noToken.tracker": "This machine has no token of yours for {host}. Put it in the YOUTRACK_TOKEN variable or in a youtrack-token file in the secrets folder, and the epics and tasks appear here.",

@@ -1,4 +1,5 @@
 {
+  "next.connections.accounts.route.runtime": "Harnessly machine",
   "next.settings.section.connections": "Connections",
   "next.settings.lead.connections": "Your tracker, wiki and code host: agents read tasks and pages from them",
   "next.connections.title": "Connected",

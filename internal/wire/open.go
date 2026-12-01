@@ -31,10 +31,11 @@ const (
 const (
 	OpenReasonConnect = "connect"
 	OpenReasonEmbed   = "embed"
+	OpenReasonAccount = "account"
 )
 
 // OpenReasons is every reason of an OpenLink, in the schema's order.
-var OpenReasons = []string{OpenReasonConnect, OpenReasonEmbed}
+var OpenReasons = []string{OpenReasonConnect, OpenReasonEmbed, OpenReasonAccount}
 
 // OpenTabs is every OpenTab, in the schema's order.
 var OpenTabs = []OpenTab{OpenTask, OpenGitLab, OpenArtifacts, OpenBrowser, OpenDesign, OpenLink}
@@ -52,8 +53,8 @@ const (
 )
 
 // OpenTarget is the answer of GET /api/v2/conversations/{id}/open?ref=<ref>: the tab and what it shows. A ref that
-// fits several places (`!12` is a merge request of two projects the chat touches) lists them all in Choices, the best
-// first, and Tab and Target are the first one's; a client that cannot ask the person opens that.
+// fits several reviews lists them in Choices, with the default in Tab and Target. Accounts have no implicit default:
+// with OpenReasonAccount only a choice explicitly picked by the person may open its target.
 type OpenTarget struct {
 	Tab     OpenTab      `json:"tab"`
 	Target  string       `json:"target"`
@@ -92,8 +93,15 @@ func (o OpenTarget) Validate() error {
 	}
 	for _, c := range o.Choices {
 		err = errors.Join(err, c.Validate())
+		if o.Reason == OpenReasonAccount && c.Tab != OpenTask {
+			err = errors.Join(err, errors.New("choices: account choices must be native tasks"))
+		}
 	}
-	if len(o.Choices) > 1 && (o.Choices[0].Tab != o.Tab || o.Choices[0].Target != o.Target) {
+	if o.Reason == OpenReasonAccount {
+		if len(o.Choices) < 2 {
+			err = errors.Join(err, errors.New("choices: account selection requires at least two choices"))
+		}
+	} else if len(o.Choices) > 1 && (o.Choices[0].Tab != o.Tab || o.Choices[0].Target != o.Target) {
 		err = errors.Join(err, errors.New("choices: the first is not tab and target"))
 	}
 	return err

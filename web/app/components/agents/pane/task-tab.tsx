@@ -37,6 +37,7 @@ const ERROR_TEXT: Record<TTaskError, string> = {
   'not-found': t('pane.taskTab.errorNotFound'),
   'no-token': t('pane.taskTab.errorNoToken'),
   tracker: t('pane.taskTab.errorTracker'),
+  'account-required': t('pane.taskTab.errorAccountRequired'),
 };
 
 const Markdown = ({ text }: { text: string }) => (
@@ -93,21 +94,32 @@ const Skeleton = () => (
   </div>
 );
 
-const TaskView = ({ task, onOpenTask }: { task: ITask; onOpenTask: ITaskTabProps['onOpenTask'] }) => {
+const TaskView = ({
+  task,
+  connection,
+  onOpenTask,
+}: {
+  task: ITask;
+  connection: string | null;
+  onOpenTask: ITaskTabProps['onOpenTask'];
+}) => {
   const fields = (task.fields ?? []).filter((field) => field.name.trim() && field.value.trim());
+  const original = task.url ?? (connection ? null : issueUrl(task.key));
   return (
     <article className="tw-task">
       <header className="tw-task-head">
         <code className="tw-task-key">{task.key}</code>
-        <a
-          className="tw-task-tracker"
-          href={issueUrl(task.key)}
-          target="_blank"
-          rel="noopener noreferrer"
-          title={t('pane.taskTab.openInTrackerHint')}
-        >
-          <ExternalLink /> {t('pane.taskTab.openInTracker')}
-        </a>
+        {original && (
+          <a
+            className="tw-task-tracker"
+            href={original}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={t('pane.taskTab.openInTrackerHint')}
+          >
+            <ExternalLink /> {t(connection ? 'pane.taskTab.openOriginal' : 'pane.taskTab.openInTracker')}
+          </a>
+        )}
       </header>
       <h3 className="tw-task-title">{task.title}</h3>
       <ul className="tw-task-chips" aria-label={t('pane.taskTab.properties')}>
@@ -295,7 +307,14 @@ const TaskTab = ({ taskKey, onOpenTask }: ITaskTabProps) => {
       </div>
     );
   }
-  return <TaskView task={load.task} onOpenTask={onOpenTask} />;
+  const connection = load.task.connectionId ?? connTarget?.conn ?? null;
+  return (
+    <TaskView
+      task={load.task}
+      connection={connection}
+      onOpenTask={(key, title) => onOpenTask(connection ? `conn:${connection}:issue:${key}` : key, title)}
+    />
+  );
 };
 
 export default memo(TaskTab);

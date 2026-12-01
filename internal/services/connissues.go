@@ -31,7 +31,37 @@ func (s *Service) isEnvTracker(c connections.Conn) bool {
 		strings.EqualFold(strings.TrimRight(c.BaseURL, "/"), s.trackerOrigin())
 }
 
-// personalIssues is the connection bare keys and the tracker app read: the primary one with issues, unless that is the
+func (s *Service) selectIssues(id string) (connections.Conn, error) {
+	if s.cfg.Connections == nil {
+		return connections.Conn{}, connections.ErrNotFound
+	}
+	c, _, err := s.cfg.Connections.Select(connections.Issues, id)
+	return c, err
+}
+
+// strictTask reads only the selected account. Do not serve a previously cached card after a change of access.
+func (s *Service) strictTask(ctx context.Context, id, key string) (*jsvalue.Object, string) {
+	c, err := s.selectIssues(id)
+	switch {
+	case errors.Is(err, connections.ErrAccountRequired):
+		return nil, TaskAccountRequired
+	case errors.Is(err, connections.ErrNotFound), errors.Is(err, connections.ErrUnsupported):
+		return nil, TaskNotFound
+	case err != nil:
+		return nil, TaskTracker
+	}
+	if s.isEnvTracker(c) {
+		if !s.IsTaskKey(key) {
+			return nil, TaskNotFound
+		}
+		t := s.loadTask(ctx, key)
+		return t.task, t.err
+	}
+	t := s.loadConnTask(ctx, c, key)
+	return t.task, t.err
+}
+
+// personalIssues is the legacy connection bare keys and the tracker app read: the primary one with issues, unless that is the
 // deployment's tracker. ok is false when the old reads answer.
 func (s *Service) personalIssues() (connections.Conn, bool) {
 	if s.cfg.Connections == nil {
@@ -250,7 +280,7 @@ func millisOrNull(t time.Time) any {
 }
 
 // connTask is an issue of a connection in the card's shape (web/app/lib/hl-task.ts ITask).
-func connTask(i *connections.Issue) *jsvalue.Object {
+func connTask(c connections.Conn, i *connections.Issue) *jsvalue.Object {
 	title := shortText(i.Title)
 	if title == nil {
 		title = i.Key
@@ -288,7 +318,12 @@ func connTask(i *connections.Issue) *jsvalue.Object {
 		fields = append(fields, obj("name", or(shortText(f.Name), f.Name), "value", cleanTaskText(f.Value, connections.IssueFieldValueMax),
 			"kind", kind, "url", link))
 	}
-	return obj("key", i.Key, "title", title, "project", shortText(i.Project), "type", shortText(i.Type), "state", shortText(i.Status.Name),
+	var original any
+	if isWebLink(i.URL) {
+		original = i.URL
+	}
+	return obj("key", i.Key, "title", title, "connectionId", c.ID, "url", original,
+		"project", shortText(i.Project), "type", shortText(i.Type), "state", shortText(i.Status.Name),
 		"priority", shortText(i.Priority), "resolved", connDone(*i), "assignee", assignee, "parent", parent,
 		"children", []any{}, "description", cleanTaskText(i.Description, taskDescMax), "comments", comments,
 		"fields", fields, "updated", millisOrNull(i.Updated))
@@ -308,64 +343,118 @@ func (s *Service) loadConnTask(ctx context.Context, c connections.Conn, key stri
 	switch {
 	case errors.Is(err, connections.ErrNotFound):
 		return taskResult{err: TaskNotFound}
+	case errors.Is(err, connections.ErrDenied):
+		return taskResult{err: TaskNoToken}
 	case err != nil || i == nil:
 		return taskResult{err: TaskTracker}
 	}
-	return taskResult{task: connTask(i)}
+	return taskResult{task: connTask(c, i)}
+}
+
+// BareTask keeps the primary connection and the deployment's tracker first. After both miss or lack access,
+// it looks for the same key in the person's other trackers, in connection order.
+func (s *Service) BareTask(ctx context.Context, key string) (*jsvalue.Object, string) {
+	primary, hasPrimary := s.personalIssues()
+	var task *jsvalue.Object
+	var fail string
+	if hasPrimary {
+		task, fail = s.connTaskFor(ctx, primary, key)
+		if fail != TaskNotFound && fail != TaskNoToken {
+			return task, fail
+		}
+	}
+	if !hasPrimary || s.trackerToken() != "" {
+		task, fail = s.Task(ctx, key)
+		if fail != TaskNotFound && fail != TaskNoToken {
+			return task, fail
+		}
+	}
+	if s.cfg.Connections == nil {
+		return task, fail
+	}
+	list, err := s.cfg.Connections.List()
+	if err != nil {
+		return task, fail
+	}
+	ctx, cancel := context.WithTimeout(ctx, appsBudget)
+	defer cancel()
+	for _, c := range list {
+		if ctx.Err() != nil {
+			break
+		}
+		if c.Env || c.ID == primary.ID || !c.Has(connections.Issues) {
+			continue
+		}
+		switch c.Kind {
+		case connections.GitHub, connections.GitLab, connections.Gitea:
+			continue
+		}
+		// Repository issue trackers use repository-qualified keys. Other personal trackers
+		// can answer a project key within the remaining time for this lookup.
+		if task, _ := s.connTaskFor(ctx, c, key); task != nil {
+			return task, ""
+		}
+	}
+	return task, fail
 }
 
 // ConnTask is one issue of a connection for the card, kept and shared like Task. Callers check ConnTaskKey first.
-// BareTask reads a key that matches the deployment's task-key pattern with no connection named. A tracker the person
-// connected is primary over the deployment's, as for the tracker app and link previews; the other side is asked when
-// the first has no such issue or no access to it, so a deployment without a token of its own still shows the person's
-// issue, and a deployment key the person's tracker does not know still opens from the deployment's tracker.
-func (s *Service) BareTask(ctx context.Context, key string) (*jsvalue.Object, string) {
-	connFirst := s.ConnTaskKey("", key)
-	first, second := s.Task, func(ctx context.Context, key string) (*jsvalue.Object, string) {
-		return s.ConnTask(ctx, "", key)
-	}
-	if connFirst {
-		first, second = second, s.Task
-	}
-	task, fail := first(ctx, key)
-	if task != nil || (fail != TaskNotFound && fail != TaskNoToken) {
-		return task, fail
-	}
-	if !connFirst && !s.ConnTaskKey("", key) {
-		return task, fail
-	}
-	if connFirst && s.trackerToken() == "" {
-		return task, fail
-	}
-	return second(ctx, key)
-}
-
 func (s *Service) ConnTask(ctx context.Context, conn, key string) (*jsvalue.Object, string) {
 	c, ok := s.issueConn(conn)
 	if !ok {
 		return nil, TaskNotFound
 	}
-	return s.cachedTask(ctx, "conn:"+c.ID+":"+key, func(ctx context.Context) taskResult { return s.loadConnTask(ctx, c, key) })
+	return s.connTaskFor(ctx, c, key)
+}
+
+func (s *Service) connTaskFor(ctx context.Context, c connections.Conn, key string) (*jsvalue.Object, string) {
+	deadline, hasDeadline := ctx.Deadline()
+	return s.cachedTask(ctx, "conn:"+c.ID+":"+key, func(loadCtx context.Context) taskResult {
+		if hasDeadline {
+			bounded, cancel := context.WithDeadline(loadCtx, deadline)
+			defer cancel()
+			return s.loadConnTask(bounded, c, key)
+		}
+		return s.loadConnTask(loadCtx, c, key)
+	})
 }
 
 // ── link previews ──
 
-// connLinkTarget is a link a connection claims: an issue or a page of one of the person's instances.
-func (s *Service) connLinkTarget(raw string) *linkTarget {
-	if s.cfg.Connections == nil {
-		return nil
+// connLinkTarget classifies a link without fetching it. In strict mode a known but ambiguous or refused
+// link is claimed with no target: a preview must not read it as the deployment account instead.
+func (s *Service) connLinkTarget(raw string) (*linkTarget, bool) {
+	cs := s.cfg.Connections
+	if cs == nil {
+		return nil, false
 	}
-	c, t, ok := s.cfg.Connections.Resolve(raw)
-	if !ok || !validConnKey(t.Key) {
-		return nil
+	var c connections.Conn
+	var t connections.LinkTarget
+	if s.cfg.StrictConnections {
+		match, candidates, err := cs.MatchLink(raw, "")
+		if match == nil {
+			return nil, err != nil || len(candidates) > 0
+		}
+		c, t = match.Connection, match.Target
+		if c.State == "denied" {
+			return nil, true
+		}
+	} else {
+		var ok bool
+		if c, t, ok = cs.Resolve(raw); !ok {
+			return nil, false
+		}
+	}
+	if !validConnKey(t.Key) {
+		return nil, s.cfg.StrictConnections
 	}
 	switch t.Kind {
 	case "issue":
-		return &linkTarget{kind: "conn-issue", conn: c.ID, key: t.Key}
+		return &linkTarget{kind: "conn-issue", conn: c.ID, key: t.Key}, true
 	case "page":
-		return &linkTarget{kind: "conn-page", conn: c.ID, key: t.Key}
+		return &linkTarget{kind: "conn-page", conn: c.ID, key: t.Key}, true
 	}
-	return nil
+	return nil, false
 }
 
 // connKeyTarget is a bare key of the personal connection.

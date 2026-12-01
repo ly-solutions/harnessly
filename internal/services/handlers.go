@@ -2,12 +2,14 @@ package services
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/connections"
 	"github.com/ly-solutions/harnessly/internal/files"
 	"github.com/ly-solutions/harnessly/internal/jscompat"
 	"github.com/ly-solutions/harnessly/internal/jsvalue"
@@ -327,25 +329,56 @@ func (h *Handlers) LinkMeta(w http.ResponseWriter, r *http.Request) {
 	}
 	var target *linkTarget
 	if u, ok := queryString(r, "url"); ok {
-		if target = h.S.parseLinkTarget(u); target == nil {
-			target = h.S.connLinkTarget(u)
-		}
-	} else if k, ok := queryString(r, "key"); ok {
-		var err error
-		if target, err = h.S.issueTargetFromKey(r.Context(), k); err != nil {
-			failed(w)
-			return
+		if !h.S.cfg.StrictConnections {
+			target = h.S.parseLinkTarget(u)
 		}
 		if target == nil {
-			target = h.S.connKeyTarget(k)
+			var claimed bool
+			if target, claimed = h.S.connLinkTarget(u); !claimed && h.S.cfg.StrictConnections {
+				target = h.S.parseLinkTarget(u)
+			}
+		}
+	} else if k, ok := queryString(r, "key"); ok {
+		if h.S.cfg.StrictConnections {
+			c, err := h.S.selectIssues("")
+			if errors.Is(err, connections.ErrAccountRequired) {
+				writeJSON(w, r, 409, errorBody(TaskAccountRequired))
+				return
+			}
+			if err != nil && !errors.Is(err, connections.ErrNotFound) {
+				failed(w)
+				return
+			}
+			if err == nil && validConnKey(k) {
+				if !h.S.isEnvTracker(c) {
+					target = &linkTarget{kind: "conn-issue", conn: c.ID, key: k}
+				} else if h.S.IsTaskKey(k) {
+					target = &linkTarget{kind: "issue", key: k}
+				}
+			}
+		} else {
+			var err error
+			if target, err = h.S.issueTargetFromKey(r.Context(), k); err != nil {
+				failed(w)
+				return
+			}
+			if target == nil {
+				target = h.S.connKeyTarget(k)
+			}
 		}
 	}
 	if target == nil {
 		writeJSON(w, r, 400, errorBody("Unsupported url"))
 		return
 	}
-	meta := h.S.linkMeta(r.Context(), target)
-	w.Header().Set("Cache-Control", "private, max-age=60")
+	var meta any
+	if h.S.cfg.StrictConnections && (target.kind == "issue" || target.kind == "conn-issue" || target.kind == "conn-page") {
+		w.Header().Set("Cache-Control", "private, no-store")
+		meta, _ = h.S.loadMeta(r.Context(), target)
+	} else {
+		meta = h.S.linkMeta(r.Context(), target)
+		w.Header().Set("Cache-Control", "private, max-age=60")
+	}
 	if meta == nil {
 		writeJSON(w, r, 404, errorBody("Not found"))
 		return
@@ -460,7 +493,7 @@ func (h *Handlers) Favicon(w http.ResponseWriter, r *http.Request) {
 	writeImage(w, r, img)
 }
 
-var taskStatus = map[string]int{TaskNotFound: 404, TaskNoToken: 503, TaskTracker: 502}
+var taskStatus = map[string]int{TaskNotFound: 404, TaskNoToken: 503, TaskTracker: 502, TaskAccountRequired: 409}
 
 // Task: GET ?key=[&conn=], a tracker task for the card: a key of the deployment's tracker as before, else an issue of
 // the connection conn names (the primary one with issues when none is named).
@@ -478,10 +511,20 @@ func (h *Handlers) Task(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key, ok := queryString(r, "key")
-	conn, _ := queryString(r, "conn")
+	conn, named := queryString(r, "conn")
 	var task *jsvalue.Object
 	var fail string
 	switch {
+	case h.S.cfg.StrictConnections:
+		if r.URL.Query().Has("conn") && (!named || conn == "") {
+			writeJSON(w, r, 400, errorBody("Invalid connection"))
+			return
+		}
+		if !ok || !validConnKey(key) {
+			writeJSON(w, r, 400, errorBody("Unsupported key"))
+			return
+		}
+		task, fail = h.S.strictTask(r.Context(), conn, key)
 	case ok && conn == "" && h.S.IsTaskKey(key):
 		task, fail = h.S.BareTask(r.Context(), key)
 	case ok && h.S.IsTaskKey(key) && h.S.servesTracker(conn):

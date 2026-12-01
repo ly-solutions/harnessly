@@ -36,7 +36,14 @@ export interface IAppConfig {
   people: Record<string, string>;
   /** Optional parts of the page (RUNTIME_WEB_FEATURES): plain chats through an OpenWebUI, the team efficiency report,
    *  the password safe, Claude Design boards. */
-  features: { chats: boolean; efficiency: boolean; vault: boolean; design: boolean; languages: boolean };
+  features: {
+    chats: boolean;
+    efficiency: boolean;
+    vault: boolean;
+    design: boolean;
+    languages: boolean;
+    'unified-connections': boolean;
+  };
   /** The language of the page (RUNTIME_LOCALE): `en` or `ru`. */
   locale: TLanguage;
   /** Product copy the installation overrides (RUNTIME_WEB_COPY_FILE), by key; see lib/copy.ts. */
@@ -81,7 +88,14 @@ const DEFAULTS: IAppConfig = {
   paneHosts: [],
   defaultPins: [],
   people: {},
-  features: { chats: false, efficiency: false, vault: false, design: false, languages: false },
+  features: {
+    chats: false,
+    efficiency: false,
+    vault: false,
+    design: false,
+    languages: false,
+    'unified-connections': false,
+  },
   locale: 'en',
   copy: {},
   uploadHeaderPrefix: 'x-harnessly-',

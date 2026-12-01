@@ -119,6 +119,12 @@ func (s *Service) Sync() error {
 		return err
 	}
 	list, removed, dropped := merge(f.Connections, f.Removed, rec.Connections, rec.Removed, s.now().UTC())
+	if !legacyIndexCanRepresent(list) {
+		s.mu.Unlock()
+		// An old reader can merge these accounts by login and delete the credential of the loser.
+		// Keep the two snapshots unchanged until a versioned registry can share them safely.
+		return ErrSharedAccountConflict
+	}
 	if !sameJSON(f.Connections, list) || !sameJSON(f.Removed, removed) {
 		f.Connections, f.Removed = list, removed
 		err = s.writeAll(f)
@@ -152,12 +158,41 @@ func (c Conn) changed() time.Time {
 	return c.CreatedAt
 }
 
-func sameAccount(a, b Conn) bool {
-	return a.Kind == b.Kind && a.BaseURL == b.BaseURL && a.Login == b.Login
+// ErrSharedAccountConflict means the installed shared record format cannot safely represent both accounts.
+var ErrSharedAccountConflict = errors.New("shared-account-conflict")
+
+type legacyAccountKey struct {
+	kind  Kind
+	base  string
+	login string
 }
 
-// merge is the connections of two lists: of the same one the later change, none removed at or after its last change, and
-// one per instance and login (the later). dropped are the duplicates it forgot.
+func legacyKey(c Conn) legacyAccountKey { return legacyAccountKey{c.Kind, c.BaseURL, c.Login} }
+
+// Legacy readers compare only these fields, including when Login is empty for a token-only sign-in.
+func legacyIndexCanRepresent(list []Conn) bool {
+	ids := make(map[legacyAccountKey]string, len(list))
+	for _, c := range list {
+		key := legacyKey(c)
+		if id, ok := ids[key]; ok && id != c.ID {
+			return false
+		}
+		ids[key] = c.ID
+	}
+	return true
+}
+
+func sameInstance(a, b Conn) bool {
+	return a.Kind == b.Kind && a.BaseURL == b.BaseURL && a.APIURL == b.APIURL
+}
+
+func sameAccount(a, b Conn) bool {
+	return sameInstance(a, b) && a.AccountID != "" && a.AccountID == b.AccountID
+}
+
+// merge keeps the later change for each connection ID, respects removal, and only collapses distinct records when
+// the same provider instance verified the same subject. A missing subject or equal display login is not evidence.
+// dropped contains the duplicate IDs it forgot.
 func merge(a []Conn, aRemoved map[string]time.Time, b []Conn, bRemoved map[string]time.Time, now time.Time) ([]Conn, map[string]time.Time, []string) {
 	removed := map[string]time.Time{}
 	for _, m := range []map[string]time.Time{aRemoved, bRemoved} {

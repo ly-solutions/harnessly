@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -91,6 +92,45 @@ func TestLinkResolverOpensEachConnectionsOwnIssueAndPage(t *testing.T) {
 	cmd, refusal := targets.Parse(jsonObj(t, `{"kind":"open","tab":"task","target":"https://two.example.com/browse/DEMO-123"}`))
 	if refusal != "" || cmd.Tab != "task" || cmd.Target != b.Target {
 		t.Fatalf("open task <url>: %+v %q", cmd, refusal)
+	}
+}
+
+func TestLinkResolverRequiresAccountForSameHost(t *testing.T) {
+	t.Setenv("RUNTIME_WEB_FEATURES", "unified-connections")
+	call, d := connRig(t, nil)
+	cs := connectionsFor(d)
+	first := connectFake(t, cs, "fake.test")
+	second, err := cs.Connect(context.Background(), connections.ConnectInput{
+		Detection: connections.Detection{Kind: fakeKind, BaseURL: first.BaseURL, Methods: []connections.Method{
+			{ID: "pat", Fields: []connections.Field{{ID: connections.FieldToken, Secret: true}}},
+		}},
+		Method: "pat", Name: "Second", Cred: connections.Credentials{connections.FieldToken: connFakeToken + "-other"},
+	})
+	if err != nil || second.ID == first.ID {
+		t.Fatalf("connecting the second identity: %s %v", second.ID, err)
+	}
+	targets := panelTargets()
+	targets.Resolve = linkResolver(cs, nil, targets)
+	address := "https://fake.test/browse/FK-1"
+	ctx := context.Background()
+	open := (v2Open{targets: targets}).open(ctx, wire.Conversation{}, address)
+	if open == nil || open.Tab != wire.OpenLink || open.Reason != wire.OpenReasonAccount || open.Target != address || open.Validate() != nil {
+		t.Fatalf("expected explicit account selection: %+v", open)
+	}
+	if len(open.Choices) != 2 || open.Choices[0].Target != panel.ConnTarget(first.ID, "issue", "FK-1") ||
+		open.Choices[1].Target != panel.ConnTarget(second.ID, "issue", "FK-1") {
+		t.Fatalf("choices did not pin the account: %+v", open.Choices)
+	}
+	path := platformAPI + "/connections/resolve?url=" + url.QueryEscape(address)
+	h := connPage
+	if status, body := call(http.MethodGet, path, "", h); status != http.StatusConflict || body["error"] != "account-required" || body["issue"] != nil {
+		t.Fatalf("unselected account fetched an issue: %d %v", status, body)
+	}
+	if status, body := call(http.MethodGet, path+"&connection="+second.ID, "", h); status != http.StatusOK || body["connection"].(map[string]any)["id"] != second.ID {
+		t.Fatalf("selected account was not used: %d %v", status, body)
+	}
+	if status, body := call(http.MethodGet, path+"&connection=missing", "", h); status != http.StatusNotFound || body["issue"] != nil {
+		t.Fatalf("unknown account fell back: %d %v", status, body)
 	}
 }
 

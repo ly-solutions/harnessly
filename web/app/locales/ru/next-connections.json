@@ -1,4 +1,5 @@
 {
+  "next.connections.accounts.route.runtime": "Машина Harnessly",
   "next.settings.section.connections": "Подключения",
   "next.settings.lead.connections": "Ваш трекер, вики и хостинг кода: агенты читают из них задачи и страницы",
   "next.connections.title": "Подключено",

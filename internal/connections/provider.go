@@ -21,6 +21,9 @@ type Conn struct {
 	Login        string            `json:"login,omitempty"`
 	Capabilities []Capability      `json:"capabilities"`
 	Extra        map[string]string `json:"extra,omitempty"`
+	// AccountID is the provider's stable subject verified when the credentials were installed.
+	// Unlike Me, it is not an observation made by an individual runtime during a check.
+	AccountID string `json:"accountId,omitempty"`
 	// Me is who the credentials sign in as, from the last check.
 	Me *Person `json:"me,omitempty"`
 	// State of the last check: "ok", "denied", "unreachable".

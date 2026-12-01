@@ -23,9 +23,27 @@ var connReasons = map[string]string{
 
 func (c *cli) connRefused(status int, raw []byte) error {
 	var r struct {
-		Error string `json:"error"`
+		Error   string `json:"error"`
+		Choices []struct {
+			cliConn            // capability selection
+			Connection cliConn `json:"connection"` // link resolution
+		} `json:"choices"`
 	}
 	_ = json.Unmarshal(raw, &r)
+	if r.Error == "account-required" {
+		var ids []string
+		for _, choice := range r.Choices {
+			if choice.ID != "" {
+				ids = append(ids, choice.ID)
+			} else if choice.Connection.ID != "" {
+				ids = append(ids, choice.Connection.ID)
+			}
+		}
+		if len(ids) > 0 {
+			return fail("refused: account-required — choose the intended account with --conn ID (%s)", strings.Join(ids, ", "))
+		}
+		return fail("refused: account-required — run harnessly connections and choose the intended account with --conn ID")
+	}
 	if why := connReasons[r.Error]; why != "" {
 		return fail("refused: %s — %s", r.Error, why)
 	}
@@ -109,18 +127,19 @@ func (p *cliPerson) String() string {
 	return p.Login
 }
 
-func (c *cli) connList() ([]cliConn, []byte, error) {
+type cliConnInventory struct {
+	Connections      []cliConn `json:"connections"`
+	AccountSelection bool      `json:"accountSelection"`
+}
+
+func (c *cli) connList() (cliConnInventory, []byte, error) {
+	var out cliConnInventory
 	raw, err := c.connGet("", nil)
 	if err != nil {
-		return nil, nil, err
+		return out, nil, err
 	}
-	var out struct {
-		Connections []cliConn `json:"connections"`
-	}
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil, nil, err
-	}
-	return out.Connections, raw, nil
+	err = json.Unmarshal(raw, &out)
+	return out, raw, err
 }
 
 // connections: harnessly connections — what is connected.
@@ -128,7 +147,7 @@ func (c *cli) connections(args []string) error {
 	if len(args) > 0 && args[0] != "list" && args[0] != "ls" {
 		return usageErr("connections takes no arguments (harnessly connections --help)")
 	}
-	list, raw, err := c.connList()
+	inventory, raw, err := c.connList()
 	if err != nil {
 		return err
 	}
@@ -136,6 +155,7 @@ func (c *cli) connections(args []string) error {
 		c.printRaw(raw)
 		return nil
 	}
+	list := inventory.Connections
 	if len(list) == 0 {
 		c.out("nothing is connected: ask the person to connect their tracker or wiki in Settings → Connections\n")
 		return nil
@@ -157,14 +177,31 @@ func (c *cli) connections(args []string) error {
 	return nil
 }
 
-// primaryOf is the connection used for a capability when none is named: the primary one, else the first that has it.
+// primaryOf lets the runtime select an unnamed account. Older runtimes and ones without the feature flag keep
+// the existing primary/first behavior. A refusal from a runtime that advertises selection is never a fallback.
 func (c *cli) primaryOf(capability string) (string, error) {
-	list, _, err := c.connList()
+	inventory, _, err := c.connList()
 	if err != nil {
 		return "", err
 	}
+	if inventory.AccountSelection {
+		raw, err := c.connGet("/select", url.Values{"capability": {capability}})
+		if err != nil {
+			return "", err
+		}
+		var out struct {
+			Connection cliConn `json:"connection"`
+		}
+		if err := json.Unmarshal(raw, &out); err != nil {
+			return "", err
+		}
+		if out.Connection.ID == "" {
+			return "", fail("the runtime did not select a connection")
+		}
+		return out.Connection.ID, nil
+	}
 	first := ""
-	for _, x := range list {
+	for _, x := range inventory.Connections {
 		has := false
 		for _, cp := range x.Capabilities {
 			has = has || cp == capability
@@ -212,6 +249,9 @@ func searchFlags(args []string, issues bool) (conn string, q url.Values, err err
 		case a == "--conn" || strings.HasPrefix(a, "--conn="):
 			if conn, err = value("--conn"); err != nil {
 				return
+			}
+			if strings.TrimSpace(conn) == "" {
+				return "", nil, usageErr("--conn needs an account ID")
 			}
 		case a == "--limit" || strings.HasPrefix(a, "--limit="):
 			var v string
@@ -382,8 +422,8 @@ func (c *cli) issue(args []string) error {
 	}
 	var raw []byte
 	if isLink(ref) {
-		if raw, err = c.connGet("/resolve", url.Values{"url": {ref}}); err != nil {
-			return c.notConnected(err, ref)
+		if raw, err = c.resolveConnLink(ref, conn); err != nil {
+			return err
 		}
 	} else {
 		if conn == "" {
@@ -415,6 +455,27 @@ func (c *cli) issue(args []string) error {
 	}
 	c.printIssue(out.Issue)
 	return nil
+}
+
+func (c *cli) resolveConnLink(link, conn string) ([]byte, error) {
+	q := url.Values{"url": {link}}
+	if conn != "" {
+		// Older runtimes ignored the connection query parameter. Refuse before reading a link
+		// unless the runtime promises to honor the exact account.
+		inventory, _, err := c.connList()
+		if err != nil {
+			return nil, err
+		}
+		if !inventory.AccountSelection {
+			return nil, fail("this runtime does not support selecting an account for a URL; use the resource key with --conn ID")
+		}
+		q.Set("connection", conn)
+	}
+	raw, err := c.connGet("/resolve", q)
+	if err != nil && conn == "" {
+		return nil, c.notConnected(err, link)
+	}
+	return raw, err
 }
 
 // notConnected words a link no connection owns.
@@ -533,8 +594,8 @@ func (c *cli) page(args []string) error {
 	}
 	var raw []byte
 	if isLink(ref) {
-		if raw, err = c.connGet("/resolve", url.Values{"url": {ref}}); err != nil {
-			return c.notConnected(err, ref)
+		if raw, err = c.resolveConnLink(ref, conn); err != nil {
+			return err
 		}
 	} else {
 		if conn == "" {

@@ -72,6 +72,8 @@ type Config struct {
 	// Connections are the person's trackers and wikis (internal/connections); nil for none. The tracker app, task cards
 	// and link previews read a connection that is not the deployment's tracker through it.
 	Connections *connections.Service
+	// StrictConnections requires an unambiguous account for native tracker cards, previews and the tracker feed.
+	StrictConnections bool
 }
 
 // Service holds the caches the answers share.

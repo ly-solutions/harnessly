@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -112,6 +113,12 @@ func (s *Service) kept(id wire.AppID) (appsEntry, bool) {
 }
 
 func (s *Service) app(ctx context.Context, id wire.AppID) wire.AppFeed {
+	if id == wire.AppTracker && s.cfg.StrictConnections {
+		// The legacy cache is indexed only by app, and can display data from a previous or revoked account.
+		read, cancel := context.WithTimeout(ctx, appsBudget)
+		defer cancel()
+		return s.trackerFeed(read)
+	}
 	lock := s.apps.locks[id]
 	if e, ok := s.kept(id); ok && time.Since(e.at) < appsKeep {
 		// An older answer is shown now; one read at a time refreshes it behind.
@@ -423,8 +430,19 @@ func (s *Service) trackerRow(i trackerIssue, me trackerMe) (row wire.AppRow, epi
 }
 
 func (s *Service) trackerFeed(ctx context.Context) wire.AppFeed {
-	// A tracker the person connected and made primary is read through its connection; the deployment's own stays here.
-	if c, ok := s.personalIssues(); ok {
+	if s.cfg.StrictConnections {
+		c, err := s.selectIssues("")
+		switch {
+		case errors.Is(err, connections.ErrAccountRequired):
+			return appOff(wire.AppTracker, wire.AppAccountRequired, nil)
+		case errors.Is(err, connections.ErrNotFound):
+			return appOff(wire.AppTracker, wire.AppNotConfigured, nil)
+		case err != nil:
+			return appOff(wire.AppTracker, connFailure(err), nil)
+		case !s.isEnvTracker(c):
+			return s.connFeed(ctx, c)
+		}
+	} else if c, ok := s.personalIssues(); ok {
 		return s.connFeed(ctx, c)
 	}
 	if s.cfg.TrackerURL == "" {

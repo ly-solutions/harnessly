@@ -39,7 +39,8 @@ func (fakeProvider) Detect(_ context.Context, _ *connections.Prober, u *url.URL)
 }
 
 func (fakeProvider) Open(conn connections.Conn, cred connections.Credentials, _ *connections.HTTP) connections.Client {
-	return &fakeClient{ok: cred[connections.FieldToken] == connFakeToken}
+	token := cred[connections.FieldToken]
+	return &fakeClient{ok: token == connFakeToken || token == connFakeToken+"-other", other: token == connFakeToken+"-other"}
 }
 
 func (fakeProvider) Link(conn connections.Conn, u *url.URL) (connections.LinkTarget, bool) {
@@ -52,11 +53,14 @@ func (fakeProvider) Link(conn connections.Conn, u *url.URL) (connections.LinkTar
 	return connections.LinkTarget{}, false
 }
 
-type fakeClient struct{ ok bool }
+type fakeClient struct{ ok, other bool }
 
 func (c *fakeClient) Me(context.Context) (*connections.Person, error) {
 	if !c.ok {
 		return nil, connections.ErrDenied
+	}
+	if c.other {
+		return &connections.Person{ID: "u2", Login: "other", Name: "Second account"}, nil
 	}
 	return &connections.Person{ID: "u1", Login: "ann", Name: "Ann Lee"}, nil
 }

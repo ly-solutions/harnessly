@@ -236,13 +236,7 @@ export const ChatTaskTab = ({ target, onOpen }: { target: string; onOpen: (key: 
     <LegacyStyles need>
       <div className="hx-legacy tw-rpane-panel tw-rpane-panel-task" data-kind="task">
         <Suspense fallback={<LegacyWait />}>
-          <TaskTab
-            taskKey={target}
-            onOpenTask={(key) => {
-              const linked = parseConnTarget(target);
-              onOpen(linked ? `conn:${linked.conn}:issue:${key}` : key);
-            }}
-          />
+          <TaskTab taskKey={target} onOpenTask={onOpen} />
         </Suspense>
       </div>
     </LegacyStyles>

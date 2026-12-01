@@ -561,6 +561,27 @@ func TestClassifyAsksTheResolverBeforeTheBrowserOnly(t *testing.T) {
 	}
 }
 
+func TestOpenIssueURLUsesItsConnection(t *testing.T) {
+	const issue = "https://jira.example.com/browse/PROJ-12"
+	const target = "conn:jira:issue:PROJ-12"
+	tg := targets
+	tg.Resolve = func(_ context.Context, text string) Link {
+		if text == issue {
+			return Link{Tab: "task", Target: target}
+		}
+		return Link{}
+	}
+	for _, tab := range []string{"task", "browser"} {
+		got, refusal := tg.Parse(open(tab, issue))
+		if refusal != "" || got != (Command{Kind: "open", Tab: "task", Target: target}) {
+			t.Fatalf("open %s: %+v %q", tab, got, refusal)
+		}
+	}
+	if _, refusal := tg.Parse(open("browser", "https://jira.example.com/other")); refusal == "" {
+		t.Fatal("an address without a matching connection target was accepted")
+	}
+}
+
 // a file of a design opens the design, on the board the file is, whatever tab the agent named; any other
 // file stays a file.
 func TestFileOfADesignOpensTheDesign(t *testing.T) {

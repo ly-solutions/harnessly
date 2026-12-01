@@ -40,19 +40,20 @@ const (
 // AppStates is every AppState, in the schema's order.
 var AppStates = []AppState{AppReady, AppOff, AppFailed}
 
-// AppReason says why an app is not ready. `not-configured` and `no-token` go with `off`; `denied` (the service refused
-// the token) and `unreachable` with `failed`.
+// AppReason says why an app is not ready. `not-configured`, `no-token` and `account-required` go with `off`;
+// `denied` (the service refused the token) and `unreachable` with `failed`.
 type AppReason string
 
 const (
-	AppNotConfigured AppReason = "not-configured"
-	AppNoToken       AppReason = "no-token"
-	AppDenied        AppReason = "denied"
-	AppUnreachable   AppReason = "unreachable"
+	AppNotConfigured   AppReason = "not-configured"
+	AppNoToken         AppReason = "no-token"
+	AppDenied          AppReason = "denied"
+	AppUnreachable     AppReason = "unreachable"
+	AppAccountRequired AppReason = "account-required"
 )
 
 // AppReasons is every AppReason, in the schema's order.
-var AppReasons = []AppReason{AppNotConfigured, AppNoToken, AppDenied, AppUnreachable}
+var AppReasons = []AppReason{AppNotConfigured, AppNoToken, AppDenied, AppUnreachable, AppAccountRequired}
 
 // AppSectionID names a section of an app's feed: the epics and the tasks on the person (tracker), the merge requests
 // (GitLab).

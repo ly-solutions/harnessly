@@ -3,6 +3,7 @@ package hlcli
 import (
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -128,5 +129,61 @@ func TestConnectionsCommands(t *testing.T) {
 	}
 	if !strings.Contains(helpText, "harnessly issues") || !strings.Contains(helpText, "harnessly connections") {
 		t.Fatal("the help does not list the commands")
+	}
+}
+
+func TestNativeAccountSelectionCommands(t *testing.T) {
+	for _, tc := range []struct {
+		name, failure string
+		args, calls   []string
+	}{
+		{"ambiguous issues", "--conn ID (personal, work)", []string{"issues"}, []string{"", "/select?capability=issues"}},
+		{"selected tracker denied", "refused: denied", []string{"issue", "ABC-1"}, []string{"", "/select?capability=issues", "/work/issue?key=ABC-1"}},
+		{"no wiki", "refused: not-found", []string{"pages", "runbook"}, []string{"", "/select?capability=pages"}},
+		{"ambiguous link", "--conn ID (personal, work)", []string{"issue", "https://jira.example.com/ABC-1"}, []string{"/resolve?url=https%3A%2F%2Fjira.example.com%2FABC-1"}},
+		{"exact issue URL", "refused: denied", []string{"issue", "https://jira.example.com/ABC-1", "--conn", "work"}, []string{"", "/resolve?connection=work&url=https%3A%2F%2Fjira.example.com%2FABC-1"}},
+		{"exact page URL", "refused: denied", []string{"page", "https://wiki.example.com/123", "--conn=work"}, []string{"", "/resolve?connection=work&url=https%3A%2F%2Fwiki.example.com%2F123"}},
+		{"old runtime URL", "does not support selecting an account", []string{"issue", "https://jira.example.com/ABC-1", "--conn=work"}, []string{""}},
+		{"empty explicit account", "--conn needs an account ID", []string{"issues", "--conn="}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var mu sync.Mutex
+			var calls []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				calls = append(calls, strings.TrimPrefix(r.URL.RequestURI(), "/api/cli/connections"))
+				mu.Unlock()
+				w.Header().Set("Content-Type", "application/json")
+				status, body := 200, ""
+				switch {
+				case r.URL.Path == "/api/cli/connections" && tc.name == "old runtime URL":
+					body = `{"connections":[{"id":"personal","capabilities":["issues"]}]}`
+				case r.URL.Path == "/api/cli/connections":
+					body = `{"accountSelection":true,"connections":[{"id":"personal","capabilities":["issues","pages"]},{"id":"work","capabilities":["issues"]}]}`
+				case r.URL.Query().Get("capability") == "pages":
+					status, body = 404, `{"error":"not-found"}`
+				case strings.HasSuffix(r.URL.Path, "/select") && tc.name == "ambiguous issues":
+					status, body = 409, `{"error":"account-required","choices":[{"id":"personal"},{"id":"work"}]}`
+				case strings.HasSuffix(r.URL.Path, "/select"):
+					body = `{"connection":{"id":"work"}}`
+				case strings.HasSuffix(r.URL.Path, "/resolve") && r.URL.Query().Get("connection") == "":
+					status, body = 409, `{"error":"account-required","choices":[{"connection":{"id":"personal"}},{"connection":{"id":"work"}}]}`
+				default:
+					status, body = 424, `{"error":"denied"}`
+				}
+				w.WriteHeader(status)
+				_, _ = w.Write([]byte(body))
+			}))
+			defer srv.Close()
+			got := runConn(t, srv.URL, tc.args...)
+			if got.code == 0 || !strings.Contains(got.errs, tc.failure) {
+				t.Fatalf("exit %d, out %q, err %q", got.code, got.out, got.errs)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if !slices.Equal(calls, tc.calls) {
+				t.Fatalf("requests %v, want %v", calls, tc.calls)
+			}
+		})
 	}
 }

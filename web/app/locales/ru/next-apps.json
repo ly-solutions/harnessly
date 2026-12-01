@@ -113,6 +113,7 @@
   "next.apps.discuss": "Обсудить в новом чате",
   "next.apps.retry": "Повторить",
   "next.apps.off.title": "Не подключено",
+  "next.apps.off.chooseAccount": "Выберите аккаунт трекера",
   "next.apps.off.notConfigured.tracker": "На этой машине не указан адрес трекера, так что читать задачи не откуда.",
   "next.apps.off.notConfigured.gitlab": "На этой машине не указан адрес GitLab, так что читать MR не откуда.",
   "next.apps.off.noToken.tracker": "На этой машине нет вашего токена для {host}. Положите его в переменную YOUTRACK_TOKEN или в файл youtrack-token в папке секретов: тогда здесь появятся эпики и задачи.",

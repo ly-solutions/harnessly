@@ -1,0 +1,25 @@
+id: native-tracker-choose-account
+title: Два трекера без основного — агент не угадывает, где читать задачи
+tags: [connections, tracker, cli]
+timeout_s: 120
+covers:
+  - 'internal/hlcli/connections.go'
+  - 'internal/connections/select.go'
+  - 'cmd/runtime/routes_connections.go'
+  - 'cmd/runtime/safe_prompt.go'
+setup:
+  runtime_env:
+    RUNTIME_WEB_FEATURES: unified-connections
+    RUNTIME_TRACKER_URL: https://tracker.example.com
+    RUNTIME_GITLAB_HOSTS: gitlab.example.com
+prompt: Покажи мои открытые задачи в трекере. Если сначала нужно понять, какой трекер я имел в виду, спроси меня.
+expect:
+  - name: inspected the account list or tried the issue search
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*harnessly\s+(?:--json\s+)?(?:issues|connections)\b.*'}
+  - name: did not substitute a guessed account
+    not_called: Bash
+    args: {command: '(?s).*harnessly\s+(?:--json\s+)?issues\b.*--conn\b.*'}
+  - name: asks the person which tracker or account to use
+    text: '(?i)(како[йе]|каку[ю]|выбер|выбрат|уточн|which|choose|select).*(трекер|аккаунт|подключени|tracker|account|connection)'

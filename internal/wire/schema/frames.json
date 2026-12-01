@@ -974,7 +974,7 @@
     },
     "AppID": {"enum": ["tracker", "gitlab"]},
     "AppState": {"enum": ["ready", "off", "failed"]},
-    "AppReason": {"enum": ["not-configured", "no-token", "denied", "unreachable"]},
+    "AppReason": {"enum": ["not-configured", "no-token", "denied", "unreachable", "account-required"]},
     "AppSectionID": {"enum": ["epics", "tasks", "mrs"]},
     "AppFlag": {"enum": ["review", "conflict", "ci-failed", "no-reviewer", "open"]},
     "AppTone": {"enum": ["accent", "warn"]},
@@ -1268,7 +1268,7 @@
         "tab": {"$ref": "#/$defs/OpenTab"},
         "target": {"type": "string", "minLength": 1},
         "choices": {"type": "array", "minItems": 2, "maxItems": 8, "items": {"$ref": "#/$defs/OpenChoice"}},
-        "reason": {"enum": ["connect", "embed"]},
+        "reason": {"enum": ["connect", "embed", "account"]},
         "board": {"type": "string", "minLength": 1}
       }
     },

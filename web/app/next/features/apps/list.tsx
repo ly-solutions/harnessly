@@ -71,6 +71,15 @@ export const appNote = (app: AppFeed, onRetry: () => void) => {
           text={t(`next.apps.off.notConfigured.${app.id}`)}
         />
       );
+    case 'account-required':
+      return (
+        <Note
+          icon="key-round"
+          title={t('next.apps.off.chooseAccount')}
+          text={t('pane.taskTab.errorAccountRequired')}
+          onRetry={onRetry}
+        />
+      );
     case 'no-token':
       return (
         <Note
