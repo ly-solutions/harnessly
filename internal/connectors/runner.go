@@ -59,7 +59,8 @@ type runner struct {
 	ctx     context.Context
 	dests   []Destination
 	running map[string]context.CancelFunc
-	// sources counts the sources' goroutines still running, for WaitStopped.
+	// sources counts the sources' goroutines and the delivery loop still running, for WaitStopped: a stopped runtime
+	// must not hand an outbox to the hub beside the next one (the same envelope twice).
 	sources sync.WaitGroup
 	// relays counts the proposals still being offered or settled in a chat, for WaitStopped.
 	relays sync.WaitGroup
@@ -108,7 +109,11 @@ func (r *runner) run(ctx context.Context, dests []Destination) {
 	for _, c := range list {
 		r.start(c)
 	}
-	go r.deliverLoop(ctx)
+	r.sources.Add(1)
+	go func() {
+		defer r.sources.Done()
+		r.deliverLoop(ctx)
+	}()
 }
 
 // start (re)starts a connection's source when the runner runs and the connector has one.
