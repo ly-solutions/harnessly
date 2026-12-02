@@ -41,8 +41,9 @@ export const OrgRoutes = ({ org, scope, section }: OrgRouteProps) => {
   useEffect(() => rememberOrg(org), [org]);
   if (!scope) return <Redirect to={`/o/${org}/${ALL_SCOPE}/overview`} />;
   if (!isSection(section)) return <Redirect to={`/o/${org}/${scope}/overview`} />;
+  // Each address owns its API adapter, whose calls read the scope last loaded by its shell.
   return (
-    <OrgProvider key={org} org={org} scopeSlug={scope} section={section}>
+    <OrgProvider key={`${org}/${scope}`} org={org} scopeSlug={scope} section={section}>
       {() => (
         <Suspense fallback={null}>
           <HxApp />

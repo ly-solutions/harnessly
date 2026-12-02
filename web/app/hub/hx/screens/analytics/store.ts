@@ -55,7 +55,7 @@ interface Slot<T> {
 export interface Answer<T> {
   /** The last answer that came, for the key asked now or for the one before it. */
   data: T | null;
-  /** The answer is for the key asked now. */
+  /** The current request succeeded, including an explicit null for an unavailable breakdown. */
   fresh: boolean;
   error: unknown;
   reload: () => void;
@@ -93,10 +93,10 @@ export const useAnswer = <T>(key: string | null, ask: () => Promise<T>, forget: 
     setSlot((s) => ({ ...s, key: null, error: null }));
     setAgain((n) => n + 1);
   }, [call]);
-  const mine = slot.key === key;
+  const mine = key !== null && slot.key === key;
   return {
     data: slot.data,
-    fresh: mine && slot.error == null && slot.data !== null,
+    fresh: mine && slot.error == null,
     error: mine ? slot.error : null,
     reload,
   };
