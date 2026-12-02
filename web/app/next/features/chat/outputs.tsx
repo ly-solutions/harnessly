@@ -412,25 +412,27 @@ const OutputCards = ({
     const src = view(path, file);
     if (!src) return null;
     const label = file?.title || path.split('/').at(-1);
-    return kind === 'video' ? (
-      <video
-        key={path}
-        className="hx-result-video"
-        src={src}
-        controls
-        playsInline
-        preload="metadata"
-        aria-label={label}
-      />
-    ) : (
-      <audio
-        key={path}
-        className="hx-result-audio"
-        src={src}
-        controls
-        preload="metadata"
-        aria-label={label}
-      />
+    const download = !file && context.downloadUrl?.(path);
+    return (
+      <div key={path} className="hx-media-result">
+        {kind === 'video' ? (
+          <video
+            className="hx-result-video"
+            src={src}
+            controls
+            playsInline
+            preload="metadata"
+            aria-label={label}
+          />
+        ) : (
+          <audio className="hx-result-audio" src={src} controls preload="metadata" aria-label={label} />
+        )}
+        {download && (
+          <a href={download} download>
+            {label || t('next.delivered.save')}
+          </a>
+        )}
+      </div>
     );
   });
   const shown = [
