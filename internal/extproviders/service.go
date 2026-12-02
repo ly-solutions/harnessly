@@ -388,7 +388,15 @@ func (s *Service) Check(ctx context.Context, id string) (Check, error) {
 			return refuse(ReasonNotFound)
 		}
 		before = body.Providers[i]
-		body.Providers[i].Models, body.Providers[i].ModelsAt = MergeModels(body.Providers[i].Models, got.Models), s.Store.now()
+		if p.Origin != before.Origin || (p.Origin != "" && !sameManagedConnection(p, before)) {
+			after = before // The probe finished after the connection changed.
+			return nil
+		}
+		models := MergeModels(before.Models, got.Models)
+		if before.Origin != "" && len(before.ManagedModels) > 0 {
+			models = offeredModels(before.ManagedModels, got.Models)
+		}
+		body.Providers[i].Models, body.Providers[i].ModelsAt = models, s.Store.now()
 		after = body.Providers[i]
 		return nil
 	})

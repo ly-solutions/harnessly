@@ -206,10 +206,27 @@ func (m ManagedSource) provider(origin, name string) Provider {
 	return p
 }
 
-// sameManaged says whether the registry already keeps the source as it is.
-func sameManaged(have, want Provider) bool {
+// Only capabilities learned from the same connection can describe the models of the new declaration.
+func sameManagedConnection(have, want Provider) bool {
 	return have.Origin == want.Origin && have.BaseURL == want.BaseURL && have.API == want.API && have.Preset == want.Preset &&
-		have.KeyRef == want.KeyRef && slices.Equal(have.Env, want.Env) && (len(want.Models) == 0 || slices.EqualFunc(have.Models, want.Models, Model.Equal))
+		have.KeyRef == want.KeyRef && slices.Equal(have.Env, want.Env)
+}
+
+// offeredModels keeps the declaration's IDs and order, enriching only the models the provider described.
+func offeredModels(ids []string, catalog []Model) []Model {
+	byID := make(map[string]Model, len(catalog))
+	for _, model := range catalog {
+		byID[model.ID] = model
+	}
+	out := make([]Model, 0, len(ids))
+	for _, id := range ids {
+		model, ok := byID[id]
+		if !ok {
+			model = Model{ID: id}
+		}
+		out = append(out, model)
+	}
+	return out
 }
 
 // OriginOf is the site of a provider's address as the safe binds a secret to it: scheme://host[:port].
@@ -267,6 +284,7 @@ func (s *Service) ApplyManaged(origin, name string, src ManagedSource) (bool, []
 		return false, nil, err
 	}
 	want, waiting := s.withoutWaiting(src.provider(origin, name))
+	want.ManagedModels = src.Models
 	var before *Provider
 	var after Provider
 	changed := false
@@ -284,15 +302,23 @@ func (s *Service) ApplyManaged(origin, name string, src ManagedSource) (bool, []
 			i = len(body.Providers) - 1
 		} else {
 			have := body.Providers[i]
-			if sameManaged(have, want) && have.Name == want.Name {
-				return nil
+			if sameManagedConnection(have, want) {
+				sameList := slices.Equal(have.ManagedModels, want.ManagedModels)
+				switch {
+				case len(want.ManagedModels) > 0:
+					want.Models = offeredModels(want.ManagedModels, have.Models)
+				case sameList:
+					want.Models = have.Models
+				}
+				if sameList {
+					want.ModelsAt = have.ModelsAt
+					if have.Name == want.Name && slices.EqualFunc(have.Models, want.Models, Model.Equal) {
+						return nil
+					}
+				}
 			}
 			before = &have
 			want.CreatedAt, want.UpdatedAt, want.Default = have.CreatedAt, now, have.Default
-			// The models the machine took from the provider stay while the server is the same and the item lists none.
-			if len(want.Models) == 0 && sameServer(have.BaseURL, want.BaseURL) && have.API == want.API {
-				want.Models, want.ModelsAt = have.Models, have.ModelsAt
-			}
 			body.Providers[i] = want
 		}
 		settleDefaults(body.Providers)

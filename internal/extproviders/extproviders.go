@@ -166,6 +166,8 @@ type Provider struct {
 	// KeyRef names the secret of the safe that holds the key; "" for a provider that takes none (a local server).
 	KeyRef string  `json:"keyRef,omitempty"`
 	Models []Model `json:"models"`
+	// ManagedModels are the IDs explicitly offered by the environment item. Empty lets the provider supply the list.
+	ManagedModels []string `json:"managedModels,omitempty"`
 	// ModelsAt is when the models were last taken from the provider (ms); 0 when they never were.
 	ModelsAt int64 `json:"modelsAt,omitempty"`
 	// Env are the variables the provider adds to the launch of an agent on it (launchenv.go).

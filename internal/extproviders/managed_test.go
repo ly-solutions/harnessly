@@ -1,8 +1,11 @@
 package extproviders
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -138,6 +141,59 @@ func TestAProviderOfTheEnvironmentIsKeptBesideThePersonsOwn(t *testing.T) {
 	if _, err := svc.Get(own.ID); err != nil || sec["provider-"+own.ID+"-key"] != "own-key" {
 		t.Fatalf("the person's own account: %v %v", err, sec)
 	}
+}
+
+func TestManagedModelOffersSurviveRefreshAndReapply(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"data":[{"id":"one","display_name":"One","capabilities":{"effort":{"supported":true,"high":{"supported":true}}}},{"id":"two"},{"id":"extra"}]}`))
+	}))
+	t.Cleanup(srv.Close)
+	svc, _ := newService(t)
+	source := ManagedSource{API: APIAnthropic, BaseURL: srv.URL, Models: []string{"two", "one", "offline"}}
+	const item = "example"
+	id := managedID(item)
+	apply := func(wantChange bool) {
+		t.Helper()
+		changed, _, err := svc.ApplyManaged(item, "Example", source)
+		if err != nil || changed != wantChange {
+			t.Fatalf("apply = %t, %v; want changed=%t", changed, err, wantChange)
+		}
+	}
+	one := Model{ID: "one", Label: "One", Efforts: []string{"high"}, EffortKnown: true}
+	two := Model{ID: "two"}
+	offline := Model{ID: "offline"}
+	refresh := func(want ...Model) {
+		t.Helper()
+		res, err := svc.Models(t.Context(), id, true)
+		if err != nil || res.Check == nil || !res.Check.OK || !slices.EqualFunc(res.Models, want, Model.Equal) {
+			t.Fatalf("refresh = %+v, %v; want %+v", res, err, want)
+		}
+	}
+	apply(true)
+	refresh(two, one, offline)
+	apply(false)
+	// An older registry lacked the declaration; the next apply recovers its order without discarding learned capabilities.
+	if err := svc.Store.change(func(body *fileBody) error { body.Providers[0].ManagedModels = nil; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	apply(true)
+	if p, err := svc.Get(id); err != nil || !slices.EqualFunc(p.Models, []Model{two, one, offline}, Model.Equal) {
+		t.Fatalf("restored = %+v, %v", p.Models, err)
+	}
+	source.Models = []string{"one"}
+	apply(true)
+	refresh(one)
+	apply(false)
+	// A different path on the same host can be a different model gateway.
+	source.BaseURL += "/elsewhere"
+	apply(true)
+	if p, err := svc.Get(id); err != nil || !slices.EqualFunc(p.Models, []Model{{ID: "one"}}, Model.Equal) {
+		t.Fatalf("new route = %+v, %v", p.Models, err)
+	}
+	source.Models = nil
+	apply(true)
+	refresh(one, two, Model{ID: "extra"})
+	apply(false)
 }
 
 func TestAnAgentDeclaresAccountsByTheNamesOfSecrets(t *testing.T) {
