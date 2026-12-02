@@ -317,7 +317,7 @@ func TestMCPPageAddsAnotherAccountOnlyWhenEnabled(t *testing.T) {
 	first := signInRig(t, rig, up)
 	const path = "/api/platform/mcp"
 	body := fmt.Sprintf(`{"anotherAccountOf":%q,"name":"Work"}`, first)
-	t.Setenv("RUNTIME_WEB_FEATURES", "")
+	t.Setenv("RUNTIME_WEB_FEATURES", "-unified-connections")
 	if w := rig.call("POST", path, body, mcpPage); w.Code != http.StatusNotFound {
 		t.Fatalf("flag off: %d %s", w.Code, w.Body)
 	}

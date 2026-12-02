@@ -589,7 +589,7 @@ func TestConnectionsRouteIsThePagesAndAsksBeforeItChanges(t *testing.T) {
 
 func testConnectionsRoute(t *testing.T, exact bool) {
 	t.Helper()
-	feature := ""
+	feature := "-unified-connections"
 	if exact {
 		feature = "unified-connections"
 	}

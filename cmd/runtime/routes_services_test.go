@@ -71,7 +71,8 @@ func TestServiceRoutesThroughTheGate(t *testing.T) {
 		{"GET", "/agents/api/platform/organizer/", "", asPerson, 200, `{"organizer":{"version":1,"revision":0,"updatedAt":"1970-01-01T00:00:00.000Z","projects":[],"assignments":{},"pins":[]}}`},
 		{"PATCH", "/api/platform/organizer", `{"ops":[{"op":"pin","ref":"agent:tab-1"}]}`, append([]string{"Content-Type", "application/json"}, asPerson...), 200, ""},
 		{"PATCH", "/api/platform/organizer", `{"ops":`, append([]string{"Content-Type", "application/json"}, asPerson...), 400, "Invalid JSON"},
-		{"GET", "/api/platform/task?key=NOPE-1", "", asPerson, 400, `{"error":"Unsupported key"}`},
+		// A well-formed key no connected tracker owns: with unified connections (the default) it is not found.
+		{"GET", "/api/platform/task?key=NOPE-1", "", asPerson, 404, `{"error":"not-found"}`},
 		{"GET", "/api/platform/task?key=APP-1", "", asPerson, 503, `{"error":"no-token"}`},
 		{"POST", "/api/platform/link-meta/projects", "", asPerson, 200, `{"keys":[]}`},
 		{"GET", "/api/platform/link-meta?url=https%3A%2F%2Fexample.com%2F", "", asPerson, 400, `{"error":"Unsupported url"}`},

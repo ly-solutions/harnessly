@@ -88,16 +88,19 @@ func optional(v string) *string {
 
 // pageFeatures are the optional parts of the page (RUNTIME_WEB_FEATURES, comma separated): chats (an OpenWebUI next to
 // the runtime), efficiency (the team report), vault (the password safe), design (the design library tab of the old
-// panel), languages (more interface languages), and unified-connections (the new settings screen). Unknown names
-// are ignored, including next-ui (the new interface is now the only interface).
+// panel), languages (more interface languages), and unified-connections (the connections screen with accounts apart
+// from the catalog and strict account choice; on unless the list names it with a minus, "-unified-connections").
+// Unknown names are ignored, including next-ui (the new interface is now the only interface).
 func pageFeatures(list string) map[string]bool {
 	out := map[string]bool{
 		"chats": false, "efficiency": false, "vault": false, "design": false, "languages": false,
-		"unified-connections": false,
+		"unified-connections": true,
 	}
 	for _, name := range splitList(list) {
+		on := !strings.HasPrefix(name, "-")
+		name = strings.TrimPrefix(name, "-")
 		if _, known := out[name]; known {
-			out[name] = true
+			out[name] = on
 		}
 	}
 	return out

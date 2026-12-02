@@ -94,7 +94,7 @@ const DEFAULTS: IAppConfig = {
     vault: false,
     design: false,
     languages: false,
-    'unified-connections': false,
+    'unified-connections': true,
   },
   locale: 'en',
   copy: {},
