@@ -457,7 +457,7 @@ const Body = ({ frame }: { frame: AnalyticsFrame }) => {
                       {nowLabel} против {prevLabel} · {d.scopeLabel}
                     </div>
                   </div>
-                  {channels.data && <Channels channels={channels.data} />}
+                  {channels.fresh && channels.data && <Channels channels={channels.data} />}
                 </div>
                 {pulse && <Pulse pulse={pulse} onSaved={setPulseSaved} />}
               </div>
