@@ -1702,18 +1702,24 @@ func (c *conv) openDialog(look typist.Screen, now time.Time) {
 	p := wire.Permission{ID: c.screenGateID(), ConversationID: c.rec.ID, Kind: wire.PermDialog, AskedAt: ms(now), PlanMD: &request,
 		Options: permissionOptions(look.Options, false), State: wire.GateState{K: wire.GateStateOpen}}
 	c.placeScreenGate(&p)
+	in := agentstate.Input{K: agentstate.PermissionPrompt, GateID: p.ID,
+		Alive: c.probe.Foreground && (look.CredentialPromptID != "" || look.Request == startupTerminalRequest)}
+	if in.Alive && c.fd.OpenTurn() == "" {
+		c.startupMenus = true
+	}
 	if g := c.dialogCardOf(p); g != nil && g.credentialPromptID == look.CredentialPromptID {
 		// The card of this very dialog was closed when the agent seemed to move on, and the dialog stands: it opens
 		// again, one dialog is one card.
 		c.setGateState(g, wire.GateState{K: wire.GateStateOpen}, now)
 		g.p.Options = p.Options
-		c.input(agentstate.Input{K: agentstate.PermissionPrompt, GateID: g.id()}, now)
+		in.GateID = g.id()
+		c.input(in, now)
 		c.gateOnScreen(g, look, now)
 		return
 	}
 	g := &gate{p: &p, credentialPromptID: look.CredentialPromptID}
 	if c.addGate(g) {
-		c.input(agentstate.Input{K: agentstate.PermissionPrompt, GateID: p.ID}, now)
+		c.input(in, now)
 		c.gateOnScreen(g, look, now)
 	}
 }

@@ -46,6 +46,7 @@ var cells = []struct {
 	{"prompt-submit", Input{K: PromptSubmit}, "working+prompt-submitted · working+prompt-submitted · working+prompt-submitted,gate-closed · working+prompt-submitted,gate-closed · working+prompt-submitted · working+prompt-submitted · - · - · - · working+prompt-submitted"},
 	// Ready and idle too: a background agent asks after the turn ended.
 	{"permission-prompt", Input{K: PermissionPrompt, GateID: "p:tab-1:7"}, "- · waiting-permission+permission-requested · - · - · waiting-permission+permission-requested · waiting-permission+permission-requested · - · - · - · waiting-permission+permission-requested"},
+	{"foreground startup dialog", Input{K: PermissionPrompt, GateID: "p:startup", Alive: true}, "waiting-permission+permission-requested · waiting-permission+permission-requested · - · - · waiting-permission+permission-requested · waiting-permission+permission-requested · waiting-permission+permission-requested · waiting-permission+permission-requested · - · waiting-permission+permission-requested"},
 	{"pre-compact", Input{K: PreCompact}, "- · working+compaction-started · - · - · working+compaction-started · working+compaction-started · - · - · - · working+compaction-started"},
 	{"post-compact", Input{K: PostCompact}, "- · working+compaction-finished · - · - · - · - · - · - · - · -"},
 	{"stop", Input{K: Stop}, "- · ready+turn-finished,wake-queue,notify · ready+gate-closed,turn-finished,wake-queue,notify · ready+gate-closed,turn-finished,wake-queue,notify · - · - · - · - · - · -"},

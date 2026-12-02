@@ -110,3 +110,23 @@ func TestStartupGateKeepsTheCarriedFirstMessage(t *testing.T) {
 		t.Fatalf("first message after launch: %s", m.State.K)
 	}
 }
+
+func TestLateLaunchDialogRecoversAFailedStart(t *testing.T) {
+	r := newRig(t)
+	r.id = r.made(r.do(wire.ConversationCreateCmd{OpID: "start", Cwd: "/w", Provider: wire.ProviderClaude}))
+	if err := r.rt.Attach(r.id, "s1", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	r.pane.screen = "Starting..."
+	for range 11 {
+		r.tick(time.Minute)
+	}
+	if r.state().K != wire.StateLaunchFailed {
+		t.Fatal("launch did not reach its deadline")
+	}
+	r.pane.screen = startupKeyScreen
+	for range 15 {
+		r.tick(time.Second)
+	}
+	r.waitsOnOneCard(t)
+}

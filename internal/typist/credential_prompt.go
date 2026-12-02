@@ -8,6 +8,7 @@ import (
 
 const claudeKeyHeading = "Detected a custom API key in your environment"
 const claudeKeyQuestion = "Do you want to use this API key?"
+const claudeKeyRequest = claudeKeyHeading + "\n" + claudeKeyQuestion
 
 // Claude's startup choice is unnumbered on current versions. Match the active question and
 // both visible rows independently of the tool-permission parser. The key hint stays local.
@@ -31,7 +32,7 @@ func (s *Screen) readCredentialPrompt() {
 	if start < 0 && (len(rows) != 2 || !strings.Contains(rows[0], "Yes") || !strings.Contains(rows[1], "No")) {
 		return
 	}
-	s.Menu, s.Request, s.InputLine, s.Options = MenuOther, claudeKeyQuestion, false, nil
+	s.Menu, s.Request, s.InputLine, s.Options = MenuOther, claudeKeyRequest, false, nil
 	identity := claudeKeyQuestion
 	if start >= 0 {
 		identity = s.Plain[start:question]

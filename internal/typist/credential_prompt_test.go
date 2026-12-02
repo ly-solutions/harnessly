@@ -21,8 +21,8 @@ const keyMenu = `
 
 func TestClaudeCredentialPrompt(t *testing.T) {
 	s := Read(keyMenu, wire.ProviderClaude)
-	want := PickWant{N: 1, Label: "Yes", Dialog: true, Request: claudeKeyQuestion, CredentialPromptID: s.CredentialPromptID}
-	if s.Menu != MenuOther || s.Request != claudeKeyQuestion || len(s.Options) != 2 || s.CredentialPromptID == "" || Shows(s, want) != nil {
+	want := PickWant{N: 1, Label: "Yes", Dialog: true, Request: claudeKeyRequest, CredentialPromptID: s.CredentialPromptID}
+	if s.Menu != MenuOther || s.Request != claudeKeyRequest || len(s.Options) != 2 || s.CredentialPromptID == "" || Shows(s, want) != nil {
 		t.Fatalf("known question not actionable: menu=%s options=%d", s.Menu, len(s.Options))
 	}
 	changed := Read(strings.ReplaceAll(keyMenu, "private-fixture-marker", "different"), wire.ProviderClaude)
@@ -30,7 +30,7 @@ func TestClaudeCredentialPrompt(t *testing.T) {
 		t.Fatal("choice matched a different credential prompt")
 	}
 	cut := Read(strings.ReplaceAll(keyMenu, "No (recommended)", "No (account details)"), wire.ProviderClaude)
-	if cut.Request != claudeKeyQuestion || len(cut.Options) != 0 {
+	if cut.Request != claudeKeyRequest || len(cut.Options) != 0 {
 		t.Fatal("unrecognized options must be terminal-only")
 	}
 	stale := Read(keyMenu+"\n Bash command\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n", wire.ProviderClaude)
@@ -41,7 +41,7 @@ func TestClaudeCredentialPrompt(t *testing.T) {
 
 func TestCredentialChoiceConfirmsOnlyTheFocusedRow(t *testing.T) {
 	s := Read(keyMenu, wire.ProviderClaude)
-	want := PickWant{N: 1, Label: "Yes", Dialog: true, Request: claudeKeyQuestion, CredentialPromptID: s.CredentialPromptID}
+	want := PickWant{N: 1, Label: "Yes", Dialog: true, Request: claudeKeyRequest, CredentialPromptID: s.CredentialPromptID}
 	for _, test := range []struct {
 		name, afterMove, keys string
 		ok                    bool

@@ -68,7 +68,7 @@ type Input struct {
 	Resumable   bool                 // shell: the agent has a session to resume
 	GoneReason  wire.GoneReason      // gone
 	PauseQueue  bool                 // interrupted
-	Alive       bool                 // tick: the agent CLI, not a shell, is in the pane's foreground
+	Alive       bool                 // launch tick or startup dialog: the agent CLI is in the pane's foreground
 }
 
 // EffectKind names what the actor must do after a transition.
@@ -138,6 +138,7 @@ const LaunchAliveFor wire.Ms = 10 * 60_000
 func launchOver(st wire.AgentState, in Input) bool {
 	return pastDeadline(st, in) && (!in.Alive || in.At >= st.Since+LaunchAliveFor)
 }
+func alive(_ wire.AgentState, in Input) bool      { return in.Alive }
 func turnEnded(_ wire.AgentState, in Input) bool  { return in.TurnEnded }
 func turnOpen(_ wire.AgentState, in Input) bool   { return !in.TurnEnded }
 func pauses(_ wire.AgentState, in Input) bool     { return in.PauseQueue }
@@ -183,7 +184,11 @@ var Rules = []Rule{
 	{In: QuestionAsked, From: kinds(wire.StateWorking, wire.StateUnknown), To: wire.StateWaitingQuestion,
 		Effects: []EffectKind{AskQuestion}},
 	// A background agent asks after the chat's turn ended: the chat waits for the answer all the same.
-	{In: PermissionPrompt, From: kinds(wire.StateStarting, wire.StateWorking, wire.StateUnknown, wire.StateIdle, wire.StateReady),
+	{In: PermissionPrompt, From: kinds(wire.StateWorking, wire.StateUnknown, wire.StateIdle, wire.StateReady),
+		To: wire.StateWaitingPermission, Effects: []EffectKind{RequestPermission}},
+	// A foreground launch dialog proves that even a timed-out launch is there and waiting. A late
+	// permission hook alone cannot reopen a stopped agent or interrupt a new launch.
+	{In: PermissionPrompt, From: kinds(wire.StateStarting, wire.StateStopped, wire.StateLaunchFailed), Guard: alive,
 		To: wire.StateWaitingPermission, Effects: []EffectKind{RequestPermission}},
 	// The spec has plan from working; a probe after a restart finds the plan menu of an unknown agent too.
 	{In: PlanProposed, From: kinds(wire.StateWorking, wire.StateUnknown), To: wire.StateWaitingPermission,
