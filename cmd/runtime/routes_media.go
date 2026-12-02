@@ -16,6 +16,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/gate"
 	"github.com/ly-solutions/harnessly/internal/mcpconn"
 	"github.com/ly-solutions/harnessly/internal/mediagen"
+	"github.com/ly-solutions/harnessly/internal/voice/realtime"
 )
 
 // Video and pictures made by a media provider (internal/mediagen, Higgsfield): the jobs an agent's generate_video, a Sinopia
@@ -38,6 +39,7 @@ func mediaDir(d deps) string { return filepath.Join(d.DataDir, "media") }
 func mediaJobs(d deps) *mediagen.Service {
 	mediaJobsOnce.Do(func() {
 		mediaJobsSvc = &mediagen.Service{
+			Realtime: realtime.QwenAudioTurn,
 			Dir:      mediaDir(d),
 			Registry: extProvidersFor(d),
 			Secrets:  extSecrets{store: safeFor(d).store},
