@@ -137,6 +137,7 @@ import '@/next/styles/folder-suggest.css';
 import '@/next/styles/column.css';
 import '@/next/styles/whats-new.css';
 import '@/next/styles/learn.css';
+import '@/next/styles/assistant.css';
 import '@/next/styles/routines.css';
 import '@/next/styles/tour.css';
 import '@/next/styles/motion.css';

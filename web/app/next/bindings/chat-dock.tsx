@@ -332,7 +332,9 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
 
   const { notice: voiceNotice, insert, ...voice } = useVoice(machine, '', onChange, read, conv);
   const takes = useTakesMenu(insert);
-  const window = useContextWindow(machine, conv, working);
+  const provider = record?.provider ?? null;
+  const antigravity = provider === 'antigravity';
+  const window = useContextWindow(machine, conv, working, antigravity);
   // The usage meter of whoever the chat spends: the agent's own account, or the vendor's profile it runs on.
   const limits = useAgentLimits(
     machine,
@@ -344,15 +346,14 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
   const idle = chatState?.k === 'idle' || chatState?.k === 'ready';
   const compact = useMemo(
     () =>
-      idle
+      idle && !antigravity
         ? () =>
             sendMessage(machine, { conversationId: conv, text: '/compact', attachments: [], mode: 'queue' })
         : undefined,
-    [idle, machine, conv],
+    [idle, antigravity, machine, conv],
   );
 
   // What «/» can do on this screen beyond typing: the goal dialog (Claude's /goal), a new chat, the earlier sessions.
-  const provider = record?.provider ?? null;
   const slashActions = useMemo<ISlashActions>(
     () => ({
       newChat: () => goTo(HOME),
@@ -739,6 +740,7 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
             used: window.usedTokens,
             limit: window.limitTokens,
             compactAt: window.compactAtTokens,
+            showCompaction: !antigravity,
             compacting,
             onCompact: compact,
           }

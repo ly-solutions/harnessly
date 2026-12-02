@@ -59,12 +59,13 @@ func (s *Service) serveEdit(w http.ResponseWriter, r *http.Request, u store.User
 		return false
 	}
 	read := r.Method == http.MethodGet || r.Method == http.MethodHead
-	// A machine that is on answers a read, unless the page asks for the store's copy (from=store): it waited for the
-	// machine and the machine did not answer.
-	if read && s.reg != nil && s.reg.Get(m.ID) != nil && r.URL.Query().Get("from") != "store" {
+	// A machine that is on answers a read, unless the page asks for the store's copy (from=store) or names a foreign
+	// card (the project lives in another space's store, not on the caller's machine).
+	if read && s.reg != nil && s.reg.Get(m.ID) != nil && r.URL.Query().Get("from") != "store" && r.URL.Query().Get("card") == "" {
 		return false
 	}
 	project := r.URL.Query().Get("artifact")
+	card := r.URL.Query().Get("card")
 	var raw []byte
 	if !read {
 		var err error
@@ -75,24 +76,56 @@ func (s *Service) serveEdit(w http.ResponseWriter, r *http.Request, u store.User
 		}
 		var b struct {
 			Artifact string `json:"artifact"`
+			Card     string `json:"card"`
 		}
 		_ = json.Unmarshal(raw, &b)
 		project = b.Artifact
+		if card == "" {
+			card = b.Card
+		}
 		r.Body = io.NopCloser(bytes.NewReader(raw))
 	}
 	if !projectIDRe.MatchString(project) {
 		return false
 	}
 	ctx := r.Context()
-	t, err := s.read(ctx, m)
+	targetMachine := m
+	foreign := false
+	isCommentRoute := strings.HasSuffix(route, "/comments")
+	t, err := s.read(ctx, targetMachine)
 	if err != nil {
 		return false
 	}
 	p, stored, err := t.effective(project)
-	if err != nil || !stored {
+	if err != nil {
 		return false
 	}
-	head, err := s.view.Head(ctx, m.SpaceID, project)
+	if !stored && isCommentRoute && s.foreignOn() {
+		var holder store.Machine
+		var ok bool
+		if card != "" {
+			holder, ok, err = s.foreignHolder(ctx, m, u, project, card)
+		} else {
+			holder, ok, err = s.foreignHolderByProject(ctx, m, u, project)
+		}
+		if err != nil || !ok {
+			return false
+		}
+		targetMachine = holder
+		foreign = true
+		t, err = s.read(ctx, targetMachine)
+		if err != nil {
+			return false
+		}
+		p, stored, err = t.effective(project)
+		if err != nil || !stored {
+			return false
+		}
+	}
+	if !stored {
+		return false
+	}
+	head, err := s.view.Head(ctx, targetMachine.SpaceID, project)
 	if err != nil || head == 0 {
 		return false
 	}
@@ -100,12 +133,16 @@ func (s *Service) serveEdit(w http.ResponseWriter, r *http.Request, u store.User
 	if err != nil {
 		return false
 	}
-	if f.Role == "" {
+	role := f.Role
+	if foreign {
+		role = foreignRole(role)
+	}
+	if role == "" {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Макета больше нет"})
 		return true
 	}
-	if rank(f.Role) < rank(need) {
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": "Нет доступа к проекту", "code": "no_access", "role": f.Role})
+	if rank(role) < rank(need) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "Нет доступа к проекту", "code": "no_access", "role": role})
 		return true
 	}
 	in := r.Clone(ctx)
@@ -116,10 +153,10 @@ func (s *Service) serveEdit(w http.ResponseWriter, r *http.Request, u store.User
 		rec = &answerRecorder{ResponseWriter: w}
 		out = rec
 	}
-	err = s.view.Edit(ctx, out, in, m.SpaceID, project, normEmail(u.Email), route)
+	err = s.view.Edit(ctx, out, in, targetMachine.SpaceID, project, normEmail(u.Email), route)
 	if err == nil && rec != nil {
 		rec.flush()
-		s.ringSiteMentions(t, p, m, project, normEmail(u.Email), rec)
+		s.ringSiteMentions(t, p, targetMachine, project, normEmail(u.Email), rec)
 	}
 	switch {
 	case errors.Is(err, ErrConflict):

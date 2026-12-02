@@ -18,6 +18,8 @@ export interface IContextRingProps {
   /** Where the agent compacts by itself, in tokens, by its settings (Claude's autoCompactWindow, Codex's limit). */
   compactAt?: number;
   compacting: boolean;
+  /** Hide the compaction estimate and action when the agent does not report or expose them. */
+  showCompaction?: boolean;
   /** Compacting is offered while the agent waits; undefined while it works. */
   onCompact?: () => void;
 }
@@ -33,7 +35,14 @@ const toneOf = (pct: number) => {
   return undefined;
 };
 
-const ContextRing = ({ used, limit, compactAt, compacting, onCompact }: IContextRingProps) => {
+const ContextRing = ({
+  used,
+  limit,
+  compactAt,
+  compacting,
+  showCompaction = true,
+  onCompact,
+}: IContextRingProps) => {
   const chipRef = useRef<HTMLSpanElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const pct = Math.min(100, Math.round((used / limit) * 100));
@@ -72,19 +81,21 @@ const ContextRing = ({ used, limit, compactAt, compacting, onCompact }: IContext
         <span className="hx-ctx__title">{t('next.ctx.title')}</span>
         <span className="hx-ctx__pct">{pct}%</span>
         <span className="hx-spacer" />
-        <button
-          type="button"
-          className="hx-ctx__compact hx-tipped"
-          aria-disabled={!onCompact || compacting}
-          aria-label={t('next.ctx.compact')}
-          onClick={() => onCompact && !compacting && onCompact()}
-        >
-          <Icon name="fold-vertical" size="sm" />
-          <span className="hx-tip" data-align="end">
-            {onCompact ? t('next.ctx.compactNow') : t('next.ctx.compactBusy')}
-            <kbd>/compact</kbd>
-          </span>
-        </button>
+        {showCompaction && (
+          <button
+            type="button"
+            className="hx-ctx__compact hx-tipped"
+            aria-disabled={!onCompact || compacting}
+            aria-label={t('next.ctx.compact')}
+            onClick={() => onCompact && !compacting && onCompact()}
+          >
+            <Icon name="fold-vertical" size="sm" />
+            <span className="hx-tip" data-align="end">
+              {onCompact ? t('next.ctx.compactNow') : t('next.ctx.compactBusy')}
+              <kbd>/compact</kbd>
+            </span>
+          </button>
+        )}
       </div>
       <div className="hx-ctx__used">
         {t('next.ctx.used', { used: thousands(used), limit: thousands(limit) })}
@@ -92,7 +103,7 @@ const ContextRing = ({ used, limit, compactAt, compacting, onCompact }: IContext
       <div className="hx-ctx__bar" ref={barRef}>
         <i data-k="msg" />
         <i data-k="free" />
-        <span className="hx-ctx__limit" title={t('next.ctx.limitMark')} />
+        {showCompaction && <span className="hx-ctx__limit" title={t('next.ctx.limitMark')} />}
       </div>
       <div className="hx-ctx__rows">
         {rows.map((row, j) => (
@@ -103,10 +114,12 @@ const ContextRing = ({ used, limit, compactAt, compacting, onCompact }: IContext
           </div>
         ))}
       </div>
-      <div className="hx-ctx__foot" data-state={foot.state}>
-        <Icon name={foot.icon} size="sm" />
-        <span>{foot.text}</span>
-      </div>
+      {showCompaction && (
+        <div className="hx-ctx__foot" data-state={foot.state}>
+          <Icon name={foot.icon} size="sm" />
+          <span>{foot.text}</span>
+        </div>
+      )}
     </CtxCard>
   );
 };

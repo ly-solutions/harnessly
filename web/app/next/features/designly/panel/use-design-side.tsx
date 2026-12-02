@@ -75,6 +75,8 @@ export interface IDesignSideOptions {
   onPagesChanged?: () => void;
   /** A page's own address, for «Открыть в новой вкладке». */
   hrefOf?: (path: string) => string;
+  /** Card key for a project shared from another space. */
+  card?: string;
 }
 
 const peopleOf = (access: IProjectAccess | null): { people: IOverviewPerson[]; mention: IMentionable[] } => {
@@ -164,7 +166,7 @@ export const useDesignSide = (o: IDesignSideOptions) => {
     send.current?.(name, value),
   );
 
-  const comments = useSiteComments(o.machine, o.id, o.chat);
+  const comments = useSiteComments(o.machine, o.id, o.chat, o.card);
   const commentMode: IDesignComments = {
     on: comments.placing,
     toggle: () => comments.setPlacing(!comments.placing),

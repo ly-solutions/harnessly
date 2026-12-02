@@ -17,6 +17,9 @@ export interface IVoiceSettings {
   deviceId: string | null;
   /** `KeyboardEvent.code` of the dictation key: a tap starts dictation, the next ends it. Null: no such key. */
   key: string | null;
+  /** The voice assistant: an agent chat's voice button starts the assistant's talk with that chat in focus.
+   *  Off: the voice talks inside the chat, as before. */
+  voiceAssistant: boolean;
 }
 
 export const DEFAULT_VOICE_SETTINGS: IVoiceSettings = {
@@ -27,6 +30,7 @@ export const DEFAULT_VOICE_SETTINGS: IVoiceSettings = {
   punctuation: true,
   deviceId: null,
   key: null,
+  voiceAssistant: true,
 };
 
 const VOICE_ENGINES: readonly TVoiceEngine[] = ['auto', 'local', 'browser', 'server'];
@@ -43,6 +47,7 @@ export const isValidVoiceSettingsPatch = (value: unknown): value is Partial<IVoi
   if ('punctuation' in v && typeof v.punctuation !== 'boolean') return false;
   if ('deviceId' in v && v.deviceId !== null && typeof v.deviceId !== 'string') return false;
   if ('key' in v && v.key !== null && !isAssignableVoiceKey(v.key)) return false;
+  if ('voiceAssistant' in v && typeof v.voiceAssistant !== 'boolean') return false;
   return true;
 };
 

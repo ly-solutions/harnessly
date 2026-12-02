@@ -3,6 +3,7 @@ package analytics
 import (
 	"cmp"
 	"context"
+	"maps"
 	"net/http"
 	"slices"
 	"time"
@@ -120,17 +121,72 @@ func weekOf(ss []store.AgentSession, now time.Time) (map[string]*Chats, map[stri
 	return chats, mrs
 }
 
-// roles are the roles of people in the tenants of the scope.
+// roles computes a deterministic highest role per person within the requested scope:
+// org admin > tenant owner / tenant admin > team lead > member.
 func roles(ctx context.Context, st store.Store, x *orgScope) (map[string]string, error) {
+	rank := func(r string) int {
+		switch r {
+		case store.RoleAdmin:
+			return 4
+		case store.RoleOwner:
+			return 3
+		case store.RoleLead:
+			return 2
+		case store.RoleMember:
+			return 1
+		default:
+			return 0
+		}
+	}
 	out := map[string]string{}
-	for id := range x.tenants {
+	set := func(userID, role string) {
+		if rank(role) > rank(out[userID]) {
+			out[userID] = role
+		}
+	}
+	inTenant := map[string]map[string]bool{}
+	for _, id := range slices.Sorted(maps.Keys(x.tenants)) {
 		ms, err := st.Members(ctx, id)
 		if err != nil {
 			return nil, err
 		}
 		for _, m := range ms {
-			if _, ok := out[m.UserID]; !ok {
-				out[m.UserID] = m.Role
+			if inTenant[m.UserID] == nil {
+				inTenant[m.UserID] = map[string]bool{}
+			}
+			inTenant[m.UserID][id] = true
+			set(m.UserID, m.Role)
+		}
+	}
+	if gs, err := st.GrantsOn(ctx, store.ScopeOrg, x.org.ID); err != nil {
+		return nil, err
+	} else {
+		for _, g := range gs {
+			if g.Role == store.RoleAdmin {
+				set(g.UserID, store.RoleAdmin)
+			}
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(x.tenants)) {
+		gs, err := st.GrantsOn(ctx, store.ScopeTenant, id)
+		if err != nil {
+			return nil, err
+		}
+		for _, g := range gs {
+			if g.Role == store.RoleAdmin && inTenant[g.UserID][id] {
+				set(g.UserID, store.RoleOwner)
+			}
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(x.teams)) {
+		t := x.teams[id]
+		gs, err := st.GrantsOn(ctx, store.ScopeTeam, id)
+		if err != nil {
+			return nil, err
+		}
+		for _, g := range gs {
+			if g.Role == store.RoleLead && inTenant[g.UserID][t.SpaceID] {
+				set(g.UserID, store.RoleLead)
 			}
 		}
 	}

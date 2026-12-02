@@ -25,22 +25,30 @@ type Tab = 'teams' | 'people' | 'invites' | 'roles';
 const TABS: Tab[] = ['teams', 'people', 'invites', 'roles'];
 
 const ROLES_ROWS = [
-  ['Видит', 'всю организацию', 'свою команду и вложенные', 'себя и свою команду'],
+  ['Видит', 'всю организацию', 'свой тенант и команды', 'свою команду', 'свои экраны и лимиты'],
   [
     'Люди и команды',
-    'создаёт команды, назначает лидов и роли',
-    'приглашает в свою команду, ставит лимиты',
-    'смотрит состав команды',
+    'создаёт команды, назначает роли и лимиты',
+    'приглашает в тенант, назначает лидов, ставит лимиты ниже',
+    'ставит личные лимиты участникам команды',
+    'только свой профиль',
   ],
   [
     'Машины',
     'подтверждает любые, переносит, отключает',
+    'управляет машинами тенанта',
     'подтверждает машины команды',
     'подключает и подтверждает свои',
   ],
-  ['Окружение', 'слой организации', 'слой своей команды', 'своё, поверх команды'],
-  ['Подписки', 'добавляет, раздаёт командам', 'видит подписки команды', 'видит свою'],
-  ['Настройки организации', 'да', 'нет', 'нет'],
+  ['Окружение', 'слой организации', 'слой тенанта', 'слой своей команды', 'своё, поверх команды'],
+  [
+    'Подписки',
+    'добавляет и раздаёт на организацию или тенант',
+    'управляет подписками своего тенанта',
+    'видит подписки команды',
+    'видит свою',
+  ],
+  ['Настройки организации', 'да', 'нет', 'нет', 'нет'],
 ];
 
 const Meter = ({ spent, limit }: { spent: number; limit: number | null }) => {
@@ -68,23 +76,36 @@ const Spent = ({ spent, limit }: { spent: number; limit: number | null }) => (
 const useInvites = (tenants: { id: string; name: string }[], tick: number) => {
   const { api } = useOrg();
   const [list, setList] = useState<(TenantInvite & { tenant: string; tenantId: string })[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const ids = tenants.map((t) => t.id).join(',');
   useEffect(() => {
     let alive = true;
     Promise.all(
       tenants.map((t) =>
         api.tenantInvites(t.id).then(
-          (l) => l.map((i) => ({ ...i, tenant: t.name, tenantId: t.id })),
-          () => [],
+          (l) => ({ ok: true as const, items: l.map((i) => ({ ...i, tenant: t.name, tenantId: t.id })) }),
+          (e: unknown) => ({ ok: false as const, error: orgErrorText(e), tenant: t.name }),
         ),
       ),
-    ).then((all) => alive && setList(all.flat()));
+    ).then((results) => {
+      if (!alive) return;
+      const items = results.flatMap((r) => (r.ok ? r.items : []));
+      const failed = results.filter((r): r is { ok: false; error: string; tenant: string } => !r.ok);
+      setList(items);
+      setLoadError(
+        failed.length === 0
+          ? null
+          : failed.length === 1
+            ? `Не удалось загрузить приглашения (${failed[0]!.tenant}): ${failed[0]!.error}`
+            : `Не удалось загрузить приглашения для ${failed.map((f) => f.tenant).join(', ')}`,
+      );
+    });
     return () => {
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, ids, tick]);
-  return [list, setList] as const;
+  return [list, setList, loadError] as const;
 };
 
 const List = () => {
@@ -117,7 +138,7 @@ const List = () => {
     () => (scope.kind === 'tenant' ? [scope.tenant] : shell.tenants),
     [scope, shell.tenants],
   );
-  const [invites, setInvites] = useInvites(tenants, tick);
+  const [invites, setInvites, inviteLoadError] = useInvites(tenants, tick);
   const onChanged = useCallback(() => {
     refresh();
     setTick((n) => n + 1);
@@ -345,6 +366,7 @@ const List = () => {
   const invitesTable = () => (
     <>
       {inviteError && <Problem text={inviteError} onClose={() => setInviteError(null)} />}
+      {inviteLoadError && <Problem text={inviteLoadError} onClose={() => setTick((n) => n + 1)} />}
       <div className="t-card viz-card dash-tile hd-card flat">
         <table className="tbl">
           <thead>
@@ -360,7 +382,11 @@ const List = () => {
             {(invites ?? []).length === 0 && (
               <tr>
                 <td colSpan={5} className="hd-empty">
-                  {invites ? 'Все приглашённые уже вошли' : 'Загружаем'}
+                  {inviteLoadError
+                    ? 'Список приглашений не загружен'
+                    : invites
+                      ? 'Все приглашённые уже вошли'
+                      : 'Загружаем'}
                 </td>
               </tr>
             )}
@@ -391,6 +417,7 @@ const List = () => {
             <tr>
               <th />
               <th>Админ организации</th>
+              <th>Админ тенанта</th>
               <th>Лид команды</th>
               <th>Участник</th>
             </tr>
@@ -402,13 +429,16 @@ const List = () => {
                 <td>{r[1]}</td>
                 <td>{r[2]}</td>
                 <td>{r[3]}</td>
+                <td>{r[4]}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
       <div className="mut sm" style={{ marginTop: 12 }}>
-        Роль даётся на организацию (админ) или на команду (лид). Лид вложенной команды — не лид родительской.
+        Роль даётся на организацию (админ организации), на тенант (владелец или админ тенанта) или на команду
+        (лид). Администратор хаба управляет установкой целиком и может задавать бюджеты сверху. Бюджет своей
+        области меняет только администратор уровнем выше.
       </div>
     </>
   );

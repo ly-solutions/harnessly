@@ -61,6 +61,22 @@ describe('the answer of the hub', () => {
     expect(ids(false)).not.toContain('extensions');
     expect(ids(true)).toContain('extensions');
   });
+  it('hides tools from members and hides org settings/capabilities from tenant-only admins', () => {
+    expect(hxSectionsOf('member', ['ui.hx.live'])).toContain('efficiency');
+    expect(hxSectionsOf('member', ['ui.hx.live'])).not.toContain('tools');
+    expect(hxSectionsOf('lead', ['ui.hx.live'])).toContain('tools');
+    expect(hxSectionsOf('admin', [], false, 'tenant')).not.toContain('settings');
+    expect(hxSectionsOf('admin', [], false, 'tenant')).not.toContain('capabilities');
+    expect(hxSectionsOf('admin', [], false, 'org')).toContain('settings');
+    expect(hxSectionsOf('admin', [], false, 'org')).toContain('capabilities');
+    expect(hxSectionsOf('admin', [], false, 'instance')).toContain('capabilities');
+    const navIds = (adminScope: 'tenant' | 'org' | 'instance') =>
+      navOf('admin', null, [], 'tenant', false, adminScope).flatMap((g) => g.items.map((i) => i.id));
+    expect(navIds('tenant')).not.toContain('settings');
+    expect(navIds('tenant')).not.toContain('capabilities');
+    expect(navIds('org')).toContain('settings');
+    expect(navIds('org')).toContain('capabilities');
+  });
 });
 
 describe('a view', () => {

@@ -8,8 +8,10 @@ import (
 	"slices"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/hub/authz"
 	"github.com/ly-solutions/harnessly/internal/hub/features"
 	"github.com/ly-solutions/harnessly/internal/hub/httpx"
+	"github.com/ly-solutions/harnessly/internal/hub/orgs"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
 	"github.com/ly-solutions/harnessly/internal/hub/tenant"
 )
@@ -178,35 +180,58 @@ func (s *Service) gate(r *http.Request, t *tenant.Ctx) error {
 	return nil
 }
 
-// scopeOf reads ?scope=me|team (team by default).
-func scopeOf(r *http.Request) (string, error) {
-	switch v := r.URL.Query().Get("scope"); v {
-	case "", "team":
-		return "team", nil
-	case "me":
-		return "me", nil
-	default:
-		return "", httpx.Invalid("scope", "me или team")
-	}
+// OverviewFilter narrows ComputeOverviewForScope to one person, one tenant, or one team inside the organization.
+type OverviewFilter struct {
+	UserID  string
+	SpaceID string
+	TeamID  string
+}
+
+func (f OverviewFilter) isOrgWide() bool {
+	return f.UserID == "" && f.SpaceID == "" && f.TeamID == ""
 }
 
 func (s *Service) overview(w http.ResponseWriter, r *http.Request, t *tenant.Ctx) error {
 	if err := s.gate(r, t); err != nil {
 		return err
 	}
-	scope, err := scopeOf(r)
-	if err != nil {
-		return err
+	rawScope := r.URL.Query().Get("scope")
+	var filter OverviewFilter
+	var outScope string
+	if rawScope == "me" {
+		filter.UserID = t.Person.User.ID
+		outScope = "me"
+	} else {
+		// Legacy "" / "team" asks for the organization overview; explicit org:/tenant:/team: scopes are authorized
+		// against the exact requested subtree so leads and tenant admins cannot read another team or tenant.
+		queryScope := rawScope
+		if queryScope == "" || queryScope == "team" {
+			queryScope = ""
+			outScope = "team"
+		}
+		_, sc, err := orgs.ScopeIn(r.Context(), s.DB.S(), t.Person, t.Org.ID, queryScope, authz.View)
+		if err != nil {
+			return err
+		}
+		if outScope == "" {
+			outScope = sc.Key()
+		}
+		switch sc.Kind {
+		case store.ScopeTenant:
+			filter.SpaceID = sc.ID
+		case store.ScopeTeam:
+			filter.TeamID = sc.ID
+		}
 	}
 	from, to, loc, err := s.period(r, *t.Org)
 	if err != nil {
 		return err
 	}
-	out, err := ComputeOverview(r.Context(), s.DB.S(), t.Org.ID, personOf(scope, t), from, to, loc)
+	out, err := ComputeOverviewForScope(r.Context(), s.DB.S(), t.Org.ID, filter, from, to, loc)
 	if err != nil {
 		return err
 	}
-	out.Scope = scope
+	out.Scope = outScope
 	httpx.WriteJSON(w, http.StatusOK, out)
 	return nil
 }
@@ -227,14 +252,6 @@ func (s *Service) me(w http.ResponseWriter, r *http.Request, t *tenant.Ctx) erro
 	return nil
 }
 
-// personOf is the user whose figures the scope shows: the caller for «me», nobody (the whole organization) for «team».
-func personOf(scope string, t *tenant.Ctx) string {
-	if scope == "me" {
-		return t.Person.User.ID
-	}
-	return ""
-}
-
 func dayKey(ms int64, loc *time.Location) string {
 	return time.UnixMilli(ms).In(loc).Format("2006-01-02")
 }
@@ -252,11 +269,11 @@ type dayAcc struct {
 }
 
 // sessionsOf reads the top-level sessions of the scope that started in [from, to).
-func sessionsOf(ctx context.Context, st store.Store, org, user string, from, to time.Time, liveOnly bool) ([]store.AgentSession, error) {
-	if user != "" {
-		return st.UserSessions(ctx, store.SessionFilter{UserID: user, OrgKey: org, From: from.UnixMilli(), To: to.UnixMilli(), LiveOnly: liveOnly})
+func sessionsOf(ctx context.Context, st store.Store, org string, f OverviewFilter, from, to time.Time, liveOnly bool) ([]store.AgentSession, error) {
+	if f.UserID != "" {
+		return st.UserSessions(ctx, store.SessionFilter{UserID: f.UserID, OrgKey: org, From: from.UnixMilli(), To: to.UnixMilli(), LiveOnly: liveOnly})
 	}
-	return st.ScopeSessions(ctx, store.ScopeFilter{OrgKey: org, From: from.UnixMilli(), To: to.UnixMilli(), LiveOnly: liveOnly})
+	return st.ScopeSessions(ctx, store.ScopeFilter{OrgKey: org, SpaceID: f.SpaceID, TeamID: f.TeamID, From: from.UnixMilli(), To: to.UnixMilli(), LiveOnly: liveOnly})
 }
 
 func metricsMap(raw string) map[string]float64 {
@@ -305,9 +322,14 @@ func share(num, den float64) *float64 {
 	return ptr(num / den)
 }
 
-// ComputeOverview is the overview of [from, to): per day the spend and calls of the rollup, the sessions and their metrics, and
-// the requests merged (the organization's, or the person's sessions' own when user is set).
+// ComputeOverview is the overview of [from, to) for the whole organization or one person (when user is set).
 func ComputeOverview(ctx context.Context, st store.Store, org, user string, from, to time.Time, loc *time.Location) (Overview, error) {
+	return ComputeOverviewForScope(ctx, st, org, OverviewFilter{UserID: user}, from, to, loc)
+}
+
+// ComputeOverviewForScope is the overview of [from, to) filtered to f: per day the spend and calls of the rollup,
+// the sessions and their metrics, and the requests merged.
+func ComputeOverviewForScope(ctx context.Context, st store.Store, org string, f OverviewFilter, from, to time.Time, loc *time.Location) (Overview, error) {
 	rows, err := st.RollupRows(ctx, org, store.HourMs(from.UnixMilli()), to.UnixMilli())
 	if err != nil {
 		return Overview{}, err
@@ -320,7 +342,16 @@ func ComputeOverview(ctx context.Context, st store.Store, org, user string, from
 		order = append(order, k)
 	}
 	for _, r := range rows {
-		if r.Calls == 0 || (user != "" && r.UserID != user) {
+		if r.Calls == 0 {
+			continue
+		}
+		if f.UserID != "" && r.UserID != f.UserID {
+			continue
+		}
+		if f.SpaceID != "" && r.SpaceID != f.SpaceID {
+			continue
+		}
+		if f.TeamID != "" && r.TeamID != f.TeamID {
 			continue
 		}
 		if a := days[dayKey(r.Hour, loc)]; a != nil {
@@ -329,7 +360,7 @@ func ComputeOverview(ctx context.Context, st store.Store, org, user string, from
 			a.costMicros += r.ListCostMicros
 		}
 	}
-	ss, err := sessionsOf(ctx, st, org, user, from, to, false)
+	ss, err := sessionsOf(ctx, st, org, f, from, to, false)
 	if err != nil {
 		return Overview{}, err
 	}
@@ -350,7 +381,7 @@ func ComputeOverview(ctx context.Context, st store.Store, org, user string, from
 		scanned = max(scanned, x.UpdatedAt)
 		channels.add(x, int(met["mrs"]))
 		a.sessions++
-		if user != "" {
+		if !f.isOrgWide() {
 			a.mrs += int(met["mrs"])
 		}
 		if v := met["firstCtx"]; v > 0 {
@@ -368,7 +399,7 @@ func ComputeOverview(ctx context.Context, st store.Store, org, user string, from
 			a.waits += met["waits"]
 		}
 	}
-	if user == "" {
+	if f.isOrgWide() {
 		// The requests the code host reports merged, whoever created them (the same source as the summary).
 		sum, err := Compute(ctx, st, from, to, loc, nil)
 		if err != nil {
@@ -479,7 +510,7 @@ func channelOf(origin string) string {
 
 // ComputeMe is the personal tab: how the person's attention is spent and their newest sessions.
 func ComputeMe(ctx context.Context, st store.Store, org, user, name string, from, to time.Time, loc *time.Location) (Me, error) {
-	ss, err := sessionsOf(ctx, st, org, user, from, to, false)
+	ss, err := sessionsOf(ctx, st, org, OverviewFilter{UserID: user}, from, to, false)
 	if err != nil {
 		return Me{}, err
 	}

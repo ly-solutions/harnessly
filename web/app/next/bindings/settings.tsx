@@ -86,10 +86,11 @@ const SettingsScreen = ({ machine, section, connect, item, name, onOpenDrawer }:
   const hasExtensions = useHasExtensions(machine);
   // The developer mode is a computer's: a phone's list leaves it out.
   const phone = usePhone();
+  const antigravity = view?.machine.agents.find((agent) => agent.provider === 'antigravity');
   const pages = useAgentPages(machine, {
     claude: active === 'claude' || active === 'accounts' || active === 'skills',
     codex: active === 'codex' || active === 'accounts' || active === 'skills',
-    antigravity: active === 'antigravity' || active === 'accounts' || active === 'skills',
+    antigravity: antigravity?.status === 'ready' && active === 'antigravity',
   });
 
   const machineName = view?.machine.name ?? machine;
@@ -132,6 +133,7 @@ const SettingsScreen = ({ machine, section, connect, item, name, onOpenDrawer }:
         <AccountsPage
           machine={machine}
           pages={pages}
+          antigravity={antigravity}
           onOpen={(provider) => goTo({ kind: ROUTE.settings, section: provider })}
         />
         <ChatGptSettings machine={machine} />
@@ -158,6 +160,7 @@ const SettingsScreen = ({ machine, section, connect, item, name, onOpenDrawer }:
         machineName={machineName}
         models={modelsOf(active)}
         pending={pending}
+        antigravity={antigravity}
       />
     );
   else if (active === 'skills') body = <SkillsPage machine={machine} pages={pages} pending={pending} />;
@@ -185,6 +188,7 @@ const SettingsScreen = ({ machine, section, connect, item, name, onOpenDrawer }:
       hidden={[
         ...(hasExtensions ? [] : (['extensions'] as const)),
         ...(phone ? (['developer'] as const) : []),
+        ...(antigravity ? [] : (['antigravity'] as const)),
       ]}
       changed={changedSections}
       onPick={(next) => goTo({ kind: ROUTE.settings, section: next })}

@@ -796,7 +796,9 @@ func (r *Runtime) InputTurnStarted(id string) error {
 		c.inputTurns = true
 		c.quietSince = time.Time{}
 		switch c.rec.State.K {
-		case wire.StateWorking:
+		case wire.StateWorking, wire.StateWaitingPermission, wire.StateWaitingQuestion:
+			// A busy snapshot can be replayed while ACP is waiting for the person, not starting a new turn.
+			return
 		case wire.StateUnknown, wire.StateStopped:
 			c.input(agentstate.Input{K: agentstate.ScreenBusy}, now)
 		default:
@@ -1235,11 +1237,20 @@ func (r *Runtime) EntryOutput(ctx context.Context, id, entryID string) (wire.Out
 // Context is how full the agent's window is: the tokens its last answer was asked with, of its model's window.
 func (r *Runtime) Context(ctx context.Context, id string) (wire.ConvContext, error) {
 	return live(r, ctx, id, func(c *conv, now time.Time) (wire.ConvContext, error) {
+		if c.rec.Provider == wire.ProviderAntigravity {
+			// ACP is authoritative for both numbers, including a reported zero. Without it there is no known window.
+			if r.d.Window != nil {
+				used, limit := r.d.Window(c.rec.Provider, c.rec.AgentSessionID, c.rec.TranscriptPath)
+				if limit > 0 && used >= 0 {
+					return wire.ConvContext{UsedTokens: used, LimitTokens: limit}, nil
+				}
+			}
+			// The context resource is not available yet. Do not send a zero limit: it is not a valid reading.
+			return wire.ConvContext{}, ErrNotFound
+		}
 		used := c.fd.Context()
 		limit := int64(wire.ContextWindow)
 		if m := c.rec.Model; m != nil && strings.HasSuffix(m.ID, "[1m]") {
-			limit = wire.ContextWindowLong
-		} else if c.rec.Provider == wire.ProviderAntigravity && (c.rec.Model == nil || !strings.HasPrefix(strings.ToLower(c.rec.Model.ID), "claude")) {
 			limit = wire.ContextWindowLong
 		}
 		if r.d.Window != nil {
@@ -1248,7 +1259,7 @@ func (r *Runtime) Context(ctx context.Context, id string) (wire.ConvContext, err
 			if reported > 0 {
 				limit = reported
 			}
-			if used == 0 || (c.rec.Provider == wire.ProviderAntigravity && reportedUsed > 0) {
+			if used == 0 {
 				used = reportedUsed
 			}
 		}

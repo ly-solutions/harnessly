@@ -87,3 +87,31 @@ func TestGeneralAccessIsAManagers(t *testing.T) {
 	call(t, s, owner, "PUT", "people/ed@example.com", `{"role":"manage"}`, 200)
 	call(t, s, ed, "PUT", "general", `{"level":"view"}`, 200)
 }
+
+// Rotating the general link permanently revokes the previous URL and mints a fresh one.
+func TestGeneralAccessRotateRevokesOldLink(t *testing.T) {
+	ctx := context.Background()
+	s := newService(t)
+	s.Seal = linkseal.New([]byte("0123456789abcdef0123456789abcdef"))
+	generalURL := func(v map[string]any) string {
+		g, _ := v["general"].(map[string]any)
+		url, _ := g["url"].(string)
+		return url
+	}
+	first := generalURL(call(t, s, owner, "PUT", "general", `{"level":"view"}`, 200))
+	tok1 := strings.TrimPrefix(first, "https://hub.example.com/d/")
+	if _, err := s.Resolve(ctx, tok1); err != nil {
+		t.Fatalf("first link must resolve: %v", err)
+	}
+	rotated := generalURL(call(t, s, owner, "PUT", "general", `{"level":"view","rotate":true}`, 200))
+	if rotated == "" || rotated == first {
+		t.Fatalf("rotate must return a new url: first=%q rotated=%q", first, rotated)
+	}
+	if _, err := s.Resolve(ctx, tok1); err == nil {
+		t.Fatal("old link still resolves after rotation")
+	}
+	tok2 := strings.TrimPrefix(rotated, "https://hub.example.com/d/")
+	if _, err := s.Resolve(ctx, tok2); err != nil {
+		t.Fatalf("rotated link must resolve: %v", err)
+	}
+}

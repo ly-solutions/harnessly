@@ -127,9 +127,24 @@ export const buildTeamsView = (input: TeamsInput): TeamsView => {
     const own = tenantOfPerson(input, m.userId);
     const ambiguous = scope.kind === 'org' && own === null;
     const pCaps = own ? capsOf(me, { kind: 'tenant', id: own }) : ambiguous ? undefined : tenantCaps;
+    const personAdmin = self ? viewerAdminScope(view, scope) : memberAdminScope(m, view.org.id, tenantId);
+    const orgManage = Boolean(me.instanceAdmin || capsOf(me, { kind: 'org', id: view.org.id })?.manage);
     const limitCaps = isLead || !team ? pCaps : teamCaps;
-    const canLimit = !self && (limitCaps?.setChildLimits ?? false);
-    const limitNeeds: Needs = isLead || !team ? 'tenant_admin' : 'team_lead';
+    const canLimit = self
+      ? false
+      : personAdmin === 'org' || personAdmin === 'instance'
+        ? Boolean(me.instanceAdmin)
+        : personAdmin === 'tenant'
+          ? orgManage
+          : (limitCaps?.setChildLimits ?? false);
+    const limitNeeds: Needs =
+      personAdmin === 'org' || personAdmin === 'instance'
+        ? 'instance_admin'
+        : personAdmin === 'tenant'
+          ? 'org_admin'
+          : isLead || !team
+            ? 'tenant_admin'
+            : 'team_lead';
     const canRole = !self && team !== null && (teamCaps?.grant.includes('lead') ?? false);
     const canTeam = !self && (pCaps?.manage ?? false);
     const openIn = ambiguous
@@ -153,7 +168,7 @@ export const buildTeamsView = (input: TeamsInput): TeamsView => {
     return {
       id: m.userId,
       name: nameOf(m),
-      adminScope: self ? viewerAdminScope(view, scope) : memberAdminScope(m, view.org.id, tenantId),
+      adminScope: personAdmin,
       role: isLead ? 'lead' : 'member',
       teamId: team,
       invited: m.invited,

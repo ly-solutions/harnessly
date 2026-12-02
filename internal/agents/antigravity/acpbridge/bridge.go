@@ -634,8 +634,8 @@ func (b *Bridge) update(params json.RawMessage) {
 		toolCall
 		ConfigOptions []configOption `json:"configOptions"`
 		CurrentModeID string         `json:"currentModeId"`
-		Used          float64        `json:"used"`
-		Size          float64        `json:"size"`
+		Used          *int64         `json:"used"`
+		Size          int64          `json:"size"`
 		Entries       []struct {
 			Content string `json:"content"`
 			Status  string `json:"status"`
@@ -709,14 +709,15 @@ func (b *Bridge) update(params json.RawMessage) {
 		b.mu.Unlock()
 		b.broadcastState()
 	case "usage_update":
-		if u.Size > 0 {
-			b.mu.Lock()
-			b.contextUsed = int64(u.Used)
-			b.contextWindow = int64(u.Size)
-			b.context = strconv.Itoa(int(u.Used*100/u.Size+0.5)) + "%"
-			b.mu.Unlock()
-			b.broadcastState()
+		if u.Used == nil || *u.Used < 0 || u.Size <= 0 {
+			return
 		}
+		b.mu.Lock()
+		b.contextUsed = *u.Used
+		b.contextWindow = u.Size
+		b.context = strconv.Itoa(int(100*float64(*u.Used)/float64(u.Size)+0.5)) + "%"
+		b.mu.Unlock()
+		b.broadcastState()
 	default:
 		return
 	}

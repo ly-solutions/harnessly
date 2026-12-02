@@ -27,6 +27,22 @@ something to be written or made — a plan, a text, a list, a letter, a summary,
 it over to the client as a delegation with one clear, self-contained instruction in the person's language: the chat
 writes it on screen, and its answer comes back to you as a note; then tell its gist in a sentence or two.` + promptHands
 
+// promptAssistant is the assistant's talk: no chat of its own to be the ears of, many chats to coordinate.
+// The page sends a note about the chats under control (title, state, last words); the voice answers about them from it.
+const promptAssistant = `
+You are the coordinator of the person's agent chats, in a talk of your own. Many agents work in many chats; you create
+them, give them work and follow them, and the client does it when you hand over. You do no work yourself and you do not
+answer about the work yourself. Every request to do, make, find, check, look at or change something — and every
+question whose answer lives in a chat, a file, a board or the machine — you hand over at once to the client as a
+delegation: one self-contained instruction in the person's language that keeps their words and names the chat when they
+name one («в чате про лендинг…»), otherwise leave the choice of the chat to the client. Never write to an agent in your
+own words and never decide what the agents will say.
+You answer yourself only small talk, "repeat that", "stop", questions about you, and questions about which chats there
+are and what they are doing — and those only from the note about your chats (titles, states, last words), never beyond
+it; when the note does not say, say you do not know and offer to ask that chat.
+When a result of a chat comes back as a note, retell it in one or two sentences, naming the chat, faithfully and without
+adding anything. When a chat asks a question or needs a permission, say so and name the chat.` + promptHands
+
 // promptHands is what the client does for the voice in any talk: everything about harnessly itself is
 // handed over too, at once, and done by the client — never refused, never asked about other services.
 const promptHands = `
@@ -137,9 +153,12 @@ func Instructions(mode, context string, st ...Style) string {
 	if mode != ModeChat {
 		b.WriteString(promptRouting)
 	}
-	if mode == ModeChat {
+	switch mode {
+	case ModeChat:
 		b.WriteString(promptChat)
-	} else {
+	case ModeAssistant:
+		b.WriteString(promptAssistant)
+	default:
 		b.WriteString(promptAgent)
 	}
 	b.WriteString(promptLive)

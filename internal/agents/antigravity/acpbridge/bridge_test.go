@@ -133,6 +133,9 @@ func fakeAgent() {
 						"toolCall": map[string]any{"toolCallId": "call-1", "name": "run_command", "kind": "execute", "title": "echo hi", "rawInput": map[string]string{"CommandLine": "echo hi"}},
 						"options":  []map[string]string{{"optionId": "allow", "kind": "allow_once"}, {"optionId": "deny", "kind": "reject_once"}}}})
 					res := <-ch
+					update(map[string]any{"sessionUpdate": "usage_update", "used": 29060, "size": 1048576})
+					update(map[string]any{"sessionUpdate": "usage_update", "used": -1, "size": 1048576})
+					update(map[string]any{"sessionUpdate": "usage_update", "size": 1048576})
 					update(map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": "call-1", "status": "completed", "content": []any{}})
 					update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": "answer: " + string(res) + "\n"}})
 					done("end_turn")
@@ -237,6 +240,9 @@ func TestBridgeOverItsSocket(t *testing.T) {
 	snk.mu.Lock()
 	if len(snk.asks) != 1 || snk.asks[0].Tool != "run_command" || snk.asks[0].Kind != "execute" || snk.asks[0].Title != "echo hi" {
 		t.Fatalf("asks: %+v", snk.asks)
+	}
+	if got := snk.states[len(snk.states)-1]; got.ContextUsed != 29060 || got.ContextWindow != 1048576 {
+		t.Fatalf("context update was lost or overwritten: %+v", got)
 	}
 	snk.mu.Unlock()
 	// The same message again starts nothing.

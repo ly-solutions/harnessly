@@ -174,6 +174,8 @@ import { useRelease } from '@/next/bindings/use-release';
 import ReleaseNotice from '@/next/features/update/release-notice';
 import UpdateBanner from '@/next/features/update/update-banner';
 import RolloutBanner from '@/next/features/rollout/rollout-banner';
+import { AssistantVoiceSlot } from '@/next/features/voice-live/voice-layer';
+import AssistantScreen from '@/next/features/assistant/assistant-screen';
 import LearnPage from '@/next/features/learn/learn-page';
 import ChatGptScreen from '@/next/features/chatgpt/chat-screen';
 import { askVoiceStart, markWakeStart, voiceNow } from '@/next/features/voice-live/field';
@@ -1473,6 +1475,10 @@ const Shell = ({ owner }: IShellProps) => {
       }}
       actions={chatActions}
       onOpen={openChat}
+      assistant={{
+        current: route.kind === ROUTE.assistant,
+        onOpen: () => openScreen({ kind: ROUTE.assistant }),
+      }}
       onNewChat={() => {
         newChatProjectStore.set(null);
         newChatMachineStore.set(null);
@@ -1823,6 +1829,7 @@ const Shell = ({ owner }: IShellProps) => {
         route.kind !== ROUTE.apps &&
         route.kind !== ROUTE.help &&
         route.kind !== ROUTE.learn &&
+        route.kind !== ROUTE.assistant &&
         route.kind !== ROUTE.chatgpt &&
         route.kind !== ROUTE.app &&
         route.kind !== ROUTE.review &&
@@ -1989,6 +1996,14 @@ const Shell = ({ owner }: IShellProps) => {
           page={route.page}
           anchor={route.anchor ?? null}
           onOpenDrawer={() => setDrawerOpen(true)}
+        />
+      )}
+      {boot.k !== 'failed' && !noV2 && route.kind === ROUTE.assistant && model.active && (
+        <AssistantScreen
+          key={model.active}
+          machine={model.active}
+          onOpenDrawer={() => setDrawerOpen(true)}
+          voice={<AssistantVoiceSlot machine={model.active} />}
         />
       )}
       {route.kind === ROUTE.learn && <LearnPage onOpenDrawer={() => setDrawerOpen(true)} />}

@@ -559,6 +559,17 @@ func (s *Service) serveGuest(w http.ResponseWriter, r *http.Request) {
 		s.guestFail(w, g, gRevoked)
 		return
 	}
+	// If the caller is signed into the hub and already holds comment/edit/owner rights on this project, let them
+	// comment even when they opened a view-only share link.
+	if g.l.Rights != roleComment && s.who != nil {
+		if u, signedIn := s.who(r); signedIn && u.Email != "" {
+			if p, stored, err := t.effective(g.l.Project); err == nil && stored {
+				if f, err := t.fold(p, normEmail(u.Email)); err == nil && rank(f.Role) >= rank(roleComment) {
+					g.l.Rights = roleComment
+				}
+			}
+		}
+	}
 	if l.Version == "pinned" && l.Rev == "" {
 		s.guestFail(w, g, gInternal)
 		return

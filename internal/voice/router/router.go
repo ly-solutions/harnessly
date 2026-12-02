@@ -37,6 +37,8 @@ const (
 	DoMood      = "mood"       // value → the mascot's mood
 	DoRecall    = "recall"     // query → a second round with the memory and past chats that match (runtime-side)
 	DoStop      = "stop"       // → the call ends
+	DoFocus     = "focus"      // chat → make that chat the current one (the assistant's focus)
+	DoStopChat  = "stop_chat"  // chat → interrupt that chat's agent
 )
 
 // Moods the mascot shows.
@@ -133,7 +135,14 @@ type Request struct {
 	Catalog Catalog `json:"catalog"`
 	// History is the call's last turns, oldest first («person: …», «voice: …»).
 	History []string `json:"history,omitempty"`
+	// Mode is "assistant" in the voice assistant's own talk, where no chat is current and `agent` is never
+	// planned; "" is the voice of a chat. Focus is the chat the assistant has in focus ("" when none).
+	Mode  string `json:"mode,omitempty"`
+	Focus string `json:"focus,omitempty"`
 }
+
+// ModeAssistant is Request.Mode of the voice assistant's talk.
+const ModeAssistant = "assistant"
 
 // Asker is one way to ask a model: the instructions and the prompt in, its words out.
 type Asker func(ctx context.Context, instructions, prompt string) (string, error)
@@ -166,8 +175,9 @@ func (r *Router) Route(ctx context.Context, req Request) (Plan, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	instr := InstructionsFor(req)
 	prompt := Prompt(req, nil)
-	raw, err := r.Ask(ctx, Instructions, prompt)
+	raw, err := r.Ask(ctx, instr, prompt)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -180,7 +190,7 @@ func (r *Router) Route(ctx context.Context, req Request) (Plan, error) {
 		if len(found) == 0 {
 			found = []string{"(nothing found for «" + q + "»)"}
 		}
-		raw, err = r.Ask(ctx, Instructions, Prompt(req, found))
+		raw, err = r.Ask(ctx, instr, Prompt(req, found))
 		if err != nil {
 			return Plan{}, err
 		}
@@ -238,8 +248,11 @@ func Clean(in []Action, req Request) []Action {
 	out := make([]Action, 0, len(in))
 	for _, a := range in {
 		a.Do = strings.TrimSpace(a.Do)
+		if req.Mode == ModeAssistant && a.Do == DoAgent {
+			a = assistantWork(a, req)
+		}
 		switch a.Do {
-		case DoSend, DoOpenChat, DoAnswer, DoPermit:
+		case DoSend, DoOpenChat, DoAnswer, DoPermit, DoFocus, DoStopChat:
 			id, ok := chatID(a.Chat, req.Chats)
 			if !ok {
 				continue
@@ -375,4 +388,14 @@ func contains(list []string, v string) bool {
 		}
 	}
 	return false
+}
+
+// assistantWork turns the work the model planned as `agent` into what the assistant can do: there is no current chat
+// in its talk, so the work goes to the chat in focus, and without one (or one that is not in the list) to a new chat.
+// Done in code, whatever the model wrote: the prompt asks for it, this makes it so.
+func assistantWork(a Action, req Request) Action {
+	if id, ok := chatID(req.Focus, req.Chats); ok {
+		return Action{Do: DoSend, Chat: id, Text: a.Text}
+	}
+	return Action{Do: DoNewChat, Text: a.Text}
 }

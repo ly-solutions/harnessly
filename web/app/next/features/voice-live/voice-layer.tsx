@@ -3,16 +3,33 @@
 // a chat's field only lends it a place (VoiceSlot). While the chat is on screen the voice's elements stand in its field;
 // when it leaves they move to a hidden place of the layer and the talk goes on — the DOM node moves, React keeps the
 // same instance (a portal into a node that never changes), so nothing restarts.
+// The assistant's talk is one more voice of the layer, under ASSISTANT_CONV: its screen lends it a place;
+// with the switch on, an agent chat's field gets a button that starts (or joins) it with that chat in focus.
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import type { IDockExtra } from '@/next/bindings/chat-dock';
 import VoiceLiveAgent from '@/next/bindings/voice-live-agent';
+import VoiceLiveAssistant, { eventLine } from '@/next/bindings/voice-live-assistant';
 import VoiceLiveGpt from '@/next/bindings/voice-live-gpt';
+import { ASSISTANT_CONV, followChat, isAssistantConv, setFocus } from '@/next/features/assistant/api';
+import { appendToTalk } from '@/next/features/assistant/store';
 import { gptIdOf } from '@/next/features/chatgpt/voice-bridge';
+import {
+  askAssistant,
+  dockVoice,
+  type IAssistantAsk,
+  DOCK_VOICE,
+  useAssistantAsk,
+  useAssistantFocusNow,
+} from '@/next/features/voice-live/assistant-call';
+import { useVoiceAssistant } from '@/next/features/voice-live/assistant-setting';
 import { askVoiceStart, useVoiceNow, VOICE_MOVED_EVENT } from '@/next/features/voice-live/field';
 import { dropCutTalk, keepTalk, useCutTalk } from '@/next/features/voice-live/cut-talk';
 import { t } from '@/next/i18n';
 import type { ConvId, MachineId } from '@/next/protocol/v2';
+import { goTo, ROUTE } from '@/next/routes/routes';
+import { conversationsStore } from '@/next/stores/conversations';
+import { RoundButton } from '@/next/ui/button';
 import '@/next/styles/voice-layer.css';
 
 interface IDock {
@@ -90,6 +107,70 @@ export const VoiceSlot = ({
   );
 };
 
+/** The place of the assistant's voice on its screen (the composer's voice slot). */
+export const AssistantVoiceSlot = ({ machine }: { machine: MachineId }) => (
+  <VoiceSlot machine={machine} conv={ASSISTANT_CONV} />
+);
+
+/** An agent chat's voice button while the assistant is on: it starts the assistant's talk, or, while one goes on,
+ *  puts this chat in its focus. The screen stays. The focused chat's field says the assistant listens. */
+const AssistantButton = ({ machine, conv }: { machine: MachineId; conv: ConvId }) => {
+  const now = useVoiceNow();
+  const live = now !== null && isAssistantConv(now.conv ?? '');
+  const focus = useAssistantFocusNow();
+  const focused = live && focus === conv;
+  const holder = useRef<HTMLSpanElement>(null);
+  const [plaqueAt, setPlaqueAt] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    const host = holder.current?.closest<HTMLElement>('.hx-composer');
+    if (!focused || !host?.parentElement) return;
+    const place = document.createElement('div');
+    place.className = 'hx-voice-notes';
+    host.parentElement.insertBefore(place, host);
+    setPlaqueAt(place);
+    return () => {
+      place.remove();
+      setPlaqueAt(null);
+    };
+  }, [focused]);
+  const click = () => {
+    if (!live || now?.machine !== machine) {
+      askAssistant(machine, conv);
+      return;
+    }
+    if (focused) return;
+    const title = conversationsStore.get(conv)?.title || t('next.voice.cards.untitled');
+    void setFocus(machine, conv).catch(() => undefined);
+    void followChat(machine, conv, title).catch(() => undefined);
+    void appendToTalk(machine, [eventLine({ kind: 'focused', chat: conv, title })]);
+  };
+  return (
+    <span ref={holder} className="hx-voice-holder">
+      {plaqueAt &&
+        createPortal(
+          <p className="hx-voice-note">
+            <span className="hx-voice-note__text">{t('next.voice.assistant.plaque')}</span>
+            <button
+              type="button"
+              className="hx-voice-note__act"
+              onClick={() => goTo({ kind: ROUTE.assistant })}
+            >
+              {t('next.voice.assistant.open')}
+            </button>
+          </p>,
+          plaqueAt,
+        )}
+      <RoundButton
+        icon="audio-lines"
+        className="hx-voice-btn"
+        label={t(focused ? 'next.voice.assistant.focused' : 'next.voice.assistant.button')}
+        aria-pressed={focused}
+        onClick={click}
+      />
+    </span>
+  );
+};
+
 /** The chat's field on screen now, if one is: the last place it lent that is shown. */
 const shown = (slot: HTMLElement) => slot.getClientRects().length > 0;
 /** A kept screen (a design behind another tab) keeps its field, hidden: a field on screen comes first. */
@@ -116,6 +197,8 @@ interface IVoiceEntry {
   machine: MachineId;
   conv: ConvId;
   extra: IDockExtra | null;
+  /** The assistant's talk asked for by an agent chat's button. */
+  ask?: IAssistantAsk | null;
 }
 
 /** One chat's voice: a node of its own, moved into the chat's field or into the layer's hidden place. */
@@ -129,6 +212,8 @@ const VoiceHome = ({
   parking: HTMLElement | null;
 }) => {
   const node = useNodeOnce();
+  const assistantOn = useVoiceAssistant(entry.machine);
+  const talkConv = useVoiceNow()?.conv ?? null;
   useLayoutEffect(() => {
     const into = slot ?? parking;
     if (!into || node.parentElement === into) return;
@@ -136,16 +221,24 @@ const VoiceHome = ({
     window.dispatchEvent(new Event(VOICE_MOVED_EVENT));
   }, [slot, parking, node]);
   useEffect(() => () => node.remove(), [node]);
-  // A ChatGPT chat's talk (voice-bridge.ts) has its own voice; an agent chat's goes to its agent.
+  // A ChatGPT chat's talk (voice-bridge.ts) has its own voice; an agent chat's goes to its agent, or, with the
+  // assistant on, to the assistant (a board's chat keeps its quick edits by voice; a talk going on is not cut).
   const gpt = gptIdOf(entry.conv);
-  return createPortal(
-    gpt === null ? (
-      <VoiceLiveAgent machine={entry.machine} conv={entry.conv} extra={entry.extra} />
-    ) : (
-      <VoiceLiveGpt machine={entry.machine} conv={entry.conv} id={gpt} />
-    ),
-    node,
-  );
+  const kind = dockVoice({
+    isAssistant: isAssistantConv(entry.conv),
+    isGpt: gpt !== null,
+    assistantOn,
+    overBoard: Boolean(entry.extra?.voiceEdit),
+    ownTalk: talkConv === entry.conv,
+  });
+  let voice;
+  if (kind === DOCK_VOICE.assistant)
+    voice = <VoiceLiveAssistant machine={entry.machine} ask={entry.ask ?? null} />;
+  else if (kind === DOCK_VOICE.gpt && gpt !== null)
+    voice = <VoiceLiveGpt machine={entry.machine} conv={entry.conv} id={gpt} />;
+  else if (kind === DOCK_VOICE.button) voice = <AssistantButton machine={entry.machine} conv={entry.conv} />;
+  else voice = <VoiceLiveAgent machine={entry.machine} conv={entry.conv} extra={entry.extra} />;
+  return createPortal(voice, node);
 };
 
 const useNodeOnce = (): HTMLElement =>
@@ -159,6 +252,7 @@ const useNodeOnce = (): HTMLElement =>
 const VoiceLayer = () => {
   const list = useDocks();
   const now = useVoiceNow();
+  const ask = useAssistantAsk();
   const [parking, setParking] = useState<HTMLDivElement | null>(null);
   // The talk going on is kept for the page after a reload, which then says it was cut (cut-talk.ts).
   const talk = now?.conv ?? null;
@@ -173,6 +267,12 @@ const VoiceLayer = () => {
   for (const d of list) entries.set(d.conv, { machine: d.machine, conv: d.conv, extra: d.extra });
   if (now?.conv && !entries.has(now.conv))
     entries.set(now.conv, { machine: now.machine, conv: now.conv, extra: null });
+  // The assistant's voice is mounted for the machine an agent chat asked it for, parked until its screen is open.
+  if (ask) {
+    const mine = entries.get(ASSISTANT_CONV);
+    if (!mine || mine.machine === ask.machine)
+      entries.set(ASSISTANT_CONV, { machine: ask.machine, conv: ASSISTANT_CONV, extra: null, ask });
+  }
 
   return (
     <div ref={setParking} className="hx-voice-parking" aria-hidden="true">

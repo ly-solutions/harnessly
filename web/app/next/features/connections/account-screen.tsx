@@ -34,14 +34,19 @@ interface IAccountScreenProps {
 
 const label = (key: string) => t(`next.connections.accounts.${key}`);
 
-const SOURCES: readonly AccountSource[] = ['native', 'connector', 'mcp'];
+const SOURCES: readonly AccountSource[] = ['native', 'connector', 'mcp', 'cli'];
 
-const AccountGlyph = ({ account }: { account: ConnectionAccount }) =>
-  account.source === 'native' ? (
-    <ProductGlyph kind={account.provider} size="md" />
-  ) : (
-    <McpGlyph id={account.provider} name={account.name} size="md" />
-  );
+const AccountGlyph = ({ account }: { account: ConnectionAccount }) => {
+  if (account.source === 'native') return <ProductGlyph kind={account.provider} size="md" />;
+  if (account.source === 'cli') {
+    return (
+      <span className="hx-conn-glyph hx-ca-cli-glyph" data-size="md" aria-hidden="true">
+        <Icon name="terminal" size="sm" />
+      </span>
+    );
+  }
+  return <McpGlyph id={account.provider} name={account.name} size="md" />;
+};
 
 const Status = ({ account }: { account: ConnectionAccount }) => {
   const blocked = account.route === 'no-path' || account.route === 'waiting' || account.route === 'offline';
@@ -82,6 +87,7 @@ const Grants = ({ grants }: { grants: AccountGrants }) => {
   if (grants.kind === 'confirm') return <>{label('grantsConfirm')}</>;
   if (grants.kind === 'env-readonly') return <>{label('grantsEnvReadOnly')}</>;
   if (grants.kind === 'public') return <>{label('grantsPublic')}</>;
+  if (grants.kind === 'cli-session') return <>{label('grantsCli')}</>;
   return <>{label('grantsNote')}</>;
 };
 

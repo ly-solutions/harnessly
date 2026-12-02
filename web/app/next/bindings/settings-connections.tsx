@@ -4,6 +4,15 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { connectionAccounts } from '@/next/features/connections/account-inventory';
 import AccountScreen, { type AccountLoadProblem } from '@/next/features/connections/account-screen';
+import {
+  checkCliConnection,
+  loadCliConnections,
+  loginCliConnection,
+  type ICliAccount,
+  type TCliOutcome,
+} from '@/next/features/connections/cli-api';
+import CliManage from '@/next/features/connections/cli-manage';
+import UnifiedCatalog from '@/next/features/connections/unified-catalog';
 import { SetButton } from '@/next/features/settings/rows';
 import { t } from '@/next/i18n';
 import { draftText, NEW_CHAT, setDraftText } from '@/next/stores/drafts';
@@ -428,6 +437,57 @@ export const ConnectionsPage = (props: IConnectionsPageProps) => (
   />
 );
 
+type TCliLoad = { k: 'loading' } | { k: 'absent' } | { k: 'ready'; accounts: readonly ICliAccount[] };
+
+const cliOutcome = <T,>(res: TCliOutcome<T>): { value: T } | { error: string } => {
+  if (!('ok' in res)) return { error: pageText(res) };
+  if (isConnRefusal(res.value)) return { error: reasonText(res.value.refused) };
+  return { value: res.value };
+};
+
+const useCliSettings = (machine: MachineId, enabled: boolean) => {
+  const [state, setState] = useState<TCliLoad>({ k: enabled ? 'loading' : 'absent' });
+
+  useEffect(() => {
+    if (!enabled) return;
+    let live = true;
+    void loadCliConnections(machine).then((res) => {
+      if (!live) return;
+      if (!('ok' in res) || isConnRefusal(res.value)) {
+        setState((cur) => (cur.k === 'ready' ? cur : { k: 'absent' }));
+        return;
+      }
+      setState({ k: 'ready', accounts: res.value });
+    });
+    return () => {
+      live = false;
+    };
+  }, [machine, enabled]);
+
+  const replace = (acc: ICliAccount) =>
+    setState((cur) =>
+      cur.k === 'ready'
+        ? { k: 'ready', accounts: cur.accounts.map((item) => (item.id === acc.id ? acc : item)) }
+        : cur,
+    );
+
+  const check = async (id: string): Promise<string | null> => {
+    const got = cliOutcome(await checkCliConnection(machine, id));
+    if ('error' in got) return got.error;
+    replace(got.value);
+    return null;
+  };
+
+  const login = async (id: string, input: { host: string; token: string }): Promise<string | null> => {
+    const got = cliOutcome(await loginCliConnection(machine, id, input));
+    if ('error' in got) return got.error;
+    replace(got.value);
+    return null;
+  };
+
+  return { state: enabled ? state : ({ k: 'absent' } as const), check, login };
+};
+
 const ConnectionsSettings = ({
   machine,
   start,
@@ -437,6 +497,7 @@ const ConnectionsSettings = ({
   const root = useListScroll(item);
   const mcp = useMcpSettings(machine, item);
   const connectors = useConnectorSettings(machine);
+  const cli = useCliSettings(machine, unified);
   const [state, setState] = useState<TLoad>({ k: 'loading' });
   const [attempt, setAttempt] = useState(0);
 
@@ -470,13 +531,13 @@ const ConnectionsSettings = ({
     return null;
   };
 
-  const native = (showRows = true, accountId?: string) => (
+  const native = (showRows = true, accountId?: string, initialStart = start) => (
     <ConnectionsSection
       showRows={showRows}
       accountId={accountId}
       connections={state.k === 'ready' ? state.conns : null}
       failed={state.k === 'failed' ? { reason: state.text, onRetry: retry } : null}
-      start={start}
+      start={initialStart}
       onDetect={async (url) => {
         const got = outcome(await detectLink(machine, url));
         return 'error' in got ? { error: got.error } : { detection: got.value };
@@ -511,10 +572,12 @@ const ConnectionsSettings = ({
     );
   }
 
+  const cliAccounts = cli.state.k === 'ready' ? cli.state.accounts : [];
   const accounts = connectionAccounts(
     state.k === 'ready' ? state.conns : [],
     mcp.state.k === 'ready' ? mcp.state.mcp.servers : [],
     connectors.state.k === 'ready' ? connectors.state.list : null,
+    cliAccounts,
   );
   const problems: AccountLoadProblem[] = [];
   if (state.k === 'failed') problems.push({ source: 'native', reason: state.text, retry });
@@ -537,18 +600,31 @@ const ConnectionsSettings = ({
           goTo({ kind: ROUTE.home });
         }}
         catalog={
-          <>
-            <div hidden={item !== null}>
-              {native(false)}
-              {connectors.render('catalog')}
-            </div>
-            {mcp.render(true)}
-          </>
+          item !== null ? (
+            mcp.render(true)
+          ) : (
+            <UnifiedCatalog
+              nativeConns={state.k === 'ready' ? state.conns : []}
+              mcpServers={mcp.state.k === 'ready' ? mcp.state.mcp.servers : []}
+              mcpCatalog={mcp.state.k === 'ready' ? mcp.state.mcp.catalog : []}
+              connectorSpecs={connectors.state.k === 'ready' ? connectors.state.list.catalog : []}
+              connectorConns={connectors.state.k === 'ready' ? connectors.state.list.connections : []}
+              initialUrl={start}
+              onOpenMcp={(id) => goTo({ kind: ROUTE.settings, section: 'connections', item: id })}
+              renderNativeConnect={(url) => native(false, undefined, url)}
+              renderConnectorCatalog={() => connectors.render('catalog')}
+              renderMcpCustom={() => mcp.render(true)}
+            />
+          )
         }
         waiting={connectors.render('waiting')}
         manage={(account) => {
           if (account.source === 'native') return native(true, account.id);
           if (account.source === 'connector') return connectors.render('account', account.id);
+          if (account.source === 'cli') {
+            const found = cliAccounts.find((c) => c.id === account.id);
+            return found ? <CliManage account={found} onCheck={cli.check} onLogin={cli.login} /> : null;
+          }
           return (
             <SetButton
               tone="ghost"

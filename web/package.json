@@ -19,7 +19,7 @@
     "format": "prettier --write .",
     "test": "vitest run",
     "e2e": "playwright test",
-    "e2e:smoke": "playwright test e2e/next.spec.ts -g \"ts (1|2|3|3c|3c3|3c3b|4)[.] \" && playwright test e2e/standalone-hub-free.spec.ts e2e/native-account-selection.spec.ts"
+    "e2e:smoke": "playwright test e2e/next.spec.ts -g \"ts (1|2|3|3c|3c3|3c3b|4)[.] \" && playwright test e2e/standalone-hub-free.spec.ts e2e/native-account-selection.spec.ts e2e/connections-phone.spec.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

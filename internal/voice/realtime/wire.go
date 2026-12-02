@@ -98,6 +98,9 @@ func keySession(model, voice, mode, instructions string) map[string]any {
 	if mode == ModeChat {
 		desc = "Hand over what the person wants written or made (a plan, a text, a list): the chat writes it on screen and its answer comes back."
 	}
+	if mode == ModeAssistant {
+		desc = "Hand a task or a question over to the person's agent chats: the client picks or creates the chat, the agent does the work and its result comes back."
+	}
 	// The digest's reader answers itself: no tool to hand over with.
 	if mode == ModeDigest {
 		return sess

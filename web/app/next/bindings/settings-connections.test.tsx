@@ -12,6 +12,7 @@ const stub = vi.hoisted(() => ({
   loadConnections: vi.fn(),
   loadMcp: vi.fn(),
   loadConnectors: vi.fn(),
+  loadCliConnections: vi.fn(),
   addMcp: vi.fn(),
   connectLink: vi.fn(),
   connectConnector: vi.fn(),
@@ -41,6 +42,10 @@ vi.mock('@/next/features/connectors/api', async (original) => ({
   ...(await original<typeof import('@/next/features/connectors/api')>()),
   loadConnectors: stub.loadConnectors,
   connectConnector: stub.connectConnector,
+}));
+vi.mock('@/next/features/connections/cli-api', async (original) => ({
+  ...(await original<typeof import('@/next/features/connections/cli-api')>()),
+  loadCliConnections: stub.loadCliConnections,
 }));
 vi.mock('@/next/routes/routes', async (original) => ({
   ...(await original<typeof import('@/next/routes/routes')>()),
@@ -128,6 +133,7 @@ beforeEach(() => {
   stub.unified = true;
   stub.loadConnections.mockResolvedValue(ready([jira]));
   stub.loadMcp.mockResolvedValue(ready({ servers: [mcp], catalog: [] }));
+  stub.loadCliConnections.mockResolvedValue(ready([]));
   stub.loadConnectors.mockResolvedValue(
     ready({
       catalog: [
@@ -226,6 +232,7 @@ describe('Settings → Connections', () => {
     await waitFor(() => expect(accountRows('Jira Work')).toHaveLength(2));
     fireEvent.click(screen.getByRole('button', { name: 'Catalog' }));
     expect(screen.queryByRole('searchbox', { name: 'Search connections' })).toBeNull();
+    expect(screen.getByRole('searchbox', { name: 'Search services or paste a link…' })).toBeTruthy();
     const connect = screen.getByRole('button', { name: 'Connect in chat' });
     fireEvent.click(connect);
     fireEvent.click(connect);
@@ -233,5 +240,30 @@ describe('Settings → Connections', () => {
     expect(stub.goTo).toHaveBeenCalledWith({ kind: ROUTE.home });
     for (const write of [stub.addMcp, stub.connectLink, stub.connectConnector])
       expect(write).not.toHaveBeenCalled();
+  });
+
+  it('lists CLI tools with their scopes and sign-in controls in the unified view', async () => {
+    stub.loadCliConnections.mockResolvedValueOnce(
+      ready([
+        {
+          id: 'gh',
+          tool: 'gh',
+          name: 'GitHub CLI',
+          host: 'github.com',
+          identity: 'alice',
+          state: 'ok',
+          scopes: ['repo', 'read:org'],
+          capabilities: ['code', 'issues'],
+          canLogin: true,
+          detail: '',
+        },
+      ]),
+    );
+    render(<ConnectionsPage machine="m" />);
+    await waitFor(() => expect(accountRows('GitHub CLI')).toHaveLength(1));
+    fireEvent.click(accountRows('GitHub CLI')[0]!);
+    expect(screen.getByText('repo')).toBeTruthy();
+    expect(screen.getByText('read:org')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Sign in with token' })).toBeTruthy();
   });
 });

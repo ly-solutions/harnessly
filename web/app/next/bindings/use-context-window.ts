@@ -9,6 +9,7 @@ export const useContextWindow = (
   machine: MachineId | null,
   conv: ConvId,
   working: boolean,
+  reportedZero = false,
 ): ConvContext | null => {
   // The answer keeps the chat it is of: another chat shows nothing until its own comes.
   const [value, setValue] = useState<{ conv: ConvId; window: ConvContext } | null>(null);
@@ -24,5 +25,8 @@ export const useContextWindow = (
       live = false;
     };
   }, [machine, conv, working, restored]);
-  return value?.conv === conv && value.window.usedTokens > 0 ? value.window : null;
+  // Some runtimes estimate a positive window before an answer. Antigravity only sends a measured window.
+  return value?.conv === conv && value.window.limitTokens > 0 && (reportedZero || value.window.usedTokens > 0)
+    ? value.window
+    : null;
 };

@@ -409,3 +409,72 @@ func TestOperatorAccessIsInTheJournal(t *testing.T) {
 		t.Fatalf("team line: %+v %v", team, err)
 	}
 }
+
+// Reading capabilities (e.g. opening the organization card) must never write operator.set_limit or any other
+// mutation-looking audit entry; only an actual Can check that relies on InstanceAdmin records an operator line.
+func TestCapabilitiesDoesNotWriteOperatorAudit(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	inst := Principal{UserID: w.users["inst"], InstanceAdmin: true}
+	for _, sc := range []Scope{
+		{Kind: store.ScopeOrg, ID: w.o},
+		{Kind: store.ScopeTenant, ID: w.t1},
+		{Kind: store.ScopeTeam, ID: w.ta},
+		{Kind: store.ScopeTenant, ID: w.x},
+	} {
+		caps, err := w.a.CapabilitiesAt(ctx, inst, sc)
+		if err != nil {
+			t.Fatalf("CapabilitiesAt(%v): %v", sc, err)
+		}
+		if !caps.SetLimit || !caps.Manage || !caps.Money {
+			t.Fatalf("instance admin caps at %v: %+v", sc, caps)
+		}
+	}
+	for _, f := range []store.AuditFilter{{OrgID: w.o}, {SpaceID: w.x}} {
+		if got, err := w.a.S.Audit(ctx, f); err != nil || len(got) != 0 {
+			t.Fatalf("CapabilitiesAt wrote audit lines %+v (err=%v)", got, err)
+		}
+	}
+}
+
+// An instance administrator who also owns a tenant keeps operator authority for the tenant's budget (and is audited
+// as an operator when actually setting it), while self-limits and last-admin protection remain enforced.
+func TestInstanceAdminWhoOwnsTenant(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	t1 := Scope{Kind: store.ScopeTenant, ID: w.t1}
+	opOwner := Principal{UserID: w.users["tow"], InstanceAdmin: true}
+
+	caps, err := w.a.CapabilitiesAt(ctx, opOwner, t1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !caps.SetLimit || !caps.Money || !caps.Manage {
+		t.Fatalf("operator owner caps at t1: %+v", caps)
+	}
+	if got, err := w.a.S.Audit(ctx, store.AuditFilter{SpaceID: w.t1}); err != nil || len(got) != 0 {
+		t.Fatalf("CapabilitiesAt wrote audit lines: %+v %v", got, err)
+	}
+
+	// Self personal limit is still forbidden and writes no operator line.
+	if _, err := w.a.Can(ctx, opOwner, Check{Action: SetPersonalLimit, Scope: t1, Target: w.users["tow"]}); code(err) != "self_change/org_admin" {
+		t.Fatalf("operator self personal limit: %s", code(err))
+	}
+	if got, err := w.a.S.Audit(ctx, store.AuditFilter{SpaceID: w.t1}); err != nil || len(got) != 0 {
+		t.Fatalf("refused self personal limit wrote audit lines: %+v %v", got, err)
+	}
+
+	// Actually setting the tenant's limit succeeds via operator elevation and writes operator.set_limit.
+	if _, err := w.a.Can(ctx, opOwner, Check{Action: SetLimit, Scope: t1}); err != nil {
+		t.Fatalf("operator owner SetLimit(t1): %v", err)
+	}
+	got, err := w.a.S.Audit(ctx, store.AuditFilter{SpaceID: w.t1})
+	if err != nil || len(got) != 1 || got[0].Action != "operator.set_limit" {
+		t.Fatalf("expected one operator.set_limit audit line, got: %+v %v", got, err)
+	}
+
+	// Setting a personal limit on an org admin also succeeds for an instance administrator.
+	if _, err := w.a.Can(ctx, opOwner, Check{Action: SetPersonalLimit, Scope: t1, Target: w.users["oa"]}); err != nil {
+		t.Fatalf("operator SetPersonalLimit on org admin: %v", err)
+	}
+}

@@ -89,6 +89,9 @@ type Deps struct {
 	// DesignPolicy is the installation's rule for design projects of an organization that names none (HRN-1775,
 	// store.DesignPolicyDefault); empty is the hub's old way: every project in the hub, copies automatic.
 	DesignPolicy store.DesignPolicy
+	// Who identifies the signed-in hub user on a guest link request, when present, so an invited project member
+	// opening a view-only share link keeps their project comment rights.
+	Who func(r *http.Request) (store.User, bool)
 }
 
 type Service struct {
@@ -153,6 +156,7 @@ type Service struct {
 	tokens   map[string]cachedToken
 	budget   *budget
 	trusted  []netip.Prefix
+	who      func(r *http.Request) (store.User, bool)
 }
 
 type dayCount struct {
@@ -167,6 +171,7 @@ func New(d Deps) *Service {
 		serving: map[string]bool{}, prefixes: map[string]string{}, timers: map[string]*time.Timer{},
 		events: map[string]*dayCount{}, tokens: map[string]cachedToken{}, budget: newBudget(), trusted: d.TrustedProxies,
 		teamLevel: roleEdit, closed: d.ClosedUnrecorded, policyDefault: d.DesignPolicy, sheets: newSheetCache(sheetCacheMax),
+		who: d.Who,
 	}
 	if l := strings.ToLower(strings.TrimSpace(d.TeamLevel)); teamLevelOK(l) {
 		s.teamLevel = l

@@ -266,8 +266,16 @@ const Nav = ({ onPick }: { onPick: () => void }) => {
   // An item the person folded or unfolded by hand; otherwise the item of the open screen is unfolded.
   const [folded, setFolded] = useState<Record<string, boolean>>({});
   const groups = useMemo(
-    () => navOf(shell.viewer.role, team?.name ?? null, shell.features ?? [], scope.kind, hasViews),
-    [shell.viewer.role, team?.name, shell.features, scope.kind, hasViews],
+    () =>
+      navOf(
+        shell.viewer.role,
+        team?.name ?? null,
+        shell.features ?? [],
+        scope.kind,
+        hasViews,
+        shell.viewer.adminScope,
+      ),
+    [shell.viewer.role, shell.viewer.adminScope, team?.name, shell.features, scope.kind, hasViews],
   );
   const q = new URLSearchParams(search);
   const openSub = (sec: string, sub: NavSub) => {

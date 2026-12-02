@@ -184,7 +184,10 @@ const Form = ({
   onDone: (saved: Account | null) => void;
   onCancel: () => void;
 }) => {
-  const { api } = useOrg();
+  const { api, shell, scope } = useOrg();
+  const canOrgScope = shell.viewer.adminScope === 'org' || shell.viewer.adminScope === 'instance';
+  const defaultTenant =
+    a.tenantId ?? (canOrgScope ? null : scope.kind === 'tenant' ? scope.tenant.id : (tenants[0]?.id ?? null));
   const plans = PLANS.filter((p) => p.provider === a.provider);
   const [label, setLabel] = useState(a.discovered ? '' : a.label);
   const [plan, setPlan] = useState(a.plan);
@@ -193,7 +196,7 @@ const Form = ({
   const [fee, setFee] = useState(a.feeUsd > 0 ? String(a.feeUsd) : '');
   const sole = a.people.length === 1 ? a.people[0]!.userId : null;
   const [owner, setOwner] = useState<string | null>(a.owner?.userId ?? sole);
-  const [tenant, setTenant] = useState<string | null>(a.tenantId);
+  const [tenant, setTenant] = useState<string | null>(defaultTenant);
   const [history, setHistory] = useState(a.discovered);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -347,13 +350,13 @@ const Form = ({
           </label>
         )}
       </div>
-      {tenants.length > 1 && (
+      {(canOrgScope ? tenants.length > 1 : tenants.length > 0) && (
         <div className="md-sec">
           <div className="md-sec__t">Где доступен</div>
           <Seg
             label="Где доступен"
             items={[
-              { id: null as string | null, label: 'Вся организация' },
+              ...(canOrgScope ? [{ id: null as string | null, label: 'Вся организация' }] : []),
               ...tenants.map((t) => ({ id: t.id as string | null, label: t.name })),
             ]}
             value={tenant}

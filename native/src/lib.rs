@@ -360,8 +360,29 @@ fn recent_servers(app: AppHandle) -> Vec<String> {
 #[tauri::command]
 fn forget_server(app: AppHandle, url: String) -> Vec<String> {
     let shell = app.state::<Shell>();
+    let target_origin = origin_of(&url);
     shell.update_config(|cfg| cfg.recent_remote_urls = config::remove_recent_remote_url(&cfg.recent_remote_urls, &url));
+    let mut cur = shell.current_url.lock().unwrap();
+    if let (Some(c), Some(t)) = (cur.as_deref().and_then(origin_of), target_origin.as_deref()) {
+        if c == t {
+            *cur = None;
+        }
+    }
     shell.config().recent_remote_urls
+}
+
+/// Checks that the calling webview is on the currently connected server's origin (or the local app shell),
+/// so an origin forgotten or switched away from cannot keep invoking bridge commands.
+fn is_trusted_webview(app: &AppHandle, webview: &Webview) -> bool {
+    let Ok(url) = webview.url() else { return false };
+    let caller = url.as_str();
+    if caller == APP_PAGE || caller.starts_with("tauri://localhost/") || caller.starts_with("http://tauri.localhost/") {
+        return true;
+    }
+    let Some(caller_origin) = origin_of(caller) else { return false };
+    let shell = app.state::<Shell>();
+    let cur = shell.current_url.lock().unwrap();
+    cur.as_deref().and_then(origin_of).as_deref() == Some(caller_origin.as_str())
 }
 
 /// Back to local mode: the saved server is dropped and the start page looks for a local runtime again.
@@ -375,12 +396,18 @@ fn use_local(app: AppHandle) {
 // ── window.electronAPI ───────────────────────────────────────────────────────────────────────────────────────────
 
 #[tauri::command]
-fn open_external(app: AppHandle, url: String) {
+fn open_external(app: AppHandle, webview: Webview, url: String) {
+    if !is_trusted_webview(&app, &webview) {
+        return;
+    }
     open_safe_external(&app, &url);
 }
 
 #[tauri::command]
-fn show_notification(app: AppHandle, title: String, body: String) -> bool {
+fn show_notification(app: AppHandle, webview: Webview, title: String, body: String) -> bool {
+    if !is_trusted_webview(&app, &webview) {
+        return false;
+    }
     if app.windows().values().any(|w| w.is_focused().unwrap_or(false)) {
         return false;
     }
@@ -388,7 +415,10 @@ fn show_notification(app: AppHandle, title: String, body: String) -> bool {
 }
 
 #[tauri::command]
-fn open_new_window(app: AppHandle) {
+fn open_new_window(app: AppHandle, webview: Webview) {
+    if !is_trusted_webview(&app, &webview) {
+        return;
+    }
     let current = app.state::<Shell>().current_url.lock().unwrap().clone();
     if let Some(url) = current {
         if let Err(err) = create_window(&app, Some(&url)) {
@@ -399,12 +429,18 @@ fn open_new_window(app: AppHandle) {
 
 /// ⌘W / Ctrl+W belongs to the page: it closes the chats one at a time and asks for this once none is left.
 #[tauri::command]
-fn close_window(webview: Webview) {
+fn close_window(app: AppHandle, webview: Webview) {
+    if !is_trusted_webview(&app, &webview) {
+        return;
+    }
     let _ = webview.window().close();
 }
 
 #[tauri::command]
-fn set_dock_badge(webview: Webview, count: i64) {
+fn set_dock_badge(app: AppHandle, webview: Webview, count: i64) {
+    if !is_trusted_webview(&app, &webview) {
+        return;
+    }
     let _ = webview.window().set_badge_count(if count > 0 { Some(count) } else { None });
 }
 

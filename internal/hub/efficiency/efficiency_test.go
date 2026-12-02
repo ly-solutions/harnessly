@@ -2,6 +2,8 @@ package efficiency
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +13,7 @@ import (
 
 	"github.com/ly-solutions/harnessly/internal/hub/auth"
 	"github.com/ly-solutions/harnessly/internal/hub/features"
+	"github.com/ly-solutions/harnessly/internal/hub/httpx"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
 	"github.com/ly-solutions/harnessly/internal/hub/store/storetest"
 	"github.com/ly-solutions/harnessly/internal/hub/switches"
@@ -451,5 +454,150 @@ func TestArtifactsFirstPublication(t *testing.T) {
 	got, err := st.EffFactsBetween(context.Background(), KindArtifact, 0, now.UnixMilli())
 	if err != nil || len(got) != 1 {
 		t.Fatalf("%v %+v", err, got)
+	}
+}
+
+// Overview channels and rollup totals must stay within the authorized tenant or team scope, and unauthorized
+// callers must not read another team, another tenant, or the whole organization via ?scope=team.
+func TestOverviewScopeIsolation(t *testing.T) {
+	db := storetest.Open(t)
+	st := db.S()
+	ctx := context.Background()
+	now := time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
+	dayMs := time.Date(2026, 11, 9, 10, 0, 0, 0, time.UTC).UnixMilli()
+
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	org := &store.Org{Slug: "acme", Name: "Acme", Timezone: "UTC"}
+	must(st.CreateOrg(ctx, org))
+	mkUser := func(email, name string) store.User {
+		u := &store.User{Email: email, Name: name}
+		must(st.CreateUser(ctx, u))
+		return *u
+	}
+	uOrg := mkUser("oa@example.com", "OA")
+	uT1 := mkUser("t1@example.com", "T1Admin")
+	uLeadA := mkUser("la@example.com", "LeadA")
+	uMemB := mkUser("mb@example.com", "MemB")
+
+	sp1 := &store.Space{Slug: "t1", Name: "T1", CreatedBy: uT1.ID, OrgID: org.ID}
+	must(st.CreateSpace(ctx, sp1))
+	sp2 := &store.Space{Slug: "t2", Name: "T2", CreatedBy: uOrg.ID, OrgID: org.ID}
+	must(st.CreateSpace(ctx, sp2))
+
+	_, err := st.Grant(ctx, store.RoleGrant{UserID: uOrg.ID, ScopeKind: store.ScopeOrg, ScopeID: org.ID, Role: store.RoleAdmin})
+	must(err)
+	must(st.AddMember(ctx, sp1.ID, uLeadA.ID, store.RoleMember))
+	must(st.AddMember(ctx, sp2.ID, uMemB.ID, store.RoleMember))
+
+	tmA := &store.Team{SpaceID: sp1.ID, Slug: "alpha", Name: "Alpha"}
+	must(st.CreateTeam(ctx, tmA))
+	tmB := &store.Team{SpaceID: sp2.ID, Slug: "beta", Name: "Beta"}
+	must(st.CreateTeam(ctx, tmB))
+	must(st.AddTeamMember(ctx, tmA.ID, uLeadA.ID, true, now))
+	_, err = st.Grant(ctx, store.RoleGrant{UserID: uLeadA.ID, ScopeKind: store.ScopeTeam, ScopeID: tmA.ID, Role: store.RoleLead})
+	must(err)
+	must(st.AddTeamMember(ctx, tmB.ID, uMemB.ID, true, now))
+
+	// Seed one session and one usage call in team A (tenant 1) and one in team B (tenant 2).
+	for _, s := range []store.AgentSession{
+		{OrgKey: org.ID, SpaceID: sp1.ID, TeamID: tmA.ID, UserID: uLeadA.ID, Provider: "claude", SessionKey: "sA", Origin: "live", StartedAt: dayMs, UpdatedAt: dayMs, Metrics: `{"mrs":1}`},
+		{OrgKey: org.ID, SpaceID: sp2.ID, TeamID: tmB.ID, UserID: uMemB.ID, Provider: "claude", SessionKey: "sB", Origin: "automation", StartedAt: dayMs, UpdatedAt: dayMs, Metrics: `{"mrs":2}`},
+	} {
+		if _, err := st.PutSession(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cost1, cost2 := int64(1_000_000), int64(2_000_000)
+	for _, c := range []store.UsageCall{
+		{OrgKey: org.ID, Provider: "claude", MsgKey: "mA", SessionKey: "sA", Model: "claude-sonnet-4", Ts: dayMs, Input: 100, ListCostMicros: &cost1},
+		{OrgKey: org.ID, Provider: "claude", MsgKey: "mB", SessionKey: "sB", Model: "claude-sonnet-4", Ts: dayMs, Input: 200, ListCostMicros: &cost2},
+	} {
+		if _, err := st.AddCall(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(st.Rollup(ctx, org.ID, []int64{store.HourMs(dayMs)}))
+
+	from := time.Date(2026, 11, 8, 0, 0, 0, 0, time.UTC)
+	to := from.AddDate(0, 0, 3)
+
+	// Team A sees only its own channel and spend.
+	gotA, err := ComputeOverviewForScope(ctx, st, org.ID, OverviewFilter{TeamID: tmA.ID}, from, to, time.UTC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotA.Totals.Sessions != 1 || len(gotA.Channels) != 1 || gotA.Channels[0].Channel != "tab" || gotA.Totals.CostUSD != 1 {
+		t.Fatalf("team A overview leaked or missed data: %+v", gotA)
+	}
+	// Tenant 2 sees only team B's automation channel and $2 spend.
+	gotT2, err := ComputeOverviewForScope(ctx, st, org.ID, OverviewFilter{SpaceID: sp2.ID}, from, to, time.UTC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotT2.Totals.Sessions != 1 || len(gotT2.Channels) != 1 || gotT2.Channels[0].Channel != "automation" || gotT2.Totals.CostUSD != 2 {
+		t.Fatalf("tenant 2 overview leaked or missed data: %+v", gotT2)
+	}
+	// Whole org sees both channels and $3 spend.
+	gotOrg, err := ComputeOverviewForScope(ctx, st, org.ID, OverviewFilter{}, from, to, time.UTC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotOrg.Totals.Sessions != 2 || len(gotOrg.Channels) != 2 || gotOrg.Totals.CostUSD != 3 {
+		t.Fatalf("org overview: %+v", gotOrg)
+	}
+
+	// Handler authorization: team lead cannot read org ("team") or another tenant/team; tenant admin cannot read org or tenant 2.
+	svc := &Service{
+		DB:       db,
+		Features: features.AllOn{},
+		Switches: switches.Static{SwitchOverview: true},
+		Now:      func() time.Time { return now },
+	}
+	call := func(u store.User, scope string) (int, Overview) {
+		r := httptest.NewRequest("GET", "/api/orgs/"+org.ID+"/efficiency/overview?days=5&scope="+scope, nil)
+		w := httptest.NewRecorder()
+		err := svc.overview(w, r, &tenant.Ctx{Org: org, Person: &auth.Principal{User: u}})
+		if err != nil {
+			var he *httpx.Error
+			if errors.As(err, &he) {
+				return he.Status, Overview{}
+			}
+			t.Fatalf("unexpected err: %v", err)
+		}
+		var out Overview
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		return w.Code, out
+	}
+
+	if code, _ := call(uMemB, "team"); code != 403 {
+		t.Errorf("member ?scope=team: status %d, want 403", code)
+	}
+	if code, out := call(uMemB, "me"); code != 200 || out.Totals.Sessions != 1 {
+		t.Errorf("member ?scope=me: status %d sessions %d", code, out.Totals.Sessions)
+	}
+	if code, _ := call(uLeadA, "team"); code != 403 {
+		t.Errorf("lead ?scope=team (org-wide): status %d, want 403", code)
+	}
+	if code, _ := call(uLeadA, "team:"+tmB.ID); code != 403 {
+		t.Errorf("lead reading other team: status %d, want 403", code)
+	}
+	if code, out := call(uLeadA, "team:"+tmA.ID); code != 200 || out.Totals.Sessions != 1 || out.Totals.CostUSD != 1 {
+		t.Errorf("lead reading own team: status %d out=%+v", code, out)
+	}
+	if code, _ := call(uT1, "tenant:"+sp2.ID); code != 403 {
+		t.Errorf("tenant 1 admin reading tenant 2: status %d, want 403", code)
+	}
+	if code, out := call(uT1, "tenant:"+sp1.ID); code != 200 || out.Totals.Sessions != 1 || out.Totals.CostUSD != 1 {
+		t.Errorf("tenant 1 admin reading own tenant: status %d out=%+v", code, out)
+	}
+	if code, out := call(uOrg, "org:"+org.ID); code != 200 || out.Totals.Sessions != 2 || out.Totals.CostUSD != 3 {
+		t.Errorf("org admin reading org: status %d out=%+v", code, out)
 	}
 }

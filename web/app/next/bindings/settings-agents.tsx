@@ -36,6 +36,7 @@ import AccountsSection, {
 } from '@/next/features/settings/accounts-section';
 import AgentSection from '@/next/features/settings/agent-section';
 import { AgentAccount, AgentFileNote } from '@/next/features/settings/agent-account';
+import { AntigravityAccount } from '@/next/features/settings/antigravity-account';
 import { OWN_ACCOUNT, spendKey } from '@/next/features/limits/card-model';
 import { EnvGroup, RulesGroup } from '@/next/features/settings/rules-groups';
 import {
@@ -59,6 +60,7 @@ import type {
   AgentOptionKey,
   AgentOptionValue,
   AgentSettings,
+  MachineAgent,
   MachineId,
   Provider as WireProvider,
 } from '@/next/protocol/v2';
@@ -104,15 +106,25 @@ interface IAgentPageProps {
   handle: IAgentSettingsHandle;
   models: readonly AgentModel[];
   pending: Pending;
+  antigravity?: MachineAgent;
 }
 
 export const AgentPage = (props: IAgentPageProps) => {
   const { state } = props.handle;
-  if (state.k === 'failed') return <Failed text={state.text} onRetry={props.handle.retry} />;
+  const isAntigravity = props.provider === 'antigravity';
+  const limits = useMachineLimits(isAntigravity ? props.machine : null);
   return (
-    <Swap ready={state.k === 'ready'} skeleton={<Skeleton className="hx-set__sk" />}>
-      {state.k === 'ready' && <AgentLoaded {...props} settings={state.value} />}
-    </Swap>
+    <>
+      {isAntigravity && <AntigravityAccount agent={props.antigravity} limits={limits?.antigravity} />}
+      {(!isAntigravity || props.antigravity?.status === 'ready') &&
+        (state.k === 'failed' ? (
+          <Failed text={state.text} onRetry={props.handle.retry} />
+        ) : (
+          <Swap ready={state.k === 'ready'} skeleton={<Skeleton className="hx-set__sk" />}>
+            {state.k === 'ready' && <AgentLoaded {...props} settings={state.value} />}
+          </Swap>
+        ))}
+    </>
   );
 };
 
@@ -190,12 +202,14 @@ const AgentLoaded = ({
 
   return (
     <>
-      <AgentAccount
-        settings={settings}
-        credentials={credentials}
-        limits={limits?.[provider] ?? null}
-        spend={spend?.get(spendKey(provider, OWN_ACCOUNT)) ?? null}
-      />
+      {provider !== 'antigravity' && (
+        <AgentAccount
+          settings={settings}
+          credentials={credentials}
+          limits={limits?.[provider] ?? null}
+          spend={spend?.get(spendKey(provider, OWN_ACCOUNT)) ?? null}
+        />
+      )}
       {provider !== 'antigravity' && (
         <AgentConnection
           settings={settings}
@@ -225,6 +239,7 @@ const AgentLoaded = ({
 interface IAccountsPageProps {
   machine: MachineId;
   pages: AgentPages;
+  antigravity?: MachineAgent;
   onOpen: (provider: Provider) => void;
 }
 
@@ -255,14 +270,16 @@ const useCodexLoginCards = (machine: MachineId): readonly ICodexLoginCard[] => {
   return logins;
 };
 
-export const AccountsPage = ({ machine, pages, onOpen }: IAccountsPageProps) => {
+export const AccountsPage = ({ machine, pages, antigravity, onOpen }: IAccountsPageProps) => {
   const limits = useMachineLimits(machine);
   const spend = useAccountSpend(machine);
   const codexLogins = useCodexLoginCards(machine);
   const speech = speechOf(useSpeechKeys(machine));
+  const cards = [cardOf('claude', pages.claude.state), cardOf('codex', pages.codex.state)];
+  if (antigravity) cards.push({ provider: 'antigravity', k: 'native', agent: antigravity });
   return (
     <AccountsSection
-      cards={PROVIDER_LIST.map((provider) => cardOf(provider, pages[provider].state))}
+      cards={cards}
       limits={limits}
       spend={spend}
       codexLogins={codexLogins}

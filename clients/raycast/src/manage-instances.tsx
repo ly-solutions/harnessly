@@ -35,19 +35,33 @@ export default function Command() {
               />
               <Action.OpenInBrowser title="Open Hub" url={i.url} />
               <Action
-                title="Disconnect Hub"
+                title="Disconnect & Revoke"
                 icon={Icon.Trash}
                 style={Action.Style.Destructive}
                 onAction={async () => {
                   if (
                     await confirmAlert({
                       title: `Disconnect ${i.name}?`,
-                      message: "The token is forgotten here. Revoke it in the hub's account settings too.",
-                      primaryAction: { title: "Disconnect", style: Alert.ActionStyle.Destructive },
+                      message: "Raycast will revoke this device token on the hub and remove the saved connection.",
+                      primaryAction: { title: "Disconnect & Revoke", style: Alert.ActionStyle.Destructive },
                     })
                   ) {
+                    let revoked = false;
+                    try {
+                      const res = await fetch(`${i.url.replace(/\/+$/, "")}/api/auth/device/revoke`, {
+                        method: "POST",
+                        headers: { Authorization: `Bearer ${i.token}` },
+                      });
+                      revoked = res.ok || res.status === 401;
+                    } catch {
+                      revoked = false;
+                    }
                     await removeInstance(i.id);
-                    await showToast({ style: Toast.Style.Success, title: "Hub disconnected" });
+                    await showToast({
+                      style: revoked ? Toast.Style.Success : Toast.Style.Failure,
+                      title: revoked ? "Hub disconnected and token revoked" : "Disconnected locally; server revoke failed",
+                      message: revoked ? undefined : "Open hub settings to revoke the token manually.",
+                    });
                     revalidate();
                   }
                 }}

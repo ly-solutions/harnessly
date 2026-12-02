@@ -1,0 +1,21 @@
+{
+  "next.assistant.title": "Assistant",
+  "next.assistant.empty": "Say what to do — the assistant will start chats and keep an eye on them",
+  "next.assistant.chats": "Chats under control",
+  "next.assistant.newChat": "New chat",
+  "next.assistant.untitled": "New chat",
+  "next.assistant.focus": "in focus",
+  "next.assistant.openChat": "Open chat",
+  "next.assistant.chatChip": "Chat",
+  "next.assistant.makeCurrent": "Make current: {title}",
+  "next.assistant.stop": "Stop: {title}",
+  "next.assistant.letGo": "Stop managing: {title}",
+  "next.assistant.placeholder": "Message the assistant",
+  "next.assistant.send": "Send",
+  "next.assistant.state.working": "working",
+  "next.assistant.state.asks": "waiting for an answer",
+  "next.assistant.state.permission": "waiting for permission",
+  "next.assistant.state.ready": "ready",
+  "next.assistant.state.failed": "error",
+  "next.assistant.state.stopped": "stopped"
+}

@@ -32,5 +32,7 @@
   "next.voice.acts.thinking": "Думаю…",
   "next.voice.acts.waiting": "ждёт агента",
   "next.voice.acts.failed": "не вышло",
-  "next.voice.acts.title": "Что я сделал"
+  "next.voice.acts.title": "Что я сделал",
+  "next.voice.acts.focus": "В фокусе «{title}»",
+  "next.voice.acts.stopChat": "Остановил «{title}»"
 }

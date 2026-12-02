@@ -216,7 +216,7 @@ func validVoicePatch(v any) bool {
 	return check("engine", func(x any) bool { return oneOf(x, voiceEngines...) }) &&
 		check("lang", func(x any) bool { return oneOf(x, voiceLangs...) }) &&
 		check("mode", func(x any) bool { return oneOf(x, voiceModes...) }) &&
-		check("autoSend", isBool) && check("punctuation", isBool) &&
+		check("autoSend", isBool) && check("punctuation", isBool) && check("voiceAssistant", isBool) &&
 		check("deviceId", func(x any) bool { _, s := x.(string); return x == nil || s }) &&
 		check("key", func(x any) bool { return x == nil || assignableVoiceKey(x) })
 }

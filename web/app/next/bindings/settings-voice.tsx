@@ -1,6 +1,9 @@
 // Settings → «Голосовой ввод»: the machine's dictation (state, model) and this browser's microphone and language.
+// Above them, the voice assistant's switch: an agent chat's voice runs the assistant, or talks in the chat.
 import { useEffect, useState } from 'react';
+import { Group, SwitchRow } from '@/next/features/settings/rows';
 import VoiceSection, { type IRemoteForm } from '@/next/features/settings/voice-section';
+import { setVoiceAssistant, useVoiceAssistant } from '@/next/features/voice-live/assistant-setting';
 import {
   loadVoiceEngine,
   saveVoiceEngine,
@@ -40,6 +43,17 @@ export const VoicePage = ({ machine }: { machine: MachineId }) => {
   const [engineBusy, setEngineBusy] = useState(false);
   const engine = read?.machine === machine ? read.value : null;
   const preparing = engine?.state === 'preparing';
+  const assistantOn = useVoiceAssistant(machine);
+  const [assistantBusy, setAssistantBusy] = useState(false);
+
+  // Pessimistic: the switch moves when the machine has kept it.
+  const onAssistant = (on: boolean) => {
+    setAssistantBusy(true);
+    void setVoiceAssistant(machine, on).then((ok) => {
+      setAssistantBusy(false);
+      if (!ok) toast(t('next.settings.failed'), { tone: 'error' });
+    });
+  };
 
   useEffect(() => {
     let live = true;
@@ -108,23 +122,34 @@ export const VoicePage = ({ machine }: { machine: MachineId }) => {
   };
 
   return (
-    <VoiceSection
-      engine={engine}
-      prefs={prefs}
-      microphones={microphones}
-      modelBusy={busy}
-      engineBusy={engineBusy}
-      voice={voice}
-      speechKeys={speech.state.k === 'ready' ? speech.state.keys : null}
-      voiceBusy={voiceBusy}
-      onVoiceEngine={onVoiceEngine}
-      onWords={onWords}
-      onDevice={(deviceId) => setVoicePrefs({ deviceId })}
-      onLang={(lang) => setVoicePrefs({ lang })}
-      onModel={onModel}
-      onBuiltin={onBuiltin}
-      onRemote={onRemote}
-      onCopyInstall={onCopyInstall}
-    />
+    <>
+      <Group title={t('next.voice.assistant.setting.title')}>
+        <SwitchRow
+          label={t('next.voice.assistant.setting.label')}
+          hint={t(assistantOn ? 'next.voice.assistant.setting.on' : 'next.voice.assistant.setting.off')}
+          on={assistantOn}
+          busy={assistantBusy}
+          onChange={onAssistant}
+        />
+      </Group>
+      <VoiceSection
+        engine={engine}
+        prefs={prefs}
+        microphones={microphones}
+        modelBusy={busy}
+        engineBusy={engineBusy}
+        voice={voice}
+        speechKeys={speech.state.k === 'ready' ? speech.state.keys : null}
+        voiceBusy={voiceBusy}
+        onVoiceEngine={onVoiceEngine}
+        onWords={onWords}
+        onDevice={(deviceId) => setVoicePrefs({ deviceId })}
+        onLang={(lang) => setVoicePrefs({ lang })}
+        onModel={onModel}
+        onBuiltin={onBuiltin}
+        onRemote={onRemote}
+        onCopyInstall={onCopyInstall}
+      />
+    </>
   );
 };

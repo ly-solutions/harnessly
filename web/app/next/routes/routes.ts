@@ -25,6 +25,7 @@ export const ROUTE = {
   review: 'review',
   help: 'help',
   learn: 'learn',
+  assistant: 'assistant',
   settings: 'settings',
   chatgpt: 'chatgpt',
 } as const;
@@ -118,6 +119,8 @@ export type TRoute =
   /** Settings: `/settings` (the list of sections; on a wide window the first one is open) and `/settings/:section`. */
   /** «Обучение»: the lessons, each a film and a hands-on tour. */
   | { kind: typeof ROUTE.learn }
+  /** The voice assistant's pinned talk: `/assistant`. */
+  | { kind: typeof ROUTE.assistant }
   /**
    * `connect`: Connections opens with this address already found, to sign in to it (`?connect=`). `item`: the page of one
    * service in Connections, `/settings/connections/:item` — a catalog id or the id of a server the person has.
@@ -149,6 +152,7 @@ export { APP_OBJECT_RE };
 const APP_RE = /^\/apps\/([a-z0-9][a-z0-9-]{0,39}\.[a-z0-9][a-z0-9-]{0,39})\/?$/;
 const HELP_RE = /^\/help(?:\/([a-z0-9][a-z0-9-]{0,62})(?:\/([a-z0-9][a-z0-9-]{0,62}))?)?\/?$/;
 const LEARN_RE = /^\/learn\/?$/;
+const ASSISTANT_RE = /^\/assistant\/?$/;
 const SETTINGS_RE = /^\/settings(?:\/([a-z]+)(?:\/([a-z0-9][a-z0-9._-]{0,79}))?)?\/?$/;
 
 /** One parameter of an address's query, when it names one. */
@@ -219,6 +223,7 @@ export const parseRoute = (path: string): TRoute => {
     };
   }
   if (LEARN_RE.test(pathname)) return { kind: ROUTE.learn };
+  if (ASSISTANT_RE.test(pathname)) return { kind: ROUTE.assistant };
   const gpt = CHATGPT_RE.exec(pathname);
   if (gpt?.[1]) {
     const machine = queryParam(path, 'm');
@@ -379,6 +384,8 @@ export const routePath = (route: TRoute): string => {
     }
     case ROUTE.learn:
       return '/learn';
+    case ROUTE.assistant:
+      return '/assistant';
     case ROUTE.chatgpt:
       return route.machine
         ? `/chatgpt/${route.id}?${new URLSearchParams({ m: route.machine })}`

@@ -19,7 +19,8 @@ import (
 // accepted. A team grant, the team level and the space level stay inside their space. Without a file store (Librarian)
 // no project crosses spaces, since its files would have to be read from the owner's machine.
 //
-// A project from another space opens read-only: comments and edits go through the owner's space and stay there.
+// A project from another space opens for viewing and commenting through the hub's store: file edits and management
+// stay inside the owner's space.
 
 // foreignOn tells whether projects may be read across spaces: the files are the hub's store's.
 func (s *Service) foreignOn() bool {
@@ -181,13 +182,44 @@ func (s *Service) foreignLibrary(ctx context.Context, u store.User, anchor store
 	return out, nil
 }
 
-// foreignRole is what a person of another space may do there: read, never comment, edit or manage (those go through
-// the owner's space).
+// foreignRole is what a person of another space may do there: view or comment (when granted comment or above),
+// never edit files or manage the project (those stay inside the owner's space).
 func foreignRole(role string) string {
-	if rank(role) > rank(roleView) {
-		return roleView
+	if rank(role) > rank(roleComment) {
+		return roleComment
 	}
 	return role
+}
+
+// foreignHolderByProject finds the unique holder machine in another space for project when the caller holds a
+// personal grant and did not pass an explicit card key.
+func (s *Service) foreignHolderByProject(ctx context.Context, anchor store.Machine, u store.User, project string) (store.Machine, bool, error) {
+	if !projectIDRe.MatchString(project) {
+		return store.Machine{}, false, nil
+	}
+	cands, err := s.foreignCandidates(ctx, u)
+	if err != nil {
+		return store.Machine{}, false, err
+	}
+	var found store.Machine
+	matched := 0
+	for _, c := range cands {
+		if c[0] != project {
+			continue
+		}
+		m, ok, err := s.foreignHolder(ctx, anchor, u, project, cardKey(c[1], project))
+		if err != nil {
+			return store.Machine{}, false, err
+		}
+		if ok {
+			found = m
+			matched++
+			if matched > 1 {
+				return store.Machine{}, false, nil
+			}
+		}
+	}
+	return found, matched == 1, nil
 }
 
 // foreignCard is the card a board's key carries: a project of another space is found again only by its card.

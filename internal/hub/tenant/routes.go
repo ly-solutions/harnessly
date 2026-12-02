@@ -245,6 +245,7 @@ var Routes = all(
 	guarded("internal/hub/auth", Person, "auth.Require and the client-api switch: the signed-in person approves their own app and sees and revokes only their own tokens",
 		"GET /api/auth/device",
 		"POST /api/auth/device/approve",
+		"POST /api/auth/device/revoke",
 		"GET /api/me/tokens",
 		"DELETE /api/me/tokens/{id}",
 	),

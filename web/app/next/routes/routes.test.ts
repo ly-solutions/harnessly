@@ -316,4 +316,10 @@ describe('placeKeyOf', () => {
     });
     expect(routePath({ kind: ROUTE.appDoc, id: 'd1', chat: 'tab-1' })).toBe('/designly/doc/d1?chat=tab-1');
   });
+
+  it('reads the assistant address and writes it back the same (HRN-1867)', () => {
+    expect(parseRoute('/assistant')).toEqual({ kind: ROUTE.assistant });
+    expect(parseRoute('/assistant/')).toEqual({ kind: ROUTE.assistant });
+    expect(routePath({ kind: ROUTE.assistant })).toBe('/assistant');
+  });
 });

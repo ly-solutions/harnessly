@@ -38,7 +38,14 @@ const Screen = () => {
   // The extensions' section waits for the answer: a link to it is not thrown away before the views are known.
   if (section === 'extensions' && ui === null)
     return <div className="hxh-wait" role="status" aria-label="Загрузка" />;
-  if (!hxSectionsOf(shell.viewer.role, shell.features ?? [], (ui?.views.length ?? 0) > 0).includes(section)) {
+  if (
+    !hxSectionsOf(
+      shell.viewer.role,
+      shell.features ?? [],
+      (ui?.views.length ?? 0) > 0,
+      shell.viewer.adminScope,
+    ).includes(section)
+  ) {
     return <Redirect to={`${base}/overview`} />;
   }
   const S = SCREENS[section];

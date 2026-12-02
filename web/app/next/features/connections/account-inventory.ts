@@ -1,17 +1,19 @@
 import type { IConn } from '@/next/features/connections/api';
+import type { ICliAccount } from '@/next/features/connections/cli-api';
 import { MCP_AUTH, MCP_STATE, type IMcpServer } from '@/next/features/connections/mcp-api';
 import { CONNECTION_STATE, HUB_AUTH, type IConnectorsList } from '@/next/features/connectors/api';
 
 export type AccountState = 'ready' | 'signin' | 'denied' | 'unreachable' | 'disabled' | 'error' | 'unknown';
 export type AccountRoute =
   'runtime' | 'agent-config' | 'holder' | 'no-path' | 'waiting' | 'offline' | 'unknown';
-export type AccountSource = 'native' | 'connector' | 'mcp';
+export type AccountSource = 'native' | 'connector' | 'mcp' | 'cli';
 
 export type AccountGrants =
   | { kind: 'scopes'; scopes: readonly string[] }
   | { kind: 'confirm' }
   | { kind: 'env-readonly' }
   | { kind: 'public' }
+  | { kind: 'cli-session' }
   | { kind: 'unknown' };
 
 export interface ConnectionAccount {
@@ -49,6 +51,8 @@ const stateOf = (state: string): AccountState => {
     case MCP_STATE.denied:
     case MCP_STATE.unreachable:
       return state;
+    case 'error':
+      return 'error';
     default:
       return 'unknown';
   }
@@ -63,6 +67,7 @@ export const connectionAccounts = (
   native: readonly IConn[],
   mcp: readonly IMcpServer[],
   connectors: IConnectorsList | null,
+  cli: readonly ICliAccount[] = [],
 ): ConnectionAccount[] => [
   ...native.map((c): ConnectionAccount => ({
     source: 'native',
@@ -134,6 +139,20 @@ export const connectionAccounts = (
       actions: spec?.actions,
     };
   }),
+  ...cli.map((c): ConnectionAccount => ({
+    source: 'cli',
+    id: c.id,
+    provider: c.tool,
+    providerLabel: c.tool,
+    name: c.name,
+    identity: c.identity,
+    host: c.host,
+    state: stateOf(c.state),
+    route: 'runtime',
+    holder: '',
+    capabilities: c.capabilities,
+    grants: c.scopes.length > 0 ? { kind: 'scopes', scopes: c.scopes } : { kind: 'cli-session' },
+  })),
 ];
 
 export const accountMatches = (account: ConnectionAccount, query: string): boolean => {

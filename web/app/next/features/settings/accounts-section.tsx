@@ -22,7 +22,8 @@ import ProviderCard, {
 import { optionValue } from '@/next/features/settings/options';
 import { FormError, Group, Row, SegControl, SetButton } from '@/next/features/settings/rows';
 import { t } from '@/next/i18n';
-import type { AgentSettings, Provider } from '@/next/protocol/v2';
+import type { AgentSettings, MachineAgent, Provider } from '@/next/protocol/v2';
+import { antigravityStatus } from './antigravity-account';
 import Icon from '@/next/ui/icon';
 import LoadFailed, { LOAD_FAILED_SIZE } from '@/next/ui/load-failed';
 import { Skeleton } from '@/next/ui/skeleton';
@@ -49,7 +50,8 @@ const WHERE = { direct: 'direct', proxy: 'proxy' } as const;
 export type AccountCard =
   | { provider: Provider; k: 'loading' }
   | { provider: Provider; k: 'failed'; text: string }
-  | { provider: Provider; k: 'ready'; settings: AgentSettings };
+  | { provider: Provider; k: 'ready'; settings: AgentSettings }
+  | { provider: 'antigravity'; k: 'native'; agent: MachineAgent };
 
 /** What the card of an agent takes and does with its credentials. */
 export interface IAgentCredentials extends ICredentialActions {
@@ -307,6 +309,7 @@ export const VendorKeys = ({ vendors }: { vendors: VendorCards }) => {
 const agentStatus = (card: AccountCard): string => {
   if (card.k === 'failed') return card.text;
   if (card.k === 'loading') return t('next.settings.loading');
+  if (card.k === 'native') return antigravityStatus(card.agent);
   return statusText(card.settings);
 };
 
@@ -318,8 +321,13 @@ export interface ICodexLoginCard {
   account: string;
 }
 
-const agentStateOf = (card: AccountCard): ProviderCardState =>
-  card.k === 'ready' && !card.settings.account.signedIn ? PROVIDER_CARD_STATE.off : PROVIDER_CARD_STATE.on;
+const agentStateOf = (card: AccountCard): ProviderCardState => {
+  const off =
+    card.k === 'native'
+      ? card.agent.status !== 'ready'
+      : card.k === 'ready' && !card.settings.account.signedIn;
+  return off ? PROVIDER_CARD_STATE.off : PROVIDER_CARD_STATE.on;
+};
 
 /** The accounts of an agent's card: the CLI's own sign-in, and for Codex each other sign-in that is signed in. */
 const agentAccountsOf = (

@@ -38,6 +38,8 @@ Actions (use only these; ids and values only from the lists in the message):
   out loud in full (a document, an agent's answer); the voice reads it in parts and can be paused. When the screen
   says a reading is PAUSED and the person wants it to go on («продолжи», «дальше», «читай»), {"do":"read_aloud",
   "source":"resume"}.
+- {"do":"focus","chat":"<id>"}: make that chat the current one («переключись на лендинг»); nothing is sent to it.
+- {"do":"stop_chat","chat":"<id>"}: interrupt that chat's agent («останови второй чат»).
 - {"do":"recall","query":"..."}: the person refers to something from before («помнишь», «вчера обсуждали», «как мы
   решили»). Use it alone, with a short "say"; you will be asked again with what was found.
 - {"do":"mood","value":"..."} is not needed: put the mood in "mood".
@@ -64,6 +66,26 @@ Rules:
   "new_chat" text says to make it in Sinopia Design.
 - Small talk, an opinion, a joke: just "say", no actions.`
 
+// assistantRules are added in the voice assistant's own talk: it coordinates many chats and has no
+// current one.
+const assistantRules = `
+
+This is the voice assistant's own talk: it coordinates many agent chats and has no current chat, and the person's
+words are not about one chat. So:
+- NEVER plan "agent". All work goes to a chat: {"do":"send"} to the chat the person names, else to the chat in FOCUS
+  (the message says which), or {"do":"new_chat"} when they ask for a new one or no listed chat fits the work.
+- "focus" switches the focus, "stop_chat" stops a chat's agent; "open_chat" shows one.
+- «Что сейчас делают чаты?» is a "show" of "chats" plus a short answer in "say" from the list.
+- "say" for work is that it was handed over, naming the chat.`
+
+// InstructionsFor is what the model is told for a request: the assistant's talk has its own rules.
+func InstructionsFor(req Request) string {
+	if req.Mode == ModeAssistant {
+		return Instructions + assistantRules
+	}
+	return Instructions
+}
+
 // Prompt is the message for one task: the task, the screen, the chats, the catalog, and what was recalled.
 func Prompt(req Request, recalled []string) string {
 	var b strings.Builder
@@ -79,6 +101,14 @@ func Prompt(req Request, recalled []string) string {
 	}
 	if s := strings.TrimSpace(req.Screen); s != "" {
 		b.WriteString("\nOn the screen now:\n" + clip(s, 1500) + "\n")
+	}
+	if req.Mode == ModeAssistant {
+		b.WriteString("\nMode: the voice assistant's talk. Chat in focus: ")
+		if f := strings.TrimSpace(req.Focus); f != "" {
+			b.WriteString("id=" + f + "\n")
+		} else {
+			b.WriteString("none\n")
+		}
 	}
 	b.WriteString("\nChats (most recent first):\n")
 	if len(req.Chats) == 0 {

@@ -80,7 +80,8 @@ export const settingsOf = (state: IVoiceState): IVoiceSettings => ({
   effort: state.effort,
 });
 
-export const VOICE_MODE = { agent: 'agent', chat: 'chat', digest: 'digest' } as const;
+/** `assistant`: the voice of the assistant's pinned talk: it hands work to chats and never does it. */
+export const VOICE_MODE = { agent: 'agent', chat: 'chat', digest: 'digest', assistant: 'assistant' } as const;
 export type TVoiceMode = (typeof VOICE_MODE)[keyof typeof VOICE_MODE];
 
 export interface IVoiceEvent {

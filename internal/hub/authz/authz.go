@@ -205,80 +205,99 @@ func (a Authz) Can(ctx context.Context, p Principal, c Check) (Decision, error) 
 	if err != nil {
 		return Decision{}, err
 	}
-	at := len(chain) - 1 // the scope itself
-	lvl, err := a.level(ctx, p.UserID, chain)
+	ownLvl, err := a.level(ctx, p.UserID, chain)
 	if err != nil {
 		return Decision{}, err
 	}
-	if p.InstanceAdmin && lvl < 0 {
-		lvl = 0 // an instance administrator manages everything from the top; the self rules still hold
+	dec, usedOperator, err := a.evaluate(ctx, p, chain, ownLvl, c)
+	if err != nil {
+		return Decision{}, err
+	}
+	if usedOperator {
 		if err := a.noteOperator(ctx, p.UserID, chain, "operator."+string(c.Action), c.Scope.Kind, c.Scope.ID); err != nil {
 			return Decision{}, err
 		}
+	}
+	return dec, nil
+}
+
+// evaluate answers one check without writing to the audit journal, returning usedOperator=true when the check
+// succeeded only because p.InstanceAdmin elevated the actor above their own scope role.
+func (a Authz) evaluate(ctx context.Context, p Principal, chain []Scope, ownLvl int, c Check) (Decision, bool, error) {
+	at := len(chain) - 1 // the scope itself
+	lvl := ownLvl
+	usedOperator := false
+	if p.InstanceAdmin && lvl < 0 {
+		lvl = 0 // an instance administrator manages everything from the top; the self rules still hold
+		usedOperator = true
 	}
 	self := c.Target != "" && c.Target == p.UserID
 
 	switch c.Action {
 	case View, Money:
 		if lvl >= 0 {
-			return Decision{}, nil
+			return Decision{}, usedOperator, nil
 		}
-		return Decision{}, deny(ErrForbiddenScope, c.Scope, needsFor(chain, at))
+		return Decision{}, false, deny(ErrForbiddenScope, c.Scope, needsFor(chain, at))
 
 	case Manage:
 		if lvl >= 0 {
-			return Decision{}, nil
+			return Decision{}, usedOperator, nil
 		}
-		return Decision{}, deny(ErrForbiddenScope, c.Scope, needsFor(chain, at))
+		return Decision{}, false, deny(ErrForbiddenScope, c.Scope, needsFor(chain, at))
 
 	case Grant, Revoke:
 		if err := roleFits(c.Scope, c.Role); err != nil {
-			return Decision{}, err
+			return Decision{}, false, err
 		}
 		if self {
-			return Decision{}, deny(ErrSelfChange, c.Scope, needsFor(chain, at))
+			return Decision{}, false, deny(ErrSelfChange, c.Scope, needsFor(chain, at))
 		}
 		// An admin role of S is given by whoever manages S as admin (a lead manages only the team at the bottom); a lead
 		// role by whoever manages the team. Removing is the same right: one's level and below, never above.
 		if lvl < 0 {
-			return Decision{}, deny(ErrForbiddenScope, c.Scope, needsFor(chain, at))
+			return Decision{}, false, deny(ErrForbiddenScope, c.Scope, needsFor(chain, at))
 		}
 		if c.Action == Revoke && c.Scope.Kind == store.ScopeOrg && c.Role == store.RoleAdmin {
 			n, err := a.S.CountGrants(ctx, store.ScopeOrg, c.Scope.ID, store.RoleAdmin)
 			if err != nil {
-				return Decision{}, err
+				return Decision{}, false, err
 			}
 			if n <= 1 {
-				return Decision{}, ErrLastAdmin.With("scope", c.Scope.Key())
+				return Decision{}, false, ErrLastAdmin.With("scope", c.Scope.Key())
 			}
 		}
-		return Decision{}, nil
+		return Decision{}, usedOperator, nil
 
 	case SetLimit:
 		// The limit of S is set from above S. The organization has nothing above: its admin sets it, marked Self.
 		if at == 0 && c.Scope.Kind == store.ScopeOrg {
 			if lvl == 0 {
-				return Decision{Self: a.isAdmin(ctx, p.UserID, c.Scope)}, nil
+				return Decision{Self: a.isAdmin(ctx, p.UserID, c.Scope)}, usedOperator, nil
 			}
-			return Decision{}, deny(ErrForbiddenScope, c.Scope, NeedsOrgAdmin)
+			return Decision{}, false, deny(ErrForbiddenScope, c.Scope, NeedsOrgAdmin)
 		}
 		if at == 0 {
 			// The tenant of an implicit organization: nobody is above its owner but the instance administrator.
 			if p.InstanceAdmin {
-				return Decision{}, nil
+				return Decision{}, true, nil
 			}
 			if lvl == 0 {
-				return Decision{}, deny(ErrSelfChange, c.Scope, NeedsInstanceAdmin)
+				return Decision{}, false, deny(ErrSelfChange, c.Scope, NeedsInstanceAdmin)
 			}
-			return Decision{}, deny(ErrForbiddenScope, c.Scope, NeedsInstanceAdmin)
+			return Decision{}, false, deny(ErrForbiddenScope, c.Scope, NeedsInstanceAdmin)
 		}
 		if lvl >= 0 && lvl < at {
-			return Decision{}, nil
+			return Decision{}, usedOperator, nil
+		}
+		// An instance administrator sits above every tenant and team even when they also own or lead that scope.
+		if p.InstanceAdmin {
+			return Decision{}, true, nil
 		}
 		if lvl == at {
-			return Decision{}, deny(ErrSelfChange, c.Scope, needsFor(chain, at-1))
+			return Decision{}, false, deny(ErrSelfChange, c.Scope, needsFor(chain, at-1))
 		}
-		return Decision{}, deny(ErrForbiddenScope, c.Scope, needsFor(chain, at-1))
+		return Decision{}, false, deny(ErrForbiddenScope, c.Scope, needsFor(chain, at-1))
 
 	case SetPersonalLimit:
 		if self {
@@ -287,33 +306,36 @@ func (a Authz) Can(ctx context.Context, p Principal, c Check) (Decision, error) 
 			if lvl >= 0 {
 				up = lvl - 1
 			}
-			return Decision{}, deny(ErrSelfChange, c.Scope, needsFor(chain, up))
+			return Decision{}, false, deny(ErrSelfChange, c.Scope, needsFor(chain, up))
 		}
 		if lvl < 0 {
-			return Decision{}, deny(ErrForbiddenScope, c.Scope, needsFor(chain, at))
+			return Decision{}, false, deny(ErrForbiddenScope, c.Scope, needsFor(chain, at))
 		}
 		// A person who manages the scope (the team's lead, the tenant's admin) is limited only from higher up.
 		tl, err := a.level(ctx, c.Target, chain)
 		if err != nil {
-			return Decision{}, err
+			return Decision{}, false, err
 		}
 		if tl >= 0 && lvl >= tl {
-			return Decision{}, deny(ErrForbiddenScope, c.Scope, needsFor(chain, tl-1))
+			if p.InstanceAdmin {
+				return Decision{}, true, nil
+			}
+			return Decision{}, false, deny(ErrForbiddenScope, c.Scope, needsFor(chain, tl-1))
 		}
-		return Decision{}, nil
+		return Decision{}, usedOperator, nil
 
 	case SetAccountLimit:
 		// On the account's own scope this is the shared limit (the organization's account: its admin); on a tenant it is
 		// the tenant's own narrowing rule, which the tenant's admin may set (the plan's «аккаунт X в моём тенанте»).
 		if c.Scope.Kind == store.ScopeTeam {
-			return Decision{}, httpx.Invalid("scope", "Лимит аккаунта ставится на организацию или тенант")
+			return Decision{}, false, httpx.Invalid("scope", "Лимит аккаунта ставится на организацию или тенант")
 		}
 		if lvl >= 0 {
-			return Decision{Self: c.Scope.Kind == store.ScopeOrg}, nil
+			return Decision{Self: c.Scope.Kind == store.ScopeOrg}, usedOperator, nil
 		}
-		return Decision{}, deny(ErrForbiddenScope, c.Scope, needsFor(chain, at))
+		return Decision{}, false, deny(ErrForbiddenScope, c.Scope, needsFor(chain, at))
 	}
-	return Decision{}, errors.New("authz: unknown action " + string(c.Action))
+	return Decision{}, false, errors.New("authz: unknown action " + string(c.Action))
 }
 
 func (a Authz) isAdmin(ctx context.Context, userID string, s Scope) bool {
@@ -372,10 +394,11 @@ func (a Authz) CapabilitiesAt(ctx context.Context, p Principal, s Scope) (Capabi
 		return c, err
 	}
 	at := len(chain) - 1
-	lvl, err := a.level(ctx, p.UserID, chain)
+	ownLvl, err := a.level(ctx, p.UserID, chain)
 	if err != nil {
 		return c, err
 	}
+	lvl := ownLvl
 	if p.InstanceAdmin && lvl < 0 {
 		lvl = 0
 	}
@@ -390,7 +413,8 @@ func (a Authz) CapabilitiesAt(ctx context.Context, p Principal, s Scope) (Capabi
 		n := needsFor(chain, at)
 		c.Needs.Manage = &n
 	}
-	if _, err := a.Can(ctx, p, Check{Action: SetLimit, Scope: s}); err == nil {
+	// Evaluate SetLimit without writing operator audit entries: reading capabilities is not a limit change.
+	if _, _, err := a.evaluate(ctx, p, chain, ownLvl, Check{Action: SetLimit, Scope: s}); err == nil {
 		c.SetLimit = true
 	} else {
 		var he *httpx.Error

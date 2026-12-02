@@ -54,6 +54,8 @@ export interface IVoiceLiveControls {
   note: (text: string, action?: IVoiceNoteAction) => void;
   /** Ends the call (the router's «stop»: the person said goodbye). */
   end?: () => void;
+  /** Words the person typed, into the call as theirs: the voice answers out loud (the assistant's text field). */
+  type?: (text: string) => void;
 }
 
 /** The one button of a quiet line; after it ran, the line says `after` (or stays) and has no button. */
@@ -91,6 +93,10 @@ interface IVoiceLiveProps {
   controlsRef?: { current: IVoiceLiveControls | null };
   /** The chat the talk belongs to (an agent's chat): the sidebar and the bar away from it know it by this. */
   conv?: ConvId | null;
+  /** The line being said now, as it goes (null when nobody speaks): the assistant's screen shows it live. */
+  onLive?: (role: IVoiceLine['role'], text: string | null) => void;
+  /** Lets the owner start the call from elsewhere (an agent chat's button starts the assistant); null while it is on. */
+  startRef?: { current: (() => void) | null };
 }
 
 const floorOf = (call: string, floor: string, muted: boolean, working: boolean): TFieldFloor => {
@@ -114,6 +120,8 @@ const VoiceLive = ({
   onBegin,
   controlsRef,
   conv = null,
+  onLive,
+  startRef,
 }: IVoiceLiveProps) => {
   const mascot = useVoiceMascot();
   // The voice's place moved (voice-layer.tsx: its chat came on screen or left): the field it stands in is looked up anew.
@@ -173,9 +181,9 @@ const VoiceLive = ({
     if (controlsRef)
       controlsRef.current =
         call === CALL.live
-          ? { say, note, end: () => window.dispatchEvent(new Event(VOICE_END_EVENT)) }
+          ? { say, note, end: () => window.dispatchEvent(new Event(VOICE_END_EVENT)), type }
           : null;
-  }, [controlsRef, call, say]);
+  }, [controlsRef, call, say, type]);
 
   // The state is read when the voice is turned on: the switch may have changed in Settings since.
   // A voice the wake phrase started ends itself on silence or «пока» (wake-end.ts).
@@ -210,6 +218,9 @@ const VoiceLive = ({
     setOn(false);
     setByWake(false);
   };
+  useEffect(() => {
+    if (startRef) startRef.current = on ? null : () => void begin();
+  });
 
   // ⌥ Space from anywhere: the shell opened this chat and asks its field to start.
   useEffect(() => {
@@ -306,6 +317,12 @@ const VoiceLive = ({
   });
   const heard = open?.text.trim() ?? '';
   const said = lines.findLast((l) => l.role === 'assistant' && !l.done)?.text.trim() ?? '';
+  // The line going on now, whoever says it (the written field may be off: the owner shows it its own way).
+  useEffect(() => {
+    if (!onLive) return;
+    if (heard) onLive('user', heard);
+    else onLive('assistant', said || null);
+  }, [onLive, heard, said]);
   // Only voice (Settings): nothing is written on the field's line, no quiet notes; the wave alone shows who speaks.
   const voiceOnly = state?.talk === VOICE_TALK.voice;
   // The feed of the text mode: every line with words in it, the person's without what the microphone heard of the voice.

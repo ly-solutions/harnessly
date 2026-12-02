@@ -103,7 +103,7 @@ func TestForeignGrantReadsFromTheStoreOnly(t *testing.T) {
 	f.grant(t, roleEdit)
 	got := f.cards(t)
 	card := got["plan"]
-	if len(got) != 1 || card.CardKey != cardKey(f.owner.ID, "plan") || card.Role != roleView || card.AccessSource != "person" || card.Title != "План" {
+	if len(got) != 1 || card.CardKey != cardKey(f.owner.ID, "plan") || card.Role != roleComment || card.AccessSource != "person" || card.Title != "План" {
 		t.Fatalf("after the grant: %+v", got)
 	}
 	// A page that does not read card keys could not open it: not listed.
@@ -132,8 +132,26 @@ func TestForeignGrantReadsFromTheStoreOnly(t *testing.T) {
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &view) != nil {
 		t.Fatalf("access view: %d %s", w.Code, w.Body.String())
 	}
-	if view["role"] != roleView || view["canManage"] != false || view["people"] != nil || view["invites"] != nil {
+	if view["role"] != roleComment || view["canManage"] != false || view["people"] != nil || view["invites"] != nil {
 		t.Fatalf("access view of another space's project: %v", view)
+	}
+	// A view-only grant stays view-only, and cannot post comments.
+	f.grant(t, roleView)
+	if got := f.cards(t)["plan"]; got.Role != roleView {
+		t.Fatalf("view grant role: %q", got.Role)
+	}
+	commentBody := `{"artifact":"plan","card":"` + card.CardKey + `","board":"Main.dc.html","text":"hi"}`
+	reqView := httptest.NewRequest(http.MethodPost, "/m/"+f.out.ID+"/api/platform/design/site/comments", strings.NewReader(commentBody))
+	wView := httptest.NewRecorder()
+	if !f.svc.ServeMachine(wView, reqView, f.outU, f.out) || wView.Code != http.StatusForbidden {
+		t.Fatalf("view-only foreign comment: status=%d body=%s", wView.Code, wView.Body.String())
+	}
+	// A comment (or edit) grant allows posting comments into the owner's space store.
+	f.grant(t, roleComment)
+	reqCom := httptest.NewRequest(http.MethodPost, "/m/"+f.out.ID+"/api/platform/design/site/comments", strings.NewReader(commentBody))
+	wCom := httptest.NewRecorder()
+	if !f.svc.ServeMachine(wCom, reqCom, f.outU, f.out) || wCom.Code != http.StatusOK {
+		t.Fatalf("foreign comment with comment grant: status=%d body=%s", wCom.Code, wCom.Body.String())
 	}
 
 	if err := f.svc.write(context.Background(), f.owner, func(tx *txn) error { return tx.revoke("plan", f.ownerU.Email, f.outU.Email, false) }); err != nil {
@@ -181,10 +199,40 @@ func TestForeignInviteAccept(t *testing.T) {
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &got) != nil {
 		t.Fatalf("accept: %d %s", w.Code, w.Body.String())
 	}
-	if got.Project != "plan" || got.Role != roleView || got.CardKey != cardKey(f.owner.ID, "plan") {
+	if got.Project != "plan" || got.Role != roleComment || got.CardKey != cardKey(f.owner.ID, "plan") {
 		t.Fatalf("accept answer: %+v", got)
 	}
 	if card := f.cards(t)["plan"]; card.CardKey != got.CardKey || card.AccessSource != "link" {
 		t.Fatalf("the library after accepting: %+v", card)
+	}
+}
+
+// A signed-in user who is invited to a project with comment/edit rights keeps comment rights even when they open a
+// view-only guest share link; an anonymous visitor on the same link stays view-only.
+func TestGuestLinkElevatesCommentForInvitedMember(t *testing.T) {
+	f := newForeignRig(t)
+	f.grant(t, roleEdit)
+	var shareTok string
+	if err := f.svc.write(context.Background(), f.owner, func(tx *txn) error {
+		var err error
+		_, shareTok, err = tx.createShare("plan", f.ownerU.Email, shareInput{Rights: roleView, TTL: ttl{none: true}, Version: "latest"})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Anonymous visitor: view-only, cannot post a comment.
+	reqAnon := httptest.NewRequest(http.MethodPost, "/s/"+shareTok+"/comments", strings.NewReader(`{"board":"Main.dc.html","guestId":"guest-12345678","name":"Guest","text":"hi"}`))
+	wAnon := httptest.NewRecorder()
+	f.svc.serveGuest(wAnon, reqAnon)
+	if wAnon.Code != http.StatusForbidden {
+		t.Fatalf("anonymous post on view link: status=%d body=%s", wAnon.Code, wAnon.Body.String())
+	}
+	// Signed-in invited member (edit role): elevated to comment on the same view-only link.
+	f.svc.who = func(r *http.Request) (store.User, bool) { return f.outU, true }
+	reqMember := httptest.NewRequest(http.MethodPost, "/s/"+shareTok+"/comments", strings.NewReader(`{"board":"Main.dc.html","guestId":"guest-12345678","name":"Client","text":"hi"}`))
+	wMember := httptest.NewRecorder()
+	f.svc.serveGuest(wMember, reqMember)
+	if wMember.Code != http.StatusCreated {
+		t.Fatalf("signed-in invited member post on view link: status=%d body=%s", wMember.Code, wMember.Body.String())
 	}
 }

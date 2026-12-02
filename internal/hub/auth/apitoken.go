@@ -105,6 +105,7 @@ func (s *Service) mountTokens(mux *http.ServeMux) {
 	mux.Handle("POST /api/auth/device/token", httpx.Handler(s.deviceToken))
 	mux.Handle("GET /api/auth/device", s.Require(s.deviceShow))
 	mux.Handle("POST /api/auth/device/approve", s.Require(s.deviceApprove))
+	mux.Handle("POST /api/auth/device/revoke", httpx.Handler(s.deviceRevokeSelf))
 	mux.Handle("GET /api/me/tokens", s.Require(s.listTokens))
 	mux.Handle("DELETE /api/me/tokens/{id}", s.Require(s.revokeToken))
 }
@@ -382,6 +383,24 @@ func (s *Service) revokeToken(w http.ResponseWriter, r *http.Request, p *Princip
 		return httpx.ErrNotFound
 	}
 	s.Audit(r.Context(), p.User.ID, "device_revoked", r, r.PathValue("id"))
+	httpx.NoContent(w)
+	return nil
+}
+
+// deviceRevokeSelf lets a connected client (Raycast, etc.) revoke the exact personal token it authenticates with
+// when the person clicks Disconnect.
+func (s *Service) deviceRevokeSelf(w http.ResponseWriter, r *http.Request) error {
+	p, err := s.TokenPrincipal(r)
+	if err != nil {
+		return err
+	}
+	if p == nil || p.Token == nil {
+		return httpx.ErrUnauthenticated
+	}
+	if _, err := s.db.S().RevokeAPIToken(r.Context(), p.User.ID, p.Token.ID, s.now().UTC()); err != nil {
+		return err
+	}
+	s.Audit(r.Context(), p.User.ID, "device_revoked", r, p.Token.ID)
 	httpx.NoContent(w)
 	return nil
 }

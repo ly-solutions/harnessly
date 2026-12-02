@@ -1,0 +1,21 @@
+{
+  "next.assistant.title": "Ассистент",
+  "next.assistant.empty": "Скажите, что сделать, — ассистент заведёт чаты и будет за ними следить",
+  "next.assistant.chats": "Чаты под управлением",
+  "next.assistant.newChat": "Новый чат",
+  "next.assistant.untitled": "Новый чат",
+  "next.assistant.focus": "в фокусе",
+  "next.assistant.openChat": "Открыть чат",
+  "next.assistant.chatChip": "Чат",
+  "next.assistant.makeCurrent": "Сделать текущим: {title}",
+  "next.assistant.stop": "Остановить: {title}",
+  "next.assistant.letGo": "Убрать из управления: {title}",
+  "next.assistant.placeholder": "Напишите ассистенту",
+  "next.assistant.send": "Отправить",
+  "next.assistant.state.working": "работает",
+  "next.assistant.state.asks": "ждёт ответа",
+  "next.assistant.state.permission": "ждёт разрешения",
+  "next.assistant.state.ready": "готов",
+  "next.assistant.state.failed": "ошибка",
+  "next.assistant.state.stopped": "остановлен"
+}

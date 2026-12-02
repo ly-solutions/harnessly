@@ -121,6 +121,29 @@ describe('administrative roles in the directory', () => {
     expect(viewerAdminScope(view, { kind: 'tenant', id: tenantB.id })).toBeUndefined();
     expect(viewerAdminScope(view, { kind: 'org', id: base.org.id })).toBe('tenant');
   });
+
+  it('refuses personal-limit editing on org or tenant admins unless the viewer is strictly above', () => {
+    const orgAdmin = { ...fixed[1]!, adminScope: 'org' as const };
+    const tenantAdmin = {
+      ...loose,
+      userId: 'ta',
+      adminScope: 'tenant' as const,
+      tenantRole: 'owner' as const,
+    };
+    const tenantViewer = {
+      ...base,
+      me: { ...base.me, instanceAdmin: false, grants: [], scopes: { [`tenant:${tenantA.id}`]: manage } },
+    };
+    const people = rows(
+      input({ view: tenantViewer, members: [fixed[0]!, orgAdmin, tenantAdmin], scope: tenant }),
+    );
+    const oaRow = people.find((p) => p.id === orgAdmin.userId)!;
+    const taRow = people.find((p) => p.id === tenantAdmin.userId)!;
+    expect(oaRow.can.limit).toBe(false);
+    expect(oaRow.needs.limit).toBe('instance_admin');
+    expect(taRow.can.limit).toBe(false);
+    expect(taRow.needs.limit).toBe('org_admin');
+  });
 });
 
 describe('team calls', () => {

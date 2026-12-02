@@ -6,9 +6,11 @@ import type { MachineId } from '@/next/protocol/v2';
 import type { IProjectAccess } from '@/next/features/designly/access/api';
 
 const open = vi.fn();
+const hubCall = vi.fn((_path: string, _init?: unknown) => Promise.resolve({}));
 // The real openPreview (it stamps the slot); only the runtime call under it is faked.
 vi.mock('@/next/core/net/runtime-json', () => ({
   postJson: (body: unknown) => body,
+  hubJson: (path: string, init?: unknown) => hubCall(path, init),
   // The ask to put a project into the hub's store is not a slot opening: it is answered apart.
   runtimeJson: (_m: string, path: string, body: { slot: number; path: string }) =>
     path.endsWith('/design/store-push') ? Promise.resolve({ ok: true }) : open(body.slot, body.path),
@@ -42,9 +44,9 @@ vi.mock('@/next/features/designly/api', async (original) => ({
   ...(await original<typeof import('@/next/features/designly/api')>()),
   keptLibrary: () => kept,
   fetchLibrary: (machine: MachineId) => Promise.resolve(machineLibrary(machine)),
-  // The hub's store has no copy of anything here: a machine without the project asks it too, and that read
-  // must not pass for a slot opening.
-  fetchStoreLibrary: () => Promise.resolve({ designs: [], layout: { folders: [], placed: {}, systems: {} } }),
+  // The hub's store has no copy of anything here by default: a machine without the project asks it too,
+  // and that read must not pass for a slot opening.
+  fetchStoreLibrary: () => Promise.resolve(storeShown),
 }));
 vi.mock('@/next/features/designly/access/api', async (original) => ({
   ...(await original<typeof import('@/next/features/designly/access/api')>()),
@@ -67,10 +69,11 @@ vi.mock('@/next/features/designly/site-view', () => ({
     tab: string;
     onNavigate: (page: string) => void;
     onReload: () => void;
-    mode?: { editing: boolean; action: { onClick: () => void } | null };
+    mode?: { editing: boolean; action: { onClick: () => void; ask: boolean } | null };
   }) => (
     <div>
       <output data-testid="mode">{props.mode ? String(props.mode.editing) : ''}</output>
+      <output data-testid="ask">{props.mode?.action ? String(props.mode.action.ask) : ''}</output>
       <button onClick={() => props.mode?.action?.onClick()}>switch</button>
       <output data-testid="src">{props.src ?? ''}</output>
       <button onClick={() => props.onNavigate('b.html')}>b</button>
@@ -97,7 +100,14 @@ const library = {
 
 // What the library holds now, and what the gateway says of the project.
 let shown: typeof library = library;
-const machineLibrary = vi.fn((_machine: MachineId) => shown);
+let storeShown: {
+  designs: typeof library.designs;
+  layout: { folders: never[]; placed: object; systems: object };
+} = {
+  designs: [],
+  layout: { folders: [], placed: {}, systems: {} },
+};
+const machineLibrary = vi.fn((_machine: MachineId) => Promise.resolve(shown));
 // What the home's last read left: a link opened from outside starts with none.
 let kept: typeof library | null = library;
 let gateway: IProjectAccess | null = null;
@@ -157,9 +167,13 @@ beforeEach(() => {
   })) as unknown as typeof window.matchMedia;
   n = 0;
   shown = library;
+  storeShown = { designs: [], layout: { folders: [], placed: {}, systems: {} } };
   kept = library;
   gateway = null;
   open.mockReset();
+  hubCall.mockReset();
+  hubCall.mockImplementation(() => Promise.resolve({}));
+  machineLibrary.mockImplementation(() => Promise.resolve(shown));
   localStorage.clear();
   open.mockImplementation(() =>
     Promise.resolve({ slot: 1, origin: ORIGIN, enterUrl: `${ORIGIN}/enter?t=${++n}` }),
@@ -414,7 +428,7 @@ it('opens a verified owner’s source without adding a machine to the address', 
   kept = null;
   gateway = { role: 'owner', ownerWorkMachine: 'other-personal-vm' } as IProjectAccess;
   machineLibrary.mockImplementation((machine) =>
-    machine === 'other-personal-vm' ? library : { ...library, designs: [] },
+    Promise.resolve(machine === 'other-personal-vm' ? library : { ...library, designs: [] }),
   );
   try {
     await act(async () => {
@@ -423,7 +437,7 @@ it('opens a verified owner’s source without adding a machine to the address', 
     expect(machineLibrary).toHaveBeenCalledWith('other-personal-vm');
     expect(screen.getByTestId('src')).toBeTruthy();
   } finally {
-    machineLibrary.mockImplementation(() => shown);
+    machineLibrary.mockImplementation(() => Promise.resolve(shown));
   }
 });
 
@@ -548,5 +562,78 @@ describe('DesignlySite project not in the library', () => {
     await act(async () => {});
     await pass(20_000);
     expect(missing).not.toHaveBeenCalled();
+  });
+});
+
+describe('DesignlySite invited editor in hub copy (HRN-1793, HRN-1775)', () => {
+  const editorAccess: IProjectAccess = {
+    ...granted,
+    role: 'edit',
+  };
+  const Routed = () => {
+    const [edit, setEdit] = useState(false);
+    return (
+      <DesignlySite
+        machine={M}
+        id="d1"
+        edit={edit}
+        onMode={setEdit}
+        maxed={false}
+        onToggleMax={() => undefined}
+        onOpenDrawer={() => undefined}
+        onMissing={() => undefined}
+      />
+    );
+  };
+
+  it('requests a copy on demand when an invited editor clicks Edit and opens live editing once it arrives', async () => {
+    kept = null;
+    shown = { ...library, designs: [] };
+    storeShown = { designs: library.designs, layout: { folders: [], placed: {}, systems: {} } };
+    gateway = editorAccess;
+    render(<Routed />);
+    await act(async () => {});
+    // Hub copy is shown; the editor is not asked to request access.
+    expect(screen.getByTestId('ask').textContent).toBe('false');
+    expect(screen.getByTestId('mode').textContent).toBe('false');
+    expect(hubCall).not.toHaveBeenCalledWith('/design/store-copy', expect.anything());
+
+    await click('switch');
+    expect(hubCall).toHaveBeenCalledWith('/design/store-copy', { project: 'd1' });
+
+    // Once the editor's machine receives the project from the hub store, editing opens on its own.
+    shown = library;
+    await pass(4000);
+    expect(screen.getByTestId('mode').textContent).toBe('true');
+  });
+
+  it('keeps Edit without asking for access and explains offline machine when the editor’s machine is down', async () => {
+    kept = null;
+    storeShown = { designs: library.designs, layout: { folders: [], placed: {}, systems: {} } };
+    gateway = editorAccess;
+    machineLibrary.mockImplementation(() => Promise.reject(new Error('offline')));
+    render(<Routed />);
+    await act(async () => {});
+    expect(screen.getByTestId('ask').textContent).toBe('false');
+    expect(document.querySelector('.hx-snapshot')?.textContent).toContain('offline');
+
+    await click('switch');
+    expect(hubCall).not.toHaveBeenCalledWith('/design/store-copy', expect.anything());
+  });
+
+  it('keeps viewer and commenter read-only in a hub copy without taking a copy', async () => {
+    for (const role of ['view', 'comment'] as const) {
+      cleanup();
+      hubCall.mockClear();
+      kept = null;
+      shown = { ...library, designs: [] };
+      storeShown = { designs: library.designs, layout: { folders: [], placed: {}, systems: {} } };
+      gateway = { ...granted, role };
+      render(<Routed />);
+      await act(async () => {});
+      expect(screen.getByTestId('ask').textContent).toBe('true');
+      expect(screen.getByTestId('mode').textContent).toBe('false');
+      expect(hubCall).not.toHaveBeenCalledWith('/design/store-copy', expect.anything());
+    }
   });
 });

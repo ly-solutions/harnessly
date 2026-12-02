@@ -486,6 +486,13 @@ func New(o Options) (*Hub, error) {
 		HomeOn: func(ctx context.Context, email, machineID string) bool {
 			return h.Switches != nil && h.Switches.On(ctx, designaccess.HomeSwitch, email, machineID)
 		},
+		Who: func(r *http.Request) (store.User, bool) {
+			p, err := h.Auth.Authenticate(r)
+			if err != nil || p == nil || p.User.DisabledAt != nil {
+				return store.User{}, false
+			}
+			return p.User, true
+		},
 	})
 	func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

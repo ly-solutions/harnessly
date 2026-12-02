@@ -59,3 +59,28 @@ func TestPatchConfigDeveloperMode(t *testing.T) {
 		t.Fatalf("after refusal %v", got)
 	}
 }
+
+// The voice assistant switch is kept beside the other voice settings and must be a boolean.
+func TestPatchConfigVoiceAssistant(t *testing.T) {
+	store, patch := patchConfigRoute(t)
+	if status, _ := patch(`{"voiceSettings":{"engine":"auto"}}`); status != 200 {
+		t.Fatalf("seed: %d", status)
+	}
+	if status, _ := patch(`{"voiceSettings":{"voiceAssistant":false}}`); status != 200 {
+		t.Fatalf("off: %d", status)
+	}
+	voice, _ := store.ConfigObject().Get("voiceSettings")
+	o, ok := voice.(interface{ Get(string) (any, bool) })
+	if !ok {
+		t.Fatalf("voiceSettings %T", voice)
+	}
+	if got, _ := o.Get("voiceAssistant"); got != false {
+		t.Fatalf("stored %v", got)
+	}
+	if got, _ := o.Get("engine"); got != "auto" {
+		t.Fatalf("merge lost engine: %v", got)
+	}
+	if status, _ := patch(`{"voiceSettings":{"voiceAssistant":"yes"}}`); status != 400 {
+		t.Fatalf("bad: %d", status)
+	}
+}

@@ -1,14 +1,19 @@
 // The voice's hands, one for both kinds of talk — a chat with an agent («Задача») and a ChatGPT talk
 // («Разговор»): what the voice hands over goes through the router (voice-router.ts) and the plan is carried out on the
 // whole page; chats that wait for the person are told by voice; a long text is read out loud part by part.
-import { useCallback, useEffect, useRef, useState } from 'react';
+// The assistant's voice has no chat of its own: work goes to its focus or a new chat, every action on a chat
+// and what the chats under its control came to (done, a question) is told back to be written in its talk.
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ItemsBuilder } from '@/next/bindings/feed-items';
 import { chatLines } from '@/next/features/app-views/host-handlers';
 import {
+  newChatWith,
   routeRequest,
   routeVoice,
   runPlan,
   watchWaiting,
+  type IChatEvent,
+  type IPlanHands,
   type IRouteAction,
 } from '@/next/bindings/voice-router';
 import { permissionWhat, sayable } from '@/next/features/voice-live/permission';
@@ -50,6 +55,21 @@ interface IVoiceHandsArgs {
   /** A board or a file is open for quick edits («тёмная тема» may be the board's). */
   overBoard?: boolean;
   controls: { current: IVoiceLiveControls | null };
+  /** The assistant's voice: its focus, its talk, the chats under its control. */
+  assistant?: IAssistantHands | null;
+}
+
+/** What the assistant's voice gives its hands. */
+export interface IAssistantHands {
+  /** The chat in focus now (work without a chat named goes there). */
+  focus: () => ConvId | null;
+  setFocus: (chat: ConvId) => void;
+  /** Something done to a chat or a chat's news: written in the talk as an event. */
+  onChat: (e: IChatEvent) => void;
+  /** The chats under control: their turns are followed while the hands are on. */
+  chats: readonly ConvId[];
+  /** The plan's short line (with no call on, the talk writes it as the assistant's). */
+  said?: (text: string) => void;
 }
 
 /** A chat the voice gave work to, followed until its agent is done. */
@@ -62,6 +82,8 @@ interface IFollowed {
   since: number;
   /** Its answer is told (the voice's own chat tells its answers itself, voice-live-agent.tsx). */
   speak: boolean;
+  /** A chat under the assistant's control: followed turn after turn, never dropped. */
+  keep?: boolean;
 }
 
 /** How long a followed chat stays stopped before its turn counts as over. */
@@ -75,7 +97,14 @@ export const useVoiceHands = ({
   chatHere = null,
   overBoard = false,
   controls,
+  assistant = null,
 }: IVoiceHandsArgs) => {
+  // The assistant's hands are read when used: they change every render, the watches below must not restart.
+  const asst = useRef(assistant);
+  useLayoutEffect(() => {
+    asst.current = assistant;
+  });
+  const isAssistant = assistant !== null;
   const theme = useThemeMaybe();
   const resolvedTheme = theme?.resolvedTheme ?? 'dark';
   const setTheme = (next: string) => theme?.setTheme(next as Parameters<typeof theme.setTheme>[0]);
@@ -89,7 +118,8 @@ export const useVoiceHands = ({
   // During a call every chat that starts waiting for the person (a question, a permission) is told by voice: the
   // person answers out loud and the router answers the chat. Its channel is opened so its words are known.
   useEffect(() => {
-    if (!live) return;
+    // The assistant writes a question of a chat under its control in its talk even with no call on.
+    if (!live && !isAssistant) return;
     const release = watchWaiting();
     const told = new Set<string>();
     const waitingNow = () =>
@@ -108,6 +138,19 @@ export const useVoiceHands = ({
         // told here too, in gist, with the whole command on the screen («почему просит до сих пор»).
         if (c.id === conv && p && !q && sayable(p)) continue;
         told.add(key);
+        const a = asst.current;
+        if (a && (a.chats.includes(c.id) || followed.current.has(c.id)))
+          a.onChat({
+            kind: 'asked',
+            chat: c.id,
+            title: c.title || t('next.voice.cards.untitled'),
+            detail: q
+              ? [q.question || q.header, ...q.options.map((o, i) => `${i + 1}) ${o.label}`)].join('\n')
+              : p
+                ? permissionWhat(p)
+                : '',
+            key,
+          });
         const what = q
           ? `asks: «${q.question || q.header}»; options: ${q.options.map((o, i) => `${i + 1}) ${o.label}`).join('; ')}`
           : `wants permission to run: «${(p ? permissionWhat(p) : '').slice(0, 400)}» (the whole of it is on the ` +
@@ -125,7 +168,7 @@ export const useVoiceHands = ({
       unsub();
       release();
     };
-  }, [live, conv, controls]);
+  }, [live, isAssistant, conv, controls]);
 
   // The chats the voice gave work to are followed: when an agent is done, the voice tells its answer («голос
   // один на всё приложение» — a new chat made by voice, a message to another chat, an answered question).
@@ -139,13 +182,33 @@ export const useVoiceHands = ({
         quietAt: null,
         since: Date.now(),
         speak: chat !== conv,
+        keep: followed.current.get(chat)?.keep,
       });
       setFollowTick((n) => n + 1);
     },
     [conv],
   );
+  // The chats under the assistant's control are followed for good: each of their turns is told when it is over.
+  const controlled = assistant?.chats.join(',') ?? '';
   useEffect(() => {
-    if (!live || followed.current.size === 0) return;
+    const ids = new Set(controlled ? (controlled.split(',') as ConvId[]) : []);
+    for (const [id, f] of followed.current) if (f.keep && !ids.has(id)) followed.current.delete(id);
+    for (const id of ids) {
+      const f = followed.current.get(id);
+      if (f) f.keep = true;
+      else
+        followed.current.set(id, {
+          act: 0,
+          started: false,
+          quietAt: null,
+          since: Date.now(),
+          speak: true,
+          keep: true,
+        });
+    }
+  }, [controlled]);
+  useEffect(() => {
+    if ((!live && !isAssistant) || followed.current.size === 0) return;
     const channels = new Map<ConvId, () => void>();
     const check = () => {
       const now = Date.now();
@@ -161,7 +224,7 @@ export const useVoiceHands = ({
           continue;
         }
         if (!f.started) {
-          if (now - f.since > NEVER_MS) {
+          if (!f.keep && now - f.since > NEVER_MS) {
             followed.current.delete(id);
             updateAct(f.act, { state: ACT.done });
           }
@@ -169,12 +232,19 @@ export const useVoiceHands = ({
         }
         f.quietAt ??= now;
         if (now - f.quietAt < SETTLE_MS) continue;
-        followed.current.delete(id);
+        if (f.keep) followed.current.set(id, { ...f, act: 0, started: false, quietAt: null, since: now });
+        else followed.current.delete(id);
         const failed = c.lastTurn?.status === 'failed' || k === 'launch-failed';
         updateAct(f.act, { state: failed ? ACT.failed : ACT.done });
         if (!f.speak) continue;
         const last = chatLines(new ItemsBuilder(id, c.machineId).snapshot(), 1)[0];
         const answer = last?.role === 'assistant' ? spokenResult(last.text).slice(0, 1200) : '';
+        asst.current?.onChat({
+          kind: failed ? 'failed' : 'done',
+          chat: id,
+          title: c.title || t('next.voice.cards.untitled'),
+          detail: last?.role === 'assistant' ? last.text : '',
+        });
         void controls.current?.say(
           answer
             ? `The chat «${c.title || 'untitled'}» is done. Its answer: «${answer}». Tell the person its gist in one or ` +
@@ -190,10 +260,12 @@ export const useVoiceHands = ({
       window.clearInterval(timer);
       for (const release of channels.values()) release();
     };
-  }, [live, followTick, controls]);
+  }, [live, isAssistant, followTick, controlled, controls]);
 
   /** The agent chat on screen, if one is: the talk follows the person there; else the talk's own chat. */
   const focusChat = (): ConvId | null => {
+    // The assistant works on its focus, wherever the person is.
+    if (asst.current) return asst.current.focus();
     const r = parseRoute(Router.asPath);
     if (r.kind !== ROUTE.chat) return conv;
     const c = conversationsStore.get(r.id as ConvId);
@@ -205,6 +277,12 @@ export const useVoiceHands = ({
     const c = conversationsStore.get(id);
     if (!c || !text.trim()) return;
     sendMessage(c.machineId, { conversationId: id, text, attachments: [], mode: sendModeNow(id) });
+    asst.current?.onChat({
+      kind: 'sent',
+      chat: id,
+      title: c.title || t('next.voice.cards.untitled'),
+      detail: text,
+    });
     follow(
       id,
       addAct(
@@ -254,13 +332,14 @@ export const useVoiceHands = ({
     const here = away ? null : chatHere;
     const ctx = {
       machine,
-      conv: focus,
+      conv: isAssistant ? null : focus,
       screen: here
         ? `route: ChatGPT talk «${here}» (a plain talk: it answers and writes texts; it has no machine)`
         : '',
       history: history.current,
       theme: resolvedTheme,
       sidebarFolded: railFolded,
+      ...(isAssistant ? { mode: 'assistant' as const, focus } : {}),
     };
     // A simple command (the theme, a page, a chat by name) is done at once, without the model (voice-quick.ts).
     const quickCtx = {
@@ -280,21 +359,20 @@ export const useVoiceHands = ({
         return false;
       }
     }
-    const toWork = (text: string) => (away ? toChat(focus, text) : toAgent(text));
+    // The assistant has no chat of its own: its «agent» is work for its focus or a new chat (work below).
+    const toWork = (text: string) =>
+      isAssistant ? void work(text) : away ? toChat(focus, text) : toAgent(text);
     const onlyAgent = plan.actions.length > 0 && plan.actions.every((a) => a.do === 'agent');
     if (onlyAgent) {
-      toWork(plan.actions.map((a) => a.text).join('\n'));
+      const text = plan.actions.map((a) => a.text).join('\n');
+      // The assistant's «agent» never means «this chat»: the focus, or a new chat.
+      if (isAssistant) return work(text);
+      toWork(text);
       return true;
     }
-    const cur = focus ? conversationsStore.get(focus) : undefined;
     const ok = await runPlan(plan, {
-      machine,
-      conv: focus,
+      ...planHands(focus),
       chatHere: here,
-      follow,
-      folder: cur?.cwd ?? startFolder([...conversationsByActivity()], machine),
-      setTheme,
-      sidebarFolded: railFolded,
       toAgent: toWork,
       show: (what, a) => {
         if (what === 'chats') {
@@ -342,7 +420,39 @@ export const useVoiceHands = ({
     });
     if (!ok) return false;
     void say(`Say just this to the person, in a few words: «${plan.say}»`, task.id);
+    if (plan.say) asst.current?.said?.(plan.say);
     return true;
+  };
+
+  /** The hands a plan is done with, besides the cards and the reading (routed adds them). */
+  const planHands = (focus: ConvId | null): IPlanHands => {
+    const cur = focus ? conversationsStore.get(focus) : undefined;
+    const a = asst.current;
+    return {
+      machine,
+      conv: focus,
+      chatHere: null,
+      follow,
+      folder: cur?.cwd ?? startFolder([...conversationsByActivity()], machine),
+      setTheme,
+      sidebarFolded: railFolded,
+      toAgent: (text) => (text ? toChat(focus as ConvId, text) : undefined),
+      show: () => undefined,
+      readAloud: () => undefined,
+      stop: () => window.setTimeout(() => controls.current?.end?.(), 3500),
+      ...(a ? { assistant: true, onChat: a.onChat, focus: a.setFocus } : {}),
+    };
+  };
+
+  /** The assistant's work with no plan: to the chat in focus, or a new chat when nothing is in focus. */
+  const work = async (text: string): Promise<boolean> => {
+    if (!text.trim()) return false;
+    const focus = asst.current?.focus() ?? null;
+    if (focus && conversationsStore.get(focus)) {
+      toChat(focus, text);
+      return true;
+    }
+    return newChatWith(text, planHands(null));
   };
 
   const onLine = (line: IVoiceLine) => {
@@ -370,5 +480,5 @@ export const useVoiceHands = ({
     showOnVoiceStage(null);
     history.current = [];
   };
-  return { route: routed, onLine, onBegin, onEnd };
+  return { route: routed, work, onLine, onBegin, onEnd };
 };

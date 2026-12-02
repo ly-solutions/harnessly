@@ -302,7 +302,7 @@ const NewDesignField = ({ machine, draftKey, creating, start, extra, onFirst }: 
       toast(t('next.composer.uploadingWait'), { tone: 'info' });
       return;
     }
-    // No words and nothing attached: the context alone is no message.
+    // No words and nothing attached: the context alone is no message; a picked block is one.
     if (nothingToSend({ text, attached: uploads.ready.length + (extra.notes?.notes.length ?? 0) })) return;
     const clientId = onFirst(extra.wrap(text.trim()), [...uploads.ready, ...(extra.attachments ?? [])]);
     if (!clientId) return;

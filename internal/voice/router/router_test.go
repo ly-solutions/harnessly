@@ -129,3 +129,50 @@ func TestMemoryRecallerFindsByStems(t *testing.T) {
 		t.Fatalf("gotExtra %v", gotExtra)
 	}
 }
+
+func TestAssistantTurnsAgentIntoSendOrNewChat(t *testing.T) {
+	a := Request{Mode: ModeAssistant, Focus: "c2", Chats: req.Chats}
+	got := Clean([]Action{{Do: DoAgent, Text: "сделай X"}, {Do: DoAgent, Text: " "}}, a)
+	if len(got) != 1 || got[0].Do != DoSend || got[0].Chat != "c2" || got[0].Text != "сделай X" {
+		t.Fatalf("focus: %+v", got)
+	}
+	for _, focus := range []string{"", "gone"} {
+		a.Focus = focus
+		got = Clean([]Action{{Do: DoAgent, Text: "сделай X"}}, a)
+		if len(got) != 1 || got[0].Do != DoNewChat || got[0].Text != "сделай X" || got[0].Chat != "" {
+			t.Fatalf("focus %q: %+v", focus, got)
+		}
+	}
+	// A chat's own voice keeps its agent action.
+	if got = Clean([]Action{{Do: DoAgent, Text: "x"}}, Request{Focus: "c2", Chats: req.Chats}); got[0].Do != DoAgent {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestFocusAndStopChatNeedAKnownChat(t *testing.T) {
+	got := Clean([]Action{{Do: DoFocus, Chat: "Бэкенд"}, {Do: DoStopChat, Chat: "c1"}, {Do: DoFocus, Chat: "zzz"}, {Do: DoStopChat}}, req)
+	if len(got) != 2 || got[0].Chat != "c2" || got[1].Do != DoStopChat || got[1].Chat != "c1" {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestAssistantRoutePlansThroughTheRules(t *testing.T) {
+	var instr, prompt string
+	r := Router{Ask: func(_ context.Context, i, p string) (string, error) {
+		instr, prompt = i, p
+		return `{"say":"передал","actions":[{"do":"agent","text":"проверь тесты"}]}`, nil
+	}}
+	p, err := r.Route(context.Background(), Request{Task: "проверь тесты", Mode: ModeAssistant, Focus: "c1", Chats: req.Chats})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Actions) != 1 || p.Actions[0].Do != DoSend || p.Actions[0].Chat != "c1" {
+		t.Fatalf("%+v", p.Actions)
+	}
+	if !strings.Contains(instr, "NEVER plan \"agent\"") || !strings.Contains(instr, `"do":"stop_chat"`) || !strings.Contains(prompt, "Chat in focus: id=c1") {
+		t.Fatal("assistant rules or focus missing")
+	}
+	if i := InstructionsFor(Request{}); strings.Contains(i, "NEVER plan") || !strings.Contains(i, `"do":"focus"`) {
+		t.Fatal("chat voice instructions wrong")
+	}
+}

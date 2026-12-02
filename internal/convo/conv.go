@@ -1878,7 +1878,7 @@ func (c *conv) pump(now time.Time) {
 	if c.rec.Session != "" {
 		pane = c.d.Machine.Pane(c.rec.Session)
 	}
-	if pane == nil || len(c.box.Queue().Items) == 0 && !c.box.NeedsLook(now) {
+	if pane == nil || c.antigravityStructured() || len(c.box.Queue().Items) == 0 && !c.box.NeedsLook(now) {
 		c.pumpWith(pane, nil, now)
 		return
 	}
@@ -1911,6 +1911,11 @@ func (c *conv) pumpWith(pane typist.Pane, look *typist.Screen, now time.Time) {
 	if c.typing || c.switching || c.busyGate || c.deletedAt != 0 {
 		return
 	}
+	if c.antigravityStructured() {
+		// Antigravity ACP delivers prompts, images, and steer over its JSON-RPC socket rather than typing into tmux;
+		// passing a terminal screen would make typist.Decide refuse images and steer as DecideWait (agent-busy).
+		look = nil
+	}
 	a := outbox.Agent{State: c.rec.State, Foreground: c.probe.Foreground, HandOver: c.probe.HandOver || c.handOverTool(),
 		Provider: c.rec.Provider, Screen: look}
 	job, ch := c.box.Pump(a, c.fd.Size(), now)
@@ -1927,6 +1932,11 @@ func (c *conv) pumpWith(pane typist.Pane, look *typist.Screen, now time.Time) {
 		return
 	}
 	c.typeJob(job, pane, now)
+}
+
+// antigravityStructured reports whether this Antigravity conversation is actively driven by the ACP bridge socket.
+func (c *conv) antigravityStructured() bool {
+	return c.rec.Provider == wire.ProviderAntigravity && c.d.Input != nil && !c.inputOff
 }
 
 // structured: the job goes over the agent's structured channel. A line the agent's terminal reads as a command of its

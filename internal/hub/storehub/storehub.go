@@ -974,6 +974,7 @@ func (s *Store) viewHolds(ctx context.Context, m store.Machine) (map[string]Gran
 // project shared with someone reaches their machine within a round trip, not after the wait and the cache (GitHub #193).
 func (s *Store) AccessChanged(spaceID string) {
 	s.forgetViews(spaceID)
+	s.forgetKitViews()
 	s.mu.Lock()
 	ch := s.nudges[spaceID]
 	delete(s.nudges, spaceID)

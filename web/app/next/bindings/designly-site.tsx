@@ -21,6 +21,7 @@ import ShareDialog from '@/next/features/designly/access/share-dialog';
 import { guestViewOf } from '@/next/features/designly/access/guest-view';
 import { LINK_KIND, type ILinkContext } from '@/next/features/designly/access/link-form';
 import ResourceShare from '@/next/features/designly/access/resource-share';
+import { takeCopy } from '@/next/features/designly/access/project-place';
 import { isResourceView, useResourceView, VIEW_STATE } from '@/next/features/designly/access/use-resource';
 import PublishSection from '@/next/features/designly/publish/publish-section';
 import { usePublish } from '@/next/features/designly/publish/use-publish';
@@ -573,6 +574,15 @@ const DesignlySiteInner = ({
   const machineDown = arriving && snapshot?.machine === MACHINE_SAID.down;
   // A machine still to answer is let finish its read (its wait ends in «down» at worst) before the next one starts.
   const machineWaiting = snapshot?.machine === MACHINE_SAID.waiting;
+  // With copies on demand, asking to edit a hub copy brings the project to this machine right away.
+  const copyAsked = useRef<string | null>(null);
+  useEffect(() => {
+    if (!arriving || !asked || machineDown || card !== undefined) return;
+    const key = `${machine}|${id}`;
+    if (copyAsked.current === key) return;
+    copyAsked.current = key;
+    void takeCopy(id).catch(() => undefined);
+  }, [arriving, asked, machineDown, card, machine, id]);
   useEffect(() => {
     if (!arriving || machineWaiting) return;
     const wait = machineDown ? AWAY_POLL_MS : asked ? ARRIVING_ASKED_MS : ARRIVING_MS;
@@ -970,6 +980,7 @@ const DesignlySiteInner = ({
     owner: project?.design.owner?.name ?? null,
     onPagesChanged: () => setAttempt((n) => n + 1),
     hrefOf: (page) => designAddress(id, page, card) ?? '',
+    card,
   });
   // The versions of the project and of its kit: «Версии» opens the side panel's tab, the kit's band over the view.
 

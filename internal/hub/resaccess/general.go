@@ -48,8 +48,9 @@ func (s *Service) general(t *txn, ref Ref, target string) (map[string]any, error
 	return out, nil
 }
 
-// setGeneral switches the general link to level; on, it keeps the address it had when the hub can open it.
-func (s *Service) setGeneral(t *txn, ref Ref, actor, level, target string) error {
+// setGeneral switches the general link to level; on, it keeps the address it had when the hub can open it,
+// unless rotate is true — in which case the previous link is permanently revoked and a new token is minted.
+func (s *Service) setGeneral(t *txn, ref Ref, actor, level, target string, rotate bool) error {
 	l, enc, ok, err := t.generalLink(ref)
 	if err != nil {
 		return err
@@ -60,16 +61,20 @@ func (s *Service) setGeneral(t *txn, ref Ref, actor, level, target string) error
 		}
 		return t.revokeLink(ref, actor, l.ID)
 	}
+	var replaced string
 	if ok {
-		if _, kept := s.Seal.Open(sealTable, l.ID, enc); kept {
-			if _, err := t.q.Exec(t.ctx, `UPDATE resource_guest_links SET revoked_at = NULL, expires_at = NULL, rights = ?, options = ? WHERE link_id = ?`,
-				level, target, l.ID); err != nil {
-				return err
+		if !rotate {
+			if _, kept := s.Seal.Open(sealTable, l.ID, enc); kept {
+				if _, err := t.q.Exec(t.ctx, `UPDATE resource_guest_links SET revoked_at = NULL, expires_at = NULL, rights = ?, options = ? WHERE link_id = ?`,
+					level, target, l.ID); err != nil {
+					return err
+				}
+				return t.log(ref, actor, "link_general", l.ID, map[string]any{"rights": level})
 			}
-			return t.log(ref, actor, "link_general", l.ID, map[string]any{"rights": level})
 		}
-		// The hub's key changed: the old address cannot be copied again, a new one replaces it. The old link stops
-		// being the general one, or a new link made in the same second could lose the pick to it.
+		// Either the caller explicitly asked to rotate the link or the hub's key changed: permanently revoke the old
+		// link and clear its general marker so the new link becomes the sole general link for this resource.
+		replaced = l.ID
 		if err := t.revokeLink(ref, actor, l.ID); err != nil {
 			return err
 		}
@@ -85,10 +90,13 @@ func (s *Service) setGeneral(t *txn, ref Ref, actor, level, target string) error
 		nullStr(s.Seal.Seal(sealTable, made.ID, token)), made.ID); err != nil {
 		return err
 	}
+	if rotate && replaced != "" {
+		return t.log(ref, actor, "link_general_rotated", made.ID, map[string]any{"rights": level, "replaced": replaced})
+	}
 	return t.log(ref, actor, "link_general", made.ID, map[string]any{"rights": level})
 }
 
-// generalRoute is PUT …/general {level}: a manager or the owner sets it (can.go: an editor who may share may not).
+// generalRoute is PUT …/general {level, rotate?}: a manager or the owner sets it (can.go: an editor who may share may not).
 func (s *Service) generalRoute(r *http.Request, ref Ref, actor string, info Info, change func(func(*txn) error) (any, int, error)) (any, int, error) {
 	b, err := readBody(r)
 	if err != nil {
@@ -98,5 +106,6 @@ func (s *Service) generalRoute(r *http.Request, ref Ref, actor string, info Info
 	if level != levelNone && level != roleView && level != roleComment {
 		return nil, 0, fail("bad_request", "Общий доступ: none, view или comment")
 	}
-	return change(func(t *txn) error { return s.setGeneral(t, ref, actor, level, info.Target) })
+	rotate, _ := b["rotate"].(bool)
+	return change(func(t *txn) error { return s.setGeneral(t, ref, actor, level, info.Target, rotate) })
 }

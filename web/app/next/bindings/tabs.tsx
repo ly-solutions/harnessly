@@ -62,6 +62,7 @@ const FIXED: Record<
   [ROUTE.review]: { icon: 'git-pull-request', title: () => t('next.reviewApp.title') },
   [ROUTE.help]: { icon: 'book-open', title: () => t('next.sidebar.help') },
   [ROUTE.learn]: { icon: 'graduation-cap', title: () => t('next.learn.title') },
+  [ROUTE.assistant]: { icon: 'mic', title: () => t('next.assistant.title') },
   [ROUTE.chatgpt]: { icon: 'message-square', title: () => t('next.chatgpt.side.title') },
   [ROUTE.settings]: { icon: 'settings', title: () => t('next.shell.settings') },
   [ROUTE.manage]: { icon: 'sliders-horizontal', title: () => t('next.sidebar.manage') },

@@ -19,6 +19,7 @@ import {
 } from 'react';
 import { Skeleton } from '@/next/ui/skeleton';
 import Icon from '@/next/ui/icon';
+import { useAssistantLive } from '@/next/features/assistant/store';
 import { t } from '@/next/i18n';
 import LoadFailed, { LOAD_FAILED_SIZE } from '@/next/ui/load-failed';
 import { useDelayed as useDelayedFlag } from '@/next/ui/skeleton';
@@ -248,6 +249,8 @@ export interface ISidebarProps {
   actions: IChatActions;
   onOpen: (id: string) => void;
   onNewChat: () => void;
+  /** The pinned row «Ассистент» at the top of the menu; absent, no row. */
+  assistant?: { current: boolean; onOpen: () => void };
   onSearch: () => void;
   onDesignly?: () => void;
   onNotifications: (anchor: HTMLElement) => void;
@@ -322,6 +325,23 @@ export interface ISidebarDesigns {
   current: string | null;
   onOpen: (id: string) => void;
 }
+
+/** The pinned row «Ассистент»: the voice assistant's talk; a dot while a call is on. */
+export const AssistantRow = ({ current, onOpen }: { current: boolean; onOpen: () => void }) => {
+  const live = useAssistantLive();
+  return (
+    <nav className="hx-nav hx-nav--assistant" aria-label={t('next.assistant.title')}>
+      <NavItem
+        icon="mic"
+        label={t('next.assistant.title')}
+        current={current}
+        dot={live}
+        index={0}
+        onClick={onOpen}
+      />
+    </nav>
+  );
+};
 
 interface INavItemProps {
   icon: string;
@@ -757,6 +777,7 @@ const Sidebar = ({
   actions,
   onOpen,
   onNewChat,
+  assistant,
   onSearch,
   onDesignly,
   apps = null,
@@ -1277,6 +1298,8 @@ const Sidebar = ({
           <Icon name="x" />
         </button>
       </div>
+
+      {assistant && <AssistantRow current={assistant.current} onOpen={assistant.onOpen} />}
 
       <nav ref={navRef} className="hx-nav" aria-label={t('next.sidebar.actions')}>
         {layout.top

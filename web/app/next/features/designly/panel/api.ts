@@ -132,8 +132,10 @@ export const fetchSiteComments = async (
   m: MachineId,
   artifact: string,
   signal?: AbortSignal,
+  card?: string,
 ): Promise<ISiteComment[]> => {
-  const answer = await readOrSnapshot(m, site(`/comments?artifact=${encodeURIComponent(artifact)}`), {
+  const qs = `artifact=${encodeURIComponent(artifact)}${card ? `&card=${encodeURIComponent(card)}` : ''}`;
+  const answer = await readOrSnapshot(m, site(`/comments?${qs}`), {
     signal,
     cache: 'no-store',
   });
@@ -160,7 +162,7 @@ const must = (v: ISiteComment | null): ISiteComment => {
   return v;
 };
 
-export const addSiteComment = async (m: MachineId, artifact: string, draft: ICommentDraft) => {
+export const addSiteComment = async (m: MachineId, artifact: string, draft: ICommentDraft, card?: string) => {
   const { drawing, ...rest } = draft;
   const shapes = drawing?.map((sh) => ({
     kind: sh.kind,
@@ -174,19 +176,50 @@ export const addSiteComment = async (m: MachineId, artifact: string, draft: ICom
       await runtimeJson(
         m,
         site('/comments'),
-        postJson({ artifact, ...rest, ...(shapes && shapes.length > 0 ? { drawing: { shapes } } : {}) }),
+        postJson({
+          artifact,
+          ...(card ? { card } : {}),
+          ...rest,
+          ...(shapes && shapes.length > 0 ? { drawing: { shapes } } : {}),
+        }),
       ),
     ),
   );
 };
 
-export const resolveSiteComment = async (m: MachineId, artifact: string, id: string, resolved: boolean) =>
+export const resolveSiteComment = async (
+  m: MachineId,
+  artifact: string,
+  id: string,
+  resolved: boolean,
+  card?: string,
+) =>
   must(
-    readSiteComment(await runtimeJson(m, site('/comments'), jsonInit('PATCH', { artifact, id, resolved }))),
+    readSiteComment(
+      await runtimeJson(
+        m,
+        site('/comments'),
+        jsonInit('PATCH', { artifact, ...(card ? { card } : {}), id, resolved }),
+      ),
+    ),
   );
 
-export const reactSiteComment = async (m: MachineId, artifact: string, id: string, react: string) =>
-  must(readSiteComment(await runtimeJson(m, site('/comments'), jsonInit('PATCH', { artifact, id, react }))));
+export const reactSiteComment = async (
+  m: MachineId,
+  artifact: string,
+  id: string,
+  react: string,
+  card?: string,
+) =>
+  must(
+    readSiteComment(
+      await runtimeJson(
+        m,
+        site('/comments'),
+        jsonInit('PATCH', { artifact, ...(card ? { card } : {}), id, react }),
+      ),
+    ),
+  );
 
 /** The comment that calls @harnessly goes to the agent of the chat: the person's own machine is asked. While it is off
  *  the hub keeps the comment and hands it on when the machine is back: true then, the comment waits. */

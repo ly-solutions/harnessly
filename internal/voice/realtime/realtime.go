@@ -102,6 +102,9 @@ const (
 	// ModeDigest reads the day's digest out phrase by phrase, as the page sends them, and answers questions about it
 	// itself; it hands nothing over.
 	ModeDigest = "digest"
+	// ModeAssistant is the voice assistant's own talk: the voice coordinates the person's many agent chats,
+	// does no work itself and hands every task over.
+	ModeAssistant = "assistant"
 )
 
 // Routes a call can take.
@@ -415,7 +418,7 @@ func (s *Service) Start(ctx context.Context, in CallInput) (*Started, error) {
 	voice := pick(in.Voice, st.Voice, Voices[r])
 	model := pick(in.Model, st.Model, s.modelsOf(r))
 	mode := in.Mode
-	if mode != ModeChat && mode != ModeDigest {
+	if mode != ModeChat && mode != ModeDigest && mode != ModeAssistant {
 		mode = ModeAgent
 	}
 	style := Style{

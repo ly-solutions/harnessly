@@ -46,6 +46,8 @@ export const useSiteComments = (
   project: string,
   /** The chat the board is open beside: a comment that calls @harnessly goes to its agent. */
   chat: string | null,
+  /** Card key for a project shared from another space. */
+  card?: string,
 ): ISiteComments => {
   const [comments, setComments] = useState<ISiteComment[]>([]);
   const [open, setOpen] = useState<string | null>(null);
@@ -53,7 +55,8 @@ export const useSiteComments = (
   const [tick, setTick] = useState(0);
   useEffect(() => {
     const now = new AbortController();
-    const read = () => fetchSiteComments(machine, project, now.signal).then(setComments, () => undefined);
+    const read = () =>
+      fetchSiteComments(machine, project, now.signal, card).then(setComments, () => undefined);
     void read();
     const timer = setInterval(() => {
       if (!document.hidden) void read();
@@ -62,7 +65,7 @@ export const useSiteComments = (
       now.abort();
       clearInterval(timer);
     };
-  }, [machine, project, tick]);
+  }, [machine, project, card, tick]);
   // The thread the address names (`?comment=`, a mention in the bell) opens once the threads are read.
   const asked = useRef(new URLSearchParams(window.location.search).get('comment'));
   useEffect(() => {
@@ -107,11 +110,16 @@ export const useSiteComments = (
     setPlacing,
     add: async (draft) => {
       try {
-        const c = await addSiteComment(machine, project, {
-          ...draft,
-          parent: '',
-          agent: AGENT_MENTION.test(draft.text),
-        });
+        const c = await addSiteComment(
+          machine,
+          project,
+          {
+            ...draft,
+            parent: '',
+            agent: AGENT_MENTION.test(draft.text),
+          },
+          card,
+        );
         put(c);
         handOn(c);
         return c;
@@ -122,17 +130,22 @@ export const useSiteComments = (
     },
     reply: async (thread, text, mentions) => {
       try {
-        const c = await addSiteComment(machine, project, {
-          board: '',
-          x: 0,
-          y: 0,
-          block: '',
-          label: '',
-          text,
-          parent: thread,
-          mentions,
-          agent: AGENT_MENTION.test(text),
-        });
+        const c = await addSiteComment(
+          machine,
+          project,
+          {
+            board: '',
+            x: 0,
+            y: 0,
+            block: '',
+            label: '',
+            text,
+            parent: thread,
+            mentions,
+            agent: AGENT_MENTION.test(text),
+          },
+          card,
+        );
         put(c);
         handOn(c);
         return true;
@@ -142,13 +155,13 @@ export const useSiteComments = (
       }
     },
     resolve: (thread, resolved) => {
-      resolveSiteComment(machine, project, thread, resolved).then(put, (e: unknown) => {
+      resolveSiteComment(machine, project, thread, resolved, card).then(put, (e: unknown) => {
         failed(e);
         setTick((n) => n + 1);
       });
     },
     react: (comment, emoji) => {
-      reactSiteComment(machine, project, comment, emoji).then(put, failed);
+      reactSiteComment(machine, project, comment, emoji, card).then(put, failed);
     },
   };
 };

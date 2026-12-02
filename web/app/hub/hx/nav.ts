@@ -1,6 +1,6 @@
 // The new hub's menu by role, as the design draws it: the admin sees the tenant, its settings and the organization;
 // the lead sees their team; the member sees their own screens. A section that is off for the organization is not shown at all.
-import type { Role, Section } from '../org/types';
+import type { AdminScope, Role, Section } from '../org/types';
 
 export interface HxNavItem {
   id: string;
@@ -42,14 +42,19 @@ export const NAV_HINT: Partial<Record<Section, string>> = {
  * The board's one group «Организация»: Обзор, Люди и команды, Машины, Окружение, Аналитика, Эффективность, Модели и
  * подписки, Настройки организации — in this order. A lead and a member get «Моя команда» in place of the people.
  */
+const isOrgAdmin = (role: Role, adminScope?: AdminScope): boolean =>
+  adminScope !== undefined ? adminScope === 'org' || adminScope === 'instance' : role === 'admin';
+
 export const navOf = (
   role: Role,
   _teamName: string | null,
   features: readonly string[],
   _scope: 'org' | 'tenant' = 'tenant',
   extViews = false,
+  adminScope?: AdminScope,
 ): HxNavGroup[] => {
   const live = features.includes('ui.hx.live');
+  const orgAdmin = isOrgAdmin(role, adminScope);
   const items: HxNavItem[] = [item('overview', 'Обзор', 'house', 'overview')];
   if (role === 'admin') items.push(item('teams', 'Люди и команды', 'users', 'teams'));
   else if (role === 'lead') items.push(item('team', 'Моя команда', 'users', 'team'));
@@ -59,19 +64,27 @@ export const navOf = (
   if (live) items.push(item('efficiency', 'Эффективность', 'gauge', 'efficiency'));
   if (role !== 'member') items.push(item('accounts', 'Модели и подписки', 'cpu', 'accounts'));
   if (extViews && role !== 'member') items.push(item('extensions', 'Расширения', 'blocks', 'extensions'));
-  if (role === 'admin') items.push(item('settings', 'Настройки организации', 'settings', 'settings'));
-  if (role === 'admin') items.push(item('capabilities', 'Возможности', 'sliders-horizontal', 'capabilities'));
+  if (orgAdmin) items.push(item('settings', 'Настройки организации', 'settings', 'settings'));
+  if (orgAdmin) items.push(item('capabilities', 'Возможности', 'sliders-horizontal', 'capabilities'));
   return [{ label: 'Организация', items }];
 };
 
 /** The sections a role may open in the new hub; anything else goes to the overview. */
-export const hxSectionsOf = (role: Role, features: readonly string[], extViews = false): Section[] => {
+export const hxSectionsOf = (
+  role: Role,
+  features: readonly string[],
+  extViews = false,
+  adminScope?: AdminScope,
+): Section[] => {
   const env: Section[] = features.includes('env') ? ['env'] : [];
-  const tools: Section[] = features.includes('ui.hx.live') ? ['efficiency', 'tools'] : [];
-  // The organization's own settings are its admin's only.
-  const settings: Section[] = role === 'admin' ? ['settings', 'capabilities'] : [];
+  const live = features.includes('ui.hx.live');
+  // The tools endpoint requires View on the scope, so members only get efficiency (personal view).
+  const memberLive: Section[] = live ? ['efficiency'] : [];
+  const staffLive: Section[] = live ? ['efficiency', 'tools'] : [];
+  // The organization's own settings and capabilities require Manage(org).
+  const settings: Section[] = isOrgAdmin(role, adminScope) ? ['settings', 'capabilities'] : [];
   return role === 'member'
-    ? ['overview', 'analytics', 'machines', 'map', 'profile', ...tools, ...env]
+    ? ['overview', 'analytics', 'machines', 'map', 'profile', ...memberLive, ...env]
     : [
         'overview',
         'analytics',
@@ -81,7 +94,7 @@ export const hxSectionsOf = (role: Role, features: readonly string[], extViews =
         'teams',
         'team',
         'accounts',
-        ...tools,
+        ...staffLive,
         ...env,
         ...(extViews ? (['extensions'] as Section[]) : []),
         ...settings,

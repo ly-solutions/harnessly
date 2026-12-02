@@ -3,7 +3,17 @@
 // the page can do (pages, settings sections, themes, settings, models) — and the plan that comes back is carried out
 // here: a page opened, the theme or the sidebar changed, a message sent to another chat, an agent's question answered,
 // a card put on the voice's stage. Work for the chat's own agent comes back as an "agent" action and goes the old way.
-import { answerQuestion, createConversation, decidePermission, sendMessage, setModel } from '@/next/commands';
+// The assistant's voice asks in mode "assistant" with its focus: there is no chat of its own, work goes to
+// the focus or a new chat, and every action on a chat is told back (onChat) to be written in its talk as an event.
+import {
+  answerQuestion,
+  createConversation,
+  decidePermission,
+  interrupt,
+  sendMessage,
+  setModel,
+} from '@/next/commands';
+import type { TAssistantEvent } from '@/next/features/assistant/api';
 import { settled } from '@/next/bindings/outcome';
 import { hub } from '@/next/core/realtime/hub';
 import { launchModel } from '@/next/features/composer/agents';
@@ -104,7 +114,7 @@ const AGENTS: readonly [string, string][] = [
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const PANE_TABS = ['browser', 'terminal', 'files', 'changes', 'artifacts', 'plan'];
 
-const stateOf = (c: Conversation): string => {
+export const stateOf = (c: Conversation): string => {
   switch (c.state.k) {
     case 'working':
     case 'starting':
@@ -177,6 +187,10 @@ export interface IRouteContext {
   history: string[];
   theme: string;
   sidebarFolded: boolean;
+  /** The assistant's voice: no current chat; work goes to the focus or a new chat. */
+  mode?: 'assistant';
+  /** The chat in the assistant's focus. */
+  focus?: ConvId | null;
 }
 
 const readingLine = (): string => {
@@ -192,9 +206,13 @@ export const routeRequest = (task: string, said: string | undefined, ctx: IRoute
   const settings = meStore.get();
   const s = settings.k === 'ready' ? settings.me.settings : null;
   const paneOpen = ctx.conv ? chatPaneOf(ctx.conv).open : false;
+  const assistant = ctx.mode === 'assistant';
+  // The assistant's focus is its «current» chat for the list; the router reads the focus itself.
+  const current = assistant ? (ctx.focus ?? null) : ctx.conv;
   return {
     task,
     said,
+    ...(assistant ? { mode: 'assistant', focus: ctx.focus ?? '' } : {}),
     screen: [
       ctx.conv ? `route: chat (id ${ctx.conv})` : 'route: no chat open',
       `theme: ${ctx.theme}`,
@@ -211,7 +229,7 @@ export const routeRequest = (task: string, said: string | undefined, ctx: IRoute
       return {
         id: c.id,
         title: c.title || '(без названия)',
-        current: c.id === ctx.conv,
+        current: c.id === current,
         state: stateOf(c),
         agent: c.provider,
         updated: whenOf(c.lastActivityAt, now),
@@ -266,6 +284,24 @@ export interface IPlanHands {
   stop: () => void;
   /** A chat the voice gave work to (a message, a new chat): its answer is told when its agent is done. */
   follow?: (chat: ConvId, act: number) => void;
+  /** Something done to a chat (the assistant writes it in its talk as an event). */
+  onChat?: (event: IChatEvent) => void;
+  /** Makes a chat the current one (the assistant's focus); without it «focus» opens the chat. */
+  focus?: (chat: ConvId) => void;
+  /** The assistant's voice: no chat of its own. «agent» is work for the focus (toAgent follows it itself) or, with
+   *  nothing in focus, a new chat; a new chat is not opened (the person stays where they are). */
+  assistant?: boolean;
+}
+
+/** Something the hands did to a chat, or what a chat they follow came to. */
+export interface IChatEvent {
+  kind: TAssistantEvent;
+  chat: ConvId | null;
+  title: string;
+  /** The long part: what was sent to the agent, its answer, its question. */
+  detail?: string;
+  /** A question or a permission: its own key, so one is told once. */
+  key?: string;
 }
 
 const MOODS = new Set(['neutral', 'joy', 'sad', 'thinking', 'surprised']);
@@ -297,6 +333,7 @@ const runAction = async (a: IRouteAction, h: IPlanHands): Promise<boolean> => {
       if (!a.text) return false;
       if (!h.conv && !h.chatHere) return newChat({ ...a, do: 'new_chat' }, h);
       h.toAgent(a.text);
+      if (h.assistant) return true;
       if (h.conv)
         h.follow?.(h.conv, addAct(t('next.voice.acts.agent', { text: short(a.text) }), ACT.waiting, h.conv));
       return true;
@@ -310,6 +347,24 @@ const runAction = async (a: IRouteAction, h: IPlanHands): Promise<boolean> => {
         mode: sendModeNow(c.id),
       });
       h.follow?.(c.id, addAct(t('next.voice.acts.send', { title: titleOf(c) }), ACT.waiting, c.id));
+      h.onChat?.({ kind: 'sent', chat: c.id, title: titleOf(c), detail: a.text });
+      return true;
+    }
+    case 'focus': {
+      const c = chatOf(a.chat);
+      if (!c) return false;
+      if (h.focus) h.focus(c.id);
+      else goTo({ kind: ROUTE.chat, id: c.id });
+      addAct(t('next.voice.acts.focus', { title: titleOf(c) }), ACT.done, c.id);
+      h.onChat?.({ kind: 'focused', chat: c.id, title: titleOf(c) });
+      return true;
+    }
+    case 'stop_chat': {
+      const c = chatOf(a.chat);
+      if (!c) return false;
+      await settled(interrupt(c.machineId, c.id));
+      addAct(t('next.voice.acts.stopChat', { title: titleOf(c) }), ACT.done, c.id);
+      h.onChat?.({ kind: 'stopped', chat: c.id, title: titleOf(c) });
       return true;
     }
     case 'open_chat': {
@@ -329,6 +384,7 @@ const runAction = async (a: IRouteAction, h: IPlanHands): Promise<boolean> => {
       if (!valid && !a.text) return false;
       await settled(answerQuestion(c.machineId, c.id, q.id, answers));
       const said = valid ? (q.items[0]?.options[n]?.label ?? '') : (a.text ?? '');
+      h.onChat?.({ kind: 'sent', chat: c.id, title: titleOf(c), detail: said });
       h.follow?.(
         c.id,
         addAct(
@@ -348,6 +404,7 @@ const runAction = async (a: IRouteAction, h: IPlanHands): Promise<boolean> => {
       await settled(decidePermission(c.machineId, c.id, p.id, option));
       const key = a.allow === true ? 'next.voice.acts.allowed' : 'next.voice.acts.denied';
       h.follow?.(c.id, addAct(t(key, { title: titleOf(c) }), ACT.waiting, c.id));
+      h.onChat?.({ kind: 'sent', chat: c.id, title: titleOf(c), detail: t(key, { title: titleOf(c) }) });
       return true;
     }
     case 'new_chat':
@@ -447,6 +504,10 @@ const changeSetting = async (a: IRouteAction): Promise<boolean> => {
   return false;
 };
 
+/** A new chat with this work (the assistant's voice when nothing is in focus). */
+export const newChatWith = (text: string, h: IPlanHands): Promise<boolean> =>
+  newChat({ do: 'new_chat', text }, h);
+
 const newChat = async (a: IRouteAction, h: IPlanHands): Promise<boolean> => {
   if (!a.text) return false;
   // «claude:opus» from the catalog, or the agent and the model apart.
@@ -474,11 +535,13 @@ const newChat = async (a: IRouteAction, h: IPlanHands): Promise<boolean> => {
   const conv = await handle.conversation;
   if (!conv) {
     updateAct(act, { state: ACT.failed });
+    h.onChat?.({ kind: 'failed', chat: null, title: short(a.text, 40), detail: text });
     return false;
   }
   updateAct(act, { state: ACT.waiting, chat: conv });
+  h.onChat?.({ kind: 'created', chat: conv, title: short(a.text, 40), detail: text });
   // The new chat is opened; the voice goes on with the person there (its chat follows the screen, voice-hands.tsx).
-  goTo({ kind: ROUTE.chat, id: conv });
+  if (!h.assistant) goTo({ kind: ROUTE.chat, id: conv });
   h.follow?.(conv, act);
   return true;
 };

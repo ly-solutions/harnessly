@@ -88,6 +88,120 @@ func TestAMessageGoesOverTheStructuredChannel(t *testing.T) {
 	}
 }
 
+func TestAntigravityACPStatusAndContext(t *testing.T) {
+	r := newRig(t)
+	const session = "11111111-2222-4333-8444-555555555555"
+	var used, limit int64
+	r.deps = func(d *Deps) {
+		d.Window = func(provider wire.Provider, id, _ string) (int64, int64) {
+			if provider == wire.ProviderAntigravity && id == session {
+				return used, limit
+			}
+			return 0, 0
+		}
+	}
+	r.rt = r.runtime()
+	r.pane.screen = tui(t, "codex-idle-placeholder.ansi.txt")
+	r.rt.Import([]ImportTab{{ID: r.id, Session: "s1", Provider: wire.ProviderAntigravity, AgentSessionID: session}}, nil)
+	r.hook("session-start")
+	start := func() {
+		t.Helper()
+		if err := r.rt.InputTurnStarted(r.id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	window := func(wantUsed, wantLimit int64) {
+		t.Helper()
+		got, err := r.rt.Context(context.Background(), r.id)
+		if err != nil || got.UsedTokens != wantUsed || got.LimitTokens != wantLimit {
+			t.Fatalf("context = %+v, %v; want %d/%d", got, err, wantUsed, wantLimit)
+		}
+	}
+	if got, err := r.rt.Context(context.Background(), r.id); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("no ACP reading should be a missing context resource: %+v, %v", got, err)
+	}
+	start()
+	if got := r.state().K; got != wire.StateWorking {
+		t.Fatalf("before the first transcript line: %s", got)
+	}
+	r.tick(QuietAfter + time.Second)
+	r.tick(QuietAfter + time.Second)
+	if got := r.state().K; got != wire.StateWorking {
+		t.Fatalf("a quiet ACP turn is still working, got %s", got)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	reply := r.permissionHook(ctx, PermissionAsk{Tool: "Read", Cwd: "/w"})
+	p := r.waitCards(1)[0]
+	start()
+	if got := r.state(); got.K != wire.StateWaitingPermission || got.PermissionID != p.ID {
+		t.Fatalf("a replayed busy state closed the approval: %+v", got)
+	}
+	if res := r.do(wire.DecideCmd{OpID: "d1", ConversationID: r.id, PermissionID: p.ID, OptionID: p.Options[0].ID}); res.R != wire.ResultAccepted {
+		t.Fatalf("decide: %+v", res)
+	}
+	if got := answered(t, reply); !got.ok || got.reply.Behavior != "allow" {
+		t.Fatalf("ACP did not get the approval: %+v", got)
+	}
+	limit = 1048576
+	window(0, 1048576)
+	used = 29060
+	if err := r.rt.InputTurnEnded(r.id, false, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.state().K; got != wire.StateReady {
+		t.Fatalf("after ACP ended the turn: %s", got)
+	}
+	window(29060, 1048576)
+}
+
+// Antigravity chats running over the ACP bridge deliver images and mid-turn steer over the structured channel;
+// the terminal typist's screen check (which refuses images/steer for raw terminal TUI) must not hold them in agent-busy.
+func TestAntigravityStructuredImagesAndSteerBypassTerminalScreen(t *testing.T) {
+	in := &fakeInput{}
+	r := newRig(t)
+	r.deps = func(d *Deps) {
+		d.Input = in
+		d.Uploads = fakeUploads{
+			"up_PIC": {ID: "up_PIC", Name: "shot.png", Kind: wire.AttachmentImage, Mime: "image/png"},
+		}
+	}
+	r.rt = r.runtime()
+	// Screen that raw terminal typist would reject for images and steer.
+	r.pane.screen = "antigravity-acp bridge log\n"
+	r.rt.Import([]ImportTab{{ID: r.id, Session: "s1", Provider: wire.ProviderAntigravity}}, nil)
+	r.hook("session-start")
+	if err := r.rt.InputTurnEnded(r.id, false, ""); err != nil {
+		t.Fatal(err)
+	}
+	res := r.do(wire.SendCmd{
+		OpID:           "m1",
+		ConversationID: r.id,
+		ClientID:       "m1",
+		Text:           "посмотри скрин",
+		AttachmentIDs:  []string{"up_PIC"},
+		Mode:           wire.ModeQueue,
+		Kind:           wire.KindPrompt,
+	})
+	if res.R != wire.ResultQueued && res.R != wire.ResultAccepted {
+		t.Fatalf("send image: %+v", res)
+	}
+	r.tick(time.Second)
+	if len(in.got) != 1 || len(in.got[0].Images) != 1 {
+		t.Fatalf("image was not delivered to ACP input: %+v (msg=%+v)", in.got, r.message("m1"))
+	}
+
+	// While a turn is running, a steer message with text also goes straight to ACP instead of stalling.
+	if err := r.rt.InputTurnStarted(r.id); err != nil {
+		t.Fatal(err)
+	}
+	r.send("m-steer", "дополню промпт", wire.ModeSteer)
+	r.tick(time.Second)
+	if len(in.got) != 2 || in.got[1].Text != "дополню промпт" || !in.got[1].Steer {
+		t.Fatalf("steer was not delivered to ACP input: %+v (msg=%+v)", in.got, r.message("m-steer"))
+	}
+}
+
 // A channel that fails before the agent took anything loses no message: the same one is typed in the terminal, once,
 // and the conversation stays with the terminal.
 func TestAFailedChannelFallsBackToTyping(t *testing.T) {
