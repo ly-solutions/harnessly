@@ -2235,7 +2235,8 @@ func (c *conv) ultracodeAgain(now time.Time) {
 // gates kept past their time.
 func (c *conv) tick(now time.Time) {
 	c.input(agentstate.Input{K: agentstate.Tick, Alive: c.probe.Session && c.probe.Foreground}, now)
-	c.box.Starting = c.rec.State.K == wire.StateStarting
+	// A launch can be waiting on a person for longer than the carried prompt's confirmation timeout.
+	c.box.Starting = c.rec.State.K == wire.StateStarting || c.startupMenus && c.onDialog()
 	c.change(c.box.Tick(now), now)
 	for _, id := range slices.Clone(c.order) {
 		g := c.gates[id]

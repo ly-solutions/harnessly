@@ -20,10 +20,10 @@ const startupKeyScreen = `
  Enter to confirm · Esc to cancel
 `
 
-func startingWithMenu(t *testing.T, provider wire.Provider, menu string) *rig {
+func startingWithMenu(t *testing.T, provider wire.Provider, menu string, first *wire.FirstMessage) *rig {
 	t.Helper()
 	r := newRig(t)
-	r.id = r.made(r.do(wire.ConversationCreateCmd{OpID: "start", Cwd: "/w", Provider: provider}))
+	r.id = r.made(r.do(wire.ConversationCreateCmd{OpID: "start", Cwd: "/w", Provider: provider, First: first}))
 	r.pane.screen = menu
 	if err := r.rt.Attach(r.id, "s1", r.path, "sess"); err != nil {
 		t.Fatal(err)
@@ -35,7 +35,7 @@ func startingWithMenu(t *testing.T, provider wire.Provider, menu string) *rig {
 }
 
 func TestStartupCredentialChoice(t *testing.T) {
-	r := startingWithMenu(t, wire.ProviderClaude, startupKeyScreen)
+	r := startingWithMenu(t, wire.ProviderClaude, startupKeyScreen, nil)
 	p := r.waitsOnOneCard(t)
 	if p.State.Refused != nil || len(p.Options) != 2 || p.TurnID != nil {
 		t.Fatalf("startup choice: options=%d refused=%v", len(p.Options), p.State.Refused)
@@ -74,7 +74,7 @@ func TestUnknownStartupMenuOffersTerminal(t *testing.T) {
 	const menu = "\n Select account\n ❯ 1. private-fixture-marker\n   2. Other account\n Enter to confirm · Esc to cancel\n"
 	for _, provider := range []wire.Provider{wire.ProviderClaude, wire.ProviderCodex} {
 		t.Run(string(provider), func(t *testing.T) {
-			r := startingWithMenu(t, provider, menu)
+			r := startingWithMenu(t, provider, menu, nil)
 			p := r.waitsOnOneCard(t)
 			if p.State.Refused == nil || len(p.Options) != 0 || p.PlanMD == nil || *p.PlanMD != startupTerminalRequest || len(r.pane.calls) != 0 {
 				t.Fatal("unknown startup menu was not terminal-only")
@@ -87,5 +87,26 @@ func TestUnknownStartupMenuOffersTerminal(t *testing.T) {
 				t.Fatal("terminal answer did not clear the wait")
 			}
 		})
+	}
+}
+
+// The first message travels with the CLI launch. A person may leave the credential card open for minutes.
+func TestStartupGateKeepsTheCarriedFirstMessage(t *testing.T) {
+	r := startingWithMenu(t, wire.ProviderClaude, startupKeyScreen,
+		&wire.FirstMessage{ClientID: "first", Text: "hello", AttachmentIDs: []string{}})
+	p := r.waitsOnOneCard(t)
+	r.tick(11 * time.Minute)
+	if m := r.message("first"); m.State.K != wire.MsgInInput || len(r.pane.calls) != 0 {
+		t.Fatalf("first message while waiting: %s, input events: %d", m.State.K, len(r.pane.calls))
+	}
+	r.pane.onSend = func(call string) {
+		if call == "keys:Enter" {
+			r.idle()
+		}
+	}
+	r.do(wire.DecideCmd{OpID: "choose", ConversationID: r.id, PermissionID: p.ID, OptionID: "2"})
+	r.hook("prompt-submit")
+	if m := r.message("first"); m.State.K != wire.MsgAccepted && m.State.K != wire.MsgInTurn {
+		t.Fatalf("first message after launch: %s", m.State.K)
 	}
 }
