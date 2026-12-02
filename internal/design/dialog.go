@@ -135,12 +135,12 @@ func (l *Library) kitLine(project string) string {
 		if pin.Draft {
 			return "\n- The project's UI kit " + pin.ID + " is shown from its draft: " + root + " (themes/<theme>/ is ds/<theme>/ of the boards). An edit of the kit goes there and shows in the boards at once; do not copy the kit into the project."
 		}
-		return "\n- The project's UI kit is " + pin.ID + " " + pin.Version + ", read only: " + root + " (themes/<theme>/ is ds/<theme>/ of the boards). Do not copy it into the project; the kit is changed in its draft (\"Edit in kit\")."
+		return "\n- The project's UI kit is " + pin.ID + " " + pin.Version + ", read only: " + root + " (themes/<theme>/ is ds/<theme>/ of the boards). Do not copy it into the project; edit the kit in its own draft from the kit screen."
 	}
 	if pin.Draft {
 		return "\n- UI-кит проекта " + pin.ID + " показан из черновика: " + root + " (themes/<тема>/ — это ds/<тема>/ досок). Правка кита — там, она сразу видна в досках; копию кита в проект не клади."
 	}
-	return "\n- UI-кит проекта — " + pin.ID + " " + pin.Version + ", только чтение: " + root + " (themes/<тема>/ — это ds/<тема>/ досок). Копию в проект не клади; кит правят в черновике («Править в ките»)."
+	return "\n- UI-кит проекта — " + pin.ID + " " + pin.Version + ", только чтение: " + root + " (themes/<тема>/ — это ds/<тема>/ досок). Копию в проект не клади; кит правят в черновике на странице самого кита."
 }
 
 // AttachedLine is what a chat outside the design's folder reads when the person attaches the design to a message: where

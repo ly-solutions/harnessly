@@ -22,6 +22,7 @@
   "next.ds.overview.created": "Created",
   "next.ds.overview.changed": "Changed",
   "next.ds.overview.agent": "agent",
+  "next.ds.overview.viewKit": "View UI kit",
   "next.ds.overview.kit": "Design system",
   "next.ds.overview.noKit": "None",
   "next.ds.overview.chats": "Chats that changed the design",

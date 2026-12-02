@@ -58,7 +58,9 @@ export interface IProjectKitInfo {
 
 /** Whether the band has anything to show for the project: it is on a kit or is a kit's draft. */
 export const hasKitBand = (info: IProjectKitInfo): boolean =>
-  info.kit !== null && (info.kit.pin !== null || (info.kit.kitDraftOf !== undefined && info.state !== null));
+  info.kit !== null &&
+  (!!(info.kit.pin?.draft || info.kit.update) ||
+    (info.kit.kitDraftOf !== undefined && info.state !== null));
 
 /** The project's kit and, for the kit's draft, the kit's state; read again while on screen. */
 export const useProjectKit = (machine: MachineId, id: string): IProjectKitInfo => {
@@ -250,7 +252,7 @@ const KitBand = ({
 }: IKitBandProps) => {
   const { kit, state, reload, setKit } = info;
   // A kit for viewing only (its maker set it) is not edited from here: no «Править в ките».
-  const mayEditKit = mayEdit && state?.mayEdit !== false;
+  const mayEditKit = mayEdit && state?.mayEdit === true;
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<TKitAction | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -262,8 +264,6 @@ const KitBand = ({
       const next = await changeProjectKit(machine, id, action, version);
       setKit(next);
       setOpen(false);
-      if (action === KIT_ACTION.edit && next.pin && onOpenKit) onOpenKit(next.pin.id);
-      else if (action === KIT_ACTION.edit && next.draftProject) onOpenProject(next.draftProject);
       if (action !== KIT_ACTION.stay) onKitChanged();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : t('next.versions.failed'));
@@ -329,80 +329,67 @@ const KitBand = ({
   }
 
   const update = kit.update;
-  if (!mayEdit && update === null) return null;
+  if (update === null) return null;
   return (
     <div className="hx-kitband" data-tone="quiet">
       <span className="hx-kitband__actions">
-        {update !== null && (
-          <Popover
-            open={open}
-            onOpenChange={setOpen}
-            label={t('next.versions.hasVersion', { version: update.version })}
-            className="hx-kitpop"
-            side="bottom"
-            align="end"
-            trigger={
-              <button type="button" className="hx-kitband__chip">
-                {t('next.versions.hasVersion', { version: update.version })}
-              </button>
-            }
-          >
-            <div className="hx-kitpop__body">
-              <div className="hx-kitpop__title">
-                {t('next.versions.hasVersion', { version: update.version })}
-              </div>
-              {update.notes && <div className="hx-kitpop__text">{update.notes}</div>}
-              {(update.changedCount ?? 0) > 0 && (
-                <div className="hx-kitpop__muted">
-                  {plural(update.changedCount ?? 0, 'next.versions.files')}
-                </div>
-              )}
-              {origin !== null && page !== null && (
-                <a
-                  className="hx-kitpop__link"
-                  href={kitPreviewHref(origin, id, update.version, page)}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  <Icon name="eye" size="sm" />
-                  {t('next.versions.preview')}
-                </a>
-              )}
-              {error !== null && <div className="hx-kitpop__error">{error}</div>}
-              {mayEdit && (
-                <div className="hx-kitpop__actions">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    busy={busy === KIT_ACTION.stay}
-                    onClick={() => void act(KIT_ACTION.stay, update.version)}
-                  >
-                    {t('next.versions.stay')}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    busy={busy === KIT_ACTION.use}
-                    onClick={() => void act(KIT_ACTION.use, update.version)}
-                  >
-                    {t('next.versions.update')}
-                  </Button>
-                </div>
-              )}
+        <Popover
+          open={open}
+          onOpenChange={setOpen}
+          label={t('next.versions.hasVersion', { version: update.version })}
+          className="hx-kitpop"
+          side="bottom"
+          align="end"
+          trigger={
+            <button type="button" className="hx-kitband__chip">
+              {t('next.versions.hasVersion', { version: update.version })}
+            </button>
+          }
+        >
+          <div className="hx-kitpop__body">
+            <div className="hx-kitpop__title">
+              {t('next.versions.hasVersion', { version: update.version })}
             </div>
-          </Popover>
-        )}
-        {mayEditKit && (
-          <Button
-            size="sm"
-            variant="ghost"
-            icon="pencil"
-            busy={busy === KIT_ACTION.edit}
-            onClick={() => void act(KIT_ACTION.edit)}
-          >
-            {t('next.versions.editInKit')}
-          </Button>
-        )}
+            {update.notes && <div className="hx-kitpop__text">{update.notes}</div>}
+            {(update.changedCount ?? 0) > 0 && (
+              <div className="hx-kitpop__muted">
+                {plural(update.changedCount ?? 0, 'next.versions.files')}
+              </div>
+            )}
+            {origin !== null && page !== null && (
+              <a
+                className="hx-kitpop__link"
+                href={kitPreviewHref(origin, id, update.version, page)}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <Icon name="eye" size="sm" />
+                {t('next.versions.preview')}
+              </a>
+            )}
+            {error !== null && <div className="hx-kitpop__error">{error}</div>}
+            {mayEdit && (
+              <div className="hx-kitpop__actions">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  busy={busy === KIT_ACTION.stay}
+                  onClick={() => void act(KIT_ACTION.stay, update.version)}
+                >
+                  {t('next.versions.stay')}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  busy={busy === KIT_ACTION.use}
+                  onClick={() => void act(KIT_ACTION.use, update.version)}
+                >
+                  {t('next.versions.update')}
+                </Button>
+              </div>
+            )}
+          </div>
+        </Popover>
       </span>
       {error !== null && !open && <span className="hx-kitband__error">{error}</span>}
     </div>

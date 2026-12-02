@@ -424,6 +424,8 @@ export const placeKeyOf = (path: string): string => {
       return route.chat
         ? `design:${route.id}${route.card ? `~${route.card}` : ''}+chat:${route.chat}`
         : `design:${route.id}${route.card ? `~${route.card}` : ''}`;
+    case ROUTE.kit:
+      return `kit:${route.id}/${route.version ?? ''}/${route.theme ?? ''}`;
     case ROUTE.appDoc:
       return `appdoc:${route.id}`;
     case ROUTE.invite:

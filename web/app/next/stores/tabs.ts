@@ -11,7 +11,7 @@
 import { notePrefWrite } from '@/next/core/pref-write';
 import { PHONE_QUERY } from '@/next/features/shell/gestures';
 import { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore } from 'react';
-import { parseRoute, placeKeyOf, ROUTE } from '@/next/routes/routes';
+import { parseRoute, placeKeyOf, ROUTE, type TRoute } from '@/next/routes/routes';
 
 export interface ITab {
   id: string;
@@ -543,6 +543,8 @@ export interface ITabScope {
   tabId: string;
   active: boolean;
 }
+/** Opens a foreground tab when the shell displays its tab strip. */
+export const OpenTabContext = createContext<((route: TRoute) => void) | null>(null);
 export const TabScopeContext = createContext<ITabScope | null>(null);
 export const useTabScope = (): ITabScope | null => useContext(TabScopeContext);
 

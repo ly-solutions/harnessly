@@ -35,7 +35,7 @@ export interface IOverviewTabProps {
   /** A person's name by their address, where it is known. */
   nameOf?: (email: string) => string | null;
   /** The design system the project is drawn with; null when none. */
-  kit: { name: string; href: string | null; onOpen?: () => void } | null;
+  kit: { name: string; href: string; onOpen?: () => void } | null;
   /** The chats that changed the project: started from it, then the others that wrote its files. */
   chats: readonly string[];
   onOpenChat?: (id: string) => void;
@@ -96,17 +96,29 @@ const OverviewTab = (p: IOverviewTabProps) => {
       {p.kit && (
         <div className="hx-ds-row">
           <span className="hx-ds-row__label">{t('next.ds.overview.kit')}</span>
-          {p.kit.href ? (
-            <a className="hx-ds-link" href={p.kit.href} target="_blank" rel="noreferrer">
-              <span>{p.kit.name}</span>
-              <Icon name="external-link" size="sm" />
-            </a>
-          ) : (
-            <button type="button" className="hx-ds-link" onClick={p.kit.onOpen}>
-              <span>{p.kit.name}</span>
-              <Icon name="external-link" size="sm" />
-            </button>
-          )}
+          <a
+            className="hx-ds-link"
+            href={p.kit.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={p.kit.name}
+            onClick={(event) => {
+              if (
+                !p.kit?.onOpen ||
+                event.button !== 0 ||
+                event.metaKey ||
+                event.ctrlKey ||
+                event.shiftKey ||
+                event.altKey
+              )
+                return;
+              event.preventDefault();
+              p.kit.onOpen();
+            }}
+          >
+            <span>{t('next.ds.overview.viewKit')}</span>
+            <Icon name="external-link" size="sm" />
+          </a>
         </div>
       )}
 

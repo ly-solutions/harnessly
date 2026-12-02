@@ -66,7 +66,7 @@ import { useChatBoards } from '@/next/features/designly/chat-boards';
 import { keepChatPlace } from '@/next/features/designly/chat-place';
 import { goTo, ROUTE, routePath, useRoute, type TAccessFocus } from '@/next/routes/routes';
 import KitChip from '@/next/features/designly/kit/kit-chip';
-import { useKitLink } from '@/next/features/designly/kit/use-kit-link';
+import { kitToView, useKitLink } from '@/next/features/designly/kit/use-kit-link';
 import { useLinkRestored } from '@/next/stores/connection';
 import { useConversationList } from '@/next/stores/conversations';
 import { changeDeck, useDeck } from '@/next/stores/deck';
@@ -78,12 +78,7 @@ import { t } from '@/next/i18n';
 import { onBoardAsked, takeNoteBoard } from '@/next/features/designly/open-note';
 import DesignlyDeck from '@/next/bindings/designly-deck';
 import KitBand, { hasKitBand, useProjectKit } from '@/next/features/designly/versions/kit-band';
-import {
-  changeProjectKit,
-  KIT_ACTION,
-  KIT_DRAFT_VERSION,
-  versionsVia,
-} from '@/next/features/designly/versions/versions-api';
+import { KIT_DRAFT_VERSION, versionsVia } from '@/next/features/designly/versions/versions-api';
 import { useDesignSide } from '@/next/features/designly/panel/use-design-side';
 import DesignlyVideo from '@/next/bindings/designly-video';
 import DesignlyScene3d from '@/next/bindings/designly-scene3d';
@@ -947,6 +942,7 @@ const DesignlySiteInner = ({
 
   // The design's side panel: «Инструменты» and «Макет» — the overview, the board's settings kept for
   // everybody, the people's threads, the pages and the versions; the toolbar opens it on a tab.
+  const kitInfo = useProjectKit(machine, id);
   const designSide = useDesignSide({
     machine,
     id,
@@ -960,7 +956,7 @@ const DesignlySiteInner = ({
     changed: chatBoards,
     access: gated,
     address: shareUrl,
-    kit: kitLink,
+    kit: kitToView(kitLink, kitInfo.kit?.pin),
     origin: slotOrigin,
     versions: versionsVia({ storeRev, snapshot: snapshot !== null }, card),
     mayEdit,
@@ -976,7 +972,6 @@ const DesignlySiteInner = ({
     hrefOf: (page) => designAddress(id, page, card) ?? '',
   });
   // The versions of the project and of its kit: «Версии» opens the side panel's tab, the kit's band over the view.
-  const kitInfo = useProjectKit(machine, id);
 
   // Who may change pictures: where there is no gateway the design is as it was (its person edits); otherwise the owner and editors.
   const back = pane ? pane.onBack : () => goTo({ kind: ROUTE.designly });
@@ -1061,26 +1056,6 @@ const DesignlySiteInner = ({
       action: shareButton ? { onClick: () => openShare(true), ask: true } : null,
     };
   })();
-  // «Править в ките» on an element of the kit: the project goes onto the draft and the kit's screen opens on
-  // the element in its editing mode. Not for a kit its maker set for viewing only.
-  const pinnedKit = kitInfo.kit?.pin?.id ?? null;
-  const editInKit =
-    mayEdit && pinnedKit !== null && kitInfo.state?.mayEdit === true
-      ? (node: string) => {
-          changeProjectKit(machine, id, KIT_ACTION.edit).then(
-            () =>
-              goTo({
-                kind: ROUTE.kit,
-                id: pinnedKit,
-                version: KIT_DRAFT_VERSION,
-                node,
-                ...(kitLink?.theme ? { theme: kitLink.theme } : {}),
-              }),
-            (failure: Error) =>
-              toast(t('next.versions.failed'), { tone: 'error', description: failure.message }),
-          );
-        }
-      : undefined;
   const kitBand =
     project !== null && hasKitBand(kitInfo) ? (
       <KitBand
@@ -1225,7 +1200,6 @@ const DesignlySiteInner = ({
       access: shareButton,
       kit: kitChip,
       kitLink,
-      ...(editInKit ? { onEditInKit: editInKit } : {}),
       viewing,
       mode: modeButton,
       mayEdit,

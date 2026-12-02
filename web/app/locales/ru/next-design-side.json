@@ -24,6 +24,7 @@
   "next.ds.overview.created": "Создан",
   "next.ds.overview.changed": "Изменён",
   "next.ds.overview.agent": "агент",
+  "next.ds.overview.viewKit": "Посмотреть UI kit",
   "next.ds.overview.kit": "Дизайн-система",
   "next.ds.overview.noKit": "Нет",
   "next.ds.overview.chats": "Чаты, которые меняли макет",
