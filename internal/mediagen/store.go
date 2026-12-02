@@ -11,19 +11,20 @@ import (
 // A job is kept as <Dir>/<id>/job.json each time it changes, so the jobs of earlier runs are read back: the card of an
 // old chat still finds its clip, and a job that was waiting on the provider when the machine restarted is told so.
 
-func (s *Service) save(snap Snapshot) {
+func (s *Service) save(snap Snapshot) error {
 	dir := filepath.Join(s.Dir, snap.ID)
-	if os.MkdirAll(dir, 0o755) != nil {
-		return
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
 	}
 	raw, err := json.MarshalIndent(snap, "", "  ")
 	if err != nil {
-		return
+		return err
 	}
 	tmp := filepath.Join(dir, "job.json.part")
-	if os.WriteFile(tmp, raw, 0o644) == nil {
-		_ = os.Rename(tmp, filepath.Join(dir, "job.json"))
+	if err := os.WriteFile(tmp, raw, 0o644); err != nil {
+		return err
 	}
+	return os.Rename(tmp, filepath.Join(dir, "job.json"))
 }
 
 // loadLocked reads the jobs of earlier runs once. A job that had not ended is the earlier run's: it ends as failed, with

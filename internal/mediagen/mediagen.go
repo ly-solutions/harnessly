@@ -779,8 +779,9 @@ func (s *Service) settle(j *job, f func(*Snapshot)) {
 		j.snap.EndedAt = s.now().UnixMilli()
 	}
 	snap := cloneSnap(j.snap)
+	// Keep successive states in the same order on disk and in memory. A reader that sees a completed job can safely remove its directory.
+	_ = s.save(snap)
 	s.mu.Unlock()
-	s.save(snap)
 	s.tell(snap)
 }
 

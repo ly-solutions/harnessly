@@ -214,3 +214,40 @@ func TestQwenRealtimeAndUnavailableModelOffers(t *testing.T) {
 		t.Fatal("unpriced realtime was submitted")
 	}
 }
+
+func TestQwenBudgetSurvivesRestartBeforeProviderReturns(t *testing.T) {
+	dir := t.TempDir()
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		recovered := &Service{Dir: dir}
+		jobs := recovered.List("chat", "")
+		if len(jobs) != 1 || jobs[0].State != Failed || !jobs[0].Submitted || recovered.spentToday() <= 0 {
+			t.Errorf("reservation missing during provider call: %+v", jobs)
+		}
+		fmt.Fprint(w, `{"output":{"text":"Hello"}}`)
+	}))
+	defer server.Close()
+	const model = "qwen-audio-3.0-asr-flash"
+	p := extproviders.Provider{ID: "studio", API: extproviders.APIOpenAI, BaseURL: server.URL + "/compatible-mode/v1", Models: []extproviders.Model{{ID: model}}}
+	recording := filepath.Join(t.TempDir(), "recording.wav")
+	if err := os.WriteFile(recording, []byte("fixture WAV input"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	run := func(output string) Snapshot {
+		t.Helper()
+		s := &Service{Registry: fixtureQwen{p: p}, AllowHTTP: true, Dir: output}
+		snap, err := s.Start(Request{Kind: extproviders.KindTranscript, Model: model, Provider: p.ID, Conv: "chat", InputAudio: recording, FrameOK: func(string) bool { return true }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		snap, _ = s.Wait(t.Context(), snap.ID)
+		return snap
+	}
+	if got := run(dir); got.State != Done {
+		t.Fatalf("transcription: %+v", got)
+	}
+	if got := run(filepath.Join(recording, "jobs")); got.State != Failed || !strings.Contains(got.Error, "budget reservation") || calls.Load() != 1 {
+		t.Fatalf("failed reservation: %+v, provider received %d calls", got, calls.Load())
+	}
+}

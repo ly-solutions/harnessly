@@ -429,6 +429,11 @@ func (s *Service) reserveQwen(j *job) error {
 		return fmt.Errorf("%w: this request would exceed the daily media budget", ErrOverCap)
 	}
 	j.snap.Submitted = true
+	// A synchronous provider may start billing before it returns any task ID. Persist the reservation before sending.
+	if err := s.save(j.snap); err != nil {
+		j.snap.Submitted = false
+		return fmt.Errorf("saving the media budget reservation: %w", err)
+	}
 	return nil
 }
 
