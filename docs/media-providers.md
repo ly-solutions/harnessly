@@ -4,6 +4,30 @@ A media provider makes video and pictures, not text. It is added like any model 
 By API**, and its key lives in the machine's safe. The first one is **Higgsfield** (Kling, Seedance, LTX, Soul and the
 rest of its catalog behind one key).
 
+## QwenCloud and compatible gateways
+
+Add the connection in **Settings → Providers → By API** and refresh its model list. The runtime uses the exact provider ID, model ID and HTTPS origin configured on that machine. A gateway must serve the native media routes under the same prefix as its Qwen chat endpoint. For example, a connection mounted under `/studio/apps/anthropic` sends video to `/studio/api/v1/` and realtime voice to `/studio/api-ws/v1/realtime`. A gateway exposing only the OpenAI chat path needs a native media connection for these operations. The picker explains when the route or credentials are missing.
+
+| Operation | Models | Result |
+| --- | --- | --- |
+| Video | `wan3.0-video` | Downloaded video after the provider job finishes |
+| Image | `qwen-image-3.0-pro`, `wan2.7-image`, `wan2.7-image-pro` | Generated image files |
+| Speech | `qwen-audio-3.0-tts-plus` | Spoken audio |
+| Transcription | `qwen-audio-3.0-asr-flash` | Full transcript and a text file |
+| Recorded voice reply | `qwen-audio-3.0-realtime-plus` | WAV and the spoken reply’s transcript |
+
+In chat, choose the media operation under its provider. Add the prompt or attach the recording, then send the draft. The current agent calls `run_provider_media`. A finished turn shows the video or audio player and the complete saved transcript. For the CLI, use the provider ID printed by `harnessly media models`.
+
+```sh
+harnessly media models
+harnessly media video --provider studio --model wan3.0-video --seconds 5 "Clouds over a lake"
+harnessly media speech --provider studio --model qwen-audio-3.0-tts-plus "Welcome aboard"
+harnessly media transcribe --provider studio --model qwen-audio-3.0-asr-flash --input recording.wav
+harnessly media realtime --provider studio --model qwen-audio-3.0-realtime-plus --input recording.wav
+```
+
+Video can return a job ID immediately with `--async`. Use `harnessly media wait ID` to retrieve the finished file. Recorded voice uses ffmpeg and supports one recording of up to five minutes per request. Realtime voice is available on Token Plan. Pay-as-you-go realtime cannot guarantee the configured spending cap. [QwenCloud integration overview](https://docs.qwencloud.com/token-plan/best-practices/integration-overview) · [Realtime voice protocol](https://docs.qwencloud.com/api-reference/qwen-audio-realtime/websocket-access)
+
 ## Connect Higgsfield
 
 1. Make a key in the Higgsfield console (`console.higgsfield.ai`). A key is two parts, the key ID and the secret.
