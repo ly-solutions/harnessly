@@ -159,6 +159,9 @@ func (c *hf) submit(ctx context.Context, endpoint string, body map[string]any, i
 }
 
 type hfStatus struct {
+	Bytes  []byte `json:"-"`
+	Text   string `json:"-"`
+	Ext    string `json:"-"`
 	Status string `json:"status"`
 	Error  string `json:"error"`
 	Video  *struct {

@@ -54,7 +54,7 @@ func (s *Service) loadLocked() {
 			snap.State = Failed
 			snap.Error = "the machine restarted while the job was running"
 			if snap.RequestID != "" {
-				snap.Error += "; the request " + snap.RequestID + " may be finished at Higgsfield (see its console)"
+				snap.Error += "; the request " + snap.RequestID + " may have finished at the provider (see its console)"
 			}
 		}
 		if snap.Files == nil {

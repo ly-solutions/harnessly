@@ -66,12 +66,14 @@ func (s State) Ended() bool { return s == Done || s == Failed || s == Canceled }
 
 // Request is what to make.
 type Request struct {
-	Kind extproviders.MediaKind `json:"kind"`
+	Operation string                 `json:"operation,omitempty"`
+	Kind      extproviders.MediaKind `json:"kind"`
 	// Provider is the account of the registry ("" for the default Higgsfield account that holds a key).
 	Provider string `json:"provider,omitempty"`
 	// Model is an endpoint ID, or a family (kling, seedance, ltx, soul); "" is the default of the kind.
-	Model  string `json:"model,omitempty"`
-	Prompt string `json:"prompt"`
+	Model      string `json:"model,omitempty"`
+	Prompt     string `json:"prompt"`
+	InputAudio string `json:"inputAudio,omitempty"`
 	// Frames are the pictures the request starts from: files (absolute paths) or https addresses. The first is the first
 	// frame, the second the last one (a model that takes it).
 	Frames     []string `json:"frames,omitempty"`
@@ -134,17 +136,20 @@ type Origin struct {
 
 // Snapshot is a job as it is now.
 type Snapshot struct {
-	ID       string                 `json:"id"`
-	Kind     extproviders.MediaKind `json:"kind"`
-	Provider string                 `json:"provider"`
-	Model    string                 `json:"model"`
-	Endpoint string                 `json:"endpoint"`
-	Prompt   string                 `json:"prompt"`
-	Frames   []string               `json:"frames,omitempty"`
-	Seconds  int                    `json:"seconds,omitempty"`
-	Conv     string                 `json:"conv,omitempty"`
-	Owner    string                 `json:"owner,omitempty"`
-	State    State                  `json:"state"`
+	Submitted bool                   `json:"submitted,omitempty"`
+	Text      string                 `json:"text,omitempty"`
+	Billing   string                 `json:"billing,omitempty"`
+	ID        string                 `json:"id"`
+	Kind      extproviders.MediaKind `json:"kind"`
+	Provider  string                 `json:"provider"`
+	Model     string                 `json:"model"`
+	Endpoint  string                 `json:"endpoint"`
+	Prompt    string                 `json:"prompt"`
+	Frames    []string               `json:"frames,omitempty"`
+	Seconds   int                    `json:"seconds,omitempty"`
+	Conv      string                 `json:"conv,omitempty"`
+	Owner     string                 `json:"owner,omitempty"`
+	State     State                  `json:"state"`
 	// Status is the provider's own word for where the request is (queued, in_progress, …), for the card.
 	Status string `json:"status,omitempty"`
 	// EstimateUSD is the provider's price of the request (0 until it is asked); MaxUSD is the cap the job runs under.
@@ -188,7 +193,8 @@ type Service struct {
 	// AllowHTTP lets a result or a status address be http (a test's server); a provider's address is the registry's.
 	AllowHTTP bool
 	// MCP is the person's Higgsfield MCP connection (nil: none): it serves when no key does, and alone makes audio.
-	MCP MCPConn
+	MCP      MCPConn
+	Realtime func(ctx context.Context, base, key, model, inputAudio string) ([]byte, string, error)
 	// Changed is told a job's new state; nil for nothing.
 	Changed func(Snapshot)
 	// DailyUSD is what the jobs of a day may cost together (0: DefaultDailyUSD).
@@ -286,6 +292,7 @@ func safeName(s string) string {
 // target is the provider a request goes to: its address, key and the name it is called.
 type target struct {
 	base, key, name string
+	qwen            *extproviders.Provider
 	// mcp: the person's Higgsfield MCP connection, not the REST API.
 	mcp bool
 }
@@ -293,6 +300,11 @@ type target struct {
 // resolve finds the provider of a request: the account named, else the default Higgsfield account that holds a key,
 // else the key under SecretName in the safe.
 func (s *Service) resolve(id string, kind extproviders.MediaKind) (target, error) {
+	if id != "" && s.Registry != nil {
+		if p, err := s.Registry.Get(id); err == nil && (p.ClaudeCLI() || p.Proxied()) {
+			return s.qwenTarget(p)
+		}
+	}
 	mcp := target{name: "Higgsfield (MCP)", mcp: true}
 	mcpOK := s.MCP != nil && s.MCP.Connected()
 	if kind == extproviders.KindAudio || strings.EqualFold(id, MCPConnID) || strings.EqualFold(id, "mcp") {
@@ -366,8 +378,8 @@ func Normalize(r Request) (Request, error) {
 	if r.Kind == "" {
 		r.Kind = extproviders.KindVideo
 	}
-	if r.Kind != extproviders.KindVideo && r.Kind != extproviders.KindImage && r.Kind != extproviders.KindAudio {
-		return r, fmt.Errorf("%w: kind is video, image or audio", ErrBadRequest)
+	if r.Kind != extproviders.KindVideo && r.Kind != extproviders.KindImage && r.Kind != extproviders.KindAudio && r.Kind != extproviders.KindTranscript {
+		return r, fmt.Errorf("%w: kind is video, image, audio or transcript", ErrBadRequest)
 	}
 	switch r.Allowance {
 	case "", "trial", "credits":
@@ -521,6 +533,9 @@ func (s *Service) Start(r Request) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
+	if err := s.validateQwenAudio(pl); err != nil {
+		return Snapshot{}, err
+	}
 	for _, f := range pl.req.Frames {
 		if isURL(f) {
 			if !strings.HasPrefix(f, "https://") && !s.AllowHTTP {
@@ -553,6 +568,9 @@ func (s *Service) Start(r Request) (Snapshot, error) {
 		Frames: slices.Clone(pl.req.Frames), Seconds: pl.req.Seconds, Conv: pl.req.Conv, Owner: pl.req.Owner, State: Queued,
 		MaxUSD: pl.req.MaxUSD, Files: []File{}, Origin: pl.req.Origin, StartedAt: s.now().UnixMilli(),
 	}}
+	if tg.qwen != nil {
+		j.snap.Billing = qwenBilling(tg.base, tg.key)
+	}
 	s.mu.Lock()
 	s.loadLocked()
 	if s.slots == nil {
@@ -583,6 +601,9 @@ func (s *Service) Estimate(ctx context.Context, r Request) (Price, error) {
 	if err != nil {
 		return Price{}, err
 	}
+	if tg.qwen != nil {
+		return Price{USD: qwenPrice(pl, tg), Model: pl.model.Label, Via: tg.name, Billing: qwenBilling(tg.base, tg.key)}, nil
+	}
 	b, err := s.backendFor(tg)
 	if err != nil {
 		return Price{}, err
@@ -593,12 +614,19 @@ func (s *Service) Estimate(ctx context.Context, r Request) (Price, error) {
 
 // Price is what a request would cost.
 type Price struct {
+	Billing      string
 	USD, Credits float64
 	Model, Via   string
 }
 
 // planFor checks a request for the way it goes by.
 func planFor(r Request, tg target) (plan, error) {
+	if tg.qwen != nil {
+		return qwenPlan(r, tg)
+	}
+	if r.Kind == extproviders.KindTranscript || r.InputAudio != "" {
+		return plan{}, fmt.Errorf("%w: select a provider with an audio input model", ErrBadRequest)
+	}
 	if tg.mcp {
 		return makeMCPPlan(r)
 	}
@@ -680,7 +708,10 @@ func (s *Service) Cancel(ctx context.Context, id string) (Snapshot, error) {
 	if snap.State.Ended() {
 		return snap, nil
 	}
-	if snap.RequestID != "" {
+	if snap.RequestID != "" && j.tg.qwen != nil && j.req.Kind == extproviders.KindVideo {
+		return snap, errors.New("the provider has already accepted the video task; check its status")
+	}
+	if snap.RequestID != "" && j.tg.qwen == nil {
 		tg := j.tg
 		if tg == (target{}) {
 			var err error
@@ -772,10 +803,14 @@ func metaOf(s Snapshot) string {
 func (s *Service) spentToday() float64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.spentTodayLocked()
+}
+
+func (s *Service) spentTodayLocked() float64 {
 	since := s.now().Add(-24 * time.Hour).UnixMilli()
 	total := 0.0
 	for _, j := range s.jobs {
-		if j.snap.StartedAt >= since && j.snap.RequestID != "" && j.snap.State != Canceled {
+		if j.snap.StartedAt >= since && (j.snap.Submitted || (j.snap.RequestID != "" && j.snap.State != Canceled)) {
 			total += j.snap.EstimateUSD
 		}
 	}
@@ -793,16 +828,20 @@ func (s *Service) fail(j *job, err error) {
 func (s *Service) run(ctx context.Context, j *job, pl plan, tg target) {
 	defer close(j.done)
 	defer j.cancel()
-	c, err := s.backendFor(tg)
-	if err != nil {
-		s.fail(j, err)
-		return
-	}
-	// The price comes first and costs nothing; a job over its cap is not sent.
-	usd, credits, err := c.estimate(ctx, pl)
-	if err != nil {
-		s.fail(j, err)
-		return
+	var c backend
+	var usd, credits float64
+	var err error
+	if tg.qwen != nil {
+		usd = qwenPrice(pl, tg)
+	} else {
+		c, err = s.backendFor(tg)
+		if err == nil {
+			usd, credits, err = c.estimate(ctx, pl)
+		}
+		if err != nil {
+			s.fail(j, err)
+			return
+		}
 	}
 	s.settle(j, func(sn *Snapshot) { sn.EstimateUSD, sn.Credits = usd, credits })
 	if usd > pl.req.MaxUSD {
@@ -822,6 +861,12 @@ func (s *Service) run(ctx context.Context, j *job, pl plan, tg target) {
 	}
 	if err := ctx.Err(); err != nil {
 		s.settle(j, func(sn *Snapshot) { sn.State, sn.Error = Canceled, "canceled" })
+		return
+	}
+	if tg.qwen != nil {
+		if err := s.runQwen(ctx, j, pl, tg); err != nil {
+			s.fail(j, err)
+		}
 		return
 	}
 	// Frames go up to the provider's storage and are named as the provider reads them.
@@ -906,6 +951,10 @@ func (s *Service) poll(ctx context.Context, j *job, c backend, rid string) (hfSt
 // collect downloads what the provider made into the job's folder, writes the origin file and copies both where the asker said.
 func (s *Service) collect(ctx context.Context, j *job, pl plan, tg target, st hfStatus) error {
 	urls := st.urls()
+	inline := st.Bytes != nil
+	if inline {
+		urls = []string{""}
+	}
 	if len(urls) == 0 {
 		return errors.New("the provider finished but gave no file")
 	}
@@ -913,16 +962,35 @@ func (s *Service) collect(ctx context.Context, j *job, pl plan, tg target, st hf
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
+	download := s.download()
+	if tg.qwen != nil && !inline {
+		var closeIdle func()
+		download, closeIdle = qwenResultClient(tg.base, s.AllowHTTP)
+		defer closeIdle()
+	}
 	var files []File
 	for i, u := range urls {
 		ext := extOf(u, pl.req.Kind)
+		if st.Ext != "" {
+			ext = st.Ext
+		}
 		path := filepath.Join(dir, fmt.Sprintf("%s-%d%s", pl.req.Kind, i+1, ext))
-		if err := s.fetch(ctx, u, path); err != nil {
+		var writeErr error
+		if inline {
+			writeErr = os.WriteFile(path, st.Bytes, 0600)
+		} else {
+			writeErr = s.fetch(ctx, u, path, download)
+		}
+		if err := writeErr; err != nil {
 			return fmt.Errorf("downloading the result: %w", err)
 		}
 		f := File{N: i + 1, Path: path}
 		var err error
-		org := Origin{Provider: "higgsfield", Account: tg.name, Credits: j.snap.Credits, Model: pl.model.Label, Endpoint: pl.endpoint, Kind: pl.req.Kind,
+		provider := "higgsfield"
+		if tg.qwen != nil {
+			provider = tg.qwen.ID
+		}
+		org := Origin{Provider: provider, Account: tg.name, Credits: j.snap.Credits, Model: pl.model.Label, Endpoint: pl.endpoint, Kind: pl.req.Kind,
 			Prompt: pl.req.Prompt, Sources: pl.req.Frames, RequestID: j.snap.RequestID, CostUSD: j.snap.EstimateUSD, Seconds: pl.req.Seconds,
 			Ratio: pl.req.Ratio, CreatedAt: s.now().UTC().Format(time.RFC3339), Extra: pl.req.Origin}
 		if f.OriginFile, err = writeOrigin(path, org); err != nil {
@@ -945,7 +1013,14 @@ func (s *Service) collect(ctx context.Context, j *job, pl plan, tg target, st hf
 		}
 		files = append(files, f)
 	}
-	s.settle(j, func(sn *Snapshot) { sn.State, sn.Files, sn.Status = Done, files, "completed" })
+	if st.Text != "" && pl.req.Kind == extproviders.KindAudio {
+		textPath := filepath.Join(dir, "transcript.txt")
+		if err := os.WriteFile(textPath, []byte(st.Text), 0600); err != nil {
+			return err
+		}
+		files = append(files, File{N: len(files) + 1, Path: textPath, OriginFile: files[0].OriginFile})
+	}
+	s.settle(j, func(sn *Snapshot) { sn.State, sn.Files, sn.Status, sn.Text = Done, files, "completed", st.Text })
 	return nil
 }
 
@@ -998,7 +1073,7 @@ func copyFile(from, to string) error {
 }
 
 // fetch downloads a result address into path. The provider's key never goes there: the CDN is another host.
-func (s *Service) fetch(ctx context.Context, raw, path string) error {
+func (s *Service) fetch(ctx context.Context, raw, path string, client *http.Client) error {
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "https" && !(u.Scheme == "http" && s.AllowHTTP)) || u.Host == "" {
 		return errors.New("the result's address is not https")
@@ -1007,7 +1082,7 @@ func (s *Service) fetch(ctx context.Context, raw, path string) error {
 	if err != nil {
 		return err
 	}
-	res, err := s.download().Do(req)
+	res, err := client.Do(req)
 	if err != nil {
 		return err
 	}

@@ -70,6 +70,9 @@ BUILDERS (heavy jobs on the hub's builder machines, docs/hub/builders.md)
                                     runs here on the heavy slots as a draft (10 minutes at most) and says why.
   harnessly job list | status ID | cancel ID
 
+MEDIA MODELS
+  harnessly media models | image | video | speech | transcribe | realtime | status | wait (harnessly help media)
+
 YOUR MEMORY ON ALL YOUR MACHINES (opt-in, docs/hub/memory-sync.md)
   harnessly memory [status]         the last sync of your Claude Code memory through the hub, conflicts and errors
   harnessly memory sync [--cwd DIR | --all]  sync the project in DIR (the current folder) or every project synced before;
@@ -324,6 +327,7 @@ Exit codes: 0 done, 1 refused or failed (the reason is printed), 2 wrong usage.
 `
 
 var commandHelp = map[string]string{
+	"media": mediaHelp,
 	"chat": `harnessly chat read ID|URL [--before TURN] [-n N]
     Read another chat of the person's as a transcript, by its id (tab-…) or the link they dropped into this chat
     (https://<hub>/agents/c/tab-…, …/c/tab-…, …?chat=tab-…): any chat of this machine, without the page's sign-in; a

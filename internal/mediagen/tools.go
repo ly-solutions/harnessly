@@ -2,6 +2,7 @@ package mediagen
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -57,6 +58,12 @@ func (Tools) Tools() []any {
 		models = append(models, m.ID)
 	}
 	return []any{
+		jsvalue.NewObject("name", "list_provider_media", "description", "List media models offered by the configured connections and the operations they support.", "inputSchema", jsvalue.NewObject("type", "object", "properties", jsvalue.NewObject()), "_meta", alwaysLoad()),
+		jsvalue.NewObject("name", "run_provider_media", "description", "Use a selected media connection to make an image, video or speech, transcribe a recording, or receive a realtime voice reply. Only start a paid operation requested by the person. Returns the files and complete transcript or a job ID to wait for.", "inputSchema", jsvalue.NewObject("type", "object", "properties", jsvalue.NewObject(
+			"provider", jsvalue.NewObject("type", "string", "description", "Connection ID from list_provider_media."), "model", jsvalue.NewObject("type", "string", "description", "Exact model ID."), "operation", jsvalue.NewObject("type", "string", "enum", []any{"image", "video", "speech", "transcribe", "realtime"}),
+			"prompt", jsvalue.NewObject("type", "string"), "input_audio", jsvalue.NewObject("type", "string", "description", "Path to the recording in the workspace."), "voice", jsvalue.NewObject("type", "string"), "seconds", jsvalue.NewObject("type", "integer"), "frames", jsvalue.NewObject("type", "array", "items", jsvalue.NewObject("type", "string")), "max_usd", jsvalue.NewObject("type", "number"),
+		), "required", []any{"provider", "model", "operation"}), "_meta", alwaysLoad()),
+
 		jsvalue.NewObject(
 			"name", ToolGenerate,
 			"description", "Make a video clip with Higgsfield (Kling, Seedance, LTX): from one or two frames (image → video; the first is the first "+
@@ -147,17 +154,44 @@ func (Tools) Tools() []any {
 func alwaysLoad() *jsvalue.Object { return jsvalue.NewObject("anthropic/alwaysLoad", true) }
 
 func (Tools) Has(name string) bool {
-	return name == ToolGenerate || name == ToolWait || name == ToolCancel || name == ToolAudio
+	return name == "list_provider_media" || name == "run_provider_media" || name == ToolGenerate || name == ToolWait || name == ToolCancel || name == ToolAudio
 }
 
 func (t Tools) Call(ctx context.Context, name string, args *jsvalue.Object) *jsvalue.Object {
 	if t.S == nil {
 		return mcpserver.TextResult("video is not available on this machine", true)
 	}
+	if name == "list_provider_media" {
+		rows, err := t.S.Catalog()
+		if err != nil {
+			return mcpserver.TextResult(err.Error(), true)
+		}
+		raw, _ := json.Marshal(rows)
+		return mcpserver.TextResult(string(raw), false)
+	}
+	if name == "run_provider_media" {
+		model, op := str(args, "model"), str(args, "operation")
+		if op == "" || qwenOperations[model] != op || str(args, "provider") == "" {
+			return mcpserver.TextResult("select a provider, model and matching operation from list_provider_media", true)
+		}
+		req, why := t.request(args, operationKind(op))
+		if why != "" {
+			return mcpserver.TextResult(why, true)
+		}
+		req.InputAudio = str(args, "input_audio")
+		if req.InputAudio != "" && !filepath.IsAbs(req.InputAudio) && t.Cwd != "" {
+			req.InputAudio = filepath.Join(t.Cwd, req.InputAudio)
+		}
+		snap, err := t.S.Start(req)
+		if err != nil {
+			return mcpserver.TextResult(err.Error(), true)
+		}
+		return t.wait(ctx, snap.ID)
+	}
 	switch name {
 	case ToolWait, ToolCancel:
 		id := str(args, "job_id")
-		if _, ok := t.S.Get(id); !ok {
+		if snap, ok := t.S.Get(id); !ok || (snap.Billing != "" && snap.Conv != t.Caller) {
 			return mcpserver.TextResult("no such job: "+id, true)
 		}
 		if name == ToolCancel {
@@ -335,6 +369,11 @@ func Report(s Snapshot) string {
 	}
 	if len(s.Files) > 0 {
 		b.WriteString("The person already sees it in the chat; do not paste the paths back unless asked. The origin of each file is in <file>.origin.json.")
+	}
+	if s.Text != "" {
+		b.WriteString("\nTranscript:\n")
+		b.WriteString(s.Text)
+		return b.String()
 	}
 	return strings.TrimRight(b.String(), "\n")
 }

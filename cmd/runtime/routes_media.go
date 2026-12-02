@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/apps"
 	"github.com/ly-solutions/harnessly/internal/files"
 	"github.com/ly-solutions/harnessly/internal/gate"
 	"github.com/ly-solutions/harnessly/internal/mcpconn"
@@ -75,8 +76,26 @@ func (h higgsfieldConn) Call(ctx context.Context, tool string, args map[string]a
 func mediaRoutes(d deps) []gate.BodyRoute {
 	return []gate.BodyRoute{{
 		Slice: "fsread",
-		Match: func(r *http.Request) bool { return files.RouteIs(r, platformAPI+"/media") },
+		Match: func(r *http.Request) bool {
+			return files.RouteIs(r, platformAPI+"/media") || files.RouteIs(r, "/api/cli/media")
+		},
 		Serve: func(w http.ResponseWriter, r *http.Request) {
+			if files.RouteIs(r, "/api/cli/media") {
+				if d.CLI == nil || !d.CLI.OK(r) {
+					w.WriteHeader(http.StatusForbidden)
+					return
+				}
+				scope := ""
+				if launch, walled := d.CLI.AgentOf(r); walled {
+					_, scope = apps.Open(d.DataDir).Grant(launch)
+					if scope == "" {
+						w.WriteHeader(http.StatusForbidden)
+						return
+					}
+				}
+				serveMediaFor(mediaJobs(d), pictureReadable(d, workspaceAccess(d)), w, r, scope)
+				return
+			}
 			if _, _, _, no := d.APIRefusal(r); no {
 				files.WriteUnauthorized(w)
 				return
@@ -93,20 +112,50 @@ func mediaRoutes(d deps) []gate.BodyRoute {
 // serveMedia answers <platform>/media: GET ?id= one job, GET ?conv=&owner= the jobs of a chat or an owner; POST {kind, model,
 // prompt, frames, seconds, …} a new job, with ?estimate=1 only its price, and {cancel: <id>} a cancel.
 func serveMedia(s *mediagen.Service, readable func(string) bool, w http.ResponseWriter, r *http.Request) {
+	serveMediaFor(s, readable, w, r, "")
+}
+
+func serveMediaFor(s *mediagen.Service, readable func(string) bool, w http.ResponseWriter, r *http.Request, scope string) {
 	w.Header().Set("Cache-Control", "no-store")
 	q := r.URL.Query()
 	switch r.Method {
 	case http.MethodGet:
+		if q.Get("catalog") == "1" {
+			models, err := s.Catalog()
+			if err != nil {
+				writeMediaError(w, err)
+				return
+			}
+			type row struct {
+				mediagen.CatalogModel
+				ProfileID string `json:"profileId"`
+				ChatModel string `json:"chatModel"`
+			}
+			rows := make([]row, 0, len(models))
+			for _, m := range models {
+				chatModel := m.Model
+				if m.Proxied {
+					chatModel = extAlias(m.Provider, m.Model)
+				}
+				rows = append(rows, row{m, extProfileID(m.Provider), chatModel})
+			}
+			writeImagesJSON(w, http.StatusOK, map[string]any{"models": rows})
+			return
+		}
 		if id := q.Get("id"); id != "" {
 			snap, ok := s.Get(id)
-			if !ok {
+			if !ok || (scope != "" && snap.Conv != scope) {
 				writeImagesJSON(w, http.StatusNotFound, map[string]string{"error": "no such job"})
 				return
 			}
 			writeImagesJSON(w, http.StatusOK, snap)
 			return
 		}
-		writeImagesJSON(w, http.StatusOK, map[string]any{"jobs": s.List(q.Get("conv"), q.Get("owner"))})
+		conv := q.Get("conv")
+		if scope != "" {
+			conv = scope
+		}
+		writeImagesJSON(w, http.StatusOK, map[string]any{"jobs": s.List(conv, q.Get("owner"))})
 	case http.MethodPost:
 		if site, present := fetchSite(r); present && site != "same-origin" && site != "none" {
 			writeImagesJSON(w, http.StatusForbidden, map[string]string{"error": "cross-site request"})
@@ -127,6 +176,12 @@ func serveMedia(s *mediagen.Service, readable func(string) bool, w http.Response
 		ctx, stop := context.WithTimeout(r.Context(), 30*time.Second)
 		defer stop()
 		if body.Cancel != "" {
+			if scope != "" {
+				if snap, ok := s.Get(body.Cancel); !ok || snap.Conv != scope {
+					writeImagesJSON(w, http.StatusNotFound, map[string]string{"error": "no such job"})
+					return
+				}
+			}
 			snap, err := s.Cancel(ctx, body.Cancel)
 			if err != nil {
 				writeImagesJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
@@ -136,6 +191,9 @@ func serveMedia(s *mediagen.Service, readable func(string) bool, w http.Response
 			return
 		}
 		req := body.Request
+		if scope != "" {
+			req.Conv, req.Owner = scope, ""
+		}
 		req.CopyTo, req.Name, req.SaveOK, req.FrameOK = "", "", nil, readable
 		if q.Get("estimate") != "" {
 			p, err := s.Estimate(ctx, req)
@@ -143,7 +201,7 @@ func serveMedia(s *mediagen.Service, readable func(string) bool, w http.Response
 				writeMediaError(w, err)
 				return
 			}
-			writeImagesJSON(w, http.StatusOK, map[string]any{"usd": p.USD, "credits": p.Credits, "model": p.Model, "via": p.Via})
+			writeImagesJSON(w, http.StatusOK, map[string]any{"usd": p.USD, "credits": p.Credits, "model": p.Model, "via": p.Via, "billing": p.Billing})
 			return
 		}
 		snap, err := s.Start(req)
