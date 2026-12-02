@@ -59,6 +59,7 @@ import '@/next/styles/device-site.css';
 import '@/next/styles/draw.css';
 import '@/next/styles/design-devices.css';
 import '@/next/styles/deck.css';
+import '@/next/styles/pdf-downloads.css';
 import '@/next/styles/image-gen.css';
 import '@/next/styles/deck-media.css';
 import '@/next/styles/deck-share.css';
