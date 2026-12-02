@@ -26,6 +26,8 @@ func (f fakeProfiles) Lookup(id string) (wire.Provider, bool, []string, bool) {
 		return wire.ProviderClaude, f.configured, []string{"kimi-k3"}, true
 	case "xai":
 		return wire.ProviderCodex, f.configured, []string{"grok-build"}, true
+	case "x-lab":
+		return wire.ProviderClaude, f.configured, []string{"lab--qwen3-coder", "lab--qwen4-max"}, true
 	case "zai-router":
 		return wire.ProviderClaude, f.configured, []string{"zai/glm-5.3", "zai/glm-4.6"}, true
 	case "gpt":
@@ -314,5 +316,82 @@ func TestTheSessionOfAProfileIsToldItsAccount(t *testing.T) {
 	}
 	if err := r.rt.Attach(*own.ID, "s1", "", "sess-2"); err != nil || len(told) != 1 {
 		t.Fatalf("the CLI's own sign-in was told as an account: %v %v", err, told)
+	}
+}
+
+// A second choice can arrive while the provider validates the first one. Returning to the
+// original model is still a new request until the in-flight selection has finished.
+func TestLatestProfileModelChoiceSurvivesEarlierValidation(t *testing.T) {
+	const original, first = "lab--qwen3-coder", "lab--qwen4-max"
+	for _, pending := range []bool{false, true} {
+		for _, rejected := range []bool{false, true} {
+			t.Run(fmt.Sprintf("queued=%t/rejected=%t", pending, rejected), func(t *testing.T) {
+				r := profileRig(t, fakeProfiles{via: wire.ProviderClaude, configured: true})
+				r.open()
+				r.settle(wire.StateReady)
+				c := r.rt.actor(r.id).c
+				c.rec.Model = &wire.Model{ID: original, Profile: "x-lab"}
+				answer := "Set model to " + first
+				if rejected {
+					answer = "Model '" + first + "' not found"
+				}
+				r.agentSays(map[string]string{"/model " + first: answer, "/model " + original: "Set model to " + original})
+				now := c.d.Clock.Now()
+				cmd := wire.ModelCmd{ID: r.id, Model: first}
+				var initial wire.CmdResult
+				if pending {
+					c.queueModel(cmd, now, false)
+					c.applyPending(now)
+				} else {
+					c.model(cmd, func(res wire.CmdResult) { initial = res }, now)
+				}
+				if p := c.rec.PendingModel; p == nil || p.ID != first || !p.Applying || c.rec.Model.ID != original {
+					t.Fatalf("validating: %+v, %+v", p, c.rec.Model)
+				}
+				c.model(wire.ModelCmd{ID: r.id, Model: original}, func(res wire.CmdResult) {
+					if res.R != wire.ResultAccepted {
+						t.Errorf("replacement: %+v", res)
+					}
+				}, now)
+				if p := c.rec.PendingModel; p == nil || p.ID != original || p.Applying {
+					t.Fatalf("replacement: %+v", p)
+				}
+				r.rt.drain()
+				if c.rec.PendingModel != nil || c.rec.Model.ID != original || c.rec.Model.Profile != "x-lab" {
+					t.Fatalf("final: %+v, %+v", c.rec.PendingModel, c.rec.Model)
+				}
+				want := []string{"line:/model " + first}
+				if !rejected {
+					want = append(want, "line:/model "+original)
+				}
+				if !slices.Equal(r.pane.calls, want) {
+					t.Fatalf("commands: %v, want %v", r.pane.calls, want)
+				}
+				if !pending && initial.R != wire.ResultAccepted {
+					t.Fatalf("accept before validation: %+v", initial)
+				}
+			})
+		}
+	}
+}
+
+func TestRejectedExternalModelKeepsTheConfirmedSelection(t *testing.T) {
+	r := profileRig(t, fakeProfiles{via: wire.ProviderClaude, configured: true})
+	r.open()
+	r.settle(wire.StateReady)
+	c := r.rt.actor(r.id).c
+	const original, missing = "lab--qwen3-coder", "lab--qwen4-max"
+	c.rec.Model = &wire.Model{ID: original, Profile: "x-lab"}
+	r.agentSays(map[string]string{"/model " + missing: "Model '" + missing + "' not found"})
+	res := r.do(wire.ModelCmd{OpID: "rejected", ID: r.id, Model: missing})
+	if res.R != wire.ResultAccepted {
+		t.Fatalf("queued: %+v", res)
+	}
+	if c.rec.PendingModel != nil || c.rec.Model.ID != original || len(c.rec.ModelLog) != 1 {
+		t.Fatalf("pending=%+v, model=%+v, log=%+v", c.rec.PendingModel, c.rec.Model, c.rec.ModelLog)
+	}
+	sw := c.rec.ModelLog[0]
+	if sw.Refused == nil || *sw.Refused != wire.RefuseOptionUnknown || sw.To.ID != missing || sw.To.Profile != "x-lab" {
+		t.Fatalf("refusal: %+v", sw)
 	}
 }

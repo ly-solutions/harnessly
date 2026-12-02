@@ -33,6 +33,7 @@ const (
 	// answered (the agent re-reads the history before it says «Set model to»).
 	commandLimit        = 2500 * time.Millisecond
 	modelSwitchLimit    = 10 * time.Second
+	externalSwitchLimit = time.Minute // includes the external provider validation request
 	commandAfterConfirm = 1500 * time.Millisecond
 )
 
@@ -40,6 +41,22 @@ const (
 // already (the page asked), so its focused "Yes" is pressed.
 func SetModel(p Pane, c Clock, id string) error {
 	return slash(p, c, "/model "+id, answers{applied: screen.CountModelSet})
+}
+
+// SetProfileModel checks the external model or its catalogue label. A reply for another
+// gateway alias must never acknowledge this switch, even when both share an upstream ID.
+func SetProfileModel(p Pane, c Clock, id, label string) error {
+	models := regexp.QuoteMeta(id)
+	if label != "" && label != id {
+		models += "|" + regexp.QuoteMeta(label)
+	}
+	set := regexp.MustCompile(`(?m)(?:^|⎿[\t\p{Zs}]*)Set model to (?:` + models + `)(?:[\t\p{Zs}]+and saved\b|[\t\p{Zs}]*$)`)
+	missing := regexp.MustCompile(`(?m)(?:^|⎿[\t\p{Zs}]*)Model ['"]` + regexp.QuoteMeta(id) + `['"] not found\b`)
+	return slash(p, c, "/model "+id, answers{
+		applied:     func(plain string) int { return len(set.FindAllStringIndex(plain, -1)) },
+		refused:     func(plain string) int { return len(missing.FindAllStringIndex(plain, -1)) },
+		modelChoice: func(choice string) bool { return choice == id || label != "" && choice == label },
+	})
 }
 
 // SetEffort types «/effort level» and waits for «Set effort level to level». Since Claude Code 2.1.310 a level leaves
@@ -67,8 +84,9 @@ func SetUltracode(p Pane, c Clock, on bool) error {
 // answers are the lines that end a command: applied counts the lines saying it took, refused (nil for none) the
 // lines saying the agent will not do it.
 type answers struct {
-	applied func(plain string) int
-	refused func(plain string) int
+	applied     func(plain string) int
+	refused     func(plain string) int
+	modelChoice func(string) bool
 }
 
 func (a answers) refusals(plain string) int {
@@ -139,6 +157,9 @@ func slashOnce(p Pane, c Clock, line string, a answers) error {
 	if switchingModel {
 		// A large stopped conversation may take longer to draw its cache warning.
 		limit = modelSwitchLimit
+		if a.modelChoice != nil {
+			limit = externalSwitchLimit
+		}
 	}
 	var answered, declined bool
 	var retryAt time.Duration
@@ -165,7 +186,15 @@ func slashOnce(p Pane, c Clock, line string, a answers) error {
 			// The focused answer is read from the lines under the question, not from the whole menu: a short pane cuts
 			// the question at the bottom and «2. No, go back» is not drawn (the menu reader then sees no menu at all,
 			// and this used to press Escape: «Kept model as …»).
-			seen, yes := screen.ConfirmFocus(st.Plain)
+			option, choice := screen.ConfirmChoice(st.Plain)
+			seen, yes := option != "", option == "1" && strings.HasPrefix(choice, "Yes")
+			if a.modelChoice != nil && yes {
+				// Match the focused option even when the title is visible but the footer is clipped.
+				name, ok := strings.CutPrefix(choice, "Yes, switch to ")
+				if !ok || !a.modelChoice(name) {
+					return ErrCommandNotApplied
+				}
+			}
 			if exactChoice {
 				seen, yes = true, true // title may be above a docked terminal
 			}

@@ -389,6 +389,12 @@ var (
 // whole menu: in a short pane (a terminal docked under the chat) Claude's dialog is cut at the bottom and "2. No, go
 // back" is not drawn, but its focused first answer is.
 func ConfirmFocus(plain string) (seen, yes bool) {
+	option, text := ConfirmChoice(plain)
+	return option != "", option == "1" && strings.HasPrefix(text, "Yes")
+}
+
+// ConfirmChoice returns the focused option number and full text below Claude's confirmation title.
+func ConfirmChoice(plain string) (string, string) {
 	lines := tail(trimEndLines(plain), menuScanLines)
 	title := -1
 	for i, line := range lines {
@@ -396,17 +402,14 @@ func ConfirmFocus(plain string) (seen, yes bool) {
 			title = i
 		}
 	}
-	if title < 0 {
-		return false, false
-	}
-	for _, line := range lines[title+1:] {
-		m := confirmFocusRE.FindStringSubmatch(line)
-		if m == nil {
-			continue
+	if title >= 0 {
+		for _, line := range lines[title+1:] {
+			if m := confirmFocusRE.FindStringSubmatchIndex(line); m != nil {
+				return line[m[2]:m[3]], strings.Join(strings.Fields(line[m[4]:]), " ")
+			}
 		}
-		return true, m[1] == "1" && strings.HasPrefix(m[2], "Yes")
 	}
-	return false, false
+	return "", ""
 }
 
 // CountUltracode counts Claude's answers to "/effort ultracode on" ("Ultracode on (this session only): …") or, with

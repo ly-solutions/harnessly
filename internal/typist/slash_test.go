@@ -3,6 +3,8 @@ package typist
 import (
 	"errors"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -154,5 +156,64 @@ func TestDockedModelSwitch(t *testing.T) {
 		if changed && (!errors.Is(err, ErrCommandNotApplied) || enters != 1) || !changed && (err != nil || enters != 2) {
 			t.Fatalf("changed=%v: %v, %d Enters", changed, err, enters)
 		}
+	}
+}
+
+func TestProfileModelSwitchChecksTheSelectedAlias(t *testing.T) {
+	const id = "lab--qwen4-max"
+	for _, tc := range []struct {
+		name, line string
+		want       error
+	}{
+		{"exact", "Set model to lab--qwen4-max and saved as your default for new sessions", nil},
+		{"different gateway", "Set model to other--qwen4-max", ErrCommandNotApplied},
+		{"near match", "Set model to lab--qwen4-max-preview", ErrCommandNotApplied},
+		{"probe rejected", "Model 'lab--qwen4-max' not found", ErrCommandRefused},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newPane(tui(t, "claude-idle-placeholder.ansi.txt"))
+			p.onSend = func(call string) { p.set(afterLine(t, tc.line)) }
+			err := SetProfileModel(p, newClock(), id, "")
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("got %v, want %v", err, tc.want)
+			}
+		})
+	}
+	for _, target := range []string{id, "other--qwen4-max"} {
+		p := newPane(tui(t, "claude-idle-placeholder.ansi.txt"))
+		p.onSend = func(call string) {
+			switch call {
+			case "line:/model " + id:
+				p.set(strings.ReplaceAll(modelConfirm, "Sonnet 5", target))
+			case "keys:Enter":
+				p.set(afterLine(t, "Set model to "+target))
+			}
+		}
+		err := SetProfileModel(p, newClock(), id, "")
+		entered := slices.Contains(p.sent(), "keys:Enter")
+		if (err == nil) != (target == id) || entered != (target == id) {
+			t.Errorf("target %s: %v, %v", target, err, p.sent())
+		}
+	}
+}
+
+func TestProviderValidationCanOutlastTheCommandBudget(t *testing.T) {
+	const id = "lab--qwen4-max"
+	p := newPane(tui(t, "claude-idle-placeholder.ansi.txt"))
+	clock := newClock()
+	answered := false
+	clock.onSleep = func(elapsed time.Duration) {
+		if elapsed > 12*time.Second && !answered {
+			p.set(strings.ReplaceAll(modelConfirm, "Sonnet 5", id))
+		}
+	}
+	p.onSend = func(call string) {
+		if call == "keys:Enter" {
+			answered = true
+			p.set(afterLine(t, "Set model to "+id))
+		}
+	}
+	if err := SetProfileModel(p, clock, id, ""); err != nil || !answered {
+		t.Fatalf("confirmation after upstream validation: %v, %v", err, p.sent())
 	}
 }

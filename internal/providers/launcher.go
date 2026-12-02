@@ -122,6 +122,25 @@ func (l Launcher) Model(profile, id string) (wire.AgentModel, bool) {
 	return wire.AgentModel{}, false
 }
 
+// ClaudeModelSwitchLabel returns a distinct display name Claude may use when acknowledging this model.
+// A name shared with another model or alias on the route cannot identify the requested target.
+func (Launcher) ClaudeModelSwitchLabel(profile, id string) string {
+	p, ok := Find(profile)
+	if !ok {
+		return ""
+	}
+	m, ok := p.ModelOf(id)
+	if !ok || m.Label == "" || m.Label == id {
+		return ""
+	}
+	for _, other := range p.Models {
+		if other.ID != id && (other.Label == m.Label || other.ID == m.Label) {
+			return ""
+		}
+	}
+	return m.Label
+}
+
 // Window is the context window of a model of the profile; 0 for one it does not know.
 func (Launcher) Window(profile, model string) int {
 	if p, ok := Find(profile); ok {

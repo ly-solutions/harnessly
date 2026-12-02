@@ -55,21 +55,26 @@ func (c *conv) model(m wire.ModelCmd, finish func(wire.CmdResult), now time.Time
 		return
 	}
 	diff := c.modelDiff(m)
-	if !diff.any() {
+	if !diff.any() && !c.switching {
 		// Back to what the agent runs: whatever waited is no longer wanted.
 		c.dropPending()
 		finish(c.recResult(now))
 		return
 	}
-	if !c.canSwitchNow() {
-		c.queueModel(m, now)
+	// Claude validates external model IDs against the provider before showing the switch dialog.
+	// Persist that request and acknowledge receipt within the wire budget, even at an idle prompt.
+	if !c.canSwitchNow() || onProfile && c.rec.Provider == wire.ProviderClaude && diff.model {
+		c.queueModel(m, now, false)
 		finish(c.recResult(now))
 		c.pump(now)
 		return
 	}
-	c.dropPending()
+	c.queueModel(m, now, true)
 	c.typeModel(m, diff, func(err error, now time.Time) {
 		if err != nil {
+			if c.rec.PendingModel != nil && c.rec.PendingModel.Applying {
+				c.dropPending()
+			}
 			finish(wire.Refused(modelRefusal(err)))
 			return
 		}
@@ -131,9 +136,9 @@ func (c *conv) canSwitchNow() bool {
 }
 
 // queueModel keeps the change until the agent can take it.
-func (c *conv) queueModel(m wire.ModelCmd, now time.Time) {
+func (c *conv) queueModel(m wire.ModelCmd, now time.Time, applying bool) {
 	c.rec.PendingModel = &wire.PendingModel{ID: m.Model, Effort: m.Effort, Ultracode: m.UltracodeAfter(c.rec.Model),
-		Fast: m.FastAfter(c.rec.Model), Permission: m.PermissionAfter(c.rec.Model), Since: ms(now)}
+		Fast: m.FastAfter(c.rec.Model), Permission: m.PermissionAfter(c.rec.Model), Since: ms(now), Applying: applying}
 	c.pendingTries, c.pendingAt = 0, time.Time{}
 	c.touch()
 }
@@ -165,7 +170,7 @@ func (c *conv) applyPending(now time.Time) bool {
 		return true
 	}
 	if !c.pendingAt.IsZero() && now.Before(c.pendingAt) {
-		return false
+		return true // queued prompts wait for the pending model retry
 	}
 	if !c.canSwitchNow() {
 		return false
@@ -176,6 +181,10 @@ func (c *conv) applyPending(now time.Time) bool {
 		permission := p.Permission
 		m.Permission = &permission
 	}
+	if code := c.modelFits(m); code != "" {
+		c.refusedPending(p, code, now)
+		return false
+	}
 	diff := c.modelDiff(m)
 	if !diff.any() {
 		c.dropPending()
@@ -184,14 +193,20 @@ func (c *conv) applyPending(now time.Time) bool {
 	if !p.Applying {
 		applying := *p
 		applying.Applying = true
-		c.rec.PendingModel = &applying
+		p = &applying
+		c.rec.PendingModel = p
 		c.touch()
 	}
 	c.typeModel(m, diff, func(err error, now time.Time) {
+		// Retry an occupied input only while this is still the requested change.
+		superseded := c.rec.PendingModel != nil && c.rec.PendingModel != p
 		switch {
 		case err == nil:
 		case errors.Is(err, typist.ErrNotAtPrompt), errors.Is(err, typist.ErrInputOccupied):
 			// The screen was not what the state said: it is looked at again soon, a few times.
+			if superseded {
+				return
+			}
 			c.pendingTries++
 			if c.pendingTries < pendingRetries {
 				again := *p
@@ -201,9 +216,9 @@ func (c *conv) applyPending(now time.Time) bool {
 				c.touch()
 				return
 			}
-			c.refusedPending(*p, err, now)
+			c.refusedPending(p, modelRefusal(err), now)
 		default:
-			c.refusedPending(*p, err, now)
+			c.refusedPending(p, modelRefusal(err), now)
 		}
 	})
 	return true
@@ -211,9 +226,10 @@ func (c *conv) applyPending(now time.Time) bool {
 
 // refusedPending forgets a waiting change the agent did not take, and says so in the log the feed draws: nobody waits
 // on a command's answer for it, and the pill falls back to the model on record without a word otherwise.
-func (c *conv) refusedPending(p wire.PendingModel, err error, now time.Time) {
-	c.dropPending()
-	code := modelRefusal(err)
+func (c *conv) refusedPending(p *wire.PendingModel, code wire.RefuseCode, now time.Time) {
+	if c.rec.PendingModel == p {
+		c.dropPending()
+	}
 	to := wire.Model{ID: p.ID, Effort: p.Effort, Ultracode: p.Ultracode, Fast: p.Fast, Permission: p.Permission}
 	if c.rec.Model != nil {
 		to.Profile = c.rec.Model.Profile
@@ -239,6 +255,16 @@ func (c *conv) typeModel(m wire.ModelCmd, diff modelDiff, done func(err error, n
 	}
 	session, clock := c.rec.Session, c.d.Clock
 	onProfile := c.rec.Model != nil && c.rec.Model.Profile != ""
+	setModel := typist.SetModel
+	if onProfile && diff.model {
+		label := ""
+		if names, ok := c.d.Profiles.(interface{ ClaudeModelSwitchLabel(string, string) string }); ok {
+			label = names.ClaudeModelSwitchLabel(c.rec.Model.Profile, m.Model)
+		}
+		setModel = func(p typist.Pane, clock typist.Clock, id string) error {
+			return typist.SetProfileModel(p, clock, id, label)
+		}
+	}
 	// A permission mode shift+tab cannot reach truthfully is the restart's, after what is typed (restartInMode).
 	restart := diff.permission && c.permissionNeedsRestart(diff.permissionTo)
 	if restart {
@@ -257,7 +283,7 @@ func (c *conv) typeModel(m wire.ModelCmd, diff modelDiff, done func(err error, n
 		// the record says what is true.
 		var took modelTook
 		if diff.model {
-			if err := typist.SetModel(pane, clock, m.Model); err != nil {
+			if err := setModel(pane, clock, m.Model); err != nil {
 				return took.failed(err)
 			}
 			took.model = true
@@ -423,8 +449,10 @@ func (c *conv) restartWith(next wire.Model, done func(err error, now time.Time))
 func (c *conv) applied(to *wire.Model, now time.Time) {
 	from := c.rec.Model
 	c.rec.Model = to
-	c.rec.PendingModel = nil
-	c.pendingTries, c.pendingAt = 0, time.Time{}
+	if p := c.rec.PendingModel; p != nil && p.Applying {
+		c.rec.PendingModel = nil
+		c.pendingTries, c.pendingAt = 0, time.Time{}
+	}
 	c.logSwitch(wire.ModelSwitch{At: ms(now), From: from, To: *to})
 }
 
