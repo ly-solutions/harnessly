@@ -250,26 +250,46 @@ func isolated(w http.ResponseWriter, r *http.Request) *isolatedWriter {
 	return &isolatedWriter{ResponseWriter: w, corp: sandboxCORP(r)}
 }
 
-// x-import reads the component bytes with fetch from the board's opaque origin. Only the signed
-// file route, after the current project grant has been checked, is eligible for this read.
+// Board engines fetch compiled x-imports and sibling dc-import templates from the opaque frame.
+// A sibling is requested by its project-relative name, including in engines saved with old projects.
+// Both reads use the signed file route after the current project grant has been checked.
 func isolatedComponent(w http.ResponseWriter, r *http.Request, keyed bool, segs []string) *isolatedWriter {
 	out := isolated(w, r)
-	if !keyed || r.URL.Query().Get("tkc") != "1" {
+	if !keyed {
 		return out
 	}
-	switch strings.ToLower(path.Ext(segs[len(segs)-1])) {
+	const varyFetch = "Origin, Sec-Fetch-Mode, Sec-Fetch-Site"
+	file := strings.ToLower(segs[len(segs)-1])
+	query := r.URL.Query()
+	switch path.Ext(file) {
 	case ".js", ".mjs", ".jsx", ".ts", ".tsx":
-		out.component = true
-		out.opaqueFetch = r.Header.Get("Origin") == "null" && r.Header.Get("Sec-Fetch-Mode") == "cors" && r.Header.Get("Sec-Fetch-Site") == "cross-site"
+		if query.Get("tkc") != "1" {
+			return out
+		}
+		out.varyFetch = varyFetch
+	case ".html":
+		if !strings.HasSuffix(file, ".dc.html") || query.Has("tkc") {
+			return out
+		}
+		out.varyFetch = varyFetch + ", Sec-Fetch-Dest"
+		if r.Header.Get("Sec-Fetch-Dest") != "empty" {
+			return out
+		}
+	default:
+		return out
 	}
+	out.opaqueFetch = r.Header.Get("Origin") == "null" &&
+		r.Header.Get("Sec-Fetch-Mode") == "cors" &&
+		r.Header.Get("Sec-Fetch-Site") == "cross-site"
 	return out
 }
 
 type isolatedWriter struct {
 	http.ResponseWriter
-	done                   bool
-	corp                   string
-	component, opaqueFetch bool
+	done        bool
+	corp        string
+	varyFetch   string
+	opaqueFetch bool
 }
 
 func (i *isolatedWriter) WriteHeader(code int) {
@@ -280,8 +300,8 @@ func (i *isolatedWriter) WriteHeader(code int) {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Content-Security-Policy", "sandbox allow-scripts allow-popups allow-forms allow-modals; frame-ancestors 'self'")
 		h.Set("Cross-Origin-Resource-Policy", i.corp)
-		if i.component && (code == http.StatusOK || code == http.StatusNotModified) {
-			h.Add("Vary", "Origin, Sec-Fetch-Mode, Sec-Fetch-Site")
+		if i.varyFetch != "" && (code == http.StatusOK || code == http.StatusNotModified) {
+			h.Add("Vary", i.varyFetch)
 			if i.opaqueFetch {
 				h.Set("Access-Control-Allow-Origin", "null")
 			}

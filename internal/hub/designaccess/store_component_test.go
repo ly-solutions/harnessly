@@ -27,6 +27,16 @@ func (v *componentView) Serve(w http.ResponseWriter, req *http.Request, _, _ str
 		http.NotFound(w, req)
 		return nil
 	}
+	if strings.Join(segs, "/") == "Badge.dc.html" {
+		w.Header().Set("Content-Type", "text/html")
+		w.Header().Set("ETag", `"badge"`)
+		if req.Header.Get("If-None-Match") == `"badge"` {
+			w.WriteHeader(http.StatusNotModified)
+			return nil
+		}
+		fmt.Fprint(w, `<x-dc><strong>Order ready</strong></x-dc>`)
+		return nil
+	}
 	w.Header().Set("ETag", `"component"`)
 	w.Header().Set("Content-Type", "text/javascript")
 	if req.Header.Get("If-None-Match") == `"component"` {
@@ -56,11 +66,12 @@ func TestStoreComponentFetchByViewer(t *testing.T) {
 	key := r.svc.files.mint(r.mateU.ID, "plan", r.svc.now())
 	prefix := "k/" + key + "/"
 	asset := "f/components/SheetBar.jsx?tkc=1"
-	read := func(who store.User, path, origin, mode, tag string) *httptest.ResponseRecorder {
+	read := func(who store.User, path, origin, mode, tag, dest string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodGet, "/m/"+r.mate.ID+"/api/platform/design/store/plan/"+path, nil)
 		req.Header.Set("Origin", origin)
 		req.Header.Set("Sec-Fetch-Mode", mode)
 		req.Header.Set("Sec-Fetch-Site", "cross-site")
+		req.Header.Set("Sec-Fetch-Dest", dest)
 		if tag != "" {
 			req.Header.Set("If-None-Match", tag)
 		}
@@ -72,7 +83,7 @@ func TestStoreComponentFetchByViewer(t *testing.T) {
 	}
 	for _, path := range []string{prefix + asset, prefix + "v/3/" + asset} {
 		for _, tag := range []string{"", `"component"`} {
-			w := read(r.mateU, path, "null", "cors", tag)
+			w := read(r.mateU, path, "null", "cors", tag, "empty")
 			want := http.StatusOK
 			if tag != "" {
 				want = http.StatusNotModified
@@ -89,6 +100,22 @@ func TestStoreComponentFetchByViewer(t *testing.T) {
 			}
 		}
 	}
+	for _, board := range []string{prefix + "f/Badge.dc.html", prefix + "v/3/f/Badge.dc.html"} {
+		for _, tag := range []string{"", `"badge"`} {
+			w := read(r.mateU, board, "null", "cors", tag, "empty")
+			want := http.StatusOK
+			if tag != "" {
+				want = http.StatusNotModified
+			}
+			if w.Code != want || w.Header().Get("Access-Control-Allow-Origin") != "null" ||
+				w.Header().Get("Access-Control-Allow-Credentials") != "" || !strings.Contains(strings.Join(w.Header().Values("Vary"), ","), "Sec-Fetch-Dest") {
+				t.Fatalf("viewer sibling (conditional %q): %d %v", tag, w.Code, w.Header())
+			}
+			if tag == "" && !strings.Contains(w.Body.String(), "<strong>Order ready</strong>") {
+				t.Fatal("missing sibling template")
+			}
+		}
+	}
 	for _, c := range []struct {
 		path, origin, mode string
 		code               int
@@ -98,11 +125,15 @@ func TestStoreComponentFetchByViewer(t *testing.T) {
 		{prefix + asset, "null", "no-cors", 200},
 		{prefix + "f/components/SheetBar.jsx", "null", "cors", 200},
 		{prefix + "f/Home.dc.html?tkc=1", "null", "cors", 200},
+		{prefix + "f/Badge.dc.html", "null", "navigate", 200},
+		{prefix + "f/other.html", "null", "cors", 200},
+		{"f/Badge.dc.html", "null", "cors", 200},
+		{prefix + "f/Badge.dc.html", "https://example.test", "cors", 200},
 		{"head", "null", "cors", 200},
 		{prefix + "v/3/index.json", "null", "cors", 200},
 		{prefix + "f/components/Missing.jsx?tkc=1", "null", "cors", 404},
 	} {
-		w := read(r.mateU, c.path, c.origin, c.mode, "")
+		w := read(r.mateU, c.path, c.origin, c.mode, "", "empty")
 		if w.Code != c.code || w.Header().Get("Access-Control-Allow-Origin") != "" {
 			t.Errorf("%s (%s %s): %d, CORS %q", c.path, c.origin, c.mode, w.Code, w.Header().Get("Access-Control-Allow-Origin"))
 		}
@@ -137,8 +168,10 @@ func TestStoreComponentFetchByViewer(t *testing.T) {
 	if err := r.svc.write(ctx, r.owner, func(tx *txn) error { return tx.revoke("plan", r.ownerU.Email, r.mateU.Email, false) }); err != nil {
 		t.Fatal(err)
 	}
-	w := read(r.mateU, prefix+asset, "null", "cors", "")
-	if w.Code != http.StatusNotFound || w.Header().Get("Access-Control-Allow-Origin") != "" {
-		t.Fatalf("revoked read: %d %v", w.Code, w.Header())
+	for _, path := range []string{asset, "f/Badge.dc.html", "v/3/f/Badge.dc.html"} {
+		w := read(r.mateU, prefix+path, "null", "cors", "", "empty")
+		if w.Code != http.StatusNotFound || w.Header().Get("Access-Control-Allow-Origin") != "" {
+			t.Fatalf("revoked read: %d %v", w.Code, w.Header())
+		}
 	}
 }
