@@ -818,7 +818,7 @@ func TestPageDeviceLegacyAndUnregisteredBoards(t *testing.T) {
 		t.Fatalf("legacy first default: %v", err)
 	}
 	art := l.ReadArtifact("admin")
-	if b, ok := boardOfKey(art, p.File); !ok || b.DefaultDevice != "ip15" {
+	if b, ok := boardOfKey(art, BoardTitleOf(p.File)); !ok || b.DefaultDevice != "ip15" {
 		t.Fatal("legacy board listing", art.Boards)
 	}
 	if m := l.MigrateProject("admin", false); m.Error != "" {
