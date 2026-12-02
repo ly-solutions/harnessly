@@ -65,6 +65,8 @@ export interface IExtAdd {
   baseUrl: string;
   api: TExtApi;
   key: string;
+  /** The account's own HTTP proxy; '' for none. */
+  proxy: string;
 }
 
 export interface IExtEdit {
@@ -78,7 +80,34 @@ export interface IExtEdit {
   env?: readonly IExtEnvInput[];
   /** The whole list of models; absent when they were not touched. */
   models?: readonly IExtModel[];
+  /** The account's own HTTP proxy ('' removes it); absent when it was not touched. */
+  proxy?: string;
 }
+
+/** «Прокси»: the address this account's requests go through, its own; empty is the machine's network. */
+const ProxyField = ({
+  value,
+  disabled,
+  onChange,
+}: {
+  value: string;
+  disabled: boolean;
+  onChange: (next: string) => void;
+}) => (
+  <label className="hx-extp__fld">
+    <span className="hx-extp__label">{t('next.extProviders.proxy')}</span>
+    <input
+      className="hx-set__input hx-set__input--mono"
+      value={value}
+      disabled={disabled}
+      autoCapitalize="off"
+      spellCheck={false}
+      placeholder="http://user:pass@proxy.example:3128"
+      onChange={(event) => onChange(event.target.value)}
+    />
+    <small className="hx-extp__hint">{t('next.extProviders.proxy.hint')}</small>
+  </label>
+);
 
 export type TExtProvidersState =
   | { k: 'loading' }
@@ -187,6 +216,7 @@ const AddForm = ({ preset, another, start, onAdd, onClose }: IAddFormProps) => {
   const [baseUrl, setBaseUrl] = useState(start?.baseUrl ?? '');
   const [api, setApi] = useState<TExtApi>(start?.api ?? EXT_API.openai);
   const [key, setKey] = useState('');
+  const [proxy, setProxy] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const first = useRef<HTMLInputElement>(null);
@@ -207,6 +237,7 @@ const AddForm = ({ preset, another, start, onAdd, onClose }: IAddFormProps) => {
       baseUrl: custom ? baseUrl.trim() : preset.baseUrl,
       api: custom ? api : preset.api,
       key: key.trim(),
+      proxy: proxy.trim(),
     });
     setBusy(false);
     setError(refused);
@@ -309,6 +340,7 @@ const AddForm = ({ preset, another, start, onAdd, onClose }: IAddFormProps) => {
           )}
         </small>
       </div>
+      <ProxyField value={proxy} disabled={busy} onChange={setProxy} />
       {error && <FormError>{error}</FormError>}
       <div className="hx-extp__btns">
         {busy ? (
@@ -378,6 +410,7 @@ const EditForm = ({
   const [baseUrl, setBaseUrl] = useState(provider.baseUrl);
   const [api, setApi] = useState<TExtApi>(provider.api);
   const [key, setKey] = useState('');
+  const [proxy, setProxy] = useState(provider.proxy);
   const [busy, setBusy] = useState<TEditBusy | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [checked, setChecked] = useState<{ ok: boolean; text: string } | null>(null);
@@ -401,6 +434,7 @@ const EditForm = ({
     modelsChanged ||
     name.trim() !== provider.name ||
     key.trim() !== '' ||
+    proxy.trim() !== provider.proxy ||
     (custom && (baseUrl.trim() !== provider.baseUrl || api !== provider.api));
 
   const run = async (kind: TEditBusy, action: () => TDone) => {
@@ -423,6 +457,7 @@ const EditForm = ({
         ...(custom ? { baseUrl: baseUrl.trim(), api } : {}),
         ...(envChanged ? { env: inputsOf(env) } : {}),
         ...(modelsChanged ? { models: modelsOf(models) } : {}),
+        ...(proxy.trim() !== provider.proxy ? { proxy: proxy.trim() } : {}),
       }),
     );
     if (refused === null) {
@@ -513,6 +548,7 @@ const EditForm = ({
               {keyHint}
             </small>
           </div>
+          <ProxyField value={proxy} disabled={busy !== null} onChange={setProxy} />
         </>
       )}
       <ExtModelsEditor rows={models} readOnly={managed} disabled={busy !== null} onChange={setModelRows} />

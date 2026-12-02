@@ -60,7 +60,7 @@ func (s *Service) ViewOf(p Provider) View {
 	}
 	return View{ID: p.ID, Name: p.Name, BaseURL: p.BaseURL, Host: p.Host(), API: p.API, Preset: p.Preset,
 		HasKey: s.holds(p.KeyRef), Models: models, ModelsAt: p.ModelsAt, ClaudeCLI: p.ClaudeCLI() || p.Proxied(), Proxied: p.Proxied(),
-		Group: p.Group(), Default: p.Default, Managed: p.Origin != "", Env: s.envView(p.Env),
+		Group: p.Group(), Default: p.Default, Managed: p.Origin != "", Env: s.envView(p.Env), Proxy: ShownProxy(p.Proxy),
 		CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt}
 }
 
@@ -96,6 +96,8 @@ type Input struct {
 	Preset  string  `json:"preset"`
 	Key     string  `json:"key"`
 	Models  []Model `json:"models"`
+	// Proxy is the account's own HTTP proxy ("" for none).
+	Proxy string `json:"proxy"`
 }
 
 // Create adds a provider and puts its key into the safe.
@@ -133,6 +135,10 @@ func (s *Service) Create(in Input) (View, error) {
 	if err != nil {
 		return View{}, err
 	}
+	proxy, err := CleanProxy(in.Proxy)
+	if err != nil {
+		return View{}, err
+	}
 	var made Provider
 	err = s.Store.change(func(body *fileBody) error {
 		if len(body.Providers) >= MaxProviders {
@@ -153,7 +159,7 @@ func (s *Service) Create(in Input) (View, error) {
 			}
 		}
 		now := s.Store.now()
-		made = Provider{ID: id, Name: name, BaseURL: base, API: in.API, Preset: in.Preset, Models: models, CreatedAt: now, UpdatedAt: now}
+		made = Provider{ID: id, Name: name, BaseURL: base, API: in.API, Preset: in.Preset, Models: models, Proxy: proxy, CreatedAt: now, UpdatedAt: now}
 		if key != "" {
 			made.KeyRef = "provider-" + id + "-key"
 			if err := s.Secrets.Put(made.KeyRef, key); err != nil {
@@ -183,6 +189,9 @@ type Patch struct {
 	Env *[]EnvInput `json:"env"`
 	// Default true makes the account the default one of its provider; false is not a change (another is made so).
 	Default *bool `json:"default"`
+	// Proxy, when given, is the account's own HTTP proxy ("" removes it). The page's own copy, with the password
+	// hidden (ShownProxy), keeps the saved one.
+	Proxy *string `json:"proxy"`
 }
 
 // Update changes a provider. A new address or kind of API drops the models taken from the old one, unless the patch
@@ -198,7 +207,7 @@ func (s *Service) Update(id string, patch Patch) (View, error) {
 		before = p
 		// A provider of the environment is changed in the hub. Which account of a provider is the main one is the
 		// person's choice here too.
-		if p.Origin != "" && (patch.Name != nil || patch.BaseURL != nil || patch.API != nil || patch.Key != nil || patch.Models != nil || patch.Env != nil) {
+		if p.Origin != "" && (patch.Name != nil || patch.BaseURL != nil || patch.API != nil || patch.Key != nil || patch.Models != nil || patch.Env != nil || patch.Proxy != nil) {
 			return refuse(ReasonManaged)
 		}
 		moved := false
@@ -270,6 +279,13 @@ func (s *Service) Update(id string, patch Patch) (View, error) {
 				p.KeyRef = ""
 			}
 		}
+		if patch.Proxy != nil && *patch.Proxy != ShownProxy(p.Proxy) {
+			proxy, err := CleanProxy(*patch.Proxy)
+			if err != nil {
+				return err
+			}
+			p.Proxy = proxy
+		}
 		if patch.Env != nil {
 			env, err := s.applyEnv(p.ID, p.Env, *patch.Env)
 			if err != nil {
@@ -336,6 +352,8 @@ type Draft struct {
 	BaseURL string `json:"baseUrl"`
 	API     API    `json:"api"`
 	Key     string `json:"key"`
+	// Proxy is the form's proxy; the saved one of ID when it is the page's copy of it (password hidden).
+	Proxy string `json:"proxy"`
 }
 
 // CheckDraft asks the address of a form for its models.
@@ -364,7 +382,16 @@ func (s *Service) CheckDraft(ctx context.Context, d Draft) (Check, error) {
 			}
 		}
 	}
-	return s.prober().Check(ctx, base, d.API, key), nil
+	proxy := d.Proxy
+	if d.ID != "" {
+		if p, err := s.Store.Get(d.ID); err == nil && proxy == ShownProxy(p.Proxy) {
+			proxy = p.Proxy
+		}
+	}
+	if proxy, err = CleanProxy(proxy); err != nil {
+		return Check{}, err
+	}
+	return s.prober().Via(proxy).Check(ctx, base, d.API, key), nil
 }
 
 // Check asks a saved provider for its models and, when it answers, keeps them.
@@ -377,7 +404,7 @@ func (s *Service) Check(ctx context.Context, id string) (Check, error) {
 	if err != nil {
 		return Check{}, &Refusal{Reason: ReasonFailed, Err: err}
 	}
-	got := s.prober().Check(ctx, p.BaseURL, p.API, key)
+	got := s.prober().Via(p.Proxy).Check(ctx, p.BaseURL, p.API, key)
 	if !got.OK || len(got.Models) == 0 {
 		return got, nil
 	}

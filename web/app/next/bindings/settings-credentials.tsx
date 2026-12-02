@@ -122,7 +122,10 @@ export const useLoginFlow = (
   }, [machine, provider, account]);
   const onLogout = useCallback(async () => {
     const res = await logoutAgent(machine, provider, account);
-    if (!('ok' in res)) return t('next.login.logoutFailed');
+    if (!('ok' in res))
+      return res.r === 'refused' && res.code === 'forbidden'
+        ? t('next.login.keyInEnv')
+        : t('next.login.logoutFailed');
     setLogin(IDLE);
     onChanged();
     return null;

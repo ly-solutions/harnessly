@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/ly-solutions/harnessly/internal/extproviders"
 	"github.com/ly-solutions/harnessly/internal/providers"
@@ -39,6 +40,12 @@ func extRelay(dataDir string, gpt *providers.GPTProxy) http.Handler {
 			Upstream: p.BaseURL, Prefix: providers.ExtRelayPath + "/" + id, Plain: true,
 			Forward:    []string{"Content-Type", "Accept"},
 			Credential: func(context.Context) (string, error) { return svc.Key(p) },
+		}
+		if p.Proxy != "" {
+			tr := extproviders.ProxyTransport(p.Proxy)
+			tr.ResponseHeaderTimeout = 5 * time.Minute
+			relay.Client = &http.Client{Transport: tr,
+				CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 		}
 		relay.ServeHTTP(w, r)
 	})

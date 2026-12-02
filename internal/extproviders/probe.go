@@ -50,13 +50,24 @@ type Prober struct {
 	// Client sends the requests; nil is a client with CheckTimeout that follows no redirect (a redirect would carry the
 	// key to the host it points at).
 	Client *http.Client
+	// Proxy is the account's own HTTP proxy the check goes through ("" for the machine's); used when Client is nil.
+	Proxy string
+}
+
+// Via is the prober for an account with its own proxy.
+func (p *Prober) Via(proxy string) *Prober {
+	if proxy == "" || p.Client != nil {
+		return p
+	}
+	return &Prober{Proxy: proxy}
 }
 
 func (p *Prober) client() *http.Client {
 	if p.Client != nil {
 		return p.Client
 	}
-	return &http.Client{Timeout: CheckTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return &http.Client{Timeout: CheckTimeout, Transport: ProxyTransport(p.Proxy),
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
 
 // Headers are the headers a request to a provider of that kind carries.

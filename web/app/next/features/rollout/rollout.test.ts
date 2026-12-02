@@ -137,3 +137,13 @@ describe('a request across the gap', () => {
     expect(((await b) as Response).status).toBe(200);
   });
 });
+
+describe('a swiped rollout notice', () => {
+  it('stays away for this rollout and comes back with the next one', async () => {
+    const r = await import('@/next/features/rollout/rollout');
+    r.hideRollout();
+    expect(r.rolloutHiddenStore.get()).toBe(true);
+    r.stopRollout();
+    expect(r.rolloutHiddenStore.get()).toBe(false);
+  });
+});

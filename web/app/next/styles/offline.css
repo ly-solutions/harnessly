@@ -22,6 +22,14 @@
 .hx-offmark__word {
   white-space: nowrap;
 }
+.hx-offmark[data-spin] .hx-icon {
+  animation: hx-offmark-spin 1s linear infinite;
+}
+@keyframes hx-offmark-spin {
+  to {
+    rotate: 360deg;
+  }
+}
 @keyframes hx-offmark-in {
   from {
     opacity: 0;
@@ -29,7 +37,8 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .hx-offmark {
+  .hx-offmark,
+  .hx-offmark[data-spin] .hx-icon {
     animation: none;
   }
 }

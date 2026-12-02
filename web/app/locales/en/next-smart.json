@@ -109,5 +109,7 @@
   "next.extProviders.model.window": "Context window",
   "next.extProviders.model.windowPlaceholder": "e.g. 128K",
   "next.extProviders.model.default": "By default",
-  "next.extProviders.model.defaultOwn": "the model's own"
+  "next.extProviders.model.defaultOwn": "the model's own",
+  "next.extProviders.proxy": "Proxy",
+  "next.extProviders.proxy.hint": "This account's requests go through it: checks, chats and models. Empty uses the machine's network."
 }

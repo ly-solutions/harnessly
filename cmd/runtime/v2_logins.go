@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/agentcfg"
 	"github.com/ly-solutions/harnessly/internal/loginflow"
 	"github.com/ly-solutions/harnessly/internal/wire"
 )
@@ -63,6 +64,17 @@ func v2LoginsIn(home, codexHome string, path func() string, changed func(wire.Pr
 			return env
 		},
 		OnChange: changed,
+		Forget: func(p wire.Provider) error {
+			if p != wire.ProviderClaude {
+				return nil
+			}
+			if err := agentFiles(home).ForgetClaudeKey(); errors.Is(err, agentcfg.ErrKeyInEnvironment) {
+				return wire.ErrLoginKeyInEnv
+			} else if err != nil {
+				return err
+			}
+			return nil
+		},
 	})
 }
 

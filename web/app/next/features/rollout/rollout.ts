@@ -18,6 +18,17 @@ export type TRollout = (typeof ROLLOUT)[keyof typeof ROLLOUT];
 export const rolloutStore = createStore<TRollout>(ROLLOUT.idle);
 export const useRollout = (): TRollout => useStore(rolloutStore);
 
+/** The person swiped «Идёт обновление» away: it stays away for this rollout (the sidebar's mark keeps saying it), and
+ *  comes back with the next one. */
+export const rolloutHiddenStore = createStore<boolean>(false);
+export const useRolloutHidden = (): boolean => useStore(rolloutHiddenStore);
+export const hideRollout = (): void => rolloutHiddenStore.set(true);
+/** Nothing under way: the next rollout shows its notice again. */
+const toIdle = (): void => {
+  rolloutStore.set(ROLLOUT.idle);
+  rolloutHiddenStore.set(false);
+};
+
 /** Whether a rollout is under way now: requests that fail meanwhile are tried again instead of failing. */
 export const rolloutActive = (): boolean => rolloutStore.get() === ROLLOUT.active;
 
@@ -100,7 +111,7 @@ function settle(active: boolean | null): void {
   overSince = null;
   rolloutStore.set(ROLLOUT.done);
   doneTimer = clock.setTimeout(() => {
-    if (rolloutStore.get() === ROLLOUT.done) rolloutStore.set(ROLLOUT.idle);
+    if (rolloutStore.get() === ROLLOUT.done) toIdle();
   }, DONE_MS);
 }
 
@@ -182,5 +193,5 @@ export function stopRollout(): void {
   overSince = null;
   lastAsk = 0;
   asking = false;
-  rolloutStore.set(ROLLOUT.idle);
+  toIdle();
 }

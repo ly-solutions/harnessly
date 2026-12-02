@@ -111,5 +111,7 @@
   "next.extProviders.model.window": "Окно контекста",
   "next.extProviders.model.windowPlaceholder": "напр. 128K",
   "next.extProviders.model.default": "По умолчанию",
-  "next.extProviders.model.defaultOwn": "как у модели"
+  "next.extProviders.model.defaultOwn": "как у модели",
+  "next.extProviders.proxy": "Прокси",
+  "next.extProviders.proxy.hint": "Через него идут запросы этого аккаунта: проверка, чаты и модели. Пусто — как вся машина."
 }

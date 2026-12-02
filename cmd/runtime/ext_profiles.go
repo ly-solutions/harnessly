@@ -60,6 +60,13 @@ func extProfile(p extproviders.Provider) (providers.Preset, bool) {
 			out.Env[v.Name] = v.Value
 		}
 	}
+	// The account's own proxy: an agent that goes straight to the provider goes through it. One behind the runtime's
+	// relay reaches it on this machine; the relay takes the proxy (ext_relay.go).
+	if !p.Proxied() {
+		for k, v := range extproviders.ProxyEnv(p.Proxy) {
+			out.Env[k] = v
+		}
+	}
 	route := p.BaseURL
 	if v, set := out.Env["ANTHROPIC_BASE_URL"]; set {
 		route = v

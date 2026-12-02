@@ -13,12 +13,15 @@ interface IOfflineMarkProps {
   tone?: 'quiet' | 'chip';
   /** Another glyph than «no network» (the laptop of «this computer»). */
   icon?: string;
+  /** The glyph turns: something is under way (a rollout), not missing. */
+  spin?: boolean;
 }
 
-const OfflineMark = ({ label, word, tone = 'quiet', icon = 'wifi-off' }: IOfflineMarkProps) => (
+const OfflineMark = ({ label, word, tone = 'quiet', icon = 'wifi-off', spin = false }: IOfflineMarkProps) => (
   <Tooltip label={label}>
     <span
       data-tone={tone}
+      data-spin={spin || undefined}
       className={word ? 'hx-offmark hx-offmark--word' : 'hx-offmark'}
       role="img"
       aria-label={label}

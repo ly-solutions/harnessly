@@ -560,6 +560,7 @@ const kimiAccount = (id: string, name: string, isDefault: boolean): IExtProvider
   isDefault,
   managed: false,
   env: [],
+  proxy: '',
 });
 
 /** «Провайдеры по API»: two accounts of one vendor, and the form that adds another by a template. */

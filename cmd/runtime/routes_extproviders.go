@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
+	"github.com/ly-solutions/harnessly/internal/agentcfg"
 	"io"
 	"net/http"
 	"path/filepath"
@@ -21,6 +23,7 @@ import (
 //
 //	GET    <platform>/ext-providers                {providers: [View], presets: [Preset], accounts: true, launch: true}
 //	POST   <platform>/ext-providers                {name, baseUrl, api, preset?, key?, models?} -> 201 {provider: View}
+//	POST   <platform>/ext-providers/adopt-claude-proxy -> 201 {provider: View} (Claude Code's own proxy becomes a connection)
 //	POST   <platform>/ext-providers/check          {baseUrl, api, key?, id?} -> Check (a form that is not saved yet)
 //	PATCH  <platform>/ext-providers/<id>           {name?, baseUrl?, api?, key?, models?} -> {provider: View}
 //	DELETE <platform>/ext-providers/<id>           {ok: true}
@@ -110,6 +113,8 @@ func extProviderMessage(reason string) string {
 		return locale.Pick("This is the token of a Claude subscription. A machine has one sign-in by a subscription, in Settings → Claude Code; a provider takes a key of the API.", "Это токен подписки Claude. Вход по подписке на машине один — в настройках Claude Code; провайдеру нужен ключ API.")
 	case extproviders.ReasonBadMediaKey:
 		return locale.Pick("A Higgsfield key is two parts, the key ID and the secret, written as id:secret (console.higgsfield.ai).", "Ключ Higgsfield состоит из двух частей — ID и secret, пишутся через двоеточие: id:secret (console.higgsfield.ai).")
+	case extproviders.ReasonBadProxy:
+		return locale.Pick("The proxy is an http://, https:// or socks5:// address with a host, e.g. http://user:pass@host:3128", "Прокси — адрес http://, https:// или socks5:// с хостом, например http://user:pass@host:3128")
 	case extproviders.ReasonBadURL:
 		return locale.Pick("The address must start with https:// or http:// and name a host.", "Адрес должен начинаться с https:// или http:// и содержать имя сервера.")
 	case extproviders.ReasonNotLocal:
@@ -229,6 +234,29 @@ func extProviderRoutes(d deps) []gate.Route {
 				return
 			}
 			secretJSON(w, http.StatusOK, got)
+		case len(parts) == 1 && parts[0] == "adopt-claude-proxy" && r.Method == http.MethodPost:
+			// The one proxy of Claude Code's own settings becomes a connection like the others (as many as the person
+			// wants, each with its key, name and proxy), and leaves the settings: Claude Code is itself again.
+			files := agentFiles(d.Home)
+			baseURL, key := files.ClaudeProxy()
+			if baseURL == "" {
+				secretJSON(w, http.StatusNotFound, map[string]string{"error": extproviders.ReasonNotFound, "message": locale.Pick("Claude Code has no proxy address in its settings", "В настройках Claude Code нет адреса прокси")})
+				return
+			}
+			made, err := svc.Create(extproviders.Input{Name: locale.Pick("Claude via proxy", "Claude через прокси"), BaseURL: baseURL, API: extproviders.APIAnthropic, Key: key})
+			if err != nil {
+				extProviderRefusal(w, err)
+				return
+			}
+			if err := files.ForgetClaudeKey(); err != nil && !errors.Is(err, agentcfg.ErrKeyInEnvironment) {
+				agent.Log("warn", "ext-providers: the adopted proxy stayed in Claude's settings", agent.F{K: "error", V: err.Error()})
+			}
+			if _, err := svc.Check(r.Context(), made.ID); err == nil {
+				if p, err := svc.Get(made.ID); err == nil {
+					made = svc.ViewOf(p)
+				}
+			}
+			secretJSON(w, http.StatusCreated, map[string]any{"provider": made})
 		case len(parts) == 1 && parts[0] == "check" && r.Method == http.MethodPost:
 			var draft extproviders.Draft
 			if !read(w, r, &draft) {

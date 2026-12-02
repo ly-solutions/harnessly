@@ -61,8 +61,10 @@ const (
 	// ReasonNameTaken: another account is called so already.
 	ReasonNameTaken = "name-taken"
 	ReasonBadURL    = "bad-url"
-	ReasonBadAPI    = "bad-api"
-	ReasonBadKey    = "bad-key"
+	// ReasonBadProxy: the account's proxy is not an http, https or socks5 address.
+	ReasonBadProxy = "bad-proxy"
+	ReasonBadAPI   = "bad-api"
+	ReasonBadKey   = "bad-key"
 	// ReasonBadMediaKey: a Higgsfield key is the key ID and the secret, "id:secret".
 	ReasonBadMediaKey = "bad-media-key"
 	ReasonBadModel    = "bad-model"
@@ -172,6 +174,8 @@ type Provider struct {
 	ModelsAt int64 `json:"modelsAt,omitempty"`
 	// Env are the variables the provider adds to the launch of an agent on it (launchenv.go).
 	Env []EnvVar `json:"env,omitempty"`
+	// Proxy is the account's own HTTP proxy (proxy.go); "" goes as the machine does.
+	Proxy string `json:"proxy,omitempty"`
 	// Default marks the account of its provider that is used where no account is named: one of every Group.
 	Default bool `json:"default,omitempty"`
 	// Origin is the environment item the provider comes from; "" for one the person added.
@@ -245,6 +249,8 @@ type View struct {
 	Proxied   bool `json:"proxied"`
 	// Env are the variables of a launch on the provider; a secret one comes without its value.
 	Env []EnvView `json:"env"`
+	// Proxy is the account's own proxy, without its password.
+	Proxy string `json:"proxy,omitempty"`
 	// Group is shared by the accounts of one provider; Default marks the one used where no account is named.
 	Group   string `json:"group"`
 	Default bool   `json:"default"`

@@ -69,6 +69,8 @@ export interface IExtProvider {
   managed: boolean;
   /** The variables of a launch of Claude Code on it. */
   env: readonly IExtEnvVar[];
+  /** The account's own HTTP proxy ('' for the machine's), its password hidden. */
+  proxy: string;
 }
 
 export interface IExtPreset {
@@ -147,6 +149,7 @@ const readProvider = (v: unknown): IExtProvider => {
     managed: o.managed === true,
     // An older runtime keeps no variables and sends none.
     env: o.env === undefined || o.env === null ? [] : list(o.env, 'env', readEnvVar),
+    proxy: opt(o.proxy),
   };
 };
 
@@ -190,6 +193,8 @@ export interface IExtDraft {
   preset: string;
   key: string;
   models: readonly IExtModel[];
+  /** The account's own HTTP proxy; '' for none. */
+  proxy?: string;
 }
 
 export const createExtProvider = (machine: MachineId, draft: IExtDraft) =>
@@ -199,13 +204,17 @@ export const createExtProvider = (machine: MachineId, draft: IExtDraft) =>
 export const patchExtProvider = (
   machine: MachineId,
   id: string,
-  patch: Partial<Pick<IExtDraft, 'name' | 'baseUrl' | 'api' | 'key'>> & {
+  patch: Partial<Pick<IExtDraft, 'name' | 'baseUrl' | 'api' | 'key' | 'proxy'>> & {
     default?: true;
     env?: readonly IExtEnvInput[];
     /** The whole list of models, with what the person did to them. */
     models?: readonly IExtModel[];
   },
 ) => sendJson(url(machine, of(id)), patch, readOne, TIMEOUT_MS);
+
+/** Claude Code's own proxy (its settings' ANTHROPIC_BASE_URL and key) becomes a connection like the others. */
+export const adoptClaudeProxy = (machine: MachineId) =>
+  sendPage('POST', url(machine, '/adopt-claude-proxy'), readOne, CHECK_TIMEOUT_MS);
 
 export const removeExtProvider = (machine: MachineId, id: string) =>
   sendPage(
@@ -216,8 +225,10 @@ export const removeExtProvider = (machine: MachineId, id: string) =>
   );
 
 /** Checks an address and a key before the provider is made. */
-export const checkExtDraft = (machine: MachineId, draft: Pick<IExtDraft, 'baseUrl' | 'api' | 'key'>) =>
-  sendBody('POST', url(machine, '/check'), draft, answer(readCheck), CHECK_TIMEOUT_MS);
+export const checkExtDraft = (
+  machine: MachineId,
+  draft: Pick<IExtDraft, 'baseUrl' | 'api' | 'key' | 'proxy'> & { id?: string },
+) => sendBody('POST', url(machine, '/check'), draft, answer(readCheck), CHECK_TIMEOUT_MS);
 
 /** Checks a kept provider with its kept key; the models it lists are kept by the machine. */
 export const checkExtProvider = (machine: MachineId, id: string) =>

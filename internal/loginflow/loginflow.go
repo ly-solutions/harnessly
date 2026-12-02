@@ -57,6 +57,8 @@ type Config struct {
 	Env func() []string
 	// OnChange is told when an account changed: a flow ended in a sign-in, a key was saved, the CLI signed out.
 	OnChange func(p wire.Provider)
+	// Forget erases what signing out leaves behind (a key in the CLI's settings); nil does nothing.
+	Forget func(p wire.Provider) error
 	// Now is the clock; nil is the system's.
 	Now func() time.Time
 }
@@ -444,7 +446,15 @@ func (s *Service) Logout(ctx context.Context, p wire.Provider) error {
 	if _, err := s.CancelLogin(ctx, p); err != nil {
 		return err
 	}
-	if err := s.once(ctx, p, args, nil); err != nil {
+	err := s.once(ctx, p, args, nil)
+	// A key sign-in is not the CLI's to undo: its key stays in the settings whatever `auth logout` said.
+	if s.cfg.Forget != nil {
+		if ferr := s.cfg.Forget(p); ferr != nil {
+			s.changed(p)
+			return ferr
+		}
+	}
+	if err != nil {
 		return err
 	}
 	s.changed(p)

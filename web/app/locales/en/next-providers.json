@@ -146,5 +146,6 @@
   "next.codexLogins.menu": "Sign-in «{name}»: actions",
   "next.codexLogins.mainHint": "main",
   "next.codexLogins.signIn": "Sign in",
-  "next.codexLogins.addGo": "Add"
+  "next.codexLogins.addGo": "Add",
+  "next.login.keyInEnv": "Signed out, but the key is set in the machine's environment (ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN). Remove it there to drop the key sign-in."
 }

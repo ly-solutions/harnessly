@@ -1571,6 +1571,13 @@
 .hx-proxy[data-on='true'] .hx-proxy__body > div {
   padding-top: 12px;
 }
+.hx-proxy__adopt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 8px;
+}
 .hx-proxy__url {
   display: flex;
   align-items: center;

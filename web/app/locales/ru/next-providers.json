@@ -146,5 +146,6 @@
   "next.codexLogins.menu": "Вход «{name}»: действия",
   "next.codexLogins.mainHint": "основной",
   "next.codexLogins.signIn": "Войти",
-  "next.codexLogins.addGo": "Добавить"
+  "next.codexLogins.addGo": "Добавить",
+  "next.login.keyInEnv": "Вышли, но ключ задан в окружении машины (ANTHROPIC_API_KEY или ANTHROPIC_AUTH_TOKEN). Уберите его оттуда — тогда вход по ключу пропадёт."
 }

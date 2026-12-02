@@ -169,15 +169,19 @@ func (s *Service) Login(ctx context.Context, id, host, token string) (Account, e
 	if token == "" {
 		return Account{}, fmt.Errorf("%w: token is required", ErrBadRequest)
 	}
+	// tool is a constant picked by the switch, never the caller's id, so the command name cannot come from the request.
+	var tool string
 	var args []string
 	var gitArgs []string
 	switch id {
 	case "glab":
+		tool = "glab"
 		if host == "" {
 			host = "gitlab.com"
 		}
 		args = []string{"auth", "login", "--hostname", host, "--stdin"}
 	case "gh":
+		tool = "gh"
 		if host == "" {
 			host = "github.com"
 		}
@@ -189,18 +193,18 @@ func (s *Service) Login(ctx context.Context, id, host, token string) (Account, e
 	if !hostRe.MatchString(host) {
 		return Account{}, fmt.Errorf("%w: invalid host", ErrBadRequest)
 	}
-	if _, err := s.run.LookPath(id); err != nil {
+	if _, err := s.run.LookPath(tool); err != nil {
 		return Account{}, ErrNotFound
 	}
 	lctx, cancel := context.WithTimeout(ctx, loginTimeout)
 	defer cancel()
-	if _, _, err := s.run.Run(lctx, token+"\n", id, args...); err != nil {
+	if _, _, err := s.run.Run(lctx, token+"\n", tool, args...); err != nil {
 		return Account{}, ErrDenied
 	}
 	if len(gitArgs) > 0 {
-		_, _, _ = s.run.Run(lctx, "", id, gitArgs...)
+		_, _, _ = s.run.Run(lctx, "", tool, gitArgs...)
 	}
-	return s.Check(ctx, id)
+	return s.Check(ctx, tool)
 }
 
 func checkGlab(ctx context.Context, r Runner) Account {

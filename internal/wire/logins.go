@@ -201,6 +201,8 @@ var (
 	ErrLoginStale = errors.New("wire: not that sign-in")
 	// ErrLoginInput: the CLI rejected the input (a key it did not take).
 	ErrLoginInput = errors.New("wire: the CLI did not take it")
+	// ErrLoginKeyInEnv: the CLI signed out, but its key comes from the machine's environment and stays.
+	ErrLoginKeyInEnv = errors.New("wire: the key is set in the machine's environment")
 	// ErrLoginNotInstalled: the CLI is not on the machine.
 	ErrLoginNotInstalled = errors.New("wire: the CLI is not installed")
 )
@@ -309,6 +311,8 @@ func (s *Server) loginAnswer(w http.ResponseWriter, r *http.Request, v interface
 		refuse(w, RefuseUnsupported)
 	case errors.Is(err, ErrLoginInput):
 		refuse(w, RefuseBadRequest)
+	case errors.Is(err, ErrLoginKeyInEnv):
+		refuse(w, RefuseForbidden)
 	case r.Context().Err() != nil || errors.Is(err, context.DeadlineExceeded):
 		refuse(w, RefuseTimeout)
 	default:

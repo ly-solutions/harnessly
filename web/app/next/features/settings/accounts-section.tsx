@@ -96,6 +96,8 @@ export interface IAgentConnectionProps {
   gpt: { preset: IPresetState | undefined; onSwitch: (on: boolean) => Promise<string | null> } | null;
   /** Resolves true when the machine took the new address (null: the requests go direct). */
   onBaseUrl: (provider: Provider, url: string | null) => Promise<boolean>;
+  /** Claude Code's one proxy becomes a connection of its own (several, each with its key); null when it cannot. */
+  onAdopt?: (() => Promise<string | null>) | null;
 }
 
 const statusText = (settings: AgentSettings): string => {
@@ -112,9 +114,11 @@ interface IProxyProps {
   settings: AgentSettings;
   busy: boolean;
   onBaseUrl: IAgentConnectionProps['onBaseUrl'];
+  onAdopt?: IAgentConnectionProps['onAdopt'];
 }
 
-const Proxy = ({ settings, busy, onBaseUrl }: IProxyProps) => {
+const Proxy = ({ settings, busy, onBaseUrl, onAdopt }: IProxyProps) => {
+  const [adopting, setAdopting] = useState(false);
   const saved = optionValue(settings, 'baseUrl');
   const url = typeof saved === 'string' ? saved : null;
   const [editing, setEditing] = useState(false);
@@ -213,6 +217,26 @@ const Proxy = ({ settings, busy, onBaseUrl }: IProxyProps) => {
                 </button>
               </div>
             )}
+            {!editing && url !== null && onAdopt && (
+              <div className="hx-proxy__adopt">
+                <small className="hx-extp__hint">{t('next.settings.accounts.adoptHint')}</small>
+                <SetButton
+                  tone="ghost"
+                  busy={adopting}
+                  onClick={() => {
+                    setAdopting(true);
+                    setError(null);
+                    void onAdopt().then((refused) => {
+                      setAdopting(false);
+                      setError(refused);
+                    });
+                  }}
+                >
+                  {t('next.settings.accounts.adopt')}
+                </SetButton>
+              </div>
+            )}
+            {!editing && error && <FormError>{error}</FormError>}
           </div>
         </div>
       </div>
@@ -220,7 +244,7 @@ const Proxy = ({ settings, busy, onBaseUrl }: IProxyProps) => {
   );
 };
 
-export const AgentConnection = ({ settings, busy, gpt, onBaseUrl }: IAgentConnectionProps) => (
+export const AgentConnection = ({ settings, busy, gpt, onBaseUrl, onAdopt }: IAgentConnectionProps) => (
   <Group
     title={t('next.settings.agentPage.requests')}
     foot={
@@ -229,7 +253,13 @@ export const AgentConnection = ({ settings, busy, gpt, onBaseUrl }: IAgentConnec
         : t('next.settings.accounts.connectionFoot')
     }
   >
-    <Proxy key={settings.provider} settings={settings} busy={busy} onBaseUrl={onBaseUrl} />
+    <Proxy
+      key={settings.provider}
+      settings={settings}
+      busy={busy}
+      onBaseUrl={onBaseUrl}
+      onAdopt={settings.provider === 'claude' ? onAdopt : null}
+    />
     {gpt && (
       <div className="hx-apage__row">
         <GptSwitch

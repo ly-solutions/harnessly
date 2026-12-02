@@ -174,7 +174,12 @@ export const ExtProvidersPage = ({ machine }: { machine: MachineId }) => {
     change((list) => list.map((p) => (p.id === id ? { ...p, models } : p)));
 
   const onAdd = async (draft: IExtAdd): Promise<{ id: string } | { error: string }> => {
-    const probe = await checkExtDraft(machine, { baseUrl: draft.baseUrl, api: draft.api, key: draft.key });
+    const probe = await checkExtDraft(machine, {
+      baseUrl: draft.baseUrl,
+      api: draft.api,
+      key: draft.key,
+      proxy: draft.proxy,
+    });
     const unchecked = refusalOf(probe);
     if (unchecked !== null || !('ok' in probe) || isRefused(probe.value))
       return { error: unchecked ?? t('next.settings.failed') };
@@ -186,6 +191,7 @@ export const ExtProvidersPage = ({ machine }: { machine: MachineId }) => {
       preset: draft.preset.id,
       key: draft.key,
       models: probe.value.models,
+      proxy: draft.proxy,
     });
     const refused = refusalOf(res);
     if (refused !== null || !('ok' in res) || isRefused(res.value))

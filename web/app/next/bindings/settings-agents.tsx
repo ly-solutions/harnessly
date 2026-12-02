@@ -65,6 +65,7 @@ import type {
   Provider as WireProvider,
 } from '@/next/protocol/v2';
 import { Button } from '@/next/ui/button';
+import { adoptClaudeProxy } from '@/next/features/settings/ext-providers-api';
 import usePendingList from '@/next/ui/use-pending-list';
 import { Skeleton } from '@/next/ui/skeleton';
 import Swap from '@/next/ui/swap';
@@ -220,6 +221,12 @@ const AgentLoaded = ({
               handle.patch({ options: [{ key: 'baseUrl', value: url }] }),
             )
           }
+          onAdopt={async () => {
+            const res = await adoptClaudeProxy(machine);
+            if (!('ok' in res)) return t('next.settings.failed');
+            handle.retry();
+            return null;
+          }}
         />
       )}
       {provider === 'codex' && <CodexLogins machine={machine} />}

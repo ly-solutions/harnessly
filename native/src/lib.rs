@@ -419,9 +419,14 @@ fn open_new_window(app: AppHandle, webview: Webview) {
     if !is_trusted_webview(&app, &webview) {
         return;
     }
+    new_window_here(&app);
+}
+
+/// Opens the page of the current window in a new one: the menu calls it directly, the page through open_new_window.
+fn new_window_here(app: &AppHandle) {
     let current = app.state::<Shell>().current_url.lock().unwrap().clone();
     if let Some(url) = current {
-        if let Err(err) = create_window(&app, Some(&url)) {
+        if let Err(err) = create_window(app, Some(&url)) {
             eprintln!("[native] new window: {err}");
         }
     }
@@ -524,7 +529,7 @@ fn on_menu(app: &AppHandle, id: &str) {
                 let _ = view.navigate(url);
             }
         }
-        "new-window" => open_new_window(app.clone()),
+        "new-window" => new_window_here(app),
         "reload" => {
             let _ = view.reload();
         }

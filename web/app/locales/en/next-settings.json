@@ -718,5 +718,7 @@
   "next.devmode.empty": "Nothing yet: lines appear with the next check or poll.",
   "next.devmode.failed": "The log was not read from the machine.",
   "next.devmode.sync": "MCP synchronization",
-  "next.devmode.new": "New connection"
+  "next.devmode.new": "New connection",
+  "next.settings.accounts.adopt": "Make it a separate connection",
+  "next.settings.accounts.adoptHint": "The proxy becomes a connection under Models and keys: add as many as you like, each with its own token, name and proxy, listed apart in the model picker. Claude Code goes back to its own sign-in."
 }

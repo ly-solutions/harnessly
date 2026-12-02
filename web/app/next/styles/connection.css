@@ -210,6 +210,13 @@
   color: var(--hx-ink-fg);
 }
 /* «Идёт обновление»: the same pill; the text may be long, so on a narrow screen it ellipsizes instead of wrapping. */
+/* «Идёт обновление» goes away with a swipe up (rollout-banner.tsx): it follows the finger, then leaves. */
+.hx-net[data-kind='rollout'] {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  translate: 0 var(--hx-swipe, 0);
+}
 .hx-net[data-kind='rollout'] .hx-net__text {
   max-width: calc(100vw - 80px);
 }
