@@ -559,7 +559,7 @@ func (c *conv) decide(device string, m wire.DecideCmd, now time.Time) wire.CmdRe
 		// Antigravity's asks are answered over its channel; its terminal has no menu to pick from.
 		return wire.Refused(wire.RefuseUnsupported)
 	}
-	want := typist.PickWant{Plan: g.p.Kind == wire.PermPlan, Dialog: g.p.Kind == wire.PermDialog, Cwd: c.rec.Cwd}
+	want := typist.PickWant{Plan: g.p.Kind == wire.PermPlan, Dialog: g.p.Kind == wire.PermDialog, CredentialPromptID: g.credentialPromptID, Cwd: c.rec.Cwd}
 	if want.Dialog && g.p.PlanMD != nil {
 		want.Request = *g.p.PlanMD
 	}

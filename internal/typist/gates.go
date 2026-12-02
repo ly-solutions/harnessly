@@ -55,7 +55,8 @@ type PickWant struct {
 	// a label like «Yes» says nothing of what it approves.
 	Dialog bool
 	// Request is a dialog's heading, as the gate showed it.
-	Request string
+	Request            string
+	CredentialPromptID string
 	// Command is the tool call the permission asks about ("" for a plan, or when the gate did not know it).
 	Command string
 	// Cwd is the session's working directory: the one a «cd <dir> &&» of the command may be left out for.
@@ -311,7 +312,7 @@ func (w PickWant) matches(s Screen) error {
 	if w.Dialog {
 		kind = MenuOther
 	}
-	if !s.Readable || s.Menu != kind {
+	if !s.Readable || s.Menu != kind || w.CredentialPromptID != s.CredentialPromptID {
 		return ErrMenuChanged
 	}
 	if w.Dialog && strings.Join(strings.Fields(s.Request), " ") != strings.Join(strings.Fields(w.Request), " ") {
@@ -340,10 +341,37 @@ func Shows(s Screen, want PickWant) error { return want.matches(s) }
 // first, under the lock the caller holds: a menu that changed since the person decided (another tool call, other
 // options) gets no key, because the number would approve what they did not see.
 func Pick(p Pane, c Clock, provider wire.Provider, want PickWant) error {
-	if err := want.matches(Look(p, provider)); err != nil {
+	s := Look(p, provider)
+	if err := want.matches(s); err != nil {
 		return err
 	}
-	if err := p.Keys(strconv.Itoa(want.N)); err != nil {
+	key := strconv.Itoa(want.N)
+	if s.credentialFocus != 0 {
+		if s.credentialFocus != want.N {
+			direction := "Down"
+			if want.N == 1 {
+				direction = "Up"
+			}
+			if err := p.Keys(direction); err != nil {
+				return err
+			}
+			for waited := time.Duration(0); waited < pickConfirm; waited += confirmPoll {
+				c.Sleep(confirmPoll)
+				s = Look(p, provider)
+				if err := want.matches(s); err != nil {
+					return err
+				}
+				if s.credentialFocus == want.N {
+					break
+				}
+			}
+			if s.credentialFocus != want.N {
+				return ErrMenuChanged
+			}
+		}
+		key = "Enter"
+	}
+	if err := p.Keys(key); err != nil {
 		return err
 	}
 	for waited := time.Duration(0); waited < pickConfirm; waited += confirmPoll {

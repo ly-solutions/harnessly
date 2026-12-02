@@ -2,7 +2,7 @@
 // connection or a slow machine (spec §12): it is rows from the store at any state of the socket, and the only thing
 // that comes of a bad connection is the strip over the field and a live turn that says it waits.
 import SelBar from '@/next/features/chat/selbar';
-import { useCallback, useEffect, useEffectEvent, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useEffectEvent, useMemo, useState, type ReactNode } from 'react';
 import {
   cancelMessage,
   decideLimit,
@@ -23,6 +23,7 @@ import {
 import { machineNow } from '@/next/core/clock';
 import { deviceId } from '@/next/core/device';
 import { pageText, settled } from '@/next/bindings/outcome';
+import BeforeTurnGates from '@/next/bindings/before-turn-gates';
 import { useCentralFeed } from '@/next/bindings/use-central';
 import ChatDock, { type IDockExtra } from '@/next/bindings/chat-dock';
 import { uploadSrc } from '@/next/commands/uploads';
@@ -43,6 +44,7 @@ import LimitCard from '@/next/features/chat/limit-card';
 import TerminalFailureCard, { retryText } from '@/next/features/chat/terminal-failure';
 import ChatLogin, { loginLostTurn } from '@/next/bindings/chat-login';
 import type { FeedItem } from '@/next/features/chat/types';
+import { ChatTerminalContext } from '@/next/features/terminal/chat-terminal';
 import GateCard from '@/next/features/questions/gate-card';
 import type { PermissionScope } from '@/next/features/questions/types';
 import { hub, useConversationChannel } from '@/next/core/realtime/hub';
@@ -126,6 +128,7 @@ interface IGateOfProps {
 /** A permission's card in the steps of its turn: the answer it was given stays on it as the person's choice. */
 const GateOf = ({ machine, conv, permissionId, onOpenTerminal }: IGateOfProps) => {
   const gates = useGates(conv);
+  const terminal = useContext(ChatTerminalContext);
   const [decided, setDecided] = useState<PermissionScope | null>(null);
   const permission = gates?.permissions.find((p) => p.id === permissionId);
   if (!permission) return null;
@@ -134,7 +137,14 @@ const GateOf = ({ machine, conv, permissionId, onOpenTerminal }: IGateOfProps) =
       permission={permission}
       device={deviceId()}
       decided={decided}
-      onOpenTerminal={onOpenTerminal}
+      onOpenTerminal={
+        onOpenTerminal ??
+        (terminal
+          ? () => {
+              if (!terminal.open) terminal.onToggle();
+            }
+          : null)
+      }
       onDecide={async (id, optionId) => {
         await settled(decidePermission(machine, conv, id, optionId));
         const scope = permission.options.find((o) => o.id === optionId)?.scope;
@@ -572,12 +582,15 @@ const ChatView = ({
                                       move.moved ? (
                                         <MovedNote moved={move.moved} onOpen={move.openMoved} />
                                       ) : (
-                                        <ChatDock
-                                          conv={conv}
-                                          machine={machine}
-                                          extra={dockExtra}
-                                          handoff={handoff.handoff}
-                                        />
+                                        <>
+                                          <BeforeTurnGates conv={conv} renderGate={renderGate} />
+                                          <ChatDock
+                                            conv={conv}
+                                            machine={machine}
+                                            extra={dockExtra}
+                                            handoff={handoff.handoff}
+                                          />
+                                        </>
                                       )
                                     }
                                   />

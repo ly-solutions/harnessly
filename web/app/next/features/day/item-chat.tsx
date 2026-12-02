@@ -3,6 +3,8 @@
 // between the paragraphs (parts.tsx) and the answers the person can give with one press.
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { openConversation } from '@/next/features/app-views/agents';
+import { useAgentTerminal } from '@/next/bindings/agent-terminal';
+import { useConversation } from '@/next/stores/conversations';
 import { openAsChat } from '@/next/stores/chat-screen';
 import { leadsTo, type IItemChat } from '@/next/features/day/chat-link';
 import { CHIP, webUrl, type IDayCard, type IDayChip, type IDayPriority } from '@/next/features/day/feed';
@@ -51,6 +53,7 @@ const ItemChat = ({
   onGo,
   chat = null,
 }: IItemChatProps) => {
+  const terminal = useAgentTerminal(useConversation(chat?.conv ?? null) ?? null);
   const rootRef = useRef<HTMLDivElement>(null);
   const backRef = useRef<HTMLButtonElement>(null);
   const [saying, setSaying] = useState<IDayChip | null>(null);
@@ -205,12 +208,14 @@ const ItemChat = ({
             conv={chat.conv}
             machine={chat.machine}
             lead={widget}
+            onOpenTerminal={terminal.reveal}
             onRetryLoad={() => hub.client(chat.machine)?.reconnectNow()}
             onShowBackground={() => {
               openAsChat(chat.conv);
               openConversation(chat.conv);
             }}
           />
+          {terminal.header?.open && terminal.panel}
         </Suspense>
       </div>
     );

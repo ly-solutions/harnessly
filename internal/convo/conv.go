@@ -164,11 +164,12 @@ type conv struct {
 	nowVal   *wire.Now
 	look     *typist.Screen
 	// bootPlain and bootAt: the screen of a starting agent and since when it has stood unchanged (see BootSettle).
-	bootPlain string
-	bootAt    time.Time
-	bootFirst time.Time
-	probe     Probe
-	looked    bool // a look has come back: probe is what it saw, not the zero value
+	bootPlain    string
+	bootAt       time.Time
+	bootFirst    time.Time
+	startupMenus bool // a newly launched CLI has not yet reached its input box or first turn
+	probe        Probe
+	looked       bool // a look has come back: probe is what it saw, not the zero value
 
 	// promptAsked is when the agent's hook said it waits on a person, until a card stands for that.
 	promptAsked time.Time
@@ -326,9 +327,10 @@ type conv struct {
 
 // gate is an open or recent question or permission.
 type gate struct {
-	q        *wire.Question
-	p        *wire.Permission
-	closedAt time.Time
+	q                  *wire.Question
+	p                  *wire.Permission
+	closedAt           time.Time
+	credentialPromptID string // runtime-only binding to the menu that opened this card
 	// reply is the agent's permission hook, waiting for the person's decision: it takes the answer, no key is pressed.
 	// Closed with no answer once the gate ends some other way. nil: the answer goes to the menu on the screen.
 	reply chan PermissionReply
@@ -361,7 +363,7 @@ func (g *gate) state() *wire.GateState {
 func ms(t time.Time) wire.Ms { return t.UnixMilli() }
 
 func newConv(d *Deps, rec wire.Conversation) *conv {
-	c := &conv{d: d, rec: rec, gates: map[string]*gate{}}
+	c := &conv{d: d, rec: rec, gates: map[string]*gate{}, startupMenus: rec.State.K == wire.StateStarting}
 	// A recap the record kept may be a turn's summary: the transcript's older recaps do not push it out after a restart.
 	c.summary = rec.Recap
 	c.box = outbox.New(rec.ID, d.Limits, d.Log)
@@ -541,6 +543,11 @@ func (c *conv) input(in agentstate.Input, now time.Time) {
 		in.At = ms(now)
 	}
 	before := c.rec.State
+	if in.K == agentstate.LaunchRequested {
+		c.startupMenus = true
+	} else if in.K == agentstate.PromptSubmit || in.K == agentstate.TurnOpened {
+		c.startupMenus = false
+	}
 	st, effects := agentstate.Next(before, in)
 	if !sameState(st, before) {
 		c.setState(st)
@@ -1248,6 +1255,20 @@ func (c *conv) seeing(s seen, now time.Time) {
 		return
 	}
 	look := *s.look
+	if c.rec.State.K == wire.StateStarting {
+		c.startupMenus = true
+	}
+	startup := c.startupMenus
+	if g := c.openGate(c.rec.State.PermissionID); g != nil && g.p != nil && g.p.Kind == wire.PermDialog && g.p.PlanMD != nil {
+		startup = startup || *g.p.PlanMD == startupTerminalRequest
+	}
+	if startup && c.probe.Foreground && look.CredentialPromptID == "" && !look.Busy &&
+		look.StartupPicker() {
+		// Startup pickers vary across providers. Only recognized credential menus get chat actions.
+		// The contents of another picker may include account details or a tool confirmation.
+		look.Menu, look.Request, look.Options = typist.MenuOther, startupTerminalRequest, nil
+		look.InputLine = false
+	}
 	c.look = &look
 	if !look.Readable {
 		return
@@ -1262,7 +1283,11 @@ func (c *conv) seeing(s seen, now time.Time) {
 		}
 	}
 	k := c.rec.State.K
-	if (k == wire.StateStarting || k == wire.StateStopped || k == wire.StateLaunchFailed) && look.PromptReady() && c.probe.Foreground {
+	afterStartupGate := c.startupMenus && k == wire.StateWorking && c.fd.OpenTurn() == ""
+	if c.startupMenus && (k == wire.StateIdle || k == wire.StateReady) && look.PromptReady() {
+		c.startupMenus = false
+	}
+	if (k == wire.StateStarting || k == wire.StateStopped || k == wire.StateLaunchFailed || afterStartupGate) && look.PromptReady() && c.probe.Foreground {
 		// The input box is drawn before the TUI takes keys (it drops an Enter typed in the first moments), so the
 		// agent is ready only once the screen has stood unchanged for BootSettle, or has shown the box for three times
 		// that (a screen that never stands still must not fail the launch).
@@ -1276,7 +1301,8 @@ func (c *conv) seeing(s seen, now time.Time) {
 			return
 		}
 		c.bootPlain, c.bootAt, c.bootFirst = "", time.Time{}, time.Time{}
-		c.input(agentstate.Input{K: agentstate.LaunchReady}, now)
+		c.startupMenus = false
+		c.input(agentstate.Input{K: agentstate.LaunchReady, TurnEnded: afterStartupGate}, now)
 		return
 	}
 	c.bootPlain, c.bootAt, c.bootFirst = "", time.Time{}, time.Time{}
@@ -1626,24 +1652,37 @@ func (c *conv) screenPlanOf(turn *string) bool {
 // typist's own dialogs and the menus that go by themselves are gone by then.
 const DialogHold = 5 * time.Second
 
+const startupTerminalRequest = "The agent needs input to finish starting."
+
 // dialogOnScreen: a menu no tool call named stands on the screen, in place of the input box, during a turn. The agent
 // waits on it, and whatever it is, the person gets the card; a picker the person opened between turns gets none.
 func (c *conv) dialogOnScreen(look typist.Screen, now time.Time) {
 	if id := c.rec.State.PermissionID; id != "" {
 		// A card keeps the options it opened with: what it approves does not change under the person.
 		if g := c.openGate(id); g != nil && g.p != nil && g.p.Kind != wire.PermPlan {
-			c.gateOnScreen(g, look, now)
+			if g.p.Kind == wire.PermDialog && g.p.PlanMD != nil && *g.p.PlanMD == startupTerminalRequest &&
+				look.CredentialPromptID != "" && len(look.Options) > 0 {
+				// The person completed the terminal-only step; a recognized credential question came next.
+				c.input(agentstate.Input{K: agentstate.GateResolved}, now)
+			} else {
+				c.gateOnScreen(g, look, now)
+			}
 		}
 		return
 	}
 	// A chat that works with no turn open (the turn ended, its stop never came) and a menu on the screen waits all the
 	// same: nothing else would ever end that work.
-	if c.rec.State.K != wire.StateWorking || c.typing || look.Busy || look.InputLine {
+	startup := c.probe.Foreground && (look.CredentialPromptID != "" || look.Request == startupTerminalRequest)
+	if (!startup && c.rec.State.K != wire.StateWorking) || c.typing || look.Busy || look.InputLine {
 		c.dialogPlain, c.dialogSince = "", time.Time{}
 		return
 	}
-	if c.dialogPlain != look.Plain || c.dialogSince.IsZero() {
-		c.dialogPlain, c.dialogSince = look.Plain, now
+	menu := look.Plain
+	if startup {
+		menu = look.Request + look.CredentialPromptID
+	}
+	if c.dialogPlain != menu || c.dialogSince.IsZero() {
+		c.dialogPlain, c.dialogSince = menu, now
 		return
 	}
 	if now.Sub(c.dialogSince) < DialogHold {
@@ -1663,7 +1702,7 @@ func (c *conv) openDialog(look typist.Screen, now time.Time) {
 	p := wire.Permission{ID: c.screenGateID(), ConversationID: c.rec.ID, Kind: wire.PermDialog, AskedAt: ms(now), PlanMD: &request,
 		Options: permissionOptions(look.Options, false), State: wire.GateState{K: wire.GateStateOpen}}
 	c.placeScreenGate(&p)
-	if g := c.dialogCardOf(p); g != nil {
+	if g := c.dialogCardOf(p); g != nil && g.credentialPromptID == look.CredentialPromptID {
 		// The card of this very dialog was closed when the agent seemed to move on, and the dialog stands: it opens
 		// again, one dialog is one card.
 		c.setGateState(g, wire.GateState{K: wire.GateStateOpen}, now)
@@ -1672,7 +1711,7 @@ func (c *conv) openDialog(look typist.Screen, now time.Time) {
 		c.gateOnScreen(g, look, now)
 		return
 	}
-	g := &gate{p: &p}
+	g := &gate{p: &p, credentialPromptID: look.CredentialPromptID}
 	if c.addGate(g) {
 		c.input(agentstate.Input{K: agentstate.PermissionPrompt, GateID: p.ID}, now)
 		c.gateOnScreen(g, look, now)
@@ -1813,7 +1852,7 @@ func (c *conv) gateOnScreen(g *gate, look typist.Screen, now time.Time) {
 	}
 	// The hook takes the answer: whatever the screen shows, the card's options work.
 	for i, o := range g.optionsOnMenu() {
-		want := typist.PickWant{N: i + 1, Label: o.Label, Cwd: c.rec.Cwd, Dialog: g.p.Kind == wire.PermDialog}
+		want := typist.PickWant{N: i + 1, Label: o.Label, Cwd: c.rec.Cwd, Dialog: g.p.Kind == wire.PermDialog, CredentialPromptID: g.credentialPromptID}
 		if want.Dialog && g.p.PlanMD != nil {
 			want.Request = *g.p.PlanMD
 		}

@@ -41,6 +41,9 @@ type Screen struct {
 	Options []string // the menu's options as the screen shows them
 	// Request is what the menu asks, its heading on the screen.
 	Request string
+	// CredentialPromptID binds a local choice to the credential hint drawn in this prompt. It never leaves the runtime.
+	CredentialPromptID string
+	credentialFocus    int // selected row of an unnumbered credential prompt (1 or 2)
 	// cut: the window is too low for the menu, some of its options are not drawn.
 	cut       bool
 	Input     string
@@ -55,6 +58,19 @@ type Screen struct {
 	Word string
 	// styled is the capture the screen was read from, colours and all.
 	styled string
+}
+
+var startupYesNo = regexp.MustCompile(`(?i)(?:\[y/n\]|\(y/n\))\s*[:?]?$`)
+
+// StartupPicker recognizes a menu or an active picker footer below the cursor. A stale
+// footer higher in the terminal history does not consume an otherwise ready input box.
+func (s Screen) StartupPicker() bool {
+	if s.Menu != NoMenu {
+		return true
+	}
+	plain := strings.TrimSpace(s.Plain)
+	last := plain[strings.LastIndexByte(plain, '\n')+1:]
+	return s.Panel && screen.CountPanelHints(last) != 0 || startupYesNo.MatchString(last)
 }
 
 // Cut: the menu shows only the options that fit.
@@ -90,6 +106,9 @@ func Read(styled string, provider wire.Provider) Screen {
 		// A picker scrolled in its window (the /model list) stays as it is: the person reads it in the terminal.
 		s.cut = st.Menu.Cut && (len(st.Menu.Options) == 1 || s.Menu == MenuPlan || s.Menu == MenuPermission)
 		s.Request = menuRequest(st.Menu)
+	}
+	if provider == wire.ProviderClaude {
+		s.readCredentialPrompt()
 	}
 	if st.Busy && provider != wire.ProviderCodex {
 		s.Word = liveReply(st.Plain)

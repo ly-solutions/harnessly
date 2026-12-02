@@ -22,7 +22,7 @@ func nativeSameText(a, b string) bool {
 func readAntigravity(styled string) Screen {
 	shared := screen.Read(styled)
 	plain := shared.Plain
-	s := Screen{Readable: true, Plain: plain, styled: styled}
+	s := Screen{Readable: true, Plain: plain, Panel: shared.Panel, styled: styled}
 	if shared.Menu != nil {
 		s.Menu = MenuOther
 		return s

@@ -152,6 +152,9 @@ var Rules = []Rule{
 	// A launch-failed agent that comes up after all (a slow resume) is up: the deadline only stopped the wait.
 	{In: LaunchReady, From: kinds(wire.StateStarting, wire.StateUnknown, wire.StateStopped, wire.StateLaunchFailed),
 		To: wire.StateIdle, Effects: []EffectKind{WakeQueue}},
+	// Answering a launch dialog enters working just like any other gate. The settled input box before
+	// the first turn finishes that launch; there is no turn to finish.
+	{In: LaunchReady, From: kinds(wire.StateWorking), Guard: turnEnded, To: wire.StateIdle, Effects: []EffectKind{WakeQueue}},
 	{In: LaunchFailed, From: kinds(wire.StateStarting), To: wire.StateLaunchFailed, Effects: []EffectKind{PauseQueue}},
 	{In: Tick, From: kinds(wire.StateStarting), Guard: launchOver, To: wire.StateLaunchFailed,
 		Effects: []EffectKind{PauseQueue}},
@@ -180,7 +183,7 @@ var Rules = []Rule{
 	{In: QuestionAsked, From: kinds(wire.StateWorking, wire.StateUnknown), To: wire.StateWaitingQuestion,
 		Effects: []EffectKind{AskQuestion}},
 	// A background agent asks after the chat's turn ended: the chat waits for the answer all the same.
-	{In: PermissionPrompt, From: kinds(wire.StateWorking, wire.StateUnknown, wire.StateIdle, wire.StateReady),
+	{In: PermissionPrompt, From: kinds(wire.StateStarting, wire.StateWorking, wire.StateUnknown, wire.StateIdle, wire.StateReady),
 		To: wire.StateWaitingPermission, Effects: []EffectKind{RequestPermission}},
 	// The spec has plan from working; a probe after a restart finds the plan menu of an unknown agent too.
 	{In: PlanProposed, From: kinds(wire.StateWorking, wire.StateUnknown), To: wire.StateWaitingPermission,
