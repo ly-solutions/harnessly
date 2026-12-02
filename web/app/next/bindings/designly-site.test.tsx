@@ -27,11 +27,13 @@ vi.mock('@/lib/app-path', () => ({
 }));
 vi.mock('@/next/stores/connection', () => ({ useLinkRestored: () => 0, onReconnectNow: () => undefined }));
 // The kit link is read once per project; these tests count the page's own requests.
-vi.mock('@/next/features/designly/kit/use-kit-link', () => ({
+vi.mock('@/next/features/designly/kit/use-kit-link', async (original) => ({
+  ...(await original<typeof import('@/next/features/designly/kit/use-kit-link')>()),
   useKitLink: () => null,
   boardNode: () => null,
 }));
-vi.mock('@/next/stores/tabs', () => ({
+vi.mock('@/next/stores/tabs', async (original) => ({
+  ...(await original<typeof import('@/next/stores/tabs')>()),
   useTabState: <T,>(_key: string, initial: T) => useState<T>(initial),
   useTabTitle: () => undefined,
   useTabScope: () => null,
