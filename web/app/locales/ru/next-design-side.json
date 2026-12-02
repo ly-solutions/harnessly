@@ -87,6 +87,8 @@
   "next.ds.pages.rename": "Переименовать",
   "next.ds.pages.duplicate": "Дублировать как вариант",
   "next.ds.pages.remove": "Удалить",
+  "next.ds.settings.openDevice": "Открывать страницу на",
+  "next.ds.settings.personalDevice": "Устройство из настроек просмотра",
   "next.ds.pages.removeAsk": "Удалить «{name}»?",
   "next.ds.pages.removeYes": "Удалить",
   "next.ds.pages.cancel": "Отмена",

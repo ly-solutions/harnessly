@@ -846,6 +846,7 @@ export interface DesignlyCreated {
   conv: string;
 }
 export interface DesignBoard {
+  defaultDevice?: string;
   title: string;
   path: string;
 }
@@ -2740,7 +2741,7 @@ const terminal: Decoder<Terminal> = object({
 
 const designKind = oneOf(DESIGN_KINDS);
 const designRole = oneOf(DESIGN_ROLES);
-const designBoard: Decoder<DesignBoard> = object({ title: id, path: id });
+const designBoard: Decoder<DesignBoard> = object({ title: id, path: id }, { defaultDevice: id });
 const designOwner: Decoder<DesignOwner> = object({ name: id, me: bool });
 const designAppKind: Decoder<DesignAppKind> = object({ id, title: str, app: id, appName: str });
 const designCheck: Decoder<DesignCheck> = object({

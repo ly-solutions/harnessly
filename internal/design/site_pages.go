@@ -9,7 +9,7 @@ import (
 
 // SitePages is the people's side of the page commands («Макет» → «Страницы»): POST {artifact, action, page?,
 // title?} with action create (title), duplicate (page, title?: a variant of it, as `design page create --variant-of`),
-// rename (page, title) or remove (page). A page is named by its file, id or title, as in the agents' commands
+// rename (page, title), device (page, device id, empty to clear) or remove (page). A page is named by its file, id or title, as in the agents' commands
 // (CLIPages); the answer is {ok, page}. Whoever may edit the project may do it; the machine does it, not the hub (a
 // removed page goes to the library's trash).
 func (a *API) SitePages(r *http.Request) Answer {
@@ -65,6 +65,12 @@ func (a *API) SitePages(r *http.Request) Answer {
 			title = base.Title + locale.Pick(" (variant)", " (вариант)")
 		}
 		return answer(a.L.CreatePage(id, PageSpec{Title: title, VariantOf: page}))
+	case "device":
+		device, ok := strField(body, "device")
+		if !ok || page == "" {
+			return answer(Page{}, pageErr(400, locale.Pick("A page and device are required", "Укажите страницу и устройство")))
+		}
+		return answer(a.L.SetPageDevice(id, page, device))
 	case "rename":
 		if no := need(page, title); no != nil {
 			return *no
@@ -76,5 +82,5 @@ func (a *API) SitePages(r *http.Request) Answer {
 		}
 		return answer(a.L.RemovePage(id, page))
 	}
-	return JSON(r, http.StatusBadRequest, errorBody(locale.Pick("Unknown action: create, duplicate, rename or remove", "Неизвестное действие: create, duplicate, rename или remove")), h)
+	return JSON(r, http.StatusBadRequest, errorBody(locale.Pick("Unknown action: create, duplicate, rename, device or remove", "Неизвестное действие: create, duplicate, rename, device или remove")), h)
 }

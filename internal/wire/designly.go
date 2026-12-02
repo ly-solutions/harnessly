@@ -235,8 +235,9 @@ func (c DesignlyCreated) Validate() error {
 
 // DesignBoard is a board of a project: Path is under the project's folder.
 type DesignBoard struct {
-	Title string `json:"title"`
-	Path  string `json:"path"`
+	DefaultDevice string `json:"defaultDevice,omitempty"`
+	Title         string `json:"title"`
+	Path          string `json:"path"`
 }
 
 func (b DesignBoard) Validate() error {

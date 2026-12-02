@@ -598,7 +598,7 @@ func (d *v2Designly) Library(ctx context.Context) (wire.DesignLibrary, error) {
 				title = b.Path
 			}
 			if b.Path != "" && len(item.Boards) < wire.DesignBoardsMax {
-				item.Boards = append(item.Boards, wire.DesignBoard{Title: title, Path: b.Path})
+				item.Boards = append(item.Boards, wire.DesignBoard{Title: title, DefaultDevice: b.DefaultDevice, Path: b.Path})
 			}
 		}
 		// The chats started from the design, then the ones that edited its files.

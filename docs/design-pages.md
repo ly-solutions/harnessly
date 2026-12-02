@@ -33,9 +33,12 @@ Agents change pages through the runtime (which holds the project's lock):
 harnessly design new "<title>" [--page "<page>"] [--kit ID[@VERSION][/THEME]]
 harnessly design page list <project>
 harnessly design page create <project> --title TITLE [--file NAME.dc.html] [--route /path] [--variant-of PAGE] [--w N --h N] [--fill]
+harnessly design page device <project> <page> <device-id|inherit>
 harnessly design page rename <project> <page> [--title TITLE] [--file NAME.dc.html]
 harnessly design page remove <project> <page>
 ```
+
+`device` sets the opening viewport for this page in the editor and shared interactive viewer. An editor can also set it in the page settings. For example, `harnessly design page device shop Checkout ip15` opens Checkout on an iPhone 15 Pro. `fill` fits the window, and `inherit` restores the viewer’s own preference. `harnessly help design` lists the supported device IDs. Viewers can switch devices and resize the page during a visit. The setting also works on older projects with board files and no page model.
 
 `new` makes a project of the person's with its first page, from any chat (`{action: new, title, page?, kit?, session?}`
 of the same route): a mockup or a prototype asked in a chat outside the library is drawn on a board, and the board opens

@@ -304,7 +304,11 @@ const GuestBody = ({
     <>
       <SiteView
         title={config.title}
-        pages={config.boards.map((b) => ({ path: b.path, name: b.title || b.path }))}
+        pages={config.boards.map((b) => ({
+          path: b.path,
+          name: b.title || b.path,
+          defaultDevice: b.defaultDevice,
+        }))}
         tabs={tabs}
         tab={current?.id ?? ''}
         src={src}

@@ -81,6 +81,8 @@
   "next.ds.pages.rename": "Rename",
   "next.ds.pages.duplicate": "Duplicate as a variant",
   "next.ds.pages.remove": "Delete",
+  "next.ds.settings.openDevice": "Open this page on",
+  "next.ds.settings.personalDevice": "Viewer’s device preference",
   "next.ds.pages.removeAsk": "Delete «{name}»?",
   "next.ds.pages.removeYes": "Delete",
   "next.ds.pages.cancel": "Cancel",

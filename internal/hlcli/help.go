@@ -1,5 +1,7 @@
 package hlcli
 
+import "github.com/ly-solutions/harnessly/internal/design"
+
 const helpText = `harnessly - the workspace's command line for agents
 
 You are running in a tab of harnessly: a workspace where a person works next to coding agents. This command shows
@@ -549,7 +551,7 @@ What you asked the pane for in the last day (and whether the person has seen it)
 tabs the pane has and which is in front.
 `,
 	"migrate": migrateHelp,
-	"design": `harnessly design page list|create|rename|remove, harnessly design notes get|set, harnessly design export, harnessly design migrate
+	"design": `harnessly design page list|create|device|rename|remove, harnessly design notes get|set, harnessly design export, harnessly design migrate
 
 A design project with meta/ keeps one file per page, meta/pages/<id>.json, under a permanent id (a ULID); its
 project/canvas.json and artifact.json are built from meta/ by the runtime. Change the pages with these commands:
@@ -557,8 +559,11 @@ project/canvas.json and artifact.json are built from meta/ by the runtime. Chang
   harnessly design page list shop-admin
   harnessly design page create shop-admin --title "Payouts" --route /payouts
   harnessly design page create shop-admin --title "Payouts, dark" --variant-of "Payouts"
+  harnessly design page device shop-admin "Payouts" ip15    (open on iPhone 15 Pro; use fill to fit the window or inherit to clear)
   harnessly design page rename shop-admin 01JB8Z6E7XQ4M2N3P5R6S7T8V9 --title "Payouts list"
   harnessly design page remove shop-admin "Payouts, dark"
+
+Page device IDs: ` + design.PageDeviceIDs + `. A viewer can switch or resize after opening the page.
 
 A presentation (a project of the kind slides) keeps each slide's speaker notes in meta/notes/<page>.md. Read and write
 them with the commands, not by hand: a slide is named by its id, board file or title.

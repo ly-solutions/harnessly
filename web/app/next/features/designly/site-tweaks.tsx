@@ -16,7 +16,7 @@ export interface ISiteTweaksProps extends ISettingsTabProps {
   onGrab?: (event: ReactPointerEvent<HTMLElement>) => void;
 }
 
-const SiteTweaks = ({ controls, state, pos, onChange, onReset, onClose, onGrab }: ISiteTweaksProps) => {
+const SiteTweaks = ({ state, pos, onClose, onGrab, ...settings }: ISiteTweaksProps) => {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -71,7 +71,7 @@ const SiteTweaks = ({ controls, state, pos, onChange, onReset, onClose, onGrab }
         </button>
       </div>
       <div className="hx-tweaks__body">
-        <SettingsTab controls={controls} onChange={onChange} onReset={onReset} />
+        <SettingsTab {...settings} />
       </div>
     </div>
   );

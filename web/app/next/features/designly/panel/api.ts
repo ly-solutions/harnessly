@@ -237,6 +237,7 @@ export const putSiteProps = async (
 /** What «Макет» → «Страницы» does with a page (internal/design/site_pages.go): the same commands as the agents'
  *  `design page create/rename/remove`, a duplicate being a variant of the page. A page is named by its file. */
 export type TPageAction =
+  | { action: 'device'; page: string; device: string }
   | { action: 'create'; title: string }
   | { action: 'duplicate'; page: string }
   | { action: 'rename'; page: string; title: string }

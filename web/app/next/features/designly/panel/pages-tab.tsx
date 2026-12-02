@@ -7,6 +7,7 @@ import Icon from '@/next/ui/icon';
 import { t } from '@/next/i18n';
 
 export interface IPanelPage {
+  defaultDevice?: string;
   path: string;
   name: string;
 }

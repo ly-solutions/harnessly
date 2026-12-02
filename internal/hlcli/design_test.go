@@ -96,6 +96,18 @@ func TestDesignPageCommandsThroughTheRuntime(t *testing.T) {
 		t.Fatalf("list: %d %q", r.code, r.out)
 	}
 	id := strings.Split(lines[3], "\t")[0]
+	if r := run("--json", "design", "page", "device", "site", id, "ip15"); r.code != 0 || !strings.Contains(r.out, `"defaultDevice": "ip15"`) {
+		t.Fatalf("set device: %d %s %s", r.code, r.out, r.errs)
+	}
+	if r := run("design", "page", "device", "site", id, "unknown"); r.code != 1 {
+		t.Fatalf("invalid device: %d", r.code)
+	}
+	if r := run("--json", "design", "page", "list", "site"); r.code != 0 || strings.Count(r.out, `"defaultDevice": "ip15"`) != 1 {
+		t.Fatal("default not saved for exactly one page", r.out)
+	}
+	if r := run("--json", "design", "page", "device", "site", "Pricing", "inherit"); r.code != 0 || strings.Contains(r.out, "defaultDevice") {
+		t.Fatal("clear failed", r.out, r.errs)
+	}
 	if r := run("design", "page", "rename", "site", "Pricing", "--title", "Plans", "--file", "Plans.dc.html"); r.code != 0 || !strings.Contains(r.out, "Page "+id+` is now "Plans": Plans.dc.html`) {
 		t.Fatalf("rename: %d %s %s", r.code, r.out, r.errs)
 	}

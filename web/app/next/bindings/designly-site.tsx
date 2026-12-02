@@ -127,7 +127,7 @@ interface IProject {
 }
 
 const pagesOf = (design: IDesign): ISitePage[] =>
-  design.boards.map((b) => ({ path: b.path, name: b.title || b.path }));
+  design.boards.map((b) => ({ path: b.path, name: b.title || b.path, defaultDevice: b.defaultDevice }));
 
 /** No chats of the design (an older runtime does not say which other chats worked on it). */
 const NO_TOUCHED: readonly string[] = [];
@@ -948,7 +948,7 @@ const DesignlySiteInner = ({
     id,
     title: project?.design.title ?? '',
     board: path,
-    pages: (project?.design.boards ?? []).map((b) => ({ path: b.path, name: b.title || b.path })),
+    pages: project ? pagesOf(project.design) : [],
     chat: appsChat,
     chats: project
       ? [...new Set([...(project.design.convs ?? NO_TOUCHED), ...(project.design.touchedBy ?? NO_TOUCHED)])]

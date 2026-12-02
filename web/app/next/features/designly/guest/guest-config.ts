@@ -4,6 +4,7 @@ import { parseView, type IViewMemory } from '@/next/features/designly/view-memor
 import type { DesignVideoFormat } from '@/next/protocol/v2';
 
 export interface IGuestBoard {
+  defaultDevice?: string;
   id: string;
   title: string;
   /** The board's path in the project, the page's key. A path may end in a query (`lib/page.html?Name`). */
@@ -111,6 +112,7 @@ export const readGuestConfig = (doc: Document = document): IGuestConfig | null =
     const boards = Array.isArray(parsed.boards)
       ? parsed.boards.filter(isRecord).map((b): IGuestBoard => ({
           id: str(b.id),
+          ...(typeof b.defaultDevice === 'string' ? { defaultDevice: b.defaultDevice } : {}),
           title: str(b.title),
           path: str(b.path),
           w: size(b.w),

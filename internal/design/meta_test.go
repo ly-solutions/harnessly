@@ -777,3 +777,63 @@ func TestTheCanvasKeyIsTheProjects(t *testing.T) {
 		t.Fatal("a bad key is not used")
 	}
 }
+
+func TestPageDevice(t *testing.T) {
+	l, _ := migratedLibrary(t)
+	page, err := l.SetPageDevice("admin", "All.dc.html", "ipad")
+	if err != nil {
+		t.Fatal(err)
+	}
+	art := l.ReadArtifact("admin")
+	if b, ok := boardOfKey(art, page.ID); !ok || b.DefaultDevice != "ipad" {
+		t.Fatal("default missing from the board listing", art.Boards)
+	}
+	variant, err := l.CreatePage("admin", PageSpec{Title: "Variant", VariantOf: page.ID})
+	if err != nil || variant.DefaultDevice != "ipad" {
+		t.Fatalf("variant: %+v %v", variant, err)
+	}
+	renamed, err := l.RenamePage("admin", page.ID, strPtr("Renamed"), nil)
+	if err != nil || renamed.DefaultDevice != "ipad" {
+		t.Fatal("rename lost the default", err)
+	}
+	if _, err := l.SetPageDevice("admin", page.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	pages, err := l.ListPages("admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range pages.Pages {
+		if (p.ID == variant.ID) != (p.DefaultDevice == "ipad") {
+			t.Fatal("clear changed another page", p)
+		}
+	}
+}
+
+func TestPageDeviceLegacyAndUnregisteredBoards(t *testing.T) {
+	root := legacyLibrary(t)
+	l := testLibrary(t, root)
+	p, err := l.SetPageDevice("admin", "All.dc.html", "ip15")
+	if err != nil || l.HasMeta("admin") {
+		t.Fatalf("legacy first default: %v", err)
+	}
+	art := l.ReadArtifact("admin")
+	if b, ok := boardOfKey(art, p.File); !ok || b.DefaultDevice != "ip15" {
+		t.Fatal("legacy board listing", art.Boards)
+	}
+	if m := l.MigrateProject("admin", false); m.Error != "" {
+		t.Fatal(m.Error)
+	}
+	if b, ok := boardOfKey(l.ReadArtifact("admin"), p.ID); !ok || b.DefaultDevice != "ip15" {
+		t.Fatal("migration lost the device")
+	}
+	path := filepath.Join(l.ProjectDir("admin"), "From agent.dc.html")
+	writeFile(t, path, "<main>unchanged</main>")
+	adopted, err := l.SetPageDevice("admin", "From agent.dc.html", "bare")
+	if err != nil || !IsPageID(adopted.ID) {
+		t.Fatalf("unregistered board: %+v %v", adopted, err)
+	}
+	if readFileT(t, path) != "<main>unchanged</main>" {
+		t.Fatal("adopting the board rewrote the HTML")
+	}
+}

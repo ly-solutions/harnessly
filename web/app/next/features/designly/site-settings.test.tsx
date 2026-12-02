@@ -149,3 +149,34 @@ it('keeps read-only preview changes local while an editor saves the same board s
   });
   expect(put).toHaveBeenCalledExactlyOnceWith('m', 'project', 'page', { theme: 'dark' });
 });
+
+it('lets an editor set the opening device over a board with no custom controls', () => {
+  const pageDevice = { value: 'fill', saving: false, onChange: vi.fn().mockResolvedValue(undefined) };
+  const sidebar = { tab: 'versions' as const, open: vi.fn() };
+  render(
+    <SiteView
+      title="Board"
+      pages={[{ name: 'Page', path: 'page' }]}
+      tabs={[{ id: 'tab', hist: ['page'], hi: 0 }]}
+      tab="tab"
+      src="/page"
+      error={null}
+      reloadKey={1}
+      onNavigate={noop}
+      onHistory={noop}
+      onReload={noop}
+      onCopyLink={noop}
+      onRetry={noop}
+      onOpenDrawer={noop}
+      designPanel={sidebar}
+      tweaksPort={{ onOffer: noop, onSend: noop, change: noop, reset: noop, pageDevice }}
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: t('next.site.tweaks.title') }));
+  const dialog = screen.getByRole('dialog', { name: t('next.site.tweaks.title') });
+  fireEvent.change(within(dialog).getByRole('combobox', { name: t('next.ds.settings.openDevice') }), {
+    target: { value: 'ip14' },
+  });
+  expect(pageDevice.onChange).toHaveBeenCalledExactlyOnceWith('ip14');
+  expect(sidebar.open).not.toHaveBeenCalled();
+});

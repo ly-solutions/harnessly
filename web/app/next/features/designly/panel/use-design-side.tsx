@@ -164,14 +164,6 @@ export const useDesignSide = (o: IDesignSideOptions) => {
     send.current?.(name, value),
   );
 
-  const tweaksPort: ITweaksPort = {
-    onOffer: setControls,
-    onSend: (fn) => {
-      send.current = fn;
-    },
-    ...props,
-  };
-
   const comments = useSiteComments(o.machine, o.id, o.chat);
   const commentMode: IDesignComments = {
     on: comments.placing,
@@ -233,6 +225,35 @@ export const useDesignSide = (o: IDesignSideOptions) => {
       }
     : undefined;
 
+  const [savingDevice, setSavingDevice] = useState(false);
+  const board = o.board;
+  const pageDevice: ITweaksPort['pageDevice'] =
+    pageActions && board
+      ? {
+          value: o.pages.find((p) => p.path === board)?.defaultDevice ?? '',
+          saving: savingDevice,
+          onChange: async (device) => {
+            setSavingDevice(true);
+            try {
+              await changeSitePages(o.machine, o.id, { action: 'device', page: board, device });
+              o.onPagesChanged?.();
+            } catch (error) {
+              pageActions.failed(error);
+            } finally {
+              setSavingDevice(false);
+            }
+          },
+        }
+      : undefined;
+  const tweaksPort: ITweaksPort = {
+    onOffer: setControls,
+    onSend: (fn) => {
+      send.current = fn;
+    },
+    ...props,
+    pageDevice,
+  };
+
   const kitRoute: TRoute | null = o.kit
     ? { kind: ROUTE.kit, id: o.kit.kit, theme: o.kit.theme, version: o.kit.version }
     : null;
@@ -265,7 +286,14 @@ export const useDesignSide = (o: IDesignSideOptions) => {
           />
         );
       case 'tweaks':
-        return <SettingsTab controls={controls} onChange={props.change} onReset={props.reset} />;
+        return (
+          <SettingsTab
+            controls={controls}
+            onChange={props.change}
+            onReset={props.reset}
+            pageDevice={pageDevice}
+          />
+        );
       case 'comments':
         return (
           <CommentsTab

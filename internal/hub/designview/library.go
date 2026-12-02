@@ -314,7 +314,7 @@ func (v *View) listProject(ctx context.Context, room Room, spaceID, id string, e
 			title = b.Path
 		}
 		if b.Path != "" {
-			lb := designaccess.LibraryBoard{Title: title, Path: b.Path}
+			lb := designaccess.LibraryBoard{Title: title, DefaultDevice: b.DefaultDevice, Path: b.Path}
 			if b.W != nil && b.H != nil {
 				lb.W, lb.H = *b.W, *b.H
 			}

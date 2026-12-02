@@ -97,6 +97,7 @@ import { useFrameRetry } from '@/next/features/designly/frame-retry';
 import { loadStageOf, type ILoadProgress } from '@/next/features/designly/site-load';
 import { useSiteLoad } from '@/next/features/designly/use-site-load';
 import SiteTweaks from '@/next/features/designly/site-tweaks';
+import type { ISettingsTabProps } from '@/next/features/designly/panel/settings-tab';
 import type { ISiteProps } from '@/next/features/designly/panel/use-site-props';
 import { tweakChanged } from '@/next/features/designly/tweaks';
 import { PaneDock } from '@/next/features/designly/site-dock';
@@ -106,6 +107,7 @@ import { ZOOM_PILL, ZoomPill } from '@/next/features/designly/zoom-pill';
 import { showPill, usePillPrefs } from '@/next/features/designly/floating-pill';
 import { PHONE_PILL, PhonePill, usePhonePillHidden } from '@/next/features/designly/phone-pill';
 import { setPhoneView, usePhoneView } from '@/next/features/designly/phone-view';
+import { usePageViewport } from '@/next/features/designly/use-page-viewport';
 import { useViewMemory } from '@/next/features/designly/use-view-memory';
 import type { IViewMemory } from '@/next/features/designly/view-memory';
 import { useCanvasZoom } from '@/next/features/designly/use-canvas-zoom';
@@ -184,6 +186,7 @@ const TWEAKS_OUT_MS = 200;
 const SCROLL_MS = 700;
 
 export interface ISitePage {
+  defaultDevice?: string;
   /** The board's path in the project, the page's key. */
   path: string;
   name: string;
@@ -484,7 +487,7 @@ const useAreaSize = (ref: React.RefObject<HTMLElement | null>): ISize | null => 
 };
 
 /** The board's settings as the design's panel takes them from the view. */
-export interface ITweaksPort extends ISiteProps {
+export interface ITweaksPort extends ISiteProps, Pick<ISettingsTabProps, 'pageDevice'> {
   onOffer: (controls: ITweak[] | null) => void;
   /** The view hands over the way a change goes to the page on screen. */
   onSend: (send: (name: string, value: TTweakValue) => void) => void;
@@ -553,9 +556,17 @@ const SiteView = ({
   // A phone has one thin bar: back, the page, the mode, «…». The strip of tabs and what sits in it fold into «…».
   const compact = phone && !pane && !guest;
   const memory = useViewMemory(memoryKey ?? null, viewSeed);
-  const [deviceId, setDeviceId] = useState(memory.initial.device);
-  const [size, setSize] = useState<ISize | null>(memory.initial.size);
-  const [rot, setRot] = useState(memory.initial.rot);
+  const current = tabs.find((x) => x.id === tab) ?? tabs[0];
+  const pagePath = current?.hist[current.hi] ?? null;
+  const page = pages.find((p) => p.path === pagePath) ?? null;
+  const {
+    viewport,
+    personal,
+    change: changeViewport,
+    key: viewportKey,
+    changedPage,
+  } = usePageViewport(JSON.stringify([tab, pagePath]), page?.defaultDevice, memory.initial);
+  const { device: deviceId, size, rot } = viewport;
   // A phone in a case draws its interface (the status bar, the browser's bars); the bars fold as the page is scrolled.
   const [chrome, setChrome] = useState(memory.initial.chrome);
   // A foldable folded and its animation; a device picked wakes its screen, a turn of it turns the case.
@@ -564,7 +575,12 @@ const SiteView = ({
   const [wake, setWake] = useState<'a' | 'b' | null>(null);
   const [turned, setTurned] = useState(false);
   const foldTimers = useRef<number[]>([]);
-  useEffect(() => () => foldTimers.current.forEach((id) => window.clearTimeout(id)), []);
+  useEffect(() => () => foldTimers.current.forEach((id) => window.clearTimeout(id)), [viewportKey]);
+  if (changedPage) {
+    setFolded(false);
+    setFolding(null);
+    setTurned(false);
+  }
   const [browserId, setBrowserId] = useState<string | null>(memory.initial.browser);
   const [bars, setBars] = useState<TBars>(BARS.full);
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
@@ -603,12 +619,9 @@ const SiteView = ({
   const [anchorStore] = useState(createAnchorStore);
   const area = useAreaSize(areaRef);
 
-  const current = tabs.find((x) => x.id === tab) ?? tabs[0];
-  const pagePath = current?.hist[current.hi] ?? null;
   // «Назад» is only for a link of the prototype followed while looking: the pages the links were followed from.
   const [trail, setTrail] = useState<readonly string[]>([]);
   if (!looking && trail.length > 0) setTrail([]);
-  const page = pages.find((p) => p.path === pagePath) ?? null;
   // The hands-on tour waits for these (stores/tour.ts): the page, the device and the mode the person turned to.
   useEffect(() => {
     if (pagePath) tourSignal(`site:page:${pagePath}`);
@@ -626,8 +639,8 @@ const SiteView = ({
   // The switcher reads the page and the project; a project of one page is named once.
   const addrName = page?.name ?? title;
   // The full screen shows the page as «Адаптивно» does, over the whole box; the device chosen comes back after it.
-  // A phone shows the page at its own width, never a device drawn inside it.
-  const fitted = full || compact;
+  // A compact viewer follows its window unless the page specifies an opening device.
+  const fitted = full || (compact && viewportKey === null);
   const device = deviceOf(fitted ? 'fill' : deviceId);
   // The page's tree for DevTools' «Elements», read through the board's own script while that tab is in view.
   const dom = useDomBridge(
@@ -699,8 +712,8 @@ const SiteView = ({
   // What the device says is kept with the canvas's view; the page is restored once, then followed.
   const { save } = memory;
   useEffect(() => {
-    save({ device: deviceId, size, rot, chrome, browser: browserId });
-  }, [save, deviceId, size, rot, chrome, browserId]);
+    save({ ...personal, chrome, browser: browserId });
+  }, [save, personal, chrome, browserId]);
   const pageRestored = useRef(memory.initial.page === null);
   const keepPage = useEffectEvent((path: string) => {
     if (!pageRestored.current) {
@@ -794,9 +807,7 @@ const SiteView = ({
   /** Another device: it stands upright and unfolded, and its screen wakes. */
   const pickDevice = (id: string) => {
     foldTimers.current.forEach((timer) => window.clearTimeout(timer));
-    setDeviceId(id);
-    setSize(null);
-    setRot(false);
+    changeViewport({ device: id, size: null, rot: false });
     setTurned(false);
     setFolded(false);
     setFolding(null);
@@ -877,7 +888,7 @@ const SiteView = ({
   });
   useEffect(() => () => window.clearTimeout(scrollTimer.current), []);
   const turn = () => {
-    setRot((r) => !r);
+    changeViewport({ ...viewport, rot: !rot });
     setTurned(true);
     setWake(null);
   };
@@ -1464,9 +1475,7 @@ const SiteView = ({
       size: { w: vp.vw, h: vp.vh },
       fit: vp.fit,
       onSize: (next) => {
-        setDeviceId('fill');
-        setRot(false);
-        setSize(next);
+        changeViewport({ device: 'fill', rot: false, size: next });
       },
       restore: () => {
         el.dataset.dev = vp.kind;
@@ -1481,7 +1490,7 @@ const SiteView = ({
   // Something else than the board in the frame: it opens anew by itself, and the machine's journal says so.
   useFrameRetry({ frameRef, src, frameKey, loadedFor, libReadyFor, onRetry });
   const tweaks = offer?.key === frameKey ? offer.controls : null;
-  const noTweaks = tweaks === null || tweaks.length === 0;
+  const noTweaks = !tweaks?.length && !tweaksPort?.pageDevice;
   // The design's panel draws the settings: it hears the offer of the page on screen and sends its changes through here.
   const offerControls = tweaksPort?.onOffer;
   useEffect(() => {
@@ -1990,9 +1999,7 @@ const SiteView = ({
                       pickDevice(id);
                     }}
                     onSize={(next) => {
-                      setDeviceId('fill');
-                      setRot(false);
-                      setSize(next);
+                      changeViewport({ device: 'fill', rot: false, size: next });
                     }}
                   />
                 )}
@@ -2366,6 +2373,7 @@ const SiteView = ({
               {tweaksPanel.mounted && (
                 <SiteTweaks
                   controls={tweaks}
+                  pageDevice={tweaksPort?.pageDevice}
                   state={tweaksPanel.state}
                   pos={phone ? null : tweaksPos}
                   onChange={tweaksPort?.change ?? sendTweak}

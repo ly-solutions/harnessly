@@ -94,7 +94,7 @@ func parseBoards(v any) []Board {
 		if t := metaText(get(obj, "title"), LimitTitle); t != nil {
 			title = *t
 		}
-		out = append(out, Board{Title: title, Path: p, W: metaSize(get(obj, "w")), H: metaSize(get(obj, "h"))})
+		out = append(out, Board{DefaultDevice: pageDeviceOf(obj), Title: title, Path: p, W: metaSize(get(obj, "w")), H: metaSize(get(obj, "h"))})
 	}
 	return out
 }

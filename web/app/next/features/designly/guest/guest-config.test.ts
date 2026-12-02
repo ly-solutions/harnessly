@@ -16,6 +16,16 @@ const page = (json: string) => {
   return readGuestConfig();
 };
 
+it('reads the opening device of each shared board independently', () => {
+  const boards = page(
+    JSON.stringify({
+      v: 1,
+      boards: [{ path: 'a.html', defaultDevice: 'ip15' }, { path: 'b.html' }],
+    }),
+  )?.boards;
+  expect(boards?.map((b) => b.defaultDevice)).toEqual(['ip15', undefined]);
+});
+
 describe('the config of a guest page', () => {
   it('is null where the page has none', () => {
     expect(readGuestConfig()).toBeNull();
