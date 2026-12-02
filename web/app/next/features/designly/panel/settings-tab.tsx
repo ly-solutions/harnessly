@@ -1,6 +1,8 @@
 // Board states offered by data-props and wrapper boards. Editors share their choices through meta/props.json.
 // A viewer can try a state locally. The sidebar and preview overlay render the same controls.
 import { Fragment, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { usePortalContainer } from '@/next/ui/portal';
 import type { ITweak, TTweakValue } from '@/next/features/designly/page-bridge';
 import {
   rangeShare,
@@ -99,24 +101,103 @@ const Dots = ({ tweak, onChange }: IControlProps) => (
   </div>
 );
 
+/** Where the options of a list stand on the screen: under its button, above it when there is no room below, inside
+ *  the window. They live over everything (a portal): the panel or the canvas popover that scrolls cannot cut them. */
+export const listPlace = (
+  button: { left: number; right: number; top: number; bottom: number },
+  list: { w: number; h: number },
+  view: { w: number; h: number },
+) => {
+  const below = view.h - button.bottom - 8;
+  const above = button.top - 8;
+  const up = list.h > below && above > below;
+  const h = Math.min(list.h, up ? above : below);
+  return {
+    left: Math.max(8, Math.min(button.right - list.w, view.w - list.w - 8)),
+    top: up ? button.top - 4 - h : button.bottom + 4,
+    maxH: Math.max(80, h),
+  };
+};
+
 /** A list of our own (no native select): the value, and the options under it. */
 export const Dropdown = ({ tweak, onChange }: IControlProps) => {
   const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
+  const host = usePortalContainer()?.current ?? (typeof document === 'undefined' ? null : document.body);
+  useLayoutEffect(() => {
+    const el = pop.current;
+    const at = button.current;
+    if (!open || !el || !at) return;
+    let frame = 0;
+    const place = () => {
+      const b = at.getBoundingClientRect();
+      const p = listPlace(
+        b,
+        { w: el.offsetWidth, h: el.scrollHeight },
+        { w: window.innerWidth, h: window.innerHeight },
+      );
+      el.style.setProperty('--x', `${p.left}px`);
+      el.style.setProperty('--y', `${p.top}px`);
+      el.style.setProperty('--max-h', `${p.maxH}px`);
+      frame = requestAnimationFrame(place);
+    };
+    place();
+    return () => cancelAnimationFrame(frame);
+  }, [open]);
+  const inside = (node: EventTarget | null) =>
+    node instanceof Node &&
+    (!!button.current?.parentElement?.contains(node) || !!pop.current?.contains(node));
+  const list = (
+    <div
+      ref={pop}
+      className="hx-ds-pop hx-ds-pop--float"
+      role="listbox"
+      onBlur={(event) => {
+        if (!inside(event.relatedTarget)) setOpen(false);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.stopPropagation();
+          setOpen(false);
+          button.current?.focus();
+        }
+      }}
+    >
+      {tweak.options.map((o) => (
+        <button
+          key={String(o.value)}
+          type="button"
+          role="option"
+          className="hx-ds-pop__i"
+          aria-selected={o.value === tweak.value}
+          onClick={() => {
+            setOpen(false);
+            if (o.value !== tweak.value) onChange(o.value);
+          }}
+        >
+          <span>{o.text}</span>
+          {o.value === tweak.value && <Icon name="check" size="sm" />}
+        </button>
+      ))}
+    </div>
+  );
   return (
     <div
       className="hx-ds-dd"
       onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+        if (!inside(event.relatedTarget)) setOpen(false);
       }}
       onKeyDown={(event) => {
         if (event.key === 'Escape' && open) {
           event.stopPropagation();
           setOpen(false);
-          event.currentTarget.querySelector('button')?.focus();
+          button.current?.focus();
         }
       }}
     >
       <button
+        ref={button}
         type="button"
         className="hx-ds-dd__btn"
         aria-haspopup="listbox"
@@ -127,26 +208,7 @@ export const Dropdown = ({ tweak, onChange }: IControlProps) => {
         <span>{tweakValueText(tweak)}</span>
         <Icon name="chevron-down" size="sm" />
       </button>
-      {open && (
-        <div className="hx-ds-pop" role="listbox">
-          {tweak.options.map((o) => (
-            <button
-              key={String(o.value)}
-              type="button"
-              role="option"
-              className="hx-ds-pop__i"
-              aria-selected={o.value === tweak.value}
-              onClick={() => {
-                setOpen(false);
-                if (o.value !== tweak.value) onChange(o.value);
-              }}
-            >
-              <span>{o.text}</span>
-              {o.value === tweak.value && <Icon name="check" size="sm" />}
-            </button>
-          ))}
-        </div>
-      )}
+      {open && (host ? createPortal(list, host) : list)}
     </div>
   );
 };

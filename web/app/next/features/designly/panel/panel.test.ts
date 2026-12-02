@@ -91,3 +91,16 @@ describe('the design panel (HRN-1764)', () => {
     expect(litName('Оплата', '')).toEqual(['Оплата']);
   });
 });
+
+describe('a state list over a short popover', () => {
+  it('opens under its button, above it when the window has no room below, and stays inside', async () => {
+    const { listPlace } = await import('@/next/features/designly/panel/settings-tab');
+    const view = { w: 800, h: 600 };
+    const below = listPlace({ left: 600, right: 700, top: 100, bottom: 130 }, { w: 200, h: 240 }, view);
+    expect(below).toEqual({ left: 500, top: 134, maxH: 240 });
+    const above = listPlace({ left: 600, right: 700, top: 500, bottom: 530 }, { w: 200, h: 240 }, view);
+    expect(above.top).toBe(500 - 4 - 240);
+    const edge = listPlace({ left: 0, right: 40, top: 100, bottom: 130 }, { w: 200, h: 100 }, view);
+    expect(edge.left).toBe(8);
+  });
+});

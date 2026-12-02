@@ -267,6 +267,19 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The options of a state list stand over everything (settings-tab.tsx Dropdown: a portal placed by its button). */
+.hx-ds-pop.hx-ds-pop--float {
+  position: fixed;
+  top: var(--y, 0);
+  left: var(--x, 0);
+  right: auto;
+  z-index: 70;
+  width: max-content;
+  min-width: 160px;
+  max-width: calc(100vw - 16px);
+  max-height: var(--max-h, 280px);
+  font-family: var(--hx-font-ui);
+}
 .hx-ds__settings .hx-ds-pop {
   box-sizing: border-box;
   width: max-content;
