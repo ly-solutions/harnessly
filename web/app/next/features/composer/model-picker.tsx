@@ -409,8 +409,12 @@ const ModelPicker = ({
 
   const hint = (): string => {
     if (blocked) return blocked;
+    if (!model || model.effortUnknown) return t('next.picker.effortNotReported');
     if (stops.length === 0) return t('next.picker.effortNone');
-    return effort ? effortHint(effort) : t('next.picker.effortUnknownHint');
+    if (effort) return effortHint(effort);
+    if (model.defaultEffort)
+      return t('next.picker.effortProviderDefault', { level: effortLabel(model.defaultEffort) });
+    return t('next.picker.effortUnknownHint');
   };
 
   return (
@@ -538,7 +542,12 @@ const ModelPicker = ({
                 </>
               )}
               {/* The depth's words are the slider's hint; a line stays only where there is no slider to hover. */}
-              {(blocked || stops.length < 2) && <div className="hx-picker__hint">{hint()}</div>}
+              {(blocked || stops.length < 2 || (!effort && model?.defaultEffort)) && (
+                <div className="hx-picker__hint">{hint()}</div>
+              )}
+              {model?.effortUnknown && agent.profile && !blocked && (
+                <div className="hx-picker__hint">{t('next.picker.effortConfigure')}</div>
+              )}
               <div className="hx-perm" data-frozen={frozen || undefined}>
                 <div className="hx-picker__hint">{permissionScope}</div>
                 <div

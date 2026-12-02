@@ -106,3 +106,30 @@ func TestACheckThatBringsModelsMakesTheProfile(t *testing.T) {
 		t.Fatalf("a check that brought the same models told the pages again: %v, %d then %d", err, told, len(*heard))
 	}
 }
+
+func TestDeclaredEffortRepublishesToExistingSubscribers(t *testing.T) {
+	svc, _, heard := followSetup(t)
+	made, err := svc.Create(extproviders.Input{Name: "Gateway", BaseURL: "https://gateway.example/anthropic", API: extproviders.APIAnthropic, Key: vendorKey, Models: []extproviders.Model{{ID: "qwen4-max"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	models := []extproviders.Model{{ID: "qwen4-max", Efforts: []string{"low", "high", "xhigh"}, DefaultEffort: "high", Edited: true}}
+	seen := len(*heard)
+	if _, err := svc.Update(made.ID, extproviders.Patch{Models: &models}); err != nil {
+		t.Fatal(err)
+	}
+	if len(*heard) <= seen {
+		t.Fatal("no catalog update after the settings change")
+	}
+	for _, profile := range (*heard)[len(*heard)-1].Agents[0].Profiles {
+		if profile.ID != extProfileID(made.ID) {
+			continue
+		}
+		m := profile.Models[0]
+		if !slices.Equal(m.Efforts, []wire.Effort{wire.EffortLow, wire.EffortHigh, wire.EffortXHigh}) || m.DefaultEffort == nil || *m.DefaultEffort != wire.EffortHigh || m.EffortUnknown {
+			t.Fatalf("republished model: %+v", m)
+		}
+		return
+	}
+	t.Fatal("configured profile missing")
+}

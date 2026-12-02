@@ -61,6 +61,7 @@ describe('the models of a provider', () => {
         id: 'deepseekreasoner',
         label: 'deepseekreasoner',
         efforts: ['low', 'high'],
+        effortKnown: true,
         defaultEffort: 'high',
         window: 0,
         manual: true,

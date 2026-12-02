@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/ly-solutions/harnessly/internal/extproviders"
@@ -131,5 +132,45 @@ func TestLocalCodexProfile(t *testing.T) {
 	}
 	if id := localCodexProfileID("a-provider-with-a-very-long-id-0123456789-abcdefghijklmnop"); !wire.ValidProfileID(id) {
 		t.Fatalf("the id of a long provider: %q", id)
+	}
+}
+
+func TestQwenEffortOnClaudeRoutes(t *testing.T) {
+	const anthropic = "https://ap-southeast-1.maas.qwencloudapi.com/apps/anthropic"
+	const openai = "https://ap-southeast-1.maas.qwencloudapi.com/compatible-mode/v1"
+	levels := []wire.Effort{wire.EffortLow, wire.EffortHigh, wire.EffortXHigh}
+	p := extproviders.Provider{ID: "test", Name: "Test", API: extproviders.APIAnthropic, BaseURL: anthropic, Models: []extproviders.Model{{ID: "qwen4-max"}, {ID: "qwen4-max-preview"}}}
+	pr, ok := extProfile(p)
+	if !ok {
+		t.Fatal("missing profile")
+	}
+	m := pr.AgentModels()[0]
+	if !slices.Equal(m.Efforts, levels) || m.DefaultEffort == nil || *m.DefaultEffort != wire.EffortHigh || m.EffortUnknown {
+		t.Fatalf("QwenCloud model: %+v", m)
+	}
+	if other := pr.AgentModels()[1]; !other.EffortUnknown || len(other.Efforts) > 0 {
+		t.Fatalf("unknown model: %+v", other)
+	}
+	p.API, p.BaseURL = extproviders.APIOpenAI, openai
+	u := extUpstreams([]extproviders.Provider{p})
+	if len(u) != 1 || u[0].Models[0].Name != "qwen4-max" || u[0].Models[0].Alias != "test--qwen4-max" || !slices.Equal(u[0].Models[0].Efforts, levels) {
+		t.Fatalf("OpenAI upstream: %+v", u)
+	}
+	p.API, p.BaseURL = extproviders.APIAnthropic, "https://gateway.example/apps/anthropic"
+	pr, _ = extProfile(p)
+	if got := pr.AgentModels()[0]; !got.EffortUnknown || len(got.Efforts) != 0 {
+		t.Fatalf("gateway must declare its own capability: %+v", got)
+	}
+	p.BaseURL = anthropic
+	p.Models[0].EffortKnown = true
+	pr, _ = extProfile(p)
+	if got := pr.AgentModels()[0]; got.EffortUnknown || len(got.Efforts) != 0 {
+		t.Fatalf("explicit no support: %+v", got)
+	}
+	p.Models = nil
+	p.Env = []extproviders.EnvVar{{Name: "ANTHROPIC_MODEL", Value: "qwen4-max"}}
+	pr, ok = extProfile(p)
+	if !ok || !slices.Equal(pr.AgentModels()[0].Efforts, levels) {
+		t.Fatalf("pinned only: %+v", pr)
 	}
 }

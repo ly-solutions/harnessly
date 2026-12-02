@@ -6,11 +6,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/ly-solutions/harnessly/internal/hub/ext"
 	"github.com/ly-solutions/harnessly/internal/pricing"
+	"github.com/ly-solutions/harnessly/internal/wire"
 )
 
 func resetExtra(t *testing.T) {
@@ -235,5 +237,31 @@ func TestShippedExampleLoads(t *testing.T) {
 		if _, ok := Find(id); !ok {
 			t.Errorf("%s missing", id)
 		}
+	}
+}
+
+func TestFileProfileEffortMatchesItsRoute(t *testing.T) {
+	p := FileProfile{ID: "test", Label: "Test", Vendor: "gpt", API: "anthropic", BaseURL: "https://maas.qwencloudapi.com/apps/anthropic",
+		Models: []FileModel{{ID: "qwen4-max"}, {ID: "other"}}}
+	catalog := func() []wire.AgentModel {
+		t.Helper()
+		preset, _, err := p.preset()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return preset.AgentModels()
+	}
+	first := catalog()
+	if !slices.Equal(first[0].Efforts, []wire.Effort{wire.EffortLow, wire.EffortHigh, wire.EffortXHigh}) || !first[1].EffortUnknown {
+		t.Fatalf("direct: %+v", first)
+	}
+	p.Env = map[string]string{"ANTHROPIC_BASE_URL": "https://gateway.example/anthropic"}
+	if got := catalog()[0]; !got.EffortUnknown || len(got.Efforts) != 0 {
+		t.Fatalf("override: %+v", got)
+	}
+	p.Env = nil
+	p.Models[0].Efforts = []string{}
+	if got := catalog()[0]; got.EffortUnknown || len(got.Efforts) != 0 {
+		t.Fatalf("explicit empty: %+v", got)
 	}
 }

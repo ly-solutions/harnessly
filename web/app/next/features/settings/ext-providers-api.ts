@@ -21,6 +21,7 @@ export interface IExtModel {
   label: string;
   /** The levels of reasoning it takes; none: the model has no choice. */
   efforts?: readonly TExtEffort[];
+  effortKnown?: boolean;
   /** The one a chat starts on; '' is the model's own. */
   defaultEffort?: TExtEffort | '';
   /** The context window in tokens; 0 or absent: unknown. */
@@ -112,6 +113,7 @@ const readModel = (v: unknown): IExtModel => {
     id,
     label: opt(o.label) || id,
     efforts,
+    ...(o.effortKnown === true ? { effortKnown: true } : {}),
     defaultEffort,
     window,
     manual: o.manual === true,

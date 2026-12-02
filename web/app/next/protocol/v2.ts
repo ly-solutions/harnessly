@@ -663,7 +663,9 @@ export interface AgentModel {
   label: string;
   /** One short line on what the model is for; empty when the CLI says nothing honest about it. */
   hint: string;
-  /** The reasoning efforts the model takes, empty when it has no choice. */
+  /** The provider has not described this model’s effort control. */
+  effortUnknown?: boolean;
+  /** The reasoning efforts the model takes. */
   efforts: Effort[];
   /** The effort it runs on when none is asked for. */
   defaultEffort: Effort | null;
@@ -2521,7 +2523,7 @@ const agentModel: Decoder<AgentModel> = object(
     efforts: array(effort),
     defaultEffort: nullable(effort),
   },
-  { ultracode: bool, fast: bool },
+  { effortUnknown: bool, ultracode: bool, fast: bool },
 );
 const PROFILE_ID = /^[a-z][a-z0-9-]{0,31}$/;
 const profileId: Decoder<ProfileId> = (v, p) =>

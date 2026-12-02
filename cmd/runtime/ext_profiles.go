@@ -45,32 +45,6 @@ func extProfile(p extproviders.Provider) (providers.Preset, bool) {
 		out.Proxied, out.KeyRef = p.ID, ""
 		name = func(id string) string { return extAlias(p.ID, id) }
 	}
-	for _, m := range p.Models {
-		id := name(m.ID)
-		if !agents.IsProfileModelID(id) {
-			continue
-		}
-		label := m.Label
-		if label == "" {
-			label = m.ID
-		}
-		pm := providers.Model{ID: id, Label: label, Window: m.Window}
-		if pm.Window == 0 && p.Preset == extproviders.PresetLocal {
-			// Claude Code takes a model it does not know for one of a million tokens; a local one has far less.
-			pm.Window = extproviders.LocalWindow
-		}
-		for _, e := range m.Efforts {
-			pm.Efforts = append(pm.Efforts, wire.Effort(e))
-		}
-		if m.DefaultEffort != "" {
-			pm.DefaultEffort = wire.Effort(m.DefaultEffort)
-		}
-		out.Models = append(out.Models, pm)
-	}
-	if len(out.Models) == 0 {
-		return providers.Preset{}, false
-	}
-	out.Small, out.Test = out.Models[0].ID, out.Models[0].ID
 	for _, v := range p.Env {
 		if p.Proxied() && slices.Contains(proxiedOwnEnv, v.Name) {
 			// The chat goes to the proxy with the proxy's key: a variable that would send it elsewhere is not taken.
@@ -86,6 +60,38 @@ func extProfile(p extproviders.Provider) (providers.Preset, bool) {
 			out.Env[v.Name] = v.Value
 		}
 	}
+	route := p.BaseURL
+	if v, set := out.Env["ANTHROPIC_BASE_URL"]; set {
+		route = v
+	}
+	if out.SecretEnv["ANTHROPIC_BASE_URL"] != "" || out.SecretEnv["ANTHROPIC_MODEL"] != "" {
+		route = ""
+	}
+	modelOf := func(m extproviders.Model) providers.Model {
+		label := m.Label
+		if label == "" {
+			label = m.ID
+		}
+		pm := providers.Model{ID: m.ID, Label: label, Window: m.Window, DefaultEffort: wire.Effort(m.DefaultEffort),
+			EffortUnknown: len(m.Efforts) == 0 && !m.EffortKnown}
+		for _, e := range m.Efforts {
+			pm.Efforts = append(pm.Efforts, wire.Effort(e))
+		}
+		// Older edited records did not distinguish clearing the levels from changing the label.
+		if !m.Edited {
+			pm = pm.WithRouteEffort(route, string(p.API))
+		}
+		pm.ID = name(m.ID)
+		if pm.Window == 0 && out.Local {
+			pm.Window = extproviders.LocalWindow
+		}
+		return pm
+	}
+	for _, m := range p.Models {
+		if agents.IsProfileModelID(name(m.ID)) {
+			out.Models = append(out.Models, modelOf(m))
+		}
+	}
 	// The model the person typed is what every chat on the provider runs (providers.ClaudeModelPinned), so it is the
 	// one model the picker offers: a list to pick from would name a model the chat is not on.
 	if pinned := strings.TrimSpace(out.Env["ANTHROPIC_MODEL"]); agents.IsProfileModelID(pinned) {
@@ -93,14 +99,17 @@ func extProfile(p extproviders.Provider) (providers.Preset, bool) {
 		if k >= 0 {
 			out.Models = []providers.Model{out.Models[k]}
 		} else {
-			out.Models = []providers.Model{{ID: name(pinned), Label: pinned}}
+			out.Models = []providers.Model{modelOf(extproviders.Model{ID: pinned})}
 		}
 		if p.Proxied() {
 			// The proxy is asked for the model by its alias.
 			out.Env["ANTHROPIC_MODEL"] = name(pinned)
 		}
-		out.Small, out.Test = out.Models[0].ID, out.Models[0].ID
 	}
+	if len(out.Models) == 0 {
+		return providers.Preset{}, false
+	}
+	out.Small, out.Test = out.Models[0].ID, out.Models[0].ID
 	return out, true
 }
 

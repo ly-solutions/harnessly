@@ -330,3 +330,20 @@ func TestTheModelsWindowIsReadFromTheList(t *testing.T) {
 		t.Fatal("a negative window")
 	}
 }
+
+func TestProviderListsEffortCapabilities(t *testing.T) {
+	got, ok := parseModels([]byte(`{"data":[
+		{"id":"alias","capabilities":{"effort":{"supported":true,"low":{"supported":true},"high":{"supported":false},"xhigh":{"supported":true}}}},
+		{"id":"fixed","capabilities":{"effort":{"supported":false}}},
+		{"id":"toggle","capabilities":{"thinking":{"supported":true}}},
+		{"id":"foreign","capabilities":["unknown"]} ]}`))
+	if !ok || len(got) != 4 {
+		t.Fatalf("models: %+v", got)
+	}
+	if !got[0].EffortKnown || strings.Join(got[0].Efforts, ",") != "low,xhigh" || got[0].DefaultEffort != "" {
+		t.Fatalf("advertised: %+v", got[0])
+	}
+	if !got[1].EffortKnown || len(got[1].Efforts) != 0 || got[2].EffortKnown || got[3].EffortKnown {
+		t.Fatalf("unavailable/unknown: %+v", got[1:])
+	}
+}

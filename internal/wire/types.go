@@ -86,6 +86,7 @@ type AgentModel struct {
 	Label string `json:"label"`
 	// Hint is one short line on what the model is for, "" when the CLI says nothing honest about it.
 	Hint          string   `json:"hint"`
+	EffortUnknown bool     `json:"effortUnknown,omitempty"`
 	Efforts       []Effort `json:"efforts"`
 	DefaultEffort *Effort  `json:"defaultEffort"`
 	// Ultracode: the model takes Claude Code's ultracode mode; absent when it does not.

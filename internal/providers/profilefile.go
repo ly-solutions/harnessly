@@ -330,6 +330,10 @@ func (fp FileProfile) preset() (Preset, []priceRow, error) {
 		return Preset{}, nil, errors.New("models: none")
 	}
 	var rows []priceRow
+	route := p.BaseURL
+	if override, set := p.Env["ANTHROPIC_BASE_URL"]; set {
+		route = override
+	}
 	for _, fm := range fp.Models {
 		// The id is what a launch passes (agents.CheckLaunch): a profile the launcher would refuse is refused here,
 		// with the reason, not offered in the model picker and then failed as «Invalid launch model».
@@ -337,7 +341,7 @@ func (fp FileProfile) preset() (Preset, []priceRow, error) {
 			return Preset{}, nil, fmt.Errorf("model %q: an id is up to %d characters of letters, digits and . _ : -, "+
 				"with up to four parts joined by / (vendor/model)", fm.ID, agents.MaxProfileModelID)
 		}
-		m := Model{ID: fm.ID, Label: fm.Label, Hint: fm.Hint, Window: fm.Window}
+		m := Model{ID: fm.ID, Label: fm.Label, Hint: fm.Hint, Window: fm.Window, EffortUnknown: fm.Efforts == nil}
 		if m.Label == "" {
 			m.Label = m.ID
 		}
@@ -367,7 +371,7 @@ func (fp FileProfile) preset() (Preset, []priceRow, error) {
 			}
 			rows = append(rows, priceRow{fm.ID, pr.Input, cached, pr.Output})
 		}
-		p.Models = append(p.Models, m)
+		p.Models = append(p.Models, m.WithRouteEffort(route, fp.API))
 	}
 	p.Small, p.Test = fp.Small, fp.Test
 	if p.Small == "" {

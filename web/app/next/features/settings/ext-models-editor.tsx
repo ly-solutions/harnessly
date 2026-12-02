@@ -47,6 +47,7 @@ const shape = (models: readonly IExtModel[]) =>
       m.id,
       m.label,
       m.efforts ?? [],
+      !!m.effortKnown,
       m.defaultEffort ?? '',
       m.window ?? 0,
       !!m.manual,
@@ -122,7 +123,7 @@ const ExtModelsEditor = ({ rows, readOnly, disabled, onChange }: IExtModelsEdito
     const have = row.efforts ?? [];
     const efforts = have.includes(effort) ? have.filter((e) => e !== effort) : [...have, effort];
     const kept = row.defaultEffort && efforts.includes(row.defaultEffort) ? row.defaultEffort : '';
-    patch(row.key, { efforts, defaultEffort: kept });
+    patch(row.key, { efforts, effortKnown: true, defaultEffort: kept });
   };
   const remove = (key: string) => {
     setLeaving((list) => [...list, key]);

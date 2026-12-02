@@ -63,11 +63,12 @@ const open = (
   onChange = vi.fn(),
   offersUltracode?: boolean,
   ultracodeAsked?: boolean | null,
+  pickerAgent: IPickerAgent = agent,
 ) => {
   const view = render(
     <ModelPicker
       value={value}
-      agents={[agent]}
+      agents={[pickerAgent]}
       locked
       onChange={onChange}
       offersUltracode={offersUltracode}
@@ -79,6 +80,46 @@ const open = (
   act(() => pill.click());
   return { view, pill, onChange };
 };
+
+const openProviderModel = (model: AgentModel) =>
+  open(choice({ model: model.id, effort: null }), vi.fn(), undefined, undefined, {
+    ...agent,
+    models: [model],
+  });
+
+describe('a provider model in an existing conversation', () => {
+  it('shows only its supported choices and separates the provider default from the active level', () => {
+    const { view, onChange } = openProviderModel({
+      id: 'qwen4-max',
+      label: 'Qwen',
+      hint: '',
+      efforts: ['low', 'high', 'xhigh'],
+      defaultEffort: 'high',
+    });
+    expect(
+      view.getByText('Provider default: High. The agent has not reported the current level.'),
+    ).toBeTruthy();
+    expect(view.getByRole('slider').getAttribute('aria-valuenow')).toBeNull();
+    expect(Array.from(view.container.querySelectorAll('.hx-effort__label'), (el) => el.textContent)).toEqual([
+      'Low',
+      'High',
+      'Very high',
+    ]);
+    fireEvent.keyDown(view.getByRole('slider'), { key: 'ArrowRight' });
+    expect(onChange).toHaveBeenCalled();
+  });
+
+  it('distinguishes an unreported capability from a model with no selectable level', () => {
+    const { view } = openProviderModel({ ...haiku, id: 'custom', effortUnknown: true });
+    expect(
+      view.getByText('The provider has not reported which reasoning levels this model supports'),
+    ).toBeTruthy();
+    cleanup();
+    expect(
+      open(choice({ model: 'haiku', effort: null })).view.getByText('This model has one thinking level'),
+    ).toBeTruthy();
+  });
+});
 
 describe('ultracode in the picker', () => {
   it('is a chip of its own under the slider on a model that runs it, and turns on keeping the depth', () => {

@@ -192,14 +192,43 @@ func (p *Prober) Check(ctx context.Context, base string, api API, key string) Ch
 	return failure(CheckWrongAPI, status, ms())
 }
 
+// listedEfforts reads the optional Anthropic Models API capability. A thinking toggle alone
+// declares no effort levels. Unrecognized provider metadata must leave the model usable.
+func listedEfforts(raw json.RawMessage) ([]string, bool) {
+	var caps struct {
+		Effort map[string]json.RawMessage `json:"effort"`
+	}
+	if len(raw) == 0 || json.Unmarshal(raw, &caps) != nil {
+		return nil, false
+	}
+	var supported *bool
+	if json.Unmarshal(caps.Effort["supported"], &supported) != nil || supported == nil {
+		return nil, false
+	}
+	if !*supported {
+		return nil, true
+	}
+	var levels []string
+	for _, level := range []string{"low", "medium", "high", "xhigh", "max"} {
+		var choice struct {
+			Supported bool `json:"supported"`
+		}
+		if json.Unmarshal(caps.Effort[level], &choice) == nil && choice.Supported {
+			levels = append(levels, level)
+		}
+	}
+	return levels, len(levels) > 0
+}
+
 // parseModels reads {"data":[{"id":…}]} (OpenAI, Anthropic, OpenRouter) or {"models":[{"id"|"name":…}]}; ok is false
 // for anything else.
 func parseModels(raw []byte) ([]Model, bool) {
 	var doc struct {
 		Data []struct {
-			ID          string `json:"id"`
-			DisplayName string `json:"display_name"`
-			Name        string `json:"name"`
+			ID           string          `json:"id"`
+			Capabilities json.RawMessage `json:"capabilities"`
+			DisplayName  string          `json:"display_name"`
+			Name         string          `json:"name"`
 			modelWindow
 		} `json:"data"`
 		Models []struct {
@@ -213,7 +242,7 @@ func parseModels(raw []byte) ([]Model, bool) {
 	}
 	out := []Model{}
 	seen := map[string]bool{}
-	add := func(id, label string, window int) {
+	add := func(id, label string, window int, capabilities json.RawMessage) {
 		id = strings.TrimSpace(id)
 		if id == "" || len(id) > MaxModelID || seen[id] || len(out) >= MaxModels {
 			return
@@ -225,20 +254,22 @@ func parseModels(raw []byte) ([]Model, bool) {
 		if window < 0 || window > MaxWindow {
 			window = 0
 		}
-		out = append(out, Model{ID: id, Label: label, Window: window})
+		m := Model{ID: id, Label: label, Window: window}
+		m.Efforts, m.EffortKnown = listedEfforts(capabilities)
+		out = append(out, m)
 	}
 	for _, m := range doc.Data {
 		label := m.DisplayName
 		if label == "" {
 			label = m.Name
 		}
-		add(m.ID, label, m.window())
+		add(m.ID, label, m.window(), m.Capabilities)
 	}
 	for _, m := range doc.Models {
 		if m.ID == "" {
-			add(m.Name, "", m.window())
+			add(m.Name, "", m.window(), nil)
 		} else {
-			add(m.ID, m.Name, m.window())
+			add(m.ID, m.Name, m.window(), nil)
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].ID < out[j].ID })

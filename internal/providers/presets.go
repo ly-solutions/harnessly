@@ -14,10 +14,12 @@ type Route = wire.Provider
 // its context window in tokens and the reasoning efforts the vendor accepts. DefaultEffort is empty when there is no
 // effort to choose.
 type Model struct {
-	ID            string
-	Label         string
-	Hint          string
-	Window        int
+	ID     string
+	Label  string
+	Hint   string
+	Window int
+	// EffortUnknown means the route has not described its reasoning controls.
+	EffortUnknown bool
 	Efforts       []wire.Effort
 	DefaultEffort wire.Effort
 }
@@ -206,7 +208,7 @@ func (p Preset) ModelOf(id string) (Model, bool) {
 func (p Preset) AgentModels() []wire.AgentModel {
 	out := make([]wire.AgentModel, len(p.Models))
 	for i, m := range p.Models {
-		out[i] = wire.AgentModel{ID: m.ID, Label: m.Label, Hint: m.Hint, Efforts: append([]wire.Effort{}, m.Efforts...)}
+		out[i] = wire.AgentModel{ID: m.ID, Label: m.Label, Hint: m.Hint, EffortUnknown: m.EffortUnknown, Efforts: append([]wire.Effort{}, m.Efforts...)}
 		if m.DefaultEffort != "" {
 			def := m.DefaultEffort
 			out[i].DefaultEffort = &def
