@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"time"
 
@@ -61,6 +62,8 @@ type deps struct {
 
 	// ChatWork is the live chats' work registry and their list (nil while the core is not up; chat_work.go).
 	ChatWork func() chatWork
+	// MediaChat returns the folder of a live conversation and whether its sender attached the named upload.
+	MediaChat func(ctx context.Context, chat, upload string) (cwd string, attached bool)
 	// GPTModelsChanged rewrites the running GPT proxy after Codex refreshes its model manifest.
 	GPTModelsChanged func()
 }

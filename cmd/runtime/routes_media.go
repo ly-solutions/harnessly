@@ -8,6 +8,7 @@ import (
 	"mime"
 	"net/http"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/mcpconn"
 	"github.com/ly-solutions/harnessly/internal/mediagen"
 	"github.com/ly-solutions/harnessly/internal/voice/realtime"
+	"github.com/ly-solutions/harnessly/internal/wire"
 )
 
 // Video and pictures made by a media provider (internal/mediagen, Higgsfield): the jobs an agent's generate_video, a Sinopia
@@ -83,19 +85,7 @@ func mediaRoutes(d deps) []gate.BodyRoute {
 		},
 		Serve: func(w http.ResponseWriter, r *http.Request) {
 			if files.RouteIs(r, "/api/cli/media") {
-				if d.CLI == nil || !d.CLI.OK(r) {
-					w.WriteHeader(http.StatusForbidden)
-					return
-				}
-				scope := ""
-				if launch, walled := d.CLI.AgentOf(r); walled {
-					_, scope = apps.Open(d.DataDir).Grant(launch)
-					if scope == "" {
-						w.WriteHeader(http.StatusForbidden)
-						return
-					}
-				}
-				serveMediaFor(mediaJobs(d), pictureReadable(d, workspaceAccess(d)), w, r, scope)
+				serveMediaCLI(d, mediaJobs(d), w, r)
 				return
 			}
 			if _, _, _, no := d.APIRefusal(r); no {
@@ -106,8 +96,98 @@ func mediaRoutes(d deps) []gate.BodyRoute {
 				w.WriteHeader(http.StatusForbidden)
 				return
 			}
-			serveMedia(mediaJobs(d), pictureReadable(d, workspaceAccess(d)), w, r)
+			svc := mediaJobs(d)
+			serveMedia(svc, mediaInputs(d, svc, "").read, w, r)
 		},
+	}}
+}
+
+func serveMediaCLI(d deps, svc *mediagen.Service, w http.ResponseWriter, r *http.Request) {
+	if d.CLI == nil || !d.CLI.OK(r) {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	scope := ""
+	if launch, walled := d.CLI.AgentOf(r); walled {
+		_, scope = apps.Open(d.DataDir).Grant(launch)
+		if scope == "" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+	}
+	serveMediaFor(svc, mediaInputs(d, svc, scope).read, w, r, scope)
+}
+
+// A machine credential can read the usual viewer files and uploads. A chat grant can read its working folder,
+// files explicitly attached to its own messages, and artifacts from its own completed media jobs.
+type mediaFileAccess struct {
+	read, write func(string) bool
+}
+
+func mediaInputs(d deps, s *mediagen.Service, chat string) mediaFileAccess {
+	access := workspaceAccess(d)
+	uploads := wire.Uploads{Dir: filepath.Join(d.DataDir, "v2", "uploads")}
+	viewer := pictureReadable(d, access)
+	if chat == "" {
+		return mediaFileAccess{read: func(p string) bool {
+			return viewer(p) || saveFolderOK(access, p, uploads.Dir, uploadsDir(d))
+		}}
+	}
+	lookup := func(upload string) (string, bool) {
+		if d.MediaChat == nil {
+			return "", false
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		return d.MediaChat(ctx, chat, upload)
+	}
+	cwd := sync.OnceValue(func() string { dir, _ := lookup(""); return dir })
+	// The runtime's data remains private even if the person opened a parent folder as the chat's cwd.
+	ownFolder := func(p string) bool {
+		real, ok := resolveExisting(p)
+		if !ok {
+			return false
+		}
+		if data, ok := resolveExisting(d.DataDir); ok && (real == data || strings.HasPrefix(real, data+string(filepath.Separator))) {
+			return false
+		}
+		return saveFolderOK(access, p, cwd())
+	}
+	return mediaFileAccess{write: func(p string) bool { return ownFolder(p) && saveFolderOK(access, p, d.WorkspaceRoot, sharedProjects) }, read: func(p string) bool {
+		if ownFolder(p) && viewer(p) {
+			return true
+		}
+		real, err := filepath.EvalSymlinks(p)
+		if err != nil || access.Secret(real) || access.Secret(p) {
+			return false
+		}
+		if saveFolderOK(access, real, uploads.Dir) {
+			base := filepath.Base(real)
+			id := strings.TrimSuffix(base, filepath.Ext(base))
+			_, attached := lookup(id)
+			if !attached {
+				return false
+			}
+			_, file, ok := uploads.Get(id)
+			if !ok {
+				return false
+			}
+			expected, err := filepath.EvalSymlinks(file)
+			return err == nil && expected == real
+		}
+		if !saveFolderOK(access, real, mediaDir(d)) {
+			return false
+		}
+		job, ok := s.Get(filepath.Base(filepath.Dir(real)))
+		if !ok || job.Conv != chat {
+			return false
+		}
+		for _, f := range job.Files {
+			if expected, err := filepath.EvalSymlinks(f.Path); err == nil && expected == real {
+				return true
+			}
+		}
+		return false
 	}}
 }
 

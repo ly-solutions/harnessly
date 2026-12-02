@@ -51,12 +51,12 @@ func TestQwenMediaJobs(t *testing.T) {
 			if r.Header.Get("Authorization") != "" {
 				t.Error("unexpected authorization on result file")
 			}
-			w.Write([]byte("generated media"))
+			_, _ = w.Write([]byte("generated media"))
 			return
 		}
 		if r.Header.Get("Authorization") != "Bearer fixture-media-key" {
 			t.Error("wrong account")
-			http.Error(w, "denied", 401)
+			http.Error(w, "denied", http.StatusUnauthorized)
 			return
 		}
 		switch r.URL.Path {

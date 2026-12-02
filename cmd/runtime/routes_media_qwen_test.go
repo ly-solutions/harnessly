@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -10,10 +11,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ly-solutions/harnessly/internal/extproviders"
+	"github.com/ly-solutions/harnessly/internal/gate"
 	"github.com/ly-solutions/harnessly/internal/hlcli"
 	"github.com/ly-solutions/harnessly/internal/mediagen"
+	"github.com/ly-solutions/harnessly/internal/wire"
 )
 
 type mediaFixtureAccount struct{ p extproviders.Provider }
@@ -40,20 +44,49 @@ func TestMediaCLIThroughScopedRuntime(t *testing.T) {
 	}))
 	defer upstream.Close()
 	p := extproviders.Provider{ID: "studio", Name: "Studio", BaseURL: upstream.URL + "/custom/compatible-mode/v1", API: extproviders.APIOpenAI, Models: []extproviders.Model{{ID: id}}}
-	service := &mediagen.Service{Dir: t.TempDir(), Registry: mediaFixtureAccount{p}, AllowHTTP: true}
-	recording := filepath.Join(t.TempDir(), "example.wav")
-	if err := os.WriteFile(recording, []byte("synthetic recorded speech"), 0600); err != nil {
+	const chat = "own-conversation"
+	data, workspace := t.TempDir(), t.TempDir()
+	cli := &gate.CLIToken{DataDir: data, Headers: []string{"x-cli-token"}}
+	d := deps{DataDir: data, Home: t.TempDir(), WorkspaceRoot: workspace, CLI: cli}
+	const launch = "abcd1234abcd1234"
+	grantDir := filepath.Join(data, "app-launch", launch)
+	if err := os.MkdirAll(grantDir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	real, _ := filepath.EvalSymlinks(recording)
-	readable := func(path string) bool { return path == real }
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("x-cli-token") != "test-session" {
-			w.WriteHeader(http.StatusForbidden)
-			return
+	if err := os.WriteFile(filepath.Join(grantDir, "grant.json"), []byte(`{"apps":[],"conversation":"own-conversation"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	token, err := cli.IssueAgent(launch, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := &mediagen.Service{Dir: mediaDir(d), Registry: mediaFixtureAccount{p}, AllowHTTP: true}
+	uploads := wire.Uploads{Dir: filepath.Join(data, "v2", "uploads"), Limits: wire.DefaultLimits}
+	storeUpload := func(name string) (string, string) {
+		t.Helper()
+		ref, code := uploads.Put(name, "audio/wav", -1, strings.NewReader("synthetic recorded speech"))
+		if code != "" {
+			t.Fatal(code)
 		}
-		serveMediaFor(service, readable, w, r, "own-conversation")
-	}))
+		_, file, ok := uploads.Get(ref.ID)
+		if !ok {
+			t.Fatal("upload not saved")
+		}
+		return ref.ID, file
+	}
+	own, recording := storeUpload("example.wav")
+	_, otherRecording := storeUpload("other.wav")
+	project := filepath.Join(workspace, "audio")
+	if err := os.MkdirAll(project, 0700); err != nil {
+		t.Fatal(err)
+	}
+	d.MediaChat = func(_ context.Context, id, upload string) (string, bool) {
+		if id != chat {
+			return "", false
+		}
+		return project, upload == own
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { serveMediaCLI(d, service, w, r) }))
 	defer server.Close()
 	run := func(args ...string) string {
 		t.Helper()
@@ -63,7 +96,7 @@ func TestMediaCLIThroughScopedRuntime(t *testing.T) {
 			case "HARNESSLY_URL":
 				return server.URL
 			case "HARNESSLY_CLI_TOKEN":
-				return "test-session"
+				return token
 			}
 			return ""
 		}, Stdout: &out, Stderr: &errs})
@@ -93,8 +126,20 @@ func TestMediaCLIThroughScopedRuntime(t *testing.T) {
 		t.Fatalf("transcript file = %s (%v)", stored, err)
 	}
 	other := httptest.NewRecorder()
-	serveMediaFor(service, readable, other, httptest.NewRequest(http.MethodGet, "/api/cli/media?id="+result.ID, nil), "other-conversation")
+	serveMediaFor(service, mediaInputs(d, service, "other-conversation").read, other, httptest.NewRequest(http.MethodGet, "/api/cli/media?id="+result.ID, nil), "other-conversation")
 	if other.Code != http.StatusNotFound || strings.Contains(other.Body.String(), result.Text) {
 		t.Fatal("the second conversation received this job")
 	}
+	scoped := mediaInputs(d, service, chat)
+	if !scoped.read(result.Files[0].Path) || scoped.read(otherRecording) || mediaInputs(d, service, "other-conversation").read(result.Files[0].Path) {
+		t.Fatal("wrong attachment or artifact scope")
+	}
+	file := filepath.Join(project, "input.wav")
+	if err := os.WriteFile(file, []byte("my file"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if !scoped.read(file) || !scoped.write(project) || scoped.write(workspace) {
+		t.Fatal("wrong project scope")
+	}
+
 }

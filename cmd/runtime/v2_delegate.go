@@ -17,6 +17,7 @@ import (
 
 	"github.com/ly-solutions/harnessly/internal/agent"
 	browsertools "github.com/ly-solutions/harnessly/internal/agentbrowser/tools"
+	"github.com/ly-solutions/harnessly/internal/apps"
 	"github.com/ly-solutions/harnessly/internal/browseract"
 	"github.com/ly-solutions/harnessly/internal/chatrole"
 	"github.com/ly-solutions/harnessly/internal/coreapi/layoutapi"
@@ -206,7 +207,8 @@ func (v *v2Live) serveDelegation(done <-chan struct{}) {
 		t := delegation.Tools{S: v.delegation, Caller: id, Why: why}
 		hand := delivery.Tools{Access: access}
 		pics := imagegen.Tools{S: imageJobs(v.d), Caller: id, Why: why, Allowed: func(p string) bool { return saveFolderOK(access, p, v.d.WorkspaceRoot, sharedProjects) }, Readable: pictureReadable(v.d, access)}
-		clips := mediagen.Tools{S: mediaJobs(v.d), Caller: id, Why: why, Allowed: pics.Allowed, Readable: pics.Readable}
+		svc := mediaJobs(v.d)
+		clips := mediagen.Tools{S: svc, Caller: id, Why: why, Allowed: pics.Allowed, Readable: mediaInputs(v.d, svc, "").read}
 		hand.Handed = func(info delivery.Info) {
 			keepDelivered(info)
 			if id != "" {
@@ -233,7 +235,16 @@ func (v *v2Live) serveDelegation(done <-chan struct{}) {
 		// The widgets under the right column: a sandboxed view with no permission, so a walled agent makes them too.
 		widgets := sidewidget.Tools{S: sideWidgetService(v.d), Chat: id}
 		look := looks.Tools{Inbox: lookInbox, Caller: id}
-		if _, walled := v.d.CLI.AgentOf(r); walled {
+		if launch, walled := v.d.CLI.AgentOf(r); walled {
+			_, chat := apps.Open(v.d.DataDir).Grant(launch)
+			if rec, ok := v.rt.Record(chat); ok && chat != "" {
+				clips.Caller, clips.Cwd, clips.Why = chat, rec.Cwd, ""
+				scope := mediaInputs(v.d, svc, chat)
+				clips.Readable, clips.Allowed = scope.read, scope.write
+			} else {
+				clips.S = nil
+			}
+			pics.Media = clips
 			return toolsets{hand, pics, clips, place, browse, notices, widgets, look}
 		}
 		// Only a chat that works in a video project carries the video's tools.

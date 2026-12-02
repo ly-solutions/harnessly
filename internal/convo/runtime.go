@@ -1164,6 +1164,12 @@ func liveOn[T any](r *Runtime, ctx context.Context, a *actor, f func(c *conv, no
 	return out.v, out.err
 }
 
+// HasAttachment checks an upload against this chat's persisted outbox, including messages already delivered.
+func (r *Runtime) HasAttachment(ctx context.Context, chat, upload string) bool {
+	found, err := live(r, ctx, chat, func(c *conv, _ time.Time) (bool, error) { return c.box.HasAttachment(upload), nil })
+	return err == nil && found
+}
+
 func (r *Runtime) Conversation(ctx context.Context, id string) (wire.ConvSnapshot, error) {
 	return live(r, ctx, id, func(c *conv, now time.Time) (wire.ConvSnapshot, error) { return c.snapshot(now), nil })
 }

@@ -283,6 +283,21 @@ func (b *Box) Messages(now time.Time) []wire.Message {
 	return out
 }
 
+// HasAttachment reports uploads on messages the person left in this conversation.
+func (b *Box) HasAttachment(id string) bool {
+	for _, r := range b.recs {
+		if r.Agent || r.Message.State.K == wire.MsgCancelled {
+			continue
+		}
+		for _, ref := range r.Message.Attachments {
+			if ref.ID == id {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // Message is one message by its client id.
 func (b *Box) Message(clientID string) (wire.Message, bool) {
 	r, ok := b.recs[clientID]

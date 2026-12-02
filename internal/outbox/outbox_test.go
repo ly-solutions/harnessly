@@ -927,3 +927,25 @@ func TestMoveRefusesWhatLeftTheLine(t *testing.T) {
 		t.Fatalf("%v", q)
 	}
 }
+
+func TestHasAttachmentUsesThePersonsPersistedMessages(t *testing.T) {
+	b := New("chat", wire.DefaultLimits, nil)
+	now := time.Now()
+	for _, msg := range []struct {
+		id    string
+		agent bool
+	}{{"mine", false}, {"peer", true}, {"taken-back", false}} {
+		_, code := b.Send(Draft{ClientID: msg.id, Text: msg.id, Mode: wire.ModeQueue, Agent: msg.agent, Attachments: []wire.AttachmentRef{{ID: msg.id}}}, wire.AgentState{K: wire.StateWorking}, now)
+		if code != "" {
+			t.Fatal(code)
+		}
+	}
+	if _, code := b.Cancel("taken-back", now); code != "" {
+		t.Fatal(code)
+	}
+	restored := New("chat", wire.DefaultLimits, nil)
+	restored.Restore(b.State())
+	if !restored.HasAttachment("mine") || restored.HasAttachment("peer") || restored.HasAttachment("taken-back") || restored.HasAttachment("unattached") {
+		t.Fatal("wrong set of attachments after restoring the chat")
+	}
+}
