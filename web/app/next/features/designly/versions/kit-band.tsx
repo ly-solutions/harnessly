@@ -59,8 +59,7 @@ export interface IProjectKitInfo {
 /** Whether the band has anything to show for the project: it is on a kit or is a kit's draft. */
 export const hasKitBand = (info: IProjectKitInfo): boolean =>
   info.kit !== null &&
-  (!!(info.kit.pin?.draft || info.kit.update) ||
-    (info.kit.kitDraftOf !== undefined && info.state !== null));
+  (!!(info.kit.pin?.draft || info.kit.update) || (info.kit.kitDraftOf !== undefined && info.state !== null));
 
 /** The project's kit and, for the kit's draft, the kit's state; read again while on screen. */
 export const useProjectKit = (machine: MachineId, id: string): IProjectKitInfo => {
