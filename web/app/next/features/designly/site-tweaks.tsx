@@ -1,4 +1,4 @@
-// Page settings over the preview. The sidebar draws the same controls and receives the same board offers.
+// Board state controls over the preview. The sidebar uses the same controls and board offers.
 import { useLayoutEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import SettingsTab, { type ISettingsTabProps } from '@/next/features/designly/panel/settings-tab';
 import type { IPoint } from '@/next/features/designly/site-drag';
@@ -16,7 +16,7 @@ export interface ISiteTweaksProps extends ISettingsTabProps {
   onGrab?: (event: ReactPointerEvent<HTMLElement>) => void;
 }
 
-const SiteTweaks = ({ state, pos, onClose, onGrab, ...settings }: ISiteTweaksProps) => {
+const SiteTweaks = ({ state, pos, onClose, onGrab, controls, onChange, onReset }: ISiteTweaksProps) => {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -71,7 +71,7 @@ const SiteTweaks = ({ state, pos, onClose, onGrab, ...settings }: ISiteTweaksPro
         </button>
       </div>
       <div className="hx-tweaks__body">
-        <SettingsTab {...settings} />
+        <SettingsTab controls={controls} onChange={onChange} onReset={onReset} />
       </div>
     </div>
   );

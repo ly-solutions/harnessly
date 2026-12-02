@@ -1,8 +1,5 @@
-// «Макет → Настройки»: the settings the open board offers (its data-props, the screen state and theme of a
-// wrapper board), one compact row each, «label — control»: a few short options are a segment, many or long ones a list
-// of our own, the steps of a scenario ‹ ›, a switch a toggle, colours dots. A dot marks a setting away from the board's
-// own; «Вернуть как на доске» puts them all back. What is picked is everybody's who looks at the project and the
-// agent's (meta/props.json, use-site-props).
+// Board states offered by data-props and wrapper boards. Editors share their choices through meta/props.json.
+// A viewer can try a state locally. The sidebar and preview overlay render the same controls.
 import { Fragment, useLayoutEffect, useRef, useState } from 'react';
 import type { ITweak, TTweakValue } from '@/next/features/designly/page-bridge';
 import {
@@ -14,7 +11,6 @@ import {
   tweakValueText,
   TWEAK_KIND,
 } from '@/next/features/designly/tweaks';
-import { DEVICES } from '@/next/features/designly/devices';
 import Icon from '@/next/ui/icon';
 import { t } from '@/next/i18n';
 import '@/next/styles/design-side.css';
@@ -252,7 +248,6 @@ const Control = ({ tweak, onChange }: IControlProps) => {
 };
 
 export interface ISettingsTabProps {
-  pageDevice?: { value: string; saving: boolean; onChange: (device: string) => Promise<void> };
   /** The settings the board offers now; null while the page has not said them. */
   controls: readonly ITweak[] | null;
   onChange: (name: string, value: TTweakValue) => void;
@@ -260,31 +255,12 @@ export interface ISettingsTabProps {
   onReset: () => void;
 }
 
-const SettingsTab = ({ controls, onChange, onReset, pageDevice }: ISettingsTabProps) => {
-  if (!pageDevice && !controls?.length)
-    return <div className="hx-ds__empty">{t('next.ds.settings.none')}</div>;
-  const groups = tweakGroups(controls ?? []);
-  const changed = controls?.some(tweakChanged);
+const SettingsTab = ({ controls, onChange, onReset }: ISettingsTabProps) => {
+  if (!controls?.length) return <div className="hx-ds__empty">{t('next.ds.settings.none')}</div>;
+  const groups = tweakGroups(controls);
+  const changed = controls.some(tweakChanged);
   return (
     <div className="hx-ds__pane hx-ds__settings">
-      {pageDevice && (
-        <label className="hx-ds-row">
-          <span className="hx-ds-row__label">{t('next.ds.settings.openDevice')}</span>
-          <select
-            className="hx-ds-dd__btn"
-            value={pageDevice.value}
-            disabled={pageDevice.saving}
-            onChange={(event) => void pageDevice.onChange(event.currentTarget.value)}
-          >
-            <option value="">{t('next.ds.settings.personalDevice')}</option>
-            {DEVICES.map(({ id }) => (
-              <option key={id} value={id}>
-                {t(`next.site.devices.${id}`)}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
       {groups.map((group) => (
         <Fragment key={group.section}>
           {groups.length > 1 && group.section !== '' && <div className="hx-ds-group">{group.section}</div>}

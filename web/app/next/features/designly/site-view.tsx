@@ -97,7 +97,6 @@ import { useFrameRetry } from '@/next/features/designly/frame-retry';
 import { loadStageOf, type ILoadProgress } from '@/next/features/designly/site-load';
 import { useSiteLoad } from '@/next/features/designly/use-site-load';
 import SiteTweaks from '@/next/features/designly/site-tweaks';
-import type { ISettingsTabProps } from '@/next/features/designly/panel/settings-tab';
 import type { ISiteProps } from '@/next/features/designly/panel/use-site-props';
 import { tweakChanged } from '@/next/features/designly/tweaks';
 import { PaneDock } from '@/next/features/designly/site-dock';
@@ -316,7 +315,7 @@ export interface ISiteViewProps {
   /** The page alone over the view's whole box: no bar, no device, no zoom (a guest's full screen). */
   full?: boolean;
   /**
-   * The board's settings drawn by the design's panel («Макет → Настройки»): the page's offer goes to onOffer
+   * Board state controls drawn in the sidebar and the preview overlay: the page's offer goes to onOffer
    * (null while the frame has none). Both the sidebar and the preview use its change and reset handlers.
    */
   tweaksPort?: ITweaksPort;
@@ -487,7 +486,7 @@ const useAreaSize = (ref: React.RefObject<HTMLElement | null>): ISize | null => 
 };
 
 /** The board's settings as the design's panel takes them from the view. */
-export interface ITweaksPort extends ISiteProps, Pick<ISettingsTabProps, 'pageDevice'> {
+export interface ITweaksPort extends ISiteProps {
   onOffer: (controls: ITweak[] | null) => void;
   /** The view hands over the way a change goes to the page on screen. */
   onSend: (send: (name: string, value: TTweakValue) => void) => void;
@@ -1491,7 +1490,7 @@ const SiteView = ({
   // Something else than the board in the frame: it opens anew by itself, and the machine's journal says so.
   useFrameRetry({ frameRef, src, frameKey, loadedFor, libReadyFor, onRetry });
   const tweaks = offer?.key === frameKey ? offer.controls : null;
-  const noTweaks = !tweaks?.length && !tweaksPort?.pageDevice;
+  const noTweaks = !tweaks?.length;
   // The design's panel draws the settings: it hears the offer of the page on screen and sends its changes through here.
   const offerControls = tweaksPort?.onOffer;
   useEffect(() => {
@@ -2374,7 +2373,6 @@ const SiteView = ({
               {tweaksPanel.mounted && (
                 <SiteTweaks
                   controls={tweaks}
-                  pageDevice={tweaksPort?.pageDevice}
                   state={tweaksPanel.state}
                   pos={phone ? null : tweaksPos}
                   onChange={tweaksPort?.change ?? sendTweak}

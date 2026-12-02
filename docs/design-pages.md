@@ -38,7 +38,7 @@ harnessly design page rename <project> <page> [--title TITLE] [--file NAME.dc.ht
 harnessly design page remove <project> <page>
 ```
 
-`device` sets the opening viewport for this page in the editor and shared interactive viewer. An editor can also set it in the page settings. For example, `harnessly design page device shop Checkout ip15` opens Checkout on an iPhone 15 Pro. `fill` fits the window, and `inherit` restores the viewer’s own preference. `harnessly help design` lists the supported device IDs. Viewers can switch devices and resize the page during a visit. The setting also works on older projects with board files and no page model.
+`device` sets the opening viewport for this page in the editor and shared interactive viewer. An editor can also open **Design → Pages**, choose **Page settings** in the menu beside any page, and select its opening device. For example, `harnessly design page device shop Checkout ip15` opens Checkout on an iPhone 15 Pro. `fill` fits the window, and `inherit` restores the viewer’s own preference. `harnessly help design` lists the supported device IDs. Viewers can switch devices and resize the page during a visit. The setting also works on older projects with board files and no page model.
 
 `new` makes a project of the person's with its first page, from any chat (`{action: new, title, page?, kit?, session?}`
 of the same route): a mockup or a prototype asked in a chat outside the library is drawn on a board, and the board opens

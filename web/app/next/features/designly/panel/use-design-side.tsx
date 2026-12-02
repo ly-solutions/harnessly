@@ -202,6 +202,10 @@ export const useDesignSide = (o: IDesignSideOptions) => {
           o.onPagesChanged?.();
           if (file) o.onPage(file);
         },
+        setDevice: async (page, device) => {
+          await changeSitePages(o.machine, o.id, { action: 'device', page, device });
+          o.onPagesChanged?.();
+        },
         rename: async (page, title) => {
           await changeSitePages(o.machine, o.id, { action: 'rename', page, title });
           o.onPagesChanged?.();
@@ -225,33 +229,12 @@ export const useDesignSide = (o: IDesignSideOptions) => {
       }
     : undefined;
 
-  const [savingDevice, setSavingDevice] = useState(false);
-  const board = o.board;
-  const pageDevice: ITweaksPort['pageDevice'] =
-    pageActions && board
-      ? {
-          value: o.pages.find((p) => p.path === board)?.defaultDevice ?? '',
-          saving: savingDevice,
-          onChange: async (device) => {
-            setSavingDevice(true);
-            try {
-              await changeSitePages(o.machine, o.id, { action: 'device', page: board, device });
-              o.onPagesChanged?.();
-            } catch (error) {
-              pageActions.failed(error);
-            } finally {
-              setSavingDevice(false);
-            }
-          },
-        }
-      : undefined;
   const tweaksPort: ITweaksPort = {
     onOffer: setControls,
     onSend: (fn) => {
       send.current = fn;
     },
     ...props,
-    pageDevice,
   };
 
   const kitRoute: TRoute | null = o.kit
@@ -286,14 +269,7 @@ export const useDesignSide = (o: IDesignSideOptions) => {
           />
         );
       case 'tweaks':
-        return (
-          <SettingsTab
-            controls={controls}
-            onChange={props.change}
-            onReset={props.reset}
-            pageDevice={pageDevice}
-          />
-        );
+        return <SettingsTab controls={controls} onChange={props.change} onReset={props.reset} />;
       case 'comments':
         return (
           <CommentsTab

@@ -1,4 +1,4 @@
-// «Макет» in the chat's tools panel (the mockup «Чат и Sinopia — без вкладок»): Обзор · Настройки ·
+// «Макет» in the chat's tools panel (the mockup «Чат и Sinopia — без вкладок»): Обзор · Состояние ·
 // Комментарии · Страницы · Версии of the design open beside the chat. The panel gives the place (layout-tab.ts); the
 // design draws this into it, so its parts read the design's own state.
 import type { ReactNode } from 'react';

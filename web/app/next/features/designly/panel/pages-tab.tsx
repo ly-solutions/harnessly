@@ -3,6 +3,9 @@
 // scrolled to; a dot marks a page the agent of this chat changed. Whoever may edit gets «+ Новая страница» and each
 // row's «⋯»: open, open in a new tab, rename in place, duplicate as a variant, delete (asked once more).
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import PageSettings from './page-settings';
+import PageRowMenu from './page-row-menu';
+import '@/next/styles/design-side.css';
 import Icon from '@/next/ui/icon';
 import { t } from '@/next/i18n';
 
@@ -15,6 +18,7 @@ export interface IPanelPage {
 /** What may be done with the pages; each resolves when done and throws a refusal. */
 export interface IPageActions {
   create: () => Promise<void>;
+  setDevice: (path: string, device: string) => Promise<void>;
   duplicate: (path: string) => Promise<void>;
   rename: (path: string, title: string) => Promise<void>;
   remove: (path: string) => Promise<void>;
@@ -69,8 +73,8 @@ export const litName = (name: string, query: string): ReactNode[] => {
 
 const PagesTab = ({ pages, current, changed, onPick, hrefOf, actions }: IPagesTabProps) => {
   const [query, setQuery] = useState('');
-  const [menu, setMenu] = useState<string | null>(null);
-  const [asking, setAsking] = useState<string | null>(null);
+  const [settings, setSettings] = useState<string | null>(null);
+  const returnTo = useRef<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const list = useRef<HTMLDivElement>(null);
@@ -79,36 +83,21 @@ const PagesTab = ({ pages, current, changed, onPick, hrefOf, actions }: IPagesTa
 
   // The page on screen is in view when the tab opens.
   useEffect(() => {
-    list.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'center' });
+    list.current?.querySelector('[aria-current="true"]')?.scrollIntoView?.({ block: 'center' });
   }, []);
 
-  // A click elsewhere or Escape closes the row's menu.
   useEffect(() => {
-    if (menu === null) return;
-    const away = (e: Event) => {
-      if (!(e.target instanceof Element) || !e.target.closest('.hx-ds-pmenu, .hx-ds-pli__more')) {
-        setMenu(null);
-        setAsking(null);
-      }
-    };
-    const key = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      setMenu(null);
-      setAsking(null);
-    };
-    document.addEventListener('pointerdown', away);
-    document.addEventListener('keydown', key);
-    return () => {
-      document.removeEventListener('pointerdown', away);
-      document.removeEventListener('keydown', key);
-    };
-  }, [menu]);
+    if (settings !== null || !returnTo.current) return;
+    const trigger = Array.from(
+      list.current?.querySelectorAll<HTMLButtonElement>('[data-page-menu]') ?? [],
+    ).find((el) => el.dataset.pageMenu === returnTo.current);
+    trigger?.focus();
+    returnTo.current = null;
+  }, [settings]);
 
   const run = (job: () => Promise<void>) => {
     if (!actions || busy) return;
     setBusy(true);
-    setMenu(null);
-    setAsking(null);
     job()
       .catch(actions.failed)
       .finally(() => setBusy(false));
@@ -137,6 +126,20 @@ const PagesTab = ({ pages, current, changed, onPick, hrefOf, actions }: IPagesTa
     setRenaming(null);
     if (title !== '' && title !== p.name && actions) run(() => actions.rename(p.path, title));
   };
+
+  const editedPage = pages.find((p) => p.path === settings);
+  if (editedPage && actions)
+    return (
+      <PageSettings
+        key={editedPage.path}
+        page={editedPage}
+        actions={actions}
+        onBack={() => {
+          returnTo.current = editedPage.path;
+          setSettings(null);
+        }}
+      />
+    );
 
   return (
     <div className="hx-ds__pane hx-ds-pages" data-busy={busy || undefined}>
@@ -171,9 +174,8 @@ const PagesTab = ({ pages, current, changed, onPick, hrefOf, actions }: IPagesTa
       <div ref={list} className="hx-ds-plist" role="list">
         {found.map((p) => {
           const on = p.path === current;
-          const open = menu === p.path;
           return (
-            <div key={p.path} className="hx-ds-pli" role="listitem" data-menu={open || undefined}>
+            <div key={p.path} className="hx-ds-pli" role="listitem">
               {renaming === p.path ? (
                 <input
                   className="hx-ds-pli__rename"
@@ -203,108 +205,21 @@ const PagesTab = ({ pages, current, changed, onPick, hrefOf, actions }: IPagesTa
                 </button>
               )}
               {renaming !== p.path && (hrefOf || actions) && (
-                <button
-                  type="button"
-                  className="hx-ds-pli__more"
-                  aria-label={t('next.ds.pages.more')}
-                  title={t('next.ds.pages.more')}
-                  aria-haspopup="menu"
-                  aria-expanded={open}
-                  onClick={() => {
-                    setAsking(null);
-                    setMenu(open ? null : p.path);
-                  }}
-                >
-                  <Icon name="ellipsis" size="sm" />
-                </button>
-              )}
-              {open && (
-                <div className="hx-ds-pmenu" role="menu">
-                  {asking === p.path && actions ? (
-                    <div className="hx-ds-pmenu__ask">
-                      <span>{t('next.ds.pages.removeAsk', { name: p.name })}</span>
-                      <div>
-                        <button
-                          type="button"
-                          className="hx-btn"
-                          data-size="sm"
-                          data-variant="ghost"
-                          onClick={() => setAsking(null)}
-                        >
-                          {t('next.ds.pages.cancel')}
-                        </button>
-                        <button
-                          type="button"
-                          className="hx-btn"
-                          data-size="sm"
-                          data-variant="danger"
-                          onClick={() => run(() => actions.remove(p.path))}
-                        >
-                          {t('next.ds.pages.removeYes')}
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setMenu(null);
-                          onPick(p.path);
-                        }}
-                      >
-                        <Icon name="arrow-right" size="sm" />
-                        {t('next.ds.pages.open')}
-                      </button>
-                      {hrefOf && (
-                        <a
-                          role="menuitem"
-                          href={hrefOf(p.path)}
-                          target="_blank"
-                          rel="noreferrer"
-                          onClick={() => setMenu(null)}
-                        >
-                          <Icon name="external-link" size="sm" />
-                          {t('next.ds.pages.openTab')}
-                        </a>
-                      )}
-                      {actions && (
-                        <>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setMenu(null);
-                              setRenaming(p.path);
-                            }}
-                          >
-                            <Icon name="pencil" size="sm" />
-                            {t('next.ds.pages.rename')}
-                          </button>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => run(() => actions.duplicate(p.path))}
-                          >
-                            <Icon name="copy" size="sm" />
-                            {t('next.ds.pages.duplicate')}
-                          </button>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            data-danger
-                            disabled={pages.length < 2}
-                            onClick={() => setAsking(p.path)}
-                          >
-                            <Icon name="trash-2" size="sm" />
-                            {t('next.ds.pages.remove')}
-                          </button>
-                        </>
-                      )}
-                    </>
-                  )}
-                </div>
+                <PageRowMenu
+                  page={p}
+                  href={hrefOf?.(p.path)}
+                  onPick={() => onPick(p.path)}
+                  edit={
+                    actions
+                      ? {
+                          settings: () => setSettings(p.path),
+                          rename: () => setRenaming(p.path),
+                          duplicate: () => run(() => actions.duplicate(p.path)),
+                          remove: pages.length < 2 ? null : () => run(() => actions.remove(p.path)),
+                        }
+                      : undefined
+                  }
+                />
               )}
             </div>
           );

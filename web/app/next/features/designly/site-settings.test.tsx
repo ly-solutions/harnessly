@@ -150,10 +150,9 @@ it('keeps read-only preview changes local while an editor saves the same board s
   expect(put).toHaveBeenCalledExactlyOnceWith('m', 'project', 'page', { theme: 'dark' });
 });
 
-it('lets an editor set the opening device over a board with no custom controls', () => {
-  const pageDevice = { value: 'fill', saving: false, onChange: vi.fn().mockResolvedValue(undefined) };
+const renderPageWithOpeningDevice = () => {
   const sidebar = { tab: 'versions' as const, open: vi.fn() };
-  const { container } = render(
+  const ui = render(
     <SiteView
       title="Board"
       pages={[{ name: 'Page', path: 'page', defaultDevice: 'fill' }]}
@@ -169,9 +168,14 @@ it('lets an editor set the opening device over a board with no custom controls',
       onRetry={noop}
       onOpenDrawer={noop}
       designPanel={sidebar}
-      tweaksPort={{ onOffer: noop, onSend: noop, change: noop, reset: noop, pageDevice }}
+      tweaksPort={{ onOffer: noop, onSend: noop, change: noop, reset: noop }}
     />,
   );
+  return { ...ui, sidebar };
+};
+
+it('keeps the saved opening device when the frame reports a different viewport', () => {
+  const { container } = renderPageWithOpeningDevice();
   const frame = container.querySelector<HTMLIFrameElement>('.hx-site__iframe')!;
   fireEvent.load(frame);
   act(() => {
@@ -188,12 +192,13 @@ it('lets an editor set the opening device over a board with no custom controls',
   expect(
     screen.getByRole('menuitemradio', { name: t('next.site.devices.fill') }).getAttribute('aria-checked'),
   ).toBe('true');
-  fireEvent.click(deviceMenu);
-  fireEvent.click(screen.getByRole('button', { name: t('next.site.tweaks.title') }));
-  const dialog = screen.getByRole('dialog', { name: t('next.site.tweaks.title') });
-  fireEvent.change(within(dialog).getByRole('combobox', { name: t('next.ds.settings.openDevice') }), {
-    target: { value: 'ip14' },
-  });
-  expect(pageDevice.onChange).toHaveBeenCalledExactlyOnceWith('ip14');
+});
+
+it('keeps state controls unavailable on a board without states even when it has an opening device', () => {
+  const { sidebar } = renderPageWithOpeningDevice();
+  const states = screen.getByRole('button', { name: t('next.site.tweaks.title') });
+  expect(states.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(states);
+  expect(screen.queryByRole('dialog')).toBeNull();
   expect(sidebar.open).not.toHaveBeenCalled();
 });

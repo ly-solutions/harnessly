@@ -1,6 +1,5 @@
-// The settings a board is seen with, the same for everybody: what a person picks in «Макет → Настройки» is
-// sent to the page at once and kept in the project (meta/props.json); every viewer reads it every few seconds and puts
-// on their page what differs, and the agent reads and sets the same file (`harnessly design props`).
+// Apply board state changes to the preview immediately. Editors save shared values in meta/props.json.
+// Viewers can try other values locally. The agent can read and write shared values with `harnessly design props`.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MachineId } from '@/next/protocol/v2';
 import type { ITweak, TTweakValue } from '@/next/features/designly/page-bridge';
