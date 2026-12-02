@@ -27,7 +27,7 @@ const (
 
 // QwenAudioTurn sends one recording over the configured connection and returns the spoken
 // reply as a 24 kHz WAV with its transcript. The caller authorizes the input file.
-func QwenAudioTurn(ctx context.Context, base, key, model, inputAudio string) ([]byte, string, error) {
+func QwenAudioTurn(ctx context.Context, base, key, model string, inputAudio []byte) ([]byte, string, error) {
 	endpoint, err := url.Parse(base)
 	if err != nil || endpoint.Scheme != "https" || endpoint.Host == "" || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" {
 		return nil, "", errors.New("Qwen realtime requires a configured HTTPS provider base")
@@ -47,12 +47,7 @@ func QwenAudioTurn(ctx context.Context, base, key, model, inputAudio string) ([]
 
 // Decode the authorized recording over a pipe. Bound the decoded duration even for highly
 // compressed input and disable nested file or network reads by ffmpeg.
-func qwenInput(ctx context.Context, path string) ([]byte, error) {
-	input, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer input.Close()
+func qwenInput(ctx context.Context, recording []byte) ([]byte, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	bin := os.Getenv("RUNTIME_VOICE_FFMPEG_BIN")
@@ -62,7 +57,7 @@ func qwenInput(ctx context.Context, path string) ([]byte, error) {
 		return nil, errors.New("RUNTIME_VOICE_FFMPEG_BIN must be absolute")
 	}
 	cmd := exec.CommandContext(ctx, bin, "-nostdin", "-v", "error", "-protocol_whitelist", "pipe", "-i", "pipe:0", "-vn", "-ac", "1", "-ar", "16000", "-f", "s16le", "pipe:1")
-	cmd.Stdin = input
+	cmd.Stdin = bytes.NewReader(recording)
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, err

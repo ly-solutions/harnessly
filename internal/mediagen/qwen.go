@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/ly-solutions/harnessly/internal/preview"
 	"io"
 	"net"
 	"net/http"
@@ -19,7 +18,10 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/ly-solutions/harnessly/internal/extproviders"
+	"github.com/ly-solutions/harnessly/internal/preview"
 )
 
 // These are the non-chat protocols documented at docs.qwencloud.com/token-plan/best-practices.
@@ -279,16 +281,30 @@ func openMediaInput(path string, allowed func(string) bool, limit int64) (*os.Fi
 	if err != nil || !allowed(real) {
 		return nil, refused
 	}
-	st, err := os.Lstat(real)
-	if err != nil || !st.Mode().IsRegular() || st.Size() <= 0 || st.Size() > limit {
-		return nil, refused
-	}
-	f, err := os.Open(real)
+	// Walk the authorized canonical path from the filesystem root. Each lookup
+	// uses the already-open parent and refuses symlinks, including at the leaf.
+	const flags = unix.O_RDONLY | unix.O_NOFOLLOW | unix.O_CLOEXEC
+	dir, err := unix.Open("/", flags|unix.O_DIRECTORY, 0)
 	if err != nil {
 		return nil, refused
 	}
-	opened, err := f.Stat()
-	if err != nil || !os.SameFile(st, opened) {
+	parts := strings.Split(strings.TrimPrefix(real, "/"), "/")
+	for _, component := range parts[:len(parts)-1] {
+		next, openErr := unix.Openat(dir, component, flags|unix.O_DIRECTORY, 0)
+		unix.Close(dir)
+		if openErr != nil {
+			return nil, refused
+		}
+		dir = next
+	}
+	fd, err := unix.Openat(dir, parts[len(parts)-1], flags|unix.O_NONBLOCK, 0)
+	unix.Close(dir)
+	if err != nil {
+		return nil, refused
+	}
+	f := os.NewFile(uintptr(fd), real)
+	st, err := f.Stat()
+	if err != nil || !st.Mode().IsRegular() || st.Size() <= 0 || st.Size() > limit || !allowed(real) {
 		f.Close()
 		return nil, refused
 	}
@@ -459,19 +475,10 @@ func (s *Service) runQwen(ctx context.Context, j *job, pl plan, tg target) error
 		if err != nil {
 			return err
 		}
-		dir := filepath.Join(s.Dir, j.snap.ID)
-		if err := os.MkdirAll(dir, 0700); err != nil {
-			return err
-		}
-		src := filepath.Join(dir, "input"+strings.ToLower(filepath.Ext(r.InputAudio)))
-		if err := os.WriteFile(src, raw, 0600); err != nil {
-			return err
-		}
-		defer os.Remove(src)
 		if err := s.reserveQwen(j); err != nil {
 			return err
 		}
-		wav, transcript, err := s.Realtime(ctx, tg.base, tg.key, r.Model, src)
+		wav, transcript, err := s.Realtime(ctx, tg.base, tg.key, r.Model, raw)
 		if err != nil {
 			return err
 		}

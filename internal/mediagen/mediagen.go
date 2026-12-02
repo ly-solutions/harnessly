@@ -194,7 +194,7 @@ type Service struct {
 	AllowHTTP bool
 	// MCP is the person's Higgsfield MCP connection (nil: none): it serves when no key does, and alone makes audio.
 	MCP      MCPConn
-	Realtime func(ctx context.Context, base, key, model, inputAudio string) ([]byte, string, error)
+	Realtime func(ctx context.Context, base, key, model string, inputAudio []byte) ([]byte, string, error)
 	// Changed is told a job's new state; nil for nothing.
 	Changed func(Snapshot)
 	// DailyUSD is what the jobs of a day may cost together (0: DefaultDailyUSD).
@@ -963,6 +963,11 @@ func (s *Service) collect(ctx context.Context, j *job, pl plan, tg target, st hf
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
+	results, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer results.Close()
 	download := s.download()
 	if tg.qwen != nil && !inline {
 		var closeIdle func()
@@ -975,10 +980,14 @@ func (s *Service) collect(ctx context.Context, j *job, pl plan, tg target, st hf
 		if st.Ext != "" {
 			ext = st.Ext
 		}
-		path := filepath.Join(dir, fmt.Sprintf("%s-%d%s", pl.req.Kind, i+1, ext))
+		name := fmt.Sprintf("%s-%d%s", pl.req.Kind, i+1, ext)
+		if !filepath.IsLocal(name) || filepath.Base(name) != name {
+			return errors.New("invalid media result filename")
+		}
+		path := filepath.Join(dir, name)
 		var writeErr error
 		if inline {
-			writeErr = os.WriteFile(path, st.Bytes, 0600)
+			writeErr = results.WriteFile(name, st.Bytes, 0600)
 		} else {
 			writeErr = s.fetch(ctx, u, path, download)
 		}
@@ -1016,7 +1025,7 @@ func (s *Service) collect(ctx context.Context, j *job, pl plan, tg target, st hf
 	}
 	if st.Text != "" && pl.req.Kind == extproviders.KindAudio {
 		textPath := filepath.Join(dir, "transcript.txt")
-		if err := os.WriteFile(textPath, []byte(st.Text), 0600); err != nil {
+		if err := results.WriteFile("transcript.txt", []byte(st.Text), 0600); err != nil {
 			return err
 		}
 		files = append(files, File{N: len(files) + 1, Path: textPath, OriginFile: files[0].OriginFile})

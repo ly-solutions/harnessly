@@ -178,10 +178,9 @@ func TestQwenRealtimeAndUnavailableModelOffers(t *testing.T) {
 		}
 	}
 	checkReason("native-route")
-	s.Realtime = func(_ context.Context, base, key, modelID, src string) ([]byte, string, error) {
-		raw, err := os.ReadFile(src)
-		if err != nil || string(raw) != "synthetic recorded speech" || src == original || base != "https://example.test/mount" || key != "sk-sp-fixture" || modelID != model {
-			t.Errorf("realtime input: %q, %v", raw, err)
+	s.Realtime = func(_ context.Context, base, key, modelID string, recording []byte) ([]byte, string, error) {
+		if string(recording) != "synthetic recorded speech" || base != "https://example.test/mount" || key != "sk-sp-fixture" || modelID != model {
+			t.Errorf("realtime input: %q", recording)
 		}
 		return []byte("synthetic WAV"), "All the response.", nil
 	}

@@ -7,9 +7,7 @@ import (
 	"encoding/binary"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -93,12 +91,8 @@ func TestQwenDecodeRecording(t *testing.T) {
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
 		t.Skip("ffmpeg unavailable")
 	}
-	p := filepath.Join(t.TempDir(), "example.wav")
 	samples := bytes.Repeat([]byte{0, 7}, 4800)
-	if err := os.WriteFile(p, pcm.WAV(samples, 16000), 0600); err != nil {
-		t.Fatal(err)
-	}
-	got, err := qwenInput(context.Background(), p)
+	got, err := qwenInput(context.Background(), pcm.WAV(samples, 16000))
 	if err != nil || !bytes.Equal(got, samples) {
 		t.Fatalf("recording decode: %d bytes, %v", len(got), err)
 	}
