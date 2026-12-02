@@ -228,7 +228,12 @@ func TestLocalProfileLaunchEnvironment(t *testing.T) {
 }
 
 func TestClaudeSwitchLabelMustIdentifyOneProfileModel(t *testing.T) {
-	SetCustom([]Preset{{ID: "x-switch", Models: []Model{{ID: "lab--alpha", Label: "Duplicate"}, {ID: "lab--beta", Label: "Duplicate"}, {ID: "lab--gamma", Label: "lab--alpha"}, {ID: "lab--delta", Label: "Delta model"}}}})
+	SetCustom([]Preset{{ID: "x-switch", Via: wire.ProviderClaude, Models: []Model{
+		{ID: "lab--alpha", Label: "Duplicate"},
+		{ID: "lab--beta", Label: "Duplicate"},
+		{ID: "lab--gamma", Label: "lab--alpha"},
+		{ID: "lab--delta", Label: "Delta model"},
+	}}})
 	t.Cleanup(func() { SetCustom(nil) })
 	for id, want := range map[string]string{"lab--alpha": "", "lab--gamma": "", "lab--delta": "Delta model", "unknown": ""} {
 		if got := (Launcher{}).ClaudeModelSwitchLabel("x-switch", id); got != want {
