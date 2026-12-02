@@ -49,10 +49,13 @@ const (
 	// EnvOwn is a person's own layer of the environment: their own skills and MCP servers, and their switches, on their
 	// own machines' lists (docs/hub/environment.md «Own layer»).
 	EnvOwn = "env.own"
+	// HooksNoSpool is an organization's policy to keep no webhook bodies in the hub: a managed webhook is passed to its
+	// holder while it is online, and the sender gets 503 otherwise (docs/hub/sources.md «Вебхуки»).
+	HooksNoSpool = "hooks.nospool"
 )
 
 // Known are the flag names in the order they are shown.
-var Known = []string{UIHX, Env, Catalog, MachineResources, OrgEvents, UIHXLive, RuntimeFleet, SecretsVault, Efficiency, ChatResume, MachineSeats, EnvPacks, EnvOwn}
+var Known = []string{UIHX, Env, Catalog, MachineResources, OrgEvents, UIHXLive, RuntimeFleet, SecretsVault, Efficiency, ChatResume, MachineSeats, EnvPacks, EnvOwn, HooksNoSpool}
 
 // IsKnown says that name is a flag of the hub.
 func IsKnown(name string) bool { return slices.Contains(Known, name) }

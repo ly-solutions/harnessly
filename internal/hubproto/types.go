@@ -204,6 +204,9 @@ type Policy struct {
 	// (peers.deliver, peers.directory and the runtime's relay; docs/hub/peers.md).
 	Peers      bool     `json:"peers"`
 	DenyRoutes []string `json:"denyRoutes"`
+	// OAuthHosts are the hosts ("host" for 443, or "host:port") the machine's administrator lets the hub's OAuth
+	// requests through this machine reach, private addresses included (docs/hub/sources.md «OAuth в хабе»).
+	OAuthHosts []string `json:"oauthHosts,omitempty"`
 	Source     string   `json:"source"`
 }
 

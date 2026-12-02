@@ -73,6 +73,13 @@ var errBroken = fmt.Errorf("%w: the package does not run", ErrUnreachable)
 // brokenRe finds a package that cannot run in what a server wrote to stderr before it stopped.
 var brokenRe = regexp.MustCompile(`ERR_MODULE_NOT_FOUND|Cannot find module|SyntaxError|No solution found|No matching distribution|npm ERR! (code E404|404)|npm error (code E404|404)|ModuleNotFoundError|ImportError|is not in the npm registry|Unsupported engine`)
 
+// errKeysRefused: the server stopped because the service refused its keys (a session token that expired, a revoked
+// key): the person has to sign in again or put new keys, so the connection asks for that instead of "unreachable".
+var errKeysRefused = fmt.Errorf("%w: the service refused the server's keys", ErrSignInRequired)
+
+// refusedRe finds a refusal of the keys in what a server wrote to stderr before it stopped.
+var refusedRe = regexp.MustCompile(`(?i)\b401\b|unauthori[sz]ed|authentication failed|invalid (or expired )?(api[ _-]?)?(key|token|session)|(token|session) (has )?expired|session_expired`)
+
 // stderrSays tells what the server's stderr says about why it stopped, in our words only (its own may carry keys).
 func (p *localProc) stderrSays() error {
 	p.stderr.mu.Lock()
@@ -80,6 +87,9 @@ func (p *localProc) stderrSays() error {
 	p.stderr.mu.Unlock()
 	if brokenRe.MatchString(tail) {
 		return errBroken
+	}
+	if refusedRe.MatchString(tail) {
+		return errKeysRefused
 	}
 	return nil
 }

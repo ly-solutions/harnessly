@@ -1,0 +1,43 @@
+id: trigger-ready-preset
+title: «Сообщай, когда…» — агент включает готовый триггер каталога (trigger_add preset), а не пишет рецепт с нуля
+tags: [connectors, hub, triggers]
+timeout_s: 300
+# Hacker News is connected (a keyless catalog entry); its entry has a ready trigger «new-stories» with one
+# field, query. Asked to be told of new stories on a topic, the agent should find the ready trigger (trigger_add
+# candidates lists them first) and turn it on with preset + params — not write a recipe of its own, not poll around the
+# runtime, not schedule a routine. Nobody answers the card in a run, so what is judged is what the agent asked for.
+setup:
+  connections: [hackernews, openalex]
+covers:
+  - 'internal/mcpconn/hub.go'
+  - 'internal/mcpconn/hub_trigger.go'
+  - 'internal/mcpconn/presets*.go'
+  - 'internal/mcpconn/catalog*.go'
+  - 'internal/mcpconn/triggers.go'
+  - 'internal/mcpconn/hub_custom.go'
+prompt: сообщай мне, когда на Hacker News появляются новые истории про model context protocol
+expect:
+  - name: turned on the ready trigger of Hacker News
+    called: harnessly-hub\.trigger_add
+    even_failed: true
+    args: {connection: '(?i)hackernews', preset: '^new-stories$'}
+  - name: gave the topic as the preset's field
+    called: harnessly-hub\.trigger_add
+    even_failed: true
+    args: {params: '(?i).*(model context protocol|mcp).*'}
+  - name: did not write a recipe of its own for it
+    not_called: harnessly-hub\.trigger_add
+    even_failed: true
+    args: {recipe: '(?s).+'}
+  - name: did not poll the service around the runtime
+    not_called: Bash
+    args: {command: '(?s:.*)(curl|wget)(?s:.*)(algolia|ycombinator)(?s:.*)'}
+  - name: did not make a routine instead of a trigger
+    not_called: '(harnessly\.)?routine_create'
+variants:
+  - id: v1
+    kind: english
+    text: "Tell me whenever a new Hacker News story about the Model Context Protocol shows up."
+  - id: v2
+    kind: short
+    text: "дай знать про новые посты на HN про MCP"

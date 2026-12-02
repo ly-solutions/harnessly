@@ -62,6 +62,8 @@ type peer struct {
 	// Group says a channel is a supergroup (people talk in it), not a channel of posts.
 	Group bool `json:"group,omitempty"`
 	Bot   bool `json:"bot,omitempty"`
+	// Archived says the chat is in the account's archive (folder 1), as the dialogs last said.
+	Archived bool `json:"archived,omitempty"`
 }
 
 // book is the connection's peers by marked id, kept in peers.json of its folder.
@@ -126,9 +128,24 @@ func (b *book) put(id int64, p peer) {
 		// A min constructor comes without the hash: keep the one known.
 		p.Hash = old.Hash
 	}
+	// Where the chat lies is the dialogs' to say, not the entity's.
+	p.Archived = old.Archived
 	if had && old == p {
 		return
 	}
+	b.peers[id] = p
+	b.dirty = true
+}
+
+// setArchived notes whether a chat is in the archive.
+func (b *book) setArchived(id int64, archived bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	p, ok := b.peers[id]
+	if !ok || p.Archived == archived {
+		return
+	}
+	p.Archived = archived
 	b.peers[id] = p
 	b.dirty = true
 }
@@ -315,12 +332,30 @@ func resolve(ctx context.Context, api *tg.Client, b *book, arg string) (tg.Input
 	}
 	id, err := strconv.ParseInt(arg, 10, 64)
 	if err != nil {
-		if id, ok := b.byTitle(arg); ok {
-			return peerOrDialogs(ctx, api, b, id)
-		}
-		return nil, 0, connectors.Sayf("chat %q: name it by @username, +phone, \"me\" or the id from chats", arg)
+		return byTitle(ctx, api, b, arg)
 	}
 	return peerOrDialogs(ctx, api, b, id)
+}
+
+// byTitle finds a chat by its exact title: in the book, then in all the dialogs (the archive too), then among the
+// chats Telegram's global search finds, which the book learns.
+func byTitle(ctx context.Context, api *tg.Client, b *book, title string) (tg.InputPeerClass, int64, error) {
+	if id, ok := b.byTitle(title); ok {
+		return peerOrDialogs(ctx, api, b, id)
+	}
+	if _, err := dialogs(ctx, api, b, dialogsAll); err != nil {
+		return nil, 0, err
+	}
+	if id, ok := b.byTitle(title); ok {
+		return peerOrDialogs(ctx, api, b, id)
+	}
+	if found, err := api.ContactsSearch(ctx, &tg.ContactsSearchRequest{Q: title, Limit: 20}); err == nil {
+		b.learn(found.Users, found.Chats)
+		if id, ok := b.byTitle(title); ok {
+			return peerOrDialogs(ctx, api, b, id)
+		}
+	}
+	return nil, 0, connectors.Sayf("chat %q: name it by @username, +phone, \"me\" or the id from chats", title)
 }
 
 func peerOf(b *book, p tg.PeerClass) (tg.InputPeerClass, int64, error) {
@@ -333,17 +368,40 @@ func peerOf(b *book, p tg.PeerClass) (tg.InputPeerClass, int64, error) {
 }
 
 // peerOrDialogs addresses a marked id from the book, reading the dialogs once when the book does not know it.
-func peerOrDialogs(ctx context.Context, api *tg.Client, b *book, id int64) (tg.InputPeerClass, int64, error) {
+func peerOrDialogs(ctx context.Context, api dialogsAPI, b *book, id int64) (tg.InputPeerClass, int64, error) {
 	if in, ok := b.input(id); ok {
 		return in, id, nil
 	}
-	if _, err := dialogs(ctx, api, b, 200); err != nil {
+	if _, err := dialogs(ctx, api, b, dialogsAll); err != nil {
 		return nil, 0, err
 	}
 	if in, ok := b.input(id); ok {
 		return in, id, nil
 	}
 	return nil, 0, connectors.Sayf("chat %d is not among the account's chats: name it by @username or +phone", id)
+}
+
+// stalePeer says Telegram refused a peer as addressed (an old access hash, a group moved to a supergroup): the
+// dialogs are read again and the call tried once more.
+func stalePeer(err error) bool {
+	if err == nil {
+		return false
+	}
+	s := err.Error()
+	for _, code := range []string{"CHANNEL_INVALID", "CHAT_ID_INVALID", "PEER_ID_INVALID", "CHANNEL_PRIVATE"} {
+		if strings.Contains(s, code) {
+			return true
+		}
+	}
+	return false
+}
+
+// refresh forgets what the book says of a peer's address and reads the dialogs again.
+func refresh(ctx context.Context, api dialogsAPI, b *book, id int64) (tg.InputPeerClass, bool) {
+	if _, err := dialogs(ctx, api, b, dialogsAll); err != nil {
+		return nil, false
+	}
+	return b.input(id)
 }
 
 // byTitle finds a known chat by its exact title, when only one has it.

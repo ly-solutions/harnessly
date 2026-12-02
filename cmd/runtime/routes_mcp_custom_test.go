@@ -233,7 +233,7 @@ func TestOwnServicesEndToEnd(t *testing.T) {
 			t.Errorf("before the agreement: %+v", c)
 		}
 	}
-	if _, _, err := conns.api(ctx, "acme.panel", "custom-acme-orders", "GET", "/orders", nil, nil, false); code(err) != apps.CodePermissionDenied {
+	if _, _, err := conns.api(ctx, "acme.panel", "custom-acme-orders", "GET", "/orders", nil, nil, connApproval{}); code(err) != apps.CodePermissionDenied {
 		t.Fatalf("no agreement: %v", err)
 	}
 	for _, id := range []string{"custom-acme-orders", "custom-team-tools"} {
@@ -241,14 +241,14 @@ func TestOwnServicesEndToEnd(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	ans, ask, err := conns.api(ctx, "acme.panel", "custom-acme-orders", "GET", "/orders", nil, nil, false)
+	ans, ask, err := conns.api(ctx, "acme.panel", "custom-acme-orders", "GET", "/orders", nil, nil, connApproval{})
 	if err != nil || ask != nil || ans.Status != 200 || !strings.Contains(ans.Body, "paid") || strings.Contains(ans.Body, acmeKey) {
 		t.Fatalf("hl.connections.api: %v %+v", err, ans)
 	}
-	if _, ask, err := conns.api(ctx, "acme.panel", "custom-acme-orders", "POST", "/orders", nil, nil, true); code(err) != apps.CodePermissionDenied || ask != nil {
+	if _, ask, err := conns.api(ctx, "acme.panel", "custom-acme-orders", "POST", "/orders", nil, nil, connApproval{confirmed: true}); code(err) != apps.CodePermissionDenied || ask != nil {
 		t.Fatalf("a change with read access: %v %v", err, ask)
 	}
-	out, _, err := conns.call(ctx, "acme.panel", "custom-team-tools", "lookup_invoice", map[string]any{"number": 42}, false)
+	out, _, err := conns.call(ctx, "acme.panel", "custom-team-tools", "lookup_invoice", map[string]any{"number": 42}, connApproval{})
 	if err != nil || !strings.Contains(string(out), "invoice 42 is paid") || strings.Contains(string(out), teamKey) {
 		t.Fatalf("hl.connections.call: %s %v", out, err)
 	}

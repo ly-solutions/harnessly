@@ -23,6 +23,8 @@ const MaxWait = 25 * time.Second
 const DefaultRoom = KindDesign
 
 var (
+	// ErrOutdated is a client the room cannot serve as it is (it does not keep to Changes.Sends): 426.
+	ErrOutdated = errors.New("the client must be updated for this collection")
 	// ErrUnauthorized is a request whose caller is not known.
 	ErrUnauthorized = errors.New("unauthorized")
 	// ErrUnknownCollection is a collection the store does not serve.
@@ -44,6 +46,9 @@ type Access struct {
 	Writes func(path string) bool
 	// Scope names what Sees lets through and changes whenever that does, so the caller knows to read the room again.
 	Scope string
+	// Holds and Sends go into the caller's changes (Changes.Holds, Changes.Sends): what of its folder it may send.
+	Holds bool
+	Sends []string
 	// Nudge, when set, gives a channel closed when what the caller may see could have changed (a role given or taken,
 	// on this replica or another); Rescope then names the scope as it is now. A held changes request that hears it and
 	// finds another scope answers at once, so a machine gets a project within a round trip of the grant (GitHub #193).
@@ -271,6 +276,9 @@ func (s *Server) room(h func(http.ResponseWriter, *http.Request, caller)) http.H
 			return
 		case errors.Is(err, ErrUnknownCollection):
 			http.Error(w, "unknown collection", http.StatusNotFound)
+			return
+		case errors.Is(err, ErrOutdated):
+			http.Error(w, err.Error(), http.StatusUpgradeRequired)
 			return
 		case err != nil:
 			slog.Error("store authorize", "collection", coll, "err", err)
@@ -536,6 +544,7 @@ func (a Access) rescoped(ctx context.Context) (string, bool) {
 // filter leaves out of changes what the caller does not see; the cursor still moves past it.
 func (a Access) filter(out Changes) Changes {
 	out.Scope = a.Scope
+	out.Holds, out.Sends = a.Holds, a.Sends
 	if a.Sees == nil {
 		return out
 	}

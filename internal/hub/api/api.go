@@ -5,6 +5,7 @@ package api
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"github.com/ly-solutions/harnessly/internal/apptoken"
@@ -56,6 +57,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/hub/mrsource"
 	"github.com/ly-solutions/harnessly/internal/hub/noticehub"
 	"github.com/ly-solutions/harnessly/internal/hub/orgs"
+	"github.com/ly-solutions/harnessly/internal/hub/orgtriggers"
 	"github.com/ly-solutions/harnessly/internal/hub/projreg"
 	"github.com/ly-solutions/harnessly/internal/hub/provider"
 	"github.com/ly-solutions/harnessly/internal/hub/proxy"
@@ -64,6 +66,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/hub/relay"
 	"github.com/ly-solutions/harnessly/internal/hub/repl"
 	"github.com/ly-solutions/harnessly/internal/hub/rollout"
+	"github.com/ly-solutions/harnessly/internal/hub/sources"
 	"github.com/ly-solutions/harnessly/internal/hub/spaces"
 	"github.com/ly-solutions/harnessly/internal/hub/sshinstall"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
@@ -99,6 +102,11 @@ type Options struct {
 	// Workspace is the runtime's built page (web/dist): the fleet's workspace at /agents/ (internal/hub/proxy/workspace.go).
 	// nil leaves /agents/ to the hub's page.
 	Workspace fs.FS
+	// SourcesManual keeps the rebinder of managed connections from running by itself: a test ticks it.
+	SourcesManual bool
+	// OAuthRootCAs are the authorities the hub's own requests to OAuth providers trust (nil: the system's); a test sets
+	// its provider's.
+	OAuthRootCAs *x509.CertPool
 	// SSHDial opens the connections of the SSH install way; nil uses the network. Tests move it.
 	SSHDial sshinstall.Dialer
 	// SSHOnlineWait shortens the last step of an SSH install (tests).
@@ -174,6 +182,12 @@ type Hub struct {
 	Automations *automations.Service
 	// Bus is the journal of events and its subscriptions (HUB_EVENT_BUS, docs/hub/event-bus.md); nil when off.
 	Bus *eventbus.Bus
+	// Sources keeps the managed connections and binds them to machines; nil without the event bus.
+	Sources *sources.Service
+	// OrgTriggers keeps the trigger templates of organizations and teams and rolls them out; nil without the
+	// event bus.
+	OrgTriggers   *orgtriggers.Service
+	sourcesManual bool
 	// Design is who may see and change a machine's designs, and the guest links to them.
 	Design *designaccess.Service
 	// Render is the queue of the design pictures the hub's render worker draws; nil without HUB_RENDER_TOKEN.
@@ -451,6 +465,14 @@ func New(o Options) (*Hub, error) {
 			return nil, fmt.Errorf("design access defaults: %w", err)
 		}
 	}
+	designPolicy := store.DesignPolicy{Placement: cfg.DesignAccess.Placement, Copies: cfg.DesignAccess.Copies}
+	if designPolicy.Placement == "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if designPolicy, err = db.S().DesignPolicyDefault(ctx); err != nil {
+			return nil, fmt.Errorf("design policy default: %w", err)
+		}
+	}
 	h.Design = designaccess.New(designaccess.Deps{
 		DB: db, Reg: h.Registry, Log: log, Now: o.Now, HubURL: cfg.PublicURL, ShareURL: cfg.DesignShareURL, StaticGuests: cfg.DesignSnapshotLinks,
 		ShareAliases: cfg.DesignShareAliases, PlatformAPI: cfg.DesignPlatformAPI, Transport: func(id string) http.RoundTripper { return px.Transport(id) },
@@ -458,7 +480,7 @@ func New(o Options) (*Hub, error) {
 		Bell: func(ctx context.Context, machineID, to, key, title, text, link string) {
 			h.Notices.Ring(ctx, machineID, to, key, title, text, link)
 		}, Shared: true, Kits: kitAccess(cfg, db, o),
-		TeamLevel: cfg.DesignAccess.TeamLevel, ClosedUnrecorded: closedUnrecorded, TrustedProxies: cfg.TrustedProxies,
+		TeamLevel: cfg.DesignAccess.TeamLevel, ClosedUnrecorded: closedUnrecorded, TrustedProxies: cfg.TrustedProxies, DesignPolicy: designPolicy,
 		Opens: (&machaccess.Checker{Config: cfg, DB: db, Authz: h.Spaces.Authz, IsAdmin: h.Auth.IsInstanceAdmin, Log: log,
 			Switches: h.Switches, Now: o.Now}).Opens,
 		HomeOn: func(ctx context.Context, email, machineID string) bool {
@@ -485,6 +507,8 @@ func New(o Options) (*Hub, error) {
 		// Sinopia says its changes of access on the bus; the pages' polls of a space wake on them on every replica.
 		h.Design.UseBus(h.Bus)
 		h.Bus.Retention = cfg.EventBusRetention
+		h.Bus.SetEmitLimits(eventbus.EmitLimit{Rate: cfg.EventsEmitRate, Burst: cfg.EventsEmitBurst},
+			eventbus.EmitLimit{Rate: cfg.EventsEmitMaxRate, Burst: cfg.EventsEmitMaxBurst})
 	}
 	// Who may give a machine tasks, as the proxy decides it: a member of its space the access list lets that far.
 	operates := &machaccess.Checker{Config: cfg, DB: db, Authz: h.Spaces.Authz, IsAdmin: h.Auth.IsInstanceAdmin, Log: log, Switches: h.Switches, Now: o.Now}
@@ -501,6 +525,26 @@ func New(o Options) (*Hub, error) {
 		Bell: func(ctx context.Context, userID, email, icon, key, title, text, link string) bool {
 			return h.Notices.RingAs(ctx, userID, email, icon, key, title, text, link)
 		}})
+	var sourcesSink machines.SourcesSink
+	if h.Bus != nil {
+		h.Sources = sources.New(sources.Deps{DB: db, Bus: h.Bus, Link: registryLink{h.Registry}, MasterKey: linkKey, Log: log, Now: o.Now,
+			Secret: h.hookSecret, NoSpool: func(ctx context.Context, org string) bool { return h.Features.On(ctx, org, features.HooksNoSpool) },
+			OAuth:       sources.OAuthNet{AllowPrivate: cfg.OAuthAllowPrivate, RootCAs: o.OAuthRootCAs, Route: cfg.OAuthRoute},
+			CallbackURL: strings.TrimRight(cfg.PublicURL, "/") + sources.CallbackPath,
+			Transport:   func(id string) http.RoundTripper { return h.Proxy.Transport(id) }})
+		h.Automations.UseHooks(h.Sources)
+		sourcesSink = h.Sources
+		h.sourcesManual = o.SourcesManual
+		h.OrgTriggers = orgtriggers.New(orgtriggers.Deps{DB: db, Sources: h.Sources, Log: log, Now: o.Now,
+			Bell: func(ctx context.Context, userID, key, title, text, link string) bool {
+				u, err := db.S().UserByID(ctx, userID)
+				if err != nil {
+					return false
+				}
+				return h.Notices.RingAs(ctx, userID, u.Email, "bell", key, title, text, link)
+			}})
+		h.Sources.UseRouter(h.OrgTriggers)
+	}
 	var historySink machines.HistorySink
 	if cfg.History {
 		h.History = history.New(history.Deps{DB: db, Reg: h.Registry, Log: log, Now: o.Now})
@@ -534,7 +578,7 @@ func New(o Options) (*Hub, error) {
 		Config: cfg, DB: db, Auth: h.Auth, Spaces: h.Spaces, Reg: h.Registry, Tickets: h.Tickets, Limiter: o.Limiter, Log: log, Now: o.Now,
 		OnRevoked: func(machineID string) { px.Forget(machineID) }, Usage: usageSink, Budget: budgetSink, Env: envSink,
 		Provider: prov, Features: machineFeatures, Publisher: o.Publisher, Design: h.Design, Projects: &projreg.Service{DB: db, Log: log, Now: o.Now}, NoticeSlot: hubNoticeSlot{h}, Docs: h.Docs, Proposals: h.Env, TbotJoin: h.TbotJoin, Automations: h.Automations,
-		History: historySink, Switches: h.Switches, Notice: noticeOf(o.Mailer),
+		History: historySink, Sources: sourcesSink, Switches: h.Switches, Notice: noticeOf(o.Mailer),
 	})
 	if cfg.Builders {
 		h.Jobs = jobs.New(jobs.Deps{DB: db, Link: registryLink{h.Registry}, Offers: h.Machines.Offers, Dir: filepath.Join(cfg.DataDir, "jobs"), Log: log, Now: o.Now})
@@ -583,6 +627,10 @@ func New(o Options) (*Hub, error) {
 	})
 	// The workspace's documents are the hub's own: no machine has to be up to open one.
 	px.UseDocs(h.Docs.Handler(), h.Docs.Prefix())
+	// Inbox's urgent items ring the person's bell (behind hub-notices, as every hub news).
+	px.UseBell(func(ctx context.Context, userID, email, key, title, text, link string) bool {
+		return h.Notices.RingAs(ctx, userID, email, "bell", key, title, text, link)
+	})
 	h.Proxy = px
 	h.Dist = dist.New(cfg.DistDir, cfg.AgentURL, buildinfo.Version, cfg.ContainerImage)
 	if cfg.WebPackageURL != "" {
@@ -732,6 +780,9 @@ func New(o Options) (*Hub, error) {
 			prefix = "/api/platform"
 		}
 		h.Bus.Mount(mux, prefix, h.Auth)
+		h.OrgTriggers.Mount(mux, h.Orgs.Gate)
+		// An event a person's own system sends by API (POST /events) reaches the person's rules.
+		h.Bus.OnEmit(h.Automations.APIEvent)
 	}
 	if h.SSH != nil {
 		h.SSH.Mount(h.Spaces.Sub())
@@ -747,6 +798,7 @@ func New(o Options) (*Hub, error) {
 		return h.Auth.Require(func(w http.ResponseWriter, r *http.Request, p *auth.Principal) error { return f(w, r, p.Admin) })
 	})
 	h.mountSwitches(mux)
+	h.mountConnections(mux)
 	h.Proxy.Mount(mux)
 	if h.Sites != nil {
 		h.Sites.Mount(mux)
@@ -774,6 +826,11 @@ func New(o Options) (*Hub, error) {
 	mux.Handle("GET /agent/v1", h.Dialer)
 	mux.Handle("POST "+hubproto.SecretsPath, httpx.Handler(h.agentSecrets))
 	mux.Handle("POST "+hubproto.AppTokenPath, httpx.Handler(h.agentAppToken))
+	if h.Sources != nil {
+		mux.Handle("POST "+hubproto.SourcesPath, h.Sources.Handler(h.Dialer.AdmitSources))
+		mux.Handle("POST "+hubproto.ConnPath, h.Sources.ConnHandler(h.Dialer.AdmitConn, h.connCaller))
+		mux.Handle("GET "+sources.CallbackPath, h.Sources.CallbackHandler())
+	}
 	mux.HandleFunc("GET "+apptoken.JWKSPath, h.jwks)
 	mux.HandleFunc("GET "+apptoken.DiscoveryPath, h.discovery)
 	mux.HandleFunc("DELETE /agent/v1", h.Dialer.ServeUnlink)
@@ -908,6 +965,9 @@ func (h *Hub) collectMetrics(w *metrics.Writer) {
 		usageLag, usageWaiting = h.Ingest.Lag()
 	}
 	w.Gauge("usage_lag_seconds", "Longest wait of a machine's spend the hub was told of and has not stored yet, in seconds.", usageLag.Seconds())
+	if h.Sources != nil {
+		h.Sources.Collect(w)
+	}
 	w.Gauge("usage_machines_waiting", "Machines whose spend the hub was told of and has not stored yet.", float64(usageWaiting))
 	// One measure of how far the hub's copy of each kind of a machine's data is behind: the batches' own, the old
 	// history frames' queue and the spend's pull.
@@ -1036,6 +1096,10 @@ func (h *Hub) Run(ctx context.Context) {
 	}
 	// queued automation runs, started on their owners' machines (HUB_AUTOMATIONS)
 	safego.Go("automations", func() { h.lead.Lead(ctx, "automations", h.Automations.Run) })
+	if h.Sources != nil && !h.sourcesManual {
+		safego.Go("sources", func() { h.lead.Lead(ctx, "sources", h.Sources.Run) })
+		safego.Go("org-triggers", func() { h.lead.Lead(ctx, "org-triggers", h.OrgTriggers.Run) })
+	}
 	if h.Bus != nil {
 		h.wireTriggerModes()
 		if _, err := h.Bus.Subscribe(ctx, eventbus.Subscription{Owner: "", Consumer: "modes", Name: "catalog"}, eventbus.FromEnd); err != nil {
@@ -1336,7 +1400,7 @@ func (h *Hub) wireTriggerModes() {
 			if err != nil {
 				return nil // the owner is gone: nobody to tell
 			}
-			title := e.Type + " · " + e.Source
+			title := noticeTitle(e)
 			text := e.Actor
 			if e.Thread != "" {
 				text = strings.TrimSpace(text + " · " + e.Thread)
@@ -1351,6 +1415,15 @@ func (h *Hub) wireTriggerModes() {
 		}
 		return nil
 	})
+}
+
+// noticeTitle is the title of a trigger's notice: a recipe's event is named by its trigger, not «feed.item ·
+// mcp-recipe»; the title of the thing itself stays on the machine.
+func noticeTitle(e eventbus.Event) string {
+	if name := e.Facts["trigger"]; name != "" && e.Source == "mcp-recipe" {
+		return name
+	}
+	return e.Type + " · " + e.Source
 }
 
 // isLoopbackHost is whether a host[:port] names this machine: localhost or a loopback address.

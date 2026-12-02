@@ -261,6 +261,9 @@ func ValidateVideoSceneMeta(m VideoSceneMeta) error {
 	if err := ValidateVideoOverlays(m.Overlays); err != nil {
 		return err
 	}
+	if err := ValidateVideoScreen(m.Screen); err != nil {
+		return err
+	}
 	if m.Dur != nil && (*m.Dur < VideoSceneDurMin || *m.Dur > VideoSceneDurMax) {
 		return deckErr(http400, "dur: from 1000 to 60000 ms, or null for automatic", "dur: от 1000 до 60000 мс или null — по тексту")
 	}
@@ -309,7 +312,7 @@ func (l *Library) writeVideoSceneMeta(id, page string, m VideoSceneMeta) error {
 		m.Overlays = nil
 	}
 	file := l.sceneMetaFile(id, page)
-	if m.Dur == nil && m.Transition == nil && len(m.Overlays) == 0 {
+	if m.Dur == nil && m.Transition == nil && len(m.Overlays) == 0 && m.Screen == nil {
 		if err := os.Remove(file); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
@@ -356,6 +359,7 @@ func (l *Library) videoSceneOf(id string, p Page) (VideoScene, error) {
 	if meta.Overlays != nil {
 		sc.Overlays = meta.Overlays
 	}
+	sc.Screen = meta.Screen
 	sc.Dur, sc.Auto = VideoAutoDur(lastMomentEnd(sc.Moments), sc.Words), true
 	if meta.Dur != nil {
 		sc.Dur, sc.Auto = *meta.Dur, false

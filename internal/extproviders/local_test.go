@@ -140,3 +140,58 @@ func TestDiscoverTakesTheWindowsOfAnOllama(t *testing.T) {
 		t.Fatalf("windows %v, context %d", windows, s.Context)
 	}
 }
+
+// windowsOf discovers one server made of the routes given and gives its models' windows and its running context.
+func windowsOf(t *testing.T, routes map[string]string) (map[string]int, int) {
+	t.Helper()
+	mux := http.NewServeMux()
+	for route, body := range routes {
+		mux.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(body)) })
+	}
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	got, err := (&Discoverer{Targets: []LocalTarget{{Kind: "x", Name: "X", Root: srv.URL}}}).Discover(context.Background(), "")
+	if err != nil || len(got.Servers) != 1 {
+		t.Fatalf("found: %+v, %v", got, err)
+	}
+	windows := map[string]int{}
+	for _, m := range got.Servers[0].Models {
+		windows[m.ID] = m.Window
+	}
+	return windows, got.Servers[0].Context
+}
+
+// LM Studio: a loaded model runs with the context it was loaded with, another one is told its limit up to LocalWindow.
+func TestDiscoverTakesTheWindowsOfAnLMStudio(t *testing.T) {
+	windows, running := windowsOf(t, map[string]string{
+		"GET /v1/models": `{"data":[{"id":"qwen3-8b"},{"id":"gemma-3-27b"},{"id":"tiny"}]}`,
+		"GET /api/v0/models": `{"object":"list","data":[
+			{"id":"qwen3-8b","state":"loaded","max_context_length":40960,"loaded_context_length":4096},
+			{"id":"gemma-3-27b","state":"not-loaded","max_context_length":131072},
+			{"id":"tiny","state":"not-loaded","max_context_length":2048}]}`,
+	})
+	if windows["qwen3-8b"] != 4096 || windows["gemma-3-27b"] != LocalWindow || windows["tiny"] != 2048 || running != 4096 {
+		t.Fatalf("windows %v, context %d", windows, running)
+	}
+}
+
+// llama.cpp: the context of a slot is every model's window and the running context.
+func TestDiscoverTakesTheWindowOfALlamaCpp(t *testing.T) {
+	windows, running := windowsOf(t, map[string]string{
+		"GET /v1/models": `{"object":"list","data":[{"id":"model.gguf","meta":{"n_ctx_train":131072}}]}`,
+		"GET /props":     `{"default_generation_settings":{"n_ctx":8192},"total_slots":1}`,
+	})
+	if windows["model.gguf"] != 8192 || running != 8192 {
+		t.Fatalf("windows %v, context %d", windows, running)
+	}
+}
+
+// A server that says nothing more keeps what /v1/models said (vLLM's max_model_len).
+func TestDiscoverKeepsTheWindowOfModels(t *testing.T) {
+	windows, running := windowsOf(t, map[string]string{
+		"GET /v1/models": `{"object":"list","data":[{"id":"Qwen/Qwen3-8B","max_model_len":32768}]}`,
+	})
+	if windows["Qwen/Qwen3-8B"] != 32768 || running != 0 {
+		t.Fatalf("windows %v, context %d", windows, running)
+	}
+}

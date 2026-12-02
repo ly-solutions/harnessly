@@ -2032,6 +2032,24 @@ a.k-btn {
   font-size: var(--k-text-xs);
   line-height: 1.5;
 }
+/* «Свой триггер по API» under the catalog of triggers. */
+.hub-ev__api {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  max-width: 44rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--k-border-default);
+}
+.hub-ev__api h3 {
+  margin: 0;
+  font-size: var(--k-text-m);
+}
+.hub-ev__api-made {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
 .hub-ev__subs {
   width: 100%;
   border-collapse: collapse;

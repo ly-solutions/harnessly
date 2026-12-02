@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/hub/ratelimit"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
 )
 
@@ -26,6 +27,10 @@ type Bus struct {
 	handlers map[string]Handler
 	wake     chan struct{}
 	sig      signals // the hub's own signals and this replica's followers (signals.go)
+	lim      *ratelimit.Limiter
+	emitted  Emitted // told of events sent by API (emit.go)
+	emitDef  EmitLimit
+	emitMax  EmitLimit
 }
 
 // DefaultRetention is how long an event stays in the journal by default.
@@ -39,7 +44,7 @@ func New(db *store.DB, log *slog.Logger, now func() time.Time) *Bus {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Bus{db: db, log: log, now: now, handlers: map[string]Handler{}, wake: make(chan struct{}, 1)}
+	return &Bus{db: db, log: log, now: now, handlers: map[string]Handler{}, wake: make(chan struct{}, 1), lim: ratelimit.New().WithClock(now)}
 }
 
 const eventCols = `seq, id, owner_id, org_id, type, source, connection, ext, fingerprint, at, received_at, actor, url, thread, ref, mine, facts, via, machine_id, space_id, visibility`
@@ -50,78 +55,233 @@ const eventSelect = `seq, id, owner_id, org_id, type, source, connection, ext, f
 
 // Append writes an event to the journal and gives it back as written. An event whose fingerprint the owner already has
 // is not written again: the one in the journal is given back with dup true, with the new way added to its via. The
-// subscriptions see an appended event at their next pass; a duplicate is not delivered again.
+// subscriptions see an appended event at their next pass; a duplicate is not delivered again. An event of a trigger
+// switched off is ErrOff (counted in the catalog, not journaled); a malformed one wraps ErrInvalid.
 func (b *Bus) Append(ctx context.Context, e Event) (Event, bool, error) {
-	now := b.now()
-	e, err := e.normalize(now)
+	out, err := b.AppendBatch(ctx, []Event{e})
 	if err != nil {
 		return e, false, err
 	}
-	facts, _ := json.Marshal(e.Facts)
-	dup := false
-	err = b.db.TxRetry(ctx, func(s store.Store) error {
-		q := s.Q()
-		dup = false
-		// The counter first: its row lock orders the writers, so seq follows the order of the commits, and two writers
-		// of the same fingerprint see each other.
-		res, err := q.Exec(ctx, `UPDATE bus_seq SET n = n + 1 WHERE id = 1`)
+	o := out[0]
+	switch o.State {
+	case StateInvalid:
+		return o.Event, false, o.Err
+	case StateOff:
+		return o.Event, false, ErrOff
+	}
+	return o.Event, o.State == StateDup, nil
+}
+
+// The outcome of one event of a batch.
+const (
+	StateOK      = "ok"      // journaled
+	StateDup     = "dup"     // the owner has it already: the one in the journal is given back
+	StateOff     = "off"     // its trigger is off: counted in the catalog, not journaled
+	StateInvalid = "invalid" // refused by the envelope's rules: Err says why
+)
+
+// Outcome is what became of one event of a batch.
+type Outcome struct {
+	Event Event
+	State string
+	Err   error
+}
+
+// AppendBatch writes events in one transaction (the commit of HRN-1822 takes the same path). The counter is
+// taken first and once, for the whole batch (UPDATE bus_seq SET n = n + len): its row lock orders the writers, so seq
+// follows the order of the commits, and the dedup runs under it. An event that is a duplicate, off or invalid leaves a
+// hole in seq, which the cursors do not mind. One bad event never fails the others: each gets its own outcome, in the
+// order given. The error is the database's only.
+func (b *Bus) AppendBatch(ctx context.Context, events []Event) ([]Outcome, error) {
+	now := b.now()
+	out := make([]Outcome, len(events))
+	valid := 0
+	for i, e := range events {
+		n, err := e.normalize(now)
 		if err != nil {
-			return err
+			out[i] = Outcome{Event: e, State: StateInvalid, Err: err}
+			continue
 		}
-		if n, _ := res.RowsAffected(); n == 0 {
-			// The first event of the journal: the counter's row is made here. Two first writers: the loser's
-			// statement waits for the winner's commit and then does nothing; its update below counts on.
-			if _, err := q.Exec(ctx, `INSERT INTO bus_seq (id, n) VALUES (1, 0) ON CONFLICT (id) DO NOTHING`); err != nil {
-				return err
-			}
-			if _, err := q.Exec(ctx, `UPDATE bus_seq SET n = n + 1 WHERE id = 1`); err != nil {
-				return err
-			}
-		}
-		var seq int64
-		var via string
-		switch err := q.QueryRow(ctx, `SELECT seq, via FROM bus_events WHERE owner_id = ? AND fingerprint = ?`, e.Owner, e.Fingerprint).Scan(&seq, &via); {
-		case err == nil:
-			dup = true
-			have := splitVia(via)
-			merged := slices.Compact(slices.Sorted(slices.Values(append(have, e.Via...))))
-			if !slices.Equal(merged, have) {
-				if _, err := q.Exec(ctx, `UPDATE bus_events SET via = ? WHERE seq = ?`, strings.Join(merged, ","), seq); err != nil {
-					return err
-				}
-			}
-			e.Seq = seq
-			return nil
-		case !errors.Is(err, sql.ErrNoRows):
-			return err
-		}
-		// The catalog counts the event and says what its owner wants done with it.
-		mode, err := touchTrigger(ctx, q, e, now)
-		if err != nil {
-			return err
-		}
-		if mode == ModeOff {
-			return ErrOff
-		}
-		if err := q.QueryRow(ctx, `SELECT n FROM bus_seq WHERE id = 1`).Scan(&e.Seq); err != nil {
-			return err
-		}
-		e.ID, e.Received = store.NewID(), now.UTC().Truncate(time.Millisecond)
-		_, err = q.Exec(ctx, `INSERT INTO bus_events (`+eventCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			e.Seq, e.ID, e.Owner, e.Org, e.Type, e.Source, e.Connection, e.Ext, e.Fingerprint, store.Ms(e.At), store.Ms(e.Received),
-			e.Actor, e.URL, e.Thread, e.Ref, boolInt(e.Mine), string(facts), strings.Join(e.Via, ","), e.Machine, e.Space, e.Visibility)
-		return err
+		out[i] = Outcome{Event: n}
+		valid++
+	}
+	if valid == 0 {
+		return out, nil
+	}
+	var res []Outcome
+	err := b.db.TxRetry(ctx, func(s store.Store) error {
+		res = slices.Clone(out)
+		return b.appendIn(ctx, s.Q(), res, valid, now)
 	})
 	if err != nil {
-		return e, false, err
+		return nil, err
 	}
-	if dup {
-		got, err := b.Get(ctx, e.Owner, e.Seq)
-		return got, true, err
+	grew := false
+	for i := range res {
+		switch res[i].State {
+		case StateDup:
+			got, err := b.Get(ctx, res[i].Event.Owner, res[i].Event.Seq)
+			if err != nil {
+				return nil, err
+			}
+			res[i].Event = got
+		case StateOK:
+			grew = true
+		}
 	}
-	b.Wake()
-	b.grown()
-	return e, false, nil
+	if grew {
+		b.Wake()
+		b.grown()
+	}
+	return res, nil
+}
+
+// appendIn is the one way a batch is written, inside a transaction the caller runs (AppendBatch, AppendTx): res holds
+// the normalized events (invalid ones marked), valid how many are not invalid. The counter first, once for the whole
+// batch; then the dedup under its lock, the catalog, the rows. res gets each event's outcome.
+func (b *Bus) appendIn(ctx context.Context, q store.Q, res []Outcome, valid int, now time.Time) error {
+	r, err := q.Exec(ctx, `UPDATE bus_seq SET n = n + ? WHERE id = 1`, valid)
+	if err != nil {
+		return err
+	}
+	if n, _ := r.RowsAffected(); n == 0 {
+		// The first events of the journal: the counter's row is made here. Two first writers: the loser's
+		// statement waits for the winner's commit and then does nothing; its update below counts on.
+		if _, err := q.Exec(ctx, `INSERT INTO bus_seq (id, n) VALUES (1, 0) ON CONFLICT (id) DO NOTHING`); err != nil {
+			return err
+		}
+		if _, err := q.Exec(ctx, `UPDATE bus_seq SET n = n + ? WHERE id = 1`, valid); err != nil {
+			return err
+		}
+	}
+	var next int64
+	if err := q.QueryRow(ctx, `SELECT n FROM bus_seq WHERE id = 1`).Scan(&next); err != nil {
+		return err
+	}
+	next -= int64(valid) - 1
+	// The owners' events already in the journal with these fingerprints: one read for the batch.
+	have, err := journaled(ctx, q, res)
+	if err != nil {
+		return err
+	}
+	batch := map[[2]string]int{}     // owner, fingerprint → the place in res of its event written by this batch
+	modes := map[triggerKey]string{} // the mode of each kind, from its first event of the batch
+	extra := map[triggerKey]int{}    // and how many more of the kind came, counted in one update after
+	var rows []int
+	for i := range res {
+		if res[i].State == StateInvalid {
+			continue
+		}
+		e := res[i].Event
+		fp := [2]string{e.Owner, e.Fingerprint}
+		if j, ok := batch[fp]; ok { // twice in one batch: the second is the first's duplicate
+			first := &res[j].Event
+			first.Via = slices.Compact(slices.Sorted(slices.Values(append(first.Via, e.Via...))))
+			res[i] = Outcome{Event: Event{Owner: e.Owner, Seq: first.Seq}, State: StateDup}
+			continue
+		}
+		if old, ok := have[fp]; ok {
+			merged := slices.Compact(slices.Sorted(slices.Values(append(slices.Clone(old.via), e.Via...))))
+			if !slices.Equal(merged, old.via) {
+				if _, err := q.Exec(ctx, `UPDATE bus_events SET via = ? WHERE seq = ?`, strings.Join(merged, ","), old.seq); err != nil {
+					return err
+				}
+				have[fp] = journaledRow{seq: old.seq, via: merged}
+			}
+			e.Seq = old.seq
+			res[i] = Outcome{Event: e, State: StateDup}
+			continue
+		}
+		// The catalog counts the event and says what its owner wants done with it.
+		key := triggerKey{e.Owner, e.Source, e.Connection, e.Type}
+		mode, seen := modes[key]
+		if seen {
+			extra[key]++
+		} else {
+			if mode, err = touchTrigger(ctx, q, e, now); err != nil {
+				return err
+			}
+			modes[key] = mode
+		}
+		if mode == ModeOff {
+			res[i] = Outcome{Event: e, State: StateOff}
+			continue
+		}
+		e.Seq, next = next, next+1
+		e.ID, e.Received = store.NewID(), now.UTC().Truncate(time.Millisecond)
+		res[i] = Outcome{Event: e, State: StateOK}
+		batch[fp] = i
+		rows = append(rows, i)
+	}
+	for key, n := range extra {
+		if _, err := q.Exec(ctx, `UPDATE bus_triggers SET seen = seen + ? WHERE owner_id = ? AND source = ? AND connection = ? AND type = ?`,
+			n, key.owner, key.source, key.connection, key.typ); err != nil {
+			return err
+		}
+	}
+	// The new events, a hundred rows a statement.
+	for len(rows) > 0 {
+		chunk := rows[:min(len(rows), 100)]
+		rows = rows[len(chunk):]
+		args := make([]any, 0, len(chunk)*21)
+		for _, i := range chunk {
+			e := res[i].Event
+			facts, _ := json.Marshal(e.Facts)
+			args = append(args, e.Seq, e.ID, e.Owner, e.Org, e.Type, e.Source, e.Connection, e.Ext, e.Fingerprint, store.Ms(e.At), store.Ms(e.Received),
+				e.Actor, e.URL, e.Thread, e.Ref, boolInt(e.Mine), string(facts), strings.Join(e.Via, ","), e.Machine, e.Space, e.Visibility)
+		}
+		row := "(" + strings.TrimSuffix(strings.Repeat("?, ", 21), ", ") + ")"
+		if _, err := q.Exec(ctx, `INSERT INTO bus_events (`+eventCols+`) VALUES `+strings.TrimSuffix(strings.Repeat(row+", ", len(chunk)), ", "), args...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+type triggerKey struct{ owner, source, connection, typ string }
+
+type journaledRow struct {
+	seq int64
+	via []string
+}
+
+// journaled reads the events already in the journal with the fingerprints of a batch, by owner and fingerprint.
+func journaled(ctx context.Context, q store.Q, res []Outcome) (map[[2]string]journaledRow, error) {
+	byOwner := map[string][]string{}
+	for _, o := range res {
+		if o.State != StateInvalid {
+			byOwner[o.Event.Owner] = append(byOwner[o.Event.Owner], o.Event.Fingerprint)
+		}
+	}
+	out := map[[2]string]journaledRow{}
+	for owner, fps := range byOwner {
+		for len(fps) > 0 {
+			chunk := fps[:min(len(fps), 200)]
+			fps = fps[len(chunk):]
+			args := []any{owner}
+			for _, f := range chunk {
+				args = append(args, f)
+			}
+			rows, err := q.Query(ctx, `SELECT fingerprint, seq, via FROM bus_events WHERE owner_id = ? AND fingerprint IN (`+
+				strings.TrimSuffix(strings.Repeat("?, ", len(chunk)), ", ")+`)`, args...)
+			if err != nil {
+				return nil, err
+			}
+			for rows.Next() {
+				var fp, via string
+				var seq int64
+				if err := rows.Scan(&fp, &seq, &via); err != nil {
+					rows.Close()
+					return nil, err
+				}
+				out[[2]string{owner, fp}] = journaledRow{seq: seq, via: splitVia(via)}
+			}
+			if err := rows.Close(); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return out, nil
 }
 
 // Wake tells the dispatcher of this replica that the journal grew. The leader of another replica sees it at its next

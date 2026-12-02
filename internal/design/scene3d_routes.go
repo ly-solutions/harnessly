@@ -296,6 +296,8 @@ func (a *API) CLIScene3DAdd(r *http.Request) Answer {
 	if err != nil {
 		return a.deckFail(r, err, "make the 3D scene")
 	}
+	// The viewer's model starts building now, not when the person first opens the scene.
+	_, _ = a.L.Scene3DModelOf(p.ID)
 	return JSON(r, http.StatusOK, struct {
 		ID      string `json:"id"`
 		Title   string `json:"title"`

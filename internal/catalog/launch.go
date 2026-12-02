@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -64,9 +65,38 @@ var effortOrder = []string{"none", "minimal", "low", "medium", "high", "xhigh", 
 // claudeEfforts: the levels Claude Code's --effort accepts.
 var claudeEfforts = []string{"low", "medium", "high", "xhigh", "max", "ultracode"}
 
-var modelID = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}(\[1m\])?$`)
+var (
+	modelID       = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}(\[1m\])?$`)
+	openAIVersion = regexp.MustCompile(`^gpt-([0-9]+)(?:\.([0-9]+))?(?:-|$)`)
+)
 
 func isKnownEffort(v string) bool { return slices.Contains(effortOrder, v) }
+
+// olderOpenAIModels says whether every GPT generation in models predates the newest built-in one. Codex's cache belongs
+// to the installed CLI, so an old CLI can refresh that cache today and still hide every current model. The runtime ships
+// a fallback from a current Codex release; it must win over such a cache. A future cache wins automatically.
+func olderOpenAIModels(models, builtins []Model) bool {
+	newest := func(in []Model) (major, minor int, ok bool) {
+		for _, model := range in {
+			parts := openAIVersion.FindStringSubmatch(model.ID)
+			if len(parts) == 0 {
+				continue
+			}
+			ma, _ := strconv.Atoi(parts[1])
+			mi := 0
+			if parts[2] != "" {
+				mi, _ = strconv.Atoi(parts[2])
+			}
+			if !ok || ma > major || ma == major && mi > minor {
+				major, minor, ok = ma, mi, true
+			}
+		}
+		return
+	}
+	cacheMajor, cacheMinor, cacheOK := newest(models)
+	builtinMajor, builtinMinor, builtinOK := newest(builtins)
+	return cacheOK && builtinOK && (cacheMajor < builtinMajor || cacheMajor == builtinMajor && cacheMinor < builtinMinor)
+}
 
 // claudeModels: the aliases Claude Code takes; Haiku takes --effort silently and ignores it.
 func claudeModels() []Model {
@@ -305,10 +335,16 @@ func (c LaunchConfig) Launch(provider string) LaunchOptions {
 		if cfgState == fileBroken {
 			warnings = append(warnings, locale.Pick("~/.codex/config.toml cannot be read: the value of \"Auto\" is unknown", "~/.codex/config.toml не читается — значение «Авто» неизвестно"))
 		}
+		builtins := codexBuiltinModels()
 		out = LaunchOptions{Provider: "codex", Source: "models-cache", FetchedAt: models.fetchedAt, Models: models.models, CliDefault: def}
 		if len(out.Models) == 0 {
 			// No usable cache: the built-in list, so the machine's Codex is not left without a model to pick.
-			out.Source, out.FetchedAt, out.Models = "static", nil, codexBuiltinModels()
+			out.Source, out.FetchedAt, out.Models = "static", nil, builtins
+		} else if olderOpenAIModels(out.Models, builtins) {
+			// A freshly written cache may still be obsolete when the installed Codex itself is old. Do not let it hide the
+			// current release's models; unlike a date cutoff this also accepts a newer, future cache automatically.
+			warnings = append(warnings, locale.Pick("The installed Codex offers older models than this Harnessly release: the current built-in list is shown", "Установленный Codex предлагает модели старее этого выпуска Harnessly — показан актуальный встроенный список"))
+			out.Source, out.FetchedAt, out.Models = "static", nil, builtins
 		}
 	}
 	if provider == "antigravity" {

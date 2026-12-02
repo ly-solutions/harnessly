@@ -1344,8 +1344,7 @@ export interface LegacyTab {
 /** The tab of the right pane a chip or a link opens in (GET /api/v2/conversations/{id}/open): a tracker task, a
  *  GitLab merge request or commit, a published document or board, any other site in the browser. */
 export const OPEN_TABS = ['task', 'gitlab', 'artifacts', 'browser', 'design', 'link'] as const;
-/** Why a `link` answer opens nothing: the connection's sign-in was refused (`connect`), or the provider cannot be
- *  shown inside a page (`embed`). The target is then the original address. */
+/** A `link` answer names the original address: sign-in needed, cannot be framed, or an exact account must be chosen. */
 export const OPEN_REASONS = ['connect', 'embed', 'account'] as const;
 export type OpenReason = (typeof OPEN_REASONS)[number];
 export type OpenTab = (typeof OPEN_TABS)[number];

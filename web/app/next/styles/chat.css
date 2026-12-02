@@ -341,6 +341,15 @@
   gap: var(--hx-space-3);
   min-width: 0;
 }
+/* The answer of a turn watched while it worked comes in softly where the live line was. Opacity only: the feed holds
+   the reader's place by the answer's text (feed-anchor.ts), and a moving answer would move the feed with it. */
+.hx-answer[data-arrive='true'] {
+  animation: hx-fade-in 420ms var(--hx-ease-out) backwards;
+}
+/* A step that comes while the turn works rises into place; the live line under it glides down (now.tsx). */
+.hx-work[data-live='true'] .hx-tool {
+  animation: hx-msg-in 320ms var(--hx-ease-out) backwards;
+}
 .hx-msg[data-kind='user'] {
   align-items: flex-end;
 }
@@ -1112,6 +1121,19 @@
   font-family: var(--hx-font-mono);
   font-size: 12px;
   color: var(--hx-fg-3);
+}
+/* The reply being written (up to 160 characters, typist/screen.go): whole, on up to three lines. */
+.hx-now__reply {
+  display: -webkit-box;
+  margin: -4px 0 0 22px;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  font-size: var(--hx-text-sm);
+  line-height: 20px;
+  color: var(--hx-fg-2);
+  overflow-wrap: anywhere;
 }
 .hx-now__status {
   display: flex;
@@ -2288,6 +2310,8 @@ html[data-theme='dark'] .hx-ref[data-type='link'] {
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .hx-answer[data-arrive='true'],
+  .hx-work[data-live='true'] .hx-tool,
   .hx-msg-user .hx-bubble,
   .hx-turnwrap[data-enter='true'],
   .hx-turnwrap[data-flight='true'] > .hx-msg[data-kind='turn'] {

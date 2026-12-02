@@ -16,6 +16,10 @@ import { plural, t } from '@/next/i18n';
 const SHOWN_MODELS = 4;
 /** Under this many tokens of context an agent has no room for its own instructions: the card warns. */
 const MIN_CONTEXT = 16 << 10;
+/** How each kind of server is given a bigger context: the line under the warning. */
+const CONTEXT_HOW = new Set(['ollama', 'lmstudio', 'llamacpp']);
+const contextHow = (kind: string): string =>
+  CONTEXT_HOW.has(kind) ? ` ${t(`next.localModel.contextHow.${kind}`)}` : '';
 
 export type TLocalState = { k: 'busy' } | { k: 'failed'; text: string } | { k: 'ready'; found: ILocalFound };
 
@@ -72,6 +76,7 @@ const ServerRow = ({
         {server.context > 0 && server.context < MIN_CONTEXT && (
           <div className="hx-local__warn" role="note">
             {t('next.localModel.smallContext', { n: server.context })}
+            {contextHow(server.kind)}
           </div>
         )}
         {error && <FormError>{error}</FormError>}

@@ -150,6 +150,7 @@ export interface ProfileLimits extends ProviderLimits {
 export interface MachineLimits {
   claude: ProviderLimits | null;
   codex: ProviderLimits | null;
+  antigravity?: ProviderLimits | null;
   /** By the machine's key: the profile, with «/account» when it has several. */
   profiles: Record<string, ProfileLimits>;
   claudeSpend: ClaudeSpend | null;
@@ -278,8 +279,7 @@ const accountLimitsOf = (limits: MachineLimits, profile: string): ProfileLimits 
 
 /** What the owner of a chat's quota has left on the machine; null when the machine does not say. */
 export const limitsOfOwner = (limits: MachineLimits, owner: LimitsOwner): ProviderLimits | null => {
-  if (owner.provider === 'antigravity') return null;
-  if (owner.profile === null) return limits[owner.provider];
+  if (owner.profile === null) return limits[owner.provider] ?? null;
   if (owner.profile.startsWith(ACCOUNT_PROFILE)) return accountLimitsOf(limits, owner.profile);
   return profileLimitsOf(limits, owner.profile);
 };
@@ -323,6 +323,7 @@ export const readLimitsOf = (doc: unknown): MachineLimits | null => {
   return {
     claude: readProvider(limits.claude),
     codex: readProvider(limits.codex),
+    antigravity: readProvider(limits.antigravity),
     profiles: readProfiles(limits.profiles),
     claudeSpend: readSpend(limits.claudeSpend),
   };

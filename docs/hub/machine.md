@@ -257,6 +257,7 @@ runtime_session = true   # the hub opening this machine's page for a person, and
 setup = true             # the environment list setting the machine up: logins, clones, scripts (env.run)
 peers = true             # messages from and to agents of other machines of the hub (peers.md)
 deny_routes = []         # route prefixes of the runtime to refuse, e.g. ["/api/terminal", "/api/fs/write"]
+oauth_hosts = []         # hosts ("host" for 443, or "host:port") the hub's OAuth requests may reach through this machine
 ```
 
 A refused operation answers `policy_denied`, and the hub shows «запрещено настройками машины». The agent puts the policy
@@ -265,6 +266,10 @@ in `hello` and sends it again when it changes, so the hub's page shows what the 
 The runtime is reached through a filter inside the agent, not directly. With `terminal = false` the filter also refuses
 every route that opens a shell: `/api/terminal`, `/api/v2/terminal`, `/api/v2/conversations/<id>/terminals`, `/console/…`.
 `deny_routes` entries match a path prefix as the runtime sees it (without the machine's base path).
+
+`oauth_hosts` are the identity providers the hub may ask this machine to post OAuth forms to (route `via_machine`,
+docs/hub/sources.md «OAuth в хабе»), private addresses included; the hosts of connections made on this machine and of
+the catalog are allowed without it. Nothing else can make the machine post anywhere for the hub.
 
 Switching the terminal off is more than closing those sockets, because the runtime has many routes that end in a shell
 or in a command. While `terminal = false` the filter works from a list of the routes that may change anything, and

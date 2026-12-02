@@ -28,6 +28,8 @@ type OrgView struct {
 	AppsConsent string `json:"appsConsent"`
 	// MemberMachines: a member connects a machine of their own.
 	MemberMachines bool `json:"memberMachines"`
+	// DesignPolicy is the organization's own rule for design projects; an empty field takes the installation's.
+	DesignPolicy store.DesignPolicy `json:"designPolicy"`
 	// Links are the integrations for the chat's links; every field is empty when not named.
 	Links hubproto.LinkSettings `json:"links"`
 }
@@ -83,7 +85,7 @@ type View struct {
 }
 
 func orgView(o store.Org) OrgView {
-	return OrgView{ID: o.ID, Slug: o.Slug, Name: o.Name, Timezone: o.Timezone, Currency: o.Currency, CreatedAt: httpx.Time(o.CreatedAt), AppsConsent: o.AppsConsent, MemberMachines: !o.NoMemberMachines, Links: o.Links}
+	return OrgView{ID: o.ID, Slug: o.Slug, Name: o.Name, Timezone: o.Timezone, Currency: o.Currency, CreatedAt: httpx.Time(o.CreatedAt), AppsConsent: o.AppsConsent, MemberMachines: !o.NoMemberMachines, DesignPolicy: o.DesignPolicy, Links: o.Links}
 }
 
 func grantView(g store.RoleGrant) GrantView {

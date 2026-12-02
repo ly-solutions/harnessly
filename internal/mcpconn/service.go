@@ -152,8 +152,21 @@ func (s *Service) List() ([]Server, error) {
 	return f.Servers, nil
 }
 
-// Get is one server by id.
-func (s *Service) Get(id string) (Server, error) {
+// Get is one server by id, including older aliases for compatibility.
+func (s *Service) Get(id string) (Server, error) { return s.get(id, true) }
+
+// GetExact never redirects a previously selected identity to a merged record.
+func (s *Service) GetExact(id string) (Server, error) { return s.get(id, false) }
+
+func (s *Service) activeExact(id string) (Server, error) {
+	srv, err := s.GetExact(id)
+	if err == nil && (!srv.Enabled || srv.State == StateSignIn || srv.State == StateDenied) {
+		err = ErrSignInRequired
+	}
+	return srv, err
+}
+
+func (s *Service) get(id string, aliases bool) (Server, error) {
 	list, err := s.List()
 	if err != nil {
 		return Server{}, err
@@ -161,6 +174,14 @@ func (s *Service) Get(id string) (Server, error) {
 	for _, srv := range list {
 		if srv.ID == id {
 			return srv, nil
+		}
+	}
+	// An id of a duplicate merged into another server.
+	if aliases {
+		for _, srv := range list {
+			if slices.Contains(srv.Aliases, id) {
+				return srv, nil
+			}
 		}
 	}
 	return Server{}, fmt.Errorf("%w: server %s", ErrNotFound, id)
@@ -199,6 +220,8 @@ type AddInput struct {
 	Header    *HeaderInput `json:"header,omitempty"`
 	// Env is the keys of a local server, by variable name.
 	Env map[string]string `json:"env,omitempty"`
+	// AnotherAccountOf names the exact existing remote connection whose endpoint to sign in to again.
+	AnotherAccountOf string `json:"anotherAccountOf,omitempty"`
 	// Owner makes the server one app's own sign-in (Server.Owner); the runtime sets it, a request body cannot.
 	Owner string `json:"-"`
 }
@@ -250,8 +273,26 @@ func (s *Service) ByOwner(owner string) (Server, bool) {
 
 // Add probes a server and keeps it. A server without auth (or with the header given) is checked at once; an OAuth one
 // is kept in state "signin" and AuthStart says so. A typed header that the server refuses is ErrDenied and nothing is
-// kept. Adding a URL that is already connected answers that server.
+// kept. Adding a URL that has one connection answers that server; adding an account is a separate, explicit action.
 func (s *Service) Add(ctx context.Context, in AddInput) (Server, *AuthStart, error) {
+	var parent Server
+	if in.AnotherAccountOf != "" {
+		if in.Owner != "" || in.URL != "" || in.CatalogID != "" || in.Transport != "" || len(in.Env) != 0 || strings.TrimSpace(in.Name) == "" {
+			return Server{}, nil, ErrBadRequest
+		}
+		var err error
+		parent, err = s.GetExact(in.AnotherAccountOf)
+		if err != nil {
+			return Server{}, nil, err
+		}
+		if parent.Owner != "" || !parent.Enabled || parent.Auth != AuthHeader && parent.Auth != AuthOAuth || parent.Transport != HTTP && parent.Transport != SSE {
+			return Server{}, nil, ErrBadRequest
+		}
+		in.URL, in.Transport, in.CatalogID = parent.URL, parent.Transport, parent.CatalogID
+		if parent.Custom != nil {
+			in.CatalogID = ""
+		}
+	}
 	entry, fromCatalog := catalogEntry(in.CatalogID)
 	if in.CatalogID != "" && !fromCatalog {
 		return Server{}, nil, fmt.Errorf("%w: unknown catalog entry", ErrBadRequest)
@@ -272,16 +313,21 @@ func (s *Service) Add(ctx context.Context, in AddInput) (Server, *AuthStart, err
 	if err != nil {
 		return Server{}, nil, err
 	}
-	if list, err := s.List(); err == nil {
-		for _, srv := range list {
-			if srv.URL == canon && srv.Owner == in.Owner {
-				return srv, authStart(srv), nil
-			}
+	if parent.ID == "" {
+		list, err := s.List()
+		if err != nil {
+			return Server{}, nil, err
+		}
+		if srv, err := accountAt(list, canon, in.Owner); err != nil || srv.ID != "" {
+			return srv, authStart(srv), err
 		}
 	}
 	p, err := s.probe(ctx, in.URL, in.Transport)
 	if err != nil {
 		return Server{}, nil, err
+	}
+	if parent.ID != "" && p.Auth == AuthNone && (in.Header == nil || strings.TrimSpace(in.Header.Value) == "") {
+		return Server{}, nil, ErrBadRequest // There would be no separate sign-in.
 	}
 	name := strings.TrimSpace(in.Name)
 	if name == "" && fromCatalog {
@@ -299,6 +345,7 @@ func (s *Service) Add(ctx context.Context, in AddInput) (Server, *AuthStart, err
 		HeaderName:       p.HeaderName,
 		OAuthUnavailable: p.OAuthUnavailable,
 		CatalogID:        in.CatalogID,
+		SeparateAccount:  parent.ID != "",
 		Owner:            in.Owner,
 		Enabled:          in.Owner == "",
 		State:            StateSignIn,
@@ -312,6 +359,7 @@ func (s *Service) Add(ctx context.Context, in AddInput) (Server, *AuthStart, err
 		s.ownIdentity(&srv)
 	}
 
+	var credential string
 	if in.Header != nil && strings.TrimSpace(in.Header.Value) != "" {
 		hname, value, err := headerOf(in.Header.Name, in.Header.Value)
 		if err != nil {
@@ -322,10 +370,11 @@ func (s *Service) Add(ctx context.Context, in AddInput) (Server, *AuthStart, err
 		if errors.Is(err, ErrDenied) {
 			return Server{}, nil, err
 		}
-		s.applyCheck(&srv, tools, err)
-		if err := s.writeCred(srv.ID, cred{Header: value}); err != nil {
-			return Server{}, nil, err
+		if parent.ID != "" && err != nil {
+			return Server{}, nil, err // A second account with a supplied key must actually pass its check.
 		}
+		s.applyCheck(&srv, tools, err)
+		credential = value
 	} else if srv.Auth == AuthNone {
 		tools, err := s.inspect(ctx, srv, nil)
 		s.applyCheck(&srv, tools, err)
@@ -337,15 +386,47 @@ func (s *Service) Add(ctx context.Context, in AddInput) (Server, *AuthStart, err
 	if err != nil {
 		return Server{}, nil, err
 	}
+	if parent.ID == "" {
+		if existing, err := accountAt(f.Servers, canon, in.Owner); err != nil || existing.ID != "" {
+			return existing, authStart(existing), err
+		}
+	} else if !slices.ContainsFunc(f.Servers, func(current Server) bool {
+		return current.ID == parent.ID && current.URL == parent.URL && current.Owner == parent.Owner && current.Enabled &&
+			current.Transport == parent.Transport && current.Auth == parent.Auth && current.CatalogID == parent.CatalogID
+	}) {
+		return Server{}, nil, ErrNotFound
+	}
 	if srv.Custom != nil {
 		srv.CatalogID = uniqueCustomID(srv.CatalogID, f.Servers, srv.ID)
 	}
 	srv.Slug = uniqueSlug(slugBase(srv), f.Servers, srv.ID)
+	if credential != "" {
+		if err := s.writeCred(srv.ID, cred{Header: credential}); err != nil {
+			return Server{}, nil, err
+		}
+	}
 	f.Servers = append(f.Servers, srv)
 	if err := s.writeAll(f); err != nil {
+		if credential != "" {
+			_ = s.secrets.Remove(secretName(srv.ID))
+		}
 		return Server{}, nil, err
 	}
 	return srv, authStart(srv), nil
+}
+
+func accountAt(servers []Server, url, owner string) (Server, error) {
+	var found Server
+	for _, srv := range servers {
+		if srv.URL != url || srv.Owner != owner {
+			continue
+		}
+		if found.ID != "" {
+			return Server{}, ErrAccountRequired
+		}
+		found = srv
+	}
+	return found, nil
 }
 
 // StartSignIn starts the OAuth sign-in of a server: it rediscovers the server's authorization server, registers the
@@ -438,6 +519,7 @@ func (s *Service) FinishSignIn(ctx context.Context, state, code, errParam string
 	}
 	tools, cerr := s.inspect(ctx, srv, http.Header{"Authorization": {"Bearer " + o.AccessToken}})
 	return s.update(srv.ID, func(x *Server) error {
+		x.Scopes = strings.Fields(o.Scope)
 		s.applyCheck(x, tools, cerr)
 		return nil
 	})
@@ -465,7 +547,7 @@ func (s *Service) SetHeader(ctx context.Context, id, name, value string) (Server
 	}
 	s.dropFlows(id)
 	return s.update(id, func(x *Server) error {
-		x.Auth, x.HeaderName = AuthHeader, hname
+		x.Auth, x.HeaderName, x.Scopes = AuthHeader, hname, nil
 		s.applyCheck(x, tools, cerr)
 		return nil
 	})

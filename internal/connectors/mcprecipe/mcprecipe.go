@@ -15,6 +15,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -42,6 +43,61 @@ type MCP interface {
 
 // Service is the runtime's MCP connections, set at start; nil: the connector cannot run.
 var Service MCP
+
+type scopedMCP struct{ service MCP }
+
+// WithMCP restricts a managed recipe to its binding. Even an unavailable binding must not fall back to local accounts.
+func WithMCP(ctx context.Context, svc MCP) context.Context {
+	return context.WithValue(ctx, scopedMCPKey{}, scopedMCP{service: svc})
+}
+
+type scopedMCPKey struct{}
+
+func serviceFor(ctx context.Context) MCP {
+	if scoped, ok := ctx.Value(scopedMCPKey{}).(scopedMCP); ok {
+		return scoped.service
+	}
+	return Service
+}
+
+// scopedRecipeAccount recognizes only the explicit account form. Legacy recipes keep their old lookup.
+func scopedRecipeAccount(ctx context.Context, ref string) (context.Context, string, error) {
+	id, exact := strings.CutPrefix(ref, mcpconn.RecipeAccountPrefix)
+	if !exact {
+		return ctx, ref, nil
+	}
+	svc, ok := serviceFor(ctx).(*mcpconn.Service)
+	if !ok || svc == nil || id == "" {
+		return ctx, "", connectors.Sayf("The recipe's account is not available on this machine")
+	}
+	account := localRecipeAccount{ms: svc, id: id}
+	return WithMCP(ctx, account), id, nil
+}
+
+type localRecipeAccount struct {
+	ms *mcpconn.Service
+	id string
+}
+
+func (a localRecipeAccount) List() ([]mcpconn.Server, error) {
+	srv, err := a.ms.GetExact(a.id)
+	if err != nil || srv.Owner != "" || !srv.Enabled || srv.State == mcpconn.StateSignIn || srv.State == mcpconn.StateDenied {
+		return nil, connectors.Sayf("The recipe's account is off, missing, or needs sign-in")
+	}
+	return []mcpconn.Server{srv}, nil
+}
+
+func (a localRecipeAccount) ToolSpecs(ctx context.Context, _ string) ([]mcpconn.ToolSpec, error) {
+	return a.ms.ToolSpecsExact(ctx, a.id)
+}
+
+func (a localRecipeAccount) CallTool(ctx context.Context, _, tool string, args json.RawMessage) (json.RawMessage, error) {
+	return a.ms.CallToolExact(ctx, a.id, tool, args)
+}
+
+func (a localRecipeAccount) CallAPI(ctx context.Context, _ string, in mcpconn.APIRequest) (mcpconn.APIAnswer, error) {
+	return a.ms.CallAPIExact(ctx, a.id, in)
+}
 
 // Recipe is the poll of one kind of thing of an MCP server.
 type Recipe struct {
@@ -79,6 +135,11 @@ type Recipe struct {
 	Next *Next `json:"next,omitempty"`
 	// PageCursor is an opaque checkpoint on a complete response, even one with an empty item list.
 	PageCursor string `json:"pageCursor,omitempty"`
+	// Ack makes the recipe a source of the class ack: its call acknowledges what the call before returned
+	// ({"ack": "{{cursor:number}}"} for hse-mcp's hse_changes), so the next poll waits until the hub (or every
+	// destination on this machine) took the last batch. Without the ack the service gives the same things again and
+	// their fingerprints drop them.
+	Ack bool `json:"ack,omitempty"`
 	// Path and Query make the source an API connection's GET instead of a tool: "{{cursor}}" in them is the cursor.
 	Path  string            `json:"path,omitempty"`
 	Query map[string]string `json:"query,omitempty"`
@@ -107,6 +168,8 @@ func (r Recipe) check() error {
 		return connectors.Sayf("The recipe names no tool (or path of an API)")
 	case r.Tool != "" && r.Path != "":
 		return connectors.Sayf("The recipe names a tool and a path: one source")
+	case r.Ack && r.Cursor == "":
+		return connectors.Sayf("The recipe's ack needs a cursor: the field of the thing whose greatest value is acknowledged")
 	case r.Path != "" && r.Via != nil:
 		return connectors.Sayf("The recipe's via is for a tool, not a path")
 	case len(r.Facts) > 8:
@@ -182,16 +245,17 @@ func recipeOf(in connectors.Instance) (Recipe, error) {
 }
 
 // server finds the MCP connection by its id or slug.
-func server(ref string) (mcpconn.Server, error) {
-	if Service == nil {
+func server(ctx context.Context, ref string) (mcpconn.Server, error) {
+	svc := serviceFor(ctx)
+	if svc == nil {
 		return mcpconn.Server{}, connectors.Sayf("MCP connections are not available on this machine")
 	}
-	list, err := Service.List()
+	list, err := svc.List()
 	if err != nil {
 		return mcpconn.Server{}, err
 	}
 	for _, s := range list {
-		if s.ID == ref || s.Slug == ref {
+		if s.Is(ref) {
 			return s, nil
 		}
 	}
@@ -217,9 +281,23 @@ func (conn) Discover(_ context.Context, _ connectors.Instance, field string) ([]
 // guard refuses a tool that may change something: destructive always, not marked read-only unless allowed. A tool
 // behind a gateway is judged by what the gateway's list says of it, not by the call tool (which may do anything).
 func guard(ctx context.Context, in connectors.Instance, srv mcpconn.Server, tool string, via *mcpconn.Gateway) error {
+	svc := serviceFor(ctx)
+	tool0 := tool
 	var specs []mcpconn.ToolSpec
 	if via != nil {
-		raw, err := Service.CallTool(ctx, srv.ID, via.List, json.RawMessage("{}"))
+		// A gateway that learns schemas by name answers for this one tool (Twenty: learn_tools), not its whole list.
+		tool, args := via.List, json.RawMessage("{}")
+		if len(via.ListArgs) > 0 {
+			args = via.ListArgs
+		}
+		if via.Learn != "" {
+			tool = via.Learn
+			args, _ = json.Marshal(map[string]any{"toolNames": []string{tool0}})
+		}
+		raw, err := svc.CallTool(ctx, srv.ID, tool, args)
+		if errors.Is(err, mcpconn.ErrAccountChanged) {
+			return err
+		}
 		if err != nil {
 			return connectors.Sayf("%s did not list the tools behind it", srv.Name)
 		}
@@ -230,7 +308,7 @@ func guard(ctx context.Context, in connectors.Instance, srv mcpconn.Server, tool
 		}
 	} else {
 		var err error
-		if specs, err = Service.ToolSpecs(ctx, srv.ID); err != nil {
+		if specs, err = svc.ToolSpecs(ctx, srv.ID); err != nil {
 			return err
 		}
 	}
@@ -248,8 +326,14 @@ func guard(ctx context.Context, in connectors.Instance, srv mcpconn.Server, tool
 	return nil
 }
 
-// answer is the tool's result as data: its structuredContent, else its first text read as JSON.
-func answer(raw json.RawMessage) (any, error) {
+// answer is the tool's result as data: its structuredContent, else every text block that is JSON, merged (HRN-1840:
+// a server that splits its answer into several blocks, or puts a sentence before the JSON, loses nothing). Blocks of
+// prose are skipped; an answer with no JSON at all is an error.
+func answer(raw json.RawMessage) (any, error) { return answerOf(raw, false) }
+
+// answerOf is answer; text: an answer with no JSON (CSV, Markdown) is given as its text (every block, joined), for a
+// recipe's script to read.
+func answerOf(raw json.RawMessage, text bool) (any, error) {
 	var res struct {
 		IsError    bool            `json:"isError"`
 		Structured json.RawMessage `json:"structuredContent"`
@@ -270,15 +354,84 @@ func answer(raw json.RawMessage) (any, error) {
 			return v, nil
 		}
 	}
+	var texts, parts []any
 	for _, c := range res.Content {
-		if c.Type == "text" {
-			if err := json.Unmarshal([]byte(c.Text), &v); err == nil {
-				return v, nil
-			}
-			return nil, connectors.Sayf("The tool's text is not JSON: a recipe reads JSON only")
+		if c.Type != "text" {
+			continue
+		}
+		texts = append(texts, c.Text)
+		var x any
+		if err := json.Unmarshal([]byte(c.Text), &x); err == nil {
+			parts = append(parts, x)
 		}
 	}
-	return nil, connectors.Sayf("The tool's answer is empty")
+	if len(parts) == 0 && len(texts) > 1 {
+		// One JSON split across blocks.
+		var all strings.Builder
+		for _, t := range texts {
+			all.WriteString(t.(string))
+		}
+		if err := json.Unmarshal([]byte(all.String()), &v); err == nil {
+			return v, nil
+		}
+	}
+	switch len(parts) {
+	case 0:
+		if len(texts) == 0 {
+			return nil, connectors.Sayf("The tool's answer is empty")
+		}
+		if text {
+			joined := make([]string, 0, len(texts))
+			for _, t := range texts {
+				joined = append(joined, t.(string))
+			}
+			return strings.Join(joined, "\n"), nil
+		}
+		return nil, connectors.Sayf("The tool's text is not JSON: a recipe reads JSON only (or a script reads the text)")
+	case 1:
+		return parts[0], nil
+	}
+	return mergeParts(parts), nil
+}
+
+// mergeParts makes one answer of several JSON blocks: lists are joined, objects merged key by key (their lists
+// joined, a later block's other values winning, as the last page's «next» should), anything else listed as it is.
+func mergeParts(parts []any) any {
+	allLists, allObjects := true, true
+	for _, p := range parts {
+		_, l := p.([]any)
+		_, o := p.(map[string]any)
+		allLists, allObjects = allLists && l, allObjects && o
+	}
+	switch {
+	case allLists:
+		var out []any
+		for _, p := range parts {
+			out = append(out, p.([]any)...)
+		}
+		return out
+	case allObjects:
+		out := map[string]any{}
+		for _, p := range parts {
+			for k, x := range p.(map[string]any) {
+				if a, ok := out[k].([]any); ok {
+					if b, ok := x.([]any); ok {
+						out[k] = append(a, b...)
+						continue
+					}
+				}
+				if m, ok := out[k].(map[string]any); ok {
+					if n, ok := x.(map[string]any); ok {
+						out[k] = mergeParts([]any{m, n})
+						continue
+					}
+				}
+				out[k] = x
+			}
+		}
+		return out
+	}
+	return parts
 }
 
 // pick follows a dotted path ("data.items", "items.0.id"); "" is the value itself.
@@ -301,6 +454,15 @@ func pick(v any, path string) any {
 		}
 	}
 	return v
+}
+
+// field is a field of a thing as text; a field the recipe does not name is empty, never the whole thing (whose title
+// and every field would then leave the machine as the event's actor or thread).
+func field(v any, path string) string {
+	if path == "" {
+		return ""
+	}
+	return str(pick(v, path))
 }
 
 func str(v any) string {
@@ -354,6 +516,8 @@ func withCursor(args map[string]any, cursor string) map[string]any {
 				out[k] = n
 			}
 		case s == "{{cursor}}" && cursor == "":
+		case cursorFallback.MatchString(s):
+			out[k] = strings.ReplaceAll(withFallback(s, cursor), "{{cursor}}", cursor)
 		default:
 			out[k] = strings.ReplaceAll(s, "{{cursor}}", cursor)
 		}
@@ -396,6 +560,12 @@ func (r Recipe) passes(v any) bool {
 
 // Check is the dry run of the recipe when the person connects it: the tool is called, the answer mapped, and the form
 // shows how many things it found and the first one — what the events will look like.
+// Acks: a recipe with ack is a source of the class ack (connectors.AckPoller).
+func (conn) Acks(in connectors.Instance) bool {
+	r, err := recipeOf(in)
+	return err == nil && r.Ack
+}
+
 func (conn) Check(ctx context.Context, in connectors.Instance) (connectors.Account, error) {
 	r, err := recipeOf(in)
 	if err != nil {
@@ -406,7 +576,7 @@ func (conn) Check(ctx context.Context, in connectors.Instance) (connectors.Accou
 		return connectors.Account{}, err
 	}
 	things := res.things
-	label := fmt.Sprintf("%s · %s: %d now", in.Config["server"], r.Trigger, len(things))
+	label := fmt.Sprintf("%s · %s: %d now", res.account, r.Trigger, len(things))
 	if len(things) > 0 && things[0].title != "" {
 		label += " · «" + clip(things[0].title, 60) + "»"
 	}
@@ -428,6 +598,39 @@ type memo struct {
 	Watched map[string]map[string]string `json:"watched,omitempty"`
 	// Script is the recipe's script's own memo.
 	Script json.RawMessage `json:"script,omitempty"`
+	// Resume is the page a walk of more than pageMax pages goes on from at the next poll; the cursor stays where it
+	// was until the walk ends, and Ahead keeps the newest cursor seen meanwhile.
+	Resume string `json:"resume,omitempty"`
+	Ahead  string `json:"ahead,omitempty"`
+	// Pend is what a poll that gave events learned: it counts only once those events are kept (the next poll starts
+	// from its Ver, the cursor the runner kept with them); a poll whose events were not kept is learned again.
+	Pend *progress `json:"pend,omitempty"`
+}
+
+// progress is what one poll moves the memo by.
+type progress struct {
+	Ver     string                       `json:"ver"`
+	Seen    []string                     `json:"seen,omitempty"`
+	Watched map[string]map[string]string `json:"watched,omitempty"`
+	Cursor  string                       `json:"cursor,omitempty"`
+	Ahead   string                       `json:"ahead,omitempty"`
+	Resume  string                       `json:"resume,omitempty"`
+	Script  json.RawMessage              `json:"script,omitempty"`
+	Primed  bool                         `json:"primed,omitempty"`
+}
+
+// apply moves the memo by a poll's progress.
+func (m *memo) apply(p progress) {
+	m.Seen = append(m.Seen, p.Seen...)
+	if m.Watched == nil {
+		m.Watched = map[string]map[string]string{}
+	}
+	for id, marks := range p.Watched {
+		m.Watched[id] = marks
+	}
+	m.Cursor, m.Ahead, m.Resume, m.Script = p.Cursor, p.Ahead, p.Resume, p.Script
+	m.Primed = m.Primed || p.Primed
+	m.Pend = nil
 }
 
 const seenMax = 1000
@@ -470,16 +673,40 @@ func (conn) Poll(ctx context.Context, in connectors.Instance, from connectors.Cu
 	var m memo
 	if in.Load != nil {
 		if err := in.Load(&m); err != nil {
-			return nil, from, err
+			// Never learned again in silence: a recipe that forgot what it saw would pour or skip things.
+			trace(in, connectors.TraceError, "the recipe's record is not read: "+err.Error(), nil)
+			return nil, from, connectors.Sayf("The recipe's record on this machine is damaged (%v): check the connection to start it afresh", err)
+		}
+	}
+	if m.Pend != nil {
+		if string(from) == m.Pend.Ver {
+			m.apply(*m.Pend)
+		} else {
+			// The events of the last poll were not kept: what it learned is dropped, and read again now.
+			trace(in, connectors.TraceWarn, "the last poll's events were not kept: read again", map[string]any{"ver": m.Pend.Ver, "cursor": string(from)})
+			m.Pend = nil
 		}
 	}
 	before := m.Cursor
-	res, err := run(ctx, in, r, m.Cursor, m.Script)
+	// An ack recipe acknowledges with the runner's cursor, not the memo's: the runner keeps it in one write with the
+	// batch (and the hub with the frame), so a crash between this poll and that write acknowledges nothing it lost.
+	callCursor, ackNext := m.Cursor, string(from)
+	if r.Ack {
+		callCursor = string(from)
+	}
+	res, err := run(ctx, in, r, callCursor, m.Script, m.Resume)
+	if err != nil && m.Resume != "" && !errors.Is(err, mcpconn.ErrAccountChanged) {
+		// An ordinary page failure restarts the walk. Losing authority to read must not change its state.
+		m.Resume = ""
+		if in.Store != nil {
+			_ = in.Store(m)
+		}
+	}
 	if err != nil {
 		return nil, from, err
 	}
 	things := res.things
-	m.Script = res.memo
+	p := progress{Cursor: m.Cursor, Ahead: m.Ahead, Script: res.memo, Primed: true, Watched: map[string]map[string]string{}}
 	if in.Warn != nil {
 		if res.capped {
 			in.Warn(fmt.Sprintf("More than %d pages at once: the rest is read at the next poll", pageMax))
@@ -501,14 +728,36 @@ func (conn) Poll(ctx context.Context, in connectors.Instance, from connectors.Cu
 		}
 		return facts
 	}
+	newest := m.Ahead
 	var events []connectors.Event
+	var current []string // the ids of this answer already known, kept as the newest of Seen
 	changed := 0
 	for _, t := range things {
 		marks := map[string]string{}
 		for f, v := range t.watch {
 			marks[f] = watchMark(v)
 		}
+		if t.cursor != "" && later(t.cursor, newest) {
+			newest = t.cursor
+		}
+		if r.Ack && t.cursor != "" && later(t.cursor, ackNext) {
+			ackNext = t.cursor
+		}
+		if r.Ack && seen[t.id] && m.Primed {
+			// The service gives again only what was not acknowledged: the batch before was not taken. The same event
+			// again; the runner's and the bus's fingerprints drop what was taken.
+			facts := base()
+			for k, v := range t.facts {
+				facts[k] = v
+			}
+			events = append(events, connectors.Event{Type: EventItem, ID: r.Trigger + ":" + t.id, At: t.at, Actor: t.actor,
+				Title: t.title, URL: t.url, Thread: t.thread, Facts: facts})
+			continue
+		}
 		if seen[t.id] {
+			if slices.Contains(m.Seen, t.id) {
+				current = append(current, t.id)
+			}
 			old := m.Watched[t.id]
 			var fields []string
 			for f, mark := range marks {
@@ -517,7 +766,7 @@ func (conn) Poll(ctx context.Context, in connectors.Instance, from connectors.Cu
 				}
 			}
 			if len(marks) > 0 {
-				m.Watched[t.id] = marks
+				p.Watched[t.id] = marks
 			}
 			if len(fields) == 0 || !m.Primed {
 				continue
@@ -539,12 +788,9 @@ func (conn) Poll(ctx context.Context, in connectors.Instance, from connectors.Cu
 			continue
 		}
 		seen[t.id] = true
-		m.Seen = append(m.Seen, t.id)
+		p.Seen = append(p.Seen, t.id)
 		if len(marks) > 0 {
-			m.Watched[t.id] = marks
-		}
-		if t.cursor != "" && later(t.cursor, m.Cursor) {
-			m.Cursor = t.cursor
+			p.Watched[t.id] = marks
 		}
 		if !m.Primed {
 			continue
@@ -556,8 +802,17 @@ func (conn) Poll(ctx context.Context, in connectors.Instance, from connectors.Cu
 		events = append(events, connectors.Event{Type: EventItem, ID: r.Trigger + ":" + t.id, At: t.at, Actor: t.actor,
 			Title: t.title, URL: t.url, Thread: t.thread, Facts: facts})
 	}
-	if res.checkpoint != "" {
-		m.Cursor = res.checkpoint
+	// The cursor moves only when every page was read: a walk left halfway keeps it, so the older pages of a
+	// newest-first answer are not skipped.
+	if res.capped {
+		p.Resume, p.Ahead = res.next, newest
+	} else {
+		if res.checkpoint != "" {
+			p.Cursor = res.checkpoint
+		} else if newest != "" && later(newest, p.Cursor) {
+			p.Cursor = newest
+		}
+		p.Resume, p.Ahead = "", ""
 	}
 	if connectors.Trace.On() {
 		fresh := make([]string, 0, len(events))
@@ -569,16 +824,57 @@ func (conn) Poll(ctx context.Context, in connectors.Instance, from connectors.Cu
 			line = fmt.Sprintf("first poll learned %d things, no events", len(things))
 		}
 		trace(in, connectors.TraceInfo, line, map[string]any{"things": len(things), "new": fresh,
-			"cursorBefore": before, "cursorAfter": m.Cursor, "primed": m.Primed, "capped": res.capped})
+			"cursorBefore": before, "cursorAfter": p.Cursor, "resume": p.Resume, "primed": m.Primed, "capped": res.capped})
 	}
-	m.Primed = true
+	// Seen keeps the newest: the ids this answer still holds go last, the ones it no longer names are dropped first.
+	if len(current) > 0 {
+		cur := map[string]bool{}
+		for _, id := range current {
+			cur[id] = true
+		}
+		m.Seen = append(slices.DeleteFunc(m.Seen, func(id string) bool { return cur[id] }), current...)
+	}
+	if n := len(current) + len(p.Seen); n > seenMax {
+		msg := fmt.Sprintf("One answer holds %d things, more than the %d the recipe remembers: older ones may be told again", n, seenMax)
+		trace(in, connectors.TraceWarn, msg, map[string]any{"things": n, "seenMax": seenMax})
+		if in.Warn != nil {
+			in.Warn(msg)
+		}
+	}
+	next := from
+	if len(events) > 0 && !r.Ack {
+		p.Ver = strconv.FormatInt(time.Now().UnixNano(), 36)
+		m.Pend, next = &p, connectors.Cursor(p.Ver)
+	} else {
+		// An ack recipe needs no pending memo: what was not taken the service gives again.
+		m.apply(p)
+	}
+	trim(&m)
+	if in.Store != nil {
+		if err := in.Store(m); err != nil {
+			return nil, from, err
+		}
+	}
+	if r.Ack {
+		return events, connectors.Cursor(ackNext), nil
+	}
+	return events, next, nil
+}
+
+// trim keeps the memo within seenMax things.
+func trim(m *memo) {
 	if len(m.Seen) > seenMax {
-		m.Seen = m.Seen[len(m.Seen)-seenMax:]
+		m.Seen = slices.Clone(m.Seen[len(m.Seen)-seenMax:])
 	}
 	if len(m.Watched) > seenMax {
 		keep := map[string]bool{}
 		for _, id := range m.Seen {
 			keep[id] = true
+		}
+		if m.Pend != nil {
+			for _, id := range m.Pend.Seen {
+				keep[id] = true
+			}
 		}
 		for id := range m.Watched {
 			if !keep[id] {
@@ -586,12 +882,6 @@ func (conn) Poll(ctx context.Context, in connectors.Instance, from connectors.Cu
 			}
 		}
 	}
-	if in.Store != nil {
-		if err := in.Store(m); err != nil {
-			return nil, from, err
-		}
-	}
-	return events, from, nil
 }
 
 // later says a is after b: times as times (RFC 3339 of any precision and zone), numbers as numbers, the rest as text.

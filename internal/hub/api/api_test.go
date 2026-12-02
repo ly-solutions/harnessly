@@ -428,6 +428,13 @@ func TestThePageIsServedWithItsPolicy(t *testing.T) {
 	if r := b.Do("GET", "/assets/gone-9f.js", nil); r.Code != 404 {
 		t.Errorf("missing asset: %s", r)
 	}
+	for _, method := range []string{"GET", "HEAD"} {
+		for _, path := range []string{"/.hidden/marker", "/assets/.hidden/marker"} {
+			if r := b.Do(method, path, nil); r.Code != 404 {
+				t.Errorf("%s %s: %s", method, path, r)
+			}
+		}
+	}
 	if r := b.Do("POST", "/s/team", "x"); r.Code != 405 {
 		t.Errorf("POST to the page: %s", r)
 	}

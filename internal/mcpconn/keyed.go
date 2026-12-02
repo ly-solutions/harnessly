@@ -49,6 +49,8 @@ func problemOf(err error) string {
 		return ""
 	case errors.Is(err, ErrNoRuntime):
 		return strings.TrimPrefix(err.Error(), ErrNoRuntime.Error()+": ") + " is not installed on this machine"
+	case errors.Is(err, ErrSignInExpired):
+		return "the sign-in expired (HTTP 401): sign in again and paste a new token or session cookie"
 	case errors.Is(err, ErrDenied):
 		return "the keys were refused"
 	case errors.Is(err, errBroken):
@@ -221,6 +223,10 @@ func (s *Service) checkKeyed(ctx context.Context, srv Server) (Server, error) {
 	if srv.Transport == API {
 		cerr = s.checkAPI(ctx, srv, env)
 		tools = apiTools(srv)
+		if errors.Is(cerr, errHTTP401) && (srv.State == StateOK || srv.State == StateSignIn) {
+			// Keys that worked are refused: the session ran out, the person signs in again (not «wrong keys»).
+			cerr = fmt.Errorf("%w: HTTP 401", ErrSignInExpired)
+		}
 	} else {
 		var p *localProc
 		if p, cerr = runner.get(ctx, srv.ID, s.localSpecOf(srv, env)); cerr == nil {
@@ -349,17 +355,36 @@ func (s *Service) doAPI(ctx context.Context, srv Server, env map[string]string, 
 			req.Header.Set(k, fv)
 		}
 	}
-	res, err := s.http.Client.Do(req)
+	var res *http.Response
+	if method == http.MethodGet || method == http.MethodHead {
+		res, err = s.http.Client.Do(req)
+	} else {
+		res, err = sendOperation(s.http.Client, req)
+	}
+	write := !APIReads(srv.CatalogID, method, in.Path)
 	if err != nil {
+		if write {
+			return APIAnswer{}, ErrOutcomeUnknown
+		}
 		return APIAnswer{}, fmt.Errorf("%w: %v", ErrUnreachable, redactErr(err))
 	}
 	defer res.Body.Close()
+	if write && res.StatusCode >= 300 && res.StatusCode < 400 {
+		return APIAnswer{}, ErrOutcomeUnknown
+	}
 	raw, err := io.ReadAll(io.LimitReader(res.Body, apiAnswerMax))
 	if err != nil {
+		if write {
+			return APIAnswer{}, ErrOutcomeUnknown
+		}
 		return APIAnswer{}, fmt.Errorf("%w: %v", ErrUnreachable, err)
 	}
 	return APIAnswer{Status: res.StatusCode, ContentType: res.Header.Get("Content-Type"), Body: raw}, nil
 }
+
+// errHTTP401 is an API's 401 «who are you»: wrong keys when they are new, a token or a session cookie that ran out
+// when they worked.
+var errHTTP401 = errors.New("HTTP 401")
 
 func (s *Service) checkAPI(ctx context.Context, srv Server, env map[string]string) error {
 	if srv.CheckPath == "" {
@@ -371,7 +396,9 @@ func (s *Service) checkAPI(ctx context.Context, srv Server, env map[string]strin
 	switch {
 	case err != nil:
 		return err
-	case a.Status == http.StatusUnauthorized || a.Status == http.StatusForbidden:
+	case a.Status == http.StatusUnauthorized:
+		return fmt.Errorf("%w: %w", ErrDenied, errHTTP401)
+	case a.Status == http.StatusForbidden:
 		return fmt.Errorf("%w: %d", ErrDenied, a.Status)
 	case a.Status >= 400:
 		return fmt.Errorf("%w: answered HTTP %d", ErrUnreachable, a.Status)
@@ -381,7 +408,16 @@ func (s *Service) checkAPI(ctx context.Context, srv Server, env map[string]strin
 
 // CallAPI makes an agent's request to the API id with the person's keys.
 func (s *Service) CallAPI(ctx context.Context, id string, in APIRequest) (APIAnswer, error) {
-	srv, err := s.Get(id)
+	return s.callAPI(ctx, id, in, s.Get)
+}
+
+// CallAPIExact makes a request on the selected account, without following stored account aliases.
+func (s *Service) CallAPIExact(ctx context.Context, id string, in APIRequest) (APIAnswer, error) {
+	return s.callAPI(ctx, id, in, s.activeExact)
+}
+
+func (s *Service) callAPI(ctx context.Context, id string, in APIRequest, lookup func(string) (Server, error)) (APIAnswer, error) {
+	srv, err := lookup(id)
 	if err != nil {
 		return APIAnswer{}, err
 	}
@@ -392,9 +428,24 @@ func (s *Service) CallAPI(ctx context.Context, id string, in APIRequest) (APIAns
 	if err != nil {
 		return APIAnswer{}, err
 	}
+	if err := s.checkAccountMaterial(ctx, srv, nil, env); err != nil {
+		return APIAnswer{}, err
+	}
+	if err := CheckPinnedAccount(ctx); err != nil {
+		return APIAnswer{}, err
+	}
 	a, err := s.doAPI(ctx, srv, env, in)
 	if err != nil {
 		return a, err
+	}
+	if a.Status == http.StatusUnauthorized && srv.State == StateOK {
+		// The keys worked and now are refused: the session ran out. The connection asks to sign in again (its page
+		// and the agent's connections list say so) until the person pastes a new key and it checks out.
+		expired := fmt.Errorf("%w: HTTP 401", ErrSignInExpired)
+		_, _ = s.update(id, func(x *Server) error {
+			x.State, x.Problem, x.CheckedAt = StateSignIn, problemOf(expired), s.now().UTC()
+			return nil
+		})
 	}
 	// A key never comes back in an answer, even when an API echoes the request.
 	for _, v := range env {

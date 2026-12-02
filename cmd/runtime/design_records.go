@@ -129,7 +129,8 @@ func startRecords(ctx context.Context, l *storelink.Link, library func() []files
 			return recs
 		}
 	}
-	sess := &recordsSession{s: &designrec.Syncer{Author: "runtime", Clients: func(kind string) designrec.Store { return l.Client(kind) }}, source: source}
+	sess := &recordsSession{s: &designrec.Syncer{Author: "runtime", Clients: func(kind string) designrec.Store { return l.Client(kind) },
+		Sends: func(project string) bool { return l.Sends(filestore.KindDesign, project) }}, source: source}
 	recordsLive.Store(sess)
 	defer recordsLive.CompareAndSwap(sess, nil)
 	push := func() {

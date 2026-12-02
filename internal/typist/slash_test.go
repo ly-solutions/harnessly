@@ -4,6 +4,7 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/ly-solutions/harnessly/internal/wire"
 )
@@ -103,7 +104,7 @@ func TestAModelThatNeverShowsIsNotApplied(t *testing.T) {
 	if err := SetModel(p, clock, "nope"); !errors.Is(err, ErrCommandNotApplied) {
 		t.Fatalf("%v", err)
 	}
-	if clock.slept > commandLimit+commandPoll {
+	if clock.slept > modelSwitchLimit+commandPoll {
 		t.Fatalf("waited %v", clock.slept)
 	}
 }
@@ -122,6 +123,36 @@ func TestACommandIsNotTypedWhereItDoesNotBelong(t *testing.T) {
 		p.readable = c.screen != ""
 		if err := SetModel(p, newClock(), "opus"); !errors.Is(err, c.want) || len(p.sent()) != 0 {
 			t.Errorf("%s: %v %v", name, err, p.sent())
+		}
+	}
+}
+
+func TestDockedModelSwitch(t *testing.T) {
+	const id = "gpt-6.2-astra"
+	const menu = "❯ 1. Yes, switch to " + id + "\n  2. No, go back\n\n Enter to confirm · Esc to cancel"
+	for _, changed := range []bool{false, true} {
+		p := newPane(tui(t, "claude-idle-placeholder.ansi.txt"))
+		clock := newClock()
+		enters := 0
+		clock.onSleep = func(total time.Duration) {
+			if total == 3*time.Second {
+				p.set(menu)
+			}
+		}
+		p.onSend = func(call string) {
+			if call != "keys:Enter" {
+				return
+			}
+			enters++
+			if changed {
+				p.set("  1. Yes, switch to " + id + "\n❯ 2. No, go back\n\n Enter to confirm · Esc to cancel")
+			} else if enters == 2 {
+				p.set(afterLine(t, "Set model to "+id))
+			}
+		}
+		err := SetModel(p, clock, id)
+		if changed && (!errors.Is(err, ErrCommandNotApplied) || enters != 1) || !changed && (err != nil || enters != 2) {
+			t.Fatalf("changed=%v: %v, %d Enters", changed, err, enters)
 		}
 	}
 }

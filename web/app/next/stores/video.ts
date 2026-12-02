@@ -63,6 +63,12 @@ export const dropVideo = (artifact: string): void => {
 };
 
 /** Replaces a scene's overlay layer with the list the runtime answered. */
+export const putVideoScreen = (artifact: string, page: string, screen: IVideoScene['screen']): void =>
+  changeVideo(artifact, (v) => ({
+    ...v,
+    scenes: v.scenes.map((s) => (s.id === page ? { ...s, screen } : s)),
+  }));
+
 export const putVideoOverlays = (artifact: string, page: string, overlays: IVideoScene['overlays']): void =>
   changeVideo(artifact, (v) => ({
     ...v,

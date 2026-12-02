@@ -37,6 +37,59 @@ type Org struct {
 	// NoMemberMachines is the admin's «участники не подключают свои машины»: by default a member connects a
 	// machine of their own, and it waits for trust.
 	NoMemberMachines bool
+	// DesignPolicy is the organization's rule for its design projects; empty fields take the installation's
+	// default (DesignPolicyDefault).
+	DesignPolicy DesignPolicy
+}
+
+// DesignPolicy is where a new design project lives and which machines get copies of the projects a person may open.
+type DesignPolicy struct {
+	// Placement of a new project: DesignOnMachine (its files stay on its owner's machines until the owner puts it in the
+	// hub) or DesignInHub.
+	Placement string `json:"placement,omitempty"`
+	// Copies: DesignCopiesDemand (a machine gets its person's own projects and those taken to work on) or
+	// DesignCopiesAuto (every project its person has a role in, as before).
+	Copies string `json:"copies,omitempty"`
+}
+
+// The values of a DesignPolicy.
+const (
+	DesignOnMachine    = "machine"
+	DesignInHub        = "hub"
+	DesignCopiesDemand = "demand"
+	DesignCopiesAuto   = "auto"
+)
+
+// Clean drops the values this binary does not know.
+func (p DesignPolicy) Clean() DesignPolicy {
+	if p.Placement != DesignOnMachine && p.Placement != DesignInHub {
+		p.Placement = ""
+	}
+	if p.Copies != DesignCopiesDemand && p.Copies != DesignCopiesAuto {
+		p.Copies = ""
+	}
+	return p
+}
+
+// Or fills the fields p leaves empty from d.
+func (p DesignPolicy) Or(d DesignPolicy) DesignPolicy {
+	p = p.Clean()
+	if p.Placement == "" {
+		p.Placement = d.Placement
+	}
+	if p.Copies == "" {
+		p.Copies = d.Copies
+	}
+	return p
+}
+
+func designPolicyCol(p DesignPolicy) any {
+	p = p.Clean()
+	if p == (DesignPolicy{}) {
+		return nil
+	}
+	raw, _ := json.Marshal(p)
+	return string(raw)
 }
 
 // The organization's rules for apps: what the machines of the organization do with the rights an app asks for.
@@ -45,13 +98,13 @@ const (
 	AppsConsentAuto = "auto"
 )
 
-const orgCols = `id, slug, name, timezone, currency, created_by, created_at, apps_consent, links, member_machines`
+const orgCols = `id, slug, name, timezone, currency, created_by, created_at, apps_consent, links, member_machines, design_policy`
 
 func scanOrg(row interface{ Scan(...any) error }) (Org, error) {
 	var o Org
-	var by, consent, links, memberMachines sql.NullString
+	var by, consent, links, memberMachines, design sql.NullString
 	var created int64
-	if err := row.Scan(&o.ID, &o.Slug, &o.Name, &o.Timezone, &o.Currency, &by, &created, &consent, &links, &memberMachines); err != nil {
+	if err := row.Scan(&o.ID, &o.Slug, &o.Name, &o.Timezone, &o.Currency, &by, &created, &consent, &links, &memberMachines, &design); err != nil {
 		return Org{}, err
 	}
 	o.CreatedBy, o.CreatedAt = by.String, fromMs(created)
@@ -59,6 +112,10 @@ func scanOrg(row interface{ Scan(...any) error }) (Org, error) {
 	o.AppsConsent = AppsConsentAsk
 	if consent.String == AppsConsentAuto {
 		o.AppsConsent = AppsConsentAuto
+	}
+	if design.String != "" {
+		_ = json.Unmarshal([]byte(design.String), &o.DesignPolicy)
+		o.DesignPolicy = o.DesignPolicy.Clean()
 	}
 	if links.String != "" {
 		// A value this binary cannot read leaves the links unnamed rather than failing the organization.
@@ -101,8 +158,8 @@ func (s Store) CreateOrg(ctx context.Context, o *Org) error {
 	if o.AppsConsent != AppsConsentAuto {
 		o.AppsConsent = AppsConsentAsk
 	}
-	_, err := s.q.Exec(ctx, `INSERT INTO orgs (`+orgCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		o.ID, o.Slug, o.Name, o.Timezone, o.Currency, nullStr(o.CreatedBy), Ms(o.CreatedAt), o.AppsConsent, linksJSON(o.Links), memberMachinesCol(*o))
+	_, err := s.q.Exec(ctx, `INSERT INTO orgs (`+orgCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		o.ID, o.Slug, o.Name, o.Timezone, o.Currency, nullStr(o.CreatedBy), Ms(o.CreatedAt), o.AppsConsent, linksJSON(o.Links), memberMachinesCol(*o), designPolicyCol(o.DesignPolicy))
 	return err
 }
 
@@ -119,7 +176,7 @@ func (s Store) UpdateOrg(ctx context.Context, o Org) error {
 	if o.AppsConsent == AppsConsentAuto {
 		consent = AppsConsentAuto
 	}
-	_, err := s.q.Exec(ctx, `UPDATE orgs SET name = ?, timezone = ?, currency = ?, apps_consent = ?, links = ?, member_machines = ? WHERE id = ?`, o.Name, o.Timezone, o.Currency, consent, linksJSON(o.Links), memberMachinesCol(o), o.ID)
+	_, err := s.q.Exec(ctx, `UPDATE orgs SET name = ?, timezone = ?, currency = ?, apps_consent = ?, links = ?, member_machines = ?, design_policy = ? WHERE id = ?`, o.Name, o.Timezone, o.Currency, consent, linksJSON(o.Links), memberMachinesCol(o), designPolicyCol(o.DesignPolicy), o.ID)
 	return err
 }
 

@@ -33,14 +33,7 @@ func linkResolver(cs *connections.Service, docs func() docprovider.Provider, tar
 		if err != nil || u.Host == "" || u.User != nil || (u.Scheme != "https" && u.Scheme != "http") {
 			return panel.Link{}
 		}
-		if cs != nil && !targets.NativeConnections {
-			if c, t, ok := cs.Resolve(text); ok {
-				if l := connLink(c, t, text); l.Tab != "" {
-					return l
-				}
-			}
-		}
-		if cs != nil && targets.NativeConnections {
+		if cs != nil {
 			match, candidates, _ := cs.MatchLink(text, "")
 			if match != nil {
 				if l := connLink(match.Connection, match.Target, text); l.Tab != "" {

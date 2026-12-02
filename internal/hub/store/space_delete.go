@@ -46,6 +46,25 @@ var SpaceCascade = []SpaceCascadeStep{
 	{"doc_reads", `slug IN ` + docsOfSpace},
 	{"resource_guest_links", bySpace},
 	{"bus_events", bySpace}, // a space's team events go with it; its members' own events without a space stay theirs
+	// The connections the hub keeps that were made in the space, with their sources, versions, states and bindings
+	// a person's connection without a space stays theirs. A machine's beat goes with the machine.
+	{"hook_spool", `connection_id IN (SELECT id FROM connections WHERE space_id = :id)`},
+	{"hook_seen", `source_id IN (SELECT s.id FROM sources s JOIN connections c ON c.id = s.connection_id WHERE c.space_id = :id)`},
+	{"hook_aliases", `source_id IN (SELECT s.id FROM sources s JOIN connections c ON c.id = s.connection_id WHERE c.space_id = :id)`},
+	{"source_state", `source_id IN (SELECT s.id FROM sources s JOIN connections c ON c.id = s.connection_id WHERE c.space_id = :id)`},
+	{"source_versions", `source_id IN (SELECT s.id FROM sources s JOIN connections c ON c.id = s.connection_id WHERE c.space_id = :id)`},
+	{"sources", `connection_id IN (SELECT id FROM connections WHERE space_id = :id)`},
+	{"connection_tools", `connection_id IN (SELECT id FROM connections WHERE space_id = :id)`},
+	{"connection_calls", `connection_id IN (SELECT id FROM connections WHERE space_id = :id)`},
+	{"connection_oauth", `connection_id IN (SELECT id FROM connections WHERE space_id = :id)`},
+	{"connection_oauth_flows", `connection_id IN (SELECT id FROM connections WHERE space_id = :id)`},
+	{"connection_bindings", `connection_id IN (SELECT id FROM connections WHERE space_id = :id)`},
+	{"connections", bySpace},
+	{"executor_beats", byMachine},
+	// The trigger templates of the tenant and its teams, with their versions and rollouts.
+	{"trigger_rollouts", `template_id IN (SELECT id FROM trigger_templates WHERE space_id = :id)`},
+	{"trigger_template_versions", `template_id IN (SELECT id FROM trigger_templates WHERE space_id = :id)`},
+	{"trigger_templates", bySpace},
 	{"design_derived", bySpace},
 	{"design_edit_leases", bySpace},
 	{"design_render_jobs", bySpace},
@@ -73,6 +92,7 @@ var SpaceCascade = []SpaceCascadeStep{
 	{"design_members", byMachine},
 	{"design_requests", byMachine},
 	{"design_team_grants", byMachine},
+	{"design_copies", bySpace},
 	{"design_projects", byMachine},
 
 	// Sites carry the space's slug.
@@ -189,6 +209,8 @@ var keptOnSpaceDelete = map[string]string{
 	"auth_challenges": "installation", "auth_events": "installation: the record of the deletion itself is here",
 	"users": "person", "identities": "person", "passkeys": "person", "person_settings": "person", "api_tokens": "person", "notice_items": "person", "notice_settings": "person",
 	"bus_subscriptions": "person", "bus_seq": "installation", "bus_triggers": "person: their catalog of triggers",
+	"bus_event_types":       "person: the kinds of events their own systems send by API",
+	"bus_emit_limits":       "person: the rate of their tokens that emit events",
 	"orgs":                  "the organization outlives its spaces",
 	"merged_mrs":            "merge requests are keyed by their address and name no machine",
 	"eff_pulse":             "a person's own weekly answers",

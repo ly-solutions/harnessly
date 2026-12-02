@@ -1,4 +1,10 @@
-import type { AppsConsent, CapabilitiesResponse, CapabilitySource, OrgLinks } from '../../../hub-api/orgs';
+import type {
+  AppsConsent,
+  CapabilitiesResponse,
+  CapabilitySource,
+  DesignPolicy,
+  OrgLinks,
+} from '../../../hub-api/orgs';
 import type { ShellData } from '../types';
 
 export interface ShellApi {
@@ -15,6 +21,10 @@ export interface ShellApi {
   setAppsConsent(org: string, value: AppsConsent): Promise<AppsConsent>;
   /** Turns members' own machines on or off; only the organization's admin may. Resolves with what the hub kept. */
   setMemberMachines(org: string, on: boolean): Promise<boolean>;
+  /** The organization's own rule for Sinopia projects. */
+  designPolicy(org: string): Promise<DesignPolicy>;
+  /** Replaces it (an absent field: the installation's default); only the organization's admin may. */
+  setDesignPolicy(org: string, policy: DesignPolicy): Promise<DesignPolicy>;
   /** The organization's integrations for the chat's links. */
   links(org: string): Promise<OrgLinks>;
   /** Replaces them (an empty object clears); only the organization's admin may. Resolves with what the hub kept. */

@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"image/png"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -305,11 +306,22 @@ func (vaultConn) Receive(_ context.Context, in connectors.Instance, req connecto
 	var events []connectors.Event
 	var journal []change
 	learned := ix.Learned
+	hadSkipped := len(ix.Skipped) > 0
 	for _, u := range b.Upsert {
 		p, ok := cleanPath(u.Path)
-		if !ok || len(u.Text) > maxNote || !utf8.ValidString(u.Text) {
+		if !ok {
+			connectors.Trace.Add(in.ID, "source", connectors.TraceWarn, "a note with a path that is not allowed was not taken",
+				map[string]any{"path": short(u.Path, 120)})
 			continue
 		}
+		if len(u.Text) > maxNote {
+			skipNote(&ix.Skipped, p, fmt.Sprintf("larger than %d KB", maxNote>>10))
+			continue
+		}
+		if !utf8.ValidString(u.Text) {
+			u.Text = strings.ToValidUTF8(u.Text, "\uFFFD")
+		}
+		delete(ix.Skipped, p)
 		sum := sha256.Sum256([]byte(u.Text))
 		hash := hex.EncodeToString(sum[:])
 		var tags, links []string
@@ -330,6 +342,7 @@ func (vaultConn) Receive(_ context.Context, in connectors.Instance, req connecto
 			continue
 		}
 		if old == nil && len(ix.Notes) >= maxNotes {
+			skipNote(&ix.Skipped, p, fmt.Sprintf("the vault already has %d notes", maxNotes))
 			continue
 		}
 		var oldText string
@@ -372,6 +385,9 @@ func (vaultConn) Receive(_ context.Context, in connectors.Instance, req connecto
 			facts["change"] = "modified"
 			n.EvAt = t.UTC()
 			events = append(events, ev)
+		default:
+			// Saved again inside the quiet time: the change is not dropped, it is told when the time is over.
+			n.Due = old.EvAt.Add(changeQuiet)
 		}
 		known := map[string]bool{}
 		for _, k := range tasks(oldText) {
@@ -415,6 +431,7 @@ func (vaultConn) Receive(_ context.Context, in connectors.Instance, req connecto
 			continue
 		}
 		delete(ix.Notes, p)
+		delete(ix.Skipped, p)
 		st.removeNote(p)
 		journal = append(journal, change{At: t.UTC(), Path: p, Change: "removed"})
 		if learned {
@@ -423,10 +440,21 @@ func (vaultConn) Receive(_ context.Context, in connectors.Instance, req connecto
 				Facts: map[string]string{"path": p, "folder": folderOf(p), "change": "removed", "vault": ix.Vault}})
 		}
 	}
-	if len(events) > bulk {
-		events = []connectors.Event{{Type: EventChanged, ID: "bulk@" + b.ID, At: t.UTC(), Title: ix.Vault, Mine: true,
-			Ref: "changes since=1h", Facts: map[string]string{"change": "bulk", "count": strconv.Itoa(len(events)), "vault": ix.Vault}}}
+	if learned {
+		events = append(events, dueEvents(ix, t)...)
 	}
+	if len(events) > bulk {
+		// One event stands for the changes, but a dated task is not a change of a note: each is still told.
+		all := events
+		events = []connectors.Event{{Type: EventChanged, ID: "bulk@" + b.ID, At: t.UTC(), Title: ix.Vault, Mine: true,
+			Ref: "changes since=1h", Facts: map[string]string{"change": "bulk", "count": strconv.Itoa(len(all)), "vault": ix.Vault}}}
+		for _, ev := range all {
+			if ev.Type == EventTask {
+				events = append(events, ev)
+			}
+		}
+	}
+	reportSkipped(in, ix, hadSkipped)
 	if err := st.save(ix); err != nil {
 		return nil, err
 	}
@@ -452,4 +480,132 @@ func slicesContainsInt(list []int, v int) bool {
 		}
 	}
 	return false
+}
+
+// skipMax bounds the notes remembered as not taken.
+const skipMax = 200
+
+// skipNote remembers a note that was not taken and says so in the trace.
+func skipNote(m *map[string]string, p, why string) {
+	if *m == nil {
+		*m = map[string]string{}
+	}
+	if _, known := (*m)[p]; !known && len(*m) >= skipMax {
+		return
+	}
+	(*m)[p] = why
+}
+
+// reportSkipped shows the notes not taken as the connection's warning, and takes the warning back when none is left.
+func reportSkipped(in connectors.Instance, ix *index, had bool) {
+	if len(ix.Skipped) == 0 {
+		if had {
+			connectors.Unwarn(in, "skipped")
+		}
+		return
+	}
+	paths := make([]string, 0, len(ix.Skipped))
+	for p := range ix.Skipped {
+		paths = append(paths, p)
+	}
+	sort.Strings(paths)
+	var shown []string
+	for i, p := range paths {
+		if i == 3 {
+			shown = append(shown, fmt.Sprintf("and %d more", len(paths)-3))
+			break
+		}
+		shown = append(shown, fmt.Sprintf("%s (%s)", p, ix.Skipped[p]))
+	}
+	connectors.WarnOf(in, "skipped", fmt.Sprintf("%d notes were not taken: %s.", len(paths), strings.Join(shown, ", ")),
+		map[string]any{"count": len(paths), "notes": paths[:min(len(paths), 20)]})
+}
+
+// dueEvents gives the note.changed that the quiet time withheld, for every note whose time is over.
+func dueEvents(ix *index, t time.Time) []connectors.Event {
+	var due []string
+	for p, n := range ix.Notes {
+		if !n.Due.IsZero() && !t.Before(n.Due) {
+			due = append(due, p)
+		}
+	}
+	sort.Strings(due)
+	var events []connectors.Event
+	for _, p := range due {
+		n := ix.Notes[p]
+		n.Due, n.EvAt = time.Time{}, t.UTC()
+		facts := map[string]string{"path": p, "folder": folderOf(p), "vault": ix.Vault, "change": "modified"}
+		if len(n.Tags) > 0 {
+			facts["tags"] = strings.Join(n.Tags, ",")
+		}
+		title := n.Title
+		if title == "" {
+			title = strings.TrimSuffix(p[strings.LastIndex(p, "/")+1:], ".md")
+		}
+		events = append(events, connectors.Event{Type: EventChanged, ID: p + "@" + n.Hash[:16], At: n.MTime, Title: title,
+			Thread: "obsidian:" + p, Ref: "note path=" + p, Mine: true, Facts: facts})
+	}
+	return events
+}
+
+// Interval is how often the withheld changes are looked at.
+func (vaultConn) Interval(connectors.Instance) time.Duration { return time.Minute }
+
+// Poll gives the note.changed events whose quiet time ended with no batch since: a note saved again inside the time
+// is told once, after it. Batches themselves arrive through Receive.
+func (vaultConn) Poll(_ context.Context, in connectors.Instance, from connectors.Cursor) ([]connectors.Event, connectors.Cursor, error) {
+	if in.Dir == "" {
+		return nil, from, nil
+	}
+	storeMu.Lock()
+	defer storeMu.Unlock()
+	st := store{dir: in.Dir}
+	ix, err := st.load()
+	if err != nil || !ix.Learned {
+		return nil, from, err
+	}
+	t := now()
+	dirty := false
+	if ix.OwedVer != "" {
+		if string(from) == ix.OwedVer {
+			// The runner kept the last Poll's events: they are told.
+			for p, due := range ix.Owed {
+				if n := ix.Notes[p]; n != nil && n.Due.Equal(due) {
+					n.Due, n.EvAt = time.Time{}, t.UTC()
+				}
+			}
+		}
+		ix.Owed, ix.OwedVer, dirty = nil, "", true
+	}
+	// Given without being marked: a batch that is not kept leaves them owed, and the runner's fingerprints drop a
+	// repeat of what was kept.
+	owed := map[string]time.Time{}
+	for p, n := range ix.Notes {
+		if !n.Due.IsZero() && !t.Before(n.Due) {
+			owed[p] = n.Due
+		}
+	}
+	events := dueEvents(cloneIndex(ix, owed), t)
+	next := from
+	if len(events) > 0 {
+		ix.Owed, ix.OwedVer = owed, strconv.FormatInt(time.Now().UnixNano(), 36)
+		next, dirty = connectors.Cursor(ix.OwedVer), true
+	}
+	if dirty {
+		if err := st.save(ix); err != nil {
+			return nil, from, err
+		}
+	}
+	return events, next, nil
+}
+
+// cloneIndex is ix with copies of the notes named, so dueEvents can mark them without touching ix.
+func cloneIndex(ix *index, paths map[string]time.Time) *index {
+	c := *ix
+	c.Notes = map[string]*note{}
+	for p := range paths {
+		n := *ix.Notes[p]
+		c.Notes[p] = &n
+	}
+	return &c
 }

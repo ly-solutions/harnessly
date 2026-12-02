@@ -24,7 +24,7 @@ func (s *Service) MachineCall(ctx context.Context, owner, email, machine string,
 		}
 		r, err := s.ruleOf(ctx, id, owner)
 		if err == store.ErrNotFound {
-			r, err = scanRule(s.db.QueryRow(ctx, `SELECT `+ruleCols+` FROM automation_rules WHERE owner_id = ? AND name = ?`, owner, id))
+			r, err = scanRule(s.db.QueryRow(ctx, `SELECT `+ruleReadCols+` FROM automation_rules WHERE owner_id = ? AND name = ?`, owner, id))
 		}
 		if err == nil && r.Routine == nil {
 			err = store.ErrNotFound
@@ -120,8 +120,9 @@ func (s *Service) MachineCall(ctx context.Context, owner, email, machine string,
 		if err != nil {
 			return nil, err
 		}
-		// A run by hand is wanted where the person is: the routine follows them to this machine.
-		if rule.Routine.Machine != machine && machine != "" {
+		// A run by hand is wanted where the person is: the routine follows them to this machine — unless it continues
+		// a chat, which stays on the machine it lives on.
+		if rule.Routine.Machine != machine && machine != "" && !rule.Routine.continues() {
 			rule.Routine.Machine = machine
 			if err := s.saveRule(ctx, rule); err != nil {
 				return nil, err
@@ -154,8 +155,26 @@ func (s *Service) MachineCall(ctx context.Context, owner, email, machine string,
 		return map[string]any{"runs": runs}, nil
 	case "chat":
 		return s.routineOfChat(ctx, owner, strings.TrimSpace(call.ID), call.Limit)
+	case "fire":
+		rule, err := find()
+		if err != nil {
+			return nil, err
+		}
+		var b fireBody
+		if len(call.Body) > 0 {
+			if err := json.Unmarshal(call.Body, &b); err != nil {
+				return nil, invalid("Тело: {\"text\": \"…\"}")
+			}
+		}
+		return s.queueFire(ctx, rule, b.Text, email)
+	case "firekey":
+		rule, err := find()
+		if err != nil {
+			return nil, err
+		}
+		return s.makeFireKey(ctx, rule)
 	}
-	return nil, httpx.New(http.StatusBadRequest, "invalid_request", "op: list, get, create, update, run, delete, runs или chat")
+	return nil, httpx.New(http.StatusBadRequest, "invalid_request", "op: list, get, create, update, run, fire, firekey, delete, runs или chat")
 }
 
 // routineOfChat is the routine whose run a conversation is (op chat): the routine as the list shows it, the

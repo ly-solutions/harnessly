@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -36,7 +37,8 @@ import (
 //   - read is a tool the server marks readOnlyHint and a GET (or a search the catalog lists); anything else is a
 //     change: it needs the right connections.act, the level all, and the person's yes to this very call (confirmed,
 //     which only the page sets, after its own dialog shows the tool and the arguments). Without it the answer is
-//     needsConfirm and nothing is sent.
+//     needsConfirm and nothing is sent. Unified connections additionally require the one-use approval from that card;
+//     it binds the page session, exact account, operation and the sign-in used for it.
 //   - The sign-in, the keys and the server's address stay in the connections' service. An answer and an error go
 //     through mcpconn.Redact: a key a server echoes comes back as [key]. A refusal names the connection to sign in to
 //     (auth_required: «ждёт вход»), never a header.
@@ -62,6 +64,7 @@ const (
 // appConnInfo is a connection as a view sees it: nothing of its keys, address or headers.
 type appConnInfo struct {
 	ID       string `json:"id"`
+	Account  string `json:"account,omitempty"` // exact reference; ID continues to name the catalog entry
 	Slug     string `json:"slug,omitempty"`
 	Name     string `json:"name"`
 	Kind     string `json:"kind,omitempty"`
@@ -101,10 +104,12 @@ func (l *connLimiter) allow(key string, now time.Time) bool {
 
 // appConns is the machine's side of hl.connections.
 type appConns struct {
-	ms  *mcpconn.Service
-	reg *apps.Registry
-	lim connLimiter
-	now func() time.Time
+	ms        *mcpconn.Service
+	reg       *apps.Registry
+	lim       connLimiter
+	approvals appConfirmations
+	now       func() time.Time
+	exact     bool
 }
 
 func (c *appConns) clock() time.Time {
@@ -144,10 +149,22 @@ func statusOf(s mcpconn.Server, access string) string {
 	return connReady
 }
 
+const appAccountPrefix = "account:"
+
+func (c *appConns) access(app string, s mcpconn.Server) string {
+	if c.exact {
+		return c.reg.EffectiveAccountAccess(app, s.CatalogID, s.ID)
+	}
+	return c.reg.EffectiveConnectionAccess(app, s.CatalogID)
+}
+
 func (c *appConns) infoOf(pkg *apps.Package, app string, s mcpconn.Server) appConnInfo {
-	access := c.reg.EffectiveConnectionAccess(app, s.CatalogID)
+	access := c.access(app, s)
 	out := appConnInfo{ID: s.CatalogID, Slug: s.Slug, Name: s.Name, Kind: mcpconn.AppKindOf(s), Category: mcpconn.KindOf(s),
 		Status: statusOf(s, access), Declared: pkg.DeclaredAccess(s.CatalogID), Access: access, Reason: pkg.ConnectionReason(s.CatalogID)}
+	if c.exact {
+		out.Account = appAccountPrefix + s.ID
+	}
 	if out.Kind == mcpconn.AppKindAPI && out.Status == connReady {
 		out.Guide = s.Guide
 	}
@@ -170,7 +187,7 @@ func (c *appConns) list(app string) ([]appConnInfo, error) {
 	for _, n := range pkg.ConnectionNeeds() {
 		matched := false
 		for _, s := range servers {
-			if s.Owner != "" || s.CatalogID == "" {
+			if s.Owner != "" || s.CatalogID == "" || c.exact && s.Agent != nil {
 				continue
 			}
 			if n.ID != "" && s.CatalogID == n.ID || n.Category != "" && mcpconn.KindOf(s) == n.Category {
@@ -186,8 +203,9 @@ func (c *appConns) list(app string) ([]appConnInfo, error) {
 			if n.ID != "" {
 				info.Name, info.Category = mcpconn.CatalogName(n.ID), mcpconn.CatalogKind(n.ID)
 				info.Declared = pkg.DeclaredAccess(n.ID)
-				// The person may agree before they connect: the agreement is of the app and the catalog entry.
-				info.Access = c.reg.EffectiveConnectionAccess(app, n.ID)
+				if !c.exact {
+					info.Access = c.reg.EffectiveConnectionAccess(app, n.ID)
+				}
 			}
 			out = append(out, info)
 		}
@@ -214,6 +232,9 @@ func (c *appConns) resolve(pkg *apps.Package, app, ref string) (target, error) {
 	servers, err := c.ms.List()
 	if err != nil {
 		return target{}, refuseWith(apps.CodeHostUnavailable, apps.ToolRefused, err.Error())
+	}
+	if c.exact {
+		return c.resolveAccount(pkg, app, ref, servers)
 	}
 	var found *mcpconn.Server
 	for _, byCatalog := range []bool{false, true} {
@@ -247,6 +268,44 @@ func (c *appConns) resolve(pkg *apps.Package, app, ref string) (target, error) {
 	return target{srv: *found, id: found.CatalogID, declared: declared, access: c.reg.EffectiveConnectionAccess(app, found.CatalogID)}, nil
 }
 
+// resolveAccount doesn't treat an unavailable account as a reason to pick another one. A catalog ID can serve as
+// shorthand only while it names one account; an exact reference never uses old slugs or merged aliases.
+func (c *appConns) resolveAccount(pkg *apps.Package, app, ref string, servers []mcpconn.Server) (target, error) {
+	var found target
+	id, exact := strings.CutPrefix(ref, appAccountPrefix)
+	for _, srv := range servers {
+		if srv.Owner != "" || srv.CatalogID == "" || srv.Agent != nil {
+			continue
+		}
+		if exact && srv.ID != id || !exact && srv.CatalogID != ref && srv.Slug != ref {
+			continue
+		}
+		declared := pkg.DeclaredAccess(srv.CatalogID)
+		if declared == "" {
+			continue
+		}
+		if found.id != "" {
+			return target{}, refuseWith(apps.CodeInvalidParams, "more than one account matches; use the account from hl.connections.list", "")
+		}
+		found = target{srv: srv, id: srv.CatalogID, declared: declared}
+	}
+	if found.id != "" {
+		found.access = c.access(app, found.srv)
+		return found, nil
+	}
+	if !exact && pkg.DeclaredAccess(ref) != "" {
+		return target{}, &apps.BridgeError{Code: apps.CodeAuthRequired, Message: apps.AuthRequiredMessage, SignIn: &apps.SignIn{Connection: ref}}
+	}
+	return target{}, refuseWith(apps.CodePermissionDenied, "the account is unavailable or the app did not declare it", "")
+}
+
+func (c *appConns) cardTarget(t target) (ref, name string) {
+	if c.exact {
+		return appAccountPrefix + t.srv.ID, t.srv.Name + " (" + t.srv.Slug + ")"
+	}
+	return t.id, t.srv.Name
+}
+
 // usable refuses a connection the person has not agreed to for this app, or that cannot be used now: off, waiting for a
 // sign-in. These are the refusals a view shows as «нужно согласие» and «ждёт вход».
 func (t target) usable() error {
@@ -274,8 +333,12 @@ func upstream(err error, t target) error {
 		return &apps.BridgeError{Code: apps.CodeAuthRequired, Message: apps.AuthRequiredMessage, SignIn: signIn, Detail: detail}
 	case errors.Is(err, mcpconn.ErrDenied), errors.Is(err, mcpconn.ErrOAuthFailed):
 		return &apps.BridgeError{Code: apps.CodeAuthDenied, Message: apps.AuthDeniedMessage, Detail: detail}
+	case errors.Is(err, mcpconn.ErrAccountChanged):
+		return refuseWith(apps.CodePermissionDenied, mcpconn.ErrAccountChanged.Error(), "")
 	case errors.Is(err, mcpconn.ErrNoRuntime):
 		return refuseWith(apps.CodeHostUnavailable, apps.ToolRefused, detail)
+	case errors.Is(err, mcpconn.ErrOutcomeUnknown):
+		return refuseWith(apps.CodeUpstreamError, mcpconn.ErrOutcomeUnknown.Error(), detail)
 	case errors.Is(err, mcpconn.ErrBadRequest):
 		return refuseWith(apps.CodeInvalidParams, "the request does not fit the connection (a path outside its API, a method it does not take)", detail)
 	}
@@ -294,21 +357,33 @@ type connConfirm struct {
 	Connection string `json:"connection"`
 	Name       string `json:"name"`
 	// What is "tool <name>" or "<METHOD> <path>"; Detail the arguments or the body, as the person reads them.
-	What   string `json:"what"`
-	Detail string `json:"detail,omitempty"`
+	What     string `json:"what"`
+	Detail   string `json:"detail,omitempty"`
+	Approval string `json:"approval,omitempty"`
 }
 
-// writes holds back a change: the right, the level and the person's yes to this call. A refusal says which is missing.
-func (c *appConns) writes(m *apps.Manifest, t target, what, detail string, confirmed bool) (*connConfirm, error) {
+// canWrite checks the live grant independently of the person's one-time confirmation.
+func canWrite(m *apps.Manifest, t target, what string) error {
 	switch {
 	case !m.Allows("connections.act"):
-		return nil, refuseWith(apps.CodePermissionDenied, what+" may change something: the app has no permission connections.act", "")
+		return refuseWith(apps.CodePermissionDenied, what+" may change something: the app has no permission connections.act", "")
 	case t.access != apps.AccessAll:
-		return nil, refuseWith(apps.CodePermissionDenied, what+" may change something: the person agreed to "+t.srv.Name+" for reading only", "")
-	case !confirmed:
-		return &connConfirm{Connection: t.id, Name: t.srv.Name, What: what, Detail: clipDetail2(detail, 1500)}, nil
+		return refuseWith(apps.CodePermissionDenied, what+" may change something: the person agreed to "+t.srv.Name+" for reading only", "")
 	}
-	return nil, nil
+	return nil
+}
+
+func (c *appConns) confirmCard(t target, what, detail string) *connConfirm {
+	account, name := c.cardTarget(t)
+	return &connConfirm{Connection: account, Name: name, What: what, Detail: clipDetail2(detail, 1500)}
+}
+
+func (c *appConns) takeApproval(t target, ref string, approval connApproval, scope appApprovalScope) (mcpconn.AccountPin, error) {
+	account, _ := c.cardTarget(t)
+	if ref != account {
+		return mcpconn.AccountPin{}, refuseWith(apps.CodePermissionDenied, "the confirmation must name the account shown in the card", "")
+	}
+	return c.approvals.take(c.clock(), approval.nonce, scope)
 }
 
 func clipDetail2(s string, n int) string {
@@ -324,6 +399,13 @@ func (c *appConns) guardAnswer(t target, raw []byte) (json.RawMessage, error) {
 		return nil, refuseWith(apps.CodeQuotaExceeded, "the answer is larger than the 512 KiB an app gets: ask for less", "")
 	}
 	return c.ms.Redact(t.srv.ID, raw), nil
+}
+
+func (c *appConns) accountTools(ctx context.Context, id string) ([]mcpconn.AppTool, error) {
+	if c.exact {
+		return c.ms.AppToolsExact(ctx, id)
+	}
+	return c.ms.AppTools(ctx, id)
 }
 
 func (c *appConns) tools(ctx context.Context, app, ref string) ([]mcpconn.AppTool, error) {
@@ -346,7 +428,7 @@ func (c *appConns) tools(ctx context.Context, app, ref string) ([]mcpconn.AppToo
 	}
 	ctx, cancel := context.WithTimeout(ctx, appConnTimeout)
 	defer cancel()
-	tools, err := c.ms.AppTools(ctx, t.srv.ID)
+	tools, err := c.accountTools(ctx, t.srv.ID)
 	if err != nil {
 		return nil, upstream(err, t)
 	}
@@ -357,7 +439,7 @@ func (c *appConns) tools(ctx context.Context, app, ref string) ([]mcpconn.AppToo
 }
 
 // call runs a tool. The answer is the MCP result; a change that waits for the person's yes comes back as confirm.
-func (c *appConns) call(ctx context.Context, app, ref, tool string, args map[string]any, confirmed bool) (json.RawMessage, *connConfirm, error) {
+func (c *appConns) call(ctx context.Context, app, ref, tool string, args map[string]any, approval connApproval) (json.RawMessage, *connConfirm, error) {
 	pkg, err := c.pkgOf(app)
 	if err != nil {
 		return nil, nil, err
@@ -384,7 +466,25 @@ func (c *appConns) call(ctx context.Context, app, ref, tool string, args map[str
 	}
 	ctx, cancel := context.WithTimeout(ctx, appConnTimeout)
 	defer cancel()
-	tools, err := c.ms.AppTools(ctx, t.srv.ID)
+	var pin mcpconn.AccountPin
+	var scope appApprovalScope
+	if c.exact {
+		scope = appConfirmationScope(approval.session, app, t.srv.ID, "call", tool, nil, raw)
+		if approval.confirmed {
+			pin, err = c.takeApproval(t, ref, approval, scope)
+			if err != nil {
+				return nil, nil, err
+			}
+		} else {
+			pin, err = c.ms.PinAccount(ctx, t.srv.ID)
+			if err != nil {
+				return nil, nil, upstream(err, t)
+			}
+		}
+		// Use the very same sign-in to classify the tool and to run it (or confirm it later).
+		ctx = pin.Context(ctx)
+	}
+	tools, err := c.accountTools(ctx, t.srv.ID)
 	if err != nil {
 		return nil, nil, upstream(err, t)
 	}
@@ -392,16 +492,46 @@ func (c *appConns) call(ctx context.Context, app, ref, tool string, args map[str
 	if i < 0 {
 		return nil, nil, refuseWith(apps.CodeInvalidParams, t.srv.Name+" has no tool "+clipDetail(tool), "")
 	}
+	if c.exact {
+		// Listing tools can take time. Recheck the same account and its grant after that network call.
+		pkg, err = c.pkgOf(app)
+		if err != nil {
+			return nil, nil, err
+		}
+		current, err := c.resolve(pkg, app, appAccountPrefix+t.srv.ID)
+		if err != nil {
+			return nil, nil, err
+		}
+		if current.id != t.id || current.srv.URL != t.srv.URL || current.srv.Transport != t.srv.Transport || current.srv.Auth != t.srv.Auth || current.srv.HeaderName != t.srv.HeaderName {
+			return nil, nil, refuseWith(apps.CodePermissionDenied, "the selected account changed; select it again", "")
+		}
+		if err := current.usable(); err != nil {
+			return nil, nil, err
+		}
+		t = current
+	}
 	class := apps.ClassHigh
-	if !tools[i].ReadOnly {
+	if !tools[i].ReadOnly || c.exact && approval.confirmed {
 		class = apps.ClassCritical
-		ask, err := c.writes(pkg.Manifest, t, "tool "+tool, string(raw), confirmed)
-		if err != nil || ask != nil {
-			return nil, ask, err
+		what := "tool " + tool
+		if err := canWrite(pkg.Manifest, t, what); err != nil {
+			return nil, nil, err
+		}
+		if !approval.confirmed {
+			card := c.confirmCard(t, what, string(raw))
+			if c.exact {
+				card.Approval = c.approvals.keep(c.clock(), scope, pin)
+			}
+			return nil, card, nil
 		}
 	}
-	res, err := c.ms.CallTool(ctx, t.srv.ID, tool, raw)
-	_ = c.reg.Journal(app, apps.JournalEntry{What: "connections.call", Class: class, OK: err == nil, Detail: t.id + " " + clipDetail(tool)})
+	dispatch := c.ms.CallTool
+	if c.exact {
+		dispatch = c.ms.CallToolExact
+	}
+	res, err := dispatch(ctx, t.srv.ID, tool, raw)
+	account, _ := c.cardTarget(t)
+	_ = c.reg.Journal(app, apps.JournalEntry{What: "connections.call", Class: class, OK: err == nil, Detail: account + " " + clipDetail(tool)})
 	if err != nil {
 		return nil, nil, upstream(err, t)
 	}
@@ -418,7 +548,7 @@ type apiAnswer struct {
 }
 
 // api makes a request to an API connection.
-func (c *appConns) api(ctx context.Context, app, ref, method, path string, params map[string]any, body json.RawMessage, confirmed bool) (*apiAnswer, *connConfirm, error) {
+func (c *appConns) api(ctx context.Context, app, ref, method, path string, params map[string]any, body json.RawMessage, approval connApproval) (*apiAnswer, *connConfirm, error) {
 	pkg, err := c.pkgOf(app)
 	if err != nil {
 		return nil, nil, err
@@ -453,18 +583,49 @@ func (c *appConns) api(ctx context.Context, app, ref, method, path string, param
 	if err := c.throttle(app, t); err != nil {
 		return nil, nil, err
 	}
-	class := apps.ClassHigh
-	if !mcpconn.APIReads(t.id, method, path) {
-		class = apps.ClassCritical
-		ask, err := c.writes(pkg.Manifest, t, method+" "+path, string(body), confirmed)
-		if err != nil || ask != nil {
-			return nil, ask, err
-		}
-	}
 	ctx, cancel := context.WithTimeout(ctx, appConnTimeout)
 	defer cancel()
-	ans, err := c.ms.CallAPI(ctx, t.srv.ID, mcpconn.APIRequest{Method: method, Path: path, Query: query, Body: body})
-	_ = c.reg.Journal(app, apps.JournalEntry{What: "connections.api", Class: class, OK: err == nil, Detail: t.id + " " + method + " " + clipDetail(strings.SplitN(path, "?", 2)[0])})
+	class := apps.ClassHigh
+	if !mcpconn.APIReads(t.id, method, path) || c.exact && approval.confirmed {
+		class = apps.ClassCritical
+		what := method + " " + path
+		if err := canWrite(pkg.Manifest, t, what); err != nil {
+			return nil, nil, err
+		}
+		if !c.exact {
+			if !approval.confirmed {
+				return nil, c.confirmCard(t, what, string(body)), nil
+			}
+		} else {
+			scope := appConfirmationScope(approval.session, app, t.srv.ID, "api", what, query, body)
+			if !approval.confirmed {
+				pin, err := c.ms.PinAccount(ctx, t.srv.ID)
+				if err != nil {
+					return nil, nil, upstream(err, t)
+				}
+				detail := string(body)
+				if len(query) != 0 {
+					q, _ := json.Marshal(query)
+					detail = string(q) + "\n" + detail
+				}
+				card := c.confirmCard(t, what, detail)
+				card.Approval = c.approvals.keep(c.clock(), scope, pin)
+				return nil, card, nil
+			}
+			pin, err := c.takeApproval(t, ref, approval, scope)
+			if err != nil {
+				return nil, nil, err
+			}
+			ctx = pin.Context(ctx)
+		}
+	}
+	dispatch := c.ms.CallAPI
+	if c.exact {
+		dispatch = c.ms.CallAPIExact
+	}
+	ans, err := dispatch(ctx, t.srv.ID, mcpconn.APIRequest{Method: method, Path: path, Query: query, Body: body})
+	account, _ := c.cardTarget(t)
+	_ = c.reg.Journal(app, apps.JournalEntry{What: "connections.api", Class: class, OK: err == nil, Detail: account + " " + method + " " + clipDetail(strings.SplitN(path, "?", 2)[0])})
 	if err != nil {
 		return nil, nil, upstream(err, t)
 	}
@@ -507,7 +668,8 @@ func (c *appConns) request(app, ref, access string) (string, *consentCard, error
 	if t.access == apps.AccessAll || t.access == access {
 		return t.access, nil, nil
 	}
-	return "", &consentCard{Connection: t.id, Name: t.srv.Name, Access: access, Reason: pkg.ConnectionReason(t.id)}, nil
+	account, name := c.cardTarget(t)
+	return "", &consentCard{Connection: account, Name: name, Access: access, Reason: pkg.ConnectionReason(t.id)}, nil
 }
 
 // grant puts the person's yes, given in the page's card, into the agreements.
@@ -520,11 +682,21 @@ func (c *appConns) grant(app, ref, access string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := c.reg.GrantConnectionAccess(app, t.id, access); err != nil {
+	account, _ := c.cardTarget(t)
+	if c.exact {
+		if ref != account {
+			return "", refuseWith(apps.CodePermissionDenied, "the consent must name the account shown in the card", "")
+		}
+		err = c.reg.GrantAccountAccess(app, t.id, t.srv.ID, access)
+	} else {
+		err = c.reg.GrantConnectionAccess(app, t.id, access)
+	}
+	if err != nil {
 		return "", refuseWith(apps.CodePermissionDenied, err.Error(), "")
 	}
-	_ = c.reg.Journal(app, apps.JournalEntry{What: "connections.grant", Class: apps.ClassHigh, OK: true, Detail: t.id + " " + c.reg.ConnectionAccess(app, t.id)})
-	return c.reg.ConnectionAccess(app, t.id), nil
+	level := c.access(app, t.srv)
+	_ = c.reg.Journal(app, apps.JournalEntry{What: "connections.grant", Class: apps.ClassHigh, OK: true, Detail: account + " " + level})
+	return level, nil
 }
 
 type connBody struct {
@@ -535,6 +707,7 @@ type connBody struct {
 	Params     map[string]any  `json:"params"`
 	Body       json.RawMessage `json:"body"`
 	Access     string          `json:"access"`
+	Approval   string          `json:"approval"`
 }
 
 // connectionOps are the bridge methods of the ops, for the app's right and the target.
@@ -545,7 +718,7 @@ var connectionOps = map[string]string{
 
 func appConnectionRoutes(d deps, reg *apps.Registry, storage *apps.Storage, views *apps.ViewServer, live appLive) []gate.Route {
 	ms := mcpFor(d)
-	conns := &appConns{ms: ms, reg: reg}
+	conns := &appConns{ms: ms, reg: reg, exact: pageFeatures(os.Getenv("RUNTIME_WEB_FEATURES"))["unified-connections"]}
 	watchConnections(ms, reg, storage)
 	handler := func(w http.ResponseWriter, r *http.Request) {
 		if sameorigin.Refuse(w, r) {
@@ -578,6 +751,7 @@ func appConnectionRoutes(d deps, reg *apps.Registry, storage *apps.Storage, view
 			}
 			refused := func(err error) (int, any) { return bridgeRefused(err) }
 			ctx := r.Context()
+			approval := connApproval{confirmed: b.Confirmed, session: b.Session, nonce: b.Approval}
 			switch b.Op {
 			case "list":
 				list, err := conns.list(sess.App)
@@ -592,7 +766,7 @@ func appConnectionRoutes(d deps, reg *apps.Registry, storage *apps.Storage, view
 				}
 				return http.StatusOK, map[string]any{"tools": tools}
 			case "call":
-				res, ask, err := conns.call(ctx, sess.App, b.Connection, b.Tool, b.Args, b.Confirmed)
+				res, ask, err := conns.call(ctx, sess.App, b.Connection, b.Tool, b.Args, approval)
 				switch {
 				case err != nil:
 					return refused(err)
@@ -601,7 +775,7 @@ func appConnectionRoutes(d deps, reg *apps.Registry, storage *apps.Storage, view
 				}
 				return http.StatusOK, map[string]any{"result": res}
 			case "api":
-				ans, ask, err := conns.api(ctx, sess.App, b.Connection, b.Method, b.Path, b.Params, b.Body, b.Confirmed)
+				ans, ask, err := conns.api(ctx, sess.App, b.Connection, b.Method, b.Path, b.Params, b.Body, approval)
 				switch {
 				case err != nil:
 					return refused(err)

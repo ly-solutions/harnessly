@@ -2,7 +2,7 @@
 // the queue and the composer. Every action goes through a command and ends in the UI (spec §12): the control is busy
 // at once, the draft goes only once the machine has the message, a refusal says why.
 import { continueMoveWithAgent } from '@/next/bindings/machine-move';
-import { moveSummary, moveLine, moveStopped } from '@/next/features/settings/machine-move';
+import { moveCodes, moveLine, moveStopped } from '@/next/features/settings/machine-move';
 import { retryMove, useMachineMove } from '@/next/stores/machine-move';
 import {
   clearQuotes,
@@ -298,12 +298,7 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
     return {
       kind: 'move',
       line: moveLine(move, machineName) ?? '',
-      codes: moveSummary(move),
-      files: move.failures.map((f) => ({
-        id: f.kind + '/' + f.object,
-        label: f.name || f.object,
-        code: f.code,
-      })),
+      codes: moveCodes(move),
       onRetry: async () => {
         if (!(await retryMove(machine))) throw new Error('the machine did not take the retry');
       },
@@ -447,9 +442,15 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
       // A command an installed app answers to (`activation.on: ["command:/x"]`) turns the app on in this chat first: the
       // resting agent is stopped, and this message brings it back with the app.
       const text = read();
-      // No words and nothing attached: the context alone (the board, the page) is no message.
+      // No words and nothing attached: the context alone (the board, the page) is no message. A block picked
+      // on the host's board (Sinopia beside the chat) is a message of its own, words or not.
       const attached =
-        uploads.ready.length + quotes.length + designNotes.length + carried.length + (fileChip ? 1 : 0);
+        uploads.ready.length +
+        quotes.length +
+        designNotes.length +
+        carried.length +
+        (extra?.notes?.notes.length ?? 0) +
+        (fileChip ? 1 : 0);
       if (nothingToSend({ text, attached })) return;
       const word = text.trim().split(/\s/, 1)[0] ?? '';
       const byCommand =
@@ -628,6 +629,9 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
       <DockStatus pending={status.pending} steps={status.steps} />
       <GoalBar
         goal={provider === 'claude' ? (record?.goal ?? null) : null}
+        stopping={pending.some(
+          (m) => m.kind === 'command' && m.text === '/goal clear' && m.state.k !== 'failed',
+        )}
         onStop={() => settled(setGoal(machine, conv, ''))}
       />
       <Queue

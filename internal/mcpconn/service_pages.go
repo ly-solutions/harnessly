@@ -83,7 +83,7 @@ func yandex360Guide(about, aboutRu string, can, canRu []string, docs string) gui
 // catalogGuides is every page, from the files service_pages_<group>.go (one map per group of the catalog, so a batch
 // of pages is one file).
 var catalogGuides = mergeGuides(coreGuides, guidesSearch, guidesFinance, guidesCloud, guidesSEO, guidesDev,
-	guidesResearch, guidesSales, guidesMedia, guidesWork, guidesNew)
+	guidesResearch, guidesSales, guidesMedia, guidesWork, guidesNew, guidesEdu, guidesGaps)
 
 // mergeGuides joins the groups; a service written twice is a mistake that stops the start.
 func mergeGuides(groups ...map[string]guide) map[string]guide {

@@ -8,7 +8,11 @@ import (
 // MoveMachine takes a live machine to another space, keeping its row (so its id, key and links): it lands in teamID
 // ("" for none). Its access list is the caller's to clear.
 func (s Store) MoveMachine(ctx context.Context, machineID, spaceID, teamID string) error {
-	_, err := s.q.Exec(ctx, `UPDATE machines SET space_id = ?, team_id = ? WHERE id = ? AND revoked_at IS NULL`, spaceID, nullStr(teamID), machineID)
+	if _, err := s.q.Exec(ctx, `UPDATE machines SET space_id = ?, team_id = ? WHERE id = ? AND revoked_at IS NULL`, spaceID, nullStr(teamID), machineID); err != nil {
+		return err
+	}
+	// The projects taken to work on it were the old space's.
+	_, err := s.q.Exec(ctx, `DELETE FROM design_copies WHERE machine_id = ?`, machineID)
 	return err
 }
 

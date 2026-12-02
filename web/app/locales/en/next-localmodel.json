@@ -15,5 +15,8 @@
   "next.localModel.addressPlaceholder": "Another address: http://192.168.1.20:11434",
   "next.localModel.hint": "Only this computer and private networks (192.168.x.x, 10.x.x.x). Agent work needs a big model for code, about 30B or more (for example Qwen3-Coder); small ones lose the thread and call tools wrong. Give the model a context of at least 32k tokens: Ollama's default is smaller.",
   "next.localModel.accountName": "Local model · {name}",
-  "next.localModel.smallContext": "The model runs with a context of {n} tokens: too small for an agent, whose instructions alone take more. Start the server with a context of 32768 or more (Ollama: OLLAMA_CONTEXT_LENGTH=32768)."
+  "next.localModel.smallContext": "The model runs with a context of {n} tokens: too small for an agent, whose instructions alone take more. Start the server with a context of 32768 or more.",
+  "next.localModel.contextHow.ollama": "Ollama: OLLAMA_CONTEXT_LENGTH=32768 ollama serve.",
+  "next.localModel.contextHow.lmstudio": "LM Studio: set Context Length to 32768 in the model's load settings and reload it.",
+  "next.localModel.contextHow.llamacpp": "llama.cpp: llama-server -c 32768 (with --parallel N the context is split N ways)."
 }

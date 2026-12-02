@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/gotd/td/telegram/message/html"
 	"github.com/gotd/td/telegram/updates"
 	"github.com/gotd/td/tg"
+	"github.com/gotd/td/tgerr"
 
 	"github.com/ly-solutions/harnessly/internal/connectors"
 	"github.com/ly-solutions/harnessly/internal/notifybots"
@@ -47,22 +49,47 @@ func (accountConn) Read(ctx context.Context, in connectors.Instance, tool string
 	b := bookOf(in)
 	var out connectors.Result
 	err := withAPI(ctx, in, func(ctx context.Context, api *tg.Client) error {
-		var err error
-		switch tool {
-		case "chats":
-			out, err = readChats(ctx, api, b, limitOf(args, 30), args["unread"] == "true")
-		case "messages":
-			out, err = readMessages(ctx, api, b, args)
-		case "message":
-			out, err = readMessage(ctx, api, b, args)
-		case "search":
-			out, err = readSearch(ctx, api, b, args)
-		case "me":
-			out, err = readMe(ctx, api)
-		}
-		return err
+		return afterFlood(ctx, func() error { return readOne(ctx, api, b, tool, args, &out) })
 	})
 	return out, err
+}
+
+// floodWaitMax is the longest FLOOD_WAIT a read sits out before trying once more; a longer one is said.
+var floodWaitMax = 30 * time.Second
+
+// afterFlood runs a read and, when Telegram asks to wait a little (FLOOD_WAIT up to floodWaitMax), waits and runs it
+// once more. Only reads: an action is never repeated by itself.
+func afterFlood(ctx context.Context, f func() error) error {
+	err := f()
+	d, ok := tgerr.AsFloodWait(err)
+	if !ok || d > floodWaitMax {
+		return err
+	}
+	if !sleep(ctx, d+time.Second) {
+		return err
+	}
+	return f()
+}
+
+func readOne(ctx context.Context, api *tg.Client, b *book, tool string, args map[string]string, out *connectors.Result) error {
+	var err error
+	switch tool {
+	case "chats":
+		n := 30
+		if v, err := strconv.Atoi(strings.TrimSpace(args["limit"])); err == nil && v > 0 {
+			n = min(v, chatsMax)
+		}
+		*out, err = readChats(ctx, api, b, n, args["unread"] == "true")
+	case "messages":
+		*out, err = readMessages(ctx, api, b, args)
+	case "message":
+		*out, err = readMessage(ctx, api, b, args)
+	case "search":
+		*out, err = readSearch(ctx, api, b, args)
+	case "me":
+		*out, err = readMe(ctx, api)
+	}
+	return err
 }
 
 type dialog struct {
@@ -71,45 +98,129 @@ type dialog struct {
 	Mentions int
 	Pinned   bool
 	Muted    bool
+	Archived bool
 	Last     time.Time
 }
 
-// dialogs reads the account's chats, the latest first, and teaches the book their peers.
-func dialogs(ctx context.Context, api *tg.Client, b *book, limit int) ([]dialog, error) {
-	res, err := api.MessagesGetDialogs(ctx, &tg.MessagesGetDialogsRequest{OffsetPeer: &tg.InputPeerEmpty{}, Limit: limit})
-	if err != nil {
-		return nil, err
-	}
-	box, ok := res.AsModified()
-	if !ok {
-		return nil, nil
-	}
-	b.learn(box.GetUsers(), box.GetChats())
-	last := map[int64]time.Time{}
-	for _, m := range box.GetMessages() {
-		if m, ok := m.(*tg.Message); ok {
-			last[markedPeer(m.PeerID)] = time.Unix(int64(m.Date), 0).UTC()
-		}
-	}
+// dialogsAPI is what reading the dialogs needs of Telegram (*tg.Client has it; a test fakes it).
+type dialogsAPI interface {
+	MessagesGetDialogs(ctx context.Context, request *tg.MessagesGetDialogsRequest) (tg.MessagesDialogsClass, error)
+}
+
+const (
+	// dialogPage is how many dialogs one call asks for (Telegram gives at most 100).
+	dialogPage = 100
+	// dialogPagesMax bounds one folder's reading.
+	dialogPagesMax = 100
+	// chatsMax is the most the chats read gives; dialogsAll is how far an unknown id is looked for.
+	chatsMax      = 1000
+	dialogsAll    = 10000
+	folderMain    = 0
+	folderArchive = 1
+)
+
+// dialogs reads the account's chats of both folders, the main one and the archive, page after page, the
+// latest first, at most max, and teaches the book their peers and which are archived.
+func dialogs(ctx context.Context, api dialogsAPI, b *book, max int) ([]dialog, error) {
 	var out []dialog
-	for _, d := range box.GetDialogs() {
-		d, ok := d.(*tg.Dialog)
+	for _, folder := range []int{folderMain, folderArchive} {
+		ds, err := folderDialogs(ctx, api, b, folder, max)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, ds...)
+	}
+	b.save()
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Last.After(out[j].Last) })
+	if len(out) > max {
+		out = out[:max]
+	}
+	return out, nil
+}
+
+// folderDialogs is one folder's dialogs, by offset_date, offset_id and offset_peer of the last one of a page.
+func folderDialogs(ctx context.Context, api dialogsAPI, b *book, folder, max int) ([]dialog, error) {
+	var out []dialog
+	seen := map[int64]bool{}
+	req := &tg.MessagesGetDialogsRequest{OffsetPeer: &tg.InputPeerEmpty{}, Limit: dialogPage}
+	if folder != folderMain {
+		req.SetFolderID(folder)
+	}
+	for page := 0; page < dialogPagesMax && len(out) < max; page++ {
+		res, err := api.MessagesGetDialogs(ctx, req)
+		if err != nil {
+			return nil, err
+		}
+		box, ok := res.AsModified()
 		if !ok {
-			continue
+			break
 		}
-		id := markedPeer(d.Peer)
-		muted := false
-		if until, ok := d.NotifySettings.GetMuteUntil(); ok && int64(until) > time.Now().Unix() {
-			muted = true
+		b.learn(box.GetUsers(), box.GetChats())
+		type key struct {
+			peer int64
+			id   int
 		}
-		out = append(out, dialog{ID: id, Unread: d.UnreadCount, Mentions: d.UnreadMentionsCount, Pinned: d.Pinned,
-			Muted: muted, Last: last[id]})
+		dates := map[key]int{}
+		for _, m := range box.GetMessages() {
+			switch m := m.(type) {
+			case *tg.Message:
+				dates[key{markedPeer(m.PeerID), m.ID}] = m.Date
+			case *tg.MessageService:
+				dates[key{markedPeer(m.PeerID), m.ID}] = m.Date
+			}
+		}
+		got := box.GetDialogs()
+		var last *tg.Dialog
+		fresh := 0
+		for _, d := range got {
+			d, ok := d.(*tg.Dialog)
+			if !ok {
+				continue
+			}
+			last = d
+			id := markedPeer(d.Peer)
+			if seen[id] {
+				continue
+			}
+			seen[id], fresh = true, fresh+1
+			muted := false
+			if until, ok := d.NotifySettings.GetMuteUntil(); ok && int64(until) > time.Now().Unix() {
+				muted = true
+			}
+			archived := folder == folderArchive || d.FolderID == folderArchive
+			b.setArchived(id, archived)
+			dl := dialog{ID: id, Unread: d.UnreadCount, Mentions: d.UnreadMentionsCount, Pinned: d.Pinned,
+				Muted: muted, Archived: archived}
+			if at := dates[key{id, d.TopMessage}]; at > 0 {
+				dl.Last = time.Unix(int64(at), 0).UTC()
+			}
+			out = append(out, dl)
+		}
+		slice, more := res.(*tg.MessagesDialogsSlice)
+		if !more || last == nil || fresh == 0 || len(got) < dialogPage || (slice.Count > 0 && len(seen) >= slice.Count) {
+			break
+		}
+		peer, ok := b.input(markedPeer(last.Peer))
+		if !ok {
+			break
+		}
+		req.OffsetID = last.TopMessage
+		req.OffsetDate = dates[key{markedPeer(last.Peer), last.TopMessage}]
+		req.OffsetPeer = peer
+	}
+	if len(out) > max {
+		out = out[:max]
 	}
 	return out, nil
 }
 
 func readChats(ctx context.Context, api *tg.Client, b *book, limit int, unread bool) (connectors.Result, error) {
-	ds, err := dialogs(ctx, api, b, limit)
+	// The unread ones are looked for among all the chats, not only among the latest.
+	want := limit
+	if unread {
+		want = chatsMax
+	}
+	ds, err := dialogs(ctx, api, b, want)
 	if err != nil {
 		return connectors.Result{}, err
 	}
@@ -118,6 +229,9 @@ func readChats(ctx context.Context, api *tg.Client, b *book, limit int, unread b
 	for _, d := range ds {
 		if unread && d.Unread == 0 {
 			continue
+		}
+		if n >= limit {
+			break
 		}
 		n++
 		p, _ := b.get(d.ID)
@@ -140,6 +254,9 @@ func readChats(ctx context.Context, api *tg.Client, b *book, limit int, unread b
 		if d.Pinned {
 			sb.WriteString(", pinned")
 		}
+		if d.Archived {
+			sb.WriteString(", archived")
+		}
 		if !d.Last.IsZero() {
 			sb.WriteString(", last " + d.Last.Format(time.RFC3339))
 		}
@@ -148,12 +265,12 @@ func readChats(ctx context.Context, api *tg.Client, b *book, limit int, unread b
 	if n == 0 {
 		return connectors.Result{Text: "No chats."}, nil
 	}
-	return connectors.Result{Text: fmt.Sprintf("%d chats (id, title, kind, counts), the latest first", n),
+	return connectors.Result{Text: fmt.Sprintf("%d chats (id, title, kind, counts), the archived ones too, the latest first; secret chats are not read", n),
 		Data: sb.String(), From: "telegram: chat titles"}, nil
 }
 
 // history reads a peer's messages older than before (0: the latest).
-func history(ctx context.Context, api *tg.Client, b *book, peer tg.InputPeerClass, before, limit int) ([]*tg.Message, error) {
+func history(ctx context.Context, api *tg.Client, b *book, peer tg.InputPeerClass, before, limit int) ([]tg.NotEmptyMessage, error) {
 	res, err := api.MessagesGetHistory(ctx, &tg.MessagesGetHistoryRequest{Peer: peer, OffsetID: before, Limit: limit})
 	if err != nil {
 		return nil, err
@@ -161,15 +278,31 @@ func history(ctx context.Context, api *tg.Client, b *book, peer tg.InputPeerClas
 	return messagesOf(b, res), nil
 }
 
-func messagesOf(b *book, res tg.MessagesMessagesClass) []*tg.Message {
+// historyOf is history that, when Telegram refuses the peer as the book addresses it, reads the dialogs again and
+// tries once more.
+func historyOf(ctx context.Context, api *tg.Client, b *book, peer tg.InputPeerClass, id int64, before, limit int) ([]tg.NotEmptyMessage, error) {
+	ms, err := history(ctx, api, b, peer, before, limit)
+	if !stalePeer(err) || id == 0 {
+		return ms, err
+	}
+	again, ok := refresh(ctx, api, b, id)
+	if !ok {
+		return nil, err
+	}
+	return history(ctx, api, b, again, before, limit)
+}
+
+// messagesOf is the messages of an answer, the service ones (joins, pins, titles) too, and teaches the book their
+// peers.
+func messagesOf(b *book, res tg.MessagesMessagesClass) []tg.NotEmptyMessage {
 	box, ok := res.AsModified()
 	if !ok {
 		return nil
 	}
 	b.learn(box.GetUsers(), box.GetChats())
-	var out []*tg.Message
+	var out []tg.NotEmptyMessage
 	for _, m := range box.GetMessages() {
-		if m, ok := m.(*tg.Message); ok {
+		if m, ok := m.AsNotEmpty(); ok {
 			out = append(out, m)
 		}
 	}
@@ -182,7 +315,7 @@ func readMessages(ctx context.Context, api *tg.Client, b *book, args map[string]
 		return connectors.Result{}, err
 	}
 	before, _ := strconv.Atoi(strings.TrimSpace(args["before"]))
-	ms, err := history(ctx, api, b, peer, before, limitOf(args, 20))
+	ms, err := historyOf(ctx, api, b, peer, id, before, limitOf(args, 20))
 	if err != nil {
 		return connectors.Result{}, err
 	}
@@ -205,11 +338,11 @@ func readMessage(ctx context.Context, api *tg.Client, b *book, args map[string]s
 	if err != nil {
 		return connectors.Result{}, err
 	}
-	ms, err := history(ctx, api, b, peer, msgID+1, 1)
+	ms, err := historyOf(ctx, api, b, peer, id, msgID+1, 1)
 	if err != nil {
 		return connectors.Result{}, err
 	}
-	if len(ms) == 0 || ms[0].ID != msgID {
+	if len(ms) == 0 || ms[0].GetID() != msgID {
 		return connectors.Result{}, connectors.ErrNotFound
 	}
 	where := chatName(b, id)
@@ -223,6 +356,7 @@ func readSearch(ctx context.Context, api *tg.Client, b *book, args map[string]st
 		return connectors.Result{}, connectors.Sayf("q: required")
 	}
 	limit := limitOf(args, 20)
+	before, _ := strconv.Atoi(strings.TrimSpace(args["before"]))
 	var res tg.MessagesMessagesClass
 	var err error
 	where := "all chats"
@@ -235,10 +369,15 @@ func readSearch(ctx context.Context, api *tg.Client, b *book, args map[string]st
 		}
 		where = chatName(b, id)
 		res, err = api.MessagesSearch(ctx, &tg.MessagesSearchRequest{Peer: peer, Q: q,
-			Filter: &tg.InputMessagesFilterEmpty{}, Limit: limit})
+			Filter: &tg.InputMessagesFilterEmpty{}, OffsetID: before, Limit: limit})
 	} else {
-		res, err = api.MessagesSearchGlobal(ctx, &tg.MessagesSearchGlobalRequest{Q: q,
-			Filter: &tg.InputMessagesFilterEmpty{}, OffsetPeer: &tg.InputPeerEmpty{}, Limit: limit})
+		req := &tg.MessagesSearchGlobalRequest{Q: q, Filter: &tg.InputMessagesFilterEmpty{}, OffsetPeer: &tg.InputPeerEmpty{}, Limit: limit}
+		if next := strings.TrimSpace(args["next"]); next != "" {
+			if err := b.offsetOf(next, req); err != nil {
+				return connectors.Result{}, err
+			}
+		}
+		res, err = api.MessagesSearchGlobal(ctx, req)
 	}
 	if err != nil {
 		return connectors.Result{}, err
@@ -247,8 +386,41 @@ func readSearch(ctx context.Context, api *tg.Client, b *book, args map[string]st
 	if len(ms) == 0 {
 		return connectors.Result{Text: "Nothing found in " + where + "."}, nil
 	}
-	return connectors.Result{Text: fmt.Sprintf("%d messages found in %s, the latest first", len(ms), where),
-		Data: lines(b, selfOf(ctx, api), ms, where == "all chats"), From: "telegram: search in " + where}, nil
+	text := fmt.Sprintf("%d messages found in %s, the latest first", len(ms), where)
+	if len(ms) >= limit {
+		last := ms[len(ms)-1]
+		if where == "all chats" {
+			if s, ok := res.(*tg.MessagesMessagesSlice); ok {
+				if rate, ok := s.GetNextRate(); ok {
+					text += fmt.Sprintf("; more with next=%d_%d_%d", rate, markedPeer(last.GetPeerID()), last.GetID())
+				}
+			}
+		} else {
+			text += fmt.Sprintf("; more with before=%d", last.GetID())
+		}
+	}
+	return connectors.Result{Text: text, Data: lines(b, selfOf(ctx, api), ms, where == "all chats"),
+		From: "telegram: search in " + where}, nil
+}
+
+// offsetOf puts the next page of a global search ("rate_chat_message", as the last page said) into the request.
+func (b *book) offsetOf(next string, req *tg.MessagesSearchGlobalRequest) error {
+	parts := strings.Split(next, "_")
+	if len(parts) != 3 {
+		return connectors.Sayf("next: as the last search said, rate_chat_message")
+	}
+	rate, err1 := strconv.Atoi(parts[0])
+	chat, err2 := strconv.ParseInt(parts[1], 10, 64)
+	msg, err3 := strconv.Atoi(parts[2])
+	if err1 != nil || err2 != nil || err3 != nil {
+		return connectors.Sayf("next: as the last search said, rate_chat_message")
+	}
+	peer, ok := b.input(chat)
+	if !ok {
+		return connectors.Sayf("next: the chat %d is not known, search again from the start", chat)
+	}
+	req.OffsetRate, req.OffsetPeer, req.OffsetID = rate, peer, msg
+	return nil
 }
 
 func readMe(ctx context.Context, api *tg.Client) (connectors.Result, error) {
@@ -283,18 +455,34 @@ func chatName(b *book, id int64) string {
 }
 
 // lines writes messages one per line: [chat:id] time sender (reply to n) [media]: text.
-func lines(b *book, self int64, ms []*tg.Message, withChat bool) string {
+func lines(b *book, self int64, ms []tg.NotEmptyMessage, withChat bool) string {
 	var sb strings.Builder
-	for _, m := range ms {
-		chat := markedPeer(m.PeerID)
-		fmt.Fprintf(&sb, "[%d:%d] %s %s", chat, m.ID, time.Unix(int64(m.Date), 0).UTC().Format(time.RFC3339),
-			b.senderName(m, self))
+	for _, nm := range ms {
+		chat := markedPeer(nm.GetPeerID())
+		fmt.Fprintf(&sb, "[%d:%d] %s %s", chat, nm.GetID(), time.Unix(int64(nm.GetDate()), 0).UTC().Format(time.RFC3339),
+			b.fromName(nm, self))
 		if withChat {
 			sb.WriteString(" in " + b.name(chat))
 		}
-		if r, ok := m.GetReplyTo(); ok {
-			if h, ok := r.(*tg.MessageReplyHeader); ok && h.ReplyToMsgID != 0 {
-				fmt.Fprintf(&sb, " (reply to %d)", h.ReplyToMsgID)
+		m, ok := nm.(*tg.Message)
+		if !ok {
+			if svc, ok := nm.(*tg.MessageService); ok {
+				sb.WriteString(" [service]: " + actionText(b, svc.Action) + "\n")
+			}
+			continue
+		}
+		if topic, reply := replyOf(m); topic != 0 || reply != 0 {
+			if topic != 0 {
+				fmt.Fprintf(&sb, " (topic %d)", topic)
+			}
+			if reply != 0 {
+				fmt.Fprintf(&sb, " (reply to %d", reply)
+				if h, ok := m.ReplyTo.(*tg.MessageReplyHeader); ok {
+					if p, ok := h.GetReplyToPeerID(); ok && markedPeer(p) != chat {
+						sb.WriteString(" in " + clip(b.name(markedPeer(p)), 80))
+					}
+				}
+				sb.WriteString(")")
 			}
 		}
 		if f, ok := m.GetFwdFrom(); ok {
@@ -307,12 +495,159 @@ func lines(b *book, self int64, ms []*tg.Message, withChat bool) string {
 			}
 			sb.WriteString(" (forwarded from " + clip(oneLine(from), 80) + ")")
 		}
-		if k := mediaKind(m); k != "" {
+		if at, ok := m.GetEditDate(); ok && at > 0 {
+			sb.WriteString(" (edited " + time.Unix(int64(at), 0).UTC().Format(time.RFC3339) + ")")
+		}
+		if k := attachment(m); k != "" {
 			sb.WriteString(" [" + k + "]")
 		}
-		sb.WriteString(": " + strings.ReplaceAll(m.Message, "\n", "\n    ") + "\n")
+		// The whole text, every line of it; a caption of a photo or a file is the message's text too.
+		sb.WriteString(": " + strings.ReplaceAll(m.Message, "\n", "\n    "))
+		if links := linksOf(m); len(links) > 0 {
+			sb.WriteString("\n    links: " + strings.Join(links, " "))
+		}
+		sb.WriteString("\n")
 	}
 	return sb.String()
+}
+
+// fromName names who wrote a message of any kind.
+func (b *book) fromName(m tg.NotEmptyMessage, self int64) string {
+	switch m := m.(type) {
+	case *tg.Message:
+		return b.senderName(m, self)
+	case *tg.MessageService:
+		if m.Out {
+			return "me"
+		}
+		from, ok := m.GetFromID()
+		if !ok {
+			from = m.PeerID
+		}
+		if id := markedPeer(from); id == self {
+			return "me"
+		} else {
+			return clip(b.name(id), 80)
+		}
+	}
+	return ""
+}
+
+// replyOf is the forum topic a message is in and the message it answers (0 when none). In a forum a message of a
+// topic carries the topic's first message as its reply, which is not an answer to it.
+func replyOf(m *tg.Message) (topic, reply int) {
+	h, ok := m.ReplyTo.(*tg.MessageReplyHeader)
+	if !ok {
+		return 0, 0
+	}
+	if !h.ForumTopic {
+		return 0, h.ReplyToMsgID
+	}
+	if top, ok := h.GetReplyToTopID(); ok && top != 0 {
+		return top, h.ReplyToMsgID
+	}
+	return h.ReplyToMsgID, 0
+}
+
+// linksOf is the links a message's entities hold that its text does not show: a word linked to an address, a person
+// named by a mention without @username.
+func linksOf(m *tg.Message) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, e := range m.Entities {
+		var link string
+		switch e := e.(type) {
+		case *tg.MessageEntityTextURL:
+			link = e.URL
+		case *tg.MessageEntityMentionName:
+			link = "tg://user?id=" + strconv.FormatInt(e.UserID, 10)
+		}
+		if link != "" && !seen[link] && len(out) < 20 {
+			seen[link] = true
+			out = append(out, clip(link, 300))
+		}
+	}
+	return out
+}
+
+// attachment names what a message carries besides its text: the kind, a file's name and size.
+func attachment(m *tg.Message) string {
+	k := mediaKind(m)
+	md, ok := m.Media.(*tg.MessageMediaDocument)
+	if !ok || k == "" {
+		return k
+	}
+	doc, ok := md.Document.(*tg.Document)
+	if !ok {
+		return k
+	}
+	name := ""
+	for _, a := range doc.Attributes {
+		if a, ok := a.(*tg.DocumentAttributeFilename); ok {
+			name = clip(a.FileName, 60)
+		}
+	}
+	if name != "" && !strings.HasPrefix(k, "file ") {
+		k += " " + name
+	}
+	if doc.Size > 0 {
+		k += ", " + sizeOf(doc.Size)
+	}
+	return k
+}
+
+func sizeOf(n int64) string {
+	switch {
+	case n >= 1<<20:
+		return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
+	case n >= 1<<10:
+		return fmt.Sprintf("%d KB", n/(1<<10))
+	}
+	return fmt.Sprintf("%d B", n)
+}
+
+// actionText says what a service message tells: who joined, left, what was pinned or renamed.
+func actionText(b *book, a tg.MessageActionClass) string {
+	users := func(ids []int64) string {
+		var names []string
+		for _, id := range ids {
+			names = append(names, b.name(markUser(id)))
+		}
+		return strings.Join(names, ", ")
+	}
+	switch a := a.(type) {
+	case *tg.MessageActionChatAddUser:
+		return "added " + users(a.Users)
+	case *tg.MessageActionChatDeleteUser:
+		return "removed " + users([]int64{a.UserID})
+	case *tg.MessageActionChatJoinedByLink, *tg.MessageActionChatJoinedByRequest:
+		return "joined by a link"
+	case *tg.MessageActionChatEditTitle:
+		return "renamed the chat to «" + oneLine(a.Title) + "»"
+	case *tg.MessageActionChatEditPhoto:
+		return "changed the chat's photo"
+	case *tg.MessageActionPinMessage:
+		return "pinned a message"
+	case *tg.MessageActionChatCreate:
+		return "created the group «" + oneLine(a.Title) + "»"
+	case *tg.MessageActionChannelCreate:
+		return "created «" + oneLine(a.Title) + "»"
+	case *tg.MessageActionChatMigrateTo:
+		return "moved the group to the supergroup " + strconv.FormatInt(markChannel(a.ChannelID), 10)
+	case *tg.MessageActionChannelMigrateFrom:
+		return "the group " + strconv.FormatInt(markChat(a.ChatID), 10) + " became this supergroup"
+	case *tg.MessageActionTopicCreate:
+		return "created the topic «" + oneLine(a.Title) + "»"
+	case *tg.MessageActionTopicEdit:
+		return "edited a topic"
+	case *tg.MessageActionPhoneCall:
+		return "a call"
+	case *tg.MessageActionGroupCall:
+		return "a group call"
+	case *tg.MessageActionHistoryClear:
+		return "cleared the history"
+	}
+	return strings.TrimPrefix(a.TypeName(), "messageAction")
 }
 
 // mediaKind names what a message carries besides its text.

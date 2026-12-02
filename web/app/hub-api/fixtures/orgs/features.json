@@ -64,6 +64,11 @@
       "name": "env.own",
       "enabled": false,
       "forced": false
+    },
+    {
+      "name": "hooks.nospool",
+      "enabled": false,
+      "forced": false
     }
   ]
 }

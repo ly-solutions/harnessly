@@ -437,6 +437,7 @@ func (f *Feed) apply(u *Update, s step) {
 	}
 	// A turn that took lines after it ended has new counters and maybe an answer: its record goes out again.
 	for _, id := range s.regrown {
+		f.recovered(id)
 		if ev, ok := wire.TurnEndEv(f.b.turns[f.b.byTurn[id]].rec); ok {
 			u.Events = append(u.Events, ev)
 		}
@@ -622,6 +623,32 @@ func (f *Feed) end(id string, e end) {
 	}
 	if e.status == wire.TurnFailed {
 		t.rec.Failure = e.failure
+	}
+	f.recovered(id)
+}
+
+// recovered ends as done a failed turn the agent answered after all: its model refused the call (the login expired),
+// the person logged in again, and the CLI wrote the answer into the same turn.
+func (f *Feed) recovered(id string) {
+	t := f.b.turns[f.b.byTurn[id]]
+	if t.rec.Status != wire.TurnFailed {
+		return
+	}
+	refused, answered := false, false
+	for _, entryID := range t.entries {
+		switch e := f.b.entries[f.b.byID[entryID]]; {
+		case e.T == wire.EntryNotice && e.Code == "agent-notice" && e.Level == wire.NoticeError:
+			refused, answered = true, false
+		case e.T == wire.EntrySay:
+			answered = refused
+		}
+	}
+	if !answered {
+		return
+	}
+	t.rec.Status, t.rec.Failure = wire.TurnDone, nil
+	if e, ok := f.ends[id]; ok {
+		f.ends[id] = end{wire.TurnDone, nil, e.at}
 	}
 }
 

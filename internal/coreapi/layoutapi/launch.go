@@ -55,6 +55,10 @@ type Launch struct {
 	// the person and working in a chat. Its tools then reach the agent, so the task it handed over can report back to it
 	// nil: no app is turned on this way.
 	FromApp func(id string) bool
+	// Continue puts a routine's run into the chat it continues (convo.DeliverRoutine); RunEnvDir keeps the
+	// runs' environment files. nil or "": this runtime continues no chat.
+	Continue  func(ctx context.Context, conv, runID, text string) wire.CmdResult
+	RunEnvDir string
 }
 
 // LaunchRoutes are the launch slice's routes: starting conversations, documents, evals, side chats and Codex lines.
@@ -78,6 +82,7 @@ func (a *api) launchTable() []entry {
 	add(p+"/conversations", true, func(c *call) { a.conversations(c, false) })
 	add(p+"/conversations/opus-first", false, func(c *call) { a.conversations(c, true) })
 	add(p+"/automations/start", false, a.automationStart)
+	add(p+"/automations/send", false, a.automationSend)
 	add(p+"/docs/deliver", false, a.docsDeliver)
 	add(p+"/docs/resolve-pane", false, a.docsResolvePane)
 	add(p+"/eval/start", false, a.evalStart)

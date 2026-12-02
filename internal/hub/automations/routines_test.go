@@ -162,7 +162,7 @@ func TestQuietRunIsNotHeardAndKeepsTheMemory(t *testing.T) {
 	}
 	run2, _ := s.runByID(context.Background(), run.ID)
 	_ = run2
-	p := s.buildRoutinePrompt(r, Run{ID: "x", EventPayload: json.RawMessage(`{}`), Fingerprint: "manual:1"})
+	p := s.buildRoutinePrompt(r, Run{ID: "x", EventPayload: json.RawMessage(`{}`), Fingerprint: "manual:1"}, "")
 	for _, want := range []string{mem, "вручную", "x-result-token", "Собери дайджест дня", "outcome"} {
 		if !strings.Contains(p, want) {
 			t.Errorf("prompt has no %q", want)

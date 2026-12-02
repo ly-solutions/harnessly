@@ -70,14 +70,25 @@ const appToolsFresh = 5 * time.Minute
 
 // AppTools lists the tools of a connection with their read-only mark, kept for a few minutes.
 func (s *Service) AppTools(ctx context.Context, id string) ([]AppTool, error) {
-	appToolsMu.Lock()
-	c, ok := appTools[id]
-	appToolsMu.Unlock()
-	if ok && time.Since(c.at) < appToolsFresh {
-		return c.tools, nil
+	return s.appToolsOf(ctx, id, s.Get, true)
+}
+
+// AppToolsExact rechecks the tool annotations for the selected account rather than using a legacy cached schema.
+func (s *Service) AppToolsExact(ctx context.Context, id string) ([]AppTool, error) {
+	return s.appToolsOf(ctx, id, s.activeExact, false)
+}
+
+func (s *Service) appToolsOf(ctx context.Context, id string, lookup func(string) (Server, error), cached bool) ([]AppTool, error) {
+	if cached {
+		appToolsMu.Lock()
+		c, ok := appTools[id]
+		appToolsMu.Unlock()
+		if ok && time.Since(c.at) < appToolsFresh {
+			return c.tools, nil
+		}
 	}
 	var tools []AppTool
-	_, err := s.withServer(ctx, id, func(c caller) (json.RawMessage, error) {
+	_, err := s.withServer(ctx, id, lookup, true, func(c caller) (json.RawMessage, error) {
 		tools = nil
 		cursor := ""
 		for range maxToolPages {
@@ -117,9 +128,11 @@ func (s *Service) AppTools(ctx context.Context, id string) ([]AppTool, error) {
 	if err != nil {
 		return nil, err
 	}
-	appToolsMu.Lock()
-	appTools[id] = appToolCache{at: time.Now(), tools: tools}
-	appToolsMu.Unlock()
+	if cached {
+		appToolsMu.Lock()
+		appTools[id] = appToolCache{at: time.Now(), tools: tools}
+		appToolsMu.Unlock()
+	}
 	return tools, nil
 }
 
@@ -203,6 +216,10 @@ func (s *Service) Redact(id string, b []byte) []byte {
 	if o := cr.OAuth; o != nil {
 		keys = append(keys, o.AccessToken, o.RefreshToken, o.ClientSecret)
 	}
+	return redactKeys(b, keys...)
+}
+
+func redactKeys(b []byte, keys ...string) []byte {
 	for _, k := range keys {
 		if len(k) >= 8 {
 			b = bytes.ReplaceAll(b, []byte(k), []byte("[key]"))

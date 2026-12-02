@@ -40,6 +40,7 @@ export const useHubProjects = () => {
   const hubUrl = appConfig().hubUrl;
   const switches = useHubSwitches();
   const on = switches?.projects === true;
+  // the rows the last page read draw until the hub answers.
   const [snapshot, setSnapshot] = useState(() => ({
     rows: readProjects(keptRead<unknown>(KEPT)),
     readyForDeletion: false,

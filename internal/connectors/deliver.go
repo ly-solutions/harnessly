@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -22,14 +23,54 @@ type hubDest struct{ send HubSend }
 func (hubDest) Name() string        { return "hub" }
 func (hubDest) Wants(Envelope) bool { return true }
 
+// ErrRefused marks a HubSend error that refuses this one event for good (it will never be taken): the event leaves the
+// outbox and the connection says so, while the rest of the batch goes on. Any other error keeps the event for later.
+var ErrRefused = errors.New("refused")
+
+// RefusedError is what Deliver answers for the events a destination refused for good, beside the ones it took: the
+// runner drops them at once and tells the person, instead of retrying them until giveUp.
+type RefusedError struct {
+	Fingerprints []string
+	Reason       string
+	// Err is a transient error that stopped the batch after the refusals, if any.
+	Err error
+}
+
+func (e *RefusedError) Error() string {
+	msg := fmt.Sprintf("%d events refused: %s", len(e.Fingerprints), e.Reason)
+	if e.Err != nil {
+		msg += "; " + e.Err.Error()
+	}
+	return msg
+}
+
+func (e *RefusedError) Unwrap() error { return e.Err }
+
 func (h hubDest) Deliver(ctx context.Context, batch []Envelope) ([]string, error) {
 	var taken []string
+	var ref *RefusedError
 	for _, e := range batch {
 		source, fp, ev := e.HubEvent()
-		if err := h.send(ctx, source, fp, ev); err != nil {
+		err := h.send(ctx, source, fp, ev)
+		if errors.Is(err, ErrRefused) {
+			// One event the hub will never take does not hold the ones after it.
+			if ref == nil {
+				ref = &RefusedError{Reason: err.Error()}
+			}
+			ref.Fingerprints = append(ref.Fingerprints, e.Fingerprint)
+			continue
+		}
+		if err != nil {
+			if ref != nil {
+				ref.Err = err
+				return taken, ref
+			}
 			return taken, err
 		}
 		taken = append(taken, e.Fingerprint)
+	}
+	if ref != nil {
+		return taken, ref
 	}
 	return taken, nil
 }

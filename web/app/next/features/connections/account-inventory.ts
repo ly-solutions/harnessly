@@ -1,0 +1,145 @@
+import type { IConn } from '@/next/features/connections/api';
+import { MCP_AUTH, MCP_STATE, type IMcpServer } from '@/next/features/connections/mcp-api';
+import { CONNECTION_STATE, HUB_AUTH, type IConnectorsList } from '@/next/features/connectors/api';
+
+export type AccountState = 'ready' | 'signin' | 'denied' | 'unreachable' | 'disabled' | 'error' | 'unknown';
+export type AccountRoute =
+  'runtime' | 'agent-config' | 'holder' | 'no-path' | 'waiting' | 'offline' | 'unknown';
+export type AccountSource = 'native' | 'connector' | 'mcp';
+
+export type AccountGrants =
+  | { kind: 'scopes'; scopes: readonly string[] }
+  | { kind: 'confirm' }
+  | { kind: 'env-readonly' }
+  | { kind: 'public' }
+  | { kind: 'unknown' };
+
+export interface ConnectionAccount {
+  source: AccountSource;
+  id: string;
+  provider: string;
+  providerLabel?: string;
+  name: string;
+  identity: string;
+  host: string;
+  state: AccountState;
+  route: AccountRoute;
+  holder: string;
+  primary?: boolean;
+  capabilities: readonly string[];
+  grants: AccountGrants;
+  toolCount?: number;
+  actions?: readonly string[];
+}
+
+const host = (raw: string): string => {
+  try {
+    const url = new URL(raw);
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.host : '';
+  } catch {
+    return '';
+  }
+};
+
+const stateOf = (state: string): AccountState => {
+  switch (state) {
+    case MCP_STATE.ok:
+      return 'ready';
+    case MCP_STATE.signin:
+    case MCP_STATE.denied:
+    case MCP_STATE.unreachable:
+      return state;
+    default:
+      return 'unknown';
+  }
+};
+
+// Runtime record IDs are namespaced by their source. Display names, hostnames and identity labels are not proof
+// that two records have the same credentials. Do not use them to merge records or select an execution route.
+export const accountKey = (account: Pick<ConnectionAccount, 'source' | 'id'>) =>
+  `${account.source}:${account.id}`;
+
+export const connectionAccounts = (
+  native: readonly IConn[],
+  mcp: readonly IMcpServer[],
+  connectors: IConnectorsList | null,
+): ConnectionAccount[] => [
+  ...native.map((c): ConnectionAccount => ({
+    source: 'native',
+    id: c.id,
+    provider: c.kind,
+    name: c.name,
+    identity: c.me?.name || c.login,
+    host: host(c.baseUrl),
+    state: stateOf(c.state),
+    route: 'runtime',
+    holder: '',
+    primary: c.primary,
+    capabilities: c.capabilities,
+    grants: c.env ? { kind: 'env-readonly' } : { kind: 'unknown' },
+  })),
+  ...mcp.map((s): ConnectionAccount => {
+    let grants: AccountGrants = { kind: 'unknown' };
+    if (s.scopes && s.scopes.length > 0) grants = { kind: 'scopes', scopes: s.scopes };
+    else if (s.auth === MCP_AUTH.none) grants = { kind: 'public' };
+    return {
+      source: 'mcp',
+      id: s.id,
+      provider: s.catalogId || s.slug,
+      name: s.name,
+      identity: s.me,
+      host: host(s.url),
+      state: (s.agent ? s.agent.present : s.enabled) ? stateOf(s.state) : 'disabled',
+      // A runtime-owned MCP server is exposed to agents through this machine's CLI proxy, not the browser.
+      route: s.agent ? 'agent-config' : 'runtime',
+      holder: '',
+      capabilities: [],
+      grants,
+      toolCount: s.tools.length,
+    };
+  }),
+  ...(connectors?.connections ?? []).map((c): ConnectionAccount => {
+    const hub = c.hub?.managed ? c.hub : null;
+    let route: AccountRoute = 'runtime';
+    if (hub) {
+      if (hub.auth === HUB_AUTH.noPath) route = 'no-path';
+      else if (hub.waiting || !hub.machine) route = 'waiting';
+      else route = hub.online ? 'holder' : 'offline';
+    }
+    const signin = c.next !== null || hub?.auth === HUB_AUTH.relogin || hub?.auth === HUB_AUTH.new;
+    const state = signin
+      ? 'signin'
+      : hub?.auth === HUB_AUTH.pending || hub?.auth === HUB_AUTH.noPath
+        ? 'unknown'
+        : c.state === CONNECTION_STATE.ok
+          ? 'ready'
+          : c.state === CONNECTION_STATE.error
+            ? 'error'
+            : 'unknown';
+    const spec = connectors?.catalog.find((item) => item.id === c.connector);
+    return {
+      source: 'connector',
+      id: c.id,
+      provider: c.connector,
+      providerLabel: spec?.title,
+      name: c.name,
+      identity: c.account,
+      host: '',
+      state,
+      route,
+      holder: hub?.machineName ?? '',
+      capabilities: [],
+      grants: spec?.actions?.length ? { kind: 'confirm' } : { kind: 'unknown' },
+      toolCount: spec?.tools?.length,
+      actions: spec?.actions,
+    };
+  }),
+];
+
+export const accountMatches = (account: ConnectionAccount, query: string): boolean => {
+  const text = query.trim().toLocaleLowerCase();
+  if (!text) return true;
+  return [account.name, account.provider, account.providerLabel ?? '', account.identity, account.host].some(
+    (v) => v.toLocaleLowerCase().includes(text),
+  );
+};

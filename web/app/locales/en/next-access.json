@@ -299,5 +299,19 @@
   "next.access.general.restrictedLead": "Only people with access can open it",
   "next.access.general.anyoneLead": "Anyone with the link can open it without signing in",
   "next.access.general.scope": "Who can open it with the link",
-  "next.access.general.copied": "Link copied: it opens without signing in"
+  "next.access.general.copied": "Link copied: it opens without signing in",
+  "next.access.place.title": "Where the project lives",
+  "next.access.place.onMachine": "The project is only on your machine: the hub does not have it, and colleagues cannot open it even if you gave them access.",
+  "next.access.place.inHub": "The project is in the hub: colleagues with access open it from there, even when your machine is off, and do not download it.",
+  "next.access.place.fromHub": "The project opens from the hub; this machine has no copy of it.",
+  "next.access.place.taken": "You took the project to work: its copy is on this machine.",
+  "next.access.place.toHub": "Upload to the hub",
+  "next.access.place.toMachine": "Keep only on my machine",
+  "next.access.place.askHub": "The project will be uploaded to the hub. Colleagues with access will open it even when your machine is off.",
+  "next.access.place.askMachine": "The project's files will be removed from the hub and from colleagues' machines, and guest links will stop opening. What colleagues already saw or copied cannot be recalled.",
+  "next.access.place.confirmHub": "Upload",
+  "next.access.place.confirmMachine": "Remove from the hub",
+  "next.access.place.cancel": "Cancel",
+  "next.access.place.take": "Take to work",
+  "next.access.place.drop": "Remove from this machine"
 }

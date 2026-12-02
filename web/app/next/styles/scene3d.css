@@ -1060,3 +1060,339 @@ li[data-resolved='true'] .hx-scene3d__pinno {
   opacity: 0.45;
   cursor: default;
 }
+
+/* ---- the model's build: a little cube that assembles itself and floats in the accent's glow, sparks around it,
+   the exporter's step and a bar of the steps. Calm under reduced motion: the cube stays whole, the bar still moves. */
+.hx-s3load {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  text-align: center;
+  color: var(--hx-fg-2);
+  animation: hx-s3load-in 420ms var(--hx-ease-out, ease-out) both;
+}
+.hx-s3load__art {
+  position: relative;
+  width: 168px;
+  height: 168px;
+  margin-bottom: 10px;
+  perspective: 520px;
+}
+.hx-s3load__glow {
+  position: absolute;
+  inset: 14px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--hx-accent) 34%, transparent),
+    color-mix(in srgb, var(--hx-accent) 0%, transparent) 68%
+  );
+  filter: blur(6px);
+  animation: hx-s3load-breathe 3.2s ease-in-out infinite;
+}
+.hx-s3load__float {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  transform-style: preserve-3d;
+  animation: hx-s3load-float 3.2s ease-in-out infinite;
+}
+.hx-s3load__cube {
+  --s: 56px;
+  position: relative;
+  width: var(--s);
+  height: var(--s);
+  transform-style: preserve-3d;
+  animation: hx-s3load-turn 9s linear infinite;
+}
+.hx-s3load__face {
+  position: absolute;
+  inset: 0;
+  border-radius: 9px;
+  border: 1.5px solid color-mix(in srgb, var(--hx-accent) 85%, white);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--hx-accent) 42%, transparent),
+    color-mix(in srgb, var(--hx-accent) 12%, transparent)
+  );
+  box-shadow: inset 0 0 14px color-mix(in srgb, var(--hx-accent) 40%, transparent);
+  animation: hx-s3load-assemble 4.8s var(--hx-ease-out, ease-out) infinite;
+}
+.hx-s3load__face[data-face='front'] {
+  --t: translateZ(calc(var(--s) / 2));
+  animation-delay: 0ms;
+}
+.hx-s3load__face[data-face='right'] {
+  --t: rotateY(90deg) translateZ(calc(var(--s) / 2));
+  animation-delay: 160ms;
+}
+.hx-s3load__face[data-face='top'] {
+  --t: rotateX(90deg) translateZ(calc(var(--s) / 2));
+  animation-delay: 320ms;
+}
+.hx-s3load__face[data-face='back'] {
+  --t: rotateY(180deg) translateZ(calc(var(--s) / 2));
+  animation-delay: 480ms;
+}
+.hx-s3load__face[data-face='left'] {
+  --t: rotateY(-90deg) translateZ(calc(var(--s) / 2));
+  animation-delay: 640ms;
+}
+.hx-s3load__face[data-face='bottom'] {
+  --t: rotateX(-90deg) translateZ(calc(var(--s) / 2));
+  animation-delay: 800ms;
+}
+.hx-s3load__orbit {
+  position: absolute;
+  inset: 8px;
+  animation: hx-s3load-orbit 7s linear infinite;
+}
+.hx-s3load__spark {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  margin: -3px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--hx-accent) 70%, white);
+  box-shadow: 0 0 8px var(--hx-accent);
+  animation: hx-s3load-twinkle 1.8s ease-in-out infinite;
+}
+.hx-s3load__spark:nth-child(1) {
+  transform: rotate(0deg) translateX(72px);
+}
+.hx-s3load__spark:nth-child(2) {
+  transform: rotate(72deg) translateX(64px) scale(0.7);
+  animation-delay: 360ms;
+}
+.hx-s3load__spark:nth-child(3) {
+  transform: rotate(144deg) translateX(76px) scale(0.55);
+  animation-delay: 720ms;
+}
+.hx-s3load__spark:nth-child(4) {
+  transform: rotate(216deg) translateX(60px) scale(0.85);
+  animation-delay: 1080ms;
+}
+.hx-s3load__spark:nth-child(5) {
+  transform: rotate(288deg) translateX(70px) scale(0.6);
+  animation-delay: 1440ms;
+}
+.hx-s3load__shadow {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  width: 64px;
+  height: 10px;
+  margin-left: -32px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--hx-fg-1) 16%, transparent);
+  filter: blur(4px);
+  animation: hx-s3load-shadow 3.2s ease-in-out infinite;
+}
+.hx-s3load__title {
+  margin: 0;
+  color: var(--hx-fg-1);
+  font-size: 15px;
+  font-weight: 600;
+}
+.hx-s3load__stage {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin: 0;
+  min-height: 20px;
+  font-size: 13px;
+}
+.hx-s3load__stage-text {
+  animation: hx-s3load-in 360ms var(--hx-ease-out, ease-out) both;
+}
+.hx-s3load__time {
+  color: var(--hx-fg-3);
+  font-variant-numeric: tabular-nums;
+}
+.hx-s3load__bar {
+  display: flex;
+  gap: 4px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.hx-s3load__bar li {
+  width: 22px;
+  height: 4px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--hx-fg-3) 30%, transparent);
+  transition: background-color 300ms ease;
+}
+.hx-s3load__bar li[data-state='done'] {
+  background: var(--hx-accent);
+}
+.hx-s3load__bar li[data-state='now'] {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--hx-accent) 30%, transparent),
+    var(--hx-accent),
+    color-mix(in srgb, var(--hx-accent) 30%, transparent)
+  );
+  background-size: 200% 100%;
+  animation: hx-s3load-flow 1.2s linear infinite;
+}
+.hx-s3load__hint {
+  max-width: 360px;
+  margin: 8px 0 0;
+  color: var(--hx-fg-3);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.hx-s3load[data-phase='waiting'] .hx-s3load__cube,
+.hx-s3load[data-phase='queued'] .hx-s3load__cube {
+  animation-duration: 16s;
+}
+
+/* Over a previous model while the new one builds: a pill above the pin hint, clear of the toolbar, its dot breathing. */
+.hx-scene3d__refresh {
+  position: absolute;
+  bottom: 48px;
+  left: 50%;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 24px);
+  padding: 6px 12px;
+  border-radius: 999px;
+  transform: translateX(-50%);
+  background: color-mix(in srgb, var(--hx-bg-raised) 86%, transparent);
+  backdrop-filter: blur(10px);
+  box-shadow: var(--hx-shadow-md);
+  color: var(--hx-fg-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  animation: hx-s3load-in 320ms var(--hx-ease-out, ease-out) both;
+}
+.hx-scene3d__refresh > span:not(.hx-scene3d__refresh-dot) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hx-scene3d__refresh-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--hx-accent);
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--hx-accent) 50%, transparent);
+  animation: hx-s3load-ping 1.6s ease-out infinite;
+}
+.hx-scene3d__refresh[data-failed='1'] .hx-scene3d__refresh-dot {
+  background: var(--hx-danger);
+  animation: none;
+}
+.hx-scene3d__refresh details {
+  white-space: normal;
+}
+.hx-scene3d__refresh .hx-scene3d__error {
+  max-width: 520px;
+  max-height: 200px;
+  overflow: auto;
+  text-align: left;
+}
+
+@keyframes hx-s3load-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@keyframes hx-s3load-float {
+  50% {
+    transform: translateY(-10px);
+  }
+}
+@keyframes hx-s3load-shadow {
+  50% {
+    transform: scaleX(0.78);
+    opacity: 0.6;
+  }
+}
+@keyframes hx-s3load-breathe {
+  50% {
+    transform: scale(1.12);
+    opacity: 0.75;
+  }
+}
+@keyframes hx-s3load-turn {
+  from {
+    transform: rotateX(-24deg) rotateY(0deg);
+  }
+  to {
+    transform: rotateX(-24deg) rotateY(360deg);
+  }
+}
+/* A face flies in from afar, holds, and drifts out again, so the cube keeps assembling. */
+@keyframes hx-s3load-assemble {
+  0% {
+    opacity: 0;
+    transform: var(--t) translateZ(40px) scale(0.6);
+  }
+  18%,
+  78% {
+    opacity: 1;
+    transform: var(--t);
+  }
+  100% {
+    opacity: 0;
+    transform: var(--t) translateZ(28px) scale(0.85);
+  }
+}
+@keyframes hx-s3load-orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes hx-s3load-twinkle {
+  50% {
+    opacity: 0.25;
+  }
+}
+@keyframes hx-s3load-flow {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+@keyframes hx-s3load-ping {
+  70% {
+    box-shadow: 0 0 0 7px color-mix(in srgb, var(--hx-accent) 0%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--hx-accent) 0%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hx-s3load__face {
+    animation: none;
+    transform: var(--t);
+  }
+  .hx-s3load__float,
+  .hx-s3load__orbit,
+  .hx-s3load__glow,
+  .hx-s3load__shadow {
+    animation: none;
+  }
+  .hx-s3load__cube {
+    animation-duration: 40s;
+  }
+}

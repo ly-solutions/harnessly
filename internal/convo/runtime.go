@@ -773,6 +773,28 @@ func (r *Runtime) Hook(id string, h Hook) error {
 	})
 }
 
+// InputTurnStarted is the start of a turn as the conversation's structured channel tells it (e.g. Antigravity ACP
+// bridge): moves the conversation into working so the sidebar spinner and transcript polling stay active immediately.
+func (r *Runtime) InputTurnStarted(id string) error {
+	a := r.actor(id)
+	if a == nil {
+		return ErrNotFound
+	}
+	return r.on(a, func(c *conv, now time.Time) {
+		c.inputTurns = true
+		c.quietSince = time.Time{}
+		switch c.rec.State.K {
+		case wire.StateWorking:
+		case wire.StateUnknown, wire.StateStopped:
+			c.input(agentstate.Input{K: agentstate.ScreenBusy}, now)
+		default:
+			c.input(agentstate.Input{K: agentstate.PromptSubmit}, now)
+		}
+		c.read(now)
+		c.observe(now)
+	})
+}
+
 // InputTurnEnded is the end of a turn as the conversation's structured channel tells it: failed says the turn ended on
 // an error, detail what the agent said of it.
 func (r *Runtime) InputTurnEnded(id string, failed bool, detail string) error {
@@ -1205,6 +1227,8 @@ func (r *Runtime) Context(ctx context.Context, id string) (wire.ConvContext, err
 		limit := int64(wire.ContextWindow)
 		if m := c.rec.Model; m != nil && strings.HasSuffix(m.ID, "[1m]") {
 			limit = wire.ContextWindowLong
+		} else if c.rec.Provider == wire.ProviderAntigravity && (c.rec.Model == nil || !strings.HasPrefix(strings.ToLower(c.rec.Model.ID), "claude")) {
+			limit = wire.ContextWindowLong
 		}
 		if r.d.Window != nil {
 			// What the agent reports is its real window (a model may run with the long one without the suffix).
@@ -1212,7 +1236,7 @@ func (r *Runtime) Context(ctx context.Context, id string) (wire.ConvContext, err
 			if reported > 0 {
 				limit = reported
 			}
-			if used == 0 {
+			if used == 0 || (c.rec.Provider == wire.ProviderAntigravity && reportedUsed > 0) {
 				used = reportedUsed
 			}
 		}

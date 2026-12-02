@@ -117,6 +117,11 @@ var (
 		{Key: OptHistory, Kind: OptKindBool},
 		{Key: OptMemories, Kind: OptKindBool},
 	}
+	antigravityOptions = []AgentOptionSpec{
+		{Key: OptModel, Kind: OptKindText, Pattern: modelName},
+		{Key: OptEffort, Kind: OptKindEnum, Enum: efforts},
+		{Key: OptPermissionMode, Kind: OptKindEnum, Enum: []string{"request-review", "auto", "plan"}},
+	}
 )
 
 // AgentOptionSpecs are the options a provider's CLI takes, in the order the page lists them.
@@ -126,6 +131,8 @@ func AgentOptionSpecs(p Provider) []AgentOptionSpec {
 		return claudeOptions
 	case ProviderCodex:
 		return codexOptions
+	case ProviderAntigravity:
+		return antigravityOptions
 	}
 	return nil
 }

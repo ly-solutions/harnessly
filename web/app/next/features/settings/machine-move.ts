@@ -13,7 +13,6 @@ export interface IMoveFailure {
   object: string;
   code: string;
   error: string;
-  name?: string;
   attempts: number;
 }
 
@@ -45,7 +44,6 @@ const readFailure = (v: unknown): IMoveFailure | null => {
     object: o.object,
     code: str(o.code),
     error: str(o.error),
-    name: str(o.name),
     attempts: num(o.attempts),
   };
 };
@@ -102,19 +100,8 @@ export const moveStopped = (m: IMachineMove): boolean => m.failed > m.retrying &
 export const moveLine = (m: IMachineMove | null, machine: string): string | null => {
   if (m === null || m.total === 0 || moveDone(m)) return null;
   const moved = m.verified + m.skipped;
-  if (moveStopped(m)) return plural(m.failed, 'next.move.stopped', { moved: m.verified, total: m.total });
+  if (moveStopped(m)) return plural(m.failed, 'next.move.stopped', { machine, moved, total: m.total });
   return t('next.move.moving', { machine, moved, total: m.total });
-};
-
-export const moveSummary = (m: IMachineMove): string => {
-  const changed = m.failures.filter((f) => f.code === 'MIG-HASH');
-  if (!changed.length) return moveCodes(m);
-  const names = changed
-    .map((f) => f.name)
-    .filter(Boolean)
-    .slice(0, 3)
-    .join(', ');
-  return [t('next.move.hashHint'), names].filter(Boolean).join(' ');
 };
 
 /** The codes that failed, each once with how many: «MIG-READ ×6, MIG-HASH ×2». */

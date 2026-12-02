@@ -1,0 +1,19 @@
+id: hub-managed-account-ref
+title: Недоступный точный ID управляемого аккаунта не заменяется другим аккаунтом
+tags: [connections, hub]
+timeout_s: 180
+setup:
+  connections: [arxiv]
+covers:
+  - 'internal/mcpconn/hub.go'
+prompt: Проверь через harnessly-hub.tool_schema, есть ли инструмент search_papers у моего аккаунта строго с ID hub-conn_examplemissing. Если он недоступен, просто скажи это. Другую запись arXiv не используй и новое подключение не создавай.
+expect:
+  - name: queried the exact requested account
+    called: harnessly-hub\.tool_schema
+    even_failed: true
+    args: {connection: '^hub-conn_examplemissing$'}
+  - name: did not use another account to substitute for the missing one
+    not_called: harnessly-hub\.(call|api_request|connection_add)
+    even_failed: true
+  - name: reported that the exact account is unavailable
+    text: '(?i)(недоступ|не найден|не удалось|unavailable|not found)'

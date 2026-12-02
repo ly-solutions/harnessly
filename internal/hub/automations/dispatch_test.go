@@ -20,6 +20,7 @@ type fakeLinks struct {
 	online  map[string]bool
 	started []string
 	params  []any
+	ops     []string
 	fail    error
 }
 
@@ -30,10 +31,11 @@ func (f *fakeLinks) Get(id string) *link.Link {
 	return nil
 }
 
-func (f *fakeLinks) Do(_ context.Context, machineID, _ string, params any, _ time.Duration) (json.RawMessage, error) {
+func (f *fakeLinks) Do(_ context.Context, machineID, op string, params any, _ time.Duration) (json.RawMessage, error) {
 	if f.fail != nil {
 		return nil, f.fail
 	}
+	f.ops = append(f.ops, op)
 	f.started = append(f.started, machineID)
 	f.params = append(f.params, params)
 	return json.RawMessage(`{"conversationId":"c-1"}`), nil

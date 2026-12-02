@@ -1555,6 +1555,36 @@ func TestATurnTheTranscriptEndsOnTheModelsRefusalFailed(t *testing.T) {
 	}
 }
 
+// The person logs in again (/login) and Claude answers in the same turn: it did not fail after all.
+func TestATurnAnsweredAfterTheModelsRefusalDidNotFail(t *testing.T) {
+	r := newRig(t)
+	r.open()
+	r.settle(wire.StateReady)
+	r.agentTakes()
+	r.send("m1", "hello", wire.ModeQueue)
+	r.tick(time.Second)
+	r.hook("prompt-submit")
+	r.line(`"type":"assistant","isApiErrorMessage":true,"error":"authentication_failed","message":{"role":"assistant","model":"<synthetic>","content":[{"type":"text","text":"Login expired · Please run /login"}]}`)
+	r.idle()
+	r.hook("stop-failure")
+	if snap := r.snap(); len(snap.Turns) != 1 || snap.Turns[0].Status != wire.TurnFailed {
+		t.Fatalf("before the login: %+v", snap.Turns)
+	}
+	r.line(`"type":"system","subtype":"local_command","content":"<command-name>/login</command-name>"`)
+	r.line(`"type":"system","subtype":"local_command","content":"<local-command-stdout>Login successful</local-command-stdout>"`)
+	r.line(`"type":"assistant","message":{"role":"assistant","model":"claude-sonnet-5-5","content":[{"type":"text","text":"Hello! How can I help?"}],"stop_reason":"end_turn"}`)
+	r.line(`"type":"system","subtype":"turn_duration","durationMs":400`)
+	r.hook("stop")
+	r.tick(20 * time.Second)
+	snap := r.snap()
+	if len(snap.Turns) != 1 || snap.Turns[0].Status != wire.TurnDone || snap.Turns[0].Failure != nil {
+		t.Fatalf("turns: %+v", snap.Turns)
+	}
+	if n := len(r.events(wire.EvTurnFinished)); n == 0 {
+		t.Fatal("no turn_finished")
+	}
+}
+
 // A conversation delegated by another one names it as its parent and takes the title it was given; a parent the
 // runtime does not have is refused.
 func TestCreateUnderAParent(t *testing.T) {

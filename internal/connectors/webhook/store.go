@@ -90,15 +90,23 @@ func (st store) write(list []record) error {
 
 // keep takes a verified request once: a key taken within the replay window is ErrDuplicate. It keeps the body, then
 // answers the events of its items.
-func (st store) keep(key string, now time.Time, req connectors.Incoming, items []item) ([]connectors.Event, error) {
+// again (the managed path) takes a key kept already once more: its body is written anew and its events answered.
+func (st store) keep(key string, now time.Time, req connectors.Incoming, items []item, again bool) ([]connectors.Event, error) {
 	if st.dir == "" {
 		return nil, errors.New("webhook: no folder for the connection")
 	}
 	storeMu.Lock()
 	defer storeMu.Unlock()
 	list := st.read()
-	for _, r := range list {
-		if r.Key == key && now.Sub(r.At) < replayWindow {
+	for i, r := range list {
+		if r.Key != key {
+			continue
+		}
+		if again {
+			list = slices.Delete(list, i, i+1)
+			break
+		}
+		if now.Sub(r.At) < replayWindow {
 			return nil, connectors.ErrDuplicate
 		}
 	}

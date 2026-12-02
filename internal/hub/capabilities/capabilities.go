@@ -309,6 +309,10 @@ var catalog = []def{
 		desc:  "Машины организации хранят секреты своих владельцев в сейфе хаба, а не в файлах на машине.",
 		needs: "Сервер сейфа, совместимый с Vault (HUB_SECRETS_VAULT_ADDR).",
 		why:   "Нужен отдельный сервер сейфа."},
+	{id: "hooks.nospool", group: GroupSafe, source: Org,
+		name: "Не хранить тела вебхуков на хабе",
+		desc: "Хаб не держит у себя тела входящих вебхуков подключений, а сразу передаёт их машине, которая ведёт подключение; если она не на связи, сервис получает отказ и пришлёт снова.",
+		why:  "Без машины на связи вебхук не принимается: сервис должен уметь присылать повторно."},
 }
 
 // List is the screen's list for an organization. canChange says the viewer is an administrator of the installation:

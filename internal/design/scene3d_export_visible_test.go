@@ -50,35 +50,57 @@ cu.bevel_factor_end = 0.0
 cu.keyframe_insert("bevel_factor_end", frame=1)
 cu.bevel_factor_end = 1.0
 cu.keyframe_insert("bevel_factor_end", frame=40)
+# EXTRA
 sc.frame_set(1)
 bpy.ops.wm.save_as_mainfile(filepath=%q)
 `
+
+// A scene keyed plainly is read from its keys; a driver of the scale or the visibility sends the pass back to
+// evaluating the scene frame by frame. Both answer the same.
+var scene3dHiddenVariants = []struct{ name, extra, way string }{
+	{"keys", "", "keys"},
+	// a wheel that turns by a driver keeps the keys: its rotation is not what the pass reads
+	{"keys with a turning wheel", "sp = cube(\"wheel\", 9)\nd = sp.driver_add(\"rotation_euler\", 2).driver\nd.expression = \"frame / 10\"", "keys"},
+	{"evaluate", "sp = cube(\"pulse\", 9)\nd = sp.driver_add(\"scale\", 0).driver\nd.expression = \"1 + frame / 100\"", "evaluate"},
+}
 
 func TestScene3DExportShowsWhatTheSavedFrameHides(t *testing.T) {
 	blender := findBlender()
 	if blender == "" {
 		t.Skip("no Blender on this machine")
 	}
+	for _, v := range scene3dHiddenVariants {
+		t.Run(v.name, func(t *testing.T) { scene3dExportHidden(t, blender, v.extra, v.way) })
+	}
+}
+
+func scene3dExportHidden(t *testing.T, blender, extra, way string) {
 	dir := t.TempDir()
 	blend := filepath.Join(dir, "hidden.blend")
 	gen := filepath.Join(dir, "gen.py")
-	if err := os.WriteFile(gen, []byte(replaceQ(scene3dHiddenScene, blend)), 0o600); err != nil {
+	src := strings.Replace(replaceQ(scene3dHiddenScene, blend), "# EXTRA", extra, 1)
+	if err := os.WriteFile(gen, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	run := func(args ...string) {
+	run := func(args ...string) string {
 		t.Helper()
 		ctx, cancel := ctxTimeout(3 * time.Minute)
 		defer cancel()
-		if out, err := exec.CommandContext(ctx, blender, args...).CombinedOutput(); err != nil {
+		out, err := exec.CommandContext(ctx, blender, args...).CombinedOutput()
+		if err != nil {
 			t.Fatalf("blender %v: %v\n%s", args, err, out)
 		}
+		return string(out)
 	}
 	run("-b", "-noaudio", "-P", gen)
 	exp := filepath.Join(dir, "export.py")
 	if err := os.WriteFile(exp, []byte(scene3dExportPy), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	run("-b", "-noaudio", blend, "-P", exp, "--", filepath.Join(dir, "m.glb"), filepath.Join(dir, "m.json"), "100000", "512")
+	out := run("-b", "-noaudio", blend, "-P", exp, "--", filepath.Join(dir, "m.glb"), filepath.Join(dir, "m.json"), "100000", "512")
+	if !strings.Contains(out, "HL_VIS "+way+" ") {
+		t.Errorf("the visibility pass did not %s: %s", way, s3Tail(out, 20))
+	}
 
 	// every object is a node with a mesh in the model, the saved frame notwithstanding
 	glb, err := os.ReadFile(filepath.Join(dir, "m.glb"))

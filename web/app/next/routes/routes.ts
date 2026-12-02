@@ -39,6 +39,7 @@ export const SETTINGS_SECTIONS = [
   'takes',
   'claude',
   'codex',
+  'antigravity',
   'accounts',
   'smart',
   'skills',

@@ -39,6 +39,7 @@ import { plural, t } from '@/next/i18n';
 import FieldHead from '@/next/features/voice-live/field-head';
 import '@/next/styles/island.css';
 import type { ISpaceLine } from '@/next/features/space-field/line';
+import { useSpaceFieldInset } from '@/next/features/space-field/inset';
 
 export const SITE_MODES = ['island', 'float', 'chat', 'notes'] as const;
 export type TSiteMode = (typeof SITE_MODES)[number];
@@ -639,6 +640,8 @@ export const SiteIsland = (props: ISiteIslandProps) => {
   const onMin = space ? noFold : props.onMin;
   const spaceLine = space && status === null ? space.line : null;
   const rootRef = useRef<HTMLDivElement>(null);
+  // Over a space the stage keeps its bottom free for this field, as tall as it really is.
+  useSpaceFieldInset(rootRef, space !== undefined && mode === 'island');
   // The status folds away with what it said: its words stay while it leaves.
   const { value: held } = usePresence(status, STATUS_EXIT_MS);
   const focusField = () => rootRef.current?.querySelector('textarea')?.focus({ preventScroll: true });

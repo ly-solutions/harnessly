@@ -5,6 +5,8 @@
 // own feed has it.
 import { useEffect, useState } from 'react';
 import { createConversation } from '@/next/commands';
+import { uuidv7 } from '@/next/core/ids';
+import { askVoiceStart } from '@/next/features/voice-live/field';
 import { failureText } from '@/next/bindings/outcome';
 import { createKeyedStore, useKey } from '@/next/core/store';
 import {
@@ -110,6 +112,11 @@ export interface IDesignFirst {
   unlisted?: boolean;
   /** The chat has its id (an app turns itself on in it). */
   onCreated?: (conv: ConvId) => void;
+  /**
+   * The voice button made the chat: it starts without a first message unless the field has words, and its
+   * field begins the talk as soon as it is on screen, as on the start page.
+   */
+  talk?: boolean;
 }
 
 /**
@@ -128,8 +135,11 @@ export const startDesignConv = ({
   onRefused,
   unlisted = false,
   onCreated,
+  talk = false,
 }: IDesignFirst): ClientId | null => {
   if (creatingStore.has(key)) return null;
+  // A talk with nothing typed has no first message: the chat is made empty and the voice speaks first.
+  const silent = talk && text === '' && attachments.length === 0;
   const created = createConversation(machine, {
     where: { cwd: dir },
     provider: choice?.provider ?? 'claude',
@@ -142,10 +152,11 @@ export const startDesignConv = ({
           ...(choice.permission ? { permission: choice.permission } : {}),
         }
       : null,
-    first: { text, attachments },
+    ...(silent ? {} : { first: { text, attachments } }),
   });
-  if (!created.firstClientId) return null;
-  const clientId = created.firstClientId;
+  // A silent start has no bubble: its id only holds the column's «being made» until the chat comes.
+  const clientId = created.firstClientId ?? (silent ? uuidv7() : null);
+  if (!clientId) return null;
   creatingStore.set(key, { clientId, conv: null });
   void created.done.then((st) => {
     if (st.k !== 'failed') return;
@@ -160,6 +171,8 @@ export const startDesignConv = ({
     onCreated?.(id);
     bindDesignConv(key, { id, fresh: true });
     creatingStore.patch(key, (have) => have && { ...have, conv: id });
+    // The chat's field takes the ask as it comes on screen (voice-live.tsx).
+    if (talk) askVoiceStart();
   });
   return clientId;
 };

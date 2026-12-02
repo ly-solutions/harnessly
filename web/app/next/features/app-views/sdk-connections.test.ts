@@ -207,6 +207,34 @@ describe('the page asks the person', () => {
     expect(no.call).toHaveBeenCalledTimes(1);
   });
 
+  it('returns the account shown in each dialog instead of resolving the original alias again', async () => {
+    const connection = 'account:m123';
+    const consent = { connection, name: 'Linear (work)', access: 'all' };
+    const request = io([{ needsConsent: consent }, { granted: true, access: 'all' }], true);
+    await runConnection('request', { connection: 'linear' }, request);
+    expect(request.call).toHaveBeenLastCalledWith({ op: 'grant', connection, access: 'all' });
+
+    const approval = 'approval-from-runtime';
+    const write = io(
+      [{ needsConfirm: { ...change, connection, approval } }, { result: { content: [] } }],
+      true,
+    );
+    await runConnection('call', { connection: 'linear', tool: 'create_issue', confirmed: true }, write);
+    expect(write.call).toHaveBeenNthCalledWith(1, {
+      op: 'call',
+      connection: 'linear',
+      tool: 'create_issue',
+      confirmed: false,
+    });
+    expect(write.call).toHaveBeenNthCalledWith(2, {
+      op: 'call',
+      connection,
+      tool: 'create_issue',
+      confirmed: true,
+      approval,
+    });
+  });
+
   it('gives a reading call at once, without a question', async () => {
     const rig = io([{ result: { content: [{ type: 'text', text: 'x' }] } }], true);
     await expect(runConnection('call', { connection: 'linear', tool: 'list_issues' }, rig)).resolves.toEqual({

@@ -55,7 +55,16 @@ type Changes struct {
 	// Scope names what of the room the caller sees (a design library shows a machine only the projects its
 	// people have a role in). It changes when that does; "" for a caller who sees the whole room.
 	Scope string `json:"scope,omitempty"`
+	// Holds: the caller sends only the top folders Sends names (and the files the collection's own rule
+	// always lets through, filesync.Config.Announces); a folder outside the list stays on the machine, contents
+	// included. False: the caller sends whatever it may write, as before.
+	Holds bool     `json:"holds,omitempty"`
+	Sends []string `json:"sends,omitempty"`
 }
+
+// HoldsHeader is what a client that keeps to Changes.Sends says with every request: a room that holds
+// refuses a client without it (ErrOutdated), since it would send files that are to stay on the machine.
+const HoldsHeader = "X-Store-Holds"
 
 // Snapshot is a folder of the room as it was at a revision: the newest revision of every path under the prefix that
 // is not newer than At, deleted paths left out (a design's history and its pinned versions).

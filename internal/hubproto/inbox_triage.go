@@ -24,3 +24,19 @@ type InboxTriageOutput struct {
 	Text  string `json:"text,omitempty"`
 	Error string `json:"error,omitempty"`
 }
+
+// Inbox tells its person about an urgent item: the hub rings the person's bell and, on their own machine,
+// the runtime pushes it to the person's devices. The same scoped grant as triage; text only, no link into the runtime.
+const (
+	InboxNoticeSuffix  = "/inbox/notice"
+	InboxNoticeMaxBody = 8 << 10
+)
+
+type InboxNoticeInput struct {
+	Title string `json:"title"`
+	Text  string `json:"text"`
+}
+
+func (v InboxNoticeInput) Valid() bool {
+	return len(v.Title) > 0 && len(v.Title) <= 400 && len(v.Text) <= 1200
+}

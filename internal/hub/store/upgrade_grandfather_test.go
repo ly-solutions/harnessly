@@ -35,8 +35,9 @@ func upgradeKeepsWhatItHad(t *testing.T, url string, opts Options) {
 			t.Fatal(err)
 		}
 	}
-	org := &Org{Slug: "acme", Name: "Acme"}
-	if err := s.CreateOrg(ctx, org); err != nil {
+	// The row as a binary of version 89 writes it: later versions add columns CreateOrg fills.
+	org := &Org{ID: NewID(), Slug: "acme", Name: "Acme"}
+	if _, err := s.q.Exec(ctx, `INSERT INTO orgs (id, slug, name, timezone, currency, created_at) VALUES (?, ?, ?, 'Europe/Moscow', 'RUB', ?)`, org.ID, org.Slug, org.Name, Ms(time.Now())); err != nil {
 		t.Fatal(err)
 	}
 	inside := &Space{Slug: "inside", Name: "Inside", CreatedBy: "admin"}

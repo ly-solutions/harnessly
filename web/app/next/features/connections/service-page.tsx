@@ -85,19 +85,24 @@ const Steps = ({ steps, children }: ISteps) => (
 interface IConnectProps {
   entry: IMcpCatalogEntry;
   onConnect: TConnectMcp;
+  anotherAccountOf?: IMcpServer;
 }
 
 /** The fields and the one button that connect a catalog service: sign in on its page, a token, keys, or nothing. */
-const ConnectFields = ({ entry, onConnect }: IConnectProps) => {
+const ConnectFields = ({ entry, onConnect, anotherAccountOf }: IConnectProps) => {
   const keyed = isKeyed(entry);
   const env = useEnvValues(entry.env, true);
   const [token, setToken] = useState('');
+  const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const alive = useRef(true);
-  const oauth = !keyed && entry.auth === MCP_AUTH.oauth;
-  const takesToken = !keyed && entry.auth === MCP_AUTH.header;
-  const ready = keyed ? envReady(entry.env, env.values) : !takesToken || token.trim() !== '';
+  const auth = anotherAccountOf?.auth ?? entry.auth;
+  const oauth = !keyed && auth === MCP_AUTH.oauth;
+  const takesToken = !keyed && auth === MCP_AUTH.header;
+  const ready =
+    (anotherAccountOf === undefined || name.trim() !== '') &&
+    (keyed ? envReady(entry.env, env.values) : !takesToken || token.trim() !== '');
 
   const connect = async () => {
     if (busy || !ready) return;
@@ -106,11 +111,18 @@ const ConnectFields = ({ entry, onConnect }: IConnectProps) => {
     // Called in the click, before any await: the sign-in popup opens in it.
     const pending = onConnect(
       {
-        url: keyed ? '' : entry.url,
-        name: '',
-        catalogId: entry.id,
-        transport: keyed ? null : entry.transport,
-        header: takesToken ? headerOf(entry.headerName || DEFAULT_HEADER, token, entry.tokenPrefix) : null,
+        url: keyed || anotherAccountOf !== undefined ? '' : entry.url,
+        name: name.trim(),
+        catalogId: anotherAccountOf === undefined ? entry.id : '',
+        transport: keyed || anotherAccountOf !== undefined ? null : entry.transport,
+        header: takesToken
+          ? headerOf(
+              anotherAccountOf?.headerName || entry.headerName || DEFAULT_HEADER,
+              token,
+              entry.tokenPrefix,
+            )
+          : null,
+        ...(anotherAccountOf === undefined ? {} : { anotherAccountOf: anotherAccountOf.id }),
         ...(keyed ? { env: envPayload(entry.env, env.values) } : {}),
       },
       oauth,
@@ -125,6 +137,18 @@ const ConnectFields = ({ entry, onConnect }: IConnectProps) => {
   const local = entry.transport === MCP_TRANSPORT.stdio;
   return (
     <>
+      {anotherAccountOf !== undefined && (
+        <label className="hx-conn-form__field">
+          <span className="hx-conn-form__label">{t('next.connections.svc.accountName')}</span>
+          <input
+            className="hx-set__input"
+            value={name}
+            maxLength={80}
+            onChange={(event) => setName(event.currentTarget.value)}
+            disabled={busy}
+          />
+        </label>
+      )}
       {keyed && entry.env.length > 0 && (
         <EnvFields
           fields={entry.env}
@@ -238,6 +262,7 @@ export interface IServicePageProps {
   /** The token the server asked for when it was kept, when it did. */
   ask: ITokenAsk | null;
   onBack: () => void;
+  allowAnotherAccount?: boolean;
   /** The triggers of a connected server: its calls bound to the machine; none — no trigger part. */
   triggers?: (server: IMcpServer) => ITriggerApi;
 }
@@ -255,8 +280,25 @@ const ServerTriggers = ({
   return <TriggerPanel api={api} isApi={server.transport === 'api'} />;
 };
 
-const ServicePage = ({ service, actions, signin, onConnect, ask, onBack, triggers }: IServicePageProps) => {
+const ServicePage = ({
+  service,
+  actions,
+  signin,
+  onConnect,
+  ask,
+  onBack,
+  allowAnotherAccount = false,
+  triggers,
+}: IServicePageProps) => {
   const { entry, server } = service;
+  const [adding, setAdding] = useState(false);
+  const canAddAccount =
+    allowAnotherAccount &&
+    server !== null &&
+    server.enabled &&
+    entry !== null &&
+    !isKeyed(server) &&
+    (server.auth === MCP_AUTH.header || server.auth === MCP_AUTH.oauth);
   const name = server === null ? (entry?.name ?? '') : server.name;
   const catalogId = entry === null ? '' : entry.id;
   const { line, rest: longAbout } = entry === null ? { line: '', rest: '' } : aboutParts(entry);
@@ -294,6 +336,19 @@ const ServicePage = ({ service, actions, signin, onConnect, ask, onBack, trigger
           signin={signin}
           onGone={onBack}
         />
+      )}
+
+      {canAddAccount && (
+        <section className="hx-svc-sec">
+          <SetButton tone="ghost" onClick={() => setAdding((open) => !open)}>
+            {t(adding ? 'next.connections.cancel' : 'next.connections.svc.addAccount')}
+          </SetButton>
+          {adding && (
+            <div className="hx-svc-form">
+              <ConnectFields entry={entry} onConnect={onConnect} anotherAccountOf={server} />
+            </div>
+          )}
+        </section>
       )}
 
       {server !== null && triggers !== undefined && server.state === 'ok' && (

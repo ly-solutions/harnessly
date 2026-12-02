@@ -103,24 +103,26 @@ type Bridge struct {
 	cmd  *exec.Cmd
 	errs *tail
 
-	mu          sync.Mutex
-	session     string
-	options     []configOption
-	mode        string // the protocol's mode: ask, plan, bypass
-	busy        bool
-	outstanding int
-	lastStop    string
-	lastErr     string
-	turnTail    string // the end of what the agent wrote in the running turn
-	retries     int    // continuations sent after a passing server error in this turn
-	cancelled   bool   // the person stopped the running turn
-	delivered   []string
-	seen        map[string]bool
-	asks        map[string]*pendingAsk
-	askOrder    []string
-	clients     map[*client]bool
-	context     string // the share of the context window in use, "" unknown
-	ttyN        int
+	mu            sync.Mutex
+	session       string
+	options       []configOption
+	mode          string // the protocol's mode: ask, plan, bypass
+	busy          bool
+	outstanding   int
+	lastStop      string
+	lastErr       string
+	turnTail      string // the end of what the agent wrote in the running turn
+	retries       int    // continuations sent after a passing server error in this turn
+	cancelled     bool   // the person stopped the running turn
+	delivered     []string
+	seen          map[string]bool
+	asks          map[string]*pendingAsk
+	askOrder      []string
+	clients       map[*client]bool
+	context       string // the share of the context window in use, "" unknown
+	contextUsed   int64
+	contextWindow int64
+	ttyN          int
 
 	exit chan error
 }
@@ -379,7 +381,14 @@ func (b *Bridge) State() State {
 }
 
 func (b *Bridge) stateLocked() State {
-	s := State{Session: b.session, Mode: b.mode, Busy: b.busy, Delivered: append([]string(nil), b.delivered...)}
+	s := State{
+		Session:       b.session,
+		Mode:          b.mode,
+		Busy:          b.busy,
+		ContextUsed:   b.contextUsed,
+		ContextWindow: b.contextWindow,
+		Delivered:     append([]string(nil), b.delivered...),
+	}
 	if b.cfg.Transcript != nil && b.session != "" {
 		s.Transcript = b.cfg.Transcript(b.session)
 	}
@@ -694,8 +703,11 @@ func (b *Bridge) update(params json.RawMessage) {
 	case "usage_update":
 		if u.Size > 0 {
 			b.mu.Lock()
+			b.contextUsed = int64(u.Used)
+			b.contextWindow = int64(u.Size)
 			b.context = strconv.Itoa(int(u.Used*100/u.Size+0.5)) + "%"
 			b.mu.Unlock()
+			b.broadcastState()
 		}
 	default:
 		return

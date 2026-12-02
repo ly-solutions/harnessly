@@ -34,6 +34,8 @@ type hookMemo struct {
 	Target string `json:"target"`
 	ID     int64  `json:"id"`
 	API    string `json:"api"`
+	// Addr is the address registered; a webhook the hub took over (managed) moves to the hub's new address.
+	Addr string `json:"addr,omitempty"`
 }
 
 func registrationFields() []connectors.Field {
@@ -88,7 +90,11 @@ func (h hookConn) Poll(ctx context.Context, in connectors.Instance, from connect
 		_ = in.Load(&memo)
 	}
 	api := apiBase(in)
-	if memo.ID != 0 && memo.Target == target && memo.API == api {
+	same := memo.ID != 0 && memo.Target == target && memo.API == api
+	// A webhook registered at another address (the machine's old /hook/m/… before the hub took it over) is put at the
+	// new one, and the old registration is taken off after: the old address keeps working meanwhile (an alias).
+	moved := same && memo.Addr != addr && (memo.Addr != "" || managed(in))
+	if same && !moved {
 		there, err := hookExists(ctx, in, api, target, token, memo.ID)
 		if err != nil || there {
 			return nil, from, err
@@ -99,9 +105,12 @@ func (h hookConn) Poll(ctx context.Context, in connectors.Instance, from connect
 		return nil, from, err
 	}
 	if in.Store != nil {
-		if err := in.Store(hookMemo{Target: target, ID: id, API: api}); err != nil {
+		if err := in.Store(hookMemo{Target: target, ID: id, API: api, Addr: addr}); err != nil {
 			return nil, from, err
 		}
+	}
+	if moved && memo.ID != id {
+		_, _ = call(ctx, in, http.MethodDelete, hookURL(in, memo.API, target, memo.ID), token, nil, nil)
 	}
 	return nil, from, nil
 }

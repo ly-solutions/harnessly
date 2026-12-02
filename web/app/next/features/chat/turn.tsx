@@ -227,6 +227,8 @@ interface ITurnViewProps {
 const TurnView = ({ item, open, machineName, handlers }: ITurnViewProps) => {
   const { turn, steps } = item;
   const live = turn.status === 'live';
+  // Seen working: the answer that comes now arrives softly; one drawn with a finished turn (history) just stands.
+  const [sawLive] = useState(live);
   // The messages steered into the turn are messages of the feed, as any: the work is cut where each of them stands.
   const { parts, messages: steered } = splitAtMessages(steps ?? []);
   const worked = parts.flat();
@@ -324,7 +326,11 @@ const TurnView = ({ item, open, machineName, handlers }: ITurnViewProps) => {
       ))}
       {/* The answer, measured by the feed: a finished one taller than the screen is read from its start (feed.tsx). */}
       {item.answer && (
-        <div className="hx-answer" data-final={!live || item.settled || undefined}>
+        <div
+          className="hx-answer"
+          data-final={!live || item.settled || undefined}
+          data-arrive={sawLive || undefined}
+        >
           {/* With the block «Сделано за ход» a link alone in its paragraph stays a link: its card is at the end. */}
           <LinkCardsInline value={outputs.shown.made}>
             <BigPictures value={outputs.shown.made && outputs.shown.bigShots}>

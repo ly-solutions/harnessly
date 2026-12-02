@@ -32,6 +32,11 @@ type fakeDAV struct {
 	putBodies map[string]string
 	deletes   []string
 	changes   map[int][]string // rev → hrefs changed or removed at it
+	hidden    map[string]bool  // objects calendar-query leaves out (moved out of the window on a strict server)
+	failGet   bool             // calendar-multiget answers 500
+	down      bool             // every request answers 503
+	syncPage  int              // sync-collection gives at most this many objects, then 507 (RFC 6578 3.6); 0 = all
+	bigGet    int              // GET answers this many bytes of padding after the object
 }
 
 type fakeObj struct {
@@ -70,6 +75,13 @@ var tokenRe = regexp.MustCompile(`<d:sync-token>([^<]*)</d:sync-token>`)
 func (f *fakeDAV) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/.well-known/caldav" {
 		http.Redirect(w, r, "/dav/", http.StatusMovedPermanently)
+		return
+	}
+	f.mu.Lock()
+	down := f.down
+	f.mu.Unlock()
+	if down {
+		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
 	u, p, ok := r.BasicAuth()
@@ -127,12 +139,22 @@ func (f *fakeDAV) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		seen := map[string]bool{}
 		var out string
+		n, last, cut := 0, f.rev, false
+	revs:
 		for rev := from + 1; rev <= f.rev; rev++ {
+			var fresh []string
 			for _, h := range f.changes[rev] {
-				if seen[h] || !strings.HasPrefix(h, r.URL.Path) {
-					continue
+				if !seen[h] && strings.HasPrefix(h, r.URL.Path) {
+					fresh = append(fresh, h)
 				}
+			}
+			if f.syncPage > 0 && n+len(fresh) > f.syncPage && n > 0 {
+				last, cut = rev-1, true
+				break revs
+			}
+			for _, h := range fresh {
 				seen[h] = true
+				n++
 				if o, ok := f.objs[h]; ok {
 					out += obj(h, o, false)
 				} else {
@@ -140,8 +162,15 @@ func (f *fakeDAV) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		ms(out + `<d:sync-token>t` + strconv.Itoa(f.rev) + `</d:sync-token>`)
+		if cut {
+			out += `<d:response><d:href>` + r.URL.Path + `</d:href><d:status>HTTP/1.1 507 Insufficient Storage</d:status></d:response>`
+		}
+		ms(out + `<d:sync-token>t` + strconv.Itoa(last) + `</d:sync-token>`)
 	case r.Method == "REPORT" && strings.Contains(b, "calendar-multiget"):
+		if f.failGet {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
 		var out string
 		for _, m := range hrefRe.FindAllStringSubmatch(b, -1) {
 			if o, ok := f.objs[m[1]]; ok {
@@ -160,7 +189,7 @@ func (f *fakeDAV) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		sort.Strings(hs)
 		for _, h := range hs {
-			if strings.HasPrefix(h, r.URL.Path) {
+			if strings.HasPrefix(h, r.URL.Path) && !f.hidden[h] {
 				out += obj(h, f.objs[h], true) // a lenient server: every object, the client filters by time
 			}
 		}
@@ -173,6 +202,9 @@ func (f *fakeDAV) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("ETag", o.etag)
 		fmt.Fprint(w, o.data)
+		if f.bigGet > 0 {
+			fmt.Fprint(w, strings.Repeat("X", f.bigGet))
+		}
 	case r.Method == http.MethodPut:
 		o, exists := f.objs[r.URL.Path]
 		if (r.Header.Get("If-None-Match") == "*" && exists) || (r.Header.Get("If-Match") != "" && (!exists || o.etag != r.Header.Get("If-Match"))) {
@@ -581,5 +613,196 @@ func TestICSLinkReadsAndRefusesActions(t *testing.T) {
 	}
 	if err := (calConn{}).CanAct(in, "create"); err == nil || !strings.Contains(err.Error(), "read only") {
 		t.Fatalf("ics actions: %v", err)
+	}
+}
+
+// A full pass whose multiget of the missing objects fails must not tell them as cancelled: the poll fails
+// and keeps its cursor, and the next one, with the server back, finds the meeting still there.
+func TestFailedMultigetDoesNotCancel(t *testing.T) {
+	f := newFake()
+	f.set(work+"a.ics", vevent("a", "20261116T100000", "20261116T110000", "Review", ""))
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	ctx, c, in := context.Background(), calConn{}, caldavInstance(srv.URL, "app-pass")
+	setClock(t, at(t, "2026-11-15 20:00"))
+	_, cur, err := c.Poll(ctx, in, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	f.expired, f.failGet, f.hidden = true, true, map[string]bool{work + "a.ics": true}
+	f.rev++ // the ctag moves, so the calendar is read again
+	f.mu.Unlock()
+	setClock(t, at(t, "2026-11-15 20:06"))
+	ev, next, err := c.Poll(ctx, in, cur)
+	if err == nil || len(ev) != 0 || next != cur {
+		t.Fatalf("a failed multiget: events %v, err %v, cursor moved %v", types(ev), err, next != cur)
+	}
+	f.mu.Lock()
+	f.failGet = false
+	f.mu.Unlock()
+	setClock(t, at(t, "2026-11-15 20:12"))
+	if ev, _, err = c.Poll(ctx, in, cur); err != nil || len(ev) != 0 {
+		t.Fatalf("the meeting is still there: %v %v", types(ev), err)
+	}
+}
+
+// warnings collects what a connection shows as its warning.
+type warnings struct {
+	mu   sync.Mutex
+	last string
+	all  []string
+}
+
+func (w *warnings) say(m string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.last = m
+	w.all = append(w.all, m)
+}
+
+func (w *warnings) now() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.last
+}
+
+// The server is down at the moment a meeting starts and ends: what the cursor knows is still told.
+func TestRefreshFailureStillTellsStartingAndEnded(t *testing.T) {
+	f := newFake()
+	f.set(work+"a.ics", vevent("a", "20261116T100000", "20261116T110000", "Review", ""))
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	ctx, c, in := context.Background(), calConn{}, caldavInstance(srv.URL, "app-pass")
+	w := &warnings{}
+	in.Warn = w.say
+	setClock(t, at(t, "2026-11-15 20:00"))
+	_, cur, err := c.Poll(ctx, in, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	f.down = true
+	f.mu.Unlock()
+	setClock(t, at(t, "2026-11-16 09:50"))
+	ev, cur, err := c.Poll(ctx, in, cur)
+	if got := strings.Join(types(ev), ","); !strings.Contains(got, "calendar.starting") {
+		t.Fatalf("starting with the server down: %q err=%v", got, err)
+	}
+	if w.now() == "" {
+		t.Fatal("the failed refresh shows no warning")
+	}
+	setClock(t, at(t, "2026-11-16 11:02"))
+	ev, cur, _ = c.Poll(ctx, in, cur)
+	if got := strings.Join(types(ev), ","); got != "calendar.ended" {
+		t.Fatalf("ended with the server down: %q", got)
+	}
+	// Nothing to tell and the server still down: the error, as before.
+	setClock(t, at(t, "2026-11-16 12:30"))
+	if _, _, err := c.Poll(ctx, in, cur); err == nil {
+		t.Fatal("a failed refresh with nothing to tell must still be an error")
+	}
+	// The server is back: the warning goes.
+	f.mu.Lock()
+	f.down = false
+	f.mu.Unlock()
+	setClock(t, at(t, "2026-11-16 12:36"))
+	if _, _, err := c.Poll(ctx, in, cur); err != nil || w.now() != "" {
+		t.Fatalf("recovered: err=%v warning=%q", err, w.now())
+	}
+}
+
+// An answer over the limit is an error, not a cut text parsed as if it were whole.
+func TestOversizeAnswerIsAnError(t *testing.T) {
+	old := maxBody
+	maxBody = 4096
+	defer func() { maxBody = old }()
+	big := strings.Replace(icsFeed, "END:VCALENDAR", "COMMENT:"+strings.Repeat("x", 5000)+"\r\nEND:VCALENDAR", 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, big) }))
+	defer srv.Close()
+	if _, err := fetchICS(context.Background(), srv0(), srv.URL+"/a.ics", "", ""); err == nil || !strings.Contains(err.Error(), "larger") {
+		t.Fatalf("an .ics over the limit: %v", err)
+	}
+	f := newFake()
+	f.set(work+"a.ics", vevent("a", "20261116T100000", "20261116T110000", "Review", ""))
+	f.bigGet = 8000
+	dsrv := httptest.NewServer(f)
+	defer dsrv.Close()
+	d, _ := newDAV(dsrv.URL, "me@example.com", "app-pass", srv0())
+	if _, err := d.get(context.Background(), work+"a.ics"); err == nil || !strings.Contains(err.Error(), "larger") {
+		t.Fatalf("an object over the limit: %v", err)
+	}
+}
+
+// sync-collection answered with 507 for the collection means more results: ask again with the new token (RFC 6578 3.6).
+func TestTruncatedSyncCollectionIsFollowed(t *testing.T) {
+	f := newFake()
+	f.set(work+"a.ics", vevent("a", "20261116T100000", "20261116T110000", "Review", ""))
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	ctx, c, in := context.Background(), calConn{}, caldavInstance(srv.URL, "app-pass")
+	w := &warnings{}
+	in.Warn = w.say
+	setClock(t, at(t, "2026-11-15 20:00"))
+	_, cur, err := c.Poll(ctx, in, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	f.syncPage = 2
+	f.mu.Unlock()
+	for i := 0; i < 5; i++ {
+		f.set(fmt.Sprintf("%sn%d.ics", work, i), vevent(fmt.Sprintf("n%d", i), "20261116T150000", "20261116T153000", fmt.Sprintf("New %d", i), "CREATED:20261115T190700Z\r\n"))
+	}
+	setClock(t, at(t, "2026-11-15 20:06"))
+	ev, cur, err := c.Poll(ctx, in, cur)
+	if err != nil || len(ev) != 5 {
+		t.Fatalf("five new meetings behind a truncated answer: %d %v %v", len(ev), types(ev), err)
+	}
+	if w.now() != "" {
+		t.Fatalf("warning without a loss: %q", w.now())
+	}
+	setClock(t, at(t, "2026-11-15 20:12"))
+	if ev, _, err = c.Poll(ctx, in, cur); err != nil || len(ev) != 0 {
+		t.Fatalf("nothing more: %v %v", types(ev), err)
+	}
+}
+
+// More rounds than the bound: the rest is read at the next poll, the connection says so meanwhile.
+func TestTruncatedSyncCollectionBoundWarns(t *testing.T) {
+	f := newFake()
+	f.set(work+"a.ics", vevent("a", "20261116T100000", "20261116T110000", "Review", ""))
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	ctx, c, in := context.Background(), calConn{}, caldavInstance(srv.URL, "app-pass")
+	w := &warnings{}
+	in.Warn = w.say
+	setClock(t, at(t, "2026-11-15 20:00"))
+	_, cur, err := c.Poll(ctx, in, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	f.syncPage = 1
+	f.mu.Unlock()
+	const total = 55
+	for i := 0; i < total; i++ {
+		f.set(fmt.Sprintf("%sn%d.ics", work, i), vevent(fmt.Sprintf("n%d", i), "20261116T150000", "20261116T153000", fmt.Sprintf("New %d", i), "CREATED:20261115T190700Z\r\n"))
+	}
+	setClock(t, at(t, "2026-11-15 20:06"))
+	ev1, cur, err := c.Poll(ctx, in, cur)
+	if err != nil || len(ev1) == 0 || len(ev1) >= total {
+		t.Fatalf("the first poll reads up to the bound: %d %v", len(ev1), err)
+	}
+	if w.now() == "" {
+		t.Fatal("the bound was hit with more left and no warning")
+	}
+	setClock(t, at(t, "2026-11-15 20:12"))
+	ev2, _, err := c.Poll(ctx, in, cur)
+	if err != nil || len(ev1)+len(ev2) != total {
+		t.Fatalf("the rest at the next poll: %d + %d of %d, %v", len(ev1), len(ev2), total, err)
+	}
+	if w.now() != "" {
+		t.Fatalf("the warning stays after everything was read: %q", w.now())
 	}
 }

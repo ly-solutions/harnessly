@@ -52,6 +52,9 @@ type Config struct {
 	// same non-empty group (a project none of the machine's people may edit) until what it shows the machine changes,
 	// so after one refusal the others are not asked about. "" is a path refused on its own.
 	RefusalGroup func(rel string) string
+	// Announces, when set, names the files that go to a store that holds (Changes.Holds) whatever its list says: the
+	// owner file of a design project, which is how the hub learns the project and decides where it lives.
+	Announces func(rel string) bool
 	// OnApplied is called after another machine's revision lands (outside the agent's lock).
 	OnApplied func(rel string)
 	// Log is where the sync says what it did (nil: slog's default).
@@ -74,6 +77,12 @@ type Agent struct {
 	// refusedGroups are the groups (Config.RefusalGroup) the store refused a write of, since it last changed what it
 	// shows this machine.
 	refusedGroups map[string]bool
+	// holds and sends are the store's word on what this machine may send (Changes.Holds, Changes.Sends; HRN-1775):
+	// holding, a top folder outside sends stays here, contents included. Under sendsMu, not mu: a full scan holds mu for
+	// its whole walk, and the library's pictures ask Sends meanwhile.
+	sendsMu sync.RWMutex
+	holds   bool
+	sends   map[string]bool
 	// askRefused: what the store shows this machine changed, so the next full scan offers the refused files again;
 	// asking is that scan running.
 	askRefused, asking bool
@@ -114,7 +123,9 @@ func New(cfg Config) (*Agent, error) {
 		log = slog.Default()
 	}
 	a := &Agent{cfg: cfg, root: root, state: st, hub: cfg.Store,
-		log: log.With("collection", cfg.Store.Collection()), users: map[uint32]string{}, now: time.Now,
+		// A collection with files it announces (the design library) sends nothing before the store said what.
+		holds: cfg.Announces != nil,
+		log:   log.With("collection", cfg.Store.Collection()), users: map[uint32]string{}, now: time.Now,
 		policy: cfg.Policy, codec: cfg.Codec, tmp: cfg.TmpDir, pending: map[string]bool{}}
 	if a.policy == nil {
 		a.policy = filestore.Design{}
@@ -335,7 +346,7 @@ func (a *Agent) sendBatch(ctx context.Context, batch []*outgoing) {
 	if len(batch) > 1 {
 		sums := make([]string, 0, len(batch))
 		for _, o := range batch {
-			if !a.groupRefused(o.rel) {
+			if !a.groupRefused(o.rel) && !a.held(o.rel) {
 				sums = append(sums, o.sum)
 			}
 		}
@@ -364,7 +375,7 @@ func (a *Agent) sendBatch(ctx context.Context, batch []*outgoing) {
 			}
 			var err error
 			switch {
-			case a.groupRefused(o.rel):
+			case a.groupRefused(o.rel), a.held(o.rel):
 			case missing == nil:
 				err = a.upload(ctx, o.sum, o.blob)
 			default:
@@ -389,7 +400,7 @@ func (a *Agent) scanFileDepth(ctx context.Context, rel string, fi fs.FileInfo, d
 	if err != nil || o == nil {
 		return err
 	}
-	if !a.groupRefused(rel) {
+	if !a.groupRefused(rel) && !a.held(rel) {
 		if err := a.upload(ctx, o.sum, o.blob); err != nil {
 			return err
 		}
@@ -450,7 +461,8 @@ func (a *Agent) unchangedAtScanStart(rel string, fi fs.FileInfo) bool {
 // send commits a prepared file whose contents the store holds.
 func (a *Agent) send(ctx context.Context, o *outgoing, depth int) error {
 	rel, fi := o.rel, o.fi
-	if a.groupRefused(rel) {
+	if a.groupRefused(rel) || a.held(rel) {
+		// Held: remembered as refused, so a list that names its folder later (a new scope) offers it again.
 		return a.refused(rel, o.base, o.tag, fi)
 	}
 	resp, err := a.hub.Commit(ctx, filestore.CommitRequest{Path: rel, Base: o.base, Sha: o.sum, Tag: o.tag, Size: int64(len(o.canon)),
@@ -499,6 +511,40 @@ func (a *Agent) groupRefused(rel string) bool {
 	}
 	g := a.cfg.RefusalGroup(rel)
 	return g != "" && a.refusedGroups[g]
+}
+
+// learnSends keeps what the store's changes say this machine may send.
+func (a *Agent) learnSends(ch filestore.Changes) {
+	a.sendsMu.Lock()
+	defer a.sendsMu.Unlock()
+	a.holds = ch.Holds
+	a.sends = make(map[string]bool, len(ch.Sends))
+	for _, top := range ch.Sends {
+		a.sends[top] = true
+	}
+}
+
+// held: the store holds and rel is under a top folder it does not list, so nothing of it is sent, contents included
+// A hidden top folder (the library's shelves) and the files Config.Announces names are not held.
+func (a *Agent) held(rel string) bool {
+	a.sendsMu.RLock()
+	defer a.sendsMu.RUnlock()
+	if !a.holds {
+		return false
+	}
+	top, _, nested := strings.Cut(rel, "/")
+	if !nested || strings.HasPrefix(top, ".") || a.sends[top] {
+		return false
+	}
+	return a.cfg.Announces == nil || !a.cfg.Announces(rel)
+}
+
+// Sends says whether a file under the top folder may go to the store now: it does not hold, or lists the folder
+// The library's pictures ask it before they are put.
+func (a *Agent) Sends(top string) bool {
+	a.sendsMu.RLock()
+	defer a.sendsMu.RUnlock()
+	return !a.holds || a.sends[top]
 }
 
 // refusedPrefix marks what the agent knows of a file the store did not take: it is not the store's revision, so it is
@@ -1002,6 +1048,7 @@ func (a *Agent) Pull(ctx context.Context, wait time.Duration) (bool, error) {
 	} else if was != ch.Scope {
 		return true, a.rescope(ctx, was, ch.Scope)
 	}
+	a.learnSends(ch)
 	if err := a.applyAll(ctx, ch.Entries, func(e filestore.Entry, err error) error {
 		if err != nil {
 			// Keep the cursor before this entry: the next pull tries it again.
@@ -1036,6 +1083,9 @@ func (a *Agent) rescope(ctx context.Context, was, now string) error {
 		if ch.Scope != now {
 			// It moved again while it was read: the next pull starts over.
 			return nil
+		}
+		if since == 0 {
+			a.learnSends(ch)
 		}
 		_ = a.applyAll(ctx, ch.Entries, func(e filestore.Entry, err error) error {
 			seen[e.Path] = true

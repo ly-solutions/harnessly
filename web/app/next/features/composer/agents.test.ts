@@ -158,6 +158,27 @@ describe('the picker names a model by how it runs (HRN-1434)', () => {
   it('names a group’s tab by its vendor unless two would read the same', () => {
     expect(all.map((a) => a.short)).toEqual(['Claude', 'GPT', 'GLM', 'Kimi', 'Kimi Code']);
   });
+
+  it('tells a local model in Claude Code from the same one in Codex by the CLI', () => {
+    const local = (provider: 'claude' | 'codex', id: string) =>
+      ({
+        ...machine,
+        provider,
+        profiles: [
+          {
+            id,
+            label: 'Локальная модель · Ollama',
+            vendor: 'own',
+            configured: true,
+            models: [model('qwen3:8b', 'qwen3:8b')],
+          },
+        ],
+      }) as MachineAgent;
+    const groups = pickerAgents([local('claude', 'x-ollama'), local('codex', 'x-ollama-codex')]).filter(
+      (a) => a.profile,
+    );
+    expect(groups.map((a) => a.short)).toEqual(['Ollama · Claude Code', 'Ollama · Codex']);
+  });
 });
 
 describe('Antigravity native agent', () => {

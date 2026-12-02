@@ -96,7 +96,9 @@ describe('the card of a local model', () => {
     expect(screen.getByText(/30B or more/)).toBeTruthy();
     // A server that runs its model with a context too small for an agent says so; one that says nothing does not.
     expect(screen.getAllByRole('note')).toHaveLength(1);
-    expect(screen.getByRole('note').textContent).toMatch(/context of 4096 tokens/);
+    expect(screen.getByRole('note').textContent).toMatch(
+      /context of 4096 tokens.*OLLAMA_CONTEXT_LENGTH=32768/,
+    );
   });
 
   it('connects the server whose button was pressed, and shows one already connected as such', async () => {

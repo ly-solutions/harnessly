@@ -92,6 +92,12 @@ type storeArtifact struct {
 	AccessUntil  *time.Time     `json:"accessUntil,omitempty"`
 	// WorkMachine is the machine whose folder holds the working copy.
 	WorkMachine string `json:"workMachine,omitempty"`
+	// Placement is "machine" for a project kept on its owner's machine; absent, it lives in the hub.
+	Placement string `json:"placement,omitempty"`
+	// Away: the project's files are not on the machine the page asks through (copies on demand); «Взять в работу»
+	// brings them, and the page reads it from the hub meanwhile. Taken: it was taken to work on that machine.
+	Away  bool `json:"away,omitempty"`
+	Taken bool `json:"taken,omitempty"`
 	// Check and Release are what the working copy's machine last said of the project in its record, in the
 	// machine's shape: the card shows them with the machine off.
 	Check   *filestore.RecordCheck   `json:"check,omitempty"`
@@ -183,6 +189,18 @@ func (s *Service) storeLibraryOf(ctx context.Context, u store.User, m store.Mach
 	if err != nil {
 		return storeLibrary{}, err
 	}
+	demand := s.Policy(ctx, m.SpaceID).Copies == store.DesignCopiesDemand
+	taken, err := t.copiesOf(m.ID)
+	if err != nil {
+		return storeLibrary{}, err
+	}
+	place := func(a *storeArtifact, p project) {
+		if p.local() {
+			a.Placement = store.DesignOnMachine
+		}
+		a.Taken = taken[a.ID]
+		a.Away = demand && a.Role != roleOwner && !a.Taken
+	}
 	out := storeLibrary{Artifacts: []storeArtifact{}, Missing: libraryMissing,
 		Layout: storeLayout{Folders: []storeFolder{}, Placed: map[string]string{}, Systems: map[string]any{}}}
 	seen := map[string]bool{}
@@ -230,6 +248,7 @@ func (s *Service) storeLibraryOf(ctx context.Context, u store.User, m store.Mach
 			a.Cover = &u
 		}
 		seen[it.ID] = true
+		place(&a, p)
 		out.Artifacts = append(out.Artifacts, a)
 	}
 	// The hub's own rows: a recorded project the person has a role in is in their library whether or not the store has
@@ -263,6 +282,7 @@ func (s *Service) storeLibraryOf(ctx context.Context, u store.User, m store.Mach
 				a.Owner = &storeOwner{Name: name, Me: p.Owner == email}
 			}
 			seen[id] = true
+			place(&a, p)
 			out.Artifacts = append(out.Artifacts, a)
 		}
 	}

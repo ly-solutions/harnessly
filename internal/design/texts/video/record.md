@@ -73,6 +73,14 @@ Edit without shooting again (all in the options):
 - **Camera:** automatic by default (it drives to every click and typing, stays, goes back). `zoom`, `lead` (seconds ahead of the click it starts),
   `hold`, `skip: [0, 3]` (clicks, hovers and typing counted from 0 in the log's order) for those it should ignore, `camera: false` for none. By hand: `camera: [{at: 3, x: 960, y: 400, zoom: 1.8, dur: 1}, {at: 7}]`
   (scene seconds, page coordinates from the log's `bbox`; no `x`/`y` is the whole page again).
+- **Zooms the person can move: data, not code.** When the person will want to adjust the camera ("zoom into the pay button", "a bit
+  later"), put the zooms in the scene's data instead of the `camera` option: `harnessly design video screen add <project> <scene> --at 2s
+  --out 5s --x 0.62 --y 0.18 --zoom 1.8` (or `sinopia_screen_add`; x and y are the area's centre as fractions of the recorded page: a
+  logged click at x px is x / viewport width). The person drags and stretches them on the player's zoom track and moves the area on the
+  frame, with no new recording and no change to the board. The first zoom turns the board's own camera off, so add every zoom the scene
+  needs; zooms do not overlap. A zoom a person edited is changed only with `--force`, and only when they asked. `screen ls` shows the
+  track, `screen reset` gives the board's camera back. While a scene still has the board's camera, the player shows its automatic zooms
+  dashed and a click takes them as the scene's track.
 - **Look:** `frame: 'none'` (the clip fills the box, no window), `chrome: 'dark'`, `url: false` or `url: 'example.com/app'` (the text shown instead of the address; by default the logged address without its port), `pad: 4`, `cursor: false`, `size: 1.2`, `hand: true`,
   `ring: false`, `intro: false`.
 - **Captions and labels** go in the scene as its own layer over the window (a block with `data-build-in` or GSAP), not in the recorded page.

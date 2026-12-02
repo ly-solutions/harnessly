@@ -16,6 +16,7 @@ export const org = obj({
   createdAt: time,
   appsConsent: opt(lit('ask', 'auto')),
   memberMachines: opt(bool),
+  designPolicy: opt(obj({ placement: opt(lit('machine', 'hub')), copies: opt(lit('demand', 'auto')) })),
   links: opt(
     obj({
       standDomain: opt(str),

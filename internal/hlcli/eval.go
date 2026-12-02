@@ -279,9 +279,15 @@ func (c *cli) evalRun(args []string) error {
 	loginDir := *login
 	if loginDir == "" {
 		loginDir = filepath.Join(base, "login")
-		// No copies yet: they are made from this account's own logins, without refresh tokens.
-		if err := copyLogins(c.env.Home, loginDir); err != nil {
-			fmt.Fprintf(c.env.Stderr, "eval run: no login copies in %s (%v): pass --login\n", loginDir, err)
+		seen := make(map[string]bool)
+		for _, model := range ms {
+			if seen[model.Agent] {
+				continue
+			}
+			seen[model.Agent] = true
+			if err := copyEvalLogin(c.env.Home, loginDir, model.Agent); err != nil {
+				fmt.Fprintf(c.env.Stderr, "eval run: no %s login copy in %s (%v): pass --login\n", model.Agent, loginDir, err)
+			}
 		}
 	}
 	o := agenteval.Options{Scenarios: scenarios, Models: ms, Variants: *variants, Repeats: *repeats, Parallel: *parallel,
@@ -537,18 +543,20 @@ func standTool(name, home string) string {
 	return ""
 }
 
-// copyLogins makes the stands' login copies in dir from the account's own, once: Claude's credentials without the
-// refresh token (a stand never renews them for the account), its account record, and Codex's auth.json (the stand
-// clears its refresh token itself).
-func copyLogins(home, dir string) error {
-	own := filepath.Join(home, ".claude", ".credentials.json")
-	// Copies made from an older login of the account (a token since revoked) are made again from the current one.
-	if copied, err := os.Stat(filepath.Join(dir, "claude-credentials.json")); err == nil {
-		if login, err := os.Stat(own); err != nil || !login.ModTime().After(copied.ModTime()) {
-			return nil
-		}
+// Copy only the selected provider. Previously prepared copies also work on runners
+// that have no interactive login. Refresh tokens never belong in the eval cache.
+func copyEvalLogin(home, dir, agent string) error {
+	source := filepath.Join(home, ".claude", ".credentials.json")
+	name := "claude-credentials.json"
+	if agent == "codex" {
+		source = filepath.Join(home, ".codex", "auth.json")
+		name = "codex-auth.json"
 	}
-	raw, err := os.ReadFile(own)
+	destination := filepath.Join(dir, name)
+	raw, err := os.ReadFile(source)
+	if os.IsNotExist(err) {
+		raw, err = os.ReadFile(destination)
+	}
 	if err != nil {
 		return err
 	}
@@ -560,8 +568,11 @@ func copyLogins(home, dir string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	b, _ := json.Marshal(cred)
-	if err := os.WriteFile(filepath.Join(dir, "claude-credentials.json"), b, 0o600); err != nil {
+	b, err := json.Marshal(cred)
+	if err != nil {
+		return err
+	}
+	if err := writeEvalLogin(destination, b); err != nil || agent != "claude" {
 		return err
 	}
 	if raw, err := os.ReadFile(filepath.Join(home, ".claude.json")); err == nil {
@@ -570,13 +581,27 @@ func copyLogins(home, dir string) error {
 		}
 		if json.Unmarshal(raw, &conf) == nil && len(conf.OAuthAccount) > 0 {
 			b, _ := json.Marshal(map[string]json.RawMessage{"oauthAccount": conf.OAuthAccount})
-			_ = os.WriteFile(filepath.Join(dir, "claude-account.json"), b, 0o600)
+			return writeEvalLogin(filepath.Join(dir, "claude-account.json"), b)
 		}
 	}
-	if raw, err := os.ReadFile(filepath.Join(home, ".codex", "auth.json")); err == nil {
-		_ = os.WriteFile(filepath.Join(dir, "codex-auth.json"), raw, 0o600)
-	}
 	return nil
+}
+
+// Concurrent eval invocations share the cache. Publish only complete private files.
+func writeEvalLogin(path string, data []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".login-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
 }
 
 // dropRefresh takes every refresh token out of a login record.

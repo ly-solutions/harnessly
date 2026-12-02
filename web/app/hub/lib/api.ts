@@ -2,7 +2,16 @@
 // the contract names or throws an ApiError carrying the contract's error code. The screens decide by `code`, never by
 // the message.
 import { hubCache } from './cache';
-import { type BusEvent, type BusLevel, type BusSubscription, type BusTrigger, EVENTS_API } from './events';
+import {
+  type BusEvent,
+  type BusEventType,
+  type BusLevel,
+  type BusSubscription,
+  type BusTrigger,
+  type EmitLimits,
+  type EmitToken,
+  EVENTS_API,
+} from './events';
 import type { NetworkPolicy } from './network';
 import type { RolloutSwitch, SwitchKey, SwitchPut } from './switches';
 import type {
@@ -288,6 +297,14 @@ export const createApi = (fetcher: Fetcher = (input, init) => fetch(input, init)
       triggers: () => get<{ triggers: BusTrigger[] }>(EVENTS_API + '/triggers'),
       setTrigger: (t: Pick<BusTrigger, 'source' | 'connection' | 'type' | 'mode'>) =>
         put<void>(EVENTS_API + '/triggers', t),
+      types: () => get<{ types: BusEventType[] }>(EVENTS_API + '/types'),
+      putType: (t: { source: string; type: string; schema: Record<string, unknown> | null }) =>
+        put<void>(EVENTS_API + '/types', t),
+      dropType: (source: string, type: string) =>
+        del(`${EVENTS_API}/types?source=${enc(source)}&type=${enc(type)}`),
+      issueToken: (name: string, rate?: number) =>
+        post<EmitToken>(EVENTS_API + '/tokens', rate ? { name, rate } : { name }),
+      limits: () => get<EmitLimits>(EVENTS_API + '/limits'),
       subscriptions: (hub: boolean) =>
         get<{ subscriptions: BusSubscription[]; head: number }>(
           EVENTS_API + '/subscriptions',

@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"io/fs"
 	"maps"
@@ -52,6 +53,8 @@ type fileState struct {
 	Hash  string `json:"h,omitempty"`
 	// Tasks are the hashes of the note's open tasks with a date (Obsidian).
 	Tasks []string `json:"t,omitempty"`
+	// Cut says the note is longer than maxRead (or has a line over it): tasks past that are not seen.
+	Cut bool `json:"c,omitempty"`
 }
 
 type snapshot map[string]fileState
@@ -141,14 +144,16 @@ type task struct {
 	Due  string
 }
 
-// tasks are a note's open tasks with a date.
-func tasks(p string) []task {
+// tasks are a note's open tasks with a date; cut says the note was not read to its end (longer than maxRead).
+func tasks(p string) (out []task, cut bool) {
 	f, err := os.Open(p)
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	defer f.Close()
-	var out []task
+	if fi, err := f.Stat(); err == nil && fi.Size() > maxRead {
+		cut = true
+	}
 	sc := bufio.NewScanner(io.LimitReader(f, maxRead))
 	sc.Buffer(make([]byte, 64<<10), maxRead)
 	n := 0
@@ -165,7 +170,30 @@ func tasks(p string) []task {
 		sum := sha256.Sum256([]byte(strings.TrimSpace(line)))
 		out = append(out, task{Hash: hex.EncodeToString(sum[:])[:16], Line: n, Due: m[1]})
 	}
-	return out
+	if sc.Err() != nil {
+		cut = true
+	}
+	return out, cut
+}
+
+// warnCut tells which notes are read only in part, and takes it back when none is left.
+func warnCut(in connectors.Instance, snap snapshot) {
+	var cut []string
+	for _, rel := range sortedPaths(snap) {
+		if snap[rel].Cut {
+			cut = append(cut, rel)
+		}
+	}
+	if len(cut) == 0 {
+		connectors.Unwarn(in, "tasks-cut")
+		return
+	}
+	shown := cut
+	if len(shown) > 3 {
+		shown = append(slices.Clone(cut[:3]), fmt.Sprintf("and %d more", len(cut)-3))
+	}
+	connectors.WarnOf(in, "tasks-cut", fmt.Sprintf("%d notes are longer than %d KB: dated tasks past that are not seen (%s).",
+		len(cut), maxRead>>10, strings.Join(shown, ", ")), map[string]any{"notes": cut[:min(len(cut), 20)]})
 }
 
 func hashes(ts []task) []string {
@@ -213,7 +241,7 @@ func diff(r string, in connectors.Instance, old, cur snapshot, now time.Time) ([
 		}
 		var ts []task
 		if notes && strings.HasSuffix(rel, ".md") {
-			ts = tasks(p)
+			ts, st.Cut = tasks(p)
 			st.Tasks = hashes(ts)
 		}
 		next[rel] = st
@@ -247,10 +275,20 @@ func diff(r string, in connectors.Instance, old, cur snapshot, now time.Time) ([
 		events = append(events, connectors.Event{Type: EventChanged, ID: rel + "@deleted@" + strconv.FormatInt(now.UnixNano(), 10),
 			At: now, Title: rel, Facts: map[string]string{"path": rel, "change": changeDeleted}})
 	}
+	if notes {
+		warnCut(in, next)
+	}
 	if len(changes) > bulkMax {
-		events = []connectors.Event{{Type: EventChanged, ID: "bulk@" + strconv.FormatInt(now.UnixNano(), 10), At: now,
+		// One event stands for the files, but a task with a date inside a note is not a file change: each is still told.
+		bulk := []connectors.Event{{Type: EventChanged, ID: "bulk@" + strconv.FormatInt(now.UnixNano(), 10), At: now,
 			Ref:   "changes since=" + now.Add(-time.Minute).UTC().Format(time.RFC3339),
 			Facts: map[string]string{"change": changeBulk, "count": strconv.Itoa(len(changes))}}}
+		for _, ev := range events {
+			if ev.Type == EventNoteTask {
+				bulk = append(bulk, ev)
+			}
+		}
+		events = bulk
 	}
 	return changes, events, next
 }
@@ -312,9 +350,14 @@ func (folderConn) Watch(ctx context.Context, in connectors.Instance, from connec
 		}
 	}
 	w, werr := fsnotify.NewWatcher()
+	var lost watchLoss
 	if werr == nil {
 		defer w.Close()
-		addDirs(w, r, in)
+		addDirs(w, r, in, &lost)
+		lost.report(in)
+	} else {
+		connectors.WarnOf(in, "watcher", "The system's file watcher did not start: changes are found by the check every minute.",
+			map[string]any{"error": werr.Error()})
 	}
 	step := func() error {
 		cur, err := scan(r, in)
@@ -329,7 +372,7 @@ func (folderConn) Watch(ctx context.Context, in connectors.Instance, from connec
 		if err := st.save(next); err != nil {
 			return err
 		}
-		journal{dir: in.Dir}.add(changes)
+		journal{dir: in.Dir, id: in.ID}.add(changes)
 		if err := emit(events, encode(cursor{At: now.UTC(), Files: len(next)})); err != nil {
 			return err
 		}
@@ -359,7 +402,8 @@ func (folderConn) Watch(ctx context.Context, in connectors.Instance, from connec
 			}
 			if ev.Has(fsnotify.Create) && w != nil {
 				if fi, err := os.Lstat(ev.Name); err == nil && fi.IsDir() && !skipDir(in, filepath.Base(ev.Name)) {
-					addDirs(w, ev.Name, in)
+					addDirs(w, ev.Name, in, &lost)
+					lost.report(in)
 				}
 			}
 			now := time.Now()
@@ -389,8 +433,37 @@ func (folderConn) Watch(ctx context.Context, in connectors.Instance, from connec
 	}
 }
 
-// addDirs watches a folder and its sub-folders, without the ignored ones and without following symlinks.
-func addDirs(w *fsnotify.Watcher, dir string, in connectors.Instance) {
+// maxWatchDirs is how many folders one watch holds: a bigger tree is watched in part, the check every minute covers the rest.
+var maxWatchDirs = 4000
+
+// adder is what addDirs needs of fsnotify's watcher.
+type adder interface{ Add(name string) error }
+
+// watchLoss is what the watcher could not take: folders over the limit and folders it refused (no more handles).
+type watchLoss struct {
+	over   bool
+	failed []string
+}
+
+// report shows what is not watched; nothing lost takes the warning back.
+func (l *watchLoss) report(in connectors.Instance) {
+	if l.over {
+		connectors.WarnOf(in, "watch-dirs", fmt.Sprintf("The folder has more than %d sub-folders: changes in the others are found by the check every minute.", maxWatchDirs),
+			map[string]any{"limit": maxWatchDirs})
+	} else {
+		connectors.Unwarn(in, "watch-dirs")
+	}
+	if len(l.failed) > 0 {
+		connectors.WarnOf(in, "watch-add", fmt.Sprintf("%d folders could not be watched (too many open files?): their changes are found by the check every minute.", len(l.failed)),
+			map[string]any{"count": len(l.failed), "first": l.failed[0]})
+	} else {
+		connectors.Unwarn(in, "watch-add")
+	}
+}
+
+// addDirs watches a folder and its sub-folders, without the ignored ones and without following symlinks. What it
+// cannot watch it records in lost.
+func addDirs(w adder, dir string, in connectors.Instance, lost *watchLoss) {
 	n := 0
 	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || !d.IsDir() {
@@ -399,10 +472,14 @@ func addDirs(w *fsnotify.Watcher, dir string, in connectors.Instance) {
 		if p != dir && skipDir(in, d.Name()) {
 			return filepath.SkipDir
 		}
-		if n++; n > 4000 {
+		if n++; n > maxWatchDirs {
+			lost.over = true
 			return filepath.SkipAll
 		}
-		_ = w.Add(p)
+		if err := w.Add(p); err != nil {
+			rel, _ := filepath.Rel(dir, p)
+			lost.failed = append(lost.failed, rel+": "+err.Error())
+		}
 		return nil
 	})
 }
@@ -413,7 +490,10 @@ func encode(c cursor) connectors.Cursor {
 }
 
 // journal is changes.jsonl in the connection's folder: the changes for the agent's reads, the newest journalMax.
-type journal struct{ dir string }
+type journal struct {
+	dir string
+	id  string // the connection, for the trace
+}
 
 func (j journal) file() string { return filepath.Join(j.dir, "changes.jsonl") }
 
@@ -438,6 +518,9 @@ func (j journal) add(cs []change) {
 	}
 	list := append(j.read(), cs...)
 	if len(list) > journalMax {
+		// The journal is a window of the newest changes for the agent's reads; what rolls out is said in the trace.
+		connectors.Trace.Add(j.id, "source", connectors.TraceInfo, fmt.Sprintf("journal: the oldest %d changes rolled out (it keeps %d)", len(list)-journalMax, journalMax),
+			map[string]any{"dropped": len(list) - journalMax, "since": list[len(list)-journalMax].At})
 		list = list[len(list)-journalMax:]
 	}
 	var b bytes.Buffer
@@ -447,8 +530,12 @@ func (j journal) add(cs []change) {
 		b.WriteByte('\n')
 	}
 	tmp := j.file() + ".tmp"
-	if os.WriteFile(tmp, b.Bytes(), 0o600) == nil {
-		_ = os.Rename(tmp, j.file())
+	err := os.WriteFile(tmp, b.Bytes(), 0o600)
+	if err == nil {
+		err = os.Rename(tmp, j.file())
+	}
+	if err != nil {
+		connectors.Trace.Add(j.id, "source", connectors.TraceError, "journal not written: "+err.Error(), map[string]any{"changes": len(cs)})
 	}
 }
 

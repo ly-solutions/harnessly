@@ -52,8 +52,10 @@ func (h *Hub) confirmWait() time.Duration {
 }
 
 var connectionAddTool = map[string]any{"name": "connection_add",
-	"description": "Connect a service that is not in the catalog (the person's own API, a company's internal service, a self-made or third-party MCP server) or change one you made (id). Give what you found out from its address, docs or OpenAPI file: kind mcp (an MCP server's address), api (a base address, where the keys go, a check path, a guide of the main paths for agents) or local (npx/uvx at an exact version: someone else's code, runs on this machine). The service is tried first (MCP: initialize and tools/list; API: the check path), then the person confirms on a card in this chat and only then it is made; it then works like any connection (connections, search_tools, call, api_request, and the person's apps). Never put a key or token in an argument: ask for it first with `harnessly secret ask <id>-<key-name> --why …` in a shell and name that secret in keys[].safe. dry_run only tries and shows what would be made.",
+	"description": "Connect an entry of the catalog that takes keys (catalog, settings, keys[].safe), or a service that is not in the catalog (the person's own API, a company's internal service, a self-made or third-party MCP server) or change one you made (id). Give what you found out from its address, docs or OpenAPI file: kind mcp (an MCP server's address), api (a base address, where the keys go, a check path, a guide of the main paths for agents) or local (npx/uvx at an exact version: someone else's code, runs on this machine). The service is tried first (MCP: initialize and tools/list; API: the check path), then the person confirms on a card in this chat and only then it is made; it then works like any connection (connections, search_tools, call, api_request, and the person's apps). Never put a key or token in an argument: ask for it first with `harnessly secret ask <id>-<key-name> --why …` in a shell and name that secret in keys[].safe. dry_run only tries and shows what would be made.",
 	"inputSchema": map[string]any{"type": "object", "properties": map[string]any{
+		"catalog":    map[string]any{"type": "string", "description": "the id of a catalog entry that takes keys (an API or a local server of the catalog, e.g. mattermost): connect it with settings and keys[].safe instead of describing a service; refused when it is connected with the same settings already"},
+		"settings":   map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}, "description": "catalog: the entry's fields that are not secrets, as they are (an address, a region), e.g. {\"MATTERMOST_URL\": \"https://chat.example.com\"}; a secret field goes in keys[].safe"},
 		"help":       map[string]any{"type": "boolean", "description": "true (alone): the step-by-step guide to connecting a service of one's own; read it before the first one"},
 		"id":         map[string]any{"type": "string", "description": "custom-<slug> (lowercase letters, digits, dashes); empty makes it of the name; an existing id changes that service"},
 		"kind":       map[string]any{"type": "string", "enum": []string{"mcp", "api", "local"}},
@@ -68,7 +70,7 @@ var connectionAddTool = map[string]any{"name": "connection_add",
 				"hint":     map[string]any{"type": "string", "description": "where to get it"},
 				"plain":    map[string]any{"type": "boolean", "description": "a setting that is not a secret (a host, a region)"},
 				"optional": map[string]any{"type": "boolean"},
-				"safe":     map[string]any{"type": "string", "description": "the secret of the safe that holds it, named <id>-…; ask for it first with `harnessly secret ask`"}}}},
+				"safe":     map[string]any{"type": "string", "description": "the secret of the safe that holds it, named <id>-… (with catalog: <catalog id>-…, or a secret the safe has that the person named); ask for it first with `harnessly secret ask`"}}}},
 		"apiHeaders": map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}, "description": "api: headers carrying keys, \"{KEY}\" in the value, e.g. {\"Authorization\":\"Bearer {TOKEN}\"}; {BASIC:LOGIN:PASSWORD} for basic auth"},
 		"apiQuery":   map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}, "description": "api: query parameters carrying keys, e.g. {\"api_key\":\"{KEY}\"}"},
 		"checkPath":  map[string]any{"type": "string", "description": "api: a GET path that answers 2xx once the keys are right (/me, /health)"},
@@ -95,11 +97,13 @@ func (h *Hub) connectionAdd(ctx context.Context, raw json.RawMessage) map[string
 	}
 	var a struct {
 		CustomInput
-		Why      string `json:"why"`
-		Help     bool   `json:"help"`
-		KeysOnly bool   `json:"keys_only"`
-		DryRun   bool   `json:"dry_run"`
-		Proposal string `json:"proposal"`
+		Why      string            `json:"why"`
+		Help     bool              `json:"help"`
+		KeysOnly bool              `json:"keys_only"`
+		DryRun   bool              `json:"dry_run"`
+		Proposal string            `json:"proposal"`
+		Catalog  string            `json:"catalog"`
+		Settings map[string]string `json:"settings"`
 	}
 	if err := json.Unmarshal(raw, &a); err != nil {
 		return textResult("the arguments are not what connection_add takes: "+err.Error(), true)
@@ -113,6 +117,9 @@ func (h *Hub) connectionAdd(ctx context.Context, raw json.RawMessage) map[string
 			return textResult("that request is gone (answered, or out of time): call connection_add again", true)
 		}
 		return h.answered(ans)
+	}
+	if a.Catalog != "" {
+		return h.catalogAdd(ctx, CatalogAddInput{Catalog: a.Catalog, Name: a.Name, Settings: a.Settings, Keys: a.Keys}, a.Why, a.DryRun)
 	}
 	if a.KeysOnly {
 		srv, err := h.S.AttachSafeKeys(ctx, a.ID, a.Keys)
@@ -216,6 +223,7 @@ func (p CustomPlan) summary() string {
 // customGuide is the step-by-step way for an agent to connect a service of the person's own (connection_add help).
 const customGuide = `Connecting a service of the person's own, step by step
 
+0. Is it in the catalog already (connections names the catalog id of each connection; Settings → Connections lists the catalog)? An entry that takes keys (an API or a local server, e.g. mattermost) is connected with connection_add {catalog: "<id>", settings: {<field>: "<value that is not a secret>"}, keys: [{name: "<secret field>", safe: "<secret of the safe>"}], why}: dry_run first, then the same card. Never describe a catalog service again as a service of one's own: that is a duplicate. An entry that signs in with OAuth is connected by the person on its page.
 1. Find out what it is. An address that answers MCP (…/mcp, …/sse, an "MCP server" in its docs) is kind "mcp". A REST API with a base address and an OpenAPI/Swagger file (openapi.json, swagger.json, /docs) or a docs page is kind "api". An npm or PyPI package the person names, to run on this machine, is kind "local": only npx -y <package>@<exact version> or uvx <package>==<exact version>, and only when the person asked for that package; never a script, a Docker image or "latest". Read the spec or the docs yourself (the spec itself needs no key).
 2. For an API take from the spec: the base address (servers[0].url, without a query), where the key goes (security scheme: apiKey in a header -> apiHeaders {"<Header>": "{API_KEY}"}; http bearer -> {"Authorization": "Bearer {API_KEY}"}; basic -> keys USER and PASSWORD and {"Authorization": "{BASIC:USER:PASSWORD}"}; apiKey in the query -> apiQuery {"<name>": "{API_KEY}"}), a checkPath (a cheap GET without parameters that answers 2xx with a right key: /me, /health, /v1/ping), and a guide of 5-12 lines for the agents that will use it: "METHOD /path - what it does (the parameters that matter)", the main paths only, with the paging and the limits if the spec says. Hosts that differ per customer: {HOST} in url and a key {HOST} with plain: true.
 3. Write the description in the person's language (and aboutRu when they write Russian): about (two or three sentences: what the service is and for whom), can (three to five short things an agent can do), category (one of the groups), letter, steps (how to get a key, if the docs say), links (docs).
@@ -225,5 +233,5 @@ const customGuide = `Connecting a service of the person's own, step by step
 6b. When a secret ask says "ready" for a service that was made without its key: connection_add with id, keys_only true and keys[] naming the secrets (no card: the person agreed to the service already). It copies the values, tries them and says whether the service works.
 7. After "Made …": the service is a connection like any other. Look at it with connections(query) or manage(check), use it with call / api_request. An app names it in its manifest as connections: [{"id": "custom-<slug>"}].
 8. To change a service you made, give its id again with the new arguments (same card); a key you do not name stays as it is. To remove one the person uses Settings → Connections.
-9. Updates of an MCP service into the digest, a notice or the agent (it has no webhooks, only tools): make a trigger with trigger_add. trigger_add with connection and candidates true lists the tools that can be one (read-only, they list things), with reasons and the arguments to fill; a gateway server's tools behind it come with their via. Call the chosen tool once (call) to see the answer's shape. Write the recipe: {"trigger": "<what happened, e.g. message.new>", "tool": "<tool>", "args": {… "{{cursor}}" where it takes a since/after, "{{cursor:number}}" when that is a number …}, "items": "<dotted path to the list>", "id": "<field>", "at": "<time field>", "title": "<field>", "actor": "<field>", "url": "<field>", "cursor": "<time or id field>", "every": "10m", "mode": "digest|notify|agent"}. More when it is needed: "watch": [fields like status] gives an event item.changed «was → now» when they change on a thing seen; "facts": [up to 8 fields] go into the event for rules; "next": {"path": "<next page's cursor in the answer>", "arg": "<argument>"} reads up to 5 pages; "path" and "query" make an API connection's GET the source instead of a tool; "script": a JS function (answer, memo) => ({items, memo}) reshapes an awkward answer in a sandbox (no network, files or timers). To change a trigger, trigger_add with replace: <its connection id> — a new version the person confirms. Never a tool that creates, sends or spends. trigger_add with dry_run true runs it once and shows the newest things as they will be events; then trigger_add with the same arguments and why: the person confirms on a card in this chat ("waiting": call again with proposal=<id>). Do not hand the person the JSON to paste. From then on the machine polls by itself, every new thing is an event of the journal (docs/connectors.md, «MCP recipe»), and the person changes its mode on /events → Triggers.
+9. Updates of an MCP service into the digest, a notice or the agent (it has no webhooks, only tools): make a trigger with trigger_add. First its ready triggers: trigger_add with connection and candidates true lists them first (connections shows "ready triggers"); when one fits, trigger_add with preset: <id> and params: {its fields} — no recipe to write. Otherwise candidates lists the tools that can be one (read-only, they list things), with reasons and the arguments to fill; a gateway server's tools behind it come with their via. Call the chosen tool once (call) to see the answer's shape. Write the recipe: {"trigger": "<what happened, e.g. message.new>", "tool": "<tool>", "args": {… "{{cursor}}" where it takes a since/after, "{{cursor:number}}" when that is a number …}, "items": "<dotted path to the list>", "id": "<field>", "at": "<time field>", "title": "<field>", "actor": "<field>", "url": "<field>", "cursor": "<time or id field>", "every": "10m", "mode": "digest|notify|agent"}. More when it is needed: "watch": [fields like status] gives an event item.changed «was → now» when they change on a thing seen; "facts": [up to 8 fields] go into the event for rules; "next": {"path": "<next page's cursor in the answer>", "arg": "<argument>"} reads up to 5 pages; "path" and "query" make an API connection's GET the source instead of a tool; "script": a JS function (answer, memo) => ({items, memo}) reshapes an awkward answer in a sandbox (no network, files or timers). To change a trigger, trigger_add with replace: <its connection id> — a new version the person confirms. Never a tool that creates, sends or spends. trigger_add with dry_run true runs it once and shows the newest things as they will be events; then trigger_add with the same arguments and why: the person confirms on a card in this chat ("waiting": call again with proposal=<id>). Do not hand the person the JSON to paste. From then on the machine polls by itself, every new thing is an event of the journal (docs/connectors.md, «MCP recipe»), and the person changes its mode on /events → Triggers.
 `

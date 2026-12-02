@@ -269,3 +269,100 @@
     animation: none;
   }
 }
+
+/* The zoom track of a recording: a strip per zoom, the automatic ones dashed. */
+.hx-video-tl__row[data-row='zooms'] {
+  height: 10px;
+}
+.hx-video-tl__zoom {
+  position: absolute;
+  left: var(--l);
+  width: var(--w);
+  top: 0;
+  height: 8px;
+  min-width: 8px;
+  box-sizing: border-box;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--hx-success, #2f9e6a) 55%, transparent);
+  cursor: grab;
+  touch-action: none;
+  transition: background var(--hx-dur-sm) var(--hx-ease-out);
+}
+.hx-video-tl__zoom:hover,
+.hx-video-tl__zoom[data-on='1'] {
+  background: var(--hx-success, #2f9e6a);
+}
+.hx-video-tl__zoom[data-suggested='1'] {
+  background: transparent;
+  border: 1px dashed color-mix(in srgb, var(--hx-success, #2f9e6a) 80%, transparent);
+  cursor: pointer;
+}
+.hx-video-tl__zoom[data-suggested='1']:hover {
+  background: color-mix(in srgb, var(--hx-success, #2f9e6a) 20%, transparent);
+}
+.hx-video-tl__zoom > i {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 7px;
+  cursor: ew-resize;
+}
+.hx-video-tl__zoom > i[data-edge='start'] {
+  left: -2px;
+}
+.hx-video-tl__zoom > i[data-edge='end'] {
+  right: -2px;
+}
+
+/* The selected zoom's area on the frame: drag to move it, the corner sets how close. */
+.hx-zoom-area {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+.hx-zoom-area__box {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  width: var(--w);
+  height: var(--h);
+  box-sizing: border-box;
+  border: 2px solid var(--hx-success, #2f9e6a);
+  border-radius: 4px;
+  box-shadow: 0 0 0 9999px rgb(0 0 0 / 0.28);
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+}
+.hx-zoom-area__box:active {
+  cursor: grabbing;
+}
+.hx-zoom-area__grip {
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+  width: 12px;
+  height: 12px;
+  box-sizing: border-box;
+  border: 2px solid var(--hx-success, #2f9e6a);
+  border-radius: 3px;
+  background: var(--hx-bg, #fff);
+  cursor: nwse-resize;
+}
+.hx-zoom-area__label {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--hx-success, #2f9e6a);
+  color: #fff;
+  font-size: var(--hx-text-xs, 11px);
+  pointer-events: none;
+}
+.hx-video__zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}

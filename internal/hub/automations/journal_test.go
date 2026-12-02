@@ -3,6 +3,7 @@ package automations
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -97,5 +98,48 @@ func TestRecipeModeIsTheStartMode(t *testing.T) {
 		"facts": map[string]any{"mode": "notify"}})
 	if other.StartMode != "" || other.Facts["mode"] != "notify" {
 		t.Fatalf("not a recipe: %+v", other)
+	}
+}
+
+// The hub's half of a recipe's way: the envelope a machine sends for a recipe's new thing is journaled as
+// came by poll, its trigger's mode «agent» starts it, and the agent's run is queued once even when the machine resends.
+func TestRecipeEventReachesTheAgent(t *testing.T) {
+	s := newSvc(t, noon())
+	s.bus = eventbus.New(s.db, nil, s.now)
+	ctx := context.Background()
+	m := store.Machine{ID: "m1", CreatedBy: "u1"}
+	raw := []byte(`{"source":"feed","fingerprint":"mcp-recipe:c1:issue.new:2","data":{"type":"feed.item","connector":"mcp-recipe",
+		"connection":"c1","id":"issue.new:2","at":"2026-11-28T10:00:00Z","title":"a secret issue",
+		"facts":{"trigger":"issue.new","server":"linear","mode":"agent","status":"open"}}}`)
+	for range 2 {
+		if _, err := s.machineEvent(ctx, m, raw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	events, err := s.bus.List(ctx, eventbus.Query{Owner: "u1"})
+	if err != nil || len(events) != 1 {
+		t.Fatalf("journal: %+v %v", events, err)
+	}
+	e := events[0]
+	if e.Source != "mcp-recipe" || e.Facts["trigger"] != "issue.new" || e.Facts["status"] != "open" || e.Facts["mode"] != "" ||
+		!slices.Contains(e.Via, eventbus.ViaPoll) || !slices.Contains(e.Via, eventbus.ViaConnector) {
+		t.Fatalf("event: %+v", e)
+	}
+	if mode := s.bus.ModeOf(ctx, e); mode != eventbus.ModeAgent {
+		t.Fatalf("mode %q", mode)
+	}
+	for range 2 {
+		if err := s.AgentForEvent(ctx, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var n int
+	if err := s.db.QueryRow(ctx, `SELECT COUNT(*) FROM automation_runs r JOIN automation_rules u ON u.id = r.rule_id WHERE u.owner_id = ?`, "u1").Scan(&n); err != nil || n != 1 {
+		t.Fatalf("runs %d %v", n, err)
+	}
+	// Not a recipe: no poll.
+	other := machineBusEvent(m, "feed", "f2", map[string]any{"type": "feed.item", "connector": "rss", "id": "g"})
+	if slices.Contains(other.Via, eventbus.ViaPoll) {
+		t.Fatalf("rss came by poll: %+v", other)
 	}
 }

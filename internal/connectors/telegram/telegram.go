@@ -22,8 +22,10 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
+	"net/http"
 	"regexp"
 	"slices"
 	"strconv"
@@ -447,6 +449,10 @@ type update struct {
 	MyChatMember *memberUpdate `json:"my_chat_member"`
 }
 
+// Acks: the bot's source is of the class ack (HRN-1822 stage 5): getUpdates with an offset tells Telegram the updates
+// before it are taken, so on the hub's path the next call waits until the hub took the batch (emit returns then).
+func (botConn) Acks(connectors.Instance) bool { return true }
+
 // Watch long-polls the bot's updates. Each update's effects (a binding, a press, a message into a chat) are done once:
 // the record keeps the last handled update, so an update read again after a crash only gives its event again, which
 // the runtime drops as already delivered.
@@ -456,6 +462,14 @@ func (b botConn) Watch(ctx context.Context, in connectors.Instance, from connect
 		_ = json.Unmarshal([]byte(from), &cur)
 	}
 	tg := client(in)
+	var failures int
+	warned := ""
+	warn := func(msg string) {
+		if msg != warned && in.Warn != nil {
+			in.Warn(msg)
+		}
+		warned = msg
+	}
 	for ctx.Err() == nil {
 		tok, err := token(in)
 		if err != nil {
@@ -468,34 +482,90 @@ func (b botConn) Watch(ctx context.Context, in connectors.Instance, from connect
 			return nil
 		}
 		if err != nil {
+			if in.Tried != nil {
+				in.Tried(err)
+			}
 			switch notifybots.ReasonOf(err) {
 			case notifybots.ReasonInvalidToken, notifybots.ReasonWebhook:
 				return said(err)
 			}
-			// A network hiccup, Telegram's 429, another reader of the same bot: later.
-			if !sleep(ctx, pause) {
+			// Another reader of the same bot, Telegram's 429, a network hiccup: said on the connection, and
+			// later, as long as Telegram asks or longer each time.
+			failures++
+			wait, msg := backoff(err, failures)
+			if msg != "" {
+				warn(msg)
+			}
+			if !sleep(ctx, wait) {
 				return nil
 			}
 			continue
+		}
+		failures = 0
+		warn("")
+		if in.Alive != nil {
+			in.Alive()
 		}
 		if len(updates) == 0 {
 			continue
 		}
 		var events []connectors.Event
 		next := cur
+		stuck := false
 		for _, u := range updates {
+			evs, ok := b.handle(ctx, in, tok, u)
+			if !ok {
+				// The record could not be read: this update is not passed by, it is read again after a pause.
+				stuck = true
+				break
+			}
+			events = append(events, evs...)
 			if u.UpdateID >= next.Offset {
 				next.Offset = u.UpdateID + 1
 			}
-			events = append(events, b.handle(ctx, in, tok, u)...)
 		}
 		raw, _ := json.Marshal(next)
 		if err := emit(events, connectors.Cursor(raw)); err != nil {
 			return err
 		}
 		cur = next
+		if stuck && !sleep(ctx, pause) {
+			return nil
+		}
 	}
 	return nil
+}
+
+// backoffMax is the longest wait between failed polls.
+var backoffMax = time.Minute
+
+// backoff is how long to wait after the n-th failed poll in a row, and what the connection shows meanwhile ("" for a
+// first hiccup of the network).
+func backoff(err error, n int) (time.Duration, string) {
+	grow := min(pause<<min(n-1, 5), backoffMax)
+	var ae *notifybots.APIError
+	if !errors.As(err, &ae) {
+		if n < 3 {
+			return grow, ""
+		}
+		return grow, "Telegram does not answer the bot's polls"
+	}
+	switch {
+	case ae.Code == http.StatusConflict:
+		return grow, "Another client polls this bot's token, or a webhook is set: the bot gets no messages here until it stops"
+	case ae.Code == http.StatusTooManyRequests || ae.Reason == notifybots.ReasonRateLimited:
+		wait := time.Duration(ae.RetryAfter) * time.Second
+		if wait < pause {
+			wait = pause
+		}
+		return wait, fmt.Sprintf("Telegram asks to wait %s (too many requests)", wait.Round(time.Second))
+	case ae.Reason == notifybots.ReasonUnreachable:
+		if n < 3 {
+			return grow, ""
+		}
+		return grow, "Telegram does not answer the bot's polls"
+	}
+	return grow, "Telegram refuses the bot's polls: " + clip(ae.Detail, 160)
 }
 
 func sleep(ctx context.Context, d time.Duration) bool {
@@ -510,12 +580,12 @@ func sleep(ctx context.Context, d time.Duration) bool {
 }
 
 // handle is one update: its event, if it is one, and its effects, once.
-func (b botConn) handle(ctx context.Context, in connectors.Instance, tok string, u update) []connectors.Event {
+func (b botConn) handle(ctx context.Context, in connectors.Instance, tok string, u update) ([]connectors.Event, bool) {
 	unlock := lock(in.ID)
 	m, err := load(in)
 	if err != nil {
 		unlock()
-		return nil
+		return nil, false
 	}
 	fresh := u.UpdateID > m.Handled
 	var events []connectors.Event
@@ -547,7 +617,7 @@ func (b botConn) handle(ctx context.Context, in connectors.Instance, tok string,
 	if after != nil {
 		after()
 	}
-	return events
+	return events, true
 }
 
 func (botConn) member(ctx context.Context, in connectors.Instance, tok string, m *memo, mu *memberUpdate) func() {

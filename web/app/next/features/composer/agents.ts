@@ -108,13 +108,26 @@ export const pickerAgents = (agents: readonly MachineAgent[]): IPickerAgent[] =>
   return [...own.map(pickerAgent), ...shortNames(own.flatMap((a) => profileAgents(a)))];
 };
 
+/** The CLI a profile group runs in, for telling apart two groups of one account. */
+const CLI_NAME: Partial<Record<Provider, string>> = { claude: 'Claude Code', codex: 'Codex' };
+
 /** The name of a profile group as its tab says it: the vendor alone («GPT» of «GPT · подписка ChatGPT»), unless two
- *  groups would read the same, which keep their whole names. */
+ *  groups would read the same, which keep their whole names. One account run in two CLIs (a local model is both a
+ *  Claude Code and a Codex profile) is told by the CLI: «Ollama · Claude Code», «Ollama · Codex». */
 const shortNames = (groups: IPickerAgent[]): IPickerAgent[] => {
   const head = (name: string) => name.split(' · ')[0].trim() || name;
+  const tail = (name: string) => name.split(' · ').slice(1).join(' · ').trim() || name;
   const count = new Map<string, number>();
-  for (const g of groups) count.set(head(g.name), (count.get(head(g.name)) ?? 0) + 1);
-  return groups.map((g) => (count.get(head(g.name)) === 1 ? { ...g, short: head(g.name) } : g));
+  const whole = new Map<string, number>();
+  for (const g of groups) {
+    count.set(head(g.name), (count.get(head(g.name)) ?? 0) + 1);
+    whole.set(g.name, (whole.get(g.name) ?? 0) + 1);
+  }
+  return groups.map((g) => {
+    if (count.get(head(g.name)) === 1) return { ...g, short: head(g.name) };
+    const cli = CLI_NAME[g.provider];
+    return (whole.get(g.name) ?? 0) > 1 && cli ? { ...g, short: `${tail(g.name)} · ${cli}` } : g;
+  });
 };
 
 /** How a profile's models run: GPT on the ChatGPT plan goes through Codex into Claude Code, the rest through the CLI

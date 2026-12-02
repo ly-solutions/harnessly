@@ -96,7 +96,6 @@ func TestLinkResolverOpensEachConnectionsOwnIssueAndPage(t *testing.T) {
 }
 
 func TestLinkResolverRequiresAccountForSameHost(t *testing.T) {
-	t.Setenv("RUNTIME_WEB_FEATURES", "unified-connections")
 	call, d := connRig(t, nil)
 	cs := connectionsFor(d)
 	first := connectFake(t, cs, "fake.test")
@@ -109,7 +108,7 @@ func TestLinkResolverRequiresAccountForSameHost(t *testing.T) {
 	if err != nil || second.ID == first.ID {
 		t.Fatalf("connecting the second identity: %s %v", second.ID, err)
 	}
-	targets := panelTargets()
+	targets := panel.Targets{}
 	targets.Resolve = linkResolver(cs, nil, targets)
 	address := "https://fake.test/browse/FK-1"
 	ctx := context.Background()

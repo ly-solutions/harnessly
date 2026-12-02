@@ -11,6 +11,7 @@ package mcpconn
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -62,7 +63,10 @@ type Server struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	// Slug is lowercase [a-z0-9-], unique among the servers; agents see the server as mcp-<slug>.
-	Slug      string    `json:"slug"`
+	Slug string `json:"slug"`
+	// Aliases are the ids and slugs of the duplicates merged into this server: a trigger or an app that
+	// names one of them still finds this one.
+	Aliases   []string  `json:"aliases,omitempty"`
 	URL       string    `json:"url"`
 	Transport Transport `json:"transport"`
 	Auth      Auth      `json:"auth"`
@@ -71,6 +75,8 @@ type Server struct {
 	// OAuthUnavailable: the server signs in with OAuth but lets no new client register, so it takes a typed token.
 	OAuthUnavailable bool   `json:"oauthUnavailable,omitempty"`
 	CatalogID        string `json:"catalogId,omitempty"`
+	// SeparateAccount is an explicit second sign-in, never adopted or merged by endpoint discovery.
+	SeparateAccount bool `json:"separateAccount,omitempty"`
 	// Owner is "app:<app>/<server>" for a sign-in made for one app's own server (auth: oauth): only that app's calls
 	// use it; it is never given to agents and never found by its address or catalog id for anyone else.
 	Owner   string `json:"owner,omitempty"`
@@ -78,6 +84,8 @@ type Server struct {
 	State   State  `json:"state"`
 	// Me is who or what the server signs in as, when known.
 	Me string `json:"me,omitempty"`
+	// Scopes are the OAuth scopes granted by the last sign-in, when the server reports them.
+	Scopes []string `json:"scopes,omitempty"`
 	// Command starts a local server (transport stdio), from its catalog entry.
 	Command []string `json:"command,omitempty"`
 	// FixedEnv is set in a local server's environment as its catalog entry says.
@@ -136,8 +144,12 @@ var (
 	ErrDenied = errors.New("denied")
 	// ErrUnreachable: the server did not answer or answered something that is not MCP.
 	ErrUnreachable = errors.New("unreachable")
+	// ErrOutcomeUnknown means the service may have accepted the operation even though no usable answer arrived.
+	ErrOutcomeUnknown = errors.New("operation outcome is unknown; check the service before trying again")
 	// ErrNotFound: no such server.
 	ErrNotFound = errors.New("not-found")
+	// ErrAccountRequired: the endpoint has several accounts, so its URL cannot select one.
+	ErrAccountRequired = errors.New("account-required")
 	// ErrBadRequest: the input is not acceptable (a bad URL, an unknown or expired sign-in state).
 	ErrBadRequest = errors.New("bad-request")
 	// ErrSignInRequired: the server needs the person to sign in (again).
@@ -151,10 +163,15 @@ var (
 
 // Reason is the short word for an error.
 func Reason(err error) string {
-	for _, e := range []error{ErrDenied, ErrNotFound, ErrBadRequest, ErrSignInRequired, ErrOAuthFailed, ErrUnreachable} {
+	for _, e := range []error{ErrDenied, ErrNotFound, ErrAccountRequired, ErrBadRequest, ErrSignInRequired, ErrOAuthFailed, ErrUnreachable} {
 		if errors.Is(err, e) {
 			return e.Error()
 		}
 	}
 	return ErrUnreachable.Error()
+}
+
+// Is says whether ref names the server: its id, its slug or one of the merged duplicates'.
+func (srv Server) Is(ref string) bool {
+	return ref != "" && (srv.ID == ref || srv.Slug == ref || slices.Contains(srv.Aliases, ref))
 }

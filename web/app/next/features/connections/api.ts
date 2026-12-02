@@ -17,6 +17,7 @@ export const CONN_REASONS = [
   'unsupported',
   'not-found',
   'read-only',
+  'shared-account-conflict',
   'bad-request',
 ] as const;
 

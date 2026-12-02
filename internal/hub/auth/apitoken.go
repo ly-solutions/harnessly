@@ -44,7 +44,39 @@ const (
 	ScopePrompt = "prompt"
 	// ScopeEvents lets a token read the journal of events at every level its person may (docs/hub/event-bus.md).
 	ScopeEvents = "events"
+	// ScopeEventsEmit lets a token write events of its person's own systems to the journal (POST /events)
+	// and nothing else: such a token is issued on the hub's page /events, never by an app's connection request.
+	ScopeEventsEmit = "events:emit"
 )
+
+// emitOnly is whether a token may only emit events: the hub's page issues it, so the client API's rollout switch
+// does not gate it, and it reads nothing.
+func emitOnly(scopes string) bool {
+	f := strings.Fields(scopes)
+	return len(f) == 1 && f[0] == ScopeEventsEmit
+}
+
+// IssueEmitToken gives the signed-in person a token that only emits events (POST /events), named after the system
+// that will send them. The token itself is shown once: only its hash is kept. It works like any personal token: the
+// person sees and revokes it in their tokens, it lapses after tokenTTL without use.
+func (s *Service) IssueEmitToken(r *http.Request, p *Principal, name string) (string, store.APIToken, error) {
+	ctx := r.Context()
+	name = cleanName(name)
+	if name == "" {
+		return "", store.APIToken{}, httpx.Invalid("name", "Назовите систему, которая будет слать события")
+	}
+	token := TokenPrefix + newToken()
+	now := s.now().UTC()
+	t := store.APIToken{
+		ID: store.NewID(), UserID: p.User.ID, TokenHash: store.HashToken(token), Client: name, Device: "events:emit",
+		Scopes: ScopeEventsEmit, CreatedAt: now, LastUsedAt: now, ExpiresAt: now.Add(tokenTTL), IP: s.ClientIP(r),
+	}
+	if err := s.db.S().CreateAPIToken(ctx, t); err != nil {
+		return "", store.APIToken{}, err
+	}
+	s.Audit(ctx, p.User.ID, "emit_token_issued", r, truncate(name, 200))
+	return token, t, nil
+}
 
 // SwitchGate answers whether a rollout switch is on for a person (machine "" is any machine).
 type SwitchGate interface {
@@ -381,7 +413,7 @@ func (s *Service) TokenPrincipal(r *http.Request) (*Principal, error) {
 	if err != nil {
 		return nil, err
 	}
-	if u.DisabledAt != nil || !s.ClientAPIOn(ctx, u) {
+	if u.DisabledAt != nil || (!emitOnly(t.Scopes) && !s.ClientAPIOn(ctx, u)) {
 		return nil, nil
 	}
 	if now.Sub(t.LastUsedAt) > tokenTouch {

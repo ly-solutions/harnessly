@@ -74,7 +74,7 @@ func (t VideoTools) Tools() []any {
 	}
 	scene := videoStr("A scene: its id, board file or title.")
 	format := videoStr("16:9 or 9:16; omit for the video's first format.")
-	return []any{
+	return append([]any{
 		videoTool("sinopia_view_state", "What the person sees in the player now: whether it is open, the time and scene, playing or not, the format, whether they just moved it.", jsvalue.NewObject()),
 		videoTool("sinopia_view_seek", "Move the person's player to a moment: the seconds of the whole video, or a scene and optionally seconds within it.",
 			jsvalue.NewObject("t", videoNum("Seconds from the video's start."), "scene", scene, "at", videoNum("Seconds from the scene's start."))),
@@ -97,12 +97,15 @@ func (t VideoTools) Tools() []any {
 		videoTool("sinopia_overlay_remove", "Remove an overlay. One a person edited stays unless force is true (only when the person asked).",
 			jsvalue.NewObject("scene", scene, "id", videoStr("The overlay's id."), "force", videoBool("Remove even if a person edited it.")), "scene", "id"),
 		videoTool("sinopia_video_job", "A render's progress and, once done, its file.", jsvalue.NewObject("id", videoStr("The job's id.")), "id"),
-	}
+	}, videoScreenTools(scene)...)
 }
 
 func (t VideoTools) Has(name string) bool {
 	if t.Project == "" {
 		return false
+	}
+	if isScreenTool(name) {
+		return true
 	}
 	switch name {
 	case "sinopia_view_state", "sinopia_view_seek", "sinopia_view_play", "sinopia_view_pause", "sinopia_view_format",
@@ -155,6 +158,8 @@ func (t VideoTools) Call(ctx context.Context, name string, args *jsvalue.Object)
 		return t.render(args)
 	case "sinopia_overlay_list", "sinopia_overlay_add", "sinopia_overlay_set", "sinopia_overlay_remove":
 		return t.overlay(name, args)
+	case "sinopia_screen_list", "sinopia_screen_add", "sinopia_screen_set", "sinopia_screen_remove", "sinopia_screen_reset":
+		return t.screen(name, args)
 	case "sinopia_video_job":
 		j, ok := t.L.VideoRenderJobOf(t.Project, argStr(args, "id"))
 		if !ok {

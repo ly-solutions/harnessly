@@ -1,5 +1,5 @@
 // Fixtures for the shell: the organization «Акме», its tenants and teams, and the three people who look at them.
-import type { AppsConsent, CapabilitiesResponse, OrgLinks } from '../../../hub-api/orgs';
+import type { AppsConsent, CapabilitiesResponse, DesignPolicy, OrgLinks } from '../../../hub-api/orgs';
 import type { ShellApi } from '../api/shell';
 import { OrgApiError } from '../api/errors';
 import type { OrgChoice, TeamRef, TenantRef, Viewer } from '../types';
@@ -45,6 +45,7 @@ export const MOCK_FEATURES = [
 let mockAppsConsent: AppsConsent = 'ask';
 let mockLinks: OrgLinks = {};
 let mockMemberMachines = true;
+let mockDesignPolicy: DesignPolicy = {};
 
 // The gallery shows the screen «Возможности» as an administrator of the installation sees it: the toggles work.
 let mockCapabilities: CapabilitiesResponse = {
@@ -119,6 +120,12 @@ export const shellMock = (ctx: MockCtx): ShellApi => ({
     if (ctx.role !== 'admin') throw new OrgApiError('forbidden', '');
     mockAppsConsent = value;
     return later(mockAppsConsent);
+  },
+  designPolicy: async () => later(mockDesignPolicy),
+  setDesignPolicy: async (_org, policy) => {
+    if (ctx.role !== 'admin') throw new OrgApiError('forbidden', '');
+    mockDesignPolicy = { ...policy };
+    return later(mockDesignPolicy);
   },
   setMemberMachines: async (_org, on) => {
     if (ctx.role !== 'admin') throw new OrgApiError('forbidden', '');

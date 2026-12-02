@@ -26,11 +26,13 @@ import (
 //	PATCH  <p>/routines/{id}         change it (enabled, routine, state: "" clears the memory, …)
 //	DELETE <p>/routines/{id}
 //	POST   <p>/routines/{id}/run     run it now
+//	POST   <p>/routines/{id}/fire    run it now with a text {text}
+//	POST   <p>/routines/{id}/fire-key  a new key to fire it from outside, shown once
 //	GET    <p>/routines/{id}/runs    its runs, newest first (?limit=)
 
 const routinesTimeout = 25 * time.Second
 
-var routinesPathRe = regexp.MustCompile(`^/api/[^/]+/routines(?:/([^/]+))?(?:/(run|runs))?$`)
+var routinesPathRe = regexp.MustCompile(`^/api/[^/]+/routines(?:/([^/]+))?(?:/(run|runs|fire|fire-key))?$`)
 
 func routinesCall(r *http.Request) (hubproto.RoutinesCall, bool) {
 	p := strings.TrimPrefix(r.URL.Path, "/agents")
@@ -59,6 +61,10 @@ func routinesCall(r *http.Request) (hubproto.RoutinesCall, bool) {
 		c.Op = "delete"
 	case tail == "run" && r.Method == http.MethodPost:
 		c.Op = "run"
+	case tail == "fire" && r.Method == http.MethodPost:
+		c.Op = "fire"
+	case tail == "fire-key" && r.Method == http.MethodPost:
+		c.Op = "firekey"
 	case tail == "runs" && r.Method == http.MethodGet:
 		c.Op = "runs"
 		c.Limit, _ = strconv.Atoi(r.URL.Query().Get("limit"))
@@ -77,7 +83,7 @@ func routinesRoutes(d deps) []gate.Route {
 				return
 			}
 			call, _ := routinesCall(r)
-			if call.Op == "create" || call.Op == "update" {
+			if call.Op == "create" || call.Op == "update" || call.Op == "fire" {
 				raw, err := io.ReadAll(io.LimitReader(r.Body, 200<<10))
 				if err != nil || !json.Valid(raw) {
 					peerJSON(w, http.StatusBadRequest, map[string]string{"error": "Тело задачи — JSON"})

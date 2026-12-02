@@ -141,13 +141,13 @@ func (t *txn) projects() ([]project, error) {
 	var all []row
 	for rows.Next() {
 		var r row
-		var owner, home sql.NullString
+		var owner, home, placement sql.NullString
 		var share, legacy int
-		if err := rows.Scan(&r.machine, &r.p.ID, &owner, &r.p.OwnerName, &home, &r.p.TeamLevel, &share, &legacy); err != nil {
+		if err := rows.Scan(&r.machine, &r.p.ID, &owner, &r.p.OwnerName, &home, &r.p.TeamLevel, &share, &legacy, &placement); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		r.p.Owner, r.p.HomeTeam, r.p.EditorsCanShare, r.p.Legacy = owner.String, home.String, share != 0, legacy != 0
+		r.p.Owner, r.p.HomeTeam, r.p.EditorsCanShare, r.p.Legacy, r.p.Placement = owner.String, home.String, share != 0, legacy != 0, placement.String
 		all = append(all, r)
 	}
 	rows.Close()

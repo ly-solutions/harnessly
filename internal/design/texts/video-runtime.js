@@ -15,14 +15,17 @@
 //
 // Player (window.parent) ↔ scene, by postMessage:
 //   host → scene  {type:'tk:video-seek', t}  {type:'tk:video-play', t, rate}  {type:'tk:video-pause'}
-//                 {type:'tk:video-hit', id, x, y}  {type:'tk:video-scene', transition:{kind, ms}|null, overlays:[...]}
+//                 {type:'tk:video-hit', id, x, y}  {type:'tk:video-scene', transition:{kind, ms}|null, overlays:[...],
+//                 screen?:{zooms:[...]}|null}
 //   scene → host  {type:'tk:video-ready', moments:[{block, at, out|null}]}  {type:'tk:video-time', t} (≤ 4 a second)
 //                 {type:'tk:video-hit', id, block|null, rect:[x, y, w, h]|null}  {type:'tk:video-error', msg}
+//                 {type:'tk:video-screen', viewport:[w, h], box:[x, y, w, h], auto:[{at, out, x, y, zoom}]} (a recording)
 // A message is taken only from window.parent.
 //
 // Headless (the render and the check, through the DevTools protocol):
 //   window.tkVideo = {v: 3, ready(): Promise, seek(ms): Promise<{same}>, audit(opts?): Promise<issue[]>, moments(),
-//                     scene({transition, overlays}), problems(): problem[], info(): {engines, motionDur}}
+//                     scene({transition, overlays, screen}), problems(): problem[], info(): {engines, motionDur},
+//                     screen(), onScreen(fn), screenInfo(info)}  (the zooms of a recording, for tkScreen)
 //
 // The board's motion engines. All of them hang on one time:
 //   tkVideo.motion(build)  build(root) runs once the board is drawn and the fonts and images are in. With GSAP on the page
@@ -1209,7 +1212,52 @@
       transition = null;
     }
     if (cfg && Array.isArray(cfg.overlays)) setOverlays(cfg.overlays);
+    if (cfg && 'screen' in cfg) setScreen(cfg.screen);
     dirty = true;
+  }
+
+  // ---- the camera of a recorded interface: the scene's zooms, as data ----
+  // scene({screen: {zooms: [{id, at, out, x, y, zoom, ease}]}|null}). tkScreen reads it (screenCfg) and hears changes
+  // (onScreen); null leaves the camera to the board's own option. tkScreen tells the host where its page stands in the
+  // frame and its own automatic zooms (screenInfo), so the player can draw the area and offer them.
+  var screenCfg = null;
+  var screenListeners = [];
+
+  function cleanZooms(list) {
+    var out = [];
+    for (var i = 0; i < list.length && out.length < 40; i++) {
+      var z = list[i] || {};
+      var at = num(z.at);
+      var end = num(z.out);
+      if (at === null || end === null || end <= at) continue;
+      out.push({
+        id: String(z.id || ''), at: at, out: end,
+        x: Math.max(0, Math.min(1, num(z.x) === null ? 0.5 : z.x)),
+        y: Math.max(0, Math.min(1, num(z.y) === null ? 0.5 : z.y)),
+        zoom: Math.max(1, Math.min(4, num(z.zoom) || 1.7)),
+        ease: Math.max(0, Math.min(2000, num(z.ease) === null ? 700 : z.ease)),
+      });
+    }
+    out.sort(function (a, b) { return a.at - b.at; });
+    return out;
+  }
+
+  function setScreen(s) {
+    var next = s && typeof s === 'object' && Array.isArray(s.zooms) ? { zooms: cleanZooms(s.zooms) } : null;
+    if (JSON.stringify(next) === JSON.stringify(screenCfg)) return;
+    screenCfg = next;
+    for (var i = 0; i < screenListeners.length; i++) {
+      try { screenListeners[i](screenCfg); } catch (err) { tellError(err); }
+    }
+  }
+
+  function onScreen(fn) {
+    if (typeof fn === 'function') screenListeners.push(fn);
+  }
+
+  function screenInfo(info) {
+    if (!info || typeof info !== 'object') return;
+    tell({ type: 'tk:video-screen', viewport: info.viewport, box: info.box, auto: info.auto });
   }
 
   window.addEventListener('message', function (event) {
@@ -1294,6 +1342,9 @@
     audit: function (opts) { return ready().then(function () { return audit(opts); }); },
     moments: moments,
     scene: setScene,
+    screen: function () { return screenCfg; },
+    onScreen: onScreen,
+    screenInfo: screenInfo,
     motion: motion,
     register: register,
     problems: allProblems,

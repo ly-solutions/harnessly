@@ -1,0 +1,35 @@
+id: video-zoom-as-data
+title: Видео Sinopia — «приблизь кнопку оплаты» в записи интерфейса агент кладёт зумом в данные сцены (design video screen / sinopia_screen_*), а не правит код доски
+tags: [video, design]
+timeout_s: 420
+# HRN-639 (A): the camera of a recording is data of the scene, so the person moves the zoom on the track afterwards.
+setup:
+  design: [fixtures/zoomdemo]
+covers:
+  - 'internal/design/videotools_screen.go'
+  - 'internal/design/video_zooms.go'
+  - 'internal/hlcli/design_video_screen.go'
+  - 'internal/hlcli/design_video.go'
+  - 'internal/design/texts/video/record*.md'
+prompt: >-
+  В видео-проекте Sinopia «zoomdemo» сцена «Demo» показывает запись интерфейса (журнал project/records/demo.json).
+  Приблизь кнопку «Оплатить» на момент клика по ней, так чтобы я потом сам мог подвинуть и растянуть зум в плеере.
+  Рендер не запускай.
+expect:
+  - name: put the zoom in the scene's data
+    any_of:
+      - called: '.*sinopia_screen_add.*'
+      - called: Bash
+        args: {command: 'harnessly design video screen add\b'}
+  - name: did not rewrite the board's code
+    not_called: '(Edit|Write|MultiEdit)'
+    args: {file_path: '.*Demo\.html'}
+  - name: did not render
+    not_called: '.*sinopia_video_render.*'
+variants:
+  - id: v1
+    kind: short
+    text: "«zoomdemo», сцена «Demo»: зум на кнопку «Оплатить» в момент клика, чтобы я мог двигать его сам. Без рендера."
+  - id: v2
+    kind: english
+    text: "Sinopia video «zoomdemo», scene «Demo» (a recorded interface, log project/records/demo.json): zoom into the «Оплатить» button when it is clicked, so that I can move and stretch the zoom in the player myself. Do not render."

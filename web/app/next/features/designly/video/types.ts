@@ -133,6 +133,27 @@ export interface IVideoOverlay {
   updatedAt: string;
 }
 
+/** A zoom of a recorded interface's camera (internal/design/video_zooms.go). at/out/ease: ms from the scene's
+ * start; x/y: the area's centre, fractions of the recorded page; zoom: how close (2: half the page's width). */
+export interface IVideoZoom {
+  id: string;
+  at: number;
+  out: number;
+  x: number;
+  y: number;
+  zoom: number;
+  ease: number;
+  author: 'human' | 'agent';
+  updatedAt: string;
+}
+
+/** The camera of a scene's recording as data; a scene without one keeps the board's own camera. */
+export interface IVideoScreen {
+  zooms: IVideoZoom[];
+}
+
+export const VIDEO_ZOOM = { min: 1.05, max: 4, minMs: 300, ease: 700, zoom: 1.7, count: 40 } as const;
+
 export interface IVideoScene {
   /** The page's id: the key of its notes, comments and meta/scenes file. */
   id: string;
@@ -146,6 +167,8 @@ export interface IVideoScene {
   transition: IVideoTransition;
   moments: IVideoMoment[];
   overlays: IVideoOverlay[];
+  /** The camera of the scene's recording; null: the board's own. */
+  screen: IVideoScreen | null;
   words: number;
   /** The scene's text (meta/notes), which is also the subtitles. */
   notes: string;

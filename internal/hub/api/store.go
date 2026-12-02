@@ -54,7 +54,7 @@ func (v designView) StoreView(ctx context.Context, m store.Machine) (map[string]
 	}
 	out := make(map[string]storehub.Grant, len(view))
 	for id, g := range view {
-		out[id] = storehub.Grant{See: g.See, Edit: g.Edit, Own: g.Own}
+		out[id] = storehub.Grant{See: g.See, Edit: g.Edit, Own: g.Own, Away: g.Away, Local: g.Local}
 	}
 	return out, nil
 }
@@ -80,6 +80,13 @@ func (v designView) ShelfKeys(ctx context.Context, m store.Machine) ([]string, e
 		return nil, nil
 	}
 	return v.d.ShelfKeys(ctx, m)
+}
+
+func (v designView) StoreHolds(ctx context.Context, m store.Machine) (bool, error) {
+	if v.d == nil {
+		return false, nil
+	}
+	return v.d.StoreHolds(ctx, m)
 }
 
 func (v designView) ClosedUnrecorded() bool { return v.d != nil && v.d.ClosedUnrecorded() }

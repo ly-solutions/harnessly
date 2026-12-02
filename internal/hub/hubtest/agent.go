@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -56,12 +57,16 @@ type Agent struct {
 	Hello hubproto.Hello
 	// Runtime is the server the tunnels lead to.
 	Runtime *httptest.Server
+	// Flow makes the agent keep to the window a tunnel is opened with, as the real agent does (it sends no more than it
+	// was granted); without it the agent sends as fast as it reads, as an older one.
+	Flow bool
 
 	mu       sync.Mutex
 	conn     *websocket.Conn
 	calls    []Call
 	handlers map[string]Handler
 	tunnels  map[string]net.Conn
+	credits  map[string]*credit
 	closed   chan websocket.StatusCode
 	sessions int
 }
@@ -92,7 +97,7 @@ func (s *Stack) NewAgent(runtime http.Handler) *Agent {
 			Policy: hubproto.Policy{Terminal: true, AgentLogin: true, Keys: true, Env: true, Install: true, RuntimeSession: true, Source: "default"},
 		},
 		Runtime:  httptest.NewServer(runtime),
-		handlers: map[string]Handler{}, tunnels: map[string]net.Conn{}, closed: make(chan websocket.StatusCode, 4),
+		handlers: map[string]Handler{}, tunnels: map[string]net.Conn{}, credits: map[string]*credit{}, closed: make(chan websocket.StatusCode, 4),
 	}
 	s.T.Cleanup(a.Runtime.Close)
 	s.T.Cleanup(a.Close)
@@ -223,6 +228,10 @@ func (a *Agent) Connect() {
 func (a *Agent) Close() {
 	a.mu.Lock()
 	conn := a.conn
+	for id, cr := range a.credits {
+		cr.close()
+		delete(a.credits, id)
+	}
 	for id, c := range a.tunnels {
 		_ = c.Close()
 		delete(a.tunnels, id)
@@ -354,6 +363,7 @@ func (a *Agent) openTunnel(c Call) (any, error) {
 	var spec struct {
 		TunnelID string `json:"tunnelId"`
 		Target   string `json:"target"`
+		Window   int64  `json:"window"`
 	}
 	if err := json.Unmarshal(c.Params["spec"], &spec); err != nil || spec.Target != "runtime" {
 		return nil, Fail(hubproto.CodeInvalid, "bad spec")
@@ -366,14 +376,32 @@ func (a *Agent) openTunnel(c Call) (any, error) {
 	if err != nil {
 		return nil, Fail(hubproto.CodeFailed, "runtime is down")
 	}
+	var cr *credit
+	if a.Flow && spec.Window > 0 {
+		cr = &credit{n: spec.Window}
+		cr.c = sync.NewCond(&cr.mu)
+	}
 	a.mu.Lock()
 	a.tunnels[spec.TunnelID] = conn
+	if cr != nil {
+		a.credits[spec.TunnelID] = cr
+	}
 	ws := a.conn
 	a.mu.Unlock()
 	go func() {
 		buf := make([]byte, 32*1024)
 		for {
-			n, err := conn.Read(buf)
+			want := len(buf)
+			if cr != nil {
+				want = int(cr.take(int64(len(buf))))
+				if want == 0 {
+					return
+				}
+			}
+			n, err := conn.Read(buf[:want])
+			if cr != nil && n < want {
+				cr.give(int64(want - n))
+			}
 			if n > 0 {
 				frame := append(append([]byte{1}, raw...), buf[:n]...)
 				if ws.Write(context.Background(), websocket.MessageBinary, frame) != nil {
@@ -386,7 +414,47 @@ func (a *Agent) openTunnel(c Call) (any, error) {
 			}
 		}
 	}()
+	if cr != nil {
+		return map[string]bool{"opened": true, "flow": true}, nil
+	}
 	return map[string]bool{"opened": true}, nil
+}
+
+// credit is what a tunnel with a window may still send.
+type credit struct {
+	mu     sync.Mutex
+	c      *sync.Cond
+	n      int64
+	closed bool
+}
+
+// take waits for credit and takes up to max of it (0: the tunnel closed).
+func (c *credit) take(max int64) int64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for c.n == 0 && !c.closed {
+		c.c.Wait()
+	}
+	if c.closed {
+		return 0
+	}
+	n := min(max, c.n)
+	c.n -= n
+	return n
+}
+
+func (c *credit) give(n int64) {
+	c.mu.Lock()
+	c.n += n
+	c.mu.Unlock()
+	c.c.Broadcast()
+}
+
+func (c *credit) close() {
+	c.mu.Lock()
+	c.closed = true
+	c.mu.Unlock()
+	c.c.Broadcast()
 }
 
 func (a *Agent) tunnelFrame(data []byte) {
@@ -396,10 +464,21 @@ func (a *Agent) tunnelFrame(data []byte) {
 	id := hex.EncodeToString(data[1:17])
 	a.mu.Lock()
 	c := a.tunnels[id]
+	cr := a.credits[id]
 	if data[0] == 2 {
 		delete(a.tunnels, id)
+		delete(a.credits, id)
 	}
 	a.mu.Unlock()
+	if data[0] == 3 {
+		if cr != nil && len(data) == 21 {
+			cr.give(int64(binary.BigEndian.Uint32(data[17:])))
+		}
+		return
+	}
+	if data[0] == 2 && cr != nil {
+		cr.close()
+	}
 	if c == nil {
 		return
 	}

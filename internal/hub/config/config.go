@@ -276,12 +276,23 @@ type Config struct {
 	// EventBus (HUB_EVENT_BUS=on) switches on the journal of events and its subscriptions (docs/hub/event-bus.md):
 	// what reaches the automations is written to the journal first, and the subscriptions read it. EventBusRetention
 	// (HUB_EVENT_BUS_RETENTION, default 720h) is how long the journal keeps an event.
-	EventBus            bool
-	EventBusRetention   time.Duration
-	Automations         bool
-	AutomationsSecret   string
-	AutomationsPortEnv  string
-	AutomationsTokenEnv string
+	EventBus          bool
+	EventBusRetention time.Duration
+	// OAuthAllowPrivate (HUB_OAUTH_ALLOW_PRIVATE=on) lets the hub's own requests to the OAuth providers of managed
+	// connections reach private addresses: a hub inside the company's network, never the cloud one. OAuthRoute
+	// (HUB_OAUTH_ROUTE, auto or via_machine) is the route of a connection that asks for auto: via_machine where the
+	// providers live inside the company's network and only the machines reach them (docs/hub/sources.md «OAuth в хабе»).
+	OAuthAllowPrivate bool
+	OAuthRoute        string
+	// EventsEmitRate (HUB_EVENTS_EMIT_RATE, "<events a second>:<burst>", default 100:1000) is the default rate of a
+	// token that sends events (POST /events); EventsEmitMax (HUB_EVENTS_EMIT_MAX, default 1000:10000) is the
+	// ceiling a token's own rate may not pass. Zero fields: the built-in values.
+	EventsEmitRate, EventsEmitBurst       int
+	EventsEmitMaxRate, EventsEmitMaxBurst int
+	Automations                           bool
+	AutomationsSecret                     string
+	AutomationsPortEnv                    string
+	AutomationsTokenEnv                   string
 	// What follows is what a finished run does after its report (docs/hub/automations.md); each part is off while its
 	// address or token is empty. AutomationsNotifyURL (HUB_AUTOMATIONS_NOTIFY_URL) is the address the hub posts a
 	// finished run to so that a messenger bot can show it with the decision buttons, with AutomationsNotifyToken
@@ -484,6 +495,10 @@ type DesignAccessConfig struct {
 	// database's own default holds: closed for an installation that started so, open for an older one.
 	ClosedUnrecorded bool
 	UnrecordedSet    bool
+	// Placement and Copies are the installation's rule for design projects of an organization that names none
+	// (HUB_DESIGN_POLICY=<machine|hub>/<demand|auto>); empty, a new installation keeps new projects on their
+	// owners' machines with copies on demand and an older one keeps every project in the hub, as before.
+	Placement, Copies string
 	// Register gives every project folder of the store's libraries that has no row an owner and the team level, at start:
 	// "" (off), dry-run (the report only) or apply (HUB_DESIGN_REGISTER).
 	Register string
@@ -954,6 +969,18 @@ func Load(lookup func(string) (string, bool)) (*Config, error) {
 	default:
 		bad("HUB_EVENT_BUS must be on or off")
 	}
+	switch strings.ToLower(def("HUB_OAUTH_ALLOW_PRIVATE", "off")) {
+	case "on", "true", "1", "yes":
+		c.OAuthAllowPrivate = true
+	case "off", "false", "0", "no":
+	default:
+		bad("HUB_OAUTH_ALLOW_PRIVATE must be on or off")
+	}
+	switch c.OAuthRoute = strings.ToLower(def("HUB_OAUTH_ROUTE", "auto")); c.OAuthRoute {
+	case "auto", "via_machine":
+	default:
+		bad("HUB_OAUTH_ROUTE must be auto or via_machine")
+	}
 	if v := get("HUB_EVENT_BUS_RETENTION"); v != "" {
 		d, err := time.ParseDuration(v)
 		if err != nil || d < time.Hour {
@@ -961,6 +988,26 @@ func Load(lookup func(string) (string, bool)) (*Config, error) {
 		} else {
 			c.EventBusRetention = d
 		}
+	}
+	for _, v := range []struct {
+		name        string
+		rate, burst *int
+	}{{"HUB_EVENTS_EMIT_RATE", &c.EventsEmitRate, &c.EventsEmitBurst}, {"HUB_EVENTS_EMIT_MAX", &c.EventsEmitMaxRate, &c.EventsEmitMaxBurst}} {
+		raw := get(v.name)
+		if raw == "" {
+			continue
+		}
+		r, b, _ := strings.Cut(raw, ":")
+		rate, err1 := strconv.Atoi(strings.TrimSpace(r))
+		burst, err2 := rate*10, error(nil)
+		if b != "" {
+			burst, err2 = strconv.Atoi(strings.TrimSpace(b))
+		}
+		if err1 != nil || err2 != nil || rate < 1 || burst < 1 {
+			bad("%s must be <events a second>[:<burst>], e.g. 100:1000", v.name)
+			continue
+		}
+		*v.rate, *v.burst = rate, burst
 	}
 	switch strings.ToLower(def("HUB_AUTOMATIONS", "on")) {
 	case "on", "true", "1", "yes":
@@ -1603,7 +1650,7 @@ func (c *Config) loadSafe(lookup func(string) (string, bool), bad func(string, .
 	}
 }
 
-// loadDesignAccess reads HUB_DESIGN_DEFAULT_TEAM_LEVEL, HUB_DESIGN_UNRECORDED and HUB_DESIGN_REGISTER.
+// loadDesignAccess reads HUB_DESIGN_DEFAULT_TEAM_LEVEL, HUB_DESIGN_UNRECORDED, HUB_DESIGN_POLICY and HUB_DESIGN_REGISTER.
 func (c *Config) loadDesignAccess(get func(string) string, bad func(string, ...any)) {
 	d := &c.DesignAccess
 	switch l := strings.ToLower(strings.TrimSpace(get("HUB_DESIGN_DEFAULT_TEAM_LEVEL"))); l {
@@ -1622,6 +1669,14 @@ func (c *Config) loadDesignAccess(get func(string) string, bad func(string, ...a
 		d.ClosedUnrecorded, d.UnrecordedSet = true, true
 	default:
 		bad("HUB_DESIGN_UNRECORDED must be open or closed")
+	}
+	if v := strings.ToLower(strings.TrimSpace(get("HUB_DESIGN_POLICY"))); v != "" {
+		placement, copies, _ := strings.Cut(v, "/")
+		if (placement == "machine" || placement == "hub") && (copies == "demand" || copies == "auto") {
+			d.Placement, d.Copies = placement, copies
+		} else {
+			bad("HUB_DESIGN_POLICY must be machine/demand, machine/auto, hub/demand or hub/auto")
+		}
 	}
 	switch v := strings.ToLower(strings.TrimSpace(get("HUB_DESIGN_REGISTER"))); v {
 	case "", "off":

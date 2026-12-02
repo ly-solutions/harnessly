@@ -60,6 +60,33 @@ describe('the scene state as read', () => {
     expect(s?.model.meta?.objects.map((o) => o.n)).toEqual(['car']);
     expect(s?.model.meta?.cameras[0]?.track).toEqual([[1, 0, 0, 1, 0, 5, 1, 40]]);
   });
+  it('keeps the build progress and the last ready model while a new one builds', () => {
+    const s = readScene3dState({
+      settings: { root: '/r', blend: 'b.blend' },
+      model: {
+        status: 'building',
+        hash: 'b',
+        phase: 'exporting',
+        stage: 'decimate',
+        started: 1700,
+        prev: { ...model, prev: { status: 'ready', hash: 'older' } },
+      },
+    });
+    expect(s?.model).toMatchObject({
+      status: 'building',
+      phase: 'exporting',
+      stage: 'decimate',
+      started: 1700,
+    });
+    expect(s?.model.prev?.meta?.objects.map((o) => o.n)).toEqual(['car']);
+    expect(s?.model.prev?.prev).toBeUndefined();
+    const odd = readScene3dState({
+      settings: {},
+      model: { status: 'building', phase: 'nap', prev: { status: 'x' } },
+    });
+    expect(odd?.model.phase).toBeUndefined();
+    expect(odd?.model.prev).toBeUndefined();
+  });
   it('is null for what is not a scene', () => {
     expect(readScene3dState(null)).toBeNull();
     expect(readScene3dState({ model: { status: 'weird' }, settings: {} })).toBeNull();

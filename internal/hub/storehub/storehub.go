@@ -50,7 +50,12 @@ type Machines interface {
 type Admit func(r *http.Request) (store.Machine, error)
 
 // Grant is what a machine may do with one recorded design project: see it (its files come to the machine), edit it.
-type Grant struct{ See, Edit, Own bool }
+// Away: its person has a role but the files stay in the hub (copies on demand, not taken to work here).
+// Local: the project is kept on its owner's machine, so the store takes none of its files.
+type Grant struct{ See, Edit, Own, Away, Local bool }
+
+// copies: the project's files reach the machine.
+func (g Grant) copies() bool { return g.See && !g.Away }
 
 // Design is the hub's design access as the store needs it: a machine's copy of its space's library holds only
 // the projects its person has a role in, and takes writes only to those they may edit; a project's owner file reaching
@@ -63,6 +68,13 @@ type Design interface {
 	ClosedUnrecorded() bool
 	// ShelfKeys are the names (.folders/<name>.json) of the layout files of the people the machine is for.
 	ShelfKeys(ctx context.Context, m store.Machine) ([]string, error)
+}
+
+// Holder is a Design that keeps projects on their owners' machines: StoreHolds says whether the machines of
+// the space send only the projects the store lists; a runtime that does not say it keeps to the list
+// (filestore.HoldsHeader) does not sync the library then. A Design without it never holds.
+type Holder interface {
+	StoreHolds(ctx context.Context, m store.Machine) (bool, error)
 }
 
 // viewCache is how long a machine's view of the library is kept before it is read again.
@@ -107,6 +119,7 @@ type Store struct {
 type cachedView struct {
 	v     map[string]Grant
 	scope string
+	holds bool
 	at    time.Time
 }
 
@@ -415,6 +428,15 @@ func (s *Store) authorize(r *http.Request, coll string) (filestore.Access, error
 			return filestore.Access{}, err
 		}
 		acc.Room = room
+	}
+	if (coll == filestore.KindDesign || coll == filestore.KindCovers || coll == filestore.KindThumbs) && s.design != nil {
+		// where projects stay on their owners' machines, a runtime that does not keep to the list of what it
+		// sends would send them (contents go before the commit the hub could refuse), so it does not sync the library.
+		if _, _, holds, err := s.viewHolds(r.Context(), m); err != nil {
+			return filestore.Access{}, err
+		} else if holds && r.Header.Get(filestore.HoldsHeader) == "" {
+			return filestore.Access{}, fmt.Errorf("%w: проекты пространства могут оставаться на машине владельца, а этот рантайм отправил бы их в хаб — обновите рантайм", filestore.ErrOutdated)
+		}
 	}
 	if coll == filestore.KindDesign && s.design != nil {
 		if err := s.filter(r.Context(), m, &acc); err != nil {
@@ -738,7 +760,7 @@ func (s *Store) filter(ctx context.Context, m store.Machine, acc *filestore.Acce
 		}
 		return scope + shelfScope
 	}
-	view, scope, err := s.view(ctx, m)
+	view, scope, holds, err := s.viewHolds(ctx, m)
 	if err != nil {
 		return err
 	}
@@ -772,7 +794,18 @@ func (s *Store) filter(ctx context.Context, m store.Machine, acc *filestore.Acce
 		if !known {
 			return !closed
 		}
-		return g.See
+		return g.copies()
+	}
+	if holds {
+		// The machine sends only these projects; one the hub has not recorded yet sends its owner file, which
+		// records it, and the rest once the list names it.
+		acc.Holds = true
+		for id, g := range view {
+			if g.copies() && g.Edit && !g.Local {
+				acc.Sends = append(acc.Sends, id)
+			}
+		}
+		sort.Strings(acc.Sends)
 	}
 	acc.Writes = func(p string) bool {
 		if foreignFolder(p) {
@@ -788,14 +821,17 @@ func (s *Store) filter(ctx context.Context, m store.Machine, acc *filestore.Acce
 			return false
 		}
 		g, known := view[id]
+		owner := strings.EqualFold(p, id+"/"+filestore.OwnerFile)
 		if !known {
-			return takes(id, p)
+			return takes(id, p) && (!holds || owner)
 		}
 		// Who owns a recorded project is the hub's word; its owner file changes only with the owner.
-		if strings.EqualFold(p, id+"/"+filestore.OwnerFile) {
+		if owner {
 			return g.Own
 		}
-		return g.Edit
+		// A project kept on its owner's machine takes none of its files; one this machine does not hold, none of its
+		// writes.
+		return g.Edit && !g.Away && !g.Local
 	}
 	// A lease's key names a project: "<project>/<board>", "ask/<project>/<board>" (a person who sees the project asks
 	// its holder to let go) or "task:pdf/<project>" (work one machine does for all).
@@ -880,19 +916,31 @@ func (s *Store) record(ctx context.Context, m store.Machine, room, project, sha 
 // view is the machine's design view (cached for a little while) and its scope: a name of what it hides and what it
 // may not edit, which changes whenever that does.
 func (s *Store) view(ctx context.Context, m store.Machine) (map[string]Grant, string, error) {
+	v, scope, _, err := s.viewHolds(ctx, m)
+	return v, scope, err
+}
+
+// viewHolds is view with whether the machines of the space send only the projects the store lists (Holder).
+func (s *Store) viewHolds(ctx context.Context, m store.Machine) (map[string]Grant, string, bool, error) {
 	s.mu.Lock()
 	c, ok := s.views[m.ID]
 	s.mu.Unlock()
 	if ok && s.now().Sub(c.at) < viewCache {
-		return c.v, c.scope, nil
+		return c.v, c.scope, c.holds, nil
 	}
 	v, err := s.design.StoreView(ctx, m)
 	if err != nil {
-		return nil, "", err
+		return nil, "", false, err
+	}
+	holds := false
+	if h, ok := s.design.(Holder); ok {
+		if holds, err = h.StoreHolds(ctx, m); err != nil {
+			return nil, "", false, err
+		}
 	}
 	ids := make([]string, 0, len(v))
 	for id, g := range v {
-		if !g.See || !g.Edit {
+		if !g.See || !g.Edit || g.Away || g.Local {
 			ids = append(ids, id)
 		}
 	}
@@ -903,15 +951,22 @@ func (s *Store) view(ctx context.Context, m store.Machine) (map[string]Grant, st
 	if s.design.ClosedUnrecorded() {
 		_, _ = h.Write([]byte("unrecorded:closed\x00"))
 	}
+	// So does holding: the machine learns the list of what it sends with the room read again.
+	if holds {
+		_, _ = h.Write([]byte("holds\x00"))
+	}
 	for _, id := range ids {
 		g := v[id]
 		fmt.Fprintf(h, "%s:%t:%t\n", id, g.See, g.Edit)
+		if g.Away || g.Local {
+			fmt.Fprintf(h, "%s:away=%t:local=%t\n", id, g.Away, g.Local)
+		}
 	}
 	scope := "v1." + hex.EncodeToString(h.Sum(nil)[:12])
 	s.mu.Lock()
-	s.views[m.ID] = cachedView{v: v, scope: scope, at: s.now()}
+	s.views[m.ID] = cachedView{v: v, scope: scope, holds: holds, at: s.now()}
 	s.mu.Unlock()
-	return v, scope, nil
+	return v, scope, holds, nil
 }
 
 // AccessChanged says a role of the space was given, changed or taken (on this replica or, through the relay, another):

@@ -117,6 +117,8 @@ export const AppStageDemo = ({
   toolPane: { open: boolean; onToggle: () => void };
 }) => {
   const app = APP[kind];
+  // `&space=1`: the object as a space: the field over it keeps the stage's bottom free.
+  const space = new URLSearchParams(window.location.search).get('space') === '1';
   const [mode, setMode] = useState<TSiteMode>(place === 'right' ? 'chat' : place);
   const [dock, setDock] = useState<TDock>(place === 'right' ? 'right' : 'left');
   const [chatW, setChatW] = useState(372);
@@ -173,6 +175,9 @@ export const AppStageDemo = ({
           mode={mode}
           onZone={() => undefined}
           notes={0}
+          {...(space
+            ? { space: { line: null, onAnswer: () => undefined, onDismissLine: () => undefined } }
+            : {})}
         />
       ) : null,
     overlay: null,
@@ -195,6 +200,7 @@ export const AppStageDemo = ({
       title={home ? 'Главная' : app.object}
       onBack={home ? undefined : () => setHome(true)}
       stage={stage}
+      space={space}
       frame={kind === 'doc' ? <DemoDoc /> : <DemoBoard />}
       inspector={null}
       menu={[{ id: 'about', icon: 'info', label: 'О приложении', onSelect: () => undefined }]}

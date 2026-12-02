@@ -202,3 +202,105 @@ func TestWatchLearnsThenEmitsOnceAndSurvivesRestart(t *testing.T) {
 		t.Fatalf("search: %+v %v", res, err)
 	}
 }
+
+// A batch over bulkMax is one bulk event, and the dated tasks inside the notes are still told.
+func TestBulkKeepsNoteTasks(t *testing.T) {
+	h := home(t)
+	dir := filepath.Join(h, "Vault")
+	for i := range bulkMax + 10 {
+		write(t, filepath.Join(dir, "n"+strconv.Itoa(i)+".md"), "- [ ] call Ann 📅 2026-11-20\n")
+	}
+	in := inst(t, dir, PresetObsidian)
+	r, _ := root(in)
+	cur, _ := scan(r, in)
+	_, evs, _ := diff(r, in, snapshot{}, cur, time.Now())
+	var bulk, tasks int
+	for _, e := range evs {
+		switch {
+		case e.Type == EventChanged && e.Facts["change"] == changeBulk:
+			bulk++
+		case e.Type == EventNoteTask:
+			tasks++
+		}
+	}
+	if bulk != 1 || tasks != bulkMax+10 {
+		t.Fatalf("bulk=%d tasks=%d of %d events", bulk, tasks, len(evs))
+	}
+}
+
+type failingAdder struct{ added []string }
+
+func (f *failingAdder) Add(name string) error {
+	if strings.HasSuffix(name, "bad") {
+		return os.ErrPermission
+	}
+	f.added = append(f.added, name)
+	return nil
+}
+
+// Folders the watcher refuses and folders over its limit are warned about, not skipped in silence.
+func TestWatchLossesAreWarned(t *testing.T) {
+	h := home(t)
+	dir := filepath.Join(h, "Tree")
+	for _, d := range []string{"a", "b", "bad", "c", "d"} {
+		write(t, filepath.Join(dir, d, "x.txt"), "x")
+	}
+	in := inst(t, dir, PresetPlain)
+	var said []string
+	in.Warn = func(m string) { said = append(said, m) }
+	var lost watchLoss
+	addDirs(&failingAdder{}, dir, in, &lost)
+	lost.report(in)
+	if len(said) == 0 || !strings.Contains(said[len(said)-1], "1 folders could not be watched") {
+		t.Fatalf("a refused folder: %q", said)
+	}
+	old := maxWatchDirs
+	maxWatchDirs = 3
+	defer func() { maxWatchDirs = old }()
+	lost = watchLoss{}
+	addDirs(&failingAdder{}, dir, in, &lost)
+	lost.report(in)
+	if last := said[len(said)-1]; !strings.Contains(last, "more than 3 sub-folders") {
+		t.Fatalf("over the limit: %q", said)
+	}
+	// Everything fits again: the warnings of this kind go.
+	maxWatchDirs = 4000
+	os.RemoveAll(filepath.Join(dir, "bad"))
+	lost = watchLoss{}
+	addDirs(&failingAdder{}, dir, in, &lost)
+	lost.report(in)
+	if said[len(said)-1] != "" {
+		t.Fatalf("not taken back: %q", said)
+	}
+}
+
+// A note longer than maxRead is read only in part: the connection says which, and takes it back when it is short again.
+func TestLongNoteSaysItsTasksAreReadInPart(t *testing.T) {
+	h := home(t)
+	dir := filepath.Join(h, "VaultLong")
+	big := filepath.Join(dir, "Long.md")
+	write(t, big, strings.Repeat("filler line\n", maxRead/12+10)+"- [ ] late task 📅 2026-12-01\n")
+	write(t, filepath.Join(dir, "Short.md"), "- [ ] call Ann 📅 2026-11-20\n")
+	in := inst(t, dir, PresetObsidian)
+	var said []string
+	in.Warn = func(m string) { said = append(said, m) }
+	r, _ := root(in)
+	cur, _ := scan(r, in)
+	_, _, snap := diff(r, in, snapshot{}, cur, time.Now())
+	if len(said) == 0 || !strings.Contains(said[len(said)-1], "Long.md") || strings.Contains(said[len(said)-1], "Short.md") {
+		t.Fatalf("warning: %q", said)
+	}
+	write(t, big, "- [ ] late task 📅 2026-12-01\n")
+	cur2, _ := scan(r, in)
+	_, evs, _ := diff(r, in, snap, cur2, time.Now().Add(time.Minute))
+	if said[len(said)-1] != "" {
+		t.Fatalf("not taken back: %q", said)
+	}
+	found := false
+	for _, e := range evs {
+		found = found || (e.Type == EventNoteTask && e.Facts["path"] == "Long.md")
+	}
+	if !found {
+		t.Fatalf("the task of the short note now is not told: %+v", evs)
+	}
+}

@@ -13,6 +13,11 @@ type StoreGrant struct {
 	See, Edit bool
 	// Own: the machine's person owns the project; only then may the machine change its owner file.
 	Own bool
+	// Away: the project's files do not come to the machine: copies are on demand and its person neither owns
+	// it nor took it to work here, so they read it from the hub.
+	Away bool
+	// Local: the project is kept on its owner's machine, so none of its files go to the hub.
+	Local bool
 }
 
 // StoreView is the store's filter for a machine: per recorded project of its space, what the machine's person — the
@@ -31,9 +36,14 @@ func (s *Service) StoreView(ctx context.Context, m store.Machine) (map[string]St
 	if err != nil {
 		return nil, err
 	}
+	auto := s.Policy(ctx, m.SpaceID).Copies != store.DesignCopiesDemand
+	taken, err := t.copiesOf(m.ID)
+	if err != nil {
+		return nil, err
+	}
 	out := make(map[string]StoreGrant, len(projects))
 	for _, p := range projects {
-		g := StoreGrant{}
+		g := StoreGrant{Local: p.local()}
 		if person != "" {
 			f, err := t.fold(p, person)
 			if err != nil {
@@ -42,10 +52,34 @@ func (s *Service) StoreView(ctx context.Context, m store.Machine) (map[string]St
 			g.See = f.Role != ""
 			g.Edit = rank(f.Role) >= rank(roleEdit)
 			g.Own = f.Role == roleOwner
+			g.Away = !(auto || g.Own || taken[p.ID])
 		}
 		out[p.ID] = g
 	}
 	return out, nil
+}
+
+// StoreHolds says whether the machines of the space send only what the store lists: its rule keeps new
+// projects on their owners' machines, or a project of it lives there. Then a project the hub has not recorded yet sends
+// nothing but its owner file, and a runtime that cannot keep to the list does not sync the library.
+func (s *Service) StoreHolds(ctx context.Context, m store.Machine) (bool, error) {
+	if s.Policy(ctx, m.SpaceID).Placement == store.DesignOnMachine {
+		return true, nil
+	}
+	t, err := s.read(ctx, m)
+	if err != nil {
+		return false, err
+	}
+	projects, err := t.projects()
+	if err != nil {
+		return false, err
+	}
+	for _, p := range projects {
+		if p.local() {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // RecordFromStore records a project whose owner file reached the store before the hub had a row for it: the

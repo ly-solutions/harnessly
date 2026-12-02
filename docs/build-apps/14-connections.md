@@ -79,8 +79,9 @@ const out = await hl.connections.call('linear', 'list_issues', { assignee: 'me' 
 hl.on('connections', refresh); // an agreement, a sign-in, a turn on or off, anywhere
 ```
 
-`conn` is the catalog id or the `slug` that `list()` gives. A call that the connection cannot take now fails with a
-`HarnesslyError` (or, with `protocol: 2`, answers a refusal):
+For unified connections, pass the selected `account` from `list()` as `conn`. A catalog ID is a shorthand only if it
+matches one account. Older hosts expose just the catalog ID and `slug`. A call that the connection cannot take now fails
+with a `HarnesslyError` (or, with `protocol: 2`, answers a refusal):
 
 | Code | When | Do |
 |---|---|---|
@@ -101,6 +102,10 @@ A change needs `access: all` in the manifest, the right `connections.act`, the p
 yes **to that very call**: the host shows a dialog with the connection, the tool (or `METHOD path`) and the arguments, and
 only «ОК» sends it. Your code just calls `hl.connections.call(...)` and waits; a «no» is `permission_denied`. This is the
 same promise as `harnessly connector act` makes the agent: nothing leaves in the person's name that they did not see.
+
+With unified connections, that approval is single-use and belongs to the selected account and its current sign-in. If the
+sign-in changes while the dialog is open, nothing is sent using the new sign-in. Let the person review the action again;
+do not automatically retry a write, especially if its outcome is unknown.
 
 ## 4. What the machine guarantees
 

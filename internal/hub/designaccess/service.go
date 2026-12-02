@@ -86,6 +86,9 @@ type Deps struct {
 	HomeOn func(ctx context.Context, email, machineID string) bool
 	// TrustedProxies are the peers whose X-Forwarded-For names the guest (HUB_TRUSTED_PROXIES).
 	TrustedProxies []netip.Prefix
+	// DesignPolicy is the installation's rule for design projects of an organization that names none (HRN-1775,
+	// store.DesignPolicyDefault); empty is the hub's old way: every project in the hub, copies automatic.
+	DesignPolicy store.DesignPolicy
 }
 
 type Service struct {
@@ -137,6 +140,9 @@ type Service struct {
 	kits      *resaccess.Service
 	teamLevel string
 	closed    bool
+	// policyDefault is Deps.DesignPolicy; purger removes the files of a project put back on its machine (placement.go).
+	policyDefault store.DesignPolicy
+	purger        Purger
 
 	mu       sync.Mutex
 	serving  map[string]bool   // machines whose agent serves design-access
@@ -160,7 +166,7 @@ func New(d Deps) *Service {
 		staticGuests: d.StaticGuests && d.ShareURL == "", transport: d.Transport, seal: newSealer(d.LinkKey), files: newFileKeyer(d.LinkKey), notice: d.Notice, bell: d.Bell, shared: d.Shared, opens: d.Opens, homeOn: d.HomeOn, view: d.View, kits: d.Kits,
 		serving: map[string]bool{}, prefixes: map[string]string{}, timers: map[string]*time.Timer{},
 		events: map[string]*dayCount{}, tokens: map[string]cachedToken{}, budget: newBudget(), trusted: d.TrustedProxies,
-		teamLevel: roleEdit, closed: d.ClosedUnrecorded, sheets: newSheetCache(sheetCacheMax),
+		teamLevel: roleEdit, closed: d.ClosedUnrecorded, policyDefault: d.DesignPolicy, sheets: newSheetCache(sheetCacheMax),
 	}
 	if l := strings.ToLower(strings.TrimSpace(d.TeamLevel)); teamLevelOK(l) {
 		s.teamLevel = l
@@ -292,7 +298,12 @@ type Folders interface {
 }
 
 // UseFolders lets the machines' events be checked against the store; it is set once, before the hub serves.
-func (s *Service) UseFolders(f Folders) { s.folders = f }
+func (s *Service) UseFolders(f Folders) {
+	s.folders = f
+	if p, ok := f.(Purger); ok {
+		s.purger = p
+	}
+}
 
 // takesFolder: an event of the machine would record a project the hub has no row for over files other people's machines
 // put into the store, and so hand them to whoever sent it first. Such a folder waits for the registration an
@@ -518,6 +529,9 @@ func (s *Service) ServeMachine(w http.ResponseWriter, r *http.Request, u store.U
 			s.writeError(w, err)
 		}
 		return true
+	}
+	if rest == placementPath || rest == copyPath {
+		return s.placementRoute(w, r, u, m, rest)
 	}
 	if rest == takeWorkPath {
 		if r.Method != http.MethodPost {

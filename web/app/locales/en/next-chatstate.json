@@ -14,6 +14,7 @@
   "next.goal.since": "set {when}",
   "next.goalBar.active": "Goal:",
   "next.goalBar.paused": "Goal paused:",
+  "next.goalBar.stopping": "Stopping…",
   "next.goalBar.stop": "Stop",
   "next.goalBar.reached": "Goal reached: {goal}",
   "next.goalBar.continue": "Continue",

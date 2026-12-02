@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net"
 	"net/http"
 	"os"
@@ -19,6 +20,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/proc"
 	"github.com/ly-solutions/harnessly/internal/sleep"
 	"github.com/ly-solutions/harnessly/internal/status"
+	"github.com/ly-solutions/harnessly/internal/wire"
 )
 
 // Starting and resuming agents (slice "launch"): conversations, automations, documents, evals, side chats, the Codex
@@ -280,6 +282,14 @@ func (c *core) launchRoutes(f *gate.Gate, d deps, isMachineAgent func(*http.Requ
 			return c.claude.ProjectDirOf(cwd)
 		},
 		Log: coreLog,
+		Continue: func(ctx context.Context, conv, runID, text string) wire.CmdResult {
+			rt := peerLocal{c}.rt()
+			if rt == nil {
+				return wire.Refused(wire.RefuseTimeout)
+			}
+			return rt.DeliverRoutine(ctx, conv, runID, text)
+		},
+		RunEnvDir: filepath.Join(c.cfg.DataDir, "automation-runs"),
 	}
 	main, shadow := layoutapi.LaunchRoutes(deps, l)
 	running := func(m func(*http.Request) bool) func(*http.Request) bool {

@@ -1,0 +1,5 @@
+{"v":1,"name":"demo","video":"demo.mp4","fps":30,"frames":240,"dropped":0,"durMs":8000,"width":2560,"height":1440,"viewport":[1280,720],"scale":2,"theme":"light",
+ "events":[{"t":0,"type":"open","url":"http://127.0.0.1:4100/cart"},
+  {"t":1800,"type":"click","x":214,"y":96,"bbox":[160,80,108,32],"tag":"a","text":"Корзина"},
+  {"t":4200,"type":"click","x":1180,"y":610,"bbox":[1100,588,160,44],"tag":"button","text":"Оплатить"}],
+ "cursor":[]}

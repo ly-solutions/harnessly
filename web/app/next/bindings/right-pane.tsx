@@ -53,16 +53,9 @@ import type { MadeItem, MessageRef } from '@/next/protocol/v2';
 import { loadKindDocs } from '@/next/features/app-catalog/api';
 import { goTo, ROUTE } from '@/next/routes/routes';
 import { openPlace } from '@/next/features/pane/open-place';
-import {
-  deviceSiteOf,
-  hasNativeLinkCandidate,
-  nativeLookupRef,
-  usesMachinePreview,
-} from '@/next/features/pane/device-site';
+import { deviceSiteOf } from '@/next/features/pane/device-site';
 import { DeviceSiteView } from '@/next/features/pane/device-site-view';
-import { changeLinkLabel } from '@/next/features/chat/refs';
 import { opensOutside, openOutside } from '@/next/features/chat/pane-sites';
-import { appConfig } from '@/platform/config';
 import { useSubagents } from '@/next/bindings/subagents';
 import { setPaneOpen } from '@/next/bindings/pane-open';
 import { usePaneOpenBeside } from '@/next/bindings/pane-beside';
@@ -1897,32 +1890,15 @@ export const useRightPane = (
       });
       return;
     }
-    const config = appConfig();
-    const url = config.features['unified-connections'] === true ? deviceSiteOf(ref) : null;
-    const device = url && !usesMachinePreview(url, config.standDomain) ? url : null;
-    const showDevice = (externalOnly = false, accounts?: OpenTarget['choices']) => {
-      setOpen(true);
-      setState((s) => ({ ...s, ...placeDeviceSite(s, ref, externalOnly, nextId, accounts) }));
-    };
-    if (device && !hasNativeLinkCandidate(device, config, changeLinkLabel(ref) !== null)) {
-      showDevice();
-      return;
-    }
     const forConv = conv.id;
     const forMachine = conv.machineId;
-    const lookup = device ? nativeLookupRef(device) : ref;
-    void loadOpenTarget(conv.machineId, conv.id, lookup, device ? 3000 : undefined).then((res) => {
+    void loadOpenTarget(conv.machineId, conv.id, ref).then((res) => {
       if ('ok' in res && res.value.tab === 'link' && res.value.reason === 'account') {
-        if (shownConv.current === forConv && url) showDevice(true, res.value.choices);
-        return;
-      }
-      if (device) {
-        const place = 'ok' in res ? res.value : null;
-        if (!place || place.tab === 'browser' || (place.tab === 'link' && place.reason === 'embed')) {
-          if (shownConv.current !== forConv) return;
-          showDevice(place?.reason === 'embed');
-          return;
+        if (shownConv.current === forConv && deviceSiteOf(ref)) {
+          setOpen(true);
+          setState((s) => ({ ...s, ...placeDeviceSite(s, ref, true, nextId, res.value.choices) }));
         }
+        return;
       }
       if ('ok' in res && shownConv.current !== forConv) {
         // The person went to another chat meanwhile: the place waits for them in the chat it was asked from.

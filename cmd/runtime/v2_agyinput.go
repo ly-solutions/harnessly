@@ -33,11 +33,12 @@ type agyInput struct {
 	convOf func(tab string) string
 
 	mu    sync.Mutex
-	bound map[string]string // conversation → the session told last
+	bound map[string]string   // conversation → the session told last
+	usage map[string][2]int64 // sessionID → [used, window] from ACP usage_update
 }
 
 func newAgyInput(dataDir string) *agyInput {
-	a := &agyInput{bound: map[string]string{}}
+	a := &agyInput{bound: map[string]string{}, usage: map[string][2]int64{}}
 	dir := filepath.Join(dataDir, "antigravity-input")
 	if len(dir) > 60 {
 		// A socket's path must fit a unix address: a deep data folder keeps its sockets in a short one of the user's.
@@ -107,19 +108,40 @@ func (a *agyInput) conv(tab string) string {
 // --- what the bridges tell (by tab) ---
 
 func (a *agyInput) State(conv string, st acpbridge.State) {
-	if st.Session == "" || a.bind == nil {
-		return
+	if st.Session != "" && (st.ContextWindow > 0 || st.ContextUsed > 0) {
+		a.mu.Lock()
+		a.usage[st.Session] = [2]int64{st.ContextUsed, st.ContextWindow}
+		a.mu.Unlock()
 	}
-	a.mu.Lock()
-	same := a.bound[conv] == st.Session
-	a.bound[conv] = st.Session
-	a.mu.Unlock()
-	if !same {
-		a.bind(conv, st)
+	if st.Session != "" && a.bind != nil {
+		a.mu.Lock()
+		same := a.bound[conv] == st.Session
+		a.bound[conv] = st.Session
+		a.mu.Unlock()
+		if !same {
+			a.bind(conv, st)
+		}
+	}
+	if st.Busy {
+		a.TurnStarted(conv)
 	}
 }
 
-func (a *agyInput) TurnStarted(string) {}
+func (a *agyInput) Window(sessionID string) (int64, int64) {
+	if a == nil || sessionID == "" {
+		return 0, 0
+	}
+	a.mu.Lock()
+	u := a.usage[sessionID]
+	a.mu.Unlock()
+	return u[0], u[1]
+}
+
+func (a *agyInput) TurnStarted(tab string) {
+	if rt, conv := a.rt.Load(), a.conv(tab); rt != nil && conv != "" {
+		_ = rt.InputTurnStarted(conv)
+	}
+}
 
 func (a *agyInput) TurnEnded(tab, stop, detail string) {
 	rt, conv := a.rt.Load(), a.conv(tab)

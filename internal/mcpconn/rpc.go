@@ -162,6 +162,18 @@ func open(ctx context.Context, client *http.Client, t Transport, rawURL string, 
 	return &httpSession{client: client, url: rawURL, header: header}, nil
 }
 
+// sendOperation does not redirect a dispatched operation or offer its body for transport replay.
+func sendOperation(client *http.Client, req *http.Request) (*http.Response, error) {
+	once := *client
+	once.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	req.GetBody = nil
+	// Even a zero-length operation shouldn't enter the transport's bodyless automatic retry path.
+	if req.Body == nil || req.Body == http.NoBody {
+		req.Body = io.NopCloser(strings.NewReader(""))
+	}
+	return once.Do(req)
+}
+
 // httpSession speaks streamable HTTP: every message is a POST, answers are JSON or an event stream.
 type httpSession struct {
 	client    *http.Client
@@ -195,7 +207,12 @@ func (s *httpSession) request(ctx context.Context, msg rpcMsg) (*http.Response, 
 	if s.protocol != "" {
 		req.Header.Set("MCP-Protocol-Version", s.protocol)
 	}
-	res, err := s.client.Do(req)
+	var res *http.Response
+	if msg.Method == "tools/call" {
+		res, err = sendOperation(s.client, req)
+	} else {
+		res, err = s.client.Do(req)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrUnreachable, redactErr(err))
 	}
@@ -203,6 +220,10 @@ func (s *httpSession) request(ctx context.Context, msg rpcMsg) (*http.Response, 
 		_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 64<<10))
 		res.Body.Close()
 		return nil, &statusError{Status: res.StatusCode, Header: res.Header}
+	}
+	// Setup can discover the final URL. Dispatch never follows another redirect.
+	if msg.Method == "initialize" && res.Request != nil {
+		s.url = res.Request.URL.String()
 	}
 	if id := res.Header.Get("Mcp-Session-Id"); id != "" {
 		s.sessionID = id
@@ -386,7 +407,12 @@ func (s *sseSession) post(ctx context.Context, msg rpcMsg) error {
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", userAgent)
-	res, err := s.client.Do(req)
+	var res *http.Response
+	if msg.Method == "tools/call" {
+		res, err = sendOperation(s.client, req)
+	} else {
+		res, err = s.client.Do(req)
+	}
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrUnreachable, redactErr(err))
 	}

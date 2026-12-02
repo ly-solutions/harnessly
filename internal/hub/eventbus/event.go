@@ -25,7 +25,7 @@ const Version = 1
 const (
 	ViaConnector = "connector" // a connector of the owner's machine, over the machine's link
 	ViaWebhook   = "webhook"   // an outside service called the hub
-	ViaPoll      = "poll"      // the hub asked a service (an MCP recipe)
+	ViaPoll      = "poll"      // a service was asked for what is new (an MCP recipe)
 	ViaSubscribe = "subscribe" // an MCP server told the hub over a subscription
 	ViaSchedule  = "schedule"  // the hub's clock: a schedule or a wait fired
 	ViaHarnessly = "harnessly" // harnessly itself: a chat ended, an agent waits

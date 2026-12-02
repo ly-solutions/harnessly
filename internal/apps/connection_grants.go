@@ -90,11 +90,34 @@ func (r *Registry) GrantConnection(app, id string) error { return r.GrantConnect
 // GrantConnectionAccess records the agreement as far as access says (read or all; "" is as far as the app asks). The
 // app may not be given more than it declared: .mcp.json's servers and `connections` of the manifest.
 func (r *Registry) GrantConnectionAccess(app, id, access string) error {
+	return r.grantConnectionAccess(app, id, id, access)
+}
+
+// accountGrantKey keeps an agreement for an exact installed account distinct from a legacy catalog agreement.
+func accountGrantKey(catalogID, accountID string) string {
+	return "account:" + catalogID + ":" + accountID
+}
+
+// GrantAccountAccess records a view's consent for one account, bounded by the catalog declaration. It never grants
+// access to the catalog entry as a whole (including the .mcp.json path used by old app packages).
+func (r *Registry) GrantAccountAccess(app, catalogID, accountID, access string) error {
+	if catalogID == "" || accountID == "" || strings.ContainsAny(catalogID+accountID, ":") {
+		return errors.New("the account is not identified")
+	}
+	return r.grantConnectionAccess(app, catalogID, accountGrantKey(catalogID, accountID), access)
+}
+
+// EffectiveAccountAccess is the grant for an exact account, not a permission obtained from another catalog account.
+func (r *Registry) EffectiveAccountAccess(app, catalogID, accountID string) string {
+	return r.effectiveConnectionAccess(app, catalogID, accountGrantKey(catalogID, accountID))
+}
+
+func (r *Registry) grantConnectionAccess(app, catalogID, id, access string) error {
 	pkg, err := r.Package(app)
 	if err != nil {
 		return err
 	}
-	declared := pkg.DeclaredAccess(id)
+	declared := pkg.DeclaredAccess(catalogID)
 	if declared == "" {
 		return errors.New("the app names no such connection")
 	}
@@ -126,7 +149,10 @@ func (r *Registry) RevokeConnection(app, id string) error {
 	connectionGrantsMu.Lock()
 	defer connectionGrantsMu.Unlock()
 	m := r.readConnectionGrants()
-	m[app] = slices.DeleteFunc(m[app], func(e string) bool { gid, _ := splitGrant(e); return gid == id })
+	m[app] = slices.DeleteFunc(m[app], func(e string) bool {
+		gid, _ := splitGrant(e)
+		return gid == id || strings.HasPrefix(gid, accountGrantKey(id, ""))
+	})
 	return r.writeConnectionGrants(m)
 }
 

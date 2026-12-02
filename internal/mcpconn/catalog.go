@@ -105,6 +105,8 @@ type CatalogEntry struct {
 	StepsRu []string `json:"stepsRu,omitempty"`
 	// Links are the official pages: docs, where to get the key, the product, its prices.
 	Links []Link `json:"links,omitempty"`
+	// Presets are the entry's ready triggers (presets.go): turned on with a button once it is connected.
+	Presets []TriggerPreset `json:"presets,omitempty"`
 }
 
 // Link kinds on a service's page.
@@ -256,7 +258,7 @@ var remoteCatalog = []CatalogEntry{
 }
 
 // catalog is the remote servers, the local ones (catalog_local.go) and the APIs (catalog_api.go).
-var catalog = withGuides(slices.Concat(remoteCatalog, remoteMoreCatalog, localCatalog, localMoreCatalog, apiCatalog, newCatalog))
+var catalog = withPresets(withGuides(slices.Concat(remoteCatalog, remoteMoreCatalog, localCatalog, localMoreCatalog, apiCatalog, newCatalog, gapCatalog)))
 
 func catalogEntry(id string) (CatalogEntry, bool) {
 	if id == "" {

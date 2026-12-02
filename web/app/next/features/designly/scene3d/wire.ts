@@ -1,6 +1,7 @@
 // The 3D scene's answers, read as the page uses them: what is not in the shape is dropped, an answer that is not a scene
 // is null. Looser than the video's reader on purpose: the runtime and the page ship together.
 import {
+  BUILD_PHASE,
   FRAME_STATUS,
   MODEL_STATUS,
   type IScene3dAnchor,
@@ -11,9 +12,11 @@ import {
   type IScene3dOutputs,
   type IScene3dFrame,
   type IScene3dMeta,
+  type IScene3dModel,
   type IScene3dPin,
   type IScene3dState,
   type IScene3dViewCmd,
+  type TBuildPhase,
   type TFrameStatus,
   type TModelStatus,
   type TVec3,
@@ -253,12 +256,30 @@ const readMeta = (v: unknown): IScene3dMeta | null => {
   };
 };
 
+const PHASES: readonly string[] = Object.values(BUILD_PHASE);
+
+/** The model and, while it builds, its phase, step and the last ready model. */
+const readModel = (model: TRec, depth = 0): IScene3dModel => {
+  const meta = readMeta(model.meta);
+  const prev = depth === 0 ? rec(model.prev) : null;
+  return {
+    status: model.status as TModelStatus,
+    ...(typeof model.hash === 'string' ? { hash: model.hash } : {}),
+    ...(typeof model.bytes === 'number' ? { bytes: model.bytes } : {}),
+    ...(typeof model.error === 'string' && model.error ? { error: model.error } : {}),
+    ...(meta ? { meta } : {}),
+    ...(PHASES.includes(str(model.phase)) ? { phase: model.phase as TBuildPhase } : {}),
+    ...(typeof model.stage === 'string' && model.stage ? { stage: model.stage } : {}),
+    ...(typeof model.started === 'number' ? { started: model.started } : {}),
+    ...(prev && MODEL_STATUSES.includes(str(prev.status)) ? { prev: readModel(prev, 1) } : {}),
+  };
+};
+
 export const readScene3dState = (v: unknown): IScene3dState | null => {
   const r = rec(v);
   const model = rec(r?.model);
   const settings = rec(r?.settings);
   if (!r || !model || !settings || !MODEL_STATUSES.includes(str(model.status))) return null;
-  const meta = readMeta(model.meta);
   return {
     rev: num(r.rev),
     title: str(r.title),
@@ -269,13 +290,7 @@ export const readScene3dState = (v: unknown): IScene3dState | null => {
     },
     blender: r.blender === true,
     engine: str(r.engine),
-    model: {
-      status: model.status as TModelStatus,
-      ...(typeof model.hash === 'string' ? { hash: model.hash } : {}),
-      ...(typeof model.bytes === 'number' ? { bytes: model.bytes } : {}),
-      ...(typeof model.error === 'string' && model.error ? { error: model.error } : {}),
-      ...(meta ? { meta } : {}),
-    },
+    model: readModel(model),
     pins: arr(r.comments).flatMap((c) => readPin(c) ?? []),
     guestResolved: arr(r.guestResolved).map((x) => str(x)),
     frames: arr(r.frames).flatMap((f) => readFrame(f) ?? []),

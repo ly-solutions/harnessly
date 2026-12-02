@@ -2,7 +2,9 @@ package convo
 
 import (
 	"context"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/ly-solutions/harnessly/internal/wire"
 )
@@ -22,6 +24,31 @@ func TestAGoalQueuesTheGoalCommandAndClearQueuesClear(t *testing.T) {
 	}
 	if m := r.message("g2"); m.Text != "/goal clear" || m.Kind != wire.KindCommand {
 		t.Fatalf("%+v", m)
+	}
+}
+
+func TestClearWorkingGoalInterruptsAndDeliversBeforeQueuedChat(t *testing.T) {
+	r := newRig(t)
+	r.user("work toward goal")
+	r.busy()
+	r.open()
+	r.settle(wire.StateWorking)
+	r.send("later", "keep this", wire.ModeQueue)
+	if res := r.do(wire.GoalCmd{OpID: "clear", ID: r.id}); res.R != wire.ResultQueued {
+		t.Fatalf("clear: %+v", res)
+	}
+	if !slices.Contains(r.pane.calls, "keys:Escape") {
+		t.Fatalf("no interrupt: %v", r.pane.calls)
+	}
+	r.interruptLine()
+	r.idle()
+	r.agentTakes()
+	r.tick(time.Second)
+	if m := r.message("clear"); m.State.K != wire.MsgInTurn || m.Text != "/goal clear" {
+		t.Fatalf("clear not delivered: %+v; %v", m, r.pane.calls)
+	}
+	if m := r.message("later"); m.State.K != wire.MsgQueued || m.Text != "keep this" || r.snap().Queue.Paused != nil {
+		t.Fatalf("queue not preserved: %+v", m)
 	}
 }
 

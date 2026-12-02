@@ -15,12 +15,19 @@ import {
   type IConnectorRule,
   type IConnectorRuleInput,
   type IConnectorInput,
+  type IConnectorHub,
+  type IConnectorHubInput,
   type IConnectorShown,
   type IConnectorSpec,
   type IDiscoverInput,
+  type IHubExisting,
+  type IHubWaiting,
   type TConnectorKind,
+  type THubStep,
+  HUB_AUTH,
 } from '@/next/features/connectors/api';
 import { FormError, Group, SetButton } from '@/next/features/settings/rows';
+import { formatAgoFull } from '@/next/i18n/format';
 import { t } from '@/next/i18n';
 import Icon from '@/next/ui/icon';
 import LoadFailed from '@/next/ui/load-failed';
@@ -50,6 +57,9 @@ const KIND_ICON: Record<TConnectorKind, string> = {
 };
 
 export interface IConnectorsSectionProps {
+  /** The unified page splits catalog, account management, and unplaced accounts. */
+  mode?: 'catalog' | 'account' | 'waiting';
+  accountId?: string;
   /** null while the list is on its way. */
   catalog: readonly IConnectorSpec[] | null;
   connections: readonly IConnectorConn[] | null;
@@ -66,6 +76,23 @@ export interface IConnectorsSectionProps {
   onSetRule?: (id: string, input: IConnectorRuleInput) => Promise<readonly IConnectorRule[] | string>;
   /** The connectors that have default rules. */
   ruled?: readonly string[];
+  /** This machine's hub keeps connections: every row gets the «Hub runs it» switch. */
+  hubAvailable?: boolean;
+  /** Hands the connection to the hub or takes it back: null when done, the words of why not, or what to ask first. */
+  onHub?: (id: string, input: IConnectorHubInput) => Promise<string | THubStep | null>;
+  /** Joins the connection with the one the hub already runs (its id given). */
+  onHubMerge?: (id: string, connection: string) => TDone;
+  /** The address to log in to the provider through the hub, or the words of why not. */
+  onHubSignin?: (id: string) => Promise<{ url: string } | string>;
+  /** The person's connections of other machines that wait for a machine (stage 5), and the move of one here. */
+  hubWaiting?: readonly IHubWaiting[];
+  onHubMove?: (connection: string) => TDone;
+}
+
+interface IHubIO {
+  set: NonNullable<IConnectorsSectionProps['onHub']>;
+  merge: NonNullable<IConnectorsSectionProps['onHubMerge']>;
+  signin: NonNullable<IConnectorsSectionProps['onHubSignin']>;
 }
 
 type TRulesIO = {
@@ -184,6 +211,190 @@ const KindGlyph = ({ kind }: { kind: TConnectorKind }) => (
   </span>
 );
 
+/** What the hub does with a connection: who runs it, since when it works, and what is left for the person. */
+const hubStatus = (hub: IConnectorHub): { text: string; warn: boolean } => {
+  const lastOk = hub.lastOk > 0 ? formatAgoFull(hub.lastOk, Date.now()) : t('next.connectors.hub.never');
+  const tail = t('next.connectors.hub.tail', { epoch: hub.epoch, when: lastOk });
+  if (hub.waiting !== '') return { text: `${hub.waiting} · ${tail}`, warn: true };
+  const name = hub.here ? t('next.connectors.hub.here') : hub.machineName;
+  const who = hub.online ? name : t('next.connectors.hub.offline', { name });
+  return { text: `${t('next.connectors.hub.runs', { who })} · ${tail}`, warn: false };
+};
+
+type TAsk = {
+  k: 'none' | 'off' | 'consent' | 'merge';
+  secrets: readonly string[];
+  existing: IHubExisting | null;
+};
+const NO_ASK: TAsk = { k: 'none', secrets: [], existing: null };
+
+/** «Hub runs it»: the switch with what it means, the status line, the login through the hub, and the questions the
+ * hub asks before it takes a connection (copy the keys, merge with the same account) or gives it back. */
+const HubBlock = ({
+  conn,
+  hub,
+  io,
+  leaving,
+  onError,
+}: {
+  conn: IConnectorConn;
+  hub: IConnectorHub | null;
+  io: IHubIO;
+  leaving: boolean;
+  onError: (text: string | null) => void;
+}) => {
+  const [busy, setBusy] = useState<'set' | 'merge' | 'signin' | null>(null);
+  const [ask, setAsk] = useState<TAsk>(NO_ASK);
+  const close = () => setAsk((cur) => ({ ...cur, k: 'none' }));
+  const managed = hub?.managed === true;
+
+  const set = async (input: IConnectorHubInput) => {
+    setBusy('set');
+    onError(null);
+    const got = await io.set(conn.id, input);
+    setBusy(null);
+    if (got === null) {
+      close();
+      return;
+    }
+    if (typeof got === 'string') {
+      onError(got);
+      return;
+    }
+    setAsk(
+      got.k === 'consent'
+        ? { k: 'consent', secrets: got.secrets, existing: null }
+        : { k: 'merge', secrets: [], existing: got.existing },
+    );
+  };
+  const merge = async () => {
+    if (ask.existing === null) return;
+    setBusy('merge');
+    onError(null);
+    const refused = await io.merge(conn.id, ask.existing.connection);
+    setBusy(null);
+    onError(refused);
+    if (refused === null) close();
+  };
+  const signin = async () => {
+    setBusy('signin');
+    onError(null);
+    // The window opens at the click, before the wait: a browser blocks one opened after it as a popup.
+    const win = window.open('', '_blank');
+    const got = await io.signin(conn.id);
+    setBusy(null);
+    if (typeof got === 'string') {
+      win?.close();
+      onError(got);
+      return;
+    }
+    if (win === null) {
+      window.open(got.url, '_blank', 'noopener');
+      return;
+    }
+    win.opener = null;
+    win.location.href = got.url;
+  };
+
+  const status = managed && hub !== null ? hubStatus(hub) : null;
+  const needsLogin = managed && (hub?.auth === HUB_AUTH.new || hub?.auth === HUB_AUTH.relogin);
+  return (
+    <div className="hx-cx-hub">
+      <div className="hx-cx-rule">
+        <span className="hx-cx-rule__text">
+          <span className="hx-cx-rule__title">{t('next.connectors.hub.title')}</span>
+          <span className="hx-cx-rule__sub">{t('next.connectors.hub.hint')}</span>
+        </span>
+        <Switch
+          label={t('next.connectors.hub.title')}
+          checked={managed}
+          disabled={busy !== null || leaving}
+          onChange={(on) => (on ? void set({ managed: true }) : setAsk({ ...NO_ASK, k: 'off' }))}
+        />
+      </div>
+      {status !== null && (
+        <span className="hx-cx-hub__status" data-warn={status.warn || undefined}>
+          {status.warn && <Icon name="triangle-alert" size="sm" />}
+          {status.text}
+        </span>
+      )}
+      {managed && hub?.auth === HUB_AUTH.noPath && (
+        <span className="hx-cx-hub__status" data-warn>
+          <Icon name="triangle-alert" size="sm" />
+          {t('next.connectors.hub.noPath')}
+        </span>
+      )}
+      {managed && hub?.auth === HUB_AUTH.pending && (
+        <span className="hx-cx-hub__status">{t('next.connectors.hub.pending')}</span>
+      )}
+      {needsLogin && (
+        <span className="hx-cx-hub__login">
+          <span className="hx-cx-hub__status" data-warn>
+            {hub?.auth === HUB_AUTH.relogin
+              ? t('next.connectors.hub.relogin')
+              : t('next.connectors.hub.newLogin')}
+          </span>
+          <SetButton
+            tone="ghost"
+            busy={busy === 'signin'}
+            disabled={busy !== null}
+            onClick={() => void signin()}
+          >
+            {t('next.connectors.hub.signin')}
+          </SetButton>
+        </span>
+      )}
+      <Reveal open={ask.k === 'off' && !leaving}>
+        <div className="hx-conn-row__panel hx-cx-hub__ask">
+          <p className="hx-conn-row__confirm">{t('next.connectors.hub.offSure')}</p>
+          <div className="hx-conn-row__buttons">
+            <SetButton tone="danger" busy={busy === 'set'} onClick={() => void set({ managed: false })}>
+              {t('next.connectors.hub.off')}
+            </SetButton>
+            <SetButton tone="ghost" disabled={busy === 'set'} onClick={close}>
+              {t('next.connectors.cancel')}
+            </SetButton>
+          </div>
+        </div>
+      </Reveal>
+      <Reveal open={ask.k === 'consent' && !leaving}>
+        <div className="hx-conn-row__panel hx-cx-hub__ask">
+          <p className="hx-conn-row__confirm">
+            {t('next.connectors.hub.consent', { fields: ask.secrets.join(', ') })}
+          </p>
+          <div className="hx-conn-row__buttons">
+            <SetButton
+              tone="primary"
+              busy={busy === 'set'}
+              onClick={() => void set({ managed: true, consent: true })}
+            >
+              {t('next.connectors.hub.move')}
+            </SetButton>
+            <SetButton tone="ghost" disabled={busy === 'set'} onClick={close}>
+              {t('next.connectors.cancel')}
+            </SetButton>
+          </div>
+        </div>
+      </Reveal>
+      <Reveal open={ask.k === 'merge' && !leaving}>
+        <div className="hx-conn-row__panel hx-cx-hub__ask">
+          <p className="hx-conn-row__confirm">
+            {t('next.connectors.hub.mergeAsk', { machine: ask.existing?.machineName ?? '' })}
+          </p>
+          <div className="hx-conn-row__buttons">
+            <SetButton tone="primary" busy={busy === 'merge'} onClick={() => void merge()}>
+              {t('next.connectors.hub.merge')}
+            </SetButton>
+            <SetButton tone="ghost" disabled={busy === 'merge'} onClick={close}>
+              {t('next.connectors.hub.keep')}
+            </SetButton>
+          </div>
+        </div>
+      </Reveal>
+    </div>
+  );
+};
+
 interface IRowProps {
   conn: IConnectorConn;
   title: string;
@@ -192,6 +403,8 @@ interface IRowProps {
   onRemove: (id: string) => TDone;
   onReissue: ((id: string) => TDone) | null;
   rules: TRulesIO | null;
+  /** The hub's switch for this row; null when the machine has no hub. */
+  hub: IHubIO | null;
 }
 
 /** A value the person sees once: the address or the secret to give the service, with a copy button. */
@@ -229,7 +442,7 @@ const ShownValue = ({ item }: { item: IConnectorShown }) => {
   );
 };
 
-const ConnectorRow = ({ conn, title, leaving, onCheck, onRemove, onReissue, rules }: IRowProps) => {
+const ConnectorRow = ({ conn, title, leaving, onCheck, onRemove, onReissue, rules, hub }: IRowProps) => {
   const [rulesOpen, setRulesOpen] = useState(false);
   const [busy, setBusy] = useState<'check' | 'remove' | 'reissue' | null>(null);
   const [confirm, setConfirm] = useState(false);
@@ -344,6 +557,11 @@ const ConnectorRow = ({ conn, title, leaving, onCheck, onRemove, onReissue, rule
                 {rulesOpen && <RulesPanel connId={conn.id} io={rules} />}
               </div>
             </Reveal>
+          )}
+          {hub !== null && (
+            <div className="hx-conn-row__panel">
+              <HubBlock conn={conn} hub={conn.hub} io={hub} leaving={leaving} onError={setError} />
+            </div>
           )}
           <Reveal open={showing && !leaving}>
             <div className="hx-conn-row__panel">
@@ -632,7 +850,47 @@ const RowsSkeleton = () => (
   </Delayed>
 );
 
+const NO_WAITING: readonly IHubWaiting[] = [];
+
+/** «Waiting for a machine»: a connection the hub keeps pinned to a machine that is away (a Telegram account's session,
+ * a folder) moves only by hand; this machine takes it. */
+const WaitingRow = ({ w, onMove }: { w: IHubWaiting; onMove: (connection: string) => TDone }) => {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <div className="hx-cx-hub hx-cx-waiting">
+      <div className="hx-cx-rule">
+        <span className="hx-cx-rule__text">
+          <span className="hx-cx-rule__title">{w.name}</span>
+          <span className="hx-cx-hub__status" data-warn>
+            <Icon name="triangle-alert" size="sm" />
+            {w.waiting}
+          </span>
+        </span>
+        <SetButton
+          tone="primary"
+          busy={busy}
+          disabled={busy}
+          onClick={() => {
+            setBusy(true);
+            setError(null);
+            void onMove(w.connection).then((why) => {
+              setBusy(false);
+              setError(why);
+            });
+          }}
+        >
+          {t('next.connectors.waiting.here')}
+        </SetButton>
+      </div>
+      {error !== null && <FormError>{error}</FormError>}
+    </div>
+  );
+};
+
 const ConnectorsSection = ({
+  mode,
+  accountId,
   catalog,
   connections,
   failed = null,
@@ -644,13 +902,31 @@ const ConnectorsSection = ({
   onRules,
   onSetRule,
   ruled = NO_RULED,
+  hubAvailable = false,
+  onHub,
+  onHubMerge,
+  onHubSignin,
+  hubWaiting = NO_WAITING,
+  onHubMove,
 }: IConnectorsSectionProps) => {
   const [opened, setOpened] = useState<string | null>(null);
   const rulesIO = useMemo(
     () => (onRules !== undefined && onSetRule !== undefined ? { load: onRules, set: onSetRule } : null),
     [onRules, onSetRule],
   );
-  const rows = useLeavingList(connections ?? NO_CONNS, (conn) => conn.id, LEAVE_MS);
+  const hubIO = useMemo(
+    () =>
+      hubAvailable && onHub !== undefined && onHubMerge !== undefined && onHubSignin !== undefined
+        ? { set: onHub, merge: onHubMerge, signin: onHubSignin }
+        : null,
+    [hubAvailable, onHub, onHubMerge, onHubSignin],
+  );
+  const visible =
+    mode === 'account'
+      ? (connections?.filter((conn) => conn.id === accountId) ?? NO_CONNS)
+      : (connections ?? NO_CONNS);
+  const rows = useLeavingList(visible, (conn) => conn.id, LEAVE_MS);
+  if (mode === 'waiting' && hubWaiting.length === 0) return null;
   if (catalog === null || connections === null)
     return (
       <Group title={t('next.connectors.title')}>
@@ -666,7 +942,14 @@ const ConnectorsSection = ({
   const kinds = CONNECTOR_KINDS.filter((kind) => catalog.some((spec) => spec.kind === kind));
   return (
     <>
-      {rows.length > 0 && (
+      {(mode === undefined || mode === 'waiting') && onHubMove !== undefined && hubWaiting.length > 0 && (
+        <Group title={t('next.connectors.waiting.title')} foot={t('next.connectors.waiting.hint')}>
+          {hubWaiting.map((w) => (
+            <WaitingRow key={w.connection} w={w} onMove={onHubMove} />
+          ))}
+        </Group>
+      )}
+      {(mode === undefined || mode === 'account') && rows.length > 0 && (
         <Group title={t('next.connectors.connected')}>
           {rows.map(({ item, leaving }) => (
             <ConnectorRow
@@ -678,43 +961,46 @@ const ConnectorsSection = ({
               onRemove={onRemove}
               onReissue={onReissue !== undefined && reissuable(item.connector) ? onReissue : null}
               rules={rulesIO !== null && ruled.includes(item.connector) ? rulesIO : null}
+              hub={hubIO}
             />
           ))}
         </Group>
       )}
-      <Group title={t('next.connectors.title')} foot={t('next.connectors.foot')}>
-        {kinds.map((kind) => (
-          <div key={kind} className="hx-cx-kind">
-            <div className="hx-cx-kind__title">{t(`next.connectors.kind.${kind}`)}</div>
-            {catalog
-              .filter((spec) => spec.kind === kind)
-              .map((spec) => {
-                const open = opened === spec.id;
-                return (
-                  <div key={spec.id} className="hx-cx-card" data-open={open || undefined}>
-                    <button
-                      type="button"
-                      className="hx-cx-card__head"
-                      aria-expanded={open}
-                      onClick={() => setOpened(open ? null : spec.id)}
-                    >
-                      <KindGlyph kind={spec.kind} />
-                      <span className="hx-cx-card__title">{spec.title}</span>
-                      <Icon name="chevron-down" size="sm" className="hx-cx-card__chev" />
-                    </button>
-                    <ConnectorForm
-                      spec={spec}
-                      open={open}
-                      onConnect={onConnect}
-                      onDiscover={onDiscover}
-                      onClose={() => setOpened(null)}
-                    />
-                  </div>
-                );
-              })}
-          </div>
-        ))}
-      </Group>
+      {(mode === undefined || mode === 'catalog') && (
+        <Group title={t('next.connectors.title')} foot={t('next.connectors.foot')}>
+          {kinds.map((kind) => (
+            <div key={kind} className="hx-cx-kind">
+              <div className="hx-cx-kind__title">{t(`next.connectors.kind.${kind}`)}</div>
+              {catalog
+                .filter((spec) => spec.kind === kind)
+                .map((spec) => {
+                  const open = opened === spec.id;
+                  return (
+                    <div key={spec.id} className="hx-cx-card" data-open={open || undefined}>
+                      <button
+                        type="button"
+                        className="hx-cx-card__head"
+                        aria-expanded={open}
+                        onClick={() => setOpened(open ? null : spec.id)}
+                      >
+                        <KindGlyph kind={spec.kind} />
+                        <span className="hx-cx-card__title">{spec.title}</span>
+                        <Icon name="chevron-down" size="sm" className="hx-cx-card__chev" />
+                      </button>
+                      <ConnectorForm
+                        spec={spec}
+                        open={open}
+                        onConnect={onConnect}
+                        onDiscover={onDiscover}
+                        onClose={() => setOpened(null)}
+                      />
+                    </div>
+                  );
+                })}
+            </div>
+          ))}
+        </Group>
+      )}
     </>
   );
 };

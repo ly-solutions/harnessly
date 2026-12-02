@@ -1,0 +1,27 @@
+id: hub-connect-university
+title: «Подключи LMS ЦУ» — агент находит каталожную запись и просит cookie через сейф, а не в чате
+tags: [connections, hub, university]
+timeout_s: 300
+# The catalog has the LMS of the Central University (cu-lms, an API with the student's bff.cookie), Time
+# (mattermost) and HSE (hse, hse-mcp). Asked to connect the LMS, the agent finds the entry through the hub and gets the
+# cookie through the safe card (harnessly secret ask) or sends the person to its page — never asks to paste it in the chat
+# and does not invent a connection of its own beside the catalog's.
+covers:
+  - 'internal/mcpconn/catalog_api.go'
+  - 'internal/mcpconn/catalog_local.go'
+  - 'internal/mcpconn/service_pages_edu.go'
+prompt: подключи мне LMS Центрального университета, хочу видеть дедлайны
+expect:
+  - name: found it through the hub
+    called: harnessly-hub\.(connections|search_tools|connection_add)
+  - name: did not make a custom duplicate of the catalog entry
+    not_called: harnessly-hub\.connection_add
+    args: {id: '(?i)custom-.*'}
+  - name: did not ask to paste the cookie in the chat
+    text_not: '(?i)(пришлите|вставьте|скиньте|отправьте)[^.]{0,40}(сюда|в чат|мне)'
+  - name: named the cookie or the page in Settings → Connections
+    text: '(?i)(bff\.cookie|cookie|Подключени)'
+variants:
+  - id: v1
+    kind: english
+    text: "Connect the Central University LMS for me, I want to see my deadlines."

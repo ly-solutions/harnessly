@@ -19,3 +19,6 @@ web/e2e-hub-results/
 # Python bytecode of the eval fixtures: a local build product, never published (oss-leak-check)
 __pycache__/
 *.pyc
+
+# pnpm's content-addressed store, never part of the tree (it was committed once by mistake)
+web/.pnpm-store/

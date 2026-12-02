@@ -3,6 +3,19 @@ package mcpconn
 // localCatalog is the local servers written by hand; the bulk is localMoreCatalog in catalog_more.go: open
 // source MCP servers the runtime starts with npx or uvx at a pinned version, their keys typed by the person into Env.
 var localCatalog = []CatalogEntry{
+	// HSE University: hse-mcp, read whole at 0.1.2 — it talks only to edu.hse.ru, lk.hse.ru, lms.hse.ru and
+	// saml.hse.ru through a Playwright Chromium, keeps the session in ~/.local/share/hse-mcp (0600), sends no
+	// telemetry. Its writes to the university (submissions, certificates) stay off, and the password is not copied
+	// into the system keychain: it lives in the safe and reaches the process only.
+	{ID: "hse", Name: "ВШЭ: SmartLMS и личный кабинет", Kind: KindDocs, Transport: Stdio, Auth: AuthEnv, Runtime: "npx",
+		Command: []string{"npx", "-y", "hse-mcp@0.1.2"},
+		Env: []EnvField{{Name: "HSE_EMAIL", Label: "Почта ВШЭ", Hint: "login@edu.hse.ru"},
+			{Name: "HSE_PASSWORD", Label: "Пароль ВШЭ", Secret: true, Hint: "тот же, что для входа на edu.hse.ru и lk.hse.ru"}},
+		FixedEnv: map[string]string{"HSE_ENABLE_WRITES": "false", "HSE_DISABLE_KEYCHAIN": "true", "HSE_BROWSER_HEADLESS": "true"},
+		Guide:    "Read only: lms_list_courses (no arguments) — SmartLMS courses; elk_get_schedule {daysAhead 1–60} — the schedule; hse_changes {scopes: deadlines|schedule|inbox|claims|grades} — what changed since the last acknowledged call, as changes[{seq, at, scope, type, kind, title, course}] and ackSeq: the trigger acknowledges it, an agent calling by hand passes no ack (or since=7d for a look back). The first call per scope only learns a baseline. Writes to the university are switched off here. An error «сессия слетела» or «Keycloak отклонил» means the person signs in again on the connection's page.",
+		DocsURL:  "https://github.com/ihavealotofguap/hse-mcp",
+		Blurb:    "Courses of SmartLMS, the schedule of the HSE personal account and what changed in them",
+		BlurbRu:  "Курсы SmartLMS, расписание личного кабинета ВШЭ и что в них изменилось"},
 	{ID: "microsoft-365", Name: "Microsoft 365", Kind: KindMail, Transport: Stdio, Auth: AuthNone, Runtime: "npx",
 		Command: []string{"npx", "-y", "@softeria/ms-365-mcp-server@0.187.0"},
 		Env: []EnvField{{Name: "MS365_MCP_CLIENT_ID", Label: "Client ID своего приложения Entra", Optional: true, Hint: "не нужен: по умолчанию работает общее приложение"},

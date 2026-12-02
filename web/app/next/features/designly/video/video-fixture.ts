@@ -11,6 +11,7 @@ export const scene = (n: number, start: number, dur: number): IVideoScene => ({
   transition: { kind: 'fade', ms: 300 },
   moments: [],
   overlays: [],
+  screen: null,
   words: 10,
   notes: '',
   version: 'v1',

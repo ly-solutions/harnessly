@@ -38,9 +38,9 @@ var (
 )
 
 const (
-	// batchMax letters are emitted per batch; gapMax new letters after a long pause are looked at, older are skipped.
+	// batchMax letters are emitted per batch. Every new letter after a pause is read, oldest first, a batch at a time,
+	// the cursor never ahead of what was emitted (no gap is skipped).
 	batchMax = 50
-	gapMax   = 300
 	// waitMax letters waiting for an answer are kept in the cursor.
 	waitMax = 300
 )
@@ -83,6 +83,9 @@ func (mailConn) Watch(ctx context.Context, in connectors.Instance, from connecto
 	for {
 		next, progressed, err := session(ctx, in, cur, emit)
 		cur = next
+		if err != nil && ctx.Err() == nil && in.Tried != nil {
+			in.Tried(err)
+		}
 		if debugf != nil && err != nil {
 			debugf("session: %v", err)
 		}
@@ -147,7 +150,7 @@ func session(ctx context.Context, in connectors.Instance, from connectors.Cursor
 	if debugw != nil {
 		c.SetDebug(debugw)
 	}
-	w := &watcher{c: c, cfg: cfg, emit: emit}
+	w := &watcher{c: c, cfg: cfg, emit: emit, in: in}
 	cur, known := readCursor(from)
 	w.cur = cur
 	progressed := false
@@ -165,6 +168,10 @@ func session(ctx context.Context, in connectors.Instance, from connectors.Cursor
 			return w.cur.encode(), progressed, err
 		}
 		progressed = true
+		if in.Alive != nil {
+			// The connection lives: the hub's beat tells a quiet mailbox from a watcher that hangs (stage 5).
+			in.Alive()
+		}
 		if _, err := c.Select("INBOX", true); err != nil {
 			return w.cur.encode(), progressed, err
 		}
@@ -203,6 +210,15 @@ type watcher struct {
 	cfg  config
 	cur  cursor
 	emit connectors.Emit
+	in   connectors.Instance
+}
+
+// warn tells the person what the watcher could not read (kept on the connection) and writes it to the trace.
+func (w *watcher) warn(part, msg string, data map[string]any) {
+	connectors.Trace.Add(w.in.ID, part, connectors.TraceWarn, msg, data)
+	if w.in.Warn != nil {
+		w.in.Warn(msg)
+	}
 }
 
 // learn takes what the mailbox has now as known: the first run, or a UIDVALIDITY that changed.
@@ -252,7 +268,10 @@ func (w *watcher) check() error {
 		return err
 	}
 	if st.UidValidity != w.cur.V {
-		// The server renumbered the folder: what is there now is taken as known.
+		// The server renumbered the folder (RFC 9051 UIDVALIDITY): the old numbers mean nothing now, so what is there
+		// is taken as known — and the person is told, since letters that came while nobody looked may be missed.
+		w.warn("source", "The mail server renumbered INBOX (UIDVALIDITY changed): letters that came while the connection was not watching may have been missed",
+			map[string]any{"folder": "INBOX", "was": w.cur.V, "now": st.UidValidity})
 		w.cur.V, w.cur.UID = st.UidValidity, last(st)
 		if err := w.emit(nil, w.cur.encode()); err != nil {
 			return err
@@ -289,9 +308,6 @@ func (w *watcher) inbox(st *goimap.MailboxStatus) error {
 	uids, err := w.newUIDs(w.cur.UID)
 	if err != nil {
 		return err
-	}
-	if len(uids) > gapMax {
-		uids = uids[len(uids)-gapMax:]
 	}
 	for len(uids) > 0 {
 		n := min(batchMax, len(uids))
@@ -382,9 +398,14 @@ func (w *watcher) sent() error {
 	}
 	st, err := w.c.Status(folder, []goimap.StatusItem{goimap.StatusUidNext, goimap.StatusUidValidity})
 	if err != nil {
+		w.warn("source", "The sent folder "+folder+" does not answer: answers to letters are not seen ("+err.Error()+")", map[string]any{"folder": folder})
 		return nil
 	}
 	if st.UidValidity != w.cur.SentV {
+		if w.cur.SentV != 0 {
+			w.warn("source", "The mail server renumbered the sent folder (UIDVALIDITY changed): answers sent while the connection was not watching may have been missed",
+				map[string]any{"folder": folder, "was": w.cur.SentV, "now": st.UidValidity})
+		}
 		w.cur.SentV, w.cur.Sent = st.UidValidity, max(st.UidNext, 1)-1
 		return w.emit(nil, w.cur.encode())
 	}
@@ -392,14 +413,12 @@ func (w *watcher) sent() error {
 		return nil
 	}
 	if _, err := w.c.Select(folder, true); err != nil {
+		w.warn("source", "The sent folder "+folder+" does not open: answers to letters are not seen ("+err.Error()+")", map[string]any{"folder": folder})
 		return nil
 	}
 	uids, err := w.newUIDs(w.cur.Sent)
 	if err != nil {
 		return err
-	}
-	if len(uids) > gapMax {
-		uids = uids[len(uids)-gapMax:]
 	}
 	for len(uids) > 0 {
 		n := min(batchMax, len(uids))

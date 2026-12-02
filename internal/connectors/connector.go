@@ -175,6 +175,12 @@ type Instance struct {
 	// Warn says something the person should know while the source keeps working (a recipe that read its last allowed
 	// page with more left): kept on the connection and shown with it; "" takes it back. Nil in a check.
 	Warn func(msg string)
+	// Alive says the source works again (a poll answered, a session is up): a connection the runner marked «error»
+	// goes back to «ok» without waiting for a new event. Nil in a check.
+	Alive func()
+	// Tried says a watcher tried its service and failed (a reconnect, a refused long poll): the hub's path counts an
+	// attempt without a success, so a service that does not answer is told from a watcher that hangs. Nil off it.
+	Tried func(err error)
 	// Dir is the connection's own folder on the machine (<data>/connectors/data/<id>) for what the connector keeps
 	// beyond the cursor: a webhook's bodies, a folder's journal of changes. Made on first use by the connector, removed
 	// with the connection. Empty in a check before the connection is kept.
@@ -276,6 +282,13 @@ type Receiver interface {
 	Receive(ctx context.Context, in Instance, req Incoming) ([]Event, error)
 }
 
+// HubReceiver is a Receiver the hub may keep (stage 4, docs/hub/sources.md «Вебхуки»): the hub receives its
+// requests, checks them and spools their bodies; the holder of the binding takes each body once by its id and makes its
+// events here, without checking it again. key names the delivery, the same for a body taken again.
+type HubReceiver interface {
+	Accept(ctx context.Context, in Instance, req Incoming, key string) ([]Event, error)
+}
+
 // Shown is a value the person sees once, after a connect or a reissue: a generated secret, the address with it.
 type Shown struct {
 	Label Text   `json:"label"`
@@ -308,6 +321,20 @@ type Poller interface {
 	Poll(ctx context.Context, in Instance, from Cursor) ([]Event, Cursor, error)
 	// Interval is how long to wait between two polls of this connection.
 	Interval(in Instance) time.Duration
+}
+
+// AckPoller is a Poller of the source class «ack» (docs: connections and triggers live in the hub, p. 4): its poll
+// acknowledges to the service what the poll before returned (hse-mcp's hse_changes takes ack=<the last seq>), so the
+// next poll waits until every event of the last batch was taken — by the hub's commit on the managed path, by every
+// destination of the outbox on this machine. A crash before that polls again without the ack: the service gives the
+// same events again and their fingerprints drop them. Acks false is an ordinary cursor source.
+type AckPoller interface {
+	Acks(in Instance) bool
+}
+
+func acks(c any, in Instance) bool {
+	a, ok := c.(AckPoller)
+	return ok && a.Acks(in)
 }
 
 // Errors a connector returns so that the page and the agent get a reason, not a stack.
@@ -482,7 +509,7 @@ func sourceOf(c Connector) Watcher {
 		return w
 	}
 	if p, ok := c.(Poller); ok {
-		return polling{p}
+		return polling{p: p}
 	}
 	return nil
 }
@@ -491,16 +518,26 @@ func sourceOf(c Connector) Watcher {
 var minPoll = time.Minute
 
 // polling runs a Poller as a Watcher: a poll, the batch emitted, a wait of Interval, until ctx ends.
-type polling struct{ p Poller }
+type polling struct {
+	p Poller
+	// drained, when set (an ack source), returns once every event emitted so far was taken; false: ctx ended.
+	drained func(ctx context.Context) bool
+}
 
 func (w polling) Watch(ctx context.Context, in Instance, from Cursor, emit Emit) error {
 	cur := from
 	for {
+		if w.drained != nil && !w.drained(ctx) {
+			return nil
+		}
 		began := time.Now()
 		events, next, err := w.p.Poll(ctx, in, cur)
 		tracePoll(in, cur, next, events, time.Since(began), err)
 		if err != nil {
 			return err
+		}
+		if in.Alive != nil {
+			in.Alive()
 		}
 		if len(events) > 0 || next != cur {
 			if err := emit(events, next); err != nil {

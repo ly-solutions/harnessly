@@ -47,6 +47,9 @@ type note struct {
 	// Seen is when the machine first got it; EvAt when it last gave a note.changed (one per changeQuiet).
 	Seen time.Time `json:"seen"`
 	EvAt time.Time `json:"evAt,omitzero"`
+	// Due is when a note.changed withheld by changeQuiet is owed: set by a save inside the quiet time, given at or
+	// after it with the note as it is then.
+	Due time.Time `json:"due,omitzero"`
 }
 
 // manifest is a full list of the shared paths the plugin sends in parts at the end of a full sync: whatever is not in
@@ -68,6 +71,12 @@ type index struct {
 	Notes    map[string]*note `json:"notes"`
 	IDs      []string         `json:"ids,omitempty"`
 	Pending  *manifest        `json:"pending,omitempty"`
+	// Skipped are the notes a batch brought that were not taken (path → why), until they are taken or removed.
+	Skipped map[string]string `json:"skipped,omitempty"`
+	// Owed are the withheld note.changed a Poll gave (path → the Due it gave them for): they count as told only when
+	// the next Poll starts from OwedVer, the cursor the runner kept with them; else they are given again.
+	Owed    map[string]time.Time `json:"owed,omitempty"`
+	OwedVer string               `json:"owedVer,omitempty"`
 }
 
 type change struct {

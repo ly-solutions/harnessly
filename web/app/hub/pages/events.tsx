@@ -28,6 +28,7 @@ import { currentLang, t } from '../lib/i18n';
 import { useMe } from '../lib/session';
 import { PlainPage } from '../ui/frame';
 import { ListSkeleton, Msg, Note, Pill, Segmented } from '../ui/parts';
+import { ApiTrigger } from './events-api-trigger';
 
 type Tab = 'journal' | 'triggers' | 'subs';
 type Live = 'connecting' | 'live' | 'paused' | 'lost';
@@ -462,11 +463,28 @@ const Triggers = () => {
         load();
       });
   };
+  return (
+    <div className="hub-ev">
+      <TriggerList list={list} error={error} set={set} />
+      <ApiTrigger />
+    </div>
+  );
+};
+
+const TriggerList = ({
+  list,
+  error,
+  set,
+}: {
+  list: BusTrigger[] | null;
+  error: string;
+  set: (tr: BusTrigger, mode: TriggerMode) => void;
+}) => {
   if (error) return <Msg tone="warn">{error}</Msg>;
   if (!list) return <ListSkeleton rows={3} />;
   if (list.length === 0) return <Note>{t('events.trig.none')}</Note>;
   return (
-    <div className="hub-ev">
+    <>
       <Note>{t('events.trig.lead')}</Note>
       <table className="hub-ev__subs">
         <thead>
@@ -506,6 +524,6 @@ const Triggers = () => {
           ))}
         </tbody>
       </table>
-    </div>
+    </>
   );
 };

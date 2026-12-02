@@ -48,6 +48,7 @@ import {
 import type { SceneViewer } from '@/next/features/designly/scene3d/viewer';
 import Clips from '@/next/features/designly/scene3d/scene3d-clips';
 import Timeline from '@/next/features/designly/scene3d/scene3d-timeline';
+import Scene3dLoader, { stageText, useElapsed } from '@/next/features/designly/scene3d/scene3d-loader';
 import { putScene3dPin, resolveScene3dPin, setScene3d } from '@/next/stores/scene3d';
 
 export interface IScene3dViewProps {
@@ -143,8 +144,18 @@ interface IDraft {
 
 const Scene3dView = (props: IScene3dViewProps) => {
   const { machine, id, state } = props;
-  const meta = state?.model.status === MODEL_STATUS.ready ? (state.model.meta ?? null) : null;
-  const hash = state?.model.hash ?? '';
+  const model = state?.model;
+  // The model on screen: the current one when ready, else the last ready one while the new one builds or after it failed.
+  const onScreen =
+    model?.status === MODEL_STATUS.ready
+      ? model
+      : model?.prev?.status === MODEL_STATUS.ready
+        ? model.prev
+        : undefined;
+  const stale = onScreen !== undefined && onScreen !== model;
+  const meta = onScreen?.meta ?? null;
+  const hash = onScreen?.hash ?? '';
+  const elapsed = useElapsed(stale && model?.status !== MODEL_STATUS.failed ? model?.started : undefined);
   // The viewer lives as long as the model's hash does: a poll that brings the same model again is not a new model.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- by the hash on purpose
   const stableMeta = useMemo(() => meta, [hash]);
@@ -465,21 +476,54 @@ const Scene3dView = (props: IScene3dViewProps) => {
   };
 
   // ---- parts
-  const model = state?.model;
+  const building = model?.status === MODEL_STATUS.building || model?.status === MODEL_STATUS.none;
   const waiting = !state
     ? (props.stateError ?? t('next.scene3d.loading'))
-    : model?.status === MODEL_STATUS.building || model?.status === MODEL_STATUS.none
-      ? t('next.scene3d.building')
+    : building && !stale
+      ? `${t('next.scene3d.building')} · ${stageText(model)}`
       : null;
 
-  const stage = (): ReactNode => {
-    if (waiting)
+  const refreshPill = (): ReactNode => {
+    if (!stale || !model) return null;
+    if (model.status === MODEL_STATUS.failed)
       return (
-        <div className="hx-scene3d__note" role="status">
-          {waiting}
+        <div className="hx-scene3d__refresh" data-failed="1" role="alert">
+          <span className="hx-scene3d__refresh-dot" aria-hidden="true" />
+          <span>{t('next.scene3d.refreshFailed')}</span>
+          {model.error && (
+            <details>
+              <summary>{t('next.scene3d.details')}</summary>
+              <pre className="hx-scene3d__error">{model.error}</pre>
+            </details>
+          )}
+          <button
+            type="button"
+            className="hx-btn"
+            data-variant="ghost"
+            data-size="sm"
+            onClick={() => void retryBuild()}
+          >
+            {t('next.scene3d.retry')}
+          </button>
         </div>
       );
-    if (model?.status === MODEL_STATUS.failed)
+    return (
+      <div className="hx-scene3d__refresh" role="status">
+        <span className="hx-scene3d__refresh-dot" aria-hidden="true" />
+        <span>{t('next.scene3d.refreshing', { stage: stageText(model), time: elapsed || '0:00' })}</span>
+      </div>
+    );
+  };
+
+  const stage = (): ReactNode => {
+    if (!state)
+      return (
+        <div className="hx-scene3d__note" role="status">
+          {props.stateError ?? t('next.scene3d.loading')}
+        </div>
+      );
+    if (building && !stale) return <Scene3dLoader model={model} />;
+    if (model?.status === MODEL_STATUS.failed && !stale)
       return (
         <div className="hx-scene3d__note" role="alert">
           <p>{t('next.scene3d.failed')}</p>
@@ -499,6 +543,7 @@ const Scene3dView = (props: IScene3dViewProps) => {
     return (
       <>
         <div className="hx-scene3d__host" ref={host} />
+        {refreshPill()}
         {!loaded && !loadError && (
           <div className="hx-scene3d__note" role="status">
             {t('next.scene3d.loadingModel')}

@@ -57,12 +57,12 @@ func TestRecipePollsNewThingsOnly(t *testing.T) {
 		t.Fatalf("dry run: %+v %v", acc, err)
 	}
 	// The first poll learns what is there: no events.
-	evs, _, err := c.Poll(ctx, in, "")
+	evs, cur, err := c.Poll(ctx, in, "")
 	if err != nil || len(evs) != 0 {
 		t.Fatalf("first poll: %v %v", evs, err)
 	}
 	f.jobs = append(f.jobs, map[string]any{"id": 2, "done_at": "2026-11-21T10:00:00Z", "prompt": "a dog", "link": "https://gen.example.com/2"})
-	evs, _, err = c.Poll(ctx, in, "")
+	evs, cur, err = c.Poll(ctx, in, cur)
 	if err != nil || len(evs) != 1 || evs[0].ID != "generation.done:2" || evs[0].Title != "a dog" || evs[0].Facts["trigger"] != "generation.done" || evs[0].At.Hour() != 10 {
 		t.Fatalf("second poll: %+v %v", evs, err)
 	}
@@ -70,7 +70,7 @@ func TestRecipePollsNewThingsOnly(t *testing.T) {
 		t.Fatalf("the cursor was not passed: %s", f.args[len(f.args)-1])
 	}
 	// Nothing new: nothing.
-	if evs, _, _ := c.Poll(ctx, in, ""); len(evs) != 0 {
+	if evs, _, _ := c.Poll(ctx, in, cur); len(evs) != 0 {
 		t.Fatalf("again: %v", evs)
 	}
 }

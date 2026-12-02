@@ -11,6 +11,7 @@ import {
   readVideoOverlays,
   readVideoRenderJob,
   readVideoScene,
+  readVideoScreen,
   readVideoSettings,
   readVideoState,
 } from '@/next/features/designly/video/wire';
@@ -20,6 +21,7 @@ import type {
   IVideoOverlay,
   IVideoRenderJob,
   IVideoScene,
+  IVideoScreen,
   IVideoSettings,
   IVideoState,
   IVideoTransition,
@@ -201,4 +203,25 @@ export const postVideoOverlay = async (
   );
   const made = typeof answer.overlay?.id === 'string' ? answer.overlay.id : id;
   return { id: made, overlays: readVideoOverlays(answer.overlays) };
+};
+
+// ---- the zoom track of a recording
+
+/** Adds, changes, removes zooms, takes a whole track (`replace`) or gives the camera back to the board (`reset`), as a
+ * person; the answer is the scene's screen block (null: the board's own camera) and the zoom the call made. */
+export const postVideoScreen = async (
+  m: MachineId,
+  artifact: string,
+  page: string,
+  action: 'add' | 'set' | 'rm' | 'replace' | 'reset',
+  id: string | null,
+  patch: Record<string, unknown>,
+): Promise<{ id: string | null; screen: IVideoScreen | null }> => {
+  const answer = await runtimeJson<{ zoom?: { id?: unknown } | null; screen?: unknown }>(
+    m,
+    video('/screen'),
+    postJson({ artifact, page, action, ...(id !== null ? { id } : {}), ...patch }),
+  );
+  const made = typeof answer.zoom?.id === 'string' ? answer.zoom.id : id;
+  return { id: made, screen: readVideoScreen(answer.screen) };
 };

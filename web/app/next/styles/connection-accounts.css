@@ -1,0 +1,396 @@
+/* Unified Settings → Connections: single-column accordion matching Harnessly's Settings language.
+   Uses the dedicated .hx-ca-* prefix so it never collides with .hx-acct / .hx-acct-row in Providers. */
+
+.hx-ca {
+  display: grid;
+  gap: 16px;
+}
+
+.hx-ca-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.hx-ca-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--hx-border);
+  border-radius: 11px;
+  background: var(--hx-bg-raised);
+}
+
+.hx-ca-switch button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--hx-fg-2);
+  font: inherit;
+  font-size: var(--hx-text-sm);
+  font-weight: var(--hx-weight-medium);
+  cursor: pointer;
+  transition:
+    background 140ms ease,
+    color 140ms ease;
+}
+
+.hx-ca-switch button:hover {
+  color: var(--hx-fg-1);
+}
+
+.hx-ca-switch button[aria-pressed='true'] {
+  background: var(--hx-bg-hover);
+  color: var(--hx-fg-1);
+}
+
+.hx-ca-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--hx-border);
+  color: var(--hx-fg-2);
+  font-size: 11px;
+  font-weight: var(--hx-weight-medium);
+  line-height: 1;
+}
+
+.hx-ca-mine {
+  display: grid;
+  gap: 12px;
+}
+
+.hx-ca-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.hx-ca-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  min-height: 38px;
+  border: 1px solid var(--hx-border);
+  border-radius: 10px;
+  background: var(--hx-bg-raised);
+  color: var(--hx-fg-3);
+  transition: border-color 140ms ease;
+}
+
+.hx-ca-search:focus-within {
+  border-color: var(--hx-accent);
+  color: var(--hx-fg-2);
+}
+
+.hx-ca-search input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--hx-text-sm);
+  color: var(--hx-fg-1);
+  outline: none;
+}
+
+.hx-ca-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.hx-ca-chip {
+  padding: 5px 11px;
+  border: 1px solid var(--hx-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--hx-fg-2);
+  font: inherit;
+  font-size: var(--hx-text-xs);
+  font-weight: var(--hx-weight-medium);
+  cursor: pointer;
+  transition:
+    background 140ms ease,
+    color 140ms ease,
+    border-color 140ms ease;
+}
+
+.hx-ca-chip:hover {
+  background: var(--hx-bg-hover);
+  color: var(--hx-fg-1);
+}
+
+.hx-ca-chip[aria-pressed='true'] {
+  background: var(--hx-accent-soft);
+  border-color: transparent;
+  color: var(--hx-fg-1);
+}
+
+.hx-ca-card {
+  border: 1px solid var(--hx-border);
+  border-radius: 14px;
+  background: var(--hx-bg-raised);
+  overflow: hidden;
+}
+
+.hx-ca-item + .hx-ca-item {
+  border-top: 1px solid var(--hx-border);
+}
+
+.hx-ca-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 62px;
+  padding: 12px 16px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 140ms ease;
+}
+
+.hx-ca-row:hover {
+  background: var(--hx-bg-hover);
+}
+
+.hx-ca-row:focus-visible,
+.hx-ca-switch button:focus-visible,
+.hx-ca-chip:focus-visible {
+  outline: 2px solid var(--hx-accent);
+  outline-offset: -2px;
+}
+
+.hx-ca-row__text {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hx-ca-row__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.hx-ca-row__title strong {
+  font-size: var(--hx-text-md);
+  font-weight: var(--hx-weight-medium);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hx-ca-row__text small {
+  color: var(--hx-fg-3);
+  font-size: var(--hx-text-xs);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hx-ca-badge {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--hx-bg-hover);
+  color: var(--hx-fg-2);
+  font-size: 11px;
+  font-weight: var(--hx-weight-medium);
+}
+
+.hx-ca-row__meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+}
+
+.hx-ca-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: var(--hx-bg-hover);
+  color: var(--hx-fg-2);
+  font-size: var(--hx-text-xs);
+  font-weight: var(--hx-weight-medium);
+  white-space: nowrap;
+}
+
+.hx-ca-status__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--hx-fg-3);
+}
+
+.hx-ca-status[data-state='ready'] {
+  background: var(--hx-success-soft);
+  color: var(--hx-fg-1);
+}
+
+.hx-ca-status[data-state='ready'] .hx-ca-status__dot {
+  background: var(--hx-success);
+}
+
+.hx-ca-status[data-state='signin'],
+.hx-ca-status[data-state='blocked'] {
+  background: var(--hx-warning-soft);
+  color: var(--hx-fg-1);
+}
+
+.hx-ca-status[data-state='signin'] .hx-ca-status__dot,
+.hx-ca-status[data-state='blocked'] .hx-ca-status__dot {
+  background: var(--hx-warning, #d97706);
+}
+
+.hx-ca-status[data-state='denied'],
+.hx-ca-status[data-state='error'],
+.hx-ca-status[data-state='unreachable'] {
+  background: var(--hx-danger-soft, var(--hx-warning-soft));
+  color: var(--hx-fg-1);
+}
+
+.hx-ca-status[data-state='denied'] .hx-ca-status__dot,
+.hx-ca-status[data-state='error'] .hx-ca-status__dot,
+.hx-ca-status[data-state='unreachable'] .hx-ca-status__dot {
+  background: var(--hx-danger, #dc2626);
+}
+
+.hx-ca-row__chev {
+  color: var(--hx-fg-3);
+  transition: transform 220ms var(--hx-ease-out, ease);
+}
+
+.hx-ca-item[data-open] .hx-ca-row__chev {
+  transform: rotate(180deg);
+}
+
+.hx-ca-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 240ms var(--hx-ease-out, ease);
+}
+
+.hx-ca-item[data-open] .hx-ca-body {
+  grid-template-rows: 1fr;
+}
+
+.hx-ca-body__in {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.hx-ca-detail {
+  display: grid;
+  gap: 14px;
+  padding: 0 16px 16px 64px;
+}
+
+.hx-ca-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px 16px;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--hx-bg-hover);
+}
+
+.hx-ca-facts dt {
+  color: var(--hx-fg-3);
+  font-size: var(--hx-text-xs);
+  margin-bottom: 3px;
+}
+
+.hx-ca-facts dd {
+  margin: 0;
+  font-size: var(--hx-text-sm);
+  color: var(--hx-fg-1);
+  overflow-wrap: break-word;
+}
+
+.hx-ca-scopes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.hx-ca-scope {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--hx-bg-raised);
+  border: 1px solid var(--hx-border);
+  font-family: var(--hx-font-mono);
+  font-size: 11px;
+  color: var(--hx-fg-2);
+}
+
+.hx-ca-actions {
+  margin: 4px 0 0;
+  padding-inline-start: 16px;
+}
+
+/* Strip nested card chrome inside the expanded account panel so controls sit naturally in one card. */
+.hx-ca-manage .hx-set__group {
+  margin: 0;
+}
+
+.hx-ca-manage .hx-set__group > .hx-set__group-head {
+  display: none;
+}
+
+.hx-ca-manage .hx-set__card {
+  border: 1px solid var(--hx-border);
+  border-radius: 10px;
+  background: transparent;
+}
+
+.hx-ca-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 28px 16px;
+  text-align: center;
+}
+
+.hx-ca-empty p {
+  margin: 0;
+  color: var(--hx-fg-2);
+  font-size: var(--hx-text-sm);
+}
+
+@media (max-width: 640px) {
+  .hx-ca-row {
+    padding: 10px 12px;
+    gap: 10px;
+  }
+  .hx-ca-detail {
+    padding: 0 12px 14px;
+  }
+  .hx-ca-search input {
+    font-size: 16px;
+  }
+}

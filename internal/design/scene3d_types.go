@@ -129,7 +129,20 @@ type Scene3DModel struct {
 	Bytes  int64        `json:"bytes,omitempty"`
 	Error  string       `json:"error,omitempty"`
 	Meta   *Scene3DMeta `json:"meta,omitempty"`
+	// While the model builds: Phase is queued (waits for a slot of the machine), waiting (another runtime of the
+	// shared library exports the same model) or exporting; Stage is the exporter's step; Started is when the build began (ms).
+	Phase   string `json:"phase,omitempty"`
+	Stage   string `json:"stage,omitempty"`
+	Started int64  `json:"started,omitempty"`
+	// Prev is the last model that was ready, shown while this one builds or after it failed.
+	Prev *Scene3DModel `json:"prev,omitempty"`
 }
+
+// The phases of a building model besides Scene3DQueued.
+const (
+	Scene3DWaiting   = "waiting"
+	Scene3DExporting = "exporting"
+)
 
 // Scene3DState is the answer of GET /design/scene3d. Rev moves when anything the page shows moves; the page polls it
 // every 3 s while visible.

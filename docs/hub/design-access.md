@@ -66,6 +66,41 @@ A deployment where people bring their own machines and expect each project to st
    row is never touched, so the step can stay on; every start only adds what is new.
 4. `HUB_DESIGN_UNRECORDED=closed` once the report shows nothing left unregistered.
 
+## Where a project lives
+
+Two things are apart: **where a project lives** and **which machines hold a copy**.
+
+| State | Where the files are | Who reads it |
+|---|---|---|
+| **On the machine** (`placement = machine`) | only the owner's machines | the owner. The hub keeps the row (title, owner), not a file; a grant made meanwhile counts once it is in the hub |
+| **In the hub** (`placement = hub`, or NULL for every older project) | the owner's machines and the hub's store | whoever has access: they read it from the hub, whatever machine of the owner is on |
+| **Taken to work** (a mark of a machine, `design_copies`) | plus that machine | an editor who pressed «Взять в работу» |
+
+**Copies.** With copies `auto` a machine gets every project its person has a role in, as before. With `demand` it gets its
+person's own projects and those taken to work; the others open from the hub (the store's view marks them `Away`: not
+shown to the machine, no writes taken from it). «Убрать с машины» drops the mark; the folder sync removes an unedited
+copy as it does when a role is taken away.
+
+**On the machine.** The store takes no file of such a project but its owner file, and no cover or board picture; a
+record (title, kind) still goes. Where the space's rule keeps new projects on the machine, or any project of the space
+is there, the store *holds*: its changes name the projects the machine may send (`Changes.Holds`, `Changes.Sends`), a
+project the hub has not recorded sends only its owner file, and a runtime that does not send `X-Store-Holds` (older than
+this) is refused the design, covers and thumbs collections with 426: it would upload contents before the hub could
+refuse the commit. The new runtime sends nothing before the store said what.
+
+**Moving.** Only the owner moves a project (`POST <platform>/design/store-placement {project, placement}`; the page asks
+first in the share dialog). Into the hub, the owner's machine sends its files as soon as the store lists the project.
+Back to the machine, the hub deletes the project's files, cover and pictures from the store's current state and the
+copies others took; the store's history keeps the old revisions, readable by nobody but the owner, and what people saw
+or copied is not recalled. `GET <platform>/design/store-placement?project=` answers where it lives and what the person
+may do; `POST`/`DELETE <platform>/design/store-copy` takes or drops a copy (an editor, a manager or the owner).
+
+**The rule.** The organization's settings («Настройки организации» → «Проекты Sinopia», `orgs.design_policy`) say where a
+new project lives and which copies; an empty field takes the installation's: `HUB_DESIGN_POLICY=<machine|hub>/<demand|auto>`,
+or, unset, `machine/demand` on a new installation and `hub/auto` on one that had people before (kept in
+`instance_defaults`). Projects already in the hub stay there; switching copies to `demand` removes the unedited copies
+of others' projects from the machines.
+
 ## Guest links
 
 A link is `https://<HUB_DESIGN_SHARE_URL host>/s/<token>`. It shows the whole project or chosen pages (matched by page

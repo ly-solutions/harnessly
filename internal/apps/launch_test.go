@@ -189,12 +189,23 @@ func TestLaunchMCPConfigsCarryTheAgentToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	extraSrc := filepath.Join(data, "mcp-servers.json")
-	if err := os.WriteFile(extraSrc, []byte(`{"mcpServers":{"mcp-linear":{"type":"http","url":"http://127.0.0.1:1/api/cli/mcp-proxy/a","headers":{"x-cli-token":"person-token"}}}}`), 0o600); err != nil {
+	// The hub and the proxy of the person's connections do not go behind the wall; another server does,
+	// with this launch's token.
+	if err := os.WriteFile(extraSrc, []byte(`{"mcpServers":{"harnessly-hub":{"type":"http","url":"http://127.0.0.1:1/api/cli/mcp-hub","headers":{"x-cli-token":"person-token"}},"mcp-linear":{"type":"http","url":"http://127.0.0.1:1/api/cli/mcp-proxy/a","headers":{"x-cli-token":"person-token"}}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if none, err := retokenMCP(dir, "xmcp", extraSrc, token); err != nil || none != "" {
+		t.Fatalf("the hub went behind the wall: %q %v", none, err)
+	}
+	if err := os.WriteFile(extraSrc, []byte(`{"mcpServers":{"harnessly-hub":{"type":"http","url":"http://127.0.0.1:1/api/cli/mcp-hub","headers":{"x-cli-token":"person-token"}},"other":{"type":"http","url":"http://127.0.0.1:1/api/cli/other/mcp","headers":{"x-cli-token":"person-token"}}}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	extra, err := retokenMCP(dir, "xmcp", extraSrc, token)
 	if err != nil || filepath.Dir(extra) != dir {
 		t.Fatal(extra, err)
+	}
+	if raw, _ := os.ReadFile(extra); strings.Contains(string(raw), "mcp-hub") || !strings.Contains(string(raw), "other") {
+		t.Fatalf("behind the wall: %s", raw)
 	}
 	for _, f := range []string{host, rt, extra} {
 		raw, _ := os.ReadFile(f)

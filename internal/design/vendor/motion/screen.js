@@ -25,6 +25,8 @@
 //             the page's CSS pixels; no x and y is the whole page again)
 //     zoom    1.7: how close the camera goes   lead  0.9: seconds ahead of a click it starts   hold  0.9: seconds it stays after
 //     skip    [numbers] clicks, hovers and typing the camera ignores, counted from 0 in the log's order
+//   A scene whose meta has zooms (`design video screen`, the zoom track of the player; HRN-639) takes its camera from them
+//   and sets the camera option above aside; the automatic camera's places are then offered to the player as zooms.
 //   tkScreen.duration(log, opts) is how long the clip is in the scene, in seconds, after the edits above (async).
 (function () {
   'use strict';
@@ -82,6 +84,15 @@
           s -= l;
         }
         return kept.length ? kept[kept.length - 1][1] : 0;
+      },
+      // the other way: seconds in the clip -> seconds since the clip's start in the scene (a cut moment: where it was cut)
+      scene: function (clipSec) {
+        var s = 0;
+        for (var i = 0; i < kept.length; i++) {
+          if (clipSec <= kept[i][1]) return (s + Math.max(0, clipSec - kept[i][0])) / speed;
+          s += kept[i][1] - kept[i][0];
+        }
+        return s / speed;
       },
     };
   }
@@ -174,6 +185,61 @@
     return keys;
   }
 
+  // The scene's zooms (meta/scenes, scene ms) as shots in scene ms: the camera leaves where it is at `at`, is on
+  // the area after `ease`, stays to `out` and comes back to the whole page over `ease`, unless the next zoom starts first.
+  function zoomKeys(lg, zooms) {
+    var PW = lg.viewport[0];
+    var PH = lg.viewport[1];
+    var keys = [{ t: 0, x: PW / 2, y: PH / 2, z: 1 }];
+    function push(t, x, y, z) {
+      keys.push({ t: Math.max(keys[keys.length - 1].t + 1, t), x: x, y: y, z: z });
+    }
+    zooms.forEach(function (zm, i) {
+      var ease = Math.min(zm.ease, (zm.out - zm.at) / 2);
+      var x = zm.x * PW;
+      var y = zm.y * PH;
+      var last = keys[keys.length - 1];
+      push(zm.at, last.x, last.y, last.z);
+      push(zm.at + ease, x, y, zm.zoom);
+      push(zm.out, x, y, zm.zoom);
+      var next = zooms[i + 1];
+      if (!next || next.at >= zm.out + zm.ease) push(zm.out + zm.ease, PW / 2, PH / 2, 1);
+    });
+    return keys;
+  }
+
+  // The automatic camera's places as zooms in scene ms, for the player to offer (one zoom per place, none overlapping).
+  function autoZooms(lg, o, atSec, map) {
+    var PW = lg.viewport[0];
+    var PH = lg.viewport[1];
+    var zoom = o.zoom || 1.7;
+    var lead = (o.lead === undefined ? 0.9 : o.lead) * 1000;
+    var hold = (o.hold === undefined ? 0.9 : o.hold) * 1000;
+    var skip = {};
+    (o.skip || []).forEach(function (n) { skip[n] = true; });
+    var out = [];
+    var n = 0;
+    var lastBox = null;
+    function scene(clipMs) { return Math.round((atSec + map.scene(clipMs / 1000)) * 1000); }
+    (lg.events || []).forEach(function (e) {
+      if (e.type !== 'click' && e.type !== 'type' && e.type !== 'hover') return;
+      n++;
+      var box = e.bbox || (e.type === 'type' ? lastBox : null);
+      if (e.bbox) lastBox = e.bbox;
+      if (skip[n - 1] || e.x === undefined) return;
+      var big = box ? Math.max(box[2], box[3] * 1.6) : 0;
+      var z = box ? clamp((PW * 0.8) / Math.max(big, 120), 1.4, zoom) : zoom;
+      var at = Math.max(0, scene(e.t - 250 - lead));
+      var end = scene(Math.max(e.end || e.t, e.t) + hold);
+      var prev = out[out.length - 1];
+      if (prev && at < prev.out) at = prev.out;
+      if (end - at < 300) return;
+      out.push({ at: at, out: end, x: Math.round(clamp(e.x / PW, 0, 1) * 1000) / 1000, y: Math.round(clamp(e.y / PH, 0, 1) * 1000) / 1000,
+        zoom: Math.round(Math.min(zoom, z) * 100) / 100 });
+    });
+    return out.slice(0, 40);
+  }
+
   function camAt(keys, ms) {
     var n = keys.length;
     if (!n) return { x: 0, y: 0, z: 1 };
@@ -207,6 +273,8 @@
     var lg = null;
     var map = null;
     var keys = null;
+    var sceneKeys = null; // the scene's zooms (tkVideo.screen()), when it has them: they win over o.camera
+    var lastMs = atSec * 1000;
     var video = null;
     var canvas = null;
     var ctx = null;
@@ -354,7 +422,8 @@
     // and the scene's own time.
     function paint(clipSec, sceneSec) {
       var ms = clipSec * 1000;
-      var cam = o.camera === false ? { x: lg.viewport[0] / 2, y: lg.viewport[1] / 2, z: 1 } : camAt(keys, ms);
+      var cam = sceneKeys ? camAt(sceneKeys, (sceneSec + atSec) * 1000)
+        : o.camera === false ? { x: lg.viewport[0] / 2, y: lg.viewport[1] / 2, z: 1 } : camAt(keys, ms);
       var PW = lg.viewport[0];
       var PH = lg.viewport[1];
       var pw = PW / cam.z;
@@ -420,6 +489,7 @@
     }
 
     function seekTo(ms) {
+      lastMs = ms;
       var sceneSec = ms / 1000 - atSec;
       var clipSec = map.clip(sceneSec);
       var frame = clamp(Math.round(clipSec * lg.fps - 0.0001), 0, lg.frames - 1);
@@ -464,6 +534,33 @@
       });
     }
 
+    function useScreen(cfg) {
+      sceneKeys = cfg && Array.isArray(cfg.zooms) ? zoomKeys(lg, cfg.zooms) : null;
+    }
+
+    // Where the page stands in the frame (fractions of the window) and the automatic zooms, for the player.
+    function tellHost() {
+      if (!window.tkVideo || !window.tkVideo.screenInfo || !geo) return;
+      var r = el.getBoundingClientRect();
+      var iw = window.innerWidth || geo.W;
+      var ih = window.innerHeight || geo.H;
+      var x = r.left + geo.left;
+      var y = r.top + geo.top + geo.barH;
+      window.tkVideo.screenInfo({
+        viewport: [lg.viewport[0], lg.viewport[1]],
+        box: [x / iw, y / ih, geo.vw / iw, geo.vh / ih],
+        auto: o.camera === false ? [] : autoZooms(lg, o, atSec, map),
+      });
+    }
+
+    if (window.tkVideo && window.tkVideo.onScreen) {
+      window.tkVideo.onScreen(function (cfg) {
+        if (!lg) return;
+        useScreen(cfg);
+        seekTo(lastMs);
+      });
+    }
+
     var api = {
       name: 'screen',
       ready: function () {
@@ -474,6 +571,7 @@
           if (o.camera === false) keys = [];
           else if (Array.isArray(o.camera)) keys = handCamera(lg, o, atSec, map);
           else keys = autoCamera(lg, o);
+          useScreen(window.tkVideo && window.tkVideo.screen ? window.tkVideo.screen() : null);
           api.length = map.length;
           return new Promise(function (resolve, reject) {
             video.addEventListener('loadeddata', function () { resolve(); }, { once: true });
@@ -482,6 +580,7 @@
           });
         }).then(function () {
           layout();
+          tellHost();
           return seekTo(atSec * 1000);
         });
       },
@@ -490,7 +589,7 @@
         return seekTo(ms);
       },
       length: 0,
-      relayout: function () { if (lg) layout(); },
+      relayout: function () { if (lg) { layout(); tellHost(); } },
     };
     if (window.tkVideo && window.tkVideo.register) window.tkVideo.register(api);
     return api;

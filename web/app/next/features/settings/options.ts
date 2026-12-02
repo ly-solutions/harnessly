@@ -127,8 +127,30 @@ const CODEX_GROUPS: readonly IOptionGroup[] = [
   },
 ];
 
+const ANTIGRAVITY_GROUPS: readonly IOptionGroup[] = [
+  {
+    id: 'model',
+    rows: [
+      { key: 'model', kind: ROW_KIND.menu, choices: CHOICES.models, unset: 'model' },
+      { key: 'effort', kind: ROW_KIND.seg, values: EFFORTS },
+    ],
+  },
+  {
+    id: 'permissions',
+    rows: [
+      {
+        key: 'permissionMode',
+        kind: ROW_KIND.menu,
+        choices: CHOICES.list,
+        values: ['request-review', 'auto', 'plan'],
+        fallback: 'request-review',
+      },
+    ],
+  },
+];
+
 export const groupsOf = (provider: Provider): readonly IOptionGroup[] =>
-  provider === 'claude' ? CLAUDE_GROUPS : CODEX_GROUPS;
+  provider === 'claude' ? CLAUDE_GROUPS : provider === 'antigravity' ? ANTIGRAVITY_GROUPS : CODEX_GROUPS;
 
 /** The value of an option in the settings read from the file; undefined while the CLI has no such option. */
 export const optionValue = (settings: AgentSettings, key: AgentOptionKey): AgentOptionValue | undefined =>

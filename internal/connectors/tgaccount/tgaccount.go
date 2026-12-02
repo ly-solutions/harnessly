@@ -112,8 +112,8 @@ func (accountConn) Spec() connectors.Spec {
 		},
 		Events: []string{EventMessage},
 		Tools: []connectors.Tool{
-			{Name: "chats", Summary: "the chats of the account, the latest first: id, title, unread count, last message date",
-				Args: []connectors.Arg{{Name: "limit", Summary: "how many, 30 by default, at most 100"},
+			{Name: "chats", Summary: "the chats of the account, the archived ones too, the latest first: id, title, unread count, last message date",
+				Args: []connectors.Arg{{Name: "limit", Summary: "how many, 30 by default, at most 1000"},
 					{Name: "unread", Summary: "\"true\": only chats with unread messages"}}},
 			{Name: "messages", Summary: "the last messages of a chat, the oldest first",
 				Args: []connectors.Arg{chat, {Name: "limit", Summary: "how many, 20 by default, at most 100"},
@@ -123,7 +123,9 @@ func (accountConn) Spec() connectors.Spec {
 			{Name: "search", Summary: "messages with these words, in one chat or in all of them",
 				Args: []connectors.Arg{{Name: "q", Required: true, Summary: "the words"},
 					{Name: "chat", Summary: "a chat as in messages; all chats when empty"},
-					{Name: "limit", Summary: "how many, 20 by default, at most 100"}}},
+					{Name: "limit", Summary: "how many, 20 by default, at most 100"},
+					{Name: "before", Summary: "in one chat: only messages older than this id (the last answer names it)"},
+					{Name: "next", Summary: "in all chats: the next page, as the last answer names it"}}},
 			{Name: "me", Summary: "who the connection signs in as"},
 		},
 		Actions: []connectors.Action{
@@ -654,8 +656,15 @@ func eventOf(b *book, mode string, self int64, m *tg.Message) (connectors.Event,
 	if m.Mentioned {
 		facts["mentioned"] = "true"
 	}
-	if _, ok := m.GetReplyTo(); ok {
+	if p.Archived {
+		facts["archived"] = "true"
+	}
+	topic, reply := replyOf(m)
+	if reply != 0 {
 		facts["reply"] = "true"
+	}
+	if topic != 0 {
+		facts["topic"] = strconv.Itoa(topic)
 	}
 	if kind := mediaKind(m); kind != "" {
 		facts["media"] = kind
@@ -677,8 +686,17 @@ func eventOf(b *book, mode string, self int64, m *tg.Message) (connectors.Event,
 	if facts["chat"] == "group" {
 		ev.Title = p.Title
 	}
-	if p.Username != "" && p.Kind == kindChannel {
-		ev.URL = "https://t.me/" + p.Username + "/" + strconv.Itoa(m.ID)
+	if topic != 0 {
+		ev.Thread += ":" + strconv.Itoa(topic)
+	}
+	if p.Kind == kindChannel {
+		// A public supergroup's link anyone opens; a private one's opens for its members.
+		if p.Username != "" {
+			ev.URL = "https://t.me/" + p.Username + "/" + strconv.Itoa(m.ID)
+		} else {
+			_, bare := unmark(chat)
+			ev.URL = "https://t.me/c/" + strconv.FormatInt(bare, 10) + "/" + strconv.Itoa(m.ID)
+		}
 	}
 	return ev, true
 }

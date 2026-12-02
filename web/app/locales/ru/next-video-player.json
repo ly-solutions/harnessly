@@ -43,5 +43,18 @@
   "next.video.player.play": "Смотреть",
   "next.video.player.prevScene": "Предыдущая сцена",
   "next.video.player.scene": "Сцена {n}",
-  "next.video.player.sceneFailed": "Сцена не проигралась"
+  "next.video.player.sceneFailed": "Сцена не проигралась",
+  "next.video.zoom.add": "+ Зум",
+  "next.video.zoom.addHint": "Приблизить запись с этого момента на 2,5 с; область и силу поправишь на кадре",
+  "next.video.zoom.area": "Область зума: перетащи, угол — насколько близко",
+  "next.video.zoom.closer": "Ближе",
+  "next.video.zoom.done": "Готово",
+  "next.video.zoom.farther": "Дальше",
+  "next.video.zoom.remove": "Удалить зум",
+  "next.video.zoom.reset": "Камера доски",
+  "next.video.zoom.resetHint": "Убрать зумы сцены и вернуть камеру, заданную в коде доски",
+  "next.video.zoom.saveFailed": "Не получилось сохранить зум, всё осталось как было",
+  "next.video.zoom.suggested": "Авто-зум доски: нажми, чтобы взять все в правку",
+  "next.video.zoom.track": "Зумы записи",
+  "next.video.zoom.zoom": "Зум"
 }

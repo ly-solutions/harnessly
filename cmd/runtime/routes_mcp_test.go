@@ -311,6 +311,32 @@ func TestMCPPageRoutesAuth(t *testing.T) {
 	}
 }
 
+func TestMCPPageAddsAnotherAccountOnlyWhenEnabled(t *testing.T) {
+	up := newMCPUpstream(t)
+	rig := newMCPRig(t)
+	first := signInRig(t, rig, up)
+	const path = "/api/platform/mcp"
+	body := fmt.Sprintf(`{"anotherAccountOf":%q,"name":"Work"}`, first)
+	t.Setenv("RUNTIME_WEB_FEATURES", "")
+	if w := rig.call("POST", path, body, mcpPage); w.Code != http.StatusNotFound {
+		t.Fatalf("flag off: %d %s", w.Code, w.Body)
+	}
+	t.Setenv("RUNTIME_WEB_FEATURES", "unified-connections")
+	w := rig.call("POST", path, body, mcpPage)
+	out := decode(t, w)
+	srv, _ := out["server"].(map[string]any)
+	start, _ := out["authStart"].(map[string]any)
+	if w.Code != 200 || srv["id"] == first || srv["name"] != "Work" || srv["state"] != "signin" || start["auth"] != "oauth" {
+		t.Fatalf("expected a fresh OAuth account: %d %s", w.Code, w.Body)
+	}
+	if got, err := rig.ms.GetExact(first); err != nil || got.State != mcpconn.StateOK {
+		t.Fatalf("first account changed: %+v %v", got, err)
+	}
+	if w := rig.call("POST", path, fmt.Sprintf(`{"url":%q}`, up.base+"/mcp"), mcpPage); w.Code != http.StatusConflict || decode(t, w)["error"] != "account-required" {
+		t.Fatalf("ambiguous URL: %d %s", w.Code, w.Body)
+	}
+}
+
 func TestMCPSignInOrigin(t *testing.T) {
 	up := newMCPUpstream(t)
 	rig := newMCPRig(t)

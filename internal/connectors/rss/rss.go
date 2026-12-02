@@ -24,6 +24,9 @@ import (
 	"github.com/ly-solutions/harnessly/internal/connectors"
 )
 
+// maxBody is the most a feed may hold; a bigger one is an error, not a cut text parsed as if it were whole.
+var maxBody int64 = 20 << 20
+
 // ID names the connector.
 const ID = "rss"
 
@@ -33,7 +36,6 @@ const (
 	// defaultEvery and minEvery are the poll interval in minutes: gentle on someone else's server.
 	defaultEvery = 30
 	minEvery     = 15
-	maxBody      = 5 << 20
 	// knownMax ids of the feed are kept in the cursor to tell a new item from an old one.
 	knownMax  = 500
 	userAgent = "harnessly-feed/1 (+https://github.com/ly-solutions/harnessly)"
@@ -124,9 +126,12 @@ func fetch(ctx context.Context, client *http.Client, raw string, cur cursor) (f 
 	if res.StatusCode != http.StatusOK {
 		return nil, cur, false, connectors.Sayf("The feed answered %d", res.StatusCode)
 	}
-	body, err := io.ReadAll(io.LimitReader(res.Body, maxBody))
+	body, err := io.ReadAll(io.LimitReader(res.Body, maxBody+1))
 	if err != nil {
 		return nil, cur, false, connectors.Sayf("The feed broke off: %s", shortErr(err))
+	}
+	if int64(len(body)) > maxBody {
+		return nil, cur, false, connectors.Sayf("The feed is larger than %d MB: it is too big to read", maxBody>>20)
 	}
 	f, err = parse(body)
 	if err != nil {

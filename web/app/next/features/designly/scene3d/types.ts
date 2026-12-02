@@ -63,12 +63,23 @@ export interface IScene3dMeta {
 export const MODEL_STATUS = { none: 'none', building: 'building', ready: 'ready', failed: 'failed' } as const;
 export type TModelStatus = (typeof MODEL_STATUS)[keyof typeof MODEL_STATUS];
 
+export const BUILD_PHASE = { queued: 'queued', waiting: 'waiting', exporting: 'exporting' } as const;
+export type TBuildPhase = (typeof BUILD_PHASE)[keyof typeof BUILD_PHASE];
+
 export interface IScene3dModel {
   status: TModelStatus;
   hash?: string;
   bytes?: number;
   error?: string;
   meta?: IScene3dMeta;
+  /** While it builds: queued for a slot, waiting for another runtime's build of it, or exporting. */
+  phase?: TBuildPhase;
+  /** The exporter's step while exporting: scene, visibility, decimate, textures, faults, cameras, gltf, done. */
+  stage?: string;
+  /** When the build began, ms. */
+  started?: number;
+  /** The last model that was ready, shown while this one builds or after it failed. */
+  prev?: IScene3dModel;
 }
 
 /** A view of the scene: a camera of the scene by name, or a free one. */

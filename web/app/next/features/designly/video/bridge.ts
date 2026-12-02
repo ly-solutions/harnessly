@@ -26,7 +26,26 @@ export type TVideoHostMessage =
       transition: IVideoTransition | null;
       /** The scene's overlay layer as the runtime draws it (omitted: left as it is). */
       overlays?: readonly Record<string, unknown>[];
+      /** The zooms of the scene's recording; null: the board's own camera; omitted: left as it is. */
+      screen?: { zooms: readonly Record<string, unknown>[] } | null;
     };
+
+/** A zoom as the scene's recording offers it (the board's automatic camera), ms from the scene's start. */
+export interface IVideoZoomSpan {
+  at: number;
+  out: number;
+  x: number;
+  y: number;
+  zoom: number;
+}
+
+/** What a scene with a recording tells: the recorded page's size, where it stands in the frame (fractions of the frame)
+ * and the automatic camera's zooms. */
+export interface IVideoScreenInfo {
+  viewport: [number, number];
+  box: TVideoRect;
+  auto: IVideoZoomSpan[];
+}
 
 /** A moment as the scene's script tells it (ms from the scene's start). */
 export interface IVideoBoardMoment {
@@ -40,7 +59,8 @@ export type TVideoBoardMessage =
   | { k: 'ready'; moments: IVideoBoardMoment[] }
   | { k: 'time'; t: number }
   | { k: 'hit'; id: number; block: string | null; rect: TVideoRect | null }
-  | { k: 'error'; msg: string };
+  | { k: 'error'; msg: string }
+  | ({ k: 'screen' } & IVideoScreenInfo);
 
 export const VIDEO_MSG = {
   seek: 'tk:video-seek',
@@ -51,6 +71,7 @@ export const VIDEO_MSG = {
   ready: 'tk:video-ready',
   time: 'tk:video-time',
   error: 'tk:video-error',
+  screen: 'tk:video-screen',
 } as const;
 
 /** Times past an hour are not a scene's. */
@@ -81,6 +102,26 @@ const readMoment = (v: unknown): IVideoBoardMoment | null => {
   return { block: clip(r.block, 120) ?? '', at, out };
 };
 
+const ZOOMS_MAX = 40;
+
+const readSpan = (v: unknown): IVideoZoomSpan | null => {
+  if (!v || typeof v !== 'object') return null;
+  const r = v as Record<string, unknown>;
+  const at = time(r.at);
+  const out = time(r.out);
+  const x = finite(r.x);
+  const y = finite(r.y);
+  const zoom = finite(r.zoom);
+  if (at === null || out === null || out <= at || x === null || y === null || zoom === null) return null;
+  return {
+    at,
+    out,
+    x: Math.min(1, Math.max(0, x)),
+    y: Math.min(1, Math.max(0, y)),
+    zoom: Math.min(4, Math.max(1, zoom)),
+  };
+};
+
 /** A scene's message as data; null for anything that is not one of the scene's words. */
 export const readVideoMessage = (data: unknown): TVideoBoardMessage | null => {
   if (!data || typeof data !== 'object') return null;
@@ -101,6 +142,16 @@ export const readVideoMessage = (data: unknown): TVideoBoardMessage | null => {
     }
     case VIDEO_MSG.error:
       return { k: 'error', msg: clip(r.msg, 400) ?? '' };
+    case VIDEO_MSG.screen: {
+      const box = readRect(r.box);
+      const vp = Array.isArray(r.viewport) ? r.viewport.map(finite) : [];
+      const [pw, ph] = vp;
+      if (box === null || vp.length !== 2 || !pw || !ph || pw <= 0 || ph <= 0) return null;
+      const auto = (Array.isArray(r.auto) ? r.auto : [])
+        .slice(0, ZOOMS_MAX)
+        .flatMap((z) => readSpan(z) ?? []);
+      return { k: 'screen', viewport: [pw, ph], box, auto };
+    }
   }
   return null;
 };

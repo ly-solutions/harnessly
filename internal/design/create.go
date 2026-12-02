@@ -142,7 +142,7 @@ func copyTemplate(from string, into *os.File, realRoot string, budget *copyBudge
 		return err
 	}
 	defer dir.Close()
-	link, err := os.Readlink(viaFd(dir, ""))
+	link, err := fdRealPath(dir)
 	if err != nil {
 		return err
 	}
@@ -240,7 +240,7 @@ func (l *Library) copyInto(id, title string, meta *jsvalue.Object, own bool) (Cr
 	}
 	err = func() error {
 		defer into.Close()
-		if link, err := os.Readlink(viaFd(into, "")); err != nil || link != filepath.Join(realLibrary, stageName) {
+		if link, err := fdRealPath(into); err != nil || link != filepath.Join(realLibrary, stageName) {
 			return createErr(locale.Pick("The new project's folder was replaced while it was being created", "Папка нового проекта подменена во время создания"))
 		}
 		if own {

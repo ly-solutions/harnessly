@@ -317,4 +317,206 @@ describe('ConnectorsSection', () => {
     );
     expect(screen.queryByRole('button', { name: 'Rules' })).toBeNull();
   });
+
+  describe('the hub runs it', () => {
+    const hubConn = (hub: Record<string, unknown> | null) =>
+      readConnectorConn({
+        id: 'cx10',
+        connector: 'imap',
+        kind: 'mail',
+        name: 'Work mail',
+        account: 'me@example.com',
+        state: 'ok',
+        ...(hub === null ? {} : { hub }),
+      });
+    const managedHub = {
+      managed: true,
+      connection: 'hc1',
+      machine: 'm2',
+      machineName: 'Laptop',
+      here: false,
+      online: true,
+      epoch: 4,
+      lastOk: 0,
+      waiting: '',
+      auth: 'ok',
+    };
+    const hubProps = (over: Partial<IConnectorsSectionProps> = {}) =>
+      props({
+        hubAvailable: true,
+        onHub: vi.fn(async () => null),
+        onHubMerge: vi.fn(async () => null),
+        onHubSignin: vi.fn(async () => ({ url: 'https://hub.example.com/login?x=1' })),
+        ...over,
+      });
+
+    it('has no switch while the machine has no hub', () => {
+      render(<ConnectorsSection {...props({ connections: [hubConn(managedHub)] })} />);
+      expect(screen.queryByRole('switch', { name: 'Hub runs it' })).toBeNull();
+    });
+
+    it('shows who runs it, the epoch and the last good attempt', () => {
+      render(
+        <ConnectorsSection
+          {...hubProps({ connections: [hubConn({ ...managedHub, lastOk: Date.now() - 5 * 60_000 })] })}
+        />,
+      );
+      expect(screen.getByRole('switch', { name: 'Hub runs it' }).getAttribute('aria-checked')).toBe('true');
+      expect(screen.getByText('Runs on: Laptop · epoch 4 · last good attempt 5 min ago')).toBeTruthy();
+    });
+
+    it('says it was never ok, that the machine is offline, and why nobody runs it', () => {
+      const { unmount } = render(
+        <ConnectorsSection
+          {...hubProps({ connections: [hubConn({ ...managedHub, here: true, online: false })] })}
+        />,
+      );
+      expect(
+        screen.getByText('Runs on: this machine (offline) · epoch 4 · last good attempt none yet'),
+      ).toBeTruthy();
+      unmount();
+      render(
+        <ConnectorsSection
+          {...hubProps({
+            connections: [hubConn({ ...managedHub, waiting: 'waits for a runner: needs node' })],
+          })}
+        />,
+      );
+      expect(screen.getByText(/^waits for a runner: needs node · epoch 4/)).toBeTruthy();
+    });
+
+    it('turns on, asks to copy the keys after the refusal, and repeats with consent', async () => {
+      const onHub = vi
+        .fn()
+        .mockResolvedValueOnce({ k: 'consent', secrets: ['password', 'token'] })
+        .mockResolvedValueOnce(null);
+      render(<ConnectorsSection {...hubProps({ connections: [hubConn(null)], onHub })} />);
+      const sw = screen.getByRole('switch', { name: 'Hub runs it' });
+      expect(sw.getAttribute('aria-checked')).toBe('false');
+      fireEvent.click(sw);
+      await waitFor(() =>
+        expect(
+          screen.getByText(/keys of this connection \(password, token\) will be kept in the hub's safe/),
+        ).toBeTruthy(),
+      );
+      expect(onHub).toHaveBeenLastCalledWith('cx10', { managed: true });
+      fireEvent.click(screen.getByRole('button', { name: 'Move' }));
+      await waitFor(() => expect(onHub).toHaveBeenCalledTimes(2));
+      expect(onHub).toHaveBeenLastCalledWith('cx10', { managed: true, consent: true });
+    });
+
+    it('shows another refusal inline', async () => {
+      const onHub = vi.fn(async () => 'The hub is not reachable');
+      render(<ConnectorsSection {...hubProps({ connections: [hubConn(null)], onHub })} />);
+      fireEvent.click(screen.getByRole('switch', { name: 'Hub runs it' }));
+      await waitFor(() => expect(screen.getByText('The hub is not reachable')).toBeTruthy());
+    });
+
+    it('proposes to merge with the same account, and merges on yes', async () => {
+      const onHub = vi.fn(async () => ({
+        k: 'merge' as const,
+        existing: { connection: 'hc9', name: 'Work mail', machineName: 'Desktop' },
+      }));
+      const onHubMerge = vi.fn(async () => null);
+      render(<ConnectorsSection {...hubProps({ connections: [hubConn(null)], onHub, onHubMerge })} />);
+      fireEvent.click(screen.getByRole('switch', { name: 'Hub runs it' }));
+      await waitFor(() =>
+        expect(
+          screen.getByText('The hub already runs the same connection (from the machine Desktop). Merge?'),
+        ).toBeTruthy(),
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Merge' }));
+      await waitFor(() => expect(onHubMerge).toHaveBeenCalledWith('cx10', 'hc9'));
+    });
+
+    it('keeps the connection as it is when the merge is declined', async () => {
+      const onHub = vi.fn(async () => ({
+        k: 'merge' as const,
+        existing: { connection: 'hc9', name: 'Work mail', machineName: 'Desktop' },
+      }));
+      const onHubMerge = vi.fn(async () => null);
+      render(<ConnectorsSection {...hubProps({ connections: [hubConn(null)], onHub, onHubMerge })} />);
+      fireEvent.click(screen.getByRole('switch', { name: 'Hub runs it' }));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Keep as is' })).toBeTruthy());
+      fireEvent.click(screen.getByRole('button', { name: 'Keep as is' }));
+      expect(onHubMerge).not.toHaveBeenCalled();
+    });
+
+    it('offers the login through the hub and opens its address in a new window', async () => {
+      const open = vi.spyOn(window, 'open').mockReturnValue(null);
+      const onHubSignin = vi.fn(async () => ({ url: 'https://hub.example.com/login?x=1' }));
+      render(
+        <ConnectorsSection
+          {...hubProps({ connections: [hubConn({ ...managedHub, auth: 'new' })], onHubSignin })}
+        />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Log in through the hub' }));
+      await waitFor(() => expect(onHubSignin).toHaveBeenCalledWith('cx10'));
+      await waitFor(() =>
+        expect(open).toHaveBeenCalledWith('https://hub.example.com/login?x=1', '_blank', 'noopener'),
+      );
+      open.mockRestore();
+    });
+
+    it('has no login button when the login is fine, and says when there is no path or a key waits', () => {
+      const { unmount } = render(<ConnectorsSection {...hubProps({ connections: [hubConn(managedHub)] })} />);
+      expect(screen.queryByRole('button', { name: 'Log in through the hub' })).toBeNull();
+      unmount();
+      const noPath = render(
+        <ConnectorsSection {...hubProps({ connections: [hubConn({ ...managedHub, auth: 'no_path' })] })} />,
+      );
+      expect(screen.getByText(/No network path to the provider/)).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Log in through the hub' })).toBeNull();
+      noPath.unmount();
+      render(
+        <ConnectorsSection {...hubProps({ connections: [hubConn({ ...managedHub, auth: 'pending' })] })} />,
+      );
+      expect(screen.getByText('The key refresh waits for a machine to answer')).toBeTruthy();
+    });
+
+    it('asks before turning off, then posts managed false', async () => {
+      const onHub = vi.fn(async () => null);
+      render(<ConnectorsSection {...hubProps({ connections: [hubConn(managedHub)], onHub })} />);
+      fireEvent.click(screen.getByRole('switch', { name: 'Hub runs it' }));
+      expect(onHub).not.toHaveBeenCalled();
+      expect(
+        screen.getByText('Return the connection to this machine? The hub gives it the current state.'),
+      ).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Return' }));
+      await waitFor(() => expect(onHub).toHaveBeenCalledWith('cx10', { managed: false }));
+    });
+
+    it('disables the switch while a request runs', async () => {
+      let release: (v: null) => void = () => {};
+      const onHub = vi.fn(() => new Promise<null>((resolve) => (release = resolve)));
+      render(<ConnectorsSection {...hubProps({ connections: [hubConn(null)], onHub })} />);
+      const sw = screen.getByRole('switch', { name: 'Hub runs it' }) as HTMLButtonElement;
+      fireEvent.click(sw);
+      await waitFor(() => expect(sw.disabled).toBe(true));
+      release(null);
+      await waitFor(() => expect(sw.disabled).toBe(false));
+    });
+    it('lists a connection waiting for its machine and moves it here', async () => {
+      const onHubMove = vi.fn(async () => null);
+      render(
+        <ConnectorsSection
+          {...hubProps({
+            hubWaiting: [
+              {
+                connection: 'conn_1',
+                name: 'My Telegram',
+                waiting: 'ждёт машину laptop',
+                machineName: 'laptop',
+              },
+            ],
+            onHubMove,
+          })}
+        />,
+      );
+      expect(screen.getByText('Waiting for a machine')).toBeTruthy();
+      expect(screen.getByText('ждёт машину laptop')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Move here' }));
+      await waitFor(() => expect(onHubMove).toHaveBeenCalledWith('conn_1'));
+    });
+  });
 });

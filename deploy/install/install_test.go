@@ -34,6 +34,7 @@ const logLine = `echo "$(basename "$0") $*" >> "$FAKE_CALLS"`
 // stubs maps a command to its script; most only write down the call.
 var stubs = map[string]string{
 	"useradd": logLine, "userdel": logLine, "chown": logLine, "pkill": logLine, "pgrep": `exit 1`, "usermod": logLine, "crontab": logLine, "launchctl": logLine,
+	"open": logLine, "xdg-open": logLine,
 	"apt-get": logLine, "dnf": logLine,
 	"systemctl": logLine,
 	"loginctl": `if [ "$1" = show-user ]; then echo "Linger=${FAKE_LINGER:-no}"; exit 0; fi
@@ -709,6 +710,26 @@ func TestInstallFullProfileOnMac(t *testing.T) {
 	mustContain(t, "agent plist", e.read(filepath.Join(e.home, "Library/LaunchAgents/io.harnessly.agent.plist")), "<key>AGENT_PORT</key>\n\t\t<string>18023</string>")
 	mustContain(t, "calls", e.calledWith(), "launchctl bootstrap gui/501 ")
 	mustNotContain(t, "calls", e.calledWith(), "systemctl")
+	// The runtime answers on the loopback, and the person's browser opens the workspace that makes this mac «this
+	// computer»: without a network the app then opens on it.
+	mustContain(t, "runtime plist", e.read(filepath.Join(e.home, "Library/LaunchAgents/io.harnessly.runtime.plist")),
+		"<key>RUNTIME_GATE_LISTEN</key>\n\t\t<string>127.0.0.1:18022</string>")
+	mustContain(t, "calls", e.calledWith(), "open http", "/agents/?this-computer="+machineID+"&port=18022")
+	mustContain(t, "output", r.out, "?this-computer="+machineID)
+	// Over SSH or with --no-browser the line is printed and nothing is opened.
+	for _, quiet := range [][]string{{"SSH_CONNECTION=10.0.0.1 5000 10.0.0.2 22"}, {}} {
+		e2 := newEnv(t)
+		args := []string{"--token", "hx_mac", "--profile", "full", "--wait", "2"}
+		if len(quiet) == 0 {
+			args = append(args, "--no-browser")
+		}
+		r2 := e2.runScript([]byte(accountScript(e2)), append([]string{"FAKE_UID=501", "FAKE_UNAME_S=Darwin", "FAKE_UNAME_M=arm64"}, quiet...), args...)
+		if r2.code != 0 {
+			t.Fatalf("exit %d\n%s\n%s", r2.code, r2.out, r2.err)
+		}
+		mustNotContain(t, "calls", e2.calledWith(), "open http")
+		mustContain(t, "output", r2.out, "?this-computer="+machineID)
+	}
 	// A mac gets the profile full only.
 	r = e.runScript([]byte(script), []string{"FAKE_UID=501", "FAKE_UNAME_S=Darwin", "FAKE_UNAME_M=arm64"}, "--token", "hx_mac", "--profile", "dir")
 	if r.code == 0 || !strings.Contains(r.err, "macOS machines use --profile full") {

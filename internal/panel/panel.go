@@ -56,8 +56,6 @@ type Targets struct {
 	TaskExamples string
 	// TrackerHosts are the tracker's servers: the page of a task there opens the task tab, as its key does.
 	TrackerHosts []string
-	// NativeConnections gives account-aware connections priority over the deployment tracker.
-	NativeConnections bool
 	// DesignRef is the id of the machine's design that a text names (its id, its folder or a file in it, its title),
 	// "" for none; nil: the machine has no design library and "open design" takes no target.
 	DesignRef func(text string) string
@@ -719,10 +717,6 @@ func (t Targets) ClassifyLink(ctx context.Context, text string) Link {
 	if c := t.taskTarget(text); c != "" {
 		return Link{Tab: "task", Target: c}
 	}
-	tracker := t.trackerTask(text)
-	if tracker != "" && !t.NativeConnections {
-		return Link{Tab: "task", Target: tracker}
-	}
 	if c := t.changeTarget(text); c != "" {
 		return Link{Tab: "gitlab", Target: c}
 	}
@@ -732,8 +726,8 @@ func (t Targets) ClassifyLink(ctx context.Context, text string) Link {
 	if l := t.resolved(ctx, text); l.Tab != "" {
 		return l
 	}
-	if tracker != "" {
-		return Link{Tab: "task", Target: tracker}
+	if c := t.trackerTask(text); c != "" {
+		return Link{Tab: "task", Target: c}
 	}
 	if c := urlTarget(text); c != "" {
 		if u, err := url.Parse(c); err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != "" && u.User == nil {

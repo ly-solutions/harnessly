@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"time"
 
@@ -21,6 +22,10 @@ const AutomationEventRoute = "/automations/event"
 
 // ErrNoHubTook says no hub link took the event: none is up, or none subscribed automations.event (an older hub).
 var ErrNoHubTook = errors.New("no hub link takes connector events")
+
+// ErrRefused says the agent will never take this event as it is (400: malformed or over automationEventMax): the
+// runtime drops it and tells the person instead of retrying it.
+var ErrRefused = errors.New("the agent refused the event")
 
 // automationEventMax caps one event: a connector event is a short envelope without text.
 const automationEventMax = 32 << 10
@@ -104,6 +109,12 @@ func SendAutomationEvent(ctx context.Context, dataDir, tokenHeader, source, fing
 		return nil
 	case http.StatusServiceUnavailable:
 		return ErrNoHubTook
+	case http.StatusBadRequest, http.StatusRequestEntityTooLarge:
+		var why struct {
+			Error string `json:"error"`
+		}
+		_ = json.NewDecoder(io.LimitReader(res.Body, 4<<10)).Decode(&why)
+		return fmt.Errorf("%w (%d): %s", ErrRefused, res.StatusCode, why.Error)
 	}
 	return fmt.Errorf("the agent answered %d", res.StatusCode)
 }

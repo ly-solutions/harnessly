@@ -3,6 +3,30 @@ import { describe, expect, it, vi } from 'vitest';
 import { postVideo, readVideoMessage } from '@/next/features/designly/video/bridge';
 
 describe('readVideoMessage', () => {
+  it('reads what a scene with a recording tells: the page, its box and the automatic zooms', () => {
+    expect(
+      readVideoMessage({
+        type: 'tk:video-screen',
+        viewport: [1280, 720],
+        box: [0.05, 0.1, 0.9, 0.8],
+        auto: [
+          { at: 350, out: 2400, x: 0.94, y: 1.2, zoom: 1.7 },
+          { at: 900, out: 100, x: 0, y: 0, zoom: 2 },
+          'x',
+        ],
+      }),
+    ).toEqual({
+      k: 'screen',
+      viewport: [1280, 720],
+      box: [0.05, 0.1, 0.9, 0.8],
+      auto: [{ at: 350, out: 2400, x: 0.94, y: 1, zoom: 1.7 }],
+    });
+    expect(
+      readVideoMessage({ type: 'tk:video-screen', viewport: [0, 720], box: [0, 0, 1, 1], auto: [] }),
+    ).toBeNull();
+    expect(readVideoMessage({ type: 'tk:video-screen', viewport: [1280, 720], box: null })).toBeNull();
+  });
+
   it('reads ready with its moments, leaving out the broken ones', () => {
     expect(
       readVideoMessage({

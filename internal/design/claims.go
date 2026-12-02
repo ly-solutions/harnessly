@@ -5,7 +5,6 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"math"
 	"os"
 	"regexp"
@@ -140,13 +139,6 @@ func IsClaimLive(hb, now int64) bool {
 }
 
 func sameOwner(a, b ClaimOwner) bool { return a.Runtime == b.Runtime && a.TabID == b.TabID }
-
-func viaFd(f *os.File, name string) string {
-	if name == "" {
-		return fmt.Sprintf("/proc/self/fd/%d", f.Fd())
-	}
-	return fmt.Sprintf("/proc/self/fd/%d/%s", f.Fd(), name)
-}
 
 func openDirNoFollow(p string) (*os.File, error) {
 	return os.OpenFile(p, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)

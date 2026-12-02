@@ -93,7 +93,11 @@ func Draft(ctx context.Context, in DraftInput) (Recipe, []Sample, error) {
 		}
 		r.Args[k] = v
 	}
-	srv, err := server(in.Server)
+	ctx, ref, err := scopedRecipeAccount(ctx, in.Server)
+	if err != nil {
+		return r, nil, err
+	}
+	srv, err := server(ctx, ref)
 	if err != nil {
 		return r, nil, err
 	}
@@ -115,7 +119,7 @@ func Draft(ctx context.Context, in DraftInput) (Recipe, []Sample, error) {
 			return r, nil, err
 		}
 	}
-	raw, err := Service.CallTool(ctx, srv.ID, callTool, callArgs)
+	raw, err := serviceFor(ctx).CallTool(ctx, srv.ID, callTool, callArgs)
 	if err != nil {
 		return r, nil, connectors.Sayf("%s did not answer the tool %q", srv.Name, in.Tool)
 	}
@@ -141,7 +145,7 @@ func Draft(ctx context.Context, in DraftInput) (Recipe, []Sample, error) {
 	list, _ := listOf(pick(body, r.Items))
 	var things []thing
 	for _, v := range list {
-		t := thing{id: str(pick(v, r.ID)), actor: str(pick(v, r.Actor)), title: str(pick(v, r.Title)), url: str(pick(v, r.URL)), thread: str(pick(v, r.Thread))}
+		t := thing{id: str(pick(v, r.ID)), actor: field(v, r.Actor), title: field(v, r.Title), url: field(v, r.URL), thread: field(v, r.Thread)}
 		if r.At != "" {
 			t.at = when(pick(v, r.At))
 		}

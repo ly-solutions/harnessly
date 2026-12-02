@@ -2,7 +2,7 @@
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import VideoPlayer, { type IVideoPlayerProps } from '@/next/features/designly/video/video-player';
-import { noOverlays } from '@/next/features/designly/video/test-scene';
+import { noOverlays, noZooms } from '@/next/features/designly/video/test-scene';
 import type { IVideoScene, IVideoState } from '@/next/features/designly/video/types';
 
 const ORIGIN = 'https://slot.test';
@@ -20,6 +20,7 @@ const scene = (n: number, start: number, dur: number): IVideoScene => ({
   transition: { kind: 'fade', ms: 400 },
   moments: [],
   overlays: [],
+  screen: null,
   words: 0,
   notes: 'One. Two.',
   version: `v${n}`,
@@ -43,6 +44,7 @@ const state = (): IVideoState => ({
 
 const props = (over: Partial<IVideoPlayerProps> = {}): IVideoPlayerProps => ({
   overlays: noOverlays,
+  zooms: noZooms,
   machine: 'm1' as IVideoPlayerProps['machine'],
   id: 'proj',
   video: state(),

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/mail"
 	"net/url"
@@ -39,16 +40,24 @@ type Conn struct {
 	// State of the last check or run: "ok" or "error", with Error in words.
 	State string `json:"state"`
 	Error string `json:"error,omitempty"`
-	// Warning is what its source said the person should know while it works (Instance.Warn).
-	Warning   string    `json:"warning,omitempty"`
-	CheckedAt time.Time `json:"checkedAt,omitzero"`
-	CreatedAt time.Time `json:"createdAt"`
+	// Warning is what the person should know while it works: a loss the runner saw (LossWarning), then what its source
+	// said (Instance.Warn, SourceWarning). Each part has its owner, so a source taking back its words never takes back a
+	// loss; a check the person asks for clears both.
+	Warning       string    `json:"warning,omitempty"`
+	LossWarning   string    `json:"lossWarning,omitempty"`
+	SourceWarning string    `json:"sourceWarning,omitempty"`
+	CheckedAt     time.Time `json:"checkedAt,omitzero"`
+	CreatedAt     time.Time `json:"createdAt"`
 	// LastEventAt is when its source last gave an event.
 	LastEventAt time.Time `json:"lastEventAt,omitzero"`
 	// Next is the step the person still has to do (a Stepper's), filled in by Views; never kept.
 	Next *Step `json:"next,omitempty"`
 	// Shown is what the person sees once: only in the answer of Connect and Reissue, never kept.
 	Shown []Shown `json:"shown,omitempty"`
+	// HubID is the hub's connection this one moved to (stage 3): the managed path runs it, the runner here
+	// leaves it alone. Hub is where the hub runs it, for the page; never kept.
+	HubID string   `json:"hubId,omitempty"`
+	Hub   *HubView `json:"hub,omitempty"`
 }
 
 // State values.
@@ -81,6 +90,12 @@ type Service struct {
 	mu      sync.Mutex
 	pending map[string]*pending
 	runner  *runner
+
+	// Hub is this machine's hub for the cutover of connections (nil: none); MCPServer says where a recipe's MCP server
+	// is outside this machine.
+	Hub       HubLink
+	MCPServer func(ctx context.Context, id string) (MCPServerInfo, error)
+	hub       hubState
 }
 
 // ErrUnknown: no such connector or connection.
@@ -170,6 +185,9 @@ func (s *Service) read() ([]Conn, error) {
 }
 
 func (s *Service) write(list []Conn) error {
+	for i := range list {
+		list[i].Hub = nil // the page's view of the hub, never kept
+	}
 	raw, err := json.MarshalIndent(connsFile{Version: 1, Connections: list}, "", "  ")
 	if err != nil {
 		return err
@@ -211,6 +229,10 @@ func (s *Service) Get(id string) (Conn, error) {
 }
 
 func (s *Service) update(id string, change func(*Conn)) (Conn, error) {
+	return s.updateIf(id, func(c *Conn) error { change(c); return nil })
+}
+
+func (s *Service) updateIf(id string, change func(*Conn) error) (Conn, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	list, err := s.read()
@@ -219,7 +241,9 @@ func (s *Service) update(id string, change func(*Conn)) (Conn, error) {
 	}
 	for i := range list {
 		if list[i].ID == id {
-			change(&list[i])
+			if err := change(&list[i]); err != nil {
+				return Conn{}, err
+			}
 			return list[i], s.write(list)
 		}
 	}
@@ -233,8 +257,18 @@ func newID(prefix string) string {
 }
 
 // instance is a connection as its connector sees it. secret reads the safe unless values are given (a check before
-// the connection is kept).
+// the connection is kept). A connection the hub runs here reads and writes the record its managed source commits.
 func (s *Service) instance(c Conn, values map[string]string) Instance {
+	in := s.ownInstance(c, values)
+	if c.HubID != "" && s.runner != nil && s.runner.managed != nil {
+		if load, store, ok := s.runner.managed.memoOf(c.HubID); ok {
+			in.Load, in.Store = load, store
+		}
+	}
+	return in
+}
+
+func (s *Service) ownInstance(c Conn, values map[string]string) Instance {
 	var once sync.Once
 	var kept map[string]string
 	var keptErr error
@@ -301,6 +335,7 @@ func (s *Service) Views(ctx context.Context) ([]Conn, error) {
 	}
 	for i := range list {
 		s.withNext(ctx, &list[i])
+		s.withHub(ctx, &list[i])
 	}
 	return list, nil
 }
@@ -543,9 +578,20 @@ func (s *Service) Connect(ctx context.Context, connector, name string, values ma
 // checked against the service like a new connection's, and kept only when the check passes. Its source starts again
 // with the new values; its cursor and memo stay. Secret fields are not changed here.
 func (s *Service) Reconfigure(ctx context.Context, id string, values map[string]string) (Conn, error) {
+	return s.ReconfigureIfConfig(ctx, id, values, nil)
+}
+
+var ErrConfigChanged = errors.New("the trigger was changed; check the new version and try again")
+
+// ReconfigureIfConfig checks the previous configuration before calling the connector and again when storing the new version.
+// A nil expected configuration preserves the unconditional path used by older clients.
+func (s *Service) ReconfigureIfConfig(ctx context.Context, id string, values, expected map[string]string) (Conn, error) {
 	conn, c, err := s.open(id)
 	if err != nil {
 		return Conn{}, err
+	}
+	if expected != nil && (conn.HubID != "" || !maps.Equal(conn.Config, expected)) {
+		return Conn{}, ErrConfigChanged
 	}
 	sp := c.Spec()
 	merged := map[string]string{}
@@ -579,8 +625,12 @@ func (s *Service) Reconfigure(ctx context.Context, id string, values map[string]
 	if err != nil {
 		return Conn{}, err
 	}
-	out, err := s.update(id, func(x *Conn) {
+	out, err := s.updateIf(id, func(x *Conn) error {
+		if expected != nil && (x.HubID != "" || !maps.Equal(x.Config, expected)) {
+			return ErrConfigChanged
+		}
 		x.Config, x.Account, x.State, x.Error, x.CheckedAt = config, acc.Label, StateOK, "", s.now().UTC()
+		return nil
 	})
 	if err != nil {
 		return Conn{}, err
@@ -632,6 +682,7 @@ func (s *Service) Receive(ctx context.Context, id string, req Incoming) (int, er
 		return 0, ErrUnknown
 	}
 	in := s.instance(conn, nil)
+	in.Warn = s.runner.sourceWarn(id)
 	events, err := rc.Receive(ctx, in, req)
 	if err != nil {
 		return 0, err
@@ -664,7 +715,9 @@ func (s *Service) Check(ctx context.Context, id string) (Conn, error) {
 			x.State, x.Error = StateError, sayOf(cerr)
 			return
 		}
+		// A check the person asked for takes back the warnings of earlier losses: the source says again what still holds.
 		x.State, x.Error, x.Account = StateOK, "", acc.Label
+		x.Warning, x.LossWarning, x.SourceWarning = "", "", ""
 	})
 	if err == nil {
 		s.runner.start(out)
@@ -722,7 +775,9 @@ func (s *Service) Remove(id string) error {
 			cancel()
 		}
 	}
-	_ = s.secrets.Remove(SecretName(id))
+	if s.secrets != nil {
+		_ = s.secrets.Remove(SecretName(id))
+	}
 	_ = os.Remove(s.runner.stateFile(id))
 	_ = os.Remove(s.memoFile(id))
 	_ = os.RemoveAll(s.dataDir(id))

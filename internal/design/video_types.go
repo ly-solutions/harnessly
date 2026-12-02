@@ -25,7 +25,7 @@ const (
 	VideoRendersDir      = ".media/video/renders"
 	VideoChaptersFile    = DeckPublishedDir + "/chapters.json"
 	VideoPublishedFile   = DeckPublishedDir + "/video.json"
-	VideoRuntimeVersion  = 3
+	VideoRuntimeVersion  = 4
 	VideoRendersKept     = 3
 	VideoCacheMaxBytes   = 2 << 30
 	VideoRenderTabs      = 2
@@ -151,13 +151,15 @@ type VideoTransition struct {
 }
 
 // VideoSceneMeta is meta/scenes/<pageId>.json. Dur nil: automatic (VideoAutoDur); Transition nil: the board's own
-// data-transition, else none. Overlays is the scene's layer of titles, callouts and the like (video_overlays.go). V is 2
+// data-transition, else none. Overlays is the scene's layer of titles, callouts and the like (video_overlays.go).
+// Screen is the camera of the scene's recording as data (video_zooms.go); nil: the board's own camera. V is 2
 // since the overlays; a file of V 1 has none and is read as it is, the next write makes it V 2.
 type VideoSceneMeta struct {
 	V          int              `json:"v"`
 	Dur        *int64           `json:"dur"`
 	Transition *VideoTransition `json:"transition"`
 	Overlays   []VideoOverlay   `json:"overlays,omitempty"`
+	Screen     *VideoScreen     `json:"screen,omitempty"`
 }
 
 // VideoSceneMetaV is the current version of a scene's meta file.
@@ -199,6 +201,7 @@ type VideoScene struct {
 	Transition VideoTransition        `json:"transition"`
 	Moments    []VideoMoment          `json:"moments"`
 	Overlays   []VideoOverlay         `json:"overlays"`
+	Screen     *VideoScreen           `json:"screen"`
 	Words      int                    `json:"words"`
 	Notes      string                 `json:"notes"`
 	Version    string                 `json:"version"`

@@ -31,6 +31,8 @@ import { appConfig } from '@/platform/config';
 import { startMachineOf } from '@/next/bindings/start-machine';
 import { QueuedChatScreen } from '@/next/bindings/queued-chat';
 import { queuedChatId, queuedItemOf } from '@/next/commands/queued-chats';
+import { startingChatId, startingKeyOf } from '@/next/commands/starting-chats';
+import { StartingChatScreen } from '@/next/bindings/starting-chat';
 import { readLastChoice } from '@/next/features/composer/start-choice';
 import { useTheme } from '@/platform/theme';
 import { useAgentTerminal } from '@/next/bindings/agent-terminal';
@@ -228,7 +230,8 @@ const NO_ROWS: readonly ISearchRow[] = [];
  *  chat it follows at once. */
 const useLeaving = (value: string | null, ms: number): string | null => {
   const [shown, setShown] = useState(value);
-  const swap = value !== null && shown !== null && value !== shown;
+  // A new chat's starting screen hands over to the chat itself in place: nothing leaves (starting-chats.ts).
+  const swap = value !== null && shown !== null && value !== shown && startingKeyOf(shown) === null;
   if (!swap && shown !== value) setShown(value);
   useEffect(() => {
     if (!swap) return;
@@ -820,6 +823,9 @@ const Shell = ({ owner }: IShellProps) => {
   const currentId = route.kind === ROUTE.chat ? route.id : null;
   // a new chat that waits in the hub for its machine has an address of its own.
   const queuedOpen = currentId === null ? null : queuedItemOf(currentId);
+  // A new chat the machine is still making opens at once on a screen of its own (starting-chats.ts).
+  const startingOpen = currentId === null ? null : startingKeyOf(currentId);
+  const placeholder = queuedOpen !== null || startingOpen !== null;
   // An app, a design, an app's document and a kit take the whole window: the sidebar there keeps its own choice,
   // folded until the person opens it (rail.ts).
   useRailMode(railModeOf(route));
@@ -933,8 +939,14 @@ const Shell = ({ owner }: IShellProps) => {
     id: stageId,
     fromHome: false,
   });
+  // The starting screen of a chat sent from the start page passes the arrival on to the chat it becomes.
   if (arrival.id !== stageId)
-    setArrival({ id: stageId, fromHome: arrival.id === null && screenBefore === ROUTE.home });
+    setArrival({
+      id: stageId,
+      fromHome:
+        (arrival.id === null && screenBefore === ROUTE.home) ||
+        (arrival.id !== null && startingKeyOf(arrival.id) !== null && arrival.fromHome),
+    });
   const record = useConversation(stageId && isConvId(stageId) ? stageId : null);
   const feed = useFeed(stageId && isConvId(stageId) ? stageId : null);
   const chatMachine = record?.machineId ?? feed?.machineId ?? null;
@@ -973,7 +985,7 @@ const Shell = ({ owner }: IShellProps) => {
   const [keptChats, setKeptChats] = useState<readonly IKeptChat[]>([]);
   const keptSeen = keptChats.reduce((most, kept) => Math.max(most, kept.seen), 0);
   const onStage =
-    route.kind === ROUTE.chat && queuedOpen === null && stageId !== null && isConvId(stageId) && chatMachine
+    route.kind === ROUTE.chat && !placeholder && stageId !== null && isConvId(stageId) && chatMachine
       ? { id: stageId, machine: chatMachine }
       : null;
   if (onStage) {
@@ -1010,7 +1022,7 @@ const Shell = ({ owner }: IShellProps) => {
   // (the list the browser kept draws at once, but only the machine's own answer says a chat is not in it)
   const listed = useConvsAnswered(model.active);
   const [missing, setMissing] = useState<string | null>(null);
-  const chatMissing = missing === currentId && !present && queuedOpen === null;
+  const chatMissing = missing === currentId && !present && !placeholder;
   useEffect(() => {
     if (!currentId || present || !listed) return;
     const timer = setTimeout(() => setMissing(currentId), CHAT_WAIT_MS);
@@ -1900,6 +1912,11 @@ const Shell = ({ owner }: IShellProps) => {
                 newChatMachineStore.set(null);
                 goTo({ kind: ROUTE.chat, id });
               }}
+              onStarting={(key) => {
+                newChatProjectStore.set(null);
+                newChatMachineStore.set(null);
+                goTo({ kind: ROUTE.chat, id: startingChatId(key) });
+              }}
             />
           )}
         />
@@ -1919,12 +1936,13 @@ const Shell = ({ owner }: IShellProps) => {
           missing={chatMissing ? { onHome: () => goTo(HOME) } : null}
         >
           {queuedOpen !== null && <QueuedChatScreen itemId={queuedOpen} />}
+          {startingOpen !== null && <StartingChatScreen chatKey={startingOpen} />}
           {keptChats.map((kept) => (
             <Activity key={kept.id} mode={kept.id === onStage?.id ? 'visible' : 'hidden'}>
               <KeptChat conv={kept.id} machine={kept.machine} calls={chatCalls} />
             </Activity>
           ))}
-          {queuedOpen === null && !onStage && !chatMissing && <QuietChat />}
+          {!placeholder && !onStage && !chatMissing && <QuietChat />}
         </ChatStage>
       )}
       {boot.k !== 'failed' && !noV2 && route.kind === ROUTE.chat && term.panel}
@@ -2042,7 +2060,7 @@ const Shell = ({ owner }: IShellProps) => {
       )}
       {boot.k !== 'failed' &&
         !noV2 &&
-        route.kind === ROUTE.site &&
+        (route.kind === ROUTE.site || route.kind === ROUTE.app) &&
         termSlot &&
         createPortal(term.panel, termSlot)}
       <RailFollowsPane />

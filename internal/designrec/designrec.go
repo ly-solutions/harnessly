@@ -61,6 +61,9 @@ type Syncer struct {
 	Author  string
 	// Now is the clock (time.Now when nil).
 	Now func() time.Time
+	// Sends, when set, says whether a project's pictures may go to the store now: one kept on its owner's
+	// machine, or not listed by the hub yet, sends none. They are offered again on the next pass.
+	Sends func(project string) bool
 
 	mu      sync.Mutex
 	sent    map[string]string    // collection/id → sha of the record written
@@ -278,7 +281,7 @@ func (s *Syncer) PushCover(ctx context.Context, id string, data []byte) (bool, e
 	sum := sha256.Sum256(data)
 	hexSum := hex.EncodeToString(sum[:])
 	key := filestore.KindCovers + "/" + id
-	if s.settled(key, hexSum) || s.shut(id) {
+	if s.settled(key, hexSum) || s.shut(id) || s.Sends != nil && !s.Sends(id) {
 		return false, nil
 	}
 	return s.putPicture(ctx, filestore.KindCovers, id, filestore.CoverPath(id), key, hexSum, hexSum, data)
@@ -294,7 +297,7 @@ func (s *Syncer) PushThumb(ctx context.Context, id, boardPath, version string, r
 	}
 	key := filestore.KindThumbs + "/" + path
 	mark := "v:" + version
-	if s.settled(key, mark) || s.shut(id) {
+	if s.settled(key, mark) || s.shut(id) || s.Sends != nil && !s.Sends(id) {
 		return false, nil
 	}
 	data, err := read()

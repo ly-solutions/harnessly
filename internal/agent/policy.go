@@ -50,6 +50,7 @@ type policyFile struct {
 	Setup          *bool    `toml:"setup"`
 	Peers          *bool    `toml:"peers"`
 	DenyRoutes     []string `toml:"deny_routes"`
+	OAuthHosts     []string `toml:"oauth_hosts"`
 }
 
 const maxDenyRoutes = 128
@@ -96,6 +97,17 @@ func ParsePolicy(text, source string) (hubproto.Policy, error) {
 		}
 	}
 	p.DenyRoutes = append([]string{}, f.DenyRoutes...)
+	if len(f.OAuthHosts) > maxDenyRoutes {
+		return hubproto.Policy{}, fmt.Errorf("oauth_hosts has more than %d entries", maxDenyRoutes)
+	}
+	for _, h := range f.OAuthHosts {
+		if h == "" || strings.ContainsAny(h, "/ \t@?#") {
+			return hubproto.Policy{}, fmt.Errorf("oauth_hosts entry %q is not a host or host:port", h)
+		}
+	}
+	if len(f.OAuthHosts) > 0 {
+		p.OAuthHosts = append([]string{}, f.OAuthHosts...)
+	}
 	return p, nil
 }
 

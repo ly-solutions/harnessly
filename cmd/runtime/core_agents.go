@@ -206,7 +206,7 @@ func newCoreAgents(c coreAgentsConfig) *coreAgents {
 			HumanEditorVar:  c.HumanEditorVar,
 			Profiles:        launcher,
 			Apps:            appLauncher,
-			ExtraMCP:        mcpClaudeConfig(mcpEnabled, filepath.Join(c.DataDir, "preview-mcp.json"), filepath.Join(c.DataDir, "mcp")),
+			ExtraMCP:        withNeedsAuthForgotten(mcpClaudeConfig(mcpEnabled, filepath.Join(c.DataDir, "preview-mcp.json"), filepath.Join(c.DataDir, "mcp"))),
 			ClaudeDir:       env("CLAUDE_CONFIG_DIR", filepath.Join(c.Home, ".claude")),
 		},
 		codexLauncher:  filepath.Join(c.DataDir, "codex-launcher.js"),

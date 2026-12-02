@@ -1357,6 +1357,10 @@ func (c *conv) seeing(s seen, now time.Time) {
 // turn waits on the model — no line in the transcript for a minute and more, the spinner maybe unread — and silence
 // alone ends it only past QuietUnmarked. The transcript's end, or the Stop hook, ends it before any silence.
 func (c *conv) quietOver(look typist.Screen, k wire.AgentStateKind, now time.Time) bool {
+	if c.inputTurns && c.rec.Provider == wire.ProviderAntigravity {
+		// While the ACP bridge is connected it reports every turn end directly; do not end on transcript silence.
+		return false
+	}
 	if k != wire.StateWorking || c.rec.Provider == wire.ProviderCodex || c.fd.OpenTurn() == "" || screen.TurnDoneLast(look.Plain) {
 		return true
 	}

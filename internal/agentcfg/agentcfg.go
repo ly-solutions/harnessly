@@ -25,8 +25,9 @@ import (
 type Config struct {
 	// Home is the person's home; it is shortened to ~ in the paths the page sees.
 	Home string
-	// ClaudeDir is $CLAUDE_CONFIG_DIR, else ~/.claude; CodexDir is $CODEX_HOME, else ~/.codex.
-	ClaudeDir, CodexDir string
+	// ClaudeDir is $CLAUDE_CONFIG_DIR, else ~/.claude; CodexDir is $CODEX_HOME, else ~/.codex;
+	// AntigravityDir is ~/.gemini/antigravity-cli.
+	ClaudeDir, CodexDir, AntigravityDir string
 	// ClaudeJSON is the file Claude Code keeps its account and servers in: <ClaudeDir>/.claude.json when
 	// $CLAUDE_CONFIG_DIR is set, else ~/.claude.json.
 	ClaudeJSON string
@@ -55,6 +56,9 @@ func New(cfg Config) *Store {
 	if cfg.ClaudeJSON == "" {
 		cfg.ClaudeJSON = filepath.Join(cfg.Home, ".claude.json")
 	}
+	if cfg.AntigravityDir == "" && cfg.Home != "" {
+		cfg.AntigravityDir = filepath.Join(cfg.Home, ".gemini", "antigravity-cli")
+	}
 	return &Store{cfg: cfg}
 }
 
@@ -64,6 +68,8 @@ func (s *Store) file(p wire.Provider) (string, error) {
 		return filepath.Join(s.cfg.ClaudeDir, "settings.json"), nil
 	case wire.ProviderCodex:
 		return filepath.Join(s.cfg.CodexDir, "config.toml"), nil
+	case wire.ProviderAntigravity:
+		return filepath.Join(s.cfg.AntigravityDir, "settings.json"), nil
 	}
 	return "", fmt.Errorf("agentcfg: no settings of %q", p)
 }
@@ -135,6 +141,8 @@ func (s *Store) AgentSettings(_ context.Context, p wire.Provider) (wire.AgentSet
 		return s.readClaude()
 	case wire.ProviderCodex:
 		return s.readCodex()
+	case wire.ProviderAntigravity:
+		return s.readAntigravity()
 	}
 	return wire.AgentSettings{}, fmt.Errorf("agentcfg: no settings of %q", p)
 }
@@ -151,6 +159,8 @@ func (s *Store) PatchAgentSettings(_ context.Context, p wire.Provider, rev strin
 		return s.patchClaude(rev, patch)
 	case wire.ProviderCodex:
 		return s.patchCodex(rev, patch)
+	case wire.ProviderAntigravity:
+		return s.patchAntigravity(rev, patch)
 	}
 	return wire.AgentSettings{}, fmt.Errorf("agentcfg: no settings of %q", p)
 }

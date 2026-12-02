@@ -18,6 +18,7 @@ import AccessTransfer from '@/next/features/designly/access/access-transfer';
 import {
   askAccess,
   atLeast,
+  isDocRef,
   isUnowned,
   type IGuestLink,
   type IProjectAccess,
@@ -25,6 +26,7 @@ import {
 } from '@/next/features/designly/access/api';
 import { roleLabel } from '@/next/features/designly/access/labels';
 import type { IScopePage } from '@/next/features/designly/access/link-scope';
+import ProjectPlace from '@/next/features/designly/access/project-place';
 import RequestForm from '@/next/features/designly/access/request-form';
 import ShareMenu, { SUB_VIEW, type TSubView } from '@/next/features/designly/access/share-menu';
 import { useAction, type IAction } from '@/next/features/designly/access/use-action';
@@ -351,6 +353,7 @@ const ShareDialog = ({
             )}
           </section>
         )}
+        {!isDocRef(project) && <ProjectPlace project={project} open={open} />}
         <ActionError message={action.error} />
       </div>
       <div className="hx-modal__foot hx-acc-foot">

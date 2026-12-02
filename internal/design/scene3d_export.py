@@ -15,7 +15,37 @@ out_glb, out_meta = os.path.abspath(out_glb), os.path.abspath(out_meta)
 tri_budget, tex_max = int(tri_budget), int(tex_max)
 sc = bpy.context.scene
 objs = list(sc.objects)
+
+import time as _clock
+
+_T0 = _clock.time()
+
+
+def stage(name):
+    # a line the runtime reads while Blender works (HRN-1824): the viewer shows the stage, the cache keeps the timings
+    print("HL_STAGE", name, "%.1f" % (_clock.time() - _T0), flush=True)
+
+
+stage("visibility")
 dg = bpy.context.evaluated_depsgraph_get()
+
+def fcurves_of(ad):
+    """The F-curves of an ID's animation, whichever way this Blender keeps them (Blender 5: slots, layers, strips, channelbags)."""
+    act = ad.action if ad else None
+    if not act:
+        return
+    try:
+        yield from act.fcurves
+        return
+    except AttributeError:
+        pass
+    slot = getattr(ad, "action_slot", None)
+    for layer in act.layers:
+        for strip in layer.strips:
+            cb = strip.channelbag(slot) if slot else None
+            if cb:
+                yield from cb.fcurves
+
 
 # --- what the saved frame does not show (HRN-1716). A scene is saved at one frame, and the glTF is that frame: an object whose
 # hide_render is keyed on later, a curve that grows by its bevel factors, a ring scaled up from zero is empty there, and the viewer
@@ -25,6 +55,61 @@ saved_frame = sc.frame_current
 vis_of = lambda o: not (o.hide_render or o.hide_viewport)
 anim = [o for o in sc.objects if (o.animation_data and (o.animation_data.action or o.animation_data.drivers))
         or (o.type == "CURVE" and o.data.animation_data and o.data.animation_data.action)]
+
+# Visibility and scale read from the F-curves alone (HRN-1824). frame_set is a full evaluation of the scene, seconds on a big one
+# (a rigged driver, a car with a thousand parts), and the pass below wants a hundred of them. When every animated object and its
+# parents are keyed plainly — no driver of these four properties, no NLA, no bone parent, no constraint that scales — the keys say
+# it all, at every frame exactly. None when some object needs the real evaluation.
+_KEEPS_SCALE = {"TRACK_TO", "DAMPED_TRACK", "LOCKED_TRACK", "COPY_LOCATION", "COPY_ROTATION", "LIMIT_LOCATION",
+                "LIMIT_ROTATION", "LIMIT_DISTANCE", "CLAMP_TO", "FLOOR"}
+_SCALE_PATHS = ("hide_render", "hide_viewport", "scale", "delta_scale")
+
+
+def _fast_reader(objs_):
+    curves = {}
+
+    def plain(o):
+        ad = o.animation_data
+        # a driver of the rotation (wheels) or of a bone (a head that turns) moves nothing these two read
+        if ad and (len(ad.nla_tracks) or any(d.data_path in _SCALE_PATHS for d in ad.drivers)):
+            return None
+        for c in o.constraints:
+            if c.mute or (c.type == "FOLLOW_PATH" and not c.use_curve_radius) or c.type in _KEEPS_SCALE:
+                continue
+            return None
+        if o.parent and o.parent_type != "OBJECT":
+            return None
+        return {(fc.data_path, fc.array_index): fc for fc in fcurves_of(ad) if fc.data_path in _SCALE_PATHS and not fc.mute}
+
+    for o in objs_:
+        p = o
+        while p:
+            if p.name not in curves:
+                curves[p.name] = plain(p)
+            if curves[p.name] is None:
+                return None
+            p = p.parent
+
+    def val(o, path, i, f, static):
+        fc = curves[o.name].get((path, i))
+        return fc.evaluate(f) if fc else static
+
+    def size(o, f):
+        s = 1.0
+        while o:
+            s *= max(abs(val(o, "scale", i, f, o.scale[i]) * val(o, "delta_scale", i, f, o.delta_scale[i])) for i in range(3))
+            if o.parent:
+                s *= max(o.matrix_parent_inverse.to_scale())
+            o = o.parent
+        return s
+
+    def state(f):
+        vis = {o.name: not (val(o, "hide_render", 0, f, float(o.hide_render)) > 0.5
+                            or val(o, "hide_viewport", 0, f, float(o.hide_viewport)) > 0.5) for o in objs_}
+        return vis, {o.name: size(o, f) > 1e-4 for o in objs_}
+
+    return state
+
 vis_track = {}  # name -> [[frame, 1|0], ...] from the first sampled frame, one entry where it changes
 reveal = []  # objects shown in full for the export
 empty_at_save = []  # what the saved frame shows as nothing: hidden, or scaled to zero, and not later
@@ -36,11 +121,20 @@ if anim:
     _fs = set(range(sc.frame_start, sc.frame_end + 1, _step)) | {sc.frame_end, saved_frame}
     _fs |= {m.frame for m in sc.timeline_markers if sc.frame_start <= m.frame <= sc.frame_end}
     _cache = {}
+    _fast = _fast_reader(anim)
+    if _fast and (sc.frame_end - sc.frame_start + 1) * len(anim) > 2_000_000:
+        _fast = None
+    if _fast:
+        _fs = set(range(sc.frame_start, sc.frame_end + 1)) | {saved_frame}  # every frame: no halving needed
+    print("HL_VIS", "keys" if _fast else "evaluate", len(anim), flush=True)
 
     def _state(f):
         if f not in _cache:
-            sc.frame_set(f)
-            _cache[f] = ({o.name: vis_of(o) for o in anim}, {o.name: max(o.matrix_world.to_scale()) > 1e-4 for o in anim})
+            if _fast:
+                _cache[f] = _fast(f)
+            else:
+                sc.frame_set(f)
+                _cache[f] = ({o.name: vis_of(o) for o in anim}, {o.name: max(o.matrix_world.to_scale()) > 1e-4 for o in anim})
         return _cache[f]
 
     for f in sorted(_fs):
@@ -83,25 +177,8 @@ if anim:
             flat = not _cache[saved_frame][1][o.name] and any(_cache[f][1][o.name] for f in _done)
             if (o.name in vis_track and hid) or flat:
                 empty_at_save.append(o.name)
-    sc.frame_set(saved_frame)
-
-
-def fcurves_of(ad):
-    """The F-curves of an ID's animation, whichever way this Blender keeps them (Blender 5: slots, layers, strips, channelbags)."""
-    act = ad.action if ad else None
-    if not act:
-        return
-    try:
-        yield from act.fcurves
-        return
-    except AttributeError:
-        pass
-    slot = getattr(ad, "action_slot", None)
-    for layer in act.layers:
-        for strip in layer.strips:
-            cb = strip.channelbag(slot) if slot else None
-            if cb:
-                yield from cb.fcurves
+    if not _fast:
+        sc.frame_set(saved_frame)
 
 
 def show_in_full():
@@ -148,6 +225,7 @@ def tris_of(o):
 tris = {o.name: tris_of(o) for o in objs}
 total = sum(tris.values())
 
+stage("decimate")
 # --- decimate to the budget. A scene of scattered plants and rocks is tens of millions of triangles of which the browser can show
 # a few hundred thousand: what lies near a camera keeps its detail, what lies far gets little. Objects that share a mesh share
 # the decimated copy, so the file does not carry it once for each of them.
@@ -213,6 +291,7 @@ if total > tri_budget:
     out_total = sum(poly_tris(o.data) for o in meshes_all)
     dg = bpy.context.evaluated_depsgraph_get()
 
+stage("textures")
 # --- textures: shrink the big ones to a small JPEG (or PNG where there is an alpha: leaves), count the lost ones. The exporter reads
 # the file an image points at, not the pixels in memory, so a shrunk image is written to a file of its own and pointed at it.
 import tempfile
@@ -260,6 +339,7 @@ for mat in bpy.data.materials:
             if n.type == "TEX_IMAGE" and n.image and n.image.name in gone:
                 n.image = None
 
+stage("faults")
 # --- the scene's faults
 unapplied = [o.name for o in objs if o.type == "MESH" and any(abs(s - 1.0) > 1e-3 for s in o.scale)
              and not o.parent]
@@ -290,6 +370,7 @@ def fov_of(c):
     return math.degrees(2 * math.atan(math.tan(h / 2) / aspect))
 
 
+stage("cameras")
 # the cameras' paths: world position, a point 5 m ahead and the field of view, so the viewer shows a scene camera as the
 # render has it (markers, parents, constraints and drivers included). A frame costs a full evaluation of the scene, so a
 # camera nothing moves is one sample, and the others are sampled at ~20 frames and at the markers, within a time limit.
@@ -417,6 +498,7 @@ meta = {
 with open(out_meta, "w") as f:
     json.dump(meta, f)
 
+stage("gltf")
 # --- the glTF: only the options this Blender knows are passed
 want = dict(
     filepath=out_glb, export_format="GLB", export_apply=True, export_cameras=True, export_lights=False,
@@ -433,3 +515,4 @@ except Exception as e:  # a texture the exporter cannot take must not cost the w
     args["export_materials"] = "NONE"
     res = bpy.ops.export_scene.gltf(**args)
 print("HL_EXPORT", res)
+stage("done")

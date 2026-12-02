@@ -703,29 +703,3 @@ func (s *Service) MatchLink(raw, id string) (selected *LinkMatch, candidates []L
 	}
 	return nil, candidates, nil
 }
-
-// Resolve finds which connection a link belongs to and what it points at. ok is false for a link on no connection.
-func (s *Service) Resolve(raw string) (Conn, LinkTarget, bool) {
-	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || u.Host == "" {
-		return Conn{}, LinkTarget{}, false
-	}
-	list, err := s.List()
-	if err != nil {
-		return Conn{}, LinkTarget{}, false
-	}
-	for _, c := range list {
-		base, err := url.Parse(c.BaseURL)
-		if err != nil || !strings.EqualFold(base.Host, u.Host) {
-			continue
-		}
-		p := ProviderOf(c.Kind)
-		if p == nil {
-			continue
-		}
-		if t, ok := p.Link(c, u); ok {
-			return c, t, true
-		}
-	}
-	return Conn{}, LinkTarget{}, false
-}

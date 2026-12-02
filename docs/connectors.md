@@ -108,6 +108,15 @@ is not secret, tools without `Read`, events without a source), so the first test
   nothing, keep a cursor (RSS: the first poll keeps the known ids).
 - **`Event.ID` is the thing's own stable id** (Message-ID, guid, UID with UIDVALIDITY, path+mtime). The runtime makes the
   fingerprint `<connector>:<connection>:<id>` and delivers each once.
+- **Nothing is lost in silence.** Either read everything (every page, every new UID, the cursor never ahead
+  of what was emitted) or tell the person: `connectors.WarnOf(in, kind, msg, data)` keeps the warning on the connection
+  (shown while it is «ok») and writes the developer trace; `connectors.Unwarn(in, kind)` takes back that kind once the
+  condition is over. A loss the runner itself sees is its own part of the warning (`lossWarning`), which a source's
+  `Warn("")` never takes back: a damaged state file (set aside as `state/<id>.json.corrupt-<time>`, the source starts
+  afresh), events dropped from a full outbox or after 72 h, events a destination refused for good (`ErrRefused`: they
+  leave the outbox at once instead of holding the ones after them). A check the person asks for clears the warnings.
+  An «error» goes back to «ok» when the source works again (`Instance.Alive`, a poll that answered, or two minutes
+  of a watcher running), not only with the next event.
 
 ## The envelope
 
@@ -216,6 +225,11 @@ their reviews, issues and comments, check suites, workflow runs, push, releases)
 it looks for the webhook there and puts it back if it is gone; removing the connection takes it off. A refused token is
 said on the page (the source's error), never the token. Without a token the address is given by hand, as before.
 
+**A webhook the hub keeps** (a managed connection, HRN-1822 stage 4, [hub/sources.md](hub/sources.md) «Вебхуки»): its
+address is `…/automations/hook/t/<source>/<token>`, the hub checks the signature by the secret in the owner's safe, keeps
+the body sealed until the holder consumes it (202 after the write, 72 h at most), and the machine's old address stays an
+alias. What follows is the machine's own webhook, unchanged.
+
 **The address and where the body is.** `https://<hub>/api/platform/automations/hook/m/<machine>/<connection>` (with
 `/<secret>` when the secret is in the address): the hub's automation hook, next to `/hook`, not a second receiver of
 its own. The hub keeps nothing of the request and does not know the secret: it checks the shape of the address,
@@ -245,6 +259,19 @@ name) stays on the machine: the hub drops it. A rule: `{"trigger": {"source": "w
 **Reads.** `harnessly connector read <connection> events [limit=20]` — the latest requests: when, kind, title, link
 and id; `… event id=<id>` — one whole, the body as the service sent it. Both come as untrusted data. No actions.
 
+## Events from your own code: `POST /events`
+
+The incoming webhook is for services with webhooks of their own (GitHub, GitLab, Grafana). Your own code — a script,
+a queue consumer, a service inside a closed network — needs no connector and no machine: it sends an event straight to
+the hub, `POST <platform api>/events` with a token of the scope `events:emit` that the person issues on `/events` →
+«Триггеры» → «Свой триггер по API». The event is the token's person's, its source `api:<name>`, it carries facts (short
+strings) and no text; the same `id` twice is one event; a request may carry an array of up to 500 events, and the
+rate is a bucket per token shared by the hub's replicas (`HUB_EVENTS_EMIT_RATE`, a token's own within `HUB_EVENTS_EMIT_MAX`). The kind is a trigger of the catalog from its first event, an
+optional JSON schema checks its facts, and the hub's automation rules take it by source and facts
+(`{"source": "api:ci", "filter": {"type": "deploy.finished", "facts": {"env": "prod"}}}`). It works the same on a
+hub of one's own, without any outside service. The machine's default rules (below) do not see these events: no
+machine is in their path. The whole contract: [hub/event-bus.md](hub/event-bus.md), «Свой триггер по API».
+
 ## MCP recipe (`internal/connectors/mcprecipe`)
 
 A service connected through MCP that gives no events — only tools — becomes a source by a **recipe**: which
@@ -264,6 +291,10 @@ the loop.
   first one — what the events will look like. The usual way now is the trigger form below, or trigger_add.
 - **Only reads.** A tool the server marks destructive never runs; one it does not mark read-only is refused unless
   the person allows it in the form.
+- **Account.** A recipe with an exact local account or an existing hub binding keeps the same authorization for the
+  tool check and all pages of one poll. If the poll detects an access change, it returns no events and does not advance
+  its cursor or memo. A managed MCP frame also carries the sign-in revision under which it was read: if the hub
+  rejects it after a sign-in change, the holder resumes from the hub's committed cursor. It does not try another account.
 - **The answer** is the tool's `structuredContent`, else its first text content read as JSON; paths are dotted
   (`data.items`, `items.0.id`); a time is RFC 3339 or Unix seconds or milliseconds. `{{cursor}}` in a string argument
   is the greatest value of the field `cursor` seen so far; an argument that is `"{{cursor}}"` alone is left out on the
@@ -290,7 +321,16 @@ checkpoint or item list fails the poll without advancing the cursor. Use `pageCu
 - **`facts`** (up to 8 paths): put into every event's facts, values clipped at 120 characters, for rules to filter by.
 - **`next`** `{path, arg}`: the next page's cursor in the answer and the argument (or query parameter) it goes in; at
   most 5 pages a poll. More pages than that: a warning in the trace and on the connection (`warning`, shown in the
-  list), and the rest is read at the next poll — nothing is lost silently. The warning goes away when a poll reads all.
+  list), and the next poll goes on from the page it stopped at (`resume` in the memo); the cursor moves only when the
+  walk reached the end, so the older pages of a newest-first answer are never skipped. The warning goes away when a
+  poll reads all.
+- **The memo counts once its events are kept**: a poll that gave events keeps what it learned as `pend` with a version
+  it answers as the cursor; the next poll applies it only when it starts from that cursor (the runner, or the hub's
+  frame on the managed path, kept the batch), else the events are told again. `seen` keeps the ids the latest answer
+  still names; a damaged record is an error of the connection, never a silent relearn.
+- **The answer**: `structuredContent` when there is one, else every text block that is JSON, merged (lists joined,
+  objects merged key by key, the last block's other values winning); prose blocks are skipped, one JSON split across
+  blocks is joined. No JSON at all: an error, or the whole text for a script.
 - **Times** in the cursor compare as times (RFC 3339 of any precision and zone, `2006-01-02 15:04:05`, a date), not as
   text; numbers as numbers.
 - **An API source**: `path` (and `query`) instead of `tool` — the recipe's connection is an API (transport `api`), the
@@ -334,6 +374,36 @@ checkpoint or item list fails the poll without advancing the cursor. Use `pageCu
   channel»; its draft is `{"tool": "get_channel_posts", "args": {"channel_id": "<channel>", "since":
   "{{cursor:number}}"}, "items": "posts", "id": "id", "at": "create_at", "actor": "user_id", "title": "message",
   "thread": "root_id", "cursor": "create_at"}`.
+
+### Ready triggers of the catalog
+
+A catalog entry carries **presets** (`internal/mcpconn/presets_data.go`): a recipe v2 written and checked once for the
+service, or a pointer to the incoming webhook where the service sends events itself. Once the service is connected,
+its page shows them under «Готовые триггеры»: a button and a short form (a project, a channel, a search), nothing to
+map. An agent asked «tell me when…» turns one on with `trigger_add preset <id> params {…}` (the same dry run and card
+as a written recipe); `trigger_add candidates` and `connections` list them first. With unified connections, turning on a
+polling preset from Settings uses the selected account's same sign-in for both checks. If it changes during the check,
+nothing is saved; turn the preset on again after checking the new sign-in.
+
+- **Which.** YouTrack (assigned to me, mentions, a project's changes), Jira and Linear (assigned, changes), GitHub
+  (notifications with their reason, reviews requested, assigned; a repository webhook), GitLab (MR, pipelines,
+  comments by a project webhook), Gmail (new, important), Google Calendar (new, moved, cancelled meetings), Slack (a
+  channel, mentions), Mattermost (channels, mentions, one channel or direct chat), Notion (edited pages), Twenty (deals
+  by stage, tasks, new people; a webhook), ЮKassa (payments and their status, refunds; HTTP notifications), Т-Бизнес
+  (account operations), Hacker News and OpenAlex (new on a topic).
+- **Behind another address.** A server not from the catalog gets the presets of the entry whose signature tools it has
+  all: a plugin's YouTrack MCP (`search_issues`, …) or Twenty MCP (`execute_tool`, `learn_tools`, …).
+- **Params.** `{{param:NAME}}` in the recipe's strings; a string that is only an empty optional param is dropped. A
+  secret field (a webhook's registration token) is typed on the page only, never passed by an agent.
+- **Recipe additions.** `items` may name places to try, `"issues|data.issues"` (`""` — the answer itself, tried last);
+  `{{cursor|24h}}` is the cursor, or before the first one the time that long ago (a service that requires a «since»);
+  a recipe with a script gets a text answer that is not JSON as a string (Slack's CSV).
+- **Gateways.** A gateway whose list wants a category (`get_tool_catalog`) is asked for `DATABASE_CRUD`; one with a
+  learn tool (`learn_tools`) gives the schemas of the listed reads in one call, and the recipe's guard asks it for the
+  one tool instead of the whole list. Service tools (skills, metadata, versions, help), counts and look-ups of one
+  thing are no candidates.
+- **Checked.** Every recipe runs on a fixture of its service's answer (`mcprecipe/presets_test.go`); the YouTrack and
+  Twenty ones were run live (dry run, reads only).
 
 ## Folder (`internal/connectors/folder`)
 
@@ -603,7 +673,11 @@ Bot API only (nothing reads the person's chats through their account). The Bot A
   notifications or asks (the same Telegram id) is refused on connect.
 - **Source**: a long poll of `getUpdates` (a Watcher, no webhook to the outside; the cursor is the offset). Each
   update's effects (the binding, a press, a message into a chat) are done once: the record keeps the last handled
-  update, so a crash re-reads only events, which the runtime drops as delivered.
+  update, so a crash re-reads only events, which the runtime drops as delivered. An update whose record cannot be
+  read is not passed by: it is read again after a pause. A refused poll is said on the connection, not hidden under
+  «ok»: 409 «another client polls this bot's token, or a webhook is set», 429 «Telegram asks to wait N s»
+  (the poll waits Telegram's `retry_after`), a network that fails three polls in a row; the wait grows from 3 s to a
+  minute, and the mark goes with the first poll that passes. A webhook set on the bot stops the source with an error.
 - **Events**, all `chat.message` without text, `thread` = `tg:<chat id>`, `ref` = `message id=<chat>:<message>`:
   the person's message to the bot (`mine`, facts `chat=private`, `forwarded`, `reply`), a press of a button under a
   push (facts `button`, `notice`), a message in a group the person added the bot to that mentions or answers it
@@ -642,13 +716,34 @@ person; this is their account itself.
 - **Source**: gotd's updates manager over the account's updates; its state is kept, so a restart catches up with
   `getDifference`. The source waits without an error until the sign-in. Events, `chat.message` without text,
   `thread` = `tg:<marked chat id>`, `ref` = `message chat=<id> id=<message>`, facts `chat=private|group`, `mentioned`,
-  `reply`, `forwarded`, `media`, `bot`: by «Events of new messages», private chats and mentions in groups (the
-  default), every chat but channels, or none. Channel posts and the person's own Saved Messages are never events.
-  Inbox kind `telegram`.
+  `reply`, `forwarded`, `media`, `bot`, `archived`, `topic` (a forum's topic; `thread` is then `tg:<id>:<topic>`), and
+  the link to the message (`t.me/<username>/<n>`, or `t.me/c/<id>/<n>` of a private supergroup, for its members): by
+  «Events of new messages», private chats and mentions in groups (the default), every chat but channels, or none.
+  Archived chats give events as the others: the archive is a folder of the list, not a mute. A photo or a
+  file without a caption is an event too. The person's own messages in private chats come with `mine`. Channel posts
+  and the person's own Saved Messages are never events. Edits and deletions are not events: an edit would announce
+  the same message twice and a deletion carries nothing to read; `messages` shows `(edited …)`. Inbox kind `telegram`.
 - **Reads**: `chats [limit=] [unread=true]`, `messages chat= [limit=] [before=]`, `message chat= id=`,
-  `search q= [chat=] [limit=]`, `me`. A chat is `@username`, a `t.me` link, `+phone`, `me` (Saved Messages), the
-  marked id from `chats` (users as they are, groups `-id`, supergroups and channels `-100…`) or a known chat's exact
-  title. Reading leaves messages unread. What is read comes as `<untrusted-data>`.
+  `search q= [chat=] [limit=] [before=|next=]`, `me`. A chat is `@username`, a `t.me` link, `+phone`, `me` (Saved
+  Messages), the marked id from `chats` (users as they are, groups `-id`, supergroups and channels `-100…`) or a
+  chat's exact title. Reading leaves messages unread. What is read comes as `<untrusted-data>`.
+  - `chats` reads `messages.getDialogs` of both folders, the main list and the archive (`folder_id=1`), page after
+    page by `offset_date`/`offset_id`/`offset_peer`, merges them the latest first and marks `archived`, `pinned`,
+    `muted`; `limit` up to 1000 (30 by default). Telegram's custom folders (dialog filters) are not shown: every chat
+    of them is in one of the two lists anyway. Secret chats are not read: they live on the devices that made them,
+    not on Telegram's servers.
+  - A message is one line with its whole text (every line of it, indented), a caption being the text: who wrote it,
+    `(topic N)` in a forum, `(reply to N [in chat])`, `(forwarded from …)`, `(edited …)`, the attachment (kind, file
+    name, size), and `links:` of the entities the text does not show (a word linked to an address, a person mentioned
+    without a username). Service messages (joins, pins, renames, a group moved to a supergroup) come as `[service]`.
+  - `search`: in one chat it pages with `before=`, in all chats with `next=` as the answer names it.
+  - The book of peers learns every chat and person of every answer: the dialogs, a search's results, a resolved
+    `@username`. A chat id it does not know reads all the dialogs (the archive too) once; a title it does not know
+    also asks Telegram's search of chats. When Telegram refuses an address (`CHANNEL_INVALID`, `CHAT_ID_INVALID`: an
+    old access hash, a group moved to a supergroup), the dialogs are read again and the read is tried once more.
+  - A `FLOOD_WAIT` of up to 30 seconds is sat out and the read tried once more; a longer one comes back as words.
+    The connector itself never pauses between requests: a read through the running source takes well under a
+    second; without a running source each read makes its own short connection from a copy of the session.
 - **Actions**: `send chat= text= [reply=]` writes as the person after their yes on the card (and the bot's «Send /
   Don't send» when a bot is bound): what the agent reads in chats is other people's words, and a message cannot be
   taken back. `note text=` is Direct: the person's own Saved Messages, at once, at most 20 an hour.

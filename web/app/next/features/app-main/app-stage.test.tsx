@@ -7,6 +7,7 @@ import AppStage, {
   type IAppStageProps,
 } from '@/next/features/app-main/app-stage';
 import type { ISiteStage } from '@/next/features/designly/site-view';
+import { ChatTerminalSlotContext } from '@/next/features/terminal/chat-terminal';
 
 beforeEach(() => {
   window.matchMedia = ((query: string) => ({
@@ -76,6 +77,21 @@ describe('an app in Sinopia’s stage', () => {
     expect(screen.getByTestId('frame')).toBeTruthy();
     expect(screen.getByTestId('island')).toBeTruthy();
     expect((section as HTMLElement | null)?.style.getPropertyValue('--site-chat')).toBe('372px');
+  });
+
+  it('gives the agent’s terminal of its chat a slot, as a design does; none outside the shell', () => {
+    const slot = vi.fn();
+    const { container, unmount } = render(
+      <ChatTerminalSlotContext.Provider value={slot}>
+        <AppStage {...props()} />
+      </ChatTerminalSlotContext.Provider>,
+    );
+    const place = container.querySelector('section.hx-site > .hx-site__term');
+    expect(place).toBeTruthy();
+    expect(slot).toHaveBeenCalledWith(place);
+    unmount();
+    const bare = render(<AppStage {...props()} />);
+    expect(bare.container.querySelector('.hx-site__term')).toBeNull();
   });
 
   it('names what is open with its place, never the app, and goes back from it', () => {

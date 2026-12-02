@@ -34,6 +34,9 @@ import {
   type IClock,
 } from '@/next/features/designly/video/video-clock';
 import VideoOverlayLayer from '@/next/features/designly/video/video-overlays';
+import VideoZoomArea from '@/next/features/designly/video/video-zoom-area';
+import type { IVideoZoomEditor } from '@/next/features/designly/video/use-video-zooms';
+import { newZoomSpan, screenWire } from '@/next/features/designly/video/zooms-model';
 import VideoOverlayInspector from '@/next/features/designly/video/video-overlay-inspector';
 import { newCaptionPatch, overlayWire } from '@/next/features/designly/video/overlays-model';
 import type { IVideoOverlayEditor } from '@/next/features/designly/video/use-video-overlays';
@@ -82,6 +85,8 @@ export interface IVideoPlayerProps {
   onPlaying?: (playing: boolean) => void;
   /** The overlay layer's editing. */
   overlays: IVideoOverlayEditor;
+  /** The zoom track of a scene's recording. */
+  zooms: IVideoZoomEditor;
   /** A board's error card sends its error to the design's chat; absent: it only copies. */
   onBoardError?: (words: string) => void;
 }
@@ -113,6 +118,7 @@ const VideoPlayer = ({
   command = null,
   onPlaying,
   overlays,
+  zooms,
   onBoardError,
 }: IVideoPlayerProps) => {
   const total = video.durMs;
@@ -218,6 +224,8 @@ const VideoPlayer = ({
   const syncNow = useEffectEvent(sync);
 
   // The scene's words for its frame: the transition and the overlay layer (the one being typed is left out: the field is it).
+  // A zoom is selected and the player paused: its area is placed on the frame, and the runtime shows the whole page.
+  const zoomPlacing = live && !playing && zooms.selected !== null;
   const sceneMessage = (scene: number) => ({
     type: 'tk:video-scene' as const,
     transition: scenes[scene].transition,
@@ -225,6 +233,11 @@ const VideoPlayer = ({
       .overlaysOf(scenes[scene])
       .filter((o) => o.id !== overlays.editing)
       .map(overlayWire),
+    // the zoom whose area is being placed is left out: the person sees the whole page and the area on it
+    screen:
+      scenes[scene].screen === null
+        ? null
+        : screenWire(zooms.zoomsOf(scenes[scene]).filter((z) => !(zoomPlacing && z.id === zooms.selected))),
   });
   const sendScene = useEffectEvent((slot: TVideoSlotIndex) => {
     const scene = sceneOf(slot);
@@ -233,7 +246,9 @@ const VideoPlayer = ({
   });
   const overlayKey = (slot: TVideoSlotIndex): string => {
     const scene = sceneOf(slot);
-    return scene === null ? '' : JSON.stringify(sceneMessage(scene).overlays);
+    if (scene === null) return '';
+    const m = sceneMessage(scene);
+    return JSON.stringify([m.overlays, m.screen]);
   };
   const key0 = overlayKey(0);
   const key1 = overlayKey(1);
@@ -271,6 +286,16 @@ const VideoPlayer = ({
       }
       case 'error':
         if (slot === currentSlot) setFailure(message.msg);
+        return;
+      case 'screen': {
+        const scene = sceneOf(slot);
+        if (scene !== null)
+          zooms.setInfo(scenes[scene].id, {
+            viewport: message.viewport,
+            box: message.box,
+            auto: message.auto,
+          });
+      }
     }
   });
 
@@ -551,6 +576,25 @@ const VideoPlayer = ({
     overlays.setEditing(id);
   };
   const editing = live && overlays.on && !playing && current !== undefined;
+  const zoomInfo = live && current !== undefined ? zooms.infoOf(current.id) : undefined;
+  const selectedZoom =
+    current !== undefined && zooms.selected !== null
+      ? (zooms.zoomsOf(current).find((z) => z.id === zooms.selected) ?? null)
+      : null;
+  const addZoom = async () => {
+    if (current === undefined || at === null) return;
+    pauseNow();
+    const room = newZoomSpan(zooms.zoomsOf(current), at.local, current.dur);
+    if (room === null) return;
+    const id = await zooms.add(current.id, room);
+    if (id !== null) zooms.select(id);
+  };
+  const stepZoom = (by: number) => {
+    if (current === undefined || selectedZoom === null) return;
+    const zoom = Math.round(Math.min(4, Math.max(1.05, selectedZoom.zoom + by)) * 100) / 100;
+    zooms.preview({ ...selectedZoom, zoom });
+    void zooms.save(current.id, selectedZoom.id, { zoom });
+  };
   const selectedOverlay =
     editing && overlays.selected !== null
       ? (overlays.overlaysOf(current).find((o) => o.id === overlays.selected) ?? null)
@@ -582,6 +626,9 @@ const VideoPlayer = ({
             )}
             {editing && at !== null ? (
               <VideoOverlayLayer editor={overlays} scene={current} local={at.local} format={format} />
+            ) : null}
+            {zoomPlacing && current !== undefined && selectedZoom !== null && zoomInfo !== undefined ? (
+              <VideoZoomArea editor={zooms} page={current.id} zoom={selectedZoom} info={zoomInfo} />
             ) : null}
             <div className="hx-video__hit" data-playing={playing ? '1' : '0'} onClick={onSlideClick} />
           </VideoStage>
@@ -672,6 +719,78 @@ const VideoPlayer = ({
             <span className="hx-video__fail" role="status">
               {overlays.error}
             </span>
+          )}
+          {zooms.error !== null && (
+            <span className="hx-video__fail" role="status">
+              {zooms.error}
+            </span>
+          )}
+          {current !== undefined && selectedZoom !== null && (
+            <span className="hx-video__zoom" role="group" aria-label={t('next.video.zoom.zoom')}>
+              <button
+                type="button"
+                className="hx-video__btn"
+                data-text="1"
+                aria-label={t('next.video.zoom.farther')}
+                onClick={() => stepZoom(-0.1)}
+              >
+                −
+              </button>
+              <span className="hx-video__time">{selectedZoom.zoom.toFixed(2)}×</span>
+              <button
+                type="button"
+                className="hx-video__btn"
+                data-text="1"
+                aria-label={t('next.video.zoom.closer')}
+                onClick={() => stepZoom(0.1)}
+              >
+                +
+              </button>
+              <button
+                type="button"
+                className="hx-video__btn"
+                aria-label={t('next.video.zoom.remove')}
+                title={t('next.video.zoom.remove')}
+                onClick={() => void zooms.remove(current.id, selectedZoom.id)}
+              >
+                <Icon name="trash-2" />
+              </button>
+              <button
+                type="button"
+                className="hx-video__btn"
+                aria-label={t('next.video.zoom.done')}
+                title={t('next.video.zoom.done')}
+                onClick={() => zooms.select(null)}
+              >
+                <Icon name="check" />
+              </button>
+            </span>
+          )}
+          {zoomInfo !== undefined &&
+            current !== undefined &&
+            current.screen !== null &&
+            selectedZoom === null && (
+              <button
+                type="button"
+                className="hx-video__btn"
+                data-text="1"
+                title={t('next.video.zoom.resetHint')}
+                onClick={() => void zooms.reset(current.id)}
+              >
+                {t('next.video.zoom.reset')}
+              </button>
+            )}
+          {zoomInfo !== undefined && (
+            <button
+              type="button"
+              className="hx-video__btn"
+              data-text="1"
+              disabled={playing}
+              title={t('next.video.zoom.addHint')}
+              onClick={() => void addZoom()}
+            >
+              {t('next.video.zoom.add')}
+            </button>
           )}
           {live && overlays.on && (
             <button

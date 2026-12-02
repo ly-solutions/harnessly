@@ -137,13 +137,20 @@ func (t *deckTab) videoOpen(artifact string, sc VideoScene, f VideoFormat, draft
 	return nil
 }
 
-// videoSceneConfig is the scene's settings for the runtime: its transition as the video has it and its overlays.
+// videoSceneConfig is the scene's settings for the runtime: its transition as the video has it, its overlays and the
+// camera of its recording (null: the board's own).
 func videoSceneConfig(sc VideoScene) string {
 	over, err := json.Marshal(sc.Overlays)
 	if err != nil || len(sc.Overlays) == 0 {
 		over = []byte("[]")
 	}
-	return `{transition: {kind: ` + jsString(string(sc.Transition.Kind)) + `, ms: ` + strconv.Itoa(sc.Transition.Ms) + `}, overlays: ` + string(over) + `}`
+	screen := []byte("null")
+	if sc.Screen != nil {
+		if raw, err := json.Marshal(sc.Screen); err == nil {
+			screen = raw
+		}
+	}
+	return `{transition: {kind: ` + jsString(string(sc.Transition.Kind)) + `, ms: ` + strconv.Itoa(sc.Transition.Ms) + `}, overlays: ` + string(over) + `, screen: ` + string(screen) + `}`
 }
 
 // evalWithin is eval bounded by wait.

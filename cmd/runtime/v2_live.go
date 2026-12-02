@@ -233,9 +233,14 @@ func newV2Live(d deps, c *core) *v2Live {
 		AppsLive:    liveAppsOf.changeIsLive,
 		AlwaysApps:  alwaysApps(apps.Open(d.DataDir)),
 		Rewinder:    v2Rewinder{c},
-		Window:      v2Window(&history.Stats{Dir: filepath.Join(d.DataDir, "session-stats")}),
-		Cost:        v2Cost(&history.Stats{Dir: filepath.Join(d.DataDir, "session-stats")}),
-		Compact:     v2Compact(agentFiles(d.Home), filepath.Join(env("CODEX_HOME", filepath.Join(d.Home, ".codex")), "config.toml")),
+		Window: v2Window(&history.Stats{Dir: filepath.Join(d.DataDir, "session-stats")}, func(sid string) (int64, int64) {
+			if c.agents != nil && c.agents.agyInput != nil {
+				return c.agents.agyInput.Window(sid)
+			}
+			return 0, 0
+		}),
+		Cost:    v2Cost(&history.Stats{Dir: filepath.Join(d.DataDir, "session-stats")}),
+		Compact: v2Compact(agentFiles(d.Home), filepath.Join(env("CODEX_HOME", filepath.Join(d.Home, ".codex")), "config.toml")),
 		AutoContinue: func() (bool, bool) {
 			s := runtimeSettings.RuntimeSettings()
 			return s.LimitContinue != wire.Off, s.RestartContinue != wire.Off

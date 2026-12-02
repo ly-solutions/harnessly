@@ -122,3 +122,112 @@ export const domains = (list: readonly BusEvent[]): [string, number][] => {
 
 /** How far a subscription is behind the journal. */
 export const lag = (s: BusSubscription, head: number): number => Math.max(0, head - s.cursor);
+
+/** A kind of event a person's own system sends by API (POST /events), declared ahead. */
+export interface BusEventType {
+  source: string;
+  type: string;
+  schema?: Record<string, unknown>;
+  created: string;
+  updated: string;
+}
+
+/** A rate of events: so many a second, so many at once. */
+export interface EmitLimit {
+  rate: number;
+  burst: number;
+}
+
+/** The installation's default rate of a token, the most events a request, and the ceiling for a hub admin only. */
+export interface EmitLimits {
+  default: EmitLimit;
+  batch: number;
+  max?: EmitLimit;
+}
+
+/** The token that only emits events, as the hub gives it once, with the rate it got. */
+export interface EmitToken {
+  token: string;
+  id: string;
+  name: string;
+  expiresAt: string;
+  limit?: EmitLimit;
+}
+
+/** One thing wrong with a sent event or a schema, as the hub lists them. */
+export interface FieldProblem {
+  field: string;
+  problem: string;
+}
+
+/** The scope of a token that only emits events. */
+export const EMIT_SCOPE = 'events:emit';
+
+/** The source of a system's events: "api:" and the name in the hub's alphabet. */
+export const apiSource = (name: string): string =>
+  'api:' +
+  name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_.-]+/g, '-')
+    .replace(/^[^a-z]+/, '')
+    .replace(/-+$/, '')
+    .slice(0, 60);
+
+const TYPE_RE = /^[a-z][a-z0-9_-]*(\.[a-z0-9_-]+)+$/;
+
+/** Whether a type is "<domain>.<what>" in lower case. */
+export const validType = (type: string): boolean => type.length <= 64 && TYPE_RE.test(type);
+
+/**
+ * Reads the schema the person typed: empty is none; otherwise a JSON object, else the error to show. The hub checks
+ * the rest when it is saved.
+ */
+export const readSchema = (
+  text: string,
+): { schema: Record<string, unknown> | null; error?: 'json' | 'object' } => {
+  if (!text.trim()) return { schema: null };
+  try {
+    const v: unknown = JSON.parse(text);
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return { schema: null, error: 'object' };
+    return { schema: v as Record<string, unknown> };
+  } catch {
+    return { schema: null, error: 'json' };
+  }
+};
+
+/** Example facts for the curl: one per property of the schema, from its enum or examples, else a placeholder. */
+export const sampleFacts = (schema: Record<string, unknown> | null): Record<string, string> => {
+  const props = (schema?.properties ?? {}) as Record<string, Record<string, unknown>>;
+  const out: Record<string, string> = {};
+  for (const [k, p] of Object.entries(props)) {
+    const pick = (p.enum as string[] | undefined)?.[0] ?? (p.examples as string[] | undefined)?.[0];
+    out[k] =
+      pick ??
+      (p.type === 'integer' || p.type === 'number'
+        ? '1'
+        : p.type === 'boolean'
+          ? 'true'
+          : p.format === 'date-time'
+            ? '2026-11-27T10:00:00Z'
+            : 'value');
+  }
+  return Object.keys(out).length > 0 ? out : { env: 'prod' };
+};
+
+/** The ready curl a system sends its event with. The token is shown once; after that the line has a placeholder. */
+export const curlExample = (
+  url: string,
+  source: string,
+  type: string,
+  token: string,
+  facts: Record<string, string>,
+): string => {
+  const body = JSON.stringify({ id: 'run-1', type, source, occurred_at: '2026-11-27T10:00:00Z', facts });
+  return [
+    `curl -X POST '${url}'`,
+    `  -H 'Authorization: Bearer ${token || 'hlp_…'}'`,
+    `  -H 'Content-Type: application/json'`,
+    `  -d '${body.replace(/'/g, "'\\''")}'`,
+  ].join(' \\\n');
+};

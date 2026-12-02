@@ -88,6 +88,14 @@ func (a *Agent) handler(w http.ResponseWriter, r *http.Request) {
 		a.appTokenRoute(w, r)
 		return
 	}
+	if a.localToken != "" && r.Method == http.MethodPost && r.URL.RequestURI() == SourcesRoute {
+		a.sourcesRoute(w, r)
+		return
+	}
+	if a.localToken != "" && r.Method == http.MethodPost && r.URL.RequestURI() == ConnRoute {
+		a.connRoute(w, r)
+		return
+	}
 	if a.localToken != "" && r.Method == http.MethodPost && r.URL.RequestURI() == SafeRoute {
 		a.safeRoute(w, r)
 		return

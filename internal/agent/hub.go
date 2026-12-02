@@ -542,6 +542,10 @@ func (h *hub) hello() hubproto.Hello {
 		features = append(features, hubproto.FeatureHistory)
 	}
 	features = append(features, hubproto.FeatureRepl)
+	if h.sourcesServed(h.current()) {
+		// The runtime of the same release runs the hub's managed connections.
+		features = append(features, hubproto.FeatureSources)
+	}
 	if h.projectsServed() {
 		features = append(features, hubproto.FeatureProjects)
 	}

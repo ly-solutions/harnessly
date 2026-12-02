@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import TriggerPanel from '@/next/features/connections/trigger-panel';
-import { readCandidate, type ITriggerApi } from '@/next/features/connections/triggers-api';
+import { readCandidate, readPreset, type ITriggerApi } from '@/next/features/connections/triggers-api';
 import { pinLocale } from '@/next/i18n';
 
 beforeAll(() => pinLocale('ru'));
@@ -47,7 +47,7 @@ const api = (over: Partial<ITriggerApi> = {}): ITriggerApi => ({
   })),
   test: vi.fn(async () => ({
     ok: true as const,
-    value: [{ id: 'p3', at: '', actor: '', title: 'third', url: '' }],
+    value: { samples: [{ id: 'p3', at: '', actor: '', title: 'third', url: '' }] },
   })),
   save: vi.fn(async () => ({ ok: true as const, value: 'cx1' })),
   eventsUrl: 'https://hub.example.com/events?tab=triggers',
@@ -109,6 +109,45 @@ describe('TriggerPanel', () => {
     );
   });
 
+  it('requires a new check after edits and saves only with the matching confirmation', async () => {
+    let checks = 0;
+    const a = api({
+      requiresPreview: true,
+      test: vi.fn(async () => ({
+        ok: true as const,
+        value: {
+          samples: [{ id: 'p3', at: '', actor: '', title: 'preview item', url: '' }],
+          preview: `preview-${++checks}`,
+        },
+      })),
+    });
+    render(<TriggerPanel api={a} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Новые сообщения в канале' }));
+    fireEvent.change(screen.getByRole('textbox', { name: /channel_id/ }), { target: { value: 'c1' } });
+    fireEvent.click(screen.getByRole('button', { name: /Черновик/ }));
+    await screen.findByText('second');
+    const save = screen.getByRole('button', { name: 'Сохранить' }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Проверить' }));
+    await screen.findByText('preview item');
+    expect(save.disabled).toBe(false);
+    fireEvent.click(screen.getByRole('radio', { name: 'Уведомить' }));
+    expect(save.disabled).toBe(true);
+    expect(screen.queryByText('preview item')).toBeNull();
+    expect(a.save).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Проверить' }));
+    await screen.findByText('preview item');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Название' }), { target: { value: 'Уведомления' } });
+    fireEvent.click(save);
+    await screen.findByRole('status');
+    expect(a.save).toHaveBeenCalledWith(
+      expect.objectContaining({ mode: 'notify' }),
+      false,
+      'Уведомления',
+      'preview-2',
+    );
+  });
+
   it('sends the v2 fields: watch, facts, next page and the script', async () => {
     const a = api();
     render(<TriggerPanel api={a} />);
@@ -163,5 +202,31 @@ describe('TriggerPanel', () => {
       id: 'id',
     });
     expect(recipe.tool).toBeUndefined();
+  });
+});
+
+// A ready trigger of the catalog, as the runtime gives it in GET …/triggers.
+const project = readPreset({
+  id: 'project',
+  name: 'Changes in a project',
+  nameRu: 'Изменения в проекте',
+  aboutRu: 'новые и изменённые задачи одного проекта',
+  recipe: { trigger: 'issue.changed' },
+  params: [{ name: 'project', label: 'Project', labelRu: 'Проект', hintRu: 'ключ, например HRN' }],
+});
+
+describe('ReadyTriggers', () => {
+  it('turns a ready trigger on with its one field, no recipe to write', async () => {
+    const enable = vi.fn(async () => ({ ok: true as const, value: { connection: 'cx9', note: '' } }));
+    render(
+      <TriggerPanel api={api({ presets: async () => ({ ok: true as const, value: [project] }), enable })} />,
+    );
+    expect(await screen.findByText('Изменения в проекте')).toBeTruthy();
+    const on = screen.getByRole('button', { name: 'Включить' });
+    expect((on as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Проект'), { target: { value: 'HRN' } });
+    fireEvent.click(on);
+    await waitFor(() => expect(enable).toHaveBeenCalledWith('project', { project: 'HRN' }, ''));
+    expect(await screen.findByRole('status')).toBeTruthy();
   });
 });

@@ -40,7 +40,20 @@ func TestAgentTokenIsConfinedToItsList(t *testing.T) {
 		{"GET", "/api/cli/connectors", true},
 		{"POST", "/api/cli/connectors/read", true},
 		{"POST", "/api/cli/connectors/act", true},
+		// harnessly settings: the list is read, a set is a proposal that waits for the person's yes.
+		{"GET", "/api/cli/settings", true},
+		{"POST", "/api/cli/settings/set", true},
+		{"POST", "/api/cli/settings", false},
+		{"GET", "/api/cli/push/devices", true},
+		{"POST", "/api/cli/push/send", true},
+		{"POST", "/api/cli/push/ask", true},
+		{"POST", "/api/push/act", false},
 		{"POST", "/api/cli/connectors", false},
+		// The hub of the person's MCP connections and their servers through the proxy: any tool of any connection,
+		// a send too, without a card — not for an agent that reads an app's content.
+		{"POST", "/api/cli/mcp-hub", false},
+		{"POST", "/agents/api/cli/mcp-hub", false},
+		{"POST", "/api/cli/mcp-proxy/m123", false},
 		{"POST", "/api/cli/connectors/c1/approve", false},
 		// What runs or reads outside the wall.
 		{"POST", "/api/cli/tabs", false},
@@ -76,5 +89,19 @@ func TestAgentTokenIsConfinedToItsList(t *testing.T) {
 	h.ServeHTTP(w, r)
 	if w.Code != http.StatusTeapot {
 		t.Errorf("a request with no agent token was stopped: %d", w.Code)
+	}
+}
+
+// TestHubOutsideTheWall: without an agent token (the person's own chats) the hub and the proxy pass the wall's check.
+func TestHubOutsideTheWall(t *testing.T) {
+	cli := &gate.CLIToken{DataDir: t.TempDir(), Headers: []string{"x-cli-token"}}
+	h := confineAgentToken(cli, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) }))
+	for _, p := range []string{"/api/cli/mcp-hub", "/api/cli/mcp-proxy/m123"} {
+		r := httptest.NewRequest(http.MethodPost, p, nil)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusTeapot {
+			t.Fatalf("%s: %d", p, w.Code)
+		}
 	}
 }

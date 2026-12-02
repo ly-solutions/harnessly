@@ -21,6 +21,8 @@ import {
   type IVideoRenderInfo,
   type IVideoRenderJob,
   type IVideoScene,
+  type IVideoScreen,
+  type IVideoZoom,
   type IVideoSettings,
   type IVideoState,
   type IVideoTransition,
@@ -130,6 +132,32 @@ export const readVideoOverlay = (v: unknown): IVideoOverlay | null => {
 export const readVideoOverlays = (v: unknown): IVideoOverlay[] =>
   (Array.isArray(v) ? v : []).flatMap((x) => readVideoOverlay(x) ?? []);
 
+/** A zoom of a scene's recording; a malformed one reads as null and is left out. */
+export const readVideoZoom = (v: unknown): IVideoZoom | null => {
+  if (!isRecord(v)) return null;
+  const id = text(v.id, 40);
+  const at = num(v.at);
+  const out = num(v.out);
+  if (id === '' || out <= at) return null;
+  return {
+    id,
+    at: Math.max(0, at),
+    out,
+    x: Math.min(1, Math.max(0, num(v.x))),
+    y: Math.min(1, Math.max(0, num(v.y))),
+    zoom: Math.min(4, Math.max(1, num(v.zoom))),
+    ease: Math.max(0, num(v.ease)),
+    author: v.author === 'human' ? 'human' : 'agent',
+    updatedAt: text(v.updatedAt, 40),
+  };
+};
+
+/** A scene's screen block; null (or anything that is not one) is the board's own camera. */
+export const readVideoScreen = (v: unknown): IVideoScreen | null => {
+  if (!isRecord(v)) return null;
+  return { zooms: (Array.isArray(v.zooms) ? v.zooms : []).flatMap((x) => readVideoZoom(x) ?? []) };
+};
+
 const readKeys = (v: unknown): IVideoScene['keys'] => {
   const out: IVideoScene['keys'] = {};
   if (!isRecord(v)) return out;
@@ -154,6 +182,7 @@ export const readVideoScene = (v: unknown): IVideoScene | null => {
     transition: readTransition(v.transition),
     moments: records(v.moments).flatMap((x) => readMoment(x) ?? []),
     overlays: readVideoOverlays(v.overlays),
+    screen: readVideoScreen(v.screen),
     words: Math.max(0, num(v.words)),
     notes: text(v.notes),
     version: text(v.version, 80),

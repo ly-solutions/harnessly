@@ -294,15 +294,21 @@ func TestLaunch(t *testing.T) {
 		t.Errorf("empty codex: %+v", got)
 	}
 	write(t, filepath.Join(base, "x/models_cache.json"), `{"fetched_at":"2026-10-01T00:00:00Z","models":[
-		{"slug":"gpt-5","display_name":"GPT-5","visibility":"list","default_reasoning_level":"high","supported_reasoning_levels":[{"effort":"low"},{"effort":"high"},{"effort":"bogus"}]},
-		{"slug":"gpt-5","visibility":"list"},
+		{"slug":"gpt-7","display_name":"GPT-7","visibility":"list","default_reasoning_level":"high","supported_reasoning_levels":[{"effort":"low"},{"effort":"high"},{"effort":"bogus"}]},
+		{"slug":"gpt-7","visibility":"list"},
 		{"slug":"hidden","visibility":"hide"},
 		{"slug":"Bad Slug","visibility":"list"}]}`)
-	write(t, filepath.Join(base, "x/config.toml"), "model = \"gpt-5\"\nmodel_reasoning_effort = \"high\"\n")
+	write(t, filepath.Join(base, "x/config.toml"), "model = \"gpt-7\"\nmodel_reasoning_effort = \"high\"\n")
 	got = cfg.Launch("codex")
-	want := []Model{{ID: "gpt-5", Label: "GPT-5", Hint: "gpt-5 · по умолчанию high", Efforts: []string{"low", "high"}, DefaultEffort: strPtr("high")}}
+	want := []Model{{ID: "gpt-7", Label: "GPT-7", Hint: "gpt-7 · по умолчанию high", Efforts: []string{"low", "high"}, DefaultEffort: strPtr("high")}}
 	if !reflect.DeepEqual(got.Models, want) || *got.FetchedAt != "2026-10-01T00:00:00Z" || *got.CliDefault.Effort != "high" || len(got.Warnings) != 0 {
-		t.Errorf("codex: %+v", got)
+		t.Errorf("codex future cache: %+v", got)
+	}
+	// A cache refreshed by an old Codex must not hide every current model merely because its fetched_at is fresh.
+	write(t, filepath.Join(base, "x/models_cache.json"), `{"fetched_at":"2099-01-01T00:00:00Z","models":[{"slug":"gpt-5.6-sol","visibility":"list","supported_reasoning_levels":[{"effort":"high"}]}]}`)
+	got = cfg.Launch("codex")
+	if got.Source != "static" || got.FetchedAt != nil || len(got.Models) != 5 || got.Models[0].ID != "gpt-6.2-sol" || len(got.Warnings) != 1 {
+		t.Errorf("codex obsolete cache: %+v", got)
 	}
 	write(t, filepath.Join(base, "x/models_cache.json"), `{"models":[]}`)
 	write(t, filepath.Join(base, "x/config.toml"), "model = ")

@@ -1086,12 +1086,14 @@ var guidesWork = map[string]guide{
 			"Make sure personal access tokens are allowed: an admin turns them on in the System Console under Integrations, and your role has to permit creating them.",
 			"In Mattermost open your profile, then Security and Personal Access Tokens, press Create Token, name it and copy the token (it is shown once). Paste it in MATTERMOST_TOKEN.",
 			"Paste the address of your server in MATTERMOST_URL, for example https://chat.example.com, without /api/v4 at the end.",
+			"If personal access tokens are switched off on your server, use the session token instead: sign in to Mattermost in the browser, open DevTools → Application → Cookies and copy the value of MMAUTHTOKEN. It lives as long as the session (about a month by default) and ends when you sign out: then sign in again and paste the new one.",
 			"Press Connect: the connection is checked with a request for your own profile.",
 		},
 		StepsRu: []string{
 			"Убедитесь, что личные токены разрешены: администратор включает их в System Console в разделе Integrations, а ваша роль должна позволять их создавать.",
 			"В Mattermost откройте профиль, затем «Безопасность» и «Personal Access Tokens», нажмите «Создать токен», назовите его и скопируйте значение (его показывают один раз). Вставьте его в поле MATTERMOST_TOKEN.",
 			"В поле MATTERMOST_URL вставьте адрес вашего сервера, например https://chat.example.com, без /api/v4 в конце.",
+			"Если личные токены на сервере выключены, подойдёт токен сессии: войдите в Mattermost в браузере, откройте DevTools → Application → Cookies и скопируйте значение MMAUTHTOKEN. Он живёт, пока жива сессия (по умолчанию около месяца), и кончается, когда вы выходите из аккаунта: тогда войдите снова и вставьте новый.",
 			"Нажмите «Подключить»: соединение проверяется запросом вашего профиля.",
 		},
 		Links: []Link{

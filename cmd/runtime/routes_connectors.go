@@ -31,6 +31,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -91,13 +92,19 @@ func connectorsFor(d deps) *connectors.Service {
 	mcprecipe.Service = recipeMCP(d)
 	s := connectors.New(filepath.Join(d.DataDir, "connectors"), sec, connections.NewHTTP(nil).Client)
 	header := os.Getenv("RUNTIME_AGENT_TOKEN_HEADER")
+	wireCutover(d, s, header)
 	s.Start(context.Background(),
 		connectors.Hub(func(ctx context.Context, source, fingerprint string, event json.RawMessage) error {
-			return agent.SendAutomationEvent(ctx, d.DataDir, header, source, fingerprint, event)
+			err := agent.SendAutomationEvent(ctx, d.DataDir, header, source, fingerprint, event)
+			if errors.Is(err, agent.ErrRefused) {
+				return fmt.Errorf("%w: %v", connectors.ErrRefused, err)
+			}
+			return err
 		}),
 		connectors.Inbox(func() (string, string, bool) { return inboxIngest(d) }, nil),
 		rulesFor(d, s).Destination(),
 	)
+	startManaged(d, s, header)
 	connectorsAll[d.DataDir] = s
 	return s
 }
@@ -243,8 +250,14 @@ func connectorRoutes(d deps, c *core) []gate.Route {
 			connectorRefusal(w, err)
 			return
 		}
-		secretJSON(w, http.StatusOK, map[string]any{"catalog": connectors.Catalog(), "connections": list,
-			"ruled": rules.Connectors()})
+		out := map[string]any{"catalog": connectors.Catalog(), "connections": list, "ruled": rules.Connectors()}
+		if page {
+			out["hubAvailable"] = svc.HubAvailable(r.Context())
+			if w := svc.HubWaitingHere(r.Context()); len(w) > 0 {
+				out["hubWaiting"] = w
+			}
+		}
+		secretJSON(w, http.StatusOK, out)
 	}
 
 	page := func(w http.ResponseWriter, r *http.Request) {
@@ -272,6 +285,8 @@ func connectorRoutes(d deps, c *core) []gate.Route {
 					connectorRefusal(w, err)
 					return
 				}
+				// A new cursor connection goes to the hub by default when it has no keys to move (stage 3).
+				hubAuto(svc, conn)
 				secretJSON(w, http.StatusOK, map[string]any{"connection": conn})
 			default:
 				notAllowed(w)
@@ -297,6 +312,61 @@ func connectorRoutes(d deps, c *core) []gate.Route {
 			secretJSON(w, http.StatusOK, map[string]any{"choices": choices})
 		case verb == "rules":
 			connectorRulesRoute(w, r, svc, ruleEngine, id, read)
+		case verb == "hub" && r.Method == http.MethodPost:
+			var b struct {
+				Managed bool `json:"managed"`
+				Consent bool `json:"consent"`
+			}
+			if !read(w, r, &b) {
+				return
+			}
+			hctx, hcancel := context.WithTimeout(r.Context(), 90*time.Second)
+			defer hcancel()
+			var conn connectors.Conn
+			var err error
+			if b.Managed {
+				conn, err = svc.ToHub(hctx, id, b.Consent)
+			} else {
+				conn, err = svc.FromHub(hctx, id)
+			}
+			if err != nil {
+				hubRefusal(w, err)
+				return
+			}
+			if views, verr := svc.Views(r.Context()); verr == nil {
+				for _, v := range views {
+					if v.ID == conn.ID {
+						conn = v
+					}
+				}
+			}
+			secretJSON(w, http.StatusOK, map[string]any{"connection": conn})
+		case verb == "hub/merge" && r.Method == http.MethodPost:
+			var b struct {
+				Connection string `json:"connection"`
+			}
+			if !read(w, r, &b) {
+				return
+			}
+			if err := svc.MergeHub(ctx, id, b.Connection); err != nil {
+				hubRefusal(w, err)
+				return
+			}
+			secretJSON(w, http.StatusOK, map[string]any{"removed": true})
+		case verb == "hub/move" && r.Method == http.MethodPost:
+			// id is the hub's connection here: one of another machine that waits for it (stage 5).
+			if err := svc.MoveHere(ctx, id); err != nil {
+				hubRefusal(w, err)
+				return
+			}
+			secretJSON(w, http.StatusOK, map[string]any{"moved": true})
+		case verb == "hub/signin" && r.Method == http.MethodPost:
+			u, err := hubSignin(ctx, d, svc, id)
+			if err != nil {
+				hubRefusal(w, err)
+				return
+			}
+			secretJSON(w, http.StatusOK, map[string]any{"url": u})
 		case verb == "check" && r.Method == http.MethodPost:
 			conn, err := svc.Check(ctx, id)
 			if err != nil {
@@ -552,6 +622,7 @@ func connectorRoutes(d deps, c *core) []gate.Route {
 		{Match: func(r *http.Request) bool { return pathIs(r, sendsBase) }, Handler: http.HandlerFunc(sends)},
 		{Match: func(r *http.Request) bool { return pathIs(r, trustedBase) }, Handler: http.HandlerFunc(trusted)},
 		{Match: func(r *http.Request) bool { return pathIs(r, platformAPI+"/connector-webhook") }, Handler: http.HandlerFunc(incoming)},
+		managedRoutes(d)[0],
 		{Match: func(r *http.Request) bool { _, ok := under(r, cliBase); return pathIs(r, cliBase) || ok }, Handler: http.HandlerFunc(cli)},
 	}...)
 }

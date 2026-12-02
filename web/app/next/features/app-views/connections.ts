@@ -35,6 +35,10 @@ export interface IConnectionIO {
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 
+// An older runtime returns just the catalog ID in these cards. Keep its previous request reference in that case.
+const exactAccount = (v: unknown): string | undefined =>
+  typeof v === 'string' && v.startsWith('account:') ? v : undefined;
+
 /** What the person is asked about a change, in one text: the connection, then what goes out. */
 export const confirmText = (
   c: IConnectionConfirm,
@@ -59,21 +63,24 @@ export const runConnection = async (
   params: Record<string, unknown>,
   io: IConnectionIO,
 ): Promise<unknown> => {
-  const out = await io.call({ ...params, op });
+  const out = await io.call({ ...params, op, confirmed: false });
   if (op === 'request') {
     const card = out.needsConsent;
     if (!isRecord(card)) return out;
     const consent = card as unknown as IConnectionConsent;
     if (!(await io.ask({ kind: 'consent', card: consent }))) return { granted: false, access: '' };
     // The person's yes goes to the runtime as the page's own word: a view has no such method.
-    return io.call({ op: 'grant', connection: params.connection, access: consent.access });
+    const connection = exactAccount(consent.connection) ?? params.connection;
+    return io.call({ op: 'grant', connection, access: consent.access });
   }
   if (op !== 'call' && op !== 'api') return out;
   const change = out.needsConfirm;
   if (!isRecord(change)) return op === 'call' ? out.result : out;
   if (!(await io.ask({ kind: 'confirm', change: change as unknown as IConnectionConfirm })))
     throw new BridgeError('permission_denied', 'the person did not allow it');
-  const done = await io.call({ ...params, op, confirmed: true });
+  const connection = exactAccount(change.connection) ?? params.connection;
+  const approval = typeof change.approval === 'string' ? { approval: change.approval } : {};
+  const done = await io.call({ ...params, connection, op, confirmed: true, ...approval });
   if (isRecord(done.needsConfirm)) throw new BridgeError('permission_denied', 'the person did not allow it');
   return op === 'call' ? done.result : done;
 };

@@ -138,7 +138,11 @@ func (p *Package) ConnectionReason(id string) string {
 // installed version still declares (an update that dropped the connection or narrowed it ends what the old one was
 // agreed to). "" when the app may not use it at all.
 func (r *Registry) EffectiveConnectionAccess(app, id string) string {
-	granted := r.ConnectionAccess(app, id)
+	return r.effectiveConnectionAccess(app, id, id)
+}
+
+func (r *Registry) effectiveConnectionAccess(app, catalogID, grantID string) string {
+	granted := r.ConnectionAccess(app, grantID)
 	if granted == "" {
 		return ""
 	}
@@ -146,7 +150,7 @@ func (r *Registry) EffectiveConnectionAccess(app, id string) string {
 	if err != nil {
 		return ""
 	}
-	return min2(granted, pkg.DeclaredAccess(id))
+	return min2(granted, pkg.DeclaredAccess(catalogID))
 }
 
 // min2 is the narrower of two accesses: read under all, "" under both.

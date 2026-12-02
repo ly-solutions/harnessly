@@ -2,6 +2,11 @@
 // only from the machine's answer (a refused one leaves the list as it was). Its MCP servers are a part of their own
 // under it, read on their own: a machine without them still shows its trackers and wikis.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { connectionAccounts } from '@/next/features/connections/account-inventory';
+import AccountScreen, { type AccountLoadProblem } from '@/next/features/connections/account-screen';
+import { SetButton } from '@/next/features/settings/rows';
+import { t } from '@/next/i18n';
+import { draftText, NEW_CHAT, setDraftText } from '@/next/stores/drafts';
 import { pageText } from '@/next/bindings/outcome';
 import {
   checkConnection,
@@ -20,13 +25,19 @@ import {
   checkConnector,
   connectConnector,
   discoverConnector,
+  hubStepOf,
   isConnectorRefusal,
   loadConnectors,
+  mergeConnectorHub,
+  moveConnectorHub,
+  setConnectorHub,
+  signinConnectorHub,
   reissueConnector,
   loadConnectorRules,
   setConnectorRule,
   removeConnector,
   type IConnectorConn,
+  type IConnectorHubInput,
   type IConnectorRuleInput,
   type IConnectorsList,
   type TConnectorOutcome,
@@ -82,7 +93,7 @@ const mcpOutcome = <T,>(res: TConnOutcome<T>): { value: T } | { error: string } 
 };
 
 /** The part of the page under trackers and wikis: the machine's MCP servers and the catalog. */
-const McpPart = ({ machine, item }: { machine: MachineId; item: string | null }) => {
+const useMcpSettings = (machine: MachineId, item: string | null) => {
   const [state, setState] = useState<TMcpLoad>({ k: 'loading' });
   const [attempt, setAttempt] = useState(0);
 
@@ -153,58 +164,63 @@ const McpPart = ({ machine, item }: { machine: MachineId; item: string | null })
     [machine],
   );
 
-  if (state.k === 'absent') return null;
-  return (
-    <McpSection
-      mcp={state.k === 'ready' ? state.mcp : null}
-      failed={state.k === 'failed' ? { reason: state.text, onRetry: retry } : null}
-      item={item}
-      onOpen={(next) =>
-        goTo(
-          next === null
-            ? { kind: ROUTE.settings, section: 'connections' }
-            : { kind: ROUTE.settings, section: 'connections', item: next },
-        )
-      }
-      onProbe={async (url) => {
-        const got = mcpOutcome(await probeMcp(machine, url));
-        return 'error' in got ? { error: got.error } : { probe: got.value };
-      }}
-      onAdd={async (input) => {
-        const got = mcpOutcome(await addMcp(machine, input));
-        if ('error' in got) return { error: got.error };
-        change((all) => withServer(all, got.value.server));
-        return got.value;
-      }}
-      onAddOwn={async (input, values) => {
-        const got = mcpOutcome(await addOwnService(machine, input, values));
-        if ('error' in got) return { error: got.error };
-        change((all) => withServer(all, got.value.server));
-        return got.value;
-      }}
-      onSignIn={signIn}
-      onRefresh={refresh}
-      triggers={(server) => triggerApi(machine, server.id, appConfig().hubLink)}
-      onRescan={async () => {
-        const got = mcpOutcome(await syncMcp(machine));
-        if ('error' in got) return got.error;
-        await refresh();
-        return null;
-      }}
-      onDescribe={(id, description) => replaced(describeOwnService(machine, id, description))}
-      onHeader={(id, header) => replaced(setMcpHeader(machine, id, header))}
-      onEnv={(id, env) => replaced(setMcpEnv(machine, id, env))}
-      onCheck={(id) => replaced(checkMcp(machine, id))}
-      onRename={(id, name) => replaced(renameMcp(machine, id, name))}
-      onEnable={(id, enabled) => replaced(enableMcp(machine, id, enabled))}
-      onRemove={async (id) => {
-        const got = mcpOutcome(await removeMcp(machine, id));
-        if ('error' in got) return got.error;
-        change((all) => all.filter((server) => server.id !== id));
-        return null;
-      }}
-    />
-  );
+  const render = (catalogOnly = false) =>
+    state.k === 'absent' ? null : (
+      <McpSection
+        catalogOnly={catalogOnly}
+        mcp={state.k === 'ready' ? state.mcp : null}
+        failed={state.k === 'failed' ? { reason: state.text, onRetry: retry } : null}
+        item={item}
+        onOpen={(next) =>
+          goTo(
+            next === null
+              ? { kind: ROUTE.settings, section: 'connections' }
+              : { kind: ROUTE.settings, section: 'connections', item: next },
+          )
+        }
+        onProbe={async (url) => {
+          const got = mcpOutcome(await probeMcp(machine, url));
+          return 'error' in got ? { error: got.error } : { probe: got.value };
+        }}
+        onAdd={async (input) => {
+          const got = mcpOutcome(await addMcp(machine, input));
+          if ('error' in got) return { error: got.error };
+          change((all) => withServer(all, got.value.server));
+          return got.value;
+        }}
+        onAddOwn={async (input, values) => {
+          const got = mcpOutcome(await addOwnService(machine, input, values));
+          if ('error' in got) return { error: got.error };
+          change((all) => withServer(all, got.value.server));
+          return got.value;
+        }}
+        onSignIn={signIn}
+        onRefresh={refresh}
+        triggers={(server) => {
+          const config = appConfig();
+          return triggerApi(machine, server.id, config.hubLink, config.features['unified-connections']);
+        }}
+        onRescan={async () => {
+          const got = mcpOutcome(await syncMcp(machine));
+          if ('error' in got) return got.error;
+          await refresh();
+          return null;
+        }}
+        onDescribe={(id, description) => replaced(describeOwnService(machine, id, description))}
+        onHeader={(id, header) => replaced(setMcpHeader(machine, id, header))}
+        onEnv={(id, env) => replaced(setMcpEnv(machine, id, env))}
+        onCheck={(id) => replaced(checkMcp(machine, id))}
+        onRename={(id, name) => replaced(renameMcp(machine, id, name))}
+        onEnable={(id, enabled) => replaced(enableMcp(machine, id, enabled))}
+        onRemove={async (id) => {
+          const got = mcpOutcome(await removeMcp(machine, id));
+          if ('error' in got) return got.error;
+          change((all) => all.filter((server) => server.id !== id));
+          return null;
+        }}
+      />
+    );
+  return { state, retry, render };
 };
 
 /** How often the connectors are read again while a pairing step is open. */
@@ -228,7 +244,7 @@ const withConnector = (all: readonly IConnectorConn[], conn: IConnectorConn): re
   all.some((c) => c.id === conn.id) ? all.map((c) => (c.id === conn.id ? conn : c)) : [...all, conn];
 
 /** The part of the page with the person's mail, calendars, feeds: the connections and the catalog. */
-const ConnectorsPart = ({ machine }: { machine: MachineId }) => {
+const useConnectorSettings = (machine: MachineId) => {
   const [state, setState] = useState<TConnectorsLoad>({ k: 'loading' });
   const [attempt, setAttempt] = useState(0);
 
@@ -302,38 +318,78 @@ const ConnectorsPart = ({ machine }: { machine: MachineId }) => {
     return null;
   };
 
+  // The hub's switch: the connection comes back with its `hub`; a refusal that asks the person something goes up as is.
+  const setHub = async (id: string, input: IConnectorHubInput) => {
+    const res = await setConnectorHub(machine, id, input);
+    if ('ok' in res && isConnectorRefusal(res.value)) {
+      const step = hubStepOf(res.value);
+      if (step !== null) return step;
+    }
+    const got = connectorOutcome(res);
+    if ('error' in got) return got.error;
+    change((all) => withConnector(all, got.value));
+    return null;
+  };
+  const mergeHub = async (id: string, connection: string) => {
+    const got = connectorOutcome(await mergeConnectorHub(machine, id, connection));
+    if ('error' in got) return got.error;
+    const list = connectorOutcome(await loadConnectors(machine));
+    if ('value' in list) setState({ k: 'ready', list: list.value });
+    return null;
+  };
+  const moveHub = async (connection: string) => {
+    const got = connectorOutcome(await moveConnectorHub(machine, connection));
+    if ('error' in got) return got.error;
+    const list = connectorOutcome(await loadConnectors(machine));
+    if ('value' in list) setState({ k: 'ready', list: list.value });
+    return null;
+  };
+  const signinHub = async (id: string) => {
+    const got = connectorOutcome(await signinConnectorHub(machine, id));
+    return 'error' in got ? got.error : { url: got.value };
+  };
+
   const traceConns = useMemo(
     () => (state.k === 'ready' ? state.list.connections.map((c) => ({ id: c.id, name: c.name })) : []),
     [state],
   );
 
-  if (state.k === 'absent') return null;
-  return (
-    <>
-      <ConnectorsSection
-        ruled={state.k === 'ready' ? state.list.ruled : undefined}
-        onRules={loadRules}
-        onSetRule={setRule}
-        catalog={state.k === 'ready' ? state.list.catalog : null}
-        connections={state.k === 'ready' ? state.list.connections : null}
-        failed={state.k === 'failed' ? { reason: state.text, onRetry: retry } : null}
-        onConnect={(input) => replaced(connectConnector(machine, input))}
-        onDiscover={async (input) => {
-          const got = connectorOutcome(await discoverConnector(machine, input));
-          return 'error' in got ? got.error : got.value;
-        }}
-        onCheck={(id) => replaced(checkConnector(machine, id))}
-        onReissue={(id) => replaced(reissueConnector(machine, id))}
-        onRemove={async (id) => {
-          const got = connectorOutcome(await removeConnector(machine, id));
-          if ('error' in got) return got.error;
-          change((all) => all.filter((c) => c.id !== id));
-          return null;
-        }}
-      />
-      <DevTracePanel machine={machine} conns={traceConns} />
-    </>
-  );
+  const render = (mode?: 'catalog' | 'account' | 'waiting', accountId?: string) =>
+    state.k === 'absent' ? null : (
+      <>
+        <ConnectorsSection
+          mode={mode}
+          accountId={accountId}
+          ruled={state.k === 'ready' ? state.list.ruled : undefined}
+          hubAvailable={state.k === 'ready' && state.list.hubAvailable}
+          onHub={setHub}
+          onHubMerge={mergeHub}
+          onHubSignin={signinHub}
+          hubWaiting={state.k === 'ready' ? state.list.hubWaiting : undefined}
+          onHubMove={moveHub}
+          onRules={loadRules}
+          onSetRule={setRule}
+          catalog={state.k === 'ready' ? state.list.catalog : null}
+          connections={state.k === 'ready' ? state.list.connections : null}
+          failed={state.k === 'failed' ? { reason: state.text, onRetry: retry } : null}
+          onConnect={(input) => replaced(connectConnector(machine, input))}
+          onDiscover={async (input) => {
+            const got = connectorOutcome(await discoverConnector(machine, input));
+            return 'error' in got ? got.error : got.value;
+          }}
+          onCheck={(id) => replaced(checkConnector(machine, id))}
+          onReissue={(id) => replaced(reissueConnector(machine, id))}
+          onRemove={async (id) => {
+            const got = connectorOutcome(await removeConnector(machine, id));
+            if ('error' in got) return got.error;
+            change((all) => all.filter((c) => c.id !== id));
+            return null;
+          }}
+        />
+        {(mode === undefined || mode === 'catalog') && <DevTracePanel machine={machine} conns={traceConns} />}
+      </>
+    );
+  return { state, retry, render };
 };
 
 /**
@@ -357,17 +413,30 @@ const useListScroll = (item: string | null) => {
   return root;
 };
 
-export const ConnectionsPage = ({
-  machine,
-  start,
-  item = null,
-}: {
+interface IConnectionsPageProps {
   machine: MachineId;
   start?: string;
   /** The service whose page is open (the address's `item`); null: the list. */
   item?: string | null;
-}) => {
+}
+
+export const ConnectionsPage = (props: IConnectionsPageProps) => (
+  <ConnectionsSettings
+    key={props.machine}
+    {...props}
+    unified={appConfig().features['unified-connections'] === true}
+  />
+);
+
+const ConnectionsSettings = ({
+  machine,
+  start,
+  item = null,
+  unified,
+}: IConnectionsPageProps & { unified: boolean }) => {
   const root = useListScroll(item);
+  const mcp = useMcpSettings(machine, item);
+  const connectors = useConnectorSettings(machine);
   const [state, setState] = useState<TLoad>({ k: 'loading' });
   const [attempt, setAttempt] = useState(0);
 
@@ -401,36 +470,95 @@ export const ConnectionsPage = ({
     return null;
   };
 
+  const native = (showRows = true, accountId?: string) => (
+    <ConnectionsSection
+      showRows={showRows}
+      accountId={accountId}
+      connections={state.k === 'ready' ? state.conns : null}
+      failed={state.k === 'failed' ? { reason: state.text, onRetry: retry } : null}
+      start={start}
+      onDetect={async (url) => {
+        const got = outcome(await detectLink(machine, url));
+        return 'error' in got ? { error: got.error } : { detection: got.value };
+      }}
+      onConnect={(input) => replaced(connectLink(machine, input))}
+      onCheck={(id) => replaced(checkConnection(machine, id))}
+      onRename={(id, name) => replaced(renameConnection(machine, id, name))}
+      onPrimary={async (id) => {
+        const got = outcome(await makePrimary(machine, id));
+        if ('error' in got) return got.error;
+        change((conns) => withPrimary(conns, got.value));
+        return null;
+      }}
+      onRemove={async (id) => {
+        const got = outcome(await removeConnection(machine, id));
+        if ('error' in got) return got.error;
+        change((conns) => conns.filter((conn) => conn.id !== id));
+        return null;
+      }}
+    />
+  );
+
+  if (!unified) {
+    return (
+      <div className="hx-cn" ref={root} data-service={item !== null || undefined}>
+        <div className="hx-cn__lists" hidden={item !== null}>
+          {native()}
+          {connectors.render()}
+        </div>
+        {mcp.render()}
+      </div>
+    );
+  }
+
+  const accounts = connectionAccounts(
+    state.k === 'ready' ? state.conns : [],
+    mcp.state.k === 'ready' ? mcp.state.mcp.servers : [],
+    connectors.state.k === 'ready' ? connectors.state.list : null,
+  );
+  const problems: AccountLoadProblem[] = [];
+  if (state.k === 'failed') problems.push({ source: 'native', reason: state.text, retry });
+  if (mcp.state.k === 'failed') problems.push({ source: 'mcp', reason: mcp.state.text, retry: mcp.retry });
+  if (connectors.state.k === 'failed') {
+    problems.push({ source: 'connector', reason: connectors.state.text, retry: connectors.retry });
+  }
   return (
     <div className="hx-cn" ref={root} data-service={item !== null || undefined}>
-      <div className="hx-cn__lists" hidden={item !== null}>
-        <ConnectionsSection
-          connections={state.k === 'ready' ? state.conns : null}
-          failed={state.k === 'failed' ? { reason: state.text, onRetry: retry } : null}
-          start={start}
-          onDetect={async (url) => {
-            const got = outcome(await detectLink(machine, url));
-            return 'error' in got ? { error: got.error } : { detection: got.value };
-          }}
-          onConnect={(input) => replaced(connectLink(machine, input))}
-          onCheck={(id) => replaced(checkConnection(machine, id))}
-          onRename={(id, name) => replaced(renameConnection(machine, id, name))}
-          onPrimary={async (id) => {
-            const got = outcome(await makePrimary(machine, id));
-            if ('error' in got) return got.error;
-            change((conns) => withPrimary(conns, got.value));
-            return null;
-          }}
-          onRemove={async (id) => {
-            const got = outcome(await removeConnection(machine, id));
-            if ('error' in got) return got.error;
-            change((conns) => conns.filter((conn) => conn.id !== id));
-            return null;
-          }}
-        />
-        <ConnectorsPart machine={machine} />
-      </div>
-      <McpPart machine={machine} item={item} />
+      <AccountScreen
+        accounts={accounts}
+        pending={[state, mcp.state, connectors.state].some((load) => load.k === 'loading')}
+        problems={problems}
+        hasStart={start !== undefined}
+        serviceOpen={item !== null}
+        onConnect={() => {
+          const text = t('next.connections.accounts.draft');
+          const current = draftText(NEW_CHAT);
+          if (!current.includes(text)) setDraftText(NEW_CHAT, [current, text].filter(Boolean).join('\n\n'));
+          goTo({ kind: ROUTE.home });
+        }}
+        catalog={
+          <>
+            <div hidden={item !== null}>
+              {native(false)}
+              {connectors.render('catalog')}
+            </div>
+            {mcp.render(true)}
+          </>
+        }
+        waiting={connectors.render('waiting')}
+        manage={(account) => {
+          if (account.source === 'native') return native(true, account.id);
+          if (account.source === 'connector') return connectors.render('account', account.id);
+          return (
+            <SetButton
+              tone="ghost"
+              onClick={() => goTo({ kind: ROUTE.settings, section: 'connections', item: account.id })}
+            >
+              {t('next.connections.accounts.manage')}
+            </SetButton>
+          );
+        }}
+      />
     </div>
   );
 };

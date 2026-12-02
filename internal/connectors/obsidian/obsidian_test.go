@@ -32,7 +32,8 @@ func instance(t *testing.T) connectors.Instance {
 	webhook.Base = func() string { return "https://hub.example.com/api/platform/automations/hook/m/mach1" }
 	now = func() time.Time { return clock }
 	t.Cleanup(func() { now = time.Now })
-	return connectors.Instance{ID: "cx0123456789ab", Name: "Obsidian", Dir: t.TempDir(),
+	// Each test its own connection id: the warnings kept by kind (connectors.WarnOf) do not carry over.
+	return connectors.Instance{ID: "cx-" + t.Name(), Name: "Obsidian", Dir: t.TempDir(),
 		Secret: func(string) (string, error) { return secret, nil }}
 }
 
@@ -267,7 +268,7 @@ func TestPairingCode(t *testing.T) {
 	}
 	var p pairing
 	_ = json.Unmarshal(raw, &p)
-	if p.URL != "https://hub.example.com/api/platform/automations/hook/m/mach1/cx0123456789ab" || p.Secret != secret || p.Plugin != "https://hub.example.com/dl/obsidian" {
+	if p.URL != "https://hub.example.com/api/platform/automations/hook/m/mach1/"+in.ID || p.Secret != secret || p.Plugin != "https://hub.example.com/dl/obsidian" {
 		t.Fatalf("pairing: %+v", p)
 	}
 	step, ok := vaultConn{}.Next(context.Background(), in)
@@ -351,5 +352,116 @@ func TestPluginEndToEnd(t *testing.T) {
 	}
 	if text, _ := st.readNote("Inbox.md"); text != "inbox, changed" {
 		t.Fatalf("inbox: %q", text)
+	}
+}
+
+// A note over the size limit is not taken, and the connection says which.
+func TestOversizeNoteIsWarned(t *testing.T) {
+	in := instance(t)
+	var said []string
+	in.Warn = func(m string) { said = append(said, m) }
+	pair(t, in)
+	big := strings.Repeat("x", maxNote+1)
+	if _, err := push(t, in, batchOf("b2", []upsert{n("Big/Huge.md", big), n("Fine.md", "ok")}, nil, nil)); err != nil {
+		t.Fatal(err)
+	}
+	if len(said) == 0 || !strings.Contains(said[len(said)-1], "Big/Huge.md") || strings.Contains(said[len(said)-1], "Fine.md") {
+		t.Fatalf("warning: %q", said)
+	}
+	if r := read(t, in, "notes", nil); strings.Contains(r.Data, "Huge") || !strings.Contains(r.Data, "Fine.md") {
+		t.Fatalf("notes: %q", r.Data)
+	}
+	// The note is made smaller and taken: the warning goes.
+	if _, err := push(t, in, batchOf("b3", []upsert{n("Big/Huge.md", "short now")}, nil, nil)); err != nil {
+		t.Fatal(err)
+	}
+	if said[len(said)-1] != "" {
+		t.Fatalf("warning not taken back: %q", said)
+	}
+}
+
+// A note saved again inside the quiet time is told when the time is over, by the next batch.
+func TestChangeInsideQuietTimeIsToldLater(t *testing.T) {
+	in := instance(t)
+	pair(t, in)
+	start := clock
+	defer func() { clock = start }()
+	evs, err := push(t, in, batchOf("b2", []upsert{n("Projects/Alpha.md", "# Alpha\nv2\n")}, nil, nil))
+	if err != nil || len(evs) != 1 || evs[0].Type != EventChanged {
+		t.Fatalf("first change: %v %+v", err, evs)
+	}
+	clock = start.Add(5 * time.Minute)
+	if evs, err = push(t, in, batchOf("b3", []upsert{n("Projects/Alpha.md", "# Alpha\nv3\n")}, nil, nil)); err != nil || len(evs) != 0 {
+		t.Fatalf("inside the quiet time: %v %+v", err, evs)
+	}
+	clock = start.Add(changeQuiet + time.Minute)
+	evs, err = push(t, in, batchOf("b4", []upsert{n("Other.md", "x")}, nil, nil))
+	var changed []connectors.Event
+	for _, e := range evs {
+		if e.Type == EventChanged && e.Facts["path"] == "Projects/Alpha.md" {
+			changed = append(changed, e)
+		}
+	}
+	if err != nil || len(changed) != 1 {
+		t.Fatalf("after the quiet time: %v %+v", err, evs)
+	}
+	clock = start.Add(changeQuiet + 2*time.Minute)
+	if evs, _ = push(t, in, batchOf("b5", []upsert{n("Other.md", "y")}, nil, nil)); len(evs) != 0 && evs[0].Facts["path"] == "Projects/Alpha.md" {
+		t.Fatalf("told twice: %+v", evs)
+	}
+}
+
+// Dated tasks inside a bulk batch are still told, one by one.
+func TestBulkKeepsTasks(t *testing.T) {
+	in := instance(t)
+	pair(t, in)
+	var up []upsert
+	for i := range bulk + 5 {
+		up = append(up, n("Bulk/n"+time.Duration(i).String()+".md", "- [ ] call 📅 2026-11-2"+string(rune('0'+i%10))+"\n"))
+	}
+	evs, err := push(t, in, batchOf("b2", up, nil, nil))
+	var bulkEv, tasks int
+	for _, e := range evs {
+		switch e.Type {
+		case EventChanged:
+			bulkEv++
+		case EventTask:
+			tasks++
+		}
+	}
+	if err != nil || bulkEv != 1 || tasks != bulk+5 {
+		t.Fatalf("bulk %d tasks %d: %v", bulkEv, tasks, err)
+	}
+}
+
+// With no further batch, the poll tells the change the quiet time withheld.
+func TestPollTellsWithheldChange(t *testing.T) {
+	in := instance(t)
+	pair(t, in)
+	start := clock
+	defer func() { clock = start }()
+	if _, err := push(t, in, batchOf("b2", []upsert{n("Projects/Alpha.md", "# Alpha\nv2\n")}, nil, nil)); err != nil {
+		t.Fatal(err)
+	}
+	clock = start.Add(5 * time.Minute)
+	if _, err := push(t, in, batchOf("b3", []upsert{n("Projects/Alpha.md", "# Alpha\nv3\n")}, nil, nil)); err != nil {
+		t.Fatal(err)
+	}
+	if evs, _, err := (vaultConn{}).Poll(context.Background(), in, ""); err != nil || len(evs) != 0 {
+		t.Fatalf("too early: %v %+v", err, evs)
+	}
+	clock = start.Add(changeQuiet + time.Minute)
+	evs, _, err := vaultConn{}.Poll(context.Background(), in, "")
+	if err != nil || len(evs) != 1 || evs[0].Type != EventChanged || evs[0].Facts["path"] != "Projects/Alpha.md" {
+		t.Fatalf("poll: %v %+v", err, evs)
+	}
+	// The runner did not keep that batch (it starts from the cursor before): the change is told again.
+	again, kept, _ := vaultConn{}.Poll(context.Background(), in, "")
+	if len(again) != 1 || again[0].ID != evs[0].ID {
+		t.Fatalf("not kept, not told again: %+v", again)
+	}
+	// Kept: never again.
+	if evs, _, _ = (vaultConn{}).Poll(context.Background(), in, kept); len(evs) != 0 {
+		t.Fatalf("told twice: %+v", evs)
 	}
 }

@@ -68,6 +68,8 @@ type Deps struct {
 	Automations AutomationsSink
 	// History keeps the machines' chats (internal/hub/history); nil: the hub takes none.
 	History HistorySink
+	// Sources binds the managed connections (internal/hub/sources) and is told of every fresh link; nil: none.
+	Sources SourcesSink
 	// Switches turns on the owner's rule of opening a machine (machaccess.FeatureOwnWork); nil keeps it off.
 	Switches switches.Gate
 	// Notice mails a person a short notice with a link (a debug opening of their machine); nil sends nothing.
@@ -95,6 +97,11 @@ type HistorySink interface {
 	Connected(m store.Machine, features []string)
 	Live(ctx context.Context, m store.Machine, raw json.RawMessage)
 	Backfill(ctx context.Context, m store.Machine, raw json.RawMessage)
+}
+
+// SourcesSink is told of a fresh link after hello (internal/hub/sources): a machine with sources.v1 gets its bindings.
+type SourcesSink interface {
+	Connected(m store.Machine, features []string)
 }
 
 // AutomationsSink takes the automations.result event of a machine's agent.
@@ -172,6 +179,7 @@ type Service struct {
 	// automations takes the report of a conversation an automation run started (nil: automations are off).
 	automations AutomationsSink
 	history     HistorySink
+	sources     SourcesSink
 	prov        provider.Provider
 	pub         Publisher
 	gate        FeatureGate
@@ -194,7 +202,7 @@ type Service struct {
 
 // New makes the service.
 func New(d Deps) *Service {
-	s := &Service{cfg: d.Config, db: d.DB, auth: d.Auth, spaces: d.Spaces, reg: d.Reg, events: d.Spaces.Events(), tickets: d.Tickets, lim: d.Limiter, log: d.Log, now: d.Now, revoked: d.OnRevoked, usage: d.Usage, budget: d.Budget, env: d.Env, design: d.Design, projects: d.Projects, slot: d.NoticeSlot, docs: d.Docs, proposals: d.Proposals, tbotJoin: d.TbotJoin, automations: d.Automations, history: d.History, prov: d.Provider, pub: d.Publisher, gate: d.Features, notice: d.Notice}
+	s := &Service{cfg: d.Config, db: d.DB, auth: d.Auth, spaces: d.Spaces, reg: d.Reg, events: d.Spaces.Events(), tickets: d.Tickets, lim: d.Limiter, log: d.Log, now: d.Now, revoked: d.OnRevoked, usage: d.Usage, budget: d.Budget, env: d.Env, design: d.Design, projects: d.Projects, slot: d.NoticeSlot, docs: d.Docs, proposals: d.Proposals, tbotJoin: d.TbotJoin, automations: d.Automations, history: d.History, sources: d.Sources, prov: d.Provider, pub: d.Publisher, gate: d.Features, notice: d.Notice}
 	s.res.init()
 	if s.now == nil {
 		s.now = time.Now

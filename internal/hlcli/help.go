@@ -652,7 +652,7 @@ as <peer-message person=… machine=… chat=… ref=…>…</peer-message>: bui
 "harnessly peers send <ref> …"; the envelope carries no command to copy. The
 other side decides who may write to it (Settings → Machines → «Связь между агентами»); a refusal says why.
 `,
-	"routine": `harnessly routine [list] | show ID | create FLAGS | set ID FLAGS | pause ID | resume ID | run ID | runs ID | forget ID | delete ID
+	"routine": `harnessly routine [list] | show ID | create FLAGS | set ID FLAGS | pause ID | resume ID | run ID | fire ID --text T|- | fire-key ID | runs ID | forget ID | delete ID
 
   harnessly routine create --name "Дайджест дня" --cron "0 9 * * 1-5" --words "по будням в 9:00" \
     --prompt "Собери, что изменилось за сутки в моих задачах и MR: Итог, Ждут меня, Риски" \
@@ -660,6 +660,11 @@ other side decides who may write to it (Settings → Machines → «Связь �
   harnessly routine create --name "Убрать флаг" --cron "0 12 25 11 *" --once --autonomy draft --prompt -
   harnessly routine set ID --when failure --to telegram       only tell me when it fails
   harnessly routine run ID                                    run it now, outside the schedule
+  harnessly routine create --name "Новые заказы" --cron "*/10 * * * *" --gate 'test -n "$(ls ~/orders/new)"' --prompt -
+                                                              a gate: the agent wakes only when there is something
+  harnessly routine create --name "Разбор алерта" --signal --prompt "Разбери алерт: причина и что сделать"
+  harnessly routine fire ID --text "CPU 98% на api-3"          run it now with a text (an alert's body)
+  harnessly routine fire-key ID                               a key to fire it from outside: POST the text to its address
   harnessly routine runs ID                                   its runs: ok, quiet (nothing new) or failed, with the summary
 
 A routine is run by the hub on one of your machines (the main one, or the best free one), in a new chat, with no one
@@ -670,6 +675,12 @@ Flags:
   --name N            the name, unique among your routines
   --prompt TEXT|-     what to do; "-" reads it from stdin
   --cron EXPR         five fields, minute hour day month weekday (0 9 * * 1-5); --tz ZONE (Europe/Moscow)
+  --on-event SOURCE   run on an event of your machine's connectors instead (mail, calendar, feed, chat, files, webhook)
+  --signal            run only on a signal (fire, or POST with the fire key), no schedule
+  --gate CMD          a precondition run on the machine before each run by schedule or event (read-only, no tokens):
+                      it prints {"wake": false} to let the agent sleep, or {"wake": true, "message": "…", "state": "…"};
+                      without JSON, exit 0 wakes and 1 sleeps. $HARNESS_ROUTINE_STATE is the memory; --gate-timeout SEC
+                      (30, at most 120). A connector's question is a command too: harnessly connector read …
   --words TEXT        the schedule as the person said it, shown instead of the cron
   --model M           sonnet (the default for routines), haiku, opus; "default" follows the hub's setting
   --when POLICY       when the person hears: changed (default: ok or failed, not quiet), always, failure, never
@@ -680,6 +691,7 @@ Flags:
   --once, --until YYYY-MM-DD   run one time, or stop after that day
   --budget USD        the run's spending cap the agent is told to keep
   --chat ID           the chat the routine was made in (shown as «Открыть чат задачи»)
+  --context continue  each run goes into the --chat chat itself (after its turn, waking it), not a new chat
   --off / --on        make it paused / running
 `,
 	"memory": `harnessly memory [status] | harnessly memory sync [--cwd DIR | --all]

@@ -9,6 +9,14 @@ export type GrantRole = 'admin' | 'lead';
 export type Needs = 'org_admin' | 'tenant_admin' | 'team_lead' | 'instance_admin';
 export type OrgsFlag = 'off' | 'on';
 
+/** Where a new Sinopia project lives and which machines get copies. */
+export type DesignPolicy = {
+  /** machine: its files stay on its owner's machines until the owner puts it in the hub; hub: it goes there at once. */
+  placement?: 'machine' | 'hub';
+  /** demand: a machine gets its person's own projects and those taken to work on; auto: every project they may open. */
+  copies?: 'demand' | 'auto';
+};
+
 export type Org = {
   id: string;
   slug: string;
@@ -20,6 +28,8 @@ export type Org = {
   appsConsent?: AppsConsent;
   /** May a member connect a machine of their own; absent on an older hub, which means yes. */
   memberMachines?: boolean;
+  /** The organization's own rule for Sinopia projects; an absent field takes the installation's default. */
+  designPolicy?: DesignPolicy;
   /** The integrations for the chat's links; a field that is not named is absent. */
   links?: OrgLinks;
 };

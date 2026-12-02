@@ -35,6 +35,8 @@ type fakeTG struct {
 	edits  []map[string]any
 	acks   []map[string]any
 	leaves []map[string]any
+	// refuse answers getUpdates with this error code (409 another reader, 429 too many requests) while set.
+	refuse int
 }
 
 func (f *fakeTG) push(u map[string]any) {
@@ -89,6 +91,18 @@ func (f *fakeTG) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "getMe":
 		ok(map[string]any{"id": 1, "is_bot": true, "first_name": "Bot", "username": "my_bot"})
 	case "getUpdates":
+		f.mu.Lock()
+		refuse := f.refuse
+		f.mu.Unlock()
+		if refuse != 0 {
+			w.WriteHeader(refuse)
+			a := map[string]any{"ok": false, "error_code": refuse, "description": "Conflict: terminated by other getUpdates request"}
+			if refuse == http.StatusTooManyRequests {
+				a["description"], a["parameters"] = "Too Many Requests: retry after 1", map[string]any{"retry_after": 1}
+			}
+			_ = json.NewEncoder(w).Encode(a)
+			return
+		}
 		offset, _ := body["offset"].(float64)
 		deadline := time.Now().Add(40 * time.Millisecond)
 		for {
@@ -527,5 +541,33 @@ func TestRestartDoublesNothing(t *testing.T) {
 	}
 	if n := len(w.tg.sentTo(owner)); n != 1 {
 		t.Fatalf("the confirmation was sent %d times", n)
+	}
+}
+
+// TestPollRefusalsAreSaid: a bot whose token another client polls (409) or that Telegram slows down (429) says so on
+// its connection instead of «ok», and the mark goes once the polls pass again.
+func TestPollRefusalsAreSaid(t *testing.T) {
+	w := newWorld(t)
+	s, _, _ := w.start(t)
+	conn := bind(t, w, s, map[string]string{})
+	warning := func() string {
+		c, err := s.Get(conn.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c.Warning
+	}
+	for _, c := range []struct {
+		code int
+		want string
+	}{{http.StatusConflict, "Another client polls this bot's token"}, {http.StatusTooManyRequests, "Telegram asks to wait"}} {
+		w.tg.mu.Lock()
+		w.tg.refuse = c.code
+		w.tg.mu.Unlock()
+		eventually(t, "the warning of "+c.want, func() bool { return strings.Contains(warning(), c.want) })
+		w.tg.mu.Lock()
+		w.tg.refuse = 0
+		w.tg.mu.Unlock()
+		eventually(t, "the warning gone", func() bool { return warning() == "" })
 	}
 }

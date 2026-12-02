@@ -8,8 +8,10 @@ package mcprecipe
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -37,20 +39,42 @@ type thing struct {
 	watch                                 map[string]string
 }
 
-// runResult is a run: the things, whether pages were left unread, the script's memo after it.
+// runResult is a run: the things, whether pages were left unread (and the page to go on from), the script's memo.
 type runResult struct {
+	account    string
 	checkpoint string
 	things     []thing
 	capped     bool
+	next       string
 	memo       json.RawMessage
 }
 
-// run asks the source (every page of it) and maps the answers. memo is the script's memo of the last poll.
-func run(ctx context.Context, in connectors.Instance, r Recipe, cursor string, memo json.RawMessage) (runResult, error) {
+// run asks the source (every page of it, from page on: "" is the first) and maps the answers. memo is the script's
+// memo of the last poll.
+func run(ctx context.Context, in connectors.Instance, r Recipe, cursor string, memo json.RawMessage, from ...string) (runResult, error) {
 	var res runResult
-	srv, err := server(in.Config["server"])
+	ctx, ref, err := scopedRecipeAccount(ctx, in.Config["server"])
 	if err != nil {
 		return res, err
+	}
+	var check func(context.Context) error
+	switch svc := serviceFor(ctx).(type) {
+	case localRecipeAccount:
+		ctx, err = svc.ms.WithPinnedAccount(ctx, svc.id)
+		check = mcpconn.CheckPinnedAccount
+	case *mcpconn.BoundRemote:
+		ctx, check, err = svc.PinRead(ctx, ref)
+	}
+	if err != nil {
+		return res, err
+	}
+	srv, err := server(ctx, ref)
+	if err != nil {
+		return res, err
+	}
+	res.account = in.Config["server"]
+	if strings.HasPrefix(res.account, mcpconn.RecipeAccountPrefix) {
+		res.account = srv.Name
 	}
 	if r.Path != "" {
 		if srv.Transport != mcpconn.API {
@@ -62,6 +86,9 @@ func run(ctx context.Context, in connectors.Instance, r Recipe, cursor string, m
 	}
 	res.memo = memo
 	page := ""
+	if len(from) > 0 && r.Next != nil {
+		page = from[0]
+	}
 	for n := 1; ; n++ {
 		body, call, err := fetch(ctx, in, srv, r, cursor, page)
 		if err != nil {
@@ -97,12 +124,17 @@ func run(ctx context.Context, in connectors.Instance, r Recipe, cursor string, m
 			break
 		}
 		if n >= pageMax {
-			res.capped = true
+			res.capped, res.next = true, next
 			trace(in, connectors.TraceWarn, fmt.Sprintf("%d pages read, more are there: the rest waits for the next poll", pageMax),
 				map[string]any{"pages": pageMax, "next": next})
 			break
 		}
 		page = next
+	}
+	if check != nil {
+		if err := check(ctx); err != nil {
+			return runResult{}, err
+		}
 	}
 	return res, nil
 }
@@ -111,8 +143,9 @@ func run(ctx context.Context, in connectors.Instance, r Recipe, cursor string, m
 // the page put in.
 func fetch(ctx context.Context, in connectors.Instance, srv mcpconn.Server, r Recipe, cursor, page string) (any, map[string]any, error) {
 	began := time.Now()
+	svc := serviceFor(ctx)
 	if r.Path != "" {
-		api, ok := Service.(APICaller)
+		api, ok := svc.(APICaller)
 		if !ok {
 			return nil, nil, connectors.Sayf("API connections are not available on this machine")
 		}
@@ -121,7 +154,7 @@ func fetch(ctx context.Context, in connectors.Instance, srv mcpconn.Server, r Re
 			if v == "{{cursor}}" && cursor == "" {
 				continue
 			}
-			query[k] = strings.ReplaceAll(v, "{{cursor}}", cursor)
+			query[k] = strings.ReplaceAll(withFallback(v, cursor), "{{cursor}}", cursor)
 		}
 		if page != "" {
 			query[r.Next.Arg] = page
@@ -131,12 +164,19 @@ func fetch(ctx context.Context, in connectors.Instance, srv mcpconn.Server, r Re
 		a, err := api.CallAPI(ctx, srv.ID, mcpconn.APIRequest{Method: "GET", Path: path, Query: query})
 		took := time.Since(began)
 		call := map[string]any{"get": path, "query": query, "ms": took.Milliseconds(), "status": a.Status}
+		if errors.Is(err, mcpconn.ErrAccountChanged) {
+			return nil, nil, err
+		}
 		if err != nil {
 			call["error"] = err.Error()
 			trace(in, connectors.TraceError, fmt.Sprintf("%s GET %s failed: %v", srv.Name, path, err), call)
 			return nil, nil, connectors.Sayf("%s did not answer GET %s", srv.Name, path)
 		}
 		call["answer"] = json.RawMessage(clipJSON(a.Body))
+		if a.Status == 401 {
+			trace(in, connectors.TraceError, fmt.Sprintf("%s GET %s answered 401: the sign-in expired", srv.Name, path), call)
+			return nil, nil, connectors.Sayf("%s refused the sign-in (HTTP 401): it expired — sign in again in Settings → Connections", srv.Name)
+		}
 		if a.Status < 200 || a.Status > 299 {
 			trace(in, connectors.TraceError, fmt.Sprintf("%s GET %s answered %d", srv.Name, path, a.Status), call)
 			return nil, nil, connectors.Sayf("%s answered HTTP %d to GET %s", srv.Name, a.Status, path)
@@ -163,8 +203,11 @@ func fetch(ctx context.Context, in connectors.Instance, srv mcpconn.Server, r Re
 			return nil, nil, err
 		}
 	}
-	raw, err := Service.CallTool(ctx, srv.ID, callTool, callRaw)
+	raw, err := svc.CallTool(ctx, srv.ID, callTool, callRaw)
 	took := time.Since(began)
+	if errors.Is(err, mcpconn.ErrAccountChanged) {
+		return nil, nil, err
+	}
 	if err != nil {
 		trace(in, connectors.TraceError, fmt.Sprintf("%s %s failed in %s: %v", srv.Name, r.Tool, took.Round(time.Millisecond), err),
 			map[string]any{"tool": r.Tool, "args": json.RawMessage(args), "ms": took.Milliseconds(), "error": err.Error()})
@@ -172,7 +215,7 @@ func fetch(ctx context.Context, in connectors.Instance, srv mcpconn.Server, r Re
 	}
 	// The service's answer stays on the machine: the trace is the owner's, read by the page of this runtime only.
 	call := map[string]any{"tool": r.Tool, "args": json.RawMessage(args), "ms": took.Milliseconds(), "answer": json.RawMessage(raw)}
-	body, err := answer(raw)
+	body, err := answerOf(raw, r.Script != "")
 	if err != nil {
 		call["error"] = connectors.Say(err)
 		trace(in, connectors.TraceError, r.Tool+": "+connectors.Say(err), call)
@@ -203,7 +246,7 @@ func (r Recipe) listOfAnswer(ctx context.Context, in connectors.Instance, body a
 			map[string]any{"version": r.Version, "items": len(out.Items)})
 		return out.Items, nil
 	}
-	got := pick(body, r.Items)
+	got := pickItems(body, r.Items)
 	if got == nil && r.PageCursor == "" {
 		return nil, nil // an empty answer: nothing there now
 	}
@@ -220,8 +263,8 @@ const factMax = 120
 
 // mapThing is a thing of the answer as the recipe maps it; false when it has no id or the filter leaves it out.
 func (r Recipe) mapThing(v any) (thing, bool) {
-	t := thing{id: str(pick(v, r.ID)), actor: str(pick(v, r.Actor)), title: str(pick(v, r.Title)),
-		url: str(pick(v, r.URL)), thread: str(pick(v, r.Thread))}
+	t := thing{id: str(pick(v, r.ID)), actor: field(v, r.Actor), title: field(v, r.Title),
+		url: field(v, r.URL), thread: field(v, r.Thread)}
 	if t.id == "" || !r.passes(v) {
 		return t, false
 	}
@@ -246,4 +289,53 @@ func (r Recipe) mapThing(v any) (thing, bool) {
 		t.watch[f] = str(pick(v, f))
 	}
 	return t, true
+}
+
+// pickItems is the list at items; "a|b|c" names the places it may be, the first that holds a list wins ("" — the
+// answer itself, tried last).
+func pickItems(body any, items string) any {
+	if !strings.Contains(items, "|") {
+		return pick(body, items)
+	}
+	alts := strings.Split(items, "|")
+	root := false
+	for _, a := range alts {
+		if a == "" {
+			root = true
+			continue
+		}
+		if v, ok := pick(body, a).([]any); ok {
+			return v
+		}
+	}
+	if root {
+		if v, ok := body.([]any); ok {
+			return v
+		}
+	}
+	for _, a := range alts {
+		if a != "" {
+			if v := pick(body, a); v != nil {
+				return v
+			}
+		}
+	}
+	return nil
+}
+
+// cursorFallback is "{{cursor|24h}}": the cursor, or before the first one the time that long ago (RFC 3339, UTC), so a
+// service that wants a «since» gets one on the first poll too.
+var cursorFallback = regexp.MustCompile(`\{\{cursor\|(\d+[smh])\}\}`)
+
+func withFallback(s, cursor string) string {
+	return cursorFallback.ReplaceAllStringFunc(s, func(m string) string {
+		if cursor != "" {
+			return cursor
+		}
+		d, err := time.ParseDuration(cursorFallback.FindStringSubmatch(m)[1])
+		if err != nil {
+			return ""
+		}
+		return time.Now().Add(-d).UTC().Format(time.RFC3339)
+	})
 }

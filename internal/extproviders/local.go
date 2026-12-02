@@ -249,13 +249,105 @@ const LocalWindow = 32 << 10
 // maxShown bounds the models /api/show is asked about: a server with a long shelf is not asked a hundred times.
 const maxShown = 30
 
-// windows asks an Ollama for what it knows of its models' windows: the model's own limit (/api/show) and the context a
-// loaded one runs with (/api/ps). The window a chat is told is the context the model runs with, else its limit up to
-// LocalWindow. A server that is no Ollama has no such routes and keeps what /v1/models said.
+// windows asks the server what it knows of its models' windows, each kind by its own routes: an Ollama, an LM Studio,
+// a llama.cpp server. The window a chat is told is the context the model runs with, else its limit up to LocalWindow.
+// A server of none of these kinds keeps what /v1/models said (vLLM says max_model_len there). A server at an address
+// the person typed is named by the kind that answered, so the card can say how to give that one a bigger context.
 func (d *Discoverer) windows(ctx context.Context, root string, s *LocalServer) {
+	kind := ""
+	switch {
+	case d.ollamaWindows(ctx, root, s):
+		kind = "ollama"
+	case d.lmStudioWindows(ctx, root, s):
+		kind = "lmstudio"
+	case d.llamaCppWindows(ctx, root, s):
+		kind = "llamacpp"
+	}
+	if kind != "" && s.Kind == "custom" {
+		s.Kind = kind
+	}
+}
+
+// running notes the context a loaded model runs with: the smallest of them is the one the person is told.
+func (s *LocalServer) running(n int) {
+	if n > 0 && (s.Context == 0 || n < s.Context) {
+		s.Context = n
+	}
+}
+
+// lmStudioWindows reads LM Studio's own list (/api/v0/models): the model's limit and, for a loaded one, the context
+// it was loaded with (LM Studio loads with 4096 by default too).
+func (d *Discoverer) lmStudioWindows(ctx context.Context, root string, s *LocalServer) bool {
+	status, raw, err := d.do(ctx, http.MethodGet, root+"/api/v0/models", nil)
+	if err != nil || status != http.StatusOK {
+		return false
+	}
+	var doc struct {
+		Data []struct {
+			ID     string `json:"id"`
+			State  string `json:"state"`
+			Max    int    `json:"max_context_length"`
+			Loaded int    `json:"loaded_context_length"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(raw, &doc) != nil || doc.Data == nil {
+		return false
+	}
+	byID := map[string]int{}
+	for _, m := range doc.Data {
+		switch {
+		case m.Loaded > 0 && m.Loaded <= MaxWindow:
+			byID[m.ID] = m.Loaded
+			s.running(m.Loaded)
+		case m.Max > 0 && m.Max <= MaxWindow:
+			byID[m.ID] = min(m.Max, LocalWindow)
+		}
+	}
+	for i := range s.Models {
+		if n := byID[s.Models[i].ID]; n > 0 && s.Models[i].Window == 0 {
+			s.Models[i].Window = n
+		}
+	}
+	return true
+}
+
+// llamaCppWindows reads a llama.cpp server's /props: the context of a slot, which is what one chat gets (the server's
+// -c split among its parallel slots).
+func (d *Discoverer) llamaCppWindows(ctx context.Context, root string, s *LocalServer) bool {
+	status, raw, err := d.do(ctx, http.MethodGet, root+"/props", nil)
+	if err != nil || status != http.StatusOK {
+		return false
+	}
+	var props struct {
+		Settings struct {
+			Ctx int `json:"n_ctx"`
+		} `json:"default_generation_settings"`
+		Ctx int `json:"n_ctx"`
+	}
+	if json.Unmarshal(raw, &props) != nil {
+		return false
+	}
+	n := props.Settings.Ctx
+	if n <= 0 {
+		n = props.Ctx
+	}
+	if n <= 0 || n > MaxWindow {
+		return false
+	}
+	s.running(n)
+	for i := range s.Models {
+		if s.Models[i].Window == 0 {
+			s.Models[i].Window = n
+		}
+	}
+	return true
+}
+
+// ollamaWindows asks an Ollama for the model's own limit (/api/show) and the context a loaded one runs with (/api/ps).
+func (d *Discoverer) ollamaWindows(ctx context.Context, root string, s *LocalServer) bool {
 	status, raw, err := d.do(ctx, http.MethodGet, root+"/api/ps", nil)
 	if err != nil || status != http.StatusOK {
-		return
+		return false
 	}
 	var ps struct {
 		Models []struct {
@@ -263,16 +355,14 @@ func (d *Discoverer) windows(ctx context.Context, root string, s *LocalServer) {
 			Context int    `json:"context_length"`
 		} `json:"models"`
 	}
-	if json.Unmarshal(raw, &ps) != nil {
-		return
+	if json.Unmarshal(raw, &ps) != nil || ps.Models == nil {
+		return false
 	}
 	loaded := map[string]int{}
 	for _, m := range ps.Models {
 		if m.Context > 0 {
 			loaded[m.Name] = m.Context
-			if s.Context == 0 || m.Context < s.Context {
-				s.Context = m.Context
-			}
+			s.running(m.Context)
 		}
 	}
 	for i := range s.Models {
@@ -301,6 +391,7 @@ func (d *Discoverer) windows(ctx context.Context, root string, s *LocalServer) {
 			}
 		}
 	}
+	return true
 }
 
 func (d *Discoverer) do(ctx context.Context, method, target string, body *bytes.Reader, extra ...http.Header) (int, []byte, error) {

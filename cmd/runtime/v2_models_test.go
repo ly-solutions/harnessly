@@ -88,7 +88,7 @@ func TestClaudeModelsOfTheMachine(t *testing.T) {
 // Codex says in its model cache what each model is for and which depth it starts at.
 func TestCodexModelsOfTheMachine(t *testing.T) {
 	cache := `{"fetched_at":"2026-10-22T10:00:00Z","models":[
-	  {"slug":"gpt-5.5","display_name":"GPT-5.5","description":"Frontier model for complex coding.","visibility":"list",
+	  {"slug":"gpt-7","display_name":"GPT-7","description":"Frontier model for complex coding.","visibility":"list",
 	   "default_reasoning_level":"medium","supported_reasoning_levels":[{"effort":"low"},{"effort":"medium"},{"effort":"high"},{"effort":"xhigh"}]},
 	  {"slug":"hidden","display_name":"Hidden","description":"x","visibility":"hide","supported_reasoning_levels":[]}]}`
 	ms := machineModels(t, `{}`, cache).v2Models(wire.ProviderCodex)
@@ -96,7 +96,7 @@ func TestCodexModelsOfTheMachine(t *testing.T) {
 		t.Fatalf("models: %+v", ms)
 	}
 	m := ms[0]
-	if m.ID != "gpt-5.5" || m.Hint != "Frontier model for complex coding." || m.DefaultEffort == nil || *m.DefaultEffort != wire.EffortMedium ||
+	if m.ID != "gpt-7" || m.Hint != "Frontier model for complex coding." || m.DefaultEffort == nil || *m.DefaultEffort != wire.EffortMedium ||
 		len(m.Efforts) != 4 || m.Efforts[3] != wire.EffortXHigh {
 		t.Fatalf("model: %+v", m)
 	}
@@ -123,8 +123,8 @@ func TestCodexModelsWithoutCacheAndUltra(t *testing.T) {
 			t.Errorf("%s: %v", m.ID, err)
 		}
 	}
-	cache := `{"models":[{"slug":"gpt-5.6-sol","visibility":"list","default_reasoning_level":"low","supported_reasoning_levels":[{"effort":"high"},{"effort":"ultra"}]}]}`
-	if got := byID(machineModels(t, `{}`, cache).v2Models(wire.ProviderCodex), "gpt-5.6-sol"); len(got.Efforts) != 2 || got.Efforts[1] != wire.EffortUltra {
+	cache := `{"models":[{"slug":"gpt-7-sol","visibility":"list","default_reasoning_level":"low","supported_reasoning_levels":[{"effort":"high"},{"effort":"ultra"}]}]}`
+	if got := byID(machineModels(t, `{}`, cache).v2Models(wire.ProviderCodex), "gpt-7-sol"); len(got.Efforts) != 2 || got.Efforts[1] != wire.EffortUltra {
 		t.Errorf("from the cache: %+v", got)
 	}
 }
@@ -187,7 +187,7 @@ func TestModelCatalogSourceOfTheMachine(t *testing.T) {
 	if fallback == nil || fallback.Source != "static" || fallback.FetchedAt != nil || len(fallback.Warnings) == 0 {
 		t.Fatalf("fallback: %+v", fallback)
 	}
-	cache := `{"fetched_at":"2026-11-01T10:00:00Z","models":[{"slug":"gpt-5.6-sol","visibility":"list","supported_reasoning_levels":[{"effort":"high"}]}]}`
+	cache := `{"fetched_at":"2026-11-01T10:00:00Z","models":[{"slug":"gpt-7-sol","visibility":"list","supported_reasoning_levels":[{"effort":"high"}]}]}`
 	cached := machineModels(t, `{}`, cache).v2Catalog(wire.ProviderCodex)
 	if cached == nil || cached.Source != "models-cache" || cached.FetchedAt == nil || len(cached.Warnings) != 0 {
 		t.Fatalf("cached: %+v", cached)

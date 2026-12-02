@@ -48,7 +48,28 @@ func (s *Service) Select(cap Capability, id string) (Conn, []Conn, error) {
 		return eligible[0], nil, nil
 	case len(defaults) == 1:
 		return defaults[0], nil, nil
-	default:
-		return Conn{}, eligible, ErrAccountRequired
 	}
+	// When only the deployment's own connections exist (e.g. env-tracker + env-gitlab) and the person has not picked
+	// a primary, a dedicated issue tracker (issues without code) is the deployment's default tracker.
+	if cap == Issues && allEnv(eligible) {
+		var trackers []Conn
+		for _, c := range eligible {
+			if !c.Has(Code) {
+				trackers = append(trackers, c)
+			}
+		}
+		if len(trackers) == 1 {
+			return trackers[0], nil, nil
+		}
+	}
+	return Conn{}, eligible, ErrAccountRequired
+}
+
+func allEnv(conns []Conn) bool {
+	for _, c := range conns {
+		if !c.Env {
+			return false
+		}
+	}
+	return len(conns) > 0
 }

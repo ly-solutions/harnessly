@@ -7,6 +7,8 @@ vi.mock('@/next/commands', () => ({ createConversation: create }));
 const record = vi.hoisted(() => vi.fn(() => Promise.resolve({ id: 'abc', conv: 'tab-new' })));
 vi.mock('@/next/features/designly/api', () => ({ recordDesignChat: record }));
 const goTo = vi.hoisted(() => vi.fn());
+const askVoiceStart = vi.hoisted(() => vi.fn());
+vi.mock('@/next/features/voice-live/field', () => ({ askVoiceStart }));
 vi.mock('@/next/routes/routes', async (original) => ({
   ...(await original<typeof import('@/next/routes/routes')>()),
   goTo,
@@ -40,7 +42,7 @@ const putList = (list: Conversation[]) =>
   });
 
 /** A create that answers when the test says so. */
-const pendingCreate = () => {
+const pendingCreate = (firstClientId: string | null = 'c-1') => {
   let finish: (id: string | null) => void = () => {};
   const conversation = new Promise<string | null>((resolve) => {
     finish = resolve;
@@ -48,7 +50,7 @@ const pendingCreate = () => {
   const done = conversation.then((id) =>
     id ? { k: 'done' } : { k: 'failed', failure: { r: 'refused', code: 'internal' } },
   );
-  create.mockReturnValueOnce({ firstClientId: 'c-1', conversation, done });
+  create.mockReturnValueOnce({ firstClientId, conversation, done });
   return finish;
 };
 
@@ -222,5 +224,79 @@ describe("the design's first message", () => {
     expect(onCreated).toHaveBeenCalledWith('tab-app');
     expect(record).not.toHaveBeenCalled();
     expect(designBindingStore.get(key)).toEqual({ id: 'tab-app', fresh: true });
+  });
+
+  it('the voice button with nothing typed makes an empty chat and asks its field to talk (HRN-1850)', async () => {
+    const finish = pendingCreate(null);
+    askVoiceStart.mockClear();
+    const clientId = startDesignConv({
+      machine: M,
+      design: 'abc',
+      key: KEY,
+      dir: DIR,
+      choice: null,
+      text: '',
+      attachments: [],
+      onRefused: vi.fn(),
+      talk: true,
+    });
+    expect(clientId).not.toBeNull();
+    expect(create.mock.calls[0][1]).not.toHaveProperty('first');
+    // A second press while it is made does nothing.
+    expect(
+      startDesignConv({
+        machine: M,
+        design: 'abc',
+        key: KEY,
+        dir: DIR,
+        choice: null,
+        text: '',
+        attachments: [],
+        onRefused: vi.fn(),
+        talk: true,
+      }),
+    ).toBeNull();
+    expect(askVoiceStart).not.toHaveBeenCalled();
+    await act(async () => finish('tab-talk'));
+    expect(designBindingStore.get(KEY)).toEqual({ id: 'tab-talk', fresh: true });
+    expect(askVoiceStart).toHaveBeenCalledTimes(1);
+  });
+
+  it('the voice button with words sends them as the first message and talks', async () => {
+    const finish = pendingCreate();
+    askVoiceStart.mockClear();
+    expect(
+      startDesignConv({
+        machine: M,
+        design: 'abc',
+        key: KEY,
+        dir: DIR,
+        choice: null,
+        text: 'hi',
+        attachments: [],
+        onRefused: vi.fn(),
+        talk: true,
+      }),
+    ).toBe('c-1');
+    expect(create.mock.calls[0][1]).toMatchObject({ first: { text: 'hi' } });
+    await act(async () => finish('tab-talk'));
+    expect(askVoiceStart).toHaveBeenCalledTimes(1);
+  });
+
+  it('a plain first message does not start the voice', async () => {
+    const finish = pendingCreate();
+    askVoiceStart.mockClear();
+    startDesignConv({
+      machine: M,
+      design: 'abc',
+      key: KEY,
+      dir: DIR,
+      choice: null,
+      text: 'hi',
+      attachments: [],
+      onRefused: vi.fn(),
+    });
+    await act(async () => finish('tab-new'));
+    expect(askVoiceStart).not.toHaveBeenCalled();
   });
 });

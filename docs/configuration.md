@@ -431,7 +431,7 @@ Run only trusted cells. The machine agent treats notebook routes as terminal acc
 | `RUNTIME_V2`, `RUNTIME_V2_FAKE`, `RUNTIME_V2_FAKE_STEP_MS` | `RUNTIME_V2=off` leaves the runtime without the v2 API (a page reads that as "update the runtime"). `RUNTIME_V2_FAKE=1` serves fixtures and a scripted agent instead of the conversations, paced by `RUNTIME_V2_FAKE_STEP_MS`: for the page's development and end-to-end tests |
 | `RUNTIME_SECRETS_MODE`, `RUNTIME_SECRETS_VAULT_*`, `RUNTIME_SECRETS_EXEC`, `RUNTIME_SECRETS_EXEC_PREFIX`, `RUNTIME_SECRETS_REF_PREFIXES`, `AGENT_HUB_SAFE` | [the safe](safe.md) |
 | `RUNTIME_APPS_PROXY`, `RUNTIME_APPS_NO_PROXY`, `RUNTIME_APPS_CLIENT_CERT_FILE`, `RUNTIME_APPS_CLIENT_KEY_FILE`, `RUNTIME_APPS_REQUIRE_SIGNED`, `RUNTIME_VOICE_MODEL_HOST`, `RUNTIME_VOICE_RUNTIME_HOST` | [a closed network](self-host/closed-network.md) |
-| `RUNTIME_APPS_SYNC`, `RUNTIME_APPS_SYNC_CONSENT` | [the hub's set of apps](hub/apps-set.md), [apps](apps.md) |
+| `RUNTIME_APPS_SYNC`, `RUNTIME_APPS_SYNC_CONSENT`, `RUNTIME_APP_OPEN_EVENT` | [the hub's set of apps](hub/apps-set.md), [apps](apps.md) |
 | `RUNTIME_OTLP_ENDPOINT`, `RUNTIME_OTLP_LOGS_ENDPOINT`, `RUNTIME_OTLP_HEADERS`, `RUNTIME_OTLP_SERVICE_NAME`, `RUNTIME_OTLP_RESOURCE_ATTRIBUTES` | [observability](self-host/observability.md) |
 | `RUNTIME_PROFILES_FILE`, `RUNTIME_PROFILES_ADAPTER_URL`, `RUNTIME_PROFILES_ADAPTER_TOKEN_FILE`, `RUNTIME_PROFILES_SECRET_CMD` | [model profiles](model-profiles.md) |
 | `RUNTIME_CONNECTION_ADAPTERS_FILE`, `RUNTIME_DOC_ADAPTERS_FILE`, `RUNTIME_DOCUMENT_READER_PACKAGES`, `RUNTIME_MEMORY_ADAPTERS_FILE` | [connection adapters](connection-adapters.md), [document adapters](doc-adapters.md), [memory adapters](memory-adapters.md) |
@@ -500,7 +500,7 @@ can serve the same build while the machine behind it is down.
 | `RUNTIME_DESIGN_NAME` | the design tool's name in the page's texts: sidebar, pane, tab, hints (default `Designly`) |
 | `RUNTIME_APP_MARK_URL` | the URL of the product mark the page shows in place of the harnessly one and gives the browser as the tab icon (default: the harnessly mark) |
 | `RUNTIME_LOCALE` | the API's language, and the page's until a person chooses another or, with this unset, their browser's: `en` (default) or `ru` |
-| `RUNTIME_WEB_FEATURES` | optional parts of the page, comma separated: `chats` (plain chats through an OpenWebUI next to the runtime), `efficiency` (the team report), `vault` (the password safe), `design` (the design library tab of the old panel), `languages` (additional interface languages), `unified-connections` (ordinary chat links open in a sandboxed preview using the device's network, with an option to open the unchanged original URL in a browser tab); none by default. Unknown names, including the retired `next-ui`, are ignored |
+| `RUNTIME_WEB_FEATURES` | optional parts of the page, comma separated: `chats` (plain chats through an OpenWebUI next to the runtime), `efficiency` (the team report), `vault` (the password safe), `design` (the design library tab of the old panel); none by default. Unknown names, including the retired `next-ui`, are ignored |
 | `RUNTIME_WEB_COPY_FILE` | a JSON file of product copy the page uses instead of its defaults (welcome line, suggested first prompts) |
 | `RUNTIME_PEOPLE` | `login=Name` pairs, comma separated: display names of the people of this installation (greeting, statistics, mentions) |
 | `RUNTIME_PANE_HOSTS` | extra hosts whose pages the side pane's browser tab may open |

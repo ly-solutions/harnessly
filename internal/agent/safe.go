@@ -173,7 +173,11 @@ type LocalSafe struct {
 var _ secrets.KV = LocalSafe{}
 
 func (l LocalSafe) call(req hubproto.SecretsRequest) (SafeAnswer, error) {
-	status, raw, err := CallLocal(l.HTTP, l.DataDir, l.TokenHeader, SafeRoute, req, 2*safeTimeout)
+	return l.callContext(context.Background(), req)
+}
+
+func (l LocalSafe) callContext(ctx context.Context, req hubproto.SecretsRequest) (SafeAnswer, error) {
+	status, _, raw, err := callLocalMax(ctx, l.HTTP, l.DataDir, l.TokenHeader, SafeRoute, req, 2*safeTimeout, 16<<20)
 	if err != nil {
 		return SafeAnswer{}, &secrets.Refusal{Reason: secrets.ReasonUnavailable, Err: fmt.Errorf("the machine agent: %w", err)}
 	}

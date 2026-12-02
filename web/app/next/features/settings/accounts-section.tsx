@@ -47,9 +47,9 @@ export const isProxyUrl = (value: string): boolean => {
 const WHERE = { direct: 'direct', proxy: 'proxy' } as const;
 
 export type AccountCard =
-  | { provider: Exclude<Provider, 'antigravity'>; k: 'loading' }
-  | { provider: Exclude<Provider, 'antigravity'>; k: 'failed'; text: string }
-  | { provider: Exclude<Provider, 'antigravity'>; k: 'ready'; settings: AgentSettings };
+  | { provider: Provider; k: 'loading' }
+  | { provider: Provider; k: 'failed'; text: string }
+  | { provider: Provider; k: 'ready'; settings: AgentSettings };
 
 /** What the card of an agent takes and does with its credentials. */
 export interface IAgentCredentials extends ICredentialActions {

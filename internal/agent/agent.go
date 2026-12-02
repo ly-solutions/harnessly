@@ -334,6 +334,42 @@ func (a *Agent) startConversation(req map[string]json.RawMessage) (json.RawMessa
 	return started, nil
 }
 
+// sendConversation is conversations.send: a routine's run into the chat it continues. Like a started run,
+// it reports back to this process, so the port joins the run's environment, and its token is kept for the report. The
+// runtime answers chat-gone when the chat is no more: the hub then pauses the routine.
+func (a *Agent) sendConversation(req map[string]json.RawMessage) (json.RawMessage, error) {
+	runID, _ := field[string](req, "runId")
+	resultToken, _ := field[string](req, "resultToken")
+	conv, _ := field[string](req, "conversationId")
+	if runID == "" || resultToken == "" || conv == "" {
+		return nil, invalid("%s needs conversationId, runId and resultToken", hubproto.OpConversationsSend)
+	}
+	b := body(req, "resultToken")
+	env, _ := field[map[string]json.RawMessage](req, "env")
+	if env == nil {
+		env = map[string]json.RawMessage{}
+	}
+	port, _ := json.Marshal(strconv.Itoa(a.cfg.Port))
+	env[a.cfg.ReportPortEnv] = port
+	raw, _ := json.Marshal(env)
+	b["env"] = raw
+	// The token is kept before the send: the run may report before the runtime has answered.
+	a.mu.Lock()
+	a.automationTokens[runID] = resultToken
+	a.mu.Unlock()
+	sent, err := a.callRuntimeWithin(a.cfg.RuntimeAPI+"/automations/send", b, runtimeStartTO)
+	if err != nil {
+		a.mu.Lock()
+		delete(a.automationTokens, runID)
+		a.mu.Unlock()
+		if msg := err.Error(); msg == hubproto.SendChatGone || msg == hubproto.SendAgentGone {
+			return nil, hubproto.Errf(hubproto.CodeNotFound, "%s", msg)
+		}
+		return nil, err
+	}
+	return sent, nil
+}
+
 func body(req map[string]json.RawMessage, drop ...string) map[string]json.RawMessage {
 	out := make(map[string]json.RawMessage, len(req))
 	for k, v := range req {

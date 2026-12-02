@@ -88,7 +88,7 @@ func TestCatalogIntegrity(t *testing.T) {
 
 		addr := e.URL
 		if e.Transport == API {
-			addr = placeholder.ReplaceAllString(strings.NewReplacer("{MATTERMOST_URL}", "https://chat.example", "{BITRIX24_WEBHOOK}", "https://x.bitrix24.ru/rest/1/x").Replace(addr), "x")
+			addr = placeholder.ReplaceAllString(strings.NewReplacer("{MATTERMOST_URL}", "https://chat.example", "{YOUTRACK_URL}", "https://yt.example", "{TWENTY_URL}", "https://crm.example", "{BITRIX24_WEBHOOK}", "https://x.bitrix24.ru/rest/1/x").Replace(addr), "x")
 		}
 		for field, raw := range map[string]string{"url": addr, "docsUrl": e.DocsURL, "tokenUrl": e.TokenURL} {
 			if raw == "" && field == "tokenUrl" {

@@ -767,3 +767,28 @@ html[data-theme='dark'] .hx-conn-glyph[data-mcp='posthog'] {
   font-family: var(--hx-font-mono);
   font-size: var(--hx-text-xs);
 }
+
+/* Ready triggers of a catalog entry: one card each, its fields and «Включить». */
+.hx-trg__presets {
+  display: grid;
+  gap: 10px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.hx-trg__preset {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--hx-border);
+  border-radius: 10px;
+}
+.hx-trg__preset-head {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+.hx-trg__preset-name {
+  font-weight: 600;
+}

@@ -69,6 +69,8 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte, heade
 			}
 			req.Header.Set("Authorization", "Bearer "+tok)
 		}
+		// This client keeps to the list of what it may send (Changes.Sends); Agent.held applies it.
+		req.Header.Set(filestore.HoldsHeader, "1")
 		for _, h := range headers {
 			req.Header.Set(h[0], h[1])
 		}

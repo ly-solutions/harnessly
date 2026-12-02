@@ -191,7 +191,7 @@ func TestLines(t *testing.T) {
 	m.SetReplyTo(&tg.MessageReplyHeader{ReplyToMsgID: 2})
 	m.SetMedia(&tg.MessageMediaPhoto{})
 	out := &tg.Message{ID: 4, Date: 1700000000, PeerID: &tg.PeerUser{UserID: 7}, Out: true, Message: "ok"}
-	got := lines(b, 1, []*tg.Message{m, out}, false)
+	got := lines(b, 1, []tg.NotEmptyMessage{m, out}, false)
 	want := "[7:3] 2023-11-14T22:13:20Z Ann (reply to 2) [photo]: two\n    lines\n[7:4] 2023-11-14T22:13:20Z me: ok\n"
 	if got != want {
 		t.Fatalf("lines:\n%s\nwant\n%s", got, want)

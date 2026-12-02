@@ -42,6 +42,9 @@ export interface IConnActions {
 }
 
 export interface IConnectionsSectionProps extends IConnActions, IConnectFormProps {
+  /** The unified page reuses the original enrollment form and account controls. */
+  showRows?: boolean;
+  accountId?: string;
   /** null while the list is on its way. */
   connections: readonly IConn[] | null;
   failed?: { reason: string; onRetry: () => void | Promise<unknown> } | null;
@@ -326,6 +329,8 @@ const sameHost = (a: string, b: string): boolean => {
 };
 
 const ConnectionsSection = ({
+  showRows = true,
+  accountId,
   connections,
   failed = null,
   onDetect,
@@ -335,7 +340,10 @@ const ConnectionsSection = ({
 }: IConnectionsSectionProps) => {
   // «Подключить свой» of a row of the deployment: the form below finds its address and asks for the token.
   const [own, setOwn] = useState<string | null>(null);
-  const rows = useLeavingList(connections ?? NO_CONNS, (conn) => conn.id, LEAVE_MS);
+  const visible = showRows
+    ? (connections?.filter((conn) => accountId === undefined || conn.id === accountId) ?? NO_CONNS)
+    : NO_CONNS;
+  const rows = useLeavingList(visible, (conn) => conn.id, LEAVE_MS);
   if (connections === null)
     return (
       <Group>
@@ -366,15 +374,17 @@ const ConnectionsSection = ({
           ))}
         </Group>
       )}
-      <Group title={empty ? undefined : t('next.connections.add')} foot={t('next.connections.foot')}>
-        {empty && <p className="hx-conn-empty">{t('next.connections.empty')}</p>}
-        <ConnectForm
-          onDetect={onDetect}
-          onConnect={onConnect}
-          start={own ?? linked}
-          prefill={known ? undefined : start}
-        />
-      </Group>
+      {(accountId === undefined || own !== null) && (
+        <Group title={empty ? undefined : t('next.connections.add')} foot={t('next.connections.foot')}>
+          {empty && <p className="hx-conn-empty">{t('next.connections.empty')}</p>}
+          <ConnectForm
+            onDetect={onDetect}
+            onConnect={onConnect}
+            start={own ?? linked}
+            prefill={known ? undefined : start}
+          />
+        </Group>
+      )}
     </>
   );
 };

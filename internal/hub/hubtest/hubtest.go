@@ -188,7 +188,10 @@ func New(t *testing.T, opts ...Option) *Stack {
 	env := map[string]string{"HUB_PUBLIC_URL": s.URL, "HUB_DATA_DIR": t.TempDir(), "HUB_PASSKEY": "off", "HUB_DIST_DIR": s.DistDir,
 		"HUB_SMTP_URL": "smtp://mail.hubtest.invalid:587", "HUB_RATES_URL": "off", "HUB_ANALYTICS_CACHE": "0",
 		// The tests were written against a hub without organizations; the ones about organizations switch them on.
-		"HUB_ORGS": "off"}
+		"HUB_ORGS": "off",
+		// They were written against a hub that keeps every design project in the hub and on every machine of the people
+		// who may open it; the ones about where a project lives set their own rule.
+		"HUB_DESIGN_POLICY": "hub/auto"}
 	// HUB_TEST_STORE_S3_BUCKET puts the contents of every stack's store into that bucket of the S3-compatible service the
 	// rigs already know (HUB_TEST_S3_ENDPOINT and its keys), each stack under a prefix of its own: the tests of reading
 	// with the machine off then run against a bucket, as the deployment does, not against a folder.

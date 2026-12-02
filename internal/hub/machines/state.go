@@ -227,6 +227,11 @@ func (s *Service) connected(l *link.Link, m store.Machine) {
 	if s.history != nil {
 		s.history.Connected(st.AsPerson(ctx, m), hello.Features)
 	}
+	if s.sources != nil {
+		if pm := st.AsPerson(ctx, m); pm.CreatedBy != "" {
+			s.sources.Connected(pm, hello.Features)
+		}
+	}
 	if !probesFresh(m, m.AgentVersion, s.now()) {
 		_, perr := s.RunPreflight(ctx, m)
 		if perr != nil {

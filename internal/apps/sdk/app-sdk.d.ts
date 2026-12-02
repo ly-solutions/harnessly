@@ -112,7 +112,9 @@ export type ConnectionAccess = 'read' | 'all';
 export interface ConnectionInfo {
   /** The catalog entry's id; empty for a group the manifest names that the person has no connection in. */
   id: string;
-  /** The connection's own name for `conn` where there are several of one entry; absent when not connected. */
+  /** Exact account reference for `conn` on hosts with account-specific connections. Prefer it over `id` or `slug`. */
+  account?: string;
+  /** The connection's own name for `conn` on older hosts; absent when not connected. */
   slug?: string;
   name: string;
   kind?: ConnectionKind;

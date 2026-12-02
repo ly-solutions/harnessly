@@ -39,6 +39,7 @@ import { ExtensionsPage, useHasExtensions } from '@/next/features/app-views/slot
 import SettingsShell from '@/next/features/settings/settings-shell';
 import DevSection from '@/next/features/devmode/dev-section';
 import { t } from '@/next/i18n';
+import { appConfig } from '@/platform/config';
 import type { MachineId } from '@/next/protocol/v2';
 import { goTo, ROUTE, type SettingsSection } from '@/next/routes/routes';
 import { TELEGRAM_BOTS_ID } from '@/next/stores/push-offer';
@@ -88,13 +89,17 @@ const SettingsScreen = ({ machine, section, connect, item, name, onOpenDrawer }:
   const pages = useAgentPages(machine, {
     claude: active === 'claude' || active === 'accounts' || active === 'skills',
     codex: active === 'codex' || active === 'accounts' || active === 'skills',
+    antigravity: active === 'antigravity' || active === 'accounts' || active === 'skills',
   });
 
   const machineName = view?.machine.name ?? machine;
   const modelsOf = (provider: (typeof PROVIDER_LIST)[number]) =>
     view?.machine.agents.find((agent) => agent.provider === provider)?.models ?? [];
   // The agent's pages say where their file is and on which machine at their foot (AgentPage), not in the lead.
-  const lead = t(`next.settings.lead.${active}`);
+  const lead =
+    active === 'connections' && appConfig().features['unified-connections'] === true
+      ? t('next.connections.accounts.lead')
+      : t(`next.settings.lead.${active}`);
 
   // Where an agent has just changed something: «Умные функции» for a feature's model, «Основные» for the runtime's.
   const lit = Object.keys(changes.marks);
@@ -143,7 +148,7 @@ const SettingsScreen = ({ machine, section, connect, item, name, onOpenDrawer }:
         agentModels={{ claude: modelsOf('claude'), codex: modelsOf('codex') }}
       />
     );
-  else if (active === 'claude' || active === 'codex')
+  else if (active === 'claude' || active === 'codex' || active === 'antigravity')
     body = (
       <AgentPage
         key={active}

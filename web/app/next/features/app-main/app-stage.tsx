@@ -2,11 +2,12 @@
 // docked at an edge, in a window, folded into the field over the page or alone on a phone, moved by the same grabs and
 // kept the same way — with the app's view where Sinopia has the design's page. The strip over the view names the app's
 // home and the object open in it (a document, a board); the right pane of the chat opens beside it as beside a design.
-import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useContext, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { AppMenu, type IAppMenuItem } from '@/next/features/app-main/app-menu';
 import { isSpaceApp } from '@/next/features/app-views/service-health';
 import { ChatPlacement } from '@/next/features/designly/site-chat';
 import type { ISiteStage } from '@/next/features/designly/site-view';
+import { ChatTerminalSlotContext } from '@/next/features/terminal/chat-terminal';
 import Icon from '@/next/ui/icon';
 import { usePhone } from '@/next/ui/use-media';
 import { t } from '@/next/i18n';
@@ -79,6 +80,8 @@ const AppStage = ({
   const sectionRef = useRef<HTMLElement>(null);
   const phone = usePhone();
   const noStrip = bare && !phone;
+  // The agent's terminal of the app's chat stands where a design's does: the shell draws its panel into this slot.
+  const termSlot = useContext(ChatTerminalSlotContext);
   const size = () => {
     const rect = sectionRef.current?.getBoundingClientRect();
     return { width: rect?.width ?? 0, height: rect?.height ?? 0 };
@@ -120,6 +123,7 @@ const AppStage = ({
       data-bare={noStrip}
     >
       {stage.chat}
+      {termSlot && <div className="hx-site__term" ref={termSlot} />}
       <div className="hx-site__view">
         <div className="hx-browser">
           {!noStrip && (

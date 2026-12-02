@@ -20,6 +20,7 @@ const (
 	ToolRun    = "routine_run"
 	ToolRuns   = "routine_runs"
 	ToolDelete = "routine_delete"
+	ToolFire   = "routine_fire"
 )
 
 // Instruction is what an agent is told of routines.
@@ -30,11 +31,17 @@ const Instruction = "Routines (регулярные задачи): when the pers
 	"a routine on one of the person's machines in a new chat with no one watching; its agent reports ok, quiet (nothing new) " +
 	"or failed with a summary and artifacts, the hub checks the report and tells the person. Write the prompt as a full " +
 	"brief for that agent (it does not see this chat): what to gather, from where, what the result looks like, what is " +
-	"«nothing new». Put the schedule as cron in the person's zone and as their own words in `words`. Add deterministic " +
+	"«nothing new». When the task lives in this chat's context («каждое утро проверяй, что выкат этой ветки сошёлся»), set " +
+	"context continue: its runs come into this chat instead of a new one. Put the schedule as cron in the person's zone and as their own words in `words`. Add deterministic " +
 	"checks the result must pass (contains a section, a file written, today's date). Pick the channels the person named " +
 	"(telegram, file with a path, doc, notice); none named: notice. Say back in one line what was made: name, schedule in " +
 	"words, next start, where the result goes. Change one with routine_update (enabled false pauses it; state \"\" clears " +
-	"its memory), run it now with routine_run, read its history with routine_runs."
+	"its memory), run it now with routine_run, read its history with routine_runs. When the check «is there anything new» is " +
+	"mechanical (a file, a count, a connector's answer), give the routine a gate: a read-only shell command run on the " +
+	"machine before each run that prints {\"wake\": false} when there is nothing, so no agent and no tokens are spent " +
+	"(or {\"wake\": true, \"message\": \"what it found\", \"state\": \"…\"}; without JSON exit 0 wakes, 1 sleeps). For " +
+	"«разбери алерт, когда придёт», make it with signal true and fire it with routine_fire (or a fire key from " +
+	"`harnessly routine fire-key ID` for an outside webhook): the text reaches the run's agent."
 
 // Tools are the routines' MCP tools; Hub carries a call to the hub (the runtime's agent relay).
 type Tools struct {
@@ -74,6 +81,14 @@ func routineProps() *jsvalue.Object {
 		"once", jsvalue.NewObject("type", "boolean", "description", "Run one time, then turn off."),
 		"until", str("Stop after this day, YYYY-MM-DD."),
 		"budget_usd", jsvalue.NewObject("type", "number", "description", "The run's spending cap the agent is told to keep."),
+		"gate", str("A precondition: a read-only shell command run on the machine before each run by schedule or event. It prints {\"wake\": false} to let the agent sleep (no chat, no tokens) or {\"wake\": true, \"message\": \"…\", \"state\": \"…\"}; without JSON, exit 0 wakes and 1 sleeps. $HARNESS_ROUTINE_STATE is the memory. \"\" removes it."),
+		"gate_timeout_sec", jsvalue.NewObject("type", "integer", "description", "The gate's timeout, 1 to 120 seconds (default 30)."),
+		"event", str("Instead of cron: run on events of this source from the person's machine connectors (mail, calendar, feed, chat, files, webhook)."),
+		"signal", jsvalue.NewObject("type", "boolean", "description", "Instead of cron: run only when fired (routine_fire, or POST with the fire key)."),
+		"context", jsvalue.NewObject("type", "string", "enum", []any{"new", "continue"},
+			"description", "new (default): each run in a new chat that sees only the prompt. continue: each run goes into THIS chat, "+
+				"after its current turn, waking it when it sleeps — for a task that lives in this chat's context («каждое утро "+
+				"проверяй, что выкат этой ветки сошёлся»)."),
 	)
 }
 
@@ -89,13 +104,16 @@ func (Tools) Tools() []any {
 			"inputSchema", jsvalue.NewObject("type", "object", "properties", jsvalue.NewObject())),
 		jsvalue.NewObject("name", ToolCreate,
 			"description", "Make a routine: a task the hub runs on the person's machine on a schedule, in a new chat, and reports to them.",
-			"inputSchema", jsvalue.NewObject("type", "object", "properties", routineProps(), "required", []any{"name", "prompt", "cron"})),
+			"inputSchema", jsvalue.NewObject("type", "object", "properties", routineProps(), "required", []any{"name", "prompt"})),
 		jsvalue.NewObject("name", ToolUpdate,
 			"description", "Change a routine: only the fields given change. enabled false pauses it, state \"\" clears its memory.",
 			"inputSchema", jsvalue.NewObject("type", "object", "properties", upd, "required", []any{"id"})),
 		jsvalue.NewObject("name", ToolRun,
 			"description", "Run a routine now, outside its schedule.",
 			"inputSchema", jsvalue.NewObject("type", "object", "properties", jsvalue.NewObject("id", id), "required", []any{"id"})),
+		jsvalue.NewObject("name", ToolFire,
+			"description", "Run a routine now with a text (an alert's body, a question): the text reaches the run's agent. Not gated.",
+			"inputSchema", jsvalue.NewObject("type", "object", "properties", jsvalue.NewObject("id", id, "text", str("The text the run gets.")), "required", []any{"id", "text"})),
 		jsvalue.NewObject("name", ToolRuns,
 			"description", "A routine's last runs: when, outcome (ok, quiet, failed), summary or error.",
 			"inputSchema", jsvalue.NewObject("type", "object", "properties", jsvalue.NewObject("id", id), "required", []any{"id"})),
@@ -107,7 +125,7 @@ func (Tools) Tools() []any {
 
 func (Tools) Has(name string) bool {
 	switch name {
-	case ToolList, ToolCreate, ToolUpdate, ToolRun, ToolRuns, ToolDelete:
+	case ToolList, ToolCreate, ToolUpdate, ToolRun, ToolRuns, ToolDelete, ToolFire:
 		return true
 	}
 	return false
@@ -129,8 +147,14 @@ type args struct {
 	Once      *bool            `json:"once"`
 	Until     string           `json:"until"`
 	BudgetUSD *float64         `json:"budget_usd"`
+	Context   string           `json:"context"`
 	Enabled   *bool            `json:"enabled"`
 	State     *string          `json:"state"`
+	Gate      *string          `json:"gate"`
+	GateSec   int              `json:"gate_timeout_sec"`
+	Event     string           `json:"event"`
+	Signal    bool             `json:"signal"`
+	Text      string           `json:"text"`
 }
 
 // Body is the rule the hub takes, from the tool's arguments. A routine's fields replace the routine whole on update,
@@ -158,6 +182,10 @@ func Body(a args, prev map[string]any, chat string) map[string]any {
 			sched["tz"] = a.TZ
 		}
 		body["trigger"] = map[string]any{"schedule": sched}
+	} else if a.Event != "" {
+		body["trigger"] = map[string]any{"source": a.Event}
+	} else if a.Signal {
+		body["trigger"] = map[string]any{"source": "signal"}
 	}
 	rt := map[string]any{}
 	for k, v := range prev {
@@ -183,6 +211,18 @@ func Body(a args, prev map[string]any, chat string) map[string]any {
 	if a.Checks != nil {
 		set("checks", a.Checks)
 	}
+	if a.Gate != nil {
+		if *a.Gate == "" {
+			delete(rt, "gate")
+			changed = true
+		} else {
+			g := map[string]any{"command": *a.Gate}
+			if a.GateSec > 0 {
+				g["timeoutSec"] = a.GateSec
+			}
+			set("gate", g)
+		}
+	}
 	if a.When != "" || a.Channels != nil || a.File != "" {
 		d, _ := rt["delivery"].(map[string]any)
 		nd := map[string]any{}
@@ -199,6 +239,13 @@ func Body(a args, prev map[string]any, chat string) map[string]any {
 			nd["file"] = a.File
 		}
 		set("delivery", nd)
+	}
+	if a.Context != "" {
+		set("context", a.Context)
+		// A routine made elsewhere and moved into this chat continues this one.
+		if a.Context == "continue" && chat != "" && (prev == nil || rt["chatId"] == nil || rt["chatId"] == "") {
+			rt["chatId"] = chat
+		}
 	}
 	if prev == nil && chat != "" {
 		rt["chatId"] = chat
@@ -282,6 +329,12 @@ func (t Tools) Call(ctx context.Context, name string, in *jsvalue.Object) *jsval
 			return fail(err)
 		}
 		return mcpserver.TextResult("queued: the hub starts it on one of the person's machines within a minute", false)
+	case ToolFire:
+		body, _ := json.Marshal(map[string]string{"text": a.Text})
+		if _, err := t.call(ctx, hubproto.RoutinesCall{Op: "fire", ID: a.ID, Body: body}); err != nil {
+			return fail(err)
+		}
+		return mcpserver.TextResult("fired: the hub starts it with the text on one of the person's machines within a minute", false)
 	case ToolRuns:
 		out, err := t.call(ctx, hubproto.RoutinesCall{Op: "runs", ID: a.ID, Limit: 20})
 		if err != nil {

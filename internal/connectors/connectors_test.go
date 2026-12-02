@@ -45,6 +45,8 @@ var (
 	testPolls  int
 	testActs   []map[string]string
 	testFromIn []Cursor
+	// testFail polls answer an error before the source works again.
+	testFail int
 )
 
 func (testConn) Spec() Spec {
@@ -76,6 +78,10 @@ func (testConn) Poll(_ context.Context, _ Instance, from Cursor) ([]Event, Curso
 	defer testMu.Unlock()
 	testPolls++
 	testFromIn = append(testFromIn, from)
+	if testFail > 0 {
+		testFail--
+		return nil, from, errors.New("server away")
+	}
 	if len(testQueue) == 0 {
 		return nil, from, nil
 	}
@@ -105,7 +111,7 @@ func init() {
 func reset() {
 	testMu.Lock()
 	defer testMu.Unlock()
-	testQueue, testPolls, testActs, testFromIn = nil, 0, nil, nil
+	testQueue, testPolls, testActs, testFromIn, testFail = nil, 0, nil, nil, 0
 }
 
 func queue(b ...Event) {

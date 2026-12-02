@@ -246,3 +246,29 @@
   font-size: var(--hx-text-sm);
   cursor: pointer;
 }
+
+/* «Hub runs it» of a connection: the switch under the row's head, the status line and the login through the hub. */
+.hx-cx-hub {
+  display: grid;
+  gap: 4px;
+}
+.hx-cx-hub__status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--hx-fg-3);
+  font-size: var(--hx-text-xs);
+  line-height: 1.4;
+}
+.hx-cx-hub__status[data-warn] {
+  color: var(--hx-warning);
+}
+.hx-cx-hub__login {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+.hx-cx-hub__ask {
+  padding: 8px 0 0;
+}

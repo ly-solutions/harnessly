@@ -3,7 +3,7 @@
 // Its own chunk: it loads when the person opens the section.
 import { useEffect, useState } from 'react';
 
-import type { AppsConsent } from '../../../hub-api/orgs';
+import type { AppsConsent, DesignPolicy } from '../../../hub-api/orgs';
 import { hubCache } from '../../lib/cache';
 import { orgErrorText, refusedAccess } from '../../org/api/errors';
 import { useOrg } from '../../org/context';
@@ -67,6 +67,114 @@ const MemberMachines = () => {
   );
 };
 
+// DesignProjects is the organization's rule for Sinopia projects: where a new project lives and which
+// machines get copies. «Как на установке» leaves the field to the installation's default.
+const DesignProjects = () => {
+  const { api, shell } = useOrg();
+  const org = shell.org.slug;
+  const [policy, setPolicy] = useState<DesignPolicy | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    api.designPolicy(org).then(
+      (p) => live && setPolicy(p),
+      (e: unknown) => live && setFailed(orgErrorText(e)),
+    );
+    return () => {
+      live = false;
+    };
+  }, [api, org]);
+  const change = (next: DesignPolicy) => {
+    if (busy) return;
+    setBusy(true);
+    setFailed(null);
+    api.setDesignPolicy(org, next).then(
+      (p) => {
+        setPolicy(p);
+        setBusy(false);
+      },
+      (e: unknown) => {
+        setFailed(orgErrorText(e));
+        setBusy(false);
+      },
+    );
+  };
+  const placement = policy?.placement ?? '';
+  const copies = policy?.copies ?? '';
+  return (
+    <>
+      <h2 className="hd-sech" data-sec="design">
+        Проекты Sinopia
+        <span className="mut2 sm">Где лежат новые проекты и что попадает на машины участников.</span>
+      </h2>
+      <div className="t-card viz-card dash-tile hd-card flat">
+        <div className="set" data-busy={busy ? 'true' : undefined}>
+          <div>
+            <div className="hd-t" id="design-placement-label">
+              Новый проект
+            </div>
+            <div className="hd-d">
+              «На машине автора» — файлы не уходят в хаб, пока владелец не поделится проектом. «В хабе» —
+              коллеги с доступом открывают его, даже когда машина автора выключена. Уже созданные проекты
+              остаются, где лежат.
+            </div>
+          </div>
+          <div>
+            <select
+              className="inp"
+              style={{ width: 220 }}
+              aria-labelledby="design-placement-label"
+              disabled={policy === null || busy}
+              value={placement}
+              onChange={(e) =>
+                change({ ...policy, placement: (e.target.value || undefined) as DesignPolicy['placement'] })
+              }
+            >
+              <option value="">Как на установке</option>
+              <option value="machine">На машине автора</option>
+              <option value="hub">В хабе</option>
+            </select>
+          </div>
+        </div>
+        <div className="set" data-busy={busy ? 'true' : undefined}>
+          <div>
+            <div className="hd-t" id="design-copies-label">
+              Копии на машины
+            </div>
+            <div className="hd-d">
+              «По запросу» — на машину приезжают свои проекты и те, что человек взял в работу; остальные
+              открываются из хаба. «Все доступные» — как раньше, каждый проект, к которому есть доступ. При
+              переходе на «по запросу» чужие неизменённые копии уходят с машин.
+            </div>
+          </div>
+          <div>
+            <select
+              className="inp"
+              style={{ width: 220 }}
+              aria-labelledby="design-copies-label"
+              disabled={policy === null || busy}
+              value={copies}
+              onChange={(e) =>
+                change({ ...policy, copies: (e.target.value || undefined) as DesignPolicy['copies'] })
+              }
+            >
+              <option value="">Как на установке</option>
+              <option value="demand">По запросу</option>
+              <option value="auto">Все доступные</option>
+            </select>
+          </div>
+        </div>
+      </div>
+      {failed && (
+        <p className="mut sm" style={{ marginTop: 8 }}>
+          {failed}
+        </p>
+      )}
+    </>
+  );
+};
+
 const Screen = () => {
   const { api, shell } = useOrg();
   const org = shell.org.slug;
@@ -122,7 +230,7 @@ const Screen = () => {
       <div className="hb-head hd-head">
         <Titles
           title="Настройки организации"
-          lead={`${shell.org.name} · машины и чаты, ссылки в чатах`}
+          lead={`${shell.org.name} · машины и чаты, проекты Sinopia, ссылки в чатах`}
           scope={false}
         />
       </div>
@@ -172,6 +280,7 @@ const Screen = () => {
             {failed}
           </p>
         )}
+        <DesignProjects />
         <LinksSection />
       </div>
     </>

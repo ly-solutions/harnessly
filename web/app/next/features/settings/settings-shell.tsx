@@ -11,7 +11,9 @@ import { SETTINGS_SECTIONS, type SettingsSection } from '@/next/routes/routes';
 import Icon from '@/next/ui/icon';
 
 /** What a section's entry in the list draws: a glyph of the icon set, or the logo of an agent. */
-const SECTION_MARK: Readonly<Record<SettingsSection, { icon: string } | { agent: 'claude' | 'codex' }>> = {
+const SECTION_MARK: Readonly<
+  Record<SettingsSection, { icon: string } | { agent: 'claude' | 'codex' | 'antigravity' }>
+> = {
   general: { icon: 'sliders-horizontal' },
   appearance: { icon: 'palette' },
   keys: { icon: 'keyboard' },
@@ -24,6 +26,7 @@ const SECTION_MARK: Readonly<Record<SettingsSection, { icon: string } | { agent:
   smart: { icon: 'layers' },
   claude: { agent: 'claude' },
   codex: { agent: 'codex' },
+  antigravity: { agent: 'antigravity' },
   skills: { icon: 'blocks' },
   machines: { icon: 'server' },
   apps: { icon: 'layout-grid' },
@@ -38,7 +41,10 @@ const SECTION_MARK: Readonly<Record<SettingsSection, { icon: string } | { agent:
 /** The groups of the list, in the order of SETTINGS_SECTIONS. */
 const NAV_GROUPS = [
   { id: 'app', sections: ['general', 'appearance', 'keys', 'notifications', 'voice', 'takes'] },
-  { id: 'agents', sections: ['accounts', 'claude', 'codex', 'smart', 'skills', 'safe', 'browser'] },
+  {
+    id: 'agents',
+    sections: ['accounts', 'claude', 'codex', 'antigravity', 'smart', 'skills', 'safe', 'browser'],
+  },
   {
     id: 'machine',
     sections: ['machines', 'apps', 'connections', 'design', 'extensions', 'plugins', 'beta', 'developer'],

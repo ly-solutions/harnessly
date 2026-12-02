@@ -10,8 +10,13 @@ import (
 )
 
 // v2Window is the window an agent reports for its session: Claude's statusline keeps context_window_size in the
-// session's stats, Codex's transcript names model_context_window. (0, 0) where the agent has said nothing yet.
-func v2Window(stats *history.Stats) func(p wire.Provider, sessionID, transcriptPath string) (used, limit int64) {
+// session's stats, Codex's transcript names model_context_window, and Antigravity's ACP bridge reports usage_update.
+// (0, 0) where the agent has said nothing yet.
+func v2Window(stats *history.Stats, agy ...func(string) (int64, int64)) func(p wire.Provider, sessionID, transcriptPath string) (used, limit int64) {
+	var agyWin func(string) (int64, int64)
+	if len(agy) > 0 {
+		agyWin = agy[0]
+	}
 	return func(p wire.Provider, sessionID, transcriptPath string) (int64, int64) {
 		var st *jsvalue.Object
 		switch {
@@ -19,6 +24,8 @@ func v2Window(stats *history.Stats) func(p wire.Provider, sessionID, transcriptP
 			st = stats.Read(sessionID)
 		case p == wire.ProviderCodex && transcriptPath != "":
 			st = transcript.CodexTimelineStats(transcriptPath)
+		case p == wire.ProviderAntigravity && agyWin != nil && sessionID != "":
+			return agyWin(sessionID)
 		}
 		if st == nil {
 			return 0, 0

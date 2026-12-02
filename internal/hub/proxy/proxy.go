@@ -149,6 +149,9 @@ type Service struct {
 	stale    staleBook
 	slotKey  []byte
 	rollout  http.HandlerFunc
+	// bell and notices: Inbox's urgent notices (inbox_notice.go).
+	bell    Bell
+	notices noticeBook
 
 	mu         sync.Mutex
 	transports map[string]*http.Transport

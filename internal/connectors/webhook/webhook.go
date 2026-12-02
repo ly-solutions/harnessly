@@ -8,19 +8,16 @@ package webhook
 
 import (
 	"context"
-	"crypto/hmac"
 	"crypto/sha256"
-	"crypto/subtle"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/connectors"
+	"github.com/ly-solutions/harnessly/internal/hookauth"
 )
 
 // ID names the connector.
@@ -31,25 +28,23 @@ const EventReceived = "webhook.received"
 
 // Presets of the services it understands.
 const (
-	PresetGitHub       = "github"
-	PresetGitLab       = "gitlab"
-	PresetGrafana      = "grafana"
-	PresetAlertmanager = "alertmanager"
-	PresetSentry       = "sentry"
-	PresetJSON         = "json"
+	PresetGitHub       = hookauth.PresetGitHub
+	PresetGitLab       = hookauth.PresetGitLab
+	PresetGrafana      = hookauth.PresetGrafana
+	PresetAlertmanager = hookauth.PresetAlertmanager
+	PresetSentry       = hookauth.PresetSentry
+	PresetJSON         = hookauth.PresetJSON
 )
 
 // How a service proves a request is its own, for the presets that let the person choose.
 const (
-	AuthHeader = "header"
-	AuthPath   = "path"
+	AuthHeader = hookauth.AuthHeader
+	AuthPath   = hookauth.AuthPath
 )
 
 const (
 	// MaxBody is the largest body taken; the hub refuses a larger one before it reaches the machine.
 	MaxBody = 1 << 20
-	// skew is how far a signed timestamp may be from now (Sentry, Grafana): an older request is a replay.
-	skew = 5 * time.Minute
 )
 
 // Base is the public address of this machine's webhooks on its hub (https://hub.example.com/api/platform/automations/
@@ -115,8 +110,41 @@ func (hookConn) Spec() connectors.Spec {
 	}
 }
 
-// address is the connection's public address without a secret in it.
+// SourceKey is the config key the managed path sets to the hub's source of the webhook (stage 4): its
+// address is then the hub's /hook/t/<source>/<token>, and the hub checks the signature.
+const SourceKey = "hookSource"
+
+// managed says the hub keeps this webhook: it receives, checks and spools the requests itself.
+func managed(in connectors.Instance) bool { return in.Config[SourceKey] != "" }
+
+// HubBase is the hub's address of webhooks (…/automations/hook), from Base.
+func HubBase() string {
+	base := strings.TrimRight(Base(), "/")
+	if i := strings.LastIndex(base, "/hook/"); i >= 0 {
+		return base[:i+len("/hook")]
+	}
+	return ""
+}
+
+// ManagedAddress is the address of a webhook the hub keeps: /hook/t/<source>/<token>, the token derived from the
+// secret the service signs with (hookauth.RouteToken). "" while the machine is not linked to a hub.
+func ManagedAddress(source, secret string) string {
+	base := HubBase()
+	if base == "" || source == "" || secret == "" {
+		return ""
+	}
+	return base + "/t/" + source + "/" + hookauth.RouteToken(secret, source)
+}
+
+// address is the connection's public address without a secret in it; a managed webhook's carries its route token.
 func address(in connectors.Instance) string {
+	if managed(in) {
+		secret, err := in.Secret(hookauth.SecretKey(preset(in)))
+		if err != nil {
+			return ""
+		}
+		return ManagedAddress(in.Config[SourceKey], secret)
+	}
 	base := strings.TrimRight(Base(), "/")
 	if base == "" {
 		return ""
@@ -127,13 +155,7 @@ func address(in connectors.Instance) string {
 func preset(in connectors.Instance) string { return in.Config["preset"] }
 
 // pathAuth says the secret is the last part of the address (a sender that cannot sign or set a header).
-func pathAuth(in connectors.Instance) bool {
-	switch preset(in) {
-	case PresetGrafana, PresetAlertmanager, PresetJSON:
-		return in.Config["auth"] == AuthPath
-	}
-	return false
-}
+func pathAuth(in connectors.Instance) bool { return hookauth.PathAuth(preset(in), in.Config["auth"]) }
 
 func (hookConn) Check(_ context.Context, in connectors.Instance) (connectors.Account, error) {
 	switch preset(in) {
@@ -165,6 +187,14 @@ func (hookConn) Reveal(in connectors.Instance) ([]connectors.Shown, error) {
 		return nil, err
 	}
 	addr := address(in)
+	if managed(in) {
+		// The token in the address stands for the secret in it too.
+		out := []connectors.Shown{{Label: connectors.T("Address", "Адрес"), Value: addr}}
+		if !pathAuth(in) && preset(in) != PresetSentry {
+			out = append(out, connectors.Shown{Label: connectors.T("Secret", "Секрет"), Value: secret})
+		}
+		return out, nil
+	}
 	if pathAuth(in) {
 		return []connectors.Shown{{Label: connectors.T("Address with the secret", "Адрес с секретом"), Value: addr + "/" + secret}}, nil
 	}
@@ -176,104 +206,17 @@ func (hookConn) Reveal(in connectors.Instance) ([]connectors.Shown, error) {
 }
 
 // verify checks that a request comes from the service: a signature or a token by the connection's secret, compared
-// in constant time. Any failure is ErrUnauthorized, without saying which part was wrong.
+// in constant time (internal/hookauth, the same checks the hub makes for a managed webhook). Any failure is
+// ErrUnauthorized, without saying which part was wrong.
 func verify(in connectors.Instance, req connectors.Incoming, now time.Time) error {
-	key := "secret"
-	if preset(in) == PresetSentry {
-		key = "clientSecret"
-	}
-	secret, err := in.Secret(key)
+	secret, err := in.Secret(hookauth.SecretKey(preset(in)))
 	if err != nil || secret == "" {
 		return connectors.ErrUnauthorized
 	}
-	h := req.Header
-	if pathAuth(in) {
-		return check(equal(req.Path, secret))
-	}
-	if req.Path != "" {
+	if !hookauth.Verify(preset(in), in.Config["auth"], secret, req.Header, req.Body, req.Path, now) {
 		return connectors.ErrUnauthorized
 	}
-	switch preset(in) {
-	case PresetGitHub:
-		got, ok := strings.CutPrefix(h.Get("X-Hub-Signature-256"), "sha256=")
-		return check(ok && signed(secret, req.Body, got))
-	case PresetGitLab:
-		return check(equal(h.Get("X-Gitlab-Token"), secret))
-	case PresetSentry:
-		if !fresh(h.Get("Sentry-Hook-Timestamp"), now) {
-			return connectors.ErrUnauthorized
-		}
-		return check(signed(secret, req.Body, h.Get("Sentry-Hook-Signature")))
-	case PresetGrafana:
-		if sig := h.Get("X-Grafana-Alerting-Signature"); sig != "" {
-			if ts := h.Get("X-Grafana-Alerting-Signature-Timestamp"); ts != "" {
-				if !fresh(ts, now) {
-					return connectors.ErrUnauthorized
-				}
-				return check(signed(secret, append([]byte(ts+":"), req.Body...), sig))
-			}
-			return check(signed(secret, req.Body, sig))
-		}
-		return check(bearer(h, secret))
-	case PresetAlertmanager:
-		return check(bearer(h, secret))
-	case PresetJSON:
-		for _, name := range []string{"X-Signature-256", "X-Hub-Signature-256", "X-Signature", "X-Webhook-Signature"} {
-			if sig := h.Get(name); sig != "" {
-				sig = strings.TrimPrefix(sig, "sha256=")
-				return check(signed(secret, req.Body, sig))
-			}
-		}
-		return check(bearer(h, secret))
-	}
-	return connectors.ErrUnauthorized
-}
-
-func check(ok bool) error {
-	if ok {
-		return nil
-	}
-	return connectors.ErrUnauthorized
-}
-
-func equal(a, b string) bool {
-	return a != "" && subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
-}
-
-func bearer(h http.Header, secret string) bool {
-	got, ok := strings.CutPrefix(h.Get("Authorization"), "Bearer ")
-	return ok && equal(strings.TrimSpace(got), secret)
-}
-
-// signed checks an HMAC-SHA256 of body, given in hex or base64.
-func signed(secret string, body []byte, given string) bool {
-	given = strings.TrimSpace(given)
-	if given == "" {
-		return false
-	}
-	m := hmac.New(sha256.New, []byte(secret))
-	m.Write(body)
-	want := m.Sum(nil)
-	if raw, err := hex.DecodeString(given); err == nil {
-		return hmac.Equal(raw, want)
-	}
-	if raw, err := base64.StdEncoding.DecodeString(given); err == nil {
-		return hmac.Equal(raw, want)
-	}
-	return false
-}
-
-// fresh says a signed timestamp (unix seconds or milliseconds) is near now; an absent one is not.
-func fresh(ts string, now time.Time) bool {
-	n, err := strconv.ParseFloat(strings.TrimSpace(ts), 64)
-	if err != nil || n <= 0 {
-		return false
-	}
-	if n > 1e12 {
-		n /= 1000
-	}
-	at := time.Unix(int64(n), 0)
-	return at.After(now.Add(-skew)) && at.Before(now.Add(skew))
+	return nil
 }
 
 // Receive checks a request, keeps it under the connection's folder and answers its events (none for a ping).
@@ -292,23 +235,30 @@ func (hookConn) Receive(_ context.Context, in connectors.Instance, req connector
 	items := parse(in, req.Header, body)
 	key := deliveryKey(req)
 	st := store{dir: in.Dir}
-	events, err := st.keep(key, now, req, items)
+	events, err := st.keep(key, now, req, items, false)
 	if err != nil {
 		return nil, err
 	}
 	return events, nil
 }
 
+// Accept takes a request of a managed webhook the hub checked already (connectors.HubReceiver): no signature here, the
+// key is the hub's for this delivery, and the same key again (a frame made again after a restart) makes the same events.
+func (hookConn) Accept(_ context.Context, in connectors.Instance, req connectors.Incoming, key string) ([]connectors.Event, error) {
+	if len(req.Body) > MaxBody || !keyRe.MatchString(key) {
+		return nil, connectors.ErrBadArgs
+	}
+	var body any
+	if err := json.Unmarshal(req.Body, &body); err != nil {
+		return nil, fmt.Errorf("%w: the body is not JSON", connectors.ErrBadArgs)
+	}
+	return store{dir: in.Dir}.keep(key, time.Now(), req, parse(in, req.Header, body), true)
+}
+
 // deliveryKey names one request: the service's own delivery id, else the hash of the body. A repeat of either is a
 // replay and is taken once.
 func deliveryKey(req connectors.Incoming) string {
-	id := ""
-	for _, name := range []string{"X-GitHub-Delivery", "X-Gitlab-Event-UUID", "Request-ID", "Idempotency-Key", "X-Request-Id", "X-Delivery-Id"} {
-		if v := strings.TrimSpace(req.Header.Get(name)); v != "" {
-			id = name + ":" + v
-			break
-		}
-	}
+	id := hookauth.DeliveryID(req.Header)
 	sum := sha256.New()
 	if id != "" {
 		sum.Write([]byte(id))

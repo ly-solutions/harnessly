@@ -35,7 +35,7 @@ func (s *Store) thumbsFilter(ctx context.Context, m store.Machine, acc *filestor
 }
 
 func (s *Store) entityFilter(ctx context.Context, m store.Machine, acc *filestore.Access, idOf func(string) (string, bool), records bool) error {
-	view, scope, err := s.view(ctx, m)
+	view, scope, holds, err := s.viewHolds(ctx, m)
 	if err != nil {
 		return err
 	}
@@ -60,7 +60,12 @@ func (s *Store) entityFilter(ctx context.Context, m store.Machine, acc *filestor
 		}
 		g, known := view[id]
 		if known {
-			return g.Edit
+			// A record names the project (its title, its kind): it goes for a project kept on its owner's machine too;
+			// a picture shows its contents and does not.
+			return g.Edit && (records || !g.Local)
+		}
+		if holds && !records {
+			return false
 		}
 		if !closed {
 			return true

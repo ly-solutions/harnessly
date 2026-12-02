@@ -43,5 +43,18 @@
   "next.video.player.play": "Play",
   "next.video.player.prevScene": "Previous scene",
   "next.video.player.scene": "Scene {n}",
-  "next.video.player.sceneFailed": "The scene did not play"
+  "next.video.player.sceneFailed": "The scene did not play",
+  "next.video.zoom.add": "+ Zoom",
+  "next.video.zoom.addHint": "Zoom into the recording from here for 2.5 s; set the area and how close on the frame",
+  "next.video.zoom.area": "Zoom area: drag it, the corner sets how close",
+  "next.video.zoom.closer": "Closer",
+  "next.video.zoom.done": "Done",
+  "next.video.zoom.farther": "Farther",
+  "next.video.zoom.remove": "Remove the zoom",
+  "next.video.zoom.reset": "Board's camera",
+  "next.video.zoom.resetHint": "Drop the scene's zooms and give the camera back to the board's code",
+  "next.video.zoom.saveFailed": "Could not save the zoom, nothing changed",
+  "next.video.zoom.suggested": "The board's automatic zoom: click to take them all for editing",
+  "next.video.zoom.track": "Recording zooms",
+  "next.video.zoom.zoom": "Zoom"
 }

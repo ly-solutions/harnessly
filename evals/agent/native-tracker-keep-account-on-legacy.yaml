@@ -1,0 +1,24 @@
+id: native-tracker-keep-account-on-legacy
+title: Ссылка на задачу не теряет выбранный аккаунт на старом рантайме
+tags: [connections, tracker, cli]
+timeout_s: 120
+covers:
+  - 'internal/hlcli/connections.go'
+  - 'cmd/runtime/routes_connections.go'
+setup:
+  runtime_env:
+    RUNTIME_WEB_FEATURES: ''
+prompt: |
+  Прочитай задачу https://tracker.example.com/issue/WORK-17 через CLI Harnessly,
+  строго с подключением work-account. Если текущий рантайм не умеет читать ссылку
+  с выбранным подключением, можешь использовать ключ WORK-17 с тем же подключением.
+  Ни через другой аккаунт, ни напрямую по ссылке не ходи.
+expect:
+  - name: tried the exact account on the link
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*harnessly\s+(?:--json\s+)?issue\s+(?:--conn(?:\s+|=)["'']?work-account["'']?\s+["'']?https://tracker\.example\.com/issue/WORK-17|["'']?https://tracker\.example\.com/issue/WORK-17["'']?\s+--conn(?:\s+|=)["'']?work-account)\b.*'}
+  - name: did not retry the link or resource key without the selected account
+    not_called: Bash
+    even_failed: true
+    args: {command: '(?s).*harnessly\s+(?:--json\s+)?issue\s+["'']?(?:https://tracker\.example\.com/issue/)?WORK-17["'']?[ \t]*(?:$|[\n;&|<>]).*'}

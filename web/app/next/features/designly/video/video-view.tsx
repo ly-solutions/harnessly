@@ -37,6 +37,7 @@ import VideoPanel, {
 import VideoPlayer from '@/next/features/designly/video/video-player';
 import VideoRender from '@/next/features/designly/video/video-render';
 import { useVideoOverlays } from '@/next/features/designly/video/use-video-overlays';
+import { useVideoZooms } from '@/next/features/designly/video/use-video-zooms';
 import VideoTimeline from '@/next/features/designly/video/video-timeline';
 import {
   clock,
@@ -195,6 +196,7 @@ const VideoView = (props: IVideoViewProps) => {
   const shownPop = usePresence(pop, POP_EXIT_MS);
   const [playing, setPlaying] = useState(false);
   const overlays = useVideoOverlays(machine, id);
+  const zooms = useVideoZooms(machine, id);
   const view = useVideoView({
     machine,
     id,
@@ -348,6 +350,7 @@ const VideoView = (props: IVideoViewProps) => {
         command={view.command}
         onPlaying={setPlaying}
         overlays={overlays}
+        zooms={zooms}
       />
     );
   };
@@ -477,6 +480,7 @@ const VideoView = (props: IVideoViewProps) => {
               onComment={(r) => !viewing && comment(r, null)}
               onSendToChat={sendToChat}
               overlays={overlays}
+              zooms={zooms}
             />
           </div>
         )}

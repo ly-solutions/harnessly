@@ -157,6 +157,14 @@ export const liveShell = (remember: (view: OrgView, scope: ApiScope) => void): S
       const out = await http.patch<{ org: Org }>(orgPath(org), { memberMachines: on });
       return out.org.memberMachines ?? true;
     },
+    designPolicy: async (org) => {
+      const view = await http.get<OrgView>(orgPath(org));
+      return view.org.designPolicy ?? {};
+    },
+    setDesignPolicy: async (org, policy) => {
+      const out = await http.patch<{ org: Org }>(orgPath(org), { designPolicy: policy });
+      return out.org.designPolicy ?? {};
+    },
     links: async (org) => {
       const view = await http.get<OrgView>(orgPath(org));
       return view.org.links ?? {};

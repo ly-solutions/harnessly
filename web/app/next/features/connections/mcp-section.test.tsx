@@ -359,6 +359,56 @@ describe('Settings → Connections → MCP servers', { timeout: 20_000 }, () => 
     expect(screen.queryByText('How to connect')).toBeNull();
   });
 
+  it('adds another account from the exact selected account and opens the new one', async () => {
+    const first = readMcpServer(
+      server({ id: 'g1', name: 'GitHub personal', catalogId: 'github', auth: 'header' }),
+    );
+    const second = readMcpServer(
+      server({ id: 'g2', name: 'GitHub work', catalogId: 'github', auth: 'header' }),
+    );
+    const p = props({
+      catalogOnly: true,
+      item: first.id,
+      mcp: { servers: [first], catalog },
+      onAdd: vi.fn(async () => ({ server: second, authStart: null })),
+    });
+    render(<Host {...p} />);
+    expect(page().getByRole('heading', { name: first.name })).toBeTruthy();
+    fireEvent.click(page().getByRole('button', { name: 'Connect another account' }));
+    const connect = page().getByRole('button', { name: /^Connect$/ }) as HTMLButtonElement;
+    fireEvent.change(page().getByLabelText('Token'), { target: { value: TOKEN } });
+    expect(connect.disabled).toBe(true);
+    fireEvent.change(page().getByLabelText('Account name'), { target: { value: second.name } });
+    fireEvent.click(connect);
+    expect(await screen.findByRole('heading', { name: second.name })).toBeTruthy();
+    expect(p.onAdd).toHaveBeenCalledWith(
+      {
+        anotherAccountOf: first.id,
+        name: second.name,
+        url: '',
+        catalogId: '',
+        transport: null,
+        header: { name: 'Authorization', value: `Bearer ${TOKEN}` },
+      },
+      // McpSection's binding does not need the form's popup hint.
+    );
+  });
+
+  it('asks which account a shared catalog address means', () => {
+    const first = readMcpServer(
+      server({ id: 'g1', name: 'GitHub personal', catalogId: 'github', auth: 'header' }),
+    );
+    const second = readMcpServer(
+      server({ id: 'g2', name: 'GitHub work', catalogId: 'github', auth: 'header' }),
+    );
+    render(
+      <Host {...props({ catalogOnly: true, item: 'github', mcp: { servers: [first, second], catalog } })} />,
+    );
+    expect(screen.getByRole('heading', { name: 'Choose an account' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /^GitHub work/ }));
+    expect(page().getByRole('heading', { name: second.name })).toBeTruthy();
+  });
+
   it('opens the token form on the page of a kept server that asks for one, with no popup', async () => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
     const kept = readMcpServer(

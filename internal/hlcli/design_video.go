@@ -34,7 +34,7 @@ const (
 // videoPoll is the pause between two looks at a running render; tests shorten it.
 var videoPoll = 2 * time.Second
 
-const videoUsage = "design video needs a subcommand: guide, get, scene, overlay, frame, check, render, comments, record"
+const videoUsage = "design video needs a subcommand: guide, get, scene, overlay, screen, frame, check, render, comments, record"
 
 func (c *cli) designVideo(args []string) error {
 	if len(args) == 0 {
@@ -53,6 +53,8 @@ func (c *cli) designVideo(args []string) error {
 		return c.videoScene(rest)
 	case "overlay", "overlays":
 		return c.videoOverlay(rest)
+	case "screen", "zoom", "zooms":
+		return c.videoScreen(rest)
 	case "frame", "frames":
 		return c.videoFrame(rest)
 	case "check":
@@ -655,7 +657,7 @@ func (c *cli) videoComments(args []string) error {
 	return nil
 }
 
-const videoHelp = `harnessly design video guide|get|scene|overlay|frame|check|render|comments|record
+const videoHelp = `harnessly design video guide|get|scene|overlay|screen|frame|check|render|comments|record
 
 A video project is a deck whose boards are scenes. Lengths are set only with these commands; never edit meta/ by hand.
 Times: 8s, 1.5s, 1500ms, 0:06 (m:ss) or plain seconds. Add --json for the runtime's answer.
@@ -674,6 +676,13 @@ Times: 8s, 1.5s, 1500ms, 0:06 (m:ss) or plain seconds. Add --json for the runtim
   harnessly design video overlay rm <project> <scene> <id> [--force]
       the scene's layer of titles, callouts, highlights, key caps, counters and badges (read: guide overlays); an overlay a
       person edited is changed only with --force
+  harnessly design video screen ls <project> <scene>
+  harnessly design video screen add <project> <scene> --at 2s --out 5s [--x 0.62 --y 0.18] [--zoom 2] [--ease 0.7s]
+  harnessly design video screen set <project> <scene> <id> [--at ..] [--out ..] [--x ..] [--y ..] [--zoom ..] [--force]
+  harnessly design video screen rm|reset <project> <scene> [<id>] [--force]
+      the camera of a recorded interface as zooms on the time line (x, y: centre of the area, fractions of the recorded
+      page; a logged click at x px is x / viewport width). The first zoom turns the board's own camera off; reset gives it
+      back. A zoom a person edited is changed only with --force
   harnessly design video frame <project> <scene> --at 2.4s [--format 9:16] [--draft]
   harnessly design video frame <project> <scene> --strip 0:6:1s [--format 9:16] [--draft]
       jpg files of the scene at a time (or FROM:TO:STEP, at most 60 frames); open them with Read

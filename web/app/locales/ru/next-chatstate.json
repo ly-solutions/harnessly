@@ -14,6 +14,7 @@
   "next.goal.since": "задана {when}",
   "next.goalBar.active": "Цель:",
   "next.goalBar.paused": "Цель на паузе:",
+  "next.goalBar.stopping": "Останавливаем…",
   "next.goalBar.stop": "Остановить",
   "next.goalBar.reached": "Цель достигнута: {goal}",
   "next.goalBar.continue": "Продолжить",

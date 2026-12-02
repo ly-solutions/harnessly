@@ -14,8 +14,8 @@ import (
 	"github.com/ly-solutions/harnessly/internal/webstatic"
 )
 
-// ui serves the hub's page: index.html for each route of the app, and the files under /assets/. A route is any path
-// that is not a file; a path that looks like a file and is not there is a 404.
+// ui serves the hub's page: index.html for each route of the app, and the files under /assets/.
+// Hidden paths and paths to missing files return 404 instead of the page.
 type ui struct {
 	fsys fs.FS
 	// reload re-reads index.html on each request (HUB_WEB_DIR, for development); otherwise it is read once.
@@ -113,11 +113,12 @@ func (u *ui) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if r.URL.Path == webstatic.DeviceFramePath {
-		webstatic.ServeDeviceFrame(w, r)
+	name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
+	// Hidden directories aren't UI routes, even if the last segment has no extension.
+	if strings.HasPrefix(name, ".") || strings.Contains(name, "/.") {
+		http.NotFound(w, r)
 		return
 	}
-	name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
 	if name != "" && name != "index.html" {
 		if u.serveFile(w, r, name) {
 			return

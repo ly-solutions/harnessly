@@ -145,11 +145,23 @@ func (c *conv) goal(m wire.GoalCmd, now time.Time) wire.CmdResult {
 		return wire.Refused(wire.RefuseUnsupported)
 	}
 	line := "/goal clear"
+	mode := wire.ModeQueue
+	stopTurn := false
 	if text := strings.TrimSpace(m.Text); text != "" {
 		line = "/goal " + text
+	} else if c.rec.State.K == wire.StateWorking {
+		// An unmet goal's Stop hook can keep the turn open indefinitely. Put clear before
+		// ordinary chat, then interrupt without pausing delivery. Never type it into a busy CLI.
+		_, replay := c.box.Message(m.OpID)
+		mode, stopTurn = wire.ModeNow, !replay
 	}
-	return c.send(wire.SendCmd{OpID: m.OpID, ClientID: m.OpID, ConversationID: c.rec.ID, Text: line,
-		AttachmentIDs: []string{}, Mode: wire.ModeQueue, Kind: wire.KindCommand}, now)
+	res := c.send(wire.SendCmd{OpID: m.OpID, ClientID: m.OpID, ConversationID: c.rec.ID, Text: line,
+		AttachmentIDs: []string{}, Mode: mode, Kind: wire.KindCommand}, now)
+	if stopTurn && res.R == wire.ResultQueued {
+		pause := false
+		c.interrupt(wire.InterruptCmd{ConversationID: c.rec.ID, PauseQueue: &pause}, now)
+	}
+	return res
 }
 
 // result is a box command's answer: its refusal, or kind on the conv channel from the first event it made.
@@ -270,8 +282,8 @@ func (c *conv) send(m wire.SendCmd, now time.Time) wire.CmdResult {
 	d := outbox.Draft{ClientID: m.ClientID, Text: m.Text, Mode: m.Mode, Kind: m.Kind, Attachments: []wire.AttachmentRef{}}
 	// Another agent's message is known by its client id: it never answers the person's question, and it is read at the
 	// agent's next step. Only this machine's own delegation marks one to be read at once (DeliverPeerAtOnce): nothing
-	// in the message, whose id its sender chose, can say so.
-	d.Agent = IsPeerClientID(m.ClientID)
+	// in the message, whose id its sender chose, can say so. A routine's run (DeliverRoutine) is no answer either.
+	d.Agent = IsPeerClientID(m.ClientID) || IsRoutineClientID(m.ClientID)
 	_, atOnce := c.peerAtOnce[m.ClientID]
 	delete(c.peerAtOnce, m.ClientID)
 	d.Soft = d.Agent && !atOnce

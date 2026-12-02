@@ -401,6 +401,9 @@ func (s *Service) patch(w http.ResponseWriter, r *http.Request, tc *tenant.Ctx) 
 		Links *hubproto.LinkSettings
 		// MemberMachines: may a member connect a machine of their own; on by default.
 		MemberMachines *bool
+		// DesignPolicy: where a new design project lives and which machines get copies; an empty field
+		// takes the installation's default.
+		DesignPolicy *store.DesignPolicy
 	}
 	if err := httpx.Decode(r, &req); err != nil {
 		return err
@@ -442,6 +445,13 @@ func (s *Service) patch(w http.ResponseWriter, r *http.Request, tc *tenant.Ctx) 
 	if req.MemberMachines != nil {
 		next.NoMemberMachines = !*req.MemberMachines
 	}
+	if req.DesignPolicy != nil {
+		p := *req.DesignPolicy
+		if p.Clean() != p {
+			return httpx.Invalid("designPolicy", "Место проекта — machine или hub, копии — demand или auto")
+		}
+		next.DesignPolicy = p
+	}
 	if req.Links != nil {
 		links, err := cleanLinks(*req.Links)
 		if err != nil {
@@ -456,6 +466,9 @@ func (s *Service) patch(w http.ResponseWriter, r *http.Request, tc *tenant.Ctx) 
 		if f.was != f.now {
 			before[f.key], after[f.key] = f.was, f.now
 		}
+	}
+	if o.DesignPolicy != next.DesignPolicy {
+		before["designPolicy"], after["designPolicy"] = o.DesignPolicy, next.DesignPolicy
 	}
 	if o.NoMemberMachines != next.NoMemberMachines {
 		before["memberMachines"], after["memberMachines"] = !o.NoMemberMachines, !next.NoMemberMachines

@@ -30,7 +30,13 @@ type project struct {
 	TeamLevel       string
 	EditorsCanShare bool
 	Legacy          bool
+	// Placement is where the project's files live: store.DesignOnMachine keeps them on its owner's machines,
+	// anything else ("" for a row made before the choice) is the hub.
+	Placement string
 }
+
+// local: the project's files stay on its owner's machines; the hub keeps its row only.
+func (p project) local() bool { return p.Placement == store.DesignOnMachine }
 
 type member struct {
 	Email     string
@@ -61,6 +67,11 @@ type folded struct {
 func foldAccess(p project, m *member, grants []teamGrant, person personTeams, homeOrg string, now time.Time) folded {
 	if p.Owner != "" && p.Owner == person.email {
 		return folded{Role: roleOwner, Source: "owner", CanManage: true}
+	}
+	if p.local() {
+		// a project kept on its owner's machine is theirs alone until they put it in the hub; a grant made
+		// meanwhile counts from then on.
+		return folded{}
 	}
 	var f folded
 	offer := func(role, source string, until *time.Time) {

@@ -63,6 +63,10 @@ type Rule struct {
 	State        string `json:"state,omitempty"`
 	FailStreak   int    `json:"failStreak,omitempty"`
 	PausedReason string `json:"pausedReason,omitempty"`
+	// Gate counts the checks of the routine's precondition and how many of them woke the agent (gate.go).
+	Gate *GateCounts `json:"gateCounts,omitempty"`
+	// FireKey says the rule has a key to be fired with from outside (POST <p>/fire/{id}); the key itself is never shown again.
+	FireKey bool `json:"fireKey,omitempty"`
 }
 
 // Run states.
@@ -75,6 +79,9 @@ const (
 	StatusFailed           = "failed"
 	// StatusDone is a routine's run that reported: its outcome says how it went.
 	StatusDone = "done"
+	// StatusSkipped is a run the routine's gate let sleep: no conversation was started. It stays a few days so that the
+	// schedule does not take its slot again, out of the lists and the daily cap.
+	StatusSkipped = "skipped"
 )
 
 // Run is one event a rule took and what came of it.
@@ -111,6 +118,9 @@ type rowScanner interface{ Scan(...any) error }
 
 const ruleCols = `id, owner_id, name, trigger, prompt_template, model, limits, machine_id, enabled, created_at, updated_at, routine, state, fail_streak, paused_reason`
 
+// ruleReadCols are ruleCols and what the hub alone writes: the gate's counts and the fire key (gate.go).
+const ruleReadCols = ruleCols + `, gate_checks, gate_wakes, gate_at, fire_key_hash`
+
 func scanRule(sc rowScanner) (Rule, error) {
 	var r Rule
 	var trig, lim string
@@ -118,11 +128,20 @@ func scanRule(sc rowScanner) (Rule, error) {
 	var enabled int
 	var created, updated int64
 	var routine, state, paused *string
-	var streak *int
+	var streak, checks, wakes *int
+	var gateAt *int64
+	var fireKey *string
 	if err := sc.Scan(&r.ID, &r.OwnerID, &r.Name, &trig, &r.PromptTemplate, &r.Model, &lim, &machine, &enabled, &created, &updated,
-		&routine, &state, &streak, &paused); err != nil {
+		&routine, &state, &streak, &paused, &checks, &wakes, &gateAt, &fireKey); err != nil {
 		return Rule{}, err
 	}
+	if checks != nil && *checks > 0 {
+		r.Gate = &GateCounts{Checks: *checks, LastAt: isoNull(gateAt)}
+		if wakes != nil {
+			r.Gate.Wakes = *wakes
+		}
+	}
+	r.FireKey = fireKey != nil && *fireKey != ""
 	if routine != nil && *routine != "" {
 		var rt Routine
 		if err := json.Unmarshal([]byte(*routine), &rt); err != nil {
@@ -223,20 +242,20 @@ func (s *Service) addRule(ctx context.Context, r Rule) (Rule, bool, error) {
 }
 
 func (s *Service) ruleOf(ctx context.Context, id, owner string) (Rule, error) {
-	return scanRule(s.db.QueryRow(ctx, `SELECT `+ruleCols+` FROM automation_rules WHERE id = ? AND owner_id = ?`, id, owner))
+	return scanRule(s.db.QueryRow(ctx, `SELECT `+ruleReadCols+` FROM automation_rules WHERE id = ? AND owner_id = ?`, id, owner))
 }
 
 // ruleOfRun is the rule a run belongs to.
 func (s *Service) ruleOfRun(ctx context.Context, runID string) (Rule, error) {
-	return scanRule(s.db.QueryRow(ctx, `SELECT `+prefixCols("ar.", ruleCols)+` FROM automation_rules ar JOIN automation_runs r ON r.rule_id = ar.id WHERE r.id = ?`, runID))
+	return scanRule(s.db.QueryRow(ctx, `SELECT `+prefixCols("ar.", ruleReadCols)+` FROM automation_rules ar JOIN automation_runs r ON r.rule_id = ar.id WHERE r.id = ?`, runID))
 }
 
 func (s *Service) ruleByID(ctx context.Context, id string) (Rule, error) {
-	return scanRule(s.db.QueryRow(ctx, `SELECT `+ruleCols+` FROM automation_rules WHERE id = ?`, id))
+	return scanRule(s.db.QueryRow(ctx, `SELECT `+ruleReadCols+` FROM automation_rules WHERE id = ?`, id))
 }
 
 func (s *Service) rules(ctx context.Context, owner string, enabledOnly bool) ([]Rule, error) {
-	q, args := `SELECT `+ruleCols+` FROM automation_rules`, []any{}
+	q, args := `SELECT `+ruleReadCols+` FROM automation_rules`, []any{}
 	var where []string
 	if owner != "" {
 		where = append(where, `owner_id = ?`)
@@ -311,7 +330,7 @@ func (s *Service) queueRun(ctx context.Context, rule Rule, fingerprint string, e
 	err := s.db.Tx(ctx, func(t store.Store) error {
 		now := s.now()
 		var n int
-		if err := t.Q().QueryRow(ctx, `SELECT COUNT(*) FROM automation_runs WHERE rule_id = ? AND created_at > ? AND status <> 'rejected'`,
+		if err := t.Q().QueryRow(ctx, `SELECT COUNT(*) FROM automation_runs WHERE rule_id = ? AND created_at > ? AND status NOT IN ('rejected', 'skipped')`,
 			rule.ID, store.Ms(now.Add(-24*time.Hour))).Scan(&n); err != nil {
 			return err
 		}
@@ -336,7 +355,7 @@ func (s *Service) queueRun(ctx context.Context, rule Rule, fingerprint string, e
 }
 
 func (s *Service) runs(ctx context.Context, owner, rule string, limit int) ([]Run, error) {
-	q := `SELECT ` + prefixCols("r.", runCols) + ` FROM automation_runs r JOIN automation_rules ar ON ar.id = r.rule_id WHERE ar.owner_id = ?`
+	q := `SELECT ` + prefixCols("r.", runCols) + ` FROM automation_runs r JOIN automation_rules ar ON ar.id = r.rule_id WHERE ar.owner_id = ? AND r.status <> 'skipped'`
 	args := []any{owner}
 	if rule != "" {
 		q += ` AND r.rule_id = ?`
@@ -522,6 +541,7 @@ func (s *Service) reap(ctx context.Context) {
 	if err != nil && ctx.Err() == nil {
 		s.log.Warn("automation runs not swept", "error", err)
 	}
+	s.pruneSkipped(ctx)
 }
 
 // quietNow says whether the rule may not start a run at this moment. Moscow is a fixed UTC+3.

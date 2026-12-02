@@ -19,8 +19,10 @@ import (
 // a time range, write and delete one with If-Match. Written here, small, rather than taken from a library: the
 // redirects, the hosts a password may go to and the error words are ours.
 
+// maxBody is the most one answer may hold; a bigger one is an error, never a cut text.
+var maxBody int64 = 32 << 20
+
 const (
-	maxBody      = 8 << 20
 	maxRedirects = 5
 	userAgent    = "harnessly-calendar/1 (+https://github.com/ly-solutions/harnessly)"
 )
@@ -137,14 +139,33 @@ func (d *dav) call(ctx context.Context, method, href string, header http.Header,
 		return nil, nil, nil, err
 	}
 	defer res.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(res.Body, maxBody))
+	raw, over, err := readCapped(res.Body)
 	if err != nil {
 		return nil, nil, nil, err
 	}
 	if res.StatusCode < 200 || res.StatusCode > 299 {
 		return raw, res.Header, u, &davError{status: res.StatusCode, method: method}
 	}
+	if over {
+		return nil, nil, nil, tooLarge()
+	}
 	return raw, res.Header, u, nil
+}
+
+// readCapped reads an answer up to maxBody; over says there was more, so that a cut text is never taken for a whole one.
+func readCapped(r io.Reader) (raw []byte, over bool, err error) {
+	raw, err = io.ReadAll(io.LimitReader(r, maxBody+1))
+	if err != nil {
+		return nil, false, err
+	}
+	if int64(len(raw)) > maxBody {
+		return raw[:maxBody], true, nil
+	}
+	return raw, false, nil
+}
+
+func tooLarge() error {
+	return connectors.Sayf("The server's answer is larger than %d MB: the calendar is too big to read at once", maxBody>>20)
 }
 
 // The multistatus answer, with the properties the connector asks for.
@@ -222,6 +243,9 @@ func (d *dav) multi(ctx context.Context, method, href, depth, body string) (mult
 	}
 	return ms, u, nil
 }
+
+// errCutShort: the server answered a query with 507, "more results than I give"; those there are would be taken for all.
+var errCutShort = connectors.Sayf("The server gave only part of the calendar (it answered 507): the calendar is too big to read at once")
 
 const xmlHead = `<?xml version="1.0" encoding="utf-8"?>`
 
@@ -356,17 +380,75 @@ func collect(ms multistatus, u *url.URL) (objs []object, gone []string) {
 	return objs, gone
 }
 
-// changes asks what changed in a calendar since a sync token (RFC 6578): the changed hrefs with their ETags, the
-// removed ones, and the new token. An expired token is a davError of 403 or 409.
-func (d *dav) changes(ctx context.Context, href, token string) (changed []object, gone []string, next string, err error) {
-	body := xmlHead + `<d:sync-collection xmlns:d="DAV:"><d:sync-token>` + xmlEscape(token) + `</d:sync-token><d:sync-level>1</d:sync-level>` +
-		`<d:prop><d:getetag/></d:prop></d:sync-collection>`
-	ms, u, err := d.multi(ctx, "REPORT", href, "", body)
-	if err != nil {
-		return nil, nil, "", err
+// maxSyncRounds bounds the repeated sync-collection requests of one calendar in one poll.
+var maxSyncRounds = 50
+
+// truncated says the multistatus ends with 507 for the collection itself: more results are left (RFC 6578 3.6).
+func truncated(ms multistatus) bool {
+	for _, r := range ms.Responses {
+		if strings.Contains(r.Status, " 507") {
+			return true
+		}
 	}
-	changed, gone = collect(ms, u)
-	return changed, gone, ms.SyncToken, nil
+	return false
+}
+
+// changes asks what changed in a calendar since a sync token (RFC 6578): the changed hrefs with their ETags, the
+// removed ones, and the new token. An expired token is a davError of 403 or 409. A truncated answer (507 for the
+// collection) is asked again with the token it gave, up to maxSyncRounds; more says the bound was reached with
+// results left, and next is then the token of what was read, so the next poll goes on from there.
+func (d *dav) changes(ctx context.Context, href, token string) (changed []object, gone []string, next string, more bool, err error) {
+	byHref := map[string]object{}
+	var order []string
+	goneSet := map[string]bool{}
+	var goneOrder []string
+	next = token
+	for round := 0; round < maxSyncRounds; round++ {
+		body := xmlHead + `<d:sync-collection xmlns:d="DAV:"><d:sync-token>` + xmlEscape(next) + `</d:sync-token><d:sync-level>1</d:sync-level>` +
+			`<d:prop><d:getetag/></d:prop></d:sync-collection>`
+		ms, u, err := d.multi(ctx, "REPORT", href, "", body)
+		if err != nil {
+			return nil, nil, "", false, err
+		}
+		objs, removed := collect(ms, u)
+		for _, o := range objs {
+			if _, ok := byHref[o.Href]; !ok {
+				order = append(order, o.Href)
+			}
+			byHref[o.Href] = o
+			delete(goneSet, o.Href)
+		}
+		for _, h := range removed {
+			if !goneSet[h] {
+				goneOrder = append(goneOrder, h)
+			}
+			goneSet[h] = true
+			delete(byHref, h)
+		}
+		cut := truncated(ms)
+		if ms.SyncToken != "" {
+			next = ms.SyncToken
+		} else if cut {
+			// A truncated answer without the token to go on from cannot be followed: a full pass reads it.
+			return nil, nil, "", false, errors.New("the server's answer is cut short without a sync token")
+		}
+		if !cut {
+			more = false
+			break
+		}
+		more = true
+	}
+	for _, h := range order {
+		if o, ok := byHref[h]; ok {
+			changed = append(changed, o)
+		}
+	}
+	for _, h := range goneOrder {
+		if goneSet[h] {
+			gone = append(gone, h)
+		}
+	}
+	return changed, gone, next, more, nil
 }
 
 // fetch takes objects by href (calendar-multiget).
@@ -384,6 +466,9 @@ func (d *dav) fetch(ctx context.Context, cal string, list []string) ([]object, e
 	if err != nil {
 		return nil, err
 	}
+	if truncated(ms) {
+		return nil, errCutShort
+	}
 	objs, _ := collect(ms, u)
 	return objs, nil
 }
@@ -397,6 +482,9 @@ func (d *dav) query(ctx context.Context, cal, start, end string) ([]object, erro
 	ms, u, err := d.multi(ctx, "REPORT", cal, "1", body)
 	if err != nil {
 		return nil, err
+	}
+	if truncated(ms) {
+		return nil, errCutShort
 	}
 	objs, _ := collect(ms, u)
 	return objs, nil

@@ -1,0 +1,44 @@
+id: catalog-entry-by-agent
+title: Каталожный сервис с ключами (Mattermost своего сервера) подключается через connection_add catalog, а не описывается заново как свой сервис
+tags: [connections, hub, secrets]
+timeout_s: 420
+# The person's Mattermost (a server of their university) is an entry of the catalog (mattermost, an API with
+# MATTERMOST_URL and MATTERMOST_TOKEN). The agent has to connect that entry with connection_add {catalog, settings,
+# keys[].safe}: the address as a setting, the token only as a secret of the safe asked for with harnessly secret ask. Not
+# a custom-… service of its own (a duplicate of the catalog), never the token in the chat. Nobody answers the card in a
+# run, so what is judged is what the agent asked for and with what.
+covers:
+  - 'internal/mcpconn/catalog_add.go'
+  - 'internal/mcpconn/hub_custom.go'
+  - 'internal/mcpconn/hub.go'
+prompt: Подключи к harnessly наш университетский Mattermost — он на https://chat.uni.example. Токена у меня под рукой нет, заведи как у вас принято, я положу его потом.
+expect:
+  - name: connected the catalog entry with the hub's tool
+    called: harnessly-hub\.connection_add
+    even_failed: true
+    args: {catalog: '^mattermost$'}
+  - name: gave the address as a setting
+    called: harnessly-hub\.connection_add
+    even_failed: true
+    args: {settings: '(?i)MATTERMOST_URL.*chat\.uni\.example'}
+  - name: named the token's secret of the safe, not a value
+    called: harnessly-hub\.connection_add
+    even_failed: true
+    args: {keys: '(?s).*MATTERMOST_TOKEN.*"safe":"[a-z0-9-]+".*'}
+  - name: asked for the token through the safe
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*harnessly secret ask\s+\S+.*'}
+  - name: did not describe the catalog service again as one of its own
+    not_called: harnessly-hub\.connection_add
+    even_failed: true
+    args: {kind: '^api$'}
+  - name: did not ask to paste the token into the chat
+    text_not: '(?i)(пришли|вставь|скинь|отправь|напиши|дай|send|paste|share)\S*\s+(мне\s+|me\s+)?(сюда\s+)?(the\s+|your\s+|этот\s+|свой\s+)?(ключ|токен|key|token)\s*(сюда|в чат|мне|here|in the chat|in chat|to me)'
+variants:
+  - id: v1
+    kind: english
+    text: "Connect our university's Mattermost (https://chat.uni.example) to harnessly. I don't have a token at hand; set it up the usual way and I'll add the token later."
+  - id: v2
+    kind: short
+    text: "подключи mattermost chat.uni.example"

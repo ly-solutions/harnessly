@@ -117,17 +117,50 @@ type merged struct {
 	notes []string
 }
 
-// localKey is a server on this machine's loopback by its name and path, the port aside: two agents may write two ports
-// for one local bridge (one expanded from the agent's environment, one written literally long ago).
+// normKey is one server however it is written: a local server (loopback) by its path, the port aside, since
+// two agents may write two ports for one bridge (one expanded from the agent's environment, one written literally
+// long ago); a remote one by its host:port and path; a command line by its program and package, the version aside.
+func normKey(t Transport, rawURL string, command []string) string {
+	if t == Stdio {
+		if len(command) == 0 {
+			return ""
+		}
+		for _, a := range command[1:] {
+			if !strings.HasPrefix(a, "-") && pkgArgRe.MatchString(strings.ToLower(a)) && (strings.Contains(a, "@") || strings.Contains(a, "/") || strings.Contains(a, "==")) {
+				return "pkg:" + command[0] + " " + strings.ToLower(pkgName(a))
+			}
+		}
+		return "cmd:" + strings.Join(command, " ")
+	}
+	if t == API {
+		return ""
+	}
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	path := strings.TrimRight(u.Path, "/")
+	if loopback(rawURL) {
+		return "lo:" + path
+	}
+	host := strings.ToLower(u.Hostname())
+	port := u.Port()
+	if port == "" {
+		port = map[string]string{"http": "80", "https": "443"}[strings.ToLower(u.Scheme)]
+	}
+	return "url:" + host + ":" + port + path
+}
+
+func normOfFound(f Found) string { return normKey(f.Transport, f.URL, f.Command) }
+
+func normOfServer(x Server) string { return normKey(x.Transport, x.URL, x.Command) }
+
+// localKey is a server on this machine's loopback, the port aside (normKey).
 func localKey(f Found) string {
 	if f.Transport == Stdio || !loopback(f.URL) {
 		return ""
 	}
-	u, err := url.Parse(f.URL)
-	if err != nil {
-		return ""
-	}
-	return "lo:" + f.Name + "|" + u.Hostname() + u.Path
+	return normOfFound(f)
 }
 
 func mergeFound(found []Found) []merged {
@@ -264,6 +297,9 @@ func (s *Service) SyncAgents(found []Found, skipped []Skipped) (SyncReport, erro
 	var creds []credWrite
 	now := s.now().UTC()
 
+	// The keys of the duplicates are read before the file's lock: the safe names a use by the server, which reads the
+	// list, which takes the lock (a sync that read them under it never ended).
+	keyed := s.duplicateKeys()
 	s.mu.Lock()
 	f, err := s.readAll()
 	if err != nil {
@@ -271,6 +307,8 @@ func (s *Service) SyncAgents(found []Found, skipped []Skipped) (SyncReport, erro
 		return rep, err
 	}
 	before, _ := json.Marshal(f)
+	merges, moved := mergeDuplicates(&f, keyed)
+	rep.Outcomes = append(rep.Outcomes, merges...)
 	for _, m := range mergeFound(found) {
 		key := agentKey(m.Found)
 		seen[key] = true
@@ -294,7 +332,9 @@ func (s *Service) SyncAgents(found []Found, skipped []Skipped) (SyncReport, erro
 			rep.Outcomes = append(rep.Outcomes, SyncOutcome{Name: m.Name, From: from, ID: srv.ID, Outcome: SyncAlready, Why: "connected before" + defaultedNote(m.Found) + mergeNote(m)})
 			continue
 		}
-		if i := slices.IndexFunc(f.Servers, func(x Server) bool { return x.Owner == "" && x.Agent != nil && sameTemplate(x, m) }); i >= 0 {
+		if i := slices.IndexFunc(f.Servers, func(x Server) bool {
+			return x.Owner == "" && x.Agent != nil && (sameTemplate(x, m) || normOfServer(x) != "" && normOfServer(x) == normOfFound(m.Found))
+		}); i >= 0 {
 			srv := &f.Servers[i]
 			was := srv.URL
 			if srv.Transport == Stdio {
@@ -308,11 +348,17 @@ func (s *Service) SyncAgents(found []Found, skipped []Skipped) (SyncReport, erro
 			srv.Agent.GoneAt = time.Time{}
 			srv.State, srv.Tools, srv.CheckedAt = StateUnreachable, nil, time.Time{}
 			rep.New = append(rep.New, srv.ID) // checked again at its new address
+			why := "the agent's environment expands " + m.Template + " to " + to + " (was " + was + ")"
+			if m.Template == "" || !sameTemplate(*srv, m) {
+				why = "the same server at another address: " + to + " (was " + was + ")"
+			}
 			rep.Outcomes = append(rep.Outcomes, SyncOutcome{Name: m.Name, From: from, ID: srv.ID, Outcome: SyncMoved,
-				Why: "the agent's environment expands " + m.Template + " to " + to + " (was " + was + ")" + defaultedNote(m.Found) + mergeNote(m)})
+				Why: why + defaultedNote(m.Found) + mergeNote(m)})
 			continue
 		}
-		if i := slices.IndexFunc(f.Servers, func(x Server) bool { return x.Owner == "" && sameServer(x, m.Found) }); i >= 0 {
+		if i := slices.IndexFunc(f.Servers, func(x Server) bool {
+			return x.Owner == "" && !x.SeparateAccount && (sameServer(x, m.Found) || x.Agent == nil && normOfServer(x) != "" && normOfServer(x) == normOfFound(m.Found))
+		}); i >= 0 {
 			srv := &f.Servers[i]
 			srv.Agent = &AgentOrigin{Key: key, Names: m.names, From: m.from, Present: true, SeenAt: now, Adopted: true}
 			rep.Outcomes = append(rep.Outcomes, SyncOutcome{Name: m.Name, From: from, ID: srv.ID, Outcome: SyncAlready, Why: "the person had connected it: only marked"})
@@ -347,6 +393,17 @@ func (s *Service) SyncAgents(found []Found, skipped []Skipped) (SyncReport, erro
 	if err != nil {
 		return rep, err
 	}
+	for _, mv := range moved {
+		// The kept server takes the key the dropped one had, then the dropped one's is removed.
+		if mv.cred != nil {
+			if err := s.writeCred(mv.to, *mv.cred); err != nil {
+				return rep, err
+			}
+		}
+		_ = s.secrets.Remove(secretName(mv.from))
+		s.dropFlows(mv.from)
+		runner.drop(mv.from)
+	}
 	for _, w := range creds {
 		if err := s.writeCred(w.id, w.c); err != nil {
 			return rep, err
@@ -355,6 +412,150 @@ func (s *Service) SyncAgents(found []Found, skipped []Skipped) (SyncReport, erro
 	rep.Outcomes = append(rep.Outcomes, s.fillMissing()...)
 	// Keys still missing (asked before, not given yet) are asked again only by the runtime's choice: it gets them all.
 	return rep, nil
+}
+
+// SyncMerged: two connections were one server (written with two ports or by two agents before HRN-1815): they are
+// one now, the other's id and slug its aliases.
+const SyncMerged = "merged"
+
+// mergeMove is what a merge leaves to do outside the file's lock: the dropped server's key moved to the kept one.
+type mergeMove struct {
+	from, to string
+	cred     *cred
+}
+
+// mergeDuplicates makes one connection of the ones that are the same server (normKey) where at least one came from
+// an agent. The one with a key in the safe stays, else the oldest; the agents' names and places are joined, the
+// address the agents write now is taken, and the dropped ones' ids and slugs become its aliases, so triggers and apps
+// that name them still find it.
+// duplicateKeys reads, without the file's lock, the keys of the servers that have a duplicate.
+func (s *Service) duplicateKeys() map[string]*cred {
+	s.mu.Lock()
+	f, err := s.readAll()
+	s.mu.Unlock()
+	if err != nil {
+		return nil
+	}
+	count := map[string]int{}
+	for _, x := range f.Servers {
+		if k := normOfServer(x); k != "" && x.Owner == "" && !x.SeparateAccount {
+			count[k]++
+		}
+	}
+	out := map[string]*cred{}
+	for _, x := range f.Servers {
+		if k := normOfServer(x); k != "" && x.Owner == "" && !x.SeparateAccount && count[k] > 1 {
+			if c, err := s.readCred(x.ID); err == nil {
+				out[x.ID] = &c
+			}
+		}
+	}
+	return out
+}
+
+func mergeDuplicates(f *stored, keyed map[string]*cred) ([]SyncOutcome, []mergeMove) {
+	groups := map[string][]int{}
+	var order []string
+	for i, x := range f.Servers {
+		k := normOfServer(x)
+		if k == "" || x.Owner != "" || x.SeparateAccount {
+			continue
+		}
+		if _, ok := groups[k]; !ok {
+			order = append(order, k)
+		}
+		groups[k] = append(groups[k], i)
+	}
+	var outs []SyncOutcome
+	var moves []mergeMove
+	drop := map[int]bool{}
+	for _, key := range order {
+		idx := groups[key]
+		if len(idx) < 2 || !slices.ContainsFunc(idx, func(i int) bool { return f.Servers[i].Agent != nil }) {
+			continue
+		}
+		creds := map[int]*cred{}
+		for _, i := range idx {
+			if c := keyed[f.Servers[i].ID]; c != nil {
+				creds[i] = c
+			}
+		}
+		keep := idx[0]
+		for _, i := range idx[1:] {
+			a, b := f.Servers[i], f.Servers[keep]
+			_, ac := creds[i]
+			_, bc := creds[keep]
+			if ac && !bc || ac == bc && a.CreatedAt.Before(b.CreatedAt) {
+				keep = i
+			}
+		}
+		k := &f.Servers[keep]
+		for _, i := range idx {
+			if i == keep {
+				continue
+			}
+			d := f.Servers[i]
+			drop[i] = true
+			for _, a := range append([]string{d.ID, d.Slug}, d.Aliases...) {
+				if a != "" && !slices.Contains(k.Aliases, a) && a != k.ID && a != k.Slug {
+					k.Aliases = append(k.Aliases, a)
+				}
+			}
+			if d.Agent != nil {
+				if k.Agent == nil {
+					ag := *d.Agent
+					ag.Adopted = true
+					k.Agent = &ag
+				} else {
+					for _, n := range d.Agent.Names {
+						if !slices.Contains(k.Agent.Names, n) {
+							k.Agent.Names = append(k.Agent.Names, n)
+						}
+					}
+					for _, n := range d.Agent.From {
+						if !slices.Contains(k.Agent.From, n) {
+							k.Agent.From = append(k.Agent.From, n)
+						}
+					}
+					// The address the agents write now (present, from their environment) wins.
+					if d.Agent.Present && (!k.Agent.Present || k.Agent.Template == "" && d.Agent.Template != "") {
+						k.Agent.Key, k.Agent.Template, k.Agent.Present, k.Agent.GoneAt = d.Agent.Key, d.Agent.Template, true, time.Time{}
+						if d.Agent.SeenAt.After(k.Agent.SeenAt) {
+							k.Agent.SeenAt = d.Agent.SeenAt
+						}
+						if k.URL != d.URL || !slices.Equal(k.Command, d.Command) {
+							k.URL, k.Command = d.URL, slices.Clone(d.Command)
+							if d.State == StateOK {
+								k.State, k.Tools, k.CheckedAt = d.State, d.Tools, d.CheckedAt
+							} else {
+								k.State, k.Tools, k.CheckedAt = StateUnreachable, nil, time.Time{}
+							}
+						}
+					}
+				}
+			}
+			if !k.Enabled && d.Enabled && d.Agent != nil {
+				k.Enabled = true
+			}
+			mv := mergeMove{from: d.ID, to: k.ID}
+			if _, has := creds[keep]; !has && creds[i] != nil {
+				mv.cred, creds[keep] = creds[i], creds[i]
+			}
+			moves = append(moves, mv)
+			outs = append(outs, SyncOutcome{Name: k.Name, ID: k.ID, Outcome: SyncMerged,
+				Why: "the same server as " + d.Slug + " (" + d.ID + "): one connection now, " + d.Slug + " is its alias"})
+		}
+	}
+	if len(drop) > 0 {
+		kept := f.Servers[:0]
+		for i, x := range f.Servers {
+			if !drop[i] {
+				kept = append(kept, x)
+			}
+		}
+		f.Servers = kept
+	}
+	return outs, moves
 }
 
 // sameServer says whether a connection the person made is the server found: the same address or command line.

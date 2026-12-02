@@ -26,6 +26,7 @@ import { limitsOwnerOf } from '@/next/features/limits/model';
 import { useStartChoice } from '@/next/bindings/use-start-choice';
 import { useUploads } from '@/next/bindings/use-uploads';
 import { useVoice } from '@/next/bindings/use-voice';
+import VoiceStart from '@/next/features/voice-live/voice-start';
 import {
   designBound,
   settleDesignCreating,
@@ -264,8 +265,15 @@ interface INewChatProps {
   creating: IDesignCreating | undefined;
   start: IStart;
   extra: IDockExtra;
-  /** Sends the first message; the client id of its bubble, or null when it did not go. */
-  onFirst: (text: string, attachments: ReturnType<typeof useUploads>['ready']) => string | null;
+  /**
+   * Sends the first message; the client id of its bubble, or null when it did not go. `talk`: the voice button's — the
+   * chat is made (empty when there are no words) and its field begins the talk.
+   */
+  onFirst: (
+    text: string,
+    attachments: ReturnType<typeof useUploads>['ready'],
+    talk?: boolean,
+  ) => string | null;
 }
 
 /** The field of a design without a chat: the usual one with the model to start on; the first message makes the chat. */
@@ -293,10 +301,30 @@ const NewDesignField = ({ machine, draftKey, creating, start, extra, onFirst }: 
       toast(t('next.composer.uploadingWait'), { tone: 'info' });
       return;
     }
-    // No words and nothing attached: the context alone is no message.
-    if (nothingToSend({ text, attached: uploads.ready.length })) return;
+    // No words and nothing attached: the context alone is no message; a picked block is one.
+    if (nothingToSend({ text, attached: uploads.ready.length + (extra.notes?.notes.length ?? 0) })) return;
     const clientId = onFirst(extra.wrap(text.trim()), uploads.ready);
     if (!clientId) return;
+    bindLaunch(clientId);
+    clearDraft(draftKey);
+    uploads.reset();
+    extra.onSent();
+  };
+
+  // The voice button, as on the start page: the chat is made at once — with what is typed, if anything —
+  // and its field begins the talk.
+  const startTalk = () => {
+    if (creating) {
+      toast(t('next.site.creatingWait'), { tone: 'info' });
+      return;
+    }
+    if (uploads.uploading) {
+      toast(t('next.composer.uploadingWait'), { tone: 'info' });
+      return;
+    }
+    const has = !nothingToSend({ text, attached: uploads.ready.length + (extra.notes?.notes.length ?? 0) });
+    const clientId = onFirst(has ? extra.wrap(text.trim()) : '', has ? uploads.ready : [], true);
+    if (!clientId || !has) return;
     bindLaunch(clientId);
     clearDraft(draftKey);
     uploads.reset();
@@ -324,7 +352,12 @@ const NewDesignField = ({ machine, draftKey, creating, start, extra, onFirst }: 
         quotes={extra.quotes}
         onRemoveQuote={extra.onRemoveQuote}
         noteGroups={extra.notes ? [extra.notes] : undefined}
-        tools={extra.tools}
+        tools={
+          <>
+            {extra.tools}
+            <VoiceStart machine={machine} busy={creating !== undefined} onStart={startTalk} />
+          </>
+        }
         placeholder={extra.placeholder}
         attachments={uploads.attachments}
         onFiles={uploads.onFiles}
@@ -735,7 +768,7 @@ export const useSiteStage = ({
     setPicking(false);
   };
   /** The first message of a design without a chat: it makes the one chat, bound to the design. */
-  const sendFirst = (words: string, attachments: ReturnType<typeof useUploads>['ready']) => {
+  const sendFirst = (words: string, attachments: ReturnType<typeof useUploads>['ready'], talk = false) => {
     if (dir === null) {
       toast(t('next.newChat.connecting'), { tone: 'info' });
       return null;
@@ -749,6 +782,7 @@ export const useSiteStage = ({
       text: words,
       attachments,
       onRefused: (back) => setDraft(designDraft, { text: back, attachments: [] }),
+      talk,
       ...(app ? { unlisted: true, onCreated: app.onCreated } : {}),
     });
   };

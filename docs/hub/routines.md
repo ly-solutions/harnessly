@@ -47,7 +47,9 @@ them).
   "once": false,                           // one run, then off
   "until": "2026-12-31",                   // off after that day
   "budgetUsd": 1.0,                        // the run's cap the agent is told
+  "gate": {"command": "orders-new --json", "timeoutSec": 30}, // the precondition, see «The gate»
   "chatId": "tab-…",                       // the chat the routine was made in
+  "context": "continue",                   // "" or new (default): a new chat each run; continue: runs go into chatId
   "team": ""                               // reserved: a team's routine (owner and whose accounts its runs use)
 }
 ```
@@ -89,6 +91,70 @@ failure, failed to start, waited a day for a machine or sent nothing for 2 hours
 clears the count. Three in a row: the routine is turned off with `pausedReason` and one notice; turning it on again
 clears both. A `once` routine turns off after a run that did not fail; one past `until` turns off.
 
+## The gate: no agent when there is nothing
+
+Most «tell me if something changed» checks should not spend tokens. A routine's `gate` is a command run on the run's
+machine before each run by schedule or by event — read-only by contract, `sh -c` in the machine's work folder, under
+`timeoutSec` (30 by default, at most 120), with the routine's memory in `$HARNESS_ROUTINE_STATE`. A connector's question
+is a command too (`harnessly connector read …`). The hub asks the machine to run it (`routines.gate` over the machine's
+link, served where `conversations.start` is) and reads the decision from what it printed:
+
+- the last line that is a JSON object with `wake`: `{"wake": false}`, or `{"wake": true, "message": "what it found",
+  "state": "the new memory"}`;
+- with no such line, the exit code: `0` wakes (the output is the message), `1` lets the agent sleep;
+- anything else, or the timeout, is the gate's failure: the run fails as a run that did not start, and three in a row
+  pause the routine.
+
+A run the gate let sleep starts no chat and ends `skipped`: it is not in the lists, the feed or the daily cap, and is
+dropped after three days (the schedule keeps it that long so as not to take the slot again). Only the counts move:
+`gateCounts: {checks, wakes, lastAt}` on the rule. `state`, when given, replaces the memory either way; `message` goes
+into the run's prompt under «Что нашло предусловие». A run by hand or by a signal is not gated. A machine whose agent
+does not know gates yet runs the routine as before.
+
+```sh
+harnessly routine create --name "Новые заказы" --cron "*/10 * * * *" --words "каждые 10 минут" \
+  --gate 'n=$(orders-new --count); [ "$n" -gt 0 ] && echo "{\"wake\":true,\"message\":\"$n новых\"}" || echo "{\"wake\":false}"' \
+  --prompt "Разбери новые заказы: …"
+```
+
+## The signal: a run with a text
+
+A rule runs now with a text — an alert's body, a question — that reaches the run's agent as data under «Текст сигнала»:
+
+- `POST /rules/{id}/fire` with `{"text": "…"}` by the owner (`harnessly routine fire ID --text T|-`, the tool
+  `routine_fire`);
+- `POST /fire/{id}` from outside, with `Authorization: Bearer <fire key>` (or `X-Fire-Key`). The body is the text: its
+  `text` when it is JSON with one, else the body as it came (an Alertmanager or Grafana webhook works as is), 32 KiB at
+  most. The key comes from `POST /rules/{id}/fire-key` (`harnessly routine fire-key ID`) and is shown once; a new one
+  replaces it, only its sha256 is kept, and `fireKey: true` on the rule says one is set. A wrong key is 403.
+
+Signals go through the queue and the daily cap like any run (429 past it, 409 while paused). A routine only signals
+start has `trigger: {"source": "signal"}` (`--signal`, `signal: true`); one with a schedule or an event can be fired too.
+
+## The run in the same chat (`context: continue`)
+
+Some routines live in the context of one chat («каждое утро проверяй, что выкат этой ветки сошёлся»). With
+`context: continue` (the tool's `context`, the command's `--context continue`; it needs `chatId`) each run goes into
+that chat instead of a new one:
+
+- The hub calls `conversations.send` {conversationId, prompt, runId, resultToken, env, from} on the routine's machine
+  (`routine.machine`, the chat's), never on another one: the run waits in `queued` for that machine. A run by hand
+  does not move such a routine to the asking machine.
+- The machine's agent keeps the run's token and posts to the runtime's `<platform>/automations/send`. The runtime puts
+  the prompt into the chat's outbox (`convo.DeliverRoutine`) as a message of its own (client id `routine-<runId>`,
+  device `routine`, mode `queue`): it waits for the turn that runs there to end and never goes into it, the person's
+  «now» message does not take it in, it never answers a question the agent asked, and a chat whose terminal was
+  stopped (asleep) or did not outlive a restart of the runtime is resumed by it like by any message. The same run sent
+  twice is queued once.
+- In the feed the run is the app card «Задание от «Регулярная задача · <name>»» (the `app-task` envelope), not the
+  person's words.
+- The chat's agent was started before the run, so the token and the report's port cannot be in its environment: the
+  runtime writes them to `<data>/automation-runs/<runId>.env` (0600, kept two days) and puts the file's path where the
+  prompt says `{{run-env}}`; the prompt sources it in the same command as the report's `curl`. The token never enters
+  the text. The model is the chat's own.
+- A chat that is deleted (or whose agent cannot be resumed) answers `not_found` `chat-gone` (`agent-gone`): the run
+  fails and the routine is paused at once with `pausedReason` and one notice, not after three failures.
+
 ## Routes
 
 Under `<DesignPlatformAPI>/automations`, besides the rules' own:
@@ -96,6 +162,7 @@ Under `<DesignPlatformAPI>/automations`, besides the rules' own:
 - `GET /routines` — the person's routines, each with `next` (the next three starts), `last` (the last ten runs:
   status and outcome) and `stats`; and `defaultModel`.
 - `POST /rules/{id}/run` — a run now, outside the schedule (409 `paused` when the routine is off, 429 at the cap).
+- `POST /rules/{id}/fire`, `POST /rules/{id}/fire-key`, `POST /fire/{id}` — the signal (above).
 - `GET /routines/feed?person=<email>&since=<RFC3339>` with `Authorization: Bearer <HUB_LAUNCH_TOKEN>` — for the
   service that builds the person's day (the home screen's brief, the inbox's «Сделал за тебя»): their routines (next
   start, paused) and the runs of all their rules since `since` (36 hours by default), newest first, at most 100. A run
@@ -104,10 +171,10 @@ Under `<DesignPlatformAPI>/automations`, besides the rules' own:
   ok).
 
 From a machine: `POST /agent/routines`, signed with the machine's key under `harnessly-agent-routines-v1`, body
-`{op: list|get|create|update|run|delete|runs|chat, id, body, limit}`; the routines are those of the machine's owner,
+`{op: list|get|create|update|run|fire|firekey|delete|runs|chat, id, body, limit}`; the routines are those of the machine's owner,
 named by id or name; `chat` takes a conversation as `id` and answers the routine whose run it is, the run and the
 routine's last runs (`{routine: null}` for any other chat). The runtime carries it for the page and the command:
-`<platform>/routines[/{id}[/run|/runs]]` and `<platform>/routines?chat=<conversation>` (a page session) and
+`<platform>/routines[/{id}[/run|/runs|/fire|/fire-key]]` and `<platform>/routines?chat=<conversation>` (a page session) and
 `/api/cli/routines…` (the CLI token).
 
 ## The run's chat: the app «Регулярные задачи»
@@ -135,12 +202,11 @@ harnessly routine create --name "Дайджест дня" --cron "0 9 * * 1-5" -
 harnessly routine list | show ID | set ID … | pause ID | resume ID | run ID | runs ID | forget ID | delete ID
 ```
 
-MCP: `routine_list`, `routine_create`, `routine_update`, `routine_run`, `routine_runs`, `routine_delete`
+MCP: `routine_list`, `routine_create`, `routine_update`, `routine_run`, `routine_fire`, `routine_runs`, `routine_delete`
 (`internal/routinetools`). Scenario: `evals/agent/routine-create.yaml`.
 
 ## Next
 
-- The run in the same chat every time (`continue` context) — needs the runtime to resume a conversation by id.
 - The machine chosen by load, not first connected.
 - The agent proposing a routine from repeated questions.
 - Team routines: owner, runAs and billing (`team`).

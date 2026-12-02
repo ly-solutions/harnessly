@@ -264,18 +264,21 @@ const Row = memo(({ item, open, enter, offline, machineName, handlers, modelLabe
         <ClearedLine what={item.cleared} />
       )}
       {/* The bubble is the same element going out and as the turn's prompt: it settles in place. */}
+      {/* One element type in both: React keeps the bubble's node when the message becomes the turn's prompt. */}
       {item.kind === 'outgoing'
         ? !item.auto?.own && (
-            <UserMessage
-              text={item.message.text}
-              attachments={item.message.attachments}
-              outgoing={item.message}
-              offline={offline}
-              onRetry={handlers.onRetryMessage}
-              onResend={handlers.onResendMessage}
-              onDelete={handlers.onDeleteMessage}
-              onEdit={handlers.onEditMessage}
-            />
+            <RewindablePrompt turnId={item.key} text={item.message.text}>
+              <UserMessage
+                text={item.message.text}
+                attachments={item.message.attachments}
+                outgoing={item.message}
+                offline={offline}
+                onRetry={handlers.onRetryMessage}
+                onResend={handlers.onResendMessage}
+                onDelete={handlers.onDeleteMessage}
+                onEdit={handlers.onEditMessage}
+              />
+            </RewindablePrompt>
           )
         : item.kind === 'turn' &&
           item.prompt &&

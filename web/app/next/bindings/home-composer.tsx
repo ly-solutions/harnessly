@@ -32,6 +32,8 @@ import { useGptExtra } from '@/next/bindings/use-gpt-extra';
 import type { AttachmentRef, Conversation, ConvId, MachineId } from '@/next/protocol/v2';
 import { clearDraft, NEW_CHAT } from '@/next/stores/drafts';
 import { queueChat } from '@/next/commands/queued-chats';
+import { beginStartingChat, startingChatFailed, startingChatMade } from '@/next/commands/starting-chats';
+import { createStore, useStore } from '@/next/core/store';
 import { useDraftField } from '@/next/bindings/use-draft';
 import { useFieldStash } from '@/next/bindings/use-stash';
 import {
@@ -93,6 +95,9 @@ interface IHomeComposerProps {
    *  starts on, made there when it has none. Without it the project is the machine's own. */
   resolveProject?: (projectId: string, machine: MachineId) => Promise<string>;
   onCreated: (id: ConvId) => void;
+  /** The chat opens at once, before the machine has made it: the address of its starting screen (starting-chats.ts).
+   *  Without it the field waits for the machine and opens the chat with onCreated. */
+  onStarting?: (key: string) => void;
   /** The machine the chat starts on, picked in the model's popover; its agents are this machine's. */
   machines?: IModelPickerProps['machine'];
   /** Not one of the person's machines answers: a warning over the field. */
@@ -110,12 +115,25 @@ interface IHomeComposerProps {
 
 const noChat = () => undefined;
 
+/** GitHub #108: a folder the machine said is gone; kept beside the field, which leaves the screen as a chat starts. */
+const goneFolderStore = createStore<string | null>(null);
+
+const createFailed = (f: OpFailure, place: NewConversation['where']) => {
+  if (f.r === 'refused' && f.code === 'not-found' && 'cwd' in place) {
+    goneFolderStore.set(place.cwd);
+    toast(t('next.newChat.folderGone', { folder: place.cwd }), { tone: 'warning' });
+    return;
+  }
+  toast(t('next.newChat.failed'), { tone: 'error', description: failureText(f) });
+};
+
 const HomeComposer = ({
   machine,
   conversations,
   projectId = null,
   resolveProject,
   onCreated,
+  onStarting,
   machines = null,
   allMachinesOff = false,
   queueWhenSilent = false,
@@ -155,7 +173,7 @@ const HomeComposer = ({
   const defaultCwd = useDefaultCwd(machine);
   // GitHub #108: the folder of the latest chat may be gone; the machine refuses a chat there, and the next one starts
   // in the machine's default folder.
-  const [goneFolder, setGoneFolder] = useState<string | null>(null);
+  const goneFolder = useStore(goneFolderStore);
   const kept = machine ? startFolder(conversations, machine, defaultCwd ?? null) : null;
   const cwd =
     kept !== null && kept === goneFolder
@@ -163,14 +181,6 @@ const HomeComposer = ({
         ? defaultCwd
         : null
       : kept;
-  const createFailed = (f: OpFailure, place: NewConversation['where']) => {
-    if (f.r === 'refused' && f.code === 'not-found' && 'cwd' in place) {
-      setGoneFolder(place.cwd);
-      toast(t('next.newChat.folderGone', { folder: place.cwd }), { tone: 'warning' });
-      return;
-    }
-    toast(t('next.newChat.failed'), { tone: 'error', description: failureText(f) });
-  };
   const { choice, agents, onPick, signIn } = useStartChoice(machine);
   // Several models for one prompt (a beta function): the pill's choice and its companions.
   const { multiModel } = useBeta();
@@ -312,11 +322,19 @@ const HomeComposer = ({
     setCreating(true);
     if (choice) rememberChoice(choice);
     const on = machine;
+    // The chat's screen opens now, with its first message and the agent starting; the machine's answer gives it its id.
+    const key = onStarting ? beginStartingChat(firstOf(talk) ? text.trim() : '') : null;
+    if (key && onStarting) onStarting(key);
+    const opened = (id: ConvId) => (key ? startingChatMade(key, id) : onCreated(id));
+    const failed = () => {
+      setCreating(false);
+      if (key) startingChatFailed(key);
+    };
     if (projectId && resolveProject) {
       resolveProject(projectId, on).then(
         (own) => send(on, { projectId: own }),
         (err: Error) => {
-          setCreating(false);
+          failed();
           toast(t('next.newChat.failed'), { tone: 'error', description: err.message });
         },
       );
@@ -370,9 +388,9 @@ const HomeComposer = ({
             return id;
           }),
         ).then((ids) => {
-          const opened = ids.find((id): id is ConvId => !!id);
-          if (!opened) {
-            setCreating(false);
+          const made = ids.find((id): id is ConvId => !!id);
+          if (!made) {
+            failed();
             return;
           }
           clearDraft(NEW_CHAT);
@@ -384,7 +402,7 @@ const HomeComposer = ({
           );
           setMore([]);
           setCreating(false);
-          onCreated(opened);
+          opened(made);
         });
         return;
       }
@@ -399,7 +417,7 @@ const HomeComposer = ({
       });
       void created.done.then((st) => {
         if (st.k === 'failed') {
-          setCreating(false);
+          failed();
           createFailed(st.failure, place);
         }
       });
@@ -412,7 +430,7 @@ const HomeComposer = ({
         setCreating(false);
         // The new chat's field takes the ask as it comes on screen (voice-live.tsx).
         if (talk) askVoiceStart();
-        onCreated(id);
+        opened(id);
       });
     }
   }, [
@@ -426,6 +444,7 @@ const HomeComposer = ({
     apps,
     uploads,
     onCreated,
+    onStarting,
     choice,
     signIn,
     companions,

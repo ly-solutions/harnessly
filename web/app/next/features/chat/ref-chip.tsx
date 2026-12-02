@@ -11,8 +11,6 @@ import { createContext, useContext, type MouseEvent } from 'react';
 import { useLinkMenu } from '@/next/features/chat/link-menu';
 import { LINK_PLACE, linkPlace, openOutside, opensOutside } from '@/next/features/chat/pane-sites';
 import { bareRef } from '@/next/features/chat/refs';
-import { deviceSiteOf } from '@/next/features/pane/device-site';
-import { appConfig } from '@/platform/config';
 import { usePaneSites } from '@/next/stores/pane-sites';
 import { useConversation, useConvsAnswered } from '@/next/stores/conversations';
 import type { ConvId } from '@/next/protocol/v2';
@@ -101,18 +99,14 @@ interface ILinkChipProps extends IChipBodyProps {
   href: string;
 }
 
-// A plain click can open the device viewer. Modifier clicks and the original-link menu still use the browser.
+// A plain click opens our site in the pane and any other in a new tab of the browser.
 const LinkChip = ({ kind, label, href, text }: ILinkChipProps) => {
   const { onOpen } = useContext(RefContext);
   const sites = usePaneSites();
   const onPane = onOpen && (() => onOpen(kind, label, href));
   const { handlers, held, menu } = useLinkMenu({ href, onPane, outside: true });
   // A merge request opens with its diff in the pane wherever its GitLab is.
-  const inPane =
-    onPane !== null &&
-    (kind === 'mr' ||
-      linkPlace(href, sites) === LINK_PLACE.pane ||
-      (appConfig().features['unified-connections'] === true && deviceSiteOf(href) !== null));
+  const inPane = onPane !== null && (kind === 'mr' || linkPlace(href, sites) === LINK_PLACE.pane);
   const click = (event: MouseEvent<HTMLAnchorElement>) => {
     if (isOutsideClick(event)) return;
     event.preventDefault();

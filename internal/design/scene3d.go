@@ -149,6 +149,9 @@ type blenderRun struct {
 	Tool     string // the name the machine's heavy log counts it under
 	// Builder is the builder the person picked, by id; "" lets the hub choose (and a machine out of a hub runs here).
 	Builder string
+	// OnRun is called when Blender starts (a slot was free); OnLine with each HL_STAGE line it prints. Both may be nil.
+	OnRun  func()
+	OnLine func(string)
 }
 
 // scene3dBlender runs Blender in workdir and answers the tail of its output and where it ran ("" here, else the builder's
@@ -259,8 +262,11 @@ func runOnPool(ctx context.Context, c *builders.Client, r blenderRun, workdir st
 	}
 	argv := append([]string{"blender", "-b", "scene.blend", "--disable-autoexec", "-noaudio", "-P", "scene3d.py", "--"}, r.Params...)
 	var log tailBuf
+	if r.OnRun != nil {
+		r.OnRun()
+	}
 	res, err := c.Run(ctx, builders.Spec{Title: r.Title, Caps: []string{"blender"}, Builder: r.Builder, Argv: argv, InDir: workdir,
-		Outputs: r.Outputs, Dest: workdir, Timeout: r.Timeout, Log: &log})
+		Outputs: r.Outputs, Dest: workdir, Timeout: r.Timeout, Log: &stageWriter{w: &log, fn: r.OnLine}})
 	where := ""
 	if res.Job.Builder != nil && !res.Job.Local {
 		where = res.Job.Builder.Name
@@ -312,6 +318,9 @@ func localBlender(ctx context.Context, r blenderRun, workdir, blend, script stri
 		return "", errBlenderBusy
 	}
 	defer release()
+	if r.OnRun != nil {
+		r.OnRun()
+	}
 	ctx, cancel := context.WithTimeout(ctx, r.Timeout)
 	defer cancel()
 	args := append([]string{"-b", blend, "--disable-autoexec", "-noaudio", "-P", script, "--"}, r.Params...)
@@ -323,7 +332,8 @@ func localBlender(ctx context.Context, r blenderRun, workdir, blend, script stri
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = 5 * time.Second
 	var out tailBuf
-	cmd.Stdout, cmd.Stderr = &out, &out
+	sw := &stageWriter{w: &out, fn: r.OnLine}
+	cmd.Stdout, cmd.Stderr = sw, sw
 	err = cmd.Run()
 	if ctx.Err() == context.DeadlineExceeded {
 		return string(out.b), fmt.Errorf("Blender did not finish in %s and was stopped", r.Timeout.Round(time.Second))
@@ -391,9 +401,14 @@ func (l *Library) scene3dTarget(id string) (Scene3DSettings, string, string, err
 // ---- jobs in this runtime
 
 type s3Job struct {
-	status string
-	err    string
-	frame  Scene3DFrame
+	status  string
+	err     string
+	frame   Scene3DFrame
+	phase   string // a model's build: queued, waiting, exporting
+	stage   string
+	started int64
+	ran     time.Time // when Blender started
+	marks   []s3Mark  // the exporter's stages since then
 }
 
 var s3Reg = struct {
@@ -432,20 +447,42 @@ func (l *Library) Scene3DModelOf(id string) (Scene3DModel, error) {
 		return Scene3DModel{Status: Scene3DFailed, Error: err.Error()}, nil
 	}
 	dir := l.scene3dCache(id, hash)
-	if st, err := os.Stat(filepath.Join(dir, "model.glb")); err == nil {
-		if meta := readScene3DMeta(dir); meta != nil {
-			return Scene3DModel{Status: Scene3DReady, Hash: hash, Bytes: st.Size(), Meta: meta}, nil
+	if m, ok := scene3dReadyIn(dir, hash); ok {
+		return m, nil
+	}
+	// A build of this very model that a stopped runtime left finished in its temporary folder is taken as it is.
+	if scene3dAdopt(dir) {
+		if m, ok := scene3dReadyIn(dir, hash); ok {
+			return m, nil
 		}
 	}
 	s3Reg.Lock()
 	j := s3Reg.jobs[dir]
-	s3Reg.Unlock()
+	var m Scene3DModel
 	if j != nil {
-		return Scene3DModel{Status: j.status, Hash: hash, Error: j.err}, nil
+		m = Scene3DModel{Status: j.status, Hash: hash, Error: j.err, Phase: j.phase, Stage: j.stage, Started: j.started}
 	}
-	// No look for Blender here: it may be on a builder of the pool, not on this machine. The runner says so when it is nowhere.
-	l.scene3dBuild(id, blend, hash, dir)
-	return Scene3DModel{Status: Scene3DBuilding, Hash: hash}, nil
+	s3Reg.Unlock()
+	if j == nil {
+		// No look for Blender here: it may be on a builder of the pool, not on this machine. The runner says so when it is nowhere.
+		l.scene3dBuild(id, blend, hash, dir)
+		m = Scene3DModel{Status: Scene3DBuilding, Hash: hash, Phase: Scene3DQueued, Started: time.Now().UnixMilli()}
+	}
+	m.Prev = l.scene3dPrev(id, hash)
+	return m, nil
+}
+
+// scene3dReadyIn is the model of a cache folder when it is complete.
+func scene3dReadyIn(dir, hash string) (Scene3DModel, bool) {
+	st, err := os.Stat(filepath.Join(dir, "model.glb"))
+	if err != nil {
+		return Scene3DModel{}, false
+	}
+	meta := readScene3DMeta(dir)
+	if meta == nil {
+		return Scene3DModel{}, false
+	}
+	return Scene3DModel{Status: Scene3DReady, Hash: hash, Bytes: st.Size(), Meta: meta}, true
 }
 
 // Scene3DRebuild forgets a failed build and starts it again.
@@ -473,14 +510,14 @@ func (l *Library) scene3dBuild(id, blend, hash, dir string) {
 		s3Reg.Unlock()
 		return
 	}
-	j := &s3Job{status: Scene3DBuilding}
+	j := &s3Job{status: Scene3DBuilding, phase: Scene3DQueued, started: time.Now().UnixMilli()}
 	s3Reg.jobs[dir] = j
 	s3Touch()
 	s3Reg.Unlock()
 	s3Wg.Add(1)
 	go func() {
 		defer s3Wg.Done()
-		err := l.scene3dExport(blend, dir)
+		err := l.scene3dExportOnce(blend, dir, j)
 		s3Reg.Lock()
 		if err != nil {
 			j.status, j.err = Scene3DFailed, err.Error()
@@ -493,7 +530,7 @@ func (l *Library) scene3dBuild(id, blend, hash, dir string) {
 	}()
 }
 
-func (l *Library) scene3dExport(blend, dir string) error {
+func (l *Library) scene3dExport(blend, dir string, j *s3Job) error {
 	tmp := dir + ".tmp-" + strconv.FormatInt(time.Now().UnixNano(), 36)
 	if err := os.MkdirAll(tmp, 0o700); err != nil {
 		return err
@@ -504,6 +541,8 @@ func (l *Library) scene3dExport(blend, dir string) error {
 		Params:  []string{"model.glb", "meta.json", strconv.Itoa(Scene3DTriBudget), strconv.Itoa(Scene3DTexMax)},
 		Outputs: []string{"model.glb", "meta.json"}, Timeout: Scene3DExportTimeout * time.Second, SlotWait: 20 * time.Minute, Tool: "blender-export",
 		Builder: scene3dBuilderFor(dir),
+		OnRun:   func() { j.set(Scene3DExporting, "scene") },
+		OnLine:  func(line string) { j.stageLine(line) },
 	}, tmp)
 	if err != nil {
 		return fmt.Errorf("%w: %s", err, s3Tail(out, 6))
@@ -516,6 +555,7 @@ func (l *Library) scene3dExport(blend, dir string) error {
 	}
 	_ = os.Remove(filepath.Join(tmp, "scene3d.py"))
 	_ = os.Remove(filepath.Join(tmp, "scene.blend"))
+	_ = os.WriteFile(filepath.Join(tmp, "export.log"), []byte(j.timings()), 0o600)
 	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
 		return err
 	}
@@ -546,6 +586,7 @@ func s3Tail(s string, n int) string {
 // scene3dPrune keeps the current model and the two newest older ones.
 func (l *Library) scene3dPrune(id, keep string) {
 	root := l.deckFile(id, Scene3DCacheDir)
+	scene3dDropStale(root, keep)
 	names, _ := readNames(root)
 	type e struct {
 		n string

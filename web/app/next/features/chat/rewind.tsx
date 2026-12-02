@@ -278,8 +278,11 @@ export const RewindablePrompt = ({ turnId, text, children }: IRewindablePromptPr
     [],
   );
 
-  if (!actions || !actions.can(turnId)) return <>{children}</>;
-  if (editor.value !== null)
+  // The holder and the row of its action stand whether or not the message can be rewound: a bubble that goes out (no
+  // turn yet) and the turn's prompt it becomes are one element, and the row does not grow when the action comes, so
+  // nothing under it jumps and a bubble flying in from the field lands where it stands.
+  const can = actions !== null && actions.can(turnId);
+  if (can && editor.value !== null)
     return (
       <Editor
         turnId={turnId}
@@ -299,7 +302,7 @@ export const RewindablePrompt = ({ turnId, text, children }: IRewindablePromptPr
       className="hx-rewindable"
       data-revealed={revealed || undefined}
       onPointerDown={(event) => {
-        if (event.pointerType !== 'touch') return;
+        if (!can || event.pointerType !== 'touch') return;
         release();
         press.current = setTimeout(() => setRevealed(true), LONG_PRESS_MS);
       }}
@@ -309,17 +312,19 @@ export const RewindablePrompt = ({ turnId, text, children }: IRewindablePromptPr
     >
       {children}
       <div className="hx-rewindable__acts">
-        <button
-          type="button"
-          className="hx-msg-user__act hx-rewindable__act"
-          onClick={() => {
-            setRevealed(false);
-            setEditing(true);
-          }}
-        >
-          <Icon name="pencil" size="sm" />
-          {t('next.rewind.edit')}
-        </button>
+        {can && (
+          <button
+            type="button"
+            className="hx-msg-user__act hx-rewindable__act"
+            onClick={() => {
+              setRevealed(false);
+              setEditing(true);
+            }}
+          >
+            <Icon name="pencil" size="sm" />
+            {t('next.rewind.edit')}
+          </button>
+        )}
       </div>
     </div>
   );

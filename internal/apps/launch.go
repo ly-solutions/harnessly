@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -259,14 +260,35 @@ func retokenMCP(dir, prefix, src, token string) (string, error) {
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		return "", fmt.Errorf("%s: %w", src, err)
 	}
-	for _, srv := range cfg.Servers {
+	for name, srv := range cfg.Servers {
+		// The hub of the person's connections and their servers through the runtime's proxy stay outside the wall: an
+		// agent that reads an app's content could call any tool of any connection through them, a send too, without a
+		// card. The runtime refuses this token there; given to the agent, the refusal read as a sign-in.
+		if personsMCP(srv) {
+			delete(cfg.Servers, name)
+			continue
+		}
 		withToken(srv, token)
+	}
+	if len(cfg.Servers) == 0 {
+		return "", nil
 	}
 	body, err := json.MarshalIndent(map[string]any{"mcpServers": cfg.Servers}, "", "  ")
 	if err != nil {
 		return "", err
 	}
 	return writeByContent(dir, prefix, ".json", body)
+}
+
+// personsMCP says whether a server of the runtime's config reaches the person's MCP connections: the hub or the proxy.
+func personsMCP(srv map[string]any) bool {
+	u, _ := srv["url"].(string)
+	parsed, err := url.Parse(u)
+	if err != nil {
+		return true
+	}
+	path := strings.TrimPrefix(parsed.Path, "/agents")
+	return path == "/api/cli/mcp-hub" || strings.HasPrefix(path, "/api/cli/mcp-proxy/")
 }
 
 // withToken puts the token in every header of a server's config (the runtime's config carries the cli-token in each).

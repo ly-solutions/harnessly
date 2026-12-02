@@ -71,6 +71,9 @@ func (h *hub) loginProvider(req map[string]json.RawMessage) (string, error) {
 // opConversationsStart starts an automation's conversation (the hub's automations, docs/hub/automations.md).
 const opConversationsStart = "conversations.start"
 
+// opConversationsSend puts a routine's run into the chat it continues (docs/hub/routines.md).
+const opConversationsSend = hubproto.OpConversationsSend
+
 // automationsOptIn is the operator's switch that lets the hub run its automations on a machine whose own cluster runs it
 // (an observe link): AGENT_HUB_AUTOMATIONS=on, like AGENT_HUB_PEERS. The machine's policy file does not apply to an observe
 // link, so the operator's word is what lets the hub reach the runtime here.
@@ -113,6 +116,29 @@ func (h *hub) opAutomationStart(req map[string]json.RawMessage, pol hubproto.Pol
 		return nil, nil, err
 	}
 	return started, nil, nil
+}
+
+// opAutomationSend is conversations.send on a hub link: a routine's run into an existing chat, under the same rule as
+// opAutomationStart — a run of the hub's automation only, and only while the link may serve automations.
+func (h *hub) opAutomationSend(req map[string]json.RawMessage, pol hubproto.Policy) (any, func(), error) {
+	runID, _ := field[string](req, "runId")
+	resultToken, _ := field[string](req, "resultToken")
+	if runID == "" || resultToken == "" {
+		return nil, nil, hubproto.Errf(hubproto.CodePolicyDenied, "%s is served on a hub link for automation runs only", opConversationsSend)
+	}
+	if !h.automationsServed(pol) {
+		if h.observe {
+			return nil, nil, hubproto.Errf(hubproto.CodePolicyDenied, "%s is not served on an observe link: the operator did not opt in with %s=on", opConversationsSend, automationsOptIn)
+		}
+		return nil, nil, h.allow(opConversationsSend, false, "continuing chats with automation runs through the hub")
+	}
+	sent, err := h.a.sendConversation(req)
+	conv, _ := field[string](req, "conversationId")
+	h.audit.Record(opConversationsSend, err == nil, map[string]any{"runId": runID, "conversationId": conv})
+	if err != nil {
+		return nil, nil, err
+	}
+	return sent, nil, nil
 }
 
 // emitAutomationResult sends an automation's report to the hub the machine belongs to, as its batch when the hub
@@ -304,8 +330,14 @@ func (h *hub) handle(l *link, req map[string]json.RawMessage) (any, func(), erro
 		return h.opRepl(l, op, req)
 	case opConversationsStart:
 		return h.opAutomationStart(req, pol)
+	case hubproto.OpRoutineGate:
+		return h.opRoutineGate(req, pol)
+	case opConversationsSend:
+		return h.opAutomationSend(req, pol)
 	case hubproto.OpConnectorsWebhook:
 		return h.opWebhook(req, pol)
+	case hubproto.OpConnBind, hubproto.OpConnUnbind, hubproto.OpConnSync, hubproto.OpConnCall, hubproto.OpConnCallPinned, hubproto.OpConnHook, hubproto.OpConnSpool, hubproto.OpOAuthRefresh, hubproto.OpOAuthAbort:
+		return h.opSources(op, req, pol)
 	case hubproto.OpEnvProposed:
 		if h.observe {
 			return nil, nil, h.allow(op, false, "changes of the organization's environment")

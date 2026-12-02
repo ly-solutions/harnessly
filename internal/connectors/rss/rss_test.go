@@ -133,3 +133,24 @@ func TestIntervalIsGentle(t *testing.T) {
 		t.Fatalf("interval %v", d)
 	}
 }
+
+// A feed over the limit is told as too large, not cut and called "not an RSS feed".
+func TestFeedOverTheLimitIsNamed(t *testing.T) {
+	old := maxBody
+	maxBody = 3000
+	defer func() { maxBody = old }()
+	var b strings.Builder
+	b.WriteString(`<?xml version="1.0"?><rss version="2.0"><channel><title>Big</title>`)
+	for i := 0; i < 100; i++ {
+		b.WriteString(`<item><title>Item number ` + strings.Repeat("x", 20) + `</title><guid>g` + strings.Repeat("y", i) + `</guid></item>`)
+	}
+	b.WriteString(`</channel></rss>`)
+	s := &server{ctype: "application/rss+xml"}
+	s.set(b.String(), `"big"`)
+	srv := httptest.NewServer(s)
+	defer srv.Close()
+	_, err := (feedConn{}).Check(context.Background(), instance(srv.URL))
+	if err == nil || !strings.Contains(connectors.Say(err), "larger than") {
+		t.Fatalf("an oversize feed: %v", err)
+	}
+}

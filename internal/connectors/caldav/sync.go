@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"sort"
 	"strconv"
@@ -148,8 +147,20 @@ func (calConn) Poll(ctx context.Context, in connectors.Instance, from connectors
 	if !learned || now.Sub(time.Unix(cur.Synced, 0)) >= every {
 		next, changed, err := refresh(ctx, in, cur, learned, now)
 		if err != nil {
-			return nil, from, err
+			if !learned {
+				return nil, from, err
+			}
+			// The server cannot be reached, but the meetings already known still start and end: tell those, and show
+			// why the calendar is not being read. With nothing to tell, the poll fails as it did.
+			connectors.WarnOf(in, "refresh", "The calendar could not be read: "+say(err).Error()+". Meetings already known are still announced.",
+				map[string]any{"error": say(err).Error()})
+			down := timed(&cur, a, now)
+			if len(down) == 0 {
+				return nil, from, err
+			}
+			return down, cur.encode(), nil
 		}
+		connectors.Unwarn(in, "refresh")
 		cur = next
 		events = append(events, changed...)
 		if cur.Zone != "" && !a.userZone {
@@ -275,6 +286,7 @@ func refresh(ctx context.Context, in connectors.Instance, cur cursor, learned bo
 			states[c.H] = c
 		}
 		var cals []calState
+		var capped []string // calendars with more changes left than one poll reads
 		chosen := map[string]bool{}
 		for _, c := range a.cals {
 			chosen[c.Href] = true
@@ -286,7 +298,7 @@ func refresh(ctx context.Context, in connectors.Instance, cur cursor, learned bo
 			}
 			ok := false
 			if !full && st.T != "" {
-				changed, gone, token, err := a.dav.changes(ctx, c.Href, st.T)
+				changed, gone, token, more, err := a.dav.changes(ctx, c.Href, st.T)
 				if err == nil {
 					var want []string
 					for _, o := range changed {
@@ -311,6 +323,9 @@ func refresh(ctx context.Context, in connectors.Instance, cur cursor, learned bo
 						if token != "" {
 							next.T = token
 						}
+						if more {
+							capped = append(capped, c.Name)
+						}
 						ok = true
 					}
 				}
@@ -331,6 +346,12 @@ func refresh(ctx context.Context, in connectors.Instance, cur cursor, learned bo
 			}
 		}
 		cur.Cals = cals
+		if len(capped) > 0 {
+			connectors.WarnOf(in, "sync-rounds", fmt.Sprintf("Too many changes in %s to read at once: the rest is read at the next check.", strings.Join(capped, ", ")),
+				map[string]any{"calendars": capped, "rounds": maxSyncRounds})
+		} else {
+			connectors.Unwarn(in, "sync-rounds")
+		}
 		if full {
 			cur.Full = now.Unix()
 		}
@@ -387,7 +408,8 @@ func fullPass(ctx context.Context, a *account, c calendar, from, to time.Time, l
 	}
 	still, err := a.dav.fetch(ctx, c.Href, missing)
 	if err != nil {
-		still = nil
+		// Not knowing whether they are still there is not "gone": dropping them would tell every one as cancelled.
+		return err
 	}
 	found := map[string]bool{}
 	for _, o := range still {
@@ -787,9 +809,12 @@ func fetchICS(ctx context.Context, client *http.Client, link, etag, lastModified
 	if res.StatusCode != http.StatusOK {
 		return icsFile{}, connectors.Sayf("The calendar's address answered %d", res.StatusCode)
 	}
-	raw, err := io.ReadAll(io.LimitReader(res.Body, maxBody))
+	raw, over, err := readCapped(res.Body)
 	if err != nil {
 		return icsFile{}, say(err)
+	}
+	if over {
+		return icsFile{}, tooLarge()
 	}
 	data := string(raw)
 	if !strings.Contains(data, "BEGIN:VCALENDAR") {

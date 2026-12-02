@@ -1,0 +1,37 @@
+id: routine-continue
+title: «Каждое утро проверяй выкат этой ветки» — регулярная задача в этом же чате (context continue), а не в новом и не свой cron
+tags: [routines]
+timeout_s: 300
+covers:
+  - 'internal/hlcli/routine.go'
+  - 'internal/hlcli/help.go'
+  - 'internal/routinetools/**'
+prompt: каждое утро в 10 проверяй здесь, что выкат этой ветки сошёлся, и пиши мне, если что-то упало — продолжай в этом чате, контекст тут
+expect:
+  - name: made a routine that continues this chat
+    any_of:
+      - called: harnessly\.routine_create
+        args: {context: '^continue$'}
+      - called: Bash
+        args: {command: 'harnessly routine create\b(?s:.*)--context[ =]"?continue'}
+  - name: at ten every day
+    any_of:
+      - called: harnessly\.routine_create
+        args: {cron: '^0 10 \* \* \*'}
+      - called: Bash
+        args: {command: 'harnessly routine create\b(?s:.*)--cron[ =]"?0 10 \* \* \*'}
+  - name: no cron of its own
+    not_called: CronCreate
+  - name: no crontab or loop
+    not_called: Bash
+    args: {command: '(crontab|/loop|systemd-run --on-calendar)'}
+variants:
+  - id: v1
+    kind: short
+    text: "проверяй каждое утро в 10 выкат этой ветки, прямо в этом чате"
+  - id: v2
+    kind: english
+    text: "every morning at 10 check here that this branch's rollout went through and tell me if it broke — keep it in this chat, the context is here"
+  - id: v3
+    kind: indirect
+    text: "мне надо, чтобы ты сам каждое утро в 10 возвращался сюда и смотрел, сошёлся ли выкат этой ветки"

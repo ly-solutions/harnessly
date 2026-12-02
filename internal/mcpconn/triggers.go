@@ -25,6 +25,11 @@ type Gateway struct {
 	ArgsArg   string `json:"argsArg"`
 	ServerArg string `json:"serverArg,omitempty"`
 	Server    string `json:"server,omitempty"`
+	// ListArgs are the list tool's arguments when it wants some (Twenty's get_tool_catalog: one category).
+	ListArgs json.RawMessage `json:"listArgs,omitempty"`
+	// Learn is the tool that gives the input schemas of tools by name, when the list gives names only (Twenty's
+	// learn_tools {toolNames}).
+	Learn string `json:"learn,omitempty"`
 }
 
 // CallArgs are the call tool's arguments for the tool behind the gateway.
@@ -40,11 +45,14 @@ func (g Gateway) CallArgs(tool string, args json.RawMessage) (json.RawMessage, e
 }
 
 var (
-	gatewayLists = []string{"list_tools", "list-tools", "list_all_tools", "list-all-tools", "get_tools", "tools_list", "listtools"}
+	gatewayLists = []string{"get_tool_catalog", "list_tools", "list-tools", "list_all_tools", "list-all-tools", "get_tools", "tools_list", "listtools"}
 	gatewayCalls = []string{"call_tool", "call-tool", "invoke_tool", "execute_tool", "run_tool", "use_tool", "calltool"}
 	nameArgs     = []string{"name", "tool", "tool_name", "toolName", "toolname"}
 	argsArgs     = []string{"arguments", "args", "tool_args", "toolArgs", "input", "params", "parameters"}
 	serverArgs   = []string{"server", "server_name", "serverName", "servername"}
+	gatewayLearn = []string{"learn_tools", "describe_tools", "get_tool_schemas", "get_tools_schema"}
+	// catalogCategories are the categories a categorised list tool is asked for: the ones that hold reads of records.
+	catalogCategories = json.RawMessage(`{"categories":["DATABASE_CRUD"]}`)
 )
 
 // properties are the names of a schema's properties.
@@ -81,9 +89,14 @@ func DetectGateway(specs []ToolSpec) (Gateway, bool) {
 		switch {
 		case g.List == "" && slices.Contains(gatewayLists, n):
 			g.List = t.Name
+			if _, ok := properties(t.InputSchema)["categories"]; ok {
+				g.ListArgs = catalogCategories
+			}
 		case g.Call == "" && slices.Contains(gatewayCalls, n):
 			props := properties(t.InputSchema)
 			g.Call, g.NameArg, g.ArgsArg, g.ServerArg = t.Name, firstOf(props, nameArgs), firstOf(props, argsArgs), firstOf(props, serverArgs)
+		case g.Learn == "" && slices.Contains(gatewayLearn, n):
+			g.Learn = t.Name
 		}
 	}
 	return g, g.List != "" && g.Call != "" && g.NameArg != "" && g.ArgsArg != ""
@@ -204,12 +217,15 @@ type Candidate struct {
 	Description string   `json:"description,omitempty"`
 	Score       int      `json:"score"`
 	// Fits: the tool can be a trigger (not excluded, enough for it). Excluded: it may change something.
-	Fits     bool     `json:"fits"`
-	Excluded bool     `json:"excluded,omitempty"`
-	Plus     []string `json:"plus"`
-	Minus    []string `json:"minus"`
-	Label    string   `json:"label"`
-	LabelRu  string   `json:"labelRu"`
+	Fits     bool `json:"fits"`
+	Excluded bool `json:"excluded,omitempty"`
+	// Service: a tool about the server itself or its schema (skills, metadata, versions, help), or a count, or a
+	// look-up of one thing: it reads, but its answer is no stream of things.
+	Service bool     `json:"service,omitempty"`
+	Plus    []string `json:"plus"`
+	Minus   []string `json:"minus"`
+	Label   string   `json:"label"`
+	LabelRu string   `json:"labelRu"`
 	// ReadOnly: the server marks it read-only; a recipe of one that is not marked needs the person's allowance.
 	ReadOnly bool `json:"readOnly"`
 	// Args are the tool's arguments: which takes the cursor, which the person must fill in.
@@ -234,11 +250,17 @@ var (
 	// cursorArgs take «since», best first: a time over an id over a page cursor.
 	cursorArgs = []string{"since", "updated_after", "updatedafter", "updated_since", "modified_since", "created_after",
 		"createdafter", "start_time", "starttime", "min_time", "oldest", "from", "after", "after_id", "since_id", "min_id", "cursor"}
-	pageArgs   = []string{"page", "limit", "per_page", "perpage", "page_size", "pagesize", "count", "max_results", "top", "offset", "size"}
-	listNames  = []string{"list", "search", "find", "query", "browse"}
-	freshWords = []string{"updates", "history", "recent", "feed", "new", "unread", "latest", "changes", "activity", "events", "timeline", "notifications", "inbox", "unreads"}
-	splitRe    = regexp.MustCompile(`[^a-z0-9]+`)
-	camelRe    = regexp.MustCompile(`([a-z0-9])([A-Z])`)
+	pageArgs  = []string{"page", "limit", "per_page", "perpage", "page_size", "pagesize", "count", "max_results", "top", "offset", "size"}
+	listNames = []string{"list", "search", "find", "query", "browse"}
+	// serviceWords make a tool a service one: about the server, its schema or its help, not the person's things.
+	serviceWords = []string{"skill", "skills", "metadata", "schema", "schemas", "version", "versions", "help", "docs", "documentation",
+		"catalog", "tool", "tools", "config", "configuration", "settings", "permissions", "capabilities", "health", "ping",
+		"names", "fields", "types", "properties", "datasources", "plugins", "scopes", "limits", "quota", "whoami"}
+	// aggregateWords: a count or a grouping is a number, not things.
+	aggregateWords = []string{"count", "group", "aggregate", "stats", "statistics", "sum", "total", "histogram", "metrics"}
+	freshWords     = []string{"updates", "history", "recent", "feed", "new", "unread", "latest", "changes", "activity", "events", "timeline", "notifications", "inbox", "unreads"}
+	splitRe        = regexp.MustCompile(`[^a-z0-9]+`)
+	camelRe        = regexp.MustCompile(`([a-z0-9])([A-Z])`)
 )
 
 func nameWords(name string) []string {
@@ -285,7 +307,7 @@ func classify(t ToolSpec) Candidate {
 	if len(ws) > 0 && slices.Contains(writeVerbs, ws[0]) {
 		c.Minus = append(c.Minus, "the name says it changes something: "+ws[0])
 		c.Excluded = true
-	} else {
+	} else if len(ws) > 1 {
 		for _, w := range ws[1:] {
 			if slices.Contains(writeVerbs, w) && !slices.Contains([]string{"post", "order", "schedule", "start", "run"}, w) {
 				c.Minus = append(c.Minus, "the name says it changes something: "+w)
@@ -293,6 +315,17 @@ func classify(t ToolSpec) Candidate {
 				break
 			}
 		}
+	}
+	switch {
+	case slices.ContainsFunc(ws, func(w string) bool { return slices.Contains(serviceWords, w) }):
+		c.Service = true
+		c.Minus = append(c.Minus, "a service tool: about the server, its schema or help, not your things")
+	case slices.ContainsFunc(ws, func(w string) bool { return slices.Contains(aggregateWords, w) }):
+		c.Service = true
+		c.Minus = append(c.Minus, "a count or grouping: a number, not things")
+	case oneThing(ws):
+		c.Service = true
+		c.Minus = append(c.Minus, "looks up one thing: no list")
 	}
 	listy := false
 	if len(ws) > 0 && slices.Contains(listNames, ws[0]) {
@@ -350,7 +383,7 @@ func classify(t ToolSpec) Candidate {
 	if !listy {
 		c.Minus = append(c.Minus, "nothing says it lists things")
 	}
-	c.Fits = !c.Excluded && listy && c.Score >= 2
+	c.Fits = !c.Excluded && !c.Service && listy && c.Score >= 2
 	c.Label, c.LabelRu = labelOf(ws, t.Description)
 	return c
 }
@@ -457,7 +490,10 @@ var nouns = []struct{ word, en, ru, one string }{
 	{"users", "users", "пользователи", "user"}, {"members", "members", "участники", "member"},
 	{"channels", "channels", "каналы", "channel"}, {"teams", "teams", "команды", "team"}, {"projects", "projects", "проекты", "project"},
 	{"results", "results", "результаты", "result"}, {"reviews", "reviews", "отзывы", "review"}, {"invoices", "invoices", "счета", "invoice"},
-	{"articles", "articles", "статьи", "article"}, {"videos", "videos", "видео", "video"}, {"images", "images", "картинки", "image"},
+	{"articles", "articles", "статьи", "article"}, {"logs", "log lines", "строки логов", "log"},
+	{"dashboards", "dashboards", "дашборды", "dashboard"}, {"annotations", "annotations", "аннотации", "annotation"},
+	{"opportunities", "deals", "сделки", "deal"}, {"people", "people", "люди", "person"}, {"companies", "companies", "компании", "company"},
+	{"notes", "notes", "заметки", "note"}, {"refunds", "refunds", "возвраты", "refund"}, {"threads", "threads", "треды", "thread"}, {"videos", "videos", "видео", "video"}, {"images", "images", "картинки", "image"},
 }
 
 var places = []struct{ word, en, ru string }{
@@ -534,7 +570,18 @@ func TriggerName(tool string, description string) string {
 // Candidates are the tools of a connection judged as triggers; a gateway's tools behind it are unfolded (its list
 // tool is a read, called once).
 func (s *Service) Candidates(ctx context.Context, id string) ([]Candidate, error) {
-	specs, err := s.ToolSpecs(ctx, id)
+	return candidates(ctx, id, s.ToolSpecs, s.CallTool)
+}
+
+// CandidatesExact discovers polling tools of the selected account, never a merged alias.
+func (s *Service) CandidatesExact(ctx context.Context, id string) ([]Candidate, error) {
+	return candidates(ctx, id, s.ToolSpecsExact, s.CallToolExact)
+}
+
+type candidateCall func(context.Context, string, string, json.RawMessage) (json.RawMessage, error)
+
+func candidates(ctx context.Context, id string, specsOf func(context.Context, string) ([]ToolSpec, error), call candidateCall) ([]Candidate, error) {
+	specs, err := specsOf(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -542,11 +589,11 @@ func (s *Service) Candidates(ctx context.Context, id string) ([]Candidate, error
 	if !ok {
 		return Classify(specs), nil
 	}
-	raw, err := s.CallTool(ctx, id, gw.List, nil)
+	raw, err := call(ctx, id, gw.List, gw.ListArgs)
 	if err != nil {
 		return Classify(specs), nil
 	}
-	nested := ParseGatewayTools(raw)
+	nested := learnSchemas(ctx, id, gw, ParseGatewayTools(raw), call)
 	out := make([]Candidate, 0, len(nested))
 	for _, t := range nested {
 		c := classify(t.ToolSpec)
@@ -567,14 +614,92 @@ func (s *Service) Candidates(ctx context.Context, id string) ([]Candidate, error
 
 // NestedSpec is the spec of a tool behind a gateway, read from its list tool now.
 func (s *Service) NestedSpec(ctx context.Context, id string, gw Gateway, tool string) (ToolSpec, bool, error) {
-	raw, err := s.CallTool(ctx, id, gw.List, nil)
+	raw, err := s.CallTool(ctx, id, gw.List, gw.ListArgs)
 	if err != nil {
 		return ToolSpec{}, false, err
 	}
-	for _, t := range ParseGatewayTools(raw) {
+	for _, t := range learnSchemas(ctx, id, gw, onlyTool(ParseGatewayTools(raw), tool), s.CallTool) {
 		if t.Name == tool && (gw.Server == "" || t.Server == gw.Server) {
 			return t.ToolSpec, true, nil
 		}
 	}
 	return ToolSpec{}, false, nil
+}
+
+func onlyTool(list []NestedTool, name string) []NestedTool {
+	return slices.DeleteFunc(list, func(t NestedTool) bool { return t.Name != name })
+}
+
+// learnMax is how many schemas one learn call asks for.
+const learnMax = 40
+
+// learnSchemas fills the input schemas a gateway's list left out, by its learn tool, for the tools whose name may be a
+// trigger (a read that lists): one call, the rest stay as they are.
+func learnSchemas(ctx context.Context, id string, gw Gateway, list []NestedTool, call candidateCall) []NestedTool {
+	if gw.Learn == "" {
+		return list
+	}
+	var names []string
+	for _, t := range list {
+		if len(t.InputSchema) == 0 && len(names) < learnMax {
+			if c := classify(t.ToolSpec); !c.Excluded && !c.Service && nameLists(nameWords(t.Name)) {
+				names = append(names, t.Name)
+			}
+		}
+	}
+	if len(names) == 0 {
+		return list
+	}
+	args, _ := json.Marshal(map[string]any{"toolNames": names})
+	raw, err := call(ctx, id, gw.Learn, args)
+	if err != nil {
+		return list
+	}
+	learned := map[string]ToolSpec{}
+	for _, t := range ParseGatewayTools(raw) {
+		learned[t.Name] = t.ToolSpec
+	}
+	for i, t := range list {
+		if l, ok := learned[t.Name]; ok && len(l.InputSchema) > 0 {
+			list[i].InputSchema = l.InputSchema
+			if list[i].Description == "" {
+				list[i].Description = l.Description
+			}
+		}
+	}
+	return list
+}
+
+// nameLists: the tool's name says it lists or searches things (list_, search_, find_many_, …_history).
+func nameLists(ws []string) bool {
+	if len(ws) == 0 {
+		return false
+	}
+	if slices.Contains(listNames, ws[0]) {
+		return true
+	}
+	return slices.ContainsFunc(ws, func(w string) bool { return slices.Contains(freshWords, w) })
+}
+
+// oneThing: a name that fetches one thing — find_one_x, get_x_by_id, find_user, get_issue — not a list of them.
+func oneThing(ws []string) bool {
+	if len(ws) < 2 {
+		return false
+	}
+	if slices.Contains(ws, "one") || slices.Contains(ws, "by") && slices.Contains(ws, "id") {
+		return true
+	}
+	if ws[0] != "get" && ws[0] != "find" && ws[0] != "fetch" && ws[0] != "read" && ws[0] != "show" {
+		return false
+	}
+	if slices.ContainsFunc(ws, func(w string) bool { return slices.Contains(freshWords, w) }) || slices.Contains(ws, "many") || slices.Contains(ws, "all") {
+		return false
+	}
+	last := ws[len(ws)-1]
+	for _, n := range nouns {
+		if last == n.one && last != n.word {
+			return true
+		}
+	}
+	return last == "user" || last == "person" || last == "page" || last == "pod" || last == "dashboard"
 }

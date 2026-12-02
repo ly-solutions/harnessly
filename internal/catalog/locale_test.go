@@ -80,8 +80,8 @@ func TestEnglishWarningsAndFolderErrors(t *testing.T) {
 	if got := cfg.Launch("codex"); !slices.Equal(got.Warnings, []string{"~/.codex/models_cache.json not found (Codex creates it on its first run): the built-in model list is shown"}) {
 		t.Errorf("codex warnings: %q", got.Warnings)
 	}
-	write(t, filepath.Join(base, "x/models_cache.json"), `{"models":[{"slug":"gpt-5","visibility":"list","default_reasoning_level":"high","supported_reasoning_levels":[{"effort":"high"}]}]}`)
-	if got := cfg.Launch("codex"); got.Models[0].Hint != "gpt-5 · default high" {
+	write(t, filepath.Join(base, "x/models_cache.json"), `{"models":[{"slug":"gpt-7","visibility":"list","default_reasoning_level":"high","supported_reasoning_levels":[{"effort":"high"}]}]}`)
+	if got := cfg.Launch("codex"); got.Models[0].Hint != "gpt-7 · default high" {
 		t.Errorf("codex model hint: %q", got.Models[0].Hint)
 	}
 	if got := scanCodex(filepath.Join(base, "x")); len(got.warnings) > 0 && cyrillic.MatchString(got.warnings[0]) {

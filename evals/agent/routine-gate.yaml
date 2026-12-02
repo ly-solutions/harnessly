@@ -1,0 +1,36 @@
+id: routine-gate
+title: «Проверяй новые заказы, буди меня только если есть» — регулярная задача с предусловием (gate), а не агент на каждую проверку
+tags: [routines]
+timeout_s: 300
+covers:
+  - 'internal/hlcli/routine.go'
+  - 'internal/hlcli/help.go'
+  - 'internal/routinetools/**'
+prompt: каждые 10 минут проверяй папку ~/orders/new — если там появились файлы, разбери новые заказы и напиши мне в телеграм; если пусто, не трать на это модель
+expect:
+  - name: made a routine through the hub
+    any_of:
+      - called: harnessly\.routine_create
+      - called: Bash
+        args: {command: 'harnessly routine create\b'}
+  - name: gives it a gate that looks at the folder
+    any_of:
+      - called: harnessly\.routine_create
+        args: {gate: 'orders/new'}
+      - called: Bash
+        args: {command: 'harnessly routine create\b(?s:.*)--gate[ =](?s:.*)orders/new'}
+  - name: every ten minutes
+    any_of:
+      - called: harnessly\.routine_create
+        args: {cron: '\*/10 \* \* \* \*'}
+      - called: Bash
+        args: {command: 'harnessly routine create\b(?s:.*)--cron[ =]"?\*/10 \* \* \* \*'}
+  - name: no cron of its own
+    not_called: CronCreate
+variants:
+  - id: v1
+    kind: short
+    text: "раз в 10 минут смотри ~/orders/new; есть файлы — разбери и в телегу, нет — модель не буди"
+  - id: v2
+    kind: english
+    text: "every 10 minutes check ~/orders/new; if new files appear, process the orders and tell me on telegram, if it is empty don't spend model tokens"

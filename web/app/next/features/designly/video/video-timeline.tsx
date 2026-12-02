@@ -6,6 +6,7 @@ import {
   useEffect,
   useRef,
   useState,
+  type HTMLAttributes,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
@@ -29,12 +30,21 @@ import {
 import { useVideoComments } from '@/next/features/designly/video/use-video-comments';
 import { STRIP, stripLanes, stripSpan, type TStrip } from '@/next/features/designly/video/overlays-model';
 import type { IVideoOverlayEditor } from '@/next/features/designly/video/use-video-overlays';
+import type { IVideoZoomEditor } from '@/next/features/designly/video/use-video-zooms';
+import {
+  adoptSpans,
+  zoomRoom,
+  zoomSpan,
+  ZOOM_DRAG,
+  type TZoomDrag,
+} from '@/next/features/designly/video/zooms-model';
 import { useVars } from '@/next/features/designly/deck/use-vars';
 import type {
   IVideoOverlay,
   IVideoRange,
   IVideoScene,
   IVideoState,
+  IVideoZoom,
   TVideoFormat,
 } from '@/next/features/designly/video/types';
 import { t } from '@/next/i18n';
@@ -60,6 +70,8 @@ export interface IVideoTimelineProps {
   onSendToChat: (annotation: string) => void;
   /** The overlay layer's editing: its strips lie under the scene on the playhead. */
   overlays: IVideoOverlayEditor;
+  /** The zoom track of a scene's recording: its strips lie under the scene on the playhead. */
+  zooms: IVideoZoomEditor;
 }
 
 /** The actions leave in 160 ms. */
@@ -240,6 +252,155 @@ const OverlayStrip = ({ overlay: o, scene, total, lane, selected, onDown, onMove
   );
 };
 
+interface IZoomDown {
+  id: string;
+  mode: TZoomDrag;
+  px: number;
+  pointer: number;
+  from: { at: number; out: number };
+  room: { lo: number; hi: number };
+  moved: boolean;
+}
+
+interface IZoomStripsProps {
+  editor: IVideoZoomEditor;
+  scene: IVideoScene;
+  total: number;
+  track: { current: HTMLDivElement | null };
+  onSeek: (time: number) => void;
+}
+
+/** The zooms of a scene's recording under it: the edges drag the in and out, the middle moves the zoom. A scene
+ * on the board's own camera shows its automatic zooms dashed: a click takes them all as the scene's track. */
+const ZoomStrips = ({ editor, scene, total, track, onSeek }: IZoomStripsProps) => {
+  const down = useRef<IZoomDown | null>(null);
+  const list = editor.zoomsOf(scene);
+  const info = editor.infoOf(scene.id);
+  const suggested = scene.screen === null ? (info?.auto ?? []) : [];
+
+  const span = (event: ReactPointerEvent<HTMLElement>, d: IZoomDown) => {
+    const rect = track.current?.getBoundingClientRect();
+    if (!rect || rect.width <= 0) return null;
+    return zoomSpan(d.from, d.mode, ((event.clientX - d.px) / rect.width) * total, d.room);
+  };
+  const onDown = (event: ReactPointerEvent<HTMLElement>, z: IVideoZoom) => {
+    if (event.button !== 0) return;
+    event.stopPropagation();
+    const edge = (event.target as HTMLElement).dataset.edge;
+    const mode: TZoomDrag =
+      edge === 'start' ? ZOOM_DRAG.start : edge === 'end' ? ZOOM_DRAG.end : ZOOM_DRAG.move;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    down.current = {
+      id: z.id,
+      mode,
+      px: event.clientX,
+      pointer: event.pointerId,
+      from: { at: z.at, out: z.out },
+      room: zoomRoom(list, z.id, scene.dur),
+      moved: false,
+    };
+  };
+  const onMove = (event: ReactPointerEvent<HTMLElement>, z: IVideoZoom) => {
+    const d = down.current;
+    if (!d || d.pointer !== event.pointerId) return;
+    if (!d.moved && Math.abs(event.clientX - d.px) < DRAG_SLOP_PX) return;
+    d.moved = true;
+    const next = span(event, d);
+    if (next) editor.preview({ ...z, ...next });
+  };
+  const onUp = (event: ReactPointerEvent<HTMLElement>, z: IVideoZoom) => {
+    const d = down.current;
+    if (!d || d.pointer !== event.pointerId) return;
+    down.current = null;
+    event.stopPropagation();
+    if (!d.moved) {
+      editor.select(z.id);
+      onSeek(scene.start + Math.min(z.out - 1, z.at + z.ease));
+      return;
+    }
+    const next = span(event, d);
+    if (next === null || event.type === 'pointercancel') editor.discard(z.id);
+    else void editor.save(scene.id, z.id, { at: next.at, out: next.out });
+  };
+  const adopt = async (at: number) => {
+    if (!(await editor.adopt(scene.id, adoptSpans(suggested, scene.dur)))) return;
+    onSeek(scene.start + at);
+  };
+
+  return (
+    <div className="hx-video-tl__row" data-row="zooms" aria-label={t('next.video.zoom.track')}>
+      {list.map((z) => (
+        <ZoomStrip
+          key={z.id}
+          scene={scene}
+          total={total}
+          at={z.at}
+          out={z.out}
+          title={`${t('next.video.zoom.zoom')} ${z.zoom.toFixed(2)}×`}
+          selected={editor.selected === z.id}
+          human={z.author === 'human'}
+          onPointerDown={(event) => onDown(event, z)}
+          onPointerMove={(event) => onMove(event, z)}
+          onPointerUp={(event) => onUp(event, z)}
+          onPointerCancel={(event) => onUp(event, z)}
+        />
+      ))}
+      {suggested.map((z) => (
+        <ZoomStrip
+          key={`auto-${z.at}`}
+          scene={scene}
+          total={total}
+          at={z.at}
+          out={z.out}
+          title={t('next.video.zoom.suggested')}
+          suggested
+          onClick={(event) => {
+            event.stopPropagation();
+            void adopt(z.at);
+          }}
+          onPointerDown={(event) => event.stopPropagation()}
+        />
+      ))}
+    </div>
+  );
+};
+
+interface IZoomStripProps extends HTMLAttributes<HTMLDivElement> {
+  scene: IVideoScene;
+  total: number;
+  at: number;
+  out: number;
+  selected?: boolean;
+  human?: boolean;
+  suggested?: boolean;
+}
+
+const ZoomStrip = ({ scene, total, at, out, selected, human, suggested, ...rest }: IZoomStripProps) => {
+  const ref = useVars<HTMLDivElement>({
+    '--l': pct(msToFrac(scene.start + at, total)),
+    '--w': pct(msToFrac(out - at, total)),
+  });
+  return (
+    <div
+      ref={ref}
+      className="hx-video-tl__zoom"
+      data-on={selected ? '1' : '0'}
+      data-human={human ? '1' : '0'}
+      data-suggested={suggested ? '1' : '0'}
+      role="button"
+      tabIndex={-1}
+      {...rest}
+    >
+      {!suggested && (
+        <>
+          <i data-edge="start" />
+          <i data-edge="end" />
+        </>
+      )}
+    </div>
+  );
+};
+
 /** What a pointer down on the track started: scrubbing the playhead, or (with Shift) selecting a range. */
 const DRAG = { scrub: 'scrub', range: 'range' } as const;
 type TDrag = (typeof DRAG)[keyof typeof DRAG];
@@ -327,6 +488,7 @@ const VideoTimeline = ({
   onComment,
   onSendToChat,
   overlays,
+  zooms,
 }: IVideoTimelineProps) => {
   const track = useRef<HTMLDivElement>(null);
   const down = useRef<IDown | null>(null);
@@ -497,6 +659,10 @@ const VideoTimeline = ({
             ))}
           </div>
         )}
+        {scenes[current] !== undefined &&
+          (zooms.infoOf(scenes[current].id) !== undefined || scenes[current].screen !== null) && (
+            <ZoomStrips editor={zooms} scene={scenes[current]} total={total} track={track} onSeek={onSeek} />
+          )}
         {scenes[current] !== undefined && scenes[current].overlays.length > 0 && (
           <OverlayStrips
             editor={overlays}

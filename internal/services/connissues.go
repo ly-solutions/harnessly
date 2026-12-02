@@ -421,32 +421,19 @@ func (s *Service) connTaskFor(ctx context.Context, c connections.Conn, key strin
 
 // ── link previews ──
 
-// connLinkTarget classifies a link without fetching it. In strict mode a known but ambiguous or refused
-// link is claimed with no target: a preview must not read it as the deployment account instead.
-func (s *Service) connLinkTarget(raw string) (*linkTarget, bool) {
-	cs := s.cfg.Connections
-	if cs == nil {
+// connLinkTarget is a link a connection claims. When claimed is true without a target, the link is ambiguous or
+// blocked: leave it plain rather than reading a preview with the deployment's account.
+func (s *Service) connLinkTarget(raw string) (target *linkTarget, claimed bool) {
+	if s.cfg.Connections == nil {
 		return nil, false
 	}
-	var c connections.Conn
-	var t connections.LinkTarget
-	if s.cfg.StrictConnections {
-		match, candidates, err := cs.MatchLink(raw, "")
-		if match == nil {
-			return nil, err != nil || len(candidates) > 0
-		}
-		c, t = match.Connection, match.Target
-		if c.State == "denied" {
-			return nil, true
-		}
-	} else {
-		var ok bool
-		if c, t, ok = cs.Resolve(raw); !ok {
-			return nil, false
-		}
+	match, candidates, err := s.cfg.Connections.MatchLink(raw, "")
+	if match == nil {
+		return nil, err != nil || len(candidates) > 0
 	}
-	if !validConnKey(t.Key) {
-		return nil, s.cfg.StrictConnections
+	c, t := match.Connection, match.Target
+	if !validConnKey(t.Key) || c.State == "denied" {
+		return nil, true
 	}
 	switch t.Kind {
 	case "issue":

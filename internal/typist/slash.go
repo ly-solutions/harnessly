@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/screen"
@@ -31,6 +32,7 @@ const (
 	// commandLimit is how long a command has to show its effect; commandAfterConfirm more once its confirmation was
 	// answered (the agent re-reads the history before it says «Set model to»).
 	commandLimit        = 2500 * time.Millisecond
+	modelSwitchLimit    = 10 * time.Second
 	commandAfterConfirm = 1500 * time.Millisecond
 )
 
@@ -98,6 +100,21 @@ func occupied(s Screen) error {
 	return fmt.Errorf("%w: %q", ErrInputOccupied, text)
 }
 
+func focusedModelSwitch(plain, model string) bool {
+	// Work backwards from the live dialog footer, not from text in the transcript.
+	lines := strings.Split(strings.TrimSpace(plain), "\n")
+	if !strings.HasPrefix(strings.TrimSpace(lines[len(lines)-1]), "Enter to confirm") {
+		return false
+	}
+	var rows []string
+	for i := len(lines) - 2; i >= 0 && len(rows) < 2; i-- {
+		if row := strings.Fields(lines[i]); len(row) > 0 {
+			rows = append(rows, strings.Join(row, " "))
+		}
+	}
+	return len(rows) == 2 && rows[0] == "2. No, go back" && rows[1] == "❯ 1. Yes, switch to "+model
+}
+
 func slashOnce(p Pane, c Clock, line string, a answers) error {
 	before := Look(p, wire.ProviderClaude)
 	switch {
@@ -117,22 +134,41 @@ func slashOnce(p Pane, c Clock, line string, a answers) error {
 	if err := p.TypeLine(line); err != nil {
 		return err
 	}
+	limit := commandLimit
+	model, switchingModel := strings.CutPrefix(line, "/model ")
+	if switchingModel {
+		// A large stopped conversation may take longer to draw its cache warning.
+		limit = modelSwitchLimit
+	}
 	var answered, declined bool
-	for waited, limit := time.Duration(0), commandLimit; waited < limit; waited += commandPoll {
+	var retryAt time.Duration
+	for waited := time.Duration(0); waited < limit; waited += commandPoll {
 		c.Sleep(commandPoll)
 		styled, ok := p.CaptureStyled()
 		if !ok {
 			continue
 		}
 		st := screen.Read(styled)
-		if screen.IsLaunchConfirm(st.Plain) {
+		exactChoice := switchingModel && focusedModelSwitch(st.Plain, model)
+		if screen.IsLaunchConfirm(st.Plain) || exactChoice {
 			if answered {
-				continue // the question is still drawn; the key went in a moment ago
+				// An Enter sent as the dialog opens can be lost. Retry once, only
+				// on the still-focused choice naming this exact requested model.
+				if retryAt > 0 && waited >= retryAt && exactChoice {
+					retryAt = 0
+					if err := p.Keys("Enter"); err != nil {
+						return err
+					}
+				}
+				continue
 			}
 			// The focused answer is read from the lines under the question, not from the whole menu: a short pane cuts
 			// the question at the bottom and «2. No, go back» is not drawn (the menu reader then sees no menu at all,
 			// and this used to press Escape: «Kept model as …»).
 			seen, yes := screen.ConfirmFocus(st.Plain)
+			if exactChoice {
+				seen, yes = true, true // title may be above a docked terminal
+			}
 			if !seen {
 				continue // drawn up to its title so far
 			}
@@ -145,8 +181,12 @@ func slashOnce(p Pane, c Clock, line string, a answers) error {
 				return err
 			}
 			answered, limit = true, limit+commandAfterConfirm
+			if exactChoice {
+				retryAt = waited + time.Second
+			}
 			continue
 		}
+		retryAt = 0 // the dialog went away; never replay Enter after that
 		// The answer is read on a screen back at its empty prompt only. In a short pane Claude redraws older history
 		// while its question closes, and a «Kept model as …» or «Set model to …» of before shows for a few frames.
 		if !st.InputLine || st.Input != "" || st.Panel || st.Menu != nil {

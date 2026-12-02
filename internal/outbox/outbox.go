@@ -615,10 +615,10 @@ func (b *Box) Promote(clientID string, to wire.PromoteTo, agent wire.AgentState,
 // gatherable: a message of the line that may go inside another — the person's words waiting their turn (one sent «now»
 // or into the turn is on its way already, in its own order); not a command
 // («/compact», «! ls» is typed alone), not one the runtime wrote itself, not the launch's first prompt, not one stalled
-// (the person decides on it).
+// (the person decides on it), not an agent's (a routine's run waits in the line as a turn of its own).
 func (b *Box) gatherable(r *Record) bool {
 	return r.Message.State.K == wire.MsgQueued && r.Message.Mode == wire.ModeQueue && r.Message.Kind != wire.KindCommand &&
-		r.Message.Auto == "" && !r.First && !r.Carried && !r.Stalled
+		r.Message.Auto == "" && !r.First && !r.Carried && !r.Stalled && !r.Agent
 }
 
 // joins says whether r, waiting in the line, goes into the message into. The person's message takes the gatherable

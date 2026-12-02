@@ -390,38 +390,28 @@ func connectionRoutesOf(d deps, cs *connections.Service) []gate.Route {
 	}
 
 	resolve := func(w http.ResponseWriter, r *http.Request) {
-		var c connections.Conn
-		var t connections.LinkTarget
-		var ok bool
 		query := r.URL.Query()
-		if strict || query.Has("connection") {
-			if ids := query["connection"]; len(ids) > 1 || len(ids) == 1 && ids[0] == "" {
-				badBody(w)
-				return
-			}
-			match, candidates, err := cs.MatchLink(query.Get("url"), query.Get("connection"))
-			if err != nil {
-				connRefusal(w, err, nil)
-				return
-			}
-			if len(candidates) > 1 {
-				connJSON(w, http.StatusConflict, map[string]any{"error": "account-required", "choices": candidates})
-				return
-			}
-			if match != nil {
-				c, t, ok = match.Connection, match.Target, true
-			}
-		} else {
-			c, t, ok = cs.Resolve(r.URL.Query().Get("url"))
+		if ids := query["connection"]; len(ids) > 1 || len(ids) == 1 && ids[0] == "" {
+			badBody(w)
+			return
 		}
-		if !ok {
+		match, candidates, err := cs.MatchLink(query.Get("url"), query.Get("connection"))
+		if err != nil {
+			connRefusal(w, err, nil)
+			return
+		}
+		if len(candidates) > 1 {
+			connJSON(w, http.StatusConflict, map[string]any{"error": "account-required", "choices": candidates})
+			return
+		}
+		if match == nil {
 			connJSON(w, http.StatusNotFound, map[string]string{"error": "not-found"})
 			return
 		}
+		c, t := match.Connection, match.Target
 		ctx, cancel := ctxOf(r)
 		defer cancel()
 		out := map[string]any{"connection": c, "target": t}
-		var err error
 		switch t.Kind {
 		case "issue":
 			var src connections.IssueSource

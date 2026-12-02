@@ -34,6 +34,8 @@ type APIError struct {
 	// RetryAfter is Telegram's wait in seconds, MigrateTo a group's new id after it became a supergroup.
 	RetryAfter int
 	MigrateTo  int64
+	// Code is Telegram's error code (409: another reader of the bot's updates, 429: too many requests).
+	Code int
 }
 
 func (e *APIError) Error() string {
@@ -132,6 +134,7 @@ func answerError(a apiAnswer, status int) error {
 	if code == 0 {
 		code = status
 	}
+	e.Code = code
 	desc := strings.ToLower(a.Description)
 	switch {
 	case code == http.StatusUnauthorized || code == http.StatusNotFound:

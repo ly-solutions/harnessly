@@ -35,9 +35,18 @@ type routineView struct {
 			Value string `json:"value"`
 			Label string `json:"label"`
 		} `json:"checks"`
+		Gate *struct {
+			Command    string `json:"command"`
+			TimeoutSec int    `json:"timeoutSec"`
+		} `json:"gate"`
 	} `json:"routine"`
-	Next []string `json:"next"`
-	Last []struct {
+	GateCounts *struct {
+		Checks int `json:"checks"`
+		Wakes  int `json:"wakes"`
+	} `json:"gateCounts"`
+	FireKey bool     `json:"fireKey"`
+	Next    []string `json:"next"`
+	Last    []struct {
 		At      string `json:"at"`
 		Status  string `json:"status"`
 		Outcome string `json:"outcome"`
@@ -48,6 +57,9 @@ func (r routineView) cron() string {
 	if s, ok := r.Trigger["schedule"].(map[string]any); ok {
 		c, _ := s["cron"].(string)
 		return c
+	}
+	if src, _ := r.Trigger["source"].(string); src != "" {
+		return "on " + src
 	}
 	return ""
 }
@@ -165,6 +177,63 @@ func (c *cli) routine(args []string) error {
 		}
 		c.out("queued: the hub starts it on one of your machines within a minute\n")
 		return nil
+	case "fire":
+		p, err := one()
+		if err != nil {
+			return err
+		}
+		text := ""
+		for i := 0; i < len(args); i++ {
+			switch args[i] {
+			case "--text":
+				if i+1 >= len(args) {
+					return usageErr("--text needs a value (- reads it from stdin)")
+				}
+				text = args[i+1]
+				i++
+			default:
+				return usageErr("unknown flag %s (harnessly help routine)", args[i])
+			}
+		}
+		if text == "-" {
+			raw, err := io.ReadAll(io.LimitReader(c.env.Stdin, 32<<10))
+			if err != nil {
+				return err
+			}
+			text = string(raw)
+		}
+		raw, err := c.request("POST", p+"/fire", nil, map[string]any{"text": text})
+		if err != nil {
+			return err
+		}
+		if c.json {
+			c.printRaw(raw)
+			return nil
+		}
+		c.out("fired: the hub starts it with the text on one of your machines within a minute\n")
+		return nil
+	case "fire-key":
+		p, err := one()
+		if err != nil {
+			return err
+		}
+		raw, err := c.request("POST", p+"/fire-key", nil, nil)
+		if err != nil {
+			return err
+		}
+		if c.json {
+			c.printRaw(raw)
+			return nil
+		}
+		var k struct {
+			Key string `json:"key"`
+			URL string `json:"url"`
+		}
+		if err := json.Unmarshal(raw, &k); err != nil {
+			return err
+		}
+		c.out("POST %s\nAuthorization: Bearer %s\n(the body is the text; shown once — a new key replaces it)\n", k.URL, k.Key)
+		return nil
 	case "runs", "history":
 		p, err := one()
 		if err != nil {
@@ -221,6 +290,7 @@ func routineBody(args []string, stdin io.Reader, create bool) (map[string]any, e
 	delivery := map[string]any{}
 	var checks []map[string]any
 	sched := map[string]any{}
+	gate := map[string]any{}
 	need := func(i int, flag string) (string, error) {
 		if i+1 >= len(args) {
 			return "", usageErr("%s needs a value", flag)
@@ -238,6 +308,10 @@ func routineBody(args []string, stdin io.Reader, create bool) (map[string]any, e
 			continue
 		case "--once":
 			rt["once"] = true
+			continue
+		case "--signal":
+			// A routine only a signal starts (harnessly routine fire, POST /fire): a source no event comes from.
+			body["trigger"] = map[string]any{"source": "signal"}
 			continue
 		}
 		v, err := need(i, flag)
@@ -259,6 +333,16 @@ func routineBody(args []string, stdin io.Reader, create bool) (map[string]any, e
 			body["promptTemplate"] = v
 		case "--cron":
 			sched["cron"] = v
+		case "--on-event":
+			body["trigger"] = map[string]any{"source": v}
+		case "--gate":
+			gate["command"] = v
+		case "--gate-timeout":
+			n, err := strconv.Atoi(strings.TrimSuffix(v, "s"))
+			if err != nil {
+				return nil, usageErr("--gate-timeout is seconds, 1 to 120")
+			}
+			gate["timeoutSec"] = n
 		case "--tz":
 			sched["tz"] = v
 		case "--words":
@@ -294,6 +378,8 @@ func routineBody(args []string, stdin io.Reader, create bool) (map[string]any, e
 			rt["budgetUsd"] = f
 		case "--chat":
 			rt["chatId"] = v
+		case "--context":
+			rt["context"] = v
 		case "--json-body":
 			if err := json.Unmarshal([]byte(v), &body); err != nil {
 				return nil, usageErr("--json-body is the routine as JSON: %v", err)
@@ -314,6 +400,12 @@ func routineBody(args []string, stdin io.Reader, create bool) (map[string]any, e
 	if len(checks) > 0 {
 		rt["checks"] = checks
 	}
+	if len(gate) > 0 {
+		if _, ok := gate["command"]; !ok {
+			return nil, usageErr("--gate-timeout goes with --gate")
+		}
+		rt["gate"] = gate
+	}
 	if len(rt) > 0 || create {
 		if _, ok := body["routine"]; !ok {
 			body["routine"] = rt
@@ -322,7 +414,7 @@ func routineBody(args []string, stdin io.Reader, create bool) (map[string]any, e
 	if create {
 		for _, k := range []string{"name", "promptTemplate", "trigger"} {
 			if _, ok := body[k]; !ok {
-				return nil, usageErr("create needs --name, --prompt and --cron")
+				return nil, usageErr("create needs --name, --prompt and --cron (or --on-event SOURCE, or --signal)")
 			}
 		}
 	}
@@ -388,6 +480,15 @@ func (c *cli) printRoutine(r routineView) {
 		strings.Join(append([]string{"chat"}, r.Routine.Delivery.Channels...), ", "))
 	for _, ch := range r.Routine.Checks {
 		c.out("check: %s %s\n", ch.Kind, firstText(ch.Label, ch.Value))
+	}
+	if g := r.Routine.Gate; g != nil {
+		c.out("gate: %s  (timeout %ds)\n", g.Command, g.TimeoutSec)
+		if r.GateCounts != nil {
+			c.out("gate checks: %d, woke the agent %d\n", r.GateCounts.Checks, r.GateCounts.Wakes)
+		}
+	}
+	if r.FireKey {
+		c.out("fire key: set (harnessly routine fire-key ID makes a new one)\n")
 	}
 	c.out("\n%s\n", r.PromptTemplate)
 	if strings.TrimSpace(r.State) != "" {

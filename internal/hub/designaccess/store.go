@@ -49,6 +49,8 @@ type txn struct {
 	opens    func(ctx context.Context, userID string, m store.Machine) bool
 	opened   map[string]bool
 	machines map[string]store.Machine
+	// placement is what a project insertProject records gets (Service.placementFor): nil keeps the column NULL, the hub.
+	placement any
 }
 
 // liveFirst orders the rows of machines m that are not revoked before the others.
@@ -111,16 +113,16 @@ func (t *txn) forUpdate() string {
 	return ""
 }
 
-const projectCols = `project_id, owner_email, owner_name, home_team, team_level, editors_can_share, legacy`
+const projectCols = `project_id, owner_email, owner_name, home_team, team_level, editors_can_share, legacy, placement`
 
 func scanProject(row interface{ Scan(...any) error }) (project, error) {
 	var p project
-	var owner, home sql.NullString
+	var owner, home, placement sql.NullString
 	var share, legacy int
-	if err := row.Scan(&p.ID, &owner, &p.OwnerName, &home, &p.TeamLevel, &share, &legacy); err != nil {
+	if err := row.Scan(&p.ID, &owner, &p.OwnerName, &home, &p.TeamLevel, &share, &legacy, &placement); err != nil {
 		return project{}, err
 	}
-	p.Owner, p.HomeTeam, p.EditorsCanShare, p.Legacy = owner.String, home.String, share != 0, legacy != 0
+	p.Owner, p.HomeTeam, p.EditorsCanShare, p.Legacy, p.Placement = owner.String, home.String, share != 0, legacy != 0, placement.String
 	return p, nil
 }
 
@@ -429,8 +431,8 @@ func (t *txn) insertProject(id, owner, ownerName, level string, legacy bool) (re
 	if home == "" && !legacy {
 		level = levelNone
 	}
-	_, err = t.q.Exec(t.ctx, `INSERT INTO design_projects (machine_id, project_id, owner_email, owner_name, home_team, team_level, editors_can_share, legacy, work_machine_id, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, t.key(id), id, owner, ownerName, nullStr(home), level, boolInt(home != ""), boolInt(legacy), t.m.ID, ms(t.now), ms(t.now))
+	_, err = t.q.Exec(t.ctx, `INSERT INTO design_projects (machine_id, project_id, owner_email, owner_name, home_team, team_level, editors_can_share, legacy, work_machine_id, created_at, updated_at, placement)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, t.key(id), id, owner, ownerName, nullStr(home), level, boolInt(home != ""), boolInt(legacy), t.m.ID, ms(t.now), ms(t.now), t.placement)
 	if store.IsUnique(err) {
 		return regExists, nil
 	}
@@ -440,7 +442,10 @@ func (t *txn) insertProject(id, owner, ownerName, level string, legacy bool) (re
 func (s *Service) registerCreated(ctx context.Context, m store.Machine, id, email string) (bool, error) {
 	owner := normEmail(email)
 	done := false
+	// A new project lives where the space's rule says; a claimed or registered one was in the hub already.
+	placement := s.placementFor(ctx, m)
 	err := s.write(ctx, m, func(t *txn) error {
+		t.placement = placement
 		out, err := t.insertProject(id, owner, t.w.displayName(owner), s.teamLevel, false)
 		if err != nil {
 			return err

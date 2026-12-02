@@ -11,8 +11,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/hookauth"
 	"github.com/ly-solutions/harnessly/internal/hub/httpx"
 	"github.com/ly-solutions/harnessly/internal/hub/ratelimit"
+	"github.com/ly-solutions/harnessly/internal/hub/sources"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
 )
@@ -44,13 +46,21 @@ var (
 	webhookSecretRe  = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
-// webhookHeaders are passed to the machine: what the presets read and check. Nothing else of the request goes.
-var webhookHeaders = []string{"Content-Type", "User-Agent", "Authorization",
-	"X-Hub-Signature-256", "X-GitHub-Event", "X-GitHub-Delivery",
-	"X-Gitlab-Token", "X-Gitlab-Event", "X-Gitlab-Event-UUID", "Idempotency-Key",
-	"X-Grafana-Alerting-Signature", "X-Grafana-Alerting-Signature-Timestamp",
-	"Sentry-Hook-Signature", "Sentry-Hook-Timestamp", "Sentry-Hook-Resource", "Request-ID",
-	"X-Signature-256", "X-Signature", "X-Webhook-Signature", "X-Request-Id", "X-Delivery-Id"}
+// webhookHeaders are passed on: what the presets read and check. Nothing else of the request goes.
+var webhookHeaders = hookauth.Headers
+
+// Hooks takes the webhooks the hub keeps itself (HRN-1822 stage 4, docs/hub/sources.md «Вебхуки»): /hook/t/<source>/
+// <token>, and an old /hook/m/<machine>/<connection> that is an alias of such a source. An address that is no alias
+// goes to the machine as before.
+type Hooks interface {
+	Accept(ctx context.Context, req sources.HookRequest) int
+	HookAlias(ctx context.Context, machine, local string) (string, bool, error)
+}
+
+// UseHooks sets the managed webhooks (the sources service, made after this one).
+func (s *Service) UseHooks(h Hooks) { s.hooks = h }
+
+var webhookSourceRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 // webhookStatuses are the answers a sender may get; anything else from a machine is 503.
 var webhookStatuses = map[int]bool{http.StatusOK: true, http.StatusAccepted: true, http.StatusBadRequest: true,
@@ -82,8 +92,11 @@ func (l *limiter) allow(key string, now time.Time, rate, burst float64) bool {
 		b = &bucket{tokens: burst, at: now}
 		l.m[key] = b
 	}
-	b.tokens = min(burst, b.tokens+now.Sub(b.at).Minutes()*rate)
-	b.at = now
+	// A clock that went back (another replica's, a test's) refills nothing and takes nothing away.
+	b.tokens = min(burst, b.tokens+max(0, now.Sub(b.at).Minutes())*rate)
+	if now.After(b.at) {
+		b.at = now
+	}
 	if b.tokens < 1 {
 		return false
 	}
@@ -130,7 +143,76 @@ func webhookTooMany(w http.ResponseWriter) {
 	webhookAnswer(w, http.StatusTooManyRequests)
 }
 
-// webhook takes a request to a person's webhook address and passes it to the machine.
+// webhookHub takes a request to a webhook the hub keeps: /hook/t/<source>/<token>.
+func (s *Service) webhookHub(w http.ResponseWriter, r *http.Request) {
+	source, token := r.PathValue("source"), r.PathValue("secret")
+	if s.hooks == nil || !webhookSourceRe.MatchString(source) || !webhookSecretRe.MatchString(token) {
+		webhookAnswer(w, http.StatusUnauthorized)
+		return
+	}
+	if !webhookSenders.allow(s.sender(r), s.now(), webhookSenderRate, webhookSenderBurst) {
+		webhookTooMany(w)
+		return
+	}
+	s.webhookAccept(w, r, sources.HookRequest{Source: source, Token: token})
+}
+
+// webhookAccept limits a managed webhook's source, reads the body and lets the sources service take it.
+func (s *Service) webhookAccept(w http.ResponseWriter, r *http.Request, req sources.HookRequest) {
+	if !webhookLimits.allow("t/"+req.Source, s.now(), webhookRate, webhookBurst) {
+		webhookTooMany(w)
+		return
+	}
+	body, ok := s.webhookBody(w, r)
+	if !ok {
+		return
+	}
+	req.Header, req.Body = s.webhookHeader(r), body
+	status := s.hooks.Accept(r.Context(), req)
+	s.log.Info("webhook taken by the hub", "source", req.Source, "alias", req.Alias, "status", status)
+	if status == http.StatusServiceUnavailable {
+		w.Header().Set("Retry-After", "60")
+	}
+	webhookAnswer(w, status)
+}
+
+func (s *Service) sender(r *http.Request) string {
+	return ratelimit.IPKey(httpx.ClientIP(r, s.cfg.TrustedProxies))
+}
+
+// webhookBody reads the body within its limit; false when it answered already.
+func (s *Service) webhookBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, webhookMaxBody))
+	if err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			webhookAnswer(w, http.StatusRequestEntityTooLarge)
+			return nil, false
+		}
+		webhookAnswer(w, http.StatusBadRequest)
+		return nil, false
+	}
+	return body, true
+}
+
+// webhookHeader is what of the request's headers is passed on: what the presets read, short, and never the gateway's
+// sign-in assertion (it signs its bearer in to the hub: no proof of a webhook's sender).
+func (s *Service) webhookHeader(r *http.Request) http.Header {
+	assertion := ""
+	if s.cfg.ProxyJWT.On() && strings.EqualFold(r.Host, s.cfg.ProxyJWT.Host) {
+		assertion = s.cfg.ProxyJWT.Header
+	}
+	h := http.Header{}
+	for _, name := range webhookHeaders {
+		if v := r.Header.Get(name); v != "" && len(v) <= 2048 && !strings.EqualFold(name, assertion) {
+			h.Set(name, v)
+		}
+	}
+	return h
+}
+
+// webhook takes a request to a person's webhook address and passes it to the machine; an address the hub took over
+// (an alias of a managed source) the hub takes itself.
 func (s *Service) webhook(w http.ResponseWriter, r *http.Request) {
 	machine, conn, secret := r.PathValue("machine"), r.PathValue("conn"), r.PathValue("secret")
 	if !webhookMachineRe.MatchString(machine) || !webhookConnRe.MatchString(conn) || (secret != "" && !webhookSecretRe.MatchString(secret)) {
@@ -139,10 +221,22 @@ func (s *Service) webhook(w http.ResponseWriter, r *http.Request) {
 	}
 	// Anybody calls this route: the sender's address is limited first, and an address of a webhook costs memory and a
 	// body is read only for a machine the hub has.
-	sender := ratelimit.IPKey(httpx.ClientIP(r, s.cfg.TrustedProxies))
-	if !webhookSenders.allow(sender, s.now(), webhookSenderRate, webhookSenderBurst) {
+	if !webhookSenders.allow(s.sender(r), s.now(), webhookSenderRate, webhookSenderBurst) {
 		webhookTooMany(w)
 		return
+	}
+	if s.hooks != nil {
+		src, ok, err := s.hooks.HookAlias(r.Context(), machine, conn)
+		if err != nil {
+			s.log.Warn("webhook alias not read", "error", err)
+			webhookAnswer(w, http.StatusServiceUnavailable)
+			return
+		}
+		if ok {
+			// An alias lives for good, whatever became of the machine.
+			s.webhookAccept(w, r, sources.HookRequest{Source: src, Alias: true, Path: secret})
+			return
+		}
 	}
 	m, err := s.db.S().MachineByID(r.Context(), machine)
 	if err != nil || m.RevokedAt != nil {
@@ -157,14 +251,8 @@ func (s *Service) webhook(w http.ResponseWriter, r *http.Request) {
 		webhookTooMany(w)
 		return
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, webhookMaxBody))
-	if err != nil {
-		var tooBig *http.MaxBytesError
-		if errors.As(err, &tooBig) {
-			webhookAnswer(w, http.StatusRequestEntityTooLarge)
-			return
-		}
-		webhookAnswer(w, http.StatusBadRequest)
+	body, ok := s.webhookBody(w, r)
+	if !ok {
 		return
 	}
 	if s.links == nil {
@@ -172,15 +260,8 @@ func (s *Service) webhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	header := map[string]string{}
-	// The gateway's sign-in assertion signs its bearer in to the hub: it is no proof of a webhook's sender.
-	assertion := ""
-	if s.cfg.ProxyJWT.On() && strings.EqualFold(r.Host, s.cfg.ProxyJWT.Host) {
-		assertion = s.cfg.ProxyJWT.Header
-	}
-	for _, name := range webhookHeaders {
-		if v := r.Header.Get(name); v != "" && len(v) <= 2048 && !strings.EqualFold(name, assertion) {
-			header[name] = v
-		}
+	for name := range s.webhookHeader(r) {
+		header[name] = r.Header.Get(name)
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), webhookTimeout)
 	defer cancel()

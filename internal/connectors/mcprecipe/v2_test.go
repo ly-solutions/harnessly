@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/ly-solutions/harnessly/internal/connectors"
@@ -28,6 +29,7 @@ func TestMain(m *testing.M) {
 
 // srcMCP answers list_jobs with jobs (by pages of two when paged) and an API's GET with the same jobs.
 type srcMCP struct {
+	mu    sync.Mutex
 	jobs  []map[string]any
 	paged bool
 	api   bool
@@ -48,6 +50,8 @@ func (f *srcMCP) ToolSpecs(context.Context, string) ([]mcpconn.ToolSpec, error) 
 }
 
 func (f *srcMCP) page(token string) map[string]any {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if !f.paged {
 		return map[string]any{"jobs": f.jobs}
 	}
@@ -79,8 +83,12 @@ func (f *srcMCP) CallAPI(_ context.Context, _ string, in mcpconn.APIRequest) (mc
 	return mcpconn.APIAnswer{Status: 200, ContentType: "application/json", Body: body}, nil
 }
 
+// testCursor is the cursor the runner kept after the last poll of a test: the next poll starts from it.
+var testCursor connectors.Cursor
+
 func recipeInstance(t *testing.T, r Recipe) (connectors.Instance, *[]string) {
 	t.Helper()
+	testCursor = ""
 	raw, _ := json.Marshal(r)
 	memo := map[string]json.RawMessage{}
 	var warns []string
@@ -98,10 +106,11 @@ func recipeInstance(t *testing.T, r Recipe) (connectors.Instance, *[]string) {
 
 func poll(t *testing.T, in connectors.Instance) []connectors.Event {
 	t.Helper()
-	evs, _, err := (conn{}).Poll(context.Background(), in, "")
+	evs, next, err := (conn{}).Poll(context.Background(), in, testCursor)
 	if err != nil {
 		t.Fatal(err)
 	}
+	testCursor = next
 	return evs
 }
 
@@ -181,11 +190,10 @@ func TestPagesUpToTheCeiling(t *testing.T) {
 	if !found {
 		t.Fatal("no trace of the ceiling")
 	}
-	// Fewer pages than the ceiling: the warning is taken back.
-	f.jobs = f.jobs[:4]
+	// The next poll goes on from the page it stopped at, and the walk ends under the ceiling: the warning goes.
 	f.calls = nil
 	poll(t, in)
-	if len(f.calls) != 2 || (*warns)[len(*warns)-1] != "" {
+	if len(f.calls) != 2 || !strings.Contains(f.calls[0], `"page":"10"`) || (*warns)[len(*warns)-1] != "" {
 		t.Fatalf("under the ceiling: %v %v", f.calls, *warns)
 	}
 }
@@ -248,9 +256,10 @@ func TestScriptReshapesWithItsMemo(t *testing.T) {
 	if len(evs) != 1 || evs[0].ID != "job.new:kj2" || evs[0].Title != "v=2" {
 		t.Fatalf("%+v", evs)
 	}
+	poll(t, in) // the batch was kept: its memo counts
 	var m memo
 	_ = in.Load(&m)
-	if string(m.Script) != `{"polls":2}` {
+	if string(m.Script) != `{"polls":3}` {
 		t.Fatalf("script memo: %s", m.Script)
 	}
 	for name, bad := range map[string]string{

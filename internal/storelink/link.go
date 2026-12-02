@@ -363,6 +363,12 @@ func (l *Link) syncOnce(ctx context.Context, collection, dir string) error {
 		Policy: filestore.PolicyFor(collection), Log: l.log, KeepUnseen: shared}
 	if collection == filestore.KindDesign {
 		cfg.RefusalGroup = designRefusalGroup
+		// A project's owner file goes before the hub lists the project as one to send: it records the project, and
+		// the hub's rule decides whether its files follow.
+		cfg.Announces = func(rel string) bool {
+			_, rest, ok := strings.Cut(rel, "/")
+			return ok && strings.EqualFold(rest, filestore.OwnerFile)
+		}
 	}
 	if collection == filestore.KindKits {
 		// A kit version is not a board: a local file that lost to the room's goes aside, not into the library's
@@ -390,6 +396,16 @@ func (l *Link) PushNow(ctx context.Context, collection, rel string) error {
 		return ErrNotSyncing
 	}
 	return a.(*filesync.Agent).Scan(ctx, rel)
+}
+
+// Sends says whether the files of a top folder of the synced collection may go to the store now: the store
+// does not hold, or lists the folder. No sync running yet, a hub's collection sends nothing; another store sends.
+func (l *Link) Sends(collection, top string) bool {
+	a, ok := l.running.Load(collection)
+	if !ok {
+		return l.kind != KindHub
+	}
+	return a.(*filesync.Agent).Sends(top)
 }
 
 // HeadUnder is the newest revision of the store the synced folder holds under rel (filesync.Agent.HeadUnder).

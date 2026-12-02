@@ -299,5 +299,19 @@
   "next.access.general.restrictedLead": "Открыть могут только те, кому вы дали доступ",
   "next.access.general.anyoneLead": "Любой, у кого есть ссылка, может открыть без входа",
   "next.access.general.scope": "Кто может открыть по ссылке",
-  "next.access.general.copied": "Ссылка скопирована: открывается без входа"
+  "next.access.general.copied": "Ссылка скопирована: открывается без входа",
+  "next.access.place.title": "Где лежит проект",
+  "next.access.place.onMachine": "Проект лежит только на вашей машине: в хабе его нет, и коллеги его не откроют, даже если вы дали им доступ.",
+  "next.access.place.inHub": "Проект лежит в хабе: коллеги с доступом открывают его оттуда, даже когда ваша машина выключена, и к себе не скачивают.",
+  "next.access.place.fromHub": "Проект открывается из хаба, на этой машине его копии нет.",
+  "next.access.place.taken": "Проект взят в работу: его копия на этой машине.",
+  "next.access.place.toHub": "Загрузить в хаб",
+  "next.access.place.toMachine": "Оставить только на машине",
+  "next.access.place.askHub": "Проект будет загружен в хаб. Коллеги с доступом смогут открыть его, даже когда ваша машина выключена.",
+  "next.access.place.askMachine": "Файлы проекта удалятся из хаба и с машин коллег, гостевые ссылки перестанут открываться. То, что коллеги уже видели или скопировали, отозвать нельзя.",
+  "next.access.place.confirmHub": "Загрузить",
+  "next.access.place.confirmMachine": "Убрать из хаба",
+  "next.access.place.cancel": "Отмена",
+  "next.access.place.take": "Взять в работу",
+  "next.access.place.drop": "Убрать с машины"
 }

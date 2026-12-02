@@ -67,16 +67,16 @@ import usePendingList from '@/next/ui/use-pending-list';
 import { Skeleton } from '@/next/ui/skeleton';
 import Swap from '@/next/ui/swap';
 
-// Antigravity signs in with agy acp --login; it has no Claude/Codex settings page.
-type Provider = Exclude<WireProvider, 'antigravity'>;
+type Provider = WireProvider;
 
 export type Pending = ReturnType<typeof usePendingList>;
-export const PROVIDER_LIST = ['claude', 'codex'] as const satisfies readonly Provider[];
+export const PROVIDER_LIST = ['claude', 'codex', 'antigravity'] as const satisfies readonly Provider[];
 
-/** The settings of both CLIs; each is read only while a page that needs it is open. */
+/** The settings of every agent CLI; each is read only while a page that needs it is open. */
 export const useAgentPages = (machine: string, needs: Readonly<Record<Provider, boolean>>) => ({
   claude: useAgentSettings(machine, 'claude', needs.claude),
   codex: useAgentSettings(machine, 'codex', needs.codex),
+  antigravity: useAgentSettings(machine, 'antigravity', needs.antigravity),
 });
 export type AgentPages = ReturnType<typeof useAgentPages>;
 
@@ -196,16 +196,18 @@ const AgentLoaded = ({
         limits={limits?.[provider] ?? null}
         spend={spend?.get(spendKey(provider, OWN_ACCOUNT)) ?? null}
       />
-      <AgentConnection
-        settings={settings}
-        busy={waiting.has(key('baseUrl'))}
-        gpt={provider === 'codex' && vendors.k === 'ready' ? gptOf(vendors) : null}
-        onBaseUrl={(_, url) =>
-          run(key('baseUrl'), t('next.settings.failed'), () =>
-            handle.patch({ options: [{ key: 'baseUrl', value: url }] }),
-          )
-        }
-      />
+      {provider !== 'antigravity' && (
+        <AgentConnection
+          settings={settings}
+          busy={waiting.has(key('baseUrl'))}
+          gpt={provider === 'codex' && vendors.k === 'ready' ? gptOf(vendors) : null}
+          onBaseUrl={(_, url) =>
+            run(key('baseUrl'), t('next.settings.failed'), () =>
+              handle.patch({ options: [{ key: 'baseUrl', value: url }] }),
+            )
+          }
+        />
+      )}
       {provider === 'codex' && <CodexLogins machine={machine} />}
       <AgentSection
         settings={settings}
@@ -378,9 +380,7 @@ export const SkillsPage = ({ machine, pages, pending }: ISkillsPageProps) => {
         filter={filter}
         list={list}
         busy={busyOf(waiting, prefix)}
-        onProvider={(value) => {
-          if (value !== 'antigravity') setProvider(value);
-        }}
+        onProvider={setProvider}
         onTab={setTab}
         onFilter={setFilter}
         onToggle={toggle}

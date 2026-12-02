@@ -59,6 +59,8 @@ type runner struct {
 	ctx     context.Context
 	dests   []Destination
 	running map[string]context.CancelFunc
+	// ended is closed when the source of a connection stopped (its goroutine returned): a bot's long poll is over.
+	ended map[string]chan struct{}
 	// sources counts the sources' goroutines and the delivery loop still running, for WaitStopped: a stopped runtime
 	// must not hand an outbox to the hub beside the next one (the same envelope twice).
 	sources sync.WaitGroup
@@ -71,22 +73,102 @@ type runner struct {
 	restart time.Duration
 	// every is how often the outboxes are tried even when nothing kicked them.
 	every time.Duration
+	// ackEvery is how often an ack source looks whether its last batch was taken (1s when 0; tests set it).
+	ackEvery time.Duration
+	// managed runs the connections the hub keeps (managed.go); the local ones above never go through it.
+	managed *Managed
+	// healthyAfter is how long a source runs without an error before a connection marked «error» is «ok» again.
+	healthyAfter time.Duration
 }
 
 func newRunner(s *Service) *runner {
-	return &runner{s: s, log: slog.Default().With("part", "connectors"), running: map[string]context.CancelFunc{},
-		kick: make(chan struct{}, 1), restart: time.Minute, every: 30 * time.Second}
+	r := &runner{s: s, log: slog.Default().With("part", "connectors"), running: map[string]context.CancelFunc{}, ended: map[string]chan struct{}{},
+		kick: make(chan struct{}, 1), restart: time.Minute, every: 30 * time.Second, healthyAfter: 2 * time.Minute}
+	r.managed = newManaged(r)
+	return r
 }
 
 func (r *runner) stateFile(id string) string { return filepath.Join(r.s.dir, "state", id+".json") }
 
+// load reads a connection's state. A file that does not parse is never read as empty in silence: it is set
+// aside as <id>.json.corrupt-<time> for a person to look at, the connection says so, and the source starts afresh.
 func (r *runner) load(id string) connState {
 	var st connState
-	raw, err := os.ReadFile(r.stateFile(id))
-	if err == nil {
-		_ = json.Unmarshal(raw, &st)
+	path := r.stateFile(id)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			r.log.Warn("connector state not read", "connection", id, "error", err)
+			Trace.Add(id, "source", TraceError, "state not read: "+err.Error(), nil)
+		}
+		return st
+	}
+	if err := json.Unmarshal(raw, &st); err != nil {
+		var since time.Time
+		if fi, serr := os.Stat(path); serr == nil {
+			since = fi.ModTime().UTC()
+		}
+		aside := fmt.Sprintf("%s.corrupt-%d", path, r.s.now().Unix())
+		if rerr := os.Rename(path, aside); rerr != nil {
+			aside = "(not moved: " + rerr.Error() + ")"
+		}
+		r.log.Error("connector state damaged, set aside", "connection", id, "file", aside, "error", err)
+		r.warn(id, "source", fmt.Sprintf("The connection's saved state was damaged and was set aside (%s): it started again from now, so events since %s may have been missed",
+			filepath.Base(aside), since.Format("2006-01-02 15:04 UTC")), map[string]any{"file": aside, "error": err.Error()})
+		return connState{}
 	}
 	return st
+}
+
+// warn tells the person about a loss or a gap the runner saw: kept on the connection (shown while it is «ok») until a
+// check of the connection or another warning, and written to the trace.
+func (r *runner) warn(id, part, msg string, data any) {
+	Trace.Add(id, part, TraceWarn, "warning: "+msg, data)
+	r.setWarning(id, func(x *Conn) { x.LossWarning = msg })
+}
+
+// sourceWarn is Instance.Warn of a connection: its source's own words, which "" takes back.
+func (r *runner) sourceWarn(id string) func(msg string) {
+	return func(msg string) {
+		if msg != "" {
+			Trace.Add(id, "source", TraceWarn, "warning: "+msg, nil)
+		}
+		r.setWarning(id, func(x *Conn) { x.SourceWarning = msg })
+	}
+}
+
+// setWarning changes a part of a connection's warning and shows the whole.
+func (r *runner) setWarning(id string, change func(*Conn)) {
+	got, err := r.s.Get(id)
+	if err != nil {
+		return
+	}
+	next := got
+	change(&next)
+	next.Warning = strings.TrimSpace(next.LossWarning + " " + next.SourceWarning)
+	if next.Warning == got.Warning && next.LossWarning == got.LossWarning && next.SourceWarning == got.SourceWarning {
+		return
+	}
+	_, _ = r.s.update(id, func(x *Conn) {
+		change(x)
+		x.Warning = strings.TrimSpace(x.LossWarning + " " + x.SourceWarning)
+	})
+	r.s.changed()
+}
+
+// alive puts a connection the runner marked «error» back to «ok»: its source works again.
+func (r *runner) alive(id string) {
+	got, err := r.s.Get(id)
+	if err != nil || got.State != StateError {
+		return
+	}
+	Trace.Add(id, "source", TraceInfo, "source works again", nil)
+	_, _ = r.s.update(id, func(x *Conn) {
+		if x.State == StateError {
+			x.State, x.Error = StateOK, ""
+		}
+	})
+	r.s.changed()
 }
 
 func (r *runner) save(id string, st connState) error {
@@ -122,6 +204,10 @@ func (r *runner) start(c Conn) {
 	if !ok {
 		return
 	}
+	// A connection the hub runs, or one moving there now, is the managed path's.
+	if cur, err := r.s.Get(c.ID); err == nil && cur.HubID != "" || r.s.isMoving(c.ID) {
+		return
+	}
 	src := sourceOf(conn)
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -133,11 +219,68 @@ func (r *runner) start(c Conn) {
 	}
 	ctx, cancel := context.WithCancel(r.ctx)
 	r.running[c.ID] = cancel
+	end := make(chan struct{})
+	r.ended[c.ID] = end
 	r.sources.Add(1)
 	go func() {
 		defer r.sources.Done()
+		defer close(end)
 		r.watch(ctx, c, conn, src)
 	}()
+}
+
+// stopWait stops the source of a connection and waits until it has stopped (HRN-1822 stage 5): a bot's getUpdates or a
+// session must be over on this machine before the hub's path starts it, or the two would read the same token. false
+// when it did not stop within ctx.
+func (r *runner) stopWait(ctx context.Context, id string) bool {
+	r.mu.Lock()
+	end := r.ended[id]
+	if stop := r.running[id]; stop != nil {
+		stop()
+		delete(r.running, id)
+	}
+	r.mu.Unlock()
+	if end == nil {
+		return true
+	}
+	select {
+	case <-end:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+// drained waits until the outbox of the connection id is empty: every destination took what the source emitted. An
+// ack source polls only then, since its poll acknowledges the batch before to the service.
+func (r *runner) drained(ctx context.Context, id string) bool {
+	for {
+		r.stateMu.Lock()
+		left := len(r.load(id).Outbox)
+		r.stateMu.Unlock()
+		if left == 0 {
+			return true
+		}
+		select {
+		case r.kick <- struct{}{}:
+		default:
+		}
+		t := time.NewTimer(r.ackWait())
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return false
+		case <-t.C:
+		}
+	}
+}
+
+// ackWait is how often an ack source looks whether its batch was taken.
+func (r *runner) ackWait() time.Duration {
+	if r.ackEvery > 0 {
+		return r.ackEvery
+	}
+	return time.Second
 }
 
 func (r *runner) stop(id string) {
@@ -158,22 +301,22 @@ func (r *runner) watch(ctx context.Context, c Conn, conn Connector, src Watcher)
 			return
 		}
 		in := r.s.instance(cur, nil)
-		in.Warn = func(msg string) {
-			got, err := r.s.Get(c.ID)
-			if err != nil || got.Warning == msg {
-				return
-			}
-			if msg != "" {
-				Trace.Add(c.ID, "source", TraceWarn, "warning: "+msg, nil)
-			}
-			_, _ = r.s.update(c.ID, func(x *Conn) { x.Warning = msg })
-			r.s.changed()
-		}
+		in.Warn = r.sourceWarn(c.ID)
+		in.Alive = func() { r.alive(c.ID) }
+		r.stateMu.Lock()
 		from := r.load(c.ID).Cursor
+		r.stateMu.Unlock()
 		Trace.Add(c.ID, "source", TraceInfo, "source started", map[string]any{"connector": sp.ID, "cursor": from})
-		err = watchSafe(ctx, src, in, from, func(events []Event, next Cursor) error {
+		run := src
+		if p, ok := src.(polling); ok && acks(conn, in) {
+			p.drained = func(ctx context.Context) bool { return r.drained(ctx, c.ID) }
+			run = p
+		}
+		healthy := time.AfterFunc(r.healthyAfter, func() { r.alive(c.ID) })
+		err = watchSafe(ctx, run, in, from, func(events []Event, next Cursor) error {
 			return r.commit(sp, in, cur.Account, events, next)
 		})
+		healthy.Stop()
 		if ctx.Err() != nil {
 			return
 		}
@@ -240,8 +383,10 @@ func (r *runner) commit(sp Spec, in Instance, account string, events []Event, ne
 	if len(st.Seen) > seenMax {
 		st.Seen = slices.Clone(st.Seen[len(st.Seen)-seenMax:])
 	}
+	dropped := 0
 	if len(st.Outbox) > outboxMax {
-		r.log.Warn("connector outbox full, oldest dropped", "connection", in.ID, "dropped", len(st.Outbox)-outboxMax)
+		dropped = len(st.Outbox) - outboxMax
+		r.log.Warn("connector outbox full, oldest dropped", "connection", in.ID, "dropped", dropped)
 		st.Outbox = slices.Clone(st.Outbox[len(st.Outbox)-outboxMax:])
 	}
 	st.Cursor = next
@@ -249,6 +394,14 @@ func (r *runner) commit(sp Spec, in Instance, account string, events []Event, ne
 	r.stateMu.Unlock()
 	if err != nil {
 		return err
+	}
+	if dropped > 0 {
+		r.warn(in.ID, "commit", fmt.Sprintf("%d events waited too long for delivery (more than %d) and the oldest were dropped", dropped, outboxMax),
+			map[string]any{"dropped": dropped})
+	}
+	if fresh == 0 {
+		// A batch kept is a source at work: an «error» it had is over.
+		r.alive(in.ID)
 	}
 	if fresh > 0 {
 		_, _ = r.s.update(in.ID, func(x *Conn) { x.LastEventAt, x.State, x.Error = now, StateOK, "" })
@@ -317,6 +470,16 @@ func (r *runner) deliver(ctx context.Context, id string) {
 		for _, f := range got {
 			set[f] = true
 		}
+		// What a destination refused for good leaves the outbox at once, said aloud, not retried for days.
+		var ref *RefusedError
+		if errors.As(err, &ref) && len(ref.Fingerprints) > 0 {
+			for _, f := range ref.Fingerprints {
+				set[f] = true
+			}
+			r.log.Warn("connector events refused by a destination", "connection", id, "to", d.Name(), "refused", len(ref.Fingerprints), "error", ref.Reason)
+			r.warn(id, "deliver", fmt.Sprintf("%s refused %d events and they were dropped: %s", d.Name(), len(ref.Fingerprints), ref.Reason),
+				map[string]any{"to": d.Name(), "fingerprints": ref.Fingerprints})
+		}
 		taken[d.Name()] = set
 	}
 	now := r.s.now()
@@ -324,6 +487,7 @@ func (r *runner) deliver(ctx context.Context, id string) {
 	defer r.stateMu.Unlock()
 	st := r.load(id)
 	keep := st.Outbox[:0]
+	late := map[string]int{} // destination → events dropped for it
 	for _, it := range st.Outbox {
 		left := it.To[:0]
 		for _, to := range it.To {
@@ -332,6 +496,7 @@ func (r *runner) deliver(ctx context.Context, id string) {
 			}
 			if now.Sub(it.Since) > giveUp {
 				r.log.Warn("connector event dropped: not taken in time", "connection", id, "to", to, "fingerprint", it.Envelope.Fingerprint)
+				late[to]++
 				continue
 			}
 			left = append(left, to)
@@ -344,6 +509,9 @@ func (r *runner) deliver(ctx context.Context, id string) {
 	st.Outbox = keep
 	if err := r.save(id, st); err != nil {
 		r.log.Warn("connector state not written", "connection", id, "error", err)
+	}
+	for to, n := range late {
+		r.warn(id, "deliver", fmt.Sprintf("%s did not take %d events in %s and they were dropped", to, n, giveUp), map[string]any{"to": to, "dropped": n})
 	}
 }
 

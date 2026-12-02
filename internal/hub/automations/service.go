@@ -68,6 +68,8 @@ type Service struct {
 	bus    *eventbus.Bus
 	// operates is Deps.Operates.
 	operates func(ctx context.Context, userID string, m store.Machine) bool
+	// hooks takes the webhooks the hub keeps (UseHooks).
+	hooks Hooks
 }
 
 func New(d Deps) *Service {
@@ -132,11 +134,15 @@ func (s *Service) Mount(mux *http.ServeMux) {
 	mux.Handle("GET "+p+"/runs", s.guard(s.listRuns))
 	mux.Handle("GET "+p+"/routines", s.guard(s.listRoutines))
 	mux.Handle("POST "+p+"/rules/{id}/run", s.guard(s.runNow))
+	mux.Handle("POST "+p+"/rules/{id}/fire", s.guard(s.fireRule))
+	mux.Handle("POST "+p+"/rules/{id}/fire-key", s.guard(s.newFireKey))
+	mux.Handle("POST "+p+"/fire/{id}", httpx.Handler(s.fireOutside))
 	mux.Handle("GET "+p+"/routines/feed", httpx.Handler(s.feed))
 	mux.Handle("POST "+p+"/runs/{id}/decision", s.guard(s.decision))
 	mux.Handle("POST "+p+"/hook", httpx.Handler(s.hook))
 	mux.HandleFunc("POST "+p+"/hook/m/{machine}/{conn}", s.webhook)
 	mux.HandleFunc("POST "+p+"/hook/m/{machine}/{conn}/{secret}", s.webhook)
+	mux.HandleFunc("POST "+p+"/hook/t/{source}/{secret}", s.webhookHub)
 	mux.Handle("POST "+p+"/callback", httpx.Handler(s.callback))
 }
 

@@ -42,6 +42,7 @@ export type TAddResult = IMcpAdded | { error: string };
 export type TSignInStart = { authUrl: string } | { error: string };
 
 export interface IMcpSectionProps extends IMcpActions {
+  catalogOnly?: boolean;
   /** null while the list is on its way. */
   mcp: IMcpList | null;
   failed?: { reason: string; onRetry: () => void | Promise<unknown> } | null;
@@ -124,6 +125,7 @@ const Head = () => (
 const noop = () => {};
 
 const McpSection = ({
+  catalogOnly = false,
   mcp,
   failed = null,
   item = null,
@@ -153,6 +155,7 @@ const McpSection = ({
         return got.error;
       }
       const next = nextStep(got);
+      if (input.anotherAccountOf !== undefined) onOpen(got.server.id);
       if (next === NEXT.signIn) {
         void start(got.server.id, slot);
         return null;
@@ -166,7 +169,7 @@ const McpSection = ({
         });
       return null;
     },
-    [onAdd, prepare, release, start],
+    [onAdd, onOpen, prepare, release, start],
   );
 
   if (mcp === null)
@@ -182,7 +185,12 @@ const McpSection = ({
       </div>
     );
 
-  const service = item === null ? null : findService(item, mcp.servers, mcp.catalog);
+  const choices =
+    item === null || mcp.servers.some((server) => server.id === item)
+      ? []
+      : mcp.servers.filter((server) => server.catalogId === item);
+  const chooseAccount = choices.length > 1;
+  const service = item === null || chooseAccount ? null : findService(item, mcp.servers, mcp.catalog);
   const open = openCatalog(mcp.catalog, mcp.servers);
   return (
     <div className="hx-mcp">
@@ -195,6 +203,7 @@ const McpSection = ({
           onConnect={connect}
           ask={ask}
           onBack={() => onOpen(null)}
+          allowAnotherAccount={catalogOnly}
           triggers={triggers}
         />
       )}
@@ -204,13 +213,24 @@ const McpSection = ({
             <Icon name="chevron-left" size="sm" />
             {t('next.connections.svc.back')}
           </button>
-          <p className="hx-mcp-none">{t('next.connections.svc.unknown')}</p>
+          {chooseAccount ? (
+            <section className="hx-cn-block">
+              <h3 className="hx-cn-block__title">{t('next.connections.svc.chooseAccount')}</h3>
+              <div className="hx-cn-list">
+                {choices.map((server) => (
+                  <ServerRow key={server.id} server={server} onOpen={() => onOpen(server.id)} />
+                ))}
+              </div>
+            </section>
+          ) : (
+            <p className="hx-mcp-none">{t('next.connections.svc.unknown')}</p>
+          )}
         </div>
       )}
       <div className="hx-mcp__list" hidden={item !== null}>
         <Head />
         {onRescan && <Rescan onRescan={onRescan} />}
-        {mcp.servers.length > 0 && (
+        {!catalogOnly && mcp.servers.length > 0 && (
           <section className="hx-cn-block">
             <h3 className="hx-cn-block__title">{t('next.connections.svc.connected')}</h3>
             <div className="hx-cn-list">

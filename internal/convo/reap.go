@@ -251,7 +251,7 @@ func isAgent(p Proc, provider wire.Provider) bool {
 		if binary := os.Getenv("RUNTIME_ANTIGRAVITY_BIN"); filepath.IsAbs(binary) && len(p.Argv) > 0 && p.Argv[0] == binary {
 			return true
 		}
-		return antigravity.MatchesProcess(p.Comm, p.Argv)
+		return antigravity.MatchesProcess(p.Comm, p.Argv) || antigravity.IsBridge(p.Argv)
 	}
 	if provider != wire.ProviderClaude && provider != wire.ProviderCodex {
 		return false

@@ -20,6 +20,7 @@
 //   &theme=light|dark&lang=ru|en       the look and the language of the texts that are keys
 //   &route=doc|board                   an app's object in Sinopia's stage (appstage-demo.tsx), the chat at
 //   &place=chat|right|float|island     the left edge (default), the right one, a window or the field
+//   &space=1                           the object as a space: the field over it keeps the bottom free
 //   &voice=speak|listen|think          a talk going on in «Очередь сообщений v2» away from it: its row
 //                                      lit in the sidebar and the bar on top; &head=face the other head
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';

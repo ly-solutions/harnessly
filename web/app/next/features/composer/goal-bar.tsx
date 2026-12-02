@@ -14,6 +14,7 @@ export const GOAL_BAR_EXIT_MS = 240;
 
 export interface IGoalBarProps {
   /** The goal on the record; null when the chat has none. */
+  stopping?: boolean;
   goal: { text: string; status: GoalStatus; since: number } | null;
   /** Ends the goal (types `/goal clear` into the agent); resolves when the runtime has taken it. */
   onStop: () => Promise<unknown>;
@@ -24,7 +25,7 @@ const STATUS_KEY = {
   paused: 'next.goalBar.paused',
 } as const;
 
-const GoalBar = ({ goal, onStop }: IGoalBarProps) => {
+const GoalBar = ({ goal, onStop, stopping = false }: IGoalBarProps) => {
   const stop = usePending<'stop'>();
   const shown = goal && goal.status !== 'met' ? { ...goal, status: goal.status } : null;
   const key = shown ? `${shown.status} ${shown.since} ${shown.text}` : '';
@@ -42,10 +43,10 @@ const GoalBar = ({ goal, onStop }: IGoalBarProps) => {
           <button
             type="button"
             className="hx-goalbar__act"
-            disabled={isBusy(stop.phase)}
+            disabled={stopping || isBusy(stop.phase)}
             onClick={() => stop.run('stop', onStop)}
           >
-            {t('next.goalBar.stop')}
+            {t(stopping ? 'next.goalBar.stopping' : 'next.goalBar.stop')}
           </button>
         </p>
       </div>
