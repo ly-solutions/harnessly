@@ -16,6 +16,18 @@ import { canFromTools, findService, linksOf, stepsOf } from '@/next/features/con
 import { pinLocale } from '@/next/i18n';
 import type { MachineId } from '@/next/protocol/v2';
 
+// These cases cover the old connections screen, which RUNTIME_WEB_FEATURES=-unified-connections keeps.
+vi.mock('@/platform/config', async (original) => {
+  const actual = await original<typeof import('@/platform/config')>();
+  return {
+    ...actual,
+    appConfig: () => {
+      const config = actual.appConfig();
+      return { ...config, features: { ...config.features, 'unified-connections': false } };
+    },
+  };
+});
+
 beforeAll(() => {
   pinLocale('en');
   // The section's animations ask about reduced motion; jsdom has no matchMedia.
