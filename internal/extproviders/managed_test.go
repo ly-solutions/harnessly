@@ -192,7 +192,7 @@ func TestManagedModelOffersSurviveRefreshAndReapply(t *testing.T) {
 	}
 	source.Models = nil
 	apply(true)
-	refresh(one, two, Model{ID: "extra"})
+	refresh(Model{ID: "extra"}, one, two)
 	apply(false)
 }
 
