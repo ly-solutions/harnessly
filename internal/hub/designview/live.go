@@ -209,6 +209,10 @@ func (v *View) advance(ctx context.Context, l *live, spaceID, project string, at
 	if len(snapshot.Entries) > maxFiles {
 		return fmt.Errorf("designview: %d files in one project", len(snapshot.Entries))
 	}
+	// Until the new files are linked into the live folder, a fetched blob can have just
+	// its cache link. Keep pruning from removing it between the fetch and the link.
+	pruneMu.RLock()
+	defer pruneMu.RUnlock()
 	next := map[string]string{}
 	blobs := map[string]string{} // path -> kept file, for the ones that changed
 	var total int64

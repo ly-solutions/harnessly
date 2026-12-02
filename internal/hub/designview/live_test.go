@@ -19,11 +19,12 @@ import (
 
 // memRoom is a room of several revisions of one project held in memory.
 type memRoom struct {
-	mu    sync.Mutex
-	revs  map[int64]map[string]string // rev -> path under the project -> contents
-	head  int64
-	blobs map[string]string // sha -> contents
-	reads int
+	mu     sync.Mutex
+	revs   map[int64]map[string]string // rev -> path under the project -> contents
+	head   int64
+	blobs  map[string]string // sha -> contents
+	reads  int
+	onRead func(int)
 }
 
 func newMemRoom() *memRoom {
@@ -63,6 +64,9 @@ func (r *memRoom) OpenBlob(_ context.Context, sha string) (io.ReadCloser, error)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.reads++
+	if r.onRead != nil {
+		r.onRead(r.reads)
+	}
 	return io.NopCloser(strings.NewReader(r.blobs[sha])), nil
 }
 
@@ -110,6 +114,16 @@ func TestLiveBringsAProjectUpToARevision(t *testing.T) {
 		t.Fatal("no live entry after the first read")
 	}
 	reads := room.reads
+	// At the second fetch, the first changed blob is cached but not linked yet. Give the
+	// real cleanup a turn if the live update has left that interval unprotected.
+	room.mu.Lock()
+	room.onRead = func(n int) {
+		if n == reads+2 && pruneMu.TryLock() {
+			pruneMu.Unlock()
+			v.pruneBlobs()
+		}
+	}
+	room.mu.Unlock()
 
 	files := deckFiles("<main class=\"board\">two, edited</main>")
 	files["project/three.dc.html"] = "<main class=\"board\">three</main>"
