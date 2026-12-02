@@ -50,7 +50,7 @@ interface IPhonePillProps {
   fold: (IPhoneToggle & { tip: string }) | null;
   browser: IPhoneBrowsers;
   touch: IPhoneToggle;
-  /** «Настройки страницы», after a line. */
+  /** State controls for the active prototype, after a divider. */
   settings: (IPhoneToggle & { disabled: boolean }) | null;
   /** What moves the phone on the canvas or changes the pill: another device, a turn. */
   watch: string;

@@ -1906,8 +1906,8 @@ test('10b. the page is shown with its live settings and its DevTools: the elemen
             .__dcRegistry.Root.propOverrides,
       );
 
-  // «Page settings»: the board's own settings in a panel over the page; a change is seen on the page at once.
-  const tweaksButton = page.locator('.hx-browser__bar [aria-label="Page settings"]');
+  // «State settings»: the board's own settings in a panel over the page; a change is seen on the page at once.
+  const tweaksButton = page.locator('.hx-browser__bar [aria-label="State settings"]');
   await expect(tweaksButton).toHaveAttribute('aria-disabled', 'false', { timeout: 30_000 });
   await tweaksButton.click();
   const tweaks = page.locator('.hx-tweaks');
