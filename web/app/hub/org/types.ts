@@ -24,7 +24,16 @@ export const ROLE_LABEL: Record<Role, string> = {
   member: 'Участник',
 };
 
+export type AdminScope = 'instance' | 'org' | 'tenant';
+
+export const ADMIN_LABEL: Record<AdminScope, string> = {
+  instance: 'Админ установки',
+  org: 'Админ организации',
+  tenant: 'Админ тенанта',
+};
+
 export interface Viewer {
+  adminScope?: AdminScope;
   id: string;
   name: string;
   role: Role;

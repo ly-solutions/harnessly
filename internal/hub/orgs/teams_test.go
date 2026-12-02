@@ -243,6 +243,47 @@ func TestTeamMembersAndPrimary(t *testing.T) {
 	}
 }
 
+func TestMemberDirectoryAdminScope(t *testing.T) {
+	a := newAcme(t)
+	team := a.team(t, a.anna, a.tenant, "Team")
+	for _, p := range []*hubtest.Person{a.anna, a.boris, a.vera} {
+		if r := a.anna.Do("PUT", a.url("/teams/"+team.ID+"/members/"+p.ID), map[string]any{}); r.Code != 200 {
+			t.Fatal(r)
+		}
+	}
+	if r := a.grant(a.anna, a.boris, "tenant", a.tenant, "admin", true); r.Code != 200 {
+		t.Fatal(r)
+	}
+	scopeOf := func(viewer *hubtest.Person, kind, id string, who *hubtest.Person) string {
+		t.Helper()
+		for _, m := range a.members(t, viewer, kind, id) {
+			if m.UserID == who.ID {
+				if m.AdminScope == nil {
+					return ""
+				}
+				return *m.AdminScope
+			}
+		}
+		t.Fatalf("member missing from %s directory", kind)
+		return ""
+	}
+	for _, tc := range []struct {
+		viewer, subject *hubtest.Person
+		kind, id, want  string
+	}{
+		{a.anna, a.boris, "org", a.org, "tenant"},
+		{a.anna, a.anna, "tenant", a.tenant, "org"},
+		{a.boris, a.anna, "tenant", a.tenant, "tenant"},
+		{a.boris, a.boris, "team", team.ID, "tenant"},
+		{a.vera, a.boris, "team", team.ID, ""},
+		{a.anna, a.vera, "team", team.ID, ""},
+	} {
+		if got := scopeOf(tc.viewer, tc.kind, tc.id, tc.subject); got != tc.want {
+			t.Errorf("%s directory, viewer %s, subject %s: got %q, want %q", tc.kind, tc.viewer.ID, tc.subject.ID, got, tc.want)
+		}
+	}
+}
+
 func TestGrants(t *testing.T) {
 	a := newAcme(t)
 	team := a.team(t, a.anna, a.tenant, "Ядро")

@@ -3,6 +3,7 @@
 // (docs/hub/orgs.md). Money is RUB per month here (the organization's display currency). A field the viewer cannot
 // change carries `needs`, the role that could: the screen disables it and says «Может поменять: …».
 
+import type { AdminScope } from '../types';
 import type { AuditAction, AuditTargetKind } from '../../../hub-api/orgs';
 
 export type Needs = 'org_admin' | 'tenant_admin' | 'team_lead' | 'instance_admin';
@@ -42,7 +43,9 @@ export interface EffectiveLimit {
 export interface Person {
   id: string;
   name: string;
+  /** Team role changed by the role editor. */
   role: MemberRole;
+  adminScope?: AdminScope;
   /** Null: no team of the tenant. */
   teamId: string | null;
   /** A pending invitation: no account yet. */

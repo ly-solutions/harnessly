@@ -321,7 +321,9 @@ const List = () => {
                   </td>
                   <td>{team}</td>
                   <td>
-                    <span className={`pill${p.role === 'lead' ? ' info' : ''}`}>{r.role}</span>
+                    <span className={`pill${p.adminScope || p.role === 'lead' ? ' info' : ''}`}>
+                      {r.role}
+                    </span>
                   </td>
                   <td className="mut">
                     {p.invited ? <span className="pill warn">не входил(а)</span> : seenOf(p, now).text}

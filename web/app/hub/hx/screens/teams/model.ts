@@ -1,6 +1,7 @@
 // The numbers and texts of the «Команды» and «Команда» screens, computed from the teams view as the board computes them
 // (shares, tones, tiles, the limit slider) and the optimistic patches an action applies before the hub answers.
 // Everything here is pure: the screens only draw what these functions return.
+import { ADMIN_LABEL } from '../../../org/types';
 import type { MemberRole, Person, TeamBlock, TeamsView } from '../../../org/api/teams';
 import { kRub, people as peopleText, plural, sharePct, stopOf, thousand } from '../../../org/format/teams';
 import { inRubles, shownSymbol } from '../../../org/money';
@@ -42,7 +43,13 @@ export const seenOf = (p: Person, now: number): { text: string; idle: boolean } 
   return { text: `${days} ${plural(days, 'день', 'дня', 'дней')} назад`, idle: days >= IDLE_DAYS };
 };
 
-export const roleWord = (r: MemberRole): string => (r === 'lead' ? 'лид' : 'участник');
+const roleWord = (r: MemberRole): string => (r === 'lead' ? 'лид' : 'участник');
+
+export const personRoleLabel = (p: Person): string => {
+  if (!p.adminScope) return roleWord(p.role);
+  const admin = ADMIN_LABEL[p.adminScope];
+  return p.role === 'lead' ? `${admin} · лид` : admin;
+};
 
 export interface PersonRow {
   id: string;
@@ -82,7 +89,7 @@ export const rowOf = (p: Person, now: number, team: string | null): PersonRow =>
     sub: team ? `${team} · ${seen.text}` : seen.text,
     idle: seen.idle,
     lead: p.role === 'lead',
-    role: roleWord(p.role),
+    role: personRoleLabel(p),
     hot: share >= 0.8,
     w: `${Math.min(100, Math.round(share * 100))}%`,
     limTxt: p.invited ? (limit === null ? '—' : `— из ${kRub(limit)}`) : spent,

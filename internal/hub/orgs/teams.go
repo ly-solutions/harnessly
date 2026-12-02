@@ -2,6 +2,7 @@ package orgs
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -290,6 +291,8 @@ type MemberView struct {
 	Grants     []GrantView `json:"grants"`
 	Teams      []TeamRef   `json:"teams"`
 	TenantRole *string     `json:"tenantRole"`
+	// AdminScope is the highest organization or tenant role visible in this directory.
+	AdminScope *string `json:"adminScope"`
 }
 
 // subtree is the scope and everything under it: the tenants and the teams, by key.
@@ -338,26 +341,30 @@ func subtreeOf(ctx context.Context, st store.Store, sc authz.Scope) (subtree, er
 
 // members is the people of a scope: an organization's are everyone in its tenants and its admins, a tenant's are its
 // members, a team's are its people.
-func members(ctx context.Context, st store.Store, sc authz.Scope) ([]MemberView, error) {
+func members(ctx context.Context, st store.Store, sc authz.Scope, visibleParents ...authz.Scope) ([]MemberView, error) {
 	tree, err := subtreeOf(ctx, st, sc)
 	if err != nil {
 		return nil, err
 	}
 	type row struct {
-		joined time.Time
-		role   string
+		joined  time.Time
+		role    string
+		tenants map[string]bool
 	}
 	rows := map[string]*row{}
 	var order []string
-	add := func(userID string, joined time.Time, role string) {
+	add := func(userID string, joined time.Time, tenantID, role string) {
 		r, ok := rows[userID]
 		if !ok {
-			r = &row{joined: joined}
+			r = &row{joined: joined, tenants: map[string]bool{}}
 			rows[userID] = r
 			order = append(order, userID)
 		}
 		if !joined.IsZero() && (r.joined.IsZero() || joined.Before(r.joined)) {
 			r.joined = joined
+		}
+		if role != "" {
+			r.tenants[tenantID] = true
 		}
 		if role == store.RoleOwner || r.role == "" {
 			r.role = role
@@ -379,7 +386,7 @@ func members(ctx context.Context, st store.Store, sc authz.Scope) ([]MemberView,
 			if err == nil {
 				joined = ms.JoinedAt
 			}
-			add(m.UserID, joined, ms.Role)
+			add(m.UserID, joined, tm.SpaceID, ms.Role)
 		}
 	default:
 		for _, sp := range tree.tenants {
@@ -388,7 +395,7 @@ func members(ctx context.Context, st store.Store, sc authz.Scope) ([]MemberView,
 				return nil, err
 			}
 			for _, m := range ms {
-				add(m.UserID, m.JoinedAt, m.Role)
+				add(m.UserID, m.JoinedAt, sp.ID, m.Role)
 			}
 		}
 		if sc.Kind == store.ScopeOrg {
@@ -397,7 +404,7 @@ func members(ctx context.Context, st store.Store, sc authz.Scope) ([]MemberView,
 				return nil, err
 			}
 			for _, g := range admins {
-				add(g.UserID, g.GrantedAt, "")
+				add(g.UserID, g.GrantedAt, "", "")
 			}
 		}
 	}
@@ -425,6 +432,10 @@ func members(ctx context.Context, st store.Store, sc authz.Scope) ([]MemberView,
 	if err != nil {
 		return nil, err
 	}
+	parents := map[string]bool{}
+	for _, sc := range visibleParents {
+		parents[sc.Key()] = true
+	}
 	out := make([]MemberView, 0, len(order))
 	for _, id := range order {
 		u, err := st.UserByID(ctx, id)
@@ -441,18 +452,37 @@ func members(ctx context.Context, st store.Store, sc authz.Scope) ([]MemberView,
 		mv := MemberView{UserID: u.ID, Email: u.Email, Name: u.Name, JoinedAt: httpx.Time(r.joined),
 			LastActiveAt: httpx.TimePtr(last), SignedInAt: httpx.TimePtr(u.LastLoginAt), ChatsWeek: week[id].Chats, MRsWeek: week[id].MRs,
 			Grants: []GrantView{}, Teams: []TeamRef{}}
+		var adminScope string
 		if r.role != "" {
 			role := r.role
 			mv.TenantRole = &role
+			if role == store.RoleOwner {
+				adminScope = store.ScopeTenant
+			}
 		}
 		grants, err := st.GrantsOfUser(ctx, id)
 		if err != nil {
 			return nil, err
 		}
 		for _, g := range grants {
-			if tree.keys[g.ScopeKind+":"+g.ScopeID] {
+			key := g.ScopeKind + ":" + g.ScopeID
+			if tree.keys[key] {
 				mv.Grants = append(mv.Grants, grantView(g))
 			}
+			if g.Role != store.RoleAdmin || (!tree.keys[key] && !parents[key]) {
+				continue
+			}
+			switch g.ScopeKind {
+			case store.ScopeOrg:
+				adminScope = store.ScopeOrg
+			case store.ScopeTenant:
+				if adminScope == "" && r.tenants[g.ScopeID] {
+					adminScope = store.ScopeTenant
+				}
+			}
+		}
+		if adminScope != "" {
+			mv.AdminScope = &adminScope
 		}
 		teams, err := st.TeamsOfUser(ctx, id)
 		if err != nil {
@@ -515,7 +545,20 @@ func (s *Service) listMembers(w http.ResponseWriter, r *http.Request, tc *tenant
 			return err
 		}
 	}
-	ms, err := members(ctx, st, sc)
+	// Only disclose a parent role to viewers who could already read that parent's directory.
+	var visibleParents []authz.Scope
+	for _, parent := range chain[:len(chain)-1] {
+		_, err := authz.New(st).Can(ctx, Principal(p), authz.Check{Action: authz.View, Scope: parent})
+		if err != nil {
+			var denied *httpx.Error
+			if errors.As(err, &denied) && denied.Status == http.StatusForbidden {
+				continue
+			}
+			return err
+		}
+		visibleParents = append(visibleParents, parent)
+	}
+	ms, err := members(ctx, st, sc, visibleParents...)
 	if err != nil {
 		return err
 	}

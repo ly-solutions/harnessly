@@ -28,6 +28,7 @@
           "isPrimary": true
         }
       ],
+      "adminScope": "org",
       "tenantRole": "owner"
     },
     {
@@ -62,6 +63,7 @@
           "isPrimary": false
         }
       ],
+      "adminScope": null,
       "tenantRole": "member"
     },
     {
@@ -81,6 +83,7 @@
           "isPrimary": true
         }
       ],
+      "adminScope": null,
       "tenantRole": "member"
     },
     {
@@ -100,6 +103,7 @@
           "isPrimary": true
         }
       ],
+      "adminScope": null,
       "tenantRole": "member"
     }
   ]

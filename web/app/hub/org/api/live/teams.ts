@@ -16,7 +16,7 @@ import { ALL_SCOPE } from '../../types';
 import { OrgApiError } from '../errors';
 import type { EffectiveLimit, LimitRule, Person, ScopeLimit, TeamBlock, TeamsApi, TeamsView } from '../teams';
 import { contractGet, http, orgPath } from './http';
-import { capsOf, resolveScope, roleIn, viewerTeam } from './shell';
+import { capsOf, resolveScope, roleIn, viewerAdminScope, viewerTeam } from './shell';
 
 const WEEK = 7 * 24 * 3_600_000;
 const NOT_VISITING = WEEK;
@@ -52,6 +52,17 @@ const personalOf = (rules: ApiRule[], userId: string, team: string | null): ApiR
 const primaryTeam = (m: Member, teams: Team[]): string | null => {
   const here = m.teams.filter((t) => teams.some((x) => x.id === t.teamId));
   return (here.find((t) => t.isPrimary) ?? here[0])?.teamId ?? null;
+};
+
+// Older hubs returned only grants in the requested subtree and the aggregate tenant role.
+const memberAdminScope = (member: Member, org: string, tenant?: string): Person['adminScope'] => {
+  if (member.adminScope !== undefined) return member.adminScope ?? undefined;
+  const hasAdmin = (kind: 'org' | 'tenant', id?: string) =>
+    member.grants.some((g) => g.role === 'admin' && g.scope.kind === kind && g.scope.id === id);
+  if (hasAdmin('org', org)) return 'org';
+  if (member.tenantRole === 'owner' || (member.tenantRole === 'member' && hasAdmin('tenant', tenant)))
+    return 'tenant';
+  return undefined;
 };
 
 const nameOf = (m: Member): string => m.name || m.email;
@@ -142,6 +153,7 @@ export const buildTeamsView = (input: TeamsInput): TeamsView => {
     return {
       id: m.userId,
       name: nameOf(m),
+      adminScope: self ? viewerAdminScope(view, scope) : memberAdminScope(m, view.org.id, tenantId),
       role: isLead ? 'lead' : 'member',
       teamId: team,
       invited: m.invited,

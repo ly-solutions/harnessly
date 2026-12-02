@@ -152,6 +152,7 @@ type Member = {
   invited: boolean;                           // a pending invitation, no account yet
   grants: Grant[];                            // at this scope and below
   teams: { teamId: string; isPrimary: boolean }[];
+  adminScope: 'org' | 'tenant' | null;              // highest visible admin role, including parents whose directory the viewer can read
   tenantRole: 'owner' | 'member' | null;      // membership of the tenant (null for an org-only admin)
 };
 

@@ -159,6 +159,8 @@ export type Member = {
   grants: Grant[];
   teams: { teamId: string; isPrimary: boolean }[];
   tenantRole: 'owner' | 'member' | null;
+  /** Highest administrative role this scope's directory may show. */
+  adminScope?: 'org' | 'tenant' | null;
 };
 
 export type AuditAction =

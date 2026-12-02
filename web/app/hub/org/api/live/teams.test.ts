@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Currency } from '../../../../hub-api/common';
 import type { Member, OrgView } from '../../../../hub-api/orgs';
 import { OrgApiError, orgErrorText } from '../errors';
+import { viewerAdminScope } from './shell';
+import { rowOf } from '../../../hx/screens/teams/model';
 import { liveTeams, buildTeamsView, personalScope, tenantOfPerson, type TeamsInput } from './teams';
 
 const fixture = (name: string): unknown =>
@@ -84,6 +86,40 @@ describe('what the screen may offer', () => {
   it('says which tenant a team belongs to', () => {
     const v = buildTeamsView(input());
     expect(v.teams.filter((t) => t.id !== null).every((t) => t.tenantId === tenantA.id)).toBe(true);
+  });
+});
+
+describe('administrative roles in the directory', () => {
+  const tenant = { kind: 'tenant', id: tenantA.id } as const;
+  const rows = (i: TeamsInput) => buildTeamsView(i).teams.flatMap((t) => t.people);
+
+  it('shows the installation role only on the viewer and preserves team role editing', () => {
+    const lead = { ...fixed[1]!, adminScope: 'org' as const };
+    const view = { ...base, me: { ...base.me, instanceAdmin: true } };
+    const people = rows(input({ view, members: [fixed[0]!, lead], scope: tenant }));
+    const self = people.find((p) => p.id === base.me.userId)!;
+    const other = people.find((p) => p.id === lead.userId)!;
+    expect(self.adminScope).toBe('instance');
+    expect(other.role).toBe('lead');
+    expect(rowOf(other, 0, null).role).toBe('Админ организации · лид');
+    expect(self.can.role).toBe(false);
+  });
+
+  it('keeps tenant owners visible when an older hub omits the display scope', () => {
+    const owner = { ...loose, adminScope: undefined, tenantRole: 'owner' as const };
+    const member = { ...owner, userId: 'other', tenantRole: 'member' as const };
+    const people = rows(input({ members: [owner, member], scope: tenant }));
+    expect(people.map((p) => rowOf(p, 0, null).role)).toEqual(['Админ тенанта', 'участник']);
+  });
+
+  it('does not carry a tenant-only viewer role into a sibling tenant', () => {
+    const view = {
+      ...twoTenants,
+      me: { ...base.me, grants: [], scopes: { [`tenant:${tenantA.id}`]: manage } },
+    };
+    expect(viewerAdminScope(view, tenant)).toBe('tenant');
+    expect(viewerAdminScope(view, { kind: 'tenant', id: tenantB.id })).toBeUndefined();
+    expect(viewerAdminScope(view, { kind: 'org', id: base.org.id })).toBe('tenant');
   });
 });
 

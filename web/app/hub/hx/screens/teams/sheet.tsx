@@ -13,7 +13,7 @@ import {
   colorOf,
   PERSON_STEPS,
   ROLE_HINT,
-  roleWord,
+  personRoleLabel,
   sliderOf,
   stopsOf,
   TEAM_STEPS,
@@ -138,7 +138,7 @@ const Inner = ({
 
   const teamName = isPerson ? (view.teams.find((t) => t.id === person!.teamId)?.name ?? 'Без команды') : '';
   const sub = isPerson
-    ? `${teamName} · ${roleWord(person!.role)}${person!.invited ? ' · не принял приглашение' : ''}`
+    ? `${teamName} · ${personRoleLabel(person!)}${person!.invited ? ' · не принял приглашение' : ''}`
     : `${block!.leadName ? `лид ${block!.leadName} · ` : ''}${peopleText(block!.people.length)}`;
   const color = colorOf(view.teams, isPerson ? person!.teamId : block!.id);
 
@@ -247,7 +247,7 @@ const Inner = ({
       {isPerson && (
         <>
           <div className="md-sec">
-            <div className="md-sec__t">Роль</div>
+            <div className="md-sec__t">Роль в команде</div>
             <Seg
               items={[
                 { id: 'member' as MemberRole, label: 'Участник' },

@@ -18,7 +18,7 @@ import { navigate, useLocation } from '../lib/router';
 import { useSession } from '../lib/session';
 import { useSignOut } from '../lib/sign-out';
 import { useOrg } from '../org/context';
-import { ROLE_LABEL } from '../org/types';
+import { ADMIN_LABEL, ROLE_LABEL, type Viewer } from '../org/types';
 import { fleetWorkspace, liveOn } from './flag';
 import { LiveCtx } from './live';
 import { useHostUI } from './ext/host';
@@ -42,6 +42,9 @@ const ROLE_WORD: Record<keyof typeof ROLE_LABEL, string> = {
   lead: 'лид',
   member: 'участник',
 };
+
+const viewerRoleLabel = (viewer: Viewer) =>
+  viewer.adminScope ? ADMIN_LABEL[viewer.adminScope] : ROLE_LABEL[viewer.role];
 
 /** The sidebar's switcher, as the design has it: organizations only; the team is picked in the page's head. */
 const OrgSwitcher = ({ onPick }: { onPick: () => void }) => {
@@ -68,7 +71,9 @@ const OrgSwitcher = ({ onPick }: { onPick: () => void }) => {
         </span>
         <span className="hb-ctx__t">
           <b>{org.name}</b>
-          <small>{ROLE_WORD[shell.viewer.role]}</small>
+          <small>
+            {shell.viewer.adminScope ? ADMIN_LABEL[shell.viewer.adminScope] : ROLE_WORD[shell.viewer.role]}
+          </small>
         </span>
         <Icon i="chevrons-up-down" size="sm" />
       </button>
@@ -77,7 +82,7 @@ const OrgSwitcher = ({ onPick }: { onPick: () => void }) => {
           <div className="hb-pop__label">Организации</div>
           {(shell.orgs.length
             ? shell.orgs
-            : [{ slug: org.slug, name: org.name, roleLabel: ROLE_LABEL[shell.viewer.role] }]
+            : [{ slug: org.slug, name: org.name, roleLabel: viewerRoleLabel(shell.viewer) }]
           ).map((o) => (
             <button
               key={o.slug}
@@ -461,7 +466,7 @@ const User = ({ onPick }: { onPick: () => void }) => {
         <span className="hx-avatar hd-av hd-av--me">{initial(viewer.name)}</span>
         <span className="hx-user__text">
           <span className="hx-user__name">{viewer.name}</span>
-          <span className="hx-user__meta">{ROLE_LABEL[viewer.role]}</span>
+          <span className="hx-user__meta">{viewerRoleLabel(viewer)}</span>
         </span>
       </button>
       <Btn
@@ -490,7 +495,7 @@ const User = ({ onPick }: { onPick: () => void }) => {
           }}
         >
           <div className="hb-pop__label">
-            {viewer.name} · {ROLE_LABEL[viewer.role]}
+            {viewer.name} · {viewerRoleLabel(viewer)}
           </div>
           <button
             type="button"

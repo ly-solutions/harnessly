@@ -7,6 +7,7 @@ import { type CSSProperties, useRef, useState } from 'react';
 import { useNow } from '../../lib/hooks';
 import { navigate, Redirect } from '../../lib/router';
 import { useOrg } from '../../org/context';
+import { ADMIN_LABEL } from '../../org/types';
 import type { MemberRole, Person, TeamBlock, TeamsView } from '../../org/api/teams';
 import { kRub, needsText } from '../../org/format/teams';
 import { Btn, Icon, initial, usePop } from '../ui';
@@ -55,7 +56,7 @@ const RoleMenu = ({ p, apply }: { p: Person; apply: (op: Op) => Promise<boolean>
         className="hb-role hx-set__pick-btn"
         aria-haspopup="listbox"
         aria-expanded={pop.open}
-        aria-label={`Роль: ${p.name}`}
+        aria-label={`Роль в команде: ${p.name}`}
         onClick={pop.toggle}
       >
         {ROLE_LABEL[p.role]}
@@ -128,6 +129,7 @@ const PeopleGroup = ({
               </div>
             </td>
             <td onClick={(e) => e.stopPropagation()}>
+              {p.adminScope && <span className="pill info">{ADMIN_LABEL[p.adminScope]}</span>}
               <RoleMenu p={p} apply={apply} />
             </td>
             <td className="mut">{p.invited ? 'приглашение отправлено' : seenOf(p, now).text}</td>

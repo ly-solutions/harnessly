@@ -16,7 +16,15 @@ import { hubCache } from '../../../lib/cache';
 import type { OnboardingApi } from '../onboarding';
 import type { ShellApi } from '../shell';
 import { OrgApiError } from '../errors';
-import { ALL_SCOPE, type Role, type ShellData, type TeamRef, type Viewer } from '../../types';
+import {
+  ADMIN_LABEL,
+  ALL_SCOPE,
+  type AdminScope,
+  type Role,
+  type ShellData,
+  type TeamRef,
+  type Viewer,
+} from '../../types';
 import { http, orgPath } from './http';
 
 export const capsOf = (me: Me, scope: ApiScope): Capabilities | undefined =>
@@ -34,6 +42,18 @@ export const roleIn = (view: OrgView, scope: ApiScope): Role => {
   if (capsOf(view.me, scope)?.manage) return 'admin';
   const teams = view.teams.filter((t) => scope.kind === 'org' || t.tenantId === scope.id);
   return teams.some((t) => capsOf(view.me, { kind: 'team', id: t.id })?.manage) ? 'lead' : 'member';
+};
+
+/** Administrative role of the viewer, restricted to the displayed scope. */
+export const viewerAdminScope = (view: OrgView, scope: ApiScope): AdminScope | undefined => {
+  if (view.me.instanceAdmin) return 'instance';
+  if (capsOf(view.me, { kind: 'org', id: view.org.id })?.manage) return 'org';
+  const tenant = scope.kind === 'team' ? view.teams.find((t) => t.id === scope.id)?.tenantId : scope.id;
+  return view.tenants.some(
+    (t) => (scope.kind === 'org' || t.id === tenant) && capsOf(view.me, { kind: 'tenant', id: t.id })?.manage,
+  )
+    ? 'tenant'
+    : undefined;
 };
 
 /** The team a person runs or belongs to in the scope: the one they lead, else the primary, else any. */
@@ -97,6 +117,7 @@ export const liveShell = (remember: (view: OrgView, scope: ApiScope) => void): S
       id: view.me.userId,
       name: me.user.name || me.user.email,
       role,
+      adminScope: viewerAdminScope(view, scope),
       teamId: viewerTeam(view, scope),
     };
     return {
@@ -109,7 +130,11 @@ export const liveShell = (remember: (view: OrgView, scope: ApiScope) => void): S
       },
       tenants: view.tenants.map((t) => ({ id: t.id, slug: t.slug, name: t.name })),
       teams,
-      orgs: list.orgs.map((o) => ({ slug: o.slug, name: o.name, roleLabel: ROLE_WORD[o.role] })),
+      orgs: list.orgs.map((o) => ({
+        slug: o.slug,
+        name: o.name,
+        roleLabel: view.me.instanceAdmin ? ADMIN_LABEL.instance : ROLE_WORD[o.role],
+      })),
       features: view.features ?? [],
     };
   };

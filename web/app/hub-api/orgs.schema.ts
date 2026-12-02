@@ -110,6 +110,7 @@ export const member = obj({
   grants: arr(grant),
   teams: arr(teamRef),
   tenantRole: nullable(lit('owner', 'member')),
+  adminScope: opt(nullable(lit('org', 'tenant'))),
 });
 export const members = obj({ members: arr(member) });
 
