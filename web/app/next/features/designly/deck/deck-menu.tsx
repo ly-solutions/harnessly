@@ -8,6 +8,7 @@ import { toast } from '@/next/features/designly/sdk/toast';
 import { PRESENCE, type TPresenceState } from '@/next/ui/presence';
 import { deckExportHref, startDeckExport } from '@/next/features/designly/deck/api';
 import { downloadDeckFile, followDeckExport } from '@/next/features/designly/deck/exports';
+import { downloadPdf } from './download-pdf';
 import { deckToast } from '@/next/features/designly/deck/deck-toast';
 import {
   DECK_ARCHIVES,
@@ -81,6 +82,7 @@ export const exportDeck = async (
   format: TDeckExport,
   rec?: string,
 ): Promise<void> => {
+  if (format === 'pdf') return downloadPdf(machine, artifact);
   try {
     const first = await startDeckExport(machine, artifact, format, rec);
     deckToast(t(ITEMS[format].toast));

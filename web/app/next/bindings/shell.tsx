@@ -207,6 +207,7 @@ import {
   useNewChatProject,
 } from '@/next/stores/new-chat';
 import { UI_REQUEST, useUiRequest } from '@/next/stores/ui-requests';
+import PdfProgressView from '@/next/features/designly/deck/pdf-progress-view';
 import { ToastHost, toast } from '@/next/ui/toast';
 import { useDeadline } from '@/next/ui/use-deadline';
 import { FLY_FIELD, flyComposer } from '@/next/ui/fly-composer';
@@ -1715,6 +1716,7 @@ const Shell = ({ owner }: IShellProps) => {
         onOpen={openChat}
       />
       <SecretAskHost machine={boot.k === 'ready' ? model.active : null} />
+      <PdfProgressView />
       <ToastHost />
       <RolloutBanner />
       <UpdateBanner available={update.available} onReload={update.reload} onDismiss={update.dismiss} />

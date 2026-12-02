@@ -1,0 +1,29 @@
+.hx-pdf-downloads {
+  position: fixed;
+  inset-inline-end: max(16px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  z-index: 8990;
+  display: grid;
+  gap: var(--hx-space-1);
+  max-width: calc(100vw - 32px);
+  pointer-events: none;
+}
+.hx-pdf-downloads__job {
+  display: flex;
+  align-items: center;
+  gap: var(--hx-space-2);
+  width: fit-content;
+  max-width: 100%;
+  margin-inline-start: auto;
+  padding: 8px 14px;
+  border-radius: var(--hx-radius-md);
+  background: var(--hx-ink-bg);
+  color: var(--hx-ink-fg);
+  box-shadow: var(--hx-ink-shadow);
+  font-size: var(--hx-text-sm);
+}
+.hx-pdf-downloads__job > span:not(.hx-spin) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

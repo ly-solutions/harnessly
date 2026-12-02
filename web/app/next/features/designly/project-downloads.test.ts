@@ -3,6 +3,8 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pinLocale } from '@/next/i18n';
 
+const downloadPdf = vi.fn();
+vi.mock('@/next/features/designly/deck/download-pdf', () => ({ downloadPdf }));
 const runDeckExport = vi.fn(() => Promise.resolve({}));
 vi.mock('@/next/features/designly/deck/exports', () => ({ runDeckExport }));
 
@@ -32,6 +34,10 @@ describe('the downloads of a project', () => {
 
   it('asks for the job of the page it is of', () => {
     const items = projectDownloads(of);
+    items.find((i) => i.id === 'page-pdf')?.pick();
+    expect(downloadPdf).toHaveBeenLastCalledWith('m1', 'demo', 'Home.dc.html');
+    items.find((i) => i.id === 'all-pdf')?.pick();
+    expect(downloadPdf).toHaveBeenLastCalledWith('m1', 'demo', undefined);
     items.find((i) => i.id === 'page-html')?.pick();
     expect(runDeckExport).toHaveBeenLastCalledWith('m1', 'demo', 'html', { board: 'Home.dc.html' });
     items.find((i) => i.id === 'bundle')?.pick();

@@ -9,6 +9,7 @@ import Icon from '@/next/ui/icon';
 import { t } from '@/next/i18n';
 import MenuPanel, { MenuRoot, useMenuActions } from '@/next/ui/menu-panel';
 import type { MachineId } from '@/next/protocol/v2';
+import { downloadPdf } from '@/next/features/designly/deck/download-pdf';
 import { runDeckExport } from '@/next/features/designly/deck/exports';
 import { DECK_EXPORT, type TDeckExport } from '@/next/features/designly/deck/types';
 
@@ -56,7 +57,9 @@ const LABELS = {
 } as const satisfies Record<TDownloadUnit, Record<'pdf' | 'html' | 'png' | 'all', string>>;
 
 const run = (of: IProjectDownloadsOf, format: TDeckExport, board?: string) =>
-  void runDeckExport(of.machine, of.artifact, format, { board }).catch(() => undefined);
+  format === DECK_EXPORT.pdf
+    ? void downloadPdf(of.machine, of.artifact, board)
+    : void runDeckExport(of.machine, of.artifact, format, { board }).catch(() => undefined);
 
 /** The downloads of one page (or scene): PDF, one HTML file, a picture. */
 export const pageDownloads = (
