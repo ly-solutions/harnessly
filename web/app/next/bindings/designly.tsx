@@ -491,6 +491,7 @@ const DesignlyView = ({ machine, machines = null, initialKind }: IDesignlyViewPr
             agents,
             locked: false,
             offersUltracode: false,
+            mediaMachine: machine,
             onChange: onPick,
             machine: machines,
           },

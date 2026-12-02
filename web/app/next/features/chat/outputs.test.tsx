@@ -249,6 +249,48 @@ describe('what a turn made', () => {
     expect(screen.getByText('PDF · 4 KB')).toBeTruthy();
   });
 
+  it('plays finished video and speech once, even when the tool also delivered the file', () => {
+    const delivered: TurnOutput = {
+      kind: 'delivery',
+      op: 'created',
+      title: 'Voice reply',
+      ref: '/media/reply',
+      mime: 'audio/wav',
+    };
+    const turn = item([delivered]);
+    turn.turn.pictures = ['/media/clip.mp4', delivered.ref];
+    const { container } = render(
+      <OutputsContext value={{ shown: SHOWN_BY_DEFAULT, viewUrl: (p) => '/view' + p }}>
+        <Outputs item={turn} />
+      </OutputsContext>,
+    );
+    expect(container.querySelector('video[controls]')?.getAttribute('src')).toBe('/view/media/clip.mp4');
+    expect(container.querySelectorAll('audio[controls]')).toHaveLength(1);
+    expect(container.querySelector('audio')?.getAttribute('src')).toBe('/view/media/reply');
+    expect(container.querySelector('img')).toBeNull();
+  });
+
+  it('loads the entire saved transcript as text through the scoped file URL', async () => {
+    const full = 'Audio transcript\n' + 'Long output '.repeat(400) + '<script>plain text</script>';
+    const fetch = vi.fn().mockResolvedValue({ ok: true, text: async () => full });
+    vi.stubGlobal('fetch', fetch);
+    try {
+      const turn = item([]);
+      turn.turn.pictures = ['/media/transcript.txt'];
+      const { container } = render(
+        <OutputsContext value={{ shown: SHOWN_BY_DEFAULT, viewUrl: (p) => '/scoped' + p }}>
+          <Outputs item={turn} />
+        </OutputsContext>,
+      );
+      await screen.findByText(/Long output/);
+      expect(container.querySelector('.hx-media-transcript p')?.textContent).toBe(full);
+      expect(container.querySelector('img,script')).toBeNull();
+      expect(fetch.mock.calls[0][0]).toBe('/scoped/media/transcript.txt');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('keeps a picture a line where the file cannot be shown', () => {
     const png: TurnOutput = {
       kind: 'delivery',

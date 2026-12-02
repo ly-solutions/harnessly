@@ -25,6 +25,7 @@ import LimitsChip, { paysBySpend } from '@/next/features/limits/limits-chip';
 import LimitsMini from '@/next/features/limits/limits-mini';
 import { useHeld } from '@/next/ui/use-held';
 import type { LimitsView } from '@/next/features/limits/model';
+import { mediaBrief } from '@/next/features/composer/provider-media';
 import ModelPicker, { type IModelPickerProps } from '@/next/features/composer/model-picker';
 import type { IPlusApps } from '@/next/features/composer/apps-pane';
 import PlusMenu, {
@@ -267,6 +268,7 @@ const LIFT_PX = 10;
 const Composer = (props: IComposerProps) => {
   countRender('field');
   const { value, onChange, onSubmit, mode, picker, attachments, recording, maxText } = props;
+  const mediaHeader = useRef('');
   const tucked = props.tucked === true;
   const rootRef = useRef<HTMLDivElement>(null);
   const voice = useVoiceField(rootRef);
@@ -820,6 +822,15 @@ const Composer = (props: IComposerProps) => {
                 <span className="hx-composer__held" inert={shownPicker.held || undefined}>
                   <ModelPicker
                     {...shownPicker.value}
+                    onMediaPick={(row) => {
+                      const header = mediaBrief(row) + '\n\n';
+                      const previous = mediaHeader.current;
+                      const body =
+                        previous && value.startsWith(previous) ? value.slice(previous.length) : value;
+                      mediaHeader.current = header;
+                      onChange(header + body);
+                      fieldRef.current?.focus();
+                    }}
                     limits={shownLimits.value && !paysBySpend(shownLimits.value) ? shownLimits.value : null}
                   />
                 </span>

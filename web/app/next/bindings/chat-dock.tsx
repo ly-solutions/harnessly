@@ -677,6 +677,7 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
                 busy: modelBusy,
                 blocked: modelBlocked(agent),
                 agents: [agent],
+                mediaMachine: machine,
                 locked: true,
                 handoff,
                 onChange: (choice) => void onModel(choice),

@@ -1,6 +1,7 @@
 // The picture card's data: what the machine says of a harnessly picture job while it is being drawn
 // (GET <platform>/images?conv=…), and what the card shows from it and from the entry (see image-card.tsx). Codex's own
 // image tool has no job: its pictures arrive in the entry itself.
+import { deliveredViewOf } from '@/next/features/pane/delivered-kind';
 import { isImageProvider, type ImageProvider } from '@/next/features/image-edit/host';
 import { platformPath, runtimePath } from '@/next/core/net/machine';
 import type { ConvId, ImageGen, MachineId } from '@/next/protocol/v2';
@@ -129,14 +130,12 @@ export const jobOf = (jobs: readonly IImageJob[], images: ImageGen, at: number):
 };
 
 /** The names of the harnessly picture and video tools: the card follows their jobs (Codex's own tool has none). */
-export const followsJob = (tool: string): boolean => /(^|__)(generate|wait)_(images|video|audio)$/.test(tool);
+export const followsJob = (tool: string): boolean =>
+  /(^|__)((generate|wait)_(images|video|audio)|run_provider_media)$/.test(tool);
 
-const CLIP = /\.(mp4|webm|mov)$/i;
-const AUDIO = /\.(mp3|wav|m4a|ogg|flac|aac)$/i;
-/** Whether a file of a card is music, speech or a sound (generate_audio). */
-export const isAudio = (path: string): boolean => AUDIO.test(path);
-/** Whether a file of a card plays in place (a clip of generate_video, or audio) and is not a picture. */
-export const isClip = (path: string): boolean => CLIP.test(path) || AUDIO.test(path);
+export const isAudio = (path: string): boolean => deliveredViewOf(path) === 'audio';
+export const isClip = (path: string): boolean => isAudio(path) || deliveredViewOf(path) === 'video';
+export const isTranscript = (path: string): boolean => /\.txt$/i.test(path);
 
 export interface ICardView {
   /** One per picture: its file, or null while it is being drawn. */

@@ -7,6 +7,9 @@ import type { FileOp, OutputKind, TurnItem, TurnOutput } from '@/next/features/c
 import Icon from '@/next/ui/icon';
 import { t } from '@/next/i18n';
 import DeliveryCard from '@/next/features/chat/delivery-card';
+import MediaTranscript from '@/next/features/chat/media-transcript';
+import { isTranscript } from '@/next/features/chat/image-jobs';
+import { deliveredViewOf } from '@/next/features/pane/delivered-kind';
 import { PictureCards } from '@/next/features/chat/pictures';
 import { LINK, LINK_ICON, linkOf, viewOf, type ILinkOutput } from '@/next/features/chat/link-output';
 import { usePortUp } from '@/next/features/chat/port-up';
@@ -391,7 +394,51 @@ const OutputCards = ({
   const pictures = view ? deliveries.filter(isPictureFile) : [];
   const lines = deliveries.filter((output) => !pictures.includes(output));
   // What the turn drew and what it handed over, each once: a drawn picture it also delivered is one card.
-  const shown = view ? [...new Set([...drawn, ...pictures.map((output) => output.ref)])] : [];
+  const filesByPath = new Map(deliveries.map((output) => [output.ref, output]));
+  const playable = (path: string) => {
+    const file = filesByPath.get(path);
+    const mime = file?.mime?.split('/')[0];
+    const kind = mime === 'audio' || mime === 'video' ? mime : deliveredViewOf(file?.name ?? path);
+    return kind === 'audio' || kind === 'video' ? kind : null;
+  };
+  const rendered = view ? [...new Set([...drawn, ...deliveries.map((output) => output.ref)])] : [];
+  const players = rendered.map((path) => {
+    const kind = playable(path);
+    if (!view) return null;
+    if (drawn.includes(path) && isTranscript(path))
+      return <MediaTranscript key={path} src={view(path, filesByPath.get(path))} />;
+    if (!kind) return null;
+    const file = filesByPath.get(path);
+    const src = view(path, file);
+    if (!src) return null;
+    const label = file?.title || path.split('/').at(-1);
+    return kind === 'video' ? (
+      <video
+        key={path}
+        className="hx-result-video"
+        src={src}
+        controls
+        playsInline
+        preload="metadata"
+        aria-label={label}
+      />
+    ) : (
+      <audio
+        key={path}
+        className="hx-result-audio"
+        src={src}
+        controls
+        preload="metadata"
+        aria-label={label}
+      />
+    );
+  });
+  const shown = [
+    ...new Set([
+      ...drawn.filter((path) => !playable(path) && !isTranscript(path)),
+      ...pictures.map((o) => o.ref),
+    ]),
+  ];
   const big = context.shown.made && context.shown.bigShots;
   const grid = shown.length > 0 && view && (
     <PictureCards
@@ -407,7 +454,7 @@ const OutputCards = ({
       title={t('next.turnMade.shots', { n: shown.length })}
     />
   );
-  const pictureCards = grid;
+
   const deliveryCards = lines.map((output, index) => (
     <DeliveryCard
       key={output.ref}
@@ -423,7 +470,8 @@ const OutputCards = ({
     const plain = plainAmong(outputs, context);
     return (
       <div className="hx-outputs">
-        {pictureCards}
+        {grid}
+        {players}
         <Made
           context={context}
           links={links}
@@ -438,7 +486,8 @@ const OutputCards = ({
   }
   return (
     <div className="hx-files">
-      {pictureCards}
+      {grid}
+      {players}
       {deliveryCards}
       {links.map(({ output, link }, index) => (
         <LinkOutputCard key={`${output.kind}:${output.ref}`} output={output} link={link} index={index} />

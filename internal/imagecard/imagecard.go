@@ -18,7 +18,8 @@ const (
 // twin (generate_video, wait_video): a clip is a card of the same kind, its file a video.
 func IsGenerate(tool string) bool {
 	return tool == "generate_images" || strings.HasSuffix(tool, "__generate_images") || tool == "generate_video" || strings.HasSuffix(tool, "__generate_video") ||
-		tool == "generate_audio" || strings.HasSuffix(tool, "__generate_audio")
+		tool == "generate_audio" || strings.HasSuffix(tool, "__generate_audio") ||
+		tool == "run_provider_media" || strings.HasSuffix(tool, "__run_provider_media")
 }
 func IsWait(tool string) bool {
 	return tool == "wait_images" || strings.HasSuffix(tool, "__wait_images") || tool == "wait_video" || strings.HasSuffix(tool, "__wait_video")
@@ -50,6 +51,8 @@ func ParseReport(text string) (r Report, ok bool) {
 	for _, line := range lines[1:] {
 		line = strings.TrimSpace(line)
 		switch {
+		case line == "Transcript:":
+			return r, r.JobID != ""
 		case strings.HasPrefix(line, "Still drawing"):
 			r.State = Drawing
 		case strings.HasPrefix(line, "Failed:"):

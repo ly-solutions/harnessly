@@ -31,3 +31,13 @@ func TestTheVideoToolsAreCardsOfTheSameKind(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 }
+
+func TestProviderMediaTranscriptIsNotAFileList(t *testing.T) {
+	if !IsGenerate("mcp__harnessly__run_provider_media") {
+		t.Fatal("not a media tool")
+	}
+	report, ok := ParseReport("job_id: 1\nDone: 1 recording\n1. /media/voice.wav\n2. /media/transcript.txt\nTranscript:\n1. /do-not-read.wav\nFailed: spoken words")
+	if !ok || len(report.Paths) != 2 || report.State != Done {
+		t.Fatalf("%+v", report)
+	}
+}

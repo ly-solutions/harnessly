@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/ly-solutions/harnessly/internal/voice/pcm"
 )
 
 // Error is a recognition that did not happen. Unavailable: this machine cannot recognize at all (no ffmpeg, no
@@ -119,22 +121,7 @@ func splitPCM(pcm []byte, max int) [][]byte {
 }
 
 // wavOf wraps PCM16LE mono 16 kHz in a WAV header, the container the decoder reads it from.
-func wavOf(pcm []byte) []byte {
-	b := make([]byte, 44, 44+len(pcm))
-	copy(b[0:], "RIFF")
-	binary.LittleEndian.PutUint32(b[4:], uint32(36+len(pcm)))
-	copy(b[8:], "WAVEfmt ")
-	binary.LittleEndian.PutUint32(b[16:], 16)
-	binary.LittleEndian.PutUint16(b[20:], 1)
-	binary.LittleEndian.PutUint16(b[22:], 1)
-	binary.LittleEndian.PutUint32(b[24:], sampleRate)
-	binary.LittleEndian.PutUint32(b[28:], sampleRate*2)
-	binary.LittleEndian.PutUint16(b[32:], 2)
-	binary.LittleEndian.PutUint16(b[34:], 16)
-	copy(b[36:], "data")
-	binary.LittleEndian.PutUint32(b[40:], uint32(len(pcm)))
-	return append(b, pcm...)
-}
+func wavOf(samples []byte) []byte { return pcm.WAV(samples, sampleRate) }
 
 // transcribeChunk is how much of a recording is handed to the decoder at once.
 const transcribeChunk = 32 << 10

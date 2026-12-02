@@ -100,3 +100,17 @@
     transition-duration: 1ms;
   }
 }
+
+.hx-result-video,
+.hx-result-audio {
+  display: block;
+  max-width: 100%;
+}
+.hx-result-video {
+  max-height: 65vh;
+}
+
+.hx-media-transcript p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

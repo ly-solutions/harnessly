@@ -3,6 +3,7 @@
 // there are several. A press opens the picture in the viewer; the brief is the caption (one line, all of it on a
 // press). A picture that failed leaves a quiet line. Bytes come from the machine's file viewer (features/pane/delivered).
 import { createContext, memo, useContext, useEffect, useState } from 'react';
+import MediaTranscript from '@/next/features/chat/media-transcript';
 import { previewUrl } from '@/next/features/pane/delivered';
 import {
   JOB_POLL_MS,
@@ -11,6 +12,7 @@ import {
   followsJob,
   isAudio,
   isClip,
+  isTranscript,
   jobOf,
   listJobs,
   shapeOf,
@@ -189,7 +191,9 @@ const Card = ({ host, entry }: { host: IImageHost; entry: ImageEntry }) => {
   const [viewing, setViewing] = useState<number | null>(null);
   const [wide, setWide] = useState(false);
   // The viewer steps through the pictures; a clip plays in its tile.
-  const files = view.tiles.filter((path): path is string => path !== null && !isClip(path));
+  const files = view.tiles.filter(
+    (path): path is string => path !== null && !isClip(path) && !isTranscript(path),
+  );
   const shape = shapeOf(images.shape);
   const cols = columnsOf(view.tiles.length);
   const current = viewing === null ? undefined : files[viewing];
@@ -208,21 +212,25 @@ const Card = ({ host, entry }: { host: IImageHost; entry: ImageEntry }) => {
     <div className="hx-imgs" data-cols={cols} data-count={view.tiles.length} data-shape={shape ?? undefined}>
       {view.tiles.length > 0 && (
         <div className="hx-imgs__grid">
-          {view.tiles.map((path, i) => (
-            <Tile
-              key={i}
-              src={path === null ? null : srcOfPath(host, path)}
-              name={path === null ? '' : nameOf(path)}
-              shape={shape}
-              tone={i}
-              clip={path !== null && isClip(path)}
-              audio={path !== null && isAudio(path)}
-              onOpen={() => {
-                // A clip plays where it is; the viewer is for pictures.
-                if (path !== null && !isClip(path)) setViewing(files.indexOf(path));
-              }}
-            />
-          ))}
+          {view.tiles.map((path, i) =>
+            path !== null && isTranscript(path) ? (
+              <MediaTranscript key={path} src={srcOfPath(host, path)} />
+            ) : (
+              <Tile
+                key={i}
+                src={path === null ? null : srcOfPath(host, path)}
+                name={path === null ? '' : nameOf(path)}
+                shape={shape}
+                tone={i}
+                clip={path !== null && isClip(path)}
+                audio={path !== null && isAudio(path)}
+                onOpen={() => {
+                  // A clip plays where it is; the viewer is for pictures.
+                  if (path !== null && !isClip(path) && !isTranscript(path)) setViewing(files.indexOf(path));
+                }}
+              />
+            ),
+          )}
         </div>
       )}
       {view.failed !== null && (

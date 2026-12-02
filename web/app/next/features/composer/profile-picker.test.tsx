@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { act, cleanup, render } from '@testing-library/react';
+import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { firstChoice, pickerAgentOf, pickerAgents, withModel } from '@/next/features/composer/agents';
-import ModelPicker from '@/next/features/composer/model-picker';
+import ModelPicker, { type IModelPickerProps } from '@/next/features/composer/model-picker';
 import { choiceKey } from '@/next/features/composer/multi-model';
 import { startChoice } from '@/next/features/composer/start-choice';
 import type { MachineAgent } from '@/next/protocol/v2';
@@ -110,12 +110,13 @@ describe('profile groups', () => {
 });
 
 describe('the picker with profile groups', () => {
-  const open = (onChange = vi.fn()) => {
+  const open = (onChange = vi.fn(), media: Partial<IModelPickerProps> = {}) => {
     const agents = pickerAgents([claude, codex]);
     const view = render(
       <ModelPicker
         value={{ provider: 'claude', model: 'opus', effort: null, ultracode: false }}
         agents={agents}
+        {...media}
         locked={false}
         onChange={onChange}
       />,
@@ -135,6 +136,37 @@ describe('the picker with profile groups', () => {
     act(() => kimi.click());
     const rows = view.container.querySelectorAll<HTMLElement>('.hx-options[data-active="true"] .hx-option');
     expect([...rows].map((r) => r.textContent)).toEqual(['K3.1 Pro']);
+  });
+
+  it('uses the media tool for the selected connection and keeps the text agent running', async () => {
+    const row = {
+      profileId: 'kimi',
+      chatModel: 'kimi-k3.1-pro',
+      provider: 'studio',
+      model: 'speech-model',
+      operation: 'speech',
+    };
+    const other = { ...row, profileId: 'other-profile', provider: 'other', model: 'wrong-model' };
+    const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ models: [other, row] }) });
+    vi.stubGlobal('fetch', fetch);
+    try {
+      const onMediaPick = vi.fn();
+      const { view, onChange } = open(vi.fn(), { mediaMachine: 'machine-a', onMediaPick });
+      act(() => view.container.querySelector<HTMLButtonElement>('.hx-picker__center')?.click());
+      act(() => view.container.querySelectorAll<HTMLButtonElement>('.hx-seg__item')[2].click());
+      const rows = () => [
+        ...view.container.querySelectorAll<HTMLButtonElement>('.hx-options[data-active="true"] .hx-option'),
+      ];
+      await waitFor(() =>
+        expect(rows().map((button) => button.textContent)).toEqual([expect.stringContaining('speech-model')]),
+      );
+      expect(fetch.mock.calls[0][0]).toContain('/media?catalog=1&machine=machine-a');
+      act(() => rows()[0].click());
+      expect(onMediaPick).toHaveBeenCalledWith(row);
+      expect(onChange).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('chooses a model of a group with its profile', () => {

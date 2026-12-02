@@ -543,6 +543,7 @@ const HomeComposer = ({
                     agents,
                     locked: false,
                     onChange: onPickOne,
+                    mediaMachine: machine,
                     multi,
                     machine: machines,
                     extra: gptExtra,

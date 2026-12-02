@@ -347,6 +347,7 @@ const NewDesignField = ({ machine, draftKey, creating, start, extra, onFirst }: 
             agents: start.agents,
             locked: false,
             onChange: start.onPick,
+            mediaMachine: machine,
           }
         }
         quotes={extra.quotes}

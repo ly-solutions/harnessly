@@ -33,11 +33,13 @@ import {
   type IModelChoice,
   type IPickerAgent,
 } from '@/next/features/composer/agents';
+import { useProviderMedia, type ProviderMedia } from '@/next/features/composer/provider-media';
 import { choiceKey } from '@/next/features/composer/multi-model';
 import {
   EFFORTS,
   PERMISSION_MODES,
   type AgentModel,
+  type MachineId,
   type Effort,
   type PermissionMode,
 } from '@/next/protocol/v2';
@@ -109,6 +111,8 @@ export interface IModelPickerProps {
    *  session shows its own mode and not the machine's default changed since (GitHub #124). */
   runsIn?: PermissionMode | null;
   onChange: (choice: IModelChoice) => void;
+  mediaMachine?: MachineId | null;
+  onMediaPick?: (media: ProviderMedia) => void;
   /**
    * Several models for one prompt (a beta function, a new chat only): `chosen` is every model of the set, the pill's own
    * first; Shift, Ctrl or ⌘ with a click, or the box before a model, adds it to the set or takes it out; a plain click
@@ -189,6 +193,8 @@ const ModelPicker = ({
   permissionAsked = null,
   runsIn = null,
   onChange,
+  mediaMachine,
+  onMediaPick,
   multi,
   handoff = null,
   machine = null,
@@ -196,6 +202,7 @@ const ModelPicker = ({
   limits = null,
 }: IModelPickerProps) => {
   const [open, setOpen] = useState(false);
+  const media = useProviderMedia(mediaMachine);
   useCoverField(open);
   const [view, setView] = useState<TView>(VIEW.effort);
   const [browse, setBrowse] = useState(choiceAgentKey(value));
@@ -712,6 +719,10 @@ const ModelPicker = ({
                   {listed.map((a, index) => {
                     const active = index === browseIndex;
                     const across = crosses(a);
+                    const operations =
+                      onMediaPick && a.profile
+                        ? (media ?? []).filter((row) => row.profileId === a.profile)
+                        : [];
                     return (
                       <div key={agentKey(a)} className="hx-options" data-active={active} role="listbox">
                         {!a.available && <div className="hx-options__note">{unavailableNote(a)}</div>}
@@ -723,53 +734,79 @@ const ModelPicker = ({
                           </div>
                         )}
                         {a.available &&
-                          a.models.map((m) => (
-                            <div key={m.id} className="hx-option-row" data-multi={multi ? '' : undefined}>
-                              {multi && !across && (
+                          a.models
+                            .filter((m) => !operations.some((row) => row.chatModel === m.id))
+                            .map((m) => (
+                              <div key={m.id} className="hx-option-row" data-multi={multi ? '' : undefined}>
+                                {multi && !across && (
+                                  <button
+                                    type="button"
+                                    role="checkbox"
+                                    className="hx-option__box"
+                                    tabIndex={active ? 0 : -1}
+                                    disabled={frozen || (!!a.profile && !!mediaMachine && media === null)}
+                                    aria-checked={isChosen(a, m)}
+                                    aria-label={t('next.picker.multiAdd', { model: m.label })}
+                                    onClick={() => pick(a, m, true)}
+                                  >
+                                    <Icon name="check" size="sm" />
+                                  </button>
+                                )}
                                 <button
                                   type="button"
-                                  role="checkbox"
-                                  className="hx-option__box"
+                                  role="option"
+                                  className="hx-option"
                                   tabIndex={active ? 0 : -1}
-                                  disabled={frozen}
-                                  aria-checked={isChosen(a, m)}
-                                  aria-label={t('next.picker.multiAdd', { model: m.label })}
-                                  onClick={() => pick(a, m, true)}
+                                  disabled={
+                                    (frozen && !across) || (!!a.profile && !!mediaMachine && media === null)
+                                  }
+                                  data-handoff={across || undefined}
+                                  aria-selected={isChosen(a, m)}
+                                  onClick={(event) =>
+                                    pick(a, m, event.shiftKey || event.ctrlKey || event.metaKey)
+                                  }
                                 >
-                                  <Icon name="check" size="sm" />
+                                  <span className="hx-option__text">
+                                    <span className="hx-option__name">{m.label}</span>
+                                    {across && (
+                                      <span className="hx-option__desc">
+                                        {t('next.handoff.pickOption', { agent: a.short })}
+                                      </span>
+                                    )}
+                                    {!across && modelHint(m.id, m.hint) && (
+                                      <span className="hx-option__desc">{modelHint(m.id, m.hint)}</span>
+                                    )}
+                                  </span>
+                                  {across ? (
+                                    <Icon name="arrow-left-right" size="sm" className="hx-option__go" />
+                                  ) : (
+                                    <Icon name="check" size="sm" className="hx-option__check" />
+                                  )}
                                 </button>
-                              )}
-                              <button
-                                type="button"
-                                role="option"
-                                className="hx-option"
-                                tabIndex={active ? 0 : -1}
-                                disabled={frozen && !across}
-                                data-handoff={across || undefined}
-                                aria-selected={isChosen(a, m)}
-                                onClick={(event) =>
-                                  pick(a, m, event.shiftKey || event.ctrlKey || event.metaKey)
-                                }
-                              >
-                                <span className="hx-option__text">
-                                  <span className="hx-option__name">{m.label}</span>
-                                  {across && (
-                                    <span className="hx-option__desc">
-                                      {t('next.handoff.pickOption', { agent: a.short })}
-                                    </span>
-                                  )}
-                                  {!across && modelHint(m.id, m.hint) && (
-                                    <span className="hx-option__desc">{modelHint(m.id, m.hint)}</span>
-                                  )}
-                                </span>
-                                {across ? (
-                                  <Icon name="arrow-left-right" size="sm" className="hx-option__go" />
-                                ) : (
-                                  <Icon name="check" size="sm" className="hx-option__check" />
-                                )}
-                              </button>
-                            </div>
-                          ))}
+                              </div>
+                            ))}
+                        {operations.map((row) => (
+                          <button
+                            key={row.model + ':' + row.operation}
+                            type="button"
+                            className="hx-option"
+                            role="option"
+                            aria-selected={false}
+                            tabIndex={active ? 0 : -1}
+                            disabled={!!busy || !!row.unavailable}
+                            onClick={() => {
+                              close();
+                              onMediaPick?.(row);
+                            }}
+                          >
+                            <span className="hx-option__text">
+                              <span className="hx-option__name">{row.model}</span>
+                              <span className="hx-option__desc">
+                                {t(`next.providerMedia.${row.unavailable || row.operation}`)}
+                              </span>
+                            </span>
+                          </button>
+                        ))}
                       </div>
                     );
                   })}
