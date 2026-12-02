@@ -1010,7 +1010,7 @@ button.hx-ds-line {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* A narrow panel: the parts' names close up so all five fit; narrower still, the strip scrolls and fades at its end. */
+/* Keep the tabs compact in a narrow panel. They wrap when their full labels need another row. */
 @container (max-width: 400px) {
   .hx-ds__body {
     padding-left: 10px;
@@ -1026,10 +1026,5 @@ button.hx-ds-line {
   }
   .hx-ds__sub small {
     display: none;
-  }
-}
-@container (max-width: 300px) {
-  .hx-ds__sub {
-    mask-image: linear-gradient(to right, #000 85%, transparent);
   }
 }
