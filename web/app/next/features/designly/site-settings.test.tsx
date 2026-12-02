@@ -153,10 +153,10 @@ it('keeps read-only preview changes local while an editor saves the same board s
 it('lets an editor set the opening device over a board with no custom controls', () => {
   const pageDevice = { value: 'fill', saving: false, onChange: vi.fn().mockResolvedValue(undefined) };
   const sidebar = { tab: 'versions' as const, open: vi.fn() };
-  render(
+  const { container } = render(
     <SiteView
       title="Board"
-      pages={[{ name: 'Page', path: 'page' }]}
+      pages={[{ name: 'Page', path: 'page', defaultDevice: 'fill' }]}
       tabs={[{ id: 'tab', hist: ['page'], hi: 0 }]}
       tab="tab"
       src="/page"
@@ -172,6 +172,23 @@ it('lets an editor set the opening device over a board with no custom controls',
       tweaksPort={{ onOffer: noop, onSend: noop, change: noop, reset: noop, pageDevice }}
     />,
   );
+  const frame = container.querySelector<HTMLIFrameElement>('.hx-site__iframe')!;
+  fireEvent.load(frame);
+  act(() => {
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        source: frame.contentWindow,
+        origin: location.origin,
+        data: { type: 'tk:frame', w: 390, h: 844 },
+      }),
+    );
+  });
+  const deviceMenu = screen.getByRole('button', { name: t('next.site.device') });
+  fireEvent.click(deviceMenu);
+  expect(
+    screen.getByRole('menuitemradio', { name: t('next.site.devices.fill') }).getAttribute('aria-checked'),
+  ).toBe('true');
+  fireEvent.click(deviceMenu);
   fireEvent.click(screen.getByRole('button', { name: t('next.site.tweaks.title') }));
   const dialog = screen.getByRole('dialog', { name: t('next.site.tweaks.title') });
   fireEvent.change(within(dialog).getByRole('combobox', { name: t('next.ds.settings.openDevice') }), {

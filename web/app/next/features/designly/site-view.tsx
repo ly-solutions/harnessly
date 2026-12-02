@@ -840,7 +840,8 @@ const SiteView = ({
   };
   // The page a link opened tells the frame it asks for: a phone's page is shown in a phone, a wide one leaves the phone.
   const followFrame = (w: number) => {
-    if (full) return;
+    // A legacy board can suggest a frame after navigation. An explicit opening device and manual changes take precedence.
+    if (full || viewportKey !== null) return;
     const view = frameView(w);
     const onPhone = device.group === DEVICE_GROUP.phones;
     if (view === FRAME_VIEW.any || (view === FRAME_VIEW.phone) === onPhone) return;
