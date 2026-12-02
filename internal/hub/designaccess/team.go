@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"path"
 	"strconv"
 	"strings"
 
@@ -173,7 +174,7 @@ func (s *Service) storeRoute(w http.ResponseWriter, r *http.Request, u store.Use
 				out.write(isolated(w, r), r)
 				return nil
 			}
-			return read(isolated(w, r), r, segs)
+			return read(isolatedComponent(w, r, keyed, segs), r, segs)
 		case "versions", "v", "restore":
 			return s.storeVersions(w, r, u, m, project, section, file, head, f, foreign, keyed, card)
 		}
@@ -245,14 +246,30 @@ func sandboxCORP(r *http.Request) string {
 	return "same-origin"
 }
 
-func isolated(w http.ResponseWriter, r *http.Request) http.ResponseWriter {
+func isolated(w http.ResponseWriter, r *http.Request) *isolatedWriter {
 	return &isolatedWriter{ResponseWriter: w, corp: sandboxCORP(r)}
+}
+
+// x-import reads the component bytes with fetch from the board's opaque origin. Only the signed
+// file route, after the current project grant has been checked, is eligible for this read.
+func isolatedComponent(w http.ResponseWriter, r *http.Request, keyed bool, segs []string) *isolatedWriter {
+	out := isolated(w, r)
+	if !keyed || r.URL.Query().Get("tkc") != "1" {
+		return out
+	}
+	switch strings.ToLower(path.Ext(segs[len(segs)-1])) {
+	case ".js", ".mjs", ".jsx", ".ts", ".tsx":
+		out.component = true
+		out.opaqueFetch = r.Header.Get("Origin") == "null" && r.Header.Get("Sec-Fetch-Mode") == "cors" && r.Header.Get("Sec-Fetch-Site") == "cross-site"
+	}
+	return out
 }
 
 type isolatedWriter struct {
 	http.ResponseWriter
-	done bool
-	corp string
+	done                   bool
+	corp                   string
+	component, opaqueFetch bool
 }
 
 func (i *isolatedWriter) WriteHeader(code int) {
@@ -263,6 +280,12 @@ func (i *isolatedWriter) WriteHeader(code int) {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Content-Security-Policy", "sandbox allow-scripts allow-popups allow-forms allow-modals; frame-ancestors 'self'")
 		h.Set("Cross-Origin-Resource-Policy", i.corp)
+		if i.component && (code == http.StatusOK || code == http.StatusNotModified) {
+			h.Add("Vary", "Origin, Sec-Fetch-Mode, Sec-Fetch-Site")
+			if i.opaqueFetch {
+				h.Set("Access-Control-Allow-Origin", "null")
+			}
+		}
 		// The board's own requests leave its opaque origin as cross-site ones: the origin in their Referer is how the hub
 		// tells them from another site's (proxy sandboxStoreFile).
 		h.Set("Referrer-Policy", "strict-origin")

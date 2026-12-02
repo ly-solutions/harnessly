@@ -101,7 +101,7 @@ func (s *Service) storeVersions(w http.ResponseWriter, r *http.Request, u store.
 				w.WriteHeader(http.StatusFound)
 				return nil
 			}
-			return s.view.Serve(isolated(w, r), r, m.SpaceID, project, at, segs, nil, true)
+			return s.view.Serve(isolatedComponent(w, r, keyed, segs), r, m.SpaceID, project, at, segs, nil, true)
 		}
 		return fail("not_found", "Маршрут не найден")
 	}
