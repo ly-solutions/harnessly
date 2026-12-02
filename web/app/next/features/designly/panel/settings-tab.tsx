@@ -16,26 +16,49 @@ import {
 } from '@/next/features/designly/tweaks';
 import Icon from '@/next/ui/icon';
 import { t } from '@/next/i18n';
+import '@/next/styles/design-side.css';
 
 interface IControlProps {
   tweak: ITweak;
   onChange: (value: TTweakValue) => void;
 }
 
-const Seg = ({ tweak, onChange }: IControlProps) => (
-  <div className="hx-ds-seg" role="group" aria-label={tweak.label}>
-    {tweak.options.map((o) => (
-      <button
-        key={String(o.value)}
-        type="button"
-        aria-pressed={o.value === tweak.value}
-        onClick={() => o.value !== tweak.value && onChange(o.value)}
-      >
-        {o.text}
-      </button>
-    ))}
-  </div>
-);
+// Keep the segment at its natural width even while hidden. A change to either the row (sidebar
+// drag, layout) or the options (labels, fonts) can switch the control in either direction.
+const Seg = ({ tweak, onChange }: IControlProps) => {
+  const room = useRef<HTMLDivElement>(null);
+  const segments = useRef<HTMLDivElement>(null);
+  const [overflow, setOverflow] = useState(false);
+  useLayoutEffect(() => {
+    const box = room.current;
+    const strip = segments.current;
+    if (!box || !strip) return;
+    const measure = () =>
+      setOverflow(strip.getBoundingClientRect().width > box.getBoundingClientRect().width);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    observer.observe(strip);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div className="hx-ds-options" ref={room}>
+      <div className="hx-ds-seg" ref={segments} inert={overflow} role="group" aria-label={tweak.label}>
+        {tweak.options.map((o) => (
+          <button
+            key={String(o.value)}
+            type="button"
+            aria-pressed={o.value === tweak.value}
+            onClick={() => o.value !== tweak.value && onChange(o.value)}
+          >
+            {o.text}
+          </button>
+        ))}
+      </div>
+      {overflow && <Dropdown tweak={tweak} onChange={onChange} />}
+    </div>
+  );
+};
 
 const Dot = ({
   color,
@@ -89,7 +112,11 @@ export const Dropdown = ({ tweak, onChange }: IControlProps) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
       }}
       onKeyDown={(event) => {
-        if (event.key === 'Escape') setOpen(false);
+        if (event.key === 'Escape' && open) {
+          event.stopPropagation();
+          setOpen(false);
+          event.currentTarget.querySelector('button')?.focus();
+        }
       }}
     >
       <button
@@ -237,7 +264,7 @@ const SettingsTab = ({ controls, onChange, onReset }: ISettingsTabProps) => {
   const groups = tweakGroups(controls);
   const changed = controls.some(tweakChanged);
   return (
-    <div className="hx-ds__pane">
+    <div className="hx-ds__pane hx-ds__settings">
       {groups.map((group) => (
         <Fragment key={group.section}>
           {groups.length > 1 && group.section !== '' && <div className="hx-ds-group">{group.section}</div>}

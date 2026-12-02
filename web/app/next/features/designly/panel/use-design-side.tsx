@@ -1,7 +1,7 @@
 // Everything the design's side panel needs, put together once for the design's screen: the tab the toolbar
 // opens, the board's settings taken from the page and kept for everybody, the people's threads and their layer over
 // the page, the history for «Обзор» and «Версии». designly-site.tsx passes what it knows and puts the parts in place.
-import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { ConvId, MachineId } from '@/next/protocol/v2';
 import type { ITweak, TTweakValue } from '@/next/features/designly/page-bridge';
@@ -160,18 +160,17 @@ export const useDesignSide = (o: IDesignSideOptions) => {
   // The board's settings: the page's offer, the way to send it a change.
   const [controls, setControls] = useState<ITweak[] | null>(null);
   const send = useRef<((name: string, value: TTweakValue) => void) | null>(null);
-  const tweaksPort: ITweaksPort = useMemo(
-    () => ({
-      onOffer: setControls,
-      onSend: (fn) => {
-        send.current = fn;
-      },
-    }),
-    [],
-  );
-  const props = useSiteProps(o.machine, o.id, o.board, controls, (name, value) =>
+  const props = useSiteProps(o.machine, o.id, o.board, controls, o.mayEdit, (name, value) =>
     send.current?.(name, value),
   );
+
+  const tweaksPort: ITweaksPort = {
+    onOffer: setControls,
+    onSend: (fn) => {
+      send.current = fn;
+    },
+    ...props,
+  };
 
   const comments = useSiteComments(o.machine, o.id, o.chat);
   const commentMode: IDesignComments = {

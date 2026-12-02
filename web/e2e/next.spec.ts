@@ -1912,17 +1912,17 @@ test('10b. the page is shown with its live settings and its DevTools: the elemen
   await tweaksButton.click();
   const tweaks = page.locator('.hx-tweaks');
   await expect(tweaks).toBeVisible();
-  await expect(tweaks.locator('.hx-tweaks__group')).toHaveText(['Look', 'State']);
-  await expect(tweaks.locator('.hx-tweak__opt')).toHaveText(['dark', 'light']);
-  await tweaks.locator('.hx-tweak__opt', { hasText: 'light' }).click();
+  await expect(tweaks.locator('.hx-ds-group')).toHaveText(['Look', 'State']);
+  await expect(tweaks.getByRole('group').getByRole('button')).toHaveText(['dark', 'light']);
+  await tweaks.getByRole('group').getByRole('button', { name: 'light' }).click();
   await expect.poll(overrides).toMatchObject({ theme: 'light' });
-  await expect(tweaks.locator('.hx-tweak__opt[aria-pressed="true"]')).toHaveText('light');
-  await tweaks.locator('.hx-switch').click();
+  await expect(tweaks.getByRole('button', { pressed: true })).toHaveText('light');
+  await tweaks.getByRole('switch').click();
   await expect.poll(overrides).toMatchObject({ hot: false });
-  await expect(tweaks.locator('.hx-switch')).toHaveAttribute('aria-checked', 'false');
-  await tweaks.locator('.hx-tweak__slider').fill('5');
+  await expect(tweaks.getByRole('switch')).toHaveAttribute('aria-checked', 'false');
+  await tweaks.getByRole('slider').fill('5');
   await expect.poll(overrides).toMatchObject({ cards: 5 });
-  await expect(tweaks.locator('.hx-tweak__val')).toHaveText('5');
+  await expect(tweaks.getByRole('slider')).toHaveValue('5');
   // The head moves the panel, and it keeps the place.
   const head = await tweaks.locator('.hx-tweaks__head').boundingBox();
   if (!head) throw new Error('no head');
