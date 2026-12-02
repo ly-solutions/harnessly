@@ -102,7 +102,7 @@ type pageAnswer struct {
 
 func (c *cli) designPage(args []string) error {
 	if len(args) == 0 {
-		return usageErr("design page needs a subcommand: list, create, rename, remove, build, check")
+		return usageErr("design page needs a subcommand: list, create, device, rename, remove, build, check")
 	}
 	sub, rest := args[0], args[1:]
 	switch sub {
@@ -167,6 +167,15 @@ func (c *cli) designPage(args []string) error {
 			body["expand"] = true
 		}
 		return c.pageCommand(body, "Created page %s %q: %s\n")
+	case "device":
+		if len(rest) != 3 {
+			return usageErr("design page device <project> <page> <device-id|inherit>\nDevices: %s", design.PageDeviceIDs)
+		}
+		device := rest[2]
+		if device == "inherit" {
+			device = ""
+		}
+		return c.pageCommand(map[string]any{"action": "device", "project": rest[0], "page": rest[1], "device": device}, "Updated display device for page %s %q (%s)\n")
 	case "rename", "mv":
 		f, err := parseFlags(rest, map[string]string{"title": "title", "t": "title", "file": "file"})
 		if err != nil {

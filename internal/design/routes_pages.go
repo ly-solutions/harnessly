@@ -14,7 +14,7 @@ import (
 // CLIPages is the agents' page commands of a project with meta/: GET ?project= lists the pages; POST
 // {action:'create', project, title, file?, route?, variantOf?, w?, h?, expand?},
 // {action:'new', title, page?, session?} makes a project of the person's with its first page, {action:'rename', project, page,
-// title?, file?} and {action:'remove', project, page} change them. A page is named by its id, file or title.
+// title?, file?}, {action:'device', project, page, device} and {action:'remove', project, page} change them. A page is named by its id, file or title.
 func (a *API) CLIPages(r *http.Request) Answer {
 	raw, no := a.CLIGuard(r)
 	if no != nil {
@@ -148,6 +148,12 @@ func (a *API) CLIPages(r *http.Request) Answer {
 			}
 		}
 		return JSON(r, 200, map[string]any{"ok": true, "brief": a.L.BriefOnce(session, project)}, h)
+	case "device":
+		device, ok := strField(body, "device")
+		if !ok || page == "" {
+			return answer(Page{}, pageErr(400, locale.Pick("A page and device are required", "Укажите страницу и устройство")))
+		}
+		return answer(a.L.SetPageDevice(project, page, device))
 	case "rename":
 		return answer(a.L.RenamePage(project, page, optional("title"), optional("file")))
 	case "remove":

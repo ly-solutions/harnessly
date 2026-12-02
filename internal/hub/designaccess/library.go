@@ -35,8 +35,9 @@ type LibraryItem struct {
 
 // LibraryBoard is a board of a listed project.
 type LibraryBoard struct {
-	Title string `json:"title"`
-	Path  string `json:"path"`
+	DefaultDevice string `json:"defaultDevice,omitempty"`
+	Title         string `json:"title"`
+	Path          string `json:"path"`
 	// W and H are the board's own size when the project says it: the render worker draws its picture at it.
 	W int `json:"w,omitempty"`
 	H int `json:"h,omitempty"`

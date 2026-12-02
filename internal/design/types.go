@@ -23,11 +23,12 @@ const (
 // Board is a board of an artifact; Path is under project/, with the query the page needs. ID is the permanent id of
 // its page in a project with meta/; "" for a board no page names.
 type Board struct {
-	ID    string `json:"id,omitempty"`
-	Title string `json:"title"`
-	Path  string `json:"path"`
-	W     *int   `json:"w"`
-	H     *int   `json:"h"`
+	DefaultDevice string `json:"defaultDevice,omitempty"`
+	ID            string `json:"id,omitempty"`
+	Title         string `json:"title"`
+	Path          string `json:"path"`
+	W             *int   `json:"w"`
+	H             *int   `json:"h"`
 }
 
 // Agent is an agent conversation whose transcript touched the artifact's files.

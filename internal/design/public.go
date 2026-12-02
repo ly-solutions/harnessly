@@ -345,11 +345,12 @@ func (a *API) GuestToken(r *http.Request) Answer {
 }
 
 type publicBoard struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
-	Path  string `json:"path"`
-	W     *int   `json:"w"`
-	H     *int   `json:"h"`
+	DefaultDevice string `json:"defaultDevice,omitempty"`
+	ID            string `json:"id"`
+	Title         string `json:"title"`
+	Path          string `json:"path"`
+	W             *int   `json:"w"`
+	H             *int   `json:"h"`
 }
 
 type publicIndex struct {
@@ -482,7 +483,7 @@ func (a *API) servePublic(w http.ResponseWriter, r *http.Request, project string
 			if id == "" {
 				id = BoardKeyOf(b)
 			}
-			idx.Boards = append(idx.Boards, publicBoard{ID: id, Title: b.Title, Path: b.Path, W: b.W, H: b.H})
+			idx.Boards = append(idx.Boards, publicBoard{DefaultDevice: b.DefaultDevice, ID: id, Title: b.Title, Path: b.Path, W: b.W, H: b.H})
 		}
 		body, err := json.Marshal(idx)
 		if err != nil {

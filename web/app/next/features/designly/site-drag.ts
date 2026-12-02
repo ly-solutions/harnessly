@@ -482,7 +482,7 @@ export const dragTweaks = (
 ) => {
   const section = sectionOf(event.currentTarget);
   const panel = event.currentTarget.closest<HTMLElement>('.hx-tweaks');
-  const browser = event.currentTarget.closest<HTMLElement>('.hx-browser');
+  const browser = event.currentTarget.closest<HTMLElement>('.hx-browser__page');
   if (!section || !panel || !browser || event.button !== 0) return;
   if ((event.target as Element).closest('button')) return;
   event.preventDefault();

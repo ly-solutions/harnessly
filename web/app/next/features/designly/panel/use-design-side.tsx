@@ -1,7 +1,7 @@
 // Everything the design's side panel needs, put together once for the design's screen: the tab the toolbar
 // opens, the board's settings taken from the page and kept for everybody, the people's threads and their layer over
 // the page, the history for «Обзор» and «Версии». designly-site.tsx passes what it knows and puts the parts in place.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { ConvId, MachineId } from '@/next/protocol/v2';
 import type { ITweak, TTweakValue } from '@/next/features/designly/page-bridge';
@@ -19,7 +19,9 @@ import { roleLabel } from '@/next/features/designly/access/labels';
 import { useGuestLinks } from '@/next/features/designly/access/use-guest-links';
 import { useHistory } from '@/next/features/designly/versions/versions-panel';
 import type { IVersionsVia } from '@/next/features/designly/versions/versions-api';
-import { goTo, ROUTE, routePath } from '@/next/routes/routes';
+import { appBasePath } from '@/platform/config';
+import { OpenTabContext } from '@/next/stores/tabs';
+import { goTo, ROUTE, routePath, type TRoute } from '@/next/routes/routes';
 import { useMe } from '@/next/stores/me';
 import { t } from '@/next/i18n';
 import LayoutBody from '@/next/features/designly/panel/design-side';
@@ -124,6 +126,7 @@ const linksOf = (address: string | null, guests: readonly IGuestLink[]): IOvervi
 export const useDesignSide = (o: IDesignSideOptions) => {
   // «Макет» is a tab of the chat's tools panel: the design offers it while it is open beside the chat.
   const conv = o.chat;
+  const openTab = useContext(OpenTabContext);
   useEffect(() => (conv ? offerLayout(conv) : undefined), [conv]);
   const entry = useLayoutEntry(conv);
   const paneOpen = o.toolPane ? o.toolPane.open : entry !== null && entry.shows !== 'shut';
@@ -157,16 +160,7 @@ export const useDesignSide = (o: IDesignSideOptions) => {
   // The board's settings: the page's offer, the way to send it a change.
   const [controls, setControls] = useState<ITweak[] | null>(null);
   const send = useRef<((name: string, value: TTweakValue) => void) | null>(null);
-  const tweaksPort: ITweaksPort = useMemo(
-    () => ({
-      onOffer: setControls,
-      onSend: (fn) => {
-        send.current = fn;
-      },
-    }),
-    [],
-  );
-  const props = useSiteProps(o.machine, o.id, o.board, controls, (name, value) =>
+  const props = useSiteProps(o.machine, o.id, o.board, controls, o.mayEdit, (name, value) =>
     send.current?.(name, value),
   );
 
@@ -208,6 +202,10 @@ export const useDesignSide = (o: IDesignSideOptions) => {
           o.onPagesChanged?.();
           if (file) o.onPage(file);
         },
+        setDevice: async (page, device) => {
+          await changeSitePages(o.machine, o.id, { action: 'device', page, device });
+          o.onPagesChanged?.();
+        },
         rename: async (page, title) => {
           await changeSitePages(o.machine, o.id, { action: 'rename', page, title });
           o.onPagesChanged?.();
@@ -231,6 +229,17 @@ export const useDesignSide = (o: IDesignSideOptions) => {
       }
     : undefined;
 
+  const tweaksPort: ITweaksPort = {
+    onOffer: setControls,
+    onSend: (fn) => {
+      send.current = fn;
+    },
+    ...props,
+  };
+
+  const kitRoute: TRoute | null = o.kit
+    ? { kind: ROUTE.kit, id: o.kit.kit, theme: o.kit.theme, version: o.kit.version }
+    : null;
   const render = (at: TLayoutPart): ReactNode => {
     switch (at) {
       case 'info':
@@ -243,15 +252,11 @@ export const useDesignSide = (o: IDesignSideOptions) => {
             owner={owner}
             nameOf={nameOf}
             kit={
-              o.kit
+              o.kit && kitRoute
                 ? {
                     name: o.kit.version ? `${o.kit.kitTitle} ${o.kit.version}` : o.kit.kitTitle,
-                    href: routePath({
-                      kind: ROUTE.kit,
-                      id: o.kit.kit,
-                      theme: o.kit.theme,
-                      ...(o.kit.version ? { version: o.kit.version } : {}),
-                    }),
+                    href: appBasePath() + routePath(kitRoute),
+                    onOpen: openTab ? () => openTab(kitRoute) : undefined,
                   }
                 : null
             }

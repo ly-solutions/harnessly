@@ -283,6 +283,7 @@ func (l *Library) CreatePage(id string, s PageSpec) (Page, error) {
 		p.Expand = &fill
 	}
 	if base != nil {
+		p.DefaultDevice = base.DefaultDevice
 		p.VariantOf = &base.ID
 		if p.W == nil && p.H == nil {
 			p.W, p.H = base.W, base.H

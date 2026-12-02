@@ -109,17 +109,18 @@ type ProjectMeta struct {
 
 // Page is meta/pages/<id>.json: File is the board under project/ (a *.dc.html, or a page with its query).
 type Page struct {
-	ID        string   `json:"id"`
-	Title     string   `json:"title"`
-	File      string   `json:"file"`
-	Route     *string  `json:"route,omitempty"`
-	Widths    []int    `json:"widths,omitempty"`
-	VariantOf *string  `json:"variantOf,omitempty"`
-	W         *int     `json:"w"`
-	H         *int     `json:"h"`
-	Expand    *string  `json:"expand,omitempty"`
-	Order     *float64 `json:"order,omitempty"`
-	raw       *jsvalue.Object
+	ID            string   `json:"id"`
+	Title         string   `json:"title"`
+	File          string   `json:"file"`
+	Route         *string  `json:"route,omitempty"`
+	DefaultDevice string   `json:"defaultDevice,omitempty"`
+	Widths        []int    `json:"widths,omitempty"`
+	VariantOf     *string  `json:"variantOf,omitempty"`
+	W             *int     `json:"w"`
+	H             *int     `json:"h"`
+	Expand        *string  `json:"expand,omitempty"`
+	Order         *float64 `json:"order,omitempty"`
+	raw           *jsvalue.Object
 }
 
 // ProjectModel is a project's meta/ as read: the pages in their order.
@@ -225,6 +226,7 @@ func parsePage(o *jsvalue.Object, name string) (Page, bool) {
 	if r, ok := CleanText(get(o, "route"), 300); ok && strings.HasPrefix(r, "/") {
 		p.Route = &r
 	}
+	p.DefaultDevice = pageDeviceOf(o)
 	p.Widths = intList(get(o, "widths"))
 	if v, _ := get(o, "variantOf").(string); IsPageID(v) && v != id {
 		p.VariantOf = &v
@@ -305,6 +307,9 @@ func (p Page) document() []byte {
 	if p.Route != nil {
 		o.Set("route", *p.Route)
 	}
+	if p.DefaultDevice != "" {
+		o.Set("defaultDevice", p.DefaultDevice)
+	}
 	if len(p.Widths) > 0 {
 		ws := make([]any, 0, len(p.Widths))
 		for _, w := range p.Widths {
@@ -334,7 +339,7 @@ func (p Page) document() []byte {
 	return append(jsvalue.Stringify(o, "  "), '\n')
 }
 
-var pageKeys = map[string]bool{"id": true, "title": true, "file": true, "route": true, "widths": true, "variantOf": true, "w": true, "h": true, "expand": true, "order": true}
+var pageKeys = map[string]bool{"defaultDevice": true, "id": true, "title": true, "file": true, "route": true, "widths": true, "variantOf": true, "w": true, "h": true, "expand": true, "order": true}
 
 func (m ProjectMeta) document() []byte {
 	o := jsvalue.NewObject("v", 1.0, "title", m.Title)
@@ -428,7 +433,7 @@ func (l *Library) writeProjectMeta(id string, m ProjectMeta) (bool, error) {
 
 // boardOfPage is the page as the listing shows it.
 func boardOfPage(p Page) Board {
-	return Board{ID: p.ID, Title: p.Title, Path: p.File, W: p.W, H: p.H}
+	return Board{DefaultDevice: p.DefaultDevice, ID: p.ID, Title: p.Title, Path: p.File, W: p.W, H: p.H}
 }
 
 // modelBoards are the pages whose file is there, then every other board file at the root of project/ that no page

@@ -126,10 +126,13 @@ func TestPublicTokenChecks(t *testing.T) {
 
 func TestPublicIndexListsBoards(t *testing.T) {
 	a, _ := publicAPI(t, "")
+	if _, err := a.L.SetPageDevice("p1", "Main.dc.html", "ipad"); err != nil {
+		t.Fatal(err)
+	}
 	w := publicGet(a, "GET", "p1", publicToken(t, "pair-secret", "acme", "p1", nil))
 	var got struct {
 		Title  string
-		Boards []struct{ ID, Title, Path string }
+		Boards []struct{ ID, Title, Path, DefaultDevice string }
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
@@ -140,6 +143,15 @@ func TestPublicIndexListsBoards(t *testing.T) {
 	}
 	if got.Boards[0].Path != want.Boards[0].Path || got.Boards[0].ID == "" {
 		t.Fatalf("first board %+v", got.Boards[0])
+	}
+	device := ""
+	for _, b := range got.Boards {
+		if b.Path == "Main.dc.html" {
+			device = b.DefaultDevice
+		}
+	}
+	if device != "ipad" {
+		t.Fatal("guest lost page device", got.Boards)
 	}
 	if !strings.HasPrefix(w.Header().Get("Content-Type"), "application/json") {
 		t.Fatal(w.Header())

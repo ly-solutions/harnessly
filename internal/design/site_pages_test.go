@@ -37,6 +37,9 @@ func TestSitePages(t *testing.T) {
 	if st, _ := sitePagesPost(a, `{"artifact":"p1","action":"create","title":"Новая"}`); st != 403 {
 		t.Errorf("a viewer made a page: %d", st)
 	}
+	if st, _ := sitePagesPost(a, `{"artifact":"p1","action":"device","page":"Plan","device":"ipad"}`); st != 403 {
+		t.Fatalf("viewer setting shared device: %d", st)
+	}
 	set("edit")
 	st, raw := sitePagesPost(a, `{"artifact":"p1","action":"create","title":"Новая"}`)
 	if st != 200 || !strings.Contains(raw, `"title":"Новая"`) {
@@ -44,6 +47,13 @@ func TestSitePages(t *testing.T) {
 	}
 	var made struct{ Page Page }
 	_ = json.Unmarshal([]byte(raw), &made)
+	if st, raw := sitePagesPost(a, `{"artifact":"p1","action":"device","page":"`+made.Page.File+`","device":"ip15"}`); st != 200 || !strings.Contains(raw, `"defaultDevice":"ip15"`) {
+		t.Fatalf("setting page device: %d %s", st, raw)
+	}
+	if st, _ := sitePagesPost(a, `{"artifact":"p1","action":"device","page":"`+made.Page.File+`"}`); st != 400 {
+		t.Fatalf("missing device cleared the default: %d", st)
+	}
+
 	st, raw = sitePagesPost(a, `{"artifact":"p1","action":"duplicate","page":"`+made.Page.File+`"}`)
 	if st != 200 || !strings.Contains(raw, `"variantOf":"`+made.Page.ID+`"`) || !strings.Contains(raw, "Новая (") {
 		t.Fatalf("duplicate: %d %s", st, raw)

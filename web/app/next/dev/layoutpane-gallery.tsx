@@ -235,6 +235,7 @@ const LayoutPaneGallery = () => {
               ? undefined
               : {
                   create: async () => undefined,
+                  setDevice: async () => undefined,
                   duplicate: async () => undefined,
                   rename: async () => undefined,
                   remove: async () => undefined,

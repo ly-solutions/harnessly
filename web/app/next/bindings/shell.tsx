@@ -113,7 +113,7 @@ import HomeTools, { type IHomeTool } from '@/next/features/shell/home-tools';
 import { PeopleBlock } from '@/next/bindings/asks';
 import { useShellTabs, wantsNewTab } from '@/next/bindings/tabs';
 import { useShellKeys } from '@/next/bindings/shell-keys';
-import { keepScreensOnPhone, TabScopeContext, useTabs, useTopTabs } from '@/next/stores/tabs';
+import { keepScreensOnPhone, OpenTabContext, TabScopeContext, useTabs, useTopTabs } from '@/next/stores/tabs';
 import { deviceKeptScreensMax, keptScreens } from '@/next/features/shell/kept-screens';
 import {
   CHAT_RECORD_WAIT_MS,
@@ -207,6 +207,7 @@ import {
   useNewChatProject,
 } from '@/next/stores/new-chat';
 import { UI_REQUEST, useUiRequest } from '@/next/stores/ui-requests';
+import PdfProgressView from '@/next/features/designly/deck/pdf-progress-view';
 import { ToastHost, toast } from '@/next/ui/toast';
 import { useDeadline } from '@/next/ui/use-deadline';
 import { FLY_FIELD, flyComposer } from '@/next/ui/fly-composer';
@@ -1715,6 +1716,7 @@ const Shell = ({ owner }: IShellProps) => {
         onOpen={openChat}
       />
       <SecretAskHost machine={boot.k === 'ready' ? model.active : null} />
+      <PdfProgressView />
       <ToastHost />
       <RolloutBanner />
       <UpdateBanner available={update.available} onReload={update.reload} onDismiss={update.dismiss} />
@@ -1784,7 +1786,7 @@ const Shell = ({ owner }: IShellProps) => {
     reveal: machineReveal,
   };
 
-  return (
+  const frame = (
     <RailFrame
       drawerOpen={drawerOpen}
       onDrawerChange={setDrawerOpen}
@@ -2046,6 +2048,7 @@ const Shell = ({ owner }: IShellProps) => {
       <RailFollowsPane />
     </RailFrame>
   );
+  return <OpenTabContext value={tabs.enabled ? openInNewTab : null}>{frame}</OpenTabContext>;
 };
 
 export default Shell;

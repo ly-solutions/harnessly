@@ -633,11 +633,12 @@ func (g guestReq) scope() hubproto.DesignPublicTokenRequest {
 }
 
 type indexBoard struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
-	Path  string `json:"path"`
-	W     *int   `json:"w"`
-	H     *int   `json:"h"`
+	DefaultDevice string `json:"defaultDevice,omitempty"`
+	ID            string `json:"id"`
+	Title         string `json:"title"`
+	Path          string `json:"path"`
+	W             *int   `json:"w"`
+	H             *int   `json:"h"`
 }
 
 // guestIndex is what the guest page reads of the project: the link's terms and the boards it opens.

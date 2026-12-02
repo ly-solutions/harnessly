@@ -68,7 +68,11 @@ func boardsValue(boards []Board) []any {
 		if b.H != nil {
 			h = float64(*b.H)
 		}
-		out = append(out, jsvalue.NewObject("title", b.Title, "path", b.Path, "w", w, "h", h))
+		row := jsvalue.NewObject("title", b.Title, "path", b.Path, "w", w, "h", h)
+		if b.DefaultDevice != "" {
+			row.Set("defaultDevice", b.DefaultDevice)
+		}
+		out = append(out, row)
 	}
 	return out
 }
@@ -223,7 +227,7 @@ func (l *Library) EditBoards(id string, e BoardEdit) ([]Board, error) {
 		if err := copyExclusive(src, filepath.Join(l.ProjectDir(id), name)); err != nil {
 			return nil, err
 		}
-		dup := Board{Title: board.Title + locale.Pick(" copy", " копия"), Path: name, W: board.W, H: board.H}
+		dup := Board{DefaultDevice: board.DefaultDevice, Title: board.Title + locale.Pick(" copy", " копия"), Path: name, W: board.W, H: board.H}
 		boards = append(boards[:at+1], append([]Board{dup}, boards[at+1:]...)...)
 	case "remove":
 		if len(boards) == 1 {

@@ -99,7 +99,7 @@ func (l *Library) MigrationModel(ref string) *ProjectModel {
 		}
 		seen[b.Path] = true
 		order := float64(len(m.Pages) + 1)
-		p := Page{ID: migratedPageID(ref, b.Path, base, i), Title: b.Title, File: b.Path, W: b.W, H: b.H, Order: &order}
+		p := Page{DefaultDevice: b.DefaultDevice, ID: migratedPageID(ref, b.Path, base, i), Title: b.Title, File: b.Path, W: b.W, H: b.H, Order: &order}
 		if expand[b.Path] {
 			fill := "fill"
 			p.Expand = &fill

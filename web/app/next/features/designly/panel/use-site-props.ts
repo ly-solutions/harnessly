@@ -1,6 +1,5 @@
-// The settings a board is seen with, the same for everybody: what a person picks in «Макет → Настройки» is
-// sent to the page at once and kept in the project (meta/props.json); every viewer reads it every few seconds and puts
-// on their page what differs, and the agent reads and sets the same file (`harnessly design props`).
+// Apply board state changes to the preview immediately. Editors save shared values in meta/props.json.
+// Viewers can try other values locally. The agent can read and write shared values with `harnessly design props`.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MachineId } from '@/next/protocol/v2';
 import type { ITweak, TTweakValue } from '@/next/features/designly/page-bridge';
@@ -48,6 +47,7 @@ export const useSiteProps = (
   board: string | null,
   /** The settings the page offers now; null while it has not said them. */
   controls: readonly ITweak[] | null,
+  mayEdit: boolean,
   send: (name: string, value: TTweakValue) => void,
 ): ISiteProps => {
   const [props, setProps] = useState<TSiteProps | null>(null);
@@ -74,6 +74,8 @@ export const useSiteProps = (
 
   // The kept values go on the page; each change once per what the page said (a page that refuses one is not pressed).
   const sent = useRef(new Set<string>());
+  // In a read-only preview a local choice lasts until this board is left or reloaded.
+  const local = useRef(new Set<string>());
   const latestSend = useRef(send);
   useEffect(() => {
     latestSend.current = send;
@@ -81,7 +83,8 @@ export const useSiteProps = (
   const offered = controls !== null;
   useEffect(() => {
     sent.current.clear();
-  }, [board, offered]);
+    local.current.clear();
+  }, [machine, project, board, offered, mayEdit]);
   useEffect(() => {
     if (props === null || controls === null || board === null) return;
     // Nothing kept for a board nobody touched: the page stays as it is drawn (and as an agent's command left it).
@@ -89,7 +92,7 @@ export const useSiteProps = (
     if (kept === undefined) return;
     for (const { name, value } of toApply(controls, kept)) {
       const key = `${board}|${name}|${JSON.stringify(value)}`;
-      if (sent.current.has(key)) continue;
+      if (local.current.has(name) || sent.current.has(key)) continue;
       sent.current.add(key);
       latestSend.current(name, value);
     }
@@ -118,6 +121,10 @@ export const useSiteProps = (
     change: (name, value) => {
       send(name, value);
       if (controls === null) return;
+      if (!mayEdit) {
+        local.current.add(name);
+        return;
+      }
       const next = controls.map((c) => (c.name === name ? { ...c, value } : c));
       const key = `${board}|${name}|${JSON.stringify(value)}`;
       sent.current.add(key);
@@ -126,7 +133,8 @@ export const useSiteProps = (
     reset: () => {
       if (controls === null) return;
       for (const c of controls) if (tweakChanged(c) && c.def !== null) send(c.name, c.def);
-      write({});
+      if (mayEdit) write({});
+      else for (const c of controls) local.current.add(c.name);
     },
   };
 };
