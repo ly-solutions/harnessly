@@ -57,14 +57,14 @@ import { rememberModes } from '@/next/features/composer/start-choice';
 import { type IComposerQuote, type TSendMode } from '@/next/features/composer/composer';
 import type { IComposerProps } from '@/next/features/composer/composer';
 import ScreenField from '@/next/features/composer/one-field';
-import { formatAnnotation, renumberBlock, withAnnotations } from '@/next/features/designly/annotation';
+import { renumberBlock, withAnnotations } from '@/next/features/designly/annotation';
 import {
   CARRIED_PREFIX,
   clearCarriedNotes,
   dropCarriedNote,
   useCarriedNotes,
 } from '@/next/stores/carried-notes';
-import { noteChip } from '@/next/features/designly/site-notes';
+import { formatNote, noteAttachments, noteChip } from '@/next/features/designly/site-notes';
 import { clearDesignNotes, patchDesignNotes, useDesignNotes } from '@/next/stores/design-notes';
 import { putFileSelectionChip, useFileSelectionChip } from '@/next/stores/file-selection';
 import {
@@ -82,7 +82,7 @@ import Queue from '@/next/features/composer/queue';
 import { inQueueOrder } from '@/next/features/composer/queue-order';
 import type { ComposerMode, DockNotice, QueueRow } from '@/next/features/composer/types';
 import QuestionCard from '@/next/features/questions/question-card';
-import type { ConvId, MachineId, PromoteTo } from '@/next/protocol/v2';
+import type { AttachmentRef, ConvId, MachineId, PromoteTo } from '@/next/protocol/v2';
 import { reconnectNow, useConnection } from '@/next/stores/connection';
 import { openGates, useFedClients, useGates, useQueue } from '@/next/stores/conversation';
 import { useAgentState } from '@/next/stores/chat-state';
@@ -146,6 +146,7 @@ export interface IDockExtra {
   quotes: readonly IComposerQuote[];
   /** The host's annotations (a design's notes on its blocks): numbered chips of their own, like their pins. */
   notes?: INoteChipGroup;
+  attachments?: readonly AttachmentRef[];
   onRemoveQuote: (id: string) => void;
   /** The message as it goes: the field's words with the host's own. */
   wrap: (text: string) => string;
@@ -446,6 +447,8 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
       // on the host's board (Sinopia beside the chat) is a message of its own, words or not.
       const attached =
         uploads.ready.length +
+        refs.length +
+        notes.length +
         quotes.length +
         designNotes.length +
         carried.length +
@@ -462,16 +465,7 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
           conversationId: conv,
           text: withAnnotations((extra?.wrap ?? keepText)(withQuotes(quotes, withMarks(text.trim()))), [
             ...carried.map((note, i) => renumberBlock(note.raw, i + 1)),
-            ...designNotes.map((note, i) =>
-              formatAnnotation({
-                n: carried.length + i + 1,
-                picked: note.picked,
-                comment: note.text,
-                style: note.style,
-                url: note.page,
-                port: note.port,
-              }),
-            ),
+            ...designNotes.map((note, i) => formatNote(note, carried.length + i + 1, note.port)),
             ...(fileChip
               ? [
                   formatFileSelection(
@@ -482,7 +476,7 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
                 ]
               : []),
           ]),
-          attachments: uploads.ready,
+          attachments: [...uploads.ready, ...noteAttachments(designNotes), ...(extra?.attachments ?? [])],
           refs,
           // ↵ and the voice go into the working agent's turn; only ⌃↵ (or the menu) waits for the turn to end.
           mode: sendMode === 'now' && working ? 'steer' : 'queue',
@@ -504,6 +498,7 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
       conv,
       read,
       refs,
+      notes.length,
       withMarks,
       quotes,
       designNotes,

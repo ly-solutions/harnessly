@@ -426,13 +426,14 @@ const Composer = (props: IComposerProps) => {
 
   const tooLong = value.length > maxText;
   const failedFile = attachments.some((file) => file.status === 'error');
+  const hasNotes =
+    (props.notes?.length ?? 0) > 0 || (props.noteGroups ?? []).some((group) => group.notes.length > 0);
   const hasContent =
     props.ready === true ||
     value.trim().length > 0 ||
     (props.quotes?.length ?? 0) > 0 ||
     (props.refs?.length ?? 0) > 0 ||
-    (props.notes?.length ?? 0) > 0 ||
-    (props.noteGroups ?? []).some((group) => group.notes.length > 0) ||
+    hasNotes ||
     attachments.some((file) => file.status !== 'error');
   const canSend = hasContent && !tooLong && !failedFile && !props.sending;
   const working = mode === 'working';
@@ -457,7 +458,7 @@ const Composer = (props: IComposerProps) => {
   const { remember: rememberPrompt } = history;
   const send = (sendMode: TSendMode) => {
     // While the voice is on, the typed words are said to it: it answers out loud (and in the feed).
-    if (voice && value.trim()) {
+    if (voice && value.trim() && !hasNotes) {
       voice.typed(value.trim());
       onChange('');
       return;

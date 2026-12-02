@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import { drawingBox, rectOf, shapeBox, thin, touches } from '@/next/features/designly/draw/shapes';
+import { NO_EDIT } from '@/next/features/designly/element-style';
+import { putAreaNote, stageArea, stagedArea } from '@/next/features/designly/note-area';
+import { formatNote, noteAttachments } from '@/next/features/designly/site-notes';
 import { formatDrawing } from '@/next/features/designly/draw/format';
 import { shapesMarkup } from '@/next/features/designly/draw/render';
 import { keepPickTool, readPickTool, useDrawing } from '@/next/features/designly/draw/use-drawing';
@@ -78,6 +81,60 @@ describe('drawing over the board (HRN-1772)', () => {
     expect(svg).toContain('&lt;annotation&gt;');
     expect(svg).not.toContain('<annotation>');
   });
+
+  it.each(['area', 'drawing'] as const)(
+    'keeps the original %s and its pictures through editing and sending',
+    async (kind) => {
+      const page = { url: '/p/Original.dc.html', port: 4100 };
+      const attachments = ['board.png', 'marks.png'].map((name) => ({
+        id: name,
+        name,
+        kind: 'image' as const,
+        mime: 'image/png',
+      }));
+      const first = picked();
+      const context = {
+        ...page,
+        kind,
+        view: { board: 'Original.dc.html', device: 'Desktop', vw: 900, vh: 600, zoom: 80, sx: 11, sy: 220 },
+        shapes:
+          kind === 'drawing'
+            ? [{ shape: arrow, blocks: [{ picked: first, template: 'Original.dc.html:42' }] }]
+            : [],
+        area: kind === 'area' ? { x: 41, y: 233, w: 70, h: 36 } : undefined,
+        pictures: attachments.map((file) => file.name),
+      };
+      const message = vi.fn(async () => ({ context, attachments }));
+      const card = { words: '', written: null, style: NO_EDIT, look: first.look };
+      const captured = await stageArea({ kind, rect: first.rect, blocks: [first], message }, card, page);
+      if (!captured) throw new Error('an area or drawing needs no comment');
+      const note = {
+        ...captured,
+        id: 'selection',
+        page: page.url,
+        picked: first,
+        at: { x: 0, top: 0, y: 0, right: false },
+      };
+      const reopened = stagedArea(note);
+      if (!reopened) throw new Error('the selection pin should reopen');
+      const edited = await stageArea(
+        reopened,
+        { ...card, words: 'move it here' },
+        { url: '/other', port: 1 },
+      );
+      if (!edited) throw new Error('the edited note should survive');
+      const notes = putAreaNote([note], { ...note, ...edited });
+      expect(notes).toHaveLength(1);
+      expect(message).toHaveBeenCalledTimes(1);
+      expect(noteAttachments(notes)).toEqual(attachments);
+      const text = formatNote(notes[0], 3, 9000);
+      expect(text).toContain(`kind="${kind}" n="3" url="/p/Original.dc.html" target="port:4100"`);
+      expect(text).toContain('scroll: 11, 220');
+      expect(text).toContain(kind === 'area' ? 'area: x=41 y=233 w=70 h=36' : 'from (0, 0) to (100, 100)');
+      expect(text).toContain('pictures: board.png, marks.png');
+      expect(text).toContain('comment: move it here');
+    },
+  );
 
   it('tells the agent where, what and over which blocks; the page’s words cannot close the block', () => {
     const text = formatDrawing({

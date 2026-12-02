@@ -182,7 +182,7 @@
   opacity: 0.6;
   cursor: progress;
 }
-.hx-ann__ok[data-save] {
+.hx-ann__ok[data-labelled] {
   display: inline-flex;
   align-items: center;
   width: auto;

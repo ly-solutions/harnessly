@@ -69,13 +69,8 @@ import {
   useSpaceLine,
 } from '@/next/features/space-field/line';
 import { tourSignal } from '@/next/stores/tour';
-import {
-  formatAnnotation,
-  noteLeft,
-  withAnnotations,
-  type INoteLeft,
-} from '@/next/features/designly/annotation';
-import { areaMessage } from '@/next/features/designly/note-area';
+import { noteLeft, withAnnotations } from '@/next/features/designly/annotation';
+import { putAreaNote, stageArea, stagedArea } from '@/next/features/designly/note-area';
 import type { IHandWritten } from '@/next/features/designly/hand-edit';
 import {
   DECK_CTX_ID,
@@ -85,11 +80,11 @@ import {
 } from '@/next/features/designly/deck/chat-context';
 import { anchorItems } from '@/next/features/designly/note-anchor';
 import { itemsOf, NO_EDIT } from '@/next/features/designly/element-style';
-import type { IPicked } from '@/next/features/designly/page-bridge';
 import {
   NotePins,
-  NOTE_OK,
   NotePopover,
+  formatNote,
+  noteAttachments,
   noteChip,
   NotesBar,
   NOTE_OUT_MS,
@@ -99,7 +94,7 @@ import {
 } from '@/next/features/designly/site-notes';
 import { usePageDraft } from '@/next/features/designly/page-drafts';
 import { boardFileOf, useBoardVeils } from '@/next/features/designly/image-gen/canvas';
-import type { Conversation, ConvId, MachineId, Now, AttachmentRef } from '@/next/protocol/v2';
+import type { Conversation, ConvId, MachineId, Now } from '@/next/protocol/v2';
 import { goTo, ROUTE, type TRoute } from '@/next/routes/routes';
 import { useConnection } from '@/next/stores/connection';
 import { useFeed, useNow } from '@/next/stores/conversation';
@@ -239,7 +234,13 @@ export const NoteCard = ({
   return (
     <NotePopover
       {...props}
-      onOk={settle(props.onOk)}
+      onOk={(words, written, signal) => {
+        settled.current = true;
+        return props.onOk(words, written, signal)?.catch((failure) => {
+          settled.current = false;
+          throw failure;
+        });
+      }}
       onCancel={settle(props.onCancel)}
       onDelete={settle(props.onDelete)}
       text={text}
@@ -301,9 +302,9 @@ const NewDesignField = ({ machine, draftKey, creating, start, extra, onFirst }: 
       toast(t('next.composer.uploadingWait'), { tone: 'info' });
       return;
     }
-    // No words and nothing attached: the context alone is no message; a picked block is one.
+    // No words and nothing attached: the context alone is no message.
     if (nothingToSend({ text, attached: uploads.ready.length + (extra.notes?.notes.length ?? 0) })) return;
-    const clientId = onFirst(extra.wrap(text.trim()), uploads.ready);
+    const clientId = onFirst(extra.wrap(text.trim()), [...uploads.ready, ...(extra.attachments ?? [])]);
     if (!clientId) return;
     bindLaunch(clientId);
     clearDraft(draftKey);
@@ -747,17 +748,7 @@ export const useSiteStage = ({
   const launchContext = deckCtx ? null : launchObjectAnnotation(app?.object);
   const wrap = (typed: string) =>
     withAnnotations(space ? withoutMention(typed) : typed, [
-      ...notes.map((note, i) =>
-        formatAnnotation({
-          n: i + 1,
-          picked: note.picked,
-          comment: note.text,
-          style: note.style,
-          saved: note.saved,
-          url: note.page,
-          port: port ?? 0,
-        }),
-      ),
+      ...notes.map((note, i) => formatNote(note, i + 1, port ?? 0)),
       ...(deckCtx ? [formatChatContext(notes.length + 1, deckCtx)] : []),
       ...(launchContext ? [launchContext] : []),
     ]);
@@ -797,54 +788,44 @@ export const useSiteStage = ({
   const send = () => {
     if (!canSend) return;
     const words = wrap(text.trim());
+    const attachments = noteAttachments(notes);
     if (convId) {
-      sendMessage(machine, { conversationId: convId, text: words, mode: sendModeNow(convId) });
+      sendMessage(machine, { conversationId: convId, text: words, attachments, mode: sendModeNow(convId) });
       clearDraft(convId);
       afterSend();
       return;
     }
-    if (!sendFirst(words, [])) return;
+    if (!sendFirst(words, attachments)) return;
     clearDraft(designDraft);
     afterSend();
   };
 
-  /** A card's message goes to the agent at once; false where there is no chat to take it yet. */
-  const sendNow = (words: string, attachments: AttachmentRef[] = []): boolean => {
-    if (convId)
-      sendMessage(machine, { conversationId: convId, text: words, attachments, mode: sendModeNow(convId) });
-    else if (creating || !sendFirst(words, attachments)) return false;
-    setSawRun(false);
-    if (space) clearSpaceLine();
-    tourSignal('site:note');
-    return true;
-  };
-  const sendNote = (picked: IPicked, left: INoteLeft) =>
-    sendNow(
-      formatAnnotation({
-        n: 1,
-        picked,
-        comment: left.text,
-        style: left.style,
-        saved: left.saved,
-        url: pageUrl,
-        port: port ?? 0,
-      }),
-    );
-  /** The card of an area or a drawing: where it cannot be sent it opens again with what it had. */
-  const sendArea = async (draft: INoteDraft, words: string, written: Promise<IHandWritten> | null) => {
+  const attachArea = async (
+    draft: INoteDraft,
+    words: string,
+    written: Promise<IHandWritten> | null,
+    signal?: AbortSignal,
+  ) => {
     if (!draft.area) return;
-    try {
-      const message = await areaMessage(
-        draft.area,
-        { words, written, style: draft.style, look: draft.picked.look },
-        { url: pageUrl, port: port ?? 0 },
-      );
-      if (message && !sendNow(message.text, message.attachments))
-        throw new Error(t('next.newChat.connecting'));
-    } catch (failure) {
-      toast(t('next.notes.sendFailed'), { tone: 'error', description: (failure as Error).message });
-      setNoteDraft({ ...draft, text: words });
-    }
+    const captured = await stageArea(
+      draft.area,
+      { words, written, style: draft.style, look: draft.picked.look },
+      { url: pageUrl, port: port ?? 0 },
+      signal,
+    );
+    if (signal?.aborted) return;
+    setNoteDraft(null);
+    if (!captured) return;
+    const note = {
+      ...captured,
+      id: draft.id ?? `n${++noteSeq}`,
+      picked: draft.picked,
+      page: pageUrl,
+      at: draft.at,
+    };
+    setMin(false);
+    setNotes((have) => putAreaNote(have, note));
+    tourSignal('site:note');
   };
 
   const removeNote = (id: string) => setNotes((list) => list.filter((n) => n.id !== id));
@@ -855,7 +836,14 @@ export const useSiteStage = ({
     const note = notes.find((n) => n.id === id);
     if (!note) return;
     setPicking(false);
-    setNoteDraft({ picked: note.picked, at: note.at, id, text: note.text, style: note.style });
+    setNoteDraft({
+      picked: note.picked,
+      at: note.at,
+      id,
+      text: note.text,
+      style: note.style,
+      area: stagedArea(note),
+    });
   };
   const editing = noteDraft?.id === undefined ? -1 : notes.findIndex((n) => n.id === noteDraft.id);
   const noteNumber = editing >= 0 ? editing + 1 : notes.length + 1;
@@ -949,7 +937,7 @@ export const useSiteStage = ({
     // (wrap), and another board opened is what the next message says.
     quotes: deckCtx && !space ? [deckContextQuote(deckCtx)] : [],
     notes: {
-      key: 'design',
+      key: 'site-notes',
       notes: notes.map(noteChip),
       onEdit: (id, words) => setNotes((list) => list.map((n) => (n.id === id ? { ...n, text: words } : n))),
       onRemove: removeNote,
@@ -963,6 +951,7 @@ export const useSiteStage = ({
       : undefined,
     onRemoveQuote: (id) => (id === DECK_CTX_ID ? setDeckCtx(null) : removeNote(id)),
     wrap,
+    attachments: noteAttachments(notes),
     onSent: () => {
       afterSend();
     },
@@ -1113,7 +1102,7 @@ export const useSiteStage = ({
       <>
         {shown && (
           <NoteCard
-            key={`${shown.id ?? shown.picked.selector}@${shown.at.x},${shown.at.y}`}
+            key={`${machine}/${design}/${convId}/${pageUrl}/${shown.id ?? shown.picked.selector}@${shown.at.x},${shown.at.y}`}
             machine={machine}
             design={design}
             pageUrl={pageUrl}
@@ -1121,15 +1110,11 @@ export const useSiteStage = ({
             draft={shown}
             hidden={card.state === PRESENCE.closing}
             onTextChange={(text) => setNoteDraft({ ...shown, text })}
-            batch={mode === 'notes' || shown.id !== undefined}
             gone={shown.picked.id !== null && goneBlocks.includes(shown.picked.id)}
             onStyle={(style) => setNoteDraft({ ...shown, style })}
-            onOk={(words, written, how) => {
+            onOk={(words, written, signal) => {
+              if (shown.area) return attachArea(shown, words, written, signal);
               setNoteDraft(null);
-              if (shown.area) {
-                void sendArea(shown, words, written);
-                return;
-              }
               void noteLeft(words, written, shown.style, shown.picked.look).then((left) => {
                 const { id } = shown;
                 if (id) {
@@ -1144,7 +1129,7 @@ export const useSiteStage = ({
                 }
                 if (!left) return;
                 setMin(false);
-                if (how === NOTE_OK.send && mode !== 'notes' && sendNote(shown.picked, left)) return;
+                tourSignal('site:note');
                 setNotes((list) => [
                   ...list,
                   { id: `n${++noteSeq}`, picked: shown.picked, page: pageUrl, at: shown.at, ...left },

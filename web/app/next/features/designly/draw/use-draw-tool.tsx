@@ -4,13 +4,12 @@
 import { useEffect, useRef, useState } from 'react';
 import type { IDrawLayerApi, IDrawLayerProps } from '@/next/features/designly/draw/draw-layer';
 import DrawPalette from '@/next/features/designly/draw/palette';
-import { drawMessage } from '@/next/features/designly/draw/send';
+import { captureDrawing } from '@/next/features/designly/draw/send';
 import { drawingBox } from '@/next/features/designly/draw/shapes';
 import { keepPickTool, readPickTool, useDrawing } from '@/next/features/designly/draw/use-drawing';
 import { PICK_TOOL, type IPageRect, type TPickTool } from '@/next/features/designly/draw/types';
 import type { INoteArea } from '@/next/features/designly/note-area';
 import { addSiteComment } from '@/next/features/designly/panel/api';
-import { styleLine } from '@/next/features/designly/element-style';
 import { toast } from '@/next/features/designly/sdk/toast';
 import { t } from '@/next/i18n';
 import type { MachineId } from '@/next/protocol/v2';
@@ -68,23 +67,33 @@ export const useDrawTool = (o: IDrawToolOptions) => {
       kind,
       rect: { x: viewRect.x, y: viewRect.y, width: viewRect.w, height: viewRect.h },
       blocks,
-      message: async (words) => {
-        const at = apiRef.current?.where();
-        const sent = await drawMessage({
+      message: async (page, signal) => {
+        const snapshot = await captureDrawing({
           machine,
           artifact,
           kind,
-          view: at ? { ...view, sx: at.sx, sy: at.sy } : view,
+          view,
           shapes: kind === 'drawing' ? shapes : [],
           area: kind === 'area' ? area : undefined,
-          elementsIn: (r) => apiRef.current?.elementsIn(r) ?? Promise.resolve([]),
-          comment: words.comment,
-          style: blocks[0] ? styleLine(words.style, blocks[0].look) : '',
-          url: words.url,
-          port: words.port,
+          elementsIn: (r) => {
+            if (kind === 'area') return Promise.resolve(blocks);
+            const current = apiRef.current;
+            if (
+              !current ||
+              latest.current.board !== board ||
+              latest.current.artifact !== artifact ||
+              latest.current.machine !== machine
+            )
+              return Promise.resolve([]);
+            const at = current.where();
+            return current.elementsIn({ ...r, x: r.x + view.sx - at.sx, y: r.y + view.sy - at.sy });
+          },
+          ...page,
+          signal,
         });
+        signal?.throwIfAborted();
         drawing.clear();
-        return sent;
+        return snapshot;
       },
       onComment: async (text) => {
         try {

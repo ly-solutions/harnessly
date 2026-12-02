@@ -61,7 +61,6 @@ const card = (hand: IBoardHand | null, over: Partial<INotePopoverProps> = {}) =>
     text: '',
     onText: vi.fn(),
     mic: null,
-    batch: false,
     onOk: vi.fn(),
     onCancel: vi.fn(),
     onDelete: vi.fn(),
@@ -129,17 +128,17 @@ describe('the card of a picked block (HRN-1770)', () => {
     fireEvent.click(ok());
     later();
     expect(hand.commit).toHaveBeenCalledWith({ 'font-weight': '700' });
-    expect(props.onOk).toHaveBeenCalledWith('', expect.any(Promise), 'send');
+    expect(props.onOk).toHaveBeenCalledWith('', expect.any(Promise));
   });
 
-  it('sends the words to the agent with what was changed', () => {
+  it('attaches the words with the saved edits', () => {
     const hand = handOf({ state: { ...held, changed: true } });
     const { props } = card(hand, { text: 'Brighter' });
-    expect(ok().getAttribute('aria-label')).toBe(t('next.notes.toAgent'));
+    expect(ok().getAttribute('aria-label')).toBe(t('next.notes.attach'));
     fireEvent.click(ok());
     later();
     expect(hand.commit).toHaveBeenCalledWith(null);
-    expect(props.onOk).toHaveBeenCalledWith('Brighter', expect.any(Promise), 'send');
+    expect(props.onOk).toHaveBeenCalledWith('Brighter', expect.any(Promise));
   });
 
   it('keeps what was done on a press away', () => {
@@ -147,7 +146,7 @@ describe('the card of a picked block (HRN-1770)', () => {
     const { props } = card(hand);
     fireEvent.pointerDown(document.body);
     expect(hand.commit).toHaveBeenCalled();
-    expect(props.onOk).toHaveBeenCalledWith('', expect.any(Promise), 'keep');
+    expect(props.onOk).toHaveBeenCalledWith('', expect.any(Promise));
   });
 
   it('just closes on a press away with nothing done', () => {
@@ -183,19 +182,45 @@ describe('the card of a picked block (HRN-1770)', () => {
     expect(ok().getAttribute('aria-disabled')).toBeNull();
     fireEvent.click(ok());
     later();
-    expect(props.onOk).toHaveBeenCalledWith('', null, 'send');
+    expect(props.onOk).toHaveBeenCalledWith('', null, expect.any(AbortSignal));
     cleanup();
     card(null, { draft: { ...draftOf(), area }, text: 'Here' });
     press('next.notes.comment');
     expect(area.onComment).toHaveBeenCalledWith('Here');
   });
 
+  it('keeps the selection open while attaching, supports retry and aborts when its page leaves', async () => {
+    const area = { kind: 'area' as const, rect: picked.rect, blocks: [], message: vi.fn() };
+    let fail = (_error: Error) => {};
+    const attach = vi.fn(
+      (_words: string, _written: unknown, _signal?: AbortSignal) =>
+        new Promise<void>((_resolve, reject) => {
+          fail = reject;
+        }),
+    );
+    const { view } = card(null, { draft: { ...draftOf(), area }, text: 'Keep my words', onOk: attach });
+    fireEvent.click(ok());
+    expect(ok().textContent).toContain(t('next.notes.preparing'));
+    expect(ok().getAttribute('aria-busy')).toBe('true');
+    fireEvent.click(ok());
+    expect(attach).toHaveBeenCalledTimes(1);
+    await act(async () => fail(new Error('upload unavailable')));
+    expect(ok().getAttribute('aria-busy')).toBeNull();
+    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Keep my words');
+    fireEvent.click(ok());
+    expect(attach).toHaveBeenCalledTimes(2);
+    const signal = attach.mock.lastCall?.[2];
+    view.unmount();
+    expect(signal?.aborted).toBe(true);
+    await act(async () => fail(new Error('late result')));
+  });
+
   it('leaves the look to the agent where the source takes no hand', () => {
     const { props } = card(null, { draft: draftOf({ ...NO_EDIT, radius: 2 }) });
-    expect(ok().getAttribute('aria-label')).toBe(t('next.notes.toAgent'));
+    expect(ok().getAttribute('aria-label')).toBe(t('next.notes.attach'));
     fireEvent.click(ok());
     later();
-    expect(props.onOk).toHaveBeenCalledWith('', null, 'send');
+    expect(props.onOk).toHaveBeenCalledWith('', null);
   });
 });
 

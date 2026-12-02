@@ -30,6 +30,7 @@ export interface IDrawnShape {
 }
 
 export interface IDrawFormatInput {
+  n?: number;
   kind: 'drawing' | 'area';
   view: IDrawView;
   /** The area pulled (kind area). */
@@ -42,6 +43,7 @@ export interface IDrawFormatInput {
   comment: string;
   /** The look tried on the first block, as the card words it; '' none. */
   style?: string;
+  saved?: readonly string[];
   url: string;
   port: number;
 }
@@ -76,6 +78,7 @@ export const formatDrawing = (input: IDrawFormatInput): string => {
   const { kind, view } = input;
   const attributes = [
     ['kind', kind],
+    ...(input.n === undefined ? [] : [['n', String(input.n)]]),
     ['url', oneLine(input.url)],
     ['target', `port:${input.port}`],
   ]
@@ -101,6 +104,12 @@ export const formatDrawing = (input: IDrawFormatInput): string => {
     lines.push(
       keepInside(
         `pictures: ${input.pictures.map(oneLine).join(', ')} (the board's visible part with the marks over it; the marks alone on a clear ground)`,
+      ),
+    );
+  if (input.saved?.length)
+    lines.push(
+      keepInside(
+        `changed by hand (already saved in the source, keep it): ${oneLine(input.saved.join('; '))}`,
       ),
     );
   if (input.style)

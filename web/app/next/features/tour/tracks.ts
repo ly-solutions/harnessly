@@ -126,7 +126,7 @@ const site: ITourTrack = {
       id: 'note',
       target: ['.hx-ann .hx-ann__input', NOTE_CARD],
       note: 'Сделай заголовок короче и ярче',
-      // The card's arrow sends it to the agent: this is the lesson's request.
+      // Attaching the note completes this step.
       done: (env) => env.signals.has('site:note') || env.find(NOTE_PIN) !== null,
       needs: { test: found(NOTE_CARD, NOTE_PIN), back: 'pick' },
       cheap: true,

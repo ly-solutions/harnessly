@@ -150,7 +150,6 @@ const DesignlyGallery = () => {
           text={text}
           onText={setText}
           mic={{ recording: false, onToggle: () => {} }}
-          batch={false}
           onOk={() => {}}
           onCancel={() => {}}
           onDelete={() => {}}

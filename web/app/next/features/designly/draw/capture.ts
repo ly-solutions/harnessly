@@ -49,6 +49,7 @@ export const boardShot = async (
   w: number,
   h: number,
   y: number,
+  signal?: AbortSignal,
 ): Promise<Blob> => {
   const ctl = new AbortController();
   const timer = window.setTimeout(() => ctl.abort(), SHOT_WAIT_MS);
@@ -65,7 +66,7 @@ export const boardShot = async (
         y: Math.max(0, Math.round(y)),
         scale: SCALE,
       }),
-      signal: ctl.signal,
+      signal: signal ? AbortSignal.any([ctl.signal, signal]) : ctl.signal,
     });
     if (!res.ok || !(res.headers.get('content-type') ?? '').startsWith('image/png')) throw new Error('shot');
     return await res.blob();

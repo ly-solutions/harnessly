@@ -16,13 +16,23 @@ import {
 import type { INoteChip } from '@/next/ui/notes/note-chips';
 import { NoteBar, NoteDot } from '@/next/ui/notes/notes';
 import Icon from '@/next/ui/icon';
+import { toast } from '@/next/features/designly/sdk/toast';
 import Sheet from '@/next/ui/sheet';
 import { usePhone } from '@/next/ui/use-media';
-import { changedKeys, hasEdit, toCss, type IStyleEdit } from '@/next/features/designly/element-style';
+import {
+  changedKeys,
+  hasEdit,
+  styleLine,
+  toCss,
+  type IStyleEdit,
+} from '@/next/features/designly/element-style';
 import { pickedLabel, type IPicked } from '@/next/features/designly/page-bridge';
 import { BoardHandContext, HAND_KEY, type IHandWritten } from '@/next/features/designly/hand-edit';
 import NoteTools, { SwatchDot } from '@/next/features/designly/note-tools';
 import { useCardPlace, type IPlaceAt } from '@/next/features/designly/note-place';
+import { formatAnnotation } from '@/next/features/designly/annotation';
+import { formatDrawing } from '@/next/features/designly/draw/format';
+import type { IDrawSnapshot } from '@/next/features/designly/draw/send';
 import type { INoteArea } from '@/next/features/designly/note-area';
 import { DRAFT_ANCHOR, useNoteAnchor } from '@/next/features/designly/note-anchor';
 import { dragNote, keepNotePos, readNotePos } from '@/next/features/designly/note-drag';
@@ -56,7 +66,18 @@ export interface INote {
   style: IStyleEdit;
   /** What the person changed by hand and the source already has, for the agent to keep. */
   saved?: readonly string[];
+  drawing?: IDrawSnapshot & Pick<INoteArea, 'rect' | 'blocks'>;
 }
+
+export const noteAttachments = (notes: readonly INote[]) =>
+  notes.flatMap((note) => note.drawing?.attachments ?? []);
+
+export const formatNote = (note: INote, n: number, port: number) => {
+  const { picked, style, text: comment, saved } = note;
+  return note.drawing
+    ? formatDrawing({ ...note.drawing.context, n, comment, saved, style: styleLine(style, picked.look) })
+    : formatAnnotation({ n, picked, comment, style, saved, url: note.page, port });
+};
 
 /** A note as a numbered chip of the field (ui/notes/note-chips.tsx): the block it is on; its card says the page, the
  *  block and the look tried on it, and holds the words to change. */
@@ -107,20 +128,14 @@ export interface INoteGuest {
   submit: (text: string) => Promise<boolean>;
 }
 
-/** How the card's words leave it: sent to the agent at once, or kept with the message (a press away). */
-export const NOTE_OK = { send: 'send', keep: 'keep' } as const;
-export type TNoteOk = (typeof NOTE_OK)[keyof typeof NOTE_OK];
-
 export interface INotePopoverProps {
   n: number;
   draft: INoteDraft;
   text: string;
   onText: (text: string) => void;
   mic: INoteMic | null;
-  /** The card's words go into the message to be sent with others («Правки», a note being changed), not at once. */
-  batch: boolean;
   /** The card is done: the words for the agent, and the write of the hand's changes into the source where there is one. */
-  onOk: (text: string, written: Promise<IHandWritten> | null, how: TNoteOk) => void;
+  onOk: (text: string, written: Promise<IHandWritten> | null, signal?: AbortSignal) => void | Promise<void>;
   onCancel: () => void;
   /** The trash: a new card is dropped, a note is taken back. */
   onDelete: () => void;
@@ -140,7 +155,6 @@ export const NotePopover = ({
   text,
   onText,
   mic,
-  batch,
   onOk,
   onCancel,
   onDelete,
@@ -157,6 +171,17 @@ export const NotePopover = ({
   const ref = useRef<HTMLDivElement>(null);
   const [closing, setClosing] = useState(false);
   const [sending, setSending] = useState(false);
+  const preparation = useRef<AbortController | null>(null);
+  useLayoutEffect(
+    () => () => {
+      if (preparation.current) {
+        preparation.current.abort();
+        preparation.current = null;
+        setSending(false);
+      }
+    },
+    [draft.area, hidden],
+  );
   // The fill, the corners and the opacity are folded behind «⋯»: the card opens small, over less of the page.
   const [more, setMore] = useState(false);
   // A card opened by a double click on a text leaves the caret there.
@@ -208,9 +233,10 @@ export const NotePopover = ({
     window.setTimeout(then, NOTE_OUT_MS);
   };
   /** Hands the card's words and the hand's changes to its owner. */
-  const finish = (how: TNoteOk) =>
-    onOk(words, writes && direct ? (hand?.commit(toCss(draft.style, look)) ?? null) : null, how);
+  const writeHand = () => (writes && direct ? (hand?.commit(toCss(draft.style, look)) ?? null) : null);
+  const finish = () => onOk(words, writeHand());
   const cancel = () => {
+    preparation.current?.abort();
     hand?.drop();
     leave(onCancel);
   };
@@ -218,14 +244,37 @@ export const NotePopover = ({
   const [okAfterVoice, setOkAfterVoice] = useState(false);
   const ok = () => {
     // The card is on its way out: a second press would attach the note twice.
-    if (closing || wants || sending) return;
+    if (closing || wants || sending || preparation.current) return;
     if (mic?.recording) {
       setOkAfterVoice(true);
       mic.onToggle();
       return;
     }
+    if (area && !guest) {
+      const request = new AbortController();
+      preparation.current = request;
+      setSending(true);
+      const attach = async () => {
+        try {
+          await onOk(words, writeHand(), request.signal);
+        } catch (failure) {
+          if (!request.signal.aborted)
+            toast(t('next.notes.attachFailed'), {
+              tone: 'error',
+              description: failure instanceof Error ? failure.message : undefined,
+            });
+        } finally {
+          if (preparation.current === request) {
+            preparation.current = null;
+            setSending(false);
+          }
+        }
+      };
+      void attach();
+      return;
+    }
     if (!guest) {
-      leave(() => finish(NOTE_OK.send));
+      leave(finish);
       return;
     }
     setSending(true);
@@ -264,7 +313,7 @@ export const NotePopover = ({
       onCancel();
       return;
     }
-    finish(NOTE_OK.keep);
+    finish();
   });
   useEffect(() => {
     if (hidden) return;
@@ -315,8 +364,9 @@ export const NotePopover = ({
   };
   const okLabel = () => {
     if (guest) return t('next.guest.send');
+    if (area && sending) return t('next.notes.preparing');
     if (saves) return t('next.notes.save');
-    return t(batch ? 'next.notes.toMessage' : 'next.notes.toAgent');
+    return t('next.notes.attach');
   };
 
   return (
@@ -373,7 +423,9 @@ export const NotePopover = ({
             picked={draft.picked}
             look={look}
             edit={draft.style}
-            onEdit={onStyle}
+            onEdit={(style) => {
+              if (!preparation.current) onStyle(style);
+            }}
             hand={hand}
             open={more}
             onOpen={setMore}
@@ -397,6 +449,7 @@ export const NotePopover = ({
             <button
               type="button"
               className="hx-ann__icon hx-ann__del hx-tipped"
+              disabled={Boolean(area && sending)}
               aria-label={t('next.notes.delete')}
               onClick={() => {
                 hand?.drop();
@@ -414,6 +467,7 @@ export const NotePopover = ({
             <button
               type="button"
               className="hx-ann__icon hx-tipped"
+              disabled={sending}
               aria-label={t('next.notes.comment')}
               onClick={() => {
                 hand?.drop();
@@ -432,6 +486,7 @@ export const NotePopover = ({
               type="button"
               className="hx-ann__icon hx-ann__mic hx-tipped"
               data-rec={mic.recording}
+              disabled={Boolean(area && sending)}
               aria-label={t('next.notes.dictate')}
               onClick={mic.onToggle}
             >
@@ -444,13 +499,13 @@ export const NotePopover = ({
           <button
             type="button"
             className="hx-ann__ok hx-tipped"
-            data-save={saves || undefined}
+            data-labelled={!guest || undefined}
             aria-label={okLabel()}
             aria-disabled={wants || sending || undefined}
             aria-busy={sending || undefined}
             onClick={ok}
           >
-            {saves ? okLabel() : <Icon name="arrow-up" />}
+            {guest ? <Icon name="arrow-up" /> : okLabel()}
             <span className="hx-tip" data-pos="below" data-align="end">
               {okLabel()}
               <kbd>↵</kbd>

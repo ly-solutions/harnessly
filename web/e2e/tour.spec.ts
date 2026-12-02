@@ -320,8 +320,8 @@ test('site lesson counts the real actions', async ({ page }) => {
   await expect(title(page)).toHaveText('Напишите, что поменять', { timeout: 10_000 });
   await expect(page.locator('.hx-ann .hx-ann__input')).toHaveValue('Сделай заголовок короче и ярче');
   await snap(page, 'note');
-  // The card's arrow sends the note to the agent at once: the lesson goes on.
-  await page.locator('.hx-ann .hx-ann__ok').click();
+  // Attaching the note leaves it in the draft and advances the lesson.
+  await page.locator('.hx-ann').getByRole('button', { name: 'Прикрепить', exact: true }).click();
 
   await expect(title(page)).toHaveText('Откройте страницу «Цены»');
   // Away from the design the lesson waits in a corner and leads back.

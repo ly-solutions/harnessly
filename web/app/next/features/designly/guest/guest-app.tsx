@@ -190,7 +190,6 @@ const useCommentStage = (
             text={shown.text}
             onText={(text) => setDraft({ ...shown, text })}
             mic={null}
-            batch={false}
             onOk={none}
             onCancel={() => setDraft(null)}
             onDelete={() => setDraft(null)}

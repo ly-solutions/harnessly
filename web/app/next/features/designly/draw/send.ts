@@ -5,11 +5,12 @@ import { HUB_ATTACH_MAX_BYTES, keepInHub, uploadFile } from '@/next/commands/upl
 import { platformPath } from '@/next/core/net/machine';
 import { postJson, runtimeJson } from '@/next/core/net/runtime-json';
 import { boardShot, drawingPng, overShot } from '@/next/features/designly/draw/capture';
-import { formatDrawing, type IDrawnBlock, type IDrawnShape } from '@/next/features/designly/draw/format';
+import type { IDrawFormatInput, IDrawnBlock, IDrawnShape } from '@/next/features/designly/draw/format';
 import { shapeBox } from '@/next/features/designly/draw/shapes';
 import type { IDrawView, IPageRect, IShape } from '@/next/features/designly/draw/types';
 import type { IPicked } from '@/next/features/designly/page-bridge';
 import { connectionStore } from '@/next/stores/connection';
+import { t } from '@/next/i18n';
 import { appConfig } from '@/platform/config';
 import type { AttachmentRef, MachineId } from '@/next/protocol/v2';
 
@@ -24,8 +25,7 @@ export interface IDrawSendInput {
   shapes: readonly IShape[];
   area?: IPageRect;
   elementsIn: TElementsIn;
-  comment: string;
-  style?: string;
+  signal?: AbortSignal;
   url: string;
   port: number;
 }
@@ -68,19 +68,26 @@ const locator = (machine: MachineId, url: string) => {
 const named = (blob: Blob, name: string) => new File([blob], name, { type: 'image/png' });
 
 /** A picture put into the chat's files: the machine takes it, or the hub when the machine is away. */
-export const attachPicture = async (machine: MachineId, file: File): Promise<AttachmentRef | null> => {
+export const attachPicture = async (
+  machine: MachineId,
+  file: File,
+  signal?: AbortSignal,
+): Promise<AttachmentRef | null> => {
   const hub =
     appConfig().centralUploads &&
     (connectionStore.get(machine)?.k !== 'live' || file.size <= HUB_ATTACH_MAX_BYTES);
   const outcome = hub
-    ? await keepInHub(machine, file, () => undefined)
-    : await uploadFile(machine, file, () => undefined);
+    ? await keepInHub(machine, file, () => undefined, signal)
+    : await uploadFile(machine, file, () => undefined, signal);
   return outcome.ok ? outcome.ref : null;
 };
 
-export const drawMessage = async (
-  input: IDrawSendInput,
-): Promise<{ text: string; attachments: AttachmentRef[] }> => {
+export interface IDrawSnapshot {
+  context: Omit<IDrawFormatInput, 'comment' | 'style' | 'saved' | 'n'>;
+  attachments: AttachmentRef[];
+}
+
+export const captureDrawing = async (input: IDrawSendInput): Promise<IDrawSnapshot> => {
   const { view } = input;
   const locate = locator(input.machine, input.url);
   const withLines = async (picked: readonly IPicked[]): Promise<IDrawnBlock[]> =>
@@ -106,36 +113,41 @@ export const drawMessage = async (
   const stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15);
   const attachments: AttachmentRef[] = [];
   const pictures: string[] = [];
-  try {
-    const marks = await drawingPng(input.shapes, view.vw, view.vh, view.sx, view.sy, input.area);
-    const shot = await boardShot(input.machine, input.artifact, view.board, view.vw, view.vh, view.sy)
-      .then((b) => overShot(b, marks))
-      .catch(() => null);
-    const files = [
-      ...(shot ? [named(shot, `${input.kind}-${stamp}-board.png`)] : []),
-      named(marks, `${input.kind}-${stamp}-marks.png`),
-    ];
-    for (const file of files) {
-      const ref = await attachPicture(input.machine, file);
-      if (ref) {
-        attachments.push(ref);
-        pictures.push(ref.name);
-      }
-    }
-  } catch {
-    // The words go without the pictures rather than not at all.
+  input.signal?.throwIfAborted();
+  const marks = await drawingPng(input.shapes, view.vw, view.vh, view.sx, view.sy, input.area);
+  const shot = await boardShot(
+    input.machine,
+    input.artifact,
+    view.board,
+    view.vw,
+    view.vh,
+    view.sy,
+    input.signal,
+  )
+    .then((b) => overShot(b, marks))
+    .catch(() => null);
+  const files = [
+    ...(shot ? [named(shot, `${input.kind}-${stamp}-board.png`)] : []),
+    named(marks, `${input.kind}-${stamp}-marks.png`),
+  ];
+  for (const file of files) {
+    input.signal?.throwIfAborted();
+    const ref = await attachPicture(input.machine, file, input.signal);
+    if (!ref) throw new Error(t('next.site.draw.failed'));
+    attachments.push(ref);
+    pictures.push(ref.name);
   }
-  const text = formatDrawing({
-    kind: input.kind,
-    view,
-    area: input.area,
-    areaBlocks,
-    shapes,
-    pictures,
-    comment: input.comment,
-    style: input.style,
-    url: input.url,
-    port: input.port,
-  });
-  return { text, attachments };
+  return {
+    context: {
+      kind: input.kind,
+      view,
+      area: input.area,
+      areaBlocks,
+      shapes,
+      pictures,
+      url: input.url,
+      port: input.port,
+    },
+    attachments,
+  };
 };

@@ -15,12 +15,9 @@ import {
   siteModeOf,
   type TPaneChat,
 } from '@/next/features/designly/pane-chat';
-import { NOTE_OK, NotePins, NOTE_OUT_MS } from '@/next/features/designly/site-notes';
-import { formatAnnotation, noteLeft } from '@/next/features/designly/annotation';
-import { areaMessage } from '@/next/features/designly/note-area';
-import { toast } from '@/next/ui/toast';
-import { t } from '@/next/i18n';
-import { tourSignal } from '@/next/stores/tour';
+import { NotePins, NOTE_OUT_MS } from '@/next/features/designly/site-notes';
+import { noteLeft } from '@/next/features/designly/annotation';
+import { putAreaNote, stageArea, stagedArea } from '@/next/features/designly/note-area';
 import { usePageDraft } from '@/next/features/designly/page-drafts';
 import type { ConvId } from '@/next/protocol/v2';
 import { DECK_CTX_ID } from '@/next/features/designly/deck/chat-context';
@@ -57,7 +54,14 @@ export const usePaneStage = ({ machine, design, fromChat, pageUrl, port }: IStag
     const note = notes.find((n) => n.id === id);
     if (!note) return;
     setPicking(false);
-    setNoteDraft({ picked: note.picked, at: note.at, id, text: note.text, style: note.style });
+    setNoteDraft({
+      picked: note.picked,
+      at: note.at,
+      id,
+      text: note.text,
+      style: note.style,
+      area: stagedArea(note),
+    });
   };
   const removeNote = (id: string) => patchDesignNotes(conv, (have) => have.filter((n) => n.id !== id));
   const editing = noteDraft?.id === undefined ? -1 : all.findIndex((n) => n.id === noteDraft.id);
@@ -135,7 +139,7 @@ export const usePaneStage = ({ machine, design, fromChat, pageUrl, port }: IStag
     pins: <NotePins notes={notes} draft={noteDraft} onOpen={editNote} />,
     overlay: shown && (
       <NoteCard
-        key={`${shown.id ?? shown.picked.selector}@${shown.at.x},${shown.at.y}`}
+        key={`${machine}/${design}/${conv}/${pageUrl}/${shown.id ?? shown.picked.selector}@${shown.at.x},${shown.at.y}`}
         machine={machine}
         design={design}
         pageUrl={pageUrl}
@@ -143,30 +147,32 @@ export const usePaneStage = ({ machine, design, fromChat, pageUrl, port }: IStag
         draft={shown}
         hidden={card.state === PRESENCE.closing}
         onTextChange={(text) => setNoteDraft({ ...shown, text })}
-        batch={shown.id !== undefined}
         gone={shown.picked.id !== null && goneBlocks.includes(shown.picked.id)}
         onStyle={(style) => setNoteDraft({ ...shown, style })}
-        onOk={(words, written, how) => {
-          setNoteDraft(null);
+        onOk={(words, written, signal) => {
           if (shown.area) {
             const { area, picked, style } = shown;
-            void areaMessage(
+            return stageArea(
               area,
               { words, written, style, look: picked.look },
               { url: pageUrl, port: port ?? 0 },
-            ).then(
-              (message) => {
-                if (!message) return;
-                sendMessage(machine, { conversationId: conv, ...message, mode: sendModeNow(conv) });
-                tourSignal('site:note');
-              },
-              (failure: Error) => {
-                toast(t('next.notes.sendFailed'), { tone: 'error', description: failure.message });
-                setNoteDraft({ ...shown, text: words });
-              },
-            );
-            return;
+              signal,
+            ).then((captured) => {
+              if (signal?.aborted) return;
+              setNoteDraft(null);
+              if (!captured) return;
+              const note = {
+                ...captured,
+                id: shown.id ?? `pn${++noteSeq}`,
+                picked,
+                at: shown.at,
+                page: pageUrl,
+                port: port ?? 0,
+              };
+              patchDesignNotes(conv, (have) => putAreaNote(have, note));
+            });
           }
+          setNoteDraft(null);
           void noteLeft(words, written, shown.style, shown.picked.look).then((left) => {
             const { id } = shown;
             if (id) {
@@ -180,25 +186,6 @@ export const usePaneStage = ({ machine, design, fromChat, pageUrl, port }: IStag
               return;
             }
             if (!left) return;
-            // The card's button asks the chat beside at once; a press away keeps the note in its field.
-            if (how === NOTE_OK.send) {
-              const { text, style, saved } = left;
-              sendMessage(machine, {
-                conversationId: conv,
-                text: formatAnnotation({
-                  n: 1,
-                  picked: shown.picked,
-                  comment: text,
-                  style,
-                  saved,
-                  url: pageUrl,
-                  port: port ?? 0,
-                }),
-                mode: sendModeNow(conv),
-              });
-              tourSignal('site:note');
-              return;
-            }
             patchDesignNotes(conv, (have) => [
               ...have,
               {
