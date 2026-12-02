@@ -7,9 +7,9 @@ folder and answers. The chat stays in the sidebar under its project; come back t
 
 ## Pick the agent and the model
 
-The button beside the field picks **the agent** (Claude Code or Codex), **the model** and **the thinking level**:
-low answers at once, medium is for ordinary tasks, high thinks before every step. The choice is remembered for the
-next chats.
+The button beside the field picks **the agent** (Claude Code, OpenAI Codex, or Google Antigravity), **the model**, and
+**the thinking level**: low answers at once, medium is for ordinary tasks, high thinks before every step. The choice is
+remembered for the next chats.
 
 ## What the field can do
 

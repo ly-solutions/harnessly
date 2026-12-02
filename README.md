@@ -6,8 +6,10 @@
 </p>
 
 <p align="center">
-  <strong>Run Claude Code and Codex on your own servers. They keep working with the laptop closed,<br>
-  you answer them from your phone, and you see what each one is doing and what it costs.</strong>
+  <strong>Team workspace and self-hosted hub for AI agents.</strong><br>
+  Run <strong>Claude Code</strong>, <strong>OpenAI Codex</strong>, and <strong>Google Antigravity</strong> on your own servers —
+  ship code, prototypes, presentations, videos, and apps in one window, keep agents working with the laptop closed,
+  and share results with your team from anywhere.
 </p>
 
 <p align="center">
@@ -22,299 +24,347 @@
 </p>
 
 <p align="center">
-  <a href="#features">Features</a> ·
+  <a href="#why-harnessly">Why harnessly</a> ·
+  <a href="#supported-agents-and-models">Agents</a> ·
+  <a href="#team-hub-routines-and-economics">Team Hub</a> ·
+  <a href="#sinopia-studio-prototypes-decks-and-videos">Sinopia Studio</a> ·
+  <a href="#apps-plugins-and-connectors">Apps SDK</a> ·
   <a href="#quick-start">Quick start</a> ·
-  <a href="#apps-and-plugins">Apps</a> ·
-  <a href="#self-hosted-hub">Hub</a> ·
-  <a href="#releases-and-verification">Releases</a> ·
   <a href="docs/comparison.md">Compared</a> ·
-  <a href="docs/README.md">Docs</a> ·
-  <a href="CONTRIBUTING.md">Contributing</a>
+  <a href="docs/README.md">Docs</a>
 </p>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/ly-solutions/harnessly/assets/demo.gif" alt="Three Claude Code agents work on one server; one asks a question and gets the answer from a phone; then the statistics page shows what they did and what it cost" width="960">
+  <img src="https://raw.githubusercontent.com/ly-solutions/harnessly/assets/demo.gif" alt="Three coding agents work on one server; one asks a question and gets the answer from a phone; then the statistics page shows what they did and what it cost" width="960">
 </p>
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/ly-solutions/harnessly/main/install.sh | sh
 ```
 
-One command for Linux and macOS: the latest signed release, checked, started as a service of your account on
-<http://127.0.0.1:8022>. Then open the page and choose your password. [Other ways](#quick-start) ·
-[how it compares](docs/comparison.md).
+One command for Linux and macOS: downloads the latest signed release, verifies checksums, installs `tmux` and `git` if
+missing, and starts the runtime on <http://127.0.0.1:8022>. Open the page and pick your password.
+[Docker, binaries & team hub](#quick-start) · [How harnessly compares](docs/comparison.md) · [Website](https://harnessly.ru)
 
 ---
 
-harnessly is a workspace where people and coding agents work side by side. Claude Code and Codex run as the real CLIs in
-tmux panes on your machines, next to your repositories and tools, and keep running when nobody has a page open.
-harnessly knows what each agent is doing and serves it through one HTTP and WebSocket API and a web UI. It is a Go
-runtime plus a machine agent on the user's machine (small static binaries, no cgo), a web UI compiled into the runtime,
-and an optional hub for teams: sign-in, spaces, and machines connected through one address.
+## Why harnessly
 
-## Features
+Coding agents already write real code, build UI prototypes, and assemble decks — but their work is scattered across
+local terminals, browser tabs, and personal chats. Close your laptop and the session stops; hand a task to a colleague
+and the context is gone; ask what the team spent across models and subscriptions and nobody knows.
 
-### Agents and chats
+**harnessly** turns your own servers and workstations into a **shared workspace for people and AI agents**:
 
-- Claude Code, Codex and plain shells in tabs on the runtime's own tmux server. A terminal socket attaches a pty to any
-  of them.
-- Live tab states (`busy`, `needs-input`, `ready-for-review`, ...), derived from the agent's hooks, status line,
-  transcript, screen and process tree and pushed to every client.
-- Conversations: a timeline over the agents' transcripts (turns, tool runs, plans, questions), subagents, token and
-  cost economics, turn checkpoints as git snapshots. The composer takes slash commands, files, context and dictation.
-- Prompt delivery through a per-tab queue; launch and resume of agents after a restart; Claude agents idle for too long
-  are stopped to free memory and resumed by the next prompt.
-- Usage statistics and provider limits with a forecast, from the transcripts.
-- Agents can start, brief and read other agents in new tabs with the `harnessly` command line tool
-  (`harnessly tab ...`, `harnessly peers`).
-
-### Files, changes, terminal and browser pane
-
-The right pane of a conversation holds a terminal, a file editor, changed files and diffs, a browser for the machine's
-dev servers (a reverse proxy with a DevTools record that agents read through an MCP server), documents and boards
-([integrations](docs/integrations.md)), GitHub and GitLab, subagents and the session's cost. Agents can open a tab of
-the pane for you.
-
-### Sinopia Design
-
-A design space for prototypes, sites and presentations. Every design is a plain folder on your machine, with its page
-model, history and exports (PDF, PNG, PowerPoint, one offline HTML file for a deck). Designs work right after install, with an API
-key or any agent: boards run on the engine built into harnessly. If you have a claude.ai account, you can also add
-Anthropic's engine (optional, Settings → the design section has the command):
-
-```sh
-harnessly design engine fetch
-harnessly design engine status      # what the machine has: engine, browser, ffmpeg
+```mermaid
+flowchart LR
+    clients["Web · Desktop (Tauri) · Phone PWA · Telegram · Voice"] --> hub["Team Hub (optional)<br/>Auth · Orgs · Store · Routines · Economics"]
+    hub -->|"outbound tunnel (no open ports)"| rt["Machine Runtime (Go static binary)"]
+    clients -.->|"standalone mode"| rt
+    rt --> agents["Claude Code · OpenAI Codex · Google Antigravity · Shell (tmux)"]
+    rt --> studio["Sinopia Studio<br/>Prototypes · Sites · Decks · MP4 Videos"]
+    rt --> apps["Apps & Connectors<br/>@harnessly/app-sdk · Safe · MCP · Boards · Docs"]
 ```
 
-Details: [docs/design-engine.md](docs/design-engine.md), [docs/design-pages.md](docs/design-pages.md).
-
-### Apps and plugins
-
-Extend harnessly without forking it. An app is a Claude Code plugin plus one manifest (`harnessly/app.json`): you write
-it once and turn it on where you work, in a chat, a tab of the pane, a full screen of its own or a Sinopia document.
-A plugin is an app without views.
-
-- **Plugins** change how the agent works where they are on: instructions, skills, slash commands, MCP servers. No code
-  runs.
-- **Views** are static pages of your package: a tab of the pane, a card in the chat, the app's own screen, a panel or a
-  check in a Sinopia document. They talk to the host through a small SDK (`chat.read`, `pane.open`, `storage`,
-  `sinopia.*`, ...).
-- **Backend** is yours, not the host's: a remote MCP server, or, for a trusted app, a local program.
-- **Safe by default.** Every call needs a permission named in the manifest, every view runs in a sandboxed frame on an
-  origin of its own, and an app declares its trust tier: `declarative`, `sandboxed` or `trusted`.
-- **Sharing.** Versions and channels (dev, beta, stable), the team's and the public catalog, links, and evals that
-  gate an app's way to stable.
-
-```sh
-harnessly app new acme.cashback --template pane-chat   # start from a template
-harnessly app dev ./cashback                            # install the folder itself while you write it
-harnessly app validate ./cashback --strict              # every problem names its field
-harnessly app publish ./cashback --channel beta         # a beta channel; evals gate the way to stable
-harnessly app docs                                      # the whole guide, built into the binary
-```
-
-Start with [the guide](docs/build-apps/README.md) ([in Russian](docs/ru/build-apps/README.md)): eight chapters from an
-empty folder to a published app. Look up a field, an SDK call or a limit in [the reference](docs/apps.md). Five
-complete examples in [docs/apps](docs/apps):
-
-| Example | What it shows |
+| Pillar | What you get |
 | --- | --- |
-| [mr-review](docs/apps/mr-review) | a plugin only: reviews a merge request in the chat, reads the diff, edits and pushes nothing |
-| [cashback](docs/apps/cashback) | a view in the pane and a card on a Sinopia site: the person picks, the agent sees the choice |
-| [standup](docs/apps/standup) | the [worked example](docs/build-apps/08-worked-example.md): the agent collects updates, a view edits them, a local program keeps them |
-| [deck-lint](docs/apps/deck-lint) | a check in Sinopia presentations: marks slides with too much text and blocks sharing until they are fixed |
-| [moodboard](docs/apps/moodboard) | a new Sinopia document type built entirely from the app SDK, with a schema and its migration |
+| **Real CLI agents, zero lock-in** | Runs real **Claude Code**, **OpenAI Codex**, **Google Antigravity** (`agy` ACP), and plain shells in `tmux` on your own machines with your subscriptions, API keys, local models, or org proxy. |
+| **One window per task** | Conversation timeline, turn git checkpoints, prompt queue, and a right pane with terminal, file editor, diffs, dev-server browser (with DevTools MCP), GitHub/GitLab MRs, boards, and docs. |
+| **Built for teams, not just solo laptops** | Optional self-hosted **Hub** with orgs, spaces, roles, OIDC/passkeys, outbound machine tunnels, agent-to-agent handoff, scheduled **Routines**, Telegram approvals, and team cost/KPI analytics. |
+| **Sinopia Studio** | Interactive prototypes with pinned guest comments, session replays and click maps, slide decks (PDF, PPTX, PNG, offline HTML), **H.264 MP4 video rendering**, and static site publishing with rollback — still viewable when the author's machine is off. |
+| **Extensible without forking** | Build apps and plugins on **`@harnessly/app-sdk`** (**Apache-2.0** — your apps are not bound by AGPL): right-pane tabs, chat cards, full screens, Day Feed / Inbox, and Sinopia checks. |
+| **Self-hosted & verifiable** | Small static Go binaries (no cgo), signed releases with Sigstore/cosign provenance, Secrets Safe (no tokens in chat), and `agent-guard` safety hooks. |
 
-### The safe and connections
+---
 
-- [The safe](docs/safe.md) keeps tokens, passwords and keys for the agents. A secret never travels through the chat:
-  the agent asks by name, the person puts it in, and the agent runs a command with it, the output masked.
-- [Connections](docs/connections.md): Jira, Confluence, YouTrack, Linear, GitLab, GitHub and wikis, connected once by a
-  pasted link. Agents read them with `harnessly issues` and `harnessly pages`.
-- [MCP servers](docs/mcp-connections.md) connected in Settings reach every Claude Code and Codex chat; the runtime
-  keeps the credentials and signs the requests.
+## Supported agents and models
 
-### Voice input
+- **Claude Code** — full CLI in tmux with hooks, status line, transcript timeline, turn git checkpoints, automatic idle
+  stop/resume, and browser link login.
+- **OpenAI Codex** — full CLI with multi-account `CODEX_HOME` profiles, device-code / app-server login, and shared team
+  connections.
+- **Google Antigravity** — native ACP bridge (`harnessly antigravity-acp`) over the official `agy` CLI with Gemini
+  models, thinking effort levels, live permissions, subagents, and transcript sync.
+- **Plain shells & any CLI** — standard terminal tabs on the runtime's own tmux server for scripts, runners, and any
+  other command-line tool.
+- **Bring your own subscriptions, keys & proxies** — Anthropic, OpenAI, Google, Grok, Kimi, GLM, local Ollama, or your
+  company's OpenAI/Anthropic-compatible proxy via [model profiles](docs/model-profiles.md), with zero token markup.
 
-A microphone in the message field. The recording is turned into text on the machine by a built-in
-[whisper.cpp](https://github.com/ggml-org/whisper.cpp) server; nothing is sent to an outside service. The model is
-downloaded once, on the first dictation (`base` or `small`, by processor count). Needs `ffmpeg` (included in the Docker
-images) and `https://` or `localhost`. Turn it off with `RUNTIME_VOICE_ENGINE=off`. See [docs/voice.md](docs/voice.md).
+---
 
-### Ask a human
+## Workspace and right pane
 
-An agent can ask a person a question or request an approval, from the shell:
+- **Live agent state** (`busy`, `needs-input`, `ready-for-review`, …) derived from hooks, status lines, transcripts,
+  screens, and process trees, pushed to every connected client.
+- **Conversation timeline** over transcripts: turns, tool calls, plans, approval prompts, subagents, token and cost
+  economics, and per-turn git checkpoints. Send follow-ups into a per-tab queue or steer immediately.
+- **Agent-to-agent handoff** — agents start, brief, and read peers in neighboring tabs using the `harnessly` CLI
+  (`harnessly tab ...`, `harnessly peers`).
+- **Right pane tools** — terminal, file editor, changed files and diffs, dev-server browser proxy (with DevTools
+  console/network/DOM inspection exposed to agents via MCP), GitHub and GitLab MRs, documents, boards, subagents, and
+  session economics. Agents can open any pane tab for you via `harnessly open`.
+
+---
+
+## Team hub, routines, and economics
+
+Run harnessly standalone on one box, or add the **self-hosted Hub** so a whole team shares one address:
+
+- **Organizations, spaces & access** — accounts, teams, invites (`HUB_SIGNUP=invite`), sign-in via email code, passkey,
+  GitHub, Yandex ID, or any OIDC provider.
+- **Outbound machine tunnels** — connect any server or workstation with one command (`curl ... | sh -s -- --token ...`);
+  machines dial out, so they need **no open inbound ports**. Serve machines on `<id>.<machines-domain>` or `/m/<id>/`.
+- **Routines & automations** — ask in plain language (*"every Monday send release analytics"*, *"watch deploys and alert
+  me on failure"*); the hub schedules runs on your machine, preserves cross-run memory, runs deterministic checks, and
+  delivers reports and artifacts ([docs/hub/routines.md](docs/hub/routines.md),
+  [docs/hub/automations.md](docs/hub/automations.md)).
+- **Team economics & KPI** — organization, team, and personal spend across API keys and pooled subscriptions (`list` vs
+  reconciled `paid` cost), provider quota forecasts, and session KPIs ([docs/hub/analytics.md](docs/hub/analytics.md)).
+- **Ask a human (Telegram & web)** — agents request decisions or explicit approvals with interactive buttons and wait
+  for the answer:
+  ```sh
+  harnessly ask people                                  # who may be tagged, who may approve
+  harnessly ask --to NAME --option A --option B QUESTION...
+  harnessly ask approve --to NAME --link URL WHAT...
+  ```
+- **Works when your machine is off** — the hub's content-addressed store and render worker serve shared Sinopia
+  projects, published sites, decks, and videos 24/7, and queue agent comments until the machine comes back
+  ([docs/hub/sinopia-machine-off.md](docs/hub/sinopia-machine-off.md)).
+
+---
+
+## Sinopia Studio: prototypes, decks, and videos
+
+Sinopia is the visual studio built directly into harnessly. Every project is a plain folder on disk with revision
+history, synced to the hub store when connected:
+
+- **Interactive prototypes & sites** — agents design screens and offer clickable variants. Share a guest link so
+  stakeholders can pin comments directly on the UI; every comment routes back to the agent's chat.
+- **Viewer recordings & click maps** — watch session replays and click heatmaps of shared prototypes to see where users
+  hesitated or clicked.
+- **Presentations (decks)** — generate slide decks from a brief or outline with speaker notes, presentation recording,
+  and one-click export to **PDF, PowerPoint (PPTX), PNG, and standalone offline HTML**.
+- **Video studio (H.264 MP4)** — script, animate, voice over, and render MP4 clips using the built-in **Render Kit**
+  (pinned headless Chromium + `ffmpeg`, verified with `harnessly doctor render`) and the optional hub
+  [render worker](docs/hub/render-worker.md).
+- **Published static sites** — publish any folder or Sinopia project to its own address with content-addressed immutable
+  versions and instant rollback (`harnessly site rollback`, [docs/hub/sites.md](docs/hub/sites.md)).
+
+Works out of the box on the built-in engine; optional vendor engine support is documented in
+[docs/design-engine.md](docs/design-engine.md), [docs/design-pages.md](docs/design-pages.md), and
+[docs/render-kit.md](docs/render-kit.md).
+
+---
+
+## Apps, plugins, and connectors
+
+Extend harnessly without forking it. An **app** is an agent plugin plus one manifest (`harnessly/app.json`); a
+**plugin** is an app without views.
+
+- **UI targets** — a right-pane tab, a card inside the chat, a full standalone screen, a Home Day Feed / Inbox, or a
+  check / custom document type inside Sinopia.
+- **Sandboxed security** — every view runs in an isolated iframe on its own origin with manifest-declared permissions,
+  trust tiers (`declarative`, `sandboxed`, `trusted`), secrets injected only from the safe, and release channels
+  (`dev`, `beta`, `stable`) gated by evals.
+- **Apache-2.0 App SDK** — `@harnessly/app-sdk` is Apache-2.0, so apps you build stay yours and are not bound by AGPL.
+- **Connections & Day Feed** — connect Jira, Confluence, YouTrack, Linear, GitLab, GitHub, and wikis by pasting a link
+  (`harnessly issues`, `harnessly pages`), add remote OAuth MCP servers in Settings, and plug in **connectors**
+  (Telegram, IMAP, CalDAV, RSS, Obsidian, Webhooks, local folders) to power an automated daily inbox
+  ([docs/connections.md](docs/connections.md), [docs/connectors.md](docs/connectors.md),
+  [docs/mcp-connections.md](docs/mcp-connections.md)).
+- **The safe & `agent-guard`** — tokens and passwords stay in [the safe](docs/safe.md) (never printed into chats,
+  masked in command output); [`agent-guard`](https://github.com/ly-solutions/agent-guard) hooks inspect and safely
+  rewrite or block risky shell commands before execution.
 
 ```sh
-harnessly ask people                                  # who may be tagged, who may approve
-harnessly ask --to NAME --option A --option B QUESTION...
-harnessly ask approve --to NAME --link URL WHAT...
+harnessly app new acme.cashback --template pane-chat   # scaffold from a template
+harnessly app dev ./cashback                           # load the folder live while developing
+harnessly app validate ./cashback --strict             # validate manifest, schema, and permissions
+harnessly app publish ./cashback --channel beta        # publish to beta; evals gate stable
+harnessly app docs                                     # full guide built into the binary
 ```
 
-The question goes to a Telegram chat through a bot you linked, with the person tagged and answer buttons; the person
-answers in Telegram or on the page. `harnessly ask` waits for the answer (exit 4 when it does not come in time; for
-`approve`, exit 0 means approved). Bots, contacts and approvers are set in Settings, Notifications, in the People
-section. Agents can also send plain messages with `harnessly notify send`.
+Start with [the app developer guide](docs/build-apps/README.md) ([in Russian](docs/ru/build-apps/README.md)) and
+[the apps reference](docs/apps.md), or copy one of the five complete examples in [docs/apps](docs/apps):
 
-### Notifications and the update notice
+| Example | What it demonstrates |
+| --- | --- |
+| [mr-review](docs/apps/mr-review) | Plugin-only: reviews a merge request in chat, reads the diff, edits and pushes nothing |
+| [cashback](docs/apps/cashback) | Right-pane view + interactive card on a Sinopia site: person picks, agent sees the choice |
+| [standup](docs/apps/standup) | End-to-end [worked example](docs/build-apps/08-worked-example.md): agent collects updates, view edits them, local backend stores them |
+| [deck-lint](docs/apps/deck-lint) | Sinopia presentation check: flags overcrowded slides and blocks sharing until fixed |
+| [moodboard](docs/apps/moodboard) | Brand-new Sinopia document type built entirely on the App SDK, with schema and migrations |
 
-- Web push when a turn ends or an agent asks for input; Telegram bots as above.
-- A standalone runtime built from a release checks the project's GitHub releases at start and every 12 hours and shows
-  a quiet "new version" notice with a link to the notes. It follows the `stable` channel unless
-  `RUNTIME_UPDATE_CHANNEL=latest` ([update channels](docs/self-host/update-channels.md)). The check sends nothing but the standard request headers;
-  `RUNTIME_UPDATE_CHECK=0` turns it off. See [Updates](docs/deploy.md#updates).
+---
 
-### Hub
+## Clients and voice
 
-For a team, the hub is the one address people sign in at.
+- **Web UI & mobile PWA** — responsive interface compiled right into the Go runtime binary, with mobile install
+  onboarding and web push notifications when a turn finishes or needs input.
+- **Native desktop app** — lightweight Rust/[Tauri 2](native/README.md) desktop app for macOS, Windows, and Linux
+  (fast startup, system webview, multi-window, deep links `harnessly://open/...`, local or remote hub), alongside the
+  [Electron shell](desktop/README.md).
+- **Obsidian & Raycast** — companion clients in [`clients/obsidian`](clients/obsidian) and
+  [`clients/raycast`](clients/raycast).
+- **Local voice dictation & voice assistant** — built-in on-machine [whisper.cpp](https://github.com/ggml-org/whisper.cpp)
+  speech-to-text (nothing sent to an external service; disable with `RUNTIME_VOICE_ENGINE=off`, see
+  [docs/voice.md](docs/voice.md)), synced voice takes in the hub, and an assistant that reads chats and memory to answer
+  questions directly.
 
-- Spaces and invitations (by email or by link); `HUB_SIGNUP=invite` limits sign-up to administrators and invited people.
-- Sign-in by email code, passkey, GitHub or Yandex ID (and any OIDC provider). A way without its settings is not offered.
-- Machines connect outbound with one command, so they need no open port. In subdomain mode (`HUB_RUNTIME_DOMAIN`) a
-  machine opens at `<id>.<machines domain>`, one origin per machine; otherwise at `/m/<id>/` on the hub.
+---
 
 ## Quick start
 
-### One command
+### One command (Linux & macOS)
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/ly-solutions/harnessly/main/install.sh | sh
 ```
 
-The installer puts the latest release into `~/.local/bin`, checks the archive against the release's `checksums.txt`
-(and its sigstore signature when `cosign` is installed), installs `tmux` and `git` when they are missing, and starts
-the runtime as a systemd user service on Linux or a launchd agent on macOS, listening on `127.0.0.1:8022` only. Run it
-again to update. Options go after `sh -s --`: `--version X.Y.Z`, `--port N`, `--no-service`, `--uninstall` (keeps
-your data in `~/.harnessly`); `--help` lists them all. On a remote server it prints the `ssh -L` command that brings
-the page to your computer. Details: [docs/deploy.md](docs/deploy.md#quick-start-with-the-installer).
+Installs the latest signed release into `~/.local/bin`, verifies `checksums.txt` (and Sigstore signature when `cosign`
+is installed), ensures `tmux` and `git` are present, and starts a systemd user service (Linux) or launchd agent (macOS)
+on `127.0.0.1:8022`. Run again to update; `--help` lists options (`--version`, `--port`, `--no-service`, `--uninstall`).
+Details: [docs/deploy.md](docs/deploy.md#quick-start-with-the-installer).
 
 ### Docker
 
 ```sh
-docker run -d --name harnessly -p 127.0.0.1:8022:8022 -v harnessly-home:/home/agent ghcr.io/ly-solutions/harnessly:latest
+docker run -d --name harnessly -p 127.0.0.1:8022:8022 -v harnessly-home:/home/agent ghcr.io/ly-solutions/harnessly:with-agents
 docker logs harnessly | grep -i password
 ```
 
-Open <http://127.0.0.1:8022>, enter the `Initial password` the second command printed, and choose your own. Workspaces,
-data and the agents' logins live on the `harnessly-home` volume. The image has no agent CLIs; use
-`ghcr.io/ly-solutions/harnessly:with-agents` for Claude Code and Codex. Tags: `X.Y.Z` (pin this in production), `X.Y`,
-`latest`, and the same with a `-with-agents` suffix. Images are for linux/amd64 and linux/arm64.
+Open <http://127.0.0.1:8022>, sign in with the printed `Initial password`, and choose your own. The `:with-agents` tag
+includes Claude Code and Codex; use `:latest` (or pinned `:X.Y.Z` in production) for the runtime without agent CLIs.
+Images are built for `linux/amd64` and `linux/arm64`.
 
-### Release binary
-
-Needs `tmux` and `git`. Each [release](https://github.com/ly-solutions/harnessly/releases) has
-`harnessly_<version>_<os>_<arch>.tar.gz` for `linux` and `darwin` on `amd64` and `arm64`, with the `runtime` (the page
-is compiled in), the `agent` and the `harnessly` command line tool.
-
-```sh
-VERSION=$(curl -fsSL https://api.github.com/repos/ly-solutions/harnessly/releases/latest | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')
-OS=linux ARCH=amd64                     # OS: linux or darwin; ARCH: amd64 or arm64
-BASE=https://github.com/ly-solutions/harnessly/releases/download/v$VERSION
-ARCHIVE=harnessly_${VERSION}_${OS}_${ARCH}.tar.gz
-curl -fsSLO "$BASE/$ARCHIVE" -O "$BASE/checksums.txt" -O "$BASE/checksums.txt.sigstore.json"
-# verify first, see "Releases and verification" below
-tar xzf "$ARCHIVE"
-RUNTIME_GATE_LISTEN=127.0.0.1:8022 RUNTIME_GATE_UPSTREAM= RUNTIME_APP_BASE_PATH=/ ./runtime
-```
-
-Open <http://127.0.0.1:8022> and choose your password. Read [the first visit](docs/deploy.md#the-first-visit) before
-you listen on anything other than `127.0.0.1`. To keep it running, use
-[systemd](docs/deploy.md#systemd-one-host-one-account).
-
-### From source
-
-```sh
-git clone https://github.com/ly-solutions/harnessly.git && cd harnessly
-make run        # builds web/ and the runtime with the page, serves http://127.0.0.1:8022
-```
-
-Needs Go (the version in [`go.mod`](go.mod)), Node.js 22 with pnpm, tmux and git. `docker compose up -d --build` starts
-the whole workspace with boards and artifacts on <http://localhost:8022>; Helm and Argo CD examples are in
-[docs/deploy.md](docs/deploy.md). To drive the runtime's HTTP API by hand against a throwaway home, see
-[Getting started](docs/getting-started.md).
-
-Agents need their CLIs installed and logged in where the runtime runs (`npm install -g @anthropic-ai/claude-code`,
-`npm install -g @openai/codex`); see [what the agents need](docs/deploy.md#what-the-agents-need).
-
-## Self-hosted hub
+### Self-hosted team hub
 
 ```sh
 git clone https://github.com/ly-solutions/harnessly && cd harnessly
-docker compose -f compose.hub.yaml up -d --build      # the hub and one machine, http://hub.localhost:8040
+docker compose -f compose.hub.yaml up -d --build      # hub + one machine at http://hub.localhost:8040
 ```
 
-Only `HUB_PUBLIC_URL` is required. The hub image is built locally from this repository. Without a mail server the
-sign-in code is in the hub's log, marked `DEV`. Connect other machines with the installer the hub serves:
+Only `HUB_PUBLIC_URL` is required. Without SMTP configured, the sign-in code is printed to the hub log (`DEV`). Connect
+additional machines with the installer served by your hub:
 
 ```sh
 curl -fsSL https://hub.example.com/install | sudo sh -s -- --token <code> --profile dir
 ```
 
-Profiles are `dir`, `container` and `full`. Caddy with automatic TLS, systemd, Helm and the subdomain mode:
-[docs/hub/deploy.md](docs/hub/deploy.md); connecting a machine: [docs/hub/machine.md](docs/hub/machine.md).
+Profiles: `dir`, `container`, `full`. Production deployment with Caddy TLS, systemd, Helm, and subdomain mode:
+[docs/hub/deploy.md](docs/hub/deploy.md) · [docs/hub/machine.md](docs/hub/machine.md).
+
+### Release binary or from source
+
+<details>
+<summary>Manual release binary download</summary>
+
+Needs `tmux` and `git`. Each [release](https://github.com/ly-solutions/harnessly/releases) ships
+`harnessly_<version>_<os>_<arch>.tar.gz` (`linux`/`darwin`, `amd64`/`arm64`) with `runtime`, `agent`, and `harnessly`:
+
+```sh
+VERSION=$(curl -fsSL https://api.github.com/repos/ly-solutions/harnessly/releases/latest | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')
+OS=linux ARCH=amd64
+BASE=https://github.com/ly-solutions/harnessly/releases/download/v$VERSION
+ARCHIVE=harnessly_${VERSION}_${OS}_${ARCH}.tar.gz
+curl -fsSLO "$BASE/$ARCHIVE" -O "$BASE/checksums.txt" -O "$BASE/checksums.txt.sigstore.json"
+tar xzf "$ARCHIVE"
+RUNTIME_GATE_LISTEN=127.0.0.1:8022 RUNTIME_GATE_UPSTREAM= RUNTIME_APP_BASE_PATH=/ ./runtime
+```
+
+Read [the first visit](docs/deploy.md#the-first-visit) before listening beyond `127.0.0.1`.
+
+</details>
+
+<details>
+<summary>Build from source</summary>
+
+Needs Go (version in [`go.mod`](go.mod)), Node.js 22 with `pnpm`, `tmux`, and `git`:
+
+```sh
+git clone https://github.com/ly-solutions/harnessly.git && cd harnessly
+make run        # builds web/ and the Go runtime with embedded UI on http://127.0.0.1:8022
+```
+
+`docker compose up -d --build` starts the full stack with boards and documents. To install agent CLIs manually:
+`npm install -g @anthropic-ai/claude-code`, `npm install -g @openai/codex`, or install Google Antigravity (`agy`).
+See [what the agents need](docs/deploy.md#what-the-agents-need).
+
+</details>
+
+---
+
+## How harnessly compares
+
+| | harnessly | Claude Code / Cowork / Design | Cursor | Hermes Agent / OpenClaw | Paseo / T3 Code / Orca / Happy |
+| --- | --- | --- | --- | --- | --- |
+| **License & self-host** | AGPL-3.0 (App SDK: Apache-2.0); self-hosted runtime & hub | Proprietary, Anthropic cloud | Proprietary local IDE | MIT / OSS; self-hosted agent | Apache-2.0 / MIT; local daemon |
+| **Agents** | Claude Code, Codex, Antigravity, any shell | Anthropic models only | IDE agent (Cursor / BYOK) | Own autonomous agent (BYOM) | Multi-CLI wrappers (worktrees) |
+| **Team hub & roles** | Orgs, spaces, roles, OIDC, outbound tunnels | Cloud Team/Enterprise | Cloud team billing | Personal / gateway-first | Single-user focus |
+| **Prototypes, decks, video** | Sinopia Studio: prototypes, sites, PDF/PPTX, H.264 MP4 | Claude Design (no video / self-host) | — | — | — |
+| **Apps SDK & connectors** | `@harnessly/app-sdk` (Apache-2.0), Day Feed, Safe, MCP | Plugins & MCP | VS Code extensions & MCP | Markdown skills / gateways | Plugins (Paseo/Orca), MCP |
+| **Team economics & routines** | Org spend/KPI, scheduled routines, Telegram approvals | Org billing | Subscription limits | Cron / memory / Telegram | Personal totals (T3 Code) |
+
+Pick **Cursor** when you want an interactive AI code editor on your laptop. Pick **Hermes** or **OpenClaw** when you
+want a personal autonomous agent in Telegram or Markdown folders. Pick **Paseo / T3 Code / Orca / Happy** for a
+single-developer multi-worktree wrapper. Pick **harnessly** when you want a **self-hosted team workspace and hub** for
+real CLI agents plus prototypes, decks, videos, routines, and apps.
+
+Full side-by-side matrix with sources and caveats: **[docs/comparison.md](docs/comparison.md)**.
+
+---
 
 ## Releases and verification
 
-A pushed `vX.Y.Z` tag runs the [release workflow](.github/workflows/release.yml):
+Every pushed `vX.Y.Z` tag runs [`.github/workflows/release.yml`](.github/workflows/release.yml) with keyless GitHub OIDC
+signing (no long-lived signing keys):
 
-- GoReleaser builds the archives for linux and darwin (amd64, arm64) and makes a GitHub release with `checksums.txt`
-  and its keyless cosign signature `checksums.txt.sigstore.json`. The archives get a build provenance attestation.
-- A multi-arch image (linux/amd64, linux/arm64) is pushed to `ghcr.io/ly-solutions/harnessly`, signed keyless with
-  cosign and attested.
-- Nothing is signed with a key kept anywhere: signatures and attestations use the run's GitHub OIDC identity.
+- GoReleaser publishes `linux`/`darwin` (`amd64`/`arm64`) archives, `checksums.txt`, Sigstore bundle
+  `checksums.txt.sigstore.json`, and build provenance attestations.
+- Multi-arch Docker images (`ghcr.io/ly-solutions/harnessly:latest` and `:with-agents`) are signed keyless with `cosign`
+  and attested.
 
-Verify an archive (needs [cosign](https://docs.sigstore.dev/cosign/installation/) and, for provenance, the
-[GitHub CLI](https://cli.github.com/)):
+<details>
+<summary>Verify archive or container image with cosign and gh</summary>
 
 ```sh
+# Archive
 cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
   --certificate-identity "https://github.com/ly-solutions/harnessly/.github/workflows/release.yml@refs/tags/v$VERSION" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
-grep " $ARCHIVE\$" checksums.txt | sha256sum -c -          # on macOS: shasum -a 256 -c -
+grep " $ARCHIVE\$" checksums.txt | sha256sum -c -
 gh attestation verify "$ARCHIVE" --repo ly-solutions/harnessly
-```
 
-Verify the image:
-
-```sh
+# Container image
 cosign verify ghcr.io/ly-solutions/harnessly:latest \
   --certificate-identity-regexp '^https://github.com/ly-solutions/harnessly/\.github/workflows/release\.yml@refs/tags/v' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 gh attestation verify oci://ghcr.io/ly-solutions/harnessly:latest --repo ly-solutions/harnessly
 ```
 
-## Docs
+</details>
 
-| | |
-| --- | --- |
-| [Compared](docs/comparison.md) | harnessly next to Happy, Paseo, T3 Code, Orca and Claude Code Remote Control |
-| [Getting started](docs/getting-started.md) | build, run standalone, open tabs, run agents, connect the machine agent |
-| [Deploy](docs/deploy.md) | quick start, verification, updating, systemd, Docker, compose, Helm, Argo CD |
-| [Configuration](docs/configuration.md) | every `RUNTIME_*` and `AGENT_*` variable |
-| [Build apps and plugins](docs/build-apps/README.md) | the guide: from an empty folder to a published app, views and backend, with diagrams and examples ([in Russian](docs/ru/build-apps/README.md)) |
-| [Apps reference](docs/apps.md) | every manifest field, SDK call, limit and security layer of apps |
-| [Example apps](docs/apps) | mr-review, cashback, standup, deck-lint, moodboard: complete packages to copy from |
-| [The safe](docs/safe.md) | secrets for the agents without the chat: storage, the ask flow, the threat model |
-| [Connections](docs/connections.md) | trackers, wikis and code hosts by a pasted link; the agents' `harnessly issues` |
-| [MCP servers](docs/mcp-connections.md) | remote MCP servers from Settings: OAuth sign-in, the proxy, how the agents get them |
-| [Voice input](docs/voice.md) | the microphone, the built-in recognition, how to change or turn it off |
-| [Board engine](docs/design-engine.md) | the built-in engine, the optional vendor engine, moving upstream changes over |
-| [Render kit](docs/render-kit.md) | pinned Chrome, ffmpeg and fonts; `harnessly doctor render` |
-| [Design pages](docs/design-pages.md) | the page model of a design project and the page commands |
-| [Integrations](docs/integrations.md) | boards, artifacts and the agent skills |
-| [Architecture](docs/architecture.md) | the hub, the machine agent and the runtime: what runs where, the runtime gate, the core, tmux, the repository layout |
-| [Slices](docs/slices.md) | the slices of routes and switching them per machine |
-| [The hub](docs/hub/deploy.md) | [deploy](docs/hub/deploy.md), [connecting a machine](docs/hub/machine.md), [architecture](docs/hub/architecture.md), [API](docs/hub/api.md) |
-| [Changelog](CHANGELOG.md) | what changed in each version |
-| [Contributing](CONTRIBUTING.md) | development setup, tests, commit convention; [Security](SECURITY.md), [Code of Conduct](CODE_OF_CONDUCT.md) |
+---
 
-harnessly is young: versions are `0.x` and a minor version may change the API.
+## Documentation
+
+The built-in **/help** page of every harnessly install serves the same documentation (and agents read it with
+`harnessly docs`). Full index: **[docs/README.md](docs/README.md)**.
+
+- **Start**: [Getting started](docs/getting-started.md) · [First steps guide](docs/start/README.md) ([RU](docs/ru/start/README.md)) · [Compared](docs/comparison.md)
+- **Self-hosting & Hub**: [Deploy](docs/deploy.md) · [Configuration](docs/configuration.md) · [Self-host overview](docs/self-host/README.md) · [Hub deploy](docs/hub/deploy.md) · [Connecting machines](docs/hub/machine.md) · [Routines](docs/hub/routines.md) · [Team analytics](docs/hub/analytics.md)
+- **Sinopia Studio**: [Board engine](docs/design-engine.md) · [Design pages](docs/design-pages.md) · [Render kit (PDF/PPTX/MP4)](docs/render-kit.md) · [Guest links](docs/design-sharing.md) · [Published sites](docs/hub/sites.md) · [Works with machine off](docs/hub/sinopia-machine-off.md)
+- **Apps, Security & Connections**: [Build apps & plugins](docs/build-apps/README.md) ([RU](docs/ru/build-apps/README.md)) · [Apps reference](docs/apps.md) · [The safe](docs/safe.md) · [Connections](docs/connections.md) · [Connectors & Inbox](docs/connectors.md) · [MCP servers](docs/mcp-connections.md) · [Model profiles](docs/model-profiles.md) · [Voice](docs/voice.md)
+- **Clients & Internals**: [Native desktop (Tauri 2)](native/README.md) · [Electron desktop](desktop/README.md) · [Architecture](docs/architecture.md) · [Hub architecture](docs/hub/architecture.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+
+harnessly is under active `0.x` development; minor versions may change internal APIs.
 
 ## License
 
-[GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only). If you run a changed harnessly as a service, the AGPL
-asks you to offer its source to the people who use it. For use under other terms, a commercial licence is available
-from [Ly Solutions](https://github.com/ly-solutions). Versions up to and including the last release before this change
-were published under Apache-2.0 and stay so. The app SDK `@harnessly/app-sdk` stays Apache-2.0, so apps built on it
-are not bound by the AGPL. Third-party licences: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[GNU Affero General Public License v3.0](LICENSE) (`AGPL-3.0-only`). If you run a modified harnessly as a network
+service, the AGPL asks you to offer its source to the people who use it. Commercial licenses are available from
+[Ly Solutions](https://github.com/ly-solutions).
+
+The app SDK **`@harnessly/app-sdk`** stays **Apache-2.0**, so apps and plugins built on it are not bound by the AGPL.
+Releases published prior to the license change remain Apache-2.0. Third-party notices:
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
