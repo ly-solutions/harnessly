@@ -85,6 +85,7 @@ var Routes = all(
 		"GET /api/orgs/{org}/accounts",
 		"POST /api/orgs/{org}/accounts",
 		"PATCH /api/orgs/{org}/accounts/{id}",
+		"GET /api/orgs/{org}/efficiency/channels",
 		"GET /api/orgs/{org}/changes",
 		"POST /api/orgs/{org}/changes",
 		"GET /api/orgs/{org}/changes/effects",

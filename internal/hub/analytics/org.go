@@ -35,6 +35,7 @@ func (s *Service) mountOrg(mux *http.ServeMux) {
 	mux.Handle("GET /api/orgs/{org}/spend", s.gate(s.cached(s.spend)))
 	mux.Handle("GET /api/orgs/{org}/kpis", s.gate(s.cached(s.orgKPIs)))
 	mux.Handle("GET /api/orgs/{org}/kpis/{kpi}/series", s.gate(s.cached(s.kpiSeries)))
+	mux.Handle("GET /api/orgs/{org}/efficiency/channels", s.gate(s.efficiencyChannels))
 	s.mountSpendDaily(mux)
 	s.mountChanges(mux)
 	s.mountPeople(mux)

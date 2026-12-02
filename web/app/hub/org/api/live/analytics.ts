@@ -518,11 +518,14 @@ export const liveAnalytics = (ctx: () => AnalyticsCtx): AnalyticsApi => ({
   },
   efficiencyChannels: async ({ period }): Promise<EffChannel[] | null> => {
     const c = ctx();
-    const days = Math.min(92, Math.max(1, daysBetween(period.from, period.to) + 1));
     try {
       const r = await contractGet<{
         channels: { channel: EffChannel['id']; sessions: number; costUsd: number; mrs: number }[];
-      }>(orgPath(c.org, '/efficiency/overview'), { scope: c.role === 'member' ? 'me' : 'team', days });
+      }>(orgPath(c.org, '/efficiency/channels'), {
+        scope: scopeParam(c),
+        personal: c.role === 'member' ? '1' : undefined,
+        ...range(period),
+      });
       return r.channels.map((x) => ({ id: x.channel, sessions: x.sessions, usd: x.costUsd, mrs: x.mrs }));
     } catch (e) {
       if (e instanceof OrgApiError && e.code === 'not_ready') return null;

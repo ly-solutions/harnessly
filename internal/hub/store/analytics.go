@@ -484,6 +484,8 @@ func (s Store) UserAccountedUntil(ctx context.Context, userID, orgKey, stream st
 // ScopeFilter picks the top-level sessions of an organization, or of one of its tenants or teams.
 type ScopeFilter struct {
 	OrgKey  string
+	UserID  string // optional caller for personal breakdowns
+	Funding string // optional funding source
 	SpaceID string // "" for every tenant
 	TeamID  string // "" for every team
 	From    int64  // started_at >= From
@@ -502,6 +504,14 @@ func (f ScopeFilter) where() (string, []any) {
 	if f.TeamID != "" {
 		q += ` AND team_id = ?`
 		args = append(args, f.TeamID)
+	}
+	if f.UserID != "" {
+		q += ` AND user_id = ?`
+		args = append(args, f.UserID)
+	}
+	if f.Funding != "" {
+		q += ` AND funding = ?`
+		args = append(args, f.Funding)
 	}
 	return q, args
 }

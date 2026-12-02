@@ -334,13 +334,11 @@ func ComputeOverview(ctx context.Context, st store.Store, org, user string, from
 		return Overview{}, err
 	}
 	out := Overview{From: from.In(loc).Format("2006-01-02"), To: to.In(loc).AddDate(0, 0, -1).Format("2006-01-02"),
-		Days: make([]OverviewDay, 0, len(order)), Markers: []Marker{}, Channels: []OverviewChannel{}}
+		Days: make([]OverviewDay, 0, len(order)), Markers: []Marker{}}
 	if out.Markers, err = markersBetween(ctx, st, from, to); err != nil {
 		return Overview{}, err
 	}
-	channels := map[string]*OverviewChannel{}
-	refs := make([]store.SessionRef, 0, len(ss))
-	chanOf := map[store.SessionRef]string{}
+	channels := newChannelTotals(len(ss))
 	var scanned int64
 	var carryAll, ctxAll float64
 	for _, x := range ss {
@@ -350,17 +348,7 @@ func ComputeOverview(ctx context.Context, st store.Store, org, user string, from
 			continue
 		}
 		scanned = max(scanned, x.UpdatedAt)
-		ch := channelOf(x.Origin)
-		c := channels[ch]
-		if c == nil {
-			c = &OverviewChannel{Channel: ch}
-			channels[ch] = c
-		}
-		c.Sessions++
-		c.MRs += int(met["mrs"])
-		ref := store.SessionRef{OrgKey: x.OrgKey, Provider: x.Provider, SessionKey: x.SessionKey}
-		refs = append(refs, ref)
-		chanOf[ref] = ch
+		channels.add(x, int(met["mrs"]))
 		a.sessions++
 		if user != "" {
 			a.mrs += int(met["mrs"])
@@ -408,28 +396,70 @@ func ComputeOverview(ctx context.Context, st store.Store, org, user string, from
 		out.Totals.MRs += d.MRs
 		out.Days = append(out.Days, d)
 	}
-	out.Totals.Sessions = len(refs)
+	out.Totals.Sessions = len(channels.refs)
 	out.Totals.CarryTokens = int64(carryAll)
 	out.Totals.ReadingShare = share(carryAll, ctxAll)
-	if len(refs) > 0 {
-		sums, _, err := st.SessionSums(ctx, refs)
+	out.Channels, err = channels.rows(ctx, st)
+	if err != nil {
+		return Overview{}, err
+	}
+	if scanned > 0 {
+		v := time.UnixMilli(scanned).UTC().Format(time.RFC3339)
+		out.ScannedAt = &v
+	}
+	return out, nil
+}
+
+// SessionChannels totals the list-price cost (including subagents) and MRs of the supplied top-level sessions by launch channel.
+func SessionChannels(ctx context.Context, st store.Store, ss []store.AgentSession) ([]OverviewChannel, error) {
+	totals := newChannelTotals(len(ss))
+	for _, x := range ss {
+		totals.add(x, int(metricsMap(x.Metrics)["mrs"]))
+	}
+	return totals.rows(ctx, st)
+}
+
+type channelTotals struct {
+	channels     map[string]*OverviewChannel
+	refs         []store.SessionRef
+	channelOfRef map[store.SessionRef]string
+}
+
+func newChannelTotals(n int) channelTotals {
+	return channelTotals{channels: map[string]*OverviewChannel{}, refs: make([]store.SessionRef, 0, n), channelOfRef: make(map[store.SessionRef]string, n)}
+}
+
+func (t *channelTotals) add(x store.AgentSession, mrs int) {
+	ch := channelOf(x.Origin)
+	c := t.channels[ch]
+	if c == nil {
+		c = &OverviewChannel{Channel: ch}
+		t.channels[ch] = c
+	}
+	c.Sessions++
+	c.MRs += mrs
+	ref := store.SessionRef{OrgKey: x.OrgKey, Provider: x.Provider, SessionKey: x.SessionKey}
+	t.refs = append(t.refs, ref)
+	t.channelOfRef[ref] = ch
+}
+
+func (t *channelTotals) rows(ctx context.Context, st store.Store) ([]OverviewChannel, error) {
+	out := []OverviewChannel{}
+	if len(t.refs) > 0 {
+		sums, _, err := st.SessionSums(ctx, t.refs)
 		if err != nil {
-			return Overview{}, err
+			return nil, err
 		}
 		for _, x := range sums {
-			if c := channels[chanOf[x.SessionRef]]; c != nil {
+			if c := t.channels[t.channelOfRef[x.SessionRef]]; c != nil {
 				c.CostUSD += float64(x.ListCostMicros) / 1e6
 			}
 		}
 	}
 	for _, name := range []string{"tab", "automation", "eval"} {
-		if c := channels[name]; c != nil {
-			out.Channels = append(out.Channels, *c)
+		if c := t.channels[name]; c != nil {
+			out = append(out, *c)
 		}
-	}
-	if scanned > 0 {
-		v := time.UnixMilli(scanned).UTC().Format(time.RFC3339)
-		out.ScannedAt = &v
 	}
 	return out, nil
 }
