@@ -18,6 +18,7 @@ import (
 
 	"github.com/ly-solutions/harnessly/internal/gate"
 	"github.com/ly-solutions/harnessly/internal/journal"
+	"github.com/ly-solutions/harnessly/internal/memsync"
 	"github.com/ly-solutions/harnessly/internal/sameorigin"
 	"github.com/ly-solutions/harnessly/internal/voice/router"
 )
@@ -30,10 +31,11 @@ func voiceRouter(d deps) *router.Router {
 	own := func(ctx context.Context, instructions, prompt string) (string, error) {
 		return gpt.Complete(ctx, model, instructions, prompt)
 	}
-	projects := filepath.Join(env("CLAUDE_CONFIG_DIR", filepath.Join(d.Home, ".claude")), "projects")
+	claudeDir := env("CLAUDE_CONFIG_DIR", filepath.Join(d.Home, ".claude"))
+	projects := filepath.Join(claudeDir, "projects")
 	return &router.Router{
 		Ask:    router.First(own, router.CodexAsker("", model, "")),
-		Recall: router.MemoryRecaller(projects),
+		Recall: router.MemoryRecaller(projects, memsync.AutoMemoryDir(claudeDir, d.Home)),
 	}
 }
 

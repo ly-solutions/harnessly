@@ -139,7 +139,7 @@ func voiceHandoff(step, mode, task, text string) {
 // voiceNotes are the person's agents' notes about them in the project of the chat a call was opened from: the
 // descriptions of their Claude Code memories of type user or feedback (realtime.MemoryNotes).
 func voiceNotes(d deps) func(conv string) []string {
-	projects := filepath.Join(env("CLAUDE_CONFIG_DIR", filepath.Join(d.Home, ".claude")), "projects")
+	claudeDir := env("CLAUDE_CONFIG_DIR", filepath.Join(d.Home, ".claude"))
 	return func(conv string) []string {
 		if d.ChatWork == nil {
 			return nil
@@ -152,7 +152,7 @@ func voiceNotes(d deps) func(conv string) []string {
 		if !ok || cwd == "" {
 			return nil
 		}
-		return realtime.MemoryNotes(memsync.MemoryDir(projects, cwd))
+		return realtime.MemoryNotes(memsync.ResolveMemoryDir(claudeDir, d.Home, cwd))
 	}
 }
 

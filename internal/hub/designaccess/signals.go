@@ -4,11 +4,12 @@ import (
 	"context"
 
 	"github.com/ly-solutions/harnessly/internal/hub/eventbus"
+	"github.com/ly-solutions/harnessly/internal/safego"
 )
 
 // A change of access is said on the hub's bus (access.changed): every replica's held page polls of the space
-// wake on it (SpaceChanged), and a worker of the leader sends the new snapshot to the space's machines, whichever part
-// of the hub changed the access (a grant here, a member or a team elsewhere, an expiry).
+// wake on it (SpaceChanged) and every replica kicks the space's machines connected to it so their design-access.json
+// snapshot updates without waiting for refreshEvery, whichever part of the hub changed the access.
 
 // Signaler is the part of the bus the service uses (eventbus.Bus).
 type Signaler interface {
@@ -28,6 +29,25 @@ func (s *Service) UseBus(b Signaler) {
 	b.Follow([]string{eventbus.TypeAccessChanged}, func(e eventbus.Event) {
 		if space := e.Facts["space"]; space != "" {
 			s.SpaceChanged(space)
+			s.kickSpaceServed(space)
+		}
+	})
+}
+
+// kickSpaceServed schedules a snapshot push for every machine of space connected to this replica: HandleSignal runs
+// only on the leader, whereas s.serving holds only the machines attached to this replica.
+func (s *Service) kickSpaceServed(space string) {
+	s.mu.Lock()
+	has := len(s.serving) > 0
+	s.mu.Unlock()
+	if !has {
+		return
+	}
+	safego.Go("designaccess signal kick", func() {
+		ctx, cancel := context.WithTimeout(context.Background(), pushTimeout)
+		defer cancel()
+		for _, id := range s.spaceMachines(ctx, space) {
+			s.kick(id)
 		}
 	})
 }

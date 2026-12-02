@@ -89,3 +89,39 @@ func TestAccessIsSaidOnTheBusAndWakesTheSpace(t *testing.T) {
 		delete(r.svc.timers, id)
 	}
 }
+
+// A replica that is not the bus leader still serves machines over WebSocket: following access.changed on the bus must
+// kick the space's machines attached to that replica so their design-access.json updates at once instead of waiting
+// for refreshEvery.
+func TestBusSignalKicksMachinesOnNonLeaderReplica(t *testing.T) {
+	r := newSpaceRig(t, true)
+	bus := &fakeBus{}
+	r.svc.UseBus(bus)
+
+	r.svc.mu.Lock()
+	r.svc.serving[r.mate.ID] = true
+	r.svc.mu.Unlock()
+
+	bus.say(eventbus.Event{Type: eventbus.TypeAccessChanged, Facts: map[string]string{"space": r.owner.SpaceID}})
+
+	deadline := time.Now().Add(time.Second)
+	for {
+		r.svc.mu.Lock()
+		kicked := r.svc.timers[r.mate.ID] != nil
+		r.svc.mu.Unlock()
+		if kicked {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("non-leader replica did not kick its served machine on access.changed")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	r.svc.mu.Lock()
+	for id, tm := range r.svc.timers {
+		tm.Stop()
+		delete(r.svc.timers, id)
+	}
+	r.svc.mu.Unlock()
+}

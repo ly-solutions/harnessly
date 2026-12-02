@@ -118,4 +118,14 @@ func TestMemoryRecallerFindsByStems(t *testing.T) {
 	if len(got) != 1 || !strings.Contains(got[0], "Три тарифа") {
 		t.Fatalf("got %v", got)
 	}
+
+	// Extra memory directory outside <root>/*/memory (e.g. autoMemoryDirectory in settings.json).
+	extra := t.TempDir()
+	if err := os.WriteFile(filepath.Join(extra, "shared.md"), []byte("---\nname: shared\ndescription: общая память агентов\n---\nПодключена через autoMemoryDirectory."), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gotExtra := MemoryRecaller(root, extra)(context.Background(), "общая память")
+	if len(gotExtra) != 1 || !strings.Contains(gotExtra[0], "autoMemoryDirectory") {
+		t.Fatalf("gotExtra %v", gotExtra)
+	}
 }

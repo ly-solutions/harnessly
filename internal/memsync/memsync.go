@@ -533,3 +533,44 @@ func Known(projectsDir string) []Project {
 func MemoryDir(projectsDir, cwd string) string {
 	return filepath.Join(projectsDir, EntryName(cwd), "memory")
 }
+
+// AutoMemoryDir reads autoMemoryDirectory from Claude Code's settings.json under claudeDir, expanding a leading "~/".
+// Returns "" when unset, unreadable, or not an absolute path.
+func AutoMemoryDir(claudeDir, home string) string {
+	if claudeDir == "" {
+		return ""
+	}
+	raw, err := os.ReadFile(filepath.Join(claudeDir, "settings.json"))
+	if err != nil {
+		return ""
+	}
+	var cfg struct {
+		Dir string `json:"autoMemoryDirectory"`
+	}
+	if json.Unmarshal(raw, &cfg) != nil {
+		return ""
+	}
+	dir := strings.TrimSpace(cfg.Dir)
+	if dir == "" {
+		return ""
+	}
+	if rest, ok := strings.CutPrefix(dir, "~/"); ok {
+		if home == "" {
+			return ""
+		}
+		dir = filepath.Join(home, rest)
+	}
+	if !filepath.IsAbs(dir) {
+		return ""
+	}
+	return filepath.Clean(dir)
+}
+
+// ResolveMemoryDir returns Claude Code's effective memory folder for cwd: autoMemoryDirectory from settings.json when
+// set, otherwise the per-project folder under <claudeDir>/projects/<entry>/memory.
+func ResolveMemoryDir(claudeDir, home, cwd string) string {
+	if dir := AutoMemoryDir(claudeDir, home); dir != "" {
+		return dir
+	}
+	return MemoryDir(filepath.Join(claudeDir, "projects"), cwd)
+}

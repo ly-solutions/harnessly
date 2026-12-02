@@ -275,3 +275,34 @@ func TestRefusedPutHoldsTheRest(t *testing.T) {
 		t.Fatalf("next sync pushed %d, errors %v", len(rep.Pushed), rep.Errors)
 	}
 }
+
+func TestAutoMemoryDirAndResolve(t *testing.T) {
+	home := t.TempDir()
+	claudeDir := filepath.Join(home, ".claude")
+	cwd := "/home/u/workspace/app"
+
+	// Without settings.json, ResolveMemoryDir falls back to the per-cwd folder.
+	wantFallback := MemoryDir(filepath.Join(claudeDir, "projects"), cwd)
+	if got := ResolveMemoryDir(claudeDir, home, cwd); got != wantFallback {
+		t.Fatalf("fallback = %q, want %q", got, wantFallback)
+	}
+
+	// With ~/ autoMemoryDirectory, it expands under home.
+	write(t, claudeDir, "settings.json", `{"autoMemoryDirectory":"~/.claude/projects/shared/memory"}`)
+	wantTilde := filepath.Join(home, ".claude", "projects", "shared", "memory")
+	if got := AutoMemoryDir(claudeDir, home); got != wantTilde {
+		t.Fatalf("tilde = %q, want %q", got, wantTilde)
+	}
+	if got := ResolveMemoryDir(claudeDir, home, cwd); got != wantTilde {
+		t.Fatalf("resolve tilde = %q, want %q", got, wantTilde)
+	}
+
+	// Relative paths are ignored and fall back to per-cwd.
+	write(t, claudeDir, "settings.json", `{"autoMemoryDirectory":"relative/memory"}`)
+	if got := AutoMemoryDir(claudeDir, home); got != "" {
+		t.Fatalf("relative = %q, want empty", got)
+	}
+	if got := ResolveMemoryDir(claudeDir, home, cwd); got != wantFallback {
+		t.Fatalf("resolve relative = %q, want %q", got, wantFallback)
+	}
+}

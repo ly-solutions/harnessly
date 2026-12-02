@@ -10,15 +10,33 @@ import (
 )
 
 // MemoryRecaller searches the agents' memory folders under root (Claude Code's <config>/projects/*/memory, one file
-// per memory) for a query: the files whose words meet the query's most, as «description: the start of the body».
+// per memory) and any extraDirs (such as autoMemoryDirectory from settings.json) for a query: the files whose words
+// meet the query's most, as «description: the start of the body».
 // The words are compared by their stems (the first five letters), so «обсуждали» meets «обсуждение».
-func MemoryRecaller(root string) Recaller {
+func MemoryRecaller(root string, extraDirs ...string) Recaller {
 	return func(ctx context.Context, query string) []string {
 		want := stems(query)
 		if len(want) == 0 {
 			return nil
 		}
 		files, _ := filepath.Glob(filepath.Join(root, "*", "memory", "*.md"))
+		seenFiles := make(map[string]bool, len(files))
+		for _, f := range files {
+			seenFiles[filepath.Clean(f)] = true
+		}
+		for _, dir := range extraDirs {
+			if dir == "" {
+				continue
+			}
+			extra, _ := filepath.Glob(filepath.Join(dir, "*.md"))
+			for _, f := range extra {
+				clean := filepath.Clean(f)
+				if !seenFiles[clean] {
+					seenFiles[clean] = true
+					files = append(files, f)
+				}
+			}
+		}
 		type hit struct {
 			score int
 			line  string
