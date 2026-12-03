@@ -63,6 +63,13 @@ type IssueSource interface {
 	Issue(ctx context.Context, key string) (*Issue, error)
 }
 
+// IssueWriter creates, updates and comments on issues.
+type IssueWriter interface {
+	CreateIssue(ctx context.Context, in IssueCreate) (*Issue, error)
+	UpdateIssue(ctx context.Context, key string, in IssueUpdate) (*Issue, error)
+	CommentIssue(ctx context.Context, key, text string) (*Comment, error)
+}
+
 // CodeSource is a client of a code host: its merge requests.
 type CodeSource interface {
 	// MergeRequests searches merge requests by words of the title and description, newest update first, each with the
@@ -75,6 +82,12 @@ type PageSource interface {
 	SearchPages(ctx context.Context, q Query) ([]Page, error)
 	// Page is one page by its id, with its body.
 	Page(ctx context.Context, id string) (*Page, error)
+}
+
+// PageWriter creates and updates wiki pages.
+type PageWriter interface {
+	CreatePage(ctx context.Context, in PageCreate) (*Page, error)
+	UpdatePage(ctx context.Context, id string, in PageUpdate) (*Page, error)
 }
 
 // LinkTarget is what a link on a connection's host points at.

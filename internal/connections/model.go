@@ -280,6 +280,43 @@ type Query struct {
 	State string `json:"state,omitempty"`
 }
 
+// IssueCreate is the input to create a new issue in a tracker.
+type IssueCreate struct {
+	Project     string   `json:"project"`
+	Title       string   `json:"title"`
+	Description string   `json:"description,omitempty"`
+	Type        string   `json:"type,omitempty"`
+	Priority    string   `json:"priority,omitempty"`
+	Assignee    string   `json:"assignee,omitempty"`
+	Parent      string   `json:"parent,omitempty"`
+	Labels      []string `json:"labels,omitempty"`
+}
+
+// IssueUpdate is a partial update to an existing issue. Nil pointers leave the field unchanged.
+type IssueUpdate struct {
+	Title       *string  `json:"title,omitempty"`
+	Description *string  `json:"description,omitempty"`
+	Status      *string  `json:"status,omitempty"`
+	Priority    *string  `json:"priority,omitempty"`
+	Assignee    *string  `json:"assignee,omitempty"`
+	Labels      []string `json:"labels,omitempty"`
+	SetLabels   bool     `json:"setLabels,omitempty"`
+}
+
+// PageCreate is the input to create a new wiki page.
+type PageCreate struct {
+	Space  string `json:"space,omitempty"`
+	Parent string `json:"parent,omitempty"`
+	Title  string `json:"title"`
+	Body   string `json:"body,omitempty"`
+}
+
+// PageUpdate is a partial update to an existing wiki page. Nil pointers leave the field unchanged.
+type PageUpdate struct {
+	Title *string `json:"title,omitempty"`
+	Body  *string `json:"body,omitempty"`
+}
+
 // MergeRequest is a merge request (pull request) of a code host in one format.
 type MergeRequest struct {
 	IID                 int       `json:"iid"`
@@ -321,11 +358,13 @@ var (
 	ErrUnsupported = errors.New("unsupported")
 	// ErrUnknown: the link is not a product we know.
 	ErrUnknown = errors.New("unknown-product")
+	// ErrBadRequest: required input is missing or malformed.
+	ErrBadRequest = errors.New("bad-request")
 )
 
 // Reason is the short word for an error the page and the CLI show.
 func Reason(err error) string {
-	for _, e := range []error{ErrDenied, ErrNotFound, ErrUnsupported, ErrUnknown, ErrUnreachable} {
+	for _, e := range []error{ErrDenied, ErrNotFound, ErrUnsupported, ErrUnknown, ErrBadRequest, ErrUnreachable} {
 		if errors.Is(err, e) {
 			return e.Error()
 		}

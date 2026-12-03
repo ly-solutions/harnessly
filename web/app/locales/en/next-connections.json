@@ -1,10 +1,10 @@
 {
   "next.settings.section.connections": "Connections",
-  "next.settings.lead.connections": "Your tracker, wiki and code host: agents read tasks and pages from them",
+  "next.settings.lead.connections": "Your tracker, wiki and code host: agents read and update tasks and pages there",
   "next.connections.title": "Connected",
   "next.connections.add": "Connect another",
-  "next.connections.empty": "Connect your tracker, wiki or code host, and agents read its tasks and pages. A link is enough.",
-  "next.connections.foot": "Tokens are kept encrypted in this machine's safe and never come back to the page. Agents only read with them; replies and approvals in Code review go in your name through your own connection.",
+  "next.connections.empty": "Connect your tracker, wiki or code host, and agents read and update its tasks and pages. A link is enough.",
+  "next.connections.foot": "Tokens are kept encrypted in this machine's safe and never come back to the page. Agents work with tasks and pages through the runtime without holding your tokens; replies and approvals in Code review go in your name through your own connection.",
   "next.connections.paste": "Paste a link to your tracker, wiki or code host",
   "next.connections.paste.placeholder": "Any link to the service",
   "next.connections.find": "Find",

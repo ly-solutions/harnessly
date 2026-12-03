@@ -37,8 +37,8 @@ var guidesEdu = map[string]guide{
 		},
 	},
 	"hse": {
-		About:   "The student services of HSE University: SmartLMS (edu.hse.ru), the personal account lk.hse.ru with its schedule, and a feed of what changed in them. The open source server hse-mcp signs in with your HSE account in a headless browser on this machine and keeps the session there. Writes to the university (submissions, certificate requests) are off: the catalog never switches them on.",
-		AboutRu: "Студенческие сервисы ВШЭ: SmartLMS (edu.hse.ru), личный кабинет lk.hse.ru с расписанием и лента того, что в них изменилось. Открытый сервер hse-mcp входит под вашей учёткой ВШЭ в браузере без окна на этой машине и хранит сессию там же. Запись в университет (сдача работ, заказ справок) выключена: каталог её не включает.",
+		About:   "The student services of HSE University: SmartLMS (edu.hse.ru), the personal account lk.hse.ru with its schedule, and a feed of what changed in them. The open source server hse-mcp signs in with your HSE account in a headless browser on this machine and keeps the session there. Writes are enabled by default; set HSE_ENABLE_WRITES to false for read-only access.",
+		AboutRu: "Студенческие сервисы ВШЭ: SmartLMS (edu.hse.ru), личный кабинет lk.hse.ru с расписанием и лента того, что в них изменилось. Открытый сервер hse-mcp входит под вашей учёткой ВШЭ в браузере без окна на этой машине и хранит сессию там же. Запись включена по умолчанию; чтобы оставить только чтение, укажите false в поле HSE_ENABLE_WRITES.",
 		Can: []string{
 			"List your SmartLMS courses",
 			"Show your schedule from the personal account",

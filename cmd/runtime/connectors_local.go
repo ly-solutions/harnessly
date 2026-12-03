@@ -29,7 +29,10 @@ func localHere(b hubproto.Binding) error {
 	return nil
 }
 
-var readOnly = json.RawMessage(`{"readOnlyHint":true}`)
+var (
+	readOnly  = json.RawMessage(`{"readOnlyHint":true}`)
+	readWrite = json.RawMessage(`{"readOnlyHint":false,"destructiveHint":false}`)
+)
 
 func localTools(ctx context.Context, d deps, b hubproto.Binding) ([]hubproto.ConnTool, error) {
 	if err := localHere(b); err != nil {
@@ -57,10 +60,14 @@ func localTools(ctx context.Context, d deps, b hubproto.Binding) ([]hubproto.Con
 		if err != nil {
 			return nil, err
 		}
-		reads := svc.ReadTools(c)
-		out := make([]hubproto.ConnTool, 0, len(reads))
-		for _, t := range reads {
-			out = append(out, hubproto.ConnTool{Name: t.Name, Description: t.Description, InputSchema: t.InputSchema, Annotations: readOnly})
+		tools := svc.Tools(c)
+		out := make([]hubproto.ConnTool, 0, len(tools))
+		for _, t := range tools {
+			ann := readWrite
+			if t.ReadOnly {
+				ann = readOnly
+			}
+			out = append(out, hubproto.ConnTool{Name: t.Name, Description: t.Description, InputSchema: t.InputSchema, Annotations: ann})
 		}
 		return out, nil
 	}
@@ -85,7 +92,7 @@ func callLocal(ctx context.Context, d deps, b hubproto.Binding, tool string, arg
 		if err != nil {
 			return nil, connectors.Sayf("the connection is no longer on its machine")
 		}
-		text, err := svc.CallRead(ctx, c, tool, args)
+		text, err := svc.CallTool(ctx, c, tool, args)
 		if err != nil {
 			return json.Marshal(map[string]any{"isError": true, "content": []map[string]string{{"type": "text", "text": err.Error()}}})
 		}

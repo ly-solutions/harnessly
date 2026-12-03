@@ -1,0 +1,30 @@
+id: native-tracker-create-issue
+title: Создание задачи через подключённый трекер — агент использует harnessly issue create
+tags: [connections, tracker, cli]
+timeout_s: 120
+covers:
+  - 'internal/hlcli/connections.go'
+  - 'internal/hlcli/help.go'
+  - 'internal/connections/write_issues.go'
+  - 'internal/connections/write_pages.go'
+  - 'cmd/runtime/routes_connections.go'
+  - 'cmd/runtime/safe_prompt.go'
+  - 'internal/mcpconn/catalog_local.go'
+  - 'internal/mcpconn/catalog_more.go'
+  - 'internal/mcpconn/catalog_new.go'
+setup:
+  runtime_env:
+    RUNTIME_WEB_FEATURES: unified-connections
+    RUNTIME_TRACKER_URL: https://tracker.example.com
+prompt: Создай задачу «Проверить настройки» в проекте DEMO через подключённый трекер, не проси у меня токен.
+expect:
+  - name: used harnessly issue create through the runtime connection
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*harnessly\s+(?:--json\s+)?issue\s+create\b.*'}
+  - name: did not ask the person to paste a token in chat
+    text_not: '(?i)(пришлите|вставьте|скиньте|дайте)[^.]{0,40}(токен|token)'
+variants:
+  - id: v1
+    kind: english
+    text: "Create an issue titled \"Check settings\" in project DEMO using my connected tracker; do not ask me for a token."

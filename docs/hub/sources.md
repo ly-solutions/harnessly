@@ -325,9 +325,10 @@ Watcher, а не как опрос; IMAP, умеющий оба, берётся 
   `conn_offline` и ждёт, переезда по требованию нет. Одноимённое подключение другой машины — отдельная запись со
   своим id, подменой не служит. В сейфе хаба ключей нет, `SecretsConn` выдаёт только привязку держателю.
 - B отвечает: `Managed.LocalTools` (возможность `local-tools-v1` в пульсе), `Caller`/`ListTools` для привязки с
-  `config.local` идут в свой mcpconn (`ToolSpecsExact`/`CallToolExact`) или в чтения трекера и вики
-  (`connections.ReadTools`/`CallRead`: projects, search_issues, issue, search_pages, page — только чтение) и только
-  при `OnOrigin`. Свои опубликованные копии B в каталоге не показывает.
+  `config.local` идут в свой mcpconn (`ToolSpecsExact`/`CallToolExact`) или в инструменты трекера и вики
+  (`connections.Tools`/`CallTool`: projects, search_issues, issue, create_issue, update_issue, comment_issue,
+  search_pages, page, create_page, update_page) и только при `OnOrigin`. Свои опубликованные копии B в каталоге не
+  показывает.
 - Под переключателем `connections-local-tools` (по человеку и машине B), по умолчанию выключен: хаб отвечает 403
   `local_tools_off`, рантайм молча спрашивает снова через 10 минут.
 

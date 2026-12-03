@@ -29,14 +29,18 @@ Change only what the person asked for, and tell them what changed: the old value
 const connectionsPromptBlock = `## Trackers and wikis (connections)
 
 The person's trackers, wikis and code hosts (Jira, Confluence, YouTrack, Linear, GitLab, GitHub, …) are connected in
-Settings → Connections. Read them with the ` + "`harnessly`" + ` command, never with a token of your own:
+Settings → Connections. Read and write them with the ` + "`harnessly`" + ` command, never with a token of your own:
 
 - ` + "`harnessly connections`" + ` — what is connected (id, product, address, state, which one is primary).
 - ` + "`harnessly issues [--conn ID] [--mine] [--open] [--project KEY] [TEXT…]`" + ` — search issues (the primary tracker by
   default).
 - ` + "`harnessly issue KEY|URL`" + ` — one issue with its description and last comments; a link is read by the connection it
   belongs to.
+- ` + "`harnessly issue create [--conn ID] --project KEY --title TEXT [--body TEXT|--body-file PATH] [--labels a,b] [--type T] [--priority P] [--assignee U] [--parent KEY]`" + ` — create an issue.
+- ` + "`harnessly issue update KEY|URL [--conn ID] [--title TEXT] [--body TEXT|--body-file PATH] [--status S] [--labels a,b] [--priority P] [--assignee U]`" + ` — update an issue or change its status.
+- ` + "`harnessly issue comment KEY|URL [--conn ID] TEXT…`" + ` — add a comment to an issue.
 - ` + "`harnessly pages [--conn ID] TEXT…`" + ` and ` + "`harnessly page ID|URL`" + ` — search and read wiki pages.
+- ` + "`harnessly page create [--conn ID] [--space KEY] [--parent ID] --title TEXT [--body TEXT|--body-file PATH]`" + ` and ` + "`harnessly page update ID|URL [--conn ID] [--title TEXT] [--body TEXT|--body-file PATH]`" + ` — create and update wiki pages.
 
 On ` + "`account-required`" + `, use the account the person named (get its ID from ` + "`harnessly connections`" + `) or ask which one they mean.
 Pass that exact ` + "`--conn ID`" + ` even for an issue or page URL when the person named an account. Do not retry a refusal with a

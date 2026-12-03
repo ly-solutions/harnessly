@@ -617,6 +617,32 @@ func (s *Service) Issues(c Conn) (IssueSource, error) {
 	return src, nil
 }
 
+// IssueWrites opens a connection's issue writer.
+func (s *Service) IssueWrites(c Conn) (IssueWriter, error) {
+	cl, err := s.Open(c)
+	if err != nil {
+		return nil, err
+	}
+	w, ok := cl.(IssueWriter)
+	if !ok {
+		return nil, fmt.Errorf("%w: %s cannot write issues", ErrUnsupported, c.Kind)
+	}
+	return w, nil
+}
+
+// PageWrites opens a connection's page writer.
+func (s *Service) PageWrites(c Conn) (PageWriter, error) {
+	cl, err := s.Open(c)
+	if err != nil {
+		return nil, err
+	}
+	w, ok := cl.(PageWriter)
+	if !ok {
+		return nil, fmt.Errorf("%w: %s cannot write pages", ErrUnsupported, c.Kind)
+	}
+	return w, nil
+}
+
 // Code opens a connection's code source: it needs the code capability.
 func (s *Service) Code(c Conn) (CodeSource, error) {
 	if !c.Has(Code) {

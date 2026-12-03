@@ -100,7 +100,8 @@ issue on the deployment's GitLab) get a preview whatever is primary.
 ## Routes
 
 `<platform>` is `RUNTIME_PLATFORM_API` (default `/api/platform`). The page's routes want a page session of the same
-origin; the CLI's want the cli-token and only read.
+origin; the CLI's want the cli-token and allow reading and writing issues and pages (adding, renaming or removing
+connections stays page-only).
 
 | Route | Answer |
 | --- | --- |
@@ -112,12 +113,17 @@ origin; the CLI's want the cli-token and only read.
 | `DELETE <platform>/connections/<id>` | 204; the credentials leave the safe |
 | `GET <platform>/connections/<id>/projects` | `{projects}` |
 | `GET <platform>/connections/<id>/issues?q=&mine=1&open=1&project=&native=&limit=` | `{issues}` |
+| `POST <platform>/connections/<id>/issues` `{project, title, description?, type?, priority?, assignee?, parent?, labels?}` | `{issue}` |
 | `GET <platform>/connections/<id>/issue?key=` | `{issue}` |
+| `PATCH <platform>/connections/<id>/issue?key=` `{title?, description?, status?, priority?, assignee?, labels?}` | `{issue}` |
+| `POST <platform>/connections/<id>/issue/comments?key=` `{text}` | `{comment}` |
 | `GET <platform>/connections/<id>/mrs?q=&state=opened\|merged\|closed\|all&limit=` | `{mrs}`: merge requests of a connection with the `code` capability (GitLab), up to 10, each with the pipeline at its head |
 | `GET <platform>/connections/<id>/pages?q=&limit=` | `{pages}` |
+| `POST <platform>/connections/<id>/pages` `{space?, parent?, title, body?}` | `{page}` |
 | `GET <platform>/connections/<id>/page?id=` | `{page}` |
+| `PATCH <platform>/connections/<id>/page?id=` `{title?, body?}` | `{page}` |
 | `GET <platform>/connections/resolve?url=` | `{connection, target: {kind, key}, issue?, page?}`; 404 when no connection owns the link |
-| `GET /api/cli/connections`, `/api/cli/connections/resolve`, `/api/cli/connections/<id>/projects\|issues\|issue\|pages\|page` | the same reads for agents |
+| `GET /api/cli/connections`, `/api/cli/connections/resolve`, `GET/POST/PATCH /api/cli/connections/<id>/projects\|issues\|issue\|issue/comments\|mrs\|pages\|page` | the same reads and resource writes for agents |
 
 Refusals are `{error: reason}`: `unknown-product` 422, `denied` 424 (the service refused the credentials — never 401 or
 403, which the page reads as its own session), `not-found` 404, `unsupported` and `bad-request` 400, `read-only` 409,
@@ -153,8 +159,9 @@ The agent's `open` command refuses a `link` answer with the same words instead o
 ## From the person's other machines
 
 With the hub's switch `connections-local-tools` on, a machine publishes its trackers and wikis (and its own MCP servers)
-to the hub without their keys, and the agents of the person's other machines read them through the hub: `projects`,
-`search_issues`, `issue`, `search_pages`, `page`. Only the machine that keeps the keys answers; while it is off the call
+to the hub without their keys, and the agents of the person's other machines read and write them through the hub:
+`projects`, `search_issues`, `issue`, `create_issue`, `update_issue`, `comment_issue`, `search_pages`, `page`,
+`create_page`, `update_page`. Only the machine that keeps the keys answers; while it is off the call
 says so and waits. Details: docs/hub/sources.md «Подключения машины для других машин».
 
 ## For agents
@@ -165,9 +172,14 @@ harnessly issues --mine --open              my open issues in the primary tracke
 harnessly issues --conn ID --project ABC login bug
 harnessly issue ABC-12                      one issue with its description and last comments
 harnessly issue https://acme.atlassian.net/browse/ABC-12   a link is read by the connection that owns it
+harnessly issue create --project org/repo --title "Bug" --body "Details" [--conn ID] [--labels bug]
+harnessly issue update org/repo#12 --status closed [--conn ID]
+harnessly issue comment org/repo#12 "Fixed" [--conn ID]
 harnessly mrs --state opened HRN-796        merge requests that name a task, with their pipelines (GitLab, capability code)
 harnessly pages onboarding                  search the primary wiki
 harnessly page ID|URL                       read one page
+harnessly page create --space ENG --title "Runbook" --body "..." [--conn ID]
+harnessly page update 123456 --title "Runbook" --body "..." [--conn ID]
 ```
 
 By default (`unified-connections`, on unless `RUNTIME_WEB_FEATURES` lists `-unified-connections`), a command

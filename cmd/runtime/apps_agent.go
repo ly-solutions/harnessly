@@ -89,14 +89,24 @@ func agentRouteAllowed(r *http.Request) bool {
 			return true
 		}
 	}
+	// The person's connections (harnessly connections | issues | issue | pages | page): reads and resource writes
+	// through the runtime, which holds the tokens; adding/changing/removing connections stays page-only.
+	if rest, ok := strings.CutPrefix(path, "/api/cli/connections/"); ok {
+		if _, what, ok := strings.Cut(rest, "/"); ok {
+			switch {
+			case r.Method == http.MethodPost && (what == "issues" || what == "issue/comments" || what == "pages"):
+				return true
+			case r.Method == http.MethodPatch && (what == "issue" || what == "page"):
+				return true
+			}
+		}
+	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		return false
 	}
 	if slices.Contains(agentReadRoutes[:], path) {
 		return true
 	}
-	// The person's connections (harnessly connections | issues | issue | pages | page): reads through the runtime,
-	// which holds the tokens; nothing of them is changed by a GET.
 	if path == "/api/cli/connections" || strings.HasPrefix(path, "/api/cli/connections/") {
 		return true
 	}

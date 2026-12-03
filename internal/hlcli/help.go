@@ -234,10 +234,15 @@ TRACKERS AND WIKIS (the person's Jira, Confluence, YouTrack, Linear, GitLab, Git
   harnessly issue KEY|URL [--conn ID]
                                     one issue with its description and last comments; a link is read by the
                                     connection it belongs to
+  harnessly issue create [--conn ID] --project KEY --title TEXT [--body TEXT|--body-file PATH] [--labels a,b] [--type T] [--priority P] [--assignee U] [--parent KEY]
+  harnessly issue update KEY|URL [--conn ID] [--title TEXT] [--body TEXT|--body-file PATH] [--status S] [--labels a,b] [--priority P] [--assignee U]
+  harnessly issue comment KEY|URL [--conn ID] [--body TEXT|--body-file PATH] [TEXT...]
   harnessly mrs [--conn ID] [--state opened|merged|closed|all] [--limit N] TEXT...
                                     merge requests of the GitLab connection whose title or description has TEXT
                                     (up to 10): project!iid, state, pipeline, title, link
   harnessly pages [--conn ID] TEXT...   search wiki pages;  harnessly page ID|URL [--conn ID]   read one
+  harnessly page create [--conn ID] [--space KEY] [--parent ID] --title TEXT [--body TEXT|--body-file PATH]
+  harnessly page update ID|URL [--conn ID] [--title TEXT] [--body TEXT|--body-file PATH]
                                     Never ask for a tracker's token: if a service is not connected, ask the person to
                                     connect it in Settings → Connections.
 
@@ -775,8 +780,8 @@ and say so, or stop and leave the question for the person.
 const connectionsHelp = `harnessly connections | issues | issue | mrs | pages | page
 
 The person's trackers, wikis and code hosts are connected in Settings → Connections (Jira, Confluence, YouTrack, Linear,
-GitLab, GitHub, …, in the cloud or on their own servers). These commands read them through the runtime: you never hold
-their tokens. Reads only.
+GitLab, GitHub, …, in the cloud or on their own servers). These commands read and write through the runtime: you never
+hold their tokens.
 
   harnessly connections                       id, product, name, address, capabilities, state (primary, deployment)
   harnessly issues --mine --open              my open issues in the primary tracker
@@ -784,9 +789,14 @@ their tokens. Reads only.
   harnessly issues --native 'project = ABC AND status = "In Review"'   a query in the product's own language
   harnessly issue ABC-12                      a key of the primary tracker (--conn for another one)
   harnessly issue https://acme.atlassian.net/browse/ABC-12   a link: the connection that owns it answers
+  harnessly issue create --project org/repo --title "Bug" --body "Details" [--conn ID] [--labels bug]
+  harnessly issue update org/repo#12 --status closed [--title …] [--body …] [--conn ID]
+  harnessly issue comment org/repo#12 "Fixed in main" [--conn ID]
   harnessly mrs --state opened HRN-796       merge requests that name a task, with their pipelines (GitLab)
   harnessly pages onboarding checklist        search the primary wiki
   harnessly page https://acme.atlassian.net/wiki/spaces/ENG/pages/123456/Runbook
+  harnessly page create --space ENG --title "Runbook" --body "..." [--parent ID] [--conn ID]
+  harnessly page update 123456 --title "Runbook" --body "..." [--conn ID]
 
 --json prints the runtime's answer as it is. "refused: denied" means the service no longer accepts the connection: ask
 the person to reconnect it. A link no connection owns, or a product that is not connected: ask the person to connect

@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -26,11 +28,13 @@ import (
 //
 //	GET|POST <platform>/connections, POST <platform>/connections/detect, GET <platform>/connections/resolve,
 //	PATCH|DELETE <platform>/connections/<id>, POST <platform>/connections/<id>/check,
-//	GET <platform>/connections/<id>/projects|issues|issue|mrs|pages|page
+//	GET|POST <platform>/connections/<id>/issues|pages, GET|PATCH <platform>/connections/<id>/issue|page,
+//	POST <platform>/connections/<id>/issue/comments, GET <platform>/connections/<id>/projects|mrs
 //	                                     the person's page: a page session, same origin
-//	GET /api/cli/connections, /api/cli/connections/resolve, /api/cli/connections/<id>/projects|issues|issue|mrs|pages|page
+//	GET /api/cli/connections, /api/cli/connections/resolve, /api/cli/connections/<id>/projects|issues|issue|mrs|pages|page,
+//	POST /api/cli/connections/<id>/issues|issue/comments|pages, PATCH /api/cli/connections/<id>/issue|page
 //	                                     an agent of this machine: the cli-token (harnessly connections, issues, …);
-//	                                     reads only
+//	                                     reads and writes resources, never adds, changes or removes connections
 //
 // Credentials come in only by the page's connect and are kept in the safe as conn-<id>; no answer and no log line
 // carries one (a log line names ids, kinds and reasons).
@@ -334,10 +338,6 @@ func connectionRoutesOf(d deps, cs *connections.Service) []gate.Route {
 			connJSON(w, http.StatusForbidden, map[string]string{"error": "Forbidden"})
 			return false
 		}
-		if r.Method != http.MethodGet {
-			connJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
-			return false
-		}
 		return true
 	}
 	notAllowed := func(w http.ResponseWriter) {
@@ -535,6 +535,176 @@ func connectionRoutesOf(d deps, cs *connections.Service) []gate.Route {
 		connJSON(w, http.StatusOK, map[string]any{key: out})
 	}
 
+	// write handles resource mutations on one connection: create/update/comment issue, create/update page.
+	write := func(w http.ResponseWriter, r *http.Request, id, what string) {
+		switch {
+		case (what == "issues" || what == "issue/comments" || what == "pages") && r.Method == http.MethodPost:
+		case (what == "issue" || what == "page") && r.Method == http.MethodPatch:
+		default:
+			notAllowed(w)
+			return
+		}
+		c, err := cs.Get(id)
+		if err != nil {
+			connRefusal(w, err, nil)
+			return
+		}
+		rawBody, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+		if err != nil || len(strings.TrimSpace(string(rawBody))) == 0 {
+			badBody(w)
+			return
+		}
+		ctx, cancel := ctxOf(r)
+		defer cancel()
+		var out any
+		key := ""
+		switch {
+		case what == "issues" && r.Method == http.MethodPost:
+			var in connections.IssueCreate
+			if json.Unmarshal(rawBody, &in) != nil {
+				badBody(w)
+				return
+			}
+			src, err := cs.IssueWrites(c)
+			if err == nil {
+				key = "issue"
+				out, err = src.CreateIssue(ctx, in)
+			}
+			if err != nil {
+				agent.Log("info", "connections: write failed", agent.F{K: "id", V: c.ID}, agent.F{K: "kind", V: string(c.Kind)},
+					agent.F{K: "what", V: "create_issue"}, agent.F{K: "reason", V: connReason(err)})
+				connRefusal(w, err, nil)
+				return
+			}
+		case what == "issue" && r.Method == http.MethodPatch:
+			var in struct {
+				Key         string   `json:"key"`
+				Title       *string  `json:"title"`
+				Description *string  `json:"description"`
+				Status      *string  `json:"status"`
+				Priority    *string  `json:"priority"`
+				Assignee    *string  `json:"assignee"`
+				Labels      []string `json:"labels"`
+			}
+			rawMap := map[string]json.RawMessage{}
+			if json.Unmarshal(rawBody, &in) != nil || json.Unmarshal(rawBody, &rawMap) != nil {
+				badBody(w)
+				return
+			}
+			issueKey := strings.TrimSpace(r.URL.Query().Get("key"))
+			if issueKey == "" {
+				issueKey = strings.TrimSpace(in.Key)
+			}
+			if issueKey == "" {
+				badBody(w)
+				return
+			}
+			_, setLabels := rawMap["labels"]
+			src, err := cs.IssueWrites(c)
+			if err == nil {
+				key = "issue"
+				out, err = src.UpdateIssue(ctx, issueKey, connections.IssueUpdate{
+					Title:       in.Title,
+					Description: in.Description,
+					Status:      in.Status,
+					Priority:    in.Priority,
+					Assignee:    in.Assignee,
+					Labels:      in.Labels,
+					SetLabels:   setLabels,
+				})
+			}
+			if err != nil {
+				agent.Log("info", "connections: write failed", agent.F{K: "id", V: c.ID}, agent.F{K: "kind", V: string(c.Kind)},
+					agent.F{K: "what", V: "update_issue"}, agent.F{K: "reason", V: connReason(err)})
+				connRefusal(w, err, nil)
+				return
+			}
+		case what == "issue/comments" && r.Method == http.MethodPost:
+			var in struct {
+				Key  string `json:"key"`
+				Text string `json:"text"`
+				Body string `json:"body"`
+			}
+			if json.Unmarshal(rawBody, &in) != nil {
+				badBody(w)
+				return
+			}
+			issueKey := strings.TrimSpace(r.URL.Query().Get("key"))
+			if issueKey == "" {
+				issueKey = strings.TrimSpace(in.Key)
+			}
+			text := in.Text
+			if text == "" {
+				text = in.Body
+			}
+			if issueKey == "" || strings.TrimSpace(text) == "" {
+				badBody(w)
+				return
+			}
+			src, err := cs.IssueWrites(c)
+			if err == nil {
+				key = "comment"
+				out, err = src.CommentIssue(ctx, issueKey, text)
+			}
+			if err != nil {
+				agent.Log("info", "connections: write failed", agent.F{K: "id", V: c.ID}, agent.F{K: "kind", V: string(c.Kind)},
+					agent.F{K: "what", V: "comment_issue"}, agent.F{K: "reason", V: connReason(err)})
+				connRefusal(w, err, nil)
+				return
+			}
+		case what == "pages" && r.Method == http.MethodPost:
+			var in connections.PageCreate
+			if json.Unmarshal(rawBody, &in) != nil {
+				badBody(w)
+				return
+			}
+			src, err := cs.PageWrites(c)
+			if err == nil {
+				key = "page"
+				out, err = src.CreatePage(ctx, in)
+			}
+			if err != nil {
+				agent.Log("info", "connections: write failed", agent.F{K: "id", V: c.ID}, agent.F{K: "kind", V: string(c.Kind)},
+					agent.F{K: "what", V: "create_page"}, agent.F{K: "reason", V: connReason(err)})
+				connRefusal(w, err, nil)
+				return
+			}
+		case what == "page" && r.Method == http.MethodPatch:
+			var in struct {
+				ID    string  `json:"id"`
+				Title *string `json:"title"`
+				Body  *string `json:"body"`
+			}
+			if json.Unmarshal(rawBody, &in) != nil {
+				badBody(w)
+				return
+			}
+			pageID := strings.TrimSpace(r.URL.Query().Get("id"))
+			if pageID == "" {
+				pageID = strings.TrimSpace(in.ID)
+			}
+			if pageID == "" {
+				badBody(w)
+				return
+			}
+			src, err := cs.PageWrites(c)
+			if err == nil {
+				key = "page"
+				out, err = src.UpdatePage(ctx, pageID, connections.PageUpdate{Title: in.Title, Body: in.Body})
+			}
+			if err != nil {
+				agent.Log("info", "connections: write failed", agent.F{K: "id", V: c.ID}, agent.F{K: "kind", V: string(c.Kind)},
+					agent.F{K: "what", V: "update_page"}, agent.F{K: "reason", V: connReason(err)})
+				connRefusal(w, err, nil)
+				return
+			}
+		default:
+			notAllowed(w)
+			return
+		}
+		connJSON(w, http.StatusOK, map[string]any{key: out})
+	}
+
 	page := func(w http.ResponseWriter, r *http.Request) {
 		if !pageOK(w, r) {
 			return
@@ -654,11 +824,14 @@ func connectionRoutesOf(d deps, cs *connections.Service) []gate.Route {
 			connJSON(w, http.StatusOK, map[string]any{"connection": c})
 			return
 		}
-		if r.Method != http.MethodGet {
+		switch r.Method {
+		case http.MethodGet:
+			read(w, r, id, what)
+		case http.MethodPost, http.MethodPatch:
+			write(w, r, id, what)
+		default:
 			notAllowed(w)
-			return
 		}
-		read(w, r, id, what)
 	}
 
 	cli := func(w http.ResponseWriter, r *http.Request) {
@@ -666,24 +839,47 @@ func connectionRoutesOf(d deps, cs *connections.Service) []gate.Route {
 			return
 		}
 		if pathIs(r, cliBase) {
+			if r.Method != http.MethodGet {
+				notAllowed(w)
+				return
+			}
 			list(w)
 			return
 		}
 		rest, _ := under(r, cliBase)
 		if strict && rest == "select" {
+			if r.Method != http.MethodGet {
+				notAllowed(w)
+				return
+			}
 			selectAccount(w, r)
 			return
 		}
 		if rest == "resolve" {
+			if r.Method != http.MethodGet {
+				notAllowed(w)
+				return
+			}
 			resolve(w, r)
 			return
 		}
 		id, what, _ := strings.Cut(rest, "/")
 		if what == "" || what == "check" {
+			if r.Method != http.MethodGet {
+				notAllowed(w)
+				return
+			}
 			connJSON(w, http.StatusNotFound, map[string]string{"error": "not-found"})
 			return
 		}
-		read(w, r, id, what)
+		switch r.Method {
+		case http.MethodGet:
+			read(w, r, id, what)
+		case http.MethodPost, http.MethodPatch:
+			write(w, r, id, what)
+		default:
+			notAllowed(w)
+		}
 	}
 
 	return []gate.Route{
