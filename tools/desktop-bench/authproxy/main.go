@@ -21,6 +21,7 @@ func main() {
 	listen := flag.String("listen", "127.0.0.1:8122", "where the shells connect")
 	cookieFile := flag.String("cookie", "", "file with name=value of the session cookie")
 	logPath := flag.String("log", "requests.log", "one line per request: unix ms, method, path")
+	static := flag.String("static", "", "a folder served as is under /bench-page/ (the CEF test page)")
 	flag.Parse()
 	target, err := url.Parse(*upstream)
 	if err != nil {
@@ -44,7 +45,12 @@ func main() {
 		r.Host = host // the runtime compares Origin with Host: keep both the proxy's
 		r.Header.Set("Cookie", cookie)
 	}
+	files := http.StripPrefix("/bench-page/", http.FileServer(http.Dir(*static)))
 	log.Fatal(http.ListenAndServe(*listen, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if *static != "" && strings.HasPrefix(r.URL.Path, "/bench-page/") {
+			files.ServeHTTP(w, r)
+			return
+		}
 		mu.Lock()
 		fmt.Fprintf(out, "%d %s %s\n", time.Now().UnixMilli(), r.Method, r.URL.RequestURI())
 		mu.Unlock()

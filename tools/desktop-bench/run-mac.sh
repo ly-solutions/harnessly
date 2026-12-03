@@ -16,7 +16,7 @@ cp "$repo/web/e2e/fixtures/claude" "$repo/web/e2e/fixtures/codex" "$bin/"
 cp "$CLI_BIN" "$bin/$(basename "$CLI_BIN")"
 chmod +x "$bin"/*
 echo '# demo project' > "$project/README.md"
-port=18022 proxy=18122 page=18731
+port=18022 proxy=18122
 
 env -i HOME="$home" USER=agent LOGNAME=agent SHELL=/bin/bash LANG=en_US.UTF-8 TERM=xterm-256color \
   TMUX_TMPDIR="$root/tmux" PATH="$bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" \
@@ -30,7 +30,7 @@ for _ in $(seq 1 60); do curl -fsS "127.0.0.1:$port/api/health" > /dev/null && b
 cp "$here/seed.mjs" "$repo/web/.bench-seed.mjs"
 (cd "$repo/web" && node .bench-seed.mjs setup "http://127.0.0.1:$port" "$out/state.json")
 "$AUTHPROXY_BIN" -upstream "http://127.0.0.1:$port" -listen "127.0.0.1:$proxy" -cookie "$out/state.json.cookie" \
-  -log "$out/requests.log" > "$out/proxy.log" 2>&1 &
+  -log "$out/requests.log" -static "$here" > "$out/proxy.log" 2>&1 &
 for _ in $(seq 1 30); do curl -fsS "127.0.0.1:$proxy/api/health" > /dev/null && break; sleep 1; done
 
 shell() { # name app url-path scenario
@@ -45,9 +45,8 @@ chat=$(cat "$out/state.json.chat")
 shell tauri "$TAURI_APP" "$chat" chat
 shell electron "$ELECTRON_APP" "$chat" chat
 
-python3 -m http.server "$page" --bind 127.0.0.1 --directory "$here" > "$out/page.log" 2>&1 &
-sleep 1
-python3 "$here/bench.py" cef --app "$CEF_APP" --page "http://127.0.0.1:$page/click-page.html" \
+curl -fsS "127.0.0.1:$proxy/bench-page/click-page.html" > /dev/null
+python3 "$here/bench.py" cef --app "$CEF_APP" --page "http://127.0.0.1:$proxy/bench-page/click-page.html" \
   --chat "http://127.0.0.1:$proxy$chat" --cdphost "$CDPHOST_BIN" --client "$here/mcp_chrome.py" --out "$out/cef.json" ||
   echo "cef failed"
 

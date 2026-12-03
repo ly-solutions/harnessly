@@ -167,7 +167,7 @@ def run_once(args, run, cold):
     pids = tree(proc.pid, rows, webkit(rows) - before)
     total, rss, procs, raw = memory(pids, rows)
     hits = requests_since(args.requests, t0_ms)
-    api = [t for t, line in hits if " /api/" in line]
+    api = [t for t, line in hits if line.startswith("/api/")]
     stop(proc, pids)
     return {
         "run": run,
