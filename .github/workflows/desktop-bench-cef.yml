@@ -1,0 +1,72 @@
+# Desktop bench, the CEF helper part alone: cefclient with CDP, the runtime's chrome_* tools through cdphost.
+name: desktop-bench-cef
+
+on:
+  push:
+    branches: ["bench/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cef:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        cef_args: ["--hide-controls", "--hide-controls --hide-frame"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Screen
+        run: |
+          python3 -m pip install --break-system-packages --user pyobjc-framework-Quartz
+          system_profiler SPDisplaysDataType | grep -i -E 'resolution|display type|main' || true
+          brew install jakehilborn/jakehilborn/displayplacer || true
+          displayplacer list | tail -40 || true
+          id=$(displayplacer list | awk '/Persistent screen id/{print $4; exit}')
+          best=$(displayplacer list | grep -E 'mode [0-9]+: res:' | sed -E 's/.*res:([0-9]+)x([0-9]+).*/\1 \2/' | sort -n -k2 | tail -1)
+          echo "screen $id, tallest mode: $best"
+          if [ -n "$id" ] && [ -n "$best" ]; then
+            set -- $best
+            displayplacer "id:$id res:${1}x${2} origin:(0,0) degree:0" || true
+          fi
+          python3 -c 'import Quartz; b=Quartz.CGDisplayBounds(Quartz.CGMainDisplayID()); print("main display", b.size.width, "x", b.size.height)'
+      - name: Build
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          go build -o "$RUNNER_TEMP/bin/authproxy" ./tools/desktop-bench/authproxy
+          go build -o "$RUNNER_TEMP/bin/cdphost" ./tools/desktop-bench/cdphost
+      - name: CEF client
+        run: |
+          curl -fsSL https://cef-builds.spotifycdn.com/index.json -o "$RUNNER_TEMP/cef-index.json"
+          name=$(python3 -c 'import json,sys; v=[v for v in json.load(open(sys.argv[1]))["macosarm64"]["versions"] if v.get("channel")=="stable"][0]; print([f["name"] for f in v["files"] if f["type"]=="client"][0])' "$RUNNER_TEMP/cef-index.json")
+          mkdir -p "$RUNNER_TEMP/cef"
+          curl -fsSL "https://cef-builds.spotifycdn.com/$name" -o "$RUNNER_TEMP/cef/client.tar.bz2"
+          tar -xjf "$RUNNER_TEMP/cef/client.tar.bz2" -C "$RUNNER_TEMP/cef"
+          app=$(find "$RUNNER_TEMP/cef" -name cefclient.app -maxdepth 4 | head -1)
+          xattr -dr com.apple.quarantine "$app" || true
+          echo "CEF_APP=$app" >> "$GITHUB_ENV"
+      - name: Bench
+        env:
+          BENCH_CEF_ARGS: ${{ matrix.cef_args }}
+        run: |
+          mkdir -p bench-out
+          echo "x=y" > "$RUNNER_TEMP/cookie"
+          "$RUNNER_TEMP/bin/authproxy" -upstream http://127.0.0.1:9 -listen 127.0.0.1:18122 -cookie "$RUNNER_TEMP/cookie" \
+            -log bench-out/requests.log -static tools/desktop-bench > bench-out/proxy.log 2>&1 &
+          sleep 2
+          curl -fsS 127.0.0.1:18122/bench-page/click-page.html > /dev/null
+          python3 tools/desktop-bench/bench.py cef --app "$CEF_APP" \
+            --page http://127.0.0.1:18122/bench-page/click-page.html --chat http://127.0.0.1:18122/bench-page/click-page.html \
+            --cdphost "$RUNNER_TEMP/bin/cdphost" --client tools/desktop-bench/mcp_chrome.py --out bench-out/cef.json
+          cat bench-out/cef.json.click.json || true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: cef-${{ strategy.job-index }}
+          path: bench-out

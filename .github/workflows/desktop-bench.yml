@@ -3,8 +3,6 @@
 name: desktop-bench
 
 on:
-  push:
-    branches: ["bench/**"]
   workflow_dispatch:
 
 permissions:

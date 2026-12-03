@@ -208,6 +208,7 @@ def cmd_cef(args):
         url = args.page if name == "page" else args.chat
         port = 9333
         argv = [binary, f"--remote-debugging-port={port}", f"--url={url}", "--no-first-run", "--use-mock-keychain"]
+        argv += os.environ.get("BENCH_CEF_ARGS", "").split()
         proc, t0, t0_ms, before, window_ms = launch(argv, dict(os.environ), "")
         time.sleep(SETTLE)
         rows = ps()
