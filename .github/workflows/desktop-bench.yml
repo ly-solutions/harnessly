@@ -1,0 +1,104 @@
+# Desktop bench: Tauri against Electron on Apple Silicon, and the CEF helper prototype. It runs from a
+# bench branch on GitHub (the macOS runners are M1); copy this file to .github/workflows/ there and push.
+name: desktop-bench
+
+on:
+  push:
+    branches: ["bench/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    runs-on: macos-14
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Tools
+        run: |
+          brew install tmux
+          python3 -m pip install --break-system-packages --user pyobjc-framework-Quartz
+          sw_vers; sysctl -n machdep.cpu.brand_string hw.memsize hw.ncpu
+      - name: Web page and runtime
+        run: |
+          (cd web && pnpm install --frozen-lockfile && pnpm build && pnpm exec playwright install chromium)
+          mkdir -p "$RUNNER_TEMP/bin"
+          go build -tags webui -o "$RUNNER_TEMP/bin/runtime" ./cmd/runtime
+          go build -o "$RUNNER_TEMP/bin/cli/harnessly" ./cmd/harnessly
+          go build -o "$RUNNER_TEMP/bin/authproxy" ./tools/desktop-bench/authproxy
+          go build -o "$RUNNER_TEMP/bin/cdphost" ./tools/desktop-bench/cdphost
+      - name: Tauri shell (arm64)
+        working-directory: native
+        run: npx --yes @tauri-apps/cli@2 build --target aarch64-apple-darwin --bundles app,dmg
+      - name: Electron shell (arm64)
+        working-directory: desktop
+        env:
+          HARNESSLY_DESKTOP_APP_ID: ru.harnessly.bench.electron
+          HARNESSLY_UPDATE_URL: https://updates.invalid
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+          pnpm exec electron-builder --config electron-builder.yml --mac dmg --arm64 --publish never
+      - name: CEF client (the helper prototype)
+        run: |
+          curl -fsSL https://cef-builds.spotifycdn.com/index.json -o "$RUNNER_TEMP/cef-index.json"
+          name=$(python3 -c 'import json,sys; v=[v for v in json.load(open(sys.argv[1]))["macosarm64"]["versions"] if v.get("channel")=="stable"][0]; print([f["name"] for f in v["files"] if f["type"]=="client"][0])' "$RUNNER_TEMP/cef-index.json")
+          echo "CEF: $name"
+          mkdir -p "$RUNNER_TEMP/cef"
+          curl -fsSL "https://cef-builds.spotifycdn.com/$name" -o "$RUNNER_TEMP/cef/client.tar.bz2"
+          tar -xjf "$RUNNER_TEMP/cef/client.tar.bz2" -C "$RUNNER_TEMP/cef"
+          app=$(find "$RUNNER_TEMP/cef" -name cefclient.app -maxdepth 4 | head -1)
+          xattr -dr com.apple.quarantine "$app" || true
+          echo "CEF_APP=$app" >> "$GITHUB_ENV"
+          echo "CEF_NAME=$name" >> "$GITHUB_ENV"
+          echo "CEF_TAR_MB=$(du -m "$RUNNER_TEMP/cef/client.tar.bz2" | cut -f1)" >> "$GITHUB_ENV"
+      - name: Sizes
+        run: |
+          mkdir -p bench-out
+          t_app=$(ls -d native/target/aarch64-apple-darwin/release/bundle/macos/*.app | head -1)
+          t_dmg=$(ls native/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg | head -1)
+          e_app=$(ls -d desktop/release/mac-arm64/*.app | head -1)
+          e_dmg=$(ls desktop/release/*.dmg | head -1)
+          hdiutil create -quiet -volname cef -srcfolder "$CEF_APP" -format UDZO -o "$RUNNER_TEMP/cef.dmg"
+          echo "TAURI_APP=$t_app" >> "$GITHUB_ENV"
+          echo "ELECTRON_APP=$e_app" >> "$GITHUB_ENV"
+          python3 - "$t_app" "$t_dmg" "$e_app" "$e_dmg" "$CEF_APP" "$RUNNER_TEMP/cef.dmg" <<'PY'
+          import json, os, subprocess, sys
+          def mb(p):
+              if os.path.isdir(p):
+                  return round(int(subprocess.run(["du", "-sk", p], capture_output=True, text=True).stdout.split()[0]) / 1024, 1)
+              return round(os.path.getsize(p) / 1024 / 1024, 1)
+          t_app, t_dmg, e_app, e_dmg, c_app, c_dmg = sys.argv[1:]
+          sizes = {"tauri_app_mb": mb(t_app), "tauri_dmg_mb": mb(t_dmg), "electron_app_mb": mb(e_app),
+                   "electron_dmg_mb": mb(e_dmg), "cef_app_mb": mb(c_app), "cef_dmg_mb": mb(c_dmg),
+                   "cef": os.environ.get("CEF_NAME"), "cef_tar_mb": os.environ.get("CEF_TAR_MB")}
+          json.dump(sizes, open("bench-out/sizes.json", "w"), indent=1)
+          print(sizes)
+          PY
+      - name: Bench
+        env:
+          RUNTIME_BIN: ${{ runner.temp }}/bin/runtime
+          CLI_BIN: ${{ runner.temp }}/bin/cli/harnessly
+          AUTHPROXY_BIN: ${{ runner.temp }}/bin/authproxy
+          CDPHOST_BIN: ${{ runner.temp }}/bin/cdphost
+          OUT: ${{ github.workspace }}/bench-out
+        run: |
+          tools/desktop-bench/run-mac.sh
+          cat bench-out/results.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: desktop-bench
+          path: bench-out
