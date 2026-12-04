@@ -11,6 +11,8 @@ window.startVoiceSmoke = async () => {
         microphone = await navigator.mediaDevices.getUserMedia({
             audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
         });
+        const recording = microphone.getAudioTracks()[0];
+        if (!/fake/i.test(recording.label)) throw new Error(`Expected a fake microphone, got ${recording.label}`);
         await context.audioWorklet.addModule('/voice-worklet.js');
         const silentOutput = context.createGain();
         silentOutput.gain.value = 0;
@@ -32,7 +34,7 @@ window.startVoiceSmoke = async () => {
         tone.frequency.value = 440;
         tone.connect(reply);
         tone.start();
-        client.addTrack(microphone.getAudioTracks()[0], microphone);
+        client.addTrack(recording, microphone);
         server.addTrack(reply.stream.getAudioTracks()[0], reply.stream);
         client.onicecandidate = ({ candidate }) => {
             if (candidate) server.addIceCandidate(candidate).catch(() => undefined);
