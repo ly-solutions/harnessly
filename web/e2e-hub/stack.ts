@@ -307,6 +307,7 @@ export async function startStack(
       agentBin,
       [
         'register',
+        '--no-start',
         '--hub',
         direct,
         '--token',

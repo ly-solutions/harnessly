@@ -132,7 +132,13 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
         HARNESSLY_CEF_JOURNEY_HUB: stack.hub,
         HARNESSLY_CEF_JOURNEY_BROWSER: `http://127.0.0.1:${address.port}/`,
       },
-      stdio: 'inherit',
+      stdio: ['ignore', 'inherit', 'pipe'],
+    });
+    let desktopErrors = '';
+    desktop.stderr?.setEncoding('utf8');
+    desktop.stderr?.on('data', (text: string) => {
+      process.stderr.write(text);
+      desktopErrors = (desktopErrors + text).slice(-4096);
     });
     let launchError: Error | undefined;
     let earlyExit: number | null | undefined;
@@ -169,7 +175,7 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
     await expect(page).toHaveURL(/\/callback\?/, { timeout: 30_000 });
 
     expect(await exit).toBe(0);
-    expect(existsSync(proof), 'the desktop must finish every journey step before it writes proof').toBe(true);
+    expect(existsSync(proof), `desktop finished without its success proof:\n${desktopErrors}`).toBe(true);
     const result = JSON.parse(readFileSync(proof, 'utf8'));
     if (tls) {
       await expect
