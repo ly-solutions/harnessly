@@ -31,6 +31,7 @@ func (f *fixture) answer(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid SDP request", http.StatusBadRequest)
 		return
 	}
+	log.Print("Voice fixture received an SDP offer")
 	answer, err := f.connect(r.Context(), offer.SDP)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)

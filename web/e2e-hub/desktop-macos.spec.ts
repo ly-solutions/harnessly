@@ -274,6 +274,18 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
       .poll(async () => (await page.request.get(runtimeHello)).status(), { timeout: 90_000 })
       .toBe(200);
 
+    if (microphone) {
+      await expect
+        .poll(async () => {
+          const response = await page.request.get(
+            `${stack?.hub}/agents/api/platform/voice/live?machine=${machine.machineId}`,
+          );
+          if (!response.ok()) return { status: response.status() };
+          const { ready, route } = await response.json();
+          return { ready, route };
+        })
+        .toEqual({ ready: true, route: 'subscription' });
+    }
     await page.getByRole('button', { name: /^(Continue|Продолжить)$/ }).click();
     await expect(page).toHaveURL(/\/callback\?/, { timeout: 30_000 });
 

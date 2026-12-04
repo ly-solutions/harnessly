@@ -207,22 +207,53 @@ fn exercise_chat_voice(chat: &Cdp) -> Result<()> {
     evaluate(
         chat,
         r"(() => {
+            window.voiceFixtureStatus = {};
+            const devices = navigator.mediaDevices;
+            const capture = devices.getUserMedia.bind(devices);
+            devices.getUserMedia = (...args) => {
+                window.voiceFixtureStatus.capture = 'started';
+                return capture(...args).then(stream => {
+                    window.voiceFixtureStatus.capture = stream.getAudioTracks().map(track => ({
+                        ready: track.readyState, muted: track.muted
+                    }));
+                    return stream;
+                }, error => {
+                    window.voiceFixtureStatus.capture = error.name;
+                    throw error;
+                });
+            };
             const play = HTMLMediaElement.prototype.play;
             HTMLMediaElement.prototype.play = function (...args) {
                 if (this instanceof HTMLAudioElement && this.srcObject instanceof MediaStream) {
                     window.voiceFixtureAudio = this;
                 }
-                return play.apply(this, args);
+                return play.apply(this, args).catch(error => {
+                    window.voiceFixtureStatus.playback = error.name;
+                    throw error;
+                });
             };
         })()",
     )?;
-    when(
+    let position = when(
         chat,
-        "chat voice button",
+        "an enabled chat voice button",
         25,
-        "Boolean(document.querySelector('.hx-stage .hx-voice-btn'))",
+        r"(() => {
+            const button = document.querySelector('.hx-stage .hx-voice-btn');
+            if (!button || button.disabled || button.hasAttribute('data-off')) return false;
+            const rect = button.getBoundingClientRect();
+            const x = Math.round(rect.left + rect.width / 2);
+            const y = Math.round(rect.top + rect.height / 2);
+            return button.contains(document.elementFromPoint(x, y)) ? [x, y] : false;
+        })()",
     )?;
-    click(chat, ".hx-stage .hx-voice-btn")?;
+    for event in ["mousePressed", "mouseReleased"] {
+        chat.command(
+            None,
+            "Input.dispatchMouseEvent",
+            json!({"type": event, "x": position[0], "y": position[1], "button": "left", "clickCount": 1}),
+        )?;
+    }
     when(
         chat,
         "the hosted voice mode playing the provider's WebRTC reply",
@@ -231,7 +262,21 @@ fn exercise_chat_voice(chat: &Cdp) -> Result<()> {
             const audio = window.voiceFixtureAudio;
             return Boolean(audio && audio.currentTime > 0.1 && !audio.paused && !audio.muted);
         })()",
-    )?;
+    )
+    .map_err(|error| {
+        let state = evaluate(
+            chat,
+            r"({
+            status: window.voiceFixtureStatus,
+            audioTime: window.voiceFixtureAudio?.currentTime,
+            pressed: document.querySelector('.hx-voice-btn')?.getAttribute('aria-pressed'),
+            requests: performance.getEntriesByType('resource').filter(entry =>
+                new URL(entry.name).pathname.includes('/voice/live')
+            ).map(entry => [new URL(entry.name).pathname, entry.responseStatus])
+        })",
+        );
+        format!("{error} (voice: {state:?})")
+    })?;
     evaluate(chat, "window.dispatchEvent(new Event('hx-voice-end'))")?;
     println!("Desktop journey: the hosted chat started voice and played real audio");
     Ok(())

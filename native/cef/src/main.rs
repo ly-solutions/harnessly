@@ -248,7 +248,7 @@ fn entry() -> Result<()> {
         // The loopback peers in Apple's CI VM cannot resolve each other's mDNS
         // candidates. Keep this override with the fake device, out of release.
         runtime
-            .disable_features(["WebRtcHideLocalIpsWithMdns"])
+            .disable_features(["WebRtcHideLocalIpsWithMdns", "AudioServiceOutOfProcess"])
             .command_line_arg("use-fake-device-for-media-stream", None::<String>)
             .command_line_arg("disable-audio-input", None::<String>)
             .command_line_arg("use-file-for-fake-audio-capture", Some(recording))
