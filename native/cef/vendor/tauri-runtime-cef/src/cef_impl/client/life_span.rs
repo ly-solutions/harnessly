@@ -214,6 +214,15 @@ wrap_with_args! {
     /// nothing to destroy and no top-level window the default could close: CEF
     /// completes the close itself.
     fn do_close(&self, browser: Option<&mut Browser>) -> std::os::raw::c_int {
+      #[cfg(target_os = "macos")]
+      if self.opener.is_some()
+        && let Some(browser) = browser.as_deref()
+        && crate::platform::macos::is_native_popup(browser)
+        && self.sender.send(Message::DestroyPopupHost(browser.identifier())).is_ok()
+      {
+        self.context.wake_event_loop();
+        return 1;
+      }
       if browser.as_ref().is_none_or(|browser| browser.is_popup() != 0) {
         return 0;
       }

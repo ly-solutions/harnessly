@@ -2,9 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-License-Identifier: MIT
 
-use cef::{
-  Browser, ImplBrowser, ImplBrowserHost, ImplView, ImplWindow, RuntimeStyle, browser_view_get_for_browser,
-};
+use cef::{Browser, ImplBrowser, ImplBrowserHost, RuntimeStyle, browser_view_get_for_browser};
 use objc2::rc::Retained;
 use objc2_app_kit::{NSColor, NSView, NSWindow};
 use objc2_foundation::{NSPoint, NSRect, NSSize};
@@ -15,43 +13,36 @@ use crate::{webview::AppWebview, window::AppWindow};
 
 use super::utils;
 
-/// Close the popup's own window at app exit. On macOS, closing the
-/// Chromium tab alone can leave a popup window and its browser alive.
-pub(crate) fn close_popup_window(browser: &Browser, parents: &[Retained<NSWindow>]) {
+pub(crate) fn is_native_popup(browser: &Browser) -> bool {
   let mut browser = browser.clone();
-  if let Some(window) =
-    browser_view_get_for_browser(Some(&mut browser)).and_then(|view| view.window())
-  {
-    if window.is_valid() != 0 && window.is_closed() == 0 {
-      #[cfg(feature = "shutdown-smoke")]
-      eprintln!("CEF shutdown: closing Views window for popup {}", browser.identifier());
-      window.close();
-      return;
-    }
-  }
+  browser.is_popup() != 0
+    && browser.host().is_some_and(|host| {
+      host.runtime_style() == RuntimeStyle::ALLOY && host.is_window_rendering_disabled() == 0
+    })
+    && browser_view_get_for_browser(Some(&mut browser)).is_none()
+}
+
+/// Finish the native popup close taken over in CEF's DoClose callback, after
+/// its CEF stack has unwound. CEF 154 reports WindowDestroyed from the
+/// host view's dealloc. Close the window once, keeping the view and window
+/// alive while AppKit processes the close.
+pub(crate) fn close_popup_window(browser: &Browser, parents: &[Retained<NSWindow>]) {
   let Some(host) = browser.host() else {
     return;
   };
-  // CEF owns the native browser view. Do not close a Tauri window containing
-  // a root webview; those stay alive until their own browser acknowledges.
+  // Native Alloy uses its own browser NSView as the window handle.
   let Some(view) = (unsafe { Retained::<NSView>::retain(host.window_handle().cast()) }) else {
     return;
   };
   if let Some(window) = view.window()
-    && !parents
-      .iter()
-      .any(|parent| std::ptr::eq(&**parent, &*window))
+    && !parents.iter().any(|parent| std::ptr::eq(&**parent, &*window))
   {
     #[cfg(feature = "shutdown-smoke")]
-    eprintln!("CEF shutdown: closing AppKit window for popup {}", browser.identifier());
-    if host.runtime_style() == RuntimeStyle::ALLOY {
-      // Closing the native window may leave its view retained by AppKit.
-      // Detach the CEF host view so its dealloc can report WindowDestroyed,
-      // as when a root webview closes. Keep the window retained just for close.
-      view.removeFromSuperview();
-      drop(view);
-    }
+    eprintln!("CEF shutdown: completing native popup {} close", browser.identifier());
+    // Our owned reference releases exactly once, after AppKit has closed it.
+    unsafe { window.setReleasedWhenClosed(false) };
     window.close();
+    view.removeFromSuperview();
   }
 }
 
