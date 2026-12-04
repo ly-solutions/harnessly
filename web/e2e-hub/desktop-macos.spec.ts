@@ -506,6 +506,7 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
       onboarding: true,
       chat: true,
       browser: true,
+      browserSurvivesAttachment: true,
       voice: Boolean(microphone),
       clipboard,
       externalPage: new URL(externalPage).origin,

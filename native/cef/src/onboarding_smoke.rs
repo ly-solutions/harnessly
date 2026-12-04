@@ -516,12 +516,6 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
     }
 
     let id = id.as_str().ok_or("Missing chat identifier")?;
-    let question_workspace = app
-        .state::<crate::desktop::DesktopState>()
-        .lock().unwrap().active
-        .ok_or("Missing active chat workspace")?;
-    let (machine, device) = check_notch_question(&chat, &hub, question_workspace, id)?;
-    check_notch_file(&chat, question_workspace, &machine, &device, id)?;
 
     let external = env::var("HARNESSLY_CEF_TEST_EXTERNAL_PAGE").ok();
     let external_origin = if let Some(external) = external {
@@ -599,6 +593,34 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
     })?;
     println!("Desktop journey: hosted web opened a visible native CEF pane");
 
+    let (machine, device) = check_notch_question(&chat, &hub, workspace_id, id)?;
+    evaluate(&chat, "window.__desktopJourneyChatDocument = true")?;
+    evaluate(&browser, "window.__desktopJourneyBrowserDocument = true")?;
+    check_notch_file(&chat, workspace_id, &machine, &device, id)?;
+    when(
+        &chat,
+        "the chat document and its browser stay mounted after notch drop",
+        15,
+        "window.__desktopJourneyChatDocument === true && Boolean(document.querySelector('.hx-native-browser'))",
+    )?;
+    when(
+        &browser,
+        "the native browser document survives reopening the current chat",
+        15,
+        "window.__desktopJourneyBrowserDocument === true && document.title === 'Desktop journey site'",
+    )?;
+    wait("native browser stays visible after reopening the current chat", 15, || {
+        let state = app.state::<DesktopState>();
+        let desktop = state.lock().unwrap();
+        let visible = desktop
+            .windows
+            .get(&workspace_id)
+            .and_then(|shell| shell.browser_pane())
+            .is_some_and(|pane| pane.browser_is_visible());
+        Ok(visible.then_some(()))
+    })?;
+    println!("Desktop journey: reopening the current chat kept its native browser after notch drop");
+
     evaluate(
         &chat,
         "localStorage.setItem('hx-notify', JSON.stringify({system: true})); true",
@@ -635,6 +657,7 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
         "clipboard": clipboard,
         "voice": with_voice,
         "browser": true,
+        "browserSurvivesAttachment": true,
         "externalPage": external_origin,
         "notificationRequest": delivery,
     }))
