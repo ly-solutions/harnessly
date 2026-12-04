@@ -1,0 +1,53 @@
+name: native-cef-public-update-check
+
+on:
+  push:
+    branches: [ci/hrn-1927-production-appcast]
+    paths: [.github/workflows/native-cef-public-update-check.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  public-update:
+    runs-on: macos-15
+    timeout-minutes: 12
+    env:
+      OLD_VERSION: 0.3.35
+      EXPECTED_VERSION: 0.3.57
+    steps:
+      - name: Download the previous unmodified public app
+        run: |
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download"
+          curl --fail --silent --show-error --location --retry 3 \
+            "$base/desktop-cef-nightly/appcast.xml" -o "$RUNNER_TEMP/public-appcast.xml"
+          grep -F "<sparkle:version>$EXPECTED_VERSION</sparkle:version>" "$RUNNER_TEMP/public-appcast.xml"
+          curl --fail --silent --show-error --location --retry 3 \
+            "$base/desktop-cef-updates/Harnessly-nightly-$OLD_VERSION-arm64.zip" -o "$RUNNER_TEMP/public-previous.zip"
+          mkdir -p "$HOME/Applications"
+          ditto -x -k "$RUNNER_TEMP/public-previous.zip" "$HOME/Applications"
+          app="$HOME/Applications/Harnessly.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist")" = "$OLD_VERSION"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :SUFeedURL' "$app/Contents/Info.plist")" = \
+            "$base/desktop-cef-nightly/appcast.xml"
+      - name: Wait for Sparkle in the installed app to prepare the update
+        env:
+          HARNESSLY_CEF_HOME: ${{ runner.temp }}/public-update-profile
+        run: |
+          binary="$HOME/Applications/Harnessly.app/Contents/MacOS/harnessly-cef"
+          capture="$RUNNER_TEMP/public-update.log"
+          "$binary" > "$capture" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for _ in {1..120}; do
+            if grep -Fq "Harnessly update ready: $EXPECTED_VERSION" "$capture"; then
+              grep -F "Harnessly update ready: $EXPECTED_VERSION" "$capture"
+              echo "The unchanged production $OLD_VERSION prepared the signed update to $EXPECTED_VERSION."
+              exit 0
+            fi
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 3
+          done
+          cat "$capture"
+          exit 1
