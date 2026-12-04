@@ -498,15 +498,14 @@ fn check_workspace_switch(
                 return button.contains(document.elementFromPoint(x, y)) ? [x, y] : false;
             })()",
         )?;
-        let window = first.window();
-        let origin = window.inner_position()?.to_logical::<f64>(window.scale_factor()?);
+        let (origin_x, origin_y) = editor_smoke::content_origin(first)?;
         let x = button[0].as_f64().ok_or("Missing workspace button x coordinate")?;
         let y = button[1].as_f64().ok_or("Missing workspace button y coordinate")?;
         let mut menu = proof.clone();
         menu.push(".second-menu");
         let mut pending = menu.clone();
         pending.push(".tmp");
-        fs::write(&pending, serde_json::to_vec(&[origin.x + x, origin.y + y])?)?;
+        fs::write(&pending, serde_json::to_vec(&[origin_x + x, origin_y + y])?)?;
         fs::rename(pending, menu)?;
     } else {
         editor_smoke::key(first, b'N', 45, true)?;

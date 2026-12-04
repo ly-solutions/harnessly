@@ -38,7 +38,7 @@ const (
 type WidgetTreeError struct{ Findings []widgetcatalog.Error }
 
 func (e *WidgetTreeError) Error() string {
-	return "the widget tree is refused:\n" + widgetcatalog.Format(e.Findings)
+	return "the widget is refused:\n" + widgetcatalog.Format(e.Findings)
 }
 func (e *WidgetTreeError) Unwrap() error { return ErrWidgetArgs }
 
@@ -221,6 +221,10 @@ func (in WidgetInput) check() error {
 		if in.App != WidgetsApp || in.View != "" || in.HTML == "" || len(in.HTML) > MaxWidgetHTML ||
 			len(in.Style) > MaxWidgetStyle || len(in.Script) > MaxWidgetScript {
 			return ErrWidgetArgs
+		}
+		// A widget of its own markup reaches the chat only on the design's tokens: the W2xx check first.
+		if findings := widgetcatalog.CheckStyle(in.HTML, in.Style); len(findings) > 0 {
+			return &WidgetTreeError{findings}
 		}
 	default:
 		return ErrWidgetArgs

@@ -3,6 +3,8 @@ package sidewidget
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"github.com/ly-solutions/harnessly/internal/widgetcatalog"
 	"os"
 	"path/filepath"
 	"sort"
@@ -160,6 +162,9 @@ func (s *Service) Create(sp Spec) (apps.Installed, error) {
 	if _, ok := s.readSpec(sp.Name); ok {
 		return apps.Installed{}, ErrExists
 	}
+	if err := styleRefusal(sp); err != nil {
+		return apps.Installed{}, err
+	}
 	got, err := s.save(sp)
 	if err != nil {
 		// A widget refused leaves nothing behind: the agent makes it again, corrected, by the same name.
@@ -177,7 +182,25 @@ func (s *Service) Update(name string, p Patch) (apps.Installed, error) {
 	if !ok {
 		return apps.Installed{}, ErrNotFound
 	}
-	return s.save(p.Apply(sp))
+	next := p.Apply(sp)
+	if p.HTML != nil || p.CSS != nil {
+		if err := styleRefusal(next); err != nil {
+			return apps.Installed{}, err
+		}
+	}
+	return s.save(next)
+}
+
+// styleRefusal is the W2xx check of a widget's own markup and style, when it is made or its markup changes:
+// a widget made before the check keeps working until its markup is changed.
+func styleRefusal(sp Spec) error {
+	if strings.TrimSpace(sp.HTML) == "" && strings.TrimSpace(sp.CSS) == "" {
+		return nil
+	}
+	if findings := widgetcatalog.CheckStyle(sp.HTML, sp.CSS); len(findings) > 0 {
+		return fmt.Errorf("fix the widget's style (harnessly widget check --html … --css …):\n%s", widgetcatalog.Format(findings))
+	}
+	return nil
 }
 
 func (s *Service) save(sp Spec) (apps.Installed, error) {

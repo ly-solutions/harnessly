@@ -75,7 +75,7 @@ jobs:
       max-parallel: 1
       matrix:
         attempt: ${{ fromJSON(inputs.exercise_ad_hoc_fallback && '[1,2,3]' || '[1]') }}
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 80
     outputs:
       signed-smoke-app: ${{ steps.signed-smoke-app.outputs.artifact-id }}

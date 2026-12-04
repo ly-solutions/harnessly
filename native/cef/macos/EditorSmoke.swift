@@ -49,3 +49,13 @@ func smokeWindowIsActive(_ handle: UnsafeRawPointer) -> Bool {
     let window = Unmanaged<NSWindow>.fromOpaque(handle).takeUnretainedValue()
     return NSApp.isActive && window.isKeyWindow && window.isMainWindow
 }
+
+@_cdecl("hl_cef_smoke_content_origin")
+func smokeContentOrigin(_ handle: UnsafeRawPointer, _ x: UnsafeMutablePointer<Double>, _ y: UnsafeMutablePointer<Double>) -> Bool {
+    let window = Unmanaged<NSWindow>.fromOpaque(handle).takeUnretainedValue()
+    guard let view = window.contentView, let primary = NSScreen.screens.first else { return false }
+    let screenRect = window.convertToScreen(view.convert(view.bounds, to: nil))
+    x.pointee = Double(screenRect.minX)
+    y.pointee = Double(primary.frame.maxY - screenRect.maxY)
+    return true
+}
