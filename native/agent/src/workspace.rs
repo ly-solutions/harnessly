@@ -1,9 +1,13 @@
+#[path = "access.rs"]
+mod access;
+pub(crate) use access::{file_path, Pending};
+
 use crate::device_link::{self, Grants, Identity, KeyStore, LinkHandle, Shared};
 use crate::protocol::{Group, ToolCall};
 use crate::wire::{RefusalCode, WorkspaceAction, WorkspaceUpdate, VERSION};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -18,6 +22,10 @@ struct Workspace {
     device: Option<String>,
     #[serde(default)]
     grants: Grants,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    ask: BTreeSet<Group>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    bookmarks: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     tools_folder: Option<PathBuf>,
 }
@@ -46,6 +54,7 @@ struct State {
     links: BTreeMap<String, (LinkHandle, Arc<Shared>)>,
     active: Option<String>,
     paused: bool,
+    requests: Vec<Pending>,
     generations: BTreeMap<String, u64>,
     chat_feeds: BTreeMap<String, Vec<DesktopChat>>,
 }
@@ -63,11 +72,12 @@ pub struct Registry {
 impl Registry {
     pub fn open(root: PathBuf, runtime: Handle) -> io::Result<Arc<Self>> {
         fs::create_dir_all(&root)?;
-        let entries = match fs::read(root.join("workspaces.json")) {
+        let mut entries = match fs::read(root.join("workspaces.json")) {
             Ok(raw) => serde_json::from_slice(&raw)?,
             Err(err) if err.kind() == io::ErrorKind::NotFound => Default::default(),
             Err(err) => return Err(err),
         };
+        Self::restore_bookmarks(&mut entries);
         let registry = Arc::new(Self {
             root,
             #[cfg(all(target_os = "macos", not(test)))]
@@ -161,6 +171,7 @@ impl Registry {
             }
             WorkspaceAction::Remove if update.origin.is_none() && update.device_id.is_none() => {
                 state.chat_feeds.remove(&id);
+                Self::clear_requests(&mut state, &id);
                 #[cfg(all(target_os = "macos", not(test)))]
                 self.executors.stop(Some(&id));
                 if let Some((link, _)) = state.links.remove(&id) {
@@ -206,6 +217,8 @@ impl Registry {
     fn announce_local_change(&self) {
         #[cfg(any(target_os = "macos", test))]
         let _ = self.local_updates.send(());
+        #[cfg(all(target_os = "macos", not(test)))]
+        crate::mac::state_changed();
     }
 
     fn persist(&self, state: &mut State, entries: BTreeMap<String, Workspace>) -> io::Result<()> {
@@ -239,11 +252,11 @@ impl Registry {
         let feeds = Arc::downgrade(self);
         let shared = Shared::new_mcp(
             workspace.grants.clone(),
-            Box::new(move |grants| {
+            Box::new(move |grants, revoked| {
                 keeper
                     .upgrade()
                     .ok_or("Agent stopping")?
-                    .record_revoke(&grants_id, grants)
+                    .record_revoke(&grants_id, grants, revoked)
                     .map_err(|_| "Failed to save revoked permissions".to_string())
             }),
             Box::new(move || {
@@ -254,9 +267,9 @@ impl Registry {
             Box::new(move |session, request| {
                 let caller = caller.clone();
                 let id = call_id.clone();
-                Box::pin(
-                    async move { crate::protocol::handle(caller, &id, session, request).await },
-                )
+                Box::pin(async move {
+                    crate::protocol::handle(caller, &id, session, request, true).await
+                })
             }),
             Box::new(move |feed| {
                 if let Some(registry) = feeds.upgrade() {
@@ -269,9 +282,10 @@ impl Registry {
         self.runtime.spawn(task);
     }
 
-    fn record_revoke(&self, id: &str, grants: &Grants) -> io::Result<()> {
+    fn record_revoke(&self, id: &str, grants: &Grants, revoked: &[String]) -> io::Result<()> {
         let mut state = self.state.lock().unwrap();
         let mut entries = state.entries.clone();
+        Self::clear_requests(&mut state, id);
         let mut grants = grants.clone();
         if !grants.screen || !grants.apps || !grants.clipboard {
             grants.screen = false;
@@ -285,6 +299,23 @@ impl Registry {
                 let id = id.to_owned();
                 std::thread::spawn(move || crate::mac::stop_runtime(&id));
             }
+            for name in revoked {
+                match name.as_str() {
+                    "files" => {
+                        entry.ask.remove(&Group::Files);
+                    }
+                    "browser" => {
+                        entry.ask.remove(&Group::Browser);
+                    }
+                    "screen" | "apps" | "clipboard" => {
+                        entry.ask.remove(&Group::Computer);
+                    }
+                    _ => {}
+                }
+            }
+            entry
+                .bookmarks
+                .retain(|root, _| grants.files.contains(root));
             entry.grants = grants.clone();
         }
         *state.generations.entry(id.into()).or_default() += 1;
@@ -305,12 +336,15 @@ impl Registry {
         }
         state.links.remove(id);
         state.chat_feeds.remove(id);
+        Self::clear_requests(&mut state, id);
         #[cfg(all(target_os = "macos", not(test)))]
         self.executors.stop(Some(id));
         let _ = KeyStore::new(self.root.clone()).erase(id);
         entry.grants = Grants::default();
         entry.device = None;
         entry.tools_folder = None;
+        entry.ask.clear();
+        entry.bookmarks.clear();
         let _ = self.persist(&mut state, entries);
     }
 
@@ -334,6 +368,12 @@ impl Registry {
     ) -> Result<(u64, Grants), RefusalCode> {
         let state = self.state.lock().unwrap();
         let grants = permit(&state, id, group)?;
+        if group == Group::Files
+            && access::file_path(&call.arguments)
+                .is_some_and(|path| !grants.files.iter().any(|root| path.starts_with(root)))
+        {
+            return Err(RefusalCode::NeedsPermission);
+        }
         reserve_call(&self.root, id, call)?;
         Ok((
             state.generations.get(id).copied().unwrap_or_default(),
@@ -472,7 +512,7 @@ impl Registry {
             "tools": entry.tools_folder.is_some(),
             "online": state.links.get(id).is_some_and(|(_, link)| link.status.lock().unwrap().state == "online"),
         })).collect();
-        json!({"paused": state.paused, "spaces": spaces})
+        json!({"paused": state.paused, "spaces": spaces, "permissionRequests": Self::active_requests(&state, None)})
     }
 
     pub fn pause(&self, paused: bool) {
@@ -480,6 +520,7 @@ impl Registry {
         state.paused = paused;
         self.announce_local_change();
         if paused {
+            state.requests.clear();
             #[cfg(all(target_os = "macos", not(test)))]
             self.executors.stop(None);
             let ids: Vec<_> = state.entries.keys().cloned().collect();
@@ -500,6 +541,22 @@ impl Registry {
         folders: Vec<String>,
     ) -> io::Result<()> {
         let mut state = self.state.lock().unwrap();
+        self.set_grant(&mut state, id, group, enabled, folders)?;
+        if !enabled {
+            Self::clear_requests(&mut state, id);
+            self.announce_local_change();
+        }
+        Ok(())
+    }
+
+    fn set_grant(
+        &self,
+        state: &mut State,
+        id: &str,
+        group: Group,
+        enabled: bool,
+        folders: Vec<String>,
+    ) -> io::Result<()> {
         let mut entries = state.entries.clone();
         let entry = entries
             .get_mut(id)
@@ -515,17 +572,30 @@ impl Registry {
             Group::Files => {
                 #[cfg(all(target_os = "macos", not(test)))]
                 self.executors.stop(Some(id));
-                grants.files = if enabled { folders } else { Vec::new() };
+                if enabled {
+                    for folder in folders {
+                        if !grants.files.contains(&folder) {
+                            grants.files.push(folder);
+                        }
+                    }
+                } else {
+                    grants.files.clear();
+                    entry.bookmarks.clear();
+                }
             }
         }
         let grants = grants.clean();
         entry.grants = grants.clone();
-        self.persist(&mut state, entries)?;
+        self.persist(state, entries)?;
         *state.generations.entry(id.into()).or_default() += 1;
         if let Some((_, link)) = state.links.get(id) {
             link.set_grants(grants);
         }
         Ok(())
+    }
+
+    fn clear_requests(state: &mut State, id: &str) {
+        state.requests.retain(|p| p.workspace_id() != id);
     }
 
     pub fn audit(&self, id: &str, tool: &str, stage: &str) {
@@ -554,13 +624,13 @@ impl Registry {
 fn permit(state: &State, id: &str, group: Group) -> Result<Grants, RefusalCode> {
     let (_, link) = state.links.get(id).ok_or(RefusalCode::UiUnavailable)?;
     let grants = link.grants.lock().unwrap().clone();
-    if !group.granted(&grants) {
-        return Err(RefusalCode::NeedsPermission);
-    }
     if state.paused
         || (group != Group::Files && state.active.as_deref().is_some_and(|active| active != id))
     {
         return Err(RefusalCode::UiUnavailable);
+    }
+    if !group.granted(&grants) {
+        return Err(RefusalCode::NeedsPermission);
     }
     Ok(grants)
 }

@@ -5,6 +5,7 @@ import ServiceManagement
 struct XPCLoginItemSmoke {
     enum Failure: Error {
         case unsignedAgent, serviceDisabled(Int), connectionClosed, timedOut, incompatibleVersion
+        case access(String)
     }
 
     static func main() {
@@ -50,5 +51,88 @@ struct XPCLoginItemSmoke {
         }
         guard let negotiatedVersion else { throw Failure.connectionClosed }
         guard negotiatedVersion == HLAgentXPCVersion else { throw Failure.incompatibleVersion }
+        try verifyAccess(proxy, peer)
+    }
+
+    private static func agentReply(_ payload: [String: Any], _ send: (Data, @escaping (Data) -> Void) -> Void) throws -> [String: Any] {
+        let request = try JSONSerialization.data(withJSONObject: payload)
+        let ready = DispatchSemaphore(value: 0)
+        var response: Data?
+        send(request) { bytes in
+            response = bytes
+            ready.signal()
+        }
+        let deadline = Date().addingTimeInterval(10)
+        while ready.wait(timeout: .now()) != .success {
+            guard Date() < deadline else { throw Failure.timedOut }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        }
+        guard let response,
+              let reply = try JSONSerialization.jsonObject(with: response) as? [String: Any],
+              let result = reply["result"] as? [String: Any]
+        else { throw Failure.access("Agent refused " + (payload["action"] as? String ?? "request")) }
+        return result
+    }
+
+    private static func fileTool(_ agent: URL, workspace: String, path: String) throws -> [String: Any] {
+        let frames: [[String: Any]] = [
+            ["jsonrpc": "2.0", "id": 1, "method": "initialize", "params": ["protocolVersion": "2025-11-25"]],
+            ["jsonrpc": "2.0", "method": "notifications/initialized"],
+            ["jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                "params": ["name": "files_list", "arguments": ["path": path]]],
+        ]
+        let process = Process()
+        process.executableURL = agent
+        process.arguments = ["--mcp", workspace]
+        let input = Pipe()
+        let output = Pipe()
+        process.standardInput = input
+        process.standardOutput = output
+        try process.run()
+        for frame in frames {
+            try input.fileHandleForWriting.write(contentsOf: JSONSerialization.data(withJSONObject: frame))
+            try input.fileHandleForWriting.write(contentsOf: Data([10]))
+        }
+        try input.fileHandleForWriting.close()
+        let bytes = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else { throw Failure.access("Local MCP failed") }
+        for line in bytes.split(separator: 10) {
+            if let reply = try JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
+               reply["id"] as? Int == 2 { return reply }
+        }
+        throw Failure.access("Missing local MCP reply")
+    }
+
+    private static func verifyAccess(_ proxy: HLAgentControl, _ agent: URL) throws {
+        let workspace = UUID().uuidString.lowercased()
+        let base: [String: Any] = ["version": HLAgentXPCVersion, "workspaceId": workspace]
+        func request(_ action: String, _ details: [String: Any] = [:]) -> [String: Any] {
+            var values = base.merging(details) { _, value in value }
+            values["action"] = action
+            return values
+        }
+        let origin = "https://127.0.0.1:9"
+        _ = try agentReply(request("upsert", ["origin": origin]), { proxy.updateWorkspace($0, reply: $1) })
+        defer { _ = try? agentReply(request("remove"), { proxy.updateWorkspace($0, reply: $1) }) }
+        _ = try agentReply(request("pair", ["origin": origin, "deviceId": "dv_access_smoke"]), { proxy.updateWorkspace($0, reply: $1) })
+        _ = try agentReply(request("configure", ["kind": "files", "mode": "ask"]), { proxy.access($0, reply: $1) })
+        let folder = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent(workspace, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let blocked = try fileTool(agent, workspace: workspace, path: folder.path)
+        let error = blocked["error"] as? [String: Any]
+        let details = error?["data"] as? [String: Any]
+        let pending = details?["permissionRequest"] as? [String: Any]
+        guard details?["code"] as? String == "needs_permission", pending?["target"] as? String == folder.path,
+              let id = pending?["requestId"] as? String else {
+            throw Failure.access("Unapproved file tool did not produce a request")
+        }
+        let decision = try agentReply(request("decide", ["requestId": id, "decision": "allow"]), { proxy.access($0, reply: $1) })
+        guard decision["state"] as? String == "allowed",
+              try fileTool(agent, workspace: workspace, path: folder.path)["result"] != nil
+        else { throw Failure.access("Approved request did not enable the folder") }
+        print("Signed XPC approved exactly the folder requested by local MCP.")
     }
 }

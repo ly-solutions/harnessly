@@ -66,7 +66,59 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
       tls,
     );
     const page = await browser.newPage();
-    await page.goto(`${stack.hub}/signin`);
+    await new Promise<void>((ready, fail) => site.listen(0, '127.0.0.1', ready).once('error', fail));
+    const address = site.address();
+    if (!address || typeof address === 'string') throw new Error('CEF test site did not bind a TCP port');
+    const proof = join(stack.root, 'desktop-proof');
+    const binary = join(resolve(app!), 'Contents', 'MacOS', 'harnessly-cef');
+    desktop = spawn(binary, ['--hub', stack.hub], {
+      env: {
+        ...process.env,
+        HARNESSLY_CEF_HOME: join(stack.root, 'mac-profile'),
+        HARNESSLY_CEF_ONBOARDING_SMOKE: proof,
+        HARNESSLY_CEF_JOURNEY_HUB: stack.hub,
+        HARNESSLY_CEF_JOURNEY_BROWSER: `http://127.0.0.1:${address.port}/`,
+      },
+      stdio: ['ignore', 'inherit', 'pipe'],
+    });
+    let desktopErrors = '';
+    desktop.stderr?.setEncoding('utf8');
+    desktop.stderr?.on('data', (text: string) => {
+      process.stderr.write(text);
+      desktopErrors = (desktopErrors + text).slice(-4096);
+    });
+    let launchError: Error | undefined;
+    let earlyExit: number | null | undefined;
+    const exit = new Promise<number | null>((done) => {
+      desktop!
+        .once('error', (error) => {
+          launchError = error;
+          done(null);
+        })
+        .once('exit', (code) => {
+          earlyExit = code;
+          done(code);
+        });
+    });
+
+    // Start from an unauthenticated system browser and follow the real return to consent.
+    // The test bundle exposes the authorize URL, never the PKCE verifier.
+    const authorization = `${proof}.authorize`;
+    await expect
+      .poll(
+        () => {
+          if (launchError) throw launchError;
+          if (earlyExit !== undefined)
+            throw new Error(`The desktop exited before consent (status ${earlyExit})`);
+          return existsSync(authorization);
+        },
+        { timeout: 90_000 },
+      )
+      .toBe(true);
+    const authorize = readFileSync(authorization, 'utf8');
+    expect(new URL(authorize).origin).toBe(stack.hub);
+    await page.goto(authorize);
+    await expect(page).toHaveURL(/\/signin/);
     await page.locator('input[type=email]').fill(ownerEmail);
     await page.getByRole('button', { name: 'Получить код' }).click();
     await page.locator('.hxa__otp').waitFor();
@@ -79,8 +131,12 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
         }
       })
       .toMatch(/^\d+$/);
+    const consent = page.waitForResponse(
+      (res) => res.url() === authorize && res.request().isNavigationRequest(),
+    );
     await page.locator('input').first().fill(stack.emailCode(ownerEmail));
-    await expect(page).not.toHaveURL(/\/signin/);
+    expect((await consent).status()).toBe(200);
+    await expect(page).toHaveURL(authorize);
 
     const headers = { origin: stack.hub };
     const org = await page.request.post(`${stack.hub}/api/orgs`, {
@@ -119,59 +175,7 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
       .poll(async () => (await page.request.get(runtimeHello)).status(), { timeout: 90_000 })
       .toBe(200);
 
-    await new Promise<void>((ready, fail) => site.listen(0, '127.0.0.1', ready).once('error', fail));
-    const address = site.address();
-    if (!address || typeof address === 'string') throw new Error('CEF test site did not bind a TCP port');
-    const proof = join(stack.root, 'desktop-proof');
-    const binary = join(resolve(app!), 'Contents', 'MacOS', 'harnessly-cef');
-    desktop = spawn(binary, ['--hub', stack.hub], {
-      env: {
-        ...process.env,
-        HARNESSLY_CEF_HOME: join(stack.root, 'mac-profile'),
-        HARNESSLY_CEF_ONBOARDING_SMOKE: proof,
-        HARNESSLY_CEF_JOURNEY_HUB: stack.hub,
-        HARNESSLY_CEF_JOURNEY_BROWSER: `http://127.0.0.1:${address.port}/`,
-      },
-      stdio: ['ignore', 'inherit', 'pipe'],
-    });
-    let desktopErrors = '';
-    desktop.stderr?.setEncoding('utf8');
-    desktop.stderr?.on('data', (text: string) => {
-      process.stderr.write(text);
-      desktopErrors = (desktopErrors + text).slice(-4096);
-    });
-    let launchError: Error | undefined;
-    let earlyExit: number | null | undefined;
-    const exit = new Promise<number | null>((done) => {
-      desktop!
-        .once('error', (error) => {
-          launchError = error;
-          done(null);
-        })
-        .once('exit', (code) => {
-          earlyExit = code;
-          done(code);
-        });
-    });
-
-    // Approve the actual loopback challenge with the account signed in above.
-    // The test bundle exposes the authorize URL, never the PKCE verifier.
-    const authorization = `${proof}.authorize`;
-    await expect
-      .poll(
-        () => {
-          if (launchError) throw launchError;
-          if (earlyExit !== undefined)
-            throw new Error(`The desktop exited before consent (status ${earlyExit})`);
-          return existsSync(authorization);
-        },
-        { timeout: 90_000 },
-      )
-      .toBe(true);
-    const authorize = readFileSync(authorization, 'utf8');
-    expect(new URL(authorize).origin).toBe(stack.hub);
-    await page.goto(authorize);
-    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    await page.getByRole('button', { name: /^(Continue|Продолжить)$/ }).click();
     await expect(page).toHaveURL(/\/callback\?/, { timeout: 30_000 });
 
     expect(await exit).toBe(0);

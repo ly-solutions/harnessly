@@ -32,6 +32,14 @@ final class ReplyBox: @unchecked Sendable {
     }
 }
 
+func agentAccess(_ payload: String) -> Data {
+    guard let response = payload.withCString(hl_agent_access) else {
+        return refused("ui_unavailable", "Access registry unavailable")
+    }
+    defer { hl_agent_free(response) }
+    return Data(String(cString: response).utf8)
+}
+
 private final class AgentControl: NSObject, HLAgentControl {
     private weak var host: AgentHost?
     private weak var connection: NSXPCConnection?
@@ -55,6 +63,17 @@ private final class AgentControl: NSObject, HLAgentControl {
 
     func requestPermission(_ request: Data, reply: @escaping (Data) -> Void) {
         DispatchQueue.main.async { reply(AgentMenu.workspacePermissions(request, prompt: true)) }
+    }
+
+    func access(_ request: Data, reply: @escaping (Data) -> Void) {
+        guard request.count <= 16_384, let input = String(data: request, encoding: .utf8), !input.contains("\0"),
+              let payload = (try? JSONSerialization.jsonObject(with: request)) as? [String: Any]
+        else { reply(refused("invalid_request", "Invalid access request")); return }
+        if payload["action"] as? String == "folders" {
+            DispatchQueue.main.async { reply(AgentMenu.workspaceFolders(payload)) }
+            return
+        }
+        reply(agentAccess(input))
     }
 
     func updateWorkspace(_ request: Data, reply: @escaping (Data) -> Void) {

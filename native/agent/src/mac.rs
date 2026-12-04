@@ -119,6 +119,58 @@ extern "C" fn hl_agent_update(request: *const c_char) -> *mut c_char {
 }
 
 #[no_mangle]
+extern "C" fn hl_agent_access(request: *const c_char) -> *mut c_char {
+    let outcome = read_string(request)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+        .filter(|value| value["version"] == VERSION)
+        .ok_or(RefusalCode::InvalidRequest)
+        .and_then(|value| {
+            let workspace = value["workspaceId"]
+                .as_str()
+                .ok_or(RefusalCode::InvalidRequest)?;
+            PROCESS
+                .get()
+                .ok_or(RefusalCode::UiUnavailable)?
+                .registry
+                .access_command(workspace, &value)
+        });
+    let wire = match outcome {
+        Ok(result) => json!({"version": VERSION, "result": result}),
+        Err(code) => {
+            json!({"version": VERSION, "error": {"code": code, "message": "Access request unavailable"}})
+        }
+    };
+    CString::new(wire.to_string()).unwrap().into_raw()
+}
+
+extern "C" {
+    fn hl_app_create_folder_bookmark(path: *const c_char) -> *mut c_char;
+    fn hl_app_resolve_folder_bookmark(bookmark: *const c_char) -> *mut c_char;
+}
+
+fn read_bookmark(
+    value: &str,
+    action: unsafe extern "C" fn(*const c_char) -> *mut c_char,
+) -> Option<String> {
+    let value = CString::new(value).ok()?;
+    let output = unsafe { action(value.as_ptr()) };
+    let decoded = read_string(output).ok();
+    if !output.is_null() {
+        unsafe { hl_app_free(output) };
+    }
+    decoded
+}
+
+pub fn create_folder_bookmark(path: &str) -> Option<String> {
+    read_bookmark(path, hl_app_create_folder_bookmark)
+}
+
+pub fn resolve_folder_bookmark(bookmark: &str) -> Option<String> {
+    read_bookmark(bookmark, hl_app_resolve_folder_bookmark)
+}
+
+#[no_mangle]
 extern "C" fn hl_agent_free(response: *mut c_char) {
     if !response.is_null() {
         // The Swift caller returns the exact pointer once, after copying the response.
@@ -196,10 +248,17 @@ extern "C" fn hl_agent_grant(request: *const c_char) -> bool {
         _ => return false,
     };
     let folders = serde_json::from_value(value["folders"].clone()).unwrap_or_default();
-    process
+    if process
         .registry
-        .local_grant(id, group, enabled, folders)
-        .is_ok()
+        .local_grant(id, group, enabled, folders.clone())
+        .is_err()
+    {
+        return false;
+    }
+    if enabled && group == Group::Files {
+        process.registry.remember_folders(id, &folders);
+    }
+    true
 }
 
 #[no_mangle]

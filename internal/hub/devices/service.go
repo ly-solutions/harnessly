@@ -95,6 +95,8 @@ func (s *Service) Mount(mux *http.ServeMux) {
 	mux.Handle("POST /api/me/devices", s.d.Require(s.pair))
 	mux.Handle("PATCH /api/me/devices/{id}", s.d.Require(s.change))
 	mux.Handle("DELETE /api/me/devices/{id}", s.d.Require(s.revoke))
+	mux.Handle("GET /api/me/devices/{id}/permission-requests", s.d.Require(s.permissions))
+	mux.Handle("POST /api/me/devices/{id}/permission-requests/{requestId}", s.d.Require(s.decidePermission))
 	mux.Handle("POST "+hubproto.DevicesListPath, httpx.Handler(s.agentList))
 	mux.Handle("POST "+hubproto.DevicesCallPath, httpx.Handler(s.agentCall))
 }
@@ -555,7 +557,7 @@ func (s *Service) agentCall(w http.ResponseWriter, r *http.Request) error {
 		return errNoDevice
 	}
 	grants := Effective(dev)
-	if mcpGrant != "" && !allowedMCPTool(grants, in.Tool) {
+	if mcpGrant != "" && !allowedMCPTool(grants, in.Tool) && !canAskPermission(dev, mcpGrant) {
 		return httpx.New(http.StatusForbidden, hubproto.DeviceNeedsPermission, "This device has not granted the requested access")
 	}
 	if mcpGrant == "" && !grants.Has(grant) {
