@@ -677,7 +677,21 @@ other side decides who may write to it (Settings → Machines → «Связь �
   Ask Dot to wait for an event and act. Dot checks the source and shows the expectation in Agenda.
 
   harnessly dot report --summary TEXT [--outcome quiet|urgent] [--body TEXT] [--result JSON]
-  --result takes a typed object with kind, for example
+  --result takes a block of the widget catalog: {"type":T,"version":1,"props":{...}}. Types: ticket, issue, deal, mr,
+  doc-digest, draft-message, metric, watch, choice, alert, file, image. A field outside the schema, a value over its
+  limit or a non-HTTPS url is refused with a W1xx code and the path of the field; fix it and report again.
+    {"type":"ticket","version":1,"props":{"from":"DPS","to":"SIN","value":"412 USD"}}
+    {"type":"file","version":1,"props":{"title":"report.pdf","url":"https://files.example.com/report.pdf"}}
+  When no block fits, build a widget tree of primitives with a card root (up to 32 KiB): every node is
+  {"type":T,"props":{...},"children":[...]}; primitives are card, stack, row, text, kv, list, stages, preview, stats,
+  bars, options, draft, files, media, meeting, agenda, steps, notice, silence, keys, chart, route, divider, and a
+  block may stand as a node. A tree has no colours, fonts or sizes: only tone and size from their lists. Times are
+  ISO 8601 and stay live. Keys act open (url), copy or reply (text) or choose (the id of an options node).
+  harnessly widget catalog prints every primitive with its fields; refusals come as W1xx codes with the path.
+    {"type":"card","props":{"title":"Deploy v0.42","icon":"git-merge"},"children":[
+      {"type":"stages","props":{"items":[{"label":"Build","progress":100},{"label":"Tests","progress":40}]}},
+      {"type":"silence","props":{"text":"If you are silent, I roll back at 18:00","at":"2026-12-04T15:00:00Z"}}]}
+  The older flat form with kind still works, for example
     {"kind":"ticket","title":"Example Air","from":"DPS","to":"SIN","value":"412 USD"}
     {"kind":"widget","title":"Parcel","html":"<p>Ready to collect</p>","data":{"count":1}}
   Use ticket, deal, issue, mr, metric, alert, doc, message, choice or digest for the matching template.
@@ -688,6 +702,24 @@ other side decides who may write to it (Settings → Machines → «Связь �
   For documents, including a digest saved as a document, use kind=doc with title, HTTPS url, period,
   three points with title and meaning (what it means for us), storyCount and readingMinutes.
   Example point: {"title":"Faster imports","meaning":"We can shorten the daily refresh window."}
+  For metric or alert, supply title and metric: series with {at,value} (at in Unix milliseconds), unit,
+  normal {min,max,label}, threshold {value,label}, deployment {at,label}, delta and impact. Keep the same
+  units throughout. Omit unavailable values. Use the same-hour window over the previous seven days for normal.
+  For a meeting use kind=meeting, title, and meeting {startsAt,endsAt,location,locationUrl,joinUrl,status,
+  subject,participants:[{name,avatarUrl,confirmed}],prep:[string],artifacts:[{kind,title,details,url}]}.
+  Subject is who the call is with (instrumental case in Russian). Include up to 3 source-backed discussion
+  points and only prepared artifacts of kind doc, board or draft. The UI derives the meeting heading.
+  For other relative time use result.relativeAt (Unix milliseconds), including with kind=text for plain
+  messages. Keep the summary free of relative-time strings.
+  For a day plan use kind=agenda and agenda [{startsAt,endsAt,title,subtitle,tone}], with tone meeting,
+  focus, or deadline. All calendar timestamps are Unix milliseconds. Omit unknown fields.
+  For attachments use kind=files and files [{name,url,type,size,details}] (type is the file extension).
+  For photos and clips use kind=media and media [{kind,url,previewUrl,title}], with kind image or video.
+  Use direct HTTPS asset/download links from the source.
+  For a running job use kind=process with title and process: stages [{label,progress,weight}] (progress 0–100),
+  now, etaAt (estimated end) and startedAt (actual start) in Unix milliseconds, optional preview {kind, url, label, lines} and meta [{kind,text}] (machine, cost, time or commits).
+  Preview kind is frame for an HTTPS image, log for a real log tail, or none. Plain paragraphs and Markdown lists
+  can be sent in --summary without a result.
   For a generated widget give html, optional css and js, and data. Its script runs in the chat widget sandbox.
 
   Only inside a run of the hub's Dot (its worker): sends the run's result to this machine's agent, which hands it to

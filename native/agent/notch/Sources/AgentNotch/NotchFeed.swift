@@ -14,12 +14,21 @@ struct NotchFeed {
         var unread: [NotchCompletion] = []
         var limits: [NotchLimit] = []
         var inbox: [NotchInboxItem] = []
+        var desktopRequests: [NotchDesktopRequest] = []
         var dropTargets: [NotchDropTarget] = []
         for space in state.spaces {
             spaces.append(.init(
                 id: space.id, name: space.name ?? URL(string: space.origin)?.host ?? space.origin,
                 feedReady: space.feedReady == true && space.online != false
             ))
+            // The request-only channel is also available while ordinary device tools are off.
+            for request in space.desktopRequests ?? [] where request.kind == "enableDevices" {
+                desktopRequests.append(.init(
+                    id: .init(workspace: space.id, request: request.requestId),
+                    expiresAt: date(milliseconds: request.expiresAt),
+                    startedAt: request.startedAt.map(date(milliseconds:))
+                ))
+            }
             guard space.online != false else { continue }
             limits += (space.limits ?? []).map {
                 var limit = $0
@@ -68,6 +77,18 @@ struct NotchFeed {
                 }
             }
         }
+        let permissionRequests = (state.permissionRequests ?? []).compactMap { request -> NotchDesktopRequest? in
+            guard let kind = NotchDesktopRequest.Permission(rawValue: request.kind),
+                  UUID(uuidString: request.requestId) != nil,
+                  let device = state.spaces.first(where: { $0.id == request.workspaceId })?.deviceId, device.hasPrefix("dv_")
+            else { return nil }
+            return .init(
+                id: .init(workspace: request.workspaceId, request: request.requestId),
+                expiresAt: date(milliseconds: request.expiresAt),
+                startedAt: request.startedAt.map(date(milliseconds:)),
+                kind: .permission(kind: kind, device: device, target: request.target, reason: request.reason)
+            )
+        }
         previous = chats
         if let finished { completion = finished }
         let permissions = state.pendingPermission.map { request in
@@ -80,6 +101,9 @@ struct NotchFeed {
             spaces: spaces, agents: agents, permissions: permissions.map { [$0] } ?? [],
             completion: completion, unreadCompletions: unread.sorted { $0.date > $1.date },
             limits: limits, inbox: inbox.sorted { $0.at > $1.at },
+            desktopRequests: (permissionRequests + desktopRequests).sorted {
+                ($0.startedAt ?? .distantPast) > ($1.startedAt ?? .distantPast)
+            },
             dropTargets: dropTargets.sorted { $0.updatedAt > $1.updatedAt }
         )
     }
@@ -91,6 +115,17 @@ struct NotchFeed {
     private struct State: Decodable {
         let spaces: [Space]
         let pendingPermission: Permission?
+        let permissionRequests: [DevicePermissionRequest]?
+    }
+
+    private struct DevicePermissionRequest: Decodable {
+        let workspaceId: String
+        let requestId: String
+        let kind: String
+        let target: String
+        let reason: String
+        let startedAt: Int64?
+        let expiresAt: Int64
     }
 
     private struct Space: Decodable {
@@ -103,6 +138,14 @@ struct NotchFeed {
         let feedReady: Bool?
         let limits: [NotchLimit]?
         let inbox: [NotchInboxItem]?
+        let desktopRequests: [DesktopRequest]?
+    }
+
+    private struct DesktopRequest: Decodable {
+        let requestId: String
+        let kind: String
+        let startedAt: Int64?
+        let expiresAt: Int64
     }
 
     private struct Chat: Decodable {

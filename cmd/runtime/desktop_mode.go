@@ -175,7 +175,8 @@ func (c *core) desktopModeRoute(d deps) gate.Route {
 			mode := c.agents.desktop
 			current := mode.target(chat)
 			devices := []hubproto.DeviceInfo{}
-			for _, device := range desktopDeviceList(d.DataDir)(r.Context()) {
+			available, _ := desktopDeviceInventory(d.DataDir)(r.Context())
+			for _, device := range available {
 				if device.Executor || device.ID == current {
 					devices = append(devices, device)
 				}

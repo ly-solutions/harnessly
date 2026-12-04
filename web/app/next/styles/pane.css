@@ -3014,6 +3014,12 @@ input.hx-tbrowser__url:focus {
   flex: 1;
   min-height: 0;
 }
+.hx-native-browser__surface {
+  /* The native view is rectangular. Keep it inside the tool pane's rounded bottom corners. */
+  anchor-name: --hx-native-browser;
+  margin-inline: var(--hx-space-2);
+  margin-block-end: var(--hx-space-2);
+}
 .hx-native-browser__error {
   margin: 0 var(--hx-space-2);
   padding: var(--hx-space-2);

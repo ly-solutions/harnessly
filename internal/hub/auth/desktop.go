@@ -25,17 +25,17 @@ const (
 )
 
 var desktopConsent = template.Must(template.New("desktop-consent").Parse(`<!doctype html>
-<html lang="en"><meta charset="utf-8"><title>Sign in to the desktop app</title>
-<h1>Sign in to the desktop app</h1>
-<p>Continue as <strong>{{.Email}}</strong> on <strong>{{.Hub}}</strong>.</p>
+<html lang="{{.Language}}"><meta charset="utf-8"><title>{{.Title}}</title>
+<h1>{{.Title}}</h1>
+<p>{{if eq .Language "ru"}}Войти с аккаунтом <strong>{{.Email}}</strong> в пространство <strong>{{.Hub}}</strong>.{{else}}Continue as <strong>{{.Email}}</strong> on <strong>{{.Hub}}</strong>.{{end}}</p>
 <form>
 <input type="hidden" name="challenge" value="{{.Challenge}}">
 <input type="hidden" name="state" value="{{.State}}">
 <input type="hidden" name="port" value="{{.Port}}">
-<button type="submit">Continue</button>
-<button type="button" id="switch">Use another account</button>
+<button type="submit">{{.Continue}}</button>
+<button type="button" id="switch">{{.Switch}}</button>
 </form>
-<p role="status"></p>
+<p role="status" data-failure="{{.Failure}}"></p>
 <script nonce="{{.Nonce}}">
 const form = document.querySelector("form");
 const status = document.querySelector("[role=status]");
@@ -45,7 +45,7 @@ async function post(path, body) {
     headers: {"Content-Type": "application/json"},
     body: JSON.stringify(body)
   });
-  if (!response.ok) throw new Error("The hub could not finish sign-in. Please try again.");
+  if (!response.ok) throw new Error(status.dataset.failure);
   return response;
 }
 form.addEventListener("submit", async (event) => {
@@ -54,7 +54,7 @@ form.addEventListener("submit", async (event) => {
     const response = await post(location.pathname, Object.fromEntries(new FormData(form)));
     location.href = (await response.json()).redirect;
   } catch (error) {
-    status.textContent = error.message;
+    status.textContent = status.dataset.failure;
   }
 });
 document.querySelector("#switch").addEventListener("click", async () => {
@@ -62,7 +62,7 @@ document.querySelector("#switch").addEventListener("click", async () => {
     await post(location.pathname.replace(/\/desktop\/authorize$/, "/logout"), {});
     location.reload();
   } catch (error) {
-    status.textContent = error.message;
+    status.textContent = status.dataset.failure;
   }
 });
 </script></html>`))
@@ -71,6 +71,17 @@ type desktopRequest struct {
 	Challenge string `json:"challenge"`
 	State     string `json:"state"`
 	Port      string `json:"port"`
+}
+
+type desktopConsentCopy struct {
+	Language, Title, Continue, Switch, Failure string
+}
+
+func desktopConsentText(lang string) desktopConsentCopy {
+	if lang == "ru" {
+		return desktopConsentCopy{"ru", "Вход в Harnessly для Mac", "Продолжить", "Войти в другой аккаунт", "Хаб не завершил вход. Попробуйте ещё раз."}
+	}
+	return desktopConsentCopy{"en", "Sign in to the desktop app", "Continue", "Use another account", "The hub could not finish sign-in. Please try again."}
 }
 
 func desktopNonce(value string) bool {
@@ -106,8 +117,9 @@ func (s *Service) desktopConsent(w http.ResponseWriter, r *http.Request) error {
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+nonce+"'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
 	return desktopConsent.Execute(w, struct {
 		desktopRequest
+		desktopConsentCopy
 		Nonce, Email, Hub string
-	}{data, nonce, p.User.Email, s.cfg.RPName})
+	}{data, desktopConsentText(query.Get("lang")), nonce, p.User.Email, s.cfg.RPName})
 }
 
 func (s *Service) desktopAuthorize(w http.ResponseWriter, r *http.Request, p *Principal) error {

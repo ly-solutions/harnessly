@@ -159,7 +159,8 @@ type TabOptions struct {
 	ID string
 	// Meta is the tab's metadata from its first write (the keys MergeMeta knows), so that no reader of the layout sees
 	// the tab without it.
-	Meta *jsvalue.Object
+	Meta                               *jsvalue.Object
+	MetisThreadKey, MetisThreadContext string
 }
 
 // NewTabID is an id for a tab yet to be added (TabOptions.ID).
@@ -224,8 +225,14 @@ func (s *Store) AddTab(wsID, paneID string, o TabOptions) (*jsvalue.Object, erro
 		if o.PanelType != "" {
 			tab.Set("panelType", o.PanelType)
 		}
-		if o.Meta != nil {
-			if meta, changed := MergeMeta(nil, o.Meta); changed {
+		if o.Meta != nil || o.MetisThreadKey != "" {
+			meta, changed := MergeMeta(nil, o.Meta)
+			if o.MetisThreadKey != "" {
+				meta.Set("metisThreadKey", o.MetisThreadKey)
+				meta.Set("metisThreadContext", o.MetisThreadContext)
+				changed = true
+			}
+			if changed {
 				tab.Set(s.cfg.MetaKey, meta)
 			}
 		}

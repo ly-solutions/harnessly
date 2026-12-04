@@ -169,6 +169,21 @@ final class ComputerUse {
         }
     }
 
+    private var requestedCaptureAccess = false
+    private var requestedAccessibility = false
+
+    private func requestSystemAccessOnUse() {
+        if !AXIsProcessTrusted() && !requestedAccessibility {
+            requestedAccessibility = true
+            let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]
+            _ = AXIsProcessTrustedWithOptions(options as CFDictionary)
+        }
+        if !CGPreflightScreenCaptureAccess() && !requestedCaptureAccess {
+            requestedCaptureAccess = true
+            _ = CGRequestScreenCaptureAccess()
+        }
+    }
+
     fileprivate func run(_ request: ComputerRequest) async -> Data {
         guard activeScopes.count < 16, activeScopes.insert(request.scope).inserted else {
             return refused("ui_unavailable", "Another computer call is in progress for this session, or the Mac is busy")
@@ -183,10 +198,16 @@ final class ComputerUse {
         }
         do {
             try check()
-            guard AXIsProcessTrusted(), CGPreflightScreenCaptureAccess() else {
-                throw ComputerRefusal("needs_permission", "Grant Accessibility and Screen Recording to Harnessly Agent in macOS")
+            // The workspace grant is checked above. Listing app metadata and
+            // handling leases do not access the screen or synthesize input.
+            let needsSystemAccess = !["computer_list_apps", "computer_acquire", "computer_release"].contains(request.tool)
+            if needsSystemAccess {
+                requestSystemAccessOnUse()
+                guard AXIsProcessTrusted(), CGPreflightScreenCaptureAccess() else {
+                    throw ComputerRefusal("needs_permission", "Grant Accessibility and Screen Recording to Harnessly Agent in macOS")
+                }
             }
-            if shieldEnabled, request.tool != "computer_list_apps" {
+            if shieldEnabled && needsSystemAccess {
                 try shield.open(scope: request.scope) { [weak self] in
                     self?.invalidate()
                     AgentMenu.stopFromShield()

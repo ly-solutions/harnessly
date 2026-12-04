@@ -5,7 +5,14 @@ import { t } from '@/next/i18n';
 
 export const COPIED_MS = 1200;
 
-const CopyButton = ({ text }: { text: string }) => {
+interface CopyCaption {
+  className: string;
+  idle: string;
+  done: string;
+  duration: number;
+}
+
+const CopyButton = ({ text, caption }: { text: string; caption?: CopyCaption }) => {
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
@@ -15,12 +22,31 @@ const CopyButton = ({ text }: { text: string }) => {
     [],
   );
   const copy = () => {
-    void navigator.clipboard.writeText(text).then(() => {
-      setCopied(true);
-      if (timer.current !== null) clearTimeout(timer.current);
-      timer.current = setTimeout(() => setCopied(false), COPIED_MS);
-    });
+    void navigator.clipboard
+      ?.writeText(text)
+      .then(() => {
+        setCopied(true);
+        if (timer.current !== null) clearTimeout(timer.current);
+        timer.current = setTimeout(() => setCopied(false), caption?.duration ?? COPIED_MS);
+      })
+      .catch(() => undefined);
   };
+  if (caption) {
+    return (
+      <button
+        type="button"
+        className={caption.className}
+        data-copied={copied || undefined}
+        onClick={(event) => {
+          event.stopPropagation();
+          copy();
+        }}
+      >
+        <Icon name={copied ? 'check' : 'copy'} size="sm" />
+        <span aria-live="polite">{copied ? caption.done : caption.idle}</span>
+      </button>
+    );
+  }
   const label = t(copied ? 'next.message.copied' : 'next.message.copy');
   return (
     <button

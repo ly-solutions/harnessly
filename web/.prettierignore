@@ -22,3 +22,6 @@ app/next/features/app-views/surface.gen.ts
 
 # Generated from native/bridge/schema.json (node tools/native-bridge.mjs --write)
 app/next/lib/native/schema.gen.ts
+
+# Written by tools/widgetgen from internal/widgetcatalog, byte for byte
+app/next/features/widgetkit/gallery.gen.json

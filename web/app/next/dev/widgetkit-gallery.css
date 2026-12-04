@@ -1,0 +1,74 @@
+/* The widget catalog's gallery (?dev=widgetkit): the page around the cards; the cards are widgetkit.css. */
+.hx-wkg {
+  min-height: 100vh;
+  padding: 0 var(--hx-space-4) var(--hx-space-6);
+  color: var(--hx-fg-1);
+  background: var(--hx-bg-app);
+}
+.hx-wkg__bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--hx-space-2);
+  align-items: center;
+  padding: var(--hx-space-3) 0;
+  background: var(--hx-bg-app);
+}
+.hx-wkg__bar button,
+.hx-wkg__src {
+  padding: 2px 8px;
+  border: 1px solid var(--hx-card-line);
+  border-radius: var(--hx-radius-full);
+  color: var(--hx-fg-1);
+  background: transparent;
+  cursor: pointer;
+}
+.hx-wkg__bar button[aria-pressed='true'] {
+  background: var(--hx-bg-active);
+}
+.hx-wkg__last {
+  color: var(--hx-fg-2);
+}
+.hx-wkg__group {
+  margin: var(--hx-space-6) 0 var(--hx-space-2);
+}
+.hx-wkg__type h3 {
+  margin: var(--hx-space-4) 0 0;
+}
+.hx-wkg__hint {
+  margin: 4px 0 var(--hx-space-2);
+  color: var(--hx-fg-2);
+}
+.hx-wkg__entry {
+  margin-bottom: var(--hx-space-4);
+}
+.hx-wkg__head {
+  display: flex;
+  gap: var(--hx-space-2);
+  align-items: center;
+  margin-bottom: 4px;
+  color: var(--hx-fg-2);
+}
+.hx-wkg__name {
+  color: var(--hx-fg-1);
+  font-weight: var(--hx-weight-medium);
+}
+.hx-wkg__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--hx-space-4);
+  align-items: flex-start;
+}
+.hx-wkg__frame {
+  max-width: 100%;
+}
+.hx-wkg__json {
+  overflow: auto;
+  max-height: 320px;
+  padding: var(--hx-space-2);
+  border-radius: var(--hx-card-radius-inner);
+  background: var(--hx-bg-hover);
+  font-size: 12px;
+}

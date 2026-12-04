@@ -416,7 +416,7 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
       requestAnimationFrame(() => {
         const el = field.current;
         if (!el) return;
-        el.focus();
+        el.focus({ preventScroll: true });
         el.setSelectionRange(words.length, words.length);
       });
     },

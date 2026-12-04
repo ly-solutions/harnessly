@@ -23,7 +23,8 @@ type mcpToolsList struct {
 	} `json:"tools"`
 	NextCursor string `json:"nextCursor"`
 	Meta       struct {
-		Executor bool `json:"harnessly/executorAvailable"`
+		Executor bool     `json:"harnessly/executorAvailable"`
+		Prompts  []string `json:"harnessly/permissionPrompts"`
 	} `json:"_meta"`
 }
 
@@ -91,6 +92,12 @@ func (s *Service) refreshMCPTools(l *link.Link, dev store.Device) {
 	if list.Meta.Executor {
 		tools = append(tools, hubproto.DeviceExecTransport)
 	}
+	for _, kind := range list.Meta.Prompts {
+		grant := map[string]string{"files": hubproto.GrantFiles, "browser": hubproto.GrantBrowser, "computerUse": hubproto.GrantScreen}[kind]
+		if grant != "" && !slices.Contains(tools, "ask:"+grant) {
+			tools = append(tools, "ask:"+grant)
+		}
+	}
 	slices.Sort(tools)
 	if s.d.Reg.Get(dev.ID) == l {
 		if err := s.d.DB.S().UpdateDeviceMCPTools(ctx, dev.ID, jsonOf(tools)); err != nil {
@@ -113,17 +120,32 @@ func allowedMCPTool(g hubproto.DeviceGrants, name string) bool {
 	return g.Has(grant)
 }
 
+func canAskPermission(dev store.Device, grant string) bool {
+	if !slices.Contains(advertisedMCPTools(dev), "ask:"+grant) {
+		return false
+	}
+	var revoked []string
+	_ = json.Unmarshal([]byte(dev.RevokedGrants), &revoked)
+	return !slices.Contains(revoked, grant) && (grant != hubproto.GrantScreen ||
+		(!slices.Contains(revoked, hubproto.GrantApps) && !slices.Contains(revoked, hubproto.GrantClipboard)))
+}
+
 func effectiveTools(dev store.Device, g hubproto.DeviceGrants) []string {
 	if dev.MCPTools == "" {
 		return g.Tools()
 	}
 	tools := []string{}
 	for _, name := range advertisedMCPTools(dev) {
-		if allowedMCPTool(g, name) {
+		if grant := hubproto.DeviceMCPGrant(name); grant != "" && (allowedMCPTool(g, name) || canAskPermission(dev, grant)) {
 			tools = append(tools, name)
 		}
 	}
 	return tools
+}
+
+func validDeviceCallKey(key string, deadlineMS int64) bool {
+	prefix := strconv.FormatInt(deadlineMS, 10) + ":"
+	return strings.HasPrefix(key, prefix) && len(key) > len(prefix) && len(key) <= 128
 }
 
 func (s *Service) callMCP(w http.ResponseWriter, r *http.Request, d store.Device, l *link.Link, in hubproto.DevicesCall, machineID string) error {
@@ -132,8 +154,7 @@ func (s *Service) callMCP(w http.ResponseWriter, r *http.Request, d store.Device
 	}
 	now := s.d.Now()
 	deadline := time.UnixMilli(in.DeadlineUnixMS)
-	deadlineKey := strconv.FormatInt(in.DeadlineUnixMS, 10) + ":"
-	if !strings.HasPrefix(in.IdempotencyKey, deadlineKey) || len(in.IdempotencyKey) == len(deadlineKey) || len(in.IdempotencyKey) > 128 ||
+	if !validDeviceCallKey(in.IdempotencyKey, in.DeadlineUnixMS) ||
 		len(in.Conversation) > 128 || (hubproto.DeviceMCPGrant(in.Tool) != hubproto.GrantFiles && in.Conversation == "") ||
 		deadline.After(now.Add(callTimeout)) {
 		return httpx.New(http.StatusBadRequest, hubproto.DeviceInvalidRequest, "A bounded deadline, call key and browser conversation are required")
@@ -158,7 +179,16 @@ func (s *Service) callMCP(w http.ResponseWriter, r *http.Request, d store.Device
 		return httpx.New(http.StatusBadGateway, hubproto.DeviceOutcomeUnknown, "The device may have received this call. Check its state before issuing further input.")
 	}
 	if reply.Error != nil {
-		return deviceMCPError(reply.Error)
+		refusal := deviceMCPError(reply.Error)
+		if refusal.Code == hubproto.DeviceNeedsPermission && reply.Error.Data != nil {
+			if pending := reply.Error.Data.PermissionRequest; pending != nil &&
+				permissionID.MatchString(pending.RequestID) && pending.Tool == in.Tool &&
+				pending.Agent.MachineID == machineID && pending.Agent.ConversationID == in.Conversation {
+				pending.DeviceID = d.ID
+				return refusal.With("permissionRequest", pending)
+			}
+		}
+		return refusal
 	}
 	if raw := bytes.TrimSpace(reply.Result); len(raw) == 0 || raw[0] != '{' {
 		return httpx.New(http.StatusBadGateway, hubproto.DeviceOutcomeUnknown, "Invalid tool result from the device")
@@ -168,7 +198,7 @@ func (s *Service) callMCP(w http.ResponseWriter, r *http.Request, d store.Device
 	return nil
 }
 
-func deviceMCPError(refusal *hubproto.DeviceMCPError) error {
+func deviceMCPError(refusal *hubproto.DeviceMCPError) *httpx.Error {
 	code := hubproto.DeviceOutcomeUnknown
 	if refusal.Data != nil {
 		code = refusal.Data.Code

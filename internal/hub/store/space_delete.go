@@ -156,6 +156,7 @@ var SpaceCascade = []SpaceCascadeStep{
 	{"chat_work", byMachine},
 	{"offline_prompts", byMachine},
 	{"offline_chats", byMachine},
+	{"desktop_requests", byMachine},
 	{"memory_notes", byMachine},
 	{"voice_takes", byMachine},
 	{"upload_refs", byMachine},

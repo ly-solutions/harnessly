@@ -1,0 +1,54 @@
+{
+  "type": "choice",
+  "version": 1,
+  "legacyKind": "choice",
+  "title": "Выбор",
+  "hint": "От двух до четырёх вариантов на выбор человеку (не для текста черновика).",
+  "props": {
+    "type": "object",
+    "properties": {
+      "title": {
+        "type": "string",
+        "maxLength": 240
+      },
+      "choices": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "maxItems": 4,
+        "minItems": 2
+      }
+    },
+    "required": [
+      "choices"
+    ],
+    "additionalProperties": false
+  },
+  "fixtures": [
+    {
+      "name": "два варианта",
+      "state": "default",
+      "props": {
+        "title": "Что дальше?",
+        "choices": [
+          "Выкатить",
+          "Подождать"
+        ]
+      }
+    },
+    {
+      "name": "четыре",
+      "state": "full",
+      "props": {
+        "choices": [
+          "А",
+          "Б",
+          "В",
+          "Г"
+        ]
+      }
+    }
+  ]
+}
