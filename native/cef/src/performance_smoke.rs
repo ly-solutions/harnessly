@@ -1,17 +1,74 @@
 use std::{
+    fs::File,
+    io::Write,
     path::Path,
     sync::mpsc::channel,
     thread,
     time::{Duration, Instant},
 };
 
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Webview, WebviewUrl, Window, webview::WebviewBuilder};
-use tauri_runtime_cef::WebviewCefExt;
+use tauri_runtime_cef::{DevToolsProtocol, WebviewCefExt};
 
 use crate::{Result, cdp::Cdp, desktop::on_main, smoke::eval};
 
 const SCRIPT: &str = include_str!("../../../tools/desktop-bench/host-ui-perf.js");
+
+fn record_panel_trace(ui: &Webview, cdp: &Cdp, proof: &Path) -> Result<()> {
+    let (tx, rx) = channel();
+    ui.on_dev_tools_protocol(move |message| {
+        let DevToolsProtocol::Message(bytes) = message else {
+            return;
+        };
+        let Ok(message) = serde_json::from_slice::<Value>(&bytes) else {
+            return;
+        };
+        if message["method"] == "Tracing.tracingComplete"
+            && let Some(stream) = message["params"]["stream"].as_str()
+        {
+            let _ = tx.send(stream.to_owned());
+        }
+    })?;
+    cdp.command(None, "Tracing.start", json!({
+        "transferMode": "ReturnAsStream",
+        "traceConfig": { "includedCategories": ["devtools.timeline", "blink.user_timing", "cc", "viz", "toplevel"] },
+    }))?;
+    let measurement = eval(
+        cdp,
+        None,
+        r"new Promise(resolve => {
+        performance.mark('harnessly-pane-start');
+        window.harnesslyPerformanceFixture.measurePanels(window.harnesslyPerformanceFixture.toggleHubPanel)
+          .then(result => { performance.mark('harnessly-pane-end'); resolve(result); });
+    })",
+    );
+    cdp.command(None, "Tracing.end", json!({}))?;
+    measurement?;
+    let stream = rx.recv_timeout(Duration::from_secs(12))?;
+    let mut trace = File::create(proof.with_extension("pane-trace.json"))?;
+    loop {
+        let part = cdp.command(
+            None,
+            "IO.read",
+            json!({"handle": stream, "size": 1_048_576}),
+        )?;
+        let data = part["data"]
+            .as_str()
+            .ok_or("Trace stream returned no data")?;
+        if part["base64Encoded"] == true {
+            trace.write_all(&STANDARD.decode(data)?)?;
+        } else {
+            trace.write_all(data.as_bytes())?;
+        }
+        if part["eof"] == true {
+            break;
+        }
+    }
+    cdp.command(None, "IO.close", json!({"handle": stream}))?;
+    Ok(())
+}
 
 pub fn run(app: &AppHandle, ui: &Webview, cdp: &Cdp, proof: &Path) -> Result<Value> {
     eval(cdp, None, SCRIPT)?;
@@ -81,6 +138,17 @@ pub fn run(app: &AppHandle, ui: &Webview, cdp: &Cdp, proof: &Path) -> Result<Val
     if file_drop["bytes"] != 50 * 1024 * 1024 {
         return Err("The drop did not contain the measured 50 MiB file".into());
     }
+    crate::smoke::wait("the benchmark upload to settle", || {
+        let idle = eval(
+            cdp,
+            None,
+            "!document.querySelector('.hx-attach[data-status=uploading]')",
+        )?;
+        Ok((idle == true).then_some(()))
+    })?;
+    let trace_error = record_panel_trace(ui, cdp, proof)
+        .err()
+        .map(|error| error.to_string());
     let address = eval(cdp, None, "location.href")?;
     let web_gpu = eval(cdp, None, "window.harnesslyPerformanceFixture.gpu()")?;
     // Let the harness sample an idle, visible chat before creating the GPU page.
@@ -120,7 +188,7 @@ pub fn run(app: &AppHandle, ui: &Webview, cdp: &Cdp, proof: &Path) -> Result<Val
         Ok((!text.is_null()).then_some(text))
     }).unwrap_or_else(|error| json!({"error": error.to_string()}));
     Ok(json!({
-        "windowedNSView": windowed, "address": address, "frames": timing,
+        "windowedNSView": windowed, "address": address, "frames": timing, "traceError": trace_error,
         "keyToNextFrameMs": input, "fileDrop": file_drop, "webGPU": web_gpu, "chromeGpu": gpu_status
     }))
 }

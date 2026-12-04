@@ -50,7 +50,12 @@ func TestCLIPanel(t *testing.T) {
 	if a.status != 400 || !strings.Contains(a.body, "Неизвестная команда") {
 		t.Fatal(a.body)
 	}
-	r.want(r.ask(`{"session":"`+agentSession+`","command":{"kind":"open","tab":"browser","target":"https://evil.example"}}`), 400, "*")
+	external := r.ask(`{"session":"` + agentSession + `","command":{"kind":"open","tab":"browser","target":"https://example.com"}}`)
+	r.want(external, 200, "*")
+	if !strings.Contains(external.body, "Harnessly для Mac") {
+		t.Fatal(external.body)
+	}
+	r.want(r.ask(`{"session":"`+agentSession+`","command":{"kind":"open","tab":"browser","target":"chrome://gpu"}}`), 400, "*")
 	r.want(r.ask(`{"session":"pt-ws-1-zzz","command":{"kind":"status"}}`), 404, "*")
 }
 

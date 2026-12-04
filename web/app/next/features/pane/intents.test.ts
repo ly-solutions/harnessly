@@ -248,3 +248,21 @@ describe('requestsOf', () => {
     expect(placed.next.unread).toEqual(['shot']);
   });
 });
+
+it('applies an external browser intent only on a native desktop and keeps its URL', () => {
+  const intent: IPaneIntent = {
+    id: 'outside',
+    command: { kind: 'open', tab: 'native-browser', target: 'https://example.com/a' },
+    createdAt: 100,
+    appliedAt: null,
+    appliedOn: null,
+  };
+  expect(planIntents([intent], null, 100, { auto: true })).toBeNull();
+  const native = planIntents([intent], null, 100, { auto: true, nativeBrowser: true });
+  expect(native).toEqual({ apply: [intent], settled: ['outside'] });
+  expect(requestOf(intent.command)).toEqual({
+    k: 'agent-browser',
+    nativeUrl: 'https://example.com/a',
+    reload: false,
+  });
+});

@@ -51,6 +51,7 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
   });
   const ownerEmail = 'owner@example.com';
   const tlsDir = process.env.HARNESSLY_TEST_MAC_TLS;
+  const externalPage = process.env.HARNESSLY_TEST_EXTERNAL_PAGE || 'https://example.com/';
   const proxy = process.env.HARNESSLY_TEST_TLS_PROXY;
   const isPerformance = process.env.HARNESSLY_TEST_MAC_PERF === '1';
 
@@ -86,6 +87,7 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
         HARNESSLY_CEF_HOME: profile,
         HARNESSLY_CEF_ONBOARDING_SMOKE: proof,
         HARNESSLY_CEF_JOURNEY_HUB: stack.hub,
+        HARNESSLY_CEF_TEST_EXTERNAL_PAGE: externalPage,
         HARNESSLY_CEF_JOURNEY_BROWSER: `http://127.0.0.1:${address.port}/`,
       },
       stdio: ['ignore', 'inherit', 'pipe'],
@@ -167,20 +169,22 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
     const machine = await stack.registerMachine({
       code: (await registration.json()).code,
       name: 'Desktop CI',
-      seed: (dataDir) => {
-        if (cliBash) {
-          const cli = join(dirname(dataDir), 'bin', 'claude');
-          writeFileSync(cli, readFileSync(cli, 'utf8').replaceAll('/bin/bash', cliBash));
-        }
+      seed(dataDir) {
+        const home = dirname(dataDir);
+        const cli = join(home, 'bin', 'claude');
+        if (cliBash) writeFileSync(cli, readFileSync(cli, 'utf8').replaceAll('/bin/bash', cliBash));
         if (isPerformance) {
           writeFileSync(
-            join(dirname(dataDir), '.fake-reply.md'),
+            join(home, '.fake-reply.md'),
             'Fake agent reply: Desktop journey chat\n\n' +
               Array.from(
                 { length: 250 },
                 (_, index) => `**Benchmark item ${index + 1}** with an inline \`value\` and ordinary text.`,
               ).join('\n\n'),
           );
+        } else {
+          const harnessly = join(process.env.E2E_BIN_DIR!, 'harnessly');
+          writeFileSync(join(home, '.desktop-e2e-open'), `${externalPage}\n${harnessly}\n`);
         }
       },
     });
@@ -209,6 +213,13 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
       expect(await exit).toBe(0);
       expect(existsSync(proof), desktopErrors).toBe(true);
       const cef = JSON.parse(readFileSync(proof, 'utf8'));
+      const trace = `${proof}.pane-trace.json`;
+      if (existsSync(trace))
+        await testInfo.attach('CEF pane performance trace', {
+          path: trace,
+          contentType: 'application/json',
+        });
+      console.log(JSON.stringify({ cef }, null, 2));
       cef.idle = idle;
       cef.firstWindowMs = await firstWindow;
       const startupError: string[] = [];
@@ -216,10 +227,17 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
         startupError.push(String(error));
         return null;
       });
+      await testInfo.attach('installed CEF measurements', {
+        body: JSON.stringify(cef, null, 2),
+        contentType: 'application/json',
+      });
       const chrome = await measureChrome(stack.root, cef.address, page.context());
       const evidence = JSON.stringify({ cef, chrome }, null, 2);
       console.log(evidence);
       await testInfo.attach('desktop performance', { body: evidence, contentType: 'application/json' });
+      expect.soft(cef.frames.panels.fps, 'CEF side panel animation FPS').toBeGreaterThanOrEqual(58);
+      expect.soft(cef.frames.panels.p95Ms, 'CEF side panel p95 frame time').toBeLessThanOrEqual(20);
+      expect.soft(cef.fileDrop.drag.fps, 'CEF file drag FPS').toBeGreaterThanOrEqual(58);
       expect(startupError).toEqual([]);
       return;
     }
@@ -245,7 +263,12 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
       result.agentPaired = true;
       result.computerUseWithoutGrant = 'needs_permission';
     }
-    expect(result).toMatchObject({ onboarding: true, chat: true, browser: true });
+    expect(result).toMatchObject({
+      onboarding: true,
+      chat: true,
+      browser: true,
+      externalPage: new URL(externalPage).origin,
+    });
     expect(['accepted', 'suppressed']).toContain(result.notificationRequest);
     await testInfo.attach('desktop journey result', {
       body: JSON.stringify(result),

@@ -55,7 +55,7 @@ const paneWidth = (stage: HTMLElement): number => {
  * chat narrows with the pane's edge and nothing is laid out or painted on the way. A toggle in the middle of a slide
  * starts from where the parts are now. The phone's sheet (own motion) and reduced motion skip it.
  */
-const usePaneMotion = (pane: RefObject<HTMLElement | null>, open: boolean): void => {
+const usePaneMotion = (pane: RefObject<HTMLElement | null>, open: boolean, onOpened?: () => void): void => {
   const previous = useRef(open);
   const running = useRef<Animation[]>([]);
 
@@ -64,23 +64,31 @@ const usePaneMotion = (pane: RefObject<HTMLElement | null>, open: boolean): void
     previous.current = open;
     const paneEl = pane.current;
     const stage = paneEl?.closest<HTMLElement>('.hx-main__body');
-    if (!paneEl || !stage) return;
+    if (!paneEl || !stage || phone() || reduced()) {
+      for (const animation of running.current) animation.cancel();
+      running.current = [];
+      if (paneEl) delete paneEl.dataset.panim;
+      if (open) onOpened?.();
+      return;
+    }
     const slidingBefore = running.current.some((animation) => animation.playState === 'running');
-    const paneFrom = transformShift(paneEl);
+    const paneFrom = slidingBefore ? transformShift(paneEl) : 0;
     const parts = Array.from(
       stage.querySelectorAll<HTMLElement>(`${CENTRED}, ${BESIDE}, ${HEADER_END}`),
       (el) => ({
         el,
         share: el.matches(CENTRED) ? 0.5 : 1,
-        now: translateShift(el),
+        now: slidingBefore ? translateShift(el) : 0,
       }),
     );
     for (const animation of running.current) animation.cancel();
     running.current = [];
-    if (phone() || reduced()) return;
     const gap = px(getComputedStyle(paneEl).right);
-    const span = paneWidth(stage) + gap;
-    const away = paneEl.offsetWidth + gap;
+    const width = paneEl.offsetWidth;
+    const fullWidth = paneEl.dataset.max === 'true' || paneEl.hasAttribute('data-resizing');
+    const span = (fullWidth ? paneWidth(stage) : width) + gap;
+    const away = width + gap;
+    paneEl.dataset.panim = 'true';
     const timing: KeyframeAnimationOptions = { duration: SIDE_MOTION_MS, easing: SIDE_MOTION_EASING };
     // The chat's parts stand where the new layout puts them; they come there from where the old layout had them.
     const chat = parts.map(({ el, share, now }) =>
@@ -96,14 +104,23 @@ const usePaneMotion = (pane: RefObject<HTMLElement | null>, open: boolean): void
     );
     // Kept after they end: the exit holds the pane out of the stage (fill) until the next toggle cancels it.
     running.current = [...chat, slide];
-  }, [open, pane]);
+    void slide.finished.then(
+      () => {
+        if (!running.current.includes(slide)) return;
+        delete paneEl.dataset.panim;
+        if (open) onOpened?.();
+      },
+      () => undefined,
+    );
+  }, [open, pane, onOpened]);
 
   useLayoutEffect(
     () => () => {
       for (const animation of running.current) animation.cancel();
       running.current = [];
+      if (pane.current) delete pane.current.dataset.panim;
     },
-    [],
+    [pane],
   );
 };
 

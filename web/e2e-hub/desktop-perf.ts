@@ -105,7 +105,7 @@ export async function measureChrome(root: string, address: string, authenticated
   const profile = join(root, 'stock-chrome-profile');
   mkdirSync(profile);
   const launched = performance.now();
-  const process = spawn(
+  const chrome = spawn(
     '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
     [
       '--remote-debugging-port=0',
@@ -116,9 +116,9 @@ export async function measureChrome(root: string, address: string, authenticated
     ],
     { stdio: 'ignore' },
   );
-  if (!process.pid) throw new Error('Could not launch Google Chrome');
+  if (!chrome.pid) throw new Error('Could not launch Google Chrome');
   try {
-    const firstWindowMs = await visibleWindow(process.pid, launched);
+    const firstWindowMs = await visibleWindow(chrome.pid, launched);
     let port = '';
     await expect
       .poll(() => {
@@ -136,6 +136,10 @@ export async function measureChrome(root: string, address: string, authenticated
       await context.addCookies(await authenticated.cookies(address));
       const page = context.pages()[0] ?? (await context.newPage());
       await page.goto(address);
+      const windowProbe = process.env.HARNESSLY_TEST_MAC_WINDOW_PROBE!;
+      await execute(windowProbe, [String(chrome.pid), 'activate']);
+      await page.bringToFront();
+      await page.waitForFunction('!document.hidden && document.hasFocus()');
       await expect(
         page.getByText('Fake agent reply: Desktop journey chat', { exact: false }).first(),
       ).toBeVisible();
@@ -170,8 +174,9 @@ export async function measureChrome(root: string, address: string, authenticated
       const drop = await page.waitForFunction('window.harnesslyFileDrop()');
       const fileDrop = await drop.jsonValue();
       expect(fileDrop).toMatchObject({ bytes: 50 * 1024 * 1024 });
+      await page.waitForFunction("!document.querySelector('.hx-attach[data-status=uploading]')");
       const webGpu = await page.evaluate('window.harnesslyPerformanceFixture.gpu()');
-      const idle = await idleCpu(process.pid);
+      const idle = await idleCpu(chrome.pid);
       const cdp = await browser.newBrowserCDPSession();
       const chromeGpu = await cdp.send('SystemInfo.getInfo');
       return { firstWindowMs, frames, keyToNextFrameMs, fileDrop, webGpu, idle, chromeGpu };
@@ -179,6 +184,6 @@ export async function measureChrome(root: string, address: string, authenticated
       await browser.close();
     }
   } finally {
-    process.kill();
+    chrome.kill();
   }
 }

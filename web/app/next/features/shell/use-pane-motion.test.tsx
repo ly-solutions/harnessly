@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { renderHook } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import usePaneMotion, { paneExitMs, usePaneMax } from '@/next/features/shell/use-pane-motion';
 
@@ -9,6 +9,7 @@ interface IFake {
   options: KeyframeAnimationOptions;
   cancel: ReturnType<typeof vi.fn>;
   playState: string;
+  finish: () => void;
   finished: Promise<Animation>;
 }
 
@@ -46,13 +47,18 @@ const setup = (media: Record<string, boolean> = {}) => {
 beforeEach(() => {
   fakes.length = 0;
   HTMLElement.prototype.animate = vi.fn(function (this: HTMLElement, keyframes: Keyframe[], options) {
+    let resolve: (value: Animation) => void = () => {};
+    const finished = new Promise<Animation>((done) => {
+      resolve = done;
+    });
     const fake: IFake = {
       target: this,
       keyframes,
       options: options as KeyframeAnimationOptions,
       cancel: vi.fn(),
       playState: 'running',
-      finished: new Promise<Animation>(() => undefined),
+      finish: () => resolve(fake as unknown as Animation),
+      finished,
     };
     fakes.push(fake);
     return fake as unknown as Animation;
@@ -87,6 +93,20 @@ describe('usePaneMotion', () => {
     expect(of(dock)?.keyframes[0]).toEqual({ translate: '206px 0' });
     expect(of(side)?.keyframes[0]).toEqual({ translate: '412px 0' });
     expect(of(pane)?.options).toMatchObject({ duration: 240, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+  });
+
+  it('reveals pane content at the end of the opening slide', async () => {
+    const { ref, pane } = setup();
+    const opened = vi.fn();
+    const { rerender } = renderHook(({ open }) => usePaneMotion(ref, open, opened), {
+      initialProps: { open: false },
+    });
+    rerender({ open: true });
+    expect(pane.dataset.panim).toBe('true');
+    expect(opened).not.toHaveBeenCalled();
+    await act(async () => fakes.find((animation) => animation.target === pane)?.finish());
+    expect(opened).toHaveBeenCalledOnce();
+    expect(pane.dataset.panim).toBeUndefined();
   });
 
   it('closing sends the pane out and starts the chat the other way round', () => {

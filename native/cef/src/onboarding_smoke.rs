@@ -179,26 +179,28 @@ fn view(app: &AppHandle, label: &str) -> Result<Webview> {
 }
 
 fn send_prompt(chat: &Cdp, prompt: &str) -> Result<()> {
+    const FIELD: &str = "document.querySelector('.hx-stage .hx-composer__input')";
+    when(
+        chat,
+        "an enabled chat input",
+        20,
+        &format!(
+            "(() => {{ const field = {FIELD}; return Boolean(field && !field.disabled); }})()"
+        ),
+    )?;
     evaluate(
         chat,
-        "document.querySelector('.hx-stage .hx-composer__input').focus()",
+        &format!("(() => {{ const field = {FIELD}; field.focus(); field.select(); }})()"),
     )?;
     chat.command(None, "Input.insertText", json!({"text": prompt}))?;
-    chat.command(
-        None,
-        "Input.dispatchKeyEvent",
-        json!({
-            "type": "keyDown", "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13
-        }),
+    let expected = serde_json::to_string(prompt)?;
+    when(
+        chat,
+        "the composer received the full prompt",
+        15,
+        &format!("{FIELD}?.value === {expected}"),
     )?;
-    chat.command(
-        None,
-        "Input.dispatchKeyEvent",
-        json!({
-            "type": "keyUp", "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13
-        }),
-    )?;
-    Ok(())
+    click(chat, ".hx-stage .hx-composer button:has([data-i=arrow-up])")
 }
 
 fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
@@ -240,6 +242,7 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
         100,
         "location.pathname !== '/signin' && Boolean(document.querySelector('.hx-stage .hx-composer__input'))",
     )?;
+    crate::editor_smoke::verify(&ui, &chat, ".hx-stage .hx-composer__input", "chat composer")?;
     send_prompt(&chat, "Desktop journey chat")?;
     let id = when(
         &chat,
@@ -252,20 +255,42 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
         return crate::performance_smoke::run(app, &ui, &chat, proof);
     }
 
-    if evaluate(&chat, "Boolean(document.querySelector('.hx-pane .hx-tl'))")? != json!(true) {
-        click(&chat, "button.hx-header__tools[aria-pressed=false]")?;
-    }
-    click(&chat, ".hx-tl button[id$='-agent-browser']")?;
+    let external = env::var("HARNESSLY_CEF_TEST_EXTERNAL_PAGE").ok();
+    let external_origin = if let Some(external) = external {
+        let cdp = Cdp::new(view(app, "pane")?)?;
+        let origin = url::Url::parse(&external)?.origin().ascii_serialization();
+        let expected = serde_json::to_string(&origin)?;
+        when(
+            &cdp,
+            "external HTTPS page opened by the conversation's CLI",
+            60,
+            &format!(
+                "location.origin === {expected} && document.readyState === 'complete' && Boolean(document.title && document.body?.innerText.trim()) && typeof window.harnessly === 'undefined' && typeof window.ipc === 'undefined'"
+            ),
+        ).map_err(|error| {
+            let position = evaluate(&cdp, "({origin:location.origin,title:document.title,state:document.readyState})");
+            format!("{error}, native pane: {position:?}")
+        })?;
+        println!("Desktop journey: the CLI opened {origin} in the native pane");
+        Some(origin)
+    } else {
+        if evaluate(&chat, "Boolean(document.querySelector('.hx-pane .hx-tl'))")? != json!(true) {
+            click(&chat, "button.hx-header__tools[aria-pressed=false]")?;
+        }
+        click(&chat, ".hx-tl button[id$='-agent-browser']")?;
+        None
+    };
     when(
         &chat,
         "native browser selector",
         20,
         "Boolean(document.querySelector('.hx-native-browser'))",
     )?;
-    if evaluate(
-        &chat,
-        "Boolean(document.querySelector('.hx-native-browser__locations'))",
-    )? == json!(true)
+    if external_origin.is_none()
+        && evaluate(
+            &chat,
+            "Boolean(document.querySelector('.hx-native-browser__locations'))",
+        )? == json!(true)
     {
         click(&chat, ".hx-native-browser__locations button:nth-of-type(2)")?;
     }
@@ -277,7 +302,7 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
     )?;
     evaluate(
         &chat,
-        "document.querySelector('.hx-native-browser__body input').focus()",
+        "(() => { const field = document.querySelector('.hx-native-browser__body input'); field.focus(); field.select(); })()",
     )?;
     chat.command(None, "Input.insertText", json!({"text": site}))?;
     evaluate(
@@ -340,6 +365,7 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
         "onboarding": true,
         "chat": true,
         "browser": true,
+        "externalPage": external_origin,
         "notificationRequest": delivery,
     }))
 }
