@@ -170,13 +170,16 @@ final class NotchSnapshotTests: XCTestCase {
         try write(capture(window), to: destination.appendingPathComponent("11-question-peek.png"))
 
         let point = field.convert(NSPoint(x: field.bounds.midX, y: field.bounds.midY), to: nil)
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            let event = try XCTUnwrap(NSEvent.mouseEvent(
+        func click(_ type: NSEvent.EventType) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(
                 with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1
             ))
-            NSApplication.shared.sendEvent(event)
         }
+        // NSTextField can enter a tracking loop while handling the press.
+        // Make its release available before dispatching the press.
+        NSApplication.shared.postEvent(try click(.leftMouseUp), atStart: true)
+        NSApplication.shared.sendEvent(try click(.leftMouseDown))
         let editor = try XCTUnwrap(window.firstResponder as? NSTextView, "Clicking the field must give it focus")
         XCTAssertTrue(editor.isFieldEditor)
 
@@ -209,7 +212,11 @@ final class NotchSnapshotTests: XCTestCase {
 
     @MainActor
     private func editableField(in view: NSView) -> NSTextField? {
-        if let field = view as? NSTextField, field.isEditable { return field }
+        if let field = view as? NSTextField, field.isEditable, !field.isHiddenOrHasHiddenAncestor,
+           field.bounds.width > 10, field.bounds.height > 0
+        {
+            return field
+        }
         return view.subviews.lazy.compactMap { self.editableField(in: $0) }.first
     }
 
@@ -217,6 +224,7 @@ final class NotchSnapshotTests: XCTestCase {
     private func capture(_ window: NSWindow) throws -> NSBitmapImageRep {
         let view = try XCTUnwrap(window.contentView)
         view.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
         let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
         view.cacheDisplay(in: view.bounds, to: bitmap)
         return bitmap
