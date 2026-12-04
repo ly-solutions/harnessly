@@ -72,7 +72,7 @@ pub fn start(
     Ok(())
 }
 
-fn wait<T>(label: &str, mut check: impl FnMut() -> Result<Option<T>>) -> Result<T> {
+pub(crate) fn wait<T>(label: &str, mut check: impl FnMut() -> Result<Option<T>>) -> Result<T> {
     let deadline = Instant::now() + Duration::from_secs(18);
     loop {
         if let Some(result) = check()? {
@@ -87,7 +87,7 @@ fn wait<T>(label: &str, mut check: impl FnMut() -> Result<Option<T>>) -> Result<
 
 // Smoke tests evaluate only fixed fixture code. Real browser operations use the
 // DOMSnapshot, Page and Input methods in Cdp.
-fn eval(cdp: &Cdp, session: Option<&str>, expression: &str) -> Result<Value> {
+pub(crate) fn eval(cdp: &Cdp, session: Option<&str>, expression: &str) -> Result<Value> {
     let response = cdp.command(session, "Runtime.evaluate", json!({
         "expression": expression, "returnByValue": true, "awaitPromise": true, "userGesture": true
     }))?;

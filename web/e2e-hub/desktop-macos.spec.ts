@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { dirname, join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { startStack, type Stack } from './stack';
+import { idleCpu, measureChrome, visibleWindow } from './desktop-perf';
 
 const app = process.env.HARNESSLY_TEST_MAC_APP;
 test.skip(process.platform !== 'darwin' || !app, 'Requires the signed macOS CI test bundle');
@@ -51,6 +52,7 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
   const ownerEmail = 'owner@example.com';
   const tlsDir = process.env.HARNESSLY_TEST_MAC_TLS;
   const proxy = process.env.HARNESSLY_TEST_TLS_PROXY;
+  const isPerformance = process.env.HARNESSLY_TEST_MAC_PERF === '1';
 
   try {
     const tls =
@@ -66,64 +68,12 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
       tls,
     );
     const page = await browser.newPage();
-    await page.goto(`${stack.hub}/signin`);
-    await page.locator('input[type=email]').fill(ownerEmail);
-    await page.getByRole('button', { name: 'Получить код' }).click();
-    await page.locator('.hxa__otp').waitFor();
-    await expect
-      .poll(() => {
-        try {
-          return stack?.emailCode(ownerEmail);
-        } catch {
-          return undefined;
-        }
-      })
-      .toMatch(/^\d+$/);
-    await page.locator('input').first().fill(stack.emailCode(ownerEmail));
-    await expect(page).not.toHaveURL(/\/signin/);
-
-    const headers = { origin: stack.hub };
-    const org = await page.request.post(`${stack.hub}/api/orgs`, {
-      headers,
-      data: { name: 'Desktop Test Organization', tenantName: 'Desktop CI' },
-    });
-    expect(org.status()).toBe(201);
-    const spaceId = (await org.json()).tenants[0].id;
-    const registration = await page.request.post(`${stack.hub}/api/spaces/${spaceId}/machines/codes`, {
-      headers,
-      data: { profile: 'full', confirmFull: true },
-    });
-    expect(registration.ok()).toBeTruthy();
-    const cliBash = process.env.HARNESSLY_TEST_BASH;
-    const machine = await stack.registerMachine({
-      code: (await registration.json()).code,
-      name: 'Desktop CI',
-      seed: cliBash
-        ? (dataDir) => {
-            const cli = join(dirname(dataDir), 'bin', 'claude');
-            writeFileSync(cli, readFileSync(cli, 'utf8').replaceAll('/bin/bash', cliBash));
-          }
-        : undefined,
-    });
-    await expect
-      .poll(
-        async () => {
-          const response = await page.request.get(`${stack?.hub}/api/machines/${machine.machineId}`);
-          return response.ok() ? (await response.json()).machine.status : response.status();
-        },
-        { timeout: 90_000 },
-      )
-      .toBe('online');
-    const runtimeHello = `${stack.hub}${machine.basePath.replace(/\/$/, '')}/api/v2/hello`;
-    await expect
-      .poll(async () => (await page.request.get(runtimeHello)).status(), { timeout: 90_000 })
-      .toBe(200);
-
     await new Promise<void>((ready, fail) => site.listen(0, '127.0.0.1', ready).once('error', fail));
     const address = site.address();
     if (!address || typeof address === 'string') throw new Error('CEF test site did not bind a TCP port');
     const proof = join(stack.root, 'desktop-proof');
     const binary = join(resolve(app!), 'Contents', 'MacOS', 'harnessly-cef');
+    const launched = performance.now();
     desktop = spawn(binary, ['--hub', stack.hub], {
       env: {
         ...process.env,
@@ -134,6 +84,10 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
       },
       stdio: ['ignore', 'inherit', 'pipe'],
     });
+    const firstWindow =
+      isPerformance && desktop.pid
+        ? visibleWindow(desktop.pid, launched).catch((error: unknown) => ({ error: String(error) }))
+        : null;
     let desktopErrors = '';
     desktop.stderr?.setEncoding('utf8');
     desktop.stderr?.on('data', (text: string) => {
@@ -154,7 +108,7 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
         });
     });
 
-    // Approve the actual loopback challenge with the account signed in above.
+    // Start from an unauthenticated system browser and follow the real return to consent.
     // The test bundle exposes the authorize URL, never the PKCE verifier.
     const authorization = `${proof}.authorize`;
     await expect
@@ -171,8 +125,92 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
     const authorize = readFileSync(authorization, 'utf8');
     expect(new URL(authorize).origin).toBe(stack.hub);
     await page.goto(authorize);
-    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    await expect(page).toHaveURL(/\/signin/);
+    await page.locator('input[type=email]').fill(ownerEmail);
+    await page.getByRole('button', { name: 'Получить код' }).click();
+    await page.locator('.hxa__otp').waitFor();
+    await expect
+      .poll(() => {
+        try {
+          return stack?.emailCode(ownerEmail);
+        } catch {
+          return undefined;
+        }
+      })
+      .toMatch(/^\d+$/);
+    const consent = page.waitForResponse(
+      (res) => res.url() === authorize && res.request().isNavigationRequest(),
+    );
+    await page.locator('input').first().fill(stack.emailCode(ownerEmail));
+    expect((await consent).status()).toBe(200);
+    await expect(page).toHaveURL(authorize);
+
+    const headers = { origin: stack.hub };
+    const org = await page.request.post(`${stack.hub}/api/orgs`, {
+      headers,
+      data: { name: 'Desktop Test Organization', tenantName: 'Desktop CI' },
+    });
+    expect(org.status()).toBe(201);
+    const spaceId = (await org.json()).tenants[0].id;
+    const registration = await page.request.post(`${stack.hub}/api/spaces/${spaceId}/machines/codes`, {
+      headers,
+      data: { profile: 'full', confirmFull: true },
+    });
+    expect(registration.ok()).toBeTruthy();
+    const cliBash = process.env.HARNESSLY_TEST_BASH;
+    const machine = await stack.registerMachine({
+      code: (await registration.json()).code,
+      name: 'Desktop CI',
+      seed: (dataDir) => {
+        if (cliBash) {
+          const cli = join(dirname(dataDir), 'bin', 'claude');
+          writeFileSync(cli, readFileSync(cli, 'utf8').replaceAll('/bin/bash', cliBash));
+        }
+        if (isPerformance) {
+          writeFileSync(
+            join(dirname(dataDir), '.fake-reply.md'),
+            'Fake agent reply: Desktop journey chat\n\n' +
+              Array.from(
+                { length: 250 },
+                (_, index) => `**Benchmark item ${index + 1}** with an inline \`value\` and ordinary text.`,
+              ).join('\n\n'),
+          );
+        }
+      },
+    });
+    await expect
+      .poll(
+        async () => {
+          const response = await page.request.get(`${stack?.hub}/api/machines/${machine.machineId}`);
+          return response.ok() ? (await response.json()).machine.status : response.status();
+        },
+        { timeout: 90_000 },
+      )
+      .toBe('online');
+    const runtimeHello = `${stack.hub}${machine.basePath.replace(/\/$/, '')}/api/v2/hello`;
+    await expect
+      .poll(async () => (await page.request.get(runtimeHello)).status(), { timeout: 90_000 })
+      .toBe(200);
+
+    await page.getByRole('button', { name: /^(Continue|Продолжить)$/ }).click();
     await expect(page).toHaveURL(/\/callback\?/, { timeout: 30_000 });
+
+    if (isPerformance) {
+      expect(desktop.pid).toBeTruthy();
+      await expect.poll(() => existsSync(`${proof}.gpu-ready`), { timeout: 150_000 }).toBe(true);
+      const idle = await idleCpu(desktop.pid!);
+      writeFileSync(`${proof}.gpu-done`, '');
+      expect(await exit).toBe(0);
+      expect(existsSync(proof), desktopErrors).toBe(true);
+      const cef = JSON.parse(readFileSync(proof, 'utf8'));
+      cef.idle = idle;
+      cef.firstWindowMs = await firstWindow;
+      const chrome = await measureChrome(stack.root, cef.address, page.context());
+      const evidence = JSON.stringify({ cef, chrome }, null, 2);
+      console.log(evidence);
+      await testInfo.attach('desktop performance', { body: evidence, contentType: 'application/json' });
+      return;
+    }
 
     expect(await exit).toBe(0);
     expect(existsSync(proof), `desktop finished without its success proof:\n${desktopErrors}`).toBe(true);

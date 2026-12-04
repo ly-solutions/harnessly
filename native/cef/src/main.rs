@@ -21,6 +21,9 @@ mod smoke;
 #[cfg(feature = "smoke")]
 mod onboarding_smoke;
 
+#[cfg(feature = "smoke")]
+mod performance_smoke;
+
 use std::{error::Error, path::PathBuf};
 use tauri::{
     LogicalPosition, LogicalSize, Manager, Rect, Webview, WebviewUrl, Window, WindowEvent,

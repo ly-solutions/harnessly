@@ -1,0 +1,96 @@
+use std::{
+    path::Path,
+    sync::mpsc::channel,
+    thread,
+    time::{Duration, Instant},
+};
+
+use serde_json::{Value, json};
+use tauri::{AppHandle, Webview, WebviewUrl, Window, webview::WebviewBuilder};
+use tauri_runtime_cef::WebviewCefExt;
+
+use crate::{Result, cdp::Cdp, desktop::on_main, smoke::eval};
+
+const SCRIPT: &str = include_str!("../../../tools/desktop-bench/host-ui-perf.js");
+
+pub fn run(app: &AppHandle, ui: &Webview, cdp: &Cdp, proof: &Path) -> Result<Value> {
+    eval(cdp, None, SCRIPT)?;
+    let (tx, rx) = channel();
+    ui.with_cef_webview(move |view| {
+        let _ = tx.send(view.snapshot().parent_matches);
+    })?;
+    let windowed = rx.recv_timeout(Duration::from_secs(8))? == Some(true);
+    if !windowed {
+        return Err("The app did not create its native NSView child".into());
+    }
+    let timing = eval(
+        cdp,
+        None,
+        r#"window.harnesslyPerformanceFixture.run(
+        document.querySelector('.hx-feed'),
+        () => document.querySelector('button.hx-header__tools').click()
+    )"#,
+    )?;
+    eval(
+        cdp,
+        None,
+        "window.harnesslyPerformanceFixture.input(document.querySelector('.hx-composer__input')); true",
+    )?;
+    for character in "latency baseline".chars() {
+        cdp.command(
+            None,
+            "Input.dispatchKeyEvent",
+            json!({
+                "type": "char", "text": character.to_string()
+            }),
+        )?;
+        thread::sleep(Duration::from_millis(32));
+    }
+    let input = eval(
+        cdp,
+        None,
+        "new Promise(resolve => requestAnimationFrame(() => resolve(window.harnesslyInputFrameMs)))",
+    )?;
+    let address = eval(cdp, None, "location.href")?;
+    let web_gpu = eval(cdp, None, "window.harnesslyPerformanceFixture.gpu()")?;
+    // Let the harness sample an idle, visible chat before creating the GPU page.
+    let ready = proof.with_extension("gpu-ready");
+    std::fs::write(&ready, b"ready")?;
+    let deadline = Instant::now() + Duration::from_secs(35);
+    while !proof.with_extension("gpu-done").exists() {
+        if Instant::now() >= deadline {
+            return Err("The idle CPU sample did not finish".into());
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    let gpu_page = on_main(app.clone(), |app| {
+        let window = Window::builder(app, "performance-gpu")
+            .visible(false)
+            .build()?;
+        Ok(window.add_child(
+            WebviewBuilder::new(
+                "performance-gpu",
+                WebviewUrl::External("chrome://gpu/".parse()?),
+            )
+            .disable_drag_drop_handler()
+            .devtools(false)
+            .auto_resize(),
+        )?)
+    })?;
+    let gpu = Cdp::new(gpu_page)?;
+    let gpu_status = crate::smoke::wait("CEF chrome://gpu", || {
+        let text = eval(&gpu, None, r#"(() => {
+            function text(root) {
+                return (root.innerText || root.textContent || '') + Array.from(root.querySelectorAll('*'),
+                    el => el.shadowRoot ? text(el.shadowRoot) : '').join('\n');
+            }
+            const report = text(document.body);
+            return report.includes('Graphics Feature Status') ? report.slice(0, 36000) : null;
+        })()"#)?;
+        Ok((!text.is_null()).then_some(text))
+    }).unwrap_or_else(|error| json!({"error": error.to_string()}));
+    Ok(json!({
+        "windowedNSView": windowed, "address": address, "frames": timing,
+        "keyToNextFrameMs": input, "webGPU": web_gpu, "chromeGpu": gpu_status
+    }))
+}

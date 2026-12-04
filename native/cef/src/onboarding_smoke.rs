@@ -23,7 +23,8 @@ pub fn record_notification(chat: &str, shown: bool) {
 pub fn start(app: &AppHandle, proof: PathBuf) -> Result<()> {
     let app = app.clone();
     thread::spawn(move || {
-        let run = run(&app).and_then(|report| Ok(fs::write(proof, serde_json::to_vec(&report)?)?));
+        let run = run(&app, &proof)
+            .and_then(|report| Ok(fs::write(proof, serde_json::to_vec(&report)?)?));
         match run {
             Ok(()) => app.exit(0),
             Err(error) => {
@@ -126,7 +127,7 @@ fn send_prompt(chat: &Cdp, prompt: &str) -> Result<()> {
     Ok(())
 }
 
-fn run(app: &AppHandle) -> Result<Value> {
+fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
     let hub = env::var("HARNESSLY_CEF_JOURNEY_HUB")?;
     let picker_view = app
         .get_webview("workspace-picker")
@@ -173,6 +174,9 @@ fn run(app: &AppHandle) -> Result<Value> {
         r"document.body?.innerText.includes('Fake agent reply: Desktop journey chat') && (new URLSearchParams(location.search).get('c')?.match(/^agent:[^:]+:(tab-[^:]+)$/)?.[1] ?? location.pathname.match(/\/c\/(tab-[^/]+)$/)?.[1])",
     )?;
     println!("Desktop journey: chat answered through the real hub and runtime");
+    if std::env::var_os("HARNESSLY_TEST_MAC_PERF").is_some() {
+        return crate::performance_smoke::run(app, &ui, &chat, proof);
+    }
 
     if evaluate(&chat, "Boolean(document.querySelector('.hx-pane .hx-tl'))")? != json!(true) {
         click(&chat, "button.hx-header__tools[aria-pressed=false]")?;
