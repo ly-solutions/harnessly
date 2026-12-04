@@ -1403,6 +1403,10 @@ impl<T: UserEvent> fmt::Debug for RuntimeContext<T> {
 
 impl<T: UserEvent> RuntimeContext<T> {
   pub(crate) fn send_message(&self, message: Message<T>) -> Result<()> {
+    #[cfg(feature = "shutdown-smoke")]
+    if matches!(&message, Message::RequestExit(_)) {
+      eprintln!("CEF RequestExit sent from main thread: {}", self.is_main_thread());
+    }
     let message = if self.is_main_thread() {
       match handle_main_thread_message(self, message) {
         Ok(()) => return Ok(()),
@@ -1825,6 +1829,10 @@ impl<T: UserEvent> WinitCefApp<T> {
       }
       Message::PopupClosed(id) => {
         self.state.live_popups.remove(&id);
+        #[cfg(feature = "shutdown-smoke")]
+        if self.state.exiting {
+          eprintln!("CEF shutdown: popup {id} closed, {} popups remain", self.state.live_popups.len());
+        }
         self.exit_if_done(event_loop);
       }
       Message::BrowserClosed(_window_id, webview_id) => {

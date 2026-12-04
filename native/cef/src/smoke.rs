@@ -24,7 +24,12 @@ fn quit_after_proof(view: &Webview, proof: &Path) -> Result<()> {
     wait("the runner to request Command-Q", || {
         Ok(request.exists().then_some(()))
     })?;
-    crate::editor_smoke::quit(view)
+    if std::env::var("HARNESSLY_CEF_SMOKE_QUIT_METHOD").as_deref() == Ok("app-exit") {
+        view.app_handle().exit(0);
+        Ok(())
+    } else {
+        crate::editor_smoke::quit(view)
+    }
 }
 
 pub fn start(

@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   macos:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 65
     permissions:
       contents: write
@@ -90,6 +90,7 @@ jobs:
           APPLE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLE_PASSWORD || '' }}
           APPLE_TEAM_ID: ${{ github.ref == 'refs/heads/main' && secrets.APPLE_TEAM_ID || '' }}
           SPARKLE_KEY_AVAILABLE: ${{ github.ref == 'refs/heads/main' && secrets.SPARKLE_PRIVATE_KEY != '' }}
+          HARNESSLY_TEST_COMPARE_QUIT: "true"
           HARNESSLY_TEST_SPARKLE: ${{ inputs.test_sparkle || false }}
           HARNESSLY_DMG_SCREENSHOT: ${{ runner.temp }}/Harnessly-DMG.png
         run: scripts/nightly-macos.sh "$RUNNER_TEMP/nightly" "$VERSION"

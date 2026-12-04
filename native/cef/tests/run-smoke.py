@@ -21,6 +21,8 @@ def living_processes(group):
     return members
 
 
+QUIT_METHOD = os.environ.get("HARNESSLY_CEF_SMOKE_QUIT_METHOD", "Command-Q")
+
 def check_run(args, env, proof, timeout):
     with subprocess.Popen(args, env=env, start_new_session=True) as app:
         completed = False
@@ -35,7 +37,7 @@ def check_run(args, env, proof, timeout):
             before = living_processes(app.pid)
             if len(before) < 2:
                 raise RuntimeError(f"{proof.name}: no running CEF helper to check")
-            print(f"{proof.name}: issuing Command-Q with CEF processes {before}", flush=True)
+            print(f"{proof.name}: issuing {QUIT_METHOD} with CEF processes {before}", flush=True)
             started = time.monotonic()
             proof.with_suffix(".quit").touch()
             until = started + 3
@@ -45,7 +47,7 @@ def check_run(args, env, proof, timeout):
                 elapsed = time.monotonic() - started
                 if result == 0 and not remaining and elapsed <= 3:
                     completed = True
-                    print(f"{proof.name}: Command-Q exited all CEF processes in {elapsed:.2f} s", flush=True)
+                    print(f"{proof.name}: {QUIT_METHOD} exited all CEF processes in {elapsed:.2f} s", flush=True)
                     return
                 if result not in (0, None) or time.monotonic() >= until:
                     raise RuntimeError(

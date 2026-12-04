@@ -85,6 +85,9 @@ if [ "$identity" = - ]; then
   ditto "$app" "$installed"
   codesign --verify --deep --strict --verbose=2 "$installed"
   python3 "$src/tests/run-smoke.py" "$installed"
+  if [ "${HARNESSLY_TEST_COMPARE_QUIT:-}" = true ]; then
+    HARNESSLY_CEF_SMOKE_QUIT_METHOD=app-exit python3 "$src/tests/run-smoke.py" "$installed"
+  fi
   if [ "${HARNESSLY_TEST_SPARKLE:-}" = true ]; then
     "$src/tests/macos-test-ca.sh" install "$scratch/test-ca"
     python3 "$src/tests/sparkle-updates.py" "$installed" "$sparkle_dir" "$scratch/test-ca" "$out/sparkle-proof"
