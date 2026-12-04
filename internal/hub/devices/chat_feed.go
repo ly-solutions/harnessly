@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/coder/websocket"
+
 	"github.com/ly-solutions/harnessly/internal/hub/link"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
@@ -26,9 +28,6 @@ func (s *Service) ChatsChanged(user string) {
 }
 
 func (s *Service) startChatFeed(l *link.Link, dev store.Device) {
-	if s.d.ChatFeed == nil {
-		return
-	}
 	s.feedMu.Lock()
 	links := s.feedWatch[dev.UserID]
 	if links == nil {
@@ -71,9 +70,14 @@ func (s *Service) runChatFeed(l *link.Link, dev store.Device, wake <-chan struct
 			ctx, cancel = context.WithTimeout(context.Background(), 3*time.Second)
 			_ = l.CallInto(ctx, hubproto.OpDeviceChatFeed, hubproto.DeviceChatFeed{Chats: []hubproto.DesktopChat{}}, nil)
 			cancel()
+			l.Close(websocket.StatusPolicyViolation, "device tools disabled")
 			return
 		}
-		feed, err := s.d.ChatFeed(ctx, dev.UserID)
+		feed := hubproto.DeviceChatFeed{Chats: []hubproto.DesktopChat{}}
+		var err error
+		if s.d.ChatFeed != nil {
+			feed, err = s.d.ChatFeed(ctx, dev.UserID)
+		}
 		if err == nil {
 			wire, _ := json.Marshal(feed)
 			if !bytes.Equal(wire, sent) && l.CallInto(ctx, hubproto.OpDeviceChatFeed, feed, nil) == nil {

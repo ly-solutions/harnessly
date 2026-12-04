@@ -130,10 +130,15 @@ jobs:
           test -s "$RUNNER_TEMP/cef-helpers"
           codesign --verify --deep --strict --verbose=2 "$app"
           codesign --display --verbose=4 "$app"
+      - name: Check that the signed app prompts for installation from its DMG
+        timeout-minutes: 5
+        run: bash tests/verify-install-from-dmg.sh "$CEF_BUNDLE" "$RUNNER_TEMP/desktop-installation"
       - name: Install the signed journey app
         run: |
-          app="$RUNNER_TEMP/Harnessly.app"
-          ditto "$CEF_BUNDLE" "$app"
+          mkdir -p "$HOME/Applications"
+          app="$HOME/Applications/Harnessly.app"
+          test ! -e "$app"
+          mv "$CEF_BUNDLE" "$app"
           codesign --verify --deep --strict --verbose=2 "$app"
           codesign --display --verbose=4 "$app"
           echo "HARNESSLY_TEST_MAC_APP=$app" >> "$GITHUB_ENV"
@@ -144,6 +149,7 @@ jobs:
       - name: Trust the loopback test hub
         run: tests/macos-test-ca.sh install "$RUNNER_TEMP/desktop-tls"
       - name: Test hub sign-in, Agent pairing, chat and native pane
+        id: desktop-journey
         working-directory: web
         env:
           PW_CHANNEL: chromium
@@ -152,6 +158,26 @@ jobs:
           HARNESSLY_TEST_TLS_PROXY: ${{ runner.temp }}/desktop-bins/desktop-tls-proxy
           NODE_EXTRA_CA_CERTS: ${{ runner.temp }}/desktop-tls/ca.pem
         run: pnpm exec playwright test --config playwright.hub.config.ts e2e-hub/desktop-macos.spec.ts
+      - name: Inspect the Agent after a desktop journey failure
+        if: failure() && steps.desktop-journey.outcome == 'failure'
+        timeout-minutes: 1
+        continue-on-error: true
+        run: |
+          diagnostics="$RUNNER_TEMP/desktop-journey-logs"
+          mkdir -p "$diagnostics"
+          service="gui/$(id -u)/ru.harnessly.desktop.agent"
+          if state="$(launchctl print "$service" 2>/dev/null)"; then
+            grep -E '^[[:space:]]*(state|pid|runs|last exit code) = ' <<< "$state" | tee "$diagnostics/desktop-agent-service.txt" || true
+            pid="$(awk '/^[[:space:]]*pid = [0-9]+$/ {print $3; exit}' <<< "$state")"
+            if [[ "$pid" =~ ^[0-9]+$ ]]; then
+              sample "$pid" 1 1 -file "$diagnostics/desktop-agent-sample.txt"
+            fi
+          else
+            echo "Harnessly Agent was absent from the GUI launchd domain." | tee "$diagnostics/desktop-agent-service.txt"
+          fi
+          /usr/bin/log show --last 5m --style compact --info \
+            --predicate '(process == "launchd" OR process == "backgroundtaskmanagementd") AND eventMessage CONTAINS[c] "ru.harnessly.desktop.agent"' \
+            > "$diagnostics/desktop-agent-launchd.log" || true
       - name: Build the release app
         if: github.event_name != 'pull_request'
         env:

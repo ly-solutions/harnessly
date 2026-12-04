@@ -21,20 +21,25 @@ struct NotchView: View {
     var openLink: (URL) -> Void = { _ in }
     var updateAction: (NotchUpdateAction, String) -> Void = { _, _ in }
     var canUpdate = false
+    var desktopDecision: (NotchDesktopRequest, NotchDesktopDecision) -> Void = { _, _ in }
+    var answerQuestion: (NotchQuestion, [NotchItemAnswer]) -> Void = { _, _ in }
 
     @State private var activeTab = NotchTab.agents
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var alert: NotchPeek? { surface == nil ? peek : nil }
-    private var update: NotchUpdate? { surface == nil && alert == nil ? snapshot.update : nil }
-    private var compact: Bool { surface == nil && alert == nil && update == nil }
+    private var desktopRequest: NotchDesktopRequest? { surface == nil ? snapshot.desktopRequests.first : nil }
+    private var alert: NotchPeek? { surface == nil && desktopRequest == nil ? peek : nil }
+    private var update: NotchUpdate? { surface == nil && desktopRequest == nil && alert == nil ? snapshot.update : nil }
+    private var compact: Bool { surface == nil && desktopRequest == nil && alert == nil && update == nil }
     private var live: Bool { visible && referenceDate == nil && !reduceMotion }
     private var wingWidths: (CGFloat, CGFloat) {
         metrics.wings(wingWidth(left, leading: true), wingWidth(right, leading: false))
     }
     private var width: CGFloat {
         if let surface { return metrics.width(for: contentWidth(surface)) }
+        if let desktopRequest { return metrics.width(for: requestWidth(desktopRequest)) }
         if let alert {
+            if alert.kind == .reply, questionForPeek(alert) != nil { return metrics.width(for: 400) }
             let text = alert.kind == .reply
                 ? [questionPeekText(alert)]
                 : [alert.title, alert.subtitle, alert.kind == .completion ? snapshot.completion?.answer ?? "" : ""]
@@ -60,6 +65,7 @@ struct NotchView: View {
             let lines = [agent?.name ?? "", agent?.about ?? ""] + (agent?.gate?.items.map(\.text) ?? [])
             return fittedWidth(lines, padding: 64, minimum: 360, maximum: surface.width)
         case .widget(.question):
+            if let request = snapshot.desktopRequests.first { return requestWidth(request) }
             let text = snapshot.agents.first(where: \.needsReply)?.gate?.items.first?.text ?? snapshot.permissions.first?.name ?? ""
             return fittedWidth([text], padding: 62, minimum: 330, maximum: surface.width)
         case .widget(.computer):
@@ -67,6 +73,10 @@ struct NotchView: View {
         case .widget(.limits):
             return fittedWidth(snapshot.limits.map { limitLabel($0) }, padding: 205, minimum: 320, maximum: surface.width)
         }
+    }
+
+    private func requestWidth(_ request: NotchDesktopRequest) -> CGFloat {
+        fittedWidth([request.title], padding: 64, minimum: 330, maximum: 400)
     }
 
     private func fittedWidth(_ labels: [String], padding: CGFloat, minimum: CGFloat, maximum: CGFloat) -> CGFloat {
@@ -87,6 +97,8 @@ struct NotchView: View {
                 Color.clear.frame(height: metrics.topHeight)
                 if let surface {
                     detail(surface).id(surface).transition(detailTransition)
+                } else if let desktopRequest {
+                    desktopRequestView(desktopRequest).transition(detailTransition)
                 } else if let alert {
                     peekView(alert).transition(detailTransition)
                 } else if let update {
@@ -228,7 +240,12 @@ struct NotchView: View {
         switch surface {
         case .widget(.agents): hub(activeTab)
         case .widget(.inbox): hub(.inbox)
-        case .widget(.question): question
+        case .widget(.question):
+            if let request = snapshot.desktopRequests.first {
+                desktopRequestView(request)
+            } else {
+                question
+            }
         case .widget(.computer): computer
         case .widget(.limits): limitsView
         case .chat(let id):
@@ -363,7 +380,18 @@ struct NotchView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(NotchRowStyle())
-            if let gate = agent.gate, let item = gate.items.first, let target = agent.target, target.url != nil {
+            if let question = agent.question, let item = question.gate.items.first {
+                if question.acceptsOneClick {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 6) { questionOptions(question, item: item) }
+                        VStack(alignment: .leading, spacing: 4) { questionOptions(question, item: item) }
+                    }
+                    .padding(.leading, 28)
+                    .disabled(snapshot.answers[question.id] == .sending || snapshot.answers[question.id] == .accepted)
+                } else {
+                    action("Ответить") { select(agent) }.padding(.leading, 28)
+                }
+            } else if let gate = agent.gate, let item = gate.items.first, let target = agent.target, target.url != nil {
                 gateOptions(item, index: 0, gate: gate, target: target)
                     .padding(.leading, 28)
             }
@@ -394,7 +422,9 @@ struct NotchView: View {
                     if let about = agent.about, !about.isEmpty {
                         Text(about).font(NotchStyle.text(12)).foregroundStyle(NotchStyle.secondary).lineLimit(3)
                     }
-                    if let gate = agent.gate { gateDetails(gate, target: agent.target) }
+                    if let question = agent.question {
+                        questionForm(question, showFirstQuestion: true)
+                    } else if let gate = agent.gate { gateDetails(gate, target: agent.target) }
                     else {
                         let description = agent.needsReply ? agent.status :
                             "Работает. Здесь появится финальный ответ или вопрос, если понадобишься."
@@ -407,6 +437,21 @@ struct NotchView: View {
                 Spacer(minLength: 0)
             }.padding(.horizontal, 8)
         }
+    }
+
+    private func questionOptions(_ question: NotchQuestion, item: NotchGate.Item) -> some View {
+        ForEach(Array(item.options.enumerated()), id: \.offset) { index, option in
+            action(option.label, primary: index == 0) {
+                answerQuestion(question, [.init(i: 0, choices: [index])])
+            }
+        }
+    }
+
+    private func questionForm(_ question: NotchQuestion, showFirstQuestion: Bool) -> some View {
+        NotchQuestionForm(question: question, status: snapshot.answers[question.id],
+                          showFirstQuestion: showFirstQuestion) { answers in
+            answerQuestion(question, answers)
+        }.id(question.id)
     }
 
     private func gateDetails(_ gate: NotchGate, target: DesktopChatTarget?) -> some View {
@@ -620,10 +665,17 @@ struct NotchView: View {
                         .minimumScaleFactor(0.78)
                     Spacer(minLength: 0)
                 }.padding(.horizontal, 6).frame(minHeight: 30)
+                if let question = questionForPeek(alert) {
+                    questionForm(question, showFirstQuestion: false).padding(.leading, 34)
+                }
             case .inbox:
                 if let item = alert.item { inboxRow(item) }
             }
         }
+    }
+
+    private func questionForPeek(_ alert: NotchPeek) -> NotchQuestion? {
+        snapshot.agents.first { $0.id == alert.agentID }?.question
     }
 
     private func questionPeekText(_ alert: NotchPeek) -> String {
@@ -659,6 +711,49 @@ struct NotchView: View {
         }
     }
 
+    private func desktopRequestView(_ request: NotchDesktopRequest) -> some View {
+        panel {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: request.isPermission ? "lock" : "laptopcomputer")
+                    .foregroundStyle(NotchStyle.orange)
+                    .frame(width: 18, height: 18)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(request.title)
+                        .font(NotchStyle.text(13.5, weight: .semibold))
+                        .lineLimit(2)
+                    let workspace = snapshot.spaceName(request.id.workspace)
+                    if !workspace.isEmpty {
+                        Text(workspace).font(NotchStyle.text(12)).foregroundStyle(NotchStyle.secondary).lineLimit(1)
+                    }
+                    if case .permission(_, _, let target, let reason) = request.kind {
+                        if !target.isEmpty {
+                            Text(target).font(NotchStyle.text(12, weight: .medium)).lineLimit(3)
+                        }
+                        if !reason.isEmpty {
+                            Text(reason).font(NotchStyle.text(12)).foregroundStyle(NotchStyle.secondary).lineLimit(3)
+                        }
+                    }
+                    HStack(spacing: 6) {
+                        action(request.isPermission ? "Разрешить" : "Включить", primary: true) {
+                            desktopDecision(request, .allow)
+                        }
+                        action(request.isPermission ? "Нет" : "Не сейчас") { desktopDecision(request, .deny) }
+                        if request.status == .submitting {
+                            ProgressView().controlSize(.small).accessibilityLabel("Подтверждаем выбор")
+                        }
+                    }
+                    .disabled(request.status == .submitting)
+                    if request.status == .failed {
+                        Text("Не удалось подтвердить выбор. Попробуйте ещё раз.")
+                            .font(NotchStyle.text(12))
+                            .foregroundStyle(NotchStyle.secondary)
+                    }
+                }
+            }.padding(.horizontal, 8)
+        }
+    }
+
     private func panel<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 8, content: content)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -678,13 +773,7 @@ struct NotchView: View {
     }
 
     private func actionLabel(_ title: String, primary: Bool) -> some View {
-        Text(title)
-            .font(NotchStyle.text(12, weight: .medium))
-            .foregroundStyle(primary ? .black : .white)
-            .lineLimit(1)
-            .padding(.horizontal, 11)
-            .frame(height: 26)
-            .background(primary ? .white : NotchStyle.activeFill, in: Capsule())
+        NotchActionLabel(title: title, primary: primary)
     }
 
     private func elapsed(since start: Date?) -> some View {

@@ -10,6 +10,7 @@ mkdir -p "$out"
 out=$(cd "$out" && pwd)
 scratch=$(mktemp -d)
 keychain=
+installed_dir=
 cleanup() {
   if [ -f "$scratch/test-ca/ca.pem" ]; then
     python3 - "$src/tests/macos-test-ca.sh" "$scratch/test-ca" <<'PYTHON'
@@ -23,6 +24,7 @@ except subprocess.TimeoutExpired:
 PYTHON
   fi
   if [ -n "$keychain" ]; then security delete-keychain "$keychain"; fi
+  if [ -n "$installed_dir" ]; then rm -rf "$installed_dir"; fi
   rm -rf "$scratch"
 }
 trap cleanup EXIT
@@ -80,9 +82,10 @@ name=$(jq -er .productName "$src/tauri.conf.json")
 app="$src/target/release/bundle/macos/$name.app"
 if [ "$identity" = - ]; then
   build_app --features smoke
-  installed="$scratch/installed/$name.app"
-  mkdir "$scratch/installed"
-  ditto "$app" "$installed"
+  mkdir -p "$HOME/Applications"
+  installed_dir=$(mktemp -d "$HOME/Applications/Harnessly-nightly.XXXXXX")
+  installed="$installed_dir/$name.app"
+  mv "$app" "$installed"
   codesign --verify --deep --strict --verbose=2 "$installed"
   python3 "$src/tests/run-smoke.py" "$installed"
   if [ "${HARNESSLY_TEST_SPARKLE:-}" = true ]; then

@@ -23,7 +23,20 @@ pub fn record_notification(chat: &str, shown: bool) {
 pub fn start(app: &AppHandle, proof: PathBuf) -> Result<()> {
     let app = app.clone();
     thread::spawn(move || {
-        let run = run(&app).and_then(|report| Ok(fs::write(proof, serde_json::to_vec(&report)?)?));
+        let pid = proof.with_extension("pid");
+        let run = fs::write(pid, std::process::id().to_string())
+            .map_err(Into::into)
+            .and_then(|()| run(&app))
+            .and_then(|report| {
+                fs::write(proof, serde_json::to_vec(&report)?)?;
+                if let Some(finish) = env::var_os("HARNESSLY_CEF_JOURNEY_FINISH").map(PathBuf::from)
+                {
+                    wait("device approval checks", 180, || {
+                        Ok(finish.exists().then_some(()))
+                    })?;
+                }
+                Ok(())
+            });
         match run {
             Ok(()) => app.exit(0),
             Err(error) => {
@@ -109,21 +122,17 @@ fn send_prompt(chat: &Cdp, prompt: &str) -> Result<()> {
         "document.querySelector('.hx-stage .hx-composer__input').focus()",
     )?;
     chat.command(None, "Input.insertText", json!({"text": prompt}))?;
-    chat.command(
-        None,
-        "Input.dispatchKeyEvent",
-        json!({
-            "type": "keyDown", "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13
-        }),
+    let expected = serde_json::to_string(prompt)?;
+    when(
+        chat,
+        "prompt in the chat composer",
+        12,
+        &format!("document.querySelector('.hx-stage .hx-composer__input')?.value === {expected}"),
     )?;
-    chat.command(
-        None,
-        "Input.dispatchKeyEvent",
-        json!({
-            "type": "keyUp", "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13
-        }),
-    )?;
-    Ok(())
+    click(
+        chat,
+        ".hx-stage .hx-composer__bar button:is([aria-label='Send'], [aria-label='Отправить'])",
+    )
 }
 
 fn run(app: &AppHandle) -> Result<Value> {
@@ -150,10 +159,30 @@ fn run(app: &AppHandle) -> Result<Value> {
     println!("Desktop journey: opened the system sign-in request");
     when(
         &picker,
+        "sign-in recovery controls while approval is pending",
+        15,
+        "['open', 'copy', 'cancel'].every(action => { const button = document.querySelector(`[data-sign-in-action='${action}']`); return button && !button.disabled && button.getClientRects().length; })",
+    )?;
+    click(&picker, "[data-sign-in-action=copy]")?;
+    when(
+        &picker,
+        "confirmation that the sign-in link was copied",
+        10,
+        "document.querySelector('[data-step=sign-in] [role=status]')?.textContent === 'Ссылка скопирована.'",
+    )?;
+    when(
+        &picker,
         "SSO exchange and device permission choices",
         110,
-        "document.querySelectorAll('[data-step=permissions] button[data-permission]').length === 3",
-    )?;
+        "(() => { const modes = [...document.querySelectorAll('[data-step=permissions] [data-permission] select')]; return modes.length === 3 && modes.every(mode => mode.value === 'ask' && !mode.disabled) && document.querySelector('#folder-choices')?.hidden; })()",
+    )
+    .map_err(|error| {
+        let picker_state = evaluate(
+            &picker,
+            "({step: document.querySelector('[data-step]')?.dataset.step, hidden: document.hidden, modes: [...document.querySelectorAll('[data-permission] select')].map(mode => ({value: mode.value, disabled: mode.disabled})), access: document.querySelector('.access-status')?.textContent})",
+        );
+        format!("{error} (picker: {picker_state:?})")
+    })?;
     click(&picker, "[data-step=permissions] button.primary")?;
     println!("Desktop journey: discovery, consent, SSO exchange and permission screen");
 
@@ -258,6 +287,7 @@ fn run(app: &AppHandle) -> Result<Value> {
     println!("Desktop journey: native notification request received from the background chat");
     Ok(json!({
         "workspaceId": workspace_id.to_string(),
+        "conversationId": id,
         "onboarding": true,
         "chat": true,
         "browser": true,

@@ -36,6 +36,21 @@ enum AgentXPCSigning {
         return expected + " and cdhash H\"" + hash.map { String(format: "%02x", $0) }.joined() + "\""
     }
 
+    static func exactCopy(of source: URL, at destination: URL) -> Bool {
+        let flags = SecCSFlags(rawValue: 0)
+        let nested = SecCSFlags(
+            rawValue: kSecCSCheckNestedCode | kSecCSCheckAllArchitectures | kSecCSStrictValidate
+        )
+        var original: SecStaticCode?
+        var copy: SecStaticCode?
+        guard SecStaticCodeCreateWithPath(source as CFURL, flags, &original) == errSecSuccess, let original,
+              SecStaticCodeCreateWithPath(destination as CFURL, flags, &copy) == errSecSuccess, let copy,
+              SecStaticCodeCheckValidity(copy, nested, nil) == errSecSuccess,
+              let originalHash = signingInfo(original)?[kSecCodeInfoUnique as String] as? Data,
+              let copyHash = signingInfo(copy)?[kSecCodeInfoUnique as String] as? Data else { return false }
+        return originalHash == copyHash
+    }
+
     private static func signingInfo(_ code: SecStaticCode) -> [String: Any]? {
         var info: CFDictionary?
         guard SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess else {

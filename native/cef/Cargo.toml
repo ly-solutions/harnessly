@@ -7,7 +7,7 @@ rust-version = "1.95"
 publish = false
 
 [features]
-smoke = ["tauri-runtime-cef/shutdown-smoke"]
+smoke = []
 
 [build-dependencies]
 tauri-build = "=3.0.0-alpha.4"

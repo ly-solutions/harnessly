@@ -167,13 +167,7 @@ func (s *Store) Set(ctx context.Context, feature, person, machine string, enable
 func (s *Store) EnablePersonal(ctx context.Context, feature string, person store.User) error {
 	now := s.now()
 	err := s.db.TxRetry(ctx, func(st store.Store) error {
-		if err := st.SetSwitch(ctx, store.Switch{Feature: feature, Person: person.Email, Machine: store.Wildcard,
-			Enabled: true, Note: "Enabled by the account owner", UpdatedBy: person.Email, UpdatedAt: now}); err != nil {
-			return err
-		}
-		return st.AddAuthEvent(ctx, store.AuthEvent{
-			UserID: person.ID, Kind: "switch.self_enable", Detail: feature, CreatedAt: now,
-		})
+		return st.EnablePersonalSwitch(ctx, feature, person, now)
 	})
 	if err == nil {
 		s.reset()
@@ -192,6 +186,9 @@ func (s *Store) Remove(ctx context.Context, feature, person, machine string) err
 func (s *Store) List(ctx context.Context, prefix string) ([]store.Switch, error) {
 	return s.db.S().ListSwitches(ctx, prefix)
 }
+
+// Invalidate refreshes answers after a switch was written in a separate transaction.
+func (s *Store) Invalidate() { s.reset() }
 
 func (s *Store) reset() {
 	s.mu.Lock()

@@ -1878,11 +1878,6 @@ impl<T: UserEvent> WinitCefApp<T> {
         }
 
         self.state.live_browsers = self.state.live_browsers.saturating_sub(1);
-        #[cfg(feature = "shutdown-smoke")]
-        if self.state.exiting {
-          eprintln!("CEF shutdown: webview {webview_id} closed, {} browsers and {} popups remain",
-            self.state.live_browsers, self.state.live_popups.len());
-        }
 
         // A window that just lost its last webview has nothing left to show, so
         // it follows the webview out through the regular close path — listeners
@@ -1993,9 +1988,6 @@ impl<T: UserEvent> WinitCefApp<T> {
       }
       Message::Task(task) => task(),
       Message::RequestExit(code) => {
-        #[cfg(feature = "shutdown-smoke")]
-        eprintln!("CEF shutdown requested: {} browsers and {} popups",
-          self.state.live_browsers, self.state.live_popups.len());
         if self.request_exit(Some(code)) {
           self.close_all_browsers();
           self.exit_if_done(event_loop);
@@ -3733,11 +3725,7 @@ impl<T: UserEvent> Runtime<T> for CefRuntime<T> {
       self.scheme_registry,
     );
     let _ = self.event_loop.run_app(app);
-    #[cfg(feature = "shutdown-smoke")]
-    eprintln!("CEF shutdown: event loop ended");
     cef::shutdown();
-    #[cfg(feature = "shutdown-smoke")]
-    eprintln!("CEF shutdown: CefShutdown returned");
   }
 }
 
