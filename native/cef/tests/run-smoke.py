@@ -6,8 +6,6 @@ import tempfile
 import time
 from pathlib import Path
 
-from voice_fixture import write_microphone
-
 
 def living_processes(group):
     output = subprocess.check_output(["ps", "-axww", "-o", "pid=,pgid=,stat=,command="], text=True)
@@ -25,6 +23,7 @@ def living_processes(group):
 
 def check_run(args, env, proof, timeout):
     shutdown_proof = proof.with_suffix(".shutdown")
+    audio_error = proof.with_suffix(".voice-error")
     env = {**env, "HARNESSLY_CEF_SHUTDOWN_PROOF": str(shutdown_proof)}
     with subprocess.Popen(args, env=env, start_new_session=True) as app:
         completed = False
@@ -52,6 +51,8 @@ def check_run(args, env, proof, timeout):
                         raise RuntimeError(f"{proof.name}: CEF required forced process exit")
                     completed = True
                     print(f"{proof.name}: Command-Q exited all CEF processes in {elapsed:.2f} s", flush=True)
+                    if audio_error.is_file():
+                        raise RuntimeError(audio_error.read_text())
                     return
                 if result not in (0, None) or time.monotonic() >= until:
                     raise RuntimeError(
@@ -71,10 +72,11 @@ def check_run(args, env, proof, timeout):
 app = Path(sys.argv[1]).resolve()
 subprocess.run([sys.executable, Path(__file__).with_name("verify-media-signing.py"), app], check=True)
 binary = app / "Contents" / "MacOS" / "harnessly-cef"
+recording = app / "Contents" / "Resources" / "SmokeMicrophone.wav"
+if not recording.is_file():
+    raise SystemExit("The signed fixture has no microphone recording")
 with tempfile.TemporaryDirectory(prefix="harnessly-cef-") as directory:
     temporary = Path(directory)
-    recording = temporary / "microphone.wav"
-    write_microphone(recording)
     url_file = temporary / "fixture-url"
     proof = temporary / "smoke-proof"
     with subprocess.Popen([sys.executable, Path(__file__).with_name("fixture.py"), url_file]) as fixture:

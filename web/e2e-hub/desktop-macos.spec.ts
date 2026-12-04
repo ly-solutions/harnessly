@@ -55,7 +55,10 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
   const externalPage = process.env.HARNESSLY_TEST_EXTERNAL_PAGE || 'https://example.com/';
   const proxy = process.env.HARNESSLY_TEST_TLS_PROXY;
   const isPerformance = process.env.HARNESSLY_TEST_MAC_PERF === '1';
-  const microphone = isPerformance ? undefined : process.env.HARNESSLY_TEST_MAC_MICROPHONE;
+  const microphone =
+    !isPerformance && process.env.HARNESSLY_TEST_MAC_VOICE === '1'
+      ? join(resolve(app!), 'Contents', 'Resources', 'SmokeMicrophone.wav')
+      : undefined;
   let voiceAddress = '';
 
   try {

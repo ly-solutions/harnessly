@@ -69,7 +69,15 @@ pub fn start(
             .and_then(|()| crate::editor_smoke::verify(&panel, &cdp, "input", "browser pane"))
             .and_then(|()| run_tool_contract(&hub, &contract_window, &contract_pane, &contract_cdp))
             .and_then(|()| {
-                println!("CEF smoke assertions passed");
+                #[cfg(target_os = "macos")]
+                if crate::microphone::fake_recording().is_some()
+                    && let Err(error) = verify_voice(&first, &cdp)
+                {
+                    // Report media failure after the independent Command-Q
+                    // check has run with the popup still open.
+                    std::fs::write(proof.with_extension("voice-error"), error.to_string())?;
+                }
+                println!("CEF browser and input assertions passed");
                 quit_after_proof(&ui, &proof)
             }) {
             Ok(()) => {}
@@ -236,10 +244,6 @@ fn run(
                 .then_some(()),
         )
     })?;
-    #[cfg(target_os = "macos")]
-    if crate::microphone::fake_recording().is_some() {
-        verify_voice(a, browser)?;
-    }
     let snapshot = browser.snapshot(None)?;
     if !snapshot["strings"]
         .as_array()

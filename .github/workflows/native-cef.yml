@@ -113,7 +113,7 @@ jobs:
           go build -o "$bin/desktop-tls-proxy" native/cef/tests/tlsproxy.go
           go build -o "$bin/desktop-voice-fixture" ./native/cef/tests/voicefixture
           python3 native/cef/tests/voice_fixture.py "$RUNNER_TEMP/desktop-microphone.wav"
-          echo "HARNESSLY_TEST_MAC_MICROPHONE=$RUNNER_TEMP/desktop-microphone.wav" >> "$GITHUB_ENV"
+          echo "HARNESSLY_TEST_MAC_VOICE=1" >> "$GITHUB_ENV"
           ln "$bin/harnessly-runtime" "$bin/runtime"
           ln "$bin/harnessly-machine" "$bin/agent"
           echo "HARNESSLY_RUNTIME_BUNDLE=$bin" >> "$GITHUB_ENV"
@@ -124,8 +124,10 @@ jobs:
         env:
           TAURI_CEF_HELPER_USE_APP_BINARY: "1"
         run: |
+          jq --arg wav "$RUNNER_TEMP/desktop-microphone.wav" '.bundle.macOS.files["Resources/SmokeMicrophone.wav"]=$wav' \
+            "$RUNNER_TEMP/desktop-bundle/bundle.json" > "$RUNNER_TEMP/desktop-bundle/smoke.json"
           cargo tauri build --features smoke --bundles app \
-            --config "$RUNNER_TEMP/desktop-bundle/bundle.json" -- --locked
+            --config "$RUNNER_TEMP/desktop-bundle/smoke.json" -- --locked
       - name: Verify the signed app and nested CEF code
         run: |
           app="target/release/bundle/macos/$(jq -er .productName tauri.conf.json).app"
@@ -179,6 +181,7 @@ jobs:
           HARNESSLY_DMG_SCREENSHOT: ${{ runner.temp }}/Harnessly-DMG.png
         run: |
           test -d "$CEF_BUNDLE/Contents/Frameworks/Sparkle.framework"
+          test ! -e "$CEF_BUNDLE/Contents/Resources/SmokeMicrophone.wav"
           scripts/package-macos.sh "$CEF_BUNDLE" "$RUNNER_TEMP/Harnessly-macOS-arm64.dmg"
       - uses: actions/upload-artifact@v7
         if: github.event_name != 'pull_request'
