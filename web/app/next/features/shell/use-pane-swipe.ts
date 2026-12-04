@@ -55,8 +55,10 @@ const usePaneSwipe = (
   useEffect(() => {
     const paneEl = pane.current;
     if (!open || !paneEl) return;
+    const phone = window.matchMedia(PHONE_QUERY);
     paneEl.style.removeProperty('--pane-dy');
     const set = (detent: TPaneDetent) => {
+      if (!phone.matches) return;
       paneEl.setAttribute('data-detent', detent);
       paneEl.style.setProperty('--pane-ty', detent === PANE_DETENT.full ? '0px' : `${halfOffset()}px`);
     };

@@ -448,8 +448,13 @@ html:has(.hx-app) body {
   right: 8px;
 }
 
-.hx-pane[data-state='closing'] {
-  pointer-events: none;
+/* Intercept input on the closing surface without invalidating the inherited
+   pointer-events property of every tab and control. */
+.hx-pane[data-state='closing']::after {
+  position: absolute;
+  inset: 0;
+  z-index: 100;
+  content: '';
 }
 @media (min-width: 901px) and (prefers-reduced-motion: reduce) {
   .hx-pane[data-state='closing'] {

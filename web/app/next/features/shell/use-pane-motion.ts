@@ -73,16 +73,16 @@ const usePaneMotion = (
     if (!paneEl || !stage || phone() || reduced() || span <= 0) {
       cancel(running.current);
       running.current = null;
-      if (paneEl) delete paneEl.dataset.panim;
+      paneEl?.removeAttribute('data-panim');
       onSettled(open);
       return;
     }
 
     const away = paneEl.dataset.max === 'true' && wideSpan > 0 ? wideSpan : span;
     const moving = running.current !== null && !running.current.finished;
-    paneEl.dataset.panim = open && !moving ? 'pending' : 'true';
+    paneEl.setAttribute('data-panim', open && !moving ? 'pending' : 'true');
     frame.current = requestAnimationFrame(() => {
-      paneEl.dataset.panim = 'true';
+      paneEl.setAttribute('data-panim', 'true');
       const current = running.current;
       const sliding = current !== null && !current.finished;
       const paneFrom = sliding ? position(current.pane) : open ? away : 0;
@@ -131,7 +131,7 @@ const usePaneMotion = (
         () => {
           if (running.current !== slide) return;
           slide.finished = true;
-          delete paneEl.dataset.panim;
+          paneEl.removeAttribute('data-panim');
           if (open) slide.pane.animation.cancel();
           if (!delayedLayout || layoutOpen === open) {
             chat.forEach(({ animation }) => animation.cancel());
@@ -155,7 +155,7 @@ const usePaneMotion = (
       slide?.pane.animation.cancel();
       slide?.chat.forEach(({ animation }) => animation.cancel());
       running.current = null;
-      if (pane.current) delete pane.current.dataset.panim;
+      pane.current?.removeAttribute('data-panim');
     },
     [pane],
   );

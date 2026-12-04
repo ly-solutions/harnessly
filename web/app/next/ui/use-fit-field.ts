@@ -75,19 +75,23 @@ export const useFitField = (fieldRef: RefObject<HTMLTextAreaElement | null>, val
   useEffect(() => {
     const field = fieldRef.current;
     if (!field || typeof ResizeObserver === 'undefined') return;
-    let width = field.clientWidth;
+    let width: number | undefined;
     let frame = 0;
-    // A width change mid-ease goes on easing to the height of the new width; otherwise the field just takes it.
+    // A single line that still fits needs no reset to height:auto. Wrapped
+    // text must be measured in both directions as the field may shrink.
     const fit = () => {
       frame = 0;
       const easing = growRef.current?.playState === 'running';
+      const height = field.clientHeight;
+      const minimum = Number.parseFloat(getComputedStyle(field).minHeight);
+      if (!easing && height <= minimum + 1 && field.scrollHeight <= height + 1) return;
       const next = fitHeight(field, growRef.current, easing);
       growRef.current = next.grow;
       shownRef.current.capped = next.capped;
     };
-    const watcher = new ResizeObserver(() => {
-      if (field.clientWidth === width) return;
-      width = field.clientWidth;
+    const watcher = new ResizeObserver(([entry]) => {
+      if (!entry || entry.contentRect.width === width) return;
+      width = entry.contentRect.width;
       if (frame === 0) frame = requestAnimationFrame(fit);
     });
     watcher.observe(field);

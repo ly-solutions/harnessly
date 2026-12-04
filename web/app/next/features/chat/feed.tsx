@@ -598,7 +598,8 @@ const Feed = (props: IFeedProps) => {
     (element: Element): (() => void) => {
       if (typeof ResizeObserver === 'undefined') return () => {};
       // Not `??=`: the React Compiler does not take it yet, and the feed is the component it matters most for.
-      if (!observerRef.current)
+      if (!observerRef.current) {
+        let dockPad = 0;
         observerRef.current = new ResizeObserver((entries) => {
           const scroller = scrollerRef.current;
           // A turn that was drawn and grew (the live line came, a step was added) moves what is under it at once; the
@@ -608,7 +609,11 @@ const Feed = (props: IFeedProps) => {
             const target = entry.target as HTMLElement;
             const height = entry.borderBoxSize?.[0]?.blockSize ?? target.offsetHeight;
             if (target === dockRef.current) {
-              scroller?.style.setProperty('--dock-pad', `${Math.ceil(height) + 24}px`);
+              const pad = Math.ceil(height) + 24;
+              if (pad !== dockPad) {
+                dockPad = pad;
+                scroller?.style.setProperty('--dock-pad', `${pad}px`);
+              }
               continue;
             }
             const key = target.dataset.key;
@@ -642,6 +647,7 @@ const Feed = (props: IFeedProps) => {
           // The place is not noted again here: a fold that animates has moved the layout again by the next frame, and a
           // place noted then would take the move for the reader's. The reader's scroll notes it (onScroll).
         });
+      }
       const observer = observerRef.current;
       observer.observe(element);
       return () => observer.unobserve(element);
