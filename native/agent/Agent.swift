@@ -1,5 +1,7 @@
 import AppKit
 import Darwin
+import IOKit
+import IOKit.pwr_mgt
 
 func refused(_ code: String, _ message: String) -> Data {
     try! JSONSerialization.data(withJSONObject: [
@@ -190,6 +192,53 @@ func appFree(_ output: UnsafeMutablePointer<CChar>) {
     free(output)
 }
 
+private final class AgentSleepMove {
+    private let queue = DispatchQueue(label: "ru.harnessly.desktop.agent.sleep")
+    private var connection: io_connect_t = 0
+    private var notifier: io_object_t = 0
+    private var port: IONotificationPortRef?
+    private var fallback: NSObjectProtocol?
+
+    init() {
+        connection = IORegisterForSystemPower(Unmanaged.passUnretained(self).toOpaque(), &port, { ref, _, kind, argument in
+            guard let ref else { return }
+            let observer = Unmanaged<AgentSleepMove>.fromOpaque(ref).takeUnretainedValue()
+            switch kind {
+            case HLCanSystemSleep:
+                IOAllowPowerChange(observer.connection, Int(bitPattern: argument))
+            case HLSystemWillSleep:
+                defer { IOAllowPowerChange(observer.connection, Int(bitPattern: argument)) }
+                // The runtime has 15 seconds to complete opted-in, idle moves.
+                // This queue is independent of the GUI and its immediate input stop.
+                hl_agent_will_sleep()
+            default:
+                break
+            }
+        }, &notifier)
+        if connection != 0, let port {
+            IONotificationPortSetDispatchQueue(port, queue)
+        } else {
+            fallback = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.willSleepNotification, object: nil, queue: nil
+            ) { [queue] _ in queue.async { hl_agent_will_sleep() } }
+        }
+    }
+
+    func stop() {
+        if let fallback { NSWorkspace.shared.notificationCenter.removeObserver(fallback) }
+        if let port {
+            IONotificationPortSetDispatchQueue(port, nil)
+            queue.sync {
+                if connection != 0 {
+                    IODeregisterForSystemPower(&notifier)
+                    IOServiceClose(connection)
+                }
+                IONotificationPortDestroy(port)
+            }
+        }
+    }
+}
+
 @main
 struct AgentMain {
     @MainActor
@@ -233,12 +282,8 @@ struct AgentMain {
         service.start()
         let menu = AgentMenu(auditURL: data.appendingPathComponent("activity.jsonl"), interruptBrowser: service.interruptBrowser)
         menu.install()
-        let sleep = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.willSleepNotification, object: nil, queue: nil
-        ) { _ in
-            hl_agent_will_sleep()
-        }
-        defer { NSWorkspace.shared.notificationCenter.removeObserver(sleep) }
+        let sleep = AgentSleepMove()
+        defer { sleep.stop() }
         withExtendedLifetime(menu) {
             application.run()
         }

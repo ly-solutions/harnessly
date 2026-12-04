@@ -13,3 +13,8 @@ char *hl_agent_local_runtime(const char *request);
 bool hl_agent_stdio(const char *root, const char *workspace);
 bool hl_agent_tools_mode(const char *workspace, const char *folder);
 void hl_agent_will_sleep(void);
+
+// Import the I/O Kit function-style macros as constants Swift can use.
+#include <IOKit/IOMessage.h>
+static const uint32_t HLCanSystemSleep = kIOMessageCanSystemSleep;
+static const uint32_t HLSystemWillSleep = kIOMessageSystemWillSleep;

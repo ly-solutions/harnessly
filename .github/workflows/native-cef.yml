@@ -138,6 +138,15 @@ jobs:
           scripts/package-macos.sh "$CEF_BUNDLE"
           ditto "$CEF_BUNDLE" "$RUNNER_TEMP/Harnessly.app"
           echo "HARNESSLY_TEST_MAC_APP=$RUNNER_TEMP/Harnessly.app" >> "$GITHUB_ENV"
+      - name: Open the installed app's picker with the bundled Agent
+        timeout-minutes: 2
+        env:
+          HARNESSLY_CEF_HOME: ${{ runner.temp }}/installed-picker-home
+          HARNESSLY_CEF_LOCAL_SMOKE: ${{ runner.temp }}/installed-picker-proof
+          HARNESSLY_CEF_LOCAL_URL: http://127.0.0.1:9/
+        run: |
+          "$HARNESSLY_TEST_MAC_APP/Contents/MacOS/harnessly-cef" --hub "$HARNESSLY_CEF_LOCAL_URL"
+          test "$(cat "$HARNESSLY_CEF_LOCAL_SMOKE")" = passed
       - name: Trust the loopback test hub
         run: tests/macos-test-ca.sh install "$RUNNER_TEMP/desktop-tls"
       - name: Test hub sign-in, Agent pairing, chat and native pane

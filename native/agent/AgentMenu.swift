@@ -199,8 +199,20 @@ final class AgentMenu: NSObject, NSMenuDelegate {
     }
 
     @objc func stop() {
+        pauseAndDisconnect(closeShield: true)
+    }
+
+    static func stopFromShield() {
+        if let currentMenu {
+            currentMenu.pauseAndDisconnect(closeShield: false)
+        } else {
+            hl_agent_pause(true)
+        }
+    }
+
+    private func pauseAndDisconnect(closeShield: Bool) {
         hl_agent_pause(true)
-        ComputerUse.shared.cancel()
+        if closeShield { ComputerUse.shared.cancel() }
         interruptBrowser()
         updateIndicator()
     }

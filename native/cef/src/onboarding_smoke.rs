@@ -128,14 +128,9 @@ fn send_prompt(chat: &Cdp, prompt: &str) -> Result<()> {
 
 fn run(app: &AppHandle) -> Result<Value> {
     let hub = env::var("HARNESSLY_CEF_JOURNEY_HUB")?;
-    let picker_view = view(app, "workspace-picker")?;
-    wait("local picker document", 25, || {
-        Ok(picker_view
-            .url()
-            .ok()
-            .filter(|url| url.host_str() == Some("tauri.localhost")))
-    })?;
-    println!("Desktop journey: local picker document committed");
+    let picker_view = app
+        .get_webview("workspace-picker")
+        .ok_or("The local workspace picker was not created")?;
     let picker =
         Cdp::new(picker_view).map_err(|error| format!("Attach to the local picker: {error}"))?;
     let hub_json = serde_json::to_string(&hub)?;

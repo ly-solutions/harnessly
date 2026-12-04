@@ -255,10 +255,16 @@ extern "C" fn hl_agent_will_sleep() {
         .values()
         .map(LocalRuntime::socket)
         .collect();
-    for socket in sockets {
-        std::thread::spawn(move || {
-            let _ = runtime::prepare_for_sleep(&socket);
-        });
+    let moves: Vec<_> = sockets
+        .into_iter()
+        .filter_map(|socket| {
+            std::thread::Builder::new()
+                .spawn(move || runtime::prepare_for_sleep(&socket))
+                .ok()
+        })
+        .collect();
+    for moving in moves {
+        let _ = moving.join();
     }
 }
 

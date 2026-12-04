@@ -189,7 +189,7 @@ final class ComputerUse {
             if shieldEnabled, request.tool != "computer_list_apps" {
                 try shield.open(scope: request.scope) { [weak self] in
                     self?.invalidate()
-                    hl_agent_pause(true)
+                    AgentMenu.stopFromShield()
                 }
             }
             let content: [[String: Any]]
