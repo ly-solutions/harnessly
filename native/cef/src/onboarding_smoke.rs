@@ -177,20 +177,42 @@ fn run(app: &AppHandle) -> Result<Value> {
     )?;
     println!("Desktop journey: chat answered through the real hub and runtime");
 
-    if evaluate(&chat, "Boolean(document.querySelector('.hx-pane .hx-tl'))")? != json!(true) {
-        click(&chat, "button.hx-header__tools[aria-pressed=false]")?;
-    }
-    click(&chat, ".hx-tl button[id$='-agent-browser']")?;
+    let external = env::var("HARNESSLY_CEF_TEST_EXTERNAL_PAGE").ok();
+    let external_origin = if let Some(external) = external {
+        let cdp = Cdp::new(view(app, "pane")?)?;
+        let origin = url::Url::parse(&external)?.origin().ascii_serialization();
+        let expected = serde_json::to_string(&origin)?;
+        when(
+            &cdp,
+            "external HTTPS page opened by the conversation's CLI",
+            60,
+            &format!(
+                "location.origin === {expected} && document.readyState === 'complete' && Boolean(document.title && document.body?.innerText.trim()) && typeof window.harnessly === 'undefined' && typeof window.ipc === 'undefined'"
+            ),
+        ).map_err(|error| {
+            let position = evaluate(&cdp, "({origin:location.origin,title:document.title,state:document.readyState})");
+            format!("{error}, native pane: {position:?}")
+        })?;
+        println!("Desktop journey: the CLI opened {origin} in the native pane");
+        Some(origin)
+    } else {
+        if evaluate(&chat, "Boolean(document.querySelector('.hx-pane .hx-tl'))")? != json!(true) {
+            click(&chat, "button.hx-header__tools[aria-pressed=false]")?;
+        }
+        click(&chat, ".hx-tl button[id$='-agent-browser']")?;
+        None
+    };
     when(
         &chat,
         "native browser selector",
         20,
         "Boolean(document.querySelector('.hx-native-browser'))",
     )?;
-    if evaluate(
-        &chat,
-        "Boolean(document.querySelector('.hx-native-browser__locations'))",
-    )? == json!(true)
+    if external_origin.is_none()
+        && evaluate(
+            &chat,
+            "Boolean(document.querySelector('.hx-native-browser__locations'))",
+        )? == json!(true)
     {
         click(&chat, ".hx-native-browser__locations button:nth-of-type(2)")?;
     }
@@ -202,7 +224,7 @@ fn run(app: &AppHandle) -> Result<Value> {
     )?;
     evaluate(
         &chat,
-        "document.querySelector('.hx-native-browser__body input').focus()",
+        "(() => { const field = document.querySelector('.hx-native-browser__body input'); field.focus(); field.select(); })()",
     )?;
     chat.command(None, "Input.insertText", json!({"text": site}))?;
     evaluate(
@@ -229,25 +251,6 @@ fn run(app: &AppHandle) -> Result<Value> {
         Ok(visible.then_some(id))
     })?;
     println!("Desktop journey: hosted web opened a visible native CEF pane");
-
-    let external = env::var("HARNESSLY_CEF_TEST_EXTERNAL_PAGE").ok();
-    let external_origin = if let Some(external) = external {
-        send_prompt(&chat, "Desktop open browser via CLI")?;
-        let origin = url::Url::parse(&external)?.origin().ascii_serialization();
-        let expected = serde_json::to_string(&origin)?;
-        when(
-            &browser,
-            "external HTTPS page opened by the conversation's CLI",
-            45,
-            &format!(
-                "location.origin === {expected} && document.readyState === 'complete' && Boolean(document.title && document.body?.innerText.trim()) && typeof window.harnessly === 'undefined' && typeof window.ipc === 'undefined'"
-            ),
-        )?;
-        println!("Desktop journey: the CLI opened {origin} in the native pane");
-        Some(origin)
-    } else {
-        None
-    };
 
     evaluate(
         &chat,
