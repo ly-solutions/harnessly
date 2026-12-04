@@ -1,6 +1,7 @@
 mod bridge;
 mod cdp;
 mod desktop;
+mod diagnostics;
 mod hotkey;
 mod pane;
 mod signin;

@@ -145,6 +145,7 @@ pub(crate) fn install_menu(app: &AppHandle, updates: bool) -> Result<()> {
         .build()?;
     let help = SubmenuBuilder::new(app, "Справка")
         .text("desktop-help", "Справка Harnessly")
+        .text("copy-diagnostics", "Скопировать диагностику")
         .build()?;
     app.set_menu(
         MenuBuilder::new(app)
@@ -205,6 +206,10 @@ pub fn menu(app: &AppHandle, id: &str) {
         if let Err(error) = open_workspace_section(app, "help") {
             eprintln!("Could not open help: {error}");
         }
+        return;
+    }
+    if id == "copy-diagnostics" {
+        crate::diagnostics::copy(app);
         return;
     }
     if id == "check-for-updates" {
