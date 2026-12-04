@@ -75,12 +75,13 @@ if point == nil,
 
 point = point ?? findTitleBar(of: pid, for: 8)
 guard let point else {
-    let rows = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID)
+    let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
         as? [[String: Any]] ?? []
-    for row in rows where row[kCGWindowOwnerPID as String] as? Int == pid {
-        let visible = row[kCGWindowIsOnscreen as String] ?? false
+    for row in rows.prefix(12) {
+        let owner = row[kCGWindowOwnerName as String] ?? "unknown"
+        let layer = row[kCGWindowLayer as String] ?? "unknown"
         let bounds = row[kCGWindowBounds as String] ?? "unknown"
-        print("Target window: visible=\(visible) bounds=\(bounds)")
+        print("Onscreen window: owner=\(owner) layer=\(layer) bounds=\(bounds)")
     }
     fail("Harnessly has no exposed title bar to click; foreground: \(foreground())")
 }

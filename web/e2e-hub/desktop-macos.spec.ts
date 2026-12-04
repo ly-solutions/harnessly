@@ -322,7 +322,17 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
       if (!click || !desktopPIDFile) throw new Error('The installed journey needs the native click helper');
       const appPid = readFileSync(desktopPIDFile, 'utf8').trim();
       expect(appPid).toMatch(/^\d+$/);
-      execFileSync(click, [appPid], { stdio: 'inherit', timeout: 17_000 });
+      try {
+        execFileSync(click, [appPid], { stdio: 'inherit', timeout: 17_000 });
+      } catch (error) {
+        const screenshot = join(process.env.E2E_LOGS_DIR ?? stack.root, 'desktop-return-screen.png');
+        try {
+          execFileSync('/usr/sbin/screencapture', ['-x', '-t', 'png', screenshot], { timeout: 7_000 });
+        } catch (captureError) {
+          console.log(`Could not capture the runner screen: ${String(captureError)}`);
+        }
+        throw error;
+      }
     }
 
     if (isPerformance) {
