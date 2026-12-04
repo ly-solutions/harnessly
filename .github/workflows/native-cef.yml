@@ -334,7 +334,6 @@ jobs:
         run: tests/macos-test-ca.sh remove "$RUNNER_TEMP/desktop-tls"
 
   local-network:
-    if: false
     needs: macos
     if: ${{ !cancelled() && needs.macos.outputs.signed-smoke-app != '' && (github.ref == 'refs/heads/main' || inputs.installed_clipboard || inputs.test_voice) }}
     strategy:
