@@ -1,7 +1,7 @@
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use serde::Deserialize;
@@ -182,6 +182,9 @@ impl Pane {
         if state.tab.is_some() {
             return Err("target_closed: close the previous conversation's browser before opening a new pane".into());
         }
+        // A newly assigned tab starts with a new input generation. Returning
+        // control here cannot revive queued actions from the closed tab.
+        self.owner.agent();
         state.tab = Some(tab.to_owned());
         state.url = None;
         state.title.clear();
@@ -237,6 +240,10 @@ impl Pane {
             return Err("The browser requires an HTTP(S) URL".into());
         }
         if self.view.url()? != url {
+            if self.view.url()?.as_str() == "about:blank" {
+                self.cdp
+                    .start_observing(Instant::now() + Duration::from_secs(8));
+            }
             self.view.navigate(url)?;
         }
         Ok(())
@@ -246,8 +253,33 @@ impl Pane {
         if self.tab_is(tab) {
             self.hide(tab)?;
             self.owner.human();
-            *self.state.lock().unwrap() = State::default();
+            {
+                let mut state = self.state.lock().unwrap();
+                state.url = None;
+                state.loading = true;
+                state.snapshot = None;
+            }
             self.view.navigate("about:blank".parse()?)?;
+            let until = Instant::now() + Duration::from_secs(8);
+            loop {
+                let blank = {
+                    let state = self.state.lock().unwrap();
+                    !state.loading
+                        && state
+                            .url
+                            .as_ref()
+                            .is_some_and(|url| url.as_str() == "about:blank")
+                };
+                if blank {
+                    *self.state.lock().unwrap() = State::default();
+                    self.cdp.clear_observations();
+                    break;
+                }
+                if Instant::now() >= until {
+                    return Err("target_closed: the previous document could not be retired".into());
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
         }
         Ok(())
     }
@@ -291,7 +323,9 @@ impl Pane {
             if !crate::is_web_url(&url) {
                 return Err("The browser requires an HTTP(S) URL".into());
             }
-            self.select_tab(conversation)?;
+            if self.select_tab(conversation)? {
+                cdp.start_observing(deadline);
+            }
             let generation = self.owner.generation()?;
             let result = cdp.guarded(
                 &self.owner,
@@ -439,6 +473,15 @@ impl Pane {
                     json!([{"type":"image","mimeType":"image/png","data":image}]),
                 )]))
             }
+            "chrome_network" if args.get("request_id").is_some() => Ok(text_result(
+                cdp.response_body(argument("request_id")?, deadline)?,
+            )),
+            "chrome_console" | "chrome_network" => {
+                let clear = args.get("clear").and_then(Value::as_bool).unwrap_or(false);
+                Ok(text_result(
+                    cdp.observation_text(name == "chrome_network", clear)?,
+                ))
+            }
             "chrome_close_tab" => {
                 self.close(conversation)?;
                 Ok(text_result("Closed".into()))
@@ -448,7 +491,12 @@ impl Pane {
     }
 }
 
-fn text_result(text: String) -> Map<String, Value> {
+fn text_result(mut text: String) -> Map<String, Value> {
+    const MAX_TEXT: usize = 20 * 1024;
+    if text.len() > MAX_TEXT {
+        text.truncate(text.floor_char_boundary(MAX_TEXT));
+        text.push_str("\n[truncated; narrow the request]");
+    }
     Map::from_iter([("content".into(), json!([{"type":"text","text":text}]))])
 }
 

@@ -75,5 +75,8 @@
   "next.moveVm.here.off": "“{machine}” is off — the history is read-only. You can continue here once it is back.",
   "next.moveVm.here.moving": "Moving the chat here…",
   "next.moveVm.here.go": "Continue here",
-  "next.moveVm.here.notTarget": "This machine is not among your connected ones — the chat cannot move here."
+  "next.moveVm.here.notTarget": "This machine is not among your connected ones — the chat cannot move here.",
+  "next.desktopMode.label": "Chat tools",
+  "next.desktopMode.vm": "VM",
+  "next.desktopMode.failed": "Could not change where this chat runs tools"
 }

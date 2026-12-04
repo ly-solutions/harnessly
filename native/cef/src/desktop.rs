@@ -471,6 +471,7 @@ pub async fn desktop_sign_in(view: Webview, workspace_id: Uuid) -> std::result::
     let app = view.app_handle().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let cookie = signin::sign_in(&workspace).map_err(err)?;
+        let account = signin::account_email(&workspace, &cookie);
         let shell = on_main(app.clone(), move |app| {
             open_workspace(app, workspace_id, false)
         })?;
@@ -480,7 +481,7 @@ pub async fn desktop_sign_in(view: Webview, workspace_id: Uuid) -> std::result::
             .lock()
             .unwrap()
             .registry
-            .signed_in(workspace_id)
+            .signed_in(workspace_id, account)
             .map_err(err)?;
         xpc::pair(&workspace, &cookie).ok();
         Ok(())

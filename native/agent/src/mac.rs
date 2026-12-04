@@ -203,6 +203,22 @@ extern "C" fn hl_agent_grant(request: *const c_char) -> bool {
 }
 
 #[no_mangle]
+extern "C" fn hl_agent_tools_mode(space: *const c_char, folder: *const c_char) -> bool {
+    let Some(process) = PROCESS.get() else {
+        return false;
+    };
+    let Ok(space) = read_string(space) else {
+        return false;
+    };
+    let folder = read_string(folder).ok();
+    let folder = folder
+        .as_deref()
+        .filter(|path| !path.is_empty())
+        .map(std::path::Path::new);
+    process.registry.configure_tools(&space, folder).is_ok()
+}
+
+#[no_mangle]
 extern "C" fn hl_agent_local_runtime(request: *const c_char) -> *mut c_char {
     let result = read_string(request)
         .map_err(|_| "Invalid local runtime request".to_owned())

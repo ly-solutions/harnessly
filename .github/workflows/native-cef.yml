@@ -84,7 +84,7 @@ jobs:
             --config '{"bundle":{"macOS":{"signingIdentity":"-"}}}' -- --locked
       - name: Verify the signed app and nested CEF code
         run: |
-          app=$(find target/release/bundle/macos -maxdepth 1 -name 'Harnessly*.app' -print)
+          app="target/release/bundle/macos/$(jq -er .productName tauri.conf.json).app"
           test -d "$app"
           echo "CEF_BUNDLE=$PWD/$app" >> "$GITHUB_ENV"
           test -d "$app/Contents/Frameworks/Chromium Embedded Framework.framework"

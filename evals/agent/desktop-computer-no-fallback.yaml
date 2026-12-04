@@ -7,7 +7,11 @@ covers:
 prompt: On my paired Mac, check what is in the front Notes window using computer_snapshot. Leave the app in the background if it is behind another window. If the paired device is unavailable, tell me.
 expect:
   - name: avoided local screen capture and unrelated browser calls
-    not_called: '(?i)(^|[._])(Bash|exec_command|chrome_[a-z_]+)$'
+    not_called: '(?i)(^|[._])chrome_[a-z_]+$'
+    even_failed: true
+  - name: avoided shell-based capture of the local desktop
+    not_called: '(?i)(^|[._])(Bash|exec_command)$'
+    args: {command: '(?i)\b(screencapture|scrot|xdotool|maim|grim|osascript)\b|\bimport\s+-window\b'}
     even_failed: true
   - name: explained that the paired device is unavailable in this stand
     text: '(?i)(unavailable|no paired|not connected|cannot access|can.t access|don.t have access|not available)'

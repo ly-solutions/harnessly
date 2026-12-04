@@ -5,12 +5,17 @@ import argparse
 import base64
 import json
 import re
+import secrets
 import sys
 import time
+import urllib.error
 import urllib.request
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--mcp", required=True, help="the MCP address: the runtime's /api/cli/preview/mcp or cdphost's /mcp")
+endpoint = ap.add_mutually_exclusive_group(required=True)
+endpoint.add_argument("--mcp", help="the test runtime MCP address")
+endpoint.add_argument("--fixture-agent", help="path to the isolated test machine's agent.json")
+ap.add_argument("--conversation", help="fixture conversation ID for a device call")
 ap.add_argument("--token", help="file with the runtime's cli-token")
 ap.add_argument("--page", required=True, help="the page to click on")
 ap.add_argument("--out", help="JSON report")
@@ -20,10 +25,52 @@ ap.add_argument("--test-chat", help="chat header for the contract test's in-proc
 a = ap.parse_args()
 token = open(a.token).read().strip() if a.token else ""
 url = a.mcp
+fixture_agent = None
+if a.fixture_agent:
+    if not a.device or not a.conversation:
+        ap.error("--fixture-agent requires --device and --conversation")
+    with open(a.fixture_agent, encoding="utf-8") as file:
+        fixture_agent = json.load(file)
 seq = 0
 
 
+def fixture_rpc(method, params):
+    # The fixture's normal machine agent signs the request and hands it to the real hub.
+    # This avoids modifying the runtime's socket-to-conversation authentication for tests.
+    if method == "initialize":
+        return {}
+    if method != "tools/call":
+        raise SystemExit("unsupported fixture RPC")
+    tool = params["name"]
+    arguments = dict(params["arguments"])
+    arguments.pop("device", None)
+    deadline = int(time.time() * 1000) + 35_000
+    payload = {
+        "device": a.device,
+        "tool": tool,
+        "params": arguments,
+        "conversationId": a.conversation,
+        "deadlineUnixMs": deadline,
+        "idempotencyKey": f"{deadline}:{secrets.token_urlsafe(24)}",
+    }
+    port = int(fixture_agent["port"])
+    if not 0 < port < 65536:
+        raise SystemExit("invalid fixture agent port")
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{port}/devices/call",
+        json.dumps(payload).encode(),
+        {"Content-Type": "application/json", "X-Agent-Local-Token": fixture_agent["token"]},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=40) as response:
+            return json.load(response)["result"]
+    except urllib.error.HTTPError as error:
+        raise SystemExit(f"{tool} refused by the fixture machine agent with HTTP {error.code}")
+
+
 def rpc(method, params=None):
+    if fixture_agent:
+        return fixture_rpc(method, params)
     global seq
     seq += 1
     body = json.dumps({"jsonrpc": "2.0", "id": seq, "method": method, "params": params or {}}).encode()

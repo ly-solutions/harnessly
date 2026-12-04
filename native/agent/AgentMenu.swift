@@ -21,6 +21,7 @@ private struct Space: Decodable {
     let online: Bool
     let paired: Bool
     let runtime: Bool?
+    let tools: Bool?
     let grants: Grants
     let chats: [DesktopChatState]?
     let feedReady: Bool?
@@ -167,6 +168,11 @@ final class AgentMenu: NSObject, NSMenuDelegate {
             if space.paired && (state.localCLIs ?? []).isEmpty {
                 sub.addItem(withTitle: "Установите Codex или Claude Code для локального режима", action: nil, keyEquivalent: "")
             }
+            let remote = sub.addItem(withTitle: "Разрешить инструменты VM на этом Mac", action: #selector(remoteTools(_:)), keyEquivalent: "")
+            remote.target = self
+            remote.state = (space.tools ?? false) ? .on : .off
+            remote.isEnabled = space.paired && !(space.grants.files ?? []).isEmpty
+            remote.representedObject = GrantAction(space: space, kind: "tools", title: "Инструменты", enabled: space.tools ?? false)
             sub.addItem(.separator())
             for (kind, title, enabled) in [
                 ("browser", "Браузер", space.grants.browser ?? false),
@@ -226,6 +232,30 @@ final class AgentMenu: NSObject, NSMenuDelegate {
         alert.addButton(withTitle: "Отмена")
         NSApp.activate(ignoringOtherApps: true)
         ComputerUse.shared.shieldEnabled = alert.runModal() == .alertFirstButtonReturn
+    }
+
+    @objc private func remoteTools(_ item: NSMenuItem) {
+        guard let action = item.representedObject as? GrantAction else { return }
+        var folder = ""
+        if !action.enabled {
+            NSApp.activate(ignoringOtherApps: true)
+            let panel = NSOpenPanel()
+            panel.canChooseDirectories = true
+            panel.canChooseFiles = false
+            panel.prompt = "Разрешить"
+            panel.message = "Выберите папку из доступа «Файлы». Чаты этого пространства смогут запускать в ней команды в песочнице."
+            guard panel.runModal() == .OK, let url = panel.url else { return }
+            folder = url.resolvingSymlinksInPath().path
+        }
+        let saved = action.id.withCString { workspace in
+            folder.withCString { hl_agent_tools_mode(workspace, $0) }
+        }
+        if !saved {
+            let alert = NSAlert()
+            alert.messageText = "Папка не входит в доступ «Файлы»"
+            alert.runModal()
+        }
+        updateIndicator()
     }
 
     @objc private func localRuntime(_ item: NSMenuItem) {

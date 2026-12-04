@@ -302,7 +302,7 @@ fn seed_from_text(s: &str) -> Result<[u8; 32], String> {
     raw.try_into().map_err(|_| "the kept key is unreadable".to_string())
 }
 
-fn b64_decode(s: &str) -> Option<Vec<u8>> {
+pub(crate) fn b64_decode(s: &str) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(s.len() * 3 / 4);
     let (mut acc, mut bits) = (0u32, 0u32);
     for c in s.bytes().filter(|&c| c != b'=') {

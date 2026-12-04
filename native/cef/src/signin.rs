@@ -76,6 +76,7 @@ pub fn discover(value: &str) -> Result<Workspace> {
         url: doc.url,
         icon: doc.icon,
         signed_in: false,
+        account_email: None,
         sso: doc.sso,
     })
 }
@@ -146,16 +147,41 @@ pub fn sign_in(workspace: &Workspace) -> Result<Cookie<'static>> {
         .ok_or_else(|| "The hub did not return a host-only session cookie".into())
 }
 
+pub fn account_email(workspace: &Workspace, cookie: &Cookie<'_>) -> Option<String> {
+    let address = workspace_endpoint(workspace, "api/me").ok()?;
+    let response: Value = client()
+        .ok()?
+        .get(address)
+        .header(
+            header::COOKIE,
+            format!("{}={}", cookie.name(), cookie.value()),
+        )
+        .send()
+        .ok()?
+        .error_for_status()
+        .ok()?
+        .json()
+        .ok()?;
+    response["user"]["email"]
+        .as_str()
+        .filter(|email| !email.is_empty() && email.len() <= 254)
+        .map(str::to_owned)
+}
+
+fn workspace_endpoint(workspace: &Workspace, path: &str) -> Result<Url> {
+    let mut base = workspace.url.clone();
+    if !base.path().ends_with('/') {
+        base.set_path(&format!("{}/", base.path()));
+    }
+    Ok(base.join(path)?)
+}
+
 pub fn pair_device(
     workspace: &Workspace,
     cookie: &Cookie<'_>,
     device: &serde_json::Map<String, Value>,
 ) -> Result<String> {
-    let mut base = workspace.url.clone();
-    if !base.path().ends_with('/') {
-        base.set_path(&format!("{}/", base.path()));
-    }
-    let address = base.join("api/me/devices")?;
+    let address = workspace_endpoint(workspace, "api/me/devices")?;
     let request = json!({
         "publicKey": device.get("publicKey").and_then(Value::as_str).ok_or("Missing Agent public key")?,
         "name": device.get("name").and_then(Value::as_str).unwrap_or("Mac"),

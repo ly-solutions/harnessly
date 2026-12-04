@@ -100,6 +100,18 @@ fn cli_paths() -> Vec<PathBuf> {
     list
 }
 
+pub fn find_cli(name: &str) -> Option<PathBuf> {
+    cli_paths()
+        .into_iter()
+        .map(|directory| directory.join(name))
+        .find(|path| executable(path))
+        .and_then(|path| path.canonicalize().ok())
+}
+
+pub fn installed_path() -> std::ffi::OsString {
+    std::env::join_paths(cli_paths()).unwrap_or_default()
+}
+
 pub fn installed() -> Vec<&'static str> {
     let paths = cli_paths();
     ["codex", "claude"]

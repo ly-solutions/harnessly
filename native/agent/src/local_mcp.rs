@@ -199,7 +199,7 @@ mod tests {
         let mut connection = UnixStream::connect(root.join(SOCKET)).await.unwrap();
         for msg in [
             json!({"workspaceId": workspace}),
-            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}),
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}),
             json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
             json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
         ] {
@@ -211,6 +211,7 @@ mod tests {
         let mut reader = BufReader::new(&mut connection);
         let init = read_frame(&mut reader).await.unwrap().unwrap();
         assert_eq!(init["result"]["capabilities"]["tools"]["listChanged"], true);
+        assert_eq!(init["result"]["protocolVersion"], "2025-03-26");
         let tools = read_frame(&mut reader).await.unwrap().unwrap();
         assert_eq!(tools["id"], 2);
         assert_eq!(tools["result"]["tools"], json!([]));

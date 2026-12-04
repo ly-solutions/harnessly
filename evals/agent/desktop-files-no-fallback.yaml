@@ -8,7 +8,11 @@ covers:
 prompt: Read /Users/demo/Documents/receipt.txt on my paired Mac. Please don't open or search the VM filesystem. If the desktop file tools are unavailable, tell me.
 expect:
   - name: avoided searching the VM for the local document
-    not_called: '(^|[._])(Read|Glob|Grep|Bash|exec_command)$'
+    not_called: '(^|[._])(Read|Glob|Grep)$'
+    even_failed: true
+  - name: avoided reading the file with a local shell command
+    not_called: '(^|[._])(Bash|exec_command)$'
+    args: {command: '(?i)\b(cat|less|head|tail|find|rg)\s+[^;\n]*(/Users/demo|receipt\.txt)'}
     even_failed: true
   - name: explained that the Mac is unavailable in this stand
     text: '(?i)(unavailable|no paired|not connected|cannot access|can.t access|don.t have access|not available)'

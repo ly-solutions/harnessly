@@ -23,6 +23,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/catalog"
 	"github.com/ly-solutions/harnessly/internal/convo"
 	"github.com/ly-solutions/harnessly/internal/coreapi/layoutapi"
+	"github.com/ly-solutions/harnessly/internal/desktoprelay"
 	"github.com/ly-solutions/harnessly/internal/jsvalue"
 	"github.com/ly-solutions/harnessly/internal/launch"
 	"github.com/ly-solutions/harnessly/internal/limits"
@@ -37,6 +38,7 @@ import (
 // coreAgents is what the core's routes need of the agent CLIs: whether they can run, the lines that start and resume
 // them, and starting a conversation the platform's way: here with the launch slice on, else by the old runtime.
 type coreAgents struct {
+	desktop                        *desktopLaunches
 	checker                        *preflight.Checker
 	options                        catalog.LaunchConfig
 	claude                         claude.LaunchConfig
@@ -188,6 +190,7 @@ func newCoreAgents(c coreAgentsConfig) *coreAgents {
 		inputSocket = input.socket
 	}
 	a := &coreAgents{
+		desktop:         &desktopLaunches{dataDir: c.DataDir, relays: make(map[string]*desktoprelay.Relay)},
 		antigravity:     antigravity.LaunchConfig{Launcher: nativeAntigravityBinary(c.Home), Settings: `{"toolPermission":"request-review"}`},
 		nativeDataDir:   c.DataDir,
 		nativeCLIHeader: firstOf(c.TokenHeaders),
@@ -577,6 +580,9 @@ func (a *coreAgents) SelectOpusFirst() (*agents.Launch, string) {
 }
 
 func (a *coreAgents) codexLine(workspaceID, resumeID string, launch *agents.Launch) (string, error) {
+	if line, handled, err := a.codexDesktopLine(workspaceID, resumeID, false, launch); handled {
+		return line, err
+	}
 	cfg, err := a.codexLauncherConfig(launch)
 	if err != nil {
 		return "", err
@@ -624,7 +630,7 @@ func (a *coreAgents) LaunchLine(provider, workspaceID string, launch *agents.Lau
 	case agents.Antigravity:
 		line, err = a.antigravityLine(workspaceID, "", launch, nil)
 	case agents.Claude:
-		line, err = a.claude.LaunchCommand(workspaceID, launch, nil)
+		line, err = a.claudeDesktopLine(workspaceID, "", launch, nil)
 	default:
 		return "", errors.New("unknown agent provider")
 	}
@@ -643,7 +649,7 @@ func (a *coreAgents) resumeLine(provider, sessionID, workspaceID string, launch 
 	case agents.Antigravity:
 		return a.antigravityLine(workspaceID, sessionID, launch, nil)
 	case agents.Claude:
-		return a.claude.ResumeCommand(sessionID, workspaceID, launch)
+		return a.claudeDesktopLine(workspaceID, sessionID, launch, nil)
 	default:
 		return "", errors.New("unknown agent provider")
 	}
@@ -655,13 +661,16 @@ func (a *coreAgents) ForkLine(provider, sessionID, workspaceID string, launch *a
 		return "", errors.New("fork is not supported by this agent provider")
 	}
 	if provider == agents.Codex {
+		if line, handled, err := a.codexDesktopLine(workspaceID, sessionID, true, launch); handled {
+			return line, err
+		}
 		cfg, err := a.codexLauncherConfig(launch)
 		if err != nil {
 			return "", err
 		}
 		return cfg.ForkLauncherLine(workspaceID, sessionID, launch)
 	}
-	line, err := a.claude.ResumeCommand(sessionID, workspaceID, launch)
+	line, err := a.claudeDesktopLine(workspaceID, sessionID, launch, nil)
 	if err != nil {
 		return "", err
 	}
@@ -689,7 +698,7 @@ func (l lines) Launch(provider, workspaceID string, launch *agents.Launch, promp
 	case agents.Antigravity:
 		return l.a.antigravityLine(workspaceID, "", launch, promptFiles)
 	case agents.Claude:
-		return l.a.claude.LaunchCommand(workspaceID, launch, promptFiles)
+		return l.a.claudeDesktopLine(workspaceID, "", launch, promptFiles)
 	default:
 		return "", errors.New("unknown agent provider")
 	}
