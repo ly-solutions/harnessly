@@ -80,9 +80,31 @@ func captureDisplay(to url: URL) throws {
     guard screenshot.terminationStatus == 0 else { fail("Could not capture the test display") }
 }
 
-func clickAddWorkspace(pid: Int, capture: URL) throws {
+func clickAddWorkspace(pid: Int, anchor: CGPoint, capture: URL) throws {
+    func openWorkspaceMenu() {
+        if NSWorkspace.shared.frontmostApplication?.processIdentifier != pid_t(pid),
+           let titleBar = findTitleBar(of: pid, for: 2) {
+            click(titleBar, recipient: pid_t(pid))
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
+        let target = onscreenWindows().first { row in
+            (row[kCGWindowLayer as String] as? Int) == 0 && bounds(of: row)?.contains(anchor) == true
+        }
+        guard target?[kCGWindowOwnerPID as String] as? Int == pid,
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == pid_t(pid) else {
+            fail("Workspace switcher at \(anchor) does not belong to the frontmost Harnessly window")
+        }
+        click(anchor)
+    }
+    var networkAllowed = try allowLocalTestNetwork(inspectVisible: true)
+    openWorkspaceMenu()
     let deadline = Date().addingTimeInterval(10)
     repeat {
+        if !networkAllowed, NSWorkspace.shared.frontmostApplication?.processIdentifier != pid_t(pid),
+           try allowLocalTestNetwork(inspectVisible: true) {
+            networkAllowed = true
+            openWorkspaceMenu()
+        }
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid_t(pid) else {
             fail("Harnessly is not in front while opening its workspace menu")
         }
@@ -111,6 +133,10 @@ func clickAddWorkspace(pid: Int, capture: URL) throws {
                 return
             }
         }
+        if !networkAllowed, try allowLocalTestNetwork(inspectVisible: true) {
+            networkAllowed = true
+            openWorkspaceMenu()
+        }
         RunLoop.current.run(until: Date().addingTimeInterval(0.10))
     } while Date() < deadline
     if !FileManager.default.fileExists(atPath: capture.path) {
@@ -129,12 +155,19 @@ func hideFrontmostTestBrowser(_ browser: NSRunningApplication) {
     up.post(tap: .cghidEventTap)
 }
 
-func allowLocalTestNetwork() throws -> Bool {
+func allowLocalTestNetwork(inspectVisible: Bool = false) throws -> Bool {
     guard ProcessInfo.processInfo.environment["HARNESSLY_TEST_MAC_CI_ALLOW_LOCAL_NETWORK"] == "1" else { return false }
     let systemDialog = "com.apple.UserNotificationCenter"
-    guard let owner = NSWorkspace.shared.frontmostApplication,
-          owner.bundleIdentifier == systemDialog else { return false }
-    log("Capturing the frontmost macOS consent dialog")
+    let front = NSWorkspace.shared.frontmostApplication
+    let frontIsDialog = front?.bundleIdentifier == systemDialog
+    let visible = inspectVisible ? onscreenWindows() : []
+    let owner = frontIsDialog ? front : NSRunningApplication.runningApplications(withBundleIdentifier: systemDialog).first { app in
+        visible.contains { row in
+            row[kCGWindowOwnerPID as String] as? Int == Int(app.processIdentifier)
+        }
+    }
+    guard let owner else { return false }
+    log("Capturing the visible macOS consent dialog")
     let capture = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
     defer { try? FileManager.default.removeItem(at: capture) }
     try captureDisplay(to: capture)
@@ -172,8 +205,8 @@ func allowLocalTestNetwork() throws -> Bool {
         log("Reading the consent dialog again with accurate text recognition")
         button = try consentButton(.accurate)
     }
-    guard let button,
-          NSWorkspace.shared.frontmostApplication?.processIdentifier == owner.processIdentifier else {
+    guard let button, !frontIsDialog || NSWorkspace.shared.frontmostApplication?.processIdentifier == owner.processIdentifier else {
+        if !frontIsDialog { return false }
         if let logPath = ProcessInfo.processInfo.environment["E2E_LOGS_DIR"] {
             let target = URL(fileURLWithPath: logPath).appendingPathComponent("consent-dialog.png")
             try? FileManager.default.copyItem(at: capture, to: target)
@@ -190,6 +223,7 @@ func allowLocalTestNetwork() throws -> Bool {
         return (id, rect.width * rect.height)
     }
     guard let dialog = matching.min(by: { $0.area < $1.area }) else {
+        if !frontIsDialog { return false }
         fail("Could not identify the visible local network dialog")
     }
     log("Clicking Allow on the verified Harnessly consent dialog")
@@ -206,7 +240,7 @@ func allowLocalTestNetwork() throws -> Bool {
 }
 
 let args = CommandLine.arguments
-let workspaceMenu = args.count == 4 && args[2] == "--workspace-menu"
+let workspaceMenu = args.count == 6 && args[2] == "--workspace-menu"
 guard args.count == 2 || workspaceMenu, let pid = Int(args[1]), pid > 1,
       let processIdentifier = pid_t(exactly: pid),
       let application = NSRunningApplication(processIdentifier: processIdentifier),
@@ -217,7 +251,10 @@ guard CGPreflightPostEventAccess() else {
     fail("The runner has no permission to post a native mouse event")
 }
 if workspaceMenu {
-    try clickAddWorkspace(pid: pid, capture: URL(fileURLWithPath: args[3]))
+    guard let x = Double(args[4]), x.isFinite, let y = Double(args[5]), y.isFinite else {
+        fail("Expected finite screen coordinates for the workspace switcher")
+    }
+    try clickAddWorkspace(pid: pid, anchor: CGPoint(x: x, y: y), capture: URL(fileURLWithPath: args[3]))
     exit(0)
 }
 log("Foreground before returning by mouse: \(foreground()); target PID \(pid)")

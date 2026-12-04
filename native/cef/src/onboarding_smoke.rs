@@ -498,10 +498,16 @@ fn check_workspace_switch(
                 return button.contains(document.elementFromPoint(x, y)) ? [x, y] : false;
             })()",
         )?;
+        let window = first.window();
+        let origin = window.inner_position()?.to_logical::<f64>(window.scale_factor()?);
+        let x = button[0].as_f64().ok_or("Missing workspace button x coordinate")?;
+        let y = button[1].as_f64().ok_or("Missing workspace button y coordinate")?;
         let mut menu = proof.clone();
         menu.push(".second-menu");
-        fs::write(menu, b"ready")?;
-        dispatch_click(&first_cdp, &button)?;
+        let mut pending = menu.clone();
+        pending.push(".tmp");
+        fs::write(&pending, serde_json::to_vec(&[origin.x + x, origin.y + y])?)?;
+        fs::rename(pending, menu)?;
     } else {
         editor_smoke::key(first, b'N', 45, true)?;
     }
@@ -682,6 +688,22 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
         crate::editor_smoke::wait_for_active_window(&ui, "hosted workspace after opening")?;
         crate::editor_smoke::verify(&ui, &chat, ".hx-stage .hx-composer__input", "chat composer")?;
     }
+    #[cfg(target_os = "macos")]
+    let workspace_switch = if let Ok(second_hub) = env::var("HARNESSLY_CEF_JOURNEY_SECOND_HUB") {
+        let first = app
+            .state::<DesktopState>()
+            .lock()
+            .unwrap()
+            .active
+            .ok_or("The first workspace is not open")?;
+        check_workspace_switch(app, &picker, &ui, first, &second_hub)?;
+        true
+    } else {
+        false
+    };
+    #[cfg(not(target_os = "macos"))]
+    let workspace_switch = false;
+
     evaluate(
         &chat,
         r"(() => {
@@ -728,22 +750,6 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
     if std::env::var_os("HARNESSLY_TEST_MAC_PERF").is_some() {
         return crate::performance_smoke::run(app, &ui, &chat, proof);
     }
-    #[cfg(target_os = "macos")]
-    let workspace_switch = if let Ok(second_hub) = env::var("HARNESSLY_CEF_JOURNEY_SECOND_HUB") {
-        let first = app
-            .state::<DesktopState>()
-            .lock()
-            .unwrap()
-            .active
-            .ok_or("The first workspace is not open")?;
-        check_workspace_switch(app, &picker, &ui, first, &second_hub)?;
-        true
-    } else {
-        false
-    };
-    #[cfg(not(target_os = "macos"))]
-    let workspace_switch = false;
-
     let id = id.as_str().ok_or("Missing chat identifier")?;
 
     let external = env::var("HARNESSLY_CEF_TEST_EXTERNAL_PAGE").ok();

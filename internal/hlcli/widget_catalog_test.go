@@ -26,6 +26,14 @@ func TestWidgetCheck(t *testing.T) {
 	if err == nil || !strings.Contains(out, "W103 children[0].props.color") {
 		t.Fatalf("a colour must be refused: %q %v", out, err)
 	}
+	out, err = runCLI(t, nil, "widget", "check", "--html", `<div class="w" style="color:red">x</div>`, "--css", `.w { color: #333; }`)
+	if err == nil || !strings.Contains(out, "W201 css:1") || !strings.Contains(out, "W202 html:1") {
+		t.Fatalf("an own widget's style is checked: %q %v", out, err)
+	}
+	out, err = runCLI(t, nil, "widget", "check", "--html", `<div class="w">x</div>`, "--css", `.w { color: var(--t-text); }`)
+	if err != nil || strings.TrimSpace(out) != "ok" {
+		t.Fatalf("a widget on tokens: %q %v", out, err)
+	}
 }
 
 func TestWidgetCatalog(t *testing.T) {

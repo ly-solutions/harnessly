@@ -291,7 +291,7 @@ a.hx-w-list__row:hover {
   flex-basis: 0;
   gap: 5px;
   min-width: 0;
-  color: var(--hx-fg-3);
+  color: var(--hx-fg-2);
   font-size: var(--hx-card-label-size);
 }
 .hx-w-stages__track li[data-state='current'] {
@@ -765,7 +765,7 @@ a.hx-w-list__row:hover {
   background: var(--hx-bg-hover);
 }
 .hx-w-agenda li[data-status='done'] {
-  color: var(--hx-fg-3);
+  color: var(--hx-fg-2);
 }
 .hx-w-agenda li[data-status='done'] .hx-w-agenda__bar {
   background: var(--hx-fg-3);
@@ -783,7 +783,7 @@ a.hx-w-list__row:hover {
   background: var(--hx-tone-accent);
 }
 .hx-w-agenda li[data-status='skipped'] > span:last-child {
-  color: var(--hx-fg-3);
+  color: var(--hx-fg-2);
   text-decoration: line-through;
 }
 
@@ -913,7 +913,7 @@ a.hx-w-list__row:hover {
   gap: var(--hx-space-3);
 }
 .hx-w-chart__title {
-  color: var(--hx-fg-3);
+  color: var(--hx-fg-2);
   font-size: var(--hx-text-xs);
 }
 .hx-w-chart__value {
@@ -929,7 +929,7 @@ a.hx-w-list__row:hover {
   line-height: 1.2;
 }
 .hx-w-chart__value span {
-  color: var(--hx-fg-3);
+  color: var(--hx-fg-2);
   font-size: var(--hx-text-xs);
 }
 .hx-w-chart__plot {
@@ -987,7 +987,7 @@ a.hx-w-list__row:hover {
   position: absolute;
   left: 0;
   padding-bottom: 2px;
-  color: var(--hx-fg-3);
+  color: var(--hx-fg-2);
   font-size: var(--hx-card-label-size);
   pointer-events: none;
   transform: translateY(-100%);
@@ -1001,7 +1001,7 @@ a.hx-w-list__row:hover {
   position: absolute;
   bottom: 100%;
   padding-bottom: 2px;
-  color: var(--hx-fg-3);
+  color: var(--hx-fg-2);
   font-size: var(--hx-card-label-size);
   white-space: nowrap;
   pointer-events: none;
@@ -1010,7 +1010,7 @@ a.hx-w-list__row:hover {
 .hx-w-chart__x {
   position: relative;
   height: 14px;
-  color: var(--hx-fg-3);
+  color: var(--hx-fg-2);
   font-size: var(--hx-card-label-size);
   font-variant-numeric: tabular-nums;
 }

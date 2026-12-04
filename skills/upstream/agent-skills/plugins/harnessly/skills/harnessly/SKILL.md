@@ -1,6 +1,6 @@
 ---
 name: harnessly
-description: Work inside a harnessly workspace — show a document, board, file, dev server or merge request to the person in the right pane of the conversation, draw a mockup or a working prototype as a Sinopia Studio board («сделай макет», «прототип», «чтобы кнопки работали»), make a widget under the chat's right column («сделай виджет, который показывает…»), make a routine — a task the hub runs again and again on a schedule and reports («каждый понедельник присылай аналитику», «каждое утро дайджест в файл», «следи за выкатом»), change how harnessly looks — a theme, colours, a background of the chats, an animated one («сделай тему как ночной Токио», «поставь на эту папку матрицу»), list the workspace's tabs, and start, brief and read another agent in a new tab (Claude Code or Codex) with the `harnessly` command. Use when you run in a harnessly tab (the `harnessly` command exists and `TMUX` is set) and the person should see something you made, asks to "open", "show me" or "put it on the side", or when a task is worth handing to a parallel agent ("ask another agent to review", "run this in a separate tab", "check what the other tab did").
+description: Work inside a harnessly workspace — show a document, board, file, dev server or merge request to the person in the right pane of the conversation, draw a mockup or a working prototype as a Sinopia Design board («сделай макет», «прототип», «чтобы кнопки работали»), make a widget under the chat's right column («сделай виджет, который показывает…»), make a routine — a task the hub runs again and again on a schedule and reports («каждый понедельник присылай аналитику», «каждое утро дайджест в файл», «следи за выкатом»), change how harnessly looks — a theme, colours, a background of the chats, an animated one («сделай тему как ночной Токио», «поставь на эту папку матрицу»), list the workspace's tabs, and start, brief and read another agent in a new tab (Claude Code or Codex) with the `harnessly` command. Use when you run in a harnessly tab (the `harnessly` command exists and `TMUX` is set) and the person should see something you made, asks to "open", "show me" or "put it on the side", or when a task is worth handing to a parallel agent ("ask another agent to review", "run this in a separate tab", "check what the other tab did").
 ---
 
 # harnessly
@@ -60,6 +60,7 @@ it — the MCP tool `widget_create` or the command, one core behind both:
 harnessly widget create limits-forecast --title "Прогноз лимитов" --sources limits \
   --smart "Хватит ли лимита до конца дня? Одной строкой." --every 30
 harnessly widget create load --title "Нагрузка" --sources machine --refresh 60      # only draws the data
+harnessly widget create deploy --title "Выкат" --tree @card.json   # a card of the design's primitives (best; skill widgets)
 harnessly widget create pomodoro --title "Помидор" --html @w.html --css @w.css --js @w.js   # your own page
 harnessly widget update limits-forecast --every 15      # only what is given changes
 harnessly widget list --side
@@ -213,7 +214,7 @@ documents of the conversation.
 ## Mockups and prototypes
 
 A mockup, a prototype or a screen the person asks for («сделай макет», «прототип», «чтобы кнопки работали», steps,
-states) is a board of Sinopia Studio, from any chat and folder. Boards run their logic, so buttons, steps and states
+states) is a board of Sinopia Design, from any chat and folder. Boards run their logic, so buttons, steps and states
 work, and the pane shows them:
 
 ```bash
@@ -237,7 +238,7 @@ the only place a kit is chosen.
 
 Do not write a separate HTML file, build a separate app or start `python3 -m http.server` or another localhost server to
 show a mockup. Code is for when the person asks for an app or the product's code; even then offer the board as the
-prototype first and ask. If you still work outside Sinopia Studio, the first line of the answer says why and asks
+prototype first and ask. If you still work outside Sinopia Design, the first line of the answer says why and asks
 «Сделать то же доской Sinopia?». An ```html block in the chat runs no scripts: keep it for a short static sketch.
 
 ## Checks on a shared machine

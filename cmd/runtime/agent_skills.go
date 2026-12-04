@@ -137,6 +137,7 @@ func workspacePromptText(agentName string, integ integrations.Config) string {
 		"A `claude` or `codex` command typed into a shell tab starts it without the workspace's hooks.\n\n")
 	b.WriteString(trackerPromptText())
 	b.WriteString(designPromptText)
+	b.WriteString(widgetsPromptText)
 	if !strings.EqualFold(strings.TrimSpace(os.Getenv("RUNTIME_BROWSER")), "off") {
 		b.WriteString("## Browser\n\n")
 		b.WriteString("The chat has one browser, a Chrome of your own: use `chrome_*` tools or `harnessly browser`. The person " +
@@ -246,6 +247,13 @@ func trackerPromptText() string {
 		"`harnessly open " + key + "` (or `harnessly open <link>`): the pane opens it in its own tab, with status, subtasks and comments. " +
 		"It needs no tracker connection or token of yours; do not give up because a search of the tracker finds nothing.\n\n"
 }
+
+// widgetsPromptText is when a turn ends with a card of the design's primitives; the widgets skill says how.
+const widgetsPromptText = "## Cards in the chat\n\n" +
+	"A turn whose end the person acts on — confirm, choose, answer later, look at a result, send a draft, follow work in the background — " +
+	"may end with a card in the chat: a tree of the design's primitives shown with `harnessly widget tree` (MCP `widget_tree`), checked first " +
+	"with `harnessly widget check --render`. A choice the person may answer after the turn, by a deadline or «карточкой», is such a card with " +
+	"what happens on silence, not `notice_ask` (that one is for an answer you wait for inside the turn). Read the `widgets` skill first.\n\n"
 
 // designPromptText is how to hand over and show Sinopia Studio projects: the design library is not in the agent's
 // folder, so the library's own guide is not loaded.

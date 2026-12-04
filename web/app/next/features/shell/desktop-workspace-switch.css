@@ -32,11 +32,18 @@
 .hx-desktop-workspaces__add {
   position: absolute;
   inset: auto -3px -3px auto;
+  display: grid;
+  place-items: center;
   width: 14px;
   height: 14px;
-  padding: 1px;
+  border: 1px solid var(--hx-border-strong);
   border-radius: 50%;
   background: var(--hx-bg-window);
+  color: var(--hx-fg-1);
+}
+.hx-desktop-workspaces__add .hx-icon {
+  width: 10px;
+  height: 10px;
 }
 .hx-desktop-workspaces__error {
   position: fixed;

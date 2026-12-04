@@ -246,7 +246,15 @@ func Generated(root string) (map[string][]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string][]byte{IconsOutPath: iconsFromCSS(icons), GoOutPath: goSrc, TSOutPath: GenerateTS(), KitTSOutPath: GenerateKitTS(), GalleryJSONOutPath: gallery}, nil
+	var sheets [][]byte
+	for _, p := range tokenCSSPaths {
+		b, err := os.ReadFile(filepath.Join(root, p))
+		if err != nil {
+			return nil, err
+		}
+		sheets = append(sheets, b)
+	}
+	return map[string][]byte{TokensOutPath: tokensFromCSS(sheets...), IconsOutPath: iconsFromCSS(icons), GoOutPath: goSrc, TSOutPath: GenerateTS(), KitTSOutPath: GenerateKitTS(), GalleryJSONOutPath: gallery}, nil
 }
 
 // The icons a widget may name are the glyphs of the design (styles/icons.css): an unknown name draws nothing.
@@ -264,6 +272,28 @@ func iconsFromCSS(css []byte) []byte {
 		if n := string(m[1]); !seen[n] {
 			seen[n] = true
 			names = append(names, n)
+		}
+	}
+	sort.Strings(names)
+	return []byte(strings.Join(names, "\n") + "\n")
+}
+
+// The tokens a widget's own page may name: the host's --t-* (hl-tokens.css) and hl-ui.css's own --hl-*.
+var tokenCSSPaths = []string{"web/app/styles/hl-tokens.css", "internal/apps/sdk/hl-ui.css"}
+
+const TokensOutPath = "internal/widgetcatalog/tokens.gen.txt"
+
+var tokenDefRE = regexp.MustCompile(`(--(?:t|hl)-[A-Za-z0-9-]+)\s*:`)
+
+func tokensFromCSS(sheets ...[]byte) []byte {
+	seen := map[string]bool{}
+	var names []string
+	for _, css := range sheets {
+		for _, m := range tokenDefRE.FindAllSubmatch(css, -1) {
+			if n := string(m[1]); !seen[n] {
+				seen[n] = true
+				names = append(names, n)
+			}
 		}
 	}
 	sort.Strings(names)

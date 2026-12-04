@@ -71,12 +71,16 @@ async function returnToDesktop(page: Page, activate: boolean, nativeClick: boole
   }
 }
 
-function clickDesktopWindow(activateWindow: string, pidFile?: string, menuScreenshot?: string) {
+function clickDesktopWindow(
+  activateWindow: string,
+  pidFile?: string,
+  menu?: { screenshot: string; point: [number, number] },
+) {
   if (!pidFile) throw new Error('The installed app did not create its process ID file');
   const appPid = readFileSync(pidFile, 'utf8').trim();
   expect(appPid).toMatch(/^\d+$/);
-  const args = menuScreenshot ? [appPid, '--workspace-menu', menuScreenshot] : [appPid];
-  execFileSync(activateWindow, args, { stdio: 'inherit', timeout: menuScreenshot ? 28_000 : 50_000 });
+  const args = menu ? [appPid, '--workspace-menu', menu.screenshot, ...menu.point.map(String)] : [appPid];
+  execFileSync(activateWindow, args, { stdio: 'inherit', timeout: menu ? 45_000 : 50_000 });
 }
 
 function expectNoComputerGrant(installedApp: string, workspaceId: string) {
@@ -716,7 +720,8 @@ test('installed app signs in, opens a chat and switches between isolated hubs', 
         clickDesktopWindow(workspaceClick, desktopPIDFile);
         await workspaceMarker('second-menu');
         const screenshot = join(logs, 'workspace-switcher-menu.png');
-        clickDesktopWindow(workspaceClick, desktopPIDFile, screenshot);
+        const point = JSON.parse(readFileSync(`${proof}.second-menu`, 'utf8')) as [number, number];
+        clickDesktopWindow(workspaceClick, desktopPIDFile, { screenshot, point });
         await testInfo.attach('workspace switcher menu', { path: screenshot, contentType: 'image/png' });
       }
       await workspaceMarker('second-ready');

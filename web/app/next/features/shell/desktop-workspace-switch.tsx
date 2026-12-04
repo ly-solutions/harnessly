@@ -47,7 +47,9 @@ const DesktopWorkspaceSwitch = () => {
         ) : (
           <img src={workspace.icon} alt="" draggable={false} onError={() => setIconFailed(true)} />
         )}
-        <Icon name="plus" size="sm" className="hx-desktop-workspaces__add" />
+        <span className="hx-desktop-workspaces__add" aria-hidden="true">
+          <Icon name="plus" />
+        </span>
       </button>
       {menuFailed && (
         <span className="hx-desktop-workspaces__error" role="alert">
