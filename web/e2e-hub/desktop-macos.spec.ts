@@ -41,6 +41,16 @@ function expectNoComputerGrant(installedApp: string, workspaceId: string) {
   expect(replies.get(3)?.error?.data?.code).toBe('needs_permission');
 }
 
+function stopDetachedDesktop(pidFile: string) {
+  const pid = Number(readFileSync(pidFile, 'utf8'));
+  if (!Number.isSafeInteger(pid) || pid <= 1) return;
+  try {
+    process.kill(pid);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+  }
+}
+
 test('installed app signs in, opens a chat and shows the isolated browser', async ({ browser }, testInfo) => {
   test.setTimeout(800_000);
   let stack: Stack | undefined;
@@ -63,6 +73,15 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
       ? join(resolve(app!), 'Contents', 'Resources', 'SmokeMicrophone.wav')
       : undefined;
   let voiceAddress = '';
+
+  if (!isPerformance && !clipboardOnly) {
+    try {
+      const response = await fetch(externalPage, { method: 'HEAD', signal: AbortSignal.timeout(8_000) });
+      console.log(`Runner HTTP ${response.status} for ${new URL(response.url).origin}`);
+    } catch (error) {
+      console.log(`Runner could not reach ${new URL(externalPage).origin}: ${String(error)}`);
+    }
+  }
 
   try {
     const tls =
@@ -179,7 +198,13 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
       .toBe(true);
     const authorize = readFileSync(authorization, 'utf8');
     expect(new URL(authorize).origin).toBe(stack.hub);
-    await page.goto(authorize);
+    try {
+      await page.goto(authorize);
+    } catch (error) {
+      // Retry an idempotent navigation when Chromium's initial loopback socket disconnects.
+      if (!(error instanceof Error) || !error.message.includes('net::ERR_SOCKET_NOT_CONNECTED')) throw error;
+      await page.goto(authorize);
+    }
     await expect(page).toHaveURL(/\/signin/);
     await page.locator('input[type=email]').fill(ownerEmail);
     await page.getByRole('button', { name: 'Получить код' }).click();
@@ -357,19 +382,15 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
       contentType: 'application/json',
     });
   } finally {
-    if (desktop?.exitCode === null && desktopPIDFile && existsSync(desktopPIDFile)) {
-      const pid = Number(readFileSync(desktopPIDFile, 'utf8'));
-      if (Number.isSafeInteger(pid) && pid > 1) {
-        try {
-          process.kill(pid);
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
-        }
+    try {
+      if (desktop?.exitCode === null && desktopPIDFile && existsSync(desktopPIDFile)) {
+        stopDetachedDesktop(desktopPIDFile);
       }
+    } finally {
+      desktop?.kill();
+      voice?.kill();
+      site.close();
+      await stack?.stop();
     }
-    desktop?.kill();
-    voice?.kill();
-    site.close();
-    await stack?.stop();
   }
 });

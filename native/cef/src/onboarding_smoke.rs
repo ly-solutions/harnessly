@@ -385,8 +385,12 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
                 "location.origin === {expected} && document.readyState === 'complete' && Boolean(document.title && document.body?.innerText.trim()) && typeof window.harnessly === 'undefined' && typeof window.ipc === 'undefined'"
             ),
         ).map_err(|error| {
-            let position = evaluate(&cdp, "({origin:location.origin,title:document.title,state:document.readyState})");
-            format!("{error}, native pane: {position:?}")
+            let document = evaluate(&cdp, "({href:location.href,title:document.title,state:document.readyState})");
+            let frame = cdp.command(None, "Page.getFrameTree", json!({})).map(|tree| {
+                let root = &tree["frameTree"]["frame"];
+                json!({ "url": root["url"], "unreachableUrl": root["unreachableUrl"] })
+            });
+            format!("{error}, native pane document: {document:?}, main frame: {frame:?}")
         })?;
         println!("Desktop journey: the CLI opened {origin} in the native pane");
         Some(origin)

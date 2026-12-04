@@ -23,7 +23,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [main, "ci/**"]
+    branches: [main, "ci/**", "!ci/hrn-1934-pane-start"]
     paths:
       [
         "native/cef/**",
