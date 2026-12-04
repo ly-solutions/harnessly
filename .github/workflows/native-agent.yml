@@ -61,6 +61,9 @@ jobs:
         run: |
           swiftc native/agent/ComputerGrounder.swift native/agent/tests/ComputerGrounderTests.swift -o "$RUNNER_TEMP/computer-grounder-tests"
           "$RUNNER_TEMP/computer-grounder-tests"
+      - name: Report Accessibility availability for the desktop benchmark
+        run: |
+          swift -e 'import ApplicationServices; print("AXIsProcessTrusted=" + String(AXIsProcessTrusted()))'
       - name: Test cursor exclusion and Retina capture when Screen Recording is available
         run: |
           swiftc native/agent/Computer{Capture,Cursor,Scheduler}.swift native/agent/tests/ComputerCaptureTests.swift -o "$RUNNER_TEMP/computer-capture-tests"
