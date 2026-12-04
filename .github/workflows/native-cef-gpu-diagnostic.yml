@@ -1,0 +1,42 @@
+name: native-cef-gpu-diagnostic
+
+on:
+  push:
+    branches: [ci/hrn-1933-gpu]
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  gpu:
+    runs-on: macos-15
+    timeout-minutes: 18
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Download the shipped Nightly
+        run: |
+          test "$(uname -m)" = arm64
+          gh run download 47281181894 --repo "$GITHUB_REPOSITORY" -n harnessly-cef-nightly-macos-arm64 -D "$RUNNER_TEMP/nightly"
+          ditto -x -k "$RUNNER_TEMP/nightly/Harnessly-nightly-0.3.14-arm64.zip" "$RUNNER_TEMP/nightly"
+      - name: Measure signed CEF, GPU signing control and Google Chrome
+        run: |
+          mkdir "$RUNNER_TEMP/gpu-evidence"
+          system_profiler SPDisplaysDataType > "$RUNNER_TEMP/gpu-evidence/display.txt"
+          python3 tools/desktop-bench/gpu-diagnostic.py "$RUNNER_TEMP/nightly/Harnessly.app" "$RUNNER_TEMP/gpu-evidence/probe"
+      - name: Collect new CEF crash reasons
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/gpu-evidence"
+          find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 1 -type f -mmin -20 \
+            \( -iname 'Harnessly*' -o -iname '*cef Helper*' \) \
+            -exec sh -c 'echo "$(basename "$1")"; grep -iE "exception|termination|faultingThread" "$1" | head -8' sh {} \; \
+            > "$RUNNER_TEMP/gpu-evidence/crashes.txt" 2>/dev/null || true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: installed-cef-gpu
+          path: ${{ runner.temp }}/gpu-evidence
