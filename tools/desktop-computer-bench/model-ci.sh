@@ -25,7 +25,7 @@ python3 -m venv "$dir/venv"
 "$dir/venv/bin/pip" -q install 'uv==0.13.12'
 "$dir/venv/bin/uv" -q pip install --python "$dir/venv/bin/python" 'mlx-vlm==0.8.0' 'mlx==0.32.4' 'mlx-audio==0.6.2'
 export HARNESSLY_GROUNDING_LOCAL_URL=http://127.0.0.1:8765/v1
-"$dir/venv/bin/mlx_vlm.server" --host 127.0.0.1 --port 8765 --max-pixels 2000000 > "$dir/server.log" 2>&1 &
+APC_ENABLED=1 "$dir/venv/bin/mlx_vlm.server" --host 127.0.0.1 --port 8765 --max-pixels 2000000 > "$dir/server.log" 2>&1 &
 pid=$!
 ready=0
 for _ in $(seq 1 90); do

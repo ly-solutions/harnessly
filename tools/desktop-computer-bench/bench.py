@@ -316,6 +316,13 @@ class Bench:
                     "Expected the fixture with no actionable AX controls")
             point = self.b.json("computer_ground", snapshot=state["snapshot"],
                                 element_description="the blue button labelled Pointer sample")
+            if point.get("escalation") == "vision_zoom":
+                # A cold vision pass can finish warming the model after the request deadline.
+                # This second read has a new snapshot and never repeats an input action.
+                time.sleep(2)
+                state = snapshot(self.b, app, mode="som")
+                point = self.b.json("computer_ground", snapshot=state["snapshot"],
+                                    element_description="the blue button labelled Pointer sample")
             require(point.get("source") == "local_grounder",
                     "The live model returned no local grounding candidate")
             require(181 <= point["x"] <= 325 and 125 <= point["y"] <= 172,
