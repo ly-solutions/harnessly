@@ -170,7 +170,7 @@ jobs:
           echo "HARNESSLY_TEST_MAC_APP=$app" >> "$GITHUB_ENV"
       - name: Run CEF smoke in the signed app
         id: cef-smoke
-        continue-on-error: ${{ inputs.installed_clipboard == true }}
+        continue-on-error: true
         env:
           HARNESSLY_CEF_SKIP_VOICE_SMOKE: ${{ inputs.test_voice && '0' || '1' }}
         run: python3 tests/run-smoke.py "$HARNESSLY_TEST_MAC_APP"
@@ -218,8 +218,8 @@ jobs:
           /usr/bin/log show --last 5m --info --style compact \
             --predicate 'eventMessage CONTAINS[c] "ru.harnessly.desktop.agent" OR process == "Harnessly Agent"' \
             | tail -160 > "$diagnostics/desktop-agent-launchd.log"
-      - name: Require both the CEF smoke and installed journey
-        if: inputs.installed_clipboard && steps.cef-smoke.outcome != 'success'
+      - name: Enforce the CEF smoke result before packaging
+        if: ${{ !cancelled() && steps.cef-smoke.outcome == 'failure' }}
         run: exit 1
       - name: Build the release app
         if: github.event_name != 'pull_request' && !inputs.clipboard_only

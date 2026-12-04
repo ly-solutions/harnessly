@@ -502,7 +502,11 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
       result.computerUseWithoutGrant = 'needs_permission';
       result.filePermissionAskOnUse = true;
     }
-    expect(result).toMatchObject({
+    await testInfo.attach('desktop journey result', {
+      body: JSON.stringify(result),
+      contentType: 'application/json',
+    });
+    expect(result, result.externalBrowserError ?? 'installed desktop journey').toMatchObject({
       onboarding: true,
       chat: true,
       browser: true,
@@ -512,10 +516,6 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
       externalPage: new URL(externalPage).origin,
     });
     expect(['accepted', 'suppressed']).toContain(result.notificationRequest);
-    await testInfo.attach('desktop journey result', {
-      body: JSON.stringify(result),
-      contentType: 'application/json',
-    });
   } finally {
     try {
       if (desktop?.exitCode === null && desktopPIDFile && existsSync(desktopPIDFile)) {

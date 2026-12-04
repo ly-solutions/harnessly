@@ -385,6 +385,29 @@ fn check_notch_file(chat: &Cdp, workspace: uuid::Uuid, machine: &str, device: &s
     Ok(())
 }
 
+fn check_external_browser(app: &AppHandle, external: &str) -> Result<String> {
+    let cdp = Cdp::new(view(app, "pane")?)?;
+    let origin = url::Url::parse(external)?.origin().ascii_serialization();
+    let expected = serde_json::to_string(&origin)?;
+    when(
+        &cdp,
+        "external HTTPS page opened by the conversation's CLI",
+        60,
+        &format!(
+            "location.origin === {expected} && document.readyState === 'complete' && Boolean(document.title && document.body?.innerText.trim()) && typeof window.harnessly === 'undefined' && typeof window.ipc === 'undefined'"
+        ),
+    )
+    .map_err(|error| {
+        let position = evaluate(
+            &cdp,
+            "({protocol:location.protocol,origin:location.origin,title:document.title,state:document.readyState})",
+        );
+        format!("{error}, native pane: {position:?}")
+    })?;
+    println!("Desktop journey: the CLI opened {origin} in the native pane");
+    Ok(origin)
+}
+
 fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
     let hub = env::var("HARNESSLY_CEF_JOURNEY_HUB")?;
     let picker_view = app
@@ -517,31 +540,25 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
 
     let id = id.as_str().ok_or("Missing chat identifier")?;
 
-    let external = env::var("HARNESSLY_CEF_TEST_EXTERNAL_PAGE").ok();
-    let external_origin = if let Some(external) = external {
-        let cdp = Cdp::new(view(app, "pane")?)?;
-        let origin = url::Url::parse(&external)?.origin().ascii_serialization();
-        let expected = serde_json::to_string(&origin)?;
-        when(
-            &cdp,
-            "external HTTPS page opened by the conversation's CLI",
-            60,
-            &format!(
-                "location.origin === {expected} && document.readyState === 'complete' && Boolean(document.title && document.body?.innerText.trim()) && typeof window.harnessly === 'undefined' && typeof window.ipc === 'undefined'"
-            ),
-        ).map_err(|error| {
-            let position = evaluate(&cdp, "({origin:location.origin,title:document.title,state:document.readyState})");
-            format!("{error}, native pane: {position:?}")
-        })?;
-        println!("Desktop journey: the CLI opened {origin} in the native pane");
-        Some(origin)
-    } else {
+    let (external_origin, external_error) = match env::var("HARNESSLY_CEF_TEST_EXTERNAL_PAGE") {
+        Ok(page) => match check_external_browser(app, &page) {
+            Ok(origin) => (Some(origin), None),
+            Err(error) => {
+                let error = error.to_string();
+                eprintln!("Desktop journey external browser failed: {error}");
+                (None, Some(error))
+            }
+        },
+        Err(_) => (None, None),
+    };
+    if external_origin.is_none()
+        && evaluate(&chat, "Boolean(document.querySelector('.hx-native-browser'))")? != json!(true)
+    {
         if evaluate(&chat, "Boolean(document.querySelector('.hx-pane .hx-tl'))")? != json!(true) {
             click(&chat, "button.hx-header__tools[aria-pressed=false]")?;
         }
         click(&chat, ".hx-tl button[id$='-agent-browser']")?;
-        None
-    };
+    }
     when(
         &chat,
         "native browser selector",
@@ -659,6 +676,7 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
         "browser": true,
         "browserSurvivesAttachment": true,
         "externalPage": external_origin,
+        "externalBrowserError": external_error,
         "notificationRequest": delivery,
     }))
 }
