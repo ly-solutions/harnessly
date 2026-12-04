@@ -14,9 +14,23 @@ func smokeClipboard(_ text: UnsafePointer<CChar>, _ write: Bool) -> Bool {
 @_cdecl("hl_cef_smoke_menu_key")
 func smokeMenuKey(_ handle: UnsafeRawPointer, _ character: UInt8, _ keyCode: UInt16, _ shift: Bool) -> Bool {
     let window = Unmanaged<NSWindow>.fromOpaque(handle).takeUnretainedValue()
+    if shift {
+        // Let AppKit derive the shifted character from the virtual key and the active keyboard layout.
+        guard let keyDown = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: true) else { return false }
+        keyDown.flags = [.maskCommand, .maskShift]
+        guard let event = NSEvent(cgEvent: keyDown) else { return false }
+        let handled = NSApp.mainMenu?.performKeyEquivalent(with: event) == true
+        if !handled {
+            let key = event.charactersIgnoringModifiers ?? ""
+            let file = NSApp.mainMenu?.items.first { $0.title == "Файл" }?.submenu
+            let add = file?.items.first { $0.title == "Добавить пространство…" }
+            let line = "AppKit shifted shortcut active=\(NSApp.isActive) keyWindow=\(window.isKeyWindow) key=\(key) flags=\(event.modifierFlags.rawValue) menuKey=\(add?.keyEquivalent ?? "") menuFlags=\(add?.keyEquivalentModifierMask.rawValue ?? 0) enabled=\(add?.isEnabled ?? false)\n"
+            FileHandle.standardError.write(Data(line.utf8))
+        }
+        return handled
+    }
     let key = String(UnicodeScalar(character))
-    let modifiers: NSEvent.ModifierFlags = shift ? [.command, .shift] : .command
-    guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers,
+    guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
         timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
         context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false,
         keyCode: keyCode) else { return false }

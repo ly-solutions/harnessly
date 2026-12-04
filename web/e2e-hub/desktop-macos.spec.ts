@@ -63,15 +63,20 @@ async function returnToDesktop(page: Page, activate: boolean, nativeClick: boole
   await expect(returnLink).toHaveAttribute('href', 'harnessly://return-to-sign-in');
   const activateWindow = nativeClick ? process.env.HARNESSLY_TEST_MAC_NATIVE_CLICK : undefined;
   if (activateWindow) {
-    if (!pidFile) throw new Error('The installed app did not create its process ID file');
-    const appPid = readFileSync(pidFile, 'utf8').trim();
-    expect(appPid).toMatch(/^\d+$/);
-    execFileSync(activateWindow, [appPid], { stdio: 'inherit', timeout: 25_000 });
+    clickDesktopWindow(activateWindow, pidFile);
   } else if (activate) {
     // A headless browser cannot present the OS's confirmation for an external protocol.
     const address = await returnLink.getAttribute('href');
     execFileSync('/usr/bin/open', ['-a', resolve(app!), address!], { timeout: 10_000 });
   }
+}
+
+function clickDesktopWindow(activateWindow: string, pidFile?: string, menuScreenshot?: string) {
+  if (!pidFile) throw new Error('The installed app did not create its process ID file');
+  const appPid = readFileSync(pidFile, 'utf8').trim();
+  expect(appPid).toMatch(/^\d+$/);
+  const args = menuScreenshot ? [appPid, '--workspace-menu', menuScreenshot] : [appPid];
+  execFileSync(activateWindow, args, { stdio: 'inherit', timeout: 28_000 });
 }
 
 function expectNoComputerGrant(installedApp: string, workspaceId: string) {
@@ -430,6 +435,7 @@ test('installed app signs in, opens a chat and switches between isolated hubs', 
     const binary = join(resolve(app!), 'Contents', 'MacOS', 'harnessly-cef');
     const profile = join(stack.root, 'mac-profile');
     const launched = performance.now();
+    const workspaceClick = secondHub ? process.env.HARNESSLY_TEST_MAC_NATIVE_CLICK : undefined;
     const environment = {
       HARNESSLY_CEF_HOME: profile,
       HARNESSLY_CEF_ONBOARDING_SMOKE: proof,
@@ -443,6 +449,7 @@ test('installed app signs in, opens a chat and switches between isolated hubs', 
           }
         : {}),
       ...(secondHub && { HARNESSLY_CEF_JOURNEY_SECOND_HUB: secondHub.hub }),
+      ...(workspaceClick && { HARNESSLY_CEF_JOURNEY_WORKSPACE_CLICK: '1' }),
       HARNESSLY_CEF_JOURNEY_BROWSER: `http://127.0.0.1:${address.port}/`,
       ...(exerciseLegacy ? { HARNESSLY_CEF_TEST_LEGACY_AGENT: '1' } : {}),
     };
@@ -694,15 +701,25 @@ test('installed app signs in, opens a chat and switches between isolated hubs', 
       return;
     }
     if (secondHub) {
-      await expect
-        .poll(
-          () => {
-            waiting();
-            return existsSync(`${proof}.second-ready`);
-          },
-          { timeout: 360_000 },
-        )
-        .toBe(true);
+      const workspaceMarker = (suffix: string) =>
+        expect
+          .poll(
+            () => {
+              waiting();
+              return existsSync(`${proof}.${suffix}`);
+            },
+            { timeout: 360_000 },
+          )
+          .toBe(true);
+      if (workspaceClick) {
+        await workspaceMarker('second-focus');
+        clickDesktopWindow(workspaceClick, desktopPIDFile);
+        await workspaceMarker('second-menu');
+        const screenshot = join(logs, 'workspace-switcher-menu.png');
+        clickDesktopWindow(workspaceClick, desktopPIDFile, screenshot);
+        await testInfo.attach('workspace switcher menu', { path: screenshot, contentType: 'image/png' });
+      }
+      await workspaceMarker('second-ready');
       const link = `harnessly://add?${new URLSearchParams({ hub: secondHub.hub })}`;
       execFileSync('/usr/bin/open', ['-a', resolve(app!), link], { timeout: 12_000 });
       const otherPage = await approveDesktop(
@@ -711,7 +728,7 @@ test('installed app signs in, opens a chat and switches between isolated hubs', 
         secondHub,
         secondEmail,
       );
-      await returnToDesktop(otherPage, true, clipboard, desktopPIDFile);
+      await returnToDesktop(otherPage, true, Boolean(workspaceClick), desktopPIDFile);
     }
 
     await expect

@@ -215,7 +215,6 @@ jobs:
       - name: Trust the loopback test hub
         run: tests/macos-test-ca.sh install "$RUNNER_TEMP/desktop-tls"
       - name: Build the native window click for the installed journey
-        if: inputs.installed_clipboard
         run: |
           xcrun swiftc -O tests/activate-window.swift -o "$RUNNER_TEMP/activate-window"
           echo "HARNESSLY_TEST_MAC_NATIVE_CLICK=$RUNNER_TEMP/activate-window" >> "$GITHUB_ENV"

@@ -477,15 +477,44 @@ fn check_workspace_switch(
         25,
         "Boolean(document.querySelector('.hx-desktop-workspaces')?.getClientRects().length)",
     )?;
-    editor_smoke::key(first, b'N', 45, true)?;
-    when(
-        picker,
-        "empty add-workspace form from Command-Shift-N",
-        20,
-        "document.querySelector('[data-step=add] input')?.value === ''",
-    )?;
-    let mut marker = env::var_os("HARNESSLY_CEF_ONBOARDING_SMOKE")
+    let proof = env::var_os("HARNESSLY_CEF_ONBOARDING_SMOKE")
         .ok_or("Missing desktop journey proof path")?;
+    let workspace_menu = env::var_os("HARNESSLY_CEF_JOURNEY_WORKSPACE_CLICK").is_some();
+    if workspace_menu {
+        let mut focus = proof.clone();
+        focus.push(".second-focus");
+        fs::write(focus, b"ready")?;
+        editor_smoke::wait_for_active_window(first, "first workspace before switching")?;
+        let button = when(
+            &first_cdp,
+            "clickable workspace switcher in the first workspace",
+            15,
+            r"(() => {
+                const button = document.querySelector('.hx-desktop-workspaces');
+                const rect = button?.getBoundingClientRect();
+                if (!rect) return false;
+                const x = Math.round(rect.left + rect.width / 2);
+                const y = Math.round(rect.top + rect.height / 2);
+                return button.contains(document.elementFromPoint(x, y)) ? [x, y] : false;
+            })()",
+        )?;
+        let mut menu = proof.clone();
+        menu.push(".second-menu");
+        fs::write(menu, b"ready")?;
+        dispatch_click(&first_cdp, &button)?;
+    } else {
+        editor_smoke::key(first, b'N', 45, true)?;
+    }
+    let picker_window = app.get_webview("workspace-picker").ok_or("Workspace picker was closed")?.window();
+    let wait_for_add_form = |label| {
+        wait(label, 20, || {
+            Ok((picker_window.is_visible()?
+                && evaluate(picker, "document.querySelector('[data-step=add] input')?.value === ''")? == json!(true))
+                .then_some(()))
+        })
+    };
+    wait_for_add_form("the workspace add form opened with an empty address")?;
+    let mut marker = proof;
     marker.push(".second-ready");
     fs::write(marker, b"ready")?;
     let hub = serde_json::to_string(second_hub)?;
@@ -554,6 +583,16 @@ fn check_workspace_switch(
     wait("return to the first hub for its device checks", 12, || {
         Ok((app.state::<DesktopState>().lock().unwrap().active == Some(first_id)).then_some(()))
     })?;
+    if workspace_menu {
+        println!("Desktop journey: the visible workspace menu added a second hub with its own profile");
+        editor_smoke::wait_for_active_window(first, "first workspace after switching")?;
+        editor_smoke::key(first, b'N', 45, true)?;
+        wait_for_add_form("Command-Shift-N opened the add-workspace form")?;
+        editor_smoke::key(first, b'1', 18, false)?;
+        wait("Command-1 returned from Add to the first workspace", 12, || {
+            Ok((!picker_window.is_visible()?).then_some(()))
+        })?;
+    }
     println!(
         "Desktop journey: second hub added through the OS deep link and switched with Command-1/2"
     );

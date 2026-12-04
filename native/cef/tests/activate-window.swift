@@ -65,6 +65,52 @@ func click(_ point: CGPoint) {
     up.post(tap: .cghidEventTap)
 }
 
+func captureDisplay(to url: URL) throws {
+    let screenshot = Process()
+    screenshot.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+    screenshot.arguments = ["-x", "-D", "1", url.path]
+    try screenshot.run()
+    screenshot.waitUntilExit()
+    guard screenshot.terminationStatus == 0 else { fail("Could not capture the test display") }
+}
+
+func clickAddWorkspace(pid: Int, capture: URL) throws {
+    let deadline = Date().addingTimeInterval(10)
+    repeat {
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid_t(pid) else {
+            fail("Harnessly is not in front while opening its workspace menu")
+        }
+        let menus = onscreenWindows().compactMap { row -> CGRect? in
+            guard row[kCGWindowOwnerPID as String] as? Int == pid,
+                  (row[kCGWindowLayer as String] as? Int ?? 0) > 0 else { return nil }
+            return bounds(of: row)
+        }
+        if !menus.isEmpty {
+            try captureDisplay(to: capture)
+            let request = VNRecognizeTextRequest()
+            request.recognitionLanguages = ["ru-RU", "en-US"]
+            try VNImageRequestHandler(url: capture, options: [:]).perform([request])
+            let screen = CGDisplayBounds(CGMainDisplayID())
+            for line in request.results ?? [] {
+                guard let text = line.topCandidates(1).first?.string.lowercased(),
+                      text.contains("добавить пространство") else { continue }
+                let box = line.boundingBox
+                let point = CGPoint(x: screen.minX + screen.width * box.midX,
+                                    y: screen.minY + screen.height * (1 - box.midY))
+                guard menus.contains(where: { $0.contains(point) }) else { continue }
+                click(point)
+                print("Clicked the visible Добавить пространство item in Harnessly's workspace menu")
+                return
+            }
+        }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.10))
+    } while Date() < deadline
+    if !FileManager.default.fileExists(atPath: capture.path) {
+        try captureDisplay(to: capture)
+    }
+    fail("Could not find Добавить пространство in the visible Harnessly workspace menu")
+}
+
 func hideFrontmostTestBrowser(_ browser: NSRunningApplication) {
     guard NSWorkspace.shared.frontmostApplication?.processIdentifier == browser.processIdentifier,
           let down = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(4), keyDown: true),
@@ -82,12 +128,7 @@ func allowLocalTestNetwork() throws {
           owner.bundleIdentifier == systemDialog else { return }
     let capture = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
     defer { try? FileManager.default.removeItem(at: capture) }
-    let screenshot = Process()
-    screenshot.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-    screenshot.arguments = ["-x", "-D", "1", capture.path]
-    try screenshot.run()
-    screenshot.waitUntilExit()
-    guard screenshot.terminationStatus == 0 else { fail("Could not capture the local network dialog") }
+    try captureDisplay(to: capture)
 
     let request = VNRecognizeTextRequest()
     request.recognitionLanguages = ["en-US"]
@@ -126,16 +167,22 @@ func allowLocalTestNetwork() throws {
     fail("The local network dialog did not close after clicking Allow")
 }
 
-guard CommandLine.arguments.count == 2, let pid = Int(CommandLine.arguments[1]), pid > 1,
+let args = CommandLine.arguments
+let workspaceMenu = args.count == 4 && args[2] == "--workspace-menu"
+guard args.count == 2 || workspaceMenu, let pid = Int(args[1]), pid > 1,
       let processIdentifier = pid_t(exactly: pid),
       let application = NSRunningApplication(processIdentifier: processIdentifier),
       application.bundleIdentifier == "ru.harnessly.desktop" else {
     fail("Expected the running signed Harnessly process")
 }
-print("Foreground before returning by mouse: \(foreground()); target PID \(pid)")
 guard CGPreflightPostEventAccess() else {
     fail("The runner has no permission to post a native mouse event")
 }
+if workspaceMenu {
+    try clickAddWorkspace(pid: pid, capture: URL(fileURLWithPath: args[3]))
+    exit(0)
+}
+print("Foreground before returning by mouse: \(foreground()); target PID \(pid)")
 try allowLocalTestNetwork()
 
 var point = findTitleBar(of: pid, for: 1)
