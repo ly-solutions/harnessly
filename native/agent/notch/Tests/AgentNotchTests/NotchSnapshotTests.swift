@@ -56,8 +56,21 @@ final class NotchSnapshotTests: XCTestCase {
         update.update = .init(version: "0.3.15", note: "Чёлка и быстрый вход")
         var oneAgent = NotchSnapshot()
         oneAgent.agents = [shell]
+        let permission = NotchSnapshot(
+            spaces: [.init(id: team, name: "Команда")],
+            desktopRequests: [.init(
+                id: .init(workspace: team, request: "10000000-0000-4000-8000-000000000001"),
+                expiresAt: now.addingTimeInterval(60),
+                kind: .permission(kind: .files, device: "dv_test", target: "~/Documents/Отчёты",
+                                  reason: "Агенту нужно прочитать файл")
+            )]
+        )
         var answering = snapshot
         answering.answers[try XCTUnwrap(review.question?.id)] = .sending
+        var optIn = NotchSnapshot(spaces: [.init(id: team, name: "Команда")])
+        optIn.desktopRequests = [
+            .init(id: .init(workspace: team, request: "aaaaaaaaaaaaaaaaaaaa"), expiresAt: now.addingTimeInterval(60))
+        ]
         let drop = NotchSnapshot(
             spaces: [.init(id: team, name: "Команда"), .init(id: bank, name: "Банк")],
             dropTargets: [
@@ -84,7 +97,9 @@ final class NotchSnapshotTests: XCTestCase {
             ("08-limits", snapshot, .widget(.limits), .agents, .limits, nil),
             ("09-update", update, nil, nil, nil, nil),
             ("10-one-agent", oneAgent, .widget(.agents), .agents, .agents, nil),
+            ("12-enable-mac", optIn, nil, .question, .question, nil),
             ("13-question-sending", answering, .chat(review.id), .question, .question, nil),
+            ("14-device-permission", permission, nil, .question, .question, nil),
             ("15-file-drop", drop, .fileDrop, nil, nil, nil),
         ]
 
@@ -120,7 +135,7 @@ final class NotchSnapshotTests: XCTestCase {
                 }
                 heights[name] = Int(Double(try XCTUnwrap(firstClear, name)) * 2 / scale)
             }
-            if surface != nil || peek != nil || state.update != nil {
+            if surface != nil || peek != nil || state.update != nil || !state.desktopRequests.isEmpty {
                 XCTAssertTrue(hasText(bitmap), "The content of \(name) is visible on the snapshot")
             }
         }
@@ -145,6 +160,7 @@ final class NotchSnapshotTests: XCTestCase {
         let notch = AgentNotch(
             defaults: defaults, stopComputerUse: {}, updateAction: { _, _ in },
             answer: { _, answers, _, reply in sent = answers; reply(true) },
+            desktopDecision: { _, _, reply in reply(false) },
             attach: { _, _, reply in reply(false) }
         )
         defer {

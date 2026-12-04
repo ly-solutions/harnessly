@@ -1,0 +1,24 @@
+/* Catalog tones: a stripe on the card, colours from the hx tokens only. */
+.hx-dot__object[data-tone='ok'] {
+  box-shadow: inset 3px 0 0 var(--hx-success);
+}
+.hx-dot__object[data-tone='warn'] {
+  box-shadow: inset 3px 0 0 var(--hx-warning);
+}
+.hx-dot__object[data-tone='danger'] {
+  box-shadow: inset 3px 0 0 var(--hx-danger);
+}
+.hx-dot__image {
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+.hx-dot__image img {
+  max-width: 100%;
+  border-radius: 12px;
+  display: block;
+}
+.hx-dot__image figcaption {
+  color: var(--hx-fg-2);
+  font-size: var(--hx-text-sm);
+}

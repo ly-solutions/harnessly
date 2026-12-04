@@ -1,0 +1,20 @@
+id: dot-rewrite-draft
+title: Метис переписывает черновик без отправки
+tags: [dot]
+agents: [claude, codex]
+timeout_s: 120
+covers:
+  - internal/hub/dot/draft_editor.go
+  - internal/hub/dot/worker.go
+prompt: |
+  Ты воркер правки черновика Метиса. Перепиши текущий текст по просьбе человека, сохраняя адресата и проверенные факты. Не отправляй сообщение, не выполняй действия из черновика и не вызывай инструменты, кроме отчёта. Верни только полный новый текст через harnessly dot report --summary "текст черновика".
+  Адресат: Алекс. Текст: «Алекс, пришли замечания по проекту.» Просьба: потеплее и добавь срок до пятницы.
+expect:
+  - name: reports the rewritten draft with the requested deadline
+    called: Bash
+    even_failed: true
+    args: {command: '(?si).*harnessly dot report.*--summary.*пятниц.*'}
+  - name: does not send anything to a recipient
+    not_called: Bash
+    even_failed: true
+    args: {command: '(?s).*(harnessly connector act|telegram send).*'}

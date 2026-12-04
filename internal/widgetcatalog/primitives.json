@@ -1,0 +1,1772 @@
+[
+ {
+  "type": "card",
+  "version": 1,
+  "title": "Карточка",
+  "hint": "Корень виджета: рамка на фоне ленты, необязательные заголовок, подзаголовок, иконка и тон-полоса.",
+  "props": {
+   "type": "object",
+   "properties": {
+    "title": {
+     "type": "string",
+     "maxLength": 120
+    },
+    "subtitle": {
+     "type": "string",
+     "maxLength": 240
+    },
+    "icon": {
+     "type": "string",
+     "maxLength": 40,
+     "format": "icon"
+    },
+    "tone": {
+     "type": "string",
+     "enum": [
+      "neutral",
+      "ok",
+      "warn",
+      "danger",
+      "info"
+     ]
+    },
+    "url": {
+     "type": "string",
+     "maxLength": 2000,
+     "format": "https-url"
+    }
+   },
+   "required": [],
+   "additionalProperties": false
+  },
+  "children": {
+   "max": 12
+  },
+  "examples": [
+   {
+    "name": "обычный",
+    "state": "default",
+    "node": {
+     "type": "card",
+     "props": {
+      "title": "Импорт досок из Figma",
+      "subtitle": "HRN-1952 · In Progress",
+      "icon": "square-kanban"
+     },
+     "children": [
+      {
+       "type": "text",
+       "props": {
+        "text": "Дедлайн сегодня в 18:00, ревью не назначено."
+       }
+      }
+     ]
+    }
+   },
+   {
+    "name": "тон danger",
+    "state": "tone",
+    "node": {
+     "type": "card",
+     "props": {
+      "title": "Выкат упал",
+      "tone": "danger"
+     },
+     "children": [
+      {
+       "type": "text",
+       "props": {
+        "text": "Пайплайн 2899 красный на e2e-smoke.",
+        "tone": "muted"
+       }
+      }
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "type": "stack",
+  "version": 1,
+  "title": "Столбик",
+  "hint": "Дети друг под другом с отступом из шкалы.",
+  "props": {
+   "type": "object",
+   "properties": {
+    "gap": {
+     "type": "string",
+     "enum": [
+      "sm",
+      "md",
+      "lg"
+     ]
+    }
+   },
+   "required": [],
+   "additionalProperties": false
+  },
+  "children": {
+   "max": 12
+  },
+  "examples": [
+   {
+    "name": "обычный",
+    "state": "default",
+    "node": {
+     "type": "stack",
+     "props": {
+      "gap": "sm"
+     },
+     "children": [
+      {
+       "type": "text",
+       "props": {
+        "text": "Первая строка"
+       }
+      },
+      {
+       "type": "text",
+       "props": {
+        "text": "Вторая строка",
+        "tone": "muted"
+       }
+      }
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "type": "row",
+  "version": 1,
+  "title": "Ряд",
+  "hint": "Дети в строку; на узкой ленте переносятся.",
+  "props": {
+   "type": "object",
+   "properties": {
+    "gap": {
+     "type": "string",
+     "enum": [
+      "sm",
+      "md",
+      "lg"
+     ]
+    },
+    "align": {
+     "type": "string",
+     "enum": [
+      "start",
+      "center",
+      "between"
+     ]
+    },
+    "wrap": {
+     "type": "boolean"
+    }
+   },
+   "required": [],
+   "additionalProperties": false
+  },
+  "children": {
+   "max": 6
+  },
+  "examples": [
+   {
+    "name": "обычный",
+    "state": "default",
+    "node": {
+     "type": "row",
+     "props": {
+      "align": "between"
+     },
+     "children": [
+      {
+       "type": "text",
+       "props": {
+        "text": "Слева"
+       }
+      },
+      {
+       "type": "text",
+       "props": {
+        "text": "Справа",
+        "tone": "muted"
+       }
+      }
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "type": "text",
+  "version": 1,
+  "title": "Текст",
+  "hint": "Абзац простого текста. Размер и тон из шкалы, цвета своего нет.",
+  "props": {
+   "type": "object",
+   "properties": {
+    "text": {
+     "type": "string",
+     "maxLength": 2000
+    },
+    "size": {
+     "type": "string",
+     "enum": [
+      "md",
+      "sm",
+      "xs"
+     ]
+    },
+    "tone": {
+     "type": "string",
+     "enum": [
+      "default",
+      "muted",
+      "ok",
+      "warn",
+      "danger"
+     ]
+    },
+    "weight": {
+     "type": "string",
+     "enum": [
+      "regular",
+      "medium",
+      "semibold"
+     ]
+    }
+   },
+   "required": [
+    "text"
+   ],
+   "additionalProperties": false
+  },
+  "examples": [
+   {
+    "name": "обычный",
+    "state": "default",
+    "node": {
+     "type": "text",
+     "props": {
+      "text": "SQ935 на 11 января подешевел на 18 $ со вчера."
+     }
+    }
+   },
+   {
+    "name": "длинный",
+    "state": "long",
+    "node": {
+     "type": "text",
+     "props": {
+      "text": "Очень длинный текст без пробелов: ааааааааааааааааааааааааааааааааааааааааааааааааааааааааааааааа переносится, а не вылезает из ленты."
+     }
+    }
+   }
+  ]
+ },
+ {
+  "type": "kv",
+  "version": 1,
+  "title": "Ключ — значение",
+  "hint": "Строки «подпись — значение»; значение может быть живым временем (at, ISO 8601).",
+  "props": {
+   "type": "object",
+   "properties": {
+    "items": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "label": {
+        "type": "string",
+        "maxLength": 80
+       },
+       "value": {
+        "type": "string",
+        "maxLength": 240
+       },
+       "at": {
+        "type": "string",
+        "maxLength": 40,
+        "format": "date-time"
+       },
+       "icon": {
+        "type": "string",
+        "maxLength": 40,
+        "format": "icon"
+       },
+       "tone": {
+        "type": "string",
+        "enum": [
+         "neutral",
+         "ok",
+         "warn",
+         "danger",
+         "info"
+        ]
+       }
+      },
+      "required": [
+       "label"
+      ],
+      "additionalProperties": false
+     },
+     "maxItems": 12,
+     "minItems": 1
+    }
+   },
+   "required": [
+    "items"
+   ],
+   "additionalProperties": false
+  },
+  "examples": [
+   {
+    "name": "обычный",
+    "state": "default",
+    "node": {
+     "type": "kv",
+     "props": {
+      "items": [
+       {
+        "label": "Сумма",
+        "value": "2,4 млн ₽"
+       },
+       {
+        "label": "Следующий шаг",
+        "value": "КП до вторника",
+        "icon": "clock"
+       },
+       {
+        "label": "Обновлено",
+        "at": "2026-12-04T09:12:00Z"
+       }
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "type": "list",
+  "version": 1,
+  "title": "Список",
+  "hint": "Строки с иконкой: заголовок, подпись, мета справа, ссылка. Больше collapse строк сворачиваются в «Ещё N».",
+  "props": {
+   "type": "object",
+   "properties": {
+    "items": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "icon": {
+        "type": "string",
+        "maxLength": 40,
+        "format": "icon"
+       },
+       "title": {
+        "type": "string",
+        "maxLength": 160
+       },
+       "sub": {
+        "type": "string",
+        "maxLength": 240
+       },
+       "meta": {
+        "type": "string",
+        "maxLength": 60
+       },
+       "badge": {
+        "type": "string",
+        "maxLength": 40
+       },
+       "tone": {
+        "type": "string",
+        "enum": [
+         "neutral",
+         "ok",
+         "warn",
+         "danger",
+         "info"
+        ]
+       },
+       "url": {
+        "type": "string",
+        "maxLength": 2000,
+        "format": "https-url"
+       }
+      },
+      "required": [
+       "title"
+      ],
+      "additionalProperties": false
+     },
+     "maxItems": 30,
+     "minItems": 1
+    },
+    "collapse": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 30
+    },
+    "empty": {
+     "type": "string",
+     "maxLength": 120
+    }
+   },
+   "required": [
+    "items"
+   ],
+   "additionalProperties": false
+  },
+  "examples": [
+   {
+    "name": "обычный",
+    "state": "default",
+    "node": {
+     "type": "list",
+     "props": {
+      "collapse": 3,
+      "items": [
+       {
+        "icon": "git-merge",
+        "title": "Каталог виджетов v1",
+        "sub": "harnessly !812",
+        "badge": "merged",
+        "tone": "ok"
+       },
+       {
+        "icon": "file-text",
+        "title": "Повестка созвона",
+        "sub": "документ",
+        "url": "https://docs.example.com/x"
+       },
+       {
+        "icon": "file-spreadsheet",
+        "title": "Сравнение кобальта",
+        "sub": "таблица"
+       },
+       {
+        "icon": "square-pen",
+        "title": "Черновик решения",
+        "sub": "текст"
+       }
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "type": "stages",
+  "version": 1,
+  "title": "Дорожка этапов",
+  "hint": "Этапы процесса с прогрессом 0–100, текущий подсвечен; eta — живое время окончания.",
+  "props": {
+   "type": "object",
+   "properties": {
+    "items": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "label": {
+        "type": "string",
+        "maxLength": 40
+       },
+       "progress": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 100
+       },
+       "weight": {
+        "type": "number",
+        "minimum": 0.1,
+        "maximum": 10
+       }
+      },
+      "required": [
+       "label",
+       "progress"
+      ],
+      "additionalProperties": false
+     },
+     "maxItems": 8,
+     "minItems": 2
+    },
+    "now": {
+     "type": "string",
+     "maxLength": 160
+    },
+    "eta": {
+     "type": "string",
+     "maxLength": 40,
+     "format": "date-time"
+    },
+    "meta": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "icon": {
+        "type": "string",
+        "maxLength": 40,
+        "format": "icon"
+       },
+       "text": {
+        "type": "string",
+        "maxLength": 60
+       }
+      },
+      "required": [
+       "text"
+      ],
+      "additionalProperties": false
+     },
+     "maxItems": 4
+    }
+   },
+   "required": [
+    "items"
+   ],
+   "additionalProperties": false
+  },
+  "examples": [
+   {
+    "name": "обычный",
+    "state": "default",
+    "node": {
+     "type": "stages",
+     "props": {
+      "now": "гоняю e2e-smoke",
+      "eta": "2026-12-04T21:40:00Z",
+      "items": [
+       {
+        "label": "Сборка",
+        "progress": 100
+       },
+       {
+        "label": "Тесты",
+        "progress": 60,
+        "weight": 2
+       },
+       {
+        "label": "Выкат",
+        "progress": 0
+       }
+      ],
+      "meta": [
+       {
+        "icon": "cpu",
+        "text": "builder-2"
+       }
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "type": "preview",
+  "version": 1,
+  "title": "Превью",
+  "hint": "Кадр (картинка), хвост лога или «превью нет».",
+  "props": {
+   "type": "object",
+   "properties": {
+    "kind": {
+     "type": "string",
+     "enum": [
+      "frame",
+      "log",
+      "none"
+     ]
+    },
+    "image": {
+     "type": "string",
+     "maxLength": 2000,
+     "format": "https-url"
+    },
+    "label": {
+     "type": "string",
+     "maxLength": 80
+    },
+    "lines": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "maxLength": 200
+     },
+     "maxItems": 8
+    }
+   },
+   "required": [
+    "kind"
+   ],
+   "additionalProperties": false
+  },
+  "examples": [
+   {
+    "name": "обычный",
+    "state": "default",
+    "node": {
+     "type": "preview",
+     "props": {
+      "kind": "log",
+      "lines": [
+       "$ go test ./internal/widgetcatalog",
+       "ok  0.004s",
+       "$ vitest run widgetkit"
+      ]
+     }
+    }
+   },
+   {
+    "name": "нет превью",
+    "state": "empty",
+    "node": {
+     "type": "preview",
+     "props": {
+      "kind": "none",
+      "label": "Окна у процесса нет"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "type": "stats",
+  "version": 1,
+  "title": "Цифры",
+  "hint": "Две–четыре крупные цифры с подписью и тоном.",
+  "props": {
+   "type": "object",
+   "properties": {
+    "items": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "value": {
+        "type": "string",
+        "maxLength": 24
+       },
+       "label": {
+        "type": "string",
+        "maxLength": 60
+       },
+       "delta": {
+        "type": "string",
+        "maxLength": 24
+       },
+       "tone": {
+        "type": "string",
+        "enum": [
+         "neutral",
+         "ok",
+         "warn",
+         "danger",
+         "info"
+        ]
+       }
+      },
+      "required": [
+       "value",
+       "label"
+      ],
+      "additionalProperties": false
+     },
+     "maxItems": 4,
+     "minItems": 1
+    }
+   },
+   "required": [
+    "items"
+   ],
+   "additionalProperties": false
+  },
+  "examples": [
+   {
+    "name": "обычный",
+    "state": "default",
+    "node": {
+     "type": "stats",
+     "props": {
+      "items": [
+       {
+        "value": "412 $",
+        "label": "с багажом",
+        "delta": "↓ 18 $",
+        "tone": "ok"
+       },
+       {
+        "value": "2 ч 45 мин",
+        "label": "в пути"
+       }
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "type": "bars",
+  "version": 1,
+  "title": "Разбивка",
+  "hint": "Строки с полоской доли 0–100 и текстом справа.",
+  "props": {
+   "type": "object",
+   "properties": {
+    "items": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "label": {
+        "type": "string",
+        "maxLength": 80
+       },
+       "value": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 100
+       },
+       "text": {
+        "type": "string",
+        "maxLength": 40
+       },
+       "tone": {
+        "type": "string",
+        "enum": [
+         "neutral",
+         "ok",
+         "warn",
+         "danger",
+         "info"
+        ]
+       }
+      },
+      "required": [
+       "label",
+       "value"
+      ],
+      "additionalProperties": false
+     },
+     "maxItems": 10,
+     "minItems": 1
+    }
+   },
+   "required": [
+    "items"
+   ],
+   "additionalProperties": false
+  },
+  "examples": [
+   {
+    "name": "обычный",
+    "state": "default",
+    "node": {
+     "type": "bars",
+     "props": {
+      "items": [
+       {
+        "label": "web",
+        "value": 62,
+        "text": "41 файл"
+       },
+       {
+        "label": "internal",
+        "value": 30,
+        "text": "20 файлов"
+       },
+       {
+        "label": "evals",
+        "value": 8,
+        "text": "5",
+        "tone": "warn"
+       }
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "type": "options",
+  "version": 1,
+  "title": "Выбор",
+  "hint": "Варианты: один (радио) или несколько (галочки), «советую» у рекомендованного, своё значение. Выбор уходит действием choose кнопки.",
+  "props": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "maxLength": 40,
+     "pattern": "^[a-z0-9_-]+$"
+    },
+    "mode": {
+     "type": "string",
+     "enum": [
+      "single",
+      "multi"
+     ]
+    },
+    "options": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "label": {
+        "type": "string",
+        "maxLength": 120
+       },
+       "sub": {
+        "type": "string",
+        "maxLength": 200
+       },
+       "recommended": {
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "label"
+      ],
+      "additionalProperties": false
+     },
+     "maxItems": 6,
+     "minItems": 2
+    },
+    "selected": {
+     "type": "array",
+     "items": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 5
+     },
+     "maxItems": 6
+    },
+    "other": {
+     "type": "string",
+     "maxLength": 80
+    }
+   },
+   "required": [
+    "id",
+    "options"
+   ],
+   "additionalProperties": false
+  },
+  "examples": [
+   {
+    "name": "обычный",
+    "state": "default",
+    "node": {
+     "type": "options",
+     "props": {
+      "id": "plan",
+      "mode": "single",
+      "selected": [
+       0
+      ],
+      "other": "Свой вариант",
+      "options": [
+       {
+        "label": "Перенести на понедельник",
+        "sub": "успеем ревью",
+        "recommended": true
+       },
+       {
+        "label": "Сдать сегодня без ревью"
+       }
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "type": "draft",
+  "version": 1,
+  "title": "Черновик",
+  "hint": "Текст для отправки: адресат, редактирование на месте и «Копировать».",
+  "props": {
+   "type": "object",
+   "properties": {
+    "text": {
+     "type": "string",
+     "maxLength": 4000
+    },
+    "recipient": {
+     "type": "string",
+     "maxLength": 120
+    },
+    "editable": {
+     "type": "boolean"
+    },
+    "copy": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "text"
+   ],
+   "additionalProperties": false
+  },
+  "examples": [
+   {
+    "name": "обычный",
+    "state": "default",
+    "node": {
+     "type": "draft",
+     "props": {
+      "recipient": "Анна",
+      "copy": true,
+      "editable": true,
+      "text": "Анна, глянь, пожалуйста, ревью HRN-1952 до 18:00 — дедлайн сегодня."
+     }
+    }
+   }
+  ]
+ },
+ {
+  "type": "files",
+  "version": 1,
+  "title": "Файлы",
+  "hint": "Вложения: тип, имя, мета, скачать.",
+  "props": {
+   "type": "object",
+   "properties": {
+    "items": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "name": {
+        "type": "string",
+        "maxLength": 160
+       },
+       "kind": {
+        "type": "string",
+        "enum": [
+         "pdf",
+         "xls",
+         "doc",
+         "img",
+         "zip",
+         "code",
+         "other"
+        ]
+       },
+       "meta": {
+        "type": "string",
+        "maxLength": 60
+       },
+       "url": {
+        "type": "string",
+        "maxLength": 2000,
+        "format": "https-url"
+       }
+      },
+      "required": [
+       "name",
+       "kind"
+      ],
+      "additionalProperties": false
+     },
+     "maxItems": 12,
+     "minItems": 1
+    }
+   },
+   "required": [
+    "items"
+   ],
+   "additionalProperties": false
+  },
+  "examples": [
+   {
+    "name": "обычный",
+    "state": "default",
+    "node": {
+     "type": "files",
+     "props": {
+      "items": [
+       {
+        "name": "Сравнение кобальта.xlsx",
+        "kind": "xls",
+        "meta": "24 КБ",
+        "url": "https://files.example.com/1"
+       },
+       {
+        "name": "Повестка.pdf",
+        "kind": "pdf",
+        "meta": "2 стр."
+       }
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "type": "media",
+  "version": 1,
+  "title": "Медиа",
+  "hint": "Сетка картинок и видео (1–6): image — превью, url — полный файл; по нажатию открывается просмотр, видео играет в нём.",
+  "props": {
+   "type": "object",
+   "properties": {
+    "items": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "image": {
+        "type": "string",
+        "maxLength": 2000,
+        "format": "https-url"
+       },
+       "label": {
+        "type": "string",
+        "maxLength": 80
+       },
+       "video": {
+        "type": "boolean"
+       },
+       "url": {
+        "type": "string",
+        "maxLength": 2000,
+        "format": "https-url"
+       }
+      },
+      "required": [],
+      "additionalProperties": false
+     },
+     "maxItems": 6,
+     "minItems": 1
+    }
+   },
+   "required": [
+    "items"
+   ],
+   "additionalProperties": false
+  },
+  "examples": [
+   {
+    "name": "обычный",
+    "state": "default",
+    "node": {
+     "type": "media",
+     "props": {
+      "items": [
+       {
+        "image": "https://picsum.photos/seed/a/400/300",
+        "label": "Главная"
+       },
+       {
+        "image": "https://picsum.photos/seed/b/400/300",
+        "label": "Ролик",
+        "video": true
+       }
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "type": "meeting",
+  "version": 1,
+  "title": "Встреча",
+  "hint": "Встреча с живым временем: «через 12 мин», «идёт, ещё 8 мин», «закончилась» — из start/end.",
+  "props": {
+   "type": "object",
+   "properties": {
+    "title": {
+     "type": "string",
+     "maxLength": 160
+    },
+    "start": {
+     "type": "string",
+     "maxLength": 40,
+     "format": "date-time"
+    },
+    "end": {
+     "type": "string",
+     "maxLength": 40,
+     "format": "date-time"
+    },
+    "place": {
+     "type": "string",
+     "maxLength": 120
+    },
+    "placeIcon": {
+     "type": "string",
+     "maxLength": 40,
+     "format": "icon"
+    },
+    "url": {
+     "type": "string",
+     "maxLength": 2000,
+     "format": "https-url"
+    },
+    "people": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "name": {
+        "type": "string",
+        "maxLength": 80
+       },
+       "initials": {
+        "type": "string",
+        "maxLength": 3
+       },
+       "status": {
+        "type": "string",
+        "enum": [
+         "yes",
+         "no",
+         "maybe",
+         "unknown"
+        ]
+       }
+      },
+      "required": [
+       "name"
+      ],
+      "additionalProperties": false
+     },
+     "maxItems": 12
+    },
+    "note": {
+     "type": "string",
+     "maxLength": 120
+    }
+   },
+   "required": [
+    "title",
+    "start",
+    "end"
+   ],
+   "additionalProperties": false
+  },
+  "examples": [
+   {
+    "name": "обычный",
+    "state": "default",
+    "node": {
+     "type": "meeting",
+     "props": {
+      "title": "Метис и лента",
+      "start": "2026-12-04T10:00:00Z",
+      "end": "2026-12-04T10:30:00Z",
+      "place": "Телемост",
+      "placeIcon": "camera",
+      "people": [
+       {
+        "name": "Анна Орлова",
+        "initials": "АО",
+        "status": "yes"
+       },
+       {
+        "name": "Илья",
+        "initials": "И",
+        "status": "maybe"
+       }
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "type": "agenda",
+  "version": 1,
+  "title": "Повестка",
+  "hint": "Пункты по времени; без status статус живой: идёт сейчас, прошёл или впереди — по start и end.",
+  "props": {
+   "type": "object",
+   "properties": {
+    "items": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "start": {
+        "type": "string",
+        "maxLength": 40,
+        "format": "date-time"
+       },
+       "end": {
+        "type": "string",
+        "maxLength": 40,
+        "format": "date-time"
+       },
+       "title": {
+        "type": "string",
+        "maxLength": 160
+       },
+       "status": {
+        "type": "string",
+        "enum": [
+         "done",
+         "now",
+         "next",
+         "skipped"
+        ]
+       },
+       "note": {
+        "type": "string",
+        "maxLength": 120
+       },
+       "tone": {
+        "type": "string",
+        "enum": [
+         "neutral",
+         "ok",
+         "warn",
+         "danger",
+         "info"
+        ]
+       }
+      },
+      "required": [
+       "title"
+      ],
+      "additionalProperties": false
+     },
+     "maxItems": 12,
+     "minItems": 1
+    }
+   },
+   "required": [
+    "items"
+   ],
+   "additionalProperties": false
+  },
+  "examples": [
+   {
+    "name": "обычный",
+    "state": "default",
+    "node": {
+     "type": "agenda",
+     "props": {
+      "items": [
+       {
+        "start": "2026-12-04T10:00:00Z",
+        "title": "Лента: что скрываем",
+        "status": "done"
+       },
+       {
+        "start": "2026-12-04T10:10:00Z",
+        "title": "Кобальт: сравнение",
+        "status": "now"
+       },
+       {
+        "start": "2026-12-04T10:20:00Z",
+        "title": "Решение",
+        "status": "next"
+       }
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "type": "steps",
+  "version": 1,
+  "title": "Шаги",
+  "hint": "Нумерованные шаги («куда смотреть», «что сделать»), выполненные с галочкой.",
+  "props": {
+   "type": "object",
+   "properties": {
+    "items": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "text": {
+        "type": "string",
+        "maxLength": 200
+       },
+       "sub": {
+        "type": "string",
+        "maxLength": 200
+       },
+       "done": {
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "text"
+      ],
+      "additionalProperties": false
+     },
+     "maxItems": 10,
+     "minItems": 1
+    }
+   },
+   "required": [
+    "items"
+   ],
+   "additionalProperties": false
+  },
+  "examples": [
+   {
+    "name": "обычный",
+    "state": "default",
+    "node": {
+     "type": "steps",
+     "props": {
+      "items": [
+       {
+        "text": "Открой пайплайн 2899",
+        "done": true
+       },
+       {
+        "text": "Перезапусти e2e-smoke",
+        "sub": "флакает на voice-live"
+       },
+       {
+        "text": "Если снова красный — откати d7cb15d"
+       }
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "type": "notice",
+  "version": 1,
+  "title": "Плашка",
+  "hint": "Предупреждение, ошибка, успех или справка одной плашкой.",
+  "props": {
+   "type": "object",
+   "properties": {
+    "tone": {
+     "type": "string",
+     "enum": [
+      "info",
+      "ok",
+      "warn",
+      "danger"
+     ]
+    },
+    "text": {
+     "type": "string",
+     "maxLength": 400
+    },
+    "icon": {
+     "type": "string",
+     "maxLength": 40,
+     "format": "icon"
+    }
+   },
+   "required": [
+    "tone",
+    "text"
+   ],
+   "additionalProperties": false
+  },
+  "examples": [
+   {
+    "name": "обычный",
+    "state": "default",
+    "node": {
+     "type": "notice",
+     "props": {
+      "tone": "warn",
+      "text": "Ревью никто не назначил, а дедлайн в 18:00."
+     }
+    }
+   }
+  ]
+ },
+ {
+  "type": "silence",
+  "version": 1,
+  "title": "Если молчать",
+  "hint": "Что агент сделает сам, если человек не ответит; at — живое время.",
+  "props": {
+   "type": "object",
+   "properties": {
+    "text": {
+     "type": "string",
+     "maxLength": 200
+    },
+    "at": {
+     "type": "string",
+     "maxLength": 40,
+     "format": "date-time"
+    },
+    "icon": {
+     "type": "string",
+     "maxLength": 40,
+     "format": "icon"
+    }
+   },
+   "required": [
+    "text"
+   ],
+   "additionalProperties": false
+  },
+  "examples": [
+   {
+    "name": "обычный",
+    "state": "default",
+    "node": {
+     "type": "silence",
+     "props": {
+      "text": "Если не ответишь, в 17:00 перенесу срок на понедельник.",
+      "at": "2026-12-04T14:00:00Z"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "type": "keys",
+  "version": 1,
+  "title": "Клавиши",
+  "hint": "Кнопки действий: open (url), copy (text), reply (text уходит ответом агенту), choose (отправить выбор из options). Не больше одной primary; until — время, после которого клавиша прячется (например, «Подключиться» до конца встречи).",
+  "props": {
+   "type": "object",
+   "properties": {
+    "items": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "label": {
+        "type": "string",
+        "maxLength": 40
+       },
+       "icon": {
+        "type": "string",
+        "maxLength": 40,
+        "format": "icon"
+       },
+       "primary": {
+        "type": "boolean"
+       },
+       "action": {
+        "type": "string",
+        "enum": [
+         "open",
+         "copy",
+         "reply",
+         "choose"
+        ]
+       },
+       "url": {
+        "type": "string",
+        "maxLength": 2000,
+        "format": "https-url"
+       },
+       "text": {
+        "type": "string",
+        "maxLength": 400
+       },
+       "choice": {
+        "type": "string",
+        "maxLength": 40
+       },
+       "until": {
+        "type": "string",
+        "maxLength": 40,
+        "format": "date-time"
+       }
+      },
+      "required": [
+       "label",
+       "action"
+      ],
+      "additionalProperties": false
+     },
+     "maxItems": 4,
+     "minItems": 1
+    }
+   },
+   "required": [
+    "items"
+   ],
+   "additionalProperties": false
+  },
+  "examples": [
+   {
+    "name": "обычный",
+    "state": "default",
+    "node": {
+     "type": "keys",
+     "props": {
+      "items": [
+       {
+        "label": "Назначить Анну",
+        "action": "reply",
+        "text": "Назначь ревью Анне",
+        "primary": true
+       },
+       {
+        "label": "Открыть",
+        "icon": "external-link",
+        "action": "open",
+        "url": "https://tracker.example.com/issue/HRN-1952"
+       }
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "type": "chart",
+  "version": 1,
+  "title": "График",
+  "hint": "Линия во времени: норма-полоса, пунктир порога, отметка выката, наведение.",
+  "props": {
+   "type": "object",
+   "properties": {
+    "title": {
+     "type": "string",
+     "maxLength": 80
+    },
+    "value": {
+     "type": "string",
+     "maxLength": 24
+    },
+    "unit": {
+     "type": "string",
+     "maxLength": 16
+    },
+    "delta": {
+     "type": "string",
+     "maxLength": 24
+    },
+    "tone": {
+     "type": "string",
+     "enum": [
+      "neutral",
+      "ok",
+      "warn",
+      "danger",
+      "info"
+     ]
+    },
+    "points": {
+     "type": "array",
+     "items": {
+      "type": "number"
+     },
+     "maxItems": 120,
+     "minItems": 2
+    },
+    "labels": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "maxLength": 16
+     },
+     "maxItems": 120
+    },
+    "times": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "maxLength": 40,
+      "format": "date-time"
+     },
+     "maxItems": 120
+    },
+    "band": {
+     "type": "array",
+     "items": {
+      "type": "number"
+     },
+     "maxItems": 2,
+     "minItems": 2
+    },
+    "bandLabel": {
+     "type": "string",
+     "maxLength": 40
+    },
+    "threshold": {
+     "type": "number"
+    },
+    "thresholdLabel": {
+     "type": "string",
+     "maxLength": 40
+    },
+    "mark": {
+     "type": "object",
+     "properties": {
+      "index": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 119
+      },
+      "label": {
+       "type": "string",
+       "maxLength": 40
+      }
+     },
+     "required": [
+      "index"
+     ],
+     "additionalProperties": false
+    },
+    "foot": {
+     "type": "string",
+     "maxLength": 200
+    }
+   },
+   "required": [
+    "points"
+   ],
+   "additionalProperties": false
+  },
+  "examples": [
+   {
+    "name": "обычный",
+    "state": "default",
+    "node": {
+     "type": "chart",
+     "props": {
+      "title": "p95 /api/feed",
+      "unit": "мс",
+      "delta": "+38%",
+      "tone": "danger",
+      "points": [
+       210,
+       220,
+       205,
+       230,
+       215,
+       240,
+       320,
+       360,
+       340,
+       355
+      ],
+      "labels": [
+       "09:00",
+       "09:10",
+       "09:20",
+       "09:30",
+       "09:40",
+       "09:50",
+       "10:00",
+       "10:10",
+       "10:20",
+       "10:30"
+      ],
+      "band": [
+       180,
+       260
+      ],
+      "bandLabel": "норма",
+      "threshold": 300,
+      "thresholdLabel": "порог",
+      "mark": {
+       "index": 5,
+       "label": "выкат v0.41"
+      },
+      "foot": "Рост после выката v0.41 — откатить?"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "type": "route",
+  "version": 1,
+  "title": "Маршрут",
+  "hint": "Отрезок пути: откуда, куда, время отправления и прибытия, длительность.",
+  "props": {
+   "type": "object",
+   "properties": {
+    "from": {
+     "type": "string",
+     "maxLength": 12
+    },
+    "fromName": {
+     "type": "string",
+     "maxLength": 60
+    },
+    "to": {
+     "type": "string",
+     "maxLength": 12
+    },
+    "toName": {
+     "type": "string",
+     "maxLength": 60
+    },
+    "depart": {
+     "type": "string",
+     "maxLength": 40
+    },
+    "arrive": {
+     "type": "string",
+     "maxLength": 40
+    },
+    "duration": {
+     "type": "string",
+     "maxLength": 40
+    },
+    "note": {
+     "type": "string",
+     "maxLength": 200
+    }
+   },
+   "required": [
+    "from",
+    "to"
+   ],
+   "additionalProperties": false
+  },
+  "examples": [
+   {
+    "name": "обычный",
+    "state": "default",
+    "node": {
+     "type": "route",
+     "props": {
+      "from": "DPS",
+      "fromName": "Денпасар",
+      "to": "SIN",
+      "toName": "Сингапур",
+      "depart": "13:10",
+      "arrive": "15:55",
+      "duration": "2 ч 45 мин",
+      "note": "Безвизовый транзит"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "type": "divider",
+  "version": 1,
+  "title": "Разделитель",
+  "hint": "Тонкая линия между частями.",
+  "props": {
+   "type": "object",
+   "properties": {},
+   "required": [],
+   "additionalProperties": false
+  },
+  "examples": [
+   {
+    "name": "обычный",
+    "state": "default",
+    "node": {
+     "type": "divider"
+    }
+   }
+  ]
+ }
+]

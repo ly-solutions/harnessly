@@ -1,9 +1,15 @@
+import '@/next/features/dot/catalog.css';
+import { AgendaCard, FilesCard, MediaCard, MeetingCard } from '@/next/features/dot/calendar-media-cards';
 import Icon from '@/next/ui/icon';
+import CopyButton from '@/next/features/chat/copy-button';
 import { AppViewHost } from '@/next/features/app-views/host';
 import ChatWidget from '@/next/features/app-views/chat-widget';
 import { chatTarget } from '@/next/features/app-views/agents';
 import type { MachineId } from '@/next/protocol/v2';
+import { ProcessCard } from '@/next/features/dot/process-card';
+import { MetricCard } from '@/next/features/dot/metric-card';
 import type { IDotResult } from '@/next/features/dot/api';
+import { WidgetTree, type IWidgetAction } from '@/next/features/widgetkit/widget-tree';
 
 function Sparkline({ points }: { points: number[] }) {
   if (points.length < 2) return null;
@@ -25,21 +31,49 @@ function Sparkline({ points }: { points: number[] }) {
 
 export function DotResultCard({
   result,
+  inlineDraft,
   swipeTopic,
   onChoice,
   onTake,
+  onStop,
   workerChatId,
   workerMachineId,
 }: {
   result: IDotResult;
+  inlineDraft?: {
+    text: string;
+    changed: boolean;
+    disabled: boolean;
+    onChange: (text: string) => void;
+    onReset: () => void;
+  };
   swipeTopic?: number;
   onChoice?: (choice: string) => void;
   onTake?: () => void;
+  onStop?: () => void;
   workerChatId?: string;
   workerMachineId?: string;
 }) {
   const title = result.title;
   const url = result.url?.startsWith('https://') ? result.url : undefined;
+
+  if (result.kind === 'text') return null;
+  if (result.tree) {
+    // A widget of primitives: reply and choose go to the thread as the person's answer, open opens the link.
+    const act = (action: IWidgetAction) => {
+      if (action.action === 'open' && action.url) window.open(action.url, '_blank', 'noopener');
+      // The process card's «Остановить» stops the run itself, as its own card did.
+      else if (result.kind === 'process' && onStop && action.text?.startsWith('Остановить процесс')) onStop();
+      else if (action.action === 'reply' && action.text) onChoice?.(action.text);
+      else if (action.action === 'choose' && action.picked?.length) onChoice?.(action.picked.join(', '));
+    };
+    return <WidgetTree node={result.tree} onAction={act} readOnly={!onChoice && !onStop} />;
+  }
+  if (result.kind === 'meeting')
+    return result.meeting ? <MeetingCard title={title} meeting={result.meeting} onChoice={onChoice} /> : null;
+  if (result.kind === 'agenda') return result.agenda?.length ? <AgendaCard entries={result.agenda} /> : null;
+  if (result.kind === 'files') return result.files?.length ? <FilesCard files={result.files} /> : null;
+  if (result.kind === 'media') return result.media?.length ? <MediaCard media={result.media} /> : null;
 
   if (result.kind === 'doc') {
     const points = result.points?.filter((point) => typeof point !== 'number') ?? [];
@@ -203,7 +237,10 @@ export function DotResultCard({
       </div>
     );
   }
+  if (result.kind === 'process')
+    return result.process ? <ProcessCard title={title} process={result.process} onStop={onStop} /> : null;
   if (result.kind === 'metric' || result.kind === 'alert') {
+    if (result.metric?.series.length) return <MetricCard title={title} metric={result.metric} />;
     return (
       <div className="hx-dot__object hx-dot__metric">
         <div>
@@ -217,10 +254,55 @@ export function DotResultCard({
   }
   if (result.kind === 'message') {
     return (
-      <div className="hx-dot__object hx-dot__draft">
-        <b>{result.recipient || title}</b>
-        <p>{result.text}</p>
+      <div className="hx-dot__object hx-dot__draft" data-live={!!inlineDraft}>
+        <div className="hx-dot__draft-recipient">
+          <b>{result.recipient || title}</b>
+          <div className="hx-dot__draft-tools">
+            {inlineDraft?.changed && (
+              <span className="hx-dot__draft-changed">
+                изменено ·{' '}
+                <button type="button" onClick={inlineDraft.onReset} disabled={inlineDraft.disabled}>
+                  вернуть
+                </button>
+              </span>
+            )}
+            <CopyButton
+              text={inlineDraft?.text ?? result.text ?? ''}
+              caption={{
+                className: 'hx-dot__draft-copy',
+                idle: 'Копировать',
+                done: 'Скопировано',
+                duration: 1600,
+              }}
+            />
+          </div>
+        </div>
+        {inlineDraft ? (
+          <textarea
+            className="hx-dot__draft-input"
+            aria-label="Текст черновика"
+            value={inlineDraft.text}
+            maxLength={4000}
+            rows={2}
+            disabled={inlineDraft.disabled}
+            onChange={(event) => inlineDraft.onChange(event.currentTarget.value)}
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => event.stopPropagation()}
+            onContextMenu={(event) => event.stopPropagation()}
+          />
+        ) : (
+          <p>{result.text}</p>
+        )}
       </div>
+    );
+  }
+  if (result.kind === 'image') {
+    if (!url) return null;
+    return (
+      <figure className="hx-dot__object hx-dot__image" data-tone={result.tone}>
+        <img src={url} alt={result.text || title || ''} loading="lazy" />
+        {title && <figcaption>{title}</figcaption>}
+      </figure>
     );
   }
   if (result.kind === 'widget') {
@@ -249,7 +331,7 @@ export function DotResultCard({
         />
       </span>
       <span>
-        <b>{title || 'Документ'}</b>
+        <b>{title || (result.kind === 'file' ? 'Файл' : 'Документ')}</b>
         <span>{result.subtitle || result.text}</span>
       </span>
       {result.status && <span>{result.status}</span>}
@@ -257,10 +339,12 @@ export function DotResultCard({
   );
   const style = 'hx-dot__object hx-dot__object-head';
   return url ? (
-    <a className={style} href={url} target="_blank" rel="noreferrer">
+    <a className={style} data-tone={result.tone} href={url} target="_blank" rel="noreferrer">
       {description}
     </a>
   ) : (
-    <div className={style}>{description}</div>
+    <div className={style} data-tone={result.tone}>
+      {description}
+    </div>
   );
 }

@@ -2,6 +2,7 @@ package sidewidget
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -320,5 +321,20 @@ func TestAnUpdateOfTheMarkupKeepsTheShell(t *testing.T) {
 	}
 	if _, err := s.Content("acme.other"); err == nil {
 		t.Fatal("an app that is no widget has content")
+	}
+}
+
+func TestTreeWidget(t *testing.T) {
+	tree := json.RawMessage(`{"type":"card","props":{"title":"Выкат"},"children":[{"type":"deal","version":1,"props":{"title":"RU.GRAPE"}}]}`)
+	if _, _, err := Package(Spec{Name: "deploy", Title: "Выкат", Tree: tree}, time.Unix(1, 0)); err != nil {
+		t.Fatalf("a tree alone is a widget: %v", err)
+	}
+	c := ContentOf(Spec{Name: "deploy", Title: "Выкат", Tree: tree})
+	if !strings.Contains(string(c.Tree), `"chart-column"`) || strings.Contains(string(c.Tree), `"deal"`) {
+		t.Fatalf("the content carries the expanded tree: %s", c.Tree)
+	}
+	bad := json.RawMessage(`{"type":"card","children":[{"type":"text","props":{"text":"x","color":"red"}}]}`)
+	if _, _, err := Package(Spec{Name: "deploy", Title: "Выкат", Tree: bad}, time.Unix(1, 0)); err == nil || !strings.Contains(err.Error(), "W103") {
+		t.Fatalf("a colour is refused with W103: %v", err)
 	}
 }

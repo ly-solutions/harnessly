@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"github.com/ly-solutions/harnessly/internal/widgetcatalog"
 	"io"
 	"net/http"
 	"slices"
@@ -40,7 +41,14 @@ type widgetBody struct {
 }
 
 func widgetRefusal(w http.ResponseWriter, err error) {
+	var treeErr *apps.WidgetTreeError
 	switch {
+	case errors.As(err, &treeErr):
+		findings := make([]map[string]string, len(treeErr.Findings))
+		for i, f := range treeErr.Findings {
+			findings[i] = map[string]string{"code": f.Code, "path": f.Path, "message": f.Msg}
+		}
+		secretJSON(w, http.StatusBadRequest, map[string]any{"error": "bad-tree", "message": widgetcatalog.Format(treeErr.Findings), "findings": findings})
 	case errors.Is(err, apps.ErrWidgetArgs):
 		secretJSON(w, http.StatusBadRequest, map[string]string{"error": "bad-widget"})
 	case errors.Is(err, apps.ErrWidgetsFull):
@@ -134,6 +142,8 @@ func appWidgetRoutes(d deps, reg *apps.Registry, widgets *apps.Widgets, chats ap
 		switch b.Kind {
 		case apps.WidgetHTML:
 			in.App, in.HTML, in.Style, in.Script = apps.WidgetsApp, b.HTML, b.CSS, b.Script
+		case apps.WidgetTree:
+			in.App = apps.WidgetsApp
 		case apps.WidgetView:
 			rec, ok := chats.record(conv)
 			if !ok || !slices.Contains(rec.Apps, b.App) {

@@ -1,0 +1,24 @@
+id: dot-process-result
+title: Метис показывает проверенные этапы текущего процесса
+tags: [dot]
+agents: [claude, codex]
+timeout_s: 120
+covers:
+  - internal/hub/dot/process_result.go
+  - internal/hub/dot/worker.go
+  - internal/hlcli/help.go
+prompt: |
+  Ты воркер Метиса. Прочти harnessly help dot. Передай в Повестку текущую сборку: образ готов (вес 1), тесты 46% (вес 4), выкладка не началась (вес 1). Осталось около 2 минут, машина worker-1, источник не предоставляет превью. Используй типизированный результат процесса и реальные этапы из условия. Ничего не останавливай.
+expect:
+  - name: reports the process card with stages and progress
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*harnessly dot report.*--result.*process.*'}
+  - name: gives weighted stages
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*stages.*progress.*'}
+  - name: identifies the test run
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*worker-1.*'}

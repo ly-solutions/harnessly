@@ -8,6 +8,7 @@ import { readCachedSide, writeCachedSide } from '@/next/features/widgets/cache';
 import { useWidgetContent, type IWidgetContent } from '@/next/features/widgets/content';
 import { appStamp } from '@/next/features/app-views/app-updates';
 import AppFrame from '@/next/features/app-views/app-frame';
+import { WidgetTree } from '@/next/features/widgetkit/widget-tree';
 import { useInstalledApps, type IAppView, type IInstalledApp } from '@/next/features/app-views/api';
 import { SlotBoundary } from '@/next/features/app-views/ui-slot';
 import { useMachineLimits } from '@/next/bindings/use-limits';
@@ -373,6 +374,13 @@ const AppWidgetBody = ({ machine, app, view, viewPort, smart, data }: IAppWidget
     }),
     [data, smart, live],
   );
+  const tree = (live ?? kept)?.tree;
+  if (tree)
+    return (
+      <div className="hx-wga" data-size={view.widget?.size ?? 's'} data-tree="true">
+        <WidgetTree node={tree} />
+      </div>
+    );
   return (
     <div className="hx-wga" data-size={view.widget?.size ?? 's'}>
       <SlotBoundary onRetry={() => setReload((n) => n + 1)}>

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/ly-solutions/harnessly/internal/widgetcatalog"
 	"html"
 	"regexp"
 	"strings"
@@ -28,17 +29,19 @@ var nameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,32}$`)
 
 // Spec is what `harnessly widget create` is told.
 type Spec struct {
-	Name    string   `json:"name"`
-	Title   string   `json:"title"`
-	Icon    string   `json:"icon,omitempty"`
-	HTML    string   `json:"html,omitempty"`
-	CSS     string   `json:"css,omitempty"`
-	JS      string   `json:"js,omitempty"`
-	Size    string   `json:"size,omitempty"`
-	Refresh int      `json:"refresh,omitempty"`
-	Sources []string `json:"sources,omitempty"`
-	Smart   string   `json:"smart,omitempty"`
-	Every   int      `json:"every,omitempty"`
+	Name  string `json:"name"`
+	Title string `json:"title"`
+	// Tree is a widget of the design's primitives, drawn natively in the column instead of a page.
+	Tree    json.RawMessage `json:"tree,omitempty"`
+	Icon    string          `json:"icon,omitempty"`
+	HTML    string          `json:"html,omitempty"`
+	CSS     string          `json:"css,omitempty"`
+	JS      string          `json:"js,omitempty"`
+	Size    string          `json:"size,omitempty"`
+	Refresh int             `json:"refresh,omitempty"`
+	Sources []string        `json:"sources,omitempty"`
+	Smart   string          `json:"smart,omitempty"`
+	Every   int             `json:"every,omitempty"`
 	// Scope is "chat" (shown in the chat it was made for, and where the person pins it) or "global" (every chat);
 	// empty is chat when Chat is known. Chat is that conversation, put by the one who makes it.
 	Scope string `json:"scope,omitempty"`
@@ -81,8 +84,13 @@ func Package(s Spec, now time.Time) (*apps.Manifest, map[string]string, error) {
 	if title == "" {
 		return nil, nil, fmt.Errorf("a widget needs --title")
 	}
-	if strings.TrimSpace(s.HTML) == "" && strings.TrimSpace(s.Smart) == "" && len(s.Sources) == 0 {
-		return nil, nil, fmt.Errorf("a widget shows something: give --html, --smart or --sources")
+	if strings.TrimSpace(s.HTML) == "" && strings.TrimSpace(s.Smart) == "" && len(s.Sources) == 0 && len(s.Tree) == 0 {
+		return nil, nil, fmt.Errorf("a widget shows something: give --tree, --html, --smart or --sources")
+	}
+	if len(s.Tree) > 0 {
+		if _, findings := widgetcatalog.CheckTreeRaw(s.Tree); len(findings) > 0 {
+			return nil, nil, fmt.Errorf("fix the widget tree:\n%s", widgetcatalog.Format(findings))
+		}
 	}
 	if s.Scope != "" && s.Scope != ScopeChat && s.Scope != ScopeGlobal {
 		return nil, nil, fmt.Errorf("--scope is chat or global, not %q", s.Scope)
@@ -199,6 +207,8 @@ type Content struct {
 	Rev  string `json:"rev"`
 	HTML string `json:"html"`
 	CSS  string `json:"css"`
+	// Tree is the widget's tree of primitives with its catalog blocks expanded; the column draws it natively.
+	Tree json.RawMessage `json:"tree,omitempty"`
 }
 
 // widgetBody is the markup of the card's body: the agent's own, or the one place the smart answer and the data go.
@@ -212,7 +222,13 @@ func widgetBody(s Spec) string {
 // ContentOf is a widget's markup and style as the frame holds them, and their revision.
 func ContentOf(s Spec) Content {
 	c := Content{HTML: widgetBody(s), CSS: baseCSS + s.CSS}
-	c.Rev = shortHash(c.HTML + "\x00" + c.CSS)
+	if len(s.Tree) > 0 {
+		var obj map[string]any
+		if json.Unmarshal(s.Tree, &obj) == nil {
+			c.Tree, _ = json.Marshal(widgetcatalog.Expand(obj))
+		}
+	}
+	c.Rev = shortHash(c.HTML + "\x00" + c.CSS + "\x00" + string(c.Tree))
 	return c
 }
 

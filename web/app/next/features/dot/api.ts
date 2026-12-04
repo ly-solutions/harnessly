@@ -1,3 +1,4 @@
+import type { TWidgetNode } from '@/next/features/widgetkit/widget-tree';
 import { appConfig } from '@/platform/config';
 
 export interface IDotAttachmentRow {
@@ -24,6 +25,7 @@ export interface IDotAction {
   primary?: boolean;
   kind?: string;
   done?: boolean;
+  sending?: boolean;
   doneText?: string;
   payload?: string;
 }
@@ -39,6 +41,44 @@ export interface IDotWatchResultRow {
   what: string;
 }
 
+export interface IDotWatchSelection {
+  id: string;
+  label: string;
+  custom?: boolean;
+  enabled: boolean;
+  removed?: boolean;
+  runId?: string;
+  sourceId?: string;
+  error?: string;
+}
+
+export interface IDotWatchChoice {
+  question: number;
+  label: string;
+  enabled: boolean;
+  custom?: boolean;
+  remove?: boolean;
+}
+
+export interface IDotMetric {
+  series: { at: number; value: number }[];
+  unit?: string;
+  normal?: { min: number; max: number; label?: string };
+  threshold?: { value: number; label?: string };
+  deployment?: { at: number; label?: string };
+  delta?: string;
+  impact?: string;
+}
+
+export interface IDotProcess {
+  stages?: { label: string; progress: number; weight: number }[];
+  now?: string;
+  etaAt?: number;
+  startedAt?: number;
+  preview?: { kind: 'frame' | 'log' | 'none'; url?: string; label?: string; lines?: string[] };
+  meta?: { kind: 'machine' | 'cost' | 'time' | 'commits'; text: string }[];
+}
+
 export interface IDotResult {
   kind:
     | 'ticket'
@@ -52,10 +92,28 @@ export interface IDotResult {
     | 'choice'
     | 'widget'
     | 'digest'
-    | 'watch';
+    | 'watch'
+    | 'process'
+    | 'meeting'
+    | 'agenda'
+    | 'files'
+    | 'media'
+    | 'text'
+    | 'file'
+    | 'image'
+    | 'tree';
+  /** The widget of primitives: drawn by WidgetTree instead of the kind's own card. */
+  tree?: TWidgetNode;
+  tone?: 'neutral' | 'ok' | 'warn' | 'danger' | 'info';
+  relativeAt?: number;
+  meeting?: IDotMeeting;
+  agenda?: IDotAgendaEntry[];
+  files?: IDotFile[];
+  media?: IDotMedia[];
+  process?: IDotProcess;
   added?: IDotWatchResultRow[];
   offer?: IDotWatchResultRow[];
-  ask?: { name: string; question: string; options: string[] }[];
+  ask?: { name: string; question: string; options: string[]; selections?: IDotWatchSelection[] }[];
   title?: string;
   subtitle?: string;
   text?: string;
@@ -70,6 +128,7 @@ export interface IDotResult {
   stages?: string[];
   stage?: number;
   points?: number[] | IDotDocumentPoint[];
+  metric?: IDotMetric;
   period?: string;
   storyCount?: number;
   readingMinutes?: number;
@@ -150,6 +209,7 @@ export interface IDotThreadSummary {
   id: string;
   count: number;
   last: string;
+  lastByMetis?: boolean;
   user: boolean;
   dot: boolean;
 }
@@ -208,10 +268,20 @@ export const runDotAction = (
   messageId: string,
   actionId: string,
   doneText?: string,
+  draftText?: string,
 ): Promise<{ message: IDotMessage }> =>
   request(`/api/dot/messages/${encodeURIComponent(messageId)}/action`, {
     method: 'POST',
-    body: JSON.stringify({ actionId, doneText }),
+    body: JSON.stringify({ actionId, doneText, draftText }),
+  });
+
+export const updateDotWatchChoice = (
+  id: string,
+  choice: IDotWatchChoice,
+): Promise<{ message: IDotMessage }> =>
+  request(`/api/dot/messages/${encodeURIComponent(id)}/watch-choice`, {
+    method: 'POST',
+    body: JSON.stringify(choice),
   });
 
 export const setDotPaused = (paused: boolean): Promise<{ paused: boolean }> =>
@@ -242,3 +312,39 @@ export const updateDotSource = (id: string, action: string): Promise<{ sources: 
 
 export const pauseDotWatch = (id: string, paused: boolean): Promise<IDotWatchItem> =>
   request(`/api/dot/watch/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ paused }) });
+
+export interface IDotMeeting {
+  subject?: string;
+  artifacts?: { kind: 'doc' | 'board' | 'draft'; title: string; details?: string; url: string }[];
+  startsAt: number;
+  endsAt?: number;
+  location?: string;
+  locationUrl?: string;
+  joinUrl?: string;
+  status?: string;
+  participants?: { name: string; avatarUrl?: string; confirmed?: boolean }[];
+  prep?: string[];
+}
+
+export interface IDotAgendaEntry {
+  startsAt: number;
+  endsAt?: number;
+  title: string;
+  subtitle?: string;
+  tone?: 'meeting' | 'focus' | 'deadline';
+}
+
+export interface IDotFile {
+  name: string;
+  url: string;
+  type?: string;
+  size?: string;
+  details?: string;
+}
+
+export interface IDotMedia {
+  kind: 'image' | 'video';
+  url: string;
+  previewUrl?: string;
+  title?: string;
+}

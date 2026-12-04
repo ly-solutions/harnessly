@@ -57,6 +57,7 @@ func specProps() *jsvalue.Object {
 		"size", str("The card's height: s (96 px, default), m (160) or l (240)."),
 		"refresh", num("How often, in seconds, the data are given again while the card is on screen (30 at least; 0: once)."),
 		"scope", jsvalue.NewObject("type", "string", "enum", []any{ScopeChat, ScopeGlobal}, "description", "chat (default): the widget shows in this chat, and in the ones the person pins it to; global: in every chat (only for what is the person's everywhere, like the limits)."),
+		"tree", jsvalue.NewObject("type", "object", "description", "The card as a widget of the design's primitives (best: drawn natively in the design system): a tree {type, props, children} with a card root, as widget_tree of harnessly-app takes; widget_catalog lists the primitives. Use it or html, not both."),
 		"html", str("Your own markup of the body (optional): without it the card shows the smart answer, or the data."),
 		"css", str("Your own style (optional); the host's tokens --t-* and classes .hl-* are there."),
 		"js", str("Your own classic script (optional): window.harnessly.connect().then(hl => …), hl.context.data = {sources, smart}, hl.on('context', fn)."),

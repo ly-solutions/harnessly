@@ -154,6 +154,7 @@ type conv struct {
 	// handoffArtifact is private context used by the first prompt. It stays through launch and delivery retries, and is
 	// released only when that prompt's turn is terminal. Both fields are persisted for the same behavior after restart.
 	handoffArtifact, handoffArtifactClientID string
+	metisThreadContext                       string
 	// indexSeen is the size of the transcript the search index followed the feed to (see indexUpdate).
 	indexSeen int64
 
@@ -887,6 +888,10 @@ func (c *conv) promptedAt(at wire.Ms) {
 func (c *conv) personWroteAt(at wire.Ms) {
 	if at > c.lastWroteAt {
 		c.lastWroteAt = at
+		if c.metisThreadContext != "" {
+			c.metisThreadContext = ""
+			c.dirty = true
+		}
 		if !c.recapStands(c.rec.Recap) {
 			c.rec.Recap = nil
 			c.touch()
