@@ -26,6 +26,7 @@ use url::Url;
 /// The first line of the signed dial (hubproto.DeviceDialDomain).
 pub const DIAL_DOMAIN: &str = "harnessly-device-dial-v1";
 pub const DIAL_PATH: &str = "/device/v1";
+const REQUESTS_DIAL_PATH: &str = "/device/requests/v1";
 const DIAL_SCHEME: &str = "Harnessly-Ed25519";
 /// The hub's close code for a device the person disconnected (hubproto.CloseRevoked).
 const CLOSE_REVOKED: u16 = 4010;
@@ -335,7 +336,7 @@ pub struct Status {
 
 pub type MCPReply = Pin<Box<dyn Future<Output = Value> + Send>>;
 pub type MCPHandler = dyn Fn(Arc<AtomicU8>, Value) -> MCPReply + Send + Sync;
-type PersistRevocation = dyn Fn(&Grants) -> Result<(), String> + Send + Sync;
+type PersistRevocation = dyn Fn(&Grants, &[String]) -> Result<(), String> + Send + Sync;
 type ReceiveChatFeed = dyn Fn(Value) + Send + Sync;
 
 /// What the link shares with the app: the rights (the app changes them, the link reads them), the status, and what
@@ -345,6 +346,7 @@ pub struct Shared {
     mcp: Option<Box<MCPHandler>>,
     persist_revocation: Option<Box<PersistRevocation>>,
     chat_feed: Option<Box<ReceiveChatFeed>>,
+    online_changed: Option<Box<dyn Fn() + Send + Sync>>,
     pub status: Mutex<Status>,
     out: Mutex<Option<mpsc::UnboundedSender<String>>>,
     /// Saves the rights after the hub took some away.
@@ -364,6 +366,7 @@ impl Shared {
             mcp: None,
             persist_revocation: None,
             chat_feed: None,
+            online_changed: None,
             status: Mutex::new(Status { state: "off".into(), ..Default::default() }),
             out: Mutex::new(None),
             on_grants,
@@ -377,11 +380,13 @@ impl Shared {
         on_revoked: Box<dyn Fn() + Send + Sync>,
         mcp: Box<MCPHandler>,
         chat_feed: Box<ReceiveChatFeed>,
+        online_changed: Box<dyn Fn() + Send + Sync>,
     ) -> Arc<Shared> {
         let mut shared = Self::new(grants, Box::new(|_| {}), on_revoked);
         let config = Arc::get_mut(&mut shared).unwrap();
         config.mcp = Some(mcp);
         config.chat_feed = Some(chat_feed);
+        config.online_changed = Some(online_changed);
         config.persist_revocation = Some(persist_revocation);
         shared
     }
@@ -398,8 +403,15 @@ impl Shared {
 
     fn set_state(&self, state: &str, error: Option<String>) {
         let mut s = self.status.lock().unwrap();
+        let changed = (s.state == "online") != (state == "online");
         s.state = state.into();
         s.error = error;
+        drop(s);
+        if changed {
+            if let Some(callback) = &self.online_changed {
+                callback();
+            }
+        }
     }
 
     /// The person changed the rights here: kept, and told to the hub when the link is up.
@@ -441,6 +453,8 @@ pub fn start(me: Identity, shared: Arc<Shared>) -> (LinkHandle, impl std::future
 }
 
 enum End {
+    RequestsOnly,
+    RestoreToolLink,
     Stopped,
     Revoked,
     Lost(String),
@@ -454,7 +468,16 @@ async fn run(me: Identity, shared: Arc<Shared>, mut stop: watch::Receiver<bool>)
         }
         shared.set_state("connecting", None);
         let started = Instant::now();
-        match link_once(&me, &shared, &mut stop).await {
+        let mut end = link_once(&me, &shared, &mut stop, false).await;
+        if matches!(end, End::RequestsOnly) {
+            shared.set_state("waiting", Some("Device tools are off".into()));
+            end = link_once(&me, &shared, &mut stop, true).await;
+        }
+        match end {
+            End::RestoreToolLink => {
+                backoff = Duration::from_secs(1);
+            }
+            End::RequestsOnly => unreachable!("the requests link does not fall back"),
             End::Stopped => break,
             End::Revoked => {
                 shared.set_state("revoked", None);
@@ -486,11 +509,19 @@ pub fn is_revoked_dial(body: &[u8]) -> bool {
     v["details"]["reason"] == "revoked"
 }
 
-async fn link_once(me: &Identity, shared: &Arc<Shared>, stop: &mut watch::Receiver<bool>) -> End {
-    let url = match dial_url(&me.hub) {
+async fn link_once(
+    me: &Identity,
+    shared: &Arc<Shared>,
+    stop: &mut watch::Receiver<bool>,
+    requests_only: bool,
+) -> End {
+    let mut url = match dial_url(&me.hub) {
         Ok(u) => u,
         Err(e) => return End::Lost(e),
     };
+    if requests_only {
+        url.set_path(REQUESTS_DIAL_PATH);
+    }
     let Some(host) = dial_host(&url) else { return End::Lost("bad hub address".into()) };
     let mut nonce = [0u8; 16];
     if SystemRandom::new().fill(&mut nonce).is_err() {
@@ -512,8 +543,9 @@ async fn link_once(me: &Identity, shared: &Arc<Shared>, stop: &mut watch::Receiv
         headers.insert("X-Harnessly-Shell-Version", v);
     }
     let mut cfg = WebSocketConfig::default();
-    cfg.max_message_size = Some(MAX_FRAME);
-    cfg.max_frame_size = Some(MAX_FRAME);
+    let limit = if requests_only { 256 << 10 } else { MAX_FRAME };
+    cfg.max_message_size = Some(limit);
+    cfg.max_frame_size = Some(limit);
     let dial = tokio_tungstenite::connect_async_with_config(req, Some(cfg), false);
     let ws = tokio::select! {
         r = tokio::time::timeout(Duration::from_secs(30), dial) => r,
@@ -525,11 +557,17 @@ async fn link_once(me: &Identity, shared: &Arc<Shared>, stop: &mut watch::Receiv
             if resp.status() == 403 && is_revoked_dial(resp.body().as_deref().unwrap_or_default()) {
                 return End::Revoked;
             }
+            if !requests_only && resp.status() == 404 && shared.chat_feed.is_some() {
+                return End::RequestsOnly;
+            }
             return End::Lost(format!("the hub refused the link: {}", resp.status()));
         }
         Ok(Err(e)) => return End::Lost(e.to_string()),
         Ok(Ok((ws, _))) => ws,
     };
+    if requests_only {
+        return request_feed(ws, shared, stop).await;
+    }
     let (mut sink, mut stream) = ws.split();
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<String>();
     let hello = {
@@ -585,6 +623,56 @@ async fn link_once(me: &Identity, shared: &Arc<Shared>, stop: &mut watch::Receiv
     end
 }
 
+// The fallback link is deliberately read-only. It does not publish grants or use
+// the tool dispatcher, even if a tool frame reaches this connection.
+async fn request_feed(
+    mut ws: tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>,
+    shared: &Arc<Shared>,
+    stop: &mut watch::Receiver<bool>,
+) -> End {
+    let feed = shared.chat_feed.as_ref().expect("only agents with a feed open this link");
+    let end = loop {
+        let message = tokio::select! {
+            _ = stop.changed() => break End::Stopped,
+            message = ws.next() => message,
+        };
+        match message {
+            Some(Ok(Message::Text(text))) => {
+                let Ok(frame) = serde_json::from_str::<Value>(&text) else { continue };
+                let Some(id) = frame.get("id") else { continue };
+                if frame["op"] != "device.chat_feed" || !frame["chats"].is_array() {
+                    let refused = json!({"id": id, "ok": false, "error": "Unsupported on a requests link"});
+                    if ws.send(Message::text(refused.to_string())).await.is_err() {
+                        break End::Lost("The requests link could not answer".into());
+                    }
+                    continue;
+                }
+                let enabled = frame["enableToolLink"] == true;
+                feed(json!({"chats": [], "desktopRequests": frame["desktopRequests"].as_array().cloned().unwrap_or_default()}));
+                let reply = json!({"id": id, "ok": true, "result": {}});
+                if ws.send(Message::text(reply.to_string())).await.is_err() {
+                    break End::Lost("The requests link could not answer".into());
+                }
+                if enabled {
+                    break End::RestoreToolLink;
+                }
+            }
+            Some(Ok(Message::Close(frame))) => {
+                if frame.as_ref().map(|f| f.code) == Some(CloseCode::from(CLOSE_REVOKED)) {
+                    break End::Revoked;
+                }
+                break End::Lost("The hub closed the requests link".into());
+            }
+            Some(Ok(_)) => {}
+            Some(Err(e)) => break End::Lost(e.to_string()),
+            None => break End::Lost("The hub closed the requests link".into()),
+        }
+    };
+    feed(json!({"chats": [], "desktopRequests": []}));
+    let _ = ws.close(None).await;
+    end
+}
+
 /// One request of the hub: the answer frame, or None for a frame that is not a request.
 #[cfg(test)]
 async fn handle(shared: &Shared, text: &str) -> Option<String> {
@@ -601,7 +689,7 @@ async fn handle_session(shared: &Shared, session: Arc<AtomicU8>, text: &str) -> 
             let left = shared.grants.lock().unwrap().without(&names);
             *shared.grants.lock().unwrap() = left.clone();
             let saved = match &shared.persist_revocation {
-                Some(save) => save(&left),
+                Some(save) => save(&left, &names),
                 None => {
                     (shared.on_grants)(&left);
                     Ok(())
@@ -857,6 +945,122 @@ fn parse_sips_size(out: &str) -> (u32, u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn status_observer_notifies_on_online_edges() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let changes = Arc::new(AtomicUsize::new(0));
+        let observer = changes.clone();
+        let mut shared = Shared::new(Grants::default(), Box::new(|_| {}), Box::new(|| {}));
+        Arc::get_mut(&mut shared).unwrap().online_changed = Some(Box::new(move || {
+            observer.fetch_add(1, Ordering::Relaxed);
+        }));
+        shared.set_state("connecting", None);
+        shared.set_state("waiting", Some("Offline".into()));
+        assert_eq!(changes.load(Ordering::Relaxed), 0);
+        shared.set_state("online", None);
+        shared.set_state("online", None);
+        assert_eq!(changes.load(Ordering::Relaxed), 1);
+        shared.set_state("off", None);
+        assert_eq!(changes.load(Ordering::Relaxed), 2);
+    }
+
+    #[tokio::test]
+    async fn requests_link_is_read_only_until_the_hub_enables_tools() {
+        use tokio_tungstenite::{accept_hdr_async, tungstenite::handshake::server::Request};
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let (feed_tx, mut feed_rx) = mpsc::unbounded_channel();
+        let shared = Shared::new_mcp(
+            Grants::default(),
+            Box::new(|_, _| Ok(())),
+            Box::new(|| panic!("The fixture does not revoke the device")),
+            Box::new(|_, _| panic!("A requests-only connection must not dispatch tools")),
+            Box::new(move |frame| {
+                let _ = feed_tx.send(frame);
+            }),
+            Box::new(|| {}),
+        );
+        let me = Identity {
+            id: "dv_fixture".into(),
+            hub: format!("http://{}", server.local_addr().unwrap()),
+            seed: [5; 32],
+            shell_version: "fixture".into(),
+        };
+        let (handle, task) = start(me, shared);
+        let agent = tokio::spawn(task);
+        tokio::time::timeout(Duration::from_secs(8), async {
+            let (socket, _) = server.accept().await.unwrap();
+            let refused = accept_hdr_async(socket, |request: &Request, _| {
+                assert_eq!(request.uri().path(), DIAL_PATH);
+                Err(tungstenite::http::Response::builder()
+                    .status(404)
+                    .body(None)
+                    .unwrap())
+            })
+            .await;
+            assert!(refused.is_err());
+
+            let (socket, _) = server.accept().await.unwrap();
+            let mut feed = accept_hdr_async(socket, |request: &Request, reply| {
+                assert_eq!(request.uri().path(), REQUESTS_DIAL_PATH);
+                assert!(request.headers().contains_key("Authorization"));
+                Ok(reply)
+            })
+            .await
+            .unwrap();
+            feed.send(Message::text(
+                json!({"id": "tool", "op": "device.mcp"}).to_string(),
+            ))
+            .await
+            .unwrap();
+            let denied = feed.next().await.unwrap().unwrap().into_text().unwrap();
+            assert_eq!(serde_json::from_str::<Value>(&denied).unwrap()["ok"], false);
+
+            let card = json!({"requestId": "abcdefghijkmnpqrstuv", "kind": "enableDevices"});
+            feed.send(Message::text(
+                json!({
+                    "id": "card", "op": "device.chat_feed", "chats": [],
+                    "desktopRequests": [card],
+                })
+                .to_string(),
+            ))
+            .await
+            .unwrap();
+            let acknowledged = feed.next().await.unwrap().unwrap().into_text().unwrap();
+            assert_eq!(
+                serde_json::from_str::<Value>(&acknowledged).unwrap()["ok"],
+                true
+            );
+            assert_eq!(feed_rx.recv().await.unwrap()["desktopRequests"][0], card);
+
+            feed.send(Message::text(
+                json!({
+                    "id": "resume", "op": "device.chat_feed", "chats": [], "enableToolLink": true,
+                })
+                .to_string(),
+            ))
+            .await
+            .unwrap();
+            let acknowledged = feed.next().await.unwrap().unwrap().into_text().unwrap();
+            assert_eq!(
+                serde_json::from_str::<Value>(&acknowledged).unwrap()["ok"],
+                true
+            );
+            let (socket, _) = server.accept().await.unwrap();
+            let mut tools = accept_hdr_async(socket, |request: &Request, reply| {
+                assert_eq!(request.uri().path(), DIAL_PATH);
+                Ok(reply)
+            })
+            .await
+            .unwrap();
+            let hello = tools.next().await.unwrap().unwrap().into_text().unwrap();
+            assert_eq!(serde_json::from_str::<Value>(&hello).unwrap()["mcp"], true);
+            handle.stop();
+            agent.await.unwrap();
+        })
+        .await
+        .unwrap();
+    }
 
     #[test]
     fn base64_matches_the_standard() {

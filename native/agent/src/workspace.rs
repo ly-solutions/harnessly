@@ -1,9 +1,13 @@
+#[path = "access.rs"]
+mod access;
+pub(crate) use access::{file_path, Pending};
+
 use crate::device_link::{self, Grants, Identity, KeyStore, LinkHandle, Shared};
 use crate::protocol::{Group, ToolCall};
 use crate::wire::{RefusalCode, WorkspaceAction, WorkspaceUpdate, VERSION};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -12,14 +16,35 @@ use tokio::runtime::Handle;
 use url::Url;
 use uuid::Uuid;
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 struct Workspace {
     origin: String,
     device: Option<String>,
     #[serde(default)]
     grants: Grants,
+    #[serde(default = "default_ask_policy")]
+    ask: BTreeSet<Group>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    bookmarks: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     tools_folder: Option<PathBuf>,
+}
+
+fn default_ask_policy() -> BTreeSet<Group> {
+    [Group::Files, Group::Computer, Group::Browser].into()
+}
+
+impl Default for Workspace {
+    fn default() -> Self {
+        Self {
+            origin: String::new(),
+            device: None,
+            grants: Grants::default(),
+            ask: default_ask_policy(),
+            bookmarks: BTreeMap::new(),
+            tools_folder: None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -89,12 +114,32 @@ struct DesktopArtifact {
 }
 
 #[derive(Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct DesktopFeed {
     chats: Vec<DesktopChat>,
     #[serde(default)]
     limits: Vec<DesktopLimit>,
     #[serde(default)]
     inbox: Vec<DesktopInboxItem>,
+    #[serde(default)]
+    desktop_requests: Vec<DesktopRequest>,
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DesktopRequest {
+    request_id: String,
+    kind: String,
+    agent: DesktopRequestAgent,
+    started_at: u64,
+    expires_at: u64,
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DesktopRequestAgent {
+    machine_id: String,
+    conversation_id: String,
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -124,6 +169,7 @@ struct State {
     links: BTreeMap<String, (LinkHandle, Arc<Shared>)>,
     active: Option<String>,
     paused: bool,
+    requests: Vec<Pending>,
     generations: BTreeMap<String, u64>,
     chat_feeds: BTreeMap<String, DesktopFeed>,
 }
@@ -141,11 +187,12 @@ pub struct Registry {
 impl Registry {
     pub fn open(root: PathBuf, runtime: Handle) -> io::Result<Arc<Self>> {
         fs::create_dir_all(&root)?;
-        let entries = match fs::read(root.join("workspaces.json")) {
+        let mut entries = match fs::read(root.join("workspaces.json")) {
             Ok(raw) => serde_json::from_slice(&raw)?,
             Err(err) if err.kind() == io::ErrorKind::NotFound => Default::default(),
             Err(err) => return Err(err),
         };
+        Self::restore_bookmarks(&mut entries);
         let registry = Arc::new(Self {
             root,
             #[cfg(all(target_os = "macos", not(test)))]
@@ -239,6 +286,7 @@ impl Registry {
             }
             WorkspaceAction::Remove if update.origin.is_none() && update.device_id.is_none() => {
                 state.chat_feeds.remove(&id);
+                Self::clear_requests(&mut state, &id);
                 #[cfg(all(target_os = "macos", not(test)))]
                 self.executors.stop(Some(&id));
                 if let Some((link, _)) = state.links.remove(&id) {
@@ -284,6 +332,8 @@ impl Registry {
     fn announce_local_change(&self) {
         #[cfg(any(target_os = "macos", test))]
         let _ = self.local_updates.send(());
+        #[cfg(all(target_os = "macos", not(test)))]
+        crate::mac::state_changed();
     }
 
     fn persist(&self, state: &mut State, entries: BTreeMap<String, Workspace>) -> io::Result<()> {
@@ -317,11 +367,11 @@ impl Registry {
         let feeds = Arc::downgrade(self);
         let shared = Shared::new_mcp(
             workspace.grants.clone(),
-            Box::new(move |grants| {
+            Box::new(move |grants, revoked| {
                 keeper
                     .upgrade()
                     .ok_or("Agent stopping")?
-                    .record_revoke(&grants_id, grants)
+                    .record_revoke(&grants_id, grants, revoked)
                     .map_err(|_| "Failed to save revoked permissions".to_string())
             }),
             Box::new(move || {
@@ -332,14 +382,18 @@ impl Registry {
             Box::new(move |session, request| {
                 let caller = caller.clone();
                 let id = call_id.clone();
-                Box::pin(
-                    async move { crate::protocol::handle(caller, &id, session, request).await },
-                )
+                Box::pin(async move {
+                    crate::protocol::handle(caller, &id, session, request, true).await
+                })
             }),
             Box::new(move |feed| {
                 if let Some(registry) = feeds.upgrade() {
                     registry.update_feed(&feed_id, feed);
                 }
+            }),
+            Box::new(|| {
+                #[cfg(all(target_os = "macos", not(test)))]
+                crate::mac::state_changed();
             }),
         );
         let (link, task) = device_link::start(me, shared.clone());
@@ -347,9 +401,10 @@ impl Registry {
         self.runtime.spawn(task);
     }
 
-    fn record_revoke(&self, id: &str, grants: &Grants) -> io::Result<()> {
+    fn record_revoke(&self, id: &str, grants: &Grants, revoked: &[String]) -> io::Result<()> {
         let mut state = self.state.lock().unwrap();
         let mut entries = state.entries.clone();
+        Self::clear_requests(&mut state, id);
         let mut grants = grants.clone();
         if !grants.screen || !grants.apps || !grants.clipboard {
             grants.screen = false;
@@ -363,6 +418,23 @@ impl Registry {
                 let id = id.to_owned();
                 std::thread::spawn(move || crate::mac::stop_runtime(&id));
             }
+            for name in revoked {
+                match name.as_str() {
+                    "files" => {
+                        entry.ask.remove(&Group::Files);
+                    }
+                    "browser" => {
+                        entry.ask.remove(&Group::Browser);
+                    }
+                    "screen" | "apps" | "clipboard" => {
+                        entry.ask.remove(&Group::Computer);
+                    }
+                    _ => {}
+                }
+            }
+            entry
+                .bookmarks
+                .retain(|root, _| grants.files.contains(root));
             entry.grants = grants.clone();
         }
         *state.generations.entry(id.into()).or_default() += 1;
@@ -383,12 +455,15 @@ impl Registry {
         }
         state.links.remove(id);
         state.chat_feeds.remove(id);
+        Self::clear_requests(&mut state, id);
         #[cfg(all(target_os = "macos", not(test)))]
         self.executors.stop(Some(id));
         let _ = KeyStore::new(self.root.clone()).erase(id);
         entry.grants = Grants::default();
         entry.device = None;
         entry.tools_folder = None;
+        entry.ask.clear();
+        entry.bookmarks.clear();
         let _ = self.persist(&mut state, entries);
     }
 
@@ -411,7 +486,26 @@ impl Registry {
         call: &ToolCall,
     ) -> Result<(u64, Grants), RefusalCode> {
         let state = self.state.lock().unwrap();
-        let grants = permit(&state, id, group)?;
+        let checked = permit(&state, id, group).and_then(|grants| {
+            if group == Group::Files
+                && access::file_path(&call.arguments)
+                    .is_some_and(|path| !grants.files.iter().any(|root| path.starts_with(root)))
+            {
+                return Err(RefusalCode::NeedsPermission);
+            }
+            Ok(grants)
+        });
+        if matches!(checked, Err(RefusalCode::NeedsPermission))
+            && state
+                .entries
+                .get(id)
+                .is_some_and(|entry| entry.ask.contains(&group))
+        {
+            // Reserve a refused ask too. An approval authorizes a fresh call,
+            // never a retry using the request's original idempotency key.
+            reserve_call(&self.root, id, call)?;
+        }
+        let grants = checked?;
         reserve_call(&self.root, id, call)?;
         Ok((
             state.generations.get(id).copied().unwrap_or_default(),
@@ -525,6 +619,17 @@ impl Registry {
         feed.chats.truncate(64);
         feed.limits.truncate(24);
         feed.inbox.truncate(12);
+        feed.desktop_requests.truncate(96);
+        feed.desktop_requests.retain(|request| {
+            request.request_id.len() == 20
+                && request
+                    .request_id
+                    .bytes()
+                    .all(|ch| ch.is_ascii_lowercase() || (b'2'..=b'7').contains(&ch))
+                && matches!(request.kind.as_str(), "enableDevices" | "openMacApp")
+                && (1..=128).contains(&request.agent.machine_id.len())
+                && (1..=128).contains(&request.agent.conversation_id.len())
+        });
         feed.chats.retain(|chat| {
             !chat.conversation_id.is_empty()
                 && chat.conversation_id.len() <= 128
@@ -554,12 +659,14 @@ impl Registry {
             "chats": state.chat_feeds.get(id).map(|feed| feed.chats.as_slice()).unwrap_or_default(),
             "limits": state.chat_feeds.get(id).map(|feed| feed.limits.as_slice()).unwrap_or_default(),
             "inbox": state.chat_feeds.get(id).map(|feed| feed.inbox.as_slice()).unwrap_or_default(),
+            "desktopRequests": state.chat_feeds.get(id).map(|feed| feed.desktop_requests.as_slice()).unwrap_or_default(),
             "feedReady": state.chat_feeds.contains_key(id),
             "paired": entry.device.is_some(),
+            "deviceId": entry.device,
             "tools": entry.tools_folder.is_some(),
             "online": state.links.get(id).is_some_and(|(_, link)| link.status.lock().unwrap().state == "online"),
         })).collect();
-        json!({"paused": state.paused, "spaces": spaces})
+        json!({"paused": state.paused, "spaces": spaces, "permissionRequests": Self::active_requests(&state, None)})
     }
 
     pub fn pause(&self, paused: bool) {
@@ -567,6 +674,7 @@ impl Registry {
         state.paused = paused;
         self.announce_local_change();
         if paused {
+            state.requests.clear();
             #[cfg(all(target_os = "macos", not(test)))]
             self.executors.stop(None);
             let ids: Vec<_> = state.entries.keys().cloned().collect();
@@ -587,6 +695,22 @@ impl Registry {
         folders: Vec<String>,
     ) -> io::Result<()> {
         let mut state = self.state.lock().unwrap();
+        self.set_grant(&mut state, id, group, enabled, folders)?;
+        if !enabled {
+            Self::clear_requests(&mut state, id);
+            self.announce_local_change();
+        }
+        Ok(())
+    }
+
+    fn set_grant(
+        &self,
+        state: &mut State,
+        id: &str,
+        group: Group,
+        enabled: bool,
+        folders: Vec<String>,
+    ) -> io::Result<()> {
         let mut entries = state.entries.clone();
         let entry = entries
             .get_mut(id)
@@ -602,17 +726,30 @@ impl Registry {
             Group::Files => {
                 #[cfg(all(target_os = "macos", not(test)))]
                 self.executors.stop(Some(id));
-                grants.files = if enabled { folders } else { Vec::new() };
+                if enabled {
+                    for folder in folders {
+                        if !grants.files.contains(&folder) {
+                            grants.files.push(folder);
+                        }
+                    }
+                } else {
+                    grants.files.clear();
+                    entry.bookmarks.clear();
+                }
             }
         }
         let grants = grants.clean();
         entry.grants = grants.clone();
-        self.persist(&mut state, entries)?;
+        self.persist(state, entries)?;
         *state.generations.entry(id.into()).or_default() += 1;
         if let Some((_, link)) = state.links.get(id) {
             link.set_grants(grants);
         }
         Ok(())
+    }
+
+    fn clear_requests(state: &mut State, id: &str) {
+        state.requests.retain(|p| p.workspace_id() != id);
     }
 
     pub fn audit(&self, id: &str, tool: &str, stage: &str) {
@@ -641,13 +778,13 @@ impl Registry {
 fn permit(state: &State, id: &str, group: Group) -> Result<Grants, RefusalCode> {
     let (_, link) = state.links.get(id).ok_or(RefusalCode::UiUnavailable)?;
     let grants = link.grants.lock().unwrap().clone();
-    if !group.granted(&grants) {
-        return Err(RefusalCode::NeedsPermission);
-    }
     if state.paused
         || (group != Group::Files && state.active.as_deref().is_some_and(|active| active != id))
     {
         return Err(RefusalCode::UiUnavailable);
+    }
+    if !group.granted(&grants) {
+        return Err(RefusalCode::NeedsPermission);
     }
     Ok(grants)
 }
@@ -747,7 +884,8 @@ mod tests {
         payload["model"] = json!("gpt-6.2-sol");
         payload["questionId"] = json!("q:fixture");
         payload["gate"] = json!({"id":"q:fixture", "items":[{"text":"Какой вариант?", "multi":false, "options":[{"id":"0","label":"Первый","scope":null}]}]});
-        payload["result"] = json!({"answer":"Готово", "artifacts":[{"kind":"doc","title":"Отчёт","url":null}]});
+        payload["result"] =
+            json!({"answer":"Готово", "artifacts":[{"kind":"doc","title":"Отчёт","url":null}]});
         let chat: DesktopChat = serde_json::from_value(payload.clone()).unwrap();
         let exported = serde_json::to_value(chat).unwrap();
         assert_eq!(exported["provider"], payload["provider"]);

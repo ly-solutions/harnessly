@@ -32,6 +32,14 @@ final class ReplyBox: @unchecked Sendable {
     }
 }
 
+func agentAccess(_ payload: String) -> Data {
+    guard let response = payload.withCString(hl_agent_access) else {
+        return refused("ui_unavailable", "Access registry unavailable")
+    }
+    defer { hl_agent_free(response) }
+    return Data(String(cString: response).utf8)
+}
+
 private final class AgentControl: NSObject, HLAgentControl {
     private weak var host: AgentHost?
     private weak var connection: NSXPCConnection?
@@ -55,6 +63,17 @@ private final class AgentControl: NSObject, HLAgentControl {
 
     func requestPermission(_ request: Data, reply: @escaping (Data) -> Void) {
         DispatchQueue.main.async { reply(AgentMenu.workspacePermissions(request, prompt: true)) }
+    }
+
+    func access(_ request: Data, reply: @escaping (Data) -> Void) {
+        guard request.count <= 16_384, let input = String(data: request, encoding: .utf8), !input.contains("\0"),
+              let payload = (try? JSONSerialization.jsonObject(with: request)) as? [String: Any]
+        else { reply(refused("invalid_request", "Invalid access request")); return }
+        if payload["action"] as? String == "folders" {
+            DispatchQueue.main.async { reply(AgentMenu.workspaceFolders(payload)) }
+            return
+        }
+        reply(agentAccess(input))
     }
 
     @objc func desktopUpdate(_ request: Data, reply: @escaping (Data) -> Void) {
@@ -99,6 +118,9 @@ private final class AgentControl: NSObject, HLAgentControl {
 }
 
 private final class AgentHost: NSObject, NSXPCListenerDelegate, @unchecked Sendable {
+    enum DecisionKind { case desktopOptIn, devicePermission }
+    enum ContentKind { case question, attachment }
+
     private let requirement: String
     private let appURL: URL
     private let listener: NSXPCListener
@@ -169,6 +191,37 @@ private final class AgentHost: NSObject, NSXPCListenerDelegate, @unchecked Senda
         AgentMenu.setDesktopUpdate(nil)
     }
 
+    @MainActor
+    func sendContent(_ request: Data, kind: ContentKind, before deadline: DispatchTime, box: ReplyBox) {
+        guard .now() < deadline, !launchError else {
+            box.finish(refused("ui_unavailable", "The desktop app is unavailable"))
+            return
+        }
+        if let browser {
+            let proxy = browser.remoteObjectProxyWithErrorHandler { _ in
+                box.finish(refused("outcome_unknown", "The answer was not confirmed"))
+            } as? HLAppBrowser
+            let selector = switch kind {
+            case .question: #selector(HLAppBrowser.questionAnswer(_:reply:))
+            case .attachment: #selector(HLAppBrowser.notchFileAttachment(_:reply:))
+            }
+            guard let proxy, proxy.responds(to: selector) else {
+                box.finish(refused("ui_unavailable", "The desktop app does not support this notch action"))
+                return
+            }
+            switch kind {
+            case .question: proxy.questionAnswer?(request, reply: box.finish)
+            case .attachment: proxy.notchFileAttachment?(request, reply: box.finish)
+            }
+            return
+        }
+        launchAppInBackground()
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(150)) {
+            self.sendContent(request, kind: kind, before: deadline, box: box)
+        }
+    }
+
+    @MainActor
     func invoke(_ request: Data, workspace: String, generation: UInt64, before deadline: DispatchTime, box: ReplyBox) {
         guard workspace.withCString({ hl_agent_can_dispatch($0, true, generation) }) else {
             box.finish(refused("ui_unavailable", "Browser access paused before dispatch"))
@@ -192,25 +245,164 @@ private final class AgentHost: NSObject, NSXPCListenerDelegate, @unchecked Senda
             box.finish(refused("ui_unavailable", "The desktop app could not be started"))
             return
         }
-        if !launching && NSRunningApplication.runningApplications(withBundleIdentifier: HLDesktopIdentifier).isEmpty {
-            launching = true
-            let config = NSWorkspace.OpenConfiguration()
-            config.activates = false
-            config.arguments = [HLAgentBackgroundArgument]
-            NSWorkspace.shared.openApplication(at: appURL, configuration: config) { _, error in
-                DispatchQueue.main.async {
-                    self.launching = false
-                    self.launchError = error != nil
-                }
-            }
-        }
+        launchAppInBackground()
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(50)) {
             self.invoke(request, workspace: workspace, generation: generation, before: deadline, box: box)
         }
     }
+
+    @MainActor
+    private func launchAppInBackground() {
+        guard !launching, NSRunningApplication.runningApplications(withBundleIdentifier: HLDesktopIdentifier).isEmpty
+        else { return }
+        launching = true
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = false
+        config.arguments = [HLAgentBackgroundArgument]
+        NSWorkspace.shared.openApplication(at: appURL, configuration: config) { _, error in
+            DispatchQueue.main.async {
+                self.launching = false
+                self.launchError = error != nil
+            }
+        }
+    }
+
+    @MainActor
+    func sendDesktopDecision(_ request: Data, reply: ReplyBox, before deadline: DispatchTime,
+                             kind: DecisionKind = .desktopOptIn) {
+        guard .now() < deadline else {
+            reply.finish(refused("ui_unavailable", "The desktop app did not attach"))
+            return
+        }
+        if let browser,
+           let remote = browser.remoteObjectProxyWithErrorHandler({ _ in
+               reply.finish(refused("ui_unavailable", "The signed app connection closed"))
+           }) as? HLAppBrowser {
+            switch kind {
+            case .desktopOptIn:
+                remote.desktopRequestDecision?(request, reply: reply.finish)
+            case .devicePermission:
+                remote.devicePermissionDecision?(request, reply: reply.finish)
+            }
+            return
+        }
+        launchAppInBackground()
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(150)) {
+            self.sendDesktopDecision(request, reply: reply, before: deadline, kind: kind)
+        }
+    }
+
 }
 
 private var host: AgentHost?
+
+@MainActor
+func decideNotchPermission(_ id: NotchDesktopRequest.ID, device: String, decision: NotchDesktopDecision,
+                           completion: @escaping (Bool) -> Void) {
+    guard let host, let request = try? JSONSerialization.data(withJSONObject: [
+        "version": HLAgentXPCVersion, "workspaceId": id.workspace, "deviceId": device,
+        "requestId": id.request, "decision": decision.rawValue
+    ]) else {
+        completion(false)
+        return
+    }
+    let response = ReplyBox()
+    let expected = decision == .allow ? "allowed" : "denied"
+    host.sendDesktopDecision(request, reply: response, before: .now() + .seconds(8), kind: .devicePermission)
+    DispatchQueue.global(qos: .userInitiated).async {
+        let data = response.wait(until: .now() + .seconds(40))
+            .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        let result = data?["result"] as? [String: Any]
+        DispatchQueue.main.async { completion(result?["state"] as? String == expected) }
+    }
+}
+
+// Called by the local notch controls after the person presses a decision.
+@MainActor
+func decideDesktopRequest(workspaceId: String, requestId: String, decision: String, completion: @escaping (Bool) -> Void) {
+    guard decision == "allow" || decision == "deny",
+          let host, let snapshot = hl_agent_spaces() else {
+        completion(false)
+        return
+    }
+    defer { hl_agent_free(snapshot) }
+    let data = Data(String(cString: snapshot).utf8)
+    let now = Date().timeIntervalSince1970 * 1_000
+    guard let state = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+          let spaces = state["spaces"] as? [[String: Any]],
+          let space = spaces.first(where: { $0["id"] as? String == workspaceId }),
+          let requests = space["desktopRequests"] as? [[String: Any]],
+          requests.contains(where: {
+              $0["requestId"] as? String == requestId && ($0["expiresAt"] as? Double ?? 0) > now
+          }),
+          let request = try? JSONSerialization.data(withJSONObject: [
+              "version": HLAgentXPCVersion, "workspaceId": workspaceId, "requestId": requestId, "decision": decision,
+          ]) else {
+        completion(false)
+        return
+    }
+    let expected = decision == "allow" ? "allowed" : "denied"
+    let reply = ReplyBox()
+    host.sendDesktopDecision(request, reply: reply, before: .now() + .seconds(8))
+    DispatchQueue.global(qos: .userInitiated).async {
+        let bytes = reply.wait(until: .now() + .seconds(30))
+        let body = bytes.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+        let result = body?["result"] as? [String: Any]
+        let accepted = result?["state"] as? String == expected
+        DispatchQueue.main.async { completion(accepted) }
+    }
+}
+
+@MainActor
+func sendNotchAnswer(_ question: NotchQuestion, answers: [NotchItemAnswer], operation: UUID,
+                     completion: @escaping (Bool) -> Void) {
+    struct Request: Encodable {
+        let version: UInt32
+        let workspaceId: String
+        let deviceId: String
+        let machineId: String
+        let conversationId: String
+        let questionId: String
+        let opId: UUID
+        let answers: [NotchItemAnswer]
+    }
+    let target = question.target
+    guard let host, let bytes = try? JSONEncoder().encode(Request(
+        version: HLAgentXPCVersion, workspaceId: target.id.workspace, deviceId: question.deviceID, machineId: target.machine,
+        conversationId: target.id.conversation, questionId: question.gate.id, opId: operation, answers: answers
+    )) else {
+        completion(false)
+        return
+    }
+    let box = ReplyBox()
+    host.sendContent(bytes, kind: .question, before: .now() + .seconds(8), box: box)
+    waitForNotchReply(box, completion: completion)
+}
+
+@MainActor
+func attachNotchFile(_ file: NotchFileDrop, target: NotchDropTarget, completion: @escaping (Bool) -> Void) {
+    guard let host, let bytes = try? JSONSerialization.data(withJSONObject: [
+        "version": HLAgentXPCVersion, "workspaceId": target.id.workspace, "deviceId": target.deviceID,
+        "machineId": target.target.machine, "conversationId": target.id.conversation,
+        "dropId": file.id.uuidString, "name": file.name
+    ]) else {
+        completion(false)
+        return
+    }
+    let box = ReplyBox()
+    host.sendContent(bytes, kind: .attachment, before: .now() + .seconds(8), box: box)
+    waitForNotchReply(box, completion: completion)
+}
+
+private func waitForNotchReply(_ box: ReplyBox, completion: @escaping (Bool) -> Void) {
+    DispatchQueue.global(qos: .userInitiated).async {
+        let response = box.wait(until: .now() + .seconds(55))
+            .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        let accepted = response?["version"] as? UInt32 == HLAgentXPCVersion
+            && response?["result"] is [String: Any]
+        DispatchQueue.main.async { completion(accepted) }
+    }
+}
 
 @_cdecl("hl_app_browser")
 func appBrowser(_ input: UnsafePointer<CChar>, _ space: UnsafePointer<CChar>, _ deadlineMs: UInt64, _ generation: UInt64) -> UnsafeMutablePointer<CChar>? {

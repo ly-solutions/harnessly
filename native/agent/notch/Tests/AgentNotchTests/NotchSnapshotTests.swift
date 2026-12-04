@@ -56,6 +56,31 @@ final class NotchSnapshotTests: XCTestCase {
         update.update = .init(version: "0.3.15", note: "Чёлка и быстрый вход")
         var oneAgent = NotchSnapshot()
         oneAgent.agents = [shell]
+        var optIn = NotchSnapshot(spaces: [.init(id: team, name: "Команда")])
+        optIn.desktopRequests = [
+            .init(id: .init(workspace: team, request: "aaaaaaaaaaaaaaaaaaaa"), expiresAt: now.addingTimeInterval(60))
+        ]
+        let permission = NotchSnapshot(
+            spaces: [.init(id: team, name: "Команда")],
+            desktopRequests: [.init(
+                id: .init(workspace: team, request: "10000000-0000-4000-8000-000000000001"),
+                expiresAt: now.addingTimeInterval(60),
+                kind: .permission(kind: .files, device: "dv_test", target: "~/Documents/Отчёты",
+                                  reason: "Агенту нужно прочитать файл")
+            )]
+        )
+        var answering = snapshot
+        answering.answers[try XCTUnwrap(review.question?.id)] = .sending
+        let drop = NotchSnapshot(
+            spaces: [.init(id: team, name: "Команда"), .init(id: bank, name: "Банк")],
+            dropTargets: [
+                .init(target: try XCTUnwrap(shell.target), name: shell.name, provider: shell.provider,
+                      updatedAt: 0, deviceID: "dv_test"),
+                .init(target: try XCTUnwrap(review.target), name: review.name, provider: review.provider,
+                      updatedAt: 0, deviceID: "dv_bank")
+            ],
+            fileDrop: .ready(.init(id: try XCTUnwrap(UUID(uuidString: team)), name: "Скрин дашборда.png"))
+        )
         let output = ProcessInfo.processInfo.environment["AGENT_NOTCH_SNAPSHOTS"].map {
             URL(fileURLWithPath: $0, isDirectory: true)
         }
@@ -74,6 +99,10 @@ final class NotchSnapshotTests: XCTestCase {
             ("10-one-agent", oneAgent, .widget(.agents), .agents, .agents, nil),
             ("11-question-peek", snapshot, nil, .question, .question,
              .init(kind: .reply, title: review.name, subtitle: "", agentID: review.id)),
+            ("12-enable-mac", optIn, nil, .question, .question, nil),
+            ("13-question-sending", answering, .chat(review.id), .question, .question, nil),
+            ("14-device-permission", permission, nil, .question, .question, nil),
+            ("15-file-drop", drop, .fileDrop, nil, nil, nil),
         ]
 
         var heights: [String: Int] = [:]
@@ -93,7 +122,7 @@ final class NotchSnapshotTests: XCTestCase {
                 (bitmap.colorAt(x: 560, y: y)?.alphaComponent ?? 0) < 0.05
             }
             heights[name] = try XCTUnwrap(firstClear, name)
-            if surface != nil || peek != nil || state.update != nil {
+            if surface != nil || peek != nil || state.update != nil || !state.desktopRequests.isEmpty {
                 XCTAssertTrue(hasText(bitmap), "The content of \(name) is visible on the snapshot")
             }
         }
@@ -113,11 +142,13 @@ final class NotchSnapshotTests: XCTestCase {
             id: key, name: title, status: status, startedAt: now.addingTimeInterval(-minutes * 60), progress: nil,
             needsReply: question, target: DesktopChatTarget(id: key, machine: "mac"),
             provider: provider, model: model,
+            questionID: question ? "q:review" : nil,
             gate: question ? .init(id: "q:review", items: [.init(
                 text: "можно прочитать папку договоров?", multi: false,
                 options: [.init(id: "0", label: "Разрешить", scope: nil), .init(id: "1", label: "Нет", scope: nil)]
             )]) : nil,
-            about: id == "shell" ? "Собирает .dmg на macOS-раннере и прогоняет смоук." : nil
+            about: id == "shell" ? "Собирает .dmg на macOS-раннере и прогоняет смоук." : nil,
+            deviceID: "dv_test"
         )
     }
 
