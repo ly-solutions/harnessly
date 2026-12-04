@@ -28,17 +28,19 @@ type Deps struct {
 	Reg Caller
 	Log *slog.Logger
 	// Now is the clock; nil means time.Now.
-	Now func() time.Time
+	Now          func() time.Time
+	OnChatChange func(ownerID string)
 }
 
 // Service takes the machines' chats: on connect it tells the agent where the copy stands (history.start), and it
 // applies the frames the agent sends, answering each frame of live events with how far its channel is stored.
 // Frames of one machine come in the order the agent sent them (the link hands its events over one by one).
 type Service struct {
-	db  *store.DB
-	reg Caller
-	log *slog.Logger
-	now func() time.Time
+	db           *store.DB
+	reg          Caller
+	log          *slog.Logger
+	now          func() time.Time
+	onChatChange func(ownerID string)
 	// apply stores a frame of live events (ApplyFrame).
 	apply func(ctx context.Context, db *store.DB, o Owner, f hubproto.HistoryEvents, now time.Time) (FrameResult, error)
 
@@ -53,7 +55,7 @@ const lagWarn = 5
 
 // New builds the service.
 func New(d Deps) *Service {
-	s := &Service{db: d.DB, reg: d.Reg, log: d.Log, now: d.Now, apply: ApplyFrame, unstored: map[string]int{}}
+	s := &Service{db: d.DB, reg: d.Reg, log: d.Log, now: d.Now, onChatChange: d.OnChatChange, apply: ApplyFrame, unstored: map[string]int{}}
 	if s.log == nil {
 		s.log = slog.Default()
 	}
@@ -139,6 +141,9 @@ func (s *Service) live(ctx context.Context, m store.Machine, raw json.RawMessage
 		}
 		s.notStored(ctx, m, f, err)
 		return nil
+	}
+	if s.onChatChange != nil {
+		s.onChatChange(m.CreatedBy)
 	}
 	s.mu.Lock()
 	delete(s.unstored, m.ID)

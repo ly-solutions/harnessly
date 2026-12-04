@@ -1,15 +1,26 @@
 use crate::protocol::Group;
+use crate::runtime::{self, LocalRuntime, RuntimeSettings};
 use crate::wire::{BrowserCall, Failure, Refusal, RefusalCode, Reply, WorkspaceUpdate, VERSION};
 use crate::workspace::Registry;
 use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{c_char, CStr, CString};
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use tokio::runtime::Runtime;
 
 struct Process {
     _runtime: Runtime,
     registry: Arc<Registry>,
+    local: Mutex<LocalRuns>,
+}
+
+#[derive(Default)]
+struct LocalRuns {
+    children: BTreeMap<String, LocalRuntime>,
+    starting: BTreeSet<String>,
+    stop_epoch: u64,
+    revisions: BTreeMap<String, u64>,
 }
 
 static PROCESS: OnceLock<Process> = OnceLock::new();
@@ -36,6 +47,7 @@ extern "C" fn hl_agent_start(root: *const c_char) -> bool {
         .set(Process {
             _runtime: runtime,
             registry,
+            local: Mutex::new(LocalRuns::default()),
         })
         .is_ok()
 }
@@ -49,8 +61,25 @@ extern "C" fn hl_agent_update(request: *const c_char) -> *mut c_char {
         Some(update) => match PROCESS
             .get()
             .ok_or(RefusalCode::UiUnavailable)
-            .and_then(|process| process.registry.update(update))
-        {
+            .and_then(|process| {
+                let removing = update.action == crate::wire::WorkspaceAction::Remove;
+                let id = update.workspace_id.clone();
+                let scope = removing
+                    .then(|| process.registry.runtime_access(&id))
+                    .flatten();
+                let result = process.registry.update(update)?;
+                if removing {
+                    stop_runtime(&id);
+                    if let Some((_, _, dir)) = scope {
+                        if let Err(err) = std::fs::remove_dir_all(dir) {
+                            if err.kind() != std::io::ErrorKind::NotFound {
+                                return Err(RefusalCode::UiUnavailable);
+                            }
+                        }
+                    }
+                }
+                Ok(result)
+            }) {
             Ok(result) => json!({"version": VERSION, "result": result}),
             Err(code) => {
                 json!({"version": VERSION, "error": {"code": code, "message": "Workspace update refused"}})
@@ -84,10 +113,22 @@ fn read_string(value: *const c_char) -> Result<String, ()> {
 
 #[no_mangle]
 extern "C" fn hl_agent_spaces() -> *mut c_char {
-    let value = PROCESS
+    let mut value = PROCESS
         .get()
         .map(|process| process.registry.display())
         .unwrap_or_default();
+    if let Some(process) = PROCESS.get() {
+        let local = process.local.lock().unwrap();
+        if let Some(spaces) = value["spaces"].as_array_mut() {
+            for space in spaces {
+                let active = space["id"]
+                    .as_str()
+                    .is_some_and(|id| local.children.contains_key(id));
+                space["runtime"] = json!(active);
+            }
+        }
+        value["localCLIs"] = json!(runtime::installed());
+    }
     CString::new(value.to_string()).unwrap().into_raw()
 }
 
@@ -95,6 +136,13 @@ extern "C" fn hl_agent_spaces() -> *mut c_char {
 extern "C" fn hl_agent_pause(paused: bool) {
     if let Some(process) = PROCESS.get() {
         process.registry.pause(paused);
+        if paused {
+            let mut local = process.local.lock().unwrap();
+            local.stop_epoch += 1;
+            let children = std::mem::take(&mut local.children);
+            drop(local);
+            std::thread::spawn(move || drop(children));
+        }
     }
 }
 
@@ -129,6 +177,69 @@ extern "C" fn hl_agent_grant(request: *const c_char) -> bool {
 }
 
 #[no_mangle]
+extern "C" fn hl_agent_local_runtime(request: *const c_char) -> *mut c_char {
+    let result = read_string(request)
+        .map_err(|_| "Invalid local runtime request".to_owned())
+        .and_then(|raw| {
+            serde_json::from_str::<Value>(&raw)
+                .map_err(|_| "Invalid local runtime request".to_owned())
+        })
+        .and_then(local_runtime_request);
+    let response = match result {
+        Ok(()) => json!({"started": true}),
+        Err(error) => json!({"error": error}),
+    };
+    CString::new(response.to_string()).unwrap().into_raw()
+}
+
+pub fn stop_runtime(id: &str) {
+    if let Some(process) = PROCESS.get() {
+        let mut local = process.local.lock().unwrap();
+        *local.revisions.entry(id.into()).or_default() += 1;
+        let running = local.children.remove(id);
+        drop(local);
+        drop(running);
+    }
+}
+
+fn local_runtime_request(value: Value) -> Result<(), String> {
+    let process = PROCESS.get().ok_or("Agent unavailable")?;
+    let id = value["id"].as_str().ok_or("Missing workspace ID")?;
+    let (origin, grants, dir) = process
+        .registry
+        .runtime_access(id)
+        .ok_or("Pair this workspace before starting a local runtime")?;
+    let mut local = process.local.lock().unwrap();
+    if value["stop"] == true {
+        drop(local);
+        stop_runtime(id);
+        return Ok(());
+    }
+    if local.children.contains_key(id) || !local.starting.insert(id.into()) {
+        return Err("The local runtime is already running or starting".into());
+    }
+    let epoch = local.stop_epoch;
+    let revision = local.revisions.get(id).copied().unwrap_or_default();
+    drop(local);
+    let settings = serde_json::from_value::<RuntimeSettings>(value["settings"].clone())
+        .map_err(|_| "Choose a working folder for this workspace".to_owned());
+    let result = settings.and_then(|settings| {
+        runtime::register(&dir, &origin, value["code"].as_str())?;
+        runtime::start(&dir, &settings, &grants)
+    });
+    let mut local = process.local.lock().unwrap();
+    local.starting.remove(id);
+    let runtime = result?;
+    if epoch != local.stop_epoch || revision != local.revisions.get(id).copied().unwrap_or_default()
+    {
+        drop(local);
+        return Err("The workspace was stopped before the runtime could start".into());
+    }
+    local.children.insert(id.into(), runtime);
+    Ok(())
+}
+
+#[no_mangle]
 extern "C" fn hl_agent_can_dispatch(
     space: *const c_char,
     is_browser: bool,
@@ -158,8 +269,17 @@ extern "C" {
     fn hl_app_free(output: *mut c_char);
 }
 
-pub fn invoke(request: BrowserCall, group: Group, generation: u64) -> Option<Reply> {
-    let input = CString::new(serde_json::to_string(&request).ok()?).ok()?;
+pub fn invoke(
+    request: BrowserCall,
+    group: Group,
+    generation: u64,
+    machine_id: &str,
+) -> Option<Reply> {
+    let mut value = serde_json::to_value(&request).ok()?;
+    if group == Group::Computer && !machine_id.is_empty() {
+        value["machineId"] = json!(machine_id);
+    }
+    let input = CString::new(value.to_string()).ok()?;
     let workspace = CString::new(request.workspace_id).ok()?;
     // The Swift adapters copy the input and give ownership of the response to Rust.
     let output = unsafe {
@@ -190,4 +310,13 @@ pub fn invoke(request: BrowserCall, group: Group, generation: u64) -> Option<Rep
         .and_then(|raw| serde_json::from_str(&raw).ok());
     unsafe { hl_app_free(output) };
     reply
+}
+
+extern "C" {
+    fn hl_app_state_changed();
+}
+
+pub fn state_changed() {
+    // The Swift entry schedules work on the AppKit thread.
+    unsafe { hl_app_state_changed() };
 }

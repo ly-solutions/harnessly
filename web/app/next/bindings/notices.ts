@@ -14,7 +14,7 @@ import {
   unlockSound,
 } from '@/next/features/notifications/ping';
 import { platformPath, runtimePath } from '@/next/core/net/machine';
-import { nativeShell } from '@/next/lib/native/native';
+import { nativeShell, nativeShellNow } from '@/next/lib/native/native';
 import { useStore } from '@/next/core/store';
 import { t } from '@/next/i18n';
 import { routePath, ROUTE } from '@/next/routes/routes';
@@ -138,7 +138,7 @@ export const pingArrived = (doc: INotice): void => {
   if (!settings.kinds.access) return;
   if (document.visibilityState === 'visible') {
     if (soundOn(settings, 'wait') && firstToPing(doc.key)) playSound('wait');
-    return;
+    if (!nativeShellNow()?.has('notify.show.v2')) return;
   }
   if (!settings.system) return;
   const url = doc.link ?? '';
@@ -168,6 +168,14 @@ export const useTabNoticeCount = (count: number): void => {
   useEffect(() => {
     document.title = titleWithCount(document.title, count);
     setIconDot(count > 0);
+    let stale = false;
+    void nativeShell().then((native) => {
+      if (!stale && native?.has('dock.badge'))
+        void native.call('dock.badge', { count }).catch(() => undefined);
+    });
+    return () => {
+      stale = true;
+    };
   }, [count]);
   useEffect(
     () => () => {
@@ -220,6 +228,7 @@ export const useNotices = ({ person, currentId, onOpenChat }: INoticesOptions) =
   useEffect(() => {
     if (!convs) return;
     const settings = notifySnapshot();
+    const nativeNotifies = nativeShellNow()?.has('notify.show.v2') === true;
     const now = new Map<string, string | null>();
     const fresh: INotice[] = [];
     let sound: TNoticeSound | null = null;
@@ -232,7 +241,7 @@ export const useNotices = ({ person, currentId, onOpenChat }: INoticesOptions) =
       seen.current.set(conv.id, event?.key ?? null);
       if (before === undefined || !event || event.key === before) continue;
       if (!settings.kinds[event.kind]) continue;
-      if (conv.id === current.current && pageVisible()) continue;
+      if (conv.id === current.current && pageVisible() && (!nativeNotifies || document.hasFocus())) continue;
       // Back at an event it still shows (it only looked away for a moment): no new notice, no sound.
       if (noticesSnapshot().some((n) => n.key === event.key)) continue;
       sound = louder(sound, soundOf(event.kind, conv));
@@ -258,7 +267,7 @@ export const useNotices = ({ person, currentId, onOpenChat }: INoticesOptions) =
     if (!last) return;
     if (document.visibilityState === 'visible') {
       if (soundOn(settings, sound) && firstToPing(last.key)) playSound(sound);
-      return;
+      if (!nativeNotifies) return;
     }
     if (!settings.system) return;
     for (const notice of fresh)

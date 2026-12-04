@@ -7,6 +7,7 @@ private weak var currentMenu: AgentMenu?
 private struct Spaces: Decodable {
     let paused: Bool
     let spaces: [Space]
+    let localCLIs: [String]?
 }
 
 private struct Space: Decodable {
@@ -19,7 +20,10 @@ private struct Space: Decodable {
     let origin: String
     let online: Bool
     let paired: Bool
+    let runtime: Bool?
     let grants: Grants
+    let chats: [DesktopChatState]?
+    let feedReady: Bool?
 }
 
 private final class GrantAction {
@@ -47,6 +51,12 @@ final class AgentMenu: NSObject, NSMenuDelegate {
     private var hotKey: EventHotKeyRef?
     private var hotKeyHandler: EventHandlerRef?
     private var refresh: Timer?
+    private var requestingPermission = false
+    private var pendingPermission: [String: Any]?
+    private var reportedSnapshot = Data()
+    private var feedRefreshScheduled = false
+    private let notifications = DesktopNotifications()
+    private var knownSpaces = Set<String>()
 
     init(auditURL: URL, interruptBrowser: @escaping () -> Void) {
         self.auditURL = auditURL
@@ -58,6 +68,7 @@ final class AgentMenu: NSObject, NSMenuDelegate {
         currentMenu = self
         menu.delegate = self
         item.menu = menu
+        notifications.install()
         updateIndicator()
         registerStopKey()
         refresh = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
@@ -81,19 +92,55 @@ final class AgentMenu: NSObject, NSMenuDelegate {
         }
     }
 
-    private func snapshot() -> Spaces? {
+    private func snapshotData() -> Data? {
         guard let data = hl_agent_spaces() else { return nil }
         defer { hl_agent_free(data) }
-        return try? JSONDecoder().decode(Spaces.self, from: Data(String(cString: data).utf8))
+        return Data(String(cString: data).utf8)
+    }
+
+    private func snapshot() -> Spaces? {
+        guard let data = snapshotData() else { return nil }
+        return try? JSONDecoder().decode(Spaces.self, from: data)
+    }
+
+    fileprivate func scheduleFeedRefresh() {
+        guard !feedRefreshScheduled else { return }
+        feedRefreshScheduled = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(90)) { [weak self] in
+            self?.feedRefreshScheduled = false
+            self?.updateIndicator()
+        }
     }
 
     private func updateIndicator() {
-        let state = snapshot()
-        let online = state?.spaces.contains(where: \.online) ?? false
-        let paused = state?.paused ?? true
-        item.button?.image = NSImage(systemSymbolName: paused ? "pause.circle" : (online ? "cursorarrow.rays" : "circle.dotted"),
+        guard let incoming = snapshotData(),
+              let state = try? JSONDecoder().decode(Spaces.self, from: incoming) else { return }
+        let online = state.spaces.contains(where: \.online)
+        let unread = state.spaces.reduce(0) { count, space in
+            count + (space.chats ?? []).filter(\.unread).count
+        }
+        item.button?.image = NSImage(systemSymbolName: state.paused ? "pause.circle" : (online ? "cursorarrow.rays" : "circle.dotted"),
                                     accessibilityDescription: "Harnessly Agent")
-        item.button?.toolTip = paused ? "Harnessly Agent · на паузе" : (online ? "Harnessly Agent · на связи" : "Harnessly Agent · нет соединения")
+        item.button?.toolTip = state.paused ? "Harnessly Agent · на паузе" : (online ? "Harnessly Agent · на связи" : "Harnessly Agent · нет соединения")
+        item.button?.title = unread > 0 ? String(min(unread, 99)) : ""
+        item.length = unread > 0 ? NSStatusItem.variableLength : NSStatusItem.squareLength
+
+        let nextSpaces = Set(state.spaces.map(\.id))
+        for removed in knownSpaces.subtracting(nextSpaces) {
+            notifications.removeWorkspace(removed)
+        }
+        knownSpaces = nextSpaces
+        for space in state.spaces {
+            notifications.update(workspace: space.id, chats: space.chats ?? [],
+                                 ready: space.feedReady ?? false, online: space.online)
+        }
+
+        guard var payload = (try? JSONSerialization.jsonObject(with: incoming)) as? [String: Any] else { return }
+        if let pendingPermission { payload["pendingPermission"] = pendingPermission }
+        guard let next = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]), next != reportedSnapshot else { return }
+        reportedSnapshot = next
+        NotificationCenter.default.post(name: Notification.Name("HarnesslyAgentStateChanged"), object: nil,
+                                        userInfo: ["snapshot": next])
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -102,9 +149,24 @@ final class AgentMenu: NSObject, NSMenuDelegate {
         for space in state.spaces {
             let item = menu.addItem(withTitle: "\(space.origin) · \(space.id.prefix(8))", action: nil, keyEquivalent: "")
             let sub = NSMenu()
+            sub.autoenablesItems = false
             item.submenu = sub
             let status = space.online ? "На связи" : (space.paired ? "Нет соединения" : "Ожидает подключения")
             sub.addItem(withTitle: status, action: nil, keyEquivalent: "")
+            let notify = sub.addItem(withTitle: "Системные уведомления", action: #selector(toggleNotifications(_:)), keyEquivalent: "")
+            notify.target = self
+            notify.state = notifications.enabled(space.id) ? .on : .off
+            notify.representedObject = space.id
+            sub.addItem(.separator())
+            let runningLocally = space.runtime ?? false
+            let local = sub.addItem(withTitle: runningLocally ? "Остановить локальную машину" : "Запустить локальную машину",
+                                    action: #selector(localRuntime(_:)), keyEquivalent: "")
+            local.target = self
+            local.isEnabled = space.paired && (runningLocally || !(state.localCLIs ?? []).isEmpty)
+            local.representedObject = GrantAction(space: space, kind: "runtime", title: "Локальная машина", enabled: runningLocally)
+            if space.paired && (state.localCLIs ?? []).isEmpty {
+                sub.addItem(withTitle: "Установите Codex или Claude Code для локального режима", action: nil, keyEquivalent: "")
+            }
             sub.addItem(.separator())
             for (kind, title, enabled) in [
                 ("browser", "Браузер", space.grants.browser ?? false),
@@ -146,6 +208,11 @@ final class AgentMenu: NSObject, NSMenuDelegate {
         NSWorkspace.shared.activateFileViewerSelecting([auditURL])
     }
 
+    @objc private func toggleNotifications(_ item: NSMenuItem) {
+        guard let workspace = item.representedObject as? String else { return }
+        notifications.toggle(workspace) { [weak self] in self?.updateIndicator() }
+    }
+
     @objc private func toggleShield() {
         if ComputerUse.shared.shieldEnabled {
             ComputerUse.shared.shieldEnabled = false
@@ -161,8 +228,141 @@ final class AgentMenu: NSObject, NSMenuDelegate {
         ComputerUse.shared.shieldEnabled = alert.runModal() == .alertFirstButtonReturn
     }
 
+    @objc private func localRuntime(_ item: NSMenuItem) {
+        guard let action = item.representedObject as? GrantAction else { return }
+        var request: [String: Any] = ["id": action.id, "stop": action.enabled]
+        if !action.enabled {
+            NSApp.activate(ignoringOtherApps: true)
+            let folder = NSOpenPanel()
+            folder.canChooseDirectories = true
+            folder.canChooseFiles = false
+            folder.message = "Рабочая папка для локальных чатов пространства " + action.origin
+            guard folder.runModal() == .OK, let url = folder.url else { return }
+            let alert = NSAlert()
+            alert.messageText = "Запустить локальную машину"
+            alert.informativeText = "При первом запуске введите одноразовый код с экрана добавления машины на хабе. Песочница ограничивает запись рабочей папкой и выданными каталогами."
+            let group = NSStackView()
+            group.orientation = .vertical
+            group.alignment = .leading
+            let code = NSSecureTextField()
+            code.placeholderString = "Одноразовый код"
+            code.widthAnchor.constraint(greaterThanOrEqualToConstant: 280).isActive = true
+            let sandbox = NSButton(checkboxWithTitle: "Включить песочницу", target: nil, action: nil)
+            sandbox.state = .on
+            group.addArrangedSubview(code)
+            group.addArrangedSubview(sandbox)
+            alert.accessoryView = group
+            alert.addButton(withTitle: "Запустить")
+            alert.addButton(withTitle: "Отмена")
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+            if sandbox.state != .on {
+                let confirm = NSAlert()
+                confirm.messageText = "Запустить без песочницы?"
+                confirm.informativeText = "Команды локальных чатов получат обычный доступ вашей учётной записи macOS."
+                confirm.addButton(withTitle: "Запустить без песочницы")
+                confirm.addButton(withTitle: "Отмена")
+                guard confirm.runModal() == .alertFirstButtonReturn else { return }
+            }
+            request["settings"] = ["folder": url.resolvingSymlinksInPath().path, "sandbox": sandbox.state == .on]
+            request["code"] = code.stringValue
+            code.stringValue = ""
+        }
+        let payload = try! JSONSerialization.data(withJSONObject: request)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let input = String(decoding: payload, as: UTF8.self)
+            guard let reply = input.withCString(hl_agent_local_runtime) else { return }
+            let response = Data(String(cString: reply).utf8)
+            hl_agent_free(reply)
+            let result = (try? JSONSerialization.jsonObject(with: response)) as? [String: Any]
+            let failure = result?["error"] as? String
+            DispatchQueue.main.async {
+                if let failure {
+                    let alert = NSAlert()
+                    alert.messageText = "Локальная машина недоступна"
+                    alert.informativeText = failure
+                    NSApp.activate(ignoringOtherApps: true)
+                    alert.runModal()
+                }
+                self.updateIndicator()
+            }
+        }
+    }
+
+    static func workspacePermissions(_ data: Data, prompt: Bool) -> Data {
+        guard data.count <= 4096,
+              let payload = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let version = payload["version"] as? Int, version == Int(HLAgentXPCVersion),
+              let id = payload["workspaceId"] as? String, UUID(uuidString: id) != nil,
+              let menu = currentMenu, let space = menu.snapshot()?.spaces.first(where: { $0.id == id })
+        else { return refused("invalid_request", "Unknown workspace or invalid permission request") }
+
+        if prompt {
+            guard !menu.requestingPermission else { return refused("ui_unavailable", "Another permission window is open") }
+            let kind: String
+            let title: String
+            let granted: Bool
+            switch payload["kind"] as? String {
+            case "files":
+                kind = "files"
+                title = "Файлы"
+                granted = !(space.grants.files ?? []).isEmpty
+            case "computerUse":
+                kind = "computer"
+                title = "Computer use"
+                granted = space.grants.screen ?? false
+            case "browser":
+                kind = "browser"
+                title = "Браузер"
+                granted = space.grants.browser ?? false
+            default:
+                return refused("invalid_request", "Unknown permission type")
+            }
+            if !granted {
+                menu.confirmGrant(GrantAction(space: space, kind: kind, title: title, enabled: false))
+            } else if kind == "computer" && (!CGPreflightScreenCaptureAccess() || !AXIsProcessTrusted()) {
+                menu.requestingPermission = true
+                defer { menu.requestingPermission = false }
+                NSApp.activate(ignoringOtherApps: true)
+                menu.requestSystemPermissions()
+            }
+        }
+        guard let current = menu.snapshot()?.spaces.first(where: { $0.id == id })
+        else { return refused("target_closed", "This workspace was removed") }
+        return try! JSONSerialization.data(withJSONObject: [
+            "version": HLAgentXPCVersion,
+            "result": [
+                "files": !(current.grants.files ?? []).isEmpty,
+                "computerUse": (current.grants.screen ?? false) && CGPreflightScreenCaptureAccess() && AXIsProcessTrusted(),
+                "browser": current.grants.browser ?? false,
+                "handlesChatNotifications": (current.feedReady ?? false) && menu.notifications.enabled(id),
+            ],
+        ])
+    }
+
+    private func requestSystemPermissions() {
+        _ = CGRequestScreenCaptureAccess()
+        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]
+        _ = AXIsProcessTrustedWithOptions(options as CFDictionary)
+    }
+
     @objc private func changeGrant(_ item: NSMenuItem) {
         guard let grant = item.representedObject as? GrantAction else { return }
+        confirmGrant(grant)
+    }
+
+    private func confirmGrant(_ grant: GrantAction) {
+        guard !requestingPermission else { return }
+        requestingPermission = true
+        if !grant.enabled {
+            pendingPermission = ["workspaceId": grant.id, "kind": grant.kind == "computer" ? "computerUse" : grant.kind,
+                                 "startedAt": Int64(Date().timeIntervalSince1970 * 1000)]
+            updateIndicator()
+        }
+        defer {
+            requestingPermission = false
+            pendingPermission = nil
+            updateIndicator()
+        }
         var directories: [String] = []
         if !grant.enabled {
             NSApp.activate(ignoringOtherApps: true)
@@ -184,9 +384,7 @@ final class AgentMenu: NSObject, NSMenuDelegate {
                 alert.addButton(withTitle: "Отмена")
                 guard alert.runModal() == .alertFirstButtonReturn else { return }
                 if grant.kind == "computer" {
-                    _ = CGRequestScreenCaptureAccess()
-                    let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]
-                    _ = AXIsProcessTrustedWithOptions(options as CFDictionary)
+                    requestSystemPermissions()
                 }
             }
         }
@@ -202,4 +400,9 @@ final class AgentMenu: NSObject, NSMenuDelegate {
         }
         updateIndicator()
     }
+}
+
+@_cdecl("hl_app_state_changed")
+func agentStateChanged() {
+    DispatchQueue.main.async { currentMenu?.scheduleFeedRefresh() }
 }

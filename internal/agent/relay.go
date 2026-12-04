@@ -56,6 +56,7 @@ func (a *Agent) relayOnce(ctx context.Context, path, event string, onOpen func(*
 	header := http.Header{}
 	header.Set("cookie", a.runtimeCookie())
 	conn, _, err := websocket.Dial(dialCtx, "ws://127.0.0.1:"+strconv.Itoa(a.cfg.RuntimePort)+path, &websocket.DialOptions{
+		HTTPClient:      a.client,
 		HTTPHeader:      header,
 		CompressionMode: websocket.CompressionDisabled,
 	})

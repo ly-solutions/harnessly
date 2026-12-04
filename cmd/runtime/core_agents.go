@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"time"
 
@@ -131,6 +132,19 @@ func skipPermissions(configFile string) func() bool {
 }
 
 func newCoreAgents(c coreAgentsConfig) *coreAgents {
+	desktopSandbox := ""
+	var desktopRoots []string
+	if runtime.GOOS == "darwin" && os.Getenv("RUNTIME_DESKTOP_SOCKET") != "" {
+		desktopSandbox = "on"
+		if os.Getenv("RUNTIME_DESKTOP_SANDBOX") == "off" {
+			desktopSandbox = "off"
+		}
+		for _, path := range filepath.SplitList(os.Getenv("RUNTIME_DESKTOP_WRITABLE_ROOTS")) {
+			if filepath.IsAbs(path) {
+				desktopRoots = append(desktopRoots, filepath.Clean(path))
+			}
+		}
+	}
 	profiles := &providers.Store{Dir: filepath.Join(c.DataDir, "providers"), Logins: profileLogins(c.Home)}
 	loadExtraProfiles(profiles)
 	options := catalog.LaunchConfig{ClaudeDir: c.ClaudeDir, CodexDir: c.CodexDir, RuntimeConfig: c.ConfigFile, DefaultsKey: c.DefaultsKey}
@@ -206,6 +220,7 @@ func newCoreAgents(c coreAgentsConfig) *coreAgents {
 			Apps:            appLauncher,
 			ExtraMCP:        withNeedsAuthForgotten(mcpClaudeConfig(mcpEnabled, filepath.Join(c.DataDir, "preview-mcp.json"), filepath.Join(c.DataDir, "mcp"))),
 			ClaudeDir:       env("CLAUDE_CONFIG_DIR", filepath.Join(c.Home, ".claude")),
+			DesktopSandbox:  desktopSandbox, DesktopWritableRoots: desktopRoots,
 		},
 		codexLauncher:  filepath.Join(c.DataDir, "codex-launcher.js"),
 		launcherScript: launcherScriptConfig(c),
@@ -220,10 +235,11 @@ func newCoreAgents(c coreAgentsConfig) *coreAgents {
 			SkipPermissions:  skipPermissions(c.ConfigFile),
 			PassServiceEnv:   c.PassServiceEnv,
 			ContainerSandbox: c.CodexContainerSandbox,
-			ShellEnvExclude:  []string{c.MCP.TokenEnv},
-			Profiles:         launcher,
-			Apps:             appLauncher,
-			InputSocket:      inputSocket,
+			DesktopSandbox:   desktopSandbox, DesktopWritableRoots: desktopRoots,
+			ShellEnvExclude: []string{c.MCP.TokenEnv},
+			Profiles:        launcher,
+			Apps:            appLauncher,
+			InputSocket:     inputSocket,
 		},
 	}
 	a.checker.SetAntigravityBinary(a.antigravity.Launcher)

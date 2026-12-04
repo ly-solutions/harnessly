@@ -114,6 +114,20 @@ func TestClientAPIReadsChatsAndSendsPrompts(t *testing.T) {
 			`"entries":[{"id":"c:t1#0","turnId":"c:t1#0","at":1,"t":"user","text":"собери отчёт"},` +
 			`{"id":"c:t1#1","turnId":"c:t1#0","at":2,"t":"say","md":"Отчёт готов"}],"beforeTurnId":null,"history":{"from":""}}`)}})
 
+	waitFor(t, func() bool {
+		feed, err := s.Hub.Proxy.DesktopChatFeed(context.Background(), owner.ID)
+		if err != nil || len(feed.Chats) != 2 {
+			return false
+		}
+		return feed.Chats[0].State == "completed" && feed.Chats[0].CompletedAt == 2 &&
+			feed.Chats[1].State == "working" && feed.Chats[1].StartedAt == 3
+	})
+	other := s.SignIn("other@example.com")
+	feed, err := s.Hub.Proxy.DesktopChatFeed(context.Background(), other.ID)
+	if err != nil || len(feed.Chats) > 0 {
+		t.Fatalf("desktop feed crossed person boundary: %+v %v", feed, err)
+	}
+
 	tok := connectApp(t, s, owner, []string{"read", "prompt"})
 	app := s.Browser()
 

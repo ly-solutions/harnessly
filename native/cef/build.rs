@@ -1,7 +1,74 @@
 fn main() {
+    let commands = &[
+        "bridge_ready",
+        "bridge_call",
+        "desktop_bootstrap",
+        "desktop_add_workspace",
+        "desktop_sign_in",
+        "desktop_open_workspace",
+        "desktop_remove_workspace",
+        "desktop_request_permission",
+    ];
     tauri_build::try_build(
         tauri_build::Attributes::new()
-            .app_manifest(tauri_build::AppManifest::new().commands(&["bridge_ready"])),
+            .app_manifest(tauri_build::AppManifest::new().commands(commands)),
     )
     .expect("build Tauri app manifest");
+
+    #[cfg(target_os = "macos")]
+    build_xpc();
+}
+
+#[cfg(target_os = "macos")]
+fn build_xpc() {
+    use std::{env, path::PathBuf, process::Command};
+
+    for source in [
+        "macos/DesktopAgent.swift",
+        "macos/DesktopAgent.h",
+        "../bridge/AgentXPCSigning.swift",
+        "../bridge/AgentXPC.gen.h",
+    ] {
+        println!("cargo:rerun-if-changed={source}");
+    }
+    let out = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR"));
+    let arch = match env::var("CARGO_CFG_TARGET_ARCH").as_deref() {
+        Ok("aarch64") => "arm64",
+        Ok("x86_64") => "x86_64",
+        _ => panic!("Unsupported macOS architecture"),
+    };
+    let status = Command::new("xcrun")
+        .args([
+            "swiftc",
+            "-target",
+            &format!("{arch}-apple-macosx14.0"),
+            "-swift-version",
+            "5",
+            "-O",
+            "-parse-as-library",
+            "-emit-library",
+            "-static",
+            "-module-name",
+            "HarnesslyDesktopAgent",
+            "-import-objc-header",
+            "macos/DesktopAgent.h",
+            "macos/DesktopAgent.swift",
+            "../bridge/AgentXPCSigning.swift",
+            "-o",
+        ])
+        .arg(out.join("libharnessly_desktop_agent.a"))
+        .status()
+        .expect("run Swift compiler");
+    assert!(status.success(), "build the app-side XPC client");
+    swift_rs::SwiftLinker::new("14.0").link();
+    println!("cargo:rustc-link-search=native={}", out.display());
+    println!("cargo:rustc-link-lib=static=harnessly_desktop_agent");
+    for framework in [
+        "Foundation",
+        "Security",
+        "ServiceManagement",
+        "UserNotifications",
+    ] {
+        println!("cargo:rustc-link-lib=framework={framework}");
+    }
 }

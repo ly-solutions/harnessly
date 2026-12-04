@@ -206,6 +206,12 @@ func TestChromeMCP(t *testing.T) {
 			page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "text/html")
 				switch r.URL.Path {
+				case "/desktop-browser-contract":
+					if r.URL.Query().Has("contract-ping") {
+						w.WriteHeader(http.StatusNoContent)
+						return
+					}
+					http.ServeFile(w, r, "../../../tools/desktop-bench/click-page.html")
 				case "/controls":
 					fmt.Fprint(w, `<label>Region<select id="region" oninput="document.body.dataset.input=this.value" onchange="document.body.dataset.change=this.value"><option value="us">America</option><option value="eu">Europe</option></select></label>
 <div role="combobox" aria-label="Custom" tabindex="0">Choose</div><button id="hidden">Hidden later</button>
@@ -268,6 +274,17 @@ setTimeout(()=>{const h=document.createElement('h2');h.textContent='Delayed cont
 			if list := c.rpc("tools/list", nil)["tools"].([]any); len(list) != 24 {
 				t.Fatalf("tools: %d", len(list))
 			}
+			t.Run("desktop_contract", func(t *testing.T) {
+				python, err := exec.LookPath("python3")
+				if err != nil {
+					t.Skip("the cross-platform conformance runner requires python3")
+				}
+				cmd := exec.CommandContext(t.Context(), python, "../../../tools/desktop-bench/mcp_chrome.py",
+					"--conformance", "--mcp", mcp.URL, "--page", pageURL+"/desktop-browser-contract", "--test-chat", "desktop-contract")
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("shared browser contract: %v\n%s", err, out)
+				}
+			})
 			t.Run("cold_start", func(t *testing.T) {
 				c.t = t
 				start := time.Now()

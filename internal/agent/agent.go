@@ -108,6 +108,9 @@ func New(cfg Config) (*Agent, error) {
 		pendingStates:    map[string]chan StateResult{},
 		pendingDocs:      map[string]chan DocResult{},
 	}
+	if cfg.RuntimeSocket != "" {
+		a.client.Transport = runtimeSocketTransport(cfg.RuntimeSocket)
+	}
 	a.roots = newRootSet(cfg.Home, func() ([]string, []string) { return cliDirs(cfg.Home, a.cliEnv, proc.System()) })
 	a.state = newStateFiles(cfg.DataDir, cfg.ExtraStateFiles, a.broadcast, a.notifyRuntimeOfState)
 	a.transcripts = newTranscriptWatch(a.roots, a.broadcast)

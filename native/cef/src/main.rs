@@ -1,10 +1,24 @@
+mod bridge;
 mod cdp;
+mod desktop;
+mod hotkey;
+mod pane;
+mod signin;
+mod spaces;
+mod xpc;
+
+#[cfg(target_os = "macos")]
+#[path = "../../src/keychain.rs"]
+mod keychain;
 
 #[cfg(target_os = "macos")]
 mod takeover;
 
 #[cfg(feature = "smoke")]
 mod smoke;
+
+#[cfg(feature = "smoke")]
+mod onboarding_smoke;
 
 use std::{error::Error, path::PathBuf};
 use tauri::{
@@ -17,21 +31,6 @@ use url::Url;
 use uuid::Uuid;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
-
-#[tauri::command]
-fn bridge_ready() -> serde_json::Value {
-    serde_json::json!({
-        "protocol": 2,
-        "shell": {
-            "kind": "tauri",
-            "version": env!("CARGO_PKG_VERSION"),
-            "os": std::env::consts::OS,
-            "arch": std::env::consts::ARCH,
-        },
-        "methods": [],
-        "events": [],
-    })
-}
 
 fn hub_url(value: &str) -> Result<Url> {
     let url = Url::parse(value)?;
@@ -54,13 +53,15 @@ fn hub_view(
     let origin = hub.origin();
     let origin_string = origin.ascii_serialization();
     let navigation_origin = origin.clone();
-    window.add_capability(
-        CapabilityBuilder::new(label)
-            .local(false)
-            .webview(label)
-            .remote(format!("{origin_string}/*"))
-            .permission("allow-bridge-ready"),
-    )?;
+    let mut capability = CapabilityBuilder::new(label)
+        .local(false)
+        .webview(label)
+        .remote(format!("{origin_string}/*"))
+        .permission("allow-bridge-ready");
+    if label.starts_with("ui-") {
+        capability = capability.permission("allow-bridge-call");
+    }
+    window.add_capability(capability)?;
     let script = include_str!("bridge.js").replace(
         "__HARNESSLY_HUB_ORIGIN__",
         &serde_json::to_string(&origin_string)?,
@@ -148,66 +149,93 @@ fn open_shell(app: &tauri::AppHandle, hub: Url, profile: Uuid) -> Result<(Webvie
 }
 
 fn entry() -> Result<()> {
+    #[cfg(feature = "smoke")]
+    let legacy_smoke = std::env::var_os("HARNESSLY_CEF_SMOKE");
+    #[cfg(not(feature = "smoke"))]
+    let legacy_smoke: Option<std::ffi::OsString> = None;
+
     let mut args = std::env::args().skip(1);
-    let value = args
-        .next()
-        .ok_or("Usage: harnessly-cef <hub URL> [panel URL]")?;
-    let hub = hub_url(&value)?;
-    let panel_url = args.next().map(|value| Url::parse(&value)).transpose()?;
-    let app_cache = std::env::var_os("HARNESSLY_CEF_CACHE").map(PathBuf::from);
-    let mut runtime = Cef::default()
+    let first = args.next();
+    let background = first.as_deref() == Some("--agent-background");
+    let pending_url = match first.as_deref() {
+        Some("--hub") => Some(hub_url(&args.next().ok_or("--hub requires a URL")?)?),
+        Some("--agent-background") | None => None,
+        Some(url) if !url.starts_with('-') => Some(hub_url(url)?),
+        // Finder can pass a process serial number on older macOS releases.
+        Some(index) if index.starts_with("-psn_") => None,
+        Some(_) => return Err("Usage: harnessly-cef [--hub <URL> | --agent-background]".into()),
+    };
+
+    let root = std::env::var_os("HARNESSLY_CEF_HOME")
+        .map(PathBuf::from)
+        .or_else(|| dirs::data_dir().map(|directory| directory.join("ru.harnessly.desktop")))
+        .ok_or("Could not locate application data")?;
+    let cache = if legacy_smoke.is_some() {
+        std::env::var_os("HARNESSLY_CEF_CACHE")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| root.join("cef-smoke"))
+    } else {
+        root.join("cef")
+    };
+    let (registry, _instance) = if legacy_smoke.is_none() {
+        std::fs::create_dir_all(&root)?;
+        let instance = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(root.join("desktop.lock"))?;
+        instance
+            .try_lock()
+            .map_err(|error| format!("The desktop app is already running: {error}"))?;
+        let mut registry = spaces::Registry::load(&root)?;
+        registry.wipe_closed_profiles(&cache)?;
+        (Some(registry), Some(instance))
+    } else {
+        (None, None)
+    };
+    let runtime = Cef::default()
         .sandbox(SandboxPolicy::Required)
+        .root_cache_path(cache)
+        .deep_link_schemes(["harnessly"])
         .command_line_arg("site-per-process", None::<String>);
-    if let Some(path) = app_cache {
-        runtime = runtime.root_cache_path(path);
-    }
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .runtime(runtime)
-        .invoke_handler(tauri::generate_handler![bridge_ready])
-        .on_menu_event(|app, event| {
-            if let Some(owner) = app.try_state::<cdp::InputOwner>() {
-                match event.id().as_ref() {
-                    "return-browser" => owner.agent(),
-                    "take-browser" => owner.human(),
-                    _ => {}
-                }
-            }
-        })
+        .invoke_handler(tauri::generate_handler![
+            bridge::bridge_ready,
+            bridge::bridge_call,
+            desktop::desktop_bootstrap,
+            desktop::desktop_add_workspace,
+            desktop::desktop_sign_in,
+            desktop::desktop_open_workspace,
+            desktop::desktop_remove_workspace,
+            desktop::desktop_request_permission
+        ])
+        .on_menu_event(|app, event| desktop::menu(app, event.id().as_ref()))
         .setup(move |app| {
-            let (ui, panel) = open_shell(app.handle(), hub.clone(), Uuid::new_v4())?;
-            let owner = cdp::InputOwner::default();
-            #[cfg(target_os = "macos")]
-            takeover::install(&panel.window(), owner.clone())?;
-            app.manage(owner.clone());
-            let browser_menu = tauri::menu::SubmenuBuilder::new(app, "Browser")
-                .text("take-browser", "Take control")
-                .text("return-browser", "Return control to agent")
-                .build()?;
-            app.set_menu(
-                tauri::menu::MenuBuilder::new(app)
-                    .item(&browser_menu)
-                    .build()?,
-            )?;
-            let cdp = cdp::Cdp::new(panel.clone())?;
             #[cfg(feature = "smoke")]
-            if let Some(proof) = std::env::var_os("HARNESSLY_CEF_SMOKE") {
+            if let Some(proof) = legacy_smoke {
+                let hub = pending_url.ok_or("CEF smoke requires a test hub URL")?;
+                let (ui, panel) = open_shell(app.handle(), hub.clone(), Uuid::new_v4())?;
+                let owner = cdp::InputOwner::default();
+                takeover::install(&panel.window(), owner.clone())?;
+                let cdp = cdp::Cdp::new(panel.clone())?;
                 smoke::start(app.handle(), hub, ui, panel, cdp, owner, proof.into())?;
                 return Ok(());
             }
-            drop(ui);
-            if let Some(url) = panel_url {
-                if !is_web_url(&url) {
-                    return Err("The panel requires an HTTP(S) URL".into());
-                }
-                std::thread::spawn(move || {
-                    if let Err(error) = cdp.open(&url) {
-                        eprintln!("Could not open panel: {error}");
-                    }
-                });
+            desktop::setup(
+                app,
+                registry.ok_or("Workspace registry is unavailable")?,
+                pending_url,
+                background,
+            )?;
+            #[cfg(feature = "smoke")]
+            if let Some(proof) = std::env::var_os("HARNESSLY_CEF_ONBOARDING_SMOKE") {
+                onboarding_smoke::start(app.handle(), proof.into())?;
             }
             Ok(())
         })
-        .run(tauri::generate_context!())?;
+        .build(tauri::generate_context!())?;
+    app.run(desktop::events);
     Ok(())
 }
 

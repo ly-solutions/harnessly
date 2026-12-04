@@ -716,6 +716,7 @@ func (a *Agent) replicaOnce(ctx context.Context, r *replica, sock *replicaSock) 
 	header := http.Header{}
 	header.Set("cookie", a.runtimeCookie())
 	conn, _, err := websocket.Dial(dialCtx, "ws://127.0.0.1:"+strconv.Itoa(a.cfg.RuntimePort)+a.cfg.V2Path+"/replica", &websocket.DialOptions{
+		HTTPClient:      a.client,
 		HTTPHeader:      header,
 		CompressionMode: websocket.CompressionDisabled,
 	})

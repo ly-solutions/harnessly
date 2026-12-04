@@ -149,6 +149,27 @@ impl Cdp {
         self.request(session, method, params, None, Instant::now() + TIMEOUT)
     }
 
+    pub fn command_until(&self, method: &str, params: Value, deadline: Instant) -> Result<Value> {
+        self.request(None, method, params, None, deadline)
+    }
+
+    pub fn guarded(
+        &self,
+        owner: &InputOwner,
+        generation: u64,
+        method: &str,
+        params: Value,
+        deadline: Instant,
+    ) -> Result<Value> {
+        self.request(None, method, params, Some((owner, generation)), deadline)
+    }
+
+    pub fn document_until(&self, deadline: Instant) -> Result<String> {
+        self.command_until("Page.getFrameTree", json!({}), deadline)?["frameTree"]["frame"]["loaderId"]
+            .as_str().map(str::to_owned)
+            .ok_or_else(|| "stale_document: no committed browser document".into())
+    }
+
     pub fn open(&self, url: &Url) -> Result<()> {
         if !crate::is_web_url(url) {
             return Err("The panel requires an HTTP(S) URL".into());

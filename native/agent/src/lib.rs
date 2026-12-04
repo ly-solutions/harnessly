@@ -14,6 +14,9 @@ mod workspace;
 mod mac;
 
 #[cfg(target_os = "macos")]
+mod runtime;
+
+#[cfg(target_os = "macos")]
 mod keychain {
     pub const SERVICE: &str = "ru.harnessly.desktop.agent";
 }

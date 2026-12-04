@@ -1,0 +1,216 @@
+// Compiled only in the signed CI test app. The release build has no CDP test driver.
+use std::{
+    env, fs,
+    path::PathBuf,
+    thread,
+    time::{Duration, Instant},
+};
+
+use serde_json::{Value, json};
+use tauri::{AppHandle, Manager, Webview};
+
+use crate::{Result, cdp::Cdp};
+
+pub fn start(app: &AppHandle, proof: PathBuf) -> Result<()> {
+    let app = app.clone();
+    thread::spawn(move || {
+        let run = run(&app).and_then(|report| Ok(fs::write(proof, serde_json::to_vec(&report)?)?));
+        match run {
+            Ok(()) => app.exit(0),
+            Err(error) => {
+                eprintln!("Desktop onboarding journey failed: {error}");
+                app.exit(1);
+            }
+        }
+    });
+    Ok(())
+}
+
+fn wait<T>(label: &str, seconds: u64, mut check: impl FnMut() -> Result<Option<T>>) -> Result<T> {
+    let until = Instant::now() + Duration::from_secs(seconds);
+    while Instant::now() < until {
+        if let Some(value) = check()? {
+            return Ok(value);
+        }
+        thread::sleep(Duration::from_millis(150));
+    }
+    Err(format!("Timed out waiting for {label}").into())
+}
+
+fn evaluate(cdp: &Cdp, js: &str) -> Result<Value> {
+    let answer = cdp.command(
+        None,
+        "Runtime.evaluate",
+        json!({
+            "expression": js, "returnByValue": true, "awaitPromise": true, "userGesture": true
+        }),
+    )?;
+    if let Some(error) = answer.get("exceptionDetails") {
+        return Err(format!("Desktop journey script failed: {error}").into());
+    }
+    Ok(answer["result"]["value"].clone())
+}
+
+fn when(cdp: &Cdp, label: &str, seconds: u64, js: &str) -> Result<Value> {
+    wait(label, seconds, || {
+        let value = evaluate(cdp, js)?;
+        Ok((value != Value::Bool(false) && !value.is_null()).then_some(value))
+    })
+}
+
+fn click(cdp: &Cdp, selector: &str) -> Result<()> {
+    let selector = serde_json::to_string(selector)?;
+    when(
+        cdp,
+        &selector,
+        25,
+        &format!(
+            "(() => {{ const button = document.querySelector({selector}); if (!button || button.disabled || !button.getClientRects().length) return false; button.click(); return true; }})()"
+        ),
+    )?;
+    Ok(())
+}
+
+fn view(app: &AppHandle, label: &str) -> Result<Webview> {
+    wait(label, 30, || {
+        Ok(app.webviews().into_iter().find_map(|(name, view)| {
+            (name == label || name.starts_with(&format!("{label}-"))).then_some(view)
+        }))
+    })
+}
+
+fn run(app: &AppHandle) -> Result<Value> {
+    let hub = env::var("HARNESSLY_CEF_JOURNEY_HUB")?;
+    let site = env::var("HARNESSLY_CEF_JOURNEY_BROWSER")?;
+    let picker = Cdp::new(view(app, "workspace-picker")?)?;
+    let hub_json = serde_json::to_string(&hub)?;
+    when(
+        &picker,
+        "prefilled hub address",
+        25,
+        &format!("document.querySelector('#hub-url')?.value === {hub_json}"),
+    )?;
+    click(&picker, "[data-step=add] button[type=submit]")?;
+    click(&picker, "[data-step=sign-in] button.primary")?;
+    when(
+        &picker,
+        "SSO exchange and device permission choices",
+        110,
+        "document.querySelectorAll('[data-step=permissions] button[data-permission]').length === 3",
+    )?;
+    click(&picker, "[data-step=permissions] button.primary")?;
+    println!("Desktop journey: discovery, consent, SSO exchange and permission screen");
+
+    let ui = view(app, "ui")?;
+    let chat = Cdp::new(ui.clone())?;
+    when(
+        &chat,
+        "authenticated hub chat composer",
+        100,
+        "location.pathname !== '/signin' && Boolean(document.querySelector('.hx-stage .hx-composer__input'))",
+    )?;
+    evaluate(
+        &chat,
+        "document.querySelector('.hx-stage .hx-composer__input').focus()",
+    )?;
+    chat.command(
+        None,
+        "Input.insertText",
+        json!({"text": "Desktop journey chat"}),
+    )?;
+    chat.command(
+        None,
+        "Input.dispatchKeyEvent",
+        json!({
+            "type": "keyDown", "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13
+        }),
+    )?;
+    chat.command(
+        None,
+        "Input.dispatchKeyEvent",
+        json!({
+            "type": "keyUp", "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13
+        }),
+    )?;
+    let id = when(
+        &chat,
+        "created conversation with an agent reply",
+        110,
+        r"document.body?.innerText.includes('Fake agent reply: Desktop journey chat') && location.pathname.match(/\/c\/(tab-[^/]+)$/)?.[1]",
+    )?;
+    println!("Desktop journey: chat answered through the real hub and runtime");
+
+    if evaluate(&chat, "Boolean(document.querySelector('.hx-pane .hx-tl'))")? != json!(true) {
+        click(&chat, "button.hx-header__tools[aria-pressed=false]")?;
+    }
+    click(&chat, ".hx-tl button[id$='-agent-browser']")?;
+    when(
+        &chat,
+        "native browser selector",
+        20,
+        "Boolean(document.querySelector('.hx-native-browser'))",
+    )?;
+    if evaluate(
+        &chat,
+        "Boolean(document.querySelector('.hx-native-browser__locations'))",
+    )? == json!(true)
+    {
+        click(&chat, ".hx-native-browser__locations button:nth-of-type(2)")?;
+    }
+    when(
+        &chat,
+        "Mac browser address bar",
+        20,
+        "Boolean(document.querySelector('.hx-native-browser__body input'))",
+    )?;
+    evaluate(
+        &chat,
+        "document.querySelector('.hx-native-browser__body input').focus()",
+    )?;
+    chat.command(None, "Input.insertText", json!({"text": site}))?;
+    evaluate(
+        &chat,
+        "document.querySelector('.hx-native-browser__body form').requestSubmit()",
+    )?;
+    let browser = Cdp::new(view(app, "pane")?)?;
+    when(
+        &browser,
+        "test site in the isolated native pane",
+        30,
+        "document.title === 'Desktop journey site' && typeof window.harnessly === 'undefined' && typeof window.ipc === 'undefined'",
+    )?;
+    println!("Desktop journey: hosted web opened a site in the native CEF child");
+
+    let window = ui.window();
+    window.hide()?;
+    wait("background notification state", 10, || {
+        Ok((!window.is_focused()?).then_some(()))
+    })?;
+    let id = serde_json::to_string(&id)?;
+    let delivery = evaluate(
+        &chat,
+        &format!(
+            r#"
+        (async () => {{
+            const bridge = window.harnessly;
+            await bridge.ready();
+            if (!bridge.has('notify.show.v2')) return 'unavailable';
+            const accepted = await bridge.call('notify.show.v2', {{
+                title: 'Desktop journey chat', body: 'Fake agent reply received', chat: {id}, url: ''
+            }});
+            if (typeof accepted !== 'boolean') throw new Error('Invalid notify.show.v2 response');
+            return accepted ? 'accepted' : 'suppressed';
+        }})()
+    "#
+        ),
+    )?;
+    if delivery == json!("unavailable") {
+        return Err("Shell did not advertise notify.show.v2".into());
+    }
+    Ok(json!({
+        "onboarding": true,
+        "chat": true,
+        "browser": true,
+        "notificationRequest": delivery,
+    }))
+}

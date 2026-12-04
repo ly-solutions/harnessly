@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -56,13 +57,18 @@ type Deps struct {
 	Gate    Gate
 	Limiter *ratelimit.Limiter
 	// Require wraps an endpoint in the session check (auth.Service.Require).
-	Require func(func(http.ResponseWriter, *http.Request, *auth.Principal) error) httpx.Handler
-	Log     *slog.Logger
-	Now     func() time.Time
+	Require  func(func(http.ResponseWriter, *http.Request, *auth.Principal) error) httpx.Handler
+	Log      *slog.Logger
+	Now      func() time.Time
+	ChatFeed func(context.Context, string) (hubproto.DeviceChatFeed, error)
 }
 
 // Service serves the devices.
-type Service struct{ d Deps }
+type Service struct {
+	d         Deps
+	feedMu    sync.Mutex
+	feedWatch map[string]map[*link.Link]chan struct{}
+}
 
 // New makes the service.
 func New(d Deps) *Service {
@@ -72,7 +78,7 @@ func New(d Deps) *Service {
 	if d.Log == nil {
 		d.Log = slog.Default()
 	}
-	return &Service{d: d}
+	return &Service{d: d, feedWatch: make(map[string]map[*link.Link]chan struct{})}
 }
 
 // Mount registers the endpoints: the shell's link, the person's settings and the agent's calls.
@@ -342,6 +348,9 @@ func (s *Service) event(l *link.Link, dev store.Device, ev link.Event) {
 			fresh.Grants = jsonOf(h.Grants.Clean())
 			safego.Go("device revoke", func() { s.deliverRevoke(context.Background(), l, fresh) })
 		}
+		if h.ChatFeed {
+			s.startChatFeed(l, dev)
+		}
 		if h.MCP {
 			s.initializeMCP(l, dev)
 		} else if err := s.d.DB.S().UpdateDeviceMCPTools(ctx, dev.ID, ""); err != nil {
@@ -485,7 +494,7 @@ func (s *Service) agentCall(w http.ResponseWriter, r *http.Request) error {
 		return errOffline
 	}
 	if mcpGrant != "" {
-		return s.callMCP(w, r, dev, l, in)
+		return s.callMCP(w, r, dev, l, in, m.ID)
 	}
 	if dev.MCPTools != "" {
 		return errUnknownTool

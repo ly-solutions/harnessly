@@ -38,12 +38,41 @@ jobs:
         run: |
           node tools/native-agent-xpc.mjs
           cargo test --locked --manifest-path native/agent/Cargo.toml
-      - name: Build and verify the bundled login agent
+      - name: Verify the ad hoc XPC peer requirement
         run: |
           set -euo pipefail
-          app="$RUNNER_TEMP/Harnessly.app"
-          native/agent/build-macos.sh "$app"
-          agent="$app/Contents/MacOS/Harnessly Agent"
-          plutil -lint "$app/Contents/Library/LaunchAgents/ru.harnessly.desktop.agent.plist"
-          codesign --verify --strict "$agent"
-          [ "$("$agent" --version)" = "Harnessly Agent XPC 1" ]
+          fixture="$RUNNER_TEMP/signed-peers"
+          mkdir -p "$fixture"
+          printf '%s\n' 'int main(void) { return 0; }' > "$fixture/expected.c"
+          printf '%s\n' 'int main(void) { return 1; }' > "$fixture/other.c"
+          clang "$fixture/expected.c" -o "$fixture/expected"
+          clang "$fixture/other.c" -o "$fixture/other"
+          for file in expected other; do
+            codesign --force --sign - --identifier ru.harnessly.desktop "$fixture/$file"
+          done
+          swiftc native/bridge/AgentXPCSigning.swift native/agent/tests/XPCSigningTest.swift -o "$fixture/verify"
+          codesign --force --sign - --identifier ru.harnessly.desktop.agent "$fixture/verify"
+          "$fixture/verify" "$fixture/expected" "$fixture/other"
+      - name: Test computer use window leases and foreground scheduling
+        run: |
+          swiftc native/agent/ComputerScheduler.swift native/agent/tests/ComputerSchedulerTests.swift -o "$RUNNER_TEMP/computer-scheduler-tests"
+          "$RUNNER_TEMP/computer-scheduler-tests"
+      - name: Test grounding response and endpoint validation
+        run: |
+          swiftc native/agent/ComputerGrounder.swift native/agent/tests/ComputerGrounderTests.swift -o "$RUNNER_TEMP/computer-grounder-tests"
+          "$RUNNER_TEMP/computer-grounder-tests"
+      - name: Test cursor exclusion and Retina capture when Screen Recording is available
+        run: |
+          swiftc native/agent/Computer{Capture,Cursor,Scheduler}.swift native/agent/tests/ComputerCaptureTests.swift -o "$RUNNER_TEMP/computer-capture-tests"
+          "$RUNNER_TEMP/computer-capture-tests"
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Build the local runtime and machine agent
+        run: |
+          set -euo pipefail
+          bundle="$RUNNER_TEMP/desktop-binaries"
+          mkdir -p "$bundle"
+          go build -trimpath -o "$bundle/harnessly-runtime" ./cmd/runtime
+          go build -trimpath -o "$bundle/harnessly-machine" ./cmd/agent
+          go build -trimpath -o "$bundle/harnessly" ./cmd/harnessly

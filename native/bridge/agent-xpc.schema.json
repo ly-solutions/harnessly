@@ -7,7 +7,7 @@
     "appIdentifier": "ru.harnessly.desktop",
     "backgroundArgument": "--agent-background",
     "interfaces": {
-      "HLAgentControl": ["- (void)attachWithReply:(void (^)(uint32_t version))reply;", "- (void)updateWorkspace:(NSData *)request reply:(void (^)(NSData *response))reply;"],
+      "HLAgentControl": ["- (void)attachWithReply:(void (^)(uint32_t version))reply;", "- (void)updateWorkspace:(NSData *)request reply:(void (^)(NSData *response))reply;", "- (void)permissions:(NSData *)request reply:(void (^)(NSData *response))reply;", "- (void)requestPermission:(NSData *)request reply:(void (^)(NSData *response))reply;"],
       "HLAppBrowser": ["- (void)invoke:(NSData *)request reply:(void (^)(NSData *response))reply;"]
     }
   },
@@ -57,6 +57,28 @@
         {"if": {"properties": {"action": {"const": "pair"}}}, "then": {"required": ["origin", "deviceId"]}},
         {"if": {"properties": {"action": {"enum": ["activate", "remove"]}}}, "then": {"not": {"anyOf": [{"required": ["origin"]}, {"required": ["deviceId"]}]}}}
       ]
+    },
+    "PermissionsRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "workspaceId"],
+      "properties": {
+        "version": {"type": "integer", "const": 1},
+        "workspaceId": {"type": "string", "format": "uuid"}
+      }
+    },
+    "PermissionKind": {
+      "enum": ["files", "computerUse", "browser"]
+    },
+    "PermissionPrompt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "workspaceId", "kind"],
+      "properties": {
+        "version": {"type": "integer", "const": 1},
+        "workspaceId": {"type": "string", "format": "uuid"},
+        "kind": {"$ref": "#/$defs/PermissionKind"}
+      }
     },
     "Success": {
       "type": "object",
