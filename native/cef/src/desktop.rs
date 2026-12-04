@@ -480,7 +480,7 @@ fn show_picker(app: &AppHandle) -> Result<Webview> {
         .runtime_specific_attributes_mut()
         .as_cef_webview_attributes_mut()
         .ok_or("Expected the CEF runtime")?
-        .ipc_origin = Some(local_origin);
+        .ipc_origin = Some(local_origin.clone());
     let view = window.add_child(builder)?;
     #[cfg(target_os = "macos")]
     crate::startup_window::reveal_on_paint(&view, &local_origin)?;

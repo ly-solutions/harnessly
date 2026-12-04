@@ -338,7 +338,7 @@ fn invoke(call: BrowserCall) -> Reply {
     let pane = if matches!(operation, "chrome_open" | "chrome_navigate") {
         match shell.ensure_browser_pane() {
             Ok(pane) => pane,
-            Err(error) => return failure(RefusalCode::UiUnavailable, error),
+            Err(error) => return failure(RefusalCode::UiUnavailable, desktop::err(error)),
         }
     } else {
         let Some(pane) = shell.browser_pane() else {
