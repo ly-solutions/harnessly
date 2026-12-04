@@ -1,10 +1,10 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, truncateSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { startStack, type Stack } from './stack';
-import { idleCpu, measureChrome, visibleWindow } from './desktop-perf';
+import { idleCpu, measureChrome, measureStartup, visibleWindow } from './desktop-perf';
 
 const app = process.env.HARNESSLY_TEST_MAC_APP;
 test.skip(process.platform !== 'darwin' || !app, 'Requires the signed macOS CI test bundle');
@@ -72,12 +72,18 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
     const address = site.address();
     if (!address || typeof address === 'string') throw new Error('CEF test site did not bind a TCP port');
     const proof = join(stack.root, 'desktop-proof');
+    if (isPerformance) {
+      const dragFile = join(stack.root, 'perf-50mib.bin');
+      writeFileSync(dragFile, '');
+      truncateSync(dragFile, 50 * 1024 * 1024);
+    }
     const binary = join(resolve(app!), 'Contents', 'MacOS', 'harnessly-cef');
+    const profile = join(stack.root, 'mac-profile');
     const launched = performance.now();
     desktop = spawn(binary, ['--hub', stack.hub], {
       env: {
         ...process.env,
-        HARNESSLY_CEF_HOME: join(stack.root, 'mac-profile'),
+        HARNESSLY_CEF_HOME: profile,
         HARNESSLY_CEF_ONBOARDING_SMOKE: proof,
         HARNESSLY_CEF_JOURNEY_HUB: stack.hub,
         HARNESSLY_CEF_JOURNEY_BROWSER: `http://127.0.0.1:${address.port}/`,
@@ -205,6 +211,7 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
       const cef = JSON.parse(readFileSync(proof, 'utf8'));
       cef.idle = idle;
       cef.firstWindowMs = await firstWindow;
+      cef.startup = await measureStartup(binary, stack.root, profile);
       const chrome = await measureChrome(stack.root, cef.address, page.context());
       const evidence = JSON.stringify({ cef, chrome }, null, 2);
       console.log(evidence);

@@ -36,6 +36,45 @@ pub fn start(app: &AppHandle, proof: PathBuf) -> Result<()> {
     Ok(())
 }
 
+pub fn start_relaunch(app: &AppHandle, proof: PathBuf) -> Result<()> {
+    let ui = view(app, "ui")?;
+    let app = app.clone();
+    thread::spawn(move || {
+        let measure = || -> Result<()> {
+            let chat = Cdp::new(ui)?;
+            let document = when(
+                &chat,
+                "interactive hub after relaunch",
+                45,
+                r"new Promise(resolve => requestAnimationFrame(() => {
+                    const field = document.querySelector('.hx-stage .hx-composer__input');
+                    if (!field || field.disabled || !document.hasFocus()) return resolve(null);
+                    requestAnimationFrame(() => {
+                        const navigation = performance.getEntriesByType('navigation')[0];
+                        resolve({
+                            documentReadyMs: performance.now(),
+                            responseStartMs: navigation.responseStart,
+                            firstPaint: performance.getEntriesByType('paint').map(p => [p.name, p.startTime]),
+                            transferBytes: performance.getEntriesByType('resource').reduce((n, r) => n + r.transferSize, 0)
+                        });
+                    });
+                }))",
+            )?;
+            crate::startup_mark("hub_interactive");
+            fs::write(proof, serde_json::to_vec(&document)?)?;
+            Ok(())
+        };
+        match measure() {
+            Ok(()) => app.exit(0),
+            Err(error) => {
+                eprintln!("Desktop startup measurement failed: {error}");
+                app.exit(1);
+            }
+        }
+    });
+    Ok(())
+}
+
 fn wait<T>(label: &str, seconds: u64, mut check: impl FnMut() -> Result<Option<T>>) -> Result<T> {
     let until = Instant::now() + Duration::from_secs(seconds);
     while Instant::now() < until {

@@ -72,6 +72,8 @@ pub fn setup(
         pending_url,
     }));
     let _ = xpc::start(app.handle().clone());
+    #[cfg(feature = "smoke")]
+    crate::startup_mark("agent_registration_scheduled");
     crate::hotkey::install(app.handle());
     if background {
         if let Some(id) = active {
@@ -337,6 +339,8 @@ fn create_window(app: &AppHandle, workspace: &Workspace) -> Result<ShellWindow> 
         .visible(false)
         .build()?;
     hide_on_close(&window);
+    #[cfg(feature = "smoke")]
+    crate::startup_mark("window_created");
     let ui = crate::hub_view(
         &window,
         &format!("ui-{id}"),
@@ -345,8 +349,12 @@ fn create_window(app: &AppHandle, workspace: &Workspace) -> Result<ShellWindow> 
         1200.0,
         800.0,
     )?;
+    #[cfg(feature = "smoke")]
+    crate::startup_mark("hub_view_created");
     let ui_cdp = Arc::new(Cdp::new(ui.clone())?);
     let pane = Pane::new(&window, ui.clone(), workspace.browser_profile, id)?;
+    #[cfg(feature = "smoke")]
+    crate::startup_mark("pane_created");
     let target = ui.clone();
     let parent = window.clone();
     window.on_window_event(move |event| {
@@ -395,6 +403,8 @@ pub fn open_workspace(app: &AppHandle, id: Uuid, show: bool) -> Result<ShellWind
         }
         shell.pane.install_takeover()?;
         shell.window().show()?;
+        #[cfg(feature = "smoke")]
+        crate::startup_mark("window_show_requested");
         shell.window().set_focus()?;
         xpc::activate(id);
     }

@@ -1,5 +1,5 @@
 import { execFile, spawn } from 'node:child_process';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { chromium, expect, type BrowserContext } from '@playwright/test';
@@ -21,6 +21,68 @@ export async function idleCpu(pid: number): Promise<unknown> {
     String(pid),
   ]);
   return JSON.parse(stdout);
+}
+
+// Keep the signed-in test workspace intact while making its Chromium HTTP cache cold.
+const removeTestCaches = (path: string, depth = 0) => {
+  for (const entry of readdirSync(path, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const directory = join(path, entry.name);
+    if (['Cache', 'Code Cache', 'GPUCache'].includes(entry.name)) rmSync(directory, { recursive: true });
+    else if (depth < 3) removeTestCaches(directory, depth + 1);
+  }
+};
+
+export async function measureStartup(binary: string, root: string, profile: string) {
+  removeTestCaches(join(profile, 'cef'));
+  const results = [];
+  for (const temperature of ['cold HTTP cache', 'warm HTTP cache']) {
+    const proof = join(root, 'desktop-startup-proof');
+    rmSync(proof, { force: true });
+    const requested = performance.now();
+    const desktop = spawn(binary, [], {
+      env: { ...process.env, HARNESSLY_CEF_HOME: profile, HARNESSLY_CEF_STARTUP_PROOF: proof },
+      stdio: ['ignore', 'ignore', 'pipe'],
+    });
+    try {
+      if (!desktop.pid) throw new Error('Could not relaunch the signed app');
+      const firstWindow = visibleWindow(desktop.pid, requested).catch((error: unknown) => ({
+        error: String(error),
+      }));
+      const phases: Record<string, number> = {};
+      let interactiveMs: number | null = null;
+      let partial = '';
+      desktop.stderr.setEncoding('utf8');
+      desktop.stderr.on('data', (data: string) => {
+        process.stderr.write(data);
+        const lines = (partial + data).split('\n');
+        partial = lines.pop() ?? '';
+        for (const line of lines) {
+          const marker = /^desktop-startup (\w+) (\d+\.\d+)$/.exec(line);
+          if (!marker) continue;
+          phases[marker[1]] = Number(marker[2]);
+          if (marker[1] === 'hub_interactive') interactiveMs = performance.now() - requested;
+        }
+      });
+      const status = await new Promise<number | null>((done, fail) => {
+        desktop.once('error', fail);
+        desktop.once('close', done);
+      });
+      const windowMs = await firstWindow;
+      expect(status).toBe(0);
+      expect(interactiveMs).not.toBeNull();
+      results.push({
+        temperature,
+        windowMs,
+        interactiveMs,
+        phases,
+        ...JSON.parse(readFileSync(proof, 'utf8')),
+      });
+    } finally {
+      desktop.kill();
+    }
+  }
+  return results;
 }
 
 export async function measureChrome(root: string, address: string, authenticated: BrowserContext) {
@@ -73,11 +135,30 @@ export async function measureChrome(root: string, address: string, authenticated
       const keyToNextFrameMs = await page.evaluate(
         'new Promise(resolve => requestAnimationFrame(() => resolve(window.harnesslyInputFrameMs)))',
       );
+      const point = await page.evaluate<{ x: number; y: number }>(
+        'window.harnesslyPerformanceFixture.observeFileDrop()',
+      );
+      const pageCdp = await context.newCDPSession(page);
+      const data = { items: [], files: [join(root, 'perf-50mib.bin')], dragOperationsMask: 1 };
+      await pageCdp.send('Input.dispatchDragEvent', { type: 'dragEnter', ...point, data });
+      for (let i = 0; i < 32; ++i) {
+        await pageCdp.send('Input.dispatchDragEvent', {
+          type: 'dragOver',
+          x: point.x + (i % 10),
+          y: point.y,
+          data,
+        });
+        await new Promise((resolve) => setTimeout(resolve, 16));
+      }
+      await pageCdp.send('Input.dispatchDragEvent', { type: 'drop', ...point, data });
+      const drop = await page.waitForFunction('window.harnesslyFileDrop()');
+      const fileDrop = await drop.jsonValue();
+      expect(fileDrop).toMatchObject({ bytes: 50 * 1024 * 1024 });
       const webGpu = await page.evaluate('window.harnesslyPerformanceFixture.gpu()');
       const idle = await idleCpu(process.pid);
       const cdp = await browser.newBrowserCDPSession();
       const chromeGpu = await cdp.send('SystemInfo.getInfo');
-      return { firstWindowMs, frames, keyToNextFrameMs, webGpu, idle, chromeGpu };
+      return { firstWindowMs, frames, keyToNextFrameMs, fileDrop, webGpu, idle, chromeGpu };
     } finally {
       await browser.close();
     }

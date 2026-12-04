@@ -66,6 +66,73 @@
       observer?.disconnect();
       return { idle, scrolling, panels, longFrames, visibility: document.visibilityState };
     },
+    observeFileDrop: () => {
+      const field = document.querySelector(".hx-stage .hx-composer__input");
+      const bounds = field.getBoundingClientRect();
+      let dropped = null;
+      let firstPreview = null;
+      let attached = null;
+      let over = 0;
+      const frameTimes = [];
+      const record = (now) => {
+        frameTimes.push(now);
+        if (!dropped || now - dropped.at < 1000) requestAnimationFrame(record);
+      };
+      window.addEventListener("dragover", () => (over += 1));
+      window.addEventListener(
+        "drop",
+        (event) => {
+          dropped = {
+            at: performance.now(),
+            size: event.dataTransfer?.files[0]?.size,
+          };
+        },
+        { capture: true, once: true },
+      );
+      const attachments = new MutationObserver(() => {
+        if (!dropped || firstPreview !== null) return;
+        attached = document.querySelector('.hx-attach[title="perf-50mib.bin"]');
+        if (attached) firstPreview = performance.now() - dropped.at;
+      });
+      attachments.observe(field.closest(".hx-composer") ?? document.body, {
+        childList: true,
+        subtree: true,
+      });
+      requestAnimationFrame(record);
+      window.harnesslyFileDrop = () => {
+        if (
+          !dropped ||
+          firstPreview === null ||
+          performance.now() - dropped.at < 1000
+        )
+          return null;
+        attachments.disconnect();
+        const intervals = frameTimes
+          .slice(1)
+          .map((now, i) => now - frameTimes[i]);
+        const before = intervals.filter(
+          (_, i) => frameTimes[i + 1] < dropped.at,
+        );
+        const after = intervals.filter((_, i) => frameTimes[i] >= dropped.at);
+        const frames = (times) => ({
+          fps: (times.length * 1000) / times.reduce((a, b) => a + b, 0),
+          p95Ms: quantile(times, 0.95),
+          droppedOver25Ms: times.filter((n) => n > 25).length,
+        });
+        return {
+          bytes: dropped.size,
+          dragOverEvents: over,
+          firstPreviewMs: firstPreview,
+          drag: frames(before),
+          upload: frames(after),
+          attachmentStatus: attached.dataset.status,
+        };
+      };
+      return {
+        x: bounds.x + bounds.width / 2,
+        y: bounds.y + bounds.height / 2,
+      };
+    },
     input: (input) => {
       window.harnesslyInputFrameMs = [];
       input.addEventListener('input', (event) => {

@@ -51,6 +51,36 @@ pub fn run(app: &AppHandle, ui: &Webview, cdp: &Cdp, proof: &Path) -> Result<Val
         None,
         "new Promise(resolve => requestAnimationFrame(() => resolve(window.harnesslyInputFrameMs)))",
     )?;
+    let drag_file = proof.with_file_name("perf-50mib.bin");
+    let point = eval(
+        cdp,
+        None,
+        "window.harnesslyPerformanceFixture.observeFileDrop()",
+    )?;
+    let event = |kind, x: f64| {
+        cdp.command(
+            None,
+            "Input.dispatchDragEvent",
+            json!({
+                "type": kind, "x": x, "y": point["y"],
+                "data": {"items": [], "files": [drag_file], "dragOperationsMask": 1}
+            }),
+        )
+    };
+    let x = point["x"].as_f64().ok_or("The composer is not visible")?;
+    event("dragEnter", x)?;
+    for index in 0..32 {
+        event("dragOver", x + f64::from(index % 10))?;
+        thread::sleep(Duration::from_millis(16));
+    }
+    event("drop", x)?;
+    let file_drop = crate::smoke::wait("preview of the 50 MiB attachment", || {
+        let data = eval(cdp, None, "window.harnesslyFileDrop()")?;
+        Ok((!data.is_null()).then_some(data))
+    })?;
+    if file_drop["bytes"] != 50 * 1024 * 1024 {
+        return Err("The drop did not contain the measured 50 MiB file".into());
+    }
     let address = eval(cdp, None, "location.href")?;
     let web_gpu = eval(cdp, None, "window.harnesslyPerformanceFixture.gpu()")?;
     // Let the harness sample an idle, visible chat before creating the GPU page.
@@ -91,6 +121,6 @@ pub fn run(app: &AppHandle, ui: &Webview, cdp: &Cdp, proof: &Path) -> Result<Val
     }).unwrap_or_else(|error| json!({"error": error.to_string()}));
     Ok(json!({
         "windowedNSView": windowed, "address": address, "frames": timing,
-        "keyToNextFrameMs": input, "webGPU": web_gpu, "chromeGpu": gpu_status
+        "keyToNextFrameMs": input, "fileDrop": file_drop, "webGPU": web_gpu, "chromeGpu": gpu_status
     }))
 }

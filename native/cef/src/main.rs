@@ -153,7 +153,23 @@ fn open_shell(app: &tauri::AppHandle, hub: Url, profile: Uuid) -> Result<(Webvie
     Ok((ui, panel))
 }
 
+#[cfg(feature = "smoke")]
+pub(crate) fn startup_mark(phase: &str) {
+    use std::{sync::OnceLock, time::Instant};
+
+    static START: OnceLock<Instant> = OnceLock::new();
+    if std::env::var_os("HARNESSLY_CEF_STARTUP_PROOF").is_some() {
+        let start = START.get_or_init(Instant::now);
+        eprintln!(
+            "desktop-startup {phase} {:.2}",
+            start.elapsed().as_secs_f64() * 1000.0
+        );
+    }
+}
+
 fn entry() -> Result<()> {
+    #[cfg(feature = "smoke")]
+    startup_mark("entry");
     #[cfg(feature = "smoke")]
     let legacy_smoke = std::env::var_os("HARNESSLY_CEF_SMOKE");
     #[cfg(not(feature = "smoke"))]
@@ -198,6 +214,8 @@ fn entry() -> Result<()> {
     } else {
         (None, None)
     };
+    #[cfg(feature = "smoke")]
+    startup_mark("registry_loaded");
     let runtime = Cef::default()
         .sandbox(SandboxPolicy::Required)
         .root_cache_path(cache)
@@ -217,6 +235,8 @@ fn entry() -> Result<()> {
         ])
         .on_menu_event(|app, event| desktop::menu(app, event.id().as_ref()))
         .setup(move |app| {
+            #[cfg(feature = "smoke")]
+            startup_mark("cef_initialized");
             #[cfg(feature = "smoke")]
             if let Some(proof) = legacy_smoke {
                 let hub = pending_url.ok_or("CEF smoke requires a test hub URL")?;
@@ -240,6 +260,10 @@ fn entry() -> Result<()> {
             #[cfg(feature = "smoke")]
             if let Some(proof) = std::env::var_os("HARNESSLY_CEF_ONBOARDING_SMOKE") {
                 onboarding_smoke::start(app.handle(), proof.into())?;
+            }
+            #[cfg(feature = "smoke")]
+            if let Some(proof) = std::env::var_os("HARNESSLY_CEF_STARTUP_PROOF") {
+                onboarding_smoke::start_relaunch(app.handle(), proof.into())?;
             }
             Ok(())
         })
