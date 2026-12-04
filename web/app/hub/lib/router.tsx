@@ -33,24 +33,15 @@ export const matchRoute = (patterns: readonly string[], path: string): Match | n
   return null;
 };
 
-const DESKTOP_CONSENT = '/api/auth/desktop/authorize';
-
-const routePart = (to: string) => withoutBase(to.split(/[?#]/, 1)[0] ?? '');
-
-/** A path the UI may send the browser to after sign-in. */
+/** A path the UI may send the browser to after sign-in: same origin, no scheme, no `//`. */
 export const safeNext = (next: string | null | undefined): string | null => {
-  if (!next || !next.startsWith('/') || next.startsWith('//') || next.includes('\\')) return null;
-  if (Array.from(next).some((char) => char.charCodeAt(0) <= 32 || char.charCodeAt(0) === 127)) return null;
-  const path = routePart(next);
-  if (path.startsWith('/api/') && path !== DESKTOP_CONSENT) return null;
+  if (!next || !next.startsWith('/') || next.startsWith('//') || next.startsWith('/\\')) return null;
+  if (next.startsWith('/api/')) return null;
   return next;
 };
 
-/** A path served by the hub that needs a document navigation. */
-export const isOutside = (to: string): boolean => {
-  const path = routePart(to);
-  return path === '/m' || path.startsWith('/m/') || path === DESKTOP_CONSENT;
-};
+/** A path the hub answers itself (the machines' pages under /m/): not a screen of this UI, so it takes a full load. */
+export const isOutside = (path: string): boolean => path === '/m' || path.startsWith('/m/');
 
 export interface Loc {
   path: string;

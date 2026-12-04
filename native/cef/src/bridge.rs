@@ -19,6 +19,7 @@ const METHODS: &[&str] = &[
     "window.close",
     "dock.badge",
     "app.theme",
+    "web.update.required",
     "device.token.set",
     "device.token.get",
     "device.token.clear",
@@ -34,7 +35,7 @@ const EVENTS: &[&str] = &["notify.open", "quick.prompt", "browser.pane"];
 pub fn bridge_ready(view: Webview) -> Value {
     let managed = view.label().starts_with("ui-");
     json!({
-        "protocol": 2,
+        "protocol": crate::SHELL_PROTOCOL,
         "shell": {
             "kind": "tauri", "version": env!("CARGO_PKG_VERSION"), "os": std::env::consts::OS,
             "arch": std::env::consts::ARCH,
@@ -149,6 +150,14 @@ fn call(view: Webview, method: &str, params: Value) -> Result<Value> {
             return Ok(json!(shown));
         }
         "window.close" => view.window().hide()?,
+        "web.update.required" => {
+            let required = params["required"]
+                .as_bool()
+                .ok_or("Expected update requirement")?;
+            let window = view.window();
+            let target = window.clone();
+            window.run_on_main_thread(move || crate::updates::window(&target, required))?;
+        }
         "dock.badge" => {
             let count = params["count"]
                 .as_i64()

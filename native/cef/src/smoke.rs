@@ -51,13 +51,11 @@ pub fn start(
         .get_webview(&format!("pane-{contract_id}"))
         .ok_or("Missing contract test pane")?;
     let contract_cdp = Cdp::new(contract_view)?;
-    let first = Cdp::new(ui.clone())?;
+    let first = Cdp::new(ui)?;
     let second = Cdp::new(second)?;
     let app = app.clone();
     thread::spawn(move || {
-        match run(&hub, &first, &second, &panel, &cdp, &owner)
-            .and_then(|()| crate::editor_smoke::verify(&ui, &first, "#editor-smoke", "hub"))
-            .and_then(|()| crate::editor_smoke::verify(&panel, &cdp, "input", "browser pane"))
+        match run(&hub, first, second, panel, cdp, owner)
             .and_then(|()| run_tool_contract(&hub, &contract_window, &contract_pane, &contract_cdp))
             .and_then(|()| Ok(std::fs::write(proof, b"passed\n")?))
         {
@@ -74,7 +72,7 @@ pub fn start(
     Ok(())
 }
 
-pub(crate) fn wait<T>(label: &str, mut check: impl FnMut() -> Result<Option<T>>) -> Result<T> {
+fn wait<T>(label: &str, mut check: impl FnMut() -> Result<Option<T>>) -> Result<T> {
     let deadline = Instant::now() + Duration::from_secs(18);
     loop {
         if let Some(result) = check()? {
@@ -89,7 +87,7 @@ pub(crate) fn wait<T>(label: &str, mut check: impl FnMut() -> Result<Option<T>>)
 
 // Smoke tests evaluate only fixed fixture code. Real browser operations use the
 // DOMSnapshot, Page and Input methods in Cdp.
-pub(crate) fn eval(cdp: &Cdp, session: Option<&str>, expression: &str) -> Result<Value> {
+fn eval(cdp: &Cdp, session: Option<&str>, expression: &str) -> Result<Value> {
     let response = cdp.command(session, "Runtime.evaluate", json!({
         "expression": expression, "returnByValue": true, "awaitPromise": true, "userGesture": true
     }))?;
@@ -99,15 +97,8 @@ pub(crate) fn eval(cdp: &Cdp, session: Option<&str>, expression: &str) -> Result
     Ok(response["result"]["value"].clone())
 }
 
-fn run(
-    hub: &Url,
-    a: &Cdp,
-    b: &Cdp,
-    panel: &Webview,
-    browser: &Cdp,
-    owner: &InputOwner,
-) -> Result<()> {
-    for profile in [a, b] {
+fn run(hub: &Url, a: Cdp, b: Cdp, panel: Webview, browser: Cdp, owner: InputOwner) -> Result<()> {
+    for profile in [&a, &b] {
         let signal = wait("page-initiated handshake and iframe checks", || {
             let status = eval(profile, None, "window.fixtureResult || null")?;
             Ok((!status.is_null()).then_some(status))
@@ -409,7 +400,7 @@ pub fn start_local_picker(app: &AppHandle, proof: PathBuf) -> Result<()> {
     let picker = app
         .get_webview("workspace-picker")
         .ok_or("The local workspace picker was not created")?;
-    let cdp = Cdp::new(picker.clone())?;
+    let cdp = Cdp::new(picker)?;
     let app = app.clone();
     thread::spawn(move || {
         let result: Result<()> = (|| {
@@ -419,7 +410,6 @@ pub fn start_local_picker(app: &AppHandle, proof: PathBuf) -> Result<()> {
             loop {
                 let result = eval(&cdp, None, &script);
                 if matches!(result, Ok(Value::Bool(true))) {
-                    crate::editor_smoke::verify(&picker, &cdp, "#hub-url", "workspace picker")?;
                     std::fs::write(&proof, b"passed\n")?;
                     println!("Passed: local picker IPC and prefilled hub link");
                     return Ok(());

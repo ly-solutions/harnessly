@@ -1,0 +1,27 @@
+name: native-cef-finder-check
+on:
+  push:
+    branches: [ci/hrn-1927-finder]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  finder:
+    runs-on: macos-26
+    timeout-minutes: 18
+    env:
+      GH_TOKEN: ${{ github.token }}
+      HARNESSLY_DMG_SCREENSHOT: ${{ runner.temp }}/Harnessly-DMG.png
+    steps:
+      - uses: actions/checkout@v7
+      - name: Package the signed release with the new Finder layout
+        run: |
+          test "$(uname -m)" = arm64
+          gh run download 47281181894 --repo "$GITHUB_REPOSITORY" -n harnessly-cef-nightly-macos-arm64 -D "$RUNNER_TEMP/nightly"
+          ditto -x -k "$RUNNER_TEMP/nightly/Harnessly-nightly-0.3.14-arm64.zip" "$RUNNER_TEMP/nightly"
+          native/cef/scripts/package-macos.sh "$RUNNER_TEMP/nightly/Harnessly.app" "$RUNNER_TEMP/Harnessly-macOS-arm64.dmg"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: harnessly-dmg-finder
+          path: ${{ runner.temp }}/Harnessly-DMG.png
+          if-no-files-found: error

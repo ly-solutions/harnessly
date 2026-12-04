@@ -25,6 +25,8 @@ export interface NativeMethods {
   'app.connect': { params: { url: string }; result: boolean };
   /** Asks the update feed for a newer shell; it downloads and installs on quit. Null when there is none or no feed. */
   'updates.check': { params: Record<string, never>; result: string | null };
+  /** Reports whether the hub rejected this shell's protocol for its web bundle. Shows the native update notice in the calling window. */
+  'web.update.required': { params: { required: boolean }; result: void };
   /** Installs the downloaded update and restarts the app into it; false when no update is downloaded yet. */
   'updates.install': { params: Record<string, never>; result: boolean };
   /** What the person's chats are doing, for the menu-bar (tray) icon: the counts and the chats to list (the first few are shown). */
@@ -107,6 +109,7 @@ export const NATIVE_METHODS: readonly NativeMethod[] = [
   'app.theme',
   'app.connect',
   'updates.check',
+  'web.update.required',
   'updates.install',
   'tray.status',
   'device.token.set',

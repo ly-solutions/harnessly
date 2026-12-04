@@ -2,6 +2,16 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+  <key>SUFeedURL</key>
+  <string>https://github.com/ly-solutions/harnessly/releases/download/desktop-cef-nightly/appcast.xml</string>
+  <key>SUPublicEDKey</key>
+  <string>OcJGRXft4y5p/XWT8WoceqjiOuah4JAqH3/9KunQ4XM=</string>
+  <key>SURequireSignedFeed</key>
+  <true/>
+  <key>SUEnableAutomaticChecks</key>
+  <true/>
+  <key>SUAutomaticallyUpdate</key>
+  <true/>
   <key>CFBundleURLTypes</key>
   <array>
     <dict>
