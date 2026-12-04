@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-License-Identifier: MIT
 
-use cef::ImplBrowserHost;
+use cef::{
+  Browser, ImplBrowser, ImplBrowserHost, ImplView, ImplWindow, browser_view_get_for_browser,
+};
 use objc2::rc::Retained;
-use objc2_app_kit::{NSColor, NSView};
+use objc2_app_kit::{NSColor, NSView, NSWindow};
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 use tauri_runtime::dpi::{LogicalPosition, LogicalSize, Rect};
 use tauri_utils::config::Color;
@@ -12,6 +14,39 @@ use tauri_utils::config::Color;
 use crate::{webview::AppWebview, window::AppWindow};
 
 use super::utils;
+
+/// Close the popup's own window at app exit. On macOS, closing the
+/// Chromium tab alone can leave a popup window and its browser alive.
+pub(crate) fn close_popup_window(browser: &Browser, parents: &[Retained<NSWindow>]) {
+  let mut browser = browser.clone();
+  if let Some(window) =
+    browser_view_get_for_browser(Some(&mut browser)).and_then(|view| view.window())
+  {
+    if window.is_valid() != 0 && window.is_closed() == 0 {
+      #[cfg(feature = "shutdown-smoke")]
+      eprintln!("CEF shutdown: closing Views window for popup {}", browser.identifier());
+      window.close();
+      return;
+    }
+  }
+  let Some(host) = browser.host() else {
+    return;
+  };
+  // CEF owns the native browser view. Do not close a Tauri window containing
+  // a root webview; those stay alive until their own browser acknowledges.
+  let Some(view) = (unsafe { Retained::<NSView>::retain(host.window_handle().cast()) }) else {
+    return;
+  };
+  if let Some(window) = view.window()
+    && !parents
+      .iter()
+      .any(|parent| std::ptr::eq(&**parent, &*window))
+  {
+    #[cfg(feature = "shutdown-smoke")]
+    eprintln!("CEF shutdown: closing AppKit window for popup {}", browser.identifier());
+    window.close();
+  }
+}
 
 impl AppWebview {
   fn try_nsview(&self) -> Option<Retained<NSView>> {

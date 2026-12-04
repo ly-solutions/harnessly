@@ -22,6 +22,8 @@ def living_processes(group):
 
 
 def check_run(args, env, proof, timeout):
+    shutdown_proof = proof.with_suffix(".shutdown")
+    env = {**env, "HARNESSLY_CEF_SHUTDOWN_PROOF": str(shutdown_proof)}
     with subprocess.Popen(args, env=env, start_new_session=True) as app:
         completed = False
         try:
@@ -44,6 +46,8 @@ def check_run(args, env, proof, timeout):
                 remaining = living_processes(app.pid)
                 elapsed = time.monotonic() - started
                 if result == 0 and not remaining and elapsed <= 3:
+                    if not shutdown_proof.is_file():
+                        raise RuntimeError(f"{proof.name}: CEF required forced process exit")
                     completed = True
                     print(f"{proof.name}: Command-Q exited all CEF processes in {elapsed:.2f} s", flush=True)
                     return
