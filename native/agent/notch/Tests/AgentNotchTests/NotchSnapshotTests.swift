@@ -71,7 +71,20 @@ final class NotchSnapshotTests: XCTestCase {
             XCTAssertLessThan(bitmap.colorAt(x: 520, y: Int(height * 2 + 5))?.alphaComponent ?? 1, 0.05, name)
             XCTAssertGreaterThan(bitmap.colorAt(x: Int(520 + width - 18), y: 30)?.alphaComponent ?? 0, 0.95, name)
             XCTAssertLessThan(bitmap.colorAt(x: Int(520 + width + 10), y: 30)?.alphaComponent ?? 1, 0.05, name)
+            if expanded {
+                XCTAssertTrue(hasVisibleTitle(bitmap), "The expanded snapshot must include an agent title")
+            }
             if let output { try png.write(to: output.appendingPathComponent(name + ".png")) }
+        }
+    }
+
+    private func hasVisibleTitle(_ bitmap: NSBitmapImageRep) -> Bool {
+        (74..<115).contains { y in
+            (208..<490).contains { x in
+                guard let pixel = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { return false }
+                return pixel.alphaComponent > 0.9 && pixel.redComponent > 0.8
+                    && pixel.greenComponent > 0.8 && pixel.blueComponent > 0.8
+            }
         }
     }
 

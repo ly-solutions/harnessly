@@ -160,26 +160,36 @@ struct NotchView: View {
     }
 
     private var card: some View {
-        ScrollView {
-            VStack(spacing: 14) {
-                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                    agentRow(row)
-                        .opacity(expanded ? 1 : 0)
-                        .offset(y: expanded || reduceMotion ? 0 : -8)
-                        .scaleEffect(expanded || reduceMotion ? 1 : 0.98)
-                        .animation(
-                            live ? .easeInOut(duration: expanded ? 0.30 : 0.10)
-                                .delay(expanded ? 0.06 + Double(min(index, 6)) * 0.04 : 0) : nil,
-                            value: expanded
-                        )
-                }
+        let rows = rows
+        return Group {
+            if rows.count > 3 {
+                ScrollView { agentList(rows) }
+                    .scrollIndicators(.hidden)
+            } else {
+                agentList(rows)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 6)
-            .padding(.bottom, 18)
         }
-        .scrollIndicators(.hidden)
-        .frame(width: metrics.cardWidth, height: metrics.cardHeight - metrics.topHeight)
+        .frame(width: metrics.cardWidth, height: metrics.cardHeight - metrics.topHeight, alignment: .top)
+    }
+
+    private func agentList(_ rows: [AgentRow]) -> some View {
+        VStack(spacing: 14) {
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                agentRow(row)
+                    .opacity(expanded ? 1 : 0)
+                    .offset(y: expanded || reduceMotion ? 0 : -8)
+                    .scaleEffect(expanded || reduceMotion ? 1 : 0.98)
+                    .animation(
+                        live ? .easeInOut(duration: expanded ? 0.30 : 0.10)
+                            .delay(expanded ? 0.06 + Double(min(index, 6)) * 0.04 : 0) : nil,
+                        value: expanded
+                    )
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 6)
+        .padding(.bottom, 18)
+        .frame(maxWidth: .infinity, alignment: .top)
     }
 
     private struct AgentRow: Identifiable {
