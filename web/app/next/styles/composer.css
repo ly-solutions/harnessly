@@ -116,14 +116,7 @@ html[data-theme='dark'] .hx-dock,
   visibility: visible;
   transition-delay: 0s;
 }
-/* The Finder drag already owns an animated surface. A solid cue keeps
-   the composer out of the backdrop rasterization path during that drag. */
-.hx-drop:not(.hx-drop--chat) {
-  background: color-mix(in srgb, var(--hx-bg-raised) 95%, var(--hx-accent));
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-}
-.hx-drop--chat .hx-icon {
+.hx-drop .hx-icon {
   animation: hx-drop-nudge 1.4s var(--hx-ease-in-out) infinite;
 }
 @keyframes hx-drop-in {

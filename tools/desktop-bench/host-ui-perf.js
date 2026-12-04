@@ -25,8 +25,10 @@
       if (now - toggleAt < 400) return;
       open = !open;
       toggleAt = now;
-      if (typeof panel === 'function') panel();
-      else {
+      if (typeof panel === 'function') {
+        performance.mark('harnessly-pane-toggle');
+        panel();
+      } else {
         panel.style.transform = open ? 'translateX(0)' : 'translateX(120%)';
         panel.style.opacity = open ? '1' : '.25';
       }
@@ -53,7 +55,7 @@
     measurePanels,
     toggleHubPanel: () => {
       const button = document.querySelector('button.hx-header__tools') ??
-        document.querySelector('.hx-toolpane button.hx-pane__x');
+        document.querySelector('.hx-pane button.hx-pane__x');
       if (!button) throw new Error('The performance fixture has no panel toggle');
       button.click();
     },

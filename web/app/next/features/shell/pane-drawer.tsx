@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { t } from '@/next/i18n';
 import Icon from '@/next/ui/icon';
 import { usePresence } from '@/next/ui/presence';
@@ -39,15 +39,10 @@ const PaneDrawer = ({
   const presence = usePresence(open ? true : null, paneExitMs());
   // The width first: the motion below measures the pane at it.
   const onSplit = usePaneWidth(paneRef, presence.value !== null, width, onWidth);
-  const [contentReady, setContentReady] = useState(open);
-  const onOpened = useCallback(() => setContentReady(true), []);
-  usePaneMotion(paneRef, open, onOpened);
+  usePaneMotion(paneRef, open);
   usePaneMax(paneRef, wide, presence.value !== null);
   usePaneSwipe(paneRef, scrimRef, open, onClose, full);
-  if (presence.value === null) {
-    if (contentReady) setContentReady(false);
-    return null;
-  }
+  if (presence.value === null) return null;
   return (
     <>
       <div
@@ -63,7 +58,6 @@ const PaneDrawer = ({
         data-state={presence.state}
         data-max={wide || undefined}
         aria-label={t('next.pane.label')}
-        aria-busy={!contentReady && open ? true : undefined}
       >
         <div className="hx-pane__split" aria-hidden="true" onPointerDown={onSplit}>
           <span />
@@ -81,7 +75,7 @@ const PaneDrawer = ({
             <Icon name="x" size="sm" />
           </button>
         </div>
-        {contentReady ? children : <div className="hx-pane__surface" aria-hidden="true" />}
+        {children}
       </aside>
     </>
   );

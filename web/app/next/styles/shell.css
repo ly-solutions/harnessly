@@ -415,16 +415,6 @@ html:has(.hx-app) body {
 }
 /* On desktop the pane slides on the compositor with the chat (use-pane-motion.ts); the phone's sheet has its own
    keyframes below. */
-/* The tools mount once the opening edge settles. The native browser is
-   uncovered at its final position so its NSView does not follow the slide. */
-.hx-pane[data-panim] {
-  will-change: transform;
-}
-.hx-pane__surface {
-  flex: 1;
-  background: var(--hx-bg-pane);
-  border-radius: 16px;
-}
 .hx-pane[data-state='closing'] {
   pointer-events: none;
 }
