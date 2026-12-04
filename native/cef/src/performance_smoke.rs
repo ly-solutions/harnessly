@@ -28,7 +28,7 @@ pub fn run(app: &AppHandle, ui: &Webview, cdp: &Cdp, proof: &Path) -> Result<Val
         None,
         r#"window.harnesslyPerformanceFixture.run(
         document.querySelector('.hx-feed'),
-        () => document.querySelector('button.hx-header__tools').click()
+        window.harnesslyPerformanceFixture.toggleHubPanel
     )"#,
     )?;
     eval(

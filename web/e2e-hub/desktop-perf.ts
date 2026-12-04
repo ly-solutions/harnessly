@@ -126,7 +126,7 @@ export async function measureChrome(root: string, address: string, authenticated
       await page.addScriptTag({ path: fixture });
       const frames = await page.evaluate(`window.harnesslyPerformanceFixture.run(
         document.querySelector('.hx-feed'),
-        () => document.querySelector('button.hx-header__tools').click()
+        window.harnesslyPerformanceFixture.toggleHubPanel
       )`);
       await page.evaluate(
         "window.harnesslyPerformanceFixture.input(document.querySelector('.hx-composer__input')); true",
