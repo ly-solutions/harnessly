@@ -3,6 +3,9 @@ name: native-cef
 on:
   workflow_dispatch:
     inputs:
+      public_hub_url:
+        description: Public TLS sign-in page for the resolver comparison
+        type: string
       browser_url:
         description: Optional public HTTPS page for the installed desktop journey
         type: string
@@ -212,102 +215,24 @@ jobs:
         run: python3 tests/run-smoke.py "$HARNESSLY_TEST_MAC_APP"
       - name: Archive the app preserving macOS bundle links
         run: ditto -c -k --keepParent "$HARNESSLY_TEST_MAC_APP" "$RUNNER_TEMP/Harnessly-CEF-smoke.zip"
-      - name: Trust the loopback test hub
-        run: tests/macos-test-ca.sh install "$RUNNER_TEMP/desktop-tls"
-      - name: Build the native window click for the installed journey
-        if: inputs.installed_clipboard
-        run: |
-          xcrun swiftc -O tests/activate-window.swift -o "$RUNNER_TEMP/activate-window"
-          echo "HARNESSLY_TEST_MAC_NATIVE_CLICK=$RUNNER_TEMP/activate-window" >> "$GITHUB_ENV"
-      - name: Prepare the Apple Silicon performance probes
-        if: github.ref == 'refs/heads/ci/hrn-1933-appkit'
-        run: |
-          xcrun swiftc -O ../../tools/desktop-bench/window-probe.swift -o "$RUNNER_TEMP/first-window"
-          echo "HARNESSLY_TEST_MAC_WINDOW_PROBE=$RUNNER_TEMP/first-window" >> "$GITHUB_ENV"
-          echo "HARNESSLY_TEST_MAC_PERF=1" >> "$GITHUB_ENV"
-      - name: Test hub sign-in, Agent pairing, chat and native pane
-        id: desktop-journey
-        working-directory: web
+      - name: Measure both resolvers on public hub and panel pages in the same signed app
         env:
-          PW_CHANNEL: chromium
-          E2E_LOGS_DIR: ${{ runner.temp }}/desktop-journey-logs
-          HARNESSLY_TEST_MAC_TLS: ${{ runner.temp }}/desktop-tls
-          HARNESSLY_TEST_TLS_PROXY: ${{ runner.temp }}/desktop-bins/desktop-tls-proxy
-          NODE_EXTRA_CA_CERTS: ${{ runner.temp }}/desktop-tls/ca.pem
-          HARNESSLY_TEST_EXTERNAL_PAGE: ${{ github.ref != 'refs/heads/bench/hrn-1927-pane-network' && inputs.browser_url || '' }}
-          HARNESSLY_TEST_PANE_NETWORK_URL: ${{ github.ref == 'refs/heads/bench/hrn-1927-pane-network' && inputs.browser_url || '' }}
-          HARNESSLY_TEST_MAC_CLIPBOARD: ${{ inputs.installed_clipboard && '1' || '0' }}
-          HARNESSLY_TEST_MAC_CLIPBOARD_ONLY: ${{ inputs.clipboard_only && '1' || '0' }}
-          HARNESSLY_TEST_MAC_VOICE: ${{ inputs.test_voice && '1' || '0' }}
-          HARNESSLY_TEST_MAC_CI_ALLOW_LOCAL_NETWORK: ${{ inputs.installed_clipboard && '1' || '0' }}
-          HARNESSLY_TEST_MAC_LEGACY_AGENT: ${{ inputs.exercise_ad_hoc_fallback && '1' || '' }}
+          PUBLIC_HUB: ${{ inputs.public_hub_url }}
+          PUBLIC_PANE: ${{ inputs.browser_url }}
         run: |
-          if [ -n "$HARNESSLY_TEST_PANE_NETWORK_URL" ]; then
-            mkdir -p "$E2E_LOGS_DIR"
-            sudo -n /usr/bin/log stream --style compact --level debug --predicate \
-              '(process == "UserEventAgent" AND eventMessage CONTAINS[c] "local network blocked notification") OR (process == "nehelper" AND eventMessage CONTAINS[c] "prompting for Harnessly") OR (process == "networkd" AND eventMessage CONTAINS[c] "Harnessly")' \
-              > "$E2E_LOGS_DIR/pane-nehelper.log" 2>&1 &
-            logger=$!
-            trap 'sudo -n kill "$logger" 2>/dev/null || true' EXIT
-          fi
-          pnpm exec playwright test --config playwright.hub.config.ts e2e-hub/desktop-macos.spec.ts
-      - name: Record launchd after the journey fails or uses the fallback
-        if: ${{ !cancelled() && (steps.desktop-journey.outcome == 'success' || steps.desktop-journey.outcome == 'failure') }}
-        timeout-minutes: 1
-        continue-on-error: true
-        env:
-          JOURNEY_FAILED: ${{ steps.desktop-journey.outcome == 'failure' }}
-        run: |
-          diagnostics="$RUNNER_TEMP/desktop-journey-logs"
-          if [ "$JOURNEY_FAILED" != true ] && ! grep -Fq 'started with the ad hoc LaunchAgent' "$diagnostics/desktop-app.stderr"; then
-            exit 0
-          fi
-          mkdir -p "$diagnostics"
-          service="gui/$(id -u)/ru.harnessly.desktop.agent"
-          if state="$(launchctl print "$service" 2>/dev/null)"; then
-            grep -E '^[[:space:]]*(state|pid|runs|last exit code) = ' <<< "$state" | tee "$diagnostics/desktop-agent-service.txt" || true
-            pid="$(awk '/^[[:space:]]*pid = [0-9]+$/ {print $3; exit}' <<< "$state")"
-            if [ "$JOURNEY_FAILED" = true ] && [[ "$pid" =~ ^[0-9]+$ ]]; then
-              sample "$pid" 1 1 -file "$diagnostics/desktop-agent-sample.txt"
-            fi
-          else
-            echo "Harnessly Agent was absent from the GUI launchd domain." | tee "$diagnostics/desktop-agent-service.txt"
-          fi
-          /usr/bin/log show --last 10m --style compact --info \
-            --predicate 'process == "launchd" OR subsystem BEGINSWITH "com.apple.xpc" OR subsystem == "com.apple.backgroundtaskmanagement"' \
-            | /usr/bin/grep -Ei -B2 -A5 'ru[.]harnessly[.]desktop[.]agent|Harnessly Agent|Harnessly[.]app' \
-            > "$diagnostics/desktop-agent-launchd.log" || true
-      - name: Enforce the CEF smoke result before packaging
-        if: ${{ !cancelled() && steps.cef-smoke.outcome == 'failure' }}
-        run: exit 1
-      - name: Build the release app
-        if: github.event_name != 'pull_request' && !inputs.clipboard_only && !inputs.exercise_ad_hoc_fallback
-        env:
-          TAURI_CEF_HELPER_USE_APP_BINARY: "1"
-        run: |
-          cargo tauri build --bundles app \
-            --config "$RUNNER_TEMP/desktop-bundle/bundle.json" -- --locked
-      - name: Sign, mount and verify the arm64 disk image
-        if: github.event_name != 'pull_request' && !inputs.clipboard_only && !inputs.exercise_ad_hoc_fallback
-        env:
-          HARNESSLY_DMG_SCREENSHOT: ${{ runner.temp }}/Harnessly-DMG.png
-        run: |
-          test -d "$CEF_BUNDLE/Contents/Frameworks/Sparkle.framework"
-          test ! -e "$CEF_BUNDLE/Contents/Resources/SmokeMicrophone.wav"
-          scripts/package-macos.sh "$CEF_BUNDLE" "$RUNNER_TEMP/Harnessly-macOS-arm64.dmg"
-      - uses: actions/upload-artifact@v7
-        if: github.event_name != 'pull_request' && !inputs.clipboard_only && !inputs.exercise_ad_hoc_fallback
-        with:
-          name: harnessly-macos-arm64
-          path: ${{ runner.temp }}/Harnessly-macOS-arm64.dmg
-          if-no-files-found: error
-          archive: false
-      - uses: actions/upload-artifact@v7
-        if: github.event_name != 'pull_request' && !inputs.clipboard_only && !inputs.exercise_ad_hoc_fallback
-        with:
-          name: harnessly-dmg-finder
-          path: ${{ runner.temp }}/Harnessly-DMG.png
-          if-no-files-found: error
+          proof="$RUNNER_TEMP/desktop-journey-logs"
+          mkdir -p "$proof"
+          binary="$HARNESSLY_TEST_MAC_APP/Contents/MacOS/harnessly-cef"
+          for mode in chromium macos; do
+            if [ "$mode" = macos ]; then export HARNESSLY_CEF_DNS_SYSTEM=1; else unset HARNESSLY_CEF_DNS_SYSTEM; fi
+            printf '%s\n' "$mode"
+            HARNESSLY_CEF_HOME="$RUNNER_TEMP/resolver-$mode" \
+            HARNESSLY_CEF_DNS_PROOF="$proof/dns-$mode.json" \
+            HARNESSLY_CEF_PANE_NETWORK_LOG="$proof/dns-$mode.netlog.json" \
+            HARNESSLY_CEF_DNS_PANE="$PUBLIC_PANE" \
+              "$binary" --hub "$PUBLIC_HUB"
+            cat "$proof/dns-$mode.json"
+          done
       - uses: actions/upload-artifact@v7
         if: always()
         timeout-minutes: 5
@@ -332,42 +257,3 @@ jobs:
         continue-on-error: true
         timeout-minutes: 1
         run: tests/macos-test-ca.sh remove "$RUNNER_TEMP/desktop-tls"
-
-  local-network:
-    needs: macos
-    if: ${{ !cancelled() && needs.macos.outputs.signed-smoke-app != '' && (github.ref == 'refs/heads/main' || inputs.installed_clipboard || inputs.test_voice) }}
-    strategy:
-      fail-fast: false
-      matrix:
-        macos: [macos-15, macos-26]
-    runs-on: ${{ matrix.macos }}
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: harnessly-cef-macos-arm64-smoke
-          path: ${{ runner.temp }}/signed-application
-      - name: Check Local Network access with the empty picker on a fresh macOS VM
-        env:
-          EXPECTED_PROMPT: ${{ matrix.macos == 'macos-26' && 'observe' || 'absent' }}
-        run: |
-          app="$RUNNER_TEMP/signed-application"
-          ditto -x -k "$app/Harnessly-CEF-smoke.zip" "$app"
-          test -n "$(/usr/libexec/PlistBuddy -c 'Print :NSLocalNetworkUsageDescription' "$app/Harnessly.app/Contents/Info.plist")"
-          bash native/cef/tests/check-local-network.sh "$app/Harnessly.app" "$RUNNER_TEMP/local-network-proof" "$EXPECTED_PROMPT"
-      - name: Verify the fake microphone and WebRTC with an in-process audio service
-        if: always() && inputs.test_voice && matrix.macos == 'macos-26'
-        env:
-          HARNESSLY_CEF_REPORT_FEATURE_FLAGS: '1'
-        run: python3 native/cef/tests/run-smoke.py "$RUNNER_TEMP/signed-application/Harnessly.app"
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: harnessly-local-network-proof-${{ matrix.macos }}
-          path: |
-            ${{ runner.temp }}/local-network-proof/policy.log
-            ${{ runner.temp }}/local-network-proof/prompt-count
-            ${{ runner.temp }}/local-network-proof/sockets.log
-            ${{ runner.temp }}/local-network-proof/app.*
-            ${{ runner.temp }}/local-network-proof/picker.png

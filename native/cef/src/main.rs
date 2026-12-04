@@ -1,6 +1,8 @@
 mod bridge;
 mod cdp;
 mod desktop;
+#[cfg(feature = "smoke")]
+mod dns_smoke;
 mod diagnostics;
 mod hotkey;
 #[cfg(target_os = "macos")]
@@ -271,6 +273,12 @@ fn entry() -> Result<()> {
             ("--disable-sync", None),
         ]);
     #[cfg(feature = "smoke")]
+    let runtime = if std::env::var_os("HARNESSLY_CEF_DNS_SYSTEM").is_some() {
+        runtime.disable_features(["AsyncDns", "DnsOverHttpsUpgrade"])
+    } else {
+        runtime
+    };
+    #[cfg(feature = "smoke")]
     let runtime = if let Ok(path) = std::env::var("HARNESSLY_CEF_PANE_NETWORK_LOG") {
         runtime.command_line_arg("--log-net-log", Some(path))
     } else {
@@ -319,6 +327,14 @@ fn entry() -> Result<()> {
         .setup(move |app| {
             #[cfg(feature = "smoke")]
             startup_mark("cef_initialized");
+            #[cfg(feature = "smoke")]
+            if let Some(proof) = std::env::var_os("HARNESSLY_CEF_DNS_PROOF") {
+                let hub = pending_url.ok_or("A public hub URL is required")?;
+                let pane = Url::parse(&std::env::var("HARNESSLY_CEF_DNS_PANE")?)?;
+                let (ui, panel) = open_shell(app.handle(), hub, Uuid::new_v4())?;
+                dns_smoke::start(app.handle(), ui, panel, pane, proof.into());
+                return Ok(());
+            }
             #[cfg(feature = "smoke")]
             if let Some(proof) = legacy_smoke {
                 desktop::install_menu(app.handle(), false)?;
