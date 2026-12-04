@@ -403,13 +403,18 @@ struct NotchView: View {
             }
             .buttonStyle(NotchRowStyle())
             if let question = agent.question, let item = question.gate.items.first {
-                if question.acceptsOneClick {
+                if snapshot.answers[question.id] == .sending {
+                    Text("Отправляем ответ")
+                        .font(NotchStyle.text(12)).foregroundStyle(NotchStyle.secondary).padding(.leading, 28)
+                } else if snapshot.answers[question.id] == .accepted {
+                    Text("Ответ отправлен")
+                        .font(NotchStyle.text(12)).foregroundStyle(NotchStyle.secondary).padding(.leading, 28)
+                } else if question.acceptsOneClick {
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 6) { questionOptions(question, item: item) }
                         VStack(alignment: .leading, spacing: 4) { questionOptions(question, item: item) }
                     }
                     .padding(.leading, 28)
-                    .disabled(snapshot.answers[question.id] == .sending || snapshot.answers[question.id] == .accepted)
                 } else {
                     action("Ответить") { select(agent) }.padding(.leading, 28)
                 }
@@ -679,13 +684,26 @@ struct NotchView: View {
                     header(alert.title, alert.subtitle)
                 }
             case .reply:
+                let agent = agentForPeek(alert)
                 HStack(spacing: 10) {
-                    waitingMark(snapshot.agents.first { $0.id == alert.agentID }?.provider)
-                    Text(questionPeekText(alert))
-                        .font(NotchStyle.text(13, weight: .semibold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.78)
-                    Spacer(minLength: 0)
+                    waitingMark(agent?.provider)
+                    VStack(alignment: .leading, spacing: 4) {
+                        if let agent {
+                            HStack {
+                                Text(agent.name).lineLimit(1)
+                                Spacer(minLength: 4)
+                                if let at = agent.updatedAt ?? agent.startedAt {
+                                    Text(NotchStyle.clock(at)).monospacedDigit()
+                                }
+                            }
+                            .font(NotchStyle.text(11.5))
+                            .foregroundStyle(NotchStyle.secondary)
+                        }
+                        Text(questionPeekText(alert))
+                            .font(NotchStyle.text(13, weight: .semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.78)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
                 }.padding(.horizontal, 6).frame(minHeight: 30)
                 if let question = questionForPeek(alert) {
                     questionForm(question, showFirstQuestion: false).padding(.leading, 34)
@@ -697,13 +715,16 @@ struct NotchView: View {
     }
 
     private func questionForPeek(_ alert: NotchPeek) -> NotchQuestion? {
-        snapshot.agents.first { $0.id == alert.agentID }?.question
+        agentForPeek(alert)?.question
+    }
+
+    private func agentForPeek(_ alert: NotchPeek) -> NotchAgent? {
+        snapshot.agents.first { $0.id == alert.agentID }
     }
 
     private func questionPeekText(_ alert: NotchPeek) -> String {
-        guard let agent = snapshot.agents.first(where: { $0.id == alert.agentID }),
-              let question = agent.gate?.items.first?.text, !question.isEmpty else { return alert.title }
-        return "\(agent.name): \(question)"
+        guard let question = agentForPeek(alert)?.gate?.items.first?.text, !question.isEmpty else { return alert.title }
+        return question
     }
 
     private func updateView(_ update: NotchUpdate) -> some View {
@@ -756,16 +777,20 @@ struct NotchView: View {
                             Text(reason).font(NotchStyle.text(12)).foregroundStyle(NotchStyle.secondary).lineLimit(3)
                         }
                     }
-                    HStack(spacing: 6) {
-                        action(request.isPermission ? "Разрешить" : "Включить", primary: true) {
-                            desktopDecision(request, .allow)
+                    if request.status == .submitting {
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.small)
+                            Text("Подтверждаем выбор").font(NotchStyle.text(12))
+                                .foregroundStyle(NotchStyle.secondary)
                         }
-                        action(request.isPermission ? "Нет" : "Не сейчас") { desktopDecision(request, .deny) }
-                        if request.status == .submitting {
-                            ProgressView().controlSize(.small).accessibilityLabel("Подтверждаем выбор")
+                    } else {
+                        HStack(spacing: 6) {
+                            action(request.isPermission ? "Разрешить" : "Включить", primary: true) {
+                                desktopDecision(request, .allow)
+                            }
+                            action(request.isPermission ? "Нет" : "Не сейчас") { desktopDecision(request, .deny) }
                         }
                     }
-                    .disabled(request.status == .submitting)
                     if request.status == .failed {
                         Text("Не удалось подтвердить выбор. Попробуйте ещё раз.")
                             .font(NotchStyle.text(12))

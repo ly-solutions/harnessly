@@ -97,8 +97,6 @@ final class NotchSnapshotTests: XCTestCase {
             ("08-limits", snapshot, .widget(.limits), .agents, .limits, nil),
             ("09-update", update, nil, nil, nil, nil),
             ("10-one-agent", oneAgent, .widget(.agents), .agents, .agents, nil),
-            ("11-question-peek", snapshot, nil, .question, .question,
-             .init(kind: .reply, title: review.name, subtitle: "", agentID: review.id)),
             ("12-enable-mac", optIn, nil, .question, .question, nil),
             ("13-question-sending", answering, .chat(review.id), .question, .question, nil),
             ("14-device-permission", permission, nil, .question, .question, nil),
@@ -107,21 +105,36 @@ final class NotchSnapshotTests: XCTestCase {
 
         var heights: [String: Int] = [:]
         for (name, state, surface, left, right, peek) in scenes {
-            let renderer = ImageRenderer(content: NotchView(
+            let view = NotchView(
                 snapshot: state, metrics: metrics, surface: surface, left: left, right: right, peek: peek, referenceDate: now
-            ))
-            renderer.scale = 2
-            let image = try XCTUnwrap(renderer.cgImage, name)
-            let bitmap = NSBitmapImageRep(cgImage: image)
+            )
+            let bitmap: NSBitmapImageRep
+            if name == "04-chat" {
+                let window = NotchPanel()
+                window.host(view)
+                window.setContentSize(metrics.canvas)
+                window.center()
+                window.orderFrontRegardless()
+                bitmap = try capture(window)
+                window.orderOut(nil)
+            } else {
+                let renderer = ImageRenderer(content: view)
+                renderer.scale = 2
+                let image = try XCTUnwrap(renderer.cgImage, name)
+                XCTAssertEqual(image.width, 1120, name)
+                XCTAssertEqual(image.height, 940, name)
+                bitmap = NSBitmapImageRep(cgImage: image)
+            }
             let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]), name)
             if let output { try png.write(to: output.appendingPathComponent(name + ".png")) }
 
-            XCTAssertEqual(image.width, 1120, name)
-            XCTAssertEqual(image.height, 940, name)
-            let firstClear = (62..<image.height).first { y in
-                (bitmap.colorAt(x: 560, y: y)?.alphaComponent ?? 0) < 0.05
+            let scale = Double(bitmap.pixelsHigh) / Double(metrics.canvas.height)
+            if name != "04-chat" {
+                let firstClear = (Int(31 * scale)..<bitmap.pixelsHigh).first { y in
+                    (bitmap.colorAt(x: bitmap.pixelsWide / 2, y: y)?.alphaComponent ?? 0) < 0.05
+                }
+                heights[name] = Int(Double(try XCTUnwrap(firstClear, name)) * 2 / scale)
             }
-            heights[name] = try XCTUnwrap(firstClear, name)
             if surface != nil || peek != nil || state.update != nil || !state.desktopRequests.isEmpty {
                 XCTAssertTrue(hasText(bitmap), "The content of \(name) is visible on the snapshot")
             }
@@ -131,6 +144,116 @@ final class NotchSnapshotTests: XCTestCase {
         XCTAssertLessThan(one, 300)
         XCTAssertLessThan(one, many - 100)
         XCTAssertLessThan(many, 780)
+    }
+
+    @MainActor
+    func testReplyWindowRendersAndAcceptsCommandV() async throws {
+        guard let output = ProcessInfo.processInfo.environment["AGENT_NOTCH_SNAPSHOTS"] else {
+            throw XCTSkip("Window screenshots and keyboard input require a macOS GUI runner")
+        }
+        let destination = URL(fileURLWithPath: output, isDirectory: true)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        NSApplication.shared.setActivationPolicy(.accessory)
+        let domain = "ru.harnessly.notch.reply-test.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: domain))
+        var sent: [NotchItemAnswer] = []
+        let notch = AgentNotch(
+            defaults: defaults, stopComputerUse: {}, updateAction: { _, _ in },
+            answer: { _, answers, _, reply in sent = answers; reply(true) },
+            desktopDecision: { _, _, reply in reply(false) },
+            attach: { _, _, reply in reply(false) }
+        )
+        defer {
+            notch.setEnabled(false)
+            defaults.removePersistentDomain(forName: domain)
+        }
+        let workspace = "8716A191-F973-472A-BC40-86595C8DF27A"
+        let now = Date(timeIntervalSince1970: 1_767_225_600)
+        let working = agent(workspace, "tab-review", "Ревью договора", "Работает", "claude", "Opus 5.5", 6, now)
+        let review = agent(workspace, "tab-review", "Ревью договора", "Ждёт ответа", "claude", "Opus 5.5", 6, now,
+                           question: true)
+        let spaces = [NotchSpace(id: workspace, name: "Банк", feedReady: true)]
+        notch.update(NotchSnapshot(spaces: spaces, agents: [working]), announce: false)
+        notch.update(NotchSnapshot(spaces: spaces, agents: [review]))
+        let window = try XCTUnwrap(notch.replyWindowForTesting)
+        try await Task.sleep(for: .milliseconds(700))
+        let content = try XCTUnwrap(window.contentView)
+        let field = try XCTUnwrap(editableField(in: content), "The peek must host a real text field")
+        try write(capture(window), to: destination.appendingPathComponent("11-question-peek.png"))
+
+        let point = field.convert(NSPoint(x: field.bounds.midX, y: field.bounds.midY), to: nil)
+        func click(_ type: NSEvent.EventType) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1
+            ))
+        }
+        // NSTextField can enter a tracking loop while handling the press.
+        // Make its release available before dispatching the press.
+        NSApplication.shared.postEvent(try click(.leftMouseUp), atStart: true)
+        NSApplication.shared.sendEvent(try click(.leftMouseDown))
+        let editor = try XCTUnwrap(window.firstResponder as? NSTextView, "Clicking the field must give it focus")
+        XCTAssertTrue(editor.isFieldEditor)
+
+        let pasteboard = NSPasteboard.general
+        let previous = (pasteboard.pasteboardItems ?? []).map { existing in
+            let copy = NSPasteboardItem()
+            for type in existing.types {
+                if let data = existing.data(forType: type) { copy.setData(data, forType: type) }
+            }
+            return copy
+        }
+        pasteboard.clearContents()
+        let text = "Ответ из чёлки"
+        XCTAssertTrue(pasteboard.setString(text, forType: .string))
+        let change = pasteboard.changeCount
+        defer {
+            if pasteboard.changeCount == change {
+                pasteboard.clearContents()
+                if !previous.isEmpty { pasteboard.writeObjects(previous) }
+            }
+        }
+        try press("v", flags: .command, code: 9, in: window)
+        XCTAssertEqual(editor.string, text)
+        try await Task.sleep(for: .milliseconds(350))
+        try write(capture(window), to: destination.appendingPathComponent("16-question-pasted.png"))
+        try press("\r", flags: [], code: 36, in: window)
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertEqual(sent, [.init(i: 0, choices: [], text: text)])
+    }
+
+    @MainActor
+    private func editableField(in view: NSView) -> NSTextField? {
+        if let field = view as? NSTextField, field.isEditable, !field.isHiddenOrHasHiddenAncestor,
+           field.bounds.width > 10, field.bounds.height > 0
+        {
+            return field
+        }
+        return view.subviews.lazy.compactMap { self.editableField(in: $0) }.first
+    }
+
+    @MainActor
+    private func capture(_ window: NSWindow) throws -> NSBitmapImageRep {
+        let view = try XCTUnwrap(window.contentView)
+        view.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
+        let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        return bitmap
+    }
+
+    private func write(_ bitmap: NSBitmapImageRep, to url: URL) throws {
+        try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: url)
+    }
+
+    @MainActor
+    private func press(_ character: String, flags: NSEvent.ModifierFlags, code: UInt16, in window: NSWindow) throws {
+        let event = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, characters: character,
+            charactersIgnoringModifiers: character, isARepeat: false, keyCode: code
+        ))
+        NSApplication.shared.sendEvent(event)
     }
 
     private func agent(
@@ -148,13 +271,13 @@ final class NotchSnapshotTests: XCTestCase {
                 options: [.init(id: "0", label: "Разрешить", scope: nil), .init(id: "1", label: "Нет", scope: nil)]
             )]) : nil,
             about: id == "shell" ? "Собирает .dmg на macOS-раннере и прогоняет смоук." : nil,
-            deviceID: "dv_test"
+            deviceID: "dv_test", updatedAt: now
         )
     }
 
     private func hasText(_ bitmap: NSBitmapImageRep) -> Bool {
-        (86..<225).contains { y in
-            (170..<910).contains { x in
+        (86..<min(225, bitmap.pixelsHigh)).contains { y in
+            (170..<min(910, bitmap.pixelsWide)).contains { x in
                 guard let pixel = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { return false }
                 return pixel.alphaComponent > 0.9 && pixel.redComponent > 0.65
                     && pixel.greenComponent > 0.65 && pixel.blueComponent > 0.65

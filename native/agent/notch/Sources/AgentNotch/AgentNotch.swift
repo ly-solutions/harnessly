@@ -33,6 +33,9 @@ final class AgentNotch {
 
     var isEnabled: Bool { defaults.object(forKey: enabledKey) as? Bool ?? true }
     #if SWIFT_PACKAGE
+    var replyWindowForTesting: NSWindow? {
+        panels.values.first { $0.peek?.kind == .reply }?.panel
+    }
     var hasDisplayPanel: Bool { !panels.isEmpty }
     var hasPresentedDetail: Bool { panels.values.contains(where: \.hasDetail) }
     #endif
@@ -368,7 +371,7 @@ private final class NotchDisplay: ObservableObject {
     @Published private(set) var rightIndex = 0
     @Published private(set) var visible = false
 
-    private let panel = NotchPanel()
+    fileprivate let panel = NotchPanel()
     private let stopComputer: () -> Void
     let updateAction: (NotchUpdateAction, String) -> Void
     let desktopDecision: (NotchDesktopRequest, NotchDesktopDecision) -> Void
@@ -572,6 +575,13 @@ private final class NotchDisplay: ObservableObject {
         }
         if event.type == .keyDown, event.keyCode == 53 {
             close()
+            return true
+        }
+        if event.type == .keyDown, event.keyCode == 9,
+           event.modifierFlags.intersection([.command, .shift, .control, .option]) == .command,
+           let editor = panel.firstResponder as? NSTextView, editor.isFieldEditor
+        {
+            editor.paste(nil)
             return true
         }
         if event.type == .leftMouseDown, surface == nil, !editingPeek,

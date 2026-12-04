@@ -201,18 +201,15 @@ private final class AgentHost: NSObject, NSXPCListenerDelegate, @unchecked Senda
             let proxy = browser.remoteObjectProxyWithErrorHandler { _ in
                 box.finish(refused("outcome_unknown", "The answer was not confirmed"))
             } as? HLAppBrowser
-            let selector = switch kind {
-            case .question: #selector(HLAppBrowser.questionAnswer(_:reply:))
-            case .attachment: #selector(HLAppBrowser.notchFileAttachment(_:reply:))
+            let send = switch kind {
+            case .question: proxy?.questionAnswer
+            case .attachment: proxy?.notchFileAttachment
             }
-            guard let proxy, proxy.responds(to: selector) else {
+            guard let send else {
                 box.finish(refused("ui_unavailable", "The desktop app does not support this notch action"))
                 return
             }
-            switch kind {
-            case .question: proxy.questionAnswer?(request, reply: box.finish)
-            case .attachment: proxy.notchFileAttachment?(request, reply: box.finish)
-            }
+            send(request) { box.finish($0) }
             return
         }
         launchAppInBackground()

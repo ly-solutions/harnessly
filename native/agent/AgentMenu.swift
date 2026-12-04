@@ -118,7 +118,7 @@ final class AgentMenu: NSObject, NSMenuDelegate {
                 var identifier = EventHotKeyID(signature: 0, id: 0)
                 let result = GetEventParameter(
                     event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
-                    UInt32(MemoryLayout<EventHotKeyID>.size), nil, &identifier
+                    MemoryLayout<EventHotKeyID>.size, nil, &identifier
                 )
                 guard result == noErr, identifier.signature == 0x484C5354 else { return OSStatus(eventNotHandledErr) }
                 let key = identifier.id
@@ -126,7 +126,7 @@ final class AgentMenu: NSObject, NSMenuDelegate {
                 let pressed = GetEventKind(event) == UInt32(kEventHotKeyPressed)
                 DispatchQueue.main.async { currentMenu?.handleHotKey(key, pressed: pressed) }
                 return noErr
-            }, UInt32(types.count), types.baseAddress, nil, &hotKeyHandler)
+            }, types.count, types.baseAddress, nil, &hotKeyHandler)
         }
         guard registered == noErr else { return }
         let id = EventHotKeyID(signature: 0x484C5354, id: 1)
