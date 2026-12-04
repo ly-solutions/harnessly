@@ -250,7 +250,6 @@ fn entry() -> Result<()> {
         runtime
             .command_line_arg("--log-net-log", Some(path))
             .command_line_arg("--net-log-duration", Some("20"))
-            .command_line_arg("--net-log-max-size-mb", Some("15"))
     } else {
         runtime
     };

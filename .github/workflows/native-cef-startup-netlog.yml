@@ -57,4 +57,5 @@ jobs:
             ${{ runner.temp }}/startup-proof/startup-netlog.json
             ${{ runner.temp }}/startup-proof/policy.log
             ${{ runner.temp }}/startup-proof/sockets.log
+            ${{ runner.temp }}/startup-proof/app.stderr
             ${{ runner.temp }}/startup-proof/picker.png
