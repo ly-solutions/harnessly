@@ -173,10 +173,7 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
       '127.0.0.1',
       tls,
     );
-    const page = await browser.newPage();
-    await page.addLocatorHandler(page.getByRole('button', { name: /^(Got it|Понятно)$/ }), (button) =>
-      button.click(),
-    );
+    let page = await browser.newPage();
     await new Promise<void>((ready, fail) => site.listen(0, '127.0.0.1', ready).once('error', fail));
     const address = site.address();
     if (!address || typeof address === 'string') throw new Error('CEF test site did not bind a TCP port');
@@ -283,6 +280,9 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
     } catch (error) {
       // Retry an idempotent navigation when Chromium's initial loopback socket disconnects.
       if (!(error instanceof Error) || !error.message.includes('net::ERR_SOCKET_NOT_CONNECTED')) throw error;
+      // Chromium may still commit its error page after goto rejects.
+      await page.close();
+      page = await browser.newPage();
       await page.goto(authorize);
     }
     await expect(page).toHaveURL(/\/signin/);
@@ -304,6 +304,9 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
     await page.locator('input').first().fill(stack.emailCode(ownerEmail));
     expect((await consent).status()).toBe(200);
     await expect(page).toHaveURL(authorize);
+    await page.addLocatorHandler(page.getByRole('button', { name: /^(Got it|Понятно)$/ }), (button) =>
+      button.click(),
+    );
 
     const headers = { origin: stack.hub };
     const org = await page.request.post(`${stack.hub}/api/orgs`, {
@@ -381,9 +384,22 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
         { timeout: 90_000 },
       )
       .toBe('online');
-    const runtimeHello = `${stack.hub}${machine.basePath.replace(/\/$/, '')}/api/v2/hello`;
+    const fleetMachines = `${stack.hub}/agents/api/v2/machines`;
     await expect
-      .poll(async () => (await page.request.get(runtimeHello)).status(), { timeout: 90_000 })
+      .poll(
+        async () => {
+          const response = await page.request.get(fleetMachines);
+          if (!response.ok()) return response.status();
+          const machines = (await response.json()) as { id: string }[];
+          return Array.isArray(machines) && machines.some((entry) => entry.id === machine.machineId);
+        },
+        { timeout: 90_000 },
+      )
+      .toBe(true);
+    const runtimeHello = new URL('/agents/api/v2/hello', stack.hub);
+    runtimeHello.searchParams.set('machine', machine.machineId);
+    await expect
+      .poll(async () => (await page.request.get(runtimeHello.toString())).status(), { timeout: 90_000 })
       .toBe(200);
 
     if (microphone) {
@@ -400,6 +416,13 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
     }
     await page.getByRole('button', { name: /^(Continue|Продолжить)$/ }).click();
     await expect(page).toHaveURL(/\/callback\?/, { timeout: 30_000 });
+    const returnLink = page.getByRole('link', { name: 'Вернуться в Harnessly' });
+    await expect(returnLink).toHaveAttribute('href', 'harnessly://return-to-sign-in');
+    if (!isPerformance) {
+      // A headless browser cannot present the OS's confirmation for an external protocol.
+      const address = await returnLink.getAttribute('href');
+      execFileSync('/usr/bin/open', ['-a', resolve(app!), address!], { timeout: 10_000 });
+    }
 
     if (isPerformance) {
       expect(desktop.pid).toBeTruthy();

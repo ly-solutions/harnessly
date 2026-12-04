@@ -318,6 +318,72 @@ fn workspace_endpoint(workspace: &Workspace, path: &str) -> Result<Url> {
     Ok(base.join(path)?)
 }
 
+// Owner actions use the cookie store of the hosted workspace, never the isolated browser pane.
+pub fn post_as_workspace_owner(
+    cdp: &Cdp,
+    workspace: &Workspace,
+    path: &str,
+    machine: Option<&str>,
+    paired_device: &str,
+    body: &Value,
+) -> Result<Value> {
+    let mut url = workspace_endpoint(workspace, path)?;
+    if let Some(machine) = machine {
+        url.query_pairs_mut().append_pair("machine", machine);
+    }
+    let cookie = workspace_session_cookie(cdp, &url)?;
+    let http = client()?;
+    require_owned_device(&http, workspace, &cookie, paired_device)?;
+    Ok(http
+        .post(url)
+        .header(header::COOKIE, cookie)
+        .header("X-Harnessly-Device", workspace.browser_profile.to_string())
+        .json(body)
+        .send()?
+        .error_for_status()?
+        .json()?)
+}
+
+fn workspace_session_cookie(cdp: &Cdp, url: &Url) -> Result<String> {
+    let cookies = cdp.command(None, "Network.getCookies", json!({"urls": [url.as_str()]}))?;
+    let cookie = cookies["cookies"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find_map(|cookie| {
+            let name = cookie["name"].as_str()?;
+            let value = cookie["value"].as_str()?;
+            let session = matches!(name, "hl_session" | "__Host-hl_session" | "__Secure-hl_session")
+                && cookie["httpOnly"] == true
+                && (url.scheme() != "https" || cookie["secure"] == true)
+                && cookie["domain"].as_str()? == url.host_str()?
+                && !value.is_empty()
+                && value.bytes().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, b'-' | b'_'));
+            session.then(|| format!("{name}={value}"))
+        })
+        .ok_or("Sign in to this workspace")?;
+    Ok(cookie)
+}
+
+fn require_owned_device(http: &Client, workspace: &Workspace, cookie: &str, paired_device: &str) -> Result<()> {
+    let response: Value = http
+        .get(workspace_endpoint(workspace, "api/me/devices")?)
+        .header(header::COOKIE, cookie)
+        .send()?
+        .error_for_status()?
+        .json()?;
+    if !response["devices"].as_array().into_iter().flatten().any(|device| device["id"] == paired_device) {
+        return Err("The signed-in workspace does not own this Mac".into());
+    }
+    Ok(())
+}
+
+pub fn verify_workspace_device(cdp: &Cdp, workspace: &Workspace, device: &str) -> Result<()> {
+    let url = workspace_endpoint(workspace, "api/me/devices")?;
+    let cookie = workspace_session_cookie(cdp, &url)?;
+    require_owned_device(&client()?, workspace, &cookie, device)
+}
+
 pub fn pair_device(
     workspace: &Workspace,
     cookie: &Cookie<'_>,
@@ -388,6 +454,13 @@ fn random_token() -> Result<String> {
     Ok(URL_SAFE_NO_PAD.encode(random))
 }
 
+const RETURN_TO_SIGN_IN: &str = "harnessly://return-to-sign-in";
+
+pub(crate) fn is_return_to_sign_in(url: &Url) -> bool {
+    let address = url.as_str();
+    address.strip_suffix('/').unwrap_or(address) == RETURN_TO_SIGN_IN
+}
+
 fn await_code(listener: TcpListener, state: &str, controls: &SignInControls) -> Result<String> {
     while Instant::now() < controls.deadline {
         if *controls.phase.lock().unwrap() == SignInPhase::Canceled {
@@ -403,17 +476,24 @@ fn await_code(listener: TcpListener, state: &str, controls: &SignInControls) -> 
                     continue;
                 }
                 let code = callback_code(&line, state).filter(|_| controls.finishing());
-                let (status, body) = if code.is_some() {
-                    ("200 OK", "Подтверждение получено. Вернитесь в Harnessly.")
+                let (status, mime, body) = if code.is_some() {
+                    (
+                        "200 OK",
+                        "text/html; charset=utf-8",
+                        format!(
+                            r#"<!doctype html><html lang="ru"><meta charset="utf-8"><title>Harnessly</title><p>Продолжите вход в приложении.</p><a href="{RETURN_TO_SIGN_IN}" rel="noreferrer">Вернуться в Harnessly</a></html>"#
+                        ),
+                    )
                 } else {
                     (
                         "400 Bad Request",
-                        "Подтверждение не принято. Вернитесь в Harnessly.",
+                        "text/plain; charset=utf-8",
+                        "Подтверждение не принято. Вернитесь в Harnessly.".to_owned(),
                     )
                 };
                 let _ = write!(
                     stream,
-                    "HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+                    "HTTP/1.1 {status}\r\nContent-Type: {mime}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
                     body.len()
                 );
                 if let Some(code) = code {
@@ -485,6 +565,18 @@ mod tests {
         assert!(!active.finishing());
         assert!(active.action("cancel").is_err());
         assert_eq!(active.action("status").unwrap(), "finishing");
+    }
+
+    #[test]
+    fn return_to_sign_in_accepts_only_the_fixed_handoff_address() {
+        let check = |value| is_return_to_sign_in(&Url::parse(value).unwrap());
+        assert!(check(RETURN_TO_SIGN_IN));
+        assert!(check("harnessly://return-to-sign-in/"));
+        assert!(!check(
+            "harnessly://return-to-sign-in?workspaceId=elsewhere"
+        ));
+        assert!(!check("harnessly://return-to-sign-in/another-path"));
+        assert!(!check("https://return-to-sign-in"));
     }
 
     #[test]

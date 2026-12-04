@@ -1,4 +1,5 @@
 import http.server
+import json
 import sys
 from pathlib import Path
 
@@ -11,6 +12,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_header("Content-Type", "text/javascript")
             self.end_headers()
             self.wfile.write(Path(__file__).with_name(self.path[1:]).read_bytes())
+            return
+        if self.path == "/api/me/devices":
+            if self.headers.get("Cookie") != "hl_session=notch_fixture_owner":
+                self.send_error(403)
+                return
+            self.write_json({"devices": [{"id": "dv_notch_fixture"}]})
             return
         if self.path == "/contract-ping":
             self.send_response(204)
@@ -26,6 +33,33 @@ class Handler(http.server.BaseHTTPRequestHandler):
             body = self.page(cross)
         self.end_headers()
         self.wfile.write(body.encode())
+
+    def write_json(self, body):
+        body = json.dumps(body).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):
+        if self.headers.get("Cookie") != "hl_session=notch_fixture_owner":
+            self.send_error(403)
+            return
+        length = int(self.headers.get("Content-Length", "0"))
+        body = json.loads(self.rfile.read(length))
+        if self.path == "/agents/api/v2/cmd/answer?machine=notch-machine":
+            expected = {
+                "opId": "870fc98e-1b7d-4310-ac99-882127b30d49",
+                "conversationId": "tab-notch-fixture",
+                "questionId": "q:notch-fixture",
+                "answers": [{"i": 0, "choices": [1]}, {"i": 1, "choices": [], "text": "My answer"}],
+            }
+            if body != expected or not self.headers.get("X-Harnessly-Device"):
+                self.send_error(400)
+                return
+            self.write_json({"r": "accepted"})
+        else:
+            self.send_error(404)
 
     def page(self, cross):
         match self.path:
@@ -59,6 +93,21 @@ window.harnessly?.ready().then(info => {{
 }}).catch(error => {{ window.fixtureResult = {{error: String(error)}}; }});
 </script>
 <input id="editor-smoke" aria-label="Hub editor">
+<input hidden type="file" data-hl-notch-machine="notch-machine" data-hl-notch-chat="tab-other">
+<input hidden type="file" data-hl-notch-machine="notch-machine" data-hl-notch-chat="tab-notch-fixture">
+<script>
+for (const input of document.querySelectorAll('input[type=file]')) {{
+  input.addEventListener('change', () => {{
+    const file = input.files?.item(0);
+    if (!file || !input.dataset.hlNotchTransfer) return;
+    input.dataset.hlNotchReceived = input.dataset.hlNotchTransfer;
+    input.value = '';
+    file.text().then(text => {{
+      window.notchDropEvidence = {{ chat: input.dataset.hlNotchChat, name: file.name, text }};
+    }});
+  }});
+}}
+</script>
 <iframe id="same" src="/frame"></iframe>
 <iframe id="opaque" sandbox="allow-scripts" src="/opaque"></iframe>
 <iframe id="cross" src="{cross}/frame"></iframe>

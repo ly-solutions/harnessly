@@ -410,7 +410,10 @@ func (s *Service) ListMessages(ctx context.Context, userID string, limit int) ([
 	rows, err := s.d.DB.Query(ctx, `SELECT id, user_id, role, body, step_note, attachment_json, actions_json,
 		source_kind, watch_item_id, worker_chat_id, worker_machine_id, telegram_sent_at, created_at
 		FROM (
-			SELECT * FROM dot_messages WHERE user_id = ? ORDER BY created_at DESC LIMIT ?
+			SELECT * FROM dot_messages WHERE user_id = ?
+            AND NOT (role = 'dot' AND source_kind = 'external' AND body LIKE 'Подключил %'
+              AND (body LIKE '% — слежу за:%' OR body LIKE '% — нечего отслеживать,%'))
+            ORDER BY created_at DESC LIMIT ?
 		) sub ORDER BY created_at ASC`, userID, limit)
 	if err != nil {
 		return nil, err
@@ -539,7 +542,7 @@ func (s *Service) CompleteMessageAction(ctx context.Context, userID, msgID, acti
 }
 
 // startTaskChat promotes a read-only Dot task card into a full visible coding conversation on the person's healthy
-// online machine. Called exclusively from an authenticated user click on "Взять в работу".
+// online machine, with built-in ground-truth verification and validation guardrails.
 func (s *Service) startTaskChat(ctx context.Context, userID string, msg Message, rawPayload string) (string, string, error) {
 	var p taskWorkPayload
 	if json.Unmarshal([]byte(rawPayload), &p) != nil {
@@ -565,12 +568,13 @@ func (s *Service) startTaskChat(ctx context.Context, userID string, msg Message,
 	prompt.WriteString(target)
 	prompt.WriteString(".\n")
 	if p.Key != "" {
-		prompt.WriteString("Прочитай детали и комментарии через `harnessly issue ")
+		prompt.WriteString("1. Сначала проверь реальность: прочитай детали и комментарии через `harnessly issue ")
 		prompt.WriteString(p.Key)
-		prompt.WriteString("`, сверь текущее состояние кода в репозитории и доведи задачу до результата по правилам проекта.")
+		prompt.WriteString("` и посмотри `git log`. Если задача уже сделана, закрыта, заблокирована другой незавершённой задачей или требует физического действия человека — не трогай код, коротко напиши причину и остановись.\n")
 	} else {
-		prompt.WriteString("Открой задачу по ссылке, сверь текущее состояние кода в репозитории и доведи до результата по правилам проекта.")
+		prompt.WriteString("1. Сначала проверь реальность по ссылке и в `git log`. Если задача уже сделана, закрыта, заблокирована или требует физического действия человека — не трогай код, коротко напиши причину и остановись.\n")
 	}
+	prompt.WriteString("2. Если задача актуальна и готова — реализуй её по правилам проекта, прогони тесты, линтеры и валидацию. Не выкатывай в прод и не делай необратимых внешних действий без подтверждения человека; кратко отчитайся о результате.")
 	if body := strings.TrimSpace(msg.Body); body != "" {
 		prompt.WriteString("\n\nКонтекст от Дота: ")
 		prompt.WriteString(body)
@@ -604,6 +608,40 @@ func (s *Service) startTaskChat(ctx context.Context, userID string, msg Message,
 		label = "В работе · " + p.Key
 	}
 	return label, started.ConversationID, nil
+}
+
+// hasRecentTaskStart prevents auto-starting the same issue key twice within 24 hours.
+func (s *Service) hasRecentTaskStart(ctx context.Context, userID, key string) bool {
+	if key == "" || s.d.DB == nil {
+		return false
+	}
+	cutoff := store.Ms(s.d.Now().Add(-24 * time.Hour))
+	rows, err := s.d.DB.Query(ctx, `SELECT actions_json FROM dot_messages
+		WHERE user_id = ? AND created_at >= ? AND actions_json <> '[]'`, userID, cutoff)
+	if err != nil {
+		return false
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var raw string
+		if rows.Scan(&raw) != nil {
+			continue
+		}
+		var acts []ActionButton
+		if json.Unmarshal([]byte(raw), &acts) != nil {
+			continue
+		}
+		for _, a := range acts {
+			if a.Kind != "start_task" || !a.Done {
+				continue
+			}
+			var p taskWorkPayload
+			if json.Unmarshal([]byte(a.Payload), &p) == nil && strings.EqualFold(strings.TrimSpace(p.Key), key) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // ActiveSlotCount returns the number of currently running hidden Dot workers for userID.

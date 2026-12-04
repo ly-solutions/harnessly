@@ -210,6 +210,8 @@ var keptOnSpaceDelete = map[string]string{
 	"auth_challenges": "installation", "auth_events": "installation: the record of the deletion itself is here",
 	"users": "person", "identities": "person", "passkeys": "person", "person_settings": "person", "api_tokens": "person", "devices": "person", "device_links": "person", "notice_items": "person", "notice_settings": "person",
 	"dot_watch_items": "person", "dot_item_links": "person", "dot_messages": "person", "dot_worker_runs": "person", "dot_settings": "person",
+	"dot_expectations": "person: by Dot watch item", "dot_expectation_versions": "person: by Dot watch item",
+	"dot_expectation_events": "person: by Dot watch item", "dot_routines": "person: by Dot watch item",
 	"bus_subscriptions": "person", "bus_seq": "installation", "bus_triggers": "person: their catalog of triggers",
 	"bus_event_types":       "person: the kinds of events their own systems send by API",
 	"bus_emit_limits":       "person: the rate of their tokens that emit events",

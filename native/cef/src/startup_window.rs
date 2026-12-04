@@ -16,7 +16,6 @@ unsafe extern "C" {
     fn hl_cef_startup_prepare(window: *const c_void, label: *const c_char, workspace: bool);
     fn hl_cef_startup_raise(window: *const c_void) -> bool;
     fn hl_cef_startup_finish(window: *const c_void);
-    fn hl_cef_activate_workspace_window(window: *const c_void);
 }
 
 pub fn prepare(runtime: Cef, registry: &Registry, picker: bool) -> Result<Cef> {
@@ -53,11 +52,6 @@ pub fn prepare(runtime: Cef, registry: &Registry, picker: bool) -> Result<Cef> {
 pub fn restore_geometry(window: &Window) -> Result<()> {
     let label = CString::new(window.label())?;
     unsafe { hl_cef_restore_window_geometry(window.ns_window()?, label.as_ptr()) };
-    Ok(())
-}
-
-pub fn activate_workspace(window: &Window) -> Result<()> {
-    unsafe { hl_cef_activate_workspace_window(window.ns_window()?) };
     Ok(())
 }
 

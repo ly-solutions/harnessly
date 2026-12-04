@@ -128,6 +128,7 @@ var Routes = all(
 		"POST /api/dot/watch",
 		"PATCH /api/dot/watch/{id}",
 		"DELETE /api/dot/watch/{id}",
+		"POST /api/dot/watch/{id}/version",
 		"POST /api/dot/watch/{id}/links",
 		"POST /api/dot/pause",
 		"POST /api/dot/ingest",

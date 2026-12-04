@@ -115,7 +115,7 @@ func (s *Service) QueueRoutine(ctx context.Context, spec RoutineSpec, start Rout
 	err = s.d.DB.Tx(ctx, func(tx store.Store) error {
 		q := tx.Q()
 		res, err := q.Exec(ctx, `UPDATE automation_runs SET dot_worker_id = ?, lease_until = NULL, result_token_hash = NULL
-			WHERE id = ? AND rule_id = ? AND status = 'running' AND lease_until IS NOT NULL AND dot_worker_id = ''
+			WHERE id = ? AND rule_id = ? AND status = 'running' AND lease_until IS NOT NULL AND COALESCE(dot_worker_id, '') = ''
 			AND EXISTS (SELECT 1 FROM automation_rules WHERE id = ? AND owner_id = ? AND enabled = 1)`,
 			id, start.RunID, spec.ID, spec.ID, spec.Owner)
 		if err != nil {

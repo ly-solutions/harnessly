@@ -15,6 +15,7 @@ export interface IDotAttachment {
   lines?: string[];
   detailCode?: string;
   detailRows?: IDotAttachmentRow[];
+  meta?: Record<string, string>;
 }
 
 export interface IDotAction {

@@ -336,6 +336,7 @@ type WorkerReport struct {
 	WatchPlan        json.RawMessage   `json:"watchPlan,omitempty"`
 	WatchUpserts     []WatchUpsertSpec `json:"watchUpserts,omitempty"`
 	WatchDone        []string          `json:"watchDone,omitempty"`
+	AutoStartTask    bool              `json:"autoStartTask,omitempty"`
 	Urgent           bool              `json:"urgent,omitempty"`
 	Error            string            `json:"error,omitempty"`
 }

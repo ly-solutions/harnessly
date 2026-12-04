@@ -584,7 +584,7 @@ func (s *Service) saveRoutineReport(ctx context.Context, rule Rule, rep Report, 
 	err := s.db.Tx(ctx, func(tx store.Store) error {
 		q := tx.Q()
 		r, err := q.Exec(ctx, `UPDATE automation_runs SET status = 'done', outcome = ?, result = ?, summary = ?, bug_issue_id = ?, mr_url = ?, error = ?, finished_at = ?
-			WHERE id = ? AND status = 'running' AND dot_worker_id = ?`, outcome, string(raw), res.Summary,
+			WHERE id = ? AND status = 'running' AND COALESCE(dot_worker_id, '') = ?`, outcome, string(raw), res.Summary,
 			nullable(rep.BugIssueID), nullable(rep.MRURL), nullable(res.Error), store.Ms(now), rep.RunID, workerID)
 		if err != nil {
 			return err

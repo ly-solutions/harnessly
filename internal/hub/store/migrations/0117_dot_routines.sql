@@ -1,7 +1,7 @@
 -- compat: previous
 
-ALTER TABLE dot_watch_items ADD COLUMN routine_state TEXT NOT NULL DEFAULT '';
-ALTER TABLE automation_runs ADD COLUMN dot_worker_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE dot_watch_items ADD COLUMN routine_state TEXT;
+ALTER TABLE automation_runs ADD COLUMN dot_worker_id TEXT;
 
 CREATE TABLE dot_routines (
     rule_id TEXT PRIMARY KEY REFERENCES automation_rules (id) ON DELETE CASCADE,

@@ -55,7 +55,7 @@ pub(crate) fn wait_for_active_window(view: &Webview) -> Result<()> {
             Ok(active.then_some(()))
         },
     )?;
-    println!("Passed: the hosted workspace became the active AppKit window after SSO");
+    println!("Passed: the {label} became the active AppKit window");
     Ok(())
 }
 

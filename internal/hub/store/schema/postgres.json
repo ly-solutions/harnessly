@@ -1004,8 +1004,7 @@
         },
         {
           "name": "dot_worker_id",
-          "type": "text",
-          "notNull": true
+          "type": "text"
         }
       ],
       "primaryKey": [
@@ -4228,8 +4227,7 @@
         },
         {
           "name": "routine_state",
-          "type": "text",
-          "notNull": true
+          "type": "text"
         }
       ],
       "primaryKey": [
@@ -4369,6 +4367,14 @@
           "columns": [
             "status",
             "timeout_at"
+          ]
+        },
+        {
+          "name": "dot_worker_runs_trigger_status_machine",
+          "columns": [
+            "trigger_kind",
+            "status",
+            "machine_id"
           ]
         },
         {

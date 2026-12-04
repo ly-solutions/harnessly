@@ -626,6 +626,7 @@ impl Registry {
             "inbox": state.chat_feeds.get(id).map(|feed| feed.inbox.as_slice()).unwrap_or_default(),
             "feedReady": state.chat_feeds.contains_key(id),
             "paired": entry.device.is_some(),
+            "deviceId": entry.device,
             "tools": entry.tools_folder.is_some(),
             "online": state.links.get(id).is_some_and(|(_, link)| link.status.lock().unwrap().state == "online"),
         })).collect();

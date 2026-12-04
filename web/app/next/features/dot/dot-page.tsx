@@ -249,7 +249,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                         {m.attachment.title}
                       </a>
                     )}
-                    {m.attachment && m.attachment.kind !== 'doc' && (
+                    {m.attachment && m.attachment.kind !== 'doc' && m.attachment.kind !== 'scout_summary' && (
                       <button
                         type="button"
                         className="hx-dot__att"
@@ -277,7 +277,25 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                         </div>
                       </button>
                     )}
-                    {m.actions && m.actions.length > 0 && (
+                    {m.attachment?.kind === 'scout_summary' && m.actions && m.actions.some((action) => !action.done) && (
+                      <details className="hx-dot__scout-menu">
+                        <summary className="hx-dot__ab" aria-label="Действия с опросами">⋯</summary>
+                        <div className="hx-dot__acts">
+                          {m.actions.filter((action) => !action.done).map((action) => (
+                            <button
+                              key={action.id}
+                              type="button"
+                              className="hx-dot__ab"
+                              disabled={busyAction === `${m.id}:${action.id}`}
+                              onClick={() => void handleAction(m, action.id)}
+                            >
+                              {action.label}
+                            </button>
+                          ))}
+                        </div>
+                      </details>
+                    )}
+                    {m.attachment?.kind !== 'scout_summary' && m.actions && m.actions.length > 0 && (
                       <div className="hx-dot__acts">
                         {m.actions.map((act) =>
                           act.done ? (

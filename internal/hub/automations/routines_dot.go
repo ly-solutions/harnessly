@@ -42,7 +42,7 @@ func dotRoutineSpec(rule Rule) dot.RoutineSpec {
 func (s *Service) dispatchDotRoutine(ctx, final context.Context, rule Rule, run Run) bool {
 	gate := rule.Routine
 	var state string
-	err := s.db.QueryRow(ctx, `SELECT i.routine_state FROM dot_routines d JOIN dot_watch_items i ON i.id = d.item_id
+	err := s.db.QueryRow(ctx, `SELECT COALESCE(i.routine_state, '') FROM dot_routines d JOIN dot_watch_items i ON i.id = d.item_id
 		WHERE d.rule_id = ? AND i.user_id = ?`, rule.ID, rule.OwnerID).Scan(&state)
 	if err == nil {
 		rule.State = state

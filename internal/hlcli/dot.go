@@ -110,9 +110,9 @@ func (c *cli) dotReport(args []string) error {
 	}
 	outcome := strings.ToLower(strings.TrimSpace(f.values["outcome"]))
 	switch outcome {
-	case "", "quiet", "urgent":
+	case "", "quiet", "urgent", "start_task":
 	default:
-		return usageErr("--outcome is quiet or urgent")
+		return usageErr("--outcome is quiet, urgent, or start_task")
 	}
 	summary := strings.TrimSpace(f.values["summary"])
 	if summary == "" && outcome != "quiet" {
