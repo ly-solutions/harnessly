@@ -1,0 +1,60 @@
+name: native-cef-startup-netlog
+
+on:
+  push:
+    branches: [bench/hrn-1927-startup-netlog]
+    paths: [.github/workflows/native-cef-startup-netlog.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  startup:
+    runs-on: macos-26
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: native/cef
+    env:
+      CARGO_BUILD_JOBS: '3'
+    steps:
+      - uses: actions/checkout@v7
+      - name: Select the Apple Silicon toolchains
+        run: |
+          test "$(uname -m)" = arm64
+          rustup toolchain install 1.95.0 1.96.0 --profile minimal
+          echo "CARGO_INSTALL_ROOT=$RUNNER_TEMP/tauri-v3" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/tauri-v3/bin
+          key: ${{ runner.os }}-${{ runner.arch }}-tauri-cli-3.0.0-alpha.6-rust-1.95.0-${{ hashFiles('native/cef/vendor/install-tauri-cli.sh', 'native/cef/vendor/tauri-bundler-3.0.0-alpha.5.patch') }}
+      - uses: actions/cache/restore@v5
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/Library/Caches/tauri-cef
+            native/cef/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cef-rust-1.95.0-${{ hashFiles('native/cef/Cargo.lock') }}
+      - name: Build the signed CEF picker
+        env:
+          TAURI_CEF_HELPER_USE_APP_BINARY: '1'
+        run: |
+          if [ ! -x "$CARGO_INSTALL_ROOT/bin/cargo-tauri" ]; then vendor/install-tauri-cli.sh; fi
+          export PATH="$CARGO_INSTALL_ROOT/bin:$PATH"
+          scripts/prepare-agent-bundle.sh "$RUNNER_TEMP/desktop-bundle"
+          cargo tauri build --features smoke --bundles app \
+            --config "$RUNNER_TEMP/desktop-bundle/bundle.json" -- --locked
+      - name: Record Chromium requests with the empty picker
+        env:
+          HARNESSLY_CEF_RECORD_STARTUP_NETLOG: '1'
+          HARNESSLY_CEF_REPORT_FEATURE_FLAGS: '1'
+        run: bash tests/check-local-network.sh "$PWD/target/release/bundle/macos/Harnessly.app" "$RUNNER_TEMP/startup-proof"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: harnessly-startup-netlog
+          path: |
+            ${{ runner.temp }}/startup-proof/startup-netlog.json
+            ${{ runner.temp }}/startup-proof/policy.log
+            ${{ runner.temp }}/startup-proof/sockets.log
+            ${{ runner.temp }}/startup-proof/picker.png

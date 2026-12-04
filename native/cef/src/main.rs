@@ -245,6 +245,15 @@ fn entry() -> Result<()> {
         // Cast discovery requests macOS Local Network access as soon as the picker opens.
         .disable_features(["MediaRouter", "DialMediaRouteProvider", "CastMediaRouteProvider"])
         .command_line_arg("--site-per-process", None::<String>);
+    #[cfg(feature = "smoke")]
+    let runtime = if let Ok(path) = std::env::var("HARNESSLY_CEF_TEST_STARTUP_NETLOG") {
+        runtime
+            .command_line_arg("--log-net-log", Some(path))
+            .command_line_arg("--net-log-duration", Some("20"))
+            .command_line_arg("--net-log-max-size-mb", Some("15"))
+    } else {
+        runtime
+    };
     #[cfg(all(feature = "smoke", target_os = "macos"))]
     let runtime = if let Some(recording) = microphone::fake_recording() {
         // The loopback peers in Apple's CI VM cannot resolve each other's mDNS
