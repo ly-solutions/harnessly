@@ -45,7 +45,7 @@ func (s *Service) scoutReplyConnections(ctx context.Context, owner string) ([]sc
 
 func (s *Service) scoutReplyReason(ctx context.Context, user, name string) (string, error) {
 	if strings.EqualFold(name, "posthog") {
-		return "PostHog отдаёт запросы через шлюз-команду. Разведка пока не умеет безопасно выбрать из неё отдельный опрос ошибок. Поддержка этого шлюза запланирована в HRN-1950. Пока могу показать, какие опросы уже работают.", nil
+		return "Опрос PostHog пока не включён. Могу проверить группы ошибок и состояния алертов через шлюз. Скажи «следи за PostHog».", nil
 	}
 	var raw string
 	err := s.d.DB.QueryRow(ctx, "SELECT attachment_json FROM dot_messages WHERE id=? AND user_id=?", scoutSummaryID(user), user).Scan(&raw)
@@ -124,9 +124,6 @@ func (s *Service) replyScout(ctx context.Context, owner, text, related string) (
 	for _, c := range conns {
 		if !matches(c.Name) {
 			continue
-		}
-		if strings.EqualFold(c.Name, "posthog") && (why || action == "scout_again") {
-			return s.scoutReplyReason(ctx, owner, c.Name)
 		}
 		if action == "scout_again" {
 			c.Hint = clip(text, 500)

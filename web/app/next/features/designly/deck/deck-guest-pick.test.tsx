@@ -68,7 +68,7 @@ describe('a guest comments a slide', () => {
     expect(document.querySelector('textarea')).not.toBeNull();
   });
 
-  it('sends the place of the pick', async () => {
+  it('sends the place and picked component of the pick', async () => {
     const send = vi.fn(async () => true);
     show({ ensureName: async () => true, pins: [], send });
     fromBoard(picked);
@@ -81,7 +81,44 @@ describe('a guest comments a slide', () => {
     expect(button).toBeDefined();
     fireEvent.click(button!);
     await flush();
-    expect(send).toHaveBeenCalledWith(0, { x: 50, y: 50 }, 'Заголовок', 'Поправить');
+    expect(send).toHaveBeenCalledWith(
+      0,
+      { x: 50, y: 50 },
+      'Заголовок',
+      'Поправить',
+      expect.objectContaining({
+        selector: 'h1',
+        tag: 'h1',
+        text: 'Заголовок',
+        rect: { x: 100, y: 100, width: 400, height: 80 },
+      }),
+    );
+  });
+
+  it('outlines the picked component when hovering a guest pin', () => {
+    show({
+      ensureName: async () => true,
+      pins: [
+        {
+          id: 'c1',
+          slide: 0,
+          x: 50,
+          y: 50,
+          label: 'Заголовок',
+          name: 'Гость',
+          text: 'Поправить',
+          rect: { x: 100, y: 100, width: 400, height: 80 },
+        },
+      ],
+      send: async () => true,
+    });
+    const pin = document.querySelector('.hx-deck-guest__pin');
+    expect(pin).not.toBeNull();
+    expect(document.querySelector('.hx-deck-guest__pin-box')).toBeNull();
+    fireEvent.pointerEnter(pin!);
+    expect(document.querySelector('.hx-deck-guest__pin-box')).not.toBeNull();
+    fireEvent.pointerLeave(pin!);
+    expect(document.querySelector('.hx-deck-guest__pin-box')).toBeNull();
   });
 
   it('opens nothing when the guest gives no name', async () => {

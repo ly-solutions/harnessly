@@ -79,6 +79,9 @@ func withPresets(list []CatalogEntry) []CatalogEntry {
 // PresetsFor are the ready triggers of a connection: its catalog entry's, else those of the entry whose signature
 // tools it has (tools: the names its tools/list gives; nil when unknown).
 func PresetsFor(srv Server, tools []string) []TriggerPreset {
+	if presets := observabilityPresets(srv, tools); len(presets) > 0 {
+		return presets
+	}
 	if s, ok := catalogPresets[srv.CatalogID]; ok && srv.CatalogID != "" {
 		return s.Presets
 	}

@@ -18,6 +18,7 @@ import { FakeRuntime } from '@/next/core/testing/fake-runtime';
 import { bootFake, useFakeTime } from '@/next/core/testing/setup';
 import { t } from '@/next/i18n';
 import type { Command, MachineId } from '@/next/protocol/v2';
+import { clearDraft, NEW_CHAT } from '@/next/stores/drafts';
 
 let rt: FakeRuntime;
 let machine: MachineId;
@@ -109,4 +110,51 @@ it('a refused chat marks the starting screen failed and keeps the words', async 
   render(<Probe k={keys[0]} />);
   expect(seen()?.failed).toBe(true);
   expect(field().value).toBe('сделай отчёт');
+});
+
+const sentCreates = () => rt.commands.filter((command) => command.op === 'conversation.create');
+
+it('sends the original draft once the machine and conversation list arrive', async () => {
+  const created = vi.fn();
+  const { rerender } = render(<HomeComposer machine={null} conversations={null} onCreated={created} />);
+  fireEvent.change(field(), { target: { value: 'первое сообщение' } });
+  fireEvent.click(screen.getByRole('button', { name: t('next.composer.send') }));
+  const waiting = screen.getByRole<HTMLButtonElement>('button', { name: t('next.newChat.waitingToSend') });
+  expect(waiting.disabled).toBe(true);
+  expect(waiting.textContent).toBe(t('next.newChat.waitingToSend'));
+  fireEvent.keyDown(field(), { key: 'Enter' });
+  expect(sentCreates()).toHaveLength(0);
+
+  // On first sign-in the owner's local draft store can reload while the field is waiting.
+  act(() => clearDraft(NEW_CHAT));
+  expect(field().value).toBe('первое сообщение');
+  rerender(<HomeComposer machine={machine} conversations={null} onCreated={created} />);
+  expect(sentCreates()).toHaveLength(0);
+  rerender(<HomeComposer machine={machine} conversations={rt.conversations} onCreated={created} />);
+  await act(async () => vi.advanceTimersByTimeAsync(50));
+  expect(sentCreates()).toHaveLength(1);
+  expect(sentCreates()[0].body).toMatchObject({ first: { text: 'первое сообщение' } });
+  expect(created).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the message after 30 seconds and only sends it after a retry', async () => {
+  const created = vi.fn();
+  const { rerender } = render(<HomeComposer machine={machine} conversations={null} onCreated={created} />);
+  fireEvent.change(field(), { target: { value: 'сообщение для повтора' } });
+  fireEvent.keyDown(field(), { key: 'Enter' });
+  expect(sentCreates()).toHaveLength(0);
+  await act(async () => vi.advanceTimersByTimeAsync(29_999));
+  expect(screen.queryByRole('alert')).toBeNull();
+  await act(async () => vi.advanceTimersByTimeAsync(1));
+  expect(screen.getByRole('alert').textContent).toContain(t('next.newChat.waitingTimedOut'));
+  expect(field().value).toBe('сообщение для повтора');
+
+  rerender(<HomeComposer machine={machine} conversations={rt.conversations} onCreated={created} />);
+  await act(async () => vi.advanceTimersByTimeAsync(50));
+  expect(sentCreates()).toHaveLength(0);
+  fireEvent.click(screen.getByRole('button', { name: t('next.newChat.trySendingAgain') }));
+  await act(async () => vi.advanceTimersByTimeAsync(50));
+  expect(sentCreates()).toHaveLength(1);
+  expect(sentCreates()[0].body).toMatchObject({ first: { text: 'сообщение для повтора' } });
+  expect(created).toHaveBeenCalledTimes(1);
 });

@@ -1,6 +1,7 @@
 import { remoteObjectReport } from './space-context';
 // An app's view in a sandboxed frame: shown through a preview slot (so it runs on an origin of its own, never the
 // page's, and the preview's DevTools see it), and talked to only through the bridge (bridge.ts).
+import { WIDGETS_APP } from '@/next/features/app-views/widgets';
 import {
   useCallback,
   useEffect,
@@ -1294,7 +1295,13 @@ const AppFrame = ({
         className="hx-appview"
         data-state={state.k}
         title={view.title ?? app.name}
-        sandbox={remote ? REMOTE_FRAME_SANDBOX : APP_FRAME_SANDBOX}
+        sandbox={
+          readOnly && app.id === WIDGETS_APP
+            ? 'allow-scripts'
+            : remote
+              ? REMOTE_FRAME_SANDBOX
+              : APP_FRAME_SANDBOX
+        }
         referrerPolicy="no-referrer"
         allow={remote ? REMOTE_FRAME_ALLOW : ''}
         src={shown?.src ?? undefined}

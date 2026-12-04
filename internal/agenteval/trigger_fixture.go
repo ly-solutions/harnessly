@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/mcpconn"
@@ -28,6 +29,10 @@ func setupTriggerFixture(data, kind string) (func(), error) {
 		name, tool = "Fixture CRM", "find_many_opportunities"
 		input = `{"type":"object","properties":{"limit":{"type":"integer"}}}`
 		items = `{"data":{"opportunities":[{"id":"opp-1","name":"Conference","stage":"NEW"}]}}`
+	case "posthog":
+		name, tool = "Fixture PostHog", "exec"
+		input = `{"type":"object","properties":{"command":{"type":"string"},"context":{"type":"string"}}}`
+		items = `{"results":[{"id":"e1","name":"ChunkLoadError","aggregations":{"occurrences":7}}]}`
 	case "snapshots":
 		name, tool = "Quota monitor", "list_usage_snapshots"
 		input = `{"type":"object","properties":{}}`
@@ -37,6 +42,10 @@ func setupTriggerFixture(data, kind string) (func(), error) {
 	}
 	spec := map[string]any{"name": tool, "description": "List records for monitoring", "inputSchema": json.RawMessage(input),
 		"annotations": map[string]bool{"readOnlyHint": true}}
+	if kind == "posthog" {
+		spec["description"] = "PostHog CLI-style commands: tools, schema, call"
+		delete(spec, "annotations")
+	}
 	tools := []map[string]any{spec}
 	if kind == "crm" {
 		tools = []map[string]any{
@@ -50,7 +59,7 @@ func setupTriggerFixture(data, kind string) (func(), error) {
 			Method string
 			Params struct {
 				Name      string
-				Arguments struct{ ToolName string }
+				Arguments struct{ ToolName, Command string }
 			}
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -72,6 +81,18 @@ func setupTriggerFixture(data, kind string) (func(), error) {
 		case "tools/call":
 			var body any
 			switch {
+			case kind == "posthog" && req.Params.Name == "exec":
+				command := req.Params.Arguments.Command
+				switch {
+				case command == "tools":
+					body = []string{"query-error-tracking-issues-list", "alert-delete"}
+				case command == "schema query-error-tracking-issues-list":
+					body = json.RawMessage(`{"type":"object","properties":{"limit":{"type":"number"},"dateRange":{"type":"object"}}}`)
+				case strings.HasPrefix(command, "call --json query-error-tracking-issues-list "):
+					body = json.RawMessage(items)
+				default:
+					response["error"] = map[string]any{"code": -32602, "message": "fixture refuses this command"}
+				}
 			case kind == "crm" && req.Params.Name == "list_tools":
 				body = map[string]any{"tools": []any{spec, map[string]any{"name": "upsert_many_opportunities", "description": "Write CRM records", "inputSchema": json.RawMessage(input)}}}
 			case kind == "crm" && req.Params.Name == "execute_tool" && req.Params.Arguments.ToolName == tool,

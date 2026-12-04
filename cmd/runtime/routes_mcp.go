@@ -83,7 +83,11 @@ func mcpFor(d deps) *mcpconn.Service {
 
 func mcpRoutes(d deps, c *core) []gate.Route {
 	agentSyncFor(d) // the agents' own servers into the connections, from the start (HRN-1815)
-	return mcpRoutesOf(d, mcpFor(d), nil, ownServiceConfirmer(d, c))
+	callers := &callerCache{panes: c.cfg.Tmux, convOf: func(session string) string {
+		id, _ := convOf(c, session)
+		return id
+	}}
+	return mcpRoutesOf(d, mcpFor(d), nil, ownServiceConfirmer(d, c), callers)
 }
 
 // mcpStatus is the status of a reason: never 401 or 403, which the page reads as its own session.
@@ -195,7 +199,7 @@ func mcpReturnTo(r *http.Request, sent string) string {
 }
 
 // mcpRoutesOf: confirm makes the hub's connection_add ask the person on a card (nil: the tool is not offered).
-func mcpRoutesOf(d deps, ms *mcpconn.Service, transport http.RoundTripper, confirm mcpconn.Confirmer) []gate.Route {
+func mcpRoutesOf(d deps, ms *mcpconn.Service, transport http.RoundTripper, confirm mcpconn.Confirmer, callers ...*callerCache) []gate.Route {
 	base, cliBase, proxyBase := platformAPI+"/mcp", "/api/cli/mcp", strings.TrimSuffix(mcpProxyPath, "/")
 	under := func(r *http.Request, p string) (string, bool) {
 		for _, prefix := range []string{p + "/", "/agents" + p + "/"} {
@@ -492,10 +496,25 @@ func mcpRoutesOf(d deps, ms *mcpconn.Service, transport http.RoundTripper, confi
 	px := &mcpProxy{d: d, ms: ms, client: mcpProxyClient(transport)}
 	hub := &mcpconn.Hub{
 		S: ms, Results: filepath.Join(os.TempDir(), "harnessly-mcp-results"), Confirm: confirm,
-		Triggers: triggerPlanner(d), TriggerDraft: triggerDrafter(d), Webhooks: webhookPlanner(d), Remote: newHubConnections(d),
+		Triggers: triggerPlanner(d), TriggerDraft: triggerDrafter(d), Webhooks: webhookPlanner(d), Remote: newHubConnections(d, callers...),
 		StrictAccounts: pageFeatures(os.Getenv("RUNTIME_WEB_FEATURES"))["unified-connections"],
 	}
+	hubRO := *hub
+	hubRO.ReadOnly = true
+	hubRO.Confirm, hubRO.Triggers, hubRO.TriggerDraft, hubRO.Webhooks = nil, nil, nil, nil
 	return []gate.Route{
+		{Match: func(r *http.Request) bool {
+			return pathIs(r, mcpHubReadOnlyPath) || pathIs(r, "/agents"+mcpHubReadOnlyPath)
+		},
+			Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if d.CLI == nil || !d.CLI.OK(r) {
+					px.refuse(w, http.StatusForbidden, "Forbidden")
+					return
+				}
+				ctx, cancel := context.WithTimeout(r.Context(), mcpCallMax)
+				defer cancel()
+				hubRO.ServeHTTP(w, r.WithContext(withHubCaller(ctx, r)))
+			})},
 		{Match: func(r *http.Request) bool { return pathIs(r, mcpHubPath) || pathIs(r, "/agents"+mcpHubPath) },
 			Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if d.CLI == nil || !d.CLI.OK(r) {

@@ -54,6 +54,7 @@ export interface IChatHeaderProps {
   onOpenDrawer: () => void;
   onNewChat?: () => void;
   pane: { open: boolean; onToggle: () => void } | null;
+  paneLayout?: 'open' | 'wide';
   /** The agent's terminal: shown while the chat's agent runs on a machine that serves it. */
   terminal: IHeaderToggle | null;
   background: IHeaderBackground | null;
@@ -82,6 +83,7 @@ const ChatHeader = ({
   onOpenDrawer,
   onNewChat,
   pane,
+  paneLayout,
   terminal,
   background,
   goal = null,
@@ -239,7 +241,7 @@ const ChatHeader = ({
   );
 
   return (
-    <header className="hx-header" data-busy={busy !== undefined || undefined}>
+    <header className="hx-header" data-chat-pane={paneLayout} data-busy={busy !== undefined || undefined}>
       <button
         type="button"
         className="hx-head-btn hx-header__menu"

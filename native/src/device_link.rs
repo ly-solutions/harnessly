@@ -346,6 +346,7 @@ pub struct Shared {
     mcp: Option<Box<MCPHandler>>,
     persist_revocation: Option<Box<PersistRevocation>>,
     chat_feed: Option<Box<ReceiveChatFeed>>,
+    online_changed: Option<Box<dyn Fn() + Send + Sync>>,
     pub status: Mutex<Status>,
     out: Mutex<Option<mpsc::UnboundedSender<String>>>,
     /// Saves the rights after the hub took some away.
@@ -365,6 +366,7 @@ impl Shared {
             mcp: None,
             persist_revocation: None,
             chat_feed: None,
+            online_changed: None,
             status: Mutex::new(Status { state: "off".into(), ..Default::default() }),
             out: Mutex::new(None),
             on_grants,
@@ -378,11 +380,13 @@ impl Shared {
         on_revoked: Box<dyn Fn() + Send + Sync>,
         mcp: Box<MCPHandler>,
         chat_feed: Box<ReceiveChatFeed>,
+        online_changed: Box<dyn Fn() + Send + Sync>,
     ) -> Arc<Shared> {
         let mut shared = Self::new(grants, Box::new(|_| {}), on_revoked);
         let config = Arc::get_mut(&mut shared).unwrap();
         config.mcp = Some(mcp);
         config.chat_feed = Some(chat_feed);
+        config.online_changed = Some(online_changed);
         config.persist_revocation = Some(persist_revocation);
         shared
     }
@@ -399,8 +403,15 @@ impl Shared {
 
     fn set_state(&self, state: &str, error: Option<String>) {
         let mut s = self.status.lock().unwrap();
+        let changed = (s.state == "online") != (state == "online");
         s.state = state.into();
         s.error = error;
+        drop(s);
+        if changed {
+            if let Some(callback) = &self.online_changed {
+                callback();
+            }
+        }
     }
 
     /// The person changed the rights here: kept, and told to the hub when the link is up.
@@ -948,6 +959,7 @@ mod tests {
             Box::new(move |frame| {
                 let _ = feed_tx.send(frame);
             }),
+            Box::new(|| {}),
         );
         let me = Identity {
             id: "dv_fixture".into(),
@@ -1029,6 +1041,25 @@ mod tests {
         })
         .await
         .unwrap();
+    }
+
+    #[test]
+    fn status_observer_notifies_on_online_edges() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let changes = Arc::new(AtomicUsize::new(0));
+        let observer = changes.clone();
+        let mut shared = Shared::new(Grants::default(), Box::new(|_| {}), Box::new(|| {}));
+        Arc::get_mut(&mut shared).unwrap().online_changed = Some(Box::new(move || {
+            observer.fetch_add(1, Ordering::Relaxed);
+        }));
+        shared.set_state("connecting", None);
+        shared.set_state("waiting", Some("Offline".into()));
+        assert_eq!(changes.load(Ordering::Relaxed), 0);
+        shared.set_state("online", None);
+        shared.set_state("online", None);
+        assert_eq!(changes.load(Ordering::Relaxed), 1);
+        shared.set_state("off", None);
+        assert_eq!(changes.load(Ordering::Relaxed), 2);
     }
 
     #[test]

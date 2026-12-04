@@ -2769,6 +2769,25 @@ wrap_with_args! {
           "enable-features",
           &self.enabled_features,
         );
+        #[cfg(feature = "shutdown-smoke")]
+        if std::env::var_os("HARNESSLY_CEF_REPORT_FEATURE_FLAGS").is_some() {
+          for name in ["disable-features", "enable-features"] {
+            let key = CefString::from(name);
+            let value = CefString::from(&command_line.switch_value(Some(&key))).to_string();
+            eprintln!("CEF browser switch --{name}={value}");
+          }
+          for name in [
+            "remote-debugging-port",
+            "remote-debugging-pipe",
+            "site-per-process",
+            "use-fake-device-for-media-stream",
+            "disable-audio-input",
+            "use-file-for-fake-audio-capture",
+          ] {
+            let key = CefString::from(name);
+            eprintln!("CEF browser switch --{name}: {}", command_line.has_switch(Some(&key)) == 1);
+          }
+        }
       }
     }
   }

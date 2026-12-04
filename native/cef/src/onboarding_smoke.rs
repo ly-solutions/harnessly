@@ -187,12 +187,14 @@ fn send_prompt(chat: &Cdp, prompt: &str) -> Result<()> {
         25,
         r"(async () => {
             const candidate = () => {
-                const button = document.querySelector('.hx-stage .hx-composer button:has([data-i=arrow-up])');
-                if (!button || button.disabled || button.getAttribute('aria-busy') === 'true') return null;
-                const rect = button.getBoundingClientRect();
-                const x = Math.round(rect.left + rect.width / 2);
-                const y = Math.round(rect.top + rect.height / 2);
-                return button.contains(document.elementFromPoint(x, y)) ? {button, x, y} : null;
+                for (const button of document.querySelectorAll('.hx-stage .hx-composer button:has([data-i=arrow-up])')) {
+                    if (button.disabled || button.getAttribute('aria-busy') === 'true') continue;
+                    const rect = button.getBoundingClientRect();
+                    const x = Math.round(rect.left + rect.width / 2);
+                    const y = Math.round(rect.top + rect.height / 2);
+                    if (button.contains(document.elementFromPoint(x, y))) return {button, x, y};
+                }
+                return null;
             };
             const first = candidate();
             if (!first) return false;
@@ -203,13 +205,41 @@ fn send_prompt(chat: &Cdp, prompt: &str) -> Result<()> {
             next.button.addEventListener('click', event => { window.__desktopJourneySendClicked = event.isTrusted; }, {once: true});
             return [next.x, next.y];
         })()",
+    )
+    .map_err(|error| {
+        let state = evaluate(chat, r"(() => ({
+            path: location.pathname,
+            focused: document.hasFocus(),
+            draftLength: document.querySelector('.hx-stage .hx-composer__input')?.value.length,
+            sendStatus: document.querySelector('.hx-composer__send-status')?.textContent?.trim(),
+            toast: document.querySelector('.hx-toast__text')?.textContent?.trim(),
+            buttons: Array.from(document.querySelectorAll('.hx-stage .hx-composer button:has([data-i=arrow-up])'), button => {
+                const {left, top, width, height} = button.getBoundingClientRect();
+                const at = document.elementFromPoint(left + width / 2, top + height / 2);
+                return {disabled: button.disabled, busy: button.getAttribute('aria-busy'), width, height,
+                    coveredBy: at && !button.contains(at) ? `${at.tagName}.${at.className}` : null};
+            })
+        }))()"
+        );
+        format!("{error} (send state: {state:?})")
+    })?;
+    dispatch_click(chat, &position)?;
+    when(
+        chat,
+        "Send received the trusted click",
+        10,
+        "window.__desktopJourneySendClicked === true",
     )?;
+    Ok(())
+}
+
+fn dispatch_click(chat: &Cdp, position: &Value) -> Result<()> {
     let x = position[0]
         .as_i64()
-        .ok_or("Missing Send button x coordinate")?;
+        .ok_or("Missing native click x coordinate")?;
     let y = position[1]
         .as_i64()
-        .ok_or("Missing Send button y coordinate")?;
+        .ok_or("Missing native click y coordinate")?;
     for (event, buttons) in [("mousePressed", 1), ("mouseReleased", 0)] {
         chat.command(
             None,
@@ -217,12 +247,46 @@ fn send_prompt(chat: &Cdp, prompt: &str) -> Result<()> {
             json!({"type": event, "x": x, "y": y, "button": "left", "buttons": buttons, "clickCount": 1}),
         )?;
     }
-    when(
+    Ok(())
+}
+
+fn dismiss_whats_new(chat: &Cdp) -> Result<()> {
+    if evaluate(
         chat,
-        "Send received the trusted click",
-        10,
-        "window.__desktopJourneySendClicked === true",
+        "(() => { const card = document.querySelector('.hx-news'); return Boolean(card && getComputedStyle(card).visibility === 'visible'); })()",
+    )? != json!(true)
+    {
+        return Ok(());
+    }
+    let position = when(
+        chat,
+        "the What's New card stays beside the native browser",
+        12,
+        r"(() => {
+            const card = document.querySelector('.hx-news');
+            if (!card || getComputedStyle(card).visibility !== 'visible') return [];
+            const button = card.querySelector('.hx-news__x');
+            const slot = document.querySelector('.hx-native-browser__surface');
+            if (!button || !slot) return false;
+            const overlay = card.getBoundingClientRect();
+            const surface = slot.getBoundingClientRect();
+            if (overlay.left < surface.right && overlay.right > surface.left &&
+                overlay.top < surface.bottom && overlay.bottom > surface.top) return false;
+            const rect = button.getBoundingClientRect();
+            const x = Math.round(rect.left + rect.width / 2);
+            const y = Math.round(rect.top + rect.height / 2);
+            return button.contains(document.elementFromPoint(x, y)) ? [x, y] : false;
+        })()",
     )?;
+    if position.as_array().is_some_and(|point| !point.is_empty()) {
+        dispatch_click(chat, &position)?;
+        when(
+            chat,
+            "the What's New card closed after the click",
+            5,
+            "!document.querySelector('.hx-news')",
+        )?;
+    }
     Ok(())
 }
 
@@ -454,10 +518,23 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
     let chat = Cdp::new(ui.clone())?;
     when(
         &chat,
-        "authenticated hub chat composer",
+        "the home composer has a machine and its conversation list",
         100,
-        "location.pathname !== '/signin' && Boolean(document.querySelector('.hx-stage .hx-composer__input'))",
-    )?;
+        r#"location.pathname !== '/signin' && Boolean(document.querySelector('.hx-stage .hx-dock[data-start-state="ready"] .hx-composer__input'))"#,
+    )
+    .map_err(|error| {
+        let state = evaluate(
+            &chat,
+            r"({ path: location.pathname, visibility: document.visibilityState,
+                startState: document.querySelector('.hx-stage .hx-dock')?.dataset.startState,
+                apiBase: document.querySelector('meta[name=api-base]')?.content,
+                fleet: performance.getEntriesByType('resource').map(entry => {
+                    const path = new URL(entry.name).pathname;
+                    return [path, entry.responseStatus];
+                }).filter(([path]) => /\/api\/v2\/(machines|hello)$/.test(path)).slice(-8) })",
+        );
+        format!("{error} (home composer: {state:?})")
+    })?;
     if clipboard {
         crate::editor_smoke::wait_for_active_window(&ui, "hosted workspace after opening")?;
         crate::editor_smoke::verify(&ui, &chat, ".hx-stage .hx-composer__input", "chat composer")?;
@@ -510,12 +587,6 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
     }
 
     let id = id.as_str().ok_or("Missing chat identifier")?;
-    let question_workspace = app
-        .state::<crate::desktop::DesktopState>()
-        .lock().unwrap().active
-        .ok_or("Missing active chat workspace")?;
-    let (machine, device) = check_notch_question(&chat, &hub, question_workspace, id)?;
-    check_notch_file(&chat, question_workspace, &machine, &device, id)?;
 
     let external = env::var("HARNESSLY_CEF_TEST_EXTERNAL_PAGE").ok();
     let external_origin = if let Some(external) = external {
@@ -530,8 +601,14 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
                 "location.origin === {expected} && document.readyState === 'complete' && Boolean(document.title && document.body?.innerText.trim()) && typeof window.harnessly === 'undefined' && typeof window.ipc === 'undefined'"
             ),
         ).map_err(|error| {
-            let position = evaluate(&cdp, "({origin:location.origin,title:document.title,state:document.readyState})");
-            format!("{error}, native pane: {position:?}")
+            let document = evaluate(&cdp, "({href:location.href.split(/[?#]/,1)[0],title:document.title,state:document.readyState})");
+            let frame = cdp.command(None, "Page.getFrameTree", json!({})).map(|tree| {
+                let root = &tree["frameTree"]["frame"];
+                let address = |key| root[key].as_str().and_then(|url| url.split(['?', '#']).next());
+                json!({ "url": address("url"), "unreachableUrl": address("unreachableUrl") })
+            });
+            let bridge_error = evaluate(&chat, "document.querySelector('.hx-native-browser__error')?.textContent?.trim().slice(0,200)");
+            format!("{error}, native pane document: {document:?}, main frame: {frame:?}, bridge error: {bridge_error:?}")
         })?;
         println!("Desktop journey: the CLI opened {origin} in the native pane");
         Some(origin)
@@ -578,6 +655,7 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
         30,
         "document.title === 'Desktop journey site' && typeof window.harnessly === 'undefined' && typeof window.ipc === 'undefined'",
     )?;
+    dismiss_whats_new(&chat)?;
     let workspace_id = wait("visible native browser bounds", 15, || {
         let desktop = app.state::<crate::desktop::DesktopState>();
         let desktop = desktop.lock().unwrap();
@@ -590,26 +668,112 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
             .and_then(|shell| shell.browser_pane())
             .is_some_and(|pane| pane.browser_is_visible());
         Ok(visible.then_some(id))
+    })
+    .map_err(|error| {
+        let geometry = evaluate(
+            &chat,
+            r"(() => {
+                const slot = document.querySelector('.hx-native-browser__body .hx-agent-browser__view');
+                const rect = slot?.getBoundingClientRect();
+                const x = rect && Math.max(0, Math.ceil(rect.left));
+                const y = rect && Math.max(0, Math.ceil(rect.top));
+                const right = rect && Math.floor(Math.min(rect.right, innerWidth));
+                const bottom = rect && Math.floor(Math.min(rect.bottom, innerHeight));
+                const dx = Math.min(8, (right-x)/2);
+                const dy = Math.min(8, (bottom-y)/2);
+                const hits = rect && [[x+dx,y+dy],[right-dx,y+dy],[(x+right)/2,(y+bottom)/2],[x+dx,bottom-dy],[right-dx,bottom-dy]]
+                    .map(([px,py]) => { const hit = document.elementFromPoint(px,py); return {
+                        inside: Boolean(hit && slot.contains(hit)), target: hit?.className?.toString().slice(0,120) }; });
+                return { visibility: document.visibilityState, focused: document.hasFocus(),
+                    viewport: [innerWidth, innerHeight], bounds: rect && [x,y,right-x,bottom-y], hits,
+                    moving: Boolean(slot?.closest('.hx-pane[data-panim], .hx-pane[data-resizing]')),
+                    modals: [...document.querySelectorAll('[aria-modal=true], dialog[open]')].filter(el => el.getClientRects().length).length };
+            })()",
+        );
+        format!("{error} (hosted browser slot: {geometry:?})")
     })?;
     println!("Desktop journey: hosted web opened a visible native CEF pane");
 
-    evaluate(
-        &chat,
-        "localStorage.setItem('hx-notify', JSON.stringify({system: true})); true",
-    )?;
-    chat.command(None, "Page.reload", json!({}))?;
+    let (machine, device) = check_notch_question(&chat, &hub, workspace_id, id)?;
+    evaluate(&chat, "window.__desktopJourneyChatDocument = true")?;
+    evaluate(&browser, "window.__desktopJourneyBrowserDocument = true")?;
+    check_notch_file(&chat, workspace_id, &machine, &device, id)?;
     when(
         &chat,
-        "the chat reopened with system notifications enabled",
-        35,
-        "Boolean(document.querySelector('.hx-stage .hx-composer__input')) && document.body.innerText.includes('Fake agent reply: Desktop journey chat')",
+        "the chat document and its browser stay mounted after notch drop",
+        15,
+        "window.__desktopJourneyChatDocument === true && Boolean(document.querySelector('.hx-native-browser'))",
     )?;
-    send_prompt(&chat, "Desktop journey notification")?;
+    when(
+        &browser,
+        "the native browser document survives reopening the current chat",
+        15,
+        "window.__desktopJourneyBrowserDocument === true && document.title === 'Desktop journey site'",
+    )?;
+    wait("native browser stays visible after reopening the current chat", 15, || {
+        let state = app.state::<crate::desktop::DesktopState>();
+        let desktop = state.lock().unwrap();
+        let visible = desktop
+            .windows
+            .get(&workspace_id)
+            .and_then(|shell| shell.browser_pane())
+            .is_some_and(|pane| pane.browser_is_visible());
+        Ok(visible.then_some(()))
+    })?;
+    println!("Desktop journey: reopening the current chat kept its native browser after notch drop");
+
+    evaluate(
+        &chat,
+        r"(() => {
+            const key = 'hx-notify';
+            const oldValue = localStorage.getItem(key);
+            const newValue = JSON.stringify({...JSON.parse(oldValue || '{}'), system: true});
+            localStorage.setItem(key, newValue);
+            window.dispatchEvent(new StorageEvent('storage', {key, oldValue, newValue, storageArea: localStorage}));
+            return true;
+        })()",
+    )?;
+    when(
+        &chat,
+        "the live chat is free of the answered question and uploaded draft",
+        20,
+        r"Boolean(document.querySelector('.hx-stage .hx-composer__input')) &&
+            !document.querySelector('.hx-stage .hx-ask[data-state=open], .hx-stage .hx-attach')",
+    )?;
+    let prompt = "Desktop journey notification long";
+    let quoted = serde_json::to_string(prompt)?;
+    *NOTIFICATION.lock().unwrap() = None;
+    send_prompt(&chat, prompt)?;
+    when(
+        &chat,
+        "the runtime accepted the notification test message",
+        20,
+        &format!(
+            "Array.from(document.querySelectorAll('.hx-stage .hx-msg-user[data-send=sent]')).some(message => message.textContent.includes({quoted}))"
+        ),
+    )
+    .map_err(|error| {
+        let state = evaluate(
+            &chat,
+            r"({draftLength: document.querySelector('.hx-stage .hx-composer__input')?.value.length,
+                sends: Array.from(document.querySelectorAll('.hx-stage .hx-msg-user[data-send]')).map(message => message.dataset.send).slice(-8),
+                toast: document.querySelector('.hx-toast__text')?.textContent?.trim()})",
+        );
+        format!("{error} (notification test send: {state:?})")
+    })?;
     let window = ui.window();
     window.hide()?;
     wait("background notification state", 10, || {
         Ok((!window.is_focused()?).then_some(()))
     })?;
+    let reply = serde_json::to_string(&format!("Fake agent reply: {prompt}"))?;
+    when(
+        &chat,
+        "the notification test reply arrived while the chat was in the background",
+        45,
+        &format!("document.body.innerText.includes({reply})"),
+    )?;
+    println!("Desktop journey: the notification test reply arrived in the background chat");
     let delivery = wait(
         "native notification from the background chat reply",
         80,
@@ -629,6 +793,7 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
         "clipboard": clipboard,
         "voice": with_voice,
         "browser": true,
+        "browserSurvivesAttachment": true,
         "externalPage": external_origin,
         "notificationRequest": delivery,
     }))

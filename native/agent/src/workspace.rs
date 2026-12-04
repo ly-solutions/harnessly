@@ -391,6 +391,10 @@ impl Registry {
                     registry.update_feed(&feed_id, feed);
                 }
             }),
+            Box::new(|| {
+                #[cfg(all(target_os = "macos", not(test)))]
+                crate::mac::state_changed();
+            }),
         );
         let (link, task) = device_link::start(me, shared.clone());
         state.links.insert(id.into(), (link, shared));

@@ -32,6 +32,7 @@ const CommentsTab = ({ threads, boardName, current, onOpen, onStart }: IComments
         <div className="hx-ds-thread__main">
           <div className="hx-ds-thread__h">
             <b>{authorOf(th.root)}</b>
+            {th.root.guest && <span>· {t('next.deck.comments.guest').toLowerCase()}</span>}
             <span>{whenOf(th.root.at)}</span>
             {th.root.board !== current && <span>· {boardName(th.root.board)}</span>}
           </div>

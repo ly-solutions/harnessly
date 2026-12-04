@@ -502,3 +502,101 @@ func TestTaskAutoStartOnReadyIssue(t *testing.T) {
 		t.Fatalf("expected no duplicate auto-start within 24h, got %d ops", len(links.ops))
 	}
 }
+
+func TestWatchParentEpicGroupingAndNoSelfClose(t *testing.T) {
+	s, _, _, _ := setupDot(t)
+	ctx := context.Background()
+
+	run, err := s.QueueRun(ctx, "u1", TriggerDelta, SourceExternal, "bus:yt:ACME-101", "", "{}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawTok, tokHash := newToken()
+	_, _ = s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET status = ?, result_token_hash = ?, machine_id = 'm1' WHERE id = ?`,
+		RunRunning, tokHash, run.ID)
+
+	if err := s.takeMachineReport(ctx, "m1", machineReport{
+		RunID:       run.ID,
+		ResultToken: rawTok,
+		Summary:     "Взял в работу ACME-101.",
+		Artifacts: []map[string]any{
+			{
+				"kind":        "watch_upsert",
+				"watchKind":   "case",
+				"title":       "ACME-101: ускорить очередь",
+				"externalRef": "ACME-101",
+				"notes":       "parent:ACME-100|Платформа уведомлений\nНужно уложиться в 3 минуты",
+			},
+			{"kind": "watch_done", "id": "ACME-101"},
+			{"kind": "watch_done", "id": "ACME-100"},
+		},
+	}); err != nil {
+		t.Fatalf("takeMachineReport: %v", err)
+	}
+
+	items, err := s.ListWatchItems(ctx, "u1")
+	if err != nil || len(items) != 2 {
+		t.Fatalf("expected epic + child (2 items), got %d err=%v", len(items), err)
+	}
+	var epic, child WatchItem
+	for _, it := range items {
+		if it.ExternalRef == "ACME-100" {
+			epic = it
+		} else if it.ExternalRef == "ACME-101" {
+			child = it
+		}
+	}
+	if epic.ID == "" || epic.ParentID != "" || epic.Status != StatusActive {
+		t.Fatalf("unexpected epic: %+v", epic)
+	}
+	if child.ID == "" || child.ParentID != epic.ID || child.Status != StatusActive {
+		t.Fatalf("unexpected child: %+v", child)
+	}
+	if child.Notes != "Нужно уложиться в 3 минуты" {
+		t.Fatalf("expected parent directive stripped from notes, got %q", child.Notes)
+	}
+	tree := s.formatActiveWatchList("u1")
+	if !strings.Contains(tree, "ACME-100") || !strings.Contains(tree, "  └─ [") || !strings.Contains(tree, "ACME-101") {
+		t.Fatalf("expected tree formatting with epic -> child, got:\n%s", tree)
+	}
+}
+
+func TestAutoLinkChatsSyncsThreeLineSummary(t *testing.T) {
+	s, _, now, _ := setupDot(t)
+	ctx := context.Background()
+
+	item, err := s.CreateWatchItem(ctx, "u1", WatchItem{
+		Kind:        KindCase,
+		Title:       "ACME-200: ускорить тесты",
+		ExternalRef: "ACME-200",
+		SourceKind:  SourceExternal,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddItemLink(ctx, "u1", item.ID, ItemLink{
+		RefKind: RefChat,
+		RefID:   "tab-summary-1",
+		Title:   "В работе · ACME-200",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rec, _ := json.Marshal(map[string]any{
+		"title": "ACME-200: ускорение тестов",
+		"recap": map[string]any{"text": "Ускорил три медленных теста.\nВремя упало с 90с до 64с.\nКоммит в ветке ACME-200.\nЛишняя четвёртая строка."},
+	})
+	if _, err := s.d.DB.Exec(ctx, `INSERT INTO history_conversations (machine_id, conv_id, owner_id, record, updated_at)
+		VALUES ('m1', 'tab-summary-1', 'u1', ?, ?)`, string(rec), store.Ms(*now)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AutoLinkChats(ctx); err != nil {
+		t.Fatalf("AutoLinkChats: %v", err)
+	}
+	links, err := s.ListItemLinks(ctx, "u1", item.ID)
+	if err != nil || len(links) != 1 {
+		t.Fatalf("expected 1 link, got %+v err=%v", links, err)
+	}
+	if !strings.Contains(links[0].Summary3Lines, "Ускорил три медленных теста.") || strings.Contains(links[0].Summary3Lines, "Лишняя четвёртая строка.") {
+		t.Fatalf("unexpected 3-line summary: %q", links[0].Summary3Lines)
+	}
+}

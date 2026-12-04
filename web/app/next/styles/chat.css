@@ -19,6 +19,7 @@
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
+  contain: layout paint;
   padding: var(--hx-space-10) var(--hx-space-8) var(--hx-space-10);
 }
 .hx-feed__inner {
@@ -1210,6 +1211,11 @@
   line-height: 24px;
   color: var(--hx-fg-1);
   overflow-wrap: anywhere;
+}
+/* One long message remains one measured feed row. Skip painting its off-screen blocks. */
+.hx-feed .hx-md[data-long='true'] > :is(p, blockquote, pre) {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 1lh;
 }
 .hx-md :is(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, pre) {
   margin: 0;

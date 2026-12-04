@@ -1,13 +1,7 @@
 // The right pane's width, dragged by its left edge (the design's .hx-pane__split): the stage's --pane-w follows the
 // pointer once a frame and data-pdrag holds the feed still meanwhile; the width is kept per device, and the pane's owner
 // may keep its own (a chat's) over it.
-import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  type PointerEvent as ReactPointerEvent,
-  type RefObject,
-} from 'react';
+import { useEffect, useRef, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 
 const KEY = 'hx-pane-width';
 const MIN_W = 340;
@@ -38,20 +32,28 @@ const stageOf = (pane: HTMLElement | null): HTMLElement | null =>
 /** Answers the split's pointerdown; the stage gets the kept width when the pane mounts and when `own` changes. */
 const usePaneWidth = (
   paneRef: RefObject<HTMLElement | null>,
-  mounted: boolean,
+  measureRef: RefObject<HTMLElement | null>,
   own: number | null = null,
   onWidth?: (width: number) => void,
 ) => {
   const frame = useRef(0);
 
-  // Before the pane's motion measures it (use-pane-motion.ts): an opening pane slides in at its own width.
-  useLayoutEffect(() => {
-    const stage = stageOf(paneRef.current);
+  // Keep the intended width ready even while the pane is closed.
+  useEffect(() => {
+    const stage = stageOf(measureRef.current);
     if (!stage) return;
     const kept = own ?? read();
-    if (kept) stage.style.setProperty('--pane-w', `${Math.min(kept, stage.clientWidth - CHAT_MIN_W)}px`);
-    else stage.style.removeProperty('--pane-w');
-  }, [paneRef, mounted, own]);
+    if (!kept) {
+      stage.style.removeProperty('--pane-w');
+      return;
+    }
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry)
+        stage.style.setProperty('--pane-w', `${Math.min(kept, entry.contentRect.width - CHAT_MIN_W)}px`);
+    });
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, [measureRef, own]);
 
   useEffect(() => () => cancelAnimationFrame(frame.current), []);
 

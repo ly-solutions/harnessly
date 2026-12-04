@@ -118,3 +118,37 @@ func TestSiteCommentsReadWaitsForAChange(t *testing.T) {
 		t.Fatal("a wait with no change said it saw one")
 	}
 }
+
+func TestSiteGuestCommentResolution(t *testing.T) {
+	l := testLibrary(t, legacyLibrary(t))
+	anna := DeckPerson{Name: "Анна", Email: "anna@example.com"}
+	list, guests := l.readSiteCommentsAndGuests("admin", "", anna)
+	if len(guests) != 0 {
+		t.Fatalf("initial guests: %v", guests)
+	}
+	before := commentsSigWithGuests(list, guests)
+
+	done, err := l.ResolveSiteGuestComment("admin", "g-42", anna, true)
+	if err != nil || done.ID != "g-42" || !done.Resolved {
+		t.Fatalf("resolve guest: %+v %v", done, err)
+	}
+	list, guests = l.readSiteCommentsAndGuests("admin", "", anna)
+	if len(guests) != 1 || guests[0] != "g-42" {
+		t.Fatalf("resolved guests: %v", guests)
+	}
+	if commentsSigWithGuests(list, guests) == before {
+		t.Fatal("sig did not change on guest resolve")
+	}
+
+	done, err = l.ResolveSiteGuestComment("admin", "g-42", anna, false)
+	if err != nil || done.Resolved {
+		t.Fatalf("reopen guest: %+v %v", done, err)
+	}
+	_, guests = l.readSiteCommentsAndGuests("admin", "", anna)
+	if len(guests) != 0 {
+		t.Fatalf("after reopen: %v", guests)
+	}
+	if _, err := l.ResolveSiteGuestComment("admin", "bad", anna, true); err == nil {
+		t.Fatal("non-guest id was accepted")
+	}
+}

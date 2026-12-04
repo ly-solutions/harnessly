@@ -5,6 +5,7 @@
 // turns it on and off in the kit's settings.
 import { useCallback, useEffect, useState } from 'react';
 import { useSiteStage } from '@/next/bindings/site-stage';
+import { useStageRead } from '@/next/bindings/read-while-visible';
 import { fetchLibrary, type IDesignLibrary } from '@/next/features/designly/api';
 import { DiscardPop, PublishPop } from '@/next/features/designly/versions/kit-band';
 import {
@@ -241,6 +242,7 @@ export const KitChat = ({ machine, project, fromChat, chip, onBusy }: IKitChatPr
     port: library?.port ?? null,
     keep: true,
   });
+  useStageRead(stage);
   const { context } = stage;
   useEffect(() => {
     context?.(chip && { label: chip.label, text: chip.text, selected: true });

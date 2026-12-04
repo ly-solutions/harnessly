@@ -713,15 +713,27 @@ func (accountConn) Act(ctx context.Context, in connectors.Instance, action strin
 	if action != "send" && action != "note" {
 		return connectors.Result{}, connectors.ErrUnknownTool
 	}
-	text := strings.TrimSpace(args["text"])
-	if text == "" {
-		return connectors.Result{}, connectors.Sayf("text: required")
-	}
-	text, entities, err := styled(text, args["format"])
+	file, err := mediaOf(args["file"], args["as"])
 	if err != nil {
 		return connectors.Result{}, err
 	}
-	if utf8.RuneCountInString(text) > textMax {
+	if file == nil && strings.TrimSpace(args["as"]) != "" {
+		return connectors.Result{}, connectors.Sayf("as: only with file")
+	}
+	text := strings.TrimSpace(args["text"])
+	if text == "" && file == nil {
+		return connectors.Result{}, connectors.Sayf("text: required (or a file to send)")
+	}
+	var entities []tg.MessageEntityClass
+	if text != "" {
+		if text, entities, err = styled(text, args["format"]); err != nil {
+			return connectors.Result{}, err
+		}
+	}
+	switch n := utf8.RuneCountInString(text); {
+	case file != nil && n > captionMax:
+		return connectors.Result{}, connectors.Sayf("text: at most %d characters in the caption of a file; send the rest as a message of its own", captionMax)
+	case n > textMax:
 		return connectors.Result{}, connectors.Sayf("text: at most %d characters in one message", textMax)
 	}
 	if action == "note" {
@@ -737,7 +749,11 @@ func (accountConn) Act(ctx context.Context, in connectors.Instance, action strin
 		}
 		reply = n
 	}
-	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	timeout := time.Minute
+	if file != nil {
+		timeout = mediaTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	b := bookOf(in)
 	var out connectors.Result
@@ -750,21 +766,34 @@ func (accountConn) Act(ctx context.Context, in connectors.Instance, action strin
 				return err
 			}
 		}
-		req := &tg.MessagesSendMessageRequest{Peer: peer, Message: text, RandomID: randomID(), NoWebpage: false}
-		if len(entities) > 0 {
-			req.SetEntities(entities)
+		var res tg.UpdatesClass
+		var err error
+		if file != nil {
+			res, err = sendMedia(ctx, api, peer, file, text, entities, reply)
+		} else {
+			req := &tg.MessagesSendMessageRequest{Peer: peer, Message: text, RandomID: randomID(), NoWebpage: false}
+			if len(entities) > 0 {
+				req.SetEntities(entities)
+			}
+			if reply > 0 {
+				req.SetReplyTo(&tg.InputReplyToMessage{ReplyToMsgID: reply})
+			}
+			res, err = api.MessagesSendMessage(ctx, req)
 		}
-		if reply > 0 {
-			req.SetReplyTo(&tg.InputReplyToMessage{ReplyToMsgID: reply})
-		}
-		res, err := api.MessagesSendMessage(ctx, req)
 		if err != nil {
 			return err
 		}
 		where := chatName(b, id)
-		out = connectors.Result{Text: "Sent to " + where}
+		what := "Sent"
+		if file != nil {
+			what = "Sent the file " + file.name
+			if file.photo {
+				what = "Sent the photo " + file.name
+			}
+		}
+		out = connectors.Result{Text: what + " to " + where}
 		if n := sentID(res); n != 0 {
-			out.Text = fmt.Sprintf("Sent to %s, message %d", where, n)
+			out.Text = fmt.Sprintf("%s to %s, message %d", what, where, n)
 		}
 		return nil
 	})

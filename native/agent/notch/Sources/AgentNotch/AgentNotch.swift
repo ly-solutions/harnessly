@@ -36,6 +36,8 @@ final class AgentNotch {
     var replyWindowForTesting: NSWindow? {
         panels.values.first { $0.peek?.kind == .reply }?.panel
     }
+    var hasDisplayPanel: Bool { !panels.isEmpty }
+    var hasPresentedDetail: Bool { panels.values.contains(where: \.hasDetail) }
     #endif
 
     init(

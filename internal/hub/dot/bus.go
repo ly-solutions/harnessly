@@ -35,6 +35,7 @@ type BusDeltaContext struct {
 	Facts        map[string]string `json:"facts,omitempty"`
 	Batch        []BusDeltaContext `json:"batch,omitempty"`
 	BatchSummary string            `json:"batchSummary,omitempty"`
+	BatchTotal   int               `json:"batchTotal,omitempty"`
 }
 
 // ShouldIngestBusEvent applies deterministic 0-token rules to decide whether a hub event bus envelope

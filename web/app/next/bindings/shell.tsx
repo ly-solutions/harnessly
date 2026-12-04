@@ -1922,6 +1922,9 @@ const Shell = ({ owner }: IShellProps) => {
               navigate(HOME);
             }}
             pane={pane.header ?? homePane.header}
+            paneLayout={
+              route.kind === ROUTE.chat && pane.layoutOpen ? (pane.maxed ? 'wide' : 'open') : undefined
+            }
             terminal={term.header}
             background={bg.header}
             goal={headerGoal}
@@ -2011,7 +2014,7 @@ const Shell = ({ owner }: IShellProps) => {
           leaving={leaving}
           fromHome={arrival.fromHome}
           side={bg.panel}
-          paneOpen={pane.open}
+          paneOpen={pane.layoutOpen}
           missing={chatMissing ? { onHome: () => goTo(HOME) } : null}
         >
           {queuedOpen !== null && <QueuedChatScreen itemId={queuedOpen} />}
@@ -2024,7 +2027,11 @@ const Shell = ({ owner }: IShellProps) => {
           {!placeholder && !onStage && !chatMissing && <QuietChat />}
         </ChatStage>
       )}
-      {boot.k !== 'failed' && !noV2 && route.kind === ROUTE.chat && term.panel}
+      {boot.k !== 'failed' && !noV2 && route.kind === ROUTE.chat && (
+        <div className="hx-chat-terminal" data-chat-pane={pane.layoutOpen || undefined}>
+          {term.panel}
+        </div>
+      )}
       {boot.k !== 'failed' && !noV2 && route.kind === ROUTE.chat && pane.sideFloat}
       {boot.k !== 'failed' && !noV2 && route.kind === ROUTE.designly && designMachineId && (
         <DesignlyView key={designMachineId} machine={designMachineId} machines={designMachine} />

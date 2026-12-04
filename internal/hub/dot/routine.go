@@ -162,9 +162,10 @@ func (s *Service) routinePrompt(ctx context.Context, run WorkerRun) (RoutineStar
 Делай только то, что явно поручено. Дополнительные действия подготовь как черновик. Никому не отправляй, не мерджи и не выкатывай.
 %s
 
-Отчитайся в Повестку через harnessly dot report --summary "1–3 строки" [--body TEXT] [--doc URL] [--state TEXT].
+Отчитайся в Повестку через harnessly dot report --summary "1–3 строки" [--body TEXT] [--doc URL] [--state TEXT] [--result JSON].
+%s
 Если нового нет, используй --outcome quiet. Если в задаче явно указана срочная доставка, используй --outcome urgent. При сбое передай --error TEXT.`,
-		r.Name, r.BudgetUSD, r.Autonomy, r.Prompt), nil
+		r.Name, r.BudgetUSD, r.Autonomy, r.Prompt, documentResultPrompt), nil
 }
 
 func (s *Service) finishRoutine(ctx context.Context, run WorkerRun, rep WorkerReport) (*Message, error) {
@@ -172,20 +173,38 @@ func (s *Service) finishRoutine(ctx context.Context, run WorkerRun, rep WorkerRe
 	if s.d.RoutineResult == nil || json.Unmarshal([]byte(run.PromptContext), &start) != nil {
 		return nil, errors.New("routine result route unavailable")
 	}
+	artifacts := rep.RoutineArtifacts
+	if result := rep.Result; result != nil && result.Kind == "doc" && result.URL != "" {
+		hasDocument := false
+		for _, artifact := range artifacts {
+			if artifact["kind"] == "doc" && artifact["url"] == result.URL {
+				hasDocument = true
+				break
+			}
+		}
+		if !hasDocument {
+			artifacts = append(artifacts, map[string]any{"kind": "doc", "title": result.Title, "url": result.URL})
+		}
+	}
 	display, err := s.d.RoutineResult(ctx, RoutineResult{
 		LegacyRunID: start.RunID, WorkerRunID: run.ID, Owner: run.UserID,
 		Quiet: rep.Quiet, Summary: rep.Body, Body: rep.StepNote, Error: rep.Error,
-		State: rep.RoutineState, Artifacts: rep.RoutineArtifacts,
+		State: rep.RoutineState, Artifacts: artifacts,
 	})
 	if err != nil || display.Quiet {
 		return nil, err
 	}
-	msg := Message{UserID: run.UserID, Role: RoleDot, SourceKind: SourceOwn, Body: display.Body,
+	msg := Message{UserID: run.UserID, Role: RoleDot, SourceKind: SourceOwn, Body: display.Body, Result: rep.Result,
 		WatchItemID: run.WatchItemID, WorkerChatID: run.ConversationID, WorkerMachineID: run.MachineID}
 	if run.ConversationID != "" {
 		msg.Actions = []ActionButton{{ID: "open_chat", Kind: "open_chat", Label: "Открыть чат"}}
 	}
 	if strings.HasPrefix(display.Document, "https://") {
+		if msg.Result != nil && msg.Result.Kind == "doc" && msg.Result.URL == "" {
+			result := *msg.Result
+			result.URL = display.Document
+			msg.Result = &result
+		}
 		msg.Attachment = &Attachment{Kind: "doc", Title: "Открыть документ", Meta: map[string]string{"url": display.Document}}
 	}
 	if rep.Urgent && display.UrgentAllowed && s.ringUrgent(ctx, run.UserID, "dot-routine:"+run.ID, start.Name, msg.Body) {

@@ -14,7 +14,8 @@
 //   - Reads: chats (the dialogs with unread counts), messages (a chat's history), message (one, an event's ref), search,
 //     me. Everything read comes marked as data, not instructions.
 //   - Actions: send writes as the person, after their yes on the card; note writes to the person's own Saved Messages
-//     at once (Direct: it reaches only them), limited per hour.
+//     at once (Direct: it reaches only them), limited per hour. Both send a picture or a file of this machine too
+//     (file=, media.go): a photo or a document, the text as its caption.
 package tgaccount
 
 import (
@@ -83,6 +84,10 @@ func init() { connectors.Register(accountConn{}) }
 func (accountConn) Spec() connectors.Spec {
 	chat := connectors.Arg{Name: "chat", Required: true,
 		Summary: "@username, +phone, \"me\" (Saved Messages) or the id from chats"}
+	format := connectors.Arg{Name: "format", Summary: "markdown (default): **bold**, __italic__, `code`, [text](https://…), ||spoiler||, lines starting \"> \" are a quote and \">> \" on its first line makes it open on a tap; html: Telegram HTML; plain: as written"}
+	file := connectors.Arg{Name: "file",
+		Summary: "the absolute path of a picture or a file on this machine, usually in the chat's folder: a JPEG, PNG or WebP picture up to 10 MB goes as a photo, anything else as a file (up to 200 MB); text is then its caption, at most 1024 characters"}
+	as := connectors.Arg{Name: "as", Summary: "\"file\": send a picture as a file, uncompressed; \"photo\" (the default for a picture)"}
 	return connectors.Spec{
 		ID:    ID,
 		Kind:  connectors.Chat,
@@ -129,14 +134,15 @@ func (accountConn) Spec() connectors.Spec {
 			{Name: "me", Summary: "who the connection signs in as"},
 		},
 		Actions: []connectors.Action{
-			{Name: "send", Summary: "write a message as the person, after their yes",
+			{Name: "send", Summary: "write a message, or send a photo or a file, as the person, after their yes",
 				Title: connectors.T("Write in Telegram as you", "Написать в Telegram от вашего имени"),
-				Args: []connectors.Arg{chat, {Name: "text", Required: true}, {Name: "format", Summary: "markdown (default): **bold**, __italic__, `code`, [text](https://…), ||spoiler||, lines starting \"> \" are a quote and \">> \" on its first line makes it open on a tap; html: Telegram HTML; plain: as written"},
-					{Name: "reply", Summary: "the id of the message to answer"}},
+				Args: []connectors.Arg{chat, {Name: "text", Summary: "the message, or the caption of the file; required without a file"}, format,
+					file, as, {Name: "reply", Summary: "the id of the message to answer"}},
 				Recipients: []string{"chat"}},
-			{Name: "note", Direct: true, Summary: "write to the person's own Saved Messages, at once and without a card",
+			{Name: "note", Direct: true, Summary: "write, or send a photo or a file, to the person's own Saved Messages, at once and without a card",
 				Title: connectors.T("Write to my Saved Messages", "Написать мне в «Избранное»"),
-				Args:  []connectors.Arg{{Name: "text", Required: true}, {Name: "format", Summary: "markdown (default): **bold**, __italic__, `code`, [text](https://…), ||spoiler||, lines starting \"> \" are a quote and \">> \" on its first line makes it open on a tap; html: Telegram HTML; plain: as written"}}},
+				Args: []connectors.Arg{{Name: "text", Summary: "the note, or the caption of the file; required without a file"}, format,
+					file, as}},
 		},
 		Inbox: "telegram",
 	}

@@ -9,7 +9,7 @@ import (
 
 func TestTriggerFixturesPublishCandidates(t *testing.T) {
 	for kind, want := range map[string]string{
-		"builds": "list_builds", "crm": "find_many_opportunities", "snapshots": "list_usage_snapshots",
+		"builds": "list_builds", "crm": "find_many_opportunities", "snapshots": "list_usage_snapshots", "posthog": "query-error-tracking-issues-list",
 	} {
 		t.Run(kind, func(t *testing.T) {
 			dir := t.TempDir()

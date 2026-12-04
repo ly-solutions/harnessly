@@ -454,7 +454,14 @@ export async function startStack(
           /* no log */
         }
     }
-    if (!process.env.E2E_KEEP) rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    if (!process.env.E2E_KEEP) {
+      try {
+        rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 });
+      } catch (error) {
+        // A managed browser can still be writing while it shuts down. Keep the journey result.
+        console.warn(`Could not remove the temporary hub journey directory ${root}:`, error);
+      }
+    }
   };
   return { cell, hub, root, oidc, logs, emailCode, registerMachine, stopMachine, hangRuntime, stop };
 }

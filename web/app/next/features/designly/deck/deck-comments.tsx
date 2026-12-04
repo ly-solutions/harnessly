@@ -111,28 +111,20 @@ export const CommentsTab = ({
 };
 
 /** The third tab where the design's threads are: the list of a site's «Комментарии», each thread named by
- *  its slide; the guests' comments over a link (the gateway keeps them) under it, as before. */
+ *  its slide (team and guest comments unified through useSiteComments so both open pins and block outlines). */
 export const ThreadsTab = ({
   threads,
   slides,
   slideIndex,
-  comments,
   onGo,
 }: {
   threads: ISiteComments;
   slides: readonly { path: string; title: string }[];
   slideIndex: number;
-  comments: IDeckComments;
+  comments?: IDeckComments;
   onGo: (slide: number) => void;
 }) => {
-  const [busy, setBusy] = useState<string | null>(null);
   const at = (path: string) => slides.findIndex((s) => s.path === path);
-  const guests = comments.items?.filter((item) => item.guest) ?? [];
-  const resolve = async (item: IDeckCommentItem) => {
-    setBusy(item.key);
-    await comments.resolve(item);
-    setBusy(null);
-  };
   return (
     <div className="hx-deck-pbody hx-deck-threads" role="tabpanel">
       <SiteCommentsTab
@@ -149,14 +141,6 @@ export const ThreadsTab = ({
         }}
         onStart={() => threads.setPlacing(true)}
       />
-      {guests.length > 0 && (
-        <>
-          <div className="hx-deck-cm-h">{t('next.deck.comments.guests')}</div>
-          {guests.map((item) => (
-            <Row key={item.key} item={item} busy={busy === item.key} onGo={onGo} onResolve={resolve} />
-          ))}
-        </>
-      )}
     </div>
   );
 };

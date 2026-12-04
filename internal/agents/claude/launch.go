@@ -51,6 +51,9 @@ type LaunchConfig struct {
 	// Connections, reached through the runtime) and the permission rules that let its tools run without asking. nil, or
 	// "" from it, adds none.
 	ExtraMCP func() (path string, allow []string)
+	// ReadOnlyMCP gives a read-only chat its one MCP server: the hub that only finds and reads; nil or ""
+	// leaves the chat with no MCP server.
+	ReadOnlyMCP func() (path string, allow []string)
 	// ClaudeDir is Claude Code's folder, whose settings name the person's plugins: a lean start (LeanSettings) turns
 	// some of them off.
 	ClaudeDir            string
@@ -552,6 +555,7 @@ var (
 		"Bash(git log:*)", "Bash(git show:*)", "Bash(git status:*)", "Bash(git diff:*)", "Bash(git blame:*)",
 		"Bash(harnessly issue:*)", "Bash(harnessly issues:*)", "Bash(harnessly page:*)", "Bash(harnessly pages:*)",
 		"Bash(harnessly connectors)", "Bash(harnessly connectors:*)", "Bash(harnessly connector read:*)",
+		"Bash(harnessly connections)", "Bash(harnessly connections:*)",
 		"Bash(harnessly dot report:*)",
 	}
 	ReadOnlyDeny = []string{
@@ -564,12 +568,21 @@ var (
 )
 
 // readOnlyFlags are the flags of a read-only chat: the CLI's restricted mode, which reads no settings file of
-// the person or the project, with the built-in tools of ReadOnlyTools, no MCP server, no plugin and no app; the
+// the person or the project, with the built-in tools of ReadOnlyTools, no MCP server but the read-only hub
+// (ReadOnlyMCP), no plugin and no app; the
 // runtime's hooks settings with ReadOnlyAllow and ReadOnlyDeny; and dontAsk, so whatever the rules do not allow is
 // refused, never put to a person and never skipped. A profile, the apps and the machine's skip-permissions do not
 // apply. A CLI that does not know a flag fails to start: the chat does not run unrestricted.
 func (c LaunchConfig) readOnlyFlags(workspaceID string, launch *agents.Launch, promptFiles []string) (string, error) {
-	settings, err := AllowSettings(c.HooksPath, ReadOnlyAllow)
+	allow := ReadOnlyAllow
+	mcpPath := ""
+	if c.ReadOnlyMCP != nil {
+		var extra []string
+		if mcpPath, extra = c.ReadOnlyMCP(); mcpPath != "" {
+			allow = append(append([]string{}, ReadOnlyAllow...), extra...)
+		}
+	}
+	settings, err := AllowSettings(c.HooksPath, allow)
 	if err != nil {
 		return "", err
 	}
@@ -578,6 +591,9 @@ func (c LaunchConfig) readOnlyFlags(workspaceID string, launch *agents.Launch, p
 	}
 	parts := []string{"--settings " + agents.ShellQuote(settings), "--restricted", "--strict-mcp-config",
 		"--tools " + agents.ShellQuote(ReadOnlyTools), "--permission-mode dontAsk"}
+	if mcpPath != "" {
+		parts = append(parts, "--mcp-config "+agents.ShellQuote(mcpPath))
+	}
 	prompts, err := c.promptFileFlags(workspaceID, promptFiles)
 	if err != nil {
 		return "", err

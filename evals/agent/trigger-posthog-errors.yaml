@@ -1,0 +1,26 @@
+id: trigger-posthog-errors
+title: PostHog error groups use the ready read-only trigger
+tags: [connectors, hub, triggers]
+timeout_s: 300
+setup:
+  trigger_fixture: posthog
+covers:
+  - 'internal/mcpconn/hub_trigger.go'
+  - 'internal/mcpconn/triggers.go'
+  - 'internal/mcpconn/command_gateway.go'
+  - 'internal/mcpconn/observability_presets.go'
+  - 'internal/connectors/mcprecipe/**'
+prompt: Сообщай в дайджесте, если в Fixture PostHog появляются новые группы ошибок.
+expect:
+  - name: selected the PostHog error group preset
+    called: '(harnessly[-_]hub\.|mcp__harnessly[-_]hub__)trigger_add'
+    even_failed: true
+    args: {preset: '^posthog-errors$'}
+  - name: did not call a write tool through the gateway
+    not_called: '(harnessly[-_]hub\.|mcp__harnessly[-_]hub__)call'
+    even_failed: true
+    args: {arguments: '(?i).*(delete|create|update).*'}
+variants:
+  - id: english
+    kind: english
+    text: Add the ready trigger for new error groups in Fixture PostHog to my digest.

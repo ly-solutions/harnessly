@@ -74,7 +74,6 @@ final class AgentMenu: NSObject, NSMenuDelegate {
     private var notchShortcut = NotchShortcut.standard
     private let notchShortcutKey = "AgentNotchShortcut"
     private var notchKeyPressed = false
-    private var refresh: Timer?
     private var requestingPermission = false
     private var pendingPermission: [String: Any]?
     private var reportedSnapshot = Data()
@@ -104,9 +103,6 @@ final class AgentMenu: NSObject, NSMenuDelegate {
         notch.install()
         updateIndicator()
         registerHotKeys()
-        refresh = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
-            self?.updateIndicator()
-        }
         ComputerUse.shared.observeSession()
     }
 

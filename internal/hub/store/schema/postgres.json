@@ -3872,6 +3872,43 @@
         }
       ]
     },
+    "dot_case_entities": {
+      "columns": [
+        {
+          "name": "item_id",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "ref",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "connection_id",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "snapshot",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "closed",
+          "type": "integer",
+          "notNull": true
+        },
+        {
+          "name": "checked_at",
+          "type": "bigint",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "item_id"
+      ]
+    },
     "dot_expectation_events": {
       "columns": [
         {
@@ -4124,6 +4161,22 @@
           "name": "created_at",
           "type": "bigint",
           "notNull": true
+        },
+        {
+          "name": "reply_to",
+          "type": "text"
+        },
+        {
+          "name": "pinned",
+          "type": "integer"
+        },
+        {
+          "name": "result_json",
+          "type": "text"
+        },
+        {
+          "name": "thread_id",
+          "type": "text"
         }
       ],
       "primaryKey": [
@@ -4135,6 +4188,15 @@
           "columns": [
             "user_id",
             "created_at"
+          ]
+        },
+        {
+          "name": "idx_dot_messages_thread",
+          "columns": [
+            "user_id",
+            "thread_id",
+            "created_at",
+            "id"
           ]
         }
       ]
@@ -4230,6 +4292,44 @@
       ],
       "primaryKey": [
         "user_id"
+      ]
+    },
+    "dot_thread_chats": {
+      "columns": [
+        {
+          "name": "user_id",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "thread_id",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "machine_id",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "conversation_id",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "launch_key",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "summary_entry_id",
+          "type": "text",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "user_id",
+        "thread_id"
       ]
     },
     "dot_watch_items": {
@@ -4422,6 +4522,10 @@
           "name": "finished_at",
           "type": "bigint",
           "notNull": true
+        },
+        {
+          "name": "draft_text",
+          "type": "text"
         }
       ],
       "primaryKey": [

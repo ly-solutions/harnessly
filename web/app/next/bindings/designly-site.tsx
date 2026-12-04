@@ -61,6 +61,7 @@ import { LIBRARY_PAGE_SLOT, LIBRARY_PANE_SLOT, slotLeases } from '@/next/feature
 import type { IStageOptions } from '@/next/bindings/site-stage';
 import type { TChatOpeners } from '@/next/bindings/chat-view';
 import { usePaneChatStage, useSiteOnlyStage, type IStageWithChat } from '@/next/bindings/pane-stage';
+import { useStageRead } from '@/next/bindings/read-while-visible';
 import { useTabScope, useTabState, useTabTitle } from '@/next/stores/tabs';
 import { useChatPaneView } from '@/next/stores/pane-state';
 import { modeKindOf, modeStateKey, useDesignMode } from '@/next/features/designly/design-mode';
@@ -500,6 +501,8 @@ const DesignlySiteInner = ({
     port: project?.port ?? null,
     open,
   });
+  // Its chat read on the design's own page (in a chat's pane the chat beside is the one read).
+  useStageRead(stage, !pane);
 
   const current = tabs.find((x) => x.id === tab) ?? tabs[0];
   const path = current?.hist[current.hi] ?? null;

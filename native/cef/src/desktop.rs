@@ -426,6 +426,25 @@ fn parse_notification_link(url: &Url) -> Option<NotificationTarget> {
     })
 }
 
+fn is_current_notification_chat(current: &Url, address: &Url, conversation_id: &str) -> bool {
+    if current.origin() != address.origin() {
+        return false;
+    }
+    let current_path = current.path().trim_end_matches('/');
+    if let Some((_, key)) = current.query_pairs().find(|(name, _)| name == "c") {
+        return current_path == address.path().trim_end_matches('/')
+            && address.query_pairs().any(|(name, value)| name == "c" && value == key);
+    }
+    let mut canonical = address.clone();
+    {
+        let Ok(mut segments) = canonical.path_segments_mut() else {
+            return false;
+        };
+        segments.pop_if_empty().push("c").push(conversation_id);
+    }
+    current_path == canonical.path()
+}
+
 pub fn open_notification(app: &AppHandle, target: NotificationTarget) -> Result<()> {
     let Some(state) = app.try_state::<DesktopState>() else {
         return Ok(());
@@ -433,7 +452,8 @@ pub fn open_notification(app: &AppHandle, target: NotificationTarget) -> Result<
     let workspace = state.lock().unwrap().registry.get(target.workspace_id)?;
     let shell = open_workspace(app, workspace.id, true)?;
     let mut address = workspace.url.clone();
-    if !target.machine_id.is_empty() && !target.conversation_id.is_empty() {
+    let opens_chat = !target.machine_id.is_empty() && !target.conversation_id.is_empty();
+    if opens_chat {
         address.set_path(&format!("{}/agents/", address.path().trim_end_matches('/')));
         address.set_query(None);
         address.set_fragment(None);
@@ -455,9 +475,17 @@ pub fn open_notification(app: &AppHandle, target: NotificationTarget) -> Result<
     {
         address = url;
     }
+    let current = shell.ui.url()?;
+    // The hub replaces its incoming link with the canonical chat route.
+    if opens_chat
+        && target.gate_draft.is_none()
+        && is_current_notification_chat(&current, &address, &target.conversation_id)
+    {
+        return Ok(());
+    }
     let payload = json!({"chat": target.conversation_id, "url": address.as_str()});
     shell.ui.eval(format!("window.dispatchEvent(new CustomEvent('harnessly:notification-click', {{detail: {payload}}}))"))?;
-    if shell.ui.url()? != address {
+    if current != address {
         shell.ui.navigate(address)?;
     }
     Ok(())
@@ -876,6 +904,21 @@ pub fn err(error: impl std::fmt::Display) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn recognizes_the_same_chat_in_the_current_workspace() {
+        let incoming = Url::parse("https://hub.example.com/team/agents/?c=agent%3Amac%3Atab-a")
+            .unwrap();
+        let is_current = |page| {
+            is_current_notification_chat(&Url::parse(page).unwrap(), &incoming, "tab-a")
+        };
+        assert!(is_current("https://hub.example.com/team/agents/c/tab-a"));
+        assert!(is_current("https://hub.example.com/team/agents/?c=agent:mac:tab-a"));
+        assert!(!is_current("https://hub.example.com/team/agents/c/tab-b"));
+        assert!(!is_current("https://hub.example.com/team/agents/?c=agent:other:tab-a"));
+        assert!(!is_current("https://hub.example.com/other/agents/c/tab-a"));
+        assert!(!is_current("https://other.example.com/team/agents/c/tab-a"));
+    }
+
     #[test]
     fn gate_draft_link_is_scoped_to_one_conversation_and_option() {
         let base = "harnessly://open-workspace?workspaceId=2016a191-f973-472a-bc40-86595c8df27a&machineId=mac&conversationId=tab-a";

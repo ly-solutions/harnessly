@@ -195,7 +195,7 @@ async function checkComputerPermission(
   const call = callMac(machine, conversationId);
   // Listing running apps executes the native tool without needing an interactive system-wide TCC grant in CI.
   const first = await call('computer_list_apps');
-  expect(first.status()).toBe(403);
+  expect(first.status).toBe(403);
   const refusal = await first.json();
   expect(refusal).toMatchObject({
     error: 'needs_permission',
@@ -219,7 +219,7 @@ async function checkComputerPermission(
   await expect(card).toHaveCount(0);
 
   const approved = await call('computer_list_apps');
-  expect(approved.status()).toBe(200);
+  expect(approved.status).toBe(200);
   const answer = await approved.json();
   expect(answer).toMatchObject({
     tool: 'computer_list_apps',
@@ -267,7 +267,7 @@ async function checkDesktopOptIn(
   await expect(optIn).toHaveCount(0);
 
   const first = await pending;
-  expect(first.status()).toBe(403);
+  expect(first.status).toBe(403);
   const refusal = await first.json();
   expect(refusal).toMatchObject({
     error: 'needs_permission',
@@ -312,6 +312,15 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
       : undefined;
   let voiceAddress = '';
   const exerciseLegacy = process.env.HARNESSLY_TEST_MAC_LEGACY_AGENT === '1';
+
+  if (!isPerformance && !clipboardOnly) {
+    try {
+      const response = await fetch(externalPage, { method: 'HEAD', signal: AbortSignal.timeout(8_000) });
+      console.log(`Runner HTTP ${response.status} for ${new URL(response.url).origin}`);
+    } catch (error) {
+      console.log(`Runner could not reach ${new URL(externalPage).origin}: ${String(error)}`);
+    }
+  }
 
   try {
     const tls =
@@ -553,9 +562,22 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
         { timeout: 90_000 },
       )
       .toBe('online');
-    const runtimeHello = `${stack.hub}${machine.basePath.replace(/\/$/, '')}/api/v2/hello`;
+    const fleetMachines = `${stack.hub}/agents/api/v2/machines`;
     await expect
-      .poll(async () => (await page.request.get(runtimeHello)).status(), { timeout: 90_000 })
+      .poll(
+        async () => {
+          const response = await page.request.get(fleetMachines);
+          if (!response.ok()) return response.status();
+          const machines = (await response.json()) as { id: string }[];
+          return Array.isArray(machines) && machines.some((entry) => entry.id === machine.machineId);
+        },
+        { timeout: 90_000 },
+      )
+      .toBe(true);
+    const runtimeHello = new URL('/agents/api/v2/hello', stack.hub);
+    runtimeHello.searchParams.set('machine', machine.machineId);
+    await expect
+      .poll(async () => (await page.request.get(runtimeHello.toString())).status(), { timeout: 90_000 })
       .toBe(200);
 
     if (microphone) {
@@ -575,6 +597,18 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
     const returnLink = page.getByRole('link', { name: 'Вернуться в Harnessly' });
     await expect(returnLink).toHaveAttribute('href', 'harnessly://return-to-sign-in');
     if (clipboard) {
+      const click = process.env.HARNESSLY_TEST_MAC_NATIVE_CLICK;
+      if (click) {
+        if (!desktopPIDFile) throw new Error('The installed app did not create its process ID file');
+        const appPid = readFileSync(desktopPIDFile, 'utf8').trim();
+        expect(appPid).toMatch(/^\d+$/);
+        execFileSync(click, [appPid], { stdio: 'inherit', timeout: 17_000 });
+      } else {
+        // A headless browser cannot present the OS's confirmation for an external protocol.
+        const address = await returnLink.getAttribute('href');
+        execFileSync('/usr/bin/open', ['-a', resolve(app!), address!], { timeout: 10_000 });
+      }
+    } else if (!isPerformance) {
       // A headless browser cannot present the OS's confirmation for an external protocol.
       const address = await returnLink.getAttribute('href');
       execFileSync('/usr/bin/open', ['-a', resolve(app!), address!], { timeout: 10_000 });
@@ -680,6 +714,7 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
       onboarding: true,
       chat: true,
       browser: true,
+      browserSurvivesAttachment: true,
       voice: Boolean(microphone),
       clipboard,
       externalPage: new URL(externalPage).origin,

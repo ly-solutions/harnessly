@@ -12,14 +12,17 @@ import { t } from '@/next/i18n';
 
 const Skeleton = () => <div className="hx-appcard hx-appcard--loading" aria-busy="true" />;
 
-const OwnWidget = ({ widget }: { widget: IChatWidget }) => {
+const OwnWidget = ({ widget, readOnly }: { widget: IChatWidget; readOnly: boolean }) => {
   const host = useAppViewHost();
   const { list } = useInstalledApps(host?.machine ?? 'local');
   const rev = useSettled(widget.rev);
   const name = t('next.appview.widget');
   // A new object only with a new revision: the frame's bridge is made again for a new app.
   const { id, title } = widget;
-  const app = useMemo(() => widgetApp(id, title, rev, name), [id, title, rev, name]);
+  const app = useMemo(() => {
+    const model = widgetApp(id, title, rev, name);
+    return readOnly ? { ...model, permissions: [] } : model;
+  }, [id, title, rev, name, readOnly]);
   if (host === null || list === null) return <Skeleton />;
   return (
     <div className="hx-appcard">
@@ -32,6 +35,7 @@ const OwnWidget = ({ widget }: { widget: IChatWidget }) => {
         conversation={host.conversation}
         data={widget.data}
         reloadToken={rev}
+        readOnly={readOnly}
         inChat
         fit
       />
@@ -75,13 +79,14 @@ const AppWidget = ({ widget }: { widget: IChatWidget }) => {
   );
 };
 
-const ChatWidget = ({ id }: { id: string }) => {
+const ChatWidget = ({ id, readOnly = false }: { id: string; readOnly?: boolean }) => {
   const host = useAppViewHost();
   const { widget } = useChatWidget(host?.machine ?? null, host?.conversation ?? null, id);
   if (host === null) return null;
   if (widget === undefined) return <Skeleton />;
   if (widget === null) return null;
-  return widget.kind === 'html' ? <OwnWidget widget={widget} /> : <AppWidget widget={widget} />;
+  if (widget.kind === 'html') return <OwnWidget widget={widget} readOnly={readOnly} />;
+  return readOnly ? null : <AppWidget widget={widget} />;
 };
 
 export default ChatWidget;

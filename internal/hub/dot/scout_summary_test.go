@@ -79,7 +79,7 @@ func TestScoutPostHogAnswerDoesNotQueueAMachine(t *testing.T) {
 		t.Fatal(err)
 	}
 	answer := w.Body.String()
-	if w.Code != http.StatusCreated || !strings.Contains(answer, "шлюз") || !strings.Contains(answer, "HRN-1950") {
+	if w.Code != http.StatusCreated || !strings.Contains(answer, "шлюз") || !strings.Contains(answer, "группы ошибок") {
 		t.Fatalf("answer: %d %q", w.Code, answer)
 	}
 	var queued int

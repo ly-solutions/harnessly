@@ -11,6 +11,7 @@ import { useInstalledApps } from '@/next/features/app-views/api';
 import AppStage from '@/next/features/app-main/app-stage';
 import { startFolder } from '@/next/bindings/home-composer';
 import { useSiteStage } from '@/next/bindings/site-stage';
+import { useStageRead } from '@/next/bindings/read-while-visible';
 import { useConversation, useConversationList } from '@/next/stores/conversations';
 import { useDefaultCwd } from '@/next/stores/projects';
 import { NeedsApp, ReadOnly } from '@/next/features/app-doc/app-doc-notice';
@@ -154,6 +155,7 @@ const AppDocPage = ({
     keep: true,
     app: { address, onCreated: () => undefined },
   });
+  useStageRead(site);
   const { title, stage, mayEdit } = useAppDocStage(
     machine,
     id,

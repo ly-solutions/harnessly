@@ -247,13 +247,17 @@ impl Pane {
         if !crate::is_web_url(&url) {
             return Err("The browser requires an HTTP(S) URL".into());
         }
-        if self.view.url()? != url {
-            if self.view.url()?.as_str() == "about:blank" {
+        match self.view.url() {
+            Ok(current) if current == url => return Ok(()),
+            Ok(current) if current.as_str() != "about:blank" => {}
+            // A newly created CEF frame can report an empty URL before its first commit.
+            Ok(_) | Err(tauri::Error::InvalidUrl(url::ParseError::RelativeUrlWithoutBase)) => {
                 self.cdp
                     .start_observing(Instant::now() + Duration::from_secs(8));
             }
-            self.view.navigate(url)?;
+            Err(error) => return Err(error.into()),
         }
+        self.view.navigate(url)?;
         Ok(())
     }
 

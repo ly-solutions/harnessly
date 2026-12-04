@@ -162,7 +162,7 @@ const Editor = ({ turnId, text, closing, actions, onClose }: IEditorProps) => {
   useEffect(() => {
     const el = field.current;
     if (!el) return;
-    el.focus();
+    el.focus({ preventScroll: true });
     el.setSelectionRange(el.value.length, el.value.length);
   }, []);
 
