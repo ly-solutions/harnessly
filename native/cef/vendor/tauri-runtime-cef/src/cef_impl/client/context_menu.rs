@@ -26,6 +26,16 @@ use cef::{
   *,
 };
 
+#[cfg(feature = "test-context-menu")]
+static TEST_PASTE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Select Paste from the next real CEF context menu without driving macOS
+/// Accessibility. This entry point exists only in smoke builds.
+#[cfg(feature = "test-context-menu")]
+pub fn select_paste_on_next_context_menu() {
+  TEST_PASTE.store(true, std::sync::atomic::Ordering::Release);
+}
+
 /// Entries that navigate, print, save, or hand the page to a web service. None
 /// of them belong in an application window, and most of them lead somewhere the
 /// app has no control over.
@@ -176,6 +186,32 @@ wrap_context_menu_handler! {
   }
 
   impl ContextMenuHandler {
+    fn run_context_menu(
+      &self,
+      _browser: Option<&mut Browser>,
+      _frame: Option<&mut Frame>,
+      _params: Option<&mut ContextMenuParams>,
+      model: Option<&mut MenuModel>,
+      callback: Option<&mut RunContextMenuCallback>,
+    ) -> c_int {
+      #[cfg(feature = "test-context-menu")]
+      if TEST_PASTE.swap(false, std::sync::atomic::Ordering::AcqRel)
+        && let (Some(model), Some(callback)) = (model.as_ref(), callback.as_ref())
+      {
+        // Chrome-style webviews use IDC IDs. Exercise the real enabled menu
+        // command and its default handler, not a synthetic write to the DOM.
+        let paste = resolve_command_ids(&[resources::IDC_PASTE]).first().copied();
+        if let Some(command) = paste.filter(|&command| model.is_enabled(command) == 1) {
+          callback.cont(command, sys::cef_event_flags_t::EVENTFLAG_NONE.into());
+        } else {
+          callback.cancel();
+        }
+        return 1;
+      }
+      let _ = (model, callback);
+      0
+    }
+
     fn on_before_context_menu(
       &self,
       _browser: Option<&mut Browser>,

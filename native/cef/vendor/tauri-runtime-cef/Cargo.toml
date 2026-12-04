@@ -47,6 +47,7 @@ targets = [
 
 [features]
 default = []
+test-context-menu = []
 devtools = [
     "tauri-runtime/devtools",
     "tauri/devtools",
