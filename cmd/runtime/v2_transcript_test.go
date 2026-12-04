@@ -13,6 +13,7 @@ func TestFollowedTranscript(t *testing.T) {
 	const a, b = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
 	claude := wire.Conversation{AgentSessionID: a, TranscriptPath: "/h/.claude/projects/p/" + a + ".jsonl"}
 	codex := wire.Conversation{AgentSessionID: a, TranscriptPath: "/h/.codex/sessions/2026/11/10/rollout-2026-11-10T10-00-00-" + a + ".jsonl"}
+	agy := wire.Conversation{AgentSessionID: a, TranscriptPath: "/h/.gemini/antigravity-cli/brain/" + a + "/.system_generated/logs/transcript.jsonl"}
 	for _, tc := range []struct {
 		name           string
 		rec            wire.Conversation
@@ -26,6 +27,8 @@ func TestFollowedTranscript(t *testing.T) {
 		{"the session known, its transcript not yet", wire.Conversation{AgentSessionID: a}, a, "", false},
 		{"the id attached before the transcript of the new session", wire.Conversation{AgentSessionID: b, TranscriptPath: claude.TranscriptPath}, b, "", false},
 		{"another file for the same session", codex, a, "/elsewhere/" + a + ".jsonl", false},
+		{"the same Antigravity session, by its folder", agy, a, "", true},
+		{"a new Antigravity session", agy, b, "", false},
 	} {
 		if got := followed(tc.rec, tc.session, tc.named); got != tc.want {
 			t.Errorf("%s: followed %v, want %v", tc.name, got, tc.want)

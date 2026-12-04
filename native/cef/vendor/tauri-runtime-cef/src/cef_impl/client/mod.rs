@@ -14,7 +14,7 @@ use crate::{
 };
 
 mod command;
-mod context_menu;
+pub(crate) mod context_menu;
 mod display;
 mod download;
 mod drag;
