@@ -40,6 +40,20 @@ func (h *Hub) agentRoutines(w http.ResponseWriter, r *http.Request) error {
 	if err := json.NewDecoder(io.LimitReader(r.Body, 256<<10)).Decode(&call); err != nil {
 		return httpx.Invalid("body", "Некорректный запрос")
 	}
+	if call.Op == "watch_add" {
+		var in struct {
+			Text string `json:"text"`
+		}
+		if err := json.Unmarshal(call.Body, &in); err != nil {
+			return httpx.Invalid("text", "Опишите ожидание фразой")
+		}
+		run, err := h.Dot.RequestWatch(r.Context(), u.ID, in.Text)
+		if err != nil {
+			return err
+		}
+		httpx.WriteJSON(w, http.StatusAccepted, map[string]string{"runId": run.ID, "status": run.Status})
+		return nil
+	}
 	out, err := h.Automations.MachineCall(r.Context(), u.ID, u.Email, m.ID, call)
 	if err != nil {
 		return err

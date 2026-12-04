@@ -204,6 +204,8 @@ type Result struct {
 	Data string `json:"data,omitempty"`
 	// From names where Data came from, for the mark: "rss: Example blog".
 	From string `json:"from,omitempty"`
+	// Structured is an optional machine-readable answer to a read.
+	Structured map[string]any `json:"structuredContent,omitempty"`
 }
 
 // Connector is the contract. Check is required; the others it implements by what it can do: Reader for Spec.Tools,

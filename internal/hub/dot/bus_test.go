@@ -3,6 +3,7 @@ package dot
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -364,5 +365,69 @@ func TestTelegramDraftActionSendsOnClick(t *testing.T) {
 	}
 	if !updated.Actions[0].Done {
 		t.Fatalf("expected send_tg action marked done")
+	}
+}
+
+func TestTaskWorkActionStartsFullVisibleChatOnClick(t *testing.T) {
+	s, links, _, _ := setupDot(t)
+	ctx := context.Background()
+
+	promptCtx, _ := json.Marshal(BusDeltaContext{
+		Type:   "feed.item",
+		Source: "mcp-recipe",
+		Ext:    "issue.assigned:ACME-245",
+		URL:    "https://tracker.example.com/issue/ACME-245",
+	})
+	run, err := s.QueueRun(ctx, "u1", TriggerDelta, SourceExternal, "bus:yt:ACME-245", "", string(promptCtx))
+	if err != nil {
+		t.Fatalf("QueueRun: %v", err)
+	}
+	rawTok, tokHash := newToken()
+	_, _ = s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET status = ?, result_token_hash = ?, machine_id = 'm1' WHERE id = ?`,
+		RunRunning, tokHash, run.ID)
+
+	if err := s.takeMachineReport(ctx, "m1", machineReport{
+		RunID:       run.ID,
+		ResultToken: rawTok,
+		Summary:     "ACME-245 ждёт запуска: ежедневная разведка Дота.",
+	}); err != nil {
+		t.Fatalf("takeMachineReport: %v", err)
+	}
+
+	msgs, err := s.ListMessages(ctx, "u1", 5)
+	if err != nil || len(msgs) != 1 {
+		t.Fatalf("expected 1 message, got %v %v", msgs, err)
+	}
+	if len(msgs[0].Actions) < 2 || msgs[0].Actions[0].Kind != "start_task" || !msgs[0].Actions[0].Primary {
+		t.Fatalf("expected primary start_task action, got %+v", msgs[0].Actions)
+	}
+
+	// Offline machine fails cleanly without marking done.
+	if _, err := s.CompleteMessageAction(ctx, "u1", msgs[0].ID, "start_task", ""); err == nil {
+		t.Fatalf("expected error when no machine is online")
+	}
+
+	// Online machine starts a full, visible coding chat.
+	links.online["m1"] = true
+	updated, err := s.CompleteMessageAction(ctx, "u1", msgs[0].ID, "start_task", "")
+	if err != nil {
+		t.Fatalf("CompleteMessageAction start_task: %v", err)
+	}
+	if !updated.Actions[0].Done || updated.Actions[0].DoneText != "В работе · ACME-245" {
+		t.Fatalf("unexpected action state: %+v", updated.Actions[0])
+	}
+	if len(links.ops) != 1 || links.ops[0] != opConversationsStart {
+		t.Fatalf("expected full conversations.start op, got %v", links.ops)
+	}
+	call := links.calls[0]
+	if call["safetyMode"] != SafetyFull {
+		t.Fatalf("expected safetyMode=full, got %v", call["safetyMode"])
+	}
+	from, _ := call["from"].(map[string]any)
+	if from == nil || from["hidden"] != false {
+		t.Fatalf("expected visible chat (from.hidden=false), got %+v", call["from"])
+	}
+	if prompt, _ := call["prompt"].(string); !strings.Contains(prompt, "ACME-245") || !strings.Contains(prompt, "harnessly issue ACME-245") {
+		t.Fatalf("unexpected task prompt: %q", prompt)
 	}
 }

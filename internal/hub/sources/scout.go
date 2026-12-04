@@ -163,7 +163,7 @@ func (s *Service) FinishScout(ctx context.Context, owner, id string, version int
 			if err == nil {
 				var src string
 				src, err = s.saveScoutSource(ctx, c, key, r, unmarked)
-				if src != "" {
+				if src != "" && !slices.ContainsFunc(made, func(existing ScoutSource) bool { return existing.ID == src }) {
 					made = append(made, ScoutSource{ID: src, Label: option.Label})
 				}
 			}
@@ -240,6 +240,7 @@ func (s *Service) saveScoutSource(ctx context.Context, c Connection, key string,
 		return "", err
 	}
 	id, now, hash := "src_"+store.RandomBase32(12), msNow(s), SpecHash(spec)
+	triggerKey := key + ":" + r.Trigger
 	err = s.db.TxRetry(ctx, func(st store.Store) error {
 		q := st.Q()
 		var owner string
@@ -256,7 +257,22 @@ func (s *Service) saveScoutSource(ctx context.Context, c Connection, key string,
 		var existing string
 		var enabled int
 		err := q.QueryRow(ctx, `SELECT d.source_id, src.enabled FROM dot_scout_sources d JOIN sources src ON src.id = d.source_id
-            WHERE d.connection_id = ? AND d.tool_key = ?`, c.ID, key).Scan(&existing, &enabled)
+            WHERE d.connection_id = ? AND d.tool_key = ?`, c.ID, triggerKey).Scan(&existing, &enabled)
+		if errors.Is(err, sql.ErrNoRows) {
+			// Earlier scouts keyed only by tool. Reuse an existing source for the same trigger, including disabled ones.
+			var oldSpec string
+			err = q.QueryRow(ctx, `SELECT d.source_id, src.enabled, v.spec
+                FROM dot_scout_sources d JOIN sources src ON src.id = d.source_id
+                JOIN source_versions v ON v.source_id = src.id AND v.hash = src.approved_version
+                WHERE d.connection_id = ? AND d.tool_key = ?`, c.ID, key).Scan(&existing, &enabled, &oldSpec)
+			if err == nil {
+				var old connectors.SourceSpec
+				var oldRecipe mcprecipe.Recipe
+				if json.Unmarshal([]byte(oldSpec), &old) != nil || json.Unmarshal(old.Recipe, &oldRecipe) != nil || oldRecipe.Trigger != r.Trigger {
+					err = sql.ErrNoRows
+				}
+			}
+		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			id = ""
 			if enabled == 1 {
@@ -292,7 +308,7 @@ func (s *Service) saveScoutSource(ctx context.Context, c Connection, key string,
 			VALUES (?, ?, ?, ?, 'dot-scout', ?, ?)`, id, hash, string(spec), string(tools), now, now); err != nil {
 			return err
 		}
-		_, err = q.Exec(ctx, "INSERT INTO dot_scout_sources (source_id, connection_id, tool_key) VALUES (?, ?, ?)", id, c.ID, key)
+		_, err = q.Exec(ctx, "INSERT INTO dot_scout_sources (source_id, connection_id, tool_key) VALUES (?, ?, ?)", id, c.ID, triggerKey)
 		return err
 	})
 	if err != nil {

@@ -98,6 +98,11 @@ func (s *Service) HandleBusEvent(ctx context.Context, e eventbus.Event) error {
 	if e.Type == eventbus.TypeConnectionReady && e.Owner == "" && e.Source == eventbus.SignalSource {
 		return s.scoutSignal(ctx, e)
 	}
+	if s.d.Bus != nil {
+		if err := s.ingestExpectations(ctx, e); err != nil {
+			return err
+		}
+	}
 	allow, sourceKind, dedupeKey, _ := ShouldIngestBusEvent(e)
 	if !allow {
 		return nil

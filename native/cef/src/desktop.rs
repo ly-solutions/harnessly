@@ -610,6 +610,8 @@ pub fn open_workspace(app: &AppHandle, id: Uuid, show: bool) -> Result<ShellWind
         crate::startup_mark("workspace_ready_to_show");
         shell.window().set_focus()?;
         shell.ui.set_focus()?;
+        #[cfg(target_os = "macos")]
+        crate::startup_window::activate_workspace(&shell.window())?;
         xpc::activate(id);
     }
     Ok(shell)

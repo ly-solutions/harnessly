@@ -99,7 +99,10 @@ type Routine struct {
 	// connected (the chat stays on the machine the person works on), else on the first connected machine of the owner.
 	Machine string `json:"machine,omitempty"`
 	// Gate is the precondition that decides, before each run by schedule or event, whether to wake the agent (gate.go).
-	Gate *RunGate `json:"gate,omitempty"`
+	Gate            *RunGate `json:"gate,omitempty"`
+	GateJS          string   `json:"gateJs,omitempty"`
+	GateConnections []string `json:"gateConnections,omitempty"`
+	Long            bool     `json:"long,omitempty"`
 	// Owner and runAs are reserved for team routines: who it belongs to, whose accounts its runs use. Today both are
 	// the rule's owner.
 	Team string `json:"team,omitempty"`
@@ -224,6 +227,12 @@ func checkRoutine(rt *Routine) error {
 		}
 	default:
 		return invalid("context: new или continue")
+	}
+	if len(rt.GateJS) > 16<<10 || len(rt.GateConnections) > 8 {
+		return invalid("JS-предпроверка: до 16 КиБ и до 8 подключений")
+	}
+	if rt.GateJS != "" {
+		rt.Gate = nil
 	}
 	return checkGate(rt.Gate)
 }
@@ -545,6 +554,10 @@ func (s *Service) recordRoutine(ctx context.Context, rule Rule, rep Report) (Run
 	if status != StatusRunning {
 		return Run{}, errors.New("run is " + status + ", not running")
 	}
+	return s.saveRoutineReport(ctx, rule, rep, fingerprint, "")
+}
+
+func (s *Service) saveRoutineReport(ctx context.Context, rule Rule, rep Report, fingerprint, workerID string) (Run, error) {
 	said := rep.Outcome
 	switch said {
 	case OutcomeOK, OutcomeQuiet, OutcomeFailed:
@@ -568,31 +581,44 @@ func (s *Service) recordRoutine(ctx context.Context, rule Rule, rep Report) (Run
 	}
 	raw, _ := json.Marshal(res)
 	now := s.now()
-	r, err := s.db.Exec(ctx, `UPDATE automation_runs SET status = 'done', outcome = ?, result = ?, summary = ?, bug_issue_id = ?, mr_url = ?, error = ?, finished_at = ?
-		WHERE id = ? AND status = 'running'`, outcome, string(raw), res.Summary, nullable(rep.BugIssueID), nullable(rep.MRURL), nullable(res.Error), store.Ms(now), rep.RunID)
+	err := s.db.Tx(ctx, func(tx store.Store) error {
+		q := tx.Q()
+		r, err := q.Exec(ctx, `UPDATE automation_runs SET status = 'done', outcome = ?, result = ?, summary = ?, bug_issue_id = ?, mr_url = ?, error = ?, finished_at = ?
+			WHERE id = ? AND status = 'running' AND dot_worker_id = ?`, outcome, string(raw), res.Summary,
+			nullable(rep.BugIssueID), nullable(rep.MRURL), nullable(res.Error), store.Ms(now), rep.RunID, workerID)
+		if err != nil {
+			return err
+		}
+		if n, _ := r.RowsAffected(); n == 0 {
+			return errors.New("run is no longer running")
+		}
+		if rep.State != nil {
+			st := clip(*rep.State, maxState)
+			if _, err := q.Exec(ctx, `UPDATE automation_rules SET state = ? WHERE id = ?`, nullable(st), rule.ID); err != nil {
+				return err
+			}
+			rule.State = st
+			if workerID != "" {
+				_, err = q.Exec(ctx, `UPDATE dot_watch_items SET routine_state = ? WHERE id =
+					(SELECT item_id FROM dot_routines WHERE rule_id = ?)`, st, rule.ID)
+				return err
+			}
+		}
+		return nil
+	})
 	if err != nil {
 		return Run{}, err
-	}
-	if n, _ := r.RowsAffected(); n == 0 {
-		return Run{}, errors.New("run is no longer running")
-	}
-	if rep.State != nil {
-		st := clip(*rep.State, maxState)
-		if _, err := s.db.Exec(ctx, `UPDATE automation_rules SET state = ? WHERE id = ?`, nullable(st), rule.ID); err != nil {
-			s.log.Warn("routine memory not kept", "rule", rule.ID, "error", err)
-		}
-		rule.State = st
 	}
 	run, err := s.runByID(ctx, rep.RunID)
 	if err != nil {
 		return Run{}, err
 	}
-	s.afterRoutine(ctx, rule, run)
+	s.afterRoutine(ctx, rule, run, workerID != "")
 	return run, nil
 }
 
 // afterRoutine counts the streak, pauses after three failures, turns a one-time routine off and tells the person.
-func (s *Service) afterRoutine(ctx context.Context, rule Rule, run Run) {
+func (s *Service) afterRoutine(ctx context.Context, rule Rule, run Run, byDot bool) {
 	streak := s.failStreak(ctx, rule, run)
 	paused := ""
 	if streak >= failStreakPause && rule.Enabled {
@@ -607,6 +633,13 @@ func (s *Service) afterRoutine(ctx context.Context, rule Rule, run Run) {
 	}
 	if _, err := s.db.Exec(ctx, q+` WHERE id = ?`, append(args, rule.ID)...); err != nil {
 		s.log.Warn("routine streak not kept", "rule", rule.ID, "error", err)
+	}
+	if byDot {
+		if off {
+			_, _ = s.db.Exec(ctx, `UPDATE dot_watch_items SET status = 'done' WHERE id =
+				(SELECT item_id FROM dot_routines WHERE rule_id = ?)`, rule.ID)
+		}
+		return
 	}
 	if rule.Routine == nil {
 		return
@@ -703,6 +736,12 @@ func (s *Service) sweepRoutines(ctx context.Context) {
 		s.log.Warn("routine runs not swept", "error", err)
 		return
 	}
+	if _, err := s.db.Exec(ctx, `UPDATE automation_runs SET status = 'failed', error = 'Воркер Дота не завершил задачу', finished_at = ?
+		WHERE status = 'running' AND dot_worker_id <> '' AND EXISTS (
+			SELECT 1 FROM dot_worker_runs d WHERE d.id = automation_runs.dot_worker_id AND d.status IN ('failed', 'skipped'))`,
+		store.Ms(now)); err != nil {
+		s.log.Warn("dot routine runs not swept", "error", err)
+	}
 	rows, err := s.db.Query(ctx, `SELECT `+prefixCols("r.", runCols)+` FROM automation_runs r JOIN automation_rules ar ON ar.id = r.rule_id
 		WHERE ar.routine IS NOT NULL AND r.status = 'failed' AND r.outcome IS NULL ORDER BY r.created_at LIMIT 100`)
 	if err != nil {
@@ -729,7 +768,7 @@ func (s *Service) sweepRoutines(ctx context.Context) {
 			continue
 		}
 		run.Outcome, run.Result = OutcomeFailed, res
-		s.afterRoutine(ctx, rule, run)
+		s.afterRoutine(ctx, rule, run, s.dotRoutine(ctx, rule))
 	}
 	rules, err := s.rules(ctx, "", true)
 	if err != nil {
