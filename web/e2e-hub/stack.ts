@@ -289,7 +289,7 @@ export async function startStack(
       writeFileSync(join(home, f), 'export PATH="$HOME/bin:$PATH"\n');
     writeFileSync(join(work, 'README.md'), '# demo project\n');
     const menv: Record<string, string> = {
-      PATH: `${join(home, 'bin')}:/usr/local/bin:/usr/bin:/bin`,
+      PATH: `${join(home, 'bin')}:${process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin'}`,
       HOME: home,
       USER: 'agent',
       LANG: 'C.UTF-8',
