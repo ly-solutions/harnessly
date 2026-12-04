@@ -209,6 +209,13 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
       expect(await exit).toBe(0);
       expect(existsSync(proof), desktopErrors).toBe(true);
       const cef = JSON.parse(readFileSync(proof, 'utf8'));
+      const trace = `${proof}.pane-trace.json`;
+      if (existsSync(trace))
+        await testInfo.attach('CEF pane performance trace', {
+          path: trace,
+          contentType: 'application/json',
+        });
+      console.log(JSON.stringify({ cef }, null, 2));
       cef.idle = idle;
       cef.firstWindowMs = await firstWindow;
       const startupError: string[] = [];

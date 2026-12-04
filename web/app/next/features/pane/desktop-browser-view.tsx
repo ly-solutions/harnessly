@@ -81,8 +81,9 @@ function DesktopBrowser({
     let last = '';
     const update = () => {
       frame = 0;
-      const bounds = contentBounds(element);
-      const visible = canShow(element, bounds);
+      const moving = element.closest('.hx-pane[data-panim], .hx-pane[data-resizing]') !== null;
+      const bounds = moving ? HIDDEN : contentBounds(element);
+      const visible = !moving && canShow(element, bounds);
       const params = { tab: conv, bounds, visible };
       const key = visible ? JSON.stringify(params) : 'hidden';
       if (key === last) return;
@@ -99,7 +100,7 @@ function DesktopBrowser({
       subtree: true,
       childList: true,
       attributes: true,
-      attributeFilter: ['aria-modal', 'open', 'hidden', 'class', 'style'],
+      attributeFilter: ['aria-modal', 'open', 'hidden', 'class', 'style', 'data-panim', 'data-resizing'],
     });
     window.addEventListener('resize', schedule);
     window.addEventListener('scroll', schedule, true);

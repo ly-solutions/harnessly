@@ -120,6 +120,10 @@ export async function measureChrome(root: string, address: string, authenticated
       await context.addCookies(await authenticated.cookies(address));
       const page = context.pages()[0] ?? (await context.newPage());
       await page.goto(address);
+      const windowProbe = process.env.HARNESSLY_TEST_MAC_WINDOW_PROBE!;
+      await execute(windowProbe, [String(process.pid), 'activate']);
+      await page.bringToFront();
+      await page.waitForFunction('!document.hidden && document.hasFocus()');
       await expect(
         page.getByText('Fake agent reply: Desktop journey chat', { exact: false }).first(),
       ).toBeVisible();
@@ -154,6 +158,7 @@ export async function measureChrome(root: string, address: string, authenticated
       const drop = await page.waitForFunction('window.harnesslyFileDrop()');
       const fileDrop = await drop.jsonValue();
       expect(fileDrop).toMatchObject({ bytes: 50 * 1024 * 1024 });
+      await page.waitForFunction("!document.querySelector('.hx-attach[data-status=uploading]')");
       const webGpu = await page.evaluate('window.harnesslyPerformanceFixture.gpu()');
       const idle = await idleCpu(process.pid);
       const cdp = await browser.newBrowserCDPSession();
