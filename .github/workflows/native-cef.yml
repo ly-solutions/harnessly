@@ -51,7 +51,7 @@ jobs:
       - name: Confirm Apple Silicon and select Rust
         run: |
           test "$(uname -m)" = arm64
-          rustup toolchain install 1.95.0 --profile minimal
+          rustup toolchain install 1.95.0 1.96.0 --profile minimal
           echo "CARGO_INSTALL_ROOT=$RUNNER_TEMP/tauri-v3" >> "$GITHUB_ENV"
       - uses: actions/cache/restore@v5
         id: tauri-cli
@@ -134,6 +134,8 @@ jobs:
           echo "HARNESSLY_RUNTIME_BUNDLE=$bin" >> "$GITHUB_ENV"
           echo "E2E_BIN_DIR=$bin" >> "$GITHUB_ENV"
       - name: Sign and install the journey app
+        env:
+          RUSTUP_TOOLCHAIN: "1.96.0"
         run: |
           scripts/package-macos.sh "$CEF_BUNDLE"
           ditto "$CEF_BUNDLE" "$RUNNER_TEMP/Harnessly.app"
@@ -160,6 +162,8 @@ jobs:
             --config '{"bundle":{"macOS":{"signingIdentity":"-"}}}' -- --locked
       - name: Sign, mount and verify the arm64 disk image
         if: github.event_name != 'pull_request'
+        env:
+          RUSTUP_TOOLCHAIN: "1.96.0"
         run: |
           scripts/package-macos.sh "$CEF_BUNDLE" "$RUNNER_TEMP/Harnessly-macOS-arm64.dmg"
       - uses: actions/upload-artifact@v7

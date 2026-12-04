@@ -35,3 +35,11 @@ hdiutil attach -quiet -readonly -nobrowse -mountpoint "$mount" "$dmg"
 mounted=1
 ditto "$mount/Harnessly.app" "$staging/Harnessly.app"
 codesign --verify --deep --strict --verbose=2 "$staging/Harnessly.app"
+python3 - "$staging/Harnessly.app/Contents/Info.plist" <<'PYTHON'
+import plistlib
+import sys
+
+with open(sys.argv[1], "rb") as f:
+    url_types = plistlib.load(f).get("CFBundleURLTypes", [])
+assert any("harnessly" in url_type.get("CFBundleURLSchemes", []) for url_type in url_types)
+PYTHON
