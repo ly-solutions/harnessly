@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tauri::{Manager, Webview};
@@ -111,6 +113,10 @@ struct Notification {
 fn call(view: Webview, method: &str, params: Value) -> Result<Value> {
     let (id, shell, workspace_url) = current(&view)?;
     let pane = &shell.pane;
+    let _command = method
+        .starts_with("browser.pane.")
+        .then(|| pane.begin_command())
+        .transpose()?;
     match method {
         "external.open" => {
             let url = params["url"].as_str().ok_or("Expected a URL")?.parse()?;
@@ -218,7 +224,7 @@ fn call(view: Webview, method: &str, params: Value) -> Result<Value> {
         }
         "browser.pane.close" => {
             let Tab { tab } = serde_json::from_value(params)?;
-            pane.close(&tab)?;
+            pane.close(&tab, Instant::now() + Duration::from_secs(8))?;
         }
         _ => return Err("Unknown desktop capability".into()),
     }

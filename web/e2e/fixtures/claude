@@ -17,7 +17,13 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-[ -n "$sid" ] || sid=$(cat /proc/sys/kernel/random/uuid)
+if [ -z "$sid" ]; then
+  if command -v uuidgen >/dev/null 2>&1; then
+    sid=$(uuidgen | tr 'A-Z' 'a-z')
+  else
+    sid=$(cat /proc/sys/kernel/random/uuid)
+  fi
+fi
 cwd=$(pwd)
 project="$HOME/.claude/projects/$(printf '%s' "$cwd" | sed 's/[^A-Za-z0-9]/-/g')"
 mkdir -p "$project" "$HOME/.claude/sessions"

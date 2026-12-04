@@ -12,12 +12,13 @@ The operator can restrict access to a comma-separated set of bundle IDs in `HARN
 
 ## Optional UI grounding
 
-`computer_ground` searches Accessibility labels first. If one exact match is actionable, the tool returns its index. A configured model can locate a visible control on a window with sparse Accessibility data. The local model evaluates a full frame and a Retina crop around its first candidate. The tool returns a proposed point in window coordinates that the caller can verify before clicking.
+`computer_ground` searches Accessibility labels first. If one exact match is actionable, the tool returns its index. A configured model can locate a visible control on a window with sparse Accessibility data. The local model evaluates a full frame and a Retina crop around its first candidate, each resized to at most 230,400 pixels. The tool returns a proposed point in window coordinates that the caller can verify before clicking.
 
 The local provider uses [Holo2-4B in 4-bit MLX](https://huggingface.co/mlx-community/Holo2-4B-4bit) ([original model, Apache 2.0](https://huggingface.co/Hcompany/Holo2-4B)). Start a loopback [MLX-VLM server](https://github.com/Neywa-Labs/mlx-vlm#server-fastapi) on Apple Silicon. The server loads the checkpoint on the first request when started without `--model`. Supply `HARNESSLY_GROUNDING_LOCAL_URL=http://127.0.0.1:8765/v1` in the Agent process environment.
 
 ```sh
-mlx_vlm.server --host 127.0.0.1 --port 8765 --max-pixels 2000000
+uvx --from 'mlx-vlm==0.8.0' --with 'mlx==0.32.4' --with 'mlx-audio==0.6.2' \
+  mlx_vlm.server --host 127.0.0.1 --port 8765 --max-pixels 2000000
 ```
 
 An operator can explicitly enable a remote fallback with `HARNESSLY_GROUNDING_REMOTE_URL` pointing to an HTTPS vLLM-compatible endpoint serving [Holo-3.1-35B-A3B](https://huggingface.co/Hcompany/Holo-3.1-35B-A3B). Remote grounding sends the current app window image to that server only when the local provider cannot find a reliable candidate. Set provider authentication, if required, through `HARNESSLY_GROUNDING_LOCAL_KEY` or `HARNESSLY_GROUNDING_REMOTE_KEY` in the Agent process environment. With no available provider, use `computer_zoom` to inspect the target directly.

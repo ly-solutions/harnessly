@@ -346,6 +346,7 @@ fn invoke(call: BrowserCall) -> Reply {
         Err(error) => {
             let code = match error.split(':').next() {
                 Some("needs_permission") => RefusalCode::NeedsPermission,
+                Some("ui_unavailable") => RefusalCode::UiUnavailable,
                 Some("stale_document") => RefusalCode::StaleDocument,
                 Some("target_closed") => RefusalCode::TargetClosed,
                 Some("outcome_unknown") => RefusalCode::OutcomeUnknown,

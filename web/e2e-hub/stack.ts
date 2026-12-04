@@ -374,6 +374,30 @@ export async function startStack(
   };
 
   const stop = async () => {
+    const logsDir = process.env.E2E_LOGS_DIR;
+    if (logsDir) {
+      mkdirSync(logsDir, { recursive: true });
+      for (const { dir, socket } of machineTmux) {
+        try {
+          const opts = { env: { ...process.env, TMUX_TMPDIR: dir }, encoding: 'utf8' } as const;
+          const panes = execFileSync('tmux', ['-L', socket, 'list-panes', '-a', '-F', '#{pane_id}'], opts)
+            .trim()
+            .split('\n')
+            .filter(Boolean);
+          const captures = panes.map((pane) =>
+            execFileSync('tmux', ['-L', socket, 'capture-pane', '-p', '-S', '-100', '-t', pane], opts),
+          );
+          writeFileSync(join(logsDir, `${name}-${socket}.log`), captures.join('\n'));
+        } catch {
+          // A stopped fixture may already have no panes.
+        }
+      }
+      try {
+        copyFileSync(join(root, 'machine', 'claude-calls.log'), join(logsDir, `${name}-claude-calls.log`));
+      } catch {
+        // A run before the first CLI invocation has no call log.
+      }
+    }
     for (const p of procs)
       if (p.pid)
         try {

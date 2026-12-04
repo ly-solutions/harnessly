@@ -329,6 +329,14 @@ fn run_tool_contract(
         return Err("The native tool adapter did not click and type using the snapshot ID".into());
     }
     pane.tool("chrome_close_tab", chat, args(json!({})), deadline())?;
+    let history = cdp.command(None, "Page.getNavigationHistory", json!({}))?;
+    if history["currentIndex"] != 0
+        || history["entries"]
+            .as_array()
+            .is_none_or(|entries| entries.len() != 1 || entries[0]["url"] != "about:blank")
+    {
+        return Err("A closed conversation left entries in the browser history".into());
+    }
     pane.tool(
         "chrome_open",
         "next-chat",
