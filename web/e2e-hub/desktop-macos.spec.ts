@@ -1,6 +1,16 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, realpathSync, truncateSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  truncateSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -486,7 +496,20 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
       seed(dataDir) {
         const home = dirname(dataDir);
         const cli = join(home, 'bin', 'claude');
-        if (cliBash) writeFileSync(cli, readFileSync(cli, 'utf8').replaceAll('/bin/bash', cliBash));
+        if (cliBash) {
+          // On macOS tmux reads the foreground executable's name from the kernel.
+          // Run the fixture with a Bash executable actually named claude.
+          const namedShell = join(home, 'bin', '.desktop-fixture', 'claude');
+          mkdirSync(dirname(namedShell));
+          copyFileSync(cliBash, namedShell);
+          chmodSync(namedShell, 0o755);
+          renameSync(cli, join(home, 'bin', 'claude-fixture'));
+          writeFileSync(
+            cli,
+            '#!/bin/sh\nfixture_dir=${0%/*}\nexport FAKE_AGENT_NAMED=1\nexec "$fixture_dir/.desktop-fixture/claude" "$fixture_dir/claude-fixture" "$@"\n',
+            { mode: 0o755 },
+          );
+        }
         if (microphone) {
           const codex = join(stack!.root, 'voice-fixture-auth');
           mkdirSync(codex, { recursive: true, mode: 0o700 });
