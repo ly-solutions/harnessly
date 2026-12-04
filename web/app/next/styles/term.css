@@ -9,8 +9,11 @@
 .hx-term[data-open='true'] {
   height: var(--term-h);
 }
+.hx-chat-terminal {
+  display: contents;
+}
 /* The open pane lies over the right of the window: the panel steps aside for it as the feed and the composer do. */
-.hx-main__body:has(.hx-stage[data-pane='true']) .hx-term {
+.hx-chat-terminal[data-chat-pane='true'] > .hx-term {
   padding-right: calc(var(--pane-w) + 12px);
 }
 .hx-term[data-drag='true'] {
@@ -145,7 +148,7 @@
   .hx-header__term {
     display: none;
   }
-  .hx-main__body:has(.hx-stage[data-pane='true']) .hx-term {
+  .hx-chat-terminal[data-chat-pane='true'] > .hx-term {
     padding-right: 0;
   }
 }

@@ -114,6 +114,7 @@ jobs:
         env:
           CGO_ENABLED: "0"
           GOFLAGS: -mod=readonly
+          HARNESSLY_PERF_SOURCEMAPS: ${{ startsWith(github.ref, 'refs/heads/ci/hrn-1933-measure') && '1' || '0' }}
         run: |
           brew install tmux bash
           echo "HARNESSLY_TEST_BASH=$(brew --prefix bash)/bin/bash" >> "$GITHUB_ENV"
@@ -179,7 +180,7 @@ jobs:
       - name: Trust the loopback test hub
         run: tests/macos-test-ca.sh install "$RUNNER_TEMP/desktop-tls"
       - name: Prepare the Apple Silicon performance probes
-        if: github.ref == 'refs/heads/ci/hrn-1933-appkit'
+        if: startsWith(github.ref, 'refs/heads/ci/hrn-1933-measure')
         run: |
           xcrun swiftc -O ../../tools/desktop-bench/window-probe.swift -o "$RUNNER_TEMP/first-window"
           echo "HARNESSLY_TEST_MAC_WINDOW_PROBE=$RUNNER_TEMP/first-window" >> "$GITHUB_ENV"
@@ -246,6 +247,12 @@ jobs:
           path: ${{ runner.temp }}/Harnessly-CEF-smoke.zip
           if-no-files-found: ignore
           compression-level: 0
+      - uses: actions/upload-artifact@v7
+        if: always() && startsWith(github.ref, 'refs/heads/ci/hrn-1933-measure')
+        with:
+          name: harnessly-desktop-perf-sourcemaps
+          path: web/dist/assets/*.map
+          if-no-files-found: error
       - name: Remove the journey's test issuer
         if: always()
         continue-on-error: true

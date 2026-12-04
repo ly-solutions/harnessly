@@ -389,6 +389,7 @@ html:has(.hx-app) body {
    header's buttons of the right moving into its strip. The body is the container its width is measured against. */
 .hx-main__body {
   --pane-w: clamp(360px, 46cqw, 760px);
+  --pane-gap: 12px;
   position: relative;
   container-type: inline-size;
 }
@@ -405,16 +406,48 @@ html:has(.hx-app) body {
 }
 /* The header leaves the pane's column to the pane: its title narrows, its buttons stand at the pane's edge. */
 @media (min-width: 901px) {
-  .hx-main__body:has(.hx-stage[data-pane='true']) .hx-header {
+  .hx-header[data-chat-pane='open'] {
     padding-right: calc(var(--pane-w) + 12px + var(--hx-space-4));
   }
   /* A pane over the whole window covers the header too. */
-  .hx-main__body:has(.hx-pane[data-max='true']) .hx-header {
+  .hx-header[data-chat-pane='wide'] {
     visibility: hidden;
   }
 }
 /* On desktop the pane slides on the compositor with the chat (use-pane-motion.ts); the phone's sheet has its own
    keyframes below. */
+/* The tools mount once the opening edge settles. The native browser is
+   uncovered at its final position so its NSView does not follow the slide. */
+/* Observe both widths while closed, before the next layout can be animated. */
+.hx-pane-measure {
+  position: absolute;
+  inline-size: calc(var(--pane-w) + var(--pane-gap));
+  block-size: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.hx-pane-measure > span {
+  position: absolute;
+  inline-size: calc(100cqw - var(--pane-gap));
+  block-size: 0;
+}
+.hx-pane[data-panim='pending'] {
+  transform: translateX(calc(100% + var(--pane-gap)));
+}
+.hx-pane[data-panim] {
+  will-change: transform;
+}
+.hx-pane__surface {
+  flex: 1;
+  background: var(--hx-bg-pane);
+  border-radius: 16px;
+}
+.hx-pane__surface > .hx-pane__x {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+}
+
 .hx-pane[data-state='closing'] {
   pointer-events: none;
 }

@@ -50,18 +50,45 @@ pub fn start_relaunch(app: &AppHandle, proof: PathBuf) -> Result<()> {
                     r"(() => {
                         const field = document.querySelector('.hx-composer__input');
                         const nav = performance.getEntriesByType('navigation')[0];
+                        const resources = performance.getEntriesByType('resource').map(r => {
+                            const url = new URL(r.name);
+                            const path = url.origin === location.origin ? url.pathname
+                                .replace(/[0-9a-f]{8}(-[0-9a-f-]{27})?/ig, ':id')
+                                .replace(/tab-[a-z0-9]+/g, 'tab-:id') : '<external>';
+                            return [r.initiatorType, path, r.startTime, r.responseStart, r.responseEnd, r.transferSize];
+                        });
+
                         return {
                             ready: Boolean(field && !field.disabled && field.getClientRects().length),
                             path: location.pathname, visibility: document.visibilityState,
                             documentReadyMs: performance.now(), responseStartMs: nav?.responseStart,
                             firstPaint: performance.getEntriesByType('paint').map(p => [p.name, p.startTime]),
-                            transferBytes: performance.getEntriesByType('resource').reduce((n, r) => n + r.transferSize, 0)
+                            transferBytes: resources.reduce((n, r) => n + r[5], 0),
+                            document: [nav?.responseStart, nav?.responseEnd, nav?.domInteractive, nav?.domComplete],
+                            slowest: resources.toSorted((a, b) => (b[4] - b[2]) - (a[4] - a[2])).slice(0, 20),
+                            api: resources.filter(r => ['fetch', 'xmlhttprequest'].includes(r[0])).slice(0, 30)
                         };
                     })()",
                 )?;
                 Ok((last["ready"] == true).then(|| last.clone()))
             }).map_err(|error| format!("{error}, last document: {last}"))?;
             crate::startup_mark("hub_interactive");
+            let frames = evaluate(
+                &chat,
+                r"new Promise(resolve => {
+                    const observer = new PerformanceObserver(list => {
+                        observer.disconnect();
+                        resolve(list.getEntries().map(f => ({
+                            start: f.startTime, duration: f.duration, blocking: f.blockingDuration,
+                            scripts: f.scripts.map(s => [s.invokerType, s.duration])
+                        })));
+                    });
+                    observer.observe({type: 'long-animation-frame', buffered: true});
+                    setTimeout(() => { observer.disconnect(); resolve([]); }, 100);
+                })",
+            )?;
+            let mut document = document;
+            document["longFrames"] = frames;
             fs::write(proof, serde_json::to_vec(&document)?)?;
             Ok(())
         };
