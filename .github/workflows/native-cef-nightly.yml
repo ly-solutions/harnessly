@@ -23,8 +23,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  installed-journey:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/native-cef.yml
+    with:
+      installed_clipboard: true
+      clipboard_only: true
+
   macos:
-    runs-on: macos-15
+    needs: installed-journey
+    if: ${{ !cancelled() && (github.ref != 'refs/heads/main' || needs.installed-journey.result == 'success') }}
+    runs-on: macos-26
     timeout-minutes: 65
     permissions:
       contents: write

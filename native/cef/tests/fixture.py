@@ -7,6 +7,12 @@ from pathlib import Path
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         cross = f"http://localhost:{self.server.server_port}"
+        if self.path in ("/voice-smoke.js", "/voice-worklet.js"):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/javascript")
+            self.end_headers()
+            self.wfile.write(Path(__file__).with_name(self.path[1:]).read_bytes())
+            return
         if self.path == "/api/me/devices":
             if self.headers.get("Cookie") != "hl_session=notch_fixture_owner":
                 self.send_error(403)
@@ -60,6 +66,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             case "/":
                 return f"""<!doctype html>
 <title>Harnessly test hub</title>
+<script src="/voice-smoke.js"></script>
 <script>
 const frames = window.fixtureState = {{}};
 window.fixtureHandshake = typeof window.harnessly;

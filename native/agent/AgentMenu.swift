@@ -125,7 +125,7 @@ final class AgentMenu: NSObject, NSMenuDelegate {
         {
             notchShortcut = previous
         }
-        _ = registerNotchKey(notchShortcut)
+        if notch.isEnabled { _ = registerNotchKey(notchShortcut) }
     }
 
     private func handleHotKey(_ key: UInt32, pressed: Bool) {
@@ -133,6 +133,7 @@ final class AgentMenu: NSObject, NSMenuDelegate {
             if pressed { stop() }
             return
         }
+        guard notchKey != nil else { return }
         let toggle = pressed && !notchKeyPressed
         notchKeyPressed = pressed
         if toggle { notch.toggleFromKeyboard() }
@@ -144,6 +145,12 @@ final class AgentMenu: NSObject, NSMenuDelegate {
                                          GetApplicationEventTarget(), 0, &notchKey)
         if status != noErr { notchKey = nil }
         return status == noErr
+    }
+
+    private func unregisterNotchKey() {
+        if let notchKey { UnregisterEventHotKey(notchKey) }
+        notchKey = nil
+        notchKeyPressed = false
     }
 
     @objc private func configureNotchKey() {
@@ -162,15 +169,16 @@ final class AgentMenu: NSObject, NSMenuDelegate {
         guard response == .alertFirstButtonReturn || response == .alertThirdButtonReturn else { return }
         let next = response == .alertThirdButtonReturn ? NotchShortcut.standard : recorder.shortcut
         guard next != notchShortcut || notchKey == nil else { return }
-        if let notchKey { UnregisterEventHotKey(notchKey); self.notchKey = nil }
+        unregisterNotchKey()
         guard registerNotchKey(next) else {
-            _ = registerNotchKey(notchShortcut)
+            if notch.isEnabled { _ = registerNotchKey(notchShortcut) }
             let unavailable = NSAlert()
             unavailable.messageText = "Сочетание клавиш недоступно"
             unavailable.informativeText = "Выберите другое сочетание."
             unavailable.runModal()
             return
         }
+        if !notch.isEnabled { unregisterNotchKey() }
         notchShortcut = next
         UserDefaults.standard.set(try? JSONEncoder().encode(next), forKey: notchShortcutKey)
     }
@@ -280,7 +288,7 @@ final class AgentMenu: NSObject, NSMenuDelegate {
         let toggle = menu.addItem(withTitle: "Умная чёлка", action: #selector(toggleNotch), keyEquivalent: "")
         toggle.target = self
         toggle.state = notch.isEnabled ? .on : .off
-        let shortcutTitle = notchKey == nil ? "Сочетание клавиш чёлки…" : "Сочетание клавиш чёлки (\(notchShortcut.title))…"
+        let shortcutTitle = notch.isEnabled && notchKey == nil ? "Сочетание клавиш чёлки…" : "Сочетание клавиш чёлки (\(notchShortcut.title))…"
         menu.addItem(withTitle: shortcutTitle, action: #selector(configureNotchKey), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Открыть журнал", action: #selector(audit), keyEquivalent: "").target = self
     }
@@ -318,7 +326,14 @@ final class AgentMenu: NSObject, NSMenuDelegate {
         notifications.toggle(workspace) { [weak self] in self?.updateIndicator() }
     }
 
-    @objc private func toggleNotch() { notch.toggle() }
+    @objc private func toggleNotch() {
+        notch.toggle()
+        if notch.isEnabled {
+            _ = registerNotchKey(notchShortcut)
+        } else {
+            unregisterNotchKey()
+        }
+    }
 
     @objc private func toggleShield() {
         if ComputerUse.shared.shieldEnabled {
