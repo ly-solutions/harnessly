@@ -18,3 +18,5 @@ void hl_agent_will_sleep(void);
 #include <IOKit/IOMessage.h>
 static const uint32_t HLCanSystemSleep = kIOMessageCanSystemSleep;
 static const uint32_t HLSystemWillSleep = kIOMessageSystemWillSleep;
+
+char *hl_agent_access(const char *request);

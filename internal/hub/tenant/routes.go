@@ -118,6 +118,8 @@ var Routes = all(
 		"POST /api/me/devices",
 		"PATCH /api/me/devices/{id}",
 		"DELETE /api/me/devices/{id}",
+		"GET /api/me/devices/{id}/permission-requests",
+		"POST /api/me/devices/{id}/permission-requests/{requestId}",
 	),
 	guarded("internal/hub/dot", Person, "auth.Require: the signed-in person's own Dot chat, watch items and links, gated by the rollout switch hub-dot",
 		"GET /api/dot/state",

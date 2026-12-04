@@ -122,6 +122,29 @@ impl Drop for Directory {
     }
 }
 
+pub(crate) fn has_git_marker(path: &Path) -> bool {
+    let Ok(parent) = File::open("/").and_then(|root| open_directory(root, path)) else {
+        return false;
+    };
+    let mut stat = std::mem::MaybeUninit::uninit();
+    let ok = unsafe {
+        libc::fstatat(
+            parent.as_raw_fd(),
+            c".git".as_ptr(),
+            stat.as_mut_ptr(),
+            libc::AT_SYMLINK_NOFOLLOW,
+        ) == 0
+    };
+    ok && matches!(
+        unsafe { stat.assume_init() }.st_mode & libc::S_IFMT,
+        libc::S_IFDIR | libc::S_IFREG
+    )
+}
+
+pub(crate) fn list_folder(path: &Path) -> FileResult<Value> {
+    list(open_directory(File::open("/").map_err(unavailable)?, path).map_err(unavailable)?)
+}
+
 fn list(file: File) -> FileResult<Value> {
     let fd = file.into_raw_fd();
     let dir = unsafe { libc::fdopendir(fd) };

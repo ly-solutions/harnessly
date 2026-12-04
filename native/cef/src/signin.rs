@@ -44,17 +44,28 @@ fn client() -> Result<Client> {
 }
 
 pub fn discover(value: &str) -> Result<Workspace> {
-    let entered = crate::hub_url(value)?;
+    let entered = crate::hub_url(value).map_err(|_| "Введите HTTPS-адрес вашего хаба.")?;
     let address = entered.join("/.well-known/harnessly")?;
-    let response = client()?.get(address).send()?.error_for_status()?;
+    let response = client()?
+        .get(address)
+        .send()
+        .map_err(|_| "Не удалось связаться с хабом. Проверьте адрес и подключение к сети.")?;
+    if !response.status().is_success() {
+        return Err(format!(
+            "Хаб не вернул данные пространства (HTTP {}).",
+            response.status().as_u16()
+        )
+        .into());
+    }
     let mut body = Vec::new();
     response.take(65_537).read_to_end(&mut body)?;
     if body.len() > 65_536 {
-        return Err("Workspace discovery exceeded the size limit".into());
+        return Err("Ответ хаба превышает допустимый размер.".into());
     }
-    let doc: Discovery = serde_json::from_slice(&body)?;
+    let doc: Discovery = serde_json::from_slice(&body)
+        .map_err(|_| "Хаб вернул непонятное описание пространства.")?;
     if !doc.shell_protocols.contains(&2) {
-        return Err("This hub does not support desktop bridge protocol 2".into());
+        return Err("Этот хаб не поддерживает текущую версию Harnessly для Mac.".into());
     }
     if !crate::is_web_url(&doc.url)
         || doc.url.origin() != entered.origin()
@@ -63,7 +74,7 @@ pub fn discover(value: &str) -> Result<Workspace> {
         || doc.name.trim().is_empty()
         || doc.name.len() > 256
     {
-        return Err("The hub returned invalid workspace details".into());
+        return Err("Хаб вернул неверные данные пространства.".into());
     }
     if let Some(sso) = &doc.sso
         && (sso.pkce != "S256"
@@ -71,7 +82,7 @@ pub fn discover(value: &str) -> Result<Workspace> {
                 .iter()
                 .any(|url| !crate::is_web_url(url) || url.origin() != entered.origin()))
     {
-        return Err("The hub returned an invalid sign-in endpoint".into());
+        return Err("Хаб вернул неверный адрес для входа.".into());
     }
     Ok(Workspace {
         id: Uuid::new_v4(),
@@ -217,7 +228,8 @@ impl SignInAttempt {
             .query_pairs_mut()
             .append_pair("challenge", &challenge)
             .append_pair("state", &state)
-            .append_pair("port", &port.to_string());
+            .append_pair("port", &port.to_string())
+            .append_pair("lang", "ru");
         let controls = Arc::new(SignInControls {
             address,
             deadline: Instant::now() + SIGN_IN_TIMEOUT,

@@ -32,6 +32,7 @@ import { useRecoverFinishedTurn } from '@/next/bindings/use-recover-finished-tur
 import { useFeedItems, withOrigin } from '@/next/bindings/feed-items';
 import { useChatHandoff } from '@/next/bindings/chat-handoff';
 import DesktopMode from '@/next/features/chat-move/desktop-mode';
+import ChatDesktopPermissions from '@/next/features/chat/desktop-permissions';
 import { useChatMove } from '@/next/bindings/chat-move';
 import { inheritedMrs } from '@/next/bindings/inherited-mrs';
 import { liftedByTurn, useInheritedMade } from '@/next/bindings/inherited-made';
@@ -624,6 +625,12 @@ const ChatView = ({
                                       ) : (
                                         <>
                                           <BeforeTurnGates conv={conv} renderGate={renderGate} />
+                                          <ChatDesktopPermissions
+                                            key={`${machine}/${conv}`}
+                                            machine={machine}
+                                            machineName={machineView?.machine.name ?? machine}
+                                            conversation={conv}
+                                          />
                                           <ChatDock
                                             conv={conv}
                                             machine={machine}

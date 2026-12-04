@@ -38,9 +38,16 @@ func desktopDevice(dataDir string) func(context.Context, string, string, string,
 			var refusal struct {
 				Code    string `json:"error"`
 				Message string `json:"message"`
+				Details struct {
+					PermissionRequest json.RawMessage `json:"permissionRequest"`
+				} `json:"details"`
 			}
 			if json.Unmarshal(data, &refusal) == nil && refusal.Code != "" {
-				return desktopDeviceError(refusal.Code, refusal.Message)
+				out := desktopDeviceError(refusal.Code, refusal.Message)
+				if request, parseErr := jsvalue.Parse(refusal.Details.PermissionRequest); parseErr == nil {
+					out.Set("structuredContent", jsvalue.NewObject("code", refusal.Code, "permissionRequest", request))
+				}
+				return out
 			}
 			return desktopDeviceError(hubproto.DeviceUIUnavailable, "The selected device did not return a tool result.")
 		}

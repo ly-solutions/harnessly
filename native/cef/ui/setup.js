@@ -19,16 +19,34 @@ const words = {
   connecting: "Проверяем адрес хаба…",
   access: "Доступ к этому Mac",
   accessHint:
-    "Выберите, чем могут пользоваться агенты этого пространства. Доступы можно изменить позже.",
+    "Агент объяснит, зачем ему нужен доступ, и дождётся вашего решения.",
   files: "Файлы",
-  filesHint: "Чтение и изменение файлов в выбранных папках.",
+  filesHint: "Чтение и изменение файлов в папках, которые вы разрешите.",
   computerUse: "Управление компьютером",
   computerUseHint:
-    "Просмотр экрана и управление приложениями. macOS запросит запись экрана и универсальный доступ в Системных настройках.",
+    "Просмотр экрана и управление приложениями. macOS может попросить системное разрешение при использовании.",
   browser: "Браузер",
   browserHint: "Работа в общей вкладке браузера в правой панели.",
   configure: "Настроить",
   allowed: "Разрешено",
+  ask: "Спрашивать",
+  off: "Не спрашивать",
+  newRequests: "Новые запросы",
+  loadingAccess: "Проверяем настройки доступа…",
+  accessUnavailable:
+    "Нет связи с Harnessly Agent. Настройки доступа пока недоступны.",
+  accessLoadsLater:
+    "Пространство можно открыть сейчас и настроить доступы позже.",
+  folders: "Выбрать папки заранее",
+  otherFolder: "Выбрать другую папку…",
+  folderChoices: "Папки из домашнего каталога",
+  grantedRepositories: "Репозитории с доступом",
+  noFolderChoices: "Нет папок для выбора. Вы можете указать другую папку.",
+  grantFolders: "Разрешить выбранные",
+  gitRepository: "Git-репозиторий",
+  permissionRequests: "Запросы доступа",
+  allow: "Разрешить",
+  deny: "Отказать",
   open: "Открыть пространство",
   remove: "Удалить пространство",
   removeHint:
@@ -104,7 +122,7 @@ async function run(action, progress = "") {
   status.textContent = progress;
   const controls = [
     ...screen.querySelectorAll(
-      "button:enabled:not([data-sign-in-action]), input:enabled",
+      "button:enabled:not([data-sign-in-action]), input:enabled, select:enabled",
     ),
   ];
   const focused = document.activeElement;
@@ -254,10 +272,8 @@ function showSignIn(workspace) {
         if (busy) return;
         hint.textContent = t("signingIn");
         feedback.textContent = "";
-        actions.hidden = false;
         startButton.hidden = true;
         startButton.disabled = true;
-        actions.querySelector("button:last-child").focus();
         let waiting = true;
         const timer = setInterval(async () => {
           try {
@@ -266,6 +282,13 @@ function showSignIn(workspace) {
               action: "status",
             });
             if (!waiting) return;
+            if (
+              (phase === "waiting" || phase === "open_failed") &&
+              actions.hidden
+            ) {
+              actions.hidden = false;
+              actions.querySelector("button:last-child").focus();
+            }
             if (phase === "finishing") {
               hint.textContent = t("finishingSignIn");
               feedback.textContent = "";
@@ -328,47 +351,257 @@ function confirmRemoval(workspace) {
   dialog.showModal();
 }
 
+function manageAccess(workspace, action, fields = {}) {
+  return invoke("desktop_access", {
+    workspaceId: workspace.id,
+    request: { action, ...fields },
+  });
+}
+
+function folderChoices(workspace, refresh) {
+  const region = el("div", "", "folder-choices");
+  region.id = "folder-choices";
+  region.hidden = true;
+  const toggle = button(
+    "folders",
+    () => {
+      if (!region.hidden) {
+        close();
+        return;
+      }
+      void run(async () => {
+        await populate();
+        region.hidden = false;
+        toggle.setAttribute("aria-expanded", "true");
+        region.querySelector("h3").focus();
+      });
+    },
+    "subtle inline-action",
+  );
+  toggle.setAttribute("aria-controls", region.id);
+  toggle.setAttribute("aria-expanded", "false");
+
+  function close() {
+    region.hidden = true;
+    toggle.setAttribute("aria-expanded", "false");
+  }
+
+  async function populate() {
+    const { repositories, candidates } = await manageAccess(
+      workspace,
+      "repositories",
+    );
+    const heading = el("h3", t("folderChoices"));
+    heading.tabIndex = -1;
+    const list = el("div", "", "folder-list");
+    const ordered = [...candidates].sort(
+      (a, b) =>
+        Number(Boolean(b.isRepository)) - Number(Boolean(a.isRepository)) ||
+        a.name.localeCompare(b.name, "ru"),
+    );
+    for (const candidate of ordered) {
+      const label = el("label", "", "folder-option");
+      const input = el("input");
+      input.type = "checkbox";
+      input.value = candidate.id;
+      const copy = el("span");
+      copy.append(
+        el("strong", candidate.name),
+        el("span", candidate.path, "folder-path"),
+      );
+      if (candidate.isRepository)
+        copy.append(el("span", t("gitRepository"), "folder-path"));
+      label.append(input, copy);
+      list.append(label);
+    }
+    const apply = button("grantFolders", () => {
+      const candidateIds = [...list.querySelectorAll("input:checked")].map(
+        (input) => input.value,
+      );
+      if (candidateIds.length === 0) return;
+      void run(async () => {
+        await manageAccess(workspace, "grantCandidates", { candidateIds });
+        await load(workspace.id);
+        await refresh();
+        await populate();
+        region.querySelector("h3").focus();
+      });
+    });
+    apply.disabled = true;
+    list.addEventListener("change", () => {
+      apply.disabled = !list.querySelector("input:checked");
+    });
+    const another = button(
+      "otherFolder",
+      () => {
+        void run(async () => {
+          await manageAccess(workspace, "folders");
+          await load(workspace.id);
+          await refresh();
+          await populate();
+          region.querySelector("h3").focus();
+        });
+      },
+      "subtle",
+    );
+    const actions = el("div", "", "permission-actions");
+    actions.append(another);
+    if (ordered.length) actions.append(apply);
+    region.replaceChildren(
+      heading,
+      ordered.length ? list : el("p", t("noFolderChoices")),
+      actions,
+    );
+    if (repositories.length) {
+      const granted = el("ul", "", "granted-repositories");
+      for (const repository of repositories) {
+        const row = el("li");
+        row.append(
+          el("strong", repository.name),
+          el("span", repository.path, "folder-path"),
+        );
+        granted.append(row);
+      }
+      region.append(el("h3", t("grantedRepositories")), granted);
+    }
+  }
+
+  return { toggle, region };
+}
+
 function showPermissions(workspace) {
-  const section = view("permissions", t("access"), t("accessHint"));
+  const section = view("permissions", workspace.name, t("accessHint"));
   section.append(
     button("signInAgain", () => showSignIn(workspace), "subtle sign-in-again"),
   );
+  const heading = el("h2", t("access"));
+  const connection = el("p", t("loadingAccess"), "access-status");
+  connection.setAttribute("role", "status");
   const list = el("ul");
-  for (const permission of ["files", "computerUse", "browser"]) {
+  const modes = new Map();
+  const requests = el("div", "", "permission-requests");
+  let displayedRequests = "";
+  const folders = folderChoices(workspace, refresh);
+  folders.toggle.disabled = true;
+  for (const kind of ["files", "computerUse", "browser"]) {
     const row = el("li");
+    row.dataset.permission = kind;
     const copy = el("div");
-    copy.append(el("strong", t(permission)), el("p", t(`${permission}Hint`)));
+    copy.append(el("strong", t(kind)), el("p", t(`${kind}Hint`)));
+    if (kind === "files") copy.append(folders.toggle);
     row.append(copy);
-    if (bootstrap.permissions?.[permission])
-      row.append(el("span", t("allowed"), "granted"));
-    const configure = button("configure", () => {
+    const granted = el("span", t("allowed"), "granted");
+    granted.hidden = !bootstrap.permissions?.[kind];
+    const select = el("select");
+    select.disabled = true;
+    select.setAttribute("aria-label", `${t("newRequests")} · ${t(kind)}`);
+    for (const mode of ["ask", "off"]) {
+      const option = el("option", t(mode));
+      option.value = mode;
+      select.append(option);
+    }
+    select.addEventListener("change", () => {
+      const previous = select.dataset.saved;
       void run(async () => {
-        await invoke("desktop_request_permission", {
-          workspaceId: workspace.id,
-          permission,
-        });
-        await load(workspace.id);
-        showPermissions(workspace);
-        screen
-          .querySelector(`button[data-permission="${permission}"]`)
-          ?.focus();
+        try {
+          await manageAccess(workspace, "configure", {
+            kind,
+            mode: select.value,
+          });
+          await load(workspace.id);
+          await refresh();
+        } catch (failure) {
+          select.value = previous;
+          throw failure;
+        }
       });
     });
-    configure.dataset.permission = permission;
-    configure.setAttribute(
-      "aria-label",
-      `${t("configure")} · ${t(permission)}`,
-    );
-    row.append(configure);
+    modes.set(kind, { select, granted });
+    row.append(granted, select);
     list.append(row);
   }
+
+  async function refresh(onlyWhileIdle = false) {
+    const state = await manageAccess(workspace, "list");
+    if (!section.isConnected || (onlyWhileIdle && busy)) return;
+    connection.hidden = true;
+    for (const [kind, { select, granted }] of modes) {
+      const mode = state.policy[kind];
+      select.value = mode;
+      select.dataset.saved = mode;
+      select.disabled = false;
+      granted.hidden = !bootstrap.permissions?.[kind];
+    }
+    folders.toggle.disabled = false;
+    const pending = state.requests.filter(
+      (request) => modes.has(request.kind) && request.expiresAt > Date.now(),
+    );
+    const signature = JSON.stringify(pending);
+    if (signature === displayedRequests) return;
+    displayedRequests = signature;
+    requests.replaceChildren();
+    if (!pending.length) return;
+    const queue = el("ul");
+    requests.append(el("h2", t("permissionRequests")), queue);
+    for (const request of pending) {
+      const row = el("li", "", "permission-request");
+      const copy = el("div");
+      copy.append(el("strong", t(request.kind)), el("p", request.reason));
+      if (request.target)
+        copy.append(el("p", request.target, "permission-target"));
+      copy.append(
+        el(
+          "p",
+          `Агент ${request.agent.machineId} · Чат ${request.agent.conversationId}`,
+        ),
+      );
+      const actions = el("div", "", "permission-actions");
+      for (const decision of ["deny", "allow"]) {
+        actions.append(
+          button(
+            decision,
+            () => {
+              void run(async () => {
+                await manageAccess(workspace, "decide", {
+                  requestId: request.requestId,
+                  decision,
+                });
+                await load(workspace.id);
+                await refresh();
+              });
+            },
+            decision === "allow" ? "primary" : "subtle",
+          ),
+        );
+      }
+      row.append(copy, actions);
+      queue.append(row);
+    }
+  }
+
+  async function poll() {
+    if (!section.isConnected) return;
+    if (!document.hidden && (document.hasFocus() || !connection.hidden)) {
+      if (!busy) {
+        try {
+          await refresh(true);
+        } catch {
+          connection.textContent = `${t("accessUnavailable")} ${t("accessLoadsLater")}`;
+          connection.hidden = false;
+        }
+      }
+    }
+    if (section.isConnected) setTimeout(poll, 3000);
+  }
+
   const footer = el("footer");
   footer.append(
     button("remove", () => confirmRemoval(workspace), "danger subtle"),
     button("back", showSpaces, "subtle"),
     button("open", () => void run(() => openWorkspace(workspace)), "primary"),
   );
-  section.append(list, footer);
+  section.append(heading, connection, list, folders.region, requests, footer);
+  setTimeout(poll, 0);
 }
 
 async function start() {

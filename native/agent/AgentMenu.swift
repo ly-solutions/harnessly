@@ -8,6 +8,20 @@ private struct Spaces: Decodable {
     let paused: Bool
     let spaces: [Space]
     let localCLIs: [String]?
+    let permissionRequests: [PermissionRequest]?
+}
+
+private struct PermissionRequest: Decodable {
+    struct Agent: Decodable {
+        let machineId: String
+        let conversationId: String
+    }
+    let requestId: String
+    let workspaceId: String
+    let kind: String
+    let target: String
+    let reason: String
+    let agent: Agent
 }
 
 private struct Space: Decodable {
@@ -159,6 +173,11 @@ final class AgentMenu: NSObject, NSMenuDelegate {
             notify.state = notifications.enabled(space.id) ? .on : .off
             notify.representedObject = space.id
             sub.addItem(.separator())
+            for request in (state.permissionRequests ?? []).filter({ $0.workspaceId == space.id }) {
+                let pending = sub.addItem(withTitle: request.reason, action: #selector(reviewPermission(_:)), keyEquivalent: "")
+                pending.target = self
+                pending.representedObject = request
+            }
             let runningLocally = space.runtime ?? false
             let local = sub.addItem(withTitle: runningLocally ? "Остановить локальную машину" : "Запустить локальную машину",
                                     action: #selector(localRuntime(_:)), keyEquivalent: "")
@@ -330,6 +349,39 @@ final class AgentMenu: NSObject, NSMenuDelegate {
         }
     }
 
+    static func workspaceFolders(_ payload: [String: Any]) -> Data {
+        guard payload["version"] as? Int == Int(HLAgentXPCVersion),
+              let id = payload["workspaceId"] as? String,
+              let menu = currentMenu, !menu.requestingPermission,
+              let space = menu.snapshot()?.spaces.first(where: { $0.id == id })
+        else { return refused("ui_unavailable", "Workspace or folder selection unavailable") }
+        menu.confirmGrant(GrantAction(space: space, kind: "files", title: "Файлы", enabled: false))
+        let reply = try! JSONSerialization.data(withJSONObject: [
+            "version": HLAgentXPCVersion, "workspaceId": id, "action": "list",
+        ])
+        return agentAccess(String(decoding: reply, as: UTF8.self))
+    }
+
+    @objc private func reviewPermission(_ item: NSMenuItem) {
+        guard !requestingPermission, let request = item.representedObject as? PermissionRequest else { return }
+        requestingPermission = true
+        defer { requestingPermission = false }
+        let alert = NSAlert()
+        alert.messageText = request.reason
+        let agent = request.agent.machineId + " " + request.agent.conversationId
+        alert.informativeText = [request.target, agent].joined(separator: "\n")
+        alert.addButton(withTitle: "Разрешить")
+        alert.addButton(withTitle: "Нет")
+        NSApp.activate(ignoringOtherApps: true)
+        let decision = alert.runModal() == .alertFirstButtonReturn ? "allow" : "deny"
+        let bytes = try! JSONSerialization.data(withJSONObject: [
+            "version": HLAgentXPCVersion, "workspaceId": request.workspaceId,
+            "action": "decide", "requestId": request.requestId, "decision": decision,
+        ])
+        _ = agentAccess(String(decoding: bytes, as: UTF8.self))
+        updateIndicator()
+    }
+
     static func workspacePermissions(_ data: Data, prompt: Bool) -> Data {
         guard data.count <= 4096,
               let payload = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
@@ -361,11 +413,6 @@ final class AgentMenu: NSObject, NSMenuDelegate {
             }
             if !granted {
                 menu.confirmGrant(GrantAction(space: space, kind: kind, title: title, enabled: false))
-            } else if kind == "computer" && (!CGPreflightScreenCaptureAccess() || !AXIsProcessTrusted()) {
-                menu.requestingPermission = true
-                defer { menu.requestingPermission = false }
-                NSApp.activate(ignoringOtherApps: true)
-                menu.requestSystemPermissions()
             }
         }
         guard let current = menu.snapshot()?.spaces.first(where: { $0.id == id })
@@ -379,12 +426,6 @@ final class AgentMenu: NSObject, NSMenuDelegate {
                 "handlesChatNotifications": (current.feedReady ?? false) && menu.notifications.enabled(id),
             ],
         ])
-    }
-
-    private func requestSystemPermissions() {
-        _ = CGRequestScreenCaptureAccess()
-        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]
-        _ = AXIsProcessTrustedWithOptions(options as CFDictionary)
     }
 
     @objc private func changeGrant(_ item: NSMenuItem) {
@@ -425,9 +466,6 @@ final class AgentMenu: NSObject, NSMenuDelegate {
                 alert.addButton(withTitle: "Разрешить")
                 alert.addButton(withTitle: "Отмена")
                 guard alert.runModal() == .alertFirstButtonReturn else { return }
-                if grant.kind == "computer" {
-                    requestSystemPermissions()
-                }
             }
         }
         let payload = ["id": grant.id, "kind": grant.kind, "enabled": !grant.enabled, "folders": directories] as [String: Any]

@@ -1,8 +1,9 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, join, resolve } from 'node:path';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { startStack, type Stack } from './stack';
 
 const app = process.env.HARNESSLY_TEST_MAC_APP;
@@ -36,8 +37,83 @@ function expectNoComputerGrant(installedApp: string, workspaceId: string) {
       }),
   );
   expect(replies.get(1)?.result?.serverInfo?.name).toBe('harnessly-agent');
-  expect(replies.get(2)?.result?.tools).toEqual([]);
+  expect(replies.get(2)?.result?._meta?.['harnessly/permissionPrompts']).toEqual(
+    expect.arrayContaining(['files', 'computerUse', 'browser']),
+  );
   expect(replies.get(3)?.error?.data?.code).toBe('needs_permission');
+}
+
+async function checkFilePermission(
+  page: Page,
+  stack: Stack,
+  machine: { machineId: string; dataDir: string },
+  device: { id: string },
+  conversationId: string,
+) {
+  const { port, token } = JSON.parse(readFileSync(join(machine.dataDir, 'agent.json'), 'utf8')) as {
+    port: number;
+    token: string;
+  };
+  const content = 'Mac CI approved file write';
+  const writeThroughAgent = async (path: string) => {
+    const deadlineUnixMs = Date.now() + 35_000;
+    return fetch(`http://127.0.0.1:${port}/devices/call`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Agent-Local-Token': token },
+      body: JSON.stringify({
+        device: device.id,
+        tool: 'files_write',
+        params: { path, text: content },
+        conversationId,
+        idempotencyKey: `${deadlineUnixMs}:${randomUUID()}`,
+        deadlineUnixMs,
+      }),
+      signal: AbortSignal.timeout(40_000),
+    });
+  };
+  const chat = new URL(stack.hub);
+  chat.searchParams.set('c', `agent:${machine.machineId}:${conversationId}`);
+  const decide = async (fixture: string, button: RegExp) => {
+    const folder = join(realpathSync(stack.root), fixture);
+    mkdirSync(folder);
+    const path = join(folder, 'approval.txt');
+    const reply = await writeThroughAgent(path);
+    expect(reply.status).toBe(403);
+    const refusal = await reply.json();
+    expect(refusal).toMatchObject({
+      error: 'needs_permission',
+      details: {
+        permissionRequest: {
+          kind: 'files',
+          target: folder,
+          agent: { machineId: machine.machineId, conversationId },
+        },
+      },
+    });
+    const { requestId } = refusal.details.permissionRequest;
+    expect(existsSync(path)).toBe(false);
+    await page.goto(chat.href);
+    const card = page.locator('[data-desktop-permission=files]').filter({ hasText: folder });
+    await expect(card).toBeVisible({ timeout: 25_000 });
+    const sent = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        response.url().endsWith(`/permission-requests/${requestId}`),
+    );
+    await card.getByRole('button', { name: button }).click();
+    expect((await sent).status()).toBe(200);
+    await expect(card).toHaveCount(0);
+    expect(existsSync(path)).toBe(false);
+    return path;
+  };
+
+  const denied = await decide('deny-files', /^(Deny|Отказать)$/);
+  expect((await writeThroughAgent(denied)).status).toBe(403);
+  expect(existsSync(denied)).toBe(false);
+  const allowed = await decide('allow-files', /^(Allow|Разрешить)$/);
+  expect((await writeThroughAgent(allowed)).status).toBe(200);
+  expect(readFileSync(allowed, 'utf8')).toBe(content);
+  expect((await writeThroughAgent(denied)).status).toBe(403);
 }
 
 test('installed app signs in, opens a chat and shows the isolated browser', async ({ browser }, testInfo) => {
@@ -182,22 +258,29 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
     expect(existsSync(proof), `desktop finished without its success proof:\n${desktopErrors}`).toBe(true);
     const result = JSON.parse(readFileSync(proof, 'utf8'));
     if (tls) {
+      let onlineDevice: { id: string; os: string; online: boolean; tools?: string[] } | undefined;
       await expect
         .poll(
           async () => {
             const response = await page.request.get(`${stack?.hub}/api/me/devices`);
             if (!response.ok()) return { status: response.status() };
             const { devices } = (await response.json()) as {
-              devices: { os: string; online: boolean; rights?: string[] }[];
+              devices: NonNullable<typeof onlineDevice>[];
             };
-            return devices.find((device) => device.os === 'macos' && device.online) ?? null;
+            onlineDevice = devices.find(
+              (device) => device.os === 'macos' && device.online && device.tools?.includes('files_write'),
+            );
+            return onlineDevice ?? null;
           },
           { timeout: 45_000 },
         )
         .toMatchObject({ os: 'macos', online: true });
       expectNoComputerGrant(resolve(app!), result.workspaceId);
+      if (!onlineDevice) throw new Error('The paired Mac did not advertise file permission requests');
+      await checkFilePermission(page, stack, machine, onlineDevice, result.conversationId);
       result.agentPaired = true;
       result.computerUseWithoutGrant = 'needs_permission';
+      result.filePermissionAskOnUse = true;
     }
     expect(result).toMatchObject({ onboarding: true, chat: true, browser: true });
     expect(['accepted', 'suppressed']).toContain(result.notificationRequest);

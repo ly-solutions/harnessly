@@ -165,7 +165,7 @@ fn run(app: &AppHandle) -> Result<Value> {
         &picker,
         "SSO exchange and device permission choices",
         110,
-        "document.querySelectorAll('[data-step=permissions] button[data-permission]').length === 3",
+        "(() => { const modes = [...document.querySelectorAll('[data-step=permissions] [data-permission] select')]; return modes.length === 3 && modes.every(mode => mode.value === 'ask' && !mode.disabled) && document.querySelector('#folder-choices')?.hidden; })()",
     )?;
     click(&picker, "[data-step=permissions] button.primary")?;
     println!("Desktop journey: discovery, consent, SSO exchange and permission screen");
@@ -271,6 +271,7 @@ fn run(app: &AppHandle) -> Result<Value> {
     println!("Desktop journey: native notification request received from the background chat");
     Ok(json!({
         "workspaceId": workspace_id.to_string(),
+        "conversationId": id,
         "onboarding": true,
         "chat": true,
         "browser": true,

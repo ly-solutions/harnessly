@@ -23,12 +23,14 @@ import (
 
 // shell is a desktop shell of the test: it links to the hub with its key and answers the hub's calls.
 type shell struct {
-	t    *testing.T
-	s    *hubtest.Stack
-	id   string
-	priv ed25519.PrivateKey
-	pub  ed25519.PublicKey
-	mcp  bool
+	t          *testing.T
+	s          *hubtest.Stack
+	id         string
+	priv       ed25519.PrivateKey
+	pub        ed25519.PublicKey
+	mcp        bool
+	askBrowser bool
+	pending    *hubproto.DevicePermissionRequest
 
 	mu     sync.Mutex
 	grants hubproto.DeviceGrants
@@ -115,6 +117,7 @@ func (sh *shell) run(conn *websocket.Conn) {
 			var request hubproto.DeviceMCP
 			_ = json.Unmarshal(data, &request)
 			var result any
+			var refusal *hubproto.DeviceMCPError
 			switch request.Message.Method {
 			case "initialize":
 				result = map[string]any{"protocolVersion": hubproto.DeviceMCPVersion, "capabilities": map[string]any{
@@ -126,11 +129,62 @@ func (sh *shell) run(conn *websocket.Conn) {
 					list = append(list, map[string]string{"name": "chrome_click"})
 				}
 				result = map[string]any{"tools": list}
+				if sh.askBrowser {
+					if !sh.grants.Browser {
+						list = append(list, map[string]string{"name": "chrome_click"})
+					}
+					result = map[string]any{"tools": list, "_meta": map[string]any{"harnessly/permissionPrompts": []string{"browser"}}}
+				}
 			case "tools/call":
-				result = map[string]any{"content": []map[string]string{{"type": "text", "text": "clicked"}}}
+				if sh.askBrowser && !sh.grants.Browser {
+					var params struct {
+						Message struct{ Params hubproto.DeviceMCPCall }
+					}
+					_ = json.Unmarshal(data, &params)
+					call := params.Message.Params
+					sh.pending = &hubproto.DevicePermissionRequest{
+						RequestID:   "12345678-0000-0000-0000-000000000001",
+						WorkspaceID: "12345678-0000-0000-0000-000000000002",
+						Kind:        "browser", Tool: call.Name, Target: "Browser pane", Reason: "Click a browser control",
+						Agent: hubproto.DevicePermissionAgent{MachineID: call.Meta.MachineID, ConversationID: call.Meta.Conversation},
+					}
+					refusal = &hubproto.DeviceMCPError{Code: -32001, Message: "Approve on the Mac",
+						Data: &hubproto.DeviceMCPErrorData{Code: hubproto.DeviceNeedsPermission, PermissionRequest: sh.pending}}
+				} else {
+					result = map[string]any{"content": []map[string]string{{"type": "text", "text": "clicked"}}}
+				}
+			case "harnessly/access/list":
+				requests := []hubproto.DevicePermissionRequest{}
+				if sh.pending != nil {
+					requests = append(requests, *sh.pending)
+				}
+				result = map[string]any{"requests": requests}
+			case "harnessly/access/decide":
+				var params struct {
+					Message struct {
+						Params struct{ RequestID, Decision string }
+					}
+				}
+				_ = json.Unmarshal(data, &params)
+				if sh.pending == nil || params.Message.Params.RequestID != sh.pending.RequestID {
+					refusal = &hubproto.DeviceMCPError{Code: -32001, Message: "No request",
+						Data: &hubproto.DeviceMCPErrorData{Code: hubproto.DeviceTargetClosed}}
+				} else {
+					sh.pending = nil
+					sh.grants.Browser = params.Message.Params.Decision == "allow"
+					state := "denied"
+					if sh.grants.Browser {
+						state = "allowed"
+					}
+					result = map[string]any{"state": state}
+				}
 			}
 			if request.Message.ID != "" {
-				frame["result"] = map[string]any{"jsonrpc": "2.0", "id": request.Message.ID, "result": result}
+				if refusal != nil {
+					frame["result"] = map[string]any{"jsonrpc": "2.0", "id": request.Message.ID, "error": refusal}
+				} else {
+					frame["result"] = map[string]any{"jsonrpc": "2.0", "id": request.Message.ID, "result": result}
+				}
 			}
 		case hubproto.OpDeviceCall:
 			var c hubproto.DeviceCall
@@ -376,5 +430,64 @@ func TestDevicePairingRetryCannotClaimAnotherPersonsDevice(t *testing.T) {
 	if r := other.Do("POST", "/api/me/devices", request, "Idempotency-Key", "workspace-pair-test"); r.Code != http.StatusConflict ||
 		strings.Contains(string(r.Body), sh.id) {
 		t.Fatalf("another principal saw the device: %s", r)
+	}
+}
+
+func TestDevicePermissionRequestFromMCPUsesOwnerDecision(t *testing.T) {
+	s := hubtest.New(t)
+	owner := s.SignIn("owner@example.com")
+	other := s.SignIn("other@example.com")
+	switchOn(t, s, "owner@example.com")
+	switchOn(t, s, "other@example.com")
+	space, _ := owner.NewSpace("Acme")
+	m := owner.Machine(space, nil)
+	sh := newShell(t, s)
+	sh.mcp, sh.askBrowser = true, true
+	if r := sh.pair(owner); r.Code != http.StatusCreated {
+		t.Fatalf("pair: %s", r)
+	}
+	if code := sh.dial(); code != http.StatusSwitchingProtocols {
+		t.Fatalf("dial: %d", code)
+	}
+	t.Cleanup(func() { _ = sh.conn.CloseNow() })
+	s.Eventually("browser advertised in ask mode", func() bool {
+		r := devicesPost(s, m, hubproto.DevicesListPath, hubproto.DevicesList{})
+		return r.Code == http.StatusOK && strings.Contains(string(r.Body), `"tools":["chrome_click"]`)
+	})
+	deadline := s.Clock.Now().Add(20 * time.Second).UnixMilli()
+	call := hubproto.DevicesCall{
+		Device: sh.id, Tool: "chrome_click", Params: json.RawMessage(`{"element":"e1"}`),
+		Conversation: "browser-chat", DeadlineUnixMS: deadline, IdempotencyKey: fmt.Sprintf("%d:initial", deadline),
+	}
+	blocked := devicesPost(s, m, hubproto.DevicesCallPath, call)
+	var details struct {
+		Details struct {
+			PermissionRequest hubproto.DevicePermissionRequest
+		}
+	}
+	if blocked.Code != http.StatusForbidden || json.Unmarshal(blocked.Body, &details) != nil ||
+		details.Details.PermissionRequest.DeviceID != sh.id || details.Details.PermissionRequest.Agent.MachineID != m.MachineID {
+		t.Fatalf("missing scoped permission request: %s", blocked)
+	}
+	id := details.Details.PermissionRequest.RequestID
+	queue := "/api/me/devices/" + sh.id + "/permission-requests"
+	if r := owner.Do("GET", queue, nil); r.Code != http.StatusOK || !strings.Contains(string(r.Body), id) {
+		t.Fatalf("owner queue: %s", r)
+	}
+	if r := other.Do("POST", queue+"/"+id, map[string]string{"decision": "allow"}); r.Code != http.StatusNotFound {
+		t.Fatalf("other person's decision: %s", r)
+	}
+	if r := owner.Do("POST", queue+"/"+id, map[string]string{"decision": "allow", "target": "/"}); r.Code != http.StatusBadRequest {
+		t.Fatalf("a decision cannot set the target: %s", r)
+	}
+	if r := owner.Do("POST", queue+"/"+id, map[string]string{"decision": "allow"}); r.Code != http.StatusOK {
+		t.Fatalf("owner decision: %s", r)
+	}
+	if r := owner.Do("POST", queue+"/"+id, map[string]string{"decision": "deny"}); r.Code != http.StatusNotFound {
+		t.Fatalf("second decision: %s", r)
+	}
+	call.IdempotencyKey = fmt.Sprintf("%d:retry", deadline)
+	if r := devicesPost(s, m, hubproto.DevicesCallPath, call); r.Code != http.StatusOK {
+		t.Fatalf("new tool call after approval: %s", r)
 	}
 }

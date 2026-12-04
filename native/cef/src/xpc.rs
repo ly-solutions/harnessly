@@ -78,7 +78,7 @@ fn request(kind: i32, body: &impl Serialize) -> StringResult<serde_json::Map<Str
             context,
         )
     };
-    let timeout = if kind == 3 { 125 } else { 20 };
+    let timeout = if kind == 4 { 125 } else { 20 };
     let response: Vec<u8> = rx
         .recv_timeout(Duration::from_secs(timeout))
         .map_err(desktop::err)?;
@@ -104,15 +104,70 @@ pub fn permissions(workspace: Uuid) -> StringResult<Permissions> {
     serde_json::from_value(Value::Object(result)).map_err(desktop::err)
 }
 
-pub fn request_permission(workspace: Uuid, kind: &str) -> StringResult<Permissions> {
-    if !matches!(kind, "files" | "computerUse" | "browser") {
-        return Err("Unknown desktop permission".into());
+#[derive(Deserialize, Serialize)]
+#[serde(
+    tag = "action",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum AccessRequest {
+    List,
+    Configure {
+        kind: AccessKind,
+        mode: AccessMode,
+    },
+    Decide {
+        request_id: String,
+        decision: AccessDecision,
+    },
+    Folders,
+    Repositories,
+    GrantCandidates {
+        candidate_ids: Vec<String>,
+    },
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AccessKind {
+    Files,
+    ComputerUse,
+    Browser,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AccessMode {
+    Ask,
+    Off,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AccessDecision {
+    Allow,
+    Deny,
+}
+
+pub fn access(workspace: Uuid, action: AccessRequest) -> StringResult<Value> {
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Request {
+        version: u32,
+        workspace_id: Uuid,
+        #[serde(flatten)]
+        action: AccessRequest,
     }
-    let result = request(
-        3,
-        &json!({"version": VERSION, "workspaceId": workspace, "kind": kind}),
-    )?;
-    serde_json::from_value(Value::Object(result)).map_err(desktop::err)
+
+    request(
+        4,
+        &Request {
+            version: VERSION,
+            workspace_id: workspace,
+            action,
+        },
+    )
+    .map(Value::Object)
 }
 
 fn update(

@@ -18,6 +18,9 @@ mod takeover;
 #[cfg(feature = "smoke")]
 mod smoke;
 
+#[cfg(all(feature = "smoke", target_os = "macos"))]
+mod editor_smoke;
+
 #[cfg(feature = "smoke")]
 mod onboarding_smoke;
 
@@ -210,12 +213,13 @@ fn entry() -> Result<()> {
             desktop::desktop_sign_in_action,
             desktop::desktop_open_workspace,
             desktop::desktop_remove_workspace,
-            desktop::desktop_request_permission
+            desktop::desktop_access
         ])
         .on_menu_event(|app, event| desktop::menu(app, event.id().as_ref()))
         .setup(move |app| {
             #[cfg(feature = "smoke")]
             if let Some(proof) = legacy_smoke {
+                desktop::install_menu(app.handle(), false)?;
                 let hub = pending_url.ok_or("CEF smoke requires a test hub URL")?;
                 let (ui, panel) = open_shell(app.handle(), hub.clone(), Uuid::new_v4())?;
                 let owner = cdp::InputOwner::default();

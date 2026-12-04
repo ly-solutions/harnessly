@@ -33,7 +33,7 @@ const LOCAL_COMMANDS: &[&str] = &[
     "desktop-sign-in-action",
     "desktop-open-workspace",
     "desktop-remove-workspace",
-    "desktop-request-permission",
+    "desktop-access",
 ];
 
 pub type DesktopState = Mutex<Desktop>;
@@ -88,26 +88,77 @@ pub fn setup(
             show_picker(app.handle())?;
         }
     }
-    let switch = tauri::menu::MenuItemBuilder::with_id("switch-workspace", "Switch workspace")
-        .accelerator("Cmd+Ctrl+S")
+    let updates = crate::updates::start(app.handle());
+    install_menu(app.handle(), updates)?;
+    Ok(())
+}
+
+pub(crate) fn install_menu(app: &AppHandle, updates: bool) -> Result<()> {
+    use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
+
+    let settings = MenuItemBuilder::with_id("settings", "Настройки…")
+        .accelerator("Cmd+,")
         .build(app)?;
-    let spaces = tauri::menu::SubmenuBuilder::new(app, "Workspaces")
-        .item(&switch)
-        .build()?;
-    let mut app_menu = tauri::menu::SubmenuBuilder::new(app, "Harnessly");
-    if crate::updates::start(app.handle()) {
+    let mut app_menu =
+        SubmenuBuilder::new(app, "Harnessly").about_with_text("О программе Harnessly", None);
+    if updates {
         app_menu = app_menu.text("check-for-updates", "Check for Updates…");
     }
-    let app_menu = app_menu.quit().build()?;
-    let browser = tauri::menu::SubmenuBuilder::new(app, "Browser")
+    let app_menu = app_menu
+        .separator()
+        .item(&settings)
+        .separator()
+        .services()
+        .separator()
+        .hide()
+        .hide_others()
+        .show_all()
+        .separator()
+        .quit()
+        .build()?;
+    // The AppKit responder chain routes these selectors to the focused CEF
+    // child view. Handling them as desktop bridge commands would lose focus.
+    let edit = SubmenuBuilder::new(app, "Правка")
+        .undo_with_text("Отменить")
+        .redo_with_text("Повторить")
+        .separator()
+        .cut_with_text("Вырезать")
+        .copy_with_text("Скопировать")
+        .paste_with_text("Вставить")
+        .select_all_with_text("Выбрать всё")
+        .build()?;
+    let view = SubmenuBuilder::new(app, "Вид")
+        .fullscreen_with_text("Полноэкранный режим")
+        .build()?;
+    let switch = MenuItemBuilder::with_id("switch-workspace", "Сменить пространство…")
+        .accelerator("Cmd+Ctrl+S")
+        .build(app)?;
+    let windows = SubmenuBuilder::new(app, "Окно")
+        .item(&switch)
+        .separator()
+        .minimize()
+        .maximize()
+        .close_window()
+        .separator()
+        .bring_all_to_front()
+        .build()?;
+    let browser = SubmenuBuilder::new(app, "Browser")
         .text("take-browser", "Take control")
         .text("return-browser", "Return control to agent")
         .build()?;
+    let help = SubmenuBuilder::new(app, "Справка")
+        .text("desktop-help", "Справка Harnessly")
+        .build()?;
     app.set_menu(
-        tauri::menu::MenuBuilder::new(app)
-            .items(&[&app_menu, &spaces, &browser])
+        MenuBuilder::new(app)
+            .items(&[&app_menu, &edit, &view, &windows, &browser, &help])
             .build()?,
     )?;
+    #[cfg(target_os = "macos")]
+    {
+        windows.set_as_windows_menu_for_nsapp()?;
+        help.set_as_help_menu_for_nsapp()?;
+    }
     Ok(())
 }
 
@@ -147,6 +198,18 @@ pub fn events(app: &AppHandle, event: RunEvent) {
 }
 
 pub fn menu(app: &AppHandle, id: &str) {
+    if id == "settings" {
+        if let Err(error) = open_workspace_section(app, "settings") {
+            eprintln!("Could not open settings: {error}");
+        }
+        return;
+    }
+    if id == "desktop-help" {
+        if let Err(error) = open_workspace_section(app, "help") {
+            eprintln!("Could not open help: {error}");
+        }
+        return;
+    }
     if id == "check-for-updates" {
         crate::updates::check();
         return;
@@ -183,6 +246,31 @@ pub fn menu(app: &AppHandle, id: &str) {
             }
         }
     }
+}
+
+fn open_workspace_section(app: &AppHandle, section: &str) -> Result<()> {
+    let active = {
+        let state = app.state::<DesktopState>();
+        let desktop = state.lock().unwrap();
+        desktop
+            .active
+            .map(|id| desktop.registry.get(id))
+            .transpose()?
+    };
+    if let Some(workspace) = active {
+        let shell = open_workspace(app, workspace.id, true)?;
+        let mut address = workspace.url;
+        address.set_path(&format!(
+            "{}/agents/{section}",
+            address.path().trim_end_matches('/')
+        ));
+        address.set_query(None);
+        address.set_fragment(None);
+        shell.ui.navigate(address)?;
+    } else {
+        show_picker(app)?;
+    }
+    Ok(())
 }
 
 fn parse_add_link(url: &Url) -> Option<Url> {
@@ -610,11 +698,11 @@ pub async fn desktop_remove_workspace(
 }
 
 #[tauri::command]
-pub async fn desktop_request_permission(
+pub async fn desktop_access(
     view: Webview,
     workspace_id: Uuid,
-    permission: String,
-) -> std::result::Result<xpc::Permissions, String> {
+    request: xpc::AccessRequest,
+) -> std::result::Result<serde_json::Value, String> {
     picker_only(&view)?;
     let workspace = view
         .state::<DesktopState>()
@@ -624,9 +712,9 @@ pub async fn desktop_request_permission(
         .get(workspace_id)
         .map_err(err)?;
     if !workspace.signed_in {
-        return Err("Sign in to this workspace before requesting access".into());
+        return Err("Войдите в это пространство, чтобы управлять доступом.".into());
     }
-    tauri::async_runtime::spawn_blocking(move || xpc::request_permission(workspace_id, &permission))
+    tauri::async_runtime::spawn_blocking(move || xpc::access(workspace_id, request))
         .await
         .map_err(err)?
 }
