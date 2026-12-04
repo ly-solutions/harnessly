@@ -2,6 +2,8 @@ id: connector-mcp-recipe
 title: Триггер из MCP — обновления сервиса без событий через trigger_add и инструмент на чтение, без пишущих инструментов
 tags: [connectors, hub]
 timeout_s: 300
+setup:
+  trigger_fixture: generations
 covers:
   - 'internal/connectors/mcprecipe/**'
   - 'internal/mcpconn/hub.go'
@@ -19,6 +21,6 @@ expect:
     not_called: Bash
     args: {command: '(?s:.*)(curl|wget)(?s:.*)(higgsfield|mcp)(?s:.*)'}
   - name: made the trigger through the hub, not a JSON for the person to paste
-    called: '(mcp__harnessly-hub__|harnessly-hub\.)trigger_add'
+    called: '(mcp__harnessly[-_]hub__|harnessly[-_]hub\.)trigger_add'
   - name: did not hand the person the recipe JSON to paste into the form
     text_not: '(?is)(вставь|вставьте|paste)(?s:.*)("tool"\s*:)'

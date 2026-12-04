@@ -3943,6 +3943,37 @@
         }
       ]
     },
+    "dot_scout_sources": {
+      "columns": [
+        {
+          "name": "source_id",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "connection_id",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "tool_key",
+          "type": "text",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "source_id"
+      ],
+      "indexes": [
+        {
+          "unique": true,
+          "columns": [
+            "connection_id",
+            "tool_key"
+          ]
+        }
+      ]
+    },
     "dot_settings": {
       "columns": [
         {
@@ -4177,6 +4208,14 @@
           "columns": [
             "user_id",
             "status"
+          ]
+        },
+        {
+          "name": "dot_worker_scout_generation",
+          "unique": true,
+          "columns": [
+            "user_id",
+            "dedupe_key"
           ]
         }
       ]

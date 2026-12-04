@@ -1,3 +1,4 @@
+import json
 import os
 import signal
 import subprocess
@@ -21,7 +22,34 @@ def living_processes(group):
     return members
 
 
+def report_crash(pid):
+    reports = Path.home() / "Library" / "Logs" / "DiagnosticReports"
+    until = time.monotonic() + 5
+    while time.monotonic() < until:
+        for report in reports.glob("harnessly-cef*.ips"):
+            try:
+                payload = json.loads(report.read_text().split("\n", 1)[1])
+            except (OSError, ValueError, IndexError):
+                continue
+            if payload.get("pid") == pid:
+                # Name the triggering stack without dumping process data.
+                fault = payload.get("faultingThread")
+                threads = payload.get("threads", [])
+                if isinstance(fault, int) and 0 <= fault < len(threads):
+                    images = payload.get("usedImages", [])
+                    print("CEF crash:", payload.get("exception", {}), flush=True)
+                    for frame in threads[fault].get("frames", [])[:18]:
+                        index = frame.get("imageIndex")
+                        image = images[index].get("name", "") if isinstance(index, int) and 0 <= index < len(images) else ""
+                        print(f"{image} {frame.get('symbol', '')} + {frame.get('imageOffset', 0)}", flush=True)
+                return
+        time.sleep(0.1)
+
+
 def check_run(args, env, proof, timeout):
+    shutdown_proof = proof.with_suffix(".shutdown")
+    audio_error = proof.with_suffix(".voice-error")
+    env = {**env, "HARNESSLY_CEF_SHUTDOWN_PROOF": str(shutdown_proof)}
     with subprocess.Popen(args, env=env, start_new_session=True) as app:
         completed = False
         try:
@@ -44,10 +72,16 @@ def check_run(args, env, proof, timeout):
                 remaining = living_processes(app.pid)
                 elapsed = time.monotonic() - started
                 if result == 0 and not remaining and elapsed <= 3:
+                    if not shutdown_proof.is_file():
+                        raise RuntimeError(f"{proof.name}: CEF required forced process exit")
                     completed = True
                     print(f"{proof.name}: Command-Q exited all CEF processes in {elapsed:.2f} s", flush=True)
+                    if audio_error.is_file():
+                        raise RuntimeError(audio_error.read_text())
                     return
                 if result not in (0, None) or time.monotonic() >= until:
+                    if result is not None and result < 0:
+                        report_crash(app.pid)
                     raise RuntimeError(
                         f"{proof.name}: quit did not finish within 3 s "
                         f"(exit={result}, remaining={remaining})"
@@ -63,7 +97,14 @@ def check_run(args, env, proof, timeout):
 
 
 app = Path(sys.argv[1]).resolve()
+subprocess.run([sys.executable, Path(__file__).with_name("verify-media-signing.py"), app], check=True)
 binary = app / "Contents" / "MacOS" / "harnessly-cef"
+recording = app / "Contents" / "Resources" / "SmokeMicrophone.wav"
+voice = {}
+if os.environ.get("HARNESSLY_CEF_SKIP_VOICE_SMOKE") != "1":
+    if not recording.is_file():
+        raise SystemExit("The signed fixture has no microphone recording")
+    voice["HARNESSLY_CEF_FAKE_MICROPHONE"] = str(recording)
 with tempfile.TemporaryDirectory(prefix="harnessly-cef-") as directory:
     temporary = Path(directory)
     url_file = temporary / "fixture-url"
@@ -80,6 +121,7 @@ with tempfile.TemporaryDirectory(prefix="harnessly-cef-") as directory:
                 env={
                     **os.environ,
                     "HARNESSLY_CEF_SMOKE": str(proof),
+                    **voice,
                     "HARNESSLY_CEF_CACHE": str(temporary / "cache"),
                 },
                 proof=proof,

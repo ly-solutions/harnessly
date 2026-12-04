@@ -2,6 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Harnessly uses your microphone for voice input and voice conversations when you start them.</string>
+  <key>NSCameraUsageDescription</key>
+  <string>Harnessly requests camera access only for features you choose to use.</string>
   <key>SUFeedURL</key>
   <string>https://github.com/ly-solutions/harnessly/releases/download/desktop-cef-nightly/appcast.xml</string>
   <key>SUPublicEDKey</key>

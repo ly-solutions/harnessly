@@ -97,7 +97,7 @@ wrap_with_args! {
     fn on_after_created(&self, browser: Option<&mut Browser>) {
       if let (Some(browser), Some(opener)) = (browser.as_deref(), self.opener.as_ref()) {
         if let Some(family) = self.popup_family.upgrade() {
-          let _ = self.sender.send(Message::PopupCreated(opener.clone(), browser.identifier(), family.clone()));
+          let _ = self.sender.send(Message::PopupCreated(opener.clone(), browser.clone(), family.clone()));
           self.context.wake_event_loop();
           family.created(browser, opener, &self.frame_navigation_state);
         } else if let Some(host) = browser.host() {
@@ -214,6 +214,15 @@ wrap_with_args! {
     /// nothing to destroy and no top-level window the default could close: CEF
     /// completes the close itself.
     fn do_close(&self, browser: Option<&mut Browser>) -> std::os::raw::c_int {
+      #[cfg(target_os = "macos")]
+      if self.opener.is_some()
+        && let Some(browser) = browser.as_deref()
+        && crate::platform::macos::is_native_popup(browser)
+        && self.sender.send(Message::DestroyPopupHost(browser.identifier())).is_ok()
+      {
+        self.context.wake_event_loop();
+        return 1;
+      }
       if browser.as_ref().is_none_or(|browser| browser.is_popup() != 0) {
         return 0;
       }
@@ -241,11 +250,12 @@ wrap_with_args! {
       if let Some(family) = self.popup_family.upgrade() {
         family.closed(&self.frame_navigation_state, browser.identifier());
       }
+      if self.opener.is_some() {
+        let _ = self.sender.send(Message::PopupClosed(browser.identifier()));
+        self.context.wake_event_loop();
+        return;
+      }
       if browser.is_popup() != 0 {
-        if self.opener.is_some() {
-          let _ = self.sender.send(Message::PopupClosed(browser.identifier()));
-          self.context.wake_event_loop();
-        }
         return;
       }
       let _ = self

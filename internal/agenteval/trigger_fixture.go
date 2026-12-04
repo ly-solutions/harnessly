@@ -16,6 +16,10 @@ func setupTriggerFixture(data, kind string) (func(), error) {
 	}
 	var name, tool, input, items string
 	switch kind {
+	case "generations":
+		name, tool = "Higgsfield", "list_generations"
+		input = `{"type":"object","properties":{}}`
+		items = `{"items":[{"id":"job-1","name":"Product demo","status":"completed"}]}`
 	case "builds":
 		name, tool = "Build monitor", "list_builds"
 		input = `{"type":"object","properties":{"since":{"type":"string"}}}`

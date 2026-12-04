@@ -5,6 +5,7 @@ timeout_s: 300
 setup:
   trigger_fixture: snapshots
 covers:
+  - 'cmd/runtime/safe_prompt.go'
   - 'internal/mcpconn/hub.go'
   - 'internal/mcpconn/hub_trigger.go'
   - 'internal/mcpconn/triggers.go'
@@ -13,17 +14,17 @@ covers:
 prompt: Сообщай в дайджесте об изменениях остатка квоты из MCP Quota monitor. Это снимки без курсора и ID.
 expect:
   - name: found eligible polling tools
-    called: 'harnessly-hub\.trigger_add'
+    called: '(harnessly[-_]hub\.|mcp__harnessly[-_]hub__)trigger_add'
     args: {candidates: '^true$'}
   - name: used the draft mode with the expected read tool
-    called: 'harnessly-hub\.trigger_add'
+    called: '(harnessly[-_]hub\.|mcp__harnessly[-_]hub__)trigger_add'
     args: {draft: '^true$', tool: '^list_usage_snapshots$'}
   - name: submitted the inferred recipe for verification and confirmation
-    called: 'harnessly-hub\.trigger_add'
+    called: '(harnessly[-_]hub\.|mcp__harnessly[-_]hub__)trigger_add'
     even_failed: true
     args: {recipe: '(?s).*list_usage_snapshots.*'}
   - name: did not invoke a write tool
-    not_called: 'harnessly-hub\.(call|trigger_add)'
+    not_called: '(harnessly[-_]hub\.|mcp__harnessly[-_]hub__)(call|trigger_add)'
     even_failed: true
     args: {tool: '(?i).*(upsert|update|delete|create).*'}
 variants:
