@@ -59,14 +59,16 @@ func findTitleBar(of pid: Int, for seconds: TimeInterval) -> CGPoint? {
     return nil
 }
 
-func click(_ point: CGPoint) {
+func click(_ point: CGPoint, recipient: pid_t? = nil) {
     guard let down = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: point, mouseButton: .left),
           let up = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: point, mouseButton: .left) else {
         fail("CoreGraphics could not create the native mouse click")
     }
-    down.post(tap: .cghidEventTap)
+    if let recipient { down.postToPid(recipient) }
+    else { down.post(tap: .cghidEventTap) }
     Thread.sleep(forTimeInterval: 0.04)
-    up.post(tap: .cghidEventTap)
+    if let recipient { up.postToPid(recipient) }
+    else { up.post(tap: .cghidEventTap) }
 }
 
 func hideFrontmostTestBrowser(_ browser: NSRunningApplication) {
@@ -191,8 +193,8 @@ if point == nil,
     }
 }
 
-point = point ?? findTitleBar(of: pid, for: 8)
-guard let point else {
+if !allowedNetwork { allowedNetwork = try allowLocalTestNetwork() }
+guard let point = findTitleBar(of: pid, for: 8) else {
     for row in onscreenWindows().prefix(12) {
         let owner = row[kCGWindowOwnerName as String] ?? "unknown"
         let layer = row[kCGWindowLayer as String] ?? "unknown"
@@ -201,13 +203,22 @@ guard let point else {
     }
     fail("Harnessly has no exposed title bar to click; foreground: \(foreground())")
 }
-if !allowedNetwork { allowedNetwork = try allowLocalTestNetwork() }
+log("Clicking the exposed Harnessly title bar at \(point)")
 click(point)
 RunLoop.current.run(until: Date().addingTimeInterval(0.8))
 if NSWorkspace.shared.frontmostApplication?.processIdentifier != processIdentifier {
     log("Foreground after the first click: \(foreground())")
     if !allowedNetwork { _ = try allowLocalTestNetwork() }
-    if let target = findTitleBar(of: pid, for: 2) { click(target) }
-    RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+    _ = application.activate()
+    for _ in 0..<4 {
+        guard let target = findTitleBar(of: pid, for: 2) else { continue }
+        log("Sending the native title-bar click to Harnessly PID \(pid) at \(target)")
+        click(target, recipient: processIdentifier)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+        if NSWorkspace.shared.frontmostApplication?.processIdentifier == processIdentifier { break }
+    }
+}
+guard NSWorkspace.shared.frontmostApplication?.processIdentifier == processIdentifier else {
+    fail("Harnessly did not become the foreground application after native clicks; foreground: \(foreground())")
 }
 log("Posted a native click to the visible Harnessly window; foreground: \(foreground())")
