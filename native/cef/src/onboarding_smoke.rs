@@ -50,18 +50,45 @@ pub fn start_relaunch(app: &AppHandle, proof: PathBuf) -> Result<()> {
                     r"(() => {
                         const field = document.querySelector('.hx-composer__input');
                         const nav = performance.getEntriesByType('navigation')[0];
+                        const resources = performance.getEntriesByType('resource').map(r => {
+                            const url = new URL(r.name);
+                            const path = url.origin === location.origin ? url.pathname
+                                .replace(/[0-9a-f]{8}(-[0-9a-f-]{27})?/ig, ':id')
+                                .replace(/tab-[a-z0-9]+/g, 'tab-:id') : '<external>';
+                            return [r.initiatorType, path, r.startTime, r.responseStart, r.responseEnd, r.transferSize];
+                        });
+
                         return {
                             ready: Boolean(field && !field.disabled && field.getClientRects().length),
                             path: location.pathname, visibility: document.visibilityState,
                             documentReadyMs: performance.now(), responseStartMs: nav?.responseStart,
                             firstPaint: performance.getEntriesByType('paint').map(p => [p.name, p.startTime]),
-                            transferBytes: performance.getEntriesByType('resource').reduce((n, r) => n + r.transferSize, 0)
+                            transferBytes: resources.reduce((n, r) => n + r[5], 0),
+                            document: [nav?.responseStart, nav?.responseEnd, nav?.domInteractive, nav?.domComplete],
+                            slowest: resources.toSorted((a, b) => (b[4] - b[2]) - (a[4] - a[2])).slice(0, 20),
+                            api: resources.filter(r => ['fetch', 'xmlhttprequest'].includes(r[0])).slice(0, 30)
                         };
                     })()",
                 )?;
                 Ok((last["ready"] == true).then(|| last.clone()))
             }).map_err(|error| format!("{error}, last document: {last}"))?;
             crate::startup_mark("hub_interactive");
+            let frames = evaluate(
+                &chat,
+                r"new Promise(resolve => {
+                    const observer = new PerformanceObserver(list => {
+                        observer.disconnect();
+                        resolve(list.getEntries().map(f => ({
+                            start: f.startTime, duration: f.duration, blocking: f.blockingDuration,
+                            scripts: f.scripts.map(s => [s.invokerType, s.duration])
+                        })));
+                    });
+                    observer.observe({type: 'long-animation-frame', buffered: true});
+                    setTimeout(() => { observer.disconnect(); resolve([]); }, 100);
+                })",
+            )?;
+            let mut document = document;
+            document["longFrames"] = frames;
             fs::write(proof, serde_json::to_vec(&document)?)?;
             Ok(())
         };
@@ -298,9 +325,17 @@ fn exercise_chat_voice(chat: &Cdp) -> Result<()> {
     Ok(())
 }
 
-fn check_notch_question(chat: &Cdp, hub: &str, workspace: uuid::Uuid, conversation: &str) -> Result<(String, String)> {
+fn check_notch_question(
+    chat: &Cdp,
+    hub: &str,
+    workspace: uuid::Uuid,
+    conversation: &str,
+) -> Result<(String, String)> {
     let hub = serde_json::to_string(hub)?;
-    let machine = evaluate(chat, &format!(r"(
+    let machine = evaluate(
+        chat,
+        &format!(
+            r"(
         async () => {{
             const opened = new URLSearchParams(location.search).get('c')?.match(/^agent:([^:]+):tab-/)?.[1];
             if (opened) return opened;
@@ -309,17 +344,30 @@ fn check_notch_question(chat: &Cdp, hub: &str, workspace: uuid::Uuid, conversati
             const machines = await response.json();
             return Array.isArray(machines) && machines.length === 1 ? machines[0].id : null;
         }}
-    )()"))?;
-    let machine = machine.as_str().ok_or("The hosted chat did not name its runtime")?;
-    let device = when(chat, "the current workspace's paired Mac", 20, &format!(r"(
+    )()"
+        ),
+    )?;
+    let machine = machine
+        .as_str()
+        .ok_or("The hosted chat did not name its runtime")?;
+    let device = when(
+        chat,
+        "the current workspace's paired Mac",
+        20,
+        &format!(
+            r"(
         async () => {{
             const response = await fetch(new URL('/api/me/devices', {hub}));
             if (!response.ok) return null;
             const {{ devices }} = await response.json();
             return devices?.find(device => device.os === 'macos' && device.online)?.id ?? null;
         }}
-    )()"))?;
-    let device = device.as_str().ok_or("The signed-in workspace did not list its Mac")?;
+    )()"
+        ),
+    )?;
+    let device = device
+        .as_str()
+        .ok_or("The signed-in workspace did not list its Mac")?;
     send_prompt(chat, "askquestions please")?;
     let question = when(
         chat,
@@ -327,7 +375,9 @@ fn check_notch_question(chat: &Cdp, hub: &str, workspace: uuid::Uuid, conversati
         35,
         "document.querySelector('.hx-stage .hx-ask[data-state=open]')?.dataset.questionId ?? null",
     )?;
-    let question = question.as_str().ok_or("The question did not expose its ID")?;
+    let question = question
+        .as_str()
+        .ok_or("The question did not expose its ID")?;
     let mut request = json!({
         "version": 1, "workspaceId": workspace, "deviceId": "dv_wrong_owner",
         "machineId": machine, "conversationId": conversation, "questionId": question,
@@ -339,7 +389,9 @@ fn check_notch_question(chat: &Cdp, hub: &str, workspace: uuid::Uuid, conversati
     }
     request["deviceId"] = json!(device);
     if !crate::xpc::answer_question_for_smoke(request)? {
-        return Err("The App did not submit the valid notch answer under the owner's session".into());
+        return Err(
+            "The App did not submit the valid notch answer under the owner's session".into(),
+        );
     }
     when(
         chat,
@@ -351,7 +403,13 @@ fn check_notch_question(chat: &Cdp, hub: &str, workspace: uuid::Uuid, conversati
     Ok((machine.to_owned(), device.to_owned()))
 }
 
-fn check_notch_file(chat: &Cdp, workspace: uuid::Uuid, machine: &str, device: &str, conversation: &str) -> Result<()> {
+fn check_notch_file(
+    chat: &Cdp,
+    workspace: uuid::Uuid,
+    machine: &str,
+    device: &str,
+    conversation: &str,
+) -> Result<()> {
     use std::{io::Write, os::unix::fs::OpenOptionsExt};
 
     struct Stage(PathBuf);
@@ -363,12 +421,19 @@ fn check_notch_file(chat: &Cdp, workspace: uuid::Uuid, machine: &str, device: &s
 
     let id = uuid::Uuid::new_v4();
     let root = dirs::data_dir().ok_or("The test runner has no Application Support folder")?;
-    let directory = root.join("Harnessly Agent").join("Notch Drops").join(id.to_string().to_uppercase());
+    let directory = root
+        .join("Harnessly Agent")
+        .join("Notch Drops")
+        .join(id.to_string().to_uppercase());
     fs::create_dir_all(&directory)?;
     let stage = Stage(directory);
     let name = "notch-attachment-check.txt";
-    fs::OpenOptions::new().create_new(true).write(true).mode(0o600)
-        .open(stage.0.join(name))?.write_all(b"Notch drop test fixture\n")?;
+    fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .mode(0o600)
+        .open(stage.0.join(name))?
+        .write_all(b"Notch drop test fixture\n")?;
     let payload = json!({
         "version": 1, "workspaceId": workspace, "deviceId": device, "machineId": machine,
         "conversationId": conversation, "dropId": id, "name": name,
@@ -378,10 +443,16 @@ fn check_notch_file(chat: &Cdp, workspace: uuid::Uuid, machine: &str, device: &s
     }
     let attachment = ".hx-stage .hx-attach[data-status=ready][title='notch-attachment-check.txt']";
     let selector = serde_json::to_string(attachment)?;
-    when(chat, "the dropped file uploaded in the selected draft", 40,
-         &format!("Boolean(document.querySelector({selector}))"))?;
+    when(
+        chat,
+        "the dropped file uploaded in the selected draft",
+        40,
+        &format!("Boolean(document.querySelector({selector}))"),
+    )?;
     click(chat, &format!("{attachment} .hx-attach__x"))?;
-    println!("Desktop journey: notch drop reached the selected chat draft through its normal upload flow");
+    println!(
+        "Desktop journey: notch drop reached the selected chat draft through its normal upload flow"
+    );
     Ok(())
 }
 
@@ -485,7 +556,9 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
     let id = id.as_str().ok_or("Missing chat identifier")?;
     let question_workspace = app
         .state::<crate::desktop::DesktopState>()
-        .lock().unwrap().active
+        .lock()
+        .unwrap()
+        .active
         .ok_or("Missing active chat workspace")?;
     let (machine, device) = check_notch_question(&chat, &hub, question_workspace, id)?;
     check_notch_file(&chat, question_workspace, &machine, &device, id)?;

@@ -255,6 +255,8 @@ fn entry() -> Result<()> {
     } else {
         runtime
     };
+    #[cfg(feature = "smoke")]
+    let runtime = runtime.with_settings(|_| startup_mark("cef_initialize_enter"));
     #[cfg(target_os = "macos")]
     let runtime = if let Some(registry) = registry.as_ref().filter(|_| !background) {
         startup_window::prepare(runtime, registry, pending_url.is_some())?

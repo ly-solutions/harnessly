@@ -51,6 +51,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
+  const [replyTo, setReplyTo] = useState<IDotMessage | null>(null);
   const [sending, setSending] = useState(false);
   const [paneTab, setPaneTab] = useState<TPaneTab | null>(null);
   const [selectedAtt, setSelectedAtt] = useState<IDotAttachment | null>(null);
@@ -113,10 +114,17 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
     if (!text || sending) return;
     setSending(true);
     try {
-      const { message } = await sendDotMessage(text);
+      const { message, reply, runId } = await (replyTo
+        ? sendDotMessage(text, replyTo.id)
+        : sendDotMessage(text));
       setDraft('');
-      setAwaitingReplyUntil(Date.now() + 90_000);
-      setState((prev) => (prev ? { ...prev, messages: [...prev.messages, message] } : prev));
+      setReplyTo(null);
+      setAwaitingReplyUntil(runId ? Date.now() + 90_000 : 0);
+      setState((prev) => {
+        if (!prev) return prev;
+        const earlier = prev.messages.filter((entry) => entry.id !== message.id && entry.id !== reply?.id);
+        return { ...prev, messages: [...earlier, message, ...(reply ? [reply] : [])] };
+      });
     } finally {
       setSending(false);
     }
@@ -277,30 +285,39 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                         </div>
                       </button>
                     )}
-                    {m.attachment?.kind === 'scout_summary' &&
-                      m.actions &&
-                      m.actions.some((action) => !action.done) && (
-                        <details className="hx-dot__scout-menu">
-                          <summary className="hx-dot__ab" aria-label="Действия с опросами">
-                            ⋯
-                          </summary>
-                          <div className="hx-dot__acts">
-                            {m.actions
-                              .filter((action) => !action.done)
-                              .map((action) => (
-                                <button
-                                  key={action.id}
-                                  type="button"
-                                  className="hx-dot__ab"
-                                  disabled={busyAction === `${m.id}:${action.id}`}
-                                  onClick={() => void handleAction(m, action.id)}
-                                >
-                                  {action.label}
-                                </button>
-                              ))}
-                          </div>
-                        </details>
-                      )}
+                    {m.attachment?.kind === 'scout_summary' && (
+                      <details className="hx-dot__scout-menu">
+                        <summary className="hx-dot__ab" aria-label="Действия с опросами">
+                          ⋯
+                        </summary>
+                        <div className="hx-dot__acts">
+                          <button
+                            type="button"
+                            className="hx-dot__ab"
+                            onClick={(event) => {
+                              setReplyTo(m);
+                              const details = event.currentTarget.closest('details');
+                              if (details) details.open = false;
+                            }}
+                          >
+                            Ответить
+                          </button>
+                          {m.actions
+                            ?.filter((action) => !action.done)
+                            .map((action) => (
+                              <button
+                                key={action.id}
+                                type="button"
+                                className="hx-dot__ab"
+                                disabled={busyAction === `${m.id}:${action.id}`}
+                                onClick={() => void handleAction(m, action.id)}
+                              >
+                                {action.label}
+                              </button>
+                            ))}
+                        </div>
+                      </details>
+                    )}
                     {m.attachment?.kind !== 'scout_summary' && m.actions && m.actions.length > 0 && (
                       <div className="hx-dot__acts">
                         {m.actions.map((act) =>
@@ -350,6 +367,14 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
         </div>
 
         <div className="hx-dot__comp">
+          {replyTo && (
+            <div className="hx-dot__comp-row">
+              <small>Ответ на сводку Дота</small>
+              <button type="button" className="hx-dot__ab" onClick={() => setReplyTo(null)}>
+                Отменить ответ
+              </button>
+            </div>
+          )}
           {/* The product's own field (the chat's composer, with the machine's voice), not a look-alike of it. */}
           <ReplyMachine.Provider value={machine}>
             <CardReply
@@ -368,7 +393,9 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
               onClick={() => setPaneTab((p) => (p === 'watch' ? null : 'watch'))}
             >
               <i className="hx-dot__star">✺</i>
-              <span>{state?.paused ? 'Дот на паузе' : fastPoll ? 'Дот проверяет…' : 'Дот'}</span>
+              <span>
+                {state?.paused ? 'Дот на паузе' : awaitingReplyUntil > 0 ? 'Жду ответа Дота…' : 'Дот'}
+              </span>
             </button>
           </div>
         </div>

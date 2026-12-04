@@ -96,8 +96,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const fetchDotState = (): Promise<IDotState> =>
   request<IDotState>('/api/dot/state', { method: 'GET' });
 
-export const sendDotMessage = (body: string): Promise<{ message: IDotMessage; runId: string }> =>
-  request('/api/dot/messages', { method: 'POST', body: JSON.stringify({ body }) });
+export const sendDotMessage = (
+  body: string,
+  replyTo?: string,
+): Promise<{ message: IDotMessage; reply?: IDotMessage; runId: string }> =>
+  request('/api/dot/messages', { method: 'POST', body: JSON.stringify({ body, replyTo }) });
 
 export const runDotAction = (
   messageId: string,

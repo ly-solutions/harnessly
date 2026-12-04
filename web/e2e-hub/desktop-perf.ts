@@ -1,5 +1,5 @@
 import { execFile, spawn } from 'node:child_process';
-import { mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { lstatSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { chromium, expect, type BrowserContext } from '@playwright/test';
@@ -23,20 +23,41 @@ export async function idleCpu(pid: number): Promise<unknown> {
   return JSON.parse(stdout);
 }
 
-// Keep the signed-in test workspace intact while making its Chromium HTTP cache cold.
-const removeTestCaches = (path: string, depth = 0) => {
+// Keep the signed-in test workspace intact. Evict one family of caches at a
+// time so shader/code cache warmup is distinguishable from HTTP traffic.
+const removeTestCaches = (path: string, names: ReadonlySet<string>, depth = 0) => {
   for (const entry of readdirSync(path, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
     const directory = join(path, entry.name);
-    if (['Cache', 'Code Cache', 'GPUCache'].includes(entry.name)) rmSync(directory, { recursive: true });
-    else if (depth < 3) removeTestCaches(directory, depth + 1);
+    if (names.has(entry.name)) rmSync(directory, { recursive: true });
+    else if (depth < 3) removeTestCaches(directory, names, depth + 1);
   }
 };
 
+const profileLocks = (root: string) =>
+  [
+    root,
+    ...readdirSync(root)
+      .filter((name) => name.startsWith('DataStore-'))
+      .map((name) => join(root, name)),
+  ].flatMap((path) =>
+    ['SingletonLock', 'SingletonSocket', 'SingletonCookie'].flatMap((name) =>
+      lstatSync(join(path, name), { throwIfNoEntry: false }) ? [name] : [],
+    ),
+  );
+
 export async function measureStartup(binary: string, root: string, profile: string) {
-  removeTestCaches(join(profile, 'cef'));
+  const cache = join(profile, 'cef');
   const results = [];
-  for (const temperature of ['cold HTTP cache', 'warm HTTP cache']) {
+  for (const { temperature, clear } of [
+    { temperature: 'first warm launch', clear: [] },
+    { temperature: 'cold HTTP cache', clear: ['Cache', 'Code Cache'] },
+    { temperature: 'warm HTTP cache', clear: [] },
+    { temperature: 'cold GPU cache', clear: ['GPUCache', 'DawnWebGPUCache', 'GrShaderCache', 'ShaderCache'] },
+    { temperature: 'second warm launch', clear: [] },
+  ]) {
+    if (clear.length) removeTestCaches(cache, new Set(clear));
+    const locksBeforeStart = profileLocks(cache);
     const proof = join(root, 'desktop-startup-proof');
     rmSync(proof, { force: true });
     const requested = performance.now();
@@ -73,6 +94,7 @@ export async function measureStartup(binary: string, root: string, profile: stri
       expect(interactiveMs).not.toBeNull();
       results.push({
         temperature,
+        locksBeforeStart,
         windowMs,
         interactiveMs,
         phases,
@@ -89,7 +111,7 @@ export async function measureChrome(root: string, address: string, authenticated
   const profile = join(root, 'stock-chrome-profile');
   mkdirSync(profile);
   const launched = performance.now();
-  const process = spawn(
+  const chrome = spawn(
     '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
     [
       '--remote-debugging-port=0',
@@ -100,9 +122,9 @@ export async function measureChrome(root: string, address: string, authenticated
     ],
     { stdio: 'ignore' },
   );
-  if (!process.pid) throw new Error('Could not launch Google Chrome');
+  if (!chrome.pid) throw new Error('Could not launch Google Chrome');
   try {
-    const firstWindowMs = await visibleWindow(process.pid, launched);
+    const firstWindowMs = await visibleWindow(chrome.pid, launched);
     let port = '';
     await expect
       .poll(() => {
@@ -120,6 +142,10 @@ export async function measureChrome(root: string, address: string, authenticated
       await context.addCookies(await authenticated.cookies(address));
       const page = context.pages()[0] ?? (await context.newPage());
       await page.goto(address);
+      const windowProbe = process.env.HARNESSLY_TEST_MAC_WINDOW_PROBE!;
+      await execute(windowProbe, [String(chrome.pid), 'activate']);
+      await page.bringToFront();
+      await page.waitForFunction('!document.hidden && document.hasFocus()');
       await expect(
         page.getByText('Fake agent reply: Desktop journey chat', { exact: false }).first(),
       ).toBeVisible();
@@ -154,8 +180,9 @@ export async function measureChrome(root: string, address: string, authenticated
       const drop = await page.waitForFunction('window.harnesslyFileDrop()');
       const fileDrop = await drop.jsonValue();
       expect(fileDrop).toMatchObject({ bytes: 50 * 1024 * 1024 });
+      await page.waitForFunction("!document.querySelector('.hx-attach[data-status=uploading]')");
       const webGpu = await page.evaluate('window.harnesslyPerformanceFixture.gpu()');
-      const idle = await idleCpu(process.pid);
+      const idle = await idleCpu(chrome.pid);
       const cdp = await browser.newBrowserCDPSession();
       const chromeGpu = await cdp.send('SystemInfo.getInfo');
       return { firstWindowMs, frames, keyToNextFrameMs, fileDrop, webGpu, idle, chromeGpu };
@@ -163,6 +190,6 @@ export async function measureChrome(root: string, address: string, authenticated
       await browser.close();
     }
   } finally {
-    process.kill();
+    chrome.kill();
   }
 }

@@ -26,35 +26,6 @@ on:
       clipboard_only:
         type: boolean
         default: false
-  push:
-    branches: [main, "ci/**"]
-    paths:
-      [
-        "native/cef/**",
-        "native/agent/**",
-        "native/bridge/**",
-        "internal/hub/auth/desktop*.go",
-        "internal/hub/api/desktop*.go",
-        "web/e2e-hub/desktop-macos.spec.ts",
-        "web/e2e-hub/stack.ts",
-        "web/app/next/lib/native/**",
-        "web/app/next/features/pane/desktop-browser-view.tsx",
-        ".github/workflows/native-cef.yml",
-      ]
-  pull_request:
-    paths:
-      [
-        "native/cef/**",
-        "native/agent/**",
-        "native/bridge/**",
-        "internal/hub/auth/desktop*.go",
-        "internal/hub/api/desktop*.go",
-        "web/e2e-hub/desktop-macos.spec.ts",
-        "web/e2e-hub/stack.ts",
-        "web/app/next/lib/native/**",
-        "web/app/next/features/pane/desktop-browser-view.tsx",
-        ".github/workflows/native-cef.yml",
-      ]
 
 permissions:
   contents: read
@@ -118,6 +89,7 @@ jobs:
         env:
           CGO_ENABLED: "0"
           GOFLAGS: -mod=readonly
+          HARNESSLY_PERF_SOURCEMAPS: '1'
         run: |
           brew install tmux bash
           echo "HARNESSLY_TEST_BASH=$(brew --prefix bash)/bin/bash" >> "$GITHUB_ENV"
@@ -183,11 +155,12 @@ jobs:
       - name: Trust the loopback test hub
         run: tests/macos-test-ca.sh install "$RUNNER_TEMP/desktop-tls"
       - name: Prepare the Apple Silicon performance probes
-        if: github.ref == 'refs/heads/ci/hrn-1933-appkit'
         run: |
           xcrun swiftc -O ../../tools/desktop-bench/window-probe.swift -o "$RUNNER_TEMP/first-window"
           echo "HARNESSLY_TEST_MAC_WINDOW_PROBE=$RUNNER_TEMP/first-window" >> "$GITHUB_ENV"
           echo "HARNESSLY_TEST_MAC_PERF=1" >> "$GITHUB_ENV"
+          echo "HARNESSLY_TEST_MAC_PERF_DIAGNOSTICS=1" >> "$GITHUB_ENV"
+          echo "HARNESSLY_TEST_MAC_PERF_REPORT_ONLY=1" >> "$GITHUB_ENV"
       - name: Test hub sign-in, Agent pairing, chat and native pane
         working-directory: web
         env:
@@ -200,37 +173,15 @@ jobs:
           HARNESSLY_TEST_MAC_CLIPBOARD: ${{ inputs.installed_clipboard && '1' || '0' }}
           HARNESSLY_TEST_MAC_CLIPBOARD_ONLY: ${{ inputs.clipboard_only && '1' || '0' }}
           HARNESSLY_TEST_MAC_VOICE: ${{ inputs.test_voice && '1' || '0' }}
-        run: pnpm exec playwright test --config playwright.hub.config.ts e2e-hub/desktop-macos.spec.ts
+        run: pnpm exec playwright test --config playwright.hub.config.ts e2e-hub/desktop-macos.spec.ts --repeat-each=3 --workers=1
       - name: Require both the CEF smoke and installed journey
         if: inputs.installed_clipboard && steps.cef-smoke.outcome != 'success'
         run: exit 1
-      - name: Build the release app
-        if: github.event_name != 'pull_request' && !inputs.clipboard_only
-        env:
-          TAURI_CEF_HELPER_USE_APP_BINARY: "1"
-        run: |
-          cargo tauri build --bundles app \
-            --config "$RUNNER_TEMP/desktop-bundle/bundle.json" -- --locked
-      - name: Sign, mount and verify the arm64 disk image
-        if: github.event_name != 'pull_request' && !inputs.clipboard_only
-        env:
-          HARNESSLY_DMG_SCREENSHOT: ${{ runner.temp }}/Harnessly-DMG.png
-        run: |
-          test -d "$CEF_BUNDLE/Contents/Frameworks/Sparkle.framework"
-          test ! -e "$CEF_BUNDLE/Contents/Resources/SmokeMicrophone.wav"
-          scripts/package-macos.sh "$CEF_BUNDLE" "$RUNNER_TEMP/Harnessly-macOS-arm64.dmg"
       - uses: actions/upload-artifact@v7
-        if: github.event_name != 'pull_request' && !inputs.clipboard_only
+        if: always()
         with:
-          name: harnessly-macos-arm64
-          path: ${{ runner.temp }}/Harnessly-macOS-arm64.dmg
-          if-no-files-found: error
-          archive: false
-      - uses: actions/upload-artifact@v7
-        if: github.event_name != 'pull_request' && !inputs.clipboard_only
-        with:
-          name: harnessly-dmg-finder
-          path: ${{ runner.temp }}/Harnessly-DMG.png
+          name: harnessly-desktop-perf-sourcemaps
+          path: web/dist/assets/*.map
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
         if: always()

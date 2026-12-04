@@ -222,25 +222,11 @@ func (s *Service) FireDueAlarms(ctx context.Context) error {
 
 // DispatchQueued starts queued Dot worker runs respecting MaxActiveSlotsPerUser (2) and connected machines.
 func (s *Service) DispatchQueued(ctx context.Context) error {
-	rows, err := s.d.DB.Query(ctx, `SELECT id, user_id, trigger_kind, source_kind, safety_mode, dedupe_key, prompt_context, watch_item_id
-		FROM dot_worker_runs WHERE status = ? ORDER BY created_at ASC LIMIT 20`, RunQueued)
+	queued, err := s.queuedWorkers(ctx)
 	if err != nil {
 		return err
 	}
-	var queued []WorkerRun
-	for rows.Next() {
-		var r WorkerRun
-		if err := rows.Scan(&r.ID, &r.UserID, &r.TriggerKind, &r.SourceKind, &r.SafetyMode, &r.DedupeKey, &r.PromptContext, &r.WatchItemID); err != nil {
-			rows.Close()
-			return err
-		}
-		queued = append(queued, r)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	for _, r := range queued {
+	for i, r := range queued {
 		paused, err := s.IsPaused(ctx, r.UserID)
 		if err != nil || paused {
 			continue
@@ -266,6 +252,13 @@ func (s *Service) DispatchQueued(ctx context.Context) error {
 		}
 		if machineID == "" {
 			continue
+		}
+		if r.TriggerKind == TriggerDelta {
+			r, err = s.batchQueuedDelta(ctx, r, queued[i+1:])
+			if err != nil {
+				s.d.Log.Warn("dot could not batch deltas", "run", r.ID, "error", err)
+				continue
+			}
 		}
 		if err := s.startRunOnMachine(ctx, r, machineID); err != nil {
 			s.d.Log.Warn("dot worker start failed", "run", r.ID, "machine", machineID, "error", err)
@@ -340,7 +333,7 @@ func (s *Service) startRunOnMachine(ctx context.Context, run WorkerRun, machineI
 		if err != nil {
 			return err
 		}
-		prompt = s.scoutPrompt(c.Name, options)
+		prompt = s.scoutPrompt(c.Name, options, t.Hint)
 	} else {
 		prompt = s.buildWorkerPrompt(run)
 	}
@@ -416,6 +409,7 @@ func (s *Service) buildWorkerPrompt(run WorkerRun) string {
 
 Событие (%[3]s):
 %[4]s
+Если есть batch, оцени основное событие и весь пакет вместе, затем дай один итог.
 
 В конце один раз отправь итог: %[5]s
 summary — коротко и по-человечески (1–2 предложения, без воды); quiet — закрыть молча, urgent — человеку надо знать сейчас; без --outcome — обычная строка в чате.
@@ -432,6 +426,7 @@ summary — коротко и по-человечески (1–2 предлож�
 
 Контекст (%[3]s):
 %[4]s
+Если есть batch, оцени основное событие и весь пакет вместе, затем дай один итог.
 
 В конце один раз отправь итог: %[5]s
 summary — то, что увидит человек, коротко и по делу; quiet — закрыть молча, urgent — нужно знать сейчас (уйдёт пушем); без --outcome — обычная строка в чате.

@@ -316,7 +316,9 @@ const Markdown = ({ md, paths = false, guide }: IMarkdownProps) => {
   const tree = render(md, paths);
   // An ```html card names its mockup by the answer's first line when the page has no heading.
   return (
-    <div className="hx-md">{md.includes('```html') ? <AnswerText value={md}>{tree}</AnswerText> : tree}</div>
+    <div className="hx-md" data-long={md.length > 2000 && md.split(/\n{2,}/).length > 32 ? true : undefined}>
+      {md.includes('```html') ? <AnswerText value={md}>{tree}</AnswerText> : tree}
+    </div>
   );
 };
 

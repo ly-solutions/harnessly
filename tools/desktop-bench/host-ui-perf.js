@@ -2,6 +2,12 @@
 (() => {
   const quantile = (values, q) => values.toSorted((a, b) => a - b)[Math.floor((values.length - 1) * q)];
   const frame = () => new Promise(requestAnimationFrame);
+  const summarize = (times, elapsed) => ({
+    fps: (times.length * 1000) / elapsed,
+    p95Ms: quantile(times, 0.95),
+    over25Ms: times.filter((n) => n > 25).length,
+    frames: times.length,
+  });
   const measure = async (ms, work) => {
     const times = [];
     const start = await frame();
@@ -12,8 +18,33 @@
       times.push(now - prior);
       prior = now;
     }
-    return { fps: (times.length * 1000) / (prior - start), p95Ms: quantile(times, 0.95),
-      over25Ms: times.filter((n) => n > 25).length, frames: times.length };
+    return summarize(times, prior - start);
+  };
+  const measurePanels = async (panel, transitions = 7) => {
+    if (typeof panel !== 'function') {
+      panel.style.transition = 'transform 300ms cubic-bezier(.2,.8,.2,1), opacity 300ms ease-out';
+    }
+    let open = false;
+    const times = [];
+    const start = await frame();
+    let prior = start;
+    for (let transition = 0; transition < transitions; transition += 1) {
+      open = !open;
+      if (typeof panel === 'function') {
+        performance.mark('harnessly-pane-toggle');
+        panel();
+      } else {
+        panel.style.transform = open ? 'translateX(0)' : 'translateX(120%)';
+        panel.style.opacity = open ? '1' : '.25';
+      }
+      const stop = prior + 400;
+      while (prior < stop) {
+        const next = await frame();
+        times.push(next - prior);
+        prior = next;
+      }
+    }
+    return summarize(times, prior - start);
   };
   const gpu = async () => {
     const gl = document.createElement('canvas').getContext('webgl2');
@@ -33,16 +64,27 @@
   };
   window.harnesslyPerformanceFixture = {
     gpu,
+    measurePanels,
     toggleHubPanel: () => {
       const button = document.querySelector('button.hx-header__tools') ??
-        document.querySelector('.hx-toolpane button.hx-pane__x');
+        document.querySelector('.hx-pane button.hx-pane__x');
       if (!button) throw new Error('The performance fixture has no panel toggle');
       button.click();
     },
     run: async (scroller, panel) => {
       const longFrames = [];
       const observer = PerformanceObserver.supportedEntryTypes.includes('long-animation-frame')
-        ? new PerformanceObserver((list) => longFrames.push(...list.getEntries().map((entry) => entry.duration)))
+        ? new PerformanceObserver((list) => {
+            longFrames.push(...list.getEntries().map((entry) => ({
+              duration: entry.duration,
+              blocked: entry.blockingDuration,
+              renderAndLayoutMs: entry.styleAndLayoutStart ? entry.startTime + entry.duration - entry.styleAndLayoutStart : 0,
+              scripts: (entry.scripts ?? []).map((script) => ({
+                name: script.sourceFunctionName || script.invoker,
+                ms: script.duration, forcedLayoutMs: script.forcedStyleAndLayoutDuration
+              })),
+            })));
+          })
         : null;
       observer?.observe({ type: 'long-animation-frame' });
       const idle = await measure(1000, () => {});
@@ -54,21 +96,7 @@
         if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1) direction = -1;
         scroller.scrollTop += direction * 12;
       });
-      let toggleAt = -400;
-      let open = false;
-      if (typeof panel !== 'function') {
-        panel.style.transition = 'transform 300ms cubic-bezier(.2,.8,.2,1), opacity 300ms ease-out';
-      }
-      const panels = await measure(2500, (now) => {
-        if (now - toggleAt < 400) return;
-        open = !open;
-        toggleAt = now;
-        if (typeof panel === 'function') panel();
-        else {
-          panel.style.transform = open ? 'translateX(0)' : 'translateX(120%)';
-          panel.style.opacity = open ? '1' : '.25';
-        }
-      });
+      const panels = await measurePanels(panel);
       observer?.disconnect();
       return { idle, scrolling, panels, longFrames, visibility: document.visibilityState };
     },

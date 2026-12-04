@@ -19,20 +19,22 @@ const BusThreadCooldown = 10 * time.Minute
 
 // BusDeltaContext is the compact structured event passed to a Dot worker from the hub's event bus.
 type BusDeltaContext struct {
-	EventID    string            `json:"eventId"`
-	Type       string            `json:"type"`
-	Source     string            `json:"source"`
-	Connection string            `json:"connection,omitempty"`
-	Actor      string            `json:"actor,omitempty"`
-	Mine       bool              `json:"mine"`
-	Thread     string            `json:"thread,omitempty"`
-	Ext        string            `json:"ext,omitempty"`
-	Ref        string            `json:"ref,omitempty"`
-	URL        string            `json:"url,omitempty"`
-	At         string            `json:"at,omitempty"`
-	MachineID  string            `json:"machineId,omitempty"`
-	Summary    string            `json:"summary,omitempty"`
-	Facts      map[string]string `json:"facts,omitempty"`
+	EventID      string            `json:"eventId"`
+	Type         string            `json:"type"`
+	Source       string            `json:"source"`
+	Connection   string            `json:"connection,omitempty"`
+	Actor        string            `json:"actor,omitempty"`
+	Mine         bool              `json:"mine"`
+	Thread       string            `json:"thread,omitempty"`
+	Ext          string            `json:"ext,omitempty"`
+	Ref          string            `json:"ref,omitempty"`
+	URL          string            `json:"url,omitempty"`
+	At           string            `json:"at,omitempty"`
+	MachineID    string            `json:"machineId,omitempty"`
+	Summary      string            `json:"summary,omitempty"`
+	Facts        map[string]string `json:"facts,omitempty"`
+	Batch        []BusDeltaContext `json:"batch,omitempty"`
+	BatchSummary string            `json:"batchSummary,omitempty"`
 }
 
 // ShouldIngestBusEvent applies deterministic 0-token rules to decide whether a hub event bus envelope

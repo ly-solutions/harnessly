@@ -1,17 +1,93 @@
 use std::{
+    fs::File,
+    io::Write,
     path::Path,
     sync::mpsc::channel,
     thread,
     time::{Duration, Instant},
 };
 
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Webview, WebviewUrl, Window, webview::WebviewBuilder};
-use tauri_runtime_cef::WebviewCefExt;
+use tauri_runtime_cef::{DevToolsProtocol, WebviewCefExt};
 
 use crate::{Result, cdp::Cdp, desktop::on_main, smoke::eval};
 
 const SCRIPT: &str = include_str!("../../../tools/desktop-bench/host-ui-perf.js");
+
+fn start_interaction_trace(
+    ui: &Webview,
+    cdp: &Cdp,
+    capture_invalidations: bool,
+) -> Result<std::sync::mpsc::Receiver<String>> {
+    let (tx, rx) = channel();
+    ui.on_dev_tools_protocol(move |message| {
+        let DevToolsProtocol::Message(bytes) = message else {
+            return;
+        };
+        let Ok(message) = serde_json::from_slice::<Value>(&bytes) else {
+            return;
+        };
+        if message["method"] == "Tracing.tracingComplete"
+            && let Some(stream) = message["params"]["stream"].as_str()
+        {
+            let _ = tx.send(stream.to_owned());
+        }
+    })?;
+    let mut categories = vec![
+        "devtools.timeline",
+        "blink.user_timing",
+        "cc",
+        "viz",
+        "toplevel",
+    ];
+    if capture_invalidations {
+        categories.extend([
+            "disabled-by-default-devtools.timeline.invalidationTracking",
+            "disabled-by-default-devtools.timeline.stack",
+        ]);
+    }
+    cdp.command(
+        None,
+        "Tracing.start",
+        json!({
+            "transferMode": "ReturnAsStream",
+            "traceConfig": { "includedCategories": categories },
+        }),
+    )?;
+    Ok(rx)
+}
+
+fn finish_interaction_trace(
+    cdp: &Cdp,
+    path: &Path,
+    rx: std::sync::mpsc::Receiver<String>,
+) -> Result<()> {
+    cdp.command(None, "Tracing.end", json!({}))?;
+    let stream = rx.recv_timeout(Duration::from_secs(12))?;
+    let mut trace = File::create(path)?;
+    loop {
+        let part = cdp.command(
+            None,
+            "IO.read",
+            json!({"handle": stream, "size": 1_048_576}),
+        )?;
+        let data = part["data"]
+            .as_str()
+            .ok_or("Trace stream returned no data")?;
+        if part["base64Encoded"] == true {
+            trace.write_all(&STANDARD.decode(data)?)?;
+        } else {
+            trace.write_all(data.as_bytes())?;
+        }
+        if part["eof"] == true {
+            break;
+        }
+    }
+    cdp.command(None, "IO.close", json!({"handle": stream}))?;
+    Ok(())
+}
 
 pub fn run(app: &AppHandle, ui: &Webview, cdp: &Cdp, proof: &Path) -> Result<Value> {
     eval(cdp, None, SCRIPT)?;
@@ -68,11 +144,14 @@ pub fn run(app: &AppHandle, ui: &Webview, cdp: &Cdp, proof: &Path) -> Result<Val
         )
     };
     let x = point["x"].as_f64().ok_or("The composer is not visible")?;
+    let trace = start_interaction_trace(ui, cdp, false)?;
+    eval(cdp, None, "performance.mark('harnessly-drag-start').name")?;
     event("dragEnter", x)?;
     for index in 0..32 {
         event("dragOver", x + f64::from(index % 10))?;
         thread::sleep(Duration::from_millis(16));
     }
+    eval(cdp, None, "performance.mark('harnessly-drag-end').name")?;
     event("drop", x)?;
     let file_drop = crate::smoke::wait("preview of the 50 MiB attachment", || {
         let data = eval(cdp, None, "window.harnesslyFileDrop()")?;
@@ -80,6 +159,38 @@ pub fn run(app: &AppHandle, ui: &Webview, cdp: &Cdp, proof: &Path) -> Result<Val
     })?;
     if file_drop["bytes"] != 50 * 1024 * 1024 {
         return Err("The drop did not contain the measured 50 MiB file".into());
+    }
+    crate::smoke::wait("the benchmark upload to settle", || {
+        let idle = eval(
+            cdp,
+            None,
+            "!document.querySelector('.hx-attach[data-status=uploading]')",
+        )?;
+        Ok((idle == true).then_some(()))
+    })?;
+    eval(
+        cdp,
+        None,
+        r"new Promise(resolve => {
+            performance.mark('harnessly-pane-start');
+            window.harnesslyPerformanceFixture
+                .measurePanels(window.harnesslyPerformanceFixture.toggleHubPanel)
+                .then(result => { performance.mark('harnessly-pane-end'); resolve(result); });
+        })",
+    )?;
+    finish_interaction_trace(cdp, &proof.with_extension("pane-trace.json"), trace)?;
+    if std::env::var_os("HARNESSLY_TEST_MAC_PERF_DIAGNOSTICS").is_some() {
+        let diagnostics = start_interaction_trace(ui, cdp, true)?;
+        let _ = eval(
+            cdp,
+            None,
+            "window.harnesslyPerformanceFixture.measurePanels(window.harnesslyPerformanceFixture.toggleHubPanel, 2)",
+        )?;
+        finish_interaction_trace(
+            cdp,
+            &proof.with_extension("pane-invalidation.json"),
+            diagnostics,
+        )?;
     }
     let address = eval(cdp, None, "location.href")?;
     let web_gpu = eval(cdp, None, "window.harnesslyPerformanceFixture.gpu()")?;
