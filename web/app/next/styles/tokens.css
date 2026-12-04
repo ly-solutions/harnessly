@@ -25,6 +25,15 @@
   --hx-p-green-500: #22c55e;
   --hx-p-amber-500: #f59e0b;
   --hx-p-red-500: #ef4444;
+  /* Tones of a card: the solid and the readable text on a light and on a dark page */
+  --hx-p-red-400: #ef6b62;
+  --hx-p-red-300: #f2a7a0;
+  --hx-p-red-600: #c9373c;
+  --hx-p-red-700: #a52e32;
+  --hx-p-green-700: #15803d;
+  --hx-p-green-300: #86e0a3;
+  --hx-p-amber-700: #9a5b00;
+  --hx-p-amber-300: #fbbf5e;
 
   /* Type: the page already loads Inter and JetBrains Mono */
   --hx-font-ui: 'Inter Variable', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
@@ -62,6 +71,16 @@
   --hx-control-lg: 48px;
   --hx-icon-sm: 14px;
   --hx-icon-md: 18px;
+
+  /* The card: what an agent's card in the chat, the feed of Dot and a widget of an app draw with. The scale
+     above has no 11 and no 24, so the card has its own two; its radius and its type size are the scale's. */
+  --hx-card-radius: var(--hx-radius-md);
+  --hx-card-radius-inner: var(--hx-radius-sm);
+  --hx-card-pad: var(--hx-space-4);
+  --hx-card-gap: var(--hx-space-3);
+  --hx-card-label-size: 11px;
+  --hx-card-number-size: 24px;
+  --hx-card-number-weight: var(--hx-weight-semibold);
 
   /* Frame */
   --hx-sidebar-w: 232px;
@@ -144,6 +163,21 @@ html[data-theme='light'],
   --hx-scrollbar: rgba(12, 14, 34, 0.16);
   --hx-scrollbar-hover: rgba(12, 14, 34, 0.32);
   --hx-scrim: rgba(12, 14, 34, 0.32);
+  /* The card: its ground and the four tones, each as the solid, the text on the card and the soft ground */
+  --hx-card-bg: color-mix(in oklab, var(--hx-fg-1) 4%, transparent);
+  --hx-card-line: color-mix(in oklab, var(--hx-fg-1) 7%, transparent);
+  --hx-tone-good: var(--hx-success);
+  --hx-tone-good-fg: var(--hx-p-green-700);
+  --hx-tone-good-soft: var(--hx-success-soft);
+  --hx-tone-bad: var(--hx-p-red-600);
+  --hx-tone-bad-fg: var(--hx-p-red-700);
+  --hx-tone-bad-soft: color-mix(in oklab, var(--hx-p-red-600) 16%, transparent);
+  --hx-tone-warn: var(--hx-warning);
+  --hx-tone-warn-fg: var(--hx-p-amber-700);
+  --hx-tone-warn-soft: var(--hx-warning-soft);
+  --hx-tone-accent: var(--hx-accent);
+  --hx-tone-accent-fg: var(--hx-accent);
+  --hx-tone-accent-soft: var(--hx-accent-soft);
 }
 
 /* Dark: neutral black, as in the design */
@@ -185,6 +219,20 @@ html[data-theme='dark'],
   --hx-scrollbar: oklch(1 0 0 / 0.16);
   --hx-scrollbar-hover: oklch(1 0 0 / 0.3);
   --hx-scrim: rgba(0, 0, 0, 0.5);
+  --hx-card-bg: color-mix(in oklab, var(--hx-fg-1) 4%, transparent);
+  --hx-card-line: color-mix(in oklab, var(--hx-fg-1) 7%, transparent);
+  --hx-tone-good: var(--hx-success);
+  --hx-tone-good-fg: var(--hx-p-green-300);
+  --hx-tone-good-soft: var(--hx-success-soft);
+  --hx-tone-bad: var(--hx-p-red-400);
+  --hx-tone-bad-fg: var(--hx-p-red-300);
+  --hx-tone-bad-soft: color-mix(in oklab, var(--hx-p-red-400) 16%, transparent);
+  --hx-tone-warn: var(--hx-p-amber-500);
+  --hx-tone-warn-fg: var(--hx-p-amber-300);
+  --hx-tone-warn-soft: var(--hx-warning-soft);
+  --hx-tone-accent: var(--hx-accent);
+  --hx-tone-accent-fg: var(--hx-accent);
+  --hx-tone-accent-soft: var(--hx-accent-soft);
 }
 
 /* The one look of every menu: black in both themes, as the smart notice's. Every colour token of the

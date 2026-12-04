@@ -588,13 +588,15 @@ describe('Composer field height', () => {
     const offset = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
       this: HTMLElement,
     ) {
-      return held ?? (parseInt(this.style.height, 10) || 0);
+      return held ?? (parseInt(this.style.height, 10) || 26);
     });
     try {
       const long = 'слово '.repeat(60);
       const view = render(<Composer {...props({ mode: 'working', value: '' })} />);
       const field = screen.getByRole('textbox') as HTMLTextAreaElement;
-      expect(field.style.height).toBe('26px');
+      expect(field.rows).toBe(1);
+      expect(field.style.height).toBe('');
+      expect(scroll).not.toHaveBeenCalled();
       // Dictation puts a long text in: the field eases up from one line.
       view.rerender(<Composer {...props({ mode: 'working', value: long })} />);
       expect(field.style.height).toBe(`${lineOf(long)}px`);
@@ -640,7 +642,7 @@ describe('Composer field height', () => {
       .spyOn(HTMLTextAreaElement.prototype, 'scrollHeight', 'get')
       .mockImplementation(() => height);
     try {
-      render(<Composer {...props({ mode: 'idle', value: '' })} />);
+      render(<Composer {...props({ mode: 'idle', value: 'Сохранённый черновик. '.repeat(16) })} />);
       const field = screen.getByRole('textbox') as HTMLTextAreaElement;
       expect(field.style.height).toBe('400px');
       width = 480;

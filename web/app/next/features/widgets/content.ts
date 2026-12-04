@@ -5,11 +5,14 @@ import { useEffect, useState } from 'react';
 import { platformPath } from '@/next/core/net/machine';
 import { runtimeJson } from '@/next/core/net/runtime-json';
 import type { MachineId } from '@/next/protocol/v2';
+import type { TWidgetNode } from '@/next/features/widgetkit/widget-tree';
 
 export interface IWidgetContent {
   rev: string;
   html: string;
   css: string;
+  /** A widget of primitives: the column draws it natively instead of the page. */
+  tree?: TWidgetNode;
 }
 
 const KEY = 'hx-wg-content:';

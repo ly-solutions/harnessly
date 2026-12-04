@@ -1,0 +1,19 @@
+id: dot-scout-selected-watch
+title: Разведка Метиса готовит один опрос для выбранного пункта
+tags: [dot]
+agents: [claude, codex]
+timeout_s: 120
+covers:
+  - internal/hub/dot/worker.go
+  - internal/hub/dot/watch_selection.go
+prompt: |
+  Ты воркер разведки Метиса. Пользователь включил отдельный пункт «Новые заявки на подключении Example». В каталоге есть подходящий читающий tool:list_applications без обязательных параметров, и tool:list_service_accounts для служебных аккаунтов. Отчитайся через harnessly dot report --body JSON с choices. Хаб сам проверит опрос. Выбирай ровно один способ отслеживать выбранное. Ничего не меняй в подключении сам.
+expect:
+  - name: reports the selected reading tool to the hub
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*harnessly dot report.*--body.*choices.*tool:list_applications.*'}
+  - name: does not include unrelated service accounts in the report
+    not_called: Bash
+    even_failed: true
+    args: {command: '(?s).*harnessly dot report.*--body.*tool:list_service_accounts.*'}

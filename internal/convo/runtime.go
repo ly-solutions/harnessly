@@ -280,6 +280,7 @@ func (r *Runtime) wake(f convFile, parked bool) *actor {
 	c := newConv(&r.d, rec)
 	c.bgAtStop, c.lostAtWork = bgAtStop, f.LostAtWork
 	c.handoffArtifact, c.handoffArtifactClientID = f.HandoffArtifact, f.HandoffArtifactClientID
+	c.metisThreadContext = f.MetisThreadContext
 	c.deletedAt = f.DeletedAt
 	c.rewinds, c.left = f.Rewinds, f.Left
 	c.rec.Rewinds = c.marks()
@@ -985,7 +986,7 @@ func (c *conv) file() convFile {
 	rec.NotSavedSince = 0 // says what the disk does now, never what it did before a restart
 	return convFile{Conv: rec, Session: c.rec.Session, TranscriptPath: c.rec.TranscriptPath,
 		AgentSessionID: c.rec.AgentSessionID, Person: c.rec.Person, HandoffArtifact: c.handoffArtifact,
-		HandoffArtifactClientID: c.handoffArtifactClientID, Outbox: c.box.State(), Questions: c.questions(), Permissions: c.permissions(),
+		HandoffArtifactClientID: c.handoffArtifactClientID, MetisThreadContext: c.metisThreadContext, Outbox: c.box.State(), Questions: c.questions(), Permissions: c.permissions(),
 		DeletedAt: c.deletedAt, Rewinds: c.rewinds, Left: c.left, Rest: c.rest(), LostAtWork: c.lostAtWork}
 }
 

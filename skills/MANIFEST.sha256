@@ -5,7 +5,8 @@ fed2fa9f5d1629c90259d31d21df949318deea06fb23a9b1b403382bd4164690  ./agent-skills
 d6276c0b307e6a7050a677ca964789e5bac1bd4206d02aa2cf608ff7ad9b157a  ./agent-skills/plugins/harnessly/.claude-plugin/plugin.json
 e00a88cbe14946f62d9d784c3a8ee5ca0b9f05430d9eaebf737ffc6aded41cdf  ./agent-skills/plugins/harnessly/skills/apps/SKILL.md
 a43f3c7e9831931950df162a0365174b876452ad0277d14739e2635fd8804546  ./agent-skills/plugins/harnessly/skills/design-kit/SKILL.md
-24457bdc5c9810bbe022ff963bf4fb14105294adf9c0cce03c7648e0818c7da8  ./agent-skills/plugins/harnessly/skills/harnessly/SKILL.md
+4d1fdaa499e7fd7f99fd7a2293ff5e90f04e4e02434e03c34a06722b2005a3c5  ./agent-skills/plugins/harnessly/skills/harnessly/SKILL.md
+b84c12565807b97080d01d3f7df81e4f958d16f0add8a509ac7935b9feb84af6  ./agent-skills/plugins/harnessly/skills/widgets/SKILL.md
 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30  ./artifacts/LICENSE
 e5470e80937dc5adb58f2ae034b15f278215182415187c84ae8b61c910bce908  ./artifacts/bin/artifacts.mjs
 96fecc10890a379f69a59610ba06605e85937e3767559f4a2a13a69ebdffe310  ./artifacts/skills/artifacts/SKILL.md

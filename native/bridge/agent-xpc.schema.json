@@ -7,13 +7,13 @@
     "appIdentifier": "ru.harnessly.desktop",
     "backgroundArgument": "--agent-background",
     "interfaces": {
-      "HLAgentControl": ["- (void)attachWithReply:(void (^)(uint32_t version))reply;", "- (void)updateWorkspace:(NSData *)request reply:(void (^)(NSData *response))reply;", "- (void)permissions:(NSData *)request reply:(void (^)(NSData *response))reply;", "- (void)requestPermission:(NSData *)request reply:(void (^)(NSData *response))reply;", "@optional", "- (void)desktopUpdate:(NSData *)request reply:(void (^)(NSData *response))reply;"],
-      "HLAppBrowser": ["- (void)invoke:(NSData *)request reply:(void (^)(NSData *response))reply;", "@optional", "- (void)updateAction:(NSData *)request reply:(void (^)(NSData *response))reply;", "- (void)questionAnswer:(NSData *)request reply:(void (^)(NSData *response))reply;", "- (void)notchFileAttachment:(NSData *)request reply:(void (^)(NSData *response))reply;"]
+      "HLAgentControl": ["- (void)attachWithReply:(void (^)(uint32_t version))reply;", "- (void)updateWorkspace:(NSData *)request reply:(void (^)(NSData *response))reply;", "- (void)permissions:(NSData *)request reply:(void (^)(NSData *response))reply;", "- (void)requestPermission:(NSData *)request reply:(void (^)(NSData *response))reply;", "- (void)access:(NSData *)request reply:(void (^)(NSData *response))reply;", "@optional", "- (void)desktopUpdate:(NSData *)request reply:(void (^)(NSData *response))reply;"],
+      "HLAppBrowser": ["- (void)invoke:(NSData *)request reply:(void (^)(NSData *response))reply;", "@optional", "- (void)updateAction:(NSData *)request reply:(void (^)(NSData *response))reply;", "- (void)questionAnswer:(NSData *)request reply:(void (^)(NSData *response))reply;", "- (void)notchFileAttachment:(NSData *)request reply:(void (^)(NSData *response))reply;", "- (void)desktopRequestDecision:(NSData *)request reply:(void (^)(NSData *response))reply;", "- (void)devicePermissionDecision:(NSData *)request reply:(void (^)(NSData *response))reply;"]
     }
   },
   "$defs": {
     "RefusalCode": {
-      "enum": ["needs_permission", "ui_unavailable", "stale_document", "target_closed", "outcome_unknown", "invalid_request"]
+      "enum": ["needs_permission", "ui_unavailable", "stale_document", "target_closed", "outcome_unknown", "invalid_request", "agent_install_required"]
     },
     "Refusal": {
       "type": "object",
@@ -111,6 +111,18 @@
         "action": {"$ref": "#/$defs/UpdateChoice"}
       }
     },
+    "DevicePermissionDecision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "workspaceId", "deviceId", "requestId", "decision"],
+      "properties": {
+        "version": {"type": "integer", "const": 1},
+        "workspaceId": {"type": "string", "format": "uuid"},
+        "deviceId": {"type": "string", "pattern": "^dv_[A-Za-z0-9_-]+$"},
+        "requestId": {"type": "string", "format": "uuid"},
+        "decision": {"$ref": "#/$defs/DesktopDecision"}
+      }
+    },
     "QuestionItemAnswer": {
       "type": "object",
       "additionalProperties": false,
@@ -148,6 +160,20 @@
         "conversationId": {"type": "string", "minLength": 1, "maxLength": 128},
         "dropId": {"type": "string", "format": "uuid"},
         "name": {"type": "string", "minLength": 1, "maxLength": 1024}
+      }
+    },
+    "DesktopDecision": {
+      "enum": ["allow", "deny"]
+    },
+    "DesktopRequestDecision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "workspaceId", "requestId", "decision"],
+      "properties": {
+        "version": {"type": "integer", "const": 1},
+        "workspaceId": {"type": "string", "format": "uuid"},
+        "requestId": {"type": "string", "pattern": "^[a-z2-7]{20}$"},
+        "decision": {"$ref": "#/$defs/DesktopDecision"}
       }
     },
     "Success": {

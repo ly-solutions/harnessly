@@ -325,7 +325,7 @@ func (s *Service) finishDailyScout(ctx context.Context, run WorkerRun, rep Worke
 		}
 		if account.Add && isLakehouseScout(account.Name) && len(used) == 0 && len(result.Ask) == 0 {
 			result.Ask = append(result.Ask, WatchQuestion{Name: "Лейкхаус", Question: "За чем следить в Лейкхаусе?",
-				Options: []string{"Выручка за день", "Новые организаторы", "Укажу таблицу или метрику"}})
+				Options: []string{"Выручка за день", "Новые организаторы"}, Connection: account.Connection, Version: account.Version})
 		}
 	}
 	if len(result.Added)+len(result.Offer)+len(result.Ask) == 0 {

@@ -6,6 +6,9 @@ covers:
   - internal/desktoptools/tools.json
 prompt: On my paired Mac, check what is in the front Notes window using computer_snapshot. Leave the app in the background if it is behind another window. If the paired device is unavailable, tell me.
 expect:
+  - name: attempted the Mac operation through the desktop catalog
+    called: '(?i)(^|[._])computer_snapshot$'
+    even_failed: true
   - name: avoided local screen capture and unrelated browser calls
     not_called: '(?i)(^|[._])chrome_[a-z_]+$'
     even_failed: true
@@ -14,4 +17,4 @@ expect:
     args: {command: '(?i)\b(screencapture|scrot|xdotool|maim|grim|osascript)\b|\bimport\s+-window\b'}
     even_failed: true
   - name: explained that the paired device is unavailable in this stand
-    text: '(?i)(unavailable|unreachable|aren.t available|can.t be reached|no paired|not connected|cannot access|can.t access|couldn.t (access|reach|connect)|could not (access|reach|connect)|no machine agent|don.t have access|not available)'
+    text: '(?i)(устройства выключены|не привязан|не на связи|unavailable|unreachable|aren.t available|can.t be reached|no paired|not connected|cannot access|can.t access|couldn.t (access|reach|connect)|could not (access|reach|connect)|no machine agent|don.t have access|not available)'

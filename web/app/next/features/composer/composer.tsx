@@ -281,7 +281,7 @@ const Composer = (props: IComposerProps) => {
     'global.focusField': () => {
       const field = fieldRef.current;
       if (!field) return;
-      field.focus();
+      field.focus({ preventScroll: true });
       field.setSelectionRange(field.value.length, field.value.length);
     },
   });
@@ -446,7 +446,7 @@ const Composer = (props: IComposerProps) => {
   const history = usePromptHistory({
     value,
     onChange,
-    focusField: () => fieldRef.current?.focus(),
+    focusField: () => fieldRef.current?.focus({ preventScroll: true }),
     enabled: !recording,
     slashPalette: !!props.slash,
   });
@@ -843,7 +843,7 @@ const Composer = (props: IComposerProps) => {
                         previous && value.startsWith(previous) ? value.slice(previous.length) : value;
                       mediaHeader.current = header;
                       onChange(header + body);
-                      fieldRef.current?.focus();
+                      fieldRef.current?.focus({ preventScroll: true });
                     }}
                     limits={shownLimits.value && !paysBySpend(shownLimits.value) ? shownLimits.value : null}
                   />

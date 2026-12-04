@@ -23,6 +23,7 @@ struct NotchView: View {
     var updateAction: (NotchUpdateAction, String) -> Void = { _, _ in }
     var canUpdate = false
     var answerQuestion: (NotchQuestion, [NotchItemAnswer]) -> Void = { _, _ in }
+    var desktopDecision: (NotchDesktopRequest, NotchDesktopDecision) -> Void = { _, _ in }
     var dropFile: ([NSItemProvider]) -> Bool = { _ in false }
     var attachFileDrop: (NotchDropTarget) -> Void = { _ in }
     var cancelFileDrop: () -> Void = {}
@@ -31,15 +32,17 @@ struct NotchView: View {
     @State private var dropHovered = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var alert: NotchPeek? { surface == nil ? peek : nil }
-    private var update: NotchUpdate? { surface == nil && alert == nil ? snapshot.update : nil }
-    private var compact: Bool { surface == nil && alert == nil && update == nil }
+    private var desktopRequest: NotchDesktopRequest? { surface == nil ? snapshot.desktopRequests.first : nil }
+    private var alert: NotchPeek? { surface == nil && desktopRequest == nil ? peek : nil }
+    private var update: NotchUpdate? { surface == nil && desktopRequest == nil && alert == nil ? snapshot.update : nil }
+    private var compact: Bool { surface == nil && desktopRequest == nil && alert == nil && update == nil }
     private var live: Bool { visible && referenceDate == nil && !reduceMotion }
     private var wingWidths: (CGFloat, CGFloat) {
         metrics.wings(wingWidth(left, leading: true), wingWidth(right, leading: false))
     }
     private var width: CGFloat {
         if let surface { return metrics.width(for: contentWidth(surface)) }
+        if desktopRequest != nil { return metrics.width(for: desktopRequestWidth) }
         if let alert {
             if alert.kind == .reply, questionForPeek(alert) != nil { return metrics.width(for: 400) }
             let text = alert.kind == .reply
@@ -67,6 +70,7 @@ struct NotchView: View {
             let lines = [agent?.name ?? "", agent?.about ?? ""] + (agent?.gate?.items.map(\.text) ?? [])
             return fittedWidth(lines, padding: 64, minimum: 360, maximum: surface.width)
         case .widget(.question):
+            if !snapshot.desktopRequests.isEmpty { return desktopRequestWidth }
             let text = snapshot.agents.first(where: \.needsReply)?.gate?.items.first?.text ?? snapshot.permissions.first?.name ?? ""
             return fittedWidth([text], padding: 62, minimum: 330, maximum: surface.width)
         case .widget(.computer):
@@ -77,6 +81,10 @@ struct NotchView: View {
             return fittedWidth(snapshot.dropTargets.map(\.name) + [snapshot.fileDrop?.file?.name ?? ""],
                                padding: 86, minimum: 332, maximum: surface.width)
         }
+    }
+
+    private var desktopRequestWidth: CGFloat {
+        fittedWidth([snapshot.desktopRequests.first?.title ?? ""], padding: 64, minimum: 330, maximum: 400)
     }
 
     private func fittedWidth(_ labels: [String], padding: CGFloat, minimum: CGFloat, maximum: CGFloat) -> CGFloat {
@@ -97,6 +105,8 @@ struct NotchView: View {
                 Color.clear.frame(height: metrics.topHeight)
                 if let surface {
                     detail(surface).id(surface).transition(detailTransition)
+                } else if let desktopRequest {
+                    desktopRequestView(desktopRequest).transition(detailTransition)
                 } else if let alert {
                     peekView(alert).transition(detailTransition)
                 } else if let update {
@@ -245,7 +255,12 @@ struct NotchView: View {
         switch surface {
         case .widget(.agents): hub(activeTab)
         case .widget(.inbox): hub(.inbox)
-        case .widget(.question): question
+        case .widget(.question):
+            if let request = snapshot.desktopRequests.first {
+                desktopRequestView(request)
+            } else {
+                question
+            }
         case .widget(.computer): computer
         case .widget(.limits): limitsView
         case .fileDrop: fileDropView
@@ -789,6 +804,53 @@ struct NotchView: View {
                     }.contentShape(Rectangle())
                 }.buttonStyle(NotchRowStyle())
             }
+        }
+    }
+
+    private func desktopRequestView(_ request: NotchDesktopRequest) -> some View {
+        panel {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: request.isPermission ? "lock" : "laptopcomputer")
+                    .foregroundStyle(NotchStyle.orange)
+                    .frame(width: 18, height: 18)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(request.title)
+                        .font(NotchStyle.text(13.5, weight: .semibold))
+                        .lineLimit(2)
+                    let workspace = snapshot.spaceName(request.id.workspace)
+                    if !workspace.isEmpty {
+                        Text(workspace).font(NotchStyle.text(12)).foregroundStyle(NotchStyle.secondary).lineLimit(1)
+                    }
+                    if case .permission(_, _, let target, let reason) = request.kind {
+                        if !target.isEmpty {
+                            Text(target).font(NotchStyle.text(12, weight: .medium)).lineLimit(3)
+                        }
+                        if !reason.isEmpty {
+                            Text(reason).font(NotchStyle.text(12)).foregroundStyle(NotchStyle.secondary).lineLimit(3)
+                        }
+                    }
+                    if request.status == .submitting {
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.small)
+                            Text("Подтверждаем выбор").font(NotchStyle.text(12))
+                                .foregroundStyle(NotchStyle.secondary)
+                        }
+                    } else {
+                        HStack(spacing: 6) {
+                            action(request.isPermission ? "Разрешить" : "Включить", primary: true) {
+                                desktopDecision(request, .allow)
+                            }
+                            action(request.isPermission ? "Нет" : "Не сейчас") { desktopDecision(request, .deny) }
+                        }
+                    }
+                    if request.status == .failed {
+                        Text("Не удалось подтвердить выбор. Попробуйте ещё раз.")
+                            .font(NotchStyle.text(12))
+                            .foregroundStyle(NotchStyle.secondary)
+                    }
+                }
+            }.padding(.horizontal, 8)
         }
     }
 

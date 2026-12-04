@@ -1,3 +1,4 @@
+import { DotLiveHeading } from './live-time';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useAgentTerminal } from '@/next/bindings/agent-terminal';
 import { hub } from '@/next/core/realtime/hub';
@@ -42,7 +43,10 @@ export function ThreadLine({
         {topic ? `${topic} · ` : ''}
         {countLabel(summary.count)}
       </b>
-      <span className="hx-dot__thread-last">{summary.last}</span>
+      <span className="hx-dot__thread-last">
+        {summary.lastByMetis && summary.last ? 'Метис: ' : ''}
+        {summary.last}
+      </span>
       <Icon name="chevron-right" size="sm" />
     </button>
   );
@@ -123,7 +127,7 @@ export function DotThreadPanel({
       setSummary('Итог пока недоступен');
     }
   };
-  const resultOf = (message: IDotMessage) =>
+  const resultOf = (message: IDotMessage): IDotMessage['result'] =>
     message.result ??
     (message.attachment?.kind === 'doc' && message.attachment.meta?.url
       ? { kind: 'doc' as const, title: message.attachment.title, url: message.attachment.meta.url }
@@ -150,6 +154,7 @@ export function DotThreadPanel({
             const result = resultOf(message);
             return (
               <div className="hx-dot__thread-entry" key={message.id}>
+                {result && (result.meeting || result.relativeAt) && <DotLiveHeading result={result} />}
                 {message.body && <p>{message.body}</p>}
                 {result && result.kind !== 'watch' && (
                   <DotResultCard
@@ -170,7 +175,7 @@ export function DotThreadPanel({
   return (
     <aside className="hx-dot__thread" role="dialog" aria-modal="true" aria-label="Тред">
       <header className="hx-dot__thread-head hx-dot__thread-column">
-        <button type="button" aria-label="Закрыть тред" className="hx-dot__ib" onClick={onClose}>
+        <button type="button" aria-label="Назад к Метису" className="hx-dot__ib" onClick={onClose}>
           <Icon name="arrow-left" size="sm" />
         </button>
         <b>Тред</b>

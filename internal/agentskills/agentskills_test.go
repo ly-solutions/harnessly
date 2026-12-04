@@ -200,6 +200,7 @@ func fakeSource(version string, extra bool) fstest.MapFS {
 		"MANIFEST.sha256": {Data: []byte("manifest " + version)},
 		"upstream/agent-skills/plugins/harnessly/skills/harnessly/SKILL.md": {Data: []byte("---\nname: harnessly\n---\nv" + version)},
 		"upstream/agent-skills/plugins/harnessly/skills/apps/SKILL.md":      {Data: []byte("---\nname: harnessly\n---\nv" + version)},
+		"upstream/agent-skills/plugins/harnessly/skills/widgets/SKILL.md":   {Data: []byte("---\nname: widgets\n---\nv" + version)},
 		"upstream/agent-skills/plugins/boards/skills/boards/SKILL.md":       {Data: []byte("---\nname: boards\n---\nv" + version)},
 		"upstream/agent-skills/plugins/boards/skills/boards/scripts/boards": {Data: []byte("#!/bin/sh\necho v" + version)},
 		"upstream/artifacts/skills/artifacts/SKILL.md":                      {Data: []byte("---\nname: artifacts\n---\nv" + version)},

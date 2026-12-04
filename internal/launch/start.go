@@ -379,7 +379,8 @@ func (s *Starter) Start(o Options) (Result, error) {
 	if f := o.Meta.Object("from"); f != nil {
 		first = jsvalue.NewObject("from", f)
 	}
-	tab, err := s.cfg.Store.AddTab(wsID, panes[0].String("id"), state.TabOptions{Name: name, Cwd: cwd, PanelType: panelType, Command: command, ID: tabID, Meta: first})
+	tab, err := s.cfg.Store.AddTab(wsID, panes[0].String("id"), state.TabOptions{Name: name, Cwd: cwd, PanelType: panelType, Command: command, ID: tabID, Meta: first,
+		MetisThreadKey: o.Meta.String("metisThreadKey"), MetisThreadContext: o.Meta.String("metisThreadContext")})
 	var se *state.Error
 	if errors.As(err, &se) || err == nil && tab == nil {
 		return fail(500, msgStartFailed.String()), nil

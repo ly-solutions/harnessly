@@ -329,7 +329,7 @@ export const useSlashPalette = ({
     pendingCaret.current = next;
     setCaret(next.caret);
     onChange(next.text);
-    fieldRef.current?.focus();
+    fieldRef.current?.focus({ preventScroll: true });
   };
 
   const choose = (row: ISlashRow) => {

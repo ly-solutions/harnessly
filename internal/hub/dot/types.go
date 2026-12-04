@@ -237,6 +237,7 @@ type AttachmentRow struct {
 
 // ActionButton is an inline action shown under a Dot message.
 type ActionButton struct {
+	Sending  bool   `json:"sending,omitempty"`
 	ID       string `json:"id"`
 	Label    string `json:"label"`
 	Primary  bool   `json:"primary,omitempty"`

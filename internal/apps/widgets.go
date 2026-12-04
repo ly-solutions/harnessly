@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/ly-solutions/harnessly/internal/widgetcatalog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -28,7 +29,18 @@ const WidgetsApp = "harnessly.widgets"
 const (
 	WidgetView = "view"
 	WidgetHTML = "html"
+	// WidgetTree is a tree of widget primitives drawn natively on the design's tokens: the data is the
+	// tree, checked against internal/widgetcatalog and kept with its catalog blocks expanded.
+	WidgetTree = "tree"
 )
+
+// WidgetTreeError is a tree refused by the widget check: the findings name the code and the path of each.
+type WidgetTreeError struct{ Findings []widgetcatalog.Error }
+
+func (e *WidgetTreeError) Error() string {
+	return "the widget is refused:\n" + widgetcatalog.Format(e.Findings)
+}
+func (e *WidgetTreeError) Unwrap() error { return ErrWidgetArgs }
 
 const (
 	MaxWidgetData    = 64 << 10
@@ -198,10 +210,21 @@ func (in WidgetInput) check() error {
 		if !idRe.MatchString(in.App) || in.View == "" || in.HTML != "" || in.Style != "" || in.Script != "" {
 			return ErrWidgetArgs
 		}
+	case WidgetTree:
+		if in.App != WidgetsApp || in.View != "" || in.HTML != "" || in.Style != "" || in.Script != "" || len(in.Data) == 0 {
+			return ErrWidgetArgs
+		}
+		if _, findings := widgetcatalog.CheckTreeRaw(in.Data); len(findings) > 0 {
+			return &WidgetTreeError{findings}
+		}
 	case WidgetHTML:
 		if in.App != WidgetsApp || in.View != "" || in.HTML == "" || len(in.HTML) > MaxWidgetHTML ||
 			len(in.Style) > MaxWidgetStyle || len(in.Script) > MaxWidgetScript {
 			return ErrWidgetArgs
+		}
+		// A widget of its own markup reaches the chat only on the design's tokens: the W2xx check first.
+		if findings := widgetcatalog.CheckStyle(in.HTML, in.Style); len(findings) > 0 {
+			return &WidgetTreeError{findings}
 		}
 	default:
 		return ErrWidgetArgs
@@ -255,6 +278,14 @@ func (w *Widgets) Show(conv string, in WidgetInput) (Widget, error) {
 	out.Data = json.RawMessage("null")
 	if len(in.Data) > 0 {
 		out.Data = append(json.RawMessage(nil), in.Data...)
+	}
+	if in.Kind == WidgetTree {
+		var obj map[string]any
+		if json.Unmarshal(in.Data, &obj) == nil {
+			if raw, err := json.Marshal(widgetcatalog.Expand(obj)); err == nil {
+				out.Data = raw
+			}
+		}
 	}
 	if in.Kind == WidgetHTML {
 		if err := w.writeFiles(conv, out.ID, in); err != nil {
