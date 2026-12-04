@@ -245,7 +245,10 @@ fn entry() -> Result<()> {
         .command_line_arg("site-per-process", None::<String>);
     #[cfg(all(feature = "smoke", target_os = "macos"))]
     let runtime = if let Some(recording) = microphone::fake_recording() {
+        // The loopback peers in Apple's CI VM cannot resolve each other's mDNS
+        // candidates. Keep this override with the fake device, out of release.
         runtime
+            .disable_features(["WebRtcHideLocalIpsWithMdns"])
             .command_line_arg("use-fake-device-for-media-stream", None::<String>)
             .command_line_arg("use-file-for-fake-audio-capture", Some(recording))
     } else {

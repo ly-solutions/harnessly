@@ -20,7 +20,12 @@ window.startVoiceSmoke = async () => {
             meter.port.onmessage = ({ data }) => resolve(data);
             context.createMediaStreamSource(stream).connect(meter).connect(silentOutput);
         });
-        const samples = signal(microphone);
+        const progress = { samples: false, sent: false, played: false };
+        const complete = (stage) => (value) => {
+            progress[stage] = value;
+            return value;
+        };
+        const samples = signal(microphone).then(complete('samples'));
 
         const tone = context.createOscillator();
         const reply = context.createMediaStreamDestination();
@@ -43,7 +48,7 @@ window.startVoiceSmoke = async () => {
         });
         const uplink = new Promise((resolve) => {
             server.ontrack = ({ streams }) => resolve(signal(streams[0]));
-        });
+        }).then(complete('sent'));
         const offer = await client.createOffer();
         await server.setRemoteDescription(offer);
         await client.setLocalDescription(offer);
@@ -64,9 +69,11 @@ window.startVoiceSmoke = async () => {
         let timeout;
         try {
             const [captured, sent, heard] = await Promise.race([
-                Promise.all([samples, uplink, played()]),
+                Promise.all([samples, uplink, played().then(complete('played'))]),
                 new Promise((_, reject) => {
-                    timeout = setTimeout(() => reject(new Error('Missing captured or played audio')), 6_000);
+                    timeout = setTimeout(() => {
+                        reject(new Error(`Incomplete voice (${JSON.stringify(progress)}; ICE ${client.iceConnectionState}/${server.iceConnectionState})`));
+                    }, 8_000);
                 }),
             ]);
             window.voiceSmoke = { samples: captured, sent, played: heard };
