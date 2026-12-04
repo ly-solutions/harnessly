@@ -12,7 +12,10 @@ struct NotchFeed {
         var chats: [NotchChatID: Chat] = [:]
         var finished: NotchCompletion?
         for space in state.spaces {
-            spaces.append(.init(id: space.id, name: space.name ?? URL(string: space.origin)?.host ?? space.origin))
+            spaces.append(.init(
+                id: space.id, name: space.name ?? URL(string: space.origin)?.host ?? space.origin,
+                feedReady: space.feedReady == true && space.online != false
+            ))
             guard space.online != false else { continue }
             for chat in space.chats ?? [] {
                 let id = NotchChatID(workspace: space.id, conversation: chat.conversationId)
@@ -22,7 +25,8 @@ struct NotchFeed {
                         id: id, name: chat.title,
                         status: chat.status ?? (chat.online == false && !chat.needsReply ? "Нет связи с машиной" : status),
                         startedAt: chat.start.map(date(milliseconds:)), progress: chat.progress,
-                        needsReply: chat.needsReply
+                        needsReply: chat.needsReply,
+                        target: chat.machineId.map { DesktopChatTarget(id: id, machine: $0) }
                     ))
                 }
                 if chat.state == "completed", let old = previous[id], old.statusText != nil {
@@ -67,10 +71,12 @@ struct NotchFeed {
         let origin: String
         let chats: [Chat]?
         let online: Bool?
+        let feedReady: Bool?
     }
 
     private struct Chat: Decodable {
         let conversationId: String
+        let machineId: String?
         let title: String
         let state: String
         let startedAt: Int64?

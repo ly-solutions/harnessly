@@ -8,6 +8,7 @@ final class NotchFeedTests: XCTestCase {
         let initial = try XCTUnwrap(feed.decode(state("working")))
         XCTAssertEqual(initial.agents.count, 1)
         XCTAssertEqual(initial.agents.first?.id, NotchChatID(workspace: "first", conversation: "chat"))
+        XCTAssertEqual(initial.agents.first?.target?.machine, "machine-1")
         XCTAssertNil(initial.completion)
 
         let next = try XCTUnwrap(feed.decode(state("completed")))
@@ -17,12 +18,28 @@ final class NotchFeedTests: XCTestCase {
         XCTAssertEqual(feed.decode(state("completed"))?.completion, next.completion)
     }
 
+    func testChatTargetEncodesIdentifiersIntoOneWorkspaceRoute() throws {
+        let workspace = "8716A191-F973-472A-BC40-86595C8DF27A"
+        let target = DesktopChatTarget(id: .init(workspace: workspace, conversation: "chat & conversationId=other"),
+                                     machine: "machine#1")
+        let url = try XCTUnwrap(target.url)
+        let route = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false))
+        XCTAssertEqual(route.scheme, "harnessly")
+        XCTAssertEqual(route.host, "open-workspace")
+        XCTAssertEqual(route.queryItems, [
+            URLQueryItem(name: "workspaceId", value: workspace),
+            URLQueryItem(name: "machineId", value: "machine#1"),
+            URLQueryItem(name: "conversationId", value: "chat & conversationId=other"),
+        ])
+        XCTAssertNil(DesktopChatTarget(id: .init(workspace: "other", conversation: "chat"), machine: "machine").url)
+    }
+
     private func state(_ status: String) -> Data {
         Data("""
         {
             "spaces": [
                 {"id":"first","origin":"https://example.com","chats":[
-                    {"conversationId":"chat","title":"A","state":"\(status)","startedAt":100000,"updatedAt":240000,"completedAt":220000}
+                    {"conversationId":"chat","machineId":"machine-1","title":"A","state":"\(status)","startedAt":100000,"updatedAt":240000,"completedAt":220000}
                 ]},
                 {"id":"second","origin":"https://example.org","chats":[
                     {"conversationId":"chat","title":"B","state":"completed","updatedAt":230000}

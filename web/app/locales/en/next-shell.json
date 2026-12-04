@@ -1499,6 +1499,7 @@
   "next.agentBrowser.onMachine": "On the machine",
   "next.agentBrowser.onMac": "On this Mac",
   "next.agentBrowser.desktopEmpty": "Enter a web address to open the browser on this Mac.",
+  "next.agentBrowser.desktopCloseError": "The Mac browser could not close.",
   "next.agentBrowser.desktopAddressError": "Enter a valid web address.",
   "next.agentBrowser.tabs": "Browser tabs",
   "next.agentBrowser.newTab": "New tab",

@@ -199,6 +199,19 @@ struct AgentMain {
             print("Harnessly Agent XPC \(HLAgentXPCVersion)")
             return
         }
+        if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--mcp" {
+            let root = try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                                     appropriateFor: nil, create: false)
+            let path = root?.appendingPathComponent("Harnessly Agent", isDirectory: true).path
+            let ok = path?.withCString { root in
+                CommandLine.arguments[2].withCString { hl_agent_stdio(root, $0) }
+            } ?? false
+            if !ok {
+                fputs("The Harnessly Agent MCP socket is not available\n", stderr)
+                exit(1)
+            }
+            return
+        }
         let application = NSApplication.shared
         application.setActivationPolicy(.accessory)
         let executable = URL(fileURLWithPath: CommandLine.arguments[0])

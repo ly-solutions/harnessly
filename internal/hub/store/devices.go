@@ -78,18 +78,28 @@ func (s Store) UserDevices(ctx context.Context, userID string) ([]Device, error)
 	return out, rows.Err()
 }
 
-// UpdateDeviceHello keeps what the shell said on dialing: its version and its rights. A right the hub took away and the
-// shell no longer reports is confirmed, so revokedGrants is what still waits.
-func (s Store) UpdateDeviceHello(ctx context.Context, id, shellVersion, grants, revokedGrants string, at time.Time) error {
-	_, err := s.q.Exec(ctx, `UPDATE devices SET shell_version = ?, grants = ?, revoked_grants = ?, last_seen_at = ? WHERE id = ?`,
-		shellVersion, grants, revokedGrants, Ms(at), id)
+// UpdateDeviceHello keeps what the shell reported. Pending revocations belong
+// to the hub and are updated independently of reconnects and reports.
+func (s Store) UpdateDeviceHello(ctx context.Context, id, shellVersion, grants string, at time.Time) error {
+	_, err := s.q.Exec(ctx, `UPDATE devices SET shell_version = ?, grants = ?, last_seen_at = ? WHERE id = ? AND revoked_at IS NULL`,
+		shellVersion, grants, Ms(at), id)
 	return err
 }
 
-// UpdateDeviceGrants keeps the device's rights and the ones waiting to be taken away.
-func (s Store) UpdateDeviceGrants(ctx context.Context, id, grants, revokedGrants string) error {
-	_, err := s.q.Exec(ctx, `UPDATE devices SET grants = ?, revoked_grants = ? WHERE id = ?`, grants, revokedGrants, id)
+func (s Store) ReportDeviceGrants(ctx context.Context, id, grants string) error {
+	_, err := s.q.Exec(ctx, `UPDATE devices SET grants = ? WHERE id = ? AND revoked_at IS NULL`, grants, id)
 	return err
+}
+
+func (s Store) CompareDeviceGrantState(ctx context.Context, prev Device, grants, revokedGrants string) (bool, error) {
+	result, err := s.q.Exec(ctx, `UPDATE devices SET grants = ?, revoked_grants = ?
+		WHERE id = ? AND grants = ? AND revoked_grants = ? AND revoked_at IS NULL`,
+		grants, revokedGrants, prev.ID, prev.Grants, prev.RevokedGrants)
+	if err != nil {
+		return false, err
+	}
+	n, err := result.RowsAffected()
+	return n == 1, err
 }
 
 // RenameDevice changes the name the person sees.

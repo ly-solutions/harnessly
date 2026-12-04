@@ -53,7 +53,7 @@ final class AgentNotch {
             peekTask?.cancel()
             peek = newPeek
             peekTask = Task { [weak self] in
-                do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                do { try await Task.sleep(for: .milliseconds(2600)) } catch { return }
                 self?.clearPeek()
             }
         } else if peek?.kind == .reply && next.scene != .reply {
@@ -75,22 +75,23 @@ final class AgentNotch {
 
     private func peekForChange(from previous: NotchSnapshot, to next: NotchSnapshot) -> NotchPeek? {
         if let permission = next.permissions.first(where: { !previous.permissions.contains($0) }) {
-            return .init(kind: .reply, title: "Нужен ответ", subtitle: permission.name)
+            return .init(kind: .reply, title: permission.name, subtitle: next.spaceName(permission.id))
         }
         if let agent = next.agents.first(where: { agent in
-            agent.needsReply && !previous.agents.contains { $0.id == agent.id && $0.needsReply }
+            agent.needsReply
+                && previous.spaces.contains { $0.id == agent.id.workspace && $0.feedReady }
+                && !previous.agents.contains { $0.id == agent.id && $0.needsReply }
         }) {
-            return .init(kind: .reply, title: "\(agent.name) ждёт ответа", subtitle: agent.status)
+            return .init(kind: .reply, title: "\(agent.name) ждёт ответа", subtitle: next.spaceName(agent.id.workspace))
         }
         if let completion = next.completion, completion != previous.completion,
            abs(completion.date.timeIntervalSinceNow) <= 30 {
             let duration = completion.duration.map { time -> String in
                 let seconds = max(0, Int(time))
-                return seconds < 60 ? "за \(seconds) с" : "за \(seconds / 60) мин \(seconds % 60) с"
+                return seconds < 60 ? "\(seconds) с" : "\(seconds / 60) мин"
             }
-            let subtitle = [next.spaceName(completion.id.workspace), duration ?? ""]
-                .filter { !$0.isEmpty }.joined(separator: " · ")
-            return .init(kind: .completion, title: "Готово · \(completion.name)", subtitle: subtitle)
+            return .init(kind: .completion, title: "Готово · \(completion.name)",
+                         subtitle: duration ?? next.spaceName(completion.id.workspace))
         }
         return nil
     }
@@ -154,7 +155,8 @@ private final class NotchDisplay: ObservableObject {
     @Published private(set) var visible = false
 
     private let panel = NotchPanel()
-    private var hoverTask: Task<Void, Never>?
+    private var localMonitor: Any?
+    private var globalMonitor: Any?
 
     init(geometry: NotchScreen, snapshot: NotchSnapshot, peek: NotchPeek?) {
         self.geometry = geometry
@@ -176,31 +178,55 @@ private final class NotchDisplay: ObservableObject {
     }
 
     func hide() {
-        hoverTask?.cancel()
+        stopMonitoringOutsideClicks()
         panel.orderOut(nil)
         panel.contentView = nil
     }
 
     func update(_ next: NotchSnapshot, peek: NotchPeek?) {
         guard next != snapshot || peek != self.peek else { return }
-        let opens = peek != nil && self.peek == nil
-        withAnimation(animation(opens ? NotchStyle.open : NotchStyle.fold)) {
+        let motion = peek == self.peek ? NotchStyle.width : (peek != nil ? NotchStyle.open : NotchStyle.fold)
+        withAnimation(animation(motion)) {
             snapshot = next
             self.peek = peek
         }
     }
 
-    func hovered(_ inside: Bool) {
-        guard visible else { return }
-        hoverTask?.cancel()
-        guard expanded != inside else { return }
-        hoverTask = Task { [weak self] in
-            do { try await Task.sleep(for: .milliseconds(inside ? 160 : 250)) } catch { return }
-            guard let self else { return }
-            withAnimation(self.animation(inside ? NotchStyle.open : NotchStyle.fold)) {
-                self.expanded = inside
+    func toggle() {
+        setExpanded(!expanded)
+    }
+
+    func openChat(_ target: DesktopChatTarget) {
+        guard let url = target.url else { return }
+        setExpanded(false)
+        NSWorkspace.shared.open(url)
+    }
+
+    private func setExpanded(_ next: Bool) {
+        guard expanded != next else { return }
+        withAnimation(animation(next ? NotchStyle.open : NotchStyle.fold)) { expanded = next }
+
+        if next {
+            let mouse: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+            globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: mouse) { [weak self] _ in
+                MainActor.assumeIsolated { self?.setExpanded(false) }
             }
+            localMonitor = NSEvent.addLocalMonitorForEvents(matching: mouse) { [weak self] event in
+                MainActor.assumeIsolated {
+                    if let self, event.window !== self.panel { self.setExpanded(false) }
+                }
+                return event
+            }
+        } else {
+            stopMonitoringOutsideClicks()
         }
+    }
+
+    private func stopMonitoringOutsideClicks() {
+        if let localMonitor { NSEvent.removeMonitor(localMonitor) }
+        if let globalMonitor { NSEvent.removeMonitor(globalMonitor) }
+        localMonitor = nil
+        globalMonitor = nil
     }
 
     private func animation(_ animation: Animation) -> Animation? {
@@ -218,7 +244,8 @@ private struct NotchDisplayView: View {
             expanded: display.expanded,
             peek: display.peek,
             visible: display.visible,
-            onHover: display.hovered
+            toggle: display.toggle,
+            openChat: display.openChat
         )
     }
 }

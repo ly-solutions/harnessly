@@ -1,14 +1,36 @@
+import AppKit
+import CoreText
 import SwiftUI
 
 enum NotchStyle {
     static let lime = Color(red: 212 / 255, green: 1, blue: 58 / 255)
     static let green = Color(red: 48 / 255, green: 209 / 255, blue: 88 / 255)
     static let orange = Color(red: 1, green: 159 / 255, blue: 10 / 255)
-    static let blue = Color(red: 10 / 255, green: 132 / 255, blue: 1)
-    static let secondary = Color(red: 235 / 255, green: 235 / 255, blue: 245 / 255).opacity(0.6)
-    static let fill = Color(red: 120 / 255, green: 120 / 255, blue: 128 / 255).opacity(0.36)
-    static let open = Animation.spring(response: 0.5, dampingFraction: 0.8)
-    static let fold = Animation.spring(response: 0.36, dampingFraction: 1)
+    static let secondary = Color.white.opacity(0.64)
+    static let tertiary = Color.white.opacity(0.44)
+    static let fill = Color.white.opacity(0.08)
+    static let activeFill = Color.white.opacity(0.12)
+    static let open = Animation.interpolatingSpring(stiffness: 250, damping: 21)
+    static let fold = Animation.interpolatingSpring(stiffness: 250, damping: 25)
+    static let width = Animation.interpolatingSpring(stiffness: 150, damping: 20)
+
+    static func text(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
+        if interRegistered {
+            return .custom("Inter-Regular", fixedSize: size).weight(weight)
+        }
+        return .system(size: size, weight: weight)
+    }
+
+    static let interRegistered: Bool = {
+        #if SWIFT_PACKAGE
+        let resources = Bundle.module.resourceURL
+        #else
+        let resources = Bundle.main.resourceURL?.appendingPathComponent("AgentNotch")
+        #endif
+        guard let url = resources?.appendingPathComponent("Inter.ttf") else { return false }
+        let registered = CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+        return registered || NSFont(name: "Inter-Regular", size: 12) != nil
+    }()
 }
 
 struct NotchMetrics: Equatable {
@@ -17,19 +39,19 @@ struct NotchMetrics: Equatable {
     var availableWidth: CGFloat = 600
 
     var floating: Bool { notchWidth == nil }
-    var cardWidth: CGFloat { min(440, availableWidth - 24) }
-    var peekWidth: CGFloat { min(364, availableWidth - 24) }
-    var peekHeight: CGFloat { topHeight + 56 }
-    var cardHeight: CGFloat { topHeight + 190 }
+    var cardWidth: CGFloat { min(400, availableWidth - 24) }
+    var peekWidth: CGFloat { min(340, availableWidth - 24) }
+    var peekHeight: CGFloat { topHeight + 46 }
+    var cardHeight: CGFloat { topHeight + 250 }
     var canvas: CGSize {
-        CGSize(width: min(availableWidth, max(520, (notchWidth ?? 0) + 136)), height: max(300, cardHeight + 24))
+        CGSize(width: min(availableWidth, max(460, (notchWidth ?? 0) + 108)), height: max(400, cardHeight + 24))
     }
 
     func compactWidth(for scene: NotchScene) -> CGFloat {
         if let notchWidth {
-            return scene == .idle ? notchWidth : min(availableWidth - 20, notchWidth + 112)
+            return min(availableWidth - 20, notchWidth + scene.wingWidth * 2)
         }
-        return scene == .idle ? 72 : 112
+        return scene == .idle ? 72 : max(76, scene.wingWidth * 2)
     }
 }
 

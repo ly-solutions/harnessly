@@ -1,5 +1,5 @@
 {
-  "productName": "Harnessly CEF",
+  "productName": "Harnessly",
   "identifier": "ru.harnessly.desktop",
   "version": "0.1.0",
   "app": {
@@ -10,10 +10,19 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["app"],
-    "icon": ["../icons/32x32.png", "../icons/icon.icns"],
+    "targets": [
+      "app"
+    ],
+    "icon": [
+      "../icons/32x32.png",
+      "../icons/icon.icns"
+    ],
     "macOS": {
-      "minimumSystemVersion": "14.0"
+      "minimumSystemVersion": "14.0",
+      "infoPlist": "Info.plist"
     }
+  },
+  "build": {
+    "frontendDist": "ui"
   }
 }

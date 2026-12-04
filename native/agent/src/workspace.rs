@@ -52,6 +52,8 @@ pub struct Registry {
     root: PathBuf,
     runtime: Handle,
     state: Mutex<State>,
+    #[cfg(any(target_os = "macos", test))]
+    local_updates: tokio::sync::watch::Sender<()>,
 }
 
 impl Registry {
@@ -65,6 +67,8 @@ impl Registry {
         let registry = Arc::new(Self {
             root,
             runtime,
+            #[cfg(any(target_os = "macos", test))]
+            local_updates: tokio::sync::watch::channel(()).0,
             state: Mutex::new(State {
                 entries,
                 ..Default::default()
@@ -181,9 +185,25 @@ impl Registry {
         Ok(result)
     }
 
+    #[cfg(any(target_os = "macos", test))]
+    pub fn has_workspace(&self, id: &str) -> bool {
+        valid_id(id) && self.state.lock().unwrap().entries.contains_key(id)
+    }
+
+    #[cfg(any(target_os = "macos", test))]
+    pub fn local_changes(&self) -> tokio::sync::watch::Receiver<()> {
+        self.local_updates.subscribe()
+    }
+
+    fn announce_local_change(&self) {
+        #[cfg(any(target_os = "macos", test))]
+        let _ = self.local_updates.send(());
+    }
+
     fn persist(&self, state: &mut State, entries: BTreeMap<String, Workspace>) -> io::Result<()> {
         write_json(&self.root.join("workspaces.json"), &entries)?;
         state.entries = entries;
+        self.announce_local_change();
         Ok(())
     }
 
@@ -364,6 +384,7 @@ impl Registry {
     pub fn pause(&self, paused: bool) {
         let mut state = self.state.lock().unwrap();
         state.paused = paused;
+        self.announce_local_change();
         if paused {
             let ids: Vec<_> = state.entries.keys().cloned().collect();
             for id in ids {

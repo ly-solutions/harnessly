@@ -13,6 +13,9 @@ mod workspace;
 #[cfg(all(target_os = "macos", not(test)))]
 mod mac;
 
+#[cfg(any(target_os = "macos", test))]
+mod local_mcp;
+
 #[cfg(target_os = "macos")]
 mod runtime;
 

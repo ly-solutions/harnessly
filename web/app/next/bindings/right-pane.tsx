@@ -985,6 +985,17 @@ const PaneBody = (props: IPaneBodyProps) => {
       return;
     }
     const closing = tabs.find((x) => x.id === id);
+    if (closing?.kind === 'agent-browser' && desktopBrowser) {
+      void nativeShell()
+        .then(async (native) => {
+          if (native?.has('browser.pane.close')) await native.call('browser.pane.close', { tab: conv.id });
+          removeTab(id);
+        })
+        .catch((failure) => {
+          toast(t('next.agentBrowser.desktopCloseError'), { tone: 'error', description: String(failure) });
+        });
+      return;
+    }
     if (closing?.kind !== 'shell') {
       guard([id], () => removeTab(id));
       return;

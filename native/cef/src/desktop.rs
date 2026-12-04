@@ -1,0 +1,592 @@
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, mpsc::channel},
+    time::Duration,
+};
+
+use serde::Serialize;
+use serde_json::{Value, json};
+use tauri::{
+    App, AppHandle, LogicalSize, Manager, RunEvent, State, Webview, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder, Window, WindowEvent, ipc::CapabilityBuilder, webview::NewWindowResponse,
+};
+use tauri_runtime_cef::AsCefWebviewAttributes;
+use url::Url;
+use uuid::Uuid;
+
+use crate::{
+    Result,
+    cdp::{Cdp, InputOwner},
+    pane::{self, Pane},
+    signin,
+    spaces::{Registry, Workspace},
+    xpc,
+};
+
+const PICKER: &str = "workspace-picker";
+const LOCAL_COMMANDS: &[&str] = &[
+    "desktop-bootstrap",
+    "desktop-add-workspace",
+    "desktop-sign-in",
+    "desktop-open-workspace",
+    "desktop-remove-workspace",
+    "desktop-request-permission",
+];
+
+pub type DesktopState = Mutex<Desktop>;
+
+pub struct Desktop {
+    pub registry: Registry,
+    pub windows: HashMap<Uuid, ShellWindow>,
+    pub active: Option<Uuid>,
+    pending_url: Option<Url>,
+}
+
+#[derive(Clone)]
+pub struct ShellWindow {
+    pub ui: Webview,
+    pub ui_cdp: Arc<Cdp>,
+    pub pane: Arc<Pane>,
+}
+
+impl ShellWindow {
+    fn window(&self) -> Window {
+        self.ui.window()
+    }
+}
+
+pub fn setup(
+    app: &App,
+    registry: Registry,
+    pending_url: Option<Url>,
+    background: bool,
+) -> Result<()> {
+    let prefer_picker = pending_url.is_some();
+    let active = registry.active();
+    app.manage(DesktopState::new(Desktop {
+        registry,
+        windows: HashMap::new(),
+        active: None,
+        pending_url,
+    }));
+    let _ = xpc::start(app.handle().clone());
+    crate::hotkey::install(app.handle());
+    if background {
+        if let Some(id) = active {
+            open_workspace(app.handle(), id, false)?;
+            app.state::<DesktopState>().lock().unwrap().active = Some(id);
+        }
+    } else {
+        if let Some(id) = active.filter(|_| !prefer_picker) {
+            open_workspace(app.handle(), id, true)?;
+        } else {
+            show_picker(app.handle())?;
+        }
+    }
+    let switch = tauri::menu::MenuItemBuilder::with_id("switch-workspace", "Switch workspace")
+        .accelerator("Cmd+Ctrl+S")
+        .build(app)?;
+    let spaces = tauri::menu::SubmenuBuilder::new(app, "Workspaces")
+        .item(&switch)
+        .build()?;
+    let app_menu = tauri::menu::SubmenuBuilder::new(app, "Harnessly")
+        .quit()
+        .build()?;
+    let browser = tauri::menu::SubmenuBuilder::new(app, "Browser")
+        .text("take-browser", "Take control")
+        .text("return-browser", "Return control to agent")
+        .build()?;
+    app.set_menu(
+        tauri::menu::MenuBuilder::new(app)
+            .items(&[&app_menu, &spaces, &browser])
+            .build()?,
+    )?;
+    Ok(())
+}
+
+pub fn events(app: &AppHandle, event: RunEvent) {
+    match event {
+        RunEvent::Opened { urls } => {
+            for url in urls {
+                if let Some(target) = parse_notification_link(&url) {
+                    let _ = open_notification(app, target);
+                } else if let Some(hub) = parse_add_link(&url) {
+                    if let Some(state) = app.try_state::<DesktopState>() {
+                        state.lock().unwrap().pending_url = Some(hub);
+                        if let Ok(picker) = show_picker(app) {
+                            let _ = picker
+                                .eval("window.dispatchEvent(new Event('harnessly:desktop-link'))");
+                        }
+                    }
+                }
+            }
+        }
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen {
+            has_visible_windows: false,
+            ..
+        } => {
+            if let Some(state) = app.try_state::<DesktopState>() {
+                let active = state.lock().unwrap().active;
+                if let Some(id) = active {
+                    let _ = open_workspace(app, id, true);
+                } else {
+                    let _ = show_picker(app);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+pub fn menu(app: &AppHandle, id: &str) {
+    if id == "quick-prompt" {
+        if let Some(state) = app.try_state::<DesktopState>() {
+            let active = state.lock().unwrap().active;
+            if let Some(workspace) = active
+                && let Ok(shell) = open_workspace(app, workspace, true)
+            {
+                let _ = shell.ui.eval(
+                    "window.dispatchEvent(new CustomEvent('harnessly:quick-prompt', {detail: {}}))",
+                );
+            } else {
+                let _ = show_picker(app);
+            }
+        }
+        return;
+    }
+    if id == "switch-workspace" {
+        if let Err(error) = show_picker(app) {
+            eprintln!("Could not open the workspace picker: {error}");
+        }
+        return;
+    }
+    if let Some(state) = app.try_state::<DesktopState>() {
+        let desktop = state.lock().unwrap();
+        if let Some(shell) = desktop.active.and_then(|id| desktop.windows.get(&id)) {
+            match id {
+                "take-browser" => shell.pane.owner.human(),
+                "return-browser" => shell.pane.release(),
+                _ => {}
+            }
+        }
+    }
+}
+
+fn parse_add_link(url: &Url) -> Option<Url> {
+    if url.scheme() != "harnessly"
+        || url.host_str() != Some("add-workspace")
+        || !matches!(url.path(), "" | "/")
+    {
+        return None;
+    }
+    let mut args = url.query_pairs();
+    let (param, value) = args.next()?;
+    if param != "url" || args.next().is_some() {
+        return None;
+    }
+    crate::hub_url(&value).ok()
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationTarget {
+    workspace_id: Uuid,
+    #[serde(default)]
+    machine_id: String,
+    #[serde(default)]
+    conversation_id: String,
+    #[serde(default)]
+    url: String,
+}
+
+fn parse_notification_link(url: &Url) -> Option<NotificationTarget> {
+    if url.scheme() != "harnessly"
+        || url.host_str() != Some("open-workspace")
+        || !matches!(url.path(), "" | "/")
+    {
+        return None;
+    }
+    let fields = url.query_pairs().collect::<Vec<_>>();
+    if fields.len() != 3 {
+        return None;
+    }
+    let value = |key| {
+        fields
+            .iter()
+            .find(|(name, _)| name == key)
+            .map(|(_, value)| value.as_ref())
+    };
+    let workspace_id = Uuid::parse_str(value("workspaceId")?).ok()?;
+    let machine_id = value("machineId")?;
+    let conversation_id = value("conversationId")?;
+    let valid_id = |id: &str| {
+        !id.is_empty()
+            && id.len() <= 256
+            && id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+    };
+    if !valid_id(machine_id) || !valid_id(conversation_id) {
+        return None;
+    }
+    Some(NotificationTarget {
+        workspace_id,
+        machine_id: machine_id.to_owned(),
+        conversation_id: conversation_id.to_owned(),
+        url: String::new(),
+    })
+}
+
+pub fn open_notification(app: &AppHandle, target: NotificationTarget) -> Result<()> {
+    let Some(state) = app.try_state::<DesktopState>() else {
+        return Ok(());
+    };
+    let workspace = state.lock().unwrap().registry.get(target.workspace_id)?;
+    let shell = open_workspace(app, workspace.id, true)?;
+    let mut address = workspace.url.clone();
+    if !target.machine_id.is_empty() && !target.conversation_id.is_empty() {
+        address.set_path(&format!("{}/agents/", address.path().trim_end_matches('/')));
+        address.set_query(None);
+        address.set_fragment(None);
+        address.query_pairs_mut().append_pair(
+            "c",
+            &format!("agent:{}:{}", target.machine_id, target.conversation_id),
+        );
+    } else if let Ok(url) = address.join(&target.url)
+        && crate::is_web_url(&url)
+        && url.origin() == address.origin()
+    {
+        address = url;
+    }
+    let payload = json!({"chat": target.conversation_id, "url": address.as_str()});
+    shell.ui.eval(format!("window.dispatchEvent(new CustomEvent('harnessly:notification-click', {{detail: {payload}}}))"))?;
+    if shell.ui.url()? != address {
+        shell.ui.navigate(address)?;
+    }
+    Ok(())
+}
+
+fn show_picker(app: &AppHandle) -> Result<WebviewWindow> {
+    if let Some(picker) = app.get_webview_window(PICKER) {
+        picker.show()?;
+        picker.set_focus()?;
+        return Ok(picker);
+    }
+    let mut capability = CapabilityBuilder::new(PICKER).webview(PICKER);
+    for command in LOCAL_COMMANDS {
+        capability = capability.permission(format!("allow-{command}"));
+    }
+    app.add_capability(capability)?;
+    let mut builder = WebviewWindowBuilder::<tauri::DynRuntime, _>::new(
+        app,
+        PICKER,
+        WebviewUrl::App("index.html".into()),
+    )
+    .title("Harnessly")
+    .inner_size(640.0, 620.0)
+    .on_navigation(|url| url.origin() == Url::parse("http://tauri.localhost").unwrap().origin())
+    .on_new_window(|_, _| NewWindowResponse::Deny);
+    builder
+        .runtime_specific_attributes_mut()
+        .as_cef_webview_attributes_mut()
+        .ok_or("Expected the CEF runtime")?
+        .ipc_origin = Some(Url::parse("http://tauri.localhost")?.origin());
+    Ok(builder.build()?)
+}
+
+fn hide_on_close(window: &Window) {
+    let owned = window.clone();
+    window.on_window_event(move |event| {
+        if let WindowEvent::CloseRequested { api, .. } = event {
+            api.prevent_close();
+            let _ = owned.hide();
+        }
+    });
+}
+
+fn create_window(app: &AppHandle, workspace: &Workspace) -> Result<ShellWindow> {
+    let id = workspace.id;
+    let window = Window::builder(app, format!("space-{id}"))
+        .title(&workspace.name)
+        .inner_size(1200.0, 800.0)
+        .min_inner_size(720.0, 500.0)
+        .visible(false)
+        .build()?;
+    hide_on_close(&window);
+    let ui = crate::hub_view(
+        &window,
+        &format!("ui-{id}"),
+        workspace.url.clone(),
+        id,
+        1200.0,
+        800.0,
+    )?;
+    let ui_cdp = Arc::new(Cdp::new(ui.clone())?);
+    let pane = Pane::new(&window, ui.clone(), workspace.browser_profile, id)?;
+    let target = ui.clone();
+    let parent = window.clone();
+    window.on_window_event(move |event| {
+        if let WindowEvent::Resized(size) = event
+            && let Ok(scale) = parent.scale_factor()
+        {
+            let _ = target.set_size(size.to_logical::<f64>(scale));
+        }
+    });
+    Ok(ShellWindow { ui, ui_cdp, pane })
+}
+
+pub fn open_workspace(app: &AppHandle, id: Uuid, show: bool) -> Result<ShellWindow> {
+    let state = app.state::<DesktopState>();
+    let (workspace, existing, old) = {
+        let desktop = state.lock().unwrap();
+        (
+            desktop.registry.get(id)?,
+            desktop.windows.get(&id).cloned(),
+            desktop
+                .active
+                .filter(|old| *old != id)
+                .and_then(|old| desktop.windows.get(&old))
+                .cloned(),
+        )
+    };
+    let shell = if let Some(existing) = existing {
+        existing
+    } else {
+        let shell = create_window(app, &workspace)?;
+        state.lock().unwrap().windows.insert(id, shell.clone());
+        shell
+    };
+    if show {
+        if let Some(old) = old {
+            old.pane.owner.human();
+            old.window().hide()?;
+        }
+        {
+            let mut desktop = state.lock().unwrap();
+            desktop.registry.select(id)?;
+            desktop.active = Some(id);
+            if let Some(picker) = app.get_webview_window(PICKER) {
+                picker.hide()?;
+            }
+        }
+        shell.pane.install_takeover()?;
+        shell.window().show()?;
+        shell.window().set_focus()?;
+        xpc::activate(id);
+    }
+    Ok(shell)
+}
+
+fn picker_only(view: &Webview) -> std::result::Result<(), String> {
+    if view.label() == PICKER {
+        Ok(())
+    } else {
+        Err("Only the native workspace picker can perform this operation".into())
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Bootstrap {
+    workspaces: Vec<Workspace>,
+    active_workspace_id: Option<Uuid>,
+    pending_url: Option<Url>,
+    permissions: xpc::Permissions,
+}
+
+#[tauri::command]
+pub async fn desktop_bootstrap(
+    view: Webview,
+    workspace_id: Option<Uuid>,
+) -> std::result::Result<Bootstrap, String> {
+    picker_only(&view)?;
+    let (workspaces, selected, pending_url) = {
+        let state = view.state::<DesktopState>();
+        let desktop = state.lock().unwrap();
+        (
+            desktop.registry.views(),
+            desktop.registry.active(),
+            desktop.pending_url.clone(),
+        )
+    };
+    let id = workspace_id
+        .or(selected)
+        .filter(|id| workspaces.iter().any(|workspace| workspace.id == *id));
+    let permissions = if let Some(id) = id {
+        tauri::async_runtime::spawn_blocking(move || xpc::permissions(id).unwrap_or_default())
+            .await
+            .map_err(err)?
+    } else {
+        xpc::Permissions::default()
+    };
+    Ok(Bootstrap {
+        workspaces,
+        active_workspace_id: selected,
+        pending_url,
+        permissions,
+    })
+}
+
+#[tauri::command]
+pub async fn desktop_add_workspace(
+    view: Webview,
+    url: String,
+) -> std::result::Result<Value, String> {
+    picker_only(&view)?;
+    let workspace =
+        tauri::async_runtime::spawn_blocking(move || signin::discover(&url).map_err(err))
+            .await
+            .map_err(err)??;
+    let state = view.state::<DesktopState>();
+    let mut desktop = state.lock().unwrap();
+    desktop.registry.add(workspace.clone()).map_err(err)?;
+    desktop.pending_url = None;
+    Ok(json!({"workspace": workspace}))
+}
+
+pub fn on_main<T: Send + 'static>(
+    app: AppHandle,
+    work: impl FnOnce(&AppHandle) -> Result<T> + Send + 'static,
+) -> std::result::Result<T, String> {
+    let (tx, rx) = channel();
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        let _ = tx.send(work(&handle).map_err(err));
+    })
+    .map_err(err)?;
+    rx.recv_timeout(Duration::from_secs(15)).map_err(err)?
+}
+
+#[tauri::command]
+pub async fn desktop_sign_in(view: Webview, workspace_id: Uuid) -> std::result::Result<(), String> {
+    picker_only(&view)?;
+    let workspace = view
+        .state::<DesktopState>()
+        .lock()
+        .unwrap()
+        .registry
+        .get(workspace_id)
+        .map_err(err)?;
+    let app = view.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let cookie = signin::sign_in(&workspace).map_err(err)?;
+        let shell = on_main(app.clone(), move |app| {
+            open_workspace(app, workspace_id, false)
+        })?;
+        signin::install_session(&shell.ui_cdp, &workspace, cookie.clone()).map_err(err)?;
+        shell.ui.navigate(workspace.url.clone()).map_err(err)?;
+        app.state::<DesktopState>()
+            .lock()
+            .unwrap()
+            .registry
+            .signed_in(workspace_id)
+            .map_err(err)?;
+        xpc::pair(&workspace, &cookie).ok();
+        Ok(())
+    })
+    .await
+    .map_err(err)?
+}
+
+#[tauri::command]
+pub async fn desktop_open_workspace(
+    view: Webview,
+    workspace_id: Uuid,
+) -> std::result::Result<(), String> {
+    picker_only(&view)?;
+    let app = view.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        on_main(app, move |app| {
+            open_workspace(app, workspace_id, true)?;
+            Ok(())
+        })
+    })
+    .await
+    .map_err(err)?
+}
+
+#[tauri::command]
+pub async fn desktop_remove_workspace(
+    view: Webview,
+    workspace_id: Uuid,
+) -> std::result::Result<(), String> {
+    picker_only(&view)?;
+    let app = view.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<DesktopState>();
+        let workspace = state
+            .lock()
+            .unwrap()
+            .registry
+            .get(workspace_id)
+            .map_err(err)?;
+        xpc::remove(workspace_id)?;
+        #[cfg(target_os = "macos")]
+        crate::keychain::clear(
+            std::path::Path::new(""),
+            &format!("workspace:{workspace_id}"),
+        )?;
+        on_main(app.clone(), move |app| {
+            let state = app.state::<DesktopState>();
+            let shell = {
+                let mut desktop = state.lock().unwrap();
+                desktop.registry.remove(workspace.id)?;
+                if desktop.active == Some(workspace.id) {
+                    desktop.active = None;
+                }
+                desktop.windows.remove(&workspace.id)
+            };
+            if let Some(shell) = shell {
+                shell.pane.owner.human();
+                shell.window().destroy()?;
+            }
+            Ok(())
+        })
+    })
+    .await
+    .map_err(err)?
+}
+
+#[tauri::command]
+pub async fn desktop_request_permission(
+    view: Webview,
+    workspace_id: Uuid,
+    permission: String,
+) -> std::result::Result<xpc::Permissions, String> {
+    picker_only(&view)?;
+    let workspace = view
+        .state::<DesktopState>()
+        .lock()
+        .unwrap()
+        .registry
+        .get(workspace_id)
+        .map_err(err)?;
+    if !workspace.signed_in {
+        return Err("Sign in to this workspace before requesting access".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || xpc::request_permission(workspace_id, &permission))
+        .await
+        .map_err(err)?
+}
+
+pub fn err(error: impl std::fmt::Display) -> String {
+    error.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn deep_link_only_prefills_a_hub() {
+        let parsed = |value: &str| parse_add_link(&Url::parse(value).unwrap());
+        assert_eq!(
+            parsed("harnessly://add-workspace?url=https%3A%2F%2Fhub.example.com")
+                .unwrap()
+                .host_str(),
+            Some("hub.example.com")
+        );
+        assert!(parsed("harnessly://add-workspace?url=file%3A%2F%2F%2Fetc%2Fhosts").is_none());
+        assert!(parsed("harnessly://add-workspace?url=https%3A%2F%2Fhub.example.com&url=https%3A%2F%2Fother.example.com").is_none());
+    }
+}

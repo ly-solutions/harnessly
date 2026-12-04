@@ -14,6 +14,8 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$src/target}"
 cargo build --locked --release --target "$target" --manifest-path "$src/Cargo.toml"
 install -d "$app/Contents/MacOS" "$app/Contents/Library/LaunchAgents" "$app/Contents/Resources"
 install -m 644 "$src/notch/LICENSE-DynamicNotchKit" "$app/Contents/Resources/"
+install -d "$app/Contents/Resources/AgentNotch"
+install -m 644 "$src"/notch/Sources/AgentNotch/Resources/* "$app/Contents/Resources/AgentNotch/"
 install -m 644 "$src/ru.harnessly.desktop.agent.plist" "$app/Contents/Library/LaunchAgents/"
 binary="$app/Contents/MacOS/Harnessly Agent"
 swiftc -target "$(uname -m)-apple-macosx14.0" -swift-version 5 -parse-as-library -O -import-objc-header "$src/Agent-Bridging-Header.h" \

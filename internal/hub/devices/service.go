@@ -195,9 +195,27 @@ func (s *Service) pair(w http.ResponseWriter, r *http.Request, p *auth.Principal
 	if err != nil || len(pub) != ed25519.PublicKeySize {
 		return httpx.Invalid("publicKey", "Не ключ устройства")
 	}
+	publicKey := base64.StdEncoding.EncodeToString(pub)
+	retrying := strings.TrimSpace(r.Header.Get("Idempotency-Key")) != ""
+	known := func(registered []store.Device) bool {
+		if !retrying {
+			return false
+		}
+		for _, device := range registered {
+			// UserDevices returns only this principal's unrevoked devices.
+			if device.PublicKey == publicKey {
+				httpx.WriteJSON(w, http.StatusOK, s.view(device))
+				return true
+			}
+		}
+		return false
+	}
 	ds, err := s.d.DB.S().UserDevices(r.Context(), p.User.ID)
 	if err != nil {
 		return err
+	}
+	if known(ds) {
+		return nil
 	}
 	if len(ds) >= maxDevices {
 		return httpx.Conflict("too_many_devices", "Устройств уже 20: отключите ненужное")
@@ -208,10 +226,16 @@ func (s *Service) pair(w http.ResponseWriter, r *http.Request, p *auth.Principal
 	}
 	now := s.d.Now()
 	dev := store.Device{ID: hubproto.DeviceIDPrefix + store.NewID(), UserID: p.User.ID, Name: name, OS: clip(in.OS, 20),
-		Arch: clip(in.Arch, 20), PublicKey: base64.StdEncoding.EncodeToString(pub), Grants: "{}", RevokedGrants: "[]",
+		Arch: clip(in.Arch, 20), PublicKey: publicKey, Grants: "{}", RevokedGrants: "[]",
 		CreatedAt: now, LastSeenAt: now}
 	if err := s.d.DB.S().CreateDevice(r.Context(), dev); err != nil {
 		if store.IsUnique(err) {
+			if retrying {
+				existing, loadErr := s.d.DB.S().UserDevices(r.Context(), p.User.ID)
+				if loadErr == nil && known(existing) {
+					return nil
+				}
+			}
 			return httpx.Conflict("device_known", "Это устройство уже подключено")
 		}
 		return err
@@ -259,22 +283,26 @@ func (s *Service) change(w http.ResponseWriter, r *http.Request, p *auth.Princip
 		dev.Name = name
 	}
 	if len(in.Revoke) > 0 {
-		var pending []string
-		_ = json.Unmarshal([]byte(dev.RevokedGrants), &pending)
-		for _, g := range in.Revoke {
-			if !slices.Contains(hubproto.AllGrants, g) {
-				return httpx.Invalid("revoke", "Нет такого права: "+g)
-			}
-			if !slices.Contains(pending, g) {
-				pending = append(pending, g)
+		for _, grant := range in.Revoke {
+			if !slices.Contains(hubproto.AllGrants, grant) {
+				return httpx.Invalid("revoke", "Нет такого права: "+grant)
 			}
 		}
-		dev.RevokedGrants = jsonOf(pending)
-		if err := s.d.DB.S().UpdateDeviceGrants(r.Context(), dev.ID, dev.Grants, dev.RevokedGrants); err != nil {
+		dev, err = s.updateGrants(r.Context(), dev.ID, func(fresh store.Device) (string, string) {
+			pending := []string{}
+			_ = json.Unmarshal([]byte(fresh.RevokedGrants), &pending)
+			for _, grant := range in.Revoke {
+				if !slices.Contains(pending, grant) {
+					pending = append(pending, grant)
+				}
+			}
+			return fresh.Grants, jsonOf(pending)
+		})
+		if err != nil {
 			return err
 		}
 		s.d.Log.Info("device rights revoked", "device", dev.ID, "grants", in.Revoke)
-		// Told at once when the shell is on the link; otherwise when it links next (connected).
+		// If offline, the pending revoke is delivered on the device's next hello.
 		if l := s.d.Reg.Get(dev.ID); l != nil {
 			dev = s.deliverRevoke(r.Context(), l, dev)
 		}
@@ -302,6 +330,31 @@ func jsonOf(v any) string {
 	return string(b)
 }
 
+func (s *Service) updateGrants(ctx context.Context, id string, mutate func(store.Device) (string, string)) (store.Device, error) {
+	for attempt := 0; attempt < 8; attempt++ {
+		current, err := s.d.DB.S().DeviceByID(ctx, id)
+		if err != nil {
+			return store.Device{}, err
+		}
+		if current.RevokedAt != nil {
+			return store.Device{}, httpx.ErrNotFound
+		}
+		grants, revoked := mutate(current)
+		if grants == current.Grants && revoked == current.RevokedGrants {
+			return current, nil
+		}
+		ok, err := s.d.DB.S().CompareDeviceGrantState(ctx, current, grants, revoked)
+		if err != nil {
+			return store.Device{}, err
+		}
+		if ok {
+			current.Grants, current.RevokedGrants = grants, revoked
+			return current, nil
+		}
+	}
+	return store.Device{}, httpx.Conflict("device_grants_changed", "Доступы устройства изменились, повторите действие")
+}
+
 // deliverRevoke tells the shell the rights taken away in the hub; once it confirms, they are no longer pending and
 // the device's rights are what the shell answered.
 func (s *Service) deliverRevoke(ctx context.Context, l *link.Link, dev store.Device) store.Device {
@@ -317,12 +370,24 @@ func (s *Service) deliverRevoke(ctx context.Context, l *link.Link, dev store.Dev
 		s.d.Log.Info("device revoke not delivered", "device", dev.ID, "err", err)
 		return dev
 	}
-	dev.Grants = jsonOf(left.Grants.Clean().Without(pending))
-	dev.RevokedGrants = "[]"
-	if err := s.d.DB.S().UpdateDeviceGrants(context.Background(), dev.ID, dev.Grants, dev.RevokedGrants); err != nil {
-		s.d.Log.Warn("device grants not saved", "device", dev.ID, "err", err)
+	for _, grant := range pending {
+		if left.Grants.Has(grant) {
+			return dev
+		}
 	}
-	return dev
+	saved, err := s.updateGrants(context.Background(), dev.ID, func(fresh store.Device) (string, string) {
+		stillPending := []string{}
+		_ = json.Unmarshal([]byte(fresh.RevokedGrants), &stillPending)
+		stillPending = slices.DeleteFunc(stillPending, func(grant string) bool { return slices.Contains(pending, grant) })
+		// An acknowledgement can remove permissions. It cannot grant something that
+		// a more recent native report has already taken away.
+		return jsonOf(hubproto.ParseDeviceGrants(fresh.Grants).Without(pending)), jsonOf(stillPending)
+	})
+	if err != nil {
+		s.d.Log.Warn("device grants not saved", "device", dev.ID, "err", err)
+		return dev
+	}
+	return saved
 }
 
 func (s *Service) event(l *link.Link, dev store.Device, ev link.Event) {
@@ -337,8 +402,7 @@ func (s *Service) event(l *link.Link, dev store.Device, ev link.Event) {
 		if err != nil {
 			return
 		}
-		if err := s.d.DB.S().UpdateDeviceHello(ctx, dev.ID, clip(h.ShellVersion, 40), jsonOf(h.Grants.Clean()),
-			fresh.RevokedGrants, s.d.Now()); err != nil {
+		if err := s.d.DB.S().UpdateDeviceHello(ctx, dev.ID, clip(h.ShellVersion, 40), jsonOf(h.Grants.Clean()), s.d.Now()); err != nil {
 			s.d.Log.Warn("device hello not saved", "device", dev.ID, "err", err)
 			return
 		}
@@ -367,11 +431,7 @@ func (s *Service) event(l *link.Link, dev store.Device, ev link.Event) {
 		if json.Unmarshal(ev.Raw, &g) != nil {
 			return
 		}
-		fresh, err := s.d.DB.S().DeviceByID(ctx, dev.ID)
-		if err != nil {
-			return
-		}
-		if err := s.d.DB.S().UpdateDeviceGrants(ctx, dev.ID, jsonOf(g.Grants.Clean()), fresh.RevokedGrants); err != nil {
+		if err := s.d.DB.S().ReportDeviceGrants(ctx, dev.ID, jsonOf(g.Grants.Clean())); err != nil {
 			s.d.Log.Warn("device grants not saved", "device", dev.ID, "err", err)
 		}
 	}

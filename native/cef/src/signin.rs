@@ -1,0 +1,307 @@
+use std::{
+    io::{BufRead, BufReader, Read, Write},
+    net::TcpListener,
+    process::Command,
+    thread,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use reqwest::{blocking::Client, header, redirect};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use tauri::webview::Cookie;
+use url::Url;
+use uuid::Uuid;
+
+use crate::{
+    Result,
+    cdp::Cdp,
+    spaces::{Sso, Workspace},
+};
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Discovery {
+    name: String,
+    url: Url,
+    icon: Url,
+    sso: Option<Sso>,
+    shell_protocols: Vec<u32>,
+}
+
+fn client() -> Result<Client> {
+    Ok(Client::builder()
+        .connect_timeout(Duration::from_secs(8))
+        .timeout(Duration::from_secs(15))
+        .redirect(redirect::Policy::none())
+        .build()?)
+}
+
+pub fn discover(value: &str) -> Result<Workspace> {
+    let entered = crate::hub_url(value)?;
+    let address = entered.join("/.well-known/harnessly")?;
+    let response = client()?.get(address).send()?.error_for_status()?;
+    let mut body = Vec::new();
+    response.take(65_537).read_to_end(&mut body)?;
+    if body.len() > 65_536 {
+        return Err("Workspace discovery exceeded the size limit".into());
+    }
+    let doc: Discovery = serde_json::from_slice(&body)?;
+    if !doc.shell_protocols.contains(&2) {
+        return Err("This hub does not support desktop bridge protocol 2".into());
+    }
+    if !crate::is_web_url(&doc.url)
+        || doc.url.origin() != entered.origin()
+        || !crate::is_web_url(&doc.icon)
+        || doc.icon.origin() != entered.origin()
+        || doc.name.trim().is_empty()
+        || doc.name.len() > 256
+    {
+        return Err("The hub returned invalid workspace details".into());
+    }
+    if let Some(sso) = &doc.sso
+        && (sso.pkce != "S256"
+            || [&sso.authorize, &sso.exchange]
+                .iter()
+                .any(|url| !crate::is_web_url(url) || url.origin() != entered.origin()))
+    {
+        return Err("The hub returned an invalid sign-in endpoint".into());
+    }
+    Ok(Workspace {
+        id: Uuid::new_v4(),
+        browser_profile: Uuid::new_v4(),
+        name: doc.name,
+        url: doc.url,
+        icon: doc.icon,
+        signed_in: false,
+        sso: doc.sso,
+    })
+}
+
+pub fn open_external(url: &Url) -> Result<()> {
+    if !matches!(url.scheme(), "http" | "https" | "mailto")
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return Err("This kind of link cannot be opened in an external app".into());
+    }
+    if !Command::new("/usr/bin/open")
+        .arg("--")
+        .arg(url.as_str())
+        .status()?
+        .success()
+    {
+        return Err("Could not open the system browser".into());
+    }
+    Ok(())
+}
+
+pub fn sign_in(workspace: &Workspace) -> Result<Cookie<'static>> {
+    let sso = workspace
+        .sso
+        .as_ref()
+        .ok_or("This hub has no desktop sign-in endpoint")?;
+    let listener = TcpListener::bind(("127.0.0.1", 0))?;
+    listener.set_nonblocking(true)?;
+    let port = listener.local_addr()?.port();
+    let state = random_token()?;
+    let verifier = random_token()?;
+    let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+    let mut address = sso.authorize.clone();
+    address
+        .query_pairs_mut()
+        .append_pair("challenge", &challenge)
+        .append_pair("state", &state)
+        .append_pair("port", &port.to_string());
+    #[cfg(feature = "smoke")]
+    if let Some(mut proof) = std::env::var_os("HARNESSLY_CEF_ONBOARDING_SMOKE") {
+        proof.push(".authorize");
+        std::fs::write(proof, address.as_str())?;
+    }
+    open_external(&address)?;
+    let code = await_code(listener, &state)?;
+    let response = client()?
+        .post(sso.exchange.clone())
+        .json(&json!({"code": code, "verifier": verifier}))
+        .send()?
+        .error_for_status()?;
+    if response.status() != reqwest::StatusCode::NO_CONTENT {
+        return Err("The hub did not establish a desktop session".into());
+    }
+    response
+        .headers()
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .filter_map(|header| Cookie::parse(header.to_str().ok()?.to_owned()).ok())
+        .find(|cookie| {
+            matches!(
+                cookie.name(),
+                "hl_session" | "__Host-hl_session" | "__Secure-hl_session"
+            ) && cookie.http_only() == Some(true)
+                && cookie.domain().is_none()
+                && (workspace.url.scheme() != "https" || cookie.secure() == Some(true))
+        })
+        .ok_or_else(|| "The hub did not return a host-only session cookie".into())
+}
+
+pub fn pair_device(
+    workspace: &Workspace,
+    cookie: &Cookie<'_>,
+    device: &serde_json::Map<String, Value>,
+) -> Result<String> {
+    let mut base = workspace.url.clone();
+    if !base.path().ends_with('/') {
+        base.set_path(&format!("{}/", base.path()));
+    }
+    let address = base.join("api/me/devices")?;
+    let request = json!({
+        "publicKey": device.get("publicKey").and_then(Value::as_str).ok_or("Missing Agent public key")?,
+        "name": device.get("name").and_then(Value::as_str).unwrap_or("Mac"),
+        "os": device.get("os").and_then(Value::as_str).unwrap_or("macos"),
+        "arch": device.get("arch").and_then(Value::as_str).unwrap_or(std::env::consts::ARCH),
+    });
+    let response: Value = client()?
+        .post(address)
+        .header(
+            header::COOKIE,
+            format!("{}={}", cookie.name(), cookie.value()),
+        )
+        .json(&request)
+        .send()?
+        .error_for_status()?
+        .json()?;
+    response["id"]
+        .as_str()
+        .filter(|id| id.starts_with("dv_"))
+        .map(str::to_owned)
+        .ok_or_else(|| "The hub did not return a paired device ID".into())
+}
+
+pub fn install_session(cdp: &Cdp, workspace: &Workspace, cookie: Cookie<'static>) -> Result<()> {
+    let mut params = json!({
+        "name": cookie.name(),
+        "value": cookie.value(),
+        "url": workspace.url.as_str(),
+        "path": cookie.path().unwrap_or("/"),
+        "secure": cookie.secure().unwrap_or(false),
+        "httpOnly": true,
+        "sameSite": "Lax",
+    });
+    let expires = if let Some(age) = cookie.max_age() {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
+        Some(now + age.whole_seconds() as f64)
+    } else {
+        cookie
+            .expires_datetime()
+            .map(|expiration| expiration.unix_timestamp() as f64)
+    };
+    if let Some(expires) = expires {
+        params["expires"] = json!(expires);
+    }
+    let response = cdp.command(None, "Network.setCookie", params);
+    // Browser errors may include method parameters. Keep credentials out of
+    // errors surfaced to the page or logs.
+    if !response.is_ok_and(|value| value["success"] == Value::Bool(true)) {
+        return Err("Could not install this workspace's session cookie".into());
+    }
+    Ok(())
+}
+
+fn random_token() -> Result<String> {
+    let mut random = [0u8; 32];
+    getrandom::fill(&mut random).map_err(|error| error.to_string())?;
+    Ok(URL_SAFE_NO_PAD.encode(random))
+}
+
+fn await_code(listener: TcpListener, state: &str) -> Result<String> {
+    let deadline = Instant::now() + Duration::from_secs(300);
+    while Instant::now() < deadline {
+        match listener.accept() {
+            Ok((mut stream, _)) => {
+                stream.set_read_timeout(Some(Duration::from_secs(1)))?;
+                stream.set_write_timeout(Some(Duration::from_secs(1)))?;
+                let mut line = String::new();
+                let mut reader = BufReader::new(&stream).take(4096);
+                if reader.read_line(&mut line).is_err() {
+                    continue;
+                }
+                let code = callback_code(&line, state);
+                let (status, body) = if code.is_some() {
+                    ("200 OK", "You can close this tab and return to Harnessly.")
+                } else {
+                    ("400 Bad Request", "Invalid sign-in callback.")
+                };
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status}\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                );
+                if let Some(code) = code {
+                    return Ok(code);
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                thread::sleep(Duration::from_millis(100))
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Err("System browser sign-in timed out".into())
+}
+
+fn callback_code(request_line: &str, state: &str) -> Option<String> {
+    let mut fields = request_line.split_whitespace();
+    if fields.next()? != "GET" {
+        return None;
+    }
+    let request = fields.next()?;
+    if !request.starts_with("/callback?") || fields.next()? != "HTTP/1.1" {
+        return None;
+    }
+    let address = Url::parse(&format!("http://127.0.0.1{request}")).ok()?;
+    let mut codes = address.query_pairs().filter(|(key, _)| key == "code");
+    let (_, code) = codes.next()?;
+    let mut states = address.query_pairs().filter(|(key, _)| key == "state");
+    let (_, actual) = states.next()?;
+    if actual != state
+        || states.next().is_some()
+        || codes.next().is_some()
+        || URL_SAFE_NO_PAD.decode(code.as_bytes()).ok()?.len() != 32
+    {
+        return None;
+    }
+    Some(code.into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn callback_requires_the_live_state_and_a_single_code() {
+        let code = URL_SAFE_NO_PAD.encode([42; 32]);
+        assert_eq!(
+            callback_code(
+                &format!("GET /callback?code={code}&state=local HTTP/1.1"),
+                "local"
+            ),
+            Some(code.clone())
+        );
+        assert!(
+            callback_code(
+                &format!("GET /callback?code={code}&state=other HTTP/1.1"),
+                "local"
+            )
+            .is_none()
+        );
+        assert!(
+            callback_code(
+                &format!("GET /callback?code={code}&code={code}&state=local HTTP/1.1"),
+                "local"
+            )
+            .is_none()
+        );
+    }
+}

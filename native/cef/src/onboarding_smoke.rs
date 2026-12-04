@@ -144,7 +144,19 @@ fn run(app: &AppHandle) -> Result<Value> {
         click(&chat, "button.hx-header__tools[aria-pressed=false]")?;
     }
     click(&chat, ".hx-tl button[id$='-agent-browser']")?;
-    click(&chat, ".hx-native-browser__locations button:nth-of-type(2)")?;
+    when(
+        &chat,
+        "native browser selector",
+        20,
+        "Boolean(document.querySelector('.hx-native-browser'))",
+    )?;
+    if evaluate(
+        &chat,
+        "Boolean(document.querySelector('.hx-native-browser__locations'))",
+    )? == json!(true)
+    {
+        click(&chat, ".hx-native-browser__locations button:nth-of-type(2)")?;
+    }
     when(
         &chat,
         "Mac browser address bar",
@@ -169,6 +181,11 @@ fn run(app: &AppHandle) -> Result<Value> {
     )?;
     println!("Desktop journey: hosted web opened a site in the native CEF child");
 
+    let window = ui.window();
+    window.hide()?;
+    wait("background notification state", 10, || {
+        Ok((!window.is_focused()?).then_some(()))
+    })?;
     let id = serde_json::to_string(&id)?;
     let delivery = evaluate(
         &chat,
@@ -181,6 +198,7 @@ fn run(app: &AppHandle) -> Result<Value> {
             const accepted = await bridge.call('notify.show.v2', {{
                 title: 'Desktop journey chat', body: 'Fake agent reply received', chat: {id}, url: ''
             }});
+            if (typeof accepted !== 'boolean') throw new Error('Invalid notify.show.v2 response');
             return accepted ? 'accepted' : 'suppressed';
         }})()
     "#
