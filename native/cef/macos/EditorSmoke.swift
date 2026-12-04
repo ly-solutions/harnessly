@@ -21,17 +21,3 @@ func smokeMenuKey(_ handle: UnsafeRawPointer, _ character: UInt8, _ keyCode: UIn
         keyCode: keyCode) else { return false }
     return NSApp.mainMenu?.performKeyEquivalent(with: event) == true
 }
-
-@_cdecl("hl_cef_smoke_right_click")
-func smokeRightClick(_ handle: UnsafeRawPointer, _ x: Double, _ y: Double) -> Bool {
-    let window = Unmanaged<NSWindow>.fromOpaque(handle).takeUnretainedValue()
-    for kind in [NSEvent.EventType.rightMouseDown, .rightMouseUp] {
-        guard let event = NSEvent.mouseEvent(with: kind, location: NSPoint(x: x, y: y), modifierFlags: [],
-            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-            context: nil, eventNumber: 0, clickCount: 1, pressure: kind == .rightMouseDown ? 1 : 0) else {
-            return false
-        }
-        NSApp.postEvent(event, atStart: false)
-    }
-    return true
-}

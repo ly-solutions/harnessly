@@ -6,8 +6,6 @@
 #![allow(clippy::too_many_arguments)]
 
 mod cef_impl;
-#[cfg(feature = "test-context-menu")]
-pub use cef_impl::client::context_menu::select_paste_on_next_context_menu;
 mod devtools;
 mod dialog;
 /// The `Last Version` breadcrumb in the root cache path, and what a rollback to an older CEF

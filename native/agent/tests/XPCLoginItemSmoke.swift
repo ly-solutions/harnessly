@@ -52,6 +52,29 @@ struct XPCLoginItemSmoke {
         guard let negotiatedVersion else { throw Failure.connectionClosed }
         guard negotiatedVersion == HLAgentXPCVersion else { throw Failure.incompatibleVersion }
         try verifyAccess(proxy, peer)
+        try verifyBookmark()
+    }
+
+    private static func verifyBookmark() throws {
+        let scratch = URL(fileURLWithPath: "/private/tmp", isDirectory: true)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let before = scratch.appendingPathComponent("before", isDirectory: true)
+        let after = scratch.appendingPathComponent("after", isDirectory: true)
+        try FileManager.default.createDirectory(at: before, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        guard let bookmark = before.path.withCString(createFolderBookmark) else {
+            throw Failure.access("Could not create a bookmark for an approved directory")
+        }
+        defer { free(bookmark) }
+        try FileManager.default.moveItem(at: before, to: after)
+        guard let resolved = resolveFolderBookmark(bookmark) else {
+            throw Failure.access("Folder bookmark did not resolve after rename")
+        }
+        defer { free(resolved) }
+        guard String(cString: resolved) == after.path else {
+            throw Failure.access("Folder bookmark did not follow the approved directory")
+        }
+        print("Folder bookmark resolved the approved directory after rename.")
     }
 
     private static func agentReply(_ payload: [String: Any], _ send: (Data, @escaping (Data) -> Void) -> Void) throws -> [String: Any] {
@@ -70,7 +93,11 @@ struct XPCLoginItemSmoke {
         guard let response,
               let reply = try JSONSerialization.jsonObject(with: response) as? [String: Any],
               let result = reply["result"] as? [String: Any]
-        else { throw Failure.access("Agent refused " + (payload["action"] as? String ?? "request")) }
+        else {
+            let code = response.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+                .flatMap { $0["error"] as? [String: Any] }?["code"] as? String ?? "missing_response"
+            throw Failure.access("Agent refused " + (payload["action"] as? String ?? "request") + " (" + code + ")")
+        }
         return result
     }
 
@@ -121,7 +148,7 @@ struct XPCLoginItemSmoke {
               policy == ["files": "ask", "computerUse": "ask", "browser": "ask"] else {
             throw Failure.access("New workspace did not default to ask-on-use")
         }
-        let folder = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+        let folder = URL(fileURLWithPath: "/private/tmp", isDirectory: true)
             .appendingPathComponent(workspace, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: folder) }

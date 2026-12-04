@@ -398,6 +398,11 @@ impl Registry {
                 let Some(bookmark) = crate::mac::create_folder_bookmark(root) else {
                     continue;
                 };
+                if crate::mac::resolve_folder_bookmark(&bookmark).as_deref() != Some(root.as_str())
+                    || !verified_root(Path::new(root))
+                {
+                    continue;
+                }
                 let mut state = self.state.lock().unwrap();
                 let mut entries = state.entries.clone();
                 if let Some(entry) = entries
