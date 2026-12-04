@@ -156,16 +156,13 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
     const machine = await stack.registerMachine({
       code: (await registration.json()).code,
       name: 'Desktop CI',
-      runtimeEnv: {
-        HARNESSLY_E2E_EXTERNAL_PAGE: externalPage,
-        HARNESSLY_E2E_CLI: join(process.env.E2E_BIN_DIR!, 'harnessly'),
+      seed(dataDir) {
+        const home = dirname(dataDir);
+        const cli = join(home, 'bin', 'claude');
+        if (cliBash) writeFileSync(cli, readFileSync(cli, 'utf8').replaceAll('/bin/bash', cliBash));
+        const harnessly = join(process.env.E2E_BIN_DIR!, 'harnessly');
+        writeFileSync(join(home, '.desktop-e2e-open'), `${externalPage}\n${harnessly}\n`);
       },
-      seed: cliBash
-        ? (dataDir) => {
-            const cli = join(dirname(dataDir), 'bin', 'claude');
-            writeFileSync(cli, readFileSync(cli, 'utf8').replaceAll('/bin/bash', cliBash));
-          }
-        : undefined,
     });
     await expect
       .poll(

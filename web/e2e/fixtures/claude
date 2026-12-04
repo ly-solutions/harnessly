@@ -153,8 +153,12 @@ turn() {
     'publish fixture board') out='Published: https://work.example.test/boards/published-board' ;;
     'publish fixture note') out='Published: https://work.example.test/notes/published-note' ;;
   esac
-  if [ "$1" = 'Desktop journey chat' ] && [ -n "${HARNESSLY_E2E_EXTERNAL_PAGE:-}" ]; then
-    raw=$("$HARNESSLY_E2E_CLI" open "$HARNESSLY_E2E_EXTERNAL_PAGE" 2>&1)
+  if [[ "$1" == *'Desktop journey chat'* ]] && [ -f "$HOME/.desktop-e2e-open" ]; then
+    {
+      IFS= read -r address
+      IFS= read -r harnessly_cli
+    } < "$HOME/.desktop-e2e-open"
+    raw=$("$harnessly_cli" open "$address" 2>&1)
     printf 'Desktop browser open: %s\n' "$raw" >> "$HOME/claude-calls.log"
     out=$(json "$raw")
   fi
