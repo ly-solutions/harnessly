@@ -466,7 +466,7 @@ final class ComputerUse {
                               width: width, height: height)
             suggestedCrop = crop
             if let zoomed = try? await captureComputerWindow(window, crop: crop),
-               let cropped = try? groundingJPEG(zoomed, maxPixels: localPixels) {
+               let cropped = try? groundingJPEG(zoomed, maxPixels: localPixels, expand: true) {
                 try verify()
                 if let refined = await grounder.locate(query, jpeg: cropped, endpoint: local, timeout: timeout(18)),
                    (0.03...0.97).contains(refined.x), (0.03...0.97).contains(refined.y) {
@@ -955,10 +955,11 @@ private func frontWindow(at point: CGPoint) -> CGWindowID? {
 }
 
 @MainActor
-private func groundingJPEG(_ source: CGImage, maxPixels: Double) throws -> String {
-    let scale = min(1, sqrt(maxPixels / (Double(source.width) * Double(source.height))))
+private func groundingJPEG(_ source: CGImage, maxPixels: Double, expand: Bool = false) throws -> String {
+    let fit = sqrt(maxPixels / (Double(source.width) * Double(source.height)))
+    let scale = expand ? fit : min(1, fit)
     var image = source
-    if scale < 1 {
+    if scale != 1 {
         guard let context = CGContext(data: nil, width: max(1, Int(Double(source.width) * scale)),
                                       height: max(1, Int(Double(source.height) * scale)), bitsPerComponent: 8,
                                       bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
