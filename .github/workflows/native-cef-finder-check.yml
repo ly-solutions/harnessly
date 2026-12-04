@@ -11,10 +11,11 @@ jobs:
     timeout-minutes: 18
     env:
       GH_TOKEN: ${{ github.token }}
-      HARNESSLY_DMG_SCREENSHOT: ${{ runner.temp }}/Harnessly-DMG.png
     steps:
       - uses: actions/checkout@v7
       - name: Package the signed release with the new Finder layout
+        env:
+          HARNESSLY_DMG_SCREENSHOT: ${{ runner.temp }}/Harnessly-DMG.png
         run: |
           test "$(uname -m)" = arm64
           gh run download 47281181894 --repo "$GITHUB_REPOSITORY" -n harnessly-cef-nightly-macos-arm64 -D "$RUNNER_TEMP/nightly"
