@@ -499,7 +499,9 @@ pub async fn desktop_sign_in(view: Webview, workspace_id: Uuid) -> std::result::
             .registry
             .signed_in(workspace_id, account)
             .map_err(err)?;
-        xpc::pair(&workspace, &cookie).ok();
+        if let Err(error) = xpc::pair(&workspace, &cookie) {
+            eprintln!("Harnessly Agent pairing failed: {error}");
+        }
         Ok(())
     })
     .await

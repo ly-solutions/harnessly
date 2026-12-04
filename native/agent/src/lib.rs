@@ -30,3 +30,14 @@ mod runtime;
 mod keychain {
     pub const SERVICE: &str = "ru.harnessly.desktop.agent";
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn wss_client_has_a_tls_crypto_provider() {
+        // tokio-tungstenite calls this builder on its native-roots WSS path.
+        let _ = rustls::ClientConfig::builder()
+            .with_root_certificates(rustls::RootCertStore::empty())
+            .with_no_client_auth();
+    }
+}

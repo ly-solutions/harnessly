@@ -140,12 +140,15 @@ pub fn pair(workspace: &Workspace, cookie: &tauri::webview::Cookie<'_>) -> Strin
         WorkspaceAction::Upsert,
         Some(origin.clone()),
         None,
-    )?;
+    )
+    .map_err(|error| format!("Preparing the workspace in the Agent: {error}"))?;
     if data.get("deviceId").and_then(Value::as_str).is_some() {
         return Ok(());
     }
-    let id = crate::signin::pair_device(workspace, cookie, &data).map_err(desktop::err)?;
-    update(workspace.id, WorkspaceAction::Pair, Some(origin), Some(id))?;
+    let id = crate::signin::pair_device(workspace, cookie, &data)
+        .map_err(|error| format!("Registering the device with the hub: {error}"))?;
+    update(workspace.id, WorkspaceAction::Pair, Some(origin), Some(id))
+        .map_err(|error| format!("Saving the hub device ID in the Agent: {error}"))?;
     Ok(())
 }
 
