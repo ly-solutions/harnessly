@@ -71,7 +71,14 @@ jobs:
           HARNESSLY_TEST_MAC_CLIPBOARD: '1'
           HARNESSLY_TEST_MAC_CLIPBOARD_ONLY: '1'
           HARNESSLY_TEST_MAC_NATIVE_CLICK: ${{ runner.temp }}/activate-window
-        run: pnpm exec playwright test --config playwright.hub.config.ts e2e-hub/desktop-macos.spec.ts
+        run: |
+          mkdir -p "$E2E_LOGS_DIR"
+          sudo -n /usr/bin/log stream --style compact --level debug --predicate \
+            '(process == "nehelper" OR process == "UserEventAgent") AND (eventMessage CONTAINS[c] "local network" OR eventMessage CONTAINS[c] "ru.harnessly.desktop")' \
+            > "$E2E_LOGS_DIR/local-network-policy.log" 2>&1 &
+          stream=$!
+          trap 'sudo -n kill "$stream" 2>/dev/null || true' EXIT
+          pnpm exec playwright test --config playwright.hub.config.ts e2e-hub/desktop-macos.spec.ts
       - uses: actions/upload-artifact@v7
         if: always()
         with:
