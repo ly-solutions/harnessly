@@ -239,12 +239,13 @@ fn run(
     let session = session["sessionId"]
         .as_str()
         .ok_or("Missing OOPIF CDP session")?;
-    if !browser.snapshot(Some(session))?["strings"]
-        .as_array()
-        .is_some_and(|strings| strings.contains(&json!("Cross-site frame")))
-    {
-        return Err("The OOPIF snapshot did not include fixture text".into());
-    }
+    wait("fixture text in the OOPIF snapshot", || {
+        let snapshot = browser.snapshot(Some(session))?;
+        Ok(snapshot["strings"]
+            .as_array()
+            .is_some_and(|strings| strings.contains(&json!("Cross-site frame")))
+            .then_some(()))
+    })?;
     browser.command(
         None,
         "Target.detachFromTarget",

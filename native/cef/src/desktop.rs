@@ -74,7 +74,11 @@ pub fn setup(
         pending_url,
         sign_ins: HashMap::new(),
     }));
-    let _ = xpc::start(app.handle().clone());
+    // The local picker probe has no device session. The HTTPS journey registers
+    // the Agent when Launch Services opens the installed app.
+    if !cfg!(feature = "smoke") || std::env::var_os("HARNESSLY_CEF_LOCAL_SMOKE").is_none() {
+        let _ = xpc::start(app.handle().clone());
+    }
     crate::hotkey::install(app.handle());
     if background {
         if let Some(id) = active {

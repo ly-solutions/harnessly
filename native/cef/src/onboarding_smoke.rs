@@ -22,6 +22,7 @@ pub fn record_notification(chat: &str, shown: bool) {
 
 pub fn start(app: &AppHandle, proof: PathBuf) -> Result<()> {
     let app = app.clone();
+    fs::write(proof.with_extension("pid"), std::process::id().to_string())?;
     thread::spawn(move || {
         let run = run(&app).and_then(|report| Ok(fs::write(proof, serde_json::to_vec(&report)?)?));
         match run {

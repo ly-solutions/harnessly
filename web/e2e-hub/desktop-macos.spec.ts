@@ -130,6 +130,7 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
   test.setTimeout(800_000);
   let stack: Stack | undefined;
   let desktop: ChildProcess | undefined;
+  let desktopPID: string | undefined;
   const site = createServer((_request, reply) => {
     reply.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
     reply.end('<!doctype html><title>Desktop journey site</title><p>Native CEF is showing this page.</p>');
@@ -159,23 +160,25 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
     const address = site.address();
     if (!address || typeof address === 'string') throw new Error('CEF test site did not bind a TCP port');
     const proof = join(stack.root, 'desktop-proof');
-    const binary = join(resolve(app!), 'Contents', 'MacOS', 'harnessly-cef');
-    desktop = spawn(binary, ['--hub', stack.hub], {
-      env: {
-        ...process.env,
-        HARNESSLY_CEF_HOME: join(stack.root, 'mac-profile'),
-        HARNESSLY_CEF_ONBOARDING_SMOKE: proof,
-        HARNESSLY_CEF_JOURNEY_HUB: stack.hub,
-        HARNESSLY_CEF_JOURNEY_BROWSER: `http://127.0.0.1:${address.port}/`,
-      },
-      stdio: ['ignore', 'inherit', 'pipe'],
+    desktopPID = `${proof}.pid`;
+    const appLogs = process.env.E2E_LOGS_DIR ?? stack.root;
+    mkdirSync(appLogs, { recursive: true });
+    const stdout = join(appLogs, 'desktop-app.stdout');
+    const stderr = join(appLogs, 'desktop-app.stderr');
+    writeFileSync(stdout, '');
+    writeFileSync(stderr, '');
+    const args = ['-n', '-W', '-a', resolve(app!), '--stdout', stdout, '--stderr', stderr];
+    const environment = {
+      HARNESSLY_CEF_HOME: join(stack.root, 'mac-profile'),
+      HARNESSLY_CEF_ONBOARDING_SMOKE: proof,
+      HARNESSLY_CEF_JOURNEY_HUB: stack.hub,
+      HARNESSLY_CEF_JOURNEY_BROWSER: `http://127.0.0.1:${address.port}/`,
+    };
+    for (const [key, value] of Object.entries(environment)) args.push('--env', `${key}=${value}`);
+    desktop = spawn('/usr/bin/open', [...args, '--args', '--hub', stack.hub], {
+      stdio: ['ignore', 'inherit', 'inherit'],
     });
-    let desktopErrors = '';
-    desktop.stderr?.setEncoding('utf8');
-    desktop.stderr?.on('data', (text: string) => {
-      process.stderr.write(text);
-      desktopErrors = (desktopErrors + text).slice(-4096);
-    });
+    const desktopErrors = () => readFileSync(stderr, 'utf8').slice(-4096);
     let launchError: Error | undefined;
     let earlyExit: number | null | undefined;
     const exit = new Promise<number | null>((done) => {
@@ -268,7 +271,7 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
     await expect(page).toHaveURL(/\/callback\?/, { timeout: 30_000 });
 
     expect(await exit).toBe(0);
-    expect(existsSync(proof), `desktop finished without its success proof:\n${desktopErrors}`).toBe(true);
+    expect(existsSync(proof), `desktop finished without its success proof:\n${desktopErrors()}`).toBe(true);
     const result = JSON.parse(readFileSync(proof, 'utf8'));
     if (tls) {
       let onlineDevice: { id: string; os: string; online: boolean; tools?: string[] } | undefined;
@@ -302,6 +305,16 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
       contentType: 'application/json',
     });
   } finally {
+    if (desktop?.exitCode === null && desktopPID && existsSync(desktopPID)) {
+      const pid = readFileSync(desktopPID, 'utf8');
+      if (/^[1-9]\d+$/.test(pid)) {
+        try {
+          process.kill(Number(pid));
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ESRCH') console.error(error);
+        }
+      }
+    }
     desktop?.kill();
     site.close();
     await stack?.stop();
