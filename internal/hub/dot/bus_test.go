@@ -28,6 +28,21 @@ func TestShouldIngestBusEventFiltersNoiseAndClassifiesTrust(t *testing.T) {
 			wantReason: "skipped_no_owner",
 		},
 		{
+			name: "scouted event with only its trigger dropped",
+			ev: eventbus.Event{Owner: "u1", Type: "event.new", Source: "mcp:radar-msk", Ext: "abc",
+				Facts: map[string]string{"trigger": "event.new", "summary": "event.new", "server": "radar-msk"}},
+			wantAllow:  false,
+			wantReason: "skipped_empty",
+		},
+		{
+			name: "scouted event with a headline kept",
+			ev: eventbus.Event{Owner: "u1", Type: "event.new", Source: "mcp:radar-msk", Ext: "abc",
+				Facts: map[string]string{"trigger": "event.new", "summary": "event.new · Back-off restarting", "server": "radar-msk"}},
+			wantAllow:  true,
+			wantSource: SourceExternal,
+			wantDedupe: "bus:mcp:radar-msk:abc",
+		},
+		{
 			name:       "internal signal dropped",
 			ev:         eventbus.Event{Owner: "u1", Type: "access.changed", Source: "harnessly"},
 			wantAllow:  false,
