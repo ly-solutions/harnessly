@@ -112,7 +112,12 @@ func reactorKey(p DeckPerson) string {
 
 // ReadSiteComments are the site comments of a board ("" all boards), oldest first, as `me` sees them.
 func (l *Library) ReadSiteComments(id, board string, me DeckPerson) []SiteComment {
-	all, _ := l.ReadDeckComments(id)
+	out, _ := l.readSiteCommentsAndGuests(id, board, me)
+	return out
+}
+
+func (l *Library) readSiteCommentsAndGuests(id, board string, me DeckPerson) ([]SiteComment, []string) {
+	all, guests := l.ReadDeckComments(id)
 	out := []SiteComment{}
 	var model *ProjectModel
 	for _, c := range all {
@@ -127,7 +132,19 @@ func (l *Library) ReadSiteComments(id, board string, me DeckPerson) []SiteCommen
 		}
 		out = append(out, l.siteView(c, me))
 	}
-	return out
+	return out, guests
+}
+
+// ResolveSiteGuestComment marks a guest comment (g-<id>, stored by the gateway) resolved or open for any design.
+func (l *Library) ResolveSiteGuestComment(id, commentID string, by DeckPerson, resolved bool) (DeckResolved, error) {
+	if !deckGuestIDRe.MatchString(commentID) {
+		return DeckResolved{}, deckErr(http400, "Not a comment id", "Это не номер комментария")
+	}
+	at := l.clock().UTC().Format(time.RFC3339)
+	if err := l.writeCommentFile(id, commentID, DeckGuestResolution{Resolved: resolved, By: by.Name, At: at}); err != nil {
+		return DeckResolved{}, err
+	}
+	return DeckResolved{ID: commentID, Resolved: resolved}, nil
 }
 
 // slideCommentAsSite is a deck's comment of before (a point of a slide in percents, one comment, no
@@ -360,18 +377,19 @@ func (a *API) SiteComments(r *http.Request) Answer {
 	switch r.Method {
 	case http.MethodGet:
 		board := QueryString(r, "board")
-		list := a.L.ReadSiteComments(id, board, me)
-		sig := commentsSig(list)
+		list, guests := a.L.readSiteCommentsAndGuests(id, board, me)
+		sig := commentsSigWithGuests(list, guests)
 		// A read that names what it has (since) and has it still waits for a change, so a teammate's comment shows in
 		// a moment, not at the next poll.
 		if since := QueryString(r, "since"); a.CommentsWait && since != "" && since == sig && a.L.waitComments(r.Context(), id, commentsWaitMax) {
-			list = a.L.ReadSiteComments(id, board, me)
-			sig = commentsSig(list)
+			list, guests = a.L.readSiteCommentsAndGuests(id, board, me)
+			sig = commentsSigWithGuests(list, guests)
 		}
 		return JSON(r, http.StatusOK, struct {
-			Comments []SiteComment `json:"comments"`
-			Sig      string        `json:"sig"`
-		}{list, sig}, noStore())
+			Comments      []SiteComment `json:"comments"`
+			GuestResolved []string      `json:"guestResolved,omitempty"`
+			Sig           string        `json:"sig"`
+		}{list, guests, sig}, noStore())
 	case http.MethodPatch:
 		cid, _ := strField(body, "id")
 		react, _ := strField(body, "react")
@@ -381,6 +399,16 @@ func (a *API) SiteComments(r *http.Request) Answer {
 		}
 		if cid == "" || (resolved == nil && react == "") {
 			return JSON(r, http.StatusBadRequest, errorBody(locale.Pick("id and resolved or react are expected", "Нужны id и resolved или react")), noStore())
+		}
+		if deckGuestIDRe.MatchString(cid) {
+			if resolved == nil {
+				return JSON(r, http.StatusBadRequest, errorBody(locale.Pick("resolved is expected", "Нужно поле resolved")), noStore())
+			}
+			done, err := a.L.ResolveSiteGuestComment(id, cid, me, *resolved)
+			if err != nil {
+				return a.deckFail(r, err, "change the comment")
+			}
+			return JSON(r, http.StatusOK, done, noStore())
 		}
 		c, err := a.L.ChangeSiteComment(id, cid, me, resolved, react)
 		if err != nil {

@@ -7,6 +7,7 @@ import {
   addSiteComment,
   readSiteComments,
   reactSiteComment,
+  resolveGuestSiteComment,
   resolveSiteComment,
   tellAgent,
   threadsOf,
@@ -14,6 +15,9 @@ import {
   type ISiteComment,
   type IThread,
 } from '@/next/features/designly/panel/api';
+import type { IGuestCommentOwned } from '@/next/features/designly/access/api';
+import { useGuestComments } from '@/next/features/designly/deck/guest-comments';
+import { DECK_GUEST_PREFIX } from '@/next/features/designly/deck/types';
 import { toast } from '@/next/features/designly/sdk/toast';
 import { plural, t } from '@/next/i18n';
 
@@ -73,6 +77,40 @@ const tellNew = (fresh: ISiteComment[]) => {
 export const SiteCommentsContext = createContext<ISiteComments | null>(null);
 export const useSiteCommentsContext = () => use(SiteCommentsContext);
 
+const FALLBACK_BOARD_W = 1440;
+const FALLBACK_SLIDE_H = 1080;
+
+/** A guest comment from the gateway as a board thread root so sites and decks show its pin, block outline and label. */
+export const guestToSiteComment = (g: IGuestCommentOwned, resolved: boolean): ISiteComment => {
+  const rect = g.rect ?? null;
+  const x =
+    g.x !== null
+      ? g.x * 100
+      : rect !== null
+        ? Math.min(100, Math.max(0, ((rect.x + rect.width) / FALLBACK_BOARD_W) * 100))
+        : 50;
+  const y = rect !== null ? Math.max(0, rect.y) : g.y !== null ? g.y * FALLBACK_SLIDE_H : 0;
+  return {
+    id: `${DECK_GUEST_PREFIX}${g.id}`,
+    board: g.board,
+    parent: '',
+    x,
+    y,
+    block: g.selector ?? '',
+    label: g.label || g.tag || '',
+    text: g.text,
+    by: { name: g.name || t('next.deck.comments.guest'), email: '' },
+    byAgent: false,
+    guest: true,
+    at: g.at,
+    resolved,
+    mentions: [],
+    agent: false,
+    reactions: [],
+    drawing: null,
+  };
+};
+
 export const useSiteComments = (
   machine: MachineId,
   project: string,
@@ -82,6 +120,8 @@ export const useSiteComments = (
   card?: string,
 ): ISiteComments => {
   const [comments, setComments] = useState<ISiteComment[]>([]);
+  const [guestResolved, setGuestResolved] = useState<readonly string[]>([]);
+  const guests = useGuestComments(project, true, card);
   const [open, setOpen] = useState<string | null>(null);
   const [placing, setPlacing] = useState(false);
   const [shown, setShownNow] = useState(readShown);
@@ -125,6 +165,7 @@ export const useSiteComments = (
         if (seen !== null) tellNew(got.list.filter((c) => !seen.has(c.id)));
         known.current = new Set(got.list.map((c) => c.id));
         setComments(got.list);
+        if (got.guestResolved) setGuestResolved(got.guestResolved);
         const waited = got.sig !== '' && (got.sig !== sig || Date.now() - started > WAITED_MS);
         sig = got.sig;
         if (waited) again = 0;
@@ -147,15 +188,23 @@ export const useSiteComments = (
       document.removeEventListener('visibilitychange', onSeen);
     };
   }, [machine, project, card, tick]);
+  const allComments = useMemo(() => {
+    if (!guests || guests.length === 0) return comments;
+    const done = new Set(guestResolved);
+    return [
+      ...comments,
+      ...guests.map((g) => guestToSiteComment(g, done.has(`${DECK_GUEST_PREFIX}${g.id}`))),
+    ];
+  }, [comments, guests, guestResolved]);
   // The thread the address names (`?comment=`, a mention in the bell) opens once the threads are read.
   const asked = useRef(new URLSearchParams(window.location.search).get('comment'));
   useEffect(() => {
-    if (asked.current && comments.some((c) => c.id === asked.current)) {
+    if (asked.current && allComments.some((c) => c.id === asked.current)) {
       setOpen(asked.current);
       setShownNow(true);
       asked.current = null;
     }
-  }, [comments]);
+  }, [allComments]);
 
   const put = useCallback((c: ISiteComment) => {
     known.current?.add(c.id);
@@ -183,7 +232,7 @@ export const useSiteComments = (
     [machine, project, chat],
   );
 
-  const threads = useMemo(() => threadsOf(comments), [comments]);
+  const threads = useMemo(() => threadsOf(allComments), [allComments]);
   return {
     threads,
     boardThreads: (board) => threads.filter((th) => th.root.board === board),
@@ -240,6 +289,20 @@ export const useSiteComments = (
       }
     },
     resolve: (thread, resolved) => {
+      if (thread.startsWith(DECK_GUEST_PREFIX)) {
+        resolveGuestSiteComment(machine, project, thread, resolved, card).then(
+          (done) =>
+            setGuestResolved((was) => {
+              const next = was.filter((id) => id !== thread);
+              return done ? [...next, thread] : next;
+            }),
+          (e: unknown) => {
+            failed(e);
+            setTick((n) => n + 1);
+          },
+        );
+        return;
+      }
       resolveSiteComment(machine, project, thread, resolved, card).then(put, (e: unknown) => {
         failed(e);
         setTick((n) => n + 1);

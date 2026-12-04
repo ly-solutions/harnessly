@@ -28,6 +28,17 @@ export interface IDotAction {
   payload?: string;
 }
 
+export interface IDotDocumentPoint {
+  title: string;
+  meaning: string;
+}
+
+export interface IDotWatchResultRow {
+  id: string;
+  name: string;
+  what: string;
+}
+
 export interface IDotResult {
   kind:
     | 'ticket'
@@ -40,7 +51,11 @@ export interface IDotResult {
     | 'message'
     | 'choice'
     | 'widget'
-    | 'digest';
+    | 'digest'
+    | 'watch';
+  added?: IDotWatchResultRow[];
+  offer?: IDotWatchResultRow[];
+  ask?: { name: string; question: string; options: string[] }[];
   title?: string;
   subtitle?: string;
   text?: string;
@@ -54,7 +69,10 @@ export interface IDotResult {
   status?: string;
   stages?: string[];
   stage?: number;
-  points?: number[];
+  points?: number[] | IDotDocumentPoint[];
+  period?: string;
+  storyCount?: number;
+  readingMinutes?: number;
   recipient?: string;
   choices?: string[];
   widgetId?: string;
@@ -62,6 +80,7 @@ export interface IDotResult {
 }
 
 export interface IDotMessage {
+  threadId?: string;
   result?: IDotResult;
   id: string;
   userId: string;
@@ -116,6 +135,7 @@ export interface IDotSource {
 }
 
 export interface IDotState {
+  threads?: IDotThreadSummary[];
   pinnedMessages?: IDotMessage[];
   activity?: string;
   sources?: IDotSource[];
@@ -125,6 +145,31 @@ export interface IDotState {
   messages: IDotMessage[];
   watchItems: IDotWatchItem[];
 }
+
+export interface IDotThreadSummary {
+  id: string;
+  count: number;
+  last: string;
+  user: boolean;
+  dot: boolean;
+}
+
+export interface IDotThreadConversation {
+  machineId: string;
+  conversationId: string;
+}
+
+export const openDotThreadConversation = (id: string, topic?: number): Promise<IDotThreadConversation> =>
+  request(
+    `/api/dot/messages/${encodeURIComponent(id)}/thread/conversation${topic === undefined ? '' : `?topic=${topic}`}`,
+    { method: 'POST' },
+  );
+
+export const publishDotThreadSummary = (id: string, topic?: number): Promise<void> =>
+  request(
+    `/api/dot/messages/${encodeURIComponent(id)}/thread/summary${topic === undefined ? '' : `?topic=${topic}`}`,
+    { method: 'POST' },
+  );
 
 const baseUrl = (): string => (appConfig().hubUrl ?? '').replace(/\/$/, '');
 
@@ -147,8 +192,17 @@ export const fetchDotState = (): Promise<IDotState> =>
 export const sendDotMessage = (
   body: string,
   replyTo?: string,
+  scope?: number | 'whole',
 ): Promise<{ message: IDotMessage; reply?: IDotMessage; runId: string }> =>
-  request('/api/dot/messages', { method: 'POST', body: JSON.stringify({ body, replyTo }) });
+  request('/api/dot/messages', {
+    method: 'POST',
+    body: JSON.stringify({
+      body,
+      replyTo,
+      replyTopic: typeof scope === 'number' ? scope : undefined,
+      replyWhole: scope === 'whole' || undefined,
+    }),
+  });
 
 export const runDotAction = (
   messageId: string,

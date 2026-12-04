@@ -12,13 +12,14 @@ window.startVoiceSmoke = async () => {
             audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
         });
         await context.audioWorklet.addModule('/voice-worklet.js');
-        const silentOutput = context.createGain();
-        silentOutput.gain.value = 0;
-        silentOutput.connect(context.destination);
+        const meters = [];
         const signal = (stream) => new Promise(resolve => {
             const meter = new AudioWorkletNode(context, 'meter');
+            const source = context.createMediaStreamSource(stream);
+            meters.push([source, meter]);
             meter.port.onmessage = ({ data }) => resolve(data);
-            context.createMediaStreamSource(stream).connect(meter).connect(silentOutput);
+            // The meter leaves its output buffer silent while inspecting its input.
+            source.connect(meter).connect(context.destination);
         });
         const progress = { samples: false, sent: false, played: false };
         const complete = (stage) => (value) => {
@@ -77,8 +78,21 @@ window.startVoiceSmoke = async () => {
                 }),
             ]);
             window.voiceSmoke = { samples: captured, sent, played: heard };
+        } catch (error) {
+            const [clientStats, serverStats] = await Promise.all([client.getStats(), server.getStats()]);
+            const energy = (stats, type) => [...stats.values()]
+                .find(entry => entry.type === type && entry.kind === 'audio')?.totalAudioEnergy ?? null;
+            window.voiceSmoke = {
+                error: String(error),
+                sourceEnergy: energy(clientStats, 'media-source'),
+                uplinkEnergy: energy(serverStats, 'inbound-rtp'),
+            };
         } finally {
             clearTimeout(timeout);
+            for (const [source, meter] of meters) {
+                source.disconnect();
+                meter.disconnect();
+            }
         }
     } catch (error) {
         window.voiceSmoke = { error: String(error) };

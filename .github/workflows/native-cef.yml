@@ -67,6 +67,8 @@ jobs:
   macos:
     runs-on: macos-15
     timeout-minutes: 80
+    outputs:
+      signed-smoke-app: ${{ steps.signed-smoke-app.outputs.artifact-id }}
     defaults:
       run:
         working-directory: native/cef
@@ -177,11 +179,17 @@ jobs:
         continue-on-error: ${{ inputs.installed_clipboard == true }}
         env:
           HARNESSLY_CEF_SKIP_VOICE_SMOKE: ${{ inputs.test_voice && '0' || '1' }}
+          HARNESSLY_CEF_REPORT_FEATURE_FLAGS: '1'
         run: python3 tests/run-smoke.py "$HARNESSLY_TEST_MAC_APP"
       - name: Archive the app preserving macOS bundle links
         run: ditto -c -k --keepParent "$HARNESSLY_TEST_MAC_APP" "$RUNNER_TEMP/Harnessly-CEF-smoke.zip"
       - name: Trust the loopback test hub
         run: tests/macos-test-ca.sh install "$RUNNER_TEMP/desktop-tls"
+      - name: Build the native window click for the installed journey
+        if: inputs.installed_clipboard
+        run: |
+          xcrun swiftc -O tests/activate-window.swift -o "$RUNNER_TEMP/activate-window"
+          echo "HARNESSLY_TEST_MAC_NATIVE_CLICK=$RUNNER_TEMP/activate-window" >> "$GITHUB_ENV"
       - name: Prepare the Apple Silicon performance probes
         if: github.ref == 'refs/heads/ci/hrn-1933-appkit'
         run: |
@@ -200,6 +208,7 @@ jobs:
           HARNESSLY_TEST_MAC_CLIPBOARD: ${{ inputs.installed_clipboard && '1' || '0' }}
           HARNESSLY_TEST_MAC_CLIPBOARD_ONLY: ${{ inputs.clipboard_only && '1' || '0' }}
           HARNESSLY_TEST_MAC_VOICE: ${{ inputs.test_voice && '1' || '0' }}
+          HARNESSLY_TEST_MAC_CI_ALLOW_LOCAL_NETWORK: ${{ inputs.installed_clipboard && '1' || '0' }}
         run: pnpm exec playwright test --config playwright.hub.config.ts e2e-hub/desktop-macos.spec.ts
       - name: Require both the CEF smoke and installed journey
         if: inputs.installed_clipboard && steps.cef-smoke.outcome != 'success'
@@ -242,6 +251,7 @@ jobs:
             web/e2e-hub-report
             ${{ runner.temp }}/desktop-journey-logs
       - uses: actions/upload-artifact@v7
+        id: signed-smoke-app
         if: always()
         timeout-minutes: 5
         continue-on-error: true
@@ -255,3 +265,42 @@ jobs:
         continue-on-error: true
         timeout-minutes: 1
         run: tests/macos-test-ca.sh remove "$RUNNER_TEMP/desktop-tls"
+
+  local-network:
+    needs: macos
+    if: ${{ !cancelled() && needs.macos.outputs.signed-smoke-app != '' && (github.ref == 'refs/heads/main' || inputs.installed_clipboard || inputs.test_voice) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        macos: [macos-15, macos-26]
+    runs-on: ${{ matrix.macos }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: harnessly-cef-macos-arm64-smoke
+          path: ${{ runner.temp }}/signed-application
+      - name: Check Local Network access with the empty picker on a fresh macOS VM
+        env:
+          EXPECTED_PROMPT: ${{ matrix.macos == 'macos-26' && 'observe' || 'absent' }}
+        run: |
+          app="$RUNNER_TEMP/signed-application"
+          ditto -x -k "$app/Harnessly-CEF-smoke.zip" "$app"
+          test -n "$(/usr/libexec/PlistBuddy -c 'Print :NSLocalNetworkUsageDescription' "$app/Harnessly.app/Contents/Info.plist")"
+          bash native/cef/tests/check-local-network.sh "$app/Harnessly.app" "$RUNNER_TEMP/local-network-proof" "$EXPECTED_PROMPT"
+      - name: Verify the fake microphone and WebRTC with an in-process audio service
+        if: always() && inputs.test_voice && matrix.macos == 'macos-26'
+        env:
+          HARNESSLY_CEF_REPORT_FEATURE_FLAGS: '1'
+        run: python3 native/cef/tests/run-smoke.py "$RUNNER_TEMP/signed-application/Harnessly.app"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: harnessly-local-network-proof-${{ matrix.macos }}
+          path: |
+            ${{ runner.temp }}/local-network-proof/policy.log
+            ${{ runner.temp }}/local-network-proof/prompt-count
+            ${{ runner.temp }}/local-network-proof/sockets.log
+            ${{ runner.temp }}/local-network-proof/app.*
+            ${{ runner.temp }}/local-network-proof/picker.png

@@ -316,9 +316,17 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
     const returnLink = page.getByRole('link', { name: 'Вернуться в Harnessly' });
     await expect(returnLink).toHaveAttribute('href', 'harnessly://return-to-sign-in');
     if (clipboard) {
-      // A headless browser cannot present the OS's confirmation for an external protocol.
-      const address = await returnLink.getAttribute('href');
-      execFileSync('/usr/bin/open', ['-a', resolve(app!), address!], { timeout: 10_000 });
+      const click = process.env.HARNESSLY_TEST_MAC_NATIVE_CLICK;
+      if (click) {
+        if (!desktopPIDFile) throw new Error('The installed app did not create its process ID file');
+        const appPid = readFileSync(desktopPIDFile, 'utf8').trim();
+        expect(appPid).toMatch(/^\d+$/);
+        execFileSync(click, [appPid], { stdio: 'inherit', timeout: 17_000 });
+      } else {
+        // A headless browser cannot present the OS's confirmation for an external protocol.
+        const address = await returnLink.getAttribute('href');
+        execFileSync('/usr/bin/open', ['-a', resolve(app!), address!], { timeout: 10_000 });
+      }
     }
 
     if (isPerformance) {

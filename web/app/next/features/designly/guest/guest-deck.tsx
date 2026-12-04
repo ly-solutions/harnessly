@@ -10,6 +10,7 @@ import { createSeenTracker, sendSeen } from '@/next/features/designly/deck/guest
 import { chaptersOf } from '@/next/features/designly/deck/video-chapters';
 import { boardUrl, type IGuestConfig } from '@/next/features/designly/guest/guest-config';
 import {
+  anchorFor,
   initialWho,
   keepWho,
   postComment,
@@ -83,16 +84,28 @@ const GuestDeck = ({ config }: { config: IGuestConfig }) => {
           const slide = slides.findIndex((s) => s.path === c.board);
           return slide < 0 || c.point === null
             ? []
-            : [{ id: c.id, slide, x: c.point.x * 100, y: c.point.y * 100 }];
+            : [
+                {
+                  id: c.id,
+                  slide,
+                  x: c.point.x * 100,
+                  y: c.point.y * 100,
+                  label: c.anchor?.label || undefined,
+                  name: c.name || undefined,
+                  text: c.text || undefined,
+                  rect: c.anchor?.rect ?? null,
+                },
+              ];
         }),
-        send: async (slide, at, label, text) => {
+        send: async (slide, at, label, text, picked) => {
           const s = slides[slide];
           try {
+            const anchor = (picked ? anchorFor(picked, {}) : null) ?? anchorOf(label, at.x, at.y, s.w, s.h);
             const taken = await postComment(config.commentsUrl, {
               who,
               text,
               board: s.path,
-              anchor: anchorOf(label, at.x, at.y, s.w, s.h),
+              anchor,
               point: { x: at.x / 100, y: at.y / 100 },
             });
             setList((all) => [...all, taken]);

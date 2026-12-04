@@ -10,7 +10,7 @@ import DeckVideo, { type IDeckVideoChapter } from '@/next/features/designly/deck
 import { readDeckMessage, readPickedPoint } from '@/next/features/designly/deck/bridge';
 import type { IChapterOfSlide } from '@/next/features/designly/deck/video-chapters';
 import { DECK_OPENS, type TDeckOpens } from '@/next/features/designly/deck/types';
-import { GUEST_KEY_CODE, readBridgeMessage } from '@/next/features/designly/page-bridge';
+import { GUEST_KEY_CODE, readBridgeMessage, type IPicked } from '@/next/features/designly/page-bridge';
 import { pageOfLink, readPageGo } from '@/next/features/designly/page-link';
 import { useTouch } from '@/next/features/designly/guest/guest-full';
 import { DECK_KEEP_MAX, DECK_KEEP_PHONE, nextToWarm, warmOrder } from '@/next/features/designly/deck/warm';
@@ -36,14 +36,26 @@ export interface IDeckGuestPin {
   slide: number;
   x: number;
   y: number;
+  /** What the guest picked and wrote, for hovering the pin on the slide. */
+  label?: string;
+  name?: string;
+  text?: string;
+  /** The picked component's box in board CSS px, when known. */
+  rect?: { x: number; y: number; width: number; height: number } | null;
 }
 
 export interface IDeckGuestComments {
   /** Asks for the guest's name once; false if they did not give one. */
   ensureName: () => Promise<boolean>;
   pins: readonly IDeckGuestPin[];
-  /** Sends a comment about a place of a slide; true when it was taken. */
-  send: (slide: number, at: { x: number; y: number }, label: string, text: string) => Promise<boolean>;
+  /** Sends a comment about a place of a slide (and its picked component); true when it was taken. */
+  send: (
+    slide: number,
+    at: { x: number; y: number },
+    label: string,
+    text: string,
+    picked?: IPicked,
+  ) => Promise<boolean>;
 }
 
 export interface IDeckGuestProps {
@@ -110,7 +122,8 @@ interface IDraft {
   px: number;
   py: number;
   label: string;
-  /** The board's px, to anchor the comment to. */
+  /** The picked element on the slide, to keep its selector and box on the comment. */
+  picked: IPicked;
   text: string;
 }
 
@@ -137,6 +150,7 @@ const DeckGuest = ({
   );
   const [picking, setPicking] = useState(false);
   const [draft, setDraft] = useState<IDraft | null>(null);
+  const [hoveredPin, setHoveredPin] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
   const [sending, setSending] = useState(false);
   const [frames, setFrames] = useState<IGuestFrame[]>([]);
@@ -250,6 +264,7 @@ const DeckGuest = ({
     point: [number, number] | null;
     rect: { x: number; y: number; width: number; height: number };
     label: string;
+    picked: IPicked;
   }) => {
     if (!slide || !slot.current || !root.current) return;
     const w = slide.w || SIZE_FALLBACK.w;
@@ -270,6 +285,7 @@ const DeckGuest = ({
       px: Math.max(8, Math.min(r.width - POP_W - 8, s.left - r.left + (s.width * x) / 100 + 12)),
       py: Math.max(8, Math.min(r.height - POP_H - 8, s.top - r.top + (s.height * y) / 100 + 12)),
       label: message.label,
+      picked: message.picked,
       text: '',
     });
   };
@@ -320,7 +336,8 @@ const DeckGuest = ({
       const at = {
         point: readPickedPoint(event.data),
         rect: bridge.picked.rect,
-        label: bridge.picked.text || bridge.picked.component || '',
+        label: bridge.picked.component || bridge.picked.text || bridge.picked.tag || '',
+        picked: bridge.picked,
       };
       // A held finger comes without the button, so the name may still be missing.
       void comments.ensureName().then((named) => {
@@ -443,7 +460,7 @@ const DeckGuest = ({
     if (!draft || !comments || draft.text.trim() === '' || sending) return;
     setSending(true);
     comments
-      .send(draft.slide, { x: draft.x, y: draft.y }, draft.label, draft.text.trim())
+      .send(draft.slide, { x: draft.x, y: draft.y }, draft.label, draft.text.trim(), draft.picked)
       .then((taken) => {
         if (taken) setDraft(null);
       })
@@ -584,8 +601,18 @@ const DeckGuest = ({
               />
             );
           })}
+          {(() => {
+            const activePin = pins.find((p) => p.id === hoveredPin);
+            const r = activePin?.rect;
+            return r && r.width > 0 && r.height > 0 ? <GuestPinBox rect={r} w={w} h={h} /> : null;
+          })()}
           {pins.map((pin) => (
-            <GuestPin key={pin.id} pin={pin} n={(comments?.pins.indexOf(pin) ?? 0) + 1} />
+            <GuestPin
+              key={pin.id}
+              pin={pin}
+              n={(comments?.pins.indexOf(pin) ?? 0) + 1}
+              onHover={(on) => setHoveredPin((was) => (on ? pin.id : was === pin.id ? null : was))}
+            />
           ))}
         </div>
         <div className="hx-deck-guest__pager">
@@ -730,15 +757,44 @@ const DeckGuest = ({
   );
 };
 
+/** The outline of the component a guest's pin points at, shown while the pin is hovered. */
+const GuestPinBox = ({
+  rect,
+  w,
+  h,
+}: {
+  rect: { x: number; y: number; width: number; height: number };
+  w: number;
+  h: number;
+}) => {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.setProperty('--hx-box-x', `${(rect.x / w) * 100}%`);
+    el.style.setProperty('--hx-box-y', `${(rect.y / h) * 100}%`);
+    el.style.setProperty('--hx-box-w', `${(rect.width / w) * 100}%`);
+    el.style.setProperty('--hx-box-h', `${(rect.height / h) * 100}%`);
+  }, [rect.x, rect.y, rect.width, rect.height, w, h]);
+  return <div ref={ref} className="hx-deck-guest__pin-box" aria-hidden="true" />;
+};
+
 /** A comment's pin on the slide: the number in a drop at its place. */
-const GuestPin = ({ pin, n }: { pin: IDeckGuestPin; n: number }) => {
+const GuestPin = ({ pin, n, onHover }: { pin: IDeckGuestPin; n: number; onHover: (on: boolean) => void }) => {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     ref.current?.style.setProperty('--hx-pin-x', `${pin.x}%`);
     ref.current?.style.setProperty('--hx-pin-y', `${pin.y}%`);
   }, [pin.x, pin.y]);
+  const tip = [pin.name, pin.label, pin.text].filter(Boolean).join(' · ');
   return (
-    <div ref={ref} className="hx-deck-guest__pin">
+    <div
+      ref={ref}
+      className="hx-deck-guest__pin"
+      title={tip || undefined}
+      onPointerEnter={() => onHover(true)}
+      onPointerLeave={() => onHover(false)}
+    >
       {n}
     </div>
   );

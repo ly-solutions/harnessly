@@ -126,3 +126,42 @@ func TestDotCompactsExistingBacklogBeforeTakingAWorkerSlot(t *testing.T) {
 		t.Fatalf("represented %d, folded %d, expired %d", count, folded, stale)
 	}
 }
+
+func TestDotWorkerQueuePrioritizesChatsAndTasksOverMcpFlood(t *testing.T) {
+	s, _, now, _ := setupDot(t)
+	ctx := context.Background()
+	ts := now.Format(time.RFC3339)
+
+	// Enqueue background MCP flood first, then scout/routine, then an issue task, then a human Telegram DM last.
+	mcpPayload, _ := json.Marshal(BusDeltaContext{EventID: "mcp-1", Type: "feed.item", Source: "mcp:radar", Connection: "c1", At: ts})
+	taskPayload, _ := json.Marshal(BusDeltaContext{EventID: "yt-1", Type: "feed.item", Source: "mcp-recipe", Ext: "issue.assigned:ACME-99", At: ts})
+	chatPayload, _ := json.Marshal(BusDeltaContext{EventID: "tg-1", Type: "chat.message", Source: "telegram-account", Thread: "tg:42", At: ts})
+
+	rMCP, err := s.QueueRun(ctx, "u1", TriggerDelta, SourceExternal, "k-mcp", "", string(mcpPayload))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rScout, err := s.QueueRun(ctx, "u1", TriggerScout, SourceExternal, "k-scout", "", "{}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rTask, err := s.QueueRun(ctx, "u1", TriggerDelta, SourceExternal, "k-task", "", string(taskPayload))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rChat, err := s.QueueRun(ctx, "u1", TriggerDelta, SourceExternal, "k-chat", "", string(chatPayload))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	runs, err := s.queuedWorkers(ctx)
+	if err != nil || len(runs) != 4 {
+		t.Fatalf("queued: %d err=%v", len(runs), err)
+	}
+	want := []string{rChat.ID, rTask.ID, rScout.ID, rMCP.ID}
+	for i, w := range want {
+		if runs[i].ID != w {
+			t.Fatalf("pos %d: got %s, want %s (order: %v)", i, runs[i].ID, w, []string{runs[0].ID, runs[1].ID, runs[2].ID, runs[3].ID})
+		}
+	}
+}

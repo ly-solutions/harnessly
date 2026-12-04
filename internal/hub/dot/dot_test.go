@@ -204,8 +204,9 @@ func TestWorkerPoolMax2SlotsTimeoutAndReport(t *testing.T) {
 	ctx := context.Background()
 	links.online["m1"] = true
 
-	// Queue 3 runs: only 2 must dispatch simultaneously!
-	for i, txt := range []string{"ci-1", "ci-2", "ci-3"} {
+	// Queue MaxActiveSlotsPerUser + 1 runs: at most MaxActiveSlotsPerUser must dispatch simultaneously.
+	for i := 0; i < MaxActiveSlotsPerUser+1; i++ {
+		txt := "ci-" + string(rune('a'+i))
 		dec, run, err := s.IngestDelta(ctx, "u1", DeltaEvent{Source: "gitlab", Title: txt, DedupeKey: txt})
 		if err != nil || !dec.Allow || run == nil {
 			t.Fatalf("ingest %d failed: dec=%+v err=%v", i, dec, err)
@@ -215,11 +216,11 @@ func TestWorkerPoolMax2SlotsTimeoutAndReport(t *testing.T) {
 		t.Fatal(err)
 	}
 	active, err := s.ActiveSlotCount(ctx, "u1")
-	if err != nil || active != 2 {
-		t.Fatalf("expected hard cap of 2 active slots, got %d (err=%v)", active, err)
+	if err != nil || active != MaxActiveSlotsPerUser {
+		t.Fatalf("expected hard cap of %d active slots, got %d (err=%v)", MaxActiveSlotsPerUser, active, err)
 	}
-	if len(links.calls) != 2 {
-		t.Fatalf("expected 2 machine calls, got %d", len(links.calls))
+	if len(links.calls) != MaxActiveSlotsPerUser {
+		t.Fatalf("expected %d machine calls, got %d", MaxActiveSlotsPerUser, len(links.calls))
 	}
 	// Verify limitContinue=false and hidden=true on dispatched params.
 	p0 := links.calls[0]

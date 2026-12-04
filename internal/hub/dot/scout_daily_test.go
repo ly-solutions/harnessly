@@ -56,3 +56,17 @@ func TestDotDailyScoutQueuesOncePerOwnerAndCountsSuccessfulReads(t *testing.T) {
 		t.Fatalf("following day: %d %v", count, err)
 	}
 }
+
+func TestDailyScoutPreservesStructuredBodyAndAsksWhenNoPollCanBeChosen(t *testing.T) {
+	s, _, _, _ := setupDot(t)
+	s.d.Sources = sources.New(sources.Deps{DB: s.d.DB})
+	body := `{"padding":"` + strings.Repeat("x", 3000) + `","choices":[]}`
+	report := ReportOf("fixture", "", "Не выбрал опрос", "quiet", body, "")
+	msg, err := s.finishDailyScout(context.Background(), WorkerRun{UserID: "u1"}, report, []dailyScoutAccount{
+		{Connection: "test-lakehouse-1", Name: "lakehouse", Add: true},
+		{Connection: "test-lakehouse-2", Name: "lakehouse", Add: true},
+	})
+	if err != nil || msg == nil || msg.Result == nil || len(msg.Result.Ask) != 1 || len(msg.Result.Ask[0].Options) == 0 {
+		t.Fatalf("structured question: %+v, %v", msg, err)
+	}
+}

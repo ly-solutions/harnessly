@@ -16,27 +16,87 @@ type ResultTopic struct {
 	Lines []string `json:"lines"`
 }
 
+type DocumentPoint struct {
+	Title   string `json:"title"`
+	Meaning string `json:"meaning"`
+}
+
+const documentResultPrompt = "Для любого документа, включая документ дайджеста, используй --result с kind=doc, title, HTTPS url, period, тремя points (объекты title и meaning: что это значит для нас), storyCount и readingMinutes. Указывай только известные период и количество, readingMinutes оцени по объёму документа."
+
+type WatchResultRow struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	What string `json:"what"`
+}
+
+type WatchQuestion struct {
+	Name     string   `json:"name"`
+	Question string   `json:"question"`
+	Options  []string `json:"options"`
+}
+
 type Result struct {
-	Topics    []ResultTopic `json:"topics,omitempty"`
-	Kind      string        `json:"kind"`
-	Title     string        `json:"title,omitempty"`
-	Subtitle  string        `json:"subtitle,omitempty"`
-	Text      string        `json:"text,omitempty"`
-	URL       string        `json:"url,omitempty"`
-	From      string        `json:"from,omitempty"`
-	To        string        `json:"to,omitempty"`
-	Departure string        `json:"departure,omitempty"`
-	Arrival   string        `json:"arrival,omitempty"`
-	Duration  string        `json:"duration,omitempty"`
-	Value     string        `json:"value,omitempty"`
-	Status    string        `json:"status,omitempty"`
-	Stages    []string      `json:"stages,omitempty"`
-	Stage     int           `json:"stage,omitempty"`
-	Points    []float64     `json:"points,omitempty"`
-	Recipient string        `json:"recipient,omitempty"`
-	ChatID    string        `json:"chatId,omitempty"`
-	Choices   []string      `json:"choices,omitempty"`
-	WidgetID  string        `json:"widgetId,omitempty"`
+	Added          []WatchResultRow `json:"added,omitempty"`
+	Offer          []WatchResultRow `json:"offer,omitempty"`
+	Ask            []WatchQuestion  `json:"ask,omitempty"`
+	Topics         []ResultTopic    `json:"topics,omitempty"`
+	Kind           string           `json:"kind"`
+	Title          string           `json:"title,omitempty"`
+	Subtitle       string           `json:"subtitle,omitempty"`
+	Text           string           `json:"text,omitempty"`
+	URL            string           `json:"url,omitempty"`
+	From           string           `json:"from,omitempty"`
+	To             string           `json:"to,omitempty"`
+	Departure      string           `json:"departure,omitempty"`
+	Arrival        string           `json:"arrival,omitempty"`
+	Duration       string           `json:"duration,omitempty"`
+	Value          string           `json:"value,omitempty"`
+	Status         string           `json:"status,omitempty"`
+	Stages         []string         `json:"stages,omitempty"`
+	Stage          int              `json:"stage,omitempty"`
+	Points         []float64        `json:"-"`
+	DocPoints      []DocumentPoint  `json:"-"`
+	Period         string           `json:"period,omitempty"`
+	StoryCount     int              `json:"storyCount,omitempty"`
+	ReadingMinutes int              `json:"readingMinutes,omitempty"`
+	Recipient      string           `json:"recipient,omitempty"`
+	ChatID         string           `json:"chatId,omitempty"`
+	Choices        []string         `json:"choices,omitempty"`
+	WidgetID       string           `json:"widgetId,omitempty"`
+}
+
+// Document previews and sparklines use different types for the same wire field.
+func (r Result) MarshalJSON() ([]byte, error) {
+	type fields Result
+	var points any
+	if r.Kind == "doc" && len(r.DocPoints) > 0 {
+		points = r.DocPoints
+	} else if r.Kind != "doc" && len(r.Points) > 0 {
+		points = r.Points
+	}
+	return json.Marshal(struct {
+		fields
+		Points any `json:"points,omitempty"`
+	}{fields(r), points})
+}
+
+func (r *Result) UnmarshalJSON(data []byte) error {
+	type fields Result
+	var decoded struct {
+		fields
+		Points json.RawMessage `json:"points"`
+	}
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	*r = Result(decoded.fields)
+	if len(decoded.Points) == 0 {
+		return nil
+	}
+	if r.Kind == "doc" {
+		return json.Unmarshal(decoded.Points, &r.DocPoints)
+	}
+	return json.Unmarshal(decoded.Points, &r.Points)
 }
 
 func cleanResult(in *Result) *Result {
@@ -45,7 +105,7 @@ func cleanResult(in *Result) *Result {
 	}
 	r := *in
 	switch r.Kind {
-	case "ticket", "deal", "issue", "mr", "metric", "alert", "doc", "message", "choice", "widget", "digest":
+	case "ticket", "deal", "issue", "mr", "metric", "alert", "doc", "message", "choice", "widget", "digest", "watch":
 	default:
 		return nil
 	}
@@ -77,6 +137,22 @@ func cleanResult(in *Result) *Result {
 			lines := cleanList(topic.Lines, 8)
 			if title != "" && len(lines) > 0 {
 				r.Topics = append(r.Topics, ResultTopic{Title: title, Lines: lines})
+			}
+		}
+	}
+	r.DocPoints = nil
+	if r.Kind == "doc" {
+		r.Period = clip(strings.TrimSpace(r.Period), 100)
+		r.StoryCount = max(0, r.StoryCount)
+		r.ReadingMinutes = max(0, r.ReadingMinutes)
+		for _, point := range in.DocPoints {
+			title := clip(strings.TrimSpace(point.Title), 150)
+			meaning := clip(strings.TrimSpace(point.Meaning), 280)
+			if title != "" && meaning != "" {
+				r.DocPoints = append(r.DocPoints, DocumentPoint{Title: title, Meaning: meaning})
+			}
+			if len(r.DocPoints) == 3 {
+				break
 			}
 		}
 	}

@@ -92,6 +92,7 @@ import MenuPanel, { MenuRoot, useMenuActions } from '@/next/ui/menu-panel';
 import { toast } from '@/next/ui/toast';
 import ProductSwitcher from '@/next/features/sidebar/product-switcher';
 import OfflineMark from '@/next/ui/offline-mark';
+import MetisMark, { METIS_FULL_NAME, METIS_NAME, METIS_SECOND } from '@/next/ui/metis-mark';
 import RolloutMark from '@/next/features/sidebar/rollout-mark';
 import LocalMark from '@/next/features/sidebar/local-mark';
 import { useOffline } from '@/next/offline/net';
@@ -252,7 +253,7 @@ export interface ISidebarProps {
   onNewChat: () => void;
   /** The pinned row «Ассистент» at the top of the menu; absent, no row. */
   assistant?: { current: boolean; onOpen: () => void };
-  /** «Дот», the proactive agent's stream, pinned first in the nav while the hub switch is on. */
+  /** Metis Sense, the proactive agent's stream, pinned first in the nav while the hub switch is on. */
   dot?: { current: boolean; onOpen: () => void };
   onSearch: () => void;
   onDesignly?: () => void;
@@ -1410,7 +1411,30 @@ const Sidebar = ({
       </div>
 
       <nav ref={navRef} className="hx-nav" aria-label={t('next.sidebar.actions')}>
-        {dot && <NavItem icon="sparkles" label="Дот" current={dot.current} index={0} onClick={dot.onOpen} />}
+        {dot && (
+          <div
+            className="hx-nav__group hx-nav__group--metis hx-enter"
+            data-enter="up"
+            data-eb="220"
+            data-i={0}
+          >
+            <button
+              type="button"
+              className="hx-nav__item hx-nav__item--metis"
+              aria-current={dot.current ? 'page' : undefined}
+              data-tip={METIS_FULL_NAME}
+              onClick={dot.onOpen}
+            >
+              <span className="hx-nav__ic hx-nav__ic--metis">
+                <MetisMark />
+              </span>
+              <span className="hx-nav__label hx-nav__label--metis">
+                <span className="hx-metis__name">{METIS_NAME}</span>{' '}
+                <span className="hx-metis__second">{METIS_SECOND}</span>
+              </span>
+            </button>
+          </div>
+        )}
         {layout.top
           .filter((key) => !layout.hidden.has(key))
           .map((key, index) => {

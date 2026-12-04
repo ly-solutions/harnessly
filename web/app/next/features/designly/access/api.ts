@@ -340,6 +340,14 @@ export const fetchGuestLinks = async (
   }
 };
 
+/** The picked element's bounding box in board CSS px, as stored in a guest comment's anchor. */
+export interface IGuestCommentRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 /** A comment a guest left under one of the project's links, as the owner's route lists it. `x` and `y` are 0..1 of the
  *  board, null for a comment on a block without a point. */
 export interface IGuestCommentOwned {
@@ -355,11 +363,38 @@ export interface IGuestCommentOwned {
   at: string;
   /** What the guest picked: the block's label ('' when there was none). */
   label: string;
+  /** CSS selector of the picked component ('' when absent or legacy whole-body fallback). */
+  selector?: string;
+  /** HTML tag of the picked component ('' when absent). */
+  tag?: string;
+  /** Bounding box of the picked component in board CSS px; null when absent. */
+  rect?: IGuestCommentRect | null;
   /** The anchor's page state as the guest page sent it (a video's moment); any shape, checked by its reader. */
   state?: unknown;
 }
 
 const fraction = (v: unknown): number | null => (typeof v === 'number' && v >= 0 && v <= 1 ? v : null);
+const finiteNum = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+
+const guestRectOf = (v: unknown): IGuestCommentRect | null => {
+  if (typeof v !== 'object' || v === null) return null;
+  const r = v as Record<string, unknown>;
+  const x = finiteNum(r.x);
+  const y = finiteNum(r.y);
+  const width = finiteNum(r.width);
+  const height = finiteNum(r.height);
+  if (x === null || y === null || width === null || height === null || width < 0 || height < 0) return null;
+  return { x, y, width, height };
+};
+
+const guestSelectorOf = (v: unknown): string => {
+  if (typeof v !== 'string') return '';
+  const trimmed = v.trim();
+  const lower = trimmed.toLowerCase();
+  // Legacy deck guest comments hardcoded `selector: 'body'` with no real picked element.
+  if (trimmed === '' || lower === 'body' || lower === 'html') return '';
+  return trimmed;
+};
 
 const guestCommentOf = (v: unknown): IGuestCommentOwned | null => {
   if (typeof v !== 'object' || v === null) return null;
@@ -378,6 +413,9 @@ const guestCommentOf = (v: unknown): IGuestCommentOwned | null => {
     name: typeof c.name === 'string' ? c.name : '',
     at: typeof c.at === 'string' ? c.at : '',
     label: typeof anchor.label === 'string' ? anchor.label : '',
+    selector: guestSelectorOf(anchor.selector),
+    tag: typeof anchor.tag === 'string' ? anchor.tag : '',
+    rect: guestRectOf(anchor.rect),
     state: anchor.state,
   };
 };
@@ -387,9 +425,11 @@ const guestCommentOf = (v: unknown): IGuestCommentOwned | null => {
 export const fetchGuestComments = async (
   project: string,
   signal?: AbortSignal,
+  card?: string,
 ): Promise<IGuestCommentOwned[] | null> => {
   try {
-    const answer = await send('GET', `${at(project)}/guest-comments`, undefined, signal);
+    const suffix = card && !isDocRef(project) ? `?card=${encodeURIComponent(card)}` : '';
+    const answer = await send('GET', `${at(project)}/guest-comments${suffix}`, undefined, signal);
     return Array.isArray(answer) ? answer.flatMap((item) => guestCommentOf(item) ?? []) : null;
   } catch (failure) {
     if (signal?.aborted) throw failure;

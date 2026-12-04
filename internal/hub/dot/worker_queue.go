@@ -26,11 +26,13 @@ func (s *Service) queuedWorkers(ctx context.Context) ([]WorkerRun, error) {
 		ORDER BY CASE
 			WHEN trigger_kind=? THEN 0
 			WHEN trigger_kind IN (?,?,?,?) OR (trigger_kind=? AND prompt_context LIKE '%"urgent":true%') THEN 1
-			WHEN trigger_kind=? THEN 2
-			WHEN trigger_kind=? THEN 3
-			ELSE 4 END, created_at, id
+			WHEN trigger_kind=? AND prompt_context LIKE '%"type":"chat.message"%' THEN 2
+			WHEN trigger_kind=? AND (prompt_context LIKE '%"ext":"issue.%' OR prompt_context LIKE '%"trigger":"issue.assigned"%') THEN 3
+			WHEN trigger_kind=? THEN 4
+			WHEN trigger_kind=? THEN 5
+			ELSE 6 END, created_at, id
 		LIMIT 60`, RunQueued, TriggerUserReply, TriggerWake, triggerPlanWatch, triggerWatchMatch, triggerWatchRepair,
-		TriggerDelta, triggerRoutine, TriggerScout)
+		TriggerDelta, TriggerDelta, TriggerDelta, triggerRoutine, TriggerScout)
 	if err != nil {
 		return nil, err
 	}

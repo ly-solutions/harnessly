@@ -2,6 +2,7 @@ package dot
 
 import (
 	"context"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -36,5 +37,24 @@ func TestDotDraftResultKeepsSendingExplicit(t *testing.T) {
 	if report.Attachment == nil || len(report.Actions) != 2 || report.Actions[0].Kind != "send_tg" ||
 		report.Attachment.Meta["telegramChat"] != "123" || report.Actions[0].Done {
 		t.Fatalf("draft action missing: %+v", report)
+	}
+}
+
+func TestDocumentAndMetricPointsRoundTrip(t *testing.T) {
+	doc := decodeResult(`{"kind":"doc","period":"1–7 June","title":"Weekly digest","url":"https://example.com/doc","storyCount":6,"readingMinutes":5,"points":[{"title":" ","meaning":"Skip"},{"title":" Faster imports ","meaning":" Shorter refresh window "},{"title":"Fewer errors","meaning":"Less manual work"},{"title":"More tests","meaning":"Safer releases"},{"title":"Omitted","meaning":"Preview limit"}]}`)
+	if doc == nil || doc.StoryCount != 6 || doc.ReadingMinutes != 5 || len(doc.DocPoints) != 3 || doc.DocPoints[0] != (DocumentPoint{Title: "Faster imports", Meaning: "Shorter refresh window"}) {
+		t.Fatalf("document: %+v", doc)
+	}
+	s, _, _, _ := setupDot(t)
+	ctx := context.Background()
+	for _, result := range []*Result{doc, decodeResult(`{"kind":"metric","points":[0,1.5,2]}`)} {
+		msg, err := s.AppendMessage(ctx, Message{UserID: "u1", Role: RoleDot, Body: "Preview", Result: result})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.getMessage(ctx, "u1", msg.ID)
+		if err != nil || !reflect.DeepEqual(got.Result, result) {
+			t.Fatalf("stored result: %+v, want %+v (%v)", got.Result, result, err)
+		}
 	}
 }

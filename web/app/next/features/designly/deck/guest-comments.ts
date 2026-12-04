@@ -14,11 +14,11 @@ interface IGuestRead {
 const store = createKeyedStore<string, IGuestRead>();
 const polls = new Map<string, { readers: number; timer: number; abort: AbortController }>();
 
-const read = (artifact: string, abort: AbortController) => {
-  void fetchGuestComments(artifact, abort.signal).then(
+const read = (key: string, artifact: string, card: string | undefined, abort: AbortController) => {
+  void fetchGuestComments(artifact, abort.signal, card).then(
     (list) => {
       if (abort.signal.aborted) return;
-      store.set(artifact, { list });
+      store.set(key, { list });
       flush();
     },
     () => undefined,
@@ -26,30 +26,35 @@ const read = (artifact: string, abort: AbortController) => {
 };
 
 /** The guests' comments; null before the first answer or without a gateway. Polls while mounted. */
-export const useGuestComments = (artifact: string, on = true): readonly IGuestCommentOwned[] | null => {
+export const useGuestComments = (
+  artifact: string,
+  on = true,
+  card?: string,
+): readonly IGuestCommentOwned[] | null => {
+  const key = card ? `${artifact}\0${card}` : artifact;
   useEffect(() => {
     if (!on) return;
-    const have = polls.get(artifact);
+    const have = polls.get(key);
     if (have) {
       have.readers += 1;
     } else {
       const abort = new AbortController();
-      read(artifact, abort);
-      polls.set(artifact, {
+      read(key, artifact, card, abort);
+      polls.set(key, {
         readers: 1,
         abort,
-        timer: window.setInterval(() => read(artifact, abort), GUEST_POLL_MS),
+        timer: window.setInterval(() => read(key, artifact, card, abort), GUEST_POLL_MS),
       });
     }
     return () => {
-      const poll = polls.get(artifact);
+      const poll = polls.get(key);
       if (!poll) return;
       poll.readers -= 1;
       if (poll.readers > 0) return;
       poll.abort.abort();
       window.clearInterval(poll.timer);
-      polls.delete(artifact);
+      polls.delete(key);
     };
-  }, [artifact, on]);
-  return useKey(store, on ? artifact : null)?.list ?? null;
+  }, [key, artifact, card, on]);
+  return useKey(store, on ? key : null)?.list ?? null;
 };

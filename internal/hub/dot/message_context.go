@@ -9,6 +9,13 @@ import (
 	"github.com/ly-solutions/harnessly/internal/hub/httpx"
 )
 
+func sameReplyTurn(first, second Message) bool {
+	return first.Role == RoleDot && second.Role == RoleDot &&
+		((first.WorkerChatID != "" && first.WorkerChatID == second.WorkerChatID &&
+			first.WorkerMachineID == second.WorkerMachineID) ||
+			(first.ReplyTo != "" && first.ReplyTo == second.ReplyTo))
+}
+
 func messageContext(m Message) string {
 	data, _ := json.Marshal(struct {
 		Body       string      `json:"body"`
@@ -52,6 +59,21 @@ func (s *Service) handleOpenMessage(w http.ResponseWriter, r *http.Request, p *a
 	m, err := s.getMessage(ctx, p.User.ID, r.PathValue("id"))
 	if err != nil {
 		return err
+	}
+	if m.Role == RoleDot && m.ReplyTo == "" && m.ThreadID == "" {
+		thread, err := s.openThread(ctx, p.User.ID, m.ID, "")
+		if err != nil {
+			return err
+		}
+		chat, err := s.openThreadConversation(ctx, p.User.ID, thread)
+		if err != nil {
+			return err
+		}
+		if chat.ConversationID == "" {
+			return httpx.New(http.StatusConflict, "thread_start_pending", "Чат ещё открывается")
+		}
+		httpx.WriteJSON(w, http.StatusOK, chat)
+		return nil
 	}
 	machine := s.connectedMachineFor(ctx, p.User.ID, m.WorkerMachineID)
 	if machine == "" {

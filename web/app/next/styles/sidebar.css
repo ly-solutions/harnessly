@@ -1847,3 +1847,224 @@ button.hx-project__add {
   opacity: 1;
   transform: none;
 }
+
+/* Metis Sense: pinned top-left pill with animated character avatar and cobalt border. */
+.hx-nav__group--metis {
+  margin-bottom: 6px;
+}
+.hx-nav__item.hx-nav__item--metis {
+  --hx-metis-tint-1: rgba(21, 70, 255, 0.06);
+  --hx-metis-tint-2: rgba(59, 130, 246, 0.04);
+  --hx-metis-ring-1: rgba(21, 70, 255, 0.48);
+  --hx-metis-ring-2: rgba(56, 128, 255, 0.42);
+  --hx-metis-base: var(--hx-shell-active);
+  height: 36px;
+  gap: 8px;
+  padding: 0 8px 0 5px;
+  border: 1.5px solid transparent;
+  border-radius: 10px;
+  background:
+    linear-gradient(135deg, var(--hx-metis-tint-1) 0%, var(--hx-metis-tint-2) 100%) padding-box,
+    linear-gradient(var(--hx-metis-base), var(--hx-metis-base)) padding-box,
+    linear-gradient(135deg, var(--hx-metis-ring-1) 0%, var(--hx-metis-ring-2) 100%) border-box;
+  box-shadow: 0 1px 2px rgba(21, 70, 255, 0.08);
+  transition:
+    background var(--hx-dur-sm),
+    box-shadow var(--hx-dur-sm),
+    transform var(--hx-dur-sm) var(--hx-ease-out);
+}
+.hx-nav__item.hx-nav__item--metis:hover {
+  --hx-metis-tint-1: rgba(21, 70, 255, 0.11);
+  --hx-metis-tint-2: rgba(59, 130, 246, 0.08);
+  --hx-metis-ring-1: rgba(21, 70, 255, 0.72);
+  --hx-metis-ring-2: rgba(56, 128, 255, 0.64);
+  box-shadow: 0 2px 8px rgba(21, 70, 255, 0.14);
+}
+.hx-nav__item.hx-nav__item--metis[aria-current='page'] {
+  --hx-metis-tint-1: rgba(21, 70, 255, 0.11);
+  --hx-metis-tint-2: rgba(59, 130, 246, 0.08);
+  --hx-metis-ring-1: rgba(21, 70, 255, 0.88);
+  --hx-metis-ring-2: rgba(56, 128, 255, 0.78);
+  box-shadow:
+    0 0 0 3px rgba(21, 70, 255, 0.11),
+    0 2px 8px rgba(21, 70, 255, 0.14);
+}
+.hx-nav__item.hx-nav__item--metis:focus-visible {
+  outline: 2px solid var(--hx-focus);
+  outline-offset: 2px;
+}
+html[data-theme='dark'] .hx-nav__item.hx-nav__item--metis {
+  --hx-metis-tint-1: rgba(56, 107, 255, 0.14);
+  --hx-metis-tint-2: rgba(96, 165, 250, 0.08);
+  --hx-metis-ring-1: rgba(68, 122, 255, 0.58);
+  --hx-metis-ring-2: rgba(96, 165, 250, 0.46);
+  --hx-metis-base: var(--hx-bg-raised);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+}
+html[data-theme='dark'] .hx-nav__item.hx-nav__item--metis:hover {
+  --hx-metis-tint-1: rgba(56, 107, 255, 0.21);
+  --hx-metis-tint-2: rgba(96, 165, 250, 0.13);
+  --hx-metis-ring-1: rgba(84, 136, 255, 0.82);
+  --hx-metis-ring-2: rgba(114, 178, 255, 0.68);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.38);
+}
+html[data-theme='dark'] .hx-nav__item.hx-nav__item--metis[aria-current='page'] {
+  --hx-metis-tint-1: rgba(56, 107, 255, 0.22);
+  --hx-metis-tint-2: rgba(96, 165, 250, 0.14);
+  --hx-metis-ring-1: rgba(90, 142, 255, 0.94);
+  --hx-metis-ring-2: rgba(120, 184, 255, 0.82);
+  box-shadow:
+    0 0 0 3px rgba(68, 122, 255, 0.2),
+    0 2px 10px rgba(0, 0, 0, 0.36);
+}
+.hx-nav__ic--metis {
+  width: 22px;
+  height: 22px;
+}
+.hx-metis-mark {
+  --hx-metis-body: #1d1e22;
+  --hx-metis-ear: #1446ff;
+  --hx-metis-sclera: #faf7ee;
+  display: block;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  overflow: visible;
+  transition: transform var(--hx-dur-sm) var(--hx-ease-spring);
+}
+html[data-theme='dark'] .hx-metis-mark {
+  --hx-metis-body: #323544;
+  --hx-metis-ear: #3b6bff;
+  --hx-metis-sclera: #faf7ee;
+  filter: drop-shadow(0 0 0.75px rgba(255, 255, 255, 0.32));
+}
+.hx-metis__body {
+  fill: var(--hx-metis-body);
+}
+.hx-metis__accent {
+  fill: var(--hx-metis-ear);
+}
+.hx-metis__sclera {
+  fill: var(--hx-metis-sclera);
+}
+.hx-metis__pupil {
+  fill: #18191e;
+  animation: hx-metis-gaze 9s ease-in-out infinite;
+}
+.hx-metis__eye {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: hx-metis-blink 5.4s ease-in-out infinite;
+}
+.hx-metis__ear-right {
+  transform-box: view-box;
+  transform-origin: 44px 23px;
+  animation: hx-metis-ear-idle 7.2s ease-in-out infinite;
+}
+.hx-metis__ear-left {
+  transform-box: view-box;
+  transform-origin: 24px 21px;
+  transition: transform 280ms var(--hx-ease-spring);
+}
+.hx-nav__item--metis:hover .hx-metis-mark {
+  transform: translateY(-0.5px) scale(1.07);
+}
+.hx-nav__item--metis:hover .hx-metis__ear-right {
+  animation: hx-metis-ear-perk 560ms var(--hx-ease-spring);
+}
+.hx-nav__item--metis:hover .hx-metis__ear-left {
+  transform: rotate(-10deg);
+}
+.hx-nav__item--metis:hover .hx-metis__pupil {
+  animation: none;
+  transform: translate(1.4px, -0.7px);
+  transition: transform 180ms var(--hx-ease-out);
+}
+@keyframes hx-metis-blink {
+  0%,
+  92%,
+  100% {
+    transform: scaleY(1);
+  }
+  95% {
+    transform: scaleY(0.08);
+  }
+  98% {
+    transform: scaleY(1);
+  }
+}
+@keyframes hx-metis-gaze {
+  0%,
+  36%,
+  100% {
+    transform: translate(0, 0);
+  }
+  42%,
+  56% {
+    transform: translate(1.4px, -0.6px);
+  }
+  62%,
+  74% {
+    transform: translate(-1.1px, 0.3px);
+  }
+  80% {
+    transform: translate(0, 0);
+  }
+}
+@keyframes hx-metis-ear-idle {
+  0%,
+  84%,
+  100% {
+    transform: rotate(0deg);
+  }
+  88% {
+    transform: rotate(9deg);
+  }
+  92% {
+    transform: rotate(-4deg);
+  }
+  96% {
+    transform: rotate(5deg);
+  }
+}
+@keyframes hx-metis-ear-perk {
+  0% {
+    transform: rotate(0deg);
+  }
+  30% {
+    transform: rotate(13deg);
+  }
+  65% {
+    transform: rotate(-5deg);
+  }
+  100% {
+    transform: rotate(4deg);
+  }
+}
+.hx-nav__label--metis {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hx-metis__name {
+  font-weight: var(--hx-weight-semibold);
+  letter-spacing: -0.01em;
+  color: var(--hx-fg-1);
+}
+.hx-metis__second {
+  font-weight: var(--hx-weight-medium);
+  color: var(--hx-fg-2);
+}
+@media (prefers-reduced-motion: reduce) {
+  .hx-nav__item.hx-nav__item--metis,
+  .hx-metis-mark,
+  .hx-metis__ear-left,
+  .hx-metis__ear-right,
+  .hx-metis__eye,
+  .hx-metis__pupil {
+    animation: none !important;
+    transition: none;
+  }
+}

@@ -681,11 +681,19 @@ other side decides who may write to it (Settings → Machines → «Связь �
     {"kind":"ticket","title":"Example Air","from":"DPS","to":"SIN","value":"412 USD"}
     {"kind":"widget","title":"Parcel","html":"<p>Ready to collect</p>","data":{"count":1}}
   Use ticket, deal, issue, mr, metric, alert, doc, message, choice or digest for the matching template.
+  To propose sending a message, use kind=message with recipient and the complete outgoing text in text.
+  Supply chatId only for a known Telegram chat ID, for example
+    {"kind":"message","recipient":"Alex","text":"Can you check the update today?","chatId":"42"}
+  Put the verb and recipient in the action context and show the draft alongside Send and Edit. Use message for these proposals.
+  For documents, including a digest saved as a document, use kind=doc with title, HTTPS url, period,
+  three points with title and meaning (what it means for us), storyCount and readingMinutes.
+  Example point: {"title":"Faster imports","meaning":"We can shorten the daily refresh window."}
   For a generated widget give html, optional css and js, and data. Its script runs in the chat widget sandbox.
 
   Only inside a run of the hub's Dot (its worker): sends the run's result to this machine's agent, which hands it to
   the hub. quiet closes the case silently (already done or cancelled), urgent tells the person now, no --outcome is an
-  ordinary line in the chat. The run's id, token and the agent's port come from the run's environment.
+  ordinary line in the chat. In a Dot thread use --outcome thread_summary only for a final conclusion
+  that also belongs in the feed. The run's id, token and the agent's port come from the run's environment.
 `,
 	"routine": `harnessly routine [list] | show ID | create FLAGS | set ID FLAGS | pause ID | resume ID | run ID | fire ID --text T|- | fire-key ID | runs ID | forget ID | delete ID
 

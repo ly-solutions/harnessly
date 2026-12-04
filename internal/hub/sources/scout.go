@@ -24,6 +24,7 @@ var ErrScoutBudget = errors.New("достигнут лимит опросов Д
 
 type ScoutOption struct {
 	ID           string                 `json:"id"`
+	Tool         string                 `json:"tool"`
 	Label        string                 `json:"label"`
 	Description  string                 `json:"description,omitempty"`
 	Arguments    []mcpconn.CandidateArg `json:"arguments,omitempty"`
@@ -98,7 +99,9 @@ func (s *Service) ScoutOptions(ctx context.Context, owner, id string, version in
 	var out []ScoutOption
 	for _, p := range mcpconn.PresetsFor(server, names) {
 		if p.Webhook == nil && !slices.ContainsFunc(p.Params, func(param mcpconn.PresetParam) bool { return param.Secret }) {
-			out = append(out, ScoutOption{ID: "preset:" + p.ID, Label: p.NameRu, PresetParams: p.Params, preset: &p})
+			var recipe mcprecipe.Recipe
+			_ = json.Unmarshal(p.Recipe, &recipe)
+			out = append(out, ScoutOption{ID: "preset:" + p.ID, Tool: recipe.Tool, Label: p.NameRu, Description: p.AboutRu, PresetParams: p.Params, preset: &p})
 		}
 	}
 	if len(out) >= 5 {
@@ -117,7 +120,7 @@ func (s *Service) ScoutOptions(ctx context.Context, owner, id string, version in
 		if candidate.Gateway != nil && candidate.Gateway.Server != "" {
 			id += "@" + candidate.Gateway.Server
 		}
-		out = append(out, ScoutOption{ID: id, Label: scoutToolLabel(candidate.Tool, candidate.LabelRu), Description: candidate.Description, Arguments: candidate.Args, candidate: candidate})
+		out = append(out, ScoutOption{ID: id, Tool: candidate.Tool, Label: scoutToolLabel(candidate.Tool, candidate.LabelRu), Description: candidate.Description, Arguments: candidate.Args, candidate: candidate})
 		if len(out) >= 5 {
 			break
 		}

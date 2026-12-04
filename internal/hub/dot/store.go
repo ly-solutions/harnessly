@@ -371,6 +371,10 @@ func (s *Service) AutoLinkText(ctx context.Context, userID, refKind, refID, titl
 
 // AppendMessage inserts a message into the person's Dot chat stream.
 func (s *Service) AppendMessage(ctx context.Context, m Message) (Message, error) {
+	return s.appendMessage(ctx, s.d.DB, m)
+}
+
+func (s *Service) appendMessage(ctx context.Context, db store.Q, m Message) (Message, error) {
 	if m.ID == "" {
 		m.ID = newID("dm")
 	}
@@ -400,11 +404,11 @@ func (s *Service) AppendMessage(ctx context.Context, m Message) (Message, error)
 	if err != nil {
 		return Message{}, err
 	}
-	if _, err := s.d.DB.Exec(ctx, `INSERT INTO dot_messages
-		(id, user_id, role, body, step_note, attachment_json, actions_json, source_kind, watch_item_id, worker_chat_id, worker_machine_id, telegram_sent_at, created_at, reply_to, result_json)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	if _, err := db.Exec(ctx, `INSERT INTO dot_messages
+		(id, user_id, role, body, step_note, attachment_json, actions_json, source_kind, watch_item_id, worker_chat_id, worker_machine_id, telegram_sent_at, created_at, reply_to, result_json, thread_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''))`,
 		m.ID, m.UserID, m.Role, m.Body, m.StepNote, attJSON, string(actBytes), m.SourceKind,
-		m.WatchItemID, m.WorkerChatID, m.WorkerMachineID, m.TelegramSentAt, m.CreatedAt, m.ReplyTo, string(resultJSON)); err != nil {
+		m.WatchItemID, m.WorkerChatID, m.WorkerMachineID, m.TelegramSentAt, m.CreatedAt, m.ReplyTo, string(resultJSON), m.ThreadID); err != nil {
 		return Message{}, err
 	}
 	return m, nil
@@ -412,7 +416,7 @@ func (s *Service) AppendMessage(ctx context.Context, m Message) (Message, error)
 
 const messageColumns = `id, user_id, role, body, step_note, attachment_json, actions_json,
 	source_kind, watch_item_id, worker_chat_id, worker_machine_id, telegram_sent_at, created_at,
-	COALESCE(reply_to, ''), COALESCE(pinned, 0), COALESCE(result_json, '')`
+	COALESCE(reply_to, ''), COALESCE(pinned, 0), COALESCE(result_json, ''), COALESCE(thread_id, '')`
 
 // ListMessages returns the person's recent Dot chat messages in chronological order.
 func (s *Service) ListMessages(ctx context.Context, userID string, limit int) ([]Message, error) {
@@ -420,7 +424,7 @@ func (s *Service) ListMessages(ctx context.Context, userID string, limit int) ([
 		limit = maxMessagesOut
 	}
 	return s.listMessages(ctx, `SELECT `+messageColumns+` FROM (
-			SELECT * FROM dot_messages WHERE user_id = ?
+			SELECT * FROM dot_messages WHERE user_id = ? AND thread_id IS NULL
 			AND NOT (role = 'dot' AND source_kind = 'external' AND body LIKE 'Подключил %'
 			  AND (body LIKE '% — слежу за:%' OR body LIKE '% — нечего отслеживать,%'))
 			ORDER BY created_at DESC LIMIT ?
@@ -428,7 +432,7 @@ func (s *Service) ListMessages(ctx context.Context, userID string, limit int) ([
 }
 
 func (s *Service) listPinnedMessages(ctx context.Context, owner string) ([]Message, error) {
-	return s.listMessages(ctx, `SELECT `+messageColumns+` FROM dot_messages WHERE user_id = ? AND pinned = 1
+	return s.listMessages(ctx, `SELECT `+messageColumns+` FROM dot_messages WHERE user_id = ? AND pinned = 1 AND thread_id IS NULL
 		ORDER BY created_at DESC LIMIT ?`, owner, maxMessagesOut)
 }
 
@@ -454,7 +458,7 @@ func scanMessage(row interface{ Scan(...any) error }) (Message, error) {
 	var attRaw, actRaw, resultRaw string
 	if err := row.Scan(&m.ID, &m.UserID, &m.Role, &m.Body, &m.StepNote, &attRaw, &actRaw,
 		&m.SourceKind, &m.WatchItemID, &m.WorkerChatID, &m.WorkerMachineID, &m.TelegramSentAt,
-		&m.CreatedAt, &m.ReplyTo, &m.Pinned, &resultRaw); err != nil {
+		&m.CreatedAt, &m.ReplyTo, &m.Pinned, &resultRaw, &m.ThreadID); err != nil {
 		return Message{}, err
 	}
 	if attRaw != "" {
@@ -490,6 +494,11 @@ func (s *Service) CompleteMessageAction(ctx context.Context, userID, msgID, acti
 	for i := range m.Actions {
 		if m.Actions[i].ID == actionID {
 			actionKind = m.Actions[i].Kind
+			if !m.Actions[i].Done && actionKind == "watch_offer" {
+				if err := s.acceptWatchOffer(ctx, userID, m.Actions[i].Payload); err != nil {
+					return Message{}, err
+				}
+			}
 			if !m.Actions[i].Done && strings.HasPrefix(m.Actions[i].Kind, "scout_") {
 				if s.d.Sources == nil {
 					return Message{}, httpx.New(http.StatusBadRequest, "scout_action_unavailable", "Опрос недоступен")
@@ -722,7 +731,80 @@ func (s *Service) UpsertWatchItem(ctx context.Context, userID string, in WatchIt
 		if in.ExternalRef != "" {
 			patch.ExternalRef = &in.ExternalRef
 		}
-		return s.UpdateWatchItem(ctx, userID, existingID, patch)
+		updated, err := s.UpdateWatchItem(ctx, userID, existingID, patch)
+		if err == nil && updated.ParentID == "" && in.ParentID != "" && in.ParentID != existingID {
+			if _, perr := s.d.DB.Exec(ctx, `UPDATE dot_watch_items SET parent_id = ?, updated_at = ?
+				WHERE id = ? AND user_id = ? AND parent_id = ''`, in.ParentID, store.Ms(s.d.Now()), existingID, userID); perr == nil {
+				updated.ParentID = in.ParentID
+			}
+		}
+		return updated, err
 	}
 	return s.CreateWatchItem(ctx, userID, in)
+}
+
+// resolveParentWatchItem finds or creates a 1-level root parent case for a child task/epic reference.
+func (s *Service) resolveParentWatchItem(ctx context.Context, userID, sourceKind, parentID, parentRef, parentTitle string) string {
+	parentID = strings.TrimSpace(parentID)
+	parentRef = strings.TrimSpace(parentRef)
+	parentTitle = strings.TrimSpace(parentTitle)
+	if parentID != "" {
+		var grand string
+		if err := s.d.DB.QueryRow(ctx, `SELECT parent_id FROM dot_watch_items
+			WHERE id = ? AND user_id = ? AND status IN (?, ?)`, parentID, userID, StatusActive, StatusFired).Scan(&grand); err == nil {
+			if grand == "" {
+				return parentID
+			}
+			return grand
+		}
+	}
+	if parentRef != "" {
+		var id, grand string
+		if err := s.d.DB.QueryRow(ctx, `SELECT id, parent_id FROM dot_watch_items
+			WHERE user_id = ? AND status IN (?, ?) AND LOWER(external_ref) = LOWER(?) LIMIT 1`,
+			userID, StatusActive, StatusFired, parentRef).Scan(&id, &grand); err == nil && id != "" {
+			if grand == "" {
+				return id
+			}
+			return grand
+		}
+	}
+	if parentTitle != "" {
+		var id, grand string
+		if err := s.d.DB.QueryRow(ctx, `SELECT id, parent_id FROM dot_watch_items
+			WHERE user_id = ? AND status IN (?, ?) AND parent_id = '' AND LOWER(title) = LOWER(?) LIMIT 1`,
+			userID, StatusActive, StatusFired, parentTitle).Scan(&id, &grand); err == nil && id != "" {
+			return id
+		}
+	}
+	if parentRef == "" && parentTitle == "" {
+		return ""
+	}
+	title := parentTitle
+	if title == "" {
+		title = parentRef
+	} else if parentRef != "" && !strings.Contains(strings.ToUpper(title), strings.ToUpper(parentRef)) {
+		title = parentRef + ": " + title
+	}
+	root, err := s.CreateWatchItem(ctx, userID, WatchItem{
+		Kind:        KindCase,
+		Title:       title,
+		ExternalRef: parentRef,
+		SourceKind:  sourceKind,
+	})
+	if err != nil {
+		return ""
+	}
+	return root.ID
+}
+
+// hasActiveChildren reports whether a root watch item still has active/fired child items underneath it.
+func (s *Service) hasActiveChildren(ctx context.Context, userID, itemID string) bool {
+	var n int
+	if err := s.d.DB.QueryRow(ctx, `SELECT COUNT(*) FROM dot_watch_items
+		WHERE user_id = ? AND parent_id = ? AND status IN (?, ?)`,
+		userID, itemID, StatusActive, StatusFired).Scan(&n); err != nil {
+		return false
+	}
+	return n > 0
 }

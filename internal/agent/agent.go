@@ -312,8 +312,9 @@ func field[T any](req map[string]json.RawMessage, name string) (T, bool) {
 func (a *Agent) startConversation(req map[string]json.RawMessage) (json.RawMessage, error) {
 	runID, _ := field[string](req, "runId")
 	resultToken, _ := field[string](req, "resultToken")
+	ordinaryThread, _ := field[bool](req, "ordinaryThread")
 	b := body(req, "runId", "resultToken")
-	if runID != "" {
+	if runID != "" && !ordinaryThread {
 		// The conversation reports back to this process over loopback, so the port is the agent's own.
 		env, _ := field[map[string]json.RawMessage](req, "env")
 		if env == nil {
@@ -329,7 +330,7 @@ func (a *Agent) startConversation(req map[string]json.RawMessage) (json.RawMessa
 		return nil, err
 	}
 	// Kept in memory only, never written or logged: the one thing that authorizes this run's report.
-	if runID != "" && resultToken != "" {
+	if runID != "" && resultToken != "" && !ordinaryThread {
 		a.mu.Lock()
 		a.automationTokens[runID] = resultToken
 		a.mu.Unlock()

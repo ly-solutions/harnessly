@@ -143,7 +143,7 @@ export const anchorFor = (picked: IPicked, state: IGuestAnchor['state']): IGuest
     selector: picked.selector,
     dataId: picked.id,
     tag: picked.tag,
-    label: (picked.text || picked.component || picked.tag).slice(0, 120),
+    label: (picked.component || picked.text || picked.tag).slice(0, 120),
     rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
     state: cleanState(Object.entries(state).map(([name, value]) => ({ name, value }))),
   };

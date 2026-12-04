@@ -1,6 +1,9 @@
 package mcpconn
 
-import "slices"
+import (
+	"slices"
+	"strings"
+)
 
 // ObservabilityPresets uses recognizable tool names to offer bounded, curated reads.
 // The recipe guard still validates each tool on the selected account.
@@ -12,9 +15,8 @@ func observabilityPresets(server Server, tools []string) []TriggerPreset {
 		}
 	}
 	via := R{"list": "exec", "call": "exec", "command": "posthog"}
-	if len(tools) == 1 && slices.ContainsFunc(server.Tools, func(t Tool) bool {
-		return t.Name == "exec" && postHogCLI(t.Description)
-	}) {
+	if len(tools) == 1 && tools[0] == "exec" && (strings.EqualFold(server.Name, "posthog") ||
+		slices.ContainsFunc(server.Tools, func(t Tool) bool { return t.Name == "exec" && postHogCLI(t.Description) })) {
 		add("exec", "posthog-errors", "PostHog error groups", "Новые группы ошибок PostHog",
 			R{"trigger": "error.group", "tool": "query-error-tracking-issues-list", "via": via,
 				"args": R{"dateRange": R{"date_from": "-1h"}, "limit": 50}, "items": "results",

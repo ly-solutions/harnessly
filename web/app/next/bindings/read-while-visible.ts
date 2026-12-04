@@ -5,7 +5,8 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { markSeen } from '@/next/commands';
 import type { ConvId, Conversation, MachineId } from '@/next/protocol/v2';
-import { isUnread } from '@/next/stores/conversations';
+import { isUnread, useConversation } from '@/next/stores/conversations';
+import type { ISiteStage } from '@/next/features/designly/site-view';
 
 /** The waits between the marks sent while the chat stays unread; the last one repeats. */
 export const MARK_AGAIN_MS = [1_500, 4_000, 10_000, 30_000] as const;
@@ -69,4 +70,17 @@ export const useReadWhileVisible = (conv: Conversation | null): void => {
     if (!visible || machine === null || id === null || upTo === null) return;
     return keepMarking(() => void markSeen(machine, id, upTo));
   }, [visible, machine, id, upTo]);
+};
+
+/** A design's chat shows its feed: docked and not folded, or in its window. The island shows only the agent's last line. */
+export const stageFeedShown = (stage: Pick<ISiteStage, 'mode' | 'folded'>): boolean =>
+  stage.mode === 'float' || (stage.mode === 'chat' && stage.folded !== true);
+
+/**
+ * The chat beside a design (Sinopia's page, a kit, an app's document) is read while its feed is on screen, as a chat on
+ * its own page is. `on` false: the stage is not the one on screen (a design in a chat's pane: that chat is read).
+ */
+export const useStageRead = (stage: Pick<ISiteStage, 'conv' | 'mode' | 'folded'> | null, on = true): void => {
+  const conv = useConversation(on && stage && stageFeedShown(stage) ? (stage.conv ?? null) : null);
+  useReadWhileVisible(conv ?? null);
 };

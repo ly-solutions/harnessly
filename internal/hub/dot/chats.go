@@ -13,13 +13,14 @@ import (
 // names: an inbound event about that task is left to the chat instead of waking a Dot worker.
 const ActiveChatWindow = 12 * time.Hour
 
-// linkSweepFirst is how far back the first auto-link sweep after a hub start looks for retitled chats.
-const linkSweepFirst = time.Hour
+// linkSweepFirst is how far back the first auto-link sweep after a hub start looks for retitled or updated chats.
+const linkSweepFirst = 24 * time.Hour
 
 // personChat is the part of a synced conversation record Dot reads.
 type personChat struct {
-	ConvID string
-	Title  string
+	ConvID  string
+	Title   string
+	Summary string
 }
 
 // chatsSince returns the person's chats that changed (field: updated_at) or were active (last_activity_ms) since the
@@ -45,13 +46,46 @@ func (s *Service) chatsSince(ctx context.Context, userID, field string, since in
 		var rec struct {
 			Title string `json:"title"`
 			Test  bool   `json:"test"`
+			Recap *struct {
+				Text string `json:"text"`
+			} `json:"recap"`
+			LastTurn *struct {
+				Snippet string `json:"snippet"`
+			} `json:"lastTurn"`
 		}
 		if json.Unmarshal([]byte(record), &rec) != nil || rec.Test || strings.TrimSpace(rec.Title) == "" {
 			continue
 		}
-		out = append(out, personChat{ConvID: conv, Title: rec.Title})
+		summary := ""
+		if rec.Recap != nil {
+			summary = strings.TrimSpace(rec.Recap.Text)
+		}
+		if summary == "" && rec.LastTurn != nil {
+			summary = strings.TrimSpace(rec.LastTurn.Snippet)
+		}
+		out = append(out, personChat{ConvID: conv, Title: rec.Title, Summary: clipThreeLines(summary)})
 	}
 	return out, rows.Err()
+}
+
+func clipThreeLines(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	lines := strings.Split(s, "\n")
+	var kept []string
+	for _, ln := range lines {
+		ln = strings.TrimSpace(ln)
+		if ln == "" {
+			continue
+		}
+		kept = append(kept, ln)
+		if len(kept) == 3 {
+			break
+		}
+	}
+	return clip(strings.Join(kept, "\n"), 360)
 }
 
 // ActiveChatRefs are the references (task keys, MRs, board links) named in the titles of the person's chats active
@@ -71,7 +105,8 @@ func (s *Service) ActiveChatRefs(ctx context.Context, userID string) (map[string
 }
 
 // AutoLinkChats links the chats retitled since the last sweep to the person's open cases whose externalRef their
-// title names (AutoLinkText), for every person who has such a case. It never creates a case.
+// title names (AutoLinkText), and refreshes summary_3lines on already-linked chats as their recaps arrive.
+// It never creates a case.
 func (s *Service) AutoLinkChats(ctx context.Context) error {
 	now := s.d.Now()
 	since := s.linkSweep.Load()
@@ -79,7 +114,10 @@ func (s *Service) AutoLinkChats(ctx context.Context) error {
 		since = store.Ms(now.Add(-linkSweepFirst))
 	}
 	rows, err := s.d.DB.Query(ctx, `SELECT DISTINCT user_id FROM dot_watch_items
-		WHERE kind = ? AND external_ref <> '' AND status IN (?, ?)`, KindCase, StatusActive, StatusFired)
+		WHERE kind = ? AND external_ref <> '' AND status IN (?, ?)
+		UNION
+		SELECT DISTINCT user_id FROM dot_item_links WHERE ref_kind = ?`,
+		KindCase, StatusActive, StatusFired, RefChat)
 	if err != nil {
 		return err
 	}
@@ -102,8 +140,16 @@ func (s *Service) AutoLinkChats(ctx context.Context) error {
 			return err
 		}
 		for _, c := range chats {
-			if _, err := s.AutoLinkText(ctx, u, RefChat, c.ConvID, c.Title, "", ""); err != nil {
+			if _, err := s.AutoLinkText(ctx, u, RefChat, c.ConvID, c.Title, "", c.Summary); err != nil {
 				return err
+			}
+			if c.Summary != "" {
+				if _, err := s.d.DB.Exec(ctx, `UPDATE dot_item_links
+					SET summary_3lines = ?, title = CASE WHEN ? <> '' THEN ? ELSE title END, updated_at = ?
+					WHERE user_id = ? AND ref_kind = ? AND ref_id = ? AND summary_3lines <> ?`,
+					c.Summary, c.Title, c.Title, store.Ms(now), u, RefChat, c.ConvID, c.Summary); err != nil {
+					return err
+				}
 			}
 		}
 	}

@@ -45,6 +45,8 @@ export interface ISiteComment {
   text: string;
   by: IPerson;
   byAgent: boolean;
+  /** True for a comment left through a public guest link (stored by the gateway, no team replies). */
+  guest?: boolean;
   at: string;
   resolved: boolean;
   mentions: IPerson[];
@@ -144,7 +146,7 @@ export const readSiteComments = async (
   m: MachineId,
   artifact: string,
   o: { signal?: AbortSignal; card?: string; since?: string },
-): Promise<{ list: ISiteComment[]; sig: string }> => {
+): Promise<{ list: ISiteComment[]; guestResolved?: string[]; sig: string }> => {
   const qs =
     `artifact=${encodeURIComponent(artifact)}` +
     (o.card ? `&card=${encodeURIComponent(o.card)}` : '') +
@@ -156,8 +158,13 @@ export const readSiteComments = async (
     ? await runtimeJson<unknown>(m, path, init, COMMENTS_WAIT_MS)
     : await readOrSnapshot<unknown>(m, path, init);
   const list = isRecord(answer) && Array.isArray(answer.comments) ? answer.comments : [];
+  const guestResolved =
+    isRecord(answer) && Array.isArray(answer.guestResolved)
+      ? answer.guestResolved.filter((id): id is string => typeof id === 'string')
+      : [];
   return {
     list: list.map(readSiteComment).filter((c): c is ISiteComment => c !== null),
+    guestResolved,
     sig: isRecord(answer) && typeof answer.sig === 'string' ? answer.sig : '',
   };
 };
@@ -222,6 +229,23 @@ export const resolveSiteComment = async (
       ),
     ),
   );
+
+/** Marks a guest comment (`g-<id>`) resolved or open on any design (site or deck). */
+export const resolveGuestSiteComment = async (
+  m: MachineId,
+  artifact: string,
+  id: string,
+  resolved: boolean,
+  card?: string,
+): Promise<boolean> => {
+  const answer = await runtimeJson<unknown>(
+    m,
+    site('/comments'),
+    jsonInit('PATCH', { artifact, ...(card ? { card } : {}), id, resolved }),
+  );
+  if (!isRecord(answer) || typeof answer.resolved !== 'boolean') throw new Error('bad answer');
+  return answer.resolved;
+};
 
 export const reactSiteComment = async (
   m: MachineId,

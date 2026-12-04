@@ -20,6 +20,7 @@ import {
 } from '@/next/features/shell/tab-tidy';
 import { draftsStore, emptyDraft } from '@/next/stores/drafts';
 import { t } from '@/next/i18n';
+import { METIS_FULL_NAME } from '@/next/ui/metis-mark';
 import { nativeShell, nativeShellNow } from '@/next/lib/native/native';
 import type { ConvId } from '@/next/protocol/v2';
 import { goTo, parseRoute, ROUTE, routePath, useRoute, type TRoute } from '@/next/routes/routes';
@@ -64,7 +65,7 @@ const FIXED: Record<
   [ROUTE.help]: { icon: 'book-open', title: () => t('next.sidebar.help') },
   [ROUTE.learn]: { icon: 'graduation-cap', title: () => t('next.learn.title') },
   [ROUTE.assistant]: { icon: 'mic', title: () => t('next.assistant.title') },
-  [ROUTE.dot]: { icon: 'sparkles', title: () => 'Дот' },
+  [ROUTE.dot]: { icon: 'metis', title: () => METIS_FULL_NAME },
   [ROUTE.chatgpt]: { icon: 'message-square', title: () => t('next.chatgpt.side.title') },
   [ROUTE.settings]: { icon: 'settings', title: () => t('next.shell.settings') },
   [ROUTE.manage]: { icon: 'sliders-horizontal', title: () => t('next.sidebar.manage') },
