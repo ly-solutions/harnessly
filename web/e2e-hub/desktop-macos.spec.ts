@@ -316,18 +316,13 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
     const returnLink = page.getByRole('link', { name: 'Вернуться в Harnessly' });
     await expect(returnLink).toHaveAttribute('href', 'harnessly://return-to-sign-in');
     if (clipboard) {
-      // A headless browser cannot present the OS's confirmation for an external protocol.
-      const address = await returnLink.getAttribute('href');
-      try {
-        execFileSync('/usr/bin/open', ['-a', resolve(app!), address!], { timeout: 3_000 });
-      } catch (error) {
-        console.log(`The browser-return launch could not be observed: ${String(error)}`);
-      }
+      // Exercise the user returning by click. A separate launch would let Launch
+      // Services bring an Agent-started background instance to the foreground.
       const click = process.env.HARNESSLY_TEST_MAC_NATIVE_CLICK;
       if (!click || !desktopPIDFile) throw new Error('The installed journey needs the native click helper');
       const appPid = readFileSync(desktopPIDFile, 'utf8').trim();
       expect(appPid).toMatch(/^\d+$/);
-      console.log(execFileSync(click, [appPid], { encoding: 'utf8', timeout: 10_000 }).trim());
+      execFileSync(click, [appPid], { stdio: 'inherit', timeout: 17_000 });
     }
 
     if (isPerformance) {

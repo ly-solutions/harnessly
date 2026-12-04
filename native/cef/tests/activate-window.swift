@@ -21,10 +21,10 @@ func exposedTitleBar(of pid: Int) -> CGPoint? {
         guard let bounds = row[kCGWindowBounds as String] as? [String: Double],
               let x = bounds["X"], let y = bounds["Y"],
               let width = bounds["Width"], let height = bounds["Height"],
+              row[kCGWindowLayer as String] as? Int == 0,
               (row[kCGWindowAlpha as String] as? Double ?? 1) > 0 else { continue }
         let rect = CGRect(x: x, y: y, width: width, height: height)
         if row[kCGWindowOwnerPID as String] as? Int == pid,
-           row[kCGWindowLayer as String] as? Int == 0,
            rect.width >= 300, rect.height >= 160 {
             for fraction in [CGFloat(0.5), 0.3, 0.7] {
                 let point = CGPoint(x: rect.minX + rect.width * fraction, y: rect.minY + 15)
@@ -53,23 +53,37 @@ guard CommandLine.arguments.count == 2, let pid = Int(CommandLine.arguments[1]),
       application.bundleIdentifier == "ru.harnessly.desktop" else {
     fail("Expected the running signed Harnessly process")
 }
-print("Foreground after the browser-return link: \(foreground())")
+print("Foreground before returning by mouse: \(foreground()); target PID \(pid)")
 guard CGPreflightPostEventAccess() else {
     fail("The runner has no permission to post a native mouse event")
 }
 
 var point = findTitleBar(of: pid, for: 1)
 if point == nil,
-   let browser = NSWorkspace.shared.frontmostApplication,
-   let identifier = browser.bundleIdentifier,
-   ["com.apple.Safari", "com.google.Chrome", "org.chromium.Chromium", "org.mozilla.firefox", "com.microsoft.edgemac"].contains(identifier) {
-    // As when the person moves their browser aside before clicking the picker.
-    print("Moving the system browser aside: \(identifier)")
-    _ = browser.hide()
-    point = findTitleBar(of: pid, for: 4)
+   let covering = NSWorkspace.shared.frontmostApplication,
+   covering.processIdentifier != processIdentifier {
+    let systemBrowser = ["com.apple.Safari", "com.google.Chrome", "org.chromium.Chromium",
+                         "org.mozilla.firefox", "com.microsoft.edgemac"].contains(covering.bundleIdentifier ?? "")
+    let otherInstance = covering.bundleIdentifier == application.bundleIdentifier
+        && covering.bundleURL == application.bundleURL
+    if systemBrowser || otherInstance {
+        // Move only the known browser or another copy of this CI app aside.
+        print("Moving the covering window aside: \(foreground())")
+        _ = covering.hide()
+    }
 }
 
-guard let point else { fail("Harnessly has no exposed title bar to click; foreground: \(foreground())") }
+point = point ?? findTitleBar(of: pid, for: 8)
+guard let point else {
+    let rows = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID)
+        as? [[String: Any]] ?? []
+    for row in rows where row[kCGWindowOwnerPID as String] as? Int == pid {
+        let visible = row[kCGWindowIsOnscreen as String] ?? false
+        let bounds = row[kCGWindowBounds as String] ?? "unknown"
+        print("Target window: visible=\(visible) bounds=\(bounds)")
+    }
+    fail("Harnessly has no exposed title bar to click; foreground: \(foreground())")
+}
 guard let down = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: point, mouseButton: .left),
       let up = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: point, mouseButton: .left) else {
     fail("CoreGraphics could not create the native mouse click")

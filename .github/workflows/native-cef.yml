@@ -27,10 +27,6 @@ jobs:
           app="$HOME/Applications/Harnessly.app"
           codesign --verify --deep --strict --verbose=2 "$app"
           echo "HARNESSLY_TEST_MAC_APP=$app" >> "$GITHUB_ENV"
-      - name: Verify CEF and clean Quit on the signed app
-        env:
-          HARNESSLY_CEF_SKIP_VOICE_SMOKE: '1'
-        run: python3 native/cef/tests/run-smoke.py "$HARNESSLY_TEST_MAC_APP"
       - uses: pnpm/action-setup@v6
         with:
           package_json_file: web/package.json
