@@ -263,6 +263,19 @@ fn entry() -> Result<()> {
             ("--disable-field-trial-config", None),
             ("--disable-sync", None),
         ]);
+    #[cfg(feature = "smoke")]
+    let runtime = if let Ok(path) = std::env::var("HARNESSLY_CEF_TEST_STARTUP_NETLOG") {
+        let runtime = runtime
+            .command_line_arg("--log-net-log", Some(path))
+            .command_line_arg("--net-log-duration", Some("20"));
+        if std::env::var_os("HARNESSLY_CEF_TEST_SYSTEM_DNS").is_some() {
+            runtime.disable_features(["AsyncDns", "DnsOverHttpsUpgrade"])
+        } else {
+            runtime
+        }
+    } else {
+        runtime
+    };
     #[cfg(all(feature = "smoke", target_os = "macos"))]
     let runtime = if let Some(recording) = microphone::fake_recording() {
         // The loopback peers in Apple's CI VM cannot resolve each other's mDNS
