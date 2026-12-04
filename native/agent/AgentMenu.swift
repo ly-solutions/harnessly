@@ -47,6 +47,11 @@ private final class GrantAction {
 final class AgentMenu: NSObject, NSMenuDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let menu = NSMenu()
+    private lazy var notch = AgentNotchBridge(
+        stopComputerUse: { [weak self] in self?.stop() },
+        updateAction: sendUpdateAction
+    )
+    private let sendUpdateAction: (NotchUpdateAction, String) -> Void
     private let auditURL: URL
     private let interruptBrowser: () -> Void
     private var hotKey: EventHotKeyRef?
@@ -59,10 +64,18 @@ final class AgentMenu: NSObject, NSMenuDelegate {
     private let notifications = DesktopNotifications()
     private var knownSpaces = Set<String>()
 
-    init(auditURL: URL, interruptBrowser: @escaping () -> Void) {
+    init(
+        auditURL: URL, interruptBrowser: @escaping () -> Void,
+        sendUpdateAction: @escaping (NotchUpdateAction, String) -> Void
+    ) {
         self.auditURL = auditURL
         self.interruptBrowser = interruptBrowser
+        self.sendUpdateAction = sendUpdateAction
         super.init()
+    }
+
+    static func setDesktopUpdate(_ update: NotchUpdate?) {
+        currentMenu?.notch.setDesktopUpdate(update)
     }
 
     func install() {
@@ -70,6 +83,7 @@ final class AgentMenu: NSObject, NSMenuDelegate {
         menu.delegate = self
         item.menu = menu
         notifications.install()
+        notch.install()
         updateIndicator()
         registerStopKey()
         refresh = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
@@ -195,6 +209,9 @@ final class AgentMenu: NSObject, NSMenuDelegate {
         let shield = menu.addItem(withTitle: "Закрыть экран во время computer use", action: #selector(toggleShield), keyEquivalent: "")
         shield.target = self
         shield.state = ComputerUse.shared.shieldEnabled ? .on : .off
+        let toggle = menu.addItem(withTitle: "Умная чёлка", action: #selector(toggleNotch), keyEquivalent: "")
+        toggle.target = self
+        toggle.state = notch.isEnabled ? .on : .off
         menu.addItem(withTitle: "Открыть журнал", action: #selector(audit), keyEquivalent: "").target = self
     }
 
@@ -230,6 +247,8 @@ final class AgentMenu: NSObject, NSMenuDelegate {
         guard let workspace = item.representedObject as? String else { return }
         notifications.toggle(workspace) { [weak self] in self?.updateIndicator() }
     }
+
+    @objc private func toggleNotch() { notch.toggle() }
 
     @objc private func toggleShield() {
         if ComputerUse.shared.shieldEnabled {

@@ -687,7 +687,13 @@ func New(o Options) (*Hub, error) {
 	}
 	var desktopFeed func(context.Context, string) (hubproto.DeviceChatFeed, error)
 	if h.History != nil {
-		desktopFeed = px.DesktopChatFeed
+		desktopFeed = func(ctx context.Context, owner string) (hubproto.DeviceChatFeed, error) {
+			feed, err := px.DesktopChatFeed(ctx, owner)
+			if err == nil && h.Notices != nil {
+				feed.Inbox = desktopInbox(ctx, h.Notices, owner)
+			}
+			return feed, err
+		}
 	}
 	h.Devices = devices.New(devices.Deps{DB: db, Dialer: h.Dialer, Reg: h.DeviceRegistry, Limiter: o.Limiter,
 		ChatFeed: desktopFeed, SleepMove: px.MoveBeforeSleep,

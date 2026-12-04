@@ -285,6 +285,13 @@ fn parse_add_link(url: &Url) -> Option<Url> {
     crate::hub_url(&value).ok()
 }
 
+#[derive(Debug, PartialEq, Eq)]
+struct GateDraft {
+    id: String,
+    item: u8,
+    option: String,
+}
+
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NotificationTarget {
@@ -295,6 +302,8 @@ pub struct NotificationTarget {
     conversation_id: String,
     #[serde(default)]
     url: String,
+    #[serde(skip)]
+    gate_draft: Option<GateDraft>,
 }
 
 fn parse_notification_link(url: &Url) -> Option<NotificationTarget> {
@@ -305,7 +314,7 @@ fn parse_notification_link(url: &Url) -> Option<NotificationTarget> {
         return None;
     }
     let fields = url.query_pairs().collect::<Vec<_>>();
-    if fields.len() != 3 {
+    if !matches!(fields.len(), 3 | 6) {
         return None;
     }
     let value = |key| {
@@ -327,11 +336,39 @@ fn parse_notification_link(url: &Url) -> Option<NotificationTarget> {
     if !valid_id(machine_id) || !valid_id(conversation_id) {
         return None;
     }
+    let gate_draft = if fields.len() == 6 {
+        let id = value("gateId")?;
+        let item = value("gateItem")?.parse::<u8>().ok()?;
+        let option = value("gateOption")?;
+        let valid_token = |value: &str, max| {
+            !value.is_empty()
+                && value.len() <= max
+                && value.bytes().all(|byte| {
+                    byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b':' | b'.')
+                })
+        };
+        if !(id.starts_with("q:") || id.starts_with("p:"))
+            || id.len() <= 2
+            || !valid_token(id, 256)
+            || item > 3
+            || !valid_token(option, 128)
+        {
+            return None;
+        }
+        Some(GateDraft {
+            id: id.into(),
+            item,
+            option: option.into(),
+        })
+    } else {
+        None
+    };
     Some(NotificationTarget {
         workspace_id,
         machine_id: machine_id.to_owned(),
         conversation_id: conversation_id.to_owned(),
         url: String::new(),
+        gate_draft,
     })
 }
 
@@ -350,6 +387,14 @@ pub fn open_notification(app: &AppHandle, target: NotificationTarget) -> Result<
             "c",
             &format!("agent:{}:{}", target.machine_id, target.conversation_id),
         );
+        if let Some(draft) = &target.gate_draft {
+            let hash = url::form_urlencoded::Serializer::new(String::new())
+                .append_pair("hlGateDraft", &draft.id)
+                .append_pair("hlGateItem", &draft.item.to_string())
+                .append_pair("hlGateOption", &draft.option)
+                .finish();
+            address.set_fragment(Some(&hash));
+        }
     } else if let Ok(url) = address.join(&target.url)
         && crate::is_web_url(&url)
         && url.origin() == address.origin()
@@ -684,6 +729,20 @@ pub fn err(error: impl std::fmt::Display) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn gate_draft_link_is_scoped_to_one_conversation_and_option() {
+        let base = "harnessly://open-workspace?workspaceId=2016a191-f973-472a-bc40-86595c8df27a&machineId=mac&conversationId=tab-a";
+        let parse = |suffix: &str| parse_notification_link(&Url::parse(&format!("{base}{suffix}")).unwrap());
+        assert!(parse("").unwrap().gate_draft.is_none());
+        assert_eq!(
+            parse("&gateId=q%3Acursor&gateItem=1&gateOption=2").unwrap().gate_draft,
+            Some(GateDraft { id: "q:cursor".into(), item: 1, option: "2".into() })
+        );
+        assert!(parse("&gateId=q%3Acursor&gateItem=1").is_none());
+        assert!(parse("&gateId=q%3Acursor&gateItem=5&gateOption=2").is_none());
+        assert!(parse("&gateId=unknown&gateItem=1&gateOption=2").is_none());
+    }
+
     #[test]
     fn deep_link_only_prefills_a_hub() {
         let parsed = |value: &str| parse_add_link(&Url::parse(value).unwrap());

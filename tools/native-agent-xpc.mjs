@@ -29,13 +29,15 @@ for (const [name, definition] of Object.entries(schema.$defs)) {
   } else {
     rust += `#[serde(rename_all = "camelCase", deny_unknown_fields)]\npub struct ${name} {\n`;
     for (const [field, spec] of Object.entries(definition.properties)) {
-      let type = spec.$ref ? binding(spec.$ref) : {
+      const nullableRef = spec.anyOf?.length === 2 && spec.anyOf[1].type === 'null' && spec.anyOf[0].$ref;
+      const ref = spec.$ref ?? nullableRef;
+      let type = ref ? binding(ref) : {
         string: 'String',
         integer: field === 'version' ? 'u32' : 'u64',
         object: 'serde_json::Map<String, serde_json::Value>',
       }[spec.type];
       if (!type) throw new Error(`Unsupported field ${name}.${field}`);
-      if (!definition.required.includes(field)) type = `Option<${type}>`;
+      if (nullableRef || !definition.required.includes(field)) type = `Option<${type}>`;
       rust += `    pub ${snake(field)}: ${type},\n`;
     }
   }

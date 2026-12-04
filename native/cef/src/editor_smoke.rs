@@ -2,6 +2,7 @@ use std::ffi::{CString, c_char, c_void};
 
 use serde_json::json;
 use tauri::{Manager, Webview};
+use tauri_runtime_cef::WebviewCefExt;
 
 use crate::{
     Result,
@@ -79,5 +80,33 @@ pub fn verify(view: &Webview, cdp: &Cdp, selector: &str, label: &str) -> Result<
     })?;
 
     println!("Passed: {label} AppKit Command-V/C/A");
+    eval(cdp, None, &format!("{element}.value = ''"))?;
+    let context_paste = "https://context.example/";
+    clipboard(view, context_paste, true)?;
+    let point = eval(
+        cdp,
+        None,
+        &format!(
+            "(() => {{ const r = {element}.getBoundingClientRect(); return [Math.floor(r.x + 10), Math.floor(r.y + r.height / 2)]; }})()"
+        ),
+    )?;
+    let x = point[0]
+        .as_i64()
+        .ok_or("Missing editor horizontal position")? as i32;
+    let y = point[1]
+        .as_i64()
+        .ok_or("Missing editor vertical position")? as i32;
+    let (sent, received) = std::sync::mpsc::channel();
+    view.with_cef_webview(move |webview| {
+        let _ = sent.send(webview.test_paste_from_context_menu(x, y));
+    })?;
+    if !received.recv_timeout(std::time::Duration::from_secs(8))? {
+        return Err("CEF did not accept the context event".into());
+    }
+    wait(&format!("{label} context-menu Paste"), || {
+        Ok((eval(cdp, None, &value)?.as_str() == Some(context_paste)).then_some(()))
+    })?;
+    println!("Passed: {label} CEF context-menu Paste");
+
     Ok(())
 }

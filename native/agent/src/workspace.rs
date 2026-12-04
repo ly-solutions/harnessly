@@ -38,6 +38,84 @@ struct DesktopChat {
     progress: Option<f64>,
     unread: bool,
     online: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    provider: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    model: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    question_id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    permission_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    result: Option<DesktopResult>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    gate: Option<DesktopGate>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct DesktopGate {
+    id: String,
+    items: Vec<DesktopGateItem>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct DesktopGateItem {
+    text: String,
+    #[serde(default)]
+    multi: bool,
+    options: Vec<DesktopGateOption>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct DesktopGateOption {
+    id: String,
+    label: String,
+    scope: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct DesktopResult {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    answer: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    artifacts: Vec<DesktopArtifact>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct DesktopArtifact {
+    kind: String,
+    title: String,
+    url: Option<String>,
+}
+
+#[derive(Debug, PartialEq, Deserialize)]
+struct DesktopFeed {
+    chats: Vec<DesktopChat>,
+    #[serde(default)]
+    limits: Vec<DesktopLimit>,
+    #[serde(default)]
+    inbox: Vec<DesktopInboxItem>,
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DesktopLimit {
+    machine_id: String,
+    provider: String,
+    model: Option<String>,
+    window: String,
+    used_pct: f64,
+    resets_at: u64,
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+struct DesktopInboxItem {
+    id: String,
+    kind: String,
+    title: String,
+    text: Option<String>,
+    url: Option<String>,
+    at: u64,
 }
 
 #[derive(Default)]
@@ -47,7 +125,7 @@ struct State {
     active: Option<String>,
     paused: bool,
     generations: BTreeMap<String, u64>,
-    chat_feeds: BTreeMap<String, Vec<DesktopChat>>,
+    chat_feeds: BTreeMap<String, DesktopFeed>,
 }
 
 pub struct Registry {
@@ -441,21 +519,28 @@ impl Registry {
     }
 
     fn update_feed(&self, id: &str, feed: Value) {
-        let Ok(mut chats) = serde_json::from_value::<Vec<DesktopChat>>(feed) else {
+        let Ok(mut feed) = serde_json::from_value::<DesktopFeed>(feed) else {
             return;
         };
-        chats.truncate(64);
-        chats.retain(|chat| {
+        feed.chats.truncate(64);
+        feed.limits.truncate(24);
+        feed.inbox.truncate(12);
+        feed.chats.retain(|chat| {
             !chat.conversation_id.is_empty()
                 && chat.conversation_id.len() <= 128
                 && !chat.machine_id.is_empty()
                 && chat.machine_id.len() <= 128
         });
+        for chat in &mut feed.chats {
+            if let Some(result) = &mut chat.result {
+                result.artifacts.truncate(4);
+            }
+        }
         let mut state = self.state.lock().unwrap();
-        if !state.links.contains_key(id) || state.chat_feeds.get(id) == Some(&chats) {
+        if !state.links.contains_key(id) || state.chat_feeds.get(id) == Some(&feed) {
             return;
         }
-        state.chat_feeds.insert(id.into(), chats);
+        state.chat_feeds.insert(id.into(), feed);
         drop(state);
         #[cfg(all(target_os = "macos", not(test)))]
         crate::mac::state_changed();
@@ -466,7 +551,9 @@ impl Registry {
         let spaces: Vec<Value> = state.entries.iter().map(|(id, entry)| json!({
             "id": id, "origin": entry.origin, "grants": entry.grants,
             "name": Url::parse(&entry.origin).ok().and_then(|url| url.host_str().map(str::to_owned)),
-            "chats": state.chat_feeds.get(id).map(Vec::as_slice).unwrap_or_default(),
+            "chats": state.chat_feeds.get(id).map(|feed| feed.chats.as_slice()).unwrap_or_default(),
+            "limits": state.chat_feeds.get(id).map(|feed| feed.limits.as_slice()).unwrap_or_default(),
+            "inbox": state.chat_feeds.get(id).map(|feed| feed.inbox.as_slice()).unwrap_or_default(),
             "feedReady": state.chat_feeds.contains_key(id),
             "paired": entry.device.is_some(),
             "tools": entry.tools_folder.is_some(),
@@ -641,6 +728,34 @@ fn reserve_call(root: &Path, id: &str, call: &ToolCall) -> Result<(), RefusalCod
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU64, Ordering};
+
+    #[test]
+    fn chat_result_and_gate_are_optional_and_round_trip() {
+        let mut payload = json!({
+            "conversationId": "chat",
+            "machineId": "machine",
+            "title": "Сборка",
+            "state": "working",
+            "updatedAt": 3,
+            "unread": false,
+            "online": true
+        });
+        let old_hub: DesktopChat = serde_json::from_value(payload.clone()).unwrap();
+        assert!(old_hub.result.is_none());
+        assert!(old_hub.question_id.is_empty());
+        payload["provider"] = json!("codex");
+        payload["model"] = json!("gpt-6.2-sol");
+        payload["questionId"] = json!("q:fixture");
+        payload["gate"] = json!({"id":"q:fixture", "items":[{"text":"Какой вариант?", "multi":false, "options":[{"id":"0","label":"Первый","scope":null}]}]});
+        payload["result"] = json!({"answer":"Готово", "artifacts":[{"kind":"doc","title":"Отчёт","url":null}]});
+        let chat: DesktopChat = serde_json::from_value(payload.clone()).unwrap();
+        let exported = serde_json::to_value(chat).unwrap();
+        assert_eq!(exported["provider"], payload["provider"]);
+        assert_eq!(exported["model"], payload["model"]);
+        assert_eq!(exported["questionId"], payload["questionId"]);
+        assert_eq!(exported["result"], payload["result"]);
+        assert_eq!(exported["gate"], payload["gate"]);
+    }
 
     #[test]
     fn replay_is_refused_after_reloading_the_journal() {
