@@ -48,3 +48,34 @@ describe('a chat picture the hub refuses', () => {
     expect(uploadFile).not.toHaveBeenCalled();
   });
 });
+
+it('reuses the digest of the original Blob for the hub upload and a retry', async () => {
+  const { hashBlob } = await import('@/next/commands/hash-blob');
+  const { createHash } = await import('node:crypto');
+  const file = new File([new Uint8Array(2 * 1024 * 1024 + 1)], 'large.bin');
+  const sha = createHash('sha256').update(new Uint8Array(file.size)).digest('hex');
+  const wholeRead = vi.spyOn(file, 'arrayBuffer');
+  const slice = vi.spyOn(file, 'slice');
+  keepInHub.mockReset().mockImplementation(async (_machine, body: File, _progress, signal: AbortSignal) => {
+    expect(body).toBe(file);
+    expect(await hashBlob(body, signal)).toBe(sha);
+    return { ok: false, code: UPLOAD_FAILURE.tooLarge };
+  });
+
+  const { result } = renderHook(() => useUploads(machine, 'design:hash-retry', [], true));
+  act(() => result.current.onFiles([file]));
+  await waitFor(() => expect(result.current.attachments[0]?.status).toBe('error'));
+  act(() => result.current.onRetry(result.current.attachments[0].id));
+  await waitFor(() => expect(result.current.attachments[0]?.status).toBe('error'));
+
+  expect(keepInHub).toHaveBeenCalledTimes(2);
+  expect(wholeRead).not.toHaveBeenCalled();
+  expect(slice.mock.calls).toEqual([
+    [0, 1048576],
+    [1048576, 2097152],
+    [2097152, 3145728],
+  ]);
+  const bytesRead = slice.mock.results.reduce((bytes, { value }) => bytes + value.size, 0);
+  expect(bytesRead).toBe(file.size);
+  expect(result.current.uploading).toBe(false);
+});

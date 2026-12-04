@@ -1,7 +1,8 @@
 // The files of a draft: pick, upload ahead of sending (spec §3), show the progress, keep the uploaded ones in the
 // draft. A failed one stays with its reason and a retry until it is removed; nothing uploads for ever (the upload ends
 // on silence).
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo } from 'react';
+import { createKeyedStore, flush, useKey } from '@/next/core/store';
 import {
   newUploadSession,
   UPLOAD_FAILURE,
@@ -32,6 +33,10 @@ interface ILocal {
   error: string | null;
   /** The picked file, kept for a retry. */
   file: File;
+  preview?: string;
+  abort: AbortController;
+  session: IUploadSession;
+  size: number;
   sent: number;
   speed: number;
 }
@@ -71,6 +76,25 @@ const contentsFor = (key: DraftKey): Map<string, string> => {
   contentsOf.set(key, made);
   return made;
 };
+
+// Two visible fields of a draft share the pending rows as well as its uploaded refs.
+const localRows = createKeyedStore<DraftKey, ILocal[]>();
+const NO_ROWS: readonly ILocal[] = [];
+const hashQueues = new Map<DraftKey, Promise<void>>();
+const fittedImages = new WeakMap<File, { limit: number; file: File }>();
+
+function removeLocal(key: DraftKey, id: string): void {
+  const rows = localRows.get(key);
+  const row = rows?.find((r) => r.id === id);
+  if (row && rows) {
+    row.abort.abort();
+    if (row.preview !== undefined) URL.revokeObjectURL(row.preview);
+    const remaining = rows.filter((r) => r.id !== id);
+    if (remaining.length) localRows.set(key, remaining);
+    else localRows.delete(key);
+  }
+  contentsFor(key).delete(id);
+}
 
 /** The contents attached to the draft now: rows uploading and refs still in it. */
 const heldBy = (key: DraftKey): Set<string> => {
@@ -123,34 +147,18 @@ export function useUploads(
   draftFiles: AttachmentRef[],
   toHub = false,
 ): IUploads {
-  const [local, setLocal] = useState<ILocal[]>([]);
-  const controllers = useRef(new Map<string, AbortController>());
-  const sessions = useRef(new Map<string, IUploadSession>());
-  /** The rows this field made: a failed one leaves with the field, and the message may take that file again. */
-  const mine = useRef(new Set<string>());
-  useEffect(() => {
-    const made = mine.current;
-    return () => {
-      const contents = contentsFor(key);
-      for (const id of made) contents.delete(id);
-      made.clear();
-    };
-  }, [key]);
-  const rowSession = useCallback((id: string) => {
-    const have = sessions.current.get(id);
-    if (have) return have;
-    const made = newUploadSession();
-    sessions.current.set(id, made);
-    return made;
-  }, []);
-
-  const fail = useCallback((id: string, error: string) => {
-    controllers.current.delete(id);
-    setLocal((rows) => rows.map((r) => (r.id === id ? { ...r, status: 'error', error } : r)));
-  }, []);
+  const local = useKey(localRows, key) ?? NO_ROWS;
+  const fail = useCallback(
+    (id: string, error: string) => {
+      localRows.patch(key, (rows) =>
+        rows?.map((row) => (row.id === id ? { ...row, status: 'error', error } : row)),
+      );
+    },
+    [key],
+  );
 
   const progressOf = useCallback(
-    (id: string, sent: number, mark: { at: number; sent: number; speed: number }) => {
+    (id: string, sent: number, size: number, mark: { at: number; sent: number; speed: number }) => {
       const now = performance.now();
       if (now - mark.at < SHOW_EVERY_MS) return;
       const instant = ((sent - mark.sent) / (now - mark.at)) * 1000;
@@ -158,13 +166,15 @@ export function useUploads(
       mark.at = now;
       mark.sent = sent;
       mark.speed = Math.max(0, speed);
-      setLocal((rows) => rows.map((r) => (r.id === id ? { ...r, sent, speed: mark.speed } : r)));
+      localRows.patch(key, (rows) =>
+        rows?.map((r) => (r.id === id ? { ...r, sent, size, speed: mark.speed } : r)),
+      );
     },
-    [],
+    [key],
   );
 
   const send = useCallback(
-    (id: string, file: File, abort: AbortController) => {
+    async ({ id, abort, session }: ILocal, file: File) => {
       if (!machine) {
         fail(id, t('next.upload.noMachine'));
         return;
@@ -177,7 +187,6 @@ export function useUploads(
         return;
       }
       const mark = { at: performance.now(), sent: 0, speed: 0 };
-      const session = rowSession(id);
       // a machine that is off gets the file later: it goes into the hub now, and the machine takes it from
       // there when the message reaches it. A chat's file goes the same way whenever there is a hub.
       const central = appConfig().centralUploads;
@@ -185,119 +194,148 @@ export function useUploads(
         central &&
         (connectionStore.get(machine)?.k !== 'live' || (toHub && file.size <= HUB_ATTACH_MAX_BYTES));
       const toMachine = () =>
-        uploadFile(machine, file, (sent) => progressOf(id, sent, mark), abort.signal, session);
+        uploadFile(machine, file, (sent, total) => progressOf(id, sent, total, mark), abort.signal, session);
       // The hub's store can fail on its own (its S3 key revoked): a machine that is on then takes the file
       // itself, as before HRN-1718, instead of the person seeing every picture refused.
-      const road = intoHub
-        ? keepInHub(machine, file, (sent) => progressOf(id, sent, mark), abort.signal).then((kept) =>
-            !kept.ok &&
-            kept.code !== UPLOAD_FAILURE.aborted &&
-            kept.code !== UPLOAD_FAILURE.tooLarge &&
-            connectionStore.get(machine)?.k === 'live'
-              ? toMachine()
-              : kept,
+      const outcome = await (intoHub
+        ? keepInHub(machine, file, (sent, total) => progressOf(id, sent, total, mark), abort.signal).then(
+            (kept) =>
+              !kept.ok &&
+              kept.code !== UPLOAD_FAILURE.aborted &&
+              kept.code !== UPLOAD_FAILURE.tooLarge &&
+              connectionStore.get(machine)?.k === 'live'
+                ? toMachine()
+                : kept,
           )
-        : toMachine();
-      void road.then((outcome) => {
-        controllers.current.delete(id);
-        if (outcome.ok) {
-          setLocal((rows) => rows.filter((r) => r.id !== id));
-          sessions.current.delete(id);
-          const contents = contentsFor(key);
-          const content = contents.get(id);
-          contents.delete(id);
-          mine.current.delete(id);
-          if (content !== undefined) contents.set(outcome.ref.id, content);
-          const have = draftsStore.get(key) ?? { text: '', attachments: [] };
-          setDraft(key, { ...have, attachments: [...have.attachments, outcome.ref] });
-        } else if (outcome.code !== UPLOAD_FAILURE.aborted) {
-          fail(id, failureText(outcome));
-        }
-      });
+        : toMachine());
+      if (abort.signal.aborted) return;
+      if (!outcome.ok) {
+        fail(id, failureText(outcome));
+        return;
+      }
+      const contents = contentsFor(key);
+      const content = contents.get(id);
+      removeLocal(key, id);
+      if (content !== undefined) contents.set(outcome.ref.id, content);
+      const have = draftsStore.get(key) ?? { text: '', attachments: [] };
+      setDraft(key, { ...have, attachments: [...have.attachments, outcome.ref] });
     },
-    [machine, key, toHub, fail, progressOf, rowSession],
+    [machine, key, toHub, fail, progressOf],
   );
 
   const start = useCallback(
-    (id: string, file: File) => {
+    async (row: ILocal) => {
+      const { id, file, abort } = row;
       if (!machine) {
         fail(id, t('next.upload.noMachine'));
         return;
       }
-      const abort = new AbortController();
-      controllers.current.set(id, abort);
-      const heic = isHeic(file);
-      if (!isSqueezable(file)) {
-        send(id, file, abort);
+      const bytes = limitsOf(machine).maxImageBytes;
+      const previous = fittedImages.get(file);
+      const fitted = !isSqueezable(file)
+        ? file
+        : previous?.limit === bytes
+          ? previous.file
+          : await fitPicture(file, bytes);
+      if (abort.signal.aborted) return;
+      if (!fitted) {
+        fail(
+          id,
+          isHeic(file) ? t('next.upload.heic') : t('next.upload.tooLarge', { limit: megabytes(bytes) }),
+        );
         return;
       }
-      // A picture past the limit or 4096 px is squeezed here, the iPhone's HEIC becomes a JPEG: the agents read no HEIC.
-      const bytes = limitsOf(machine).maxImageBytes;
-      void fitPicture(file, bytes).then((fitted) => {
-        if (abort.signal.aborted) return;
-        if (fitted) send(id, fitted, abort);
-        else fail(id, heic ? t('next.upload.heic') : t('next.upload.tooLarge', { limit: megabytes(bytes) }));
-      });
+      if (fitted !== file) {
+        fittedImages.set(file, { limit: bytes, file: fitted });
+        localRows.patch(key, (rows) => rows?.map((r) => (r.id === id ? { ...r, size: fitted.size } : r)));
+      }
+      await send(row, fitted);
     },
-    [machine, send, fail],
+    [machine, key, send, fail],
   );
 
-  // No machine yet (the list still loading): the files are shown with the reason and a retry, never dropped in silence.
-  // A file the message already has (the same bytes) is not attached again: a short notice says so.
-  const onFiles = useCallback(
-    (files: File[]) => {
-      void Promise.all(files.map(contentKey)).then((keys) => {
-        const contents = contentsFor(key);
-        const held = heldBy(key);
-        let twice = false;
-        files.forEach((file, i) => {
-          const content = keys[i];
-          if (held.has(content)) {
-            twice = true;
+  const prepare = useCallback(
+    (row: ILocal) => {
+      // Claim content in selection order, including when two fields share the draft. Uploads run independently.
+      const queued = (hashQueues.get(key) ?? Promise.resolve()).then(async () => {
+        const { id, file, abort } = row;
+        if (abort.signal.aborted) return;
+        try {
+          const content = await contentKey(file, abort.signal);
+          if (abort.signal.aborted) return;
+          const contents = contentsFor(key);
+          if (contents.get(id) !== content && heldBy(key).has(content)) {
+            removeLocal(key, id);
+            toast(t('next.upload.already'));
             return;
           }
-          held.add(content);
-          const id = `${LOCAL_PREFIX}${(seq += 1)}`;
           contents.set(id, content);
-          mine.current.add(id);
-          const row: ILocal = {
-            id,
-            name: file.name,
-            kind: isHeic(file) || file.type.startsWith('image/') ? 'image' : 'file',
-            status: 'uploading',
-            error: null,
-            file,
-            sent: 0,
-            speed: 0,
-          };
-          setLocal((rows) => [...rows, row]);
-          start(id, file);
-        });
-        if (twice) toast(t('next.upload.already'));
+          void start(row).catch(() => {
+            if (!abort.signal.aborted) fail(id, t('next.upload.network'));
+          });
+        } catch {
+          if (!abort.signal.aborted) fail(id, t('next.upload.network'));
+        }
+      });
+      hashQueues.set(key, queued);
+      void queued.finally(() => {
+        if (hashQueues.get(key) === queued) hashQueues.delete(key);
       });
     },
-    [key, start],
+    [key, start, fail],
+  );
+
+  const onFiles = useCallback(
+    (files: File[]) => {
+      const rows = files.map((file): ILocal => {
+        const kind = isHeic(file) || file.type.startsWith('image/') ? 'image' : 'file';
+        return {
+          id: `${LOCAL_PREFIX}${(seq += 1)}`,
+          name: file.name,
+          kind,
+          status: 'uploading',
+          error: null,
+          file,
+          preview:
+            kind === 'image' && typeof URL.createObjectURL === 'function'
+              ? URL.createObjectURL(file)
+              : undefined,
+          abort: new AbortController(),
+          session: newUploadSession(),
+          size: file.size,
+          sent: 0,
+          speed: 0,
+        };
+      });
+      localRows.patch(key, (prev) => [...(prev ?? NO_ROWS), ...rows]);
+      flush();
+      for (const row of rows) prepare(row);
+    },
+    [key, prepare],
   );
 
   const onRetry = useCallback(
     (id: string) => {
-      const row = local.find((r) => r.id === id && r.status === 'error');
+      const row = localRows.get(key)?.find((r) => r.id === id && r.status === 'error');
       if (!row) return;
-      setLocal((rows) =>
-        rows.map((r) => (r.id === id ? { ...r, status: 'uploading', error: null, speed: 0 } : r)),
-      );
-      start(id, row.file);
+      const retry: ILocal = {
+        ...row,
+        status: 'uploading',
+        error: null,
+        sent: 0,
+        speed: 0,
+        abort: new AbortController(),
+      };
+      localRows.patch(key, (rows) => rows?.map((r) => (r.id === id ? retry : r)));
+      flush();
+      prepare(retry);
     },
-    [local, start],
+    [key, prepare],
   );
 
   const onRemove = useCallback(
     (id: string) => {
-      controllers.current.get(id)?.abort();
-      controllers.current.delete(id);
-      setLocal((rows) => rows.filter((r) => r.id !== id));
-      sessions.current.delete(id);
-      contentsFor(key).delete(id);
+      removeLocal(key, id);
       const have = draftsStore.get(key);
       if (have?.attachments.some((a) => a.id === id)) {
         setDraft(key, { ...have, attachments: have.attachments.filter((a) => a.id !== id) });
@@ -307,10 +345,9 @@ export function useUploads(
   );
 
   const reset = useCallback(() => {
-    const contents = contentsFor(key);
-    for (const row of local) contents.delete(row.id);
-    setLocal([]);
-  }, [key, local]);
+    for (const row of localRows.get(key) ?? NO_ROWS) removeLocal(key, row.id);
+  }, [key]);
+
   // A picture marked in the editor (features/image-edit) comes as a file picked with «+»; one marked from an
   // attachment of this field takes its place.
   useTakeMarked(key, {
@@ -334,7 +371,9 @@ export function useUploads(
       kind: r.kind,
       status: r.status,
       error: r.error,
-      progress: r.status === 'uploading' ? { sent: r.sent, size: r.file.size, speed: r.speed } : undefined,
+      size: r.file.size,
+      preview: r.preview,
+      progress: r.status === 'uploading' ? { sent: r.sent, size: r.size, speed: r.speed } : undefined,
     })),
   ];
   return {
