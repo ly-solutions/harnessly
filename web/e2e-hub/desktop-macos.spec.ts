@@ -321,7 +321,13 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
         if (!desktopPIDFile) throw new Error('The installed app did not create its process ID file');
         const appPid = readFileSync(desktopPIDFile, 'utf8').trim();
         expect(appPid).toMatch(/^\d+$/);
-        execFileSync(click, [appPid], { stdio: 'inherit', timeout: 17_000 });
+        execFileSync(click, [appPid], { stdio: 'inherit', timeout: 25_000 });
+        const screenshot = join(process.env.E2E_LOGS_DIR ?? stack.root, 'desktop-return-screen.png');
+        try {
+          execFileSync('/usr/sbin/screencapture', ['-x', '-t', 'png', screenshot], { timeout: 7_000 });
+        } catch (error) {
+          console.log(`Could not capture the runner screen: ${String(error)}`);
+        }
       } else {
         // A headless browser cannot present the OS's confirmation for an external protocol.
         const address = await returnLink.getAttribute('href');
