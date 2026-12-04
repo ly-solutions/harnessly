@@ -610,7 +610,7 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
         "window.__desktopJourneyBrowserDocument === true && document.title === 'Desktop journey site'",
     )?;
     wait("native browser stays visible after reopening the current chat", 15, || {
-        let state = app.state::<DesktopState>();
+        let state = app.state::<crate::desktop::DesktopState>();
         let desktop = state.lock().unwrap();
         let visible = desktop
             .windows
