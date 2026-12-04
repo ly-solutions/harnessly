@@ -15,6 +15,14 @@ const (
 	DeviceInvalidRequest  = "invalid_request"
 )
 
+func SupportsDeviceMCPVersion(version string) bool {
+	switch version {
+	case DeviceMCPVersion, "2025-06-18", "2025-03-26", "2024-11-05":
+		return true
+	}
+	return false
+}
+
 // DeviceMCP is a JSON-RPC message inside a signed device link request or event.
 // The outer request ID belongs to link framing, while the message has its own ID.
 type DeviceMCP struct {
@@ -61,7 +69,8 @@ func DeviceMCPGrant(name string) string {
 		return GrantBrowser
 	case "files_list", "files_read", "files_write":
 		return GrantFiles
-	case "computer_list_apps", "computer_snapshot", "computer_click", "computer_type", "computer_zoom":
+	case "computer_list_apps", "computer_snapshot", "computer_click", "computer_type", "computer_zoom",
+		"computer_acquire", "computer_release", "computer_ground", "computer_batch", "computer_shortcuts":
 		return GrantScreen
 	}
 	return ""

@@ -573,6 +573,7 @@ func build(cfg gate.Config) (*runtimeGate, error) {
 	f.Add(memoryRoutes(d)...)
 	f.Add(routinesRoutes(d)...)
 	f.Add(devicesRoutes(d)...)
+	f.Add(ref.c.desktopModeRoute(d))
 	checker, checkOn := newUpdateChecker(cfg.Standalone())
 	self := newSelfUpdater(cfg.DataDir)
 	f.Add(updateRoutes(d, checker, checkOn, self)...)

@@ -68,3 +68,46 @@ func TestDesktopSSO(t *testing.T) {
 		t.Fatalf("desktop session: %d %s", r.StatusCode, r.Body)
 	}
 }
+
+func TestDesktopSSOAccountsOnOneHub(t *testing.T) {
+	e := newEnv(t)
+	signInDesktop := func(email string) *http.Client {
+		systemBrowser := e.newClient()
+		desktop := e.newClient()
+		e.signInWith(systemBrowser, email)
+		verifier := oauth2.GenerateVerifier()
+		data := desktopRequest{
+			Challenge: oauth2.S256ChallengeFromVerifier(verifier), State: newToken(), Port: "49200",
+		}
+		authorization := e.do(systemBrowser, "POST", DesktopAuthorizePath, data)
+		if authorization.StatusCode != http.StatusOK {
+			t.Fatalf("authorize %s: %d", email, authorization.StatusCode)
+		}
+		var reply struct{ Redirect string }
+		authorization.json(&reply)
+		redirect, err := url.Parse(reply.Redirect)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response := e.do(desktop, "POST", DesktopExchangePath, map[string]string{
+			"code": redirect.Query().Get("code"), "verifier": verifier,
+		})
+		if response.StatusCode != http.StatusNoContent {
+			t.Fatalf("exchange %s: %d", email, response.StatusCode)
+		}
+		return desktop
+	}
+	alice := signInDesktop("alice@example.org")
+	bob := signInDesktop("bob@example.org")
+	for client, email := range map[*http.Client]string{alice: "alice@example.org", bob: "bob@example.org"} {
+		var account struct{ User UserView }
+		response := e.do(client, "GET", "/api/me", nil)
+		if response.StatusCode != http.StatusOK {
+			t.Fatalf("desktop me: %d", response.StatusCode)
+		}
+		response.json(&account)
+		if account.User.Email != email {
+			t.Fatalf("desktop session for %s authenticated a different account", email)
+		}
+	}
+}

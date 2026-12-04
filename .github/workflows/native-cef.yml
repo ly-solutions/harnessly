@@ -84,7 +84,7 @@ jobs:
             --config '{"bundle":{"macOS":{"signingIdentity":"-"}}}' -- --locked
       - name: Verify the signed app and nested CEF code
         run: |
-          app=$(find target/release/bundle/macos -maxdepth 1 -name 'Harnessly*.app' -print)
+          app="target/release/bundle/macos/$(jq -er .productName tauri.conf.json).app"
           test -d "$app"
           echo "CEF_BUNDLE=$PWD/$app" >> "$GITHUB_ENV"
           test -d "$app/Contents/Frameworks/Chromium Embedded Framework.framework"
@@ -140,6 +140,15 @@ jobs:
           scripts/package-macos.sh "$CEF_BUNDLE"
           ditto "$CEF_BUNDLE" "$RUNNER_TEMP/Harnessly.app"
           echo "HARNESSLY_TEST_MAC_APP=$RUNNER_TEMP/Harnessly.app" >> "$GITHUB_ENV"
+      - name: Archive the signed notch preview app
+        if: github.ref == 'refs/heads/ci/hrn-1923'
+        run: ditto -c -k --keepParent "$HARNESSLY_TEST_MAC_APP" "$RUNNER_TEMP/Harnessly-Notch-preview.zip"
+      - uses: actions/upload-artifact@v7
+        if: github.ref == 'refs/heads/ci/hrn-1923'
+        with:
+          name: harnessly-notch-preview-app
+          path: ${{ runner.temp }}/Harnessly-Notch-preview.zip
+          if-no-files-found: error
       - name: Test real hub sign-in, chat, and native pane
         working-directory: web
         env:
@@ -154,20 +163,20 @@ jobs:
             web/e2e-hub-report
             ${{ runner.temp }}/desktop-journey-logs
       - name: Build the release app
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref != 'refs/heads/ci/hrn-1923'
         env:
           TAURI_CEF_HELPER_USE_APP_BINARY: "1"
         run: |
           cargo tauri build --bundles app \
             --config '{"bundle":{"macOS":{"signingIdentity":"-"}}}' -- --locked
       - name: Sign, mount and verify the arm64 disk image
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref != 'refs/heads/ci/hrn-1923'
         env:
           RUSTUP_TOOLCHAIN: "1.96.0"
         run: |
           scripts/package-macos.sh "$CEF_BUNDLE" "$RUNNER_TEMP/Harnessly-macOS-arm64.dmg"
       - uses: actions/upload-artifact@v7
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref != 'refs/heads/ci/hrn-1923'
         with:
           name: harnessly-macos-arm64
           path: ${{ runner.temp }}/Harnessly-macOS-arm64.dmg

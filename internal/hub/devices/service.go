@@ -466,7 +466,8 @@ func (s *Service) agentList(w http.ResponseWriter, r *http.Request) error {
 	for _, d := range ds {
 		g := Effective(d)
 		out.Devices = append(out.Devices, hubproto.DeviceInfo{ID: d.ID, Name: d.Name, OS: d.OS, Arch: d.Arch,
-			Online: s.d.Reg.Get(d.ID) != nil, Grants: g, Tools: effectiveTools(d, g), LastSeen: d.LastSeenAt.Unix()})
+			Online: s.d.Reg.Get(d.ID) != nil, Grants: g, Tools: effectiveTools(d, g),
+			Executor: g.Has(hubproto.GrantFiles) && slices.Contains(advertisedMCPTools(d), hubproto.DeviceExecTransport), LastSeen: d.LastSeenAt.Unix()})
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	httpx.WriteJSON(w, http.StatusOK, out)
@@ -517,6 +518,10 @@ func (s *Service) agentCall(w http.ResponseWriter, r *http.Request) error {
 		return httpx.Invalid("call", "Не вызов инструмента")
 	}
 	grant := hubproto.DeviceTools[in.Tool]
+	executor := in.Tool == hubproto.DeviceExecTransport
+	if executor {
+		grant = hubproto.GrantFiles
+	}
 	mcpGrant := hubproto.DeviceMCPGrant(in.Tool)
 	if mcpGrant != "" {
 		grant = mcpGrant
@@ -524,7 +529,7 @@ func (s *Service) agentCall(w http.ResponseWriter, r *http.Request) error {
 	if grant == "" {
 		return errUnknownTool
 	}
-	if s.d.Limiter != nil {
+	if s.d.Limiter != nil && !executor {
 		if ok, _ := s.d.Limiter.Allow("devices:"+m.ID, callsPerMinute, time.Minute); !ok {
 			return httpx.RateLimited(60)
 		}
@@ -548,10 +553,13 @@ func (s *Service) agentCall(w http.ResponseWriter, r *http.Request) error {
 	defer cancel()
 	l := s.d.Reg.Get(dev.ID)
 	if l == nil {
-		if mcpGrant != "" {
+		if mcpGrant != "" || executor {
 			return httpx.New(http.StatusServiceUnavailable, hubproto.DeviceUIUnavailable, "The device is offline")
 		}
 		return errOffline
+	}
+	if executor {
+		return s.callExecutor(w, r, dev, l, in)
 	}
 	if mcpGrant != "" {
 		return s.callMCP(w, r, dev, l, in, m.ID)

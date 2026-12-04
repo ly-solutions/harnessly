@@ -287,7 +287,7 @@ func (s *Service) clientChatList(ctx context.Context, userID string) ([]ClientCh
 }
 
 // DesktopChatFeed exposes the same admitted chat headers as the client API,
-// without transcripts, filesystem paths or model credentials.
+// with bounded step metadata and without transcripts, filesystem paths or model credentials.
 func (s *Service) DesktopChatFeed(ctx context.Context, userID string) (hubproto.DeviceChatFeed, error) {
 	out := hubproto.DeviceChatFeed{Chats: []hubproto.DesktopChat{}}
 	chats, _, err := s.clientChatList(ctx, userID)
@@ -310,8 +310,13 @@ func (s *Service) DesktopChatFeed(ctx context.Context, userID string) (hubproto.
 				state = "completed"
 			}
 		}
+		steps, err := s.desktopChatSteps(ctx, userID, chat.MachineID, chat.ID)
+		if err != nil {
+			return out, err
+		}
 		out.Chats = append(out.Chats, hubproto.DesktopChat{
 			ConversationID: chat.ID, MachineID: chat.MachineID, Title: clipDesktopTitle(chat.Title), State: state,
+			Provider: clipDesktopTitle(chat.Provider), Model: clipDesktopTitle(chat.Model), Steps: steps,
 			StartedAt: chat.stateSince, UpdatedAt: max(chat.ActivityAt, chat.stateSince, chat.completedAt), CompletedAt: chat.completedAt,
 			Unread: chat.Unread, Online: chat.Online,
 		})

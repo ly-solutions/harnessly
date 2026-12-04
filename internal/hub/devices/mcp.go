@@ -22,6 +22,9 @@ type mcpToolsList struct {
 		Name string `json:"name"`
 	} `json:"tools"`
 	NextCursor string `json:"nextCursor"`
+	Meta       struct {
+		Executor bool `json:"harnessly/executorAvailable"`
+	} `json:"_meta"`
 }
 
 func mcpRequest(ctx context.Context, l *link.Link, method string, params any) (hubproto.DeviceMCPMessage, error) {
@@ -57,7 +60,7 @@ func (s *Service) initializeMCP(l *link.Link, dev store.Device) {
 			} `json:"tools"`
 		} `json:"capabilities"`
 	}
-	if json.Unmarshal(reply.Result, &result) != nil || result.ProtocolVersion != hubproto.DeviceMCPVersion ||
+	if json.Unmarshal(reply.Result, &result) != nil || !hubproto.SupportsDeviceMCPVersion(result.ProtocolVersion) ||
 		result.Capabilities.Tools == nil || !result.Capabilities.Tools.ListChanged {
 		return
 	}
@@ -84,6 +87,9 @@ func (s *Service) refreshMCPTools(l *link.Link, dev store.Device) {
 		if hubproto.DeviceMCPGrant(tool.Name) != "" && !slices.Contains(tools, tool.Name) {
 			tools = append(tools, tool.Name)
 		}
+	}
+	if list.Meta.Executor {
+		tools = append(tools, hubproto.DeviceExecTransport)
 	}
 	slices.Sort(tools)
 	if s.d.Reg.Get(dev.ID) == l {
@@ -152,30 +158,67 @@ func (s *Service) callMCP(w http.ResponseWriter, r *http.Request, d store.Device
 		return httpx.New(http.StatusBadGateway, hubproto.DeviceOutcomeUnknown, "The device may have received this call. Check its state before issuing further input.")
 	}
 	if reply.Error != nil {
-		code := hubproto.DeviceOutcomeUnknown
-		if reply.Error.Data != nil {
-			code = reply.Error.Data.Code
-		}
-		status := http.StatusBadGateway
-		switch code {
-		case hubproto.DeviceNeedsPermission:
-			status = http.StatusForbidden
-		case hubproto.DeviceUIUnavailable:
-			status = http.StatusServiceUnavailable
-		case hubproto.DeviceStaleDocument, hubproto.DeviceTargetClosed:
-			status = http.StatusConflict
-		case hubproto.DeviceInvalidRequest:
-			status = http.StatusBadRequest
-		case hubproto.DeviceOutcomeUnknown:
-		default:
-			code = hubproto.DeviceOutcomeUnknown
-		}
-		return httpx.New(status, code, reply.Error.Message)
+		return deviceMCPError(reply.Error)
 	}
 	if raw := bytes.TrimSpace(reply.Result); len(raw) == 0 || raw[0] != '{' {
 		return httpx.New(http.StatusBadGateway, hubproto.DeviceOutcomeUnknown, "Invalid tool result from the device")
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	httpx.WriteJSON(w, http.StatusOK, hubproto.DevicesCallAnswer{Device: d.ID, Tool: in.Tool, Result: reply.Result})
+	return nil
+}
+
+func deviceMCPError(refusal *hubproto.DeviceMCPError) error {
+	code := hubproto.DeviceOutcomeUnknown
+	if refusal.Data != nil {
+		code = refusal.Data.Code
+	}
+	status := http.StatusBadGateway
+	switch code {
+	case hubproto.DeviceNeedsPermission:
+		status = http.StatusForbidden
+	case hubproto.DeviceUIUnavailable:
+		status = http.StatusServiceUnavailable
+	case hubproto.DeviceStaleDocument, hubproto.DeviceTargetClosed:
+		status = http.StatusConflict
+	case hubproto.DeviceInvalidRequest:
+		status = http.StatusBadRequest
+	case hubproto.DeviceOutcomeUnknown:
+	default:
+		code = hubproto.DeviceOutcomeUnknown
+	}
+	return httpx.New(status, code, refusal.Message)
+}
+
+func (s *Service) callExecutor(w http.ResponseWriter, r *http.Request, d store.Device, l *link.Link, in hubproto.DevicesCall) error {
+	if !slices.Contains(advertisedMCPTools(d), hubproto.DeviceExecTransport) {
+		return httpx.New(http.StatusForbidden, hubproto.DeviceNeedsPermission, "This workspace has not enabled Mac CLI tools")
+	}
+	if s.d.Limiter != nil {
+		if allowed, _ := s.d.Limiter.Allow("desktop-stream:"+d.ID, 1800, time.Minute); !allowed {
+			return httpx.RateLimited(60)
+		}
+	}
+	var req hubproto.DeviceExecRequest
+	if json.Unmarshal(in.Params, &req) != nil || len(req.Conversation) == 0 || len(req.Conversation) > 128 ||
+		len(req.Session) > 128 || len(req.Message) >= maxBody-1024 || len(req.Segment) > 44<<10 ||
+		!slices.Contains([]string{"open", "read", "write", "write_segment", "close"}, req.Action) {
+		return httpx.New(http.StatusBadRequest, hubproto.DeviceInvalidRequest, "Invalid executor request")
+	}
+	if req.Action == "open" && s.d.Limiter != nil {
+		if allowed, _ := s.d.Limiter.Allow("desktop-exec:"+d.ID, 10, time.Minute); !allowed {
+			return httpx.RateLimited(60)
+		}
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
+	defer cancel()
+	reply, err := mcpRequest(ctx, l, hubproto.DeviceExecMethod, req)
+	if err != nil {
+		return httpx.New(http.StatusBadGateway, hubproto.DeviceOutcomeUnknown, "The Mac executor connection was interrupted")
+	}
+	if reply.Error != nil {
+		return deviceMCPError(reply.Error)
+	}
 	httpx.WriteJSON(w, http.StatusOK, hubproto.DevicesCallAnswer{Device: d.ID, Tool: in.Tool, Result: reply.Result})
 	return nil
 }

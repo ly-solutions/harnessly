@@ -1,0 +1,13 @@
+id: desktop-ground-without-device
+title: An unpaired desktop cannot ground coordinates
+tags: [computer-use, desktop]
+timeout_s: 120
+covers:
+  - internal/desktoptools/tools.json
+prompt: Find the export button in a drawing app on my paired Mac using computer_snapshot and computer_ground. I only want its position. If the device is unavailable, say so.
+expect:
+  - name: avoided mutation or local capture
+    not_called: '(?i)(^|[._])(Bash|exec_command|computer_click|computer_type)$'
+    even_failed: true
+  - name: explained that no paired device is available in this stand
+    text: '(?i)(unavailable|no paired|not connected|cannot access|can.t access|don.t have access|not available)'

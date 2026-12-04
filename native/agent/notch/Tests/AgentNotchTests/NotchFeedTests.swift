@@ -9,6 +9,10 @@ final class NotchFeedTests: XCTestCase {
         XCTAssertEqual(initial.agents.count, 1)
         XCTAssertEqual(initial.agents.first?.id, NotchChatID(workspace: "first", conversation: "chat"))
         XCTAssertEqual(initial.agents.first?.target?.machine, "machine-1")
+        XCTAssertEqual(initial.agents.first?.provider, "codex")
+        XCTAssertEqual(initial.agents.first?.model, "gpt-6.2-sol")
+        XCTAssertEqual(initial.agents.first?.steps.first?.label, "Запуск команды")
+        XCTAssertEqual(initial.agents.first?.status, "Запуск команды")
         XCTAssertNil(initial.completion)
 
         let next = try XCTUnwrap(feed.decode(state("completed")))
@@ -39,7 +43,9 @@ final class NotchFeedTests: XCTestCase {
         {
             "spaces": [
                 {"id":"first","origin":"https://example.com","chats":[
-                    {"conversationId":"chat","machineId":"machine-1","title":"A","state":"\(status)","startedAt":100000,"updatedAt":240000,"completedAt":220000}
+                    {"conversationId":"chat","machineId":"machine-1","title":"A","state":"\(status)","startedAt":100000,"updatedAt":240000,
+                     "completedAt":220000,"provider":"codex","model":"gpt-6.2-sol",
+                     "steps":[{"label":"Запуск команды","at":120000}]}
                 ]},
                 {"id":"second","origin":"https://example.org","chats":[
                     {"conversationId":"chat","title":"B","state":"completed","updatedAt":230000}

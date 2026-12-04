@@ -6,9 +6,9 @@ enum NotchStyle {
     static let lime = Color(red: 212 / 255, green: 1, blue: 58 / 255)
     static let green = Color(red: 48 / 255, green: 209 / 255, blue: 88 / 255)
     static let orange = Color(red: 1, green: 159 / 255, blue: 10 / 255)
-    static let secondary = Color.white.opacity(0.64)
-    static let tertiary = Color.white.opacity(0.44)
-    static let fill = Color.white.opacity(0.08)
+    static let secondary = Color.white.opacity(0.62)
+    static let tertiary = Color.white.opacity(0.40)
+    static let fill = Color.white.opacity(0.07)
     static let activeFill = Color.white.opacity(0.12)
     static let open = Animation.interpolatingSpring(stiffness: 250, damping: 21)
     static let fold = Animation.interpolatingSpring(stiffness: 250, damping: 25)
@@ -25,7 +25,9 @@ enum NotchStyle {
         #if SWIFT_PACKAGE
         let resources = Bundle.module.resourceURL
         #else
-        let resources = Bundle.main.resourceURL?.appendingPathComponent("AgentNotch")
+        let executable = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
+        let resources: URL? = executable.deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Resources/AgentNotch", isDirectory: true)
         #endif
         guard let url = resources?.appendingPathComponent("Inter.ttf") else { return false }
         let registered = CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
@@ -39,20 +41,23 @@ struct NotchMetrics: Equatable {
     var availableWidth: CGFloat = 600
 
     var floating: Bool { notchWidth == nil }
-    var cardWidth: CGFloat { min(400, availableWidth - 24) }
-    var peekWidth: CGFloat { min(340, availableWidth - 24) }
-    var peekHeight: CGFloat { topHeight + 46 }
-    var cardHeight: CGFloat { topHeight + 250 }
+    var centerWidth: CGFloat { notchWidth ?? 38 }
     var canvas: CGSize {
-        CGSize(width: min(availableWidth, max(460, (notchWidth ?? 0) + 108)), height: max(400, cardHeight + 24))
+        CGSize(width: min(availableWidth, max(560, centerWidth + 280)), height: 460)
+    }
+    var peekWidth: CGFloat { min(340, availableWidth - 24) }
+    var peekHeight: CGFloat { topHeight + 44 }
+
+    func wingWidth(left: NotchWidget?, right: NotchWidget?) -> CGFloat {
+        min(max(0, (availableWidth - centerWidth - 14) / 2), max(left?.wingWidth ?? 0, right?.wingWidth ?? 0))
     }
 
-    func compactWidth(for scene: NotchScene) -> CGFloat {
-        if let notchWidth {
-            return min(availableWidth - 20, notchWidth + scene.wingWidth * 2)
-        }
-        return scene == .idle ? 72 : max(76, scene.wingWidth * 2)
+    func compactWidth(left: NotchWidget?, right: NotchWidget?) -> CGFloat {
+        max(floating ? 72 : 0, centerWidth + 2 * wingWidth(left: left, right: right))
     }
+
+    func width(for surface: NotchSurface) -> CGFloat { min(surface.width, availableWidth - 24) }
+    func height(for surface: NotchSurface) -> CGFloat { topHeight + surface.height }
 }
 
 // One shape inside a fixed canvas. Width, height and both corner radii animate together.

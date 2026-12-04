@@ -100,7 +100,7 @@ func TestClientAPIReadsChatsAndSendsPrompts(t *testing.T) {
 			`"state":{"k":"ready","since":3},"seenAt":1,"lastTurn":{"id":"c:t1#0","status":"done","startedAt":1,"endedAt":2,"toolCount":0,"snippet":"готово"},` +
 			`"queue":{"count":0,"paused":null},"gate":null,"recap":{"text":"Собрал отчёт","at":2}}`,
 		`{"id":"tab-b","rev":1,"title":"Сборка","cwd":"/work/shop","provider":"codex","lastPromptAt":4,"createdAt":1,"machineId":"local",` +
-			`"state":{"k":"working","since":3,"turnId":null,"compacting":false},"seenAt":9,"lastTurn":null,"queue":{"count":0,"paused":null},"gate":null}`,
+			` "model":{"id":"gpt-6.2-sol"},"state":{"k":"working","since":3,"turnId":null,"compacting":false},"seenAt":9,"lastTurn":null,"queue":{"count":0,"paused":null},"gate":null}`,
 		`{"id":"tab-t","rev":1,"title":"Тест","cwd":"/work/shop","provider":"claude","lastPromptAt":3,"machineId":"local","test":true,` +
 			`"state":{"k":"idle","since":1},"seenAt":0,"lastTurn":null,"queue":{"count":0,"paused":null},"gate":null}`,
 	}
@@ -114,13 +114,23 @@ func TestClientAPIReadsChatsAndSendsPrompts(t *testing.T) {
 			`"entries":[{"id":"c:t1#0","turnId":"c:t1#0","at":1,"t":"user","text":"собери отчёт"},` +
 			`{"id":"c:t1#1","turnId":"c:t1#0","at":2,"t":"say","md":"Отчёт готов"}],"beforeTurnId":null,"history":{"from":""}}`)}})
 
+	a.Emit(map[string]any{"event": hubproto.EventHistoryBackfill, "ch": "conv:tab-b", "events": []json.RawMessage{json.RawMessage(
+		`{"type":"feed_reset","turns":[{"id":"c:t2#0","startedAt":3,"status":"working"}],` +
+			`"entries":[{"id":"c:t2#0","turnId":"c:t2#0","at":3,"t":"user","text":"собери приложение"},` +
+			`{"id":"c:t2#1","turnId":"c:t2#0","at":4,"t":"tool","tool":"Bash","summary":"raw command details","call":{"command":"omitted"}},` +
+			`{"id":"c:t2#2","turnId":"c:t2#0","at":5,"t":"tool","tool":"Read","summary":"raw path details"}],"beforeTurnId":null,"history":{"from":""}}`)}})
+
 	waitFor(t, func() bool {
 		feed, err := s.Hub.Proxy.DesktopChatFeed(context.Background(), owner.ID)
 		if err != nil || len(feed.Chats) != 2 {
 			return false
 		}
 		return feed.Chats[0].State == "completed" && feed.Chats[0].CompletedAt == 2 &&
-			feed.Chats[1].State == "working" && feed.Chats[1].StartedAt == 3
+			feed.Chats[1].State == "working" && feed.Chats[1].StartedAt == 3 &&
+			feed.Chats[1].Provider == "codex" && feed.Chats[1].Model == "gpt-6.2-sol" &&
+			slices.Equal(feed.Chats[1].Steps, []hubproto.DesktopChatStep{
+				{At: 4, Label: "Запуск команды"}, {At: 5, Label: "Чтение файла"},
+			})
 	})
 	other := s.SignIn("other@example.com")
 	feed, err := s.Hub.Proxy.DesktopChatFeed(context.Background(), other.ID)

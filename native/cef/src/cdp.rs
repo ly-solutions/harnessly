@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     sync::{
         Arc, Mutex,
         atomic::{AtomicU64, Ordering},
@@ -49,16 +49,91 @@ struct Pending {
     tx: Sender<Value>,
 }
 
+#[derive(Default)]
+struct Observations {
+    console: VecDeque<Value>,
+    network: VecDeque<Value>,
+}
+
+impl Observations {
+    fn record(&mut self, method: &str, params: &Value) {
+        let (channel, item) = match method {
+            "Runtime.consoleAPICalled" => {
+                let args: Vec<String> = params["args"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .take(6)
+                    .map(|arg| {
+                        arg["value"]
+                            .as_str()
+                            .or_else(|| arg["description"].as_str())
+                            .unwrap_or("")
+                            .chars()
+                            .take(300)
+                            .collect()
+                    })
+                    .collect();
+                (
+                    &mut self.console,
+                    json!({"level": params["type"], "text": args.join(" ")}),
+                )
+            }
+            "Log.entryAdded" => {
+                let entry = &params["entry"];
+                let text: String = entry["text"]
+                    .as_str()
+                    .unwrap_or("")
+                    .chars()
+                    .take(600)
+                    .collect();
+                (
+                    &mut self.console,
+                    json!({"level": entry["level"], "text": text}),
+                )
+            }
+            "Network.responseReceived" => {
+                let response = &params["response"];
+                let mut url = response["url"]
+                    .as_str()
+                    .and_then(|value| Url::parse(value).ok());
+                if let Some(url) = url.as_mut() {
+                    if !crate::is_web_url(url) {
+                        return;
+                    }
+                    url.set_query(None);
+                    url.set_fragment(None);
+                }
+                (
+                    &mut self.network,
+                    json!({
+                        "request_id": params["requestId"], "url": url,
+                        "status": response["status"], "mime_type": response["mimeType"]
+                    }),
+                )
+            }
+            _ => return,
+        };
+        if channel.len() == 100 {
+            channel.pop_front();
+        }
+        channel.push_back(item);
+    }
+}
+
 pub struct Cdp {
     view: Webview,
     pending: Arc<Mutex<HashMap<i32, Pending>>>,
+    observations: Arc<Mutex<Observations>>,
 }
 
 impl Cdp {
     pub fn new(view: Webview) -> Result<Self> {
         let pending = Arc::new(Mutex::new(HashMap::<i32, Pending>::new()));
+        let observations = Arc::new(Mutex::new(Observations::default()));
         view.on_dev_tools_protocol({
             let pending = Arc::clone(&pending);
+            let observations = Arc::clone(&observations);
             move |message| {
                 let DevToolsProtocol::Message(bytes) = message else {
                     return;
@@ -67,6 +142,12 @@ impl Cdp {
                     return;
                 };
                 let Some(id) = message["id"].as_i64().and_then(|id| i32::try_from(id).ok()) else {
+                    if let Some(method) = message["method"].as_str() {
+                        observations
+                            .lock()
+                            .unwrap()
+                            .record(method, &message["params"]);
+                    }
                     return;
                 };
                 let mut pending = pending.lock().unwrap();
@@ -80,7 +161,63 @@ impl Cdp {
                 }
             }
         })?;
-        Ok(Self { view, pending })
+        Ok(Self {
+            view,
+            pending,
+            observations,
+        })
+    }
+
+    pub fn start_observing(&self, deadline: Instant) {
+        let deadline = deadline.min(Instant::now() + Duration::from_secs(2));
+        for method in ["Runtime.enable", "Log.enable", "Network.enable"] {
+            if let Err(error) = self.command_until(method, json!({}), deadline) {
+                eprintln!("Could not enable browser observations ({method}): {error}");
+            }
+        }
+        self.clear_observations();
+    }
+
+    pub fn clear_observations(&self) {
+        *self.observations.lock().unwrap() = Observations::default();
+    }
+
+    pub fn observation_text(&self, network: bool, clear: bool) -> Result<String> {
+        let mut state = self.observations.lock().unwrap();
+        let data = if network {
+            &mut state.network
+        } else {
+            &mut state.console
+        };
+        let report = serde_json::to_string(data)?;
+        if clear {
+            data.clear();
+        }
+        Ok(report)
+    }
+
+    pub fn response_body(&self, id: &str, deadline: Instant) -> Result<String> {
+        let recorded = self
+            .observations
+            .lock()
+            .unwrap()
+            .network
+            .iter()
+            .any(|entry| entry["request_id"].as_str() == Some(id));
+        if !recorded {
+            return Err("The request is no longer recorded in this tab".into());
+        }
+        let response =
+            self.command_until("Network.getResponseBody", json!({"requestId":id}), deadline)?;
+        if response["base64Encoded"] == true {
+            return Err("Binary response bodies are unavailable".into());
+        }
+        Ok(response["body"]
+            .as_str()
+            .unwrap_or_default()
+            .chars()
+            .take(8192)
+            .collect())
     }
 
     fn request(
@@ -228,5 +365,36 @@ impl Cdp {
             deadline,
         )?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn network_list_keeps_requests_apart_without_query_strings_or_headers() {
+        let mut observations = Observations::default();
+        observations.record(
+            "Network.responseReceived",
+            &json!({
+                "requestId": "request-1",
+                "response": {
+                    "url": "https://example.com/account?session=ignored#profile",
+                    "status": 200,
+                    "mimeType": "text/html",
+                    "headers": {"Set-Cookie": "ignored"}
+                }
+            }),
+        );
+        assert_eq!(
+            observations.network.pop_front(),
+            Some(json!({
+                "request_id": "request-1",
+                "url": "https://example.com/account",
+                "status": 200,
+                "mime_type": "text/html",
+            }))
+        );
     }
 }

@@ -4,6 +4,7 @@ import SwiftUI
 @MainActor
 final class AgentNotch {
     private let defaults: UserDefaults
+    private let stopComputerUse: () -> Void
     private let enabledKey = "AgentNotchEnabled"
     private var panels: [CGDirectDisplayID: NotchDisplay] = [:]
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
@@ -17,8 +18,9 @@ final class AgentNotch {
 
     var isEnabled: Bool { defaults.object(forKey: enabledKey) as? Bool ?? true }
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, stopComputerUse: @escaping () -> Void) {
         self.defaults = defaults
+        self.stopComputerUse = stopComputerUse
         observe(.default, NSApplication.didChangeScreenParametersNotification)
         let workspace = NSWorkspace.shared.notificationCenter
         observe(workspace, NSWorkspace.activeSpaceDidChangeNotification)
@@ -134,7 +136,7 @@ final class AgentNotch {
             presented.insert(id)
             if let panel = panels[id], panel.geometry == geometry { continue }
             panels[id]?.hide()
-            panels[id] = NotchDisplay(geometry: geometry, snapshot: snapshot, peek: peek)
+            panels[id] = NotchDisplay(geometry: geometry, snapshot: snapshot, peek: peek, stopComputerUse: stopComputerUse)
             panels[id]?.show()
         }
 
@@ -151,20 +153,31 @@ private final class NotchDisplay: ObservableObject {
 
     @Published private(set) var snapshot: NotchSnapshot
     @Published private(set) var peek: NotchPeek?
-    @Published private(set) var expanded = false
+    @Published private(set) var surface: NotchSurface?
+    @Published private(set) var leftIndex = 0
+    @Published private(set) var rightIndex = 0
     @Published private(set) var visible = false
 
     private let panel = NotchPanel()
+    private let stopComputer: () -> Void
+    private var pinned = false
+    private var hoverTask: Task<Void, Never>?
+    private var closeTask: Task<Void, Never>?
     private var localMonitor: Any?
     private var globalMonitor: Any?
+    private var lastSwipe = Date.distantPast
+    private var scroll = CGPoint.zero
 
-    init(geometry: NotchScreen, snapshot: NotchSnapshot, peek: NotchPeek?) {
+    var left: NotchWidget? { widget(snapshot.leftWidgets, at: leftIndex) }
+    var right: NotchWidget? { widget(snapshot.rightWidgets, at: rightIndex) }
+
+    init(geometry: NotchScreen, snapshot: NotchSnapshot, peek: NotchPeek?, stopComputerUse: @escaping () -> Void) {
         self.geometry = geometry
         self.snapshot = snapshot
         self.peek = peek
+        self.stopComputer = stopComputerUse
         metrics = NotchMetrics(
-            notchWidth: geometry.notch?.width,
-            topHeight: geometry.notch?.height ?? 32,
+            notchWidth: geometry.notch?.width, topHeight: geometry.notch?.height ?? 32,
             availableWidth: geometry.frame.width
         )
         panel.host(NotchDisplayView(display: self))
@@ -175,9 +188,19 @@ private final class NotchDisplay: ObservableObject {
         panel.contentView?.layoutSubtreeIfNeeded()
         withAnimation(animation(NotchStyle.open)) { visible = true }
         panel.orderFrontRegardless()
+        let mask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel, .keyDown]
+        localMonitor = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
+            MainActor.assumeIsolated {
+                guard let self else { return event }
+                return self.handle(event)
+            }
+        }
     }
 
     func hide() {
+        hoverTask?.cancel()
+        closeTask?.cancel()
+        if let localMonitor { NSEvent.removeMonitor(localMonitor) }
         stopMonitoringOutsideClicks()
         panel.orderOut(nil)
         panel.contentView = nil
@@ -190,42 +213,154 @@ private final class NotchDisplay: ObservableObject {
             snapshot = next
             self.peek = peek
         }
+        if case .chat(let id) = surface, !next.agents.contains(where: { $0.id == id }) {
+            open(.widget(.agents), pin: pinned)
+        }
     }
 
-    func toggle() {
-        setExpanded(!expanded)
+    func hoverZone(_ zone: NotchZone) {
+        closeTask?.cancel()
+        hoverTask?.cancel()
+        guard visible, !pinned, let widget = widget(for: zone) else { return }
+        let delay = surface == nil ? 180 : 60
+        hoverTask = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(delay)) } catch { return }
+            self?.open(.widget(widget), pin: false)
+        }
+    }
+
+    func hoverIsland(_ inside: Bool) {
+        closeTask?.cancel()
+        guard !inside else { return }
+        hoverTask?.cancel()
+        guard !pinned else { return }
+        closeTask = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+            self?.close()
+        }
+    }
+
+    func pin(_ zone: NotchZone) {
+        if let widget = widget(for: zone) {
+            open(.widget(widget), pin: true)
+        }
+    }
+
+    func select(_ agent: NotchAgent) {
+        if NSEvent.modifierFlags.contains(.command), let target = agent.target {
+            openChat(target)
+        } else {
+            open(.chat(agent.id), pin: true)
+        }
     }
 
     func openChat(_ target: DesktopChatTarget) {
         guard let url = target.url else { return }
-        setExpanded(false)
+        close()
         NSWorkspace.shared.open(url)
     }
 
-    private func setExpanded(_ next: Bool) {
-        guard expanded != next else { return }
-        withAnimation(animation(next ? NotchStyle.open : NotchStyle.fold)) { expanded = next }
+    func openMeeting(_ url: URL) {
+        guard url.scheme == "https", url.host != nil, url.user == nil, url.password == nil else { return }
+        close()
+        NSWorkspace.shared.open(url)
+    }
 
-        if next {
-            let mouse: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
-            globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: mouse) { [weak self] _ in
-                MainActor.assumeIsolated { self?.setExpanded(false) }
-            }
-            localMonitor = NSEvent.addLocalMonitorForEvents(matching: mouse) { [weak self] event in
-                MainActor.assumeIsolated {
-                    if let self, event.window !== self.panel { self.setExpanded(false) }
-                }
-                return event
-            }
-        } else {
-            stopMonitoringOutsideClicks()
+    func stopComputerUse() {
+        close()
+        stopComputer()
+    }
+
+    func back() { open(.widget(.agents), pin: true) }
+
+    private func open(_ next: NotchSurface, pin: Bool) {
+        closeTask?.cancel()
+        hoverTask?.cancel()
+        pinned = pinned || pin
+        if pinned, !panel.wantsKeyboard {
+            panel.wantsKeyboard = true
+            panel.makeKey()
+        }
+        withAnimation(animation(NotchStyle.open)) { surface = next }
+        guard globalMonitor == nil else { return }
+        let mouse: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: mouse) { [weak self] _ in
+            MainActor.assumeIsolated { self?.close() }
         }
     }
 
+    private func close() {
+        closeTask?.cancel()
+        hoverTask?.cancel()
+        pinned = false
+        if panel.isKeyWindow { panel.resignKey() }
+        panel.wantsKeyboard = false
+        guard surface != nil else { return }
+        withAnimation(animation(NotchStyle.fold)) { surface = nil }
+        stopMonitoringOutsideClicks()
+    }
+
+    private func handle(_ event: NSEvent) -> NSEvent? {
+        guard event.window === panel else {
+            if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type) { close() }
+            return event
+        }
+        if event.type == .keyDown, event.keyCode == 53 {
+            close()
+            return nil
+        }
+        guard event.type == .scrollWheel, event.hasPreciseScrollingDeltas, event.momentumPhase.isEmpty else { return event }
+        if event.phase == .began { scroll = .zero }
+        scroll.x += event.scrollingDeltaX
+        scroll.y += event.scrollingDeltaY
+        guard Date().timeIntervalSince(lastSwipe) > 0.4 else { return event }
+        let point = event.locationInWindow
+        let inHeader = point.y >= metrics.canvas.height - metrics.topHeight - 2
+        let offset = point.x - metrics.canvas.width / 2
+        if abs(scroll.x) >= 15, abs(scroll.x) > abs(scroll.y) {
+            if case .chat = surface, scroll.x > 0 {
+                back()
+            } else if inHeader, abs(offset) > metrics.centerWidth / 2 {
+                cycle(left: offset < 0, forward: scroll.x > 0)
+            } else {
+                return event
+            }
+        } else if inHeader, abs(scroll.y) >= 15, abs(scroll.y) >= abs(scroll.x) {
+            if scroll.y > 0 { open(.widget(.agents), pin: true) }
+            else { close() }
+        } else {
+            return event
+        }
+        lastSwipe = .now
+        scroll = .zero
+        return nil
+    }
+
+    private func cycle(left isLeft: Bool, forward: Bool) {
+        let options = isLeft ? snapshot.leftWidgets : snapshot.rightWidgets
+        guard options.count > 1 else { return }
+        let index = isLeft ? leftIndex : rightIndex
+        let next = (index + (forward ? 1 : options.count - 1)) % options.count
+        withAnimation(animation(NotchStyle.width)) {
+            if isLeft { leftIndex = next } else { rightIndex = next }
+        }
+        if surface != nil { open(.widget(options[next]), pin: pinned) }
+    }
+
+    private func widget(for zone: NotchZone) -> NotchWidget? {
+        switch zone {
+        case .left: left
+        case .center: .agents
+        case .right: right
+        }
+    }
+
+    private func widget(_ options: [NotchWidget], at index: Int) -> NotchWidget? {
+        options.isEmpty ? nil : options[index % options.count]
+    }
+
     private func stopMonitoringOutsideClicks() {
-        if let localMonitor { NSEvent.removeMonitor(localMonitor) }
         if let globalMonitor { NSEvent.removeMonitor(globalMonitor) }
-        localMonitor = nil
         globalMonitor = nil
     }
 
@@ -239,13 +374,11 @@ private struct NotchDisplayView: View {
 
     var body: some View {
         NotchView(
-            snapshot: display.snapshot,
-            metrics: display.metrics,
-            expanded: display.expanded,
-            peek: display.peek,
-            visible: display.visible,
-            toggle: display.toggle,
-            openChat: display.openChat
+            snapshot: display.snapshot, metrics: display.metrics, surface: display.surface,
+            left: display.left, right: display.right, peek: display.peek, visible: display.visible,
+            hoverZone: display.hoverZone, hoverIsland: display.hoverIsland, pin: display.pin,
+            select: display.select, back: display.back, openChat: display.openChat,
+            stopComputerUse: display.stopComputerUse, openMeeting: display.openMeeting
         )
     }
 }

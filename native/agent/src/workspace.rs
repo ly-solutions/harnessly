@@ -18,6 +18,8 @@ struct Workspace {
     device: Option<String>,
     #[serde(default)]
     grants: Grants,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tools_folder: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -36,6 +38,32 @@ struct DesktopChat {
     progress: Option<f64>,
     unread: bool,
     online: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    provider: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    model: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    steps: Vec<DesktopChatStep>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct DesktopChatStep {
+    label: String,
+    at: u64,
+}
+
+#[derive(Debug, PartialEq, Deserialize)]
+struct DesktopFeed {
+    chats: Vec<DesktopChat>,
+    meeting: Option<DesktopMeeting>,
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+struct DesktopMeeting {
+    title: String,
+    start: u64,
+    end: u64,
+    url: Option<String>,
 }
 
 #[derive(Default)]
@@ -45,7 +73,7 @@ struct State {
     active: Option<String>,
     paused: bool,
     generations: BTreeMap<String, u64>,
-    chat_feeds: BTreeMap<String, Vec<DesktopChat>>,
+    chat_feeds: BTreeMap<String, DesktopFeed>,
 }
 
 pub struct Registry {
@@ -54,6 +82,8 @@ pub struct Registry {
     state: Mutex<State>,
     #[cfg(any(target_os = "macos", test))]
     local_updates: tokio::sync::watch::Sender<()>,
+    #[cfg(all(target_os = "macos", not(test)))]
+    executors: crate::remote::Executors,
 }
 
 impl Registry {
@@ -66,6 +96,8 @@ impl Registry {
         };
         let registry = Arc::new(Self {
             root,
+            #[cfg(all(target_os = "macos", not(test)))]
+            executors: Default::default(),
             runtime,
             #[cfg(any(target_os = "macos", test))]
             local_updates: tokio::sync::watch::channel(()).0,
@@ -155,6 +187,8 @@ impl Registry {
             }
             WorkspaceAction::Remove if update.origin.is_none() && update.device_id.is_none() => {
                 state.chat_feeds.remove(&id);
+                #[cfg(all(target_os = "macos", not(test)))]
+                self.executors.stop(Some(&id));
                 if let Some((link, _)) = state.links.remove(&id) {
                     link.stop();
                 }
@@ -273,6 +307,7 @@ impl Registry {
         if let Some(entry) = entries.get_mut(id) {
             #[cfg(all(target_os = "macos", not(test)))]
             if entry.grants.files != grants.files {
+                self.executors.stop(Some(id));
                 let id = id.to_owned();
                 std::thread::spawn(move || crate::mac::stop_runtime(&id));
             }
@@ -296,9 +331,12 @@ impl Registry {
         }
         state.links.remove(id);
         state.chat_feeds.remove(id);
+        #[cfg(all(target_os = "macos", not(test)))]
+        self.executors.stop(Some(id));
         let _ = KeyStore::new(self.root.clone()).erase(id);
         entry.grants = Grants::default();
         entry.device = None;
+        entry.tools_folder = None;
         let _ = self.persist(&mut state, entries);
     }
 
@@ -335,6 +373,87 @@ impl Registry {
             && permit(&state, id, group).is_ok()
     }
 
+    #[cfg(all(target_os = "macos", not(test)))]
+    pub fn configure_tools(&self, id: &str, folder: Option<&Path>) -> io::Result<()> {
+        let mut state = self.state.lock().unwrap();
+        let mut entries = state.entries.clone();
+        let entry = entries
+            .get_mut(id)
+            .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+        let root = folder.map(Path::canonicalize).transpose()?;
+        if root.as_ref().is_some_and(|root| {
+            !root.is_dir()
+                || !entry
+                    .grants
+                    .files
+                    .iter()
+                    .any(|allowed| root.starts_with(allowed))
+        }) {
+            return Err(io::Error::from(io::ErrorKind::PermissionDenied));
+        }
+        entry.tools_folder = root;
+        self.executors.stop(Some(id));
+        self.persist(&mut state, entries)?;
+        if let Some((_, link)) = state.links.get(id) {
+            link.announce_mcp_tools();
+        }
+        Ok(())
+    }
+
+    pub fn executor_available(&self, id: &str) -> bool {
+        let state = self.state.lock().unwrap();
+        !state.paused
+            && state.entries.get(id).is_some_and(|entry| {
+                entry.tools_folder.as_ref().is_some_and(|root| {
+                    entry
+                        .grants
+                        .files
+                        .iter()
+                        .any(|allowed| root.starts_with(allowed))
+                })
+            })
+    }
+
+    #[cfg(all(target_os = "macos", not(test)))]
+    pub async fn executor_request(
+        &self,
+        id: &str,
+        request: crate::remote::Request,
+    ) -> Result<Value, (RefusalCode, String)> {
+        let path = {
+            let state = self.state.lock().unwrap();
+            state
+                .entries
+                .get(id)
+                .filter(|_| !state.paused)
+                .and_then(|entry| {
+                    entry.tools_folder.as_ref().filter(|root| {
+                        entry
+                            .grants
+                            .files
+                            .iter()
+                            .any(|allowed| root.starts_with(allowed))
+                    })
+                })
+                .cloned()
+        }
+        .ok_or((
+            RefusalCode::NeedsPermission,
+            "Enable this workspace's Mac CLI tools and share its root folder locally".into(),
+        ))?;
+        let stable = path
+            .canonicalize()
+            .ok()
+            .filter(|resolved| resolved == &path && resolved.is_dir())
+            .ok_or((
+                RefusalCode::NeedsPermission,
+                "The Mac executor folder moved or is unavailable".into(),
+            ))?;
+        self.executors
+            .request(id, &stable, &self.root, request)
+            .await
+    }
+
     #[cfg(target_os = "macos")]
     pub fn runtime_access(&self, id: &str) -> Option<(String, Vec<String>, PathBuf)> {
         let state = self.state.lock().unwrap();
@@ -348,21 +467,25 @@ impl Registry {
     }
 
     fn update_feed(&self, id: &str, feed: Value) {
-        let Ok(mut chats) = serde_json::from_value::<Vec<DesktopChat>>(feed) else {
+        let Ok(mut feed) = serde_json::from_value::<DesktopFeed>(feed) else {
             return;
         };
-        chats.truncate(64);
-        chats.retain(|chat| {
+        feed.chats.truncate(64);
+        feed.chats.retain(|chat| {
             !chat.conversation_id.is_empty()
                 && chat.conversation_id.len() <= 128
                 && !chat.machine_id.is_empty()
                 && chat.machine_id.len() <= 128
         });
+        for chat in &mut feed.chats {
+            chat.steps.truncate(4);
+            chat.steps.retain(|step| !step.label.is_empty() && step.label.len() <= 160 && step.at > 0);
+        }
         let mut state = self.state.lock().unwrap();
-        if !state.links.contains_key(id) || state.chat_feeds.get(id) == Some(&chats) {
+        if !state.links.contains_key(id) || state.chat_feeds.get(id) == Some(&feed) {
             return;
         }
-        state.chat_feeds.insert(id.into(), chats);
+        state.chat_feeds.insert(id.into(), feed);
         drop(state);
         #[cfg(all(target_os = "macos", not(test)))]
         crate::mac::state_changed();
@@ -373,9 +496,11 @@ impl Registry {
         let spaces: Vec<Value> = state.entries.iter().map(|(id, entry)| json!({
             "id": id, "origin": entry.origin, "grants": entry.grants,
             "name": Url::parse(&entry.origin).ok().and_then(|url| url.host_str().map(str::to_owned)),
-            "chats": state.chat_feeds.get(id).map(Vec::as_slice).unwrap_or_default(),
+            "chats": state.chat_feeds.get(id).map(|feed| feed.chats.as_slice()).unwrap_or_default(),
+            "meeting": state.chat_feeds.get(id).and_then(|feed| feed.meeting.as_ref()),
             "feedReady": state.chat_feeds.contains_key(id),
             "paired": entry.device.is_some(),
+            "tools": entry.tools_folder.is_some(),
             "online": state.links.get(id).is_some_and(|(_, link)| link.status.lock().unwrap().state == "online"),
         })).collect();
         json!({"paused": state.paused, "spaces": spaces})
@@ -386,6 +511,8 @@ impl Registry {
         state.paused = paused;
         self.announce_local_change();
         if paused {
+            #[cfg(all(target_os = "macos", not(test)))]
+            self.executors.stop(None);
             let ids: Vec<_> = state.entries.keys().cloned().collect();
             for id in ids {
                 *state.generations.entry(id).or_default() += 1;
@@ -417,6 +544,8 @@ impl Registry {
                 grants.clipboard = enabled;
             }
             Group::Files => {
+                #[cfg(all(target_os = "macos", not(test)))]
+                self.executors.stop(Some(id));
                 grants.files = if enabled { folders } else { Vec::new() };
             }
         }
@@ -543,6 +672,29 @@ fn reserve_call(root: &Path, id: &str, call: &ToolCall) -> Result<(), RefusalCod
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU64, Ordering};
+
+    #[test]
+    fn chat_activity_is_optional_and_round_trips() {
+        let mut payload = json!({
+            "conversationId": "chat",
+            "machineId": "machine",
+            "title": "Сборка",
+            "state": "working",
+            "updatedAt": 3,
+            "unread": false,
+            "online": true
+        });
+        let old_hub: DesktopChat = serde_json::from_value(payload.clone()).unwrap();
+        assert!(old_hub.steps.is_empty());
+        payload["provider"] = json!("codex");
+        payload["model"] = json!("gpt-6.2-sol");
+        payload["steps"] = json!([{"label":"Запуск команды","at":2}]);
+        let chat: DesktopChat = serde_json::from_value(payload.clone()).unwrap();
+        let exported = serde_json::to_value(chat).unwrap();
+        assert_eq!(exported["provider"], payload["provider"]);
+        assert_eq!(exported["model"], payload["model"]);
+        assert_eq!(exported["steps"], payload["steps"]);
+    }
 
     #[test]
     fn replay_is_refused_after_reloading_the_journal() {

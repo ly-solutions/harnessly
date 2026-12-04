@@ -29,6 +29,11 @@ struct DesktopChatTarget: Equatable {
     }
 }
 
+struct NotchStep: Equatable {
+    let label: String
+    let at: Date
+}
+
 struct NotchAgent: Equatable, Identifiable {
     let id: NotchChatID
     let name: String
@@ -37,6 +42,10 @@ struct NotchAgent: Equatable, Identifiable {
     let progress: Double?
     var needsReply = false
     var target: DesktopChatTarget? = nil
+    var provider: String? = nil
+    var model: String? = nil
+    var steps: [NotchStep] = []
+    var about: String? = nil
 }
 
 struct NotchPermission: Equatable, Identifiable {
@@ -53,12 +62,21 @@ struct NotchComputerUse: Equatable, Identifiable {
     var icon: NSImage? = nil
 }
 
-struct NotchCompletion: Equatable {
+struct NotchCompletion: Equatable, Identifiable {
     let id: NotchChatID
     let name: String
     let date: Date
     var duration: TimeInterval? = nil
+    var target: DesktopChatTarget? = nil
 }
+
+struct NotchMeeting: Equatable {
+    let title: String
+    let start: Date
+    let end: Date
+    let url: URL?
+}
+
 
 // The Agent publishes in-memory snapshots as its sources change.
 struct NotchSnapshot: Equatable {
@@ -68,40 +86,75 @@ struct NotchSnapshot: Equatable {
     var computerUse: [NotchComputerUse] = []
     var completion: NotchCompletion?
 
-    var scene: NotchScene {
-        if !permissions.isEmpty || agents.contains(where: \.needsReply) { return .reply }
-        if !computerUse.isEmpty { return .computer }
-        switch agents.count {
-        case 0: return .idle
-        case 1: return .working
-        default: return .agents
-        }
+    var unreadCompletions: [NotchCompletion] = []
+    var meeting: NotchMeeting?
+
+    var leftWidgets: [NotchWidget] {
+        var items: [NotchWidget] = []
+        if waitingCount > 0 { items.append(.question) }
+        if !computerUse.isEmpty { items.append(.computer) }
+        if !agents.isEmpty { items.append(.agents) }
+        return items
+    }
+
+    var rightWidgets: [NotchWidget] {
+        var items: [NotchWidget] = []
+        if !unreadCompletions.isEmpty { items.append(.completed) }
+        if meeting != nil { items.append(.meeting) }
+        return items
     }
 
     var workingCount: Int { Set(agents.map(\.id)).union(computerUse.map(\.id)).count }
     var waitingCount: Int { agents.filter(\.needsReply).count + permissions.count }
-
-    var computerProgress: Double? {
-        guard let id = computerUse.first?.id, let value = agents.first(where: { $0.id == id })?.progress,
-              value.isFinite else { return nil }
-        return max(0, min(1, value))
-    }
 
     func spaceName(_ id: NotchSpace.ID) -> String {
         spaces.first(where: { $0.id == id })?.name ?? ""
     }
 }
 
-enum NotchScene: CaseIterable {
-    case idle, working, agents, reply, computer
+enum NotchZone: Equatable {
+    case left, center, right
+}
+
+enum NotchWidget: Hashable {
+    case agents, question, computer, completed, meeting
 
     var wingWidth: CGFloat {
         switch self {
-        case .idle: 0
-        case .working: 46
-        case .agents: 34
-        case .computer: 44
-        case .reply: 30
+        case .agents: 126
+        case .question: 94
+        case .computer: 98
+        case .completed: 100
+        case .meeting: 108
+        }
+    }
+
+    var height: CGFloat {
+        switch self {
+        case .agents: 344
+        case .question: 156
+        case .computer: 176
+        case .completed: 146
+        case .meeting: 118
+        }
+    }
+}
+
+enum NotchSurface: Hashable {
+    case widget(NotchWidget)
+    case chat(NotchChatID)
+
+    var height: CGFloat {
+        switch self {
+        case .widget(let widget): widget.height
+        case .chat: 318
+        }
+    }
+
+    var width: CGFloat {
+        switch self {
+        case .widget(.agents), .chat: 440
+        case .widget: 400
         }
     }
 }

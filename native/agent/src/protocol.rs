@@ -8,6 +8,7 @@ use std::sync::{Arc, OnceLock, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const MCP_VERSION: &str = "2025-11-25";
+const MCP_VERSIONS: &[&str] = &[MCP_VERSION, "2025-06-18", "2025-03-26", "2024-11-05"];
 const BROWSER_NAMES: &[&str] = &[
     "chrome_open",
     "chrome_tabs",
@@ -26,6 +27,11 @@ const COMPUTER_NAMES: &[&str] = &[
     "computer_click",
     "computer_type",
     "computer_zoom",
+    "computer_ground",
+    "computer_batch",
+    "computer_shortcuts",
+    "computer_acquire",
+    "computer_release",
 ];
 const FILE_NAMES: &[&str] = &["files_list", "files_read", "files_write"];
 
@@ -109,15 +115,25 @@ pub async fn handle(
     if !id.is_string() && !id.is_u64() {
         return error(id, -32600, "A request ID is required", None);
     }
-    if method == "initialize"
-        && session
+    if method == "initialize" {
+        let Some(asked) = request["params"]["protocolVersion"].as_str() else {
+            return error(id, -32602, "Initialize requires protocolVersion", None);
+        };
+        if session
             .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
-            .is_ok()
-    {
+            .is_err()
+        {
+            return error(id, -32600, "This link is already initialized", None);
+        }
+        let version = if MCP_VERSIONS.contains(&asked) {
+            asked
+        } else {
+            MCP_VERSION
+        };
         return result(
             id,
             json!({
-                "protocolVersion": MCP_VERSION,
+                "protocolVersion": version,
                 "capabilities": {"tools": {"listChanged": true}},
                 "serverInfo": {"name": "harnessly-agent", "version": env!("CARGO_PKG_VERSION")}
             }),
@@ -135,7 +151,27 @@ pub async fn handle(
         return refusal(id, RefusalCode::UiUnavailable, "Agent is stopping");
     };
     match method {
-        "tools/list" => result(id, json!({"tools": catalog(&registry.grants(workspace))})),
+        #[cfg(all(target_os = "macos", not(test)))]
+        "harnessly/executor" => {
+            let Ok(command) = serde_json::from_value(request["params"].clone()) else {
+                return refusal(
+                    id,
+                    RefusalCode::InvalidRequest,
+                    "Malformed executor message",
+                );
+            };
+            match registry.executor_request(workspace, command).await {
+                Ok(reply) => result(id, reply),
+                Err((code, message)) => refusal(id, code, &message),
+            }
+        }
+        "tools/list" => result(
+            id,
+            json!({
+                "tools": catalog(&registry.grants(workspace)),
+                "_meta": {"harnessly/executorAvailable": registry.executor_available(workspace)},
+            }),
+        ),
         "tools/call" => {
             let Ok(call) = serde_json::from_value::<ToolCall>(request["params"].clone()) else {
                 return refusal(

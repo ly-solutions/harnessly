@@ -222,6 +222,7 @@ type DeviceInfo struct {
 	Online   bool         `json:"online"`
 	Grants   DeviceGrants `json:"grants"`
 	Tools    []string     `json:"tools"`
+	Executor bool         `json:"executor,omitempty"`
 	LastSeen int64        `json:"lastSeen,omitempty"`
 }
 
