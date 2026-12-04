@@ -126,6 +126,7 @@ struct NotchAgent: Equatable, Identifiable {
     var gate: NotchGate? = nil
     var about: String? = nil
     var deviceID: String? = nil
+    var updatedAt: Date? = nil
 
     var question: NotchQuestion? {
         guard needsReply, let target, target.url != nil, let gate, gate.id == questionID, gate.id.hasPrefix("q:"),

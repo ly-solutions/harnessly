@@ -37,11 +37,13 @@ struct NotchQuestionForm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ViewThatFits(in: .vertical) {
-                fields.fixedSize(horizontal: false, vertical: true)
-                ScrollView { fields }.scrollIndicators(.hidden)
+            if !blocked {
+                ViewThatFits(in: .vertical) {
+                    fields.fixedSize(horizontal: false, vertical: true)
+                    ScrollView { fields }.scrollIndicators(.hidden)
+                }
+                .frame(maxHeight: 266, alignment: .top)
             }
-            .frame(maxHeight: 266, alignment: .top)
             switch status {
             case .sending:
                 Label("Отправляем ответ", systemImage: "ellipsis")
@@ -86,11 +88,11 @@ struct NotchQuestionForm: View {
                     .onSubmit(submit)
                 }
             }
-            Button(action: submit) { NotchActionLabel(title: "Отправить", primary: true) }
-                .buttonStyle(.plain)
-                .disabled(!question.accepts(answers))
+            if question.accepts(answers) {
+                Button(action: submit) { NotchActionLabel(title: "Отправить", primary: true) }
+                    .buttonStyle(.plain)
+            }
         }
-        .disabled(blocked)
     }
 
     private func options(_ item: NotchGate.Item, index: Int) -> some View {

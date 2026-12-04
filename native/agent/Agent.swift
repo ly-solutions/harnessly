@@ -200,11 +200,11 @@ private final class AgentHost: NSObject, NSXPCListenerDelegate, @unchecked Senda
             let proxy = browser.remoteObjectProxyWithErrorHandler { _ in
                 box.finish(refused("outcome_unknown", "The answer was not confirmed"))
             } as? HLAppBrowser
-            guard let proxy, proxy.responds(to: #selector(HLAppBrowser.questionAnswer(_:reply:))) else {
+            guard let send = proxy?.questionAnswer else {
                 box.finish(refused("ui_unavailable", "The desktop app does not support notch replies"))
                 return
             }
-            proxy.questionAnswer?(request, reply: box.finish)
+            send(request) { box.finish($0) }
             return
         }
         launchAppInBackground()

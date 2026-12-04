@@ -50,7 +50,7 @@ struct NotchFeed {
                         target: chat.machineId.map { DesktopChatTarget(id: id, machine: $0) },
                         provider: chat.provider, model: chat.model,
                         questionID: chat.questionId, permissionID: chat.permissionId, gate: chat.gate,
-                        deviceID: space.deviceId
+                        deviceID: space.deviceId, updatedAt: date(milliseconds: chat.updatedAt)
                     ))
                 }
                 if chat.state == "completed" {
