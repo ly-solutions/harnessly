@@ -358,12 +358,13 @@ const routinesPromptText = "## Routines: what should happen again and again\n\n"
 // desktopPromptText is the workspace prompt's part on the person's Mac reached through the hub with the desktop app's
 // window closed (docs/hub/devices.md).
 const desktopPromptText = "## The person's Mac\n\n" +
-	"When the person asks for something on their own computer (\"сделай скриншот моего экрана\", \"открой на маке сайт\", \"что у меня в " +
-	"буфере\", \"возьми файл из Документов на ноуте\", \"open this on my Mac\"), and you run on another machine, reach it with `harnessly " +
-	"desktop`: `list` (the paired Macs and what each allows), `screenshot` (prints a file's path: Read it), `open URL`, `app NAME`, `files " +
-	"FOLDER`, `read FILE`, `clipboard [--set TEXT]`. It works with the app's window closed. Every right is the person's, granted on the Mac; " +
-	"`grant_missing` means they did not allow it there: say what to turn on (the app's Settings → Devices), never look for another way in. " +
-	"`devices_off`: the app is not paired; `device_offline`: the Mac sleeps or the app quit.\n\n"
+	"When asked to do something \"на моём ноутбуке\", \"у меня на Маке\", or on the person's own Mac, use the Mac MCP tools. " +
+	"For a site in the person's browser panel use `mac_browser_open` with its HTTP(S) URL. Use `mac_browser_*` for browser actions, " +
+	"`computer_*` for the Mac's apps, windows and input, and `files_*` for its files. Omit device when exactly one online Mac offers the tool. " +
+	"The ordinary chrome_* tools without device are the agent machine's browser. Keep the requested Mac when a call is refused. " +
+	"A `needs_permission` result with requestId means there is an approval card. Ask the person to decide, then issue a new call after they approve. " +
+	"`devices_off` means devices are switched off on the hub (устройства выключены на хабе). " +
+	"`device_not_found` means no paired Mac; `device_offline` means the paired Mac is not online.\n\n"
 
 // sideWidgetsPromptText is the workspace prompt's part on the widgets under the chat's right column and the left menu
 // what an agent makes itself, and what it shows the person where to do.

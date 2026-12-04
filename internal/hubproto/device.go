@@ -24,6 +24,7 @@ const (
 
 	DeviceDialPath  = "/device/v1"
 	DevicesListPath = "/agent/devices/list"
+	DevicesOff      = "devices_off"
 	DevicesCallPath = "/agent/devices/call"
 
 	// DeviceIDPrefix starts every device id.

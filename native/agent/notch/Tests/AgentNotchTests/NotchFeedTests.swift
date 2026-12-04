@@ -1,0 +1,58 @@
+import Foundation
+import XCTest
+@testable import AgentNotch
+
+final class NotchFeedTests: XCTestCase {
+    func testCompletionUsesWorkspaceAndOnlyAppearsAfterObservedActivity() throws {
+        var feed = NotchFeed()
+        let initial = try XCTUnwrap(feed.decode(state("working")))
+        XCTAssertEqual(initial.agents.count, 1)
+        XCTAssertEqual(initial.agents.first?.id, NotchChatID(workspace: "first", conversation: "chat"))
+        XCTAssertEqual(initial.agents.first?.target?.machine, "machine-1")
+        XCTAssertEqual(initial.agents.first?.provider, "codex")
+        XCTAssertEqual(initial.agents.first?.model, "gpt-6.2-sol")
+        XCTAssertEqual(initial.agents.first?.status, "Работает")
+        XCTAssertNil(initial.completion)
+
+        let next = try XCTUnwrap(feed.decode(state("completed")))
+        XCTAssertTrue(next.agents.isEmpty)
+        XCTAssertEqual(next.completion?.id, initial.agents.first?.id)
+        XCTAssertEqual(next.completion?.duration, 120)
+        XCTAssertEqual(next.completion?.answer, "Готово")
+        XCTAssertEqual(next.completion?.artifacts.first?.title, "Сводка")
+        XCTAssertEqual(feed.decode(state("completed"))?.completion, next.completion)
+    }
+
+    func testChatTargetEncodesIdentifiersIntoOneWorkspaceRoute() throws {
+        let workspace = "8716A191-F973-472A-BC40-86595C8DF27A"
+        let target = DesktopChatTarget(id: .init(workspace: workspace, conversation: "chat & conversationId=other"),
+                                     machine: "machine#1")
+        let url = try XCTUnwrap(target.url)
+        let route = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false))
+        XCTAssertEqual(route.scheme, "harnessly")
+        XCTAssertEqual(route.host, "open-workspace")
+        XCTAssertEqual(route.queryItems, [
+            URLQueryItem(name: "workspaceId", value: workspace),
+            URLQueryItem(name: "machineId", value: "machine#1"),
+            URLQueryItem(name: "conversationId", value: "chat & conversationId=other"),
+        ])
+        XCTAssertNil(DesktopChatTarget(id: .init(workspace: "other", conversation: "chat"), machine: "machine").url)
+    }
+
+    private func state(_ status: String) -> Data {
+        Data("""
+        {
+            "spaces": [
+                {"id":"first","origin":"https://example.com","chats":[
+                    {"conversationId":"chat","machineId":"machine-1","title":"A","state":"\(status)","startedAt":100000,"updatedAt":240000,
+                     "completedAt":220000,"provider":"codex","model":"gpt-6.2-sol",
+                     "result":{"answer":"Готово","artifacts":[{"kind":"doc","title":"Сводка"}]}}
+                ]},
+                {"id":"second","origin":"https://example.org","chats":[
+                    {"conversationId":"chat","title":"B","state":"completed","updatedAt":230000}
+                ]}
+            ]
+        }
+        """.utf8)
+    }
+}

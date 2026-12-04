@@ -1,0 +1,42 @@
+name: native-agent-notch
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'ci/**']
+    paths:
+      - native/agent/notch/**
+      - native/agent/AgentNotchBridge.swift
+      - native/agent/AgentMenu.swift
+      - native/agent/build-macos.sh
+      - .github/workflows/native-agent-notch.yml
+  pull_request:
+    paths:
+      - native/agent/notch/**
+      - native/agent/AgentNotchBridge.swift
+      - native/agent/AgentMenu.swift
+      - native/agent/build-macos.sh
+      - .github/workflows/native-agent-notch.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-agent-notch-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test and render the SwiftUI scenes
+        env:
+          AGENT_NOTCH_SNAPSHOTS: ${{ runner.temp }}/agent-notch-snapshots
+        run: swift test --package-path native/agent/notch
+      - uses: actions/upload-artifact@v7
+        with:
+          name: agent-notch-snapshots
+          path: ${{ runner.temp }}/agent-notch-snapshots
+          if-no-files-found: error

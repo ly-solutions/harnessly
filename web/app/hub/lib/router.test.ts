@@ -9,7 +9,15 @@ describe('safeNext', () => {
     expect(safeNext('/m/abc/')).toBe('/m/abc/');
   });
 
-  it('refuses everything that could leave the site or call the API', () => {
+  it('allows the exact desktop consent endpoint with its request parameters', () => {
+    const next = '/api/auth/desktop/authorize?challenge=challenge&state=state&port=12345';
+    expect(safeNext(next)).toBe(next);
+    expect(isOutside(next)).toBe(true);
+    expect(safeNext('/api/auth/desktop/authorize/other')).toBeNull();
+    expect(safeNext('/api/auth/desktop/exchange')).toBeNull();
+  });
+
+  it('refuses unrelated API routes and redirects off the site', () => {
     for (const bad of [
       null,
       undefined,
@@ -18,6 +26,7 @@ describe('safeNext', () => {
       '//evil.example',
       '/\\evil.example',
       '/api/me',
+      '/\n/evil.example',
       'x',
     ]) {
       expect(safeNext(bad)).toBeNull();

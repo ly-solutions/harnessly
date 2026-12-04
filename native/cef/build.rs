@@ -37,25 +37,30 @@ fn build_xpc() {
         Ok("x86_64") => "x86_64",
         _ => panic!("Unsupported macOS architecture"),
     };
-    let status = Command::new("xcrun")
-        .args([
-            "swiftc",
-            "-target",
-            &format!("{arch}-apple-macosx14.0"),
-            "-swift-version",
-            "5",
-            "-O",
-            "-parse-as-library",
-            "-emit-library",
-            "-static",
-            "-module-name",
-            "HarnesslyDesktopAgent",
-            "-import-objc-header",
-            "macos/DesktopAgent.h",
-            "macos/DesktopAgent.swift",
-            "../bridge/AgentXPCSigning.swift",
-            "-o",
-        ])
+    let mut swift = Command::new("xcrun");
+    swift.args([
+        "swiftc",
+        "-target",
+        &format!("{arch}-apple-macosx14.0"),
+        "-swift-version",
+        "5",
+        "-O",
+        "-parse-as-library",
+        "-emit-library",
+        "-static",
+        "-module-name",
+        "HarnesslyDesktopAgent",
+        "-import-objc-header",
+        "macos/DesktopAgent.h",
+        "macos/DesktopAgent.swift",
+        "../bridge/AgentXPCSigning.swift",
+    ]);
+    println!("cargo:rerun-if-changed=macos/EditorSmoke.swift");
+    if env::var_os("CARGO_FEATURE_SMOKE").is_some() {
+        swift.arg("macos/EditorSmoke.swift");
+    }
+    let status = swift
+        .arg("-o")
         .arg(out.join("libharnessly_desktop_agent.a"))
         .status()
         .expect("run Swift compiler");

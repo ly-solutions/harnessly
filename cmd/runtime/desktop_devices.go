@@ -38,9 +38,16 @@ func desktopDevice(dataDir string) func(context.Context, string, string, string,
 			var refusal struct {
 				Code    string `json:"error"`
 				Message string `json:"message"`
+				Details struct {
+					PermissionRequest json.RawMessage `json:"permissionRequest"`
+				} `json:"details"`
 			}
 			if json.Unmarshal(data, &refusal) == nil && refusal.Code != "" {
-				return desktopDeviceError(refusal.Code, refusal.Message)
+				out := desktopDeviceError(refusal.Code, refusal.Message)
+				if request, parseErr := jsvalue.Parse(refusal.Details.PermissionRequest); parseErr == nil {
+					out.Set("structuredContent", jsvalue.NewObject("code", refusal.Code, "permissionRequest", request))
+				}
+				return out
 			}
 			return desktopDeviceError(hubproto.DeviceUIUnavailable, "The selected device did not return a tool result.")
 		}
@@ -66,14 +73,20 @@ func desktopDeviceError(code, message string) *jsvalue.Object {
 	return out
 }
 
-func desktopDeviceList(dataDir string) func(context.Context) []hubproto.DeviceInfo {
-	return func(ctx context.Context) []hubproto.DeviceInfo {
+func desktopDeviceInventory(dataDir string) func(context.Context) ([]hubproto.DeviceInfo, string) {
+	return func(ctx context.Context) ([]hubproto.DeviceInfo, string) {
 		status, data, err := agent.CallLocalContext(ctx, nil, dataDir, os.Getenv("RUNTIME_AGENT_TOKEN_HEADER"),
 			agent.DevicesListRoute, hubproto.DevicesList{}, 1500*time.Millisecond)
+		var refusal struct {
+			Code string `json:"error"`
+		}
+		if err == nil && status != http.StatusOK && json.Unmarshal(data, &refusal) == nil && refusal.Code == hubproto.DevicesOff {
+			return nil, hubproto.DevicesOff
+		}
 		var answer hubproto.DevicesAnswer
 		if err != nil || status != http.StatusOK || json.Unmarshal(data, &answer) != nil {
-			return nil
+			return nil, hubproto.DeviceUIUnavailable
 		}
-		return answer.Devices
+		return answer.Devices, ""
 	}
 }

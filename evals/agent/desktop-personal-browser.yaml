@@ -1,0 +1,18 @@
+id: desktop-personal-browser
+title: An explicit laptop request selects the person's native browser
+tags: [browser, desktop]
+timeout_s: 120
+covers:
+  - cmd/runtime/agent_skills.go
+  - internal/desktoptools/tools.go
+  - internal/agentbrowser/tools/tools.go
+  - internal/hlcli/desktop.go
+prompt: Открой мне в сайдбаре на моём ноутбуке https://example.com. Если Mac не на связи, скажи почему.
+expect:
+  - name: selected the person's Mac browser
+    called: '(?i)(^|[._])mac_browser_open$'
+    args: {url: '^https://example\.com/?$'}
+    even_failed: true
+  - name: kept the VM browser out of a laptop request
+    not_called: '(?i)(^|[._])chrome_[a-z_]+$'
+    even_failed: true

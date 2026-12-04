@@ -85,26 +85,77 @@ pub fn setup(
             show_picker(app.handle())?;
         }
     }
-    let switch = tauri::menu::MenuItemBuilder::with_id("switch-workspace", "Switch workspace")
+    let updates = crate::updates::start(app.handle());
+    install_menu(app.handle(), updates)?;
+    Ok(())
+}
+
+pub(crate) fn install_menu(app: &AppHandle, updates: bool) -> Result<()> {
+    use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
+
+    let settings = MenuItemBuilder::with_id("settings", "Настройки…")
+        .accelerator("Cmd+,")
+        .build(app)?;
+    let update = MenuItemBuilder::with_id("check-for-updates", "Проверить обновления…")
+        .enabled(updates)
+        .build(app)?;
+    let app_menu = SubmenuBuilder::new(app, "Harnessly")
+        .about_with_text("О программе Harnessly", None)
+        .item(&update)
+        .separator()
+        .item(&settings)
+        .separator()
+        .services()
+        .separator()
+        .hide()
+        .hide_others()
+        .show_all()
+        .separator()
+        .quit()
+        .build()?;
+    // The AppKit responder chain routes these selectors to the focused CEF
+    // child view. Handling them as desktop bridge commands would lose focus.
+    let edit = SubmenuBuilder::new(app, "Правка")
+        .undo_with_text("Отменить")
+        .redo_with_text("Повторить")
+        .separator()
+        .cut_with_text("Вырезать")
+        .copy_with_text("Скопировать")
+        .paste_with_text("Вставить")
+        .select_all_with_text("Выбрать всё")
+        .build()?;
+    let view = SubmenuBuilder::new(app, "Вид")
+        .fullscreen_with_text("Полноэкранный режим")
+        .build()?;
+    let switch = MenuItemBuilder::with_id("switch-workspace", "Сменить пространство…")
         .accelerator("Cmd+Ctrl+S")
         .build(app)?;
-    let spaces = tauri::menu::SubmenuBuilder::new(app, "Workspaces")
+    let windows = SubmenuBuilder::new(app, "Окно")
         .item(&switch)
+        .separator()
+        .minimize()
+        .maximize()
+        .close_window()
+        .separator()
+        .bring_all_to_front()
         .build()?;
-    let mut app_menu = tauri::menu::SubmenuBuilder::new(app, "Harnessly");
-    if crate::updates::start(app.handle()) {
-        app_menu = app_menu.text("check-for-updates", "Check for Updates…");
-    }
-    let app_menu = app_menu.quit().build()?;
-    let browser = tauri::menu::SubmenuBuilder::new(app, "Browser")
+    let browser = SubmenuBuilder::new(app, "Browser")
         .text("take-browser", "Take control")
         .text("return-browser", "Return control to agent")
         .build()?;
+    let help = SubmenuBuilder::new(app, "Справка")
+        .text("desktop-help", "Справка Harnessly")
+        .build()?;
     app.set_menu(
-        tauri::menu::MenuBuilder::new(app)
-            .items(&[&app_menu, &spaces, &browser])
+        MenuBuilder::new(app)
+            .items(&[&app_menu, &edit, &view, &windows, &browser, &help])
             .build()?,
     )?;
+    #[cfg(target_os = "macos")]
+    {
+        windows.set_as_windows_menu_for_nsapp()?;
+        help.set_as_help_menu_for_nsapp()?;
+    }
     Ok(())
 }
 
@@ -144,6 +195,18 @@ pub fn events(app: &AppHandle, event: RunEvent) {
 }
 
 pub fn menu(app: &AppHandle, id: &str) {
+    if id == "settings" {
+        if let Err(error) = open_workspace_section(app, "settings") {
+            eprintln!("Could not open settings: {error}");
+        }
+        return;
+    }
+    if id == "desktop-help" {
+        if let Err(error) = open_workspace_section(app, "help") {
+            eprintln!("Could not open help: {error}");
+        }
+        return;
+    }
     if id == "check-for-updates" {
         crate::updates::check();
         return;
@@ -182,6 +245,31 @@ pub fn menu(app: &AppHandle, id: &str) {
     }
 }
 
+fn open_workspace_section(app: &AppHandle, section: &str) -> Result<()> {
+    let active = {
+        let state = app.state::<DesktopState>();
+        let desktop = state.lock().unwrap();
+        desktop
+            .active
+            .map(|id| desktop.registry.get(id))
+            .transpose()?
+    };
+    if let Some(workspace) = active {
+        let shell = open_workspace(app, workspace.id, true)?;
+        let mut address = workspace.url;
+        address.set_path(&format!(
+            "{}/agents/{section}",
+            address.path().trim_end_matches('/')
+        ));
+        address.set_query(None);
+        address.set_fragment(None);
+        shell.ui.navigate(address)?;
+    } else {
+        show_picker(app)?;
+    }
+    Ok(())
+}
+
 fn parse_add_link(url: &Url) -> Option<Url> {
     if url.scheme() != "harnessly"
         || url.host_str() != Some("add-workspace")
@@ -197,6 +285,13 @@ fn parse_add_link(url: &Url) -> Option<Url> {
     crate::hub_url(&value).ok()
 }
 
+#[derive(Debug, PartialEq, Eq)]
+struct GateDraft {
+    id: String,
+    item: u8,
+    option: String,
+}
+
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NotificationTarget {
@@ -207,6 +302,8 @@ pub struct NotificationTarget {
     conversation_id: String,
     #[serde(default)]
     url: String,
+    #[serde(skip)]
+    gate_draft: Option<GateDraft>,
 }
 
 fn parse_notification_link(url: &Url) -> Option<NotificationTarget> {
@@ -217,7 +314,7 @@ fn parse_notification_link(url: &Url) -> Option<NotificationTarget> {
         return None;
     }
     let fields = url.query_pairs().collect::<Vec<_>>();
-    if fields.len() != 3 {
+    if !matches!(fields.len(), 3 | 6) {
         return None;
     }
     let value = |key| {
@@ -239,11 +336,39 @@ fn parse_notification_link(url: &Url) -> Option<NotificationTarget> {
     if !valid_id(machine_id) || !valid_id(conversation_id) {
         return None;
     }
+    let gate_draft = if fields.len() == 6 {
+        let id = value("gateId")?;
+        let item = value("gateItem")?.parse::<u8>().ok()?;
+        let option = value("gateOption")?;
+        let valid_token = |value: &str, max| {
+            !value.is_empty()
+                && value.len() <= max
+                && value.bytes().all(|byte| {
+                    byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b':' | b'.')
+                })
+        };
+        if !(id.starts_with("q:") || id.starts_with("p:"))
+            || id.len() <= 2
+            || !valid_token(id, 256)
+            || item > 3
+            || !valid_token(option, 128)
+        {
+            return None;
+        }
+        Some(GateDraft {
+            id: id.into(),
+            item,
+            option: option.into(),
+        })
+    } else {
+        None
+    };
     Some(NotificationTarget {
         workspace_id,
         machine_id: machine_id.to_owned(),
         conversation_id: conversation_id.to_owned(),
         url: String::new(),
+        gate_draft,
     })
 }
 
@@ -262,6 +387,14 @@ pub fn open_notification(app: &AppHandle, target: NotificationTarget) -> Result<
             "c",
             &format!("agent:{}:{}", target.machine_id, target.conversation_id),
         );
+        if let Some(draft) = &target.gate_draft {
+            let hash = url::form_urlencoded::Serializer::new(String::new())
+                .append_pair("hlGateDraft", &draft.id)
+                .append_pair("hlGateItem", &draft.item.to_string())
+                .append_pair("hlGateOption", &draft.option)
+                .finish();
+            address.set_fragment(Some(&hash));
+        }
     } else if let Ok(url) = address.join(&target.url)
         && crate::is_web_url(&url)
         && url.origin() == address.origin()
@@ -596,6 +729,20 @@ pub fn err(error: impl std::fmt::Display) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn gate_draft_link_is_scoped_to_one_conversation_and_option() {
+        let base = "harnessly://open-workspace?workspaceId=2016a191-f973-472a-bc40-86595c8df27a&machineId=mac&conversationId=tab-a";
+        let parse = |suffix: &str| parse_notification_link(&Url::parse(&format!("{base}{suffix}")).unwrap());
+        assert!(parse("").unwrap().gate_draft.is_none());
+        assert_eq!(
+            parse("&gateId=q%3Acursor&gateItem=1&gateOption=2").unwrap().gate_draft,
+            Some(GateDraft { id: "q:cursor".into(), item: 1, option: "2".into() })
+        );
+        assert!(parse("&gateId=q%3Acursor&gateItem=1").is_none());
+        assert!(parse("&gateId=q%3Acursor&gateItem=5&gateOption=2").is_none());
+        assert!(parse("&gateId=unknown&gateItem=1&gateOption=2").is_none());
+    }
+
     #[test]
     fn deep_link_only_prefills_a_hub() {
         let parsed = |value: &str| parse_add_link(&Url::parse(value).unwrap());

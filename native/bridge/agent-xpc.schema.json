@@ -7,8 +7,8 @@
     "appIdentifier": "ru.harnessly.desktop",
     "backgroundArgument": "--agent-background",
     "interfaces": {
-      "HLAgentControl": ["- (void)attachWithReply:(void (^)(uint32_t version))reply;", "- (void)updateWorkspace:(NSData *)request reply:(void (^)(NSData *response))reply;", "- (void)permissions:(NSData *)request reply:(void (^)(NSData *response))reply;", "- (void)requestPermission:(NSData *)request reply:(void (^)(NSData *response))reply;"],
-      "HLAppBrowser": ["- (void)invoke:(NSData *)request reply:(void (^)(NSData *response))reply;"]
+      "HLAgentControl": ["- (void)attachWithReply:(void (^)(uint32_t version))reply;", "- (void)updateWorkspace:(NSData *)request reply:(void (^)(NSData *response))reply;", "- (void)permissions:(NSData *)request reply:(void (^)(NSData *response))reply;", "- (void)requestPermission:(NSData *)request reply:(void (^)(NSData *response))reply;", "- (void)access:(NSData *)request reply:(void (^)(NSData *response))reply;", "@optional", "- (void)desktopUpdate:(NSData *)request reply:(void (^)(NSData *response))reply;"],
+      "HLAppBrowser": ["- (void)invoke:(NSData *)request reply:(void (^)(NSData *response))reply;", "@optional", "- (void)updateAction:(NSData *)request reply:(void (^)(NSData *response))reply;"]
     }
   },
   "$defs": {
@@ -78,6 +78,37 @@
         "version": {"type": "integer", "const": 1},
         "workspaceId": {"type": "string", "format": "uuid"},
         "kind": {"$ref": "#/$defs/PermissionKind"}
+      }
+    },
+    "UpdateNotice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "note"],
+      "properties": {
+        "version": {"type": "string", "minLength": 1, "maxLength": 64},
+        "note": {"type": "string", "maxLength": 512}
+      }
+    },
+    "DesktopUpdate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "update"],
+      "properties": {
+        "version": {"type": "integer", "const": 1},
+        "update": {"anyOf": [{"$ref": "#/$defs/UpdateNotice"}, {"type": "null"}]}
+      }
+    },
+    "UpdateChoice": {
+      "enum": ["restart", "onQuit", "dismiss"]
+    },
+    "UpdateAction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "updateVersion", "action"],
+      "properties": {
+        "version": {"type": "integer", "const": 1},
+        "updateVersion": {"type": "string", "minLength": 1, "maxLength": 64},
+        "action": {"$ref": "#/$defs/UpdateChoice"}
       }
     },
     "Success": {

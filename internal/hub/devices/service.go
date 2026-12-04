@@ -95,6 +95,8 @@ func (s *Service) Mount(mux *http.ServeMux) {
 	mux.Handle("POST /api/me/devices", s.d.Require(s.pair))
 	mux.Handle("PATCH /api/me/devices/{id}", s.d.Require(s.change))
 	mux.Handle("DELETE /api/me/devices/{id}", s.d.Require(s.revoke))
+	mux.Handle("GET /api/me/devices/{id}/permission-requests", s.d.Require(s.permissions))
+	mux.Handle("POST /api/me/devices/{id}/permission-requests/{requestId}", s.d.Require(s.decidePermission))
 	mux.Handle("POST "+hubproto.DevicesListPath, httpx.Handler(s.agentList))
 	mux.Handle("POST "+hubproto.DevicesCallPath, httpx.Handler(s.agentCall))
 }
@@ -444,7 +446,7 @@ func (s *Service) person(ctx context.Context, m store.Machine) (store.User, bool
 		return store.User{}, false
 	}
 	u, err := s.d.DB.S().UserByID(ctx, m.CreatedBy)
-	if err != nil || u.DisabledAt != nil || !s.on(ctx, u.Email) {
+	if err != nil || u.DisabledAt != nil {
 		return store.User{}, false
 	}
 	return u, true
@@ -458,6 +460,9 @@ func (s *Service) agentList(w http.ResponseWriter, r *http.Request) error {
 	u, ok := s.person(r.Context(), m)
 	if !ok {
 		return httpx.ErrNotFound
+	}
+	if !s.on(r.Context(), u.Email) {
+		return httpx.New(http.StatusNotFound, hubproto.DevicesOff, "Устройства выключены на хабе.")
 	}
 	ds, err := s.d.DB.S().UserDevices(r.Context(), u.ID)
 	if err != nil {
@@ -514,6 +519,9 @@ func (s *Service) agentCall(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return httpx.ErrNotFound
 	}
+	if !s.on(r.Context(), u.Email) {
+		return httpx.New(http.StatusNotFound, hubproto.DevicesOff, "Устройства выключены на хабе.")
+	}
 	var in hubproto.DevicesCall
 	if err := json.NewDecoder(io.LimitReader(r.Body, maxBody)).Decode(&in); err != nil {
 		return httpx.Invalid("call", "Не вызов инструмента")
@@ -555,7 +563,7 @@ func (s *Service) agentCall(w http.ResponseWriter, r *http.Request) error {
 		return errNoDevice
 	}
 	grants := Effective(dev)
-	if mcpGrant != "" && !allowedMCPTool(grants, in.Tool) {
+	if mcpGrant != "" && !allowedMCPTool(grants, in.Tool) && !canAskPermission(dev, mcpGrant) {
 		return httpx.New(http.StatusForbidden, hubproto.DeviceNeedsPermission, "This device has not granted the requested access")
 	}
 	if mcpGrant == "" && !grants.Has(grant) {

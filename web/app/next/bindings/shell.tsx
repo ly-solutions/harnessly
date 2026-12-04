@@ -77,6 +77,7 @@ import { BrowserLoginAskHost } from '@/next/bindings/browser-login-asks';
 import { SecretAskHost } from '@/next/bindings/safe-asks';
 import { useNotices, useTabNoticeCount } from '@/next/bindings/notices';
 import { useDesktopShell } from '@/next/bindings/desktop-shell';
+import { useDesktopGateDraft } from '@/next/bindings/desktop-gate-draft';
 import { useTurnSummaries } from '@/next/bindings/turn-summary';
 import SmartNoticeHost, { noticeQuiet } from '@/next/bindings/smart-notice';
 import { setHistoryPerson } from '@/next/stores/notice-history';
@@ -1104,6 +1105,8 @@ const Shell = ({ owner }: IShellProps) => {
       navigate(HOME);
     },
   });
+
+  useDesktopGateDraft(currentId);
 
   // The chat in sight, the open one or the one beside an app's page: its replies are no news.
   const notices = useNotices({

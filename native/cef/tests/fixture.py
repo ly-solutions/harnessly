@@ -51,6 +51,7 @@ window.harnessly?.ready().then(info => {{
   report();
 }}).catch(error => {{ window.fixtureResult = {{error: String(error)}}; }});
 </script>
+<input id="editor-smoke" aria-label="Hub editor">
 <iframe id="same" src="/frame"></iframe>
 <iframe id="opaque" sandbox="allow-scripts" src="/opaque"></iframe>
 <iframe id="cross" src="{cross}/frame"></iframe>

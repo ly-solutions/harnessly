@@ -335,7 +335,7 @@ pub struct Status {
 
 pub type MCPReply = Pin<Box<dyn Future<Output = Value> + Send>>;
 pub type MCPHandler = dyn Fn(Arc<AtomicU8>, Value) -> MCPReply + Send + Sync;
-type PersistRevocation = dyn Fn(&Grants) -> Result<(), String> + Send + Sync;
+type PersistRevocation = dyn Fn(&Grants, &[String]) -> Result<(), String> + Send + Sync;
 type ReceiveChatFeed = dyn Fn(Value) + Send + Sync;
 
 /// What the link shares with the app: the rights (the app changes them, the link reads them), the status, and what
@@ -601,7 +601,7 @@ async fn handle_session(shared: &Shared, session: Arc<AtomicU8>, text: &str) -> 
             let left = shared.grants.lock().unwrap().without(&names);
             *shared.grants.lock().unwrap() = left.clone();
             let saved = match &shared.persist_revocation {
-                Some(save) => save(&left),
+                Some(save) => save(&left, &names),
                 None => {
                     (shared.on_grants)(&left);
                     Ok(())
@@ -611,8 +611,8 @@ async fn handle_session(shared: &Shared, session: Arc<AtomicU8>, text: &str) -> 
             saved.map(|()| json!({"grants": left}))
         }
         "device.chat_feed" if shared.chat_feed.is_some() => {
-            if let Some(chats) = req.get("chats").filter(|chats| chats.is_array()) {
-                shared.chat_feed.as_ref().unwrap()(chats.clone());
+            if req.get("chats").is_some_and(Value::is_array) {
+                shared.chat_feed.as_ref().unwrap()(req.clone());
                 Ok(json!({}))
             } else {
                 Err("invalid: malformed chat feed".into())
