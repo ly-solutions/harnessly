@@ -22,7 +22,7 @@ use crate::{
     spaces::Workspace,
 };
 use wire::{
-    BrowserCall, Failure, Refusal, RefusalCode, Reply, Success, VERSION, WorkspaceAction,
+    BrowserCall, Failure, QuestionAnswerRequest, Refusal, RefusalCode, Reply, Success, VERSION, WorkspaceAction,
     WorkspaceUpdate,
 };
 
@@ -247,6 +247,120 @@ unsafe extern "C" fn hl_cef_invoke_browser(
     let bytes = serde_json::to_vec(&result).unwrap_or_default();
     // Swift copies the reply before returning.
     unsafe { callback(bytes.as_ptr().cast(), bytes.len() as isize, context) };
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn hl_cef_answer_question(
+    data: *const c_void,
+    len: isize,
+    callback: Callback,
+    context: *mut c_void,
+) {
+    let result = if data.is_null() || !(1..=65_536).contains(&len) {
+        failure(RefusalCode::InvalidRequest, "Malformed question answer")
+    } else {
+        // The Agent's signed connection owns the NSData until this call returns.
+        let bytes = unsafe { std::slice::from_raw_parts(data.cast::<u8>(), len as usize) };
+        match std::panic::catch_unwind(|| serde_json::from_slice(bytes).map(answer_question)) {
+            Ok(Ok(reply)) => reply,
+            Ok(Err(_)) => failure(RefusalCode::InvalidRequest, "Malformed question answer"),
+            Err(_) => failure(RefusalCode::UiUnavailable, "The question could not be answered"),
+        }
+    };
+    let bytes = serde_json::to_vec(&result).unwrap_or_default();
+    unsafe { callback(bytes.as_ptr().cast(), bytes.len() as isize, context) };
+}
+
+fn valid_question_answer(request: &QuestionAnswerRequest) -> bool {
+    let valid_id = |id: &str| {
+        (1..=128).contains(&id.len())
+            && id.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
+    };
+    if request.version != VERSION
+        || !valid_id(&request.machine_id)
+        || !request.device_id.strip_prefix("dv_").is_some_and(valid_id)
+        || !request.conversation_id.starts_with("tab-")
+        || !valid_id(&request.conversation_id)
+        || !request.question_id.strip_prefix("q:").is_some_and(|id| {
+            (1..=254).contains(&id.len())
+                && id.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b':' | b'.'))
+        })
+        || Uuid::parse_str(&request.op_id).is_err()
+        || !(1..=4).contains(&request.answers.len())
+    {
+        return false;
+    }
+    request.answers.iter().enumerate().all(|(index, answer)| {
+        answer.i == index as u64
+            && match &answer.text {
+                Some(text) => {
+                    answer.choices.is_empty() && !text.trim().is_empty()
+                        && text.chars().count() <= 2_000 && !text.contains('\0')
+                }
+                None => {
+                    (1..=8).contains(&answer.choices.len())
+                        && answer.choices.iter().all(|choice| *choice <= 7)
+                        && answer.choices.windows(2).all(|pair| pair[0] < pair[1])
+                }
+            }
+    })
+}
+
+fn answer_question(request: QuestionAnswerRequest) -> Reply {
+    if !valid_question_answer(&request) {
+        return failure(RefusalCode::InvalidRequest, "Invalid question answer");
+    }
+    let Ok(workspace_id) = Uuid::parse_str(&request.workspace_id) else {
+        return failure(RefusalCode::InvalidRequest, "Invalid workspace ID");
+    };
+    let Some(app) = APP.get() else {
+        return failure(RefusalCode::UiUnavailable, "The app is starting");
+    };
+    let Some(state) = app.try_state::<DesktopState>() else {
+        return failure(RefusalCode::UiUnavailable, "The workspace registry is loading");
+    };
+    let (workspace, existing_window) = {
+        let desktop = state.lock().unwrap();
+        let Ok(workspace) = desktop.registry.get(workspace_id) else {
+            return failure(RefusalCode::UiUnavailable, "This workspace is unavailable");
+        };
+        (workspace, desktop.windows.get(&workspace_id).cloned())
+    };
+    if !workspace.signed_in {
+        return failure(RefusalCode::UiUnavailable, "Sign in to this workspace");
+    }
+    let window = match existing_window {
+        Some(window) => window,
+        None => {
+            let Ok(window) = desktop::on_main(app.clone(), move |app| {
+                desktop::open_workspace(app, workspace_id, false)
+            }) else {
+                return failure(RefusalCode::UiUnavailable, "This workspace could not be opened");
+            };
+            window
+        }
+    };
+    let answers: Vec<_> = request.answers.iter().map(|answer| {
+        let mut item = json!({"i": answer.i, "choices": answer.choices});
+        if let Some(text) = &answer.text {
+            item["text"] = json!(text);
+        }
+        item
+    }).collect();
+    let body = json!({
+        "opId": request.op_id, "conversationId": request.conversation_id,
+        "questionId": request.question_id, "answers": answers,
+    });
+    match crate::signin::post_as_workspace_owner(
+        &window.ui_cdp, &workspace, "api/v2/cmd/answer", Some(&request.machine_id), &request.device_id, &body,
+    ) {
+        Ok(reply) if reply["r"] == "accepted" => Reply::Success(Success {
+            version: VERSION,
+            result: serde_json::Map::new(),
+        }),
+        Ok(_) => failure(RefusalCode::InvalidRequest, "The runtime did not accept the answer"),
+        Err(_) => failure(RefusalCode::OutcomeUnknown, "The runtime did not confirm the answer"),
+    }
 }
 
 fn failure(code: RefusalCode, message: impl Into<String>) -> Reply {

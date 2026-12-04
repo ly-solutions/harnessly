@@ -56,6 +56,8 @@ final class NotchSnapshotTests: XCTestCase {
         update.update = .init(version: "0.3.15", note: "Чёлка и быстрый вход")
         var oneAgent = NotchSnapshot()
         oneAgent.agents = [shell]
+        var answering = snapshot
+        answering.answers[try XCTUnwrap(review.question?.id)] = .sending
         let output = ProcessInfo.processInfo.environment["AGENT_NOTCH_SNAPSHOTS"].map {
             URL(fileURLWithPath: $0, isDirectory: true)
         }
@@ -74,6 +76,7 @@ final class NotchSnapshotTests: XCTestCase {
             ("10-one-agent", oneAgent, .widget(.agents), .agents, .agents, nil),
             ("11-question-peek", snapshot, nil, .question, .question,
              .init(kind: .reply, title: review.name, subtitle: "", agentID: review.id)),
+            ("12-question-sending", answering, .chat(review.id), .question, .question, nil),
         ]
 
         var heights: [String: Int] = [:]
@@ -113,11 +116,13 @@ final class NotchSnapshotTests: XCTestCase {
             id: key, name: title, status: status, startedAt: now.addingTimeInterval(-minutes * 60), progress: nil,
             needsReply: question, target: DesktopChatTarget(id: key, machine: "mac"),
             provider: provider, model: model,
+            questionID: question ? "q:review" : nil,
             gate: question ? .init(id: "q:review", items: [.init(
                 text: "можно прочитать папку договоров?", multi: false,
                 options: [.init(id: "0", label: "Разрешить", scope: nil), .init(id: "1", label: "Нет", scope: nil)]
             )]) : nil,
-            about: id == "shell" ? "Собирает .dmg на macOS-раннере и прогоняет смоук." : nil
+            about: id == "shell" ? "Собирает .dmg на macOS-раннере и прогоняет смоук." : nil,
+            deviceID: "dv_test"
         )
     }
 

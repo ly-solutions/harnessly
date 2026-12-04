@@ -965,8 +965,10 @@ func (r *Runtime) Attach(id, session, transcriptPath, agentSessionID string) err
 		}
 		if transcriptPath != "" && transcriptPath != c.rec.TranscriptPath {
 			// The first transcript of a conversation that began in v2 may hold a turn already (the agent writes it after
-			// the prompt, and the sync finds it later): its user entry is our message's, and its end is not news.
-			first := c.rec.TranscriptPath == ""
+			// the prompt, and the sync finds it later): its user entry is our message's, and its end is not news. A
+			// transcript the chat named before but read nothing of (Antigravity's bridge names the session's file
+			// before the agent writes it) is no different: the page has seen none of the new file's lines.
+			first := c.rec.TranscriptPath == "" || c.fd == nil || c.fd.Size() == 0
 			c.rec.TranscriptPath = transcriptPath
 			c.openFeed()
 			c.feedUpdateOf(c.fd.Load(), first, true, now)

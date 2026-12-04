@@ -41,7 +41,8 @@ struct NotchFeed {
                         needsReply: chat.needsReply,
                         target: chat.machineId.map { DesktopChatTarget(id: id, machine: $0) },
                         provider: chat.provider, model: chat.model,
-                        questionID: chat.questionId, permissionID: chat.permissionId, gate: chat.gate
+                        questionID: chat.questionId, permissionID: chat.permissionId, gate: chat.gate,
+                        deviceID: space.deviceId
                     ))
                 }
                 if chat.state == "completed" {
@@ -87,6 +88,7 @@ struct NotchFeed {
         let id: String
         let name: String?
         let origin: String
+        let deviceId: String?
         let chats: [Chat]?
         let online: Bool?
         let feedReady: Bool?

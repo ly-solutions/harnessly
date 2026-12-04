@@ -9,7 +9,7 @@ final class AgentNotchBridge {
     private var observer: NSObjectProtocol?
 
     init(stopComputerUse: @escaping () -> Void, updateAction: @escaping (NotchUpdateAction, String) -> Void) {
-        notch = AgentNotch(stopComputerUse: stopComputerUse, updateAction: updateAction)
+        notch = AgentNotch(stopComputerUse: stopComputerUse, updateAction: updateAction, answer: sendNotchAnswer)
     }
 
     func setDesktopUpdate(_ update: NotchUpdate?) {
