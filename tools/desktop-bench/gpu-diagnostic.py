@@ -36,9 +36,13 @@ const root = location.pathname;
 const firstPaint = new Promise(resolve => requestAnimationFrame(() => fetch(root + '/paint', {{
   method:'POST', body:'{{}}'
 }}).finally(resolve)));
+const ui = window.harnesslyPerformanceFixture;
+const gpu = ui.gpu().then(async result => {{
+  await fetch(root + '/gpu', {{method:'POST', body:JSON.stringify(result)}});
+  return result;
+}});
 firstPaint.then(async () => {{
-  const ui = window.harnesslyPerformanceFixture;
-  const report = {{ gpu: await ui.gpu(), frames: await ui.run(main, document.querySelector('aside')) }};
+  const report = {{ gpu: await gpu, frames: await ui.run(main, document.querySelector('aside')) }};
   await fetch(root + '/result', {{ method:'POST', body:JSON.stringify(report) }});
 }});
 </script>"""
@@ -135,6 +139,14 @@ def run(name, binary, port, work, proof, chrome=False):
                     raise RuntimeError(f"{name} exited with {proc.returncode}")
                 gpu_pids.update(pid for pid, row in processes(proc.pid).items() if row[2] == "gpu-process")
                 time.sleep(0.25)
+            if f"/{name}/result" not in Fixture.results:
+                report = {
+                    "error": "No frame metrics before timeout",
+                    "gpu": Fixture.results.get(f"/{name}/gpu", (None, None))[1],
+                    "gpuPidsDuringLoad": sorted(gpu_pids),
+                }
+                print(f"{name}: {json.dumps(report)}", flush=True)
+                return report
             report = Fixture.results[f"/{name}/result"][1]
             report["firstDocumentFrameMs"] = (Fixture.results[f"/{name}/paint"][0] - t0) * 1000
             report["gpuPidsDuringLoad"] = sorted(gpu_pids)
@@ -184,8 +196,8 @@ with tempfile.TemporaryDirectory(prefix="cef-gpu-") as directory:
             chrome = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
             results = {
                 "signed": run("signed", signed / relative, port, work, proof),
-                "adHocControl": run("control", comparison / relative, port, work, proof),
                 "chrome": run("chrome", chrome, port, work, proof, chrome=True),
+                "adHocControl": run("control", comparison / relative, port, work, proof),
             }
             (proof / "gpu.json").write_text(json.dumps(results, indent=2))
         finally:
