@@ -90,6 +90,8 @@ pub fn reveal_on_paint(view: &Webview, origin: &Origin) -> Result<()> {
         }
         let _ = desktop::on_main(view.app_handle().clone(), move |_| {
             unsafe { hl_cef_startup_finish(window.ns_window()?) };
+            #[cfg(feature = "smoke")]
+            crate::startup_mark("startup_overlay_removed");
             Ok(())
         });
     });

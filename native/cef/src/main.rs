@@ -97,6 +97,11 @@ fn hub_view(
         attrs.microphone = Some((origin.clone(), microphone::authorize));
     }
     attrs.ipc_origin = Some(origin);
+    attrs.initialize_in_renderer = true;
+    #[cfg(feature = "smoke")]
+    if std::env::var_os("HARNESSLY_CEF_BENCH_DEFERRED_HUB").is_some() {
+        attrs.initialize_in_renderer = false;
+    }
     if label.starts_with("ui-") {
         let window = window.clone();
         attrs.desktop_protocol = Some((
@@ -282,6 +287,8 @@ fn entry() -> Result<()> {
     } else {
         runtime
     };
+    #[cfg(feature = "smoke")]
+    let runtime = runtime.with_settings(|_| startup_mark("cef_initialize_enter"));
     #[cfg(target_os = "macos")]
     let runtime = if let Some(registry) = registry.as_ref().filter(|_| !background) {
         startup_window::prepare(runtime, registry, pending_url.is_some())?
