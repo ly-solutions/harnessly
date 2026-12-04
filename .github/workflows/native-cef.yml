@@ -167,6 +167,20 @@ jobs:
           NODE_EXTRA_CA_CERTS: ${{ runner.temp }}/desktop-tls/ca.pem
           HARNESSLY_TEST_EXTERNAL_PAGE: ${{ inputs.browser_url }}
         run: pnpm exec playwright test --config playwright.hub.config.ts e2e-hub/desktop-macos.spec.ts
+      - name: Repeat the installed clipboard check without the early AppKit window
+        if: always() && !cancelled() && github.ref == 'refs/heads/ci/hrn-1928-hosted'
+        id: desktop-journey-without-startup
+        working-directory: web
+        env:
+          PW_CHANNEL: chromium
+          HARNESSLY_TEST_MAC_NO_STARTUP_WINDOW: '1'
+          E2E_LOGS_DIR: ${{ runner.temp }}/desktop-without-startup-logs
+          HARNESSLY_TEST_MAC_TLS: ${{ runner.temp }}/desktop-tls
+          HARNESSLY_TEST_TLS_PROXY: ${{ runner.temp }}/desktop-bins/desktop-tls-proxy
+          NODE_EXTRA_CA_CERTS: ${{ runner.temp }}/desktop-tls/ca.pem
+          HARNESSLY_TEST_EXTERNAL_PAGE: ${{ inputs.browser_url }}
+        run: pnpm exec playwright test --config playwright.hub.config.ts e2e-hub/desktop-macos.spec.ts
+
       - name: Inspect the Agent after a desktop journey failure
         if: failure() && steps.desktop-journey.outcome == 'failure'
         timeout-minutes: 1
@@ -223,6 +237,7 @@ jobs:
           path: |
             web/e2e-hub-report
             ${{ runner.temp }}/desktop-journey-logs
+            ${{ runner.temp }}/desktop-without-startup-logs
       - uses: actions/upload-artifact@v7
         if: always()
         timeout-minutes: 5

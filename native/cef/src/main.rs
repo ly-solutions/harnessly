@@ -238,11 +238,15 @@ fn entry() -> Result<()> {
         .deep_link_schemes(["harnessly"])
         .command_line_arg("site-per-process", None::<String>);
     #[cfg(target_os = "macos")]
-    let runtime = if let Some(registry) = registry.as_ref().filter(|_| !background) {
-        startup_window::prepare(runtime, registry, pending_url.is_some())?
-    } else {
-        runtime
-    };
+    let startup_window = !cfg!(feature = "smoke")
+        || std::env::var_os("HARNESSLY_CEF_PROBE_WITHOUT_STARTUP_WINDOW").is_none();
+    #[cfg(target_os = "macos")]
+    let runtime =
+        if let Some(registry) = registry.as_ref().filter(|_| !background && startup_window) {
+            startup_window::prepare(runtime, registry, pending_url.is_some())?
+        } else {
+            runtime
+        };
     let app = tauri::Builder::default()
         .runtime(runtime)
         .invoke_handler(tauri::generate_handler![
