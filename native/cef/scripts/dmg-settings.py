@@ -9,7 +9,6 @@ if not resource.suffix:
 
 files = [(str(application), "Harnessly.app")]
 symlinks = {"Программы": "/Applications"}
-hide_extensions = ["Harnessly.app"]
 icon = str(application / "Contents" / "Resources" / resource)
 background = defines["background"]
 format = "UDZO"
