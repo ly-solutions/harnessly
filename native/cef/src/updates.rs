@@ -1,14 +1,10 @@
-use std::ffi::c_void;
-
-use tauri::{AppHandle, Manager, Window};
+use tauri::{AppHandle, Manager};
 
 use crate::desktop::DesktopState;
 
 unsafe extern "C" {
     fn hl_cef_start_updates() -> bool;
     fn hl_cef_check_for_updates();
-    fn hl_cef_update_window(window: *mut c_void, requires_restart: bool);
-    fn hl_cef_quit_when_closing() -> bool;
 }
 
 pub fn start(app: &AppHandle) -> bool {
@@ -20,17 +16,6 @@ pub fn start(app: &AppHandle) -> bool {
 pub fn check() {
     // The app menu dispatches this on the main thread.
     unsafe { hl_cef_check_for_updates() };
-}
-
-pub fn window(window: &Window, requires_restart: bool) {
-    if let Ok(native) = window.ns_window() {
-        // All callers run on the main thread with the Tauri window alive.
-        unsafe { hl_cef_update_window(native, requires_restart) };
-    }
-}
-
-pub fn quit_when_closing() -> bool {
-    unsafe { hl_cef_quit_when_closing() }
 }
 
 static APP: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();

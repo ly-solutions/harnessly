@@ -39,26 +39,6 @@ private func browserReply(_ data: UnsafeRawPointer?, _ count: Int, _ opaque: Uns
 }
 
 private final class DesktopBrowser: NSObject, HLAppBrowser {
-    func updateAction(_ request: Data, reply: @escaping (Data) -> Void) {
-        guard request.count <= 1024,
-              let value = try? JSONSerialization.jsonObject(with: request) as? [String: Any],
-              value.count == 3, value["version"] as? UInt32 == HLAgentXPCVersion,
-              let version = value["updateVersion"] as? String, !version.isEmpty,
-              version.utf8.count <= 64, !version.utf8.contains(0),
-              let action = value["action"] as? String,
-              ["restart", "onQuit", "dismiss"].contains(action) else {
-            reply(refused("Invalid desktop update action"))
-            return
-        }
-        DispatchQueue.main.async {
-            if hl_cef_update_action(version, action) {
-                reply(Data(#"{"version":1,"result":{}}"#.utf8))
-            } else {
-                reply(refused("The requested update is no longer ready"))
-            }
-        }
-    }
-
     func invoke(_ request: Data, reply: @escaping (Data) -> Void) {
         guard request.count <= 256 * 1024 else { reply(refused("Browser request too large")); return }
         let response = Unmanaged.passRetained(IncomingReply(reply)).toOpaque()
@@ -98,44 +78,6 @@ private final class DesktopAgent: @unchecked Sendable {
         connection.resume()
         return connection
     }
-}
-
-// All state and sends run on the main queue. Read the current snapshot after
-// attach so a slower handshake cannot overwrite a dismissal with stale data.
-private final class DesktopUpdatePublisher: @unchecked Sendable {
-    static let shared = DesktopUpdatePublisher()
-    private var snapshot: Data?
-    private var refresh: Timer?
-
-    func set(version: String?, note: String) {
-        let update: Any = version.map { ["version": $0, "note": note] as Any } ?? NSNull()
-        snapshot = try? JSONSerialization.data(withJSONObject: [
-            "version": HLAgentXPCVersion, "update": update,
-        ])
-        refresh?.invalidate()
-        refresh = version == nil ? nil : Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
-            self?.publish()
-        }
-        publish()
-    }
-
-    private func publish() {
-        guard snapshot != nil, let connection = DesktopAgent.shared.connect(),
-              let agent = connection.remoteObjectProxyWithErrorHandler({ _ in }) as? HLAgentControl else { return }
-        agent.attach { version in
-            guard version == HLAgentXPCVersion else { return }
-            DispatchQueue.main.async {
-                if let snapshot = self.snapshot { agent.desktopUpdate?(snapshot) { _ in } }
-            }
-        }
-    }
-}
-
-@_cdecl("hl_cef_publish_update")
-func publishUpdate(_ version: UnsafePointer<CChar>?, _ note: UnsafePointer<CChar>?) {
-    let version = version.map { String(cString: $0) }
-    let note = note.map { String(cString: $0) } ?? ""
-    DispatchQueue.main.async { DesktopUpdatePublisher.shared.set(version: version, note: note) }
 }
 
 @_cdecl("hl_cef_start_agent")
