@@ -14,6 +14,7 @@ struct NotchFeed {
         var unread: [NotchCompletion] = []
         var limits: [NotchLimit] = []
         var inbox: [NotchInboxItem] = []
+        var dropTargets: [NotchDropTarget] = []
         for space in state.spaces {
             spaces.append(.init(
                 id: space.id, name: space.name ?? URL(string: space.origin)?.host ?? space.origin,
@@ -32,6 +33,13 @@ struct NotchFeed {
             }
             for chat in space.chats ?? [] {
                 let id = NotchChatID(workspace: space.id, conversation: chat.conversationId)
+                if let machine = chat.machineId, let device = space.deviceId {
+                    let target = DesktopChatTarget(id: id, machine: machine)
+                    if target.url != nil {
+                        dropTargets.append(.init(target: target, name: chat.title, provider: chat.provider,
+                                                 updatedAt: chat.updatedAt, deviceID: device))
+                    }
+                }
                 chats[id] = chat
                 if let status = chat.statusText {
                     let subtitle = chat.online == false && !chat.needsReply ? "Нет связи с машиной" : status
@@ -71,7 +79,8 @@ struct NotchFeed {
         return NotchSnapshot(
             spaces: spaces, agents: agents, permissions: permissions.map { [$0] } ?? [],
             completion: completion, unreadCompletions: unread.sorted { $0.date > $1.date },
-            limits: limits, inbox: inbox.sorted { $0.at > $1.at }
+            limits: limits, inbox: inbox.sorted { $0.at > $1.at },
+            dropTargets: dropTargets.sorted { $0.updatedAt > $1.updatedAt }
         )
     }
 

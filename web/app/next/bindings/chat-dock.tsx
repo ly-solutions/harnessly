@@ -628,6 +628,22 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
 
   return (
     <>
+      <input
+        key={`${machine}:${conv}`}
+        hidden
+        type="file"
+        data-hl-notch-machine={machine}
+        data-hl-notch-chat={conv}
+        onChange={(event) => {
+          const input = event.currentTarget;
+          const file = input.files?.item(0);
+          const transfer = input.dataset.hlNotchTransfer;
+          if (!file || !transfer) return;
+          uploads.onFiles([file]);
+          input.dataset.hlNotchReceived = transfer;
+          input.value = '';
+        }}
+      />
       <ConnectionBanner
         connection={machineOff ? undefined : connection}
         machineName={machineName}

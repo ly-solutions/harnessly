@@ -9,7 +9,10 @@ final class AgentNotchBridge {
     private var observer: NSObjectProtocol?
 
     init(stopComputerUse: @escaping () -> Void, updateAction: @escaping (NotchUpdateAction, String) -> Void) {
-        notch = AgentNotch(stopComputerUse: stopComputerUse, updateAction: updateAction, answer: sendNotchAnswer)
+        notch = AgentNotch(
+            stopComputerUse: stopComputerUse, updateAction: updateAction,
+            answer: sendNotchAnswer, attach: attachNotchFile
+        )
     }
 
     func setDesktopUpdate(_ update: NotchUpdate?) {
@@ -24,6 +27,7 @@ final class AgentNotchBridge {
 
     func install() {
         guard observer == nil else { return }
+        DispatchQueue.global(qos: .utility).async { NotchDropFiles.prune() }
         if let json = hl_agent_spaces() {
             defer { hl_agent_free(json) }
             receive(Data(String(cString: json).utf8))

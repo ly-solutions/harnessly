@@ -131,6 +131,18 @@ pub struct QuestionAnswerRequest {
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NotchFileAttachment {
+    pub version: u32,
+    pub workspace_id: String,
+    pub device_id: String,
+    pub machine_id: String,
+    pub conversation_id: String,
+    pub drop_id: String,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Success {
     pub version: u32,
     pub result: serde_json::Map<String, serde_json::Value>,

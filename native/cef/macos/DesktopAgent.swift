@@ -88,6 +88,14 @@ private final class DesktopBrowser: NSObject, HLAppBrowser {
             hl_cef_answer_question(bytes.baseAddress, bytes.count, browserReply, response)
         }
     }
+
+    @objc func notchFileAttachment(_ request: Data, reply: @escaping (Data) -> Void) {
+        guard request.count <= 4_096 else { reply(refused("Attachment metadata is too large")); return }
+        let response = Unmanaged.passRetained(IncomingReply(reply)).toOpaque()
+        request.withUnsafeBytes { bytes in
+            hl_cef_attach_notch_file(bytes.baseAddress, bytes.count, browserReply, response)
+        }
+    }
 }
 
 private final class DesktopAgent: @unchecked Sendable {

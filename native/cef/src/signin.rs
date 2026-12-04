@@ -189,6 +189,20 @@ pub fn post_as_workspace_owner(
     if let Some(machine) = machine {
         url.query_pairs_mut().append_pair("machine", machine);
     }
+    let cookie = workspace_session_cookie(cdp, &url)?;
+    let http = client()?;
+    require_owned_device(&http, workspace, &cookie, paired_device)?;
+    Ok(http
+        .post(url)
+        .header(header::COOKIE, cookie)
+        .header("X-Harnessly-Device", workspace.browser_profile.to_string())
+        .json(body)
+        .send()?
+        .error_for_status()?
+        .json()?)
+}
+
+fn workspace_session_cookie(cdp: &Cdp, url: &Url) -> Result<String> {
     let cookies = cdp.command(None, "Network.getCookies", json!({"urls": [url.as_str()]}))?;
     let cookie = cookies["cookies"]
         .as_array()
@@ -206,24 +220,26 @@ pub fn post_as_workspace_owner(
             session.then(|| format!("{name}={value}"))
         })
         .ok_or("Sign in to this workspace")?;
-    let http = client()?;
-    let devices: Value = http
+    Ok(cookie)
+}
+
+fn require_owned_device(http: &Client, workspace: &Workspace, cookie: &str, paired_device: &str) -> Result<()> {
+    let response: Value = http
         .get(workspace_endpoint(workspace, "api/me/devices")?)
-        .header(header::COOKIE, &cookie)
+        .header(header::COOKIE, cookie)
         .send()?
         .error_for_status()?
         .json()?;
-    if !devices["devices"].as_array().into_iter().flatten().any(|device| device["id"] == paired_device) {
+    if !response["devices"].as_array().into_iter().flatten().any(|device| device["id"] == paired_device) {
         return Err("The signed-in workspace does not own this Mac".into());
     }
-    Ok(http
-        .post(url)
-        .header(header::COOKIE, cookie)
-        .header("X-Harnessly-Device", workspace.browser_profile.to_string())
-        .json(body)
-        .send()?
-        .error_for_status()?
-        .json()?)
+    Ok(())
+}
+
+pub fn verify_workspace_device(cdp: &Cdp, workspace: &Workspace, device: &str) -> Result<()> {
+    let url = workspace_endpoint(workspace, "api/me/devices")?;
+    let cookie = workspace_session_cookie(cdp, &url)?;
+    require_owned_device(&client()?, workspace, &cookie, device)
 }
 
 pub fn pair_device(

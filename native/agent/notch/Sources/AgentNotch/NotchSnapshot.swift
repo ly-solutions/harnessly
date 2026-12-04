@@ -224,6 +224,8 @@ struct NotchSnapshot: Equatable {
 
     var update: NotchUpdate?
     var answers: [NotchQuestion.ID: NotchAnswerStatus] = [:]
+    var dropTargets: [NotchDropTarget] = []
+    var fileDrop: NotchDropState?
 
     var leftWidgets: [NotchWidget] {
         var items: [NotchWidget] = []
@@ -280,11 +282,13 @@ enum NotchWidget: Hashable {
 enum NotchSurface: Hashable {
     case widget(NotchWidget)
     case chat(NotchChatID)
+    case fileDrop
 
     var width: CGFloat {
         switch self {
         case .widget(.agents), .widget(.inbox), .chat: 460
         case .widget: 400
+        case .fileDrop: 420
         }
     }
 }

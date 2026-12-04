@@ -99,6 +99,8 @@ private final class AgentControl: NSObject, HLAgentControl {
 }
 
 private final class AgentHost: NSObject, NSXPCListenerDelegate, @unchecked Sendable {
+    enum ContentKind { case question, attachment }
+
     private let requirement: String
     private let appURL: URL
     private let listener: NSXPCListener
@@ -170,7 +172,7 @@ private final class AgentHost: NSObject, NSXPCListenerDelegate, @unchecked Senda
     }
 
     @MainActor
-    func answerQuestion(_ request: Data, before deadline: DispatchTime, box: ReplyBox) {
+    func sendContent(_ request: Data, kind: ContentKind, before deadline: DispatchTime, box: ReplyBox) {
         guard .now() < deadline, !launchError else {
             box.finish(refused("ui_unavailable", "The desktop app is unavailable"))
             return
@@ -179,8 +181,12 @@ private final class AgentHost: NSObject, NSXPCListenerDelegate, @unchecked Senda
             let proxy = browser.remoteObjectProxyWithErrorHandler { _ in
                 box.finish(refused("outcome_unknown", "The answer was not confirmed"))
             } as? HLAppBrowser
-            guard let send = proxy?.questionAnswer else {
-                box.finish(refused("ui_unavailable", "The desktop app does not support notch replies"))
+            let send = switch kind {
+            case .question: proxy?.questionAnswer
+            case .attachment: proxy?.notchFileAttachment
+            }
+            guard let send else {
+                box.finish(refused("ui_unavailable", "The desktop app does not support this notch action"))
                 return
             }
             send(request) { box.finish($0) }
@@ -188,7 +194,7 @@ private final class AgentHost: NSObject, NSXPCListenerDelegate, @unchecked Senda
         }
         launchAppInBackground()
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(150)) {
-            self.answerQuestion(request, before: deadline, box: box)
+            self.sendContent(request, kind: kind, before: deadline, box: box)
         }
     }
 
@@ -263,9 +269,28 @@ func sendNotchAnswer(_ question: NotchQuestion, answers: [NotchItemAnswer], oper
         return
     }
     let box = ReplyBox()
-    host.answerQuestion(bytes, before: .now() + .seconds(8), box: box)
+    host.sendContent(bytes, kind: .question, before: .now() + .seconds(8), box: box)
+    waitForNotchReply(box, completion: completion)
+}
+
+@MainActor
+func attachNotchFile(_ file: NotchFileDrop, target: NotchDropTarget, completion: @escaping (Bool) -> Void) {
+    guard let host, let bytes = try? JSONSerialization.data(withJSONObject: [
+        "version": HLAgentXPCVersion, "workspaceId": target.id.workspace, "deviceId": target.deviceID,
+        "machineId": target.target.machine, "conversationId": target.id.conversation,
+        "dropId": file.id.uuidString, "name": file.name
+    ]) else {
+        completion(false)
+        return
+    }
+    let box = ReplyBox()
+    host.sendContent(bytes, kind: .attachment, before: .now() + .seconds(8), box: box)
+    waitForNotchReply(box, completion: completion)
+}
+
+private func waitForNotchReply(_ box: ReplyBox, completion: @escaping (Bool) -> Void) {
     DispatchQueue.global(qos: .userInitiated).async {
-        let response = box.wait(until: .now() + .seconds(40))
+        let response = box.wait(until: .now() + .seconds(55))
             .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
         let accepted = response?["version"] as? UInt32 == HLAgentXPCVersion
             && response?["result"] is [String: Any]

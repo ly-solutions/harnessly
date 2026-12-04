@@ -8,7 +8,7 @@
     "backgroundArgument": "--agent-background",
     "interfaces": {
       "HLAgentControl": ["- (void)attachWithReply:(void (^)(uint32_t version))reply;", "- (void)updateWorkspace:(NSData *)request reply:(void (^)(NSData *response))reply;", "- (void)permissions:(NSData *)request reply:(void (^)(NSData *response))reply;", "- (void)requestPermission:(NSData *)request reply:(void (^)(NSData *response))reply;", "@optional", "- (void)desktopUpdate:(NSData *)request reply:(void (^)(NSData *response))reply;"],
-      "HLAppBrowser": ["- (void)invoke:(NSData *)request reply:(void (^)(NSData *response))reply;", "@optional", "- (void)updateAction:(NSData *)request reply:(void (^)(NSData *response))reply;", "- (void)questionAnswer:(NSData *)request reply:(void (^)(NSData *response))reply;"]
+      "HLAppBrowser": ["- (void)invoke:(NSData *)request reply:(void (^)(NSData *response))reply;", "@optional", "- (void)updateAction:(NSData *)request reply:(void (^)(NSData *response))reply;", "- (void)questionAnswer:(NSData *)request reply:(void (^)(NSData *response))reply;", "- (void)notchFileAttachment:(NSData *)request reply:(void (^)(NSData *response))reply;"]
     }
   },
   "$defs": {
@@ -134,6 +134,20 @@
         "questionId": {"type": "string", "pattern": "^q:[A-Za-z0-9_:.-]{1,254}$"},
         "opId": {"type": "string", "format": "uuid"},
         "answers": {"type": "array", "items": {"$ref": "#/$defs/QuestionItemAnswer"}, "minItems": 1, "maxItems": 4}
+      }
+    },
+    "NotchFileAttachment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "workspaceId", "deviceId", "machineId", "conversationId", "dropId", "name"],
+      "properties": {
+        "version": {"type": "integer", "const": 1},
+        "workspaceId": {"type": "string", "format": "uuid"},
+        "deviceId": {"type": "string", "pattern": "^dv_[A-Za-z0-9_-]+$"},
+        "machineId": {"type": "string", "minLength": 1, "maxLength": 128},
+        "conversationId": {"type": "string", "minLength": 1, "maxLength": 128},
+        "dropId": {"type": "string", "format": "uuid"},
+        "name": {"type": "string", "minLength": 1, "maxLength": 1024}
       }
     },
     "Success": {

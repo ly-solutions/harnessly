@@ -176,7 +176,7 @@ fn send_prompt(chat: &Cdp, prompt: &str) -> Result<()> {
     click(chat, ".hx-stage .hx-composer button:has([data-i=arrow-up])")
 }
 
-fn check_notch_question(chat: &Cdp, hub: &str, workspace: uuid::Uuid, conversation: &str) -> Result<()> {
+fn check_notch_question(chat: &Cdp, hub: &str, workspace: uuid::Uuid, conversation: &str) -> Result<(String, String)> {
     let hub = serde_json::to_string(hub)?;
     let machine = evaluate(chat, &format!(r"(
         async () => {{
@@ -226,6 +226,40 @@ fn check_notch_question(chat: &Cdp, hub: &str, workspace: uuid::Uuid, conversati
         "document.body?.innerText.includes('Fake agent reply: got crust Thick and toppings Cheese, Basil')",
     )?;
     println!("Desktop journey: notch answer reached Claude through the workspace owner's session");
+    Ok((machine.to_owned(), device.to_owned()))
+}
+
+fn check_notch_file(chat: &Cdp, workspace: uuid::Uuid, machine: &str, device: &str, conversation: &str) -> Result<()> {
+    use std::{io::Write, os::unix::fs::OpenOptionsExt};
+
+    struct Stage(PathBuf);
+    impl Drop for Stage {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    let id = uuid::Uuid::new_v4();
+    let root = dirs::data_dir().ok_or("The test runner has no Application Support folder")?;
+    let directory = root.join("Harnessly Agent").join("Notch Drops").join(id.to_string().to_uppercase());
+    fs::create_dir_all(&directory)?;
+    let stage = Stage(directory);
+    let name = "notch-attachment-check.txt";
+    fs::OpenOptions::new().create_new(true).write(true).mode(0o600)
+        .open(stage.0.join(name))?.write_all(b"Notch drop test fixture\n")?;
+    let payload = json!({
+        "version": 1, "workspaceId": workspace, "deviceId": device, "machineId": machine,
+        "conversationId": conversation, "dropId": id, "name": name,
+    });
+    if !crate::xpc::attach_notch_file_for_smoke(payload)? {
+        return Err("The App did not attach the staged file to the selected chat".into());
+    }
+    let attachment = ".hx-stage .hx-attach[data-status=ready][title='notch-attachment-check.txt']";
+    let selector = serde_json::to_string(attachment)?;
+    when(chat, "the dropped file uploaded in the selected draft", 40,
+         &format!("Boolean(document.querySelector({selector}))"))?;
+    click(chat, &format!("{attachment} .hx-attach__x"))?;
+    println!("Desktop journey: notch drop reached the selected chat draft through its normal upload flow");
     Ok(())
 }
 
@@ -357,7 +391,8 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
     })?;
     println!("Desktop journey: hosted web opened a visible native CEF pane");
     let id = id.as_str().ok_or("Missing chat identifier")?;
-    check_notch_question(&chat, &hub, workspace_id, id)?;
+    let (machine, device) = check_notch_question(&chat, &hub, workspace_id, id)?;
+    check_notch_file(&chat, workspace_id, &machine, &device, id)?;
 
     evaluate(
         &chat,

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct NotchView: View {
     let snapshot: NotchSnapshot
@@ -22,8 +23,12 @@ struct NotchView: View {
     var updateAction: (NotchUpdateAction, String) -> Void = { _, _ in }
     var canUpdate = false
     var answerQuestion: (NotchQuestion, [NotchItemAnswer]) -> Void = { _, _ in }
+    var dropFile: ([NSItemProvider]) -> Bool = { _ in false }
+    var attachFileDrop: (NotchDropTarget) -> Void = { _ in }
+    var cancelFileDrop: () -> Void = {}
 
     @State private var activeTab = NotchTab.agents
+    @State private var dropHovered = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var alert: NotchPeek? { surface == nil ? peek : nil }
@@ -68,6 +73,9 @@ struct NotchView: View {
             return fittedWidth([snapshot.computerUse.first?.application ?? ""], padding: 205, minimum: 320, maximum: surface.width)
         case .widget(.limits):
             return fittedWidth(snapshot.limits.map { limitLabel($0) }, padding: 205, minimum: 320, maximum: surface.width)
+        case .fileDrop:
+            return fittedWidth(snapshot.dropTargets.map(\.name) + [snapshot.fileDrop?.file?.name ?? ""],
+                               padding: 86, minimum: 332, maximum: surface.width)
         }
     }
 
@@ -151,6 +159,13 @@ struct NotchView: View {
             if right != nil { zone(.right, width: wingWidths.1, label: "События") }
         }
         .frame(height: metrics.topHeight + 2)
+        .contentShape(Rectangle())
+        .overlay(alignment: .bottom) {
+            if dropHovered {
+                Capsule().fill(NotchStyle.lime).frame(height: 1).allowsHitTesting(false)
+            }
+        }
+        .onDrop(of: [.fileURL], isTargeted: $dropHovered, perform: dropFile)
     }
 
     private func zone(_ zone: NotchZone, width: CGFloat, label: String) -> some View {
@@ -233,6 +248,7 @@ struct NotchView: View {
         case .widget(.question): question
         case .widget(.computer): computer
         case .widget(.limits): limitsView
+        case .fileDrop: fileDropView
         case .chat(let id):
             if let agent = snapshot.agents.first(where: { $0.id == id }) {
                 chat(agent)
@@ -718,6 +734,61 @@ struct NotchView: View {
                     }
                 }
             }.padding(.horizontal, 8)
+        }
+    }
+
+    private var fileDropView: some View {
+        panel {
+            HStack(spacing: 9) {
+                Image(systemName: "square.and.arrow.up").foregroundStyle(NotchStyle.lime)
+                Text(snapshot.fileDrop?.file?.name ?? "Файл")
+                    .font(NotchStyle.text(13.5, weight: .semibold)).lineLimit(1)
+                Spacer()
+                Button(action: cancelFileDrop) {
+                    Image(systemName: "xmark").font(.system(size: 10)).frame(width: 22, height: 22)
+                }.buttonStyle(.plain)
+                    .accessibilityLabel("Отменить прикрепление")
+                    .disabled(snapshot.fileDrop?.attaching == true)
+            }
+            switch snapshot.fileDrop {
+            case .loading:
+                Label("Читаем файл", systemImage: "ellipsis").foregroundStyle(NotchStyle.secondary)
+            case .attaching:
+                Label("Прикрепляем файл к черновику", systemImage: "ellipsis").foregroundStyle(NotchStyle.secondary)
+            case .failed(nil):
+                Text("Не удалось прочитать файл. Перетащите его ещё раз.").foregroundStyle(NotchStyle.secondary)
+            case .ready, .failed:
+                if case .failed = snapshot.fileDrop {
+                    Text("Не удалось прикрепить файл. Выберите чат ещё раз.").foregroundStyle(NotchStyle.secondary)
+                }
+                if snapshot.dropTargets.isEmpty {
+                    Text("Нет доступных чатов").foregroundStyle(NotchStyle.secondary)
+                } else {
+                    Text("Прикрепить к черновику").foregroundStyle(NotchStyle.secondary)
+                    ViewThatFits(in: .vertical) {
+                        fileDropRows.fixedSize(horizontal: false, vertical: true)
+                        ScrollView { fileDropRows }.scrollIndicators(.hidden)
+                    }.frame(maxHeight: 240, alignment: .top)
+                }
+            case nil:
+                EmptyView()
+            }
+        }.font(NotchStyle.text(12))
+    }
+
+    private var fileDropRows: some View {
+        VStack(spacing: 2) {
+            ForEach(snapshot.dropTargets) { item in
+                Button { attachFileDrop(item) } label: {
+                    HStack(spacing: 8) {
+                        ModelMark(provider: item.provider)
+                        Text(item.name).lineLimit(1)
+                        Spacer()
+                        Text(snapshot.spaceName(item.id.workspace))
+                            .foregroundStyle(NotchStyle.secondary).lineLimit(1)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(NotchRowStyle())
+            }
         }
     }
 

@@ -58,6 +58,16 @@ final class NotchSnapshotTests: XCTestCase {
         oneAgent.agents = [shell]
         var answering = snapshot
         answering.answers[try XCTUnwrap(review.question?.id)] = .sending
+        let drop = NotchSnapshot(
+            spaces: [.init(id: team, name: "Команда"), .init(id: bank, name: "Банк")],
+            dropTargets: [
+                .init(target: try XCTUnwrap(shell.target), name: shell.name, provider: shell.provider,
+                      updatedAt: 0, deviceID: "dv_test"),
+                .init(target: try XCTUnwrap(review.target), name: review.name, provider: review.provider,
+                      updatedAt: 0, deviceID: "dv_bank")
+            ],
+            fileDrop: .ready(.init(id: try XCTUnwrap(UUID(uuidString: team)), name: "Скрин дашборда.png"))
+        )
         let output = ProcessInfo.processInfo.environment["AGENT_NOTCH_SNAPSHOTS"].map {
             URL(fileURLWithPath: $0, isDirectory: true)
         }
@@ -75,6 +85,7 @@ final class NotchSnapshotTests: XCTestCase {
             ("09-update", update, nil, nil, nil, nil),
             ("10-one-agent", oneAgent, .widget(.agents), .agents, .agents, nil),
             ("13-question-sending", answering, .chat(review.id), .question, .question, nil),
+            ("15-file-drop", drop, .fileDrop, nil, nil, nil),
         ]
 
         var heights: [String: Int] = [:]
@@ -133,7 +144,8 @@ final class NotchSnapshotTests: XCTestCase {
         var sent: [NotchItemAnswer] = []
         let notch = AgentNotch(
             defaults: defaults, stopComputerUse: {}, updateAction: { _, _ in },
-            answer: { _, answers, _, reply in sent = answers; reply(true) }
+            answer: { _, answers, _, reply in sent = answers; reply(true) },
+            attach: { _, _, reply in reply(false) }
         )
         defer {
             notch.setEnabled(false)
