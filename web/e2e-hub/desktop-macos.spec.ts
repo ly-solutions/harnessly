@@ -321,7 +321,7 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
         if (!desktopPIDFile) throw new Error('The installed app did not create its process ID file');
         const appPid = readFileSync(desktopPIDFile, 'utf8').trim();
         expect(appPid).toMatch(/^\d+$/);
-        execFileSync(click, [appPid], { stdio: 'inherit', timeout: 17_000 });
+        execFileSync(click, [appPid], { stdio: 'inherit', timeout: 50_000 });
       } else {
         // A headless browser cannot present the OS's confirmation for an external protocol.
         const address = await returnLink.getAttribute('href');

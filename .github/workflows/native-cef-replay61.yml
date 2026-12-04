@@ -1,0 +1,96 @@
+name: native-cef-replay61
+
+on:
+  push:
+    branches: [bench/hrn-1927-replay61]
+    paths: [.github/workflows/native-cef-replay61.yml]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: harnessly-cef-macos-arm64-smoke
+          run-id: 47419398835
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/signed-activation-app
+      - name: Install the unchanged signed 0.3.61 candidate
+        run: |
+          test "$(uname -m)" = arm64
+          mkdir -p "$HOME/Applications"
+          ditto -x -k "$RUNNER_TEMP/signed-activation-app/Harnessly-CEF-smoke.zip" "$HOME/Applications"
+          app="$HOME/Applications/Harnessly.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          echo "HARNESSLY_TEST_MAC_APP=$app" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Build the HTTPS test hub and use the runtime and CLI from the signed app
+        env:
+          CGO_ENABLED: '0'
+          GOFLAGS: -mod=readonly
+        run: |
+          brew install tmux bash
+          echo "HARNESSLY_TEST_BASH=$(brew --prefix bash)/bin/bash" >> "$GITHUB_ENV"
+          pnpm --dir web install --frozen-lockfile
+          pnpm --dir web build:bundle
+          pnpm --dir web exec playwright install chromium
+          bin="$RUNNER_TEMP/desktop-bins"
+          mkdir "$bin"
+          go build -tags webui -o "$bin/hub" ./cmd/hub
+          go build -o "$bin/desktop-tls-proxy" native/cef/tests/tlsproxy.go
+          ln -s "$HARNESSLY_TEST_MAC_APP/Contents/MacOS/harnessly-runtime" "$bin/runtime"
+          ln -s "$HARNESSLY_TEST_MAC_APP/Contents/MacOS/harnessly-machine" "$bin/agent"
+          ln -s "$HARNESSLY_TEST_MAC_APP/Contents/MacOS/harnessly" "$bin/harnessly"
+          echo "E2E_BIN_DIR=$bin" >> "$GITHUB_ENV"
+      - name: Trust the loopback test hub
+        run: native/cef/tests/macos-test-ca.sh install "$RUNNER_TEMP/desktop-tls"
+      - name: Build the native window click helper
+        run: xcrun swiftc -O native/cef/tests/activate-window.swift -o "$RUNNER_TEMP/activate-window"
+      - name: Verify macOS return, native clipboard and the first chat reply
+        working-directory: web
+        env:
+          PW_CHANNEL: chromium
+          E2E_LOGS_DIR: ${{ runner.temp }}/desktop-journey-logs
+          HARNESSLY_TEST_MAC_TLS: ${{ runner.temp }}/desktop-tls
+          HARNESSLY_TEST_TLS_PROXY: ${{ runner.temp }}/desktop-bins/desktop-tls-proxy
+          NODE_EXTRA_CA_CERTS: ${{ runner.temp }}/desktop-tls/ca.pem
+          HARNESSLY_TEST_MAC_CLIPBOARD: '1'
+          HARNESSLY_TEST_MAC_CLIPBOARD_ONLY: '1'
+          HARNESSLY_TEST_MAC_CI_ALLOW_LOCAL_NETWORK: '1'
+          HARNESSLY_TEST_MAC_NATIVE_CLICK: ${{ runner.temp }}/activate-window
+        run: |
+          mkdir -p "$E2E_LOGS_DIR"
+          sudo -n /usr/bin/log stream --style compact --level debug --predicate \
+            '((process == "nehelper" OR process == "UserEventAgent") AND (eventMessage CONTAINS[c] "local network" OR eventMessage CONTAINS[c] "ru.harnessly.desktop")) OR (process == "kernel" AND eventMessage CONTAINS "NECP")' \
+            > "$E2E_LOGS_DIR/local-network-policy.log" 2>&1 &
+          stream=$!
+          trap 'sudo -n kill "$stream" 2>/dev/null || true' EXIT
+          pnpm exec playwright test --config playwright.hub.config.ts e2e-hub/desktop-macos.spec.ts
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: harnessly-desktop-journey
+          path: |
+            web/e2e-hub-report
+            ${{ runner.temp }}/desktop-journey-logs
+      - name: Remove the journey's test issuer
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 2
+        run: native/cef/tests/macos-test-ca.sh remove "$RUNNER_TEMP/desktop-tls"

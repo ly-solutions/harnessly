@@ -3,8 +3,12 @@ import CoreGraphics
 import Foundation
 import Vision
 
-func fail(_ message: String) -> Never {
+func log(_ message: String) {
     FileHandle.standardError.write(Data("\(message)\n".utf8))
+}
+
+func fail(_ message: String) -> Never {
+    log(message)
     exit(1)
 }
 
@@ -75,11 +79,12 @@ func hideFrontmostTestBrowser(_ browser: NSRunningApplication) {
     up.post(tap: .cghidEventTap)
 }
 
-func allowLocalTestNetwork() throws {
-    guard ProcessInfo.processInfo.environment["HARNESSLY_TEST_MAC_CI_ALLOW_LOCAL_NETWORK"] == "1" else { return }
+func allowLocalTestNetwork() throws -> Bool {
+    guard ProcessInfo.processInfo.environment["HARNESSLY_TEST_MAC_CI_ALLOW_LOCAL_NETWORK"] == "1" else { return false }
     let systemDialog = "com.apple.UserNotificationCenter"
     guard let owner = NSWorkspace.shared.frontmostApplication,
-          owner.bundleIdentifier == systemDialog else { return }
+          owner.bundleIdentifier == systemDialog else { return false }
+    log("Capturing the frontmost macOS consent dialog")
     let capture = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
     defer { try? FileManager.default.removeItem(at: capture) }
     let screenshot = Process()
@@ -90,7 +95,9 @@ func allowLocalTestNetwork() throws {
     guard screenshot.terminationStatus == 0 else { fail("Could not capture the local network dialog") }
 
     let request = VNRecognizeTextRequest()
+    request.recognitionLevel = .fast
     request.recognitionLanguages = ["en-US"]
+    log("Reading the visible consent dialog labels")
     try VNImageRequestHandler(url: capture, options: [:]).perform([request])
     let lines = (request.results ?? []).compactMap { observation in
         observation.topCandidates(1).first.map { (text: $0.string, box: observation.boundingBox) }
@@ -114,12 +121,13 @@ func allowLocalTestNetwork() throws {
     guard let dialog = matching.min(by: { $0.area < $1.area }) else {
         fail("Could not identify the visible local network dialog")
     }
+    log("Clicking Allow on the verified Harnessly consent dialog")
     click(point)
     let deadline = Date().addingTimeInterval(6)
     repeat {
         if !onscreenWindows().contains(where: { $0[kCGWindowNumber as String] as? Int == dialog.id }) {
-            print("Allowed the confirmed Harnessly local network prompt on the test runner")
-            return
+            log("Allowed the confirmed Harnessly local network prompt on the test runner")
+            return true
         }
         RunLoop.current.run(until: Date().addingTimeInterval(0.05))
     } while Date() < deadline
@@ -132,11 +140,11 @@ guard CommandLine.arguments.count == 2, let pid = Int(CommandLine.arguments[1]),
       application.bundleIdentifier == "ru.harnessly.desktop" else {
     fail("Expected the running signed Harnessly process")
 }
-print("Foreground before returning by mouse: \(foreground()); target PID \(pid)")
+log("Foreground before returning by mouse: \(foreground()); target PID \(pid)")
 guard CGPreflightPostEventAccess() else {
     fail("The runner has no permission to post a native mouse event")
 }
-try allowLocalTestNetwork()
+var allowedNetwork = try allowLocalTestNetwork()
 
 var point = findTitleBar(of: pid, for: 1)
 if point == nil,
@@ -167,13 +175,13 @@ guard let point else {
     }
     fail("Harnessly has no exposed title bar to click; foreground: \(foreground())")
 }
-try allowLocalTestNetwork()
+if !allowedNetwork { allowedNetwork = try allowLocalTestNetwork() }
 click(point)
 RunLoop.current.run(until: Date().addingTimeInterval(0.8))
 if NSWorkspace.shared.frontmostApplication?.processIdentifier != processIdentifier {
-    print("Foreground after the first click: \(foreground())")
-    try allowLocalTestNetwork()
+    log("Foreground after the first click: \(foreground())")
+    if !allowedNetwork { _ = try allowLocalTestNetwork() }
     if let target = findTitleBar(of: pid, for: 2) { click(target) }
     RunLoop.current.run(until: Date().addingTimeInterval(0.8))
 }
-print("Posted a native click to the visible Harnessly window; foreground: \(foreground())")
+log("Posted a native click to the visible Harnessly window; foreground: \(foreground())")
