@@ -32,11 +32,50 @@ struct NotchView: View {
         metrics.wings(wingWidth(left, leading: true), wingWidth(right, leading: false))
     }
     private var width: CGFloat {
-        if let surface { return metrics.width(for: surface.width) }
-        if let alert { return metrics.width(for: alert.width) }
-        if update != nil { return metrics.width(for: 380) }
+        if let surface { return metrics.width(for: contentWidth(surface)) }
+        if let alert {
+            let text = [alert.title, alert.subtitle] + (alert.kind == .completion ? [snapshot.completion?.answer ?? ""] : [])
+            let minimum: CGFloat = alert.kind == .completion && !(snapshot.completion?.artifacts.isEmpty ?? true) ? 330 : 270
+            return metrics.width(for: fittedWidth(text, padding: 88, minimum: minimum, maximum: alert.width))
+        }
+        if let update {
+            return metrics.width(for: fittedWidth([update.note], padding: 72, minimum: 300, maximum: 380))
+        }
         return metrics.centerWidth + wingWidths.0 + wingWidths.1
     }
+
+    private func contentWidth(_ surface: NotchSurface) -> CGFloat {
+        switch surface {
+        case .widget(.agents), .widget(.inbox):
+            let agentLines = snapshot.agents.flatMap { agent in
+                [agent.name, agent.gate?.items.first?.text ?? agent.status]
+            }
+            let rows = agentLines + snapshot.inbox.map(\.title) + snapshot.unreadCompletions.map(\.name)
+            return fittedWidth(rows, padding: 105, minimum: 376, maximum: surface.width)
+        case .chat(let id):
+            let agent = snapshot.agents.first { $0.id == id }
+            let lines = [agent?.name ?? "", agent?.about ?? ""] + (agent?.gate?.items.map(\.text) ?? [])
+            return fittedWidth(lines, padding: 64, minimum: 360, maximum: surface.width)
+        case .widget(.question):
+            let text = snapshot.agents.first(where: \.needsReply)?.gate?.items.first?.text ?? snapshot.permissions.first?.name ?? ""
+            return fittedWidth([text], padding: 62, minimum: 330, maximum: surface.width)
+        case .widget(.computer):
+            return fittedWidth([snapshot.computerUse.first?.application ?? ""], padding: 205, minimum: 320, maximum: surface.width)
+        case .widget(.limits):
+            return fittedWidth(snapshot.limits.map { limitLabel($0) }, padding: 205, minimum: 320, maximum: surface.width)
+        }
+    }
+
+    private func fittedWidth(_ labels: [String], padding: CGFloat, minimum: CGFloat, maximum: CGFloat) -> CGFloat {
+        let widest = labels.map { textWidth($0) }.max() ?? 0
+        return min(maximum, max(minimum, widest + padding))
+    }
+
+    private func textWidth(_ text: String) -> CGFloat {
+        let font = NSFont.systemFont(ofSize: 13, weight: .semibold)
+        return ceil(text.size(withAttributes: [.font: font]).width)
+    }
+
     private var offset: CGFloat { compact ? (wingWidths.1 - wingWidths.0) / 2 : 0 }
 
     var body: some View {
@@ -130,8 +169,7 @@ struct NotchView: View {
         guard widget != nil else { return 0 }
         if leading { return 36 }
         let label = wingText(widget)
-        let font = NSFont.systemFont(ofSize: 13, weight: .semibold)
-        return ceil(label.size(withAttributes: [.font: font]).width) + (widget == .limits ? 42 : 22)
+        return textWidth(label) + (widget == .limits ? 42 : 22)
     }
 
     private func wingText(_ widget: NotchWidget?) -> String {
@@ -228,21 +266,22 @@ struct NotchView: View {
                     .lineLimit(1)
             }
             .padding(.bottom, 6)
-            if referenceDate == nil {
-                ViewThatFits(in: .vertical) {
-                    hubRows(tab).fixedSize(horizontal: false, vertical: true)
-                    ScrollView {
-                        hubRows(tab).padding(.bottom, 24)
+            ViewThatFits(in: .vertical) {
+                hubRows(tab).fixedSize(horizontal: false, vertical: true)
+                Group {
+                    if referenceDate != nil {
+                        hubRows(tab).frame(maxHeight: 296, alignment: .top)
+                    } else {
+                        ScrollView { hubRows(tab).padding(.bottom, 24) }
+                            .scrollIndicators(.hidden)
                     }
-                    .scrollIndicators(.hidden)
-                    .frame(height: 296)
-                    .mask(LinearGradient(stops: [.init(color: .black, location: 0.88),
-                                                 .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
                 }
-                .frame(maxHeight: 296, alignment: .top)
-            } else {
-                hubRows(tab).frame(maxHeight: 296, alignment: .top).clipped()
+                .frame(height: 296)
+                .clipped()
+                .mask(LinearGradient(stops: [.init(color: .black, location: 0.88),
+                                             .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
             }
+            .frame(maxHeight: 296, alignment: .top)
         }
         .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 12)
     }

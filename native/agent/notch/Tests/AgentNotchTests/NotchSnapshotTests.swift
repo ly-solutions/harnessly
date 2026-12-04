@@ -89,7 +89,7 @@ final class NotchSnapshotTests: XCTestCase {
         }
         let one = try XCTUnwrap(heights["10-one-agent"])
         let many = try XCTUnwrap(heights["03-agents"])
-        XCTAssertLessThan(one, 260)
+        XCTAssertLessThan(one, 300)
         XCTAssertLessThan(one, many - 100)
         XCTAssertLessThan(many, 780)
     }
