@@ -144,8 +144,10 @@ async function load(workspaceId) {
   pendingUrl = bootstrap.pendingUrl ?? null;
 }
 
-function openWorkspace(workspace) {
-  return invoke("desktop_open_workspace", { workspaceId: workspace.id });
+async function openWorkspace(workspace) {
+  await invoke("desktop_open_workspace", { workspaceId: workspace.id });
+  await load();
+  showSpaces();
 }
 
 function addWorkspace(url = "") {
