@@ -26,6 +26,7 @@ window.startVoiceSmoke = async () => {
             return value;
         };
         const samples = signal(microphone).then(complete('samples'));
+        const micTrack = microphone.getAudioTracks()[0];
 
         const tone = context.createOscillator();
         const reply = context.createMediaStreamDestination();
@@ -72,7 +73,7 @@ window.startVoiceSmoke = async () => {
                 Promise.all([samples, uplink, played().then(complete('played'))]),
                 new Promise((_, reject) => {
                     timeout = setTimeout(() => {
-                        reject(new Error(`Incomplete voice (${JSON.stringify(progress)}; ICE ${client.iceConnectionState}/${server.iceConnectionState})`));
+                        reject(new Error(`Incomplete voice (${JSON.stringify(progress)}; ICE ${client.iceConnectionState}/${server.iceConnectionState}; microphone ${micTrack.label}, muted=${micTrack.muted}, ${micTrack.readyState})`));
                     }, 8_000);
                 }),
             ]);

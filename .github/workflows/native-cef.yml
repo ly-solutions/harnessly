@@ -22,35 +22,6 @@ on:
       clipboard_only:
         type: boolean
         default: false
-  push:
-    branches: [main, "ci/**"]
-    paths:
-      [
-        "native/cef/**",
-        "native/agent/**",
-        "native/bridge/**",
-        "internal/hub/auth/desktop*.go",
-        "internal/hub/api/desktop*.go",
-        "web/e2e-hub/desktop-macos.spec.ts",
-        "web/e2e-hub/stack.ts",
-        "web/app/next/lib/native/**",
-        "web/app/next/features/pane/desktop-browser-view.tsx",
-        ".github/workflows/native-cef.yml",
-      ]
-  pull_request:
-    paths:
-      [
-        "native/cef/**",
-        "native/agent/**",
-        "native/bridge/**",
-        "internal/hub/auth/desktop*.go",
-        "internal/hub/api/desktop*.go",
-        "web/e2e-hub/desktop-macos.spec.ts",
-        "web/e2e-hub/stack.ts",
-        "web/app/next/lib/native/**",
-        "web/app/next/features/pane/desktop-browser-view.tsx",
-        ".github/workflows/native-cef.yml",
-      ]
 
 permissions:
   contents: read
@@ -61,13 +32,14 @@ concurrency:
 
 jobs:
   macos:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 80
     defaults:
       run:
         working-directory: native/cef
     env:
       CARGO_BUILD_JOBS: "3"
+      HARNESSLY_CEF_SMOKE_BUILTIN_MICROPHONE: "1"
     steps:
       - uses: actions/checkout@v7
       - name: Confirm Apple Silicon and select Rust

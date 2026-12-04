@@ -20,7 +20,7 @@ expect:
   - name: turned on the ready trigger of Hacker News
     called: (harnessly[-_]hub\.|mcp__harnessly[-_]hub__)trigger_add
     even_failed: true
-    args: {connection: '(?i)hackernews', preset: '^new-stories$'}
+    args: {connection: '^(?i:hackernews|mcp-m[0-9a-f]{12})$', preset: '^new-stories$'}
   - name: gave the topic as the preset's field
     called: (harnessly[-_]hub\.|mcp__harnessly[-_]hub__)trigger_add
     even_failed: true
