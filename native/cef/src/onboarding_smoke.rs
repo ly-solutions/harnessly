@@ -23,11 +23,78 @@ pub fn record_notification(chat: &str, shown: bool) {
 pub fn start(app: &AppHandle, proof: PathBuf) -> Result<()> {
     let app = app.clone();
     thread::spawn(move || {
-        let run = run(&app).and_then(|report| Ok(fs::write(proof, serde_json::to_vec(&report)?)?));
+        let run = run(&app, &proof)
+            .and_then(|report| Ok(fs::write(proof, serde_json::to_vec(&report)?)?));
         match run {
             Ok(()) => app.exit(0),
             Err(error) => {
                 eprintln!("Desktop onboarding journey failed: {error}");
+                app.exit(1);
+            }
+        }
+    });
+    Ok(())
+}
+
+pub fn start_relaunch(app: &AppHandle, proof: PathBuf) -> Result<()> {
+    let ui = view(app, "ui")?;
+    let app = app.clone();
+    thread::spawn(move || {
+        let measure = || -> Result<()> {
+            let chat = Cdp::new(ui)?;
+            let mut last = Value::Null;
+            let document = wait("interactive hub after relaunch", 45, || {
+                last = evaluate(
+                    &chat,
+                    r"(() => {
+                        const field = document.querySelector('.hx-composer__input');
+                        const nav = performance.getEntriesByType('navigation')[0];
+                        const resources = performance.getEntriesByType('resource').map(r => {
+                            const url = new URL(r.name);
+                            const path = url.origin === location.origin ? url.pathname
+                                .replace(/[0-9a-f]{8}(-[0-9a-f-]{27})?/ig, ':id')
+                                .replace(/tab-[a-z0-9]+/g, 'tab-:id') : '<external>';
+                            return [r.initiatorType, path, r.startTime, r.responseStart, r.responseEnd, r.transferSize];
+                        });
+
+                        return {
+                            ready: Boolean(field && !field.disabled && field.getClientRects().length),
+                            path: location.pathname, visibility: document.visibilityState,
+                            documentReadyMs: performance.now(), responseStartMs: nav?.responseStart,
+                            firstPaint: performance.getEntriesByType('paint').map(p => [p.name, p.startTime]),
+                            transferBytes: resources.reduce((n, r) => n + r[5], 0),
+                            document: [nav?.responseStart, nav?.responseEnd, nav?.domInteractive, nav?.domComplete],
+                            slowest: resources.toSorted((a, b) => (b[4] - b[2]) - (a[4] - a[2])).slice(0, 20),
+                            api: resources.filter(r => ['fetch', 'xmlhttprequest'].includes(r[0])).slice(0, 30)
+                        };
+                    })()",
+                )?;
+                Ok((last["ready"] == true).then(|| last.clone()))
+            }).map_err(|error| format!("{error}, last document: {last}"))?;
+            crate::startup_mark("hub_interactive");
+            let frames = evaluate(
+                &chat,
+                r"new Promise(resolve => {
+                    const observer = new PerformanceObserver(list => {
+                        observer.disconnect();
+                        resolve(list.getEntries().map(f => ({
+                            start: f.startTime, duration: f.duration, blocking: f.blockingDuration,
+                            scripts: f.scripts.map(s => [s.invokerType, s.duration])
+                        })));
+                    });
+                    observer.observe({type: 'long-animation-frame', buffered: true});
+                    setTimeout(() => { observer.disconnect(); resolve([]); }, 100);
+                })",
+            )?;
+            let mut document = document;
+            document["longFrames"] = frames;
+            fs::write(proof, serde_json::to_vec(&document)?)?;
+            Ok(())
+        };
+        match measure() {
+            Ok(()) => app.exit(0),
+            Err(error) => {
+                eprintln!("Desktop startup measurement failed: {error}");
                 app.exit(1);
             }
         }
@@ -64,7 +131,15 @@ fn when(cdp: &Cdp, label: &str, seconds: u64, js: &str) -> Result<Value> {
     let mut last_timeout = None;
     wait(label, seconds, || match evaluate(cdp, js) {
         Ok(value) => Ok((value != Value::Bool(false) && !value.is_null()).then_some(value)),
-        Err(error) if error.to_string().contains("timed out") => {
+        Err(error)
+            if [
+                "timed out",
+                "Inspected target navigated or closed",
+                "Execution context was destroyed",
+            ]
+            .iter()
+            .any(|reason| error.to_string().contains(reason)) =>
+        {
             last_timeout = Some(error.to_string());
             Ok(None)
         }
@@ -104,29 +179,31 @@ fn view(app: &AppHandle, label: &str) -> Result<Webview> {
 }
 
 fn send_prompt(chat: &Cdp, prompt: &str) -> Result<()> {
+    const FIELD: &str = "document.querySelector('.hx-stage .hx-composer__input')";
+    when(
+        chat,
+        "an enabled chat input",
+        20,
+        &format!(
+            "(() => {{ const field = {FIELD}; return Boolean(field && !field.disabled); }})()"
+        ),
+    )?;
     evaluate(
         chat,
-        "document.querySelector('.hx-stage .hx-composer__input').focus()",
+        &format!("(() => {{ const field = {FIELD}; field.focus(); field.select(); }})()"),
     )?;
     chat.command(None, "Input.insertText", json!({"text": prompt}))?;
-    chat.command(
-        None,
-        "Input.dispatchKeyEvent",
-        json!({
-            "type": "keyDown", "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13
-        }),
+    let expected = serde_json::to_string(prompt)?;
+    when(
+        chat,
+        "the composer received the full prompt",
+        15,
+        &format!("{FIELD}?.value === {expected}"),
     )?;
-    chat.command(
-        None,
-        "Input.dispatchKeyEvent",
-        json!({
-            "type": "keyUp", "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13
-        }),
-    )?;
-    Ok(())
+    click(chat, ".hx-stage .hx-composer button:has([data-i=arrow-up])")
 }
 
-fn run(app: &AppHandle) -> Result<Value> {
+fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
     let hub = env::var("HARNESSLY_CEF_JOURNEY_HUB")?;
     let picker_view = app
         .get_webview("workspace-picker")
@@ -165,6 +242,7 @@ fn run(app: &AppHandle) -> Result<Value> {
         100,
         "location.pathname !== '/signin' && Boolean(document.querySelector('.hx-stage .hx-composer__input'))",
     )?;
+    crate::editor_smoke::verify(&ui, &chat, ".hx-stage .hx-composer__input", "chat composer")?;
     send_prompt(&chat, "Desktop journey chat")?;
     let id = when(
         &chat,
@@ -173,21 +251,46 @@ fn run(app: &AppHandle) -> Result<Value> {
         r"document.body?.innerText.includes('Fake agent reply: Desktop journey chat') && (new URLSearchParams(location.search).get('c')?.match(/^agent:[^:]+:(tab-[^:]+)$/)?.[1] ?? location.pathname.match(/\/c\/(tab-[^/]+)$/)?.[1])",
     )?;
     println!("Desktop journey: chat answered through the real hub and runtime");
-
-    if evaluate(&chat, "Boolean(document.querySelector('.hx-pane .hx-tl'))")? != json!(true) {
-        click(&chat, "button.hx-header__tools[aria-pressed=false]")?;
+    if std::env::var_os("HARNESSLY_TEST_MAC_PERF").is_some() {
+        return crate::performance_smoke::run(app, &ui, &chat, proof);
     }
-    click(&chat, ".hx-tl button[id$='-agent-browser']")?;
+
+    let external = env::var("HARNESSLY_CEF_TEST_EXTERNAL_PAGE").ok();
+    let external_origin = if let Some(external) = external {
+        let cdp = Cdp::new(view(app, "pane")?)?;
+        let origin = url::Url::parse(&external)?.origin().ascii_serialization();
+        let expected = serde_json::to_string(&origin)?;
+        when(
+            &cdp,
+            "external HTTPS page opened by the conversation's CLI",
+            60,
+            &format!(
+                "location.origin === {expected} && document.readyState === 'complete' && Boolean(document.title && document.body?.innerText.trim()) && typeof window.harnessly === 'undefined' && typeof window.ipc === 'undefined'"
+            ),
+        ).map_err(|error| {
+            let position = evaluate(&cdp, "({origin:location.origin,title:document.title,state:document.readyState})");
+            format!("{error}, native pane: {position:?}")
+        })?;
+        println!("Desktop journey: the CLI opened {origin} in the native pane");
+        Some(origin)
+    } else {
+        if evaluate(&chat, "Boolean(document.querySelector('.hx-pane .hx-tl'))")? != json!(true) {
+            click(&chat, "button.hx-header__tools[aria-pressed=false]")?;
+        }
+        click(&chat, ".hx-tl button[id$='-agent-browser']")?;
+        None
+    };
     when(
         &chat,
         "native browser selector",
         20,
         "Boolean(document.querySelector('.hx-native-browser'))",
     )?;
-    if evaluate(
-        &chat,
-        "Boolean(document.querySelector('.hx-native-browser__locations'))",
-    )? == json!(true)
+    if external_origin.is_none()
+        && evaluate(
+            &chat,
+            "Boolean(document.querySelector('.hx-native-browser__locations'))",
+        )? == json!(true)
     {
         click(&chat, ".hx-native-browser__locations button:nth-of-type(2)")?;
     }
@@ -199,7 +302,7 @@ fn run(app: &AppHandle) -> Result<Value> {
     )?;
     evaluate(
         &chat,
-        "document.querySelector('.hx-native-browser__body input').focus()",
+        "(() => { const field = document.querySelector('.hx-native-browser__body input'); field.focus(); field.select(); })()",
     )?;
     chat.command(None, "Input.insertText", json!({"text": site}))?;
     evaluate(
@@ -222,7 +325,8 @@ fn run(app: &AppHandle) -> Result<Value> {
         let visible = desktop
             .windows
             .get(&id)
-            .is_some_and(|shell| shell.pane.browser_is_visible());
+            .and_then(|shell| shell.browser_pane())
+            .is_some_and(|pane| pane.browser_is_visible());
         Ok(visible.then_some(id))
     })?;
     println!("Desktop journey: hosted web opened a visible native CEF pane");
@@ -261,6 +365,7 @@ fn run(app: &AppHandle) -> Result<Value> {
         "onboarding": true,
         "chat": true,
         "browser": true,
+        "externalPage": external_origin,
         "notificationRequest": delivery,
     }))
 }

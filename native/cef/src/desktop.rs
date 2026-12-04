@@ -25,7 +25,7 @@ use crate::{
     xpc,
 };
 
-const PICKER: &str = "workspace-picker";
+pub(crate) const PICKER: &str = "workspace-picker";
 const LOCAL_COMMANDS: &[&str] = &[
     "desktop-bootstrap",
     "desktop-add-workspace",
@@ -48,12 +48,44 @@ pub struct Desktop {
 pub struct ShellWindow {
     pub ui: Webview,
     pub ui_cdp: Arc<Cdp>,
-    pub pane: Arc<Pane>,
+    workspace: Uuid,
+    browser_profile: Uuid,
+    pane: Arc<Mutex<Option<Arc<Pane>>>>,
 }
 
 impl ShellWindow {
     fn window(&self) -> Window {
         self.ui.window()
+    }
+
+    pub(crate) fn browser_pane(&self) -> Option<Arc<Pane>> {
+        self.pane.lock().unwrap().clone()
+    }
+
+    pub(crate) fn ensure_browser_pane(&self) -> Result<Arc<Pane>> {
+        if let Some(pane) = self.browser_pane() {
+            return Ok(pane);
+        }
+        let shell = self.clone();
+        Ok(on_main(self.ui.app_handle().clone(), move |app| {
+            if app.state::<DesktopState>().lock().unwrap().active != Some(shell.workspace) {
+                return Err("ui_unavailable: the workspace is no longer active".into());
+            }
+            if let Some(pane) = shell.browser_pane() {
+                return Ok(pane);
+            }
+            // Creation is serialized on the AppKit thread. Don't hold a mutex
+            // across CEF calls, which can run callbacks while creating the view.
+            let pane = Pane::new(
+                &shell.window(),
+                shell.ui.clone(),
+                shell.browser_profile,
+                shell.workspace,
+            )?;
+            pane.install_takeover()?;
+            *shell.pane.lock().unwrap() = Some(pane.clone());
+            Ok(pane)
+        })?)
     }
 }
 
@@ -72,6 +104,8 @@ pub fn setup(
         pending_url,
     }));
     let _ = xpc::start(app.handle().clone());
+    #[cfg(feature = "smoke")]
+    crate::startup_mark("agent_registration_scheduled");
     crate::hotkey::install(app.handle());
     if background {
         if let Some(id) = active {
@@ -240,10 +274,14 @@ pub fn menu(app: &AppHandle, id: &str) {
     }
     if let Some(state) = app.try_state::<DesktopState>() {
         let desktop = state.lock().unwrap();
-        if let Some(shell) = desktop.active.and_then(|id| desktop.windows.get(&id)) {
+        if let Some(pane) = desktop
+            .active
+            .and_then(|id| desktop.windows.get(&id))
+            .and_then(ShellWindow::browser_pane)
+        {
             match id {
-                "take-browser" => shell.pane.owner.human(),
-                "return-browser" => shell.pane.release(),
+                "take-browser" => pane.owner.human(),
+                "return-browser" => pane.release(),
                 _ => {}
             }
         }
@@ -433,6 +471,8 @@ fn show_picker(app: &AppHandle) -> Result<Webview> {
         .min_inner_size(470.0, 440.0)
         .build()?;
     hide_on_close(&window);
+    #[cfg(target_os = "macos")]
+    crate::startup_window::restore_geometry(&window)?;
     let mut builder =
         WebviewBuilder::<tauri::DynRuntime>::new(PICKER, WebviewUrl::App("index.html".into()))
             .on_navigation(move |url| url.origin() == navigation_origin)
@@ -445,8 +485,11 @@ fn show_picker(app: &AppHandle) -> Result<Webview> {
         .runtime_specific_attributes_mut()
         .as_cef_webview_attributes_mut()
         .ok_or("Expected the CEF runtime")?
-        .ipc_origin = Some(local_origin);
-    Ok(window.add_child(builder)?)
+        .ipc_origin = Some(local_origin.clone());
+    let view = window.add_child(builder)?;
+    #[cfg(target_os = "macos")]
+    crate::startup_window::reveal_on_paint(&view, &local_origin)?;
+    Ok(view)
 }
 
 fn hide_on_close(window: &Window) {
@@ -469,25 +512,35 @@ fn hide_on_close(window: &Window) {
     });
 }
 
-fn create_window(app: &AppHandle, workspace: &Workspace) -> Result<ShellWindow> {
+fn create_window(app: &AppHandle, workspace: &Workspace, visible: bool) -> Result<ShellWindow> {
     let id = workspace.id;
     let window = Window::builder(app, format!("space-{id}"))
         .title(&workspace.name)
         .inner_size(1200.0, 800.0)
         .min_inner_size(720.0, 500.0)
-        .visible(false)
+        .visible(visible)
         .build()?;
     hide_on_close(&window);
+    #[cfg(feature = "smoke")]
+    crate::startup_mark("window_adopted");
+    #[cfg(target_os = "macos")]
+    crate::startup_window::restore_geometry(&window)?;
+    let size = window
+        .inner_size()?
+        .to_logical::<f64>(window.scale_factor()?);
     let ui = crate::hub_view(
         &window,
         &format!("ui-{id}"),
         workspace.url.clone(),
         id,
-        1200.0,
-        800.0,
+        size.width,
+        size.height,
     )?;
+    #[cfg(target_os = "macos")]
+    crate::startup_window::reveal_on_paint(&ui, &workspace.url.origin())?;
+    #[cfg(feature = "smoke")]
+    crate::startup_mark("hub_view_created");
     let ui_cdp = Arc::new(Cdp::new(ui.clone())?);
-    let pane = Pane::new(&window, ui.clone(), workspace.browser_profile, id)?;
     let target = ui.clone();
     let parent = window.clone();
     window.on_window_event(move |event| {
@@ -497,7 +550,13 @@ fn create_window(app: &AppHandle, workspace: &Workspace) -> Result<ShellWindow> 
             let _ = target.set_size(size.to_logical::<f64>(scale));
         }
     });
-    Ok(ShellWindow { ui, ui_cdp, pane })
+    Ok(ShellWindow {
+        ui,
+        ui_cdp,
+        workspace: id,
+        browser_profile: workspace.browser_profile,
+        pane: Arc::new(Mutex::new(None)),
+    })
 }
 
 pub fn open_workspace(app: &AppHandle, id: Uuid, show: bool) -> Result<ShellWindow> {
@@ -517,13 +576,18 @@ pub fn open_workspace(app: &AppHandle, id: Uuid, show: bool) -> Result<ShellWind
     let shell = if let Some(existing) = existing {
         existing
     } else {
-        let shell = create_window(app, &workspace)?;
+        // On launch let AppKit show the workspace surface while Chromium
+        // creates the hosted hub and its companion browser profile.
+        let first_window = show && app.get_webview(PICKER).is_none() && old.is_none();
+        let shell = create_window(app, &workspace, first_window)?;
         state.lock().unwrap().windows.insert(id, shell.clone());
         shell
     };
     if show {
         if let Some(old) = old {
-            old.pane.owner.human();
+            if let Some(pane) = old.browser_pane() {
+                pane.owner.human();
+            }
             old.window().hide()?;
         }
         {
@@ -534,8 +598,9 @@ pub fn open_workspace(app: &AppHandle, id: Uuid, show: bool) -> Result<ShellWind
                 picker.window().hide()?;
             }
         }
-        shell.pane.install_takeover()?;
         shell.window().show()?;
+        #[cfg(feature = "smoke")]
+        crate::startup_mark("workspace_ready_to_show");
         shell.window().set_focus()?;
         xpc::activate(id);
     }
@@ -705,7 +770,9 @@ pub async fn desktop_remove_workspace(
                 desktop.windows.remove(&workspace.id)
             };
             if let Some(shell) = shell {
-                shell.pane.owner.human();
+                if let Some(pane) = shell.browser_pane() {
+                    pane.owner.human();
+                }
                 shell.window().destroy()?;
             }
             Ok(())
@@ -747,11 +814,19 @@ mod tests {
     #[test]
     fn gate_draft_link_is_scoped_to_one_conversation_and_option() {
         let base = "harnessly://open-workspace?workspaceId=2016a191-f973-472a-bc40-86595c8df27a&machineId=mac&conversationId=tab-a";
-        let parse = |suffix: &str| parse_notification_link(&Url::parse(&format!("{base}{suffix}")).unwrap());
+        let parse = |suffix: &str| {
+            parse_notification_link(&Url::parse(&format!("{base}{suffix}")).unwrap())
+        };
         assert!(parse("").unwrap().gate_draft.is_none());
         assert_eq!(
-            parse("&gateId=q%3Acursor&gateItem=1&gateOption=2").unwrap().gate_draft,
-            Some(GateDraft { id: "q:cursor".into(), item: 1, option: "2".into() })
+            parse("&gateId=q%3Acursor&gateItem=1&gateOption=2")
+                .unwrap()
+                .gate_draft,
+            Some(GateDraft {
+                id: "q:cursor".into(),
+                item: 1,
+                option: "2".into()
+            })
         );
         assert!(parse("&gateId=q%3Acursor&gateItem=1").is_none());
         assert!(parse("&gateId=q%3Acursor&gateItem=5&gateOption=2").is_none());

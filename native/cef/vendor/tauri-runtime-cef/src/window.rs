@@ -776,9 +776,23 @@ impl<T: UserEvent> WinitCefApp<T> {
     }
     prepare_window_attributes(event_loop, &mut attrs);
 
-    let window = event_loop
-      .create_window(attrs.inner.clone())
-      .map_err(|e| Error::CreateWindow(Box::new(e)))?;
+    #[cfg(target_os = "macos")]
+    let startup_window = {
+      let mut startup = self.context.startup_window.lock().unwrap();
+      if startup.as_ref().is_some_and(|(label, _)| label == &pending.label) {
+        startup.take().map(|(_, window)| window)
+      } else {
+        None
+      }
+    };
+    #[cfg(not(target_os = "macos"))]
+    let startup_window = None;
+    let window = match startup_window {
+      Some(window) => window,
+      None => event_loop
+        .create_window(attrs.inner.clone())
+        .map_err(|e| Error::CreateWindow(Box::new(e)))?,
+    };
 
     #[cfg(any(
       target_os = "linux",

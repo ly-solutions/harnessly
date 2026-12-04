@@ -20,6 +20,9 @@ import (
 const (
 	MaxArg     = 512
 	MaxMessage = 400
+
+	// NativeBrowserTab is an intent destination available only to the Mac shell.
+	NativeBrowserTab = "native-browser"
 )
 
 // IsTabKind says whether v names a kind of the registry.
@@ -72,6 +75,8 @@ type Targets struct {
 	// Resolve asks what the deployment's connections (an issue tracker, a wiki) and its documents provider make of an
 	// address, before any generic site: a zero Link is "none of mine". nil: nothing is asked.
 	Resolve func(ctx context.Context, text string) Link
+	// NativeBrowser permits an external URL intent from the owning chat's CLI.
+	NativeBrowser bool
 }
 
 // Link is where one address opens. Tab "link" is an address that opens in no tab of the pane: Reason says why
@@ -258,6 +263,15 @@ func pathTarget(text string) string {
 		}
 	}
 	return c
+}
+
+func nativeBrowserTarget(text string) string {
+	address, err := url.Parse(urlTarget(text))
+	if err != nil || address.Hostname() == "" || address.User != nil ||
+		(address.Scheme != "http" && address.Scheme != "https") {
+		return ""
+	}
+	return address.String()
 }
 
 func urlTarget(text string) string {
@@ -538,6 +552,11 @@ func (t Targets) parseOpen(tab, target any) (Command, string) {
 				return Command{Kind: "open", Tab: "task", Target: target}, ""
 			}
 			blocked = refusal
+			if blocked == "" && t.NativeBrowser {
+				if address := nativeBrowserTarget(text); address != "" {
+					return Command{Kind: "open", Tab: NativeBrowserTab, Target: address}, ""
+				}
+			}
 		}
 	case path:
 		c = pathTarget(text)

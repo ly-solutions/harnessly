@@ -6,6 +6,8 @@ mod hotkey;
 mod pane;
 mod signin;
 mod spaces;
+#[cfg(target_os = "macos")]
+mod startup_window;
 mod updates;
 mod xpc;
 
@@ -26,6 +28,8 @@ mod editor_smoke;
 
 #[cfg(feature = "smoke")]
 mod onboarding_smoke;
+#[cfg(feature = "smoke")]
+mod performance_smoke;
 
 use std::{error::Error, path::PathBuf};
 use tauri::{
@@ -87,6 +91,7 @@ fn hub_view(
         .as_cef_webview_attributes_mut()
         .ok_or("Expected CEF attributes")?;
     attrs.ipc_origin = Some(origin);
+    attrs.initialize_in_renderer = true;
     if label.starts_with("ui-") {
         let window = window.clone();
         attrs.desktop_protocol = Some((
@@ -165,7 +170,23 @@ fn open_shell(app: &tauri::AppHandle, hub: Url, profile: Uuid) -> Result<(Webvie
     Ok((ui, panel))
 }
 
+#[cfg(feature = "smoke")]
+pub(crate) fn startup_mark(phase: &str) {
+    use std::{sync::OnceLock, time::Instant};
+
+    static START: OnceLock<Instant> = OnceLock::new();
+    if std::env::var_os("HARNESSLY_CEF_STARTUP_PROOF").is_some() {
+        let start = START.get_or_init(Instant::now);
+        eprintln!(
+            "desktop-startup {phase} {:.2}",
+            start.elapsed().as_secs_f64() * 1000.0
+        );
+    }
+}
+
 fn entry() -> Result<()> {
+    #[cfg(feature = "smoke")]
+    startup_mark("entry");
     #[cfg(feature = "smoke")]
     let legacy_smoke = std::env::var_os("HARNESSLY_CEF_SMOKE");
     #[cfg(not(feature = "smoke"))]
@@ -210,11 +231,21 @@ fn entry() -> Result<()> {
     } else {
         (None, None)
     };
+    #[cfg(feature = "smoke")]
+    startup_mark("registry_loaded");
     let runtime = Cef::default()
         .sandbox(SandboxPolicy::Required)
         .root_cache_path(cache)
         .deep_link_schemes(["harnessly"])
         .command_line_arg("site-per-process", None::<String>);
+    #[cfg(feature = "smoke")]
+    let runtime = runtime.with_settings(|_| startup_mark("cef_initialize_enter"));
+    #[cfg(target_os = "macos")]
+    let runtime = if let Some(registry) = registry.as_ref().filter(|_| !background) {
+        startup_window::prepare(runtime, registry, pending_url.is_some())?
+    } else {
+        runtime
+    };
     let app = tauri::Builder::default()
         .runtime(runtime)
         .invoke_handler(tauri::generate_handler![
@@ -229,6 +260,8 @@ fn entry() -> Result<()> {
         ])
         .on_menu_event(|app, event| desktop::menu(app, event.id().as_ref()))
         .setup(move |app| {
+            #[cfg(feature = "smoke")]
+            startup_mark("cef_initialized");
             #[cfg(feature = "smoke")]
             if let Some(proof) = legacy_smoke {
                 desktop::install_menu(app.handle(), false)?;
@@ -253,6 +286,10 @@ fn entry() -> Result<()> {
             #[cfg(feature = "smoke")]
             if let Some(proof) = std::env::var_os("HARNESSLY_CEF_ONBOARDING_SMOKE") {
                 onboarding_smoke::start(app.handle(), proof.into())?;
+            }
+            #[cfg(feature = "smoke")]
+            if let Some(proof) = std::env::var_os("HARNESSLY_CEF_STARTUP_PROOF") {
+                onboarding_smoke::start_relaunch(app.handle(), proof.into())?;
             }
             Ok(())
         })

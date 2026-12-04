@@ -41,7 +41,7 @@ func isCommand(v any) bool {
 	tab, _ := o.Get("tab")
 	target, has := o.Get("target")
 	_, isStr := target.(string)
-	return kind == "open" && panel.IsTabKind(tab) && (!has || isStr) && optionalBool(o, "auto") && optionalBool(o, "reload")
+	return kind == "open" && (panel.IsTabKind(tab) || tab == panel.NativeBrowserTab) && (!has || isStr) && optionalBool(o, "auto") && optionalBool(o, "reload")
 }
 
 // optionalBool: the flag is absent or a boolean.

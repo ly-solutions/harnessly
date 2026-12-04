@@ -130,6 +130,21 @@ impl Webview {
       .find(|view| view.snapshot.document.as_ref() == Some(document))
   }
 
+  #[cfg(feature = "test-context-menu")]
+  pub fn test_paste_from_context_menu(&self, x: i32, y: i32) -> bool {
+    use cef::{MouseButtonType, MouseEvent, sys::cef_mouse_button_type_t::MBT_RIGHT};
+
+    let browser = self.browser();
+    let Some(host) = browser.host() else {
+      return false;
+    };
+    crate::cef_impl::client::context_menu::request_test_paste(&browser);
+    let point = MouseEvent { x, y, modifiers: 0 };
+    host.send_mouse_click_event(Some(&point), MouseButtonType::from(MBT_RIGHT), 0, 1);
+    host.send_mouse_click_event(Some(&point), MouseButtonType::from(MBT_RIGHT), 1, 1);
+    true
+  }
+
   /// Returns the [`cef::Browser`] backing this webview.
   ///
   /// From the browser you can reach the rest of the CEF API, such as the
@@ -734,6 +749,9 @@ impl<T: UserEvent> WinitCefApp<T> {
 
     let initialization_scripts = initialization_scripts(&mut pending.webview_attributes);
     let ipc_origin = pending.runtime_specific_attributes.ipc_origin.clone();
+    let initialize_in_renderer = pending.runtime_specific_attributes.initialize_in_renderer
+      && matches!(pending.url.scheme(), "http" | "https")
+      && ipc_origin.as_ref().is_some_and(|origin| pending.url.origin() == *origin);
     let uri_scheme_protocols: Arc<HashMap<_, _>> = Arc::new(
       pending
         .uri_scheme_protocols
@@ -802,7 +820,7 @@ impl<T: UserEvent> WinitCefApp<T> {
         window_id,
         webview_id,
         label: pending.label.clone(),
-        initial_url: Some(pending.url.as_str().to_string()),
+        initial_url: (!initialize_in_renderer).then(|| pending.url.as_str().to_string()),
         devtools_enabled,
         zoom_hotkeys_enabled,
         allowed_chrome_commands,
@@ -895,14 +913,35 @@ impl<T: UserEvent> WinitCefApp<T> {
       move |mut request_context| {
         request_context::apply_theme_scheme(request_context.as_ref(), theme);
 
-        // Create with an inert document so the BrowserHost exists before the real
-        // navigation; the real URL is loaded once the document-start script is set.
-        let initial_url = CefString::from(INITIAL_LOAD_URL);
+        let mut direct_load = false;
         let mut extra_info = ipc_origin.as_ref().and_then(|origin| {
           let dictionary = cef::dictionary_value_create()?;
           let key = CefString::from(crate::cef_impl::ipc::IPC_ORIGIN_KEY);
           let value = CefString::from(origin.ascii_serialization().as_str());
-          (dictionary.set_string(Some(&key), Some(&value)) != 0).then_some(dictionary)
+          if dictionary.set_string(Some(&key), Some(&value)) == 0 {
+            return None;
+          }
+          if initialize_in_renderer
+            && let Some(source) = initialization_script_source(
+              &initialization_scripts,
+              &custom_protocol_scheme,
+              &custom_scheme_domain_names,
+            )
+          {
+            let key = CefString::from(crate::cef_impl::ipc::IPC_PRELOAD_KEY);
+            direct_load = dictionary.set_string(
+              Some(&key),
+              Some(&CefString::from(source.as_str())),
+            ) != 0;
+          }
+          Some(dictionary)
+        });
+        // The trusted hosted view installs its script from the CEF renderer's
+        // main-frame V8 callback. Other views keep the deferred CDP sequence.
+        let initial_url = CefString::from(if direct_load {
+          real_initial_url.as_str()
+        } else {
+          INITIAL_LOAD_URL
         });
         let Some(browser) = cef::browser_host_create_browser_sync(
           Some(&window_info),
@@ -957,14 +996,16 @@ impl<T: UserEvent> WinitCefApp<T> {
         if let Some(user_agent) = &user_agent {
           apply_user_agent_override(&host, user_agent);
         }
-        load_initial_url_after_registering_initialization_scripts(
-          &browser,
-          &initialization_scripts,
-          &custom_protocol_scheme,
-          &custom_scheme_domain_names,
-          &real_initial_url,
-          &pending_initial_loads,
-        );
+        if !direct_load {
+          load_initial_url_after_registering_initialization_scripts(
+            &browser,
+            &initialization_scripts,
+            &custom_protocol_scheme,
+            &custom_scheme_domain_names,
+            &real_initial_url,
+            &pending_initial_loads,
+          );
+        }
 
         browser_tx
           .send(AppWebview {
@@ -1510,6 +1551,9 @@ pub struct CefWebviewAttributes {
   /// Trust Tauri IPC from this HTTP(S) origin in the main frame of this webview.
   /// A webview without this opt-in has neither an IPC binding nor an IPC scheme.
   pub ipc_origin: Option<url::Origin>,
+  /// Start directly on the trusted HTTP(S) origin. The renderer installs the
+  /// document scripts before any page script, in that origin's main frame only.
+  pub initialize_in_renderer: bool,
   /// Signals the application's protocol on first-party main document requests
   /// and reports whether the server rejected that protocol.
   pub desktop_protocol: Option<(u32, Arc<dyn Fn(bool) + Send + Sync>)>,
@@ -2345,7 +2389,7 @@ pub(crate) fn add_dev_tools_observer(
   })
 }
 
-fn devtools_initialization_script_source(
+fn initialization_script_source(
   initialization_scripts: &[CefInitScript],
   custom_protocol_scheme: &str,
   custom_scheme_domain_names: &[String],
@@ -2395,7 +2439,7 @@ fn register_initialization_scripts(
   initial_url: String,
   pending_initial_loads: &PendingInitialLoads,
 ) -> std::result::Result<bool, crate::DevToolsMessageIdExhausted> {
-  let Some(source) = devtools_initialization_script_source(
+  let Some(source) = initialization_script_source(
     initialization_scripts,
     custom_protocol_scheme,
     custom_scheme_domain_names,

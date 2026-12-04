@@ -2,6 +2,10 @@ name: native-cef
 
 on:
   workflow_dispatch:
+    inputs:
+      browser_url:
+        description: Optional public HTTPS page for the installed desktop journey
+        type: string
   push:
     branches: [main, "ci/**"]
     paths:
@@ -143,6 +147,12 @@ jobs:
         run: ditto -c -k --keepParent "$HARNESSLY_TEST_MAC_APP" "$RUNNER_TEMP/Harnessly-CEF-smoke.zip"
       - name: Trust the loopback test hub
         run: tests/macos-test-ca.sh install "$RUNNER_TEMP/desktop-tls"
+      - name: Prepare the Apple Silicon performance probes
+        if: github.ref == 'refs/heads/ci/hrn-1933-direct'
+        run: |
+          xcrun swiftc -O ../../tools/desktop-bench/window-probe.swift -o "$RUNNER_TEMP/first-window"
+          echo "HARNESSLY_TEST_MAC_WINDOW_PROBE=$RUNNER_TEMP/first-window" >> "$GITHUB_ENV"
+          echo "HARNESSLY_TEST_MAC_PERF=1" >> "$GITHUB_ENV"
       - name: Test hub sign-in, Agent pairing, chat and native pane
         working-directory: web
         env:
@@ -151,6 +161,7 @@ jobs:
           HARNESSLY_TEST_MAC_TLS: ${{ runner.temp }}/desktop-tls
           HARNESSLY_TEST_TLS_PROXY: ${{ runner.temp }}/desktop-bins/desktop-tls-proxy
           NODE_EXTRA_CA_CERTS: ${{ runner.temp }}/desktop-tls/ca.pem
+          HARNESSLY_TEST_EXTERNAL_PAGE: ${{ inputs.browser_url }}
         run: pnpm exec playwright test --config playwright.hub.config.ts e2e-hub/desktop-macos.spec.ts
       - name: Build the release app
         if: github.event_name != 'pull_request'
