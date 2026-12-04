@@ -5,6 +5,7 @@ import base64
 import concurrent.futures
 import contextlib
 import json
+import os
 import queue
 import struct
 import subprocess
@@ -304,6 +305,15 @@ class Bench:
         result = self.b.json("computer_ground", snapshot=state["snapshot"], element_description="Pointer sample")
         require(result.get("source") == "ax" and result["element"] == row_by_name(state, "pointer sample"),
                 "Grounding did not return the exact AX element")
+        if os.environ.get("HARNESSLY_GROUNDING_LOCAL_URL"):
+            frame = next(row["frame"] for row in state["elements"] if row["id"] == result["element"])
+            visual = snapshot(self.b, SAFARI, mode="vision")
+            require(not visual["elements"], "Expected the vision-only fixture")
+            point = self.b.json("computer_ground", snapshot=visual["snapshot"], element_description="Pointer sample button")
+            require(point.get("source") == "local_grounder", "The live model returned no local grounding candidate")
+            require(frame["x"] <= point["x"] < frame["x"] + frame["width"]
+                    and frame["y"] <= point["y"] < frame["y"] + frame["height"],
+                    "The live model placed its point outside the known button bounds")
 
     def safari_mutation(self):
         state = self.safari_open()

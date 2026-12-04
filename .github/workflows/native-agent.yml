@@ -7,6 +7,10 @@ on:
         description: Run the built-in app benchmark through the macOS Agent's MCP transport
         type: boolean
         default: false
+      model_grounding:
+        description: Run the local Holo2 model against the Safari fixture
+        type: boolean
+        default: false
   push:
     branches: [main, "ci/**"]
     paths:
@@ -100,6 +104,13 @@ jobs:
           codesign --verify --strict "$agent"
           [ "$("$agent" --version)" = "Harnessly Agent XPC 1" ]
           "$app/Contents/MacOS/harnessly-machine" --version
+      - uses: actions/setup-python@v6
+        if: inputs.model_grounding
+        with:
+          python-version: "3.12"
+      - name: Probe Metal and run the live Holo2 grounding case
+        if: inputs.model_grounding
+        run: bash tools/desktop-computer-bench/model-ci.sh "$RUNNER_TEMP/model-bench.json"
       - name: Run the 15-case macOS desktop benchmark
         if: inputs.desktop_benchmark
         run: bash tools/desktop-computer-bench/run-fixture.sh "$RUNNER_TEMP/computer-bench.json"

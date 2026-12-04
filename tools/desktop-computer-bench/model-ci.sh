@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if ! swift -e 'import Metal; import Darwin; exit(MTLCreateSystemDefaultDevice() == nil ? 1 : 0)'; then
+  echo 'SKIP Holo2 inference: no Metal device on the macOS runner'
+  exit 0
+fi
+echo 'Metal device is available'
+dir=$(mktemp -d "$RUNNER_TEMP/holo2-smoke.XXXXXX")
+pid=
+cleanup() {
+  if [ -n "$pid" ]; then
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  fi
+  rm -rf "$dir"
+}
+trap cleanup EXIT
+python3 -m venv "$dir/venv"
+"$dir/venv/bin/pip" -q install 'mlx-vlm==0.8.0' fastapi uvicorn
+export HARNESSLY_GROUNDING_LOCAL_URL=http://127.0.0.1:8765/v1
+"$dir/venv/bin/mlx_vlm.server" --host 127.0.0.1 --port 8765 --max-pixels 2000000 > "$dir/server.log" 2>&1 &
+pid=$!
+ready=0
+for _ in $(seq 1 90); do
+  if curl -fsS "$HARNESSLY_GROUNDING_LOCAL_URL/models" -o /dev/null 2>/dev/null; then ready=1; break; fi
+  if ! kill -0 "$pid" 2>/dev/null; then tail -30 "$dir/server.log"; exit 1; fi
+  sleep 1
+done
+if [ "$ready" != 1 ]; then tail -30 "$dir/server.log"; exit 1; fi
+if ! curl -fsS --max-time 480 "$HARNESSLY_GROUNDING_LOCAL_URL/chat/completions" -H 'Content-Type: application/json' \
+        --data '{"model":"mlx-community/Holo2-4B-4bit","messages":[{"role":"user","content":"Reply OK"}],"max_tokens":12}' \
+        -o "$dir/warmup.json"; then
+  tail -30 "$dir/server.log"
+  exit 1
+fi
+echo 'Holo2 model loaded and generated a warm-up response'
+bash tools/desktop-computer-bench/run-fixture.sh "$1" --case safari_ground

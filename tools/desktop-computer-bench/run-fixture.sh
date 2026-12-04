@@ -46,5 +46,7 @@ for _ in $(seq 1 100); do
   sleep 0.1
 done
 test -f "$state/agent/ready"
-python3 "$bench/bench.py" --out "$1" -- \
+output=$1
+shift
+python3 "$bench/bench.py" --out "$output" "$@" -- \
   "$fixture" --mcp "$state/agent" "$workspace"
