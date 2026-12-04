@@ -3,8 +3,8 @@
 // button sends, or stops the agent while it works. Keys are in keys.ts; ↑ in an empty field opens the earlier prompts
 // and the quick ones (prompt-history.tsx), «/» the commands, skills and settings of the agent (slash-palette.tsx). On a phone the dock rides over the keyboard.
 import AttachmentThumb from '@/next/ui/attachment-thumb';
-import { formatProgress, percentOf } from '@/next/ui/transfer';
-import { distinctFiles, pastedFiles } from '@/next/features/composer/distinct-files';
+import { formatBytes, formatProgress, percentOf } from '@/next/ui/transfer';
+import { pastedFiles } from '@/next/features/composer/distinct-files';
 import { useFileDrop } from '@/next/features/composer/use-file-drop';
 import ContextRing, { type IContextRingProps } from '@/next/features/composer/context-ring';
 import {
@@ -576,7 +576,7 @@ const Composer = (props: IComposerProps) => {
     // pixels, or the same bytes twice) is one.
     if (pasted.has(event.nativeEvent)) return;
     pasted.add(event.nativeEvent);
-    void distinctFiles(pastedFiles(files)).then(onFiles);
+    onFiles(pastedFiles(files));
   };
 
   let fullPlaceholder = props.placeholder ?? t(PLACEHOLDER_KEYS[mode], { mod: QUEUE_MOD });
@@ -655,15 +655,21 @@ const Composer = (props: IComposerProps) => {
               className="hx-attach"
               data-kind={file.kind}
               data-status={file.status}
-              data-big={(file.progress && file.progress.size >= BIG_UPLOAD_BYTES) || undefined}
+              data-big={
+                file.size !== undefined ||
+                (file.progress && file.progress.size >= BIG_UPLOAD_BYTES) ||
+                undefined
+              }
               title={file.name}
             >
               <AttachmentThumb item={file} className="hx-attach__thumb" inField />
               <span className="hx-attach__text">
                 <span className="hx-attach__name">{file.name}</span>
-                {file.progress && file.progress.size >= BIG_UPLOAD_BYTES && (
+                {file.progress && file.progress.size >= BIG_UPLOAD_BYTES ? (
                   <span className="hx-attach__meta">{formatProgress(file.progress)}</span>
-                )}
+                ) : file.size !== undefined ? (
+                  <span className="hx-attach__meta">{formatBytes(file.size)}</span>
+                ) : null}
               </span>
               {file.error && <span className="hx-attach__err">{file.error}</span>}
               <span

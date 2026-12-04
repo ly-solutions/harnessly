@@ -47,6 +47,7 @@ def prepare(original, app, identifier, version, prefix, key):
         SUFeedURL=prefix + "appcast.xml",
         SUPublicEDKey=key,
         SURequireSignedFeed=True,
+        SUVerifyUpdateBeforeExtraction=True,
     )
     with plist(app).open("wb") as f:
         plistlib.dump(info, f)

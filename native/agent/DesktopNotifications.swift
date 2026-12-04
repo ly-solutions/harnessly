@@ -105,15 +105,7 @@ final class DesktopNotifications: NSObject, UNUserNotificationCenterDelegate {
             completionHandler()
             return
         }
-        var route = URLComponents()
-        route.scheme = "harnessly"
-        route.host = "open-workspace"
-        route.queryItems = [
-            URLQueryItem(name: "workspaceId", value: workspace),
-            URLQueryItem(name: "machineId", value: machine),
-            URLQueryItem(name: "conversationId", value: conversation),
-        ]
-        let target = route.url
+        let target = DesktopChatTarget(id: .init(workspace: workspace, conversation: conversation), machine: machine).url
         DispatchQueue.main.async {
             if let target { NSWorkspace.shared.open(target) }
             completionHandler()

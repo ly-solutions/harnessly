@@ -3,10 +3,12 @@ package proxy_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ly-solutions/harnessly/internal/hub/hubtest"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
@@ -100,7 +102,7 @@ func TestClientAPIReadsChatsAndSendsPrompts(t *testing.T) {
 			`"state":{"k":"ready","since":3},"seenAt":1,"lastTurn":{"id":"c:t1#0","status":"done","startedAt":1,"endedAt":2,"toolCount":0,"snippet":"готово"},` +
 			`"queue":{"count":0,"paused":null},"gate":null,"recap":{"text":"Собрал отчёт","at":2}}`,
 		`{"id":"tab-b","rev":1,"title":"Сборка","cwd":"/work/shop","provider":"codex","lastPromptAt":4,"createdAt":1,"machineId":"local",` +
-			`"state":{"k":"working","since":3,"turnId":null,"compacting":false},"seenAt":9,"lastTurn":null,"queue":{"count":0,"paused":null},"gate":null}`,
+			` "model":{"id":"gpt-6.2-sol"},"state":{"k":"working","since":3,"turnId":null,"compacting":false},"seenAt":9,"lastTurn":null,"queue":{"count":0,"paused":null},"gate":null}`,
 		`{"id":"tab-t","rev":1,"title":"Тест","cwd":"/work/shop","provider":"claude","lastPromptAt":3,"machineId":"local","test":true,` +
 			`"state":{"k":"idle","since":1},"seenAt":0,"lastTurn":null,"queue":{"count":0,"paused":null},"gate":null}`,
 	}
@@ -110,8 +112,9 @@ func TestClientAPIReadsChatsAndSendsPrompts(t *testing.T) {
 	}
 	a.Emit(map[string]any{"event": hubproto.EventHistoryEvents, "ch": "convs", "epoch": "ep-1", "fromSeq": 1, "events": events})
 	a.Emit(map[string]any{"event": hubproto.EventHistoryBackfill, "ch": "conv:tab-a", "events": []json.RawMessage{json.RawMessage(
-		`{"type":"feed_reset","turns":[{"id":"c:t1#0","startedAt":1,"endedAt":2,"status":"done","answerEntryId":"c:t1#1"}],` +
+		`{"type":"feed_reset","turns":[{"id":"c:t1#0","startedAt":1,"endedAt":2,"status":"done","answerEntryId":"c:t1#1","outputs":[{"kind":"doc","title":"Сводка","ref":"https://example.com/doc"},{"kind":"delivery","title":"Локальный отчёт","ref":"/work/shop/result.csv"}]}],` +
 			`"entries":[{"id":"c:t1#0","turnId":"c:t1#0","at":1,"t":"user","text":"собери отчёт"},` +
+			`{"id":"c:t1#9","turnId":"c:t1#0","at":1,"t":"think","text":"не включать"},` +
 			`{"id":"c:t1#1","turnId":"c:t1#0","at":2,"t":"say","md":"Отчёт готов"}],"beforeTurnId":null,"history":{"from":""}}`)}})
 
 	waitFor(t, func() bool {
@@ -119,13 +122,35 @@ func TestClientAPIReadsChatsAndSendsPrompts(t *testing.T) {
 		if err != nil || len(feed.Chats) != 2 {
 			return false
 		}
+		result := feed.Chats[0].Result
 		return feed.Chats[0].State == "completed" && feed.Chats[0].CompletedAt == 2 &&
-			feed.Chats[1].State == "working" && feed.Chats[1].StartedAt == 3
+			result != nil && result.Answer == "Отчёт готов" &&
+			slices.Equal(result.Artifacts, []hubproto.DesktopArtifact{
+				{Kind: "doc", Title: "Сводка", URL: "https://example.com/doc"},
+				{Kind: "delivery", Title: "Локальный отчёт"},
+			}) && feed.Chats[1].State == "working" && feed.Chats[1].StartedAt == 3 &&
+			feed.Chats[1].Provider == "codex" && feed.Chats[1].Model == "gpt-6.2-sol"
 	})
 	other := s.SignIn("other@example.com")
 	feed, err := s.Hub.Proxy.DesktopChatFeed(context.Background(), other.ID)
 	if err != nil || len(feed.Chats) > 0 {
 		t.Fatalf("desktop feed crossed person boundary: %+v %v", feed, err)
+	}
+
+	limitSample := fmt.Sprintf(`{"codex":{"fiveHour":{"usedPct":63,"resetsAt":%d}}}`, time.Now().Add(time.Hour).Unix())
+	if _, err := s.DB.Exec(t.Context(), `INSERT INTO machine_cards (machine_id, usage, usage_owner_id)
+		VALUES (?, ?, ?) ON CONFLICT (machine_id) DO UPDATE SET usage = excluded.usage, usage_owner_id = excluded.usage_owner_id`,
+		a.MachineID, limitSample, other.ID); err != nil {
+		t.Fatal(err)
+	}
+	if feed, err = s.Hub.Proxy.DesktopChatFeed(t.Context(), owner.ID); err != nil || len(feed.Limits) != 0 {
+		t.Fatalf("read a sample belonging to a different owner: %+v %v", feed.Limits, err)
+	}
+	if _, err := s.DB.Exec(t.Context(), `UPDATE machine_cards SET usage_owner_id = ? WHERE machine_id = ?`, owner.ID, a.MachineID); err != nil {
+		t.Fatal(err)
+	}
+	if feed, err = s.Hub.Proxy.DesktopChatFeed(t.Context(), owner.ID); err != nil || len(feed.Limits) != 1 || feed.Limits[0].UsedPct != 63 {
+		t.Fatalf("missing the owner's sample: %+v %v", feed.Limits, err)
 	}
 
 	tok := connectApp(t, s, owner, []string{"read", "prompt"})

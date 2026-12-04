@@ -8,6 +8,8 @@
   <string>OcJGRXft4y5p/XWT8WoceqjiOuah4JAqH3/9KunQ4XM=</string>
   <key>SURequireSignedFeed</key>
   <true/>
+  <key>SUVerifyUpdateBeforeExtraction</key>
+  <true/>
   <key>SUEnableAutomaticChecks</key>
   <true/>
   <key>SUAutomaticallyUpdate</key>

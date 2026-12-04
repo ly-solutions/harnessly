@@ -2,12 +2,18 @@ import AppKit
 import CryptoKit
 import QuartzCore
 
+enum ComputerCursorActivity: String {
+    case click
+    case type
+}
+
 struct ComputerCursorState {
     let workspaceID: String
     let conversationID: String
     let label: String
     let color: NSColor
     let app: String
+    let activity: ComputerCursorActivity
 }
 
 @MainActor
@@ -30,18 +36,19 @@ final class ComputerCursors {
 
     func show(scope: String, workspace: String, conversation: String, app: String, at point: CGPoint, clicked: Bool) {
         guard let (screen, display, location) = locate(point) else { return }
+        let activity: ComputerCursorActivity = clicked ? .click : .type
         let old = cursors[scope]
         old?.cleanup?.cancel()
         var cursor: Cursor
         if let old, old.screenID == display, old.panel.frame == screen.frame {
             let state = ComputerCursorState(workspaceID: workspace, conversationID: conversation,
-                                            label: old.state.label, color: old.state.color, app: app)
+                                            label: old.state.label, color: old.state.color, app: app, activity: activity)
             cursor = Cursor(panel: old.panel, root: old.root, pointer: old.pointer, screenID: display, state: state)
             animate(cursor, to: location, clicked: clicked)
         } else {
             old?.panel.orderOut(nil)
             cursor = makeCursor(scope: scope, workspace: workspace, conversation: conversation,
-                                app: app, screen: screen, display: display)
+                                app: app, screen: screen, display: display, activity: activity)
             cursor.pointer.position = location
             cursor.panel.orderFrontRegardless()
             if clicked { ripple(in: cursor.root, at: location, color: cursor.state.color) }
@@ -86,7 +93,7 @@ final class ComputerCursors {
     }
 
     private func makeCursor(scope: String, workspace: String, conversation: String, app: String,
-                            screen: NSScreen, display: CGDirectDisplayID) -> Cursor {
+                            screen: NSScreen, display: CGDirectDisplayID, activity: ComputerCursorActivity) -> Cursor {
         let bounds = CGRect(origin: .zero, size: screen.frame.size)
         let panel = NSPanel(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel],
                             backing: .buffered, defer: false)
@@ -160,7 +167,7 @@ final class ComputerCursors {
         pill.addSublayer(title)
 
         let state = ComputerCursorState(workspaceID: workspace, conversationID: conversation,
-                                        label: label, color: color, app: app)
+                                        label: label, color: color, app: app, activity: activity)
         return Cursor(panel: panel, root: root, pointer: pointer, screenID: display, state: state)
     }
 

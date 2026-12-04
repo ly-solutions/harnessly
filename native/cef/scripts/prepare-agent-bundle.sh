@@ -30,7 +30,7 @@ if "infoPlist" not in macos:
     # Test and engineering bundles use a separate feed when their test needs one.
     with (Path(sys.argv[4]) / "Info.plist").open("rb") as f:
         info = plistlib.load(f)
-    for key in ("SUFeedURL", "SUPublicEDKey", "SURequireSignedFeed"):
+    for key in ("SUFeedURL", "SUPublicEDKey", "SURequireSignedFeed", "SUVerifyUpdateBeforeExtraction"):
         info.pop(key, None)
     test_info = scratch / "TestInfo.plist"
     with test_info.open("wb") as f:

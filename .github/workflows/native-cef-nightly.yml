@@ -152,7 +152,8 @@ jobs:
           done <<< "$previous"
           cp "$dist/$current" "$archives/"
           feed="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/"
-          printf '%s\n' "$SPARKLE_PRIVATE_KEY" | "$dist/generate_appcast" --ed-key-file -             --download-url-prefix "$feed" --maximum-versions 3 --maximum-deltas 2 "$archives"
+          printf '%s\n' "$SPARKLE_PRIVATE_KEY" | "$dist/generate_appcast" --ed-key-file - \
+            --download-url-prefix "$feed" --maximum-versions 3 --maximum-deltas 2 "$archives"
           shopt -s nullglob
           deltas=("$archives"/*.delta)
           gh release upload "$tag" "$dist/Harnessly-nightly-$VERSION-arm64.zip" "${deltas[@]}" --clobber

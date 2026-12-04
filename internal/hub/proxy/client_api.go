@@ -142,8 +142,10 @@ type convRecord struct {
 	LastActivityAt int64  `json:"lastActivityAt"`
 	LastPromptAt   int64  `json:"lastPromptAt"`
 	State          struct {
-		K     string `json:"k"`
-		Since int64  `json:"since"`
+		K            string `json:"k"`
+		Since        int64  `json:"since"`
+		QuestionID   string `json:"questionId"`
+		PermissionID string `json:"permissionId"`
 	} `json:"state"`
 	SeenAt   int64 `json:"seenAt"`
 	LastTurn *struct {
@@ -160,6 +162,7 @@ type convRecord struct {
 	} `json:"queue"`
 	Gate *struct {
 		Kind string `json:"kind"`
+		ID   string `json:"id"`
 	} `json:"gate"`
 	Recap *struct {
 		Text string `json:"text"`
@@ -203,6 +206,9 @@ type ClientChat struct {
 	ActivityAt   int64   `json:"activityAt"`
 	stateSince   int64
 	completedAt  int64
+	lastTurnID   string
+	questionID   string
+	permissionID string
 	URL          string `json:"url"`
 }
 
@@ -233,6 +239,7 @@ func (s *Service) clientChatOf(rec convRecord, m clientMachine) ClientChat {
 	}
 	if rec.LastTurn != nil {
 		c.Snippet, c.LastTurn = rec.LastTurn.Snippet, &rec.LastTurn.Status
+		c.lastTurnID = rec.LastTurn.ID
 		c.Unread = rec.LastTurn.EndedAt != nil && *rec.LastTurn.EndedAt > rec.SeenAt
 		if rec.LastTurn.EndedAt != nil {
 			c.completedAt = *rec.LastTurn.EndedAt
@@ -243,6 +250,24 @@ func (s *Service) clientChatOf(rec convRecord, m clientMachine) ClientChat {
 	}
 	if rec.From != nil {
 		c.From = rec.From.Label
+	}
+	switch rec.State.K {
+	case "waiting-question":
+		c.questionID = rec.State.QuestionID
+	case "waiting-permission":
+		c.permissionID = rec.State.PermissionID
+	}
+	if rec.Gate != nil {
+		switch rec.Gate.Kind {
+		case "question":
+			if c.questionID == "" && rec.State.K == "waiting-question" {
+				c.questionID = rec.Gate.ID
+			}
+		case "permission", "plan":
+			if c.permissionID == "" && rec.State.K == "waiting-permission" {
+				c.permissionID = rec.Gate.ID
+			}
+		}
 	}
 	switch {
 	case rec.Gate != nil && rec.Gate.Kind != "":
@@ -287,10 +312,10 @@ func (s *Service) clientChatList(ctx context.Context, userID string) ([]ClientCh
 }
 
 // DesktopChatFeed exposes the same admitted chat headers as the client API,
-// without transcripts, filesystem paths or model credentials.
+// with the latest completed answer and its artifact titles. It does not expose intermediate turns or tool calls.
 func (s *Service) DesktopChatFeed(ctx context.Context, userID string) (hubproto.DeviceChatFeed, error) {
 	out := hubproto.DeviceChatFeed{Chats: []hubproto.DesktopChat{}}
-	chats, _, err := s.clientChatList(ctx, userID)
+	chats, machines, err := s.clientChatList(ctx, userID)
 	if err != nil {
 		return out, err
 	}
@@ -310,8 +335,17 @@ func (s *Service) DesktopChatFeed(ctx context.Context, userID string) (hubproto.
 				state = "completed"
 			}
 		}
+		var result *hubproto.DesktopResult
+		if state == "completed" && chat.lastTurnID != "" {
+			result, err = s.desktopChatResult(ctx, userID, chat.MachineID, chat.ID, chat.lastTurnID)
+			if err != nil {
+				return out, err
+			}
+		}
 		out.Chats = append(out.Chats, hubproto.DesktopChat{
 			ConversationID: chat.ID, MachineID: chat.MachineID, Title: clipDesktopTitle(chat.Title), State: state,
+			Provider: clipDesktopTitle(chat.Provider), Model: clipDesktopTitle(chat.Model), Result: result,
+			QuestionID: desktopGateID(chat.questionID, "q:"), PermissionID: desktopGateID(chat.permissionID, "p:"),
 			StartedAt: chat.stateSince, UpdatedAt: max(chat.ActivityAt, chat.stateSince, chat.completedAt), CompletedAt: chat.completedAt,
 			Unread: chat.Unread, Online: chat.Online,
 		})
@@ -319,6 +353,8 @@ func (s *Service) DesktopChatFeed(ctx context.Context, userID string) (hubproto.
 			break
 		}
 	}
+	out.Limits = s.desktopLimits(ctx, userID, machineIDs(machines))
+	s.fillDesktopGates(ctx, userID, out.Chats)
 	return out, nil
 }
 

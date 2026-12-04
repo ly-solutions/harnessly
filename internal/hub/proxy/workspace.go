@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/ly-solutions/harnessly/internal/viewonly"
 	"html"
 	"io/fs"
 	"net/http"
@@ -257,7 +258,11 @@ func (s *Service) workspaceAPI(w http.ResponseWriter, r *http.Request, p *auth.P
 		// machine answers.
 		tee := &usageTee{ResponseWriter: w}
 		s.forward(tee, clone, p.User, m)
-		s.keepUsage(r.Context(), m.ID, tee)
+		usageOwner := ""
+		if m.CreatedBy == p.User.ID && m.Holder() == p.User.ID && !viewonly.Watching(r.Context()) {
+			usageOwner = p.User.ID
+		}
+		s.keepUsage(r.Context(), m.ID, usageOwner, tee)
 		return
 	}
 	s.forward(w, clone, p.User, m)
