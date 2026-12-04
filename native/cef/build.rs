@@ -5,6 +5,7 @@ fn main() {
         "desktop_bootstrap",
         "desktop_add_workspace",
         "desktop_sign_in",
+        "desktop_sign_in_action",
         "desktop_open_workspace",
         "desktop_remove_workspace",
         "desktop_request_permission",

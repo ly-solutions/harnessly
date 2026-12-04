@@ -207,6 +207,7 @@ fn entry() -> Result<()> {
             desktop::desktop_bootstrap,
             desktop::desktop_add_workspace,
             desktop::desktop_sign_in,
+            desktop::desktop_sign_in_action,
             desktop::desktop_open_workspace,
             desktop::desktop_remove_workspace,
             desktop::desktop_request_permission

@@ -30,6 +30,7 @@ const LOCAL_COMMANDS: &[&str] = &[
     "desktop-bootstrap",
     "desktop-add-workspace",
     "desktop-sign-in",
+    "desktop-sign-in-action",
     "desktop-open-workspace",
     "desktop-remove-workspace",
     "desktop-request-permission",
@@ -42,6 +43,7 @@ pub struct Desktop {
     pub windows: HashMap<Uuid, ShellWindow>,
     pub active: Option<Uuid>,
     pending_url: Option<Url>,
+    sign_ins: HashMap<Uuid, Arc<signin::SignInControls>>,
 }
 
 #[derive(Clone)]
@@ -70,6 +72,7 @@ pub fn setup(
         windows: HashMap::new(),
         active: None,
         pending_url,
+        sign_ins: HashMap::new(),
     }));
     let _ = xpc::start(app.handle().clone());
     crate::hotkey::install(app.handle());
@@ -477,16 +480,24 @@ pub fn on_main<T: Send + 'static>(
 #[tauri::command]
 pub async fn desktop_sign_in(view: Webview, workspace_id: Uuid) -> std::result::Result<(), String> {
     picker_only(&view)?;
-    let workspace = view
-        .state::<DesktopState>()
-        .lock()
-        .unwrap()
-        .registry
-        .get(workspace_id)
-        .map_err(err)?;
     let app = view.app_handle().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let cookie = signin::sign_in(&workspace).map_err(err)?;
+    let (workspace, attempt) = {
+        let state = view.state::<DesktopState>();
+        let mut desktop = state.lock().unwrap();
+        if desktop.sign_ins.contains_key(&workspace_id) {
+            return Err("Вход уже начат. Откройте ту же ссылку или отмените вход.".into());
+        }
+        let workspace = desktop.registry.get(workspace_id).map_err(err)?;
+        let attempt = signin::SignInAttempt::new(&workspace).map_err(err)?;
+        desktop
+            .sign_ins
+            .insert(workspace_id, attempt.controls.clone());
+        (workspace, attempt)
+    };
+    let handle = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let app = handle;
+        let cookie = attempt.complete(&workspace).map_err(err)?;
         let account = signin::account_email(&workspace, &cookie);
         let shell = on_main(app.clone(), move |app| {
             open_workspace(app, workspace_id, false)
@@ -504,8 +515,39 @@ pub async fn desktop_sign_in(view: Webview, workspace_id: Uuid) -> std::result::
         }
         Ok(())
     })
-    .await
-    .map_err(err)?
+    .await;
+    app.state::<DesktopState>()
+        .lock()
+        .unwrap()
+        .sign_ins
+        .remove(&workspace_id);
+    result.map_err(err)?
+}
+
+#[tauri::command]
+pub async fn desktop_sign_in_action(
+    view: Webview,
+    workspace_id: Uuid,
+    action: String,
+) -> std::result::Result<&'static str, String> {
+    picker_only(&view)?;
+    let controls = view
+        .state::<DesktopState>()
+        .lock()
+        .unwrap()
+        .sign_ins
+        .get(&workspace_id)
+        .cloned();
+    let Some(controls) = controls else {
+        return if action == "status" {
+            Ok("idle")
+        } else {
+            Err("Активной ссылки для входа нет. Начните вход заново.".into())
+        };
+    };
+    tauri::async_runtime::spawn_blocking(move || controls.action(&action).map_err(err))
+        .await
+        .map_err(err)?
 }
 
 #[tauri::command]

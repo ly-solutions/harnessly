@@ -15,6 +15,7 @@ ap = argparse.ArgumentParser()
 endpoint = ap.add_mutually_exclusive_group(required=True)
 endpoint.add_argument("--mcp", help="the test runtime MCP address")
 endpoint.add_argument("--fixture-agent", help="path to the isolated test machine's agent.json")
+endpoint.add_argument("--stdio", action="store_true", help="exchange JSON-RPC with the native browser smoke process")
 ap.add_argument("--conversation", help="fixture conversation ID for a device call")
 ap.add_argument("--token", help="file with the runtime's cli-token")
 ap.add_argument("--page", required=True, help="the page to click on")
@@ -25,6 +26,7 @@ ap.add_argument("--test-chat", help="chat header for the contract test's in-proc
 a = ap.parse_args()
 token = open(a.token).read().strip() if a.token else ""
 url = a.mcp
+output = sys.stderr if a.stdio else sys.stdout
 fixture_agent = None
 if a.fixture_agent:
     if not a.device or not a.conversation:
@@ -74,13 +76,17 @@ def rpc(method, params=None):
     global seq
     seq += 1
     body = json.dumps({"jsonrpc": "2.0", "id": seq, "method": method, "params": params or {}}).encode()
-    req = urllib.request.Request(url, body, {"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
-                                             **({"x-cli-token": token} if token else {}),
-                                             **({"X-Test-Chat": a.test_chat} if a.test_chat else {})})
-    with urllib.request.urlopen(req, timeout=120) as r:
-        raw = r.read().decode()
-    if raw.startswith("event:") or raw.startswith("data:"):
-        raw = "\n".join(l[5:] for l in raw.splitlines() if l.startswith("data:"))
+    if a.stdio:
+        print(body.decode(), flush=True)
+        raw = sys.stdin.readline()
+    else:
+        req = urllib.request.Request(url, body, {"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
+                                                 **({"x-cli-token": token} if token else {}),
+                                                 **({"X-Test-Chat": a.test_chat} if a.test_chat else {})})
+        with urllib.request.urlopen(req, timeout=120) as r:
+            raw = r.read().decode()
+        if raw.startswith("event:") or raw.startswith("data:"):
+            raw = "\n".join(l[5:] for l in raw.splitlines() if l.startswith("data:"))
     out = json.loads(raw)
     if out.get("error"):
         raise SystemExit(f"{method}: {out['error']}")
@@ -94,7 +100,7 @@ def tool(name, **args):
     r = rpc("tools/call", {"name": name, "arguments": args})
     text = "".join(c.get("text", "") for c in r.get("content", []) if c.get("type") == "text")
     ms = round((time.monotonic() - t) * 1000)
-    print(f"{name} {json.dumps(args)} -> {ms} ms, error={bool(r.get('isError'))}\n{text[:600]}\n", flush=True)
+    print(f"{name} {json.dumps(args)} -> {ms} ms, error={bool(r.get('isError'))}\n{text[:600]}\n", file=output, flush=True)
     if r.get("isError"):
         raise SystemExit(f"{name} failed: {text}")
     return r, text, ms
@@ -105,8 +111,9 @@ def call(name, **args):
     return text, ms
 
 
-def reference(snapshot, label):
-    return next((m.group(1) for line in snapshot.splitlines() if label in line and (m := re.search(r"\[(e\d+)\]", line))), None)
+def reference(snapshot, role, label):
+    prefix = re.compile(r"^\s*\[([A-Za-z0-9_-]+)\]\s+" + re.escape(role) + r"\s+")
+    return next((match[1] for line in snapshot.splitlines() if label in line and (match := prefix.match(line))), None)
 
 
 def wait_for_text(name, text):
@@ -123,7 +130,7 @@ rpc("initialize", {"protocolVersion": "2025-03-26", "capabilities": {}, "clientI
 report = {}
 _, report["open_ms"] = call("chrome_open", url=a.page)
 snap, report["snapshot_ms"] = call("chrome_snapshot", interactive_only=True)
-ref = reference(snap, "Press me")
+ref = reference(snap, "button", "Press me")
 if not ref:
     raise SystemExit("no button in the snapshot")
 _, report["click_ms"] = call("chrome_click", id=ref)
@@ -134,7 +141,7 @@ if a.conformance:
     if not report["clicked"]:
         raise SystemExit("The click did not change the page")
     snapshot, _ = call("chrome_snapshot", interactive_only=True)
-    field = reference(snapshot, "Input for browser contract")
+    field = reference(snapshot, "textbox", "Input for browser contract")
     if not field:
         raise SystemExit("The snapshot omitted the named input")
     call("chrome_type", id=field, text="typed in the shared browser contract")
@@ -146,10 +153,10 @@ if a.conformance:
         raise SystemExit("The screenshot did not include image bytes")
     if not wait_for_text("chrome_console", "desktop-browser-contract-click"):
         raise SystemExit("The console omitted the page's click message")
-    if not wait_for_text("chrome_network", "contract-ping=1"):
+    if not wait_for_text("chrome_network", "/contract-ping"):
         raise SystemExit("The network log omitted the page's request")
     report["conformance"] = "passed"
 if a.out:
     json.dump(report, open(a.out, "w"), indent=2)
-print(json.dumps(report))
+print(json.dumps(report), file=output)
 sys.exit(0 if report["clicked"] else 1)

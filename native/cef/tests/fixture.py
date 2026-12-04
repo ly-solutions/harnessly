@@ -6,6 +6,10 @@ from pathlib import Path
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         cross = f"http://localhost:{self.server.server_port}"
+        if self.path == "/contract-ping":
+            self.send_response(204)
+            self.end_headers()
+            return
         self.send_response(200)
         if self.path == "/cookie":
             self.send_header("Content-Type", "text/plain")
@@ -61,6 +65,8 @@ let blocked = false;
 try { void parent.harnessly; } catch (_) { blocked = true; }
 parent.postMessage([typeof harnessly, typeof ipc, blocked], '*');
 </script>"""
+            case "/desktop-browser-contract":
+                return (Path(__file__).resolve().parents[3] / "tools/desktop-bench/click-page.html").read_text(encoding="utf-8")
             case "/panel":
                 return f"""<!doctype html><title>Panel</title>
 <p>Panel fixture</p>

@@ -1,67 +1,51 @@
 "use strict";
 
-const ru = navigator.language.toLowerCase().startsWith("ru");
-document.documentElement.lang = ru ? "ru" : "en";
 const words = {
-  loading: ["Loading workspaces…", "Загружаем пространства…"],
-  spaces: ["Workspaces", "Пространства"],
-  choose: ["Choose a workspace to open.", "Выберите пространство."],
-  add: ["Add workspace", "Добавить пространство"],
-  addressHint: [
-    "Enter the link to your Harnessly hub.",
-    "Введите ссылку на ваш хаб Harnessly.",
-  ],
-  address: ["Hub address", "Адрес хаба"],
-  next: ["Continue", "Продолжить"],
-  back: ["Back", "Назад"],
-  cancel: ["Cancel", "Отмена"],
-  signIn: ["Sign in", "Войти"],
-  signInAgain: ["Sign in again", "Войти заново"],
-  signInBrowser: ["Sign in with your browser", "Войти через браузер"],
-  signInHint: [
-    "Approve the sign-in in your browser, then return to Harnessly.",
-    "Подтвердите вход в браузере, затем вернитесь в Harnessly.",
-  ],
-  signingIn: [
-    "Waiting for approval in your browser…",
-    "Ждём подтверждения в браузере…",
-  ],
-  connecting: ["Looking up your hub…", "Проверяем адрес хаба…"],
-  access: ["Access on this Mac", "Доступ к этому Mac"],
-  accessHint: [
-    "Choose what agents in this workspace can use. You can change these permissions later.",
+  loading: "Загружаем пространства…",
+  spaces: "Пространства",
+  choose: "Выберите пространство.",
+  add: "Добавить пространство",
+  addressHint: "Введите ссылку на ваш хаб Harnessly.",
+  address: "Адрес хаба",
+  next: "Продолжить",
+  back: "Назад",
+  cancel: "Отмена",
+  signIn: "Войти",
+  signInAgain: "Войти заново",
+  signInBrowser: "Войти через браузер",
+  signInHint:
+    "Откройте страницу входа. Войдите в нужный аккаунт и подтвердите подключение на странице хаба.",
+  signingIn: "Ждём подтверждения в браузере…",
+  connecting: "Проверяем адрес хаба…",
+  access: "Доступ к этому Mac",
+  accessHint:
     "Выберите, чем могут пользоваться агенты этого пространства. Доступы можно изменить позже.",
-  ],
-  files: ["Files", "Файлы"],
-  filesHint: [
-    "Read and edit files in the folders you choose.",
-    "Чтение и изменение файлов в выбранных папках.",
-  ],
-  computerUse: ["Computer use", "Управление компьютером"],
-  computerUseHint: [
-    "See your screen and control apps. macOS asks for Screen Recording and Accessibility in System Settings.",
+  files: "Файлы",
+  filesHint: "Чтение и изменение файлов в выбранных папках.",
+  computerUse: "Управление компьютером",
+  computerUseHint:
     "Просмотр экрана и управление приложениями. macOS запросит запись экрана и универсальный доступ в Системных настройках.",
-  ],
-  browser: ["Browser", "Браузер"],
-  browserHint: [
-    "Use the shared browser tab in the right pane.",
-    "Работа в общей вкладке браузера в правой панели.",
-  ],
-  configure: ["Configure", "Настроить"],
-  allowed: ["Allowed", "Разрешено"],
-  open: ["Open workspace", "Открыть пространство"],
-  remove: ["Remove workspace", "Удалить пространство"],
-  removeHint: [
-    "This removes the workspace and revokes its permissions. Browser profile data is deleted the next time Harnessly starts.",
+  browser: "Браузер",
+  browserHint: "Работа в общей вкладке браузера в правой панели.",
+  configure: "Настроить",
+  allowed: "Разрешено",
+  open: "Открыть пространство",
+  remove: "Удалить пространство",
+  removeHint:
     "Пространство будет удалено, а доступы отозваны. Данные профиля браузера удалятся при следующем запуске Harnessly.",
-  ],
-  retry: ["Try again", "Повторить"],
-  unavailable: [
-    "The desktop connection is unavailable.",
-    "Связь с приложением недоступна.",
-  ],
+  retry: "Повторить",
+  unavailable: "Связь с приложением недоступна.",
+  finishingSignIn: "Подтверждение получено. Подключаем пространство…",
+  reopenSignIn: "Открыть ещё раз",
+  copySignIn: "Скопировать ссылку для входа",
+  cancelSignIn: "Отменить вход",
+  signInCopied: "Ссылка скопирована.",
+  signInOpened: "Страница входа открыта в браузере.",
+  signInOpenFailed:
+    "Не удалось открыть браузер. Скопируйте ссылку и откройте её вручную.",
+  signInCanceling: "Отменяем вход…",
 };
-const t = (key) => words[key][ru ? 1 : 0];
+const t = (key) => words[key];
 const screen = document.querySelector("#screen");
 const error = document.querySelector("#error");
 const status = document.querySelector("#status");
@@ -119,7 +103,9 @@ async function run(action, progress = "") {
   screen.setAttribute("aria-busy", "true");
   status.textContent = progress;
   const controls = [
-    ...screen.querySelectorAll("button:enabled, input:enabled"),
+    ...screen.querySelectorAll(
+      "button:enabled:not([data-sign-in-action]), input:enabled",
+    ),
   ];
   const focused = document.activeElement;
   for (const control of controls) control.disabled = true;
@@ -233,27 +219,85 @@ function showSpaces() {
 
 function showSignIn(workspace) {
   const section = view("sign-in", workspace.name, workspace.url);
-  const hint = el("p", t("signInHint"));
-  hint.className = "hint";
+  const hint = el("p", t("signInHint"), "hint");
+  const feedback = el("p", "", "hint");
+  feedback.setAttribute("role", "status");
+  const actions = el("footer");
+  actions.hidden = true;
+  const args = { workspaceId: workspace.id };
+
+  const action = (label, kind, message) => {
+    const control = button(label, async () => {
+      error.hidden = true;
+      try {
+        await invoke("desktop_sign_in_action", { ...args, action: kind });
+        if (message) feedback.textContent = t(message);
+      } catch (failure) {
+        showError(failure);
+      }
+    });
+    control.dataset.signInAction = kind;
+    return control;
+  };
+  actions.append(
+    action("cancelSignIn", "cancel", "signInCanceling"),
+    action("copySignIn", "copy", "signInCopied"),
+    action("reopenSignIn", "open", "signInOpened"),
+  );
+
   const footer = el("footer");
   footer.append(
     button("back", showSpaces, "subtle"),
     button(
       "signInBrowser",
       () => {
+        if (busy) return;
         hint.textContent = t("signingIn");
+        feedback.textContent = "";
+        actions.hidden = false;
+        startButton.hidden = true;
+        startButton.disabled = true;
+        actions.querySelector("button:last-child").focus();
+        let waiting = true;
+        const timer = setInterval(async () => {
+          try {
+            const phase = await invoke("desktop_sign_in_action", {
+              ...args,
+              action: "status",
+            });
+            if (!waiting) return;
+            if (phase === "finishing") {
+              hint.textContent = t("finishingSignIn");
+              feedback.textContent = "";
+              actions.hidden = true;
+            }
+            if (phase === "open_failed" && !feedback.textContent) {
+              feedback.textContent = t("signInOpenFailed");
+            }
+          } catch {
+            // The main invocation reports the outcome.
+          }
+        }, 1000);
         void run(async () => {
-          await invoke("desktop_sign_in", { workspaceId: workspace.id });
+          await invoke("desktop_sign_in", args);
           await load(workspace.id);
           showPermissions(workspace);
-        }, t("signingIn")).finally(() => {
+        }).finally(() => {
+          waiting = false;
+          clearInterval(timer);
           hint.textContent = t("signInHint");
+          feedback.textContent = "";
+          actions.hidden = true;
+          startButton.hidden = false;
+          startButton.disabled = false;
+          if (startButton.isConnected) startButton.focus();
         });
       },
       "primary",
     ),
   );
-  section.append(hint, footer);
+  const startButton = footer.lastElementChild;
+  section.append(hint, feedback, footer, actions);
 }
 
 function confirmRemoval(workspace) {

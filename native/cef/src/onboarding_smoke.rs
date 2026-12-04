@@ -150,6 +150,19 @@ fn run(app: &AppHandle) -> Result<Value> {
     println!("Desktop journey: opened the system sign-in request");
     when(
         &picker,
+        "sign-in recovery controls while approval is pending",
+        15,
+        "['open', 'copy', 'cancel'].every(action => { const button = document.querySelector(`[data-sign-in-action='${action}']`); return button && !button.disabled && button.getClientRects().length; })",
+    )?;
+    click(&picker, "[data-sign-in-action=copy]")?;
+    when(
+        &picker,
+        "confirmation that the sign-in link was copied",
+        10,
+        "document.querySelector('[data-step=sign-in] [role=status]')?.textContent === 'Ссылка скопирована.'",
+    )?;
+    when(
+        &picker,
         "SSO exchange and device permission choices",
         110,
         "document.querySelectorAll('[data-step=permissions] button[data-permission]').length === 3",
