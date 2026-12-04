@@ -368,6 +368,12 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
       ...(!isPerformance && !clipboardOnly ? { HARNESSLY_CEF_JOURNEY_FINISH: finish } : {}),
       HARNESSLY_CEF_JOURNEY_HUB: stack.hub,
       HARNESSLY_CEF_TEST_EXTERNAL_PAGE: externalPage,
+      ...(process.env.HARNESSLY_TEST_PANE_NETWORK_URL
+        ? {
+            HARNESSLY_CEF_PANE_NETWORK_URL: process.env.HARNESSLY_TEST_PANE_NETWORK_URL,
+            HARNESSLY_CEF_PANE_NETWORK_LOG: join(process.env.E2E_LOGS_DIR!, 'pane-netlog.json'),
+          }
+        : {}),
       ...(microphone
         ? {
             HARNESSLY_CEF_FAKE_MICROPHONE: microphone,

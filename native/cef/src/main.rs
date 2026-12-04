@@ -79,7 +79,7 @@ fn hub_view(
         "__HARNESSLY_HUB_ORIGIN__",
         &serde_json::to_string(&origin_string)?,
     );
-    let mut builder = WebviewBuilder::<tauri::DynRuntime>::new(label, WebviewUrl::External(hub))
+    let builder = WebviewBuilder::<tauri::DynRuntime>::new(label, WebviewUrl::External(hub))
         .on_navigation(move |url| is_web_url(url) && url.origin() == navigation_origin)
         .on_new_window(|_, _| NewWindowResponse::Deny)
         .initialization_script(script)
@@ -88,6 +88,13 @@ fn hub_view(
         .data_store_identifier(*profile.as_bytes())
         .position(LogicalPosition::new(0.0, 0.0))
         .size(LogicalSize::new(width, height));
+    #[cfg(feature = "smoke")]
+    let builder = if std::env::var_os("HARNESSLY_CEF_PANE_NETWORK_LOG").is_some() {
+        builder.initialization_script(include_str!("webrtc_probe.js"))
+    } else {
+        builder
+    };
+    let mut builder = builder;
     let attrs = builder
         .runtime_specific_attributes_mut()
         .as_cef_webview_attributes_mut()
@@ -263,6 +270,12 @@ fn entry() -> Result<()> {
             ("--disable-field-trial-config", None),
             ("--disable-sync", None),
         ]);
+    #[cfg(feature = "smoke")]
+    let runtime = if let Ok(path) = std::env::var("HARNESSLY_CEF_PANE_NETWORK_LOG") {
+        runtime.command_line_arg("--log-net-log", Some(path))
+    } else {
+        runtime
+    };
     #[cfg(all(feature = "smoke", target_os = "macos"))]
     let runtime = if let Some(recording) = microphone::fake_recording() {
         // The loopback peers in Apple's CI VM cannot resolve each other's mDNS

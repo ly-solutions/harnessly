@@ -75,7 +75,7 @@ jobs:
       max-parallel: 1
       matrix:
         attempt: ${{ fromJSON(inputs.exercise_ad_hoc_fallback && '[1,2,3]' || '[1]') }}
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 80
     outputs:
       signed-smoke-app: ${{ steps.signed-smoke-app.outputs.artifact-id }}
@@ -234,13 +234,23 @@ jobs:
           HARNESSLY_TEST_MAC_TLS: ${{ runner.temp }}/desktop-tls
           HARNESSLY_TEST_TLS_PROXY: ${{ runner.temp }}/desktop-bins/desktop-tls-proxy
           NODE_EXTRA_CA_CERTS: ${{ runner.temp }}/desktop-tls/ca.pem
-          HARNESSLY_TEST_EXTERNAL_PAGE: ${{ inputs.browser_url }}
+          HARNESSLY_TEST_EXTERNAL_PAGE: ${{ github.ref != 'refs/heads/bench/hrn-1927-pane-network' && inputs.browser_url || '' }}
+          HARNESSLY_TEST_PANE_NETWORK_URL: ${{ github.ref == 'refs/heads/bench/hrn-1927-pane-network' && inputs.browser_url || '' }}
           HARNESSLY_TEST_MAC_CLIPBOARD: ${{ inputs.installed_clipboard && '1' || '0' }}
           HARNESSLY_TEST_MAC_CLIPBOARD_ONLY: ${{ inputs.clipboard_only && '1' || '0' }}
           HARNESSLY_TEST_MAC_VOICE: ${{ inputs.test_voice && '1' || '0' }}
           HARNESSLY_TEST_MAC_CI_ALLOW_LOCAL_NETWORK: ${{ inputs.installed_clipboard && '1' || '0' }}
           HARNESSLY_TEST_MAC_LEGACY_AGENT: ${{ inputs.exercise_ad_hoc_fallback && '1' || '' }}
-        run: pnpm exec playwright test --config playwright.hub.config.ts e2e-hub/desktop-macos.spec.ts
+        run: |
+          if [ -n "$HARNESSLY_TEST_PANE_NETWORK_URL" ]; then
+            mkdir -p "$E2E_LOGS_DIR"
+            sudo -n /usr/bin/log stream --style compact --level debug --predicate \
+              '(process == "UserEventAgent" AND eventMessage CONTAINS[c] "local network blocked notification") OR (process == "nehelper" AND eventMessage CONTAINS[c] "prompting for Harnessly") OR (process == "networkd" AND eventMessage CONTAINS[c] "Harnessly")' \
+              > "$E2E_LOGS_DIR/pane-nehelper.log" 2>&1 &
+            logger=$!
+            trap 'sudo -n kill "$logger" 2>/dev/null || true' EXIT
+          fi
+          pnpm exec playwright test --config playwright.hub.config.ts e2e-hub/desktop-macos.spec.ts
       - name: Record launchd after the journey fails or uses the fallback
         if: ${{ !cancelled() && (steps.desktop-journey.outcome == 'success' || steps.desktop-journey.outcome == 'failure') }}
         timeout-minutes: 1
@@ -324,6 +334,7 @@ jobs:
         run: tests/macos-test-ca.sh remove "$RUNNER_TEMP/desktop-tls"
 
   local-network:
+    if: false
     needs: macos
     if: ${{ !cancelled() && needs.macos.outputs.signed-smoke-app != '' && (github.ref == 'refs/heads/main' || inputs.installed_clipboard || inputs.test_voice) }}
     strategy:

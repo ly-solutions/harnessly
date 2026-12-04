@@ -694,6 +694,72 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
     })?;
     println!("Desktop journey: hosted web opened a visible native CEF pane");
 
+    if let Ok(external) = env::var("HARNESSLY_CEF_PANE_NETWORK_URL") {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let origin = url::Url::parse(&external)?.origin().ascii_serialization();
+        let navigate = |address: &str| -> Result<()> {
+            browser.command(None, "Page.navigate", json!({"url": address}))?;
+            Ok(())
+        };
+        let wall = || {
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis()
+        };
+        let trace = "window.__rtcProbe ?? null";
+        browser.command(
+            None,
+            "Page.addScriptToEvaluateOnNewDocument",
+            json!({
+                "source": include_str!("webrtc_probe.js")
+            }),
+        )?;
+        println!(
+            "Pane network: approved-session hub t={} rtc={}",
+            wall(),
+            evaluate(&chat, trace)?
+        );
+        println!("Pane network: external start t={}", wall());
+        navigate(&external)?;
+        let loaded = format!(
+            "location.origin === {} && document.readyState === 'complete'",
+            serde_json::to_string(&origin)?
+        );
+        when(&browser, "external page for network diagnosis", 45, &loaded)?;
+        std::thread::sleep(Duration::from_secs(12));
+        println!(
+            "Pane network: external settled t={} rtc={}",
+            wall(),
+            evaluate(&browser, trace)?
+        );
+        navigate(&site)?;
+        when(
+            &browser,
+            "loopback pane for an ICE control",
+            30,
+            "document.title === 'Desktop journey site' && Array.isArray(window.__rtcProbe)",
+        )?;
+        println!("Pane network: positive ICE control t={}", wall());
+        evaluate(
+            &browser,
+            r"(() => {
+            const peer = new RTCPeerConnection();
+            peer.createDataChannel('local-probe');
+            peer.createOffer().then(offer => peer.setLocalDescription(offer));
+            window.__keepProbe = peer;
+            return true;
+        })()",
+        )?;
+        std::thread::sleep(Duration::from_secs(8));
+        println!(
+            "Pane network: ICE control settled t={} rtc={}",
+            wall(),
+            evaluate(&browser, trace)?
+        );
+        evaluate(&browser, "window.__keepProbe.close()")?;
+    }
+
     let (machine, device) = check_notch_question(&chat, &hub, workspace_id, id)?;
     evaluate(&chat, "window.__desktopJourneyChatDocument = true")?;
     evaluate(&browser, "window.__desktopJourneyBrowserDocument = true")?;
