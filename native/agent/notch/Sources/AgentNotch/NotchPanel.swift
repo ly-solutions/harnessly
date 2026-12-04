@@ -97,3 +97,32 @@ struct NotchFullScreen {
         return front.insetBy(dx: -tolerance, dy: -tolerance).contains(display)
     }
 }
+
+// AppKit tracks the visible island, including the scrollable SwiftUI content above it.
+struct NotchHoverArea: NSViewRepresentable {
+    let onHover: (Bool) -> Void
+
+    func makeNSView(context: Context) -> NotchTrackingView { NotchTrackingView() }
+
+    func updateNSView(_ view: NotchTrackingView, context: Context) { view.onHover = onHover }
+}
+
+final class NotchTrackingView: NSView {
+    var onHover: (Bool) -> Void = { _ in }
+    private var area: NSTrackingArea?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let area { removeTrackingArea(area) }
+        let area = NSTrackingArea(
+            rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self, userInfo: nil
+        )
+        addTrackingArea(area)
+        self.area = area
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func mouseEntered(with event: NSEvent) { onHover(true) }
+    override func mouseExited(with event: NSEvent) { onHover(false) }
+}

@@ -30,12 +30,14 @@ struct NotchComputerUse: Equatable, Identifiable {
     let label: String
     let application: String
     let color: NSColor
+    var icon: NSImage? = nil
 }
 
 struct NotchCompletion: Equatable {
     let id: NotchChatID
     let name: String
     let date: Date
+    var duration: TimeInterval? = nil
 }
 
 // The Agent publishes in-memory snapshots as its sources change.
@@ -49,17 +51,11 @@ struct NotchSnapshot: Equatable {
     var scene: NotchScene {
         if !permissions.isEmpty || agents.contains(where: \.needsReply) { return .reply }
         if !computerUse.isEmpty { return .computer }
-        if completion != nil { return .complete }
         switch agents.count {
         case 0: return .idle
         case 1: return .working
         default: return .agents
         }
-    }
-
-    var activeCount: Int {
-        let working = Set(agents.filter { !$0.needsReply }.map(\.id))
-        return working.union(computerUse.map(\.id)).count
     }
 
     func spaceName(_ id: NotchSpace.ID) -> String {
@@ -68,15 +64,13 @@ struct NotchSnapshot: Equatable {
 }
 
 enum NotchScene: CaseIterable {
-    case idle, working, agents, reply, computer, complete
+    case idle, working, agents, reply, computer
+}
 
-    var wingWidth: CGFloat {
-        switch self {
-        case .idle: 0
-        case .working, .agents: 58
-        case .reply: 118
-        case .computer: 96
-        case .complete: 150
-        }
-    }
+struct NotchPeek: Equatable {
+    enum Kind { case completion, reply }
+
+    let kind: Kind
+    let title: String
+    let subtitle: String
 }

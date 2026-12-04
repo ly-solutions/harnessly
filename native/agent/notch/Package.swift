@@ -6,7 +6,7 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [.library(name: "AgentNotch", targets: ["AgentNotch"])],
     targets: [
-        .target(name: "AgentNotch", resources: [.process("Resources")]),
+        .target(name: "AgentNotch"),
         .testTarget(name: "AgentNotchTests", dependencies: ["AgentNotch"]),
     ]
 )

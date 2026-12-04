@@ -4,23 +4,34 @@ struct NotchView: View {
     let snapshot: NotchSnapshot
     let metrics: NotchMetrics
     let expanded: Bool
+    var peek: NotchPeek?
     var visible = true
     var referenceDate: Date?
     var onHover: (Bool) -> Void = { _ in }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var width: CGFloat { expanded ? metrics.cardWidth : metrics.compactWidth(for: snapshot.scene) }
-    private var height: CGFloat { expanded ? metrics.cardHeight : metrics.topHeight }
-    private var showWings: Bool { visible && !expanded && snapshot.scene != .idle }
+    private var alert: NotchPeek? { expanded ? nil : peek }
+    private var compactWidth: CGFloat { metrics.compactWidth(for: snapshot.scene) }
+    private var width: CGFloat {
+        if expanded { return metrics.cardWidth }
+        return alert == nil ? compactWidth : metrics.peekWidth
+    }
+    private var height: CGFloat {
+        if expanded { return metrics.cardHeight }
+        return alert == nil ? metrics.topHeight : metrics.peekHeight
+    }
+    private var radius: CGFloat {
+        if expanded { return 32 }
+        if alert != nil { return 26 }
+        return metrics.floating ? metrics.topHeight / 2 : 10
+    }
     private var live: Bool { visible && referenceDate == nil && !reduceMotion }
 
     var body: some View {
         let mask = NotchMask(
-            width: width,
-            height: height,
-            radius: expanded ? 26 : (metrics.floating ? metrics.topHeight / 2 : 12),
-            ear: expanded || snapshot.scene != .idle ? 12 : 0,
+            width: width, height: height, radius: radius,
+            ear: expanded || alert != nil || snapshot.scene != .idle ? 10 : 0,
             floating: metrics.floating
         )
         ZStack(alignment: .top) {
@@ -31,26 +42,35 @@ struct NotchView: View {
                 .opacity(visible ? 1 : 0)
 
             ForEach(NotchScene.allCases.filter { $0 != .idle }, id: \.self) { scene in
-                let shown = showWings && snapshot.scene == scene
+                let shown = visible && !expanded && alert == nil && snapshot.scene == scene
                 wings(for: scene, shown: shown)
                     .opacity(shown ? 1 : 0)
-                    .blur(radius: shown || reduceMotion ? 0 : 4)
-                    .scaleEffect(shown || reduceMotion ? 1 : 0.9)
-                    .animation(referenceDate == nil ? NotchStyle.easeOut(0.20).delay(shown ? 0.14 : 0) : nil, value: shown)
+                    .blur(radius: shown || reduceMotion ? 0 : 3)
+                    .scaleEffect(shown || reduceMotion ? 1 : 0.85)
+                    .animation(live ? .easeInOut(duration: shown ? 0.26 : 0.14).delay(shown ? 0.12 : 0) : nil, value: shown)
                     .accessibilityHidden(!shown)
                     .allowsHitTesting(false)
             }
 
-            Color.black.opacity(0.001)
-                .frame(width: expanded ? metrics.cardWidth + 20 : width, height: expanded ? height + 22 : height + 2)
-                .contentShape(Rectangle())
-                .onHover(perform: onHover)
+            Color.black.opacity(0.005)
+                .frame(width: expanded ? metrics.cardWidth + 20 : compactWidth + 8,
+                       height: expanded ? height + 12 : metrics.topHeight + 4)
+                .overlay {
+                    if live || referenceDate == nil { NotchHoverArea(onHover: onHover) }
+                }
                 .accessibilityHidden(true)
+
+            if let alert {
+                peekView(alert)
+                    .padding(.top, metrics.topHeight)
+                    .transition(.opacity.combined(with: .offset(y: reduceMotion ? 0 : -6)))
+                    .allowsHitTesting(false)
+            }
 
             card
                 .padding(.top, metrics.topHeight)
                 .opacity(expanded && visible ? 1 : 0)
-                .animation(referenceDate == nil ? NotchStyle.easeOut(expanded ? 0.26 : 0.14).delay(expanded ? 0.16 : 0) : nil, value: expanded)
+                .animation(live ? .easeInOut(duration: expanded ? 0.22 : 0.12).delay(expanded ? 0.12 : 0) : nil, value: expanded)
                 .allowsHitTesting(expanded && visible)
                 .accessibilityHidden(!expanded || !visible)
         }
@@ -60,19 +80,12 @@ struct NotchView: View {
     }
 
     private func wings(for scene: NotchScene, shown: Bool) -> some View {
-        HStack(spacing: metrics.floating ? 8 : 0) {
-            wingLeading(for: scene, shown: shown)
-                .frame(maxWidth: metrics.floating ? nil : .infinity, alignment: .trailing)
-
-            if let notchWidth = metrics.notchWidth {
-                Spacer().frame(width: notchWidth + 28)
-            }
-
-            wingTrailing(for: scene, shown: shown)
-                .frame(maxWidth: metrics.floating ? nil : .infinity, alignment: .leading)
+        HStack(spacing: 0) {
+            wingLeading(for: scene, shown: shown).frame(width: 52)
+            if let notchWidth = metrics.notchWidth { Spacer().frame(width: notchWidth + 8) }
+            wingTrailing(for: scene, shown: shown).frame(width: 52)
         }
-        .padding(.horizontal, metrics.floating ? 10 : 8)
-        .frame(width: metrics.compactWidth(for: scene), height: metrics.topHeight)
+        .frame(height: metrics.topHeight)
     }
 
     @ViewBuilder
@@ -82,19 +95,17 @@ struct NotchView: View {
         case .working:
             NotchPip(color: NotchStyle.lime, active: live && shown)
         case .agents:
-            HStack(spacing: 6) {
+            HStack(spacing: -3) {
                 NotchPip(color: NotchStyle.lime, active: live && shown)
-                ForEach(0..<min(2, max(0, snapshot.agents.count - 1)), id: \.self) { _ in
-                    NotchPip(color: .white.opacity(0.32))
+                ForEach(0..<min(2, max(0, snapshot.agents.count - 1)), id: \.self) { index in
+                    NotchPip(color: .white.opacity(index == 0 ? 0.7 : 0.4))
+                        .background(Circle().fill(.black).padding(-2))
                 }
             }
         case .reply:
-            NotchPip(color: NotchStyle.warning, active: live && shown)
+            NotchPip(color: NotchStyle.orange, active: live && shown)
         case .computer:
-            let progress = snapshot.agents.first { $0.id == snapshot.computerUse.first?.id }?.progress
-            NotchRing(progress: progress, rotating: shown && live)
-        case .complete:
-            NotchCheck(draw: shown, animate: live)
+            appIcon(snapshot.computerUse.first, size: 18)
         }
     }
 
@@ -104,58 +115,65 @@ struct NotchView: View {
         case .idle: EmptyView()
         case .working:
             NotchElapsed(start: snapshot.agents.first?.startedAt, now: referenceDate, ticking: live && shown)
-                .font(NotchStyle.mono(12.5))
-                .foregroundStyle(NotchStyle.secondary)
+                .font(.system(size: 13, weight: .semibold).monospacedDigit())
         case .agents:
             Text(snapshot.agents.count, format: .number)
-                .font(NotchStyle.mono(12.5))
-                .foregroundStyle(NotchStyle.secondary)
+                .font(.system(size: 13, weight: .semibold).monospacedDigit())
         case .reply:
-            Text("Нужен ответ")
-                .font(NotchStyle.text(12.5, weight: .medium))
-                .foregroundStyle(NotchStyle.warning)
+            Text("!")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(.black)
+                .frame(width: 16, height: 16)
+                .background(NotchStyle.orange, in: Circle())
+                .accessibilityLabel("Нужен ответ")
         case .computer:
-            Text(snapshot.computerUse.first?.application ?? "")
-                .font(NotchStyle.text(12.5, weight: .medium))
-                .lineLimit(1)
-        case .complete:
-            Text(snapshot.completion?.name ?? "")
-                .font(NotchStyle.text(12.5, weight: .medium))
-                .lineLimit(1)
+            let progress = snapshot.agents.first { $0.id == snapshot.computerUse.first?.id }?.progress
+            NotchRing(progress: progress, rotating: shown && live)
+                .accessibilityLabel("Computer use")
         }
     }
 
-    private var card: some View {
-        VStack(spacing: 0) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Агенты").font(NotchStyle.text(12))
-                Spacer()
-                Text("\(snapshot.activeCount) в работе").font(NotchStyle.mono(12))
-            }
-            .foregroundStyle(NotchStyle.tertiary)
-            .padding(.top, 14)
-            .padding(.bottom, 4)
-
-            ScrollView {
-                VStack(spacing: 0) {
-                    let rows = rows
-                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                        agentRow(row)
-                            .opacity(expanded ? 1 : 0)
-                            .offset(y: expanded || reduceMotion ? 0 : -6)
-                            .animation(
-                                referenceDate == nil
-                                    ? NotchStyle.easeOut(expanded ? 0.32 : 0.14).delay(expanded ? 0.14 + Double(min(index, 6)) * 0.05 : 0)
-                                    : nil,
-                                value: expanded
-                            )
-                    }
+    private func peekView(_ alert: NotchPeek) -> some View {
+        HStack(spacing: 12) {
+            ZStack {
+                Circle().fill(alert.kind == .completion ? NotchStyle.green : NotchStyle.orange)
+                if alert.kind == .completion {
+                    NotchCheck(animate: live)
+                } else {
+                    Text("?").font(.system(size: 15, weight: .bold)).foregroundStyle(.black)
                 }
             }
-            .scrollIndicators(.hidden)
+            .frame(width: 30, height: 30)
+            .accessibilityHidden(true)
+            titleAndSubtitle(alert.title, alert.subtitle)
+            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 20)
-        .padding(.bottom, 16)
+        .padding(.horizontal, 18)
+        .padding(.top, 2)
+        .frame(width: metrics.peekWidth, height: 52)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var card: some View {
+        ScrollView {
+            VStack(spacing: 14) {
+                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                    agentRow(row)
+                        .opacity(expanded ? 1 : 0)
+                        .offset(y: expanded || reduceMotion ? 0 : -8)
+                        .scaleEffect(expanded || reduceMotion ? 1 : 0.98)
+                        .animation(
+                            live ? .easeInOut(duration: expanded ? 0.30 : 0.10)
+                                .delay(expanded ? 0.06 + Double(min(index, 6)) * 0.04 : 0) : nil,
+                            value: expanded
+                        )
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 6)
+            .padding(.bottom, 18)
+        }
+        .scrollIndicators(.hidden)
         .frame(width: metrics.cardWidth, height: metrics.cardHeight - metrics.topHeight)
     }
 
@@ -166,23 +184,21 @@ struct NotchView: View {
         let workspace: String
         let start: Date?
         let progress: Double?
-        let color: Color
-        var glowing = false
+        let wantsReply: Bool
+        var cursor: NotchComputerUse? = nil
     }
 
     private var rows: [AgentRow] {
         let active = snapshot.agents.map { agent in
-            let cursor = snapshot.computerUse.first { $0.id == agent.id }
-            let color: Color = agent.needsReply ? NotchStyle.warning : (cursor.map { Color(nsColor: $0.color) } ?? NotchStyle.lime)
-            return AgentRow(
+            AgentRow(
                 id: "\(agent.id.workspace)/\(agent.id.conversation)",
                 name: agent.name,
-                status: cursor?.application ?? agent.status,
+                status: agent.status,
                 workspace: snapshot.spaceName(agent.id.workspace),
                 start: agent.startedAt,
                 progress: agent.progress,
-                color: color,
-                glowing: cursor == nil || agent.needsReply
+                wantsReply: agent.needsReply,
+                cursor: snapshot.computerUse.first { $0.id == agent.id }
             )
         }
         let cursors = snapshot.computerUse.filter { cursor in !snapshot.agents.contains { $0.id == cursor.id } }
@@ -194,7 +210,8 @@ struct NotchView: View {
                 workspace: snapshot.spaceName(cursor.id.workspace),
                 start: nil,
                 progress: nil,
-                color: Color(nsColor: cursor.color)
+                wantsReply: false,
+                cursor: cursor
             )
         } + snapshot.permissions.map { permission in
             AgentRow(
@@ -204,53 +221,78 @@ struct NotchView: View {
                 workspace: snapshot.spaceName(permission.id),
                 start: permission.startedAt,
                 progress: nil,
-                color: NotchStyle.warning,
-                glowing: true
+                wantsReply: true
             )
         }
     }
 
-    private func agentRow(_ row: AgentRow) -> some View {
-        VStack(spacing: 0) {
-            Rectangle().fill(NotchStyle.line).frame(height: 1)
-            HStack(alignment: .top, spacing: 12) {
-                NotchPip(color: row.color, active: row.glowing && live && expanded)
-                    .padding(.top, 6)
-                    .frame(width: 8)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(row.name).font(NotchStyle.text(14, weight: .medium)).lineLimit(1)
-                    Text(row.status)
-                        .font(NotchStyle.text(12.5))
-                        .foregroundStyle(NotchStyle.secondary)
-                        .lineLimit(1)
-                    if let progress = row.progress, progress.isFinite {
-                        GeometryReader { proxy in
-                            Capsule()
-                                .fill(NotchStyle.line)
-                                .overlay(alignment: .leading) {
-                                    Capsule()
-                                        .fill(.white)
-                                        .frame(width: proxy.size.width * min(1, max(0, progress)))
-                                        .animation(live ? .linear(duration: 1) : nil, value: progress)
-                                }
-                        }
-                        .frame(height: 2)
-                        .padding(.top, 6)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                VStack(alignment: .trailing, spacing: 4) {
-                    NotchElapsed(start: row.start, now: referenceDate, ticking: live && expanded)
-                        .font(NotchStyle.mono(12))
-                    Text(row.workspace).font(NotchStyle.text(12)).lineLimit(1)
-                }
-                .foregroundStyle(NotchStyle.tertiary)
-                .frame(maxWidth: 140, alignment: .trailing)
-                .fixedSize(horizontal: true, vertical: false)
-            }
-            .padding(.vertical, 11)
+    private func titleAndSubtitle(_ title: String, _ subtitle: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+            Text(subtitle).font(.system(size: 12)).foregroundStyle(NotchStyle.secondary).lineLimit(1)
         }
+    }
+
+    private func agentRow(_ row: AgentRow) -> some View {
+        HStack(spacing: 12) {
+            if let cursor = row.cursor {
+                appIcon(cursor, size: 32)
+                    .overlay(alignment: .bottomTrailing) {
+                        Circle().fill(Color(nsColor: cursor.color)).frame(width: 6, height: 6)
+                    }
+            } else {
+                Text(String(row.workspace.first ?? "h"))
+                    .font(.system(size: 14, weight: .semibold))
+                    .frame(width: 32, height: 32)
+                    .background(row.wantsReply ? NotchStyle.blue : Color(white: 0.11), in: .rect(cornerRadius: 8))
+                    .accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                titleAndSubtitle(row.name, [row.workspace, row.status].filter { !$0.isEmpty }.joined(separator: " · "))
+                if let progress = row.progress, progress.isFinite {
+                    GeometryReader { proxy in
+                        Capsule()
+                            .fill(NotchStyle.fill)
+                            .overlay(alignment: .leading) {
+                                Capsule().fill(.white).frame(width: proxy.size.width * min(1, max(0, progress)))
+                                    .animation(live ? .linear(duration: 1) : nil, value: progress)
+                            }
+                    }
+                    .frame(height: 4)
+                    .padding(.top, 7)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            NotchElapsed(start: row.start, now: referenceDate, ticking: live && expanded)
+                .font(.system(size: 12).monospacedDigit())
+                .foregroundStyle(row.wantsReply ? NotchStyle.orange : NotchStyle.secondary)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .padding(.top, 1)
+        }
+        .frame(height: 46)
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private func appIcon(_ cursor: NotchComputerUse?, size: CGFloat) -> some View {
+        if let icon = cursor?.icon {
+            Image(nsImage: icon)
+                .resizable()
+                .scaledToFit()
+                .frame(width: size, height: size)
+                .accessibilityHidden(true)
+        } else {
+            Image(systemName: "chart.bar.fill")
+                .font(.system(size: size * 0.55, weight: .semibold))
+                .frame(width: size, height: size)
+                .background(
+                    LinearGradient(colors: [Color(red: 58 / 255, green: 210 / 255, blue: 105 / 255),
+                                            Color(red: 31 / 255, green: 166 / 255, blue: 74 / 255)],
+                                   startPoint: .top, endPoint: .bottom),
+                    in: .rect(cornerRadius: size * 0.25)
+                )
+                .accessibilityHidden(true)
+        }
     }
 }
 
@@ -286,11 +328,10 @@ private struct NotchPip: View {
     var body: some View {
         Circle()
             .fill(color)
-            .frame(width: 7, height: 7)
-            .shadow(color: active ? color.opacity(0.5) : .clear, radius: 5)
-            .opacity(active && dim ? 0.45 : 1)
+            .frame(width: 8, height: 8)
+            .opacity(active && dim ? 0.4 : 1)
             .onChange(of: active, initial: true) { _, active in
-                withAnimation(active ? .easeInOut(duration: 1.2).repeatForever(autoreverses: true) : nil) {
+                withAnimation(active ? .easeInOut(duration: 1).repeatForever(autoreverses: true) : nil) {
                     dim = active
                 }
             }
@@ -307,39 +348,40 @@ private struct NotchRing: View {
     var body: some View {
         let fraction = progress.map { $0.isFinite ? min(1, max(0, $0)) : 0.35 } ?? 0.35
         Circle()
-            .strokeBorder(.white.opacity(0.16), lineWidth: 2)
+            .strokeBorder(.white.opacity(0.20), lineWidth: 2.4)
             .overlay {
                 Circle()
                     .trim(from: 0, to: fraction)
-                    .stroke(.white, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                    .padding(1)
+                    .stroke(.white, style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
+                    .padding(1.2)
                     .rotationEffect(.degrees(turn && progress == nil ? 270 : -90))
                     .animation(.linear(duration: 1), value: fraction)
             }
-            .frame(width: 14, height: 14)
+            .frame(width: 16, height: 16)
             .onChange(of: rotating && progress == nil, initial: true) { _, spins in
                 withAnimation(spins ? .linear(duration: 1.6).repeatForever(autoreverses: false) : nil) {
                     turn = spins
                 }
             }
-            .accessibilityHidden(true)
     }
 }
 
 private struct NotchCheck: View {
-    let draw: Bool
     let animate: Bool
+
+    @State private var drawn = false
 
     var body: some View {
         Path { path in
-            path.move(to: CGPoint(x: 3.5, y: 8.5))
-            path.addLine(to: CGPoint(x: 6.5, y: 11.5))
-            path.addLine(to: CGPoint(x: 12.5, y: 4.5))
+            path.move(to: CGPoint(x: 3.8, y: 8.4))
+            path.addLine(to: CGPoint(x: 6.5, y: 11.1))
+            path.addLine(to: CGPoint(x: 12.2, y: 5.1))
         }
-        .trim(from: 0, to: draw ? 1 : 0)
-        .stroke(NotchStyle.lime, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-        .frame(width: 14, height: 14)
-        .animation(animate ? NotchStyle.easeOut(0.42).delay(draw ? 0.28 : 0) : nil, value: draw)
-        .accessibilityHidden(true)
+        .trim(from: 0, to: drawn || !animate ? 1 : 0)
+        .stroke(.black, style: StrokeStyle(lineWidth: 2.6, lineCap: .round, lineJoin: .round))
+        .frame(width: 16, height: 16)
+        .onAppear {
+            withAnimation(animate ? .easeInOut(duration: 0.38).delay(0.38) : nil) { drawn = true }
+        }
     }
 }
