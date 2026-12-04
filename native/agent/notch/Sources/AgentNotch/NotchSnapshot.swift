@@ -11,11 +11,19 @@ struct NotchChatID: Equatable, Hashable {
     let conversation: String
 }
 
+struct NotchGateDraft {
+    let gateID: String
+    let item: Int
+    let optionID: String
+}
+
 struct DesktopChatTarget: Equatable {
     let id: NotchChatID
     let machine: String
 
-    var url: URL? {
+    var url: URL? { url(draft: nil) }
+
+    func url(draft: NotchGateDraft?) -> URL? {
         guard UUID(uuidString: id.workspace) != nil, !id.conversation.isEmpty, !machine.isEmpty else { return nil }
         var route = URLComponents()
         route.scheme = "harnessly"
@@ -25,6 +33,13 @@ struct DesktopChatTarget: Equatable {
             URLQueryItem(name: "machineId", value: machine),
             URLQueryItem(name: "conversationId", value: id.conversation),
         ]
+        if let draft {
+            route.queryItems?.append(contentsOf: [
+                URLQueryItem(name: "gateId", value: draft.gateID),
+                URLQueryItem(name: "gateItem", value: String(draft.item)),
+                URLQueryItem(name: "gateOption", value: draft.optionID)
+            ])
+        }
         return route.url
     }
 }

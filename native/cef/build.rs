@@ -81,6 +81,7 @@ fn build_xpc() {
     println!("cargo:rustc-link-search=native={}", out.display());
     println!("cargo:rustc-link-lib=static=harnessly_desktop_agent");
     for framework in [
+        "AppKit",
         "Foundation",
         "Security",
         "ServiceManagement",

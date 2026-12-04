@@ -293,6 +293,12 @@ private final class NotchDisplay: ObservableObject {
         NSWorkspace.shared.open(url)
     }
 
+    func openDraft(_ target: DesktopChatTarget, _ draft: NotchGateDraft) {
+        guard let url = target.url(draft: draft) else { return }
+        close()
+        NSWorkspace.shared.open(url)
+    }
+
     func openLink(_ url: URL) {
         guard url.scheme == "https", url.host != nil, url.user == nil, url.password == nil else { return }
         close()
@@ -410,7 +416,7 @@ private struct NotchDisplayView: View {
             snapshot: display.snapshot, metrics: display.metrics, surface: display.surface,
             left: display.left, right: display.right, peek: display.peek, visible: display.visible,
             hoverZone: display.hoverZone, hoverIsland: display.hoverIsland, pin: display.pin,
-            select: display.select, back: display.back, openChat: display.openChat,
+            select: display.select, back: display.back, openChat: display.openChat, openDraft: display.openDraft,
             stopComputerUse: display.stopComputerUse, openLink: display.openLink,
             updateAction: display.updateAction, canUpdate: display.snapshot.update != nil
         )

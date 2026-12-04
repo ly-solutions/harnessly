@@ -16,6 +16,7 @@ struct NotchView: View {
     var select: (NotchAgent) -> Void = { _ in }
     var back: () -> Void = {}
     var openChat: (DesktopChatTarget) -> Void = { _ in }
+    var openDraft: (DesktopChatTarget, NotchGateDraft) -> Void = { _, _ in }
     var stopComputerUse: () -> Void = {}
     var openLink: (URL) -> Void = { _ in }
     var updateAction: (NotchUpdateAction, String) -> Void = { _, _ in }
@@ -48,7 +49,7 @@ struct NotchView: View {
         switch surface {
         case .widget(.agents), .widget(.inbox):
             let agentLines = snapshot.agents.flatMap { agent in
-                [agent.name, agent.gate?.items.first?.text ?? agent.status]
+                [agent.name, agent.gate?.items.first?.text ?? activityLabel(agent)]
             }
             let rows = agentLines + snapshot.inbox.map(\.title) + snapshot.unreadCompletions.map(\.name)
             return fittedWidth(rows, padding: 105, minimum: 376, maximum: surface.width)
@@ -332,30 +333,40 @@ struct NotchView: View {
             .frame(maxWidth: .infinity, alignment: .leading).padding(8)
     }
 
+    private func activityLabel(_ agent: NotchAgent) -> String {
+        agent.needsReply || agent.status == "Нет связи с машиной" ? agent.status : "Работает"
+    }
+
     private func agentRow(_ agent: NotchAgent) -> some View {
-        Button { select(agent) } label: {
-            HStack(alignment: .top, spacing: 12) {
-                if agent.needsReply { waitingMark(agent.provider) }
-                else { ModelMark(provider: agent.provider) }
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(agent.name).font(NotchStyle.text(13.5, weight: .semibold)).lineLimit(1)
-                    if let gate = agent.gate {
-                        gateDetails(gate, large: false)
-                    } else {
-                        Text(agent.status).font(NotchStyle.text(12)).foregroundStyle(NotchStyle.secondary)
+        VStack(alignment: .leading, spacing: 5) {
+            Button { select(agent) } label: {
+                HStack(alignment: .top, spacing: 12) {
+                    if agent.needsReply { waitingMark(agent.provider) }
+                    else { ModelMark(provider: agent.provider) }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(agent.name).font(NotchStyle.text(13.5, weight: .semibold)).lineLimit(1)
+                        if let gate = agent.gate, let item = gate.items.first {
+                            Text(item.text).font(NotchStyle.text(13)).lineLimit(2)
+                        } else {
+                            Text(activityLabel(agent)).font(NotchStyle.text(12)).foregroundStyle(NotchStyle.secondary)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .trailing, spacing: 4) {
+                        elapsed(since: agent.startedAt)
+                        Text(snapshot.spaceName(agent.id.workspace)).font(NotchStyle.text(12))
+                            .foregroundStyle(NotchStyle.tertiary).lineLimit(1)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                VStack(alignment: .trailing, spacing: 4) {
-                    elapsed(since: agent.startedAt)
-                    Text(snapshot.spaceName(agent.id.workspace)).font(NotchStyle.text(12))
-                        .foregroundStyle(NotchStyle.tertiary).lineLimit(1)
-                }
+                .contentShape(Rectangle())
             }
-            .padding(.vertical, 10).padding(.horizontal, 8)
-            .contentShape(Rectangle())
+            .buttonStyle(NotchRowStyle())
+            if let gate = agent.gate, let item = gate.items.first, let target = agent.target, target.url != nil {
+                gateOptions(item, index: 0, gate: gate, target: target)
+                    .padding(.leading, 28)
+            }
         }
-        .buttonStyle(NotchRowStyle())
+        .padding(.vertical, 10).padding(.horizontal, 8)
     }
 
     private func chat(_ agent: NotchAgent) -> some View {
@@ -381,7 +392,7 @@ struct NotchView: View {
                     if let about = agent.about, !about.isEmpty {
                         Text(about).font(NotchStyle.text(12)).foregroundStyle(NotchStyle.secondary).lineLimit(3)
                     }
-                    if let gate = agent.gate { gateDetails(gate, large: true) }
+                    if let gate = agent.gate { gateDetails(gate, target: agent.target) }
                     else {
                         let description = agent.needsReply ? agent.status :
                             "Работает. Здесь появится финальный ответ или вопрос, если понадобишься."
@@ -396,26 +407,30 @@ struct NotchView: View {
         }
     }
 
-    private func gateDetails(_ gate: NotchGate, large: Bool) -> some View {
+    private func gateDetails(_ gate: NotchGate, target: DesktopChatTarget?) -> some View {
         VStack(alignment: .leading, spacing: 7) {
-            ForEach(Array(gate.items.prefix(large ? 4 : 1).enumerated()), id: \.offset) { _, item in
-                Text(item.text)
-                    .font(NotchStyle.text(large ? 15 : 13, weight: large ? .semibold : .regular))
-                    .lineLimit(large ? 5 : 2)
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 6) { options(item) }
-                    VStack(alignment: .leading, spacing: 4) { options(item) }
+            ForEach(Array(gate.items.enumerated()), id: \.offset) { index, item in
+                Text(item.text).font(NotchStyle.text(15, weight: .semibold)).lineLimit(5)
+                if let target, target.url != nil {
+                    gateOptions(item, index: index, gate: gate, target: target)
                 }
             }
         }
     }
 
-    private func options(_ item: NotchGate.Item) -> some View {
-        ForEach(Array(item.options.enumerated()), id: \.offset) { index, option in
-            actionLabel(option.label, primary: index == 0)
-                .accessibilityLabel(option.label)
-                .accessibilityHint("Ответ доступен в чате")
-                .opacity(0.72)
+    private func gateOptions(_ item: NotchGate.Item, index: Int, gate: NotchGate, target: DesktopChatTarget) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) { options(item, index: index, gate: gate, target: target) }
+            VStack(alignment: .leading, spacing: 4) { options(item, index: index, gate: gate, target: target) }
+        }
+    }
+
+    private func options(_ item: NotchGate.Item, index: Int, gate: NotchGate, target: DesktopChatTarget) -> some View {
+        ForEach(Array(item.options.enumerated()), id: \.offset) { position, option in
+            action(option.label, primary: position == 0) {
+                openDraft(target, .init(gateID: gate.id, item: index, optionID: option.id))
+            }
+            .accessibilityHint("Открыть чат с черновиком")
         }
     }
 
@@ -623,10 +638,12 @@ struct NotchView: View {
                     }
                     Text([update.version, update.note].filter { !$0.isEmpty }.joined(separator: " · "))
                         .font(NotchStyle.text(12)).foregroundStyle(NotchStyle.secondary).lineLimit(3)
-                    HStack(spacing: 6) {
-                        action("Перезапустить", primary: true) { updateAction(.restart, update.version) }
-                        action("При выходе") { updateAction(.onQuit, update.version) }
-                    }.disabled(!canUpdate)
+                    if canUpdate {
+                        HStack(spacing: 6) {
+                            action("Перезапустить", primary: true) { updateAction(.restart, update.version) }
+                            action("При выходе") { updateAction(.onQuit, update.version) }
+                        }
+                    }
                 }
             }.padding(.horizontal, 8)
         }

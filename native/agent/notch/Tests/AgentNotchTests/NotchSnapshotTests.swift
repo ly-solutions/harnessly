@@ -13,12 +13,12 @@ final class NotchSnapshotTests: XCTestCase {
         let team = "2016A191-F973-472A-BC40-86595C8DF27A"
         let bank = "8716A191-F973-472A-BC40-86595C8DF27A"
         let personal = "9016A191-F973-472A-BC40-86595C8DF27A"
-        let shell = agent(team, "shell", "Шелл на Tauri 3", "Запускает тесты", "claude", "Opus 5.5", 14, now)
-        let report = agent(personal, "report", "Отчёт по продажам", "Вводит итог в Numbers", "claude", "Opus 5.5", 3, now)
+        let shell = agent(team, "shell", "Шелл на Tauri 3", "Работает", "claude", "Opus 5.5", 14, now)
+        let report = agent(personal, "report", "Отчёт по продажам", "Работает", "claude", "Opus 5.5", 3, now)
         let review = agent(bank, "review", "Ревью договора", "Ждёт ответа", "claude", "Opus 5.5", 6, now, question: true)
-        let notch = agent(team, "notch", "Умная чёлка", "Проверяет SwiftUI", "codex", "Codex", 32, now)
-        let migration = agent(team, "migration", "Миграция платежей", "Ждёт CI", "codex", "Codex", 48, now)
-        let digest = agent(personal, "digest", "Дайджест утра", "Собирает задачи", "claude", "Sonnet 5.5", 1, now)
+        let notch = agent(team, "notch", "Умная чёлка", "Работает", "codex", "Codex", 32, now)
+        let migration = agent(team, "migration", "Миграция платежей", "Работает", "codex", "Codex", 48, now)
+        let digest = agent(personal, "digest", "Дайджест утра", "Работает", "claude", "Sonnet 5.5", 1, now)
         let finished = NotchCompletion(
             id: report.id, name: report.name, date: now.addingTimeInterval(-120), target: report.target,
             answer: "Итог Q4 — 26,0 млн, +14% к Q3. Москва дала 58% роста.",
