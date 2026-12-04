@@ -100,9 +100,12 @@ pub fn setup(
         .text("take-browser", "Take control")
         .text("return-browser", "Return control to agent")
         .build()?;
+    let help = tauri::menu::SubmenuBuilder::new(app, "Справка")
+        .text("copy-diagnostics", "Скопировать диагностику")
+        .build()?;
     app.set_menu(
         tauri::menu::MenuBuilder::new(app)
-            .items(&[&app_menu, &spaces, &browser])
+            .items(&[&app_menu, &spaces, &browser, &help])
             .build()?,
     )?;
     Ok(())
@@ -144,6 +147,10 @@ pub fn events(app: &AppHandle, event: RunEvent) {
 }
 
 pub fn menu(app: &AppHandle, id: &str) {
+    if id == "copy-diagnostics" {
+        crate::diagnostics::copy(app);
+        return;
+    }
     if id == "check-for-updates" {
         crate::updates::check();
         return;

@@ -34,8 +34,15 @@
   window.harnesslyPerformanceFixture = {
     gpu,
     run: async (scroller, panel) => {
+      const longFrames = [];
+      const observer = PerformanceObserver.supportedEntryTypes.includes('long-animation-frame')
+        ? new PerformanceObserver((list) => longFrames.push(...list.getEntries().map((entry) => entry.duration)))
+        : null;
+      observer?.observe({ type: 'long-animation-frame' });
       const idle = await measure(1000, () => {});
       let direction = 1;
+      scroller.scrollTop = 0;
+      if (scroller.scrollHeight <= scroller.clientHeight) throw new Error('The performance fixture has no scrollable chat');
       const scrolling = await measure(2500, () => {
         if (scroller.scrollTop <= 0) direction = 1;
         if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1) direction = -1;
@@ -43,20 +50,26 @@
       });
       let toggleAt = -400;
       let open = false;
-      panel.style.transition = 'transform 300ms cubic-bezier(.2,.8,.2,1), opacity 300ms ease-out';
+      if (typeof panel !== 'function') {
+        panel.style.transition = 'transform 300ms cubic-bezier(.2,.8,.2,1), opacity 300ms ease-out';
+      }
       const panels = await measure(2500, (now) => {
         if (now - toggleAt < 400) return;
         open = !open;
         toggleAt = now;
-        panel.style.transform = open ? 'translateX(0)' : 'translateX(120%)';
-        panel.style.opacity = open ? '1' : '.25';
+        if (typeof panel === 'function') panel();
+        else {
+          panel.style.transform = open ? 'translateX(0)' : 'translateX(120%)';
+          panel.style.opacity = open ? '1' : '.25';
+        }
       });
-      return { idle, scrolling, panels, visibility: document.visibilityState };
+      observer?.disconnect();
+      return { idle, scrolling, panels, longFrames, visibility: document.visibilityState };
     },
     input: (input) => {
       window.harnesslyInputFrameMs = [];
       input.addEventListener('input', (event) => {
-        requestAnimationFrame((time) => window.harnesslyInputFrameMs.push(time - event.timeStamp));
+        requestAnimationFrame(() => window.harnesslyInputFrameMs.push(performance.now() - event.timeStamp));
       });
       input.focus();
     },
