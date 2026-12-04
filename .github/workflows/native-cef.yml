@@ -141,6 +141,7 @@ jobs:
           mv "$CEF_BUNDLE" "$app"
           codesign --verify --deep --strict --verbose=2 "$app"
           codesign --display --verbose=4 "$app"
+          /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app"
           echo "HARNESSLY_TEST_MAC_APP=$app" >> "$GITHUB_ENV"
       - name: Run CEF smoke in the signed app
         run: python3 tests/run-smoke.py "$HARNESSLY_TEST_MAC_APP"
