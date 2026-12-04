@@ -94,24 +94,50 @@ func allowLocalTestNetwork() throws -> Bool {
     screenshot.waitUntilExit()
     guard screenshot.terminationStatus == 0 else { fail("Could not capture the local network dialog") }
 
-    let request = VNRecognizeTextRequest()
-    request.recognitionLevel = .fast
-    request.recognitionLanguages = ["en-US"]
-    log("Reading the visible consent dialog labels")
-    try VNImageRequestHandler(url: capture, options: [:]).perform([request])
-    let lines = (request.results ?? []).compactMap { observation in
-        observation.topCandidates(1).first.map { (text: $0.string, box: observation.boundingBox) }
+    func consentButton(_ level: VNRequestTextRecognitionLevel) throws -> CGRect? {
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = level
+        let languages = try request.supportedRecognitionLanguages()
+        request.recognitionLanguages = ["en-US", "ru-RU"].filter(languages.contains)
+        try VNImageRequestHandler(url: capture, options: [:]).perform([request])
+        let lines = (request.results ?? []).compactMap { observation in
+            observation.topCandidates(1).first.map {
+                (text: $0.string.trimmingCharacters(in: .whitespacesAndNewlines), box: observation.boundingBox)
+            }
+        }
+        let message = lines.map { $0.text }.joined(separator: " ").lowercased()
+        let hasTitle = message.contains("harnessly") && message.contains("to find")
+            && (message.contains("devices on local network") || message.contains("devices on your local network"))
+        let hasDescription = message.contains("разрешите harnessly") && message.contains("локальной сети")
+        let deny = lines.first { line in
+            let label = line.text.lowercased().replacingOccurrences(of: "’", with: "'")
+            return label == "don't allow" || label == "dont allow" || label == "не разрешать"
+        }
+        guard hasTitle || hasDescription, let deny else { return nil }
+        return lines.first { line in
+            let label = line.text.lowercased()
+            return (label == "allow" || label == "разрешить")
+                && line.box.midX > deny.box.midX && abs(line.box.midY - deny.box.midY) < 0.02
+        }?.box
     }
-    let message = lines.map { $0.text }.joined(separator: " ").lowercased()
-    guard message.contains("harnessly"), message.contains("to find"), message.contains("devices on local networks"),
-          lines.contains(where: { $0.text == "Don’t Allow" || $0.text == "Don't Allow" }),
-          let button = lines.first(where: { $0.text == "Allow" }),
+
+    log("Reading the visible consent dialog labels")
+    var button = try consentButton(.fast)
+    if button == nil {
+        log("Reading the consent dialog again with accurate text recognition")
+        button = try consentButton(.accurate)
+    }
+    guard let button,
           NSWorkspace.shared.frontmostApplication?.processIdentifier == owner.processIdentifier else {
+        if let logPath = ProcessInfo.processInfo.environment["E2E_LOGS_DIR"] {
+            let target = URL(fileURLWithPath: logPath).appendingPathComponent("consent-dialog.png")
+            try? FileManager.default.copyItem(at: capture, to: target)
+        }
         fail("A different system dialog is in front of the Harnessly window")
     }
     let screen = CGDisplayBounds(CGMainDisplayID())
-    let point = CGPoint(x: screen.minX + screen.width * button.box.midX,
-                        y: screen.minY + screen.height * (1 - button.box.midY))
+    let point = CGPoint(x: screen.minX + screen.width * button.midX,
+                        y: screen.minY + screen.height * (1 - button.midY))
     let matching = onscreenWindows().compactMap { row -> (id: Int, area: CGFloat)? in
         guard row[kCGWindowOwnerPID as String] as? Int == Int(owner.processIdentifier),
               let id = row[kCGWindowNumber as String] as? Int, let rect = bounds(of: row),

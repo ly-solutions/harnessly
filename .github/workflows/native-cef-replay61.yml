@@ -3,7 +3,10 @@ name: native-cef-replay61
 on:
   push:
     branches: [bench/hrn-1927-replay61]
-    paths: [.github/workflows/native-cef-replay61.yml]
+    paths:
+      - .github/workflows/native-cef-replay61.yml
+      - native/cef/tests/activate-window.swift
+      - web/e2e-hub/desktop-macos.spec.ts
 
 permissions:
   actions: read
