@@ -86,7 +86,11 @@ import { closeTerminal, loadOpenTarget, loadTasks, loadTerminals, openTerminal }
 import { machineApi, runtimeSocket } from '@/next/core/net/machine';
 import { useLinkRestored } from '@/next/stores/connection';
 import { nativeShell } from '@/next/lib/native/native';
-import { BROWSER_LOCATION_VIEW, supportsNativePane } from '@/next/features/browser/open-in-agent-browser';
+import {
+  BROWSER_LOCATION_VIEW,
+  OPEN_URL_VIEW,
+  supportsNativePane,
+} from '@/next/features/browser/open-in-agent-browser';
 import { useBackground } from '@/next/stores/conversation';
 import { hasFeature, useMachines } from '@/next/stores/machines';
 import type {
@@ -1684,8 +1688,10 @@ export const useRightPane = (
     let tabs: IPaneTabs = state;
     let front: string | null = null;
     let show = false;
+    let nativeUrl: string | undefined;
     for (const request of requests) {
       const still = quiet.has(request);
+      if (request.k === 'agent-browser' && request.nativeUrl) nativeUrl = request.nativeUrl;
       // Published app objects and built-in object URLs use the same mapping as an explicit click.
       const object =
         (request.k === 'legacy' && request.kind === 'artifacts') ||
@@ -1723,6 +1729,9 @@ export const useRightPane = (
       used: opened.length > 0 ? markUsed(s.used, opened, Date.now()) : s.used,
       active,
       unread: tabs.unread.filter((x) => x !== active),
+      view: nativeUrl
+        ? { ...s.view, [BROWSER_LOCATION_VIEW]: 'mac', [OPEN_URL_VIEW]: { url: nativeUrl, at: Date.now() } }
+        : s.view,
     }));
     if (show && !phone) setOpen(true);
   };

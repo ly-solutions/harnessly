@@ -1,13 +1,12 @@
-import math
 import os
 import signal
 import subprocess
-import struct
 import sys
 import tempfile
 import time
-import wave
 from pathlib import Path
+
+from voice_fixture import write_microphone
 
 
 def living_processes(group):
@@ -75,12 +74,7 @@ binary = app / "Contents" / "MacOS" / "harnessly-cef"
 with tempfile.TemporaryDirectory(prefix="harnessly-cef-") as directory:
     temporary = Path(directory)
     recording = temporary / "microphone.wav"
-    with wave.open(str(recording), "wb") as wav:
-        wav.setparams((1, 2, 48_000, 0, "NONE", "not compressed"))
-        wav.writeframes(b"".join(
-            struct.pack("<h", int(10_000 * math.sin(math.tau * 220 * sample / 48_000)))
-            for sample in range(48_000)
-        ))
+    write_microphone(recording)
     url_file = temporary / "fixture-url"
     proof = temporary / "smoke-proof"
     with subprocess.Popen([sys.executable, Path(__file__).with_name("fixture.py"), url_file]) as fixture:

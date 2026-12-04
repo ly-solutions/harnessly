@@ -1,5 +1,5 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, readFileSync, truncateSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, truncateSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -45,14 +45,18 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
   test.setTimeout(800_000);
   let stack: Stack | undefined;
   let desktop: ChildProcess | undefined;
+  let voice: ChildProcess | undefined;
   const site = createServer((_request, reply) => {
     reply.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
     reply.end('<!doctype html><title>Desktop journey site</title><p>Native CEF is showing this page.</p>');
   });
   const ownerEmail = 'owner@example.com';
   const tlsDir = process.env.HARNESSLY_TEST_MAC_TLS;
+  const externalPage = process.env.HARNESSLY_TEST_EXTERNAL_PAGE || 'https://example.com/';
   const proxy = process.env.HARNESSLY_TEST_TLS_PROXY;
   const isPerformance = process.env.HARNESSLY_TEST_MAC_PERF === '1';
+  const microphone = isPerformance ? undefined : process.env.HARNESSLY_TEST_MAC_MICROPHONE;
+  let voiceAddress = '';
 
   try {
     const tls =
@@ -72,6 +76,15 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
     const address = site.address();
     if (!address || typeof address === 'string') throw new Error('CEF test site did not bind a TCP port');
     const proof = join(stack.root, 'desktop-proof');
+    if (microphone) {
+      const addressFile = join(stack.root, 'voice-fixture-address');
+      voice = spawn(join(process.env.E2E_BIN_DIR!, 'desktop-voice-fixture'), [addressFile], {
+        stdio: 'inherit',
+      });
+      await expect.poll(() => existsSync(addressFile)).toBe(true);
+      voiceAddress = readFileSync(addressFile, 'utf8');
+    }
+
     if (isPerformance) {
       const dragFile = join(stack.root, 'perf-50mib.bin');
       writeFileSync(dragFile, '');
@@ -86,6 +99,13 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
         HARNESSLY_CEF_HOME: profile,
         HARNESSLY_CEF_ONBOARDING_SMOKE: proof,
         HARNESSLY_CEF_JOURNEY_HUB: stack.hub,
+        HARNESSLY_CEF_TEST_EXTERNAL_PAGE: externalPage,
+        ...(microphone
+          ? {
+              HARNESSLY_CEF_FAKE_MICROPHONE: microphone,
+              HARNESSLY_CEF_JOURNEY_VOICE: '1',
+            }
+          : {}),
         HARNESSLY_CEF_JOURNEY_BROWSER: `http://127.0.0.1:${address.port}/`,
       },
       stdio: ['ignore', 'inherit', 'pipe'],
@@ -167,20 +187,53 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
     const machine = await stack.registerMachine({
       code: (await registration.json()).code,
       name: 'Desktop CI',
-      seed: (dataDir) => {
-        if (cliBash) {
-          const cli = join(dirname(dataDir), 'bin', 'claude');
-          writeFileSync(cli, readFileSync(cli, 'utf8').replaceAll('/bin/bash', cliBash));
+      runtimeEnv: microphone
+        ? {
+            RUNTIME_VOICE_CALL_URL: `http://${voiceAddress}`,
+            RUNTIME_VOICE_LIVE_URL: `ws://${voiceAddress}/live`,
+            RUNTIME_VOICE_SUBSCRIPTION: 'on',
+            CODEX_HOME: join(stack.root, 'voice-fixture-auth'),
+            // The fixture token is synthetic and the test runtime only needs loopback.
+            HTTPS_PROXY: 'http://127.0.0.1:1',
+            NO_PROXY: '127.0.0.1,localhost',
+          }
+        : undefined,
+
+      seed(dataDir) {
+        const home = dirname(dataDir);
+        const cli = join(home, 'bin', 'claude');
+        if (cliBash) writeFileSync(cli, readFileSync(cli, 'utf8').replaceAll('/bin/bash', cliBash));
+        if (microphone) {
+          const codex = join(stack!.root, 'voice-fixture-auth');
+          mkdirSync(codex, { recursive: true, mode: 0o700 });
+          writeFileSync(
+            join(codex, 'auth.json'),
+            JSON.stringify({
+              tokens: { access_token: ['desktop', 'fixture'].join('-'), account_id: 'test' },
+            }),
+            { mode: 0o600 },
+          );
+          mkdirSync(join(dataDir, 'voice-live'), { recursive: true });
+          writeFileSync(
+            join(dataDir, 'voice-live', 'settings.json'),
+            JSON.stringify({
+              subscription: true,
+              noBarge: true,
+            }),
+          );
         }
         if (isPerformance) {
           writeFileSync(
-            join(dirname(dataDir), '.fake-reply.md'),
+            join(home, '.fake-reply.md'),
             'Fake agent reply: Desktop journey chat\n\n' +
               Array.from(
                 { length: 250 },
                 (_, index) => `**Benchmark item ${index + 1}** with an inline \`value\` and ordinary text.`,
               ).join('\n\n'),
           );
+        } else {
+          const harnessly = join(process.env.E2E_BIN_DIR!, 'harnessly');
+          writeFileSync(join(home, '.desktop-e2e-open'), `${externalPage}\n${harnessly}\n`);
         }
       },
     });
@@ -245,7 +298,13 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
       result.agentPaired = true;
       result.computerUseWithoutGrant = 'needs_permission';
     }
-    expect(result).toMatchObject({ onboarding: true, chat: true, browser: true });
+    expect(result).toMatchObject({
+      onboarding: true,
+      chat: true,
+      browser: true,
+      voice: Boolean(microphone),
+      externalPage: new URL(externalPage).origin,
+    });
     expect(['accepted', 'suppressed']).toContain(result.notificationRequest);
     await testInfo.attach('desktop journey result', {
       body: JSON.stringify(result),
@@ -253,6 +312,7 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
     });
   } finally {
     desktop?.kill();
+    voice?.kill();
     site.close();
     await stack?.stop();
   }

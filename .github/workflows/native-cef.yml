@@ -2,6 +2,10 @@ name: native-cef
 
 on:
   workflow_dispatch:
+    inputs:
+      browser_url:
+        description: Optional public HTTPS page for the installed desktop journey
+        type: string
   push:
     branches: [main, "ci/**"]
     paths:
@@ -107,6 +111,9 @@ jobs:
           go build -o "$bin/harnessly-machine" ./cmd/agent
           go build -o "$bin/harnessly" ./cmd/harnessly
           go build -o "$bin/desktop-tls-proxy" native/cef/tests/tlsproxy.go
+          go build -o "$bin/desktop-voice-fixture" ./native/cef/tests/voicefixture
+          python3 native/cef/tests/voice_fixture.py "$RUNNER_TEMP/desktop-microphone.wav"
+          echo "HARNESSLY_TEST_MAC_MICROPHONE=$RUNNER_TEMP/desktop-microphone.wav" >> "$GITHUB_ENV"
           ln "$bin/harnessly-runtime" "$bin/runtime"
           ln "$bin/harnessly-machine" "$bin/agent"
           echo "HARNESSLY_RUNTIME_BUNDLE=$bin" >> "$GITHUB_ENV"
@@ -157,6 +164,7 @@ jobs:
           HARNESSLY_TEST_MAC_TLS: ${{ runner.temp }}/desktop-tls
           HARNESSLY_TEST_TLS_PROXY: ${{ runner.temp }}/desktop-bins/desktop-tls-proxy
           NODE_EXTRA_CA_CERTS: ${{ runner.temp }}/desktop-tls/ca.pem
+          HARNESSLY_TEST_EXTERNAL_PAGE: ${{ inputs.browser_url }}
         run: pnpm exec playwright test --config playwright.hub.config.ts e2e-hub/desktop-macos.spec.ts
       - name: Build the release app
         if: github.event_name != 'pull_request'

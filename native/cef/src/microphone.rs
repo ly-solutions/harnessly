@@ -27,6 +27,7 @@ extern "C" fn finish(context: *mut c_void, allowed: bool) {
 
 #[cfg(feature = "smoke")]
 pub fn fake_recording() -> Option<String> {
-    std::env::var_os("HARNESSLY_CEF_SMOKE")?;
+    std::env::var_os("HARNESSLY_CEF_SMOKE")
+        .or_else(|| std::env::var_os("HARNESSLY_CEF_ONBOARDING_SMOKE"))?;
     std::env::var("HARNESSLY_CEF_FAKE_MICROPHONE").ok()
 }
