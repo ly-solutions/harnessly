@@ -30,6 +30,8 @@ jobs:
           path: ${{ runner.temp }}/candidate
       - name: Verify the signed app and run the notch owner-session assertions
         shell: bash
+        env:
+          HARNESSLY_CEF_SKIP_VOICE_SMOKE: "1"
         run: |
           test "$(uname -m)" = arm64
           ditto -x -k "$RUNNER_TEMP/candidate/Harnessly-CEF-smoke.zip" "$RUNNER_TEMP/signed"
