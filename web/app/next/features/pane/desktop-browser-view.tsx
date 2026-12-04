@@ -17,6 +17,9 @@ type Bounds = NativeMethods['browser.pane.bounds']['params']['bounds'];
 const HIDDEN: Bounds = { x: 0, y: 0, width: 0, height: 0 };
 const label = (key: string) => t(`next.agentBrowser.${key}`);
 
+const paneIsMoving = (element: HTMLElement): boolean =>
+  element.closest('.hx-pane[data-panim], .hx-pane[data-resizing]') !== null;
+
 function contentBounds(element: HTMLElement): Bounds {
   const box = element.getBoundingClientRect();
   const x = Math.max(0, Math.ceil(box.left));
@@ -81,7 +84,7 @@ function DesktopBrowser({
     let last = '';
     const update = () => {
       frame = 0;
-      const moving = element.closest('.hx-pane[data-panim], .hx-pane[data-resizing]') !== null;
+      const moving = paneIsMoving(element);
       const bounds = moving ? HIDDEN : contentBounds(element);
       const visible = !moving && canShow(element, bounds);
       const params = { tab: conv, bounds, visible };
@@ -130,7 +133,7 @@ function DesktopBrowser({
       setError(label('desktopAddressError'));
       return;
     }
-    const bounds = contentBounds(slot.current);
+    const bounds = paneIsMoving(slot.current) ? HIDDEN : contentBounds(slot.current);
     setPending(true);
     setError(null);
     try {

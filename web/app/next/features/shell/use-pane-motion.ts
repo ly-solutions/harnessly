@@ -85,7 +85,8 @@ const usePaneMotion = (pane: RefObject<HTMLElement | null>, open: boolean, onOpe
     running.current = [];
     const gap = px(getComputedStyle(paneEl).right);
     const width = paneEl.offsetWidth;
-    const span = (paneEl.dataset.max === 'true' ? paneWidth(stage) : width) + gap;
+    const fullWidth = paneEl.dataset.max === 'true' || paneEl.hasAttribute('data-resizing');
+    const span = (fullWidth ? paneWidth(stage) : width) + gap;
     const away = width + gap;
     paneEl.dataset.panim = 'true';
     const timing: KeyframeAnimationOptions = { duration: SIDE_MOTION_MS, easing: SIDE_MOTION_EASING };
