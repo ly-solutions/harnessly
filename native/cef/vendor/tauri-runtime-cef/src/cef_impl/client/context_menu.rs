@@ -202,8 +202,10 @@ wrap_context_menu_handler! {
         // command and its default handler, not a synthetic write to the DOM.
         let paste = resolve_command_ids(&[resources::IDC_PASTE]).first().copied();
         if let Some(command) = paste.filter(|&command| model.is_enabled(command) == 1) {
+          eprintln!("CEF smoke: selecting enabled Paste command {command}");
           callback.cont(command, sys::cef_event_flags_t::EVENTFLAG_NONE.into());
         } else {
+          eprintln!("CEF smoke: Paste command {paste:?} is absent or disabled");
           callback.cancel();
         }
         return 1;
