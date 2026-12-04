@@ -83,3 +83,21 @@ The owning hub session reads `GET /api/me/devices/{deviceID}/permission-requests
 and posts `{decision}` to the same route with `/{requestId}` appended. The hub
 adds `deviceId` to DTOs and carries both operations over the authenticated
 device link. The local MCP socket cannot make approval decisions.
+
+### Hub opt-in requests
+
+The hub lists requests for a signed-in chat at `GET /api/me/desktop-requests?machineId=…&conversationId=…`.
+Each request has `requestId`, `kind` (`enableDevices` or `openMacApp`),
+`agent` (`machineId`, `conversationId`), `startedAt`, and `expiresAt` in Unix milliseconds.
+The owner sends only `{"decision":"allow"}` or `{"decision":"deny"}` to
+`POST /api/me/desktop-requests/{requestId}`.
+
+A paired Agent may use the signed, read-only `/device/requests/v1` link while the
+regular tool link is disabled. The `device.chat_feed` frame carries `desktopRequests`
+and `enableToolLink`. An opt-in request grants the switch for the account.
+The Mac's file, computer, and browser grants are checked on their own tool calls.
+
+For a decision from native UI, the Agent sends the optional
+`HLAppBrowser.desktopRequestDecision:reply:` request with `version`,
+`workspaceId`, `requestId`, and `decision`. The app uses that workspace's
+owner session and confirms the hub's `state` (`allowed` or `denied`).

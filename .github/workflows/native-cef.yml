@@ -151,6 +151,20 @@ jobs:
           HARNESSLY_TEST_TLS_PROXY: ${{ runner.temp }}/desktop-bins/desktop-tls-proxy
           NODE_EXTRA_CA_CERTS: ${{ runner.temp }}/desktop-tls/ca.pem
         run: pnpm exec playwright test --config playwright.hub.config.ts e2e-hub/desktop-macos.spec.ts
+      - name: Capture the registered Agent's state if the journey fails
+        if: failure()
+        timeout-minutes: 1
+        run: |
+          logs="$RUNNER_TEMP/desktop-journey-logs"
+          mkdir -p "$logs"
+          service="gui/$(id -u)/ru.harnessly.desktop.agent"
+          launchctl print "$service" 2>&1 |
+            awk '/^[[:space:]]*(path|program|state|pid|last exit code|last terminating signal) = / || /^Could not find service/' |
+            tee "$logs/agent-launchd-state.txt"
+          pid="$(awk '/^[[:space:]]*pid = [0-9]+$/ { print $3; exit }' "$logs/agent-launchd-state.txt")"
+          if [ -n "$pid" ]; then
+            sample "$pid" 2 10 -file "$logs/agent-stack.txt" || true
+          fi
       - name: Build the release app
         if: github.event_name != 'pull_request'
         env:
