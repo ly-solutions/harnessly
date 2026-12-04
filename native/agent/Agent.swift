@@ -118,7 +118,7 @@ private final class AgentControl: NSObject, HLAgentControl {
 }
 
 private final class AgentHost: NSObject, NSXPCListenerDelegate, @unchecked Sendable {
-    enum ContentKind { case question, attachment }
+    enum ContentKind { case question, attachment, devicePermission }
 
     private let requirement: String
     private let appURL: URL
@@ -203,6 +203,7 @@ private final class AgentHost: NSObject, NSXPCListenerDelegate, @unchecked Senda
             let send = switch kind {
             case .question: proxy?.questionAnswer
             case .attachment: proxy?.notchFileAttachment
+            case .devicePermission: proxy?.devicePermissionDecision
             }
             guard let send else {
                 box.finish(refused("ui_unavailable", "The desktop app does not support this notch action"))
@@ -324,6 +325,21 @@ func attachNotchFile(_ file: NotchFileDrop, target: NotchDropTarget, completion:
     }
     let box = ReplyBox()
     host.sendContent(bytes, kind: .attachment, before: .now() + .seconds(8), box: box)
+    waitForNotchReply(box, completion: completion)
+}
+
+@MainActor
+func decideNotchPermission(_ id: NotchDesktopRequest.ID, device: String,
+                           decision: NotchDesktopDecision, completion: @escaping (Bool) -> Void) {
+    guard let host, let request = try? JSONSerialization.data(withJSONObject: [
+        "version": HLAgentXPCVersion, "workspaceId": id.workspace, "deviceId": device,
+        "requestId": id.request, "decision": decision.rawValue
+    ]) else {
+        completion(false)
+        return
+    }
+    let box = ReplyBox()
+    host.sendContent(request, kind: .devicePermission, before: .now() + .seconds(8), box: box)
     waitForNotchReply(box, completion: completion)
 }
 

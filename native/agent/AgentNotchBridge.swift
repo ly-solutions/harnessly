@@ -12,11 +12,16 @@ final class AgentNotchBridge {
         notch = AgentNotch(
             stopComputerUse: stopComputerUse, updateAction: updateAction,
             answer: sendNotchAnswer,
-            desktopDecision: { id, decision, completion in
-                decideDesktopRequest(
-                    workspaceId: id.workspace, requestId: id.request,
-                    decision: decision.rawValue, completion: completion
-                )
+            desktopDecision: { request, decision, completion in
+                switch request.kind {
+                case .enableMac:
+                    decideDesktopRequest(
+                        workspaceId: request.id.workspace, requestId: request.id.request,
+                        decision: decision.rawValue, completion: completion
+                    )
+                case .permission(_, let device, _, _):
+                    decideNotchPermission(request.id, device: device, decision: decision, completion: completion)
+                }
             },
             attach: attachNotchFile
         )

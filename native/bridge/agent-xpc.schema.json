@@ -8,7 +8,7 @@
     "backgroundArgument": "--agent-background",
     "interfaces": {
       "HLAgentControl": ["- (void)attachWithReply:(void (^)(uint32_t version))reply;", "- (void)updateWorkspace:(NSData *)request reply:(void (^)(NSData *response))reply;", "- (void)permissions:(NSData *)request reply:(void (^)(NSData *response))reply;", "- (void)requestPermission:(NSData *)request reply:(void (^)(NSData *response))reply;", "- (void)access:(NSData *)request reply:(void (^)(NSData *response))reply;", "@optional", "- (void)desktopUpdate:(NSData *)request reply:(void (^)(NSData *response))reply;"],
-      "HLAppBrowser": ["- (void)invoke:(NSData *)request reply:(void (^)(NSData *response))reply;", "@optional", "- (void)updateAction:(NSData *)request reply:(void (^)(NSData *response))reply;", "- (void)questionAnswer:(NSData *)request reply:(void (^)(NSData *response))reply;", "- (void)notchFileAttachment:(NSData *)request reply:(void (^)(NSData *response))reply;", "- (void)desktopRequestDecision:(NSData *)request reply:(void (^)(NSData *response))reply;"]
+      "HLAppBrowser": ["- (void)invoke:(NSData *)request reply:(void (^)(NSData *response))reply;", "@optional", "- (void)updateAction:(NSData *)request reply:(void (^)(NSData *response))reply;", "- (void)questionAnswer:(NSData *)request reply:(void (^)(NSData *response))reply;", "- (void)notchFileAttachment:(NSData *)request reply:(void (^)(NSData *response))reply;", "- (void)desktopRequestDecision:(NSData *)request reply:(void (^)(NSData *response))reply;", "- (void)devicePermissionDecision:(NSData *)request reply:(void (^)(NSData *response))reply;"]
     }
   },
   "$defs": {
@@ -109,6 +109,18 @@
         "version": {"type": "integer", "const": 1},
         "updateVersion": {"type": "string", "minLength": 1, "maxLength": 64},
         "action": {"$ref": "#/$defs/UpdateChoice"}
+      }
+    },
+    "DevicePermissionDecision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "workspaceId", "deviceId", "requestId", "decision"],
+      "properties": {
+        "version": {"type": "integer", "const": 1},
+        "workspaceId": {"type": "string", "format": "uuid"},
+        "deviceId": {"type": "string", "pattern": "^dv_[A-Za-z0-9_-]+$"},
+        "requestId": {"type": "string", "format": "uuid"},
+        "decision": {"$ref": "#/$defs/DesktopDecision"}
       }
     },
     "QuestionItemAnswer": {

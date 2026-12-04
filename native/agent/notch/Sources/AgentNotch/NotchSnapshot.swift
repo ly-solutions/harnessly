@@ -147,13 +147,42 @@ struct NotchDesktopRequest: Equatable, Identifiable, Sendable {
         let request: String
     }
 
-    static let title = "Включить доступ агентов к твоему Маку"
+    enum Kind: Equatable, Sendable {
+        case enableMac
+        case permission(kind: Permission, device: String, target: String, reason: String)
+    }
+
+    enum Permission: String, Decodable, Sendable {
+        case files, computerUse, browser
+
+        var title: String {
+            switch self {
+            case .files: "Разрешить доступ к файлам?"
+            case .computerUse: "Разрешить управление Маком?"
+            case .browser: "Разрешить доступ к браузеру?"
+            }
+        }
+    }
 
     let id: ID
     let expiresAt: Date
+    var startedAt: Date? = nil
+    var kind = Kind.enableMac
     var status = Status.ready
 
     enum Status: Equatable, Sendable { case ready, submitting, failed, handled }
+
+    var title: String {
+        switch kind {
+        case .enableMac: "Включить доступ агентов к твоему Маку"
+        case .permission(let permission, _, _, _): permission.title
+        }
+    }
+
+    var isPermission: Bool {
+        if case .permission = kind { return true }
+        return false
+    }
 }
 
 enum NotchDesktopDecision: String {
@@ -161,7 +190,7 @@ enum NotchDesktopDecision: String {
 }
 
 typealias NotchDesktopDecisionHandler =
-    @MainActor (NotchDesktopRequest.ID, NotchDesktopDecision, @escaping (Bool) -> Void) -> Void
+    @MainActor (NotchDesktopRequest, NotchDesktopDecision, @escaping (Bool) -> Void) -> Void
 
 struct NotchApplicationInfo {
     let name: String
@@ -278,6 +307,10 @@ struct NotchSnapshot: Equatable {
     var latestWaitingSurface: NotchSurface {
         let chat = agents.filter(\.needsReply).max {
             ($0.updatedAt ?? .distantPast) < ($1.updatedAt ?? .distantPast)
+        }
+        if let request = desktopRequests.first,
+           (request.startedAt ?? .distantPast) >= (chat?.updatedAt ?? .distantPast) {
+            return .widget(.question)
         }
         if let chat { return .chat(chat.id) }
         return .widget(permissions.isEmpty ? .agents : .question)

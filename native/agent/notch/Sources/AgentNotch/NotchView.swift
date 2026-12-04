@@ -84,7 +84,7 @@ struct NotchView: View {
     }
 
     private var desktopRequestWidth: CGFloat {
-        fittedWidth([NotchDesktopRequest.title], padding: 64, minimum: 330, maximum: 400)
+        fittedWidth([snapshot.desktopRequests.first?.title ?? ""], padding: 64, minimum: 330, maximum: 400)
     }
 
     private func fittedWidth(_ labels: [String], padding: CGFloat, minimum: CGFloat, maximum: CGFloat) -> CGFloat {
@@ -810,26 +810,40 @@ struct NotchView: View {
     private func desktopRequestView(_ request: NotchDesktopRequest) -> some View {
         panel {
             HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "laptopcomputer")
+                Image(systemName: request.isPermission ? "lock" : "laptopcomputer")
                     .foregroundStyle(NotchStyle.orange)
                     .frame(width: 18, height: 18)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(NotchDesktopRequest.title)
+                    Text(request.title)
                         .font(NotchStyle.text(13.5, weight: .semibold))
                         .lineLimit(2)
                     let workspace = snapshot.spaceName(request.id.workspace)
                     if !workspace.isEmpty {
                         Text(workspace).font(NotchStyle.text(12)).foregroundStyle(NotchStyle.secondary).lineLimit(1)
                     }
-                    HStack(spacing: 6) {
-                        action("Включить", primary: true) { desktopDecision(request, .allow) }
-                        action("Не сейчас") { desktopDecision(request, .deny) }
-                        if request.status == .submitting {
-                            ProgressView().controlSize(.small).accessibilityLabel("Подтверждаем выбор")
+                    if case .permission(_, _, let target, let reason) = request.kind {
+                        if !target.isEmpty {
+                            Text(target).font(NotchStyle.text(12, weight: .medium)).lineLimit(3)
+                        }
+                        if !reason.isEmpty {
+                            Text(reason).font(NotchStyle.text(12)).foregroundStyle(NotchStyle.secondary).lineLimit(3)
                         }
                     }
-                    .disabled(request.status == .submitting)
+                    if request.status == .submitting {
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.small)
+                            Text("Подтверждаем выбор").font(NotchStyle.text(12))
+                                .foregroundStyle(NotchStyle.secondary)
+                        }
+                    } else {
+                        HStack(spacing: 6) {
+                            action(request.isPermission ? "Разрешить" : "Включить", primary: true) {
+                                desktopDecision(request, .allow)
+                            }
+                            action(request.isPermission ? "Нет" : "Не сейчас") { desktopDecision(request, .deny) }
+                        }
+                    }
                     if request.status == .failed {
                         Text("Не удалось подтвердить выбор. Попробуйте ещё раз.")
                             .font(NotchStyle.text(12))

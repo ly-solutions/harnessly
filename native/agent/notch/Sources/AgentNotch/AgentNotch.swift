@@ -93,7 +93,7 @@ final class AgentNotch {
         let display = panels.values.first { $0.geometry.frame.contains(cursor) }
             ?? panels.values.first { $0.geometry.frame == main }
             ?? panels.values.first
-        display?.showFromKeyboard(snapshot.latestWaitingSurface)
+        display?.showFromKeyboard(visibleSnapshot.latestWaitingSurface)
     }
 
     func update(_ update: NotchSnapshot, announce: Bool = true) {
@@ -263,7 +263,7 @@ final class AgentNotch {
         current.status = .submitting
         desktopResponses[request.id] = current
         publish()
-        desktopDecision(request.id, decision) { [weak self] accepted in
+        desktopDecision(current, decision) { [weak self] accepted in
             Task { @MainActor in
                 guard let self, var response = self.desktopResponses[request.id] else { return }
                 response.status = accepted ? .handled : .failed
