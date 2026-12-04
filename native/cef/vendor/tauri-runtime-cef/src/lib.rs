@@ -46,6 +46,10 @@ pub use cef::sys::CEF_API_VERSION_LAST;
 #[cfg(target_os = "macos")]
 pub use platform::macos::setup_application as prepare_macos_application;
 pub use runtime::*;
+
+#[cfg(all(feature = "shutdown-smoke", target_os = "macos"))]
+#[doc(hidden)]
+pub mod startup_probe;
 pub use tauri_ext::*;
 /// Marks the application entry point so non-browser CEF processes (renderer, GPU, ...) are handled.
 pub use tauri_macros::cef_entry_point;

@@ -10,7 +10,6 @@ mkdir -p "$out"
 out=$(cd "$out" && pwd)
 scratch=$(mktemp -d)
 keychain=
-installed_dir=
 cleanup() {
   if [ -f "$scratch/test-ca/ca.pem" ]; then
     python3 - "$src/tests/macos-test-ca.sh" "$scratch/test-ca" <<'PYTHON'
@@ -24,7 +23,6 @@ except subprocess.TimeoutExpired:
 PYTHON
   fi
   if [ -n "$keychain" ]; then security delete-keychain "$keychain"; fi
-  if [ -n "$installed_dir" ]; then rm -rf "$installed_dir"; fi
   rm -rf "$scratch"
 }
 trap cleanup EXIT
@@ -88,10 +86,9 @@ if [ "$identity" = - ]; then
   jq --arg wav "$scratch/microphone.wav" '.bundle.macOS.files["Resources/SmokeMicrophone.wav"]=$wav' \
     "$scratch/bundle.json" > "$scratch/smoke.json"
   build_app "$scratch/smoke.json" --features smoke
-  mkdir -p "$HOME/Applications"
-  installed_dir=$(mktemp -d "$HOME/Applications/Harnessly-nightly.XXXXXX")
-  installed="$installed_dir/$name.app"
-  mv "$app" "$installed"
+  installed="$scratch/installed/$name.app"
+  mkdir "$scratch/installed"
+  ditto "$app" "$installed"
   codesign --verify --deep --strict --verbose=2 "$installed"
   # Publishing requires clean Quit. The synthetic audio probe runs separately.
   HARNESSLY_CEF_SKIP_VOICE_SMOKE="$publish" python3 "$src/tests/run-smoke.py" "$installed"

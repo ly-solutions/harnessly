@@ -122,17 +122,6 @@ fn check_notch_owner_session(hub: &Url, cdp: &Cdp) -> Result<()> {
         return Err("The notch answer did not enforce the paired workspace owner".into());
     }
     println!("Passed: notch choice and text, paired-owner check in the hosted CEF session");
-
-    use crate::xpc::{DesktopDecision, post_device_permission};
-    let request_id = "10000000-0000-4000-8000-000000000001";
-    let decide = |device, decision| post_device_permission(cdp, &workspace, device, request_id, decision);
-    if decide("dv_wrong_owner", DesktopDecision::Allow).is_ok()
-        || decide("dv_notch_fixture", DesktopDecision::Allow)? != "allowed"
-        || decide("dv_notch_fixture", DesktopDecision::Deny)? != "denied"
-    {
-        return Err("The notch permission decision did not use the paired workspace owner".into());
-    }
-    println!("Passed: notch permission allow and deny in the hosted owner session");
     Ok(())
 }
 
@@ -356,13 +345,12 @@ fn run(
     let session = session["sessionId"]
         .as_str()
         .ok_or("Missing OOPIF CDP session")?;
-    wait("fixture text in the cross-site frame snapshot", || {
-        let snapshot = browser.snapshot(Some(session))?;
-        Ok(snapshot["strings"]
-            .as_array()
-            .is_some_and(|strings| strings.contains(&json!("Cross-site frame")))
-            .then_some(()))
-    })?;
+    if !browser.snapshot(Some(session))?["strings"]
+        .as_array()
+        .is_some_and(|strings| strings.contains(&json!("Cross-site frame")))
+    {
+        return Err("The OOPIF snapshot did not include fixture text".into());
+    }
     browser.command(
         None,
         "Target.detachFromTarget",

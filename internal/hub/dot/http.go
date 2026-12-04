@@ -22,9 +22,6 @@ func (s *Service) Mount(mux *http.ServeMux) {
 	mux.Handle("POST /api/dot/messages/{id}/thread", s.d.Require(s.withGate(s.handleWriteThread)))
 	mux.Handle("POST /api/dot/messages/{id}/thread/conversation", s.d.Require(s.withGate(s.handleOpenThreadConversation)))
 	mux.Handle("POST /api/dot/messages/{id}/thread/summary", s.d.Require(s.withGate(s.handlePublishThreadSummary)))
-	mux.Handle("POST /api/dot/messages/{id}/watch-choice", s.d.Require(s.withGate(s.handleWatchChoice)))
-	mux.Handle("POST /api/dot/messages/{id}/draft", s.d.Require(s.withGate(s.handleRewriteDraft)))
-	mux.Handle("GET /api/dot/messages/{id}/draft/{run}", s.d.Require(s.withGate(s.handleDraftRewriteState)))
 	mux.Handle("POST /api/dot/messages/{id}/action", s.d.Require(s.withGate(s.handleMessageAction)))
 	mux.Handle("POST /api/dot/watch", s.d.Require(s.withGate(s.handleCreateWatch)))
 	mux.Handle("PATCH /api/dot/watch/{id}", s.d.Require(s.withGate(s.handleUpdateWatch)))
@@ -82,9 +79,6 @@ func (s *Service) handleState(w http.ResponseWriter, r *http.Request, p *auth.Pr
 	if err != nil {
 		return err
 	}
-	if err := s.showWatchSelectionFailures(ctx, p.User.ID, msgs); err != nil {
-		return err
-	}
 	threads, err := s.threadSummaries(ctx, p.User.ID, msgs)
 	if err != nil {
 		return err
@@ -115,7 +109,7 @@ func (s *Service) handlePostMessage(w http.ResponseWriter, r *http.Request, p *a
 	}
 	text := strings.TrimSpace(in.Body)
 	if text == "" {
-		return httpx.New(http.StatusBadRequest, "empty_body", "Напишите сообщение Метису")
+		return httpx.New(http.StatusBadRequest, "empty_body", "Напишите сообщение Доту")
 	}
 	ctx := r.Context()
 	var original Message
@@ -161,7 +155,7 @@ func (s *Service) handlePostMessage(w http.ResponseWriter, r *http.Request, p *a
 		return nil
 	}
 	// Deterministically link any mentioned issue/MR/board to an existing active case (never silently creates a case).
-	_, _ = s.AutoLinkText(ctx, p.User.ID, RefChat, "dot:"+userMsg.ID, "Чат с Метисом", text, text)
+	_, _ = s.AutoLinkText(ctx, p.User.ID, RefChat, "dot:"+userMsg.ID, "Чат с Дотом", text, text)
 
 	// Include recent chat history so Dot has conversational continuity when replying.
 	promptCtx := text
@@ -228,9 +222,8 @@ func (s *Service) handlePostMessage(w http.ResponseWriter, r *http.Request, p *a
 
 func (s *Service) handleMessageAction(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
 	var in struct {
-		ActionID  string  `json:"actionId"`
-		DoneText  string  `json:"doneText,omitempty"`
-		DraftText *string `json:"draftText,omitempty"`
+		ActionID string `json:"actionId"`
+		DoneText string `json:"doneText,omitempty"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		return err
@@ -238,7 +231,7 @@ func (s *Service) handleMessageAction(w http.ResponseWriter, r *http.Request, p 
 	if strings.TrimSpace(in.ActionID) == "" {
 		return httpx.New(http.StatusBadRequest, "empty_action", "Укажите actionId")
 	}
-	msg, err := s.completeMessageAction(r.Context(), p.User.ID, r.PathValue("id"), in.ActionID, in.DoneText, in.DraftText)
+	msg, err := s.CompleteMessageAction(r.Context(), p.User.ID, r.PathValue("id"), in.ActionID, in.DoneText)
 	if err != nil {
 		return err
 	}

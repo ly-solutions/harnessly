@@ -39,6 +39,11 @@ export const reloadOnStaleChunks = (): void => {
   if (typeof window === 'undefined') return;
   window.addEventListener('vite:preloadError', (event) => {
     if (!navigator.onLine) return;
+    if (
+      navigator.serviceWorker?.controller &&
+      document.querySelector<HTMLMetaElement>('meta[name="harnessly-workspace-config"]')?.content
+    )
+      return;
     if (!reloadOnce(sessionStore(), Date.now())) return;
     event.preventDefault();
     window.location.reload();

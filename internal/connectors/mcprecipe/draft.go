@@ -84,13 +84,12 @@ type DraftInput struct {
 	CursorNumber bool   `json:"cursorNumber,omitempty"`
 	Unmarked     bool   `json:"unmarked,omitempty"`
 	Scout        bool   `json:"-"`
-	Format       string `json:"-"`
 }
 
 // Draft calls the tool once and guesses the recipe from its answer: the list, the fields, the cursor. The answer must
 // be JSON with a nonempty list of records.
 func Draft(ctx context.Context, in DraftInput) (Recipe, []Sample, error) {
-	r := Recipe{Trigger: mcpconn.TriggerName(in.Tool, in.Description), Tool: in.Tool, Via: in.Via, Args: map[string]any{}, Scout: in.Scout, Format: in.Format}
+	r := Recipe{Trigger: mcpconn.TriggerName(in.Tool, in.Description), Tool: in.Tool, Via: in.Via, Args: map[string]any{}, Scout: in.Scout}
 	for k, v := range in.Args {
 		if s, ok := v.(string); ok && strings.TrimSpace(s) == "" {
 			continue

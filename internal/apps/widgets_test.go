@@ -129,12 +129,3 @@ func TestWidgetsAppIDIsReserved(t *testing.T) {
 	}
 	t.Fatal("a package may take the widgets' id")
 }
-
-func TestWidgetHTMLIsCheckedForTheDesign(t *testing.T) {
-	w := testWidgets(t)
-	_, err := w.Show("tab-1", WidgetInput{Kind: WidgetHTML, App: WidgetsApp, HTML: `<p class="x">1</p>`, Style: `.x { background: #fff; }`})
-	var te *WidgetTreeError
-	if !errors.As(err, &te) || te.Findings[0].Code != "W201" {
-		t.Fatalf("a colour written out is refused with W201: %v", err)
-	}
-}

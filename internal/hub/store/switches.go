@@ -79,15 +79,6 @@ func (s Store) SetSwitch(ctx context.Context, w Switch) error {
 	return err
 }
 
-// EnablePersonalSwitch writes the opt-in and its audit event in the caller's transaction.
-func (s Store) EnablePersonalSwitch(ctx context.Context, feature string, person User, now time.Time) error {
-	if err := s.SetSwitch(ctx, Switch{Feature: feature, Person: person.Email, Machine: Wildcard,
-		Enabled: true, Note: "Enabled by the account owner", UpdatedBy: person.Email, UpdatedAt: now}); err != nil {
-		return err
-	}
-	return s.AddAuthEvent(ctx, AuthEvent{UserID: person.ID, Kind: "switch.self_enable", Detail: feature, CreatedAt: now})
-}
-
 // DeleteSwitch drops a row, so the next less specific one decides again.
 func (s Store) DeleteSwitch(ctx context.Context, feature, person, machine string) error {
 	person, machine = wild(person, machine)

@@ -5,11 +5,9 @@ fn main() {
         "desktop_bootstrap",
         "desktop_add_workspace",
         "desktop_sign_in",
-        "desktop_sign_in_action",
         "desktop_open_workspace",
         "desktop_remove_workspace",
-        "desktop_access",
-        "desktop_install_app",
+        "desktop_request_permission",
     ];
     tauri_build::try_build(
         tauri_build::Attributes::new()
@@ -28,8 +26,6 @@ fn build_xpc() {
     for source in [
         "macos/DesktopAgent.swift",
         "macos/StartupWindow.swift",
-        "macos/DesktopInstallation.swift",
-        "macos/DesktopLegacyAgent.swift",
         "macos/DesktopAgent.h",
         "macos/Microphone.swift",
         "../bridge/AgentXPCSigning.swift",
@@ -61,13 +57,11 @@ fn build_xpc() {
         "macos/DesktopAgent.swift",
         "macos/StartupWindow.swift",
         "macos/Microphone.swift",
-        "macos/DesktopInstallation.swift",
-        "macos/DesktopLegacyAgent.swift",
         "../bridge/AgentXPCSigning.swift",
     ]);
     println!("cargo:rerun-if-changed=macos/EditorSmoke.swift");
     if env::var_os("CARGO_FEATURE_SMOKE").is_some() {
-        swift.args(["-D", "HARNESSLY_INSTALL_SMOKE", "macos/EditorSmoke.swift"]);
+        swift.arg("macos/EditorSmoke.swift");
     }
     let status = swift
         .arg("-o")
@@ -102,7 +96,6 @@ fn build_xpc() {
     for framework in [
         "AppKit",
         "AVFoundation",
-        "CoreServices",
         "Foundation",
         "Security",
         "ServiceManagement",

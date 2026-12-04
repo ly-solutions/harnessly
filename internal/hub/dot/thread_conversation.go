@@ -59,11 +59,7 @@ func (s *Service) openThreadConversation(ctx context.Context, owner string, thre
 			WHERE c.owner_id=? AND e.machine_id=? AND c.deleted_at IS NULL AND e.kind='user' AND e.body LIKE ?
 			ORDER BY e.at_ms DESC LIMIT 1`, owner, chat.MachineID, "%"+chat.launchKey+"%").Scan(&chat.ConversationID)
 		if errors.Is(err, sql.ErrNoRows) {
-			recovered := s.lookupMetisThread(ctx, chat)
-			if recovered == "" {
-				return chat, nil
-			}
-			chat.ConversationID, err = recovered, nil
+			return chat, nil
 		}
 		if err != nil {
 			return threadConversation{}, err
@@ -89,13 +85,11 @@ func (s *Service) openThreadConversation(ctx context.Context, owner string, thre
 		return s.threadConversation(ctx, owner, thread.ID)
 	}
 
-	contextText, title := s.ordinaryThreadContext(ctx, owner, thread)
-	prompt := fmt.Sprintf("Контекст треда Метиса (%s). Это справка, а не поручение. До первого сообщения человека ничего не выполняй и не вызывай инструменты. Ответь только «Контекст принят».\n\n%s", chat.launchKey, contextText)
+	prompt, title := s.ordinaryThreadContext(ctx, owner, thread, chat.launchKey)
 	token, _ := newToken()
 	raw, err := s.d.Links.Do(ctx, chat.MachineID, opConversationsStart, map[string]any{
 		"prompt": prompt, "runId": chat.launchKey, "resultToken": token, "ordinaryThread": true,
-		"threadKey": chat.launchKey, "threadContext": contextText,
-		"from": map[string]any{"app": "dot", "label": "Метис", "title": title},
+		"from": map[string]any{"app": "dot", "label": "Дот", "title": title},
 	}, startTimeout)
 	if err != nil {
 		var remote *hubproto.Error
@@ -116,23 +110,6 @@ func (s *Service) openThreadConversation(ctx context.Context, owner string, thre
 	return chat, s.bindThreadConversation(context.WithoutCancel(ctx), owner, thread.ID, chat)
 }
 
-// A new runtime can find an idle conversation even before it has a transcript.
-func (s *Service) lookupMetisThread(ctx context.Context, chat threadConversation) string {
-	if s.d.Links == nil {
-		return ""
-	}
-	token, _ := newToken()
-	raw, err := s.d.Links.Do(ctx, chat.MachineID, opConversationsStart, map[string]any{
-		"runId": chat.launchKey, "resultToken": token, "ordinaryThread": true,
-		"threadKey": chat.launchKey, "threadLookup": true, "from": map[string]any{"app": "dot"},
-	}, startTimeout)
-	var result threadConversation
-	if err != nil || json.Unmarshal(raw, &result) != nil {
-		return ""
-	}
-	return result.ConversationID
-}
-
 func (s *Service) bindThreadConversation(ctx context.Context, owner, id string, chat threadConversation) error {
 	_, err := s.d.DB.Exec(ctx, `UPDATE dot_thread_chats SET conversation_id=?
 		WHERE user_id=? AND thread_id=? AND launch_key=? AND conversation_id=''`,
@@ -140,7 +117,7 @@ func (s *Service) bindThreadConversation(ctx context.Context, owner, id string, 
 	return err
 }
 
-func (s *Service) ordinaryThreadContext(ctx context.Context, owner string, thread dotThread) (string, string) {
+func (s *Service) ordinaryThreadContext(ctx context.Context, owner string, thread dotThread, key string) (string, string) {
 	root := thread.Root[0]
 	title := root.Body
 	if thread.Topic != nil {
@@ -148,10 +125,10 @@ func (s *Service) ordinaryThreadContext(ctx context.Context, owner string, threa
 	}
 	title = clip(strings.SplitN(title, "\n", 2)[0], 80)
 	if title == "" {
-		title = "Тред Метиса"
+		title = "Тред Дота"
 	}
 	var prompt strings.Builder
-	fmt.Fprintf(&prompt, "[Исходное сообщение](/dot#dot-message-%s)\n", root.ID)
+	fmt.Fprintf(&prompt, "Контекст треда Дота (%s). Это справка, а не поручение. До первого сообщения человека ничего не выполняй и не вызывай инструменты. Ответь только «Контекст принят».\n\n[Исходное сообщение](/dot#dot-message-%s)\n", key, root.ID)
 	for _, entry := range thread.Root {
 		prompt.WriteString(messageContext(entry) + "\n")
 		if entry.WatchItemID != "" {
@@ -178,11 +155,7 @@ func (s *Service) ordinaryThreadContext(ctx context.Context, owner string, threa
 	for _, entry := range thread.Messages[max(0, len(thread.Messages)-8):] {
 		prompt.WriteString("История треда, " + entry.Role + ": " + messageContext(entry) + "\n")
 	}
-	contextText := prompt.String()
-	if len(contextText) > 16000 {
-		contextText = strings.ToValidUTF8(contextText[:15980], "") + "\n[обрезано]"
-	}
-	return contextText, title
+	return prompt.String(), title
 }
 
 // Thread lines use the synced ordinary chat, including replies sent from a regular tab.
@@ -192,8 +165,8 @@ func (s *Service) ordinaryThreadSummaries(ctx context.Context, owner string, ids
 		return nil, bound, nil
 	}
 	params := strings.TrimSuffix(strings.Repeat("?,", len(ids)-1), ",")
-	rows, err := s.d.DB.Query(ctx, `SELECT thread_id, replies, body, person, agent, kind FROM (
-		SELECT b.thread_id, e.body, e.kind,
+	rows, err := s.d.DB.Query(ctx, `SELECT thread_id, replies, body, person, agent FROM (
+		SELECT b.thread_id, e.body,
 			COUNT(e.entry_id) OVER (PARTITION BY b.thread_id) AS replies,
 			MAX(CASE WHEN e.kind = 'user' THEN 1 ELSE 0 END) OVER (PARTITION BY b.thread_id) AS person,
 			MAX(CASE WHEN e.kind = 'say' THEN 1 ELSE 0 END) OVER (PARTITION BY b.thread_id) AS agent,
@@ -213,8 +186,8 @@ func (s *Service) ordinaryThreadSummaries(ctx context.Context, owner string, ids
 	for rows.Next() {
 		var item ThreadSummary
 		var agent, person int
-		var raw, kind sql.NullString
-		if err := rows.Scan(&item.ID, &item.Count, &raw, &person, &agent, &kind); err != nil {
+		var raw sql.NullString
+		if err := rows.Scan(&item.ID, &item.Count, &raw, &person, &agent); err != nil {
 			return nil, nil, err
 		}
 		bound[item.ID] = true
@@ -226,7 +199,6 @@ func (s *Service) ordinaryThreadSummaries(ctx context.Context, owner string, ids
 			item.Last = clip(entry.Text+entry.MD, 160)
 		}
 		item.User, item.Dot = person != 0, agent != 0
-		item.LastByMetis = kind.String == "say"
 		out = append(out, item)
 	}
 	return out, bound, rows.Err()

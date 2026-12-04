@@ -92,7 +92,7 @@ import MenuPanel, { MenuRoot, useMenuActions } from '@/next/ui/menu-panel';
 import { toast } from '@/next/ui/toast';
 import ProductSwitcher from '@/next/features/sidebar/product-switcher';
 import OfflineMark from '@/next/ui/offline-mark';
-import MetisMark, { METIS_RU_NAME } from '@/next/ui/metis-mark';
+import MetisMark, { METIS_FULL_NAME, METIS_NAME, METIS_SECOND } from '@/next/ui/metis-mark';
 import RolloutMark from '@/next/features/sidebar/rollout-mark';
 import LocalMark from '@/next/features/sidebar/local-mark';
 import { useOffline } from '@/next/offline/net';
@@ -1422,14 +1422,15 @@ const Sidebar = ({
               type="button"
               className="hx-nav__item hx-nav__item--metis"
               aria-current={dot.current ? 'page' : undefined}
-              data-tip={METIS_RU_NAME}
+              data-tip={METIS_FULL_NAME}
               onClick={dot.onOpen}
             >
               <span className="hx-nav__ic hx-nav__ic--metis">
                 <MetisMark />
               </span>
               <span className="hx-nav__label hx-nav__label--metis">
-                <span className="hx-metis__name">{METIS_RU_NAME}</span>
+                <span className="hx-metis__name">{METIS_NAME}</span>{' '}
+                <span className="hx-metis__second">{METIS_SECOND}</span>
               </span>
             </button>
           </div>

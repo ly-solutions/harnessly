@@ -2,6 +2,7 @@ package dot
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
@@ -12,12 +13,11 @@ import (
 )
 
 type ThreadSummary struct {
-	LastByMetis bool   `json:"lastByMetis,omitempty"`
-	ID          string `json:"id"`
-	Count       int    `json:"count"`
-	Last        string `json:"last"`
-	User        bool   `json:"user"`
-	Dot         bool   `json:"dot"`
+	ID    string `json:"id"`
+	Count int    `json:"count"`
+	Last  string `json:"last"`
+	User  bool   `json:"user"`
+	Dot   bool   `json:"dot"`
 }
 
 type dotThread struct {
@@ -94,10 +94,45 @@ func (s *Service) handleWriteThread(w http.ResponseWriter, r *http.Request, p *a
 		return httpx.Invalid("body", "Напишите ответ в треде")
 	}
 	ctx, owner := r.Context(), p.User.ID
-	if _, err := s.openThread(ctx, owner, r.PathValue("id"), r.URL.Query().Get("topic")); err != nil {
+	thread, err := s.openThread(ctx, owner, r.PathValue("id"), r.URL.Query().Get("topic"))
+	if err != nil {
 		return err
 	}
-	return httpx.New(http.StatusConflict, "open_thread_conversation", "Откройте обычный чат треда, чтобы ответить")
+	var prompt strings.Builder
+	prompt.WriteString("Это ответ в отдельном треде Дота. Исходное сообщение:\n")
+	for _, row := range thread.Root {
+		prompt.WriteString(messageContext(row))
+		prompt.WriteByte('\n')
+	}
+	if thread.Topic != nil {
+		topic, _ := json.Marshal(thread.Topic)
+		prompt.WriteString("Выбранный раздел треда: ")
+		prompt.Write(topic)
+		prompt.WriteByte('\n')
+	}
+	prompt.WriteString("Последние ответы в треде:\n")
+	for _, row := range thread.Messages[max(0, len(thread.Messages)-8):] {
+		prompt.WriteString(row.Role + ": " + clip(row.Body, 600) + "\n")
+	}
+	prompt.WriteString("Ответь в треде. Используй --outcome thread_summary только для краткого итога законченной работы, который должен быть виден и в общей ленте.\nНовое сообщение человека:\n")
+	prompt.WriteString(text)
+	var message Message
+	var run WorkerRun
+	err = s.d.DB.Tx(ctx, func(tx store.Store) error {
+		var err error
+		message, err = s.appendMessage(ctx, tx.Q(), Message{UserID: owner, ThreadID: thread.ID, Role: RoleUser, Body: text, ReplyTo: thread.Root[0].ID})
+		if err != nil {
+			return err
+		}
+		run, err = s.queueRun(ctx, tx.Q(), owner, TriggerUserReply, SourceOwn, "reply:"+message.ID, "", prompt.String())
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	s.dispatchAsync()
+	httpx.WriteJSON(w, http.StatusCreated, map[string]any{"message": message, "runId": run.ID})
+	return nil
 }
 
 func (s *Service) threadSummaries(ctx context.Context, owner string, roots []Message) ([]ThreadSummary, error) {
@@ -121,8 +156,8 @@ func (s *Service) threadSummaries(ctx context.Context, owner string, roots []Mes
 		return nil, err
 	}
 	params := strings.TrimSuffix(strings.Repeat("?,", len(args)-1), ",")
-	rows, err := s.d.DB.Query(ctx, `SELECT thread_id, replies, body, person, dot, role FROM (
-		SELECT thread_id, body, role,
+	rows, err := s.d.DB.Query(ctx, `SELECT thread_id, replies, body, person, dot FROM (
+		SELECT thread_id, body,
 			COUNT(*) OVER (PARTITION BY thread_id) AS replies,
 			MAX(CASE WHEN role = 'user' THEN 1 ELSE 0 END) OVER (PARTITION BY thread_id) AS person,
 			MAX(CASE WHEN role = 'dot' THEN 1 ELSE 0 END) OVER (PARTITION BY thread_id) AS dot,
@@ -137,8 +172,7 @@ func (s *Service) threadSummaries(ctx context.Context, owner string, roots []Mes
 	for rows.Next() {
 		var item ThreadSummary
 		var person, dot int
-		var role string
-		if err := rows.Scan(&item.ID, &item.Count, &item.Last, &person, &dot, &role); err != nil {
+		if err := rows.Scan(&item.ID, &item.Count, &item.Last, &person, &dot); err != nil {
 			return nil, err
 		}
 		if bound[item.ID] {
@@ -146,7 +180,6 @@ func (s *Service) threadSummaries(ctx context.Context, owner string, roots []Mes
 		}
 		item.User, item.Dot = person != 0, dot != 0
 		item.Last = clip(item.Last, 160)
-		item.LastByMetis = role == RoleDot
 		out = append(out, item)
 	}
 	return out, rows.Err()

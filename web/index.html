@@ -10,6 +10,8 @@
     <meta name="api-base" content="" />
     <meta name="platform-api" content="/api/platform" />
     <meta name="harnessly-shell-protocols" content="2" />
+    <meta name="harnessly-workspace-build" content="" />
+    <meta name="harnessly-workspace-config" content="" />
     <meta name="hl-config" content="{}" />
     <link rel="icon" href="./logo.svg" type="image/svg+xml" />
     <link rel="manifest" href="./manifest.json" crossorigin="use-credentials" />
@@ -94,6 +96,57 @@
     <meta name="apple-mobile-web-app-title" content="harnessly" />
     <meta name="color-scheme" content="light dark" />
     <title>harnessly</title>
+    <script>
+      // Start the authenticated settings request alongside this build's module downloads.
+      (function () {
+        var path = document.querySelector('meta[name="harnessly-workspace-config"]').content;
+        if (!path) return;
+        window.harnesslyWorkspaceSettings = (async function () {
+          function negotiateDocument() {
+            // Negotiate on the document itself so the native request handler can show the update notice.
+            var url = new URL(location.href);
+            if (!url.searchParams.has('probe')) {
+              url.searchParams.set('probe', 'shell');
+              window.location.replace(url.href);
+            }
+            return null;
+          }
+          var headers = { Accept: 'application/json' };
+          if (window.harnessly && typeof window.harnessly.ready === 'function') {
+            var shell = await window.harnessly.ready().catch(function () {});
+            var protocols = document
+              .querySelector('meta[name="harnessly-shell-protocols"]')
+              .content.split(',');
+            if (
+              !shell ||
+              !protocols.some(function (value) {
+                return value.trim() === String(shell.protocol);
+              })
+            ) {
+              return negotiateDocument();
+            }
+            headers['X-Harnessly-Shell-Protocol'] = String(shell.protocol);
+          }
+          var response = await fetch(path, {
+            headers: headers,
+            cache: 'no-store',
+            signal: AbortSignal.timeout(2500),
+          });
+          if (response.status === 401) {
+            navigator.serviceWorker?.controller?.postMessage({ type: 'hx-forget-page' });
+            var cfg = JSON.parse(document.querySelector('meta[name="hl-config"]').content);
+            window.location.replace(
+              cfg.hubUrl + '/signin?next=' + encodeURIComponent(location.pathname + location.search),
+            );
+            return null;
+          }
+          if (response.status === 426) return negotiateDocument();
+          if (response.ok && response.headers.get('content-type')?.includes('application/json')) {
+            return response.json();
+          }
+        })().catch(function () {});
+      })();
+    </script>
     <script>
       // The stored theme and palette before the first paint, so a dark page does not flash light.
       try {

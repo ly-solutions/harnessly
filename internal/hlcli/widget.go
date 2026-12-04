@@ -3,7 +3,6 @@ package hlcli
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/ly-solutions/harnessly/internal/widgetcatalog"
 	"io"
 	"net/url"
 	"os"
@@ -23,8 +22,6 @@ import (
 //	harnessly widget update <name> [the same flags]
 //	harnessly widget list --side
 //	harnessly widget remove --side <name>
-//	harnessly widget catalog [TYPE|icons] [--json]
-//	harnessly widget check [JSON|@file|-] [--json]
 //
 // The same --id again changes that widget where it stands. A widget's answer is the line «widget <id> shown»: the feed
 // draws the widget under the command's step; shown again it answers «widget <id> changed» and draws nothing new.
@@ -36,9 +33,6 @@ const widgetUsage = `harnessly widget — a widget in the feed of this chat
   harnessly widget render --title T --html @file [--css @file] [--js @file] [--data JSON|@file|-] [--id ID]
       a widget you write: the body's markup, its style and a classic script; no network, window.echarts and
       window.widgetData are there, harnessly.connect() gives hl.chat.send(text)
-  harnessly widget tree [JSON|@file|-] [--id ID] [--title T]
-      a widget of the design's primitives, drawn natively in the design system (prefer it to render): a tree
-      with a card root, checked first (harnessly widget check); harnessly widget catalog lists the primitives
   harnessly widget list
   harnessly widget remove <id>
 
@@ -48,25 +42,20 @@ const widgetUsage = `harnessly widget — a widget in the feed of this chat
 harnessly widget — a widget under the chat's right column (the person's computers, every chat)
 
   harnessly widget create <name> --title T [--sources limits,machine,subagents] [--smart "request"] [--every MIN]
-                          [--scope chat|global] [--size s|m|l] [--refresh SEC] [--icon NAME] [--tree @file] [--html @file] [--css @file] [--js @file]
+                          [--scope chat|global] [--size s|m|l] [--refresh SEC] [--icon NAME] [--html @file] [--css @file] [--js @file]
       a small card the person keeps under the right column; it joins their widgets by itself.
       --sources  the host's data it is given: limits (5 h and week left), machine (CPU, memory, disk),
                  subagents (delegated chats at work)
       --scope    chat (default): shown in this chat, and where the person pins it; global: in every chat
       --smart    a request a model answers over those data in a few short lines, every --every minutes (5..1440,
                  default 30) and at once on the card's button
-      --tree     the card as a tree of the design's primitives (best): drawn natively, see harnessly widget catalog
       --html/--css/--js  your own page (optional): hl.context.data = {sources, smart}, hl.on('context', fn);
                  sandboxed: no network, no secrets, no chats
   harnessly widget update <name> [the same flags]   only what is given changes
   harnessly widget list --side
   harnessly widget remove --side <name>
 
-  Built-in widgets (Лимиты, Машина, Подчаты, Выкат, Заметка, Часы) are added by the person from «+ Виджет».
-
-harnessly widget — the catalog of widget primitives and the check before showing one
-
-  ` + widgetCatalogUsage
+  Built-in widgets (Лимиты, Машина, Подчаты, Выкат, Заметка, Часы) are added by the person from «+ Виджет».`
 
 func (c *cli) widget(args []string) error {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
@@ -74,10 +63,6 @@ func (c *cli) widget(args []string) error {
 		return nil
 	}
 	switch {
-	case args[0] == "catalog":
-		return c.widgetCatalog(args[1:])
-	case args[0] == "check":
-		return c.widgetCheck(args[1:])
 	case args[0] == "create" || args[0] == "update":
 		return c.sideWidgetSave(args[0], args[1:])
 	case (args[0] == "list" || args[0] == "ls") && len(args) > 1 && args[1] == "--side":
@@ -92,8 +77,6 @@ func (c *cli) widget(args []string) error {
 	switch args[0] {
 	case "show", "render":
 		return c.widgetShow(args[0], args[1:], session)
-	case "tree":
-		return c.widgetTreeShow(args[1:], session)
 	case "list", "ls":
 		status, raw, err := c.call("GET", "/api/cli/apps/widgets", url.Values{"session": {session}}, nil)
 		if err != nil {
@@ -165,12 +148,6 @@ func (c *cli) sideWidgetSave(op string, args []string) error {
 		switch key {
 		case "title", "icon", "smart", "size", "html", "css":
 			fields[key] = val
-		case "tree":
-			obj, findings := widgetcatalog.CheckTreeRaw([]byte(val))
-			if len(findings) > 0 {
-				return fail("fix the widget tree:\n%s", widgetcatalog.Format(findings))
-			}
-			fields[key] = obj
 		case "scope":
 			if val != "chat" && val != "global" {
 				return usageErr("--scope is chat or global")
@@ -365,8 +342,6 @@ func widgetRefused(status int, raw []byte) error {
 	var e struct{ Error, Message string }
 	_ = json.Unmarshal(raw, &e)
 	switch e.Error {
-	case "bad-tree":
-		return fail("fix the widget and show it again:\n%s", e.Message)
 	case "bad-widget":
 		return fail("the widget is past its limits: id up to 40 of a-z 0-9 - _, title 120, data JSON 64 KB, html 128 KB, css 64 KB, js 256 KB")
 	case "too-many-widgets":
@@ -386,62 +361,4 @@ func widgetRefused(status int, raw []byte) error {
 		return fail("%s", e.Message)
 	}
 	return fail("the widget was refused (%d %s)", status, e.Error)
-}
-
-func (c *cli) widgetTreeShow(args []string, session string) error {
-	body := map[string]any{"session": session, "kind": "tree"}
-	src := ""
-	for i := 0; i < len(args); i++ {
-		a := args[i]
-		if !strings.HasPrefix(a, "--") || a == "-" {
-			if src != "" {
-				return usageErr("unexpected %q (see harnessly widget --help)", a)
-			}
-			src = a
-			continue
-		}
-		name, v, has := strings.Cut(a, "=")
-		if !has {
-			if i+1 >= len(args) {
-				return usageErr("%s needs a value", name)
-			}
-			i++
-			v = args[i]
-		}
-		switch name {
-		case "--id":
-			body["id"] = v
-		case "--title":
-			body["title"] = v
-		default:
-			return usageErr("unknown flag %s (see harnessly widget --help)", name)
-		}
-	}
-	if src == "" {
-		src = "-"
-	}
-	raw, err := c.widgetValue(src)
-	if err != nil {
-		return err
-	}
-	obj, findings := widgetcatalog.CheckTreeRaw([]byte(raw))
-	if len(findings) > 0 {
-		return fail("fix the widget and show it again:\n%s", widgetcatalog.Format(findings))
-	}
-	if t, _ := obj["props"].(map[string]any); t != nil && body["title"] == nil {
-		if title, _ := t["title"].(string); title != "" {
-			body["title"] = title
-		}
-	}
-	body["data"] = json.RawMessage(raw)
-	out, err := c.saveChatWidget(body)
-	if err != nil {
-		return err
-	}
-	if out.Rev > 1 {
-		_, _ = fmt.Fprintf(c.env.Stdout, "widget %s changed\n", out.ID)
-	} else {
-		_, _ = fmt.Fprintf(c.env.Stdout, "widget %s shown\n", out.ID)
-	}
-	return nil
 }

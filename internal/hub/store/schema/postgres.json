@@ -3357,80 +3357,6 @@
         "team_id"
       ]
     },
-    "desktop_requests": {
-      "columns": [
-        {
-          "name": "id",
-          "type": "text",
-          "notNull": true
-        },
-        {
-          "name": "user_id",
-          "type": "text",
-          "notNull": true
-        },
-        {
-          "name": "machine_id",
-          "type": "text",
-          "notNull": true
-        },
-        {
-          "name": "conversation_id",
-          "type": "text",
-          "notNull": true
-        },
-        {
-          "name": "kind",
-          "type": "text",
-          "notNull": true
-        },
-        {
-          "name": "started_at",
-          "type": "bigint",
-          "notNull": true
-        },
-        {
-          "name": "expires_at",
-          "type": "bigint",
-          "notNull": true
-        },
-        {
-          "name": "decision",
-          "type": "text",
-          "notNull": true
-        },
-        {
-          "name": "call_hash",
-          "type": "text",
-          "notNull": true
-        },
-        {
-          "name": "dispatch_device",
-          "type": "text",
-          "notNull": true
-        }
-      ],
-      "primaryKey": [
-        "id"
-      ],
-      "indexes": [
-        {
-          "name": "desktop_requests_expiry",
-          "columns": [
-            "expires_at"
-          ]
-        },
-        {
-          "unique": true,
-          "columns": [
-            "user_id",
-            "machine_id",
-            "conversation_id",
-            "kind"
-          ]
-        }
-      ]
-    },
     "device_links": {
       "columns": [
         {
@@ -4522,10 +4448,6 @@
           "name": "finished_at",
           "type": "bigint",
           "notNull": true
-        },
-        {
-          "name": "draft_text",
-          "type": "text"
         }
       ],
       "primaryKey": [

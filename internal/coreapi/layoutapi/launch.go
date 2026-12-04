@@ -234,12 +234,6 @@ func (a *api) automationStart(c *call) {
 	if !a.machineAgentPost(c) {
 		return
 	}
-	if ordinary, _ := c.field("ordinaryThread"); ordinary == true {
-		if key, _ := c.str("threadKey"); key != "" {
-			a.startMetisThread(c, key)
-			return
-		}
-	}
 	pv, _ := c.field("prompt")
 	prompt, isStr := pv.(string)
 	if !isStr || jscompat.Trim(prompt) == "" {
@@ -300,41 +294,6 @@ func (a *api) automationStart(c *call) {
 			}
 		}
 		c.reply(201, jsvalue.NewObject("conversationId", conv.String("id")))
-	}
-}
-
-// startMetisThread creates the same idle Claude conversation as a new chat. The
-// runtime delivers its source context with the next user prompt, after model selection.
-func (a *api) startMetisThread(c *call, key string) {
-	from := appFrom(c)
-	contextText, _ := c.str("threadContext")
-	lookup, _ := c.field("threadLookup")
-	if from == nil || from.App != "dot" || fromHidden(c) || len(key) > 64 || !wire.ValidConvID("tab-"+key) ||
-		(lookup != true && len(contextText) == 0) || len(contextText) > 16000 {
-		c.fail(http.StatusBadRequest, "Invalid Metis thread")
-		return
-	}
-	for _, entry := range a.d.Store.WorkspaceTabs() {
-		if entry.Tab.Object(a.d.Store.MetaKey()).String("metisThreadKey") == key {
-			c.reply(http.StatusOK, jsvalue.NewObject("conversationId", entry.Tab.String("id")))
-			return
-		}
-	}
-	if lookup == true {
-		c.fail(http.StatusNotFound, "Metis thread not found")
-		return
-	}
-	choice, refusal := a.d.Agents.ValidateLaunch(agents.Claude, "sonnet", nil)
-	if refusal != "" {
-		c.fail(http.StatusBadRequest, refusal)
-		return
-	}
-	meta := jsvalue.NewObject(
-		"from", jsvalue.NewObject("app", from.App, "label", from.Label, "title", from.Title),
-		"metisThreadKey", key, "metisThreadContext", contextText,
-	)
-	if conv := a.start(c, launch.Options{Provider: agents.Claude, Launch: choice, Meta: meta}); conv != nil {
-		c.reply(http.StatusCreated, jsvalue.NewObject("conversationId", conv.String("id")))
 	}
 }
 

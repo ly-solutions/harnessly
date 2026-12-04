@@ -238,7 +238,7 @@ const PromptPanel = ({
     rootRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' });
   }, [selected]);
   useEffect(() => {
-    if (naming) nameRef.current?.focus({ preventScroll: true });
+    if (naming) nameRef.current?.focus();
   }, [naming]);
 
   // The field keeps the focus while the list is clicked (the name is the one thing in it to type into).

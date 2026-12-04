@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/ly-solutions/harnessly/internal/widgetcatalog"
 	"slices"
 	"strconv"
 	"strings"
@@ -202,20 +201,6 @@ func (t HostTools) Tools() []any {
 				"script", str("Its script: a classic script that runs after the markup, optional. Up to 256 KB."),
 				"data", jsvalue.NewObject("description", "Any JSON, as window.widgetData and hl.context.data; up to 64 KB."),
 				"id", str("A widget of this chat to change; omit for a new one.")), "title", "html"),
-		tool("widget_tree", "Draw a widget in the feed of this chat from the design's primitives, natively and in the design system: "+
-			"a tree {type, props, children} with a card root; primitives are card, stack, row, text, kv, list, stages, preview, stats, bars, "+
-			"options, draft, files, media, meeting, agenda, steps, notice, silence, keys, chart, route, divider, and a block of the catalog "+
-			"(ticket, deal, issue, mr, metric, alert, doc-digest, draft-message, choice, watch, file, image) may stand as a node. No colours, "+
-			"fonts or sizes: only tone and size from their lists; times are ISO 8601 and stay live; keys act open, copy, reply or choose. "+
-			"Prefer it to widget_render. A wrong tree is refused with W1xx codes and paths: fix and call again. widget_catalog lists the fields.",
-			jsvalue.NewObject("widget", jsvalue.NewObject("type", "object", "description", "The tree: {\"type\":\"card\",\"props\":{\"title\":…},\"children\":[…]}, up to 32 KB."),
-				"title", str("A short name of the widget, optional."),
-				"id", str("A widget of this chat to change; omit for a new one.")), "widget"),
-		tool("widget_check", "Check a widget tree (or a catalog block) without showing it: «ok», or one line per finding «Wxxx path: what is wrong».",
-			jsvalue.NewObject("widget", jsvalue.NewObject("type", "object", "description", "The tree or the block.")), "widget"),
-		tool("widget_catalog", "The widget primitives and catalog blocks with their fields; with type, one of them with its schema and examples "+
-			"(a block also as the tree it expands into); type icons lists the icon names.",
-			jsvalue.NewObject("type", str("A primitive, a block or icons; omit for the whole list."))),
 		tool("page_tools", "Kept for older instructions: every tool of an open window is a tool of this server under its own name "+
 			"(<app>__<tool>), call it directly. The tools the open views of this chat's apps offer from the page (registered with hl.tools.register or "+
 			"navigator.modelContext.registerTool), and what each view published for you to read (hl.publish). A view that is "+
@@ -245,7 +230,7 @@ func PageCallTool() any {
 }
 
 func (HostTools) Has(name string) bool {
-	return slices.Contains([]string{"open", "data_get", "data_set", "settings_get", "ask", "widget_show", "widget_render", "widget_tree", "widget_check", "widget_catalog", "catalog", "page_tools", "page_call", "logs", "check"}, name) || isBuiltinTool(name) || IsWindowToolName(name)
+	return slices.Contains([]string{"open", "data_get", "data_set", "settings_get", "ask", "widget_show", "widget_render", "catalog", "page_tools", "page_call", "logs", "check"}, name) || isBuiltinTool(name) || IsWindowToolName(name)
 }
 
 func isBuiltinTool(name string) bool { _, _, ok := builtinTool(name); return ok }
@@ -268,15 +253,6 @@ func (t HostTools) Call(ctx context.Context, name string, args *jsvalue.Object) 
 	}
 	if name == "widget_render" {
 		return t.widgetRender(args)
-	}
-	if name == "widget_tree" {
-		return t.widgetTree(args)
-	}
-	if name == "widget_check" {
-		return widgetCheckResult(args)
-	}
-	if name == "widget_catalog" {
-		return widgetCatalogResult(args)
 	}
 	if name == "catalog" {
 		return catalogResult(args)
@@ -518,63 +494,6 @@ func (t HostTools) widgetRender(args *jsvalue.Object) *jsvalue.Object {
 	w, err := t.Widgets.Show(t.Conv, WidgetInput{ID: text("id"), Kind: WidgetHTML, App: WidgetsApp, Title: text("title"),
 		Data: rawArg(args, "data"), HTML: html, Style: text("css"), Script: text("script")})
 	return t.widgetDone(w, err)
-}
-
-func (t HostTools) widgetTree(args *jsvalue.Object) *jsvalue.Object {
-	if t.Widgets == nil {
-		return refuse("this machine keeps no widgets")
-	}
-	text := func(key string) string { v, _ := args.Get(key); s, _ := v.(string); return s }
-	tree := rawArg(args, "widget")
-	if len(tree) == 0 {
-		return refuse("give the widget: a tree with a card root")
-	}
-	w, err := t.Widgets.Show(t.Conv, WidgetInput{ID: text("id"), Kind: WidgetTree, App: WidgetsApp, Title: text("title"), Data: tree})
-	var treeErr *WidgetTreeError
-	if errors.As(err, &treeErr) {
-		return refuse("fix the widget and call again:\n" + widgetcatalog.Format(treeErr.Findings))
-	}
-	return t.widgetDone(w, err)
-}
-
-func widgetCheckResult(args *jsvalue.Object) *jsvalue.Object {
-	raw := rawArg(args, "widget")
-	if len(raw) == 0 {
-		return refuse("give the widget to check")
-	}
-	if _, findings := widgetcatalog.CheckTreeRaw(raw); len(findings) > 0 {
-		return mcpserver.TextResult(widgetcatalog.Format(findings), false)
-	}
-	return mcpserver.TextResult("ok", false)
-}
-
-func widgetCatalogResult(args *jsvalue.Object) *jsvalue.Object {
-	v, _ := args.Get("type")
-	name, _ := v.(string)
-	var out any
-	switch {
-	case name == "":
-		return mcpserver.TextResult(widgetcatalog.TreePrompt()+"\n"+widgetcatalog.Prompt(), false)
-	case name == "icons":
-		return mcpserver.TextResult(strings.Join(widgetcatalog.Icons(), " "), false)
-	default:
-		if p, ok := widgetcatalog.LookupPrimitive(name); ok {
-			out = p
-		} else if b, ok := widgetcatalog.Lookup(name); ok {
-			trees := make([]map[string]any, 0, len(b.Fixtures))
-			for _, f := range b.Fixtures {
-				raw, _ := json.Marshal(map[string]any{"type": b.Type, "version": b.Version, "props": f.Props})
-				var obj map[string]any
-				_ = json.Unmarshal(raw, &obj)
-				trees = append(trees, widgetcatalog.Expand(obj))
-			}
-			out = map[string]any{"block": b, "expandsInto": trees}
-		} else {
-			return refuse(name + " is neither a primitive nor a block; primitives: " + strings.Join(widgetcatalog.PrimitiveTypes(), ", ") + "; blocks: " + strings.Join(widgetcatalog.Types(), ", "))
-		}
-	}
-	raw, _ := json.MarshalIndent(out, "", " ")
-	return mcpserver.TextResult(string(raw), false)
 }
 
 // catalogResult answers the catalog tool: it needs no app on, so an agent can ask before it writes one.

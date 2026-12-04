@@ -251,7 +251,7 @@ func (v *v2Live) serveDelegation(done <-chan struct{}) {
 		if rec, ok := v.rt.Record(id); ok {
 			video.Project = video.L.VideoProjectOf(rec.Cwd)
 		}
-		desktop := desktoptools.Tools{Conversation: id, Devices: desktopDeviceInventory(v.d.DataDir), CallDevice: desktopDevice(v.d.DataDir, true)}
+		desktop := desktoptools.Tools{Conversation: id, Devices: desktopDeviceList(v.d.DataDir), CallDevice: desktopDevice(v.d.DataDir)}
 		browser := browsertools.Tools{S: v.d.BrowserTools, Caller: id, Why: why}
 		if rec, ok := v.rt.Record(id); ok {
 			browser.Cwd = rec.Cwd

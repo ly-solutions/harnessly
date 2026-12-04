@@ -8,7 +8,6 @@ afterEach(cleanup);
 
 vi.mock('@/next/features/dot/api', () => ({
   fetchDotState: vi.fn(),
-  updateDotWatchChoice: vi.fn(),
   openDotThreadConversation: vi.fn(),
   sendDotMessage: vi.fn(),
   runDotAction: vi.fn(),
@@ -89,13 +88,10 @@ describe('DotPage', () => {
     const message = screen.getByText('Починил гонку в TestStoreSync, тесты зелёные.');
     fireEvent.click(message);
     expect(screen.queryByLabelText('Действия с сообщением')).toBeNull();
-    const input = screen.getByPlaceholderText('Написать Метису…');
-    const focus = vi.spyOn(input, 'focus');
     fireEvent.contextMenu(message);
     fireEvent.click(screen.getByLabelText('Действия с сообщением').querySelector('button')!);
-    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
-    focus.mockRestore();
     // Send user reply
+    const input = screen.getByPlaceholderText('Написать Метису…');
     fireEvent.change(input, { target: { value: 'Спасибо, вливай' } });
     fireEvent.click(screen.getByLabelText('Отправить'));
     expect(await screen.findByText('Спасибо, вливай')).toBeTruthy();
@@ -106,11 +102,10 @@ describe('DotPage', () => {
     expect(await screen.findByRole('dialog', { name: 'Тред' })).toBeTruthy();
     expect(dotApi.openDotThreadConversation).toHaveBeenCalledExactlyOnceWith('dm_1', undefined);
     expect(dotApi.runDotAction).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Назад к Метису' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Закрыть тред$/ }));
 
-    // Open Metis settings and toggle pause
-    fireEvent.click(screen.getByLabelText('Настройки Метиса'));
-    expect(await screen.findByRole('heading', { name: 'Настройки Метиса' })).toBeTruthy();
+    // Open Watch right pane and toggle pause
+    fireEvent.click(screen.getByLabelText('На контроле'));
     expect(await screen.findByText('Теннис с Андреем')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Поставить Метис на паузу' }));
     await waitFor(() => expect(dotApi.setDotPaused).toHaveBeenCalledWith(true));
@@ -142,209 +137,12 @@ describe('DotPage', () => {
       },
     });
     render(<DotPage />);
-    expect(
-      ((await screen.findByRole('textbox', { name: 'Текст черновика' })) as HTMLTextAreaElement).value,
-    ).toBe('Подтверждённый текст');
+    expect(await screen.findByText('Подтверждённый текст')).toBeTruthy();
     expect(screen.queryByText('Предыдущий вариант')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Отправить — Алекс' }));
     expect(await screen.findByText('Отправил в Telegram · Алекс')).toBeTruthy();
     expect(dotApi.runDotAction).toHaveBeenCalledExactlyOnceWith('draft', 'send_tg', undefined);
     expect(dotApi.openDotThreadConversation).not.toHaveBeenCalled();
-  });
-
-  it('edits drafts in the feed, resets changes and sends the current text', async () => {
-    const message: dotApi.IDotMessage = {
-      id: 'editor-draft',
-      userId: 'owner',
-      role: 'dot',
-      sourceKind: 'own',
-      replyTo: 'older-question',
-      body: 'Черновик готов.',
-      createdAt: Date.now(),
-      result: { kind: 'message', recipient: 'Алекс', text: 'Первый текст.' },
-      attachment: { kind: 'draft', title: 'Алекс', preview: 'Первый текст.' },
-      actions: [
-        { id: 'send', kind: 'send_tg', label: 'Отправить' },
-        { id: 'edit', kind: 'edit', label: 'Изменить' },
-      ],
-    };
-    vi.mocked(dotApi.fetchDotState).mockResolvedValue({
-      paused: false,
-      activeSlots: 0,
-      maxSlots: 2,
-      watchItems: [],
-      messages: [message],
-    });
-    vi.mocked(dotApi.openDotThreadConversation).mockReturnValue(new Promise(() => {}));
-    vi.mocked(dotApi.runDotAction).mockResolvedValue({
-      message: {
-        ...message,
-        result: { ...message.result!, text: 'Моя финальная версия.' },
-        attachment: { ...message.attachment!, preview: 'Моя финальная версия.' },
-        actions: [{ id: 'send', kind: 'send_tg', label: 'Отправить', done: true }],
-      },
-    });
-    render(<DotPage />);
-    const field = (await screen.findByRole('textbox', { name: 'Текст черновика' })) as HTMLTextAreaElement;
-    expect(field.value).toBe('Первый текст.');
-    expect(screen.queryByRole('button', { name: 'Изменить' })).toBeNull();
-
-    fireEvent.pointerDown(field);
-    fireEvent.click(field);
-    fireEvent.contextMenu(field);
-    expect(screen.queryByLabelText('Действия с сообщением')).toBeNull();
-    expect(dotApi.openDotThreadConversation).not.toHaveBeenCalled();
-
-    const writeText = vi.fn(async (_text: string) => {});
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
-    fireEvent.change(field, { target: { value: 'Моя правка.' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Копировать' }));
-    expect(await screen.findByRole('button', { name: 'Скопировано' })).toBeTruthy();
-    expect(writeText).toHaveBeenCalledExactlyOnceWith('Моя правка.');
-    fireEvent.click(screen.getByRole('button', { name: 'вернуть' }));
-    expect(field.value).toBe('Первый текст.');
-    expect(screen.queryByRole('button', { name: 'вернуть' })).toBeNull();
-
-    fireEvent.change(field, { target: { value: 'Моя финальная версия.' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Ответить' }));
-    expect(await screen.findByRole('dialog', { name: 'Тред' })).toBeTruthy();
-    expect(dotApi.openDotThreadConversation).toHaveBeenCalledExactlyOnceWith('editor-draft', undefined);
-    fireEvent.click(screen.getByRole('button', { name: 'Назад к Метису' }));
-
-    expect((screen.getByRole('textbox', { name: 'Текст черновика' }) as HTMLTextAreaElement).value).toBe(
-      'Моя финальная версия.',
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Отправить — Алекс' }));
-    expect(await screen.findByText('Моя финальная версия.')).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Копировать|Скопировано/ })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /Копировать|Скопировано/ }));
-    expect(writeText).toHaveBeenLastCalledWith('Моя финальная версия.');
-    expect(screen.queryByRole('textbox', { name: 'Текст черновика' })).toBeNull();
-    expect(dotApi.runDotAction).toHaveBeenCalledExactlyOnceWith(
-      'editor-draft',
-      'send',
-      undefined,
-      'Моя финальная версия.',
-    );
-  });
-
-  it('shows a process without a fabricated preview and renders paragraphs and bullets', async () => {
-    await import('@/next/features/chat/markdown');
-    const base = { role: 'dot', userId: 'owner', sourceKind: 'own', createdAt: Date.now() } as const;
-    vi.mocked(dotApi.fetchDotState).mockResolvedValue({
-      paused: false,
-      activeSlots: 0,
-      maxSlots: 2,
-      watchItems: [],
-      messages: [
-        {
-          ...base,
-          id: 'process',
-          body: 'Идёт сборка.',
-          result: {
-            kind: 'process',
-            title: 'CI',
-            process: {
-              stages: [
-                { label: 'Сборка', progress: 100, weight: 1 },
-                { label: 'Тесты', progress: 46, weight: 4 },
-              ],
-              now: 'Без ошибок',
-              etaAt: base.createdAt + 120_000,
-              meta: [{ kind: 'machine', text: 'worker-1' }],
-            },
-          },
-        },
-        {
-          ...base,
-          id: 'text',
-          body: 'Новости. Первый абзац.\n\nВторой абзац.\n\n- Первый пункт\n- Второй пункт',
-        },
-      ],
-    });
-    render(<DotPage />);
-    expect(await screen.findByText('Превью недоступно, пришлю в конце')).toBeTruthy();
-    expect(screen.getByText('Ещё ≈ 2 мин')).toBeTruthy();
-    expect(screen.getByTitle('Тесты').closest('li')?.style.flexGrow).toBe('4');
-    expect(screen.getByRole('button', { name: 'Остановить' })).toBeTruthy();
-    expect((await screen.findByText('Первый пункт')).closest('li')).toBeTruthy();
-    expect(screen.getByText('Второй абзац.').tagName).toBe('P');
-  });
-
-  it('tracks multiple source choices and adds a checked custom row to the same list', async () => {
-    const message: dotApi.IDotMessage = {
-      id: 'scout',
-      role: 'dot',
-      userId: 'owner',
-      sourceKind: 'external',
-      body: 'Слежу за новым.',
-      createdAt: Date.now(),
-      result: {
-        kind: 'watch',
-        ask: [
-          {
-            name: 'Лейкхаус',
-            question: 'За чем следить?',
-            options: ['Продажи', 'Новые клиенты', 'Ни за чем'],
-            selections: [],
-          },
-        ],
-      },
-    };
-    vi.mocked(dotApi.fetchDotState).mockResolvedValue({
-      paused: false,
-      activeSlots: 0,
-      maxSlots: 2,
-      watchItems: [],
-      messages: [message],
-    });
-    vi.mocked(dotApi.updateDotWatchChoice).mockImplementation(async (_id, choice) => {
-      const current = message.result!.ask![0];
-      const prior = current.selections?.find((item) => item.label === choice.label);
-      const next = {
-        id: choice.label,
-        label: choice.label,
-        custom: prior?.custom ?? choice.custom,
-        enabled: choice.enabled,
-        removed: choice.remove,
-      };
-      current.selections = [
-        ...(current.selections ?? []).filter((item) => item.label !== choice.label),
-        next,
-      ];
-      return { message: { ...message } };
-    });
-    const checkbox = (name: string | RegExp) => screen.getByRole('checkbox', { name }) as HTMLInputElement;
-    render(<DotPage />);
-    const sales = (await screen.findByRole('checkbox', { name: 'Продажи' })) as HTMLInputElement;
-    expect(screen.queryByText('Ни за чем')).toBeNull();
-    fireEvent.click(sales);
-    await waitFor(() => expect(sales.disabled).toBe(false));
-    fireEvent.click(checkbox('Новые клиенты'));
-    await waitFor(() => expect(checkbox('Новые клиенты').disabled).toBe(false));
-    expect(sales.checked).toBe(true);
-    expect(checkbox('Новые клиенты').checked).toBe(true);
-
-    fireEvent.click(sales);
-    await waitFor(() => expect(sales.disabled).toBe(false));
-    expect(sales.checked).toBe(false);
-    expect(checkbox('Новые клиенты').checked).toBe(true);
-
-    fireEvent.change(screen.getByPlaceholderText('Добавить своё…'), {
-      target: { value: 'Баланс за неделю' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Добавить свой пункт' }));
-    await waitFor(() => expect(checkbox(/Баланс за неделю/).disabled).toBe(false));
-    expect(checkbox(/Баланс за неделю/).checked).toBe(true);
-    expect(screen.getByText('своё')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Убрать: Баланс за неделю' }));
-    await waitFor(() => expect(screen.queryByRole('checkbox', { name: /Баланс за неделю/ })).toBeNull());
-    expect(dotApi.updateDotWatchChoice).toHaveBeenLastCalledWith('scout', {
-      question: 0,
-      label: 'Баланс за неделю',
-      enabled: false,
-      remove: true,
-    });
   });
 
   it('holds wheel swipes until a release signal or sustained inertia', async () => {
@@ -401,7 +199,7 @@ describe('DotPage', () => {
       expect(document.querySelector('.hx-dot__swipe-icon[data-ready="true"]')).toBeTruthy();
       move(2550);
       expect(dotApi.openDotThreadConversation).toHaveBeenCalledExactlyOnceWith('morning', 0);
-      fireEvent.click(screen.getByRole('button', { name: 'Назад к Метису' }));
+      fireEvent.click(screen.getByRole('button', { name: /^Закрыть тред$/ }));
       vi.mocked(dotApi.openDotThreadConversation).mockClear();
 
       wheel(340, 0, 4000);
@@ -409,7 +207,7 @@ describe('DotPage', () => {
       expect(dotApi.openDotThreadConversation).not.toHaveBeenCalled();
       wheel(40, 0, 4200);
       expect(dotApi.openDotThreadConversation).toHaveBeenCalledExactlyOnceWith('morning', 0);
-      fireEvent.click(screen.getByRole('button', { name: 'Назад к Метису' }));
+      fireEvent.click(screen.getByRole('button', { name: /^Закрыть тред$/ }));
       vi.mocked(dotApi.openDotThreadConversation).mockClear();
 
       wheel(220, 0, 4500);
@@ -421,7 +219,7 @@ describe('DotPage', () => {
       expect(dotApi.openDotThreadConversation).not.toHaveBeenCalled();
       await act(() => vi.advanceTimersByTimeAsync(1));
       expect(dotApi.openDotThreadConversation).toHaveBeenCalledExactlyOnceWith('morning', 0);
-      fireEvent.click(screen.getByRole('button', { name: 'Назад к Метису' }));
+      fireEvent.click(screen.getByRole('button', { name: /^Закрыть тред$/ }));
       vi.mocked(dotApi.openDotThreadConversation).mockClear();
 
       wheel(120, 0, 7000);
@@ -435,7 +233,7 @@ describe('DotPage', () => {
       wheel(220, 0, 9500);
       wheel(3, 60, 9550);
       expect(dotApi.openDotThreadConversation).toHaveBeenCalledExactlyOnceWith('morning', 0);
-      fireEvent.click(screen.getByRole('button', { name: 'Назад к Метису' }));
+      fireEvent.click(screen.getByRole('button', { name: /^Закрыть тред$/ }));
       vi.mocked(dotApi.openDotThreadConversation).mockClear();
 
       const header = screen.getByText('Доброе утро', { exact: true });

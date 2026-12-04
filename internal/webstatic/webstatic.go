@@ -179,7 +179,7 @@ func WriteBody(w http.ResponseWriter, r *http.Request, raw, gz []byte) {
 	h := w.Header()
 	if len(raw) >= MinBytes {
 		h.Add("Vary", "Accept-Encoding")
-		if AcceptsGzip(r) {
+		if r.Header.Get("Range") == "" && AcceptsGzip(r) {
 			if gz == nil {
 				gz = Gzip(raw)
 			}
@@ -190,6 +190,10 @@ func WriteBody(w http.ResponseWriter, r *http.Request, raw, gz []byte) {
 		}
 	}
 	h.Set("Content-Length", strconv.Itoa(len(raw)))
+	if h.Get("ETag") != "" {
+		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(raw))
+		return
+	}
 	if r.Method != http.MethodHead {
 		_, _ = w.Write(raw)
 	}

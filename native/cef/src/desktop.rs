@@ -30,11 +30,9 @@ const LOCAL_COMMANDS: &[&str] = &[
     "desktop-bootstrap",
     "desktop-add-workspace",
     "desktop-sign-in",
-    "desktop-sign-in-action",
     "desktop-open-workspace",
     "desktop-remove-workspace",
-    "desktop-access",
-    "desktop-install-app",
+    "desktop-request-permission",
 ];
 
 pub type DesktopState = Mutex<Desktop>;
@@ -44,7 +42,6 @@ pub struct Desktop {
     pub windows: HashMap<Uuid, ShellWindow>,
     pub active: Option<Uuid>,
     pending_url: Option<Url>,
-    sign_ins: HashMap<Uuid, Arc<signin::SignInControls>>,
 }
 
 #[derive(Clone)]
@@ -105,8 +102,9 @@ pub fn setup(
         windows: HashMap::new(),
         active: None,
         pending_url,
-        sign_ins: HashMap::new(),
     }));
+    #[cfg(feature = "smoke")]
+    crate::startup_mark("agent_schedule_enter");
     let _ = xpc::start(app.handle().clone());
     #[cfg(feature = "smoke")]
     crate::startup_mark("agent_registration_scheduled");
@@ -115,7 +113,6 @@ pub fn setup(
         if let Some(id) = active {
             open_workspace(app.handle(), id, false)?;
             app.state::<DesktopState>().lock().unwrap().active = Some(id);
-            xpc::activate(id);
         }
     } else {
         if let Some(id) = active.filter(|_| !prefer_picker) {
@@ -426,25 +423,6 @@ fn parse_notification_link(url: &Url) -> Option<NotificationTarget> {
     })
 }
 
-fn is_current_notification_chat(current: &Url, address: &Url, conversation_id: &str) -> bool {
-    if current.origin() != address.origin() {
-        return false;
-    }
-    let current_path = current.path().trim_end_matches('/');
-    if let Some((_, key)) = current.query_pairs().find(|(name, _)| name == "c") {
-        return current_path == address.path().trim_end_matches('/')
-            && address.query_pairs().any(|(name, value)| name == "c" && value == key);
-    }
-    let mut canonical = address.clone();
-    {
-        let Ok(mut segments) = canonical.path_segments_mut() else {
-            return false;
-        };
-        segments.pop_if_empty().push("c").push(conversation_id);
-    }
-    current_path == canonical.path()
-}
-
 pub fn open_notification(app: &AppHandle, target: NotificationTarget) -> Result<()> {
     let Some(state) = app.try_state::<DesktopState>() else {
         return Ok(());
@@ -452,8 +430,7 @@ pub fn open_notification(app: &AppHandle, target: NotificationTarget) -> Result<
     let workspace = state.lock().unwrap().registry.get(target.workspace_id)?;
     let shell = open_workspace(app, workspace.id, true)?;
     let mut address = workspace.url.clone();
-    let opens_chat = !target.machine_id.is_empty() && !target.conversation_id.is_empty();
-    if opens_chat {
+    if !target.machine_id.is_empty() && !target.conversation_id.is_empty() {
         address.set_path(&format!("{}/agents/", address.path().trim_end_matches('/')));
         address.set_query(None);
         address.set_fragment(None);
@@ -475,17 +452,9 @@ pub fn open_notification(app: &AppHandle, target: NotificationTarget) -> Result<
     {
         address = url;
     }
-    let current = shell.ui.url()?;
-    // The hub replaces its incoming link with the canonical chat route.
-    if opens_chat
-        && target.gate_draft.is_none()
-        && is_current_notification_chat(&current, &address, &target.conversation_id)
-    {
-        return Ok(());
-    }
     let payload = json!({"chat": target.conversation_id, "url": address.as_str()});
     shell.ui.eval(format!("window.dispatchEvent(new CustomEvent('harnessly:notification-click', {{detail: {payload}}}))"))?;
-    if current != address {
+    if shell.ui.url()? != address {
         shell.ui.navigate(address)?;
     }
     Ok(())
@@ -567,6 +536,8 @@ fn create_window(app: &AppHandle, workspace: &Workspace, visible: bool) -> Resul
     let size = window
         .inner_size()?
         .to_logical::<f64>(window.scale_factor()?);
+    #[cfg(feature = "smoke")]
+    crate::startup_mark("hub_view_build_enter");
     let ui = crate::hub_view(
         &window,
         &format!("ui-{id}"),
@@ -626,6 +597,12 @@ pub fn open_workspace(app: &AppHandle, id: Uuid, show: bool) -> Result<ShellWind
         if let Some(old) = old {
             if let Some(pane) = old.browser_pane() {
                 pane.owner.human();
+            }
+            if let Err(error) = old
+                .ui
+                .eval("window.dispatchEvent(new Event('harnessly:workspace-inactive'))")
+            {
+                eprintln!("Could not clear the previous workspace's cached shell: {error}");
             }
             old.window().hide()?;
         }
@@ -730,24 +707,16 @@ pub fn on_main<T: Send + 'static>(
 #[tauri::command]
 pub async fn desktop_sign_in(view: Webview, workspace_id: Uuid) -> std::result::Result<(), String> {
     picker_only(&view)?;
+    let workspace = view
+        .state::<DesktopState>()
+        .lock()
+        .unwrap()
+        .registry
+        .get(workspace_id)
+        .map_err(err)?;
     let app = view.app_handle().clone();
-    let (workspace, attempt) = {
-        let state = view.state::<DesktopState>();
-        let mut desktop = state.lock().unwrap();
-        if desktop.sign_ins.contains_key(&workspace_id) {
-            return Err("Вход уже начат. Откройте ту же ссылку или отмените вход.".into());
-        }
-        let workspace = desktop.registry.get(workspace_id).map_err(err)?;
-        let attempt = signin::SignInAttempt::new(&workspace).map_err(err)?;
-        desktop
-            .sign_ins
-            .insert(workspace_id, attempt.controls.clone());
-        (workspace, attempt)
-    };
-    let handle = app.clone();
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        let app = handle;
-        let cookie = attempt.complete(&workspace).map_err(err)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let cookie = signin::sign_in(&workspace).map_err(err)?;
         let account = signin::account_email(&workspace, &cookie);
         let shell = on_main(app.clone(), move |app| {
             open_workspace(app, workspace_id, false)
@@ -765,39 +734,8 @@ pub async fn desktop_sign_in(view: Webview, workspace_id: Uuid) -> std::result::
         }
         Ok(())
     })
-    .await;
-    app.state::<DesktopState>()
-        .lock()
-        .unwrap()
-        .sign_ins
-        .remove(&workspace_id);
-    result.map_err(err)?
-}
-
-#[tauri::command]
-pub async fn desktop_sign_in_action(
-    view: Webview,
-    workspace_id: Uuid,
-    action: String,
-) -> std::result::Result<&'static str, String> {
-    picker_only(&view)?;
-    let controls = view
-        .state::<DesktopState>()
-        .lock()
-        .unwrap()
-        .sign_ins
-        .get(&workspace_id)
-        .cloned();
-    let Some(controls) = controls else {
-        return if action == "status" {
-            Ok("idle")
-        } else {
-            Err("Активной ссылки для входа нет. Начните вход заново.".into())
-        };
-    };
-    tauri::async_runtime::spawn_blocking(move || controls.action(&action).map_err(err))
-        .await
-        .map_err(err)?
+    .await
+    .map_err(err)?
 }
 
 #[tauri::command]
@@ -862,18 +800,11 @@ pub async fn desktop_remove_workspace(
 }
 
 #[tauri::command]
-pub fn desktop_install_app(view: Webview) -> std::result::Result<(), String> {
-    picker_only(&view)?;
-    xpc::install_app();
-    Ok(())
-}
-
-#[tauri::command]
-pub async fn desktop_access(
+pub async fn desktop_request_permission(
     view: Webview,
     workspace_id: Uuid,
-    request: xpc::AccessRequest,
-) -> std::result::Result<serde_json::Value, String> {
+    permission: String,
+) -> std::result::Result<xpc::Permissions, String> {
     picker_only(&view)?;
     let workspace = view
         .state::<DesktopState>()
@@ -883,18 +814,11 @@ pub async fn desktop_access(
         .get(workspace_id)
         .map_err(err)?;
     if !workspace.signed_in {
-        return Err("Войдите в это пространство, чтобы управлять доступом.".into());
+        return Err("Sign in to this workspace before requesting access".into());
     }
-    let result = tauri::async_runtime::spawn_blocking(move || xpc::access(workspace_id, request))
+    tauri::async_runtime::spawn_blocking(move || xpc::request_permission(workspace_id, &permission))
         .await
-        .map_err(err)?;
-    #[cfg(feature = "smoke")]
-    if std::env::var_os("HARNESSLY_CEF_ONBOARDING_SMOKE").is_some()
-        && let Err(error) = &result
-    {
-        eprintln!("Harnessly Agent access query failed: {error}");
-    }
-    result
+        .map_err(err)?
 }
 
 pub fn err(error: impl std::fmt::Display) -> String {
@@ -904,21 +828,6 @@ pub fn err(error: impl std::fmt::Display) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn recognizes_the_same_chat_in_the_current_workspace() {
-        let incoming = Url::parse("https://hub.example.com/team/agents/?c=agent%3Amac%3Atab-a")
-            .unwrap();
-        let is_current = |page| {
-            is_current_notification_chat(&Url::parse(page).unwrap(), &incoming, "tab-a")
-        };
-        assert!(is_current("https://hub.example.com/team/agents/c/tab-a"));
-        assert!(is_current("https://hub.example.com/team/agents/?c=agent:mac:tab-a"));
-        assert!(!is_current("https://hub.example.com/team/agents/c/tab-b"));
-        assert!(!is_current("https://hub.example.com/team/agents/?c=agent:other:tab-a"));
-        assert!(!is_current("https://hub.example.com/other/agents/c/tab-a"));
-        assert!(!is_current("https://other.example.com/team/agents/c/tab-a"));
-    }
-
     #[test]
     fn gate_draft_link_is_scoped_to_one_conversation_and_option() {
         let base = "harnessly://open-workspace?workspaceId=2016a191-f973-472a-bc40-86595c8df27a&machineId=mac&conversationId=tab-a";

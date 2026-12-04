@@ -2,7 +2,6 @@ package sidewidget
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -292,7 +291,7 @@ func TestAnUpdateOfTheMarkupKeepsTheShell(t *testing.T) {
 		}
 		return m.Views[0].Widget.Shell
 	}
-	a := Spec{Name: "w", Title: "w", HTML: "<b>10%</b>", CSS: "b{color:var(--t-text)}", JS: "draw()"}
+	a := Spec{Name: "w", Title: "w", HTML: "<b>10%</b>", CSS: "b{color:red}", JS: "draw()"}
 	b := a
 	b.HTML, b.CSS = "<b>60%</b>", "b{color:blue}"
 	if shellOf(a) == "" || shellOf(a) != shellOf(b) {
@@ -316,41 +315,10 @@ func TestAnUpdateOfTheMarkupKeepsTheShell(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := s.Content(ID("w"))
-	if err != nil || got.HTML != "<b>10%</b>" || !strings.Contains(got.CSS, "b{color:var(--t-text)}") || got.Rev != ContentOf(a).Rev {
+	if err != nil || got.HTML != "<b>10%</b>" || !strings.Contains(got.CSS, "b{color:red}") || got.Rev != ContentOf(a).Rev {
 		t.Fatalf("%+v %v", got, err)
 	}
 	if _, err := s.Content("acme.other"); err == nil {
 		t.Fatal("an app that is no widget has content")
-	}
-}
-
-func TestTreeWidget(t *testing.T) {
-	tree := json.RawMessage(`{"type":"card","props":{"title":"Выкат"},"children":[{"type":"deal","version":1,"props":{"title":"RU.GRAPE"}}]}`)
-	if _, _, err := Package(Spec{Name: "deploy", Title: "Выкат", Tree: tree}, time.Unix(1, 0)); err != nil {
-		t.Fatalf("a tree alone is a widget: %v", err)
-	}
-	c := ContentOf(Spec{Name: "deploy", Title: "Выкат", Tree: tree})
-	if !strings.Contains(string(c.Tree), `"chart-column"`) || strings.Contains(string(c.Tree), `"deal"`) {
-		t.Fatalf("the content carries the expanded tree: %s", c.Tree)
-	}
-	bad := json.RawMessage(`{"type":"card","children":[{"type":"text","props":{"text":"x","color":"red"}}]}`)
-	if _, _, err := Package(Spec{Name: "deploy", Title: "Выкат", Tree: bad}, time.Unix(1, 0)); err == nil || !strings.Contains(err.Error(), "W103") {
-		t.Fatalf("a colour is refused with W103: %v", err)
-	}
-}
-
-// A widget of its own markup is made only on the host's tokens.
-func TestOwnMarkupIsCheckedForTheDesign(t *testing.T) {
-	s := &Service{Reg: &fakeReg{installed: map[string]apps.Installed{}}, Root: t.TempDir(), Host: "0.16.999", Now: func() time.Time { return time.Unix(1, 0) }}
-	_, err := s.Create(Spec{Name: "w", Title: "w", HTML: "<b>1</b>", CSS: "b{color:#f00}"})
-	if err == nil || !strings.Contains(err.Error(), "W201") {
-		t.Fatalf("a colour written out is refused: %v", err)
-	}
-	if _, err := s.Create(Spec{Name: "w", Title: "w", HTML: "<b>1</b>", CSS: "b{color:var(--t-text)}"}); err != nil {
-		t.Fatal(err)
-	}
-	bad := "<b style=\"color:red\">1</b>"
-	if _, err := s.Update("w", Patch{HTML: &bad}); err == nil || !strings.Contains(err.Error(), "W202") {
-		t.Fatalf("a markup changed to an inline style is refused: %v", err)
 	}
 }

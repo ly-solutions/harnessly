@@ -191,7 +191,7 @@ func (r Recipe) check() error {
 	}
 
 	switch {
-	case r.Format != "" && !(r.Format == "error-groups" && r.Tool == "esql" || r.Format == "markdown-table" && r.Tool == "query" && r.Scout):
+	case r.Format != "" && (r.Format != "error-groups" || r.Tool != "esql"):
 		return connectors.Sayf("Unsupported observability answer format")
 	case !triggerRe.MatchString(r.Trigger) || len(r.Trigger) > 48:
 		return connectors.Sayf("The recipe's trigger: lower-case words with dots, like generation.done")

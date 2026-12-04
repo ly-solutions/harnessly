@@ -207,9 +207,6 @@ The server `harnessly-app`, in a chat with apps on. The last ones are the builti
 | `ask` | Put a choice to the person in the app's view and wait for the answer. |
 | `widget_show` | Show an app's chat view in the feed with the data given. |
 | `widget_render` | Draw a widget written on the spot in the feed. |
-| `widget_tree` | Draw a widget from the design's primitives in the feed: a checked tree with a card root. |
-| `widget_check` | Check a widget tree or a catalog block without showing it: ok or the W1xx findings. |
-| `widget_catalog` | The widget primitives and catalog blocks with their fields, one with its schema and examples, or the icons. |
 | `page_tools` | The tools and the context the open views of the chat's apps offer from the page. Each tool is also a tool of its own, <app id with _ for .>__<tool>. |
 | `page_call` | Call a tool an open view offers, by its name; the view runs it in the person's page. The same as calling the tool by its own name, and always there: an agent that has not heard of the window's own tools calls them here, by the block of its turn. Waits for a window that loads; wrong arguments come back with the tool's schema. |
 | `catalog` | The places, rights, methods and contribution kinds an app can use. |

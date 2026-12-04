@@ -42,6 +42,8 @@ pub fn prepare(runtime: Cef, registry: &Registry, picker: bool) -> Result<Cef> {
     let workspace = workspace.is_some();
     Ok(
         runtime.with_macos_startup_window(label, title, size, minimum, move |window| {
+            #[cfg(feature = "smoke")]
+            crate::startup_mark("appkit_skeleton_prepare_enter");
             unsafe { hl_cef_startup_prepare(window, native_label.as_ptr(), workspace) };
             #[cfg(feature = "smoke")]
             crate::startup_mark("native_window_visible_requested");
@@ -90,6 +92,8 @@ pub fn reveal_on_paint(view: &Webview, origin: &Origin) -> Result<()> {
         }
         let _ = desktop::on_main(view.app_handle().clone(), move |_| {
             unsafe { hl_cef_startup_finish(window.ns_window()?) };
+            #[cfg(feature = "smoke")]
+            crate::startup_mark("startup_overlay_removed");
             Ok(())
         });
     });

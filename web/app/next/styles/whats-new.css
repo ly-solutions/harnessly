@@ -1,6 +1,5 @@
 /* «Что нового» (features/whats-new): a card that comes down from the top of the window with a slide per new feature. */
 .hx-news {
-  --hx-news-shift: -50%;
   position: fixed;
   top: 14px;
   left: 50%;
@@ -11,26 +10,9 @@
   background: var(--hx-ink-bg);
   box-shadow: var(--hx-ink-shadow);
   color: var(--hx-ink-fg);
-  transform: translateX(var(--hx-news-shift));
+  transform: translateX(-50%);
   transform-origin: center top;
   animation: hx-news-in 460ms var(--hx-ink-spring) backwards;
-}
-/* A native browser is above the web view. Place the card in the chat column or above the browser if it fits. */
-@supports (position-visibility: no-overflow) {
-  .hx-app:has(.hx-native-browser__surface) .hx-news {
-    --hx-news-shift: 0%;
-    position-anchor: --hx-native-browser;
-    position-area: left span-all;
-    left: auto;
-    justify-self: center;
-    width: min(420px, 100% - 32px);
-    min-width: 240px;
-    position-try-fallbacks: --hx-news-above-browser;
-    position-visibility: no-overflow;
-  }
-  @position-try --hx-news-above-browser {
-    position-area: top span-all;
-  }
 }
 .hx-news[data-state='closing'] {
   animation: hx-news-out 280ms var(--hx-ease-out) forwards;
@@ -233,13 +215,13 @@
   from {
     opacity: 0;
     filter: blur(4px);
-    transform: translate(var(--hx-news-shift), -12px) scale(0.6, 0.4);
+    transform: translate(-50%, -12px) scale(0.6, 0.4);
   }
 }
 @keyframes hx-news-out {
   to {
     opacity: 0;
-    transform: translate(var(--hx-news-shift), -8px) scale(0.9, 0.6);
+    transform: translate(-50%, -8px) scale(0.9, 0.6);
   }
 }
 @keyframes hx-news-item {

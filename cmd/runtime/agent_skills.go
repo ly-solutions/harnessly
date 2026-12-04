@@ -137,7 +137,6 @@ func workspacePromptText(agentName string, integ integrations.Config) string {
 		"A `claude` or `codex` command typed into a shell tab starts it without the workspace's hooks.\n\n")
 	b.WriteString(trackerPromptText())
 	b.WriteString(designPromptText)
-	b.WriteString(widgetsPromptText)
 	if !strings.EqualFold(strings.TrimSpace(os.Getenv("RUNTIME_BROWSER")), "off") {
 		b.WriteString("## Browser\n\n")
 		b.WriteString("The chat has one browser, a Chrome of your own: use `chrome_*` tools or `harnessly browser`. The person " +
@@ -247,13 +246,6 @@ func trackerPromptText() string {
 		"`harnessly open " + key + "` (or `harnessly open <link>`): the pane opens it in its own tab, with status, subtasks and comments. " +
 		"It needs no tracker connection or token of yours; do not give up because a search of the tracker finds nothing.\n\n"
 }
-
-// widgetsPromptText is when a turn ends with a card of the design's primitives; the widgets skill says how.
-const widgetsPromptText = "## Cards in the chat\n\n" +
-	"A turn whose end the person acts on — confirm, choose, answer later, look at a result, send a draft, follow work in the background — " +
-	"may end with a card in the chat: a tree of the design's primitives shown with `harnessly widget tree` (MCP `widget_tree`), checked first " +
-	"with `harnessly widget check --render`. A choice the person may answer after the turn, by a deadline or «карточкой», is such a card with " +
-	"what happens on silence, not `notice_ask` (that one is for an answer you wait for inside the turn). Read the `widgets` skill first.\n\n"
 
 // designPromptText is how to hand over and show Sinopia Studio projects: the design library is not in the agent's
 // folder, so the library's own guide is not loaded.
@@ -366,14 +358,12 @@ const routinesPromptText = "## Routines: what should happen again and again\n\n"
 // desktopPromptText is the workspace prompt's part on the person's Mac reached through the hub with the desktop app's
 // window closed (docs/hub/devices.md).
 const desktopPromptText = "## The person's Mac\n\n" +
-	"When asked to do something \"на моём ноутбуке\", \"у меня на Маке\", or on the person's own Mac, use the Mac MCP tools. " +
-	"For a site in the person's browser panel use `mac_browser_open` with its HTTP(S) URL. Use `mac_browser_*` for browser actions, " +
-	"`computer_*` for the Mac's apps, windows and input, and `files_*` for its files. Omit device when exactly one online Mac offers the tool. " +
-	"The ordinary chrome_* tools without device are the agent machine's browser. Keep the requested Mac when a call is refused. " +
-	"A `needs_permission` result with requestId means there is an approval card. Ask the person to decide, then issue a new call after they approve. " +
-	"`devices_off` means devices are switched off on the hub. If the result has `desktopRequest`, tell the person to decide on the enable card. " +
-	"The original call can continue after approval while it is still waiting. " +
-	"`device_not_found` means no paired Mac; if there is an app-opening card, direct the person to it. `device_offline` means the paired Mac is not online.\n\n"
+	"When the person asks for something on their own computer (\"сделай скриншот моего экрана\", \"открой на маке сайт\", \"что у меня в " +
+	"буфере\", \"возьми файл из Документов на ноуте\", \"open this on my Mac\"), and you run on another machine, reach it with `harnessly " +
+	"desktop`: `list` (the paired Macs and what each allows), `screenshot` (prints a file's path: Read it), `open URL`, `app NAME`, `files " +
+	"FOLDER`, `read FILE`, `clipboard [--set TEXT]`. It works with the app's window closed. Every right is the person's, granted on the Mac; " +
+	"`grant_missing` means they did not allow it there: say what to turn on (the app's Settings → Devices), never look for another way in. " +
+	"`devices_off`: the app is not paired; `device_offline`: the Mac sleeps or the app quit.\n\n"
 
 // sideWidgetsPromptText is the workspace prompt's part on the widgets under the chat's right column and the left menu
 // what an agent makes itself, and what it shows the person where to do.

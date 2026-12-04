@@ -13,7 +13,6 @@ pub enum RefusalCode {
     TargetClosed,
     OutcomeUnknown,
     InvalidRequest,
-    AgentInstallRequired,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -111,16 +110,6 @@ pub struct UpdateAction {
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct DevicePermissionDecision {
-    pub version: u32,
-    pub workspace_id: String,
-    pub device_id: String,
-    pub request_id: String,
-    pub decision: DesktopDecision,
-}
-
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct QuestionItemAnswer {
     pub i: u64,
     pub choices: Vec<u64>,
@@ -150,22 +139,6 @@ pub struct NotchFileAttachment {
     pub conversation_id: String,
     pub drop_id: String,
     pub name: String,
-}
-
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DesktopDecision {
-    Allow,
-    Deny,
-}
-
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct DesktopRequestDecision {
-    pub version: u32,
-    pub workspace_id: String,
-    pub request_id: String,
-    pub decision: DesktopDecision,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]

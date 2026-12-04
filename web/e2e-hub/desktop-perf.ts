@@ -1,5 +1,5 @@
 import { execFile, spawn } from 'node:child_process';
-import { mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { lstatSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { chromium, expect, type BrowserContext } from '@playwright/test';
@@ -23,25 +23,88 @@ export async function idleCpu(pid: number): Promise<unknown> {
   return JSON.parse(stdout);
 }
 
-// Keep the signed-in test workspace intact while making its Chromium HTTP cache cold.
-const removeTestCaches = (path: string, depth = 0) => {
+// Keep the signed-in test workspace intact. Evict one family of caches at a
+// time so shader/code cache warmup is distinguishable from HTTP traffic.
+const removeTestCaches = (path: string, names: ReadonlySet<string>, depth = 0) => {
   for (const entry of readdirSync(path, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
     const directory = join(path, entry.name);
-    if (['Cache', 'Code Cache', 'GPUCache'].includes(entry.name)) rmSync(directory, { recursive: true });
-    else if (depth < 3) removeTestCaches(directory, depth + 1);
+    if (names.has(entry.name)) rmSync(directory, { recursive: true });
+    else if (depth < 3) removeTestCaches(directory, names, depth + 1);
   }
 };
 
+const profileLocks = (root: string) =>
+  [
+    root,
+    ...readdirSync(root)
+      .filter((name) => name.startsWith('DataStore-'))
+      .map((name) => join(root, name)),
+  ].flatMap((path) =>
+    ['SingletonLock', 'SingletonSocket', 'SingletonCookie'].flatMap((name) =>
+      lstatSync(join(path, name), { throwIfNoEntry: false }) ? [name] : [],
+    ),
+  );
+
 export async function measureStartup(binary: string, root: string, profile: string) {
-  removeTestCaches(join(profile, 'cef'));
+  const cache = join(profile, 'cef');
   const results = [];
-  for (const temperature of ['cold HTTP cache', 'warm HTTP cache']) {
+  const coldHTTP = ['Cache', 'Code Cache', 'CacheStorage'];
+  const samples = [
+    { temperature: 'warm', initialLoad: 'deferred', clear: [] },
+    { temperature: 'warm', initialLoad: 'direct', clear: [] },
+    { temperature: 'warm', initialLoad: 'direct', clear: [] },
+    { temperature: 'warm', initialLoad: 'deferred', clear: [] },
+    { temperature: 'warm', initialLoad: 'deferred', clear: [] },
+    { temperature: 'warm', initialLoad: 'direct', clear: [] },
+    { temperature: 'cold HTTP cache', initialLoad: 'deferred', clear: coldHTTP },
+    { temperature: 'cold HTTP cache', initialLoad: 'direct', clear: coldHTTP },
+  ];
+  const profiling = process.env.HARNESSLY_TEST_MAC_STARTUP_PROFILE === '1';
+  const frontend = process.env.HARNESSLY_TEST_MAC_STARTUP_FRONTEND_AB === '1';
+  const nativeTrace = process.env.HARNESSLY_TEST_MAC_STARTUP_NATIVE_TRACE === '1';
+  const netLogDir =
+    process.env.HARNESSLY_TEST_MAC_STARTUP_NETLOG === '1' ? process.env.E2E_LOGS_DIR : undefined;
+  const chromiumTraceDir =
+    process.env.HARNESSLY_TEST_MAC_STARTUP_CHROMIUM_TRACE === '1' ? process.env.E2E_LOGS_DIR : undefined;
+  if (netLogDir) mkdirSync(netLogDir, { recursive: true });
+  if (chromiumTraceDir) mkdirSync(chromiumTraceDir, { recursive: true });
+  let launches = samples;
+  if (chromiumTraceDir) {
+    launches = Array.from({ length: 5 }, () => [
+      { ...samples[1], temperature: 'warm with Service Worker' },
+      { ...samples[1], temperature: 'warm with no Service Worker', clear: ['Service Worker'] },
+    ]).flat();
+  } else if (netLogDir) launches = Array.from({ length: 5 }, () => samples[1]);
+  else if (nativeTrace) {
+    launches = Array.from({ length: 5 }, (_, i) =>
+      i % 2 === 0 ? [samples[0], samples[1]] : [samples[1], samples[0]],
+    ).flat();
+  } else if (frontend) launches = Array.from({ length: 5 }, () => samples[0]);
+  else if (profiling) launches = samples.slice(0, 6);
+  for (const { temperature, initialLoad, clear } of launches) {
+    if (clear.length) removeTestCaches(cache, new Set(clear));
+    const locksBeforeStart = profileLocks(cache);
     const proof = join(root, 'desktop-startup-proof');
+    const netLogPath = netLogDir ? join(netLogDir, `startup-${results.length + 1}.netlog.json`) : undefined;
+    const chromiumTracePath = chromiumTraceDir
+      ? join(chromiumTraceDir, `startup-${results.length + 1}.chromium.json`)
+      : undefined;
     rmSync(proof, { force: true });
     const requested = performance.now();
+    const requestedEpoch = performance.timeOrigin + requested;
+    const execMonotonicNs = process.hrtime.bigint().toString();
     const desktop = spawn(binary, [], {
-      env: { ...process.env, HARNESSLY_CEF_HOME: profile, HARNESSLY_CEF_STARTUP_PROOF: proof },
+      env: {
+        ...process.env,
+        HARNESSLY_CEF_HOME: profile,
+        HARNESSLY_CEF_STARTUP_PROOF: proof,
+        HARNESSLY_CEF_BENCH_EXEC_NS: execMonotonicNs,
+        HARNESSLY_CEF_BENCH_NETLOG: netLogPath,
+        HARNESSLY_CEF_BENCH_CHROMIUM_TRACE: chromiumTracePath,
+        HARNESSLY_CEF_BENCH_DEFERRED_HUB: initialLoad === 'deferred' ? '1' : undefined,
+        HARNESSLY_CEF_BENCH_PROFILE: profiling ? '1' : undefined,
+      },
       stdio: ['ignore', 'ignore', 'pipe'],
     });
     try {
@@ -51,6 +114,7 @@ export async function measureStartup(binary: string, root: string, profile: stri
       }));
       const phases: Record<string, number> = {};
       let interactiveMs: number | null = null;
+      let overlayRemovedMs: number | null = null;
       let partial = '';
       desktop.stderr.setEncoding('utf8');
       desktop.stderr.on('data', (data: string) => {
@@ -60,8 +124,9 @@ export async function measureStartup(binary: string, root: string, profile: stri
         for (const line of lines) {
           const marker = /^desktop-startup (\w+) (\d+\.\d+)$/.exec(line);
           if (!marker) continue;
-          phases[marker[1]] = Number(marker[2]);
+          phases[marker[1]] ??= Number(marker[2]);
           if (marker[1] === 'hub_interactive') interactiveMs = performance.now() - requested;
+          if (marker[1] === 'startup_overlay_removed') overlayRemovedMs = performance.now() - requested;
         }
       });
       const status = await new Promise<number | null>((done, fail) => {
@@ -71,12 +136,40 @@ export async function measureStartup(binary: string, root: string, profile: stri
       const windowMs = await firstWindow;
       expect(status).toBe(0);
       expect(interactiveMs).not.toBeNull();
+      if (netLogPath) expect(JSON.parse(readFileSync(netLogPath, 'utf8')).events.length).toBeGreaterThan(0);
+      if (nativeTrace) {
+        for (const phase of [
+          'main_enter',
+          'cef_initialize_enter',
+          'cef_initialize_return',
+          'cef_browser_create_enter',
+          'cef_browser_create_return',
+          'hub_navigation_requested',
+          'hub_document_committed',
+        ]) {
+          expect(phases[phase], phase).toBeGreaterThanOrEqual(0);
+        }
+      }
+      const report = JSON.parse(readFileSync(proof, 'utf8'));
+      if (chromiumTracePath) {
+        const trace = JSON.parse(readFileSync(chromiumTracePath, 'utf8'));
+        expect(trace.traceEvents.length).toBeGreaterThan(0);
+        expect(report.workerStartMs > 0, temperature).toBe(clear.length === 0);
+      }
+      const browserInteractiveMs = report.navigationEpochMs + report.documentReadyMs - requestedEpoch;
       results.push({
         temperature,
+        initialLoad,
+        locksBeforeStart,
         windowMs,
         interactiveMs,
+        browserInteractiveMs,
+        overlayRemovedMs,
+        visibleInteractiveMs:
+          overlayRemovedMs === null ? null : Math.max(browserInteractiveMs, overlayRemovedMs),
+        monotonicInteractiveMs: Math.max(phases.hub_interactive, phases.startup_overlay_removed ?? 0),
         phases,
-        ...JSON.parse(readFileSync(proof, 'utf8')),
+        ...report,
       });
     } finally {
       desktop.kill();

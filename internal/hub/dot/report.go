@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/safego"
-	"github.com/ly-solutions/harnessly/internal/widgetcatalog"
 )
 
 // RunIDPrefix marks a Dot worker run among the runs whose reports reach the hub as automations.result.
@@ -74,9 +73,6 @@ func (s *Service) takeMachineReport(ctx context.Context, machineID string, e mac
 	if ranOn != machineID {
 		return errors.New("report from another machine")
 	}
-	if err := checkReportArtifacts(e.Artifacts); err != nil {
-		return err
-	}
 	rep := ReportOf(e.RunID, e.ResultToken, e.Summary, e.Outcome, e.Body, e.Error)
 	rep.RoutineState, rep.RoutineArtifacts = e.State, e.Artifacts
 	applyReportArtifacts(&rep, e.Artifacts, s.d.Now())
@@ -111,14 +107,8 @@ func applyReportArtifacts(rep *WorkerReport, artifacts []map[string]any, now tim
 		kind := strings.ToLower(strField(a, "kind"))
 		switch kind {
 		case "dot_result":
-			if obj, ok := a["result"].(map[string]any); ok && widgetcatalog.IsWidget(obj) {
-				if result, err := resultFromWidget(obj); err == nil && result.Kind != "watch" {
-					rep.Result = result
-				}
-			} else if raw, err := json.Marshal(a["result"]); err == nil && len(raw) <= 16<<10 {
-				if result := decodeResult(string(raw)); result != nil && result.Kind != "watch" {
-					rep.Result = result
-				}
+			if raw, err := json.Marshal(a["result"]); err == nil && len(raw) <= 16<<10 {
+				rep.Result = decodeResult(string(raw))
 			}
 		case "watch_plan":
 			raw, _ := json.Marshal(a["plan"])

@@ -1,7 +1,7 @@
 use crate::device_link::Grants;
 use crate::wire::{BrowserCall, RefusalCode, Reply, VERSION};
 use crate::workspace::Registry;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
@@ -35,11 +35,9 @@ const COMPUTER_NAMES: &[&str] = &[
 ];
 const FILE_NAMES: &[&str] = &["files_list", "files_read", "files_write"];
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Copy, PartialEq)]
 pub enum Group {
     Browser,
-    #[serde(rename = "computerUse")]
     Computer,
     Files,
 }
@@ -71,9 +69,9 @@ const MAX_CALL_MS: u64 = 60_000;
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ToolCall {
-    pub name: String,
+    name: String,
     #[serde(default)]
-    pub arguments: Map<String, Value>,
+    arguments: Map<String, Value>,
     #[serde(rename = "_meta")]
     pub meta: CallMeta,
 }
@@ -83,9 +81,9 @@ pub struct ToolCall {
 pub struct CallMeta {
     #[serde(rename = "harnessly/conversationId")]
     #[serde(default)]
-    pub conversation: String,
+    conversation: String,
     #[serde(default, rename = "harnessly/machineId")]
-    pub machine_id: String,
+    machine_id: String,
     #[serde(rename = "harnessly/deadlineUnixMs")]
     pub deadline: u64,
     #[serde(rename = "harnessly/idempotencyKey")]
@@ -104,7 +102,6 @@ pub async fn handle(
     workspace: &str,
     session: Arc<AtomicU8>,
     request: Value,
-    from_hub: bool,
 ) -> Value {
     let id = request.get("id").cloned().unwrap_or(Value::Null);
     if request["jsonrpc"] != "2.0" {
@@ -168,48 +165,13 @@ pub async fn handle(
                 Err((code, message)) => refusal(id, code, &message),
             }
         }
-        "tools/list" => {
-            let ask = registry.asking(workspace);
-            result(
-                id,
-                json!({
-                    "tools": catalog(&registry.grants(workspace), &ask),
-                    "_meta": {"harnessly/executorAvailable": registry.executor_available(workspace),
-                              "harnessly/permissionPrompts": ask},
-                }),
-            )
-        }
-        "harnessly/access/list" if from_hub => result(
+        "tools/list" => result(
             id,
             json!({
-                "requests": registry.permission_requests(workspace)
+                "tools": catalog(&registry.grants(workspace)),
+                "_meta": {"harnessly/executorAvailable": registry.executor_available(workspace)},
             }),
         ),
-        "harnessly/access/decide" if from_hub => {
-            let params = &request["params"];
-            let Some(request_id) = params["requestId"].as_str() else {
-                return refusal(
-                    id,
-                    RefusalCode::InvalidRequest,
-                    "A permission request ID is required",
-                );
-            };
-            let allow = match params["decision"].as_str() {
-                Some("allow") => true,
-                Some("deny") => false,
-                _ => {
-                    return refusal(
-                        id,
-                        RefusalCode::InvalidRequest,
-                        "A permission decision is required",
-                    )
-                }
-            };
-            match registry.decide_access(workspace, request_id, allow) {
-                Ok(value) => result(id, value),
-                Err(code) => refusal(id, code, "Permission request unavailable"),
-            }
-        }
         "tools/call" => {
             let Ok(call) = serde_json::from_value::<ToolCall>(request["params"].clone()) else {
                 return refusal(
@@ -249,18 +211,6 @@ pub async fn handle(
                         }
                         _ => "This workspace cannot run the tool now",
                     };
-                    if code == RefusalCode::NeedsPermission {
-                        if let Some(pending) = registry.queue_permission(workspace, group, &call) {
-                            return error(
-                                id,
-                                -32001,
-                                message,
-                                Some(json!({
-                                    "code": code, "permissionRequest": pending,
-                                })),
-                            );
-                        }
-                    }
                     return refusal(id, code, message);
                 }
             };
@@ -281,11 +231,6 @@ pub async fn handle(
                     }
                     let out =
                         crate::files::call(&call.name, &call.arguments, &grants.files, allowed)?;
-                    registry.remember_file_root(
-                        &workspace,
-                        crate::workspace::file_path(&call.arguments),
-                        &grants,
-                    );
                     if !allowed() {
                         return Err((
                             RefusalCode::OutcomeUnknown,
@@ -344,7 +289,7 @@ pub async fn handle(
     }
 }
 
-fn catalog(grants: &Grants, ask: &[Group]) -> Vec<Value> {
+fn catalog(grants: &Grants) -> Vec<Value> {
     static CATALOG: OnceLock<Vec<Value>> = OnceLock::new();
     CATALOG
         .get_or_init(|| {
@@ -363,7 +308,7 @@ fn catalog(grants: &Grants, ask: &[Group]) -> Vec<Value> {
             tool["name"]
                 .as_str()
                 .and_then(Group::of)
-                .is_some_and(|group| group.granted(grants) || ask.contains(&group))
+                .is_some_and(|group| group.granted(grants))
         })
         .cloned()
         .collect()
@@ -422,32 +367,28 @@ mod tests {
         let unknown = "00ed5a3b-b82d-48e1-b6f1-debc8d3c598a";
         let list = json!({"jsonrpc": "2.0", "id": "l", "method": "tools/list"});
         assert_eq!(
-            handle(weak.clone(), unknown, session.clone(), list.clone(), true).await["error"]
-                ["code"],
+            handle(weak.clone(), unknown, session.clone(), list.clone()).await["error"]["code"],
             -32002
         );
         let init = json!({"jsonrpc": "2.0", "id": "i", "method": "initialize", "params": {"protocolVersion": MCP_VERSION}});
-        let hello = handle(weak.clone(), unknown, session.clone(), init, true).await;
+        let hello = handle(weak.clone(), unknown, session.clone(), init).await;
         assert_eq!(
             hello["result"]["capabilities"]["tools"]["listChanged"],
             true
         );
         let ready = json!({"jsonrpc": "2.0", "method": "notifications/initialized"});
-        assert!(handle(weak.clone(), unknown, session.clone(), ready, true)
+        assert!(handle(weak.clone(), unknown, session.clone(), ready)
             .await
             .is_null());
         assert_eq!(
-            handle(weak, unknown, session, list, true).await["result"]["tools"],
+            handle(weak, unknown, session, list).await["result"]["tools"],
             json!([])
         );
         assert_eq!(
-            catalog(
-                &Grants {
-                    browser: true,
-                    ..Default::default()
-                },
-                &[]
-            )
+            catalog(&Grants {
+                browser: true,
+                ..Default::default()
+            })
             .len(),
             BROWSER_NAMES.len()
         );

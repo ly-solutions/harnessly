@@ -8,8 +8,6 @@ import { useAppViewHost } from '@/next/features/app-views/host';
 import { openAppTab } from '@/next/features/app-views/open';
 import { useChatWidget, useSettled, widgetApp, type IChatWidget } from '@/next/features/app-views/widgets';
 import Icon from '@/next/ui/icon';
-import { sendMessage } from '@/next/commands/messages';
-import { WidgetTree, type IWidgetAction, type TWidgetNode } from '@/next/features/widgetkit/widget-tree';
 import { t } from '@/next/i18n';
 
 const Skeleton = () => <div className="hx-appcard hx-appcard--loading" aria-busy="true" />;
@@ -42,20 +40,6 @@ const OwnWidget = ({ widget, readOnly }: { widget: IChatWidget; readOnly: boolea
         fit
       />
     </div>
-  );
-};
-
-// A widget of primitives: drawn natively, no frame. reply and choose answer in this chat as the person.
-const TreeWidget = ({ widget, readOnly }: { widget: IChatWidget; readOnly: boolean }) => {
-  const host = useAppViewHost();
-  const act = (a: IWidgetAction) => {
-    const text = a.action === 'choose' ? a.picked?.join(', ') : a.text;
-    if (a.action === 'open' && a.url) window.open(a.url, '_blank', 'noopener');
-    else if (text && host?.conversation)
-      sendMessage(host.machine, { conversationId: host.conversation, text });
-  };
-  return (
-    <WidgetTree node={widget.data as TWidgetNode} onAction={act} readOnly={readOnly || !host?.conversation} />
   );
 };
 
@@ -102,7 +86,6 @@ const ChatWidget = ({ id, readOnly = false }: { id: string; readOnly?: boolean }
   if (widget === undefined) return <Skeleton />;
   if (widget === null) return null;
   if (widget.kind === 'html') return <OwnWidget widget={widget} readOnly={readOnly} />;
-  if (widget.kind === 'tree') return <TreeWidget widget={widget} readOnly={readOnly} />;
   return readOnly ? null : <AppWidget widget={widget} />;
 };
 

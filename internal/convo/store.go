@@ -74,7 +74,6 @@ type convFile struct {
 	Person                  string            `json:"person,omitempty"`
 	HandoffArtifact         string            `json:"handoffArtifact,omitempty"`
 	HandoffArtifactClientID string            `json:"handoffArtifactClientId,omitempty"`
-	MetisThreadContext      string            `json:"metisThreadContext,omitempty"`
 	Outbox                  outbox.State      `json:"outbox"`
 	Questions               []wire.Question   `json:"questions"`
 	Permissions             []wire.Permission `json:"permissions"`

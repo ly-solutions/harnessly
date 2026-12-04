@@ -15,7 +15,6 @@ import (
 	"github.com/ly-solutions/harnessly/internal/hub/sources"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
-	"github.com/ly-solutions/harnessly/internal/widgetcatalog"
 )
 
 const opConversationsStart = "conversations.start"
@@ -315,9 +314,7 @@ func (s *Service) startRunOnMachine(ctx context.Context, run WorkerRun, machineI
 	}
 
 	var prompt string
-	if run.TriggerKind == triggerDraftRewrite {
-		prompt = draftRewritePrompt(run.PromptContext)
-	} else if run.TriggerKind == triggerRoutine {
+	if run.TriggerKind == triggerRoutine {
 		routine, prompt, err = s.routinePrompt(ctx, run)
 		if err != nil {
 			_, updateErr := s.d.DB.Exec(ctx, "UPDATE dot_worker_runs SET status = ?, result_token_hash = '', finished_at = ? WHERE id = ?", RunSkipped, now, run.ID)
@@ -348,11 +345,7 @@ func (s *Service) startRunOnMachine(ctx context.Context, run WorkerRun, machineI
 				if optionErr != nil && !errors.Is(optionErr, sources.ErrNotFound) {
 					reason = "не удалось прочитать каталог инструментов"
 				}
-				if t.Selection != nil {
-					_, err = s.finishWatchSelection(ctx, run, t, WorkerReport{Error: reason})
-				} else {
-					_, err = s.closeScout(ctx, run, reason, nil)
-				}
+				_, err = s.closeScout(ctx, run, reason, nil)
 				return err
 			}
 			c, err := s.d.Sources.Connection(ctx, t.Connection)
@@ -360,9 +353,6 @@ func (s *Service) startRunOnMachine(ctx context.Context, run WorkerRun, machineI
 				return err
 			}
 			prompt = s.scoutPrompt(c.Name, options, t.Hint)
-			if t.Selection != nil {
-				prompt += "\nПользователь выбрал один конкретный пункт. Верни ровно один вариант для него, либо пустой список, если точный опрос невозможен."
-			}
 		}
 	} else {
 		prompt = s.buildWorkerPrompt(run)
@@ -423,7 +413,7 @@ func (s *Service) buildWorkerPrompt(run WorkerRun) string {
 
 	report := `harnessly dot report --summary "<итог>" [--outcome quiet|urgent] [--body "<что проверил>"] [--watch-title "<название>" --watch-wake "<RFC3339 или +2h/+2d>" --watch-kind reminder|case --watch-ref "<ссылка>"] [--watch-done "<id>"] [--draft "<текст черновика>"] [--result '<JSON>']`
 
-	report += "\n" + widgetcatalog.TreePrompt() + widgetcatalog.Prompt() + "\nСтарая плоская форма с kind принимается по-прежнему. Если есть объект, --result принимает JSON с kind и полями объекта. Виды ticket (from, to, departure, arrival, duration, value), deal (title, subtitle, value, stages, stage), issue или mr (title, status, url), metric или alert (title, metric), doc (title, url), message (recipient, text, chatId) или choice (choices). Каждое предложение должно иметь явное действие, иначе Повестка отклонит отчёт. Если предлагаешь написать человеку, используй только kind=message. Укажи адресата recipient и полный текст для отправки в text. Если известен подтверждённый числовой ID Telegram-чата адресата, укажи chatId, чтобы рядом с черновиком появилась кнопка «Отправить». Название действия отвечает на вопросы «что сделать» и «кому», текст для отправки всегда виден. Для таких предложений не используй choice. Поля URL используют HTTPS. При наличии шаблона используй его. Для другого объекта можно сгенерировать kind=widget с title, html, css, js и data. В html только разметка тела, код отдельно в js, все входные данные в data. Скрипту доступен window.widgetData, сети нет. Выбирай простой видимый блок и проверь корректность разметки. Утренний дайджест передавай одним сообщением с kind=digest и массивом topics из объектов title и lines, если отдельного документа нет. " + documentResultPrompt + "\n" + metricResultPrompt + "\n" + processResultPrompt + "\n" + calendarMediaResultPrompt
+	report += "\nЕсли есть объект, --result принимает JSON с kind и полями объекта. Виды ticket (from, to, departure, arrival, duration, value), deal (title, subtitle, value, stages, stage), issue или mr (title, status, url), metric или alert (title, value, points), doc (title, url), message (recipient, text, chatId) или choice (choices). Каждое предложение должно иметь явное действие, иначе Повестка отклонит отчёт. Если предлагаешь написать человеку, используй только kind=message. Укажи адресата recipient и полный текст для отправки в text. Если известен подтверждённый числовой ID Telegram-чата адресата, укажи chatId, чтобы рядом с черновиком появилась кнопка «Отправить». Название действия отвечает на вопросы «что сделать» и «кому», текст для отправки всегда виден. Для таких предложений не используй choice. Поля URL используют HTTPS. При наличии шаблона используй его. Для другого объекта можно сгенерировать kind=widget с title, html, css, js и data. В html только разметка тела, код отдельно в js, все входные данные в data. Скрипту доступен window.widgetData, сети нет. Выбирай простой видимый блок и проверь корректность разметки. Утренний дайджест передавай одним сообщением с kind=digest и массивом topics из объектов title и lines, если отдельного документа нет. " + documentResultPrompt
 
 	if run.TriggerKind == TriggerDelta {
 		var delta BusDeltaContext
@@ -589,9 +579,6 @@ func (s *Service) HandleReport(ctx context.Context, rep WorkerReport) (*Message,
 	if storedHash == "" || subtle.ConstantTimeCompare([]byte(storedHash), []byte(gotHash)) != 1 {
 		return nil, httpx.New(http.StatusForbidden, "bad_token", "Неверный токен запуска")
 	}
-	if run.TriggerKind == triggerDraftRewrite {
-		return nil, s.finishDraftRewrite(ctx, run, rep, storedHash)
-	}
 	var replyTo, threadID string
 	var repliedAt int64
 	if run.TriggerKind == TriggerUserReply && strings.HasPrefix(run.DedupeKey, "reply:") {
@@ -636,9 +623,6 @@ func (s *Service) HandleReport(ctx context.Context, rep WorkerReport) (*Message,
 		}
 		if json.Unmarshal([]byte(run.PromptContext), &t) != nil {
 			return nil, nil
-		}
-		if t.Selection != nil {
-			return s.finishWatchSelection(ctx, run, t, rep)
 		}
 		if len(t.Daily) > 0 {
 			return s.finishDailyScout(ctx, run, rep, t.Daily)

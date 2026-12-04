@@ -43,6 +43,10 @@ wrap_load_handler! {
       let url = cef::CefString::from(&frame.url()).to_string();
       if let Ok(url) = url::Url::parse(&url) {
         let is_main = frame.is_main() != 0;
+        #[cfg(all(feature = "shutdown-smoke", target_os = "macos"))]
+        if is_main && matches!(url.scheme(), "http" | "https") {
+          crate::startup_probe::mark("hub_document_committed");
+        }
         crate::frame::emit_frame_event(
           &self.frame_event_handler,
           browser,

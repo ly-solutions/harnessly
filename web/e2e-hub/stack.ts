@@ -113,8 +113,6 @@ export interface Stack {
     seed?: (dataDir: string) => void;
     /** The runtime's settings beyond the common ones. */
     runtimeEnv?: Record<string, string>;
-    /** Let the runtime advertise environment setup before the agent sends its first hello. */
-    waitForEnvironmentRunner?: boolean;
   }) => Promise<{ machineId: string; basePath: string; dataDir: string; runtimePort: number }>;
   /** Switches the machine off: its agent and runtime go, the hub and its copy stay. */
   stopMachine: () => Promise<void>;
@@ -274,13 +272,7 @@ export async function startStack(
   };
 
   // 3. the machine: registered with a code, then the runtime and the agent
-  const registerMachine: Stack['registerMachine'] = async ({
-    code,
-    name: machineName,
-    seed,
-    runtimeEnv,
-    waitForEnvironmentRunner,
-  }) => {
+  const registerMachine: Stack['registerMachine'] = async ({ code, name: machineName, seed, runtimeEnv }) => {
     const direct = hub;
     const home = join(root, 'machine');
     const work = join(home, 'work');
@@ -337,44 +329,27 @@ export async function startStack(
     seed?.(dataDir);
     const [rt, ag] = [await freePort(), await freePort()];
     machineTmux.push({ dir: tmux, socket: tmuxSocket(rt) });
-    const runtime = spawnLogged(
-      runtimeBin,
-      [],
-      {
-        ...menv,
-        RUNTIME_GATE_LISTEN: `127.0.0.1:${rt}`,
-        RUNTIME_GATE_UPSTREAM: '',
-        RUNTIME_APP_BASE_PATH: mf.runtimeBasePath,
-        RUNTIME_HUB_URL: direct,
-        RUNTIME_PREVIEW_LISTEN: 'off',
-        RUNTIME_WORKSPACE_DIR: work,
-        RUNTIME_WEB_DIR: resolve(repo, 'web', 'dist'),
-        RUNTIME_CLAUDE_LAUNCHER: join(home, 'bin', 'claude'),
-        RUNTIME_LOCALE: 'en',
-        RUNTIME_TMUX_SOCKET: tmuxSocket(rt),
-        ...runtimeEnv,
-      },
-      logs.runtime,
+    machineProcs.push(
+      spawnLogged(
+        runtimeBin,
+        [],
+        {
+          ...menv,
+          RUNTIME_GATE_LISTEN: `127.0.0.1:${rt}`,
+          RUNTIME_GATE_UPSTREAM: '',
+          RUNTIME_APP_BASE_PATH: mf.runtimeBasePath,
+          RUNTIME_HUB_URL: direct,
+          RUNTIME_PREVIEW_LISTEN: 'off',
+          RUNTIME_WORKSPACE_DIR: work,
+          RUNTIME_WEB_DIR: resolve(repo, 'web', 'dist'),
+          RUNTIME_CLAUDE_LAUNCHER: join(home, 'bin', 'claude'),
+          RUNTIME_LOCALE: 'en',
+          RUNTIME_TMUX_SOCKET: tmuxSocket(rt),
+          ...runtimeEnv,
+        },
+        logs.runtime,
+      ),
     );
-    machineProcs.push(runtime);
-    if (waitForEnvironmentRunner) {
-      // The first heartbeat would otherwise change the advertised capability
-      // and redial the machine link during the desktop's first chat.
-      const heartbeat = join(dataDir, 'environment-runner.json');
-      const started = Date.now();
-      const until = started + 60_000;
-      for (;;) {
-        try {
-          const beat = JSON.parse(readFileSync(heartbeat, 'utf8')) as { pid?: number; at?: number };
-          if (beat.pid === runtime.pid && typeof beat.at === 'number' && beat.at >= started - 1000) break;
-        } catch {
-          // The runtime has not published the heartbeat yet.
-        }
-        if (runtime.exitCode !== null || runtime.signalCode !== null || Date.now() >= until)
-          throw new Error('The desktop fixture runtime did not publish its environment heartbeat');
-        await new Promise((resolve) => setTimeout(resolve, 150));
-      }
-    }
     machineProcs.push(
       spawnLogged(agentBin, [], { ...menv, AGENT_PORT: String(ag), RUNTIME_PORT: String(rt) }, logs.agent),
     );
@@ -454,14 +429,7 @@ export async function startStack(
           /* no log */
         }
     }
-    if (!process.env.E2E_KEEP) {
-      try {
-        rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 });
-      } catch (error) {
-        // A managed browser can still be writing while it shuts down. Keep the journey result.
-        console.warn(`Could not remove the temporary hub journey directory ${root}:`, error);
-      }
-    }
+    if (!process.env.E2E_KEEP) rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   };
   return { cell, hub, root, oidc, logs, emailCode, registerMachine, stopMachine, hangRuntime, stop };
 }

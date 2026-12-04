@@ -2,6 +2,7 @@
 // the contract names or throws an ApiError carrying the contract's error code. The screens decide by `code`, never by
 // the message.
 import { hubCache } from './cache';
+import { forgetWorkspaceShell } from '@/next/offline/shell';
 import {
   type BusEvent,
   type BusEventType,
@@ -253,6 +254,7 @@ export const createApi = (fetcher: Fetcher = (input, init) => fetch(input, init)
         post<SignedIn>('/api/auth/passkey/login/finish', { challengeId, credential }),
       logout: async () => {
         await post<void>('/api/auth/logout');
+        await forgetWorkspaceShell('/agents/').catch(() => undefined);
         // What the screens last showed this person goes with the session.
         hubCache.clear();
         try {

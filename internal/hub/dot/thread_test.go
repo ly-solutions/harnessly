@@ -2,6 +2,7 @@ package dot
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -26,21 +27,20 @@ func TestDotTopicThreadKeepsRepliesOutOfAgendaAndPublishesConclusion(t *testing.
 	r := httptest.NewRequest(http.MethodPost, "/api/dot/messages/example/thread?topic=0", strings.NewReader(`{"body":"Что с билетами?"}`))
 	r.SetPathValue("id", root.ID)
 	w := httptest.NewRecorder()
-	if err := s.handleWriteThread(w, r, &auth.Principal{User: store.User{ID: "u1"}}); err == nil {
-		t.Fatal("legacy endpoint still accepts input")
-	}
-	var queued int
-	if err := s.d.DB.QueryRow(ctx, "SELECT COUNT(*) FROM dot_worker_runs").Scan(&queued); err != nil || queued != 0 {
-		t.Fatalf("legacy thread opened a feed worker: %d, %v", queued, err)
-	}
-	topicID := root.ID + ":0"
-	person, err := s.AppendMessage(ctx, Message{UserID: "u1", Role: RoleUser, ThreadID: topicID, Body: "Что с билетами?"})
-	if err != nil {
+	if err := s.handleWriteThread(w, r, &auth.Principal{User: store.User{ID: "u1"}}); err != nil {
 		t.Fatal(err)
 	}
-	run, err := s.QueueRun(ctx, "u1", TriggerUserReply, SourceOwn, "reply:"+person.ID, "", "")
-	if err != nil {
-		t.Fatal(err)
+	var posted struct {
+		Message Message
+		RunID   string
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &posted); err != nil || posted.Message.ThreadID != root.ID+":0" {
+		t.Fatalf("thread post: %s (%v)", w.Body.String(), err)
+	}
+	var prompt string
+	if err := s.d.DB.QueryRow(ctx, "SELECT prompt_context FROM dot_worker_runs WHERE id=?", posted.RunID).Scan(&prompt); err != nil ||
+		!strings.Contains(prompt, "Поездка") || !strings.Contains(prompt, "Что с билетами?") {
+		t.Fatalf("thread worker context: %q, %v", prompt, err)
 	}
 	report := func(runID string, summary bool, body string) *Message {
 		t.Helper()
@@ -49,12 +49,12 @@ func TestDotTopicThreadKeepsRepliesOutOfAgendaAndPublishesConclusion(t *testing.
 			t.Fatal(err)
 		}
 		reply, err := s.HandleReport(ctx, WorkerReport{RunID: runID, ResultToken: token, Body: body, ThreadSummary: summary})
-		if err != nil || reply == nil || reply.ThreadID != topicID {
+		if err != nil || reply == nil || reply.ThreadID != posted.Message.ThreadID {
 			t.Fatalf("worker thread reply: %+v, %v", reply, err)
 		}
 		return reply
 	}
-	report(run.ID, false, "Проверяю варианты.")
+	report(posted.RunID, false, "Проверяю варианты.")
 	feed, err := s.ListMessages(ctx, "u1", 10)
 	if err != nil || len(feed) != 1 || feed[0].ID != root.ID {
 		t.Fatalf("thread leaked into agenda: %+v, %v", feed, err)
@@ -63,11 +63,11 @@ func TestDotTopicThreadKeepsRepliesOutOfAgendaAndPublishesConclusion(t *testing.
 	if err != nil || len(summaries) != 1 || summaries[0].Count != 2 || !summaries[0].User || !summaries[0].Dot {
 		t.Fatalf("thread summary: %+v, %v", summaries, err)
 	}
-	followup, err := s.AppendMessage(ctx, Message{UserID: "u1", Role: RoleUser, ThreadID: topicID, Body: "Есть итог?"})
+	followup, err := s.AppendMessage(ctx, Message{UserID: "u1", Role: RoleUser, ThreadID: posted.Message.ThreadID, Body: "Есть итог?"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, err = s.QueueRun(ctx, "u1", TriggerUserReply, SourceOwn, "reply:"+followup.ID, "", "")
+	run, err := s.QueueRun(ctx, "u1", TriggerUserReply, SourceOwn, "reply:"+followup.ID, "", prompt)
 	if err != nil {
 		t.Fatal(err)
 	}

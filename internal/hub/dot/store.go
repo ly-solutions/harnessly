@@ -484,23 +484,15 @@ func (s *Service) getMessage(ctx context.Context, userID, msgID string) (Message
 
 // CompleteMessageAction marks an inline action button on a message as done and persists it.
 func (s *Service) CompleteMessageAction(ctx context.Context, userID, msgID, actionID, doneText string) (Message, error) {
-	return s.completeMessageAction(ctx, userID, msgID, actionID, doneText, nil)
-}
-
-func (s *Service) completeMessageAction(ctx context.Context, userID, msgID, actionID, doneText string, text *string) (Message, error) {
 	m, err := s.getMessage(ctx, userID, msgID)
 	if err != nil {
 		return Message{}, err
 	}
 
 	found := false
-	var completed ActionButton
 	actionKind := ""
 	for i := range m.Actions {
 		if m.Actions[i].ID == actionID {
-			if text != nil && m.Actions[i].Kind != "send_tg" {
-				return Message{}, httpx.Invalid("draftText", "Текст можно изменить только при отправке черновика")
-			}
 			actionKind = m.Actions[i].Kind
 			if !m.Actions[i].Done && actionKind == "watch_offer" {
 				if err := s.acceptWatchOffer(ctx, userID, m.Actions[i].Payload); err != nil {
@@ -515,8 +507,21 @@ func (s *Service) completeMessageAction(ctx context.Context, userID, msgID, acti
 					return Message{}, httpx.New(http.StatusBadRequest, "scout_action_failed", "Не удалось изменить опрос")
 				}
 			}
-			if m.Actions[i].Kind == "send_tg" {
-				return s.sendDraft(ctx, userID, msgID, actionID, doneText, text)
+			if !m.Actions[i].Done && m.Actions[i].Kind == "send_tg" {
+				chatID := ""
+				text := ""
+				if m.Attachment != nil {
+					if m.Attachment.Meta != nil {
+						chatID = strings.TrimSpace(m.Attachment.Meta["telegramChat"])
+					}
+					text = strings.TrimSpace(m.Attachment.Preview)
+				}
+				if s.d.SendTelegram == nil || chatID == "" || text == "" {
+					return Message{}, httpx.New(http.StatusBadRequest, "cannot_send", "Не удалось определить чат Telegram для отправки")
+				}
+				if err := s.d.SendTelegram(ctx, userID, chatID, text); err != nil {
+					return Message{}, httpx.New(http.StatusBadGateway, "telegram_send_failed", "Не удалось отправить в Telegram: "+err.Error())
+				}
 			}
 			if !m.Actions[i].Done && m.Actions[i].Kind == "start_task" {
 				label, convID, err := s.startTaskChat(ctx, userID, m, m.Actions[i].Payload)
@@ -540,7 +545,6 @@ func (s *Service) completeMessageAction(ctx context.Context, userID, msgID, acti
 			} else if m.Actions[i].DoneText == "" {
 				m.Actions[i].DoneText = m.Actions[i].Label
 			}
-			completed = m.Actions[i]
 			found = true
 			break
 		}
@@ -548,11 +552,11 @@ func (s *Service) completeMessageAction(ctx context.Context, userID, msgID, acti
 	if !found {
 		return Message{}, httpx.New(http.StatusNotFound, "action_not_found", "Действие не найдено")
 	}
-	m, err = s.editLockedMessageAction(ctx, userID, msgID, actionID, actionKind, func(_ *Message, action *ActionButton) error {
-		*action = completed
-		return nil
-	})
+	b, err := json.Marshal(m.Actions)
 	if err != nil {
+		return Message{}, err
+	}
+	if _, err := s.d.DB.Exec(ctx, `UPDATE dot_messages SET actions_json = ? WHERE id = ? AND user_id = ?`, string(b), msgID, userID); err != nil {
 		return Message{}, err
 	}
 	// If the message was tied to a watch item and action is ack/dismiss, mark the watch item done with 14d TTL.

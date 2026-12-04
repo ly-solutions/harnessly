@@ -26,7 +26,7 @@ trap cleanup EXIT
 fixture="$state/fixture"
 swiftc -target "$arch-apple-macosx14.0" -swift-version 5 -parse-as-library \
   -import-objc-header "$src/Agent-Bridging-Header.h" \
-  "$bench/ComputerMCPFixture.swift" "$src"/Computer*.swift "$src/ScreenShield.swift" "$src/FolderBookmarks.swift" \
+  "$bench/ComputerMCPFixture.swift" "$src"/Computer*.swift "$src/ScreenShield.swift" \
   "$target_dir/$target/release/libharnessly_agent.a" \
   -framework AppKit -framework Security -framework CoreGraphics -framework SystemConfiguration \
   -framework ApplicationServices -framework Carbon -framework IOKit -framework ScreenCaptureKit \

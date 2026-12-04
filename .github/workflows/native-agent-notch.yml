@@ -2,11 +2,6 @@ name: native-agent-notch
 
 on:
   workflow_dispatch:
-    inputs:
-      cpu_benchmark:
-        description: Measure idle and animated notch CPU
-        type: boolean
-        default: false
   push:
     branches: [main, 'ci/**']
     paths:
@@ -39,18 +34,7 @@ jobs:
       - name: Test and render the SwiftUI scenes
         env:
           AGENT_NOTCH_SNAPSHOTS: ${{ runner.temp }}/agent-notch-snapshots
-        run: swift test --package-path native/agent/notch --skip NotchCPUBenchmark
-      - name: Measure idle and animated notch CPU
-        if: inputs.cpu_benchmark
-        env:
-          AGENT_NOTCH_CPU_REPORT: ${{ runner.temp }}/agent-notch-cpu.json
-        run: swift test --package-path native/agent/notch --filter NotchCPUBenchmark
-      - uses: actions/upload-artifact@v7
-        if: always() && inputs.cpu_benchmark
-        with:
-          name: agent-notch-cpu
-          path: ${{ runner.temp }}/agent-notch-cpu.json
-          if-no-files-found: warn
+        run: swift test --package-path native/agent/notch
       - uses: actions/upload-artifact@v7
         with:
           name: agent-notch-snapshots

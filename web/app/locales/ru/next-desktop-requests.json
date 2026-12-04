@@ -1,8 +1,0 @@
-{
-  "next.desktopRequest.enableTitle": "Включить доступ агентов к твоему Маку",
-  "next.desktopRequest.openTitle": "Открыть приложение на Маке",
-  "next.desktopRequest.enable": "Включить",
-  "next.desktopRequest.open": "Открыть Harnessly",
-  "next.desktopRequest.notNow": "Не сейчас",
-  "next.desktopRequest.failed": "Не удалось сохранить решение. Попробуйте ещё раз."
-}

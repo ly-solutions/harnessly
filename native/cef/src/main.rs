@@ -80,7 +80,14 @@ fn hub_view(
         &serde_json::to_string(&origin_string)?,
     );
     let mut builder = WebviewBuilder::<tauri::DynRuntime>::new(label, WebviewUrl::External(hub))
-        .on_navigation(move |url| is_web_url(url) && url.origin() == navigation_origin)
+        .on_navigation(move |url| {
+            let allowed = is_web_url(url) && url.origin() == navigation_origin;
+            #[cfg(feature = "smoke")]
+            if allowed {
+                startup_mark("hub_navigation_requested");
+            }
+            allowed
+        })
         .on_new_window(|_, _| NewWindowResponse::Deny)
         .initialization_script(script)
         .disable_drag_drop_handler()
@@ -97,6 +104,11 @@ fn hub_view(
         attrs.microphone = Some((origin.clone(), microphone::authorize));
     }
     attrs.ipc_origin = Some(origin);
+    attrs.initialize_in_renderer = true;
+    #[cfg(feature = "smoke")]
+    if std::env::var_os("HARNESSLY_CEF_BENCH_DEFERRED_HUB").is_some() {
+        attrs.initialize_in_renderer = false;
+    }
     if label.starts_with("ui-") {
         let window = window.clone();
         attrs.desktop_protocol = Some((
@@ -175,7 +187,10 @@ fn open_shell(app: &tauri::AppHandle, hub: Url, profile: Uuid) -> Result<(Webvie
     Ok((ui, panel))
 }
 
-#[cfg(feature = "smoke")]
+#[cfg(all(feature = "smoke", target_os = "macos"))]
+pub(crate) use tauri_runtime_cef::startup_probe::mark as startup_mark;
+
+#[cfg(all(feature = "smoke", not(target_os = "macos")))]
 pub(crate) fn startup_mark(phase: &str) {
     use std::{sync::OnceLock, time::Instant};
 
@@ -220,6 +235,8 @@ fn entry() -> Result<()> {
     } else {
         root.join("cef")
     };
+    #[cfg(feature = "smoke")]
+    startup_mark("registry_load_enter");
     let (registry, _instance) = if legacy_smoke.is_none() {
         std::fs::create_dir_all(&root)?;
         let instance = std::fs::OpenOptions::new()
@@ -263,6 +280,25 @@ fn entry() -> Result<()> {
             ("--disable-field-trial-config", None),
             ("--disable-sync", None),
         ]);
+    #[cfg(feature = "smoke")]
+    let runtime = if let Ok(path) = std::env::var("HARNESSLY_CEF_BENCH_NETLOG") {
+        runtime
+            .command_line_arg("--log-net-log", Some(path))
+            .command_line_arg("--net-log-duration", Some("12"))
+    } else {
+        runtime
+    };
+    #[cfg(feature = "smoke")]
+    let runtime = if let Ok(path) = std::env::var("HARNESSLY_CEF_BENCH_CHROMIUM_TRACE") {
+        runtime.command_line_args([
+            ("--trace-startup", Some("navigation,loading,ServiceWorker,renderer_host,startup,content,ipc,blink.user_timing,disabled-by-default-navigation".to_owned())),
+            ("--trace-startup-format", Some("json".to_owned())),
+            ("--trace-startup-duration", Some("7".to_owned())),
+            ("--trace-startup-file", Some(path)),
+        ])
+    } else {
+        runtime
+    };
     #[cfg(all(feature = "smoke", target_os = "macos"))]
     let runtime = if let Some(recording) = microphone::fake_recording() {
         // The loopback peers in Apple's CI VM cannot resolve each other's mDNS
@@ -296,16 +332,14 @@ fn entry() -> Result<()> {
             desktop::desktop_bootstrap,
             desktop::desktop_add_workspace,
             desktop::desktop_sign_in,
-            desktop::desktop_sign_in_action,
             desktop::desktop_open_workspace,
             desktop::desktop_remove_workspace,
-            desktop::desktop_access,
-            desktop::desktop_install_app
+            desktop::desktop_request_permission
         ])
         .on_menu_event(|app, event| desktop::menu(app, event.id().as_ref()))
         .setup(move |app| {
             #[cfg(feature = "smoke")]
-            startup_mark("cef_initialized");
+            startup_mark("app_setup_enter");
             #[cfg(feature = "smoke")]
             if let Some(proof) = legacy_smoke {
                 desktop::install_menu(app.handle(), false)?;
@@ -344,6 +378,8 @@ fn entry() -> Result<()> {
 
 #[tauri_runtime_cef::cef_entry_point]
 fn main() {
+    #[cfg(feature = "smoke")]
+    startup_mark("main_enter");
     if let Err(error) = entry() {
         eprintln!("{error}");
         std::process::exit(1);

@@ -118,12 +118,29 @@ const DEFAULTS: IAppConfig = {
   centralUploads: false,
 };
 
+interface WorkspaceSettings {
+  config: Partial<IAppConfig>;
+  platformApi: string;
+}
+
+// Standalone runtimes fill the metadata below. In the shared workspace this request is already in flight
+// while the browser downloads the modules, and brings only the current account's settings.
+const workspaceSettings =
+  typeof window === 'undefined'
+    ? undefined
+    : await (window as { harnesslyWorkspaceSettings?: Promise<WorkspaceSettings | null | undefined> })
+        .harnesslyWorkspaceSettings;
+
+export const workspaceAccessDenied = workspaceSettings === null;
+
 let cached: IAppConfig | null = null;
 
 export const appConfig = (): IAppConfig => {
   if (cached) return cached;
   let read: Partial<IAppConfig> = {};
-  if (typeof document !== 'undefined') {
+  if (workspaceSettings) {
+    read = { ...workspaceSettings.config, platformApi: workspaceSettings.platformApi };
+  } else if (typeof document !== 'undefined') {
     const meta = document.querySelector('meta[name="hl-config"]')?.getAttribute('content');
     if (meta) {
       try {

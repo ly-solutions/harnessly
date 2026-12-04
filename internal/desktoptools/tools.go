@@ -1,5 +1,4 @@
-// Package desktoptools exposes the browser, files and computer tools of a
-// person's paired Mac to a trusted conversation.
+// Package desktoptools exposes the file and computer tools of a person's paired Mac to a trusted conversation.
 package desktoptools
 
 import (
@@ -8,7 +7,6 @@ import (
 	"slices"
 	"strings"
 
-	browsertools "github.com/ly-solutions/harnessly/internal/agentbrowser/tools"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
 	"github.com/ly-solutions/harnessly/internal/jsvalue"
 	"github.com/ly-solutions/harnessly/internal/mcpserver"
@@ -25,11 +23,6 @@ var catalog = func() []*jsvalue.Object {
 	var tools []*jsvalue.Object
 	for _, v := range value.([]any) {
 		tool := v.(*jsvalue.Object)
-		scope := "Files on the person's Mac (файлы на ноутбуке человека). "
-		if strings.HasPrefix(tool.String("name"), "computer_") {
-			scope = "Control the person's Mac (управление Маком). "
-		}
-		tool.Set("description", scope+tool.String("description"))
 		schema, _ := tool.Get("inputSchema")
 		properties, _ := schema.(*jsvalue.Object).Get("properties")
 		properties.(*jsvalue.Object).Set("device", jsvalue.NewObject(
@@ -37,116 +30,62 @@ var catalog = func() []*jsvalue.Object {
 		))
 		tools = append(tools, tool)
 	}
-	for _, tool := range browsertools.DesktopDefinitions() {
-		tool.Set("name", "mac_browser_"+strings.TrimPrefix(tool.String("name"), "chrome_"))
-		tool.Set("description", "The browser panel on the person's Mac (браузер на ноутбуке человека). "+tool.String("description"))
-		tools = append(tools, tool)
-	}
 	return tools
 }()
 
 type Tools struct {
 	Conversation string
-	Devices      func(context.Context) ([]hubproto.DeviceInfo, string)
+	Devices      func(context.Context) []hubproto.DeviceInfo
 	CallDevice   func(ctx context.Context, device, conversation, tool string, args *jsvalue.Object) *jsvalue.Object
 }
 
 var _ mcpserver.Toolset = Tools{}
 
-func (t Tools) Instructions() string {
-	if !t.configured() {
-		return ""
-	}
-	return "Use mac_browser_* for the browser panel on the person's Mac, computer_* for their Mac's apps and input, " +
-		"and files_* for their Mac's files. With one eligible online Mac, omit device. " +
-		"If a call returns needs_permission with a requestId, tell the person to approve the card and wait; " +
-		"use a new call after approval. Keep the requested device even if it is unavailable."
-}
+func (t Tools) Instructions() string { return "" }
 
-func (t Tools) configured() bool {
-	return t.Devices != nil && t.CallDevice != nil
-}
-
-// Keep tool definitions stable for clients that cache tools/list. Discover the
-// actual device at call time, including when a Mac comes online mid-chat.
 func (t Tools) Tools() []any {
-	if !t.configured() {
+	if t.Conversation == "" || t.Devices == nil {
 		return nil
 	}
-	list := make([]any, 0, len(catalog))
-	for _, tool := range catalog {
-		list = append(list, tool)
+	devices := t.Devices(context.Background())
+	var list []any
+	for _, def := range catalog {
+		if slices.ContainsFunc(devices, func(d hubproto.DeviceInfo) bool {
+			return d.Online && slices.Contains(d.Tools, def.String("name"))
+		}) {
+			list = append(list, def)
+		}
 	}
 	return list
 }
 
 func (t Tools) Has(name string) bool {
-	return t.configured() && slices.ContainsFunc(catalog, func(def *jsvalue.Object) bool {
+	return t.Conversation != "" && t.CallDevice != nil && slices.ContainsFunc(catalog, func(def *jsvalue.Object) bool {
 		return name == def.String("name")
 	})
 }
 
 func (t Tools) Call(ctx context.Context, name string, args *jsvalue.Object) *jsvalue.Object {
-	if !t.Has(name) || t.Conversation == "" {
-		return failure(hubproto.DeviceUIUnavailable, "Инструмент Mac доступен из чата агента.")
-	}
-	operation := name
-	if suffix, isBrowser := strings.CutPrefix(name, "mac_browser_"); isBrowser {
-		operation = "chrome_" + suffix
+	if !t.Has(name) || t.Devices == nil {
+		return mcpserver.TextResult("ui_unavailable: the desktop tool is unavailable", true)
 	}
 	device := strings.TrimSpace(args.String("device"))
 	if args.Has("device") && device == "" {
-		return failure(hubproto.DeviceInvalidRequest, "Укажите непустой ID Mac.")
-	}
-	devices, problem := t.Devices(ctx)
-	switch problem {
-	case hubproto.DevicesOff:
-		return t.call(ctx, device, operation, args)
-	case "":
-	default:
-		return failure(hubproto.DeviceUIUnavailable, "Не удалось получить список Mac с хаба.")
-	}
-	macs := make([]hubproto.DeviceInfo, 0, len(devices))
-	for _, available := range devices {
-		if available.OS == "macos" {
-			macs = append(macs, available)
-		}
-	}
-	if len(macs) == 0 {
-		return t.call(ctx, device, operation, args)
+		return mcpserver.TextResult("invalid_request: a device ID must be a non-empty string", true)
 	}
 	if device == "" {
 		var candidates []string
-		online := false
-		for _, d := range macs {
-			if d.Online {
-				online = true
-				if slices.Contains(d.Tools, operation) {
-					candidates = append(candidates, d.ID)
-				}
+		for _, d := range t.Devices(ctx) {
+			if d.Online && slices.Contains(d.Tools, name) {
+				candidates = append(candidates, d.ID)
 			}
 		}
-		switch {
-		case !online:
-			return failure("device_offline", "Привязанный Mac сейчас не на связи.")
-		case len(candidates) == 0:
-			return failure(hubproto.DeviceNeedsPermission, "Онлайн Mac пока не предлагает этот инструмент. Проверьте разрешения Agent.")
-		case len(candidates) > 1:
-			return failure(hubproto.DeviceInvalidRequest, "Укажите ID нужного Mac: "+strings.Join(candidates, ", ")+".")
+		if len(candidates) != 1 {
+			return mcpserver.TextResult("ui_unavailable: set the paired Mac's device ID. Available device IDs: "+strings.Join(candidates, ", "), true)
 		}
 		device = candidates[0]
 	}
-	return t.call(ctx, device, operation, args)
-}
-
-func (t Tools) call(ctx context.Context, device, operation string, args *jsvalue.Object) *jsvalue.Object {
 	input := args.Copy()
 	input.Delete("device")
-	return t.CallDevice(ctx, device, t.Conversation, operation, input)
-}
-
-func failure(code, message string) *jsvalue.Object {
-	result := mcpserver.TextResult(code+": "+message, true)
-	result.Set("structuredContent", jsvalue.NewObject("code", code))
-	return result
+	return t.CallDevice(ctx, device, t.Conversation, name, input)
 }

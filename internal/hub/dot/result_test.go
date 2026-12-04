@@ -58,15 +58,3 @@ func TestDocumentAndMetricPointsRoundTrip(t *testing.T) {
 		}
 	}
 }
-
-func TestDotProcessResultKeepsStagesAndRejectsInvalidPreview(t *testing.T) {
-	result := decodeResult(`{"kind":"process","title":"Сборка","process":{"stages":[{"label":"Образ","progress":105,"weight":0},{"label":"Тесты","progress":46,"weight":4}],"now":"Тесты 46%","eta":"~2 мин","preview":{"kind":"frame","url":"javascript:alert(1)"},"meta":[{"kind":"machine","text":"worker-1"}]}}`)
-	if result == nil || result.Process == nil {
-		t.Fatal("process missing")
-	}
-	process := result.Process
-	if len(process.Stages) != 2 || process.Stages[0].Progress != 100 || process.Stages[0].Weight != 1 ||
-		process.Stages[1].Weight != 4 || process.Preview != nil || process.Now != "Тесты 46%" || len(process.Meta) != 1 {
-		t.Fatalf("process: %+v", process)
-	}
-}

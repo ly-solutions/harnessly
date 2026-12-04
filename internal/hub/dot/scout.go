@@ -16,13 +16,12 @@ import (
 )
 
 type scoutTarget struct {
-	Selection   *watchSelectionTarget `json:"selection,omitempty"`
-	Connection  string                `json:"connection"`
-	Version     int64                 `json:"version"`
-	MachineID   string                `json:"machineId,omitempty"`
-	CatalogHash string                `json:"catalogHash,omitempty"`
-	Hint        string                `json:"hint,omitempty"`
-	Daily       []dailyScoutAccount   `json:"daily,omitempty"`
+	Connection  string              `json:"connection"`
+	Version     int64               `json:"version"`
+	MachineID   string              `json:"machineId,omitempty"`
+	CatalogHash string              `json:"catalogHash,omitempty"`
+	Hint        string              `json:"hint,omitempty"`
+	Daily       []dailyScoutAccount `json:"daily,omitempty"`
 }
 
 const TriggerScout = "scout"

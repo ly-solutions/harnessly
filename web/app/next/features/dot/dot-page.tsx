@@ -1,13 +1,11 @@
-import { DotLiveHeading } from './live-time';
 import { useEffect, useEffectEvent, useRef, useState, type CSSProperties, type WheelEvent } from 'react';
 import { createPortal } from 'react-dom';
-import Md from '@/next/features/chat/md';
 import { CardReply } from '@/next/bindings/reply-field';
 import { ReplyMachine } from '@/next/features/composer/reply-field';
 import { chatTarget, openConversation } from '@/next/features/app-views/agents';
 import type { MachineId } from '@/next/protocol/v2';
 import Icon from '@/next/ui/icon';
-import MetisMark, { METIS_RU_NAME } from '@/next/ui/metis-mark';
+import MetisMark, { METIS_FULL_NAME, METIS_RU_NAME } from '@/next/ui/metis-mark';
 import {
   deleteDotWatchItem,
   fetchDotState,
@@ -18,12 +16,10 @@ import {
   sendDotMessage,
   setDotPaused,
   updateDotSource,
-  updateDotWatchChoice,
   type IDotAttachment,
   type IDotMessage,
   type IDotState,
   type IDotWatchItem,
-  type IDotWatchChoice,
 } from '@/next/features/dot/api';
 import { DotResultCard } from '@/next/features/dot/result-card';
 import { WatchResult } from '@/next/features/dot/watch-result';
@@ -36,7 +32,7 @@ export interface IDotPageProps {
   machine?: MachineId | null;
 }
 
-type TPaneTab = 'detail' | 'settings';
+type TPaneTab = 'detail' | 'watch';
 
 const formatTime = (ms: number): string => {
   try {
@@ -159,24 +155,11 @@ const SwipeHint = ({ preview }: { preview: SwipePreview }) => {
 const interactive = (target: EventTarget | null) =>
   target instanceof Element && target.closest('a, button, input, textarea');
 
-function SettingsRow({ label, hint, value }: { label: string; hint?: string; value: string }) {
-  return (
-    <div className="hx-dot__sheet-row hx-dot-settings__row">
-      <div>
-        {label}
-        {hint && <small>{hint}</small>}
-      </div>
-      <span>{value}</span>
-    </div>
-  );
-}
-
 const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
   const [state, setState] = useState<IDotState | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
-  const [draftEdits, setDraftEdits] = useState<Record<string, string>>({});
   const [replyTo, setReplyTo] = useState<ReplyTarget | null>(null);
   const [sending, setSending] = useState(false);
   const [paneTab, setPaneTab] = useState<TPaneTab | null>(null);
@@ -247,11 +230,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
     };
   }, []);
 
-  const configuring = state?.messages.some((message) =>
-    message.result?.ask?.some((ask) => ask.selections?.some((item) => item.enabled && item.runId)),
-  );
-  const fastPoll =
-    (state?.activeSlots ?? 0) > 0 || awaitingReplyUntil > 0 || thread !== null || !!configuring;
+  const fastPoll = (state?.activeSlots ?? 0) > 0 || awaitingReplyUntil > 0 || thread !== null;
   useEffect(() => {
     let cancelled = false;
     const ms = fastPoll ? 4_000 : 20_000;
@@ -284,14 +263,6 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
     if (menu) document.getElementById(`dot-message-${menu}`)?.scrollIntoView?.({ block: 'center' });
   }, [menu]);
 
-  const resetDraftEdit = (id: string) => {
-    setDraftEdits((prev) => {
-      const next = { ...prev };
-      delete next[id];
-      return next;
-    });
-  };
-
   const handleSend = async (value = draft, context = replyTo) => {
     const text = value.trim();
     if (!text || sending) return;
@@ -316,15 +287,13 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
     }
   };
 
-  const handleAction = async (msg: IDotMessage, actionId: string, doneText?: string, text?: string) => {
+  const handleAction = async (msg: IDotMessage, actionId: string, doneText?: string) => {
     const key = `${msg.id}:${actionId}`;
-    if (busyAction === key) return false;
+    if (busyAction === key) return;
     setBusyAction(key);
     setActionError(null);
     try {
-      const { message } = await (text === undefined
-        ? runDotAction(msg.id, actionId, doneText)
-        : runDotAction(msg.id, actionId, doneText, text));
+      const { message } = await runDotAction(msg.id, actionId, doneText);
       setState((prev) =>
         prev
           ? {
@@ -333,10 +302,8 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
             }
           : prev,
       );
-      return true;
     } catch {
       setActionError('Не удалось выполнить действие');
-      return false;
     } finally {
       setBusyAction(null);
     }
@@ -387,41 +354,12 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
   const sources = state?.sources ?? [];
   const watchItems = state?.watchItems ?? [];
   const hasBroken = sources.some((source) => source.broken);
-  const sourceCount = new Set(sources.filter((source) => source.enabled).map((source) => source.name)).size;
-  const sourceWord = new Intl.PluralRules('ru').select(sourceCount) === 'one' ? 'источником' : 'источниками';
-  const settingsOpen = paneTab === 'settings';
   const changeSource = async (id: string, kind: string) => {
     try {
       const updated = await updateDotSource(id, kind);
       setState((prev) => prev && { ...prev, sources: updated.sources });
     } catch {
       setActionError('Не удалось изменить источник');
-    }
-  };
-  const setWatchChoice = async (m: IDotMessage, choice: IDotWatchChoice) => {
-    setActionError(null);
-    try {
-      const { message } = await updateDotWatchChoice(m.id, choice);
-      const changed = message.result?.ask?.[choice.question]?.selections?.find(
-        (item) => item.label.toLocaleLowerCase() === choice.label.trim().toLocaleLowerCase(),
-      );
-      setState((prev) =>
-        prev
-          ? {
-              ...prev,
-              messages: prev.messages.map((entry) => (entry.id === m.id ? message : entry)),
-              sources: changed?.sourceId
-                ? prev.sources?.map((source) =>
-                    source.id === changed.sourceId ? { ...source, enabled: changed.enabled } : source,
-                  )
-                : prev.sources,
-            }
-          : prev,
-      );
-      return true;
-    } catch {
-      setActionError('Не удалось изменить слежку за пунктом');
-      return false;
     }
   };
   const openThread = (root: IDotMessage, topic?: number, answer?: string, whole?: boolean) => {
@@ -431,10 +369,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
     setThread({ root, entries, topic, answer, whole });
   };
   const chooseReply = (message: IDotMessage, scope?: ReplyScope) => {
-    if (
-      message.role === 'dot' &&
-      (!message.replyTo || message.attachment?.kind === 'draft' || message.result?.kind === 'message')
-    ) {
+    if (message.role === 'dot' && !message.replyTo) {
       openThread(message, typeof scope === 'number' ? scope : undefined, undefined, scope === 'whole');
       return;
     }
@@ -442,7 +377,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
     setReplyTo({ ...message, scope });
     document
       .querySelector<HTMLElement>('.hx-dot__comp textarea, .hx-dot__comp [contenteditable="true"]')
-      ?.focus({ preventScroll: true });
+      ?.focus();
   };
   const cancelGesture = () => {
     window.clearTimeout(gesture.current?.timer);
@@ -492,14 +427,6 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
       if (event.type === 'pointerdown') {
         event.preventDefault();
         event.stopPropagation();
-      }
-      if (
-        event.type === 'pointerdown' &&
-        event.target instanceof Element &&
-        event.target.closest('.hx-dot__draft-input')
-      ) {
-        resetWheel();
-        return;
       }
       finishWheel(target);
     }
@@ -605,13 +532,9 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
     } else if (['watch_offer', 'ack', 'dismiss', 'not_mine'].includes(act.kind ?? '')) {
       void handleAction(m, act.id);
     } else if (act.kind === 'send_tg' && m.attachment?.kind === 'draft' && m.attachment.preview?.trim()) {
-      const edited = draftEdits[m.id];
-      if (edited !== undefined && !edited.trim()) return;
-      void handleAction(m, act.id, act.doneText, edited).then((ok) => {
-        if (ok) resetDraftEdit(m.id);
-      });
+      void handleAction(m, act.id, act.doneText);
     } else {
-      openThread(m, undefined, act.label);
+      openThread(m, undefined, act.kind === 'edit' ? 'Изменить черновик' : act.label);
     }
   };
 
@@ -621,7 +544,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
     <div
       className="hx-dot"
       data-testid="dot-page"
-      inert={!!thread || settingsOpen}
+      inert={!!thread}
       onPointerUpCapture={(e) => {
         if (longPress.current?.pointerId === e.pointerId) longPress.current.releasedAt = performance.now();
       }}
@@ -633,14 +556,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
           </button>
         )}
         {!selection && <MetisMark className="hx-dot__head-mark" />}
-        {selection ? (
-          <b>{`Выбрано ${selection.length}`}</b>
-        ) : (
-          <div className="hx-dot__head-title">
-            <b>{METIS_RU_NAME}</b>
-            {state && <small>{state.paused ? 'На паузе' : `Слежу за ${sourceCount} ${sourceWord}`}</small>}
-          </div>
-        )}
+        <b>{selection ? `Выбрано ${selection.length}` : METIS_FULL_NAME}</b>
         {selection ? (
           <>
             <button
@@ -665,13 +581,11 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
           <button
             type="button"
             className="hx-dot__watch-button"
-            aria-label="Настройки Метиса"
-            title="Настройки Метиса"
-            aria-expanded={settingsOpen}
-            onClick={() => setPaneTab('settings')}
+            aria-label="На контроле"
+            aria-expanded={paneTab === 'watch'}
+            onClick={() => setPaneTab('watch')}
           >
-            <Icon name="settings-2" />
-            {hasBroken && <span className="hx-dot__broken-dot" role="img" aria-label="Есть ошибки" />}
+            Что отслеживаю{hasBroken && <i aria-label="Есть ошибки" />}
           </button>
         )}
       </header>
@@ -718,23 +632,8 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
             };
             const opened = menu === m.id;
             const sent = m.actions?.find((a) => a.done && a.kind === 'send_tg');
-            const isDraft = m.result?.kind === 'message' || m.attachment?.kind === 'draft';
-            const availableActions =
-              m.actions?.filter((a) => !a.done && (!isDraft || a.kind === 'send_tg')) ?? [];
+            const availableActions = m.actions?.filter((a) => !a.done && !(sent && a.kind === 'edit')) ?? [];
             const actions = availableActions.filter((a) => a.kind !== 'dismiss' && a.kind !== 'watch_offer');
-            const send = isDraft ? actions.find((a) => a.kind === 'send_tg') : undefined;
-            const originalDraft =
-              (m.attachment?.kind === 'draft' ? m.attachment.preview : undefined) ?? m.result?.text;
-            const inlineDraft =
-              !sent && isDraft
-                ? {
-                    text: draftEdits[m.id] ?? originalDraft ?? '',
-                    changed: draftEdits[m.id] !== undefined && draftEdits[m.id] !== originalDraft,
-                    disabled: !!send && (send.sending || busyAction === `${m.id}:${send.id}`),
-                    onChange: (text: string) => setDraftEdits((prev) => ({ ...prev, [m.id]: text })),
-                    onReset: () => resetDraftEdit(m.id),
-                  }
-                : undefined;
             const ticketAction =
               m.result?.kind === 'ticket'
                 ? m.actions?.find((a) => /^(?:взять|купить|забронировать)(?:\s|$)/i.test(a.label))
@@ -751,7 +650,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
               m.result?.kind !== 'message' && m.attachment?.kind === 'draft' && m.attachment.preview
                 ? { kind: 'message' as const, recipient: m.attachment.title, text: m.attachment.preview }
                 : undefined;
-            const firstSentence = !own && /^([^.!?]{1,28}[.!?])(\s+)(.+)/s.exec(m.body);
+            const firstSentence = !own && /^([^.!?]{1,28}[.!?])\s(.+)/s.exec(m.body);
             const url = m.attachment?.meta?.url;
             const lastUser = visible
               .slice(0, n)
@@ -799,12 +698,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                     offset === undefined ? undefined : ({ '--hx-dot-swipe': `${offset}px` } as CSSProperties)
                   }
                   onClickCapture={(e) => {
-                    if (
-                      !selection ||
-                      e.target instanceof HTMLInputElement ||
-                      e.target instanceof HTMLTextAreaElement
-                    )
-                      return;
+                    if (!selection || e.target instanceof HTMLInputElement) return;
                     e.preventDefault();
                     e.stopPropagation();
                     toggleSelection();
@@ -907,24 +801,15 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                         {quote.body}
                       </a>
                     )}
-                    {!own && m.result && (m.result.meeting || m.result.relativeAt) && (
-                      <DotLiveHeading result={m.result} />
-                    )}
-                    {own ? (
-                      <p>{m.body}</p>
-                    ) : (
-                      m.body && (
-                        <div className="hx-dot__message-text" data-swipe-header={groupHead || undefined}>
-                          <Md
-                            md={
-                              firstSentence && /^[\p{L}\p{N} ,–-]+[.!?]$/u.test(firstSentence[1])
-                                ? `**${firstSentence[1]}**${firstSentence[2]}${firstSentence[3]}`
-                                : m.body
-                            }
-                          />
-                        </div>
-                      )
-                    )}
+                    <p data-swipe-header={groupHead || undefined}>
+                      {firstSentence ? (
+                        <>
+                          <strong>{firstSentence[1]}</strong> {firstSentence[2]}
+                        </>
+                      ) : (
+                        m.body
+                      )}
+                    </p>
                     {m.telegramSentAt && <span className="hx-dot__muted">Продублировано в Telegram</span>}
                     {m.result?.kind === 'watch' ? (
                       <WatchResult
@@ -932,29 +817,18 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                         sources={sources}
                         actions={m.actions ?? []}
                         onToggle={(id, enabled) => changeSource(id, enabled ? 'scout_on' : 'scout_off')}
-                        onAccept={async (id) => {
-                          await handleAction(m, id);
-                        }}
-                        onChoice={(choice) => setWatchChoice(m, choice)}
+                        onAccept={(id) => handleAction(m, id)}
+                        onAnswer={async (source, question, answer) =>
+                          openThread(m, undefined, `${source}. ${question} ${answer}`)
+                        }
                       />
                     ) : visibleResult ? (
                       <DotResultCard
                         result={visibleResult}
-                        inlineDraft={inlineDraft}
                         onChoice={(value) => openThread(m, undefined, value)}
                         onTake={
                           visibleResult.kind === 'ticket' && !ticketAction?.done
                             ? () => takeTicket(m, ticketAction?.label)
-                            : undefined
-                        }
-                        onStop={
-                          visibleResult.kind === 'process'
-                            ? () =>
-                                openThread(
-                                  m,
-                                  undefined,
-                                  `Остановить процесс: ${visibleResult.title || m.body}`,
-                                )
                             : undefined
                         }
                         swipeTopic={dragging && !dragging.whole ? dragging.topic : undefined}
@@ -975,7 +849,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                         </button>
                       )
                     )}
-                    {legacyDraft && <DotResultCard result={legacyDraft} inlineDraft={inlineDraft} />}
+                    {legacyDraft && <DotResultCard result={legacyDraft} />}
                     {completed && (
                       <span className="hx-dot__done">
                         <Icon name="check" size="sm" />
@@ -999,14 +873,11 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                                 ? `Отправить — ${draftRecipient}`
                                 : undefined
                             }
-                            disabled={
-                              act.sending ||
-                              busyAction === `${m.id}:${act.id}` ||
-                              (act.kind === 'send_tg' && !inlineDraft?.text.trim())
-                            }
+                            disabled={busyAction === `${m.id}:${act.id}`}
                             onClick={() => action(m, act)}
                           >
                             {act.kind === 'send_tg' && <Icon name="send" size="sm" />}
+                            {act.kind === 'edit' && <Icon name="pencil" size="sm" />}
                             {act.kind === 'send_tg' ? 'Отправить' : act.label}
                           </button>
                         ))}
@@ -1139,7 +1010,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
         {actionError && <p role="alert">{actionError}</p>}
       </footer>
 
-      {paneTab === 'detail' && (
+      {paneTab && (
         <div className="hx-dot__sheet-layer">
           <button
             className="hx-dot__scrim"
@@ -1147,9 +1018,9 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
             aria-label="Закрыть лист"
             onClick={() => setPaneTab(null)}
           />
-          <aside className="hx-dot__sheet" aria-label="Детали">
+          <aside className="hx-dot__sheet" aria-label={paneTab === 'watch' ? 'Что отслеживаю' : 'Детали'}>
             <header>
-              <b>{selectedAtt?.title}</b>
+              <b>{paneTab === 'watch' ? 'Что отслеживаю' : selectedAtt?.title}</b>
               <button
                 type="button"
                 className="hx-dot__ib"
@@ -1159,207 +1030,149 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                 ×
               </button>
             </header>
-            <div>
-              {selectedAtt?.preview}
-              {selectedAtt?.lines?.map((line) => (
-                <p key={line}>{line}</p>
-              ))}
-            </div>
+            {paneTab === 'detail' ? (
+              <div>
+                {selectedAtt?.preview}
+                {selectedAtt?.lines?.map((line) => (
+                  <p key={line}>{line}</p>
+                ))}
+              </div>
+            ) : (
+              <>
+                <section>
+                  <h2>Источники</h2>
+                  {sources.map((source) => (
+                    <div className="hx-dot__sheet-row" key={source.id}>
+                      <div>
+                        <span>
+                          {source.name} · {source.label}
+                        </span>
+                        {source.broken && <p className="hx-dot__muted">Источник не отвечает</p>}
+                      </div>
+                      <button
+                        type="button"
+                        className="hx-dot__switch"
+                        role="switch"
+                        aria-label={source.label}
+                        aria-checked={source.enabled}
+                        onClick={() =>
+                          void changeSource(source.id, source.enabled ? 'scout_off' : 'scout_on')
+                        }
+                      >
+                        <i />
+                      </button>
+                      <details>
+                        <summary aria-label="Частота опроса">⋯</summary>
+                        <button type="button" onClick={() => void changeSource(source.id, 'scout_faster')}>
+                          Чаще
+                        </button>
+                        <button type="button" onClick={() => void changeSource(source.id, 'scout_slower')}>
+                          Реже
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPaneTab(null);
+                            setDraft(`Сузь ${source.name}: `);
+                          }}
+                        >
+                          Сузить
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPaneTab(null);
+                            void handleSend(`Перезапусти ${source.name}`, null);
+                          }}
+                        >
+                          Попробовать ещё
+                        </button>
+                      </details>
+                    </div>
+                  ))}
+                </section>
+                <section>
+                  <h2>Ожидания</h2>
+                  {watchItems
+                    .filter((it) => it.kind !== 'routine')
+                    .map((it) => (
+                      <div className="hx-dot__sheet-row" key={it.id}>
+                        <span>{it.title}</span>
+                        {it.expectation && (
+                          <button
+                            type="button"
+                            className="hx-dot__switch"
+                            role="switch"
+                            aria-label={it.title}
+                            aria-checked={!it.paused}
+                            onClick={() => void toggleWatch(it)}
+                          >
+                            <i />
+                          </button>
+                        )}
+                        <details>
+                          <summary aria-label="Действия с ожиданием">⋯</summary>
+                          <button type="button" onClick={() => void handleRemoveWatch(it.id)}>
+                            Отменить
+                          </button>
+                        </details>
+                      </div>
+                    ))}
+                </section>
+                <section>
+                  <h2>Регулярные задачи</h2>
+                  {watchItems
+                    .filter((it) => it.kind === 'routine')
+                    .map((it) => (
+                      <div className="hx-dot__sheet-row" key={it.id}>
+                        <span>{it.title}</span>
+                        <button
+                          type="button"
+                          className="hx-dot__switch"
+                          role="switch"
+                          aria-label={it.title}
+                          aria-checked={!it.paused}
+                          onClick={() => void toggleWatch(it)}
+                        >
+                          <i />
+                        </button>
+                      </div>
+                    ))}
+                </section>
+                {pinned.length > 0 && (
+                  <section>
+                    <h2>Закреплённое</h2>
+                    {pinned.map((m) => (
+                      <div key={m.id} className="hx-dot__pinned">
+                        <a href={`#dot-message-${m.id}`} onClick={() => setPaneTab(null)}>
+                          {m.body}
+                        </a>
+                        {m.result && (
+                          <DotResultCard
+                            result={m.result}
+                            onChoice={(value) => openThread(m, undefined, value)}
+                            workerChatId={m.workerChatId}
+                            workerMachineId={m.workerMachineId}
+                          />
+                        )}
+                      </div>
+                    ))}
+                  </section>
+                )}
+                <button type="button" onClick={() => void handleTogglePause()}>
+                  {state?.paused ? 'Включить Метис' : 'Поставить Метис на паузу'}
+                </button>
+              </>
+            )}
           </aside>
         </div>
       )}
     </div>
   );
 
-  const settingsView = settingsOpen && (
-    <section className="hx-dot-settings hx-dot" aria-labelledby="metis-settings-title">
-      <div className="hx-dot__column">
-        <header className="hx-dot-settings__head">
-          <button
-            type="button"
-            className="hx-dot__ib"
-            aria-label="Назад к Метису"
-            onClick={() => setPaneTab(null)}
-          >
-            <Icon name="arrow-left" />
-          </button>
-          <MetisMark className="hx-dot__head-mark" />
-          <h1 id="metis-settings-title">Настройки Метиса</h1>
-        </header>
-        {actionError && <p role="alert">{actionError}</p>}
-        <section className="hx-dot-settings__section">
-          <h2>Что отслеживаю</h2>
-          <section>
-            <h3>Источники</h3>
-            {sources.map((source) => (
-              <div className="hx-dot__sheet-row" key={source.id}>
-                <div>
-                  <span>
-                    {source.name} · {source.label}
-                  </span>
-                  {source.broken && <p className="hx-dot__muted">Источник не отвечает</p>}
-                </div>
-                <button
-                  type="button"
-                  className="hx-dot__switch"
-                  role="switch"
-                  aria-label={source.label}
-                  aria-checked={source.enabled}
-                  onClick={() => void changeSource(source.id, source.enabled ? 'scout_off' : 'scout_on')}
-                >
-                  <i />
-                </button>
-                <details>
-                  <summary aria-label="Частота опроса">⋯</summary>
-                  <button type="button" onClick={() => void changeSource(source.id, 'scout_faster')}>
-                    Чаще
-                  </button>
-                  <button type="button" onClick={() => void changeSource(source.id, 'scout_slower')}>
-                    Реже
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPaneTab(null);
-                      setDraft(`Сузь ${source.name}: `);
-                    }}
-                  >
-                    Сузить
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPaneTab(null);
-                      void handleSend(`Перезапусти ${source.name}`, null);
-                    }}
-                  >
-                    Попробовать ещё
-                  </button>
-                </details>
-              </div>
-            ))}
-          </section>
-          <section>
-            <h3>Ожидания</h3>
-            {watchItems
-              .filter((it) => it.kind !== 'routine')
-              .map((it) => (
-                <div className="hx-dot__sheet-row" key={it.id}>
-                  <span>{it.title}</span>
-                  {it.expectation && (
-                    <button
-                      type="button"
-                      className="hx-dot__switch"
-                      role="switch"
-                      aria-label={it.title}
-                      aria-checked={!it.paused}
-                      onClick={() => void toggleWatch(it)}
-                    >
-                      <i />
-                    </button>
-                  )}
-                  <details>
-                    <summary aria-label="Действия с ожиданием">⋯</summary>
-                    <button type="button" onClick={() => void handleRemoveWatch(it.id)}>
-                      Отменить
-                    </button>
-                  </details>
-                </div>
-              ))}
-          </section>
-          {pinned.length > 0 && (
-            <section>
-              <h3>Закреплённое</h3>
-              {pinned.map((m) => (
-                <div key={m.id} className="hx-dot__pinned">
-                  <a href={`#dot-message-${m.id}`} onClick={() => setPaneTab(null)}>
-                    {m.body}
-                  </a>
-                  {m.result && (
-                    <DotResultCard
-                      result={m.result}
-                      onChoice={(value) => {
-                        setPaneTab(null);
-                        openThread(m, undefined, value);
-                      }}
-                      workerChatId={m.workerChatId}
-                      workerMachineId={m.workerMachineId}
-                    />
-                  )}
-                </div>
-              ))}
-            </section>
-          )}
-          <button type="button" onClick={() => void handleTogglePause()}>
-            {state?.paused ? 'Включить Метис' : 'Поставить Метис на паузу'}
-          </button>
-
-          <button
-            type="button"
-            className="hx-dot-settings__add"
-            onClick={() => {
-              setPaneTab(null);
-              setDraft('Следи за ');
-              requestAnimationFrame(() => {
-                document
-                  .querySelector<HTMLElement>(
-                    '.hx-dot__comp textarea, .hx-dot__comp [contenteditable="true"]',
-                  )
-                  ?.focus({ preventScroll: true });
-              });
-            }}
-          >
-            <Icon name="plus" size="sm" />
-            Следить за новым — опиши словами
-          </button>
-        </section>
-        <section className="hx-dot-settings__section">
-          <h2>Когда писать</h2>
-          <SettingsRow
-            label="Утренняя сводка"
-            hint="Всё важное за ночь одним сообщением"
-            value="По расписанию задачи"
-          />
-          <SettingsRow label="Тихие часы" value="Не настроены" />
-          <SettingsRow label="Дублировать в Telegram" value="Срочное при подключении" />
-          <SettingsRow label="Показывать в чёлке" value="Вопросы и подтверждения" />
-        </section>
-        <section className="hx-dot-settings__section">
-          <h2>Что можно без спроса</h2>
-          <SettingsRow label="Ставить фокус-блоки в календарь" value="По явному поручению" />
-          <SettingsRow label="Вливать и выкатывать после CI" value="По явному поручению" />
-          <SettingsRow label="Писать людям" value="Всегда спрашиваю" />
-        </section>
-        <section className="hx-dot-settings__section">
-          <h2>Модель и регулярные задачи</h2>
-          <SettingsRow label="Модель для ответов" value="Модель по умолчанию" />
-          <h3>Регулярные задачи</h3>
-          {watchItems
-            .filter((it) => it.kind === 'routine')
-            .map((it) => (
-              <div className="hx-dot__sheet-row" key={it.id}>
-                <span>{it.title}</span>
-                <button
-                  type="button"
-                  className="hx-dot__switch"
-                  role="switch"
-                  aria-label={it.title}
-                  aria-checked={!it.paused}
-                  onClick={() => void toggleWatch(it)}
-                >
-                  <i />
-                </button>
-              </div>
-            ))}
-        </section>
-      </div>
-    </section>
-  );
-
   return (
     <div className="hx-dot__layout" data-thread-open={!!thread}>
       {feedView}
-      {settingsView}
       {!thread && swipe && swipe.raw <= -10 && <SwipeHint preview={swipe} />}
       {thread && (
         <>

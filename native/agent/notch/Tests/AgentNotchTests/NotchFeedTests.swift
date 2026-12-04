@@ -18,30 +18,6 @@ final class NotchFeedTests: XCTestCase {
         XCTAssertEqual(NotchShortcut.standard.title, "⌥⌘N")
     }
 
-    func testDevicePermissionUsesItsOwnWorkspaceAndPairedDevice() throws {
-        var feed = NotchFeed()
-        let json = Data("""
-        {"spaces":[
-          {"id":"work","origin":"https://example.com","deviceId":"dv_work"},
-          {"id":"personal","origin":"https://example.org","deviceId":"dv_personal"}
-        ],"permissionRequests":[
-          {"workspaceId":"personal","requestId":"10000000-0000-4000-8000-000000000001",
-           "kind":"files","expiresAt":86400000,"target":"Documents","reason":"Чтение файла"},
-          {"workspaceId":"unknown","requestId":"10000000-0000-4000-8000-000000000002",
-           "kind":"browser","expiresAt":86400000,"target":"","reason":""}
-        ]}
-        """.utf8)
-
-        let snapshot = try XCTUnwrap(feed.decode(json))
-        let request = try XCTUnwrap(snapshot.desktopRequests.first)
-        XCTAssertEqual(snapshot.desktopRequests.count, 1)
-        XCTAssertEqual(request.id.workspace, "personal")
-        XCTAssertEqual(request.kind, .permission(kind: .files, device: "dv_personal",
-                                                 target: "Documents", reason: "Чтение файла"))
-        XCTAssertTrue(request.isPermission)
-        XCTAssertEqual(snapshot.latestWaitingSurface, .widget(.question))
-    }
-
     func testQuestionRequiresAnAnswerForEachItemAndRejectsCrossedOptions() {
         let question = NotchQuestion(
             target: .init(id: .init(workspace: "test", conversation: "tab-chat"), machine: "mac"),
@@ -92,24 +68,6 @@ final class NotchFeedTests: XCTestCase {
             URLQueryItem(name: "conversationId", value: "chat & conversationId=other"),
         ])
         XCTAssertNil(DesktopChatTarget(id: .init(workspace: "other", conversation: "chat"), machine: "machine").url)
-    }
-
-    func testOptInArrivesEvenWhenTheToolsChannelIsOffline() throws {
-        var feed = NotchFeed()
-        let json = Data("""
-        {"spaces":[{"id":"work","origin":"https://example.com","online":false,"desktopRequests":[
-          {"requestId":"aaaaaaaaaaaaaaaaaaaa","kind":"enableDevices","expiresAt":86400000},
-          {"requestId":"bbbbbbbbbbbbbbbbbbbb","kind":"openMacApp","expiresAt":86400000}
-        ]}]}
-        """.utf8)
-
-        let snapshot = try XCTUnwrap(feed.decode(json))
-        let request = try XCTUnwrap(snapshot.desktopRequests.first)
-        XCTAssertEqual(snapshot.desktopRequests.count, 1)
-        XCTAssertEqual(request.id, .init(workspace: "work", request: "aaaaaaaaaaaaaaaaaaaa"))
-        XCTAssertEqual(request.expiresAt, Date(timeIntervalSince1970: 86400))
-        XCTAssertEqual(snapshot.waitingCount, 1)
-        XCTAssertEqual(snapshot.leftWidgets.first, .question)
     }
 
     private func state(_ status: String) -> Data {

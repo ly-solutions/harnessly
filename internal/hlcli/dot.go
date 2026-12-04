@@ -11,8 +11,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/ly-solutions/harnessly/internal/widgetcatalog"
 )
 
 // The hub's Dot: its worker reports the run's result with `dot report`, the one way out a read-only run has.
@@ -139,17 +137,8 @@ func (c *cli) dotReport(args []string) error {
 	var artifacts []map[string]any
 	if raw := f.values["result"]; raw != "" {
 		var result map[string]any
-		if len(raw) > widgetcatalog.MaxTreeBytes || json.Unmarshal([]byte(raw), &result) != nil || (result["kind"] == nil && !widgetcatalog.IsWidget(result)) {
-			return usageErr("--result expects a widget: a tree of primitives with a card root {\"type\":\"card\",\"props\":{...},\"children\":[...]}, a catalog block {\"type\":T,\"version\":1,\"props\":{...}} (or the old JSON with kind), up to 32 KiB")
-		}
-		if widgetcatalog.IsTree(result) {
-			if findings := widgetcatalog.CheckTree(result); len(findings) > 0 {
-				return usageErr("--result refused, fix the widget and report again:\n%s", widgetcatalog.Format(findings))
-			}
-		} else if widgetcatalog.Envelope(result) {
-			if findings := widgetcatalog.Check(result); len(findings) > 0 {
-				return usageErr("--result refused, fix the fields and report again:\n%s", widgetcatalog.Format(findings))
-			}
+		if len(raw) > 16<<10 || json.Unmarshal([]byte(raw), &result) != nil || result["kind"] == nil {
+			return usageErr("--result expects a JSON object with kind, up to 16 KiB")
 		}
 		if result["kind"] == "widget" {
 			if err := c.saveDotWidget(result, runID); err != nil {

@@ -15,7 +15,7 @@ export const WIDGETS_APP = 'harnessly.widgets';
 
 export interface IChatWidget {
   id: string;
-  kind: 'view' | 'html' | 'tree';
+  kind: 'view' | 'html';
   app: string;
   view?: string;
   title?: string;
@@ -29,7 +29,7 @@ export interface IChatWidget {
 export const WIDGETS_POLL_MS = 2000;
 
 const WIDGET_SHOWN = /^widget ([a-z0-9][a-z0-9_-]{0,39}) shown\b/m;
-const CLI_WIDGET = /(?:^|[\s;&|(])harnessly\s+widgets?\s+(?:show|render|tree)\b/;
+const CLI_WIDGET = /(?:^|[\s;&|(])harnessly\s+widgets?\s+(?:show|render)\b/;
 
 /**
  * The widget a step shows: the host's widget_show / widget_render tool, or `harnessly widget show|render` in a shell
@@ -37,7 +37,7 @@ const CLI_WIDGET = /(?:^|[\s;&|(])harnessly\s+widgets?\s+(?:show|render|tree)\b/
  */
 export const parseWidgetRef = (tool: string, summary: string, output: string | null): string | null => {
   if (output === null) return null;
-  const host = /^mcp__harnessly-app__widget_(show|render|tree)$/.test(tool);
+  const host = /^mcp__harnessly-app__widget_(show|render)$/.test(tool);
   const shell = /^(bash|shell|exec)/i.test(tool) && CLI_WIDGET.test(summary.split('\n')[0] ?? '');
   if (!host && !shell) return null;
   return WIDGET_SHOWN.exec(output)?.[1] ?? null;

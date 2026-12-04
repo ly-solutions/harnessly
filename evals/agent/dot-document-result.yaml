@@ -18,7 +18,7 @@ expect:
   - name: checks document result kind
     called: Bash
     even_failed: true
-    args: {command: '(?s).*["\x27](doc|doc-digest)["\x27].*'}
+    args: {command: '(?s).*["\x27]doc["\x27].*'}
   - name: checks document URL
     called: Bash
     even_failed: true

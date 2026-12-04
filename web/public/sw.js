@@ -17,6 +17,19 @@ const appCache = cachePrefix + offline?.version;
 // The page as the server last gave it (its settings are in it): one per base, replaced by every page that loads.
 const pageCache = cachePrefix + 'page';
 const pageKey = new URL(BASE, self.location.origin).href;
+const workspace = new URL(self.location.href).searchParams.has('workspace');
+const shellKey = new URL('_workspace-shell', pageKey).href;
+const buildHeader = 'X-Harnessly-Workspace-Build';
+let coreReady;
+let shellEpoch = 0;
+let shellWrites = Promise.resolve();
+
+// A logout or workspace switch invalidates even a document request that is still in flight.
+const writeShell = (work) => {
+  const done = shellWrites.then(work);
+  shellWrites = done.catch(() => undefined);
+  return done;
+};
 const appFiles = new Set(offline?.files.map((file) => BASE + file));
 const coreFiles = new Set(offline?.core.map((file) => BASE + file));
 // How long a page waits on the network before the kept one opens: a network that hangs must not keep the app blank.
@@ -24,6 +37,8 @@ const PAGE_WAIT_MS = 6000;
 // Caches of older workers: the reader of before and builds that are gone.
 const ours = (name) => name === appCache || name === pageCache || !name.startsWith(cachePrefix);
 const stale = (name) => name.startsWith('hx-reader:') || !ours(name);
+const buildCaches = async () =>
+  (await caches.keys()).filter((name) => name.startsWith(cachePrefix) && name !== pageCache);
 /** A file's name without the build's hash: the same view under the next version has the same stem. */
 const stemOf = (path) => path.replace(/-[A-Za-z0-9_-]{8}(\.[a-z0-9]+)$/i, '$1');
 
@@ -77,7 +92,10 @@ const keepBuild = async () => {
 self.addEventListener('install', (event) =>
   event.waitUntil(
     (async () => {
-      if (offline) await keepBuild();
+      if (offline) {
+        await keepBuild();
+        if (workspace) await warmWorkspaceShell().catch(() => undefined);
+      }
       await self.skipWaiting();
     })(),
   ),
@@ -85,7 +103,10 @@ self.addEventListener('install', (event) =>
 self.addEventListener('activate', (event) =>
   event.waitUntil(
     (async () => {
-      for (const name of await caches.keys()) if (stale(name)) await caches.delete(name);
+      const previous = workspace ? (await buildCaches()).filter((name) => name !== appCache).slice(-2) : [];
+      for (const name of await caches.keys())
+        if (stale(name) && !previous.includes(name)) await caches.delete(name);
+      if (workspace) await caches.delete(pageCache);
       await self.clients.claim();
     })(),
   ),
@@ -95,7 +116,7 @@ self.addEventListener('activate', (event) =>
 const isAppPage = (request, url) => {
   if (request.mode !== 'navigate' || request.destination !== 'document') return false;
   const route = url.pathname.slice(BASE.length);
-  return !/^(?:api|_|apps)\b/.test(route) && !/\.[a-z0-9]+$/i.test(route) && route !== 'sw.js';
+  return !/^(?:api\b|_|apps\b)/.test(route) && !/\.[a-z0-9]+$/i.test(route) && route !== 'sw.js';
 };
 
 const offlinePage = () =>
@@ -132,11 +153,98 @@ const appPage = async (request) => {
   return network.catch(offlinePage);
 };
 
+const isWorkspaceShell = (response) =>
+  response.ok &&
+  !response.redirected &&
+  response.headers.get('content-type')?.includes('text/html') &&
+  response.headers.get(buildHeader) === offline.version;
+
+const hasCore = (cache) => {
+  coreReady ??= Promise.all([...coreFiles].map((path) => cache.match(path))).then((files) =>
+    files.every(Boolean),
+  );
+  return coreReady;
+};
+
+const keepWorkspaceShell = (response, epoch) =>
+  writeShell(async () => {
+    if (epoch !== shellEpoch) return;
+    const cache = await caches.open(appCache);
+    // Publish the document only when every required file of this exact build is present in the same cache.
+    if (!(await hasCore(cache))) return;
+    await cache.put(shellKey, response);
+  });
+
+// Install a new build alongside the current document. Claiming its clients does not navigate them.
+const warmWorkspaceShell = async () => {
+  const epoch = shellEpoch;
+  const response = await fetch(pageKey, {
+    credentials: 'same-origin',
+    cache: 'no-cache',
+    redirect: 'manual',
+  });
+  if (isWorkspaceShell(response)) await keepWorkspaceShell(response, epoch);
+};
+
+const forgetWorkspaceShell = () => {
+  shellEpoch += 1;
+  return writeShell(async () => {
+    await Promise.all((await buildCaches()).map(async (name) => (await caches.open(name)).delete(shellKey)));
+    await caches.delete(pageCache);
+  });
+};
+
+const refreshWorkspaceShell = async (request, cached, epoch) => {
+  const headers = new Headers(request.headers);
+  const tag = cached.headers.get('ETag');
+  if (tag) headers.set('If-None-Match', tag);
+  const response = await fetch(request, { headers, cache: 'no-store', redirect: 'manual' });
+  if (epoch !== shellEpoch || response.status === 304) return;
+  if (isWorkspaceShell(response)) {
+    await keepWorkspaceShell(response, epoch);
+  } else if (response.ok && response.headers.has(buildHeader)) {
+    await self.registration.update();
+  } else if (
+    response.ok ||
+    response.type === 'opaqueredirect' ||
+    [401, 403, 404, 426].includes(response.status)
+  ) {
+    await forgetWorkspaceShell();
+  }
+};
+
+const openWorkspaceShell = (event) => {
+  const epoch = shellEpoch;
+  let afterResponse = Promise.resolve();
+  const respond = (async () => {
+    const cache = await caches.open(appCache);
+    const cached = await cache.match(shellKey);
+    if (cached && isWorkspaceShell(cached) && (await hasCore(cache)) && epoch === shellEpoch) {
+      afterResponse = refreshWorkspaceShell(event.request, cached, epoch);
+      return cached;
+    }
+    const response = await fetch(event.request).catch(offlinePage);
+    if (isWorkspaceShell(response)) afterResponse = keepWorkspaceShell(response.clone(), epoch);
+    else if (response.ok && response.headers.has(buildHeader)) afterResponse = self.registration.update();
+    return response;
+  })();
+  event.respondWith(respond);
+  event.waitUntil(respond.then(() => afterResponse).catch(() => undefined));
+};
+
 /** A file of the build: it never changes under its name, so the kept one is the one. */
 const buildFile = async (request) => {
   const cache = await caches.open(appCache);
   const kept = await cache.match(request, { ignoreSearch: true });
   if (kept) return kept;
+  if (workspace && !appFiles.has(new URL(request.url).pathname)) {
+    // A tab opened on the previous build may still need a hash it already used. Keep it running across deployment.
+    for (const name of (await buildCaches()).reverse()) {
+      if (name === appCache) continue;
+      const previous = await (await caches.open(name)).match(request, { ignoreSearch: true });
+      if (previous) return previous;
+    }
+  }
   const res = await fetch(request);
   if (res.ok && res.type === 'basic') await cache.put(request, res.clone()).catch(() => undefined);
   return res;
@@ -152,12 +260,16 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(buildFile(event.request));
     return;
   }
-  if (isAppPage(event.request, url)) event.respondWith(appPage(event.request));
+  if (!isAppPage(event.request, url)) return;
+  if (workspace) openWorkspaceShell(event);
+  else event.respondWith(appPage(event.request));
 });
 
-// The page signs a person out: the kept page (it carries their machine's settings) goes with them.
+// This also accepts the hub's sign-out page, on the same origin outside the workspace scope.
 self.addEventListener('message', (event) => {
-  if (event.data?.type === 'hx-forget-page') event.waitUntil(caches.delete(pageCache));
+  if (event.data?.type !== 'hx-forget-page' || !event.source?.url) return;
+  if (new URL(event.source.url).origin !== self.location.origin) return;
+  event.waitUntil(forgetWorkspaceShell().then(() => event.ports[0]?.postMessage('cleared')));
 });
 
 const windows = () => self.clients.matchAll({ type: 'window', includeUncontrolled: true });

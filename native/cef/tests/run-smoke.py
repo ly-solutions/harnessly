@@ -76,8 +76,6 @@ def check_run(args, env, proof, timeout):
             while True:
                 result = app.poll()
                 remaining = living_processes(app.pid)
-                if not remaining:
-                    result = app.poll()
                 elapsed = time.monotonic() - started
                 if result == 0 and not remaining and elapsed <= 3:
                     if not shutdown_proof.is_file():
@@ -100,7 +98,7 @@ def check_run(args, env, proof, timeout):
             if not completed:
                 try:
                     os.killpg(app.pid, signal.SIGKILL)
-                except (ProcessLookupError, PermissionError):
+                except ProcessLookupError:
                     pass
 
 

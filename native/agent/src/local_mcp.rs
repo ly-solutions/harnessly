@@ -151,7 +151,6 @@ async fn serve_mcp(connection: UnixStream, registry: Arc<Registry>) -> io::Resul
             &workspace,
             session.clone(),
             request,
-            false,
         )
         .await;
         if !reply.is_null() {

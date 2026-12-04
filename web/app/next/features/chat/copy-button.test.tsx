@@ -54,17 +54,3 @@ describe('copy button', () => {
     expect(screen.getByRole('button', { name: 'Copied' })).toBeTruthy();
   });
 });
-
-it('copies the current draft and shows a caption for 1.6 seconds', async () => {
-  const caption = { className: 'draft', idle: 'Копировать', done: 'Скопировано', duration: 1600 };
-  const draft = render(<CopyButton text="Исходный" caption={caption} />);
-  draft.rerender(<CopyButton text="Исправленный" caption={caption} />);
-  await act(async () => {
-    fireEvent.click(screen.getByRole('button', { name: 'Копировать' }));
-  });
-  expect(writeText).toHaveBeenCalledExactlyOnceWith('Исправленный');
-  act(() => vi.advanceTimersByTime(1599));
-  expect(screen.getByRole('button', { name: 'Скопировано' }).getAttribute('data-copied')).toBe('true');
-  act(() => vi.advanceTimersByTime(1));
-  expect(screen.getByRole('button', { name: 'Копировать' })).toBeTruthy();
-});

@@ -3112,6 +3112,8 @@ impl<T: UserEvent> CefRuntime<T> {
     mut event_loop_builder: EventLoopBuilder,
     #[allow(unused_mut)] mut runtime_args: RuntimeInitArgs<Cef>,
   ) -> Result<Self> {
+    #[cfg(all(feature = "shutdown-smoke", target_os = "macos"))]
+    crate::startup_probe::mark("runtime_init_enter");
     // Snapshot before CEF can touch anything, so we can tell an embedder's own
     // signal policy apart from the handlers CEF installs in `cef::initialize`.
     #[cfg(any(
@@ -3131,7 +3133,11 @@ impl<T: UserEvent> CefRuntime<T> {
     #[cfg(target_os = "macos")]
     let (early_event_loop, startup_window, early_events, early_delegate) = {
       if !is_helper {
+        #[cfg(feature = "shutdown-smoke")]
+        crate::startup_probe::mark("appkit_setup_enter");
         crate::platform::macos::setup_application();
+        #[cfg(feature = "shutdown-smoke")]
+        crate::startup_probe::mark("appkit_setup_return");
       }
       event_loop_builder.with_default_menu(false);
       if let Some(window) = runtime_args.runtime_init_attrs.startup_window.take().filter(|_| !is_helper) {
@@ -3140,8 +3146,14 @@ impl<T: UserEvent> CefRuntime<T> {
         let delegate = crate::platform::macos::set_application_event_handler(Box::new(move |event| {
           deferred.borrow_mut().push(event);
         }));
+        #[cfg(feature = "shutdown-smoke")]
+        crate::startup_probe::mark("appkit_event_loop_enter");
         let mut event_loop = event_loop_builder.build().map_err(|e| Error::CreateWindow(Box::new(e)))?;
+        #[cfg(feature = "shutdown-smoke")]
+        crate::startup_probe::mark("appkit_event_loop_return");
         let window = window.build(&mut event_loop)?;
+        #[cfg(feature = "shutdown-smoke")]
+        crate::startup_probe::mark("appkit_window_return");
         (Some(event_loop), Some(window), Some(events), Some(delegate))
       } else {
         (None, None, None, None)
@@ -3162,7 +3174,11 @@ impl<T: UserEvent> CefRuntime<T> {
 
       let loader =
         cef::library_loader::LibraryLoader::new(&std::env::current_exe().unwrap(), is_helper);
+      #[cfg(feature = "shutdown-smoke")]
+      crate::startup_probe::mark("cef_library_load_enter");
       assert!(loader.load());
+      #[cfg(feature = "shutdown-smoke")]
+      crate::startup_probe::mark("cef_library_load_return");
 
       (sandbox, loader)
     };
@@ -3430,6 +3446,8 @@ impl<T: UserEvent> CefRuntime<T> {
     // becomes of such a profile, is the `downgrade` module; it must run before the first
     // CEF call that opens anything in the directory, which is `cef::initialize` below.
     crate::downgrade::prepare_root_cache_path(&cache_path, downgrade_policy);
+    #[cfg(all(feature = "shutdown-smoke", target_os = "macos"))]
+    crate::startup_probe::mark("cef_cache_ready");
 
     // Force X11 usage on Linux.
     //
@@ -3622,6 +3640,8 @@ impl<T: UserEvent> CefRuntime<T> {
     if let Some(callback) = settings_callback {
       callback(&mut settings);
     }
+    #[cfg(all(feature = "shutdown-smoke", target_os = "macos"))]
+    crate::startup_probe::mark("cef_initialize_enter");
     if cef::initialize(
       Some(args.as_main_args()),
       Some(&settings),
@@ -3631,6 +3651,8 @@ impl<T: UserEvent> CefRuntime<T> {
     {
       return Err(Error::WebviewRuntimeNotInstalled);
     }
+    #[cfg(all(feature = "shutdown-smoke", target_os = "macos"))]
+    crate::startup_probe::mark("cef_initialize_return");
 
     #[cfg(any(
       target_os = "linux",
@@ -3681,6 +3703,8 @@ impl<T: UserEvent> CefRuntime<T> {
       context.cef_pump.do_work();
       std::thread::sleep(Duration::from_millis(1));
     }
+    #[cfg(all(feature = "shutdown-smoke", target_os = "macos"))]
+    crate::startup_probe::mark("cef_context_ready");
 
     // Local state exists only once the context is initialized, and
     // `preference_manager_get_global` has to be called on the browser UI thread — which

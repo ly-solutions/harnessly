@@ -457,17 +457,6 @@
 }
 
 /* ── Permission and plan in the feed ── */
-.hx-desktop-permission__target,
-.hx-desktop-permission__reason {
-  margin: 8px 0 0;
-  overflow-wrap: anywhere;
-}
-.hx-desktop-permission__target {
-  font-weight: var(--hx-weight-semibold);
-}
-.hx-desktop-permission__reason {
-  color: var(--hx-fg-2);
-}
 .hx-gate {
   margin: 4px 0 8px;
   padding: 14px 16px;

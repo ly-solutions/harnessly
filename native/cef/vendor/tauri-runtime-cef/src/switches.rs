@@ -76,6 +76,10 @@ const DANGEROUS_SWITCHES: &[&str] = &[
   "host-rules",
   "ssl-key-log-file",
   "log-net-log",
+  "trace-startup",
+  "trace-startup-format",
+  "trace-startup-duration",
+  "trace-startup-file",
   "net-log-capture-mode",
   // Media and input.
   "disable-webrtc-encryption",

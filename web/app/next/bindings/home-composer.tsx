@@ -503,8 +503,7 @@ const HomeComposer = ({
   useLayoutEffect(() => {
     submitRef.current = onSubmit;
   });
-  const startState = machine === null ? 'machine' : conversations === null ? 'conversations' : 'ready';
-  const ready = startState === 'ready';
+  const ready = machine !== null && conversations !== null;
   const resumeSend = useCallback(
     (request: IWaitingSend) => {
       if (waiting.current !== request) return;
@@ -588,12 +587,7 @@ const HomeComposer = ({
 
   return (
     <AttachmentSrc.Provider value={srcOf}>
-      <div
-        className="hx-dock"
-        data-start-state={startState}
-        data-creating={creating || undefined}
-        data-kind={plainTalk ? 'talk' : 'task'}
-      >
+      <div className="hx-dock" data-creating={creating || undefined} data-kind={plainTalk ? 'talk' : 'task'}>
         {above}
         <div className="hx-enter" data-enter="up" data-eb="520" data-ed="700">
           {/* The switch stands at the top of the stage, in the middle (kind-switch.tsx «top»), not over the field. */}

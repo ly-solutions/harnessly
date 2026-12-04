@@ -58,13 +58,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.send_error(400)
                 return
             self.write_json({"r": "accepted"})
-        elif self.path == "/api/me/devices/dv_notch_fixture/permission-requests/10000000-0000-4000-8000-000000000001":
-            if body == {"decision": "allow"}:
-                self.write_json({"state": "allowed"})
-            elif body == {"decision": "deny"}:
-                self.write_json({"state": "denied"})
-            else:
-                self.send_error(400)
         else:
             self.send_error(404)
 

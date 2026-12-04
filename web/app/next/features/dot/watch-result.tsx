@@ -1,12 +1,6 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import Icon from '@/next/ui/icon';
-import type {
-  IDotAction,
-  IDotResult,
-  IDotSource,
-  IDotWatchChoice,
-  IDotWatchSelection,
-} from '@/next/features/dot/api';
+import type { IDotAction, IDotResult, IDotSource } from '@/next/features/dot/api';
 
 export function WatchResult({
   result,
@@ -14,26 +8,19 @@ export function WatchResult({
   actions,
   onToggle,
   onAccept,
-  onChoice,
+  onAnswer,
 }: {
   result: IDotResult;
   sources: IDotSource[];
   actions: IDotAction[];
   onToggle: (id: string, enabled: boolean) => Promise<void>;
   onAccept: (id: string) => Promise<void>;
-  onChoice: (choice: IDotWatchChoice) => Promise<boolean>;
+  onAnswer: (source: string, question: string, answer: string) => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
   const [custom, setCustom] = useState<Record<string, string>>({});
-  const [optimistic, setOptimistic] = useState<IDotWatchChoice | null>(null);
-  const choose = async (choice: IDotWatchChoice) => {
-    setOptimistic(choice);
-    try {
-      return await onChoice(choice);
-    } finally {
-      setOptimistic(null);
-    }
-  };
+  const [selected, setSelected] = useState<Record<string, string>>({});
+  const group = useId();
   const completed = new Set(actions.filter((action) => action.done).map((action) => action.id));
   const pending = result.offer?.filter((row) => !completed.has(row.id)) ?? [];
   const run = async (action: () => Promise<void>) => {
@@ -99,112 +86,63 @@ export function WatchResult({
           Следить за всем предложенным
         </button>
       )}
-      {result.ask?.map(({ name, question, options, selections = [] }, index) => {
-        const pending = optimistic?.question === index ? optimistic : null;
-        const byLabel = new Map(selections.map((item) => [item.label, item]));
-        const rows: IDotWatchSelection[] = options
-          .filter((label) => label !== 'Ни за чем' && label !== 'Укажу таблицу или метрику')
-          .map((label) => byLabel.get(label) ?? { id: label, label, enabled: false });
-        rows.push(...selections.filter((item) => item.custom && !item.removed));
-        if (pending?.custom && !rows.some((item) => item.label === pending.label)) {
-          rows.push({ id: pending.label, label: pending.label, enabled: pending.enabled, custom: true });
-        }
-        return (
-          <div className="hx-dot__watch-row" key={name}>
-            <Icon name="database" size="sm" />
-            <div>
-              <b>{name}</b>
-              <span>{question}</span>
-              <div className="hx-dot__watch-options" role="group" aria-label={question}>
-                {rows
-                  .filter((item) => !pending?.remove || pending.label !== item.label)
-                  .map((item) => {
-                    const enabled =
-                      pending?.label === item.label
-                        ? pending.enabled
-                        : (sources.find((source) => source.id === item.sourceId)?.enabled ?? item.enabled);
-                    return (
-                      <div className="hx-dot__watch-option-row" key={item.id}>
-                        <label className="hx-dot__watch-option">
-                          <input
-                            type="checkbox"
-                            checked={enabled}
-                            disabled={!!optimistic}
-                            onChange={(event) =>
-                              void choose({
-                                question: index,
-                                label: item.label,
-                                enabled: event.currentTarget.checked,
-                              })
-                            }
-                          />
-                          <span className="hx-dot__watch-check" aria-hidden="true">
-                            <Icon name="check" size="sm" />
-                          </span>
-                          <span>{item.label}</span>
-                          {item.custom && <small>своё</small>}
-                        </label>
-                        {item.custom && (
-                          <button
-                            className="hx-dot__watch-remove"
-                            type="button"
-                            aria-label={`Убрать: ${item.label}`}
-                            disabled={!!optimistic}
-                            onClick={() =>
-                              void choose({
-                                question: index,
-                                label: item.label,
-                                enabled: false,
-                                remove: true,
-                              })
-                            }
-                          >
-                            ×
-                          </button>
-                        )}
-                        {item.error ? (
-                          <span className="hx-dot__watch-choice-state">{item.error}</span>
-                        ) : (
-                          enabled &&
-                          item.runId && <span className="hx-dot__watch-choice-state">Настраиваю…</span>
-                        )}
-                      </div>
-                    );
-                  })}
-              </div>
-              <form
-                className="hx-dot__watch-custom"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  const label = custom[name]?.trim();
-                  if (!label || optimistic) return;
-                  void choose({ question: index, label, enabled: true, custom: true }).then((ok) => {
-                    if (ok) setCustom((prev) => ({ ...prev, [name]: '' }));
-                  });
-                }}
-              >
-                <input
-                  aria-label={`Свой пункт: ${name}`}
-                  placeholder="Добавить своё…"
-                  maxLength={240}
-                  value={custom[name] ?? ''}
-                  onChange={(event) => {
-                    const value = event.currentTarget.value;
-                    setCustom((prev) => ({ ...prev, [name]: value }));
-                  }}
-                />
-                <button
-                  type="submit"
-                  aria-label="Добавить свой пункт"
-                  disabled={!!optimistic || !custom[name]?.trim()}
-                >
-                  <Icon name="arrow-up" size="sm" />
-                </button>
-              </form>
+      {result.ask?.map(({ name, question, options }) => (
+        <div className="hx-dot__watch-row" key={name}>
+          <Icon name="database" size="sm" />
+          <div>
+            <b>{name}</b>
+            <span>{question}</span>
+            <div className="hx-dot__watch-options" role="radiogroup" aria-label={question}>
+              {options.map((option) => (
+                <label key={option} className="hx-dot__watch-option">
+                  <input
+                    type="radio"
+                    name={`${group}-${name}`}
+                    value={option}
+                    checked={selected[name] === option}
+                    disabled={busy}
+                    onChange={() => {
+                      setSelected((prev) => ({ ...prev, [name]: option }));
+                      void run(() => onAnswer(name, question, option));
+                    }}
+                  />
+                  {option}
+                </label>
+              ))}
             </div>
+            <form
+              className="hx-dot__watch-custom"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const answer = custom[name]?.trim();
+                if (!answer || busy) return;
+                void run(async () => {
+                  await onAnswer(name, question, answer);
+                  setCustom((prev) => ({ ...prev, [name]: '' }));
+                  setSelected((prev) => ({ ...prev, [name]: '' }));
+                });
+              }}
+            >
+              <input
+                aria-label={`Свой ответ: ${name}`}
+                placeholder="Или напиши своё: что важно, как часто, о чём молчать…"
+                value={custom[name] ?? ''}
+                onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  setCustom((prev) => ({ ...prev, [name]: value }));
+                }}
+              />
+              <button
+                type="submit"
+                aria-label="Отправить свой ответ"
+                disabled={busy || !custom[name]?.trim()}
+              >
+                <Icon name="arrow-up" size="sm" />
+              </button>
+            </form>
           </div>
-        );
-      })}
+        </div>
+      ))}
     </div>
   );
 }

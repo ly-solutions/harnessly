@@ -41,8 +41,7 @@ type ImportTab struct {
 	// relaunch and the chat's switches see what the agent runs with.
 	Apps []string
 	// From is the app that started the tab's chat for the person (its meta's from), with the chat's title.
-	From               *wire.ChatFrom
-	MetisThreadContext string
+	From *wire.ChatFrom
 	// Test makes the chat a background one the sidebar leaves out (see wire.Conversation.Test).
 	Test bool
 }
@@ -103,8 +102,6 @@ func TabFromLayout(tab *jsvalue.Object, cwd, metaKey string) (ImportTab, bool) {
 		// A hidden run (the hub's Dot worker) lands as a background chat: off the sidebar, open by its link.
 		if h, _ := f.Get("hidden"); h == true {
 			t.Test = true
-		} else if t.From != nil && t.From.App == "dot" {
-			t.MetisThreadContext = str(tab.Object(metaKey), "metisThreadContext")
 		}
 	}
 	if v, ok := tab.Get("createdAt"); ok {
@@ -249,7 +246,6 @@ func (r *Runtime) Import(tabs []ImportTab, queues map[string][]outbox.LegacyItem
 			rec.Apps = append([]string(nil), t.Apps...)
 		}
 		c := newConv(&r.d, rec)
-		c.metisThreadContext = t.MetisThreadContext
 		c.dirty = true
 		c.launchUltracode = t.LaunchUltracode
 		r.add(c)

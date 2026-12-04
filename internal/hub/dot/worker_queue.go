@@ -24,14 +24,14 @@ func (s *Service) queuedWorkers(ctx context.Context) ([]WorkerRun, error) {
 	rows, err := s.d.DB.Query(ctx, `SELECT id,user_id,trigger_kind,source_kind,safety_mode,dedupe_key,prompt_context,watch_item_id,created_at
 		FROM dot_worker_runs WHERE status=?
 		ORDER BY CASE
-			WHEN trigger_kind IN (?,?) THEN 0
+			WHEN trigger_kind=? THEN 0
 			WHEN trigger_kind IN (?,?,?,?) OR (trigger_kind=? AND prompt_context LIKE '%"urgent":true%') THEN 1
 			WHEN trigger_kind=? AND prompt_context LIKE '%"type":"chat.message"%' THEN 2
 			WHEN trigger_kind=? AND (prompt_context LIKE '%"ext":"issue.%' OR prompt_context LIKE '%"trigger":"issue.assigned"%') THEN 3
 			WHEN trigger_kind=? THEN 4
 			WHEN trigger_kind=? THEN 5
 			ELSE 6 END, created_at, id
-		LIMIT 60`, RunQueued, TriggerUserReply, triggerDraftRewrite, TriggerWake, triggerPlanWatch, triggerWatchMatch, triggerWatchRepair,
+		LIMIT 60`, RunQueued, TriggerUserReply, TriggerWake, triggerPlanWatch, triggerWatchMatch, triggerWatchRepair,
 		TriggerDelta, TriggerDelta, TriggerDelta, triggerRoutine, TriggerScout)
 	if err != nil {
 		return nil, err

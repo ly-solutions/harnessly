@@ -215,7 +215,7 @@ const GalleryGrid = ({ pictures, srcOf, title, at, viewing, onPick, onClose }: I
   const container = usePortalContainer();
   const close = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    close.current?.focus({ preventScroll: true });
+    close.current?.focus();
   }, []);
   useEffect(() => {
     if (viewing) return;

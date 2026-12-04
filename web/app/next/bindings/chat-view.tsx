@@ -32,7 +32,6 @@ import { useRecoverFinishedTurn } from '@/next/bindings/use-recover-finished-tur
 import { useFeedItems, withOrigin } from '@/next/bindings/feed-items';
 import { useChatHandoff } from '@/next/bindings/chat-handoff';
 import DesktopMode from '@/next/features/chat-move/desktop-mode';
-import ChatDesktopPermissions from '@/next/features/chat/desktop-permissions';
 import { useChatMove } from '@/next/bindings/chat-move';
 import { inheritedMrs } from '@/next/bindings/inherited-mrs';
 import { liftedByTurn, useInheritedMade } from '@/next/bindings/inherited-made';
@@ -44,7 +43,6 @@ import Feed from '@/next/features/chat/feed';
 import FileShare from '@/next/features/filedoc/file-share';
 import LimitCard from '@/next/features/chat/limit-card';
 import TerminalFailureCard, { retryText } from '@/next/features/chat/terminal-failure';
-import ChatDesktopRequests from '@/next/features/chat/desktop-requests';
 import ChatLogin, { loginLostTurn } from '@/next/bindings/chat-login';
 import type { FeedItem } from '@/next/features/chat/types';
 import { ChatTerminalContext } from '@/next/features/terminal/chat-terminal';
@@ -626,17 +624,6 @@ const ChatView = ({
                                       ) : (
                                         <>
                                           <BeforeTurnGates conv={conv} renderGate={renderGate} />
-                                          <ChatDesktopPermissions
-                                            key={`${machine}/${conv}`}
-                                            machine={machine}
-                                            machineName={machineView?.machine.name ?? machine}
-                                            conversation={conv}
-                                          />
-                                          <ChatDesktopRequests
-                                            key={`${machine}/${conv}`}
-                                            machine={machine}
-                                            conversation={conv}
-                                          />
                                           <ChatDock
                                             conv={conv}
                                             machine={machine}

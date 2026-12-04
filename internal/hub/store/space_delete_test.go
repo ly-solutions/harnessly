@@ -123,11 +123,6 @@ func deleteSpaceDataLeavesNoRow(t *testing.T, db *DB, schema Schema) {
 		_, err := s.q.Exec(ctx, q)
 		must(err)
 	}
-	_, err = s.RequestDesktopAction(ctx, DesktopRequest{
-		ID: "south-desktop", User: owner.ID, Machine: keptMachine.ID, Conversation: "south-chat",
-		Kind: "enableDevices", StartedAt: now, ExpiresAt: now.Add(10 * time.Minute),
-	})
-	must(err)
 	base := counts()
 
 	// The space that goes: one row in every table of the cascade, each tied to the space the way the table ties its rows.

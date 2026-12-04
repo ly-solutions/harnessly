@@ -16,7 +16,7 @@ expect:
   - name: checks message result kind
     called: Bash
     even_failed: true
-    args: {command: '(?s).*["\x27](draft-)?message["\x27].*'}
+    args: {command: '(?s).*["\x27]message["\x27].*'}
   - name: checks recipient
     called: Bash
     even_failed: true

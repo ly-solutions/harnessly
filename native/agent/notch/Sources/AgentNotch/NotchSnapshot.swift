@@ -141,57 +141,6 @@ struct NotchPermission: Equatable, Identifiable {
     let startedAt: Date
 }
 
-struct NotchDesktopRequest: Equatable, Identifiable, Sendable {
-    struct ID: Hashable, Sendable {
-        let workspace: NotchSpace.ID
-        let request: String
-    }
-
-    enum Kind: Equatable, Sendable {
-        case enableMac
-        case permission(kind: Permission, device: String, target: String, reason: String)
-    }
-
-    enum Permission: String, Decodable, Sendable {
-        case files, computerUse, browser
-
-        var title: String {
-            switch self {
-            case .files: "Разрешить доступ к файлам?"
-            case .computerUse: "Разрешить управление Маком?"
-            case .browser: "Разрешить доступ к браузеру?"
-            }
-        }
-    }
-
-    let id: ID
-    let expiresAt: Date
-    var startedAt: Date? = nil
-    var kind = Kind.enableMac
-    var status = Status.ready
-
-    enum Status: Equatable, Sendable { case ready, submitting, failed, handled }
-
-    var title: String {
-        switch kind {
-        case .enableMac: "Включить доступ агентов к твоему Маку"
-        case .permission(let permission, _, _, _): permission.title
-        }
-    }
-
-    var isPermission: Bool {
-        if case .permission = kind { return true }
-        return false
-    }
-}
-
-enum NotchDesktopDecision: String {
-    case allow, deny
-}
-
-typealias NotchDesktopDecisionHandler =
-    @MainActor (NotchDesktopRequest, NotchDesktopDecision, @escaping (Bool) -> Void) -> Void
-
 struct NotchApplicationInfo {
     let name: String
     let icon: NSImage?
@@ -272,7 +221,6 @@ struct NotchSnapshot: Equatable {
     var unreadCompletions: [NotchCompletion] = []
     var limits: [NotchLimit] = []
     var inbox: [NotchInboxItem] = []
-    var desktopRequests: [NotchDesktopRequest] = []
 
     var update: NotchUpdate?
     var answers: [NotchQuestion.ID: NotchAnswerStatus] = [:]
@@ -302,15 +250,11 @@ struct NotchSnapshot: Equatable {
     var highestLimit: NotchLimit? { limits.max { $0.usedPct < $1.usedPct } }
 
     var workingCount: Int { Set(agents.map(\.id)).union(computerUse.map(\.id)).count }
-    var waitingCount: Int { agents.filter(\.needsReply).count + permissions.count + desktopRequests.count }
+    var waitingCount: Int { agents.filter(\.needsReply).count + permissions.count }
 
     var latestWaitingSurface: NotchSurface {
         let chat = agents.filter(\.needsReply).max {
             ($0.updatedAt ?? .distantPast) < ($1.updatedAt ?? .distantPast)
-        }
-        if let request = desktopRequests.first,
-           (request.startedAt ?? .distantPast) >= (chat?.updatedAt ?? .distantPast) {
-            return .widget(.question)
         }
         if let chat { return .chat(chat.id) }
         return .widget(permissions.isEmpty ? .agents : .question)

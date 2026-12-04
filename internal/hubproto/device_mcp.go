@@ -45,26 +45,7 @@ type DeviceMCPError struct {
 }
 
 type DeviceMCPErrorData struct {
-	Code              string                   `json:"code"`
-	PermissionRequest *DevicePermissionRequest `json:"permissionRequest,omitempty"`
-}
-
-type DevicePermissionRequest struct {
-	DeviceID    string                `json:"deviceId,omitempty"`
-	RequestID   string                `json:"requestId"`
-	WorkspaceID string                `json:"workspaceId"`
-	Kind        string                `json:"kind"`
-	Tool        string                `json:"tool"`
-	Target      string                `json:"target"`
-	Reason      string                `json:"reason"`
-	Agent       DevicePermissionAgent `json:"agent"`
-	StartedAt   int64                 `json:"startedAt"`
-	ExpiresAt   int64                 `json:"expiresAt"`
-}
-
-type DevicePermissionAgent struct {
-	MachineID      string `json:"machineId"`
-	ConversationID string `json:"conversationId"`
+	Code string `json:"code"`
 }
 
 type DeviceMCPCall struct {

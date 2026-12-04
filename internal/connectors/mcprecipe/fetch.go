@@ -215,14 +215,10 @@ func fetch(ctx context.Context, in connectors.Instance, srv mcpconn.Server, r Re
 	}
 	// The service's answer stays on the machine: the trace is the owner's, read by the page of this runtime only.
 	call := map[string]any{"tool": r.Tool, "args": json.RawMessage(args), "ms": took.Milliseconds(), "answer": json.RawMessage(raw)}
-	body, err := answerOf(raw, r.Script != "" || r.Format == "error-groups" || r.Format == "markdown-table" || r.Metric != nil)
+	body, err := answerOf(raw, r.Script != "" || r.Format == "error-groups" || r.Metric != nil)
 	if content, ok := body.(string); err == nil && ok && r.Format == "error-groups" {
 		body, err = logGroups(content)
 	}
-	if err == nil && r.Format == "markdown-table" {
-		body, err = markdownTableRows(body)
-	}
-
 	if err != nil {
 		call["error"] = connectors.Say(err)
 		trace(in, connectors.TraceError, r.Tool+": "+connectors.Say(err), call)

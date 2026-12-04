@@ -18,7 +18,8 @@ import { locale } from '@/lib/i18n';
 import { useRouter } from '@/platform/router';
 import { appFetch } from '@/lib/app-path';
 import { loadBootstrap } from '@/lib/boot-start';
-import { appConfig } from '@/platform/config';
+import { appConfig, workspaceAccessDenied } from '@/platform/config';
+import { registerWorkspaceShell } from '@/next/offline/shell';
 import { auth } from '@/runtime/endpoints';
 import { takeLocalPass } from '@/next/offline/loopback';
 import useWorkspaceStore, { type IWorkspaceInitialData } from '@/hooks/use-workspace-store';
@@ -183,7 +184,8 @@ const App = () => {
 captureInstallPrompt();
 
 const root = document.getElementById('root');
-if (root) {
+if (root && !workspaceAccessDenied) {
+  registerWorkspaceShell(`${appConfig().basePath}/`);
   createRoot(root).render(
     <StrictMode>
       <ThemeProvider>

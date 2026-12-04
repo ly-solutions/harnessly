@@ -60,8 +60,8 @@ func (a *Agent) devicesRoute(w http.ResponseWriter, r *http.Request) {
 	_ = json.Unmarshal(data, &said)
 	if status == http.StatusNotFound && (said.Error == "" || said.Error == "not_found") {
 		// A hub without devices, or devices not turned on for the machine's owner, answers a plain 404.
-		reply(w, http.StatusNotImplemented, map[string]string{"error": hubproto.DevicesOff,
-			"message": "Устройства выключены на хабе или хаб не поддерживает эту возможность."})
+		reply(w, http.StatusNotImplemented, map[string]string{"error": "devices_off",
+			"message": "the hub does not reach the owner's devices: the desktop app is not paired, or devices are not on for them"})
 		return
 	}
 	a.hub.audit.Record("devices."+op, status == http.StatusOK, map[string]any{"status": status})

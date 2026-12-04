@@ -24,15 +24,8 @@ pub fn start(app: &AppHandle, proof: PathBuf) -> Result<()> {
     fs::write(proof.with_extension("pid"), std::process::id().to_string())?;
     let app = app.clone();
     thread::spawn(move || {
-        let run = run(&app, &proof).and_then(|report| {
-            fs::write(proof, serde_json::to_vec(&report)?)?;
-            if let Some(finish) = env::var_os("HARNESSLY_CEF_JOURNEY_FINISH").map(PathBuf::from) {
-                wait("device approval checks", 180, || {
-                    Ok(finish.exists().then_some(()))
-                })?;
-            }
-            Ok(())
-        });
+        let run = run(&app, &proof)
+            .and_then(|report| Ok(fs::write(proof, serde_json::to_vec(&report)?)?));
         match run {
             Ok(()) => app.exit(0),
             Err(error) => {
@@ -50,30 +43,92 @@ pub fn start_relaunch(app: &AppHandle, proof: PathBuf) -> Result<()> {
     thread::spawn(move || {
         let measure = || -> Result<()> {
             let chat = Cdp::new(ui)?;
-            let mut last = Value::Null;
-            let document = wait("interactive hub after relaunch", 45, || {
-                last = evaluate(
+            let profiling = env::var("HARNESSLY_CEF_BENCH_PROFILE").as_deref() == Ok("1");
+            if profiling {
+                chat.command(None, "Profiler.enable", json!({}))?;
+                chat.command(None, "Profiler.start", json!({}))?;
+            }
+            let interactive = wait("interactive hub after relaunch", 45, || {
+                let ready = evaluate(
                     &chat,
                     r"(() => {
                         const field = document.querySelector('.hx-composer__input');
-                        const nav = performance.getEntriesByType('navigation')[0];
-                        return {
-                            ready: Boolean(field && !field.disabled && field.getClientRects().length),
-                            path: location.pathname, visibility: document.visibilityState,
-                            documentReadyMs: performance.now(), responseStartMs: nav?.responseStart,
-                            firstPaint: performance.getEntriesByType('paint').map(p => [p.name, p.startTime]),
-                            transferBytes: performance.getEntriesByType('resource').reduce((n, r) => n + r.transferSize, 0)
-                        };
+                        return field && !field.disabled && field.getClientRects().length
+                            ? performance.now() : null;
                     })()",
                 )?;
-                Ok((last["ready"] == true).then(|| last.clone()))
-            }).map_err(|error| format!("{error}, last document: {last}"))?;
+                Ok(ready.as_f64())
+            })?;
             crate::startup_mark("hub_interactive");
+            let profile = if profiling {
+                Some(chat.command(None, "Profiler.stop", json!({}))?["profile"].clone())
+            } else {
+                None
+            };
+            let mut document = evaluate(
+                &chat,
+                r"(() => {
+                    const nav = performance.getEntriesByType('navigation')[0];
+                    const resources = performance.getEntriesByType('resource').map(r => {
+                        const url = new URL(r.name);
+                        const path = url.origin === location.origin ? url.pathname
+                            .replace(/[0-9a-f]{8}(-[0-9a-f-]{27})?/ig, ':id')
+                            .replace(/tab-[a-z0-9]+/g, 'tab-:id') : '<external>';
+                        return [r.initiatorType, path, r.startTime, r.responseStart, r.responseEnd, r.transferSize];
+                    });
+                    return {
+                        path: location.pathname, visibility: document.visibilityState,
+                        navigationEpochMs: performance.timeOrigin, responseStartMs: nav?.responseStart,
+                        workerStartMs: nav?.workerStart, documentBytes: nav?.transferSize,
+                        fetchStartMs: nav?.fetchStart, connectStartMs: nav?.connectStart,
+                        connectEndMs: nav?.connectEnd, connectSecureMs: nav?.secureConnectionStart,
+                        requestStartMs: nav?.requestStart, workerRouter: nav?.deliveryType,
+                        firstPaint: performance.getEntriesByType('paint').map(p => [p.name, p.startTime]),
+                        transferBytes: resources.reduce((n, r) => n + r[5], 0),
+                        document: [nav?.responseStart, nav?.responseEnd, nav?.domInteractive, nav?.domComplete],
+                        slowest: resources.toSorted((a, b) => (b[4] - b[2]) - (a[4] - a[2])).slice(0, 20),
+                        api: resources.filter(r => ['fetch', 'xmlhttprequest'].includes(r[0])).slice(0, 30)
+                    };
+                })()",
+            )?;
+            let frames = evaluate(
+                &chat,
+                r"new Promise(resolve => {
+                    const observer = new PerformanceObserver(list => {
+                        observer.disconnect();
+                        resolve(list.getEntries().map(f => ({
+                            start: f.startTime, duration: f.duration, blocking: f.blockingDuration,
+                            scripts: f.scripts.map(s => {
+                                const url = s.sourceURL && new URL(s.sourceURL, location.href);
+                                return [s.invokerType, s.duration, url && url.origin === location.origin ? url.pathname : '',
+                                        s.sourceFunctionName, s.sourceCharPosition];
+                            })
+                        })));
+                    });
+                    observer.observe({type: 'long-animation-frame', buffered: true});
+                    setTimeout(() => { observer.disconnect(); resolve([]); }, 100);
+                })",
+            )?;
+            document["documentReadyMs"] = json!(interactive);
+            document["longFrames"] = frames;
+            if let Some(profile) = profile {
+                document["mainThreadProfile"] = profile;
+            }
+            if env::var_os("HARNESSLY_CEF_BENCH_CHROMIUM_TRACE").is_some() {
+                wait_for_cached_workspace_shell(&chat)?;
+            }
             fs::write(proof, serde_json::to_vec(&document)?)?;
             Ok(())
         };
         match measure() {
-            Ok(()) => app.exit(0),
+            Ok(()) => {
+                if env::var_os("HARNESSLY_CEF_BENCH_NETLOG").is_some() {
+                    // This is the measurement thread. CEF keeps pumping while
+                    // its bounded network trace flushes to disk.
+                    thread::sleep(Duration::from_secs(15));
+                }
+                app.exit(0);
+            }
             Err(error) => {
                 eprintln!("Desktop startup measurement failed: {error}");
                 app.exit(1);
@@ -81,6 +136,19 @@ pub fn start_relaunch(app: &AppHandle, proof: PathBuf) -> Result<()> {
         }
     });
     Ok(())
+}
+
+fn wait_for_cached_workspace_shell(chat: &Cdp) -> Result<()> {
+    when(chat, "the authenticated workspace shell and its active service worker", 20, r"(async () => {
+        const documentBuild = document.querySelector('meta[name=harnessly-workspace-build]')?.content;
+        const base = new URL(document.baseURI);
+        const script = navigator.serviceWorker.controller?.scriptURL;
+        if (!documentBuild || !script?.endsWith('/sw.js?workspace=1')) return false;
+        const name = 'hx-app:' + encodeURIComponent(base.pathname) + ':' + documentBuild;
+        const cache = await caches.open(name);
+        const shell = await cache.match(new URL('_workspace-shell', base));
+        return shell?.headers.get('X-Harnessly-Workspace-Build') === documentBuild;
+    })()").map(|_| ())
 }
 
 fn wait<T>(label: &str, seconds: u64, mut check: impl FnMut() -> Result<Option<T>>) -> Result<T> {
@@ -223,23 +291,12 @@ fn send_prompt(chat: &Cdp, prompt: &str) -> Result<()> {
         );
         format!("{error} (send state: {state:?})")
     })?;
-    dispatch_click(chat, &position)?;
-    when(
-        chat,
-        "Send received the trusted click",
-        10,
-        "window.__desktopJourneySendClicked === true",
-    )?;
-    Ok(())
-}
-
-fn dispatch_click(chat: &Cdp, position: &Value) -> Result<()> {
     let x = position[0]
         .as_i64()
-        .ok_or("Missing native click x coordinate")?;
+        .ok_or("Missing Send button x coordinate")?;
     let y = position[1]
         .as_i64()
-        .ok_or("Missing native click y coordinate")?;
+        .ok_or("Missing Send button y coordinate")?;
     for (event, buttons) in [("mousePressed", 1), ("mouseReleased", 0)] {
         chat.command(
             None,
@@ -247,46 +304,12 @@ fn dispatch_click(chat: &Cdp, position: &Value) -> Result<()> {
             json!({"type": event, "x": x, "y": y, "button": "left", "buttons": buttons, "clickCount": 1}),
         )?;
     }
-    Ok(())
-}
-
-fn dismiss_whats_new(chat: &Cdp) -> Result<()> {
-    if evaluate(
+    when(
         chat,
-        "(() => { const card = document.querySelector('.hx-news'); return Boolean(card && getComputedStyle(card).visibility === 'visible'); })()",
-    )? != json!(true)
-    {
-        return Ok(());
-    }
-    let position = when(
-        chat,
-        "the What's New card stays beside the native browser",
-        12,
-        r"(() => {
-            const card = document.querySelector('.hx-news');
-            if (!card || getComputedStyle(card).visibility !== 'visible') return [];
-            const button = card.querySelector('.hx-news__x');
-            const slot = document.querySelector('.hx-native-browser__surface');
-            if (!button || !slot) return false;
-            const overlay = card.getBoundingClientRect();
-            const surface = slot.getBoundingClientRect();
-            if (overlay.left < surface.right && overlay.right > surface.left &&
-                overlay.top < surface.bottom && overlay.bottom > surface.top) return false;
-            const rect = button.getBoundingClientRect();
-            const x = Math.round(rect.left + rect.width / 2);
-            const y = Math.round(rect.top + rect.height / 2);
-            return button.contains(document.elementFromPoint(x, y)) ? [x, y] : false;
-        })()",
+        "Send received the trusted click",
+        10,
+        "window.__desktopJourneySendClicked === true",
     )?;
-    if position.as_array().is_some_and(|point| !point.is_empty()) {
-        dispatch_click(chat, &position)?;
-        when(
-            chat,
-            "the What's New card closed after the click",
-            5,
-            "!document.querySelector('.hx-news')",
-        )?;
-    }
     Ok(())
 }
 
@@ -480,30 +503,10 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
     println!("Desktop journey: opened the system sign-in request");
     when(
         &picker,
-        "sign-in recovery controls while approval is pending",
-        15,
-        "['open', 'copy', 'cancel'].every(action => { const button = document.querySelector(`[data-sign-in-action='${action}']`); return button && !button.disabled && button.getClientRects().length; })",
-    )?;
-    click(&picker, "[data-sign-in-action=copy]")?;
-    when(
-        &picker,
-        "confirmation that the sign-in link was copied",
-        10,
-        "document.querySelector('[data-step=sign-in] [role=status]')?.textContent === 'Ссылка скопирована.'",
-    )?;
-    when(
-        &picker,
         "SSO exchange and device permission choices",
         110,
-        "(() => { const modes = [...document.querySelectorAll('[data-step=permissions] [data-permission] select')]; return modes.length === 3 && modes.every(mode => mode.value === 'ask' && !mode.disabled) && document.querySelector('#folder-choices')?.hidden; })()",
-    )
-    .map_err(|error| {
-        let picker_state = evaluate(
-            &picker,
-            "({step: document.querySelector('[data-step]')?.dataset.step, hidden: document.hidden, modes: [...document.querySelectorAll('[data-permission] select')].map(mode => ({value: mode.value, disabled: mode.disabled})), access: document.querySelector('.access-status')?.textContent})",
-        );
-        format!("{error} (picker: {picker_state:?})")
-    })?;
+        "document.querySelectorAll('[data-step=permissions] button[data-permission]').length === 3",
+    )?;
     let clipboard = env::var_os("HARNESSLY_CEF_JOURNEY_CLIPBOARD").is_some();
     if clipboard {
         crate::editor_smoke::wait_for_active_window(
@@ -518,23 +521,10 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
     let chat = Cdp::new(ui.clone())?;
     when(
         &chat,
-        "the home composer has a machine and its conversation list",
+        "authenticated hub chat composer",
         100,
-        r#"location.pathname !== '/signin' && Boolean(document.querySelector('.hx-stage .hx-dock[data-start-state="ready"] .hx-composer__input'))"#,
-    )
-    .map_err(|error| {
-        let state = evaluate(
-            &chat,
-            r"({ path: location.pathname, visibility: document.visibilityState,
-                startState: document.querySelector('.hx-stage .hx-dock')?.dataset.startState,
-                apiBase: document.querySelector('meta[name=api-base]')?.content,
-                fleet: performance.getEntriesByType('resource').map(entry => {
-                    const path = new URL(entry.name).pathname;
-                    return [path, entry.responseStatus];
-                }).filter(([path]) => /\/api\/v2\/(machines|hello)$/.test(path)).slice(-8) })",
-        );
-        format!("{error} (home composer: {state:?})")
-    })?;
+        "location.pathname !== '/signin' && Boolean(document.querySelector('.hx-stage .hx-composer__input'))",
+    )?;
     if clipboard {
         crate::editor_smoke::wait_for_active_window(&ui, "hosted workspace after opening")?;
         crate::editor_smoke::verify(&ui, &chat, ".hx-stage .hx-composer__input", "chat composer")?;
@@ -583,10 +573,19 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
         exercise_chat_voice(&chat)?;
     }
     if std::env::var_os("HARNESSLY_TEST_MAC_PERF").is_some() {
+        if env::var_os("HARNESSLY_TEST_MAC_STARTUP_CHROMIUM_TRACE").is_some() {
+            wait_for_cached_workspace_shell(&chat)?;
+        }
         return crate::performance_smoke::run(app, &ui, &chat, proof);
     }
 
     let id = id.as_str().ok_or("Missing chat identifier")?;
+    let question_workspace = app
+        .state::<crate::desktop::DesktopState>()
+        .lock().unwrap().active
+        .ok_or("Missing active chat workspace")?;
+    let (machine, device) = check_notch_question(&chat, &hub, question_workspace, id)?;
+    check_notch_file(&chat, question_workspace, &machine, &device, id)?;
 
     let external = env::var("HARNESSLY_CEF_TEST_EXTERNAL_PAGE").ok();
     let external_origin = if let Some(external) = external {
@@ -601,14 +600,8 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
                 "location.origin === {expected} && document.readyState === 'complete' && Boolean(document.title && document.body?.innerText.trim()) && typeof window.harnessly === 'undefined' && typeof window.ipc === 'undefined'"
             ),
         ).map_err(|error| {
-            let document = evaluate(&cdp, "({href:location.href.split(/[?#]/,1)[0],title:document.title,state:document.readyState})");
-            let frame = cdp.command(None, "Page.getFrameTree", json!({})).map(|tree| {
-                let root = &tree["frameTree"]["frame"];
-                let address = |key| root[key].as_str().and_then(|url| url.split(['?', '#']).next());
-                json!({ "url": address("url"), "unreachableUrl": address("unreachableUrl") })
-            });
-            let bridge_error = evaluate(&chat, "document.querySelector('.hx-native-browser__error')?.textContent?.trim().slice(0,200)");
-            format!("{error}, native pane document: {document:?}, main frame: {frame:?}, bridge error: {bridge_error:?}")
+            let position = evaluate(&cdp, "({origin:location.origin,title:document.title,state:document.readyState})");
+            format!("{error}, native pane: {position:?}")
         })?;
         println!("Desktop journey: the CLI opened {origin} in the native pane");
         Some(origin)
@@ -655,7 +648,6 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
         30,
         "document.title === 'Desktop journey site' && typeof window.harnessly === 'undefined' && typeof window.ipc === 'undefined'",
     )?;
-    dismiss_whats_new(&chat)?;
     let workspace_id = wait("visible native browser bounds", 15, || {
         let desktop = app.state::<crate::desktop::DesktopState>();
         let desktop = desktop.lock().unwrap();
@@ -668,112 +660,26 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
             .and_then(|shell| shell.browser_pane())
             .is_some_and(|pane| pane.browser_is_visible());
         Ok(visible.then_some(id))
-    })
-    .map_err(|error| {
-        let geometry = evaluate(
-            &chat,
-            r"(() => {
-                const slot = document.querySelector('.hx-native-browser__body .hx-agent-browser__view');
-                const rect = slot?.getBoundingClientRect();
-                const x = rect && Math.max(0, Math.ceil(rect.left));
-                const y = rect && Math.max(0, Math.ceil(rect.top));
-                const right = rect && Math.floor(Math.min(rect.right, innerWidth));
-                const bottom = rect && Math.floor(Math.min(rect.bottom, innerHeight));
-                const dx = Math.min(8, (right-x)/2);
-                const dy = Math.min(8, (bottom-y)/2);
-                const hits = rect && [[x+dx,y+dy],[right-dx,y+dy],[(x+right)/2,(y+bottom)/2],[x+dx,bottom-dy],[right-dx,bottom-dy]]
-                    .map(([px,py]) => { const hit = document.elementFromPoint(px,py); return {
-                        inside: Boolean(hit && slot.contains(hit)), target: hit?.className?.toString().slice(0,120) }; });
-                return { visibility: document.visibilityState, focused: document.hasFocus(),
-                    viewport: [innerWidth, innerHeight], bounds: rect && [x,y,right-x,bottom-y], hits,
-                    moving: Boolean(slot?.closest('.hx-pane[data-panim], .hx-pane[data-resizing]')),
-                    modals: [...document.querySelectorAll('[aria-modal=true], dialog[open]')].filter(el => el.getClientRects().length).length };
-            })()",
-        );
-        format!("{error} (hosted browser slot: {geometry:?})")
     })?;
     println!("Desktop journey: hosted web opened a visible native CEF pane");
 
-    let (machine, device) = check_notch_question(&chat, &hub, workspace_id, id)?;
-    evaluate(&chat, "window.__desktopJourneyChatDocument = true")?;
-    evaluate(&browser, "window.__desktopJourneyBrowserDocument = true")?;
-    check_notch_file(&chat, workspace_id, &machine, &device, id)?;
-    when(
-        &chat,
-        "the chat document and its browser stay mounted after notch drop",
-        15,
-        "window.__desktopJourneyChatDocument === true && Boolean(document.querySelector('.hx-native-browser'))",
-    )?;
-    when(
-        &browser,
-        "the native browser document survives reopening the current chat",
-        15,
-        "window.__desktopJourneyBrowserDocument === true && document.title === 'Desktop journey site'",
-    )?;
-    wait("native browser stays visible after reopening the current chat", 15, || {
-        let state = app.state::<crate::desktop::DesktopState>();
-        let desktop = state.lock().unwrap();
-        let visible = desktop
-            .windows
-            .get(&workspace_id)
-            .and_then(|shell| shell.browser_pane())
-            .is_some_and(|pane| pane.browser_is_visible());
-        Ok(visible.then_some(()))
-    })?;
-    println!("Desktop journey: reopening the current chat kept its native browser after notch drop");
-
     evaluate(
         &chat,
-        r"(() => {
-            const key = 'hx-notify';
-            const oldValue = localStorage.getItem(key);
-            const newValue = JSON.stringify({...JSON.parse(oldValue || '{}'), system: true});
-            localStorage.setItem(key, newValue);
-            window.dispatchEvent(new StorageEvent('storage', {key, oldValue, newValue, storageArea: localStorage}));
-            return true;
-        })()",
+        "localStorage.setItem('hx-notify', JSON.stringify({system: true})); true",
     )?;
+    chat.command(None, "Page.reload", json!({}))?;
     when(
         &chat,
-        "the live chat is free of the answered question and uploaded draft",
-        20,
-        r"Boolean(document.querySelector('.hx-stage .hx-composer__input')) &&
-            !document.querySelector('.hx-stage .hx-ask[data-state=open], .hx-stage .hx-attach')",
+        "the chat reopened with system notifications enabled",
+        35,
+        "Boolean(document.querySelector('.hx-stage .hx-composer__input')) && document.body.innerText.includes('Fake agent reply: Desktop journey chat')",
     )?;
-    let prompt = "Desktop journey notification long";
-    let quoted = serde_json::to_string(prompt)?;
-    *NOTIFICATION.lock().unwrap() = None;
-    send_prompt(&chat, prompt)?;
-    when(
-        &chat,
-        "the runtime accepted the notification test message",
-        20,
-        &format!(
-            "Array.from(document.querySelectorAll('.hx-stage .hx-msg-user[data-send=sent]')).some(message => message.textContent.includes({quoted}))"
-        ),
-    )
-    .map_err(|error| {
-        let state = evaluate(
-            &chat,
-            r"({draftLength: document.querySelector('.hx-stage .hx-composer__input')?.value.length,
-                sends: Array.from(document.querySelectorAll('.hx-stage .hx-msg-user[data-send]')).map(message => message.dataset.send).slice(-8),
-                toast: document.querySelector('.hx-toast__text')?.textContent?.trim()})",
-        );
-        format!("{error} (notification test send: {state:?})")
-    })?;
+    send_prompt(&chat, "Desktop journey notification")?;
     let window = ui.window();
     window.hide()?;
     wait("background notification state", 10, || {
         Ok((!window.is_focused()?).then_some(()))
     })?;
-    let reply = serde_json::to_string(&format!("Fake agent reply: {prompt}"))?;
-    when(
-        &chat,
-        "the notification test reply arrived while the chat was in the background",
-        45,
-        &format!("document.body.innerText.includes({reply})"),
-    )?;
-    println!("Desktop journey: the notification test reply arrived in the background chat");
     let delivery = wait(
         "native notification from the background chat reply",
         80,
@@ -787,13 +693,11 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
     println!("Desktop journey: native notification request received from the background chat");
     Ok(json!({
         "workspaceId": workspace_id.to_string(),
-        "conversationId": id,
         "onboarding": true,
         "chat": true,
         "clipboard": clipboard,
         "voice": with_voice,
         "browser": true,
-        "browserSurvivesAttachment": true,
         "externalPage": external_origin,
         "notificationRequest": delivery,
     }))

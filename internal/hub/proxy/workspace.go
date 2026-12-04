@@ -3,9 +3,10 @@ package proxy
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"github.com/ly-solutions/harnessly/internal/viewonly"
+	"fmt"
 	"html"
 	"io/fs"
 	"net/http"
@@ -20,6 +21,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/hub/httpx"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
 	"github.com/ly-solutions/harnessly/internal/hub/vaultsvc"
+	"github.com/ly-solutions/harnessly/internal/viewonly"
 	"github.com/ly-solutions/harnessly/internal/webstatic"
 )
 
@@ -38,6 +40,9 @@ import (
 // in either mode. The page's settings (hl-config) are the home machine's own, with the hub as the place to sign in.
 
 const workspaceBase = "/agents"
+const workspaceConfigPath = "/_shell-config"
+
+var workspaceBuild = regexp.MustCompile(`<meta name="harnessly-workspace-build" content="([a-f0-9]{16})" />`)
 
 // workspaceConfigTTL is how long the home machine's page settings are believed.
 const workspaceConfigTTL = time.Minute
@@ -108,7 +113,7 @@ func (s *Service) serveWorkspace(w http.ResponseWriter, r *http.Request) {
 		p = s.keyedFilePrincipal(r)
 	}
 	if p == nil {
-		if !api && isNavigation(r) {
+		if !api && rest != workspaceConfigPath && isNavigation(r) {
 			http.Redirect(w, r, "/signin?next="+url.QueryEscape(r.URL.RequestURI()), http.StatusFound)
 			return
 		}
@@ -125,6 +130,10 @@ func (s *Service) serveWorkspace(w http.ResponseWriter, r *http.Request) {
 	if _, err := s.fleet(r.Context(), p.User.ID, true); err != nil {
 		// Links the hub gives out lead here (a design's notice, a copied chat): without the fleet the same page of a
 		// machine of the person's opens them.
+		if rest == workspaceConfigPath {
+			s.fail(w, r, err)
+			return
+		}
 		if to := s.machinePageOf(r, p.User.ID, rest); to != "" {
 			http.Redirect(w, r, to, http.StatusFound)
 			return
@@ -136,6 +145,10 @@ func (s *Service) serveWorkspace(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		httpx.WriteError(w, r, httpx.ErrNotFound)
+		return
+	}
+	if rest == workspaceConfigPath {
+		s.workspacePageConfig(w, r, p.User)
 		return
 	}
 	s.workspacePage(w, r, p.User, rest)
@@ -312,7 +325,7 @@ func (s *Service) workspacePage(w http.ResponseWriter, r *http.Request, u store.
 			return
 		}
 	}
-	raw, err := s.workspaceIndex(r, u)
+	raw, err := fs.ReadFile(s.web, "index.html")
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -320,19 +333,56 @@ func (s *Service) workspacePage(w http.ResponseWriter, r *http.Request, u store.
 	if !webstatic.AllowDesktopDocument(w, r, raw) {
 		return
 	}
+	base := s.cfg.BasePath + workspaceBase
+	build := workspaceBuild.FindSubmatch(raw)
+	if len(build) != 0 {
+		// The cacheable document describes the build and hub only. Machine settings require the current session.
+		raw = bytes.Replace(raw, []byte(`<meta name="harnessly-workspace-config" content="" />`),
+			[]byte(`<meta name="harnessly-workspace-config" content="`+html.EscapeString(base+workspaceConfigPath)+`" />`), 1)
+		h.Set("X-Harnessly-Workspace-Build", string(build[1]))
+	}
+	cfg, platformAPI := s.workspaceDefaults()
+	if len(build) == 0 {
+		// Older embedded bundles still expect their settings in the document.
+		cfg, platformAPI = s.workspaceSettings(r, u)
+		h.Add("Vary", "Cookie")
+	}
+	raw, err = workspaceIndex(raw, base, cfg, platformAPI)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	h.Set("Content-Type", "text/html; charset=utf-8")
-	h.Set("Cache-Control", "no-cache")
+	h.Set("Cache-Control", "private, no-cache")
+	// The weak validator describes the document before content encoding and is shared by its gzip and plain copies.
+	h.Set("ETag", fmt.Sprintf(`W/"%x"`, sha256.Sum256(raw)))
 	webstatic.WriteBody(w, r, raw, nil)
 }
 
-// workspaceIndex is index.html with the hub's base, the workspace's API prefix and the home machine's settings.
-func (s *Service) workspaceIndex(r *http.Request, u store.User) ([]byte, error) {
+func (s *Service) workspacePageConfig(w http.ResponseWriter, r *http.Request, u store.User) {
+	w.Header().Set("Cache-Control", "no-store")
 	raw, err := fs.ReadFile(s.web, "index.html")
 	if err != nil {
-		return nil, err
+		s.fail(w, r, err)
+		return
 	}
-	base := s.cfg.BasePath + workspaceBase
+	if !webstatic.AllowDesktopDocument(w, r, raw) {
+		return
+	}
 	cfg, platformAPI := s.workspaceSettings(r, u)
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"config": cfg, "platformApi": platformAPI})
+}
+
+func (s *Service) workspaceDefaults() (map[string]any, string) {
+	return map[string]any{
+		"hubUrl":         s.cfg.PublicURL,
+		"hubLink":        s.cfg.PublicURL,
+		"centralUploads": s.uploadsStore() != nil,
+	}, "/api/platform"
+}
+
+// workspaceIndex fills the document's base and initial settings.
+func workspaceIndex(raw []byte, base string, cfg map[string]any, platformAPI string) ([]byte, error) {
 	page, err := json.Marshal(cfg)
 	if err != nil {
 		return nil, err
@@ -354,7 +404,7 @@ func (s *Service) workspaceIndex(r *http.Request, u store.User) ([]byte, error) 
 // kept for a minute), with the hub as where the page signs in and links back. A machine that is off or does not answer
 // leaves the defaults: the page still lists the machines.
 func (s *Service) workspaceSettings(r *http.Request, u store.User) (map[string]any, string) {
-	cfg, platformAPI := map[string]any{}, "/api/platform"
+	cfg, platformAPI := s.workspaceDefaults()
 	if id := s.home(r.Context(), u.ID, true); id != "" {
 		if m, err := s.admit(r.Context(), u.ID, id); err == nil && s.trustedOnHub(r.Context(), m) == nil {
 			if got, ok := s.machineSettings(r, u, m); ok {

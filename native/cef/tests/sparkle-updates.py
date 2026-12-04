@@ -152,9 +152,7 @@ def run_case(name, source, tools, root, server, private, public, proof, requests
 
 source, sparkle, ca, proof = (Path(arg).resolve() for arg in sys.argv[1:5])
 proof.mkdir()
-applications = Path.home() / "Applications"
-applications.mkdir(exist_ok=True)
-with tempfile.TemporaryDirectory(prefix="sparkle-install-", dir=applications) as temp:
+with tempfile.TemporaryDirectory(prefix="sparkle-install-") as temp:
     root = Path(temp)
     keys = command(
         "swift", "-e",

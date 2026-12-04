@@ -70,9 +70,7 @@ type DesktopInboxItem struct {
 }
 
 type DeviceChatFeed struct {
-	Chats           []DesktopChat      `json:"chats"`
-	Limits          []DesktopLimit     `json:"limits,omitempty"`
-	Inbox           []DesktopInboxItem `json:"inbox,omitempty"`
-	DesktopRequests []DesktopRequest   `json:"desktopRequests,omitempty"`
-	EnableToolLink  bool               `json:"enableToolLink,omitempty"`
+	Chats  []DesktopChat      `json:"chats"`
+	Limits []DesktopLimit     `json:"limits,omitempty"`
+	Inbox  []DesktopInboxItem `json:"inbox,omitempty"`
 }

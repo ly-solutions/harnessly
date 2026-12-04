@@ -77,13 +77,8 @@ const AttachPicker = ({ kind, scope, attached, onPick, onBack }: IAttachPickerPr
   const [active, setActive] = useState(0);
   const [again, setAgain] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
-  const searchRef = useRef<HTMLInputElement>(null);
   const source = useMemo(() => attachSource(kind, scope), [kind, scope]);
   const typing = kind === ATTACH_KIND.link;
-
-  useEffect(() => {
-    searchRef.current?.focus({ preventScroll: true });
-  }, []);
 
   useEffect(() => {
     const abort = new AbortController();
@@ -193,7 +188,7 @@ const AttachPicker = ({ kind, scope, attached, onPick, onBack }: IAttachPickerPr
         <Icon name={typing ? 'link' : 'search'} size="sm" />
         <input
           type="search"
-          ref={searchRef}
+          autoFocus
           autoComplete="off"
           spellCheck={false}
           placeholder={t(SEARCH_KEYS[kind])}

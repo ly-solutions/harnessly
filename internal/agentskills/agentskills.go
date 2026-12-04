@@ -115,7 +115,6 @@ func (o Options) skills() []skill {
 	return []skill{
 		{"harnessly", "upstream/agent-skills/plugins/harnessly/skills/harnessly", true},
 		{"apps", "upstream/agent-skills/plugins/harnessly/skills/apps", true},
-		{"widgets", "upstream/agent-skills/plugins/harnessly/skills/widgets", true},
 		{"boards", "upstream/agent-skills/plugins/boards/skills/boards", o.Boards},
 		{"artifacts", "upstream/artifacts/skills/artifacts", o.Artifacts},
 	}
