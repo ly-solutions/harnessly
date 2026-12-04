@@ -309,7 +309,7 @@ class Bench:
             frame = next(row["frame"] for row in state["elements"] if row["id"] == result["element"])
             visual = snapshot(self.b, SAFARI, mode="vision")
             require(not visual["elements"], "Expected the vision-only fixture")
-            point = self.b.json("computer_ground", snapshot=visual["snapshot"], element_description="Pointer sample button")
+            point = self.b.json("computer_ground", snapshot=visual["snapshot"], element_description="Pointer sample")
             require(point.get("source") == "local_grounder", "The live model returned no local grounding candidate")
             require(frame["x"] <= point["x"] < frame["x"] + frame["width"]
                     and frame["y"] <= point["y"] < frame["y"] + frame["height"],
