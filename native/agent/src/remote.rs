@@ -28,6 +28,10 @@ pub struct Request {
     pub conversation: String,
     #[serde(default)]
     pub message: Value,
+    #[serde(default)]
+    pub segment: String,
+    #[serde(default)]
+    pub r#final: bool,
 }
 
 #[derive(Default)]
@@ -40,6 +44,7 @@ struct Executor {
     folder: PathBuf,
     native_search: Mutex<BTreeSet<String>>,
     input: AsyncMutex<ChildStdin>,
+    fragments: AsyncMutex<Vec<u8>>,
     output: AsyncMutex<mpsc::Receiver<Value>>,
     stop: watch::Sender<bool>,
     activity: watch::Sender<()>,
@@ -91,7 +96,28 @@ impl Executors {
         }
         let _ = server.activity.send(());
         match request.action.as_str() {
-            "write" => {
+            "write" | "write_segment" => {
+                let mut pending = server.fragments.lock().await;
+                if request.action == "write_segment" {
+                    let bytes = device_link::b64_decode(&request.segment)
+                        .filter(|part| !part.is_empty() && part.len() <= 32 << 10)
+                        .ok_or(invalid("Malformed executor segment"))?;
+                    if pending.len() + bytes.len() > MAX_LINE as usize {
+                        pending.clear();
+                        return Err(invalid("Executor frame is too large"));
+                    }
+                    pending.extend(bytes);
+                    if !request.r#final {
+                        return Ok(json!({}));
+                    }
+                    let message = serde_json::from_slice(&pending);
+                    pending.clear();
+                    request.message =
+                        message.map_err(|_| invalid("Malformed reassembled executor message"))?;
+                } else if !pending.is_empty() {
+                    pending.clear();
+                    return Err(invalid("Unfinished executor frame"));
+                }
                 if !request.message.is_object()
                     || (server.claude && !allowed_claude(&request.message))
                 {
@@ -350,6 +376,7 @@ impl Executors {
                 folder: folder.into(),
                 native_search: Mutex::new(BTreeSet::new()),
                 input: AsyncMutex::new(input),
+                fragments: AsyncMutex::new(Vec::new()),
                 output: AsyncMutex::new(rx),
                 stop,
                 activity,
@@ -413,6 +440,8 @@ mod conformance {
                     provider: provider.into(),
                     session: session.into(),
                     conversation: "test-conversation".into(),
+                    segment: String::new(),
+                    r#final: false,
                     message,
                 },
             )

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -17,6 +18,11 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
+)
+
+const (
+	maxFrame    = 4 << 20
+	segmentSize = 32 << 10
 )
 
 type Call func(context.Context, hubproto.DeviceExecRequest) (hubproto.DeviceExecReply, error)
@@ -115,6 +121,27 @@ func (r *Relay) exchange(ctx context.Context, action string, data json.RawMessag
 	return r.call(ctx, req)
 }
 
+func (r *Relay) sendFrame(ctx context.Context, frame json.RawMessage) error {
+	if len(frame) <= segmentSize {
+		_, err := r.exchange(ctx, "write", frame)
+		return err
+	}
+	if len(frame) > maxFrame {
+		return errors.New("executor message exceeds the frame limit")
+	}
+	request := r.request
+	request.Action = "write_segment"
+	for offset := 0; offset < len(frame); offset += segmentSize {
+		end := min(offset+segmentSize, len(frame))
+		request.Segment = base64.StdEncoding.EncodeToString(frame[offset:end])
+		request.Final = end == len(frame)
+		if _, err := r.call(ctx, request); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (r *Relay) codex(w http.ResponseWriter, req *http.Request) {
 	if !r.peer.CompareAndSwap(false, true) {
 		http.Error(w, "The Mac executor is already connected", http.StatusConflict)
@@ -127,7 +154,7 @@ func (r *Relay) codex(w http.ResponseWriter, req *http.Request) {
 	}
 	defer c.CloseNow()
 	defer r.Close()
-	c.SetReadLimit(60 << 10)
+	c.SetReadLimit(maxFrame)
 	// One browser session can have many requests in flight. Transport failure ends
 	// the link, leaving the originating CLI to check state before further input.
 	failed := make(chan struct{})
@@ -140,7 +167,7 @@ func (r *Relay) codex(w http.ResponseWriter, req *http.Request) {
 				return
 			}
 			r.touch()
-			if _, err := r.exchange(r.ctx, "write", portableCodexFrame(frame)); err != nil {
+			if err := r.sendFrame(r.ctx, portableCodexFrame(frame)); err != nil {
 				return
 			}
 		}
@@ -184,7 +211,7 @@ func portableCodexFrame(frame json.RawMessage) json.RawMessage {
 func (r *Relay) claude(w http.ResponseWriter, req *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	raw, err := io.ReadAll(http.MaxBytesReader(w, req.Body, 60<<10))
+	raw, err := io.ReadAll(http.MaxBytesReader(w, req.Body, maxFrame))
 	var v struct {
 		ID json.RawMessage `json:"id"`
 	}
@@ -195,7 +222,7 @@ func (r *Relay) claude(w http.ResponseWriter, req *http.Request) {
 	r.serial.Lock()
 	defer r.serial.Unlock()
 	r.touch()
-	if _, err := r.exchange(req.Context(), "write", raw); err != nil {
+	if err := r.sendFrame(req.Context(), raw); err != nil {
 		r.remoteError(w, v.ID, err)
 		return
 	}

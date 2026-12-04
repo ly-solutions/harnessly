@@ -14,6 +14,8 @@ type DeviceExecRequest struct {
 	Session      string          `json:"session,omitempty"`
 	Conversation string          `json:"conversation"`
 	Message      json.RawMessage `json:"message,omitempty"`
+	Segment      string          `json:"segment,omitempty"`
+	Final        bool            `json:"final,omitempty"`
 }
 
 type DeviceExecReply struct {

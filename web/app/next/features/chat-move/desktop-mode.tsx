@@ -24,11 +24,12 @@ const DesktopMode = ({
 
   useEffect(() => {
     const controller = new AbortController();
-    setMode(null);
-    setError('');
     fetch(url, { signal: controller.signal })
       .then(async (response) => {
-        if (response.ok && !controller.signal.aborted) setMode((await response.json()) as Mode);
+        if (response.ok) {
+          const loaded = (await response.json()) as Mode;
+          if (!controller.signal.aborted) setMode(loaded);
+        }
       })
       .catch(() => undefined);
     return () => controller.abort();

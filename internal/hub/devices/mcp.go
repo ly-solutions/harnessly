@@ -201,8 +201,8 @@ func (s *Service) callExecutor(w http.ResponseWriter, r *http.Request, d store.D
 	}
 	var req hubproto.DeviceExecRequest
 	if json.Unmarshal(in.Params, &req) != nil || len(req.Conversation) == 0 || len(req.Conversation) > 128 ||
-		len(req.Session) > 128 || len(req.Message) >= maxBody-1024 ||
-		!slices.Contains([]string{"open", "read", "write", "close"}, req.Action) {
+		len(req.Session) > 128 || len(req.Message) >= maxBody-1024 || len(req.Segment) > 44<<10 ||
+		!slices.Contains([]string{"open", "read", "write", "write_segment", "close"}, req.Action) {
 		return httpx.New(http.StatusBadRequest, hubproto.DeviceInvalidRequest, "Invalid executor request")
 	}
 	if req.Action == "open" && s.d.Limiter != nil {

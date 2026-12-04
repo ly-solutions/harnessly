@@ -3,6 +3,7 @@ package desktoprelay
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -104,5 +105,29 @@ func TestCodexProcessDoesNotForwardVMEnvironment(t *testing.T) {
 	}
 	if json.Unmarshal(frame, &result) != nil || len(result.Params.Env) != 0 || len(result.Params.Args) != 1 {
 		t.Fatal("process arguments or environment were routed incorrectly")
+	}
+}
+
+func TestRelaySegmentsLargeWritesWithoutReplaying(t *testing.T) {
+	frame := []byte(`{"id":42,"params":{"content":"` + strings.Repeat("x", 80<<10) + `"}}`)
+	var reassembled []byte
+	count := 0
+	relay := Relay{
+		request: hubproto.DeviceExecRequest{Session: "local-executor", Conversation: "chat"},
+		call: func(_ context.Context, req hubproto.DeviceExecRequest) (hubproto.DeviceExecReply, error) {
+			count++
+			if req.Action != "write_segment" || req.Session != "local-executor" || (req.Final && count != 3) {
+				t.Fatalf("bad segment envelope: %v", req.Action)
+			}
+			part, err := base64.StdEncoding.DecodeString(req.Segment)
+			if err != nil || len(part) > segmentSize {
+				t.Fatalf("bad segment payload: %v", err)
+			}
+			reassembled = append(reassembled, part...)
+			return hubproto.DeviceExecReply{}, nil
+		},
+	}
+	if err := relay.sendFrame(t.Context(), frame); err != nil || count != 3 || !bytes.Equal(frame, reassembled) {
+		t.Fatalf("large write changed: %d segments, %v", count, err)
 	}
 }

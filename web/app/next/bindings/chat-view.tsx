@@ -463,7 +463,14 @@ const ChatView = ({
     <>
       {lead}
       {runChat && <RoutineStartCard machine={machine} chat={conv} />}
-      {!runChat && <DesktopMode key={conv} machine={machine} conversation={conv} busy={workingSince !== null} />}
+      {!runChat && (
+        <DesktopMode
+          key={`${machine}/${conv}`}
+          machine={machine}
+          conversation={conv}
+          busy={workingSince !== null}
+        />
+      )}
     </>
   );
 
