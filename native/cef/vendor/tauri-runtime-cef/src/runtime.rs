@@ -2769,6 +2769,14 @@ wrap_with_args! {
           "enable-features",
           &self.enabled_features,
         );
+        #[cfg(feature = "shutdown-smoke")]
+        if std::env::var_os("HARNESSLY_CEF_REPORT_FEATURE_FLAGS").is_some() {
+          for name in ["disable-features", "enable-features"] {
+            let key = CefString::from(name);
+            let value = CefString::from(&command_line.switch_value(Some(&key))).to_string();
+            eprintln!("CEF browser switch --{name}={value}");
+          }
+        }
       }
     }
   }

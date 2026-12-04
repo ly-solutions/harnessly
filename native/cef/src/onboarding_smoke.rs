@@ -180,12 +180,14 @@ fn send_prompt(chat: &Cdp, prompt: &str) -> Result<()> {
         25,
         r"(async () => {
             const candidate = () => {
-                const button = document.querySelector('.hx-stage .hx-composer button:has([data-i=arrow-up])');
-                if (!button || button.disabled || button.getAttribute('aria-busy') === 'true') return null;
-                const rect = button.getBoundingClientRect();
-                const x = Math.round(rect.left + rect.width / 2);
-                const y = Math.round(rect.top + rect.height / 2);
-                return button.contains(document.elementFromPoint(x, y)) ? {button, x, y} : null;
+                for (const button of document.querySelectorAll('.hx-stage .hx-composer button:has([data-i=arrow-up])')) {
+                    if (button.disabled || button.getAttribute('aria-busy') === 'true') continue;
+                    const rect = button.getBoundingClientRect();
+                    const x = Math.round(rect.left + rect.width / 2);
+                    const y = Math.round(rect.top + rect.height / 2);
+                    if (button.contains(document.elementFromPoint(x, y))) return {button, x, y};
+                }
+                return null;
             };
             const first = candidate();
             if (!first) return false;
@@ -196,7 +198,24 @@ fn send_prompt(chat: &Cdp, prompt: &str) -> Result<()> {
             next.button.addEventListener('click', event => { window.__desktopJourneySendClicked = event.isTrusted; }, {once: true});
             return [next.x, next.y];
         })()",
-    )?;
+    )
+    .map_err(|error| {
+        let state = evaluate(chat, r"(() => ({
+            path: location.pathname,
+            focused: document.hasFocus(),
+            draftLength: document.querySelector('.hx-stage .hx-composer__input')?.value.length,
+            sendStatus: document.querySelector('.hx-composer__send-status')?.textContent?.trim(),
+            toast: document.querySelector('.hx-toast__text')?.textContent?.trim(),
+            buttons: Array.from(document.querySelectorAll('.hx-stage .hx-composer button:has([data-i=arrow-up])'), button => {
+                const {left, top, width, height} = button.getBoundingClientRect();
+                const at = document.elementFromPoint(left + width / 2, top + height / 2);
+                return {disabled: button.disabled, busy: button.getAttribute('aria-busy'), width, height,
+                    coveredBy: at && !button.contains(at) ? `${at.tagName}.${at.className}` : null};
+            })
+        }))()"
+        );
+        format!("{error} (send state: {state:?})")
+    })?;
     let x = position[0]
         .as_i64()
         .ok_or("Missing Send button x coordinate")?;
