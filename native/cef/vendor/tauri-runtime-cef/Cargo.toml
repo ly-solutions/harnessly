@@ -47,6 +47,7 @@ targets = [
 
 [features]
 default = []
+shutdown-smoke = []
 devtools = [
     "tauri-runtime/devtools",
     "tauri/devtools",
