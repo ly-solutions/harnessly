@@ -14,9 +14,10 @@ func TestDesktopToolsSelectOnlyADeviceOfferingTheTool(t *testing.T) {
 		Conversation: "trusted-chat",
 		Devices: func(context.Context) ([]hubproto.DeviceInfo, string) {
 			return []hubproto.DeviceInfo{
-				{ID: "wrong-device", Online: true, Tools: []string{"files_read"}},
-				{ID: "offline-device", Tools: []string{"computer_snapshot"}},
-				{ID: "right-device", Online: true, Tools: []string{"computer_snapshot"}},
+				{ID: "wrong-device", OS: "macos", Online: true, Tools: []string{"files_read"}},
+				{ID: "offline-device", OS: "macos", Tools: []string{"computer_snapshot"}},
+				{ID: "not-a-mac", OS: "linux", Online: true, Tools: []string{"computer_snapshot"}},
+				{ID: "right-device", OS: "macos", Online: true, Tools: []string{"computer_snapshot"}},
 			}, ""
 		},
 		CallDevice: func(_ context.Context, device, conv, tool string, args *jsvalue.Object) *jsvalue.Object {
@@ -49,6 +50,9 @@ func TestLaptopBrowserUsesOnlyTheAgentsOwningMac(t *testing.T) {
 			return []hubproto.DeviceInfo{{ID: "dv_personal", OS: "macos", Online: online, Tools: []string{"chrome_open"}}}, problem
 		},
 		CallDevice: func(_ context.Context, device, conversation, tool string, args *jsvalue.Object) *jsvalue.Object {
+			if problem == hubproto.DevicesOff {
+				return failure(hubproto.DevicesOff, "Устройства выключены на хабе.")
+			}
 			calls++
 			if device != "dv_personal" || conversation != "trusted-chat" || tool != "chrome_open" ||
 				args.String("url") != "https://example.com" || args.Has("device") {

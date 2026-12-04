@@ -1,67 +1,69 @@
 "use strict";
 
-const ru = navigator.language.toLowerCase().startsWith("ru");
-document.documentElement.lang = ru ? "ru" : "en";
 const words = {
-  loading: ["Loading workspaces…", "Загружаем пространства…"],
-  spaces: ["Workspaces", "Пространства"],
-  choose: ["Choose a workspace to open.", "Выберите пространство."],
-  add: ["Add workspace", "Добавить пространство"],
-  addressHint: [
-    "Enter the link to your Harnessly hub.",
-    "Введите ссылку на ваш хаб Harnessly.",
-  ],
-  address: ["Hub address", "Адрес хаба"],
-  next: ["Continue", "Продолжить"],
-  back: ["Back", "Назад"],
-  cancel: ["Cancel", "Отмена"],
-  signIn: ["Sign in", "Войти"],
-  signInAgain: ["Sign in again", "Войти заново"],
-  signInBrowser: ["Sign in with your browser", "Войти через браузер"],
-  signInHint: [
-    "Approve the sign-in in your browser, then return to Harnessly.",
-    "Подтвердите вход в браузере, затем вернитесь в Harnessly.",
-  ],
-  signingIn: [
-    "Waiting for approval in your browser…",
-    "Ждём подтверждения в браузере…",
-  ],
-  connecting: ["Looking up your hub…", "Проверяем адрес хаба…"],
-  access: ["Access on this Mac", "Доступ к этому Mac"],
-  accessHint: [
-    "Choose what agents in this workspace can use. You can change these permissions later.",
-    "Выберите, чем могут пользоваться агенты этого пространства. Доступы можно изменить позже.",
-  ],
-  files: ["Files", "Файлы"],
-  filesHint: [
-    "Read and edit files in the folders you choose.",
-    "Чтение и изменение файлов в выбранных папках.",
-  ],
-  computerUse: ["Computer use", "Управление компьютером"],
-  computerUseHint: [
-    "See your screen and control apps. macOS asks for Screen Recording and Accessibility in System Settings.",
-    "Просмотр экрана и управление приложениями. macOS запросит запись экрана и универсальный доступ в Системных настройках.",
-  ],
-  browser: ["Browser", "Браузер"],
-  browserHint: [
-    "Use the shared browser tab in the right pane.",
-    "Работа в общей вкладке браузера в правой панели.",
-  ],
-  configure: ["Configure", "Настроить"],
-  allowed: ["Allowed", "Разрешено"],
-  open: ["Open workspace", "Открыть пространство"],
-  remove: ["Remove workspace", "Удалить пространство"],
-  removeHint: [
-    "This removes the workspace and revokes its permissions. Browser profile data is deleted the next time Harnessly starts.",
+  loading: "Загружаем пространства…",
+  spaces: "Пространства",
+  choose: "Выберите пространство.",
+  add: "Добавить пространство",
+  addressHint: "Введите ссылку на ваш хаб Harnessly.",
+  address: "Адрес хаба",
+  next: "Продолжить",
+  back: "Назад",
+  cancel: "Отмена",
+  signIn: "Войти",
+  signInAgain: "Войти заново",
+  signInBrowser: "Войти через браузер",
+  signInHint:
+    "Откройте страницу входа. Войдите в нужный аккаунт и подтвердите подключение на странице хаба.",
+  signingIn: "Ждём подтверждения в браузере…",
+  connecting: "Проверяем адрес хаба…",
+  access: "Доступ к этому Mac",
+  accessHint:
+    "Агент объяснит, зачем ему нужен доступ, и дождётся вашего решения.",
+  files: "Файлы",
+  filesHint: "Чтение и изменение файлов в папках, которые вы разрешите.",
+  computerUse: "Управление компьютером",
+  computerUseHint:
+    "Просмотр экрана и управление приложениями. macOS может попросить системное разрешение при использовании.",
+  browser: "Браузер",
+  browserHint: "Работа в общей вкладке браузера в правой панели.",
+  configure: "Настроить",
+  allowed: "Разрешено",
+  ask: "Спрашивать",
+  off: "Не спрашивать",
+  newRequests: "Новые запросы",
+  loadingAccess: "Проверяем настройки доступа…",
+  accessUnavailable:
+    "Нет связи с Harnessly Agent. Настройки доступа пока недоступны.",
+  accessLoadsLater:
+    "Пространство можно открыть сейчас и настроить доступы позже.",
+  folders: "Выбрать папки заранее",
+  otherFolder: "Выбрать другую папку…",
+  folderChoices: "Папки из домашнего каталога",
+  grantedRepositories: "Репозитории с доступом",
+  noFolderChoices: "Нет папок для выбора. Вы можете указать другую папку.",
+  grantFolders: "Разрешить выбранные",
+  gitRepository: "Git-репозиторий",
+  permissionRequests: "Запросы доступа",
+  allow: "Разрешить",
+  deny: "Отказать",
+  open: "Открыть пространство",
+  remove: "Удалить пространство",
+  removeHint:
     "Пространство будет удалено, а доступы отозваны. Данные профиля браузера удалятся при следующем запуске Harnessly.",
-  ],
-  retry: ["Try again", "Повторить"],
-  unavailable: [
-    "The desktop connection is unavailable.",
-    "Связь с приложением недоступна.",
-  ],
+  retry: "Повторить",
+  unavailable: "Связь с приложением недоступна.",
+  finishingSignIn: "Подтверждение получено. Подключаем пространство…",
+  reopenSignIn: "Открыть ещё раз",
+  copySignIn: "Скопировать ссылку для входа",
+  cancelSignIn: "Отменить вход",
+  signInCopied: "Ссылка скопирована.",
+  signInOpened: "Страница входа открыта в браузере.",
+  signInOpenFailed:
+    "Не удалось открыть браузер. Скопируйте ссылку и откройте её вручную.",
+  signInCanceling: "Отменяем вход…",
 };
-const t = (key) => words[key][ru ? 1 : 0];
+const t = (key) => words[key];
 const screen = document.querySelector("#screen");
 const error = document.querySelector("#error");
 const status = document.querySelector("#status");
@@ -119,7 +121,9 @@ async function run(action, progress = "") {
   screen.setAttribute("aria-busy", "true");
   status.textContent = progress;
   const controls = [
-    ...screen.querySelectorAll("button:enabled, input:enabled"),
+    ...screen.querySelectorAll(
+      "button:enabled:not([data-sign-in-action]), input:enabled, select:enabled",
+    ),
   ];
   const focused = document.activeElement;
   for (const control of controls) control.disabled = true;
@@ -233,27 +237,90 @@ function showSpaces() {
 
 function showSignIn(workspace) {
   const section = view("sign-in", workspace.name, workspace.url);
-  const hint = el("p", t("signInHint"));
-  hint.className = "hint";
+  const hint = el("p", t("signInHint"), "hint");
+  const feedback = el("p", "", "hint");
+  feedback.setAttribute("role", "status");
+  const actions = el("footer");
+  actions.hidden = true;
+  const args = { workspaceId: workspace.id };
+
+  const action = (label, kind, message) => {
+    const control = button(label, async () => {
+      error.hidden = true;
+      try {
+        await invoke("desktop_sign_in_action", { ...args, action: kind });
+        if (message) feedback.textContent = t(message);
+      } catch (failure) {
+        showError(failure);
+      }
+    });
+    control.dataset.signInAction = kind;
+    return control;
+  };
+  actions.append(
+    action("cancelSignIn", "cancel", "signInCanceling"),
+    action("copySignIn", "copy", "signInCopied"),
+    action("reopenSignIn", "open", "signInOpened"),
+  );
+
   const footer = el("footer");
   footer.append(
     button("back", showSpaces, "subtle"),
     button(
       "signInBrowser",
       () => {
+        if (busy) return;
         hint.textContent = t("signingIn");
+        feedback.textContent = "";
+        startButton.hidden = true;
+        startButton.disabled = true;
+        let waiting = true;
+        const timer = setInterval(async () => {
+          try {
+            const phase = await invoke("desktop_sign_in_action", {
+              ...args,
+              action: "status",
+            });
+            if (!waiting) return;
+            if (
+              (phase === "waiting" || phase === "open_failed") &&
+              actions.hidden
+            ) {
+              actions.hidden = false;
+              actions.querySelector("button:last-child").focus();
+            }
+            if (phase === "finishing") {
+              hint.textContent = t("finishingSignIn");
+              feedback.textContent = "";
+              actions.hidden = true;
+            }
+            if (phase === "open_failed" && !feedback.textContent) {
+              feedback.textContent = t("signInOpenFailed");
+            }
+          } catch {
+            // The main invocation reports the outcome.
+          }
+        }, 1000);
         void run(async () => {
-          await invoke("desktop_sign_in", { workspaceId: workspace.id });
+          await invoke("desktop_sign_in", args);
           await load(workspace.id);
           showPermissions(workspace);
-        }, t("signingIn")).finally(() => {
+        }).finally(() => {
+          waiting = false;
+          clearInterval(timer);
           hint.textContent = t("signInHint");
+          feedback.textContent = "";
+          actions.hidden = true;
+          startButton.hidden = false;
+          startButton.disabled = false;
+          if (startButton.isConnected) startButton.focus();
         });
       },
       "primary",
     ),
   );
-  section.append(hint, footer);
+  const startButton = footer.lastElementChild;
+  section.append(hint, feedback, footer, actions);
 }
 
 function confirmRemoval(workspace) {
@@ -284,47 +351,255 @@ function confirmRemoval(workspace) {
   dialog.showModal();
 }
 
+function manageAccess(workspace, action, fields = {}) {
+  return invoke("desktop_access", {
+    workspaceId: workspace.id,
+    request: { action, ...fields },
+  });
+}
+
+function folderChoices(workspace, refresh) {
+  const region = el("div", "", "folder-choices");
+  region.id = "folder-choices";
+  region.hidden = true;
+  const toggle = button(
+    "folders",
+    () => {
+      if (!region.hidden) {
+        close();
+        return;
+      }
+      void run(async () => {
+        await populate();
+        region.hidden = false;
+        toggle.setAttribute("aria-expanded", "true");
+        region.querySelector("h3").focus();
+      });
+    },
+    "subtle inline-action",
+  );
+  toggle.setAttribute("aria-controls", region.id);
+  toggle.setAttribute("aria-expanded", "false");
+
+  function close() {
+    region.hidden = true;
+    toggle.setAttribute("aria-expanded", "false");
+  }
+
+  async function populate() {
+    const { repositories, candidates } = await manageAccess(
+      workspace,
+      "repositories",
+    );
+    const heading = el("h3", t("folderChoices"));
+    heading.tabIndex = -1;
+    const list = el("div", "", "folder-list");
+    const ordered = [...candidates].sort(
+      (a, b) =>
+        Number(Boolean(b.isRepository)) - Number(Boolean(a.isRepository)) ||
+        a.name.localeCompare(b.name, "ru"),
+    );
+    for (const candidate of ordered) {
+      const label = el("label", "", "folder-option");
+      const input = el("input");
+      input.type = "checkbox";
+      input.value = candidate.id;
+      const copy = el("span");
+      copy.append(
+        el("strong", candidate.name),
+        el("span", candidate.path, "folder-path"),
+      );
+      if (candidate.isRepository)
+        copy.append(el("span", t("gitRepository"), "folder-path"));
+      label.append(input, copy);
+      list.append(label);
+    }
+    const apply = button("grantFolders", () => {
+      const candidateIds = [...list.querySelectorAll("input:checked")].map(
+        (input) => input.value,
+      );
+      if (candidateIds.length === 0) return;
+      void run(async () => {
+        await manageAccess(workspace, "grantCandidates", { candidateIds });
+        await load(workspace.id);
+        await refresh();
+        await populate();
+        region.querySelector("h3").focus();
+      });
+    });
+    apply.disabled = true;
+    list.addEventListener("change", () => {
+      apply.disabled = !list.querySelector("input:checked");
+    });
+    const another = button(
+      "otherFolder",
+      () => {
+        void run(async () => {
+          await manageAccess(workspace, "folders");
+          await load(workspace.id);
+          await refresh();
+          await populate();
+          region.querySelector("h3").focus();
+        });
+      },
+      "subtle",
+    );
+    const actions = el("div", "", "permission-actions");
+    actions.append(another);
+    if (ordered.length) actions.append(apply);
+    region.replaceChildren(
+      heading,
+      ordered.length ? list : el("p", t("noFolderChoices")),
+      actions,
+    );
+    if (repositories.length) {
+      const granted = el("ul", "", "granted-repositories");
+      for (const repository of repositories) {
+        const row = el("li");
+        row.append(
+          el("strong", repository.name),
+          el("span", repository.path, "folder-path"),
+        );
+        granted.append(row);
+      }
+      region.append(el("h3", t("grantedRepositories")), granted);
+    }
+  }
+
+  return { toggle, region };
+}
+
 function showPermissions(workspace) {
-  const section = view("permissions", t("access"), t("accessHint"));
+  const section = view("permissions", workspace.name, t("accessHint"));
   section.append(
     button("signInAgain", () => showSignIn(workspace), "subtle sign-in-again"),
   );
+  const heading = el("h2", t("access"));
+  const connection = el("p", t("loadingAccess"), "access-status");
+  connection.setAttribute("role", "status");
   const list = el("ul");
-  for (const permission of ["files", "computerUse", "browser"]) {
+  const modes = new Map();
+  const requests = el("div", "", "permission-requests");
+  let displayedRequests = "";
+  const folders = folderChoices(workspace, refresh);
+  folders.toggle.disabled = true;
+  for (const kind of ["files", "computerUse", "browser"]) {
     const row = el("li");
+    row.dataset.permission = kind;
     const copy = el("div");
-    copy.append(el("strong", t(permission)), el("p", t(`${permission}Hint`)));
+    copy.append(el("strong", t(kind)), el("p", t(`${kind}Hint`)));
+    if (kind === "files") copy.append(folders.toggle);
     row.append(copy);
-    if (bootstrap.permissions?.[permission])
-      row.append(el("span", t("allowed"), "granted"));
-    const configure = button("configure", () => {
+    const granted = el("span", t("allowed"), "granted");
+    granted.hidden = !bootstrap.permissions?.[kind];
+    const select = el("select");
+    select.disabled = true;
+    select.setAttribute("aria-label", `${t("newRequests")} · ${t(kind)}`);
+    for (const mode of ["ask", "off"]) {
+      const option = el("option", t(mode));
+      option.value = mode;
+      select.append(option);
+    }
+    select.addEventListener("change", () => {
+      const previous = select.dataset.saved;
       void run(async () => {
-        await invoke("desktop_request_permission", {
-          workspaceId: workspace.id,
-          permission,
-        });
-        await load(workspace.id);
-        showPermissions(workspace);
-        screen
-          .querySelector(`button[data-permission="${permission}"]`)
-          ?.focus();
+        try {
+          await manageAccess(workspace, "configure", {
+            kind,
+            mode: select.value,
+          });
+          await load(workspace.id);
+          await refresh();
+        } catch (failure) {
+          select.value = previous;
+          throw failure;
+        }
       });
     });
-    configure.dataset.permission = permission;
-    configure.setAttribute(
-      "aria-label",
-      `${t("configure")} · ${t(permission)}`,
-    );
-    row.append(configure);
+    modes.set(kind, { select, granted });
+    row.append(granted, select);
     list.append(row);
   }
+
+  async function refresh(onlyWhileIdle = false) {
+    const state = await manageAccess(workspace, "list");
+    if (!section.isConnected || (onlyWhileIdle && busy)) return;
+    connection.hidden = true;
+    for (const [kind, { select, granted }] of modes) {
+      const mode = state.policy[kind];
+      select.value = mode;
+      select.dataset.saved = mode;
+      select.disabled = false;
+      granted.hidden = !bootstrap.permissions?.[kind];
+    }
+    folders.toggle.disabled = false;
+    const pending = state.requests.filter(
+      (request) => modes.has(request.kind) && request.expiresAt > Date.now(),
+    );
+    const signature = JSON.stringify(pending);
+    if (signature === displayedRequests) return;
+    displayedRequests = signature;
+    requests.replaceChildren();
+    if (!pending.length) return;
+    const queue = el("ul");
+    requests.append(el("h2", t("permissionRequests")), queue);
+    for (const request of pending) {
+      const row = el("li", "", "permission-request");
+      const copy = el("div");
+      copy.append(el("strong", t(request.kind)), el("p", request.reason));
+      if (request.target)
+        copy.append(el("p", request.target, "permission-target"));
+      copy.append(
+        el(
+          "p",
+          `Агент ${request.agent.machineId} · Чат ${request.agent.conversationId}`,
+        ),
+      );
+      const actions = el("div", "", "permission-actions");
+      for (const decision of ["deny", "allow"]) {
+        actions.append(
+          button(
+            decision,
+            () => {
+              void run(async () => {
+                await manageAccess(workspace, "decide", {
+                  requestId: request.requestId,
+                  decision,
+                });
+                await load(workspace.id);
+                await refresh();
+              });
+            },
+            decision === "allow" ? "primary" : "subtle",
+          ),
+        );
+      }
+      row.append(copy, actions);
+      queue.append(row);
+    }
+  }
+
+  async function poll(initial = false) {
+    if (!section.isConnected) return;
+    if (initial || (!document.hidden && document.hasFocus() && !busy)) {
+      try {
+        await refresh(!initial);
+      } catch {
+        connection.textContent = `${t("accessUnavailable")} ${t("accessLoadsLater")}`;
+        connection.hidden = false;
+      }
+    }
+    if (section.isConnected) setTimeout(poll, 3000);
+  }
+
   const footer = el("footer");
   footer.append(
     button("remove", () => confirmRemoval(workspace), "danger subtle"),
     button("back", showSpaces, "subtle"),
     button("open", () => void run(() => openWorkspace(workspace)), "primary"),
   );
-  section.append(list, footer);
+  section.append(heading, connection, list, folders.region, requests, footer);
+  void poll(true);
 }
 
 async function start() {

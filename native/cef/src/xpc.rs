@@ -78,7 +78,7 @@ fn request(kind: i32, body: &impl Serialize) -> StringResult<serde_json::Map<Str
             context,
         )
     };
-    let timeout = if kind == 3 { 125 } else { 20 };
+    let timeout = if kind == 4 { 125 } else { 20 };
     let response: Vec<u8> = rx
         .recv_timeout(Duration::from_secs(timeout))
         .map_err(desktop::err)?;
@@ -104,15 +104,70 @@ pub fn permissions(workspace: Uuid) -> StringResult<Permissions> {
     serde_json::from_value(Value::Object(result)).map_err(desktop::err)
 }
 
-pub fn request_permission(workspace: Uuid, kind: &str) -> StringResult<Permissions> {
-    if !matches!(kind, "files" | "computerUse" | "browser") {
-        return Err("Unknown desktop permission".into());
+#[derive(Deserialize, Serialize)]
+#[serde(
+    tag = "action",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum AccessRequest {
+    List,
+    Configure {
+        kind: AccessKind,
+        mode: AccessMode,
+    },
+    Decide {
+        request_id: String,
+        decision: AccessDecision,
+    },
+    Folders,
+    Repositories,
+    GrantCandidates {
+        candidate_ids: Vec<String>,
+    },
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AccessKind {
+    Files,
+    ComputerUse,
+    Browser,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AccessMode {
+    Ask,
+    Off,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AccessDecision {
+    Allow,
+    Deny,
+}
+
+pub fn access(workspace: Uuid, action: AccessRequest) -> StringResult<Value> {
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Request {
+        version: u32,
+        workspace_id: Uuid,
+        #[serde(flatten)]
+        action: AccessRequest,
     }
-    let result = request(
-        3,
-        &json!({"version": VERSION, "workspaceId": workspace, "kind": kind}),
-    )?;
-    serde_json::from_value(Value::Object(result)).map_err(desktop::err)
+
+    request(
+        4,
+        &Request {
+            version: VERSION,
+            workspace_id: workspace,
+            action,
+        },
+    )
+    .map(Value::Object)
 }
 
 fn update(
@@ -247,6 +302,93 @@ unsafe extern "C" fn hl_cef_invoke_browser(
     let bytes = serde_json::to_vec(&result).unwrap_or_default();
     // Swift copies the reply before returning.
     unsafe { callback(bytes.as_ptr().cast(), bytes.len() as isize, context) };
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct DesktopRequestDecision {
+    version: u32,
+    workspace_id: Uuid,
+    request_id: String,
+    decision: String,
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn hl_cef_desktop_request_decision(
+    data: *const c_void,
+    len: isize,
+    callback: Callback,
+    context: *mut c_void,
+) {
+    let result = if data.is_null() || !(1..=1_024).contains(&len) {
+        failure(RefusalCode::InvalidRequest, "Malformed desktop request")
+    } else {
+        let bytes = unsafe { std::slice::from_raw_parts(data.cast::<u8>(), len as usize) };
+        match std::panic::catch_unwind(|| serde_json::from_slice(bytes).map(decide_desktop_request))
+        {
+            Ok(Ok(reply)) => reply,
+            Ok(Err(_)) => failure(RefusalCode::InvalidRequest, "Malformed desktop request"),
+            Err(_) => failure(
+                RefusalCode::UiUnavailable,
+                "Desktop request could not be decided",
+            ),
+        }
+    };
+    let bytes = serde_json::to_vec(&result).unwrap_or_default();
+    unsafe { callback(bytes.as_ptr().cast(), bytes.len() as isize, context) };
+}
+
+fn decide_desktop_request(request: DesktopRequestDecision) -> Reply {
+    if request.version != VERSION
+        || request.request_id.len() != 20
+        || !request
+            .request_id
+            .bytes()
+            .all(|ch| ch.is_ascii_lowercase() || (b'2'..=b'7').contains(&ch))
+        || !matches!(request.decision.as_str(), "allow" | "deny")
+    {
+        return failure(RefusalCode::InvalidRequest, "Invalid desktop request");
+    }
+    let Some(state) = APP.get().and_then(|app| app.try_state::<DesktopState>()) else {
+        return failure(
+            RefusalCode::UiUnavailable,
+            "The workspace registry is loading",
+        );
+    };
+    let (workspace, cdp) = {
+        let desktop = state.lock().unwrap();
+        let Ok(workspace) = desktop.registry.get(request.workspace_id) else {
+            return failure(RefusalCode::UiUnavailable, "This workspace is unavailable");
+        };
+        let Some(window) = desktop
+            .windows
+            .get(&request.workspace_id)
+            .filter(|_| workspace.signed_in)
+        else {
+            return failure(RefusalCode::UiUnavailable, "Sign in to this workspace");
+        };
+        (workspace.clone(), window.ui_cdp.clone())
+    };
+    let expected = if request.decision == "allow" {
+        "allowed"
+    } else {
+        "denied"
+    };
+    match crate::signin::decide_desktop_request(
+        &cdp,
+        &workspace,
+        &request.request_id,
+        &request.decision,
+    ) {
+        Ok(reply) if reply["state"] == expected => Reply::Success(Success {
+            version: VERSION,
+            result: serde_json::Map::from_iter([("state".into(), Value::String(expected.into()))]),
+        }),
+        _ => failure(
+            RefusalCode::UiUnavailable,
+            "The hub did not confirm the decision",
+        ),
+    }
 }
 
 fn failure(code: RefusalCode, message: impl Into<String>) -> Reply {

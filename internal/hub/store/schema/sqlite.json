@@ -3353,6 +3353,80 @@
         "team_id"
       ]
     },
+    "desktop_requests": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "user_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "machine_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "conversation_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "kind",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "started_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "expires_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "decision",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "call_hash",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "dispatch_device",
+          "type": "TEXT",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "desktop_requests_expiry",
+          "columns": [
+            "expires_at"
+          ]
+        },
+        {
+          "unique": true,
+          "columns": [
+            "user_id",
+            "machine_id",
+            "conversation_id",
+            "kind"
+          ]
+        }
+      ]
+    },
     "device_links": {
       "columns": [
         {
@@ -6569,6 +6643,10 @@
         {
           "name": "settings_bundle_at",
           "type": "BIGINT"
+        },
+        {
+          "name": "usage_owner_id",
+          "type": "TEXT"
         }
       ],
       "primaryKey": [

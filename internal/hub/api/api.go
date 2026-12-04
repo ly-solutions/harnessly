@@ -696,7 +696,7 @@ func New(o Options) (*Hub, error) {
 		}
 	}
 	h.Devices = devices.New(devices.Deps{DB: db, Dialer: h.Dialer, Reg: h.DeviceRegistry, Limiter: o.Limiter,
-		ChatFeed: desktopFeed, SleepMove: px.MoveBeforeSleep,
+		ChatFeed: desktopFeed, SleepMove: px.MoveBeforeSleep, SwitchChanged: h.Switches.Invalidate,
 		Require: h.Auth.Require, Log: log, Now: o.Now, Gate: h.Switches})
 	h.Dot = dot.New(dot.Deps{
 		DB: db, Gate: h.Switches, Links: h.Registry, Limiter: o.Limiter,

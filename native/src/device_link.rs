@@ -26,6 +26,7 @@ use url::Url;
 /// The first line of the signed dial (hubproto.DeviceDialDomain).
 pub const DIAL_DOMAIN: &str = "harnessly-device-dial-v1";
 pub const DIAL_PATH: &str = "/device/v1";
+const REQUESTS_DIAL_PATH: &str = "/device/requests/v1";
 const DIAL_SCHEME: &str = "Harnessly-Ed25519";
 /// The hub's close code for a device the person disconnected (hubproto.CloseRevoked).
 const CLOSE_REVOKED: u16 = 4010;
@@ -441,6 +442,8 @@ pub fn start(me: Identity, shared: Arc<Shared>) -> (LinkHandle, impl std::future
 }
 
 enum End {
+    RequestsOnly,
+    RestoreToolLink,
     Stopped,
     Revoked,
     Lost(String),
@@ -454,7 +457,16 @@ async fn run(me: Identity, shared: Arc<Shared>, mut stop: watch::Receiver<bool>)
         }
         shared.set_state("connecting", None);
         let started = Instant::now();
-        match link_once(&me, &shared, &mut stop).await {
+        let mut end = link_once(&me, &shared, &mut stop, false).await;
+        if matches!(end, End::RequestsOnly) {
+            shared.set_state("waiting", Some("Device tools are off".into()));
+            end = link_once(&me, &shared, &mut stop, true).await;
+        }
+        match end {
+            End::RestoreToolLink => {
+                backoff = Duration::from_secs(1);
+            }
+            End::RequestsOnly => unreachable!("the requests link does not fall back"),
             End::Stopped => break,
             End::Revoked => {
                 shared.set_state("revoked", None);
@@ -486,11 +498,19 @@ pub fn is_revoked_dial(body: &[u8]) -> bool {
     v["details"]["reason"] == "revoked"
 }
 
-async fn link_once(me: &Identity, shared: &Arc<Shared>, stop: &mut watch::Receiver<bool>) -> End {
-    let url = match dial_url(&me.hub) {
+async fn link_once(
+    me: &Identity,
+    shared: &Arc<Shared>,
+    stop: &mut watch::Receiver<bool>,
+    requests_only: bool,
+) -> End {
+    let mut url = match dial_url(&me.hub) {
         Ok(u) => u,
         Err(e) => return End::Lost(e),
     };
+    if requests_only {
+        url.set_path(REQUESTS_DIAL_PATH);
+    }
     let Some(host) = dial_host(&url) else { return End::Lost("bad hub address".into()) };
     let mut nonce = [0u8; 16];
     if SystemRandom::new().fill(&mut nonce).is_err() {
@@ -512,8 +532,9 @@ async fn link_once(me: &Identity, shared: &Arc<Shared>, stop: &mut watch::Receiv
         headers.insert("X-Harnessly-Shell-Version", v);
     }
     let mut cfg = WebSocketConfig::default();
-    cfg.max_message_size = Some(MAX_FRAME);
-    cfg.max_frame_size = Some(MAX_FRAME);
+    let limit = if requests_only { 256 << 10 } else { MAX_FRAME };
+    cfg.max_message_size = Some(limit);
+    cfg.max_frame_size = Some(limit);
     let dial = tokio_tungstenite::connect_async_with_config(req, Some(cfg), false);
     let ws = tokio::select! {
         r = tokio::time::timeout(Duration::from_secs(30), dial) => r,
@@ -525,11 +546,17 @@ async fn link_once(me: &Identity, shared: &Arc<Shared>, stop: &mut watch::Receiv
             if resp.status() == 403 && is_revoked_dial(resp.body().as_deref().unwrap_or_default()) {
                 return End::Revoked;
             }
+            if !requests_only && resp.status() == 404 && shared.chat_feed.is_some() {
+                return End::RequestsOnly;
+            }
             return End::Lost(format!("the hub refused the link: {}", resp.status()));
         }
         Ok(Err(e)) => return End::Lost(e.to_string()),
         Ok(Ok((ws, _))) => ws,
     };
+    if requests_only {
+        return request_feed(ws, shared, stop).await;
+    }
     let (mut sink, mut stream) = ws.split();
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<String>();
     let hello = {
@@ -582,6 +609,56 @@ async fn link_once(me: &Identity, shared: &Arc<Shared>, stop: &mut watch::Receiv
         }
     };
     *shared.out.lock().unwrap() = None;
+    end
+}
+
+// The fallback link is deliberately read-only. It does not publish grants or use
+// the tool dispatcher, even if a tool frame reaches this connection.
+async fn request_feed(
+    mut ws: tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>,
+    shared: &Arc<Shared>,
+    stop: &mut watch::Receiver<bool>,
+) -> End {
+    let feed = shared.chat_feed.as_ref().expect("only agents with a feed open this link");
+    let end = loop {
+        let message = tokio::select! {
+            _ = stop.changed() => break End::Stopped,
+            message = ws.next() => message,
+        };
+        match message {
+            Some(Ok(Message::Text(text))) => {
+                let Ok(frame) = serde_json::from_str::<Value>(&text) else { continue };
+                let Some(id) = frame.get("id") else { continue };
+                if frame["op"] != "device.chat_feed" || !frame["chats"].is_array() {
+                    let refused = json!({"id": id, "ok": false, "error": "Unsupported on a requests link"});
+                    if ws.send(Message::text(refused.to_string())).await.is_err() {
+                        break End::Lost("The requests link could not answer".into());
+                    }
+                    continue;
+                }
+                let enabled = frame["enableToolLink"] == true;
+                feed(json!({"chats": [], "desktopRequests": frame["desktopRequests"].as_array().cloned().unwrap_or_default()}));
+                let reply = json!({"id": id, "ok": true, "result": {}});
+                if ws.send(Message::text(reply.to_string())).await.is_err() {
+                    break End::Lost("The requests link could not answer".into());
+                }
+                if enabled {
+                    break End::RestoreToolLink;
+                }
+            }
+            Some(Ok(Message::Close(frame))) => {
+                if frame.as_ref().map(|f| f.code) == Some(CloseCode::from(CLOSE_REVOKED)) {
+                    break End::Revoked;
+                }
+                break End::Lost("The hub closed the requests link".into());
+            }
+            Some(Ok(_)) => {}
+            Some(Err(e)) => break End::Lost(e.to_string()),
+            None => break End::Lost("The hub closed the requests link".into()),
+        }
+    };
+    feed(json!({"chats": [], "desktopRequests": []}));
+    let _ = ws.close(None).await;
     end
 }
 

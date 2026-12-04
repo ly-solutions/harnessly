@@ -1,8 +1,9 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, join, resolve } from 'node:path';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { startStack, type Stack } from './stack';
 
 const app = process.env.HARNESSLY_TEST_MAC_APP;
@@ -36,15 +37,169 @@ function expectNoComputerGrant(installedApp: string, workspaceId: string) {
       }),
   );
   expect(replies.get(1)?.result?.serverInfo?.name).toBe('harnessly-agent');
-  expect(replies.get(2)?.result?.tools).toEqual([]);
+  expect(replies.get(2)?.result?._meta?.['harnessly/permissionPrompts']).toEqual(
+    expect.arrayContaining(['files', 'computerUse', 'browser']),
+  );
   expect(replies.get(3)?.error?.data?.code).toBe('needs_permission');
+}
+
+async function checkFilePermission(
+  page: Page,
+  stack: Stack,
+  machine: { machineId: string; dataDir: string },
+  device: { id: string },
+  conversationId: string,
+) {
+  const { port, token } = JSON.parse(readFileSync(join(machine.dataDir, 'agent.json'), 'utf8')) as {
+    port: number;
+    token: string;
+  };
+  const content = 'Mac CI approved file write';
+  const callKey = () => {
+    const deadlineUnixMs = Date.now() + 55_000;
+    return { deadlineUnixMs, idempotencyKey: `${deadlineUnixMs}:${randomUUID()}` };
+  };
+  const writeThroughAgent = async (path: string, key = callKey()) => {
+    return fetch(`http://127.0.0.1:${port}/devices/call`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Agent-Local-Token': token },
+      body: JSON.stringify({
+        device: device.id,
+        tool: 'files_write',
+        params: { path, text: content },
+        conversationId,
+        ...key,
+      }),
+      signal: AbortSignal.timeout(40_000),
+    });
+  };
+  const chat = new URL(stack.hub);
+  chat.searchParams.set('c', `agent:${machine.machineId}:${conversationId}`);
+  const decide = async (fixture: string, button: RegExp) => {
+    const folder = join(realpathSync(stack.root), fixture);
+    mkdirSync(folder);
+    const path = join(folder, 'approval.txt');
+    const key = callKey();
+    const reply = await writeThroughAgent(path, key);
+    expect(reply.status).toBe(403);
+    const refusal = await reply.json();
+    expect(refusal).toMatchObject({
+      error: 'needs_permission',
+      details: {
+        permissionRequest: {
+          kind: 'files',
+          target: folder,
+          agent: { machineId: machine.machineId, conversationId },
+        },
+      },
+    });
+    const { requestId } = refusal.details.permissionRequest;
+    expect(existsSync(path)).toBe(false);
+    await page.goto(chat.href);
+    const card = page.locator('[data-desktop-permission=files]').filter({ hasText: folder });
+    await expect(card).toBeVisible({ timeout: 25_000 });
+    const sent = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        response.url().endsWith(`/permission-requests/${requestId}`),
+    );
+    await card.getByRole('button', { name: button }).click();
+    expect((await sent).status()).toBe(200);
+    await expect(card).toHaveCount(0);
+    expect(existsSync(path)).toBe(false);
+    return { path, key };
+  };
+
+  const denied = await decide('deny-files', /^(Deny|Отказать)$/);
+  expect((await writeThroughAgent(denied.path)).status).toBe(403);
+  expect(existsSync(denied.path)).toBe(false);
+  const allowed = await decide('allow-files', /^(Allow|Разрешить)$/);
+  const replay = await writeThroughAgent(allowed.path, allowed.key);
+  expect(replay.ok).toBe(false);
+  expect(await replay.json()).toMatchObject({ error: 'outcome_unknown' });
+  expect(existsSync(allowed.path)).toBe(false);
+  expect((await writeThroughAgent(allowed.path)).status).toBe(200);
+  expect(readFileSync(allowed.path, 'utf8')).toBe(content);
+  expect((await writeThroughAgent(denied.path)).status).toBe(403);
+}
+
+async function checkDesktopOptIn(
+  page: Page,
+  stack: Stack,
+  machine: { machineId: string; dataDir: string },
+  ownerEmail: string,
+  conversationId: string,
+  url: string,
+) {
+  const agent = JSON.parse(readFileSync(join(machine.dataDir, 'agent.json'), 'utf8')) as {
+    port: number;
+    token: string;
+  };
+  const chat = new URL(stack.hub);
+  chat.searchParams.set('c', `agent:${machine.machineId}:${conversationId}`);
+  await page.goto(chat.href);
+
+  const off = await page.request.put(`${stack.hub}/api/admin/switches`, {
+    headers: { origin: stack.hub },
+    data: { feature: 'hub-devices', person: ownerEmail, enabled: false },
+  });
+  expect(off.status()).toBe(204);
+  expect((await page.request.get(`${stack.hub}/api/me/devices`)).status()).toBe(404);
+
+  // The Linux runtime test covers mac_browser_open's alias. Start at the machine
+  // Agent boundary here so the macOS runner can exercise the same signed path.
+  const openBrowser = async () => {
+    const deadlineUnixMs = Date.now() + 55_000;
+    return fetch(`http://127.0.0.1:${agent.port}/devices/call`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Agent-Local-Token': agent.token },
+      body: JSON.stringify({
+        device: '',
+        macOnly: true,
+        tool: 'chrome_open',
+        params: { url },
+        conversationId,
+        deadlineUnixMs,
+        idempotencyKey: `${deadlineUnixMs}:${randomUUID()}`,
+      }),
+      signal: AbortSignal.timeout(60_000),
+    });
+  };
+  const pending = openBrowser();
+  void pending.catch(() => {}); // The card assertion may fail before the live call finishes.
+  const optIn = page.locator('[data-desktop-request=enableDevices]');
+  await expect(optIn).toBeVisible({ timeout: 25_000 });
+  await optIn.getByRole('button', { name: /^(Enable|Включить)$/ }).click();
+  await expect(optIn).toHaveCount(0);
+
+  const first = await pending;
+  expect(first.status()).toBe(403);
+  const refusal = await first.json();
+  expect(refusal).toMatchObject({
+    error: 'needs_permission',
+    details: {
+      permissionRequest: { kind: 'browser', agent: { machineId: machine.machineId, conversationId } },
+    },
+  });
+  const requested = page.locator('[data-desktop-permission=browser]');
+  await expect(requested).toBeVisible({ timeout: 25_000 });
+  await requested.getByRole('button', { name: /^(Allow|Разрешить)$/ }).click();
+  await expect(requested).toHaveCount(0);
+  const opened = await openBrowser();
+  expect(await opened.json()).toMatchObject({
+    tool: 'chrome_open',
+    result: { content: [{ type: 'text', text: expect.stringContaining(url) }] },
+  });
+  expect(opened.status).toBe(200);
 }
 
 test('installed app signs in, opens a chat and shows the isolated browser', async ({ browser }, testInfo) => {
   test.setTimeout(800_000);
   let stack: Stack | undefined;
   let desktop: ChildProcess | undefined;
-  const site = createServer((_request, reply) => {
+  let nativeOptInNavigation = false;
+  const site = createServer((request, reply) => {
+    if (request.url === '/desktop-opt-in') nativeOptInNavigation = true;
     reply.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
     reply.end('<!doctype html><title>Desktop journey site</title><p>Native CEF is showing this page.</p>');
   });
@@ -70,12 +225,14 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
     const address = site.address();
     if (!address || typeof address === 'string') throw new Error('CEF test site did not bind a TCP port');
     const proof = join(stack.root, 'desktop-proof');
+    const finish = join(stack.root, 'desktop-finish');
     const binary = join(resolve(app!), 'Contents', 'MacOS', 'harnessly-cef');
     desktop = spawn(binary, ['--hub', stack.hub], {
       env: {
         ...process.env,
         HARNESSLY_CEF_HOME: join(stack.root, 'mac-profile'),
         HARNESSLY_CEF_ONBOARDING_SMOKE: proof,
+        HARNESSLY_CEF_JOURNEY_FINISH: finish,
         HARNESSLY_CEF_JOURNEY_HUB: stack.hub,
         HARNESSLY_CEF_JOURNEY_BROWSER: `http://127.0.0.1:${address.port}/`,
       },
@@ -178,27 +335,55 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
     await page.getByRole('button', { name: /^(Continue|Продолжить)$/ }).click();
     await expect(page).toHaveURL(/\/callback\?/, { timeout: 30_000 });
 
-    expect(await exit).toBe(0);
-    expect(existsSync(proof), `desktop finished without its success proof:\n${desktopErrors}`).toBe(true);
+    await expect
+      .poll(
+        () => {
+          if (earlyExit !== undefined && !existsSync(proof)) {
+            throw new Error(`Desktop exited before its proof (status ${earlyExit}):\n${desktopErrors}`);
+          }
+          return existsSync(proof);
+        },
+        { timeout: 160_000 },
+      )
+      .toBe(true);
     const result = JSON.parse(readFileSync(proof, 'utf8'));
     if (tls) {
+      let onlineDevice: { id: string; os: string; online: boolean; tools?: string[] } | undefined;
       await expect
         .poll(
           async () => {
             const response = await page.request.get(`${stack?.hub}/api/me/devices`);
             if (!response.ok()) return { status: response.status() };
             const { devices } = (await response.json()) as {
-              devices: { os: string; online: boolean; rights?: string[] }[];
+              devices: NonNullable<typeof onlineDevice>[];
             };
-            return devices.find((device) => device.os === 'macos' && device.online) ?? null;
+            onlineDevice = devices.find(
+              (device) => device.os === 'macos' && device.online && device.tools?.includes('files_write'),
+            );
+            return onlineDevice ?? null;
           },
           { timeout: 45_000 },
         )
         .toMatchObject({ os: 'macos', online: true });
       expectNoComputerGrant(resolve(app!), result.workspaceId);
+      if (!onlineDevice) throw new Error('The paired Mac did not advertise file permission requests');
+      await checkFilePermission(page, stack, machine, onlineDevice, result.conversationId);
       result.agentPaired = true;
       result.computerUseWithoutGrant = 'needs_permission';
+      result.filePermissionAskOnUse = true;
+      await checkDesktopOptIn(
+        page,
+        stack,
+        machine,
+        ownerEmail,
+        result.conversationId,
+        `http://127.0.0.1:${address.port}/desktop-opt-in`,
+      );
+      await expect.poll(() => nativeOptInNavigation, { timeout: 15_000 }).toBe(true);
+      result.desktopOptInOpensNativeBrowser = true;
     }
+    writeFileSync(finish, '');
+    expect(await exit).toBe(0);
     expect(result).toMatchObject({ onboarding: true, chat: true, browser: true });
     expect(['accepted', 'suppressed']).toContain(result.notificationRequest);
     await testInfo.attach('desktop journey result', {

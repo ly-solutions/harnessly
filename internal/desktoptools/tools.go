@@ -101,18 +101,24 @@ func (t Tools) Call(ctx context.Context, name string, args *jsvalue.Object) *jsv
 	devices, problem := t.Devices(ctx)
 	switch problem {
 	case hubproto.DevicesOff:
-		return failure(problem, "Устройства выключены на хабе.")
+		return t.call(ctx, device, operation, args)
 	case "":
 	default:
 		return failure(hubproto.DeviceUIUnavailable, "Не удалось получить список Mac с хаба.")
 	}
-	if len(devices) == 0 {
-		return failure("device_not_found", "К этому аккаунту не привязан Mac.")
+	macs := make([]hubproto.DeviceInfo, 0, len(devices))
+	for _, available := range devices {
+		if available.OS == "macos" {
+			macs = append(macs, available)
+		}
+	}
+	if len(macs) == 0 {
+		return t.call(ctx, device, operation, args)
 	}
 	if device == "" {
 		var candidates []string
 		online := false
-		for _, d := range devices {
+		for _, d := range macs {
 			if d.Online {
 				online = true
 				if slices.Contains(d.Tools, operation) {
@@ -130,6 +136,10 @@ func (t Tools) Call(ctx context.Context, name string, args *jsvalue.Object) *jsv
 		}
 		device = candidates[0]
 	}
+	return t.call(ctx, device, operation, args)
+}
+
+func (t Tools) call(ctx context.Context, device, operation string, args *jsvalue.Object) *jsvalue.Object {
 	input := args.Copy()
 	input.Delete("device")
 	return t.CallDevice(ctx, device, t.Conversation, operation, input)

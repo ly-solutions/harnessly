@@ -1,7 +1,11 @@
 use std::{
     io::{BufRead, BufReader, Read, Write},
     net::TcpListener,
-    process::Command,
+    process::{Command, Stdio},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -40,17 +44,28 @@ fn client() -> Result<Client> {
 }
 
 pub fn discover(value: &str) -> Result<Workspace> {
-    let entered = crate::hub_url(value)?;
+    let entered = crate::hub_url(value).map_err(|_| "Введите HTTPS-адрес вашего хаба.")?;
     let address = entered.join("/.well-known/harnessly")?;
-    let response = client()?.get(address).send()?.error_for_status()?;
+    let response = client()?
+        .get(address)
+        .send()
+        .map_err(|_| "Не удалось связаться с хабом. Проверьте адрес и подключение к сети.")?;
+    if !response.status().is_success() {
+        return Err(format!(
+            "Хаб не вернул данные пространства (HTTP {}).",
+            response.status().as_u16()
+        )
+        .into());
+    }
     let mut body = Vec::new();
     response.take(65_537).read_to_end(&mut body)?;
     if body.len() > 65_536 {
-        return Err("Workspace discovery exceeded the size limit".into());
+        return Err("Ответ хаба превышает допустимый размер.".into());
     }
-    let doc: Discovery = serde_json::from_slice(&body)?;
+    let doc: Discovery = serde_json::from_slice(&body)
+        .map_err(|_| "Хаб вернул непонятное описание пространства.")?;
     if !doc.shell_protocols.contains(&2) {
-        return Err("This hub does not support desktop bridge protocol 2".into());
+        return Err("Этот хаб не поддерживает текущую версию Harnessly для Mac.".into());
     }
     if !crate::is_web_url(&doc.url)
         || doc.url.origin() != entered.origin()
@@ -59,7 +74,7 @@ pub fn discover(value: &str) -> Result<Workspace> {
         || doc.name.trim().is_empty()
         || doc.name.len() > 256
     {
-        return Err("The hub returned invalid workspace details".into());
+        return Err("Хаб вернул неверные данные пространства.".into());
     }
     if let Some(sso) = &doc.sso
         && (sso.pkce != "S256"
@@ -67,7 +82,7 @@ pub fn discover(value: &str) -> Result<Workspace> {
                 .iter()
                 .any(|url| !crate::is_web_url(url) || url.origin() != entered.origin()))
     {
-        return Err("The hub returned an invalid sign-in endpoint".into());
+        return Err("Хаб вернул неверный адрес для входа.".into());
     }
     Ok(Workspace {
         id: Uuid::new_v4(),
@@ -99,52 +114,179 @@ pub fn open_external(url: &Url) -> Result<()> {
     Ok(())
 }
 
-pub fn sign_in(workspace: &Workspace) -> Result<Cookie<'static>> {
-    let sso = workspace
-        .sso
-        .as_ref()
-        .ok_or("This hub has no desktop sign-in endpoint")?;
-    let listener = TcpListener::bind(("127.0.0.1", 0))?;
-    listener.set_nonblocking(true)?;
-    let port = listener.local_addr()?.port();
-    let state = random_token()?;
-    let verifier = random_token()?;
-    let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
-    let mut address = sso.authorize.clone();
-    address
-        .query_pairs_mut()
-        .append_pair("challenge", &challenge)
-        .append_pair("state", &state)
-        .append_pair("port", &port.to_string());
-    #[cfg(feature = "smoke")]
-    if let Some(mut proof) = std::env::var_os("HARNESSLY_CEF_ONBOARDING_SMOKE") {
-        proof.push(".authorize");
-        std::fs::write(proof, address.as_str())?;
-    }
-    open_external(&address)?;
-    let code = await_code(listener, &state)?;
-    let response = client()?
-        .post(sso.exchange.clone())
-        .json(&json!({"code": code, "verifier": verifier}))
-        .send()?
-        .error_for_status()?;
-    if response.status() != reqwest::StatusCode::NO_CONTENT {
-        return Err("The hub did not establish a desktop session".into());
-    }
-    response
-        .headers()
-        .get_all(header::SET_COOKIE)
-        .iter()
-        .filter_map(|header| Cookie::parse(header.to_str().ok()?.to_owned()).ok())
-        .find(|cookie| {
-            matches!(
-                cookie.name(),
-                "hl_session" | "__Host-hl_session" | "__Secure-hl_session"
-            ) && cookie.http_only() == Some(true)
-                && cookie.domain().is_none()
-                && (workspace.url.scheme() != "https" || cookie.secure() == Some(true))
+const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(180);
+const TIMED_OUT: &str = "Браузер не вернул подтверждение за три минуты. Начните вход заново.";
+const CANCELED: &str = "Вход отменён. Можно начать заново.";
+
+#[derive(PartialEq)]
+enum SignInPhase {
+    Waiting,
+    Finishing,
+    Canceled,
+}
+
+pub struct SignInControls {
+    address: Url,
+    deadline: Instant,
+    phase: Mutex<SignInPhase>,
+    open_failed: AtomicBool,
+}
+
+impl SignInControls {
+    fn open(&self) -> Result<()> {
+        let result = open_external(&self.address);
+        self.open_failed.store(result.is_err(), Ordering::Relaxed);
+        result.map_err(|_| {
+            "Не удалось открыть браузер. Скопируйте ссылку и откройте её вручную.".into()
         })
-        .ok_or_else(|| "The hub did not return a host-only session cookie".into())
+    }
+
+    pub fn action(&self, action: &str) -> Result<&'static str> {
+        let mut phase = self.phase.lock().unwrap();
+        if action == "status" {
+            return Ok(match *phase {
+                SignInPhase::Waiting if self.open_failed.load(Ordering::Relaxed) => "open_failed",
+                SignInPhase::Waiting => "waiting",
+                SignInPhase::Finishing => "finishing",
+                SignInPhase::Canceled => "canceled",
+            });
+        }
+        if *phase == SignInPhase::Finishing {
+            return Err("Браузер подтвердил вход. Завершаем подключение.".into());
+        }
+        if *phase == SignInPhase::Canceled {
+            return Err(CANCELED.into());
+        }
+        if Instant::now() >= self.deadline {
+            return Err(TIMED_OUT.into());
+        }
+        if action == "cancel" {
+            *phase = SignInPhase::Canceled;
+            return Ok("canceled");
+        }
+        drop(phase);
+
+        match action {
+            "open" => self.open()?,
+            "copy" => {
+                let copy = || -> std::io::Result<()> {
+                    let mut child = Command::new("/usr/bin/pbcopy")
+                        .stdin(Stdio::piped())
+                        .spawn()?;
+                    let written = child
+                        .stdin
+                        .take()
+                        .ok_or_else(|| std::io::Error::other("pbcopy stdin unavailable"))?
+                        .write_all(self.address.as_str().as_bytes());
+                    let status = child.wait()?;
+                    written?;
+                    if !status.success() {
+                        return Err(std::io::Error::other("pbcopy failed"));
+                    }
+                    Ok(())
+                };
+                copy().map_err(|_| "Не удалось скопировать ссылку для входа.")?;
+            }
+            _ => return Err("Неизвестное действие входа.".into()),
+        }
+        Ok("waiting")
+    }
+
+    fn finishing(&self) -> bool {
+        let mut phase = self.phase.lock().unwrap();
+        if *phase != SignInPhase::Waiting || Instant::now() >= self.deadline {
+            return false;
+        }
+        *phase = SignInPhase::Finishing;
+        true
+    }
+}
+
+pub struct SignInAttempt {
+    pub controls: Arc<SignInControls>,
+    listener: TcpListener,
+    state: String,
+    verifier: String,
+    exchange: Url,
+}
+
+impl SignInAttempt {
+    pub fn new(workspace: &Workspace) -> Result<Self> {
+        let sso = workspace
+            .sso
+            .as_ref()
+            .ok_or("Этот хаб не поддерживает вход через приложение.")?;
+        let listener = TcpListener::bind(("127.0.0.1", 0))
+            .map_err(|_| "Не удалось открыть локальный порт для возврата из браузера.")?;
+        listener.set_nonblocking(true)?;
+        let port = listener.local_addr()?.port();
+        let state = random_token()?;
+        let verifier = random_token()?;
+        let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+        let mut address = sso.authorize.clone();
+        address
+            .query_pairs_mut()
+            .append_pair("challenge", &challenge)
+            .append_pair("state", &state)
+            .append_pair("port", &port.to_string())
+            .append_pair("lang", "ru");
+        let controls = Arc::new(SignInControls {
+            address,
+            deadline: Instant::now() + SIGN_IN_TIMEOUT,
+            phase: Mutex::new(SignInPhase::Waiting),
+            open_failed: AtomicBool::new(false),
+        });
+        Ok(Self {
+            controls,
+            listener,
+            state,
+            verifier,
+            exchange: sso.exchange.clone(),
+        })
+    }
+
+    pub fn complete(self, workspace: &Workspace) -> Result<Cookie<'static>> {
+        #[cfg(feature = "smoke")]
+        if let Some(mut proof) = std::env::var_os("HARNESSLY_CEF_ONBOARDING_SMOKE") {
+            proof.push(".authorize");
+            std::fs::write(proof, self.controls.address.as_str())?;
+        }
+        // A failed system launch still leaves a live request for “open again” or clipboard.
+        let controls = Arc::clone(&self.controls);
+        thread::spawn(move || {
+            let _ = controls.action("open");
+        });
+        let code = await_code(self.listener, &self.state, &self.controls)?;
+        let response = client()?
+            .post(self.exchange)
+            .json(&json!({"code": code, "verifier": self.verifier}))
+            .send()
+            .map_err(|_| "Не удалось связаться с хабом для завершения входа.")?;
+        if response.status().as_u16() == 401 {
+            return Err("Подтверждение входа устарело. Начните вход заново.".into());
+        }
+        if response.status() != reqwest::StatusCode::NO_CONTENT {
+            return Err(format!(
+                "Хаб не завершил вход (HTTP {}). Начните вход заново.",
+                response.status().as_u16()
+            )
+            .into());
+        }
+        response
+            .headers()
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .filter_map(|header| Cookie::parse(header.to_str().ok()?.to_owned()).ok())
+            .find(|cookie| {
+                matches!(
+                    cookie.name(),
+                    "hl_session" | "__Host-hl_session" | "__Secure-hl_session"
+                ) && cookie.http_only() == Some(true)
+                    && cookie.domain().is_none()
+                    && (workspace.url.scheme() != "https" || cookie.secure() == Some(true))
+            })
+            .ok_or_else(|| "Хаб не вернул cookie сессии для приложения.".into())
+    }
 }
 
 pub fn account_email(workspace: &Workspace, cookie: &Cookie<'_>) -> Option<String> {
@@ -210,6 +352,34 @@ pub fn pair_device(
         .ok_or_else(|| "The hub did not return a paired device ID".into())
 }
 
+// A decision uses only the signed-in workspace's own hosted cookie store.
+pub fn decide_desktop_request(cdp: &Cdp, workspace: &Workspace, id: &str, decision: &str) -> Result<Value> {
+    let url = workspace_endpoint(workspace, &format!("api/me/desktop-requests/{id}"))?;
+    let result = cdp.command(None, "Network.getCookies", json!({"urls": [url.as_str()]}))?;
+    let name_value = result["cookies"].as_array().into_iter().flatten().find_map(|cookie| {
+        let name = cookie["name"].as_str()?;
+        let value = cookie["value"].as_str()?;
+        if !matches!(name, "hl_session" | "__Host-hl_session" | "__Secure-hl_session")
+            || cookie["httpOnly"] != true
+            || (url.scheme() == "https" && cookie["secure"] != true)
+            || cookie["domain"].as_str()? != url.host_str()?
+            || value.is_empty()
+            || !value.bytes().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, b'-' | b'_'))
+        {
+            return None;
+        }
+        Some(format!("{name}={value}"))
+    }).ok_or("Sign in to this workspace to make the decision")?;
+    let response: Value = client()?
+        .post(url)
+        .header(header::COOKIE, name_value)
+        .json(&json!({"decision": decision}))
+        .send()?
+        .error_for_status()?
+        .json()?;
+    Ok(response)
+}
+
 pub fn install_session(cdp: &Cdp, workspace: &Workspace, cookie: Cookie<'static>) -> Result<()> {
     let mut params = json!({
         "name": cookie.name(),
@@ -235,7 +405,7 @@ pub fn install_session(cdp: &Cdp, workspace: &Workspace, cookie: Cookie<'static>
     // Browser errors may include method parameters. Keep credentials out of
     // errors surfaced to the page or logs.
     if !response.is_ok_and(|value| value["success"] == Value::Bool(true)) {
-        return Err("Could not install this workspace's session cookie".into());
+        return Err("Не удалось сохранить сессию в профиле пространства.".into());
     }
     Ok(())
 }
@@ -246,9 +416,11 @@ fn random_token() -> Result<String> {
     Ok(URL_SAFE_NO_PAD.encode(random))
 }
 
-fn await_code(listener: TcpListener, state: &str) -> Result<String> {
-    let deadline = Instant::now() + Duration::from_secs(300);
-    while Instant::now() < deadline {
+fn await_code(listener: TcpListener, state: &str, controls: &SignInControls) -> Result<String> {
+    while Instant::now() < controls.deadline {
+        if *controls.phase.lock().unwrap() == SignInPhase::Canceled {
+            return Err(CANCELED.into());
+        }
         match listener.accept() {
             Ok((mut stream, _)) => {
                 stream.set_read_timeout(Some(Duration::from_secs(1)))?;
@@ -258,15 +430,18 @@ fn await_code(listener: TcpListener, state: &str) -> Result<String> {
                 if reader.read_line(&mut line).is_err() {
                     continue;
                 }
-                let code = callback_code(&line, state);
+                let code = callback_code(&line, state).filter(|_| controls.finishing());
                 let (status, body) = if code.is_some() {
-                    ("200 OK", "You can close this tab and return to Harnessly.")
+                    ("200 OK", "Подтверждение получено. Вернитесь в Harnessly.")
                 } else {
-                    ("400 Bad Request", "Invalid sign-in callback.")
+                    (
+                        "400 Bad Request",
+                        "Подтверждение не принято. Вернитесь в Harnessly.",
+                    )
                 };
                 let _ = write!(
                     stream,
-                    "HTTP/1.1 {status}\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+                    "HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
                     body.len()
                 );
                 if let Some(code) = code {
@@ -279,7 +454,7 @@ fn await_code(listener: TcpListener, state: &str) -> Result<String> {
             Err(error) => return Err(error.into()),
         }
     }
-    Err("System browser sign-in timed out".into())
+    Err(TIMED_OUT.into())
 }
 
 fn callback_code(request_line: &str, state: &str) -> Option<String> {
@@ -309,6 +484,36 @@ fn callback_code(request_line: &str, state: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn controls(deadline: Instant) -> SignInControls {
+        SignInControls {
+            address: Url::parse("https://hub.example.com/api/auth/desktop/authorize").unwrap(),
+            deadline,
+            phase: Mutex::new(SignInPhase::Waiting),
+            open_failed: AtomicBool::new(false),
+        }
+    }
+
+    #[test]
+    fn canceled_and_expired_sign_ins_cannot_accept_callbacks() {
+        let active = controls(Instant::now() + SIGN_IN_TIMEOUT);
+        assert_eq!(active.action("cancel").unwrap(), "canceled");
+        assert!(!active.finishing());
+        assert_eq!(active.action("open").unwrap_err().to_string(), CANCELED);
+
+        let expired = controls(Instant::now());
+        assert!(!expired.finishing());
+        assert_eq!(expired.action("copy").unwrap_err().to_string(), TIMED_OUT);
+    }
+
+    #[test]
+    fn callbacks_consume_the_attempt_once() {
+        let active = controls(Instant::now() + SIGN_IN_TIMEOUT);
+        assert!(active.finishing());
+        assert!(!active.finishing());
+        assert!(active.action("cancel").is_err());
+        assert_eq!(active.action("status").unwrap(), "finishing");
+    }
 
     #[test]
     fn callback_requires_the_live_state_and_a_single_code() {

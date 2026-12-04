@@ -22,10 +22,11 @@ const (
 	// DevicesDomain is the first line of the message a machine signs to list or call the devices of its person.
 	DevicesDomain = "harnessly-agent-devices-v1"
 
-	DeviceDialPath  = "/device/v1"
-	DevicesListPath = "/agent/devices/list"
-	DevicesOff      = "devices_off"
-	DevicesCallPath = "/agent/devices/call"
+	DeviceDialPath         = "/device/v1"
+	DeviceRequestsDialPath = "/device/requests/v1"
+	DevicesListPath        = "/agent/devices/list"
+	DevicesOff             = "devices_off"
+	DevicesCallPath        = "/agent/devices/call"
 
 	// DeviceIDPrefix starts every device id.
 	DeviceIDPrefix = "dv_"
@@ -202,12 +203,27 @@ type DevicesList struct {
 	Person string `json:"person,omitempty"`
 }
 
+const (
+	DesktopEnableDevices = "enableDevices"
+	DesktopOpenMacApp    = "openMacApp"
+)
+
+// DesktopRequest is an owner action that has to happen before a Mac tool can be used.
+type DesktopRequest struct {
+	RequestID string                `json:"requestId"`
+	Kind      string                `json:"kind"`
+	Agent     DevicePermissionAgent `json:"agent"`
+	StartedAt int64                 `json:"startedAt"`
+	ExpiresAt int64                 `json:"expiresAt"`
+}
+
 // DevicesCall is the body of POST DevicesCallPath.
 type DevicesCall struct {
-	Person string          `json:"person,omitempty"`
-	Device string          `json:"device"`
-	Tool   string          `json:"tool"`
-	Params json.RawMessage `json:"params,omitempty"`
+	Person  string          `json:"person,omitempty"`
+	Device  string          `json:"device"`
+	MacOnly bool            `json:"macOnly,omitempty"`
+	Tool    string          `json:"tool"`
+	Params  json.RawMessage `json:"params,omitempty"`
 	// These fields are required for MCP tools. The originating call keeps them across transport retries.
 	Conversation   string `json:"conversationId,omitempty"`
 	DeadlineUnixMS int64  `json:"deadlineUnixMs,omitempty"`

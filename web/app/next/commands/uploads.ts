@@ -4,6 +4,7 @@
 // the page asks the machine where it is (HEAD) and goes on from there; a try that gives up keeps its session in
 // `IUploadSession`, so «Повторить» goes on from the bytes the machine has. XHR, because only it reports how much of a
 // chunk has left.
+import { hashBlob } from '@/next/commands/hash-blob';
 import { deviceId } from '@/next/core/device';
 import { gatewayPath, machineApi } from '@/next/core/net/machine';
 import { previewUrl } from '@/next/features/pane/delivered';
@@ -58,11 +59,8 @@ export const uploadSrc = (m: MachineId, item: { id: string; mime?: string }): st
   return machineApi(m).http(`/uploads/${id}`);
 };
 
-/** The largest file the page hashes and puts into the hub's store: a hash needs the whole file in memory. */
+/** Size limit for mirroring a machine upload or keeping an offline attachment in the hub. */
 export const MIRROR_MAX_BYTES = 64 * 1024 * 1024;
-
-const hex = (buf: ArrayBuffer) =>
-  [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 
 /**
  * Puts what the machine took into the hub's store as well: the bytes under their sha256, then which upload of
@@ -81,7 +79,7 @@ export async function mirrorUpload(m: MachineId, file: Blob, ref: AttachmentRef)
     return false;
   if (ref.kind === 'image') keepLocalCopy(id, file);
   try {
-    const sha = hex(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()));
+    const sha = await hashBlob(file);
     const q = `?machine=${encodeURIComponent(m)}`;
     const put = await fetch(`${gatewayPath(`/uploads/blobs/${sha}`)}${q}`, {
       method: 'PUT',
@@ -125,7 +123,7 @@ export async function keepInHub(
   const name = file.name || `paste-${Date.now()}.${file.type.split('/')[1] || 'bin'}`;
   const mime = file.type || 'application/octet-stream';
   try {
-    const sha = hex(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()));
+    const sha = await hashBlob(file, stop);
     const put = await exchangeAt(
       `${gatewayPath(`/uploads/blobs/${sha}`)}?machine=${encodeURIComponent(m)}`,
       'PUT',
@@ -144,7 +142,7 @@ export async function keepInHub(
       ref: { id: `hub:${sha}`, name, kind: IMAGE_MIMES.has(mime) ? 'image' : 'file', mime },
     };
   } catch {
-    return { ok: false, code: UPLOAD_FAILURE.network };
+    return { ok: false, code: stop.aborted ? UPLOAD_FAILURE.aborted : UPLOAD_FAILURE.network };
   }
 }
 

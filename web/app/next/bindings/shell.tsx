@@ -1106,7 +1106,7 @@ const Shell = ({ owner }: IShellProps) => {
     },
   });
 
-  useDesktopGateDraft(currentId);
+  useDesktopGateDraft(currentId && isConvId(currentId) ? currentId : null);
 
   // The chat in sight, the open one or the one beside an app's page: its replies are no news.
   const notices = useNotices({

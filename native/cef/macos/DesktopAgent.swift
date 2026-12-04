@@ -46,6 +46,14 @@ private final class DesktopBrowser: NSObject, HLAppBrowser {
             hl_cef_invoke_browser(bytes.baseAddress, bytes.count, browserReply, response)
         }
     }
+    @objc func desktopRequestDecision(_ request: Data, reply: @escaping (Data) -> Void) {
+        guard request.count <= 1_024 else { reply(refused("Desktop request is too large")); return }
+        let response = Unmanaged.passRetained(IncomingReply(reply)).toOpaque()
+        request.withUnsafeBytes { bytes in
+            hl_cef_desktop_request_decision(bytes.baseAddress, bytes.count, browserReply, response)
+        }
+    }
+
 }
 
 private final class DesktopAgent: @unchecked Sendable {
@@ -118,7 +126,9 @@ func agentCall(
         once.send(refused("Harnessly Agent connection closed"))
     } as? HLAgentControl
     guard let proxy else { once.send(refused("Harnessly Agent protocol is unavailable")); return }
-    let timeout: TimeInterval = operation == 3 ? 120 : 15
+    let access = operation == 4 ? (try? JSONSerialization.jsonObject(with: request)) as? [String: Any] : nil
+    let isInteractive = operation == 3 || (access?["action"] as? String) == "folders"
+    let timeout: TimeInterval = isInteractive ? 120 : 15
     DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
         once.send(refused("Harnessly Agent did not reply"))
     }
@@ -128,6 +138,7 @@ func agentCall(
         case 1: proxy.updateWorkspace(request) { once.send($0) }
         case 2: proxy.permissions(request) { once.send($0) }
         case 3: proxy.requestPermission(request) { once.send($0) }
+        case 4: proxy.access(request) { once.send($0) }
         default: once.send(refused("Unknown Agent operation"))
         }
     }

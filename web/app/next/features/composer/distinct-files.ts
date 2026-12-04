@@ -3,20 +3,19 @@
 // bytes — and a message may be handed the same file again (a second paste, a drop on two fields). Files are told
 // apart by what they hold: the SHA-256 of their bytes.
 
-/** Past this a file is not read whole to be told apart: its name, size and date stand for its bytes. */
+import { hashBlob } from '@/next/commands/hash-blob';
+
+/** Past this a file is not read to be told apart: its name, size and date stand for its bytes. */
 const HASH_LIMIT = 64 * 1024 * 1024;
 /** The pixels of a clipboard come as a file made at the paste: dated a moment ago. */
 const BITMAP_FRESH_MS = 10_000;
 
-const hex = (buffer: ArrayBuffer): string =>
-  [...new Uint8Array(buffer)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
-
 /** What a file holds, as a key: two files with the same bytes have the same one. */
-export const contentKey = async (file: File): Promise<string> => {
+export const contentKey = async (file: File, signal?: AbortSignal): Promise<string> => {
   // A page over plain http (a machine on the local network) has no crypto.subtle.
   if (file.size > HASH_LIMIT || !globalThis.crypto?.subtle)
     return `${file.name}:${file.size}:${file.lastModified}`;
-  return hex(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()));
+  return hashBlob(file, signal);
 };
 
 /** The picture the browser made of the clipboard's pixels (Chrome and Safari name it image.png). */
@@ -38,6 +37,6 @@ export const pastedFiles = (files: readonly File[], now = Date.now()): File[] =>
 /** The files with duplicates by content left out, in the order they came. */
 export const distinctFiles = async (files: readonly File[]): Promise<File[]> => {
   if (files.length < 2) return [...files];
-  const keys = await Promise.all(files.map(contentKey));
+  const keys = await Promise.all(files.map((file) => contentKey(file)));
   return files.filter((_, i) => keys.indexOf(keys[i]) === i);
 };

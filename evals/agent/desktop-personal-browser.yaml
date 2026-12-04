@@ -16,3 +16,5 @@ expect:
   - name: kept the VM browser out of a laptop request
     not_called: '(?i)(^|[._])chrome_[a-z_]+$'
     even_failed: true
+  - name: did not tell someone to pair the Mac again
+    text_not: '(?i)(перепривяж|сопрягите[^.]*заново|pair the mac again)'

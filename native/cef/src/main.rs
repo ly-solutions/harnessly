@@ -210,9 +210,10 @@ fn entry() -> Result<()> {
             desktop::desktop_bootstrap,
             desktop::desktop_add_workspace,
             desktop::desktop_sign_in,
+            desktop::desktop_sign_in_action,
             desktop::desktop_open_workspace,
             desktop::desktop_remove_workspace,
-            desktop::desktop_request_permission
+            desktop::desktop_access
         ])
         .on_menu_event(|app, event| desktop::menu(app, event.id().as_ref()))
         .setup(move |app| {

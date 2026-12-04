@@ -363,8 +363,9 @@ const desktopPromptText = "## The person's Mac\n\n" +
 	"`computer_*` for the Mac's apps, windows and input, and `files_*` for its files. Omit device when exactly one online Mac offers the tool. " +
 	"The ordinary chrome_* tools without device are the agent machine's browser. Keep the requested Mac when a call is refused. " +
 	"A `needs_permission` result with requestId means there is an approval card. Ask the person to decide, then issue a new call after they approve. " +
-	"`devices_off` means devices are switched off on the hub (устройства выключены на хабе). " +
-	"`device_not_found` means no paired Mac; `device_offline` means the paired Mac is not online.\n\n"
+	"`devices_off` means devices are switched off on the hub. If the result has `desktopRequest`, tell the person to decide on the enable card. " +
+	"The original call can continue after approval while it is still waiting. " +
+	"`device_not_found` means no paired Mac; if there is an app-opening card, direct the person to it. `device_offline` means the paired Mac is not online.\n\n"
 
 // sideWidgetsPromptText is the workspace prompt's part on the widgets under the chat's right column and the left menu
 // what an agent makes itself, and what it shows the person where to do.

@@ -21,23 +21,64 @@ const draft = (): DraftKey => `design:paste-${(n += 1)}`;
 // second of waitFor (GitHub ci / web, 21.11).
 const waitFor = (check: () => void) => waitForOnce(check, { timeout: 5000 });
 
-afterEach(() => toast.mockReset());
+afterEach(() => {
+  toast.mockReset();
+  vi.unstubAllGlobals();
+});
 
 describe('the files of one message', () => {
+  it('shows the image and its size before hashing, and cancels the worker on removal', async () => {
+    const terminate = vi.fn();
+    const postMessage = vi.fn();
+    vi.stubGlobal(
+      'Worker',
+      class {
+        terminate = terminate;
+        postMessage = postMessage;
+      },
+    );
+    const createObjectURL = vi.fn(() => 'blob:preview');
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal(
+      'URL',
+      class extends URL {
+        static createObjectURL = createObjectURL;
+        static revokeObjectURL = revokeObjectURL;
+      },
+    );
+    const key = draft();
+    const { result } = renderHook(() => useUploads(null, key, []));
+    const otherField = renderHook(() => useUploads(null, key, []));
+    const file = picture([1, 2, 3], 'pending.png');
+    act(() => result.current.onFiles([file]));
+    expect(result.current.attachments).toMatchObject([
+      { name: file.name, size: 3, preview: 'blob:preview', status: 'uploading' },
+    ]);
+    expect(otherField.result.current.uploading).toBe(true);
+    await waitFor(() => expect(postMessage).toHaveBeenCalledExactlyOnceWith(file));
+    act(() => otherField.result.current.onRemove(result.current.attachments[0].id));
+    expect(terminate).toHaveBeenCalledOnce();
+    expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:preview');
+    await waitFor(() => expect(result.current.uploading).toBe(false));
+    expect(result.current.attachments).toEqual([]);
+  });
+
   it('take the same picture once, however often it comes, and say so', async () => {
-    const { result } = renderHook(() => useUploads(null, draft(), []));
+    const key = draft();
+    const { result } = renderHook(() => useUploads(null, key, []));
     act(() => {
       result.current.onFiles([picture([1, 2, 3], 'shot.png')]);
       result.current.onFiles([picture([1, 2, 3], 'shot.png')]);
     });
     await waitFor(() => expect(toast).toHaveBeenCalledWith(t('next.upload.already')));
-    expect(result.current.attachments.map((a) => a.name)).toEqual(['shot.png']);
+    await waitFor(() => expect(result.current.attachments.map((a) => a.name)).toEqual(['shot.png']));
   });
 
   it('take two different pictures', async () => {
-    const { result } = renderHook(() => useUploads(null, draft(), []));
+    const key = draft();
+    const { result } = renderHook(() => useUploads(null, key, []));
     act(() => result.current.onFiles([picture([1], 'a.png'), picture([2], 'b.png')]));
-    await waitFor(() => expect(result.current.attachments).toHaveLength(2));
+    await waitFor(() => expect(result.current.attachments.map((a) => a.status)).toEqual(['error', 'error']));
     expect(toast).not.toHaveBeenCalled();
   });
 
@@ -46,19 +87,23 @@ describe('the files of one message', () => {
     const island = renderHook(() => useUploads(null, key, []));
     const chat = renderHook(() => useUploads(null, key, []));
     act(() => island.result.current.onFiles([picture([4, 4], 'a.png')]));
-    await waitFor(() => expect(island.result.current.attachments).toHaveLength(1));
+    await waitFor(() => expect(island.result.current.attachments[0]?.status).toBe('error'));
     act(() => chat.result.current.onFiles([picture([4, 4], 'a.png')]));
     await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
-    expect(chat.result.current.attachments).toHaveLength(0);
+    await waitFor(() => {
+      expect(chat.result.current.attachments).toHaveLength(1);
+      expect(chat.result.current.attachments).toEqual(island.result.current.attachments);
+    });
   });
 
   it('take a picture again once it was removed', async () => {
-    const { result } = renderHook(() => useUploads(null, draft(), []));
+    const key = draft();
+    const { result } = renderHook(() => useUploads(null, key, []));
     act(() => result.current.onFiles([picture([5], 'a.png')]));
-    await waitFor(() => expect(result.current.attachments).toHaveLength(1));
+    await waitFor(() => expect(result.current.attachments[0]?.status).toBe('error'));
     act(() => result.current.onRemove(result.current.attachments[0].id));
     act(() => result.current.onFiles([picture([5], 'a.png')]));
-    await waitFor(() => expect(result.current.attachments).toHaveLength(1));
+    await waitFor(() => expect(result.current.attachments[0]?.status).toBe('error'));
     expect(toast).not.toHaveBeenCalled();
   });
 });
