@@ -13,18 +13,25 @@ func foreground() -> String {
     return "\(app.bundleIdentifier ?? "unknown") (pid \(app.processIdentifier))"
 }
 
-func exposedTitleBar(of pid: Int) -> CGPoint? {
-    let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+func onscreenWindows() -> [[String: Any]] {
+    CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
         as? [[String: Any]] ?? []
+}
+
+func bounds(of window: [String: Any]) -> CGRect? {
+    guard let bounds = window[kCGWindowBounds as String] as? [String: Double],
+          let x = bounds["X"], let y = bounds["Y"],
+          let width = bounds["Width"], let height = bounds["Height"] else { return nil }
+    return CGRect(x: x, y: y, width: width, height: height)
+}
+
+func exposedTitleBar(of pid: Int) -> CGPoint? {
     var above: [CGRect] = []
     let screen = CGDisplayBounds(CGMainDisplayID())
-    for row in rows {
-        guard let bounds = row[kCGWindowBounds as String] as? [String: Double],
-              let x = bounds["X"], let y = bounds["Y"],
-              let width = bounds["Width"], let height = bounds["Height"],
+    for row in onscreenWindows() {
+        guard let rect = bounds(of: row),
               row[kCGWindowLayer as String] as? Int == 0,
               (row[kCGWindowAlpha as String] as? Double ?? 1) > 0 else { continue }
-        let rect = CGRect(x: x, y: y, width: width, height: height)
         if row[kCGWindowOwnerPID as String] as? Int == pid,
            rect.width >= 300, rect.height >= 160 {
             for fraction in [CGFloat(0.5), 0.3, 0.7] {
@@ -43,7 +50,7 @@ func findTitleBar(of pid: Int, for seconds: TimeInterval) -> CGPoint? {
     let until = Date().addingTimeInterval(seconds)
     repeat {
         if let point = exposedTitleBar(of: pid) { return point }
-        Thread.sleep(forTimeInterval: 0.05)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
     } while Date() < until
     return nil
 }
@@ -55,6 +62,16 @@ func click(_ point: CGPoint) {
     }
     down.post(tap: .cghidEventTap)
     Thread.sleep(forTimeInterval: 0.04)
+    up.post(tap: .cghidEventTap)
+}
+
+func hideFrontmostTestBrowser(_ browser: NSRunningApplication) {
+    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == browser.processIdentifier,
+          let down = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(4), keyDown: true),
+          let up = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(4), keyDown: false) else { return }
+    down.flags = .maskCommand
+    up.flags = .maskCommand
+    down.post(tap: .cghidEventTap)
     up.post(tap: .cghidEventTap)
 }
 
@@ -85,16 +102,27 @@ func allowLocalTestNetwork() throws {
         fail("A different system dialog is in front of the Harnessly window")
     }
     let screen = CGDisplayBounds(CGMainDisplayID())
-    click(CGPoint(x: screen.minX + screen.width * button.box.midX,
-                  y: screen.minY + screen.height * (1 - button.box.midY)))
+    let point = CGPoint(x: screen.minX + screen.width * button.box.midX,
+                        y: screen.minY + screen.height * (1 - button.box.midY))
+    let matching = onscreenWindows().compactMap { row -> (id: Int, area: CGFloat)? in
+        guard row[kCGWindowOwnerPID as String] as? Int == Int(owner.processIdentifier),
+              let id = row[kCGWindowNumber as String] as? Int, let rect = bounds(of: row),
+              rect.contains(point) else { return nil }
+        return (id, rect.width * rect.height)
+    }
+    guard let dialog = matching.min(by: { $0.area < $1.area }) else {
+        fail("Could not identify the visible local network dialog")
+    }
+    click(point)
     let deadline = Date().addingTimeInterval(6)
-    while NSWorkspace.shared.frontmostApplication?.bundleIdentifier == systemDialog && Date() < deadline {
-        Thread.sleep(forTimeInterval: 0.05)
-    }
-    guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier != systemDialog else {
-        fail("The local network dialog did not close after clicking Allow")
-    }
-    print("Allowed the confirmed Harnessly local network prompt on the test runner")
+    repeat {
+        if !onscreenWindows().contains(where: { $0[kCGWindowNumber as String] as? Int == dialog.id }) {
+            print("Allowed the confirmed Harnessly local network prompt on the test runner")
+            return
+        }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+    } while Date() < deadline
+    fail("The local network dialog did not close after clicking Allow")
 }
 
 guard CommandLine.arguments.count == 2, let pid = Int(CommandLine.arguments[1]), pid > 1,
@@ -120,15 +148,17 @@ if point == nil,
     if systemBrowser || otherInstance {
         // Move only the known browser or another copy of this CI app aside.
         print("Moving the covering window aside: \(foreground())")
-        _ = covering.hide()
+        if systemBrowser {
+            hideFrontmostTestBrowser(covering)
+        } else {
+            _ = covering.hide()
+        }
     }
 }
 
 point = point ?? findTitleBar(of: pid, for: 8)
 guard let point else {
-    let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-        as? [[String: Any]] ?? []
-    for row in rows.prefix(12) {
+    for row in onscreenWindows().prefix(12) {
         let owner = row[kCGWindowOwnerName as String] ?? "unknown"
         let layer = row[kCGWindowLayer as String] ?? "unknown"
         let bounds = row[kCGWindowBounds as String] ?? "unknown"

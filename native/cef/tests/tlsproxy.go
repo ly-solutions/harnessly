@@ -12,6 +12,7 @@ import (
 )
 
 func main() {
+	log.SetFlags(log.LstdFlags | log.LUTC | log.Lmicroseconds)
 	listen := flag.String("listen", "", "TLS listener")
 	target := flag.String("target", "", "HTTP hub URL")
 	cert := flag.String("cert", "", "server certificate")
@@ -27,6 +28,13 @@ func main() {
 		r.Out.Host = r.In.Host
 		r.SetXForwarded()
 	}}
-	server := &http.Server{Addr: *listen, Handler: proxy, ReadHeaderTimeout: 5 * time.Second}
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/.well-known/harnessly", "/api/auth/desktop/authorize", "/api/auth/desktop/exchange", "/api/me", "/", "/agents/":
+			log.Printf("%s %s", r.Method, r.URL.Path)
+		}
+		proxy.ServeHTTP(w, r)
+	})
+	server := &http.Server{Addr: *listen, Handler: handler, ReadHeaderTimeout: 5 * time.Second}
 	log.Fatal(server.ListenAndServeTLS(*cert, *key))
 }

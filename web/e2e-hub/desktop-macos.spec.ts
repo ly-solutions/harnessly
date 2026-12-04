@@ -1,5 +1,5 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, truncateSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, truncateSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -405,6 +405,10 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
       desktop?.kill();
       voice?.kill();
       site.close();
+      if (stack && process.env.E2E_LOGS_DIR) {
+        const tlsLog = join(stack.root, 'tls.log');
+        if (existsSync(tlsLog)) copyFileSync(tlsLog, join(process.env.E2E_LOGS_DIR, 'desktop-tls.log'));
+      }
       await stack?.stop();
     }
   }

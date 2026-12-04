@@ -74,10 +74,14 @@ jobs:
         run: |
           mkdir -p "$E2E_LOGS_DIR"
           sudo -n /usr/bin/log stream --style compact --level debug --predicate \
-            '(process == "nehelper" OR process == "UserEventAgent") AND (eventMessage CONTAINS[c] "local network" OR eventMessage CONTAINS[c] "ru.harnessly.desktop")' \
+            '((process == "nehelper" OR process == "UserEventAgent") AND (eventMessage CONTAINS[c] "local network" OR eventMessage CONTAINS[c] "ru.harnessly.desktop")) OR (process == "kernel" AND eventMessage CONTAINS "NECP")' \
             > "$E2E_LOGS_DIR/local-network-policy.log" 2>&1 &
           stream=$!
-          trap 'sudo -n kill "$stream" 2>/dev/null || true' EXIT
+          sudo -n /usr/sbin/tcpdump -i pktap,all -k NP -n -l -q -s 96 \
+            '((ip multicast or ip6 multicast) and udp) or (net 127.0.0.0/8 and tcp[tcpflags] & tcp-syn != 0)' \
+            > "$E2E_LOGS_DIR/macos-local-sockets.log" 2>&1 &
+          packets=$!
+          trap 'sudo -n kill "$stream" "$packets" 2>/dev/null || true' EXIT
           pnpm exec playwright test --config playwright.hub.config.ts e2e-hub/desktop-macos.spec.ts
       - uses: actions/upload-artifact@v7
         if: always()
@@ -88,5 +92,6 @@ jobs:
             ${{ runner.temp }}/desktop-journey-logs
       - name: Remove the journey's test issuer
         if: always()
+        continue-on-error: true
         timeout-minutes: 2
         run: native/cef/tests/macos-test-ca.sh remove "$RUNNER_TEMP/desktop-tls"
