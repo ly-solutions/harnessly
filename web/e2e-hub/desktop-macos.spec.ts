@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { dirname, join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { startStack, type Stack } from './stack';
-import { idleCpu, measureChrome, measureStartup, visibleWindow } from './desktop-perf';
+import { idleCpu, measureChrome, visibleWindow } from './desktop-perf';
 
 const app = process.env.HARNESSLY_TEST_MAC_APP;
 test.skip(process.platform !== 'darwin' || !app, 'Requires the signed macOS CI test bundle');
@@ -211,7 +211,8 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
       const cef = JSON.parse(readFileSync(proof, 'utf8'));
       cef.idle = idle;
       cef.firstWindowMs = await firstWindow;
-      cef.startup = await measureStartup(binary, stack.root, profile);
+      console.log(JSON.stringify({ cef }, null, 2));
+      await testInfo.attach('CEF baseline', { body: JSON.stringify(cef), contentType: 'application/json' });
       const chrome = await measureChrome(stack.root, cef.address, page.context());
       const evidence = JSON.stringify({ cef, chrome }, null, 2);
       console.log(evidence);
