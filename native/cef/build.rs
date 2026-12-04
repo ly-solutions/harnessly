@@ -26,6 +26,7 @@ fn build_xpc() {
 
     for source in [
         "macos/DesktopAgent.swift",
+        "macos/StartupWindow.swift",
         "macos/DesktopAgent.h",
         "../bridge/AgentXPCSigning.swift",
         "../bridge/AgentXPC.gen.h",
@@ -54,6 +55,7 @@ fn build_xpc() {
         "-import-objc-header",
         "macos/DesktopAgent.h",
         "macos/DesktopAgent.swift",
+        "macos/StartupWindow.swift",
         "../bridge/AgentXPCSigning.swift",
     ]);
     println!("cargo:rerun-if-changed=macos/EditorSmoke.swift");

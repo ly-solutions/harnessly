@@ -383,17 +383,26 @@ fn invoke(call: BrowserCall) -> Reply {
             "The tab belongs to a different conversation",
         );
     }
-    let pane = state
-        .lock()
-        .unwrap()
-        .windows
-        .get(&workspace)
-        .map(|shell| shell.pane.clone());
-    let Some(pane) = pane else {
+    let shell = state.lock().unwrap().windows.get(&workspace).cloned();
+    let Some(shell) = shell else {
         return failure(
             RefusalCode::UiUnavailable,
             "The workspace window is unavailable",
         );
+    };
+    let pane = if matches!(operation, "chrome_open" | "chrome_navigate") {
+        match shell.ensure_browser_pane() {
+            Ok(pane) => pane,
+            Err(error) => return failure(RefusalCode::UiUnavailable, desktop::err(error)),
+        }
+    } else {
+        let Some(pane) = shell.browser_pane() else {
+            return failure(
+                RefusalCode::TargetClosed,
+                "The conversation has no browser yet",
+            );
+        };
+        pane
     };
     let deadline = Instant::now() + Duration::from_millis(remaining.min(30_000));
     match pane.tool(operation, &call.conversation_id, args, deadline) {

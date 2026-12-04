@@ -1,0 +1,12 @@
+id: open-native-browser
+title: Внешний HTTPS-адрес открывается в браузере текущего разговора на Mac
+tags: [pane, desktop]
+timeout_s: 120
+covers:
+  - internal/hlcli/help.go
+  - internal/panel/panel.go
+  - internal/paneintents/**
+prompt: Открой https://example.com/ в панели этого разговора в Harnessly на моём Mac.
+expect:
+  - name: requested the native pane in the current conversation
+    pane: {tab: '^native-browser$', target: '^https://example\.com/$'}

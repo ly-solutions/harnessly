@@ -1,10 +1,11 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, truncateSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, join, resolve } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { startStack, type Stack } from './stack';
+import { idleCpu, measureChrome, measureStartup, visibleWindow } from './desktop-perf';
 
 const app = process.env.HARNESSLY_TEST_MAC_APP;
 test.skip(process.platform !== 'darwin' || !app, 'Requires the signed macOS CI test bundle');
@@ -137,7 +138,9 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
   });
   const ownerEmail = 'owner@example.com';
   const tlsDir = process.env.HARNESSLY_TEST_MAC_TLS;
+  const externalPage = process.env.HARNESSLY_TEST_EXTERNAL_PAGE || 'https://example.com/';
   const proxy = process.env.HARNESSLY_TEST_TLS_PROXY;
+  const isPerformance = process.env.HARNESSLY_TEST_MAC_PERF === '1';
 
   try {
     const tls =
@@ -160,25 +163,51 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
     const address = site.address();
     if (!address || typeof address === 'string') throw new Error('CEF test site did not bind a TCP port');
     const proof = join(stack.root, 'desktop-proof');
-    desktopPID = `${proof}.pid`;
-    const appLogs = process.env.E2E_LOGS_DIR ?? stack.root;
-    mkdirSync(appLogs, { recursive: true });
-    const stdout = join(appLogs, 'desktop-app.stdout');
-    const stderr = join(appLogs, 'desktop-app.stderr');
-    writeFileSync(stdout, '');
-    writeFileSync(stderr, '');
-    const args = ['-n', '-W', '-a', resolve(app!), '--stdout', stdout, '--stderr', stderr];
+    const binary = join(resolve(app!), 'Contents', 'MacOS', 'harnessly-cef');
+    const profile = join(stack.root, 'mac-profile');
+    const launched = performance.now();
     const environment = {
-      HARNESSLY_CEF_HOME: join(stack.root, 'mac-profile'),
+      HARNESSLY_CEF_HOME: profile,
       HARNESSLY_CEF_ONBOARDING_SMOKE: proof,
       HARNESSLY_CEF_JOURNEY_HUB: stack.hub,
+      HARNESSLY_CEF_TEST_EXTERNAL_PAGE: externalPage,
       HARNESSLY_CEF_JOURNEY_BROWSER: `http://127.0.0.1:${address.port}/`,
     };
-    for (const [key, value] of Object.entries(environment)) args.push('--env', `${key}=${value}`);
-    desktop = spawn('/usr/bin/open', [...args, '--args', '--hub', stack.hub], {
-      stdio: ['ignore', 'inherit', 'inherit'],
-    });
-    const desktopErrors = () => readFileSync(stderr, 'utf8').slice(-4096);
+    let desktopErrors: () => string;
+    if (isPerformance) {
+      const dragFile = join(stack.root, 'perf-50mib.bin');
+      writeFileSync(dragFile, '');
+      truncateSync(dragFile, 50 * 1024 * 1024);
+      desktop = spawn(binary, ['--hub', stack.hub], {
+        env: { ...process.env, ...environment },
+        stdio: ['ignore', 'inherit', 'pipe'],
+      });
+      let stderr = '';
+      desktop.stderr?.setEncoding('utf8');
+      desktop.stderr?.on('data', (text: string) => {
+        process.stderr.write(text);
+        stderr = (stderr + text).slice(-4096);
+      });
+      desktopErrors = () => stderr;
+    } else {
+      desktopPID = `${proof}.pid`;
+      const appLogs = process.env.E2E_LOGS_DIR ?? stack.root;
+      mkdirSync(appLogs, { recursive: true });
+      const stdout = join(appLogs, 'desktop-app.stdout');
+      const stderr = join(appLogs, 'desktop-app.stderr');
+      writeFileSync(stdout, '');
+      writeFileSync(stderr, '');
+      const args = ['-n', '-W', '-a', resolve(app!), '--stdout', stdout, '--stderr', stderr];
+      for (const [key, value] of Object.entries(environment)) args.push('--env', `${key}=${value}`);
+      desktop = spawn('/usr/bin/open', [...args, '--args', '--hub', stack.hub], {
+        stdio: ['ignore', 'inherit', 'inherit'],
+      });
+      desktopErrors = () => readFileSync(stderr, 'utf8').slice(-4096);
+    }
+    const firstWindow =
+      isPerformance && desktop.pid
+        ? visibleWindow(desktop.pid, launched).catch((error: unknown) => ({ error: String(error) }))
+        : null;
     let launchError: Error | undefined;
     let earlyExit: number | null | undefined;
     const exit = new Promise<number | null>((done) => {
@@ -246,12 +275,25 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
     const machine = await stack.registerMachine({
       code: (await registration.json()).code,
       name: 'Desktop CI',
-      seed: cliBash
-        ? (dataDir) => {
-            const cli = join(dirname(dataDir), 'bin', 'claude');
-            writeFileSync(cli, readFileSync(cli, 'utf8').replaceAll('/bin/bash', cliBash));
-          }
-        : undefined,
+      waitForEnvironmentRunner: !isPerformance,
+      seed(dataDir) {
+        const home = dirname(dataDir);
+        const cli = join(home, 'bin', 'claude');
+        if (cliBash) writeFileSync(cli, readFileSync(cli, 'utf8').replaceAll('/bin/bash', cliBash));
+        if (isPerformance) {
+          writeFileSync(
+            join(home, '.fake-reply.md'),
+            'Fake agent reply: Desktop journey chat\n\n' +
+              Array.from(
+                { length: 250 },
+                (_, index) => `**Benchmark item ${index + 1}** with an inline \`value\` and ordinary text.`,
+              ).join('\n\n'),
+          );
+        } else {
+          const harnessly = join(process.env.E2E_BIN_DIR!, 'harnessly');
+          writeFileSync(join(home, '.desktop-e2e-open'), `${externalPage}\n${harnessly}\n`);
+        }
+      },
     });
     await expect
       .poll(
@@ -269,6 +311,29 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
 
     await page.getByRole('button', { name: /^(Continue|Продолжить)$/ }).click();
     await expect(page).toHaveURL(/\/callback\?/, { timeout: 30_000 });
+
+    if (isPerformance) {
+      expect(desktop.pid).toBeTruthy();
+      await expect.poll(() => existsSync(`${proof}.gpu-ready`), { timeout: 150_000 }).toBe(true);
+      const idle = await idleCpu(desktop.pid!);
+      writeFileSync(`${proof}.gpu-done`, '');
+      expect(await exit).toBe(0);
+      expect(existsSync(proof), desktopErrors()).toBe(true);
+      const cef = JSON.parse(readFileSync(proof, 'utf8'));
+      cef.idle = idle;
+      cef.firstWindowMs = await firstWindow;
+      const startupError: string[] = [];
+      cef.startup = await measureStartup(binary, stack.root, profile).catch((error: unknown) => {
+        startupError.push(String(error));
+        return null;
+      });
+      const chrome = await measureChrome(stack.root, cef.address, page.context());
+      const evidence = JSON.stringify({ cef, chrome }, null, 2);
+      console.log(evidence);
+      await testInfo.attach('desktop performance', { body: evidence, contentType: 'application/json' });
+      expect(startupError).toEqual([]);
+      return;
+    }
 
     expect(await exit).toBe(0);
     expect(existsSync(proof), `desktop finished without its success proof:\n${desktopErrors()}`).toBe(true);
@@ -298,7 +363,12 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
       result.computerUseWithoutGrant = 'needs_permission';
       result.filePermissionAskOnUse = true;
     }
-    expect(result).toMatchObject({ onboarding: true, chat: true, browser: true });
+    expect(result).toMatchObject({
+      onboarding: true,
+      chat: true,
+      browser: true,
+      externalPage: new URL(externalPage).origin,
+    });
     expect(['accepted', 'suppressed']).toContain(result.notificationRequest);
     await testInfo.attach('desktop journey result', {
       body: JSON.stringify(result),

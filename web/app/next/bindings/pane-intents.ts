@@ -8,6 +8,8 @@ import { parseIntents, planIntents, SEEN_LIMIT, type IPaneIntent } from '@/next/
 import { calmPoll } from '@/next/core/net/calm-poll';
 import type { MachineId } from '@/next/protocol/v2';
 import { paneAutoStateSnapshot } from '@/next/stores/pane-auto';
+import { nativeShellNow } from '@/next/lib/native/native';
+import { supportsNativePane } from '@/next/features/browser/open-in-agent-browser';
 import { PHONE_QUERY } from '@/next/ui/use-media';
 
 /** The new interface keeps no status socket: while the conversation is on screen, its intents are asked this often. */
@@ -67,6 +69,7 @@ export const usePaneIntents = (
       auto: auto.on,
       kinds: auto.kinds,
       appCatalogPending,
+      nativeBrowser: supportsNativePane(nativeShellNow()),
     });
     if (!plan || plan.settled.length === 0) return changed;
     writeSeen(tab, plan.settled);
