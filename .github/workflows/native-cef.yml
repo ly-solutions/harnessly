@@ -197,6 +197,7 @@ jobs:
           xcrun swiftc -O ../../tools/desktop-bench/window-probe.swift -o "$RUNNER_TEMP/first-window"
           echo "HARNESSLY_TEST_MAC_WINDOW_PROBE=$RUNNER_TEMP/first-window" >> "$GITHUB_ENV"
           echo "HARNESSLY_TEST_MAC_PERF=1" >> "$GITHUB_ENV"
+          echo "HARNESSLY_TEST_MAC_STARTUP_ONLY=1" >> "$GITHUB_ENV"
       - name: Test hub sign-in, Agent pairing, chat and native pane
         working-directory: web
         env:
@@ -246,7 +247,9 @@ jobs:
         if: always() && github.ref == 'refs/heads/bench/hrn-1933-startup-ab-current'
         with:
           name: harnessly-desktop-startup-sourcemaps
-          path: web/dist/assets/*.map
+          path: |
+            web/dist/assets/*.map
+            web/dist/assets/*.js
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
         if: always()

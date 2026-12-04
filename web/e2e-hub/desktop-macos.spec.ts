@@ -344,6 +344,13 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
         startupError.push(String(error));
         return null;
       });
+      const startup = JSON.stringify({ startup: cef.startup, errors: startupError }, null, 2);
+      await testInfo.attach('desktop startup', { body: startup, contentType: 'application/json' });
+      if (process.env.HARNESSLY_TEST_MAC_STARTUP_ONLY === '1') {
+        console.log(startup);
+        expect(startupError).toEqual([]);
+        return;
+      }
       const chrome = await measureChrome(stack.root, cef.address, page.context());
       const evidence = JSON.stringify({ cef, chrome }, null, 2);
       console.log(evidence);
