@@ -28,3 +28,9 @@ func smokeMenuKey(_ handle: UnsafeRawPointer, _ character: UInt8, _ keyCode: UIn
     }
     return NSApp.mainMenu?.performKeyEquivalent(with: event) == true
 }
+
+@_cdecl("hl_cef_smoke_window_is_active")
+func smokeWindowIsActive(_ handle: UnsafeRawPointer) -> Bool {
+    let window = Unmanaged<NSWindow>.fromOpaque(handle).takeUnretainedValue()
+    return NSApp.isActive && window.isKeyWindow && window.isMainWindow
+}

@@ -96,7 +96,7 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
       '127.0.0.1',
       tls,
     );
-    const page = await browser.newPage();
+    let page = await browser.newPage();
     await new Promise<void>((ready, fail) => site.listen(0, '127.0.0.1', ready).once('error', fail));
     const address = site.address();
     if (!address || typeof address === 'string') throw new Error('CEF test site did not bind a TCP port');
@@ -203,6 +203,9 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
     } catch (error) {
       // Retry an idempotent navigation when Chromium's initial loopback socket disconnects.
       if (!(error instanceof Error) || !error.message.includes('net::ERR_SOCKET_NOT_CONNECTED')) throw error;
+      // Chromium may still commit its error page after goto rejects.
+      await page.close();
+      page = await browser.newPage();
       await page.goto(authorize);
     }
     await expect(page).toHaveURL(/\/signin/);

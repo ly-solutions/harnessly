@@ -221,7 +221,7 @@ LABEL org.opencontainers.image.title="harnessly hub" \
       org.opencontainers.image.source="https://github.com/ly-solutions/harnessly" \
       org.opencontainers.image.licenses="AGPL-3.0-only"
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates \
+ && apt-get install -y --no-install-recommends ca-certificates nodejs \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --uid 10002 --user-group --no-create-home --shell /usr/sbin/nologin hub \
  && mkdir -p /var/lib/harnessly-hub /run/harnessly \

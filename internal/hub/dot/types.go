@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/hub/auth"
+	"github.com/ly-solutions/harnessly/internal/hub/eventbus"
 	"github.com/ly-solutions/harnessly/internal/hub/httpx"
 	"github.com/ly-solutions/harnessly/internal/hub/link"
 	"github.com/ly-solutions/harnessly/internal/hub/ratelimit"
@@ -120,6 +121,7 @@ type SendTelegramFunc func(ctx context.Context, userID, chatID, text string) err
 type Deps struct {
 	DB           *store.DB
 	Sources      *sources.Service
+	Bus          *eventbus.Bus
 	Gate         Gate
 	Links        Linker
 	Limiter      *ratelimit.Limiter
@@ -189,6 +191,7 @@ type WatchItem struct {
 	ExpiresAt   int64      `json:"expiresAt,omitempty"`
 	CreatedAt   int64      `json:"createdAt"`
 	UpdatedAt   int64      `json:"updatedAt"`
+	Expectation bool       `json:"expectation,omitempty"`
 	Links       []ItemLink `json:"links,omitempty"`
 }
 
@@ -325,6 +328,7 @@ type WorkerReport struct {
 	StepNote     string            `json:"stepNote,omitempty"`
 	Attachment   *Attachment       `json:"attachment,omitempty"`
 	Actions      []ActionButton    `json:"actions,omitempty"`
+	WatchPlan    json.RawMessage   `json:"watchPlan,omitempty"`
 	WatchUpserts []WatchUpsertSpec `json:"watchUpserts,omitempty"`
 	WatchDone    []string          `json:"watchDone,omitempty"`
 	Urgent       bool              `json:"urgent,omitempty"`

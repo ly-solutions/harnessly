@@ -58,9 +58,24 @@ func (c *cli) dotRun() (runID, token, port string, err error) {
 
 func (c *cli) dot(args []string) error {
 	if len(args) == 0 {
-		return usageErr("dot needs a subcommand: report")
+		return usageErr("dot needs a subcommand: watch or report")
 	}
 	switch args[0] {
+	case "watch":
+		text := strings.TrimSpace(strings.Join(args[1:], " "))
+		if text == "" {
+			return usageErr("harnessly dot watch PHRASE")
+		}
+		raw, err := c.request("POST", "/api/cli/dot/watch", nil, map[string]string{"text": text})
+		if err != nil {
+			return err
+		}
+		if c.json {
+			c.printRaw(raw)
+		} else {
+			c.out("Дот проверяет источник и фильтр. Итог появится в Повестке.\n")
+		}
+		return nil
 	case "report":
 		return c.dotReport(args[1:])
 	}
@@ -79,6 +94,7 @@ func (c *cli) dotReport(args []string) error {
 		"watch-wake":   "watch-wake",
 		"watch-ref":    "watch-ref",
 		"watch-notes":  "watch-notes",
+		"watch-plan":   "watch-plan",
 		"watch-done":   "watch-done",
 		"draft":        "draft",
 		"draft-title":  "draft-title",
@@ -106,6 +122,13 @@ func (c *cli) dotReport(args []string) error {
 	}
 
 	var artifacts []map[string]any
+	if raw := f.values["watch-plan"]; raw != "" {
+		var plan map[string]any
+		if len(raw) > 64<<10 || json.Unmarshal([]byte(raw), &plan) != nil || plan == nil {
+			return usageErr("--watch-plan must be a JSON object up to 64 KiB")
+		}
+		artifacts = append(artifacts, map[string]any{"kind": "watch_plan", "plan": plan})
+	}
 	if wt := strings.TrimSpace(f.values["watch-title"]); wt != "" {
 		wk := strings.ToLower(strings.TrimSpace(f.values["watch-kind"]))
 		if wk == "" {

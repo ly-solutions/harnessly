@@ -96,6 +96,11 @@ func applyReportArtifacts(rep *WorkerReport, artifacts []map[string]any, now tim
 	for _, a := range artifacts {
 		kind := strings.ToLower(strField(a, "kind"))
 		switch kind {
+		case "watch_plan":
+			raw, _ := json.Marshal(a["plan"])
+			if len(raw) > 0 && len(raw) <= 64<<10 {
+				rep.WatchPlan = raw
+			}
 		case "watch_upsert":
 			if len(rep.WatchUpserts) >= maxWatchUpsertsPerReport {
 				continue

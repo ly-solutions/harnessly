@@ -3794,6 +3794,124 @@
         }
       ]
     },
+    "dot_expectation_events": {
+      "columns": [
+        {
+          "name": "item_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "seq",
+          "type": "BIGINT",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "item_id",
+        "seq"
+      ]
+    },
+    "dot_expectation_versions": {
+      "columns": [
+        {
+          "name": "item_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "version",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "script",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "examples",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "created_at",
+          "type": "BIGINT",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "item_id",
+        "version"
+      ]
+    },
+    "dot_expectations": {
+      "columns": [
+        {
+          "name": "item_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "request",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "plan",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "version",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "last_seq",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "pending_run",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "error_day",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "error_count",
+          "type": "INTEGER",
+          "notNull": true
+        },
+        {
+          "name": "paused",
+          "type": "INTEGER",
+          "notNull": true
+        },
+        {
+          "name": "skipped_count",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "skipped_seq",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "review_day",
+          "type": "TEXT",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "item_id"
+      ]
+    },
     "dot_item_links": {
       "columns": [
         {

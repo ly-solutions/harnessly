@@ -60,7 +60,11 @@ func (m *Managed) NativeRead(ctx context.Context, b hubproto.Binding, tool strin
 		return nil, err
 	}
 	text := res.agentText(Conn{Name: b.Name, Connector: in.Connector})
-	return json.Marshal(map[string]any{"content": []map[string]string{{"type": "text", "text": text}}})
+	out := map[string]any{"content": []map[string]string{{"type": "text", "text": text}}}
+	if len(res.Structured) != 0 {
+		out["structuredContent"] = res.Structured
+	}
+	return json.Marshal(out)
 }
 
 // WithRemoteReads adds the owner's remote source connections to CLI discovery without

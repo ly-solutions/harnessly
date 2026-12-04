@@ -3794,6 +3794,124 @@
         }
       ]
     },
+    "dot_expectation_events": {
+      "columns": [
+        {
+          "name": "item_id",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "seq",
+          "type": "bigint",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "item_id",
+        "seq"
+      ]
+    },
+    "dot_expectation_versions": {
+      "columns": [
+        {
+          "name": "item_id",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "version",
+          "type": "bigint",
+          "notNull": true
+        },
+        {
+          "name": "script",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "examples",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "created_at",
+          "type": "bigint",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "item_id",
+        "version"
+      ]
+    },
+    "dot_expectations": {
+      "columns": [
+        {
+          "name": "item_id",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "request",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "plan",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "version",
+          "type": "bigint",
+          "notNull": true
+        },
+        {
+          "name": "last_seq",
+          "type": "bigint",
+          "notNull": true
+        },
+        {
+          "name": "pending_run",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "error_day",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "error_count",
+          "type": "integer",
+          "notNull": true
+        },
+        {
+          "name": "paused",
+          "type": "integer",
+          "notNull": true
+        },
+        {
+          "name": "skipped_count",
+          "type": "bigint",
+          "notNull": true
+        },
+        {
+          "name": "skipped_seq",
+          "type": "bigint",
+          "notNull": true
+        },
+        {
+          "name": "review_day",
+          "type": "text",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "item_id"
+      ]
+    },
     "dot_item_links": {
       "columns": [
         {
@@ -9903,16 +10021,16 @@
       ],
       "indexes": [
         {
+          "name": "teams_parent",
+          "columns": [
+            "parent_team_id"
+          ]
+        },
+        {
           "unique": true,
           "columns": [
             "space_id",
             "slug"
-          ]
-        },
-        {
-          "name": "teams_parent",
-          "columns": [
-            "parent_team_id"
           ]
         }
       ]

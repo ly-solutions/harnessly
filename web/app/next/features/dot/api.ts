@@ -64,6 +64,7 @@ export interface IDotWatchItem {
   status: string;
   wakeAt?: number;
   expiresAt?: number;
+  expectation?: boolean;
   updatedAt: number;
   links?: IDotItemLink[];
 }

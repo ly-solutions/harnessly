@@ -10,6 +10,10 @@ on:
         description: Verify AppKit paste in the authenticated chat launched by macOS
         type: boolean
         default: false
+      clipboard_only:
+        description: Verify the installed chat's AppKit interaction and first reply
+        type: boolean
+        default: false
       test_voice:
         description: Exercise the synthetic microphone and the test voice provider
         type: boolean
@@ -201,14 +205,14 @@ jobs:
         if: inputs.installed_clipboard && steps.cef-smoke.outcome != 'success'
         run: exit 1
       - name: Build the release app
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && !inputs.clipboard_only
         env:
           TAURI_CEF_HELPER_USE_APP_BINARY: "1"
         run: |
           cargo tauri build --bundles app \
             --config "$RUNNER_TEMP/desktop-bundle/bundle.json" -- --locked
       - name: Sign, mount and verify the arm64 disk image
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && !inputs.clipboard_only
         env:
           HARNESSLY_DMG_SCREENSHOT: ${{ runner.temp }}/Harnessly-DMG.png
         run: |
@@ -216,14 +220,14 @@ jobs:
           test ! -e "$CEF_BUNDLE/Contents/Resources/SmokeMicrophone.wav"
           scripts/package-macos.sh "$CEF_BUNDLE" "$RUNNER_TEMP/Harnessly-macOS-arm64.dmg"
       - uses: actions/upload-artifact@v7
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && !inputs.clipboard_only
         with:
           name: harnessly-macos-arm64
           path: ${{ runner.temp }}/Harnessly-macOS-arm64.dmg
           if-no-files-found: error
           archive: false
       - uses: actions/upload-artifact@v7
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && !inputs.clipboard_only
         with:
           name: harnessly-dmg-finder
           path: ${{ runner.temp }}/Harnessly-DMG.png

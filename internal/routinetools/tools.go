@@ -14,6 +14,7 @@ import (
 )
 
 const (
+	ToolWatch  = "watch_add"
 	ToolList   = "routine_list"
 	ToolCreate = "routine_create"
 	ToolUpdate = "routine_update"
@@ -24,7 +25,8 @@ const (
 )
 
 // Instruction is what an agent is told of routines.
-const Instruction = "Routines (регулярные задачи): when the person asks for something to happen again and again — «каждый " +
+const Instruction = "When asked to wait for an event and then do something, pass the person’s original phrase to watch_add. " +
+	"Routines (регулярные задачи): when the person asks for something to happen again and again — «каждый " +
 	"понедельник присылай аналитику», «каждое утро дайджест в файл», «следи за выкатом и пиши, если упал», «раз в неделю " +
 	"проверяй лимиты» — or once at a later time («25-го в 12:00 убери флаг»), make a routine with routine_create (or " +
 	"`harnessly routine create`), never a cron job, /loop or CronCreate of your own: those die with this session. The hub runs " +
@@ -99,6 +101,9 @@ func (Tools) Tools() []any {
 	upd.Set("enabled", jsvalue.NewObject("type", "boolean", "description", "false pauses the routine, true resumes it."))
 	upd.Set("state", str("Replaces the routine's memory; \"\" clears it."))
 	return []any{
+		jsvalue.NewObject("name", ToolWatch,
+			"description", "Ask Dot to wait for an event, then act. Pass the person’s original phrase. Dot verifies the filter before activating the watch and reports in Agenda.",
+			"inputSchema", jsvalue.NewObject("type", "object", "properties", jsvalue.NewObject("text", str("The person’s original phrase.")), "required", []any{"text"})),
 		jsvalue.NewObject("name", ToolList,
 			"description", "The person's routines: id, on or paused, schedule, next start, last runs.",
 			"inputSchema", jsvalue.NewObject("type", "object", "properties", jsvalue.NewObject())),
@@ -125,7 +130,7 @@ func (Tools) Tools() []any {
 
 func (Tools) Has(name string) bool {
 	switch name {
-	case ToolList, ToolCreate, ToolUpdate, ToolRun, ToolRuns, ToolDelete, ToolFire:
+	case ToolWatch, ToolList, ToolCreate, ToolUpdate, ToolRun, ToolRuns, ToolDelete, ToolFire:
 		return true
 	}
 	return false
@@ -271,7 +276,7 @@ func (t Tools) call(ctx context.Context, c hubproto.RoutinesCall) (map[string]an
 	}
 	var out map[string]any
 	_ = json.Unmarshal(raw, &out)
-	if status != 200 {
+	if status != 200 && status != 202 {
 		msg, _ := out["error"].(string)
 		if m, ok := out["message"].(string); ok && m != "" {
 			msg = m
@@ -295,6 +300,16 @@ func (t Tools) Call(ctx context.Context, name string, in *jsvalue.Object) *jsval
 		return mcpserver.TextResult(string(b), false)
 	}
 	switch name {
+	case ToolWatch:
+		if strings.TrimSpace(a.Text) == "" {
+			return fail(fmt.Errorf("укажите фразу ожидания"))
+		}
+		raw, _ := json.Marshal(map[string]string{"text": a.Text})
+		out, err := t.call(ctx, hubproto.RoutinesCall{Op: "watch_add", Body: raw})
+		if err != nil {
+			return fail(err)
+		}
+		return mcpserver.TextResult(fmt.Sprintf("Дот проверяет ожидание (%v). Итог появится в Повестке.", out["runId"]), false)
 	case ToolList:
 		out, err := t.call(ctx, hubproto.RoutinesCall{Op: "list"})
 		if err != nil {

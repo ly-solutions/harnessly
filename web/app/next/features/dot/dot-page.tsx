@@ -299,7 +299,11 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                                 }
                               }}
                             >
-                              {busyAction === `${m.id}:${act.id}` ? 'Отправляю…' : act.label}
+                              {busyAction === `${m.id}:${act.id}`
+                                ? act.kind === 'start_task'
+                                  ? 'Запускаю…'
+                                  : 'Отправляю…'
+                                : act.label}
                             </button>
                           ),
                         )}
@@ -431,13 +435,14 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                         type="button"
                         className="hx-dot__ib"
                         onClick={() => void handleRemoveWatch(it.id)}
-                        aria-label="Удалить"
+                        aria-label={it.expectation ? 'Отменить ожидание' : 'Удалить'}
                       >
-                        <Icon name="x" size="sm" />
+                        {it.expectation ? 'Отменить' : <Icon name="x" size="sm" />}
                       </button>
                     </div>
                     <small>
-                      {it.kind === 'case' ? 'Дело' : 'Будильник'}
+                      {it.expectation ? 'Ожидание' : it.kind === 'case' ? 'Дело' : 'Будильник'}
+                      {it.expectation && it.expiresAt ? ` · до ${formatWake(it.expiresAt)}` : ''}
                       {it.wakeAt ? ` · ${formatWake(it.wakeAt)}` : ''}
                       {it.externalRef ? ` · ${it.externalRef}` : ''}
                     </small>

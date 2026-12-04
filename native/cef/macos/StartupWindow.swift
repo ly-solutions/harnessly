@@ -74,3 +74,35 @@ func raiseStartupView(_ handle: UnsafeRawPointer) -> Bool {
 func finishStartupView(_ handle: UnsafeRawPointer) {
     window(handle).contentView?.subviews.first { $0.identifier == startupViewID }?.removeFromSuperview()
 }
+
+@_cdecl("hl_cef_activate_workspace_window")
+func activateWorkspaceWindow(_ handle: UnsafeRawPointer) {
+    let target = window(handle)
+    let app = NSApplication.shared
+    guard !app.isActive else { return }
+    let bundle = Bundle.main.bundleURL
+    guard bundle.pathExtension == "app" else { return }
+
+    // AppKit activation is cooperative. The system browser can still own the
+    // foreground after sign-in. Ask Launch Services to foreground this running
+    // copy, as it would when the person opens Harnessly from the Dock.
+    let configuration = NSWorkspace.OpenConfiguration()
+    configuration.activates = true
+    configuration.createsNewApplicationInstance = false
+    configuration.allowsRunningApplicationSubstitution = false
+    configuration.promptsUserIfNeeded = false
+    let number = target.windowNumber
+    NSWorkspace.shared.openApplication(at: bundle, configuration: configuration) { running, error in
+        if let error {
+            NSLog("Could not activate the workspace window: %@", error.localizedDescription)
+            return
+        }
+        guard running?.processIdentifier == ProcessInfo.processInfo.processIdentifier else { return }
+        DispatchQueue.main.async {
+            let app = NSApplication.shared
+            if let target = app.window(withWindowNumber: number), target.isVisible {
+                target.makeKeyAndOrderFront(nil)
+            }
+        }
+    }
+}

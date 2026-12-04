@@ -178,13 +178,23 @@ fn send_prompt(chat: &Cdp, prompt: &str) -> Result<()> {
         chat,
         "the visible Send button can receive a click",
         25,
-        r"(() => {
-            const button = document.querySelector('.hx-stage .hx-composer button:has([data-i=arrow-up])');
-            if (!button || button.disabled || button.getAttribute('aria-busy') === 'true') return false;
-            const rect = button.getBoundingClientRect();
-            const x = Math.round(rect.left + rect.width / 2);
-            const y = Math.round(rect.top + rect.height / 2);
-            return button.contains(document.elementFromPoint(x, y)) ? [x, y] : false;
+        r"(async () => {
+            const candidate = () => {
+                const button = document.querySelector('.hx-stage .hx-composer button:has([data-i=arrow-up])');
+                if (!button || button.disabled || button.getAttribute('aria-busy') === 'true') return null;
+                const rect = button.getBoundingClientRect();
+                const x = Math.round(rect.left + rect.width / 2);
+                const y = Math.round(rect.top + rect.height / 2);
+                return button.contains(document.elementFromPoint(x, y)) ? {button, x, y} : null;
+            };
+            const first = candidate();
+            if (!first) return false;
+            await new Promise(requestAnimationFrame);
+            const next = candidate();
+            if (!next || next.button !== first.button || next.x !== first.x || next.y !== first.y) return false;
+            window.__desktopJourneySendClicked = false;
+            next.button.addEventListener('click', event => { window.__desktopJourneySendClicked = event.isTrusted; }, {once: true});
+            return [next.x, next.y];
         })()",
     )?;
     let x = position[0]
@@ -193,13 +203,19 @@ fn send_prompt(chat: &Cdp, prompt: &str) -> Result<()> {
     let y = position[1]
         .as_i64()
         .ok_or("Missing Send button y coordinate")?;
-    for event in ["mousePressed", "mouseReleased"] {
+    for (event, buttons) in [("mousePressed", 1), ("mouseReleased", 0)] {
         chat.command(
             None,
             "Input.dispatchMouseEvent",
-            json!({"type": event, "x": x, "y": y, "button": "left", "clickCount": 1}),
+            json!({"type": event, "x": x, "y": y, "button": "left", "buttons": buttons, "clickCount": 1}),
         )?;
     }
+    when(
+        chat,
+        "Send received the trusted click",
+        10,
+        "window.__desktopJourneySendClicked === true",
+    )?;
     Ok(())
 }
 
@@ -323,6 +339,7 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
     )?;
     let clipboard = env::var_os("HARNESSLY_CEF_JOURNEY_CLIPBOARD").is_some();
     if clipboard {
+        crate::editor_smoke::wait_for_active_window(&ui)?;
         crate::editor_smoke::verify(&ui, &chat, ".hx-stage .hx-composer__input", "chat composer")?;
     }
     evaluate(

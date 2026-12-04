@@ -226,6 +226,7 @@ func readChats(ctx context.Context, api *tg.Client, b *book, limit int, unread b
 	}
 	var sb strings.Builder
 	n := 0
+	var peers []map[string]any
 	for _, d := range ds {
 		if unread && d.Unread == 0 {
 			continue
@@ -244,7 +245,9 @@ func readChats(ctx context.Context, api *tg.Client, b *book, limit int, unread b
 		case p.Bot:
 			kind = "bot"
 		}
-		fmt.Fprintf(&sb, "%d %s [%s] unread %d", d.ID, b.name(d.ID), kind, d.Unread)
+		name := b.name(d.ID)
+		peers = append(peers, map[string]any{"id": strconv.FormatInt(d.ID, 10), "name": p.Title, "kind": kind, "username": p.Username})
+		fmt.Fprintf(&sb, "%d %s [%s] unread %d", d.ID, name, kind, d.Unread)
 		if d.Mentions > 0 {
 			fmt.Fprintf(&sb, ", mentions %d", d.Mentions)
 		}
@@ -266,7 +269,7 @@ func readChats(ctx context.Context, api *tg.Client, b *book, limit int, unread b
 		return connectors.Result{Text: "No chats."}, nil
 	}
 	return connectors.Result{Text: fmt.Sprintf("%d chats (id, title, kind, counts), the archived ones too, the latest first; secret chats are not read", n),
-		Data: sb.String(), From: "telegram: chat titles"}, nil
+		Data: sb.String(), From: "telegram: chat titles", Structured: map[string]any{"chats": peers}}, nil
 }
 
 // history reads a peer's messages older than before (0: the latest).
@@ -346,8 +349,12 @@ func readMessage(ctx context.Context, api *tg.Client, b *book, args map[string]s
 		return connectors.Result{}, connectors.ErrNotFound
 	}
 	where := chatName(b, id)
-	return connectors.Result{Text: "1 message of " + where, Data: lines(b, selfOf(ctx, api), ms, false),
-		From: "telegram: " + where}, nil
+	result := connectors.Result{Text: "1 message of " + where, Data: lines(b, selfOf(ctx, api), ms, false),
+		From: "telegram: " + where}
+	if m, ok := ms[0].(*tg.Message); ok {
+		result.Structured = map[string]any{"text": m.Message, "hasMedia": attachment(m) != ""}
+	}
+	return result, nil
 }
 
 func readSearch(ctx context.Context, api *tg.Client, b *book, args map[string]string) (connectors.Result, error) {
