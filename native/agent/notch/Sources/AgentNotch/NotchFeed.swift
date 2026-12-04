@@ -12,7 +12,6 @@ struct NotchFeed {
         var chats: [NotchChatID: Chat] = [:]
         var finished: NotchCompletion?
         var unread: [NotchCompletion] = []
-        var meeting: NotchMeeting?
         var limits: [NotchLimit] = []
         var inbox: [NotchInboxItem] = []
         for space in state.spaces {
@@ -30,11 +29,6 @@ struct NotchFeed {
                 var item = $0
                 item.workspaceID = space.id
                 return item
-            }
-            if let call = space.meeting, call.end > call.start {
-                let item = NotchMeeting(title: call.title, start: date(milliseconds: call.start),
-                                        end: date(milliseconds: call.end), url: call.url)
-                if item.start < (meeting?.start ?? .distantFuture) { meeting = item }
             }
             for chat in space.chats ?? [] {
                 let id = NotchChatID(workspace: space.id, conversation: chat.conversationId)
@@ -75,7 +69,7 @@ struct NotchFeed {
         }
         return NotchSnapshot(
             spaces: spaces, agents: agents, permissions: permissions.map { [$0] } ?? [],
-            completion: completion, unreadCompletions: unread.sorted { $0.date > $1.date }, meeting: meeting,
+            completion: completion, unreadCompletions: unread.sorted { $0.date > $1.date },
             limits: limits, inbox: inbox.sorted { $0.at > $1.at }
         )
     }
@@ -96,16 +90,8 @@ struct NotchFeed {
         let chats: [Chat]?
         let online: Bool?
         let feedReady: Bool?
-        let meeting: Meeting?
         let limits: [NotchLimit]?
         let inbox: [NotchInboxItem]?
-    }
-
-    private struct Meeting: Decodable {
-        let title: String
-        let start: Int64
-        let end: Int64
-        let url: URL?
     }
 
     private struct Chat: Decodable {

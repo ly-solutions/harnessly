@@ -51,13 +51,6 @@ type DesktopArtifact struct {
 	URL   string `json:"url,omitempty"`
 }
 
-type DesktopMeeting struct {
-	Title string `json:"title"`
-	Start int64  `json:"start"`
-	End   int64  `json:"end"`
-	URL   string `json:"url,omitempty"`
-}
-
 type DesktopLimit struct {
 	MachineID string  `json:"machineId"`
 	Provider  string  `json:"provider"`
@@ -77,8 +70,7 @@ type DesktopInboxItem struct {
 }
 
 type DeviceChatFeed struct {
-	Chats   []DesktopChat      `json:"chats"`
-	Meeting *DesktopMeeting    `json:"meeting,omitempty"`
-	Limits  []DesktopLimit     `json:"limits,omitempty"`
-	Inbox   []DesktopInboxItem `json:"inbox,omitempty"`
+	Chats  []DesktopChat      `json:"chats"`
+	Limits []DesktopLimit     `json:"limits,omitempty"`
+	Inbox  []DesktopInboxItem `json:"inbox,omitempty"`
 }

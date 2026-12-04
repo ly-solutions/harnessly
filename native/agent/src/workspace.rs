@@ -91,7 +91,6 @@ struct DesktopArtifact {
 #[derive(Debug, PartialEq, Deserialize)]
 struct DesktopFeed {
     chats: Vec<DesktopChat>,
-    meeting: Option<DesktopMeeting>,
     #[serde(default)]
     limits: Vec<DesktopLimit>,
     #[serde(default)]
@@ -117,14 +116,6 @@ struct DesktopInboxItem {
     text: Option<String>,
     url: Option<String>,
     at: u64,
-}
-
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
-struct DesktopMeeting {
-    title: String,
-    start: u64,
-    end: u64,
-    url: Option<String>,
 }
 
 #[derive(Default)]
@@ -561,7 +552,6 @@ impl Registry {
             "id": id, "origin": entry.origin, "grants": entry.grants,
             "name": Url::parse(&entry.origin).ok().and_then(|url| url.host_str().map(str::to_owned)),
             "chats": state.chat_feeds.get(id).map(|feed| feed.chats.as_slice()).unwrap_or_default(),
-            "meeting": state.chat_feeds.get(id).and_then(|feed| feed.meeting.as_ref()),
             "limits": state.chat_feeds.get(id).map(|feed| feed.limits.as_slice()).unwrap_or_default(),
             "inbox": state.chat_feeds.get(id).map(|feed| feed.inbox.as_slice()).unwrap_or_default(),
             "feedReady": state.chat_feeds.contains_key(id),

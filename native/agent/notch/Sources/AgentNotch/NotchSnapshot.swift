@@ -128,14 +128,6 @@ struct NotchCompletion: Equatable, Identifiable {
     var provider: String? = nil
 }
 
-struct NotchMeeting: Equatable {
-    let title: String
-    let start: Date
-    let end: Date
-    let url: URL?
-}
-
-
 struct NotchLimit: Decodable, Equatable {
     let machineId: String
     let provider: String
@@ -175,7 +167,6 @@ struct NotchSnapshot: Equatable {
     var completion: NotchCompletion?
 
     var unreadCompletions: [NotchCompletion] = []
-    var meeting: NotchMeeting?
     var limits: [NotchLimit] = []
     var inbox: [NotchInboxItem] = []
 

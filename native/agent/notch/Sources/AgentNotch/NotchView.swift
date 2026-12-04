@@ -688,7 +688,7 @@ struct NotchView: View {
     }
 
     private func elapsed(since start: Date?) -> some View {
-        NotchMinutes(date: start, countdown: false, reference: referenceDate)
+        NotchMinutes(date: start, reference: referenceDate)
             .font(NotchStyle.text(12).monospacedDigit())
             .foregroundStyle(NotchStyle.tertiary)
             .lineLimit(1)
@@ -802,7 +802,6 @@ private struct OrbitMark: View {
 }
 private struct NotchMinutes: View {
     let date: Date?
-    let countdown: Bool
     let reference: Date?
 
     var body: some View {
@@ -818,8 +817,7 @@ private struct NotchMinutes: View {
     }
 
     private func format(_ date: Date, _ now: Date) -> String {
-        let interval = countdown ? date.timeIntervalSince(now) : now.timeIntervalSince(date)
-        let minutes = max(0, Int(countdown ? ceil(interval / 60) : floor(interval / 60)))
+        let minutes = max(0, Int(floor(now.timeIntervalSince(date) / 60)))
         return minutes == 0 ? "сейчас" : "\(minutes) мин"
     }
 }

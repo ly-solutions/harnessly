@@ -692,14 +692,6 @@ func New(o Options) (*Hub, error) {
 			if err == nil && h.Notices != nil {
 				feed.Inbox = desktopInbox(ctx, h.Notices, owner)
 			}
-			if err == nil && h.Bus != nil && h.Sources != nil {
-				feed.Meeting = desktopMeeting(ctx, h.Bus, owner, time.Now(), func(connection string) bool {
-					active, err := h.Sources.Sources(ctx, connection)
-					return err == nil && slices.ContainsFunc(active, func(source sources.Source) bool {
-						return source.Owner == owner && source.Enabled
-					})
-				})
-			}
 			return feed, err
 		}
 	}
