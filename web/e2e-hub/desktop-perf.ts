@@ -61,18 +61,29 @@ export async function measureStartup(binary: string, root: string, profile: stri
     { temperature: 'cold HTTP cache', initialLoad: 'direct', clear: coldHTTP },
   ];
   const profiling = process.env.HARNESSLY_TEST_MAC_STARTUP_PROFILE === '1';
-  for (const { temperature, initialLoad, clear } of profiling ? samples.slice(0, 3) : samples) {
+  const frontend = process.env.HARNESSLY_TEST_MAC_STARTUP_FRONTEND_AB === '1';
+  const nativeTrace = process.env.HARNESSLY_TEST_MAC_STARTUP_NATIVE_TRACE === '1';
+  let launches = samples;
+  if (nativeTrace) {
+    launches = Array.from({ length: 5 }, (_, i) =>
+      i % 2 === 0 ? [samples[0], samples[1]] : [samples[1], samples[0]],
+    ).flat();
+  } else if (frontend) launches = Array.from({ length: 5 }, () => samples[0]);
+  else if (profiling) launches = samples.slice(0, 6);
+  for (const { temperature, initialLoad, clear } of launches) {
     if (clear.length) removeTestCaches(cache, new Set(clear));
     const locksBeforeStart = profileLocks(cache);
     const proof = join(root, 'desktop-startup-proof');
     rmSync(proof, { force: true });
     const requested = performance.now();
     const requestedEpoch = performance.timeOrigin + requested;
+    const execMonotonicNs = process.hrtime.bigint().toString();
     const desktop = spawn(binary, [], {
       env: {
         ...process.env,
         HARNESSLY_CEF_HOME: profile,
         HARNESSLY_CEF_STARTUP_PROOF: proof,
+        HARNESSLY_CEF_BENCH_EXEC_NS: execMonotonicNs,
         HARNESSLY_CEF_BENCH_DEFERRED_HUB: initialLoad === 'deferred' ? '1' : undefined,
         HARNESSLY_CEF_BENCH_PROFILE: profiling ? '1' : undefined,
       },
@@ -95,7 +106,7 @@ export async function measureStartup(binary: string, root: string, profile: stri
         for (const line of lines) {
           const marker = /^desktop-startup (\w+) (\d+\.\d+)$/.exec(line);
           if (!marker) continue;
-          phases[marker[1]] = Number(marker[2]);
+          phases[marker[1]] ??= Number(marker[2]);
           if (marker[1] === 'hub_interactive') interactiveMs = performance.now() - requested;
           if (marker[1] === 'startup_overlay_removed') overlayRemovedMs = performance.now() - requested;
         }
@@ -107,6 +118,19 @@ export async function measureStartup(binary: string, root: string, profile: stri
       const windowMs = await firstWindow;
       expect(status).toBe(0);
       expect(interactiveMs).not.toBeNull();
+      if (nativeTrace) {
+        for (const phase of [
+          'main_enter',
+          'cef_initialize_enter',
+          'cef_initialize_return',
+          'cef_browser_create_enter',
+          'cef_browser_create_return',
+          'hub_navigation_requested',
+          'hub_document_committed',
+        ]) {
+          expect(phases[phase], phase).toBeGreaterThanOrEqual(0);
+        }
+      }
       const report = JSON.parse(readFileSync(proof, 'utf8'));
       const browserInteractiveMs = report.navigationEpochMs + report.documentReadyMs - requestedEpoch;
       results.push({
@@ -119,6 +143,7 @@ export async function measureStartup(binary: string, root: string, profile: stri
         overlayRemovedMs,
         visibleInteractiveMs:
           overlayRemovedMs === null ? null : Math.max(browserInteractiveMs, overlayRemovedMs),
+        monotonicInteractiveMs: Math.max(phases.hub_interactive, phases.startup_overlay_removed ?? 0),
         phases,
         ...report,
       });

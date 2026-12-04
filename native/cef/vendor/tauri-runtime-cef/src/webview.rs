@@ -914,6 +914,10 @@ impl<T: UserEvent> WinitCefApp<T> {
       let custom_scheme_domain_names = custom_scheme_domain_names.clone();
       let label = pending.label.clone();
       move |mut request_context| {
+        #[cfg(all(feature = "shutdown-smoke", target_os = "macos"))]
+        if label.starts_with("ui-") {
+          crate::startup_probe::mark("hub_request_context_ready");
+        }
         request_context::apply_theme_scheme(request_context.as_ref(), theme);
 
         // An unprivileged empty view is ready for its first navigation as
@@ -950,6 +954,10 @@ impl<T: UserEvent> WinitCefApp<T> {
         } else {
           INITIAL_LOAD_URL
         });
+        #[cfg(all(feature = "shutdown-smoke", target_os = "macos"))]
+        if label.starts_with("ui-") {
+          crate::startup_probe::mark("cef_browser_create_enter");
+        }
         let Some(browser) = cef::browser_host_create_browser_sync(
           Some(&window_info),
           Some(&mut client),
@@ -961,6 +969,10 @@ impl<T: UserEvent> WinitCefApp<T> {
           log::error!("failed to create CEF browser for webview {label:?}");
           return;
         };
+        #[cfg(all(feature = "shutdown-smoke", target_os = "macos"))]
+        if label.starts_with("ui-") {
+          crate::startup_probe::mark("cef_browser_create_return");
+        }
         let Some(host) = browser.host() else {
           log::error!("CEF browser for webview {label:?} has no host");
           return;
@@ -1041,6 +1053,10 @@ impl<T: UserEvent> WinitCefApp<T> {
         let _ = context.send_message(Message::Task(task));
       }
     });
+    #[cfg(all(feature = "shutdown-smoke", target_os = "macos"))]
+    if pending.label.starts_with("ui-") {
+      crate::startup_probe::mark("hub_request_context_enter");
+    }
     let request_context = request_context::request_context_from_webview_attributes(
       &context.cache_path,
       &pending.webview_attributes,
@@ -2255,6 +2271,8 @@ cef::wrap_dev_tools_message_observer! {
         .unwrap()
         .remove(&message_id)
       {
+        #[cfg(all(feature = "shutdown-smoke", target_os = "macos"))]
+        crate::startup_probe::mark("document_script_acknowledged");
         if success == 0 {
           eprintln!("CEF could not register document-start scripts: {:?}", result.map(String::from_utf8_lossy));
         }
@@ -2475,6 +2493,8 @@ fn register_initialization_scripts(
   .to_string();
 
   if let Some(initial_url) = initial_url {
+    #[cfg(all(feature = "shutdown-smoke", target_os = "macos"))]
+    crate::startup_probe::mark("document_script_requested");
     pending_initial_loads
       .lock()
       .unwrap()
@@ -2551,6 +2571,8 @@ pub(crate) fn load_initial_url_after_registering_initialization_scripts(
 
 fn load_initial_url(browser: &Browser, initial_url: &str) {
   if let Some(frame) = browser.main_frame() {
+    #[cfg(all(feature = "shutdown-smoke", target_os = "macos"))]
+    crate::startup_probe::mark("initial_load_url_called");
     frame.load_url(Some(&CefString::from(initial_url)));
   }
 }

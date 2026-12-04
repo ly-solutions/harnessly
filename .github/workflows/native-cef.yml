@@ -198,7 +198,7 @@ jobs:
           echo "HARNESSLY_TEST_MAC_WINDOW_PROBE=$RUNNER_TEMP/first-window" >> "$GITHUB_ENV"
           echo "HARNESSLY_TEST_MAC_PERF=1" >> "$GITHUB_ENV"
           echo "HARNESSLY_TEST_MAC_STARTUP_ONLY=1" >> "$GITHUB_ENV"
-          echo "HARNESSLY_TEST_MAC_STARTUP_PROFILE=1" >> "$GITHUB_ENV"
+          echo "HARNESSLY_TEST_MAC_STARTUP_NATIVE_TRACE=1" >> "$GITHUB_ENV"
       - name: Test hub sign-in, Agent pairing, chat and native pane
         working-directory: web
         env:

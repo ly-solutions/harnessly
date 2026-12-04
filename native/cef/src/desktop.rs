@@ -103,6 +103,8 @@ pub fn setup(
         active: None,
         pending_url,
     }));
+    #[cfg(feature = "smoke")]
+    crate::startup_mark("agent_schedule_enter");
     let _ = xpc::start(app.handle().clone());
     #[cfg(feature = "smoke")]
     crate::startup_mark("agent_registration_scheduled");
@@ -534,6 +536,8 @@ fn create_window(app: &AppHandle, workspace: &Workspace, visible: bool) -> Resul
     let size = window
         .inner_size()?
         .to_logical::<f64>(window.scale_factor()?);
+    #[cfg(feature = "smoke")]
+    crate::startup_mark("hub_view_build_enter");
     let ui = crate::hub_view(
         &window,
         &format!("ui-{id}"),

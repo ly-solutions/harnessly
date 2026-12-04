@@ -45,9 +45,15 @@ const useFlip = (
       return at;
     };
     // The ids in their order, read without laying anything out.
-    const ids = [...el.querySelectorAll<HTMLElement>('[data-flip]')]
-      .map((n) => n.dataset.flip ?? '')
-      .join('\u0000');
+    const rows = [...el.querySelectorAll<HTMLElement>('[data-flip]')];
+    if (rows.length === 0) {
+      if (later.current !== null) window.clearTimeout(later.current);
+      later.current = null;
+      order.current = '';
+      tops.current = new Map();
+      return;
+    }
+    const ids = rows.map((n) => n.dataset.flip ?? '').join('\u0000');
     // with `onlyReorder`, a render that brings other ids (a chat opened in the tab: its tab is another one)
     // animates nothing, so it measures nothing now either: a measure here laid out the whole page in the middle of the
     // switch (~110 ms at CPU ×4). The places are taken after the paint, as for a render that keeps the order.

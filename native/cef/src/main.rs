@@ -80,7 +80,14 @@ fn hub_view(
         &serde_json::to_string(&origin_string)?,
     );
     let mut builder = WebviewBuilder::<tauri::DynRuntime>::new(label, WebviewUrl::External(hub))
-        .on_navigation(move |url| is_web_url(url) && url.origin() == navigation_origin)
+        .on_navigation(move |url| {
+            let allowed = is_web_url(url) && url.origin() == navigation_origin;
+            #[cfg(feature = "smoke")]
+            if allowed {
+                startup_mark("hub_navigation_requested");
+            }
+            allowed
+        })
         .on_new_window(|_, _| NewWindowResponse::Deny)
         .initialization_script(script)
         .disable_drag_drop_handler()
@@ -180,7 +187,10 @@ fn open_shell(app: &tauri::AppHandle, hub: Url, profile: Uuid) -> Result<(Webvie
     Ok((ui, panel))
 }
 
-#[cfg(feature = "smoke")]
+#[cfg(all(feature = "smoke", target_os = "macos"))]
+pub(crate) use tauri_runtime_cef::startup_probe::mark as startup_mark;
+
+#[cfg(all(feature = "smoke", not(target_os = "macos")))]
 pub(crate) fn startup_mark(phase: &str) {
     use std::{sync::OnceLock, time::Instant};
 
@@ -225,6 +235,8 @@ fn entry() -> Result<()> {
     } else {
         root.join("cef")
     };
+    #[cfg(feature = "smoke")]
+    startup_mark("registry_load_enter");
     let (registry, _instance) = if legacy_smoke.is_none() {
         std::fs::create_dir_all(&root)?;
         let instance = std::fs::OpenOptions::new()
@@ -287,8 +299,6 @@ fn entry() -> Result<()> {
     } else {
         runtime
     };
-    #[cfg(feature = "smoke")]
-    let runtime = runtime.with_settings(|_| startup_mark("cef_initialize_enter"));
     #[cfg(target_os = "macos")]
     let runtime = if let Some(registry) = registry.as_ref().filter(|_| !background) {
         startup_window::prepare(runtime, registry, pending_url.is_some())?
@@ -310,7 +320,7 @@ fn entry() -> Result<()> {
         .on_menu_event(|app, event| desktop::menu(app, event.id().as_ref()))
         .setup(move |app| {
             #[cfg(feature = "smoke")]
-            startup_mark("cef_initialized");
+            startup_mark("app_setup_enter");
             #[cfg(feature = "smoke")]
             if let Some(proof) = legacy_smoke {
                 desktop::install_menu(app.handle(), false)?;
@@ -349,6 +359,8 @@ fn entry() -> Result<()> {
 
 #[tauri_runtime_cef::cef_entry_point]
 fn main() {
+    #[cfg(feature = "smoke")]
+    startup_mark("main_enter");
     if let Err(error) = entry() {
         eprintln!("{error}");
         std::process::exit(1);
