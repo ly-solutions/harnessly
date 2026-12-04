@@ -98,6 +98,10 @@ fn hub_view(
     }
     attrs.ipc_origin = Some(origin);
     attrs.initialize_in_renderer = true;
+    #[cfg(feature = "smoke")]
+    if std::env::var_os("HARNESSLY_CEF_BENCH_DEFERRED_HUB").is_some() {
+        attrs.initialize_in_renderer = false;
+    }
     if label.starts_with("ui-") {
         let window = window.clone();
         attrs.desktop_protocol = Some((

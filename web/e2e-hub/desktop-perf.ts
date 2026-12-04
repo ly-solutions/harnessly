@@ -35,28 +35,44 @@ const removeTestCaches = (path: string, names: ReadonlySet<string>, depth = 0) =
 };
 
 const profileLocks = (root: string) =>
-  [root, ...readdirSync(root).filter(name => name.startsWith('DataStore-')).map(name => join(root, name))]
-    .flatMap(path => ['SingletonLock', 'SingletonSocket', 'SingletonCookie'].flatMap(name =>
+  [
+    root,
+    ...readdirSync(root)
+      .filter((name) => name.startsWith('DataStore-'))
+      .map((name) => join(root, name)),
+  ].flatMap((path) =>
+    ['SingletonLock', 'SingletonSocket', 'SingletonCookie'].flatMap((name) =>
       lstatSync(join(path, name), { throwIfNoEntry: false }) ? [name] : [],
-    ));
+    ),
+  );
 
 export async function measureStartup(binary: string, root: string, profile: string) {
   const cache = join(profile, 'cef');
   const results = [];
-  for (const { temperature, clear } of [
-    { temperature: 'first warm launch', clear: [] },
-    { temperature: 'cold HTTP cache', clear: ['Cache', 'Code Cache'] },
-    { temperature: 'warm HTTP cache', clear: [] },
-    { temperature: 'cold GPU cache', clear: ['GPUCache', 'DawnWebGPUCache', 'GrShaderCache', 'ShaderCache'] },
-    { temperature: 'second warm launch', clear: [] },
+  const coldHTTP = ['Cache', 'Code Cache', 'CacheStorage'];
+  for (const { temperature, initialLoad, clear } of [
+    { temperature: 'warm', initialLoad: 'deferred', clear: [] },
+    { temperature: 'warm', initialLoad: 'direct', clear: [] },
+    { temperature: 'warm', initialLoad: 'direct', clear: [] },
+    { temperature: 'warm', initialLoad: 'deferred', clear: [] },
+    { temperature: 'warm', initialLoad: 'deferred', clear: [] },
+    { temperature: 'warm', initialLoad: 'direct', clear: [] },
+    { temperature: 'cold HTTP cache', initialLoad: 'deferred', clear: coldHTTP },
+    { temperature: 'cold HTTP cache', initialLoad: 'direct', clear: coldHTTP },
   ]) {
     if (clear.length) removeTestCaches(cache, new Set(clear));
     const locksBeforeStart = profileLocks(cache);
     const proof = join(root, 'desktop-startup-proof');
     rmSync(proof, { force: true });
     const requested = performance.now();
+    const requestedEpoch = performance.timeOrigin + requested;
     const desktop = spawn(binary, [], {
-      env: { ...process.env, HARNESSLY_CEF_HOME: profile, HARNESSLY_CEF_STARTUP_PROOF: proof },
+      env: {
+        ...process.env,
+        HARNESSLY_CEF_HOME: profile,
+        HARNESSLY_CEF_STARTUP_PROOF: proof,
+        HARNESSLY_CEF_BENCH_DEFERRED_HUB: initialLoad === 'deferred' ? '1' : undefined,
+      },
       stdio: ['ignore', 'ignore', 'pipe'],
     });
     try {
@@ -86,13 +102,16 @@ export async function measureStartup(binary: string, root: string, profile: stri
       const windowMs = await firstWindow;
       expect(status).toBe(0);
       expect(interactiveMs).not.toBeNull();
+      const report = JSON.parse(readFileSync(proof, 'utf8'));
       results.push({
         temperature,
+        initialLoad,
         locksBeforeStart,
         windowMs,
         interactiveMs,
+        browserInteractiveMs: report.navigationEpochMs + report.documentReadyMs - requestedEpoch,
         phases,
-        ...JSON.parse(readFileSync(proof, 'utf8')),
+        ...report,
       });
     } finally {
       desktop.kill();
