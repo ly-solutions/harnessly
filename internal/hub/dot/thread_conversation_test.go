@@ -31,17 +31,30 @@ func TestDotThreadStartsOneOrdinaryConversationAndReadsItsHistory(t *testing.T) 
 		t.Fatalf("thread started twice: %+v, %v, %v", again, err, links.ops)
 	}
 	start := links.calls[0]
-	prompt, _ := start["prompt"].(string)
+	prompt, _ := start["threadContext"].(string)
+	legacyPrompt, _ := start["prompt"].(string)
 	if start["ordinaryThread"] != true || start["safetyMode"] != nil || !strings.Contains(prompt, "Поездка") ||
 		!strings.Contains(prompt, "https://example.com/digest") || !strings.Contains(prompt, root.ID) {
 		t.Fatalf("start lost the selected context: %+v", start)
+	}
+	whole, err := s.openThread(ctx, "u1", root.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := s.openThreadConversation(ctx, "u1", whole)
+	if err != nil || second.ConversationID == chat.ConversationID || second.launchKey == chat.launchKey || len(links.calls) != 2 {
+		t.Fatalf("two scopes shared a chat: %+v %+v (%v)", chat, second, err)
+	}
+	var workers int
+	if err := s.d.DB.QueryRow(ctx, "SELECT COUNT(*) FROM dot_worker_runs").Scan(&workers); err != nil || workers != 0 {
+		t.Fatalf("opening a thread touched the feed worker: %d, %v", workers, err)
 	}
 	if _, err := s.d.DB.Exec(ctx, `INSERT INTO history_conversations
 		(machine_id,conv_id,owner_id,updated_at) VALUES (?,?,?,?)`, "m1", chat.ConversationID, "u1", now.UnixMilli()); err != nil {
 		t.Fatal(err)
 	}
 	for i, entry := range []struct{ id, kind, key, text string }{
-		{"seed", "user", "text", prompt},
+		{"seed", "user", "text", legacyPrompt},
 		{"ack", "say", "md", "Контекст принят."},
 		{"person", "user", "text", "Проверь билеты"},
 		{"reply", "say", "md", "Есть рейс в 09:00."},

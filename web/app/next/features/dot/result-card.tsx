@@ -1,3 +1,4 @@
+import '@/next/features/dot/catalog.css';
 import { AgendaCard, FilesCard, MediaCard, MeetingCard } from '@/next/features/dot/calendar-media-cards';
 import Icon from '@/next/ui/icon';
 import CopyButton from '@/next/features/chat/copy-button';
@@ -8,6 +9,7 @@ import type { MachineId } from '@/next/protocol/v2';
 import { ProcessCard } from '@/next/features/dot/process-card';
 import { MetricCard } from '@/next/features/dot/metric-card';
 import type { IDotResult } from '@/next/features/dot/api';
+import { WidgetTree, type IWidgetAction } from '@/next/features/widgetkit/widget-tree';
 
 function Sparkline({ points }: { points: number[] }) {
   if (points.length < 2) return null;
@@ -56,6 +58,17 @@ export function DotResultCard({
   const url = result.url?.startsWith('https://') ? result.url : undefined;
 
   if (result.kind === 'text') return null;
+  if (result.tree) {
+    // A widget of primitives: reply and choose go to the thread as the person's answer, open opens the link.
+    const act = (action: IWidgetAction) => {
+      if (action.action === 'open' && action.url) window.open(action.url, '_blank', 'noopener');
+      // The process card's «Остановить» stops the run itself, as its own card did.
+      else if (result.kind === 'process' && onStop && action.text?.startsWith('Остановить процесс')) onStop();
+      else if (action.action === 'reply' && action.text) onChoice?.(action.text);
+      else if (action.action === 'choose' && action.picked?.length) onChoice?.(action.picked.join(', '));
+    };
+    return <WidgetTree node={result.tree} onAction={act} readOnly={!onChoice && !onStop} />;
+  }
   if (result.kind === 'meeting')
     return result.meeting ? <MeetingCard title={title} meeting={result.meeting} onChoice={onChoice} /> : null;
   if (result.kind === 'agenda') return result.agenda?.length ? <AgendaCard entries={result.agenda} /> : null;
@@ -283,6 +296,15 @@ export function DotResultCard({
       </div>
     );
   }
+  if (result.kind === 'image') {
+    if (!url) return null;
+    return (
+      <figure className="hx-dot__object hx-dot__image" data-tone={result.tone}>
+        <img src={url} alt={result.text || title || ''} loading="lazy" />
+        {title && <figcaption>{title}</figcaption>}
+      </figure>
+    );
+  }
   if (result.kind === 'widget') {
     const conversation = chatTarget(`chat:${workerChatId ?? ''}`);
     if (!conversation || !workerMachineId || !result.widgetId) return null;
@@ -309,7 +331,7 @@ export function DotResultCard({
         />
       </span>
       <span>
-        <b>{title || 'Документ'}</b>
+        <b>{title || (result.kind === 'file' ? 'Файл' : 'Документ')}</b>
         <span>{result.subtitle || result.text}</span>
       </span>
       {result.status && <span>{result.status}</span>}
@@ -317,10 +339,12 @@ export function DotResultCard({
   );
   const style = 'hx-dot__object hx-dot__object-head';
   return url ? (
-    <a className={style} href={url} target="_blank" rel="noreferrer">
+    <a className={style} data-tone={result.tone} href={url} target="_blank" rel="noreferrer">
       {description}
     </a>
   ) : (
-    <div className={style}>{description}</div>
+    <div className={style} data-tone={result.tone}>
+      {description}
+    </div>
   );
 }

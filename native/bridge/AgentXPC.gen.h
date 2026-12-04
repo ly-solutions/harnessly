@@ -26,6 +26,7 @@ static NSString *const HLAgentBackgroundArgument = @"--agent-background";
 - (void)questionAnswer:(NSData *)request reply:(void (^)(NSData *response))reply;
 - (void)notchFileAttachment:(NSData *)request reply:(void (^)(NSData *response))reply;
 - (void)desktopRequestDecision:(NSData *)request reply:(void (^)(NSData *response))reply;
+- (void)devicePermissionDecision:(NSData *)request reply:(void (^)(NSData *response))reply;
 @end
 
 NS_ASSUME_NONNULL_END

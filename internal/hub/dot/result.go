@@ -2,8 +2,10 @@ package dot
 
 import (
 	"encoding/json"
+	"github.com/ly-solutions/harnessly/internal/widgetcatalog"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -81,40 +83,44 @@ type MetricResult struct {
 }
 
 type Result struct {
-	RelativeAt     int64            `json:"relativeAt,omitempty"`
-	Meeting        *MeetingResult   `json:"meeting,omitempty"`
-	Agenda         []AgendaEntry    `json:"agenda,omitempty"`
-	Files          []ResultFile     `json:"files,omitempty"`
-	Media          []ResultMedia    `json:"media,omitempty"`
-	Process        *ProcessResult   `json:"process,omitempty"`
-	Metric         *MetricResult    `json:"metric,omitempty"`
-	Added          []WatchResultRow `json:"added,omitempty"`
-	Offer          []WatchResultRow `json:"offer,omitempty"`
-	Ask            []WatchQuestion  `json:"ask,omitempty"`
-	Topics         []ResultTopic    `json:"topics,omitempty"`
-	Kind           string           `json:"kind"`
-	Title          string           `json:"title,omitempty"`
-	Subtitle       string           `json:"subtitle,omitempty"`
-	Text           string           `json:"text,omitempty"`
-	URL            string           `json:"url,omitempty"`
-	From           string           `json:"from,omitempty"`
-	To             string           `json:"to,omitempty"`
-	Departure      string           `json:"departure,omitempty"`
-	Arrival        string           `json:"arrival,omitempty"`
-	Duration       string           `json:"duration,omitempty"`
-	Value          string           `json:"value,omitempty"`
-	Status         string           `json:"status,omitempty"`
-	Stages         []string         `json:"stages,omitempty"`
-	Stage          int              `json:"stage,omitempty"`
-	Points         []float64        `json:"-"`
-	DocPoints      []DocumentPoint  `json:"-"`
-	Period         string           `json:"period,omitempty"`
-	StoryCount     int              `json:"storyCount,omitempty"`
-	ReadingMinutes int              `json:"readingMinutes,omitempty"`
-	Recipient      string           `json:"recipient,omitempty"`
-	ChatID         string           `json:"chatId,omitempty"`
-	Choices        []string         `json:"choices,omitempty"`
-	WidgetID       string           `json:"widgetId,omitempty"`
+	RelativeAt int64            `json:"relativeAt,omitempty"`
+	Meeting    *MeetingResult   `json:"meeting,omitempty"`
+	Agenda     []AgendaEntry    `json:"agenda,omitempty"`
+	Files      []ResultFile     `json:"files,omitempty"`
+	Media      []ResultMedia    `json:"media,omitempty"`
+	Process    *ProcessResult   `json:"process,omitempty"`
+	Metric     *MetricResult    `json:"metric,omitempty"`
+	Added      []WatchResultRow `json:"added,omitempty"`
+	Offer      []WatchResultRow `json:"offer,omitempty"`
+	Ask        []WatchQuestion  `json:"ask,omitempty"`
+	Topics     []ResultTopic    `json:"topics,omitempty"`
+	Kind       string           `json:"kind"`
+	// Tree is the widget of primitives: kind "tree" is drawn from it alone, a catalog block carries
+	// its expanded preset next to the flat fields of the old renderer.
+	Tree           json.RawMessage `json:"tree,omitempty"`
+	Tone           string          `json:"tone,omitempty"`
+	Title          string          `json:"title,omitempty"`
+	Subtitle       string          `json:"subtitle,omitempty"`
+	Text           string          `json:"text,omitempty"`
+	URL            string          `json:"url,omitempty"`
+	From           string          `json:"from,omitempty"`
+	To             string          `json:"to,omitempty"`
+	Departure      string          `json:"departure,omitempty"`
+	Arrival        string          `json:"arrival,omitempty"`
+	Duration       string          `json:"duration,omitempty"`
+	Value          string          `json:"value,omitempty"`
+	Status         string          `json:"status,omitempty"`
+	Stages         []string        `json:"stages,omitempty"`
+	Stage          int             `json:"stage,omitempty"`
+	Points         []float64       `json:"-"`
+	DocPoints      []DocumentPoint `json:"-"`
+	Period         string          `json:"period,omitempty"`
+	StoryCount     int             `json:"storyCount,omitempty"`
+	ReadingMinutes int             `json:"readingMinutes,omitempty"`
+	Recipient      string          `json:"recipient,omitempty"`
+	ChatID         string          `json:"chatId,omitempty"`
+	Choices        []string        `json:"choices,omitempty"`
+	WidgetID       string          `json:"widgetId,omitempty"`
 }
 
 // Document previews and sparklines use different types for the same wire field.
@@ -156,8 +162,16 @@ func cleanResult(in *Result) *Result {
 		return nil
 	}
 	r := *in
+	if len(r.Tree) > 0 {
+		if _, errs := widgetcatalog.CheckTreeRaw(r.Tree); len(errs) > 0 {
+			r.Tree = nil
+		}
+	}
+	if r.Kind == "tree" && len(r.Tree) == 0 {
+		return nil
+	}
 	switch r.Kind {
-	case "ticket", "deal", "issue", "mr", "metric", "alert", "doc", "message", "choice", "widget", "digest", "watch", "process", "meeting", "agenda", "files", "media", "text":
+	case "ticket", "deal", "issue", "mr", "metric", "alert", "doc", "message", "choice", "widget", "digest", "watch", "process", "meeting", "agenda", "files", "media", "text", "file", "image", "tree":
 	default:
 		return nil
 	}
@@ -168,6 +182,9 @@ func cleanResult(in *Result) *Result {
 		*field = clip(strings.TrimSpace(*field), 240)
 	}
 	r.Text = clip(strings.TrimSpace(r.Text), 4000)
+	if !slices.Contains([]string{"", "neutral", "ok", "warn", "danger", "info"}, r.Tone) {
+		r.Tone = ""
+	}
 	if u, err := url.Parse(r.URL); err != nil || len(r.URL) > 2000 || u.Scheme != "https" || u.Host == "" || u.User != nil {
 		r.URL = ""
 	}
@@ -220,6 +237,9 @@ func cleanResult(in *Result) *Result {
 	}
 	r.Points = r.Points[:min(len(r.Points), 64)]
 	r.Stage = max(0, min(r.Stage, len(r.Stages)-1))
+	if len(r.Tree) == 0 {
+		r.Tree = legacyTree(&r)
+	}
 	return &r
 }
 

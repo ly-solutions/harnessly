@@ -287,7 +287,10 @@ extern "C" fn hl_agent_local_runtime(request: *const c_char) -> *mut c_char {
         })
         .and_then(local_runtime_request);
     let response = match result {
-        Ok(()) => json!({"started": true}),
+        Ok(()) => {
+            state_changed();
+            json!({"started": true})
+        }
         Err(error) => json!({"error": error}),
     };
     CString::new(response.to_string()).unwrap().into_raw()

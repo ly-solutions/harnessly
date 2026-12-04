@@ -105,6 +105,14 @@ private final class DesktopBrowser: NSObject, HLAppBrowser {
         }
     }
 
+    @objc func devicePermissionDecision(_ request: Data, reply: @escaping (Data) -> Void) {
+        guard request.count <= 1_024 else { reply(refused("Device permission request is too large")); return }
+        let response = Unmanaged.passRetained(IncomingReply(reply)).toOpaque()
+        request.withUnsafeBytes { bytes in
+            hl_cef_device_permission_decision(bytes.baseAddress, bytes.count, browserReply, response)
+        }
+    }
+
     @objc func desktopRequestDecision(_ request: Data, reply: @escaping (Data) -> Void) {
         guard request.count <= 1_024 else { reply(refused("Desktop request is too large")); return }
         let response = Unmanaged.passRetained(IncomingReply(reply)).toOpaque()

@@ -115,7 +115,7 @@ func (s *Service) handlePostMessage(w http.ResponseWriter, r *http.Request, p *a
 	}
 	text := strings.TrimSpace(in.Body)
 	if text == "" {
-		return httpx.New(http.StatusBadRequest, "empty_body", "Напишите сообщение Доту")
+		return httpx.New(http.StatusBadRequest, "empty_body", "Напишите сообщение Метису")
 	}
 	ctx := r.Context()
 	var original Message
@@ -161,7 +161,7 @@ func (s *Service) handlePostMessage(w http.ResponseWriter, r *http.Request, p *a
 		return nil
 	}
 	// Deterministically link any mentioned issue/MR/board to an existing active case (never silently creates a case).
-	_, _ = s.AutoLinkText(ctx, p.User.ID, RefChat, "dot:"+userMsg.ID, "Чат с Дотом", text, text)
+	_, _ = s.AutoLinkText(ctx, p.User.ID, RefChat, "dot:"+userMsg.ID, "Чат с Метисом", text, text)
 
 	// Include recent chat history so Dot has conversational continuity when replying.
 	promptCtx := text

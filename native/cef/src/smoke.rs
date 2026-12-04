@@ -122,6 +122,17 @@ fn check_notch_owner_session(hub: &Url, cdp: &Cdp) -> Result<()> {
         return Err("The notch answer did not enforce the paired workspace owner".into());
     }
     println!("Passed: notch choice and text, paired-owner check in the hosted CEF session");
+
+    use crate::xpc::{DesktopDecision, post_device_permission};
+    let request_id = "10000000-0000-4000-8000-000000000001";
+    let decide = |device, decision| post_device_permission(cdp, &workspace, device, request_id, decision);
+    if decide("dv_wrong_owner", DesktopDecision::Allow).is_ok()
+        || decide("dv_notch_fixture", DesktopDecision::Allow)? != "allowed"
+        || decide("dv_notch_fixture", DesktopDecision::Deny)? != "denied"
+    {
+        return Err("The notch permission decision did not use the paired workspace owner".into());
+    }
+    println!("Passed: notch permission allow and deny in the hosted owner session");
     Ok(())
 }
 

@@ -106,10 +106,11 @@ describe('DotPage', () => {
     expect(await screen.findByRole('dialog', { name: 'Тред' })).toBeTruthy();
     expect(dotApi.openDotThreadConversation).toHaveBeenCalledExactlyOnceWith('dm_1', undefined);
     expect(dotApi.runDotAction).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: /^Закрыть тред$/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Назад к Метису' }));
 
-    // Open Watch right pane and toggle pause
-    fireEvent.click(screen.getByLabelText('На контроле'));
+    // Open Metis settings and toggle pause
+    fireEvent.click(screen.getByLabelText('Настройки Метиса'));
+    expect(await screen.findByRole('heading', { name: 'Настройки Метиса' })).toBeTruthy();
     expect(await screen.findByText('Теннис с Андреем')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Поставить Метис на паузу' }));
     await waitFor(() => expect(dotApi.setDotPaused).toHaveBeenCalledWith(true));
@@ -208,7 +209,7 @@ describe('DotPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Ответить' }));
     expect(await screen.findByRole('dialog', { name: 'Тред' })).toBeTruthy();
     expect(dotApi.openDotThreadConversation).toHaveBeenCalledExactlyOnceWith('editor-draft', undefined);
-    fireEvent.click(screen.getByRole('button', { name: /^Закрыть тред$/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Назад к Метису' }));
 
     expect((screen.getByRole('textbox', { name: 'Текст черновика' }) as HTMLTextAreaElement).value).toBe(
       'Моя финальная версия.',
@@ -400,7 +401,7 @@ describe('DotPage', () => {
       expect(document.querySelector('.hx-dot__swipe-icon[data-ready="true"]')).toBeTruthy();
       move(2550);
       expect(dotApi.openDotThreadConversation).toHaveBeenCalledExactlyOnceWith('morning', 0);
-      fireEvent.click(screen.getByRole('button', { name: /^Закрыть тред$/ }));
+      fireEvent.click(screen.getByRole('button', { name: 'Назад к Метису' }));
       vi.mocked(dotApi.openDotThreadConversation).mockClear();
 
       wheel(340, 0, 4000);
@@ -408,7 +409,7 @@ describe('DotPage', () => {
       expect(dotApi.openDotThreadConversation).not.toHaveBeenCalled();
       wheel(40, 0, 4200);
       expect(dotApi.openDotThreadConversation).toHaveBeenCalledExactlyOnceWith('morning', 0);
-      fireEvent.click(screen.getByRole('button', { name: /^Закрыть тред$/ }));
+      fireEvent.click(screen.getByRole('button', { name: 'Назад к Метису' }));
       vi.mocked(dotApi.openDotThreadConversation).mockClear();
 
       wheel(220, 0, 4500);
@@ -420,7 +421,7 @@ describe('DotPage', () => {
       expect(dotApi.openDotThreadConversation).not.toHaveBeenCalled();
       await act(() => vi.advanceTimersByTimeAsync(1));
       expect(dotApi.openDotThreadConversation).toHaveBeenCalledExactlyOnceWith('morning', 0);
-      fireEvent.click(screen.getByRole('button', { name: /^Закрыть тред$/ }));
+      fireEvent.click(screen.getByRole('button', { name: 'Назад к Метису' }));
       vi.mocked(dotApi.openDotThreadConversation).mockClear();
 
       wheel(120, 0, 7000);
@@ -434,7 +435,7 @@ describe('DotPage', () => {
       wheel(220, 0, 9500);
       wheel(3, 60, 9550);
       expect(dotApi.openDotThreadConversation).toHaveBeenCalledExactlyOnceWith('morning', 0);
-      fireEvent.click(screen.getByRole('button', { name: /^Закрыть тред$/ }));
+      fireEvent.click(screen.getByRole('button', { name: 'Назад к Метису' }));
       vi.mocked(dotApi.openDotThreadConversation).mockClear();
 
       const header = screen.getByText('Доброе утро', { exact: true });

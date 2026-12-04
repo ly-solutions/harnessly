@@ -22,7 +22,12 @@ func TestCalendarMediaResults(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.title, func(t *testing.T) {
-			got, err := json.Marshal(decodeResult(tt.raw))
+			result := decodeResult(tt.raw)
+			if result != nil {
+				// The tree of primitives is checked in legacy_tree_test.go; here only the flat fields.
+				result.Tree = nil
+			}
+			got, err := json.Marshal(result)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -24,6 +24,7 @@ export function MeetingCard({
   meeting: IDotMeeting;
   onChoice?: (value: string) => void;
 }) {
+  const [allArtifacts, setAllArtifacts] = useState(false);
   const now = useDotClock();
   const phase = meetingPhase(meeting, now);
   const past = phase === 'past';
@@ -37,9 +38,14 @@ export function MeetingCard({
         <b>{clock.format(meeting.startsAt)}</b>
         {meeting.endsAt && <span>– {clock.format(meeting.endsAt)}</span>}
         <small>
-          {phase === 'live' && <i aria-hidden="true" />}
+          {phase === 'live' && (
+            <span>
+              <i aria-hidden="true" />
+              идёт
+            </span>
+          )}
           {phase === 'soon' && `через ${minutesUntil(meeting.startsAt, now)} мин`}
-          {phase === 'live' && meeting.endsAt && `идёт · ещё ${minutesUntil(meeting.endsAt, now)} мин`}
+          {phase === 'live' && meeting.endsAt && `ещё ${minutesUntil(meeting.endsAt, now)} мин`}
           {phase === 'past' && 'закончилась'}
           {phase === 'started' && 'началась'}
         </small>
@@ -99,20 +105,30 @@ export function MeetingCard({
           <section className="hx-dot-meeting__prepared" aria-label="Подготовил к встрече">
             <span>Подготовил к встрече</span>
             <div className="hx-dot-meeting__artifacts">
-              {meeting.artifacts.map((artifact, index) => {
+              {meeting.artifacts.slice(0, allArtifacts ? undefined : 3).map((artifact, index) => {
                 const [label, icon] = artifactIcons[artifact.kind];
                 return (
                   <a key={index} href={artifact.url} target="_blank" rel="noreferrer">
                     <Icon name={icon} />
                     <span>
-                      <small>{label}</small>
                       <b>{artifact.title}</b>
-                      {artifact.details && <small>{artifact.details}</small>}
+                      <small>{[label, artifact.details].filter(Boolean).join(' · ')}</small>
                     </span>
+                    <Icon name="chevron-right" size="sm" />
                   </a>
                 );
               })}
             </div>
+            {meeting.artifacts.length > 3 && (
+              <button
+                type="button"
+                className="hx-dot-meeting__more"
+                aria-expanded={allArtifacts}
+                onClick={() => setAllArtifacts(!allArtifacts)}
+              >
+                {allArtifacts ? 'Свернуть' : `Ещё ${meeting.artifacts.length - 3}`}
+              </button>
+            )}
           </section>
         )}
         {!past && (joinUrl || onChoice) && (

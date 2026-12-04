@@ -728,6 +728,21 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
     if std::env::var_os("HARNESSLY_TEST_MAC_PERF").is_some() {
         return crate::performance_smoke::run(app, &ui, &chat, proof);
     }
+    #[cfg(target_os = "macos")]
+    let workspace_switch = if let Ok(second_hub) = env::var("HARNESSLY_CEF_JOURNEY_SECOND_HUB") {
+        let first = app
+            .state::<DesktopState>()
+            .lock()
+            .unwrap()
+            .active
+            .ok_or("The first workspace is not open")?;
+        check_workspace_switch(app, &picker, &ui, first, &second_hub)?;
+        true
+    } else {
+        false
+    };
+    #[cfg(not(target_os = "macos"))]
+    let workspace_switch = false;
 
     let id = id.as_str().ok_or("Missing chat identifier")?;
 
@@ -928,15 +943,6 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
         },
     )?;
     println!("Desktop journey: native notification request received from the background chat");
-    #[cfg(target_os = "macos")]
-    let workspace_switch = if let Ok(second_hub) = env::var("HARNESSLY_CEF_JOURNEY_SECOND_HUB") {
-        check_workspace_switch(app, &picker, &ui, workspace_id, &second_hub)?;
-        true
-    } else {
-        false
-    };
-    #[cfg(not(target_os = "macos"))]
-    let workspace_switch = false;
     Ok(json!({
         "workspaceId": workspace_id.to_string(),
         "conversationId": id,

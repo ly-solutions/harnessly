@@ -56,6 +56,15 @@ final class NotchSnapshotTests: XCTestCase {
         update.update = .init(version: "0.3.15", note: "Чёлка и быстрый вход")
         var oneAgent = NotchSnapshot()
         oneAgent.agents = [shell]
+        let permission = NotchSnapshot(
+            spaces: [.init(id: team, name: "Команда")],
+            desktopRequests: [.init(
+                id: .init(workspace: team, request: "10000000-0000-4000-8000-000000000001"),
+                expiresAt: now.addingTimeInterval(60),
+                kind: .permission(kind: .files, device: "dv_test", target: "~/Documents/Отчёты",
+                                  reason: "Агенту нужно прочитать файл")
+            )]
+        )
         var answering = snapshot
         answering.answers[try XCTUnwrap(review.question?.id)] = .sending
         var optIn = NotchSnapshot(spaces: [.init(id: team, name: "Команда")])
@@ -90,6 +99,7 @@ final class NotchSnapshotTests: XCTestCase {
             ("10-one-agent", oneAgent, .widget(.agents), .agents, .agents, nil),
             ("12-enable-mac", optIn, nil, .question, .question, nil),
             ("13-question-sending", answering, .chat(review.id), .question, .question, nil),
+            ("14-device-permission", permission, nil, .question, .question, nil),
             ("15-file-drop", drop, .fileDrop, nil, nil, nil),
         ]
 

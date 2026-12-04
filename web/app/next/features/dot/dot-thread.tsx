@@ -43,7 +43,10 @@ export function ThreadLine({
         {topic ? `${topic} · ` : ''}
         {countLabel(summary.count)}
       </b>
-      <span className="hx-dot__thread-last">{summary.last}</span>
+      <span className="hx-dot__thread-last">
+        {summary.lastByMetis && summary.last ? 'Метис: ' : ''}
+        {summary.last}
+      </span>
       <Icon name="chevron-right" size="sm" />
     </button>
   );
@@ -172,7 +175,7 @@ export function DotThreadPanel({
   return (
     <aside className="hx-dot__thread" role="dialog" aria-modal="true" aria-label="Тред">
       <header className="hx-dot__thread-head hx-dot__thread-column">
-        <button type="button" aria-label="Закрыть тред" className="hx-dot__ib" onClick={onClose}>
+        <button type="button" aria-label="Назад к Метису" className="hx-dot__ib" onClick={onClose}>
           <Icon name="arrow-left" size="sm" />
         </button>
         <b>Тред</b>

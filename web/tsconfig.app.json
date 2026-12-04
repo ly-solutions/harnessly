@@ -32,6 +32,7 @@
     "viz",
     "e2e/parity/viz/page",
     "e2e/parity/viz/page/fixture.json",
-    "app/next/features/looks/presets.json"
+    "app/next/features/looks/presets.json",
+    "app/next/features/widgetkit/gallery.gen.json"
   ]
 }

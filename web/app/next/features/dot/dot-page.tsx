@@ -7,7 +7,7 @@ import { ReplyMachine } from '@/next/features/composer/reply-field';
 import { chatTarget, openConversation } from '@/next/features/app-views/agents';
 import type { MachineId } from '@/next/protocol/v2';
 import Icon from '@/next/ui/icon';
-import MetisMark, { METIS_FULL_NAME, METIS_RU_NAME } from '@/next/ui/metis-mark';
+import MetisMark, { METIS_RU_NAME } from '@/next/ui/metis-mark';
 import {
   deleteDotWatchItem,
   fetchDotState,
@@ -36,7 +36,7 @@ export interface IDotPageProps {
   machine?: MachineId | null;
 }
 
-type TPaneTab = 'detail' | 'watch';
+type TPaneTab = 'detail' | 'settings';
 
 const formatTime = (ms: number): string => {
   try {
@@ -158,6 +158,18 @@ const SwipeHint = ({ preview }: { preview: SwipePreview }) => {
 
 const interactive = (target: EventTarget | null) =>
   target instanceof Element && target.closest('a, button, input, textarea');
+
+function SettingsRow({ label, hint, value }: { label: string; hint?: string; value: string }) {
+  return (
+    <div className="hx-dot__sheet-row hx-dot-settings__row">
+      <div>
+        {label}
+        {hint && <small>{hint}</small>}
+      </div>
+      <span>{value}</span>
+    </div>
+  );
+}
 
 const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
   const [state, setState] = useState<IDotState | null>(null);
@@ -375,6 +387,9 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
   const sources = state?.sources ?? [];
   const watchItems = state?.watchItems ?? [];
   const hasBroken = sources.some((source) => source.broken);
+  const sourceCount = new Set(sources.filter((source) => source.enabled).map((source) => source.name)).size;
+  const sourceWord = new Intl.PluralRules('ru').select(sourceCount) === 'one' ? 'источником' : 'источниками';
+  const settingsOpen = paneTab === 'settings';
   const changeSource = async (id: string, kind: string) => {
     try {
       const updated = await updateDotSource(id, kind);
@@ -606,7 +621,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
     <div
       className="hx-dot"
       data-testid="dot-page"
-      inert={!!thread}
+      inert={!!thread || settingsOpen}
       onPointerUpCapture={(e) => {
         if (longPress.current?.pointerId === e.pointerId) longPress.current.releasedAt = performance.now();
       }}
@@ -618,7 +633,14 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
           </button>
         )}
         {!selection && <MetisMark className="hx-dot__head-mark" />}
-        <b>{selection ? `Выбрано ${selection.length}` : METIS_FULL_NAME}</b>
+        {selection ? (
+          <b>{`Выбрано ${selection.length}`}</b>
+        ) : (
+          <div className="hx-dot__head-title">
+            <b>{METIS_RU_NAME}</b>
+            {state && <small>{state.paused ? 'На паузе' : `Слежу за ${sourceCount} ${sourceWord}`}</small>}
+          </div>
+        )}
         {selection ? (
           <>
             <button
@@ -643,11 +665,13 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
           <button
             type="button"
             className="hx-dot__watch-button"
-            aria-label="На контроле"
-            aria-expanded={paneTab === 'watch'}
-            onClick={() => setPaneTab('watch')}
+            aria-label="Настройки Метиса"
+            title="Настройки Метиса"
+            aria-expanded={settingsOpen}
+            onClick={() => setPaneTab('settings')}
           >
-            Что отслеживаю{hasBroken && <i aria-label="Есть ошибки" />}
+            <Icon name="settings-2" />
+            {hasBroken && <span className="hx-dot__broken-dot" role="img" aria-label="Есть ошибки" />}
           </button>
         )}
       </header>
@@ -1115,7 +1139,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
         {actionError && <p role="alert">{actionError}</p>}
       </footer>
 
-      {paneTab && (
+      {paneTab === 'detail' && (
         <div className="hx-dot__sheet-layer">
           <button
             className="hx-dot__scrim"
@@ -1123,9 +1147,9 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
             aria-label="Закрыть лист"
             onClick={() => setPaneTab(null)}
           />
-          <aside className="hx-dot__sheet" aria-label={paneTab === 'watch' ? 'Что отслеживаю' : 'Детали'}>
+          <aside className="hx-dot__sheet" aria-label="Детали">
             <header>
-              <b>{paneTab === 'watch' ? 'Что отслеживаю' : selectedAtt?.title}</b>
+              <b>{selectedAtt?.title}</b>
               <button
                 type="button"
                 className="hx-dot__ib"
@@ -1135,149 +1159,207 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                 ×
               </button>
             </header>
-            {paneTab === 'detail' ? (
-              <div>
-                {selectedAtt?.preview}
-                {selectedAtt?.lines?.map((line) => (
-                  <p key={line}>{line}</p>
-                ))}
-              </div>
-            ) : (
-              <>
-                <section>
-                  <h2>Источники</h2>
-                  {sources.map((source) => (
-                    <div className="hx-dot__sheet-row" key={source.id}>
-                      <div>
-                        <span>
-                          {source.name} · {source.label}
-                        </span>
-                        {source.broken && <p className="hx-dot__muted">Источник не отвечает</p>}
-                      </div>
-                      <button
-                        type="button"
-                        className="hx-dot__switch"
-                        role="switch"
-                        aria-label={source.label}
-                        aria-checked={source.enabled}
-                        onClick={() =>
-                          void changeSource(source.id, source.enabled ? 'scout_off' : 'scout_on')
-                        }
-                      >
-                        <i />
-                      </button>
-                      <details>
-                        <summary aria-label="Частота опроса">⋯</summary>
-                        <button type="button" onClick={() => void changeSource(source.id, 'scout_faster')}>
-                          Чаще
-                        </button>
-                        <button type="button" onClick={() => void changeSource(source.id, 'scout_slower')}>
-                          Реже
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPaneTab(null);
-                            setDraft(`Сузь ${source.name}: `);
-                          }}
-                        >
-                          Сузить
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPaneTab(null);
-                            void handleSend(`Перезапусти ${source.name}`, null);
-                          }}
-                        >
-                          Попробовать ещё
-                        </button>
-                      </details>
-                    </div>
-                  ))}
-                </section>
-                <section>
-                  <h2>Ожидания</h2>
-                  {watchItems
-                    .filter((it) => it.kind !== 'routine')
-                    .map((it) => (
-                      <div className="hx-dot__sheet-row" key={it.id}>
-                        <span>{it.title}</span>
-                        {it.expectation && (
-                          <button
-                            type="button"
-                            className="hx-dot__switch"
-                            role="switch"
-                            aria-label={it.title}
-                            aria-checked={!it.paused}
-                            onClick={() => void toggleWatch(it)}
-                          >
-                            <i />
-                          </button>
-                        )}
-                        <details>
-                          <summary aria-label="Действия с ожиданием">⋯</summary>
-                          <button type="button" onClick={() => void handleRemoveWatch(it.id)}>
-                            Отменить
-                          </button>
-                        </details>
-                      </div>
-                    ))}
-                </section>
-                <section>
-                  <h2>Регулярные задачи</h2>
-                  {watchItems
-                    .filter((it) => it.kind === 'routine')
-                    .map((it) => (
-                      <div className="hx-dot__sheet-row" key={it.id}>
-                        <span>{it.title}</span>
-                        <button
-                          type="button"
-                          className="hx-dot__switch"
-                          role="switch"
-                          aria-label={it.title}
-                          aria-checked={!it.paused}
-                          onClick={() => void toggleWatch(it)}
-                        >
-                          <i />
-                        </button>
-                      </div>
-                    ))}
-                </section>
-                {pinned.length > 0 && (
-                  <section>
-                    <h2>Закреплённое</h2>
-                    {pinned.map((m) => (
-                      <div key={m.id} className="hx-dot__pinned">
-                        <a href={`#dot-message-${m.id}`} onClick={() => setPaneTab(null)}>
-                          {m.body}
-                        </a>
-                        {m.result && (
-                          <DotResultCard
-                            result={m.result}
-                            onChoice={(value) => openThread(m, undefined, value)}
-                            workerChatId={m.workerChatId}
-                            workerMachineId={m.workerMachineId}
-                          />
-                        )}
-                      </div>
-                    ))}
-                  </section>
-                )}
-                <button type="button" onClick={() => void handleTogglePause()}>
-                  {state?.paused ? 'Включить Метис' : 'Поставить Метис на паузу'}
-                </button>
-              </>
-            )}
+            <div>
+              {selectedAtt?.preview}
+              {selectedAtt?.lines?.map((line) => (
+                <p key={line}>{line}</p>
+              ))}
+            </div>
           </aside>
         </div>
       )}
     </div>
   );
 
+  const settingsView = settingsOpen && (
+    <section className="hx-dot-settings hx-dot" aria-labelledby="metis-settings-title">
+      <div className="hx-dot__column">
+        <header className="hx-dot-settings__head">
+          <button
+            type="button"
+            className="hx-dot__ib"
+            aria-label="Назад к Метису"
+            onClick={() => setPaneTab(null)}
+          >
+            <Icon name="arrow-left" />
+          </button>
+          <MetisMark className="hx-dot__head-mark" />
+          <h1 id="metis-settings-title">Настройки Метиса</h1>
+        </header>
+        {actionError && <p role="alert">{actionError}</p>}
+        <section className="hx-dot-settings__section">
+          <h2>Что отслеживаю</h2>
+          <section>
+            <h3>Источники</h3>
+            {sources.map((source) => (
+              <div className="hx-dot__sheet-row" key={source.id}>
+                <div>
+                  <span>
+                    {source.name} · {source.label}
+                  </span>
+                  {source.broken && <p className="hx-dot__muted">Источник не отвечает</p>}
+                </div>
+                <button
+                  type="button"
+                  className="hx-dot__switch"
+                  role="switch"
+                  aria-label={source.label}
+                  aria-checked={source.enabled}
+                  onClick={() => void changeSource(source.id, source.enabled ? 'scout_off' : 'scout_on')}
+                >
+                  <i />
+                </button>
+                <details>
+                  <summary aria-label="Частота опроса">⋯</summary>
+                  <button type="button" onClick={() => void changeSource(source.id, 'scout_faster')}>
+                    Чаще
+                  </button>
+                  <button type="button" onClick={() => void changeSource(source.id, 'scout_slower')}>
+                    Реже
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPaneTab(null);
+                      setDraft(`Сузь ${source.name}: `);
+                    }}
+                  >
+                    Сузить
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPaneTab(null);
+                      void handleSend(`Перезапусти ${source.name}`, null);
+                    }}
+                  >
+                    Попробовать ещё
+                  </button>
+                </details>
+              </div>
+            ))}
+          </section>
+          <section>
+            <h3>Ожидания</h3>
+            {watchItems
+              .filter((it) => it.kind !== 'routine')
+              .map((it) => (
+                <div className="hx-dot__sheet-row" key={it.id}>
+                  <span>{it.title}</span>
+                  {it.expectation && (
+                    <button
+                      type="button"
+                      className="hx-dot__switch"
+                      role="switch"
+                      aria-label={it.title}
+                      aria-checked={!it.paused}
+                      onClick={() => void toggleWatch(it)}
+                    >
+                      <i />
+                    </button>
+                  )}
+                  <details>
+                    <summary aria-label="Действия с ожиданием">⋯</summary>
+                    <button type="button" onClick={() => void handleRemoveWatch(it.id)}>
+                      Отменить
+                    </button>
+                  </details>
+                </div>
+              ))}
+          </section>
+          {pinned.length > 0 && (
+            <section>
+              <h3>Закреплённое</h3>
+              {pinned.map((m) => (
+                <div key={m.id} className="hx-dot__pinned">
+                  <a href={`#dot-message-${m.id}`} onClick={() => setPaneTab(null)}>
+                    {m.body}
+                  </a>
+                  {m.result && (
+                    <DotResultCard
+                      result={m.result}
+                      onChoice={(value) => {
+                        setPaneTab(null);
+                        openThread(m, undefined, value);
+                      }}
+                      workerChatId={m.workerChatId}
+                      workerMachineId={m.workerMachineId}
+                    />
+                  )}
+                </div>
+              ))}
+            </section>
+          )}
+          <button type="button" onClick={() => void handleTogglePause()}>
+            {state?.paused ? 'Включить Метис' : 'Поставить Метис на паузу'}
+          </button>
+
+          <button
+            type="button"
+            className="hx-dot-settings__add"
+            onClick={() => {
+              setPaneTab(null);
+              setDraft('Следи за ');
+              requestAnimationFrame(() => {
+                document
+                  .querySelector<HTMLElement>(
+                    '.hx-dot__comp textarea, .hx-dot__comp [contenteditable="true"]',
+                  )
+                  ?.focus({ preventScroll: true });
+              });
+            }}
+          >
+            <Icon name="plus" size="sm" />
+            Следить за новым — опиши словами
+          </button>
+        </section>
+        <section className="hx-dot-settings__section">
+          <h2>Когда писать</h2>
+          <SettingsRow
+            label="Утренняя сводка"
+            hint="Всё важное за ночь одним сообщением"
+            value="По расписанию задачи"
+          />
+          <SettingsRow label="Тихие часы" value="Не настроены" />
+          <SettingsRow label="Дублировать в Telegram" value="Срочное при подключении" />
+          <SettingsRow label="Показывать в чёлке" value="Вопросы и подтверждения" />
+        </section>
+        <section className="hx-dot-settings__section">
+          <h2>Что можно без спроса</h2>
+          <SettingsRow label="Ставить фокус-блоки в календарь" value="По явному поручению" />
+          <SettingsRow label="Вливать и выкатывать после CI" value="По явному поручению" />
+          <SettingsRow label="Писать людям" value="Всегда спрашиваю" />
+        </section>
+        <section className="hx-dot-settings__section">
+          <h2>Модель и регулярные задачи</h2>
+          <SettingsRow label="Модель для ответов" value="Модель по умолчанию" />
+          <h3>Регулярные задачи</h3>
+          {watchItems
+            .filter((it) => it.kind === 'routine')
+            .map((it) => (
+              <div className="hx-dot__sheet-row" key={it.id}>
+                <span>{it.title}</span>
+                <button
+                  type="button"
+                  className="hx-dot__switch"
+                  role="switch"
+                  aria-label={it.title}
+                  aria-checked={!it.paused}
+                  onClick={() => void toggleWatch(it)}
+                >
+                  <i />
+                </button>
+              </div>
+            ))}
+        </section>
+      </div>
+    </section>
+  );
+
   return (
     <div className="hx-dot__layout" data-thread-open={!!thread}>
       {feedView}
+      {settingsView}
       {!thread && swipe && swipe.raw <= -10 && <SwipeHint preview={swipe} />}
       {thread && (
         <>

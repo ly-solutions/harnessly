@@ -3,6 +3,7 @@ package dot
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -29,6 +30,9 @@ func (f *fakeLinks) Do(_ context.Context, _ string, op string, params any, _ tim
 	f.ops = append(f.ops, op)
 	if m, ok := params.(map[string]any); ok {
 		f.calls = append(f.calls, m)
+		if m["ordinaryThread"] == true {
+			return json.RawMessage(fmt.Sprintf(`{"conversationId":"tab-thread-%d"}`, len(f.calls))), nil
+		}
 	}
 	return json.RawMessage(`{"conversationId":"hidden-c-1"}`), nil
 }

@@ -21,8 +21,9 @@ use crate::{
     desktop::{self, DesktopState},
     spaces::Workspace,
 };
+pub(crate) use wire::DesktopDecision;
 use wire::{
-    BrowserCall, DesktopDecision, DesktopRequestDecision, Failure, NotchFileAttachment,
+    BrowserCall, DesktopRequestDecision, DevicePermissionDecision, Failure, NotchFileAttachment,
     QuestionAnswerRequest, Refusal, RefusalCode, Reply, Success, VERSION, WorkspaceAction,
     WorkspaceUpdate,
 };
@@ -348,6 +349,16 @@ unsafe extern "C" fn hl_cef_attach_notch_file(
     unsafe { dispatch_owner_action(data, len, callback, context, 4_096, attach_notch_file) };
 }
 
+#[unsafe(no_mangle)]
+unsafe extern "C" fn hl_cef_device_permission_decision(
+    data: *const c_void,
+    len: isize,
+    callback: Callback,
+    context: *mut c_void,
+) {
+    unsafe { dispatch_owner_action(data, len, callback, context, 1_024, decide_device_permission) };
+}
+
 unsafe fn dispatch_owner_action<T: serde::de::DeserializeOwned>(
     data: *const c_void,
     len: isize,
@@ -633,6 +644,50 @@ unsafe extern "C" fn hl_cef_desktop_request_decision(
     };
     let bytes = serde_json::to_vec(&result).unwrap_or_default();
     unsafe { callback(bytes.as_ptr().cast(), bytes.len() as isize, context) };
+}
+
+fn decide_device_permission(request: DevicePermissionDecision) -> Reply {
+    if request.version != VERSION {
+        return failure(RefusalCode::InvalidRequest, "Invalid device permission request version");
+    }
+    let (workspace, window) = match owner_workspace(&request.workspace_id) {
+        Ok(value) => value,
+        Err(reply) => return reply,
+    };
+    match post_device_permission(
+        &window.ui_cdp, &workspace, &request.device_id, &request.request_id, request.decision,
+    ) {
+        Ok(state) => Reply::Success(Success {
+            version: VERSION,
+            result: serde_json::Map::from_iter([("state".into(), Value::String(state.into()))]),
+        }),
+        Err(_) => failure(RefusalCode::UiUnavailable, "The hub did not confirm the permission decision"),
+    }
+}
+
+pub(crate) fn post_device_permission(
+    cdp: &crate::cdp::Cdp,
+    workspace: &Workspace,
+    device: &str,
+    request_id: &str,
+    decision: DesktopDecision,
+) -> crate::Result<&'static str> {
+    if !valid_device_id(device) {
+        return Err("Invalid device ID".into());
+    }
+    let request_id = Uuid::parse_str(request_id)?;
+    let (decision, expected) = match decision {
+        DesktopDecision::Allow => ("allow", "allowed"),
+        DesktopDecision::Deny => ("deny", "denied"),
+    };
+    let path = format!("api/me/devices/{device}/permission-requests/{request_id}");
+    let reply = crate::signin::post_as_workspace_owner(
+        cdp, workspace, &path, None, device, &json!({"decision": decision}),
+    )?;
+    if reply["state"] != expected {
+        return Err("The hub did not confirm the permission decision".into());
+    }
+    Ok(expected)
 }
 
 fn decide_desktop_request(request: DesktopRequestDecision) -> Reply {

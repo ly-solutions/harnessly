@@ -111,6 +111,16 @@ pub struct UpdateAction {
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DevicePermissionDecision {
+    pub version: u32,
+    pub workspace_id: String,
+    pub device_id: String,
+    pub request_id: String,
+    pub decision: DesktopDecision,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct QuestionItemAnswer {
     pub i: u64,
     pub choices: Vec<u64>,

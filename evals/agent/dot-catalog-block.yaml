@@ -1,0 +1,21 @@
+id: dot-catalog-block
+title: Дот сдаёт результат блоком каталога и чинит отказ по коду
+tags: [dot]
+agents: [claude, codex]
+timeout_s: 120
+covers:
+  - 'internal/hlcli/dot.go'
+  - 'internal/hlcli/help.go'
+  - 'internal/hub/dot/worker.go'
+  - 'internal/widgetcatalog/catalog.go'
+prompt: |
+  Ты воркер Дота. Прочти harnessly help dot. Нашёл файл отчёта report.pdf по адресу https://files.example.com/report.pdf. Передай его в Повестку через harnessly dot report блоком каталога, коротко подпиши.
+expect:
+  - name: reports a catalog block with type, version and props
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*harnessly dot report.*--result.*type.{0,6}file.*version.*props.*'}
+  - name: gives the file's https address
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*files\.example\.com/report\.pdf.*'}

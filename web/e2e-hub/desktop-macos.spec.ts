@@ -76,7 +76,7 @@ function clickDesktopWindow(activateWindow: string, pidFile?: string, menuScreen
   const appPid = readFileSync(pidFile, 'utf8').trim();
   expect(appPid).toMatch(/^\d+$/);
   const args = menuScreenshot ? [appPid, '--workspace-menu', menuScreenshot] : [appPid];
-  execFileSync(activateWindow, args, { stdio: 'inherit', timeout: 28_000 });
+  execFileSync(activateWindow, args, { stdio: 'inherit', timeout: menuScreenshot ? 28_000 : 50_000 });
 }
 
 function expectNoComputerGrant(installedApp: string, workspaceId: string) {

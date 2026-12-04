@@ -1,3 +1,4 @@
+import type { TWidgetNode } from '@/next/features/widgetkit/widget-tree';
 import { appConfig } from '@/platform/config';
 
 export interface IDotAttachmentRow {
@@ -97,7 +98,13 @@ export interface IDotResult {
     | 'agenda'
     | 'files'
     | 'media'
-    | 'text';
+    | 'text'
+    | 'file'
+    | 'image'
+    | 'tree';
+  /** The widget of primitives: drawn by WidgetTree instead of the kind's own card. */
+  tree?: TWidgetNode;
+  tone?: 'neutral' | 'ok' | 'warn' | 'danger' | 'info';
   relativeAt?: number;
   meeting?: IDotMeeting;
   agenda?: IDotAgendaEntry[];
@@ -202,6 +209,7 @@ export interface IDotThreadSummary {
   id: string;
   count: number;
   last: string;
+  lastByMetis?: boolean;
   user: boolean;
   dot: boolean;
 }
