@@ -2767,8 +2767,8 @@
 
 /* An open design with its chat's right pane beside it (as a chat has it): the design gives the pane its column. */
 @media (min-width: 901px) {
-  .hx-main__body:has(> .hx-pane:not([data-state='closing'])) .hx-site[data-variant='site'],
-  .hx-main__body:has(> .hx-pane:not([data-state='closing'])) .hx-deck[data-embed='0'] {
+  .hx-kept-screen[data-tools-beside='true'] .hx-site[data-variant='site'],
+  .hx-kept-screen[data-tools-beside='true'] .hx-deck[data-embed='0'] {
     padding-right: calc(var(--pane-w) + 24px);
   }
 }

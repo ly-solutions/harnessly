@@ -470,7 +470,12 @@ const KeptScreen = memo(
     if (keptScreenOf(tabRoute) === null) return null;
     const loading = waits && patient;
     return (
-      <div className="hx-kept-screen" data-on={active} inert={!active}>
+      <div
+        className="hx-kept-screen"
+        data-on={active}
+        data-tools-beside={toolPane?.open || undefined}
+        inert={!active}
+      >
         <Activity mode={active ? 'visible' : 'hidden'}>
           <TabScopeContext.Provider value={scope}>
             <ChatTerminalContext.Provider value={terminal}>
