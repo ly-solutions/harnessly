@@ -66,3 +66,53 @@ func TestDotReportSendsTheRunToTheAgent(t *testing.T) {
 		}
 	}
 }
+
+func TestDotReportPacksWatchAndDraftArtifacts(t *testing.T) {
+	var payload map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(raw, &payload)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer srv.Close()
+	u, _ := url.Parse(srv.URL)
+	env := map[string]string{
+		"ACME_DOT_RUNID":             "dr_2",
+		"ACME_DOT_TOKEN":             "tok-2",
+		"ACME_DOT_PORT_ENV":          "ACME_AUTOMATION_AGENT_PORT",
+		"ACME_AUTOMATION_AGENT_PORT": u.Port(),
+	}
+	environ := func() []string {
+		var out []string
+		for k, v := range env {
+			out = append(out, k+"="+v)
+		}
+		return out
+	}
+	var out, errOut bytes.Buffer
+	code := Run([]string{
+		"dot", "report",
+		"--summary", "Поставил будильник",
+		"--watch-title", "Теннис",
+		"--watch-wake", "+2d",
+		"--draft", "Договорились!",
+	}, Env{
+		Getenv: func(k string) string { return env[k] }, Environ: environ, Stdout: &out, Stderr: &errOut,
+	})
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut.String())
+	}
+	arts, ok := payload["artifacts"].([]any)
+	if !ok || len(arts) != 2 {
+		t.Fatalf("expected 2 artifacts, got %#v", payload["artifacts"])
+	}
+
+	// Quiet outcome is valid even without --summary.
+	payload = nil
+	code = Run([]string{"dot", "report", "--outcome", "quiet"}, Env{
+		Getenv: func(k string) string { return env[k] }, Environ: environ, Stdout: &out, Stderr: &errOut,
+	})
+	if code != 0 || payload["outcome"] != "quiet" {
+		t.Fatalf("quiet without summary failed: code=%d payload=%#v err=%s", code, payload, errOut.String())
+	}
+}

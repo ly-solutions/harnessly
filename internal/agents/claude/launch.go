@@ -523,6 +523,7 @@ var (
 		"Read", "Grep", "Glob",
 		"Bash(git log:*)", "Bash(git show:*)", "Bash(git status:*)", "Bash(git diff:*)", "Bash(git blame:*)",
 		"Bash(harnessly issue:*)", "Bash(harnessly issues:*)", "Bash(harnessly page:*)", "Bash(harnessly pages:*)",
+		"Bash(harnessly connectors)", "Bash(harnessly connectors:*)", "Bash(harnessly connector read:*)",
 		"Bash(harnessly dot report:*)",
 	}
 	ReadOnlyDeny = []string{
@@ -530,6 +531,7 @@ var (
 		"Bash(*--output*)", "Bash(*--ext-diff*)", "Bash(*--textconv*)",
 		"Bash(harnessly issue create:*)", "Bash(harnessly issue update:*)", "Bash(harnessly issue comment:*)",
 		"Bash(harnessly page create:*)", "Bash(harnessly page update:*)",
+		"Bash(harnessly connector act:*)",
 	}
 )
 

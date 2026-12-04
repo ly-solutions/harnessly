@@ -56,7 +56,8 @@ final class ComputerUse {
     private var snapshots: [String: IndexedSnapshot] = [:]
     private var active = true
     private var locked = false
-    private var busy = false
+    private var activeScopes: Set<String> = []
+    private var cancellation: UInt64 = 0
     private var observers: [NSObjectProtocol] = []
     private let shield = ScreenShield()
 
@@ -94,6 +95,7 @@ final class ComputerUse {
     }
 
     func cancel() {
+        cancellation &+= 1
         snapshots.removeAll()
         shield.close()
     }
@@ -114,16 +116,25 @@ final class ComputerUse {
     }
 
     fileprivate func run(_ request: ComputerRequest) async -> Data {
-        guard !busy else { return refused("ui_unavailable", "Another computer action is in progress") }
-        busy = true
-        defer { busy = false }
+        guard activeScopes.count < 16, activeScopes.insert(request.scope).inserted else {
+            return refused("ui_unavailable", "Another computer call is in progress for this session, or the Mac is busy")
+        }
+        defer { activeScopes.remove(request.scope) }
+        let epoch = cancellation
+        let check = {
+            guard self.cancellation == epoch else {
+                throw ComputerRefusal("ui_unavailable", "Computer use stopped during this call")
+            }
+            try self.ready(request)
+        }
         do {
-            try ready(request)
+            try check()
             guard AXIsProcessTrusted(), CGPreflightScreenCaptureAccess() else {
                 throw ComputerRefusal("needs_permission", "Grant Accessibility and Screen Recording to Harnessly Agent in macOS")
             }
             if shieldEnabled, request.tool != "computer_list_apps" {
                 try shield.open(scope: request.scope) { [weak self] in
+                    self?.cancellation &+= 1
                     self?.snapshots.removeAll()
                     hl_agent_pause(true)
                 }
@@ -138,7 +149,7 @@ final class ComputerUse {
                 }
                 content = [text(apps)]
             case "computer_snapshot":
-                content = try await snapshot(request)
+                content = try await snapshot(request, check: check)
             case "computer_zoom":
                 content = try await zoom(request)
             case "computer_click", "computer_type":
@@ -147,7 +158,7 @@ final class ComputerUse {
                 throw ComputerRefusal("invalid_request", "Unknown computer tool")
             }
             do {
-                try ready(request)
+                try check()
             } catch {
                 if request.tool == "computer_click" || request.tool == "computer_type" {
                     throw ComputerRefusal("outcome_unknown", "Input may have been applied before the interruption")
@@ -164,7 +175,7 @@ final class ComputerUse {
         }
     }
 
-    private func snapshot(_ request: ComputerRequest) async throws -> [[String: Any]] {
+    private func snapshot(_ request: ComputerRequest, check: () throws -> Void) async throws -> [[String: Any]] {
         guard let bundle = request.arguments["app"] as? String, !bundle.isEmpty else {
             throw ComputerRefusal("invalid_request", "Provide a running application's bundle ID")
         }
@@ -182,41 +193,54 @@ final class ComputerUse {
         AXUIElementSetMessagingTimeout(ax, 0.1)
         let axWindow = activeWindow(ax)
         let expectedBounds = axWindow.flatMap(frame)
-        let scWindow = try await availableWindows(pid: pid).first { window in
-            guard let expectedBounds else { return true }
-            return abs(window.frame.minX - expectedBounds.minX) < 2 && abs(window.frame.minY - expectedBounds.minY) < 2
-                && abs(window.frame.width - expectedBounds.width) < 3 && abs(window.frame.height - expectedBounds.height) < 3
+        let windows = try await availableWindows(pid: pid)
+        let scWindow = windows.first { window in
+            expectedBounds.map { matches(window.frame, $0) } ?? true
         }
-        try ready(request)
+        try check()
+        let bounds = scWindow?.frame ?? expectedBounds
         var elements: [AXUIElement] = []
         var rows: [[String: Any]] = []
+        var remaining = 350
         if mode != "vision", let axWindow {
-            try await index(axWindow, origin: expectedBounds?.origin ?? .zero, level: 0, elements: &elements, rows: &rows) {
-                try self.ready(request)
-            }
+            try await index(axWindow, origin: bounds?.origin ?? .zero, level: 0, remaining: &remaining,
+                            elements: &elements, rows: &rows, check: check)
         }
         guard axWindow != nil || scWindow != nil else { throw ComputerRefusal("target_closed", "The app has no available window") }
         let id = UUID().uuidString
-        let bounds = scWindow?.frame ?? expectedBounds
-        var info: [String: Any] = ["snapshot": id, "app": bundle, "elements": rows]
+        var info: [String: Any] = ["snapshot": id, "app": bundle, "elements": rows, "mode": mode]
+        if mode != "vision" {
+            info["degraded"] = remaining == 0 || rows.count == 250 || !rows.contains { row in
+                (row["actions"] as? [String])?.contains(kAXPressAction) == true
+                    || ["AXTextField", "AXTextArea", "AXComboBox"].contains(row["role"] as? String ?? "")
+            }
+        }
         if let bounds {
             info["window"] = ["width": bounds.width, "height": bounds.height]
         }
-        var result = [text(info)]
+        var image: [String: Any]?
         if mode != "ax" {
             guard let scWindow else { throw ComputerRefusal("ui_unavailable", "No capturable window matches the active document") }
-            result.append(try await capture(scWindow))
+            let frame = try await capture(scWindow)
+            try check()
+            info["image"] = ["width": frame.width, "height": frame.height]
+            image = try screenshotContent(frame, marks: mode == "som" ? rows : [], window: scWindow.frame.size)
         }
-        try ready(request)
-        if let current = activeWindow(ax), let axWindow, !CFEqual(current, axWindow) {
-            throw ComputerRefusal("stale_document", "The active window changed during capture")
+        try check()
+        if let axWindow {
+            guard let current = activeWindow(ax), CFEqual(current, axWindow),
+                  expectedBounds.map({ old in frame(current).map { matches($0, old) } ?? false }) ?? true else {
+                throw ComputerRefusal("stale_document", "The active window changed during capture")
+            }
         }
         snapshots = snapshots.filter { $0.value.expiry > .now() }
-        if snapshots.count >= 32 { snapshots.removeAll() }
+        if snapshots.count >= 64, let oldest = snapshots.min(by: { $0.value.expiry < $1.value.expiry })?.key {
+            snapshots.removeValue(forKey: oldest)
+        }
         snapshots[request.scope] = IndexedSnapshot(id: id, bundle: bundle, pid: pid, axWindow: axWindow,
                                                     windowID: scWindow?.windowID, bounds: bounds,
                                                     elements: elements, expiry: .now() + .seconds(90))
-        return result
+        return [text(info)] + (image.map { [$0] } ?? [])
     }
 
     private func checkedSnapshot(_ request: ComputerRequest) throws -> IndexedSnapshot {
@@ -246,9 +270,12 @@ final class ComputerUse {
             throw ComputerRefusal("invalid_request", "The crop must fit within the captured window")
         }
         let crop = CGRect(x: x, y: y, width: width, height: height)
+        guard let bounds = snap.bounds, matches(bounds, window.frame) else {
+            throw ComputerRefusal("stale_document", "The window moved or changed size")
+        }
         let image = try await capture(window, crop: crop)
         _ = try checkedSnapshot(request)
-        return [image]
+        return [try screenshotContent(image, marks: [], window: crop.size)]
     }
 
     private func interact(_ request: ComputerRequest) throws -> [[String: Any]] {
@@ -361,24 +388,86 @@ private func availableWindows(pid: pid_t) async throws -> [SCWindow] {
     }
 }
 
-private func capture(_ window: SCWindow, crop: CGRect? = nil) async throws -> [String: Any] {
+private func matches(_ a: CGRect, _ b: CGRect) -> Bool {
+    abs(a.minX - b.minX) < 2 && abs(a.minY - b.minY) < 2
+        && abs(a.width - b.width) < 3 && abs(a.height - b.height) < 3
+}
+
+private func capture(_ window: SCWindow, crop: CGRect? = nil) async throws -> CGImage {
     let filter = SCContentFilter(desktopIndependentWindow: window)
     let config = SCStreamConfiguration()
-    let size = crop?.size ?? window.frame.size
-    let scale: CGFloat
-    if let crop {
-        config.sourceRect = crop
-        scale = CGFloat(filter.pointPixelScale)
-    } else {
-        scale = min(1, 1280 / size.width, 720 / size.height)
+    let size = window.frame.size
+    let nativeScale = max(1, CGFloat(filter.pointPixelScale))
+    let scale = crop == nil ? min(nativeScale, 1280 / size.width, 720 / size.height) : nativeScale
+    let width = max(1, Int((size.width * scale).rounded(.down)))
+    let height = max(1, Int((size.height * scale).rounded(.down)))
+    guard width <= 12_288, height <= 12_288, width * height <= 48_000_000 else {
+        throw ComputerRefusal("invalid_request", "The source window exceeds the native capture limit")
     }
-    guard size.width * scale <= 5_120, size.height * scale <= 5_120 else {
+    if let crop, crop.width * scale > 5_120 || crop.height * scale > 5_120 {
         throw ComputerRefusal("invalid_request", "The crop exceeds the image limit")
     }
-    config.width = max(1, Int(size.width * scale))
-    config.height = max(1, Int(size.height * scale))
+    config.width = width
+    config.height = height
     config.showsCursor = false
+    config.ignoreShadowsSingleWindow = true
     let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+    if let crop {
+        // ScreenCaptureKit ignores sourceRect for single-window capture.
+        let sx = CGFloat(image.width) / size.width
+        let sy = CGFloat(image.height) / size.height
+        let rectangle = CGRect(x: crop.minX * sx, y: crop.minY * sy,
+                               width: crop.width * sx, height: crop.height * sy).integral
+        guard let result = image.cropping(to: rectangle) else {
+            throw ComputerRefusal("ui_unavailable", "The screenshot crop is unavailable")
+        }
+        return result
+    }
+    return image
+}
+
+@MainActor
+private func screenshotContent(_ source: CGImage, marks: [[String: Any]], window: CGSize) throws -> [String: Any] {
+    var image = source
+    if !marks.isEmpty, let context = CGContext(data: nil, width: source.width, height: source.height,
+                                              bitsPerComponent: 8, bytesPerRow: 0,
+                                              space: CGColorSpaceCreateDeviceRGB(),
+                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
+        let size = CGSize(width: source.width, height: source.height)
+        context.draw(source, in: CGRect(origin: .zero, size: size))
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        let style: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold),
+            .foregroundColor: NSColor.white,
+        ]
+        var labels: [CGRect] = []
+        for mark in marks.reversed() {
+            guard labels.count < 64, let id = mark["id"] as? Int,
+                  let actions = mark["actions"] as? [String], !actions.isEmpty,
+                  let box = mark["frame"] as? [String: CGFloat], let x = box["x"], let y = box["y"],
+                  let w = box["width"], let h = box["height"] else { continue }
+            let rect = CGRect(x: x * size.width / window.width,
+                              y: size.height - (y + h) * size.height / window.height,
+                              width: w * size.width / window.width, height: h * size.height / window.height)
+                .intersection(CGRect(origin: .zero, size: size))
+            guard rect.width >= 4, rect.height >= 4, !rect.isNull else { continue }
+            let label = NSAttributedString(string: String(id), attributes: style)
+            let fit = label.size()
+            let pill = CGRect(x: min(rect.minX, size.width - fit.width - 6),
+                              y: min(max(rect.minY, rect.maxY - fit.height - 2), size.height - fit.height - 2),
+                              width: fit.width + 6, height: fit.height + 2)
+            guard !labels.contains(where: { $0.intersects(pill) }) else { continue }
+            labels.append(pill)
+            NSColor.systemBlue.setStroke()
+            NSBezierPath(rect: rect).stroke()
+            NSColor(calibratedRed: 0.05, green: 0.27, blue: 0.68, alpha: 0.95).setFill()
+            NSBezierPath(roundedRect: pill, xRadius: 3, yRadius: 3).fill()
+            label.draw(at: CGPoint(x: pill.minX + 3, y: pill.minY + 1))
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        image = context.makeImage() ?? source
+    }
     guard let bytes = NSBitmapImageRep(cgImage: image).representation(using: .jpeg, properties: [.compressionFactor: 0.75]),
           bytes.count <= 8 * 1024 * 1024 else { throw ComputerRefusal("ui_unavailable", "The captured image is too large") }
     return ["type": "image", "mimeType": "image/jpeg", "data": bytes.base64EncodedString()]
@@ -435,12 +524,14 @@ private func isSecure(_ element: AXUIElement, role: String) -> Bool {
 
 @MainActor
 private func index(
-    _ element: AXUIElement, origin: CGPoint, level: Int, elements: inout [AXUIElement],
+    _ element: AXUIElement, origin: CGPoint, level: Int, remaining: inout Int, elements: inout [AXUIElement],
     rows: inout [[String: Any]], check: () throws -> Void
 ) async throws {
-    if elements.count.isMultiple(of: 8) { await Task.yield() }
+    guard remaining > 0, level <= 12, elements.count < 250 else { return }
+    remaining -= 1
+    if remaining.isMultiple(of: 6) { await Task.yield() }
     try check()
-    guard level <= 12, elements.count < 250, let role = attribute(element, kAXRoleAttribute) as? String,
+    guard let role = attribute(element, kAXRoleAttribute) as? String,
           !isSecure(element, role: role) else { return }
     elements.append(element)
     let title = attribute(element, kAXTitleAttribute) as? String ?? attribute(element, kAXDescriptionAttribute) as? String ?? ""
@@ -453,10 +544,14 @@ private func index(
         entry["value"] = String(value.prefix(400))
     }
     rows.append(entry)
-    if elements.count < 250, let children = attribute(element, kAXChildrenAttribute) as? [AXUIElement] {
-        for child in children.prefix(250) {
-            try await index(child, origin: origin, level: level + 1, elements: &elements, rows: &rows, check: check)
-            if elements.count >= 250 { break }
+    var rawChildren: CFArray?
+    if level < 12, remaining > 0, elements.count < 250,
+       AXUIElementCopyAttributeValues(element, kAXChildrenAttribute as CFString, 0, remaining, &rawChildren) == .success,
+       let children = rawChildren as? [AXUIElement] {
+        for child in children {
+            try await index(child, origin: origin, level: level + 1, remaining: &remaining,
+                            elements: &elements, rows: &rows, check: check)
+            if remaining == 0 || elements.count >= 250 { break }
         }
     }
 }

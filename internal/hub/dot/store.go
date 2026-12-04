@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/ly-solutions/harnessly/internal/hub/httpx"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
@@ -507,4 +508,52 @@ func (s *Service) HasActiveDedupe(ctx context.Context, userID, dedupeKey string)
 	err := s.d.DB.QueryRow(ctx, `SELECT COUNT(*) FROM dot_worker_runs WHERE user_id = ? AND dedupe_key = ? AND status IN (?, ?)`,
 		userID, dedupeKey, RunQueued, RunRunning).Scan(&n)
 	return n > 0, err
+}
+
+// HasRecentOrActiveDedupe checks if there is a queued/running worker OR a run created within cooldown for this dedupe key.
+func (s *Service) HasRecentOrActiveDedupe(ctx context.Context, userID, dedupeKey string, cooldown time.Duration) (bool, error) {
+	if dedupeKey == "" {
+		return false, nil
+	}
+	since := store.Ms(s.d.Now().Add(-cooldown))
+	var n int
+	err := s.d.DB.QueryRow(ctx, `SELECT COUNT(*) FROM dot_worker_runs
+		WHERE user_id = ? AND dedupe_key = ? AND (status IN (?, ?) OR created_at >= ?)`,
+		userID, dedupeKey, RunQueued, RunRunning, since).Scan(&n)
+	return n > 0, err
+}
+
+// UpsertWatchItem creates a new watch item or updates an existing active one with the same external_ref or title.
+func (s *Service) UpsertWatchItem(ctx context.Context, userID string, in WatchItem) (WatchItem, error) {
+	in.Title = strings.TrimSpace(in.Title)
+	in.ExternalRef = strings.TrimSpace(in.ExternalRef)
+	in.Notes = strings.TrimSpace(in.Notes)
+	if in.Title == "" {
+		return WatchItem{}, httpx.New(http.StatusBadRequest, "empty_title", "Укажите название")
+	}
+	var existingID string
+	if in.ExternalRef != "" {
+		_ = s.d.DB.QueryRow(ctx, `SELECT id FROM dot_watch_items
+			WHERE user_id = ? AND status = ? AND LOWER(external_ref) = LOWER(?) LIMIT 1`,
+			userID, StatusActive, in.ExternalRef).Scan(&existingID)
+	}
+	if existingID == "" {
+		_ = s.d.DB.QueryRow(ctx, `SELECT id FROM dot_watch_items
+			WHERE user_id = ? AND status = ? AND LOWER(title) = LOWER(?) LIMIT 1`,
+			userID, StatusActive, in.Title).Scan(&existingID)
+	}
+	if existingID != "" {
+		patch := WatchPatch{Title: &in.Title}
+		if in.Notes != "" {
+			patch.Notes = &in.Notes
+		}
+		if in.WakeAt > 0 {
+			patch.WakeAt = &in.WakeAt
+		}
+		if in.ExternalRef != "" {
+			patch.ExternalRef = &in.ExternalRef
+		}
+		return s.UpdateWatchItem(ctx, userID, existingID, patch)
+	}
+	return s.CreateWatchItem(ctx, userID, in)
 }

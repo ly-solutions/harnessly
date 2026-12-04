@@ -300,15 +300,27 @@ type StateResponse struct {
 	WatchItems  []WatchItem `json:"watchItems"`
 }
 
+// WatchUpsertSpec is a watch item (reminder or case) proposed by a Dot worker in its report.
+type WatchUpsertSpec struct {
+	Kind        string `json:"kind,omitempty"`
+	Title       string `json:"title"`
+	Notes       string `json:"notes,omitempty"`
+	ExternalRef string `json:"externalRef,omitempty"`
+	WakeAt      int64  `json:"wakeAt,omitempty"`
+	WakeRaw     string `json:"wake,omitempty"`
+}
+
 // WorkerReport is sent by a hidden Dot worker when it finishes.
 type WorkerReport struct {
-	RunID       string         `json:"runId"`
-	ResultToken string         `json:"resultToken"`
-	Quiet       bool           `json:"quiet,omitempty"`
-	Body        string         `json:"body,omitempty"`
-	StepNote    string         `json:"stepNote,omitempty"`
-	Attachment  *Attachment    `json:"attachment,omitempty"`
-	Actions     []ActionButton `json:"actions,omitempty"`
-	Urgent      bool           `json:"urgent,omitempty"`
-	Error       string         `json:"error,omitempty"`
+	RunID        string            `json:"runId"`
+	ResultToken  string            `json:"resultToken"`
+	Quiet        bool              `json:"quiet,omitempty"`
+	Body         string            `json:"body,omitempty"`
+	StepNote     string            `json:"stepNote,omitempty"`
+	Attachment   *Attachment       `json:"attachment,omitempty"`
+	Actions      []ActionButton    `json:"actions,omitempty"`
+	WatchUpserts []WatchUpsertSpec `json:"watchUpserts,omitempty"`
+	WatchDone    []string          `json:"watchDone,omitempty"`
+	Urgent       bool              `json:"urgent,omitempty"`
+	Error        string            `json:"error,omitempty"`
 }
