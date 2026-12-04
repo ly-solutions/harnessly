@@ -9,9 +9,13 @@ permissions:
   actions: read
   contents: read
 
+concurrency:
+  group: cef-gpu-diagnostic-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   gpu:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 18
     env:
       GH_TOKEN: ${{ github.token }}
