@@ -334,6 +334,11 @@ func runOne(ctx context.Context, o Options, c Cell, key, worker string, port int
 		}
 		stand.Down()
 	}()
+	closeFixture, err := setupTriggerFixture(stand.Data, c.Scenario.Setup.TriggerFixture)
+	if err != nil {
+		return finish(Infra, err)
+	}
+	defer closeFixture()
 	if err := prepare(stand, c.Scenario); err != nil {
 		return finish(Infra, err)
 	}

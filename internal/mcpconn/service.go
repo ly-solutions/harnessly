@@ -520,6 +520,7 @@ func (s *Service) FinishSignIn(ctx context.Context, state, code, errParam string
 	tools, cerr := s.inspect(ctx, srv, http.Header{"Authorization": {"Bearer " + o.AccessToken}})
 	return s.update(srv.ID, func(x *Server) error {
 		x.Scopes = strings.Fields(o.Scope)
+		x.AuthRevision++
 		s.applyCheck(x, tools, cerr)
 		return nil
 	})
@@ -548,6 +549,7 @@ func (s *Service) SetHeader(ctx context.Context, id, name, value string) (Server
 	s.dropFlows(id)
 	return s.update(id, func(x *Server) error {
 		x.Auth, x.HeaderName, x.Scopes = AuthHeader, hname, nil
+		x.AuthRevision++
 		s.applyCheck(x, tools, cerr)
 		return nil
 	})
@@ -686,6 +688,9 @@ func (s *Service) Rename(id, name string) (Server, error) {
 // SetEnabled turns a server on or off for agents.
 func (s *Service) SetEnabled(id string, enabled bool) (Server, error) {
 	return s.update(id, func(x *Server) error {
+		if enabled && !x.Enabled {
+			x.AuthRevision++
+		}
 		x.Enabled = enabled
 		return nil
 	})

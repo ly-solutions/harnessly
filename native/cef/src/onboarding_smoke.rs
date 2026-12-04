@@ -23,11 +23,51 @@ pub fn record_notification(chat: &str, shown: bool) {
 pub fn start(app: &AppHandle, proof: PathBuf) -> Result<()> {
     let app = app.clone();
     thread::spawn(move || {
-        let run = run(&app).and_then(|report| Ok(fs::write(proof, serde_json::to_vec(&report)?)?));
+        let run = run(&app, &proof)
+            .and_then(|report| Ok(fs::write(proof, serde_json::to_vec(&report)?)?));
         match run {
             Ok(()) => app.exit(0),
             Err(error) => {
                 eprintln!("Desktop onboarding journey failed: {error}");
+                app.exit(1);
+            }
+        }
+    });
+    Ok(())
+}
+
+pub fn start_relaunch(app: &AppHandle, proof: PathBuf) -> Result<()> {
+    let ui = view(app, "ui")?;
+    let app = app.clone();
+    thread::spawn(move || {
+        let measure = || -> Result<()> {
+            let chat = Cdp::new(ui)?;
+            let mut last = Value::Null;
+            let document = wait("interactive hub after relaunch", 45, || {
+                last = evaluate(
+                    &chat,
+                    r"(() => {
+                        const field = document.querySelector('.hx-composer__input');
+                        const nav = performance.getEntriesByType('navigation')[0];
+                        return {
+                            ready: Boolean(field && !field.disabled && field.getClientRects().length),
+                            path: location.pathname, visibility: document.visibilityState,
+                            documentReadyMs: performance.now(), responseStartMs: nav?.responseStart,
+                            firstPaint: performance.getEntriesByType('paint').map(p => [p.name, p.startTime]),
+                            transferBytes: performance.getEntriesByType('resource').reduce((n, r) => n + r.transferSize, 0)
+                        };
+                    })()",
+                )?;
+                Ok((last["ready"] == true).then(|| last.clone()))
+            }).map_err(|error| format!("{error}, last document: {last}"))?;
+            crate::startup_mark("hub_interactive");
+            fs::write(proof, serde_json::to_vec(&document)?)?;
+            Ok(())
+        };
+        match measure() {
+            Ok(()) => app.exit(0),
+            Err(error) => {
+                eprintln!("Desktop startup measurement failed: {error}");
                 app.exit(1);
             }
         }
@@ -64,7 +104,15 @@ fn when(cdp: &Cdp, label: &str, seconds: u64, js: &str) -> Result<Value> {
     let mut last_timeout = None;
     wait(label, seconds, || match evaluate(cdp, js) {
         Ok(value) => Ok((value != Value::Bool(false) && !value.is_null()).then_some(value)),
-        Err(error) if error.to_string().contains("timed out") => {
+        Err(error)
+            if [
+                "timed out",
+                "Inspected target navigated or closed",
+                "Execution context was destroyed",
+            ]
+            .iter()
+            .any(|reason| error.to_string().contains(reason)) =>
+        {
             last_timeout = Some(error.to_string());
             Ok(None)
         }
@@ -104,29 +152,84 @@ fn view(app: &AppHandle, label: &str) -> Result<Webview> {
 }
 
 fn send_prompt(chat: &Cdp, prompt: &str) -> Result<()> {
+    const FIELD: &str = "document.querySelector('.hx-stage .hx-composer__input')";
+    when(
+        chat,
+        "an enabled chat input",
+        20,
+        &format!(
+            "(() => {{ const field = {FIELD}; return Boolean(field && !field.disabled); }})()"
+        ),
+    )?;
     evaluate(
         chat,
-        "document.querySelector('.hx-stage .hx-composer__input').focus()",
+        &format!("(() => {{ const field = {FIELD}; field.focus(); field.select(); }})()"),
     )?;
     chat.command(None, "Input.insertText", json!({"text": prompt}))?;
-    chat.command(
-        None,
-        "Input.dispatchKeyEvent",
-        json!({
-            "type": "keyDown", "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13
-        }),
+    let expected = serde_json::to_string(prompt)?;
+    when(
+        chat,
+        "the composer received the full prompt",
+        15,
+        &format!("{FIELD}?.value === {expected}"),
     )?;
-    chat.command(
-        None,
-        "Input.dispatchKeyEvent",
-        json!({
-            "type": "keyUp", "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13
-        }),
+    click(chat, ".hx-stage .hx-composer button:has([data-i=arrow-up])")
+}
+
+fn check_notch_question(chat: &Cdp, hub: &str, workspace: uuid::Uuid, conversation: &str) -> Result<()> {
+    let hub = serde_json::to_string(hub)?;
+    let machine = evaluate(chat, &format!(r"(
+        async () => {{
+            const opened = new URLSearchParams(location.search).get('c')?.match(/^agent:([^:]+):tab-/)?.[1];
+            if (opened) return opened;
+            const response = await fetch(new URL('/agents/api/v2/machines', {hub}));
+            if (!response.ok) return null;
+            const machines = await response.json();
+            return Array.isArray(machines) && machines.length === 1 ? machines[0].id : null;
+        }}
+    )()"))?;
+    let machine = machine.as_str().ok_or("The hosted chat did not name its runtime")?;
+    let device = when(chat, "the current workspace's paired Mac", 20, &format!(r"(
+        async () => {{
+            const response = await fetch(new URL('/api/me/devices', {hub}));
+            if (!response.ok) return null;
+            const {{ devices }} = await response.json();
+            return devices?.find(device => device.os === 'macos' && device.online)?.id ?? null;
+        }}
+    )()"))?;
+    let device = device.as_str().ok_or("The signed-in workspace did not list its Mac")?;
+    send_prompt(chat, "askquestions please")?;
+    let question = when(
+        chat,
+        "the test agent's open question",
+        35,
+        "document.querySelector('.hx-stage .hx-ask[data-state=open]')?.dataset.questionId ?? null",
     )?;
+    let question = question.as_str().ok_or("The question did not expose its ID")?;
+    let mut request = json!({
+        "version": 1, "workspaceId": workspace, "deviceId": "dv_wrong_owner",
+        "machineId": machine, "conversationId": conversation, "questionId": question,
+        "opId": uuid::Uuid::new_v4(),
+        "answers": [{"i": 0, "choices": [1]}, {"i": 1, "choices": [0, 2]}]
+    });
+    if crate::xpc::answer_question_for_smoke(request.clone())? {
+        return Err("The App accepted an answer for a Mac the workspace does not own".into());
+    }
+    request["deviceId"] = json!(device);
+    if !crate::xpc::answer_question_for_smoke(request)? {
+        return Err("The App did not submit the valid notch answer under the owner's session".into());
+    }
+    when(
+        chat,
+        "the agent receives both notch answers",
+        35,
+        "document.body?.innerText.includes('Fake agent reply: got crust Thick and toppings Cheese, Basil')",
+    )?;
+    println!("Desktop journey: notch answer reached Claude through the workspace owner's session");
     Ok(())
 }
 
-fn run(app: &AppHandle) -> Result<Value> {
+fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
     let hub = env::var("HARNESSLY_CEF_JOURNEY_HUB")?;
     let picker_view = app
         .get_webview("workspace-picker")
@@ -165,6 +268,7 @@ fn run(app: &AppHandle) -> Result<Value> {
         100,
         "location.pathname !== '/signin' && Boolean(document.querySelector('.hx-stage .hx-composer__input'))",
     )?;
+    crate::editor_smoke::verify(&ui, &chat, ".hx-stage .hx-composer__input", "chat composer")?;
     send_prompt(&chat, "Desktop journey chat")?;
     let id = when(
         &chat,
@@ -173,21 +277,46 @@ fn run(app: &AppHandle) -> Result<Value> {
         r"document.body?.innerText.includes('Fake agent reply: Desktop journey chat') && (new URLSearchParams(location.search).get('c')?.match(/^agent:[^:]+:(tab-[^:]+)$/)?.[1] ?? location.pathname.match(/\/c\/(tab-[^/]+)$/)?.[1])",
     )?;
     println!("Desktop journey: chat answered through the real hub and runtime");
-
-    if evaluate(&chat, "Boolean(document.querySelector('.hx-pane .hx-tl'))")? != json!(true) {
-        click(&chat, "button.hx-header__tools[aria-pressed=false]")?;
+    if std::env::var_os("HARNESSLY_TEST_MAC_PERF").is_some() {
+        return crate::performance_smoke::run(app, &ui, &chat, proof);
     }
-    click(&chat, ".hx-tl button[id$='-agent-browser']")?;
+
+    let external = env::var("HARNESSLY_CEF_TEST_EXTERNAL_PAGE").ok();
+    let external_origin = if let Some(external) = external {
+        let cdp = Cdp::new(view(app, "pane")?)?;
+        let origin = url::Url::parse(&external)?.origin().ascii_serialization();
+        let expected = serde_json::to_string(&origin)?;
+        when(
+            &cdp,
+            "external HTTPS page opened by the conversation's CLI",
+            60,
+            &format!(
+                "location.origin === {expected} && document.readyState === 'complete' && Boolean(document.title && document.body?.innerText.trim()) && typeof window.harnessly === 'undefined' && typeof window.ipc === 'undefined'"
+            ),
+        ).map_err(|error| {
+            let position = evaluate(&cdp, "({origin:location.origin,title:document.title,state:document.readyState})");
+            format!("{error}, native pane: {position:?}")
+        })?;
+        println!("Desktop journey: the CLI opened {origin} in the native pane");
+        Some(origin)
+    } else {
+        if evaluate(&chat, "Boolean(document.querySelector('.hx-pane .hx-tl'))")? != json!(true) {
+            click(&chat, "button.hx-header__tools[aria-pressed=false]")?;
+        }
+        click(&chat, ".hx-tl button[id$='-agent-browser']")?;
+        None
+    };
     when(
         &chat,
         "native browser selector",
         20,
         "Boolean(document.querySelector('.hx-native-browser'))",
     )?;
-    if evaluate(
-        &chat,
-        "Boolean(document.querySelector('.hx-native-browser__locations'))",
-    )? == json!(true)
+    if external_origin.is_none()
+        && evaluate(
+            &chat,
+            "Boolean(document.querySelector('.hx-native-browser__locations'))",
+        )? == json!(true)
     {
         click(&chat, ".hx-native-browser__locations button:nth-of-type(2)")?;
     }
@@ -199,7 +328,7 @@ fn run(app: &AppHandle) -> Result<Value> {
     )?;
     evaluate(
         &chat,
-        "document.querySelector('.hx-native-browser__body input').focus()",
+        "(() => { const field = document.querySelector('.hx-native-browser__body input'); field.focus(); field.select(); })()",
     )?;
     chat.command(None, "Input.insertText", json!({"text": site}))?;
     evaluate(
@@ -222,10 +351,13 @@ fn run(app: &AppHandle) -> Result<Value> {
         let visible = desktop
             .windows
             .get(&id)
-            .is_some_and(|shell| shell.pane.browser_is_visible());
+            .and_then(|shell| shell.browser_pane())
+            .is_some_and(|pane| pane.browser_is_visible());
         Ok(visible.then_some(id))
     })?;
     println!("Desktop journey: hosted web opened a visible native CEF pane");
+    let id = id.as_str().ok_or("Missing chat identifier")?;
+    check_notch_question(&chat, &hub, workspace_id, id)?;
 
     evaluate(
         &chat,
@@ -244,7 +376,6 @@ fn run(app: &AppHandle) -> Result<Value> {
     wait("background notification state", 10, || {
         Ok((!window.is_focused()?).then_some(()))
     })?;
-    let id = id.as_str().ok_or("Missing chat identifier")?;
     let delivery = wait(
         "native notification from the background chat reply",
         80,
@@ -261,6 +392,7 @@ fn run(app: &AppHandle) -> Result<Value> {
         "onboarding": true,
         "chat": true,
         "browser": true,
+        "externalPage": external_origin,
         "notificationRequest": delivery,
     }))
 }

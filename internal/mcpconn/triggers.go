@@ -6,6 +6,7 @@ package mcpconn
 // through its meta tools: the candidate is the tool behind it, and the recipe calls it through call_tool.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -100,6 +101,18 @@ func DetectGateway(specs []ToolSpec) (Gateway, bool) {
 		}
 	}
 	return g, g.List != "" && g.Call != "" && g.NameArg != "" && g.ArgsArg != ""
+}
+
+// SameGateway checks the routing and the fixed discovery arguments. The selected nested server is independent.
+func SameGateway(expected, selected Gateway) bool {
+	var compact bytes.Buffer
+	if len(selected.ListArgs) != 0 && json.Compact(&compact, selected.ListArgs) != nil {
+		return false
+	}
+	return expected.List == selected.List && expected.Call == selected.Call &&
+		expected.NameArg == selected.NameArg && expected.ArgsArg == selected.ArgsArg &&
+		expected.ServerArg == selected.ServerArg && expected.Learn == selected.Learn &&
+		bytes.Equal(expected.ListArgs, compact.Bytes())
 }
 
 // NestedTool is a tool behind a gateway and the server it belongs to there.
@@ -245,7 +258,7 @@ type CandidateArg struct {
 var (
 	writeVerbs = []string{"create", "send", "post", "delete", "update", "generate", "upload", "edit", "remove", "add", "set",
 		"archive", "unarchive", "pin", "unpin", "join", "leave", "reply", "react", "invite", "move", "rename", "mark", "write",
-		"put", "patch", "insert", "drop", "kick", "ban", "approve", "merge", "close", "reopen", "assign", "publish", "submit",
+		"put", "patch", "insert", "upsert", "drop", "kick", "ban", "approve", "merge", "close", "reopen", "assign", "publish", "submit",
 		"cancel", "start", "stop", "run", "execute", "trigger", "transfer", "pay", "buy", "sell", "order", "book", "schedule"}
 	// cursorArgs take «since», best first: a time over an id over a page cursor.
 	cursorArgs = []string{"since", "updated_after", "updatedafter", "updated_since", "modified_since", "created_after",
@@ -293,7 +306,7 @@ func classify(t ToolSpec) Candidate {
 	c := Candidate{Tool: t.Name, Description: firstSentence(t.Description), Plus: []string{}, Minus: []string{}}
 	ws := nameWords(t.Name)
 	a := t.Annotations
-	if a != nil && a.DestructiveHint != nil && *a.DestructiveHint && (a.ReadOnlyHint == nil || !*a.ReadOnlyHint) {
+	if a != nil && a.DestructiveHint != nil && *a.DestructiveHint {
 		c.Minus = append(c.Minus, "destructiveHint")
 		c.Excluded = true
 	}
@@ -570,17 +583,29 @@ func TriggerName(tool string, description string) string {
 // Candidates are the tools of a connection judged as triggers; a gateway's tools behind it are unfolded (its list
 // tool is a read, called once).
 func (s *Service) Candidates(ctx context.Context, id string) ([]Candidate, error) {
-	return candidates(ctx, id, s.ToolSpecs, s.CallTool)
+	srv, err := s.Get(id)
+	if err == nil && srv.Transport == API {
+		return Classify(APIPollTools(srv)), nil
+	}
+	return DiscoverCandidates(ctx, id, s.ToolSpecs, s.CallTool)
 }
 
 // CandidatesExact discovers polling tools of the selected account, never a merged alias.
 func (s *Service) CandidatesExact(ctx context.Context, id string) ([]Candidate, error) {
-	return candidates(ctx, id, s.ToolSpecsExact, s.CallToolExact)
+	srv, err := s.activeExact(id)
+	if err != nil {
+		return nil, err
+	}
+	if srv.Transport == API {
+		return Classify(APIPollTools(srv)), nil
+	}
+	return DiscoverCandidates(ctx, id, s.ToolSpecsExact, s.CallToolExact)
 }
 
 type candidateCall func(context.Context, string, string, json.RawMessage) (json.RawMessage, error)
 
-func candidates(ctx context.Context, id string, specsOf func(context.Context, string) ([]ToolSpec, error), call candidateCall) ([]Candidate, error) {
+// DiscoverCandidates also works with a catalog and calls forwarded through a hub binding.
+func DiscoverCandidates(ctx context.Context, id string, specsOf func(context.Context, string) ([]ToolSpec, error), call func(context.Context, string, string, json.RawMessage) (json.RawMessage, error)) ([]Candidate, error) {
 	specs, err := specsOf(ctx, id)
 	if err != nil {
 		return nil, err
@@ -597,6 +622,9 @@ func candidates(ctx context.Context, id string, specsOf func(context.Context, st
 	out := make([]Candidate, 0, len(nested))
 	for _, t := range nested {
 		c := classify(t.ToolSpec)
+		if c.Excluded {
+			continue
+		}
 		g := gw
 		g.Server = t.Server
 		c.Gateway = &g
@@ -662,6 +690,9 @@ func learnSchemas(ctx context.Context, id string, gw Gateway, list []NestedTool,
 	for i, t := range list {
 		if l, ok := learned[t.Name]; ok && len(l.InputSchema) > 0 {
 			list[i].InputSchema = l.InputSchema
+			if l.Annotations != nil {
+				list[i].Annotations = l.Annotations
+			}
 			if list[i].Description == "" {
 				list[i].Description = l.Description
 			}

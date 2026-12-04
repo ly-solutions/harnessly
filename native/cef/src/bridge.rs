@@ -112,12 +112,13 @@ struct Notification {
 }
 
 fn call(view: Webview, method: &str, params: Value) -> Result<Value> {
+    if !METHODS.contains(&method) {
+        return Err("Unknown desktop capability".into());
+    }
     let (id, shell, workspace_url) = current(&view)?;
-    let pane = &shell.pane;
-    let _command = method
-        .starts_with("browser.pane.")
-        .then(|| pane.begin_command())
-        .transpose()?;
+    if method.starts_with("browser.pane.") {
+        return call_browser(&shell, method, params);
+    }
     match method {
         "external.open" => {
             let url = params["url"].as_str().ok_or("Expected a URL")?.parse()?;
@@ -194,17 +195,32 @@ fn call(view: Webview, method: &str, params: Value) -> Result<Value> {
             crate::keychain::clear(std::path::Path::new(""), &format!("workspace:{id}"))?;
             return Ok(json!(true));
         }
-        "browser.pane.open.v2" => {
-            let open: OpenPane = serde_json::from_value(params)?;
-            if !crate::is_web_url(&open.url) {
-                return Err("The browser requires an HTTP(S) URL".into());
-            }
-            if pane.select_tab(&open.tab)? {
-                pane.hide(&open.tab)?;
-            }
-            pane.navigate(open.url)?;
-            pane.show(&open.tab, open.bounds)?;
+        _ => return Err("Unknown desktop capability".into()),
+    }
+    Ok(Value::Null)
+}
+
+fn call_browser(shell: &ShellWindow, method: &str, params: Value) -> Result<Value> {
+    if method == "browser.pane.open.v2" {
+        let open: OpenPane = serde_json::from_value(params)?;
+        if !crate::is_web_url(&open.url) {
+            return Err("The browser requires an HTTP(S) URL".into());
         }
+        let pane = shell.ensure_browser_pane()?;
+        let _command = pane.begin_command()?;
+        if pane.select_tab(&open.tab)? {
+            pane.hide(&open.tab)?;
+        }
+        pane.navigate(open.url)?;
+        pane.show(&open.tab, open.bounds)?;
+        return Ok(Value::Null);
+    }
+
+    let Some(pane) = shell.browser_pane() else {
+        return Ok(Value::Null);
+    };
+    let _command = pane.begin_command()?;
+    match method {
         "browser.pane.bounds" => {
             let Geometry {
                 tab,

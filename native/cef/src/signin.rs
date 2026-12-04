@@ -176,6 +176,56 @@ fn workspace_endpoint(workspace: &Workspace, path: &str) -> Result<Url> {
     Ok(base.join(path)?)
 }
 
+// Owner actions use the cookie store of the hosted workspace, never the isolated browser pane.
+pub fn post_as_workspace_owner(
+    cdp: &Cdp,
+    workspace: &Workspace,
+    path: &str,
+    machine: Option<&str>,
+    paired_device: &str,
+    body: &Value,
+) -> Result<Value> {
+    let mut url = workspace_endpoint(workspace, path)?;
+    if let Some(machine) = machine {
+        url.query_pairs_mut().append_pair("machine", machine);
+    }
+    let cookies = cdp.command(None, "Network.getCookies", json!({"urls": [url.as_str()]}))?;
+    let cookie = cookies["cookies"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find_map(|cookie| {
+            let name = cookie["name"].as_str()?;
+            let value = cookie["value"].as_str()?;
+            let session = matches!(name, "hl_session" | "__Host-hl_session" | "__Secure-hl_session")
+                && cookie["httpOnly"] == true
+                && (url.scheme() != "https" || cookie["secure"] == true)
+                && cookie["domain"].as_str()? == url.host_str()?
+                && !value.is_empty()
+                && value.bytes().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, b'-' | b'_'));
+            session.then(|| format!("{name}={value}"))
+        })
+        .ok_or("Sign in to this workspace")?;
+    let http = client()?;
+    let devices: Value = http
+        .get(workspace_endpoint(workspace, "api/me/devices")?)
+        .header(header::COOKIE, &cookie)
+        .send()?
+        .error_for_status()?
+        .json()?;
+    if !devices["devices"].as_array().into_iter().flatten().any(|device| device["id"] == paired_device) {
+        return Err("The signed-in workspace does not own this Mac".into());
+    }
+    Ok(http
+        .post(url)
+        .header(header::COOKIE, cookie)
+        .header("X-Harnessly-Device", workspace.browser_profile.to_string())
+        .json(body)
+        .send()?
+        .error_for_status()?
+        .json()?)
+}
+
 pub fn pair_device(
     workspace: &Workspace,
     cookie: &Cookie<'_>,

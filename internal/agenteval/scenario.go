@@ -89,7 +89,8 @@ type Setup struct {
 	Workspace []string `yaml:"workspace" json:"workspace,omitempty"`
 	// Connections are catalog entries of Settings → Connections (mcpconn) connected on the stand before the chat
 	// starts: only ones that need no keys (moex, arxiv, openalex…), since a stand has no safe of the person.
-	Connections []string `yaml:"connections" json:"connections,omitempty"`
+	Connections    []string `yaml:"connections" json:"connections,omitempty"`
+	TriggerFixture string   `yaml:"trigger_fixture" json:"triggerFixture,omitempty"`
 	// Run is a shell script run in the workspace, inside the stand's sandbox, after the files are in place (git init).
 	Run string `yaml:"run" json:"run,omitempty"`
 }

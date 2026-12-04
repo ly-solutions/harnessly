@@ -21,6 +21,7 @@ struct NotchView: View {
     var openLink: (URL) -> Void = { _ in }
     var updateAction: (NotchUpdateAction, String) -> Void = { _, _ in }
     var canUpdate = false
+    var answerQuestion: (NotchQuestion, [NotchItemAnswer]) -> Void = { _, _ in }
 
     @State private var activeTab = NotchTab.agents
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -35,6 +36,7 @@ struct NotchView: View {
     private var width: CGFloat {
         if let surface { return metrics.width(for: contentWidth(surface)) }
         if let alert {
+            if alert.kind == .reply, questionForPeek(alert) != nil { return metrics.width(for: 400) }
             let text = alert.kind == .reply
                 ? [questionPeekText(alert)]
                 : [alert.title, alert.subtitle, alert.kind == .completion ? snapshot.completion?.answer ?? "" : ""]
@@ -363,7 +365,24 @@ struct NotchView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(NotchRowStyle())
-            if let gate = agent.gate, let item = gate.items.first, let target = agent.target, target.url != nil {
+            if let question = agent.question, let item = question.gate.items.first {
+                if snapshot.answers[question.id] == .sending {
+                    Text("Отправляем ответ")
+                        .font(NotchStyle.text(12)).foregroundStyle(NotchStyle.secondary).padding(.leading, 28)
+                } else if snapshot.answers[question.id] == .accepted {
+                    Text("Ответ отправлен")
+                        .font(NotchStyle.text(12)).foregroundStyle(NotchStyle.secondary).padding(.leading, 28)
+                } else if question.acceptsOneClick {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 6) { questionOptions(question, item: item) }
+                        VStack(alignment: .leading, spacing: 4) { questionOptions(question, item: item) }
+                    }
+                    .padding(.leading, 28)
+                } else {
+                    action("Ответить") { select(agent) }.padding(.leading, 28)
+                }
+            } else if let gate = agent.gate, gate.id.hasPrefix("q:"),
+                      let item = gate.items.first, let target = agent.target, target.url != nil {
                 gateOptions(item, index: 0, gate: gate, target: target)
                     .padding(.leading, 28)
             }
@@ -394,7 +413,9 @@ struct NotchView: View {
                     if let about = agent.about, !about.isEmpty {
                         Text(about).font(NotchStyle.text(12)).foregroundStyle(NotchStyle.secondary).lineLimit(3)
                     }
-                    if let gate = agent.gate { gateDetails(gate, target: agent.target) }
+                    if let question = agent.question {
+                        questionForm(question, showFirstQuestion: true)
+                    } else if let gate = agent.gate { gateDetails(gate, target: agent.target) }
                     else {
                         let description = agent.needsReply ? agent.status :
                             "Работает. Здесь появится финальный ответ или вопрос, если понадобишься."
@@ -409,11 +430,26 @@ struct NotchView: View {
         }
     }
 
+    private func questionOptions(_ question: NotchQuestion, item: NotchGate.Item) -> some View {
+        ForEach(Array(item.options.enumerated()), id: \.offset) { index, option in
+            action(option.label, primary: index == 0) {
+                answerQuestion(question, [.init(i: 0, choices: [index])])
+            }
+        }
+    }
+
+    private func questionForm(_ question: NotchQuestion, showFirstQuestion: Bool) -> some View {
+        NotchQuestionForm(question: question, status: snapshot.answers[question.id],
+                          showFirstQuestion: showFirstQuestion) { answers in
+            answerQuestion(question, answers)
+        }.id(question.id)
+    }
+
     private func gateDetails(_ gate: NotchGate, target: DesktopChatTarget?) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             ForEach(Array(gate.items.enumerated()), id: \.offset) { index, item in
                 Text(item.text).font(NotchStyle.text(15, weight: .semibold)).lineLimit(5)
-                if let target, target.url != nil {
+                if gate.id.hasPrefix("q:"), let target, target.url != nil {
                     gateOptions(item, index: index, gate: gate, target: target)
                 }
             }
@@ -612,24 +648,50 @@ struct NotchView: View {
                     header(alert.title, alert.subtitle)
                 }
             case .reply:
+                let agent = agentForPeek(alert)
                 HStack(spacing: 10) {
-                    waitingMark(snapshot.agents.first { $0.id == alert.agentID }?.provider)
-                    Text(questionPeekText(alert))
-                        .font(NotchStyle.text(13, weight: .semibold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.78)
-                    Spacer(minLength: 0)
+                    waitingMark(agent?.provider)
+                    VStack(alignment: .leading, spacing: 4) {
+                        if let agent {
+                            HStack {
+                                Text(agent.name).lineLimit(1)
+                                Spacer(minLength: 4)
+                                if let at = agent.updatedAt ?? agent.startedAt {
+                                    Text(NotchStyle.clock(at)).monospacedDigit()
+                                }
+                            }
+                            .font(NotchStyle.text(11.5))
+                            .foregroundStyle(NotchStyle.secondary)
+                        }
+                        Text(questionPeekText(alert))
+                            .font(NotchStyle.text(13, weight: .semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.78)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
                 }.padding(.horizontal, 6).frame(minHeight: 30)
+                if let question = questionForPeek(alert) {
+                    questionForm(question, showFirstQuestion: false).padding(.leading, 34)
+                }
             case .inbox:
                 if let item = alert.item { inboxRow(item) }
             }
         }
     }
 
+    private func questionForPeek(_ alert: NotchPeek) -> NotchQuestion? {
+        agentForPeek(alert)?.question
+    }
+
+    private func agentForPeek(_ alert: NotchPeek) -> NotchAgent? {
+        snapshot.agents.first { $0.id == alert.agentID }
+    }
+
     private func questionPeekText(_ alert: NotchPeek) -> String {
-        guard let agent = snapshot.agents.first(where: { $0.id == alert.agentID }),
-              let question = agent.gate?.items.first?.text, !question.isEmpty else { return alert.title }
-        return "\(agent.name): \(question)"
+        guard let question = agentForPeek(alert)?.gate?.items.first?.text, !question.isEmpty else { return alert.title }
+        guard let firstLetter = question.firstIndex(where: \.isLetter) else { return question }
+        var title = question
+        title.replaceSubrange(firstLetter...firstLetter, with: question[firstLetter].uppercased())
+        return title
     }
 
     private func updateView(_ update: NotchUpdate) -> some View {
@@ -678,13 +740,7 @@ struct NotchView: View {
     }
 
     private func actionLabel(_ title: String, primary: Bool) -> some View {
-        Text(title)
-            .font(NotchStyle.text(12, weight: .medium))
-            .foregroundStyle(primary ? .black : .white)
-            .lineLimit(1)
-            .padding(.horizontal, 11)
-            .frame(height: 26)
-            .background(primary ? .white : NotchStyle.activeFill, in: Capsule())
+        NotchActionLabel(title: title, primary: primary)
     }
 
     private func elapsed(since start: Date?) -> some View {

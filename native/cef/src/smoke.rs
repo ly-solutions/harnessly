@@ -68,6 +68,7 @@ pub fn start(
             .and_then(|()| crate::editor_smoke::verify(&ui, &first, "#editor-smoke", "hub"))
             .and_then(|()| crate::editor_smoke::verify(&panel, &cdp, "input", "browser pane"))
             .and_then(|()| run_tool_contract(&hub, &contract_window, &contract_pane, &contract_cdp))
+            .and_then(|()| check_notch_owner_session(&hub, &first))
             .and_then(|()| {
                 println!("CEF smoke assertions passed");
                 quit_after_proof(&ui, &proof)
@@ -79,6 +80,38 @@ pub fn start(
             }
         }
     });
+    Ok(())
+}
+
+fn check_notch_owner_session(hub: &Url, cdp: &Cdp) -> Result<()> {
+    let workspace = crate::spaces::Workspace {
+        id: Uuid::new_v4(),
+        name: "Notch fixture".into(),
+        url: hub.clone(),
+        icon: hub.clone(),
+        signed_in: true,
+        account_email: None,
+        sso: None,
+        browser_profile: Uuid::new_v4(),
+    };
+    let session = tauri::webview::Cookie::build(("hl_session", "notch_fixture_owner"))
+        .path("/")
+        .http_only(true)
+        .build();
+    crate::signin::install_session(cdp, &workspace, session)?;
+    let answer = json!({
+        "opId": "870fc98e-1b7d-4310-ac99-882127b30d49",
+        "conversationId": "tab-notch-fixture",
+        "questionId": "q:notch-fixture",
+        "answers": [{"i": 0, "choices": [1]}, {"i": 1, "choices": [], "text": "My answer"}],
+    });
+    let send = |device| crate::signin::post_as_workspace_owner(
+        cdp, &workspace, "agents/api/v2/cmd/answer", Some("notch-machine"), device, &answer,
+    );
+    if send("dv_wrong_owner").is_ok() || send("dv_notch_fixture")?["r"] != "accepted" {
+        return Err("The notch answer did not enforce the paired workspace owner".into());
+    }
+    println!("Passed: notch choice and text, paired-owner check in the hosted CEF session");
     Ok(())
 }
 

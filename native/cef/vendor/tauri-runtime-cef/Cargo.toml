@@ -48,6 +48,7 @@ targets = [
 [features]
 default = []
 shutdown-smoke = []
+test-context-menu = []
 devtools = [
     "tauri-runtime/devtools",
     "tauri/devtools",
@@ -164,6 +165,7 @@ features = [
     "NSEvent",
     "NSImage",
     "NSImageView",
+    "NSPasteboard",
     "NSProgressIndicator",
     "NSResponder",
     "NSRunningApplication",

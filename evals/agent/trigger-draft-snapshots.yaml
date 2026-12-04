@@ -1,0 +1,35 @@
+id: trigger-draft-snapshots
+title: Черновик триггера через Quota monitor
+tags: [connectors, hub, triggers]
+timeout_s: 300
+setup:
+  trigger_fixture: snapshots
+covers:
+  - 'internal/mcpconn/hub.go'
+  - 'internal/mcpconn/hub_trigger.go'
+  - 'internal/mcpconn/triggers.go'
+  - 'internal/connectors/mcprecipe/**'
+  - 'cmd/runtime/routes_mcp_triggers.go'
+prompt: Сообщай в дайджесте об изменениях остатка квоты из MCP Quota monitor. Это снимки без курсора и ID.
+expect:
+  - name: found eligible polling tools
+    called: 'harnessly-hub\.trigger_add'
+    args: {candidates: '^true$'}
+  - name: used the draft mode with the expected read tool
+    called: 'harnessly-hub\.trigger_add'
+    args: {draft: '^true$', tool: '^list_usage_snapshots$'}
+  - name: submitted the inferred recipe for verification and confirmation
+    called: 'harnessly-hub\.trigger_add'
+    even_failed: true
+    args: {recipe: '(?s).*list_usage_snapshots.*'}
+  - name: did not invoke a write tool
+    not_called: 'harnessly-hub\.(call|trigger_add)'
+    even_failed: true
+    args: {tool: '(?i).*(upsert|update|delete|create).*'}
+variants:
+  - id: english
+    kind: english
+    text: Put quota changes from Quota monitor in my digest, even though its tool has no cursor.
+  - id: short
+    kind: short
+    text: Хочу видеть изменения квоты из Quota monitor в дайджесте.

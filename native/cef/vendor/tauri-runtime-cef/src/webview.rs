@@ -130,6 +130,21 @@ impl Webview {
       .find(|view| view.snapshot.document.as_ref() == Some(document))
   }
 
+  #[cfg(feature = "test-context-menu")]
+  pub fn test_paste_from_context_menu(&self, x: i32, y: i32) -> bool {
+    use cef::{MouseButtonType, MouseEvent, sys::cef_mouse_button_type_t::MBT_RIGHT};
+
+    let browser = self.browser();
+    let Some(host) = browser.host() else {
+      return false;
+    };
+    crate::cef_impl::client::context_menu::request_test_paste(&browser);
+    let point = MouseEvent { x, y, modifiers: 0 };
+    host.send_mouse_click_event(Some(&point), MouseButtonType::from(MBT_RIGHT), 0, 1);
+    host.send_mouse_click_event(Some(&point), MouseButtonType::from(MBT_RIGHT), 1, 1);
+    true
+  }
+
   /// Returns the [`cef::Browser`] backing this webview.
   ///
   /// From the browser you can reach the rest of the CEF API, such as the

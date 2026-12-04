@@ -169,6 +169,30 @@ private final class AgentHost: NSObject, NSXPCListenerDelegate, @unchecked Senda
         AgentMenu.setDesktopUpdate(nil)
     }
 
+    @MainActor
+    func answerQuestion(_ request: Data, before deadline: DispatchTime, box: ReplyBox) {
+        guard .now() < deadline, !launchError else {
+            box.finish(refused("ui_unavailable", "The desktop app is unavailable"))
+            return
+        }
+        if let browser {
+            let proxy = browser.remoteObjectProxyWithErrorHandler { _ in
+                box.finish(refused("outcome_unknown", "The answer was not confirmed"))
+            } as? HLAppBrowser
+            guard let send = proxy?.questionAnswer else {
+                box.finish(refused("ui_unavailable", "The desktop app does not support notch replies"))
+                return
+            }
+            send(request) { box.finish($0) }
+            return
+        }
+        launchAppInBackground()
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(150)) {
+            self.answerQuestion(request, before: deadline, box: box)
+        }
+    }
+
+    @MainActor
     func invoke(_ request: Data, workspace: String, generation: UInt64, before deadline: DispatchTime, box: ReplyBox) {
         guard workspace.withCString({ hl_agent_can_dispatch($0, true, generation) }) else {
             box.finish(refused("ui_unavailable", "Browser access paused before dispatch"))
@@ -192,25 +216,62 @@ private final class AgentHost: NSObject, NSXPCListenerDelegate, @unchecked Senda
             box.finish(refused("ui_unavailable", "The desktop app could not be started"))
             return
         }
-        if !launching && NSRunningApplication.runningApplications(withBundleIdentifier: HLDesktopIdentifier).isEmpty {
-            launching = true
-            let config = NSWorkspace.OpenConfiguration()
-            config.activates = false
-            config.arguments = [HLAgentBackgroundArgument]
-            NSWorkspace.shared.openApplication(at: appURL, configuration: config) { _, error in
-                DispatchQueue.main.async {
-                    self.launching = false
-                    self.launchError = error != nil
-                }
-            }
-        }
+        launchAppInBackground()
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(50)) {
             self.invoke(request, workspace: workspace, generation: generation, before: deadline, box: box)
+        }
+    }
+
+    @MainActor
+    private func launchAppInBackground() {
+        guard !launching, NSRunningApplication.runningApplications(withBundleIdentifier: HLDesktopIdentifier).isEmpty
+        else { return }
+        launching = true
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = false
+        config.arguments = [HLAgentBackgroundArgument]
+        NSWorkspace.shared.openApplication(at: appURL, configuration: config) { _, error in
+            DispatchQueue.main.async {
+                self.launching = false
+                self.launchError = error != nil
+            }
         }
     }
 }
 
 private var host: AgentHost?
+
+@MainActor
+func sendNotchAnswer(_ question: NotchQuestion, answers: [NotchItemAnswer], operation: UUID,
+                     completion: @escaping (Bool) -> Void) {
+    struct Request: Encodable {
+        let version: UInt32
+        let workspaceId: String
+        let deviceId: String
+        let machineId: String
+        let conversationId: String
+        let questionId: String
+        let opId: UUID
+        let answers: [NotchItemAnswer]
+    }
+    let target = question.target
+    guard let host, let bytes = try? JSONEncoder().encode(Request(
+        version: HLAgentXPCVersion, workspaceId: target.id.workspace, deviceId: question.deviceID, machineId: target.machine,
+        conversationId: target.id.conversation, questionId: question.gate.id, opId: operation, answers: answers
+    )) else {
+        completion(false)
+        return
+    }
+    let box = ReplyBox()
+    host.answerQuestion(bytes, before: .now() + .seconds(8), box: box)
+    DispatchQueue.global(qos: .userInitiated).async {
+        let response = box.wait(until: .now() + .seconds(40))
+            .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        let accepted = response?["version"] as? UInt32 == HLAgentXPCVersion
+            && response?["result"] is [String: Any]
+        DispatchQueue.main.async { completion(accepted) }
+    }
+}
 
 @_cdecl("hl_app_browser")
 func appBrowser(_ input: UnsafePointer<CChar>, _ space: UnsafePointer<CChar>, _ deadlineMs: UInt64, _ generation: UInt64) -> UnsafeMutablePointer<CChar>? {

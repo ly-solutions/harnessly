@@ -55,6 +55,8 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
   const [selectedAtt, setSelectedAtt] = useState<IDotAttachment | null>(null);
   const [newWatchTitle, setNewWatchTitle] = useState('');
   const [awaitingReplyUntil, setAwaitingReplyUntil] = useState(0);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -120,15 +122,25 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
   };
 
   const handleAction = async (msg: IDotMessage, actionId: string, doneText?: string) => {
-    const { message } = await runDotAction(msg.id, actionId, doneText);
-    setState((prev) =>
-      prev
-        ? {
-            ...prev,
-            messages: prev.messages.map((m) => (m.id === message.id ? message : m)),
-          }
-        : prev,
-    );
+    const key = `${msg.id}:${actionId}`;
+    if (busyAction === key) return;
+    setBusyAction(key);
+    setActionError(null);
+    try {
+      const { message } = await runDotAction(msg.id, actionId, doneText);
+      setState((prev) =>
+        prev
+          ? {
+              ...prev,
+              messages: prev.messages.map((m) => (m.id === message.id ? message : m)),
+            }
+          : prev,
+      );
+    } catch {
+      setActionError('Не удалось выполнить действие');
+    } finally {
+      setBusyAction(null);
+    }
   };
 
   const handleTogglePause = async () => {
@@ -200,6 +212,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
         <div className="hx-dot__feed">
           {loading && <div className="hx-dot__empty">Загружаем…</div>}
           {!loading && error && <div className="hx-dot__empty">{error}</div>}
+          {actionError && <div className="hx-dot__empty">{actionError}</div>}
           {!loading && !error && messages.length === 0 && (
             <div className="hx-dot__empty">
               <b>Тихо</b>
@@ -272,6 +285,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                               type="button"
                               className="hx-dot__ab"
                               data-primary={act.primary ? 'true' : undefined}
+                              disabled={busyAction === `${m.id}:${act.id}`}
                               onClick={() => {
                                 if (act.kind === 'open_pane' && m.attachment) {
                                   openAttachment(m.attachment);
@@ -285,7 +299,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                                 }
                               }}
                             >
-                              {act.label}
+                              {busyAction === `${m.id}:${act.id}` ? 'Отправляю…' : act.label}
                             </button>
                           ),
                         )}

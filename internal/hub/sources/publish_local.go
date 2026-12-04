@@ -2,7 +2,9 @@ package sources
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/ly-solutions/harnessly/internal/hub/httpx"
@@ -15,7 +17,9 @@ import (
 // other machine ever holds it, a call while it is off is refused as offline, and no same-named account elsewhere stands
 // in for it. The holder publishes the tools itself, as for any held connection. Asking again answers the same id.
 func (s *Service) PublishLocal(ctx context.Context, by Caller, in hubproto.PublishLocal) (string, error) {
-	if s.localTools == nil || !s.localTools(ctx, by) {
+	normal := s.localTools != nil && s.localTools(ctx, by)
+	scoutOnly := !normal && in.Kind == hubproto.LocalMCP && s.scoutLocal != nil && s.scoutLocal(ctx, by)
+	if !normal && !scoutOnly {
 		return "", httpx.New(http.StatusForbidden, "local_tools_off", "Подключения машины для других машин выключены")
 	}
 	if by.User == "" || by.Machine == "" {
@@ -42,11 +46,22 @@ func (s *Service) PublishLocal(ctx context.Context, by Caller, in hubproto.Publi
 			break
 		}
 	}
+	revision := ""
+	if in.AuthRevision > 0 {
+		revision = strconv.FormatInt(in.AuthRevision, 10)
+	}
+	const localAuthRevision = "local_auth_revision"
+	mode := ""
+	if scoutOnly {
+		mode = "yes"
+	}
 	if c == nil {
 		sp, _ := s.db.S().MachineByID(ctx, by.Machine)
 		made, err := s.CreateConnection(ctx, Connection{Owner: by.User, Space: sp.SpaceID, Kind: "mcp", Name: in.Name,
 			Config: map[string]string{
 				hubproto.ConfigLocal:        in.Kind,
+				localAuthRevision:           revision,
+				configScoutOnly:             mode,
 				hubproto.ConfigOriginID:     in.Origin,
 				hubproto.ConfigLocalAccount: "account:" + in.Kind + ":" + in.Origin,
 			},
@@ -56,9 +71,14 @@ func (s *Service) PublishLocal(ctx context.Context, by Caller, in hubproto.Publi
 			return "", err
 		}
 		c = &made
-	} else if c.Name != in.Name || !c.Managed {
-		if _, err := s.db.Exec(ctx, `UPDATE connections SET name = ?, managed = 1, version = version + 1, updated_at = ? WHERE id = ?`,
-			in.Name, msNow(s), c.ID); err != nil {
+	} else if c.Name != in.Name || !c.Managed || revision != "" && revision != c.Config[localAuthRevision] || mode != c.Config[configScoutOnly] {
+		if revision != "" {
+			c.Config[localAuthRevision] = revision
+		}
+		c.Config[configScoutOnly] = mode
+		cfg, _ := json.Marshal(c.Config)
+		if _, err := s.db.Exec(ctx, `UPDATE connections SET name = ?, config = ?, managed = 1, version = version + 1, updated_at = ? WHERE id = ?`,
+			in.Name, string(cfg), msNow(s), c.ID); err != nil {
 			return "", err
 		}
 	}

@@ -1,7 +1,7 @@
 package mcpconn
 
 // trigger_add: an agent makes a trigger of a connection's read-only tool — a poll recipe of the connector
-// mcp-recipe — by the same way as connection_add: the recipe is run once (dry run), then the person says yes on a card
+// mcp-recipe — like connection_add: the recipe is validated first, then the person says yes on a card
 // in the chat, and only then the trigger exists. Every new thing the tool lists is then an event of the journal and
 // the digest, in the mode the recipe asks for its first time (the person changes it on /events → Triggers).
 
@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -26,6 +27,9 @@ type TriggerPlan struct {
 // replace names an existing trigger (its connection id) whose recipe becomes a new version.
 type TriggerPlanner func(ctx context.Context, connection string, recipe json.RawMessage, unmarked bool, name, replace string) (TriggerPlan, error)
 
+// TriggerDrafter maps a candidate's answer to an editable recipe and sample events.
+type TriggerDrafter func(context.Context, string, Candidate, map[string]any, bool) (any, error)
+
 // RecipeAccountPrefix distinguishes immutable local account references from legacy recipe slugs.
 // Older runtimes cannot resolve the prefix as a slug, so they stop rather than polling the wrong account.
 const RecipeAccountPrefix = "account:mcp:"
@@ -34,19 +38,23 @@ const RecipeAccountPrefix = "account:mcp:"
 type WebhookPlanner func(ctx context.Context, connection, name string, values map[string]string, p TriggerPreset) (TriggerPlan, error)
 
 var triggerAddTool = map[string]any{"name": "trigger_add",
-	"description": "Make a trigger of a connection. When the person asks to be told of something («сообщай, когда…»), first look at the connection's ready triggers (candidates true lists them first) and turn one on with preset + params: no recipe to write. Otherwise: its read-only tool that lists things (messages, jobs, records) is polled by a recipe, and every new thing becomes an event of the person's journal and digest — or a notice, or a task for the agent. candidates true (with connection) lists the tools that can be a trigger, with reasons, and the arguments to fill. The recipe is run once first; then the person confirms on a card in this chat, and only then the trigger exists. dry_run only runs it and shows the newest things as they will be events. Never a tool that creates, sends or spends.",
+	"description": "Make a trigger of a connection. When the person asks to be told of something («сообщай, когда…»), first look at the connection's ready triggers (candidates true lists them first) and turn one on with preset + params: no recipe to write. Otherwise: its read-only tool that lists things (messages, jobs, records) is polled by a recipe, and every new thing becomes an event of the person's journal and digest — or a notice, or a task for the agent. candidates true (with connection) lists the tools that can be a trigger, with reasons, and the arguments to fill. Use draft with the candidate tool and its arguments to get a recipe and samples. The recipe is checked with two polls first; then the person confirms on a card in this chat, and only then the trigger exists. dry_run only runs it and shows the newest things as they will be events. Never a tool that creates, sends or spends.",
 	"inputSchema": map[string]any{"type": "object", "properties": map[string]any{
-		"connection": map[string]any{"type": "string", "description": "the exact connection reference returned by connections (legacy servers may list a slug)"},
-		"candidates": map[string]any{"type": "boolean", "description": "list the tools that can be a trigger (nothing is called)"},
-		"recipe": map[string]any{"type": "object", "description": "{trigger: \"message.new\", tool, args: {… \"{{cursor}}\" (or \"{{cursor:number}}\" for a number) where it takes since/after …}, items: dotted path to the list (an object of id → thing works too), id, at, title, actor, url, thread: dotted paths of a thing's fields, cursor: the time or id field, every: \"10m\", filter: {path: text it must contain}, mode: digest|notify|agent, via: the gateway object a candidate gives, watch: [fields whose change on a thing seen is an event item.changed «was → now», e.g. status], facts: [up to 8 fields put into the event's facts for rules], next: {path: the next page's cursor in the answer, arg: the argument it goes in} (at most 5 pages a poll), path + query: an API connection's GET instead of a tool (\"{{cursor}}\" in them), script: a JS function (answer, memo) => ({items, memo}) that reshapes each answer in a sandbox with no network, files or timers (200 ms)}",
-			"required": []string{"trigger", "id"}},
+		"connection":     map[string]any{"type": "string", "description": "the exact connection reference returned by connections (legacy servers may list a slug)"},
+		"candidates":     map[string]any{"type": "boolean", "description": "list the best five polling tools (for a gateway, reads its tool catalog)"},
+		"draft":          map[string]any{"type": "boolean", "description": "sample the selected candidate and infer its recipe"},
+		"tool":           map[string]any{"type": "string", "description": "candidate tool for draft"},
+		"gateway_server": map[string]any{"type": "string", "description": "candidate gateway server when tool names are ambiguous"},
+		"arguments":      map[string]any{"type": "object", "description": "candidate tool arguments for draft"},
+		"recipe": map[string]any{"type": "object", "description": "{trigger: \"message.new\", tool, args: {… \"{{cursor}}\" (or \"{{cursor:number}}\" for a number) where it takes since/after …}, items: dotted path to the list (an object of id → thing works too), id, at, title, actor, url, thread: dotted paths of a thing's fields, cursor: the time or id field, every: \"10m\", filter: {path: text it must contain}, comparisons: [{path, op: =|>|changed_to, value}], strategy: cursor|greatest-id|last-id|unique-ids|snapshot-diff, ignore: [volatile paths for snapshot-diff], mode: digest|notify|agent, via: the gateway object a candidate gives, watch: [fields whose change on a thing seen is an event item.changed «was → now», e.g. status], facts: [up to 8 fields put into the event's facts for rules], next: {path: the next page's cursor in the answer, arg: the argument it goes in} (at most 5 pages a poll), path + query: an API connection's GET instead of a tool (\"{{cursor}}\" in them), script: a JS function (answer, memo) => ({items, memo}) that reshapes each answer in a sandbox with no network, files or timers (200 ms)}",
+			"required": []string{"trigger"}},
 		"preset":   map[string]any{"type": "string", "description": "a ready trigger's id, as candidates lists them: its recipe (or webhook) is written already"},
 		"params":   map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}, "description": "the ready trigger's fields, e.g. {\"project\": \"HRN\"}"},
 		"replace":  map[string]any{"type": "string", "description": "an existing trigger's connection id: the recipe becomes its new version (the person confirms it, a changed script above all)"},
 		"name":     map[string]any{"type": "string", "description": "the person's name for the trigger"},
-		"unmarked": map[string]any{"type": "boolean", "description": "the tool is not marked read-only but the person says it only reads"},
+		"unmarked": map[string]any{"type": "boolean", "description": "the tool is not marked read-only but the person explicitly confirmed it only reads"},
 		"why":      map[string]any{"type": "string", "description": "one line for the card: what the person asked for"},
-		"dry_run":  map[string]any{"type": "boolean", "description": "only run the recipe once and show what it finds"},
+		"dry_run":  map[string]any{"type": "boolean", "description": "verify the recipe with two polls and show samples without saving"},
 		"proposal": map[string]any{"type": "string", "description": "the id a call that said \"waiting\" gave: keep waiting for the person's yes"}}}}
 
 func (h *Hub) triggerAdd(ctx context.Context, raw json.RawMessage) map[string]any {
@@ -54,17 +62,21 @@ func (h *Hub) triggerAdd(ctx context.Context, raw json.RawMessage) map[string]an
 		return textResult("trigger_add is not available here", true)
 	}
 	var a struct {
-		Connection string            `json:"connection"`
-		Candidates bool              `json:"candidates"`
-		Recipe     json.RawMessage   `json:"recipe"`
-		Name       string            `json:"name"`
-		Unmarked   bool              `json:"unmarked"`
-		Why        string            `json:"why"`
-		DryRun     bool              `json:"dry_run"`
-		Proposal   string            `json:"proposal"`
-		Replace    string            `json:"replace"`
-		Preset     string            `json:"preset"`
-		Params     map[string]string `json:"params"`
+		Connection    string            `json:"connection"`
+		Draft         bool              `json:"draft"`
+		Tool          string            `json:"tool"`
+		GatewayServer string            `json:"gateway_server"`
+		Arguments     map[string]any    `json:"arguments"`
+		Candidates    bool              `json:"candidates"`
+		Recipe        json.RawMessage   `json:"recipe"`
+		Name          string            `json:"name"`
+		Unmarked      bool              `json:"unmarked"`
+		Why           string            `json:"why"`
+		DryRun        bool              `json:"dry_run"`
+		Proposal      string            `json:"proposal"`
+		Replace       string            `json:"replace"`
+		Preset        string            `json:"preset"`
+		Params        map[string]string `json:"params"`
 	}
 	if err := json.Unmarshal(raw, &a); err != nil {
 		return textResult("the arguments are not what trigger_add takes: "+err.Error(), true)
@@ -108,6 +120,31 @@ func (h *Hub) triggerAdd(ctx context.Context, raw json.RawMessage) map[string]an
 		}
 		return textResult(ready+candidatesText(cands), false)
 	}
+	if a.Draft {
+		if h.TriggerDraft == nil {
+			return textResult("draft is unavailable here", true)
+		}
+		cands, err := candidates(ctx, srv.ID)
+		if err != nil {
+			return textResult("could not read its tools: "+Reason(err), true)
+		}
+		matches := slices.DeleteFunc(cands, func(c Candidate) bool {
+			return !c.Fits || c.Tool != a.Tool || a.GatewayServer != "" && (c.Gateway == nil || c.Gateway.Server != a.GatewayServer)
+		})
+		if len(matches) != 1 {
+			return textResult("select one eligible tool from candidates and specify gateway_server if needed", true)
+		}
+		result, err := h.TriggerDraft(ctx, ref, matches[0], a.Arguments, a.Unmarked)
+		if err != nil {
+			return textResult(err.Error(), true)
+		}
+		encoded, err := json.Marshal(result)
+		if err != nil {
+			return textResult("could not encode the draft", true)
+		}
+		return textResult(string(encoded), false)
+	}
+
 	var plan TriggerPlan
 	var err error
 	switch {
@@ -165,7 +202,10 @@ func candidatesText(cands []Candidate) string {
 	var b strings.Builder
 	n := 0
 	for _, c := range cands {
-		if !c.Fits {
+		if n == 5 {
+			break
+		}
+		if !c.Fits || c.Excluded {
 			continue
 		}
 		n++
@@ -204,7 +244,7 @@ func candidatesText(cands []Candidate) string {
 	if n == 0 {
 		return "No tool of this connection can be a trigger: none lists things and only reads.\n"
 	}
-	return fmt.Sprintf("%d tool(s) can be a trigger. Call one once (call) to see its answer, write the recipe, then trigger_add with dry_run.\n", n) + b.String()
+	return fmt.Sprintf("%d tool(s) can be a trigger. Use trigger_add with draft true, tool and arguments. Pass the returned recipe to trigger_add to check and save it.\n", n) + b.String()
 }
 
 // serverToolNames are the names of a server's tools as it last listed them.

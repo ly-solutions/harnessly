@@ -80,6 +80,14 @@ private final class DesktopBrowser: NSObject, HLAppBrowser {
             hl_cef_invoke_browser(bytes.baseAddress, bytes.count, browserReply, response)
         }
     }
+
+    @objc func questionAnswer(_ request: Data, reply: @escaping (Data) -> Void) {
+        guard request.count <= 64 * 1024 else { reply(refused("Question answer is too large")); return }
+        let response = Unmanaged.passRetained(IncomingReply(reply)).toOpaque()
+        request.withUnsafeBytes { bytes in
+            hl_cef_answer_question(bytes.baseAddress, bytes.count, browserReply, response)
+        }
+    }
 }
 
 private final class DesktopAgent: @unchecked Sendable {
@@ -167,6 +175,12 @@ func startAgent() {
         }
         fputs("Harnessly Agent registration status: \(service.status.rawValue)\n", stderr)
         UNUserNotificationCenter.current().delegate = DesktopNotificationDelegate.shared
+        // A fresh registration is followed by the existing pairing handshake.
+        // Only a running Agent can have opened the app in the background.
+        guard before == .enabled || CommandLine.arguments.contains(HLAgentBackgroundArgument) else { return }
+        let connection = DesktopAgent.shared.connect()
+        let agent = connection?.remoteObjectProxyWithErrorHandler({ _ in }) as? HLAgentControl
+        agent?.attach { _ in }
     }
 }
 

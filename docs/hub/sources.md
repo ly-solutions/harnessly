@@ -363,3 +363,19 @@ Watcher, а не как опрос; IMAP, умеющий оба, берётся 
 настоящем хабе
 (`hubtest`) с машинами и их раннером; на SQLite
 локально и на Postgres в задании `hub-sources-pg` пайплайна main.
+
+## Dot scouts new connections
+
+The `hub-dot` switch enables a scout when a personally owned connection's holder publishes its tools. Dot also
+queues existing catalogued connections when the switch is enabled. The hub remembers a scout by connection and
+configuration revision so subsequent pulses do not run the model again.
+
+The hidden read-only run selects from the ready presets and eligible polling candidates. Only the hub's code
+calls the selected account. It drafts the recipe and verifies a sample and an immediate repeat before approving
+a source. The hub can publish a machine's local MCP or documented API GET operations solely for scouting without
+making the account callable from the person's other machines. Recipes from these accounts run on that original
+machine.
+
+Dot starts at most three active polls per connection and 24 per person. The initial interval is 30 minutes. After
+each three polls without events it doubles up to four hours, and an event restores the configured interval.
+The Dot message links to controls for stopping each source or changing the base interval to 15 minutes or one hour.

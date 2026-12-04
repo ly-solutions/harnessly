@@ -690,6 +690,7 @@ func (m *Managed) pollLoop(ctx context.Context, src *msrc) {
 	cur, _ := src.ch.tip()
 	src.mu.Unlock()
 	Trace.Add(src.conn, "source", TraceInfo, "managed source started", map[string]any{"source": src.id, "epoch": src.epoch, "cursor": cur})
+	idle := 0
 	for ctx.Err() == nil {
 		if !m.waitSynced(ctx) {
 			return
@@ -730,7 +731,16 @@ func (m *Managed) pollLoop(ctx context.Context, src *msrc) {
 				cur = string(next)
 			}
 		}
-		if !m.sleep(ctx, src) {
+		interval := src.every
+		if src.in.Config["adaptive"] == "true" && m.Every == 0 {
+			if len(events) == 0 {
+				idle++
+			} else {
+				idle = 0
+			}
+			interval = max(interval, min(4*time.Hour, interval<<min(idle/3, 3)))
+		}
+		if !m.sleep(ctx, src, interval) {
 			return
 		}
 	}
@@ -764,8 +774,7 @@ func (m *Managed) committed(ctx context.Context, src *msrc) bool {
 }
 
 // sleep waits the source's interval, marking an attempt every CheckEvery of a long one; false when ctx ended.
-func (m *Managed) sleep(ctx context.Context, src *msrc) bool {
-	left := src.every
+func (m *Managed) sleep(ctx context.Context, src *msrc, left time.Duration) bool {
 	check := dur(m.CheckEvery, 5*time.Minute)
 	for left > 0 {
 		d := min(left, check)

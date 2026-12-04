@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/hub/eventbus"
 	"github.com/ly-solutions/harnessly/internal/hub/httpx"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
@@ -166,11 +167,20 @@ func (s *Service) publishTools(ctx context.Context, machine string, cats []hubpr
 			s.log.Warn("catalog too large, not kept", "connection", cat.Connection, "bytes", len(raw))
 			continue
 		}
+		var previous string
+		_ = s.db.QueryRow(ctx, "SELECT hash FROM connection_tools WHERE connection_id = ? AND epoch = ?", cat.Connection, cat.Epoch).Scan(&previous)
 		if _, err := s.db.Exec(ctx, `INSERT INTO connection_tools (connection_id, epoch, hash, tools, updated_at) VALUES (?, ?, ?, ?, ?)
 			ON CONFLICT (connection_id) DO UPDATE SET epoch = excluded.epoch, hash = excluded.hash, tools = excluded.tools, updated_at = excluded.updated_at`,
 			cat.Connection, cat.Epoch, hash, string(raw), store.Ms(s.now())); err != nil {
 			return err
 		}
+		if previous != hash {
+			c, err := s.Connection(ctx, cat.Connection)
+			if err == nil && (c.Kind == "api" || c.Kind == "mcp" && c.Config[hubproto.ConfigLocal] != hubproto.LocalConn) {
+				s.bus.Signal(eventbus.TypeConnectionReady, cat.Connection, map[string]string{"connection": cat.Connection, "machine": machine})
+			}
+		}
+
 	}
 	return nil
 }
@@ -221,7 +231,7 @@ func (s *Service) Catalog(ctx context.Context, by Caller) ([]hubproto.RemoteConn
 			rows.Close()
 			return nil, err
 		}
-		if c.may(by) {
+		if c.may(by) && (c.Config[configScoutOnly] != "yes" || c.Origin == by.Machine && c.Owner == by.User) {
 			conns = append(conns, c)
 		}
 	}
@@ -381,6 +391,9 @@ func (s *Service) callHolder(ctx context.Context, by Caller, call hubproto.ConnC
 			return hubproto.ConnCallResult{}, "", err
 		}
 		s.journal(ctx, by, call, "", 0, "denied", start)
+		return hubproto.ConnCallResult{}, "", httpx.New(http.StatusNotFound, hubproto.ConnNoConnection, "Нет такого подключения")
+	}
+	if c.Config[configScoutOnly] == "yes" && ctx.Value(scoutCallKey{}) != true {
 		return hubproto.ConnCallResult{}, "", httpx.New(http.StatusNotFound, hubproto.ConnNoConnection, "Нет такого подключения")
 	}
 	approved, _ := ctx.Value(approvedNativeKey{}).(bool)

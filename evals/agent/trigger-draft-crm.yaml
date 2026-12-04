@@ -1,0 +1,35 @@
+id: trigger-draft-crm
+title: Черновик триггера через Fixture CRM
+tags: [connectors, hub, triggers]
+timeout_s: 300
+setup:
+  trigger_fixture: crm
+covers:
+  - 'internal/mcpconn/hub.go'
+  - 'internal/mcpconn/hub_trigger.go'
+  - 'internal/mcpconn/triggers.go'
+  - 'internal/connectors/mcprecipe/**'
+  - 'cmd/runtime/routes_mcp_triggers.go'
+prompt: Добавь в дайджест новые сделки из моего MCP Fixture CRM.
+expect:
+  - name: found eligible polling tools
+    called: 'harnessly-hub\.trigger_add'
+    args: {candidates: '^true$'}
+  - name: used the draft mode with the expected read tool
+    called: 'harnessly-hub\.trigger_add'
+    args: {draft: '^true$', tool: '^find_many_opportunities$'}
+  - name: submitted the inferred recipe for verification and confirmation
+    called: 'harnessly-hub\.trigger_add'
+    even_failed: true
+    args: {recipe: '(?s).*find_many_opportunities.*'}
+  - name: did not invoke a write tool
+    not_called: 'harnessly-hub\.(call|trigger_add)'
+    even_failed: true
+    args: {tool: '(?i).*(upsert|update|delete|create).*'}
+variants:
+  - id: english
+    kind: english
+    text: Notify me in my digest of new opportunities in Fixture CRM.
+  - id: short
+    kind: short
+    text: Слежение за новыми сделками из Fixture CRM в дайджест.
