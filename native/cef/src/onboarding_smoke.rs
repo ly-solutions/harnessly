@@ -114,8 +114,8 @@ pub fn start_relaunch(app: &AppHandle, proof: PathBuf) -> Result<()> {
             if let Some(profile) = profile {
                 document["mainThreadProfile"] = profile;
             }
-            if env::var_os("HARNESSLY_CEF_BENCH_CHROMIUM_TRACE").is_some() {
-                wait_for_cached_workspace_shell(&chat)?;
+            if env::var_os("HARNESSLY_CEF_BENCH_TRY_WORKSPACE_SHELL").is_some() {
+                document["workspaceShellReady"] = json!(wait_for_cached_workspace_shell(&chat).is_ok());
             }
             fs::write(proof, serde_json::to_vec(&document)?)?;
             Ok(())
@@ -139,16 +139,44 @@ pub fn start_relaunch(app: &AppHandle, proof: PathBuf) -> Result<()> {
 }
 
 fn wait_for_cached_workspace_shell(chat: &Cdp) -> Result<()> {
-    when(chat, "the authenticated workspace shell and its active service worker", 20, r"(async () => {
+    let result = when(chat, "the authenticated workspace shell and its active service worker", 20, r"(async () => {
         const documentBuild = document.querySelector('meta[name=harnessly-workspace-build]')?.content;
         const base = new URL(document.baseURI);
-        const script = navigator.serviceWorker.controller?.scriptURL;
-        if (!documentBuild || !script?.endsWith('/sw.js?workspace=1')) return false;
+        const script = navigator.serviceWorker?.controller?.scriptURL;
+        if (!documentBuild || !script || new URL(script).searchParams.get('workspace') !== '1') return false;
         const name = 'hx-app:' + encodeURIComponent(base.pathname) + ':' + documentBuild;
         const cache = await caches.open(name);
-        const shell = await cache.match(new URL('_workspace-shell', base));
+        const shell = await cache.match(new URL('_workspace-shell', base).href);
         return shell?.headers.get('X-Harnessly-Workspace-Build') === documentBuild;
-    })()").map(|_| ())
+    })()");
+    if result.is_err() {
+        let diagnostics = evaluate(chat, r"(async () => {
+            const base = new URL(document.baseURI);
+            const config = document.querySelector('meta[name=harnessly-workspace-config]')?.content;
+            const build = document.querySelector('meta[name=harnessly-workspace-build]')?.content;
+            const service = navigator.serviceWorker;
+            const out = { path: location.pathname, base: base.pathname, config, build, secure: isSecureContext,
+                protocol: window.harnesslyWorkspaceProtocol, apis: [Boolean(service), Boolean(globalThis.caches)] };
+            if (!service) return out;
+            const reg = await service.getRegistration(base.href);
+            const describe = (worker) => worker && [new URL(worker.scriptURL).search, worker.state];
+            out.registration = reg && [describe(reg.installing), describe(reg.waiting), describe(reg.active), describe(service.controller)];
+            if (globalThis.caches) {
+                out.caches = await Promise.all((await caches.keys()).map(async (name) =>
+                    [name, (await (await caches.open(name)).keys()).length]));
+            }
+            const script = new URL('sw.js?workspace=1', base);
+            if (out.protocol) script.searchParams.set('shell', out.protocol);
+            const reply = (path) => fetch(path).then(r => [r.status, r.headers.get('content-type'), r.headers.get('x-harnessly-workspace-build')])
+                .catch(e => String(e));
+            out.resources = await Promise.all([reply(script), reply(new URL('./', base)), reply(config || base)]);
+            out.retry = await Promise.race([service.register(script, {scope: base.pathname}).then(r => r.scope, e => String(e)),
+                new Promise(resolve => setTimeout(() => resolve('timed out'), 3000))]);
+            return out;
+        })()");
+        eprintln!("Workspace shell diagnostics: {diagnostics:?}");
+    }
+    result.map(|_| ())
 }
 
 fn wait<T>(label: &str, seconds: u64, mut check: impl FnMut() -> Result<Option<T>>) -> Result<T> {
@@ -574,7 +602,8 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
     }
     if std::env::var_os("HARNESSLY_TEST_MAC_PERF").is_some() {
         if env::var_os("HARNESSLY_TEST_MAC_STARTUP_CHROMIUM_TRACE").is_some() {
-            wait_for_cached_workspace_shell(&chat)?;
+            let state = if wait_for_cached_workspace_shell(&chat).is_ok() { "ready" } else { "unavailable" };
+            fs::write(proof.with_extension("shell"), state)?;
         }
         return crate::performance_smoke::run(app, &ui, &chat, proof);
     }

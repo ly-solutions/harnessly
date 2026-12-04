@@ -3,13 +3,19 @@ export const registerWorkspaceShell = (base: string): void => {
   if (!document.querySelector<HTMLMetaElement>('meta[name="harnessly-workspace-config"]')?.content) return;
   if (!navigator.serviceWorker) return;
   window.addEventListener('harnessly:workspace-inactive', () => void forgetWorkspaceShell(base));
-  void navigator.serviceWorker.register(`${base}sw.js?workspace=1`, { scope: base }).catch(() => undefined);
+  const protocol = (window as { harnesslyWorkspaceProtocol?: string }).harnesslyWorkspaceProtocol;
+  const source = new URL(`${base}sw.js?workspace=1`, location.origin);
+  if (protocol) source.searchParams.set('shell', protocol);
+  void navigator.serviceWorker.register(source, { scope: base }).catch(() => undefined);
 };
 
 /** A successful sign-out or a desktop space switch drops the HTML while keeping immutable build files. */
 export const forgetWorkspaceShell = async (base: string): Promise<void> => {
   const registration = await navigator.serviceWorker?.getRegistration(base).catch(() => undefined);
-  const workers = [registration?.active, registration?.waiting, registration?.installing];
+  const workers =
+    registration?.scope === new URL(base, location.origin).href
+      ? [registration.active, registration.waiting, registration.installing]
+      : [];
   await Promise.all(
     workers
       .filter((worker) => !!worker)

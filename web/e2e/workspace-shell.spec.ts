@@ -7,6 +7,7 @@ const scope = '/agents/';
 const shellKey = `${scope}_workspace-shell`;
 const first = '1111111111111111';
 const second = '2222222222222222';
+const incompatible = '3333333333333333';
 const asset = (build: string) => `assets/main-${build}.js`;
 
 // Run the actual Service Worker with a controllable network so a regression to network-first cannot pass by speed.
@@ -15,7 +16,9 @@ test('workspace shell revalidates behind navigation, stages deploys, and forgets
   context,
 }) => {
   const source = await readFile(new URL('../public/sw.js', import.meta.url), 'utf8');
-  const documents: { tag: string; path: string }[] = [];
+  const documents: { tag: string; path: string; protocol: string }[] = [];
+  const assets: string[] = [];
+  let supported = '2';
   let build = first;
   let hold = false;
   let forceFull = false;
@@ -43,8 +46,18 @@ test('workspace shell revalidates behind navigation, stages deploys, and forgets
       return res.writeHead(302, { Location: '/signin' }).end();
     const requestedBuild = build;
     const tag = req.headers['if-none-match'] ?? '';
-    documents.push({ path, tag });
-    const headers = { 'X-Harnessly-Workspace-Build': requestedBuild, ETag: `"${requestedBuild}"` };
+    const protocol = String(req.headers['x-harnessly-shell-protocol'] ?? '');
+    documents.push({ path, tag, protocol });
+    if (protocol && protocol !== supported) {
+      return res
+        .writeHead(426, { 'Content-Type': 'text/html', 'X-Harnessly-Shell-Upgrade': '1' })
+        .end('<h1>Update required</h1>');
+    }
+    const headers = {
+      'X-Harnessly-Workspace-Build': requestedBuild,
+      'X-Harnessly-Shell-Protocols': supported,
+      ETag: `"${requestedBuild}"`,
+    };
     const respond = () => {
       if (tag === headers.ETag && !forceFull) return res.writeHead(304, headers).end();
       res
@@ -122,6 +135,25 @@ test('workspace shell revalidates behind navigation, stages deploys, and forgets
     await context.addCookies([{ name: 'session', value: 'test', url: origin }]);
     await otherTab.goto(openChat);
     await expect(otherTab.getByRole('heading', { name: second })).toBeVisible();
+
+    await otherTab.evaluate(() =>
+      navigator.serviceWorker
+        .register('/agents/sw.js?workspace=1&shell=2', { scope: '/agents/' })
+        .then(() => undefined),
+    );
+    await expect
+      .poll(() => otherTab.evaluate(() => navigator.serviceWorker.controller?.scriptURL))
+      .toContain('&shell=2');
+    build = incompatible;
+    supported = '3';
+    await otherTab.goto(`${origin}${scope}chats/46`);
+    await expect.poll(() => documents.find(({ path }) => path.endsWith('/46'))?.protocol).toBe('2');
+    await expect.poll(() => coreAndShell(incompatible)).toBe(false);
+    await otherTab.setExtraHTTPHeaders({ 'X-Harnessly-Shell-Protocol': '2' });
+    const blocked = await otherTab.goto(`${origin}${scope}chats/47?probe=shell`);
+    expect(blocked?.status()).toBe(426);
+    await expect(otherTab.getByRole('heading', { name: 'Update required' })).toBeVisible();
+    expect(assets).not.toContain(incompatible);
   } finally {
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));

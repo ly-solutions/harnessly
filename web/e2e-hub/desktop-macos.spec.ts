@@ -340,15 +340,22 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
       cef.idle = idle;
       cef.firstWindowMs = await firstWindow;
       const startupError: string[] = [];
-      cef.startup = await measureStartup(binary, stack.root, profile).catch((error: unknown) => {
-        startupError.push(String(error));
-        return null;
-      });
+      const shellStatePath = `${proof}.shell`;
+      const workspaceShell = !existsSync(shellStatePath) || readFileSync(shellStatePath, 'utf8') === 'ready';
+      cef.startup = await measureStartup(binary, stack.root, profile, workspaceShell).catch(
+        (error: unknown) => {
+          startupError.push(String(error));
+          return null;
+        },
+      );
       const startup = JSON.stringify({ startup: cef.startup, errors: startupError }, null, 2);
       await testInfo.attach('desktop startup', { body: startup, contentType: 'application/json' });
       if (process.env.HARNESSLY_TEST_MAC_STARTUP_ONLY === '1') {
         console.log(startup);
         expect(startupError).toEqual([]);
+        expect(workspaceShell, 'the signed app installed a controlling worker and its exact shell').toBe(
+          true,
+        );
         return;
       }
       const chrome = await measureChrome(stack.root, cef.address, page.context());

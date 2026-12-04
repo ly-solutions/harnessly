@@ -17,7 +17,10 @@ const appCache = cachePrefix + offline?.version;
 // The page as the server last gave it (its settings are in it): one per base, replaced by every page that loads.
 const pageCache = cachePrefix + 'page';
 const pageKey = new URL(BASE, self.location.origin).href;
-const workspace = new URL(self.location.href).searchParams.has('workspace');
+const workerURL = new URL(self.location.href);
+const workspace = workerURL.searchParams.has('workspace');
+const shellProtocol = workerURL.searchParams.get('shell');
+const shellProtocolHeader = 'X-Harnessly-Shell-Protocol';
 const shellKey = new URL('_workspace-shell', pageKey).href;
 const buildHeader = 'X-Harnessly-Workspace-Build';
 let coreReady;
@@ -93,8 +96,18 @@ self.addEventListener('install', (event) =>
   event.waitUntil(
     (async () => {
       if (offline) {
+        const epoch = shellEpoch;
+        let document;
+        if (workspace && shellProtocol) {
+          document = await fetchWorkspaceShell();
+          if (!isWorkspaceShell(document))
+            throw new Error('Workspace document is unavailable for this desktop shell');
+        }
         await keepBuild();
-        if (workspace) await warmWorkspaceShell().catch(() => undefined);
+        if (workspace) {
+          document ??= await fetchWorkspaceShell().catch(() => undefined);
+          if (document && isWorkspaceShell(document)) await keepWorkspaceShell(document, epoch);
+        }
       }
       await self.skipWaiting();
     })(),
@@ -153,17 +166,27 @@ const appPage = async (request) => {
   return network.catch(offlinePage);
 };
 
-const isWorkspaceShell = (response) =>
+const knowsProtocol = (response, protocol) =>
+  !protocol ||
+  response.headers
+    .get('X-Harnessly-Shell-Protocols')
+    ?.split(',')
+    .some((value) => value.trim() === protocol);
+
+const isWorkspaceShell = (response, protocol = shellProtocol) =>
   response.ok &&
   !response.redirected &&
   response.headers.get('content-type')?.includes('text/html') &&
-  response.headers.get(buildHeader) === offline.version;
+  response.headers.get(buildHeader) === offline.version &&
+  knowsProtocol(response, protocol);
 
-const hasCore = (cache) => {
+const hasCore = async (cache) => {
   coreReady ??= Promise.all([...coreFiles].map((path) => cache.match(path))).then((files) =>
     files.every(Boolean),
   );
-  return coreReady;
+  const complete = await coreReady;
+  if (!complete) coreReady = undefined;
+  return complete;
 };
 
 const keepWorkspaceShell = (response, epoch) =>
@@ -176,15 +199,14 @@ const keepWorkspaceShell = (response, epoch) =>
   });
 
 // Install a new build alongside the current document. Claiming its clients does not navigate them.
-const warmWorkspaceShell = async () => {
-  const epoch = shellEpoch;
-  const response = await fetch(pageKey, {
+const fetchWorkspaceShell = () =>
+  fetch(pageKey, {
+    headers: shellProtocol ? { [shellProtocolHeader]: shellProtocol } : {},
     credentials: 'same-origin',
     cache: 'no-cache',
     redirect: 'manual',
+    signal: AbortSignal.timeout(PAGE_WAIT_MS),
   });
-  if (isWorkspaceShell(response)) await keepWorkspaceShell(response, epoch);
-};
 
 const forgetWorkspaceShell = () => {
   shellEpoch += 1;
@@ -196,13 +218,15 @@ const forgetWorkspaceShell = () => {
 
 const refreshWorkspaceShell = async (request, cached, epoch) => {
   const headers = new Headers(request.headers);
+  const protocol = headers.get(shellProtocolHeader) ?? shellProtocol;
+  if (protocol) headers.set(shellProtocolHeader, protocol);
   const tag = cached.headers.get('ETag');
   if (tag) headers.set('If-None-Match', tag);
   const response = await fetch(request, { headers, cache: 'no-store', redirect: 'manual' });
   if (epoch !== shellEpoch || response.status === 304) return;
-  if (isWorkspaceShell(response)) {
+  if (isWorkspaceShell(response, protocol)) {
     await keepWorkspaceShell(response, epoch);
-  } else if (response.ok && response.headers.has(buildHeader)) {
+  } else if (response.ok && response.headers.has(buildHeader) && knowsProtocol(response, protocol)) {
     await self.registration.update();
   } else if (
     response.ok ||
@@ -213,19 +237,33 @@ const refreshWorkspaceShell = async (request, cached, epoch) => {
   }
 };
 
+const fetchWorkspaceDocument = async (request, protocol) => {
+  if (!protocol || request.headers.has(shellProtocolHeader)) return fetch(request);
+  const headers = new Headers(request.headers);
+  headers.set(shellProtocolHeader, protocol);
+  const response = await fetch(request, { headers });
+  if (response.status !== 401 && response.status !== 426) return response;
+  // The host can report compatibility on the original top-level navigation, outside the worker.
+  const direct = new URL(request.url);
+  direct.searchParams.set('probe', 'shell');
+  return Response.redirect(direct);
+};
+
 const openWorkspaceShell = (event) => {
   const epoch = shellEpoch;
+  const protocol = event.request.headers.get(shellProtocolHeader) ?? shellProtocol;
   let afterResponse = Promise.resolve();
   const respond = (async () => {
     const cache = await caches.open(appCache);
     const cached = await cache.match(shellKey);
-    if (cached && isWorkspaceShell(cached) && (await hasCore(cache)) && epoch === shellEpoch) {
+    if (cached && isWorkspaceShell(cached, protocol) && (await hasCore(cache)) && epoch === shellEpoch) {
       afterResponse = refreshWorkspaceShell(event.request, cached, epoch);
       return cached;
     }
-    const response = await fetch(event.request).catch(offlinePage);
-    if (isWorkspaceShell(response)) afterResponse = keepWorkspaceShell(response.clone(), epoch);
-    else if (response.ok && response.headers.has(buildHeader)) afterResponse = self.registration.update();
+    const response = await fetchWorkspaceDocument(event.request, protocol).catch(offlinePage);
+    if (isWorkspaceShell(response, protocol)) afterResponse = keepWorkspaceShell(response.clone(), epoch);
+    else if (response.ok && response.headers.has(buildHeader) && knowsProtocol(response, protocol))
+      afterResponse = self.registration.update();
     return response;
   })();
   event.respondWith(respond);

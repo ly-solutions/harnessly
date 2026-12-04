@@ -46,7 +46,7 @@ const profileLocks = (root: string) =>
     ),
   );
 
-export async function measureStartup(binary: string, root: string, profile: string) {
+export async function measureStartup(binary: string, root: string, profile: string, workspaceShell: boolean) {
   const cache = join(profile, 'cef');
   const results = [];
   const coldHTTP = ['Cache', 'Code Cache', 'CacheStorage'];
@@ -71,10 +71,9 @@ export async function measureStartup(binary: string, root: string, profile: stri
   if (chromiumTraceDir) mkdirSync(chromiumTraceDir, { recursive: true });
   let launches = samples;
   if (chromiumTraceDir) {
-    launches = Array.from({ length: 5 }, () => [
-      { ...samples[1], temperature: 'warm with Service Worker' },
-      { ...samples[1], temperature: 'warm with no Service Worker', clear: ['Service Worker'] },
-    ]).flat();
+    const network = { ...samples[1], temperature: 'warm with no Service Worker', clear: ['Service Worker'] };
+    const cached = { ...samples[1], temperature: 'warm with Service Worker' };
+    launches = Array.from({ length: 5 }, () => (workspaceShell ? [cached, network] : [network])).flat();
   } else if (netLogDir) launches = Array.from({ length: 5 }, () => samples[1]);
   else if (nativeTrace) {
     launches = Array.from({ length: 5 }, (_, i) =>
@@ -102,6 +101,7 @@ export async function measureStartup(binary: string, root: string, profile: stri
         HARNESSLY_CEF_BENCH_EXEC_NS: execMonotonicNs,
         HARNESSLY_CEF_BENCH_NETLOG: netLogPath,
         HARNESSLY_CEF_BENCH_CHROMIUM_TRACE: chromiumTracePath,
+        HARNESSLY_CEF_BENCH_TRY_WORKSPACE_SHELL: chromiumTracePath && workspaceShell ? '1' : undefined,
         HARNESSLY_CEF_BENCH_DEFERRED_HUB: initialLoad === 'deferred' ? '1' : undefined,
         HARNESSLY_CEF_BENCH_PROFILE: profiling ? '1' : undefined,
       },
@@ -155,6 +155,7 @@ export async function measureStartup(binary: string, root: string, profile: stri
         const trace = JSON.parse(readFileSync(chromiumTracePath, 'utf8'));
         expect(trace.traceEvents.length).toBeGreaterThan(0);
         expect(report.workerStartMs > 0, temperature).toBe(clear.length === 0);
+        if (workspaceShell) expect(report.workspaceShellReady, temperature).toBe(true);
       }
       const browserInteractiveMs = report.navigationEpochMs + report.documentReadyMs - requestedEpoch;
       results.push({

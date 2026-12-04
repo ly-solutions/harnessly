@@ -125,7 +125,8 @@
             ) {
               return negotiateDocument();
             }
-            headers['X-Harnessly-Shell-Protocol'] = String(shell.protocol);
+            window.harnesslyWorkspaceProtocol = String(shell.protocol);
+            headers['X-Harnessly-Shell-Protocol'] = window.harnesslyWorkspaceProtocol;
           }
           var response = await fetch(path, {
             headers: headers,
