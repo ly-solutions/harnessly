@@ -227,6 +227,9 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
       const evidence = JSON.stringify({ cef, chrome }, null, 2);
       console.log(evidence);
       await testInfo.attach('desktop performance', { body: evidence, contentType: 'application/json' });
+      expect.soft(cef.frames.panels.fps, 'CEF side panel animation FPS').toBeGreaterThanOrEqual(58);
+      expect.soft(cef.frames.panels.p95Ms, 'CEF side panel p95 frame time').toBeLessThanOrEqual(20);
+      expect.soft(cef.fileDrop.drag.fps, 'CEF file drag FPS').toBeGreaterThanOrEqual(58);
       expect(startupError).toEqual([]);
       return;
     }
