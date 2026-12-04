@@ -15,6 +15,7 @@ export interface IDotAttachment {
   lines?: string[];
   detailCode?: string;
   detailRows?: IDotAttachmentRow[];
+  meta?: Record<string, string>;
 }
 
 export interface IDotAction {
@@ -55,7 +56,7 @@ export interface IDotItemLink {
 
 export interface IDotWatchItem {
   id: string;
-  kind: 'reminder' | 'case';
+  kind: 'reminder' | 'case' | 'routine';
   parentId?: string;
   title: string;
   notes?: string;
@@ -64,6 +65,7 @@ export interface IDotWatchItem {
   status: string;
   wakeAt?: number;
   expiresAt?: number;
+  expectation?: boolean;
   updatedAt: number;
   links?: IDotItemLink[];
 }
@@ -111,7 +113,7 @@ export const setDotPaused = (paused: boolean): Promise<{ paused: boolean }> =>
   request('/api/dot/pause', { method: 'POST', body: JSON.stringify({ paused }) });
 
 export const createDotWatchItem = (item: {
-  kind: 'reminder' | 'case';
+  kind: 'reminder' | 'case' | 'routine';
   title: string;
   notes?: string;
   wakeAt?: number;

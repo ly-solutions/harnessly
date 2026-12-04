@@ -312,6 +312,13 @@ fn random_token() -> Result<String> {
     Ok(URL_SAFE_NO_PAD.encode(random))
 }
 
+const RETURN_TO_SIGN_IN: &str = "harnessly://return-to-sign-in";
+
+pub(crate) fn is_return_to_sign_in(url: &Url) -> bool {
+    let address = url.as_str();
+    address.strip_suffix('/').unwrap_or(address) == RETURN_TO_SIGN_IN
+}
+
 fn await_code(listener: TcpListener, state: &str) -> Result<String> {
     let deadline = Instant::now() + Duration::from_secs(300);
     while Instant::now() < deadline {
@@ -325,14 +332,24 @@ fn await_code(listener: TcpListener, state: &str) -> Result<String> {
                     continue;
                 }
                 let code = callback_code(&line, state);
-                let (status, body) = if code.is_some() {
-                    ("200 OK", "You can close this tab and return to Harnessly.")
+                let (status, mime, body) = if code.is_some() {
+                    (
+                        "200 OK",
+                        "text/html; charset=utf-8",
+                        format!(
+                            r#"<!doctype html><html lang="ru"><meta charset="utf-8"><title>Harnessly</title><p>Продолжите вход в приложении.</p><a href="{RETURN_TO_SIGN_IN}" rel="noreferrer">Вернуться в Harnessly</a></html>"#
+                        ),
+                    )
                 } else {
-                    ("400 Bad Request", "Invalid sign-in callback.")
+                    (
+                        "400 Bad Request",
+                        "text/plain",
+                        "Invalid sign-in callback.".to_owned(),
+                    )
                 };
                 let _ = write!(
                     stream,
-                    "HTTP/1.1 {status}\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+                    "HTTP/1.1 {status}\r\nContent-Type: {mime}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
                     body.len()
                 );
                 if let Some(code) = code {
@@ -375,6 +392,18 @@ fn callback_code(request_line: &str, state: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn return_to_sign_in_accepts_only_the_fixed_handoff_address() {
+        let check = |value| is_return_to_sign_in(&Url::parse(value).unwrap());
+        assert!(check(RETURN_TO_SIGN_IN));
+        assert!(check("harnessly://return-to-sign-in/"));
+        assert!(!check(
+            "harnessly://return-to-sign-in?workspaceId=elsewhere"
+        ));
+        assert!(!check("harnessly://return-to-sign-in/another-path"));
+        assert!(!check("https://return-to-sign-in"));
+    }
 
     #[test]
     fn callback_requires_the_live_state_and_a_single_code() {

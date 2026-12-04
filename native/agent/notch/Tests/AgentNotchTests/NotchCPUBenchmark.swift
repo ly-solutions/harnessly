@@ -27,10 +27,9 @@ final class NotchCPUBenchmark: XCTestCase {
 
     @MainActor
     func testNotchCPU() async throws {
-        let output = try XCTUnwrap(
-            ProcessInfo.processInfo.environment["AGENT_NOTCH_CPU_REPORT"],
-            "Run this benchmark with AGENT_NOTCH_CPU_REPORT"
-        )
+        guard let output = ProcessInfo.processInfo.environment["AGENT_NOTCH_CPU_REPORT"] else {
+            throw XCTSkip("Set AGENT_NOTCH_CPU_REPORT to run the notch CPU benchmark")
+        }
         NSApplication.shared.setActivationPolicy(.accessory)
         let domain = "ru.harnessly.notch.cpu.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: domain))

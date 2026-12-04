@@ -41,6 +41,16 @@ function expectNoComputerGrant(installedApp: string, workspaceId: string) {
   expect(replies.get(3)?.error?.data?.code).toBe('needs_permission');
 }
 
+function stopDetachedDesktop(pidFile: string) {
+  const pid = Number(readFileSync(pidFile, 'utf8'));
+  if (!Number.isSafeInteger(pid) || pid <= 1) return;
+  try {
+    process.kill(pid);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+  }
+}
+
 test('installed app signs in, opens a chat and shows the isolated browser', async ({ browser }, testInfo) => {
   test.setTimeout(800_000);
   let stack: Stack | undefined;
@@ -77,7 +87,7 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
       '127.0.0.1',
       tls,
     );
-    const page = await browser.newPage();
+    let page = await browser.newPage();
     await new Promise<void>((ready, fail) => site.listen(0, '127.0.0.1', ready).once('error', fail));
     const address = site.address();
     if (!address || typeof address === 'string') throw new Error('CEF test site did not bind a TCP port');
@@ -179,7 +189,16 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
       .toBe(true);
     const authorize = readFileSync(authorization, 'utf8');
     expect(new URL(authorize).origin).toBe(stack.hub);
-    await page.goto(authorize);
+    try {
+      await page.goto(authorize);
+    } catch (error) {
+      // Retry an idempotent navigation when Chromium's initial loopback socket disconnects.
+      if (!(error instanceof Error) || !error.message.includes('net::ERR_SOCKET_NOT_CONNECTED')) throw error;
+      // Chromium may still commit its error page after goto rejects.
+      await page.close();
+      page = await browser.newPage();
+      await page.goto(authorize);
+    }
     await expect(page).toHaveURL(/\/signin/);
     await page.locator('input[type=email]').fill(ownerEmail);
     await page.getByRole('button', { name: 'Получить код' }).click();
@@ -294,6 +313,13 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
     }
     await page.getByRole('button', { name: /^(Continue|Продолжить)$/ }).click();
     await expect(page).toHaveURL(/\/callback\?/, { timeout: 30_000 });
+    const returnLink = page.getByRole('link', { name: 'Вернуться в Harnessly' });
+    await expect(returnLink).toHaveAttribute('href', 'harnessly://return-to-sign-in');
+    if (clipboard) {
+      // A headless browser cannot present the OS's confirmation for an external protocol.
+      const address = await returnLink.getAttribute('href');
+      execFileSync('/usr/bin/open', ['-a', resolve(app!), address!], { timeout: 10_000 });
+    }
 
     if (isPerformance) {
       expect(desktop.pid).toBeTruthy();
@@ -357,19 +383,15 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
       contentType: 'application/json',
     });
   } finally {
-    if (desktop?.exitCode === null && desktopPIDFile && existsSync(desktopPIDFile)) {
-      const pid = Number(readFileSync(desktopPIDFile, 'utf8'));
-      if (Number.isSafeInteger(pid) && pid > 1) {
-        try {
-          process.kill(pid);
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
-        }
+    try {
+      if (desktop?.exitCode === null && desktopPIDFile && existsSync(desktopPIDFile)) {
+        stopDetachedDesktop(desktopPIDFile);
       }
+    } finally {
+      desktop?.kill();
+      voice?.kill();
+      site.close();
+      await stack?.stop();
     }
-    desktop?.kill();
-    voice?.kill();
-    site.close();
-    await stack?.stop();
   }
 });

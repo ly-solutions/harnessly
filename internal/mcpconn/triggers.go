@@ -302,6 +302,12 @@ func Classify(specs []ToolSpec) []Candidate {
 	return out
 }
 
+// ReadOnlyTool requires a positive annotation and rejects names or schemas that identify a write or dispatcher.
+func ReadOnlyTool(t ToolSpec) bool {
+	c := classify(t)
+	return c.ReadOnly && !c.Excluded && !slices.Contains(gatewayCalls, strings.ToLower(t.Name)) && t.Name != "api_request"
+}
+
 func classify(t ToolSpec) Candidate {
 	c := Candidate{Tool: t.Name, Description: firstSentence(t.Description), Plus: []string{}, Minus: []string{}}
 	ws := nameWords(t.Name)

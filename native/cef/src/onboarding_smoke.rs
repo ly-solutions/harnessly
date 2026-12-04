@@ -178,13 +178,23 @@ fn send_prompt(chat: &Cdp, prompt: &str) -> Result<()> {
         chat,
         "the visible Send button can receive a click",
         25,
-        r"(() => {
-            const button = document.querySelector('.hx-stage .hx-composer button:has([data-i=arrow-up])');
-            if (!button || button.disabled || button.getAttribute('aria-busy') === 'true') return false;
-            const rect = button.getBoundingClientRect();
-            const x = Math.round(rect.left + rect.width / 2);
-            const y = Math.round(rect.top + rect.height / 2);
-            return button.contains(document.elementFromPoint(x, y)) ? [x, y] : false;
+        r"(async () => {
+            const candidate = () => {
+                const button = document.querySelector('.hx-stage .hx-composer button:has([data-i=arrow-up])');
+                if (!button || button.disabled || button.getAttribute('aria-busy') === 'true') return null;
+                const rect = button.getBoundingClientRect();
+                const x = Math.round(rect.left + rect.width / 2);
+                const y = Math.round(rect.top + rect.height / 2);
+                return button.contains(document.elementFromPoint(x, y)) ? {button, x, y} : null;
+            };
+            const first = candidate();
+            if (!first) return false;
+            await new Promise(requestAnimationFrame);
+            const next = candidate();
+            if (!next || next.button !== first.button || next.x !== first.x || next.y !== first.y) return false;
+            window.__desktopJourneySendClicked = false;
+            next.button.addEventListener('click', event => { window.__desktopJourneySendClicked = event.isTrusted; }, {once: true});
+            return [next.x, next.y];
         })()",
     )?;
     let x = position[0]
@@ -193,13 +203,19 @@ fn send_prompt(chat: &Cdp, prompt: &str) -> Result<()> {
     let y = position[1]
         .as_i64()
         .ok_or("Missing Send button y coordinate")?;
-    for event in ["mousePressed", "mouseReleased"] {
+    for (event, buttons) in [("mousePressed", 1), ("mouseReleased", 0)] {
         chat.command(
             None,
             "Input.dispatchMouseEvent",
-            json!({"type": event, "x": x, "y": y, "button": "left", "clickCount": 1}),
+            json!({"type": event, "x": x, "y": y, "button": "left", "buttons": buttons, "clickCount": 1}),
         )?;
     }
+    when(
+        chat,
+        "Send received the trusted click",
+        10,
+        "window.__desktopJourneySendClicked === true",
+    )?;
     Ok(())
 }
 
@@ -374,8 +390,8 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
     let picker_view = app
         .get_webview("workspace-picker")
         .ok_or("The local workspace picker was not created")?;
-    let picker =
-        Cdp::new(picker_view).map_err(|error| format!("Attach to the local picker: {error}"))?;
+    let picker = Cdp::new(picker_view.clone())
+        .map_err(|error| format!("Attach to the local picker: {error}"))?;
     let hub_json = serde_json::to_string(&hub)?;
     when(
         &picker,
@@ -397,6 +413,13 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
         110,
         "document.querySelectorAll('[data-step=permissions] button[data-permission]').length === 3",
     )?;
+    let clipboard = env::var_os("HARNESSLY_CEF_JOURNEY_CLIPBOARD").is_some();
+    if clipboard {
+        crate::editor_smoke::wait_for_active_window(
+            &picker_view,
+            "workspace picker after browser return",
+        )?;
+    }
     click(&picker, "[data-step=permissions] button.primary")?;
     println!("Desktop journey: discovery, consent, SSO exchange and permission screen");
 
@@ -408,8 +431,8 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
         100,
         "location.pathname !== '/signin' && Boolean(document.querySelector('.hx-stage .hx-composer__input'))",
     )?;
-    let clipboard = env::var_os("HARNESSLY_CEF_JOURNEY_CLIPBOARD").is_some();
     if clipboard {
+        crate::editor_smoke::wait_for_active_window(&ui, "hosted workspace after opening")?;
         crate::editor_smoke::verify(&ui, &chat, ".hx-stage .hx-composer__input", "chat composer")?;
     }
     evaluate(
@@ -458,6 +481,14 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
     if std::env::var_os("HARNESSLY_TEST_MAC_PERF").is_some() {
         return crate::performance_smoke::run(app, &ui, &chat, proof);
     }
+
+    let id = id.as_str().ok_or("Missing chat identifier")?;
+    let question_workspace = app
+        .state::<crate::desktop::DesktopState>()
+        .lock().unwrap().active
+        .ok_or("Missing active chat workspace")?;
+    let (machine, device) = check_notch_question(&chat, &hub, question_workspace, id)?;
+    check_notch_file(&chat, question_workspace, &machine, &device, id)?;
 
     let external = env::var("HARNESSLY_CEF_TEST_EXTERNAL_PAGE").ok();
     let external_origin = if let Some(external) = external {
@@ -534,9 +565,6 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
         Ok(visible.then_some(id))
     })?;
     println!("Desktop journey: hosted web opened a visible native CEF pane");
-    let id = id.as_str().ok_or("Missing chat identifier")?;
-    let (machine, device) = check_notch_question(&chat, &hub, workspace_id, id)?;
-    check_notch_file(&chat, workspace_id, &machine, &device, id)?;
 
     evaluate(
         &chat,

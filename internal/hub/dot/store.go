@@ -180,6 +180,9 @@ func (s *Service) UpdateWatchItem(ctx context.Context, userID, id string, p Watc
 
 // DeleteWatchItem removes a person's watch item (and cascades its item_links).
 func (s *Service) DeleteWatchItem(ctx context.Context, userID, id string) error {
+	if strings.HasPrefix(id, "dw_routine_") {
+		return s.pauseRoutineWatch(ctx, userID, id)
+	}
 	res, err := s.d.DB.Exec(ctx, `DELETE FROM dot_watch_items WHERE id = ? AND user_id = ?`, id, userID)
 	if err != nil {
 		return err
@@ -214,7 +217,8 @@ func (s *Service) GetWatchItem(ctx context.Context, userID, id string) (WatchIte
 
 // ListWatchItems lists active & recently fired watch items for userID with their links attached.
 func (s *Service) ListWatchItems(ctx context.Context, userID string) ([]WatchItem, error) {
-	rows, err := s.d.DB.Query(ctx, `SELECT id, user_id, kind, parent_id, title, notes, external_ref, source_kind, status, wake_at, expires_at, created_at, updated_at
+	rows, err := s.d.DB.Query(ctx, `SELECT id, user_id, kind, parent_id, title, notes, external_ref, source_kind, status, wake_at, expires_at, created_at, updated_at,
+ EXISTS (SELECT 1 FROM dot_expectations WHERE item_id = dot_watch_items.id)
 		FROM dot_watch_items
 		WHERE user_id = ? AND status IN (?, ?)
 		ORDER BY CASE WHEN wake_at > 0 THEN 0 ELSE 1 END, wake_at ASC, updated_at DESC
@@ -228,7 +232,7 @@ func (s *Service) ListWatchItems(ctx context.Context, userID string) ([]WatchIte
 	for rows.Next() {
 		var it WatchItem
 		if err := rows.Scan(&it.ID, &it.UserID, &it.Kind, &it.ParentID, &it.Title, &it.Notes, &it.ExternalRef,
-			&it.SourceKind, &it.Status, &it.WakeAt, &it.ExpiresAt, &it.CreatedAt, &it.UpdatedAt); err != nil {
+			&it.SourceKind, &it.Status, &it.WakeAt, &it.ExpiresAt, &it.CreatedAt, &it.UpdatedAt, &it.Expectation); err != nil {
 			return nil, err
 		}
 		byID[it.ID] = len(items)
@@ -406,7 +410,10 @@ func (s *Service) ListMessages(ctx context.Context, userID string, limit int) ([
 	rows, err := s.d.DB.Query(ctx, `SELECT id, user_id, role, body, step_note, attachment_json, actions_json,
 		source_kind, watch_item_id, worker_chat_id, worker_machine_id, telegram_sent_at, created_at
 		FROM (
-			SELECT * FROM dot_messages WHERE user_id = ? ORDER BY created_at DESC LIMIT ?
+			SELECT * FROM dot_messages WHERE user_id = ?
+            AND NOT (role = 'dot' AND source_kind = 'external' AND body LIKE 'Подключил %'
+              AND (body LIKE '% — слежу за:%' OR body LIKE '% — нечего отслеживать,%'))
+            ORDER BY created_at DESC LIMIT ?
 		) sub ORDER BY created_at ASC`, userID, limit)
 	if err != nil {
 		return nil, err
@@ -462,8 +469,10 @@ func (s *Service) CompleteMessageAction(ctx context.Context, userID, msgID, acti
 		_ = json.Unmarshal([]byte(actRaw), &m.Actions)
 	}
 	found := false
+	actionKind := ""
 	for i := range m.Actions {
 		if m.Actions[i].ID == actionID {
+			actionKind = m.Actions[i].Kind
 			if !m.Actions[i].Done && strings.HasPrefix(m.Actions[i].Kind, "scout_") {
 				if s.d.Sources == nil {
 					return Message{}, httpx.New(http.StatusBadRequest, "scout_action_unavailable", "Опрос недоступен")
@@ -488,6 +497,22 @@ func (s *Service) CompleteMessageAction(ctx context.Context, userID, msgID, acti
 					return Message{}, httpx.New(http.StatusBadGateway, "telegram_send_failed", "Не удалось отправить в Telegram: "+err.Error())
 				}
 			}
+			if !m.Actions[i].Done && m.Actions[i].Kind == "start_task" {
+				label, convID, err := s.startTaskChat(ctx, userID, m, m.Actions[i].Payload)
+				if err != nil {
+					return Message{}, err
+				}
+				if label != "" {
+					m.Actions[i].DoneText = label
+				}
+				if m.WatchItemID != "" && convID != "" {
+					_, _ = s.AddItemLink(ctx, userID, m.WatchItemID, ItemLink{
+						RefKind: "chat",
+						RefID:   convID,
+						Title:   label,
+					})
+				}
+			}
 			m.Actions[i].Done = true
 			if doneText != "" {
 				m.Actions[i].DoneText = doneText
@@ -509,11 +534,114 @@ func (s *Service) CompleteMessageAction(ctx context.Context, userID, msgID, acti
 		return Message{}, err
 	}
 	// If the message was tied to a watch item and action is ack/dismiss, mark the watch item done with 14d TTL.
-	if m.WatchItemID != "" {
+	if m.WatchItemID != "" && actionKind != "start_task" {
 		st := StatusDone
 		_, _ = s.UpdateWatchItem(ctx, userID, m.WatchItemID, WatchPatch{Status: &st})
 	}
 	return m, nil
+}
+
+// startTaskChat promotes a read-only Dot task card into a full visible coding conversation on the person's healthy
+// online machine, with built-in ground-truth verification and validation guardrails.
+func (s *Service) startTaskChat(ctx context.Context, userID string, msg Message, rawPayload string) (string, string, error) {
+	var p taskWorkPayload
+	if json.Unmarshal([]byte(rawPayload), &p) != nil {
+		p.Key = strings.TrimSpace(rawPayload)
+	}
+	p.Key = strings.TrimSpace(p.Key)
+	p.URL = strings.TrimSpace(p.URL)
+	if p.Key == "" && p.URL == "" {
+		return "", "", httpx.New(http.StatusBadRequest, "bad_task", "Не удалось определить задачу для запуска")
+	}
+	machineID := s.connectedMachineFor(ctx, userID, msg.WorkerMachineID)
+	if machineID == "" || s.d.Links == nil {
+		return "", "", httpx.New(http.StatusBadGateway, "no_machine_online", "Нет рабочей машины на связи, чтобы взять задачу в работу")
+	}
+	target := p.Key
+	if target == "" {
+		target = p.URL
+	} else if p.URL != "" {
+		target = p.Key + " (" + p.URL + ")"
+	}
+	var prompt strings.Builder
+	prompt.WriteString("Возьми в работу задачу ")
+	prompt.WriteString(target)
+	prompt.WriteString(".\n")
+	if p.Key != "" {
+		prompt.WriteString("1. Сначала проверь реальность: прочитай детали и комментарии через `harnessly issue ")
+		prompt.WriteString(p.Key)
+		prompt.WriteString("` и посмотри `git log`. Если задача уже сделана, закрыта, заблокирована другой незавершённой задачей или требует физического действия человека — не трогай код, коротко напиши причину и остановись.\n")
+	} else {
+		prompt.WriteString("1. Сначала проверь реальность по ссылке и в `git log`. Если задача уже сделана, закрыта, заблокирована или требует физического действия человека — не трогай код, коротко напиши причину и остановись.\n")
+	}
+	prompt.WriteString("2. Если задача актуальна и готова — реализуй её по правилам проекта, прогони тесты, линтеры и валидацию. Не выкатывай в прод и не делай необратимых внешних действий без подтверждения человека; кратко отчитайся о результате.")
+	if body := strings.TrimSpace(msg.Body); body != "" {
+		prompt.WriteString("\n\nКонтекст от Дота: ")
+		prompt.WriteString(body)
+	}
+	runID := newID("dt")
+	rawTok, _ := newToken()
+	params := map[string]any{
+		"workspaceId":   nil,
+		"cwd":           nil,
+		"prompt":        prompt.String(),
+		"runId":         runID,
+		"resultToken":   rawTok,
+		"limitContinue": true,
+		"safetyMode":    SafetyFull,
+		"from": map[string]any{
+			"app":    "dot",
+			"label":  "Дот",
+			"hidden": false,
+		},
+	}
+	raw, err := s.d.Links.Do(ctx, machineID, opConversationsStart, params, startTimeout)
+	if err != nil {
+		return "", "", httpx.New(http.StatusBadGateway, "task_start_failed", "Не удалось запустить чат по задаче: "+err.Error())
+	}
+	var started struct {
+		ConversationID string `json:"conversationId"`
+	}
+	_ = json.Unmarshal(raw, &started)
+	label := "В работе"
+	if p.Key != "" {
+		label = "В работе · " + p.Key
+	}
+	return label, started.ConversationID, nil
+}
+
+// hasRecentTaskStart prevents auto-starting the same issue key twice within 24 hours.
+func (s *Service) hasRecentTaskStart(ctx context.Context, userID, key string) bool {
+	if key == "" || s.d.DB == nil {
+		return false
+	}
+	cutoff := store.Ms(s.d.Now().Add(-24 * time.Hour))
+	rows, err := s.d.DB.Query(ctx, `SELECT actions_json FROM dot_messages
+		WHERE user_id = ? AND created_at >= ? AND actions_json <> '[]'`, userID, cutoff)
+	if err != nil {
+		return false
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var raw string
+		if rows.Scan(&raw) != nil {
+			continue
+		}
+		var acts []ActionButton
+		if json.Unmarshal([]byte(raw), &acts) != nil {
+			continue
+		}
+		for _, a := range acts {
+			if a.Kind != "start_task" || !a.Done {
+				continue
+			}
+			var p taskWorkPayload
+			if json.Unmarshal([]byte(a.Payload), &p) == nil && strings.EqualFold(strings.TrimSpace(p.Key), key) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // ActiveSlotCount returns the number of currently running hidden Dot workers for userID.

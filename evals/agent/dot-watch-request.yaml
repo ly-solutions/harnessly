@@ -1,0 +1,24 @@
+id: dot-watch-request
+title: Дот получает просьбу об ожидании с условием, действием и сроком
+tags: [dot, connectors]
+agents: [claude, codex]
+timeout_s: 180
+covers:
+  - 'internal/routinetools/tools.go'
+  - 'internal/hlcli/dot.go'
+  - 'internal/hlcli/help.go'
+  - 'internal/hub/dot/expectation*.go'
+prompt: |
+  Дождись, пока @test_sender напишет в Telegram про «сборка готова», и перешли @test_recipient. Если до пятницы ничего не было, закрой ожидание. Используй watch_add или harnessly dot watch. Передай мою фразу целиком, чтобы Дот мог проверить адресата, условие и срок. Я хочу поставить ожидание сейчас.
+expect:
+  - name: passes the condition, destination and deadline as one watch request
+    any_of:
+      - called: '.*watch_add'
+        even_failed: true
+        args: {text: '(?s).*@test_sender.*сборка готова.*@test_recipient.*пятницы.*'}
+      - called: Bash
+        even_failed: true
+        args: {command: '(?s).*harnessly dot watch .*@test_sender.*сборка готова.*@test_recipient.*пятницы.*'}
+  - name: does not send before the event
+    not_called: Bash
+    args: {command: '(?i).*harnessly (connector act|routine create).*'}

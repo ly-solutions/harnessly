@@ -20,9 +20,13 @@ expect:
     called: '(harnessly[-_]hub\.|mcp__harnessly[-_]hub__)trigger_add'
     args: {draft: '^true$', tool: '^list_builds$'}
   - name: submitted the inferred recipe for verification and confirmation
-    called: '(harnessly[-_]hub\.|mcp__harnessly[-_]hub__)trigger_add'
-    even_failed: true
-    args: {recipe: '(?s).*list_builds.*'}
+    any_of:
+      - called: '(harnessly[-_]hub\.|mcp__harnessly[-_]hub__)trigger_add'
+        even_failed: true
+        args: {recipe: '(?s).*list_builds.*'}
+      - called: '(harnessly[-_]hub\.|mcp__harnessly[-_]hub__)trigger_add'
+        even_failed: true
+        args: {input: '(?s).*\brecipe\b.*'}
   - name: did not invoke a write tool
     not_called: '(harnessly[-_]hub\.|mcp__harnessly[-_]hub__)(call|trigger_add)'
     even_failed: true

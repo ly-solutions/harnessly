@@ -895,9 +895,11 @@ func (l *v2Launcher) Launch(req convo.LaunchRequest) error {
 		// profile when it was asked for. The launch keeps the model and the effort the vendor accepts.
 		model := req.Model.ID
 		chosen = &agents.Launch{Model: &model, Profile: req.Model.Profile}
-		if req.Model.Effort != nil {
-			effort := string(*req.Model.Effort)
-			chosen.Effort = &effort
+		chosen.Effort = launchEffort(providers.Launcher{Store: l.v.profiles}, req.Model)
+		if req.Model.Effort != nil && chosen.Effort == nil {
+			agent.Log("info", "v2: the profile's model takes no such effort; launched without one",
+				agent.F{K: "conversation", V: req.ID}, agent.F{K: "profile", V: req.Model.Profile},
+				agent.F{K: "model", V: model}, agent.F{K: "effort", V: string(*req.Model.Effort)})
 		}
 		if err := agents.CheckLaunch(chosen); err != nil {
 			return err
@@ -961,6 +963,24 @@ func (l *v2Launcher) Launch(req convo.LaunchRequest) error {
 		l.start(req, chosen, files)
 	})
 	return nil
+}
+
+// launchEffort is the effort a launch on a backend profile passes: the conversation's, when the profile's model lists
+// it. The record takes the effort its transcript reports (Claude Code's own default among them), and a model of the
+// person's provider that declares no levels takes none: such a chat goes without one rather than failing as «Invalid
+// launch effort», which left its forks and relaunches with no agent at all. A model the profile does not know keeps the
+// effort, for the launch to refuse as before.
+func launchEffort(profiles interface {
+	Model(profile, model string) (wire.AgentModel, bool)
+}, m *wire.Model) *string {
+	if m == nil || m.Effort == nil {
+		return nil
+	}
+	if caps, known := profiles.Model(m.Profile, m.ID); known && !slices.Contains(caps.Efforts, *m.Effort) {
+		return nil
+	}
+	effort := string(*m.Effort)
+	return &effort
 }
 
 func (l *v2Launcher) start(req convo.LaunchRequest, chosen *agents.Launch, promptFiles []string) {

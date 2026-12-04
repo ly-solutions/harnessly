@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 
 	"github.com/ly-solutions/harnessly/internal/hubproto"
@@ -121,18 +122,38 @@ func (s *Service) SendTelegramChat(ctx context.Context, userID, chatID, text str
 	if target.ID == "" {
 		return "", ErrNoSelfPush
 	}
-	args, _ := json.Marshal(map[string]string{"chat": chatID, "text": text})
-	id := make([]byte, 12)
-	_, _ = rand.Read(id)
-	call := hubproto.ConnCall{
-		CallID:     "dot-send-" + hex.EncodeToString(id),
-		Connection: target.ID,
-		Version:    target.Version,
-		Tool:       "send",
-		Args:       args,
-		ViaHolder:  true,
+	return s.sendTelegram(ctx, target, chatID, text, "", "")
+}
+
+// SendWatchTelegram sends the original message through the same Telegram account that received it.
+// The Dot coordinator must claim the one-time action and derive the recipient from the original watch request.
+func (s *Service) SendWatchTelegram(ctx context.Context, userID, connection, watchRun, chatID, text string) error {
+	c, err := s.Connection(ctx, connection)
+	peer, peerErr := strconv.ParseInt(chatID, 10, 64)
+	if err != nil || c.Owner != userID || c.Scope != ScopeUser || !c.Managed || c.Kind != "connector" ||
+		c.Config["connector"] != "telegram-account" || c.Version <= 0 ||
+		peerErr != nil || peer <= 0 || strings.TrimSpace(text) == "" || len([]rune(text)) > 4096 {
+		return ErrNoSelfPush
 	}
-	res, err := s.Call(context.WithValue(ctx, approvedNativeKey{}, true), Caller{User: userID}, call)
+	_, err = s.sendTelegram(ctx, c, chatID, text, "plain", "dot-watch-"+watchRun)
+	return err
+}
+
+func (s *Service) sendTelegram(ctx context.Context, target Connection, chatID, text, format, callID string) (string, error) {
+	args := map[string]string{"chat": chatID, "text": text}
+	if format != "" {
+		args["format"] = format
+	}
+	raw, _ := json.Marshal(args)
+	if callID == "" {
+		id := make([]byte, 12)
+		_, _ = rand.Read(id)
+		callID = "dot-send-" + hex.EncodeToString(id)
+	}
+	call := hubproto.ConnCall{
+		CallID: callID, Connection: target.ID, Version: target.Version, Tool: "send", Args: raw, ViaHolder: true,
+	}
+	res, err := s.Call(context.WithValue(ctx, approvedNativeKey{}, true), Caller{User: target.Owner}, call)
 	if err != nil {
 		return target.ID, err
 	}

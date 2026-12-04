@@ -32,6 +32,7 @@ type machineReport struct {
 	Outcome     string           `json:"outcome"`
 	Body        string           `json:"body"`
 	Error       string           `json:"error"`
+	State       *string          `json:"state,omitempty"`
 	Artifacts   []map[string]any `json:"artifacts,omitempty"`
 }
 
@@ -73,6 +74,7 @@ func (s *Service) takeMachineReport(ctx context.Context, machineID string, e mac
 		return errors.New("report from another machine")
 	}
 	rep := ReportOf(e.RunID, e.ResultToken, e.Summary, e.Outcome, e.Body, e.Error)
+	rep.RoutineState, rep.RoutineArtifacts = e.State, e.Artifacts
 	applyReportArtifacts(&rep, e.Artifacts, s.d.Now())
 	_, err = s.HandleReport(ctx, rep)
 	return err
@@ -82,13 +84,14 @@ func (s *Service) takeMachineReport(ctx context.Context, machineID string, e mac
 func ReportOf(runID, token, summary, outcome, body, errText string) WorkerReport {
 	outcome = strings.ToLower(strings.TrimSpace(outcome))
 	return WorkerReport{
-		RunID:       runID,
-		ResultToken: token,
-		Quiet:       outcome == OutcomeQuiet,
-		Body:        strings.TrimSpace(summary),
-		StepNote:    clip(strings.TrimSpace(body), 2000),
-		Urgent:      outcome == OutcomeUrgent,
-		Error:       clip(strings.TrimSpace(errText), 2000),
+		RunID:         runID,
+		ResultToken:   token,
+		Quiet:         outcome == OutcomeQuiet,
+		Body:          strings.TrimSpace(summary),
+		StepNote:      clip(strings.TrimSpace(body), 2000),
+		AutoStartTask: outcome == "start_task",
+		Urgent:        outcome == OutcomeUrgent,
+		Error:         clip(strings.TrimSpace(errText), 2000),
 	}
 }
 
@@ -96,6 +99,11 @@ func applyReportArtifacts(rep *WorkerReport, artifacts []map[string]any, now tim
 	for _, a := range artifacts {
 		kind := strings.ToLower(strField(a, "kind"))
 		switch kind {
+		case "watch_plan":
+			raw, _ := json.Marshal(a["plan"])
+			if len(raw) > 0 && len(raw) <= 64<<10 {
+				rep.WatchPlan = raw
+			}
 		case "watch_upsert":
 			if len(rep.WatchUpserts) >= maxWatchUpsertsPerReport {
 				continue
@@ -105,7 +113,10 @@ func applyReportArtifacts(rep *WorkerReport, artifacts []map[string]any, now tim
 				continue
 			}
 			wk := strings.ToLower(strings.TrimSpace(strField(a, "watchKind")))
-			if wk != KindCase {
+			if wk == "start_task" {
+				rep.AutoStartTask = true
+				wk = KindCase
+			} else if wk != KindCase {
 				wk = KindReminder
 			}
 			spec := WatchUpsertSpec{

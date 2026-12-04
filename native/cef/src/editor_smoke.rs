@@ -14,6 +14,7 @@ use crate::{
 unsafe extern "C" {
     fn hl_cef_smoke_clipboard(text: *const c_char, write: bool) -> bool;
     fn hl_cef_smoke_menu_key(window: *const c_void, character: u8, code: u16) -> bool;
+    fn hl_cef_smoke_window_is_active(window: *const c_void) -> bool;
 }
 
 fn clipboard(view: &Webview, text: &str, write: bool) -> Result<bool> {
@@ -41,6 +42,21 @@ fn key(view: &Webview, character: u8, code: u16) -> Result<()> {
 
 pub(crate) fn quit(view: &Webview) -> Result<()> {
     key(view, b'q', 12)
+}
+
+pub(crate) fn wait_for_active_window(view: &Webview) -> Result<()> {
+    wait(
+        "the workspace to become the active AppKit window after SSO",
+        || {
+            let window = view.window();
+            let active = on_main(view.app_handle().clone(), move |_| {
+                Ok(unsafe { hl_cef_smoke_window_is_active(window.ns_window()?) })
+            })?;
+            Ok(active.then_some(()))
+        },
+    )?;
+    println!("Passed: the {label} became the active AppKit window");
+    Ok(())
 }
 
 pub fn verify(view: &Webview, cdp: &Cdp, selector: &str, label: &str) -> Result<()> {
