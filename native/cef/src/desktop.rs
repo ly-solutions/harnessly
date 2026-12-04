@@ -96,12 +96,12 @@ pub(crate) fn install_menu(app: &AppHandle, updates: bool) -> Result<()> {
     let settings = MenuItemBuilder::with_id("settings", "Настройки…")
         .accelerator("Cmd+,")
         .build(app)?;
-    let mut app_menu =
-        SubmenuBuilder::new(app, "Harnessly").about_with_text("О программе Harnessly", None);
-    if updates {
-        app_menu = app_menu.text("check-for-updates", "Check for Updates…");
-    }
-    let app_menu = app_menu
+    let update = MenuItemBuilder::with_id("check-for-updates", "Проверить обновления…")
+        .enabled(updates)
+        .build(app)?;
+    let app_menu = SubmenuBuilder::new(app, "Harnessly")
+        .about_with_text("О программе Harnessly", None)
+        .item(&update)
         .separator()
         .item(&settings)
         .separator()
