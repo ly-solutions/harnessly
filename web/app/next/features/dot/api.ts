@@ -15,6 +15,7 @@ export interface IDotAttachment {
   lines?: string[];
   detailCode?: string;
   detailRows?: IDotAttachmentRow[];
+  meta?: Record<string, string>;
 }
 
 export interface IDotAction {
@@ -55,7 +56,7 @@ export interface IDotItemLink {
 
 export interface IDotWatchItem {
   id: string;
-  kind: 'reminder' | 'case';
+  kind: 'reminder' | 'case' | 'routine';
   parentId?: string;
   title: string;
   notes?: string;
@@ -95,8 +96,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const fetchDotState = (): Promise<IDotState> =>
   request<IDotState>('/api/dot/state', { method: 'GET' });
 
-export const sendDotMessage = (body: string): Promise<{ message: IDotMessage; runId: string }> =>
-  request('/api/dot/messages', { method: 'POST', body: JSON.stringify({ body }) });
+export const sendDotMessage = (
+  body: string,
+  replyTo?: string,
+): Promise<{ message: IDotMessage; reply?: IDotMessage; runId: string }> =>
+  request('/api/dot/messages', { method: 'POST', body: JSON.stringify({ body, replyTo }) });
 
 export const runDotAction = (
   messageId: string,
@@ -112,7 +116,7 @@ export const setDotPaused = (paused: boolean): Promise<{ paused: boolean }> =>
   request('/api/dot/pause', { method: 'POST', body: JSON.stringify({ paused }) });
 
 export const createDotWatchItem = (item: {
-  kind: 'reminder' | 'case';
+  kind: 'reminder' | 'case' | 'routine';
   title: string;
   notes?: string;
   wakeAt?: number;

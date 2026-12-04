@@ -3,6 +3,37 @@ import XCTest
 @testable import AgentNotch
 
 final class NotchFeedTests: XCTestCase {
+    func testShortcutSelectsTheNewestChatWaitingForThePerson() {
+        let chat = NotchChatID(workspace: "work", conversation: "tab-chat")
+        let older = NotchChatID(workspace: "work", conversation: "tab-older")
+        let at = Date(timeIntervalSince1970: 100)
+        let snapshot = NotchSnapshot(agents: [
+            .init(id: older, name: "Older", status: "Ждёт ответа", startedAt: nil, progress: nil,
+                  needsReply: true, updatedAt: at.addingTimeInterval(-1)),
+            .init(id: chat, name: "Newer", status: "Ждёт ответа", startedAt: nil, progress: nil,
+                  needsReply: true, updatedAt: at)
+        ])
+        XCTAssertEqual(snapshot.latestWaitingSurface, .chat(chat))
+        XCTAssertEqual(NotchSnapshot().latestWaitingSurface, .widget(.agents))
+        XCTAssertEqual(NotchShortcut.standard.title, "⌥⌘N")
+    }
+
+    func testQuestionRequiresAnAnswerForEachItemAndRejectsCrossedOptions() {
+        let question = NotchQuestion(
+            target: .init(id: .init(workspace: "test", conversation: "tab-chat"), machine: "mac"),
+            gate: .init(id: "q:test", items: [
+                .init(text: "First", multi: false, options: [.init(id: "0", label: "Yes", scope: nil)]),
+                .init(text: "Second", multi: true, options: [.init(id: "0", label: "Yes", scope: nil)])
+            ]), deviceID: "dv_test"
+        )
+        XCTAssertFalse(question.acceptsOneClick)
+        XCTAssertTrue(question.accepts([.init(i: 0, choices: [0]), .init(i: 1, choices: [], text: "Other")]))
+        XCTAssertFalse(question.accepts([.init(i: 0, choices: [0])]))
+        XCTAssertFalse(question.accepts([.init(i: 0, choices: [1]), .init(i: 1, choices: [0])]))
+        XCTAssertFalse(question.accepts([.init(i: 0, choices: [0], text: "Other"), .init(i: 1, choices: [0])]))
+        XCTAssertFalse(question.accepts([.init(i: 0, choices: [0]), .init(i: 1, choices: [0, 0])]))
+    }
+
     func testCompletionUsesWorkspaceAndOnlyAppearsAfterObservedActivity() throws {
         var feed = NotchFeed()
         let initial = try XCTUnwrap(feed.decode(state("working")))
@@ -37,6 +68,24 @@ final class NotchFeedTests: XCTestCase {
             URLQueryItem(name: "conversationId", value: "chat & conversationId=other"),
         ])
         XCTAssertNil(DesktopChatTarget(id: .init(workspace: "other", conversation: "chat"), machine: "machine").url)
+    }
+
+    func testOptInArrivesEvenWhenTheToolsChannelIsOffline() throws {
+        var feed = NotchFeed()
+        let json = Data("""
+        {"spaces":[{"id":"work","origin":"https://example.com","online":false,"desktopRequests":[
+          {"requestId":"aaaaaaaaaaaaaaaaaaaa","kind":"enableDevices","expiresAt":86400000},
+          {"requestId":"bbbbbbbbbbbbbbbbbbbb","kind":"openMacApp","expiresAt":86400000}
+        ]}]}
+        """.utf8)
+
+        let snapshot = try XCTUnwrap(feed.decode(json))
+        let request = try XCTUnwrap(snapshot.desktopRequests.first)
+        XCTAssertEqual(snapshot.desktopRequests.count, 1)
+        XCTAssertEqual(request.id, .init(workspace: "work", request: "aaaaaaaaaaaaaaaaaaaa"))
+        XCTAssertEqual(request.expiresAt, Date(timeIntervalSince1970: 86400))
+        XCTAssertEqual(snapshot.waitingCount, 1)
+        XCTAssertEqual(snapshot.leftWidgets.first, .question)
     }
 
     private func state(_ status: String) -> Data {

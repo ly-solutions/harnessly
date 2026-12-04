@@ -108,14 +108,14 @@ func (s *Service) ScoutOptions(ctx context.Context, owner, id string, version in
 		return nil, err
 	}
 	for _, candidate := range candidates {
-		if !candidate.Fits || !candidate.ReadOnly || candidate.Excluded {
+		if !candidate.Fits || !candidate.ReadOnly || candidate.Excluded || scoutDirectory(candidate.Tool) {
 			continue
 		}
 		id := "tool:" + candidate.Tool
 		if candidate.Gateway != nil && candidate.Gateway.Server != "" {
 			id += "@" + candidate.Gateway.Server
 		}
-		out = append(out, ScoutOption{ID: id, Label: candidate.LabelRu, Description: candidate.Description, Arguments: candidate.Args, candidate: candidate})
+		out = append(out, ScoutOption{ID: id, Label: scoutToolLabel(candidate.Tool, candidate.LabelRu), Description: candidate.Description, Arguments: candidate.Args, candidate: candidate})
 		if len(out) >= 5 {
 			break
 		}

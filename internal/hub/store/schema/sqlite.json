@@ -1001,6 +1001,10 @@
         {
           "name": "result",
           "type": "TEXT"
+        },
+        {
+          "name": "dot_worker_id",
+          "type": "TEXT"
         }
       ],
       "primaryKey": [
@@ -3353,6 +3357,80 @@
         "team_id"
       ]
     },
+    "desktop_requests": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "user_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "machine_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "conversation_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "kind",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "started_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "expires_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "decision",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "call_hash",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "dispatch_device",
+          "type": "TEXT",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "desktop_requests_expiry",
+          "columns": [
+            "expires_at"
+          ]
+        },
+        {
+          "unique": true,
+          "columns": [
+            "user_id",
+            "machine_id",
+            "conversation_id",
+            "kind"
+          ]
+        }
+      ]
+    },
     "device_links": {
       "columns": [
         {
@@ -4061,6 +4139,46 @@
         }
       ]
     },
+    "dot_routines": {
+      "columns": [
+        {
+          "name": "rule_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "item_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "source",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "instruction",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "settings",
+          "type": "TEXT",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "rule_id"
+      ],
+      "indexes": [
+        {
+          "unique": true,
+          "columns": [
+            "item_id"
+          ]
+        }
+      ]
+    },
     "dot_scout_sources": {
       "columns": [
         {
@@ -4180,6 +4298,10 @@
           "name": "updated_at",
           "type": "BIGINT",
           "notNull": true
+        },
+        {
+          "name": "routine_state",
+          "type": "TEXT"
         }
       ],
       "primaryKey": [
@@ -4319,6 +4441,14 @@
           "columns": [
             "status",
             "timeout_at"
+          ]
+        },
+        {
+          "name": "dot_worker_runs_trigger_status_machine",
+          "columns": [
+            "trigger_kind",
+            "status",
+            "machine_id"
           ]
         },
         {

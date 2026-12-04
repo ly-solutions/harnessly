@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { CardReply } from '@/next/bindings/reply-field';
 import { ReplyMachine } from '@/next/features/composer/reply-field';
+import { chatTarget, openConversation } from '@/next/features/app-views/agents';
 import type { MachineId } from '@/next/protocol/v2';
 import Icon from '@/next/ui/icon';
 import {
@@ -50,6 +51,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
+  const [replyTo, setReplyTo] = useState<IDotMessage | null>(null);
   const [sending, setSending] = useState(false);
   const [paneTab, setPaneTab] = useState<TPaneTab | null>(null);
   const [selectedAtt, setSelectedAtt] = useState<IDotAttachment | null>(null);
@@ -112,10 +114,17 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
     if (!text || sending) return;
     setSending(true);
     try {
-      const { message } = await sendDotMessage(text);
+      const { message, reply, runId } = await (replyTo
+        ? sendDotMessage(text, replyTo.id)
+        : sendDotMessage(text));
       setDraft('');
-      setAwaitingReplyUntil(Date.now() + 90_000);
-      setState((prev) => (prev ? { ...prev, messages: [...prev.messages, message] } : prev));
+      setReplyTo(null);
+      setAwaitingReplyUntil(runId ? Date.now() + 90_000 : 0);
+      setState((prev) => {
+        if (!prev) return prev;
+        const earlier = prev.messages.filter((entry) => entry.id !== message.id && entry.id !== reply?.id);
+        return { ...prev, messages: [...earlier, message, ...(reply ? [reply] : [])] };
+      });
     } finally {
       setSending(false);
     }
@@ -243,7 +252,12 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                       </div>
                     )}
                     <p className="hx-dot__msg">{m.body}</p>
-                    {m.attachment && (
+                    {m.attachment?.kind === 'doc' && m.attachment.meta?.url?.startsWith('https://') && (
+                      <a className="hx-dot__ab" href={m.attachment.meta.url} target="_blank" rel="noreferrer">
+                        {m.attachment.title}
+                      </a>
+                    )}
+                    {m.attachment && m.attachment.kind !== 'doc' && m.attachment.kind !== 'scout_summary' && (
                       <button
                         type="button"
                         className="hx-dot__att"
@@ -271,7 +285,40 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                         </div>
                       </button>
                     )}
-                    {m.actions && m.actions.length > 0 && (
+                    {m.attachment?.kind === 'scout_summary' && (
+                      <details className="hx-dot__scout-menu">
+                        <summary className="hx-dot__ab" aria-label="Действия с опросами">
+                          ⋯
+                        </summary>
+                        <div className="hx-dot__acts">
+                          <button
+                            type="button"
+                            className="hx-dot__ab"
+                            onClick={(event) => {
+                              setReplyTo(m);
+                              const details = event.currentTarget.closest('details');
+                              if (details) details.open = false;
+                            }}
+                          >
+                            Ответить
+                          </button>
+                          {m.actions
+                            ?.filter((action) => !action.done)
+                            .map((action) => (
+                              <button
+                                key={action.id}
+                                type="button"
+                                className="hx-dot__ab"
+                                disabled={busyAction === `${m.id}:${action.id}`}
+                                onClick={() => void handleAction(m, action.id)}
+                              >
+                                {action.label}
+                              </button>
+                            ))}
+                        </div>
+                      </details>
+                    )}
+                    {m.attachment?.kind !== 'scout_summary' && m.actions && m.actions.length > 0 && (
                       <div className="hx-dot__acts">
                         {m.actions.map((act) =>
                           act.done ? (
@@ -287,7 +334,10 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                               data-primary={act.primary ? 'true' : undefined}
                               disabled={busyAction === `${m.id}:${act.id}`}
                               onClick={() => {
-                                if (act.kind === 'open_pane' && m.attachment) {
+                                if (act.kind === 'open_chat' && m.workerChatId) {
+                                  const chat = chatTarget(`chat:${m.workerChatId}`);
+                                  if (chat) openConversation(chat);
+                                } else if (act.kind === 'open_pane' && m.attachment) {
                                   openAttachment(m.attachment);
                                 } else if (act.kind === 'edit') {
                                   setDraft(act.payload || `Поправь: ${m.body.slice(0, 60)}`);
@@ -317,6 +367,14 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
         </div>
 
         <div className="hx-dot__comp">
+          {replyTo && (
+            <div className="hx-dot__comp-row">
+              <small>Ответ на сводку Дота</small>
+              <button type="button" className="hx-dot__ab" onClick={() => setReplyTo(null)}>
+                Отменить ответ
+              </button>
+            </div>
+          )}
           {/* The product's own field (the chat's composer, with the machine's voice), not a look-alike of it. */}
           <ReplyMachine.Provider value={machine}>
             <CardReply
@@ -335,7 +393,9 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
               onClick={() => setPaneTab((p) => (p === 'watch' ? null : 'watch'))}
             >
               <i className="hx-dot__star">✺</i>
-              <span>{state?.paused ? 'Дот на паузе' : fastPoll ? 'Дот проверяет…' : 'Дот'}</span>
+              <span>
+                {state?.paused ? 'Дот на паузе' : awaitingReplyUntil > 0 ? 'Жду ответа Дота…' : 'Дот'}
+              </span>
             </button>
           </div>
         </div>
@@ -433,15 +493,33 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                       <b>{it.title}</b>
                       <button
                         type="button"
-                        className="hx-dot__ib"
+                        className={it.expectation || it.kind === 'routine' ? 'hx-dot__ab' : 'hx-dot__ib'}
                         onClick={() => void handleRemoveWatch(it.id)}
-                        aria-label={it.expectation ? 'Отменить ожидание' : 'Удалить'}
+                        aria-label={
+                          it.expectation
+                            ? 'Отменить ожидание'
+                            : it.kind === 'routine'
+                              ? 'Поставить задачу на паузу'
+                              : 'Удалить'
+                        }
                       >
-                        {it.expectation ? 'Отменить' : <Icon name="x" size="sm" />}
+                        {it.expectation ? (
+                          'Отменить'
+                        ) : it.kind === 'routine' ? (
+                          'Пауза'
+                        ) : (
+                          <Icon name="x" size="sm" />
+                        )}
                       </button>
                     </div>
                     <small>
-                      {it.expectation ? 'Ожидание' : it.kind === 'case' ? 'Дело' : 'Будильник'}
+                      {it.expectation
+                        ? 'Ожидание'
+                        : it.kind === 'routine'
+                          ? 'Регулярная задача'
+                          : it.kind === 'case'
+                            ? 'Дело'
+                            : 'Будильник'}
                       {it.expectation && it.expiresAt ? ` · до ${formatWake(it.expiresAt)}` : ''}
                       {it.wakeAt ? ` · ${formatWake(it.wakeAt)}` : ''}
                       {it.externalRef ? ` · ${it.externalRef}` : ''}

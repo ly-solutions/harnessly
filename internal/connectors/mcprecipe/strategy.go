@@ -61,7 +61,9 @@ func normalizeSnapshot(value any, path string, ignored []string) any {
 				field = path + "." + key
 			}
 			switch strings.ToLower(key) {
-			case "updated_at", "updatedat", "fetched_at", "fetchedat", "request_id", "requestid":
+			case "updated_at", "updatedat", "fetched_at", "fetchedat", "request_id", "requestid",
+				"served_at", "servedat", "collected_at", "collectedat", "scraped_at", "scrapedat",
+				"checked_at", "checkedat", "trace_id", "traceid", "response_time_ms", "responsetimems":
 				continue
 			}
 			if !slices.Contains(ignored, field) {

@@ -1,0 +1,213 @@
+package dot
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/ly-solutions/harnessly/internal/hub/store"
+	"github.com/ly-solutions/harnessly/internal/scriptbox"
+)
+
+const (
+	triggerRoutine     = "watch_routine"
+	longRoutineTimeout = 45 * time.Minute
+)
+
+type RoutineSpec struct {
+	ID, Owner, Name, Prompt, State string
+	Source, Settings               json.RawMessage
+	Enabled                        bool
+}
+
+type RoutineStart struct {
+	RunID, RuleID, Name, Prompt, Model, Autonomy string
+	BudgetUSD                                    float64
+	Long                                         bool
+}
+
+type RoutineResult struct {
+	LegacyRunID, WorkerRunID, Owner string
+	Quiet                           bool
+	Summary, Body, Error            string
+	State                           *string
+	Artifacts                       []map[string]any
+}
+
+type RoutineDisplay struct {
+	Body          string
+	Document      string
+	Quiet         bool
+	UrgentAllowed bool
+}
+
+// RoutinesEnabled selects the same person-level rollout as the rest of Dot.
+func (s *Service) RoutinesEnabled(ctx context.Context, owner string) bool {
+	return s.isEnabledForUser(ctx, owner)
+}
+
+func routineItemID(ruleID string) string { return "dw_routine_" + ruleID }
+
+// SyncRoutine writes the watch and compatibility metadata in the same transaction as the rule.
+func (s *Service) SyncRoutine(ctx context.Context, q store.Q, r RoutineSpec) error {
+	status := StatusDone
+	if r.Enabled {
+		status = StatusActive
+	}
+	now := store.Ms(s.d.Now())
+	if _, err := q.Exec(ctx, `INSERT INTO dot_watch_items
+		(id, user_id, kind, title, source_kind, status, created_at, updated_at, routine_state) VALUES (?, ?, 'routine', ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (id) DO UPDATE SET title = excluded.title, status = excluded.status,
+			updated_at = excluded.updated_at, routine_state = excluded.routine_state`,
+		routineItemID(r.ID), r.Owner, r.Name, SourceOwn, status, now, now, r.State); err != nil {
+		return err
+	}
+	_, err := q.Exec(ctx, `INSERT INTO dot_routines (rule_id, item_id, source, instruction, settings)
+		VALUES (?, ?, ?, ?, ?) ON CONFLICT (rule_id) DO UPDATE SET
+		source = excluded.source, instruction = excluded.instruction, settings = excluded.settings`,
+		r.ID, routineItemID(r.ID), string(r.Source), r.Prompt, string(r.Settings))
+	return err
+}
+
+// FilterRoutine evaluates the optional JS precheck before the worker enters the queue.
+func (s *Service) FilterRoutine(ctx context.Context, owner, ruleID, script string, allowed []string, input any) (bool, error) {
+	if script == "" {
+		return true, nil
+	}
+	var broker scriptbox.FilterBroker
+	if s.d.Sources != nil {
+		broker = s.d.Sources.WatchBroker(owner, routineItemID(ruleID), allowed)
+	}
+	out, err := scriptbox.RunFilter(ctx, scriptbox.Options{}, script, input, broker)
+	if err != nil {
+		return false, err
+	}
+	if out.Decision == "unknown" {
+		return false, errors.New("предпроверка вернула unknown")
+	}
+	return out.Decision == "match", nil
+}
+
+func (s *Service) CheckRoutineConnections(ctx context.Context, owner string, ids []string) error {
+	for _, id := range ids {
+		if s.d.Sources == nil {
+			return errors.New("подключения недоступны")
+		}
+		c, err := s.d.Sources.Connection(ctx, id)
+		if err != nil || c.Owner != owner || !c.Managed {
+			return errors.New("подключение недоступно для предпроверки")
+		}
+	}
+	return nil
+}
+
+// QueueRoutine hands a claimed schedule slot to Dot without starting the old runner.
+func (s *Service) QueueRoutine(ctx context.Context, spec RoutineSpec, start RoutineStart) error {
+	id := newID("dr")
+	raw, err := json.Marshal(start)
+	if err != nil {
+		return err
+	}
+	now := store.Ms(s.d.Now())
+	err = s.d.DB.Tx(ctx, func(tx store.Store) error {
+		q := tx.Q()
+		res, err := q.Exec(ctx, `UPDATE automation_runs SET dot_worker_id = ?, lease_until = NULL, result_token_hash = NULL
+			WHERE id = ? AND rule_id = ? AND status = 'running' AND lease_until IS NOT NULL AND COALESCE(dot_worker_id, '') = ''
+			AND EXISTS (SELECT 1 FROM automation_rules WHERE id = ? AND owner_id = ? AND enabled = 1)`,
+			id, start.RunID, spec.ID, spec.ID, spec.Owner)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return errors.New("routine slot is no longer claimed")
+		}
+		if err := s.SyncRoutine(ctx, q, spec); err != nil {
+			return err
+		}
+		safety := SafetyReadOnlyDraft
+		if start.Autonomy == "draft" || start.Autonomy == "act" {
+			safety = SafetyFull
+		}
+		_, err = q.Exec(ctx, `INSERT INTO dot_worker_runs
+			(id, user_id, trigger_kind, source_kind, safety_mode, status, prompt_context, watch_item_id, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, spec.Owner, triggerRoutine, SourceOwn, safety, RunQueued,
+			string(raw), routineItemID(spec.ID), now)
+		return err
+	})
+	if err == nil {
+		s.dispatchAsync()
+	}
+	return err
+}
+
+func (s *Service) routinePrompt(ctx context.Context, run WorkerRun) (RoutineStart, string, error) {
+	var r RoutineStart
+	if !s.RoutinesEnabled(ctx, run.UserID) || json.Unmarshal([]byte(run.PromptContext), &r) != nil {
+		return r, "", errors.New("регулярные задачи Дота недоступны")
+	}
+	var enabled int
+	if err := s.d.DB.QueryRow(ctx, `SELECT ar.enabled FROM automation_rules ar
+		JOIN automation_runs a ON a.rule_id = ar.id WHERE ar.id = ? AND ar.owner_id = ? AND a.id = ?
+		AND a.dot_worker_id = ? AND a.status = 'running'`, r.RuleID, run.UserID, r.RunID, run.ID).Scan(&enabled); err != nil || enabled != 1 {
+		return r, "", errors.New("регулярная задача выключена или уже завершена")
+	}
+	return r, fmt.Sprintf(`Ты выполняешь регулярную задачу Дота %q. Предел расходов, если задан: $%.2f. Автономия: %s.
+Делай только то, что явно поручено. Дополнительные действия подготовь как черновик. Никому не отправляй, не мерджи и не выкатывай.
+%s
+
+Отчитайся в Повестку через harnessly dot report --summary "1–3 строки" [--body TEXT] [--doc URL] [--state TEXT].
+Если нового нет, используй --outcome quiet. Если в задаче явно указана срочная доставка, используй --outcome urgent. При сбое передай --error TEXT.`,
+		r.Name, r.BudgetUSD, r.Autonomy, r.Prompt), nil
+}
+
+func (s *Service) finishRoutine(ctx context.Context, run WorkerRun, rep WorkerReport) (*Message, error) {
+	var start RoutineStart
+	if s.d.RoutineResult == nil || json.Unmarshal([]byte(run.PromptContext), &start) != nil {
+		return nil, errors.New("routine result route unavailable")
+	}
+	display, err := s.d.RoutineResult(ctx, RoutineResult{
+		LegacyRunID: start.RunID, WorkerRunID: run.ID, Owner: run.UserID,
+		Quiet: rep.Quiet, Summary: rep.Body, Body: rep.StepNote, Error: rep.Error,
+		State: rep.RoutineState, Artifacts: rep.RoutineArtifacts,
+	})
+	if err != nil || display.Quiet {
+		return nil, err
+	}
+	msg := Message{UserID: run.UserID, Role: RoleDot, SourceKind: SourceOwn, Body: display.Body,
+		WatchItemID: run.WatchItemID, WorkerChatID: run.ConversationID, WorkerMachineID: run.MachineID}
+	if run.ConversationID != "" {
+		msg.Actions = []ActionButton{{ID: "open_chat", Kind: "open_chat", Label: "Открыть чат"}}
+	}
+	if strings.HasPrefix(display.Document, "https://") {
+		msg.Attachment = &Attachment{Kind: "doc", Title: "Открыть документ", Meta: map[string]string{"url": display.Document}}
+	}
+	if rep.Urgent && display.UrgentAllowed && s.ringUrgent(ctx, run.UserID, "dot-routine:"+run.ID, start.Name, msg.Body) {
+		msg.TelegramSentAt = store.Ms(s.d.Now())
+	}
+	msg, err = s.AppendMessage(ctx, msg)
+	return &msg, err
+}
+
+func (s *Service) pauseRoutineWatch(ctx context.Context, owner, id string) error {
+	return s.d.DB.Tx(ctx, func(tx store.Store) error {
+		q := tx.Q()
+		r, err := q.Exec(ctx, `UPDATE automation_rules SET enabled = 0, paused_reason = 'Поставлена на паузу в Повестке'
+			WHERE owner_id = ? AND id = (SELECT rule_id FROM dot_routines WHERE item_id = ?)`, owner, id)
+		if err != nil {
+			return err
+		}
+		if n, _ := r.RowsAffected(); n == 0 {
+			return errors.New("регулярная задача не найдена")
+		}
+		_, err = q.Exec(ctx, `UPDATE dot_watch_items SET status = ?, updated_at = ? WHERE id = ? AND user_id = ?`,
+			StatusDone, store.Ms(s.d.Now()), id, owner)
+		return err
+	})
+}

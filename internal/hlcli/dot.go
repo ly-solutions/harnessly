@@ -94,6 +94,8 @@ func (c *cli) dotReport(args []string) error {
 		"watch-wake":   "watch-wake",
 		"watch-ref":    "watch-ref",
 		"watch-notes":  "watch-notes",
+		"doc":          "doc",
+		"state":        "state",
 		"watch-plan":   "watch-plan",
 		"watch-done":   "watch-done",
 		"draft":        "draft",
@@ -108,9 +110,9 @@ func (c *cli) dotReport(args []string) error {
 	}
 	outcome := strings.ToLower(strings.TrimSpace(f.values["outcome"]))
 	switch outcome {
-	case "", "quiet", "urgent":
+	case "", "quiet", "urgent", "start_task":
 	default:
-		return usageErr("--outcome is quiet or urgent")
+		return usageErr("--outcome is quiet, urgent, or start_task")
 	}
 	summary := strings.TrimSpace(f.values["summary"])
 	if summary == "" && outcome != "quiet" {
@@ -128,6 +130,12 @@ func (c *cli) dotReport(args []string) error {
 			return usageErr("--watch-plan must be a JSON object up to 64 KiB")
 		}
 		artifacts = append(artifacts, map[string]any{"kind": "watch_plan", "plan": plan})
+	}
+	if doc := strings.TrimSpace(f.values["doc"]); doc != "" {
+		if !strings.HasPrefix(doc, "https://") {
+			return usageErr("--doc expects an HTTPS document URL")
+		}
+		artifacts = append(artifacts, map[string]any{"kind": "doc", "title": "Открыть документ", "url": doc})
 	}
 	if wt := strings.TrimSpace(f.values["watch-title"]); wt != "" {
 		wk := strings.ToLower(strings.TrimSpace(f.values["watch-kind"]))
@@ -176,6 +184,9 @@ func (c *cli) dotReport(args []string) error {
 		"outcome": outcome,
 		"body":    f.values["body"],
 		"error":   f.values["error"],
+	}
+	if state, ok := f.values["state"]; ok {
+		payload["state"] = state
 	}
 	if len(artifacts) > 0 {
 		payload["artifacts"] = artifacts

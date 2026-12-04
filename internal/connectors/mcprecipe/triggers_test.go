@@ -260,3 +260,29 @@ func TestDraftSnapshotIgnoresVolatileFields(t *testing.T) {
 		t.Fatalf("snapshot did not change: %+v %v", got, err)
 	}
 }
+
+type settlingMCP struct {
+	fakeMCP
+	polls int
+}
+
+func (f *settlingMCP) CallTool(ctx context.Context, id, tool string, args json.RawMessage) (json.RawMessage, error) {
+	f.polls++
+	f.jobs = []map[string]any{{"name": "Primary worker", "state": "running"}}
+	if f.polls > 1 {
+		f.jobs[0]["state"] = "finished"
+		f.jobs[0]["servedAt"] = f.polls
+	}
+	return f.fakeMCP.CallTool(ctx, id, tool, args)
+}
+
+func TestVerifyChecksAThirdSnapshotAfterAnUpdate(t *testing.T) {
+	f := &settlingMCP{fakeMCP: fakeMCP{specs: []mcpconn.ToolSpec{
+		{Name: "list_jobs", Annotations: &mcpconn.ToolAnnotations{ReadOnlyHint: yes()}},
+	}}}
+	r := Recipe{Trigger: "job.changed", Tool: "list_jobs", Items: "data.jobs", Title: "name", Strategy: "snapshot-diff"}
+	samples, err := Verify(WithMCP(context.Background(), f), "gen", r, false)
+	if err != nil || len(samples) != 1 || f.polls != 3 {
+		t.Fatalf("verify: %+v, %v; %d polls", samples, err, f.polls)
+	}
+}

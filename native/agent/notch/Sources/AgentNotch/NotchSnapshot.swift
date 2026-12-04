@@ -6,7 +6,7 @@ struct NotchSpace: Equatable, Identifiable {
     var feedReady = false
 }
 
-struct NotchChatID: Equatable, Hashable {
+struct NotchChatID: Equatable, Hashable, Sendable {
     let workspace: NotchSpace.ID
     let conversation: String
 }
@@ -17,7 +17,7 @@ struct NotchGateDraft {
     let optionID: String
 }
 
-struct DesktopChatTarget: Equatable {
+struct DesktopChatTarget: Equatable, Sendable {
     let id: NotchChatID
     let machine: String
 
@@ -44,9 +44,9 @@ struct DesktopChatTarget: Equatable {
     }
 }
 
-struct NotchGate: Decodable, Equatable {
-    struct Item: Decodable, Equatable {
-        struct Option: Decodable, Equatable {
+struct NotchGate: Decodable, Equatable, Sendable {
+    struct Item: Decodable, Equatable, Sendable {
+        struct Option: Decodable, Equatable, Sendable {
             let id: String
             let label: String
             let scope: String?
@@ -60,6 +60,50 @@ struct NotchGate: Decodable, Equatable {
     let id: String
     let items: [Item]
 }
+
+struct NotchItemAnswer: Encodable, Equatable, Sendable {
+    let i: Int
+    let choices: [Int]
+    var text: String? = nil
+}
+
+struct NotchQuestion: Equatable, Identifiable, Sendable {
+    struct ID: Hashable, Sendable {
+        let target: NotchChatID
+        let machine: String
+        let device: String
+        let gate: String
+    }
+
+    let target: DesktopChatTarget
+    let gate: NotchGate
+    let deviceID: String
+
+    var id: ID { .init(target: target.id, machine: target.machine, device: deviceID, gate: gate.id) }
+    var acceptsOneClick: Bool { gate.items.count == 1 && gate.items.first?.multi == false }
+
+    func accepts(_ answers: [NotchItemAnswer]) -> Bool {
+        guard answers.count == gate.items.count, (1...4).contains(answers.count) else { return false }
+        return zip(gate.items, answers).enumerated().allSatisfy { index, pair in
+            let (item, answer) = pair
+            guard answer.i == index else { return false }
+            if let text = answer.text {
+                return answer.choices.isEmpty && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    && text.unicodeScalars.count <= 2000 && !text.utf8.contains(0)
+            }
+            return !answer.choices.isEmpty && (item.multi || answer.choices.count == 1)
+                && answer.choices == Array(Set(answer.choices)).sorted()
+                && answer.choices.allSatisfy { item.options.indices.contains($0) }
+        }
+    }
+}
+
+enum NotchAnswerStatus: Equatable {
+    case sending, accepted, unconfirmed
+}
+
+typealias NotchAnswerHandler =
+    @MainActor (NotchQuestion, [NotchItemAnswer], UUID, @escaping (Bool) -> Void) -> Void
 
 struct NotchArtifact: Decodable, Equatable {
     let kind: String
@@ -81,6 +125,14 @@ struct NotchAgent: Equatable, Identifiable {
     var permissionID: String? = nil
     var gate: NotchGate? = nil
     var about: String? = nil
+    var deviceID: String? = nil
+    var updatedAt: Date? = nil
+
+    var question: NotchQuestion? {
+        guard needsReply, let target, target.url != nil, let gate, gate.id == questionID, gate.id.hasPrefix("q:"),
+              !gate.items.isEmpty, let deviceID, deviceID.hasPrefix("dv_") else { return nil }
+        return .init(target: target, gate: gate, deviceID: deviceID)
+    }
 }
 
 struct NotchPermission: Equatable, Identifiable {
@@ -88,6 +140,28 @@ struct NotchPermission: Equatable, Identifiable {
     let name: String
     let startedAt: Date
 }
+
+struct NotchDesktopRequest: Equatable, Identifiable, Sendable {
+    struct ID: Hashable, Sendable {
+        let workspace: NotchSpace.ID
+        let request: String
+    }
+
+    static let title = "Включить доступ агентов к твоему Маку"
+
+    let id: ID
+    let expiresAt: Date
+    var status = Status.ready
+
+    enum Status: Equatable, Sendable { case ready, submitting, failed, handled }
+}
+
+enum NotchDesktopDecision: String {
+    case allow, deny
+}
+
+typealias NotchDesktopDecisionHandler =
+    @MainActor (NotchDesktopRequest.ID, NotchDesktopDecision, @escaping (Bool) -> Void) -> Void
 
 struct NotchApplicationInfo {
     let name: String
@@ -169,8 +243,12 @@ struct NotchSnapshot: Equatable {
     var unreadCompletions: [NotchCompletion] = []
     var limits: [NotchLimit] = []
     var inbox: [NotchInboxItem] = []
+    var desktopRequests: [NotchDesktopRequest] = []
 
     var update: NotchUpdate?
+    var answers: [NotchQuestion.ID: NotchAnswerStatus] = [:]
+    var dropTargets: [NotchDropTarget] = []
+    var fileDrop: NotchDropState?
 
     var leftWidgets: [NotchWidget] {
         var items: [NotchWidget] = []
@@ -195,7 +273,15 @@ struct NotchSnapshot: Equatable {
     var highestLimit: NotchLimit? { limits.max { $0.usedPct < $1.usedPct } }
 
     var workingCount: Int { Set(agents.map(\.id)).union(computerUse.map(\.id)).count }
-    var waitingCount: Int { agents.filter(\.needsReply).count + permissions.count }
+    var waitingCount: Int { agents.filter(\.needsReply).count + permissions.count + desktopRequests.count }
+
+    var latestWaitingSurface: NotchSurface {
+        let chat = agents.filter(\.needsReply).max {
+            ($0.updatedAt ?? .distantPast) < ($1.updatedAt ?? .distantPast)
+        }
+        if let chat { return .chat(chat.id) }
+        return .widget(permissions.isEmpty ? .agents : .question)
+    }
 
     func spaceName(_ id: NotchSpace.ID) -> String {
         spaces.first(where: { $0.id == id })?.name ?? ""
@@ -219,11 +305,13 @@ enum NotchWidget: Hashable {
 enum NotchSurface: Hashable {
     case widget(NotchWidget)
     case chat(NotchChatID)
+    case fileDrop
 
     var width: CGFloat {
         switch self {
         case .widget(.agents), .widget(.inbox), .chat: 460
         case .widget: 400
+        case .fileDrop: 420
         }
     }
 }

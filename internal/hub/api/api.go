@@ -701,13 +701,14 @@ func New(o Options) (*Hub, error) {
 		}
 	}
 	h.Devices = devices.New(devices.Deps{DB: db, Dialer: h.Dialer, Reg: h.DeviceRegistry, Limiter: o.Limiter,
-		ChatFeed: desktopFeed, SleepMove: px.MoveBeforeSleep,
+		ChatFeed: desktopFeed, SleepMove: px.MoveBeforeSleep, SwitchChanged: h.Switches.Invalidate,
 		Require: h.Auth.Require, Log: log, Now: o.Now, Gate: h.Switches})
 	h.Dot = dot.New(dot.Deps{
-		DB: db, Sources: h.Sources, Bus: h.Bus, Gate: h.Switches, Links: h.Registry, Limiter: o.Limiter,
+		DB: db, Sources: h.Sources, Bus: h.Bus, Jobs: h.Jobs, Gate: h.Switches, Links: h.Registry, Limiter: o.Limiter,
 		Require: h.Auth.Require, Log: log, Now: o.Now,
 		// The worker reports through the machine agent's /automations/report, like a routine.
 		PortEnv: cfg.AutomationsPortEnv, EnvPrefix: dot.EnvPrefixOf(cfg.AutomationsTokenEnv),
+		RoutineResult: h.Automations.FinishDotRoutine,
 		Bell: func(ctx context.Context, userID, email, icon, key, title, text, link string) bool {
 			return h.Notices.RingAs(ctx, userID, email, icon, key, title, text, link)
 		},
@@ -733,6 +734,7 @@ func New(o Options) (*Hub, error) {
 		},
 	})
 
+	h.Automations.UseDot(h.Dot)
 	if err := h.newSites(o); err != nil {
 		return nil, err
 	}

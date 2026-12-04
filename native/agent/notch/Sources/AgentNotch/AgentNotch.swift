@@ -6,27 +6,52 @@ final class AgentNotch {
     private let defaults: UserDefaults
     private let stopComputerUse: () -> Void
     private let updateAction: (NotchUpdateAction, String) -> Void
+    private let answer: NotchAnswerHandler
+    private let desktopDecision: NotchDesktopDecisionHandler
+    private let attach: NotchDropHandler
     private let enabledKey = "AgentNotchEnabled"
     private var panels: [CGDirectDisplayID: NotchDisplay] = [:]
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private var snapshot = NotchSnapshot()
     private var peek: NotchPeek?
     private var peekTask: Task<Void, Never>?
+    private var heldPeek = false
+    private var dropGeneration = UUID()
     private var receivedState = false
     private var refreshTask: Task<Void, Never>?
+    private var requestExpiryTask: Task<Void, Never>?
+    private var desktopResponses: [NotchDesktopRequest.ID: NotchDesktopRequest] = [:]
     private var sessionActive = true
     private var screensAwake = true
+    private var questionAttempts: [NotchQuestion.ID: QuestionAttempt] = [:]
+
+    private struct QuestionAttempt {
+        let answers: [NotchItemAnswer]
+        let operation: UUID
+        var status: NotchAnswerStatus
+    }
 
     var isEnabled: Bool { defaults.object(forKey: enabledKey) as? Bool ?? true }
+    #if SWIFT_PACKAGE
+    var replyWindowForTesting: NSWindow? {
+        panels.values.first { $0.peek?.kind == .reply }?.panel
+    }
+    #endif
 
     init(
         defaults: UserDefaults = .standard,
         stopComputerUse: @escaping () -> Void,
-        updateAction: @escaping (NotchUpdateAction, String) -> Void
+        updateAction: @escaping (NotchUpdateAction, String) -> Void,
+        answer: @escaping NotchAnswerHandler,
+        desktopDecision: @escaping NotchDesktopDecisionHandler,
+        attach: @escaping NotchDropHandler
     ) {
         self.defaults = defaults
         self.stopComputerUse = stopComputerUse
         self.updateAction = updateAction
+        self.attach = attach
+        self.answer = answer
+        self.desktopDecision = desktopDecision
         observe(.default, NSApplication.didChangeScreenParametersNotification)
         let workspace = NSWorkspace.shared.notificationCenter
         observe(workspace, NSWorkspace.activeSpaceDidChangeNotification)
@@ -42,15 +67,33 @@ final class AgentNotch {
         for (center, observer) in observers { center.removeObserver(observer) }
         peekTask?.cancel()
         refreshTask?.cancel()
+        requestExpiryTask?.cancel()
     }
 
     func setEnabled(_ enabled: Bool) {
         defaults.set(enabled, forKey: enabledKey)
         if !enabled {
+            cancelFileDrop()
             peek = nil
+            heldPeek = false
             peekTask?.cancel()
         }
         refreshDisplays()
+    }
+
+    func toggleFromKeyboard() {
+        guard isEnabled, sessionActive, screensAwake else { return }
+        let opened = panels.values.filter(\.hasDetail)
+        if !opened.isEmpty {
+            for panel in opened { panel.dismissFromKeyboard() }
+            return
+        }
+        let cursor = NSEvent.mouseLocation
+        let main = NSScreen.main?.frame
+        let display = panels.values.first { $0.geometry.frame.contains(cursor) }
+            ?? panels.values.first { $0.geometry.frame == main }
+            ?? panels.values.first
+        display?.showFromKeyboard(snapshot.latestWaitingSurface)
     }
 
     func update(_ update: NotchSnapshot, announce: Bool = true) {
@@ -58,9 +101,15 @@ final class AgentNotch {
         if let version = next.update?.version, defaults.string(forKey: "AgentNotchDismissedUpdate") == version {
             next.update = nil
         }
-        let newPeek = receivedState && announce && isEnabled ? peekForChange(from: snapshot, to: next) : nil
+        let newPeek = receivedState && announce && isEnabled && !heldPeek ? peekForChange(from: snapshot, to: next) : nil
+        let requestsChanged = snapshot.desktopRequests != next.desktopRequests
         receivedState = true
+        let open = Set(next.agents.compactMap { $0.question?.id })
+        questionAttempts = questionAttempts.filter { open.contains($0.key) || $0.value.status == .sending }
+        next.answers = questionAttempts.mapValues(\.status)
+        next.fileDrop = snapshot.fileDrop
         snapshot = next
+        if requestsChanged { scheduleRequestExpiry() }
         if let newPeek {
             peekTask?.cancel()
             peek = newPeek
@@ -68,11 +117,93 @@ final class AgentNotch {
                 do { try await Task.sleep(for: .milliseconds(2600)) } catch { return }
                 self?.clearPeek()
             }
-        } else if peek?.kind == .reply && next.waitingCount == 0 {
-            peek = nil
+        } else if let peek, peek.kind == .reply,
+                  (next.waitingCount == 0 || peek.agentID.map { id in
+                      !next.agents.contains { $0.id == id && (heldPeek ? $0.question != nil : $0.needsReply) }
+                  } == true)
+        {
+            self.peek = nil
+            heldPeek = false
             peekTask?.cancel()
         }
         publish()
+    }
+
+    private func receiveFileDrop(_ provider: NSItemProvider) -> Bool {
+        guard snapshot.fileDrop?.attaching != true else { return false }
+        cancelFileDrop()
+        let generation = UUID()
+        dropGeneration = generation
+        snapshot.fileDrop = .loading
+        publish()
+        NotchDropFiles.load(provider) { [weak self] file in
+            guard let self, self.dropGeneration == generation else {
+                if let file { NotchDropFiles.remove(file) }
+                return
+            }
+            self.snapshot.fileDrop = file.map(NotchDropState.ready) ?? .failed(nil)
+            self.publish()
+        }
+        return true
+    }
+
+    private func attachFileDrop(_ target: NotchDropTarget) {
+        guard snapshot.dropTargets.contains(where: { $0.target == target.target && $0.deviceID == target.deviceID }),
+              snapshot.fileDrop?.attaching != true, let file = snapshot.fileDrop?.file
+        else { return }
+        if case .ready = snapshot.fileDrop { NotchDropFiles.expire(file) }
+        snapshot.fileDrop = .attaching(file)
+        publish()
+        attach(file, target) { [weak self] accepted in
+            Task { @MainActor in
+                guard let self, self.snapshot.fileDrop?.file == file else { return }
+                self.snapshot.fileDrop = accepted ? nil : .failed(file)
+                self.publish()
+            }
+        }
+    }
+
+    private func cancelFileDrop() {
+        guard let state = snapshot.fileDrop, !state.attaching else { return }
+        dropGeneration = UUID()
+        snapshot.fileDrop = nil
+        if case .ready(let file) = state { NotchDropFiles.remove(file) }
+        publish()
+    }
+
+    private func answerQuestion(_ question: NotchQuestion, _ answers: [NotchItemAnswer]) {
+        guard snapshot.agents.contains(where: { $0.question == question }), question.accepts(answers) else { return }
+        let previous = questionAttempts[question.id]
+        guard previous?.status != .sending, previous?.status != .accepted else { return }
+        let operation = previous?.answers == answers ? previous?.operation ?? UUID() : UUID()
+        questionAttempts[question.id] = .init(answers: answers, operation: operation, status: .sending)
+        snapshot.answers[question.id] = .sending
+        publish()
+        answer(question, answers, operation) { [weak self] accepted in
+            Task { @MainActor in
+                self?.finishQuestion(question.id, operation: operation, accepted: accepted)
+            }
+        }
+    }
+
+    private func finishQuestion(_ id: NotchQuestion.ID, operation: UUID, accepted: Bool) {
+        guard var attempt = questionAttempts[id], attempt.operation == operation else { return }
+        if snapshot.agents.contains(where: { $0.question?.id == id }) {
+            attempt.status = accepted ? .accepted : .unconfirmed
+            questionAttempts[id] = attempt
+            snapshot.answers[id] = attempt.status
+        } else {
+            questionAttempts[id] = nil
+            snapshot.answers[id] = nil
+        }
+        if accepted && peek?.agentID == id.target { clearPeek() }
+        publish()
+    }
+
+    private func holdPeek() {
+        guard peek?.kind == .reply else { return }
+        heldPeek = true
+        peekTask?.cancel()
     }
 
     private func performUpdate(_ action: NotchUpdateAction, version: String) {
@@ -88,11 +219,58 @@ final class AgentNotch {
     private func clearPeek() {
         guard peek != nil else { return }
         peek = nil
+        heldPeek = false
+        peekTask?.cancel()
         publish()
     }
 
     private func publish() {
-        for display in panels.values { display.update(snapshot, peek: peek) }
+        let visible = visibleSnapshot
+        for display in panels.values { display.update(visible, peek: peek) }
+    }
+
+    private var visibleSnapshot: NotchSnapshot {
+        var visible = snapshot
+        if heldPeek {
+            visible.desktopRequests.removeAll()
+            return visible
+        }
+        let now = Date()
+        visible.desktopRequests = snapshot.desktopRequests.compactMap { request in
+            let current = desktopResponses[request.id] ?? request
+            return current.status != .handled && request.expiresAt > now ? current : nil
+        }
+        return visible
+    }
+
+    private func scheduleRequestExpiry() {
+        requestExpiryTask?.cancel()
+        let now = Date()
+        desktopResponses = desktopResponses.filter { $0.value.expiresAt > now }
+        let deadlines = snapshot.desktopRequests.map(\.expiresAt) + desktopResponses.values.map(\.expiresAt)
+        guard let next = deadlines.filter({ $0 > now }).min() else { return }
+        requestExpiryTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(next.timeIntervalSince(now))) } catch { return }
+            self?.scheduleRequestExpiry()
+            self?.publish()
+        }
+    }
+
+    private func decide(_ request: NotchDesktopRequest, _ decision: NotchDesktopDecision) {
+        guard var current = visibleSnapshot.desktopRequests.first(where: { $0.id == request.id }),
+              current.status != .submitting
+        else { return }
+        current.status = .submitting
+        desktopResponses[request.id] = current
+        publish()
+        desktopDecision(request.id, decision) { [weak self] accepted in
+            Task { @MainActor in
+                guard let self, var response = self.desktopResponses[request.id] else { return }
+                response.status = accepted ? .handled : .failed
+                self.desktopResponses[request.id] = response
+                self.publish()
+            }
+        }
     }
 
     private func peekForChange(from previous: NotchSnapshot, to next: NotchSnapshot) -> NotchPeek? {
@@ -164,8 +342,15 @@ final class AgentNotch {
             if let panel = panels[id], panel.geometry == geometry { continue }
             panels[id]?.hide()
             panels[id] = NotchDisplay(
-                geometry: geometry, snapshot: snapshot, peek: peek, stopComputerUse: stopComputerUse,
-                updateAction: { [weak self] action, version in self?.performUpdate(action, version: version) }
+                geometry: geometry, snapshot: visibleSnapshot, peek: peek, stopComputerUse: stopComputerUse,
+                updateAction: { [weak self] action, version in self?.performUpdate(action, version: version) },
+                answerQuestion: { [weak self] question, answers in self?.answerQuestion(question, answers) },
+                holdPeek: { [weak self] in self?.holdPeek() },
+                dismissPeek: { [weak self] in self?.clearPeek() },
+                desktopDecision: { [weak self] request, decision in self?.decide(request, decision) },
+                receiveFileDrop: { [weak self] provider in self?.receiveFileDrop(provider) ?? false },
+                attachFileDrop: { [weak self] target in self?.attachFileDrop(target) },
+                cancelFileDrop: { [weak self] in self?.cancelFileDrop() }
             )
             panels[id]?.show()
         }
@@ -188,10 +373,18 @@ private final class NotchDisplay: ObservableObject {
     @Published private(set) var rightIndex = 0
     @Published private(set) var visible = false
 
-    private let panel = NotchPanel()
+    fileprivate let panel = NotchPanel()
     private let stopComputer: () -> Void
     let updateAction: (NotchUpdateAction, String) -> Void
+    let answerQuestion: (NotchQuestion, [NotchItemAnswer]) -> Void
+    private let holdPeek: () -> Void
+    private let dismissPeek: () -> Void
+    let desktopDecision: (NotchDesktopRequest, NotchDesktopDecision) -> Void
+    private let receiveFileDrop: (NSItemProvider) -> Bool
+    let attachFileDrop: (NotchDropTarget) -> Void
+    private let cancelFileDrop: () -> Void
     private var pinned = false
+    private var editingPeek = false
     private var hoverTask: Task<Void, Never>?
     private var closeTask: Task<Void, Never>?
     private var localMonitor: Any?
@@ -201,16 +394,31 @@ private final class NotchDisplay: ObservableObject {
 
     var left: NotchWidget? { widget(snapshot.leftWidgets, at: leftIndex) }
     var right: NotchWidget? { widget(snapshot.rightWidgets, at: rightIndex) }
+    var hasDetail: Bool { surface != nil || editingPeek }
 
     init(
         geometry: NotchScreen, snapshot: NotchSnapshot, peek: NotchPeek?, stopComputerUse: @escaping () -> Void,
-        updateAction: @escaping (NotchUpdateAction, String) -> Void
+        updateAction: @escaping (NotchUpdateAction, String) -> Void,
+        answerQuestion: @escaping (NotchQuestion, [NotchItemAnswer]) -> Void,
+        holdPeek: @escaping () -> Void,
+        dismissPeek: @escaping () -> Void,
+        desktopDecision: @escaping (NotchDesktopRequest, NotchDesktopDecision) -> Void,
+        receiveFileDrop: @escaping (NSItemProvider) -> Bool,
+        attachFileDrop: @escaping (NotchDropTarget) -> Void,
+        cancelFileDrop: @escaping () -> Void
     ) {
         self.geometry = geometry
         self.snapshot = snapshot
         self.peek = peek
         self.stopComputer = stopComputerUse
         self.updateAction = updateAction
+        self.answerQuestion = answerQuestion
+        self.holdPeek = holdPeek
+        self.dismissPeek = dismissPeek
+        self.desktopDecision = desktopDecision
+        self.receiveFileDrop = receiveFileDrop
+        self.attachFileDrop = attachFileDrop
+        self.cancelFileDrop = cancelFileDrop
         metrics = NotchMetrics(
             notchWidth: geometry.notch?.width, topHeight: geometry.notch?.height ?? 32,
             availableWidth: geometry.frame.width
@@ -246,9 +454,20 @@ private final class NotchDisplay: ObservableObject {
             snapshot = next
             self.peek = peek
         }
+        if editingPeek, peek == nil { close() }
         if case .chat(let id) = surface, !next.agents.contains(where: { $0.id == id }) {
             open(.widget(.agents), pin: pinned)
         }
+        if surface == .fileDrop, next.fileDrop == nil { close() }
+    }
+
+    func showFromKeyboard(_ surface: NotchSurface) { open(surface, pin: true) }
+    func dismissFromKeyboard() { close() }
+
+    func dropFile(_ providers: [NSItemProvider]) -> Bool {
+        guard providers.count == 1, let provider = providers.first, receiveFileDrop(provider) else { return false }
+        open(.fileDrop, pin: true)
+        return true
     }
 
     func hoverZone(_ zone: NotchZone) {
@@ -321,6 +540,10 @@ private final class NotchDisplay: ObservableObject {
             panel.makeKey()
         }
         withAnimation(animation(NotchStyle.open)) { surface = next }
+        monitorOutsideClicks()
+    }
+
+    private func monitorOutsideClicks() {
         guard globalMonitor == nil else { return }
         let mouse: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: mouse) { [weak self] _ in
@@ -334,9 +557,14 @@ private final class NotchDisplay: ObservableObject {
         pinned = false
         if panel.isKeyWindow { panel.resignKey() }
         panel.wantsKeyboard = false
-        guard surface != nil else { return }
-        withAnimation(animation(NotchStyle.fold)) { surface = nil }
+        if editingPeek {
+            editingPeek = false
+            if peek != nil { dismissPeek() }
+        }
         stopMonitoringOutsideClicks()
+        guard let presented = surface else { return }
+        withAnimation(animation(NotchStyle.fold)) { surface = nil }
+        if presented == .fileDrop { cancelFileDrop() }
     }
 
     private func handle(_ event: NSEvent) -> Bool {
@@ -347,6 +575,24 @@ private final class NotchDisplay: ObservableObject {
         if event.type == .keyDown, event.keyCode == 53 {
             close()
             return true
+        }
+        if event.type == .keyDown, event.keyCode == 9,
+           event.modifierFlags.intersection([.command, .shift, .control, .option]) == .command,
+           let editor = panel.firstResponder as? NSTextView, editor.isFieldEditor
+        {
+            editor.paste(nil)
+            return true
+        }
+        if event.type == .leftMouseDown, surface == nil, !editingPeek,
+           let id = peek?.agentID, snapshot.agents.contains(where: { $0.id == id && $0.question != nil }),
+           event.locationInWindow.y < metrics.canvas.height - metrics.topHeight - 2
+        {
+            editingPeek = true
+            pinned = true
+            holdPeek()
+            panel.wantsKeyboard = true
+            panel.makeKey()
+            monitorOutsideClicks()
         }
         guard event.type == .scrollWheel, event.hasPreciseScrollingDeltas, event.momentumPhase.isEmpty else { return false }
         if event.phase == .began { scroll = .zero }
@@ -418,7 +664,9 @@ private struct NotchDisplayView: View {
             hoverZone: display.hoverZone, hoverIsland: display.hoverIsland, pin: display.pin,
             select: display.select, back: display.back, openChat: display.openChat, openDraft: display.openDraft,
             stopComputerUse: display.stopComputerUse, openLink: display.openLink,
-            updateAction: display.updateAction, canUpdate: display.snapshot.update != nil
+            updateAction: display.updateAction, canUpdate: display.snapshot.update != nil,
+            answerQuestion: display.answerQuestion, desktopDecision: display.desktopDecision,
+            dropFile: display.dropFile, attachFileDrop: display.attachFileDrop, cancelFileDrop: display.dismissFromKeyboard
         )
     }
 }

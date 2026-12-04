@@ -30,9 +30,11 @@ const LOCAL_COMMANDS: &[&str] = &[
     "desktop-bootstrap",
     "desktop-add-workspace",
     "desktop-sign-in",
+    "desktop-sign-in-action",
     "desktop-open-workspace",
     "desktop-remove-workspace",
-    "desktop-request-permission",
+    "desktop-access",
+    "desktop-install-app",
 ];
 
 pub type DesktopState = Mutex<Desktop>;
@@ -42,6 +44,7 @@ pub struct Desktop {
     pub windows: HashMap<Uuid, ShellWindow>,
     pub active: Option<Uuid>,
     pending_url: Option<Url>,
+    sign_ins: HashMap<Uuid, Arc<signin::SignInControls>>,
 }
 
 #[derive(Clone)]
@@ -102,6 +105,7 @@ pub fn setup(
         windows: HashMap::new(),
         active: None,
         pending_url,
+        sign_ins: HashMap::new(),
     }));
     let _ = xpc::start(app.handle().clone());
     #[cfg(feature = "smoke")]
@@ -111,6 +115,7 @@ pub fn setup(
         if let Some(id) = active {
             open_workspace(app.handle(), id, false)?;
             app.state::<DesktopState>().lock().unwrap().active = Some(id);
+            xpc::activate(id);
         }
     } else {
         if let Some(id) = active.filter(|_| !prefer_picker) {
@@ -198,7 +203,13 @@ pub fn events(app: &AppHandle, event: RunEvent) {
     match event {
         RunEvent::Opened { urls } => {
             for url in urls {
-                if let Some(target) = parse_notification_link(&url) {
+                if signin::is_return_to_sign_in(&url) {
+                    if let Some(picker) = app.get_webview(PICKER) {
+                        let _ = picker.window().show();
+                        let _ = picker.window().set_focus();
+                        let _ = picker.set_focus();
+                    }
+                } else if let Some(target) = parse_notification_link(&url) {
                     let _ = open_notification(app, target);
                 } else if let Some(hub) = parse_add_link(&url) {
                     if let Some(state) = app.try_state::<DesktopState>() {
@@ -603,8 +614,6 @@ pub fn open_workspace(app: &AppHandle, id: Uuid, show: bool) -> Result<ShellWind
         crate::startup_mark("workspace_ready_to_show");
         shell.window().set_focus()?;
         shell.ui.set_focus()?;
-        #[cfg(target_os = "macos")]
-        crate::startup_window::activate_workspace(&shell.window())?;
         xpc::activate(id);
     }
     Ok(shell)
@@ -693,16 +702,24 @@ pub fn on_main<T: Send + 'static>(
 #[tauri::command]
 pub async fn desktop_sign_in(view: Webview, workspace_id: Uuid) -> std::result::Result<(), String> {
     picker_only(&view)?;
-    let workspace = view
-        .state::<DesktopState>()
-        .lock()
-        .unwrap()
-        .registry
-        .get(workspace_id)
-        .map_err(err)?;
     let app = view.app_handle().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let cookie = signin::sign_in(&workspace).map_err(err)?;
+    let (workspace, attempt) = {
+        let state = view.state::<DesktopState>();
+        let mut desktop = state.lock().unwrap();
+        if desktop.sign_ins.contains_key(&workspace_id) {
+            return Err("Вход уже начат. Откройте ту же ссылку или отмените вход.".into());
+        }
+        let workspace = desktop.registry.get(workspace_id).map_err(err)?;
+        let attempt = signin::SignInAttempt::new(&workspace).map_err(err)?;
+        desktop
+            .sign_ins
+            .insert(workspace_id, attempt.controls.clone());
+        (workspace, attempt)
+    };
+    let handle = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let app = handle;
+        let cookie = attempt.complete(&workspace).map_err(err)?;
         let account = signin::account_email(&workspace, &cookie);
         let shell = on_main(app.clone(), move |app| {
             open_workspace(app, workspace_id, false)
@@ -720,8 +737,39 @@ pub async fn desktop_sign_in(view: Webview, workspace_id: Uuid) -> std::result::
         }
         Ok(())
     })
-    .await
-    .map_err(err)?
+    .await;
+    app.state::<DesktopState>()
+        .lock()
+        .unwrap()
+        .sign_ins
+        .remove(&workspace_id);
+    result.map_err(err)?
+}
+
+#[tauri::command]
+pub async fn desktop_sign_in_action(
+    view: Webview,
+    workspace_id: Uuid,
+    action: String,
+) -> std::result::Result<&'static str, String> {
+    picker_only(&view)?;
+    let controls = view
+        .state::<DesktopState>()
+        .lock()
+        .unwrap()
+        .sign_ins
+        .get(&workspace_id)
+        .cloned();
+    let Some(controls) = controls else {
+        return if action == "status" {
+            Ok("idle")
+        } else {
+            Err("Активной ссылки для входа нет. Начните вход заново.".into())
+        };
+    };
+    tauri::async_runtime::spawn_blocking(move || controls.action(&action).map_err(err))
+        .await
+        .map_err(err)?
 }
 
 #[tauri::command]
@@ -786,11 +834,18 @@ pub async fn desktop_remove_workspace(
 }
 
 #[tauri::command]
-pub async fn desktop_request_permission(
+pub fn desktop_install_app(view: Webview) -> std::result::Result<(), String> {
+    picker_only(&view)?;
+    xpc::install_app();
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn desktop_access(
     view: Webview,
     workspace_id: Uuid,
-    permission: String,
-) -> std::result::Result<xpc::Permissions, String> {
+    request: xpc::AccessRequest,
+) -> std::result::Result<serde_json::Value, String> {
     picker_only(&view)?;
     let workspace = view
         .state::<DesktopState>()
@@ -800,11 +855,18 @@ pub async fn desktop_request_permission(
         .get(workspace_id)
         .map_err(err)?;
     if !workspace.signed_in {
-        return Err("Sign in to this workspace before requesting access".into());
+        return Err("Войдите в это пространство, чтобы управлять доступом.".into());
     }
-    tauri::async_runtime::spawn_blocking(move || xpc::request_permission(workspace_id, &permission))
+    let result = tauri::async_runtime::spawn_blocking(move || xpc::access(workspace_id, request))
         .await
-        .map_err(err)?
+        .map_err(err)?;
+    #[cfg(feature = "smoke")]
+    if std::env::var_os("HARNESSLY_CEF_ONBOARDING_SMOKE").is_some()
+        && let Err(error) = &result
+    {
+        eprintln!("Harnessly Agent access query failed: {error}");
+    }
+    result
 }
 
 pub fn err(error: impl std::fmt::Display) -> String {

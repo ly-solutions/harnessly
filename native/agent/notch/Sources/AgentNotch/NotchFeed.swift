@@ -14,11 +14,20 @@ struct NotchFeed {
         var unread: [NotchCompletion] = []
         var limits: [NotchLimit] = []
         var inbox: [NotchInboxItem] = []
+        var desktopRequests: [NotchDesktopRequest] = []
+        var dropTargets: [NotchDropTarget] = []
         for space in state.spaces {
             spaces.append(.init(
                 id: space.id, name: space.name ?? URL(string: space.origin)?.host ?? space.origin,
                 feedReady: space.feedReady == true && space.online != false
             ))
+            // The request-only channel is also available while ordinary device tools are off.
+            for request in space.desktopRequests ?? [] where request.kind == "enableDevices" {
+                desktopRequests.append(.init(
+                    id: .init(workspace: space.id, request: request.requestId),
+                    expiresAt: date(milliseconds: request.expiresAt)
+                ))
+            }
             guard space.online != false else { continue }
             limits += (space.limits ?? []).map {
                 var limit = $0
@@ -32,6 +41,13 @@ struct NotchFeed {
             }
             for chat in space.chats ?? [] {
                 let id = NotchChatID(workspace: space.id, conversation: chat.conversationId)
+                if let machine = chat.machineId, let device = space.deviceId {
+                    let target = DesktopChatTarget(id: id, machine: machine)
+                    if target.url != nil {
+                        dropTargets.append(.init(target: target, name: chat.title, provider: chat.provider,
+                                                 updatedAt: chat.updatedAt, deviceID: device))
+                    }
+                }
                 chats[id] = chat
                 if let status = chat.statusText {
                     let subtitle = chat.online == false && !chat.needsReply ? "Нет связи с машиной" : status
@@ -41,7 +57,8 @@ struct NotchFeed {
                         needsReply: chat.needsReply,
                         target: chat.machineId.map { DesktopChatTarget(id: id, machine: $0) },
                         provider: chat.provider, model: chat.model,
-                        questionID: chat.questionId, permissionID: chat.permissionId, gate: chat.gate
+                        questionID: chat.questionId, permissionID: chat.permissionId, gate: chat.gate,
+                        deviceID: space.deviceId, updatedAt: date(milliseconds: chat.updatedAt)
                     ))
                 }
                 if chat.state == "completed" {
@@ -70,7 +87,8 @@ struct NotchFeed {
         return NotchSnapshot(
             spaces: spaces, agents: agents, permissions: permissions.map { [$0] } ?? [],
             completion: completion, unreadCompletions: unread.sorted { $0.date > $1.date },
-            limits: limits, inbox: inbox.sorted { $0.at > $1.at }
+            limits: limits, inbox: inbox.sorted { $0.at > $1.at }, desktopRequests: desktopRequests,
+            dropTargets: dropTargets.sorted { $0.updatedAt > $1.updatedAt }
         )
     }
 
@@ -87,11 +105,19 @@ struct NotchFeed {
         let id: String
         let name: String?
         let origin: String
+        let deviceId: String?
         let chats: [Chat]?
         let online: Bool?
         let feedReady: Bool?
         let limits: [NotchLimit]?
         let inbox: [NotchInboxItem]?
+        let desktopRequests: [DesktopRequest]?
+    }
+
+    private struct DesktopRequest: Decodable {
+        let requestId: String
+        let kind: String
+        let expiresAt: Int64
     }
 
     private struct Chat: Decodable {

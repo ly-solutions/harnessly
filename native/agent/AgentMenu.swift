@@ -8,6 +8,20 @@ private struct Spaces: Decodable {
     let paused: Bool
     let spaces: [Space]
     let localCLIs: [String]?
+    let permissionRequests: [PermissionRequest]?
+}
+
+private struct PermissionRequest: Decodable {
+    struct Agent: Decodable {
+        let machineId: String
+        let conversationId: String
+    }
+    let requestId: String
+    let workspaceId: String
+    let kind: String
+    let target: String
+    let reason: String
+    let agent: Agent
 }
 
 private struct Space: Decodable {
@@ -55,7 +69,11 @@ final class AgentMenu: NSObject, NSMenuDelegate {
     private let auditURL: URL
     private let interruptBrowser: () -> Void
     private var hotKey: EventHotKeyRef?
+    private var notchKey: EventHotKeyRef?
     private var hotKeyHandler: EventHandlerRef?
+    private var notchShortcut = NotchShortcut.standard
+    private let notchShortcutKey = "AgentNotchShortcut"
+    private var notchKeyPressed = false
     private var refresh: Timer?
     private var requestingPermission = false
     private var pendingPermission: [String: Any]?
@@ -85,26 +103,102 @@ final class AgentMenu: NSObject, NSMenuDelegate {
         notifications.install()
         notch.install()
         updateIndicator()
-        registerStopKey()
+        registerHotKeys()
         refresh = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
             self?.updateIndicator()
         }
         ComputerUse.shared.observeSession()
     }
 
-    private func registerStopKey() {
-        var type = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+    private func registerHotKeys() {
+        let types = [
+            EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed)),
+            EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyReleased))
+        ]
         let target = GetApplicationEventTarget()
-        let registered = InstallEventHandler(target, { _, _, _ in
-            DispatchQueue.main.async { currentMenu?.stop() }
-            return noErr
-        }, 1, &type, nil, &hotKeyHandler)
+        let registered = types.withUnsafeBufferPointer { types in
+            InstallEventHandler(target, { _, event, _ in
+                guard let event else { return OSStatus(eventNotHandledErr) }
+                var identifier = EventHotKeyID(signature: 0, id: 0)
+                let result = GetEventParameter(
+                    event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
+                    MemoryLayout<EventHotKeyID>.size, nil, &identifier
+                )
+                guard result == noErr, identifier.signature == 0x484C5354 else { return OSStatus(eventNotHandledErr) }
+                let key = identifier.id
+                guard key == 1 || key == 2 else { return OSStatus(eventNotHandledErr) }
+                let pressed = GetEventKind(event) == UInt32(kEventHotKeyPressed)
+                DispatchQueue.main.async { currentMenu?.handleHotKey(key, pressed: pressed) }
+                return noErr
+            }, types.count, types.baseAddress, nil, &hotKeyHandler)
+        }
         guard registered == noErr else { return }
         let id = EventHotKeyID(signature: 0x484C5354, id: 1)
         let result = RegisterEventHotKey(UInt32(kVK_Escape), UInt32(cmdKey | shiftKey), id, target, 0, &hotKey)
         if result != noErr {
             hotKey = nil
         }
+        if let data = UserDefaults.standard.data(forKey: notchShortcutKey),
+           let previous = try? JSONDecoder().decode(NotchShortcut.self, from: data)
+        {
+            notchShortcut = previous
+        }
+        if notch.isEnabled { _ = registerNotchKey(notchShortcut) }
+    }
+
+    private func handleHotKey(_ key: UInt32, pressed: Bool) {
+        if key == 1 {
+            if pressed { stop() }
+            return
+        }
+        guard notchKey != nil else { return }
+        let toggle = pressed && !notchKeyPressed
+        notchKeyPressed = pressed
+        if toggle { notch.toggleFromKeyboard() }
+    }
+
+    private func registerNotchKey(_ shortcut: NotchShortcut) -> Bool {
+        let identifier = EventHotKeyID(signature: 0x484C5354, id: 2)
+        let status = RegisterEventHotKey(shortcut.keyCode, shortcut.modifiers, identifier,
+                                         GetApplicationEventTarget(), 0, &notchKey)
+        if status != noErr { notchKey = nil }
+        return status == noErr
+    }
+
+    private func unregisterNotchKey() {
+        if let notchKey { UnregisterEventHotKey(notchKey) }
+        notchKey = nil
+        notchKeyPressed = false
+    }
+
+    @objc private func configureNotchKey() {
+        let alert = NSAlert()
+        alert.messageText = "Сочетание клавиш чёлки"
+        alert.informativeText = "Нажмите сочетание с ⌘, ⌥ или ⌃."
+        alert.addButton(withTitle: "Сохранить")
+        alert.addButton(withTitle: "Отмена")
+        alert.addButton(withTitle: "По умолчанию")
+        let recorder = NotchShortcutRecorder(notchShortcut)
+        alert.accessoryView = recorder
+        alert.window.initialFirstResponder = recorder
+        alert.window.makeFirstResponder(recorder)
+        NSApp.activate(ignoringOtherApps: true)
+        let response = alert.runModal()
+        guard response == .alertFirstButtonReturn || response == .alertThirdButtonReturn else { return }
+        let next = response == .alertThirdButtonReturn ? NotchShortcut.standard : recorder.shortcut
+        guard next != notchShortcut || notchKey == nil else { return }
+        unregisterNotchKey()
+        guard registerNotchKey(next) else {
+            if notch.isEnabled { _ = registerNotchKey(notchShortcut) }
+            let unavailable = NSAlert()
+            unavailable.messageText = "Сочетание клавиш недоступно"
+            unavailable.informativeText = "Выберите другое сочетание."
+            unavailable.runModal()
+            return
+        }
+        if !notch.isEnabled { unregisterNotchKey() }
+        notchShortcut = next
+        UserDefaults.standard.set(try? JSONEncoder().encode(next), forKey: notchShortcutKey)
     }
 
     private func snapshotData() -> Data? {
@@ -173,6 +267,11 @@ final class AgentMenu: NSObject, NSMenuDelegate {
             notify.state = notifications.enabled(space.id) ? .on : .off
             notify.representedObject = space.id
             sub.addItem(.separator())
+            for request in (state.permissionRequests ?? []).filter({ $0.workspaceId == space.id }) {
+                let pending = sub.addItem(withTitle: request.reason, action: #selector(reviewPermission(_:)), keyEquivalent: "")
+                pending.target = self
+                pending.representedObject = request
+            }
             let runningLocally = space.runtime ?? false
             let local = sub.addItem(withTitle: runningLocally ? "Остановить локальную машину" : "Запустить локальную машину",
                                     action: #selector(localRuntime(_:)), keyEquivalent: "")
@@ -212,6 +311,8 @@ final class AgentMenu: NSObject, NSMenuDelegate {
         let toggle = menu.addItem(withTitle: "Умная чёлка", action: #selector(toggleNotch), keyEquivalent: "")
         toggle.target = self
         toggle.state = notch.isEnabled ? .on : .off
+        let shortcutTitle = notch.isEnabled && notchKey == nil ? "Сочетание клавиш чёлки…" : "Сочетание клавиш чёлки (\(notchShortcut.title))…"
+        menu.addItem(withTitle: shortcutTitle, action: #selector(configureNotchKey), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Открыть журнал", action: #selector(audit), keyEquivalent: "").target = self
     }
 
@@ -248,7 +349,14 @@ final class AgentMenu: NSObject, NSMenuDelegate {
         notifications.toggle(workspace) { [weak self] in self?.updateIndicator() }
     }
 
-    @objc private func toggleNotch() { notch.toggle() }
+    @objc private func toggleNotch() {
+        notch.toggle()
+        if notch.isEnabled {
+            _ = registerNotchKey(notchShortcut)
+        } else {
+            unregisterNotchKey()
+        }
+    }
 
     @objc private func toggleShield() {
         if ComputerUse.shared.shieldEnabled {
@@ -349,6 +457,39 @@ final class AgentMenu: NSObject, NSMenuDelegate {
         }
     }
 
+    static func workspaceFolders(_ payload: [String: Any]) -> Data {
+        guard payload["version"] as? Int == Int(HLAgentXPCVersion),
+              let id = payload["workspaceId"] as? String,
+              let menu = currentMenu, !menu.requestingPermission,
+              let space = menu.snapshot()?.spaces.first(where: { $0.id == id })
+        else { return refused("ui_unavailable", "Workspace or folder selection unavailable") }
+        menu.confirmGrant(GrantAction(space: space, kind: "files", title: "Файлы", enabled: false))
+        let reply = try! JSONSerialization.data(withJSONObject: [
+            "version": HLAgentXPCVersion, "workspaceId": id, "action": "list",
+        ])
+        return agentAccess(String(decoding: reply, as: UTF8.self))
+    }
+
+    @objc private func reviewPermission(_ item: NSMenuItem) {
+        guard !requestingPermission, let request = item.representedObject as? PermissionRequest else { return }
+        requestingPermission = true
+        defer { requestingPermission = false }
+        let alert = NSAlert()
+        alert.messageText = request.reason
+        let agent = request.agent.machineId + " " + request.agent.conversationId
+        alert.informativeText = [request.target, agent].joined(separator: "\n")
+        alert.addButton(withTitle: "Разрешить")
+        alert.addButton(withTitle: "Нет")
+        NSApp.activate(ignoringOtherApps: true)
+        let decision = alert.runModal() == .alertFirstButtonReturn ? "allow" : "deny"
+        let bytes = try! JSONSerialization.data(withJSONObject: [
+            "version": HLAgentXPCVersion, "workspaceId": request.workspaceId,
+            "action": "decide", "requestId": request.requestId, "decision": decision,
+        ])
+        _ = agentAccess(String(decoding: bytes, as: UTF8.self))
+        updateIndicator()
+    }
+
     static func workspacePermissions(_ data: Data, prompt: Bool) -> Data {
         guard data.count <= 4096,
               let payload = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
@@ -380,11 +521,6 @@ final class AgentMenu: NSObject, NSMenuDelegate {
             }
             if !granted {
                 menu.confirmGrant(GrantAction(space: space, kind: kind, title: title, enabled: false))
-            } else if kind == "computer" && (!CGPreflightScreenCaptureAccess() || !AXIsProcessTrusted()) {
-                menu.requestingPermission = true
-                defer { menu.requestingPermission = false }
-                NSApp.activate(ignoringOtherApps: true)
-                menu.requestSystemPermissions()
             }
         }
         guard let current = menu.snapshot()?.spaces.first(where: { $0.id == id })
@@ -398,12 +534,6 @@ final class AgentMenu: NSObject, NSMenuDelegate {
                 "handlesChatNotifications": (current.feedReady ?? false) && menu.notifications.enabled(id),
             ],
         ])
-    }
-
-    private func requestSystemPermissions() {
-        _ = CGRequestScreenCaptureAccess()
-        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]
-        _ = AXIsProcessTrustedWithOptions(options as CFDictionary)
     }
 
     @objc private func changeGrant(_ item: NSMenuItem) {
@@ -444,9 +574,6 @@ final class AgentMenu: NSObject, NSMenuDelegate {
                 alert.addButton(withTitle: "Разрешить")
                 alert.addButton(withTitle: "Отмена")
                 guard alert.runModal() == .alertFirstButtonReturn else { return }
-                if grant.kind == "computer" {
-                    requestSystemPermissions()
-                }
             }
         }
         let payload = ["id": grant.id, "kind": grant.kind, "enabled": !grant.enabled, "folders": directories] as [String: Any]

@@ -295,12 +295,20 @@ func Verify(ctx context.Context, server string, r Recipe, unmarked bool) ([]Samp
 	if len(preview) == 0 {
 		return nil, errors.New("the first poll returned no sample events")
 	}
-	events, _, err := (conn{}).Poll(ctx, in, checkpoint)
+	events, next, err := (conn{}).Poll(ctx, in, checkpoint)
+	if err == nil && len(events) == 0 {
+		return preview, nil
+	}
+	// A real update can arrive between the first two reads. Require the third to be stable against the second.
+	if err == nil {
+		checkpoint = next
+	}
+	events, _, err = (conn{}).Poll(ctx, in, checkpoint)
 	if err != nil {
 		return nil, err
 	}
 	if len(events) > 0 {
-		return nil, connectors.Sayf("the second poll produced %d events; check the cutoff, filters or volatile fields", len(events))
+		return nil, connectors.Sayf("the third poll still produced %d events; check the cutoff, filters or volatile fields", len(events))
 	}
 	return preview, nil
 }

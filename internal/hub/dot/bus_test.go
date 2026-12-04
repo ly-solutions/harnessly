@@ -431,3 +431,74 @@ func TestTaskWorkActionStartsFullVisibleChatOnClick(t *testing.T) {
 		t.Fatalf("unexpected task prompt: %q", prompt)
 	}
 }
+
+func TestTaskAutoStartOnReadyIssue(t *testing.T) {
+	s, links, _, _ := setupDot(t)
+	ctx := context.Background()
+	links.online["m1"] = true
+
+	promptCtx, _ := json.Marshal(BusDeltaContext{
+		Type:   "feed.item",
+		Source: "mcp-recipe",
+		Ext:    "issue.assigned:ACME-301",
+		URL:    "https://tracker.example.com/issue/ACME-301",
+	})
+	run, err := s.QueueRun(ctx, "u1", TriggerDelta, SourceExternal, "bus:yt:ACME-301", "", string(promptCtx))
+	if err != nil {
+		t.Fatalf("QueueRun: %v", err)
+	}
+	rawTok, tokHash := newToken()
+	_, _ = s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET status = ?, result_token_hash = ?, machine_id = 'm1' WHERE id = ?`,
+		RunRunning, tokHash, run.ID)
+
+	if err := s.takeMachineReport(ctx, "m1", machineReport{
+		RunID:       run.ID,
+		ResultToken: rawTok,
+		Summary:     "Взял в работу ACME-301: ежедневный пересмотр подключений.",
+		Artifacts: []map[string]any{
+			{"kind": "watch_upsert", "watchKind": "start_task", "title": "ACME-301: пересмотр подключений", "externalRef": "ACME-301"},
+		},
+	}); err != nil {
+		t.Fatalf("takeMachineReport: %v", err)
+	}
+
+	if len(links.ops) != 1 || links.ops[0] != opConversationsStart {
+		t.Fatalf("expected auto-start via conversations.start, got %v", links.ops)
+	}
+	call := links.calls[0]
+	if call["safetyMode"] != SafetyFull {
+		t.Fatalf("expected safetyMode=full, got %v", call["safetyMode"])
+	}
+	from, _ := call["from"].(map[string]any)
+	if from == nil || from["hidden"] != false {
+		t.Fatalf("expected visible chat (from.hidden=false), got %+v", call["from"])
+	}
+
+	msgs, err := s.ListMessages(ctx, "u1", 5)
+	if err != nil || len(msgs) != 1 {
+		t.Fatalf("expected 1 message, got %v %v", msgs, err)
+	}
+	if len(msgs[0].Actions) != 1 || !msgs[0].Actions[0].Done || msgs[0].Actions[0].DoneText != "В работе · ACME-301" {
+		t.Fatalf("expected completed auto-start badge, got %+v", msgs[0].Actions)
+	}
+
+	// Second report for the same key within 24h must NOT launch a duplicate coding chat.
+	run2, err := s.QueueRun(ctx, "u1", TriggerDelta, SourceExternal, "bus:yt:ACME-301:2", "", string(promptCtx))
+	if err != nil {
+		t.Fatalf("QueueRun 2: %v", err)
+	}
+	rawTok2, tokHash2 := newToken()
+	_, _ = s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET status = ?, result_token_hash = ?, machine_id = 'm1' WHERE id = ?`,
+		RunRunning, tokHash2, run2.ID)
+	if err := s.takeMachineReport(ctx, "m1", machineReport{
+		RunID:       run2.ID,
+		ResultToken: rawTok2,
+		Summary:     "Повторное событие ACME-301.",
+		Outcome:     "start_task",
+	}); err != nil {
+		t.Fatalf("takeMachineReport 2: %v", err)
+	}
+	if len(links.ops) != 1 {
+		t.Fatalf("expected no duplicate auto-start within 24h, got %d ops", len(links.ops))
+	}
+}
