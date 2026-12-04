@@ -211,6 +211,9 @@ func startAgent() {
             }
         }
         fputs("Harnessly Agent registration status: \(service.status.rawValue)\n", stderr)
+        // A fresh registration is followed by the existing pairing handshake.
+        // Only a running Agent can have opened the app in the background.
+        guard before == .enabled || CommandLine.arguments.contains(HLAgentBackgroundArgument) else { return }
         let connection = DesktopAgent.shared.connect()
         let agent = connection?.remoteObjectProxyWithErrorHandler({ _ in }) as? HLAgentControl
         agent?.attach { _ in }
