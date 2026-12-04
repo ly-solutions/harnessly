@@ -214,12 +214,15 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
       expect(existsSync(proof), desktopErrors).toBe(true);
       const cef = JSON.parse(readFileSync(proof, 'utf8'));
       const trace = `${proof}.pane-trace.json`;
-      if (existsSync(trace))
-        await testInfo.attach('CEF pane performance trace', {
-          path: trace,
-          contentType: 'application/json',
-        });
-      console.log(JSON.stringify({ cef }, null, 2));
+      await testInfo.attach('CEF interaction trace', {
+        path: trace,
+        contentType: 'application/json',
+      });
+      cef.mainThread = JSON.parse(
+        execFileSync('python3', [resolve('../tools/desktop-bench/trace-summary.py'), trace], {
+          encoding: 'utf8',
+        }),
+      );
       cef.idle = idle;
       cef.firstWindowMs = await firstWindow;
       const startupError: string[] = [];
@@ -235,9 +238,8 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
       const evidence = JSON.stringify({ cef, chrome }, null, 2);
       console.log(evidence);
       await testInfo.attach('desktop performance', { body: evidence, contentType: 'application/json' });
-      expect.soft(cef.frames.panels.fps, 'CEF side panel animation FPS').toBeGreaterThanOrEqual(58);
-      expect.soft(cef.frames.panels.p95Ms, 'CEF side panel p95 frame time').toBeLessThanOrEqual(20);
-      expect.soft(cef.fileDrop.drag.fps, 'CEF file drag FPS').toBeGreaterThanOrEqual(58);
+      expect.soft(cef.mainThread.pane.longTasks, 'CEF panel main-thread tasks over 16 ms').toBe(0);
+      expect.soft(cef.mainThread.drag.longTasks, 'CEF drag main-thread tasks over 16 ms').toBe(0);
       expect(startupError).toEqual([]);
       return;
     }

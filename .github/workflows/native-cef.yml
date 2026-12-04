@@ -148,7 +148,7 @@ jobs:
       - name: Trust the loopback test hub
         run: tests/macos-test-ca.sh install "$RUNNER_TEMP/desktop-tls"
       - name: Prepare the Apple Silicon performance probes
-        if: github.ref == 'refs/heads/ci/hrn-1933-startup-trace'
+        if: startsWith(github.ref, 'refs/heads/ci/hrn-1933-measure')
         run: |
           xcrun swiftc -O ../../tools/desktop-bench/window-probe.swift -o "$RUNNER_TEMP/first-window"
           echo "HARNESSLY_TEST_MAC_WINDOW_PROBE=$RUNNER_TEMP/first-window" >> "$GITHUB_ENV"

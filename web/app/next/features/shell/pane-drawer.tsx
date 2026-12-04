@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { t } from '@/next/i18n';
 import Icon from '@/next/ui/icon';
 import { usePresence } from '@/next/ui/presence';
@@ -40,7 +40,27 @@ const PaneDrawer = ({
   // The width first: the motion below measures the pane at it.
   const onSplit = usePaneWidth(paneRef, presence.value !== null, width, onWidth);
   const [contentReady, setContentReady] = useState(open);
-  const onOpened = useCallback(() => setContentReady(true), []);
+  const pendingContent = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => () => pendingContent.current?.(), [open]);
+  const onOpened = useCallback(() => {
+    pendingContent.current?.();
+    // Give the final animation frame to the compositor before mounting the
+    // tools, including any CEF view. A reversed transition cancels the mount.
+    const frame = requestAnimationFrame(() => {
+      const mount = () => {
+        pendingContent.current = null;
+        setContentReady(true);
+      };
+      if (typeof requestIdleCallback === 'function') {
+        const idle = requestIdleCallback(mount, { timeout: 500 });
+        pendingContent.current = () => cancelIdleCallback(idle);
+      } else {
+        const timer = setTimeout(mount, 0);
+        pendingContent.current = () => clearTimeout(timer);
+      }
+    });
+    pendingContent.current = () => cancelAnimationFrame(frame);
+  }, []);
   usePaneMotion(paneRef, open, onOpened);
   usePaneMax(paneRef, wide, presence.value !== null);
   usePaneSwipe(paneRef, scrimRef, open, onClose, full);
@@ -81,7 +101,20 @@ const PaneDrawer = ({
             <Icon name="x" size="sm" />
           </button>
         </div>
-        {contentReady ? children : <div className="hx-pane__surface" aria-hidden="true" />}
+        {contentReady ? (
+          children
+        ) : (
+          <div className="hx-pane__surface">
+            <button
+              type="button"
+              className="hx-head-btn hx-pane__x"
+              aria-label={t('next.pane.close')}
+              onClick={onClose}
+            >
+              <Icon name="x" size="sm" />
+            </button>
+          </div>
+        )}
       </aside>
     </>
   );

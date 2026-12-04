@@ -16,7 +16,7 @@ use crate::{Result, cdp::Cdp, desktop::on_main, smoke::eval};
 
 const SCRIPT: &str = include_str!("../../../tools/desktop-bench/host-ui-perf.js");
 
-fn record_panel_trace(ui: &Webview, cdp: &Cdp, proof: &Path) -> Result<()> {
+fn start_interaction_trace(ui: &Webview, cdp: &Cdp) -> Result<std::sync::mpsc::Receiver<String>> {
     let (tx, rx) = channel();
     ui.on_dev_tools_protocol(move |message| {
         let DevToolsProtocol::Message(bytes) = message else {
@@ -35,17 +35,15 @@ fn record_panel_trace(ui: &Webview, cdp: &Cdp, proof: &Path) -> Result<()> {
         "transferMode": "ReturnAsStream",
         "traceConfig": { "includedCategories": ["devtools.timeline", "blink.user_timing", "cc", "viz", "toplevel"] },
     }))?;
-    let measurement = eval(
-        cdp,
-        None,
-        r"new Promise(resolve => {
-        performance.mark('harnessly-pane-start');
-        window.harnesslyPerformanceFixture.measurePanels(window.harnesslyPerformanceFixture.toggleHubPanel)
-          .then(result => { performance.mark('harnessly-pane-end'); resolve(result); });
-    })",
-    );
+    Ok(rx)
+}
+
+fn finish_interaction_trace(
+    cdp: &Cdp,
+    proof: &Path,
+    rx: std::sync::mpsc::Receiver<String>,
+) -> Result<()> {
     cdp.command(None, "Tracing.end", json!({}))?;
-    measurement?;
     let stream = rx.recv_timeout(Duration::from_secs(12))?;
     let mut trace = File::create(proof.with_extension("pane-trace.json"))?;
     loop {
@@ -125,11 +123,14 @@ pub fn run(app: &AppHandle, ui: &Webview, cdp: &Cdp, proof: &Path) -> Result<Val
         )
     };
     let x = point["x"].as_f64().ok_or("The composer is not visible")?;
+    let trace = start_interaction_trace(ui, cdp)?;
+    eval(cdp, None, "performance.mark('harnessly-drag-start').name")?;
     event("dragEnter", x)?;
     for index in 0..32 {
         event("dragOver", x + f64::from(index % 10))?;
         thread::sleep(Duration::from_millis(16));
     }
+    eval(cdp, None, "performance.mark('harnessly-drag-end').name")?;
     event("drop", x)?;
     let file_drop = crate::smoke::wait("preview of the 50 MiB attachment", || {
         let data = eval(cdp, None, "window.harnesslyFileDrop()")?;
@@ -146,9 +147,17 @@ pub fn run(app: &AppHandle, ui: &Webview, cdp: &Cdp, proof: &Path) -> Result<Val
         )?;
         Ok((idle == true).then_some(()))
     })?;
-    let trace_error = record_panel_trace(ui, cdp, proof)
-        .err()
-        .map(|error| error.to_string());
+    eval(
+        cdp,
+        None,
+        r"new Promise(resolve => {
+            performance.mark('harnessly-pane-start');
+            window.harnesslyPerformanceFixture
+                .measurePanels(window.harnesslyPerformanceFixture.toggleHubPanel)
+                .then(result => { performance.mark('harnessly-pane-end'); resolve(result); });
+        })",
+    )?;
+    finish_interaction_trace(cdp, proof, trace)?;
     let address = eval(cdp, None, "location.href")?;
     let web_gpu = eval(cdp, None, "window.harnesslyPerformanceFixture.gpu()")?;
     // Let the harness sample an idle, visible chat before creating the GPU page.
@@ -188,7 +197,7 @@ pub fn run(app: &AppHandle, ui: &Webview, cdp: &Cdp, proof: &Path) -> Result<Val
         Ok((!text.is_null()).then_some(text))
     }).unwrap_or_else(|error| json!({"error": error.to_string()}));
     Ok(json!({
-        "windowedNSView": windowed, "address": address, "frames": timing, "traceError": trace_error,
+        "windowedNSView": windowed, "address": address, "frames": timing,
         "keyToNextFrameMs": input, "fileDrop": file_drop, "webGPU": web_gpu, "chromeGpu": gpu_status
     }))
 }

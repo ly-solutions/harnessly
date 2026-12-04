@@ -425,6 +425,12 @@ html:has(.hx-app) body {
   background: var(--hx-bg-pane);
   border-radius: 16px;
 }
+.hx-pane__surface > .hx-pane__x {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+}
+
 .hx-pane[data-state='closing'] {
   pointer-events: none;
 }
