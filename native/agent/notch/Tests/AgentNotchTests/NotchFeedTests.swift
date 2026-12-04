@@ -3,6 +3,21 @@ import XCTest
 @testable import AgentNotch
 
 final class NotchFeedTests: XCTestCase {
+    func testShortcutSelectsTheNewestChatWaitingForThePerson() {
+        let chat = NotchChatID(workspace: "work", conversation: "tab-chat")
+        let older = NotchChatID(workspace: "work", conversation: "tab-older")
+        let at = Date(timeIntervalSince1970: 100)
+        let snapshot = NotchSnapshot(agents: [
+            .init(id: older, name: "Older", status: "Ждёт ответа", startedAt: nil, progress: nil,
+                  needsReply: true, updatedAt: at.addingTimeInterval(-1)),
+            .init(id: chat, name: "Newer", status: "Ждёт ответа", startedAt: nil, progress: nil,
+                  needsReply: true, updatedAt: at)
+        ])
+        XCTAssertEqual(snapshot.latestWaitingSurface, .chat(chat))
+        XCTAssertEqual(NotchSnapshot().latestWaitingSurface, .widget(.agents))
+        XCTAssertEqual(NotchShortcut.standard.title, "⌥⌘N")
+    }
+
     func testQuestionRequiresAnAnswerForEachItemAndRejectsCrossedOptions() {
         let question = NotchQuestion(
             target: .init(id: .init(workspace: "test", conversation: "tab-chat"), machine: "mac"),

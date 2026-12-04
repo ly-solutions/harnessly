@@ -250,6 +250,14 @@ struct NotchSnapshot: Equatable {
     var workingCount: Int { Set(agents.map(\.id)).union(computerUse.map(\.id)).count }
     var waitingCount: Int { agents.filter(\.needsReply).count + permissions.count }
 
+    var latestWaitingSurface: NotchSurface {
+        let chat = agents.filter(\.needsReply).max {
+            ($0.updatedAt ?? .distantPast) < ($1.updatedAt ?? .distantPast)
+        }
+        if let chat { return .chat(chat.id) }
+        return .widget(permissions.isEmpty ? .agents : .question)
+    }
+
     func spaceName(_ id: NotchSpace.ID) -> String {
         spaces.first(where: { $0.id == id })?.name ?? ""
     }

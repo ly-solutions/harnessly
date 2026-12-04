@@ -20,6 +20,7 @@ final class AgentNotchBridge {
 
     var isEnabled: Bool { notch.isEnabled }
     func toggle() { notch.setEnabled(!isEnabled) }
+    func toggleFromKeyboard() { notch.toggleFromKeyboard() }
 
     func install() {
         guard observer == nil else { return }

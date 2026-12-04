@@ -70,6 +70,21 @@ final class AgentNotch {
         refreshDisplays()
     }
 
+    func toggleFromKeyboard() {
+        guard isEnabled, sessionActive, screensAwake else { return }
+        let opened = panels.values.filter(\.hasDetail)
+        if !opened.isEmpty {
+            for panel in opened { panel.dismissFromKeyboard() }
+            return
+        }
+        let cursor = NSEvent.mouseLocation
+        let main = NSScreen.main?.frame
+        let display = panels.values.first { $0.geometry.frame.contains(cursor) }
+            ?? panels.values.first { $0.geometry.frame == main }
+            ?? panels.values.first
+        display?.showFromKeyboard(snapshot.latestWaitingSurface)
+    }
+
     func update(_ update: NotchSnapshot, announce: Bool = true) {
         var next = update
         if let version = next.update?.version, defaults.string(forKey: "AgentNotchDismissedUpdate") == version {
@@ -270,6 +285,7 @@ private final class NotchDisplay: ObservableObject {
 
     var left: NotchWidget? { widget(snapshot.leftWidgets, at: leftIndex) }
     var right: NotchWidget? { widget(snapshot.rightWidgets, at: rightIndex) }
+    var hasDetail: Bool { surface != nil || editingPeek }
 
     init(
         geometry: NotchScreen, snapshot: NotchSnapshot, peek: NotchPeek?, stopComputerUse: @escaping () -> Void,
@@ -326,6 +342,9 @@ private final class NotchDisplay: ObservableObject {
             open(.widget(.agents), pin: pinned)
         }
     }
+
+    func showFromKeyboard(_ surface: NotchSurface) { open(surface, pin: true) }
+    func dismissFromKeyboard() { close() }
 
     func hoverZone(_ zone: NotchZone) {
         closeTask?.cancel()
