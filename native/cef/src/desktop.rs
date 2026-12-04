@@ -330,13 +330,13 @@ fn hide_on_close(window: &Window) {
     });
 }
 
-fn create_window(app: &AppHandle, workspace: &Workspace) -> Result<ShellWindow> {
+fn create_window(app: &AppHandle, workspace: &Workspace, visible: bool) -> Result<ShellWindow> {
     let id = workspace.id;
     let window = Window::builder(app, format!("space-{id}"))
         .title(&workspace.name)
         .inner_size(1200.0, 800.0)
         .min_inner_size(720.0, 500.0)
-        .visible(false)
+        .visible(visible)
         .build()?;
     hide_on_close(&window);
     #[cfg(feature = "smoke")]
@@ -384,7 +384,8 @@ pub fn open_workspace(app: &AppHandle, id: Uuid, show: bool) -> Result<ShellWind
     let shell = if let Some(existing) = existing {
         existing
     } else {
-        let shell = create_window(app, &workspace)?;
+        let first_window = show && app.get_webview(PICKER).is_none() && old.is_none();
+        let shell = create_window(app, &workspace, first_window)?;
         state.lock().unwrap().windows.insert(id, shell.clone());
         shell
     };
