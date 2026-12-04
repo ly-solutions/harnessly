@@ -163,6 +163,8 @@ jobs:
           codesign --display --verbose=4 "$app"
           echo "HARNESSLY_TEST_MAC_APP=$app" >> "$GITHUB_ENV"
       - name: Run CEF smoke in the signed app
+        id: cef-smoke
+        continue-on-error: ${{ inputs.installed_clipboard == true }}
         run: python3 tests/run-smoke.py "$HARNESSLY_TEST_MAC_APP"
       - name: Archive the app preserving macOS bundle links
         run: ditto -c -k --keepParent "$HARNESSLY_TEST_MAC_APP" "$RUNNER_TEMP/Harnessly-CEF-smoke.zip"
@@ -185,6 +187,9 @@ jobs:
           HARNESSLY_TEST_EXTERNAL_PAGE: ${{ inputs.browser_url }}
           HARNESSLY_TEST_MAC_CLIPBOARD: ${{ inputs.installed_clipboard && '1' || '0' }}
         run: pnpm exec playwright test --config playwright.hub.config.ts e2e-hub/desktop-macos.spec.ts
+      - name: Require both the CEF smoke and installed journey
+        if: inputs.installed_clipboard && steps.cef-smoke.outcome != 'success'
+        run: exit 1
       - name: Build the release app
         if: github.event_name != 'pull_request'
         env:

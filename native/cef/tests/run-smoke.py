@@ -1,3 +1,4 @@
+import json
 import os
 import signal
 import subprocess
@@ -19,6 +20,30 @@ def living_processes(group):
             )
             members.append((int(pid), role))
     return members
+
+
+def report_crash(pid):
+    reports = Path.home() / "Library" / "Logs" / "DiagnosticReports"
+    until = time.monotonic() + 5
+    while time.monotonic() < until:
+        for report in reports.glob("harnessly-cef*.ips"):
+            try:
+                payload = json.loads(report.read_text().split("\n", 1)[1])
+            except (OSError, ValueError, IndexError):
+                continue
+            if payload.get("pid") == pid:
+                # Name the triggering stack without dumping process data.
+                fault = payload.get("faultingThread")
+                threads = payload.get("threads", [])
+                if isinstance(fault, int) and 0 <= fault < len(threads):
+                    images = payload.get("usedImages", [])
+                    print("CEF crash:", payload.get("exception", {}), flush=True)
+                    for frame in threads[fault].get("frames", [])[:18]:
+                        index = frame.get("imageIndex")
+                        image = images[index].get("name", "") if isinstance(index, int) and 0 <= index < len(images) else ""
+                        print(f"{image} {frame.get('symbol', '')} + {frame.get('imageOffset', 0)}", flush=True)
+                return
+        time.sleep(0.1)
 
 
 def check_run(args, env, proof, timeout):
@@ -55,6 +80,8 @@ def check_run(args, env, proof, timeout):
                         raise RuntimeError(audio_error.read_text())
                     return
                 if result not in (0, None) or time.monotonic() >= until:
+                    if result is not None and result < 0:
+                        report_crash(app.pid)
                     raise RuntimeError(
                         f"{proof.name}: quit did not finish within 3 s "
                         f"(exit={result}, remaining={remaining})"

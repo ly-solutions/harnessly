@@ -250,6 +250,7 @@ fn entry() -> Result<()> {
         runtime
             .disable_features(["WebRtcHideLocalIpsWithMdns"])
             .command_line_arg("use-fake-device-for-media-stream", None::<String>)
+            .command_line_arg("disable-audio-input", None::<String>)
             .command_line_arg("use-file-for-fake-audio-capture", Some(recording))
     } else {
         runtime

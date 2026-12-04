@@ -75,6 +75,7 @@ pub fn start(
                 {
                     // Report media failure after the independent Command-Q
                     // check has run with the popup still open.
+                    eprintln!("CEF voice assertions failed before Quit: {error}");
                     std::fs::write(proof.with_extension("voice-error"), error.to_string())?;
                 }
                 println!("CEF browser and input assertions passed");

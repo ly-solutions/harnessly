@@ -174,7 +174,33 @@ fn send_prompt(chat: &Cdp, prompt: &str) -> Result<()> {
         15,
         &format!("{FIELD}?.value === {expected}"),
     )?;
-    click(chat, ".hx-stage .hx-composer button:has([data-i=arrow-up])")
+    let position = when(
+        chat,
+        "the visible Send button can receive a click",
+        25,
+        r"(() => {
+            const button = document.querySelector('.hx-stage .hx-composer button:has([data-i=arrow-up])');
+            if (!button || button.disabled || button.getAttribute('aria-busy') === 'true') return false;
+            const rect = button.getBoundingClientRect();
+            const x = Math.round(rect.left + rect.width / 2);
+            const y = Math.round(rect.top + rect.height / 2);
+            return button.contains(document.elementFromPoint(x, y)) ? [x, y] : false;
+        })()",
+    )?;
+    let x = position[0]
+        .as_i64()
+        .ok_or("Missing Send button x coordinate")?;
+    let y = position[1]
+        .as_i64()
+        .ok_or("Missing Send button y coordinate")?;
+    for event in ["mousePressed", "mouseReleased"] {
+        chat.command(
+            None,
+            "Input.dispatchMouseEvent",
+            json!({"type": event, "x": x, "y": y, "button": "left", "clickCount": 1}),
+        )?;
+    }
+    Ok(())
 }
 
 fn exercise_chat_voice(chat: &Cdp) -> Result<()> {
@@ -254,13 +280,41 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
     if clipboard {
         crate::editor_smoke::verify(&ui, &chat, ".hx-stage .hx-composer__input", "chat composer")?;
     }
+    evaluate(
+        &chat,
+        r"(() => {
+            window.__desktopJourneyToasts = [];
+            new MutationObserver(() => {
+                for (const toast of document.querySelectorAll('.hx-toast__text')) {
+                    const text = toast.textContent.trim().slice(0, 160);
+                    const history = window.__desktopJourneyToasts;
+                    if (text && !history.includes(text) && history.length < 8) history.push(text);
+                }
+            }).observe(document.body, { childList: true, subtree: true });
+            return true;
+        })()",
+    )?;
     send_prompt(&chat, "Desktop journey chat")?;
     let id = when(
         &chat,
         "created conversation with an agent reply",
         110,
         r"document.body?.innerText.includes('Fake agent reply: Desktop journey chat') && (new URLSearchParams(location.search).get('c')?.match(/^agent:[^:]+:(tab-[^:]+)$/)?.[1] ?? location.pathname.match(/\/c\/(tab-[^/]+)$/)?.[1])",
-    )?;
+    )
+    .map_err(|error| {
+        let state = evaluate(
+            &chat,
+            r"({ path: location.pathname, hasConversation: new URLSearchParams(location.search).has('c'),
+                draftLength: document.querySelector('.hx-stage .hx-composer__input')?.value.length,
+                creating: document.querySelector('.hx-dock')?.dataset.creating,
+                dockNotice: document.querySelector('.hx-dockbar__title')?.textContent?.trim(),
+                toasts: window.__desktopJourneyToasts,
+                create: performance.getEntriesByType('resource').filter(entry =>
+                    new URL(entry.name).pathname.endsWith('/cmd/conversation.create')
+                ).map(entry => entry.responseStatus) })",
+        );
+        format!("{error} (composer: {state:?})")
+    })?;
     println!("Desktop journey: chat answered through the real hub and runtime");
     let with_voice = env::var_os("HARNESSLY_CEF_JOURNEY_VOICE").is_some();
     if with_voice {

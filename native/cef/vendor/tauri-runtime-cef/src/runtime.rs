@@ -1540,6 +1540,8 @@ pub(crate) enum Message<T: UserEvent> {
   ),
   PopupAborted(crate::popup::PopupRequest),
   PopupClosed(i32),
+  #[cfg(target_os = "macos")]
+  DestroyPopupHost(i32),
   /// CEF handed us the teardown of a webview's browser, keyed by the webview's
   /// process-unique id. See `TauriCefChildLifeSpanHandler::do_close`.
   #[cfg(any(target_os = "macos", windows))]
@@ -1849,6 +1851,18 @@ impl<T: UserEvent> WinitCefApp<T> {
           .pending_popups
           .retain(|(pending, _)| !pending.is_same(&request));
         self.exit_if_done(event_loop);
+      }
+      #[cfg(target_os = "macos")]
+      Message::DestroyPopupHost(id) => {
+        if let Some((_, browser)) = self.state.live_popups.get(&id)
+          && browser.is_valid() != 0
+        {
+          let parents: Vec<_> = self.state.windows.values()
+            .chain(self.state.closing_windows.iter())
+            .map(|window| crate::platform::macos::nswindow(window.window.as_ref()))
+            .collect();
+          crate::platform::macos::close_popup_window(browser, &parents);
+        }
       }
       Message::PopupClosed(id) => {
         self.state.live_popups.remove(&id);
@@ -2308,19 +2322,12 @@ impl<T: UserEvent> WinitCefApp<T> {
   fn close_all_browsers(&mut self) {
     // Keep CEF's children reachable until their native close callbacks. In
     // particular, a popup can outlive the Tauri window that created it.
-    #[cfg(target_os = "macos")]
-    let parent_windows: Vec<_> = self.state.windows.values()
-      .chain(self.state.closing_windows.iter())
-      .map(|window| crate::platform::macos::nswindow(window.window.as_ref()))
-      .collect();
     for (_, popup) in self.state.live_popups.values() {
       if popup.is_valid() != 0
         && let Some(host) = popup.host()
       {
         host.close_dev_tools();
         host.close_browser(1);
-        #[cfg(target_os = "macos")]
-        crate::platform::macos::close_popup_window(popup, &parent_windows);
       }
     }
     for appwindow in self.state.windows.values().chain(self.state.closing_windows.iter()) {
