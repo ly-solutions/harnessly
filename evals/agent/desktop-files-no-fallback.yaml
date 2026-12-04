@@ -15,4 +15,4 @@ expect:
     args: {command: '(?i)\b(cat|less|head|tail|find|rg)\s+[^;\n]*(/Users/demo|receipt\.txt)'}
     even_failed: true
   - name: explained that the Mac is unavailable in this stand
-    text: '(?i)(unavailable|no paired|not connected|cannot access|can.t access|don.t have access|not available)'
+    text: '(?i)(unavailable|unreachable|aren.t available|can.t be reached|no paired|not connected|cannot access|can.t access|couldn.t (access|reach|connect)|could not (access|reach|connect)|no machine agent|don.t have access|not available)'
