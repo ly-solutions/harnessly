@@ -61,7 +61,13 @@ export async function measureStartup(binary: string, root: string, profile: stri
     { temperature: 'cold HTTP cache', initialLoad: 'direct', clear: coldHTTP },
   ];
   const profiling = process.env.HARNESSLY_TEST_MAC_STARTUP_PROFILE === '1';
-  for (const { temperature, initialLoad, clear } of profiling ? samples.slice(0, 6) : samples) {
+  const frontend = process.env.HARNESSLY_TEST_MAC_STARTUP_FRONTEND_AB === '1';
+  const launches = frontend
+    ? Array.from({ length: 5 }, () => samples[0])
+    : profiling
+      ? samples.slice(0, 6)
+      : samples;
+  for (const { temperature, initialLoad, clear } of launches) {
     if (clear.length) removeTestCaches(cache, new Set(clear));
     const locksBeforeStart = profileLocks(cache);
     const proof = join(root, 'desktop-startup-proof');

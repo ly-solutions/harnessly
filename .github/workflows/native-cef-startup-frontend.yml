@@ -2,7 +2,7 @@ name: native-cef-startup-frontend
 
 on:
   push:
-    branches: [bench/hrn-1933-startup-frontend]
+    branches: [bench/hrn-1933-native-push]
     paths:
       - .github/workflows/native-cef-startup-frontend.yml
 
@@ -49,7 +49,7 @@ jobs:
           pnpm --dir web exec playwright install chromium
           xcrun swiftc -O tools/desktop-bench/window-probe.swift -o "$RUNNER_TEMP/first-window"
           native/cef/tests/macos-test-ca.sh install "$RUNNER_TEMP/desktop-tls"
-      - name: Build and profile both frontend variants on this Mac
+      - name: Measure five warm starts per frontend on this Mac
         env:
           CGO_ENABLED: '0'
           GOFLAGS: -mod=readonly
@@ -59,21 +59,21 @@ jobs:
           NODE_EXTRA_CA_CERTS: ${{ runner.temp }}/desktop-tls/ca.pem
           HARNESSLY_TEST_MAC_PERF: '1'
           HARNESSLY_TEST_MAC_STARTUP_ONLY: '1'
-          HARNESSLY_TEST_MAC_STARTUP_PROFILE: '1'
+          HARNESSLY_TEST_MAC_STARTUP_FRONTEND_AB: '1'
           HARNESSLY_TEST_MAC_WINDOW_PROBE: ${{ runner.temp }}/first-window
         run: |
-          git fetch origin 7d04aaad0d1289ad794bda27b82a603b21bb4c32
+          git fetch origin 52def1e8b7223182a4e92ed07748b1d811c2ac16
           bin="$RUNNER_TEMP/desktop-bins"
           mkdir "$bin"
           go build -o "$bin/desktop-tls-proxy" native/cef/tests/tlsproxy.go
           ln -s "$HARNESSLY_TEST_MAC_APP/Contents/MacOS/harnessly-machine" "$bin/agent"
           ln -s "$HARNESSLY_TEST_MAC_APP/Contents/MacOS/harnessly" "$bin/harnessly"
           export E2E_BIN_DIR="$bin" HARNESSLY_TEST_TLS_PROXY="$bin/desktop-tls-proxy"
-          files=(web/app/next/ui/use-fit-field.ts web/app/next/ui/use-flip.ts)
+          files=(web/app/hooks/use-push-bridge.ts)
           result=0
           for mode in before after; do
             source=HEAD
-            if [ "$mode" = before ]; then source=7d04aaad0d1289ad794bda27b82a603b21bb4c32; fi
+            if [ "$mode" = before ]; then source=52def1e8b7223182a4e92ed07748b1d811c2ac16; fi
             git restore --source "$source" -- "${files[@]}"
             proof="$RUNNER_TEMP/frontend-$mode"
             mkdir -p "$proof/assets" "$proof/logs"
