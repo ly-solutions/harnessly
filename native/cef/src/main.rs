@@ -280,6 +280,14 @@ fn entry() -> Result<()> {
             ("--disable-field-trial-config", None),
             ("--disable-sync", None),
         ]);
+    #[cfg(feature = "smoke")]
+    let runtime = if let Ok(path) = std::env::var("HARNESSLY_CEF_BENCH_NETLOG") {
+        runtime
+            .command_line_arg("--log-net-log", Some(path))
+            .command_line_arg("--net-log-duration", Some("12"))
+    } else {
+        runtime
+    };
     #[cfg(all(feature = "smoke", target_os = "macos"))]
     let runtime = if let Some(recording) = microphone::fake_recording() {
         // The loopback peers in Apple's CI VM cannot resolve each other's mDNS

@@ -42,6 +42,8 @@ pub fn prepare(runtime: Cef, registry: &Registry, picker: bool) -> Result<Cef> {
     let workspace = workspace.is_some();
     Ok(
         runtime.with_macos_startup_window(label, title, size, minimum, move |window| {
+            #[cfg(feature = "smoke")]
+            crate::startup_mark("appkit_skeleton_prepare_enter");
             unsafe { hl_cef_startup_prepare(window, native_label.as_ptr(), workspace) };
             #[cfg(feature = "smoke")]
             crate::startup_mark("native_window_visible_requested");

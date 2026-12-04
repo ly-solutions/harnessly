@@ -3133,7 +3133,11 @@ impl<T: UserEvent> CefRuntime<T> {
     #[cfg(target_os = "macos")]
     let (early_event_loop, startup_window, early_events, early_delegate) = {
       if !is_helper {
+        #[cfg(feature = "shutdown-smoke")]
+        crate::startup_probe::mark("appkit_setup_enter");
         crate::platform::macos::setup_application();
+        #[cfg(feature = "shutdown-smoke")]
+        crate::startup_probe::mark("appkit_setup_return");
       }
       event_loop_builder.with_default_menu(false);
       if let Some(window) = runtime_args.runtime_init_attrs.startup_window.take().filter(|_| !is_helper) {
@@ -3142,8 +3146,14 @@ impl<T: UserEvent> CefRuntime<T> {
         let delegate = crate::platform::macos::set_application_event_handler(Box::new(move |event| {
           deferred.borrow_mut().push(event);
         }));
+        #[cfg(feature = "shutdown-smoke")]
+        crate::startup_probe::mark("appkit_event_loop_enter");
         let mut event_loop = event_loop_builder.build().map_err(|e| Error::CreateWindow(Box::new(e)))?;
+        #[cfg(feature = "shutdown-smoke")]
+        crate::startup_probe::mark("appkit_event_loop_return");
         let window = window.build(&mut event_loop)?;
+        #[cfg(feature = "shutdown-smoke")]
+        crate::startup_probe::mark("appkit_window_return");
         (Some(event_loop), Some(window), Some(events), Some(delegate))
       } else {
         (None, None, None, None)

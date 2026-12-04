@@ -114,7 +114,14 @@ pub fn start_relaunch(app: &AppHandle, proof: PathBuf) -> Result<()> {
             Ok(())
         };
         match measure() {
-            Ok(()) => app.exit(0),
+            Ok(()) => {
+                if env::var_os("HARNESSLY_CEF_BENCH_NETLOG").is_some() {
+                    // This is the measurement thread. CEF keeps pumping while
+                    // its bounded network trace flushes to disk.
+                    thread::sleep(Duration::from_secs(15));
+                }
+                app.exit(0);
+            }
             Err(error) => {
                 eprintln!("Desktop startup measurement failed: {error}");
                 app.exit(1);

@@ -63,8 +63,12 @@ export async function measureStartup(binary: string, root: string, profile: stri
   const profiling = process.env.HARNESSLY_TEST_MAC_STARTUP_PROFILE === '1';
   const frontend = process.env.HARNESSLY_TEST_MAC_STARTUP_FRONTEND_AB === '1';
   const nativeTrace = process.env.HARNESSLY_TEST_MAC_STARTUP_NATIVE_TRACE === '1';
+  const netLogDir =
+    process.env.HARNESSLY_TEST_MAC_STARTUP_NETLOG === '1' ? process.env.E2E_LOGS_DIR : undefined;
+  if (netLogDir) mkdirSync(netLogDir, { recursive: true });
   let launches = samples;
-  if (nativeTrace) {
+  if (netLogDir) launches = Array.from({ length: 5 }, () => samples[1]);
+  else if (nativeTrace) {
     launches = Array.from({ length: 5 }, (_, i) =>
       i % 2 === 0 ? [samples[0], samples[1]] : [samples[1], samples[0]],
     ).flat();
@@ -74,6 +78,7 @@ export async function measureStartup(binary: string, root: string, profile: stri
     if (clear.length) removeTestCaches(cache, new Set(clear));
     const locksBeforeStart = profileLocks(cache);
     const proof = join(root, 'desktop-startup-proof');
+    const netLogPath = netLogDir ? join(netLogDir, `startup-${results.length + 1}.netlog.json`) : undefined;
     rmSync(proof, { force: true });
     const requested = performance.now();
     const requestedEpoch = performance.timeOrigin + requested;
@@ -84,6 +89,7 @@ export async function measureStartup(binary: string, root: string, profile: stri
         HARNESSLY_CEF_HOME: profile,
         HARNESSLY_CEF_STARTUP_PROOF: proof,
         HARNESSLY_CEF_BENCH_EXEC_NS: execMonotonicNs,
+        HARNESSLY_CEF_BENCH_NETLOG: netLogPath,
         HARNESSLY_CEF_BENCH_DEFERRED_HUB: initialLoad === 'deferred' ? '1' : undefined,
         HARNESSLY_CEF_BENCH_PROFILE: profiling ? '1' : undefined,
       },
@@ -118,6 +124,7 @@ export async function measureStartup(binary: string, root: string, profile: stri
       const windowMs = await firstWindow;
       expect(status).toBe(0);
       expect(interactiveMs).not.toBeNull();
+      if (netLogPath) expect(JSON.parse(readFileSync(netLogPath, 'utf8')).events.length).toBeGreaterThan(0);
       if (nativeTrace) {
         for (const phase of [
           'main_enter',
