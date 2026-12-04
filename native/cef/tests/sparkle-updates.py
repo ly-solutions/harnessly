@@ -13,6 +13,7 @@ import sys
 import tempfile
 import threading
 import time
+from urllib.parse import urlsplit
 
 
 START = "93.1.0"
@@ -56,7 +57,7 @@ def prepare(original, app, identifier, version, prefix, key):
     command("codesign", "--verify", "--deep", "--strict", app)
 
 
-def run_case(name, source, tools, root, server, private, public, proof):
+def run_case(name, source, tools, root, server, private, public, proof, requests):
     identifier = "ru.harnessly.updates.smoke." + name
     directory = root / name
     directory.mkdir()
@@ -69,8 +70,13 @@ def run_case(name, source, tools, root, server, private, public, proof):
     prepare(source, target, identifier, END, prefix, public)
     for package, version in ((app, START), (target, END)):
         command("ditto", "-c", "-k", "--keepParent", package, archives / f"Harnessly-{version}.zip")
+    test_delta = name != "on-quit"
     command(tools / "generate_appcast", "--ed-key-file", "-", "--download-url-prefix", prefix,
-            "--maximum-versions", "2", "--maximum-deltas", "1", archives, input=private + "\n", text=True)
+            "--maximum-versions", "2", "--maximum-deltas", "1" if test_delta else "0",
+            archives, input=private + "\n", text=True)
+    deltas = {path.name for path in archives.glob("*.delta")}
+    if test_delta:
+        assert deltas, f"{name}: no signed delta was generated"
     binary = app / "Contents" / "MacOS" / "harnessly-cef"
     env = {
         **os.environ,
@@ -123,7 +129,18 @@ def run_case(name, source, tools, root, server, private, public, proof):
                 until("Sparkle relaunched Harnessly", lambda: subprocess.run(
                     ["pgrep", "-f", re.escape(str(binary))], capture_output=True
                 ).returncode == 0, seconds=30)
-            print(f"Passed Sparkle {name}: {START} → {END}", flush=True)
+            downloaded = {Path(path).name for path in requests if path.startswith(f"/{name}/")}
+            full = f"Harnessly-{END}.zip"
+            if test_delta:
+                assert deltas & downloaded and full not in downloaded, f"{name}: expected the delta, got {downloaded}"
+            else:
+                assert full in downloaded, f"{name}: expected the full archive, got {downloaded}"
+            transport = "delta" if test_delta else "full archive"
+            (proof / f"{name}.json").write_text(json.dumps({
+                "from": START, "to": END, "action": name, "transport": transport,
+                "assets": sorted(downloaded),
+            }))
+            print(f"Passed Sparkle {name}: {START} → {END} via {transport}", flush=True)
         finally:
             if proc.poll() is None:
                 proc.terminate()
@@ -151,7 +168,15 @@ with tempfile.TemporaryDirectory(prefix="sparkle-install-") as temp:
     private, public = keys
     server = root / "serve"
     server.mkdir()
-    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=server)
+    requests = []
+
+    class RecordingHandler(http.server.SimpleHTTPRequestHandler):
+        def log_request(self, code="-", size="-"):
+            if self.command == "GET" and code in (200, 206):
+                requests.append(urlsplit(self.path).path)
+            super().log_request(code, size)
+
+    handler = functools.partial(RecordingHandler, directory=server)
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as httpd:
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         tls.load_cert_chain(ca / "hub.pem", ca / "hub.key")
@@ -161,7 +186,7 @@ with tempfile.TemporaryDirectory(prefix="sparkle-install-") as temp:
         thread.start()
         try:
             for name in ("quit", "restart", "dismiss", "on-quit"):
-                run_case(name, source, sparkle / "bin", root, server, private, public, proof)
+                run_case(name, source, sparkle / "bin", root, server, private, public, proof, requests)
         finally:
             httpd.shutdown()
             thread.join()

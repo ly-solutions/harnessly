@@ -12,7 +12,15 @@ scratch=$(mktemp -d)
 keychain=
 cleanup() {
   if [ -f "$scratch/test-ca/ca.pem" ]; then
-    "$src/tests/macos-test-ca.sh" remove "$scratch/test-ca" || true
+    python3 - "$src/tests/macos-test-ca.sh" "$scratch/test-ca" <<'PYTHON'
+import subprocess
+import sys
+
+try:
+    subprocess.run([sys.argv[1], "remove", sys.argv[2]], timeout=15)
+except subprocess.TimeoutExpired:
+    print("The macOS trust settings did not respond during test cleanup.", file=sys.stderr)
+PYTHON
   fi
   if [ -n "$keychain" ]; then security delete-keychain "$keychain"; fi
   rm -rf "$scratch"
