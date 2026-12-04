@@ -193,7 +193,7 @@ wrap_context_menu_handler! {
       &self,
       browser: Option<&mut Browser>,
       _frame: Option<&mut Frame>,
-      _params: Option<&mut ContextMenuParams>,
+      params: Option<&mut ContextMenuParams>,
       model: Option<&mut MenuModel>,
       callback: Option<&mut RunContextMenuCallback>,
     ) -> c_int {
@@ -208,7 +208,8 @@ wrap_context_menu_handler! {
         }
         let paste = paste_command();
         let enabled = paste != UNKNOWN_COMMAND_ID && model.is_enabled(paste) != 0;
-        eprintln!("CEF smoke: Chrome edit context menu received, Paste enabled={enabled}");
+        let editable = params.is_some_and(|params| params.is_editable() != 0);
+        eprintln!("CEF smoke: Chrome context menu, editable={editable}, Paste enabled={enabled}");
         if enabled {
           callback.cont(paste, sys::cef_event_flags_t::EVENTFLAG_NONE.into());
         } else {
@@ -217,7 +218,7 @@ wrap_context_menu_handler! {
         return 1;
       }
       #[cfg(not(feature = "test-context-menu"))]
-      let _ = (browser, model, callback);
+      let _ = (browser, params, model, callback);
       #[cfg(not(feature = "test-context-menu"))]
       return 0;
     }
@@ -248,7 +249,7 @@ wrap_context_menu_handler! {
       &self,
       _browser: Option<&mut Browser>,
       _frame: Option<&mut Frame>,
-      _params: Option<&mut ContextMenuParams>,
+      params: Option<&mut ContextMenuParams>,
       model: Option<&mut MenuModel>,
     ) {
       let Some(model) = model else {
@@ -267,6 +268,24 @@ wrap_context_menu_handler! {
           model.remove(*id);
         }
       }
+
+      #[cfg(target_os = "macos")]
+      if params.as_ref().is_some_and(|params| params.is_editable() != 0)
+        && objc2_app_kit::NSPasteboard::generalPasteboard().types().is_some_and(|types| types.count() > 0)
+      {
+        // With a Chrome-style browser hosted in an AppKit child view, Chrome's
+        // menu controller can leave Paste disabled even though the editable
+        // frame accepts the AppKit Paste action. Use that same frame command.
+        let paste = paste_command();
+        if paste != UNKNOWN_COMMAND_ID {
+          if model.index_of(paste) < 0 {
+            model.add_item(paste, Some(&CefString::from("Вставить")));
+          }
+          model.set_enabled(paste, 1);
+        }
+      }
+      #[cfg(not(target_os = "macos"))]
+      let _ = params;
 
       remove_redundant_separators(model);
 
