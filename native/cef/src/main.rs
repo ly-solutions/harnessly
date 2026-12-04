@@ -252,17 +252,17 @@ fn entry() -> Result<()> {
             "PreconnectToSearch",
             "SearchEnginePreconnect2",
         ])
-        .enable_features([
-            "EnableIPv6ReachabilityOverride",
-            "SkipListAccountsWithoutGaiaCookies",
-        ])
+        .enable_features(["SkipListAccountsWithoutGaiaCookies"])
         .command_line_args([
             ("--site-per-process", None::<String>),
             ("--disable-background-networking", None),
             ("--disable-component-update", None),
             ("--disable-field-trial-config", None),
             ("--disable-sync", None),
-        ]);
+        ])
+        // CEF 154 still starts the model manifest installer with updates disabled.
+        // Harnessly updates the embedded browser through Sparkle.
+        .command_line_arg("--component-updater", Some("url-source=https://127.0.0.1:0"));
     #[cfg(feature = "smoke")]
     let runtime = if let Ok(path) = std::env::var("HARNESSLY_CEF_TEST_STARTUP_NETLOG") {
         runtime

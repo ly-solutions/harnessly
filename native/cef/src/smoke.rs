@@ -80,6 +80,9 @@ pub fn start(
                     eprintln!("CEF voice assertions failed before Quit: {error}");
                     std::fs::write(proof.with_extension("voice-error"), error.to_string())?;
                 }
+                if std::env::var("HARNESSLY_CEF_TEST_GOOGLE_PAGES").as_deref() == Ok("1") {
+                    verify_google_pages(&panel, &cdp)?;
+                }
                 println!("CEF browser and input assertions passed");
                 quit_after_proof(&ui, &proof)
             }) {
@@ -90,6 +93,49 @@ pub fn start(
             }
         }
     });
+    Ok(())
+}
+
+fn verify_google_pages(panel: &Webview, cdp: &Cdp) -> Result<()> {
+    for (name, address, service_host) in [
+        ("Google Accounts", "https://accounts.google.com/ServiceLogin?hl=en", ""),
+        ("Gmail", "https://mail.google.com/mail/u/0/", "mail.google.com"),
+        ("Google Docs", "https://docs.google.com/document/u/0/", "docs.google.com"),
+    ] {
+        panel.navigate(Url::parse(address)?)?;
+        let mut last = Value::Null;
+        wait(name, || {
+            let Ok(page) = eval(cdp, None, r"(() => {
+                const email = document.querySelector('input[type=email]:not(:disabled)');
+                const next = new URLSearchParams(location.search).get('continue');
+                let continuedHost = '';
+                if (next) {
+                    try { continuedHost = new URL(next).hostname; } catch {}
+                }
+                return {
+                    host: location.hostname,
+                    path: location.pathname,
+                    email: Boolean(email?.getClientRects().length),
+                    continuedHost,
+                    loaded: document.readyState !== 'loading',
+                    bridge: typeof window.harnessly !== 'undefined' || typeof window.ipc !== 'undefined',
+                };
+            })()") else {
+                return Ok(None);
+            };
+            last = page;
+            let sign_in = last["host"] == "accounts.google.com" && last["email"] == true
+                && (service_host.is_empty() || last["continuedHost"] == service_host);
+            let docs_landing = service_host == "docs.google.com"
+                && last["host"] == "workspace.google.com"
+                && last["path"].as_str().is_some_and(|path| path.starts_with("/products/docs"));
+            Ok(
+                (last["loaded"] == true && last["bridge"] == false && (sign_in || docs_landing))
+                    .then_some(()),
+            )
+        }).map_err(|error| format!("{error} (last Google page: {last})"))?;
+        println!("Passed: signed-out {name} opens in the isolated browser pane");
+    }
     Ok(())
 }
 

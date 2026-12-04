@@ -79,16 +79,6 @@ kill -0 "$logger"
 grep -qF 'Filtering the log data' "$proof/policy.log"
 
 if [ "${HARNESSLY_CEF_RECORD_STARTUP_NETLOG:-}" = 1 ]; then
-  xcrun swift -e '
-    import AppKit
-    guard let pidText = CommandLine.arguments.last, let pid = Int32(pidText),
-          let app = NSRunningApplication(processIdentifier: pid), app.bundleIdentifier == "ru.harnessly.desktop",
-          app.terminate() else { exit(1) }
-  ' -- "$pid"
-  for _ in {1..100}; do
-    kill -0 "$pid" 2>/dev/null || break
-    sleep .1
-  done
   python3 -m json.tool "$proof/startup-netlog.json" >/dev/null
 fi
 
