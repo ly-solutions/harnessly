@@ -49,7 +49,7 @@ func (s *Service) MachineReport(machineID string, raw json.RawMessage) bool {
 		return true
 	}
 	safego.Go("dot report", func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		if err := s.takeMachineReport(ctx, machineID, e); err != nil {
 			s.d.Log.Warn("dot report not taken", "machine", machineID, "run", e.RunID, "error", err)

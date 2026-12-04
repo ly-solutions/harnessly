@@ -86,3 +86,58 @@ func (s *Service) selfPushConnection(ctx context.Context, userID string) (Connec
 	}
 	return Connection{}, "", ErrNoSelfPush
 }
+
+// SendTelegramChat sends a message to chatID through the person's own managed telegram-account connection.
+// Must only be called when the person explicitly clicked a send confirmation button in their own session.
+func (s *Service) SendTelegramChat(ctx context.Context, userID, chatID, text string) (string, error) {
+	chatID = strings.TrimSpace(chatID)
+	text = strings.TrimSpace(text)
+	if userID == "" || chatID == "" || text == "" {
+		return "", errors.New("chat and text are required")
+	}
+	if r := []rune(text); len(r) > selfPushMax {
+		text = string(r[:selfPushMax-1]) + "…"
+	}
+	rows, err := s.db.Query(ctx, `SELECT `+connCols+` FROM connections WHERE managed = 1 AND owner_id = ? AND scope = ? AND kind = 'connector' ORDER BY created_at, id`,
+		userID, ScopeUser)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	var target Connection
+	for rows.Next() {
+		c, err := scanConnection(rows)
+		if err != nil {
+			return "", err
+		}
+		if c.Config["connector"] == "telegram-account" && c.Config[hubproto.ConfigOriginID] != "" && c.Version > 0 {
+			target = c
+			break
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return "", err
+	}
+	if target.ID == "" {
+		return "", ErrNoSelfPush
+	}
+	args, _ := json.Marshal(map[string]string{"chat": chatID, "text": text})
+	id := make([]byte, 12)
+	_, _ = rand.Read(id)
+	call := hubproto.ConnCall{
+		CallID:     "dot-send-" + hex.EncodeToString(id),
+		Connection: target.ID,
+		Version:    target.Version,
+		Tool:       "send",
+		Args:       args,
+		ViaHolder:  true,
+	}
+	res, err := s.Call(context.WithValue(ctx, approvedNativeKey{}, true), Caller{User: userID}, call)
+	if err != nil {
+		return target.ID, err
+	}
+	if res.Outcome != hubproto.CallOK {
+		return target.ID, errors.New("telegram send failed: " + res.Outcome + " " + res.Error)
+	}
+	return target.ID, nil
+}

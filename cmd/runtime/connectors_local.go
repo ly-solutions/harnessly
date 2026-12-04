@@ -41,7 +41,17 @@ func localTools(ctx context.Context, d deps, b hubproto.Binding) ([]hubproto.Con
 	id := b.Config[hubproto.ConfigOriginID]
 	switch b.Config[hubproto.ConfigLocal] {
 	case hubproto.LocalMCP:
-		specs, err := mcpFor(d).ToolSpecsExact(ctx, id)
+		ms := mcpFor(d)
+		srv, err := ms.GetExact(id)
+		if err != nil {
+			return nil, err
+		}
+		var specs []mcpconn.ToolSpec
+		if srv.Transport == mcpconn.API {
+			specs = mcpconn.APIPollTools(srv)
+		} else {
+			specs, err = ms.ToolSpecsExact(ctx, id)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -81,7 +91,19 @@ func callLocal(ctx context.Context, d deps, b hubproto.Binding, tool string, arg
 	id := b.Config[hubproto.ConfigOriginID]
 	switch b.Config[hubproto.ConfigLocal] {
 	case hubproto.LocalMCP:
-		out, err := mcpFor(d).CallToolExact(ctx, id, tool, args)
+		ms := mcpFor(d)
+		srv, err := ms.GetExact(id)
+		if err != nil {
+			return nil, err
+		}
+		if srv.Transport == mcpconn.API {
+			ctx, err := ms.WithPinnedAccount(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+			return ms.CallAPIPoll(ctx, srv, tool, args)
+		}
+		out, err := ms.CallToolExact(ctx, id, tool, args)
 		if errors.Is(err, mcpconn.ErrOutcomeUnknown) {
 			return nil, &connectors.Said{Message: mcpconn.ErrOutcomeUnknown.Error()}
 		}
@@ -136,7 +158,15 @@ func localPublishable(d deps) map[[2]string]string {
 func publishLocalOnce(ctx context.Context, d deps, h hubLink) (off bool, err error) {
 	want := localPublishable(d)
 	for k, name := range want {
-		if _, err := h.PublishLocal(ctx, hubproto.PublishLocal{Origin: k[1], Kind: k[0], Name: name}); err != nil {
+		publish := hubproto.PublishLocal{Origin: k[1], Kind: k[0], Name: name}
+		if publish.Kind == hubproto.LocalMCP {
+			srv, err := mcpFor(d).GetExact(publish.Origin)
+			if err != nil {
+				continue
+			}
+			publish.AuthRevision = srv.AuthRevision
+		}
+		if _, err := h.PublishLocal(ctx, publish); err != nil {
 			var ce *agent.ConnError
 			if errors.As(err, &ce) && ce.Code == "local_tools_off" {
 				return true, nil

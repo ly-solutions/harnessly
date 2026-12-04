@@ -71,7 +71,8 @@ type Server struct {
 	Transport Transport `json:"transport"`
 	Auth      Auth      `json:"auth"`
 	// HeaderName is the header that carries the typed credential (auth "header").
-	HeaderName string `json:"headerName,omitempty"`
+	HeaderName   string `json:"headerName,omitempty"`
+	AuthRevision int64  `json:"authRevision,omitempty"` // records a deliberate new sign-in, excluding token refresh
 	// OAuthUnavailable: the server signs in with OAuth but lets no new client register, so it takes a typed token.
 	OAuthUnavailable bool   `json:"oauthUnavailable,omitempty"`
 	CatalogID        string `json:"catalogId,omitempty"`

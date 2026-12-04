@@ -73,18 +73,25 @@ install -m 755 "$sparkle_dir/bin/generate_appcast" "$out/generate_appcast"
 install -m 755 "$sparkle_dir/bin/sign_update" "$out/sign_update"
 
 build_app() (
+  local config=$1
+  shift
   cd "$src"
-  TAURI_CEF_HELPER_USE_APP_BINARY=1 cargo tauri build --bundles app --config "$scratch/bundle.json" "$@" -- --locked
+  TAURI_CEF_HELPER_USE_APP_BINARY=1 cargo tauri build --bundles app --config "$config" "$@" -- --locked
 )
 name=$(jq -er .productName "$src/tauri.conf.json")
 app="$src/target/release/bundle/macos/$name.app"
 if [ "$identity" = - ]; then
-  build_app --features smoke
+  # Chromium's sandboxed audio utility can read the signed bundle's resources.
+  python3 "$src/tests/voice_fixture.py" "$scratch/microphone.wav"
+  jq --arg wav "$scratch/microphone.wav" '.bundle.macOS.files["Resources/SmokeMicrophone.wav"]=$wav' \
+    "$scratch/bundle.json" > "$scratch/smoke.json"
+  build_app "$scratch/smoke.json" --features smoke
   installed="$scratch/installed/$name.app"
   mkdir "$scratch/installed"
   ditto "$app" "$installed"
   codesign --verify --deep --strict --verbose=2 "$installed"
-  python3 "$src/tests/run-smoke.py" "$installed"
+  # Publishing requires clean Quit. The synthetic audio probe runs separately.
+  HARNESSLY_CEF_SKIP_VOICE_SMOKE="$publish" python3 "$src/tests/run-smoke.py" "$installed"
   if [ "${HARNESSLY_TEST_SPARKLE:-}" = true ]; then
     "$src/tests/macos-test-ca.sh" install "$scratch/test-ca"
     python3 "$src/tests/sparkle-updates.py" "$installed" "$sparkle_dir" "$scratch/test-ca" "$out/sparkle-proof"
@@ -96,8 +103,10 @@ if [ "$publish" = 1 ]; then
   jq --arg plist "$src/Info.plist" '.bundle.macOS.infoPlist=$plist' "$scratch/bundle.json" > "$scratch/release.json"
   mv "$scratch/release.json" "$scratch/bundle.json"
 fi
-build_app
+build_app "$scratch/bundle.json"
+test ! -e "$app/Contents/Resources/SmokeMicrophone.wav"
 codesign --verify --deep --strict --verbose=2 "$app"
+python3 "$src/tests/verify-media-signing.py" "$app"
 test -x "$app/Contents/MacOS/Harnessly Agent"
 test -d "$app/Contents/Frameworks/Sparkle.framework"
 if [ "$identity" != - ]; then

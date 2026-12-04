@@ -70,6 +70,16 @@ func TestShouldIngestBusEventFiltersNoiseAndClassifiesTrust(t *testing.T) {
 			wantDedupe: "bus:telegram-account:tg:-1001",
 		},
 		{
+			name: "group mentioned (tgaccount fact key) allowed as external",
+			ev: eventbus.Event{
+				Owner: "u1", Type: "chat.message", Source: "telegram-account", Thread: "tg:-1002",
+				Facts: map[string]string{"chat": "group", "mentioned": "true"},
+			},
+			wantAllow:  true,
+			wantSource: SourceExternal,
+			wantDedupe: "bus:telegram-account:tg:-1002",
+		},
+		{
 			name: "incoming private DM allowed as external",
 			ev: eventbus.Event{
 				Owner: "u1", Type: "chat.message", Source: "telegram-account", Thread: "tg:42", Mine: false,
@@ -272,5 +282,87 @@ func TestConnectedMachineSkipsRecentlyFailedPreferred(t *testing.T) {
 	}
 	if got := s.connectedMachineFor(ctx, "u1", "m-bad"); got != "m-good" {
 		t.Fatalf("m-bad recently failed: got %q, want m-good", got)
+	}
+}
+
+func TestBusDropsSystemTelegramAndNoiseWebhooks(t *testing.T) {
+	if allow, _, _, reason := ShouldIngestBusEvent(eventbus.Event{
+		Owner: "u1", Type: "chat.message", Source: "telegram-account", Actor: "Telegram", Thread: "tg:777000",
+		Facts: map[string]string{"chat": "private"},
+	}); allow || reason != "skipped_system_chat" {
+		t.Fatalf("tg:777000: got (%v,%q)", allow, reason)
+	}
+	for _, kind := range []string{"ci.passed", "ci.canceled", "push", "gitlab.release"} {
+		if allow, _, _, reason := ShouldIngestBusEvent(eventbus.Event{
+			Owner: "u1", Type: "webhook.received", Source: "webhook", Ext: "e1",
+			Facts: map[string]string{"kind": kind},
+		}); allow || reason != "skipped_webhook_noise" {
+			t.Fatalf("webhook %s: got (%v,%q)", kind, allow, reason)
+		}
+	}
+	if allow, _, _, _ := ShouldIngestBusEvent(eventbus.Event{
+		Owner: "u1", Type: "webhook.received", Source: "webhook", Ext: "e2",
+		Facts: map[string]string{"kind": "ci.failed"},
+	}); !allow {
+		t.Fatalf("ci.failed should be allowed")
+	}
+}
+
+func TestTelegramDraftActionSendsOnClick(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	db := storetest.Open(t)
+	if err := db.S().CreateUser(ctx, &store.User{ID: "u1", Email: "alex@example.com", Name: "Alex"}); err != nil {
+		t.Fatalf("seed user: %v", err)
+	}
+	var sentChat, sentText string
+	s := New(Deps{
+		DB:  db,
+		Now: func() time.Time { return now },
+		SendTelegram: func(_ context.Context, _, chatID, text string) error {
+			sentChat, sentText = chatID, text
+			return nil
+		},
+	})
+	promptCtx, _ := json.Marshal(BusDeltaContext{Source: "telegram-account", Thread: "tg:98765"})
+	run, err := s.QueueRun(ctx, "u1", TriggerDelta, SourceExternal, "bus:tg:98765", "", string(promptCtx))
+	if err != nil {
+		t.Fatalf("QueueRun: %v", err)
+	}
+	rawTok, tokHash := newToken()
+	_, _ = db.Exec(ctx, `UPDATE dot_worker_runs SET status = ?, result_token_hash = ?, machine_id = 'm1' WHERE id = ?`,
+		RunRunning, tokHash, run.ID)
+
+	if err := s.takeMachineReport(ctx, "m1", machineReport{
+		RunID:       run.ID,
+		ResultToken: rawTok,
+		Summary:     "Стас спрашивает, занят ли ты.",
+		Artifacts: []map[string]any{
+			{"kind": "draft", "title": "Черновик ответа", "body": "Привет! Свободен, что случилось?"},
+		},
+	}); err != nil {
+		t.Fatalf("takeMachineReport: %v", err)
+	}
+
+	msgs, err := s.ListMessages(ctx, "u1", 5)
+	if err != nil || len(msgs) != 1 {
+		t.Fatalf("expected 1 message, got %v %v", msgs, err)
+	}
+	if len(msgs[0].Actions) == 0 || msgs[0].Actions[0].Kind != "send_tg" {
+		t.Fatalf("expected primary send_tg button, got %+v", msgs[0].Actions)
+	}
+	if msgs[0].Attachment == nil || msgs[0].Attachment.Meta["telegramChat"] != "98765" {
+		t.Fatalf("expected telegramChat=98765 in meta, got %+v", msgs[0].Attachment)
+	}
+
+	updated, err := s.CompleteMessageAction(ctx, "u1", msgs[0].ID, "send_tg", "")
+	if err != nil {
+		t.Fatalf("CompleteMessageAction send_tg: %v", err)
+	}
+	if sentChat != "98765" || sentText != "Привет! Свободен, что случилось?" {
+		t.Fatalf("unexpected telegram send: chat=%q text=%q", sentChat, sentText)
+	}
+	if !updated.Actions[0].Done {
+		t.Fatalf("expected send_tg action marked done")
 	}
 }

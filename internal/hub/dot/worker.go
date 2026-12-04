@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/hub/httpx"
+	"github.com/ly-solutions/harnessly/internal/hub/sources"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
 )
@@ -45,6 +46,9 @@ func (s *Service) Tick(ctx context.Context) {
 	}
 	if err := s.AutoLinkChats(ctx); err != nil && ctx.Err() == nil {
 		s.d.Log.Warn("dot auto-link chats failed", "error", err)
+	}
+	if err := s.SweepScout(ctx); err != nil && ctx.Err() == nil {
+		s.d.Log.Warn("dot scout sweep failed", "error", err)
 	}
 	if err := s.DispatchQueued(ctx); err != nil && ctx.Err() == nil {
 		s.d.Log.Warn("dot dispatch queued failed", "error", err)
@@ -129,7 +133,7 @@ func (s *Service) QueueRun(ctx context.Context, userID, triggerKind, sourceKind,
 	}
 	if _, err := s.d.DB.Exec(ctx, `INSERT INTO dot_worker_runs
 		(id, user_id, trigger_kind, source_kind, safety_mode, dedupe_key, status, prompt_context, watch_item_id, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
 		run.ID, run.UserID, run.TriggerKind, run.SourceKind, run.SafetyMode, run.DedupeKey,
 		run.Status, run.PromptContext, run.WatchItemID, run.CreatedAt); err != nil {
 		return WorkerRun{}, err
@@ -273,7 +277,34 @@ func (s *Service) startRunOnMachine(ctx context.Context, run WorkerRun, machineI
 		return nil
 	}
 
-	prompt := s.buildWorkerPrompt(run)
+	var prompt string
+	if run.TriggerKind == TriggerScout {
+		var t scoutTarget
+		if s.d.Sources == nil || json.Unmarshal([]byte(run.PromptContext), &t) != nil || !s.isEnabledForUser(ctx, run.UserID) {
+			_, err := s.d.DB.Exec(ctx, "UPDATE dot_worker_runs SET status = ?, result_token_hash = '', finished_at = ? WHERE id = ?", RunSkipped, now, run.ID)
+			return err
+		}
+		options, optionErr := s.d.Sources.ScoutOptions(ctx, run.UserID, t.Connection, t.Version)
+		if optionErr != nil || len(options) == 0 {
+			_, err := s.d.DB.Exec(ctx, "UPDATE dot_worker_runs SET status = ?, result_token_hash = '', finished_at = ? WHERE id = ?", RunDone, now, run.ID)
+			if err != nil {
+				return err
+			}
+			reason := "в каталоге нет подходящих читающих инструментов"
+			if optionErr != nil && !errors.Is(optionErr, sources.ErrNotFound) {
+				reason = "не удалось прочитать каталог инструментов"
+			}
+			_, err = s.closeScout(ctx, run, reason, nil)
+			return err
+		}
+		c, err := s.d.Sources.Connection(ctx, t.Connection)
+		if err != nil {
+			return err
+		}
+		prompt = s.scoutPrompt(c.Name, options)
+	} else {
+		prompt = s.buildWorkerPrompt(run)
+	}
 	params := map[string]any{
 		"workspaceId":   nil,
 		"cwd":           nil,
@@ -431,9 +462,9 @@ func (s *Service) HandleReport(ctx context.Context, rep WorkerReport) (*Message,
 	}
 	var run WorkerRun
 	var storedHash string
-	err := s.d.DB.QueryRow(ctx, `SELECT id, user_id, trigger_kind, source_kind, safety_mode, status, result_token_hash, machine_id, conversation_id, watch_item_id
+	err := s.d.DB.QueryRow(ctx, `SELECT id, user_id, trigger_kind, source_kind, safety_mode, status, result_token_hash, machine_id, conversation_id, watch_item_id, prompt_context
 		FROM dot_worker_runs WHERE id = ?`, rep.RunID).Scan(
-		&run.ID, &run.UserID, &run.TriggerKind, &run.SourceKind, &run.SafetyMode, &run.Status, &storedHash, &run.MachineID, &run.ConversationID, &run.WatchItemID)
+		&run.ID, &run.UserID, &run.TriggerKind, &run.SourceKind, &run.SafetyMode, &run.Status, &storedHash, &run.MachineID, &run.ConversationID, &run.WatchItemID, &run.PromptContext)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, httpx.New(http.StatusNotFound, "run_not_found", "Запуск не найден")
 	}
@@ -449,9 +480,41 @@ func (s *Service) HandleReport(ctx context.Context, rep WorkerReport) (*Message,
 	if rep.Error != "" {
 		finalStatus = RunFailed
 	}
-	if _, err := s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET status = ?, error = ?, finished_at = ?, result_token_hash = '' WHERE id = ?`,
-		finalStatus, rep.Error, now, run.ID); err != nil {
+	saved, err := s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET status = ?, error = ?, finished_at = ?, result_token_hash = ''
+        WHERE id = ? AND result_token_hash = ? AND status = ?`, finalStatus, rep.Error, now, run.ID, storedHash, RunRunning)
+	if err != nil {
 		return nil, err
+	}
+	if n, _ := saved.RowsAffected(); n == 0 {
+		return nil, httpx.New(http.StatusConflict, "run_closed", "Запуск уже завершён")
+	}
+	if run.TriggerKind == TriggerScout {
+		if s.d.Sources == nil || !s.isEnabledForUser(ctx, run.UserID) {
+			return nil, nil
+		}
+		var t scoutTarget
+		var pick struct {
+			Choices []sources.ScoutChoice `json:"choices"`
+		}
+		if json.Unmarshal([]byte(run.PromptContext), &t) != nil {
+			return nil, nil
+		}
+		if rep.Error != "" || json.Unmarshal([]byte(rep.StepNote), &pick) != nil {
+			return s.closeScout(ctx, run, "разведка не вернула список опросов", nil)
+		}
+		reason := "разведка не нашла полезного опроса"
+		if len(pick.Choices) == 0 && rep.Body != "" {
+			reason = plainScoutLine(rep.Body)
+		}
+		found, err := s.d.Sources.FinishScout(ctx, run.UserID, t.Connection, t.Version, pick.Choices)
+		if err != nil {
+			s.d.Log.Warn("dot scout recipe verification failed", "run", run.ID, "error", err)
+			reason = "повторный опрос не подтвердил выбранные источники"
+			if errors.Is(err, sources.ErrScoutBudget) {
+				reason = "достигнут лимит опросов Дота"
+			}
+		}
+		return s.closeScout(ctx, run, reason, found)
 	}
 	// Apply structured watch updates even when the report is quiet (e.g. silent reminder or closing a done case).
 	var createdWatchID string
@@ -499,6 +562,7 @@ func (s *Service) HandleReport(ctx context.Context, rep WorkerReport) (*Message,
 	if watchItemID == "" {
 		watchItemID = createdWatchID
 	}
+	enrichTelegramDraftAction(&rep, run.PromptContext)
 	msg, err := s.AppendMessage(ctx, Message{
 		UserID:          run.UserID,
 		Role:            RoleDot,
@@ -518,13 +582,46 @@ func (s *Service) HandleReport(ctx context.Context, rep WorkerReport) (*Message,
 	return &msg, nil
 }
 
-const machineFailureCooldown = 2 * time.Hour
+const machineFailureCooldown = 24 * time.Hour
+
+func enrichTelegramDraftAction(rep *WorkerReport, promptCtx string) {
+	if rep.Attachment == nil || rep.Attachment.Kind != "draft" || strings.TrimSpace(rep.Attachment.Preview) == "" {
+		return
+	}
+	chatID := ""
+	if rep.Attachment.Meta != nil {
+		chatID = strings.TrimSpace(rep.Attachment.Meta["telegramChat"])
+	}
+	if chatID == "" {
+		var bus BusDeltaContext
+		if json.Unmarshal([]byte(promptCtx), &bus) == nil && strings.HasPrefix(bus.Thread, "tg:") {
+			chatID = strings.TrimSpace(strings.TrimPrefix(bus.Thread, "tg:"))
+		}
+	}
+	if chatID == "" {
+		return
+	}
+	if rep.Attachment.Meta == nil {
+		rep.Attachment.Meta = map[string]string{}
+	}
+	rep.Attachment.Meta["telegramChat"] = chatID
+	for _, a := range rep.Actions {
+		if a.Kind == "send_tg" {
+			return
+		}
+	}
+	rep.Actions = []ActionButton{
+		{ID: "send_tg", Label: "Отправить в Telegram", Primary: true, Kind: "send_tg", DoneText: "Отправлено в Telegram"},
+		{ID: "copy", Label: "Скопировать", Kind: "copy", DoneText: "Скопировано"},
+		{ID: "dismiss", Label: "Пропустить", Kind: "dismiss", DoneText: "Пропущено"},
+	}
+}
 
 func (s *Service) connectedMachineFor(ctx context.Context, userID, preferred string) string {
 	if s.d.Links == nil {
 		return ""
 	}
-	unhealthy := s.recentFailedMachines(ctx, userID)
+	unhealthy, lastDone := s.machineHealth(ctx, userID)
 	rows, err := s.d.DB.Query(ctx, `SELECT m.id FROM machines m
 		JOIN users u ON u.id = m.created_by AND u.disabled_at IS NULL
 		WHERE m.created_by = ? AND `+store.SQLOwnKeys+` AND m.revoked_at IS NULL AND m.disabled_at IS NULL
@@ -533,7 +630,8 @@ func (s *Service) connectedMachineFor(ctx context.Context, userID, preferred str
 		return ""
 	}
 	defer rows.Close()
-	var healthyFirst, fallbackPreferred, fallbackFirst string
+	var healthyBest, fallbackPreferred, fallbackFirst string
+	var healthyBestDone int64 = -1
 	for rows.Next() {
 		var id string
 		if rows.Scan(&id) != nil || s.d.Links.Get(id) == nil {
@@ -543,8 +641,10 @@ func (s *Service) connectedMachineFor(ctx context.Context, userID, preferred str
 			if preferred != "" && id == preferred {
 				return id
 			}
-			if healthyFirst == "" {
-				healthyFirst = id
+			d := lastDone[id]
+			if healthyBest == "" || d > healthyBestDone {
+				healthyBest = id
+				healthyBestDone = d
 			}
 			continue
 		}
@@ -555,8 +655,8 @@ func (s *Service) connectedMachineFor(ctx context.Context, userID, preferred str
 			fallbackFirst = id
 		}
 	}
-	if healthyFirst != "" {
-		return healthyFirst
+	if healthyBest != "" {
+		return healthyBest
 	}
 	if fallbackPreferred != "" {
 		return fallbackPreferred
@@ -564,10 +664,11 @@ func (s *Service) connectedMachineFor(ctx context.Context, userID, preferred str
 	return fallbackFirst
 }
 
-// recentFailedMachines returns machine IDs whose latest finished Dot run within machineFailureCooldown failed
-// (for example, an expired CLI login timing out after 15m), so healthy machines take priority automatically.
-func (s *Service) recentFailedMachines(ctx context.Context, userID string) map[string]bool {
-	out := map[string]bool{}
+// machineHealth inspects finished Dot runs within machineFailureCooldown:
+// a machine whose latest finished run failed is marked unhealthy, and healthy machines are ranked by latest done run.
+func (s *Service) machineHealth(ctx context.Context, userID string) (unhealthy map[string]bool, lastDoneMap map[string]int64) {
+	unhealthy = map[string]bool{}
+	lastDoneMap = map[string]int64{}
 	since := store.Ms(s.d.Now().Add(-machineFailureCooldown))
 	rows, err := s.d.DB.Query(ctx, `SELECT machine_id,
 		MAX(CASE WHEN status = ? THEN finished_at ELSE 0 END) AS last_done,
@@ -576,15 +677,18 @@ func (s *Service) recentFailedMachines(ctx context.Context, userID string) map[s
 		WHERE user_id = ? AND machine_id <> '' AND finished_at >= ?
 		GROUP BY machine_id`, RunDone, RunFailed, userID, since)
 	if err != nil {
-		return out
+		return unhealthy, lastDoneMap
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var mid string
 		var lastDone, lastFail int64
-		if rows.Scan(&mid, &lastDone, &lastFail) == nil && lastFail > lastDone {
-			out[mid] = true
+		if rows.Scan(&mid, &lastDone, &lastFail) == nil {
+			lastDoneMap[mid] = lastDone
+			if lastFail > lastDone {
+				unhealthy[mid] = true
+			}
 		}
 	}
-	return out
+	return unhealthy, lastDoneMap
 }

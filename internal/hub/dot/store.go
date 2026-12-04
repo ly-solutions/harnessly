@@ -464,6 +464,30 @@ func (s *Service) CompleteMessageAction(ctx context.Context, userID, msgID, acti
 	found := false
 	for i := range m.Actions {
 		if m.Actions[i].ID == actionID {
+			if !m.Actions[i].Done && strings.HasPrefix(m.Actions[i].Kind, "scout_") {
+				if s.d.Sources == nil {
+					return Message{}, httpx.New(http.StatusBadRequest, "scout_action_unavailable", "Опрос недоступен")
+				}
+				if err := s.d.Sources.ScoutAction(ctx, userID, m.Actions[i].Payload, m.Actions[i].Kind); err != nil {
+					return Message{}, httpx.New(http.StatusBadRequest, "scout_action_failed", "Не удалось изменить опрос")
+				}
+			}
+			if !m.Actions[i].Done && m.Actions[i].Kind == "send_tg" {
+				chatID := ""
+				text := ""
+				if m.Attachment != nil {
+					if m.Attachment.Meta != nil {
+						chatID = strings.TrimSpace(m.Attachment.Meta["telegramChat"])
+					}
+					text = strings.TrimSpace(m.Attachment.Preview)
+				}
+				if s.d.SendTelegram == nil || chatID == "" || text == "" {
+					return Message{}, httpx.New(http.StatusBadRequest, "cannot_send", "Не удалось определить чат Telegram для отправки")
+				}
+				if err := s.d.SendTelegram(ctx, userID, chatID, text); err != nil {
+					return Message{}, httpx.New(http.StatusBadGateway, "telegram_send_failed", "Не удалось отправить в Telegram: "+err.Error())
+				}
+			}
 			m.Actions[i].Done = true
 			if doneText != "" {
 				m.Actions[i].DoneText = doneText

@@ -240,3 +240,23 @@ func must[T any](v T, err error) T {
 	}
 	return v
 }
+
+func TestDraftSnapshotIgnoresVolatileFields(t *testing.T) {
+	f := &fakeMCP{
+		specs: []mcpconn.ToolSpec{{Name: "list_jobs", Annotations: &mcpconn.ToolAnnotations{ReadOnlyHint: yes()}}},
+		jobs:  []map[string]any{{"name": "Job 1", "status": "queued", "updatedAt": "yesterday"}},
+	}
+	ctx := WithMCP(context.Background(), f)
+	r, items, err := Draft(ctx, DraftInput{Server: "gen", Tool: "list_jobs"})
+	if err != nil || r.Strategy != "snapshot-diff" || len(items) != 1 {
+		t.Fatalf("draft: %+v %v %v", r, items, err)
+	}
+	f.jobs[0]["updatedAt"] = "today"
+	if got, err := Verify(ctx, "gen", r, false); err != nil || len(got) != 1 || got[0].ID != items[0].ID {
+		t.Fatalf("verify: %+v %v", got, err)
+	}
+	f.jobs[0]["status"] = "finished"
+	if got, err := Try(ctx, "gen", r, false); err != nil || len(got) != 1 || got[0].ID == items[0].ID {
+		t.Fatalf("snapshot did not change: %+v %v", got, err)
+	}
+}

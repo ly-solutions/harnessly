@@ -80,7 +80,7 @@ func run(ctx context.Context, in connectors.Instance, r Recipe, cursor string, m
 		if srv.Transport != mcpconn.API {
 			return res, connectors.Sayf("%s is not an API connection: a recipe with a path asks an API", srv.Name)
 		}
-	} else if err := guard(ctx, in, srv, r.Tool, r.Via); err != nil {
+	} else if err := guard(ctx, in, srv, r.Tool, r.Via, r.Scout); err != nil {
 		trace(in, connectors.TraceWarn, "guard refused "+r.Tool+": "+connectors.Say(err), map[string]any{"server": srv.Name, "tool": r.Tool, "reason": connectors.Say(err)})
 		return res, err
 	}
@@ -265,6 +265,9 @@ const factMax = 120
 func (r Recipe) mapThing(v any) (thing, bool) {
 	t := thing{id: str(pick(v, r.ID)), actor: field(v, r.Actor), title: field(v, r.Title),
 		url: field(v, r.URL), thread: field(v, r.Thread)}
+	if r.Strategy == "snapshot-diff" {
+		t.id = snapshotID(v, r.Ignore)
+	}
 	if t.id == "" || !r.passes(v) {
 		return t, false
 	}
@@ -275,6 +278,9 @@ func (r Recipe) mapThing(v any) (thing, bool) {
 		t.cursor = str(pick(v, r.Cursor))
 	}
 	for _, f := range r.Facts {
+		if r.Scout && f == "summary" {
+			continue
+		}
 		if s := str(pick(v, f)); s != "" {
 			if t.facts == nil {
 				t.facts = map[string]string{}

@@ -60,6 +60,7 @@ type Deps struct {
 	// LocalTools says a person's machine may publish its connections with their keys left on it (the rollout
 	// switch connections-local-tools). nil: publish_local is refused.
 	LocalTools func(ctx context.Context, by Caller) bool
+	ScoutLocal func(ctx context.Context, by Caller) bool
 }
 
 // Timings of the protocol (docs/hub/sources.md, «Перепривязка»).
@@ -95,6 +96,7 @@ type Service struct {
 	callbackURL string
 	transport   func(machine string) http.RoundTripper
 	localTools  func(ctx context.Context, by Caller) bool
+	scoutLocal  func(context.Context, Caller) bool
 
 	mu sync.Mutex
 	// leaderSince is when this replica began to lead the rebinding (zero while it does not).
@@ -118,7 +120,7 @@ func New(d Deps) *Service {
 	return &Service{db: d.DB, bus: d.Bus, link: d.Link, log: d.Log.With("part", "sources"), now: d.Now, memo: newSealer(d.MasterKey),
 		secret: d.Secret, noSpool: d.NoSpool,
 		oauthNet: d.OAuth, oauthHTTP: d.OAuth.client(), callbackURL: d.CallbackURL, transport: d.Transport,
-		localTools: d.LocalTools}
+		localTools: d.LocalTools, scoutLocal: d.ScoutLocal}
 }
 
 // ErrNotFound is a connection or a source that is not there.

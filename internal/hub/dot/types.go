@@ -19,6 +19,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/hub/httpx"
 	"github.com/ly-solutions/harnessly/internal/hub/link"
 	"github.com/ly-solutions/harnessly/internal/hub/ratelimit"
+	"github.com/ly-solutions/harnessly/internal/hub/sources"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
 )
 
@@ -112,17 +113,22 @@ type BellFunc func(ctx context.Context, userID, email, icon, key, title, text, l
 // TelegramFunc pushes a short text to the person's own Telegram and reports whether it was sent.
 type TelegramFunc func(ctx context.Context, userID, text string) bool
 
+// SendTelegramFunc sends a confirmed draft reply to a specific Telegram chat through the person's own connection.
+type SendTelegramFunc func(ctx context.Context, userID, chatID, text string) error
+
 // Deps configures the Dot service.
 type Deps struct {
-	DB       *store.DB
-	Gate     Gate
-	Links    Linker
-	Limiter  *ratelimit.Limiter
-	Require  func(func(http.ResponseWriter, *http.Request, *auth.Principal) error) httpx.Handler
-	Bell     BellFunc
-	Telegram TelegramFunc
-	Log      *slog.Logger
-	Now      func() time.Time
+	DB           *store.DB
+	Sources      *sources.Service
+	Gate         Gate
+	Links        Linker
+	Limiter      *ratelimit.Limiter
+	Require      func(func(http.ResponseWriter, *http.Request, *auth.Principal) error) httpx.Handler
+	Bell         BellFunc
+	Telegram     TelegramFunc
+	SendTelegram SendTelegramFunc
+	Log          *slog.Logger
+	Now          func() time.Time
 	// EnvPrefix starts every variable the worker is given: the machine's runtime lets a started chat set only its own
 	// prefix's (RUNTIME_START_ENV_PREFIX), HARNESS_ by default, another where the operator set one. EnvPrefixOf reads it off
 	// the hub's automations token variable, which is set to match it.

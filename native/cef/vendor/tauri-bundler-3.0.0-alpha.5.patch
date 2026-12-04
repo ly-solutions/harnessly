@@ -1,6 +1,6 @@
 --- a/src/bundle/macos/app.rs
 +++ b/src/bundle/macos/app.rs
-@@ -572 +572,8 @@
+@@ -572 +572,14 @@
 -  let helper_binary = cef_helper::build(settings)?;
 +  // Applications with cef_entry_point can run their own renderer hook. Use
 +  // the binary that actually links their runtime fork, before nested signing.
@@ -10,3 +10,15 @@
 +    } else {
 +      cef_helper::build(settings)?
 +    };
++
++  // Match the application's usage descriptions before signing. Chromium's
++  // audio utility runs in a helper process and macOS attributes TCC there.
++  let app_info = plist::Value::from_file(bundle_directory.join("Info.plist"))?
++    .into_dictionary()
++    .unwrap_or_default();
+@@ -626,0 +640,5 @@
++    for key in ["NSMicrophoneUsageDescription", "NSCameraUsageDescription"] {
++      if let Some(value) = app_info.get(key) {
++        plist.insert(key.into(), value.clone());
++      }
++    }
