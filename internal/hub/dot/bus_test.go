@@ -242,3 +242,35 @@ func TestReportArtifactsCreateWatchAndDraft(t *testing.T) {
 		t.Fatalf("expected copy action on draft message, got %+v", msgs[0].Actions)
 	}
 }
+
+func TestConnectedMachineSkipsRecentlyFailedPreferred(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
+	db := storetest.Open(t)
+	if err := db.S().CreateUser(ctx, &store.User{ID: "u1", Email: "alex@example.com", Name: "Alex"}); err != nil {
+		t.Fatalf("seed user: %v", err)
+	}
+	for _, id := range []string{"m-bad", "m-good"} {
+		if err := db.S().CreateMachine(ctx, &store.Machine{ID: id, Name: id, KeyPub: "pk-" + id, CreatedBy: "u1"}); err != nil {
+			t.Fatalf("seed machine %s: %v", id, err)
+		}
+	}
+	links := &fakeLinks{online: map[string]bool{"m-bad": true, "m-good": true}}
+	s := New(Deps{DB: db, Links: links, Now: func() time.Time { return now }})
+
+	// When both machines are healthy, preferred wins.
+	if got := s.connectedMachineFor(ctx, "u1", "m-bad"); got != "m-bad" {
+		t.Fatalf("both healthy: got %q, want m-bad", got)
+	}
+
+	// After m-bad fails recently, Dot automatically routes around it to healthy m-good.
+	_, err := db.Exec(ctx, `INSERT INTO dot_worker_runs (id, user_id, trigger_kind, source_kind, safety_mode, status, machine_id, error, created_at, finished_at)
+		VALUES ('dr_fail1', 'u1', 'delta', 'own', 'full', ?, 'm-bad', 'timeout_15m', ?, ?)`,
+		RunFailed, now.Add(-20*time.Minute).UnixMilli(), now.Add(-5*time.Minute).UnixMilli())
+	if err != nil {
+		t.Fatalf("seed failed run: %v", err)
+	}
+	if got := s.connectedMachineFor(ctx, "u1", "m-bad"); got != "m-good" {
+		t.Fatalf("m-bad recently failed: got %q, want m-good", got)
+	}
+}

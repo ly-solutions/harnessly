@@ -622,6 +622,10 @@ func connectorRoutes(d deps, c *core) []gate.Route {
 				return
 			}
 			secretJSON(w, http.StatusOK, map[string]any{"proposal": p})
+		case rest == "presets" && r.Method == http.MethodGet:
+			cliConnectorPresets(w, d)
+		case rest == "trigger" && r.Method == http.MethodPost:
+			cliConnectorTrigger(w, r, d, svc, byOf)
 		default:
 			notAllowed(w)
 		}

@@ -163,6 +163,24 @@ func (s *Store) Set(ctx context.Context, feature, person, machine string, enable
 	return err
 }
 
+// EnablePersonal writes the person's own opt-in and its audit event together.
+func (s *Store) EnablePersonal(ctx context.Context, feature string, person store.User) error {
+	now := s.now()
+	err := s.db.TxRetry(ctx, func(st store.Store) error {
+		if err := st.SetSwitch(ctx, store.Switch{Feature: feature, Person: person.Email, Machine: store.Wildcard,
+			Enabled: true, Note: "Enabled by the account owner", UpdatedBy: person.Email, UpdatedAt: now}); err != nil {
+			return err
+		}
+		return st.AddAuthEvent(ctx, store.AuthEvent{
+			UserID: person.ID, Kind: "switch.self_enable", Detail: feature, CreatedAt: now,
+		})
+	})
+	if err == nil {
+		s.reset()
+	}
+	return err
+}
+
 // Remove drops a row and the cached answers.
 func (s *Store) Remove(ctx context.Context, feature, person, machine string) error {
 	err := s.db.S().DeleteSwitch(ctx, feature, person, machine)

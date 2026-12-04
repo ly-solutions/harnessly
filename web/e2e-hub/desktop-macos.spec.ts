@@ -74,7 +74,9 @@ async function checkFilePermission(
     });
   };
   const chat = new URL(stack.hub);
-  chat.searchParams.set('c', `agent:${machine.machineId}:${conversationId}`);
+  chat.pathname = `${chat.pathname.replace(/\/$/, '')}/agents/`;
+  const route = `agent:${machine.machineId}:${conversationId}`;
+  chat.searchParams.set('c', route);
   const decide = async (fixture: string, button: RegExp) => {
     const folder = join(realpathSync(stack.root), fixture);
     mkdirSync(folder);
@@ -96,6 +98,7 @@ async function checkFilePermission(
     const { requestId } = refusal.details.permissionRequest;
     expect(existsSync(path)).toBe(false);
     await page.goto(chat.href);
+    await expect.poll(() => new URL(page.url()).searchParams.get('c')).toBe(route);
     const card = page.locator('[data-desktop-permission=files]').filter({ hasText: folder });
     await expect(card).toBeVisible({ timeout: 25_000 });
     const sent = page.waitForResponse(
@@ -149,6 +152,9 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
       tls,
     );
     const page = await browser.newPage();
+    await page.addLocatorHandler(page.getByRole('button', { name: /^(Got it|Понятно)$/ }), (button) =>
+      button.click(),
+    );
     await new Promise<void>((ready, fail) => site.listen(0, '127.0.0.1', ready).once('error', fail));
     const address = site.address();
     if (!address || typeof address === 'string') throw new Error('CEF test site did not bind a TCP port');

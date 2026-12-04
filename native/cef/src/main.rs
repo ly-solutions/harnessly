@@ -1,12 +1,15 @@
 mod bridge;
 mod cdp;
 mod desktop;
+mod diagnostics;
 mod hotkey;
 mod pane;
 mod signin;
 mod spaces;
 mod updates;
 mod xpc;
+
+const SHELL_PROTOCOL: u32 = 2;
 
 #[cfg(target_os = "macos")]
 #[path = "../../src/keychain.rs"]
@@ -79,11 +82,21 @@ fn hub_view(
         .data_store_identifier(*profile.as_bytes())
         .position(LogicalPosition::new(0.0, 0.0))
         .size(LogicalSize::new(width, height));
-    builder
+    let attrs = builder
         .runtime_specific_attributes_mut()
         .as_cef_webview_attributes_mut()
-        .ok_or("Expected CEF attributes")?
-        .ipc_origin = Some(origin);
+        .ok_or("Expected CEF attributes")?;
+    attrs.ipc_origin = Some(origin);
+    if label.starts_with("ui-") {
+        let window = window.clone();
+        attrs.desktop_protocol = Some((
+            SHELL_PROTOCOL,
+            std::sync::Arc::new(move |required| {
+                let target = window.clone();
+                let _ = window.run_on_main_thread(move || updates::window(&target, required));
+            }),
+        ));
+    }
     Ok(window.add_child(builder)?)
 }
 

@@ -1,10 +1,13 @@
 package api
 
 import (
+	"encoding/json"
+	"io"
 	"net/http"
 	"strings"
 
 	"github.com/ly-solutions/harnessly/internal/hub/auth"
+	"github.com/ly-solutions/harnessly/internal/hub/devices"
 	"github.com/ly-solutions/harnessly/internal/hub/httpx"
 	"github.com/ly-solutions/harnessly/internal/hub/switches"
 )
@@ -23,6 +26,7 @@ type switchWire struct {
 }
 
 func (h *Hub) mountSwitches(mux *http.ServeMux) {
+	mux.Handle("POST /api/me/switches/hub-devices", h.Auth.Require(h.enablePersonalDevices))
 	admin := func(f func(http.ResponseWriter, *http.Request, *auth.Principal) error) httpx.Handler {
 		return h.Auth.Require(func(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
 			if !p.Admin {
@@ -68,6 +72,25 @@ func (h *Hub) mountSwitches(mux *http.ServeMux) {
 		w.WriteHeader(http.StatusNoContent)
 		return nil
 	}))
+}
+
+func (h *Hub) enablePersonalDevices(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	if p.Token != nil || p.User.Email == "" || p.User.Email == "*" {
+		return httpx.ErrForbidden
+	}
+	var in struct {
+		Enabled bool `json:"enabled"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&in); err != nil || !in.Enabled || dec.Decode(new(any)) != io.EOF {
+		return httpx.Invalid("enabled", "Для включения доступа укажите enabled: true")
+	}
+	if err := h.Switches.EnablePersonal(r.Context(), devices.Switch, p.User); err != nil {
+		return err
+	}
+	httpx.NoContent(w)
+	return nil
 }
 
 var _ switches.Gate = (*switches.Store)(nil)

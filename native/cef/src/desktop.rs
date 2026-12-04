@@ -148,6 +148,7 @@ pub(crate) fn install_menu(app: &AppHandle, updates: bool) -> Result<()> {
         .build()?;
     let help = SubmenuBuilder::new(app, "Справка")
         .text("desktop-help", "Справка Harnessly")
+        .text("copy-diagnostics", "Скопировать диагностику")
         .build()?;
     app.set_menu(
         MenuBuilder::new(app)
@@ -208,6 +209,10 @@ pub fn menu(app: &AppHandle, id: &str) {
         if let Err(error) = open_workspace_section(app, "help") {
             eprintln!("Could not open help: {error}");
         }
+        return;
+    }
+    if id == "copy-diagnostics" {
+        crate::diagnostics::copy(app);
         return;
     }
     if id == "check-for-updates" {
@@ -448,11 +453,21 @@ fn show_picker(app: &AppHandle) -> Result<Webview> {
 }
 
 fn hide_on_close(window: &Window) {
+    crate::updates::window(window, false);
     let owned = window.clone();
     window.on_window_event(move |event| {
         if let WindowEvent::CloseRequested { api, .. } = event {
             api.prevent_close();
             let _ = owned.hide();
+            if crate::updates::quit_when_closing()
+                && !owned
+                    .app_handle()
+                    .windows()
+                    .into_values()
+                    .any(|window| window.is_visible().unwrap_or(true))
+            {
+                owned.app_handle().exit(0);
+            }
         }
     });
 }

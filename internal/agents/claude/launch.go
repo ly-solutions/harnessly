@@ -559,7 +559,7 @@ var (
 		"Bash(*--output*)", "Bash(*--ext-diff*)", "Bash(*--textconv*)",
 		"Bash(harnessly issue create:*)", "Bash(harnessly issue update:*)", "Bash(harnessly issue comment:*)",
 		"Bash(harnessly page create:*)", "Bash(harnessly page update:*)",
-		"Bash(harnessly connector act:*)",
+		"Bash(harnessly connector act:*)", "Bash(harnessly connector trigger:*)",
 	}
 )
 

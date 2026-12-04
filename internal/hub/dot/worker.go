@@ -518,10 +518,13 @@ func (s *Service) HandleReport(ctx context.Context, rep WorkerReport) (*Message,
 	return &msg, nil
 }
 
+const machineFailureCooldown = 2 * time.Hour
+
 func (s *Service) connectedMachineFor(ctx context.Context, userID, preferred string) string {
 	if s.d.Links == nil {
 		return ""
 	}
+	unhealthy := s.recentFailedMachines(ctx, userID)
 	rows, err := s.d.DB.Query(ctx, `SELECT m.id FROM machines m
 		JOIN users u ON u.id = m.created_by AND u.disabled_at IS NULL
 		WHERE m.created_by = ? AND `+store.SQLOwnKeys+` AND m.revoked_at IS NULL AND m.disabled_at IS NULL
@@ -530,18 +533,58 @@ func (s *Service) connectedMachineFor(ctx context.Context, userID, preferred str
 		return ""
 	}
 	defer rows.Close()
-	first := ""
+	var healthyFirst, fallbackPreferred, fallbackFirst string
 	for rows.Next() {
 		var id string
 		if rows.Scan(&id) != nil || s.d.Links.Get(id) == nil {
 			continue
 		}
-		if preferred != "" && id == preferred {
-			return id
+		if !unhealthy[id] {
+			if preferred != "" && id == preferred {
+				return id
+			}
+			if healthyFirst == "" {
+				healthyFirst = id
+			}
+			continue
 		}
-		if first == "" {
-			first = id
+		if preferred != "" && id == preferred {
+			fallbackPreferred = id
+		}
+		if fallbackFirst == "" {
+			fallbackFirst = id
 		}
 	}
-	return first
+	if healthyFirst != "" {
+		return healthyFirst
+	}
+	if fallbackPreferred != "" {
+		return fallbackPreferred
+	}
+	return fallbackFirst
+}
+
+// recentFailedMachines returns machine IDs whose latest finished Dot run within machineFailureCooldown failed
+// (for example, an expired CLI login timing out after 15m), so healthy machines take priority automatically.
+func (s *Service) recentFailedMachines(ctx context.Context, userID string) map[string]bool {
+	out := map[string]bool{}
+	since := store.Ms(s.d.Now().Add(-machineFailureCooldown))
+	rows, err := s.d.DB.Query(ctx, `SELECT machine_id,
+		MAX(CASE WHEN status = ? THEN finished_at ELSE 0 END) AS last_done,
+		MAX(CASE WHEN status = ? THEN finished_at ELSE 0 END) AS last_fail
+		FROM dot_worker_runs
+		WHERE user_id = ? AND machine_id <> '' AND finished_at >= ?
+		GROUP BY machine_id`, RunDone, RunFailed, userID, since)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var mid string
+		var lastDone, lastFail int64
+		if rows.Scan(&mid, &lastDone, &lastFail) == nil && lastFail > lastDone {
+			out[mid] = true
+		}
+	}
+	return out
 }

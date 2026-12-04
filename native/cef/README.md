@@ -39,19 +39,21 @@ native takeover. The smoke artifact is for CI use.
 
 `native-cef-nightly.yml` builds an Apple Silicon app and disk image every
 night. It embeds Sparkle 2.10.1 and the Agent before signing the app.
-Without Apple signing secrets, it runs the CEF and picker smoke on an installed
-copy and publishes an ad hoc build as a workflow artifact. Populate the repository secrets
-`APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`,
-`APPLE_ID`, `APPLE_PASSWORD` and `APPLE_TEAM_ID` together to enable Developer
-ID signing and notarization. This uses the same source and bundle identifier.
+The run verifies the installed app and the Finder layout of the signed DMG.
+Download [Harnessly for Apple Silicon](https://github.com/ly-solutions/harnessly/releases/download/desktop-cef-nightly/Harnessly-macOS-arm64.dmg).
 
-Set the repository variable `SPARKLE_PUBLIC_KEY` and keep the matching private
-key in the repository secret `SPARKLE_PRIVATE_KEY`. The nightly on `main`
-then publishes the signed appcast to the `desktop-cef-nightly` prerelease
-after the full archive and any deltas are available. The first release
-contains the full archive. Later builds generate deltas for up to two
-previous versions. Sparkle falls back to the full archive as needed. Use
-the same update key and Developer ID team for each build on this channel.
+By default the app is signed ad hoc. Set all of the repository secrets
+`APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`,
+`APPLE_ID`, `APPLE_PASSWORD` and `APPLE_TEAM_ID` to enable Developer ID
+signing and app notarization with the same bundle identifier.
+
+The app pins the public EdDSA key and the signed appcast URL in `Info.plist`.
+The matching `SPARKLE_PRIVATE_KEY` repository secret is used only by the
+appcast signing step. The nightly on `main` publishes that appcast after
+uploading the full update archive to `desktop-cef-updates` and placing deltas
+for up to two previous versions beside the appcast in `desktop-cef-nightly`.
+Sparkle falls back to the full archive as needed. Keep the same update key
+across builds on this channel.
 
 ### Target hub release checks
 

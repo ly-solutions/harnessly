@@ -781,6 +781,7 @@ impl<T: UserEvent> WinitCefApp<T> {
         }
       })),
       ipc_origin: ipc_origin.clone(),
+      desktop_protocol: pending.runtime_specific_attributes.desktop_protocol.clone(),
       ipc_handler: pending.ipc_handler.map(Arc::from),
       on_page_load_handler,
       document_title_changed_handler,
@@ -1509,6 +1510,9 @@ pub struct CefWebviewAttributes {
   /// Trust Tauri IPC from this HTTP(S) origin in the main frame of this webview.
   /// A webview without this opt-in has neither an IPC binding nor an IPC scheme.
   pub ipc_origin: Option<url::Origin>,
+  /// Signals the application's protocol on first-party main document requests
+  /// and reports whether the server rejected that protocol.
+  pub desktop_protocol: Option<(u32, Arc<dyn Fn(bool) + Send + Sync>)>,
   /// Windowless rendering and application-provided CEF callbacks.
   pub offscreen: Option<crate::Offscreen>,
   /// The browser runtime style, see [`RuntimeStyle`]. CEF picks one when not set.

@@ -84,3 +84,11 @@ export const parseSeenBuilds = (raw: string | null): ISeenBuild[] => {
     return [];
   }
 };
+
+/** Work that is currently in the page, rather than in persisted chat and tab state. */
+export const documentBlocksReload = (page: Document): boolean =>
+  Boolean(
+    page.activeElement?.closest(
+      'input:not([type=button]):not([type=checkbox]):not([type=radio]),textarea,[contenteditable=true]',
+    ) || page.querySelector('dialog[open],[role=dialog][aria-modal=true],.hx-attach[data-status=uploading]'),
+  );
