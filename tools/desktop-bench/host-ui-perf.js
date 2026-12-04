@@ -33,6 +33,12 @@
   };
   window.harnesslyPerformanceFixture = {
     gpu,
+    toggleHubPanel: () => {
+      const button = document.querySelector('button.hx-header__tools') ??
+        document.querySelector('.hx-toolpane button.hx-pane__x');
+      if (!button) throw new Error('The performance fixture has no panel toggle');
+      button.click();
+    },
     run: async (scroller, panel) => {
       const longFrames = [];
       const observer = PerformanceObserver.supportedEntryTypes.includes('long-animation-frame')
