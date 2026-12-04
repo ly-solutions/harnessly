@@ -135,9 +135,11 @@ jobs:
         env:
           RUSTUP_TOOLCHAIN: "1.96.0"
         run: |
-          scripts/package-macos.sh "$CEF_BUNDLE"
-          ditto "$CEF_BUNDLE" "$RUNNER_TEMP/Harnessly.app"
-          echo "HARNESSLY_TEST_MAC_APP=$RUNNER_TEMP/Harnessly.app" >> "$GITHUB_ENV"
+          app="$RUNNER_TEMP/Harnessly.app"
+          ditto "$CEF_BUNDLE" "$app"
+          scripts/package-macos.sh "$app"
+          codesign --display --verbose=4 "$app"
+          echo "HARNESSLY_TEST_MAC_APP=$app" >> "$GITHUB_ENV"
       - name: Open the installed app's picker with the bundled Agent
         timeout-minutes: 2
         env:

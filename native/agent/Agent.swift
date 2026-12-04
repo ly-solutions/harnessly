@@ -2,6 +2,7 @@ import AppKit
 import Darwin
 import IOKit
 import IOKit.pwr_mgt
+import MachO
 
 func refused(_ code: String, _ message: String) -> Data {
     try! JSONSerialization.data(withJSONObject: [
@@ -241,6 +242,34 @@ private final class AgentSleepMove {
 
 @main
 struct AgentMain {
+    private static func executableURL() -> URL? {
+        // SMAppService passes the relative BundleProgram as argv[0].
+        var size: UInt32 = 0
+        _ = _NSGetExecutablePath(nil, &size)
+        guard size > 0 else { return nil }
+        var path = [CChar](repeating: 0, count: Int(size))
+        guard _NSGetExecutablePath(&path, &size) == 0 else { return nil }
+        return path.withUnsafeBufferPointer {
+            URL(fileURLWithFileSystemRepresentation: $0.baseAddress!, isDirectory: false, relativeTo: nil)
+                .resolvingSymlinksInPath()
+        }
+    }
+
+    private static func applicationExecutable(in app: URL) -> URL? {
+        // In the login item, Bundle.executableURL can point at the Agent itself.
+        let contents = app.appendingPathComponent("Contents", isDirectory: true)
+        guard let data = try? Data(contentsOf: contents.appendingPathComponent("Info.plist")),
+              let info = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any],
+              info["CFBundleIdentifier"] as? String == HLDesktopIdentifier,
+              let name = info["CFBundleExecutable"] as? String,
+              !name.isEmpty, name != ".", name != "..", !name.contains("/"), !name.utf8.contains(0) else {
+            return nil
+        }
+        let peer = contents.appendingPathComponent("MacOS", isDirectory: true).appendingPathComponent(name)
+        guard peer.resolvingSymlinksInPath().path == peer.path else { return nil }
+        return peer
+    }
+
     @MainActor
     static func main() {
         // This path is used by the macOS CI smoke test before Developer ID signing.
@@ -263,9 +292,12 @@ struct AgentMain {
         }
         let application = NSApplication.shared
         application.setActivationPolicy(.accessory)
-        let executable = URL(fileURLWithPath: CommandLine.arguments[0])
+        guard let executable = executableURL() else {
+            fputs("Harnessly Agent could not resolve its executable path\n", stderr)
+            exit(1)
+        }
         let appURL = executable.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        guard let appBinary = Bundle(url: appURL)?.executableURL,
+        guard let appBinary = applicationExecutable(in: appURL), appBinary.path != executable.path,
               let requirement = AgentXPCSigning.requirement(peerAt: appBinary, identifier: HLDesktopIdentifier),
               let root = try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
                                                      appropriateFor: nil, create: true) else {
