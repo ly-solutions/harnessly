@@ -75,6 +75,11 @@ func fixtureFree(_ text: UnsafeMutablePointer<CChar>) { free(text) }
 @_cdecl("hl_app_state_changed")
 func fixtureStateChanged() {}
 
+@MainActor
+enum AgentMenu {
+    static func stopFromShield() { hl_agent_pause(true) }
+}
+
 func refused(_ code: String, _ message: String) -> Data {
     // Rust converts the Swift refusal envelope to the standard MCP error block.
     try! JSONSerialization.data(withJSONObject: ["version": HLAgentXPCVersion, "error": ["code": code, "message": message]])

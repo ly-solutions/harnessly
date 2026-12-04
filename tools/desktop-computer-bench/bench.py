@@ -134,9 +134,10 @@ def snapshot(client, app, **kwargs):
     return client.json("computer_snapshot", **args)
 
 
-def observe(client, app, predicate, **kwargs):
+def observe(client, app, predicate, *, wait_seconds=15, **kwargs):
     last = "the expected state was absent"
-    for _ in range(12):
+    deadline = time.monotonic() + wait_seconds
+    while time.monotonic() < deadline:
         try:
             state = snapshot(client, app, **kwargs)
         except Failure as err:
@@ -228,7 +229,8 @@ class Bench:
             encoding="utf-8",
         )
         open_app(SAFARI, page)
-        return observe(self.b, SAFARI, lambda state: rows_include(state, marker), mode="ax")
+        # A cold Safari process on hosted macOS can take over 12 seconds to expose its first window.
+        return observe(self.b, SAFARI, lambda state: rows_include(state, marker), wait_seconds=35, mode="ax")
 
     def catalog(self):
         self.text_open()
