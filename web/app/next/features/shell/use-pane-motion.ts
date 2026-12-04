@@ -9,7 +9,7 @@ const PANE_FADE_MS = 180;
 const SHEET_EXIT_MS = 300;
 
 /** The scroll box of the chat and the field centre in the stage: they go half the way, as the window does in the sidebar's slide. */
-const CENTRED = '.hx-feed, .hx-dock';
+const CENTRED = '.hx-feed, .hx-dock, .hx-hello';
 /** The column at the stage's top right keeps its distance from the pane's edge: it goes the whole way. */
 const BESIDE = '.hx-side';
 /** The header's buttons that stay (the bell, a new chat) stand at the pane's edge as it moves. */
@@ -79,7 +79,8 @@ const usePaneMotion = (
     }
 
     const away = paneEl.dataset.max === 'true' && wideSpan > 0 ? wideSpan : span;
-    paneEl.dataset.panim = open && !running.current ? 'pending' : 'true';
+    const moving = running.current !== null && !running.current.finished;
+    paneEl.dataset.panim = open && !moving ? 'pending' : 'true';
     frame.current = requestAnimationFrame(() => {
       paneEl.dataset.panim = 'true';
       const current = running.current;
@@ -131,6 +132,7 @@ const usePaneMotion = (
           if (running.current !== slide) return;
           slide.finished = true;
           delete paneEl.dataset.panim;
+          if (open) slide.pane.animation.cancel();
           if (!delayedLayout || layoutOpen === open) {
             chat.forEach(({ animation }) => animation.cancel());
           }

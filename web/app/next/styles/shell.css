@@ -478,8 +478,7 @@ html:has(.hx-app) body {
 .hx-hello {
   transition:
     opacity var(--hx-dur-md) var(--hx-ease-out),
-    transform var(--hx-dur-lg) var(--hx-ease-out),
-    right 380ms var(--hx-ease-out);
+    transform var(--hx-dur-lg) var(--hx-ease-out);
 }
 .hx-stage[data-pane='true'] .hx-hello {
   right: calc(var(--pane-w) + 12px);

@@ -1397,7 +1397,7 @@ export const useRightPane = (
   );
   const [layout, setLayout] = useState({ paneKey, open });
   if (layout.paneKey !== paneKey) setLayout({ paneKey, open });
-  const layoutOpen = layout.paneKey === paneKey ? layout.open : open;
+  const layoutOpen = !besideDesign && layout.paneKey === paneKey ? layout.open : open;
   const changeLayout = useCallback((visible: boolean) => setLayout({ paneKey, open: visible }), [paneKey]);
   // The chat on screen now, for what answers after the person went to another one.
   const shownConv = useRef(convId);
@@ -2043,8 +2043,9 @@ export const useRightPane = (
   const header = conv ? { open, onToggle: () => (open ? setOpen(false) : show()) } : null;
   const drawer = conv && (
     <PaneDrawer
+      key={paneKey}
       open={open}
-      layoutOpen={besideDesign ? open : layoutOpen}
+      layoutOpen={layoutOpen}
       onLayout={besideDesign ? undefined : changeLayout}
       onClose={closePane}
       wide={maxed}
