@@ -1,0 +1,70 @@
+name: native-cef-network-frequency
+
+on:
+  push:
+    branches: [bench/hrn-1927-network-frequency]
+    paths: [.github/workflows/native-cef-network-frequency.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  BEFORE_RUN: '47404221863'
+  AFTER_RUN: '47408808430'
+
+jobs:
+  picker:
+    name: ${{ matrix.variant }} run ${{ matrix.sample }}
+    runs-on: macos-26
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        variant: [before, after]
+        sample: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: harnessly-cef-macos-arm64-smoke
+          run-id: ${{ matrix.variant == 'before' && env.BEFORE_RUN || env.AFTER_RUN }}
+          path: ${{ runner.temp }}/signed-application
+          github-token: ${{ github.token }}
+      - name: Observe Local Network access on a fresh machine and profile
+        run: |
+          app="$RUNNER_TEMP/signed-application"
+          ditto -x -k "$app/Harnessly-CEF-smoke.zip" "$app"
+          bash native/cef/tests/check-local-network.sh "$app/Harnessly.app" "$RUNNER_TEMP/first-launch" observe
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: picker-${{ matrix.variant }}-${{ matrix.sample }}
+          path: |
+            ${{ runner.temp }}/first-launch/prompt-count
+            ${{ runner.temp }}/first-launch/policy.log
+            ${{ runner.temp }}/first-launch/sockets.log
+            ${{ runner.temp }}/first-launch/picker.png
+
+  summarize:
+    needs: picker
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: picker-*
+          path: samples
+      - name: Count prompts in each set of clean launches
+        run: |
+          set -o pipefail
+          python3 - <<'PYTHON' | tee "$GITHUB_STEP_SUMMARY"
+          from pathlib import Path
+
+          for cohort in ('before', 'after'):
+              counts = [int(path.read_text().strip()) for path in Path('samples').glob(f'picker-{cohort}-*/prompt-count')]
+              assert all(count in (0, 1) for count in counts)
+              print(f'{cohort}: {sum(counts)}/{len(counts)} Local Network prompts ({5 - len(counts)} missing samples)')
+              assert len(counts) == 5
+          PYTHON
