@@ -1,0 +1,31 @@
+name: native-cef-audio-service
+
+on:
+  push:
+    branches: [bench/hrn-1927-cast-live]
+    paths: [.github/workflows/native-cef-cast-live.yml]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  out-of-process-voice:
+    runs-on: macos-26
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: harnessly-cef-macos-arm64-smoke
+          run-id: 47404221863
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/signed-activation-app
+      - name: Verify the alternate audio service on the exact same app in a fresh VM
+        env:
+          HARNESSLY_CEF_REPORT_FEATURE_FLAGS: '1'
+          HARNESSLY_CEF_TEST_AUDIO_SERVICE: out-of-process
+        run: |
+          app="$RUNNER_TEMP/signed-activation-app"
+          ditto -x -k "$app/Harnessly-CEF-smoke.zip" "$app"
+          python3 native/cef/tests/run-smoke.py "$app/Harnessly.app"
