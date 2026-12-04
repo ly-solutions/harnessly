@@ -1,4 +1,4 @@
-name: native-cef-voice-replay
+name: native-cef-startup-sockets
 
 on:
   push:
@@ -23,31 +23,21 @@ jobs:
           run-id: 47396971755
           path: ${{ runner.temp }}/cast-disabled
           github-token: ${{ github.token }}
-      - name: Restore and verify the clean picker on the exact signed Cast-disabled app
+      - name: Inspect TCP listeners and multicast during the clean picker startup
         run: |
           app="$RUNNER_TEMP/cast-disabled"
           ditto -x -k "$app/Harnessly-CEF-smoke.zip" "$app"
+          sudo -n /usr/sbin/tcpdump -i pktap,all -k NP -n -l -q 'udp and (port 1900 or port 5353)' \
+            > "$RUNNER_TEMP/discovery-packets.log" 2>&1 &
+          packets=$!
+          trap 'sudo -n kill "$packets" 2>/dev/null || true' EXIT
           bash native/cef/tests/check-local-network.sh "$app/Harnessly.app" "$RUNNER_TEMP/local-network-proof"
-      - name: Replay voice on the exact signed Cast-disabled app
-        if: always()
-        run: python3 native/cef/tests/run-smoke.py "$RUNNER_TEMP/cast-disabled/Harnessly.app"
-      - uses: actions/download-artifact@v8
-        if: always()
-        with:
-          name: harnessly-cef-macos-arm64-smoke
-          run-id: 47366875454
-          path: ${{ runner.temp }}/baseline
-          github-token: ${{ github.token }}
-      - name: Repeat the same voice fixture on the signed 0.3.57 control
-        if: always()
-        run: |
-          app="$RUNNER_TEMP/baseline"
-          ditto -x -k "$app/Harnessly-CEF-smoke.zip" "$app"
-          python3 native/cef/tests/run-smoke.py "$app/Harnessly.app"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: local-network-proof
           path: |
             ${{ runner.temp }}/local-network-proof/policy.log
+            ${{ runner.temp }}/local-network-proof/sockets.log
             ${{ runner.temp }}/local-network-proof/picker.png
+            ${{ runner.temp }}/discovery-packets.log

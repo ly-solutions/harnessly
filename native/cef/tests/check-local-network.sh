@@ -9,6 +9,39 @@ ditto "$app" "$app_path"
 codesign --verify --deep --strict "$app_path"
 binary="$app_path/Contents/MacOS/harnessly-cef"
 
+capture_sockets() {
+  local members
+  members=$(ps -axww -o pid=,ppid=,command= | awk -v seed="$pid" -v agent="$app_path/Contents/MacOS/Harnessly Agent" '
+    {
+      process = $1
+      parent[process] = $2
+      sub(/^[[:space:]]*[0-9]+[[:space:]]+[0-9]+[[:space:]]+/, "")
+      if (index($0, agent) == 1) included[process] = 1
+    }
+    END {
+      included[seed] = 1
+      do {
+        changed = 0
+        for (child in parent) if (!included[child] && included[parent[child]]) {
+          included[child] = 1
+          changed = 1
+        }
+      } while (changed)
+      for (process in included) if (included[process]) {
+        printf "%s%s", separator, process
+        separator = ","
+      }
+    }')
+  {
+    date -u '+%FT%TZ'
+    echo "Processes: $members"
+    echo 'TCP listeners'
+    /usr/sbin/lsof -nP -a -p "$members" -iTCP -sTCP:LISTEN || true
+    echo 'UDP sockets'
+    /usr/sbin/lsof -nP -a -p "$members" -iUDP || true
+  } >> "$proof/sockets.log" 2>&1
+}
+
 sudo -n /usr/bin/log stream --style compact --level debug --predicate \
   '(process == "UserEventAgent" AND eventMessage CONTAINS[c] "local network blocked notification") OR (process == "nehelper" AND eventMessage CONTAINS[c] "prompting for Harnessly")' \
   > "$proof/policy.log" 2>&1 &
@@ -29,8 +62,11 @@ for _ in {1..100}; do
   sleep .1
 done
 test -n "$pid"
+capture_sockets
 "$proof/window-probe" "$pid"
+capture_sockets
 sleep 15
+capture_sockets
 /usr/sbin/screencapture -x "$proof/picker.png"
 kill -0 "$pid"
 kill -0 "$logger"
