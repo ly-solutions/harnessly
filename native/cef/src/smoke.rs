@@ -107,6 +107,42 @@ pub(crate) fn eval(cdp: &Cdp, session: Option<&str>, expression: &str) -> Result
     Ok(response["result"]["value"].clone())
 }
 
+#[cfg(target_os = "macos")]
+fn verify_voice(hub: &Cdp, pane: &Cdp) -> Result<()> {
+    let capture_denial = r#"async (location) => {
+        try {
+            const stream = await location.navigator.mediaDevices.getUserMedia({ audio: true });
+            stream.getTracks().forEach(track => track.stop());
+            return 'granted';
+        } catch (error) {
+            return error.name;
+        }
+    }"#;
+    let iframe = eval(
+        hub,
+        None,
+        &format!("({capture_denial})(document.getElementById('same').contentWindow)"),
+    )?;
+    let pane = eval(pane, None, &format!("({capture_denial})(window)"))?;
+    if iframe != "NotAllowedError" || pane != "NotAllowedError" {
+        return Err(
+            format!("Unexpected microphone permissions: iframe={iframe}, pane={pane}").into(),
+        );
+    }
+    eval(hub, None, "void window.startVoiceSmoke()")?;
+    let result = wait("non-silent microphone capture and WebRTC playback", || {
+        let signal = eval(hub, None, "window.voiceSmoke ?? null")?;
+        Ok((!signal.is_null()).then_some(signal))
+    })?;
+    if result != json!({ "samples": true, "sent": true, "played": true }) {
+        return Err(format!("Voice smoke failed: {result}").into());
+    }
+    println!(
+        "Passed: hub microphone, AudioWorklet, bidirectional WebRTC playback; iframe and pane denied"
+    );
+    Ok(())
+}
+
 fn run(
     hub: &Url,
     a: &Cdp,
@@ -200,6 +236,10 @@ fn run(
                 .then_some(()),
         )
     })?;
+    #[cfg(target_os = "macos")]
+    if crate::microphone::fake_device() {
+        verify_voice(a, browser)?;
+    }
     let snapshot = browser.snapshot(None)?;
     if !snapshot["strings"]
         .as_array()

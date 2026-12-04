@@ -14,7 +14,7 @@ use crate::{
 };
 
 mod command;
-mod context_menu;
+pub(crate) mod context_menu;
 mod display;
 mod download;
 mod drag;
@@ -44,6 +44,7 @@ pub(crate) use process::TauriCefBrowserProcessHandler;
 pub(crate) struct TauriCefBrowserClientHandlers<T: UserEvent> {
   pub(crate) frame_event_handler: Option<Arc<crate::FrameEventHandler>>,
   pub(crate) ipc_origin: Option<url::Origin>,
+  pub(crate) microphone: Option<(url::Origin, crate::webview::AuthorizeMicrophone)>,
   pub(crate) desktop_protocol: Option<(u32, Arc<dyn Fn(bool) + Send + Sync>)>,
   pub(crate) ipc_handler: Option<Arc<ipc::IpcHandler<T>>>,
   pub(crate) on_page_load_handler: Option<Arc<tauri_runtime::webview::OnPageLoadHandler>>,
@@ -64,6 +65,7 @@ impl<T: UserEvent> Clone for TauriCefBrowserClientHandlers<T> {
     Self {
       frame_event_handler: self.frame_event_handler.clone(),
       ipc_origin: self.ipc_origin.clone(),
+      microphone: self.microphone.clone(),
       desktop_protocol: self.desktop_protocol.clone(),
       ipc_handler: self.ipc_handler.clone(),
       on_page_load_handler: self.on_page_load_handler.clone(),
@@ -208,6 +210,7 @@ wrap_with_args! {
             // own content.
             console_message_handler: None,
             ipc_origin: None,
+            microphone: None,
             desktop_protocol: None,
             ipc_handler: None,
             on_page_load_handler: None,
@@ -280,6 +283,7 @@ wrap_with_args! {
     fn permission_handler(&self) -> Option<PermissionHandler> {
       Some(TauriCefPermissionHandler::new(
         self.handlers.permission_request_handler.clone(),
+        self.handlers.microphone.clone(),
       ))
     }
 

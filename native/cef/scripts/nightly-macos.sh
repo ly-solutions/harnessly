@@ -98,6 +98,7 @@ if [ "$publish" = 1 ]; then
 fi
 build_app
 codesign --verify --deep --strict --verbose=2 "$app"
+python3 "$src/tests/verify-media-signing.py" "$app"
 test -x "$app/Contents/MacOS/Harnessly Agent"
 test -d "$app/Contents/Frameworks/Sparkle.framework"
 if [ "$identity" != - ]; then

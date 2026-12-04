@@ -22,6 +22,8 @@ def living_processes(group):
 
 
 def check_run(args, env, proof, timeout):
+    shutdown_proof = proof.with_suffix(".shutdown")
+    env = {**env, "HARNESSLY_CEF_SHUTDOWN_PROOF": str(shutdown_proof)}
     with subprocess.Popen(args, env=env, start_new_session=True) as app:
         completed = False
         try:
@@ -44,6 +46,8 @@ def check_run(args, env, proof, timeout):
                 remaining = living_processes(app.pid)
                 elapsed = time.monotonic() - started
                 if result == 0 and not remaining and elapsed <= 3:
+                    if not shutdown_proof.is_file():
+                        raise RuntimeError(f"{proof.name}: CEF required forced process exit")
                     completed = True
                     print(f"{proof.name}: Command-Q exited all CEF processes in {elapsed:.2f} s", flush=True)
                     return
@@ -63,6 +67,7 @@ def check_run(args, env, proof, timeout):
 
 
 app = Path(sys.argv[1]).resolve()
+subprocess.run([sys.executable, Path(__file__).with_name("verify-media-signing.py"), app], check=True)
 binary = app / "Contents" / "MacOS" / "harnessly-cef"
 with tempfile.TemporaryDirectory(prefix="harnessly-cef-") as directory:
     temporary = Path(directory)
@@ -80,6 +85,7 @@ with tempfile.TemporaryDirectory(prefix="harnessly-cef-") as directory:
                 env={
                     **os.environ,
                     "HARNESSLY_CEF_SMOKE": str(proof),
+                    "HARNESSLY_CEF_FAKE_MICROPHONE": "1",
                     "HARNESSLY_CEF_CACHE": str(temporary / "cache"),
                 },
                 proof=proof,

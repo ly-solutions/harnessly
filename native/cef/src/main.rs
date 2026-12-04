@@ -3,6 +3,8 @@ mod cdp;
 mod desktop;
 mod diagnostics;
 mod hotkey;
+#[cfg(target_os = "macos")]
+mod microphone;
 mod pane;
 mod signin;
 mod spaces;
@@ -86,6 +88,10 @@ fn hub_view(
         .runtime_specific_attributes_mut()
         .as_cef_webview_attributes_mut()
         .ok_or("Expected CEF attributes")?;
+    #[cfg(target_os = "macos")]
+    {
+        attrs.microphone = Some((origin.clone(), microphone::authorize));
+    }
     attrs.ipc_origin = Some(origin);
     if label.starts_with("ui-") {
         let window = window.clone();
@@ -215,6 +221,12 @@ fn entry() -> Result<()> {
         .root_cache_path(cache)
         .deep_link_schemes(["harnessly"])
         .command_line_arg("site-per-process", None::<String>);
+    #[cfg(all(feature = "smoke", target_os = "macos"))]
+    let runtime = if microphone::fake_device() {
+        runtime.command_line_arg("use-fake-device-for-media-stream", None::<String>)
+    } else {
+        runtime
+    };
     let app = tauri::Builder::default()
         .runtime(runtime)
         .invoke_handler(tauri::generate_handler![

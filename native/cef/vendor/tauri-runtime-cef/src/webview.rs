@@ -130,6 +130,21 @@ impl Webview {
       .find(|view| view.snapshot.document.as_ref() == Some(document))
   }
 
+  #[cfg(feature = "test-context-menu")]
+  pub fn test_paste_from_context_menu(&self, x: i32, y: i32) -> bool {
+    use cef::{MouseButtonType, MouseEvent, sys::cef_mouse_button_type_t::MBT_RIGHT};
+
+    let browser = self.browser();
+    let Some(host) = browser.host() else {
+      return false;
+    };
+    crate::cef_impl::client::context_menu::request_test_paste(&browser);
+    let point = MouseEvent { x, y, modifiers: 0 };
+    host.send_mouse_click_event(Some(&point), MouseButtonType::from(MBT_RIGHT), 0, 1);
+    host.send_mouse_click_event(Some(&point), MouseButtonType::from(MBT_RIGHT), 1, 1);
+    true
+  }
+
   /// Returns the [`cef::Browser`] backing this webview.
   ///
   /// From the browser you can reach the rest of the CEF API, such as the
@@ -781,6 +796,7 @@ impl<T: UserEvent> WinitCefApp<T> {
         }
       })),
       ipc_origin: ipc_origin.clone(),
+      microphone: pending.runtime_specific_attributes.microphone.clone(),
       desktop_protocol: pending.runtime_specific_attributes.desktop_protocol.clone(),
       ipc_handler: pending.ipc_handler.map(Arc::from),
       on_page_load_handler,
@@ -1505,11 +1521,18 @@ pub enum RuntimeStyle {
 ///   drops Back and Forward for the same reason. `WebviewDispatch::go_back` and
 ///   `go_forward` are untouched, and an app that navigates its webview normally
 ///   can take the accelerators back with [`ChromeCommandGroup::History`].
+/// macOS authorization provider. It answers on the CEF UI thread after the OS
+/// has resolved the system microphone prompt.
+pub type AuthorizeMicrophone = fn(Box<dyn FnOnce(bool) + Send>);
+
 #[derive(Default, Clone)]
 pub struct CefWebviewAttributes {
   /// Trust Tauri IPC from this HTTP(S) origin in the main frame of this webview.
   /// A webview without this opt-in has neither an IPC binding nor an IPC scheme.
   pub ipc_origin: Option<url::Origin>,
+  /// Only the main frame of this exact origin may request the microphone.
+  /// No webview without this opt-in, including a popup, receives media capture.
+  pub microphone: Option<(url::Origin, AuthorizeMicrophone)>,
   /// Signals the application's protocol on first-party main document requests
   /// and reports whether the server rejected that protocol.
   pub desktop_protocol: Option<(u32, Arc<dyn Fn(bool) + Send + Sync>)>,
