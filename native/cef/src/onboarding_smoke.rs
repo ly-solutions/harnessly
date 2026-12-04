@@ -104,26 +104,28 @@ fn view(app: &AppHandle, label: &str) -> Result<Webview> {
 }
 
 fn send_prompt(chat: &Cdp, prompt: &str) -> Result<()> {
+    const FIELD: &str = "document.querySelector('.hx-stage .hx-composer__input')";
+    when(
+        chat,
+        "an enabled chat input",
+        20,
+        &format!(
+            "(() => {{ const field = {FIELD}; return Boolean(field && !field.disabled); }})()"
+        ),
+    )?;
     evaluate(
         chat,
-        "document.querySelector('.hx-stage .hx-composer__input').focus()",
+        &format!("(() => {{ const field = {FIELD}; field.focus(); field.select(); }})()"),
     )?;
     chat.command(None, "Input.insertText", json!({"text": prompt}))?;
-    chat.command(
-        None,
-        "Input.dispatchKeyEvent",
-        json!({
-            "type": "keyDown", "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13
-        }),
+    let expected = serde_json::to_string(prompt)?;
+    when(
+        chat,
+        "the composer received the full prompt",
+        15,
+        &format!("{FIELD}?.value === {expected}"),
     )?;
-    chat.command(
-        None,
-        "Input.dispatchKeyEvent",
-        json!({
-            "type": "keyUp", "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13
-        }),
-    )?;
-    Ok(())
+    click(chat, ".hx-stage .hx-composer button:has([data-i=arrow-up])")
 }
 
 fn run(app: &AppHandle) -> Result<Value> {

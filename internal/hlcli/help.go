@@ -386,8 +386,8 @@ closed: each request opens once.
                                                                    its folder or a file in it, or its title)
   harnessly open files                                             a tab by kind, no target
 
-Only the addresses of the workspace's own documents and boards, ports of this machine and feature stands open in the
-pane's browser; the runtime says what it refused and why.
+HTTP(S) sites can open in the native pane when the person views this conversation in Harnessly for Mac.
+The web pane opens workspace documents and boards, machine ports and feature stands.
 `,
 	"deliver": `harnessly deliver <path> [--title TITLE]
 
