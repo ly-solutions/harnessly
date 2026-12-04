@@ -12,6 +12,7 @@ export interface IThumbAttachment {
   id: string;
   kind: string;
   name: string;
+  preview?: string;
 }
 
 /** The attachments shown together (one message's): the viewer steps through their pictures. */
@@ -58,7 +59,8 @@ const Viewer = ({ item, set, srcOf, onShow, inField }: IViewerProps) => {
 };
 
 const AttachmentThumb = ({ item, className, inField = false }: IAttachmentThumbProps) => {
-  const srcOf = useContext(AttachmentSrc);
+  const remoteSrc = useContext(AttachmentSrc);
+  const srcOf = (one: IThumbAttachment) => one.preview ?? remoteSrc(one);
   const [broken, setBroken] = useState(false);
   const [round, setRound] = useState(0);
   const set = useContext(ThumbSet);

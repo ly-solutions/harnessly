@@ -1,3 +1,4 @@
+import { distinctFiles } from '@/next/features/composer/distinct-files';
 // A conversation with ChatGPT: the feed and the field of a chat, without an agent — no terminal, no tools,
 // no files of the machine. The question goes to the machine, which asks ChatGPT on the person's plan and streams the
 // answer back; the model and the depth of thinking are the plan's own.
@@ -473,7 +474,7 @@ const ChatScreen = ({ machine, id, onOpenSettings, onOpenDrawer }: IChatScreenPr
               </>
             }
             attachments={[...picked]}
-            onFiles={onFiles}
+            onFiles={(files) => void distinctFiles(files).then(onFiles)}
             onRemoveAttachment={(rid) => setPicked((was) => was.filter((p) => p.id !== rid))}
             onRetryAttachment={(rid) => setPicked((was) => was.filter((p) => p.id !== rid))}
             recording={null}

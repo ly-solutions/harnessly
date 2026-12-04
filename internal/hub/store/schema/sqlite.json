@@ -6569,6 +6569,10 @@
         {
           "name": "settings_bundle_at",
           "type": "BIGINT"
+        },
+        {
+          "name": "usage_owner_id",
+          "type": "TEXT"
         }
       ],
       "primaryKey": [

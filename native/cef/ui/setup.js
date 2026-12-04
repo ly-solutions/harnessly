@@ -579,16 +579,14 @@ function showPermissions(workspace) {
     }
   }
 
-  async function poll() {
+  async function poll(initial = false) {
     if (!section.isConnected) return;
-    if (!document.hidden && (document.hasFocus() || !connection.hidden)) {
-      if (!busy) {
-        try {
-          await refresh(true);
-        } catch {
-          connection.textContent = `${t("accessUnavailable")} ${t("accessLoadsLater")}`;
-          connection.hidden = false;
-        }
+    if (initial || (!document.hidden && document.hasFocus() && !busy)) {
+      try {
+        await refresh(!initial);
+      } catch {
+        connection.textContent = `${t("accessUnavailable")} ${t("accessLoadsLater")}`;
+        connection.hidden = false;
       }
     }
     if (section.isConnected) setTimeout(poll, 3000);
@@ -601,7 +599,7 @@ function showPermissions(workspace) {
     button("open", () => void run(() => openWorkspace(workspace)), "primary"),
   );
   section.append(heading, connection, list, folders.region, requests, footer);
-  setTimeout(poll, 0);
+  void poll(true);
 }
 
 async function start() {

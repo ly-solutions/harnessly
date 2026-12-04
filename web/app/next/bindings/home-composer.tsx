@@ -299,6 +299,10 @@ const HomeComposer = ({
       toast(t('next.newChat.destOff', { machine: dest.name }), { tone: 'warning' });
       return;
     }
+    if (uploads.uploading) {
+      toast(t('next.composer.uploadingWait'), { tone: 'info' });
+      return;
+    }
     if (queueWhenSilent && machine && onQueued) {
       queueFirst(machine, onQueued);
       return;
@@ -319,10 +323,6 @@ const HomeComposer = ({
     else if (cwd) where = { cwd };
     if (!where) {
       toast(t('next.newChat.noFolder'), { tone: 'warning' });
-      return;
-    }
-    if (uploads.uploading) {
-      toast(t('next.composer.uploadingWait'), { tone: 'info' });
       return;
     }
     // The bar over the field says what to do: a chat started on a signed-out agent would only wait for it.

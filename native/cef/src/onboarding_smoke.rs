@@ -166,7 +166,14 @@ fn run(app: &AppHandle) -> Result<Value> {
         "SSO exchange and device permission choices",
         110,
         "(() => { const modes = [...document.querySelectorAll('[data-step=permissions] [data-permission] select')]; return modes.length === 3 && modes.every(mode => mode.value === 'ask' && !mode.disabled) && document.querySelector('#folder-choices')?.hidden; })()",
-    )?;
+    )
+    .map_err(|error| {
+        let picker_state = evaluate(
+            &picker,
+            "({step: document.querySelector('[data-step]')?.dataset.step, hidden: document.hidden, modes: [...document.querySelectorAll('[data-permission] select')].map(mode => ({value: mode.value, disabled: mode.disabled})), access: document.querySelector('.access-status')?.textContent})",
+        );
+        format!("{error} (picker: {picker_state:?})")
+    })?;
     click(&picker, "[data-step=permissions] button.primary")?;
     println!("Desktop journey: discovery, consent, SSO exchange and permission screen");
 

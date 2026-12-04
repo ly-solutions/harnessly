@@ -76,6 +76,32 @@ private final class AgentControl: NSObject, HLAgentControl {
         reply(agentAccess(input))
     }
 
+    @objc func desktopUpdate(_ request: Data, reply: @escaping (Data) -> Void) {
+        guard request.count <= 4_096,
+              let json = (try? JSONSerialization.jsonObject(with: request)) as? [String: Any],
+              json.keys.count == 2, json.keys.contains("update"),
+              let payload = try? JSONDecoder().decode(DesktopUpdateEnvelope.self, from: request),
+              payload.version == HLAgentXPCVersion,
+              payload.update.map({ !$0.version.isEmpty && $0.version.count <= 64 && $0.note.count <= 512 }) ?? true
+        else {
+            reply(refused("invalid_request", "Malformed desktop update"))
+            return
+        }
+        DispatchQueue.main.async {
+            guard let host = self.host, let connection = self.connection, host.isAttached(connection) else {
+                reply(refused("ui_unavailable", "The desktop app is not attached"))
+                return
+            }
+            AgentMenu.setDesktopUpdate(payload.update)
+            reply(try! JSONSerialization.data(withJSONObject: ["version": HLAgentXPCVersion, "result": [:]]))
+        }
+    }
+
+    private struct DesktopUpdateEnvelope: Decodable, Sendable {
+        let version: UInt32
+        let update: NotchUpdate?
+    }
+
     func updateWorkspace(_ request: Data, reply: @escaping (Data) -> Void) {
         guard request.count <= 16_384, let input = String(data: request, encoding: .utf8), !input.contains("\0") else {
             reply(refused("invalid_request", "Malformed workspace update"))
@@ -122,6 +148,7 @@ private final class AgentHost: NSObject, NSXPCListenerDelegate, @unchecked Senda
             DispatchQueue.main.async {
                 guard let self, let browser = self.browser, ObjectIdentifier(browser) == connectionID else { return }
                 self.browser = nil
+                AgentMenu.setDesktopUpdate(nil)
             }
         }
         connection.invalidationHandler = lost
@@ -130,18 +157,35 @@ private final class AgentHost: NSObject, NSXPCListenerDelegate, @unchecked Senda
         return true
     }
 
+    func isAttached(_ connection: NSXPCConnection) -> Bool { browser === connection }
+
+    @MainActor
+    func sendUpdateAction(_ action: NotchUpdateAction, version: String) {
+        guard let browser,
+              let remote = browser.remoteObjectProxyWithErrorHandler({ _ in }) as? HLAppBrowser,
+              let request = try? JSONSerialization.data(withJSONObject: [
+                  "version": HLAgentXPCVersion, "updateVersion": version, "action": action.rawValue
+              ])
+        else { return }
+        remote.updateAction?(request, reply: { _ in })
+    }
+
+    @MainActor
     func attach(_ connection: NSXPCConnection) {
         launchError = false
         let previous = browser
         browser = connection
         if let previous, previous !== connection {
             previous.invalidate()
+            AgentMenu.setDesktopUpdate(nil)
         }
     }
 
+    @MainActor
     func interruptBrowser() {
         browser?.invalidate()
         browser = nil
+        AgentMenu.setDesktopUpdate(nil)
     }
 
     func invoke(_ request: Data, workspace: String, generation: UInt64, before deadline: DispatchTime, box: ReplyBox) {
@@ -261,7 +305,7 @@ private final class AgentSleepMove {
 
 @main
 struct AgentMain {
-    private static func executableURL() -> URL? {
+    static func executableURL() -> URL? {
         // SMAppService passes the relative BundleProgram as argv[0].
         var size: UInt32 = 0
         _ = _NSGetExecutablePath(nil, &size)
@@ -331,7 +375,10 @@ struct AgentMain {
         let service = AgentHost(requirement: requirement, appURL: appURL)
         host = service
         service.start()
-        let menu = AgentMenu(auditURL: data.appendingPathComponent("activity.jsonl"), interruptBrowser: service.interruptBrowser)
+        let menu = AgentMenu(
+            auditURL: data.appendingPathComponent("activity.jsonl"), interruptBrowser: service.interruptBrowser,
+            sendUpdateAction: service.sendUpdateAction(_:version:)
+        )
         menu.install()
         let sleep = AgentSleepMove()
         defer { sleep.stop() }

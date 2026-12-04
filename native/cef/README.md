@@ -53,6 +53,18 @@ contains the full archive. Later builds generate deltas for up to two
 previous versions. Sparkle falls back to the full archive as needed. Use
 the same update key and Developer ID team for each build on this channel.
 
+### Target hub release checks
+
+- On every target hub, an installation administrator checks
+  `GET /api/admin/switches?prefix=hub-devices` and verifies that the effective
+  `hub-devices` switch is enabled for the rollout cohort. A more specific disabled
+  row overrides an enabled installation-wide row. Use the
+  [rollout switch API](../../docs/hub/rollout-switches.md) to manage the rollout.
+- With a signed-in test account in that cohort, confirm `GET /api/me/devices`
+  returns HTTP 200 without recording device data, then pair the Mac and confirm
+  the Agent comes online. The HTTPS CI fixture enables its own switch and cannot
+  verify the target hub's settings.
+
 ## Upgrading CEF
 
 1. Check the macOS arm64 CEF distribution and Chromium milestone in
