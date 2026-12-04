@@ -35,7 +35,9 @@ struct NotchView: View {
     private var width: CGFloat {
         if let surface { return metrics.width(for: contentWidth(surface)) }
         if let alert {
-            let text = [alert.title, alert.subtitle] + (alert.kind == .completion ? [snapshot.completion?.answer ?? ""] : [])
+            let text = alert.kind == .reply
+                ? [questionPeekText(alert)]
+                : [alert.title, alert.subtitle, alert.kind == .completion ? snapshot.completion?.answer ?? "" : ""]
             let minimum: CGFloat = alert.kind == .completion && !(snapshot.completion?.artifacts.isEmpty ?? true) ? 330 : 270
             return metrics.width(for: fittedWidth(text, padding: 88, minimum: minimum, maximum: alert.width))
         }
@@ -539,7 +541,7 @@ struct NotchView: View {
             header(cursor.map { "Агент работает в \($0.application)" } ?? "Computer use",
                    agent.map { snapshot.spaceName($0.id.workspace) } ?? "")
             HStack(alignment: .center, spacing: 12) {
-                if let cursor {
+                if let cursor, cursor.icon != nil {
                     cursorIcon(cursor, size: 34)
                         .frame(width: 110, height: 72)
                         .background(NotchStyle.fill, in: .rect(cornerRadius: 8))
@@ -563,7 +565,7 @@ struct NotchView: View {
 
     private var limitsView: some View {
         panel {
-            header("Лимиты", snapshot.highestLimit.map { "Сброс в " + resetTime($0.resetsAt) } ?? "")
+            header("Лимиты", snapshot.highestLimit.map { "сброс в " + resetTime($0.resetsAt) } ?? "")
             let limits = orderedLimits()
             if limits.isEmpty { empty("Нет свежих замеров") }
             ForEach(Array(limits.enumerated()), id: \.offset) { _, limit in
@@ -611,15 +613,23 @@ struct NotchView: View {
                 }
             case .reply:
                 HStack(spacing: 10) {
-                    waitingMark(snapshot.agents.first(where: \.needsReply)?.provider)
-                    Text(alert.title).font(NotchStyle.text(13, weight: .semibold)).lineLimit(2)
+                    waitingMark(snapshot.agents.first { $0.id == alert.agentID }?.provider)
+                    Text(questionPeekText(alert))
+                        .font(NotchStyle.text(13, weight: .semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.78)
                     Spacer(minLength: 0)
-                    Text("наведи").font(NotchStyle.text(11.5)).foregroundStyle(NotchStyle.tertiary)
                 }.padding(.horizontal, 6).frame(minHeight: 30)
             case .inbox:
                 if let item = alert.item { inboxRow(item) }
             }
         }
+    }
+
+    private func questionPeekText(_ alert: NotchPeek) -> String {
+        guard let agent = snapshot.agents.first(where: { $0.id == alert.agentID }),
+              let question = agent.gate?.items.first?.text, !question.isEmpty else { return alert.title }
+        return "\(agent.name): \(question)"
     }
 
     private func updateView(_ update: NotchUpdate) -> some View {
@@ -702,7 +712,7 @@ struct NotchView: View {
     private func percent(_ value: Double) -> String { "\(Int(min(100, max(0, value)).rounded()))%" }
 
     private func resetTime(_ at: Int64) -> String {
-        Date(timeIntervalSince1970: Double(at) / 1000).formatted(.dateTime.hour().minute())
+        NotchStyle.clock(Date(timeIntervalSince1970: Double(at) / 1000))
     }
 
     private func limitLabel(_ limit: NotchLimit) -> String {
@@ -742,16 +752,15 @@ struct NotchView: View {
         }
     }
 
+    @ViewBuilder
     private func cursorIcon(_ cursor: NotchComputerUse, size: CGFloat) -> some View {
-        Group {
-            if let icon = cursor.icon { Image(nsImage: icon).resizable().scaledToFit() }
-            else {
-                Image(systemName: "macwindow").font(.system(size: size * 0.58, weight: .semibold))
-                    .foregroundStyle(Color(nsColor: cursor.color))
-            }
+        if let icon = cursor.icon {
+            Image(nsImage: icon)
+                .resizable()
+                .scaledToFit()
+                .frame(width: size, height: size)
+                .accessibilityHidden(true)
         }
-        .frame(width: size, height: size)
-        .accessibilityHidden(true)
     }
 }
 

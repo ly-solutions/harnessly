@@ -89,6 +89,20 @@ struct NotchPermission: Equatable, Identifiable {
     let startedAt: Date
 }
 
+struct NotchApplicationInfo {
+    let name: String
+    let icon: NSImage?
+
+    @MainActor
+    static func resolve(_ bundleID: String) -> NotchApplicationInfo {
+        let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first
+        let location = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
+        let name = running?.localizedName ?? location?.deletingPathExtension().lastPathComponent ?? bundleID
+        let icon = running?.icon ?? location.map { NSWorkspace.shared.icon(forFile: $0.path) }
+        return NotchApplicationInfo(name: name, icon: icon)
+    }
+}
+
 enum NotchComputerActivity: String {
     case click
     case type
@@ -230,6 +244,7 @@ struct NotchPeek: Equatable {
     let title: String
     let subtitle: String
     var item: NotchInboxItem? = nil
+    var agentID: NotchChatID? = nil
 
     var width: CGFloat {
         switch kind {

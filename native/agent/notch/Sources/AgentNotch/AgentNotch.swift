@@ -104,7 +104,7 @@ final class AgentNotch {
                 && previous.spaces.contains { $0.id == agent.id.workspace && $0.feedReady }
                 && !previous.agents.contains { $0.id == agent.id && $0.needsReply }
         }) {
-            return .init(kind: .reply, title: "\(agent.name) ждёт ответа", subtitle: next.spaceName(agent.id.workspace))
+            return .init(kind: .reply, title: agent.name, subtitle: "", agentID: agent.id)
         }
         if let completion = next.completion, completion != previous.completion,
            abs(completion.date.timeIntervalSinceNow) <= 30 {

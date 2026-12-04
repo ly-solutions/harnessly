@@ -22,6 +22,14 @@ enum NotchStyle {
         return .system(size: size, weight: weight)
     }
 
+    static func clock(_ date: Date, timeZone: TimeZone = .current) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "ru_RU")
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "HH:mm"
+        return formatter.string(from: date)
+    }
+
     static let interRegistered: Bool = {
         #if SWIFT_PACKAGE
         let resources = Bundle.module.resourceURL

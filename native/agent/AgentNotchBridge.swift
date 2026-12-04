@@ -59,11 +59,11 @@ final class AgentNotchBridge {
         guard !equal else { return }
         cursors = next
         snapshot.computerUse = next.map { cursor in
-            let app = NSRunningApplication.runningApplications(withBundleIdentifier: cursor.app).first
+            let app = NotchApplicationInfo.resolve(cursor.app)
             return NotchComputerUse(
                 id: .init(workspace: cursor.workspaceID, conversation: cursor.conversationID),
-                label: cursor.label, application: app?.localizedName ?? cursor.app,
-                color: cursor.color, icon: app?.icon, activity: NotchComputerActivity(rawValue: cursor.activity.rawValue)
+                label: cursor.label, application: app.name,
+                color: cursor.color, icon: app.icon, activity: NotchComputerActivity(rawValue: cursor.activity.rawValue)
             )
         }
         notch.update(snapshot, announce: false)

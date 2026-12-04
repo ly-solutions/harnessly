@@ -4,6 +4,12 @@ import XCTest
 @testable import AgentNotch
 
 final class NotchSnapshotTests: XCTestCase {
+    func testClockUsesRussianTwentyFourHourFormat() throws {
+        let utc = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        XCTAssertEqual(NotchStyle.clock(Date(timeIntervalSince1970: 4380), timeZone: utc), "01:13")
+        XCTAssertEqual(NotchStyle.clock(Date(timeIntervalSince1970: 47400), timeZone: utc), "13:10")
+    }
+
     @MainActor
     func testNotchScenes() throws {
         NSApplication.shared.setActivationPolicy(.accessory)
@@ -28,11 +34,15 @@ final class NotchSnapshotTests: XCTestCase {
         let item = NotchInboxItem(id: "mention:1", kind: "comment", title: "Комментарий к сводке",
                                   text: "А откат проверили на копии?", url: URL(string: "https://example.com/doc"),
                                   at: 1_767_225_590_000)
+        let availableApps = ["com.apple.iWork.Numbers", "com.apple.Safari", "com.apple.finder"]
+            .map { NotchApplicationInfo.resolve($0) }
+        let app = try XCTUnwrap(availableApps.first { $0.icon != nil })
         let snapshot = NotchSnapshot(
             spaces: [.init(id: team, name: "Команда"), .init(id: bank, name: "Банк"), .init(id: personal, name: "Личное")],
             agents: [review, shell, notch, report, migration, digest],
-            computerUse: [.init(id: report.id, label: report.name, application: "Numbers",
-                                color: NSColor(srgbRed: 212 / 255, green: 1, blue: 58 / 255, alpha: 1), activity: .type)],
+            computerUse: [.init(id: report.id, label: report.name, application: app.name,
+                                color: NSColor(srgbRed: 212 / 255, green: 1, blue: 58 / 255, alpha: 1),
+                                icon: app.icon, activity: .type)],
             completion: finished, unreadCompletions: [finished],
             limits: [.init(machineId: "mac", provider: "claude", model: "Opus", window: "seven_day",
                            usedPct: 92, resetsAt: 1_767_230_000_000),
@@ -63,7 +73,7 @@ final class NotchSnapshotTests: XCTestCase {
             ("09-update", update, nil, nil, nil, nil),
             ("10-one-agent", oneAgent, .widget(.agents), .agents, .agents, nil),
             ("11-question-peek", snapshot, nil, .question, .question,
-             .init(kind: .reply, title: "Ревью договора ждёт ответа", subtitle: "Банк")),
+             .init(kind: .reply, title: review.name, subtitle: "", agentID: review.id)),
         ]
 
         var heights: [String: Int] = [:]
@@ -104,7 +114,7 @@ final class NotchSnapshotTests: XCTestCase {
             needsReply: question, target: DesktopChatTarget(id: key, machine: "mac"),
             provider: provider, model: model,
             gate: question ? .init(id: "q:review", items: [.init(
-                text: "Можно прочитать папку договоров?", multi: false,
+                text: "можно прочитать папку договоров?", multi: false,
                 options: [.init(id: "0", label: "Разрешить", scope: nil), .init(id: "1", label: "Нет", scope: nil)]
             )]) : nil,
             about: id == "shell" ? "Собирает .dmg на macOS-раннере и прогоняет смоук." : nil
