@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
   push:
     branches: [main, 'ci/**']
-    paths: ['native/cef/**', '.github/workflows/native-cef.yml']
+    paths: ['native/cef/**', 'native/agent/**', 'native/bridge/**', '.github/workflows/native-cef.yml']
   pull_request:
-    paths: ['native/cef/**', '.github/workflows/native-cef.yml']
+    paths: ['native/cef/**', 'native/agent/**', 'native/bridge/**', '.github/workflows/native-cef.yml']
 
 permissions:
   contents: read
@@ -76,4 +76,23 @@ jobs:
         with:
           name: harnessly-cef-macos-arm64-smoke
           path: ${{ runner.temp }}/Harnessly-CEF-smoke.zip
+          if-no-files-found: error
+      - name: Build the release app
+        if: github.event_name != 'pull_request'
+        env:
+          TAURI_CEF_HELPER_USE_APP_BINARY: "1"
+        run: |
+          cargo tauri build --bundles app \
+            --config '{"bundle":{"macOS":{"signingIdentity":"-"}}}' -- --locked
+      - name: Sign, mount and verify the arm64 disk image
+        if: github.event_name != 'pull_request'
+        run: |
+          app=$(find target/release/bundle/macos -maxdepth 1 -name 'Harnessly*.app' -print)
+          test -d "$app"
+          scripts/package-macos.sh "$app" "$RUNNER_TEMP/Harnessly-macOS-arm64.dmg"
+      - uses: actions/upload-artifact@v7
+        if: github.event_name != 'pull_request'
+        with:
+          name: harnessly-macos-arm64
+          path: ${{ runner.temp }}/Harnessly-macOS-arm64.dmg
           if-no-files-found: error
