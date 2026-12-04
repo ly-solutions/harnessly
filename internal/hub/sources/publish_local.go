@@ -55,6 +55,14 @@ func (s *Service) PublishLocal(ctx context.Context, by Caller, in hubproto.Publi
 	if scoutOnly {
 		mode = "yes"
 	}
+	if c == nil && scoutOnly {
+		// The same MCP server on the person's next machine is not another connection: three of each made
+		// Dot scout it three times, poll it three times and answer «more than one account matches». The first
+		// machine's stays the one.
+		if twin := scoutTwin(conns, by.Machine, in.Name, ""); twin != nil {
+			return twin.ID, nil
+		}
+	}
 	if c == nil {
 		sp, _ := s.db.S().MachineByID(ctx, by.Machine)
 		made, err := s.CreateConnection(ctx, Connection{Owner: by.User, Space: sp.SpaceID, Kind: "mcp", Name: in.Name,
@@ -92,4 +100,36 @@ func (s *Service) PublishLocal(ctx context.Context, by Caller, in hubproto.Publi
 		}
 	}
 	return c.ID, nil
+}
+
+// scoutTwin is the person's first scout-only connection of the same name from another machine than machine (and not
+// the connection except), or nil.
+func scoutTwin(conns []Connection, machine, name, except string) *Connection {
+	var first *Connection
+	for i, x := range conns {
+		if x.ID == except || x.Origin == machine || x.Name != name || x.Config[configScoutOnly] != "yes" {
+			continue
+		}
+		if first == nil || x.CreatedAt.Before(first.CreatedAt) || x.CreatedAt.Equal(first.CreatedAt) && x.ID < first.ID {
+			first = &conns[i]
+		}
+	}
+	return first
+}
+
+// ScoutTwinOf is the earlier scout-only connection of the same name that c repeats from another machine:
+// Dot scouts only the first, so a server is polled once however many of the person's machines have it.
+func (s *Service) ScoutTwinOf(ctx context.Context, c Connection) string {
+	if c.Config[configScoutOnly] != "yes" || c.Owner == "" {
+		return ""
+	}
+	conns, err := s.OwnConnections(ctx, c.Owner)
+	if err != nil {
+		return ""
+	}
+	twin := scoutTwin(conns, c.Origin, c.Name, c.ID)
+	if twin == nil || !twin.CreatedAt.Before(c.CreatedAt) && !(twin.CreatedAt.Equal(c.CreatedAt) && twin.ID < c.ID) {
+		return ""
+	}
+	return twin.ID
 }

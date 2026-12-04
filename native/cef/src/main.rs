@@ -97,6 +97,7 @@ fn hub_view(
         attrs.microphone = Some((origin.clone(), microphone::authorize));
     }
     attrs.ipc_origin = Some(origin);
+    attrs.initialize_in_renderer = true;
     if label.starts_with("ui-") {
         let window = window.clone();
         attrs.desktop_protocol = Some((

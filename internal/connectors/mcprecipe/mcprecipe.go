@@ -657,6 +657,9 @@ type memo struct {
 	Cursor string   `json:"cursor"`
 	Seen   []string `json:"seen"` // the newest ids, to tell new things from old without a cursor
 	Primed bool     `json:"primed"`
+	// Snap is the version of snapshot ids the Seen were made with: a poll after a change of snapshotID learns
+	// again in silence instead of telling every thing as new.
+	Snap int `json:"snap,omitempty"`
 	// Watched is, per thing, its watched fields as hashes (and a short status-like value, to say «was»).
 	Watched map[string]map[string]string `json:"watched,omitempty"`
 	// Script is the recipe's script's own memo.
@@ -680,6 +683,7 @@ type progress struct {
 	Resume  string                       `json:"resume,omitempty"`
 	Script  json.RawMessage              `json:"script,omitempty"`
 	Primed  bool                         `json:"primed,omitempty"`
+	Snap    int                          `json:"snap,omitempty"`
 }
 
 // apply moves the memo by a poll's progress.
@@ -693,6 +697,7 @@ func (m *memo) apply(p progress) {
 	}
 	m.Cursor, m.Ahead, m.Resume, m.Script = p.Cursor, p.Ahead, p.Resume, p.Script
 	m.Primed = m.Primed || p.Primed
+	m.Snap = max(m.Snap, p.Snap)
 	m.Pend = nil
 }
 
@@ -754,6 +759,9 @@ func (conn) poll(ctx context.Context, in connectors.Instance, from connectors.Cu
 			m.Pend = nil
 		}
 	}
+	if r.Strategy == "snapshot-diff" && m.Snap < snapVersion {
+		m.Primed = false // the ids it saw were made otherwise: this poll learns them again and tells nothing
+	}
 	before := m.Cursor
 	// An ack recipe acknowledges with the runner's cursor, not the memo's: the runner keeps it in one write with the
 	// batch (and the hub with the frame), so a crash between this poll and that write acknowledges nothing it lost.
@@ -776,7 +784,7 @@ func (conn) poll(ctx context.Context, in connectors.Instance, from connectors.Cu
 	if preview != nil {
 		*preview = samples(things)
 	}
-	p := progress{Cursor: m.Cursor, Ahead: m.Ahead, Script: res.memo, Primed: true, Watched: map[string]map[string]string{}}
+	p := progress{Cursor: m.Cursor, Ahead: m.Ahead, Script: res.memo, Primed: true, Snap: snapVersion, Watched: map[string]map[string]string{}}
 	if in.Warn != nil {
 		if res.capped {
 			in.Warn(fmt.Sprintf("More than %d pages at once: the rest is read at the next poll", pageMax))

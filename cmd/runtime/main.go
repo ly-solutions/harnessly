@@ -606,6 +606,7 @@ func build(cfg gate.Config) (*runtimeGate, error) {
 	f.Add(searchRoutes(d)...)
 	f.Add(uiAgentRoutes(d)...)
 	f.Add(sideWidgetRoutes(d)...)
+	f.Add(mcpUICardRoutes(d)...)
 	f.Add(folderSuggestRoutes(d)...)
 	f.Add(sideWidgetCLIRoutes(d)...)
 	f.Add(settingsCtlRoutes(d, ref.c)...)

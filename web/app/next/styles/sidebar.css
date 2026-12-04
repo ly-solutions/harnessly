@@ -1848,74 +1848,53 @@ button.hx-project__add {
   transform: none;
 }
 
-/* Metis Sense: pinned top-left pill with animated character avatar and cobalt border. */
+/* Metis Sense: pinned top-left slot with animated character avatar; quiet hairline outline when idle,
+   filled active surface only when Metis itself is the current page so it never competes with the active chat. */
 .hx-nav__group--metis {
   margin-bottom: 6px;
 }
 .hx-nav__item.hx-nav__item--metis {
-  --hx-metis-tint-1: rgba(21, 70, 255, 0.06);
-  --hx-metis-tint-2: rgba(59, 130, 246, 0.04);
-  --hx-metis-ring-1: rgba(21, 70, 255, 0.48);
-  --hx-metis-ring-2: rgba(56, 128, 255, 0.42);
-  --hx-metis-base: var(--hx-shell-active);
   height: 36px;
   gap: 8px;
   padding: 0 8px 0 5px;
-  border: 1.5px solid transparent;
+  border: 1px solid color-mix(in srgb, #1446ff 16%, var(--hx-border-strong));
   border-radius: 10px;
-  background:
-    linear-gradient(135deg, var(--hx-metis-tint-1) 0%, var(--hx-metis-tint-2) 100%) padding-box,
-    linear-gradient(var(--hx-metis-base), var(--hx-metis-base)) padding-box,
-    linear-gradient(135deg, var(--hx-metis-ring-1) 0%, var(--hx-metis-ring-2) 100%) border-box;
-  box-shadow: 0 1px 2px rgba(21, 70, 255, 0.08);
+  background: transparent;
+  box-shadow: none;
   transition:
     background var(--hx-dur-sm),
-    box-shadow var(--hx-dur-sm),
-    transform var(--hx-dur-sm) var(--hx-ease-out);
+    border-color var(--hx-dur-sm),
+    box-shadow var(--hx-dur-sm);
 }
 .hx-nav__item.hx-nav__item--metis:hover {
-  --hx-metis-tint-1: rgba(21, 70, 255, 0.11);
-  --hx-metis-tint-2: rgba(59, 130, 246, 0.08);
-  --hx-metis-ring-1: rgba(21, 70, 255, 0.72);
-  --hx-metis-ring-2: rgba(56, 128, 255, 0.64);
-  box-shadow: 0 2px 8px rgba(21, 70, 255, 0.14);
+  border-color: color-mix(in srgb, #1446ff 38%, var(--hx-border-strong));
+  background: var(--hx-shell-hover);
 }
 .hx-nav__item.hx-nav__item--metis[aria-current='page'] {
-  --hx-metis-tint-1: rgba(21, 70, 255, 0.11);
-  --hx-metis-tint-2: rgba(59, 130, 246, 0.08);
-  --hx-metis-ring-1: rgba(21, 70, 255, 0.88);
-  --hx-metis-ring-2: rgba(56, 128, 255, 0.78);
-  box-shadow:
-    0 0 0 3px rgba(21, 70, 255, 0.11),
-    0 2px 8px rgba(21, 70, 255, 0.14);
+  border-color: color-mix(in srgb, #1446ff 58%, var(--hx-border-strong));
+  background:
+    linear-gradient(135deg, rgba(21, 70, 255, 0.06) 0%, rgba(59, 130, 246, 0.03) 100%), var(--hx-shell-active);
+  box-shadow: 0 1px 3px rgba(21, 70, 255, 0.1);
 }
 .hx-nav__item.hx-nav__item--metis:focus-visible {
   outline: 2px solid var(--hx-focus);
   outline-offset: 2px;
 }
 html[data-theme='dark'] .hx-nav__item.hx-nav__item--metis {
-  --hx-metis-tint-1: rgba(56, 107, 255, 0.14);
-  --hx-metis-tint-2: rgba(96, 165, 250, 0.08);
-  --hx-metis-ring-1: rgba(68, 122, 255, 0.58);
-  --hx-metis-ring-2: rgba(96, 165, 250, 0.46);
-  --hx-metis-base: var(--hx-bg-raised);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+  border-color: color-mix(in srgb, #4a7dff 22%, var(--hx-border-strong));
+  background: transparent;
+  box-shadow: none;
 }
 html[data-theme='dark'] .hx-nav__item.hx-nav__item--metis:hover {
-  --hx-metis-tint-1: rgba(56, 107, 255, 0.21);
-  --hx-metis-tint-2: rgba(96, 165, 250, 0.13);
-  --hx-metis-ring-1: rgba(84, 136, 255, 0.82);
-  --hx-metis-ring-2: rgba(114, 178, 255, 0.68);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.38);
+  border-color: color-mix(in srgb, #5b8cff 44%, var(--hx-border-strong));
+  background: var(--hx-shell-hover);
 }
 html[data-theme='dark'] .hx-nav__item.hx-nav__item--metis[aria-current='page'] {
-  --hx-metis-tint-1: rgba(56, 107, 255, 0.22);
-  --hx-metis-tint-2: rgba(96, 165, 250, 0.14);
-  --hx-metis-ring-1: rgba(90, 142, 255, 0.94);
-  --hx-metis-ring-2: rgba(120, 184, 255, 0.82);
-  box-shadow:
-    0 0 0 3px rgba(68, 122, 255, 0.2),
-    0 2px 10px rgba(0, 0, 0, 0.36);
+  border-color: color-mix(in srgb, #5b8cff 66%, var(--hx-border-strong));
+  background:
+    linear-gradient(135deg, rgba(56, 107, 255, 0.14) 0%, rgba(96, 165, 250, 0.07) 100%),
+    var(--hx-shell-active);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.28);
 }
 .hx-nav__ic--metis {
   width: 22px;
@@ -2049,12 +2028,15 @@ html[data-theme='dark'] .hx-metis-mark {
   text-overflow: ellipsis;
 }
 .hx-metis__name {
-  font-weight: var(--hx-weight-semibold);
+  font-weight: var(--hx-weight-medium);
   letter-spacing: -0.01em;
   color: var(--hx-fg-1);
 }
+.hx-nav__item--metis[aria-current='page'] .hx-metis__name {
+  font-weight: var(--hx-weight-semibold);
+}
 .hx-metis__second {
-  font-weight: var(--hx-weight-medium);
+  font-weight: var(--hx-weight-regular);
   color: var(--hx-fg-2);
 }
 @media (prefers-reduced-motion: reduce) {

@@ -9,7 +9,8 @@ import (
 )
 
 // A read-only hub (a Dot worker on a foreign source) reads and nothing more: it lists no tool that changes
-// connections, refuses them by name, calls only a tool marked read-only and sends an API only GET.
+// connections, refuses them by name, calls only a read (a tool marked read-only, or an unmarked one whose name and
+// arguments read: HRN-1982) and sends an API only GET.
 func TestReadOnlyHubOnlyReads(t *testing.T) {
 	ctx := context.Background()
 	remote := &managedTestHub{rows: []hubproto.RemoteConn{{ID: "conn_radar", Name: "Radar", Held: true, Online: true, Version: 1,
@@ -17,6 +18,7 @@ func TestReadOnlyHubOnlyReads(t *testing.T) {
 			{Name: "list_events", Annotations: json.RawMessage(`{"readOnlyHint":true}`)},
 			{Name: "restart_pod", Annotations: json.RawMessage(`{"readOnlyHint":true}`)},
 			{Name: "get_logs"},
+			{Name: "delete_pod"},
 		}}}}
 	h := &Hub{S: New(t.TempDir(), nil, nil), Remote: remote, StrictAccounts: true, ReadOnly: true}
 	for _, tool := range h.tools() {
@@ -33,11 +35,13 @@ func TestReadOnlyHubOnlyReads(t *testing.T) {
 		raw, _ := json.Marshal(map[string]string{"connection": "hub-conn_radar", "tool": tool})
 		return h.tool(ctx, "call", raw)
 	}
-	if got := call("list_events"); got["isError"] == true || len(remote.calls) != 1 {
-		t.Fatalf("a read-only tool was refused: %+v", got)
+	for i, tool := range []string{"list_events", "get_logs"} {
+		if got := call(tool); got["isError"] == true || len(remote.calls) != i+1 {
+			t.Fatalf("a read was refused: %s %+v", tool, got)
+		}
 	}
-	for _, tool := range []string{"restart_pod", "get_logs", "missing"} {
-		if got := call(tool); got["isError"] != true || len(remote.calls) != 1 {
+	for _, tool := range []string{"restart_pod", "delete_pod", "missing"} {
+		if got := call(tool); got["isError"] != true || len(remote.calls) != 2 {
 			t.Fatalf("%s went through a read-only hub", tool)
 		}
 	}

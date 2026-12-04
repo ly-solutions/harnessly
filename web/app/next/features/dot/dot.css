@@ -65,11 +65,15 @@
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
-  overscroll-behavior-x: none;
+  overscroll-behavior-x: contain;
   scrollbar-width: none;
 }
 .hx-dot__stream {
   padding-block: 4px 28px;
+}
+.hx-dot__group:not([data-open='true']) {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 120px;
 }
 .hx-dot__group + .hx-dot__group {
   margin-top: 48px;
@@ -752,22 +756,16 @@
 .hx-dot__digest section {
   transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-.hx-dot__row[data-swipe-live='true'],
-.hx-dot__row[data-swipe-live='true'] .hx-dot__bubble,
-.hx-dot__row[data-swipe-live='true'] .hx-dot__digest section {
+.hx-dot [data-swipe-live='true'] {
+  will-change: transform;
   transition: transform 110ms cubic-bezier(0.2, 0.8, 0.3, 1);
-}
-.hx-dot__row[data-swipe-whole='true'],
-.hx-dot__row [data-swipe-part='true'] {
-  transform: translateX(var(--hx-dot-swipe));
-}
-.hx-dot__stream:has([data-swipe-live='true']) .hx-dot__tools {
-  visibility: hidden;
 }
 .hx-dot__swipe-icon {
   position: fixed;
+  inset: 0 auto auto 0;
   z-index: 60;
   display: grid;
+  visibility: hidden;
   place-items: center;
   width: 40px;
   height: 40px;
@@ -775,9 +773,11 @@
   pointer-events: none;
   transition:
     transform 320ms cubic-bezier(0.34, 1.56, 0.64, 1),
-    left 220ms cubic-bezier(0.25, 0.8, 0.3, 1),
-    top 220ms cubic-bezier(0.25, 0.8, 0.3, 1),
+    translate 110ms cubic-bezier(0.2, 0.8, 0.3, 1),
     opacity 220ms cubic-bezier(0.25, 0.8, 0.3, 1);
+}
+.hx-dot__swipe-icon[data-visible='true'] {
+  visibility: visible;
 }
 .hx-dot__swipe-icon svg {
   position: absolute;

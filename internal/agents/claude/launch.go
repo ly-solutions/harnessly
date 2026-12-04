@@ -557,10 +557,14 @@ var (
 		"Bash(harnessly connectors)", "Bash(harnessly connectors:*)", "Bash(harnessly connector read:*)",
 		"Bash(harnessly connections)", "Bash(harnessly connections:*)",
 		"Bash(harnessly dot report:*)",
+		// The filters a read pipes into: «git log | head» refused made workers think all of Bash was, and
+		// end without a report.
+		"Bash(head:*)", "Bash(tail:*)", "Bash(wc:*)", "Bash(grep:*)", "Bash(sort:*)", "Bash(uniq:*)", "Bash(cut:*)",
+		"Bash(jq:*)", "Bash(date)", "Bash(date:*)",
 	}
 	ReadOnlyDeny = []string{
 		"Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch",
-		"Bash(*--output*)", "Bash(*--ext-diff*)", "Bash(*--textconv*)",
+		"Bash(*--output*)", "Bash(*--ext-diff*)", "Bash(*--textconv*)", "Bash(sort:*-o*)", "Bash(tail:*-f*)", "Bash(tail:*-F*)", "Bash(date:*-s*)",
 		"Bash(harnessly issue create:*)", "Bash(harnessly issue update:*)", "Bash(harnessly issue comment:*)",
 		"Bash(harnessly page create:*)", "Bash(harnessly page update:*)",
 		"Bash(harnessly connector act:*)", "Bash(harnessly connector trigger:*)",
