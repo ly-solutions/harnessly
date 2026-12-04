@@ -1,0 +1,53 @@
+name: native-cef-voice-replay
+
+on:
+  push:
+    branches: [bench/hrn-1927-cast-voice-replay]
+    paths: [.github/workflows/native-cef-voice-replay.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  replay:
+    runs-on: macos-26
+    timeout-minutes: 12
+    env:
+      HARNESSLY_CEF_REPORT_FEATURE_FLAGS: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: harnessly-cef-macos-arm64-smoke
+          run-id: 47396971755
+          path: ${{ runner.temp }}/cast-disabled
+          github-token: ${{ github.token }}
+      - name: Restore and verify the clean picker on the exact signed Cast-disabled app
+        run: |
+          app="$RUNNER_TEMP/cast-disabled"
+          ditto -x -k "$app/Harnessly-CEF-smoke.zip" "$app"
+          bash native/cef/tests/check-local-network.sh "$app/Harnessly.app" "$RUNNER_TEMP/local-network-proof"
+      - name: Replay voice on the exact signed Cast-disabled app
+        if: always()
+        run: python3 native/cef/tests/run-smoke.py "$RUNNER_TEMP/cast-disabled/Harnessly.app"
+      - uses: actions/download-artifact@v8
+        if: always()
+        with:
+          name: harnessly-cef-macos-arm64-smoke
+          run-id: 47366875454
+          path: ${{ runner.temp }}/baseline
+          github-token: ${{ github.token }}
+      - name: Repeat the same voice fixture on the signed 0.3.57 control
+        if: always()
+        run: |
+          app="$RUNNER_TEMP/baseline"
+          ditto -x -k "$app/Harnessly-CEF-smoke.zip" "$app"
+          python3 native/cef/tests/run-smoke.py "$app/Harnessly.app"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: local-network-proof
+          path: |
+            ${{ runner.temp }}/local-network-proof/policy.log
+            ${{ runner.temp }}/local-network-proof/picker.png
