@@ -247,7 +247,7 @@ extern "C" fn hl_agent_grant(request: *const c_char) -> bool {
         Some("files") => Group::Files,
         _ => return false,
     };
-    let folders = serde_json::from_value(value["folders"].clone()).unwrap_or_default();
+    let folders: Vec<String> = serde_json::from_value(value["folders"].clone()).unwrap_or_default();
     if process
         .registry
         .local_grant(id, group, enabled, folders.clone())
