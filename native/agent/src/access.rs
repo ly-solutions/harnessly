@@ -53,7 +53,7 @@ impl Pending {
 impl Registry {
     pub fn asking(&self, id: &str) -> Vec<Group> {
         let state = self.state.lock().unwrap();
-        if state.paused {
+        if state.paused || !state.links.contains_key(id) {
             return Vec::new();
         }
         state
@@ -599,6 +599,58 @@ mod tests {
         let legacy: Workspace =
             serde_json::from_value(json!({"origin":"https://example.com","device":null})).unwrap();
         assert_eq!(legacy.ask, default_ask_policy());
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod retry_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn approving_does_not_authorize_the_original_idempotency_key() {
+        let root =
+            std::env::temp_dir().join(device_link::b64_url(&device_link::new_seed().unwrap()));
+        let registry = Registry::open(root.clone(), Handle::current()).unwrap();
+        let id = "11111111-1111-4111-8111-111111111111";
+        let shared = Shared::new(Grants::default(), Box::new(|_| {}), Box::new(|| {}));
+        let (link, _task) = device_link::start(
+            Identity {
+                id: "dv_replay".into(),
+                hub: "https://example.com".into(),
+                seed: [0; 32],
+                shell_version: "test".into(),
+            },
+            shared.clone(),
+        );
+        {
+            let mut state = registry.state.lock().unwrap();
+            state.entries.insert(id.into(), Workspace::default());
+            state.links.insert(id.into(), (link, shared));
+        }
+        let deadline = crate::protocol::now_ms() + 30_000;
+        let mut call: ToolCall = serde_json::from_value(json!({
+            "name": "chrome_click",
+            "arguments": {"id":"button"},
+            "_meta": {"harnessly/conversationId":"c", "harnessly/machineId":"m",
+                      "harnessly/deadlineUnixMs":deadline, "harnessly/idempotencyKey":format!("{deadline}:first")},
+        })).unwrap();
+        assert!(matches!(
+            registry.authorize(id, Group::Browser, &call),
+            Err(RefusalCode::NeedsPermission)
+        ));
+        let pending = registry
+            .queue_permission(id, Group::Browser, &call)
+            .unwrap();
+        registry
+            .decide_access(id, &pending.request_id, true)
+            .unwrap();
+        assert!(matches!(
+            registry.authorize(id, Group::Browser, &call),
+            Err(RefusalCode::OutcomeUnknown)
+        ));
+        call.meta.key = format!("{deadline}:next");
+        assert!(registry.authorize(id, Group::Browser, &call).is_ok());
         fs::remove_dir_all(root).unwrap();
     }
 }
