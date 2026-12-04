@@ -217,7 +217,7 @@ func (s *Service) Dispatch(ctx context.Context) bool {
 	s.reap(ctx)
 	// A run waits for its machine in `queued`: the machine is looked for first, and the run is taken only when there
 	// is somewhere to run it.
-	run, rule, token, machine, err := s.claim(ctx, s.machineFor)
+	run, rule, token, machine, err := s.claim(ctx, s.routineMachineFor)
 	if err != nil {
 		if !errors.Is(err, store.ErrNotFound) && ctx.Err() == nil {
 			s.log.Error("automation run not claimed", "error", err)
@@ -225,6 +225,9 @@ func (s *Service) Dispatch(ctx context.Context) bool {
 		return false
 	}
 	fctx := context.WithoutCancel(ctx)
+	if machine == dotMachine {
+		return s.dispatchDotRoutine(ctx, fctx, rule, run)
+	}
 	gateSaid := ""
 	if gated(rule, run) {
 		d, err := s.runGate(ctx, rule, run, machine)

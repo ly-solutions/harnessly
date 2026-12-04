@@ -3,6 +3,7 @@ package hlcli
 import (
 	"encoding/json"
 	"io"
+	"maps"
 	"net/url"
 	"strconv"
 	"strings"
@@ -125,7 +126,7 @@ func (c *cli) routine(args []string) error {
 		c.printRoutine(out.Routine)
 		return nil
 	case "create", "new", "add":
-		body, err := routineBody(args, c.env.Stdin, true)
+		body, err := routineBody(args, c.env.Stdin, true, nil)
 		if err != nil {
 			return err
 		}
@@ -139,7 +140,21 @@ func (c *cli) routine(args []string) error {
 		if err != nil {
 			return err
 		}
-		body, err := routineBody(args, c.env.Stdin, false)
+		body, err := routineBody(args, c.env.Stdin, false, func() (map[string]any, error) {
+			raw, err := c.request("GET", p, nil, nil)
+			if err != nil {
+				return nil, err
+			}
+			var current struct {
+				Routine struct {
+					Settings map[string]any `json:"routine"`
+				} `json:"routine"`
+			}
+			if err := json.Unmarshal(raw, &current); err != nil {
+				return nil, err
+			}
+			return current.Routine.Settings, nil
+		})
 		if err != nil {
 			return err
 		}
@@ -284,7 +299,7 @@ func (c *cli) routine(args []string) error {
 }
 
 // routineBody reads the flags of create and set into the body the hub takes.
-func routineBody(args []string, stdin io.Reader, create bool) (map[string]any, error) {
+func routineBody(args []string, stdin io.Reader, create bool, previous func() (map[string]any, error)) (map[string]any, error) {
 	body := map[string]any{}
 	rt := map[string]any{}
 	delivery := map[string]any{}
@@ -305,6 +320,9 @@ func routineBody(args []string, stdin io.Reader, create bool) (map[string]any, e
 			continue
 		case "--on":
 			body["enabled"] = true
+			continue
+		case "--long":
+			rt["long"] = true
 			continue
 		case "--once":
 			rt["once"] = true
@@ -335,6 +353,16 @@ func routineBody(args []string, stdin io.Reader, create bool) (map[string]any, e
 			sched["cron"] = v
 		case "--on-event":
 			body["trigger"] = map[string]any{"source": v}
+		case "--gate-js":
+			rt["gateJs"] = v
+		case "--gate-connections":
+			var allowed []string
+			for _, id := range strings.Split(v, ",") {
+				if id = strings.TrimSpace(id); id != "" {
+					allowed = append(allowed, id)
+				}
+			}
+			rt["gateConnections"] = allowed
 		case "--gate":
 			gate["command"] = v
 		case "--gate-timeout":
@@ -408,6 +436,24 @@ func routineBody(args []string, stdin io.Reader, create bool) (map[string]any, e
 	}
 	if len(rt) > 0 || create {
 		if _, ok := body["routine"]; !ok {
+			if previous != nil {
+				settings, err := previous()
+				if err != nil {
+					return nil, err
+				}
+				if settings != nil {
+					if oldDelivery, ok := settings["delivery"].(map[string]any); ok && len(delivery) != 0 {
+						maps.Copy(oldDelivery, delivery)
+						rt["delivery"] = oldDelivery
+					}
+					if oldGate, ok := settings["gate"].(map[string]any); ok && len(gate) != 0 {
+						maps.Copy(oldGate, gate)
+						rt["gate"] = oldGate
+					}
+					maps.Copy(settings, rt)
+					rt = settings
+				}
+			}
 			body["routine"] = rt
 		}
 	}

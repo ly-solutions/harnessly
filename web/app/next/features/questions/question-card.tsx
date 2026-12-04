@@ -184,6 +184,7 @@ const QuestionCard = ({
     <div
       ref={rootRef}
       className="hx-ask"
+      data-question-id={shown.id}
       data-state={presence === PRESENCE.closing ? 'closing' : 'open'}
       data-min={String(ask.folded)}
       data-sending={busy || undefined}

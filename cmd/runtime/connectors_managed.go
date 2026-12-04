@@ -202,6 +202,9 @@ func portableRecipeURL(address string) bool {
 }
 
 func managedBindingContext(ctx context.Context, d deps, read bindingSecret, b hubproto.Binding) context.Context {
+	if b.Config[hubproto.ConfigLocal] == hubproto.LocalMCP && b.OnOrigin {
+		return mcprecipe.WithMCP(ctx, mcpFor(d))
+	}
 	if b.Kind != "mcp" || b.Config[hubproto.ConfigLocal] != "" {
 		if b.Kind == "connector" && b.OnOrigin && b.SourceClass == hubproto.ClassExclusive && b.Config[hubproto.ConfigLocalAccount] != "" {
 			return mcprecipe.WithMCP(ctx, mcpFor(d))
@@ -217,8 +220,9 @@ func managedBindingContext(ctx context.Context, d deps, read bindingSecret, b hu
 
 // managedMaterialize builds a recipe against the binding's exact ID, not a locally connected server of the same URL.
 func managedMaterialize(ctx context.Context, b hubproto.Binding, src hubproto.BoundSource) (string, map[string]string, error) {
-	if b.Config[hubproto.ConfigLocal] != "" {
-		return "", nil, errors.New("a published local connection has no sources")
+	local := b.Config[hubproto.ConfigLocal]
+	if local != "" && (local != hubproto.LocalMCP || !b.OnOrigin || b.SourceClass != hubproto.ClassExclusive) {
+		return "", nil, errors.New("this published local connection cannot run a recipe")
 	}
 	if b.Kind != "mcp" {
 		id, cfg, err := connectors.DefaultMaterialize(ctx, b, src)
@@ -236,7 +240,14 @@ func managedMaterialize(ctx context.Context, b hubproto.Binding, src hubproto.Bo
 	if err := json.Unmarshal(src.Spec, &spec); err != nil || len(spec.Recipe) == 0 {
 		return "", nil, errors.New("the source of an MCP connection is a recipe")
 	}
-	cfg := map[string]string{"server": b.Connection, "recipe": string(spec.Recipe)}
+	ref := b.Connection
+	if local == hubproto.LocalMCP {
+		ref = b.Config[hubproto.ConfigLocalAccount]
+		if !strings.HasPrefix(ref, mcpconn.RecipeAccountPrefix) || ref == mcpconn.RecipeAccountPrefix {
+			return "", nil, errors.New("a published local recipe needs its exact account")
+		}
+	}
+	cfg := map[string]string{"server": ref, "recipe": string(spec.Recipe)}
 	for k, v := range spec.Config {
 		if k != "server" && k != "recipe" {
 			cfg[k] = v

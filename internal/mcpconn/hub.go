@@ -228,7 +228,8 @@ type Hub struct {
 	// ConfirmWait is how long one connection_add call waits for the person (default 90 s).
 	ConfirmWait time.Duration
 	// Triggers checks and makes a poll recipe for trigger_add; nil leaves trigger_add out.
-	Triggers TriggerPlanner
+	Triggers     TriggerPlanner
+	TriggerDraft TriggerDrafter
 	// Webhooks makes a ready trigger that is a webhook; nil: such presets are turned on on the page only.
 	Webhooks WebhookPlanner
 	// Remote are the person's managed connections; nil: none.

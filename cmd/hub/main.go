@@ -27,6 +27,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/designkit/kitadd"
 	"github.com/ly-solutions/harnessly/internal/hub/api"
 	"github.com/ly-solutions/harnessly/internal/hub/appsview"
 	"github.com/ly-solutions/harnessly/internal/hub/buildinfo"
@@ -41,6 +42,13 @@ import (
 const shutdownGrace = 20 * time.Second
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == kitadd.SandboxHelperArg {
+		if err := kitadd.RunSandboxHelper(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
+		return
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 	os.Exit(run(ctx, os.Args[1:], os.LookupEnv, os.Stdout, os.Stderr))

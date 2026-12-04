@@ -20,6 +20,7 @@ import (
 
 	"github.com/ly-solutions/harnessly/internal/hub/auth"
 	"github.com/ly-solutions/harnessly/internal/hub/config"
+	"github.com/ly-solutions/harnessly/internal/hub/dot"
 	"github.com/ly-solutions/harnessly/internal/hub/eventbus"
 	"github.com/ly-solutions/harnessly/internal/hub/httpx"
 	"github.com/ly-solutions/harnessly/internal/hub/link"
@@ -70,6 +71,7 @@ type Service struct {
 	operates func(ctx context.Context, userID string, m store.Machine) bool
 	// hooks takes the webhooks the hub keeps (UseHooks).
 	hooks Hooks
+	dot   *dot.Service
 }
 
 func New(d Deps) *Service {
@@ -205,6 +207,14 @@ func (s *Service) apply(ctx context.Context, r *Rule, b ruleBody) error {
 	}
 	if err := checkRoutine(r.Routine); err != nil {
 		return err
+	}
+	if r.Routine != nil && r.Routine.GateJS != "" {
+		if !s.dotRoutine(ctx, *r) {
+			return invalid("JS-предпроверка доступна с Дотом")
+		}
+		if err := s.dot.CheckRoutineConnections(ctx, r.OwnerID, r.Routine.GateConnections); err != nil {
+			return invalid(err.Error())
+		}
 	}
 	routineDefaults(r)
 	if r.Model == "" && r.Routine == nil {

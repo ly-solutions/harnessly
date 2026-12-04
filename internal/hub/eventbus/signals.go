@@ -19,13 +19,14 @@ const (
 	TypeRevisionCommitted = "revision.committed"
 	// TypeAccessChanged: who may see or edit what of a space changed (a grant, a team, a member, an expiry). Facts:
 	// space, and project or person when one is known.
-	TypeAccessChanged = "access.changed"
+	TypeAccessChanged   = "access.changed"
+	TypeConnectionReady = "connection.tools_ready"
 	// SignalSource is the source of the hub's own signals.
 	SignalSource = "harnessly"
 )
 
 // SignalTypes are the types the journal keeps for SignalRetention only.
-var SignalTypes = []string{TypeRevisionCommitted, TypeAccessChanged}
+var SignalTypes = []string{TypeRevisionCommitted, TypeAccessChanged, TypeConnectionReady}
 
 // SignalRetention is how long a signal stays in the journal: a follower or a worker behind by more has nothing to catch
 // up on that its next read of the state would not give.

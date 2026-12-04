@@ -31,6 +31,7 @@ type BusDeltaContext struct {
 	URL        string            `json:"url,omitempty"`
 	At         string            `json:"at,omitempty"`
 	MachineID  string            `json:"machineId,omitempty"`
+	Summary    string            `json:"summary,omitempty"`
 	Facts      map[string]string `json:"facts,omitempty"`
 }
 
@@ -57,8 +58,20 @@ func ShouldIngestBusEvent(e eventbus.Event) (allow bool, sourceKind, dedupeKey, 
 		if strings.EqualFold(e.Facts["archived"], "true") {
 			return false, "", "", "skipped_archived"
 		}
-		if strings.EqualFold(e.Facts["chat"], "group") && !strings.EqualFold(e.Facts["mention"], "true") {
+		if strings.TrimSpace(e.Thread) == "tg:777000" || strings.EqualFold(strings.TrimSpace(e.Actor), "Telegram") {
+			return false, "", "", "skipped_system_chat"
+		}
+		if strings.EqualFold(e.Facts["chat"], "group") &&
+			!strings.EqualFold(e.Facts["mentioned"], "true") &&
+			!strings.EqualFold(e.Facts["mention"], "true") {
 			return false, "", "", "skipped_group_noise"
+		}
+	}
+
+	if typ == "webhook.received" {
+		switch strings.ToLower(strings.TrimSpace(e.Facts["kind"])) {
+		case "ci.passed", "ci.canceled", "push", "gitlab.release", "release", "tag_push":
+			return false, "", "", "skipped_webhook_noise"
 		}
 	}
 
@@ -82,6 +95,14 @@ func ShouldIngestBusEvent(e eventbus.Event) (allow bool, sourceKind, dedupeKey, 
 // HandleBusEvent receives one journaled event from the hub's event bus and, if the owner has hub-dot enabled
 // and the deterministic 0-token filter passes, queues a hidden worker run and kicks dispatch.
 func (s *Service) HandleBusEvent(ctx context.Context, e eventbus.Event) error {
+	if e.Type == eventbus.TypeConnectionReady && e.Owner == "" && e.Source == eventbus.SignalSource {
+		return s.scoutSignal(ctx, e)
+	}
+	if s.d.Bus != nil {
+		if err := s.ingestExpectations(ctx, e); err != nil {
+			return err
+		}
+	}
 	allow, sourceKind, dedupeKey, _ := ShouldIngestBusEvent(e)
 	if !allow {
 		return nil
@@ -126,6 +147,7 @@ func (s *Service) HandleBusEvent(ctx context.Context, e eventbus.Event) error {
 		URL:        e.URL,
 		MachineID:  e.Machine,
 		Facts:      e.Facts,
+		Summary:    e.Facts["summary"],
 	}
 	if !e.At.IsZero() {
 		payload.At = e.At.UTC().Format(time.RFC3339)

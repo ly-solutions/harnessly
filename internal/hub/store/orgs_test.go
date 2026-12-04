@@ -198,6 +198,8 @@ func TestMigrationsAreAdditive(t *testing.T) {
 		// Fills the table the migration creates: the sums of the sessions' calls.
 		"0079_usage_session_sums.sql": regexp.MustCompile(`(?is)^INSERT INTO usage_session_sums `),
 		"0050_provider_servers.sql":   regexp.MustCompile(`(?is)^(INSERT INTO (machine_resource_conflicts|provider_servers) |UPDATE machine_resources SET external_id = '' WHERE machine_id IN \(SELECT machine_id FROM machine_resource_conflicts\))`),
+		// Copies pilot routines into new watch rows and mapping rows. It never updates the original routine.
+		"0117_dot_routines.sql": regexp.MustCompile(`(?is)^INSERT INTO (dot_watch_items \(id, user_id, kind, title, source_kind, status, created_at, updated_at, routine_state\)|dot_routines \(rule_id, item_id, source, instruction, settings\))\s+SELECT `),
 	}
 	entries, err := migrationFiles.ReadDir("migrations")
 	if err != nil {

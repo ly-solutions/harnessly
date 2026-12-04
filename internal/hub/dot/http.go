@@ -19,6 +19,7 @@ func (s *Service) Mount(mux *http.ServeMux) {
 	mux.Handle("POST /api/dot/watch", s.d.Require(s.withGate(s.handleCreateWatch)))
 	mux.Handle("PATCH /api/dot/watch/{id}", s.d.Require(s.withGate(s.handleUpdateWatch)))
 	mux.Handle("DELETE /api/dot/watch/{id}", s.d.Require(s.withGate(s.handleDeleteWatch)))
+	mux.Handle("POST /api/dot/watch/{id}/version", s.d.Require(s.withGate(s.handleWatchVersion)))
 	mux.Handle("POST /api/dot/watch/{id}/links", s.d.Require(s.withGate(s.handleAddLink)))
 	mux.Handle("POST /api/dot/pause", s.d.Require(s.withGate(s.handlePause)))
 	mux.Handle("POST /api/dot/ingest", s.d.Require(s.withGate(s.handleIngest)))
@@ -244,5 +245,22 @@ func (s *Service) handleWorkerReport(w http.ResponseWriter, r *http.Request) err
 		return err
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "message": msg})
+	return nil
+}
+
+func (s *Service) handleWatchVersion(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	var in struct {
+		Version int64 `json:"version"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	if in.Version < 1 {
+		return httpx.Invalid("version", "Укажите номер версии")
+	}
+	if err := s.rollbackWatch(r.Context(), p.User.ID, r.PathValue("id"), in.Version); err != nil {
+		return err
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]int64{"version": in.Version})
 	return nil
 }

@@ -554,7 +554,12 @@ func New(o Options) (*Hub, error) {
 			OAuth:       sources.OAuthNet{AllowPrivate: cfg.OAuthAllowPrivate, RootCAs: o.OAuthRootCAs, Route: cfg.OAuthRoute},
 			CallbackURL: strings.TrimRight(cfg.PublicURL, "/") + sources.CallbackPath,
 			Transport:   func(id string) http.RoundTripper { return h.Proxy.Transport(id) },
-			LocalTools:  h.localToolsOn})
+			LocalTools:  h.localToolsOn,
+			ScoutLocal: func(ctx context.Context, by sources.Caller) bool {
+				user, err := db.S().UserByID(ctx, by.User)
+				return err == nil && h.Switches.On(ctx, switches.HubDot, user.Email, "")
+			},
+		})
 		h.Automations.UseHooks(h.Sources)
 		sourcesSink = h.Sources
 		h.sourcesManual = o.SourcesManual
@@ -699,10 +704,11 @@ func New(o Options) (*Hub, error) {
 		ChatFeed: desktopFeed, SleepMove: px.MoveBeforeSleep,
 		Require: h.Auth.Require, Log: log, Now: o.Now, Gate: h.Switches})
 	h.Dot = dot.New(dot.Deps{
-		DB: db, Gate: h.Switches, Links: h.Registry, Limiter: o.Limiter,
+		DB: db, Sources: h.Sources, Bus: h.Bus, Jobs: h.Jobs, Gate: h.Switches, Links: h.Registry, Limiter: o.Limiter,
 		Require: h.Auth.Require, Log: log, Now: o.Now,
 		// The worker reports through the machine agent's /automations/report, like a routine.
 		PortEnv: cfg.AutomationsPortEnv, EnvPrefix: dot.EnvPrefixOf(cfg.AutomationsTokenEnv),
+		RoutineResult: h.Automations.FinishDotRoutine,
 		Bell: func(ctx context.Context, userID, email, icon, key, title, text, link string) bool {
 			return h.Notices.RingAs(ctx, userID, email, icon, key, title, text, link)
 		},
@@ -716,8 +722,19 @@ func New(o Options) (*Hub, error) {
 			}
 			return err == nil
 		},
+		SendTelegram: func(ctx context.Context, userID, chatID, text string) error {
+			if h.Sources == nil {
+				return sources.ErrNoSelfPush
+			}
+			via, err := h.Sources.SendTelegramChat(ctx, userID, chatID, text)
+			if err != nil {
+				log.Warn("dot telegram send", "user", userID, "connection", via, "err", err)
+			}
+			return err
+		},
 	})
 
+	h.Automations.UseDot(h.Dot)
 	if err := h.newSites(o); err != nil {
 		return nil, err
 	}

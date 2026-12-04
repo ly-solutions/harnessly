@@ -203,6 +203,7 @@ func (s *Service) SetEnv(ctx context.Context, id string, in map[string]string) (
 		return Server{}, err
 	}
 	return s.update(id, func(x *Server) error {
+		x.AuthRevision++
 		s.applyCheck(x, tools, cerr)
 		x.Problem = problemOf(cerr)
 		return nil

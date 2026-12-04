@@ -14,6 +14,7 @@ use crate::{
 unsafe extern "C" {
     fn hl_cef_smoke_clipboard(text: *const c_char, write: bool) -> bool;
     fn hl_cef_smoke_menu_key(window: *const c_void, character: u8, code: u16) -> bool;
+    fn hl_cef_smoke_window_is_active(window: *const c_void) -> bool;
 }
 
 fn clipboard(view: &Webview, text: &str, write: bool) -> Result<bool> {
@@ -43,6 +44,21 @@ pub(crate) fn quit(view: &Webview) -> Result<()> {
     key(view, b'q', 12)
 }
 
+pub(crate) fn wait_for_active_window(view: &Webview, label: &str) -> Result<()> {
+    wait(
+        &format!("the {label} to become the active AppKit window"),
+        || {
+            let window = view.window();
+            let active = on_main(view.app_handle().clone(), move |_| {
+                Ok(unsafe { hl_cef_smoke_window_is_active(window.ns_window()?) })
+            })?;
+            Ok(active.then_some(()))
+        },
+    )?;
+    println!("Passed: the {label} became the active AppKit window");
+    Ok(())
+}
+
 pub fn verify(view: &Webview, cdp: &Cdp, selector: &str, label: &str) -> Result<()> {
     view.window().show()?;
     view.window().set_focus()?;
@@ -67,10 +83,40 @@ pub fn verify(view: &Webview, cdp: &Cdp, selector: &str, label: &str) -> Result<
     if !clipboard(view, pasted, true)? {
         return Err("Could not seed the macOS clipboard".into());
     }
+    eval(
+        cdp,
+        None,
+        &format!(
+            r"(() => {{
+            const original = {element};
+            const events = window.harnesslyEditSmokeEvents = [];
+            for (const type of ['paste', 'beforeinput', 'input']) {{
+                document.addEventListener(type, event => {{
+                    if (events.length < 20) events.push([
+                        type, event.target === original,
+                        event.clipboardData?.getData('text/plain').length ?? -1,
+                        event.inputType ?? '', event.defaultPrevented
+                    ]);
+                }}, true);
+            }}
+            window.harnesslyEditSmokeState = () => ({{
+                focused: document.hasFocus(),
+                active: document.activeElement === {element},
+                sameEditor: original === {element},
+                valueLength: {element}?.value?.length,
+                events
+            }});
+        }})()"
+        ),
+    )?;
     key(view, b'v', 9)?;
     let value = format!("{element}.value");
     wait(&format!("{label} Command-V"), || {
         Ok((eval(cdp, None, &value)? == pasted).then_some(()))
+    })
+    .map_err(|error| {
+        let state = eval(cdp, None, "window.harnesslyEditSmokeState?.()");
+        format!("{error}; paste state: {state:?}")
     })?;
     key(view, b'a', 0)?;
     let selection = format!("[{element}.selectionStart,{element}.selectionEnd]");

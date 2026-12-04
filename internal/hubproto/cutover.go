@@ -44,9 +44,10 @@ const (
 // PublishLocal is a connection of this machine published with its keys left here.
 type PublishLocal struct {
 	// Origin is its id on this machine; Kind LocalMCP or LocalConn; Name what the person called it.
-	Origin string `json:"origin"`
-	Kind   string `json:"kind"`
-	Name   string `json:"name"`
+	Origin       string `json:"origin"`
+	Kind         string `json:"kind"`
+	Name         string `json:"name"`
+	AuthRevision int64  `json:"authRevision,omitempty"`
 }
 
 // Separate cutover kinds let an older hub refuse moves it cannot safely complete.

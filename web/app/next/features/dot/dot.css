@@ -233,6 +233,16 @@
   align-items: center;
 }
 
+.hx-dot__scout-menu > summary {
+  width: fit-content;
+  list-style: none;
+  cursor: pointer;
+}
+
+.hx-dot__scout-menu > summary::-webkit-details-marker {
+  display: none;
+}
+
 .hx-dot__ab {
   height: 30px;
   padding: 0 12px;

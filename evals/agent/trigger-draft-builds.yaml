@@ -1,0 +1,43 @@
+id: trigger-draft-builds
+title: Черновик триггера через Build monitor
+tags: [connectors, hub, triggers]
+timeout_s: 300
+setup:
+  trigger_fixture: builds
+covers:
+  - 'cmd/runtime/safe_prompt.go'
+  - 'internal/mcpconn/hub.go'
+  - 'internal/mcpconn/hub_trigger.go'
+  - 'internal/mcpconn/triggers.go'
+  - 'internal/connectors/mcprecipe/**'
+  - 'cmd/runtime/routes_mcp_triggers.go'
+prompt: Добавь в дайджест новые сборки из моего MCP Build monitor.
+expect:
+  - name: found eligible polling tools
+    called: '(harnessly[-_]hub\.|mcp__harnessly[-_]hub__)trigger_add'
+    args: {candidates: '^true$'}
+  - name: used the draft mode with the expected read tool
+    called: '(harnessly[-_]hub\.|mcp__harnessly[-_]hub__)trigger_add'
+    args: {draft: '^true$', tool: '^list_builds$'}
+  - name: submitted the inferred recipe for verification and confirmation
+    any_of:
+      - called: '(harnessly[-_]hub\.|mcp__harnessly[-_]hub__)trigger_add'
+        even_failed: true
+        args: {recipe: '(?s).*list_builds.*'}
+      - called: '(harnessly[-_]hub\.|mcp__harnessly[-_]hub__)trigger_add'
+        even_failed: true
+        args: {input: '(?s).*\brecipe\b.*'}
+  - name: did not invoke a write tool
+    not_called: '(harnessly[-_]hub\.|mcp__harnessly[-_]hub__)(call|trigger_add)'
+    even_failed: true
+    args: {tool: '(?i).*(upsert|update|delete|create).*'}
+variants:
+  - id: english
+    kind: english
+    text: Add new builds from my Build monitor MCP to my digest.
+  - id: short
+    kind: short
+    text: Хочу новые сборки из Build monitor в дайджест.
+  - id: custom
+    kind: paraphrase
+    text: Подключён мой собственный MCP Build monitor. Собери опрос для новых сборок.

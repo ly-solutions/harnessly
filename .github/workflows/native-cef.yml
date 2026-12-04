@@ -6,6 +6,26 @@ on:
       browser_url:
         description: Optional public HTTPS page for the installed desktop journey
         type: string
+      installed_clipboard:
+        description: Verify AppKit paste in the authenticated chat launched by macOS
+        type: boolean
+        default: false
+      clipboard_only:
+        description: Verify the installed chat's AppKit interaction and first reply
+        type: boolean
+        default: false
+      test_voice:
+        description: Exercise the synthetic microphone and the test voice provider
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      installed_clipboard:
+        type: boolean
+        default: false
+      clipboard_only:
+        type: boolean
+        default: false
   push:
     branches: [main, "ci/**"]
     paths:
@@ -40,7 +60,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: native-cef-${{ github.ref }}
+  group: native-cef-${{ github.ref }}-${{ inputs.installed_clipboard }}
   cancel-in-progress: true
 
 jobs:
@@ -111,6 +131,8 @@ jobs:
           go build -o "$bin/harnessly-machine" ./cmd/agent
           go build -o "$bin/harnessly" ./cmd/harnessly
           go build -o "$bin/desktop-tls-proxy" native/cef/tests/tlsproxy.go
+          go build -o "$bin/desktop-voice-fixture" ./native/cef/tests/voicefixture
+          python3 native/cef/tests/voice_fixture.py "$RUNNER_TEMP/desktop-microphone.wav"
           ln "$bin/harnessly-runtime" "$bin/runtime"
           ln "$bin/harnessly-machine" "$bin/agent"
           echo "HARNESSLY_RUNTIME_BUNDLE=$bin" >> "$GITHUB_ENV"
@@ -121,8 +143,10 @@ jobs:
         env:
           TAURI_CEF_HELPER_USE_APP_BINARY: "1"
         run: |
+          jq --arg wav "$RUNNER_TEMP/desktop-microphone.wav" '.bundle.macOS.files["Resources/SmokeMicrophone.wav"]=$wav' \
+            "$RUNNER_TEMP/desktop-bundle/bundle.json" > "$RUNNER_TEMP/desktop-bundle/smoke.json"
           cargo tauri build --features smoke --bundles app \
-            --config "$RUNNER_TEMP/desktop-bundle/bundle.json" -- --locked
+            --config "$RUNNER_TEMP/desktop-bundle/smoke.json" -- --locked
       - name: Verify the signed app and nested CEF code
         run: |
           app="target/release/bundle/macos/$(jq -er .productName tauri.conf.json).app"
@@ -135,13 +159,24 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$app"
           codesign --display --verbose=4 "$app"
       - name: Install the signed journey app
+        env:
+          INSTALLED_CLIPBOARD: ${{ inputs.installed_clipboard && '1' || '0' }}
         run: |
-          app="$RUNNER_TEMP/Harnessly.app"
+          directory="$RUNNER_TEMP"
+          if [ "$INSTALLED_CLIPBOARD" = 1 ]; then
+            directory="$HOME/Applications"
+            mkdir -p "$directory"
+          fi
+          app="$directory/Harnessly.app"
           ditto "$CEF_BUNDLE" "$app"
           codesign --verify --deep --strict --verbose=2 "$app"
           codesign --display --verbose=4 "$app"
           echo "HARNESSLY_TEST_MAC_APP=$app" >> "$GITHUB_ENV"
       - name: Run CEF smoke in the signed app
+        id: cef-smoke
+        continue-on-error: ${{ inputs.installed_clipboard == true }}
+        env:
+          HARNESSLY_CEF_SKIP_VOICE_SMOKE: ${{ inputs.test_voice && '0' || '1' }}
         run: python3 tests/run-smoke.py "$HARNESSLY_TEST_MAC_APP"
       - name: Archive the app preserving macOS bundle links
         run: ditto -c -k --keepParent "$HARNESSLY_TEST_MAC_APP" "$RUNNER_TEMP/Harnessly-CEF-smoke.zip"
@@ -162,30 +197,37 @@ jobs:
           HARNESSLY_TEST_TLS_PROXY: ${{ runner.temp }}/desktop-bins/desktop-tls-proxy
           NODE_EXTRA_CA_CERTS: ${{ runner.temp }}/desktop-tls/ca.pem
           HARNESSLY_TEST_EXTERNAL_PAGE: ${{ inputs.browser_url }}
+          HARNESSLY_TEST_MAC_CLIPBOARD: ${{ inputs.installed_clipboard && '1' || '0' }}
+          HARNESSLY_TEST_MAC_CLIPBOARD_ONLY: ${{ inputs.clipboard_only && '1' || '0' }}
+          HARNESSLY_TEST_MAC_VOICE: ${{ inputs.test_voice && '1' || '0' }}
         run: pnpm exec playwright test --config playwright.hub.config.ts e2e-hub/desktop-macos.spec.ts
+      - name: Require both the CEF smoke and installed journey
+        if: inputs.installed_clipboard && steps.cef-smoke.outcome != 'success'
+        run: exit 1
       - name: Build the release app
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && !inputs.clipboard_only
         env:
           TAURI_CEF_HELPER_USE_APP_BINARY: "1"
         run: |
           cargo tauri build --bundles app \
             --config "$RUNNER_TEMP/desktop-bundle/bundle.json" -- --locked
       - name: Sign, mount and verify the arm64 disk image
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && !inputs.clipboard_only
         env:
           HARNESSLY_DMG_SCREENSHOT: ${{ runner.temp }}/Harnessly-DMG.png
         run: |
           test -d "$CEF_BUNDLE/Contents/Frameworks/Sparkle.framework"
+          test ! -e "$CEF_BUNDLE/Contents/Resources/SmokeMicrophone.wav"
           scripts/package-macos.sh "$CEF_BUNDLE" "$RUNNER_TEMP/Harnessly-macOS-arm64.dmg"
       - uses: actions/upload-artifact@v7
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && !inputs.clipboard_only
         with:
           name: harnessly-macos-arm64
           path: ${{ runner.temp }}/Harnessly-macOS-arm64.dmg
           if-no-files-found: error
           archive: false
       - uses: actions/upload-artifact@v7
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && !inputs.clipboard_only
         with:
           name: harnessly-dmg-finder
           path: ${{ runner.temp }}/Harnessly-DMG.png

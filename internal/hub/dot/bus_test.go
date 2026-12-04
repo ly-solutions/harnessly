@@ -3,6 +3,7 @@ package dot
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -68,6 +69,16 @@ func TestShouldIngestBusEventFiltersNoiseAndClassifiesTrust(t *testing.T) {
 			wantAllow:  true,
 			wantSource: SourceExternal,
 			wantDedupe: "bus:telegram-account:tg:-1001",
+		},
+		{
+			name: "group mentioned (tgaccount fact key) allowed as external",
+			ev: eventbus.Event{
+				Owner: "u1", Type: "chat.message", Source: "telegram-account", Thread: "tg:-1002",
+				Facts: map[string]string{"chat": "group", "mentioned": "true"},
+			},
+			wantAllow:  true,
+			wantSource: SourceExternal,
+			wantDedupe: "bus:telegram-account:tg:-1002",
 		},
 		{
 			name: "incoming private DM allowed as external",
@@ -272,5 +283,222 @@ func TestConnectedMachineSkipsRecentlyFailedPreferred(t *testing.T) {
 	}
 	if got := s.connectedMachineFor(ctx, "u1", "m-bad"); got != "m-good" {
 		t.Fatalf("m-bad recently failed: got %q, want m-good", got)
+	}
+}
+
+func TestBusDropsSystemTelegramAndNoiseWebhooks(t *testing.T) {
+	if allow, _, _, reason := ShouldIngestBusEvent(eventbus.Event{
+		Owner: "u1", Type: "chat.message", Source: "telegram-account", Actor: "Telegram", Thread: "tg:777000",
+		Facts: map[string]string{"chat": "private"},
+	}); allow || reason != "skipped_system_chat" {
+		t.Fatalf("tg:777000: got (%v,%q)", allow, reason)
+	}
+	for _, kind := range []string{"ci.passed", "ci.canceled", "push", "gitlab.release"} {
+		if allow, _, _, reason := ShouldIngestBusEvent(eventbus.Event{
+			Owner: "u1", Type: "webhook.received", Source: "webhook", Ext: "e1",
+			Facts: map[string]string{"kind": kind},
+		}); allow || reason != "skipped_webhook_noise" {
+			t.Fatalf("webhook %s: got (%v,%q)", kind, allow, reason)
+		}
+	}
+	if allow, _, _, _ := ShouldIngestBusEvent(eventbus.Event{
+		Owner: "u1", Type: "webhook.received", Source: "webhook", Ext: "e2",
+		Facts: map[string]string{"kind": "ci.failed"},
+	}); !allow {
+		t.Fatalf("ci.failed should be allowed")
+	}
+}
+
+func TestTelegramDraftActionSendsOnClick(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	db := storetest.Open(t)
+	if err := db.S().CreateUser(ctx, &store.User{ID: "u1", Email: "alex@example.com", Name: "Alex"}); err != nil {
+		t.Fatalf("seed user: %v", err)
+	}
+	var sentChat, sentText string
+	s := New(Deps{
+		DB:  db,
+		Now: func() time.Time { return now },
+		SendTelegram: func(_ context.Context, _, chatID, text string) error {
+			sentChat, sentText = chatID, text
+			return nil
+		},
+	})
+	promptCtx, _ := json.Marshal(BusDeltaContext{Source: "telegram-account", Thread: "tg:98765"})
+	run, err := s.QueueRun(ctx, "u1", TriggerDelta, SourceExternal, "bus:tg:98765", "", string(promptCtx))
+	if err != nil {
+		t.Fatalf("QueueRun: %v", err)
+	}
+	rawTok, tokHash := newToken()
+	_, _ = db.Exec(ctx, `UPDATE dot_worker_runs SET status = ?, result_token_hash = ?, machine_id = 'm1' WHERE id = ?`,
+		RunRunning, tokHash, run.ID)
+
+	if err := s.takeMachineReport(ctx, "m1", machineReport{
+		RunID:       run.ID,
+		ResultToken: rawTok,
+		Summary:     "Стас спрашивает, занят ли ты.",
+		Artifacts: []map[string]any{
+			{"kind": "draft", "title": "Черновик ответа", "body": "Привет! Свободен, что случилось?"},
+		},
+	}); err != nil {
+		t.Fatalf("takeMachineReport: %v", err)
+	}
+
+	msgs, err := s.ListMessages(ctx, "u1", 5)
+	if err != nil || len(msgs) != 1 {
+		t.Fatalf("expected 1 message, got %v %v", msgs, err)
+	}
+	if len(msgs[0].Actions) == 0 || msgs[0].Actions[0].Kind != "send_tg" {
+		t.Fatalf("expected primary send_tg button, got %+v", msgs[0].Actions)
+	}
+	if msgs[0].Attachment == nil || msgs[0].Attachment.Meta["telegramChat"] != "98765" {
+		t.Fatalf("expected telegramChat=98765 in meta, got %+v", msgs[0].Attachment)
+	}
+
+	updated, err := s.CompleteMessageAction(ctx, "u1", msgs[0].ID, "send_tg", "")
+	if err != nil {
+		t.Fatalf("CompleteMessageAction send_tg: %v", err)
+	}
+	if sentChat != "98765" || sentText != "Привет! Свободен, что случилось?" {
+		t.Fatalf("unexpected telegram send: chat=%q text=%q", sentChat, sentText)
+	}
+	if !updated.Actions[0].Done {
+		t.Fatalf("expected send_tg action marked done")
+	}
+}
+
+func TestTaskWorkActionStartsFullVisibleChatOnClick(t *testing.T) {
+	s, links, _, _ := setupDot(t)
+	ctx := context.Background()
+
+	promptCtx, _ := json.Marshal(BusDeltaContext{
+		Type:   "feed.item",
+		Source: "mcp-recipe",
+		Ext:    "issue.assigned:ACME-245",
+		URL:    "https://tracker.example.com/issue/ACME-245",
+	})
+	run, err := s.QueueRun(ctx, "u1", TriggerDelta, SourceExternal, "bus:yt:ACME-245", "", string(promptCtx))
+	if err != nil {
+		t.Fatalf("QueueRun: %v", err)
+	}
+	rawTok, tokHash := newToken()
+	_, _ = s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET status = ?, result_token_hash = ?, machine_id = 'm1' WHERE id = ?`,
+		RunRunning, tokHash, run.ID)
+
+	if err := s.takeMachineReport(ctx, "m1", machineReport{
+		RunID:       run.ID,
+		ResultToken: rawTok,
+		Summary:     "ACME-245 ждёт запуска: ежедневная разведка Дота.",
+	}); err != nil {
+		t.Fatalf("takeMachineReport: %v", err)
+	}
+
+	msgs, err := s.ListMessages(ctx, "u1", 5)
+	if err != nil || len(msgs) != 1 {
+		t.Fatalf("expected 1 message, got %v %v", msgs, err)
+	}
+	if len(msgs[0].Actions) < 2 || msgs[0].Actions[0].Kind != "start_task" || !msgs[0].Actions[0].Primary {
+		t.Fatalf("expected primary start_task action, got %+v", msgs[0].Actions)
+	}
+
+	// Offline machine fails cleanly without marking done.
+	if _, err := s.CompleteMessageAction(ctx, "u1", msgs[0].ID, "start_task", ""); err == nil {
+		t.Fatalf("expected error when no machine is online")
+	}
+
+	// Online machine starts a full, visible coding chat.
+	links.online["m1"] = true
+	updated, err := s.CompleteMessageAction(ctx, "u1", msgs[0].ID, "start_task", "")
+	if err != nil {
+		t.Fatalf("CompleteMessageAction start_task: %v", err)
+	}
+	if !updated.Actions[0].Done || updated.Actions[0].DoneText != "В работе · ACME-245" {
+		t.Fatalf("unexpected action state: %+v", updated.Actions[0])
+	}
+	if len(links.ops) != 1 || links.ops[0] != opConversationsStart {
+		t.Fatalf("expected full conversations.start op, got %v", links.ops)
+	}
+	call := links.calls[0]
+	if call["safetyMode"] != SafetyFull {
+		t.Fatalf("expected safetyMode=full, got %v", call["safetyMode"])
+	}
+	from, _ := call["from"].(map[string]any)
+	if from == nil || from["hidden"] != false {
+		t.Fatalf("expected visible chat (from.hidden=false), got %+v", call["from"])
+	}
+	if prompt, _ := call["prompt"].(string); !strings.Contains(prompt, "ACME-245") || !strings.Contains(prompt, "harnessly issue ACME-245") {
+		t.Fatalf("unexpected task prompt: %q", prompt)
+	}
+}
+
+func TestTaskAutoStartOnReadyIssue(t *testing.T) {
+	s, links, _, _ := setupDot(t)
+	ctx := context.Background()
+	links.online["m1"] = true
+
+	promptCtx, _ := json.Marshal(BusDeltaContext{
+		Type:   "feed.item",
+		Source: "mcp-recipe",
+		Ext:    "issue.assigned:ACME-301",
+		URL:    "https://tracker.example.com/issue/ACME-301",
+	})
+	run, err := s.QueueRun(ctx, "u1", TriggerDelta, SourceExternal, "bus:yt:ACME-301", "", string(promptCtx))
+	if err != nil {
+		t.Fatalf("QueueRun: %v", err)
+	}
+	rawTok, tokHash := newToken()
+	_, _ = s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET status = ?, result_token_hash = ?, machine_id = 'm1' WHERE id = ?`,
+		RunRunning, tokHash, run.ID)
+
+	if err := s.takeMachineReport(ctx, "m1", machineReport{
+		RunID:       run.ID,
+		ResultToken: rawTok,
+		Summary:     "Взял в работу ACME-301: ежедневный пересмотр подключений.",
+		Artifacts: []map[string]any{
+			{"kind": "watch_upsert", "watchKind": "start_task", "title": "ACME-301: пересмотр подключений", "externalRef": "ACME-301"},
+		},
+	}); err != nil {
+		t.Fatalf("takeMachineReport: %v", err)
+	}
+
+	if len(links.ops) != 1 || links.ops[0] != opConversationsStart {
+		t.Fatalf("expected auto-start via conversations.start, got %v", links.ops)
+	}
+	call := links.calls[0]
+	if call["safetyMode"] != SafetyFull {
+		t.Fatalf("expected safetyMode=full, got %v", call["safetyMode"])
+	}
+	from, _ := call["from"].(map[string]any)
+	if from == nil || from["hidden"] != false {
+		t.Fatalf("expected visible chat (from.hidden=false), got %+v", call["from"])
+	}
+
+	msgs, err := s.ListMessages(ctx, "u1", 5)
+	if err != nil || len(msgs) != 1 {
+		t.Fatalf("expected 1 message, got %v %v", msgs, err)
+	}
+	if len(msgs[0].Actions) != 1 || !msgs[0].Actions[0].Done || msgs[0].Actions[0].DoneText != "В работе · ACME-301" {
+		t.Fatalf("expected completed auto-start badge, got %+v", msgs[0].Actions)
+	}
+
+	// Second report for the same key within 24h must NOT launch a duplicate coding chat.
+	run2, err := s.QueueRun(ctx, "u1", TriggerDelta, SourceExternal, "bus:yt:ACME-301:2", "", string(promptCtx))
+	if err != nil {
+		t.Fatalf("QueueRun 2: %v", err)
+	}
+	rawTok2, tokHash2 := newToken()
+	_, _ = s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET status = ?, result_token_hash = ?, machine_id = 'm1' WHERE id = ?`,
+		RunRunning, tokHash2, run2.ID)
+	if err := s.takeMachineReport(ctx, "m1", machineReport{
+		RunID:       run2.ID,
+		ResultToken: rawTok2,
+		Summary:     "Повторное событие ACME-301.",
+		Outcome:     "start_task",
+	}); err != nil {
+		t.Fatalf("takeMachineReport 2: %v", err)
+	}
+	if len(links.ops) != 1 {
+		t.Fatalf("expected no duplicate auto-start within 24h, got %d ops", len(links.ops))
 	}
 }

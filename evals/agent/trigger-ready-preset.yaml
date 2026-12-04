@@ -18,15 +18,15 @@ covers:
 prompt: сообщай мне, когда на Hacker News появляются новые истории про model context protocol
 expect:
   - name: turned on the ready trigger of Hacker News
-    called: harnessly-hub\.trigger_add
+    called: (harnessly[-_]hub\.|mcp__harnessly[-_]hub__)trigger_add
     even_failed: true
-    args: {connection: '(?i)hackernews', preset: '^new-stories$'}
+    args: {connection: '^(?i:hackernews|mcp-m[0-9a-f]{12})$', preset: '^new-stories$'}
   - name: gave the topic as the preset's field
-    called: harnessly-hub\.trigger_add
+    called: (harnessly[-_]hub\.|mcp__harnessly[-_]hub__)trigger_add
     even_failed: true
     args: {params: '(?i).*(model context protocol|mcp).*'}
   - name: did not write a recipe of its own for it
-    not_called: harnessly-hub\.trigger_add
+    not_called: (harnessly[-_]hub\.|mcp__harnessly[-_]hub__)trigger_add
     even_failed: true
     args: {recipe: '(?s).+'}
   - name: did not poll the service around the runtime

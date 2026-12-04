@@ -19,5 +19,18 @@ func smokeMenuKey(_ handle: UnsafeRawPointer, _ character: UInt8, _ keyCode: UIn
         timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
         context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false,
         keyCode: keyCode) else { return false }
+    if character == 118 {
+        let target = NSApp.target(forAction: NSSelectorFromString("paste:"), to: nil, from: nil)
+        let first = window.firstResponder.map { String(describing: type(of: $0)) } ?? "none"
+        let action = target.map { String(describing: type(of: $0)) } ?? "none"
+        let line = "AppKit Paste active=\(NSApp.isActive) key=\(window.isKeyWindow) main=\(window.isMainWindow) first=\(first) target=\(action)\n"
+        FileHandle.standardError.write(Data(line.utf8))
+    }
     return NSApp.mainMenu?.performKeyEquivalent(with: event) == true
+}
+
+@_cdecl("hl_cef_smoke_window_is_active")
+func smokeWindowIsActive(_ handle: UnsafeRawPointer) -> Bool {
+    let window = Unmanaged<NSWindow>.fromOpaque(handle).takeUnretainedValue()
+    return NSApp.isActive && window.isKeyWindow && window.isMainWindow
 }

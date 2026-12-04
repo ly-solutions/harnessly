@@ -7,8 +7,10 @@ package mcprecipe
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -81,12 +83,13 @@ type DraftInput struct {
 	CursorArg    string `json:"cursorArg,omitempty"`
 	CursorNumber bool   `json:"cursorNumber,omitempty"`
 	Unmarked     bool   `json:"unmarked,omitempty"`
+	Scout        bool   `json:"-"`
 }
 
 // Draft calls the tool once and guesses the recipe from its answer: the list, the fields, the cursor. The answer must
-// be JSON with a list of things that have an id.
+// be JSON with a nonempty list of records.
 func Draft(ctx context.Context, in DraftInput) (Recipe, []Sample, error) {
-	r := Recipe{Trigger: mcpconn.TriggerName(in.Tool, in.Description), Tool: in.Tool, Via: in.Via, Args: map[string]any{}}
+	r := Recipe{Trigger: mcpconn.TriggerName(in.Tool, in.Description), Tool: in.Tool, Via: in.Via, Args: map[string]any{}, Scout: in.Scout}
 	for k, v := range in.Args {
 		if s, ok := v.(string); ok && strings.TrimSpace(s) == "" {
 			continue
@@ -97,6 +100,12 @@ func Draft(ctx context.Context, in DraftInput) (Recipe, []Sample, error) {
 	if err != nil {
 		return r, nil, err
 	}
+	if local, ok := serviceFor(ctx).(localRecipeAccount); ok {
+		ctx, err = local.ms.WithPinnedAccount(ctx, local.id)
+		if err != nil {
+			return r, nil, err
+		}
+	}
 	srv, err := server(ctx, ref)
 	if err != nil {
 		return r, nil, err
@@ -105,34 +114,39 @@ func Draft(ctx context.Context, in DraftInput) (Recipe, []Sample, error) {
 	if err != nil {
 		return r, nil, err
 	}
-	if err := guard(ctx, inst, srv, in.Tool, in.Via); err != nil {
+	if err := guard(ctx, inst, srv, in.Tool, in.Via, in.Scout); err != nil {
 		return r, nil, err
 	}
-	args, err := json.Marshal(r.Args)
+	body, _, err := fetch(ctx, inst, srv, r, "", "")
 	if err != nil {
 		return r, nil, err
 	}
-	callTool, callArgs := in.Tool, json.RawMessage(args)
-	if in.Via != nil {
-		callTool = in.Via.Call
-		if callArgs, err = in.Via.CallArgs(in.Tool, args); err != nil {
-			return r, nil, err
-		}
-	}
-	raw, err := serviceFor(ctx).CallTool(ctx, srv.ID, callTool, callArgs)
-	if err != nil {
-		return r, nil, connectors.Sayf("%s did not answer the tool %q", srv.Name, in.Tool)
-	}
-	body, err := answer(raw)
-	if err != nil {
+	if err := mcpconn.CheckPinnedAccount(ctx); err != nil {
 		return r, nil, err
 	}
 	g, ok := Guess(body)
 	if !ok {
-		return r, nil, connectors.Sayf("The answer of %q has no list of things with an id: it cannot be a trigger as it is", in.Tool)
+		return r, nil, connectors.Sayf("The answer of %q has no list of records: it cannot be a trigger as it is", in.Tool)
 	}
 	r.Items, r.ID, r.At, r.Title, r.Actor, r.URL, r.Thread, r.Cursor = g.Items, g.ID, g.At, g.Title, g.Actor, g.URL, g.Thread, g.Cursor
+	r.Strategy = "unique-ids"
+	if r.ID == "" {
+		r.Strategy = "snapshot-diff"
+		r.Cursor = ""
+	}
+	if in.CursorNumber {
+		if strings.HasSuffix(in.CursorArg, "_id") {
+			r.Cursor = r.ID
+		}
+		list, _ := listOf(pick(body, r.Items))
+		if len(list) > 0 && r.Cursor != "" {
+			if _, err := strconv.ParseFloat(str(pick(list[0], r.Cursor)), 64); err != nil {
+				r.Cursor = ""
+			}
+		}
+	}
 	if in.CursorArg != "" && r.Cursor != "" {
+		r.Strategy = "cursor"
 		if in.CursorNumber {
 			r.Args[in.CursorArg] = "{{cursor:number}}"
 		} else {
@@ -145,11 +159,7 @@ func Draft(ctx context.Context, in DraftInput) (Recipe, []Sample, error) {
 	list, _ := listOf(pick(body, r.Items))
 	var things []thing
 	for _, v := range list {
-		t := thing{id: str(pick(v, r.ID)), actor: field(v, r.Actor), title: field(v, r.Title), url: field(v, r.URL), thread: field(v, r.Thread)}
-		if r.At != "" {
-			t.at = when(pick(v, r.At))
-		}
-		if t.id != "" {
+		if t, ok := r.mapThing(v); ok {
 			things = append(things, t)
 		}
 	}
@@ -174,9 +184,6 @@ func Guess(body any) (Guessed, bool) {
 	idKeys, timeKeys, titleKeys, actorKeys, urlKeys, threadKeys := mcpconn.GuessKeys()
 	g := Guessed{Items: items}
 	g.ID = keyOf(first, idKeys, func(v any) bool { return str(v) != "" })
-	if g.ID == "" {
-		return Guessed{}, false
-	}
 	g.At = keyOf(first, timeKeys, func(v any) bool { return !when(v).IsZero() })
 	g.Title = keyOf(first, titleKeys, func(v any) bool { s, ok := v.(string); return ok && s != "" })
 	g.URL = keyOf(first, urlKeys, func(v any) bool { s, ok := v.(string); return ok && strings.HasPrefix(s, "http") })
@@ -265,4 +272,35 @@ func findList(v any, path string, depth int) (string, []any, bool) {
 		}
 	}
 	return "", nil, false
+}
+
+// Verify runs two polls with isolated state to validate the production polling path.
+func Verify(ctx context.Context, server string, r Recipe, unmarked bool) ([]Sample, error) {
+	if r.Ack {
+		// A preview of an acknowledgement source must never acknowledge a real batch.
+		return Try(ctx, server, r, unmarked)
+	}
+	in, err := instanceOf(server, r, unmarked)
+	if err != nil {
+		return nil, err
+	}
+	var state memo
+	in.Load = func(v any) error { *v.(*memo) = state; return nil }
+	in.Store = func(v any) error { state = v.(memo); return nil }
+	var preview []Sample
+	_, checkpoint, err := (conn{}).poll(ctx, in, "", &preview)
+	if err != nil {
+		return nil, err
+	}
+	if len(preview) == 0 {
+		return nil, errors.New("the first poll returned no sample events")
+	}
+	events, _, err := (conn{}).Poll(ctx, in, checkpoint)
+	if err != nil {
+		return nil, err
+	}
+	if len(events) > 0 {
+		return nil, connectors.Sayf("the second poll produced %d events; check the cutoff, filters or volatile fields", len(events))
+	}
+	return preview, nil
 }

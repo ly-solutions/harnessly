@@ -273,11 +273,40 @@ func (a *api) automationStart(c *call) {
 		}
 	}
 	ws, _ := c.str("workspaceId")
+	from, hidden := appFrom(c), fromHidden(c)
 	conv := a.start(c, launch.Options{Provider: agents.Claude, WorkspaceID: ws, Prompt: &prompt, Launch: choice, Cwd: cwd, Env: env,
-		Meta: automationMeta(appFrom(c), fromHidden(c))})
+		Meta: automationMeta(from, hidden)})
 	if conv != nil {
+		if hidden && from != nil && from.App == "dot" {
+			if v, _ := c.field("timeoutSec"); v != nil {
+				if seconds, ok := v.(float64); ok && seconds >= 1 && seconds <= 2700 {
+					for _, entry := range a.d.Store.WorkspaceTabs() {
+						if entry.Tab.String("id") == conv.String("id") {
+							a.stopHiddenRunAfter(entry.Tab.String("sessionName"), time.Duration(seconds)*time.Second)
+							break
+						}
+					}
+				}
+			}
+		}
 		c.reply(201, jsvalue.NewObject("conversationId", conv.String("id")))
 	}
+}
+
+// stopHiddenRunAfter only stops the original tmux session, never a later session reusing the name.
+func (a *api) stopHiddenRunAfter(session string, timeout time.Duration) {
+	if session == "" || a.l.SessionCreated == nil {
+		return
+	}
+	created := a.l.SessionCreated(session)
+	if created == 0 {
+		return
+	}
+	time.AfterFunc(timeout, func() {
+		if a.l.SessionCreated(session) == created {
+			a.d.Tmux.KillSession(session)
+		}
+	})
 }
 
 // automationMeta is an automation chat's metadata: its mode, and the hub's mark of the run when it sent one,
