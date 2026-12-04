@@ -198,7 +198,13 @@ pub fn events(app: &AppHandle, event: RunEvent) {
     match event {
         RunEvent::Opened { urls } => {
             for url in urls {
-                if let Some(target) = parse_notification_link(&url) {
+                if signin::is_return_to_sign_in(&url) {
+                    if let Some(picker) = app.get_webview(PICKER) {
+                        let _ = picker.window().show();
+                        let _ = picker.window().set_focus();
+                        let _ = picker.set_focus();
+                    }
+                } else if let Some(target) = parse_notification_link(&url) {
                     let _ = open_notification(app, target);
                 } else if let Some(hub) = parse_add_link(&url) {
                     if let Some(state) = app.try_state::<DesktopState>() {
@@ -603,8 +609,6 @@ pub fn open_workspace(app: &AppHandle, id: Uuid, show: bool) -> Result<ShellWind
         crate::startup_mark("workspace_ready_to_show");
         shell.window().set_focus()?;
         shell.ui.set_focus()?;
-        #[cfg(target_os = "macos")]
-        crate::startup_window::activate_workspace(&shell.window())?;
         xpc::activate(id);
     }
     Ok(shell)

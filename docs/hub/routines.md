@@ -24,6 +24,26 @@ The schedule is behind the rollout switch `automation-triggers`, which is on unt
 everyone ([rollout-switches.md](rollout-switches.md)); the routes need `HUB_AUTOMATIONS`, on by default (`off` shuts
 them).
 
+## Routines in Dot
+
+For people with `hub-dot`, a routine appears in Agenda as a Dot watch. Its source is the schedule or event,
+and a hidden Dot worker reports the result in Agenda. A document appears as a link and **Open chat** opens the
+worker on demand. A quiet run keeps its history without adding a line. An urgent report uses Dot's usual delivery.
+
+The `routine_*` tools, `harnessly routine`, schedule slots and run history use the same API. Migration 0117
+copies the selected people's existing routines and state into Dot. An existing paused routine stays closed
+in Agenda. People outside the rollout continue with the legacy runner.
+
+Give a Dot routine a JavaScript precheck with `--gate-js` and the connection IDs it can read with
+`--gate-connections`. The function receives `{event, state}` and returns
+`{decision: "match" | "skip" | "unknown", reason: "…"}`. A `skip` finishes the slot before a model starts.
+`call(connection, tool, args)` and `api(connection, "GET", path)` use the same read-only connection broker as
+Dot watches. A legacy shell precheck can be replaced when switching the routine to Dot.
+
+Choose `--long` for research such as a weekly digest. The hub prefers an eligible builder owned by the
+person and gives the worker up to 45 minutes. The worker receives the configured `--budget` as part of its brief.
+
+
 ## The routine
 
 `routine` in the rule (JSON):

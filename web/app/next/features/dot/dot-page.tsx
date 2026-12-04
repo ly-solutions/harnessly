@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { CardReply } from '@/next/bindings/reply-field';
 import { ReplyMachine } from '@/next/features/composer/reply-field';
+import { chatTarget, openConversation } from '@/next/features/app-views/agents';
 import type { MachineId } from '@/next/protocol/v2';
 import Icon from '@/next/ui/icon';
 import {
@@ -243,7 +244,12 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                       </div>
                     )}
                     <p className="hx-dot__msg">{m.body}</p>
-                    {m.attachment && (
+                    {m.attachment?.kind === 'doc' && m.attachment.meta?.url?.startsWith('https://') && (
+                      <a className="hx-dot__ab" href={m.attachment.meta.url} target="_blank" rel="noreferrer">
+                        {m.attachment.title}
+                      </a>
+                    )}
+                    {m.attachment && m.attachment.kind !== 'doc' && m.attachment.kind !== 'scout_summary' && (
                       <button
                         type="button"
                         className="hx-dot__att"
@@ -271,7 +277,25 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                         </div>
                       </button>
                     )}
-                    {m.actions && m.actions.length > 0 && (
+                    {m.attachment?.kind === 'scout_summary' && m.actions && m.actions.some((action) => !action.done) && (
+                      <details className="hx-dot__scout-menu">
+                        <summary className="hx-dot__ab" aria-label="Действия с опросами">⋯</summary>
+                        <div className="hx-dot__acts">
+                          {m.actions.filter((action) => !action.done).map((action) => (
+                            <button
+                              key={action.id}
+                              type="button"
+                              className="hx-dot__ab"
+                              disabled={busyAction === `${m.id}:${action.id}`}
+                              onClick={() => void handleAction(m, action.id)}
+                            >
+                              {action.label}
+                            </button>
+                          ))}
+                        </div>
+                      </details>
+                    )}
+                    {m.attachment?.kind !== 'scout_summary' && m.actions && m.actions.length > 0 && (
                       <div className="hx-dot__acts">
                         {m.actions.map((act) =>
                           act.done ? (
@@ -287,7 +311,10 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                               data-primary={act.primary ? 'true' : undefined}
                               disabled={busyAction === `${m.id}:${act.id}`}
                               onClick={() => {
-                                if (act.kind === 'open_pane' && m.attachment) {
+                                if (act.kind === 'open_chat' && m.workerChatId) {
+                                  const chat = chatTarget(`chat:${m.workerChatId}`);
+                                  if (chat) openConversation(chat);
+                                } else if (act.kind === 'open_pane' && m.attachment) {
                                   openAttachment(m.attachment);
                                 } else if (act.kind === 'edit') {
                                   setDraft(act.payload || `Поправь: ${m.body.slice(0, 60)}`);
@@ -433,15 +460,33 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                       <b>{it.title}</b>
                       <button
                         type="button"
-                        className="hx-dot__ib"
+                        className={it.expectation || it.kind === 'routine' ? 'hx-dot__ab' : 'hx-dot__ib'}
                         onClick={() => void handleRemoveWatch(it.id)}
-                        aria-label={it.expectation ? 'Отменить ожидание' : 'Удалить'}
+                        aria-label={
+                          it.expectation
+                            ? 'Отменить ожидание'
+                            : it.kind === 'routine'
+                              ? 'Поставить задачу на паузу'
+                              : 'Удалить'
+                        }
                       >
-                        {it.expectation ? 'Отменить' : <Icon name="x" size="sm" />}
+                        {it.expectation ? (
+                          'Отменить'
+                        ) : it.kind === 'routine' ? (
+                          'Пауза'
+                        ) : (
+                          <Icon name="x" size="sm" />
+                        )}
                       </button>
                     </div>
                     <small>
-                      {it.expectation ? 'Ожидание' : it.kind === 'case' ? 'Дело' : 'Будильник'}
+                      {it.expectation
+                        ? 'Ожидание'
+                        : it.kind === 'routine'
+                          ? 'Регулярная задача'
+                          : it.kind === 'case'
+                            ? 'Дело'
+                            : 'Будильник'}
                       {it.expectation && it.expiresAt ? ` · до ${formatWake(it.expiresAt)}` : ''}
                       {it.wakeAt ? ` · ${formatWake(it.wakeAt)}` : ''}
                       {it.externalRef ? ` · ${it.externalRef}` : ''}

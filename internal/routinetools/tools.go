@@ -39,7 +39,8 @@ const Instruction = "When asked to wait for an event and then do something, pass
 	"(telegram, file with a path, doc, notice); none named: notice. Say back in one line what was made: name, schedule in " +
 	"words, next start, where the result goes. Change one with routine_update (enabled false pauses it; state \"\" clears " +
 	"its memory), run it now with routine_run, read its history with routine_runs. When the check «is there anything new» is " +
-	"mechanical (a file, a count, a connector's answer), give the routine a gate: a read-only shell command run on the " +
+	"mechanical (a file, a count, a connector's answer), for Dot use gate_js with the allowed gate_connections so skip never starts a model. " +
+	"For a legacy routine, use gate: a read-only shell command run on the " +
 	"machine before each run that prints {\"wake\": false} when there is nothing, so no agent and no tokens are spent " +
 	"(or {\"wake\": true, \"message\": \"what it found\", \"state\": \"…\"}; without JSON exit 0 wakes, 1 sleeps). For " +
 	"«разбери алерт, когда придёт», make it with signal true and fire it with routine_fire (or a fire key from " +
@@ -83,7 +84,10 @@ func routineProps() *jsvalue.Object {
 		"once", jsvalue.NewObject("type", "boolean", "description", "Run one time, then turn off."),
 		"until", str("Stop after this day, YYYY-MM-DD."),
 		"budget_usd", jsvalue.NewObject("type", "number", "description", "The run's spending cap the agent is told to keep."),
-		"gate", str("A precondition: a read-only shell command run on the machine before each run by schedule or event. It prints {\"wake\": false} to let the agent sleep (no chat, no tokens) or {\"wake\": true, \"message\": \"…\", \"state\": \"…\"}; without JSON, exit 0 wakes and 1 sleeps. $HARNESS_ROUTINE_STATE is the memory. \"\" removes it."),
+		"gate_js", str("For Dot: a JS function ({event,state}) => ({decision: 'match' | 'skip' | 'unknown', reason: '…'}). It may read connections in gate_connections via call() or api(..., 'GET', ...)."),
+		"gate_connections", jsvalue.NewObject("type", "array", "items", str("Exact connection ID to allow the Dot precheck to read.")),
+		"long", jsvalue.NewObject("type", "boolean", "description", "For Dot: select the long worker class for research and large tasks."),
+		"gate", str("For legacy routines: a precondition: a read-only shell command run on the machine before each run by schedule or event. It prints {\"wake\": false} to let the agent sleep (no chat, no tokens) or {\"wake\": true, \"message\": \"…\", \"state\": \"…\"}; without JSON, exit 0 wakes and 1 sleeps. $HARNESS_ROUTINE_STATE is the memory. \"\" removes it."),
 		"gate_timeout_sec", jsvalue.NewObject("type", "integer", "description", "The gate's timeout, 1 to 120 seconds (default 30)."),
 		"event", str("Instead of cron: run on events of this source from the person's machine connectors (mail, calendar, feed, chat, files, webhook)."),
 		"signal", jsvalue.NewObject("type", "boolean", "description", "Instead of cron: run only when fired (routine_fire, or POST with the fire key)."),
@@ -137,29 +141,32 @@ func (Tools) Has(name string) bool {
 }
 
 type args struct {
-	ID        string           `json:"id"`
-	Name      *string          `json:"name"`
-	Prompt    *string          `json:"prompt"`
-	Cron      string           `json:"cron"`
-	TZ        string           `json:"tz"`
-	Words     *string          `json:"words"`
-	Model     *string          `json:"model"`
-	When      string           `json:"when"`
-	Channels  []string         `json:"channels"`
-	File      string           `json:"file"`
-	Checks    []map[string]any `json:"checks"`
-	Autonomy  string           `json:"autonomy"`
-	Once      *bool            `json:"once"`
-	Until     string           `json:"until"`
-	BudgetUSD *float64         `json:"budget_usd"`
-	Context   string           `json:"context"`
-	Enabled   *bool            `json:"enabled"`
-	State     *string          `json:"state"`
-	Gate      *string          `json:"gate"`
-	GateSec   int              `json:"gate_timeout_sec"`
-	Event     string           `json:"event"`
-	Signal    bool             `json:"signal"`
-	Text      string           `json:"text"`
+	ID              string           `json:"id"`
+	Name            *string          `json:"name"`
+	Prompt          *string          `json:"prompt"`
+	Cron            string           `json:"cron"`
+	TZ              string           `json:"tz"`
+	Words           *string          `json:"words"`
+	Model           *string          `json:"model"`
+	When            string           `json:"when"`
+	Channels        []string         `json:"channels"`
+	File            string           `json:"file"`
+	Checks          []map[string]any `json:"checks"`
+	Autonomy        string           `json:"autonomy"`
+	Once            *bool            `json:"once"`
+	Until           string           `json:"until"`
+	BudgetUSD       *float64         `json:"budget_usd"`
+	Context         string           `json:"context"`
+	Enabled         *bool            `json:"enabled"`
+	State           *string          `json:"state"`
+	Gate            *string          `json:"gate"`
+	GateJS          *string          `json:"gate_js"`
+	GateConnections []string         `json:"gate_connections"`
+	Long            *bool            `json:"long"`
+	GateSec         int              `json:"gate_timeout_sec"`
+	Event           string           `json:"event"`
+	Signal          bool             `json:"signal"`
+	Text            string           `json:"text"`
 }
 
 // Body is the rule the hub takes, from the tool's arguments. A routine's fields replace the routine whole on update,
@@ -198,6 +205,15 @@ func Body(a args, prev map[string]any, chat string) map[string]any {
 	}
 	changed := prev == nil
 	set := func(k string, v any) { rt[k] = v; changed = true }
+	if a.GateJS != nil {
+		set("gateJs", *a.GateJS)
+	}
+	if a.GateConnections != nil {
+		set("gateConnections", a.GateConnections)
+	}
+	if a.Long != nil {
+		set("long", *a.Long)
+	}
 	if a.Words != nil {
 		set("words", *a.Words)
 	}

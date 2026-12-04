@@ -230,15 +230,25 @@ func (s *Service) addRule(ctx context.Context, r Rule) (Rule, bool, error) {
 	r.ID, r.CreatedAt, r.UpdatedAt = store.NewID(), now.UTC().Format(time.RFC3339), now.UTC().Format(time.RFC3339)
 	trig, _ := json.Marshal(r.Trigger)
 	lim, _ := json.Marshal(r.Limits)
-	res, err := s.db.Exec(ctx, `INSERT INTO automation_rules (`+ruleCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	syncDot := s.dotRoutine(ctx, r)
+	var ok bool
+	err := s.db.Tx(ctx, func(tx store.Store) error {
+		q := tx.Q()
+		res, err := q.Exec(ctx, `INSERT INTO automation_rules (`+ruleCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (owner_id, name) DO NOTHING`,
-		r.ID, r.OwnerID, r.Name, string(trig), r.PromptTemplate, r.Model, string(lim), nullable(r.MachineID), b2i(r.Enabled), store.Ms(now), store.Ms(now),
-		routineJSON(r.Routine), nullable(r.State), r.FailStreak, nullable(r.PausedReason))
-	if err != nil {
-		return Rule{}, false, err
-	}
-	n, _ := res.RowsAffected()
-	return r, n > 0, nil
+			r.ID, r.OwnerID, r.Name, string(trig), r.PromptTemplate, r.Model, string(lim), nullable(r.MachineID), b2i(r.Enabled), store.Ms(now), store.Ms(now),
+			routineJSON(r.Routine), nullable(r.State), r.FailStreak, nullable(r.PausedReason))
+		if err != nil {
+			return err
+		}
+		n, _ := res.RowsAffected()
+		ok = n > 0
+		if ok && syncDot {
+			return s.dot.SyncRoutine(ctx, q, dotRoutineSpec(r))
+		}
+		return nil
+	})
+	return r, ok && err == nil, err
 }
 
 func (s *Service) ruleOf(ctx context.Context, id, owner string) (Rule, error) {
@@ -290,12 +300,19 @@ func (s *Service) rules(ctx context.Context, owner string, enabledOnly bool) ([]
 func (s *Service) saveRule(ctx context.Context, r Rule) error {
 	trig, _ := json.Marshal(r.Trigger)
 	lim, _ := json.Marshal(r.Limits)
-	_, err := s.db.Exec(ctx, `UPDATE automation_rules SET name = ?, trigger = ?, prompt_template = ?, model = ?, limits = ?, machine_id = ?, enabled = ?, updated_at = ?,
+	syncDot := s.dotRoutine(ctx, r)
+	return s.db.Tx(ctx, func(tx store.Store) error {
+		q := tx.Q()
+		_, err := q.Exec(ctx, `UPDATE automation_rules SET name = ?, trigger = ?, prompt_template = ?, model = ?, limits = ?, machine_id = ?, enabled = ?, updated_at = ?,
 		routine = ?, state = ?, fail_streak = ?, paused_reason = ?
 		WHERE id = ? AND owner_id = ?`,
-		r.Name, string(trig), r.PromptTemplate, r.Model, string(lim), nullable(r.MachineID), b2i(r.Enabled), store.Ms(s.now()),
-		routineJSON(r.Routine), nullable(r.State), r.FailStreak, nullable(r.PausedReason), r.ID, r.OwnerID)
-	return err
+			r.Name, string(trig), r.PromptTemplate, r.Model, string(lim), nullable(r.MachineID), b2i(r.Enabled), store.Ms(s.now()),
+			routineJSON(r.Routine), nullable(r.State), r.FailStreak, nullable(r.PausedReason), r.ID, r.OwnerID)
+		if err == nil && syncDot {
+			return s.dot.SyncRoutine(ctx, q, dotRoutineSpec(r))
+		}
+		return err
+	})
 }
 
 func (s *Service) deleteRule(ctx context.Context, id, owner string) (bool, error) {
@@ -307,6 +324,9 @@ func (s *Service) deleteRule(ctx context.Context, id, owner string) (bool, error
 		}
 		n, _ := res.RowsAffected()
 		if gone = n > 0; gone {
+			if _, err := t.Q().Exec(ctx, "DELETE FROM dot_watch_items WHERE id = ? AND user_id = ? AND kind = 'routine'", "dw_routine_"+id, owner); err != nil {
+				return err
+			}
 			if _, err = t.Q().Exec(ctx, `DELETE FROM automation_runs WHERE rule_id = ?`, id); err == nil {
 				_, err = t.Q().Exec(ctx, `DELETE FROM automation_timers WHERE rule_id = ?`, id)
 			}

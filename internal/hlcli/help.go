@@ -684,6 +684,9 @@ other side decides who may write to it (Settings → Machines → «Связь �
 `,
 	"routine": `harnessly routine [list] | show ID | create FLAGS | set ID FLAGS | pause ID | resume ID | run ID | fire ID --text T|- | fire-key ID | runs ID | forget ID | delete ID
 
+  A Dot routine can use --long and a read-only JS precheck (--gate-js SCRIPT --gate-connections ID,ID).
+  The JS function receives {event,state} and returns {decision:"match"|"skip"|"unknown",reason:"…"}.
+
   harnessly routine create --name "Дайджест дня" --cron "0 9 * * 1-5" --words "по будням в 9:00" \
     --prompt "Собери, что изменилось за сутки в моих задачах и MR: Итог, Ждут меня, Риски" \
     --to notice,telegram,file --file digest/{date}.md --check contains:Риски --check file --check fresh

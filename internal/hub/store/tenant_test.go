@@ -26,6 +26,7 @@ var noSpace = map[string]string{
 	"dot_expectations":          "person: by Dot watch item",
 	"dot_expectation_events":    "person: by Dot watch item",
 	"dot_expectation_versions":  "person: by Dot watch item",
+	"dot_routines":              "person: by Dot watch item and compatibility rule",
 	"dot_scout_sources":         "connection: the polls Dot enabled for it",
 	"connection_tools":          "connection: its catalog of tools (HRN-1822)",
 	"connection_calls":          "connection: the journal of calls through its holder (HRN-1822)",

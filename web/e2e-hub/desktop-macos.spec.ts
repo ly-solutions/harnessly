@@ -322,6 +322,13 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
     }
     await page.getByRole('button', { name: /^(Continue|Продолжить)$/ }).click();
     await expect(page).toHaveURL(/\/callback\?/, { timeout: 30_000 });
+    const returnLink = page.getByRole('link', { name: 'Вернуться в Harnessly' });
+    await expect(returnLink).toHaveAttribute('href', 'harnessly://return-to-sign-in');
+    if (clipboard) {
+      // A headless browser cannot present the OS's confirmation for an external protocol.
+      const address = await returnLink.getAttribute('href');
+      execFileSync('/usr/bin/open', ['-a', resolve(app!), address!], { timeout: 10_000 });
+    }
 
     if (isPerformance) {
       expect(desktop.pid).toBeTruthy();

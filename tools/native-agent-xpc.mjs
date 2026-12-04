@@ -9,6 +9,18 @@ const heading = '// Generated from ' + path + ' by tools/native-agent-xpc.mjs.\n
 const binding = (ref) => ref.replace('#/$defs/', '');
 const pascal = (name) => name.split('_').map((part) => part[0].toUpperCase() + part.slice(1)).join('');
 const snake = (name) => name.replace(/[A-Z]/g, (c) => '_' + c.toLowerCase());
+const rustType = (spec, field) => {
+  if (spec.$ref) return binding(spec.$ref);
+  if (spec.type === 'array') {
+    const item = rustType(spec.items, '');
+    return item && `Vec<${item}>`;
+  }
+  return {
+    string: 'String',
+    integer: field === 'version' ? 'u32' : 'u64',
+    object: 'serde_json::Map<String, serde_json::Value>',
+  }[spec.type];
+};
 
 let rust = heading + '\nuse serde::{Deserialize, Serialize};\n';
 rust += `\npub const VERSION: u32 = ${xpc.version};\n`;
@@ -30,12 +42,7 @@ for (const [name, definition] of Object.entries(schema.$defs)) {
     rust += `#[serde(rename_all = "camelCase", deny_unknown_fields)]\npub struct ${name} {\n`;
     for (const [field, spec] of Object.entries(definition.properties)) {
       const nullableRef = spec.anyOf?.length === 2 && spec.anyOf[1].type === 'null' && spec.anyOf[0].$ref;
-      const ref = spec.$ref ?? nullableRef;
-      let type = ref ? binding(ref) : {
-        string: 'String',
-        integer: field === 'version' ? 'u32' : 'u64',
-        object: 'serde_json::Map<String, serde_json::Value>',
-      }[spec.type];
+      let type = rustType(nullableRef ? { $ref: nullableRef } : spec, field);
       if (!type) throw new Error(`Unsupported field ${name}.${field}`);
       if (nullableRef || !definition.required.includes(field)) type = `Option<${type}>`;
       rust += `    pub ${snake(field)}: ${type},\n`;
