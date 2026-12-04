@@ -129,6 +129,8 @@ fn call(view: Webview, method: &str, params: Value) -> Result<Value> {
                     .ok()
                     .filter(|url| url.origin() == workspace_url.origin())
             };
+            #[cfg(feature = "smoke")]
+            let chat = notification.chat.clone();
             let shown = xpc::notify(
                 id,
                 notification.title,
@@ -136,6 +138,8 @@ fn call(view: Webview, method: &str, params: Value) -> Result<Value> {
                 notification.chat,
                 target,
             );
+            #[cfg(feature = "smoke")]
+            crate::onboarding_smoke::record_notification(&chat, shown);
             return Ok(json!(shown));
         }
         "window.close" => view.window().hide()?,

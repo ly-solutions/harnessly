@@ -77,5 +77,8 @@
   "next.moveVm.here.off": "«{machine}» выключена — история только для чтения. Продолжить здесь можно, когда она включится.",
   "next.moveVm.here.moving": "Переношу чат сюда…",
   "next.moveVm.here.go": "Продолжить здесь",
-  "next.moveVm.here.notTarget": "Этой машины нет среди ваших подключённых — перенести чат сюда нельзя."
+  "next.moveVm.here.notTarget": "Этой машины нет среди ваших подключённых — перенести чат сюда нельзя.",
+  "next.desktopMode.label": "Инструменты чата",
+  "next.desktopMode.vm": "ВМ",
+  "next.desktopMode.failed": "Не удалось изменить место исполнения инструментов"
 }

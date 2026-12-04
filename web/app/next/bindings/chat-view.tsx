@@ -31,6 +31,7 @@ import { AttachmentSrc } from '@/next/ui/attachment-thumb';
 import { useRecoverFinishedTurn } from '@/next/bindings/use-recover-finished-turn';
 import { useFeedItems, withOrigin } from '@/next/bindings/feed-items';
 import { useChatHandoff } from '@/next/bindings/chat-handoff';
+import DesktopMode from '@/next/features/chat-move/desktop-mode';
 import { useChatMove } from '@/next/bindings/chat-move';
 import { inheritedMrs } from '@/next/bindings/inherited-mrs';
 import { liftedByTurn, useInheritedMade } from '@/next/bindings/inherited-made';
@@ -458,13 +459,12 @@ const ChatView = ({
 
   // A chat the hub started for a routine's run: the routines app's cards stand at its head and, once it reported, its end.
   const runChat = useIsRunChat(conv);
-  const feedLead = runChat ? (
+  const feedLead = (
     <>
       {lead}
-      <RoutineStartCard machine={machine} chat={conv} />
+      {runChat && <RoutineStartCard machine={machine} chat={conv} />}
+      {!runChat && <DesktopMode key={conv} machine={machine} conversation={conv} busy={workingSince !== null} />}
     </>
-  ) : (
-    lead
   );
 
   const metGoal = record?.goal?.status === 'met' ? record.goal : null;

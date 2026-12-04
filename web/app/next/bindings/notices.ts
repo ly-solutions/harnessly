@@ -228,9 +228,12 @@ export const useNotices = ({ person, currentId, onOpenChat }: INoticesOptions) =
   useEffect(() => {
     if (!convs) return;
     const settings = notifySnapshot();
+    const visible = pageVisible();
     const nativeNotifies = nativeShellNow()?.has('notify.show.v2') === true;
+    const showInSystem = settings.system && (nativeNotifies || !visible);
     const now = new Map<string, string | null>();
     const fresh: INotice[] = [];
+    const systemNotices: INotice[] = [];
     let sound: TNoticeSound | null = null;
     for (const conv of convs) {
       // The list the browser kept is not what happened: only the machine's own snapshot and what follows it are.
@@ -241,11 +244,11 @@ export const useNotices = ({ person, currentId, onOpenChat }: INoticesOptions) =
       seen.current.set(conv.id, event?.key ?? null);
       if (before === undefined || !event || event.key === before) continue;
       if (!settings.kinds[event.kind]) continue;
-      if (conv.id === current.current && pageVisible() && (!nativeNotifies || document.hasFocus())) continue;
-      // Back at an event it still shows (it only looked away for a moment): no new notice, no sound.
+      const inSight = conv.id === current.current && visible;
+      // The app checks its native window's focus even when CEF still reports the document as visible.
+      if (inSight && !showInSystem) continue;
       if (noticesSnapshot().some((n) => n.key === event.key)) continue;
-      sound = louder(sound, soundOf(event.kind, conv));
-      fresh.push({
+      const notice = {
         key: event.key,
         chatId: conv.id,
         kind: event.kind,
@@ -253,7 +256,12 @@ export const useNotices = ({ person, currentId, onOpenChat }: INoticesOptions) =
         title: conv.title || t('next.notifications.untitled'),
         text: event.text,
         at: Date.now(),
-      });
+      };
+      if (showInSystem) systemNotices.push(notice);
+      if (!inSight) {
+        sound = louder(sound, soundOf(event.kind, conv));
+        fresh.push(notice);
+      }
     }
     const settle = () => {
       const drop = settledDrops(leaving.current, noticesSnapshot(), now, Date.now());
@@ -263,14 +271,9 @@ export const useNotices = ({ person, currentId, onOpenChat }: INoticesOptions) =
     };
     settle();
     fresh.forEach(pushNotice);
-    const last = fresh[fresh.length - 1];
-    if (!last) return;
-    if (document.visibilityState === 'visible') {
-      if (soundOn(settings, sound) && firstToPing(last.key)) playSound(sound);
-      if (!nativeNotifies) return;
-    }
-    if (!settings.system) return;
-    for (const notice of fresh)
+    const last = fresh.at(-1);
+    if (last && visible && soundOn(settings, sound) && firstToPing(last.key)) playSound(sound);
+    for (const notice of systemNotices)
       void showSystem({
         key: notice.key,
         title: notice.title,

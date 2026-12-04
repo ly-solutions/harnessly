@@ -2,6 +2,7 @@
 use std::{
     env, fs,
     path::PathBuf,
+    sync::Mutex,
     thread,
     time::{Duration, Instant},
 };
@@ -10,6 +11,14 @@ use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, Webview};
 
 use crate::{Result, cdp::Cdp};
+
+static NOTIFICATION: Mutex<Option<(String, bool)>> = Mutex::new(None);
+
+pub fn record_notification(chat: &str, shown: bool) {
+    if !chat.is_empty() && env::var_os("HARNESSLY_CEF_ONBOARDING_SMOKE").is_some() {
+        *NOTIFICATION.lock().unwrap() = Some((chat.to_owned(), shown));
+    }
+}
 
 pub fn start(app: &AppHandle, proof: PathBuf) -> Result<()> {
     let app = app.clone();
@@ -79,6 +88,29 @@ fn view(app: &AppHandle, label: &str) -> Result<Webview> {
     })
 }
 
+fn send_prompt(chat: &Cdp, prompt: &str) -> Result<()> {
+    evaluate(
+        chat,
+        "document.querySelector('.hx-stage .hx-composer__input').focus()",
+    )?;
+    chat.command(None, "Input.insertText", json!({"text": prompt}))?;
+    chat.command(
+        None,
+        "Input.dispatchKeyEvent",
+        json!({
+            "type": "keyDown", "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13
+        }),
+    )?;
+    chat.command(
+        None,
+        "Input.dispatchKeyEvent",
+        json!({
+            "type": "keyUp", "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13
+        }),
+    )?;
+    Ok(())
+}
+
 fn run(app: &AppHandle) -> Result<Value> {
     let hub = env::var("HARNESSLY_CEF_JOURNEY_HUB")?;
     let site = env::var("HARNESSLY_CEF_JOURNEY_BROWSER")?;
@@ -109,29 +141,7 @@ fn run(app: &AppHandle) -> Result<Value> {
         100,
         "location.pathname !== '/signin' && Boolean(document.querySelector('.hx-stage .hx-composer__input'))",
     )?;
-    evaluate(
-        &chat,
-        "document.querySelector('.hx-stage .hx-composer__input').focus()",
-    )?;
-    chat.command(
-        None,
-        "Input.insertText",
-        json!({"text": "Desktop journey chat"}),
-    )?;
-    chat.command(
-        None,
-        "Input.dispatchKeyEvent",
-        json!({
-            "type": "keyDown", "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13
-        }),
-    )?;
-    chat.command(
-        None,
-        "Input.dispatchKeyEvent",
-        json!({
-            "type": "keyUp", "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13
-        }),
-    )?;
+    send_prompt(&chat, "Desktop journey chat")?;
     let id = when(
         &chat,
         "created conversation with an agent reply",
@@ -179,35 +189,51 @@ fn run(app: &AppHandle) -> Result<Value> {
         30,
         "document.title === 'Desktop journey site' && typeof window.harnessly === 'undefined' && typeof window.ipc === 'undefined'",
     )?;
-    println!("Desktop journey: hosted web opened a site in the native CEF child");
+    let workspace_id = wait("visible native browser bounds", 15, || {
+        let desktop = app.state::<crate::desktop::DesktopState>();
+        let desktop = desktop.lock().unwrap();
+        let Some(id) = desktop.active else {
+            return Ok(None);
+        };
+        let visible = desktop
+            .windows
+            .get(&id)
+            .is_some_and(|shell| shell.pane.browser_is_visible());
+        Ok(visible.then_some(id))
+    })?;
+    println!("Desktop journey: hosted web opened a visible native CEF pane");
 
+    evaluate(
+        &chat,
+        "localStorage.setItem('hx-notify', JSON.stringify({system: true})); true",
+    )?;
+    chat.command(None, "Page.reload", json!({}))?;
+    when(
+        &chat,
+        "the chat reopened with system notifications enabled",
+        35,
+        "Boolean(document.querySelector('.hx-stage .hx-composer__input')) && document.body.innerText.includes('Fake agent reply: Desktop journey chat')",
+    )?;
+    send_prompt(&chat, "Desktop journey notification")?;
     let window = ui.window();
     window.hide()?;
     wait("background notification state", 10, || {
         Ok((!window.is_focused()?).then_some(()))
     })?;
-    let id = serde_json::to_string(&id)?;
-    let delivery = evaluate(
-        &chat,
-        &format!(
-            r#"
-        (async () => {{
-            const bridge = window.harnessly;
-            await bridge.ready();
-            if (!bridge.has('notify.show.v2')) return 'unavailable';
-            const accepted = await bridge.call('notify.show.v2', {{
-                title: 'Desktop journey chat', body: 'Fake agent reply received', chat: {id}, url: ''
-            }});
-            if (typeof accepted !== 'boolean') throw new Error('Invalid notify.show.v2 response');
-            return accepted ? 'accepted' : 'suppressed';
-        }})()
-    "#
-        ),
+    let id = id.as_str().ok_or("Missing chat identifier")?;
+    let delivery = wait(
+        "native notification from the background chat reply",
+        80,
+        || {
+            let notification = NOTIFICATION.lock().unwrap();
+            Ok(notification.as_ref().and_then(|(found, shown)| {
+                (found == id).then_some(if *shown { "accepted" } else { "suppressed" })
+            }))
+        },
     )?;
-    if delivery == json!("unavailable") {
-        return Err("Shell did not advertise notify.show.v2".into());
-    }
+    println!("Desktop journey: native notification request received from the background chat");
     Ok(json!({
+        "workspaceId": workspace_id.to_string(),
         "onboarding": true,
         "chat": true,
         "browser": true,

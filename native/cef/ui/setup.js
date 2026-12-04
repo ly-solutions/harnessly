@@ -16,6 +16,7 @@ const words = {
   back: ["Back", "Назад"],
   cancel: ["Cancel", "Отмена"],
   signIn: ["Sign in", "Войти"],
+  signInAgain: ["Sign in again", "Войти заново"],
   signInBrowser: ["Sign in with your browser", "Войти через браузер"],
   signInHint: [
     "Approve the sign-in in your browser, then return to Harnessly.",
@@ -199,10 +200,10 @@ function showSpaces() {
       },
       "subtle",
     );
-    select.replaceChildren(
-      el("strong", workspace.name),
-      el("span", workspace.url),
-    );
+    const identity = workspace.accountEmail
+      ? `${workspace.accountEmail} · ${workspace.url}`
+      : workspace.url;
+    select.replaceChildren(el("strong", workspace.name), el("span", identity));
     if (workspace.id === bootstrap.activeWorkspaceId)
       select.setAttribute("aria-current", "true");
     const configure = button(
@@ -285,6 +286,9 @@ function confirmRemoval(workspace) {
 
 function showPermissions(workspace) {
   const section = view("permissions", t("access"), t("accessHint"));
+  section.append(
+    button("signInAgain", () => showSignIn(workspace), "subtle sign-in-again"),
+  );
   const list = el("ul");
   for (const permission of ["files", "computerUse", "browser"]) {
     const row = el("li");

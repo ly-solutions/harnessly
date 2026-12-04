@@ -25,6 +25,7 @@ pub struct Workspace {
     pub url: Url,
     pub icon: Url,
     pub signed_in: bool,
+    pub account_email: Option<String>,
     #[serde(skip_serializing)]
     pub(crate) sso: Option<Sso>,
     #[serde(skip_serializing)]
@@ -40,6 +41,8 @@ struct StoredWorkspace {
     url: Url,
     icon: Url,
     signed_in: bool,
+    #[serde(default)]
+    account_email: Option<String>,
     sso: Option<Sso>,
     browser_profile: Uuid,
 }
@@ -52,6 +55,7 @@ impl From<Workspace> for StoredWorkspace {
             url: value.url,
             icon: value.icon,
             signed_in: value.signed_in,
+            account_email: value.account_email,
             sso: value.sso,
             browser_profile: value.browser_profile,
         }
@@ -66,6 +70,7 @@ impl From<&StoredWorkspace> for Workspace {
             url: value.url.clone(),
             icon: value.icon.clone(),
             signed_in: value.signed_in,
+            account_email: value.account_email.clone(),
             sso: value.sso.clone(),
             browser_profile: value.browser_profile,
         }
@@ -122,11 +127,12 @@ impl Registry {
         self.update(|contents| contents.active = Some(id))
     }
 
-    pub fn signed_in(&mut self, id: Uuid) -> Result<()> {
+    pub fn signed_in(&mut self, id: Uuid, account: Option<String>) -> Result<()> {
         self.get(id)?;
         self.update(|contents| {
             if let Some(space) = contents.spaces.iter_mut().find(|space| space.id == id) {
                 space.signed_in = true;
+                space.account_email = account;
             }
         })
     }
@@ -197,6 +203,7 @@ mod tests {
             icon: url.clone(),
             url: url.clone(),
             signed_in: false,
+            account_email: None,
             sso: None,
         };
         let (a, b) = (workspace(), workspace());
@@ -206,6 +213,12 @@ mod tests {
         }
         registry.add(a.clone()).unwrap();
         registry.add(b.clone()).unwrap();
+        registry
+            .signed_in(a.id, Some("alice@example.org".into()))
+            .unwrap();
+        registry
+            .signed_in(b.id, Some("bob@example.org".into()))
+            .unwrap();
         registry.select(a.id).unwrap();
         registry.remove(a.id).unwrap();
         drop(registry);
@@ -214,6 +227,10 @@ mod tests {
         assert_eq!(registry.active(), None);
         assert!(registry.get(a.id).is_err());
         assert_eq!(registry.get(b.id).unwrap().url, url);
+        assert_eq!(
+            registry.get(b.id).unwrap().account_email.as_deref(),
+            Some("bob@example.org")
+        );
         assert!(!profile(a.id).exists());
         assert!(!profile(a.browser_profile).exists());
         assert!(profile(b.id).is_dir());

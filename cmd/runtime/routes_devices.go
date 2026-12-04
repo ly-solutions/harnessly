@@ -53,7 +53,7 @@ func devicesRoutes(d deps) []gate.Route {
 					peerJSON(w, http.StatusBadRequest, map[string]string{"error": "Вызов — JSON {device, tool, params}"})
 					return
 				}
-				if hubproto.DeviceMCPGrant(call.Tool) != "" {
+				if hubproto.DeviceMCPGrant(call.Tool) != "" || call.Tool == hubproto.DeviceExecTransport {
 					peerJSON(w, http.StatusBadRequest, map[string]string{"error": "Use the conversation's desktop MCP tools with a device ID"})
 					return
 				}

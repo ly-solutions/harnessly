@@ -148,6 +148,7 @@ export async function startStack(
   name: CellName,
   extraEnv: Record<string, string> = {},
   hubHost = CELLS[name].hubHost,
+  tls?: { proxy: string; cert: string; key: string },
 ): Promise<Stack> {
   const cell = CELLS[name];
   const root = mkdtempSync(join(tmpdir(), `hub-journey-${name}-`));
@@ -208,7 +209,25 @@ export async function startStack(
 
   // 2. the hub
   const hubPort = await freePort();
-  const hub = `http://${hubHost}:${hubPort}`;
+  const publicPort = tls ? await freePort() : hubPort;
+  const hub = `${tls ? 'https' : 'http'}://${hubHost}:${publicPort}`;
+  if (tls) {
+    spawnLogged(
+      tls.proxy,
+      [
+        '-listen',
+        `127.0.0.1:${publicPort}`,
+        '-target',
+        `http://127.0.0.1:${hubPort}`,
+        '-cert',
+        tls.cert,
+        '-key',
+        tls.key,
+      ],
+      { PATH: process.env.PATH ?? '' },
+      join(root, 'tls.log'),
+    );
+  }
   const hubData = join(root, 'hub');
   mkdirSync(hubData, { recursive: true });
   const hubEnv: Record<string, string> = {

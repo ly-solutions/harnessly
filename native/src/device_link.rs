@@ -336,6 +336,7 @@ pub struct Status {
 pub type MCPReply = Pin<Box<dyn Future<Output = Value> + Send>>;
 pub type MCPHandler = dyn Fn(Arc<AtomicU8>, Value) -> MCPReply + Send + Sync;
 type PersistRevocation = dyn Fn(&Grants) -> Result<(), String> + Send + Sync;
+type ReceiveChatFeed = dyn Fn(Value) + Send + Sync;
 
 /// What the link shares with the app: the rights (the app changes them, the link reads them), the status, and what
 /// the app does when the hub changes them or disconnects the device.
@@ -343,6 +344,7 @@ pub struct Shared {
     pub grants: Mutex<Grants>,
     mcp: Option<Box<MCPHandler>>,
     persist_revocation: Option<Box<PersistRevocation>>,
+    chat_feed: Option<Box<ReceiveChatFeed>>,
     pub status: Mutex<Status>,
     out: Mutex<Option<mpsc::UnboundedSender<String>>>,
     /// Saves the rights after the hub took some away.
@@ -361,6 +363,7 @@ impl Shared {
             grants: Mutex::new(grants),
             mcp: None,
             persist_revocation: None,
+            chat_feed: None,
             status: Mutex::new(Status { state: "off".into(), ..Default::default() }),
             out: Mutex::new(None),
             on_grants,
@@ -373,10 +376,12 @@ impl Shared {
         persist_revocation: Box<PersistRevocation>,
         on_revoked: Box<dyn Fn() + Send + Sync>,
         mcp: Box<MCPHandler>,
+        chat_feed: Box<ReceiveChatFeed>,
     ) -> Arc<Shared> {
         let mut shared = Self::new(grants, Box::new(|_| {}), on_revoked);
         let config = Arc::get_mut(&mut shared).unwrap();
         config.mcp = Some(mcp);
+        config.chat_feed = Some(chat_feed);
         config.persist_revocation = Some(persist_revocation);
         shared
     }
@@ -530,7 +535,8 @@ async fn link_once(me: &Identity, shared: &Arc<Shared>, stop: &mut watch::Receiv
     let hello = {
         let g = shared.grants.lock().unwrap().clone();
         json!({"event": "device.hello", "shellVersion": me.shell_version, "os": std::env::consts::OS,
-            "arch": std::env::consts::ARCH, "grants": g, "mcp": shared.mcp.is_some()})
+            "arch": std::env::consts::ARCH, "grants": g, "mcp": shared.mcp.is_some(),
+            "chatFeed": shared.chat_feed.is_some()})
     };
     if sink.send(Message::text(hello.to_string())).await.is_err() {
         return End::Lost("the link broke at hello".into());
@@ -603,6 +609,14 @@ async fn handle_session(shared: &Shared, session: Arc<AtomicU8>, text: &str) -> 
             };
             shared.announce_mcp_tools();
             saved.map(|()| json!({"grants": left}))
+        }
+        "device.chat_feed" if shared.chat_feed.is_some() => {
+            if let Some(chats) = req.get("chats").filter(|chats| chats.is_array()) {
+                shared.chat_feed.as_ref().unwrap()(chats.clone());
+                Ok(json!({}))
+            } else {
+                Err("invalid: malformed chat feed".into())
+            }
         }
         "device.mcp" if shared.mcp.is_some() => {
             Ok(shared.mcp.as_ref().unwrap()(session, req["message"].clone()).await)

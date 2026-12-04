@@ -10,8 +10,13 @@ the launch, open **System Settings → Privacy & Security** and select
 **Open Anyway** for Harnessly. See [Apple's instructions](https://support.apple.com/en-us/102445).
 
 Paste your hub's URL and approve the sign-in in your browser. The workspace
-screen offers access to Files, Computer use and Browser individually. You can
+screen offers access to Files, Computer use and Browser individually. The hub
+must support desktop discovery and sign-in. Enable the `hub-devices` switch for
+your account on the hub to pair the Mac and use the local tools. You can
 open the workspace with any or all of these turned off. Press **Control–Command–S**
 to switch workspaces or change permissions. In the chat's tools, open **Agent
 browser** and choose **On this Mac**. Use **Browser → Return Control to Agent**
 after taking over the local page.
+
+To receive chat alerts with the window closed, turn on notifications for the
+workspace in the Harnessly Agent menu and allow alerts in macOS when asked.

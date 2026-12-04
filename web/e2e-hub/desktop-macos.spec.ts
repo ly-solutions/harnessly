@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, join, resolve } from 'node:path';
@@ -7,6 +7,38 @@ import { startStack, type Stack } from './stack';
 
 const app = process.env.HARNESSLY_TEST_MAC_APP;
 test.skip(process.platform !== 'darwin' || !app, 'Requires the signed macOS CI test bundle');
+test.use({ actionTimeout: 15_000, navigationTimeout: 35_000 });
+
+function expectNoComputerGrant(installedApp: string, workspaceId: string) {
+  expect(workspaceId).toMatch(/^[a-f0-9-]{36}$/);
+  const agent = join(installedApp, 'Contents', 'MacOS', 'Harnessly Agent');
+  const input =
+    [
+      { id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25' } },
+      { method: 'notifications/initialized' },
+      { id: 2, method: 'tools/list' },
+      {
+        id: 3,
+        method: 'tools/call',
+        params: { name: 'computer_snapshot', arguments: { app: 'com.apple.finder', mode: 'ax' } },
+      },
+    ]
+      .map((request) => JSON.stringify({ jsonrpc: '2.0', ...request }))
+      .join('\n') + '\n';
+  const lines = execFileSync(agent, ['--mcp', workspaceId], { input, encoding: 'utf8', timeout: 15_000 });
+  const replies = new Map(
+    lines
+      .trim()
+      .split('\n')
+      .map((line) => {
+        const message = JSON.parse(line);
+        return [message.id, message];
+      }),
+  );
+  expect(replies.get(1)?.result?.serverInfo?.name).toBe('harnessly-agent');
+  expect(replies.get(2)?.result?.tools).toEqual([]);
+  expect(replies.get(3)?.error?.data?.code).toBe('needs_permission');
+}
 
 test('installed app signs in, opens a chat and shows the isolated browser', async ({ browser }, testInfo) => {
   test.setTimeout(800_000);
@@ -17,9 +49,22 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
     reply.end('<!doctype html><title>Desktop journey site</title><p>Native CEF is showing this page.</p>');
   });
   const ownerEmail = 'owner@example.com';
+  const tlsDir = process.env.HARNESSLY_TEST_MAC_TLS;
+  const proxy = process.env.HARNESSLY_TEST_TLS_PROXY;
 
   try {
-    stack = await startStack('dev', { HUB_ORGS: 'on', HUB_FEATURES_FORCE: 'runtime.fleet' }, '127.0.0.1');
+    const tls =
+      tlsDir && proxy ? { proxy, cert: join(tlsDir, 'hub.pem'), key: join(tlsDir, 'hub.key') } : undefined;
+    stack = await startStack(
+      'dev',
+      {
+        HUB_ORGS: 'on',
+        HUB_FEATURES_FORCE: 'runtime.fleet',
+        HUB_SWITCHES: JSON.stringify([{ feature: 'hub-devices', person: ownerEmail, enabled: true }]),
+      },
+      '127.0.0.1',
+      tls,
+    );
     const page = await browser.newPage();
     await page.goto(`${stack.hub}/signin`);
     await page.locator('input[type=email]').fill(ownerEmail);
@@ -37,16 +82,15 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
     await page.locator('input').first().fill(stack.emailCode(ownerEmail));
     await expect(page).not.toHaveURL(/\/signin/);
 
-    await page.goto(`${stack.hub}/org/new`);
-    await page.locator('.hx-set__input').first().fill('Desktop Test Organization');
-    await page.locator('.hx-set__input').nth(1).fill('Desktop CI');
-    await page.getByRole('button', { name: 'Создать организацию' }).click();
-    await expect(page).toHaveURL(/\/o\//);
-    const slug = new URL(page.url()).pathname.split('/')[2];
-    const org = await page.request.get(`${stack.hub}/api/orgs/${slug}`);
-    expect(org.ok()).toBeTruthy();
+    const headers = { origin: stack.hub };
+    const org = await page.request.post(`${stack.hub}/api/orgs`, {
+      headers,
+      data: { name: 'Desktop Test Organization', tenantName: 'Desktop CI' },
+    });
+    expect(org.status()).toBe(201);
     const spaceId = (await org.json()).tenants[0].id;
     const registration = await page.request.post(`${stack.hub}/api/spaces/${spaceId}/machines/codes`, {
+      headers,
       data: { profile: 'full', confirmFull: true },
     });
     expect(registration.ok()).toBeTruthy();
@@ -116,6 +160,24 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
 
     expect(await exit).toBe(0);
     const result = JSON.parse(readFileSync(proof, 'utf8'));
+    if (tls) {
+      await expect
+        .poll(
+          async () => {
+            const response = await page.request.get(`${stack?.hub}/api/me/devices`);
+            if (!response.ok()) return { status: response.status() };
+            const { devices } = (await response.json()) as {
+              devices: { os: string; online: boolean; rights?: string[] }[];
+            };
+            return devices.find((device) => device.os === 'macos' && device.online) ?? null;
+          },
+          { timeout: 45_000 },
+        )
+        .toMatchObject({ os: 'macos', online: true });
+      expectNoComputerGrant(resolve(app!), result.workspaceId);
+      result.agentPaired = true;
+      result.computerUseWithoutGrant = 'needs_permission';
+    }
     expect(result).toMatchObject({ onboarding: true, chat: true, browser: true });
     expect(['accepted', 'suppressed']).toContain(result.notificationRequest);
     await testInfo.attach('desktop journey result', {

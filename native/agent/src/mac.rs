@@ -40,9 +40,20 @@ extern "C" fn hl_agent_start(root: *const c_char) -> bool {
     else {
         return false;
     };
-    let Ok(registry) = Registry::open(PathBuf::from(root), runtime.handle().clone()) else {
+    let root = PathBuf::from(root);
+    if std::fs::create_dir_all(&root).is_err() {
+        return false;
+    }
+    let Ok(listener) = crate::local_mcp::bind(&root) else {
         return false;
     };
+    let Ok(registry) = Registry::open(root, runtime.handle().clone()) else {
+        return false;
+    };
+    let local = registry.clone();
+    runtime.spawn(async move {
+        let _ = crate::local_mcp::serve(listener, local).await;
+    });
     PROCESS
         .set(Process {
             _runtime: runtime,
@@ -50,6 +61,21 @@ extern "C" fn hl_agent_start(root: *const c_char) -> bool {
             local: Mutex::new(LocalRuns::default()),
         })
         .is_ok()
+}
+
+#[no_mangle]
+extern "C" fn hl_agent_stdio(root: *const c_char, workspace: *const c_char) -> bool {
+    let Ok(root) = read_string(root) else {
+        return false;
+    };
+    let Ok(workspace) = read_string(workspace) else {
+        return false;
+    };
+    crate::local_mcp::stdio(
+        std::path::Path::new(&root),
+        std::ffi::OsStr::new(&workspace),
+    )
+    .is_ok()
 }
 
 #[no_mangle]
@@ -177,6 +203,22 @@ extern "C" fn hl_agent_grant(request: *const c_char) -> bool {
 }
 
 #[no_mangle]
+extern "C" fn hl_agent_tools_mode(space: *const c_char, folder: *const c_char) -> bool {
+    let Some(process) = PROCESS.get() else {
+        return false;
+    };
+    let Ok(space) = read_string(space) else {
+        return false;
+    };
+    let folder = read_string(folder).ok();
+    let folder = folder
+        .as_deref()
+        .filter(|path| !path.is_empty())
+        .map(std::path::Path::new);
+    process.registry.configure_tools(&space, folder).is_ok()
+}
+
+#[no_mangle]
 extern "C" fn hl_agent_local_runtime(request: *const c_char) -> *mut c_char {
     let result = read_string(request)
         .map_err(|_| "Invalid local runtime request".to_owned())
@@ -269,8 +311,17 @@ extern "C" {
     fn hl_app_free(output: *mut c_char);
 }
 
-pub fn invoke(request: BrowserCall, group: Group, generation: u64) -> Option<Reply> {
-    let input = CString::new(serde_json::to_string(&request).ok()?).ok()?;
+pub fn invoke(
+    request: BrowserCall,
+    group: Group,
+    generation: u64,
+    machine_id: &str,
+) -> Option<Reply> {
+    let mut value = serde_json::to_value(&request).ok()?;
+    if group == Group::Computer && !machine_id.is_empty() {
+        value["machineId"] = json!(machine_id);
+    }
+    let input = CString::new(value.to_string()).ok()?;
     let workspace = CString::new(request.workspace_id).ok()?;
     // The Swift adapters copy the input and give ownership of the response to Rust.
     let output = unsafe {
@@ -301,4 +352,13 @@ pub fn invoke(request: BrowserCall, group: Group, generation: u64) -> Option<Rep
         .and_then(|raw| serde_json::from_str(&raw).ok());
     unsafe { hl_app_free(output) };
     reply
+}
+
+extern "C" {
+    fn hl_app_state_changed();
+}
+
+pub fn state_changed() {
+    // The Swift entry schedules work on the AppKit thread.
+    unsafe { hl_app_state_changed() };
 }

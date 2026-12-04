@@ -10,3 +10,5 @@ void hl_agent_pause(bool paused);
 bool hl_agent_grant(const char *request);
 bool hl_agent_can_dispatch(const char *workspace, bool isBrowser, uint64_t generation);
 char *hl_agent_local_runtime(const char *request);
+bool hl_agent_stdio(const char *root, const char *workspace);
+bool hl_agent_tools_mode(const char *workspace, const char *folder);

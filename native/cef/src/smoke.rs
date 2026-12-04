@@ -37,11 +37,24 @@ pub fn start(
         640.0,
         480.0,
     )?;
+    let contract_window = Window::builder(app, "browser-tool-contract")
+        .title("Browser tool contract")
+        .inner_size(640.0, 480.0)
+        .visible(false)
+        .build()?;
+    let contract_id = Uuid::new_v4();
+    let contract_pane =
+        crate::pane::Pane::new(&contract_window, ui.clone(), Uuid::new_v4(), contract_id)?;
+    let contract_view = app
+        .get_webview(&format!("pane-{contract_id}"))
+        .ok_or("Missing contract test pane")?;
+    let contract_cdp = Cdp::new(contract_view)?;
     let first = Cdp::new(ui)?;
     let second = Cdp::new(second)?;
     let app = app.clone();
     thread::spawn(move || {
         match run(&hub, first, second, panel, cdp, owner)
+            .and_then(|()| run_tool_contract(&hub, &contract_window, &contract_pane, &contract_cdp))
             .and_then(|()| Ok(std::fs::write(proof, b"passed\n")?))
         {
             Ok(()) => {
@@ -138,6 +151,7 @@ fn run(hub: &Url, a: Cdp, b: Cdp, panel: Webview, browser: Cdp, owner: InputOwne
     }
     println!("Passed: hub handshake, frame boundaries, same-origin profile isolation");
 
+    browser.start_observing(Instant::now() + Duration::from_secs(8));
     browser.open(&hub.join("/panel")?)?;
     wait("browser panel", || {
         let value = eval(&browser, None, "document.title")?;
@@ -151,6 +165,22 @@ fn run(hub: &Url, a: Cdp, b: Cdp, panel: Webview, browser: Cdp, owner: InputOwne
     {
         return Err("The browser panel inherited the hub bridge or profile".into());
     }
+    eval(
+        &browser,
+        None,
+        "console.warn('panel fixture warning'); fetch('/cookie?hide=fixture').then(r => r.text())",
+    )?;
+    wait("browser console and network observations", || {
+        let console = browser.observation_text(false, false)?;
+        let network = browser.observation_text(true, false)?;
+        if network.contains("hide=fixture") {
+            return Err("Network observation retained the query string".into());
+        }
+        Ok(
+            (console.contains("panel fixture warning") && network.contains("/cookie"))
+                .then_some(()),
+        )
+    })?;
     let snapshot = browser.snapshot(None)?;
     if !snapshot["strings"]
         .as_array()
@@ -219,7 +249,9 @@ fn run(hub: &Url, a: Cdp, b: Cdp, panel: Webview, browser: Cdp, owner: InputOwne
         })?;
         Ok(rx.recv_timeout(Duration::from_secs(4))?.then_some(()))
     })?;
-    println!("Passed: child browser, Rust CDP open/snapshot/click/type, OOPIF and popup");
+    println!(
+        "Passed: child browser, Rust CDP open/snapshot/click/type, console/network, OOPIF and popup"
+    );
 
     #[cfg(target_os = "macos")]
     {
@@ -244,5 +276,74 @@ fn run(hub: &Url, a: Cdp, b: Cdp, panel: Webview, browser: Cdp, owner: InputOwne
         browser.snapshot(None)?;
         println!("Passed: native AppKit click revokes agent input");
     }
+    Ok(())
+}
+
+fn run_tool_contract(
+    hub: &Url,
+    window: &Window,
+    pane: &crate::pane::Pane,
+    cdp: &Cdp,
+) -> Result<()> {
+    let chat = "contract-chat";
+    let args = |value: Value| value.as_object().cloned().expect("tool arguments object");
+    let deadline = || Instant::now() + Duration::from_secs(12);
+    let href = hub.join("/panel")?;
+    pane.tool("chrome_open", chat, args(json!({"url": href})), deadline())?;
+    window.show()?;
+    let bounds =
+        serde_json::from_value(json!({"x": 0.0, "y": 0.0, "width": 500.0, "height": 400.0}))?;
+    pane.show(chat, bounds)?;
+    wait("browser tool fixture", || {
+        Ok((eval(cdp, None, "document.title")? == "Panel").then_some(()))
+    })?;
+
+    let snapshot = pane.tool("chrome_snapshot", chat, args(json!({})), deadline())?;
+    let snapshot = snapshot["content"][0]["text"]
+        .as_str()
+        .ok_or("Missing snapshot text")?;
+    let field = snapshot
+        .lines()
+        .find(|line| line.contains("Browser input"))
+        .and_then(|line| line.strip_prefix('['))
+        .and_then(|line| line.split_once(']'))
+        .map(|(id, _)| id)
+        .ok_or("Browser input had no accessibility reference")?;
+    match pane.tool(
+        "chrome_snapshot",
+        "unrelated-chat",
+        args(json!({})),
+        deadline(),
+    ) {
+        Err(error) if error.starts_with("target_closed:") => {}
+        _ => return Err("A different conversation could read the active native tab".into()),
+    }
+    pane.tool("chrome_click", chat, args(json!({"id": field})), deadline())?;
+    pane.tool(
+        "chrome_type",
+        chat,
+        args(json!({"id": field, "text": "Browser tool contract"})),
+        deadline(),
+    )?;
+    if eval(cdp, None, "document.querySelector('input').value")? != "Browser tool contract" {
+        return Err("The native tool adapter did not click and type using the snapshot ID".into());
+    }
+    pane.tool("chrome_close_tab", chat, args(json!({})), deadline())?;
+    pane.tool(
+        "chrome_open",
+        "next-chat",
+        args(json!({"url": href})),
+        deadline(),
+    )?;
+    match pane.tool(
+        "chrome_type",
+        "next-chat",
+        args(json!({"id": field, "text": "stale"})),
+        deadline(),
+    ) {
+        Err(error) if error.starts_with("stale_document:") => {}
+        _ => return Err("An element ref survived a new conversation's tab".into()),
+    }
+    println!("Passed: native tool contract and per-conversation isolation");
     Ok(())
 }

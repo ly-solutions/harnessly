@@ -8,6 +8,7 @@ use std::sync::{Arc, OnceLock, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const MCP_VERSION: &str = "2025-11-25";
+const MCP_VERSIONS: &[&str] = &[MCP_VERSION, "2025-06-18", "2025-03-26", "2024-11-05"];
 const BROWSER_NAMES: &[&str] = &[
     "chrome_open",
     "chrome_tabs",
@@ -26,6 +27,11 @@ const COMPUTER_NAMES: &[&str] = &[
     "computer_click",
     "computer_type",
     "computer_zoom",
+    "computer_ground",
+    "computer_batch",
+    "computer_shortcuts",
+    "computer_acquire",
+    "computer_release",
 ];
 const FILE_NAMES: &[&str] = &["files_list", "files_read", "files_write"];
 
@@ -76,6 +82,8 @@ pub struct CallMeta {
     #[serde(rename = "harnessly/conversationId")]
     #[serde(default)]
     conversation: String,
+    #[serde(default, rename = "harnessly/machineId")]
+    machine_id: String,
     #[serde(rename = "harnessly/deadlineUnixMs")]
     pub deadline: u64,
     #[serde(rename = "harnessly/idempotencyKey")]
@@ -107,15 +115,25 @@ pub async fn handle(
     if !id.is_string() && !id.is_u64() {
         return error(id, -32600, "A request ID is required", None);
     }
-    if method == "initialize"
-        && session
+    if method == "initialize" {
+        let Some(asked) = request["params"]["protocolVersion"].as_str() else {
+            return error(id, -32602, "Initialize requires protocolVersion", None);
+        };
+        if session
             .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
-            .is_ok()
-    {
+            .is_err()
+        {
+            return error(id, -32600, "This link is already initialized", None);
+        }
+        let version = if MCP_VERSIONS.contains(&asked) {
+            asked
+        } else {
+            MCP_VERSION
+        };
         return result(
             id,
             json!({
-                "protocolVersion": MCP_VERSION,
+                "protocolVersion": version,
                 "capabilities": {"tools": {"listChanged": true}},
                 "serverInfo": {"name": "harnessly-agent", "version": env!("CARGO_PKG_VERSION")}
             }),
@@ -133,7 +151,27 @@ pub async fn handle(
         return refusal(id, RefusalCode::UiUnavailable, "Agent is stopping");
     };
     match method {
-        "tools/list" => result(id, json!({"tools": catalog(&registry.grants(workspace))})),
+        #[cfg(all(target_os = "macos", not(test)))]
+        "harnessly/executor" => {
+            let Ok(command) = serde_json::from_value(request["params"].clone()) else {
+                return refusal(
+                    id,
+                    RefusalCode::InvalidRequest,
+                    "Malformed executor message",
+                );
+            };
+            match registry.executor_request(workspace, command).await {
+                Ok(reply) => result(id, reply),
+                Err((code, message)) => refusal(id, code, &message),
+            }
+        }
+        "tools/list" => result(
+            id,
+            json!({
+                "tools": catalog(&registry.grants(workspace)),
+                "_meta": {"harnessly/executorAvailable": registry.executor_available(workspace)},
+            }),
+        ),
         "tools/call" => {
             let Ok(call) = serde_json::from_value::<ToolCall>(request["params"].clone()) else {
                 return refusal(
@@ -149,6 +187,7 @@ pub async fn handle(
             let prefix = format!("{}:", call.meta.deadline);
             if (group != Group::Files && call.meta.conversation.is_empty())
                 || call.meta.conversation.len() > 128
+                || call.meta.machine_id.len() > 128
                 || call.meta.key.len() > 128
                 || call.meta.key.len() <= prefix.len()
                 || !call.meta.key.starts_with(&prefix)
@@ -229,7 +268,7 @@ pub async fn handle(
             };
             let outcome = tokio::time::timeout(
                 Duration::from_millis(remaining),
-                native_call(browser, group, generation),
+                native_call(browser, group, generation, call.meta.machine_id),
             )
             .await;
             match outcome {
@@ -258,7 +297,9 @@ fn catalog(grants: &Grants) -> Vec<Value> {
                 "../../../internal/agentbrowser/tools/tools.json"
             ))
             .unwrap();
-            let local: Vec<Value> = serde_json::from_str(include_str!("../../../internal/desktoptools/tools.json")).unwrap();
+            let local: Vec<Value> =
+                serde_json::from_str(include_str!("../../../internal/desktoptools/tools.json"))
+                    .unwrap();
             all.extend(local);
             all
         })
@@ -273,17 +314,24 @@ fn catalog(grants: &Grants) -> Vec<Value> {
         .collect()
 }
 
-async fn native_call(call: BrowserCall, group: Group, generation: u64) -> Option<Reply> {
+async fn native_call(
+    call: BrowserCall,
+    group: Group,
+    generation: u64,
+    machine_id: String,
+) -> Option<Reply> {
     #[cfg(all(target_os = "macos", not(test)))]
     {
-        tokio::task::spawn_blocking(move || crate::mac::invoke(call, group, generation))
-            .await
-            .ok()
-            .flatten()
+        tokio::task::spawn_blocking(move || {
+            crate::mac::invoke(call, group, generation, &machine_id)
+        })
+        .await
+        .ok()
+        .flatten()
     }
     #[cfg(any(not(target_os = "macos"), test))]
     {
-        let _ = (call, group, generation);
+        let _ = (call, group, generation, machine_id);
         None
     }
 }

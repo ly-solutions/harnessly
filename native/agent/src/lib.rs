@@ -6,6 +6,8 @@ mod device_link;
 #[path = "../../bridge/agent_xpc.gen.rs"]
 mod wire;
 
+#[cfg(any(all(target_os = "macos", not(test)), test))]
+mod claude_search;
 mod files;
 mod protocol;
 mod workspace;
@@ -13,7 +15,15 @@ mod workspace;
 #[cfg(all(target_os = "macos", not(test)))]
 mod mac;
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", test))]
+mod local_mcp;
+
+#[cfg(any(target_os = "macos", test))]
+#[allow(dead_code)]
+mod remote;
+
+#[cfg(any(target_os = "macos", test))]
+#[allow(dead_code)]
 mod runtime;
 
 #[cfg(target_os = "macos")]

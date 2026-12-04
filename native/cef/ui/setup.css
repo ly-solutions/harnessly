@@ -295,3 +295,8 @@ dialog form {
 [data-step="loading"] button {
   margin-top: 16px;
 }
+
+.sign-in-again {
+  margin-top: 6px;
+  margin-left: -12px;
+}
