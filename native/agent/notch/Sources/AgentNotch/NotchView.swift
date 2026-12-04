@@ -724,7 +724,10 @@ struct NotchView: View {
 
     private func questionPeekText(_ alert: NotchPeek) -> String {
         guard let question = agentForPeek(alert)?.gate?.items.first?.text, !question.isEmpty else { return alert.title }
-        return question
+        guard let firstLetter = question.firstIndex(where: \.isLetter) else { return question }
+        var title = question
+        title.replaceSubrange(firstLetter...firstLetter, with: question[firstLetter].uppercased())
+        return title
     }
 
     private func updateView(_ update: NotchUpdate) -> some View {

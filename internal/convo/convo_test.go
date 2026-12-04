@@ -3,6 +3,7 @@ package convo
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -1912,5 +1913,36 @@ func TestCreateRefusesAFirstMessageWhoseFileIsNotHere(t *testing.T) {
 	}
 	if len(r.launcher.launched) != 0 {
 		t.Fatalf("launched %+v", r.launcher.launched)
+	}
+}
+
+// A chat named a transcript its agent had not written yet (Antigravity's bridge names transcript.jsonl at session/new),
+// and the agent's first lines landed in another file the chat was then moved to (transcript_full.jsonl, written a
+// moment before): the page has seen nothing of the first file, so the second one's lines go out as they would from the
+// start — the person's message among them, confirmed by its entry — instead of waiting for a reload.
+func TestAMoveFromATranscriptNeverWrittenShowsTheTurn(t *testing.T) {
+	r := newRig(t)
+	res := r.do(wire.ConversationCreateCmd{OpID: "c1", Cwd: "/w", Provider: wire.ProviderClaude,
+		First: &wire.FirstMessage{ClientID: "first", Text: "start here", AttachmentIDs: []string{}}})
+	r.id = r.made(res)
+	if err := r.rt.Attach(r.id, "s1", filepath.Join(r.dir, "not-written-yet.jsonl"), "sess"); err != nil {
+		t.Fatal(err)
+	}
+	r.tick(time.Second)
+	r.user("start here")
+	r.say("thinking it over")
+	if err := r.rt.Attach(r.id, "s1", r.path, "sess"); err != nil {
+		t.Fatal(err)
+	}
+	var said []string
+	for _, p := range r.events(wire.EvStep) {
+		e := p.e.(wire.StepEv).Entry
+		said = append(said, string(e.T)+":"+e.Text)
+	}
+	if !slices.Contains(said, "user:start here") {
+		t.Fatalf("the person's message never reached the page: %q", said)
+	}
+	if m := r.message("first"); m.State.K != wire.MsgAccepted && m.State.K != wire.MsgInTurn {
+		t.Fatalf("first after the move: %+v", m.State)
 	}
 }

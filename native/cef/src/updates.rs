@@ -42,7 +42,9 @@ extern "C" fn hl_cef_prepare_update() {
         && let Ok(desktop) = state.lock()
     {
         for window in desktop.windows.values() {
-            window.pane.owner.human();
+            if let Some(pane) = window.browser_pane() {
+                pane.owner.human();
+            }
         }
     }
 }

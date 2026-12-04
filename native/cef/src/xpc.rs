@@ -49,6 +49,11 @@ static SEEN: OnceLock<Mutex<HashMap<(Uuid, String), u64>>> = OnceLock::new();
 pub fn start(app: AppHandle) -> StringResult<()> {
     APP.set(app)
         .map_err(|_| "The app's XPC client has already started".to_owned())?;
+    // The isolated picker probe exercises AppKit input and never uses the Agent.
+    #[cfg(feature = "smoke")]
+    if std::env::var_os("HARNESSLY_CEF_LOCAL_SMOKE").is_some() {
+        return Ok(());
+    }
     // The global app handle is initialized before Swift registers the client.
     unsafe { hl_cef_start_agent() };
     Ok(())
@@ -522,6 +527,12 @@ fn attach_notch_file(request: NotchFileAttachment) -> Reply {
     Reply::Success(Success { version: VERSION, result: serde_json::Map::new() })
 }
 
+#[cfg(feature = "smoke")]
+pub fn attach_notch_file_for_smoke(body: Value) -> crate::Result<bool> {
+    let request = serde_json::from_value::<NotchFileAttachment>(body)?;
+    Ok(matches!(attach_notch_file(request), Reply::Success(_)))
+}
+
 fn dom_attribute<'a>(attributes: &'a Value, key: &str) -> Option<&'a str> {
     attributes.as_array()?.chunks_exact(2).find_map(|pair| {
         (pair[0] == key).then(|| pair[1].as_str()).flatten()
@@ -632,7 +643,7 @@ fn answer_question(request: QuestionAnswerRequest) -> Reply {
         "questionId": request.question_id, "answers": answers,
     });
     match crate::signin::post_as_workspace_owner(
-        &window.ui_cdp, &workspace, "api/v2/cmd/answer", Some(&request.machine_id), Some(&request.device_id), &body,
+        &window.ui_cdp, &workspace, "agents/api/v2/cmd/answer", Some(&request.machine_id), Some(&request.device_id), &body,
     ) {
         Ok(reply) if reply["r"] == "accepted" => Reply::Success(Success {
             version: VERSION,
@@ -641,6 +652,12 @@ fn answer_question(request: QuestionAnswerRequest) -> Reply {
         Ok(_) => failure(RefusalCode::InvalidRequest, "The runtime did not accept the answer"),
         Err(_) => failure(RefusalCode::OutcomeUnknown, "The runtime did not confirm the answer"),
     }
+}
+
+#[cfg(feature = "smoke")]
+pub fn answer_question_for_smoke(body: Value) -> crate::Result<bool> {
+    let request = serde_json::from_value::<QuestionAnswerRequest>(body)?;
+    Ok(matches!(answer_question(request), Reply::Success(_)))
 }
 
 fn failure(code: RefusalCode, message: impl Into<String>) -> Reply {
@@ -722,17 +739,26 @@ fn invoke(call: BrowserCall) -> Reply {
             "The tab belongs to a different conversation",
         );
     }
-    let pane = state
-        .lock()
-        .unwrap()
-        .windows
-        .get(&workspace)
-        .map(|shell| shell.pane.clone());
-    let Some(pane) = pane else {
+    let shell = state.lock().unwrap().windows.get(&workspace).cloned();
+    let Some(shell) = shell else {
         return failure(
             RefusalCode::UiUnavailable,
             "The workspace window is unavailable",
         );
+    };
+    let pane = if matches!(operation, "chrome_open" | "chrome_navigate") {
+        match shell.ensure_browser_pane() {
+            Ok(pane) => pane,
+            Err(error) => return failure(RefusalCode::UiUnavailable, desktop::err(error)),
+        }
+    } else {
+        let Some(pane) = shell.browser_pane() else {
+            return failure(
+                RefusalCode::TargetClosed,
+                "The conversation has no browser yet",
+            );
+        };
+        pane
     };
     let deadline = Instant::now() + Duration::from_millis(remaining.min(30_000));
     match pane.tool(operation, &call.conversation_id, args, deadline) {

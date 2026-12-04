@@ -124,6 +124,9 @@ impl Registry {
 
     pub fn select(&mut self, id: Uuid) -> Result<()> {
         self.get(id)?;
+        if self.contents.active == Some(id) {
+            return Ok(());
+        }
         self.update(|contents| contents.active = Some(id))
     }
 
