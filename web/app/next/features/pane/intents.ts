@@ -23,6 +23,8 @@ export interface IIntentFrom {
   title: string;
 }
 
+const NATIVE_BROWSER_TAB = 'native-browser';
+
 export type TIntentCommand =
   | {
       kind: 'open';
@@ -142,6 +144,7 @@ export interface IPlanOptions {
   kinds?: TPaneAutoKinds;
   /** Only declared app objects need the installed-app catalog to resolve their destination. */
   appCatalogPending?: boolean;
+  nativeBrowser?: boolean;
 }
 
 /**
@@ -156,7 +159,11 @@ export const planIntents = (
   options: IPlanOptions,
 ): IIntentPlan | null => {
   const known = new Set(seen ?? []);
-  const fresh = intents.filter((intent) => !known.has(intent.id));
+  const fresh = intents.filter(
+    ({ id, command }) =>
+      !known.has(id) &&
+      (options.nativeBrowser || command.kind !== 'open' || command.tab !== NATIVE_BROWSER_TAB),
+  );
   if (fresh.length === 0) return null;
   const live = fresh
     .filter((intent) => intent.createdAt >= now - INTENT_TTL_MS)
@@ -244,7 +251,7 @@ export type IPaneRequest = { reload: boolean } & (
   | { k: 'app'; target: string | null }
   | { k: 'app-object'; target: string | null }
   | { k: 'plan' }
-  | { k: 'agent-browser' }
+  | { k: 'agent-browser'; nativeUrl?: string }
   | { k: 'subagent' }
   | { k: 'terminal' }
   | { k: 'side' }
@@ -276,6 +283,8 @@ export const requestOf = (command: TIntentCommand): IPaneRequest | null => {
       return { k: 'plan', reload };
     case 'agent-browser':
       return { k: 'agent-browser', reload };
+    case NATIVE_BROWSER_TAB:
+      return target ? { k: 'agent-browser', nativeUrl: target, reload: false } : null;
     case 'subagents':
       return { k: 'subagent', reload };
     case 'terminal':

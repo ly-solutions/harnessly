@@ -63,8 +63,11 @@ func TestBrowserPorts(t *testing.T) {
 	wantOpen(t, open("browser", "http://127.0.0.1:8097/"), "browser", "localhost:8097")
 	wantOpen(t, open("browser", "4400/путь"), "browser", "localhost:4400/%D0%BF%D1%83%D1%82%D1%8C")
 	wantOpen(t, open("browser", "https://feat-1.preview.example.org/x?y=1"), "browser", "https://feat-1.preview.example.org/x?y=1")
-	for _, target := range []string{"example.org", "https://evil.example/x", "0", "70000", "localhost", "javascript:alert(1)", "4400 && rm -rf /",
-		"4400/\u001b[201~", "4400/a\nb", "https://ai-1.preview.example.org", "https://auth.preview.example.org", "4400/%zz"} {
+	for _, address := range []string{"https://example.org/x?a=1#about", "http://example.org:8080/", "https://ai-1.preview.example.org", "https://auth.preview.example.org"} {
+		wantOpen(t, open("browser", address), NativeBrowserTab, address)
+	}
+	for _, target := range []string{"example.org", "0", "70000", "localhost", "javascript:alert(1)", "file:///tmp/test", "chrome://gpu",
+		"https://user@example.com", "https:///missing-host", "4400 && rm -rf /", "4400/\u001b[201~", "4400/a\nb", "4400/%zz"} {
 		refused(t, open("browser", target))
 	}
 	refused(t, open("browser", float64(4400)))

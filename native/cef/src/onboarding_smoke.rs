@@ -165,6 +165,7 @@ fn run(app: &AppHandle) -> Result<Value> {
         100,
         "location.pathname !== '/signin' && Boolean(document.querySelector('.hx-stage .hx-composer__input'))",
     )?;
+    crate::editor_smoke::verify(&ui, &chat, ".hx-stage .hx-composer__input", "chat composer")?;
     send_prompt(&chat, "Desktop journey chat")?;
     let id = when(
         &chat,
@@ -227,6 +228,25 @@ fn run(app: &AppHandle) -> Result<Value> {
     })?;
     println!("Desktop journey: hosted web opened a visible native CEF pane");
 
+    let external = env::var("HARNESSLY_CEF_TEST_EXTERNAL_PAGE").ok();
+    let external_origin = if let Some(external) = external {
+        send_prompt(&chat, "Desktop open browser via CLI")?;
+        let origin = url::Url::parse(&external)?.origin().ascii_serialization();
+        let expected = serde_json::to_string(&origin)?;
+        when(
+            &browser,
+            "external HTTPS page opened by the conversation's CLI",
+            45,
+            &format!(
+                "location.origin === {expected} && document.readyState === 'complete' && Boolean(document.title && document.body?.innerText.trim()) && typeof window.harnessly === 'undefined' && typeof window.ipc === 'undefined'"
+            ),
+        )?;
+        println!("Desktop journey: the CLI opened {origin} in the native pane");
+        Some(origin)
+    } else {
+        None
+    };
+
     evaluate(
         &chat,
         "localStorage.setItem('hx-notify', JSON.stringify({system: true})); true",
@@ -261,6 +281,7 @@ fn run(app: &AppHandle) -> Result<Value> {
         "onboarding": true,
         "chat": true,
         "browser": true,
+        "externalPage": external_origin,
         "notificationRequest": delivery,
     }))
 }

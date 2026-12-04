@@ -20,6 +20,9 @@ import (
 const (
 	MaxArg     = 512
 	MaxMessage = 400
+
+	// NativeBrowserTab is an intent destination available only to the Mac shell.
+	NativeBrowserTab = "native-browser"
 )
 
 // IsTabKind says whether v names a kind of the registry.
@@ -258,6 +261,15 @@ func pathTarget(text string) string {
 		}
 	}
 	return c
+}
+
+func nativeBrowserTarget(text string) string {
+	address, err := url.Parse(urlTarget(text))
+	if err != nil || address.Hostname() == "" || address.User != nil ||
+		(address.Scheme != "http" && address.Scheme != "https") {
+		return ""
+	}
+	return address.String()
 }
 
 func urlTarget(text string) string {
@@ -538,6 +550,11 @@ func (t Targets) parseOpen(tab, target any) (Command, string) {
 				return Command{Kind: "open", Tab: "task", Target: target}, ""
 			}
 			blocked = refusal
+			if blocked == "" {
+				if address := nativeBrowserTarget(text); address != "" {
+					return Command{Kind: "open", Tab: NativeBrowserTab, Target: address}, ""
+				}
+			}
 		}
 	case path:
 		c = pathTarget(text)

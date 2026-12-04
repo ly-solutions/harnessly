@@ -50,6 +50,7 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
   });
   const ownerEmail = 'owner@example.com';
   const tlsDir = process.env.HARNESSLY_TEST_MAC_TLS;
+  const externalPage = process.env.HARNESSLY_TEST_EXTERNAL_PAGE || 'https://example.com/';
   const proxy = process.env.HARNESSLY_TEST_TLS_PROXY;
 
   try {
@@ -77,6 +78,7 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
         HARNESSLY_CEF_HOME: join(stack.root, 'mac-profile'),
         HARNESSLY_CEF_ONBOARDING_SMOKE: proof,
         HARNESSLY_CEF_JOURNEY_HUB: stack.hub,
+        HARNESSLY_CEF_TEST_EXTERNAL_PAGE: externalPage,
         HARNESSLY_CEF_JOURNEY_BROWSER: `http://127.0.0.1:${address.port}/`,
       },
       stdio: ['ignore', 'inherit', 'pipe'],
@@ -154,6 +156,10 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
     const machine = await stack.registerMachine({
       code: (await registration.json()).code,
       name: 'Desktop CI',
+      runtimeEnv: {
+        HARNESSLY_E2E_EXTERNAL_PAGE: externalPage,
+        HARNESSLY_E2E_CLI: join(process.env.E2E_BIN_DIR!, 'harnessly'),
+      },
       seed: cliBash
         ? (dataDir) => {
             const cli = join(dirname(dataDir), 'bin', 'claude');
@@ -199,7 +205,12 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
       result.agentPaired = true;
       result.computerUseWithoutGrant = 'needs_permission';
     }
-    expect(result).toMatchObject({ onboarding: true, chat: true, browser: true });
+    expect(result).toMatchObject({
+      onboarding: true,
+      chat: true,
+      browser: true,
+      externalPage: new URL(externalPage).origin,
+    });
     expect(['accepted', 'suppressed']).toContain(result.notificationRequest);
     await testInfo.attach('desktop journey result', {
       body: JSON.stringify(result),

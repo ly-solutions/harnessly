@@ -622,6 +622,8 @@ func (a *api) cliPanel(c *call) {
 		msg := what + locale.Pick(": recorded for the conversation, it will open when the person comes to the conversation", ": записано за разговором, откроется, когда человек придёт в разговор")
 		if applied {
 			msg = what + locale.Pick(": opened for the person", ": открыто у человека")
+		} else if command.Tab == panel.NativeBrowserTab {
+			msg = command.Target + locale.Pick(": recorded for the conversation in Harnessly for Mac", ": записано за разговором в Harnessly для Mac")
 		}
 		c.reply(200, jsvalue.NewObject("ok", true, "id", intent.String("id"), "applied", applied, "message", msg))
 	case "status":
