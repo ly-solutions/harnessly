@@ -351,7 +351,7 @@ summary — коротко и по-человечески (1–3 предлож�
 %[2]s
 Шаг 1 (ОБЯЗАТЕЛЬНО): сначала сверь реальность (git log, статус задачи через "harnessly issue", коннекторы через "harnessly connectors" / "harnessly connector read ...").
 - Если это событие-дельта и дело уже закрыто/отменено или просто бытовой шум — закрой тихо (--outcome quiet).
-- Если это сообщение человека в чате с Дотом (user_reply) — ответь коротко, по делу и по-человечески; если просит поставить напоминание/дело на контроль — добавь --watch-title и --watch-wake (в RFC3339 UTC); если просит закрыть дело из списка — добавь --watch-done <id>; если просит проверить свежий Telegram/Obsidian/задачи — прочитай через "harnessly connectors" / "harnessly connector read".
+- Если это сообщение человека в чате с Дотом (user_reply) — ответь коротко, по делу и по-человечески (НИКОГДА не ставь --outcome quiet на user_reply, человек ждёт ответ в чат); если просит поставить напоминание/дело на контроль — добавь --watch-title и --watch-wake (в RFC3339 UTC); если просит закрыть дело из списка — добавь --watch-done <id>; если просит проверить свежий Telegram/Obsidian/задачи — прочитай через "harnessly connectors" / "harnessly connector read".
 Источник свой: можешь готовить код/ветку/MR и запускать проверки, но никогда не мерджи в main и не выкатывай в прод без клика человека.
 
 Контекст (%[3]s):
@@ -431,9 +431,9 @@ func (s *Service) HandleReport(ctx context.Context, rep WorkerReport) (*Message,
 	}
 	var run WorkerRun
 	var storedHash string
-	err := s.d.DB.QueryRow(ctx, `SELECT id, user_id, source_kind, safety_mode, status, result_token_hash, machine_id, conversation_id, watch_item_id
+	err := s.d.DB.QueryRow(ctx, `SELECT id, user_id, trigger_kind, source_kind, safety_mode, status, result_token_hash, machine_id, conversation_id, watch_item_id
 		FROM dot_worker_runs WHERE id = ?`, rep.RunID).Scan(
-		&run.ID, &run.UserID, &run.SourceKind, &run.SafetyMode, &run.Status, &storedHash, &run.MachineID, &run.ConversationID, &run.WatchItemID)
+		&run.ID, &run.UserID, &run.TriggerKind, &run.SourceKind, &run.SafetyMode, &run.Status, &storedHash, &run.MachineID, &run.ConversationID, &run.WatchItemID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, httpx.New(http.StatusNotFound, "run_not_found", "Запуск не найден")
 	}
@@ -487,7 +487,8 @@ func (s *Service) HandleReport(ctx context.Context, rep WorkerReport) (*Message,
 			}
 		}
 	}
-	if rep.Quiet || strings.TrimSpace(rep.Body) == "" {
+	// Never silence a direct user_reply: the person explicitly asked Dot in chat and expects the reply.
+	if (rep.Quiet && run.TriggerKind != TriggerUserReply) || strings.TrimSpace(rep.Body) == "" {
 		return nil, nil
 	}
 	var tgSent int64

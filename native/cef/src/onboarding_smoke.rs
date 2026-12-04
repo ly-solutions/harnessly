@@ -61,22 +61,37 @@ fn evaluate(cdp: &Cdp, js: &str) -> Result<Value> {
 }
 
 fn when(cdp: &Cdp, label: &str, seconds: u64, js: &str) -> Result<Value> {
-    wait(label, seconds, || {
-        let value = evaluate(cdp, js)?;
-        Ok((value != Value::Bool(false) && !value.is_null()).then_some(value))
+    let mut last_timeout = None;
+    wait(label, seconds, || match evaluate(cdp, js) {
+        Ok(value) => Ok((value != Value::Bool(false) && !value.is_null()).then_some(value)),
+        Err(error) if error.to_string().contains("timed out") => {
+            last_timeout = Some(error.to_string());
+            Ok(None)
+        }
+        Err(error) => Err(format!("{label}: {error}").into()),
+    })
+    .map_err(|error| match last_timeout {
+        Some(timeout) => format!("{error} (last CDP error: {timeout})").into(),
+        None => error,
     })
 }
 
 fn click(cdp: &Cdp, selector: &str) -> Result<()> {
-    let selector = serde_json::to_string(selector)?;
+    let label = format!("click {selector}");
+    let target = serde_json::to_string(selector)?;
     when(
         cdp,
-        &selector,
+        &label,
         25,
         &format!(
-            "(() => {{ const button = document.querySelector({selector}); if (!button || button.disabled || !button.getClientRects().length) return false; button.click(); return true; }})()"
+            "(() => {{ const button = document.querySelector({target}); return Boolean(button && !button.disabled && button.getClientRects().length); }})()"
         ),
     )?;
+    evaluate(
+        cdp,
+        &format!("document.querySelector({target}).click(); true"),
+    )
+    .map_err(|error| format!("{label} was not acknowledged: {error}"))?;
     Ok(())
 }
 
@@ -113,8 +128,16 @@ fn send_prompt(chat: &Cdp, prompt: &str) -> Result<()> {
 
 fn run(app: &AppHandle) -> Result<Value> {
     let hub = env::var("HARNESSLY_CEF_JOURNEY_HUB")?;
-    let site = env::var("HARNESSLY_CEF_JOURNEY_BROWSER")?;
-    let picker = Cdp::new(view(app, "workspace-picker")?)?;
+    let picker_view = view(app, "workspace-picker")?;
+    wait("local picker document", 25, || {
+        Ok(picker_view
+            .url()
+            .ok()
+            .filter(|url| url.host_str() == Some("tauri.localhost")))
+    })?;
+    println!("Desktop journey: local picker document committed");
+    let picker =
+        Cdp::new(picker_view).map_err(|error| format!("Attach to the local picker: {error}"))?;
     let hub_json = serde_json::to_string(&hub)?;
     when(
         &picker,
@@ -124,8 +147,12 @@ fn run(app: &AppHandle) -> Result<Value> {
             "(() => {{ const prefill = document.querySelector('#hub-url')?.value; return Boolean(prefill && new URL(prefill).href === new URL({hub_json}).href); }})()"
         ),
     )?;
+    println!("Desktop journey: hub URL appeared in the local picker");
+    let site = env::var("HARNESSLY_CEF_JOURNEY_BROWSER")?;
     click(&picker, "[data-step=add] button[type=submit]")?;
+    println!("Desktop journey: requested workspace discovery");
     click(&picker, "[data-step=sign-in] button.primary")?;
+    println!("Desktop journey: opened the system sign-in request");
     when(
         &picker,
         "SSO exchange and device permission choices",

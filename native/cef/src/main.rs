@@ -5,6 +5,7 @@ mod hotkey;
 mod pane;
 mod signin;
 mod spaces;
+mod updates;
 mod xpc;
 
 #[cfg(target_os = "macos")]
@@ -228,6 +229,10 @@ fn entry() -> Result<()> {
                 pending_url,
                 background,
             )?;
+            #[cfg(feature = "smoke")]
+            if let Some(proof) = std::env::var_os("HARNESSLY_CEF_LOCAL_SMOKE") {
+                smoke::start_local_picker(app.handle(), proof.into())?;
+            }
             #[cfg(feature = "smoke")]
             if let Some(proof) = std::env::var_os("HARNESSLY_CEF_ONBOARDING_SMOKE") {
                 onboarding_smoke::start(app.handle(), proof.into())?;

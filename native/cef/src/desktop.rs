@@ -7,8 +7,10 @@ use std::{
 use serde::Serialize;
 use serde_json::{Value, json};
 use tauri::{
-    App, AppHandle, LogicalSize, Manager, RunEvent, State, Webview, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder, Window, WindowEvent, ipc::CapabilityBuilder, webview::NewWindowResponse,
+    App, AppHandle, LogicalPosition, LogicalSize, Manager, RunEvent, State, Webview, WebviewUrl,
+    Window, WindowEvent,
+    ipc::CapabilityBuilder,
+    webview::{NewWindowResponse, WebviewBuilder},
 };
 use tauri_runtime_cef::AsCefWebviewAttributes;
 use url::Url;
@@ -89,9 +91,11 @@ pub fn setup(
     let spaces = tauri::menu::SubmenuBuilder::new(app, "Workspaces")
         .item(&switch)
         .build()?;
-    let app_menu = tauri::menu::SubmenuBuilder::new(app, "Harnessly")
-        .quit()
-        .build()?;
+    let mut app_menu = tauri::menu::SubmenuBuilder::new(app, "Harnessly");
+    if crate::updates::start(app.handle()) {
+        app_menu = app_menu.text("check-for-updates", "Check for Updates…");
+    }
+    let app_menu = app_menu.quit().build()?;
     let browser = tauri::menu::SubmenuBuilder::new(app, "Browser")
         .text("take-browser", "Take control")
         .text("return-browser", "Return control to agent")
@@ -140,6 +144,11 @@ pub fn events(app: &AppHandle, event: RunEvent) {
 }
 
 pub fn menu(app: &AppHandle, id: &str) {
+    if id == "check-for-updates" {
+        crate::updates::check();
+        return;
+    }
+
     if id == "quick-prompt" {
         if let Some(state) = app.try_state::<DesktopState>() {
             let active = state.lock().unwrap().active;
@@ -267,10 +276,10 @@ pub fn open_notification(app: &AppHandle, target: NotificationTarget) -> Result<
     Ok(())
 }
 
-fn show_picker(app: &AppHandle) -> Result<WebviewWindow> {
-    if let Some(picker) = app.get_webview_window(PICKER) {
-        picker.show()?;
-        picker.set_focus()?;
+fn show_picker(app: &AppHandle) -> Result<Webview> {
+    if let Some(picker) = app.get_webview(PICKER) {
+        picker.window().show()?;
+        picker.window().set_focus()?;
         return Ok(picker);
     }
     let mut capability = CapabilityBuilder::new(PICKER).webview(PICKER);
@@ -278,21 +287,28 @@ fn show_picker(app: &AppHandle) -> Result<WebviewWindow> {
         capability = capability.permission(format!("allow-{command}"));
     }
     app.add_capability(capability)?;
-    let mut builder = WebviewWindowBuilder::<tauri::DynRuntime, _>::new(
-        app,
-        PICKER,
-        WebviewUrl::App("index.html".into()),
-    )
-    .title("Harnessly")
-    .inner_size(640.0, 620.0)
-    .on_navigation(|url| url.origin() == Url::parse("http://tauri.localhost").unwrap().origin())
-    .on_new_window(|_, _| NewWindowResponse::Deny);
+    let local_origin = Url::parse("http://tauri.localhost")?.origin();
+    let navigation_origin = local_origin.clone();
+    let window = Window::builder(app, PICKER)
+        .title("Harnessly")
+        .inner_size(640.0, 620.0)
+        .min_inner_size(470.0, 440.0)
+        .build()?;
+    hide_on_close(&window);
+    let mut builder =
+        WebviewBuilder::<tauri::DynRuntime>::new(PICKER, WebviewUrl::App("index.html".into()))
+            .on_navigation(move |url| url.origin() == navigation_origin)
+            .on_new_window(|_, _| NewWindowResponse::Deny)
+            .disable_drag_drop_handler()
+            .position(LogicalPosition::new(0.0, 0.0))
+            .size(LogicalSize::new(640.0, 620.0))
+            .auto_resize();
     builder
         .runtime_specific_attributes_mut()
         .as_cef_webview_attributes_mut()
         .ok_or("Expected the CEF runtime")?
-        .ipc_origin = Some(Url::parse("http://tauri.localhost")?.origin());
-    Ok(builder.build()?)
+        .ipc_origin = Some(local_origin);
+    Ok(window.add_child(builder)?)
 }
 
 fn hide_on_close(window: &Window) {
@@ -366,8 +382,8 @@ pub fn open_workspace(app: &AppHandle, id: Uuid, show: bool) -> Result<ShellWind
             let mut desktop = state.lock().unwrap();
             desktop.registry.select(id)?;
             desktop.active = Some(id);
-            if let Some(picker) = app.get_webview_window(PICKER) {
-                picker.hide()?;
+            if let Some(picker) = app.get_webview(PICKER) {
+                picker.window().hide()?;
             }
         }
         shell.pane.install_takeover()?;

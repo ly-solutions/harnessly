@@ -29,6 +29,11 @@ class Failure(Exception):
     pass
 
 
+class DeviceRefusal(Failure):
+    def __init__(self, code, message):
+        super().__init__(f"{code}: {message}")
+
+
 def require(condition, reason):
     if not condition:
         raise Failure(reason)
@@ -96,14 +101,21 @@ class Client:
                 if response.get("id") != self.serial:
                     continue
                 if "error" in response:
-                    raise Failure(f"{method} returned JSON-RPC error {response['error'].get('code')}")
+                    error = response["error"]
+                    code = (error.get("data") or {}).get("code")
+                    if error.get("code") == -32001 and isinstance(code, str):
+                        raise DeviceRefusal(code, error.get("message", "The Mac refused the request"))
+                    raise Failure(f"{method} returned JSON-RPC error {error.get('code')}")
                 return response["result"]
         except queue.Empty:
             pass
         raise Failure(f"{method} did not return before the deadline")
 
     def tool(self, name, **args):
-        return self.request("tools/call", {"name": name, "arguments": args})
+        try:
+            return self.request("tools/call", {"name": name, "arguments": args})
+        except DeviceRefusal as error:
+            return {"isError": True, "content": [{"type": "text", "text": str(error)}]}
 
     def content(self, name, **args):
         result = self.tool(name, **args)
@@ -122,9 +134,10 @@ def snapshot(client, app, **kwargs):
     return client.json("computer_snapshot", **args)
 
 
-def observe(client, app, predicate, **kwargs):
+def observe(client, app, predicate, *, wait_seconds=15, **kwargs):
     last = "the expected state was absent"
-    for _ in range(12):
+    deadline = time.monotonic() + wait_seconds
+    while time.monotonic() < deadline:
         try:
             state = snapshot(client, app, **kwargs)
         except Failure as err:
@@ -207,7 +220,8 @@ class Bench:
         page = self.root / f"Browser fixture {self.page_number}.html"
         page.write_text(
             '<meta charset="utf-8"><title>Harnessly fixture</title>'
-            '<style>button:focus {outline: none}</style>'
+            '<style>button {appearance:none;background:#eef0f4;color:#17233a;'
+            'border:0;border-radius:6px;padding:8px} button:focus,button:active {outline:0}</style>'
             f'<h1>{marker}</h1>'
             '<button onclick="document.getElementById(\'state\').textContent=\'Harnessly result changed\'">'
             'Change fixture</button> <button>Pointer sample</button>'
@@ -215,7 +229,8 @@ class Bench:
             encoding="utf-8",
         )
         open_app(SAFARI, page)
-        return observe(self.b, SAFARI, lambda state: rows_include(state, marker), mode="ax")
+        # A cold Safari process on hosted macOS can take over 12 seconds to expose its first window.
+        return observe(self.b, SAFARI, lambda state: rows_include(state, marker), wait_seconds=35, mode="ax")
 
     def catalog(self):
         self.text_open()
@@ -315,12 +330,21 @@ class Bench:
         observe(self.b, SAFARI, lambda fresh: rows_include(fresh, "Harnessly result changed") and fresh["frontmost"], mode="ax")
 
     def cursor_filtered(self):
-        self.safari_open()
-        before = self.b.content("computer_snapshot", app=SAFARI, mode="vision")[1]["data"]
-        state = snapshot(self.b, SAFARI, mode="ax")
-        self.b.json("computer_click", snapshot=state["snapshot"], element=row_by_name(state, "pointer sample"))
-        after = self.b.content("computer_snapshot", app=SAFARI, mode="vision")[1]["data"]
-        require(before == after, "The stable Safari fixture changed while the cursor overlay was active")
+        state = self.safari_open()
+        element = row_by_name(state, "pointer sample")
+        frame = next(row.get("frame") for row in state["elements"] if row["id"] == element)
+        require(frame is not None, "The pointer fixture needs an Accessibility frame")
+        # Sample the cursor label's location, below the button and away from browser chrome.
+        crop = {
+            "x": frame["x"] + frame["width"] / 2 + 20,
+            "y": frame["y"] + frame["height"] / 2 + 22,
+            "width": 70, "height": 16,
+        }
+        before = image_at(self.b.content("computer_zoom", snapshot=state["snapshot"], **crop), 0)
+        self.b.json("computer_click", snapshot=state["snapshot"], element=element)
+        current = snapshot(self.b, SAFARI, mode="ax")
+        after = image_at(self.b.content("computer_zoom", snapshot=current["snapshot"], **crop), 0)
+        require(before == after, "The stable region under the cursor label changed during capture")
 
     def settings_protection(self):
         open_app(SETTINGS)

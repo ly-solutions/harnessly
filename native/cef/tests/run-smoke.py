@@ -31,5 +31,20 @@ with tempfile.TemporaryDirectory(prefix="harnessly-cef-") as directory:
             )
             if not proof.is_file() or proof.read_text() != "passed\n":
                 raise RuntimeError("The app exited without completing the smoke assertions")
+            picker_proof = temporary / "picker-proof"
+            subprocess.run(
+                [binary, "--hub", url_file.read_text()],
+                env={
+                    **os.environ,
+                    "HARNESSLY_CEF_HOME": str(temporary / "picker-home"),
+                    "HARNESSLY_CEF_LOCAL_SMOKE": str(picker_proof),
+                    "HARNESSLY_CEF_LOCAL_URL": url_file.read_text() + "/",
+                },
+                check=True,
+                timeout=60,
+            )
+            if not picker_proof.is_file() or picker_proof.read_text() != "passed\n":
+                raise RuntimeError("The local picker did not complete its smoke assertions")
+
         finally:
             fixture.terminate()

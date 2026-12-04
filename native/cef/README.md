@@ -29,3 +29,44 @@ The CI build enables the `smoke` feature and verifies the ad hoc signature and
 nested CEF code before launching the app. Its HTTP fixture checks the bridge
 handshake, iframe and profile isolation, browser panel, CDP, OOPIF, popup and
 native takeover. The smoke artifact is for CI use.
+
+## Nightly distribution
+
+`native-cef-nightly.yml` builds an Apple Silicon app and disk image every
+night. It embeds Sparkle 2.10.1 and the Agent. Without Apple signing secrets
+it keeps ad hoc builds as workflow artifacts. Populate the repository secrets
+`APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`,
+`APPLE_ID`, `APPLE_PASSWORD` and `APPLE_TEAM_ID` together to enable Developer
+ID signing and notarization. This uses the same source and bundle identifier.
+
+Set the repository variable `SPARKLE_PUBLIC_KEY` and keep the matching private
+key in the repository secret `SPARKLE_PRIVATE_KEY`. The nightly on `main`
+then publishes the signed appcast to the `desktop-cef-nightly` prerelease
+after the full archive and any deltas are available. The first release
+contains the full archive. Later builds generate deltas for up to two
+previous versions. Sparkle falls back to the full archive as needed. Use
+the same update key and Developer ID team for each build on this channel.
+
+## Upgrading CEF
+
+1. Check the macOS arm64 CEF distribution and Chromium milestone in
+   [the CEF build index](https://cef-builds.spotifycdn.com/index.json).
+   Pick a corresponding cef-rs release and review its ABI changes.
+2. Update the exact `cef` and `cef-dll-sys` pins in
+   `vendor/tauri-runtime-cef/Cargo.toml`, then regenerate `Cargo.lock`.
+   Review the runtime, bundler and CEF dependency versions in the lockfile.
+   When upgrading Tauri too, refresh the checksum-pinned CLI sources, rebase
+   the bundler patch, and retain the renderer from the application's fork.
+3. Run the signed Mac smoke and the real-hub journey on a CI branch. Require
+   the top-frame handshake, iframe boundaries, same-origin profile isolation,
+   native focus takeover, CDP and popup/OOPIF checks. Verify the Agent peer
+   identity and the nested signatures again on the resulting release bundle.
+4. Build a candidate with a disposable copy of a profile from the previous
+   Chromium milestone. Check that the signed update leaves the correct
+   workspace and sessions usable, and verify a Sparkle delta and full
+   installation before updating the feed. Keep the last signed archives
+   available. Test profile compatibility before publishing a build that
+   rolls Chromium back.
+
+The desktop team owns this procedure. The target for a critical Chromium
+security fix is a signed desktop release within seven days.

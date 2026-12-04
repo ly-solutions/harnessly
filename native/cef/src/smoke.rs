@@ -347,3 +347,39 @@ fn run_tool_contract(
     println!("Passed: native tool contract and per-conversation isolation");
     Ok(())
 }
+
+pub fn start_local_picker(app: &AppHandle, proof: PathBuf) -> Result<()> {
+    let expected = std::env::var("HARNESSLY_CEF_LOCAL_URL")?;
+    let picker = app
+        .get_webview("workspace-picker")
+        .ok_or("The local workspace picker was not created")?;
+    let cdp = Cdp::new(picker)?;
+    let app = app.clone();
+    thread::spawn(move || {
+        let result: Result<()> = (|| {
+            let expected = serde_json::to_string(&expected)?;
+            let script = format!("document.querySelector('#hub-url')?.value === {expected}");
+            let until = Instant::now() + Duration::from_secs(30);
+            loop {
+                let result = eval(&cdp, None, &script);
+                if matches!(result, Ok(Value::Bool(true))) {
+                    std::fs::write(&proof, b"passed\n")?;
+                    println!("Passed: local picker IPC and prefilled hub link");
+                    return Ok(());
+                }
+                if Instant::now() >= until {
+                    return Err(format!("Local picker did not bootstrap: {result:?}").into());
+                }
+                thread::sleep(Duration::from_millis(150));
+            }
+        })();
+        match result {
+            Ok(()) => app.exit(0),
+            Err(error) => {
+                eprintln!("Desktop picker smoke failed: {error}");
+                app.exit(1);
+            }
+        }
+    });
+    Ok(())
+}

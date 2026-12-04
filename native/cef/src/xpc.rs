@@ -179,9 +179,17 @@ pub fn notify(
     chat: String,
     target: Option<Url>,
 ) -> bool {
-    if !chat.is_empty()
-        && permissions(workspace).is_ok_and(|flags| flags.handles_chat_notifications)
-    {
+    let chat_notice = !chat.is_empty()
+        && target.as_ref().is_none_or(|url| {
+            let path = url.path().trim_end_matches('/');
+            path.ends_with(&format!("/c/{chat}"))
+                || url.query_pairs().any(|(key, value)| {
+                    key == "c"
+                        && value.starts_with("agent:")
+                        && value.rsplit(':').next() == Some(chat.as_str())
+                })
+        });
+    if chat_notice && permissions(workspace).is_ok_and(|flags| flags.handles_chat_notifications) {
         return false;
     }
     let request = json!({

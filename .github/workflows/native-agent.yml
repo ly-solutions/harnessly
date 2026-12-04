@@ -2,6 +2,11 @@ name: native-agent
 
 on:
   workflow_dispatch:
+    inputs:
+      desktop_benchmark:
+        description: Run the built-in app benchmark through the macOS Agent's MCP transport
+        type: boolean
+        default: false
   push:
     branches: [main, "ci/**"]
     paths:
@@ -86,3 +91,21 @@ jobs:
           go build -trimpath -o "$bundle/harnessly-runtime" ./cmd/runtime
           go build -trimpath -o "$bundle/harnessly-machine" ./cmd/agent
           go build -trimpath -o "$bundle/harnessly" ./cmd/harnessly
+      - name: Build and verify the bundled login agent
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/Harnessly.app"
+          HARNESSLY_RUNTIME_BUNDLE="$RUNNER_TEMP/desktop-binaries" native/agent/build-macos.sh "$app"
+          agent="$app/Contents/MacOS/Harnessly Agent"
+          plutil -lint "$app/Contents/Library/LaunchAgents/ru.harnessly.desktop.agent.plist"
+          codesign --verify --strict "$agent"
+          [ "$("$agent" --version)" = "Harnessly Agent XPC 1" ]
+          "$app/Contents/MacOS/harnessly-machine" --version
+      - name: Run the 15-case macOS desktop benchmark
+        if: inputs.desktop_benchmark
+        run: bash tools/desktop-computer-bench/run-fixture.sh "$RUNNER_TEMP/computer-bench.json"
+      - uses: actions/upload-artifact@v7
+        if: always() && inputs.desktop_benchmark
+        with:
+          name: macos-computer-bench
+          path: ${{ runner.temp }}/computer-bench.json

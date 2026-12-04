@@ -190,6 +190,7 @@ pub fn pair_device(
     });
     let response: Value = client()?
         .post(address)
+        .header("Idempotency-Key", workspace.id.to_string())
         .header(
             header::COOKIE,
             format!("{}={}", cookie.name(), cookie.value()),
