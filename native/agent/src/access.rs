@@ -356,11 +356,19 @@ impl Registry {
             if entries.iter().any(|entry| entry["name"] == ".git") {
                 repositories.insert(path);
             } else if level < 3 {
-                directories.extend(entries.iter().filter_map(|entry| {
-                    let name = entry["name"].as_str()?;
-                    (entry["dir"] == true && !name.starts_with('.') && name != "node_modules")
-                        .then(|| (path.join(name), level + 1))
-                }));
+                let remaining = 160usize.saturating_sub(directories.len());
+                directories.extend(
+                    entries
+                        .iter()
+                        .filter_map(|entry| {
+                            let name = entry["name"].as_str()?;
+                            (entry["dir"] == true
+                                && !name.starts_with('.')
+                                && name != "node_modules")
+                                .then(|| (path.join(name), level + 1))
+                        })
+                        .take(remaining),
+                );
             }
         }
         Ok(json!({
@@ -496,6 +504,15 @@ mod tests {
             }))
             .unwrap()
         };
+        for id in [workspace, other] {
+            assert_eq!(
+                registry.access_list(id).unwrap()["policy"],
+                json!({"files":"ask","computerUse":"ask","browser":"ask"})
+            );
+        }
+        registry
+            .configure_access(workspace, Group::Files, false)
+            .unwrap();
         assert!(registry
             .queue_permission(workspace, Group::Files, &call(&folder))
             .is_none());
@@ -565,6 +582,17 @@ mod tests {
         );
         registry.pause(true);
         assert!(registry.permission_requests(workspace).is_empty());
+        for kind in [Group::Files, Group::Computer, Group::Browser] {
+            registry.configure_access(workspace, kind, false).unwrap();
+        }
+        let reopened = Registry::open(root.clone(), Handle::current()).unwrap();
+        assert_eq!(
+            reopened.access_list(workspace).unwrap()["policy"],
+            json!({"files":"off","computerUse":"off","browser":"off"})
+        );
+        let legacy: Workspace =
+            serde_json::from_value(json!({"origin":"https://example.com","device":null})).unwrap();
+        assert_eq!(legacy.ask, default_ask_policy());
         fs::remove_dir_all(root).unwrap();
     }
 }

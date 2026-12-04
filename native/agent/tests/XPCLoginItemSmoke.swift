@@ -116,7 +116,11 @@ struct XPCLoginItemSmoke {
         _ = try agentReply(request("upsert", ["origin": origin]), { proxy.updateWorkspace($0, reply: $1) })
         defer { _ = try? agentReply(request("remove"), { proxy.updateWorkspace($0, reply: $1) }) }
         _ = try agentReply(request("pair", ["origin": origin, "deviceId": "dv_access_smoke"]), { proxy.updateWorkspace($0, reply: $1) })
-        _ = try agentReply(request("configure", ["kind": "files", "mode": "ask"]), { proxy.access($0, reply: $1) })
+        let settings = try agentReply(request("list"), { proxy.access($0, reply: $1) })
+        guard let policy = settings["policy"] as? [String: String],
+              policy == ["files": "ask", "computerUse": "ask", "browser": "ask"] else {
+            throw Failure.access("New workspace did not default to ask-on-use")
+        }
         let folder = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
             .appendingPathComponent(workspace, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)

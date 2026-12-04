@@ -16,18 +16,35 @@ use tokio::runtime::Handle;
 use url::Url;
 use uuid::Uuid;
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 struct Workspace {
     origin: String,
     device: Option<String>,
     #[serde(default)]
     grants: Grants,
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    #[serde(default = "default_ask_policy")]
     ask: BTreeSet<Group>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     bookmarks: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     tools_folder: Option<PathBuf>,
+}
+
+fn default_ask_policy() -> BTreeSet<Group> {
+    [Group::Files, Group::Computer, Group::Browser].into()
+}
+
+impl Default for Workspace {
+    fn default() -> Self {
+        Self {
+            origin: String::new(),
+            device: None,
+            grants: Grants::default(),
+            ask: default_ask_policy(),
+            bookmarks: BTreeMap::new(),
+            tools_folder: None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

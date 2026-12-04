@@ -64,8 +64,9 @@ of a fixed `.git` marker in non-protected home candidates. It does not read
 candidate files or send the list to a hub. Choosing additional folders retains
 previous grants. Folder bookmarks help recover moved folders when the Agent restarts.
 
-Each scope defaults to `off`, which leaves grants unaffected and prevents asks
-for missing access. A tool with missing access returns `needs_permission`. In
+Each scope defaults to `ask` when the workspace has no saved policy. Explicit
+`off` is persisted and prevents prompts for missing access. Existing approvals
+remain in effect. A tool with missing access returns `needs_permission`. In
 ask mode, the response also carries `permissionRequest` with `requestId`,
 `workspaceId`, `kind`, `tool`, `target`, `reason`, `agent` (machine and
 conversation IDs), `startedAt` and `expiresAt` (Unix milliseconds). The native
