@@ -1,26 +1,11 @@
 import AppKit
 import Darwin
-import Security
 
 func refused(_ code: String, _ message: String) -> Data {
     try! JSONSerialization.data(withJSONObject: [
         "version": HLAgentXPCVersion,
         "error": ["code": code, "message": message],
     ])
-}
-
-private func signingTeam() -> String? {
-    var code: SecCode?
-    guard SecCodeCopySelf(SecCSFlags(rawValue: 0), &code) == errSecSuccess, let code else { return nil }
-    var staticCode: SecStaticCode?
-    guard SecCodeCopyStaticCode(code, SecCSFlags(rawValue: 0), &staticCode) == errSecSuccess,
-          let staticCode else { return nil }
-    var info: CFDictionary?
-    guard SecCodeCopySigningInformation(staticCode, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
-          let info = info as? [String: Any],
-          let team = info[kSecCodeInfoTeamIdentifier as String] as? String,
-          team.range(of: "^[A-Z0-9]{10}$", options: .regularExpression) != nil else { return nil }
-    return team
 }
 
 final class ReplyBox: @unchecked Sendable {
@@ -61,6 +46,14 @@ private final class AgentControl: NSObject, HLAgentControl {
         }
     }
 
+    func permissions(_ request: Data, reply: @escaping (Data) -> Void) {
+        DispatchQueue.main.async { reply(AgentMenu.workspacePermissions(request, prompt: false)) }
+    }
+
+    func requestPermission(_ request: Data, reply: @escaping (Data) -> Void) {
+        DispatchQueue.main.async { reply(AgentMenu.workspacePermissions(request, prompt: true)) }
+    }
+
     func updateWorkspace(_ request: Data, reply: @escaping (Data) -> Void) {
         guard request.count <= 16_384, let input = String(data: request, encoding: .utf8), !input.contains("\0") else {
             reply(refused("invalid_request", "Malformed workspace update"))
@@ -84,8 +77,8 @@ private final class AgentHost: NSObject, NSXPCListenerDelegate, @unchecked Senda
     private var launching = false
     private var launchError = false
 
-    init(team: String, appURL: URL) {
-        self.requirement = "anchor apple generic and certificate leaf[subject.OU] = \"\(team)\" and identifier \"\(HLDesktopIdentifier)\""
+    init(requirement: String, appURL: URL) {
+        self.requirement = requirement
         self.appURL = appURL
         self.listener = NSXPCListener(machServiceName: HLAgentMachService)
         super.init()
@@ -208,20 +201,21 @@ struct AgentMain {
         }
         let application = NSApplication.shared
         application.setActivationPolicy(.accessory)
-        guard let team = signingTeam(),
+        let executable = URL(fileURLWithPath: CommandLine.arguments[0])
+        let appURL = executable.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        guard let appBinary = Bundle(url: appURL)?.executableURL,
+              let requirement = AgentXPCSigning.requirement(peerAt: appBinary, identifier: HLDesktopIdentifier),
               let root = try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
                                                      appropriateFor: nil, create: true) else {
             fputs("Harnessly Agent requires a signed app bundle and a user data folder\n", stderr)
             exit(1)
         }
-        let executable = URL(fileURLWithPath: CommandLine.arguments[0])
-        let appURL = executable.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let data = root.appendingPathComponent("Harnessly Agent", isDirectory: true)
         guard data.path.withCString(hl_agent_start) else {
             fputs("Harnessly Agent could not open its workspace registry\n", stderr)
             exit(1)
         }
-        let service = AgentHost(team: team, appURL: appURL)
+        let service = AgentHost(requirement: requirement, appURL: appURL)
         host = service
         service.start()
         let menu = AgentMenu(auditURL: data.appendingPathComponent("activity.jsonl"), interruptBrowser: service.interruptBrowser)

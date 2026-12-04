@@ -2990,3 +2990,37 @@ input.hx-tbrowser__url:focus {
   color: var(--text, CanvasText);
   pointer-events: none;
 }
+
+.hx-native-browser {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.hx-native-browser__locations {
+  display: flex;
+  gap: var(--hx-space-1);
+  padding: var(--hx-space-1) var(--hx-space-2);
+  border-bottom: 1px solid var(--hx-border);
+}
+.hx-native-browser__locations button {
+  width: auto;
+  padding-inline: var(--hx-space-2);
+  white-space: nowrap;
+}
+.hx-native-browser__locations button[aria-pressed='true'] {
+  background: var(--hx-bg-active);
+  color: var(--hx-fg-1);
+}
+.hx-native-browser__body {
+  flex: 1;
+  min-height: 0;
+}
+.hx-native-browser__error {
+  margin: 0 var(--hx-space-2);
+  padding: var(--hx-space-2);
+  background: var(--hx-bg-rail);
+  border-radius: var(--hx-radius-sm);
+  color: var(--hx-danger);
+  overflow-wrap: anywhere;
+}

@@ -1,0 +1,244 @@
+package dot
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+	"time"
+
+	"github.com/ly-solutions/harnessly/internal/hub/eventbus"
+	"github.com/ly-solutions/harnessly/internal/hub/store"
+	"github.com/ly-solutions/harnessly/internal/hub/store/storetest"
+)
+
+func TestShouldIngestBusEventFiltersNoiseAndClassifiesTrust(t *testing.T) {
+	cases := []struct {
+		name       string
+		ev         eventbus.Event
+		wantAllow  bool
+		wantSource string
+		wantDedupe string
+		wantReason string
+	}{
+		{
+			name:       "no owner dropped",
+			ev:         eventbus.Event{Type: "revision.committed", Source: "harnessly"},
+			wantAllow:  false,
+			wantReason: "skipped_no_owner",
+		},
+		{
+			name:       "internal signal dropped",
+			ev:         eventbus.Event{Owner: "u1", Type: "access.changed", Source: "harnessly"},
+			wantAllow:  false,
+			wantReason: "skipped_internal_signal",
+		},
+		{
+			name: "bot chat dropped",
+			ev: eventbus.Event{
+				Owner: "u1", Type: "chat.message", Source: "telegram-account",
+				Facts: map[string]string{"chat": "private", "bot": "true"},
+			},
+			wantAllow:  false,
+			wantReason: "skipped_bot",
+		},
+		{
+			name: "archived chat dropped",
+			ev: eventbus.Event{
+				Owner: "u1", Type: "chat.message", Source: "telegram-account",
+				Facts: map[string]string{"chat": "private", "archived": "true"},
+			},
+			wantAllow:  false,
+			wantReason: "skipped_archived",
+		},
+		{
+			name: "group chatter without mention dropped",
+			ev: eventbus.Event{
+				Owner: "u1", Type: "chat.message", Source: "telegram-account",
+				Facts: map[string]string{"chat": "group", "reply": "true"},
+			},
+			wantAllow:  false,
+			wantReason: "skipped_group_noise",
+		},
+		{
+			name: "group mention allowed as external",
+			ev: eventbus.Event{
+				Owner: "u1", Type: "chat.message", Source: "telegram-account", Thread: "tg:-1001",
+				Facts: map[string]string{"chat": "group", "mention": "true"},
+			},
+			wantAllow:  true,
+			wantSource: SourceExternal,
+			wantDedupe: "bus:telegram-account:tg:-1001",
+		},
+		{
+			name: "incoming private DM allowed as external",
+			ev: eventbus.Event{
+				Owner: "u1", Type: "chat.message", Source: "telegram-account", Thread: "tg:42", Mine: false,
+				Facts: map[string]string{"chat": "private"},
+			},
+			wantAllow:  true,
+			wantSource: SourceExternal,
+			wantDedupe: "bus:telegram-account:tg:42",
+		},
+		{
+			name: "own private DM allowed as own",
+			ev: eventbus.Event{
+				Owner: "u1", Type: "chat.message", Source: "telegram-account", Thread: "tg:42", Mine: true,
+				Facts: map[string]string{"chat": "private"},
+			},
+			wantAllow:  true,
+			wantSource: SourceOwn,
+			wantDedupe: "bus:telegram-account:tg:42",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			allow, src, dedupe, reason := ShouldIngestBusEvent(tc.ev)
+			if allow != tc.wantAllow || src != tc.wantSource || dedupe != tc.wantDedupe || reason != tc.wantReason {
+				t.Fatalf("got (%v,%q,%q,%q), want (%v,%q,%q,%q)",
+					allow, src, dedupe, reason, tc.wantAllow, tc.wantSource, tc.wantDedupe, tc.wantReason)
+			}
+		})
+	}
+}
+
+type fakeGate map[string]bool
+
+func (g fakeGate) On(_ context.Context, feature, person, _ string) bool {
+	return g[feature+":"+person]
+}
+
+func TestHandleBusEventRespectsGateAndThreadCooldown(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
+	db := storetest.Open(t)
+	if err := db.S().CreateUser(ctx, &store.User{ID: "u1", Email: "alex@example.com", Name: "Alex"}); err != nil {
+		t.Fatalf("seed user u1: %v", err)
+	}
+	if err := db.S().CreateUser(ctx, &store.User{ID: "u2", Email: "off@example.com", Name: "Off"}); err != nil {
+		t.Fatalf("seed user u2: %v", err)
+	}
+	s := New(Deps{
+		DB:   db,
+		Gate: fakeGate{Switch + ":alex@example.com": true},
+		Now:  func() time.Time { return now },
+	})
+
+	// User without hub-dot switch gets 0 runs.
+	if err := s.HandleBusEvent(ctx, eventbus.Event{
+		ID: "e0", Owner: "u2", Type: "chat.message", Source: "telegram-account",
+		Thread: "tg:99", Facts: map[string]string{"chat": "private"}, At: now,
+	}); err != nil {
+		t.Fatalf("u2 event: %v", err)
+	}
+	var count int
+	_ = db.QueryRow(ctx, `SELECT COUNT(*) FROM dot_worker_runs WHERE user_id = 'u2'`).Scan(&count)
+	if count != 0 {
+		t.Fatalf("expected 0 runs for disabled user, got %d", count)
+	}
+
+	// Enabled user gets 1 run for a burst of 3 messages in the same thread within 10 minutes.
+	for _, id := range []string{"e1", "e2", "e3"} {
+		if err := s.HandleBusEvent(ctx, eventbus.Event{
+			ID: id, Owner: "u1", Type: "chat.message", Source: "telegram-account",
+			Thread: "tg:42", Ref: "harnessly connector read cx1 message chat=42 id=" + id,
+			Facts: map[string]string{"chat": "private"}, At: now,
+		}); err != nil {
+			t.Fatalf("u1 event %s: %v", id, err)
+		}
+	}
+	_ = db.QueryRow(ctx, `SELECT COUNT(*) FROM dot_worker_runs WHERE user_id = 'u1'`).Scan(&count)
+	if count != 1 {
+		t.Fatalf("expected 1 batched run for thread burst, got %d", count)
+	}
+
+	// Verify external DM queued in read_only_draft mode.
+	var safety string
+	_ = db.QueryRow(ctx, `SELECT safety_mode FROM dot_worker_runs WHERE user_id = 'u1'`).Scan(&safety)
+	if safety != SafetyReadOnlyDraft {
+		t.Fatalf("expected safety_mode=%q, got %q", SafetyReadOnlyDraft, safety)
+	}
+
+	// Mark run done, advance 11 minutes -> next message in same thread queues a fresh run.
+	_, _ = db.Exec(ctx, `UPDATE dot_worker_runs SET status = ? WHERE user_id = 'u1'`, RunDone)
+	now = now.Add(BusThreadCooldown + time.Minute)
+	if err := s.HandleBusEvent(ctx, eventbus.Event{
+		ID: "e4", Owner: "u1", Type: "chat.message", Source: "telegram-account",
+		Thread: "tg:42", Mine: true, Facts: map[string]string{"chat": "private"}, At: now,
+	}); err != nil {
+		t.Fatalf("u1 event after cooldown: %v", err)
+	}
+	_ = db.QueryRow(ctx, `SELECT COUNT(*) FROM dot_worker_runs WHERE user_id = 'u1'`).Scan(&count)
+	if count != 2 {
+		t.Fatalf("expected 2 runs after cooldown elapsed, got %d", count)
+	}
+}
+
+func TestReportArtifactsCreateWatchAndDraft(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
+	db := storetest.Open(t)
+	if err := db.S().CreateUser(ctx, &store.User{ID: "u1", Email: "alex@example.com", Name: "Alex"}); err != nil {
+		t.Fatalf("seed user u1: %v", err)
+	}
+	s := New(Deps{DB: db, Now: func() time.Time { return now }})
+
+	run, err := s.QueueRun(ctx, "u1", TriggerDelta, SourceExternal, "bus:tg:1", "", "{}")
+	if err != nil {
+		t.Fatalf("QueueRun: %v", err)
+	}
+	rawTok, tokHash := newToken()
+	_, err = db.Exec(ctx, `UPDATE dot_worker_runs SET status = ?, result_token_hash = ?, machine_id = 'm1' WHERE id = ?`,
+		RunRunning, tokHash, run.ID)
+	if err != nil {
+		t.Fatalf("mark running: %v", err)
+	}
+
+	raw, _ := json.Marshal(machineReport{
+		RunID:       run.ID,
+		ResultToken: rawTok,
+		Summary:     "Договорились о теннисе на субботу в 18:00 — поставил напоминание и подготовил ответ.",
+		Body:        "Проверил переписку в Telegram",
+		Artifacts: []map[string]any{
+			{
+				"kind":        "watch_upsert",
+				"watchKind":   "reminder",
+				"title":       "Теннис с партнёром",
+				"wake":        "+2d",
+				"externalRef": "tg:42:tennis",
+			},
+			{
+				"kind":   "draft",
+				"title":  "Ответ в Telegram",
+				"target": "Alex",
+				"body":   "Да, в субботу в 18:00 отлично, договорились!",
+			},
+		},
+	})
+	if err := s.takeMachineReport(ctx, "m1", func() machineReport {
+		var mr machineReport
+		_ = json.Unmarshal(raw, &mr)
+		return mr
+	}()); err != nil {
+		t.Fatalf("takeMachineReport: %v", err)
+	}
+
+	items, err := s.ListWatchItems(ctx, "u1")
+	if err != nil || len(items) != 1 {
+		t.Fatalf("expected 1 watch item, got %v (err=%v)", items, err)
+	}
+	if items[0].Title != "Теннис с партнёром" || items[0].WakeAt != now.Add(48*time.Hour).UnixMilli() {
+		t.Fatalf("unexpected watch item: %+v", items[0])
+	}
+
+	msgs, err := s.ListMessages(ctx, "u1", 10)
+	if err != nil || len(msgs) != 1 {
+		t.Fatalf("expected 1 message, got %v (err=%v)", msgs, err)
+	}
+	if msgs[0].Attachment == nil || msgs[0].Attachment.Kind != "draft" || msgs[0].WatchItemID != items[0].ID {
+		t.Fatalf("unexpected message: %+v", msgs[0])
+	}
+	if len(msgs[0].Actions) < 1 || msgs[0].Actions[0].Kind != "copy" {
+		t.Fatalf("expected copy action on draft message, got %+v", msgs[0].Actions)
+	}
+}

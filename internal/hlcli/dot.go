@@ -68,29 +68,97 @@ func (c *cli) dot(args []string) error {
 }
 
 func (c *cli) dotReport(args []string) error {
-	f, err := parseFlags(args, map[string]string{"summary": "summary", "s": "summary", "outcome": "outcome", "body": "body", "error": "error"})
+	f, err := parseFlags(args, map[string]string{
+		"summary":      "summary",
+		"s":            "summary",
+		"outcome":      "outcome",
+		"body":         "body",
+		"error":        "error",
+		"watch-title":  "watch-title",
+		"watch-kind":   "watch-kind",
+		"watch-wake":   "watch-wake",
+		"watch-ref":    "watch-ref",
+		"watch-notes":  "watch-notes",
+		"watch-done":   "watch-done",
+		"draft":        "draft",
+		"draft-title":  "draft-title",
+		"draft-target": "draft-target",
+	})
 	if err != nil {
 		return err
 	}
 	if len(f.pos) > 0 {
-		return usageErr("dot report takes no words besides its options: --summary TEXT [--outcome quiet|urgent] [--body TEXT]")
+		return usageErr("dot report takes no words besides its options: --summary TEXT [--outcome quiet|urgent] [--body TEXT] [--watch-title TEXT --watch-wake TIME] [--watch-done ID] [--draft TEXT]")
 	}
-	summary := strings.TrimSpace(f.values["summary"])
-	if summary == "" {
-		return usageErr("dot report needs --summary: one line of what the run found")
-	}
-	outcome := f.values["outcome"]
+	outcome := strings.ToLower(strings.TrimSpace(f.values["outcome"]))
 	switch outcome {
 	case "", "quiet", "urgent":
 	default:
 		return usageErr("--outcome is quiet or urgent")
 	}
+	summary := strings.TrimSpace(f.values["summary"])
+	if summary == "" && outcome != "quiet" {
+		return usageErr("dot report needs --summary: one line of what the run found")
+	}
 	runID, token, port, err := c.dotRun()
 	if err != nil {
 		return err
 	}
-	body, _ := json.Marshal(map[string]string{"runId": runID, "summary": summary, "outcome": outcome,
-		"body": f.values["body"], "error": f.values["error"]})
+
+	var artifacts []map[string]any
+	if wt := strings.TrimSpace(f.values["watch-title"]); wt != "" {
+		wk := strings.ToLower(strings.TrimSpace(f.values["watch-kind"]))
+		if wk == "" {
+			wk = "reminder"
+		}
+		item := map[string]any{
+			"kind":      "watch_upsert",
+			"watchKind": wk,
+			"title":     wt,
+		}
+		if wake := strings.TrimSpace(f.values["watch-wake"]); wake != "" {
+			item["wake"] = wake
+		}
+		if ref := strings.TrimSpace(f.values["watch-ref"]); ref != "" {
+			item["externalRef"] = ref
+		}
+		if notes := strings.TrimSpace(f.values["watch-notes"]); notes != "" {
+			item["notes"] = notes
+		}
+		artifacts = append(artifacts, item)
+	}
+	if wd := strings.TrimSpace(f.values["watch-done"]); wd != "" {
+		artifacts = append(artifacts, map[string]any{
+			"kind": "watch_done",
+			"id":   wd,
+		})
+	}
+	if dr := strings.TrimSpace(f.values["draft"]); dr != "" {
+		d := map[string]any{
+			"kind": "draft",
+			"body": dr,
+		}
+		if dt := strings.TrimSpace(f.values["draft-title"]); dt != "" {
+			d["title"] = dt
+		}
+		if dtg := strings.TrimSpace(f.values["draft-target"]); dtg != "" {
+			d["target"] = dtg
+		}
+		artifacts = append(artifacts, d)
+	}
+
+	payload := map[string]any{
+		"runId":   runID,
+		"summary": summary,
+		"outcome": outcome,
+		"body":    f.values["body"],
+		"error":   f.values["error"],
+	}
+	if len(artifacts) > 0 {
+		payload["artifacts"] = artifacts
+	}
+
+	body, _ := json.Marshal(payload)
 	req, err := http.NewRequest(http.MethodPost, "http://127.0.0.1:"+port+"/automations/report", bytes.NewReader(body))
 	if err != nil {
 		return err

@@ -224,6 +224,11 @@ impl Registry {
             grants.clipboard = false;
         }
         if let Some(entry) = entries.get_mut(id) {
+            #[cfg(all(target_os = "macos", not(test)))]
+            if entry.grants.files != grants.files {
+                let id = id.to_owned();
+                std::thread::spawn(move || crate::mac::stop_runtime(&id));
+            }
             entry.grants = grants.clone();
         }
         *state.generations.entry(id.into()).or_default() += 1;
@@ -280,6 +285,18 @@ impl Registry {
         let state = self.state.lock().unwrap();
         state.generations.get(id).copied().unwrap_or_default() == generation
             && permit(&state, id, group).is_ok()
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn runtime_access(&self, id: &str) -> Option<(String, Vec<String>, PathBuf)> {
+        let state = self.state.lock().unwrap();
+        let entry = state.entries.get(id)?;
+        entry.device.as_ref()?;
+        Some((
+            entry.origin.clone(),
+            entry.grants.files.clone(),
+            self.root.join(format!("runtime-{id}")),
+        ))
     }
 
     pub fn display(&self) -> Value {

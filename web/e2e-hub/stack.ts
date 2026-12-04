@@ -144,7 +144,11 @@ function build(out: string, pkg: string, tags = '') {
   });
 }
 
-export async function startStack(name: CellName, extraEnv: Record<string, string> = {}): Promise<Stack> {
+export async function startStack(
+  name: CellName,
+  extraEnv: Record<string, string> = {},
+  hubHost = CELLS[name].hubHost,
+): Promise<Stack> {
   const cell = CELLS[name];
   const root = mkdtempSync(join(tmpdir(), `hub-journey-${name}-`));
   const procs: ChildProcess[] = [];
@@ -204,7 +208,7 @@ export async function startStack(name: CellName, extraEnv: Record<string, string
 
   // 2. the hub
   const hubPort = await freePort();
-  const hub = `http://${cell.hubHost}:${hubPort}`;
+  const hub = `http://${hubHost}:${hubPort}`;
   const hubData = join(root, 'hub');
   mkdirSync(hubData, { recursive: true });
   const hubEnv: Record<string, string> = {

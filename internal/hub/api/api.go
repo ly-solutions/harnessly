@@ -1171,6 +1171,14 @@ func (h *Hub) Run(ctx context.Context) {
 			Filter: eventbus.Filter{Types: []string{eventbus.TypeAccessChanged}}}, eventbus.FromEnd); err != nil {
 			h.log.Warn("event bus: the subscription of the access snapshots not made", "error", err)
 		}
+		if h.Dot != nil {
+			h.Bus.Consume(dot.BusConsumer, func(ctx context.Context, _ eventbus.Subscription, e eventbus.Event) error {
+				return h.Dot.HandleBusEvent(ctx, e)
+			})
+			if _, err := h.Bus.Subscribe(ctx, eventbus.Subscription{Owner: "", Consumer: dot.BusConsumer, Name: "delta"}, eventbus.FromEnd); err != nil {
+				h.log.Warn("event bus: the Dot subscription not made", "error", err)
+			}
+		}
 		safego.Go("event bus", func() { h.lead.Lead(ctx, "event bus", h.Bus.Run) })
 		safego.Go("event bus tail", func() { h.Bus.Tail(ctx) })
 	}

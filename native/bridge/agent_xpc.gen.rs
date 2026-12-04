@@ -55,6 +55,30 @@ pub struct WorkspaceUpdate {
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PermissionsRequest {
+    pub version: u32,
+    pub workspace_id: String,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PermissionKind {
+    Files,
+    #[serde(rename = "computerUse")]
+    ComputerUse,
+    Browser,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PermissionPrompt {
+    pub version: u32,
+    pub workspace_id: String,
+    pub kind: PermissionKind,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Success {
     pub version: u32,
     pub result: serde_json::Map<String, serde_json::Value>,

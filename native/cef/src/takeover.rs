@@ -18,6 +18,16 @@ fn window_number(window: &Window) -> Result<isize> {
 }
 
 pub fn install(window: &Window, owner: InputOwner) -> Result<()> {
+    install_on_panel(window, owner, |x, y, width, height| {
+        x >= crate::hub_width(width) && x < width && y >= 0.0 && y < height
+    })
+}
+
+pub fn install_on_panel(
+    window: &Window,
+    owner: InputOwner,
+    hits_panel: impl Fn(f64, f64, f64, f64) -> bool + 'static,
+) -> Result<()> {
     let number = window_number(window)?;
     let mtm = MainThreadMarker::new().ok_or("Install AppKit event monitor on the main thread")?;
     let handler = RcBlock::new(move |event: NonNull<NSEvent>| {
@@ -28,11 +38,7 @@ pub fn install(window: &Window, owner: InputOwner) -> Result<()> {
         {
             let point = mouse.locationInWindow();
             let size = view.bounds().size;
-            if point.x >= crate::hub_width(size.width)
-                && point.x < size.width
-                && point.y >= 0.0
-                && point.y < size.height
-            {
+            if hits_panel(point.x, size.height - point.y, size.width, size.height) {
                 owner.human();
             }
         }

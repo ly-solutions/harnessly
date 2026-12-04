@@ -3,9 +3,19 @@
 // the browser's view takes the request once its browser is up (agent-browser-view.tsx).
 import type { MachineId } from '@/next/protocol/v2';
 import { chatPanes } from '@/next/stores/pane-state';
+import type { INativeShell } from '@/next/lib/native/native';
 
 /** The pane view's key of the request: the address and when it was asked, so the same address asked again opens again. */
 export const OPEN_URL_VIEW = 'browser-open-url';
+export const BROWSER_LOCATION_VIEW = 'desktop-browser-location';
+
+export const supportsNativePane = (native: INativeShell | undefined): native is INativeShell =>
+  native !== undefined &&
+  native.has('browser.pane.open.v2') &&
+  native.has('browser.pane.bounds') &&
+  native.has('browser.pane.go') &&
+  native.has('browser.pane.history') &&
+  native.has('browser.pane');
 
 export interface IOpenUrlAsk {
   url: string;

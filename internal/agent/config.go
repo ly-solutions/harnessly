@@ -31,6 +31,8 @@ type Config struct {
 	// RuntimePort is the runtime's own HTTP API on loopback; FilesPort the disk service next to it. Zero: not here.
 	RuntimePort int
 	FilesPort   int
+	// RuntimeSocket keeps the machine-facing runtime routes on a private macOS socket.
+	RuntimeSocket string
 
 	// UsageFeed builds what fills the usage outbox for a hub. It is a function handed in by cmd/agent because
 	// the usage report that reads the transcripts imports this package. nil: the machine reports no spend.
@@ -158,6 +160,10 @@ func LoadConfig() (Config, error) {
 	c.ScanInterval = time.Duration(scanMs) * time.Millisecond
 	if c.RuntimePort, err = envInt("RUNTIME_PORT", 0); err != nil {
 		return c, err
+	}
+	c.RuntimeSocket = env("AGENT_RUNTIME_SOCKET", "")
+	if c.RuntimeSocket != "" && (!filepath.IsAbs(c.RuntimeSocket) || c.RuntimePort <= 0) {
+		return c, errors.New("AGENT_RUNTIME_SOCKET requires an absolute path and a loopback runtime port")
 	}
 	if c.FilesPort, err = envInt("FILES_PORT", 0); err != nil {
 		return c, err

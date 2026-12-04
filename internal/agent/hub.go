@@ -187,6 +187,10 @@ func (h *hub) start(ctx context.Context) error {
 	// link opens no tunnel, and the cluster's tunnels keep their own ports.
 	if cfg.RuntimePort != 0 && !h.observe {
 		h.filter = newRouteFilter(cfg.RuntimePort, h.machine.RuntimeBasePath, h.policy.Current, h.audit)
+		if cfg.RuntimeSocket != "" {
+			h.filter.proxy.Transport = runtimeSocketTransport(cfg.RuntimeSocket)
+		}
+
 		h.filter.protected = h.policy.ProtectedPaths
 		h.filter.protectedTrees = func() []string {
 			return append(h.policy.ProtectedPaths(), cfg.MachineFile, cfg.EnvDir,

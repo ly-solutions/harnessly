@@ -16,7 +16,10 @@ for (const [name, definition] of Object.entries(schema.$defs)) {
   rust += '\n#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]\n';
   if (definition.enum) {
     rust += `#[serde(rename_all = "snake_case")]\npub enum ${name} {\n`;
-    for (const value of definition.enum) rust += `    ${pascal(value)},\n`;
+    for (const value of definition.enum) {
+      if (value !== snake(pascal(value)).slice(1)) rust += `    #[serde(rename = "${value}")]\n`;
+      rust += `    ${pascal(value)},\n`;
+    }
   } else if (definition.oneOf) {
     rust += `#[serde(untagged)]\npub enum ${name} {\n`;
     for (const variant of definition.oneOf) {

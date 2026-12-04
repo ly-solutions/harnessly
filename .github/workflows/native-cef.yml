@@ -3,10 +3,32 @@ name: native-cef
 on:
   workflow_dispatch:
   push:
-    branches: [main, 'ci/**']
-    paths: ['native/cef/**', 'native/agent/**', 'native/bridge/**', '.github/workflows/native-cef.yml']
+    branches: [main, "ci/**"]
+    paths:
+      [
+        "native/cef/**",
+        "native/agent/**",
+        "native/bridge/**",
+        "internal/hub/auth/desktop*.go",
+        "internal/hub/api/desktop*.go",
+        "web/e2e-hub/desktop-macos.spec.ts",
+        "web/app/next/lib/native/**",
+        "web/app/next/features/pane/desktop-browser-view.tsx",
+        ".github/workflows/native-cef.yml",
+      ]
   pull_request:
-    paths: ['native/cef/**', 'native/agent/**', 'native/bridge/**', '.github/workflows/native-cef.yml']
+    paths:
+      [
+        "native/cef/**",
+        "native/agent/**",
+        "native/bridge/**",
+        "internal/hub/auth/desktop*.go",
+        "internal/hub/api/desktop*.go",
+        "web/e2e-hub/desktop-macos.spec.ts",
+        "web/app/next/lib/native/**",
+        "web/app/next/features/pane/desktop-browser-view.tsx",
+        ".github/workflows/native-cef.yml",
+      ]
 
 permissions:
   contents: read
@@ -18,7 +40,7 @@ concurrency:
 jobs:
   macos:
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 80
     defaults:
       run:
         working-directory: native/cef
@@ -62,21 +84,73 @@ jobs:
             --config '{"bundle":{"macOS":{"signingIdentity":"-"}}}' -- --locked
       - name: Verify the signed app and nested CEF code
         run: |
-          app='target/release/bundle/macos/Harnessly CEF.app'
+          app=$(find target/release/bundle/macos -maxdepth 1 -name 'Harnessly*.app' -print)
+          test -d "$app"
+          echo "CEF_BUNDLE=$PWD/$app" >> "$GITHUB_ENV"
           test -d "$app/Contents/Frameworks/Chromium Embedded Framework.framework"
           find "$app/Contents/Frameworks" -name '*Helper*.app' -print | tee "$RUNNER_TEMP/cef-helpers"
           test -s "$RUNNER_TEMP/cef-helpers"
           codesign --verify --deep --strict --verbose=2 "$app"
           codesign --display --verbose=4 "$app"
       - name: Run CEF smoke in the signed app
-        run: python3 tests/run-smoke.py "target/release/bundle/macos/Harnessly CEF.app"
+        run: python3 tests/run-smoke.py "$CEF_BUNDLE"
       - name: Archive the app preserving macOS bundle links
-        run: ditto -c -k --keepParent "target/release/bundle/macos/Harnessly CEF.app" "$RUNNER_TEMP/Harnessly-CEF-smoke.zip"
+        run: ditto -c -k --keepParent "$CEF_BUNDLE" "$RUNNER_TEMP/Harnessly-CEF-smoke.zip"
       - uses: actions/upload-artifact@v7
         with:
           name: harnessly-cef-macos-arm64-smoke
           path: ${{ runner.temp }}/Harnessly-CEF-smoke.zip
           if-no-files-found: error
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Build the test hub, runtime and desktop helpers
+        working-directory: .
+        env:
+          CGO_ENABLED: "0"
+          GOFLAGS: -mod=readonly
+        run: |
+          brew install tmux bash
+          echo "HARNESSLY_TEST_BASH=$(brew --prefix bash)/bin/bash" >> "$GITHUB_ENV"
+          pnpm --dir web install --frozen-lockfile
+          pnpm --dir web build:bundle
+          pnpm --dir web exec playwright install chromium
+          bin="$RUNNER_TEMP/desktop-bins"
+          mkdir "$bin"
+          go build -tags webui -o "$bin/hub" ./cmd/hub
+          go build -tags webui -o "$bin/harnessly-runtime" ./cmd/runtime
+          go build -o "$bin/harnessly-machine" ./cmd/agent
+          go build -o "$bin/harnessly" ./cmd/harnessly
+          ln "$bin/harnessly-runtime" "$bin/runtime"
+          ln "$bin/harnessly-machine" "$bin/agent"
+          echo "HARNESSLY_RUNTIME_BUNDLE=$bin" >> "$GITHUB_ENV"
+          echo "E2E_BIN_DIR=$bin" >> "$GITHUB_ENV"
+      - name: Sign and install the journey app
+        run: |
+          scripts/package-macos.sh "$CEF_BUNDLE"
+          ditto "$CEF_BUNDLE" "$RUNNER_TEMP/Harnessly.app"
+          echo "HARNESSLY_TEST_MAC_APP=$RUNNER_TEMP/Harnessly.app" >> "$GITHUB_ENV"
+      - name: Test real hub sign-in, chat, and native pane
+        working-directory: web
+        env:
+          PW_CHANNEL: chromium
+          E2E_LOGS_DIR: ${{ runner.temp }}/desktop-journey-logs
+        run: pnpm exec playwright test --config playwright.hub.config.ts e2e-hub/desktop-macos.spec.ts
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: harnessly-desktop-journey
+          path: |
+            web/e2e-hub-report
+            ${{ runner.temp }}/desktop-journey-logs
       - name: Build the release app
         if: github.event_name != 'pull_request'
         env:
@@ -87,9 +161,7 @@ jobs:
       - name: Sign, mount and verify the arm64 disk image
         if: github.event_name != 'pull_request'
         run: |
-          app=$(find target/release/bundle/macos -maxdepth 1 -name 'Harnessly*.app' -print)
-          test -d "$app"
-          scripts/package-macos.sh "$app" "$RUNNER_TEMP/Harnessly-macOS-arm64.dmg"
+          scripts/package-macos.sh "$CEF_BUNDLE" "$RUNNER_TEMP/Harnessly-macOS-arm64.dmg"
       - uses: actions/upload-artifact@v7
         if: github.event_name != 'pull_request'
         with:

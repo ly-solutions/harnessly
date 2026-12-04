@@ -38,12 +38,29 @@ jobs:
         run: |
           node tools/native-agent-xpc.mjs
           cargo test --locked --manifest-path native/agent/Cargo.toml
-      - name: Build and verify the bundled login agent
+      - name: Verify the ad hoc XPC peer requirement
         run: |
           set -euo pipefail
-          app="$RUNNER_TEMP/Harnessly.app"
-          native/agent/build-macos.sh "$app"
-          agent="$app/Contents/MacOS/Harnessly Agent"
-          plutil -lint "$app/Contents/Library/LaunchAgents/ru.harnessly.desktop.agent.plist"
-          codesign --verify --strict "$agent"
-          [ "$("$agent" --version)" = "Harnessly Agent XPC 1" ]
+          fixture="$RUNNER_TEMP/signed-peers"
+          mkdir -p "$fixture"
+          printf '%s\n' 'int main(void) { return 0; }' > "$fixture/expected.c"
+          printf '%s\n' 'int main(void) { return 1; }' > "$fixture/other.c"
+          clang "$fixture/expected.c" -o "$fixture/expected"
+          clang "$fixture/other.c" -o "$fixture/other"
+          for file in expected other; do
+            codesign --force --sign - --identifier ru.harnessly.desktop "$fixture/$file"
+          done
+          swiftc native/bridge/AgentXPCSigning.swift native/agent/tests/XPCSigningTest.swift -o "$fixture/verify"
+          codesign --force --sign - --identifier ru.harnessly.desktop.agent "$fixture/verify"
+          "$fixture/verify" "$fixture/expected" "$fixture/other"
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Build the local runtime and machine agent
+        run: |
+          set -euo pipefail
+          bundle="$RUNNER_TEMP/desktop-binaries"
+          mkdir -p "$bundle"
+          go build -trimpath -o "$bundle/harnessly-runtime" ./cmd/runtime
+          go build -trimpath -o "$bundle/harnessly-machine" ./cmd/agent
+          go build -trimpath -o "$bundle/harnessly" ./cmd/harnessly

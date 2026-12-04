@@ -3,8 +3,17 @@
 set -euo pipefail
 
 app=$1
-dmg=$2
+dmg=${2:-}
 root=$(cd "$(dirname "$0")/../../.." && pwd)
+test -d "$app/Contents/Frameworks/Chromium Embedded Framework.framework"
+"$root/native/agent/build-macos.sh" "$app"
+codesign --force --sign - --timestamp=none --preserve-metadata=entitlements,flags "$app"
+codesign --verify --deep --strict --verbose=2 "$app"
+plutil -lint "$app/Contents/Library/LaunchAgents/ru.harnessly.desktop.agent.plist"
+[ "$("$app/Contents/MacOS/Harnessly Agent" --version)" = "Harnessly Agent XPC 1" ]
+
+if [ -z "$dmg" ]; then exit 0; fi
+
 staging=$(mktemp -d)
 image="$staging/image"
 mount="$staging/mount"
@@ -14,13 +23,6 @@ cleanup() {
   rm -rf "$staging"
 }
 trap cleanup EXIT
-
-test -d "$app/Contents/Frameworks/Chromium Embedded Framework.framework"
-"$root/native/agent/build-macos.sh" "$app"
-codesign --force --sign - --timestamp=none --preserve-metadata=entitlements,flags "$app"
-codesign --verify --deep --strict --verbose=2 "$app"
-plutil -lint "$app/Contents/Library/LaunchAgents/ru.harnessly.desktop.agent.plist"
-[ "$("$app/Contents/MacOS/Harnessly Agent" --version)" = "Harnessly Agent XPC 1" ]
 
 mkdir "$image" "$mount"
 ditto "$app" "$image/Harnessly.app"

@@ -53,7 +53,9 @@ type LaunchConfig struct {
 	ExtraMCP func() (path string, allow []string)
 	// ClaudeDir is Claude Code's folder, whose settings name the person's plugins: a lean start (LeanSettings) turns
 	// some of them off.
-	ClaudeDir string
+	ClaudeDir            string
+	DesktopSandbox       string
+	DesktopWritableRoots []string
 }
 
 // ErrNoProfiles: a launch names a backend profile and this deployment has none.
@@ -436,6 +438,16 @@ func (c LaunchConfig) flagsAndWrap(workspaceID string, launch *agents.Launch, pr
 	if apps.RuntimeMCPConfig != "" {
 		mcp = agents.ShellQuote(apps.RuntimeMCPConfig)
 	}
+	if c.DesktopSandbox != "" {
+		if apps.Settings != "" {
+			settingsFile = apps.Settings
+		}
+		path, err := desktopSandboxSettings(settingsFile, c.DesktopSandbox == "on", c.DesktopWritableRoots)
+		if err != nil {
+			return "", "", err
+		}
+		settings = agents.ShellQuote(path)
+	}
 	parts := []string{"--settings " + settings}
 	if disableMCP {
 		parts = append(parts, "--strict-mcp-config")
@@ -523,6 +535,7 @@ var (
 		"Read", "Grep", "Glob",
 		"Bash(git log:*)", "Bash(git show:*)", "Bash(git status:*)", "Bash(git diff:*)", "Bash(git blame:*)",
 		"Bash(harnessly issue:*)", "Bash(harnessly issues:*)", "Bash(harnessly page:*)", "Bash(harnessly pages:*)",
+		"Bash(harnessly connectors)", "Bash(harnessly connectors:*)", "Bash(harnessly connector read:*)",
 		"Bash(harnessly dot report:*)",
 	}
 	ReadOnlyDeny = []string{
@@ -530,6 +543,7 @@ var (
 		"Bash(*--output*)", "Bash(*--ext-diff*)", "Bash(*--textconv*)",
 		"Bash(harnessly issue create:*)", "Bash(harnessly issue update:*)", "Bash(harnessly issue comment:*)",
 		"Bash(harnessly page create:*)", "Bash(harnessly page update:*)",
+		"Bash(harnessly connector act:*)",
 	}
 )
 
