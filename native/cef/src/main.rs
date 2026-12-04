@@ -242,6 +242,8 @@ fn entry() -> Result<()> {
         .sandbox(SandboxPolicy::Required)
         .root_cache_path(cache)
         .deep_link_schemes(["harnessly"])
+        // Cast discovery requests macOS Local Network access as soon as the picker opens.
+        .disable_features(["MediaRouter", "DialMediaRouteProvider", "CastMediaRouteProvider"])
         .command_line_arg("site-per-process", None::<String>);
     #[cfg(all(feature = "smoke", target_os = "macos"))]
     let runtime = if let Some(recording) = microphone::fake_recording() {

@@ -30,7 +30,7 @@ const Switch = "hub-dot"
 
 const (
 	// MaxActiveSlotsPerUser caps concurrent hidden background workers per person.
-	MaxActiveSlotsPerUser = 2
+	MaxActiveSlotsPerUser = 6
 	// WorkerTimeout is the hard execution timeout for every background worker run.
 	WorkerTimeout = 15 * time.Minute
 	// ReminderTTL is how long a fired reminder stays before automatic cleanup.
@@ -159,6 +159,7 @@ type Service struct {
 	linkSweep       atomic.Int64
 	entitySweep     atomic.Int64
 	dailyScoutSweep atomic.Int64
+	running         atomic.Bool
 }
 
 // New creates a Dot service.

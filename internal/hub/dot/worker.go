@@ -21,6 +21,8 @@ const opConversationsStart = "conversations.start"
 
 // Run runs the hub-side Dot alarm, cleanup, timeout-reap, and worker dispatch loop until ctx is canceled.
 func (s *Service) Run(ctx context.Context) {
+	s.running.Store(true)
+	defer s.running.Store(false)
 	startup, cancel := context.WithTimeout(ctx, 25*time.Second)
 	if err := s.compactQueuedDeltas(startup); err != nil && ctx.Err() == nil {
 		s.d.Log.Warn("dot could not compact the existing queue", "error", err)
@@ -226,7 +228,7 @@ func (s *Service) FireDueAlarms(ctx context.Context) error {
 	return nil
 }
 
-// DispatchQueued starts queued Dot worker runs respecting MaxActiveSlotsPerUser (2) and connected machines.
+// DispatchQueued starts queued Dot worker runs respecting MaxActiveSlotsPerUser and connected machines.
 func (s *Service) DispatchQueued(ctx context.Context) error {
 	queued, err := s.queuedWorkers(ctx)
 	if err != nil {
@@ -556,6 +558,9 @@ func (s *Service) HandleReport(ctx context.Context, rep WorkerReport) (*Message,
 	}
 	if n, _ := saved.RowsAffected(); n == 0 {
 		return nil, httpx.New(http.StatusConflict, "run_closed", "Запуск уже завершён")
+	}
+	if s.running.Load() {
+		defer s.dispatchAsync()
 	}
 	if run.TriggerKind == TriggerScout {
 		if s.d.Sources == nil || !s.isEnabledForUser(ctx, run.UserID) {

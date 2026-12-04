@@ -182,6 +182,11 @@ jobs:
         run: ditto -c -k --keepParent "$HARNESSLY_TEST_MAC_APP" "$RUNNER_TEMP/Harnessly-CEF-smoke.zip"
       - name: Trust the loopback test hub
         run: tests/macos-test-ca.sh install "$RUNNER_TEMP/desktop-tls"
+      - name: Build the native window click for the installed journey
+        if: inputs.installed_clipboard
+        run: |
+          xcrun swiftc -O tests/activate-window.swift -o "$RUNNER_TEMP/activate-window"
+          echo "HARNESSLY_TEST_MAC_NATIVE_CLICK=$RUNNER_TEMP/activate-window" >> "$GITHUB_ENV"
       - name: Prepare the Apple Silicon performance probes
         if: github.ref == 'refs/heads/ci/hrn-1933-appkit'
         run: |
@@ -255,3 +260,28 @@ jobs:
         continue-on-error: true
         timeout-minutes: 1
         run: tests/macos-test-ca.sh remove "$RUNNER_TEMP/desktop-tls"
+
+  local-network:
+    needs: macos
+    if: github.ref == 'refs/heads/main' || inputs.installed_clipboard || inputs.test_voice
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: harnessly-cef-macos-arm64-smoke
+          path: ${{ runner.temp }}/signed-application
+      - name: Open the signed app on a fresh macOS profile without a Local Network prompt
+        run: |
+          app="$RUNNER_TEMP/signed-application"
+          ditto -x -k "$app/Harnessly-CEF-smoke.zip" "$app"
+          bash native/cef/tests/check-local-network.sh "$app/Harnessly.app" "$RUNNER_TEMP/local-network-proof"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: harnessly-local-network-proof
+          path: |
+            ${{ runner.temp }}/local-network-proof/policy.log
+            ${{ runner.temp }}/local-network-proof/app.*
+            ${{ runner.temp }}/local-network-proof/picker.png
