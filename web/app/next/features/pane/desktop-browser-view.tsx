@@ -87,11 +87,20 @@ function DesktopBrowser({
       const key = visible ? JSON.stringify(params) : 'hidden';
       if (key === last) return;
       last = key;
-      void native.call('browser.pane.bounds', params).catch(() => undefined);
+      void native.call('browser.pane.bounds', params).catch(() => {
+        if (last === key) last = '';
+      });
     };
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(update);
     };
+    // Bounds sent before the native tab exists are ignored. Its first loaded page
+    // must get the current slot even if the rectangle did not change.
+    const stopPage = native.on('browser.pane', (event) => {
+      if (event.tab !== conv || event.loading) return;
+      last = '';
+      schedule();
+    });
     const size = new ResizeObserver(schedule);
     size.observe(element);
     const layers = new MutationObserver(schedule);
@@ -108,6 +117,7 @@ function DesktopBrowser({
     document.addEventListener('visibilitychange', schedule);
     schedule();
     return () => {
+      stopPage();
       cancelAnimationFrame(frame);
       size.disconnect();
       layers.disconnect();

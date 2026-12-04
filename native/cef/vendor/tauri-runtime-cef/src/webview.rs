@@ -911,9 +911,15 @@ impl<T: UserEvent> WinitCefApp<T> {
       move |mut request_context| {
         request_context::apply_theme_scheme(request_context.as_ref(), theme);
 
-        // Create with an inert document so the BrowserHost exists before the real
-        // navigation; the real URL is loaded once the document-start script is set.
-        let initial_url = CefString::from(INITIAL_LOAD_URL);
+        // An unprivileged empty view is ready for its first navigation as
+        // soon as it is created. A deferred load of about:blank can otherwise
+        // replace a URL opened immediately by the caller.
+        let starts_empty = ipc_origin.is_none() && real_initial_url == "about:blank";
+        let initial_url = CefString::from(if starts_empty {
+          real_initial_url.as_str()
+        } else {
+          INITIAL_LOAD_URL
+        });
         let mut extra_info = ipc_origin.as_ref().and_then(|origin| {
           let dictionary = cef::dictionary_value_create()?;
           let key = CefString::from(crate::cef_impl::ipc::IPC_ORIGIN_KEY);
@@ -978,7 +984,7 @@ impl<T: UserEvent> WinitCefApp<T> {
           &initialization_scripts,
           &custom_protocol_scheme,
           &custom_scheme_domain_names,
-          &real_initial_url,
+          (!starts_empty).then_some(real_initial_url.as_str()),
           &pending_initial_loads,
         );
 
@@ -2415,7 +2421,7 @@ fn register_initialization_scripts(
   initialization_scripts: &[CefInitScript],
   custom_protocol_scheme: &str,
   custom_scheme_domain_names: &[String],
-  initial_url: String,
+  initial_url: Option<&str>,
   pending_initial_loads: &PendingInitialLoads,
 ) -> std::result::Result<bool, crate::DevToolsMessageIdExhausted> {
   let Some(source) = devtools_initialization_script_source(
@@ -2439,10 +2445,12 @@ fn register_initialization_scripts(
   })
   .to_string();
 
-  pending_initial_loads
-    .lock()
-    .unwrap()
-    .insert(message_id, (browser.clone(), initial_url));
+  if let Some(initial_url) = initial_url {
+    pending_initial_loads
+      .lock()
+      .unwrap()
+      .insert(message_id, (browser.clone(), initial_url.to_owned()));
+  }
   if host.send_dev_tools_message(Some(message.as_bytes())) == 1 {
     Ok(true)
   } else {
@@ -2482,22 +2490,24 @@ pub(crate) fn load_initial_url_after_registering_initialization_scripts(
   initialization_scripts: &[CefInitScript],
   custom_protocol_scheme: &str,
   custom_scheme_domain_names: &[String],
-  initial_url: &str,
+  initial_url: Option<&str>,
   pending_initial_loads: &PendingInitialLoads,
 ) {
-  let browser_for_callback = browser.clone();
-  let initial_url = initial_url.to_string();
   let is_waiting_for_initialization_scripts = register_initialization_scripts(
     browser,
     initialization_scripts,
     custom_protocol_scheme,
     custom_scheme_domain_names,
-    initial_url.clone(),
+    initial_url,
     pending_initial_loads,
   );
 
   match is_waiting_for_initialization_scripts {
-    Ok(false) => post_load_initial_url(browser_for_callback, initial_url),
+    Ok(false) => {
+      if let Some(initial_url) = initial_url {
+        post_load_initial_url(browser.clone(), initial_url.to_owned());
+      }
+    }
     Ok(true) => {}
     Err(error) => {
       // Exhaustion cannot fall through to a navigation without the requested

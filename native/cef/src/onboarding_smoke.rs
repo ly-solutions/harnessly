@@ -607,6 +607,22 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
             .and_then(|shell| shell.browser_pane())
             .is_some_and(|pane| pane.browser_is_visible());
         Ok(visible.then_some(id))
+    })
+    .map_err(|error| {
+        let geometry = evaluate(
+            &chat,
+            r"(() => {
+                const slot = document.querySelector('.hx-native-browser__body .hx-agent-browser__view');
+                const rect = slot?.getBoundingClientRect();
+                const hit = rect && document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+                return { visibility: document.visibilityState, focused: document.hasFocus(),
+                    viewport: [innerWidth, innerHeight],
+                    bounds: rect && [rect.x, rect.y, rect.width, rect.height],
+                    inside: Boolean(hit && slot?.contains(hit)), hitClass: hit?.getAttribute('class'),
+                    modals: [...document.querySelectorAll('[aria-modal=true], dialog[open]')].filter(el => el.getClientRects().length).length };
+            })()",
+        );
+        format!("{error} (hosted browser slot: {geometry:?})")
     })?;
     println!("Desktop journey: hosted web opened a visible native CEF pane");
 
