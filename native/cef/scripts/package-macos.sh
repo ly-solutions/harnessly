@@ -9,7 +9,7 @@ test -d "$app/Contents/Frameworks/Chromium Embedded Framework.framework"
 codesign --verify --deep --strict --verbose=2 "$app"
 plutil -lint "$app/Contents/Library/LaunchAgents/ru.harnessly.desktop.agent.plist"
 agent="$app/Contents/MacOS/Harnessly Agent"
-codesign --verify --strict -R 'identifier "ru.harnessly.desktop.agent"' "$agent"
+codesign --verify --strict -R '=identifier = "ru.harnessly.desktop.agent"' "$agent"
 [ "$("$agent" --version)" = "Harnessly Agent XPC 1" ]
 
 staging=$(mktemp -d)

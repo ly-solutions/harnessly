@@ -170,7 +170,7 @@ fn run(app: &AppHandle) -> Result<Value> {
         &chat,
         "created conversation with an agent reply",
         110,
-        r"document.body?.innerText.includes('Fake agent reply: Desktop journey chat') && location.pathname.match(/\/c\/(tab-[^/]+)$/)?.[1]",
+        r"document.body?.innerText.includes('Fake agent reply: Desktop journey chat') && (new URLSearchParams(location.search).get('c')?.match(/^agent:[^:]+:(tab-[^:]+)$/)?.[1] ?? location.pathname.match(/\/c\/(tab-[^/]+)$/)?.[1])",
     )?;
     println!("Desktop journey: chat answered through the real hub and runtime");
 

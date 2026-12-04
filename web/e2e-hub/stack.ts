@@ -151,7 +151,9 @@ export async function startStack(
   tls?: { proxy: string; cert: string; key: string },
 ): Promise<Stack> {
   const cell = CELLS[name];
-  const root = mkdtempSync(join(tmpdir(), `hub-journey-${name}-`));
+  // The macOS temp directory is nested deeply enough to exceed the tmux socket path limit.
+  const temp = process.platform === 'darwin' ? '/tmp' : tmpdir();
+  const root = mkdtempSync(join(temp, `hub-journey-${name}-`));
   const procs: ChildProcess[] = [];
   const machineProcs: ChildProcess[] = [];
   // The runtime's tmux server outlives the runtime (its agents' panes): it is let go by its socket, in its own dir.

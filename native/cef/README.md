@@ -1,4 +1,4 @@
-# Harnessly CEF prototype
+# Harnessly for Mac
 
 This macOS arm64 target loads an HTTPS hub in CEF. It uses Rust 1.95.0,
 Tauri 3.0.0-alpha.6, the matching CLI and a maintained copy of
@@ -19,11 +19,16 @@ From this directory on Apple Silicon with macOS 14 or newer:
 
 ```sh
 vendor/install-tauri-cli.sh
+bundle=$(mktemp -d)
+scripts/prepare-agent-bundle.sh "$bundle"
 TAURI_CEF_HELPER_USE_APP_BINARY=1 cargo tauri build --bundles app \
-  --config '{"bundle":{"macOS":{"signingIdentity":"-"}}}' -- --locked
-'target/release/bundle/macos/Harnessly CEF.app/Contents/MacOS/harnessly-cef' \
-  https://hub.example.com https://example.com
+  --config "$bundle/bundle.json" -- --locked
+open target/release/bundle/macos/Harnessly.app --args --hub https://hub.example.com
 ```
+
+The Agent build also needs Rust 1.96.0. Use the Nightly workflow to include
+the runtime executables and Sparkle. See [the installation guide](INSTALL.md)
+for the packaged build.
 
 The CI build enables the `smoke` feature and verifies the ad hoc signature and
 nested CEF code before launching the app. Its HTTP fixture checks the bridge
@@ -33,8 +38,9 @@ native takeover. The smoke artifact is for CI use.
 ## Nightly distribution
 
 `native-cef-nightly.yml` builds an Apple Silicon app and disk image every
-night. It embeds Sparkle 2.10.1 and the Agent. Without Apple signing secrets
-it keeps ad hoc builds as workflow artifacts. Populate the repository secrets
+night. It embeds Sparkle 2.10.1 and the Agent before signing the app.
+Without Apple signing secrets, it runs the CEF and picker smoke on an installed
+copy and publishes an ad hoc build as a workflow artifact. Populate the repository secrets
 `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`,
 `APPLE_ID`, `APPLE_PASSWORD` and `APPLE_TEAM_ID` together to enable Developer
 ID signing and notarization. This uses the same source and bundle identifier.

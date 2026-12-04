@@ -114,6 +114,10 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
         { timeout: 90_000 },
       )
       .toBe('online');
+    const runtimeHello = `${stack.hub}${machine.basePath.replace(/\/$/, '')}/api/v2/hello`;
+    await expect
+      .poll(async () => (await page.request.get(runtimeHello)).status(), { timeout: 90_000 })
+      .toBe(200);
 
     await new Promise<void>((ready, fail) => site.listen(0, '127.0.0.1', ready).once('error', fail));
     const address = site.address();
@@ -165,6 +169,7 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
     await expect(page).toHaveURL(/\/callback\?/, { timeout: 30_000 });
 
     expect(await exit).toBe(0);
+    expect(existsSync(proof), 'the desktop must finish every journey step before it writes proof').toBe(true);
     const result = JSON.parse(readFileSync(proof, 'utf8'));
     if (tls) {
       await expect

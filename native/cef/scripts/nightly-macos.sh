@@ -65,18 +65,15 @@ mkdir "$bins"
   CGO_ENABLED=0 go build -mod=readonly -o "$bins/harnessly-machine" ./cmd/agent
   CGO_ENABLED=0 go build -mod=readonly -o "$bins/harnessly" ./cmd/harnessly
 )
-staging="$scratch/Agent.app"
-RUSTUP_TOOLCHAIN=1.96.0 HARNESSLY_RUNTIME_BUNDLE="$bins"   "$repo/native/agent/build-macos.sh" "$staging"
-
-python3 - "$src" "$scratch" "$staging" "$sparkle_dir" "$version" "$publish" <<'PY'
+python3 - "$src" "$scratch" "$sparkle_dir" "$version" "$publish" <<'PY'
 import json
 import os
 import plistlib
 import sys
 from pathlib import Path
 
-src, scratch, staging, sparkle = (Path(arg) for arg in sys.argv[1:5])
-version, publish = sys.argv[5:7]
+src, scratch, sparkle = (Path(arg) for arg in sys.argv[1:4])
+version, publish = sys.argv[4:6]
 with (src / "Info.plist").open("rb") as f:
     info = plistlib.load(f)
 if publish == "1":
@@ -88,31 +85,35 @@ if publish == "1":
 out_plist = scratch / "Info.plist"
 with out_plist.open("wb") as f:
     plistlib.dump(info, f)
-contents = staging / "Contents"
-files = {
-    str(path.relative_to(contents)): str(path)
-    for path in contents.rglob("*")
-    if path.is_file()
-}
-(scratch / "bundle.json").write_text(json.dumps({
+(scratch / "nightly.json").write_text(json.dumps({
     "version": version,
     "bundle": {
         "macOS": {
-            "files": files,
             "frameworks": [str(sparkle / "Sparkle.framework")],
             "infoPlist": str(out_plist),
-            "signingIdentity": os.environ["APPLE_SIGNING_IDENTITY"],
         },
     },
 }))
 PY
 
-(
+HARNESSLY_RUNTIME_BUNDLE="$bins" "$src/scripts/prepare-agent-bundle.sh" "$scratch" "$scratch/nightly.json"
+
+build_app() (
   cd "$src"
-  TAURI_CEF_HELPER_USE_APP_BINARY=1 cargo tauri build --bundles app --config "$scratch/bundle.json" -- --locked
+  TAURI_CEF_HELPER_USE_APP_BINARY=1 cargo tauri build --bundles app --config "$scratch/bundle.json" "$@" -- --locked
 )
 name=$(jq -er .productName "$src/tauri.conf.json")
 app="$src/target/release/bundle/macos/$name.app"
+if [ "$identity" = - ]; then
+  build_app --features smoke
+  installed="$scratch/installed/$name.app"
+  mkdir "$scratch/installed"
+  ditto "$app" "$installed"
+  codesign --verify --deep --strict --verbose=2 "$installed"
+  python3 "$src/tests/run-smoke.py" "$installed"
+fi
+
+build_app
 codesign --verify --deep --strict --verbose=2 "$app"
 test -x "$app/Contents/MacOS/Harnessly Agent"
 test -d "$app/Contents/Frameworks/Sparkle.framework"
