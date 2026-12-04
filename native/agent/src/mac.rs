@@ -244,6 +244,30 @@ pub fn stop_runtime(id: &str) {
     }
 }
 
+#[no_mangle]
+extern "C" fn hl_agent_will_sleep() {
+    let Some(process) = PROCESS.get() else { return };
+    let sockets: Vec<_> = process
+        .local
+        .lock()
+        .unwrap()
+        .children
+        .values()
+        .map(LocalRuntime::socket)
+        .collect();
+    let moves: Vec<_> = sockets
+        .into_iter()
+        .filter_map(|socket| {
+            std::thread::Builder::new()
+                .spawn(move || runtime::prepare_for_sleep(&socket))
+                .ok()
+        })
+        .collect();
+    for moving in moves {
+        let _ = moving.join();
+    }
+}
+
 fn local_runtime_request(value: Value) -> Result<(), String> {
     let process = PROCESS.get().ok_or("Agent unavailable")?;
     let id = value["id"].as_str().ok_or("Missing workspace ID")?;

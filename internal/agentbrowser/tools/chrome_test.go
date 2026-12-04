@@ -207,11 +207,9 @@ func TestChromeMCP(t *testing.T) {
 				w.Header().Set("Content-Type", "text/html")
 				switch r.URL.Path {
 				case "/desktop-browser-contract":
-					if r.URL.Query().Has("contract-ping") {
-						w.WriteHeader(http.StatusNoContent)
-						return
-					}
 					http.ServeFile(w, r, "../../../tools/desktop-bench/click-page.html")
+				case "/contract-ping":
+					w.WriteHeader(http.StatusNoContent)
 				case "/controls":
 					fmt.Fprint(w, `<label>Region<select id="region" oninput="document.body.dataset.input=this.value" onchange="document.body.dataset.change=this.value"><option value="us">America</option><option value="eu">Europe</option></select></label>
 <div role="combobox" aria-label="Custom" tabindex="0">Choose</div><button id="hidden">Hidden later</button>

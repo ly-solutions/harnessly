@@ -148,9 +148,12 @@ export async function startStack(
   name: CellName,
   extraEnv: Record<string, string> = {},
   hubHost = CELLS[name].hubHost,
+  tls?: { proxy: string; cert: string; key: string },
 ): Promise<Stack> {
   const cell = CELLS[name];
-  const root = mkdtempSync(join(tmpdir(), `hub-journey-${name}-`));
+  // The macOS temp directory is nested deeply enough to exceed the tmux socket path limit.
+  const temp = process.platform === 'darwin' ? '/tmp' : tmpdir();
+  const root = mkdtempSync(join(temp, `hub-journey-${name}-`));
   const procs: ChildProcess[] = [];
   const machineProcs: ChildProcess[] = [];
   // The runtime's tmux server outlives the runtime (its agents' panes): it is let go by its socket, in its own dir.
@@ -208,7 +211,25 @@ export async function startStack(
 
   // 2. the hub
   const hubPort = await freePort();
-  const hub = `http://${hubHost}:${hubPort}`;
+  const publicPort = tls ? await freePort() : hubPort;
+  const hub = `${tls ? 'https' : 'http'}://${hubHost}:${publicPort}`;
+  if (tls) {
+    spawnLogged(
+      tls.proxy,
+      [
+        '-listen',
+        `127.0.0.1:${publicPort}`,
+        '-target',
+        `http://127.0.0.1:${hubPort}`,
+        '-cert',
+        tls.cert,
+        '-key',
+        tls.key,
+      ],
+      { PATH: process.env.PATH ?? '' },
+      join(root, 'tls.log'),
+    );
+  }
   const hubData = join(root, 'hub');
   mkdirSync(hubData, { recursive: true });
   const hubEnv: Record<string, string> = {
@@ -270,7 +291,7 @@ export async function startStack(
       writeFileSync(join(home, f), 'export PATH="$HOME/bin:$PATH"\n');
     writeFileSync(join(work, 'README.md'), '# demo project\n');
     const menv: Record<string, string> = {
-      PATH: `${join(home, 'bin')}:/usr/local/bin:/usr/bin:/bin`,
+      PATH: `${join(home, 'bin')}:${process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin'}`,
       HOME: home,
       USER: 'agent',
       LANG: 'C.UTF-8',
@@ -286,6 +307,7 @@ export async function startStack(
       agentBin,
       [
         'register',
+        '--no-start',
         '--hub',
         direct,
         '--token',
@@ -352,6 +374,30 @@ export async function startStack(
   };
 
   const stop = async () => {
+    const logsDir = process.env.E2E_LOGS_DIR;
+    if (logsDir) {
+      mkdirSync(logsDir, { recursive: true });
+      for (const { dir, socket } of machineTmux) {
+        try {
+          const opts = { env: { ...process.env, TMUX_TMPDIR: dir }, encoding: 'utf8' } as const;
+          const panes = execFileSync('tmux', ['-L', socket, 'list-panes', '-a', '-F', '#{pane_id}'], opts)
+            .trim()
+            .split('\n')
+            .filter(Boolean);
+          const captures = panes.map((pane) =>
+            execFileSync('tmux', ['-L', socket, 'capture-pane', '-p', '-S', '-100', '-t', pane], opts),
+          );
+          writeFileSync(join(logsDir, `${name}-${socket}.log`), captures.join('\n'));
+        } catch {
+          // A stopped fixture may already have no panes.
+        }
+      }
+      try {
+        copyFileSync(join(root, 'machine', 'claude-calls.log'), join(logsDir, `${name}-claude-calls.log`));
+      } catch {
+        // A run before the first CLI invocation has no call log.
+      }
+    }
     for (const p of procs)
       if (p.pid)
         try {

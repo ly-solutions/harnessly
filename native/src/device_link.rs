@@ -612,7 +612,7 @@ async fn handle_session(shared: &Shared, session: Arc<AtomicU8>, text: &str) -> 
         }
         "device.chat_feed" if shared.chat_feed.is_some() => {
             if req.get("chats").is_some_and(Value::is_array) {
-                shared.chat_feed.as_ref().unwrap()(json!({"chats": req["chats"], "meeting": req["meeting"]}));
+                shared.chat_feed.as_ref().unwrap()(req.clone());
                 Ok(json!({}))
             } else {
                 Err("invalid: malformed chat feed".into())

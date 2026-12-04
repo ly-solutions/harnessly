@@ -1,5 +1,8 @@
 import AppKit
 import Darwin
+import IOKit
+import IOKit.pwr_mgt
+import MachO
 
 func refused(_ code: String, _ message: String) -> Data {
     try! JSONSerialization.data(withJSONObject: [
@@ -54,6 +57,32 @@ private final class AgentControl: NSObject, HLAgentControl {
         DispatchQueue.main.async { reply(AgentMenu.workspacePermissions(request, prompt: true)) }
     }
 
+    @objc func desktopUpdate(_ request: Data, reply: @escaping (Data) -> Void) {
+        guard request.count <= 4_096,
+              let json = (try? JSONSerialization.jsonObject(with: request)) as? [String: Any],
+              json.keys.count == 2, json.keys.contains("update"),
+              let payload = try? JSONDecoder().decode(DesktopUpdateEnvelope.self, from: request),
+              payload.version == HLAgentXPCVersion,
+              payload.update.map({ !$0.version.isEmpty && $0.version.count <= 64 && $0.note.count <= 512 }) ?? true
+        else {
+            reply(refused("invalid_request", "Malformed desktop update"))
+            return
+        }
+        DispatchQueue.main.async {
+            guard let host = self.host, let connection = self.connection, host.isAttached(connection) else {
+                reply(refused("ui_unavailable", "The desktop app is not attached"))
+                return
+            }
+            AgentMenu.setDesktopUpdate(payload.update)
+            reply(try! JSONSerialization.data(withJSONObject: ["version": HLAgentXPCVersion, "result": [:]]))
+        }
+    }
+
+    private struct DesktopUpdateEnvelope: Decodable, Sendable {
+        let version: UInt32
+        let update: NotchUpdate?
+    }
+
     func updateWorkspace(_ request: Data, reply: @escaping (Data) -> Void) {
         guard request.count <= 16_384, let input = String(data: request, encoding: .utf8), !input.contains("\0") else {
             reply(refused("invalid_request", "Malformed workspace update"))
@@ -100,6 +129,7 @@ private final class AgentHost: NSObject, NSXPCListenerDelegate, @unchecked Senda
             DispatchQueue.main.async {
                 guard let self, let browser = self.browser, ObjectIdentifier(browser) == connectionID else { return }
                 self.browser = nil
+                AgentMenu.setDesktopUpdate(nil)
             }
         }
         connection.invalidationHandler = lost
@@ -108,18 +138,35 @@ private final class AgentHost: NSObject, NSXPCListenerDelegate, @unchecked Senda
         return true
     }
 
+    func isAttached(_ connection: NSXPCConnection) -> Bool { browser === connection }
+
+    @MainActor
+    func sendUpdateAction(_ action: NotchUpdateAction, version: String) {
+        guard let browser,
+              let remote = browser.remoteObjectProxyWithErrorHandler({ _ in }) as? HLAppBrowser,
+              let request = try? JSONSerialization.data(withJSONObject: [
+                  "version": HLAgentXPCVersion, "updateVersion": version, "action": action.rawValue
+              ])
+        else { return }
+        remote.updateAction?(request, reply: { _ in })
+    }
+
+    @MainActor
     func attach(_ connection: NSXPCConnection) {
         launchError = false
         let previous = browser
         browser = connection
         if let previous, previous !== connection {
             previous.invalidate()
+            AgentMenu.setDesktopUpdate(nil)
         }
     }
 
+    @MainActor
     func interruptBrowser() {
         browser?.invalidate()
         browser = nil
+        AgentMenu.setDesktopUpdate(nil)
     }
 
     func invoke(_ request: Data, workspace: String, generation: UInt64, before deadline: DispatchTime, box: ReplyBox) {
@@ -190,8 +237,83 @@ func appFree(_ output: UnsafeMutablePointer<CChar>) {
     free(output)
 }
 
+private final class AgentSleepMove {
+    private let queue = DispatchQueue(label: "ru.harnessly.desktop.agent.sleep")
+    private var connection: io_connect_t = 0
+    private var notifier: io_object_t = 0
+    private var port: IONotificationPortRef?
+    private var fallback: NSObjectProtocol?
+
+    init() {
+        connection = IORegisterForSystemPower(Unmanaged.passUnretained(self).toOpaque(), &port, { ref, _, kind, argument in
+            guard let ref else { return }
+            let observer = Unmanaged<AgentSleepMove>.fromOpaque(ref).takeUnretainedValue()
+            switch kind {
+            case HLCanSystemSleep:
+                IOAllowPowerChange(observer.connection, Int(bitPattern: argument))
+            case HLSystemWillSleep:
+                defer { IOAllowPowerChange(observer.connection, Int(bitPattern: argument)) }
+                // The runtime has 15 seconds to complete opted-in, idle moves.
+                // This queue is independent of the GUI and its immediate input stop.
+                hl_agent_will_sleep()
+            default:
+                break
+            }
+        }, &notifier)
+        if connection != 0, let port {
+            IONotificationPortSetDispatchQueue(port, queue)
+        } else {
+            fallback = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.willSleepNotification, object: nil, queue: nil
+            ) { [queue] _ in queue.async { hl_agent_will_sleep() } }
+        }
+    }
+
+    func stop() {
+        if let fallback { NSWorkspace.shared.notificationCenter.removeObserver(fallback) }
+        if let port {
+            IONotificationPortSetDispatchQueue(port, nil)
+            queue.sync {
+                if connection != 0 {
+                    IODeregisterForSystemPower(&notifier)
+                    IOServiceClose(connection)
+                }
+                IONotificationPortDestroy(port)
+            }
+        }
+    }
+}
+
 @main
 struct AgentMain {
+    static func executableURL() -> URL? {
+        // SMAppService passes the relative BundleProgram as argv[0].
+        var size: UInt32 = 0
+        _ = _NSGetExecutablePath(nil, &size)
+        guard size > 0 else { return nil }
+        var path = [CChar](repeating: 0, count: Int(size))
+        guard _NSGetExecutablePath(&path, &size) == 0 else { return nil }
+        return path.withUnsafeBufferPointer {
+            URL(fileURLWithFileSystemRepresentation: $0.baseAddress!, isDirectory: false, relativeTo: nil)
+                .resolvingSymlinksInPath()
+        }
+    }
+
+    private static func applicationExecutable(in app: URL) -> URL? {
+        // In the login item, Bundle.executableURL can point at the Agent itself.
+        let contents = app.appendingPathComponent("Contents", isDirectory: true)
+        guard let data = try? Data(contentsOf: contents.appendingPathComponent("Info.plist")),
+              let info = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any],
+              info["CFBundleIdentifier"] as? String == HLDesktopIdentifier,
+              let name = info["CFBundleExecutable"] as? String,
+              !name.isEmpty, name != ".", name != "..", !name.contains("/"), !name.utf8.contains(0) else {
+            return nil
+        }
+        let peer = contents.appendingPathComponent("MacOS", isDirectory: true).appendingPathComponent(name)
+        guard peer.resolvingSymlinksInPath().path == peer.path else { return nil }
+        return peer
+    }
+
     @MainActor
     static func main() {
         // This path is used by the macOS CI smoke test before Developer ID signing.
@@ -214,9 +336,12 @@ struct AgentMain {
         }
         let application = NSApplication.shared
         application.setActivationPolicy(.accessory)
-        let executable = URL(fileURLWithPath: CommandLine.arguments[0])
+        guard let executable = executableURL() else {
+            fputs("Harnessly Agent could not resolve its executable path\n", stderr)
+            exit(1)
+        }
         let appURL = executable.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        guard let appBinary = Bundle(url: appURL)?.executableURL,
+        guard let appBinary = applicationExecutable(in: appURL), appBinary.path != executable.path,
               let requirement = AgentXPCSigning.requirement(peerAt: appBinary, identifier: HLDesktopIdentifier),
               let root = try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
                                                      appropriateFor: nil, create: true) else {
@@ -231,8 +356,13 @@ struct AgentMain {
         let service = AgentHost(requirement: requirement, appURL: appURL)
         host = service
         service.start()
-        let menu = AgentMenu(auditURL: data.appendingPathComponent("activity.jsonl"), interruptBrowser: service.interruptBrowser)
+        let menu = AgentMenu(
+            auditURL: data.appendingPathComponent("activity.jsonl"), interruptBrowser: service.interruptBrowser,
+            sendUpdateAction: service.sendUpdateAction(_:version:)
+        )
         menu.install()
+        let sleep = AgentSleepMove()
+        defer { sleep.stop() }
         withExtendedLifetime(menu) {
             application.run()
         }

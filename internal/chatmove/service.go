@@ -37,13 +37,14 @@ type Info struct {
 
 // Open is a conversation to start on the target.
 type Open struct {
-	Title    string
-	Cwd      string
-	History  []byte
-	Provider string
-	Profile  string
-	Model    string
-	Effort   string
+	Title        string
+	Cwd          string
+	History      []byte
+	CodexRollout []byte
+	Provider     string
+	Profile      string
+	Model        string
+	Effort       string
 }
 
 // Errors of a Conversations.
@@ -72,11 +73,13 @@ type Agent struct {
 
 // Service is the move of a runtime. Its HTTP face is Handler.
 type Service struct {
-	Conv   Conversations
-	Agents func() []Agent
-	Roots  []string
-	Secret []byte
-	Store  *Store
+	SupportsSleepMoves bool
+	CodexRollout       func(conversation string) []byte
+	Conv               Conversations
+	Agents             func() []Agent
+	Roots              []string
+	Secret             []byte
+	Store              *Store
 	// Home is where a move without files gets its folder.
 	Home string
 	// Resume keeps and reads the chats' resume snapshots in the hub's store; nil when it is off.
@@ -113,12 +116,14 @@ func validOp(id string) bool { return idPattern.MatchString(id) }
 
 // DescribeResponse answers describe.
 type DescribeResponse struct {
-	Project         *Project `json:"project"`
-	Clean           bool     `json:"clean"`
-	Busy            bool     `json:"busy"`
-	HasHistory      bool     `json:"hasHistory"`
-	Title           string   `json:"title"`
-	SupportsChanges bool     `json:"supportsChanges"`
+	Project            *Project `json:"project"`
+	Clean              bool     `json:"clean"`
+	Busy               bool     `json:"busy"`
+	HasHistory         bool     `json:"hasHistory"`
+	Title              string   `json:"title"`
+	SupportsChanges    bool     `json:"supportsChanges"`
+	SupportsSleepMoves bool     `json:"supportsSleepMoves,omitempty"`
+	SupportsCodexMove  bool     `json:"supportsCodexMove,omitempty"`
 }
 
 // Describe reads what a source has: where it worked, whether that is clean, whether it is at rest.
@@ -127,7 +132,7 @@ func (s *Service) Describe(ctx context.Context, conv string) (DescribeResponse, 
 	if !ok {
 		return DescribeResponse{}, refuse(http.StatusNotFound, CodeNotFound, "Чат не найден")
 	}
-	out := DescribeResponse{Busy: info.Busy, HasHistory: info.HasHistory, Title: info.Title, Clean: true, SupportsChanges: true}
+	out := DescribeResponse{Busy: info.Busy, HasHistory: info.HasHistory, Title: info.Title, Clean: true, SupportsChanges: true, SupportsSleepMoves: s.SupportsSleepMoves, SupportsCodexMove: s.CodexRollout != nil}
 	if r := Inspect(ctx, info.Cwd); r != nil {
 		p := r.Project
 		if base := changesBase(ctx, r); base != r.Commit {
@@ -149,11 +154,12 @@ type PreflightRequest struct {
 
 // PreflightResponse answers preflight: what was checked, whether the files can come, and the agents to continue with.
 type PreflightResponse struct {
-	Checks          []Check `json:"checks"`
-	FilesOK         bool    `json:"filesOk"`
-	SupportsChanges bool    `json:"supportsChanges"`
-	NeedsBundle     bool    `json:"needsBundle,omitempty"`
-	Agents          []Agent `json:"agents"`
+	Checks            []Check `json:"checks"`
+	FilesOK           bool    `json:"filesOk"`
+	SupportsChanges   bool    `json:"supportsChanges"`
+	NeedsBundle       bool    `json:"needsBundle,omitempty"`
+	SupportsCodexMove bool    `json:"supportsCodexMove,omitempty"`
+	Agents            []Agent `json:"agents"`
 }
 
 func (s *Service) agents() []Agent {
@@ -188,7 +194,7 @@ func agentChecks(offers []Agent, provider, profile, model string) []Check {
 
 // Preflight is the target's look at a move before anything leaves the source.
 func (s *Service) Preflight(ctx context.Context, req PreflightRequest) PreflightResponse {
-	out := PreflightResponse{Checks: []Check{}, FilesOK: true, Agents: s.agents(), SupportsChanges: true}
+	out := PreflightResponse{Checks: []Check{}, FilesOK: true, Agents: s.agents(), SupportsChanges: true, SupportsCodexMove: s.CodexRollout != nil}
 	if req.Project != nil {
 		project := *req.Project
 		if !req.WithChanges {
@@ -214,11 +220,11 @@ type ExportResponse struct {
 // Export makes the bundle of a conversation at rest. Nothing changes on the source: it stays active until the cluster
 // switches. A tree with uncommitted changes is refused (they are not carried), unless the move goes without files.
 func (s *Service) Export(ctx context.Context, opID, conv string, withoutFiles bool) (ExportResponse, *Refusal) {
-	return s.export(ctx, opID, conv, withoutFiles, false, nil)
+	return s.export(ctx, opID, conv, withoutFiles, false, false, nil)
 }
 
 // export is Export with an optional one-time key (see OpKey): with it the bundle is made for the target directly.
-func (s *Service) export(ctx context.Context, opID, conv string, withoutFiles, withChanges bool, key []byte) (ExportResponse, *Refusal) {
+func (s *Service) export(ctx context.Context, opID, conv string, withoutFiles, withChanges, nativeCodex bool, key []byte) (ExportResponse, *Refusal) {
 	if !validOp(opID) {
 		return ExportResponse{}, refuse(http.StatusBadRequest, CodeBadBundle, "Неверная операция")
 	}
@@ -266,7 +272,11 @@ func (s *Service) export(ctx context.Context, opID, conv string, withoutFiles, w
 	case err != nil:
 		return ExportResponse{}, refuse(http.StatusInternalServerError, CodeInternal, "Не удалось прочитать историю")
 	}
-	raw, err := json.Marshal(Bundle{V: BundleVersion, Title: info.Title, History: string(history), Project: project, Changes: changes})
+	bundle := Bundle{V: BundleVersion, Title: info.Title, History: string(history), Project: project, Changes: changes}
+	if nativeCodex && !withoutFiles && s.CodexRollout != nil {
+		bundle.CodexRollout = s.CodexRollout(conv)
+	}
+	raw, err := json.Marshal(bundle)
 	if err != nil {
 		return ExportResponse{}, refuse(http.StatusInternalServerError, CodeInternal, "Не удалось собрать перенос")
 	}
@@ -415,7 +425,7 @@ func (s *Service) Import(ctx context.Context, req ImportRequest) (ImportResponse
 		cwd, rec = dir, opRecord{Dir: dir}
 	}
 	id, err := s.Conv.Open(Open{Title: bundle.Title, Cwd: cwd, History: []byte(bundle.History), Provider: req.Provider,
-		Profile: req.Profile, Model: req.Model.ID, Effort: req.Model.Effort})
+		Profile: req.Profile, Model: req.Model.ID, Effort: req.Model.Effort, CodexRollout: bundle.CodexRollout})
 	if err != nil {
 		s.cleanup(ctx, rec)
 		code, status := CodeInternal, http.StatusInternalServerError
@@ -608,6 +618,7 @@ func (s *Service) dispatch(ctx context.Context, step string, body []byte) any {
 			ConversationID string `json:"conversationId"`
 			WithoutFiles   bool   `json:"withoutFiles"`
 			WithChanges    bool   `json:"withChanges"`
+			NativeCodex    bool   `json:"nativeCodex"`
 			Key            string `json:"key"`
 		}
 		if !decode(body, &q) {
@@ -621,7 +632,7 @@ func (s *Service) dispatch(ctx context.Context, step string, body []byte) any {
 			}
 			key = k
 		}
-		out, ref := s.export(ctx, q.OpID, q.ConversationID, q.WithoutFiles, q.WithChanges, key)
+		out, ref := s.export(ctx, q.OpID, q.ConversationID, q.WithoutFiles, q.WithChanges, q.NativeCodex, key)
 		return orRefusal(out, ref)
 	case "status":
 		var q struct {

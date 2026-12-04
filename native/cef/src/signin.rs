@@ -188,16 +188,21 @@ pub fn pair_device(
         "os": device.get("os").and_then(Value::as_str).unwrap_or("macos"),
         "arch": device.get("arch").and_then(Value::as_str).unwrap_or(std::env::consts::ARCH),
     });
-    let response: Value = client()?
+    let response = client()?
         .post(address)
+        .header("Idempotency-Key", workspace.id.to_string())
         .header(
             header::COOKIE,
             format!("{}={}", cookie.name(), cookie.value()),
         )
         .json(&request)
-        .send()?
-        .error_for_status()?
-        .json()?;
+        .send()?;
+    #[cfg(feature = "smoke")]
+    eprintln!(
+        "Harnessly Agent pairing: the hub returned HTTP {}",
+        response.status().as_u16()
+    );
+    let response: Value = response.error_for_status()?.json()?;
     response["id"]
         .as_str()
         .filter(|id| id.starts_with("dv_"))

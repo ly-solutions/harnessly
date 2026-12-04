@@ -2,6 +2,7 @@
 use std::{
     env, fs,
     path::PathBuf,
+    sync::Mutex,
     thread,
     time::{Duration, Instant},
 };
@@ -10,6 +11,14 @@ use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, Webview};
 
 use crate::{Result, cdp::Cdp};
+
+static NOTIFICATION: Mutex<Option<(String, bool)>> = Mutex::new(None);
+
+pub fn record_notification(chat: &str, shown: bool) {
+    if !chat.is_empty() && env::var_os("HARNESSLY_CEF_ONBOARDING_SMOKE").is_some() {
+        *NOTIFICATION.lock().unwrap() = Some((chat.to_owned(), shown));
+    }
+}
 
 pub fn start(app: &AppHandle, proof: PathBuf) -> Result<()> {
     let app = app.clone();
@@ -52,22 +61,37 @@ fn evaluate(cdp: &Cdp, js: &str) -> Result<Value> {
 }
 
 fn when(cdp: &Cdp, label: &str, seconds: u64, js: &str) -> Result<Value> {
-    wait(label, seconds, || {
-        let value = evaluate(cdp, js)?;
-        Ok((value != Value::Bool(false) && !value.is_null()).then_some(value))
+    let mut last_timeout = None;
+    wait(label, seconds, || match evaluate(cdp, js) {
+        Ok(value) => Ok((value != Value::Bool(false) && !value.is_null()).then_some(value)),
+        Err(error) if error.to_string().contains("timed out") => {
+            last_timeout = Some(error.to_string());
+            Ok(None)
+        }
+        Err(error) => Err(format!("{label}: {error}").into()),
+    })
+    .map_err(|error| match last_timeout {
+        Some(timeout) => format!("{error} (last CDP error: {timeout})").into(),
+        None => error,
     })
 }
 
 fn click(cdp: &Cdp, selector: &str) -> Result<()> {
-    let selector = serde_json::to_string(selector)?;
+    let label = format!("click {selector}");
+    let target = serde_json::to_string(selector)?;
     when(
         cdp,
-        &selector,
+        &label,
         25,
         &format!(
-            "(() => {{ const button = document.querySelector({selector}); if (!button || button.disabled || !button.getClientRects().length) return false; button.click(); return true; }})()"
+            "(() => {{ const button = document.querySelector({target}); return Boolean(button && !button.disabled && button.getClientRects().length); }})()"
         ),
     )?;
+    evaluate(
+        cdp,
+        &format!("document.querySelector({target}).click(); true"),
+    )
+    .map_err(|error| format!("{label} was not acknowledged: {error}"))?;
     Ok(())
 }
 
@@ -79,19 +103,51 @@ fn view(app: &AppHandle, label: &str) -> Result<Webview> {
     })
 }
 
+fn send_prompt(chat: &Cdp, prompt: &str) -> Result<()> {
+    evaluate(
+        chat,
+        "document.querySelector('.hx-stage .hx-composer__input').focus()",
+    )?;
+    chat.command(None, "Input.insertText", json!({"text": prompt}))?;
+    chat.command(
+        None,
+        "Input.dispatchKeyEvent",
+        json!({
+            "type": "keyDown", "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13
+        }),
+    )?;
+    chat.command(
+        None,
+        "Input.dispatchKeyEvent",
+        json!({
+            "type": "keyUp", "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13
+        }),
+    )?;
+    Ok(())
+}
+
 fn run(app: &AppHandle) -> Result<Value> {
     let hub = env::var("HARNESSLY_CEF_JOURNEY_HUB")?;
-    let site = env::var("HARNESSLY_CEF_JOURNEY_BROWSER")?;
-    let picker = Cdp::new(view(app, "workspace-picker")?)?;
+    let picker_view = app
+        .get_webview("workspace-picker")
+        .ok_or("The local workspace picker was not created")?;
+    let picker =
+        Cdp::new(picker_view).map_err(|error| format!("Attach to the local picker: {error}"))?;
     let hub_json = serde_json::to_string(&hub)?;
     when(
         &picker,
         "prefilled hub address",
         25,
-        &format!("document.querySelector('#hub-url')?.value === {hub_json}"),
+        &format!(
+            "(() => {{ const prefill = document.querySelector('#hub-url')?.value; return Boolean(prefill && new URL(prefill).href === new URL({hub_json}).href); }})()"
+        ),
     )?;
+    println!("Desktop journey: hub URL appeared in the local picker");
+    let site = env::var("HARNESSLY_CEF_JOURNEY_BROWSER")?;
     click(&picker, "[data-step=add] button[type=submit]")?;
+    println!("Desktop journey: requested workspace discovery");
     click(&picker, "[data-step=sign-in] button.primary")?;
+    println!("Desktop journey: opened the system sign-in request");
     when(
         &picker,
         "SSO exchange and device permission choices",
@@ -109,34 +165,12 @@ fn run(app: &AppHandle) -> Result<Value> {
         100,
         "location.pathname !== '/signin' && Boolean(document.querySelector('.hx-stage .hx-composer__input'))",
     )?;
-    evaluate(
-        &chat,
-        "document.querySelector('.hx-stage .hx-composer__input').focus()",
-    )?;
-    chat.command(
-        None,
-        "Input.insertText",
-        json!({"text": "Desktop journey chat"}),
-    )?;
-    chat.command(
-        None,
-        "Input.dispatchKeyEvent",
-        json!({
-            "type": "keyDown", "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13
-        }),
-    )?;
-    chat.command(
-        None,
-        "Input.dispatchKeyEvent",
-        json!({
-            "type": "keyUp", "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13
-        }),
-    )?;
+    send_prompt(&chat, "Desktop journey chat")?;
     let id = when(
         &chat,
         "created conversation with an agent reply",
         110,
-        r"document.body?.innerText.includes('Fake agent reply: Desktop journey chat') && location.pathname.match(/\/c\/(tab-[^/]+)$/)?.[1]",
+        r"document.body?.innerText.includes('Fake agent reply: Desktop journey chat') && (new URLSearchParams(location.search).get('c')?.match(/^agent:[^:]+:(tab-[^:]+)$/)?.[1] ?? location.pathname.match(/\/c\/(tab-[^/]+)$/)?.[1])",
     )?;
     println!("Desktop journey: chat answered through the real hub and runtime");
 
@@ -179,35 +213,51 @@ fn run(app: &AppHandle) -> Result<Value> {
         30,
         "document.title === 'Desktop journey site' && typeof window.harnessly === 'undefined' && typeof window.ipc === 'undefined'",
     )?;
-    println!("Desktop journey: hosted web opened a site in the native CEF child");
+    let workspace_id = wait("visible native browser bounds", 15, || {
+        let desktop = app.state::<crate::desktop::DesktopState>();
+        let desktop = desktop.lock().unwrap();
+        let Some(id) = desktop.active else {
+            return Ok(None);
+        };
+        let visible = desktop
+            .windows
+            .get(&id)
+            .is_some_and(|shell| shell.pane.browser_is_visible());
+        Ok(visible.then_some(id))
+    })?;
+    println!("Desktop journey: hosted web opened a visible native CEF pane");
 
+    evaluate(
+        &chat,
+        "localStorage.setItem('hx-notify', JSON.stringify({system: true})); true",
+    )?;
+    chat.command(None, "Page.reload", json!({}))?;
+    when(
+        &chat,
+        "the chat reopened with system notifications enabled",
+        35,
+        "Boolean(document.querySelector('.hx-stage .hx-composer__input')) && document.body.innerText.includes('Fake agent reply: Desktop journey chat')",
+    )?;
+    send_prompt(&chat, "Desktop journey notification")?;
     let window = ui.window();
     window.hide()?;
     wait("background notification state", 10, || {
         Ok((!window.is_focused()?).then_some(()))
     })?;
-    let id = serde_json::to_string(&id)?;
-    let delivery = evaluate(
-        &chat,
-        &format!(
-            r#"
-        (async () => {{
-            const bridge = window.harnessly;
-            await bridge.ready();
-            if (!bridge.has('notify.show.v2')) return 'unavailable';
-            const accepted = await bridge.call('notify.show.v2', {{
-                title: 'Desktop journey chat', body: 'Fake agent reply received', chat: {id}, url: ''
-            }});
-            if (typeof accepted !== 'boolean') throw new Error('Invalid notify.show.v2 response');
-            return accepted ? 'accepted' : 'suppressed';
-        }})()
-    "#
-        ),
+    let id = id.as_str().ok_or("Missing chat identifier")?;
+    let delivery = wait(
+        "native notification from the background chat reply",
+        80,
+        || {
+            let notification = NOTIFICATION.lock().unwrap();
+            Ok(notification.as_ref().and_then(|(found, shown)| {
+                (found == id).then_some(if *shown { "accepted" } else { "suppressed" })
+            }))
+        },
     )?;
-    if delivery == json!("unavailable") {
-        return Err("Shell did not advertise notify.show.v2".into());
-    }
+    println!("Desktop journey: native notification request received from the background chat");
     Ok(json!({
+        "workspaceId": workspace_id.to_string(),
         "onboarding": true,
         "chat": true,
         "browser": true,

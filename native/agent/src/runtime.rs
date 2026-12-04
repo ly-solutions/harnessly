@@ -27,6 +27,26 @@ pub struct LocalRuntime {
     tmux_socket: String,
 }
 
+impl LocalRuntime {
+    pub fn socket(&self) -> PathBuf {
+        self.socket_dir.join("runtime.sock")
+    }
+}
+
+pub fn prepare_for_sleep(socket: &Path) -> std::io::Result<()> {
+    use std::io::Read;
+    let mut connection = UnixStream::connect(socket)?;
+    connection.set_read_timeout(Some(Duration::from_secs(17)))?;
+    connection.set_write_timeout(Some(Duration::from_millis(500)))?;
+    connection.write_all(
+        b"POST /api/platform/desktop-sleep-move HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    )?;
+    // Keep the request alive while the runtime does the online two-phase transfer.
+    let mut response = Vec::new();
+    connection.take(8192).read_to_end(&mut response)?;
+    Ok(())
+}
+
 impl Drop for LocalRuntime {
     fn drop(&mut self) {
         for child in [&mut self.machine, &mut self.runtime].into_iter().flatten() {

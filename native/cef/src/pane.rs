@@ -1,6 +1,6 @@
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, MutexGuard},
     time::{Duration, Instant},
 };
 
@@ -80,6 +80,7 @@ pub struct Pane {
     ui: Webview,
     pub cdp: Cdp,
     pub owner: InputOwner,
+    commands: Mutex<()>,
     state: Arc<Mutex<State>>,
 }
 
@@ -139,8 +140,15 @@ impl Pane {
             view,
             ui,
             owner: InputOwner::default(),
+            commands: Mutex::new(()),
             state,
         }))
+    }
+
+    pub(crate) fn begin_command(&self) -> Result<MutexGuard<'_, ()>> {
+        self.commands
+            .try_lock()
+            .map_err(|_| "ui_unavailable: the browser pane is busy".into())
     }
 
     pub fn release(&self) {
@@ -249,39 +257,51 @@ impl Pane {
         Ok(())
     }
 
-    pub fn close(&self, tab: &str) -> Result<()> {
+    pub fn close(&self, tab: &str, deadline: Instant) -> Result<()> {
         if self.tab_is(tab) {
-            self.hide(tab)?;
             self.owner.human();
+            self.hide(tab)?;
             {
                 let mut state = self.state.lock().unwrap();
                 state.url = None;
                 state.loading = true;
                 state.snapshot = None;
             }
-            self.view.navigate("about:blank".parse()?)?;
-            let until = Instant::now() + Duration::from_secs(8);
-            loop {
-                let blank = {
-                    let state = self.state.lock().unwrap();
-                    !state.loading
-                        && state
-                            .url
-                            .as_ref()
-                            .is_some_and(|url| url.as_str() == "about:blank")
-                };
-                if blank {
-                    *self.state.lock().unwrap() = State::default();
-                    self.cdp.clear_observations();
-                    break;
-                }
-                if Instant::now() >= until {
-                    return Err("target_closed: the previous document could not be retired".into());
-                }
-                std::thread::sleep(Duration::from_millis(50));
-            }
+            self.retire_document(deadline).map_err(|error| {
+                format!("target_closed: the previous document could not be retired: {error}")
+            })?;
+            *self.state.lock().unwrap() = State::default();
+            self.cdp.clear_observations();
         }
         Ok(())
+    }
+
+    fn retire_document(&self, deadline: Instant) -> Result<()> {
+        let deadline = deadline.min(Instant::now() + Duration::from_secs(8));
+        let blank = "about:blank";
+        let navigation =
+            self.cdp
+                .command_until("Page.navigate", json!({"url": blank}), deadline)?;
+        if let Some(error) = navigation["errorText"].as_str() {
+            return Err(error.to_owned().into());
+        }
+        let loader = navigation["loaderId"].as_str();
+        loop {
+            // CEF can omit the page-load callback when the child is hidden.
+            let tree = self
+                .cdp
+                .command_until("Page.getFrameTree", json!({}), deadline)?;
+            let frame = &tree["frameTree"]["frame"];
+            if frame["url"] == blank && loader.is_none_or(|id| frame["loaderId"] == id) {
+                self.cdp
+                    .command_until("Page.resetNavigationHistory", json!({}), deadline)?;
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                return Err("the blank document did not commit".into());
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 
     pub fn history(&self, step: i32) -> Result<()> {
@@ -301,6 +321,7 @@ impl Pane {
         args: Map<String, Value>,
         deadline: Instant,
     ) -> std::result::Result<Map<String, Value>, String> {
+        let _command = self.begin_command().map_err(crate::desktop::err)?;
         self.execute_tool(name, conversation, &args, deadline)
             .map_err(crate::desktop::err)
     }
@@ -483,7 +504,7 @@ impl Pane {
                 ))
             }
             "chrome_close_tab" => {
-                self.close(conversation)?;
+                self.close(conversation, deadline)?;
                 Ok(text_result("Closed".into()))
             }
             _ => Err("This Mac browser operation is unavailable".into()),

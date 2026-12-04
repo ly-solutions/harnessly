@@ -324,6 +324,9 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request, parts []string) {
 	case len(parts) == 2 && parts[1] == "glance":
 		s.glance(ctx, w, r, id)
 		return
+	case len(parts) == 2 && parts[1] == "desktop-gate":
+		s.desktopOpenGate(ctx, w, id, r.URL.Query().Get("id"))
+		return
 	case len(parts) == 2 && parts[1] == "tasks":
 		s.tasks(ctx, w, r, id)
 		return

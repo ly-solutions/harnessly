@@ -42,20 +42,81 @@ struct DesktopChat {
     provider: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     model: String,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    steps: Vec<DesktopChatStep>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    question_id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    permission_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    result: Option<DesktopResult>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    gate: Option<DesktopGate>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-struct DesktopChatStep {
+struct DesktopGate {
+    id: String,
+    items: Vec<DesktopGateItem>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct DesktopGateItem {
+    text: String,
+    #[serde(default)]
+    multi: bool,
+    options: Vec<DesktopGateOption>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct DesktopGateOption {
+    id: String,
     label: String,
-    at: u64,
+    scope: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct DesktopResult {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    answer: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    artifacts: Vec<DesktopArtifact>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct DesktopArtifact {
+    kind: String,
+    title: String,
+    url: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Deserialize)]
 struct DesktopFeed {
     chats: Vec<DesktopChat>,
     meeting: Option<DesktopMeeting>,
+    #[serde(default)]
+    limits: Vec<DesktopLimit>,
+    #[serde(default)]
+    inbox: Vec<DesktopInboxItem>,
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DesktopLimit {
+    machine_id: String,
+    provider: String,
+    model: Option<String>,
+    window: String,
+    used_pct: f64,
+    resets_at: u64,
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+struct DesktopInboxItem {
+    id: String,
+    kind: String,
+    title: String,
+    text: Option<String>,
+    url: Option<String>,
+    at: u64,
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -471,6 +532,8 @@ impl Registry {
             return;
         };
         feed.chats.truncate(64);
+        feed.limits.truncate(24);
+        feed.inbox.truncate(12);
         feed.chats.retain(|chat| {
             !chat.conversation_id.is_empty()
                 && chat.conversation_id.len() <= 128
@@ -478,8 +541,9 @@ impl Registry {
                 && chat.machine_id.len() <= 128
         });
         for chat in &mut feed.chats {
-            chat.steps.truncate(4);
-            chat.steps.retain(|step| !step.label.is_empty() && step.label.len() <= 160 && step.at > 0);
+            if let Some(result) = &mut chat.result {
+                result.artifacts.truncate(4);
+            }
         }
         let mut state = self.state.lock().unwrap();
         if !state.links.contains_key(id) || state.chat_feeds.get(id) == Some(&feed) {
@@ -498,6 +562,8 @@ impl Registry {
             "name": Url::parse(&entry.origin).ok().and_then(|url| url.host_str().map(str::to_owned)),
             "chats": state.chat_feeds.get(id).map(|feed| feed.chats.as_slice()).unwrap_or_default(),
             "meeting": state.chat_feeds.get(id).and_then(|feed| feed.meeting.as_ref()),
+            "limits": state.chat_feeds.get(id).map(|feed| feed.limits.as_slice()).unwrap_or_default(),
+            "inbox": state.chat_feeds.get(id).map(|feed| feed.inbox.as_slice()).unwrap_or_default(),
             "feedReady": state.chat_feeds.contains_key(id),
             "paired": entry.device.is_some(),
             "tools": entry.tools_folder.is_some(),
@@ -674,7 +740,7 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     #[test]
-    fn chat_activity_is_optional_and_round_trips() {
+    fn chat_result_and_gate_are_optional_and_round_trip() {
         let mut payload = json!({
             "conversationId": "chat",
             "machineId": "machine",
@@ -685,15 +751,20 @@ mod tests {
             "online": true
         });
         let old_hub: DesktopChat = serde_json::from_value(payload.clone()).unwrap();
-        assert!(old_hub.steps.is_empty());
+        assert!(old_hub.result.is_none());
+        assert!(old_hub.question_id.is_empty());
         payload["provider"] = json!("codex");
         payload["model"] = json!("gpt-6.2-sol");
-        payload["steps"] = json!([{"label":"Запуск команды","at":2}]);
+        payload["questionId"] = json!("q:fixture");
+        payload["gate"] = json!({"id":"q:fixture", "items":[{"text":"Какой вариант?", "multi":false, "options":[{"id":"0","label":"Первый","scope":null}]}]});
+        payload["result"] = json!({"answer":"Готово", "artifacts":[{"kind":"doc","title":"Отчёт","url":null}]});
         let chat: DesktopChat = serde_json::from_value(payload.clone()).unwrap();
         let exported = serde_json::to_value(chat).unwrap();
         assert_eq!(exported["provider"], payload["provider"]);
         assert_eq!(exported["model"], payload["model"]);
-        assert_eq!(exported["steps"], payload["steps"]);
+        assert_eq!(exported["questionId"], payload["questionId"]);
+        assert_eq!(exported["result"], payload["result"]);
+        assert_eq!(exported["gate"], payload["gate"]);
     }
 
     #[test]

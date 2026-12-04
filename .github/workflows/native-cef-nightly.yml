@@ -1,0 +1,127 @@
+name: native-cef-nightly
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+  push:
+    branches: ["ci/**"]
+    paths:
+      - ".github/workflows/native-cef-nightly.yml"
+      - "native/cef/scripts/nightly-macos.sh"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-cef-nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 65
+    permissions:
+      contents: write
+    env:
+      CARGO_BUILD_JOBS: "3"
+      VERSION: 0.3.${{ github.run_number }}
+    defaults:
+      run:
+        working-directory: native/cef
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Build runtime web assets
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build:bundle
+      - name: Select Apple Silicon toolchains
+        run: |
+          test "$(uname -m)" = arm64
+          rustup toolchain install 1.95.0 1.96.0 --profile minimal
+          echo "CARGO_INSTALL_ROOT=$RUNNER_TEMP/tauri-v3" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v5
+        id: tauri-cli
+        with:
+          path: ${{ runner.temp }}/tauri-v3/bin
+          key: ${{ runner.os }}-${{ runner.arch }}-tauri-cli-3.0.0-alpha.6-rust-1.95.0-${{ hashFiles('native/cef/vendor/install-tauri-cli.sh', 'native/cef/vendor/tauri-bundler-3.0.0-alpha.5.patch') }}
+      - name: Install pinned Tauri CLI
+        run: |
+          if [ ! -x "$CARGO_INSTALL_ROOT/bin/cargo-tauri" ]; then
+            vendor/install-tauri-cli.sh
+          fi
+          echo "$CARGO_INSTALL_ROOT/bin" >> "$GITHUB_PATH"
+      - uses: actions/cache/save@v5
+        if: steps.tauri-cli.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/tauri-v3/bin
+          key: ${{ steps.tauri-cli.outputs.cache-primary-key }}
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/Library/Caches/tauri-cef
+            native/cef/target
+            native/agent/target
+          key: ${{ runner.os }}-${{ runner.arch }}-nightly-${{ hashFiles('native/cef/Cargo.lock', 'native/agent/Cargo.lock') }}
+      - name: Bundle the app, Agent, CEF and Sparkle
+        id: bundle
+        env:
+          APPLE_CERTIFICATE: ${{ github.ref == 'refs/heads/main' && secrets.APPLE_CERTIFICATE || '' }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
+          APPLE_SIGNING_IDENTITY: ${{ github.ref == 'refs/heads/main' && secrets.APPLE_SIGNING_IDENTITY || '' }}
+          APPLE_ID: ${{ github.ref == 'refs/heads/main' && secrets.APPLE_ID || '' }}
+          APPLE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLE_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ github.ref == 'refs/heads/main' && secrets.APPLE_TEAM_ID || '' }}
+          SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
+          SPARKLE_KEY_AVAILABLE: ${{ secrets.SPARKLE_PRIVATE_KEY != '' }}
+        run: scripts/nightly-macos.sh "$RUNNER_TEMP/nightly" "$VERSION"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: harnessly-cef-nightly-macos-arm64
+          path: |
+            ${{ runner.temp }}/nightly/*.zip
+            ${{ runner.temp }}/nightly/*.dmg
+          if-no-files-found: error
+      - name: Sign and publish the appcast and deltas
+        if: github.ref == 'refs/heads/main' && steps.bundle.outputs.publish == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          tag=desktop-cef-nightly
+          dist="$RUNNER_TEMP/nightly"
+          archives="$RUNNER_TEMP/sparkle-archives"
+          mkdir "$archives"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --prerelease --latest=false --target "$GITHUB_SHA"               --title "Harnessly for Mac (nightly)" --notes "Developer ID signed macOS arm64 builds."
+          fi
+          current="Harnessly-nightly-$VERSION-arm64.zip"
+          previous=$(gh release view "$tag" --json assets --jq '
+            .assets | map(select(.name | test("^Harnessly-nightly-[0-9.]+-arm64\\.zip$")))
+            | sort_by(.createdAt) | reverse | .[0:3][] | .name')
+          count=0
+          while IFS= read -r archive; do
+            [ -n "$archive" ] && [ "$archive" != "$current" ] || continue
+            gh release download "$tag" --pattern "$archive" --dir "$archives"
+            count=$((count + 1))
+            [ "$count" -lt 2 ] || break
+          done <<< "$previous"
+          cp "$dist/$current" "$archives/"
+          feed="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/"
+          printf '%s\n' "$SPARKLE_PRIVATE_KEY" | "$dist/generate_appcast" --ed-key-file -             --download-url-prefix "$feed" --maximum-versions 3 --maximum-deltas 2 "$archives"
+          shopt -s nullglob
+          deltas=("$archives"/*.delta)
+          gh release upload "$tag" "$dist/Harnessly-nightly-$VERSION-arm64.zip"             "$dist/Harnessly-nightly-$VERSION-arm64.dmg" "${deltas[@]}" --clobber
+          gh release upload "$tag" "$archives/appcast.xml" --clobber

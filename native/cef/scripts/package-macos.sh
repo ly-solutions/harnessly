@@ -1,18 +1,16 @@
 #!/usr/bin/env bash
-# Package the release bundle with its background agent and preserve nested CEF signatures.
+# Package the already signed release, preserving its nested CEF and Agent signatures.
 set -euo pipefail
 
 app=$1
-dmg=${2:-}
-root=$(cd "$(dirname "$0")/../../.." && pwd)
+dmg=$2
+
 test -d "$app/Contents/Frameworks/Chromium Embedded Framework.framework"
-"$root/native/agent/build-macos.sh" "$app"
-codesign --force --sign - --timestamp=none --preserve-metadata=entitlements,flags "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
 plutil -lint "$app/Contents/Library/LaunchAgents/ru.harnessly.desktop.agent.plist"
-[ "$("$app/Contents/MacOS/Harnessly Agent" --version)" = "Harnessly Agent XPC 1" ]
-
-if [ -z "$dmg" ]; then exit 0; fi
+agent="$app/Contents/MacOS/Harnessly Agent"
+codesign --verify --strict -R '=identifier = "ru.harnessly.desktop.agent"' "$agent"
+[ "$("$agent" --version)" = "Harnessly Agent XPC 1" ]
 
 staging=$(mktemp -d)
 image="$staging/image"

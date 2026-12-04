@@ -8,8 +8,14 @@ final class AgentNotchBridge {
     private var cursors: [ComputerCursorState] = []
     private var observer: NSObjectProtocol?
 
-    init(stopComputerUse: @escaping () -> Void) {
-        notch = AgentNotch(stopComputerUse: stopComputerUse)
+    init(stopComputerUse: @escaping () -> Void, updateAction: @escaping (NotchUpdateAction, String) -> Void) {
+        notch = AgentNotch(stopComputerUse: stopComputerUse, updateAction: updateAction)
+    }
+
+    func setDesktopUpdate(_ update: NotchUpdate?) {
+        guard snapshot.update != update else { return }
+        snapshot.update = update
+        notch.update(snapshot, announce: false)
     }
 
     var isEnabled: Bool { notch.isEnabled }
@@ -39,6 +45,7 @@ final class AgentNotchBridge {
     private func receive(_ data: Data) {
         guard var next = feed.decode(data) else { return }
         next.computerUse = snapshot.computerUse
+        next.update = snapshot.update
         snapshot = next
         notch.update(next)
     }
@@ -47,6 +54,7 @@ final class AgentNotchBridge {
         let equal = next.count == cursors.count && zip(next, cursors).allSatisfy { cursor, previous in
             cursor.workspaceID == previous.workspaceID && cursor.conversationID == previous.conversationID
                 && cursor.label == previous.label && cursor.app == previous.app && cursor.color == previous.color
+                && cursor.activity == previous.activity
         }
         guard !equal else { return }
         cursors = next
@@ -55,7 +63,7 @@ final class AgentNotchBridge {
             return NotchComputerUse(
                 id: .init(workspace: cursor.workspaceID, conversation: cursor.conversationID),
                 label: cursor.label, application: app?.localizedName ?? cursor.app,
-                color: cursor.color, icon: app?.icon
+                color: cursor.color, icon: app?.icon, activity: NotchComputerActivity(rawValue: cursor.activity.rawValue)
             )
         }
         notch.update(snapshot, announce: false)

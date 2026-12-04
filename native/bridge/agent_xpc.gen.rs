@@ -79,6 +79,37 @@ pub struct PermissionPrompt {
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UpdateNotice {
+    pub version: String,
+    pub note: String,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DesktopUpdate {
+    pub version: u32,
+    pub update: Option<UpdateNotice>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UpdateChoice {
+    Restart,
+    #[serde(rename = "onQuit")]
+    OnQuit,
+    Dismiss,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UpdateAction {
+    pub version: u32,
+    pub update_version: String,
+    pub action: UpdateChoice,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Success {
     pub version: u32,
     pub result: serde_json::Map<String, serde_json::Value>,

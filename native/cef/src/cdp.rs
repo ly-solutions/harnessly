@@ -259,17 +259,23 @@ impl Cdp {
                 };
                 let _ = dispatch_tx.send(result);
             })?;
-            let uncertainty = if method.starts_with("Input.") {
-                "outcome_unknown: browser input acknowledgement timed out"
-            } else {
-                "browser command timed out"
+            let timeout = |step| {
+                let code = if method.starts_with("Input.") {
+                    "outcome_unknown: "
+                } else {
+                    ""
+                };
+                format!(
+                    "{code}CDP {method} timed out {step} in {}",
+                    self.view.label()
+                )
             };
             dispatch_rx
                 .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-                .map_err(|_| uncertainty)??;
+                .map_err(|_| timeout("before dispatch acknowledgement"))??;
             let response = rx
                 .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-                .map_err(|_| uncertainty)?;
+                .map_err(|_| timeout("waiting for the browser reply"))?;
             if let Some(error) = response.get("error") {
                 return Err(format!("{method}: {error}").into());
             }

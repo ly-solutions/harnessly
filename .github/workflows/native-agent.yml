@@ -2,6 +2,11 @@ name: native-agent
 
 on:
   workflow_dispatch:
+    inputs:
+      desktop_benchmark:
+        description: Run the built-in app benchmark through the macOS Agent's MCP transport
+        type: boolean
+        default: false
   push:
     branches: [main, "ci/**"]
     paths:
@@ -53,6 +58,9 @@ jobs:
           swiftc native/bridge/AgentXPCSigning.swift native/agent/tests/XPCSigningTest.swift -o "$fixture/verify"
           codesign --force --sign - --identifier ru.harnessly.desktop.agent "$fixture/verify"
           "$fixture/verify" "$fixture/expected" "$fixture/other"
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
       - name: Exercise the real sandboxed CLI executors on macOS
         if: startsWith(github.ref_name, 'ci/desktop-execution/')
         run: |
@@ -62,6 +70,7 @@ jobs:
           npm install --prefix "$clis" --no-audit --no-fund @openai/codex@0.173.0 @anthropic-ai/claude-code@2.1.336 @anthropic-ai/sandbox-runtime@0.0.83
           export PATH="$clis/node_modules/.bin:$PATH"
           cargo test --locked --manifest-path native/agent/Cargo.toml real_mac_cli_protocols_and_sandbox -- --ignored --nocapture
+          HARNESSLY_TEST_MAC_CLI=1 go test ./internal/handoff -run TestRealCodexResumesPortableRolloutOnMac -count=1 -v
       - name: Test computer use window leases and foreground scheduling
         run: |
           swiftc native/agent/ComputerScheduler.swift native/agent/tests/ComputerSchedulerTests.swift -o "$RUNNER_TEMP/computer-scheduler-tests"
@@ -74,9 +83,6 @@ jobs:
         run: |
           swiftc native/agent/Computer{Capture,Cursor,Scheduler}.swift native/agent/tests/ComputerCaptureTests.swift -o "$RUNNER_TEMP/computer-capture-tests"
           "$RUNNER_TEMP/computer-capture-tests"
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: go.mod
       - name: Build the local runtime and machine agent
         run: |
           set -euo pipefail
@@ -85,3 +91,44 @@ jobs:
           go build -trimpath -o "$bundle/harnessly-runtime" ./cmd/runtime
           go build -trimpath -o "$bundle/harnessly-machine" ./cmd/agent
           go build -trimpath -o "$bundle/harnessly" ./cmd/harnessly
+      - name: Build and verify the bundled login agent
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/Harnessly.app"
+          HARNESSLY_RUNTIME_BUNDLE="$RUNNER_TEMP/desktop-binaries" native/agent/build-macos.sh "$app"
+          agent="$app/Contents/MacOS/Harnessly Agent"
+          plutil -lint "$app/Contents/Library/LaunchAgents/ru.harnessly.desktop.agent.plist"
+          codesign --verify --strict "$agent"
+          [ "$("$agent" --version)" = "Harnessly Agent XPC 1" ]
+          "$app/Contents/MacOS/harnessly-machine" --version
+      - name: Open signed XPC to the registered login agent
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/Harnessly.app"
+          entry="$app/Contents/MacOS/LoginItemSmoke"
+          cat > "$app/Contents/Info.plist" <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+          <key>CFBundleExecutable</key><string>LoginItemSmoke</string>
+          <key>CFBundleIdentifier</key><string>ru.harnessly.desktop</string>
+          <key>CFBundleName</key><string>Harnessly Login Item Smoke</string>
+          <key>CFBundlePackageType</key><string>APPL</string>
+          <key>CFBundleVersion</key><string>1</string>
+          </dict></plist>
+          PLIST
+          swiftc -target "$(uname -m)-apple-macosx14.0" -swift-version 5 -parse-as-library \
+            -import-objc-header native/bridge/AgentXPC.gen.h \
+            native/bridge/AgentXPCSigning.swift native/agent/tests/XPCLoginItemSmoke.swift -o "$entry"
+          codesign --force --options runtime --sign - "$app"
+          codesign --verify --deep --strict "$app"
+          "$entry"
+      - name: Run the 15-case macOS desktop benchmark
+        if: inputs.desktop_benchmark
+        run: bash tools/desktop-computer-bench/run-fixture.sh "$RUNNER_TEMP/computer-bench.json"
+      - uses: actions/upload-artifact@v7
+        if: always() && inputs.desktop_benchmark
+        with:
+          name: macos-computer-bench
+          path: ${{ runner.temp }}/computer-bench.json

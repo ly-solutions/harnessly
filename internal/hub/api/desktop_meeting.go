@@ -11,7 +11,10 @@ import (
 )
 
 // The journal is deliberately limited to the paired person's calendar events.
-func desktopMeeting(ctx context.Context, bus *eventbus.Bus, owner string, now time.Time) *hubproto.DesktopMeeting {
+func desktopMeeting(ctx context.Context, bus *eventbus.Bus, owner string, now time.Time, enabled func(string) bool) *hubproto.DesktopMeeting {
+	if owner == "" {
+		return nil
+	}
 	events, err := bus.List(ctx, eventbus.Query{
 		Owner: owner, Before: -1, Limit: 32, Filter: eventbus.Filter{Types: []string{"calendar.starting"}},
 	})
@@ -28,7 +31,7 @@ func desktopMeeting(ctx context.Context, bus *eventbus.Bus, owner string, now ti
 		if startErr != nil || endErr != nil || !start.Before(end) || !now.Before(end) {
 			continue
 		}
-		if next != nil && next.Start <= start.UnixMilli() {
+		if (next != nil && next.Start <= start.UnixMilli()) || !enabled(event.Connection) {
 			continue
 		}
 		// Calendar titles are not stored in the event journal. Use its short call service label.

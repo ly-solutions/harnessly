@@ -3,10 +3,12 @@ package proxy_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ly-solutions/harnessly/internal/hub/hubtest"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
@@ -110,32 +112,45 @@ func TestClientAPIReadsChatsAndSendsPrompts(t *testing.T) {
 	}
 	a.Emit(map[string]any{"event": hubproto.EventHistoryEvents, "ch": "convs", "epoch": "ep-1", "fromSeq": 1, "events": events})
 	a.Emit(map[string]any{"event": hubproto.EventHistoryBackfill, "ch": "conv:tab-a", "events": []json.RawMessage{json.RawMessage(
-		`{"type":"feed_reset","turns":[{"id":"c:t1#0","startedAt":1,"endedAt":2,"status":"done","answerEntryId":"c:t1#1"}],` +
+		`{"type":"feed_reset","turns":[{"id":"c:t1#0","startedAt":1,"endedAt":2,"status":"done","answerEntryId":"c:t1#1","outputs":[{"kind":"doc","title":"Сводка","ref":"https://example.com/doc"},{"kind":"delivery","title":"Локальный отчёт","ref":"/work/shop/result.csv"}]}],` +
 			`"entries":[{"id":"c:t1#0","turnId":"c:t1#0","at":1,"t":"user","text":"собери отчёт"},` +
+			`{"id":"c:t1#9","turnId":"c:t1#0","at":1,"t":"think","text":"не включать"},` +
 			`{"id":"c:t1#1","turnId":"c:t1#0","at":2,"t":"say","md":"Отчёт готов"}],"beforeTurnId":null,"history":{"from":""}}`)}})
-
-	a.Emit(map[string]any{"event": hubproto.EventHistoryBackfill, "ch": "conv:tab-b", "events": []json.RawMessage{json.RawMessage(
-		`{"type":"feed_reset","turns":[{"id":"c:t2#0","startedAt":3,"status":"working"}],` +
-			`"entries":[{"id":"c:t2#0","turnId":"c:t2#0","at":3,"t":"user","text":"собери приложение"},` +
-			`{"id":"c:t2#1","turnId":"c:t2#0","at":4,"t":"tool","tool":"Bash","summary":"raw command details","call":{"command":"omitted"}},` +
-			`{"id":"c:t2#2","turnId":"c:t2#0","at":5,"t":"tool","tool":"Read","summary":"raw path details"}],"beforeTurnId":null,"history":{"from":""}}`)}})
 
 	waitFor(t, func() bool {
 		feed, err := s.Hub.Proxy.DesktopChatFeed(context.Background(), owner.ID)
 		if err != nil || len(feed.Chats) != 2 {
 			return false
 		}
+		result := feed.Chats[0].Result
 		return feed.Chats[0].State == "completed" && feed.Chats[0].CompletedAt == 2 &&
-			feed.Chats[1].State == "working" && feed.Chats[1].StartedAt == 3 &&
-			feed.Chats[1].Provider == "codex" && feed.Chats[1].Model == "gpt-6.2-sol" &&
-			slices.Equal(feed.Chats[1].Steps, []hubproto.DesktopChatStep{
-				{At: 4, Label: "Запуск команды"}, {At: 5, Label: "Чтение файла"},
-			})
+			result != nil && result.Answer == "Отчёт готов" &&
+			slices.Equal(result.Artifacts, []hubproto.DesktopArtifact{
+				{Kind: "doc", Title: "Сводка", URL: "https://example.com/doc"},
+				{Kind: "delivery", Title: "Локальный отчёт"},
+			}) && feed.Chats[1].State == "working" && feed.Chats[1].StartedAt == 3 &&
+			feed.Chats[1].Provider == "codex" && feed.Chats[1].Model == "gpt-6.2-sol"
 	})
 	other := s.SignIn("other@example.com")
 	feed, err := s.Hub.Proxy.DesktopChatFeed(context.Background(), other.ID)
 	if err != nil || len(feed.Chats) > 0 {
 		t.Fatalf("desktop feed crossed person boundary: %+v %v", feed, err)
+	}
+
+	limitSample := fmt.Sprintf(`{"codex":{"fiveHour":{"usedPct":63,"resetsAt":%d}}}`, time.Now().Add(time.Hour).Unix())
+	if _, err := s.DB.Exec(t.Context(), `INSERT INTO machine_cards (machine_id, usage, usage_owner_id)
+		VALUES (?, ?, ?) ON CONFLICT (machine_id) DO UPDATE SET usage = excluded.usage, usage_owner_id = excluded.usage_owner_id`,
+		a.MachineID, limitSample, other.ID); err != nil {
+		t.Fatal(err)
+	}
+	if feed, err = s.Hub.Proxy.DesktopChatFeed(t.Context(), owner.ID); err != nil || len(feed.Limits) != 0 {
+		t.Fatalf("read a sample belonging to a different owner: %+v %v", feed.Limits, err)
+	}
+	if _, err := s.DB.Exec(t.Context(), `UPDATE machine_cards SET usage_owner_id = ? WHERE machine_id = ?`, owner.ID, a.MachineID); err != nil {
+		t.Fatal(err)
+	}
+	if feed, err = s.Hub.Proxy.DesktopChatFeed(t.Context(), owner.ID); err != nil || len(feed.Limits) != 1 || feed.Limits[0].UsedPct != 63 {
+		t.Fatalf("missing the owner's sample: %+v %v", feed.Limits, err)
 	}
 
 	tok := connectApp(t, s, owner, []string{"read", "prompt"})

@@ -84,7 +84,16 @@ private final class DesktopAgent: @unchecked Sendable {
 func startAgent() {
     DispatchQueue.main.async {
         let service = SMAppService.agent(plistName: "ru.harnessly.desktop.agent.plist")
-        if service.status == .notRegistered { try? service.register() }
+        let before = service.status
+        if before != .enabled {
+            do {
+                try service.register()
+            } catch {
+                let problem = error as NSError
+                fputs("Harnessly Agent registration failed (status \(before.rawValue), \(problem.domain) \(problem.code))\n", stderr)
+            }
+        }
+        fputs("Harnessly Agent registration status: \(service.status.rawValue)\n", stderr)
         UNUserNotificationCenter.current().delegate = DesktopNotificationDelegate.shared
     }
 }

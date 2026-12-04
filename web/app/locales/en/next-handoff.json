@@ -78,5 +78,10 @@
   "next.moveVm.here.notTarget": "This machine is not among your connected ones — the chat cannot move here.",
   "next.desktopMode.label": "Chat tools",
   "next.desktopMode.vm": "VM",
-  "next.desktopMode.failed": "Could not change where this chat runs tools"
+  "next.desktopMode.failed": "Could not change where this chat runs tools",
+  "next.moveVm.sleepTitle": "Move when the Mac sleeps",
+  "next.moveVm.sleepHint": "When the Mac starts sleeping, the hub will try to move this chat and its Git changes to the selected VM.",
+  "next.moveVm.sleepEnable": "Enable sleep move",
+  "next.moveVm.sleepDisable": "Disable sleep move",
+  "next.moveVm.sleepFailed": "Could not save the sleep move choice"
 }

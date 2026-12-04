@@ -14,10 +14,14 @@ static NSString *const HLAgentBackgroundArgument = @"--agent-background";
 - (void)updateWorkspace:(NSData *)request reply:(void (^)(NSData *response))reply;
 - (void)permissions:(NSData *)request reply:(void (^)(NSData *response))reply;
 - (void)requestPermission:(NSData *)request reply:(void (^)(NSData *response))reply;
+@optional
+- (void)desktopUpdate:(NSData *)request reply:(void (^)(NSData *response))reply;
 @end
 
 @protocol HLAppBrowser
 - (void)invoke:(NSData *)request reply:(void (^)(NSData *response))reply;
+@optional
+- (void)updateAction:(NSData *)request reply:(void (^)(NSData *response))reply;
 @end
 
 NS_ASSUME_NONNULL_END

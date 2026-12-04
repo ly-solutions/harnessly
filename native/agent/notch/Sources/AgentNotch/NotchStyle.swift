@@ -3,6 +3,7 @@ import CoreText
 import SwiftUI
 
 enum NotchStyle {
+    static let red = Color(red: 1, green: 69 / 255, blue: 58 / 255)
     static let lime = Color(red: 212 / 255, green: 1, blue: 58 / 255)
     static let green = Color(red: 48 / 255, green: 209 / 255, blue: 88 / 255)
     static let orange = Color(red: 1, green: 159 / 255, blue: 10 / 255)
@@ -25,8 +26,7 @@ enum NotchStyle {
         #if SWIFT_PACKAGE
         let resources = Bundle.module.resourceURL
         #else
-        let executable = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
-        let resources: URL? = executable.deletingLastPathComponent().deletingLastPathComponent()
+        let resources = AgentMain.executableURL()?.deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Resources/AgentNotch", isDirectory: true)
         #endif
         guard let url = resources?.appendingPathComponent("Inter.ttf") else { return false }
@@ -41,23 +41,17 @@ struct NotchMetrics: Equatable {
     var availableWidth: CGFloat = 600
 
     var floating: Bool { notchWidth == nil }
-    var centerWidth: CGFloat { notchWidth ?? 38 }
+    var centerWidth: CGFloat { notchWidth ?? 72 }
     var canvas: CGSize {
-        CGSize(width: min(availableWidth, max(560, centerWidth + 280)), height: 460)
-    }
-    var peekWidth: CGFloat { min(340, availableWidth - 24) }
-    var peekHeight: CGFloat { topHeight + 44 }
-
-    func wingWidth(left: NotchWidget?, right: NotchWidget?) -> CGFloat {
-        min(max(0, (availableWidth - centerWidth - 14) / 2), max(left?.wingWidth ?? 0, right?.wingWidth ?? 0))
+        CGSize(width: min(availableWidth, max(560, centerWidth + 280)), height: 470)
     }
 
-    func compactWidth(left: NotchWidget?, right: NotchWidget?) -> CGFloat {
-        max(floating ? 72 : 0, centerWidth + 2 * wingWidth(left: left, right: right))
-    }
+    func width(for width: CGFloat) -> CGFloat { min(width, max(centerWidth, canvas.width - 18)) }
 
-    func width(for surface: NotchSurface) -> CGFloat { min(surface.width, availableWidth - 24) }
-    func height(for surface: NotchSurface) -> CGFloat { topHeight + surface.height }
+    func wings(_ left: CGFloat, _ right: CGFloat) -> (CGFloat, CGFloat) {
+        let cap = max(0, (canvas.width - centerWidth - 14) / 2)
+        return (min(cap, left), min(cap, right))
+    }
 }
 
 // One shape inside a fixed canvas. Width, height and both corner radii animate together.

@@ -9,6 +9,6 @@ function clicked() {
     document.title = 'clicked';
     document.getElementById('out').textContent = 'Clicked by the agent';
     console.log('desktop-browser-contract-click');
-    fetch('?contract-ping=1', { cache: 'no-store' }).catch(() => {});
+    fetch('/contract-ping', { cache: 'no-store' }).catch(() => {});
 }
 </script>

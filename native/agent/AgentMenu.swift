@@ -47,7 +47,11 @@ private final class GrantAction {
 final class AgentMenu: NSObject, NSMenuDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let menu = NSMenu()
-    private lazy var notch = AgentNotchBridge(stopComputerUse: { [weak self] in self?.stop() })
+    private lazy var notch = AgentNotchBridge(
+        stopComputerUse: { [weak self] in self?.stop() },
+        updateAction: sendUpdateAction
+    )
+    private let sendUpdateAction: (NotchUpdateAction, String) -> Void
     private let auditURL: URL
     private let interruptBrowser: () -> Void
     private var hotKey: EventHotKeyRef?
@@ -60,10 +64,18 @@ final class AgentMenu: NSObject, NSMenuDelegate {
     private let notifications = DesktopNotifications()
     private var knownSpaces = Set<String>()
 
-    init(auditURL: URL, interruptBrowser: @escaping () -> Void) {
+    init(
+        auditURL: URL, interruptBrowser: @escaping () -> Void,
+        sendUpdateAction: @escaping (NotchUpdateAction, String) -> Void
+    ) {
         self.auditURL = auditURL
         self.interruptBrowser = interruptBrowser
+        self.sendUpdateAction = sendUpdateAction
         super.init()
+    }
+
+    static func setDesktopUpdate(_ update: NotchUpdate?) {
+        currentMenu?.notch.setDesktopUpdate(update)
     }
 
     func install() {
@@ -204,8 +216,20 @@ final class AgentMenu: NSObject, NSMenuDelegate {
     }
 
     @objc func stop() {
+        pauseAndDisconnect(closeShield: true)
+    }
+
+    static func stopFromShield() {
+        if let currentMenu {
+            currentMenu.pauseAndDisconnect(closeShield: false)
+        } else {
+            hl_agent_pause(true)
+        }
+    }
+
+    private func pauseAndDisconnect(closeShield: Bool) {
         hl_agent_pause(true)
-        ComputerUse.shared.cancel()
+        if closeShield { ComputerUse.shared.cancel() }
         interruptBrowser()
         updateIndicator()
     }

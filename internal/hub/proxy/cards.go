@@ -228,7 +228,7 @@ func (t *usageTee) Unwrap() http.ResponseWriter { return t.ResponseWriter }
 
 // keepUsage keeps the subscriptions' limits the machine gave in the platform's …/machines: its own entry of the list
 // (the only one, for a runtime that answers for itself).
-func (s *Service) keepUsage(ctx context.Context, id string, t *usageTee) {
+func (s *Service) keepUsage(ctx context.Context, id, owner string, t *usageTee) {
 	if t.status != http.StatusOK || t.over {
 		return
 	}
@@ -258,9 +258,10 @@ func (s *Service) keepUsage(ctx context.Context, id string, t *usageTee) {
 	if err := json.Compact(&compact, limits); err != nil {
 		return
 	}
-	if _, err := s.db.Exec(context.WithoutCancel(ctx), `INSERT INTO machine_cards (machine_id, usage, usage_at) VALUES (?, ?, ?)
-		ON CONFLICT (machine_id) DO UPDATE SET usage = excluded.usage, usage_at = excluded.usage_at`,
-		id, compact.String(), store.Ms(s.now())); err != nil && !errors.Is(err, context.Canceled) {
+	if _, err := s.db.Exec(context.WithoutCancel(ctx), `INSERT INTO machine_cards (machine_id, usage, usage_at, usage_owner_id) VALUES (?, ?, ?, NULLIF(?, ''))
+		ON CONFLICT (machine_id) DO UPDATE SET usage = excluded.usage, usage_at = excluded.usage_at,
+			usage_owner_id = excluded.usage_owner_id`,
+		id, compact.String(), store.Ms(s.now()), owner); err != nil && !errors.Is(err, context.Canceled) {
 		s.log.Warn("machine cards: usage not kept", "machine", id, "err", err)
 	}
 }

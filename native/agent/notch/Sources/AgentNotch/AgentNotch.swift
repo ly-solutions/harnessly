@@ -5,6 +5,7 @@ import SwiftUI
 final class AgentNotch {
     private let defaults: UserDefaults
     private let stopComputerUse: () -> Void
+    private let updateAction: (NotchUpdateAction, String) -> Void
     private let enabledKey = "AgentNotchEnabled"
     private var panels: [CGDirectDisplayID: NotchDisplay] = [:]
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
@@ -18,9 +19,14 @@ final class AgentNotch {
 
     var isEnabled: Bool { defaults.object(forKey: enabledKey) as? Bool ?? true }
 
-    init(defaults: UserDefaults = .standard, stopComputerUse: @escaping () -> Void) {
+    init(
+        defaults: UserDefaults = .standard,
+        stopComputerUse: @escaping () -> Void,
+        updateAction: @escaping (NotchUpdateAction, String) -> Void
+    ) {
         self.defaults = defaults
         self.stopComputerUse = stopComputerUse
+        self.updateAction = updateAction
         observe(.default, NSApplication.didChangeScreenParametersNotification)
         let workspace = NSWorkspace.shared.notificationCenter
         observe(workspace, NSWorkspace.activeSpaceDidChangeNotification)
@@ -47,7 +53,11 @@ final class AgentNotch {
         refreshDisplays()
     }
 
-    func update(_ next: NotchSnapshot, announce: Bool = true) {
+    func update(_ update: NotchSnapshot, announce: Bool = true) {
+        var next = update
+        if let version = next.update?.version, defaults.string(forKey: "AgentNotchDismissedUpdate") == version {
+            next.update = nil
+        }
         let newPeek = receivedState && announce && isEnabled ? peekForChange(from: snapshot, to: next) : nil
         receivedState = true
         snapshot = next
@@ -58,11 +68,21 @@ final class AgentNotch {
                 do { try await Task.sleep(for: .milliseconds(2600)) } catch { return }
                 self?.clearPeek()
             }
-        } else if peek?.kind == .reply && next.scene != .reply {
+        } else if peek?.kind == .reply && next.waitingCount == 0 {
             peek = nil
             peekTask?.cancel()
         }
         publish()
+    }
+
+    private func performUpdate(_ action: NotchUpdateAction, version: String) {
+        guard snapshot.update?.version == version else { return }
+        if action == .dismiss {
+            defaults.set(version, forKey: "AgentNotchDismissedUpdate")
+            snapshot.update = nil
+            publish()
+        }
+        updateAction(action, version)
     }
 
     private func clearPeek() {
@@ -94,6 +114,13 @@ final class AgentNotch {
             }
             return .init(kind: .completion, title: "Готово · \(completion.name)",
                          subtitle: duration ?? next.spaceName(completion.id.workspace))
+        }
+        if let item = next.inbox.first(where: { item in
+            item.at > Int64(Date().addingTimeInterval(-45).timeIntervalSince1970 * 1000)
+                && previous.spaces.contains { $0.id == item.workspaceID && $0.feedReady }
+                && !previous.inbox.contains { $0.id == item.id && $0.workspaceID == item.workspaceID }
+        }) {
+            return .init(kind: .inbox, title: item.title, subtitle: item.text ?? "", item: item)
         }
         return nil
     }
@@ -136,7 +163,10 @@ final class AgentNotch {
             presented.insert(id)
             if let panel = panels[id], panel.geometry == geometry { continue }
             panels[id]?.hide()
-            panels[id] = NotchDisplay(geometry: geometry, snapshot: snapshot, peek: peek, stopComputerUse: stopComputerUse)
+            panels[id] = NotchDisplay(
+                geometry: geometry, snapshot: snapshot, peek: peek, stopComputerUse: stopComputerUse,
+                updateAction: { [weak self] action, version in self?.performUpdate(action, version: version) }
+            )
             panels[id]?.show()
         }
 
@@ -160,6 +190,7 @@ private final class NotchDisplay: ObservableObject {
 
     private let panel = NotchPanel()
     private let stopComputer: () -> Void
+    let updateAction: (NotchUpdateAction, String) -> Void
     private var pinned = false
     private var hoverTask: Task<Void, Never>?
     private var closeTask: Task<Void, Never>?
@@ -171,11 +202,15 @@ private final class NotchDisplay: ObservableObject {
     var left: NotchWidget? { widget(snapshot.leftWidgets, at: leftIndex) }
     var right: NotchWidget? { widget(snapshot.rightWidgets, at: rightIndex) }
 
-    init(geometry: NotchScreen, snapshot: NotchSnapshot, peek: NotchPeek?, stopComputerUse: @escaping () -> Void) {
+    init(
+        geometry: NotchScreen, snapshot: NotchSnapshot, peek: NotchPeek?, stopComputerUse: @escaping () -> Void,
+        updateAction: @escaping (NotchUpdateAction, String) -> Void
+    ) {
         self.geometry = geometry
         self.snapshot = snapshot
         self.peek = peek
         self.stopComputer = stopComputerUse
+        self.updateAction = updateAction
         metrics = NotchMetrics(
             notchWidth: geometry.notch?.width, topHeight: geometry.notch?.height ?? 32,
             availableWidth: geometry.frame.width
@@ -190,10 +225,8 @@ private final class NotchDisplay: ObservableObject {
         panel.orderFrontRegardless()
         let mask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel, .keyDown]
         localMonitor = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
-            MainActor.assumeIsolated {
-                guard let self else { return event }
-                return self.handle(event)
-            }
+            let handled = MainActor.assumeIsolated { self?.handle(event) ?? false }
+            return handled ? nil : event
         }
     }
 
@@ -260,7 +293,7 @@ private final class NotchDisplay: ObservableObject {
         NSWorkspace.shared.open(url)
     }
 
-    func openMeeting(_ url: URL) {
+    func openLink(_ url: URL) {
         guard url.scheme == "https", url.host != nil, url.user == nil, url.password == nil else { return }
         close()
         NSWorkspace.shared.open(url)
@@ -300,20 +333,20 @@ private final class NotchDisplay: ObservableObject {
         stopMonitoringOutsideClicks()
     }
 
-    private func handle(_ event: NSEvent) -> NSEvent? {
+    private func handle(_ event: NSEvent) -> Bool {
         guard event.window === panel else {
             if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type) { close() }
-            return event
+            return false
         }
         if event.type == .keyDown, event.keyCode == 53 {
             close()
-            return nil
+            return true
         }
-        guard event.type == .scrollWheel, event.hasPreciseScrollingDeltas, event.momentumPhase.isEmpty else { return event }
+        guard event.type == .scrollWheel, event.hasPreciseScrollingDeltas, event.momentumPhase.isEmpty else { return false }
         if event.phase == .began { scroll = .zero }
         scroll.x += event.scrollingDeltaX
         scroll.y += event.scrollingDeltaY
-        guard Date().timeIntervalSince(lastSwipe) > 0.4 else { return event }
+        guard Date().timeIntervalSince(lastSwipe) > 0.4 else { return false }
         let point = event.locationInWindow
         let inHeader = point.y >= metrics.canvas.height - metrics.topHeight - 2
         let offset = point.x - metrics.canvas.width / 2
@@ -323,17 +356,17 @@ private final class NotchDisplay: ObservableObject {
             } else if inHeader, abs(offset) > metrics.centerWidth / 2 {
                 cycle(left: offset < 0, forward: scroll.x > 0)
             } else {
-                return event
+                return false
             }
         } else if inHeader, abs(scroll.y) >= 15, abs(scroll.y) >= abs(scroll.x) {
             if scroll.y > 0 { open(.widget(.agents), pin: true) }
             else { close() }
         } else {
-            return event
+            return false
         }
         lastSwipe = .now
         scroll = .zero
-        return nil
+        return true
     }
 
     private func cycle(left isLeft: Bool, forward: Bool) {
@@ -378,7 +411,8 @@ private struct NotchDisplayView: View {
             left: display.left, right: display.right, peek: display.peek, visible: display.visible,
             hoverZone: display.hoverZone, hoverIsland: display.hoverIsland, pin: display.pin,
             select: display.select, back: display.back, openChat: display.openChat,
-            stopComputerUse: display.stopComputerUse, openMeeting: display.openMeeting
+            stopComputerUse: display.stopComputerUse, openLink: display.openLink,
+            updateAction: display.updateAction, canUpdate: display.snapshot.update != nil
         )
     }
 }

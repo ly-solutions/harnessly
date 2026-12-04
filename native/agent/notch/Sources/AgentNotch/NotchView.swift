@@ -17,63 +17,76 @@ struct NotchView: View {
     var back: () -> Void = {}
     var openChat: (DesktopChatTarget) -> Void = { _ in }
     var stopComputerUse: () -> Void = {}
-    var openMeeting: (URL) -> Void = { _ in }
+    var openLink: (URL) -> Void = { _ in }
+    var updateAction: (NotchUpdateAction, String) -> Void = { _, _ in }
+    var canUpdate = false
 
+    @State private var activeTab = NotchTab.agents
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var alert: NotchPeek? { surface == nil ? peek : nil }
-    private var width: CGFloat {
-        if let surface { return metrics.width(for: surface) }
-        return alert == nil ? metrics.compactWidth(left: left, right: right) : metrics.peekWidth
-    }
-    private var height: CGFloat {
-        if let surface { return metrics.height(for: surface) }
-        return alert == nil ? metrics.topHeight : metrics.peekHeight
-    }
+    private var update: NotchUpdate? { surface == nil && alert == nil ? snapshot.update : nil }
+    private var compact: Bool { surface == nil && alert == nil && update == nil }
     private var live: Bool { visible && referenceDate == nil && !reduceMotion }
+    private var wingWidths: (CGFloat, CGFloat) {
+        metrics.wings(wingWidth(left, leading: true), wingWidth(right, leading: false))
+    }
+    private var width: CGFloat {
+        if let surface { return metrics.width(for: surface.width) }
+        if let alert { return metrics.width(for: alert.width) }
+        if update != nil { return metrics.width(for: 380) }
+        return metrics.centerWidth + wingWidths.0 + wingWidths.1
+    }
+    private var offset: CGFloat { compact ? (wingWidths.1 - wingWidths.0) / 2 : 0 }
 
     var body: some View {
-        let compact = surface == nil && alert == nil
-        let wing = metrics.wingWidth(left: left, right: right)
-        let mask = NotchMask(
-            width: width, height: height,
-            radius: surface != nil ? 22 : (alert != nil ? 18 : (metrics.floating ? metrics.topHeight / 2 : 10)),
-            ear: !compact || wing > 0 ? 7 : 0, floating: metrics.floating
-        )
         ZStack(alignment: .top) {
-            Rectangle().fill(.black).clipShape(mask).allowsHitTesting(false)
+            VStack(spacing: 0) {
+                Color.clear.frame(height: metrics.topHeight)
+                if let surface {
+                    detail(surface).id(surface).transition(detailTransition)
+                } else if let alert {
+                    peekView(alert).transition(detailTransition)
+                } else if let update {
+                    updateView(update).transition(detailTransition)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(width: width)
+            .background {
+                GeometryReader { proxy in
+                    Rectangle()
+                        .fill(.black)
+                        .clipShape(NotchMask(width: width, height: proxy.size.height,
+                                             radius: compact ? (metrics.floating ? metrics.topHeight / 2 : 10) : (surface == nil ? 20 : 22),
+                                             ear: compact && width == metrics.centerWidth ? 0 : 7, floating: metrics.floating))
+                        .frame(width: width + 14, height: proxy.size.height)
+                        .position(x: width / 2, y: proxy.size.height / 2)
+                        .allowsHitTesting(false)
+                }
+            }
+            .background {
+                if referenceDate == nil { NotchTrackingArea(onHover: hoverIsland).accessibilityHidden(true) }
+            }
+            .offset(x: offset)
+
             if referenceDate == nil {
-                NotchTrackingArea(onHover: hoverIsland)
-                    .frame(width: width, height: height + 2)
-                    .accessibilityHidden(true)
-                zones(wing: wing)
+                zones
+                    .offset(x: (wingWidths.1 - wingWidths.0) / 2)
             }
             HStack(spacing: 0) {
-                compactWing(left).frame(width: wing, alignment: .trailing)
+                compactWing(left, leading: true).frame(width: wingWidths.0, alignment: .trailing)
                 Spacer().frame(width: metrics.centerWidth)
-                compactWing(right).frame(width: wing, alignment: .leading)
+                compactWing(right, leading: false).frame(width: wingWidths.1, alignment: .leading)
             }
             .frame(height: metrics.topHeight)
+            .offset(x: (wingWidths.1 - wingWidths.0) / 2)
             .opacity(compact ? 1 : 0)
             .scaleEffect(compact || reduceMotion ? 1 : 0.7)
             .blur(radius: compact || reduceMotion ? 0 : 4)
             .animation(live ? .easeOut(duration: compact ? 0.24 : 0.15).delay(compact ? 0.08 : 0) : nil, value: compact)
             .allowsHitTesting(false)
             .accessibilityHidden(!compact)
-
-            if let alert {
-                peekView(alert)
-                    .padding(.top, metrics.topHeight)
-                    .transition(detailTransition)
-                    .allowsHitTesting(false)
-            }
-            if let surface {
-                detail(surface)
-                    .frame(width: metrics.width(for: surface), height: surface.height, alignment: .top)
-                    .padding(.top, metrics.topHeight)
-                    .id(surface)
-                    .transition(detailTransition)
-            }
         }
         .frame(width: metrics.canvas.width, height: metrics.canvas.height, alignment: .top)
         .foregroundStyle(.white)
@@ -87,13 +100,11 @@ struct NotchView: View {
                     removal: .opacity.animation(live ? .easeOut(duration: 0.11) : nil))
     }
 
-    private func zones(wing: CGFloat) -> some View {
+    private var zones: some View {
         HStack(spacing: 0) {
-            if left != nil { zone(.left, width: wing, label: "Активность агентов") }
-            else { Color.clear.frame(width: wing) }
-            zone(.center, width: metrics.centerWidth, label: "Список агентов")
-            if right != nil { zone(.right, width: wing, label: "События") }
-            else { Color.clear.frame(width: wing) }
+            if left != nil { zone(.left, width: wingWidths.0, label: "Активность агентов") }
+            zone(.center, width: metrics.centerWidth, label: "Агенты и входящие")
+            if right != nil { zone(.right, width: wingWidths.1, label: "События") }
         }
         .frame(height: metrics.topHeight + 2)
     }
@@ -115,37 +126,53 @@ struct NotchView: View {
         .accessibilityLabel(label)
     }
 
+    private func wingWidth(_ widget: NotchWidget?, leading: Bool) -> CGFloat {
+        guard widget != nil else { return 0 }
+        if leading { return 36 }
+        let label = wingText(widget)
+        let font = NSFont.systemFont(ofSize: 13, weight: .semibold)
+        return ceil(label.size(withAttributes: [.font: font]).width) + (widget == .limits ? 42 : 22)
+    }
+
+    private func wingText(_ widget: NotchWidget?) -> String {
+        switch widget {
+        case .agents: return "\(snapshot.workingCount) в работе"
+        case .question: return count(snapshot.waitingCount, ["вопрос", "вопроса", "вопросов"])
+        case .computer: return computerActivity(snapshot.computerUse.first?.activity)
+        case .limits: return snapshot.highestLimit.map { percent($0.usedPct) } ?? ""
+        case .inbox:
+            if snapshot.compactInbox?.kind == "urgent" { return "Срочная задача" }
+            return count(snapshot.inbox.filter { $0.kind == "comment" }.count, ["комментарий", "комментария", "комментариев"])
+        case nil: return ""
+        }
+    }
+
+    private func count(_ n: Int, _ words: [String]) -> String {
+        let last = n % 10
+        let index = (11...14).contains(n % 100) ? 2 : (last == 1 ? 0 : ((2...4).contains(last) ? 1 : 2))
+        return "\(n) \(words[index])"
+    }
+
     @ViewBuilder
-    private func compactWing(_ widget: NotchWidget?) -> some View {
+    private func compactWing(_ widget: NotchWidget?, leading: Bool) -> some View {
         if let widget {
             HStack(spacing: 6) {
-                switch widget {
-                case .agents:
-                    HStack(spacing: -4) {
-                        ForEach(Array(snapshot.agents.prefix(2))) { agent in
-                            ModelMark(provider: agent.provider)
-                        }
+                if leading {
+                    switch widget {
+                    case .agents: OrbitMark(active: live && compact)
+                    case .question: waitingMark(snapshot.agents.first(where: \.needsReply)?.provider)
+                    case .computer:
+                        if let cursor = snapshot.computerUse.first { cursorIcon(cursor, size: 16) }
+                    case .inbox: inboxIcon(snapshot.compactInbox, size: 16)
+                    case .limits: OrbitMark(active: live && compact)
                     }
-                    Text(snapshot.workingCount, format: .number)
-                    Text("в работе").foregroundStyle(NotchStyle.secondary)
-                case .question:
-                    questionMark
-                    Text("Вопрос").foregroundStyle(NotchStyle.orange)
-                case .computer:
-                    if let cursor = snapshot.computerUse.first {
-                        cursorIcon(cursor, size: 16)
-                        Text(cursor.application).lineLimit(1)
+                } else {
+                    if widget == .limits, let limit = snapshot.highestLimit {
+                        quotaRing(limit.usedPct).frame(width: 18, height: 18)
                     }
-                case .completed:
-                    checkMark
-                    Text(snapshot.unreadCompletions.count, format: .number)
-                    Text("готово").foregroundStyle(NotchStyle.secondary)
-                case .meeting:
-                    if let meeting = snapshot.meeting {
-                        Text("Созвон")
-                        minutes(until: meeting.start)
-                            .foregroundStyle(NotchStyle.secondary)
-                    }
+                    Text(wingText(widget))
+                        .foregroundStyle(widget == .limits || (widget == .inbox && snapshot.compactInbox?.kind == "urgent")
+                                         ? NotchStyle.red : (widget == .question ? NotchStyle.orange : .white))
                 }
             }
             .font(NotchStyle.text(12.5, weight: .semibold).monospacedDigit())
@@ -158,276 +185,440 @@ struct NotchView: View {
     @ViewBuilder
     private func detail(_ surface: NotchSurface) -> some View {
         switch surface {
-        case .widget(.agents): agentList
+        case .widget(.agents): hub(activeTab)
+        case .widget(.inbox): hub(.inbox)
         case .widget(.question): question
         case .widget(.computer): computer
-        case .widget(.completed): completed
-        case .widget(.meeting): meetingView
+        case .widget(.limits): limitsView
         case .chat(let id):
             if let agent = snapshot.agents.first(where: { $0.id == id }) {
                 chat(agent)
             } else {
-                agentList
+                hub(.agents)
             }
         }
     }
 
-    private var agentList: some View {
+    private func hub(_ tab: NotchTab) -> some View {
         VStack(spacing: 0) {
-            header("Агенты", counts)
-            if referenceDate != nil {
-                rows
-                    .frame(height: 300, alignment: .top)
-                    .clipped()
-            } else {
-                ScrollView {
-                    rows.padding(.bottom, 30)
+            HStack(spacing: 2) {
+                ForEach(NotchTab.allCases, id: \.self) { item in
+                    Button { activeTab = item; if tab == .inbox && item != .inbox { back() } } label: {
+                        HStack(spacing: 5) {
+                            Text(item.rawValue)
+                            if total(for: item) > 0 {
+                                Text(total(for: item), format: .number)
+                                    .font(NotchStyle.text(11.5).monospacedDigit())
+                                    .foregroundStyle(item == .agents ? NotchStyle.orange : item == .inbox ? NotchStyle.red : NotchStyle.tertiary)
+                            }
+                        }
+                        .font(NotchStyle.text(12.5))
+                        .foregroundStyle(tab == item ? .white : NotchStyle.secondary)
+                        .padding(.horizontal, 10)
+                        .frame(height: 26)
+                        .background(tab == item ? NotchStyle.activeFill : .clear, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(tab == item ? .isSelected : [])
                 }
-                .scrollIndicators(.hidden)
-                .frame(height: 300)
-                .mask(LinearGradient(stops: [.init(color: .black, location: 0.85),
-                                             .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
+                Spacer(minLength: 2)
+                Text("\(snapshot.workingCount) в работе")
+                    .font(NotchStyle.text(12).monospacedDigit())
+                    .foregroundStyle(NotchStyle.tertiary)
+                    .lineLimit(1)
+            }
+            .padding(.bottom, 6)
+            if referenceDate == nil {
+                ViewThatFits(in: .vertical) {
+                    hubRows(tab).fixedSize(horizontal: false, vertical: true)
+                    ScrollView {
+                        hubRows(tab).padding(.bottom, 24)
+                    }
+                    .scrollIndicators(.hidden)
+                    .frame(height: 296)
+                    .mask(LinearGradient(stops: [.init(color: .black, location: 0.88),
+                                                 .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
+                }
+                .frame(maxHeight: 296, alignment: .top)
+            } else {
+                hubRows(tab).frame(maxHeight: 296, alignment: .top).clipped()
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.top, 6)
+        .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 12)
     }
 
-    private var counts: String {
-        let working = "\(snapshot.workingCount) в работе"
-        return snapshot.waitingCount > 0 ? working + " · \(snapshot.waitingCount) ждёт" : working
+    private func total(for tab: NotchTab) -> Int {
+        switch tab {
+        case .agents: snapshot.waitingCount
+        case .inbox: snapshot.inbox.count
+        case .completed: snapshot.unreadCompletions.count
+        }
     }
 
-    private var rows: some View {
-        VStack(spacing: 0) {
-            ForEach(snapshot.agents) { agent in
-                agentRow(agent)
+    @ViewBuilder
+    private func hubRows(_ tab: NotchTab) -> some View {
+        switch tab {
+        case .agents:
+            if snapshot.agents.isEmpty {
+                empty("Нет активных агентов")
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(snapshot.agents) { agent in agentRow(agent) }
+                }
+            }
+        case .inbox:
+            if snapshot.inbox.isEmpty {
+                empty("Новых входящих нет")
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(snapshot.inbox.enumerated()), id: \.offset) { _, item in inboxRow(item) }
+                }
+            }
+        case .completed:
+            if snapshot.unreadCompletions.isEmpty {
+                empty("Новых ответов нет")
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(snapshot.unreadCompletions) { item in
+                        completionCard(item, peek: false)
+                            .padding(.horizontal, 8).padding(.vertical, 8)
+                    }
+                }
             }
         }
+    }
+
+    private func empty(_ label: String) -> some View {
+        Text(label).font(NotchStyle.text(12)).foregroundStyle(NotchStyle.tertiary)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(8)
     }
 
     private func agentRow(_ agent: NotchAgent) -> some View {
         Button { select(agent) } label: {
-            HStack(alignment: .top, spacing: 11) {
-                ModelMark(provider: agent.provider).padding(.top, 1)
-                VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .top, spacing: 12) {
+                if agent.needsReply { waitingMark(agent.provider) }
+                else { ModelMark(provider: agent.provider) }
+                VStack(alignment: .leading, spacing: 4) {
                     Text(agent.name).font(NotchStyle.text(13.5, weight: .semibold)).lineLimit(1)
-                    (Text(agent.status).foregroundColor(agent.needsReply ? NotchStyle.orange : .white)
-                     + Text(metadataSuffix(agent)).foregroundColor(NotchStyle.secondary))
-                        .font(NotchStyle.text(12)).lineLimit(1)
+                    if let gate = agent.gate {
+                        gateDetails(gate, large: false)
+                    } else {
+                        Text(agent.status).font(NotchStyle.text(12)).foregroundStyle(NotchStyle.secondary)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                elapsed(since: agent.startedAt)
+                VStack(alignment: .trailing, spacing: 4) {
+                    elapsed(since: agent.startedAt)
+                    Text(snapshot.spaceName(agent.id.workspace)).font(NotchStyle.text(12))
+                        .foregroundStyle(NotchStyle.tertiary).lineLimit(1)
+                }
             }
-            .padding(.vertical, 9)
-            .padding(.horizontal, 10)
+            .padding(.vertical, 10).padding(.horizontal, 8)
             .contentShape(Rectangle())
         }
         .buttonStyle(NotchRowStyle())
     }
 
     private func chat(_ agent: NotchAgent) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        panel {
             HStack {
-                Button(action: back) {
+                Button {
+                    activeTab = .agents
+                    back()
+                } label: {
                     Label("Агенты", systemImage: "chevron.left")
-                        .foregroundStyle(NotchStyle.secondary)
-                        .font(NotchStyle.text(12.5))
-                        .padding(.horizontal, 8)
-                        .frame(height: 28)
-                }
-                .buttonStyle(.plain)
+                        .font(NotchStyle.text(12.5)).foregroundStyle(NotchStyle.secondary)
+                }.buttonStyle(.plain)
                 Spacer()
-                elapsed(since: agent.startedAt).padding(.horizontal, 10)
-            }
-            HStack(alignment: .top, spacing: 11) {
-                ModelMark(provider: agent.provider).padding(.top, 2)
-                VStack(alignment: .leading, spacing: 3) {
+                elapsed(since: agent.startedAt)
+                Text(snapshot.spaceName(agent.id.workspace)).font(NotchStyle.text(12))
+                    .foregroundStyle(NotchStyle.tertiary)
+            }.padding(.horizontal, 8).frame(height: 30)
+            HStack(alignment: .top, spacing: 12) {
+                if agent.needsReply { waitingMark(agent.provider) }
+                else { ModelMark(provider: agent.provider) }
+                VStack(alignment: .leading, spacing: 7) {
                     Text(agent.name).font(NotchStyle.text(15, weight: .semibold)).lineLimit(1)
-                    Text(metadata(agent)).font(NotchStyle.text(12)).foregroundStyle(NotchStyle.secondary)
                     if let about = agent.about, !about.isEmpty {
-                        Text(about)
-                            .font(NotchStyle.text(12.5)).foregroundStyle(NotchStyle.secondary)
-                            .lineLimit(3).padding(.top, 6)
+                        Text(about).font(NotchStyle.text(12)).foregroundStyle(NotchStyle.secondary).lineLimit(3)
+                    }
+                    if let gate = agent.gate { gateDetails(gate, large: true) }
+                    else {
+                        let description = agent.needsReply ? agent.status :
+                            "Работает. Здесь появится финальный ответ или вопрос, если понадобишься."
+                        Text(description).font(NotchStyle.text(12)).foregroundStyle(NotchStyle.tertiary)
+                    }
+                    if let target = agent.target, target.url != nil {
+                        action("Открыть чат", primary: true) { openChat(target) }
                     }
                 }
-            }
-            .padding(.horizontal, 10)
-            if !agent.steps.isEmpty {
-                VStack(spacing: 9) {
-                    ForEach(Array(agent.steps.enumerated()), id: \.offset) { index, step in
-                        let current = index == agent.steps.count - 1
-                        HStack(spacing: 12) {
-                            Circle().fill(current ? NotchStyle.lime : Color(white: 0.23))
-                                .frame(width: 7, height: 7)
-                                .shadow(color: current ? NotchStyle.lime.opacity(0.3) : .clear, radius: 3)
-                            Text(step.label)
-                                .foregroundStyle(current ? .white : NotchStyle.secondary)
-                                .lineLimit(1)
-                            Spacer()
-                            Text(current ? "сейчас" : step.at.formatted(.dateTime.hour().minute()))
-                                .foregroundStyle(NotchStyle.tertiary)
-                        }
-                        .font(NotchStyle.text(12.5).monospacedDigit())
-                    }
+                Spacer(minLength: 0)
+            }.padding(.horizontal, 8)
+        }
+    }
+
+    private func gateDetails(_ gate: NotchGate, large: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            ForEach(Array(gate.items.prefix(large ? 4 : 1).enumerated()), id: \.offset) { _, item in
+                Text(item.text)
+                    .font(NotchStyle.text(large ? 15 : 13, weight: large ? .semibold : .regular))
+                    .lineLimit(large ? 5 : 2)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) { options(item) }
+                    VStack(alignment: .leading, spacing: 4) { options(item) }
                 }
-                .background(alignment: .leading) {
-                    Rectangle().fill(NotchStyle.fill).frame(width: 1).offset(x: 3)
-                }
-                .padding(.horizontal, 10)
-                .padding(.top, 2)
-            }
-            if let target = agent.target, target.url != nil {
-                action("Открыть чат", primary: true) { openChat(target) }.padding(.horizontal, 10)
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.top, 6)
+    }
+
+    private func options(_ item: NotchGate.Item) -> some View {
+        ForEach(Array(item.options.enumerated()), id: \.offset) { index, option in
+            actionLabel(option.label, primary: index == 0)
+                .accessibilityLabel(option.label)
+                .accessibilityHint("Ответ доступен в чате")
+                .opacity(0.72)
+        }
     }
 
     private var question: some View {
-        let agent = snapshot.agents.first(where: \.needsReply)
-        let permission = snapshot.permissions.first
-        return VStack(alignment: .leading, spacing: 8) {
-            header(agent?.name ?? permission?.name ?? "Вопрос", agent.map(metadata) ?? "")
-            VStack(alignment: .leading, spacing: 8) {
-                Text(agent?.about ?? agent?.status ?? permission?.name ?? "Ждёт ответа")
-                    .font(NotchStyle.text(12.5)).lineLimit(2)
-                if let target = agent?.target, target.url != nil {
-                    action("Открыть чат", primary: true) { openChat(target) }
+        Group {
+            if let agent = snapshot.agents.first(where: \.needsReply) {
+                chat(agent)
+            } else {
+                panel {
+                    header("Нужен ответ", "")
+                    empty(snapshot.permissions.first?.name ?? "Откройте окно запроса")
                 }
             }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(NotchStyle.fill, in: .rect(cornerRadius: 10))
-            .padding(.horizontal, 10)
         }
-        .padding(.horizontal, 10)
-        .padding(.top, 6)
+    }
+
+    private func inboxRow(_ item: NotchInboxItem) -> some View {
+        Button { if let url = item.url { openLink(url) } } label: {
+            HStack(alignment: .top, spacing: 12) {
+                inboxIcon(item, size: 16)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(item.title).font(NotchStyle.text(13.5, weight: .semibold)).lineLimit(2)
+                    Text(item.text ?? inboxLabel(item.kind))
+                        .font(NotchStyle.text(12)).foregroundStyle(NotchStyle.secondary).lineLimit(2)
+                }
+                Spacer(minLength: 2)
+                elapsed(since: Date(timeIntervalSince1970: Double(item.at) / 1000))
+            }
+            .padding(.vertical, 10).padding(.horizontal, 8).contentShape(Rectangle())
+        }
+        .buttonStyle(NotchRowStyle())
+        .disabled(item.url == nil)
+    }
+
+    private func completionCard(_ item: NotchCompletion, peek: Bool) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            ModelMark(provider: item.provider)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(peek ? "\(item.name) · готово" : item.name)
+                    .font(NotchStyle.text(13.5, weight: .semibold)).lineLimit(2)
+                if let answer = item.answer, !answer.isEmpty {
+                    Text(answer).font(NotchStyle.text(12)).foregroundStyle(NotchStyle.secondary)
+                        .lineLimit(peek ? 3 : 6)
+                }
+                if !item.artifacts.isEmpty {
+                    HStack(spacing: 8) {
+                        ForEach(Array(item.artifacts.prefix(2).enumerated()), id: \.offset) { _, artifact in
+                            artifactTile(artifact, target: item.target)
+                        }
+                    }
+                } else if let target = item.target, target.url != nil {
+                    action("Открыть чат") { openChat(target) }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if !peek { elapsed(since: item.date) }
+        }
+    }
+
+    private func artifactTile(_ artifact: NotchArtifact, target: DesktopChatTarget?) -> some View {
+        Button {
+            if let url = artifact.url { openLink(url) }
+            else if let target { openChat(target) }
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Image(systemName: artifactSymbol(artifact.kind))
+                    .font(.system(size: 20)).foregroundStyle(Color(white: 0.22))
+                    .frame(maxWidth: .infinity).frame(height: 52)
+                    .background(Color(white: 0.95), in: .rect(cornerRadius: 6))
+                Text(artifact.title).font(NotchStyle.text(11.5, weight: .medium)).lineLimit(1)
+                Text(artifactLabel(artifact.kind)).font(NotchStyle.text(11))
+                    .foregroundStyle(NotchStyle.tertiary).lineLimit(1)
+            }
+            .padding(6).frame(maxWidth: 132, alignment: .leading)
+            .background(NotchStyle.fill, in: .rect(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+        .disabled(artifact.url == nil && target?.url == nil)
+    }
+
+    private func artifactSymbol(_ kind: String) -> String {
+        switch kind {
+        case "design": "rectangle.3.group"
+        case "delivery": "arrow.down.doc"
+        case "board": "square.on.square"
+        case "mr": "arrow.triangle.branch"
+        default: "doc.text"
+        }
+    }
+
+    private func artifactLabel(_ kind: String) -> String {
+        switch kind {
+        case "design": "макет"
+        case "delivery": "файл"
+        case "board": "доска"
+        case "mr": "мерж-реквест"
+        case "stand": "стенд"
+        default: "документ"
+        }
     }
 
     private var computer: some View {
         let cursor = snapshot.computerUse.first
         let agent = cursor.flatMap { cursor in snapshot.agents.first { $0.id == cursor.id } }
-        return VStack(alignment: .leading, spacing: 8) {
-            header(agent?.name ?? cursor?.label ?? "Computer use", agent.map(metadata) ?? "")
-            HStack(spacing: 12) {
+        return panel {
+            header(cursor.map { "Агент работает в \($0.application)" } ?? "Computer use",
+                   agent.map { snapshot.spaceName($0.id.workspace) } ?? "")
+            HStack(alignment: .center, spacing: 12) {
                 if let cursor {
-                    cursorIcon(cursor, size: 44)
-                        .frame(width: 136, height: 84)
+                    cursorIcon(cursor, size: 34)
+                        .frame(width: 110, height: 72)
                         .background(NotchStyle.fill, in: .rect(cornerRadius: 8))
+                        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(NotchStyle.lime.opacity(0.65)) }
                 }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Сейчас").font(NotchStyle.text(12)).foregroundStyle(NotchStyle.tertiary)
-                    Text(agent?.status ?? cursor?.application ?? "Computer use")
-                        .font(NotchStyle.text(13.5, weight: .semibold)).lineLimit(2)
-                    Text(cursor?.application ?? "").font(NotchStyle.text(12)).foregroundStyle(NotchStyle.secondary)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(computerActivity(cursor?.activity)).font(NotchStyle.text(13.5, weight: .semibold))
+                    Text(agent?.name ?? cursor?.label ?? "")
+                        .font(NotchStyle.text(12)).foregroundStyle(NotchStyle.secondary)
                 }
-            }
-            .padding(.horizontal, 10)
+                Spacer(minLength: 0)
+            }.padding(.horizontal, 8)
             HStack(spacing: 6) {
                 if let target = agent?.target, target.url != nil {
                     action("Смотреть") { openChat(target) }
                 }
                 action("Остановить агент", perform: stopComputerUse)
-            }
-            .padding(.horizontal, 10)
+            }.padding(.horizontal, 8)
         }
-        .padding(.horizontal, 10)
-        .padding(.top, 6)
     }
 
-    private var completed: some View {
-        VStack(spacing: 0) {
-            header("Готово", "не просмотрено")
-            let items = Array(snapshot.unreadCompletions.prefix(2))
-            ForEach(items) { item in
-                Button {
-                    if let target = item.target { openChat(target) }
-                } label: {
-                    HStack(alignment: .top, spacing: 11) {
-                        checkMark
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(item.name).font(NotchStyle.text(13.5, weight: .semibold)).lineLimit(1)
-                            Text(snapshot.spaceName(item.id.workspace))
-                                .font(NotchStyle.text(12)).foregroundStyle(NotchStyle.secondary).lineLimit(1)
-                        }
-                        Spacer()
-                        elapsed(since: item.date)
+    private var limitsView: some View {
+        panel {
+            header("Лимиты", snapshot.highestLimit.map { "Сброс в " + resetTime($0.resetsAt) } ?? "")
+            let limits = orderedLimits()
+            if limits.isEmpty { empty("Нет свежих замеров") }
+            ForEach(Array(limits.enumerated()), id: \.offset) { _, limit in
+                HStack(spacing: 10) {
+                    ModelMark(provider: limit.provider)
+                    VStack(spacing: 5) {
+                        HStack {
+                            Text(limitLabel(limit))
+                            Spacer()
+                            Text(percent(limit.usedPct)).monospacedDigit()
+                        }.font(NotchStyle.text(13))
+                        GeometryReader { proxy in
+                            Capsule().fill(NotchStyle.fill).overlay(alignment: .leading) {
+                                Capsule().fill(quotaColor(limit.usedPct))
+                                    .frame(width: proxy.size.width * min(100, max(0, limit.usedPct)) / 100)
+                            }
+                        }.frame(height: 3)
                     }
-                    .padding(.vertical, 9).padding(.horizontal, 10).contentShape(Rectangle())
-                }
-                .buttonStyle(NotchRowStyle())
-                .disabled(item.target?.url == nil)
+                }.padding(.horizontal, 8).padding(.bottom, 3)
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.top, 6)
+    }
+
+    private func orderedLimits() -> [NotchLimit] {
+        let modelLimits = snapshot.limits.filter { $0.model != nil }
+        let accountsWithoutModels = snapshot.limits.filter { account in
+            account.model == nil && !modelLimits.contains { $0.provider == account.provider && $0.machineId == account.machineId }
+        }
+        let options = modelLimits + accountsWithoutModels
+        var seen = Set<String>()
+        return Array(options.sorted { $0.usedPct > $1.usedPct }.filter {
+            seen.insert("\($0.workspaceID ?? "")/\($0.machineId)/\($0.provider)/\($0.model ?? "")").inserted
+        }.prefix(5))
     }
 
     @ViewBuilder
-    private var meetingView: some View {
-        if let meeting = snapshot.meeting {
-            VStack(alignment: .leading, spacing: 8) {
-                header(meeting.title, meeting.start.formatted(.dateTime.hour().minute())
-                       + "–" + meeting.end.formatted(.dateTime.hour().minute()))
-                HStack(spacing: 4) {
-                    Text("Через")
-                    minutes(until: meeting.start)
+    private func peekView(_ alert: NotchPeek) -> some View {
+        panel {
+            switch alert.kind {
+            case .completion:
+                if let completion = snapshot.completion {
+                    completionCard(completion, peek: true).padding(.horizontal, 8)
+                } else {
+                    header(alert.title, alert.subtitle)
                 }
-                .font(NotchStyle.text(12)).foregroundStyle(NotchStyle.secondary)
-                .padding(.horizontal, 10)
-                if let url = meeting.url {
-                    action("Подключиться", primary: true) { openMeeting(url) }.padding(.horizontal, 10)
-                }
+            case .reply:
+                HStack(spacing: 10) {
+                    waitingMark(snapshot.agents.first(where: \.needsReply)?.provider)
+                    Text(alert.title).font(NotchStyle.text(13, weight: .semibold)).lineLimit(2)
+                    Spacer(minLength: 0)
+                    Text("наведи").font(NotchStyle.text(11.5)).foregroundStyle(NotchStyle.tertiary)
+                }.padding(.horizontal, 6).frame(minHeight: 30)
+            case .inbox:
+                if let item = alert.item { inboxRow(item) }
             }
-            .padding(.horizontal, 10)
-            .padding(.top, 6)
         }
     }
 
-    private func peekView(_ alert: NotchPeek) -> some View {
-        HStack(spacing: 10) {
-            if alert.kind == .completion { checkMark }
-            else { questionMark }
-            Text(alert.title).font(NotchStyle.text(13, weight: .semibold)).lineLimit(1)
-            Spacer(minLength: 0)
-            Text(alert.subtitle).font(NotchStyle.text(12)).foregroundStyle(NotchStyle.secondary).lineLimit(1)
+    private func updateView(_ update: NotchUpdate) -> some View {
+        panel {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "arrow.clockwise").frame(width: 16, height: 18)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("Есть обновление harnessly")
+                            .font(NotchStyle.text(13.5, weight: .semibold))
+                        Spacer()
+                        Button { updateAction(.dismiss, update.version) } label: {
+                            Image(systemName: "xmark").font(.system(size: 10))
+                                .frame(width: 22, height: 22)
+                        }.buttonStyle(.plain).accessibilityLabel("Скрыть до следующей версии")
+                    }
+                    Text([update.version, update.note].filter { !$0.isEmpty }.joined(separator: " · "))
+                        .font(NotchStyle.text(12)).foregroundStyle(NotchStyle.secondary).lineLimit(3)
+                    HStack(spacing: 6) {
+                        action("Перезапустить", primary: true) { updateAction(.restart, update.version) }
+                        action("При выходе") { updateAction(.onQuit, update.version) }
+                    }.disabled(!canUpdate)
+                }
+            }.padding(.horizontal, 8)
         }
-        .padding(.horizontal, 16)
-        .padding(.bottom, 4)
-        .frame(width: metrics.peekWidth, height: 44)
+    }
+
+    private func panel<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 8, content: content)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12).padding(.top, 4).padding(.bottom, 12)
     }
 
     private func header(_ title: String, _ detail: String) -> some View {
         HStack {
-            Text(title).font(NotchStyle.text(12.5, weight: .semibold)).lineLimit(1)
+            Text(title).font(NotchStyle.text(13, weight: .semibold)).lineLimit(1)
             Spacer()
             Text(detail).font(NotchStyle.text(12).monospacedDigit()).foregroundStyle(NotchStyle.tertiary).lineLimit(1)
-        }
-        .padding(.horizontal, 10)
-        .frame(height: 28)
+        }.padding(.horizontal, 8).frame(height: 30)
     }
 
     private func action(_ title: String, primary: Bool = false, perform: @escaping () -> Void) -> some View {
-        Button(action: perform) {
-            Text(title)
-                .font(NotchStyle.text(12, weight: .medium))
-                .foregroundStyle(primary ? .black : .white)
-                .padding(.horizontal, 11)
-                .frame(height: 26)
-                .background(primary ? .white : NotchStyle.activeFill, in: .rect(cornerRadius: 7))
-        }
-        .buttonStyle(.plain)
+        Button(action: perform) { actionLabel(title, primary: primary) }.buttonStyle(.plain)
     }
 
-    private func metadata(_ agent: NotchAgent) -> String {
-        [snapshot.spaceName(agent.id.workspace), agent.model ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
-    }
-
-    private func metadataSuffix(_ agent: NotchAgent) -> String {
-        let metadata = metadata(agent)
-        return metadata.isEmpty ? "" : " · " + metadata
+    private func actionLabel(_ title: String, primary: Bool) -> some View {
+        Text(title)
+            .font(NotchStyle.text(12, weight: .medium))
+            .foregroundStyle(primary ? .black : .white)
+            .lineLimit(1)
+            .padding(.horizontal, 11)
+            .frame(height: 26)
+            .background(primary ? .white : NotchStyle.activeFill, in: Capsule())
     }
 
     private func elapsed(since start: Date?) -> some View {
@@ -437,18 +628,62 @@ struct NotchView: View {
             .lineLimit(1)
     }
 
-    private func minutes(until start: Date) -> some View {
-        NotchMinutes(date: start, countdown: true, reference: referenceDate)
+    private func waitingMark(_ provider: String?) -> some View {
+        ModelMark(provider: provider).overlay { WaitingRing(active: live) }
     }
 
-    private var questionMark: some View {
-        Text("?").font(NotchStyle.text(10.5, weight: .bold)).foregroundStyle(.black)
-            .frame(width: 16, height: 16).background(NotchStyle.orange, in: Circle()).accessibilityHidden(true)
+    private func quotaRing(_ used: Double) -> some View {
+        ZStack {
+            Circle().strokeBorder(NotchStyle.red.opacity(0.25), lineWidth: 2.5)
+            Circle().trim(from: 0, to: min(100, max(0, used)) / 100)
+                .stroke(NotchStyle.red, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                .padding(1.25)
+                .rotationEffect(.degrees(-90))
+        }
     }
 
-    private var checkMark: some View {
-        Image(systemName: "checkmark").font(.system(size: 8, weight: .semibold)).foregroundStyle(.black)
-            .frame(width: 16, height: 16).background(NotchStyle.green, in: Circle()).accessibilityHidden(true)
+    private func quotaColor(_ used: Double) -> Color { used >= 80 ? NotchStyle.red : .white }
+    private func percent(_ value: Double) -> String { "\(Int(min(100, max(0, value)).rounded()))%" }
+
+    private func resetTime(_ at: Int64) -> String {
+        Date(timeIntervalSince1970: Double(at) / 1000).formatted(.dateTime.hour().minute())
+    }
+
+    private func limitLabel(_ limit: NotchLimit) -> String {
+        if let model = limit.model { return model }
+        switch limit.provider {
+        case "codex": return "Codex"
+        case "claude": return "Claude"
+        default: return limit.provider
+        }
+    }
+
+    private func computerActivity(_ value: NotchComputerActivity?) -> String {
+        switch value {
+        case .click: "Нажимает"
+        case .type: "Вводит текст"
+        case nil: "Управляет приложением"
+        }
+    }
+
+    private func inboxLabel(_ kind: String) -> String {
+        switch kind {
+        case "comment": "Комментарий"
+        case "access_request": "Запрос доступа"
+        case "access_decision": "Доступ"
+        default: "Срочно"
+        }
+    }
+
+    @ViewBuilder
+    private func inboxIcon(_ item: NotchInboxItem?, size: CGFloat) -> some View {
+        if item?.kind == "urgent" {
+            Circle().fill(NotchStyle.red).frame(width: 8, height: 8)
+                .frame(width: size, height: size)
+        } else {
+            Image(systemName: item?.kind == "comment" ? "bubble" : "key")
+                .font(.system(size: size * 0.72, weight: .semibold)).frame(width: size, height: size)
+        }
     }
 
     private func cursorIcon(_ cursor: NotchComputerUse, size: CGFloat) -> some View {
@@ -464,6 +699,42 @@ struct NotchView: View {
     }
 }
 
+private struct WaitingRing: View {
+    let active: Bool
+    @State private var expanded = false
+
+    var body: some View {
+        Circle().strokeBorder(NotchStyle.orange, lineWidth: 1.3)
+            .frame(width: 21, height: 21)
+            .scaleEffect(expanded ? 1.3 : 1)
+            .opacity(expanded ? 0.18 : 1)
+            .onChange(of: active, initial: true) { _, enabled in
+                withAnimation(enabled ? .easeOut(duration: 1.6).repeatForever(autoreverses: false) : nil) {
+                    expanded = enabled
+                }
+            }
+    }
+}
+
+private struct OrbitMark: View {
+    let active: Bool
+    @State private var rotated = false
+
+    var body: some View {
+        Circle().strokeBorder(.white.opacity(0.22), lineWidth: 1.5)
+            .overlay(alignment: .top) {
+                Circle().fill(.white).frame(width: 4, height: 4).offset(y: -1.5)
+            }
+            .frame(width: 16, height: 16)
+            .rotationEffect(.degrees(rotated ? 360 : 0))
+            .onChange(of: active, initial: true) { _, enabled in
+                withAnimation(enabled ? .linear(duration: 1.8).repeatForever(autoreverses: false) : nil) {
+                    rotated = enabled
+                }
+            }
+            .accessibilityHidden(true)
+    }
+}
 private struct NotchMinutes: View {
     let date: Date?
     let countdown: Bool
@@ -474,7 +745,7 @@ private struct NotchMinutes: View {
             if let reference {
                 Text(format(date, reference))
             } else {
-                TimelineView(.periodic(from: date, by: 60)) { context in
+                TimelineView(.periodic(from: min(date, .now), by: 60)) { context in
                     Text(format(date, context.date))
                 }
             }

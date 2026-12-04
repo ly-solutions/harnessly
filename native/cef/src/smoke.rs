@@ -1,5 +1,7 @@
 use std::{
-    path::PathBuf,
+    io::{BufRead, BufReader, Write},
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
     sync::mpsc::channel,
     thread,
     time::{Duration, Instant},
@@ -288,15 +290,62 @@ fn run_tool_contract(
     let chat = "contract-chat";
     let args = |value: Value| value.as_object().cloned().expect("tool arguments object");
     let deadline = || Instant::now() + Duration::from_secs(12);
-    let href = hub.join("/panel")?;
-    pane.tool("chrome_open", chat, args(json!({"url": href})), deadline())?;
-    window.show()?;
-    let bounds =
-        serde_json::from_value(json!({"x": 0.0, "y": 0.0, "width": 500.0, "height": 400.0}))?;
-    pane.show(chat, bounds)?;
-    wait("browser tool fixture", || {
-        Ok((eval(cdp, None, "document.title")? == "Panel").then_some(()))
-    })?;
+    let href = hub.join("/desktop-browser-contract")?;
+    let suite =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/desktop-bench/mcp_chrome.py");
+    let mut child = Command::new("python3")
+        .arg(suite)
+        .args(["--stdio", "--conformance", "--page", href.as_str()])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let result = (|| -> Result<()> {
+        let output = child.stdout.take().ok_or("Missing conformance requests")?;
+        let mut input = child.stdin.take().ok_or("Missing conformance replies")?;
+        for line in BufReader::new(output).lines() {
+            let request: Value = serde_json::from_str(&line?)?;
+            let result = match request["method"].as_str() {
+                Some("initialize") => json!({}),
+                Some("tools/call") => {
+                    let name = request["params"]["name"]
+                        .as_str()
+                        .ok_or("Missing tool name")?;
+                    let arguments = request["params"]["arguments"]
+                        .as_object()
+                        .cloned()
+                        .ok_or("Missing tool arguments")?;
+                    let result = pane.tool(name, chat, arguments, deadline())?;
+                    if name == "chrome_open" {
+                        window.show()?;
+                        let bounds = serde_json::from_value(
+                            json!({"x": 0.0, "y": 0.0, "width": 500.0, "height": 400.0}),
+                        )?;
+                        pane.show(chat, bounds)?;
+                        wait("shared browser fixture", || {
+                            Ok((eval(cdp, None, "document.title")? == "waiting").then_some(()))
+                        })?;
+                    }
+                    Value::Object(result)
+                }
+                _ => return Err("Unsupported conformance request".into()),
+            };
+            writeln!(
+                input,
+                "{}",
+                json!({"jsonrpc": "2.0", "id": request["id"], "result": result})
+            )?;
+            input.flush()?;
+        }
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = child.kill();
+    }
+    let status = child.wait()?;
+    result?;
+    if !status.success() {
+        return Err(format!("Shared Chrome MCP conformance failed: {status}").into());
+    }
 
     let snapshot = pane.tool("chrome_snapshot", chat, args(json!({})), deadline())?;
     let snapshot = snapshot["content"][0]["text"]
@@ -304,7 +353,7 @@ fn run_tool_contract(
         .ok_or("Missing snapshot text")?;
     let field = snapshot
         .lines()
-        .find(|line| line.contains("Browser input"))
+        .find(|line| line.contains("textbox Input for browser contract"))
         .and_then(|line| line.strip_prefix('['))
         .and_then(|line| line.split_once(']'))
         .map(|(id, _)| id)
@@ -318,17 +367,15 @@ fn run_tool_contract(
         Err(error) if error.starts_with("target_closed:") => {}
         _ => return Err("A different conversation could read the active native tab".into()),
     }
-    pane.tool("chrome_click", chat, args(json!({"id": field})), deadline())?;
-    pane.tool(
-        "chrome_type",
-        chat,
-        args(json!({"id": field, "text": "Browser tool contract"})),
-        deadline(),
-    )?;
-    if eval(cdp, None, "document.querySelector('input').value")? != "Browser tool contract" {
-        return Err("The native tool adapter did not click and type using the snapshot ID".into());
-    }
     pane.tool("chrome_close_tab", chat, args(json!({})), deadline())?;
+    let history = cdp.command(None, "Page.getNavigationHistory", json!({}))?;
+    if history["currentIndex"] != 0
+        || history["entries"]
+            .as_array()
+            .is_none_or(|entries| entries.len() != 1 || entries[0]["url"] != "about:blank")
+    {
+        return Err("A closed conversation left entries in the browser history".into());
+    }
     pane.tool(
         "chrome_open",
         "next-chat",
@@ -344,6 +391,42 @@ fn run_tool_contract(
         Err(error) if error.starts_with("stale_document:") => {}
         _ => return Err("An element ref survived a new conversation's tab".into()),
     }
-    println!("Passed: native tool contract and per-conversation isolation");
+    println!("Passed: shared Chrome MCP conformance and native conversation isolation");
+    Ok(())
+}
+
+pub fn start_local_picker(app: &AppHandle, proof: PathBuf) -> Result<()> {
+    let expected = std::env::var("HARNESSLY_CEF_LOCAL_URL")?;
+    let picker = app
+        .get_webview("workspace-picker")
+        .ok_or("The local workspace picker was not created")?;
+    let cdp = Cdp::new(picker)?;
+    let app = app.clone();
+    thread::spawn(move || {
+        let result: Result<()> = (|| {
+            let expected = serde_json::to_string(&expected)?;
+            let script = format!("document.querySelector('#hub-url')?.value === {expected}");
+            let until = Instant::now() + Duration::from_secs(30);
+            loop {
+                let result = eval(&cdp, None, &script);
+                if matches!(result, Ok(Value::Bool(true))) {
+                    std::fs::write(&proof, b"passed\n")?;
+                    println!("Passed: local picker IPC and prefilled hub link");
+                    return Ok(());
+                }
+                if Instant::now() >= until {
+                    return Err(format!("Local picker did not bootstrap: {result:?}").into());
+                }
+                thread::sleep(Duration::from_millis(150));
+            }
+        })();
+        match result {
+            Ok(()) => app.exit(0),
+            Err(error) => {
+                eprintln!("Desktop picker smoke failed: {error}");
+                app.exit(1);
+            }
+        }
+    });
     Ok(())
 }

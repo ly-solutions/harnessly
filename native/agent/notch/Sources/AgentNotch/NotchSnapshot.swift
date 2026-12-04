@@ -29,9 +29,27 @@ struct DesktopChatTarget: Equatable {
     }
 }
 
-struct NotchStep: Equatable {
-    let label: String
-    let at: Date
+struct NotchGate: Decodable, Equatable {
+    struct Item: Decodable, Equatable {
+        struct Option: Decodable, Equatable {
+            let id: String
+            let label: String
+            let scope: String?
+        }
+
+        let text: String
+        let multi: Bool
+        let options: [Option]
+    }
+
+    let id: String
+    let items: [Item]
+}
+
+struct NotchArtifact: Decodable, Equatable {
+    let kind: String
+    let title: String
+    let url: URL?
 }
 
 struct NotchAgent: Equatable, Identifiable {
@@ -44,7 +62,9 @@ struct NotchAgent: Equatable, Identifiable {
     var target: DesktopChatTarget? = nil
     var provider: String? = nil
     var model: String? = nil
-    var steps: [NotchStep] = []
+    var questionID: String? = nil
+    var permissionID: String? = nil
+    var gate: NotchGate? = nil
     var about: String? = nil
 }
 
@@ -54,12 +74,18 @@ struct NotchPermission: Equatable, Identifiable {
     let startedAt: Date
 }
 
+enum NotchComputerActivity: String {
+    case click
+    case type
+}
+
 struct NotchComputerUse: Equatable, Identifiable {
     let id: NotchChatID
     let label: String
     let application: String
     let color: NSColor
     var icon: NSImage? = nil
+    var activity: NotchComputerActivity? = nil
 }
 
 struct NotchCompletion: Equatable, Identifiable {
@@ -68,6 +94,9 @@ struct NotchCompletion: Equatable, Identifiable {
     let date: Date
     var duration: TimeInterval? = nil
     var target: DesktopChatTarget? = nil
+    var answer: String? = nil
+    var artifacts: [NotchArtifact] = []
+    var provider: String? = nil
 }
 
 struct NotchMeeting: Equatable {
@@ -77,6 +106,36 @@ struct NotchMeeting: Equatable {
     let url: URL?
 }
 
+
+struct NotchLimit: Decodable, Equatable {
+    let machineId: String
+    let provider: String
+    let model: String?
+    let window: String
+    let usedPct: Double
+    let resetsAt: Int64
+    var workspaceID: String? = nil
+
+    var remainingPct: Double { 100 - usedPct }
+}
+
+struct NotchInboxItem: Decodable, Equatable {
+    let id: String
+    let kind: String
+    let title: String
+    let text: String?
+    let url: URL?
+    let at: Int64
+    var workspaceID: String? = nil
+}
+struct NotchUpdate: Decodable, Equatable, Sendable {
+    let version: String
+    let note: String
+}
+
+enum NotchUpdateAction: String {
+    case restart, onQuit, dismiss
+}
 
 // The Agent publishes in-memory snapshots as its sources change.
 struct NotchSnapshot: Equatable {
@@ -88,21 +147,32 @@ struct NotchSnapshot: Equatable {
 
     var unreadCompletions: [NotchCompletion] = []
     var meeting: NotchMeeting?
+    var limits: [NotchLimit] = []
+    var inbox: [NotchInboxItem] = []
+
+    var update: NotchUpdate?
 
     var leftWidgets: [NotchWidget] {
         var items: [NotchWidget] = []
         if waitingCount > 0 { items.append(.question) }
         if !computerUse.isEmpty { items.append(.computer) }
+        if compactInbox != nil { items.append(.inbox) }
         if !agents.isEmpty { items.append(.agents) }
         return items
     }
 
     var rightWidgets: [NotchWidget] {
-        var items: [NotchWidget] = []
-        if !unreadCompletions.isEmpty { items.append(.completed) }
-        if meeting != nil { items.append(.meeting) }
+        var items = leftWidgets.filter { $0 != .agents }
+        if highestLimit?.usedPct ?? 0 >= 80 { items.append(.limits) }
+        if !agents.isEmpty { items.append(.agents) }
         return items
     }
+
+    var compactInbox: NotchInboxItem? {
+        inbox.first { $0.kind == "urgent" } ?? inbox.first { $0.kind == "comment" }
+    }
+
+    var highestLimit: NotchLimit? { limits.max { $0.usedPct < $1.usedPct } }
 
     var workingCount: Int { Set(agents.map(\.id)).union(computerUse.map(\.id)).count }
     var waitingCount: Int { agents.filter(\.needsReply).count + permissions.count }
@@ -116,53 +186,41 @@ enum NotchZone: Equatable {
     case left, center, right
 }
 
+enum NotchTab: String, Hashable, CaseIterable {
+    case agents = "Агенты"
+    case inbox = "Входящие"
+    case completed = "Готово"
+}
+
 enum NotchWidget: Hashable {
-    case agents, question, computer, completed, meeting
-
-    var wingWidth: CGFloat {
-        switch self {
-        case .agents: 126
-        case .question: 94
-        case .computer: 98
-        case .completed: 100
-        case .meeting: 108
-        }
-    }
-
-    var height: CGFloat {
-        switch self {
-        case .agents: 344
-        case .question: 156
-        case .computer: 176
-        case .completed: 146
-        case .meeting: 118
-        }
-    }
+    case agents, question, computer, inbox, limits
 }
 
 enum NotchSurface: Hashable {
     case widget(NotchWidget)
     case chat(NotchChatID)
 
-    var height: CGFloat {
-        switch self {
-        case .widget(let widget): widget.height
-        case .chat: 318
-        }
-    }
-
     var width: CGFloat {
         switch self {
-        case .widget(.agents), .chat: 440
+        case .widget(.agents), .widget(.inbox), .chat: 460
         case .widget: 400
         }
     }
 }
 
 struct NotchPeek: Equatable {
-    enum Kind { case completion, reply }
+    enum Kind { case completion, reply, inbox }
 
     let kind: Kind
     let title: String
     let subtitle: String
+    var item: NotchInboxItem? = nil
+
+    var width: CGFloat {
+        switch kind {
+        case .reply: 360
+        case .inbox: item?.kind == "access_decision" ? 430 : 420
+        case .completion: 420
+        }
+    }
 }

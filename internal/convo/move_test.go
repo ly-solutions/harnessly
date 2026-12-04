@@ -2,6 +2,7 @@ package convo
 
 import (
 	"bytes"
+	"os"
 	"strings"
 	"testing"
 
@@ -87,5 +88,31 @@ func TestBlockedConversationTakesNoMessages(t *testing.T) {
 	delete(blocked, r.id)
 	if res := r.send("m3", "released", wire.ModeQueue); res.R == wire.ResultRefused {
 		t.Fatalf("refused after the hold ended: %+v", res)
+	}
+}
+
+func TestMoveOpenContinuesACodexRolloutUnderTargetSettings(t *testing.T) {
+	r, _ := handoffRig(t)
+	rollout := []byte(strings.Join([]string{
+		`{"timestamp":"2026-01-01T10:00:00Z","type":"session_meta","payload":{"id":"11111111-1111-4111-8111-111111111111","cwd":"/source","originator":"source","cli_version":"0.173.0","instructions":"source startup"}}`,
+		`{"timestamp":"2026-01-01T10:00:01Z","type":"turn_context","payload":{"approval_policy":"never","cwd":"/source"}}`,
+		`{"timestamp":"2026-01-01T10:00:02Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"old user prompt"}]}}`,
+	}, "\n"))
+	id, code := r.rt.MoveOpen(MoveOpen{Title: "Work", Cwd: r.dir, History: []byte("portable history"), Provider: wire.ProviderCodex,
+		CodexDir: t.TempDir(), CodexRollout: rollout})
+	if code != "" || id == "" {
+		t.Fatalf("open native move: %q, %q", id, code)
+	}
+	start := r.launcher.launched[len(r.launcher.launched)-1]
+	if start.ID != id || start.ResumeSessionID == "" || start.ResumeSessionID == "11111111-1111-4111-8111-111111111111" {
+		t.Fatalf("wrong native session: %+v", start)
+	}
+	stored, err := os.ReadFile(start.TranscriptPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(stored, []byte(start.ResumeSessionID)) || !bytes.Contains(stored, []byte("old user prompt")) ||
+		bytes.Contains(stored, []byte("/source")) || bytes.Contains(stored, []byte("approval_policy")) {
+		t.Fatal("portable rollout did not preserve the message while removing the source's settings")
 	}
 }
