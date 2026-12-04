@@ -78,26 +78,6 @@ jobs:
             ~/Library/Caches/tauri-cef
             native/cef/target
           key: ${{ runner.os }}-${{ runner.arch }}-cef-rust-1.95.0-${{ hashFiles('native/cef/Cargo.lock') }}
-      - name: Bundle and sign with the CEF sandbox enabled
-        env:
-          TAURI_CEF_HELPER_USE_APP_BINARY: "1"
-        run: |
-          cargo tauri build --features smoke --bundles app \
-            --config '{"bundle":{"macOS":{"signingIdentity":"-"}}}' -- --locked
-      - name: Verify the signed app and nested CEF code
-        run: |
-          app="target/release/bundle/macos/$(jq -er .productName tauri.conf.json).app"
-          test -d "$app"
-          echo "CEF_BUNDLE=$PWD/$app" >> "$GITHUB_ENV"
-          test -d "$app/Contents/Frameworks/Chromium Embedded Framework.framework"
-          find "$app/Contents/Frameworks" -name '*Helper*.app' -print | tee "$RUNNER_TEMP/cef-helpers"
-          test -s "$RUNNER_TEMP/cef-helpers"
-          codesign --verify --deep --strict --verbose=2 "$app"
-          codesign --display --verbose=4 "$app"
-      - name: Run CEF smoke in the signed app
-        run: python3 tests/run-smoke.py "$CEF_BUNDLE"
-      - name: Archive the app preserving macOS bundle links
-        run: ditto -c -k --keepParent "$CEF_BUNDLE" "$RUNNER_TEMP/Harnessly-CEF-smoke.zip"
       - uses: pnpm/action-setup@v6
         with:
           package_json_file: web/package.json
@@ -131,13 +111,33 @@ jobs:
           ln "$bin/harnessly-machine" "$bin/agent"
           echo "HARNESSLY_RUNTIME_BUNDLE=$bin" >> "$GITHUB_ENV"
           echo "E2E_BIN_DIR=$bin" >> "$GITHUB_ENV"
-      - name: Sign and install the journey app
+      - name: Stage the Agent before signing either app
+        run: scripts/prepare-agent-bundle.sh "$RUNNER_TEMP/desktop-bundle"
+      - name: Bundle and sign with the CEF sandbox enabled
         env:
-          RUSTUP_TOOLCHAIN: "1.96.0"
+          TAURI_CEF_HELPER_USE_APP_BINARY: "1"
+        run: |
+          cargo tauri build --features smoke --bundles app \
+            --config "$RUNNER_TEMP/desktop-bundle/bundle.json" -- --locked
+      - name: Verify the signed app and nested CEF code
+        run: |
+          app="target/release/bundle/macos/$(jq -er .productName tauri.conf.json).app"
+          test -d "$app"
+          echo "CEF_BUNDLE=$PWD/$app" >> "$GITHUB_ENV"
+          test -d "$app/Contents/Frameworks/Chromium Embedded Framework.framework"
+          find "$app/Contents/Frameworks" -name '*Helper*.app' -print | tee "$RUNNER_TEMP/cef-helpers"
+          test -s "$RUNNER_TEMP/cef-helpers"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign --display --verbose=4 "$app"
+      - name: Run CEF smoke in the signed app
+        run: python3 tests/run-smoke.py "$CEF_BUNDLE"
+      - name: Archive the app preserving macOS bundle links
+        run: ditto -c -k --keepParent "$CEF_BUNDLE" "$RUNNER_TEMP/Harnessly-CEF-smoke.zip"
+      - name: Install the signed journey app
         run: |
           app="$RUNNER_TEMP/Harnessly.app"
           ditto "$CEF_BUNDLE" "$app"
-          scripts/package-macos.sh "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
           codesign --display --verbose=4 "$app"
           echo "HARNESSLY_TEST_MAC_APP=$app" >> "$GITHUB_ENV"
       - name: Open the installed app's picker with the bundled Agent
@@ -166,11 +166,9 @@ jobs:
           TAURI_CEF_HELPER_USE_APP_BINARY: "1"
         run: |
           cargo tauri build --bundles app \
-            --config '{"bundle":{"macOS":{"signingIdentity":"-"}}}' -- --locked
+            --config "$RUNNER_TEMP/desktop-bundle/bundle.json" -- --locked
       - name: Sign, mount and verify the arm64 disk image
         if: github.event_name != 'pull_request'
-        env:
-          RUSTUP_TOOLCHAIN: "1.96.0"
         run: |
           scripts/package-macos.sh "$CEF_BUNDLE" "$RUNNER_TEMP/Harnessly-macOS-arm64.dmg"
       - uses: actions/upload-artifact@v7

@@ -101,6 +101,29 @@ jobs:
           codesign --verify --strict "$agent"
           [ "$("$agent" --version)" = "Harnessly Agent XPC 1" ]
           "$app/Contents/MacOS/harnessly-machine" --version
+      - name: Open signed XPC to the registered login agent
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/Harnessly.app"
+          entry="$app/Contents/MacOS/LoginItemSmoke"
+          cat > "$app/Contents/Info.plist" <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+          <key>CFBundleExecutable</key><string>LoginItemSmoke</string>
+          <key>CFBundleIdentifier</key><string>ru.harnessly.desktop</string>
+          <key>CFBundleName</key><string>Harnessly Login Item Smoke</string>
+          <key>CFBundlePackageType</key><string>APPL</string>
+          <key>CFBundleVersion</key><string>1</string>
+          </dict></plist>
+          PLIST
+          swiftc -target "$(uname -m)-apple-macosx14.0" -swift-version 5 -parse-as-library \
+            -import-objc-header native/bridge/AgentXPC.gen.h \
+            native/bridge/AgentXPCSigning.swift native/agent/tests/XPCLoginItemSmoke.swift -o "$entry"
+          codesign --force --options runtime --sign - "$app"
+          codesign --verify --deep --strict "$app"
+          "$entry"
       - name: Run the 15-case macOS desktop benchmark
         if: inputs.desktop_benchmark
         run: bash tools/desktop-computer-bench/run-fixture.sh "$RUNNER_TEMP/computer-bench.json"
