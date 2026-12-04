@@ -36,4 +36,33 @@ if ! curl -fsS --max-time 480 "$HARNESSLY_GROUNDING_LOCAL_URL/chat/completions" 
   exit 1
 fi
 echo 'Holo2 model loaded and generated a warm-up response'
-bash tools/desktop-computer-bench/run-fixture.sh "$1" --case safari_ground
+"$dir/venv/bin/python" - "$dir/vision-warmup.json" <<'PYIMAGE'
+import base64
+import io
+import json
+import sys
+from PIL import Image, ImageDraw, ImageFont
+
+canvas = Image.new("RGB", (1280, 720), "#f8f9fa")
+draw = ImageDraw.Draw(canvas)
+draw.rounded_rectangle((290, 200, 520, 275), radius=12, fill="#3441a7")
+draw.text((315, 220), "Pointer sample", fill="white", font=ImageFont.load_default(size=30))
+encoded = io.BytesIO()
+canvas.save(encoded, format="JPEG")
+contents = [
+    {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(encoded.getvalue()).decode()}},
+    {"type": "text", "text": "Locate the button labelled Pointer sample. Return only a JSON object with integer x and y coordinates on a scale of 0 to 1000."},
+]
+with open(sys.argv[1], "w") as out:
+    json.dump({"model": "mlx-community/Holo2-4B-4bit", "messages": [{"role": "user", "content": contents}], "temperature": 0, "max_tokens": 64}, out)
+PYIMAGE
+if ! curl -fsS --max-time 120 "$HARNESSLY_GROUNDING_LOCAL_URL/chat/completions" -H 'Content-Type: application/json' \
+        --data-binary "@$dir/vision-warmup.json" --write-out 'Vision warmup: %{time_total} s\n' -o "$dir/vision-out.json"; then
+  tail -80 "$dir/server.log"
+  exit 1
+fi
+jq -r '.choices[0].message.content // "no model content"' "$dir/vision-out.json" | cut -c1-160
+if ! bash tools/desktop-computer-bench/run-fixture.sh "$1" --case safari_ground; then
+  tail -80 "$dir/server.log"
+  exit 1
+fi
