@@ -15,9 +15,11 @@ use winit::{
 };
 
 pub(crate) struct StartupWindow {
-  pub(crate) label: String,
-  pub(crate) attributes: WindowAttributes,
-  pub(crate) prepare: Box<dyn FnOnce(*mut c_void) + Send + Sync>,
+  label: String,
+  title: String,
+  size: (f64, f64),
+  minimum: (f64, f64),
+  prepare: Box<dyn FnOnce(*mut c_void) + Send + Sync>,
 }
 
 pub(crate) type PreparedStartupWindow = (String, Box<dyn Window>);
@@ -32,11 +34,9 @@ impl StartupWindow {
   ) -> Self {
     Self {
       label,
-      attributes: WindowAttributes::default()
-        .with_title(title)
-        .with_surface_size(LogicalSize::new(size.0, size.1))
-        .with_min_surface_size(LogicalSize::new(minimum.0, minimum.1))
-        .with_visible(false),
+      title,
+      size,
+      minimum,
       prepare: Box::new(prepare),
     }
   }
@@ -63,9 +63,14 @@ struct Launch {
 impl ApplicationHandler for Launch {
   fn can_create_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
     if let Some(window) = self.window.take() {
+      let attributes = WindowAttributes::default()
+        .with_title(window.title)
+        .with_surface_size(LogicalSize::new(window.size.0, window.size.1))
+        .with_min_surface_size(LogicalSize::new(window.minimum.0, window.minimum.1))
+        .with_visible(false);
       self.prepared = Some(
         event_loop
-          .create_window(window.attributes)
+          .create_window(attributes)
           .map(|native| {
             let nswindow = super::nswindow(native.as_ref());
             (window.prepare)(Retained::as_ptr(&nswindow).cast_mut().cast());
