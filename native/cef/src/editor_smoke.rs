@@ -44,9 +44,9 @@ pub(crate) fn quit(view: &Webview) -> Result<()> {
     key(view, b'q', 12)
 }
 
-pub(crate) fn wait_for_active_window(view: &Webview) -> Result<()> {
+pub(crate) fn wait_for_active_window(view: &Webview, label: &str) -> Result<()> {
     wait(
-        "the workspace to become the active AppKit window after SSO",
+        &format!("the {label} to become the active AppKit window"),
         || {
             let window = view.window();
             let active = on_main(view.app_handle().clone(), move |_| {
