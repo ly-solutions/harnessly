@@ -1,0 +1,101 @@
+name: native-cef-startup-frontend
+
+on:
+  push:
+    branches: [bench/hrn-1933-startup-frontend]
+    paths:
+      - .github/workflows/native-cef-startup-frontend.yml
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: harnessly-cef-macos-arm64-smoke
+          run-id: 47428640093
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/signed-activation-app
+      - name: Install the unchanged signed CEF benchmark app
+        run: |
+          test "$(uname -m)" = arm64
+          mkdir -p "$HOME/Applications"
+          ditto -x -k "$RUNNER_TEMP/signed-activation-app/Harnessly-CEF-smoke.zip" "$HOME/Applications"
+          app="$HOME/Applications/Harnessly.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          echo "HARNESSLY_TEST_MAC_APP=$app" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Prepare the browser and macOS window probe
+        run: |
+          brew install tmux bash
+          echo "HARNESSLY_TEST_BASH=$(brew --prefix bash)/bin/bash" >> "$GITHUB_ENV"
+          pnpm --dir web install --frozen-lockfile
+          pnpm --dir web exec playwright install chromium
+          xcrun swiftc -O tools/desktop-bench/window-probe.swift -o "$RUNNER_TEMP/first-window"
+          native/cef/tests/macos-test-ca.sh install "$RUNNER_TEMP/desktop-tls"
+      - name: Build and profile both frontend variants on this Mac
+        env:
+          CGO_ENABLED: '0'
+          GOFLAGS: -mod=readonly
+          HARNESSLY_PERF_SOURCEMAPS: '1'
+          PW_CHANNEL: chromium
+          HARNESSLY_TEST_MAC_TLS: ${{ runner.temp }}/desktop-tls
+          NODE_EXTRA_CA_CERTS: ${{ runner.temp }}/desktop-tls/ca.pem
+          HARNESSLY_TEST_MAC_PERF: '1'
+          HARNESSLY_TEST_MAC_STARTUP_ONLY: '1'
+          HARNESSLY_TEST_MAC_STARTUP_PROFILE: '1'
+          HARNESSLY_TEST_MAC_WINDOW_PROBE: ${{ runner.temp }}/first-window
+        run: |
+          git fetch origin 7d04aaad0d1289ad794bda27b82a603b21bb4c32
+          bin="$RUNNER_TEMP/desktop-bins"
+          mkdir "$bin"
+          go build -o "$bin/desktop-tls-proxy" native/cef/tests/tlsproxy.go
+          ln -s "$HARNESSLY_TEST_MAC_APP/Contents/MacOS/harnessly-machine" "$bin/agent"
+          ln -s "$HARNESSLY_TEST_MAC_APP/Contents/MacOS/harnessly" "$bin/harnessly"
+          export E2E_BIN_DIR="$bin" HARNESSLY_TEST_TLS_PROXY="$bin/desktop-tls-proxy"
+          files=(web/app/next/ui/use-fit-field.ts web/app/next/ui/use-flip.ts)
+          result=0
+          for mode in before after; do
+            source=HEAD
+            if [ "$mode" = before ]; then source=7d04aaad0d1289ad794bda27b82a603b21bb4c32; fi
+            git restore --source "$source" -- "${files[@]}"
+            proof="$RUNNER_TEMP/frontend-$mode"
+            mkdir -p "$proof/assets" "$proof/logs"
+            pnpm --dir web build:bundle
+            cp web/dist/assets/*.js web/dist/assets/*.map "$proof/assets/"
+            go build -tags webui -o "$bin/hub" ./cmd/hub
+            go build -tags webui -o "$bin/runtime" ./cmd/runtime
+            rm -rf web/e2e-hub-report
+            E2E_LOGS_DIR="$proof/logs" pnpm --dir web exec playwright test \
+              --config playwright.hub.config.ts e2e-hub/desktop-macos.spec.ts || result=1
+            if [ -f web/e2e-hub-report/index.html ]; then mv web/e2e-hub-report "$proof/report"; fi
+          done
+          exit "$result"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: harnessly-startup-frontend-comparison
+          path: |
+            ${{ runner.temp }}/frontend-before
+            ${{ runner.temp }}/frontend-after
+      - name: Remove the journey's test issuer
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 2
+        run: native/cef/tests/macos-test-ca.sh remove "$RUNNER_TEMP/desktop-tls"

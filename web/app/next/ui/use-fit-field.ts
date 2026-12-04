@@ -62,6 +62,9 @@ export const useFitField = (fieldRef: RefObject<HTMLTextAreaElement | null>, val
     const shown = shownRef.current;
     const added = onlyAdded(shown.value, value) && growRef.current?.playState !== 'running';
     shown.value = value;
+    // The untouched empty textarea already has its one-row height. A field
+    // cleared after fitting still has an inline height and shrinks normally.
+    if (value === '' && field.style.height === '') return;
     if (!added || (!shown.capped && field.scrollHeight > field.clientHeight)) {
       const fit = fitHeight(field, growRef.current, true);
       growRef.current = fit.grow;
@@ -80,6 +83,7 @@ export const useFitField = (fieldRef: RefObject<HTMLTextAreaElement | null>, val
     // A width change mid-ease goes on easing to the height of the new width; otherwise the field just takes it.
     const fit = () => {
       frame = 0;
+      if (shownRef.current.value === '' && field.style.height === '') return;
       const easing = growRef.current?.playState === 'running';
       const next = fitHeight(field, growRef.current, easing);
       growRef.current = next.grow;
@@ -100,6 +104,11 @@ export const useFitField = (fieldRef: RefObject<HTMLTextAreaElement | null>, val
 
 /** Whether the field's capped text goes on past its top and its bottom edge: the stylesheet fades those edges. */
 const markEdges = (field: HTMLTextAreaElement) => {
+  if (field.value === '') {
+    field.dataset.fadeTop = 'false';
+    field.dataset.fadeBottom = 'false';
+    return;
+  }
   const cap = Number.parseFloat(getComputedStyle(field).maxHeight);
   const capped = field.scrollHeight > cap + 1;
   field.dataset.fadeTop = String(capped && field.scrollTop > 1);
