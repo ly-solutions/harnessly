@@ -8,7 +8,12 @@ fi
 echo 'Metal device is available'
 dir=$(mktemp -d "$RUNNER_TEMP/holo2-smoke.XXXXXX")
 pid=
+probe_pid=
 cleanup() {
+  if [ -n "$probe_pid" ]; then
+    kill "$probe_pid" 2>/dev/null || true
+    wait "$probe_pid" 2>/dev/null || true
+  fi
   if [ -n "$pid" ]; then
     kill "$pid" 2>/dev/null || true
     wait "$pid" 2>/dev/null || true
@@ -62,7 +67,12 @@ if ! curl -fsS --max-time 120 "$HARNESSLY_GROUNDING_LOCAL_URL/chat/completions" 
   exit 1
 fi
 jq -r '.choices[0].message.content // "no model content"' "$dir/vision-out.json" | cut -c1-160
+"$dir/venv/bin/python" tools/desktop-computer-bench/model-probe.py "$RUNNER_TEMP/grounding-proof" > "$dir/probe.log" 2>&1 &
+probe_pid=$!
+sleep 1
+export HARNESSLY_GROUNDING_LOCAL_URL=http://127.0.0.1:8766/v1
 if ! bash tools/desktop-computer-bench/run-fixture.sh "$1" --case safari_ground; then
+  tail -60 "$dir/probe.log"
   tail -80 "$dir/server.log"
   exit 1
 fi

@@ -84,9 +84,11 @@ jobs:
           swiftc native/agent/Computer{Capture,Cursor,Scheduler}.swift native/agent/tests/ComputerCaptureTests.swift -o "$RUNNER_TEMP/computer-capture-tests"
           "$RUNNER_TEMP/computer-capture-tests"
       - uses: actions/setup-go@v6
+        if: "!inputs.model_grounding"
         with:
           go-version-file: go.mod
       - name: Build the local runtime and machine agent
+        if: "!inputs.model_grounding"
         run: |
           set -euo pipefail
           bundle="$RUNNER_TEMP/desktop-binaries"
@@ -98,12 +100,15 @@ jobs:
         run: |
           set -euo pipefail
           app="$RUNNER_TEMP/Harnessly.app"
-          HARNESSLY_RUNTIME_BUNDLE="$RUNNER_TEMP/desktop-binaries" native/agent/build-macos.sh "$app"
+          if [ -d "$RUNNER_TEMP/desktop-binaries" ]; then
+            export HARNESSLY_RUNTIME_BUNDLE="$RUNNER_TEMP/desktop-binaries"
+          fi
+          native/agent/build-macos.sh "$app"
           agent="$app/Contents/MacOS/Harnessly Agent"
           plutil -lint "$app/Contents/Library/LaunchAgents/ru.harnessly.desktop.agent.plist"
           codesign --verify --strict "$agent"
           [ "$("$agent" --version)" = "Harnessly Agent XPC 1" ]
-          "$app/Contents/MacOS/harnessly-machine" --version
+          if [ -x "$app/Contents/MacOS/harnessly-machine" ]; then "$app/Contents/MacOS/harnessly-machine" --version; fi
       - uses: actions/setup-python@v6
         if: inputs.model_grounding
         with:
@@ -111,6 +116,11 @@ jobs:
       - name: Probe Metal and run the live Holo2 grounding case
         if: inputs.model_grounding
         run: bash tools/desktop-computer-bench/model-ci.sh "$RUNNER_TEMP/model-bench.json"
+      - uses: actions/upload-artifact@v7
+        if: always() && inputs.model_grounding
+        with:
+          name: macos-model-fixture
+          path: ${{ runner.temp }}/grounding-proof
       - name: Run the 15-case macOS desktop benchmark
         if: inputs.desktop_benchmark
         run: bash tools/desktop-computer-bench/run-fixture.sh "$RUNNER_TEMP/computer-bench.json"
