@@ -30,14 +30,12 @@ jobs:
           path: ${{ runner.temp }}/candidate
       - name: Verify the signed app and run the notch owner-session assertions
         shell: bash
-        env:
-          HARNESSLY_CEF_SKIP_VOICE_SMOKE: "1"
         run: |
           test "$(uname -m)" = arm64
           ditto -x -k "$RUNNER_TEMP/candidate/Harnessly-CEF-smoke.zip" "$RUNNER_TEMP/signed"
           app="$RUNNER_TEMP/signed/Harnessly.app"
           codesign --verify --deep --strict --verbose=2 "$app"
-          python3 native/cef/tests/run-smoke.py "$app" | tee "$RUNNER_TEMP/notch-smoke.log"
+          python3 native/cef/tests/run-notch-smoke.py "$app" | tee "$RUNNER_TEMP/notch-smoke.log"
           grep -F 'Passed: notch choice and text, paired-owner check in the hosted CEF session' "$RUNNER_TEMP/notch-smoke.log"
       - name: Confirm the file went only into the selected chat
         if: inputs.verify_attachment
