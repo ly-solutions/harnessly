@@ -62,7 +62,7 @@ func DeviceMCPGrant(name string) string {
 	case "files_list", "files_read", "files_write":
 		return GrantFiles
 	case "computer_list_apps", "computer_snapshot", "computer_click", "computer_type", "computer_zoom",
-		"computer_acquire", "computer_release", "computer_ground":
+		"computer_acquire", "computer_release", "computer_ground", "computer_batch", "computer_shortcuts":
 		return GrantScreen
 	}
 	return ""

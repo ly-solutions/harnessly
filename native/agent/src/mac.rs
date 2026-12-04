@@ -40,9 +40,20 @@ extern "C" fn hl_agent_start(root: *const c_char) -> bool {
     else {
         return false;
     };
-    let Ok(registry) = Registry::open(PathBuf::from(root), runtime.handle().clone()) else {
+    let root = PathBuf::from(root);
+    if std::fs::create_dir_all(&root).is_err() {
+        return false;
+    }
+    let Ok(listener) = crate::local_mcp::bind(&root) else {
         return false;
     };
+    let Ok(registry) = Registry::open(root, runtime.handle().clone()) else {
+        return false;
+    };
+    let local = registry.clone();
+    runtime.spawn(async move {
+        let _ = crate::local_mcp::serve(listener, local).await;
+    });
     PROCESS
         .set(Process {
             _runtime: runtime,
@@ -50,6 +61,21 @@ extern "C" fn hl_agent_start(root: *const c_char) -> bool {
             local: Mutex::new(LocalRuns::default()),
         })
         .is_ok()
+}
+
+#[no_mangle]
+extern "C" fn hl_agent_stdio(root: *const c_char, workspace: *const c_char) -> bool {
+    let Ok(root) = read_string(root) else {
+        return false;
+    };
+    let Ok(workspace) = read_string(workspace) else {
+        return false;
+    };
+    crate::local_mcp::stdio(
+        std::path::Path::new(&root),
+        std::ffi::OsStr::new(&workspace),
+    )
+    .is_ok()
 }
 
 #[no_mangle]

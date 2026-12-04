@@ -18,6 +18,7 @@ binary="$app/Contents/MacOS/Harnessly Agent"
 swiftc -target "$(uname -m)-apple-macosx14.0" -swift-version 5 -parse-as-library -O -import-objc-header "$src/Agent-Bridging-Header.h" \
   "$src/../bridge/AgentXPCSigning.swift" "$src/Agent.swift" "$src/AgentMenu.swift" "$src/ComputerUse.swift" "$src/ScreenShield.swift" "$src/DesktopNotifications.swift" \
   "$src/ComputerApproval.swift" "$src/ComputerCapture.swift" "$src/ComputerCursor.swift" "$src/ComputerGrounder.swift" "$src/ComputerScheduler.swift" \
+  "$src/ComputerAccessibility.swift" "$src/ComputerSkyLight.swift" \
   "$CARGO_TARGET_DIR/$target/release/libharnessly_agent.a" \
   -framework AppKit -framework Security -framework CoreGraphics -framework SystemConfiguration \
   -framework ApplicationServices -framework Carbon -framework IOKit -framework ScreenCaptureKit -framework UserNotifications \

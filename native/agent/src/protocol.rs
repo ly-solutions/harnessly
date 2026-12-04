@@ -27,6 +27,8 @@ const COMPUTER_NAMES: &[&str] = &[
     "computer_type",
     "computer_zoom",
     "computer_ground",
+    "computer_batch",
+    "computer_shortcuts",
     "computer_acquire",
     "computer_release",
 ];

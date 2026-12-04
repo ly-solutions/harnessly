@@ -6,6 +6,10 @@ Start with `computer_snapshot` and an application bundle ID. The default `som` v
 
 Input reserves the target window for 20 seconds. An agent can renew the lease with `computer_acquire` and release all its windows on that Mac with `computer_release`. Other agents can still observe the window. Foreground input asks for consent on the Mac and waits for exclusive foreground control. Press ⌘⇧Esc on the Mac to stop computer use.
 
+`computer_shortcuts` discovers and invokes workflows explicitly configured by the Mac's operator in `HARNESSLY_COMPUTER_SHORTCUTS`, one Shortcut name per line. Each invocation needs local confirmation. `computer_batch` can run up to eight Accessibility steps in one target window. Provide the exact label for each step and the expected label or value after the step. The runner refreshes the tree between actions and stops at the first outcome it cannot verify. A recorded workflow can reuse this format and choose one plan from several candidates before dispatch.
+
+The operator can restrict access to a comma-separated set of bundle IDs in `HARNESSLY_COMPUTER_ALLOWED_APPS`. System authorization prompts, terminal apps, password managers, and Harnessly windows are protected. The supported background event route uses Core Graphics. An experimental SkyLight pointer route can be enabled in the Agent process environment with `HARNESSLY_COMPUTER_SKYLIGHT=1`. Its private API may change on macOS updates. See [Cua's SkyLight ABI notes](https://raw.githubusercontent.com/trycua/cua/main/libs/cua-driver/rust/crates/platform-macos/src/input/skylight.rs).
+
 ## Optional UI grounding
 
 `computer_ground` searches Accessibility labels first. If one exact match is actionable, the tool returns its index. A configured model can locate a visible control on a window with sparse Accessibility data. The local model evaluates a full frame and a Retina crop around its first candidate. The tool returns a proposed point in window coordinates that the caller can verify before clicking.

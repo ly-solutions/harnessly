@@ -22,13 +22,24 @@ private struct ComputerRequest {
               let conversation = call["conversationId"] as? String,
               let tool = call["name"] as? String,
               let arguments = call["arguments"] as? [String: Any] else { return nil }
+        self.init(workspace: workspace, machine: call["machineId"] as? String ?? "", conversation: conversation,
+                  tool: tool, arguments: arguments, deadline: deadline, generation: generation)
+    }
+
+    private init(workspace: String, machine: String, conversation: String, tool: String, arguments: [String: Any],
+                 deadline: DispatchTime, generation: UInt64) {
         self.workspace = workspace
-        self.machine = call["machineId"] as? String ?? ""
+        self.machine = machine
         self.conversation = conversation
         self.tool = tool
         self.arguments = arguments
         self.deadline = deadline
         self.generation = generation
+    }
+
+    func using(_ tool: String, _ arguments: [String: Any]) -> ComputerRequest {
+        ComputerRequest(workspace: workspace, machine: machine, conversation: conversation, tool: tool,
+                        arguments: arguments, deadline: deadline, generation: generation)
     }
 }
 
@@ -53,6 +64,7 @@ final class ComputerUse {
     static let shared = ComputerUse()
 
     private var snapshots: [String: IndexedSnapshot] = [:]
+    private var axReads: [String: Task<ComputerAXTree, Error>] = [:]
     private var targetUpdates: [pid_t: UInt64] = [:]
     private var active = true
     private var locked = false
@@ -64,6 +76,8 @@ final class ComputerUse {
     private let scheduler = ComputerScheduler()
     private let cursors = ComputerCursors()
     private let grounder = ComputerGrounder()
+    private let skyLight = ComputerSkyLight()
+    private let axObservers = ComputerAXObservers()
     private var approval: ComputerApproval?
 
     var cursorState: [ComputerCursorState] { cursors.state }
@@ -123,6 +137,8 @@ final class ComputerUse {
         cancellation &+= 1
         snapshots.removeAll()
         targetUpdates.removeAll()
+        for read in axReads.values { read.cancel() }
+        axObservers.clear()
         scheduler.reset()
         cursors.clear()
         approval?.close()
@@ -191,6 +207,10 @@ final class ComputerUse {
                 content = try await zoom(request)
             case "computer_ground":
                 content = try await ground(request, check: check)
+            case "computer_batch":
+                content = try await batch(request, check: check)
+            case "computer_shortcuts":
+                content = try await shortcut(request, check: check)
             case "computer_click", "computer_type":
                 content = try await interact(request, check: check)
             case "computer_acquire":
@@ -207,7 +227,7 @@ final class ComputerUse {
             do {
                 try check()
             } catch {
-                if request.tool == "computer_click" || request.tool == "computer_type" {
+                if ["computer_click", "computer_type", "computer_batch", "computer_shortcuts"].contains(request.tool) {
                     throw ComputerRefusal("outcome_unknown", "Input may have been applied before the interruption")
                 }
                 throw error
@@ -255,6 +275,10 @@ final class ComputerUse {
         let revision = targetUpdates[pid, default: 0]
         let ax = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(ax, 0.1)
+        if mode != "vision", axObservers.observe(app, root: ax) {
+            try await Task.sleep(nanoseconds: 250_000_000)
+        }
+        try check()
         let windows = try await availableWindows(pid: pid)
         try check()
         var axWindow = activeWindow(ax)
@@ -279,20 +303,37 @@ final class ComputerUse {
         let document = axWindow.flatMap { attribute($0, "AXDocument") as? String }
         try check()
         let bounds = scWindow?.frame ?? expectedBounds
-        var elements: [AXUIElement] = []
-        var rows: [[String: Any]] = []
-        var remaining = 350
+        let tree: ComputerAXTree
         if mode != "vision", let axWindow {
-            try await index(axWindow, origin: bounds?.origin ?? .zero, level: 0, remaining: &remaining,
-                            elements: &elements, rows: &rows, check: check)
+            let seed = ComputerAXSeed(root: axWindow, origin: bounds?.origin ?? .zero)
+            let workspace = request.workspace
+            let generation = request.generation
+            let deadline = request.deadline
+            let read = Task.detached(priority: .userInitiated) {
+                try buildComputerAXTree(seed) {
+                    guard !Task.isCancelled, DispatchTime.now() < deadline else {
+                        throw ComputerRefusal("ui_unavailable", "The Accessibility read was interrupted")
+                    }
+                    guard workspace.withCString({ hl_agent_can_dispatch($0, false, generation) }) else {
+                        throw ComputerRefusal("needs_permission", "Computer use was paused or revoked")
+                    }
+                }
+            }
+            axReads[request.scope] = read
+            defer { axReads.removeValue(forKey: request.scope) }
+            tree = try await read.value
+        } else {
+            tree = ComputerAXTree(elements: [], rows: [], exhausted: false)
         }
+        try check()
+        let rows = tree.rows
         guard axWindow != nil || scWindow != nil else { throw ComputerRefusal("target_closed", "The app has no available window") }
         let id = UUID().uuidString
         var info: [String: Any] = ["snapshot": id, "app": bundle, "elements": rows, "mode": mode,
                                    "frontmost": app.isActive, "content_is_untrusted": true]
         if let scWindow { info["target"] = ["pid": Int(pid), "window_id": Int(scWindow.windowID)] }
         if mode != "vision" {
-            info["degraded"] = remaining == 0 || rows.count == 250 || !rows.contains { row in
+            info["degraded"] = tree.exhausted || !rows.contains { row in
                 (row["actions"] as? [String])?.contains(kAXPressAction) == true
                     || ["AXTextField", "AXTextArea", "AXComboBox"].contains(row["role"] as? String ?? "")
             }
@@ -331,7 +372,7 @@ final class ComputerUse {
         }
         snapshots[request.scope] = IndexedSnapshot(id: id, bundle: bundle, pid: pid, launched: app.launchDate,
                                                     axWindow: axWindow, document: document, windowID: scWindow?.windowID,
-                                                    bounds: bounds, elements: elements, labels: labels,
+                                                    bounds: bounds, elements: tree.elements, labels: labels,
                                                     expiry: .now() + .seconds(90))
         return [text(info)] + (image.map { [$0] } ?? [])
     }
@@ -444,6 +485,129 @@ final class ComputerUse {
         return [text(fallback)]
     }
 
+    private struct BatchStep {
+        let label: String
+        let verifies: String
+        let value: String?
+
+        init?(_ raw: [String: Any]) {
+            guard let label = raw["element_description"] as? String, !label.isEmpty, label.utf8.count <= 512,
+                  let verifies = raw["verify_text"] as? String, !verifies.isEmpty, verifies.utf8.count <= 512 else { return nil }
+            if raw["text"] != nil {
+                guard let value = raw["text"] as? String, value.utf16.count <= 8_192 else { return nil }
+                self.value = value
+            } else {
+                self.value = nil
+            }
+            self.label = label
+            self.verifies = verifies
+        }
+    }
+
+    private func batch(_ request: ComputerRequest, check: @escaping () throws -> Void) async throws -> [[String: Any]] {
+        guard let actions = request.arguments["steps"] as? [[String: Any]], !actions.isEmpty, actions.count <= 8 else {
+            throw ComputerRefusal("invalid_request", "Provide between one and eight steps")
+        }
+        let steps = actions.compactMap(BatchStep.init)
+        guard steps.count == actions.count else {
+            throw ComputerRefusal("invalid_request", "Each step needs an exact element label and the expected AX text")
+        }
+        let original = try checkedSnapshot(request)
+        guard let id = original.windowID else {
+            throw ComputerRefusal("ui_unavailable", "A batch needs one stable target window")
+        }
+        try reserve(original, for: request)
+        let observation = request.using("computer_snapshot", [
+            "target": ["pid": Int(original.pid), "window_id": Int(id)], "mode": "ax",
+        ])
+        func read() async throws -> (String, [[String: Any]]) {
+            let content = try await snapshot(observation, check: check)
+            guard let string = content.first?["text"] as? String,
+                  let data = try? JSONSerialization.jsonObject(with: Data(string.utf8)) as? [String: Any],
+                  let id = data["snapshot"] as? String, let rows = data["elements"] as? [[String: Any]] else {
+                throw ComputerRefusal("ui_unavailable", "The batch could not read the target's Accessibility tree")
+            }
+            return (id, rows)
+        }
+
+        var (token, rows) = try await read()
+        var outcomes: [[String: Any]] = []
+        for (index, step) in steps.enumerated() {
+            func expectedStateIsPresent() -> Bool {
+                rows.contains { row in row["name"] as? String == step.verifies || row["value"] as? String == step.verifies }
+            }
+            if expectedStateIsPresent() {
+                outcomes.append(["step": index + 1, "effect": "confirmed", "already_satisfied": true])
+                continue
+            }
+            do {
+                let matches = rows.filter { row in
+                    let name = row["name"] as? String
+                    let role = row["role"] as? String
+                    if step.value == nil {
+                        return name == step.label && (row["actions"] as? [String])?.contains(kAXPressAction) == true
+                    }
+                    return (name == step.label || role == step.label) && ["AXTextArea", "AXTextField", "AXComboBox"].contains(role ?? "")
+                }
+                guard matches.count == 1, let element = matches.first?["id"] as? Int else {
+                    throw ComputerRefusal("stale_document", "The step's target is unavailable or ambiguous")
+                }
+                var args: [String: Any] = ["snapshot": token, "element": element]
+                args["text"] = step.value
+                let tool = step.value == nil ? "computer_click" : "computer_type"
+                _ = try await interact(request.using(tool, args), check: check)
+                // Observation may lag behind a dispatched AX action. Retry the observation only.
+                var verified = false
+                for _ in 0..<3 {
+                    (token, rows) = try await read()
+                    verified = expectedStateIsPresent()
+                    if verified { break }
+                    try await Task.sleep(nanoseconds: 80_000_000)
+                }
+                outcomes.append(["step": index + 1, "effect": verified ? "confirmed" : "unverifiable"])
+                if !verified { break }
+            } catch let refusal as ComputerRefusal {
+                outcomes.append(["step": index + 1, "effect": "unverifiable", "error": refusal.code, "reason": refusal.reason])
+                break
+            }
+        }
+        let completed = outcomes.filter { $0["effect"] as? String == "confirmed" }.count
+        return [text(["confirmed_steps": completed, "total_steps": steps.count, "outcomes": outcomes])]
+    }
+
+    private func shortcut(_ request: ComputerRequest, check: () throws -> Void) async throws -> [[String: Any]] {
+        let configured = ProcessInfo.processInfo.environment["HARNESSLY_COMPUTER_SHORTCUTS"] ?? ""
+        let allowed = Set(configured.split(whereSeparator: \.isNewline).map {
+            $0.trimmingCharacters(in: .whitespaces)
+        }.filter { !$0.isEmpty && !$0.hasPrefix("-") && $0.utf8.count <= 256 })
+        guard request.arguments["name"] != nil else { return [text(["allowed_shortcuts": allowed.sorted()])] }
+        guard let name = request.arguments["name"] as? String, allowed.contains(name) else {
+            throw ComputerRefusal("needs_permission", "This shortcut is not enabled on the Mac")
+        }
+        try await askApproval(request, app: "Shortcuts · " + name, foreground: false, important: true, check: check)
+        try check()
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/shortcuts")
+        process.arguments = ["run", name]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        do {
+            while process.isRunning {
+                try check()
+                try await Task.sleep(nanoseconds: 80_000_000)
+            }
+            try check()
+        } catch {
+            if process.isRunning { process.terminate() }
+            throw ComputerRefusal("outcome_unknown", "The shortcut may have started before computer use stopped")
+        }
+        guard process.terminationStatus == 0 else {
+            throw ComputerRefusal("outcome_unknown", "The shortcut reported a failure and may have applied part of its workflow")
+        }
+        return [text(["shortcut": name, "effect": "confirmed", "verification": "The Shortcuts executable returned success"])]
+    }
+
     private func reserve(_ snap: IndexedSnapshot, for request: ComputerRequest) throws {
         guard scheduler.reserve(snap.target, for: request.scope) else {
             throw ComputerRefusal("ui_unavailable", "Another computer session holds this window. Wait for its lease to expire.")
@@ -458,9 +622,6 @@ final class ComputerUse {
         }
         let interaction = try interaction(request, snapshot: snap)
         let sensitive = criticalLabel(interaction, snapshot: snap)
-        if mode == "foreground" || sensitive != nil {
-            try await askApproval(request, snapshot: snap, foreground: mode == "foreground", important: sensitive != nil, check: check)
-        }
         let validate = {
             try check()
             _ = try self.checkedSnapshot(request)
@@ -470,11 +631,17 @@ final class ComputerUse {
         }
         switch mode {
         case "background":
+            if sensitive != nil {
+                try await askApproval(request, app: snap.bundle, foreground: false, important: true, check: validate)
+            }
             return try apply(request, interaction, to: snap, foreground: false, check: validate)
         default:
             return try await scheduler.withForeground(check: check) { checkSeat in
-                try checkSeat()
                 try validate()
+                try await self.askApproval(request, app: snap.bundle, foreground: true,
+                                           important: sensitive != nil, check: checkSeat)
+                try validate()
+                try checkSeat()
                 try self.reserve(snap, for: request)
                 try await self.bringForward(snap, check: checkSeat)
                 return try self.apply(request, interaction, to: snap, foreground: true) {
@@ -485,12 +652,17 @@ final class ComputerUse {
         }
     }
 
-    private func askApproval(_ request: ComputerRequest, snapshot: IndexedSnapshot, foreground: Bool,
+    private func askApproval(_ request: ComputerRequest, app: String, foreground: Bool,
                              important: Bool, check: () throws -> Void) async throws {
-        guard !shieldEnabled, approval == nil else {
+        guard !shieldEnabled else {
             throw ComputerRefusal("needs_permission", "This action needs local confirmation. The Mac cannot show the confirmation now.")
         }
-        let prompt = ComputerApproval(app: snapshot.bundle, session: String(request.conversation.suffix(12)),
+        while approval != nil {
+            try check()
+            try await Task.sleep(nanoseconds: 80_000_000)
+        }
+        try check()
+        let prompt = ComputerApproval(app: app, session: String(request.conversation.suffix(12)),
                                       foreground: foreground, important: important)
         approval = prompt
         defer {
@@ -632,9 +804,10 @@ final class ComputerUse {
         } else if let point {
             let events = try pointerEvents(snap, point: point, foreground: foreground)
             try willDispatch()
-            post(events, pid: snap.pid, foreground: foreground)
+            let local = snap.bounds.map { CGPoint(x: point.x - $0.minX, y: point.y - $0.minY) }
+            let experimental = post(events, pid: snap.pid, foreground: foreground, localPoint: local)
             effect = "unverifiable"
-            method = foreground ? "foreground" : "background"
+            method = foreground ? "foreground" : experimental ? "skylight" : "background"
         } else {
             throw ComputerRefusal("ui_unavailable", "No accessible click action or bounds")
         }
@@ -717,18 +890,22 @@ final class ComputerUse {
             throw ComputerRefusal("stale_document", "Keyboard focus moved before typing")
         }
         try dispatch()
-        post(events, pid: snap.pid, foreground: false)
+        _ = post(events, pid: snap.pid, foreground: false)
     }
 
-    private func post(_ events: [CGEvent], pid: pid_t, foreground: Bool) {
+    private func post(_ events: [CGEvent], pid: pid_t, foreground: Bool, localPoint: CGPoint? = nil) -> Bool {
+        let useSkyLight = !foreground && localPoint != nil && skyLight != nil
         for event in events {
             event.setIntegerValueField(.eventSourceUserData, value: ScreenShield.syntheticEvent)
             if foreground {
                 event.post(tap: .cghidEventTap)
+            } else if let skyLight, let localPoint {
+                skyLight.send(event, to: pid, at: localPoint)
             } else {
                 event.postToPid(pid)
             }
         }
+        return useSkyLight
     }
 }
 
@@ -838,8 +1015,13 @@ private func screenshotContent(_ source: CGImage, marks: [[String: Any]], window
     return ["type": "image", "mimeType": "image/jpeg", "data": bytes.base64EncodedString()]
 }
 
+private let allowedComputerApplications = ProcessInfo.processInfo.environment["HARNESSLY_COMPUTER_ALLOWED_APPS"].map {
+    Set($0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() })
+}
+
 private func protected(app: String, name: String?) -> Bool {
     let id = app.lowercased()
+    if let allowedComputerApplications, !allowedComputerApplications.contains(id) { return true }
     if id.hasPrefix("ru.harnessly.") || id.hasPrefix("io.harnessly.") || id.hasPrefix("com.apple.security")
         || id.hasPrefix("dev.warp.") { return true }
     let forbidden = [
@@ -857,25 +1039,6 @@ private func protected(app: String, name: String?) -> Bool {
     }
 }
 
-private func attribute(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
-    var value: CFTypeRef?
-    guard AXUIElementCopyAttributeValue(element, key as CFString, &value) == .success else { return nil }
-    return value
-}
-
-private func activeWindow(_ app: AXUIElement) -> AXUIElement? {
-    if let window = attribute(app, kAXFocusedWindowAttribute), CFGetTypeID(window) == AXUIElementGetTypeID() {
-        return (window as! AXUIElement)
-    }
-    return axWindows(app).first
-}
-
-private func axWindows(_ app: AXUIElement) -> [AXUIElement] {
-    var windows: CFArray?
-    _ = AXUIElementCopyAttributeValues(app, kAXWindowsAttribute as CFString, 0, 64, &windows)
-    return windows as? [AXUIElement] ?? []
-}
-
 private func elementBelongsTo(_ element: AXUIElement, snapshot: IndexedSnapshot) -> Bool {
     guard let window = snapshot.axWindow else { return false }
     if CFEqual(element, window) { return true }
@@ -890,69 +1053,6 @@ private func elementBelongsTo(_ element: AXUIElement, snapshot: IndexedSnapshot)
         current = parent as! AXUIElement
     }
     return false
-}
-
-private func observation(_ element: AXUIElement) -> String? {
-    for key in ["AXExpanded", "AXSelected", kAXValueAttribute] {
-        if let value = attribute(element, key) as? String { return value }
-        if let value = attribute(element, key) as? NSNumber { return value.stringValue }
-    }
-    return nil
-}
-
-private func availableActions(_ element: AXUIElement) -> [String] {
-    var raw: CFArray?
-    _ = AXUIElementCopyActionNames(element, &raw)
-    return raw as? [String] ?? []
-}
-
-private func frame(_ element: AXUIElement) -> CGRect? {
-    guard let position = attribute(element, kAXPositionAttribute), CFGetTypeID(position) == AXValueGetTypeID(),
-          let size = attribute(element, kAXSizeAttribute), CFGetTypeID(size) == AXValueGetTypeID() else { return nil }
-    var point = CGPoint.zero
-    var dimensions = CGSize.zero
-    guard AXValueGetValue(position as! AXValue, .cgPoint, &point), AXValueGetValue(size as! AXValue, .cgSize, &dimensions),
-          [point.x, point.y, dimensions.width, dimensions.height].allSatisfy(\.isFinite) else { return nil }
-    return CGRect(origin: point, size: dimensions)
-}
-
-private func isSecure(_ element: AXUIElement, role: String) -> Bool {
-    let subrole = attribute(element, kAXSubroleAttribute) as? String
-    return role == "AXSecureTextField" || subrole == "AXSecureTextField"
-}
-
-@MainActor
-private func index(
-    _ element: AXUIElement, origin: CGPoint, level: Int, remaining: inout Int, elements: inout [AXUIElement],
-    rows: inout [[String: Any]], check: () throws -> Void
-) async throws {
-    guard remaining > 0, level <= 12, elements.count < 250 else { return }
-    remaining -= 1
-    if remaining.isMultiple(of: 6) { await Task.yield() }
-    try check()
-    guard let role = attribute(element, kAXRoleAttribute) as? String,
-          !isSecure(element, role: role) else { return }
-    elements.append(element)
-    let title = attribute(element, kAXTitleAttribute) as? String ?? attribute(element, kAXDescriptionAttribute) as? String ?? ""
-    var entry: [String: Any] = ["id": elements.count, "role": role, "name": String(title.prefix(400)),
-                                "level": level, "actions": availableActions(element)]
-    if let frame = frame(element) {
-        entry["frame"] = ["x": frame.minX - origin.x, "y": frame.minY - origin.y, "width": frame.width, "height": frame.height]
-    }
-    if let value = attribute(element, kAXValueAttribute) as? String {
-        entry["value"] = String(value.prefix(400))
-    }
-    rows.append(entry)
-    var rawChildren: CFArray?
-    if level < 12, remaining > 0, elements.count < 250,
-       AXUIElementCopyAttributeValues(element, kAXChildrenAttribute as CFString, 0, remaining, &rawChildren) == .success,
-       let children = rawChildren as? [AXUIElement] {
-        for child in children {
-            try await index(child, origin: origin, level: level + 1, remaining: &remaining,
-                            elements: &elements, rows: &rows, check: check)
-            if remaining == 0 || elements.count >= 250 { break }
-        }
-    }
 }
 
 private func scalar(_ value: Any?) -> CGFloat? {

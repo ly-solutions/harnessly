@@ -4,8 +4,10 @@ import Foundation
 struct ComputerGrounderTests {
     static func main() {
         let response = #"{"x":250,"y":750}"#
-        precondition(ComputerGrounder.normalizedPoint(response) == CGPoint(x: 0.25, y: 0.75))
-        precondition(ComputerGrounder.normalizedPoint(#"{"x":0,"y":1000}"#) == CGPoint(x: 0, y: 1))
+        let interior = ComputerGrounder.normalizedPoint(response)
+        precondition(interior?.x == 0.25 && interior?.y == 0.75)
+        let edge = ComputerGrounder.normalizedPoint(#"{"x":0,"y":1000}"#)
+        precondition(edge?.x == 0 && edge?.y == 1)
         for invalid in [#"{"x":250.2,"y":750}"#, #"{"x":-1,"y":750}"#, #"{"x":0,"y":1001}"#,
                         #"{"x":true,"y":500}"#, #"{"x":10,"y":10,"action":"click"}"#, "Click at " + response, "null"] {
             precondition(ComputerGrounder.normalizedPoint(invalid) == nil)

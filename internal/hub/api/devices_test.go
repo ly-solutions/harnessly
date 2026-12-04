@@ -357,3 +357,24 @@ func TestDeviceMCPNegotiatesToolsAndRevocation(t *testing.T) {
 		t.Fatalf("browser tool after revoke: %s", r)
 	}
 }
+
+func TestDevicePairingRetryCannotClaimAnotherPersonsDevice(t *testing.T) {
+	s := hubtest.New(t)
+	owner := s.SignIn("owner@example.com")
+	other := s.SignIn("other@example.com")
+	switchOn(t, s, "owner@example.com")
+	switchOn(t, s, "other@example.com")
+	sh := newShell(t, s)
+	if r := sh.pair(owner); r.Code != http.StatusCreated {
+		t.Fatalf("pair: %s", r)
+	}
+	request := devices.PairRequest{Name: "Mac of the test", OS: "macos", Arch: "arm64", PublicKey: base64.StdEncoding.EncodeToString(sh.pub)}
+	r := owner.Do("POST", "/api/me/devices", request, "Idempotency-Key", "workspace-pair-test")
+	if r.Code != http.StatusOK || !strings.Contains(string(r.Body), sh.id) {
+		t.Fatalf("retry: %s", r)
+	}
+	if r := other.Do("POST", "/api/me/devices", request, "Idempotency-Key", "workspace-pair-test"); r.Code != http.StatusConflict ||
+		strings.Contains(string(r.Body), sh.id) {
+		t.Fatalf("another principal saw the device: %s", r)
+	}
+}

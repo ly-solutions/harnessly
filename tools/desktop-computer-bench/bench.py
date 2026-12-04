@@ -234,7 +234,15 @@ class Bench:
         effect = self.a.json("computer_type", snapshot=state["snapshot"],
                              element=text_area(state, FIXTURE_TEXT), text=DOCUMENT_MARKER)
         require(effect["effect"] in ("confirmed", "unverifiable"), "No effect was reported for TextEdit")
-        observe(self.a, TEXTEDIT, lambda fresh: rows_include(fresh, DOCUMENT_MARKER), mode="ax")
+        observed = observe(self.a, TEXTEDIT, lambda fresh: rows_include(fresh, DOCUMENT_MARKER), mode="ax")
+        available = {tool["name"] for tool in self.a.request("tools/list")["tools"]}
+        if "computer_batch" in available:
+            batch_marker = FIXTURE_TEXT + " verified batch"
+            output = self.a.json("computer_batch", snapshot=observed["snapshot"], steps=[{
+                "element_description": "AXTextArea", "text": batch_marker, "verify_text": batch_marker,
+            }])
+            require(output["confirmed_steps"] == 1, "The batch did not verify its Accessibility write")
+            observe(self.a, TEXTEDIT, lambda fresh: rows_include(fresh, batch_marker), mode="ax")
 
     def stale_snapshot(self):
         old = self.text_open()
