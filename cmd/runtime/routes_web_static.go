@@ -14,6 +14,9 @@ func (c *webConfig) serveStatic(w http.ResponseWriter, r *http.Request, name str
 
 // serveHTML sends the rendered page, gzipped when the browser takes it. It stays uncached (no-cache, no tag).
 func serveHTML(w http.ResponseWriter, r *http.Request, raw []byte) {
+	if !webstatic.AllowDesktopDocument(w, r, raw) {
+		return
+	}
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Cache-Control", "no-cache")

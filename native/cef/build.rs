@@ -62,16 +62,20 @@ fn build_xpc() {
     assert!(status.success(), "build the app-side XPC client");
     println!("cargo:rerun-if-changed=macos/SparkleUpdates.m");
     let update_object = out.join("sparkle-updates.o");
-    let status = Command::new("xcrun")
-        .args([
-            "clang",
-            "-target",
-            &format!("{arch}-apple-macosx14.0"),
-            "-fobjc-arc",
-            "-c",
-            "macos/SparkleUpdates.m",
-            "-o",
-        ])
+    let mut clang = Command::new("xcrun");
+    clang.args([
+        "clang",
+        "-target",
+        &format!("{arch}-apple-macosx14.0"),
+        "-fobjc-arc",
+        "-c",
+        "macos/SparkleUpdates.m",
+    ]);
+    if env::var_os("CARGO_FEATURE_SMOKE").is_some() {
+        clang.arg("-DHARNESSLY_SPARKLE_SMOKE=1");
+    }
+    let status = clang
+        .arg("-o")
         .arg(&update_object)
         .status()
         .expect("run Objective-C compiler");
@@ -81,6 +85,7 @@ fn build_xpc() {
     println!("cargo:rustc-link-search=native={}", out.display());
     println!("cargo:rustc-link-lib=static=harnessly_desktop_agent");
     for framework in [
+        "AppKit",
         "Foundation",
         "Security",
         "ServiceManagement",

@@ -837,7 +837,7 @@ const Shell = ({ owner }: IShellProps) => {
   // The colour of what pops up, the person's setting: until it comes, the default.
   const now = useClock();
   useCentralList();
-  const update = useAppUpdate();
+  const update = useAppUpdate(routePath(route));
   const release = useRelease(model.active);
   const currentId = route.kind === ROUTE.chat ? route.id : null;
   // a new chat that waits in the hub for its machine has an address of its own.

@@ -11,6 +11,9 @@ out=$(cd "$out" && pwd)
 scratch=$(mktemp -d)
 keychain=
 cleanup() {
+  if [ -f "$scratch/test-ca/ca.pem" ]; then
+    "$src/tests/macos-test-ca.sh" remove "$scratch/test-ca" || true
+  fi
   if [ -n "$keychain" ]; then security delete-keychain "$keychain"; fi
   rm -rf "$scratch"
 }
@@ -78,7 +81,7 @@ with (src / "Info.plist").open("rb") as f:
     info = plistlib.load(f)
 if publish == "1":
     info.update(
-        SUFeedURL=f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/desktop-cef-nightly/appcast.xml",
+        SUFeedURL=f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/desktop-cef-updates/appcast.xml",
         SUPublicEDKey=os.environ["SPARKLE_PUBLIC_KEY"],
         SURequireSignedFeed=True,
     )
@@ -111,6 +114,10 @@ if [ "$identity" = - ]; then
   ditto "$app" "$installed"
   codesign --verify --deep --strict --verbose=2 "$installed"
   python3 "$src/tests/run-smoke.py" "$installed"
+  if [ "${HARNESSLY_TEST_SPARKLE:-}" = true ]; then
+    "$src/tests/macos-test-ca.sh" install "$scratch/test-ca"
+    python3 "$src/tests/sparkle-updates.py" "$installed" "$sparkle_dir" "$scratch/test-ca" "$out/sparkle-proof"
+  fi
 fi
 
 build_app

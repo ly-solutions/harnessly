@@ -312,11 +312,21 @@ fn show_picker(app: &AppHandle) -> Result<Webview> {
 }
 
 fn hide_on_close(window: &Window) {
+    crate::updates::window(window, false);
     let owned = window.clone();
     window.on_window_event(move |event| {
         if let WindowEvent::CloseRequested { api, .. } = event {
             api.prevent_close();
             let _ = owned.hide();
+            if crate::updates::quit_when_closing()
+                && !owned
+                    .app_handle()
+                    .windows()
+                    .into_values()
+                    .any(|window| window.is_visible().unwrap_or(true))
+            {
+                owned.app_handle().exit(0);
+            }
         }
     });
 }

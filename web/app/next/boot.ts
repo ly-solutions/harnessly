@@ -156,6 +156,10 @@ let fleetWatch: FleetWatch | null = null;
 let stopFleetNudge: (() => void) | null = null;
 
 const flushOnHide = () => void persistence?.flushNow();
+
+export const flushAppState = async (): Promise<void> => {
+  await persistence?.flushNow();
+};
 // A phone puts a page in the background and may end it there without a pagehide: what was typed is written as the
 // page goes out of sight.
 const flushOnHidden = () => {

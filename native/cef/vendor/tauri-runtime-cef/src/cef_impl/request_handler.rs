@@ -180,6 +180,7 @@ wrap_with_args! {
     drag_drop_state: Arc<Mutex<DragDropState>>,
     web_content_process_terminate_handler: Option<Arc<tauri_runtime::webview::OnWebContentProcessTerminateHandler>>,
     certificate_errors: crate::CertificateErrorPolicy,
+    desktop_protocol: Option<((u32, Arc<dyn Fn(bool) + Send + Sync>), url::Origin)>,
   }
 
   impl RequestHandler {
@@ -280,13 +281,23 @@ wrap_with_args! {
     fn resource_request_handler(
       &self,
       _browser: Option<&mut Browser>,
-      _frame: Option<&mut Frame>,
+      frame: Option<&mut Frame>,
       _request: Option<&mut Request>,
-      _is_navigation: ::std::os::raw::c_int,
+      is_navigation: ::std::os::raw::c_int,
       _is_download: ::std::os::raw::c_int,
       _request_initiator: Option<&CefString>,
       _disable_default_handling: Option<&mut ::std::os::raw::c_int>,
     ) -> Option<ResourceRequestHandler> {
+      if is_navigation != 0
+        && frame.as_ref().is_some_and(|frame| frame.is_main() != 0)
+        && let Some(((protocol, changed), origin)) = &self.desktop_protocol
+      {
+        return Some(DesktopDocumentRequest::build(DesktopDocumentRequestArgs {
+          origin: origin.clone(),
+          protocol: protocol.to_string(),
+          changed: changed.clone(),
+        }));
+      }
       // The handler only intercepts the drag-drop bridge requests; when the
       // bridge is disabled it would pass every request straight through, so skip
       // building (and cloning the context + state into) a handler that CEF calls
@@ -305,6 +316,57 @@ wrap_with_args! {
           drag_drop_state: self.drag_drop_state.clone(),
         },
       ))
+    }
+  }
+}
+
+wrap_with_args! {
+  wrap_resource_request_handler => DesktopDocumentRequestArgs;
+
+  pub struct DesktopDocumentRequest {
+    origin: url::Origin,
+    protocol: String,
+    changed: Arc<dyn Fn(bool) + Send + Sync>,
+  }
+
+  impl ResourceRequestHandler {
+    fn on_before_resource_load(
+      &self,
+      _browser: Option<&mut Browser>,
+      _frame: Option<&mut Frame>,
+      request: Option<&mut Request>,
+      _callback: Option<&mut Callback>,
+    ) -> ReturnValue {
+      if let Some(request) = request
+        && url::Url::parse(&CefString::from(&request.url()).to_string())
+          .is_ok_and(|url| url.origin() == self.origin)
+      {
+        request.set_header_by_name(
+          Some(&CefString::from("X-Harnessly-Shell-Protocol")),
+          Some(&CefString::from(self.protocol.as_str())),
+          1,
+        );
+      }
+      sys::cef_return_value_t::RV_CONTINUE.into()
+    }
+
+    fn on_resource_response(
+      &self,
+      _browser: Option<&mut Browser>,
+      _frame: Option<&mut Frame>,
+      request: Option<&mut Request>,
+      response: Option<&mut Response>,
+    ) -> ::std::os::raw::c_int {
+      if let (Some(request), Some(response)) = (request, response)
+        && url::Url::parse(&CefString::from(&request.url()).to_string())
+          .is_ok_and(|url| url.origin() == self.origin)
+      {
+        let upgrade = CefString::from(&response.header_by_name(
+          Some(&CefString::from("X-Harnessly-Shell-Upgrade")),
+        )).to_string();
+        (self.changed)(response.status() == 426 && upgrade == "1");
+      }
+      0
     }
   }
 }

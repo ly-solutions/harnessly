@@ -312,6 +312,9 @@ func (s *Service) workspacePage(w http.ResponseWriter, r *http.Request, u store.
 		s.fail(w, r, err)
 		return
 	}
+	if !webstatic.AllowDesktopDocument(w, r, raw) {
+		return
+	}
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Cache-Control", "no-cache")
 	webstatic.WriteBody(w, r, raw, nil)

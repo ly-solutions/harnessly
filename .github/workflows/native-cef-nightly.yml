@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: "17 2 * * *"
   workflow_dispatch:
+    inputs:
+      test_sparkle:
+        description: Test actual Sparkle installation with a disposable signing key
+        type: boolean
+        default: false
   push:
     branches: ["ci/**"]
     paths:
@@ -86,21 +91,42 @@ jobs:
           APPLE_TEAM_ID: ${{ github.ref == 'refs/heads/main' && secrets.APPLE_TEAM_ID || '' }}
           SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
           SPARKLE_KEY_AVAILABLE: ${{ secrets.SPARKLE_PRIVATE_KEY != '' }}
+          HARNESSLY_TEST_SPARKLE: ${{ inputs.test_sparkle || false }}
         run: scripts/nightly-macos.sh "$RUNNER_TEMP/nightly" "$VERSION"
+      - uses: actions/upload-artifact@v7
+        if: always() && inputs.test_sparkle
+        with:
+          name: sparkle-installation-proof
+          path: ${{ runner.temp }}/nightly/sparkle-proof
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v7
         with:
           name: harnessly-cef-nightly-macos-arm64
-          path: |
-            ${{ runner.temp }}/nightly/*.zip
-            ${{ runner.temp }}/nightly/*.dmg
+          path: ${{ runner.temp }}/nightly/Harnessly-nightly-${{ env.VERSION }}-arm64.dmg
+          archive: false
           if-no-files-found: error
+      - name: Publish the macOS download
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=desktop-cef-nightly
+          installer="$RUNNER_TEMP/Harnessly-macOS-arm64.dmg"
+          cp "$RUNNER_TEMP/nightly/Harnessly-nightly-$VERSION-arm64.dmg" "$installer"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "$installer" --clobber
+          else
+            gh release create "$tag" "$installer" --prerelease --latest=false --target "$GITHUB_SHA" \
+              --title "Harnessly for Mac (Nightly)" --notes "Nightly installer for Apple Silicon, macOS 14 or newer."
+          fi
+          echo "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/Harnessly-macOS-arm64.dmg" >> "$GITHUB_STEP_SUMMARY"
       - name: Sign and publish the appcast and deltas
         if: github.ref == 'refs/heads/main' && steps.bundle.outputs.publish == '1'
         env:
           GH_TOKEN: ${{ github.token }}
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
         run: |
-          tag=desktop-cef-nightly
+          tag=desktop-cef-updates
           dist="$RUNNER_TEMP/nightly"
           archives="$RUNNER_TEMP/sparkle-archives"
           mkdir "$archives"
@@ -123,5 +149,5 @@ jobs:
           printf '%s\n' "$SPARKLE_PRIVATE_KEY" | "$dist/generate_appcast" --ed-key-file -             --download-url-prefix "$feed" --maximum-versions 3 --maximum-deltas 2 "$archives"
           shopt -s nullglob
           deltas=("$archives"/*.delta)
-          gh release upload "$tag" "$dist/Harnessly-nightly-$VERSION-arm64.zip"             "$dist/Harnessly-nightly-$VERSION-arm64.dmg" "${deltas[@]}" --clobber
+          gh release upload "$tag" "$dist/Harnessly-nightly-$VERSION-arm64.zip" "${deltas[@]}" --clobber
           gh release upload "$tag" "$archives/appcast.xml" --clobber

@@ -70,6 +70,11 @@
       "params": {},
       "result": "string | null"
     },
+    "web.update.required": {
+      "doc": "Reports whether the hub rejected this shell's protocol for its web bundle. Shows the native update notice in the calling window.",
+      "params": {"required": "boolean"},
+      "result": "void"
+    },
     "updates.install": {
       "doc": "Installs the downloaded update and restarts the app into it; false when no update is downloaded yet.",
       "params": {},
