@@ -43,6 +43,11 @@ pub fn start_relaunch(app: &AppHandle, proof: PathBuf) -> Result<()> {
     thread::spawn(move || {
         let measure = || -> Result<()> {
             let chat = Cdp::new(ui)?;
+            let profiling = env::var("HARNESSLY_CEF_BENCH_PROFILE").as_deref() == Ok("1");
+            if profiling {
+                chat.command(None, "Profiler.enable", json!({}))?;
+                chat.command(None, "Profiler.start", json!({}))?;
+            }
             let interactive = wait("interactive hub after relaunch", 45, || {
                 let ready = evaluate(
                     &chat,
@@ -55,6 +60,11 @@ pub fn start_relaunch(app: &AppHandle, proof: PathBuf) -> Result<()> {
                 Ok(ready.as_f64())
             })?;
             crate::startup_mark("hub_interactive");
+            let profile = if profiling {
+                Some(chat.command(None, "Profiler.stop", json!({}))?["profile"].clone())
+            } else {
+                None
+            };
             let mut document = evaluate(
                 &chat,
                 r"(() => {
@@ -97,6 +107,9 @@ pub fn start_relaunch(app: &AppHandle, proof: PathBuf) -> Result<()> {
             )?;
             document["documentReadyMs"] = json!(interactive);
             document["longFrames"] = frames;
+            if let Some(profile) = profile {
+                document["mainThreadProfile"] = profile;
+            }
             fs::write(proof, serde_json::to_vec(&document)?)?;
             Ok(())
         };

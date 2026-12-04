@@ -50,7 +50,7 @@ export async function measureStartup(binary: string, root: string, profile: stri
   const cache = join(profile, 'cef');
   const results = [];
   const coldHTTP = ['Cache', 'Code Cache', 'CacheStorage'];
-  for (const { temperature, initialLoad, clear } of [
+  const samples = [
     { temperature: 'warm', initialLoad: 'deferred', clear: [] },
     { temperature: 'warm', initialLoad: 'direct', clear: [] },
     { temperature: 'warm', initialLoad: 'direct', clear: [] },
@@ -59,7 +59,9 @@ export async function measureStartup(binary: string, root: string, profile: stri
     { temperature: 'warm', initialLoad: 'direct', clear: [] },
     { temperature: 'cold HTTP cache', initialLoad: 'deferred', clear: coldHTTP },
     { temperature: 'cold HTTP cache', initialLoad: 'direct', clear: coldHTTP },
-  ]) {
+  ];
+  const profiling = process.env.HARNESSLY_TEST_MAC_STARTUP_PROFILE === '1';
+  for (const { temperature, initialLoad, clear } of profiling ? samples.slice(0, 3) : samples) {
     if (clear.length) removeTestCaches(cache, new Set(clear));
     const locksBeforeStart = profileLocks(cache);
     const proof = join(root, 'desktop-startup-proof');
@@ -72,6 +74,7 @@ export async function measureStartup(binary: string, root: string, profile: stri
         HARNESSLY_CEF_HOME: profile,
         HARNESSLY_CEF_STARTUP_PROOF: proof,
         HARNESSLY_CEF_BENCH_DEFERRED_HUB: initialLoad === 'deferred' ? '1' : undefined,
+        HARNESSLY_CEF_BENCH_PROFILE: profiling ? '1' : undefined,
       },
       stdio: ['ignore', 'ignore', 'pipe'],
     });
