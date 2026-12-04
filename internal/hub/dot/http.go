@@ -101,13 +101,34 @@ func (s *Service) handlePostMessage(w http.ResponseWriter, r *http.Request, p *a
 	// Deterministically link any mentioned issue/MR/board to an existing active case (never silently creates a case).
 	_, _ = s.AutoLinkText(ctx, p.User.ID, RefChat, "dot:"+userMsg.ID, "Чат с Дотом", text, text)
 
+	// Include recent chat history so Dot has conversational continuity when replying.
+	promptCtx := text
+	if recent, err := s.ListMessages(ctx, p.User.ID, 8); err == nil && len(recent) > 1 {
+		var sb strings.Builder
+		sb.WriteString("Последние сообщения в чате с Дотом:\n")
+		for _, m := range recent[:len(recent)-1] {
+			who := "Человек"
+			if m.Role == RoleDot {
+				who = "Дот"
+			}
+			sb.WriteString("- ")
+			sb.WriteString(who)
+			sb.WriteString(": ")
+			sb.WriteString(clip(m.Body, 400))
+			sb.WriteString("\n")
+		}
+		sb.WriteString("\nНовое сообщение человека:\n")
+		sb.WriteString(text)
+		promptCtx = sb.String()
+	}
+
 	// Queue a responsive worker run so the person's machine can act on it.
-	run, err := s.QueueRun(ctx, p.User.ID, TriggerUserReply, SourceOwn, "", "", text)
+	run, err := s.QueueRun(ctx, p.User.ID, TriggerUserReply, SourceOwn, "", "", promptCtx)
 	if err != nil {
 		return err
 	}
-	// Best-effort immediate dispatch if the person's machine is online and slots allow.
-	_ = s.DispatchQueued(ctx)
+	// Best-effort immediate async dispatch so the HTTP reply returns immediately.
+	s.dispatchAsync()
 
 	httpx.WriteJSON(w, http.StatusCreated, map[string]any{
 		"message": userMsg,

@@ -48,7 +48,6 @@ final class NotchPanel: NSPanel {
         collectionBehavior = [.canJoinAllSpaces, .transient, .fullScreenNone, .ignoresCycle]
         animationBehavior = .none
         sharingType = .none
-        becomesKeyOnlyIfNeeded = true
     }
 
     func host<Content: View>(_ rootView: Content) {
@@ -58,7 +57,7 @@ final class NotchPanel: NSPanel {
         contentView = hostingView
     }
 
-    override var canBecomeKey: Bool { true }
+    override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 }
 
@@ -113,13 +112,19 @@ final class NotchTrackingView: NSView {
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
+        guard area?.rect != bounds else { return }
         if let area { removeTrackingArea(area) }
         let area = NSTrackingArea(
-            rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            rect: bounds, options: [.mouseEnteredAndExited, .activeAlways],
             owner: self, userInfo: nil
         )
         addTrackingArea(area)
         self.area = area
+    }
+
+    override func layout() {
+        super.layout()
+        updateTrackingAreas()
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }

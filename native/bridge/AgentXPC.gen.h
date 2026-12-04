@@ -12,6 +12,8 @@ static NSString *const HLAgentBackgroundArgument = @"--agent-background";
 @protocol HLAgentControl
 - (void)attachWithReply:(void (^)(uint32_t version))reply;
 - (void)updateWorkspace:(NSData *)request reply:(void (^)(NSData *response))reply;
+- (void)permissions:(NSData *)request reply:(void (^)(NSData *response))reply;
+- (void)requestPermission:(NSData *)request reply:(void (^)(NSData *response))reply;
 @end
 
 @protocol HLAppBrowser

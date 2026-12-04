@@ -54,6 +54,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
   const [paneTab, setPaneTab] = useState<TPaneTab | null>(null);
   const [selectedAtt, setSelectedAtt] = useState<IDotAttachment | null>(null);
   const [newWatchTitle, setNewWatchTitle] = useState('');
+  const [awaitingReplyUntil, setAwaitingReplyUntil] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -75,6 +76,35 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
     };
   }, []);
 
+  const fastPoll = (state?.activeSlots ?? 0) > 0 || awaitingReplyUntil > 0;
+  useEffect(() => {
+    let cancelled = false;
+    const ms = fastPoll ? 4_000 : 20_000;
+    const id = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      void fetchDotState()
+        .then((next) => {
+          if (cancelled) return;
+          setState(next);
+          setError(null);
+          if (awaitingReplyUntil > 0 && Date.now() >= awaitingReplyUntil) {
+            setAwaitingReplyUntil(0);
+          } else if (
+            awaitingReplyUntil > 0 &&
+            next.messages.at(-1)?.role === 'dot' &&
+            next.activeSlots === 0
+          ) {
+            setAwaitingReplyUntil(0);
+          }
+        })
+        .catch(() => {});
+    }, ms);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [fastPoll, awaitingReplyUntil]);
+
   const handleSend = async () => {
     const text = draft.trim();
     if (!text || sending) return;
@@ -82,6 +112,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
     try {
       const { message } = await sendDotMessage(text);
       setDraft('');
+      setAwaitingReplyUntil(Date.now() + 90_000);
       setState((prev) => (prev ? { ...prev, messages: [...prev.messages, message] } : prev));
     } finally {
       setSending(false);
@@ -246,6 +277,9 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                                   openAttachment(m.attachment);
                                 } else if (act.kind === 'edit') {
                                   setDraft(act.payload || `Поправь: ${m.body.slice(0, 60)}`);
+                                } else if (act.kind === 'copy' && m.attachment?.preview) {
+                                  void navigator.clipboard?.writeText(m.attachment.preview);
+                                  void handleAction(m, act.id, act.doneText);
                                 } else {
                                   void handleAction(m, act.id, act.doneText);
                                 }
@@ -283,7 +317,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
               onClick={() => setPaneTab((p) => (p === 'watch' ? null : 'watch'))}
             >
               <i className="hx-dot__star">✺</i>
-              <span>{state?.paused ? 'Дот на паузе' : 'Дот'}</span>
+              <span>{state?.paused ? 'Дот на паузе' : fastPoll ? 'Дот проверяет…' : 'Дот'}</span>
             </button>
           </div>
         </div>

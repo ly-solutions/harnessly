@@ -1,6 +1,7 @@
 package codex
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -98,7 +99,9 @@ type LaunchConfig struct {
 	SkipPermissions func() bool
 	// ContainerSandbox: the runtime runs in a container that is the sandbox, where Codex's own (bubblewrap) cannot start.
 	// Codex then runs with sandbox_mode "danger-full-access" and approval_policy "never" instead.
-	ContainerSandbox bool
+	ContainerSandbox     bool
+	DesktopSandbox       string
+	DesktopWritableRoots []string
 	// PassServiceEnv lets the commands Codex runs see the variables the workspace's services need (BOARDS_TOKEN,
 	// ARTIFACTS_TOKEN): by default Codex drops every variable whose name has KEY, SECRET or TOKEN in it. ShellEnvExclude
 	// are variables that still stay out (the runtime's own CLI token).
@@ -648,6 +651,24 @@ func (c LaunchConfig) permissionArgs(launch *agents.Launch) []string {
 	mode := wire.PermissionMode("")
 	if launch != nil {
 		mode = launch.Permission
+	}
+	if c.DesktopSandbox != "" {
+		if c.DesktopSandbox == "off" && mode == wire.PermissionBypass {
+			return []string{"--yolo"}
+		}
+		sandbox, approval := "workspace-write", "untrusted"
+		if mode == wire.PermissionPlan {
+			sandbox, approval = "read-only", "on-request"
+		}
+		if c.DesktopSandbox == "off" {
+			sandbox = "danger-full-access"
+		}
+		args := []string{"-c", `sandbox_mode="` + sandbox + `"`, "-c", `approval_policy="` + approval + `"`}
+		if sandbox == "workspace-write" && len(c.DesktopWritableRoots) > 0 {
+			roots, _ := json.Marshal(c.DesktopWritableRoots)
+			args = append(args, "-c", "sandbox_workspace_write.writable_roots="+string(roots))
+		}
+		return args
 	}
 	sandbox := func(own string) []string {
 		if c.ContainerSandbox {

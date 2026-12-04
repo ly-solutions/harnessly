@@ -13,6 +13,7 @@ final class AgentNotch {
     private var receivedState = false
     private var refreshTask: Task<Void, Never>?
     private var sessionActive = true
+    private var screensAwake = true
 
     var isEnabled: Bool { defaults.object(forKey: enabledKey) as? Bool ?? true }
 
@@ -22,8 +23,8 @@ final class AgentNotch {
         let workspace = NSWorkspace.shared.notificationCenter
         observe(workspace, NSWorkspace.activeSpaceDidChangeNotification)
         observe(workspace, NSWorkspace.didActivateApplicationNotification)
-        observe(workspace, NSWorkspace.screensDidSleepNotification, active: false)
-        observe(workspace, NSWorkspace.screensDidWakeNotification, active: true)
+        observe(workspace, NSWorkspace.screensDidSleepNotification)
+        observe(workspace, NSWorkspace.screensDidWakeNotification)
         observe(workspace, NSWorkspace.sessionDidResignActiveNotification, active: false)
         observe(workspace, NSWorkspace.sessionDidBecomeActiveNotification, active: true)
         refreshDisplays()
@@ -81,7 +82,8 @@ final class AgentNotch {
         }) {
             return .init(kind: .reply, title: "\(agent.name) ждёт ответа", subtitle: agent.status)
         }
-        if let completion = next.completion, completion != previous.completion {
+        if let completion = next.completion, completion != previous.completion,
+           abs(completion.date.timeIntervalSinceNow) <= 30 {
             let duration = completion.duration.map { time -> String in
                 let seconds = max(0, Int(time))
                 return seconds < 60 ? "за \(seconds) с" : "за \(seconds / 60) мин \(seconds % 60) с"
@@ -98,6 +100,8 @@ final class AgentNotch {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 if let active { self.sessionActive = active }
+                if name == NSWorkspace.screensDidSleepNotification { self.screensAwake = false }
+                if name == NSWorkspace.screensDidWakeNotification { self.screensAwake = true }
                 self.refreshDisplays()
                 // Space-change notifications can arrive during the system's transition.
                 if name == NSWorkspace.activeSpaceDidChangeNotification {
@@ -113,7 +117,7 @@ final class AgentNotch {
     }
 
     private func refreshDisplays() {
-        guard isEnabled, sessionActive else {
+        guard isEnabled, sessionActive, screensAwake else {
             for panel in panels.values { panel.hide() }
             panels.removeAll()
             return

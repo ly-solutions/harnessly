@@ -9,3 +9,4 @@ char *hl_agent_spaces(void);
 void hl_agent_pause(bool paused);
 bool hl_agent_grant(const char *request);
 bool hl_agent_can_dispatch(const char *workspace, bool isBrowser, uint64_t generation);
+char *hl_agent_local_runtime(const char *request);

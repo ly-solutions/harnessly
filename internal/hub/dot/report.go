@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,15 +21,18 @@ const (
 	OutcomeUrgent = "urgent" // the person must know now: a push besides the line in the Dot chat
 )
 
+const maxWatchUpsertsPerReport = 5
+
 // machineReport is the automations.result event of a machine agent: the worker's report relayed by the agent of the
 // machine it ran on (internal/agent/local.go automationReport).
 type machineReport struct {
-	RunID       string `json:"runId"`
-	ResultToken string `json:"resultToken"`
-	Summary     string `json:"summary"`
-	Outcome     string `json:"outcome"`
-	Body        string `json:"body"`
-	Error       string `json:"error"`
+	RunID       string           `json:"runId"`
+	ResultToken string           `json:"resultToken"`
+	Summary     string           `json:"summary"`
+	Outcome     string           `json:"outcome"`
+	Body        string           `json:"body"`
+	Error       string           `json:"error"`
+	Artifacts   []map[string]any `json:"artifacts,omitempty"`
 }
 
 // IsRun says whether a run id is a Dot worker's.
@@ -68,7 +72,9 @@ func (s *Service) takeMachineReport(ctx context.Context, machineID string, e mac
 	if ranOn != machineID {
 		return errors.New("report from another machine")
 	}
-	_, err = s.HandleReport(ctx, ReportOf(e.RunID, e.ResultToken, e.Summary, e.Outcome, e.Body, e.Error))
+	rep := ReportOf(e.RunID, e.ResultToken, e.Summary, e.Outcome, e.Body, e.Error)
+	applyReportArtifacts(&rep, e.Artifacts, s.d.Now())
+	_, err = s.HandleReport(ctx, rep)
 	return err
 }
 
@@ -79,11 +85,132 @@ func ReportOf(runID, token, summary, outcome, body, errText string) WorkerReport
 		RunID:       runID,
 		ResultToken: token,
 		Quiet:       outcome == OutcomeQuiet,
-		Urgent:      outcome == OutcomeUrgent,
 		Body:        strings.TrimSpace(summary),
 		StepNote:    clip(strings.TrimSpace(body), 2000),
+		Urgent:      outcome == OutcomeUrgent,
 		Error:       clip(strings.TrimSpace(errText), 2000),
 	}
+}
+
+func applyReportArtifacts(rep *WorkerReport, artifacts []map[string]any, now time.Time) {
+	for _, a := range artifacts {
+		kind := strings.ToLower(strField(a, "kind"))
+		switch kind {
+		case "watch_upsert":
+			if len(rep.WatchUpserts) >= maxWatchUpsertsPerReport {
+				continue
+			}
+			title := strings.TrimSpace(strField(a, "title"))
+			if title == "" {
+				continue
+			}
+			wk := strings.ToLower(strings.TrimSpace(strField(a, "watchKind")))
+			if wk != KindCase {
+				wk = KindReminder
+			}
+			spec := WatchUpsertSpec{
+				Kind:        wk,
+				Title:       clip(title, 240),
+				Notes:       clip(strings.TrimSpace(strField(a, "notes")), 1000),
+				ExternalRef: clip(strings.TrimSpace(strField(a, "externalRef")), 160),
+				WakeRaw:     strings.TrimSpace(strField(a, "wake")),
+			}
+			if ms := int64Field(a, "wakeAt"); ms > 0 {
+				spec.WakeAt = ms
+			} else if spec.WakeRaw != "" {
+				spec.WakeAt = parseWakeTime(spec.WakeRaw, now)
+			}
+			rep.WatchUpserts = append(rep.WatchUpserts, spec)
+		case "watch_done":
+			id := strings.TrimSpace(strField(a, "id"))
+			if id == "" {
+				id = strings.TrimSpace(strField(a, "externalRef"))
+			}
+			if id != "" && len(rep.WatchDone) < maxWatchUpsertsPerReport {
+				rep.WatchDone = append(rep.WatchDone, id)
+			}
+		case "draft":
+			body := strings.TrimSpace(strField(a, "body"))
+			if body == "" {
+				continue
+			}
+			title := strings.TrimSpace(strField(a, "title"))
+			if title == "" {
+				title = "Черновик ответа"
+			}
+			rep.Attachment = &Attachment{
+				Kind:     "draft",
+				Tone:     "draft",
+				Icon:     "mail",
+				Title:    clip(title, 160),
+				Subtitle: clip(strings.TrimSpace(strField(a, "target")), 160),
+				Preview:  clip(body, 2000),
+			}
+			if len(rep.Actions) == 0 {
+				rep.Actions = []ActionButton{
+					{ID: "copy", Label: "Скопировать черновик", Primary: true, Kind: "copy", DoneText: "Скопировано"},
+					{ID: "dismiss", Label: "Пропустить", Kind: "dismiss", DoneText: "Пропущено"},
+				}
+			}
+		}
+	}
+}
+
+// parseWakeTime parses an RFC3339 timestamp, Unix milliseconds, or relative duration (+30m, +2h, +2d).
+func parseWakeTime(raw string, now time.Time) int64 {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return 0
+	}
+	if strings.HasPrefix(s, "+") {
+		dStr := strings.TrimPrefix(s, "+")
+		if strings.HasSuffix(dStr, "d") {
+			if days, err := strconv.Atoi(strings.TrimSuffix(dStr, "d")); err == nil && days > 0 {
+				return now.Add(time.Duration(days) * 24 * time.Hour).UnixMilli()
+			}
+		}
+		if d, err := time.ParseDuration(dStr); err == nil && d > 0 {
+			return now.Add(d).UnixMilli()
+		}
+	}
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return t.UnixMilli()
+	}
+	if n, err := strconv.ParseInt(s, 10, 64); err == nil && n > 0 {
+		if n < 1e12 {
+			return n * 1000
+		}
+		return n
+	}
+	return 0
+}
+
+func strField(m map[string]any, key string) string {
+	v, ok := m[key]
+	if !ok || v == nil {
+		return ""
+	}
+	s, _ := v.(string)
+	return s
+}
+
+func int64Field(m map[string]any, key string) int64 {
+	v, ok := m[key]
+	if !ok || v == nil {
+		return 0
+	}
+	switch n := v.(type) {
+	case float64:
+		return int64(n)
+	case int64:
+		return n
+	case int:
+		return int64(n)
+	case string:
+		p, _ := strconv.ParseInt(strings.TrimSpace(n), 10, 64)
+		return p
+	}
+	return 0
 }
 
 func clip(s string, n int) string {

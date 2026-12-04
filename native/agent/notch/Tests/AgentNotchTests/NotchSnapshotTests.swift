@@ -60,7 +60,7 @@ final class NotchSnapshotTests: XCTestCase {
             renderer.scale = 2
             let image = try XCTUnwrap(renderer.cgImage, name)
             let bitmap = NSBitmapImageRep(cgImage: image)
-            let png = try XCTUnwrap(bitmap.representation(using: .png), name)
+            let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]), name)
             XCTAssertEqual(image.width, 1040, name)
             XCTAssertEqual(image.height, 600, name)
             XCTAssertGreaterThan(png.count, 1000, name)

@@ -6,7 +6,7 @@ The GUI user LaunchAgent advertises `ru.harnessly.desktop.agent`. The app uses
 only listener and calls the app on that connection. Both peers set the code-signing
 requirement before resuming the connection. The requirement pins the peer's
 identifier and the shared Developer ID team under the Apple generic anchor.
-The peers reject ad hoc signing.
+Ad hoc builds pin the exact bundled peers during the same check.
 
 `invoke:reply:` and `updateWorkspace:reply:` accept UTF-8 JSON in `NSData`.
 The [schema](agent-xpc.schema.json) defines the messages. Run
@@ -32,3 +32,14 @@ origin. Repeating `upsert` gives the same key and the device ID if already known
 The private key and three permissions are managed by the Agent. `activate`
 pauses old-space GUI input. `remove` clears the workspace pairing and permissions.
 Both actions acknowledge with an empty result object.
+
+`permissions:reply:` returns the workspace's effective file, computer use and
+browser access. `requestPermission:reply:` adds a kind (`files`, `computerUse`
+or `browser`) and shows an Agent-owned native window. Invoke it from a person’s
+gesture. Its reply reports the effective access whether the person granted or
+declined it. Computer use also needs both macOS privacy permissions.
+
+On Developer ID builds, both peers check the expected identifier under the
+common Apple developer team. On ad hoc builds, both peers verify the static
+signature of the installed sibling and pin its exact CodeDirectory hash and
+identifier. The expected path comes from within the app bundle.

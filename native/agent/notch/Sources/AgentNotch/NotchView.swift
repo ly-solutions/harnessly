@@ -46,8 +46,9 @@ struct NotchView: View {
                 wings(for: scene, shown: shown)
                     .opacity(shown ? 1 : 0)
                     .blur(radius: shown || reduceMotion ? 0 : 3)
-                    .scaleEffect(shown || reduceMotion ? 1 : 0.85)
                     .animation(live ? .easeInOut(duration: shown ? 0.26 : 0.14).delay(shown ? 0.12 : 0) : nil, value: shown)
+                    .scaleEffect(shown || reduceMotion ? 1 : 0.85)
+                    .animation(live ? (shown ? NotchStyle.open.delay(0.08) : .easeInOut(duration: 0.30)) : nil, value: shown)
                     .accessibilityHidden(!shown)
                     .allowsHitTesting(false)
             }
@@ -56,14 +57,18 @@ struct NotchView: View {
                 .frame(width: expanded ? metrics.cardWidth + 20 : compactWidth + 8,
                        height: expanded ? height + 12 : metrics.topHeight + 4)
                 .overlay {
-                    if live || referenceDate == nil { NotchHoverArea(onHover: onHover) }
+                    if referenceDate == nil { NotchHoverArea(onHover: onHover) }
                 }
                 .accessibilityHidden(true)
 
             if let alert {
                 peekView(alert)
                     .padding(.top, metrics.topHeight)
-                    .transition(.opacity.combined(with: .offset(y: reduceMotion ? 0 : -6)))
+                    .transition(.asymmetric(
+                        insertion: .opacity.combined(with: .offset(y: reduceMotion ? 0 : -6))
+                            .animation(live ? .easeInOut(duration: 0.26).delay(0.14) : nil),
+                        removal: .opacity.animation(live ? .easeInOut(duration: 0.12) : nil)
+                    ))
                     .allowsHitTesting(false)
             }
 
@@ -282,16 +287,15 @@ struct NotchView: View {
                 .frame(width: size, height: size)
                 .accessibilityHidden(true)
         } else {
-            Image(systemName: "chart.bar.fill")
+            let isNumbers = cursor?.application == "Numbers"
+            Image(systemName: isNumbers ? "chart.bar.fill" : "app")
                 .font(.system(size: size * 0.55, weight: .semibold))
                 .frame(width: size, height: size)
                 .background(
-                    LinearGradient(colors: [Color(red: 58 / 255, green: 210 / 255, blue: 105 / 255),
-                                            Color(red: 31 / 255, green: 166 / 255, blue: 74 / 255)],
-                                   startPoint: .top, endPoint: .bottom),
+                    isNumbers ? NotchStyle.green : NotchStyle.fill,
                     in: .rect(cornerRadius: size * 0.25)
                 )
-                .accessibilityHidden(true)
+            .accessibilityHidden(true)
         }
     }
 }
