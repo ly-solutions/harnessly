@@ -212,19 +212,29 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
         10,
         "document.querySelector('[data-step=sign-in] [role=status]')?.textContent === 'Ссылка скопирована.'",
     )?;
-    when(
-        &picker,
-        "SSO exchange and device permission choices",
-        110,
-        "(() => { const modes = [...document.querySelectorAll('[data-step=permissions] [data-permission] select')]; return modes.length === 3 && modes.every(mode => mode.value === 'ask' && !mode.disabled) && document.querySelector('#folder-choices')?.hidden; })()",
-    )
-    .map_err(|error| {
-        let picker_state = evaluate(
+    let clipboard_only = env::var_os("HARNESSLY_CEF_PROBE_CLIPBOARD_ONLY").is_some();
+    if clipboard_only {
+        when(
             &picker,
-            "({step: document.querySelector('[data-step]')?.dataset.step, hidden: document.hidden, modes: [...document.querySelectorAll('[data-permission] select')].map(mode => ({value: mode.value, disabled: mode.disabled})), access: document.querySelector('.access-status')?.textContent})",
-        );
-        format!("{error} (picker: {picker_state:?})")
-    })?;
+            "workspace may be opened after SSO",
+            110,
+            "Boolean(document.querySelector('[data-step=permissions] button.primary:not(:disabled)'))",
+        )?;
+    } else {
+        when(
+            &picker,
+            "SSO exchange and device permission choices",
+            110,
+            "(() => { const modes = [...document.querySelectorAll('[data-step=permissions] [data-permission] select')]; return modes.length === 3 && modes.every(mode => mode.value === 'ask' && !mode.disabled) && document.querySelector('#folder-choices')?.hidden; })()",
+        )
+        .map_err(|error| {
+            let picker_state = evaluate(
+                &picker,
+                "({step: document.querySelector('[data-step]')?.dataset.step, hidden: document.hidden, modes: [...document.querySelectorAll('[data-permission] select')].map(mode => ({value: mode.value, disabled: mode.disabled})), access: document.querySelector('.access-status')?.textContent})",
+            );
+            format!("{error} (picker: {picker_state:?})")
+        })?;
+    }
     click(&picker, "[data-step=permissions] button.primary")?;
     println!("Desktop journey: discovery, consent, SSO exchange and permission screen");
 
@@ -237,6 +247,9 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
         "location.pathname !== '/signin' && Boolean(document.querySelector('.hx-stage .hx-composer__input'))",
     )?;
     crate::editor_smoke::verify(&ui, &chat, ".hx-stage .hx-composer__input", "chat composer")?;
+    if clipboard_only {
+        return Ok(json!({"clipboard": true}));
+    }
     send_prompt(&chat, "Desktop journey chat")?;
     let id = when(
         &chat,

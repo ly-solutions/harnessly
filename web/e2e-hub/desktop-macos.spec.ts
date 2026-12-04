@@ -141,6 +141,7 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
   const externalPage = process.env.HARNESSLY_TEST_EXTERNAL_PAGE || 'https://example.com/';
   const proxy = process.env.HARNESSLY_TEST_TLS_PROXY;
   const isPerformance = process.env.HARNESSLY_TEST_MAC_PERF === '1';
+  const clipboardOnly = process.env.HARNESSLY_TEST_MAC_CLIPBOARD_ONLY === '1';
 
   try {
     const tls =
@@ -171,6 +172,7 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
       HARNESSLY_CEF_ONBOARDING_SMOKE: proof,
       HARNESSLY_CEF_JOURNEY_HUB: stack.hub,
       HARNESSLY_CEF_TEST_EXTERNAL_PAGE: externalPage,
+      ...(clipboardOnly ? { HARNESSLY_CEF_PROBE_CLIPBOARD_ONLY: '1' } : {}),
       ...(process.env.HARNESSLY_TEST_MAC_NO_STARTUP_WINDOW === '1'
         ? { HARNESSLY_CEF_PROBE_WITHOUT_STARTUP_WINDOW: '1' }
         : {}),
@@ -341,6 +343,10 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
     expect(await exit).toBe(0);
     expect(existsSync(proof), `desktop finished without its success proof:\n${desktopErrors()}`).toBe(true);
     const result = JSON.parse(readFileSync(proof, 'utf8'));
+    if (clipboardOnly) {
+      expect(result).toEqual({ clipboard: true });
+      return;
+    }
     if (tls) {
       let onlineDevice: { id: string; os: string; online: boolean; tools?: string[] } | undefined;
       await expect

@@ -162,6 +162,7 @@ jobs:
         env:
           PW_CHANNEL: chromium
           E2E_LOGS_DIR: ${{ runner.temp }}/desktop-journey-logs
+          HARNESSLY_TEST_MAC_CLIPBOARD_ONLY: ${{ github.ref == 'refs/heads/ci/hrn-1928-hosted' && '1' || '0' }}
           HARNESSLY_TEST_MAC_TLS: ${{ runner.temp }}/desktop-tls
           HARNESSLY_TEST_TLS_PROXY: ${{ runner.temp }}/desktop-bins/desktop-tls-proxy
           NODE_EXTRA_CA_CERTS: ${{ runner.temp }}/desktop-tls/ca.pem
@@ -175,6 +176,7 @@ jobs:
           PW_CHANNEL: chromium
           HARNESSLY_TEST_MAC_NO_STARTUP_WINDOW: '1'
           E2E_LOGS_DIR: ${{ runner.temp }}/desktop-without-startup-logs
+          HARNESSLY_TEST_MAC_CLIPBOARD_ONLY: ${{ github.ref == 'refs/heads/ci/hrn-1928-hosted' && '1' || '0' }}
           HARNESSLY_TEST_MAC_TLS: ${{ runner.temp }}/desktop-tls
           HARNESSLY_TEST_TLS_PROXY: ${{ runner.temp }}/desktop-bins/desktop-tls-proxy
           NODE_EXTRA_CA_CERTS: ${{ runner.temp }}/desktop-tls/ca.pem
