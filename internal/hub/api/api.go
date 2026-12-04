@@ -570,7 +570,12 @@ func New(o Options) (*Hub, error) {
 	}
 	var historySink machines.HistorySink
 	if cfg.History {
-		h.History = history.New(history.Deps{DB: db, Reg: h.Registry, Log: log, Now: o.Now})
+		h.History = history.New(history.Deps{DB: db, Reg: h.Registry, Log: log, Now: o.Now,
+			OnChatChange: func(userID string) {
+				if h.Devices != nil {
+					h.Devices.ChatsChanged(userID)
+				}
+			}})
 		historySink = h.History
 		if cfg.HistoryDeletedKeep > 0 {
 			h.historySweep = history.NewSweeper(history.SweepDeps{DB: db, Log: log, Now: o.Now, Keep: cfg.HistoryDeletedKeep})
@@ -680,8 +685,13 @@ func New(o Options) (*Hub, error) {
 		DB: db, Reg: h.Registry, Limiter: o.Limiter, Log: log, Now: o.Now, Hooks: h.Machines.Hooks(), Host: host,
 		MinAgentVersion: cfg.MinAgentVersion, ClientIP: h.Auth.ClientIP,
 	}
+	var desktopFeed func(context.Context, string) (hubproto.DeviceChatFeed, error)
+	if h.History != nil {
+		desktopFeed = px.DesktopChatFeed
+	}
 	h.Devices = devices.New(devices.Deps{DB: db, Dialer: h.Dialer, Reg: h.DeviceRegistry, Limiter: o.Limiter,
-		Require: h.Auth.Require, Log: log, Now: o.Now, Gate: h.Switches})
+		ChatFeed: desktopFeed,
+		Require:  h.Auth.Require, Log: log, Now: o.Now, Gate: h.Switches})
 	h.Dot = dot.New(dot.Deps{
 		DB: db, Gate: h.Switches, Links: h.Registry, Limiter: o.Limiter,
 		Require: h.Auth.Require, Log: log, Now: o.Now,

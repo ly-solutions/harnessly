@@ -22,7 +22,7 @@ final class NotchFeedTests: XCTestCase {
         {
             "spaces": [
                 {"id":"first","origin":"https://example.com","chats":[
-                    {"conversationId":"chat","title":"A","state":"\(status)","startedAt":100000,"updatedAt":220000}
+                    {"conversationId":"chat","title":"A","state":"\(status)","startedAt":100000,"updatedAt":240000,"completedAt":220000}
                 ]},
                 {"id":"second","origin":"https://example.org","chats":[
                     {"conversationId":"chat","title":"B","state":"completed","updatedAt":230000}

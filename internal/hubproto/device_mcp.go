@@ -48,6 +48,7 @@ type DeviceMCPCall struct {
 
 type DeviceMCPMeta struct {
 	Conversation   string `json:"harnessly/conversationId,omitempty"`
+	MachineID      string `json:"harnessly/machineId,omitempty"`
 	DeadlineUnixMS int64  `json:"harnessly/deadlineUnixMs"`
 	IdempotencyKey string `json:"harnessly/idempotencyKey"`
 }

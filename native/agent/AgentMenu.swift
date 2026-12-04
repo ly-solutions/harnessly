@@ -22,6 +22,8 @@ private struct Space: Decodable {
     let paired: Bool
     let runtime: Bool?
     let grants: Grants
+    let chats: [DesktopChatState]?
+    let feedReady: Bool?
 }
 
 private final class GrantAction {
@@ -51,6 +53,11 @@ final class AgentMenu: NSObject, NSMenuDelegate {
     private var hotKeyHandler: EventHandlerRef?
     private var refresh: Timer?
     private var requestingPermission = false
+    private var pendingPermission: [String: Any]?
+    private var reportedSnapshot = Data()
+    private var feedRefreshScheduled = false
+    private let notifications = DesktopNotifications()
+    private var knownSpaces = Set<String>()
 
     init(auditURL: URL, interruptBrowser: @escaping () -> Void) {
         self.auditURL = auditURL
@@ -62,6 +69,7 @@ final class AgentMenu: NSObject, NSMenuDelegate {
         currentMenu = self
         menu.delegate = self
         item.menu = menu
+        notifications.install()
         notch.install()
         updateIndicator()
         registerStopKey()
@@ -86,19 +94,55 @@ final class AgentMenu: NSObject, NSMenuDelegate {
         }
     }
 
-    private func snapshot() -> Spaces? {
+    private func snapshotData() -> Data? {
         guard let data = hl_agent_spaces() else { return nil }
         defer { hl_agent_free(data) }
-        return try? JSONDecoder().decode(Spaces.self, from: Data(String(cString: data).utf8))
+        return Data(String(cString: data).utf8)
+    }
+
+    private func snapshot() -> Spaces? {
+        guard let data = snapshotData() else { return nil }
+        return try? JSONDecoder().decode(Spaces.self, from: data)
+    }
+
+    fileprivate func scheduleFeedRefresh() {
+        guard !feedRefreshScheduled else { return }
+        feedRefreshScheduled = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(90)) { [weak self] in
+            self?.feedRefreshScheduled = false
+            self?.updateIndicator()
+        }
     }
 
     private func updateIndicator() {
-        let state = snapshot()
-        let online = state?.spaces.contains(where: \.online) ?? false
-        let paused = state?.paused ?? true
-        item.button?.image = NSImage(systemSymbolName: paused ? "pause.circle" : (online ? "cursorarrow.rays" : "circle.dotted"),
+        guard let incoming = snapshotData(),
+              let state = try? JSONDecoder().decode(Spaces.self, from: incoming) else { return }
+        let online = state.spaces.contains(where: \.online)
+        let unread = state.spaces.reduce(0) { count, space in
+            count + (space.chats ?? []).filter(\.unread).count
+        }
+        item.button?.image = NSImage(systemSymbolName: state.paused ? "pause.circle" : (online ? "cursorarrow.rays" : "circle.dotted"),
                                     accessibilityDescription: "Harnessly Agent")
-        item.button?.toolTip = paused ? "Harnessly Agent · на паузе" : (online ? "Harnessly Agent · на связи" : "Harnessly Agent · нет соединения")
+        item.button?.toolTip = state.paused ? "Harnessly Agent · на паузе" : (online ? "Harnessly Agent · на связи" : "Harnessly Agent · нет соединения")
+        item.button?.title = unread > 0 ? String(min(unread, 99)) : ""
+        item.length = unread > 0 ? NSStatusItem.variableLength : NSStatusItem.squareLength
+
+        let nextSpaces = Set(state.spaces.map(\.id))
+        for removed in knownSpaces.subtracting(nextSpaces) {
+            notifications.removeWorkspace(removed)
+        }
+        knownSpaces = nextSpaces
+        for space in state.spaces {
+            notifications.update(workspace: space.id, chats: space.chats ?? [],
+                                 ready: space.feedReady ?? false, online: space.online)
+        }
+
+        guard var payload = (try? JSONSerialization.jsonObject(with: incoming)) as? [String: Any] else { return }
+        if let pendingPermission { payload["pendingPermission"] = pendingPermission }
+        guard let next = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]), next != reportedSnapshot else { return }
+        reportedSnapshot = next
+        NotificationCenter.default.post(name: Notification.Name("HarnesslyAgentStateChanged"), object: nil,
+                                        userInfo: ["snapshot": next])
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -111,6 +155,10 @@ final class AgentMenu: NSObject, NSMenuDelegate {
             item.submenu = sub
             let status = space.online ? "На связи" : (space.paired ? "Нет соединения" : "Ожидает подключения")
             sub.addItem(withTitle: status, action: nil, keyEquivalent: "")
+            let notify = sub.addItem(withTitle: "Системные уведомления", action: #selector(toggleNotifications(_:)), keyEquivalent: "")
+            notify.target = self
+            notify.state = notifications.enabled(space.id) ? .on : .off
+            notify.representedObject = space.id
             sub.addItem(.separator())
             let runningLocally = space.runtime ?? false
             let local = sub.addItem(withTitle: runningLocally ? "Остановить локальную машину" : "Запустить локальную машину",
@@ -163,6 +211,11 @@ final class AgentMenu: NSObject, NSMenuDelegate {
 
     @objc private func audit() {
         NSWorkspace.shared.activateFileViewerSelecting([auditURL])
+    }
+
+    @objc private func toggleNotifications(_ item: NSMenuItem) {
+        guard let workspace = item.representedObject as? String else { return }
+        notifications.toggle(workspace) { [weak self] in self?.updateIndicator() }
     }
 
     @objc private func toggleNotch() { notch.toggle() }
@@ -288,6 +341,7 @@ final class AgentMenu: NSObject, NSMenuDelegate {
                 "files": !(current.grants.files ?? []).isEmpty,
                 "computerUse": (current.grants.screen ?? false) && CGPreflightScreenCaptureAccess() && AXIsProcessTrusted(),
                 "browser": current.grants.browser ?? false,
+                "handlesChatNotifications": (current.feedReady ?? false) && menu.notifications.enabled(id),
             ],
         ])
     }
@@ -306,7 +360,16 @@ final class AgentMenu: NSObject, NSMenuDelegate {
     private func confirmGrant(_ grant: GrantAction) {
         guard !requestingPermission else { return }
         requestingPermission = true
-        defer { requestingPermission = false }
+        if !grant.enabled {
+            pendingPermission = ["workspaceId": grant.id, "kind": grant.kind == "computer" ? "computerUse" : grant.kind,
+                                 "startedAt": Int64(Date().timeIntervalSince1970 * 1000)]
+            updateIndicator()
+        }
+        defer {
+            requestingPermission = false
+            pendingPermission = nil
+            updateIndicator()
+        }
         var directories: [String] = []
         if !grant.enabled {
             NSApp.activate(ignoringOtherApps: true)
@@ -344,4 +407,9 @@ final class AgentMenu: NSObject, NSMenuDelegate {
         }
         updateIndicator()
     }
+}
+
+@_cdecl("hl_app_state_changed")
+func agentStateChanged() {
+    DispatchQueue.main.async { currentMenu?.scheduleFeedRefresh() }
 }

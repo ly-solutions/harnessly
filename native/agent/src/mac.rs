@@ -269,8 +269,17 @@ extern "C" {
     fn hl_app_free(output: *mut c_char);
 }
 
-pub fn invoke(request: BrowserCall, group: Group, generation: u64) -> Option<Reply> {
-    let input = CString::new(serde_json::to_string(&request).ok()?).ok()?;
+pub fn invoke(
+    request: BrowserCall,
+    group: Group,
+    generation: u64,
+    machine_id: &str,
+) -> Option<Reply> {
+    let mut value = serde_json::to_value(&request).ok()?;
+    if group == Group::Computer && !machine_id.is_empty() {
+        value["machineId"] = json!(machine_id);
+    }
+    let input = CString::new(value.to_string()).ok()?;
     let workspace = CString::new(request.workspace_id).ok()?;
     // The Swift adapters copy the input and give ownership of the response to Rust.
     let output = unsafe {
@@ -301,4 +310,13 @@ pub fn invoke(request: BrowserCall, group: Group, generation: u64) -> Option<Rep
         .and_then(|raw| serde_json::from_str(&raw).ok());
     unsafe { hl_app_free(output) };
     reply
+}
+
+extern "C" {
+    fn hl_app_state_changed();
+}
+
+pub fn state_changed() {
+    // The Swift entry schedules work on the AppKit thread.
+    unsafe { hl_app_state_changed() };
 }

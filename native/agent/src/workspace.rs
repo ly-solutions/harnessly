@@ -20,6 +20,24 @@ struct Workspace {
     grants: Grants,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DesktopChat {
+    conversation_id: String,
+    machine_id: String,
+    title: String,
+    state: String,
+    #[serde(default)]
+    started_at: u64,
+    updated_at: u64,
+    #[serde(default)]
+    completed_at: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    progress: Option<f64>,
+    unread: bool,
+    online: bool,
+}
+
 #[derive(Default)]
 struct State {
     entries: BTreeMap<String, Workspace>,
@@ -27,6 +45,7 @@ struct State {
     active: Option<String>,
     paused: bool,
     generations: BTreeMap<String, u64>,
+    chat_feeds: BTreeMap<String, Vec<DesktopChat>>,
 }
 
 pub struct Registry {
@@ -131,6 +150,7 @@ impl Registry {
                 json!({})
             }
             WorkspaceAction::Remove if update.origin.is_none() && update.device_id.is_none() => {
+                state.chat_feeds.remove(&id);
                 if let Some((link, _)) = state.links.remove(&id) {
                     link.stop();
                 }
@@ -187,6 +207,8 @@ impl Registry {
         let grants_id = id.to_owned();
         let revoked_id = id.to_owned();
         let call_id = id.to_owned();
+        let feed_id = id.to_owned();
+        let feeds = Arc::downgrade(self);
         let shared = Shared::new_mcp(
             workspace.grants.clone(),
             Box::new(move |grants| {
@@ -207,6 +229,11 @@ impl Registry {
                 Box::pin(
                     async move { crate::protocol::handle(caller, &id, session, request).await },
                 )
+            }),
+            Box::new(move |feed| {
+                if let Some(registry) = feeds.upgrade() {
+                    registry.update_feed(&feed_id, feed);
+                }
             }),
         );
         let (link, task) = device_link::start(me, shared.clone());
@@ -248,6 +275,7 @@ impl Registry {
             return;
         }
         state.links.remove(id);
+        state.chat_feeds.remove(id);
         let _ = KeyStore::new(self.root.clone()).erase(id);
         entry.grants = Grants::default();
         entry.device = None;
@@ -299,10 +327,34 @@ impl Registry {
         ))
     }
 
+    fn update_feed(&self, id: &str, feed: Value) {
+        let Ok(mut chats) = serde_json::from_value::<Vec<DesktopChat>>(feed) else {
+            return;
+        };
+        chats.truncate(64);
+        chats.retain(|chat| {
+            !chat.conversation_id.is_empty()
+                && chat.conversation_id.len() <= 128
+                && !chat.machine_id.is_empty()
+                && chat.machine_id.len() <= 128
+        });
+        let mut state = self.state.lock().unwrap();
+        if !state.links.contains_key(id) || state.chat_feeds.get(id) == Some(&chats) {
+            return;
+        }
+        state.chat_feeds.insert(id.into(), chats);
+        drop(state);
+        #[cfg(all(target_os = "macos", not(test)))]
+        crate::mac::state_changed();
+    }
+
     pub fn display(&self) -> Value {
         let state = self.state.lock().unwrap();
         let spaces: Vec<Value> = state.entries.iter().map(|(id, entry)| json!({
             "id": id, "origin": entry.origin, "grants": entry.grants,
+            "name": Url::parse(&entry.origin).ok().and_then(|url| url.host_str().map(str::to_owned)),
+            "chats": state.chat_feeds.get(id).map(Vec::as_slice).unwrap_or_default(),
+            "feedReady": state.chat_feeds.contains_key(id),
             "paired": entry.device.is_some(),
             "online": state.links.get(id).is_some_and(|(_, link)| link.status.lock().unwrap().state == "online"),
         })).collect();

@@ -120,7 +120,7 @@ func effectiveTools(dev store.Device, g hubproto.DeviceGrants) []string {
 	return tools
 }
 
-func (s *Service) callMCP(w http.ResponseWriter, r *http.Request, d store.Device, l *link.Link, in hubproto.DevicesCall) error {
+func (s *Service) callMCP(w http.ResponseWriter, r *http.Request, d store.Device, l *link.Link, in hubproto.DevicesCall, machineID string) error {
 	if !slices.Contains(advertisedMCPTools(d), in.Tool) {
 		return httpx.New(http.StatusServiceUnavailable, hubproto.DeviceUIUnavailable, "The device has not exposed this tool")
 	}
@@ -146,7 +146,7 @@ func (s *Service) callMCP(w http.ResponseWriter, r *http.Request, d store.Device
 	defer cancel()
 	reply, err := mcpRequest(ctx, l, "tools/call", hubproto.DeviceMCPCall{
 		Name: in.Tool, Arguments: args,
-		Meta: hubproto.DeviceMCPMeta{DeadlineUnixMS: in.DeadlineUnixMS, IdempotencyKey: in.IdempotencyKey, Conversation: in.Conversation},
+		Meta: hubproto.DeviceMCPMeta{DeadlineUnixMS: in.DeadlineUnixMS, IdempotencyKey: in.IdempotencyKey, Conversation: in.Conversation, MachineID: machineID},
 	})
 	if err != nil {
 		return httpx.New(http.StatusBadGateway, hubproto.DeviceOutcomeUnknown, "The device may have received this call. Check its state before issuing further input.")

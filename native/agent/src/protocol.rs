@@ -76,6 +76,8 @@ pub struct CallMeta {
     #[serde(rename = "harnessly/conversationId")]
     #[serde(default)]
     conversation: String,
+    #[serde(default, rename = "harnessly/machineId")]
+    machine_id: String,
     #[serde(rename = "harnessly/deadlineUnixMs")]
     pub deadline: u64,
     #[serde(rename = "harnessly/idempotencyKey")]
@@ -149,6 +151,7 @@ pub async fn handle(
             let prefix = format!("{}:", call.meta.deadline);
             if (group != Group::Files && call.meta.conversation.is_empty())
                 || call.meta.conversation.len() > 128
+                || call.meta.machine_id.len() > 128
                 || call.meta.key.len() > 128
                 || call.meta.key.len() <= prefix.len()
                 || !call.meta.key.starts_with(&prefix)
@@ -229,7 +232,7 @@ pub async fn handle(
             };
             let outcome = tokio::time::timeout(
                 Duration::from_millis(remaining),
-                native_call(browser, group, generation),
+                native_call(browser, group, generation, call.meta.machine_id),
             )
             .await;
             match outcome {
@@ -258,7 +261,9 @@ fn catalog(grants: &Grants) -> Vec<Value> {
                 "../../../internal/agentbrowser/tools/tools.json"
             ))
             .unwrap();
-            let local: Vec<Value> = serde_json::from_str(include_str!("../../../internal/desktoptools/tools.json")).unwrap();
+            let local: Vec<Value> =
+                serde_json::from_str(include_str!("../../../internal/desktoptools/tools.json"))
+                    .unwrap();
             all.extend(local);
             all
         })
@@ -273,17 +278,24 @@ fn catalog(grants: &Grants) -> Vec<Value> {
         .collect()
 }
 
-async fn native_call(call: BrowserCall, group: Group, generation: u64) -> Option<Reply> {
+async fn native_call(
+    call: BrowserCall,
+    group: Group,
+    generation: u64,
+    machine_id: String,
+) -> Option<Reply> {
     #[cfg(all(target_os = "macos", not(test)))]
     {
-        tokio::task::spawn_blocking(move || crate::mac::invoke(call, group, generation))
-            .await
-            .ok()
-            .flatten()
+        tokio::task::spawn_blocking(move || {
+            crate::mac::invoke(call, group, generation, &machine_id)
+        })
+        .await
+        .ok()
+        .flatten()
     }
     #[cfg(any(not(target_os = "macos"), test))]
     {
-        let _ = (call, group, generation);
+        let _ = (call, group, generation, machine_id);
         None
     }
 }

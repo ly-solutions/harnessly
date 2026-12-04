@@ -21,6 +21,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/hub/httpx"
 	"github.com/ly-solutions/harnessly/internal/hub/ratelimit"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
+	"github.com/ly-solutions/harnessly/internal/hubproto"
 )
 
 // The client API (docs/hub/client-api.md): what a person's own app — a launcher, a menu-bar counter, a script
@@ -200,7 +201,9 @@ type ClientChat struct {
 	CreatedAt    int64   `json:"createdAt"`
 	LastPromptAt int64   `json:"lastPromptAt"`
 	ActivityAt   int64   `json:"activityAt"`
-	URL          string  `json:"url"`
+	stateSince   int64
+	completedAt  int64
+	URL          string `json:"url"`
 }
 
 func (s *Service) chatURL(machine, conv string) string {
@@ -220,7 +223,7 @@ func (s *Service) clientChatOf(rec convRecord, m clientMachine) ClientChat {
 		ID: rec.ID, MachineID: m.ID, MachineName: m.Name, Online: m.Online, Title: rec.Title, Project: projectName(rec.Cwd),
 		ProjectID: rec.ProjectID, Cwd: rec.Cwd, Provider: rec.Provider, State: rec.State.K, Pinned: rec.Pinned,
 		Background: rec.BgAgents, Delegated: rec.ParentID != "", CreatedAt: rec.CreatedAt, LastPromptAt: rec.LastPromptAt,
-		ActivityAt: rec.LastActivityAt, URL: s.chatURL(m.ID, rec.ID),
+		ActivityAt: rec.LastActivityAt, URL: s.chatURL(m.ID, rec.ID), stateSince: rec.State.Since,
 	}
 	if rec.Model != nil {
 		c.Model = rec.Model.ID
@@ -231,6 +234,9 @@ func (s *Service) clientChatOf(rec convRecord, m clientMachine) ClientChat {
 	if rec.LastTurn != nil {
 		c.Snippet, c.LastTurn = rec.LastTurn.Snippet, &rec.LastTurn.Status
 		c.Unread = rec.LastTurn.EndedAt != nil && *rec.LastTurn.EndedAt > rec.SeenAt
+		if rec.LastTurn.EndedAt != nil {
+			c.completedAt = *rec.LastTurn.EndedAt
+		}
 	}
 	if rec.Queue != nil {
 		c.Queue = rec.Queue.Count
@@ -278,6 +284,47 @@ func (s *Service) clientChatList(ctx context.Context, userID string) ([]ClientCh
 		out = append(out, s.clientChatOf(rec, byID[ch.MachineID]))
 	}
 	return out, ms, nil
+}
+
+// DesktopChatFeed exposes the same admitted chat headers as the client API,
+// without transcripts, filesystem paths or model credentials.
+func (s *Service) DesktopChatFeed(ctx context.Context, userID string) (hubproto.DeviceChatFeed, error) {
+	out := hubproto.DeviceChatFeed{Chats: []hubproto.DesktopChat{}}
+	chats, _, err := s.clientChatList(ctx, userID)
+	if err != nil {
+		return out, err
+	}
+	for _, chat := range chats {
+		if !chat.working() && chat.Attention == "" {
+			continue
+		}
+		state := chat.State
+		if !chat.Online && chat.Attention == "" {
+			continue
+		}
+		switch chat.Attention {
+		case "question", "permission", "plan":
+			state = chat.Attention
+		case "unread":
+			if !chat.working() {
+				state = "completed"
+			}
+		}
+		out.Chats = append(out.Chats, hubproto.DesktopChat{
+			ConversationID: chat.ID, MachineID: chat.MachineID, Title: clipDesktopTitle(chat.Title), State: state,
+			StartedAt: chat.stateSince, UpdatedAt: max(chat.ActivityAt, chat.stateSince, chat.completedAt), CompletedAt: chat.completedAt,
+			Unread: chat.Unread, Online: chat.Online,
+		})
+		if len(out.Chats) == 64 {
+			break
+		}
+	}
+	return out, nil
+}
+
+func clipDesktopTitle(title string) string {
+	runes := []rune(strings.Join(strings.Fields(title), " "))
+	return string(runes[:min(len(runes), 160)])
 }
 
 func (s *Service) clientChats(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {

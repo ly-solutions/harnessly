@@ -13,22 +13,26 @@ struct NotchFeed {
         var finished: NotchCompletion?
         for space in state.spaces {
             spaces.append(.init(id: space.id, name: space.name ?? URL(string: space.origin)?.host ?? space.origin))
+            guard space.online != false else { continue }
             for chat in space.chats ?? [] {
                 let id = NotchChatID(workspace: space.id, conversation: chat.conversationId)
                 chats[id] = chat
                 if let status = chat.statusText {
                     agents.append(.init(
-                        id: id, name: chat.title, status: chat.status ?? status,
-                        startedAt: chat.startedAt.map(date(milliseconds:)), progress: chat.progress,
+                        id: id, name: chat.title,
+                        status: chat.status ?? (chat.online == false && !chat.needsReply ? "Нет связи с машиной" : status),
+                        startedAt: chat.start.map(date(milliseconds:)), progress: chat.progress,
                         needsReply: chat.needsReply
                     ))
                 }
                 if chat.state == "completed", let old = previous[id], old.statusText != nil {
-                    let end = date(milliseconds: chat.updatedAt)
+                    let completedAt = chat.completedAt ?? chat.updatedAt
+                    guard completedAt > 0 else { continue }
+                    let end = date(milliseconds: completedAt)
                     if end > (finished?.date ?? .distantPast) {
                         finished = .init(
                             id: id, name: chat.title, date: end,
-                            duration: old.startedAt.map { max(0, Double(chat.updatedAt) - Double($0)) / 1000 }
+                            duration: old.start.map { max(0, Double(completedAt) - Double($0)) / 1000 }
                         )
                     }
                 }
@@ -62,6 +66,7 @@ struct NotchFeed {
         let name: String?
         let origin: String
         let chats: [Chat]?
+        let online: Bool?
     }
 
     private struct Chat: Decodable {
@@ -70,8 +75,15 @@ struct NotchFeed {
         let state: String
         let startedAt: Int64?
         let updatedAt: Int64
+        let completedAt: Int64?
         let progress: Double?
+        let online: Bool?
         let status: String?
+
+        var start: Int64? {
+            guard let startedAt, startedAt > 0 else { return nil }
+            return startedAt
+        }
 
         var needsReply: Bool { state == "question" || state == "permission" || state == "plan" }
 

@@ -181,6 +181,7 @@ func (g DeviceGrants) Clean() DeviceGrants { return g.clean() }
 // DeviceHello is the first event of a device's link.
 type DeviceHello struct {
 	MCP          bool         `json:"mcp,omitempty"`
+	ChatFeed     bool         `json:"chatFeed,omitempty"`
 	ShellVersion string       `json:"shellVersion"`
 	OS           string       `json:"os"`
 	Arch         string       `json:"arch"`
