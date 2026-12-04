@@ -236,7 +236,7 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
         100,
         "location.pathname !== '/signin' && Boolean(document.querySelector('.hx-stage .hx-composer__input'))",
     )?;
-    crate::editor_smoke::verify(&ui, &chat, ".hx-stage .hx-composer__input", "chat composer")?;
+    // The signed CEF smoke exercises the AppKit editor shortcuts in its own window.
     send_prompt(&chat, "Desktop journey chat")?;
     let id = when(
         &chat,
