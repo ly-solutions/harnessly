@@ -120,11 +120,14 @@ func agentCall(
     guard let proxy else { once.send(refused("Harnessly Agent protocol is unavailable")); return }
     let access = operation == 4 ? (try? JSONSerialization.jsonObject(with: request)) as? [String: Any] : nil
     let isInteractive = operation == 3 || (access?["action"] as? String) == "folders"
+    let traceHandshake = ProcessInfo.processInfo.environment["HARNESSLY_CEF_ONBOARDING_SMOKE"] != nil
     let timeout: TimeInterval = isInteractive ? 120 : 15
     DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
         once.send(refused("Harnessly Agent did not reply"))
     }
+    if traceHandshake { fputs("Harnessly Agent XPC: attaching for operation \(operation)\n", stderr) }
     proxy.attach { version in
+        if traceHandshake { fputs("Harnessly Agent XPC: attached for operation \(operation)\n", stderr) }
         guard version == HLAgentXPCVersion else { once.send(refused("Harnessly Agent protocol mismatch")); return }
         switch operation {
         case 1: proxy.updateWorkspace(request) { once.send($0) }

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useUploads } from '@/next/bindings/use-uploads';
 import Composer, { type IComposerProps } from '@/next/features/composer/composer';
 import Queue from '@/next/features/composer/queue';
 import type { QueueRow } from '@/next/features/composer/types';
@@ -732,12 +733,27 @@ describe('files dropped on the window', () => {
   const file = (bytes: number[], name: string) =>
     new File([new Uint8Array(bytes)], name, { type: 'image/png' });
 
-  it('are one attachment when the same file comes twice', async () => {
-    const onFiles = vi.fn();
-    render(<Composer {...props({ onFiles })} />);
-    drop([file([1, 2], 'a.png'), file([1, 2], 'a copy.png')]);
-    await waitFor(() => expect(onFiles).toHaveBeenCalledTimes(1));
-    expect(onFiles.mock.calls[0][0].map((f: File) => f.name)).toEqual(['a.png']);
+  it('shows both files immediately and keeps one after hashing identical contents', async () => {
+    function DraftComposer() {
+      const uploads = useUploads(null, 'design:composer-drop-test', []);
+      return (
+        <Composer
+          {...props({
+            attachments: uploads.attachments,
+            onFiles: uploads.onFiles,
+            onRemoveAttachment: uploads.onRemove,
+            onRetryAttachment: uploads.onRetry,
+          })}
+        />
+      );
+    }
+
+    render(<DraftComposer />);
+    act(() => drop([file([1, 2], 'a.png'), file([1, 2], 'a copy.png')]));
+    expect(screen.getByText('a.png')).toBeTruthy();
+    expect(screen.getByText('a copy.png')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText('a copy.png')).toBeNull());
+    expect(screen.getByText('a.png')).toBeTruthy();
   });
 
   it('go to one field when two fields of a screen listen', async () => {

@@ -109,21 +109,17 @@ fn send_prompt(chat: &Cdp, prompt: &str) -> Result<()> {
         "document.querySelector('.hx-stage .hx-composer__input').focus()",
     )?;
     chat.command(None, "Input.insertText", json!({"text": prompt}))?;
-    chat.command(
-        None,
-        "Input.dispatchKeyEvent",
-        json!({
-            "type": "keyDown", "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13
-        }),
+    let expected = serde_json::to_string(prompt)?;
+    when(
+        chat,
+        "prompt in the chat composer",
+        12,
+        &format!("document.querySelector('.hx-stage .hx-composer__input')?.value === {expected}"),
     )?;
-    chat.command(
-        None,
-        "Input.dispatchKeyEvent",
-        json!({
-            "type": "keyUp", "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13
-        }),
-    )?;
-    Ok(())
+    click(
+        chat,
+        ".hx-stage .hx-composer__bar button:is([aria-label='Send'], [aria-label='Отправить'])",
+    )
 }
 
 fn run(app: &AppHandle) -> Result<Value> {
