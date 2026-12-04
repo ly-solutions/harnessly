@@ -1,6 +1,7 @@
 """Check which resolver the signed picker used and timestamp its network activity."""
 
 import json
+import shlex
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -14,6 +15,12 @@ event_names = {number: name for name, number in constants['logEventTypes'].items
 offset = int(constants['timeTickOffset'])
 begin = constants['logEventPhase']['PHASE_BEGIN']
 assert trace['events'], 'NetLog has no events'
+command = shlex.split(constants['clientInfo']['command_line'])
+disabled = next(arg.split('=', 1)[1].split(',') for arg in command if arg.startswith('--disable-features='))
+resolver_flags = {'AsyncDns', 'DnsOverHttpsUpgrade'} & set(disabled)
+assert resolver_flags == ({'AsyncDns', 'DnsOverHttpsUpgrade'} if mode == 'after' else set()), (
+    f'{mode} ran with an unexpected Chromium resolver configuration: {sorted(resolver_flags)}'
+)
 
 system_tasks = 0
 dns_datagrams = 0

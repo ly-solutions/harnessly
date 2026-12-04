@@ -3,56 +3,22 @@ name: native-cef-system-dns
 on:
   push:
     branches: [bench/hrn-1927-system-dns]
-    paths: [.github/workflows/native-cef-system-dns.yml]
+    paths:
+      - .github/workflows/native-cef-system-dns.yml
+      - native/cef/src/main.rs
+      - native/cef/tests/check-local-network.sh
+      - tools/desktop-bench/verify-resolver.py
 
 permissions:
   contents: read
-jobs:
-  bundle:
-    runs-on: macos-26
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: native/cef
-    env:
-      CARGO_BUILD_JOBS: '3'
-    steps:
-      - uses: actions/checkout@v7
-      - name: Select the Apple Silicon toolchains
-        run: |
-          test "$(uname -m)" = arm64
-          rustup toolchain install 1.95.0 1.96.0 --profile minimal
-          echo "CARGO_INSTALL_ROOT=$RUNNER_TEMP/tauri-v3" >> "$GITHUB_ENV"
-      - uses: actions/cache/restore@v5
-        with:
-          path: ${{ runner.temp }}/tauri-v3/bin
-          key: ${{ runner.os }}-${{ runner.arch }}-tauri-cli-3.0.0-alpha.6-rust-1.95.0-${{ hashFiles('native/cef/vendor/install-tauri-cli.sh', 'native/cef/vendor/tauri-bundler-3.0.0-alpha.5.patch') }}
-      - uses: actions/cache/restore@v5
-        with:
-          path: |
-            ~/.cargo/registry/cache
-            ~/Library/Caches/tauri-cef
-            native/cef/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cef-rust-1.95.0-${{ hashFiles('native/cef/Cargo.lock') }}
-      - name: Build one signed test bundle for both resolver modes
-        env:
-          TAURI_CEF_HELPER_USE_APP_BINARY: '1'
-        run: |
-          if [ ! -x "$CARGO_INSTALL_ROOT/bin/cargo-tauri" ]; then vendor/install-tauri-cli.sh; fi
-          export PATH="$CARGO_INSTALL_ROOT/bin:$PATH"
-          scripts/prepare-agent-bundle.sh "$RUNNER_TEMP/desktop-bundle"
-          cargo tauri build --features smoke --bundles app \
-            --config "$RUNNER_TEMP/desktop-bundle/bundle.json" -- --locked
-          ditto -c -k --keepParent target/release/bundle/macos/Harnessly.app "$RUNNER_TEMP/Harnessly-CEF-smoke.zip"
-      - uses: actions/upload-artifact@v7
-        with:
-          name: signed-resolver-test-app
-          path: ${{ runner.temp }}/Harnessly-CEF-smoke.zip
-          compression-level: 0
-          if-no-files-found: error
+  actions: read
 
+# Reuse the signed probe from the first run. Both groups run the same binary.
+env:
+  RESOLVER_BUILD_RUN: '47420620221'
+
+jobs:
   picker:
-    needs: bundle
     name: ${{ matrix.variant }} run ${{ matrix.sample }}
     runs-on: macos-26
     timeout-minutes: 8
@@ -67,12 +33,17 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: signed-resolver-test-app
+          run-id: ${{ env.RESOLVER_BUILD_RUN }}
+          github-token: ${{ github.token }}
           path: ${{ runner.temp }}/signed-application
       - name: Observe Local Network access on a fresh machine and profile
         env:
           HARNESSLY_CEF_RECORD_STARTUP_NETLOG: '1'
           HARNESSLY_CEF_TEST_SYSTEM_DNS: ${{ matrix.variant == 'after' && '1' || '0' }}
         run: |
+          if [ "$HARNESSLY_CEF_TEST_SYSTEM_DNS" = 0 ]; then
+            unset HARNESSLY_CEF_TEST_SYSTEM_DNS
+          fi
           app="$RUNNER_TEMP/signed-application"
           ditto -x -k "$app/Harnessly-CEF-smoke.zip" "$app"
           bash native/cef/tests/check-local-network.sh "$app/Harnessly.app" "$RUNNER_TEMP/first-launch" observe

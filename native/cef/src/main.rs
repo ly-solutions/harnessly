@@ -268,7 +268,7 @@ fn entry() -> Result<()> {
         let runtime = runtime
             .command_line_arg("--log-net-log", Some(path))
             .command_line_arg("--net-log-duration", Some("20"));
-        if std::env::var_os("HARNESSLY_CEF_TEST_SYSTEM_DNS").is_some() {
+        if std::env::var("HARNESSLY_CEF_TEST_SYSTEM_DNS").as_deref() == Ok("1") {
             runtime.disable_features(["AsyncDns", "DnsOverHttpsUpgrade"])
         } else {
             runtime
