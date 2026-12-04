@@ -25,6 +25,9 @@ func (s *Service) Mount(mux *http.ServeMux) {
 	mux.Handle("POST /api/auth/passkey/login/finish", s.direct(httpx.Handler(s.passkeyLoginFinish)))
 	mux.Handle("GET /api/auth/oauth/{provider}/start", s.direct(http.HandlerFunc(s.oauthStart)))
 	mux.Handle("GET /api/auth/oauth/{provider}/callback", s.direct(http.HandlerFunc(s.oauthCallback)))
+	mux.Handle("GET "+DesktopAuthorizePath, s.direct(httpx.Handler(s.desktopConsent)))
+	mux.Handle("POST "+DesktopAuthorizePath, s.direct(s.Require(s.desktopAuthorize)))
+	mux.Handle("POST "+DesktopExchangePath, s.direct(httpx.Handler(s.desktopExchange)))
 	mux.Handle("POST /api/auth/logout", s.direct(httpx.Handler(s.logout)))
 	mux.Handle("POST /api/auth/logout/all", s.direct(s.Require(s.logoutAll)))
 

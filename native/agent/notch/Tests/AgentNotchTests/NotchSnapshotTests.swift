@@ -1,0 +1,81 @@
+import AppKit
+import SwiftUI
+import XCTest
+@testable import AgentNotch
+
+final class NotchSnapshotTests: XCTestCase {
+    @MainActor
+    func testSevenScenes() throws {
+        NSApplication.shared.setActivationPolicy(.accessory)
+        XCTAssertTrue(NotchStyle.registerFonts)
+        let referenceDate = Date(timeIntervalSince1970: 1_767_225_600)
+        let metrics = NotchMetrics(notchWidth: 184, topHeight: 32)
+        let primary = NotchAgent(
+            id: .init(workspace: "team", conversation: "shell"),
+            name: "Шелл на Tauri 3", status: "Собирает .dmg на macOS-раннере",
+            startedAt: referenceDate.addingTimeInterval(-134), progress: 0.54
+        )
+        let sales = NotchAgent(
+            id: .init(workspace: "personal", conversation: "report"),
+            name: "Отчёт по продажам", status: "Numbers — вводит итог в B14",
+            startedAt: referenceDate.addingTimeInterval(-48), progress: 0.58
+        )
+        let review = NotchAgent(
+            id: .init(workspace: "bank", conversation: "contract"),
+            name: "Ревью договора", status: "Хочет открыть папку ~/Contracts",
+            startedAt: referenceDate.addingTimeInterval(-362), progress: nil, needsReply: true
+        )
+        let active = NotchSnapshot(agents: [primary])
+        let multiple = NotchSnapshot(agents: [primary, sales, primaryForAnotherWorkspace(primary)])
+        let reply = NotchSnapshot(agents: [review])
+        let computer = NotchSnapshot(agents: [sales], computerUse: [
+            .init(id: sales.id, label: sales.name, application: "Numbers",
+                  color: NSColor(srgbRed: 212 / 255, green: 1, blue: 58 / 255, alpha: 1)),
+        ])
+        let done = NotchSnapshot(completion: .init(id: primary.id, name: "Шелл собран", date: referenceDate))
+        let open = NotchSnapshot(
+            spaces: [.init(id: "team", name: "Команда"), .init(id: "bank", name: "Банк"), .init(id: "personal", name: "Личное")],
+            agents: [primary, sales, review]
+        )
+        let output = ProcessInfo.processInfo.environment["AGENT_NOTCH_SNAPSHOTS"].map {
+            URL(fileURLWithPath: $0, isDirectory: true)
+        }
+        if let output { try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true) }
+
+        let cases: [(String, NotchScene, NotchSnapshot, Bool)] = [
+            ("01-idle", .idle, .init(), false),
+            ("02-working", .working, active, false),
+            ("03-agents", .agents, multiple, false),
+            ("04-reply", .reply, reply, false),
+            ("05-computer", .computer, computer, false),
+            ("06-complete", .complete, done, false),
+            ("07-expanded", .reply, open, true),
+        ]
+        for (name, scene, snapshot, expanded) in cases {
+            XCTAssertEqual(snapshot.scene, scene, name)
+            let renderer = ImageRenderer(content: NotchView(
+                snapshot: snapshot, metrics: metrics, expanded: expanded, referenceDate: referenceDate
+            ))
+            renderer.scale = 2
+            let image = try XCTUnwrap(renderer.cgImage, name)
+            let bitmap = NSBitmapImageRep(cgImage: image)
+            let png = try XCTUnwrap(bitmap.representation(using: .png), name)
+            XCTAssertEqual(image.width, 1200, name)
+            XCTAssertEqual(image.height, 600, name)
+            XCTAssertGreaterThan(png.count, 1000, name)
+
+            let height = expanded ? metrics.cardHeight : metrics.topHeight
+            let width = expanded ? metrics.cardWidth : metrics.compactWidth(for: scene)
+            XCTAssertGreaterThan(bitmap.colorAt(x: 600, y: Int(height * 2 - 5))?.alphaComponent ?? 0, 0.95, name)
+            XCTAssertLessThan(bitmap.colorAt(x: 600, y: Int(height * 2 + 5))?.alphaComponent ?? 1, 0.05, name)
+            XCTAssertGreaterThan(bitmap.colorAt(x: Int(600 + width - 18), y: 30)?.alphaComponent ?? 0, 0.95, name)
+            XCTAssertLessThan(bitmap.colorAt(x: Int(600 + width + 10), y: 30)?.alphaComponent ?? 1, 0.05, name)
+            if let output { try png.write(to: output.appendingPathComponent(name + ".png")) }
+        }
+    }
+
+    private func primaryForAnotherWorkspace(_ primary: NotchAgent) -> NotchAgent {
+        .init(id: .init(workspace: "bank", conversation: "checks"), name: "Проверка", status: primary.status,
+              startedAt: primary.startedAt, progress: nil)
+    }
+}

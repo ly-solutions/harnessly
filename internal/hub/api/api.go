@@ -882,6 +882,7 @@ func New(o Options) (*Hub, error) {
 	}
 	mux.HandleFunc("GET "+apptoken.JWKSPath, h.jwks)
 	mux.HandleFunc("GET "+apptoken.DiscoveryPath, h.discovery)
+	mux.Handle("GET /.well-known/harnessly", httpx.Handler(h.desktopDiscovery))
 	mux.HandleFunc("DELETE /agent/v1", h.Dialer.ServeUnlink)
 	// The people's desktop shells as devices (docs/hub/devices.md): each endpoint answers 404 to a person without the
 	// rollout switch hub-devices.
