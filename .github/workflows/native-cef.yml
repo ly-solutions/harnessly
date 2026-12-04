@@ -7,6 +7,10 @@ on:
         description: Run that built the signed CEF macOS smoke app
         type: string
         required: true
+      verify_attachment:
+        description: Require the selected-chat attachment assertion
+        type: boolean
+        default: false
 
 permissions:
   actions: read
@@ -33,3 +37,7 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$app"
           python3 native/cef/tests/run-smoke.py "$app" | tee "$RUNNER_TEMP/notch-smoke.log"
           grep -F 'Passed: notch choice and text, paired-owner check in the hosted CEF session' "$RUNNER_TEMP/notch-smoke.log"
+      - name: Confirm the file went only into the selected chat
+        if: inputs.verify_attachment
+        run: |
+          grep -F 'Passed: notch file handed off to the selected chat only' "$RUNNER_TEMP/notch-smoke.log"

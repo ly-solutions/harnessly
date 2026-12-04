@@ -93,6 +93,21 @@ window.harnessly?.ready().then(info => {{
 }}).catch(error => {{ window.fixtureResult = {{error: String(error)}}; }});
 </script>
 <input id="editor-smoke" aria-label="Hub editor">
+<input hidden type="file" data-hl-notch-machine="notch-machine" data-hl-notch-chat="tab-other">
+<input hidden type="file" data-hl-notch-machine="notch-machine" data-hl-notch-chat="tab-notch-fixture">
+<script>
+for (const input of document.querySelectorAll('input[type=file]')) {{
+  input.addEventListener('change', () => {{
+    const file = input.files?.item(0);
+    if (!file || !input.dataset.hlNotchTransfer) return;
+    input.dataset.hlNotchReceived = input.dataset.hlNotchTransfer;
+    input.value = '';
+    file.text().then(text => {{
+      window.notchDropEvidence = {{ chat: input.dataset.hlNotchChat, name: file.name, text }};
+    }});
+  }});
+}}
+</script>
 <iframe id="same" src="/frame"></iframe>
 <iframe id="opaque" sandbox="allow-scripts" src="/opaque"></iframe>
 <iframe id="cross" src="{cross}/frame"></iframe>
