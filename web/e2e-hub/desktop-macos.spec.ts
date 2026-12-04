@@ -55,8 +55,11 @@ async function checkFilePermission(
     token: string;
   };
   const content = 'Mac CI approved file write';
-  const writeThroughAgent = async (path: string) => {
-    const deadlineUnixMs = Date.now() + 35_000;
+  const callKey = () => {
+    const deadlineUnixMs = Date.now() + 55_000;
+    return { deadlineUnixMs, idempotencyKey: `${deadlineUnixMs}:${randomUUID()}` };
+  };
+  const writeThroughAgent = async (path: string, key = callKey()) => {
     return fetch(`http://127.0.0.1:${port}/devices/call`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Agent-Local-Token': token },
@@ -65,8 +68,7 @@ async function checkFilePermission(
         tool: 'files_write',
         params: { path, text: content },
         conversationId,
-        idempotencyKey: `${deadlineUnixMs}:${randomUUID()}`,
-        deadlineUnixMs,
+        ...key,
       }),
       signal: AbortSignal.timeout(40_000),
     });
@@ -77,7 +79,8 @@ async function checkFilePermission(
     const folder = join(realpathSync(stack.root), fixture);
     mkdirSync(folder);
     const path = join(folder, 'approval.txt');
-    const reply = await writeThroughAgent(path);
+    const key = callKey();
+    const reply = await writeThroughAgent(path, key);
     expect(reply.status).toBe(403);
     const refusal = await reply.json();
     expect(refusal).toMatchObject({
@@ -104,16 +107,20 @@ async function checkFilePermission(
     expect((await sent).status()).toBe(200);
     await expect(card).toHaveCount(0);
     expect(existsSync(path)).toBe(false);
-    return path;
+    return { path, key };
   };
 
   const denied = await decide('deny-files', /^(Deny|Отказать)$/);
-  expect((await writeThroughAgent(denied)).status).toBe(403);
-  expect(existsSync(denied)).toBe(false);
+  expect((await writeThroughAgent(denied.path)).status).toBe(403);
+  expect(existsSync(denied.path)).toBe(false);
   const allowed = await decide('allow-files', /^(Allow|Разрешить)$/);
-  expect((await writeThroughAgent(allowed)).status).toBe(200);
-  expect(readFileSync(allowed, 'utf8')).toBe(content);
-  expect((await writeThroughAgent(denied)).status).toBe(403);
+  const replay = await writeThroughAgent(allowed.path, allowed.key);
+  expect(replay.ok).toBe(false);
+  expect(await replay.json()).toMatchObject({ error: 'outcome_unknown' });
+  expect(existsSync(allowed.path)).toBe(false);
+  expect((await writeThroughAgent(allowed.path)).status).toBe(200);
+  expect(readFileSync(allowed.path, 'utf8')).toBe(content);
+  expect((await writeThroughAgent(denied.path)).status).toBe(403);
 }
 
 test('installed app signs in, opens a chat and shows the isolated browser', async ({ browser }, testInfo) => {

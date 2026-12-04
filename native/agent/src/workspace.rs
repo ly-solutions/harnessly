@@ -384,13 +384,26 @@ impl Registry {
         call: &ToolCall,
     ) -> Result<(u64, Grants), RefusalCode> {
         let state = self.state.lock().unwrap();
-        let grants = permit(&state, id, group)?;
-        if group == Group::Files
-            && access::file_path(&call.arguments)
-                .is_some_and(|path| !grants.files.iter().any(|root| path.starts_with(root)))
+        let checked = permit(&state, id, group).and_then(|grants| {
+            if group == Group::Files
+                && access::file_path(&call.arguments)
+                    .is_some_and(|path| !grants.files.iter().any(|root| path.starts_with(root)))
+            {
+                return Err(RefusalCode::NeedsPermission);
+            }
+            Ok(grants)
+        });
+        if matches!(checked, Err(RefusalCode::NeedsPermission))
+            && state
+                .entries
+                .get(id)
+                .is_some_and(|entry| entry.ask.contains(&group))
         {
-            return Err(RefusalCode::NeedsPermission);
+            // Reserve a refused ask too. An approval authorizes a fresh call,
+            // never a retry using the request's original idempotency key.
+            reserve_call(&self.root, id, call)?;
         }
+        let grants = checked?;
         reserve_call(&self.root, id, call)?;
         Ok((
             state.generations.get(id).copied().unwrap_or_default(),

@@ -70,15 +70,21 @@ impl Registry {
         call: &ToolCall,
     ) -> Option<Pending> {
         let mut state = self.state.lock().unwrap();
+        let entry = state.entries.get(id)?;
         if state.paused
-            || !state.entries.get(id)?.ask.contains(&kind)
-            || (kind != Group::Files && state.active.as_deref().is_some_and(|active| active != id))
+            || !entry.ask.contains(&kind)
+            || (kind != Group::Files
+                && (kind.granted(&entry.grants)
+                    || state.active.as_deref().is_some_and(|active| active != id)))
         {
             return None;
         }
         let target = match kind {
             Group::Files => {
                 let path = file_path(&call.arguments)?;
+                if entry.grants.files.iter().any(|root| path.starts_with(root)) {
+                    return None;
+                }
                 let folder = if call.name == "files_list" {
                     &path
                 } else {
