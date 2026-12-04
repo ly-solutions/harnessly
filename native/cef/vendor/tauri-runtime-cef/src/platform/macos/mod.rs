@@ -20,4 +20,5 @@ pub(crate) use application::{
 };
 pub(crate) use fullscreen::FullscreenTransition;
 pub(crate) use wake::MainThreadWake;
+pub(crate) use webview::{close_popup_window, is_native_popup};
 pub(crate) use window::nswindow;

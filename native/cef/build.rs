@@ -27,6 +27,7 @@ fn build_xpc() {
         "macos/DesktopAgent.swift",
         "macos/StartupWindow.swift",
         "macos/DesktopAgent.h",
+        "macos/Microphone.swift",
         "../bridge/AgentXPCSigning.swift",
         "../bridge/AgentXPC.gen.h",
     ] {
@@ -55,6 +56,7 @@ fn build_xpc() {
         "macos/DesktopAgent.h",
         "macos/DesktopAgent.swift",
         "macos/StartupWindow.swift",
+        "macos/Microphone.swift",
         "../bridge/AgentXPCSigning.swift",
     ]);
     println!("cargo:rerun-if-changed=macos/EditorSmoke.swift");
@@ -93,6 +95,7 @@ fn build_xpc() {
     println!("cargo:rustc-link-lib=static=harnessly_desktop_agent");
     for framework in [
         "AppKit",
+        "AVFoundation",
         "Foundation",
         "Security",
         "ServiceManagement",

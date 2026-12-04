@@ -23,6 +23,7 @@ var noSpace = map[string]string{
 	"bus_event_types":           "person: the kinds of events their own systems send by API (HRN-1818)",
 	"bus_emit_limits":           "person: the rate of their emit tokens (HRN-1818)",
 	"bus_seq":                   "installation: the one counter of the journal",
+	"dot_scout_sources":         "connection: the polls Dot enabled for it",
 	"connection_tools":          "connection: its catalog of tools (HRN-1822)",
 	"connection_calls":          "connection: the journal of calls through its holder (HRN-1822)",
 	"connection_oauth":          "connection: its OAuth client, tokens and refresh lease (HRN-1822)",

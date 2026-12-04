@@ -1252,6 +1252,8 @@ pub(crate) struct RuntimeContext<T: UserEvent> {
   wake: crate::platform::macos::MainThreadWake,
   #[cfg(target_os = "macos")]
   pub(crate) startup_window: Arc<Mutex<Option<PreparedStartupWindow>>>,
+  #[cfg(target_os = "macos")]
+  shutdown_completed: Arc<AtomicBool>,
   main_thread_id: std::thread::ThreadId,
   next_window_id: Arc<AtomicU32>,
   next_webview_id: Arc<AtomicU32>,
@@ -1533,11 +1535,13 @@ pub(crate) enum Message<T: UserEvent> {
   PopupPending(crate::popup::PopupRequest, Arc<crate::popup::PopupFamily>),
   PopupCreated(
     crate::popup::PopupRequest,
-    i32,
+    cef::Browser,
     Arc<crate::popup::PopupFamily>,
   ),
   PopupAborted(crate::popup::PopupRequest),
   PopupClosed(i32),
+  #[cfg(target_os = "macos")]
+  DestroyPopupHost(i32),
   /// CEF handed us the teardown of a webview's browser, keyed by the webview's
   /// process-unique id. See `TauriCefChildLifeSpanHandler::do_close`.
   #[cfg(any(target_os = "macos", windows))]
@@ -1598,6 +1602,8 @@ pub(crate) enum Message<T: UserEvent> {
   },
   Task(Box<dyn FnOnce() + Send>),
   RequestExit(i32),
+  #[cfg(target_os = "macos")]
+  ForceShutdown,
   UserEvent(T),
 }
 
@@ -1762,7 +1768,7 @@ pub(crate) struct AppState<T: UserEvent> {
   pub(crate) winid_id_to_window_id_map: HashMap<WinitWindowId, WindowId>,
   pub(crate) callback: Box<dyn FnMut(RunEvent<T>)>,
   pub(crate) live_browsers: usize,
-  live_popups: HashMap<i32, Arc<crate::popup::PopupFamily>>,
+  live_popups: HashMap<i32, (Arc<crate::popup::PopupFamily>, cef::Browser)>,
   pending_popups: Vec<(crate::popup::PopupRequest, Arc<crate::popup::PopupFamily>)>,
   pub(crate) exiting: bool,
 }
@@ -1832,12 +1838,12 @@ impl<T: UserEvent> WinitCefApp<T> {
       Message::PopupPending(request, family) => {
         self.state.pending_popups.push((request, family));
       }
-      Message::PopupCreated(request, id, family) => {
+      Message::PopupCreated(request, browser, family) => {
         self
           .state
           .pending_popups
           .retain(|(pending, _)| !pending.is_same(&request));
-        self.state.live_popups.insert(id, family);
+        self.state.live_popups.insert(browser.identifier(), (family, browser));
       }
       Message::PopupAborted(request) => {
         self
@@ -1845,6 +1851,18 @@ impl<T: UserEvent> WinitCefApp<T> {
           .pending_popups
           .retain(|(pending, _)| !pending.is_same(&request));
         self.exit_if_done(event_loop);
+      }
+      #[cfg(target_os = "macos")]
+      Message::DestroyPopupHost(id) => {
+        if let Some((_, browser)) = self.state.live_popups.get(&id)
+          && browser.is_valid() != 0
+        {
+          let parents: Vec<_> = self.state.windows.values()
+            .chain(self.state.closing_windows.iter())
+            .map(|window| crate::platform::macos::nswindow(window.window.as_ref()))
+            .collect();
+          crate::platform::macos::close_popup_window(browser, &parents);
+        }
       }
       Message::PopupClosed(id) => {
         self.state.live_popups.remove(&id);
@@ -2020,6 +2038,17 @@ impl<T: UserEvent> WinitCefApp<T> {
         eprintln!("CEF shutdown requested: {} browsers and {} popups",
           self.state.live_browsers, self.state.live_popups.len());
         if self.request_exit(Some(code)) {
+          #[cfg(target_os = "macos")]
+          self.watch_shutdown(code);
+          self.close_all_browsers();
+          self.exit_if_done(event_loop);
+        }
+      }
+      #[cfg(target_os = "macos")]
+      Message::ForceShutdown => {
+        if self.state.exiting {
+          eprintln!("CEF quit still waiting on {} webviews, {} popups, {} popup reservations",
+            self.state.live_browsers, self.state.live_popups.len(), self.state.pending_popups.len());
           self.close_all_browsers();
           self.exit_if_done(event_loop);
         }
@@ -2271,12 +2300,37 @@ impl<T: UserEvent> WinitCefApp<T> {
     frame.load_url(Some(&CefString::from(url)));
   }
 
+  #[cfg(target_os = "macos")]
+  fn watch_shutdown(&self, code: i32) {
+    let context = self.context.clone();
+    std::thread::spawn(move || {
+      std::thread::sleep(Duration::from_secs(2));
+      if context.shutdown_completed.load(Ordering::Acquire) {
+        return;
+      }
+      let _ = context.send_message(Message::ForceShutdown);
+      std::thread::sleep(Duration::from_millis(750));
+      if !context.shutdown_completed.load(Ordering::Acquire) {
+        // Chromium may have stopped pumping entirely. Let the OS end the
+        // process so a staged updater can proceed without a second quit.
+        eprintln!("CEF quit exceeded its grace period; terminating the desktop process");
+        std::process::exit(code);
+      }
+    });
+  }
+
   fn close_all_browsers(&mut self) {
-    // Keep each child reachable until CEF acknowledges its close. On macOS and
-    // Windows, do_close queues DestroyWebviewHostWindow, which needs this state
-    // to destroy the native child view and trigger on_before_close. Dropping
-    // the windows here can strand live_browsers and prevent process exit.
-    for appwindow in self.state.windows.values() {
+    // Keep CEF's children reachable until their native close callbacks. In
+    // particular, a popup can outlive the Tauri window that created it.
+    for (_, popup) in self.state.live_popups.values() {
+      if popup.is_valid() != 0
+        && let Some(host) = popup.host()
+      {
+        host.close_dev_tools();
+        host.close_browser(1);
+      }
+    }
+    for appwindow in self.state.windows.values().chain(self.state.closing_windows.iter()) {
       for child in &appwindow.children {
         child.popup_family.close_all();
         child.host.close_dev_tools();
@@ -3422,6 +3476,8 @@ impl<T: UserEvent> CefRuntime<T> {
       wake,
       #[cfg(target_os = "macos")]
       startup_window: Arc::new(Mutex::new(startup_window)),
+      #[cfg(target_os = "macos")]
+      shutdown_completed: Default::default(),
       main_thread_id: std::thread::current().id(),
       next_window_id: Default::default(),
       next_webview_id: Default::default(),
@@ -3775,6 +3831,8 @@ impl<T: UserEvent> Runtime<T> for CefRuntime<T> {
   }
 
   fn run<F: FnMut(RunEvent<T>) + 'static>(self, callback: F) {
+    #[cfg(target_os = "macos")]
+    let shutdown_completed = self.context.shutdown_completed.clone();
     let app = WinitCefApp::new(
       self.context,
       self.receiver,
@@ -3785,8 +3843,15 @@ impl<T: UserEvent> Runtime<T> for CefRuntime<T> {
     #[cfg(feature = "shutdown-smoke")]
     eprintln!("CEF shutdown: event loop ended");
     cef::shutdown();
+    #[cfg(target_os = "macos")]
+    shutdown_completed.store(true, Ordering::Release);
     #[cfg(feature = "shutdown-smoke")]
-    eprintln!("CEF shutdown: CefShutdown returned");
+    {
+      eprintln!("CEF shutdown: CefShutdown returned");
+      if let Some(proof) = std::env::var_os("HARNESSLY_CEF_SHUTDOWN_PROOF") {
+        let _ = std::fs::write(proof, b"CefShutdown returned\n");
+      }
+    }
   }
 }
 
