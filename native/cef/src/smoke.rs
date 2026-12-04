@@ -68,6 +68,8 @@ pub fn start(
             .and_then(|()| crate::editor_smoke::verify(&ui, &first, "#editor-smoke", "hub"))
             .and_then(|()| crate::editor_smoke::verify(&panel, &cdp, "input", "browser pane"))
             .and_then(|()| run_tool_contract(&hub, &contract_window, &contract_pane, &contract_cdp))
+            .and_then(|()| check_notch_owner_session(&hub, &first))
+            .and_then(|()| check_notch_file_transfer(&hub, &ui, &first))
             .and_then(|()| {
                 println!("CEF smoke assertions passed");
                 quit_after_proof(&ui, &proof)
@@ -79,6 +81,74 @@ pub fn start(
             }
         }
     });
+    Ok(())
+}
+
+fn check_notch_owner_session(hub: &Url, cdp: &Cdp) -> Result<()> {
+    let workspace = crate::spaces::Workspace {
+        id: Uuid::new_v4(),
+        name: "Notch fixture".into(),
+        url: hub.clone(),
+        icon: hub.clone(),
+        signed_in: true,
+        account_email: None,
+        sso: None,
+        browser_profile: Uuid::new_v4(),
+    };
+    let session = tauri::webview::Cookie::build(("hl_session", "notch_fixture_owner"))
+        .path("/")
+        .http_only(true)
+        .build();
+    crate::signin::install_session(cdp, &workspace, session)?;
+    let answer = json!({
+        "opId": "870fc98e-1b7d-4310-ac99-882127b30d49",
+        "conversationId": "tab-notch-fixture",
+        "questionId": "q:notch-fixture",
+        "answers": [{"i": 0, "choices": [1]}, {"i": 1, "choices": [], "text": "My answer"}],
+    });
+    let send = |device| crate::signin::post_as_workspace_owner(
+        cdp, &workspace, "agents/api/v2/cmd/answer", Some("notch-machine"), Some(device), &answer,
+    );
+    if send("dv_wrong_owner").is_ok() || send("dv_notch_fixture")?["r"] != "accepted" {
+        return Err("The notch answer did not enforce the paired workspace owner".into());
+    }
+    let path = "api/me/devices/dv_notch_fixture/permission-requests/870fc98e-1b7d-4310-ac99-882127b30d49";
+    for (decision, expected) in [("allow", "allowed"), ("deny", "denied")] {
+        let response = crate::signin::post_as_workspace_owner(
+            cdp, &workspace, path, None, None, &json!({"decision": decision}),
+        )?;
+        if response["state"] != expected {
+            return Err("The notch permission decision did not use the workspace session".into());
+        }
+    }
+    println!("Passed: notch choice and text, paired-owner check, allow and deny in the hosted CEF session");
+    Ok(())
+}
+
+fn check_notch_file_transfer(hub: &Url, view: &Webview, cdp: &Cdp) -> Result<()> {
+    let stage = tempfile::tempdir()?;
+    let path = stage.path().join("notch-fixture.txt");
+    let contents = "Selected chat attachment";
+    std::fs::write(&path, contents)?;
+    crate::xpc::notch_file_handoff_for_smoke(
+        view,
+        cdp,
+        hub,
+        json!({
+            "version": 1, "workspaceId": Uuid::new_v4(), "deviceId": "dv_notch_fixture",
+            "machineId": "notch-machine", "conversationId": "tab-notch-fixture",
+            "dropId": Uuid::new_v4(), "name": "notch-fixture.txt",
+        }),
+        path.to_str().ok_or("Invalid fixture path")?,
+    )?;
+    let delivered = wait("the chosen chat reads the supplied file", || {
+        let value = eval(cdp, None, "window.notchDropEvidence ?? null")?;
+        Ok((!value.is_null()).then_some(value))
+    })?;
+    if delivered != json!({"chat": "tab-notch-fixture", "name": "notch-fixture.txt", "text": contents}) {
+        return Err("The file reached the wrong composer or could not be read".into());
+    }
+    println!("Passed: notch file handed off to the selected chat only");
     Ok(())
 }
 

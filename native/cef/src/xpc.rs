@@ -520,7 +520,7 @@ fn attach_notch_file(request: NotchFileAttachment) -> Reply {
         return failure(RefusalCode::UiUnavailable, "The app is starting");
     };
     if desktop::on_main(app.clone(), move |app| desktop::open_notification(app, target)).is_err()
-        || handoff_notch_file(&window, &workspace, &request, &path).is_err()
+        || handoff_notch_file(&window.ui, &window.ui_cdp, &workspace.url, &request, &path).is_err()
     {
         return failure(RefusalCode::UiUnavailable, "The selected chat did not receive the file");
     }
@@ -540,18 +540,18 @@ fn dom_attribute<'a>(attributes: &'a Value, key: &str) -> Option<&'a str> {
 }
 
 fn handoff_notch_file(
-    window: &desktop::ShellWindow,
-    workspace: &Workspace,
+    view: &tauri::Webview,
+    cdp: &crate::cdp::Cdp,
+    hub: &Url,
     request: &NotchFileAttachment,
     path: &str,
 ) -> crate::Result<()> {
-    let cdp = &window.ui_cdp;
     let deadline = Instant::now() + Duration::from_secs(12);
     loop {
         if Instant::now() >= deadline {
             return Err("The chat composer did not open".into());
         }
-        if window.ui.url()?.origin() == workspace.url.origin()
+        if view.url()?.origin() == hub.origin()
             && let Ok(document) = cdp.command_until("DOM.getDocument", json!({"depth": 0}), deadline)
             && let Some(root) = document["root"]["nodeId"].as_u64()
             && let Ok(matches) = cdp.command_until("DOM.querySelectorAll", json!({
@@ -590,6 +590,18 @@ fn handoff_notch_file(
         }
         std::thread::sleep(Duration::from_millis(150));
     }
+}
+
+#[cfg(feature = "smoke")]
+pub fn notch_file_handoff_for_smoke(
+    view: &tauri::Webview,
+    cdp: &crate::cdp::Cdp,
+    hub: &Url,
+    body: Value,
+    path: &str,
+) -> crate::Result<()> {
+    let request = serde_json::from_value::<NotchFileAttachment>(body)?;
+    handoff_notch_file(view, cdp, hub, &request, path)
 }
 
 fn valid_question_answer(request: &QuestionAnswerRequest) -> bool {
