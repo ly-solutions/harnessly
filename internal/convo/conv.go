@@ -847,9 +847,12 @@ func (c *conv) relocateTranscript(now time.Time, force bool) bool {
 		return false
 	}
 	old := c.rec.TranscriptPath
+	// The old file was never there (the look above), so the page has none of its lines: the new file's go out as
+	// they would from the start, the person's message confirmed by its entry.
+	unread := c.fd == nil || c.fd.Size() == 0
 	c.rec.TranscriptPath = s.TranscriptPath
 	c.openFeed()
-	c.feedUpdateOf(c.fd.Load(), false, true, now)
+	c.feedUpdateOf(c.fd.Load(), unread, true, now)
 	c.touch()
 	c.d.Log.Info("conversation transcript relocated", "conv", c.rec.ID, "from", old, "to", s.TranscriptPath)
 	return true
