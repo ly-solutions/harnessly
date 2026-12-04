@@ -437,7 +437,6 @@ final class ComputerUse {
         }
         let area = CGRect(origin: .zero, size: bounds.size)
         let base = try await captureComputerWindow(window)
-        let jpeg = try groundingJPEG(base)
         func verify() throws {
             try check()
             _ = try checkedSnapshot(request)
@@ -454,7 +453,11 @@ final class ComputerUse {
         }
         try verify()
         var suggestedCrop: CGRect?
-        if let local = grounder.local, let point = await grounder.locate(query, jpeg: jpeg, endpoint: local, timeout: timeout(18)) {
+        // A small first frame keeps the local model within the MCP call's deadline.
+        // The second pass reads the chosen area at the window's native density.
+        let localPixels = 360_000.0
+        if let local = grounder.local, let jpeg = try? groundingJPEG(base, maxPixels: localPixels),
+           let point = await grounder.locate(query, jpeg: jpeg, endpoint: local, timeout: timeout(22)) {
             try verify()
             let width = min(area.width, max(48, area.width / 4))
             let height = min(area.height, max(48, area.height / 4))
@@ -462,9 +465,10 @@ final class ComputerUse {
                               y: max(0, min(area.height - height, point.y * area.height - height / 2)),
                               width: width, height: height)
             suggestedCrop = crop
-            if let zoomed = try? await captureComputerWindow(window, crop: crop), let cropped = try? groundingJPEG(zoomed) {
+            if let zoomed = try? await captureComputerWindow(window, crop: crop),
+               let cropped = try? groundingJPEG(zoomed, maxPixels: localPixels) {
                 try verify()
-                if let refined = await grounder.locate(query, jpeg: cropped, endpoint: local, timeout: timeout(14)),
+                if let refined = await grounder.locate(query, jpeg: cropped, endpoint: local, timeout: timeout(18)),
                    (0.03...0.97).contains(refined.x), (0.03...0.97).contains(refined.y) {
                     try verify()
                     return result(refined, in: crop, source: "local_grounder")
@@ -472,7 +476,8 @@ final class ComputerUse {
             }
         }
         try verify()
-        if let remote = grounder.remote, let point = await grounder.locate(query, jpeg: jpeg, endpoint: remote, timeout: timeout(18)) {
+        if let remote = grounder.remote, let jpeg = try? groundingJPEG(base, maxPixels: 2_000_000),
+           let point = await grounder.locate(query, jpeg: jpeg, endpoint: remote, timeout: timeout(18)) {
             try verify()
             return result(point, in: area, source: "remote_grounder")
         }
@@ -950,16 +955,22 @@ private func frontWindow(at point: CGPoint) -> CGWindowID? {
 }
 
 @MainActor
-private func groundingJPEG(_ source: CGImage) throws -> String {
-    let scale = min(1, sqrt(2_000_000 / (Double(source.width) * Double(source.height))))
+private func groundingJPEG(_ source: CGImage, maxPixels: Double) throws -> String {
+    let scale = min(1, sqrt(maxPixels / (Double(source.width) * Double(source.height))))
     var image = source
-    if scale < 1, let context = CGContext(data: nil, width: max(1, Int(Double(source.width) * scale)),
-                                          height: max(1, Int(Double(source.height) * scale)), bitsPerComponent: 8,
-                                          bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
-                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
+    if scale < 1 {
+        guard let context = CGContext(data: nil, width: max(1, Int(Double(source.width) * scale)),
+                                      height: max(1, Int(Double(source.height) * scale)), bitsPerComponent: 8,
+                                      bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+            throw ComputerRefusal("ui_unavailable", "The model image could not be resized")
+        }
         context.interpolationQuality = .high
         context.draw(source, in: CGRect(x: 0, y: 0, width: context.width, height: context.height))
-        image = context.makeImage() ?? source
+        guard let resized = context.makeImage() else {
+            throw ComputerRefusal("ui_unavailable", "The model image could not be resized")
+        }
+        image = resized
     }
     guard let data = NSBitmapImageRep(cgImage: image).representation(using: .jpeg, properties: [.compressionFactor: 0.85]),
           data.count <= 4 * 1024 * 1024 else {

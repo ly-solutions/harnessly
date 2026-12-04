@@ -30,7 +30,7 @@ for _ in $(seq 1 90); do
 done
 if [ "$ready" != 1 ]; then tail -30 "$dir/server.log"; exit 1; fi
 if ! curl -fsS --max-time 480 "$HARNESSLY_GROUNDING_LOCAL_URL/chat/completions" -H 'Content-Type: application/json' \
-        --data '{"model":"mlx-community/Holo2-4B-4bit","messages":[{"role":"user","content":"Reply OK"}],"max_tokens":12}' \
+        --data '{"model":"mlx-community/Holo2-4B-4bit","messages":[{"role":"user","content":"Reply OK"}],"max_tokens":12,"enable_thinking":false}' \
         -o "$dir/warmup.json"; then
   tail -30 "$dir/server.log"
   exit 1
@@ -43,10 +43,10 @@ import json
 import sys
 from PIL import Image, ImageDraw, ImageFont
 
-canvas = Image.new("RGB", (1280, 720), "#f8f9fa")
+canvas = Image.new("RGB", (800, 450), "#f8f9fa")
 draw = ImageDraw.Draw(canvas)
-draw.rounded_rectangle((290, 200, 520, 275), radius=12, fill="#3441a7")
-draw.text((315, 220), "Pointer sample", fill="white", font=ImageFont.load_default(size=30))
+draw.rounded_rectangle((181, 125, 325, 172), radius=12, fill="#3441a7")
+draw.text((192, 137), "Pointer sample", fill="white", font=ImageFont.load_default(size=23))
 encoded = io.BytesIO()
 canvas.save(encoded, format="JPEG")
 contents = [
@@ -54,7 +54,7 @@ contents = [
     {"type": "text", "text": "Locate the button labelled Pointer sample. Return only a JSON object with integer x and y coordinates on a scale of 0 to 1000."},
 ]
 with open(sys.argv[1], "w") as out:
-    json.dump({"model": "mlx-community/Holo2-4B-4bit", "messages": [{"role": "user", "content": contents}], "temperature": 0, "max_tokens": 64}, out)
+    json.dump({"model": "mlx-community/Holo2-4B-4bit", "messages": [{"role": "user", "content": contents}], "temperature": 0, "max_tokens": 64, "enable_thinking": False}, out)
 PYIMAGE
 if ! curl -fsS --max-time 120 "$HARNESSLY_GROUNDING_LOCAL_URL/chat/completions" -H 'Content-Type: application/json' \
         --data-binary "@$dir/vision-warmup.json" --write-out 'Vision warmup: %{time_total} s\n' -o "$dir/vision-out.json"; then

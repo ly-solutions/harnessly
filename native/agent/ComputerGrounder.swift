@@ -6,6 +6,7 @@ struct ComputerGrounder {
         let url: URL
         let model: String
         let key: String?
+        let isLocal: Bool
     }
 
     let local: Endpoint?
@@ -33,7 +34,7 @@ struct ComputerGrounder {
         }
         let base = components.path.hasSuffix("/") ? String(components.path.dropLast()) : components.path
         components.path = (base.isEmpty ? "/v1" : base) + "/chat/completions"
-        return components.url.map { Endpoint(url: $0, model: model, key: key) }
+        return components.url.map { Endpoint(url: $0, model: model, key: key, isLocal: local) }
     }
 
     func locate(_ goal: String, jpeg: String, endpoint: Endpoint, timeout: TimeInterval) async -> CGPoint? {
@@ -50,13 +51,19 @@ struct ComputerGrounder {
         Return only a JSON object with integer x and y coordinates on a scale of 0 to 1000, or null if the element is absent.
         Element: \(goal)
         """
-        request.httpBody = try? JSONSerialization.data(withJSONObject: [
+        var body: [String: Any] = [
             "model": endpoint.model, "temperature": 0, "max_tokens": 64, "stream": false,
             "messages": [["role": "user", "content": [
                 ["type": "image_url", "image_url": ["url": "data:image/jpeg;base64," + jpeg]],
                 ["type": "text", "text": prompt],
             ]]],
-        ])
+        ]
+        if endpoint.isLocal {
+            body["enable_thinking"] = false
+        } else {
+            body["chat_template_kwargs"] = ["enable_thinking": false]
+        }
+        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForResource = timeout
         config.urlCache = nil
