@@ -1,0 +1,59 @@
+name: native-cef-google-quit
+
+on:
+  push:
+    branches: [bench/hrn-1927-google-quit]
+    paths: [.github/workflows/native-cef-google-quit.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  startup:
+    runs-on: macos-26
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: native/cef
+    env:
+      CARGO_BUILD_JOBS: '3'
+    steps:
+      - uses: actions/checkout@v7
+      - name: Select the Apple Silicon toolchains
+        run: |
+          test "$(uname -m)" = arm64
+          rustup toolchain install 1.95.0 1.96.0 --profile minimal
+          echo "CARGO_INSTALL_ROOT=$RUNNER_TEMP/tauri-v3" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/tauri-v3/bin
+          key: ${{ runner.os }}-${{ runner.arch }}-tauri-cli-3.0.0-alpha.6-rust-1.95.0-${{ hashFiles('native/cef/vendor/install-tauri-cli.sh', 'native/cef/vendor/tauri-bundler-3.0.0-alpha.5.patch') }}
+      - uses: actions/cache/restore@v5
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/Library/Caches/tauri-cef
+            native/cef/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cef-rust-1.95.0-${{ hashFiles('native/cef/Cargo.lock') }}
+      - name: Build the signed 0.3.61 smoke app without the model override
+        env:
+          TAURI_CEF_HELPER_USE_APP_BINARY: '1'
+        run: |
+          if [ ! -x "$CARGO_INSTALL_ROOT/bin/cargo-tauri" ]; then vendor/install-tauri-cli.sh; fi
+          export PATH="$CARGO_INSTALL_ROOT/bin:$PATH"
+          scripts/prepare-agent-bundle.sh "$RUNNER_TEMP/desktop-bundle"
+          jq '.version = "0.3.61"' "$RUNNER_TEMP/desktop-bundle/bundle.json" > "$RUNNER_TEMP/desktop-bundle/smoke.json"
+          cargo tauri build --features smoke --bundles app \
+            --config "$RUNNER_TEMP/desktop-bundle/smoke.json" -- --locked
+          test ! -f target/release/bundle/macos/Harnessly.app/Contents/Resources/NoOptimizationModels.json
+      - name: Open Accounts, Gmail and Docs in the isolated pane and quit with Command-Q
+        env:
+          HARNESSLY_CEF_SKIP_VOICE_SMOKE: '1'
+          HARNESSLY_CEF_TEST_GOOGLE_PAGES: '1'
+        run: |
+          app="$HOME/Applications/Harnessly.app"
+          mkdir -p "$(dirname "$app")"
+          ditto target/release/bundle/macos/Harnessly.app "$app"
+          codesign --verify --deep --strict "$app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")" = 0.3.61
+          python3 tests/run-smoke.py "$app"

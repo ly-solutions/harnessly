@@ -19,6 +19,13 @@ def living_processes(group, report_switches=False):
                 (part.removeprefix("--type=") for part in args if part.startswith("--type=")),
                 "browser",
             )
+            if role == "utility":
+                service = next(
+                    (part.removeprefix("--utility-sub-type=") for part in args
+                     if part.startswith("--utility-sub-type=")),
+                    "unknown",
+                )
+                role = f"utility({service})"
             members.append((int(pid), role))
             if report_switches and role != "browser":
                 summary = [part for part in args if part.startswith((
@@ -76,6 +83,8 @@ def check_run(args, env, proof, timeout):
             while True:
                 result = app.poll()
                 remaining = living_processes(app.pid)
+                if result is None and not remaining:
+                    result = app.poll()
                 elapsed = time.monotonic() - started
                 if result == 0 and not remaining and elapsed <= 3:
                     if not shutdown_proof.is_file():
