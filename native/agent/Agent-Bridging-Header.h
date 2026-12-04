@@ -12,3 +12,4 @@ bool hl_agent_can_dispatch(const char *workspace, bool isBrowser, uint64_t gener
 char *hl_agent_local_runtime(const char *request);
 bool hl_agent_stdio(const char *root, const char *workspace);
 bool hl_agent_tools_mode(const char *workspace, const char *folder);
+void hl_agent_will_sleep(void);

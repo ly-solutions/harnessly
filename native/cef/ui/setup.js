@@ -52,8 +52,8 @@ const words = {
   open: ["Open workspace", "Открыть пространство"],
   remove: ["Remove workspace", "Удалить пространство"],
   removeHint: [
-    "This removes the workspace and its local browser data and permissions from this Mac.",
-    "Пространство, его локальные данные браузера и доступы будут удалены с этого Mac.",
+    "This removes the workspace and revokes its permissions. Browser profile data is deleted the next time Harnessly starts.",
+    "Пространство будет удалено, а доступы отозваны. Данные профиля браузера удалятся при следующем запуске Harnessly.",
   ],
   retry: ["Try again", "Повторить"],
   unavailable: [

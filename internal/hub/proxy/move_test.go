@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -449,5 +450,47 @@ func TestChatResumeTargetsNeverCrossToAnotherPerson(t *testing.T) {
 	}
 	if got := theirs.steps(); got != "" {
 		t.Errorf("the guest's machine was asked %q", got)
+	}
+}
+
+func TestSleepMoveUsesOnlineTransferAndDoesNotForkOffline(t *testing.T) {
+	f := moveSetup(t)
+	ctx := t.Context()
+	user, err := f.s.DB.S().UserByID(ctx, f.owner.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err := f.s.DB.S().MachineByID(ctx, f.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := json.Marshal(map[string]any{
+		"opId": "sleep-op", "convId": "tab-src", "targetMachineId": f.dstID,
+		"provider": "claude", "model": map[string]string{"id": "opus"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func() (int, error) {
+		r := httptest.NewRequest(http.MethodPost, "/agent/devices/call", nil).WithContext(ctx)
+		w := httptest.NewRecorder()
+		err := f.s.Hub.Proxy.MoveBeforeSleep(w, r, user, source, body)
+		return w.Code, err
+	}
+	if _, err := call(); err == nil {
+		t.Fatal("the Linux source should not initiate the Mac sleep operation")
+	}
+	source.Via, source.OS = "local", "darwin"
+	if status, err := call(); err != nil || status != http.StatusOK {
+		t.Fatalf("online sleep move: %d %v", status, err)
+	}
+	if !strings.Contains(f.src.steps(), "seal") || !strings.Contains(f.dst.steps(), "import") {
+		t.Fatalf("expected a sealed source and imported destination: %q, %q", f.src.steps(), f.dst.steps())
+	}
+	f.a.Close()
+	f.s.Eventually("source disconnected", func() bool { return f.s.Hub.Registry.Get(f.id) == nil })
+	before := f.dst.steps()
+	if status, err := call(); err != nil || status != http.StatusConflict || f.dst.steps() != before {
+		t.Fatalf("offline automation must not resume a stale copy: %d, %v, %q", status, err, f.dst.steps())
 	}
 }

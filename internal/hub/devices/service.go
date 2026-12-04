@@ -57,10 +57,11 @@ type Deps struct {
 	Gate    Gate
 	Limiter *ratelimit.Limiter
 	// Require wraps an endpoint in the session check (auth.Service.Require).
-	Require  func(func(http.ResponseWriter, *http.Request, *auth.Principal) error) httpx.Handler
-	Log      *slog.Logger
-	Now      func() time.Time
-	ChatFeed func(context.Context, string) (hubproto.DeviceChatFeed, error)
+	Require   func(func(http.ResponseWriter, *http.Request, *auth.Principal) error) httpx.Handler
+	Log       *slog.Logger
+	Now       func() time.Time
+	ChatFeed  func(context.Context, string) (hubproto.DeviceChatFeed, error)
+	SleepMove func(http.ResponseWriter, *http.Request, store.User, store.Machine, json.RawMessage) error
 }
 
 // Service serves the devices.
@@ -516,6 +517,17 @@ func (s *Service) agentCall(w http.ResponseWriter, r *http.Request) error {
 	var in hubproto.DevicesCall
 	if err := json.NewDecoder(io.LimitReader(r.Body, maxBody)).Decode(&in); err != nil {
 		return httpx.Invalid("call", "Не вызов инструмента")
+	}
+	if in.Tool == hubproto.DeviceSleepMove {
+		if s.d.SleepMove == nil {
+			return httpx.ErrNotFound
+		}
+		if s.d.Limiter != nil {
+			if allowed, _ := s.d.Limiter.Allow("desktop-sleep:"+m.ID, 10, time.Minute); !allowed {
+				return httpx.RateLimited(60)
+			}
+		}
+		return s.d.SleepMove(w, r, u, m, in.Params)
 	}
 	grant := hubproto.DeviceTools[in.Tool]
 	executor := in.Tool == hubproto.DeviceExecTransport

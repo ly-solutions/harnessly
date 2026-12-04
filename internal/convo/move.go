@@ -84,13 +84,15 @@ func (r *Runtime) MoveSnapshot(id string, max int64) ([]byte, string, error) {
 // MoveOpen starts the conversation of a move: a new native session in cwd whose first prompt points at the history,
 // held in a private file the first turn's end removes. The conversation names no other: it came from nowhere.
 type MoveOpen struct {
-	Title    string
-	Cwd      string
-	History  []byte
-	Provider wire.Provider
-	Profile  string
-	Model    string
-	Effort   string
+	Title        string
+	Cwd          string
+	History      []byte
+	Provider     wire.Provider
+	Profile      string
+	Model        string
+	Effort       string
+	CodexDir     string
+	CodexRollout []byte
 }
 
 // MoveOpen starts it; the id is the new conversation's.
@@ -120,10 +122,24 @@ func (r *Runtime) MoveOpen(in MoveOpen) (string, wire.RefuseCode) {
 	rec := wire.Conversation{ID: id, MachineID: r.d.MachineID, Cwd: in.Cwd, Provider: in.Provider, Model: model, Title: title,
 		TitleSource: wire.TitleFromFirstMessage, CreatedAt: ms(now), LastActivityAt: ms(now), LastPromptAt: ms(now), SeenAt: ms(now),
 		State: wire.AgentState{K: wire.StateUnknown, Since: ms(now)}, Rev: 1}
+	request := LaunchRequest{Cwd: in.Cwd, Provider: in.Provider, Model: model}
 	first := &wire.FirstMessage{ClientID: "move-" + newID(), Text: handoff.Bootstrap(handoff.From{}, wire.HandoffHistory, false, path),
 		AttachmentIDs: []string{}}
-	res := r.openConv(rec, LaunchRequest{Cwd: in.Cwd, Provider: in.Provider, Model: model}, first, true, path)
+	nativePath := ""
+	if in.Provider == wire.ProviderCodex && in.Profile == "" && len(in.CodexRollout) != 0 {
+		session := newUUID()
+		if installed, err := handoff.InstallCodexMoveRollout(in.CodexDir, in.Cwd, session, now, in.CodexRollout); err == nil {
+			nativePath = installed
+			rec.AgentSessionID, rec.TranscriptPath = session, nativePath
+			request.ResumeSessionID, request.TranscriptPath = session, nativePath
+			first.Text = "The conversation moved to this machine. Continue from the existing thread and verify the working tree before changing it."
+		}
+	}
+	res := r.openConv(rec, request, first, true, path)
 	if res.R == wire.ResultRefused {
+		if nativePath != "" {
+			_ = os.Remove(nativePath)
+		}
 		_ = r.d.Handoffs.Release(id, path)
 		if res.Code != "" {
 			return "", res.Code

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"net/http"
@@ -41,6 +42,6 @@ func desktopRuntimeHandler(handler http.Handler, cliPort int) http.Handler {
 		if r.URL.Path == "/api/health" {
 			w.Header().Set("X-Harnessly-CLI-Port", strconv.Itoa(cliPort))
 		}
-		handler.ServeHTTP(w, r)
+		handler.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), desktopSocketContext{}, true)))
 	})
 }

@@ -80,5 +80,10 @@
   "next.moveVm.here.notTarget": "Этой машины нет среди ваших подключённых — перенести чат сюда нельзя.",
   "next.desktopMode.label": "Инструменты чата",
   "next.desktopMode.vm": "ВМ",
-  "next.desktopMode.failed": "Не удалось изменить место исполнения инструментов"
+  "next.desktopMode.failed": "Не удалось изменить место исполнения инструментов",
+  "next.moveVm.sleepTitle": "Перенос при сне",
+  "next.moveVm.sleepHint": "Когда Mac начнёт засыпать, хаб попробует перенести этот чат и Git-изменения на выбранную ВМ.",
+  "next.moveVm.sleepEnable": "Включить перенос",
+  "next.moveVm.sleepDisable": "Выключить перенос",
+  "next.moveVm.sleepFailed": "Не удалось сохранить перенос при сне"
 }

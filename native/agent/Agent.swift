@@ -233,6 +233,12 @@ struct AgentMain {
         service.start()
         let menu = AgentMenu(auditURL: data.appendingPathComponent("activity.jsonl"), interruptBrowser: service.interruptBrowser)
         menu.install()
+        let sleep = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.willSleepNotification, object: nil, queue: nil
+        ) { _ in
+            hl_agent_will_sleep()
+        }
+        defer { NSWorkspace.shared.notificationCenter.removeObserver(sleep) }
         withExtendedLifetime(menu) {
             application.run()
         }

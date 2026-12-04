@@ -3,18 +3,22 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 
 	"github.com/ly-solutions/harnessly/internal/agent"
+	"github.com/ly-solutions/harnessly/internal/agentcfg"
 	"github.com/ly-solutions/harnessly/internal/chatmove"
 	"github.com/ly-solutions/harnessly/internal/convo"
+	"github.com/ly-solutions/harnessly/internal/handoff"
 	"github.com/ly-solutions/harnessly/internal/wire"
 )
 
 // v2Move gives the move of a conversation to another machine the conversation runtime and the machine's agents.
 type v2Move struct {
-	rt      *convo.Runtime
-	machine wire.MachineSource
+	rt       *convo.Runtime
+	machine  wire.MachineSource
+	codexDir string
 }
 
 func (m v2Move) Info(id string) (chatmove.Info, bool) {
@@ -32,9 +36,18 @@ func (m v2Move) Snapshot(id string, max int64) ([]byte, string, error) {
 
 func (m v2Move) Fence(id string) (string, bool) { return m.rt.MoveFence(id) }
 
+func (m v2Move) codexRollout(id string) []byte {
+	chat, ok := m.rt.Record(id)
+	if !ok || chat.Provider != wire.ProviderCodex || (chat.Model != nil && chat.Model.Profile != "") {
+		return nil
+	}
+	data, _ := handoff.ReadCodexMoveRollout(m.codexDir, chat.TranscriptPath, chat.AgentSessionID)
+	return data
+}
+
 func (m v2Move) Open(in chatmove.Open) (string, error) {
 	id, code := m.rt.MoveOpen(convo.MoveOpen{Title: in.Title, Cwd: in.Cwd, History: in.History, Provider: wire.Provider(in.Provider),
-		Profile: in.Profile, Model: in.Model, Effort: in.Effort})
+		Profile: in.Profile, Model: in.Model, Effort: in.Effort, CodexRollout: in.CodexRollout, CodexDir: m.codexDir})
 	switch code {
 	case "":
 		return id, nil
@@ -95,6 +108,6 @@ func newV2Move(d deps, rt *convo.Runtime, machine wire.MachineSource, store *cha
 	if store == nil {
 		return nil
 	}
-	m := v2Move{rt: rt, machine: machine}
-	return &chatmove.Service{Conv: m, Agents: m.agents, Roots: []string{d.WorkspaceRoot}, Secret: d.Secret, Store: store, Home: d.WorkspaceRoot}
+	m := v2Move{rt: rt, machine: machine, codexDir: agentcfg.CodexDirIn(os.Getenv, d.Home)}
+	return &chatmove.Service{SupportsSleepMoves: os.Getenv("RUNTIME_DESKTOP_SOCKET") != "", Conv: m, CodexRollout: m.codexRollout, Agents: m.agents, Roots: []string{d.WorkspaceRoot}, Secret: d.Secret, Store: store, Home: d.WorkspaceRoot}
 }

@@ -574,6 +574,7 @@ func build(cfg gate.Config) (*runtimeGate, error) {
 	f.Add(routinesRoutes(d)...)
 	f.Add(devicesRoutes(d)...)
 	f.Add(ref.c.desktopModeRoute(d))
+	f.Add(ref.c.desktopSleepMoveRoute(d))
 	checker, checkOn := newUpdateChecker(cfg.Standalone())
 	self := newSelfUpdater(cfg.DataDir)
 	f.Add(updateRoutes(d, checker, checkOn, self)...)

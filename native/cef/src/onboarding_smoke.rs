@@ -120,7 +120,9 @@ fn run(app: &AppHandle) -> Result<Value> {
         &picker,
         "prefilled hub address",
         25,
-        &format!("document.querySelector('#hub-url')?.value === {hub_json}"),
+        &format!(
+            "(() => {{ const prefill = document.querySelector('#hub-url')?.value; return Boolean(prefill && new URL(prefill).href === new URL({hub_json}).href); }})()"
+        ),
     )?;
     click(&picker, "[data-step=add] button[type=submit]")?;
     click(&picker, "[data-step=sign-in] button.primary")?;

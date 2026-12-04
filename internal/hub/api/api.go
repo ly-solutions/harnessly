@@ -690,8 +690,8 @@ func New(o Options) (*Hub, error) {
 		desktopFeed = px.DesktopChatFeed
 	}
 	h.Devices = devices.New(devices.Deps{DB: db, Dialer: h.Dialer, Reg: h.DeviceRegistry, Limiter: o.Limiter,
-		ChatFeed: desktopFeed,
-		Require:  h.Auth.Require, Log: log, Now: o.Now, Gate: h.Switches})
+		ChatFeed: desktopFeed, SleepMove: px.MoveBeforeSleep,
+		Require: h.Auth.Require, Log: log, Now: o.Now, Gate: h.Switches})
 	h.Dot = dot.New(dot.Deps{
 		DB: db, Gate: h.Switches, Links: h.Registry, Limiter: o.Limiter,
 		Require: h.Auth.Require, Log: log, Now: o.Now,

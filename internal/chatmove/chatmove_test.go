@@ -642,7 +642,7 @@ func TestMoveWithChangesCarriesLocalCommitIndexAndWorktree(t *testing.T) {
 	if !p.FilesOK || !p.NeedsBundle {
 		t.Fatalf("preflight with bundle: %+v", p)
 	}
-	out, ref := src.export(ctx, "op-changes", "tab-src", false, true, nil)
+	out, ref := src.export(ctx, "op-changes", "tab-src", false, true, false, nil)
 	if ref != nil {
 		t.Fatalf("export: %+v", ref)
 	}

@@ -3,7 +3,14 @@
 // there; any failure leaves this chat as it was. A chat of another machine than the picked one needs no move to be
 // written to: the page talks to every machine of the person, and the chat's field goes to its own machine.
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { fetchMoveStatus, fetchMoveTargets, postMove, type IMoved } from '@/next/features/chat-move/api';
+import {
+  fetchMoveStatus,
+  fetchMoveTargets,
+  postMove,
+  readSleepMove,
+  setSleepMove,
+  type IMoved,
+} from '@/next/features/chat-move/api';
 import MoveSheet, { type IMoveChoice } from '@/next/features/chat-move/move-sheet';
 import { goTo, ROUTE } from '@/next/routes/routes';
 import { refreshCentral } from '@/next/stores/central';
@@ -56,7 +63,29 @@ export function useChatMove(machine: MachineId, conv: string): IChatMove {
     setOpen(true);
   });
 
-  const load = useCallback(() => fetchMoveTargets(machine, conv), [machine, conv]);
+  const load = useCallback(async () => {
+    const targets = await fetchMoveTargets(machine, conv);
+    if (targets.source.sleepMove) {
+      targets.source.sleepTarget = await readSleepMove(machine, conv).catch(() => '');
+    }
+    return targets;
+  }, [machine, conv]);
+  const onSleep = useCallback(
+    (choice: IMoveChoice | null) =>
+      setSleepMove(
+        machine,
+        conv,
+        choice
+          ? {
+              targetMachineId: choice.target.machineId,
+              provider: choice.agent.provider,
+              ...(choice.agent.profile ? { profile: choice.agent.profile } : {}),
+              model: { id: choice.model.id },
+            }
+          : null,
+      ),
+    [machine, conv],
+  );
   const onMove = useCallback(
     async (choice: IMoveChoice) => {
       const result = await postMove({
@@ -69,6 +98,12 @@ export function useChatMove(machine: MachineId, conv: string): IChatMove {
         model: { id: choice.model.id },
         withoutFiles: choice.withoutFiles,
         ...(choice.withChanges ? { withChanges: true } : {}),
+        ...(choice.target.nativeCodex &&
+        !choice.withoutFiles &&
+        choice.agent.provider === 'codex' &&
+        !choice.agent.profile
+          ? { nativeCodex: true }
+          : {}),
       });
       setMoved({
         conv,
@@ -100,6 +135,7 @@ export function useChatMove(machine: MachineId, conv: string): IChatMove {
         onClose={() => setOpen(false)}
         load={load}
         onMove={onMove}
+        onSleep={onSleep}
         prefer={prefer}
       />
     ) : null,

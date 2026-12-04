@@ -131,13 +131,17 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
       stdio: 'inherit',
     });
     let launchError: Error | undefined;
+    let earlyExit: number | null | undefined;
     const exit = new Promise<number | null>((done) => {
       desktop!
         .once('error', (error) => {
           launchError = error;
           done(null);
         })
-        .once('exit', done);
+        .once('exit', (code) => {
+          earlyExit = code;
+          done(code);
+        });
     });
 
     // Approve the actual loopback challenge with the account signed in above.
@@ -147,6 +151,8 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
       .poll(
         () => {
           if (launchError) throw launchError;
+          if (earlyExit !== undefined)
+            throw new Error(`The desktop exited before consent (status ${earlyExit})`);
           return existsSync(authorization);
         },
         { timeout: 90_000 },
