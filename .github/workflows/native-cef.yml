@@ -27,7 +27,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [main, "ci/**"]
+    branches: [main, "ci/**", bench/hrn-1927-lan-probe]
     paths:
       [
         "native/cef/**",
@@ -172,11 +172,23 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$app"
           codesign --display --verbose=4 "$app"
           echo "HARNESSLY_TEST_MAC_APP=$app" >> "$GITHUB_ENV"
+      - name: Verify the idle picker with Media Router disabled
+        if: github.ref == 'refs/heads/bench/hrn-1927-lan-probe'
+        run: bash tests/check-local-network.sh "$HARNESSLY_TEST_MAC_APP" "$RUNNER_TEMP/lan-probe" absent
+      - uses: actions/upload-artifact@v7
+        if: always() && github.ref == 'refs/heads/bench/hrn-1927-lan-probe'
+        with:
+          name: local-network-without-media-router
+          path: |
+            ${{ runner.temp }}/lan-probe/policy.log
+            ${{ runner.temp }}/lan-probe/app.*
+            ${{ runner.temp }}/lan-probe/picker.png
       - name: Run CEF smoke in the signed app
         id: cef-smoke
         continue-on-error: ${{ inputs.installed_clipboard == true }}
         env:
-          HARNESSLY_CEF_SKIP_VOICE_SMOKE: ${{ inputs.test_voice && '0' || '1' }}
+          HARNESSLY_CEF_SKIP_VOICE_SMOKE: ${{ (inputs.test_voice || github.ref == 'refs/heads/bench/hrn-1927-lan-probe') && '0' || '1' }}
+          HARNESSLY_CEF_TEST_NO_MEDIA_ROUTER: ${{ github.ref == 'refs/heads/bench/hrn-1927-lan-probe' && '1' || '' }}
         run: python3 tests/run-smoke.py "$HARNESSLY_TEST_MAC_APP"
       - name: Archive the app preserving macOS bundle links
         run: ditto -c -k --keepParent "$HARNESSLY_TEST_MAC_APP" "$RUNNER_TEMP/Harnessly-CEF-smoke.zip"
@@ -199,7 +211,8 @@ jobs:
           HARNESSLY_TEST_EXTERNAL_PAGE: ${{ inputs.browser_url }}
           HARNESSLY_TEST_MAC_CLIPBOARD: ${{ inputs.installed_clipboard && '1' || '0' }}
           HARNESSLY_TEST_MAC_CLIPBOARD_ONLY: ${{ inputs.clipboard_only && '1' || '0' }}
-          HARNESSLY_TEST_MAC_VOICE: ${{ inputs.test_voice && '1' || '0' }}
+          HARNESSLY_TEST_MAC_VOICE: ${{ (inputs.test_voice || github.ref == 'refs/heads/bench/hrn-1927-lan-probe') && '1' || '0' }}
+          HARNESSLY_CEF_TEST_NO_MEDIA_ROUTER: ${{ github.ref == 'refs/heads/bench/hrn-1927-lan-probe' && '1' || '' }}
         run: pnpm exec playwright test --config playwright.hub.config.ts e2e-hub/desktop-macos.spec.ts
       - name: Require both the CEF smoke and installed journey
         if: inputs.installed_clipboard && steps.cef-smoke.outcome != 'success'

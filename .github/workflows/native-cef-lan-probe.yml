@@ -1,0 +1,35 @@
+name: native-cef-lan-probe
+
+on:
+  push:
+    branches: [bench/hrn-1927-lan-probe]
+    paths: [.github/workflows/native-cef-lan-probe.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  existing-picker:
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: harnessly-cef-macos-arm64-smoke
+          run-id: 47366875454
+          path: ${{ runner.temp }}/baseline
+          github-token: ${{ github.token }}
+      - name: Observe the unchanged signed app with no hub configured
+        run: |
+          ditto -x -k "$RUNNER_TEMP/baseline/Harnessly-CEF-smoke.zip" "$RUNNER_TEMP/baseline"
+          bash native/cef/tests/check-local-network.sh "$RUNNER_TEMP/baseline/Harnessly.app" "$RUNNER_TEMP/lan-probe" observe
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: local-network-baseline
+          path: |
+            ${{ runner.temp }}/lan-probe/policy.log
+            ${{ runner.temp }}/lan-probe/app.*
+            ${{ runner.temp }}/lan-probe/picker.png

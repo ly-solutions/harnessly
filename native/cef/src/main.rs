@@ -244,6 +244,12 @@ fn entry() -> Result<()> {
         .deep_link_schemes(["harnessly"])
         .command_line_arg("site-per-process", None::<String>);
     #[cfg(all(feature = "smoke", target_os = "macos"))]
+    let runtime = if std::env::var("HARNESSLY_CEF_TEST_NO_MEDIA_ROUTER").as_deref() == Ok("1") {
+        runtime.disable_features(["MediaRouter", "DialMediaRouteProvider", "CastMediaRouteProvider"])
+    } else {
+        runtime
+    };
+    #[cfg(all(feature = "smoke", target_os = "macos"))]
     let runtime = if let Some(recording) = microphone::fake_recording() {
         // The loopback peers in Apple's CI VM cannot resolve each other's mDNS
         // candidates. Keep this override with the fake device, out of release.
