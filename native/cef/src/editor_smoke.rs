@@ -62,14 +62,14 @@ pub(crate) fn wait_for_active_window(view: &Webview, label: &str) -> Result<()> 
 
 pub(crate) fn content_origin(view: &Webview) -> Result<(f64, f64)> {
     let window = view.window();
-    on_main(view.app_handle().clone(), move |_| {
+    Ok(on_main(view.app_handle().clone(), move |_| {
         let (mut x, mut y) = (0.0, 0.0);
         if unsafe { hl_cef_smoke_content_origin(window.ns_window()?, &mut x, &mut y) } {
             Ok((x, y))
         } else {
             Err("Cannot locate the AppKit content view on screen".into())
         }
-    })
+    })?)
 }
 
 pub fn verify(view: &Webview, cdp: &Cdp, selector: &str, label: &str) -> Result<()> {
