@@ -12,10 +12,11 @@ func smokeClipboard(_ text: UnsafePointer<CChar>, _ write: Bool) -> Bool {
 }
 
 @_cdecl("hl_cef_smoke_menu_key")
-func smokeMenuKey(_ handle: UnsafeRawPointer, _ character: UInt8, _ keyCode: UInt16) -> Bool {
+func smokeMenuKey(_ handle: UnsafeRawPointer, _ character: UInt8, _ keyCode: UInt16, _ shift: Bool) -> Bool {
     let window = Unmanaged<NSWindow>.fromOpaque(handle).takeUnretainedValue()
     let key = String(UnicodeScalar(character))
-    guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+    let modifiers: NSEvent.ModifierFlags = shift ? [.command, .shift] : .command
+    guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers,
         timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
         context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false,
         keyCode: keyCode) else { return false }

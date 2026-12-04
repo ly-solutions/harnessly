@@ -1038,9 +1038,7 @@ input.hx-tbrowser__url:focus {
   color: var(--hx-fg-3);
   text-align: center;
 }
-/* The feed and the composer step aside for the pane. Their columns change at once and use-pane-motion.ts moves them
-   from the old place to the new one with the pane's edge (the design transitions `right`, which lays the chat out
-   again on every frame). */
+/* The narrow chat layout is committed after the compositor slide completes. */
 .hx-dock {
   transition: transform var(--hx-dur-xl) var(--hx-ease-in-out);
 }
@@ -3015,6 +3013,12 @@ input.hx-tbrowser__url:focus {
 .hx-native-browser__body {
   flex: 1;
   min-height: 0;
+}
+.hx-native-browser__surface {
+  /* The native view is rectangular. Keep it inside the tool pane's rounded bottom corners. */
+  anchor-name: --hx-native-browser;
+  margin-inline: var(--hx-space-2);
+  margin-block-end: var(--hx-space-2);
 }
 .hx-native-browser__error {
   margin: 0 var(--hx-space-2);

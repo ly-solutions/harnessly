@@ -34,8 +34,8 @@ take any right away there or on the hub. Nothing here works without their right.
   harnessly desktop call TOOL [--params JSON]    any tool by name
   --device NAME|ID                               which Mac, when the person has several
 
-Errors: devices_off — no desktop app paired, or not on for the person; device_offline — the Mac sleeps or the app
-quit; grant_missing — the person did not allow it on the Mac: say so and do not look for another way.
+Errors: devices_off — devices are disabled on this hub; device_not_found — this account has no such paired Mac;
+device_offline — the Mac sleeps or the app quit; grant_missing — the person did not allow it on the Mac: say so and do not look for another way.
 `
 
 type deviceView struct {

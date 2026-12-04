@@ -81,8 +81,17 @@ func (l *Library) waitComments(ctx context.Context, id string, max time.Duration
 
 // commentsSig names a list of comments as a read answers it: the same list, the same name.
 func commentsSig(list []SiteComment) string {
+	return commentsSigWithGuests(list, nil)
+}
+
+func commentsSigWithGuests(list []SiteComment, guestResolved []string) string {
 	h := fnv.New64a()
 	b, _ := json.Marshal(list)
 	_, _ = h.Write(b)
+	if len(guestResolved) > 0 {
+		g, _ := json.Marshal(guestResolved)
+		_, _ = h.Write([]byte{0})
+		_, _ = h.Write(g)
+	}
 	return strconv.FormatUint(h.Sum64(), 36)
 }

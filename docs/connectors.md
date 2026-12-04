@@ -747,5 +747,13 @@ person; this is their account itself.
 - **Actions**: `send chat= text= [reply=]` writes as the person after their yes on the card (and the bot's «Send /
   Don't send» when a bot is bound): what the agent reads in chats is other people's words, and a message cannot be
   taken back. `note text=` is Direct: the person's own Saved Messages, at once, at most 20 an hour.
+- **Photos and files** (`media.go`): `send` and `note` take `file=` (the absolute path on the machine that holds the
+  session, usually in the chat's folder), and then `text=` is optional, its caption (at most 1024 characters). A JPEG,
+  PNG or WebP picture up to 10 MB goes as a photo; anything else, or a picture with `as=file`, as a document with its
+  name, up to 200 MB. A picture Telegram refuses as a photo (its sides) goes as a file from the same upload. A file
+  of a hidden folder or with a hidden name (`~/.ssh`, `.env`, the connection's own session) is refused before
+  anything is uploaded, links followed, so a trusted recipient never gets a key; harnessly's own folders of
+  pictures, media and chat uploads (inside `~/.harnessly`) are the exception the runtime names
+  (`tgaccount.SetMediaDirs`). The card shows the path, so the person sees which file goes.
 - Telegram may limit a new app's account for unusual activity: the connector sends only what the person confirmed,
   and Telegram's «wait N seconds» comes back to the agent as words.

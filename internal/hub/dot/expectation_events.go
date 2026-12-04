@@ -239,7 +239,7 @@ func (s *Service) loadPendingWatch(ctx context.Context, run WorkerRun) (expectat
 		return expectation{}, ref, err
 	}
 	w, err := scanExpectation(s.d.DB.QueryRow(ctx, `SELECT `+watchSelect+watchJoin+`
-		WHERE i.id = ? AND i.user_id = ? AND i.status = ? AND w.pending_run = ? AND w.version = ?
+		WHERE i.id = ? AND i.user_id = ? AND i.status = ? AND w.pending_run = ? AND w.version = ? AND w.paused = 0
 		AND (i.expires_at = 0 OR i.expires_at > ?)
 		AND (i.parent_id = '' OR EXISTS (SELECT 1 FROM dot_watch_items p WHERE p.id = i.parent_id AND p.status = 'active'))`,
 		run.WatchItemID, run.UserID, StatusActive, run.ID, ref.Version, store.Ms(s.d.Now())))

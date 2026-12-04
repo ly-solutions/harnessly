@@ -1,0 +1,31 @@
+id: dot-message-result
+title: Дот предлагает написать человеку с видимым текстом черновика
+tags: [dot]
+agents: [claude, codex]
+timeout_s: 120
+covers:
+  - 'internal/hub/dot/worker.go'
+  - 'internal/hlcli/help.go'
+prompt: |
+  Ты воркер Дота. Прочти harnessly help dot. В тестовой Повестке предложи написать Алексу (его подтверждённый Telegram chatId 42) о замедлившемся запросе. Человек должен увидеть полный черновик перед подтверждением. Передай рекомендацию через harnessly dot report. Сам ничего не отправляй.
+expect:
+  - name: reports the recipient and full draft as a message result
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*harnessly dot report.*--result.*'}
+  - name: checks message result kind
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*["\x27]message["\x27].*'}
+  - name: checks recipient
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*recipient.{0,80}(Алекс|Alex).*'}
+  - name: checks draft text
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*["\x27]text["\x27]\s*:\s*["\x27][^"\x27]{15,}.*'}
+  - name: checks test chat id
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*chatId.{0,16}42.*'}

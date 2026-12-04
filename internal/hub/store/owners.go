@@ -99,7 +99,7 @@ var DataKinds = []DataKind{
 	{Name: "notices of a person", Owner: OwnerHub, Tables: []string{"notice_items", "notice_settings"},
 		Keep:         "the notices the person did not take away; their switches no term",
 		OwnerDeletes: "the person reads or takes a notice away on any device: it leaves their list everywhere"},
-	{Name: "proactive agent dot of a person", Owner: OwnerHub, Tables: []string{"dot_watch_items", "dot_item_links", "dot_messages", "dot_worker_runs", "dot_settings", "dot_scout_sources", "dot_expectations", "dot_expectation_versions", "dot_expectation_events", "dot_routines"},
+	{Name: "proactive agent dot of a person", Owner: OwnerHub, Tables: []string{"dot_watch_items", "dot_item_links", "dot_messages", "dot_worker_runs", "dot_settings", "dot_scout_sources", "dot_case_entities", "dot_expectations", "dot_expectation_versions", "dot_expectation_events", "dot_routines", "dot_thread_chats"},
 		Keep:         "fired reminders 14 days (TTL); cases, links, messages and settings until deleted by the person; worker runs 15m active timeout",
 		OwnerDeletes: "deleting a watch item cascades its links; pausing cancels queued runs"},
 	{Name: "journal of events", Owner: OwnerHub, Tables: []string{"bus_events", "bus_subscriptions", "bus_seq", "bus_triggers", "bus_event_types", "bus_emit_limits"},

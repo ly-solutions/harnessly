@@ -41,8 +41,12 @@ func (s *Service) WatchBroker(owner, watchID string, allowed []string) scriptbox
 		if err != nil {
 			return nil, err
 		}
-		res, stream, err := s.CallStreaming(ctx, Caller{User: owner}, hubproto.ConnCall{
-			CallID: "watch_" + store.RandomBase32(12), Connection: c.ID, Version: c.Version, Tool: tool, Args: args,
+		callPrefix := "watch_"
+		if watchID == "dot-case" {
+			callPrefix = "case_"
+		}
+		res, stream, err := s.CallStreaming(context.WithValue(ctx, scoutCallKey{}, true), Caller{User: owner}, hubproto.ConnCall{
+			CallID: callPrefix + store.RandomBase32(12), Connection: c.ID, Version: c.Version, Tool: tool, Args: args,
 		})
 		if stream != nil {
 			_ = stream.Close()

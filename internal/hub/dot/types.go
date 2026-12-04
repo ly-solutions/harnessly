@@ -30,7 +30,7 @@ const Switch = "hub-dot"
 
 const (
 	// MaxActiveSlotsPerUser caps concurrent hidden background workers per person.
-	MaxActiveSlotsPerUser = 2
+	MaxActiveSlotsPerUser = 6
 	// WorkerTimeout is the hard execution timeout for every background worker run.
 	WorkerTimeout = 15 * time.Minute
 	// ReminderTTL is how long a fired reminder stays before automatic cleanup.
@@ -156,7 +156,10 @@ func EnvPrefixOf(name string) string {
 type Service struct {
 	d Deps
 	// linkSweep is when AutoLinkChats last looked at the chats (Unix ms); 0 until the first sweep of this process.
-	linkSweep atomic.Int64
+	linkSweep       atomic.Int64
+	entitySweep     atomic.Int64
+	dailyScoutSweep atomic.Int64
+	running         atomic.Bool
 }
 
 // New creates a Dot service.
@@ -181,6 +184,7 @@ func New(d Deps) *Service {
 
 // WatchItem is a reminder (TTL 14d after firing) or 1-level case kept in Hub memory-tracker.
 type WatchItem struct {
+	Paused      bool       `json:"paused,omitempty"`
 	ID          string     `json:"id"`
 	UserID      string     `json:"userId"`
 	Kind        string     `json:"kind"`
@@ -233,6 +237,7 @@ type AttachmentRow struct {
 
 // ActionButton is an inline action shown under a Dot message.
 type ActionButton struct {
+	Sending  bool   `json:"sending,omitempty"`
 	ID       string `json:"id"`
 	Label    string `json:"label"`
 	Primary  bool   `json:"primary,omitempty"`
@@ -244,6 +249,10 @@ type ActionButton struct {
 
 // Message is one entry in the person's Dot chat stream.
 type Message struct {
+	ThreadID        string         `json:"threadId,omitempty"`
+	Result          *Result        `json:"result,omitempty"`
+	ReplyTo         string         `json:"replyTo,omitempty"`
+	Pinned          bool           `json:"pinned,omitempty"`
 	ID              string         `json:"id"`
 	UserID          string         `json:"userId"`
 	Role            string         `json:"role"`
@@ -305,16 +314,23 @@ type FilterDecision struct {
 
 // StateResponse is returned by GET /api/dot/state.
 type StateResponse struct {
-	Paused      bool        `json:"paused"`
-	ActiveSlots int         `json:"activeSlots"`
-	MaxSlots    int         `json:"maxSlots"`
-	Messages    []Message   `json:"messages"`
-	WatchItems  []WatchItem `json:"watchItems"`
+	Threads        []ThreadSummary `json:"threads,omitempty"`
+	PinnedMessages []Message       `json:"pinnedMessages"`
+	Activity       string          `json:"activity,omitempty"`
+	Sources        []SourceRow     `json:"sources,omitempty"`
+	Paused         bool            `json:"paused"`
+	ActiveSlots    int             `json:"activeSlots"`
+	MaxSlots       int             `json:"maxSlots"`
+	Messages       []Message       `json:"messages"`
+	WatchItems     []WatchItem     `json:"watchItems"`
 }
 
 // WatchUpsertSpec is a watch item (reminder or case) proposed by a Dot worker in its report.
 type WatchUpsertSpec struct {
 	Kind        string `json:"kind,omitempty"`
+	ParentID    string `json:"parentId,omitempty"`
+	ParentRef   string `json:"parentRef,omitempty"`
+	ParentTitle string `json:"parentTitle,omitempty"`
 	Title       string `json:"title"`
 	Notes       string `json:"notes,omitempty"`
 	ExternalRef string `json:"externalRef,omitempty"`
@@ -324,6 +340,9 @@ type WatchUpsertSpec struct {
 
 // WorkerReport is sent by a hidden Dot worker when it finishes.
 type WorkerReport struct {
+	scoutBody        string
+	ThreadSummary    bool              `json:"threadSummary,omitempty"`
+	Result           *Result           `json:"result,omitempty"`
 	RunID            string            `json:"runId"`
 	ResultToken      string            `json:"resultToken"`
 	Quiet            bool              `json:"quiet,omitempty"`

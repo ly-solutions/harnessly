@@ -24,6 +24,7 @@ var ErrScoutBudget = errors.New("достигнут лимит опросов Д
 
 type ScoutOption struct {
 	ID           string                 `json:"id"`
+	Tool         string                 `json:"tool"`
 	Label        string                 `json:"label"`
 	Description  string                 `json:"description,omitempty"`
 	Arguments    []mcpconn.CandidateArg `json:"arguments,omitempty"`
@@ -90,13 +91,17 @@ func (s *Service) ScoutOptions(ctx context.Context, owner, id string, version in
 		return nil, err
 	}
 	names := make([]string, 0, len(specs))
+	server := mcpconn.Server{Name: c.Name}
 	for _, spec := range specs {
 		names = append(names, spec.Name)
+		server.Tools = append(server.Tools, mcpconn.Tool{Name: spec.Name, Description: spec.Description})
 	}
 	var out []ScoutOption
-	for _, p := range mcpconn.PresetsFor(mcpconn.Server{}, names) {
+	for _, p := range mcpconn.PresetsFor(server, names) {
 		if p.Webhook == nil && !slices.ContainsFunc(p.Params, func(param mcpconn.PresetParam) bool { return param.Secret }) {
-			out = append(out, ScoutOption{ID: "preset:" + p.ID, Label: p.NameRu, PresetParams: p.Params, preset: &p})
+			var recipe mcprecipe.Recipe
+			_ = json.Unmarshal(p.Recipe, &recipe)
+			out = append(out, ScoutOption{ID: "preset:" + p.ID, Tool: recipe.Tool, Label: p.NameRu, Description: p.AboutRu, PresetParams: p.Params, preset: &p})
 		}
 	}
 	if len(out) >= 5 {
@@ -108,14 +113,14 @@ func (s *Service) ScoutOptions(ctx context.Context, owner, id string, version in
 		return nil, err
 	}
 	for _, candidate := range candidates {
-		if !candidate.Fits || !candidate.ReadOnly || candidate.Excluded {
+		if !candidate.Fits || !candidate.ReadOnly || candidate.Excluded || scoutDirectory(candidate.Tool) {
 			continue
 		}
 		id := "tool:" + candidate.Tool
 		if candidate.Gateway != nil && candidate.Gateway.Server != "" {
 			id += "@" + candidate.Gateway.Server
 		}
-		out = append(out, ScoutOption{ID: id, Label: candidate.LabelRu, Description: candidate.Description, Arguments: candidate.Args, candidate: candidate})
+		out = append(out, ScoutOption{ID: id, Tool: candidate.Tool, Label: scoutToolLabel(candidate.Tool, candidate.LabelRu), Description: candidate.Description, Arguments: candidate.Args, candidate: candidate})
 		if len(out) >= 5 {
 			break
 		}
@@ -137,6 +142,15 @@ func (s *Service) scoutConnection(ctx context.Context, owner, id string, version
 
 // FinishScout rebuilds each selected recipe from the provider, verifies it and saves up to three sources.
 func (s *Service) FinishScout(ctx context.Context, owner, id string, version int64, choices []ScoutChoice) ([]ScoutSource, error) {
+	return s.finishScout(ctx, owner, id, version, choices, "")
+}
+
+// DraftScoutSelection verifies a selected poll and stores it inactive. The owner-facing choice activates it when linked.
+func (s *Service) DraftScoutSelection(ctx context.Context, owner, id string, version int64, choice ScoutChoice, key string) ([]ScoutSource, error) {
+	return s.finishScout(ctx, owner, id, version, []ScoutChoice{choice}, key)
+}
+
+func (s *Service) finishScout(ctx context.Context, owner, id string, version int64, choices []ScoutChoice, selection string) ([]ScoutSource, error) {
 	c, err := s.scoutConnection(ctx, owner, id, version)
 	if err != nil || len(choices) == 0 {
 		return nil, err
@@ -155,14 +169,22 @@ func (s *Service) FinishScout(ctx context.Context, owner, id string, version int
 				continue
 			}
 			seen[option.ID] = true
-			r, key, err := scoutRecipe(ctx, id, option, choice.Arguments)
+			format := ""
+			if selection != "" && option.Tool == "query" && strings.Contains(strings.ToLower(c.Name), "lakehouse") {
+				format = "markdown-table"
+			}
+			r, key, err := scoutRecipeFormat(ctx, id, option, choice.Arguments, format)
 			unmarked := option.preset != nil && option.preset.Unmarked
 			if err == nil {
 				_, err = mcprecipe.Verify(ctx, id, r, unmarked)
 			}
 			if err == nil {
 				var src string
-				src, err = s.saveScoutSource(ctx, c, key, r, unmarked)
+				if selection == "" {
+					src, err = s.saveScoutSource(ctx, c, key, r, unmarked)
+				} else {
+					src, err = s.saveScoutSourceMode(ctx, c, key+"/choice/"+selection, r, unmarked, false)
+				}
 				if src != "" && !slices.ContainsFunc(made, func(existing ScoutSource) bool { return existing.ID == src }) {
 					made = append(made, ScoutSource{ID: src, Label: option.Label})
 				}
@@ -173,13 +195,17 @@ func (s *Service) FinishScout(ctx context.Context, owner, id string, version int
 			break
 		}
 	}
-	if len(made) > 0 {
+	if len(made) > 0 && selection == "" {
 		s.syncOwner(ctx, owner)
 	}
 	return made, failure
 }
 
 func scoutRecipe(ctx context.Context, id string, option ScoutOption, args map[string]any) (mcprecipe.Recipe, string, error) {
+	return scoutRecipeFormat(ctx, id, option, args, "")
+}
+
+func scoutRecipeFormat(ctx context.Context, id string, option ScoutOption, args map[string]any, format string) (mcprecipe.Recipe, string, error) {
 	var r mcprecipe.Recipe
 	if p := option.preset; p != nil {
 		params := make(map[string]string, len(args))
@@ -205,7 +231,7 @@ func scoutRecipe(ctx context.Context, id string, option ScoutOption, args map[st
 				return r, "", errors.New("scout selected an argument outside the tool schema")
 			}
 		}
-		in := mcprecipe.DraftInput{Server: id, Tool: c.Tool, Description: c.Description, Via: c.Gateway, Args: args, Scout: true}
+		in := mcprecipe.DraftInput{Server: id, Tool: c.Tool, Description: c.Description, Via: c.Gateway, Args: args, Scout: true, Format: format}
 		for _, a := range c.Args {
 			if a.Cursor {
 				in.CursorArg, in.CursorNumber = a.Name, a.Type == "number" || a.Type == "integer"
@@ -227,6 +253,10 @@ func scoutRecipe(ctx context.Context, id string, option ScoutOption, args map[st
 }
 
 func (s *Service) saveScoutSource(ctx context.Context, c Connection, key string, r mcprecipe.Recipe, unmarked bool) (string, error) {
+	return s.saveScoutSourceMode(ctx, c, key, r, unmarked, true)
+}
+
+func (s *Service) saveScoutSourceMode(ctx context.Context, c Connection, key string, r mcprecipe.Recipe, unmarked, activate bool) (string, error) {
 	raw, err := json.Marshal(r)
 	if err != nil {
 		return "", err
@@ -275,7 +305,7 @@ func (s *Service) saveScoutSource(ctx context.Context, c Connection, key string,
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			id = ""
-			if enabled == 1 {
+			if enabled == 1 || !activate {
 				id = existing
 			}
 			return err
@@ -285,7 +315,7 @@ func (s *Service) saveScoutSource(ctx context.Context, c Connection, key string,
             WHERE d.connection_id = ? AND src.enabled = 1`, c.ID).Scan(&perConnection); err != nil {
 			return err
 		}
-		if perConnection >= 3 {
+		if activate && perConnection >= 3 {
 			return ErrScoutBudget
 		}
 		var total int
@@ -297,7 +327,7 @@ func (s *Service) saveScoutSource(ctx context.Context, c Connection, key string,
 			return ErrScoutBudget
 		}
 		if _, err := q.Exec(ctx, `INSERT INTO sources (id, connection_id, owner_id, enabled, approved_version, start_mode, created_at, updated_at)
-			VALUES (?, ?, ?, 1, ?, 'digest', ?, ?)`, id, c.ID, c.Owner, hash, now, now); err != nil {
+			VALUES (?, ?, ?, ?, ?, 'digest', ?, ?)`, id, c.ID, c.Owner, boolInt(activate), hash, now, now); err != nil {
 			return err
 		}
 		if _, err := q.Exec(ctx, `INSERT INTO source_state (source_id, seq, updated_at) VALUES (?, 0, ?)`, id, now); err != nil {
@@ -325,8 +355,8 @@ func (s *Service) ScoutAction(ctx context.Context, owner, id, action string) err
 	if err != nil {
 		return err
 	}
-	if action == "scout_off" {
-		if err := s.SetSourceEnabled(ctx, id, false); err != nil {
+	if action == "scout_off" || action == "scout_on" {
+		if err := s.SetSourceEnabled(ctx, id, action == "scout_on"); err != nil {
 			return err
 		}
 		s.syncOwner(ctx, owner)
@@ -358,5 +388,37 @@ func (s *Service) ScoutAction(ctx context.Context, owner, id, action string) err
 		return err
 	}
 	s.syncOwner(ctx, owner)
+	return nil
+}
+
+// RefreshScoutOwner applies the source bindings after a caller commits a selection toggle.
+func (s *Service) RefreshScoutOwner(ctx context.Context, owner string) {
+	s.syncOwner(ctx, owner)
+}
+
+// SetScoutSelectionEnabled joins a verified source toggle to the caller's choice transaction.
+func (s *Service) SetScoutSelectionEnabled(ctx context.Context, q store.Q, owner, connection, source string, on bool) error {
+	if on {
+		var locked string
+		if err := q.QueryRow(ctx, "SELECT id FROM users WHERE id=?"+forUpdate(s.db), owner).Scan(&locked); err != nil {
+			return err
+		}
+		var total int
+		if err := q.QueryRow(ctx, `SELECT COUNT(*) FROM dot_scout_sources d JOIN sources s ON d.source_id=s.id
+			WHERE s.owner_id=? AND s.enabled=1 AND s.id<>?`, owner, source).Scan(&total); err != nil {
+			return err
+		}
+		if total >= scoutBudget {
+			return ErrScoutBudget
+		}
+	}
+	result, err := q.Exec(ctx, `UPDATE sources SET enabled=?, updated_at=? WHERE id=? AND owner_id=? AND connection_id=?
+		AND id IN (SELECT source_id FROM dot_scout_sources WHERE connection_id=?)`, boolInt(on), msNow(s), source, owner, connection, connection)
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err != nil || n == 0 {
+		return ErrNotFound
+	}
 	return nil
 }

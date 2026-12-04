@@ -8,6 +8,7 @@ import { PRESENCE } from '@/next/ui/presence';
 import { useCssTips } from '@/next/ui/css-tips';
 import { usePhone } from '@/next/ui/use-media';
 import { drawerState } from '@/next/features/shell/drawer-state';
+import DesktopWorkspaceSwitch from '@/next/features/shell/desktop-workspace-switch';
 
 export interface IAppFrameProps {
   /** The desktop sidebar is folded to its rail. */
@@ -106,6 +107,7 @@ const AppFrame = ({
         data-play={play}
         data-hidden={hidden || undefined}
       >
+        <DesktopWorkspaceSwitch />
         <div ref={scrimRef} className="hx-scrim" aria-hidden="true" onClick={() => onDrawerChange(false)} />
         {(!bare || phone) && sidebar}
         {!bare && tabs && (

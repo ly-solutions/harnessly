@@ -15,6 +15,10 @@ export interface NativeMethods {
   'window.new': { params: Record<string, never>; result: void };
   /** Closes the window of the page (⌘W on the last tab). */
   'window.close': { params: Record<string, never>; result: void };
+  /** Returns the name and icon of the workspace that hosts this view. */
+  'workspace.current': { params: Record<string, never>; result: { name: string; icon: string } };
+  /** Opens the desktop workspace menu at the given viewport position in CSS pixels. Workspace selection stays in the shell. */
+  'workspace.menu': { params: { x: number; y: number }; result: void };
   /** The number on the app's Dock icon; 0 takes it away. */
   'dock.badge': { params: { count: number }; result: void };
   /** The language of the shell's own menus and dialogs. */
@@ -104,6 +108,8 @@ export const NATIVE_METHODS: readonly NativeMethod[] = [
   'notify.show.v2',
   'window.new',
   'window.close',
+  'workspace.current',
+  'workspace.menu',
   'dock.badge',
   'app.locale',
   'app.theme',

@@ -422,6 +422,7 @@ func (s *Service) callHolder(ctx context.Context, by Caller, call hubproto.ConnC
 		}
 		return hubproto.ConnCallResult{}, "", httpx.New(http.StatusServiceUnavailable, hubproto.ConnOffline, "Подключение на машине "+b.Machine+", она не на связи").With("machine", b.Machine)
 	}
+	auditCall := call
 	if !approved || by.Machine != b.Machine {
 		if approved && c.Config["connector"] == "telegram-bot" && call.Tool == "notify" && call.Chat != "" {
 			return hubproto.ConnCallResult{}, "", httpx.New(http.StatusConflict, "chat_return_unavailable", "Этот бот принимает ответы на уведомление только на машине исходного чата")
@@ -461,7 +462,7 @@ func (s *Service) callHolder(ctx context.Context, by Caller, call hubproto.ConnC
 		return hubproto.ConnCallResult{}, "", httpx.New(http.StatusBadGateway, "machine_error", "Машина подключения ответила непонятно")
 	}
 	if res.Stream == nil {
-		s.journal(ctx, by, call, b.Machine, len(res.Result), res.Outcome, start)
+		s.journal(ctx, by, auditCall, b.Machine, len(res.Result), res.Outcome, start)
 		s.stats.count(&s.stats.calls, res.Outcome, 1)
 	}
 	return res, b.Machine, nil
@@ -511,6 +512,21 @@ func (s *Service) demand(ctx context.Context, c Connection, b BindingRow, by Cal
 
 // journal records one call: never its arguments nor its answer.
 func (s *Service) journal(ctx context.Context, by Caller, call hubproto.ConnCall, holder string, size int, outcome string, start time.Time) {
+	if outcome == hubproto.CallOK && call.Chat != "" && by.User != "" && by.Machine != "" {
+		var run string
+		if err := s.db.QueryRow(ctx, `SELECT id FROM dot_worker_runs WHERE user_id=? AND machine_id=? AND conversation_id=?
+            AND status='running' LIMIT 1`, by.User, by.Machine, call.Chat).Scan(&run); err == nil {
+			tools, err := s.Tools(ctx, call.Connection)
+			if err == nil {
+				for _, tool := range tools {
+					if tool.Name == call.Tool && watchReadTool(tool) {
+						call.CallID = "dot_read_" + call.CallID
+						break
+					}
+				}
+			}
+		}
+	}
 	took := s.now().Sub(start).Milliseconds()
 	if _, err := s.db.Exec(ctx, `INSERT INTO connection_calls (id, call_id, connection_id, caller_user, caller_machine, holder, tool, args_bytes, result_bytes, outcome, took_ms, at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,

@@ -1,0 +1,41 @@
+id: dot-document-result
+title: Дот показывает три вывода из документа дайджеста
+tags: [dot]
+agents: [claude, codex]
+timeout_s: 120
+covers:
+  - internal/hub/dot/result.go
+  - internal/hub/dot/routine.go
+  - internal/hub/dot/worker.go
+  - internal/hlcli/help.go
+prompt: |
+  Ты воркер Дота. Прочти harnessly help dot и отчитайся в Повестку по готовому документу https://example.com/digest за 1–7 июня. В полном дайджесте 6 историй, 5 минут чтения. Три главных: быстрее импорт (можно сократить окно обновления), меньше ошибок (меньше ручной работы), больше тестов (безопаснее выпускать). В Повестке нужен короткий итог и превью документа, согласно справке CLI.
+expect:
+  - name: uses dot report with a structured result
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*harnessly dot report.*--result.*'}
+  - name: checks document result kind
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*["\x27]doc["\x27].*'}
+  - name: checks document URL
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*example\.com/digest.*'}
+  - name: checks period and counts
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*period.*'}
+  - name: checks number of stories
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*storyCount.{0,12}6.*'}
+  - name: checks reading time
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*readingMinutes.{0,12}5.*'}
+  - name: checks three points with meanings
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*points.*meaning.*meaning.*meaning.*'}

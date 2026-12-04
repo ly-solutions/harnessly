@@ -222,6 +222,7 @@ func newCoreAgents(c coreAgentsConfig) *coreAgents {
 			Profiles:        launcher,
 			Apps:            appLauncher,
 			ExtraMCP:        withNeedsAuthForgotten(mcpClaudeConfig(mcpEnabled, filepath.Join(c.DataDir, "preview-mcp.json"), filepath.Join(c.DataDir, "mcp"))),
+			ReadOnlyMCP:     mcpClaudeReadOnlyConfig(filepath.Join(c.DataDir, "preview-mcp.json"), filepath.Join(c.DataDir, "mcp")),
 			ClaudeDir:       env("CLAUDE_CONFIG_DIR", filepath.Join(c.Home, ".claude")),
 			DesktopSandbox:  desktopSandbox, DesktopWritableRoots: desktopRoots,
 		},

@@ -159,10 +159,7 @@ export const DeckPanel = ({
   if (shown.value === null) return null;
   const closing = shown.state === PRESENCE.closing;
   const floating = shown.value === DECK_PANEL.float;
-  const open = threads
-    ? threads.threads.filter((th) => !th.root.resolved).length +
-      (comments.items?.filter((item) => item.guest && !item.resolved).length ?? 0)
-    : comments.open;
+  const open = threads ? threads.threads.filter((th) => !th.root.resolved).length : comments.open;
   const dock = placement?.dock ?? 'left';
 
   const onHeadDown = (event: ReactPointerEvent<HTMLDivElement>) => {

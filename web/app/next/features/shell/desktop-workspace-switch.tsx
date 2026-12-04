@@ -1,0 +1,53 @@
+import { useEffect, useState, type MouseEvent } from 'react';
+import { nativeShell, type INativeShell } from '@/next/lib/native/native';
+import Icon from '@/next/ui/icon';
+import { toast } from '@/next/ui/toast';
+import './desktop-workspace-switch.css';
+
+type Workspace = { shell: INativeShell; name: string; icon: string };
+
+const DesktopWorkspaceSwitch = () => {
+  const [workspace, setWorkspace] = useState<Workspace | null>(null);
+  const [iconFailed, setIconFailed] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void nativeShell()
+      .then(async (shell) => {
+        if (!shell?.has('workspace.menu') || !shell.has('workspace.current')) return;
+        const info = await shell.call('workspace.current');
+        if (active) setWorkspace({ shell, ...info });
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  if (!workspace) return null;
+  const open = (event: MouseEvent<HTMLButtonElement>) => {
+    const anchor = event.currentTarget.getBoundingClientRect();
+    void workspace.shell.call('workspace.menu', { x: anchor.left, y: anchor.bottom }).catch(() => {
+      toast('Не удалось открыть список пространств.');
+    });
+  };
+  return (
+    <button
+      type="button"
+      className="hx-desktop-workspaces"
+      aria-haspopup="menu"
+      aria-label={`Пространства · ${workspace.name}`}
+      title={workspace.name}
+      onClick={open}
+    >
+      {iconFailed ? (
+        <span aria-hidden="true">{[...workspace.name.trim()][0]}</span>
+      ) : (
+        <img src={workspace.icon} alt="" draggable={false} onError={() => setIconFailed(true)} />
+      )}
+      <Icon name="plus" size="sm" className="hx-desktop-workspaces__add" />
+    </button>
+  );
+};
+
+export default DesktopWorkspaceSwitch;

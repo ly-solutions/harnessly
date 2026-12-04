@@ -369,7 +369,10 @@ func managedRoutes(d deps) []gate.Route {
 
 // hubConnections are the person's connections the hub keeps on their other machines, as the hub's MCP tools reach them
 // (stage 2): the catalog and a call through the holder, both through this machine's agent.
-type hubConnections struct{ c agent.LocalConn }
+type hubConnections struct {
+	c       agent.LocalConn
+	callers *callerCache
+}
 
 func (h hubConnections) Catalog(ctx context.Context) ([]hubproto.RemoteConn, error) {
 	ans, err := h.c.Do(ctx, hubproto.ConnRequest{Op: hubproto.ConnOpTools})
@@ -383,6 +386,10 @@ func (h hubConnections) Call(ctx context.Context, connection hubproto.RemoteConn
 	id := make([]byte, 12)
 	_, _ = rand.Read(id)
 	call := hubproto.ConnCall{CallID: hex.EncodeToString(id), Connection: connection.ID, Version: connection.Version, Tool: tool, Args: args, ViaHolder: true}
+	if request, _ := ctx.Value(hubRequestKey{}).(*http.Request); request != nil && h.callers != nil {
+		call.Chat, _ = h.callers.of(request)
+	}
+
 	op := hubproto.ConnOpCall
 	if call.Version > 0 {
 		op = hubproto.ConnOpCallPinned
@@ -410,9 +417,13 @@ func (h hubConnections) Call(ctx context.Context, connection hubproto.RemoteConn
 
 // newHubConnections is nil when this runtime has no machine agent with a hub; otherwise the hub's connections, the
 // catalog kept for 30 s.
-func newHubConnections(d deps) mcpconn.RemoteConnections {
+func newHubConnections(d deps, callers ...*callerCache) mcpconn.RemoteConnections {
 	if _, err := os.Stat(filepath.Join(d.DataDir, "agent.json")); err != nil {
 		return nil
 	}
-	return &mcpconn.CachedRemote{R: hubConnections{c: agent.LocalConn{DataDir: d.DataDir, TokenHeader: os.Getenv("RUNTIME_AGENT_TOKEN_HEADER")}}}
+	h := hubConnections{c: agent.LocalConn{DataDir: d.DataDir, TokenHeader: os.Getenv("RUNTIME_AGENT_TOKEN_HEADER")}}
+	if len(callers) > 0 {
+		h.callers = callers[0]
+	}
+	return &mcpconn.CachedRemote{R: h}
 }

@@ -262,6 +262,26 @@ private final class AgentHost: NSObject, NSXPCListenerDelegate, @unchecked Senda
             }
         }
     }
+
+    @MainActor
+    func sendDesktopDecision(_ request: Data, reply: ReplyBox, before deadline: DispatchTime) {
+        guard .now() < deadline else {
+            reply.finish(refused("ui_unavailable", "The desktop app did not attach"))
+            return
+        }
+        if let browser,
+           let remote = browser.remoteObjectProxyWithErrorHandler({ _ in
+               reply.finish(refused("ui_unavailable", "The signed app connection closed"))
+           }) as? HLAppBrowser {
+            remote.desktopRequestDecision?(request, reply: reply.finish)
+            return
+        }
+        launchAppInBackground()
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(150)) {
+            self.sendDesktopDecision(request, reply: reply, before: deadline)
+        }
+    }
+
 }
 
 private var host: AgentHost?
@@ -313,6 +333,42 @@ private func waitForNotchReply(_ box: ReplyBox, completion: @escaping (Bool) -> 
             .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
         let accepted = response?["version"] as? UInt32 == HLAgentXPCVersion
             && response?["result"] is [String: Any]
+        DispatchQueue.main.async { completion(accepted) }
+    }
+}
+
+// Called by the local notch controls after the person presses a decision.
+@MainActor
+func decideDesktopRequest(workspaceId: String, requestId: String, decision: String, completion: @escaping (Bool) -> Void) {
+    guard decision == "allow" || decision == "deny",
+          let host, let snapshot = hl_agent_spaces() else {
+        completion(false)
+        return
+    }
+    defer { hl_agent_free(snapshot) }
+    let data = Data(String(cString: snapshot).utf8)
+    let now = Date().timeIntervalSince1970 * 1_000
+    guard let state = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+          let spaces = state["spaces"] as? [[String: Any]],
+          let space = spaces.first(where: { $0["id"] as? String == workspaceId }),
+          let requests = space["desktopRequests"] as? [[String: Any]],
+          requests.contains(where: {
+              $0["requestId"] as? String == requestId && ($0["expiresAt"] as? Double ?? 0) > now
+          }),
+          let request = try? JSONSerialization.data(withJSONObject: [
+              "version": HLAgentXPCVersion, "workspaceId": workspaceId, "requestId": requestId, "decision": decision,
+          ]) else {
+        completion(false)
+        return
+    }
+    let expected = decision == "allow" ? "allowed" : "denied"
+    let reply = ReplyBox()
+    host.sendDesktopDecision(request, reply: reply, before: .now() + .seconds(8))
+    DispatchQueue.global(qos: .userInitiated).async {
+        let bytes = reply.wait(until: .now() + .seconds(30))
+        let body = bytes.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+        let result = body?["result"] as? [String: Any]
+        let accepted = result?["state"] as? String == expected
         DispatchQueue.main.async { completion(accepted) }
     }
 }

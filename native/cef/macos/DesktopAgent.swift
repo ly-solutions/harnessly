@@ -26,19 +26,27 @@ private final class ReplyOnce: @unchecked Sendable {
 
     init(_ reply: @escaping (Data) -> Void) { self.reply = reply }
 
-    func send(_ data: Data) {
+    func send(_ data: @autoclosure () -> Data) {
         lock.lock()
         let first = !sent
         sent = true
         lock.unlock()
-        if first { reply(data) }
+        if first { reply(data()) }
     }
 }
 
-private func refused(_ message: String) -> Data {
+private func refused(_ message: String, code: String = "ui_unavailable") -> Data {
     (try? JSONSerialization.data(withJSONObject: [
-        "version": 1, "error": ["code": "ui_unavailable", "message": message],
+        "version": 1, "error": ["code": code, "message": message],
     ])) ?? Data()
+}
+
+private func moveRequired() -> Data {
+    refused(DesktopInstallation.actionTitle, code: DesktopInstallation.refusalCode)
+}
+
+private func connectionFailure(_ message: String, deadlineExpired: Bool = false) -> Data {
+    DesktopInstallation.repairAfterConnectionFailure(deadlineExpired: deadlineExpired) ? moveRequired() : refused(message)
 }
 
 private final class IncomingReply: @unchecked Sendable {
@@ -96,6 +104,15 @@ private final class DesktopBrowser: NSObject, HLAppBrowser {
             hl_cef_attach_notch_file(bytes.baseAddress, bytes.count, browserReply, response)
         }
     }
+
+    @objc func desktopRequestDecision(_ request: Data, reply: @escaping (Data) -> Void) {
+        guard request.count <= 1_024 else { reply(refused("Desktop request is too large")); return }
+        let response = Unmanaged.passRetained(IncomingReply(reply)).toOpaque()
+        request.withUnsafeBytes { bytes in
+            hl_cef_desktop_request_decision(bytes.baseAddress, bytes.count, browserReply, response)
+        }
+    }
+
 }
 
 private final class DesktopAgent: @unchecked Sendable {
@@ -105,6 +122,7 @@ private final class DesktopAgent: @unchecked Sendable {
     private var connection: NSXPCConnection?
 
     func connect() -> NSXPCConnection? {
+        guard !DesktopInstallation.needsMove() else { return nil }
         lock.lock()
         defer { lock.unlock() }
         if let connection { return connection }
@@ -171,21 +189,14 @@ func publishUpdate(_ version: UnsafePointer<CChar>?, _ note: UnsafePointer<CChar
 @_cdecl("hl_cef_start_agent")
 func startAgent() {
     DispatchQueue.main.async {
-        let service = SMAppService.agent(plistName: "ru.harnessly.desktop.agent.plist")
-        let before = service.status
-        if before != .enabled {
-            do {
-                try service.register()
-            } catch {
-                let problem = error as NSError
-                fputs("Harnessly Agent registration failed (status \(before.rawValue), \(problem.domain) \(problem.code))\n", stderr)
-            }
-        }
-        fputs("Harnessly Agent registration status: \(service.status.rawValue)\n", stderr)
         UNUserNotificationCenter.current().delegate = DesktopNotificationDelegate.shared
-        // A fresh registration is followed by the existing pairing handshake.
-        // Only a running Agent can have opened the app in the background.
-        guard before == .enabled || CommandLine.arguments.contains(HLAgentBackgroundArgument) else { return }
+        if DesktopInstallation.needsMove() {
+            DesktopInstallation.showPrompt()
+            return
+        }
+        let alreadyRegistered = SMAppService.agent(plistName: HLAgentMachService + ".plist").status == .enabled
+        DesktopInstallation.startAgentService()
+        guard alreadyRegistered || CommandLine.arguments.contains(HLAgentBackgroundArgument) else { return }
         let connection = DesktopAgent.shared.connect()
         let agent = connection?.remoteObjectProxyWithErrorHandler({ _ in }) as? HLAgentControl
         agent?.attach { _ in }
@@ -203,13 +214,17 @@ func agentCall(
     let once = ReplyOnce { data in
         data.withUnsafeBytes { callback($0.baseAddress, $0.count, context) }
     }
+    if DesktopInstallation.needsMove() {
+        once.send(moveRequired())
+        return
+    }
     guard let bytes, let connection = DesktopAgent.shared.connect() else {
         once.send(refused("Harnessly Agent is unavailable"))
         return
     }
     let request = Data(bytes: bytes, count: count)
     let proxy = connection.remoteObjectProxyWithErrorHandler { _ in
-        once.send(refused("Harnessly Agent connection closed"))
+        once.send(connectionFailure("Harnessly Agent connection closed"))
     } as? HLAgentControl
     guard let proxy else { once.send(refused("Harnessly Agent protocol is unavailable")); return }
     let access = operation == 4 ? (try? JSONSerialization.jsonObject(with: request)) as? [String: Any] : nil
@@ -217,7 +232,7 @@ func agentCall(
     let traceHandshake = ProcessInfo.processInfo.environment["HARNESSLY_CEF_ONBOARDING_SMOKE"] != nil
     let timeout: TimeInterval = isInteractive ? 120 : 15
     DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
-        once.send(refused("Harnessly Agent did not reply"))
+        once.send(connectionFailure("Harnessly Agent did not reply", deadlineExpired: true))
     }
     if traceHandshake { fputs("Harnessly Agent XPC: attaching for operation \(operation)\n", stderr) }
     proxy.attach { version in

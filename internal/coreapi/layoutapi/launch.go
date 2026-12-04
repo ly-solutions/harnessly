@@ -274,8 +274,12 @@ func (a *api) automationStart(c *call) {
 	}
 	ws, _ := c.str("workspaceId")
 	from, hidden := appFrom(c), fromHidden(c)
+	meta := automationMeta(from, hidden)
+	if ordinary, _ := c.field("ordinaryThread"); ordinary == true && !hidden && from != nil && from.App == "dot" {
+		meta = jsvalue.NewObject("from", jsvalue.NewObject("app", from.App, "label", from.Label, "title", from.Title))
+	}
 	conv := a.start(c, launch.Options{Provider: agents.Claude, WorkspaceID: ws, Prompt: &prompt, Launch: choice, Cwd: cwd, Env: env,
-		Meta: automationMeta(from, hidden)})
+		Meta: meta})
 	if conv != nil {
 		if hidden && from != nil && from.App == "dot" {
 			if v, _ := c.field("timeoutSec"); v != nil {

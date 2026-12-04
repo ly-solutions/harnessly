@@ -114,12 +114,32 @@ struct DesktopArtifact {
 }
 
 #[derive(Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct DesktopFeed {
     chats: Vec<DesktopChat>,
     #[serde(default)]
     limits: Vec<DesktopLimit>,
     #[serde(default)]
     inbox: Vec<DesktopInboxItem>,
+    #[serde(default)]
+    desktop_requests: Vec<DesktopRequest>,
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DesktopRequest {
+    request_id: String,
+    kind: String,
+    agent: DesktopRequestAgent,
+    started_at: u64,
+    expires_at: u64,
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DesktopRequestAgent {
+    machine_id: String,
+    conversation_id: String,
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -595,6 +615,17 @@ impl Registry {
         feed.chats.truncate(64);
         feed.limits.truncate(24);
         feed.inbox.truncate(12);
+        feed.desktop_requests.truncate(96);
+        feed.desktop_requests.retain(|request| {
+            request.request_id.len() == 20
+                && request
+                    .request_id
+                    .bytes()
+                    .all(|ch| ch.is_ascii_lowercase() || (b'2'..=b'7').contains(&ch))
+                && matches!(request.kind.as_str(), "enableDevices" | "openMacApp")
+                && (1..=128).contains(&request.agent.machine_id.len())
+                && (1..=128).contains(&request.agent.conversation_id.len())
+        });
         feed.chats.retain(|chat| {
             !chat.conversation_id.is_empty()
                 && chat.conversation_id.len() <= 128
@@ -624,6 +655,7 @@ impl Registry {
             "chats": state.chat_feeds.get(id).map(|feed| feed.chats.as_slice()).unwrap_or_default(),
             "limits": state.chat_feeds.get(id).map(|feed| feed.limits.as_slice()).unwrap_or_default(),
             "inbox": state.chat_feeds.get(id).map(|feed| feed.inbox.as_slice()).unwrap_or_default(),
+            "desktopRequests": state.chat_feeds.get(id).map(|feed| feed.desktop_requests.as_slice()).unwrap_or_default(),
             "feedReady": state.chat_feeds.contains_key(id),
             "paired": entry.device.is_some(),
             "deviceId": entry.device,
@@ -848,7 +880,8 @@ mod tests {
         payload["model"] = json!("gpt-6.2-sol");
         payload["questionId"] = json!("q:fixture");
         payload["gate"] = json!({"id":"q:fixture", "items":[{"text":"Какой вариант?", "multi":false, "options":[{"id":"0","label":"Первый","scope":null}]}]});
-        payload["result"] = json!({"answer":"Готово", "artifacts":[{"kind":"doc","title":"Отчёт","url":null}]});
+        payload["result"] =
+            json!({"answer":"Готово", "artifacts":[{"kind":"doc","title":"Отчёт","url":null}]});
         let chat: DesktopChat = serde_json::from_value(payload.clone()).unwrap();
         let exported = serde_json::to_value(chat).unwrap();
         assert_eq!(exported["provider"], payload["provider"]);

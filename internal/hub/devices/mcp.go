@@ -143,14 +143,18 @@ func effectiveTools(dev store.Device, g hubproto.DeviceGrants) []string {
 	return tools
 }
 
+func validDeviceCallKey(key string, deadlineMS int64) bool {
+	prefix := strconv.FormatInt(deadlineMS, 10) + ":"
+	return strings.HasPrefix(key, prefix) && len(key) > len(prefix) && len(key) <= 128
+}
+
 func (s *Service) callMCP(w http.ResponseWriter, r *http.Request, d store.Device, l *link.Link, in hubproto.DevicesCall, machineID string) error {
 	if !slices.Contains(advertisedMCPTools(d), in.Tool) {
 		return httpx.New(http.StatusServiceUnavailable, hubproto.DeviceUIUnavailable, "The device has not exposed this tool")
 	}
 	now := s.d.Now()
 	deadline := time.UnixMilli(in.DeadlineUnixMS)
-	deadlineKey := strconv.FormatInt(in.DeadlineUnixMS, 10) + ":"
-	if !strings.HasPrefix(in.IdempotencyKey, deadlineKey) || len(in.IdempotencyKey) == len(deadlineKey) || len(in.IdempotencyKey) > 128 ||
+	if !validDeviceCallKey(in.IdempotencyKey, in.DeadlineUnixMS) ||
 		len(in.Conversation) > 128 || (hubproto.DeviceMCPGrant(in.Tool) != hubproto.GrantFiles && in.Conversation == "") ||
 		deadline.After(now.Add(callTimeout)) {
 		return httpx.New(http.StatusBadRequest, hubproto.DeviceInvalidRequest, "A bounded deadline, call key and browser conversation are required")

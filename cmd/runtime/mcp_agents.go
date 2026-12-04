@@ -24,6 +24,10 @@ const mcpProxyPath = "/api/cli/mcp-proxy/"
 // mcpHubPath is the hub: one MCP server with tools to find, read and call the tools of every connection.
 const mcpHubPath = "/api/cli/mcp-hub"
 
+// mcpHubReadOnlyPath is the hub of a read-only chat (a Dot worker on a foreign source): it finds and reads only
+// (mcpconn.Hub.ReadOnly).
+const mcpHubReadOnlyPath = "/api/cli/mcp-hub-ro"
+
 // mcpHubName is the name agents know the hub by: its tools come as mcp__harnessly-hub__<tool>.
 const mcpHubName = "harnessly-hub"
 
@@ -92,6 +96,27 @@ func mcpClaudeConfig(enabled func() []mcpconn.Server, runtimeMCP, dir string) fu
 			return "", nil
 		}
 		return path, allow
+	}
+}
+
+// mcpClaudeReadOnlyConfig is claude.LaunchConfig.ReadOnlyMCP: the --mcp-config file with the read-only hub alone, under
+// the hub's usual name, and the rule that allows its tools; "" when the runtime's own config is unreadable.
+func mcpClaudeReadOnlyConfig(runtimeMCP, dir string) func() (string, []string) {
+	return func() (string, []string) {
+		base, headers, ok := runtimeMCPEndpoint(runtimeMCP)
+		if !ok {
+			return "", nil
+		}
+		servers := map[string]any{mcpHubName: map[string]any{"type": "http", "url": base + mcpHubReadOnlyPath, "headers": headers}}
+		body, err := json.MarshalIndent(map[string]any{"mcpServers": servers}, "", "  ")
+		if err != nil {
+			return "", nil
+		}
+		path, err := writeMCPByContent(dir, body)
+		if err != nil {
+			return "", nil
+		}
+		return path, []string{"mcp__" + mcpHubName}
 	}
 }
 

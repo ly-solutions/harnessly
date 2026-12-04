@@ -13,7 +13,7 @@ use crate::{
 
 unsafe extern "C" {
     fn hl_cef_smoke_clipboard(text: *const c_char, write: bool) -> bool;
-    fn hl_cef_smoke_menu_key(window: *const c_void, character: u8, code: u16) -> bool;
+    fn hl_cef_smoke_menu_key(window: *const c_void, character: u8, code: u16, shift: bool) -> bool;
     fn hl_cef_smoke_window_is_active(window: *const c_void) -> bool;
 }
 
@@ -24,10 +24,10 @@ fn clipboard(view: &Webview, text: &str, write: bool) -> Result<bool> {
     })?)
 }
 
-fn key(view: &Webview, character: u8, code: u16) -> Result<()> {
+pub(crate) fn key(view: &Webview, character: u8, code: u16, shift: bool) -> Result<()> {
     let window = view.window();
     on_main(view.app_handle().clone(), move |_| {
-        if unsafe { hl_cef_smoke_menu_key(window.ns_window()?, character, code) } {
+        if unsafe { hl_cef_smoke_menu_key(window.ns_window()?, character, code, shift) } {
             Ok(())
         } else {
             Err(format!(
@@ -41,7 +41,7 @@ fn key(view: &Webview, character: u8, code: u16) -> Result<()> {
 }
 
 pub(crate) fn quit(view: &Webview) -> Result<()> {
-    key(view, b'q', 12)
+    key(view, b'q', 12, false)
 }
 
 pub(crate) fn wait_for_active_window(view: &Webview, label: &str) -> Result<()> {
@@ -109,7 +109,7 @@ pub fn verify(view: &Webview, cdp: &Cdp, selector: &str, label: &str) -> Result<
         }})()"
         ),
     )?;
-    key(view, b'v', 9)?;
+    key(view, b'v', 9, false)?;
     let value = format!("{element}.value");
     wait(&format!("{label} Command-V"), || {
         Ok((eval(cdp, None, &value)? == pasted).then_some(()))
@@ -118,13 +118,13 @@ pub fn verify(view: &Webview, cdp: &Cdp, selector: &str, label: &str) -> Result<
         let state = eval(cdp, None, "window.harnesslyEditSmokeState?.()");
         format!("{error}; paste state: {state:?}")
     })?;
-    key(view, b'a', 0)?;
+    key(view, b'a', 0, false)?;
     let selection = format!("[{element}.selectionStart,{element}.selectionEnd]");
     wait(&format!("{label} Command-A"), || {
         Ok((eval(cdp, None, &selection)? == json!([0, pasted.len()])).then_some(()))
     })?;
     clipboard(view, "", true)?;
-    key(view, b'c', 8)?;
+    key(view, b'c', 8, false)?;
     wait(&format!("{label} Command-C"), || {
         Ok(clipboard(view, pasted, false)?.then_some(()))
     })?;

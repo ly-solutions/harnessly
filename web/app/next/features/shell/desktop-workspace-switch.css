@@ -1,0 +1,62 @@
+.hx-desktop-workspaces {
+  position: fixed;
+  inset: 22px auto auto 18px;
+  z-index: 66;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 3px;
+  border: 0;
+  border-radius: var(--hx-radius-sm);
+  background: var(--hx-bg-active);
+  color: var(--hx-fg-1);
+  font: inherit;
+  font-weight: var(--hx-weight-semibold);
+  cursor: pointer;
+  transition: background var(--hx-dur-sm);
+}
+.hx-desktop-workspaces:hover {
+  background: var(--hx-shell-hover);
+}
+.hx-desktop-workspaces:focus-visible {
+  outline: 2px solid var(--hx-accent);
+  outline-offset: 3px;
+}
+.hx-desktop-workspaces img {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+.hx-desktop-workspaces__add {
+  position: absolute;
+  inset: auto -3px -3px auto;
+  width: 14px;
+  height: 14px;
+  padding: 1px;
+  border-radius: 50%;
+  background: var(--hx-bg-window);
+}
+.hx-app:has(> .hx-desktop-workspaces) .hx-sidebar .hx-brand {
+  padding-inline-start: calc(var(--hx-space-2) + 37px);
+}
+.hx-app[data-side='open']:not([data-peek]):has(> .hx-desktop-workspaces) .hx-brand__mark,
+.hd-app:has(> .hx-desktop-workspaces) .hx-brand__mark {
+  display: none;
+}
+.hx-app:is([data-side='closed'], [data-peek]):has(> .hx-desktop-workspaces) .hx-sidebar .hx-brand {
+  margin-top: 37px;
+  padding-inline-start: 5px;
+}
+.hx-app[data-bare]:has(> .hx-desktop-workspaces) .hx-main {
+  margin-top: 57px;
+}
+@media (max-width: 900px) {
+  .hx-desktop-workspaces {
+    inset-block-start: 12px;
+  }
+  .hx-app:has(> .hx-desktop-workspaces) .hx-main {
+    margin-top: 49px;
+  }
+}

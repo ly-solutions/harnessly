@@ -16,14 +16,14 @@ import (
 	"github.com/ly-solutions/harnessly/internal/mcpserver"
 )
 
-func desktopDevice(dataDir string) func(context.Context, string, string, string, *jsvalue.Object) *jsvalue.Object {
+func desktopDevice(dataDir string, macOnly bool) func(context.Context, string, string, string, *jsvalue.Object) *jsvalue.Object {
 	return func(ctx context.Context, device, conversation, tool string, args *jsvalue.Object) *jsvalue.Object {
 		deadline := time.Now().Add(45 * time.Second)
 		if end, ok := ctx.Deadline(); ok && end.Before(deadline) {
 			deadline = end
 		}
 		call := hubproto.DevicesCall{
-			Device: device, Conversation: conversation, Tool: tool,
+			Device: device, MacOnly: macOnly, Conversation: conversation, Tool: tool,
 			Params: []byte(jsvalue.Stringify(args, "")), DeadlineUnixMS: deadline.UnixMilli(),
 			IdempotencyKey: fmt.Sprintf("%d:%s", deadline.UnixMilli(), rand.Text()),
 		}
@@ -40,12 +40,16 @@ func desktopDevice(dataDir string) func(context.Context, string, string, string,
 				Message string `json:"message"`
 				Details struct {
 					PermissionRequest json.RawMessage `json:"permissionRequest"`
+					DesktopRequest    json.RawMessage `json:"desktopRequest"`
 				} `json:"details"`
 			}
 			if json.Unmarshal(data, &refusal) == nil && refusal.Code != "" {
 				out := desktopDeviceError(refusal.Code, refusal.Message)
 				if request, parseErr := jsvalue.Parse(refusal.Details.PermissionRequest); parseErr == nil {
 					out.Set("structuredContent", jsvalue.NewObject("code", refusal.Code, "permissionRequest", request))
+				}
+				if request, parseErr := jsvalue.Parse(refusal.Details.DesktopRequest); parseErr == nil {
+					out.Set("structuredContent", jsvalue.NewObject("code", refusal.Code, "desktopRequest", request))
 				}
 				return out
 			}
@@ -73,14 +77,20 @@ func desktopDeviceError(code, message string) *jsvalue.Object {
 	return out
 }
 
-func desktopDeviceList(dataDir string) func(context.Context) []hubproto.DeviceInfo {
-	return func(ctx context.Context) []hubproto.DeviceInfo {
+func desktopDeviceInventory(dataDir string) func(context.Context) ([]hubproto.DeviceInfo, string) {
+	return func(ctx context.Context) ([]hubproto.DeviceInfo, string) {
 		status, data, err := agent.CallLocalContext(ctx, nil, dataDir, os.Getenv("RUNTIME_AGENT_TOKEN_HEADER"),
 			agent.DevicesListRoute, hubproto.DevicesList{}, 1500*time.Millisecond)
+		var refusal struct {
+			Code string `json:"error"`
+		}
+		if err == nil && status != http.StatusOK && json.Unmarshal(data, &refusal) == nil && refusal.Code == hubproto.DevicesOff {
+			return nil, hubproto.DevicesOff
+		}
 		var answer hubproto.DevicesAnswer
 		if err != nil || status != http.StatusOK || json.Unmarshal(data, &answer) != nil {
-			return nil
+			return nil, hubproto.DeviceUIUnavailable
 		}
-		return answer.Devices
+		return answer.Devices, ""
 	}
 }

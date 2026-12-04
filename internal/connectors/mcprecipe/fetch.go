@@ -215,7 +215,14 @@ func fetch(ctx context.Context, in connectors.Instance, srv mcpconn.Server, r Re
 	}
 	// The service's answer stays on the machine: the trace is the owner's, read by the page of this runtime only.
 	call := map[string]any{"tool": r.Tool, "args": json.RawMessage(args), "ms": took.Milliseconds(), "answer": json.RawMessage(raw)}
-	body, err := answerOf(raw, r.Script != "")
+	body, err := answerOf(raw, r.Script != "" || r.Format == "error-groups" || r.Format == "markdown-table" || r.Metric != nil)
+	if content, ok := body.(string); err == nil && ok && r.Format == "error-groups" {
+		body, err = logGroups(content)
+	}
+	if err == nil && r.Format == "markdown-table" {
+		body, err = markdownTableRows(body)
+	}
+
 	if err != nil {
 		call["error"] = connectors.Say(err)
 		trace(in, connectors.TraceError, r.Tool+": "+connectors.Say(err), call)
@@ -234,6 +241,9 @@ func clipJSON(b []byte) []byte {
 
 // listOfAnswer is the things of one answer: the script's items when the recipe has a script, else the list at items.
 func (r Recipe) listOfAnswer(ctx context.Context, in connectors.Instance, body any, memo *json.RawMessage) ([]any, error) {
+	if r.Metric != nil {
+		return r.Metric.evaluate(body, memo, time.Now())
+	}
 	if r.Script != "" {
 		began := time.Now()
 		out, err := scriptbox.Run(ctx, ScriptOptions, r.Script, body, *memo)
@@ -247,6 +257,11 @@ func (r Recipe) listOfAnswer(ctx context.Context, in connectors.Instance, body a
 		return out.Items, nil
 	}
 	got := pickItems(body, r.Items)
+	if r.grafanaIncidents() {
+		if _, ok := got.([]any); !ok {
+			return nil, connectors.Sayf("Expected an incidents array from Grafana")
+		}
+	}
 	if got == nil && r.PageCursor == "" {
 		return nil, nil // an empty answer: nothing there now
 	}
@@ -254,6 +269,9 @@ func (r Recipe) listOfAnswer(ctx context.Context, in connectors.Instance, body a
 	if !ok {
 		trace(in, connectors.TraceError, fmt.Sprintf("the answer has no list at %q", r.Items), nil)
 		return nil, connectors.Sayf("The answer has no list at %q", r.Items)
+	}
+	if r.Trigger == "error.group" && (r.Format == "error-groups" || r.Tool == "query-error-tracking-issues-list") {
+		list = r.errorGroupSpikes(list, memo, time.Now())
 	}
 	return list, nil
 }

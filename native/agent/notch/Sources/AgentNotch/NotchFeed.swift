@@ -14,12 +14,20 @@ struct NotchFeed {
         var unread: [NotchCompletion] = []
         var limits: [NotchLimit] = []
         var inbox: [NotchInboxItem] = []
+        var desktopRequests: [NotchDesktopRequest] = []
         var dropTargets: [NotchDropTarget] = []
         for space in state.spaces {
             spaces.append(.init(
                 id: space.id, name: space.name ?? URL(string: space.origin)?.host ?? space.origin,
                 feedReady: space.feedReady == true && space.online != false
             ))
+            // The request-only channel is also available while ordinary device tools are off.
+            for request in space.desktopRequests ?? [] where request.kind == "enableDevices" {
+                desktopRequests.append(.init(
+                    id: .init(workspace: space.id, request: request.requestId),
+                    expiresAt: date(milliseconds: request.expiresAt)
+                ))
+            }
             guard space.online != false else { continue }
             limits += (space.limits ?? []).map {
                 var limit = $0
@@ -79,7 +87,7 @@ struct NotchFeed {
         return NotchSnapshot(
             spaces: spaces, agents: agents, permissions: permissions.map { [$0] } ?? [],
             completion: completion, unreadCompletions: unread.sorted { $0.date > $1.date },
-            limits: limits, inbox: inbox.sorted { $0.at > $1.at },
+            limits: limits, inbox: inbox.sorted { $0.at > $1.at }, desktopRequests: desktopRequests,
             dropTargets: dropTargets.sorted { $0.updatedAt > $1.updatedAt }
         )
     }
@@ -103,6 +111,13 @@ struct NotchFeed {
         let feedReady: Bool?
         let limits: [NotchLimit]?
         let inbox: [NotchInboxItem]?
+        let desktopRequests: [DesktopRequest]?
+    }
+
+    private struct DesktopRequest: Decodable {
+        let requestId: String
+        let kind: String
+        let expiresAt: Int64
     }
 
     private struct Chat: Decodable {

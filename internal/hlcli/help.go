@@ -676,11 +676,42 @@ other side decides who may write to it (Settings → Machines → «Связь �
 	"dot": `harnessly dot watch PHRASE
   Ask Dot to wait for an event and act. Dot checks the source and shows the expectation in Agenda.
 
-  harnessly dot report --summary TEXT [--outcome quiet|urgent] [--body TEXT]
+  harnessly dot report --summary TEXT [--outcome quiet|urgent] [--body TEXT] [--result JSON]
+  --result takes a typed object with kind, for example
+    {"kind":"ticket","title":"Example Air","from":"DPS","to":"SIN","value":"412 USD"}
+    {"kind":"widget","title":"Parcel","html":"<p>Ready to collect</p>","data":{"count":1}}
+  Use ticket, deal, issue, mr, metric, alert, doc, message, choice or digest for the matching template.
+  To propose sending a message, use kind=message with recipient and the complete outgoing text in text.
+  Supply chatId only for a known Telegram chat ID, for example
+    {"kind":"message","recipient":"Alex","text":"Can you check the update today?","chatId":"42"}
+  Put the verb and recipient in the action context and show the draft alongside Send and Edit. Use message for these proposals.
+  For documents, including a digest saved as a document, use kind=doc with title, HTTPS url, period,
+  three points with title and meaning (what it means for us), storyCount and readingMinutes.
+  Example point: {"title":"Faster imports","meaning":"We can shorten the daily refresh window."}
+  For metric or alert, supply title and metric: series with {at,value} (at in Unix milliseconds), unit,
+  normal {min,max,label}, threshold {value,label}, deployment {at,label}, delta and impact. Keep the same
+  units throughout. Omit unavailable values. Use the same-hour window over the previous seven days for normal.
+  For a meeting use kind=meeting, title, and meeting {startsAt,endsAt,location,locationUrl,joinUrl,status,
+  subject,participants:[{name,avatarUrl,confirmed}],prep:[string],artifacts:[{kind,title,details,url}]}.
+  Subject is who the call is with (instrumental case in Russian). Include up to 3 source-backed discussion
+  points and only prepared artifacts of kind doc, board or draft. The UI derives the meeting heading.
+  For other relative time use result.relativeAt (Unix milliseconds), including with kind=text for plain
+  messages. Keep the summary free of relative-time strings.
+  For a day plan use kind=agenda and agenda [{startsAt,endsAt,title,subtitle,tone}], with tone meeting,
+  focus, or deadline. All calendar timestamps are Unix milliseconds. Omit unknown fields.
+  For attachments use kind=files and files [{name,url,type,size,details}] (type is the file extension).
+  For photos and clips use kind=media and media [{kind,url,previewUrl,title}], with kind image or video.
+  Use direct HTTPS asset/download links from the source.
+  For a running job use kind=process with title and process: stages [{label,progress,weight}] (progress 0–100),
+  now, etaAt (estimated end) and startedAt (actual start) in Unix milliseconds, optional preview {kind, url, label, lines} and meta [{kind,text}] (machine, cost, time or commits).
+  Preview kind is frame for an HTTPS image, log for a real log tail, or none. Plain paragraphs and Markdown lists
+  can be sent in --summary without a result.
+  For a generated widget give html, optional css and js, and data. Its script runs in the chat widget sandbox.
 
   Only inside a run of the hub's Dot (its worker): sends the run's result to this machine's agent, which hands it to
   the hub. quiet closes the case silently (already done or cancelled), urgent tells the person now, no --outcome is an
-  ordinary line in the chat. The run's id, token and the agent's port come from the run's environment.
+  ordinary line in the chat. In a Dot thread use --outcome thread_summary only for a final conclusion
+  that also belongs in the feed. The run's id, token and the agent's port come from the run's environment.
 `,
 	"routine": `harnessly routine [list] | show ID | create FLAGS | set ID FLAGS | pause ID | resume ID | run ID | fire ID --text T|- | fire-key ID | runs ID | forget ID | delete ID
 

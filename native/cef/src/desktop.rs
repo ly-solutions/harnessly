@@ -26,6 +26,8 @@ use crate::{
 };
 
 pub(crate) const PICKER: &str = "workspace-picker";
+const WORKSPACE_MENU: &str = "workspace-shortcuts";
+const WORKSPACE_SELECT: &str = "workspace-select:";
 const LOCAL_COMMANDS: &[&str] = &[
     "desktop-bootstrap",
     "desktop-add-workspace",
@@ -34,6 +36,7 @@ const LOCAL_COMMANDS: &[&str] = &[
     "desktop-open-workspace",
     "desktop-remove-workspace",
     "desktop-access",
+    "desktop-install-app",
 ];
 
 pub type DesktopState = Mutex<Desktop>;
@@ -43,6 +46,7 @@ pub struct Desktop {
     pub windows: HashMap<Uuid, ShellWindow>,
     pub active: Option<Uuid>,
     pending_url: Option<Url>,
+    pending_picker: Option<PickerDestination>,
     sign_ins: HashMap<Uuid, Arc<signin::SignInControls>>,
 }
 
@@ -104,20 +108,18 @@ pub fn setup(
         windows: HashMap::new(),
         active: None,
         pending_url,
+        pending_picker: None,
         sign_ins: HashMap::new(),
     }));
-    // The local picker probe has no device session. The HTTPS journey registers
-    // the Agent when Launch Services opens the installed app.
-    if !cfg!(feature = "smoke") || std::env::var_os("HARNESSLY_CEF_LOCAL_SMOKE").is_none() {
-        let _ = xpc::start(app.handle().clone());
-        #[cfg(feature = "smoke")]
-        crate::startup_mark("agent_registration_scheduled");
-    }
+    let _ = xpc::start(app.handle().clone());
+    #[cfg(feature = "smoke")]
+    crate::startup_mark("agent_registration_scheduled");
     crate::hotkey::install(app.handle());
     if background {
         if let Some(id) = active {
             open_workspace(app.handle(), id, false)?;
             app.state::<DesktopState>().lock().unwrap().active = Some(id);
+            xpc::activate(id);
         }
     } else {
         if let Some(id) = active.filter(|_| !prefer_picker) {
@@ -165,14 +167,22 @@ pub(crate) fn install_menu(app: &AppHandle, updates: bool) -> Result<()> {
         .paste_with_text("Вставить")
         .select_all_with_text("Выбрать всё")
         .build()?;
+    let add_workspace = MenuItemBuilder::with_id("add-workspace", "Добавить пространство…")
+        .accelerator("Cmd+Shift+N")
+        .build(app)?;
+    let file = SubmenuBuilder::new(app, "Файл")
+        .item(&add_workspace)
+        .build()?;
     let view = SubmenuBuilder::new(app, "Вид")
         .fullscreen_with_text("Полноэкранный режим")
         .build()?;
     let switch = MenuItemBuilder::with_id("switch-workspace", "Сменить пространство…")
         .accelerator("Cmd+Ctrl+S")
         .build(app)?;
-    let windows = SubmenuBuilder::new(app, "Окно")
+    let shortcuts = SubmenuBuilder::with_id(app, WORKSPACE_MENU, "Пространства").build()?;
+    let windows = SubmenuBuilder::with_id(app, "desktop-windows", "Окно")
         .item(&switch)
+        .item(&shortcuts)
         .separator()
         .minimize()
         .maximize()
@@ -180,9 +190,9 @@ pub(crate) fn install_menu(app: &AppHandle, updates: bool) -> Result<()> {
         .separator()
         .bring_all_to_front()
         .build()?;
-    let browser = SubmenuBuilder::new(app, "Browser")
-        .text("take-browser", "Take control")
-        .text("return-browser", "Return control to agent")
+    let browser = SubmenuBuilder::new(app, "Браузер")
+        .text("take-browser", "Взять управление")
+        .text("return-browser", "Вернуть управление агенту")
         .build()?;
     let help = SubmenuBuilder::new(app, "Справка")
         .text("desktop-help", "Справка Harnessly")
@@ -190,7 +200,7 @@ pub(crate) fn install_menu(app: &AppHandle, updates: bool) -> Result<()> {
         .build()?;
     app.set_menu(
         MenuBuilder::new(app)
-            .items(&[&app_menu, &edit, &view, &windows, &browser, &help])
+            .items(&[&app_menu, &file, &edit, &view, &windows, &browser, &help])
             .build()?,
     )?;
     #[cfg(target_os = "macos")]
@@ -198,6 +208,91 @@ pub(crate) fn install_menu(app: &AppHandle, updates: bool) -> Result<()> {
         windows.set_as_windows_menu_for_nsapp()?;
         help.set_as_help_menu_for_nsapp()?;
     }
+    refresh_workspace_shortcuts(app)?;
+    Ok(())
+}
+
+fn workspace_label(workspace: &Workspace, workspaces: &[Workspace]) -> String {
+    if workspaces
+        .iter()
+        .any(|other| other.id != workspace.id && other.name == workspace.name)
+    {
+        let host = workspace.url.host_str().unwrap_or_default();
+        let identity = workspace
+            .account_email
+            .as_ref()
+            .map_or_else(|| host.to_owned(), |email| format!("{email} · {host}"));
+        return format!("{} · {identity}", workspace.name);
+    }
+    workspace.name.clone()
+}
+
+fn refresh_workspace_shortcuts(app: &AppHandle) -> Result<()> {
+    use tauri::menu::{MenuItemBuilder, MenuItemKind};
+    let Some(state) = app.try_state::<DesktopState>() else {
+        return Ok(());
+    };
+    let Some(MenuItemKind::Submenu(windows)) =
+        app.menu().and_then(|menu| menu.get("desktop-windows"))
+    else {
+        return Ok(());
+    };
+    let Some(MenuItemKind::Submenu(shortcuts)) = windows.get(WORKSPACE_MENU) else {
+        return Ok(());
+    };
+    let workspaces = state.lock().unwrap().registry.views();
+    for item in shortcuts.items()? {
+        shortcuts.remove(&item)?;
+    }
+    for (index, workspace) in workspaces.iter().enumerate().take(9) {
+        let item = MenuItemBuilder::with_id(
+            format!("{WORKSPACE_SELECT}{}", workspace.id),
+            workspace_label(workspace, &workspaces),
+        )
+        .accelerator(format!("Cmd+{}", index + 1))
+        .build(app)?;
+        shortcuts.append(&item)?;
+    }
+    shortcuts.set_enabled(!workspaces.is_empty())?;
+    Ok(())
+}
+
+pub fn show_workspace_menu(app: &AppHandle, id: Uuid, x: f64, y: f64) -> Result<()> {
+    use tauri::menu::{CheckMenuItemBuilder, MenuBuilder};
+    let (window, workspaces) = {
+        let state = app.state::<DesktopState>();
+        let desktop = state.lock().unwrap();
+        let Some(shell) = desktop
+            .windows
+            .get(&id)
+            .filter(|_| desktop.active == Some(id))
+        else {
+            return Ok(());
+        };
+        (shell.window(), desktop.registry.views())
+    };
+    let size = window
+        .inner_size()?
+        .to_logical::<f64>(window.scale_factor()?);
+    let position = LogicalPosition::new(x.clamp(0.0, size.width), y.clamp(0.0, size.height));
+    let mut popup = MenuBuilder::new(app);
+    for (index, workspace) in workspaces.iter().enumerate() {
+        let mut item = CheckMenuItemBuilder::with_id(
+            format!("{WORKSPACE_SELECT}{}", workspace.id),
+            workspace_label(workspace, &workspaces),
+        )
+        .checked(workspace.id == id);
+        if index < 9 {
+            item = item.accelerator(format!("Cmd+{}", index + 1));
+        }
+        popup = popup.item(&item.build(app)?);
+    }
+    let menu = popup
+        .separator()
+        .text("add-workspace", "Добавить пространство…")
+        .text("configure-workspace", "Настройки пространства…")
+        .build()?;
+    window.popup_menu_at(&menu, position)?;
     Ok(())
 }
 
@@ -214,13 +309,7 @@ pub fn events(app: &AppHandle, event: RunEvent) {
                 } else if let Some(target) = parse_notification_link(&url) {
                     let _ = open_notification(app, target);
                 } else if let Some(hub) = parse_add_link(&url) {
-                    if let Some(state) = app.try_state::<DesktopState>() {
-                        state.lock().unwrap().pending_url = Some(hub);
-                        if let Ok(picker) = show_picker(app) {
-                            let _ = picker
-                                .eval("window.dispatchEvent(new Event('harnessly:desktop-link'))");
-                        }
-                    }
+                    let _ = present_picker(app, PickerDestination::Add, Some(hub));
                 }
             }
         }
@@ -243,6 +332,43 @@ pub fn events(app: &AppHandle, event: RunEvent) {
 }
 
 pub fn menu(app: &AppHandle, id: &str) {
+    if id == "add-workspace" {
+        if let Err(error) = present_picker(app, PickerDestination::Add, None) {
+            eprintln!("Could not open workspace creation: {error}");
+        }
+        return;
+    }
+    if id == "configure-workspace" {
+        let active = app
+            .try_state::<DesktopState>()
+            .and_then(|state| state.lock().unwrap().active);
+        if let Some(workspace_id) = active
+            && let Err(error) =
+                present_picker(app, PickerDestination::Workspace { workspace_id }, None)
+        {
+            eprintln!("Could not open workspace settings: {error}");
+        }
+        return;
+    }
+    if let Some(workspace_id) = id
+        .strip_prefix(WORKSPACE_SELECT)
+        .and_then(|id| Uuid::parse_str(id).ok())
+    {
+        let workspace = app
+            .try_state::<DesktopState>()
+            .and_then(|state| state.lock().unwrap().registry.get(workspace_id).ok());
+        if let Some(workspace) = workspace {
+            let result = if workspace.signed_in {
+                open_workspace(app, workspace_id, true).map(|_| ())
+            } else {
+                present_picker(app, PickerDestination::Workspace { workspace_id }, None)
+            };
+            if let Err(error) = result {
+                eprintln!("Could not switch workspace: {error}");
+            }
+        }
+        return;
+    }
     if id == "settings" {
         if let Err(error) = open_workspace_section(app, "settings") {
             eprintln!("Could not open settings: {error}");
@@ -328,14 +454,22 @@ fn open_workspace_section(app: &AppHandle, section: &str) -> Result<()> {
 
 fn parse_add_link(url: &Url) -> Option<Url> {
     if url.scheme() != "harnessly"
-        || url.host_str() != Some("add-workspace")
         || !matches!(url.path(), "" | "/")
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.port().is_some()
+        || url.fragment().is_some()
     {
         return None;
     }
+    let key = match url.host_str()? {
+        "add" => "hub",
+        "add-workspace" => "url",
+        _ => return None,
+    };
     let mut args = url.query_pairs();
     let (param, value) = args.next()?;
-    if param != "url" || args.next().is_some() {
+    if param != key || args.next().is_some() {
         return None;
     }
     crate::hub_url(&value).ok()
@@ -533,6 +667,31 @@ fn show_picker(app: &AppHandle) -> Result<Webview> {
     Ok(view)
 }
 
+#[derive(Clone, Copy, Serialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+enum PickerDestination {
+    Add,
+    Workspace { workspace_id: Uuid },
+}
+
+fn present_picker(app: &AppHandle, destination: PickerDestination, hub: Option<Url>) -> Result<()> {
+    let Some(state) = app.try_state::<DesktopState>() else {
+        return Ok(());
+    };
+    {
+        let mut desktop = state.lock().unwrap();
+        desktop.pending_picker = Some(destination);
+        desktop.pending_url = hub;
+    }
+    let picker = show_picker(app)?;
+    picker.eval("window.dispatchEvent(new Event('harnessly:desktop-link'))")?;
+    Ok(())
+}
+
 fn hide_on_close(window: &Window) {
     crate::updates::window(window, false);
     let owned = window.clone();
@@ -663,6 +822,7 @@ pub struct Bootstrap {
     workspaces: Vec<Workspace>,
     active_workspace_id: Option<Uuid>,
     pending_url: Option<Url>,
+    destination: Option<PickerDestination>,
     permissions: xpc::Permissions,
 }
 
@@ -670,20 +830,35 @@ pub struct Bootstrap {
 pub async fn desktop_bootstrap(
     view: Webview,
     workspace_id: Option<Uuid>,
+    take_destination: Option<bool>,
 ) -> std::result::Result<Bootstrap, String> {
     picker_only(&view)?;
-    let (workspaces, selected, pending_url) = {
+    let (workspaces, selected, pending_url, destination) = {
         let state = view.state::<DesktopState>();
-        let desktop = state.lock().unwrap();
+        let mut desktop = state.lock().unwrap();
+        let destination = if workspace_id.is_none() && take_destination.unwrap_or(false) {
+            desktop.pending_picker.take()
+        } else {
+            None
+        };
+        let pending_url = if destination.is_some() {
+            desktop.pending_url.take()
+        } else {
+            desktop.pending_url.clone()
+        };
         (
             desktop.registry.views(),
             desktop.registry.active(),
-            desktop.pending_url.clone(),
+            pending_url,
+            destination,
         )
     };
-    let id = workspace_id
-        .or(selected)
-        .filter(|id| workspaces.iter().any(|workspace| workspace.id == *id));
+    let id = match destination {
+        Some(PickerDestination::Add) => None,
+        Some(PickerDestination::Workspace { workspace_id }) => Some(workspace_id),
+        None => workspace_id,
+    }
+    .filter(|id| workspaces.iter().any(|workspace| workspace.id == *id));
     let permissions = if let Some(id) = id {
         tauri::async_runtime::spawn_blocking(move || xpc::permissions(id).unwrap_or_default())
             .await
@@ -695,6 +870,7 @@ pub async fn desktop_bootstrap(
         workspaces,
         active_workspace_id: selected,
         pending_url,
+        destination,
         permissions,
     })
 }
@@ -705,14 +881,27 @@ pub async fn desktop_add_workspace(
     url: String,
 ) -> std::result::Result<Value, String> {
     picker_only(&view)?;
-    let workspace =
-        tauri::async_runtime::spawn_blocking(move || signin::discover(&url).map_err(err))
-            .await
-            .map_err(err)??;
-    let state = view.state::<DesktopState>();
-    let mut desktop = state.lock().unwrap();
-    desktop.registry.add(workspace.clone()).map_err(err)?;
-    desktop.pending_url = None;
+    let workspace = tauri::async_runtime::spawn_blocking(move || {
+        let link = Url::parse(&url).ok().and_then(|url| parse_add_link(&url));
+        signin::discover(link.as_ref().map_or(url.as_str(), Url::as_str)).map_err(err)
+    })
+    .await
+    .map_err(err)??;
+    {
+        let state = view.state::<DesktopState>();
+        let mut desktop = state.lock().unwrap();
+        desktop.registry.add(workspace.clone()).map_err(err)?;
+        if desktop.pending_picker.is_none() {
+            desktop.pending_url = None;
+        }
+    }
+    let app = view.app_handle().clone();
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Err(error) = refresh_workspace_shortcuts(&handle) {
+            eprintln!("Could not refresh workspace shortcuts: {error}");
+        }
+    });
     Ok(json!({"workspace": workspace}))
 }
 
@@ -856,11 +1045,21 @@ pub async fn desktop_remove_workspace(
                 }
                 shell.window().destroy()?;
             }
+            if let Err(error) = refresh_workspace_shortcuts(app) {
+                eprintln!("Could not refresh workspace shortcuts: {error}");
+            }
             Ok(())
         })
     })
     .await
     .map_err(err)?
+}
+
+#[tauri::command]
+pub fn desktop_install_app(view: Webview) -> std::result::Result<(), String> {
+    picker_only(&view)?;
+    xpc::install_app();
+    Ok(())
 }
 
 #[tauri::command]
@@ -947,5 +1146,13 @@ mod tests {
         );
         assert!(parsed("harnessly://add-workspace?url=file%3A%2F%2F%2Fetc%2Fhosts").is_none());
         assert!(parsed("harnessly://add-workspace?url=https%3A%2F%2Fhub.example.com&url=https%3A%2F%2Fother.example.com").is_none());
+        assert_eq!(
+            parsed("harnessly://add?hub=https%3A%2F%2Fhub.example.com%2Fspaces")
+                .unwrap()
+                .as_str(),
+            "https://hub.example.com/spaces"
+        );
+        assert!(parsed("harnessly://add?url=https%3A%2F%2Fhub.example.com").is_none());
+        assert!(parsed("harnessly://add?hub=https%3A%2F%2Fhub.example.com&hub=https%3A%2F%2Fother.example.com").is_none());
     }
 }

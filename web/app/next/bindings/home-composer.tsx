@@ -5,6 +5,7 @@ import { uploadSrc } from '@/next/commands/uploads';
 import { AttachmentSrc } from '@/next/ui/attachment-thumb';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { uuidv7 } from '@/next/core/ids';
+import { pageClock } from '@/next/core/clock';
 import { useBeta } from '@/next/stores/beta';
 import { launchModel, type IModelChoice } from '@/next/features/composer/agents';
 import { choiceKey, launchPrompt, toggleChoice } from '@/next/features/composer/multi-model';
@@ -30,7 +31,7 @@ import KindSwitch, {
 } from '@/next/features/composer/kind-switch';
 import type { IModelPickerProps } from '@/next/features/composer/model-picker';
 import { useGptExtra } from '@/next/bindings/use-gpt-extra';
-import type { AttachmentRef, Conversation, ConvId, MachineId } from '@/next/protocol/v2';
+import type { Conversation, ConvId, MachineId } from '@/next/protocol/v2';
 import { clearDraft, NEW_CHAT } from '@/next/stores/drafts';
 import { queueChat } from '@/next/commands/queued-chats';
 import { beginStartingChat, startingChatFailed, startingChatMade } from '@/next/commands/starting-chats';
@@ -64,6 +65,21 @@ import { REFS_MAX } from '@/next/protocol/v2';
 import { settled } from '@/next/bindings/outcome';
 import { t } from '@/next/i18n';
 import { toast } from '@/next/ui/toast';
+import { Button } from '@/next/ui/button';
+
+const FIRST_SEND_TIMEOUT_MS = 30_000;
+
+interface IFirstSend {
+  text: string;
+  talk: boolean;
+  first: NonNullable<NewConversation['first']>;
+}
+
+interface IWaitingSend {
+  message: IFirstSend;
+  until: number;
+  phase: 'waiting' | 'expired';
+}
 
 const NO_MACHINES = { kind: 'noMachines' } as const satisfies DockNotice;
 const SIGN_IN = {
@@ -146,7 +162,27 @@ const HomeComposer = ({
   // Arriving with something taken from the Apps screen, the person goes on in the field.
   const field = useRef<HTMLTextAreaElement>(null);
   const { text, files, refs, setText, read } = useDraftField(NEW_CHAT, field);
-  const gptExtra = useGptExtra(machine, text, () => setText(''));
+  const waiting = useRef<IWaitingSend | null>(null);
+  const [sendWait, setSendWait] = useState<IWaitingSend | null>(null);
+  const updateWait = useCallback((value: IWaitingSend | null) => {
+    waiting.current = value;
+    setSendWait(value);
+  }, []);
+  const editText = useCallback(
+    (value: string) => {
+      // An edit changes what the person wants to send, so it ends the old request.
+      if (waiting.current) updateWait(null);
+      setText(value);
+    },
+    [setText, updateWait],
+  );
+  const keepDraft = useCallback(
+    (message: IFirstSend) => {
+      if (!read() && message.text) setText(message.text);
+    },
+    [read, setText],
+  );
+  const gptExtra = useGptExtra(machine, text, () => editText(''));
   // «Задача | Разговор» over the field: a talk sends the words to a plain chat with a model instead of an agent.
   const kind = useChatKind();
   // A talk on the voice has its bar at the top of the screen: the switch gives it the place.
@@ -158,12 +194,10 @@ const HomeComposer = ({
   const mentions = useMentions(NEW_CHAT);
   const stash = useFieldStash(NEW_CHAT);
   const uploads = useUploads(machine, NEW_CHAT, files, true);
-  const { notice: voiceNotice, insert, ...voice } = useVoice(machine, text, setText, read, NEW_CHAT);
+  const { notice: voiceNotice, insert, ...voice } = useVoice(machine, text, editText, read, NEW_CHAT);
   const takes = useTakesMenu(insert);
   const [creating, setCreating] = useState(false);
-  // Enter pressed before the machine's list arrives waits for it and then sends, instead of being lost.
-  const waiting = useRef<(() => void) | null>(null);
-  const submitRef = useRef<() => void>(() => undefined);
+  const submitRef = useRef<(message?: IFirstSend) => void>(() => undefined);
   /** The next submit is the voice button's (VoiceStart): it starts the talk in the chat it makes. */
   const talkRef = useRef(false);
   useEffect(() => {
@@ -226,8 +260,8 @@ const HomeComposer = ({
   // no machine answers: the chat waits in the hub. One plain message on one model, in a folder or the
   // machine's own project; what needs the machine now (attachments, several models, the person's project) says so.
   const queueFirst = useCallback(
-    (on: MachineId, done: (itemId: string) => void) => {
-      if (files.length > 0 || uploads.ready.length > 0) {
+    (on: MachineId, done: (itemId: string) => void, message: IFirstSend) => {
+      if (files.length > 0 || message.first.attachments?.length) {
         toast(t('next.queuedChat.noAttachments'), { tone: 'warning' });
         return;
       }
@@ -253,7 +287,7 @@ const HomeComposer = ({
         provider: choice?.provider ?? 'claude',
         ...(choice?.profile ? { profile: choice.profile } : {}),
         model: choice?.model ? launchModel({ ...choice, model: choice.model }) : null,
-        first: { text: withMentions(mentions, text.trim()), refs },
+        first: { text: message.first.text, refs: message.first.refs },
       }).then((res) => {
         setCreating(false);
         if (!res.ok) {
@@ -267,215 +301,240 @@ const HomeComposer = ({
         done(res.item.id);
       });
     },
-    [files, uploads, companions, projectId, resolveProject, cwd, choice, mentions, text, refs],
+    [files, uploads, companions, projectId, resolveProject, cwd, choice],
   );
 
-  const onSubmit = useCallback(() => {
-    if (creating) return;
-    // The voice button asked (VoiceStart): the chat starts empty unless something is typed, and its field begins the talk.
-    const talk = talkRef.current;
-    talkRef.current = false;
-    if (plainTalk && gptExtra) {
-      if (gptExtra.signIn) {
-        toast(t('next.kind.talkSignIn'), { tone: 'info' });
-        goTo({ kind: ROUTE.settings, section: 'models' });
+  const onSubmit = useCallback(
+    (queued?: IFirstSend) => {
+      if (creating || waiting.current?.phase === 'waiting') return;
+      // The voice button asked (VoiceStart): the chat starts empty unless something is typed, and its field begins the talk.
+      const talk = queued?.talk ?? talkRef.current;
+      talkRef.current = false;
+      if (!queued && plainTalk && gptExtra) {
+        if (gptExtra.signIn) {
+          toast(t('next.kind.talkSignIn'), { tone: 'info' });
+          goTo({ kind: ROUTE.settings, section: 'models' });
+          return;
+        }
+        // «Разговор» by voice: the plain chat with the model is made (empty unless words are typed) and talks at once.
+        if (text.trim() === '' && !talk) return;
+        gptExtra.onPick(gptExtra.models?.[0]?.id ?? null, { voice: talk });
         return;
       }
-      // «Разговор» by voice: the plain chat with the model is made (empty unless words are typed) and talks at once.
-      if (text.trim() === '' && !talk) return;
-      gptExtra.onPick(gptExtra.models?.[0]?.id ?? null, { voice: talk });
-      return;
-    }
-    // A talk's chat starts without a first message unless the field has something in it.
-    const firstOf = (asTalk: boolean) =>
-      !asTalk || text.trim() !== '' || uploads.ready.length > 0 || refs.length > 0;
-    if (talk && queueWhenSilent) {
-      toast(t('next.newChat.connecting'), { tone: 'info' });
-      return;
-    }
-    // GitHub #117: the machine picked for the chat is off: the text and files stay, nothing goes to another machine.
-    const dest = machines?.choices.find((c) => c.id === machines.current);
-    if (dest?.off) {
-      toast(t('next.newChat.destOff', { machine: dest.name }), { tone: 'warning' });
-      return;
-    }
-    if (uploads.uploading) {
-      toast(t('next.composer.uploadingWait'), { tone: 'info' });
-      return;
-    }
-    if (queueWhenSilent && machine && onQueued) {
-      queueFirst(machine, onQueued);
-      return;
-    }
-    if (!machine || conversations === null) {
-      if (!waiting.current) toast(t('next.newChat.connecting'), { tone: 'info' });
-      const asked = read();
-      // Typing on after the early Enter means the person is still writing: nothing goes out behind their back.
-      waiting.current = () => {
-        if (read() !== asked) return;
-        talkRef.current = talk;
-        submitRef.current();
-      };
-      return;
-    }
-    let where: NewConversation['where'] | null = null;
-    if (projectId) where = { projectId };
-    else if (cwd) where = { cwd };
-    if (!where) {
-      toast(t('next.newChat.noFolder'), { tone: 'warning' });
-      return;
-    }
-    // The bar over the field says what to do: a chat started on a signed-out agent would only wait for it.
-    if (signIn) return;
-    setCreating(true);
-    if (choice) rememberChoice(choice);
-    const on = machine;
-    // The chat's screen opens now, with its first message and the agent starting; the machine's answer gives it its id.
-    const key = onStarting ? beginStartingChat(firstOf(talk) ? text.trim() : '') : null;
-    if (key && onStarting) onStarting(key);
-    const opened = (id: ConvId) => (key ? startingChatMade(key, id) : onCreated(id));
-    const failed = () => {
-      setCreating(false);
-      if (key) startingChatFailed(key);
-    };
-    if (projectId && resolveProject) {
-      resolveProject(projectId, on).then(
-        (own) => send(on, { projectId: own }),
-        (err: Error) => {
-          failed();
-          toast(t('next.newChat.failed'), { tone: 'error', description: err.message });
+      // GitHub #117: the machine picked for the chat is off: the text and files stay, nothing goes to another machine.
+      const dest = machines?.choices.find((c) => c.id === machines.current);
+      if (dest?.off) {
+        toast(t('next.newChat.destOff', { machine: dest.name }), { tone: 'warning' });
+        return;
+      }
+      if (uploads.uploading) {
+        toast(t('next.composer.uploadingWait'), { tone: 'info' });
+        return;
+      }
+      const written = queued?.text ?? (read() || text);
+      const message = queued ?? {
+        text: written,
+        talk,
+        first: {
+          text: withMentions(mentions, written.trim()),
+          attachments: [...uploads.ready],
+          refs: [...refs],
         },
-      );
-      return;
-    }
-    send(on, where);
-
-    // The apps picked in «+» go on in the chats the machine has made; a refusal is told, the chat itself is there.
-    function turnOnApps(target: MachineId, ids: readonly ConvId[]) {
-      if (apps.length === 0) return;
-      const list = [...apps];
-      setApps([]);
-      ids.forEach((id) => {
-        settled(setConversationApps(target, id, list)).catch((e: unknown) =>
-          toast(t('next.chatapps.failed'), {
-            tone: 'error',
-            description: e instanceof Error ? e.message : undefined,
-          }),
-        );
-      });
-    }
-
-    // GitHub #112: a file attached under a hub is in the hub's store (hub:<sha>); the machine that makes the chat
-    // takes its copy from there, so it does not matter which machine the chat lands on.
-    function send(target: MachineId, place: NewConversation['where']) {
-      sendWith(target, place, uploads.ready);
-    }
-
-    function sendWith(target: MachineId, place: NewConversation['where'], ready: readonly AttachmentRef[]) {
-      if (choice && companions.length > 0 && !talk) {
-        // One chat on each model, each in a worktree of its own, grouped under the prompt.
-        const launch = { id: uuidv7(), prompt: launchPrompt(text) };
-        const first = { text: withMentions(mentions, text.trim()), attachments: [...ready], refs };
-        const started = [choice, ...companions].map((pick) =>
-          createConversation(target, {
-            where: place,
-            provider: pick.provider,
-            ...(pick.profile ? { profile: pick.profile } : {}),
-            model: pick.model
-              ? launchModel({ ...pick, model: pick.model, permission: choice.permission ?? null })
-              : null,
-            first,
-            launch,
-            worktree: true,
-          }),
-        );
-        void Promise.all(
-          started.map(async (one) => {
-            const [st, id] = await Promise.all([one.done, one.conversation]);
-            if (st.k === 'failed') createFailed(st.failure, place);
-            return id;
-          }),
-        ).then((ids) => {
-          const made = ids.find((id): id is ConvId => !!id);
-          if (!made) {
+      };
+      if (!machine || conversations === null) {
+        updateWait({ message, until: pageClock().now() + FIRST_SEND_TIMEOUT_MS, phase: 'waiting' });
+        return;
+      }
+      if (talk && queueWhenSilent) {
+        toast(t('next.newChat.connecting'), { tone: 'info' });
+        return;
+      }
+      if (queueWhenSilent && onQueued) {
+        queueFirst(machine, onQueued, message);
+        return;
+      }
+      const first = message.first;
+      const hasFirst =
+        !talk || written.trim() !== '' || Boolean(first.attachments?.length || first.refs?.length);
+      let where: NewConversation['where'] | null = null;
+      if (projectId) where = { projectId };
+      else if (cwd) where = { cwd };
+      if (!where) {
+        toast(t('next.newChat.noFolder'), { tone: 'warning' });
+        return;
+      }
+      // The bar over the field says what to do: a chat started on a signed-out agent would only wait for it.
+      if (signIn) return;
+      setCreating(true);
+      if (choice) rememberChoice(choice);
+      const on = machine;
+      // The chat's screen opens now, with its first message and the agent starting; the machine's answer gives it its id.
+      const key = onStarting ? beginStartingChat(hasFirst ? written.trim() : '') : null;
+      if (key && onStarting) onStarting(key);
+      const opened = (id: ConvId) => (key ? startingChatMade(key, id) : onCreated(id));
+      const failed = () => {
+        setCreating(false);
+        if (key) startingChatFailed(key);
+      };
+      if (projectId && resolveProject) {
+        resolveProject(projectId, on).then(
+          (own) => send(on, { projectId: own }),
+          (err: Error) => {
             failed();
-            return;
+            toast(t('next.newChat.failed'), { tone: 'error', description: err.message });
+          },
+        );
+        return;
+      }
+      send(on, where);
+
+      // The apps picked in «+» go on in the chats the machine has made; a refusal is told, the chat itself is there.
+      function turnOnApps(target: MachineId, ids: readonly ConvId[]) {
+        if (apps.length === 0) return;
+        const list = [...apps];
+        setApps([]);
+        ids.forEach((id) => {
+          settled(setConversationApps(target, id, list)).catch((e: unknown) =>
+            toast(t('next.chatapps.failed'), {
+              tone: 'error',
+              description: e instanceof Error ? e.message : undefined,
+            }),
+          );
+        });
+      }
+
+      // GitHub #112: a file attached under a hub is in the hub's store (hub:<sha>); the machine that makes the chat
+      // takes its copy from there, so it does not matter which machine the chat lands on.
+      function send(target: MachineId, place: NewConversation['where']) {
+        if (choice && companions.length > 0 && !talk) {
+          // One chat on each model, each in a worktree of its own, grouped under the prompt.
+          const launch = { id: uuidv7(), prompt: launchPrompt(written) };
+          const started = [choice, ...companions].map((pick) =>
+            createConversation(target, {
+              where: place,
+              provider: pick.provider,
+              ...(pick.profile ? { profile: pick.profile } : {}),
+              model: pick.model
+                ? launchModel({ ...pick, model: pick.model, permission: choice.permission ?? null })
+                : null,
+              first,
+              launch,
+              worktree: true,
+            }),
+          );
+          void Promise.all(
+            started.map(async (one) => {
+              const [st, id] = await Promise.all([one.done, one.conversation]);
+              if (st.k === 'failed') createFailed(st.failure, place);
+              return id;
+            }),
+          ).then((ids) => {
+            const made = ids.find((id): id is ConvId => !!id);
+            if (!made) {
+              failed();
+              return;
+            }
+            clearDraft(NEW_CHAT);
+            clearMentions(NEW_CHAT);
+            uploads.reset();
+            turnOnApps(
+              target,
+              ids.filter((id): id is ConvId => !!id),
+            );
+            setMore([]);
+            setCreating(false);
+            opened(made);
+          });
+          return;
+        }
+        const created = createConversation(target, {
+          where: place,
+          provider: choice?.provider ?? 'claude',
+          ...(choice?.profile ? { profile: choice.profile } : {}),
+          model: choice?.model ? launchModel({ ...choice, model: choice.model }) : null,
+          ...(hasFirst ? { first } : {}),
+        });
+        void created.done.then((st) => {
+          if (st.k === 'failed') {
+            failed();
+            createFailed(st.failure, place);
           }
+        });
+        void created.conversation.then((id) => {
+          if (!id) return;
           clearDraft(NEW_CHAT);
           clearMentions(NEW_CHAT);
           uploads.reset();
-          turnOnApps(
-            target,
-            ids.filter((id): id is ConvId => !!id),
-          );
-          setMore([]);
+          turnOnApps(target, [id]);
           setCreating(false);
-          opened(made);
+          // The new chat's field takes the ask as it comes on screen (voice-live.tsx).
+          if (talk) askVoiceStart();
+          opened(id);
         });
-        return;
       }
-      const created = createConversation(target, {
-        where: place,
-        provider: choice?.provider ?? 'claude',
-        ...(choice?.profile ? { profile: choice.profile } : {}),
-        model: choice?.model ? launchModel({ ...choice, model: choice.model }) : null,
-        ...(firstOf(talk)
-          ? { first: { text: withMentions(mentions, text.trim()), attachments: [...ready], refs } }
-          : {}),
-      });
-      void created.done.then((st) => {
-        if (st.k === 'failed') {
-          failed();
-          createFailed(st.failure, place);
-        }
-      });
-      void created.conversation.then((id) => {
-        if (!id) return;
-        clearDraft(NEW_CHAT);
-        clearMentions(NEW_CHAT);
-        uploads.reset();
-        turnOnApps(target, [id]);
-        setCreating(false);
-        // The new chat's field takes the ask as it comes on screen (voice-live.tsx).
-        if (talk) askVoiceStart();
-        opened(id);
-      });
-    }
-  }, [
-    machine,
-    creating,
-    cwd,
-    projectId,
-    text,
-    mentions,
-    refs,
-    apps,
-    uploads,
-    onCreated,
-    onStarting,
-    choice,
-    signIn,
-    companions,
-    conversations,
-    read,
-    resolveProject,
-    machines,
-    queueWhenSilent,
-    onQueued,
-    queueFirst,
-    plainTalk,
-    gptExtra,
-  ]);
+    },
+    [
+      machine,
+      creating,
+      cwd,
+      projectId,
+      text,
+      mentions,
+      refs,
+      apps,
+      uploads,
+      onCreated,
+      onStarting,
+      choice,
+      signIn,
+      companions,
+      conversations,
+      read,
+      resolveProject,
+      machines,
+      queueWhenSilent,
+      onQueued,
+      queueFirst,
+      plainTalk,
+      gptExtra,
+      updateWait,
+    ],
+  );
   useLayoutEffect(() => {
     submitRef.current = onSubmit;
   });
   const startState = machine === null ? 'machine' : conversations === null ? 'conversations' : 'ready';
   const ready = startState === 'ready';
+  const resumeSend = useCallback(
+    (request: IWaitingSend) => {
+      if (waiting.current !== request) return;
+      updateWait(null);
+      keepDraft(request.message);
+      submitRef.current(request.message);
+    },
+    [keepDraft, updateWait],
+  );
   useEffect(() => {
-    const send = waiting.current;
-    waiting.current = null;
-    if (ready) send?.();
-  }, [ready]);
+    if (sendWait?.phase !== 'waiting') return;
+    const clock = pageClock();
+    const expire = () => {
+      if (waiting.current !== sendWait) return;
+      keepDraft(sendWait.message);
+      updateWait({ ...sendWait, phase: 'expired' });
+    };
+    const remaining = sendWait.until - clock.now();
+    if (remaining <= 0) expire();
+    else if (ready) resumeSend(sendWait);
+    else {
+      const timer = clock.setTimeout(expire, remaining);
+      return () => clock.clearTimeout(timer);
+    }
+  }, [keepDraft, ready, resumeSend, sendWait, updateWait]);
+  const submitCurrent = useCallback(() => {
+    const request = waiting.current;
+    if (request?.phase === 'expired') resumeSend(request);
+    else submitRef.current();
+  }, [resumeSend]);
 
   // What «+» attaches besides files, as in a chat; the folder is the project's of the new chat (the chip over the field),
   // else where the machine starts chats. A pick only adds a chip: nothing opens before the chat exists.
@@ -518,9 +577,12 @@ const HomeComposer = ({
   );
 
   const startTalk = useCallback(() => {
+    if (waiting.current?.phase === 'waiting') return;
+    if (waiting.current) updateWait(null);
     talkRef.current = true;
     submitRef.current();
-  }, []);
+  }, [updateWait]);
+  const isWaiting = sendWait?.phase === 'waiting';
 
   const srcOf = useCallback((item: { id: string }) => (machine ? uploadSrc(machine, item) : null), [machine]);
 
@@ -542,9 +604,11 @@ const HomeComposer = ({
           <ScreenField
             glideOut="chat"
             enterSends={enterSends}
-            value={text}
-            onChange={setText}
-            onSubmit={onSubmit}
+            value={sendWait?.message.text ?? text}
+            onChange={editText}
+            onSubmit={submitCurrent}
+            sending={isWaiting}
+            sendStatus={isWaiting ? t('next.newChat.waitingToSend') : undefined}
             mode="new"
             onStop={() => Promise.resolve()}
             placeholder={plainTalk ? t('next.kind.talkPlaceholder') : undefined}
@@ -589,13 +653,21 @@ const HomeComposer = ({
             }
             onRemoveAttachment={uploads.onRemove}
             onRetryAttachment={uploads.onRetry}
-            tools={<VoiceStart machine={machine} busy={creating} onStart={startTalk} />}
+            tools={<VoiceStart machine={machine} busy={creating || isWaiting} onStart={startTalk} />}
             {...voice}
             limits={limits}
             maxText={(machine ? limitsOf(machine) : DEFAULT_LIMITS).maxText}
           />
         </div>
         {below}
+        {sendWait?.phase === 'expired' && (
+          <div className="hx-hello__busy" role="alert">
+            {t('next.newChat.waitingTimedOut')}{' '}
+            <Button size="sm" variant="ghost" onClick={() => resumeSend(sendWait)}>
+              {t('next.newChat.trySendingAgain')}
+            </Button>
+          </div>
+        )}
         {creating && (
           <div className="hx-hello__busy" role="status">
             {t('next.newChat.creating')}

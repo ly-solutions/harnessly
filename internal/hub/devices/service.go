@@ -57,16 +57,18 @@ type Deps struct {
 	Gate    Gate
 	Limiter *ratelimit.Limiter
 	// Require wraps an endpoint in the session check (auth.Service.Require).
-	Require   func(func(http.ResponseWriter, *http.Request, *auth.Principal) error) httpx.Handler
-	Log       *slog.Logger
-	Now       func() time.Time
-	ChatFeed  func(context.Context, string) (hubproto.DeviceChatFeed, error)
-	SleepMove func(http.ResponseWriter, *http.Request, store.User, store.Machine, json.RawMessage) error
+	Require       func(func(http.ResponseWriter, *http.Request, *auth.Principal) error) httpx.Handler
+	Log           *slog.Logger
+	Now           func() time.Time
+	ChatFeed      func(context.Context, string) (hubproto.DeviceChatFeed, error)
+	SwitchChanged func()
+	SleepMove     func(http.ResponseWriter, *http.Request, store.User, store.Machine, json.RawMessage) error
 }
 
 // Service serves the devices.
 type Service struct {
 	d         Deps
+	requests  *link.Registry
 	feedMu    sync.Mutex
 	feedWatch map[string]map[*link.Link]chan struct{}
 }
@@ -79,7 +81,7 @@ func New(d Deps) *Service {
 	if d.Log == nil {
 		d.Log = slog.Default()
 	}
-	return &Service{d: d, feedWatch: make(map[string]map[*link.Link]chan struct{})}
+	return &Service{d: d, requests: link.NewRegistry(), feedWatch: make(map[string]map[*link.Link]chan struct{})}
 }
 
 // Mount registers the endpoints: the shell's link, the person's settings and the agent's calls.
@@ -91,6 +93,15 @@ func (s *Service) Mount(mux *http.ServeMux) {
 			_ = s.d.DB.S().TouchDevice(context.Background(), dev.ID, s.d.Now())
 		},
 	}))
+	mux.Handle("GET "+hubproto.DeviceRequestsDialPath, s.d.Dialer.ServeDevice(s.requests, link.DeviceHooks{
+		Allowed: func(r *http.Request, dev store.Device) bool {
+			user, err := s.d.DB.S().UserByID(r.Context(), dev.UserID)
+			return err == nil && user.DisabledAt == nil && dev.OS == "macos"
+		},
+		Connected: s.runDesktopRequests,
+	}))
+	mux.Handle("GET /api/me/desktop-requests", s.d.Require(s.listDesktopRequests))
+	mux.Handle("POST /api/me/desktop-requests/{requestId}", s.d.Require(s.decideDesktopRequest))
 	mux.Handle("GET /api/me/devices", s.d.Require(s.list))
 	mux.Handle("POST /api/me/devices", s.d.Require(s.pair))
 	mux.Handle("PATCH /api/me/devices/{id}", s.d.Require(s.change))
@@ -323,6 +334,7 @@ func (s *Service) revoke(w http.ResponseWriter, r *http.Request, p *auth.Princip
 		return err
 	}
 	s.d.Reg.Revoke(dev.ID)
+	s.requests.Revoke(dev.ID)
 	s.d.Log.Info("device revoked", "device", dev.ID, "user", p.User.ID)
 	httpx.NoContent(w)
 	return nil
@@ -446,7 +458,7 @@ func (s *Service) person(ctx context.Context, m store.Machine) (store.User, bool
 		return store.User{}, false
 	}
 	u, err := s.d.DB.S().UserByID(ctx, m.CreatedBy)
-	if err != nil || u.DisabledAt != nil || !s.on(ctx, u.Email) {
+	if err != nil || u.DisabledAt != nil {
 		return store.User{}, false
 	}
 	return u, true
@@ -460,6 +472,9 @@ func (s *Service) agentList(w http.ResponseWriter, r *http.Request) error {
 	u, ok := s.person(r.Context(), m)
 	if !ok {
 		return httpx.ErrNotFound
+	}
+	if !s.on(r.Context(), u.Email) {
+		return errDevicesOff
 	}
 	ds, err := s.d.DB.S().UserDevices(r.Context(), u.ID)
 	if err != nil {
@@ -520,6 +535,11 @@ func (s *Service) agentCall(w http.ResponseWriter, r *http.Request) error {
 	if err := json.NewDecoder(io.LimitReader(r.Body, maxBody)).Decode(&in); err != nil {
 		return httpx.Invalid("call", "Не вызов инструмента")
 	}
+	enabled := s.on(r.Context(), u.Email)
+	mcpGrant := hubproto.DeviceMCPGrant(in.Tool)
+	if !enabled && (mcpGrant == "" || !in.MacOnly) {
+		return errDevicesOff
+	}
 	if in.Tool == hubproto.DeviceSleepMove {
 		if s.d.SleepMove == nil {
 			return httpx.ErrNotFound
@@ -536,7 +556,6 @@ func (s *Service) agentCall(w http.ResponseWriter, r *http.Request) error {
 	if executor {
 		grant = hubproto.GrantFiles
 	}
-	mcpGrant := hubproto.DeviceMCPGrant(in.Tool)
 	if mcpGrant != "" {
 		grant = mcpGrant
 	}
@@ -548,9 +567,35 @@ func (s *Service) agentCall(w http.ResponseWriter, r *http.Request) error {
 			return httpx.RateLimited(60)
 		}
 	}
+	if in.MacOnly && mcpGrant != "" {
+		if err := s.waitForDesktopEnable(r, u, m, &in, enabled); err != nil {
+			return err
+		}
+		if !enabled {
+			machine, err := s.d.DB.S().MachineByID(r.Context(), m.ID)
+			if err != nil || machine.DisabledAt != nil || machine.RevokedAt != nil || machine.CreatedBy != u.ID ||
+				!s.onFor(r.Context(), u.ID) {
+				return httpx.ErrNotFound
+			}
+		}
+	}
 	ds, err := s.d.DB.S().UserDevices(r.Context(), u.ID)
 	if err != nil {
 		return err
+	}
+	if in.MacOnly {
+		ds = slices.DeleteFunc(ds, func(dev store.Device) bool { return dev.OS != "macos" })
+	}
+	if in.MacOnly && mcpGrant != "" && len(ds) == 0 && in.Conversation != "" && len(in.Conversation) <= 128 &&
+		validDeviceCallKey(in.IdempotencyKey, in.DeadlineUnixMS) && s.d.Now().Before(time.UnixMilli(in.DeadlineUnixMS)) {
+		pending, err := s.desktopAction(r.Context(), u.ID, m.ID, in.Conversation, hubproto.DesktopOpenMacApp, "")
+		if err != nil {
+			return err
+		}
+		if pending.Decision == "" {
+			return errOpenMacApp.With("desktopRequest", desktopRequestWire(pending))
+		}
+		return errOpenMacApp
 	}
 	dev, ok := find(ds, in.Device)
 	if !ok {

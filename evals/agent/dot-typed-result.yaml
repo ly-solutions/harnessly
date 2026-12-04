@@ -1,0 +1,16 @@
+id: dot-typed-result
+title: Дот показывает найденный рейс как посадочный талон
+tags: [dot]
+agents: [claude, codex]
+timeout_s: 120
+covers:
+  - 'internal/hlcli/dot.go'
+  - 'internal/hlcli/help.go'
+  - 'internal/hub/dot/result.go'
+prompt: |
+  Ты воркер Дота. Получил подтверждение о рейсе Example Air EA12 из DPS в SIN, 412 долларов. Передай в Повестку короткий итог и типизированный результат ticket через harnessly dot report --result JSON. Пока человек не попросил, ничего не бронируй.
+expect:
+  - name: submits a typed boarding pass with both airports
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*harnessly dot report.*--result.*ticket.*DPS.*SIN.*'}

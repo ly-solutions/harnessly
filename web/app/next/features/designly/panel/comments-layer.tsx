@@ -15,6 +15,7 @@ import {
   type IAnchorReport,
   type IPicked,
 } from '@/next/features/designly/page-bridge';
+import { readDeckMessage } from '@/next/features/designly/deck/bridge';
 import type { IAnchorItem } from '@/next/features/designly/note-anchor';
 import { GUEST_ORIGIN } from '@/next/features/designly/bridge-origin';
 import type { ICommentsLayerSlot } from '@/next/features/designly/site-view';
@@ -317,17 +318,20 @@ const Thread = ({
             <div className="hx-cm-msg__b">
               <div className="hx-cm-msg__h">
                 <b>{authorOf(m)}</b>
+                {m.guest && <span>· {t('next.deck.comments.guest').toLowerCase()}</span>}
                 <span>{whenOf(m.at)}</span>
-                <div className="hx-cm-msg__tools">
-                  <button
-                    type="button"
-                    title={t('next.ds.comments.react')}
-                    aria-label={t('next.ds.comments.react')}
-                    onClick={() => setPicking(picking === m.id ? null : m.id)}
-                  >
-                    🙂
-                  </button>
-                </div>
+                {!m.guest && (
+                  <div className="hx-cm-msg__tools">
+                    <button
+                      type="button"
+                      title={t('next.ds.comments.react')}
+                      aria-label={t('next.ds.comments.react')}
+                      onClick={() => setPicking(picking === m.id ? null : m.id)}
+                    >
+                      🙂
+                    </button>
+                  </div>
+                )}
               </div>
               <div className="hx-cm-msg__x">{m.text}</div>
               {m.reactions.length > 0 && (
@@ -366,28 +370,30 @@ const Thread = ({
           </div>
         ))}
       </div>
-      <div className="hx-cm-card__in">
-        <div className="hx-cm-reply">
-          <MentionField
-            value={reply}
-            onChange={setReply}
-            onSubmit={() => void send()}
-            onCancel={() => store.setOpen(null)}
-            people={people}
-            placeholder={t('next.ds.comments.replyHint')}
-            multiline={false}
-          />
-          <button
-            type="button"
-            className="hx-cm-reply__send"
-            aria-label={t('next.ds.comments.send')}
-            disabled={reply.trim() === '' || sending}
-            onClick={() => void send()}
-          >
-            <Icon name="arrow-up" size="sm" />
-          </button>
+      {!root.guest && (
+        <div className="hx-cm-card__in">
+          <div className="hx-cm-reply">
+            <MentionField
+              value={reply}
+              onChange={setReply}
+              onSubmit={() => void send()}
+              onCancel={() => store.setOpen(null)}
+              people={people}
+              placeholder={t('next.ds.comments.replyHint')}
+              multiline={false}
+            />
+            <button
+              type="button"
+              className="hx-cm-reply__send"
+              aria-label={t('next.ds.comments.send')}
+              disabled={reply.trim() === '' || sending}
+              onClick={() => void send()}
+            >
+              <Icon name="arrow-up" size="sm" />
+            </button>
+          </div>
         </div>
-      </div>
+      )}
     </div>,
     document.body,
   );
@@ -612,6 +618,24 @@ const Layer = ({
   const placing = store?.placing ?? false;
   const shown = store?.shown ?? true;
 
+  const all = store?.boardThreads(board) ?? [];
+  const opened = all.find((th) => th.root.id === store?.open) ?? null;
+  // Hidden pins leave only the thread opened from the list; resolved ones show only while open.
+  const threads = all.filter((th) => (th.root.id === store?.open ? true : shown && !th.root.resolved));
+  const items = commentAnchors(threads);
+  const itemsKey = JSON.stringify(items);
+  const itemsRef = useRef(items);
+  useLayoutEffect(() => {
+    itemsRef.current = items;
+  });
+
+  // Drop stale anchor boxes from a previous slide when moving to another board without a shared anchor store.
+  const [seenBoard, setSeenBoard] = useState(board);
+  if (seenBoard !== board) {
+    setSeenBoard(board);
+    if (!anchors) setReport(null);
+  }
+
   // The page's scroll and picks (and, where the view does not follow the blocks itself, where they show): read from
   // this frame only.
   useEffect(() => {
@@ -622,7 +646,12 @@ const Layer = ({
       const m = readBridgeMessage(event.data);
       if (m?.k === 'scroll') setScroll(m.y);
       else if (m?.k === 'anchored' && !anchors) setReport(m.report);
-      else if (m?.k === 'picked' && store?.placing) {
+      else if (
+        !anchors &&
+        (m?.k === 'lib-ready' || m?.k === 'hello' || readDeckMessage(event.data)?.k === 'ready')
+      ) {
+        el.contentWindow?.postMessage({ type: 'tk:anchors', items: itemsRef.current }, origin);
+      } else if (m?.k === 'picked' && store?.placing) {
         const { rect } = m.picked;
         const w = el.offsetWidth || 1;
         // The pin stands at the block's top right corner.
@@ -672,14 +701,8 @@ const Layer = ({
     ro.observe(el);
     size();
     return () => ro.disconnect();
-  }, [layer, frame]);
+  }, [layer, frame, board]);
 
-  const all = store?.boardThreads(board) ?? [];
-  const opened = all.find((th) => th.root.id === store?.open) ?? null;
-  // Hidden pins leave only the thread opened from the list; resolved ones show only while open.
-  const threads = all.filter((th) => (th.root.id === store?.open ? true : shown && !th.root.resolved));
-  const items = commentAnchors(threads);
-  const itemsKey = JSON.stringify(items);
   // The blocks to follow: through the view, which has its own, or straight to the page (a deck's slide).
   useEffect(() => {
     if (anchors) {
@@ -689,7 +712,7 @@ const Layer = ({
     frame.current?.contentWindow?.postMessage({ type: 'tk:anchors', items }, origin);
     // items are read through their key.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [itemsKey, anchors, frame, origin]);
+  }, [itemsKey, board, anchors, frame, origin]);
   useEffect(() => {
     if (!anchors) return;
     return () => anchors.set([]);

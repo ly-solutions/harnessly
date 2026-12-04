@@ -16,7 +16,9 @@ var noSpace = map[string]string{
 	// A person, in whatever space they are.
 	"users": "person", "identities": "person", "passkeys": "person", "sessions": "person", "api_tokens": "person: the apps a person connected (client API)", "devices": "person: their desktop apps (HRN-1900)", "device_links": "person: by the device", "notice_items": "person: their notices (HRN-1421)", "notice_settings": "person: their notification switches", "person_settings": "person",
 	"dot_watch_items": "person: their proactive agent alarms and cases (HRN-1912)", "dot_item_links": "person: by watch item", "dot_messages": "person: their Dot chat stream", "dot_worker_runs": "person: their hidden Dot worker runs", "dot_settings": "person: their Dot pause switch",
-	"env_person_group": "person", "env_person_off": "person", "role_grants": "person",
+	"dot_case_entities": "person: by their Dot case",
+	"dot_thread_chats":  "person: their Dot message or section",
+	"env_person_group":  "person", "env_person_off": "person", "role_grants": "person",
 	"entry_tickets":             "person",
 	"bus_subscriptions":         "person: their subscriptions to the journal; owner '' is the hub's own",
 	"bus_triggers":              "person: their catalog of triggers (HRN-1727)",

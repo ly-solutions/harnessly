@@ -7,7 +7,8 @@ import DesktopBrowserView from './desktop-browser-view';
 
 vi.mock('./agent-browser-view', () => ({ default: () => null }));
 
-it('sends the same bounds again when the native tab finishes loading', async () => {
+it('resends native pane bounds, retrying busy calls and hiding when an overlay intersects', async () => {
+  vi.useFakeTimers();
   const listeners = new Set<(payload: unknown) => void>();
   const call = vi.fn(async () => undefined);
   vi.stubGlobal('harnessly', {
@@ -35,6 +36,7 @@ it('sends the same bounds again when the native tab finishes loading', async () 
   );
   vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
   const point = Object.getOwnPropertyDescriptor(document, 'elementFromPoint');
+  const decoration = document.createElement('span');
   try {
     await nativeShell();
     const { getByLabelText } = render(
@@ -42,7 +44,18 @@ it('sends the same bounds again when the native tab finishes loading', async () 
     );
     const slot = getByLabelText(t('next.agentBrowser.screen'));
     vi.spyOn(slot, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 20, 300, 200));
-    Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => slot });
+    const menu = document.createElement('div');
+    menu.setAttribute('role', 'menu');
+    const menuRect = vi.spyOn(menu, 'getClientRects');
+    Object.defineProperty(document, 'elementFromPoint', {
+      configurable: true,
+      value: (x: number, y: number) => {
+        if (menu.isConnected && x === 90 && y === 75) return menu;
+        if (x === 18 && y === 28) return decoration;
+        return slot;
+      },
+    });
+    document.body.append(decoration);
     const paint = () => act(() => frames.splice(0).forEach((frame) => frame(0)));
     const loaded = (tab: string) => {
       act(() => listeners.forEach((listen) => listen({ tab, url: 'https://example.com/', loading: false })));
@@ -53,16 +66,45 @@ it('sends the same bounds again when the native tab finishes loading', async () 
     expect(call.mock.calls).toEqual([['browser.pane.bounds', bounds]]);
     loaded('tab-other');
     expect(call).toHaveBeenCalledTimes(1);
+    call.mockRejectedValueOnce(new Error('ui_unavailable: the browser pane is busy'));
     loaded('tab-a');
+    expect(call).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    paint();
     expect(call.mock.calls).toEqual([
       ['browser.pane.bounds', bounds],
       ['browser.pane.bounds', bounds],
+      ['browser.pane.bounds', bounds],
     ]);
+    document.body.append(menu);
+    menuRect.mockReturnValue([new DOMRect(400, 60, 30, 30)] as unknown as DOMRectList);
+    window.dispatchEvent(new Event('resize'));
+    paint();
+    expect(call).toHaveBeenCalledTimes(3);
+
+    menuRect.mockReturnValue([new DOMRect(75, 60, 30, 30)] as unknown as DOMRectList);
+    window.dispatchEvent(new Event('resize'));
+    paint();
+    expect(call).toHaveBeenLastCalledWith('browser.pane.bounds', { ...bounds, visible: false });
+
+    menu.remove();
+    window.dispatchEvent(new Event('resize'));
+    paint();
+    expect(call).toHaveBeenLastCalledWith('browser.pane.bounds', bounds);
+
+    slot.style.visibility = 'hidden';
+    window.dispatchEvent(new Event('resize'));
+    paint();
+    expect(call).toHaveBeenLastCalledWith('browser.pane.bounds', { ...bounds, visible: false });
   } finally {
+    decoration.remove();
     cleanup();
     resetNativeShell();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+    vi.useRealTimers();
     if (point) Object.defineProperty(document, 'elementFromPoint', point);
     else Reflect.deleteProperty(document, 'elementFromPoint');
   }

@@ -70,6 +70,24 @@ final class NotchFeedTests: XCTestCase {
         XCTAssertNil(DesktopChatTarget(id: .init(workspace: "other", conversation: "chat"), machine: "machine").url)
     }
 
+    func testOptInArrivesEvenWhenTheToolsChannelIsOffline() throws {
+        var feed = NotchFeed()
+        let json = Data("""
+        {"spaces":[{"id":"work","origin":"https://example.com","online":false,"desktopRequests":[
+          {"requestId":"aaaaaaaaaaaaaaaaaaaa","kind":"enableDevices","expiresAt":86400000},
+          {"requestId":"bbbbbbbbbbbbbbbbbbbb","kind":"openMacApp","expiresAt":86400000}
+        ]}]}
+        """.utf8)
+
+        let snapshot = try XCTUnwrap(feed.decode(json))
+        let request = try XCTUnwrap(snapshot.desktopRequests.first)
+        XCTAssertEqual(snapshot.desktopRequests.count, 1)
+        XCTAssertEqual(request.id, .init(workspace: "work", request: "aaaaaaaaaaaaaaaaaaaa"))
+        XCTAssertEqual(request.expiresAt, Date(timeIntervalSince1970: 86400))
+        XCTAssertEqual(snapshot.waitingCount, 1)
+        XCTAssertEqual(snapshot.leftWidgets.first, .question)
+    }
+
     private func state(_ status: String) -> Data {
         Data("""
         {

@@ -37,6 +37,19 @@
       "params": {},
       "result": "void"
     },
+    "workspace.current": {
+      "doc": "Returns the name and icon of the workspace that hosts this view.",
+      "params": {},
+      "result": "{ name: string; icon: string }"
+    },
+    "workspace.menu": {
+      "doc": "Opens the desktop workspace menu at the given viewport position in CSS pixels. Workspace selection stays in the shell.",
+      "params": {
+        "x": "number",
+        "y": "number"
+      },
+      "result": "void"
+    },
     "dock.badge": {
       "doc": "The number on the app's Dock icon; 0 takes it away.",
       "params": {

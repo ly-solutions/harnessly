@@ -1031,6 +1031,19 @@
 }
 
 /* Pins of comments */
+.hx-deck-guest__pin-box {
+  position: absolute;
+  left: var(--hx-box-x);
+  top: var(--hx-box-y);
+  width: var(--hx-box-w);
+  height: var(--hx-box-h);
+  z-index: 2;
+  border: 2px solid var(--hx-accent, #6d5efc);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--hx-accent, #6d5efc) 8%, transparent);
+  pointer-events: none;
+  box-sizing: border-box;
+}
 .hx-deck-guest__pin {
   position: absolute;
   left: var(--hx-pin-x);
@@ -1048,6 +1061,10 @@
   font-weight: 700;
   box-shadow: 0 4px 12px rgba(123, 97, 255, 0.45);
   animation: hx-deck-guest-pop 320ms var(--hx-ease-spring);
+  pointer-events: auto;
+  cursor: default;
+}
+.hx-deck-guest[data-pick='1'] .hx-deck-guest__pin {
   pointer-events: none;
 }
 @keyframes hx-deck-guest-pop {

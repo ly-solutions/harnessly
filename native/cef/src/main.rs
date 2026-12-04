@@ -242,16 +242,43 @@ fn entry() -> Result<()> {
         .sandbox(SandboxPolicy::Required)
         .root_cache_path(cache)
         .deep_link_schemes(["harnessly"])
-        .command_line_arg("site-per-process", None::<String>);
+        // Cast discovery requests macOS Local Network access as soon as the picker opens.
+        .disable_features(["MediaRouter", "DialMediaRouteProvider", "CastMediaRouteProvider"])
+        // Keep Chromium's own service requests out of the webview startup path.
+        .disable_features([
+            "AimEnabled",
+            "NetworkTimeServiceQuerying",
+            "OptimizationHints",
+            "PreconnectToSearch",
+            "SearchEnginePreconnect2",
+        ])
+        .enable_features([
+            "EnableIPv6ReachabilityOverride",
+            "SkipListAccountsWithoutGaiaCookies",
+        ])
+        .command_line_args([
+            ("--site-per-process", None::<String>),
+            ("--disable-background-networking", None),
+            ("--disable-component-update", None),
+            ("--disable-field-trial-config", None),
+            ("--disable-sync", None),
+        ]);
     #[cfg(all(feature = "smoke", target_os = "macos"))]
     let runtime = if let Some(recording) = microphone::fake_recording() {
         // The loopback peers in Apple's CI VM cannot resolve each other's mDNS
         // candidates. Keep this override with the fake device, out of release.
+        let runtime = runtime.disable_features(["WebRtcHideLocalIpsWithMdns"]);
+        let runtime = if std::env::var("HARNESSLY_CEF_TEST_AUDIO_SERVICE").as_deref()
+            == Ok("out-of-process")
+        {
+            runtime.enable_features(["AudioServiceOutOfProcess"])
+        } else {
+            runtime.disable_features(["AudioServiceOutOfProcess"])
+        };
         runtime
-            .disable_features(["WebRtcHideLocalIpsWithMdns", "AudioServiceOutOfProcess"])
-            .command_line_arg("use-fake-device-for-media-stream", None::<String>)
-            .command_line_arg("disable-audio-input", None::<String>)
-            .command_line_arg("use-file-for-fake-audio-capture", Some(recording))
+            .command_line_arg("--use-fake-device-for-media-stream", None::<String>)
+            .command_line_arg("--disable-audio-input", None::<String>)
+            .command_line_arg("--use-file-for-fake-audio-capture", Some(recording))
     } else {
         runtime
     };
@@ -272,7 +299,8 @@ fn entry() -> Result<()> {
             desktop::desktop_sign_in_action,
             desktop::desktop_open_workspace,
             desktop::desktop_remove_workspace,
-            desktop::desktop_access
+            desktop::desktop_access,
+            desktop::desktop_install_app
         ])
         .on_menu_event(|app, event| desktop::menu(app, event.id().as_ref()))
         .setup(move |app| {

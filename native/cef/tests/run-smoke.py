@@ -8,17 +8,23 @@ import time
 from pathlib import Path
 
 
-def living_processes(group):
+def living_processes(group, report_switches=False):
     output = subprocess.check_output(["ps", "-axww", "-o", "pid=,pgid=,stat=,command="], text=True)
     members = []
     for row in output.splitlines():
         pid, pgid, state, executable = row.split(maxsplit=3)
         if int(pgid) == group and not state.startswith("Z"):
+            args = executable.split()
             role = next(
-                (part.removeprefix("--type=") for part in executable.split() if part.startswith("--type=")),
+                (part.removeprefix("--type=") for part in args if part.startswith("--type=")),
                 "browser",
             )
             members.append((int(pid), role))
+            if report_switches and role != "browser":
+                summary = [part for part in args if part.startswith((
+                    "--enable-features=", "--disable-features=", "--utility-sub-type=",
+                ))]
+                print(f"CEF {role} {pid} switches: {' '.join(summary)}", flush=True)
     return members
 
 
@@ -60,7 +66,7 @@ def check_run(args, env, proof, timeout):
                 time.sleep(0.05)
             if proof.read_text() != "passed\n":
                 raise RuntimeError(f"{proof.name}: invalid smoke proof")
-            before = living_processes(app.pid)
+            before = living_processes(app.pid, os.getenv("HARNESSLY_CEF_REPORT_FEATURE_FLAGS") == "1")
             if len(before) < 2:
                 raise RuntimeError(f"{proof.name}: no running CEF helper to check")
             print(f"{proof.name}: issuing Command-Q with CEF processes {before}", flush=True)
@@ -70,6 +76,8 @@ def check_run(args, env, proof, timeout):
             while True:
                 result = app.poll()
                 remaining = living_processes(app.pid)
+                if not remaining:
+                    result = app.poll()
                 elapsed = time.monotonic() - started
                 if result == 0 and not remaining and elapsed <= 3:
                     if not shutdown_proof.is_file():
@@ -92,7 +100,7 @@ def check_run(args, env, proof, timeout):
             if not completed:
                 try:
                     os.killpg(app.pid, signal.SIGKILL)
-                except ProcessLookupError:
+                except (ProcessLookupError, PermissionError):
                     pass
 
 

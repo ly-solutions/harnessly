@@ -3357,6 +3357,80 @@
         "team_id"
       ]
     },
+    "desktop_requests": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "user_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "machine_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "conversation_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "kind",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "started_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "expires_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "decision",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "call_hash",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "dispatch_device",
+          "type": "TEXT",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "desktop_requests_expiry",
+          "columns": [
+            "expires_at"
+          ]
+        },
+        {
+          "unique": true,
+          "columns": [
+            "user_id",
+            "machine_id",
+            "conversation_id",
+            "kind"
+          ]
+        }
+      ]
+    },
     "device_links": {
       "columns": [
         {
@@ -3798,6 +3872,43 @@
         }
       ]
     },
+    "dot_case_entities": {
+      "columns": [
+        {
+          "name": "item_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "ref",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "connection_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "snapshot",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "closed",
+          "type": "INTEGER",
+          "notNull": true
+        },
+        {
+          "name": "checked_at",
+          "type": "BIGINT",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "item_id"
+      ]
+    },
     "dot_expectation_events": {
       "columns": [
         {
@@ -4050,6 +4161,22 @@
           "name": "created_at",
           "type": "BIGINT",
           "notNull": true
+        },
+        {
+          "name": "reply_to",
+          "type": "TEXT"
+        },
+        {
+          "name": "pinned",
+          "type": "INTEGER"
+        },
+        {
+          "name": "result_json",
+          "type": "TEXT"
+        },
+        {
+          "name": "thread_id",
+          "type": "TEXT"
         }
       ],
       "primaryKey": [
@@ -4061,6 +4188,15 @@
           "columns": [
             "user_id",
             "created_at"
+          ]
+        },
+        {
+          "name": "idx_dot_messages_thread",
+          "columns": [
+            "user_id",
+            "thread_id",
+            "created_at",
+            "id"
           ]
         }
       ]
@@ -4156,6 +4292,44 @@
       ],
       "primaryKey": [
         "user_id"
+      ]
+    },
+    "dot_thread_chats": {
+      "columns": [
+        {
+          "name": "user_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "thread_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "machine_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "conversation_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "launch_key",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "summary_entry_id",
+          "type": "TEXT",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "user_id",
+        "thread_id"
       ]
     },
     "dot_watch_items": {
@@ -4348,6 +4522,10 @@
           "name": "finished_at",
           "type": "BIGINT",
           "notNull": true
+        },
+        {
+          "name": "draft_text",
+          "type": "TEXT"
         }
       ],
       "primaryKey": [

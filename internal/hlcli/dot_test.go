@@ -116,3 +116,46 @@ func TestDotReportPacksWatchAndDraftArtifacts(t *testing.T) {
 		t.Fatalf("quiet without summary failed: code=%d payload=%#v err=%s", code, payload, errOut.String())
 	}
 }
+
+func TestDotWidgetUsesTheChatSandboxAndReportsOnlyItsID(t *testing.T) {
+	var widget, report map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/cli/apps/widgets":
+			if err := json.NewDecoder(r.Body).Decode(&widget); err != nil {
+				t.Error(err)
+			}
+			_, _ = w.Write([]byte(`{"id":"dot-0000000000000000","rev":1}`))
+		case "/automations/report":
+			if err := json.NewDecoder(r.Body).Decode(&report); err != nil {
+				t.Error(err)
+			}
+			_, _ = w.Write([]byte(`{"ok":true}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	u, _ := url.Parse(srv.URL)
+	env := map[string]string{
+		"HARNESSLY_URL": srv.URL, "HARNESSLY_CLI_TOKEN": "fixture",
+		"HARNESS_DOT_RUNID": "dr_fixture", "HARNESS_DOT_TOKEN": "fixture-report", "AGENT_REPORT_PORT": u.Port(),
+	}
+	var errOut bytes.Buffer
+	environ := []string{"HARNESS_DOT_RUNID=dr_fixture"}
+	code := Run([]string{"dot", "report", "--summary", "Готово", "--result", `{"kind":"widget","title":"Посылка","html":"<p>Готово</p>","js":"document.body.dataset.ready='true'","data":{"count":1}}`}, Env{
+		Getenv: func(k string) string { return env[k] }, Environ: func() []string { return environ },
+		Session: func() string { return "test-worker" }, Stdout: io.Discard, Stderr: &errOut,
+	})
+	if code != 0 {
+		t.Fatalf("report exit %d: %s", code, errOut.String())
+	}
+	if widget["session"] != "test-worker" || widget["kind"] != "html" || widget["html"] != "<p>Готово</p>" {
+		t.Fatalf("widget did not go to normal chat renderer: %#v", widget)
+	}
+	arts := report["artifacts"].([]any)
+	result := arts[0].(map[string]any)["result"].(map[string]any)
+	if result["widgetId"] != "dot-0000000000000000" || result["html"] != nil || result["js"] != nil || result["data"] != nil {
+		t.Fatalf("report leaked widget content: %#v", result)
+	}
+}

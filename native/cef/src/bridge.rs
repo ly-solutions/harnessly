@@ -17,6 +17,8 @@ const METHODS: &[&str] = &[
     "notify.show",
     "notify.show.v2",
     "window.close",
+    "workspace.current",
+    "workspace.menu",
     "dock.badge",
     "app.theme",
     "web.update.required",
@@ -115,6 +117,20 @@ fn call(view: Webview, method: &str, params: Value) -> Result<Value> {
     if !METHODS.contains(&method) {
         return Err("Unknown desktop capability".into());
     }
+    if method == "workspace.current" {
+        let id = view
+            .label()
+            .strip_prefix("ui-")
+            .and_then(|id| Uuid::parse_str(id).ok())
+            .ok_or("The calling page is not a workspace")?;
+        let workspace = view
+            .state::<DesktopState>()
+            .lock()
+            .unwrap()
+            .registry
+            .get(id)?;
+        return Ok(json!({ "name": workspace.name, "icon": workspace.icon }));
+    }
     let (id, shell, workspace_url) = current(&view)?;
     if method.starts_with("browser.pane.") {
         return call_browser(&shell, method, params);
@@ -158,6 +174,23 @@ fn call(view: Webview, method: &str, params: Value) -> Result<Value> {
             let window = view.window();
             let target = window.clone();
             window.run_on_main_thread(move || crate::updates::window(&target, required))?;
+        }
+        "workspace.menu" => {
+            let x = params["x"]
+                .as_f64()
+                .filter(|x| x.is_finite())
+                .ok_or("Invalid menu position")?;
+            let y = params["y"]
+                .as_f64()
+                .filter(|y| y.is_finite())
+                .ok_or("Invalid menu position")?;
+            let app = view.app_handle().clone();
+            let handle = app.clone();
+            app.run_on_main_thread(move || {
+                if let Err(error) = desktop::show_workspace_menu(&handle, id, x, y) {
+                    eprintln!("Could not open the workspace menu: {error}");
+                }
+            })?;
         }
         "dock.badge" => {
             let count = params["count"]

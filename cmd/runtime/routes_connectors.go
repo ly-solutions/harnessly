@@ -203,6 +203,10 @@ func connectorRoutes(d deps, c *core) []gate.Route {
 		defer cancel()
 		_, _ = svc.Check(ctx, id)
 	})
+	// A picture drawn, a clip made or a file the person attached to a chat may be sent from the account, though it is
+	// kept inside harnessly's hidden folder.
+	tgaccount.SetMediaDirs(imagesDir(d), mediaDir(d), codexImagesDir(d), filepath.Join(d.DataDir, "v2", "uploads"),
+		env("RUNTIME_UPLOADS_DIR", filepath.Join(d.DataDir, "uploads")))
 	callers := &callerCache{panes: c.cfg.Tmux, convOf: func(session string) string {
 		id, _ := convOf(c, session)
 		return id

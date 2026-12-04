@@ -2,6 +2,7 @@ package hlcli
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -61,6 +62,9 @@ func (c *cli) dot(args []string) error {
 		return usageErr("dot needs a subcommand: watch or report")
 	}
 	switch args[0] {
+	case "help", "-h", "--help":
+		c.out("%s\n", commandHelp["dot"])
+		return nil
 	case "watch":
 		text := strings.TrimSpace(strings.Join(args[1:], " "))
 		if text == "" {
@@ -83,24 +87,31 @@ func (c *cli) dot(args []string) error {
 }
 
 func (c *cli) dotReport(args []string) error {
+	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
+		c.out("%s\n", commandHelp["dot"])
+		return nil
+	}
 	f, err := parseFlags(args, map[string]string{
-		"summary":      "summary",
-		"s":            "summary",
-		"outcome":      "outcome",
-		"body":         "body",
-		"error":        "error",
-		"watch-title":  "watch-title",
-		"watch-kind":   "watch-kind",
-		"watch-wake":   "watch-wake",
-		"watch-ref":    "watch-ref",
-		"watch-notes":  "watch-notes",
-		"doc":          "doc",
-		"state":        "state",
-		"watch-plan":   "watch-plan",
-		"watch-done":   "watch-done",
-		"draft":        "draft",
-		"draft-title":  "draft-title",
-		"draft-target": "draft-target",
+		"summary":            "summary",
+		"s":                  "summary",
+		"outcome":            "outcome",
+		"body":               "body",
+		"error":              "error",
+		"watch-title":        "watch-title",
+		"watch-kind":         "watch-kind",
+		"watch-wake":         "watch-wake",
+		"watch-ref":          "watch-ref",
+		"watch-notes":        "watch-notes",
+		"watch-parent":       "watch-parent",
+		"watch-parent-title": "watch-parent-title",
+		"doc":                "doc",
+		"result":             "result",
+		"state":              "state",
+		"watch-plan":         "watch-plan",
+		"watch-done":         "watch-done",
+		"draft":              "draft",
+		"draft-title":        "draft-title",
+		"draft-target":       "draft-target",
 	})
 	if err != nil {
 		return err
@@ -110,9 +121,9 @@ func (c *cli) dotReport(args []string) error {
 	}
 	outcome := strings.ToLower(strings.TrimSpace(f.values["outcome"]))
 	switch outcome {
-	case "", "quiet", "urgent", "start_task":
+	case "", "quiet", "urgent", "start_task", "thread_summary":
 	default:
-		return usageErr("--outcome is quiet, urgent, or start_task")
+		return usageErr("--outcome is quiet, urgent, start_task, or thread_summary")
 	}
 	summary := strings.TrimSpace(f.values["summary"])
 	if summary == "" && outcome != "quiet" {
@@ -124,6 +135,18 @@ func (c *cli) dotReport(args []string) error {
 	}
 
 	var artifacts []map[string]any
+	if raw := f.values["result"]; raw != "" {
+		var result map[string]any
+		if len(raw) > 16<<10 || json.Unmarshal([]byte(raw), &result) != nil || result["kind"] == nil {
+			return usageErr("--result expects a JSON object with kind, up to 16 KiB")
+		}
+		if result["kind"] == "widget" {
+			if err := c.saveDotWidget(result, runID); err != nil {
+				return err
+			}
+		}
+		artifacts = append(artifacts, map[string]any{"kind": "dot_result", "result": result})
+	}
 	if raw := f.values["watch-plan"]; raw != "" {
 		var plan map[string]any
 		if len(raw) > 64<<10 || json.Unmarshal([]byte(raw), &plan) != nil || plan == nil {
@@ -155,6 +178,16 @@ func (c *cli) dotReport(args []string) error {
 		}
 		if notes := strings.TrimSpace(f.values["watch-notes"]); notes != "" {
 			item["notes"] = notes
+		}
+		if parent := strings.TrimSpace(f.values["watch-parent"]); parent != "" {
+			if strings.HasPrefix(parent, "dw_") {
+				item["parentId"] = parent
+			} else {
+				item["parentRef"] = parent
+			}
+		}
+		if ptitle := strings.TrimSpace(f.values["watch-parent-title"]); ptitle != "" {
+			item["parentTitle"] = ptitle
 		}
 		artifacts = append(artifacts, item)
 	}
@@ -217,5 +250,38 @@ func (c *cli) dotReport(args []string) error {
 		return nil
 	}
 	c.out("reported\n")
+	return nil
+}
+
+// saveDotWidget stores a generated fallback in the current worker chat's widget sandbox.
+// The hub report carries its identifier and no executable markup.
+func (c *cli) saveDotWidget(result map[string]any, runID string) error {
+	session := c.env.Session()
+	if session == "" {
+		return errNoPane
+	}
+	html, _ := result["html"].(string)
+	if strings.TrimSpace(html) == "" {
+		return usageErr("widget result needs HTML")
+	}
+	title, _ := result["title"].(string)
+	if strings.TrimSpace(title) == "" {
+		title = "Результат Дота"
+	}
+	css, _ := result["css"].(string)
+	js, _ := result["js"].(string)
+	sum := sha256.Sum256([]byte(runID))
+	widget, err := c.saveChatWidget(map[string]any{
+		"session": session, "kind": "html", "id": fmt.Sprintf("dot-%x", sum[:8]), "title": title,
+		"html": html, "css": css, "script": js, "data": result["data"],
+	})
+	if err != nil {
+		return err
+	}
+	result["widgetId"] = widget.ID
+	delete(result, "html")
+	delete(result, "css")
+	delete(result, "js")
+	delete(result, "data")
 	return nil
 }

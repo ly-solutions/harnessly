@@ -345,7 +345,7 @@ fn run(
     let session = session["sessionId"]
         .as_str()
         .ok_or("Missing OOPIF CDP session")?;
-    wait("fixture text in the OOPIF snapshot", || {
+    wait("fixture text in the cross-site frame snapshot", || {
         let snapshot = browser.snapshot(Some(session))?;
         Ok(snapshot["strings"]
             .as_array()

@@ -60,3 +60,41 @@ func TestReadOnlyLaunchFlags(t *testing.T) {
 		t.Fatalf("resume: %q %v", resume, err)
 	}
 }
+
+// A read-only chat with ReadOnlyMCP gets that one MCP server, the read-only hub, and the rule that allows
+// its tools; the connections list is among its commands.
+func TestReadOnlyLaunchGetsReadOnlyHub(t *testing.T) {
+	c := testConfig(t)
+	c.HooksPath = filepath.Join(t.TempDir(), "hooks.json")
+	if err := os.WriteFile(c.HooksPath, []byte(`{"hooks":{}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c.ExtraMCP = func() (string, []string) { return "/data/mcp/all.json", []string{"mcp__mcp-linear"} }
+	c.ReadOnlyMCP = func() (string, []string) { return "/data/mcp/hub-ro.json", []string{"mcp__harnessly-hub"} }
+	l := launch("opus", "")
+	l.ReadOnly = true
+	got, err := c.Flags("work", l, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, "--mcp-config '/data/mcp/hub-ro.json'") || strings.Contains(got, "all.json") || !strings.Contains(got, "--strict-mcp-config") {
+		t.Fatalf("flags %q", got)
+	}
+	f := strings.Fields(got)
+	raw, err := os.ReadFile(strings.Trim(f[slices.Index(f, "--settings")+1], "'"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s struct {
+		Permissions struct{ Allow []string } `json:"permissions"`
+	}
+	_ = json.Unmarshal(raw, &s)
+	for _, a := range []string{"mcp__harnessly-hub", "Bash(harnessly connections)", "Bash(harnessly dot report:*)"} {
+		if !slices.Contains(s.Permissions.Allow, a) {
+			t.Fatalf("%s not allowed: %v", a, s.Permissions.Allow)
+		}
+	}
+	if slices.Contains(s.Permissions.Allow, "mcp__mcp-linear") {
+		t.Fatal("a read-only chat got the person's own servers")
+	}
+}

@@ -22,8 +22,9 @@ use crate::{
     spaces::Workspace,
 };
 use wire::{
-    BrowserCall, Failure, NotchFileAttachment, QuestionAnswerRequest, Refusal, RefusalCode, Reply,
-    Success, VERSION, WorkspaceAction, WorkspaceUpdate,
+    BrowserCall, DesktopDecision, DesktopRequestDecision, Failure, NotchFileAttachment,
+    QuestionAnswerRequest, Refusal, RefusalCode, Reply, Success, VERSION, WorkspaceAction,
+    WorkspaceUpdate,
 };
 
 type Callback = unsafe extern "C" fn(*const c_void, isize, *mut c_void);
@@ -31,6 +32,7 @@ type StringResult<T> = std::result::Result<T, String>;
 
 unsafe extern "C" {
     fn hl_cef_start_agent();
+    fn hl_cef_install_app();
     fn hl_cef_agent_call(
         kind: i32,
         bytes: *const c_void,
@@ -47,9 +49,25 @@ static SEEN: OnceLock<Mutex<HashMap<(Uuid, String), u64>>> = OnceLock::new();
 pub fn start(app: AppHandle) -> StringResult<()> {
     APP.set(app)
         .map_err(|_| "The app's XPC client has already started".to_owned())?;
+    // The isolated picker probe exercises AppKit input and never uses the Agent.
+    #[cfg(feature = "smoke")]
+    if std::env::var_os("HARNESSLY_CEF_LOCAL_SMOKE").is_some() {
+        return Ok(());
+    }
     // The global app handle is initialized before Swift registers the client.
     unsafe { hl_cef_start_agent() };
     Ok(())
+}
+
+pub fn install_app() {
+    unsafe { hl_cef_install_app() };
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn hl_cef_exit_to_install() {
+    if let Some(app) = APP.get() {
+        app.exit(0);
+    }
 }
 
 unsafe extern "C" fn answer(bytes: *const c_void, len: isize, context: *mut c_void) {
@@ -84,6 +102,12 @@ fn request(kind: i32, body: &impl Serialize) -> StringResult<serde_json::Map<Str
         .map_err(desktop::err)?;
     match serde_json::from_slice::<Reply>(&response).map_err(desktop::err)? {
         Reply::Success(reply) if reply.version == VERSION => Ok(reply.result),
+        Reply::Failure(reply)
+            if reply.version == VERSION
+                && reply.error.code == RefusalCode::AgentInstallRequired =>
+        {
+            Err("agent_install_required".to_owned())
+        }
         Reply::Failure(reply) if reply.version == VERSION => Err(reply.error.message),
         _ => Err("Harnessly Agent protocol mismatch".into()),
     }
@@ -584,6 +608,99 @@ fn answer_question(request: QuestionAnswerRequest) -> Reply {
 pub fn answer_question_for_smoke(body: Value) -> crate::Result<bool> {
     let request = serde_json::from_value::<QuestionAnswerRequest>(body)?;
     Ok(matches!(answer_question(request), Reply::Success(_)))
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn hl_cef_desktop_request_decision(
+    data: *const c_void,
+    len: isize,
+    callback: Callback,
+    context: *mut c_void,
+) {
+    let result = if data.is_null() || !(1..=1_024).contains(&len) {
+        failure(RefusalCode::InvalidRequest, "Malformed desktop request")
+    } else {
+        let bytes = unsafe { std::slice::from_raw_parts(data.cast::<u8>(), len as usize) };
+        match std::panic::catch_unwind(|| serde_json::from_slice(bytes).map(decide_desktop_request))
+        {
+            Ok(Ok(reply)) => reply,
+            Ok(Err(_)) => failure(RefusalCode::InvalidRequest, "Malformed desktop request"),
+            Err(_) => failure(
+                RefusalCode::UiUnavailable,
+                "Desktop request could not be decided",
+            ),
+        }
+    };
+    let bytes = serde_json::to_vec(&result).unwrap_or_default();
+    unsafe { callback(bytes.as_ptr().cast(), bytes.len() as isize, context) };
+}
+
+fn decide_desktop_request(request: DesktopRequestDecision) -> Reply {
+    if request.version != VERSION
+        || request.request_id.len() != 20
+        || !request
+            .request_id
+            .bytes()
+            .all(|ch| ch.is_ascii_lowercase() || (b'2'..=b'7').contains(&ch))
+    {
+        return failure(RefusalCode::InvalidRequest, "Invalid desktop request");
+    }
+    let Ok(workspace_id) = Uuid::parse_str(&request.workspace_id) else {
+        return failure(RefusalCode::InvalidRequest, "Invalid workspace ID");
+    };
+    let Some(app) = APP.get() else {
+        return failure(RefusalCode::UiUnavailable, "The app is starting");
+    };
+    let Some(state) = app.try_state::<DesktopState>() else {
+        return failure(
+            RefusalCode::UiUnavailable,
+            "The workspace registry is loading",
+        );
+    };
+    let (workspace, existing_window) = {
+        let desktop = state.lock().unwrap();
+        let Ok(workspace) = desktop.registry.get(workspace_id) else {
+            return failure(RefusalCode::UiUnavailable, "This workspace is unavailable");
+        };
+        (workspace, desktop.windows.get(&workspace_id).cloned())
+    };
+    if !workspace.signed_in {
+        return failure(RefusalCode::UiUnavailable, "Sign in to this workspace");
+    }
+    let window = match existing_window {
+        Some(window) => window,
+        None => {
+            let workspace_id = workspace.id;
+            let Ok(window) = desktop::on_main(app.clone(), move |app| {
+                desktop::open_workspace(app, workspace_id, false)
+            }) else {
+                return failure(
+                    RefusalCode::UiUnavailable,
+                    "This workspace could not be opened",
+                );
+            };
+            window
+        }
+    };
+    let (decision, expected) = match request.decision {
+        DesktopDecision::Allow => ("allow", "allowed"),
+        DesktopDecision::Deny => ("deny", "denied"),
+    };
+    match crate::signin::decide_desktop_request(
+        &window.ui_cdp,
+        &workspace,
+        &request.request_id,
+        decision,
+    ) {
+        Ok(reply) if reply["state"] == expected => Reply::Success(Success {
+            version: VERSION,
+            result: serde_json::Map::from_iter([("state".into(), Value::String(expected.into()))]),
+        }),
+        _ => failure(
+            RefusalCode::UiUnavailable,
+            "The hub did not confirm the decision",
+        ),
+    }
 }
 
 fn failure(code: RefusalCode, message: impl Into<String>) -> Reply {

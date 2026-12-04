@@ -295,7 +295,7 @@ export default defineConfig({
   },
   build: {
     outDir: 'dist',
-    sourcemap: false,
+    sourcemap: process.env.HARNESSLY_PERF_SOURCEMAPS === '1' ? 'hidden' : false,
     // The guest page is a second entry of the same build; the runtime serves its files without a session by the manifest.
     manifest: true,
     chunkSizeWarningLimit: 900,

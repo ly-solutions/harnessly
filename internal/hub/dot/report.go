@@ -83,13 +83,20 @@ func (s *Service) takeMachineReport(ctx context.Context, machineID string, e mac
 // ReportOf is the worker report a machine agent's relayed fields stand for.
 func ReportOf(runID, token, summary, outcome, body, errText string) WorkerReport {
 	outcome = strings.ToLower(strings.TrimSpace(outcome))
+	body = strings.TrimSpace(body)
+	var scoutBody string
+	if len(body) <= 16<<10 && strings.HasPrefix(body, "{") {
+		scoutBody = body
+	}
 	return WorkerReport{
+		scoutBody:     scoutBody,
 		RunID:         runID,
 		ResultToken:   token,
 		Quiet:         outcome == OutcomeQuiet,
 		Body:          strings.TrimSpace(summary),
 		StepNote:      clip(strings.TrimSpace(body), 2000),
 		AutoStartTask: outcome == "start_task",
+		ThreadSummary: outcome == "thread_summary",
 		Urgent:        outcome == OutcomeUrgent,
 		Error:         clip(strings.TrimSpace(errText), 2000),
 	}
@@ -99,6 +106,12 @@ func applyReportArtifacts(rep *WorkerReport, artifacts []map[string]any, now tim
 	for _, a := range artifacts {
 		kind := strings.ToLower(strField(a, "kind"))
 		switch kind {
+		case "dot_result":
+			if raw, err := json.Marshal(a["result"]); err == nil && len(raw) <= 16<<10 {
+				if result := decodeResult(string(raw)); result != nil && result.Kind != "watch" {
+					rep.Result = result
+				}
+			}
 		case "watch_plan":
 			raw, _ := json.Marshal(a["plan"])
 			if len(raw) > 0 && len(raw) <= 64<<10 {
@@ -119,10 +132,20 @@ func applyReportArtifacts(rep *WorkerReport, artifacts []map[string]any, now tim
 			} else if wk != KindCase {
 				wk = KindReminder
 			}
+			notes := strings.TrimSpace(strField(a, "notes"))
+			parentID := strings.TrimSpace(strField(a, "parentId"))
+			parentRef := strings.TrimSpace(strField(a, "parentRef"))
+			parentTitle := strings.TrimSpace(strField(a, "parentTitle"))
+			if parentID == "" && parentRef == "" {
+				notes, parentID, parentRef, parentTitle = extractParentDirective(notes)
+			}
 			spec := WatchUpsertSpec{
 				Kind:        wk,
+				ParentID:    clip(parentID, 80),
+				ParentRef:   clip(parentRef, 160),
+				ParentTitle: clip(parentTitle, 240),
 				Title:       clip(title, 240),
-				Notes:       clip(strings.TrimSpace(strField(a, "notes")), 1000),
+				Notes:       clip(notes, 1000),
 				ExternalRef: clip(strings.TrimSpace(strField(a, "externalRef")), 160),
 				WakeRaw:     strings.TrimSpace(strField(a, "wake")),
 			}
@@ -222,6 +245,43 @@ func int64Field(m map[string]any, key string) int64 {
 		return p
 	}
 	return 0
+}
+
+// extractParentDirective parses an optional leading "parent:<id-or-ref>|<title>" line from notes so older CLI
+// binaries without --watch-parent can still attach subtasks to an epic/parent case.
+func extractParentDirective(notes string) (cleanNotes, parentID, parentRef, parentTitle string) {
+	notes = strings.TrimSpace(notes)
+	if notes == "" {
+		return "", "", "", ""
+	}
+	first, rest, hasRest := strings.Cut(notes, "\n")
+	trimmed := strings.TrimSpace(first)
+	low := strings.ToLower(trimmed)
+	var val string
+	switch {
+	case strings.HasPrefix(low, "parent:"):
+		val = strings.TrimSpace(trimmed[len("parent:"):])
+	case strings.HasPrefix(low, "epic:"):
+		val = strings.TrimSpace(trimmed[len("epic:"):])
+	default:
+		return notes, "", "", ""
+	}
+	if val == "" {
+		return strings.TrimSpace(rest), "", "", ""
+	}
+	ref, title, _ := strings.Cut(val, "|")
+	ref = strings.TrimSpace(ref)
+	title = strings.TrimSpace(title)
+	if strings.HasPrefix(ref, "dw_") {
+		parentID = ref
+	} else {
+		parentRef = ref
+	}
+	parentTitle = title
+	if hasRest {
+		cleanNotes = strings.TrimSpace(rest)
+	}
+	return cleanNotes, parentID, parentRef, parentTitle
 }
 
 func clip(s string, n int) string {

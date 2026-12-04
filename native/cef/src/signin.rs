@@ -418,6 +418,34 @@ pub fn pair_device(
         .ok_or_else(|| "The hub did not return a paired device ID".into())
 }
 
+// A decision uses only the signed-in workspace's own hosted cookie store.
+pub fn decide_desktop_request(cdp: &Cdp, workspace: &Workspace, id: &str, decision: &str) -> Result<Value> {
+    let url = workspace_endpoint(workspace, &format!("api/me/desktop-requests/{id}"))?;
+    let result = cdp.command(None, "Network.getCookies", json!({"urls": [url.as_str()]}))?;
+    let name_value = result["cookies"].as_array().into_iter().flatten().find_map(|cookie| {
+        let name = cookie["name"].as_str()?;
+        let value = cookie["value"].as_str()?;
+        if !matches!(name, "hl_session" | "__Host-hl_session" | "__Secure-hl_session")
+            || cookie["httpOnly"] != true
+            || (url.scheme() == "https" && cookie["secure"] != true)
+            || cookie["domain"].as_str()? != url.host_str()?
+            || value.is_empty()
+            || !value.bytes().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, b'-' | b'_'))
+        {
+            return None;
+        }
+        Some(format!("{name}={value}"))
+    }).ok_or("Sign in to this workspace to make the decision")?;
+    let response: Value = client()?
+        .post(url)
+        .header(header::COOKIE, name_value)
+        .json(&json!({"decision": decision}))
+        .send()?
+        .error_for_status()?
+        .json()?;
+    Ok(response)
+}
+
 pub fn install_session(cdp: &Cdp, workspace: &Workspace, cookie: Cookie<'static>) -> Result<()> {
     let mut params = json!({
         "name": cookie.name(),
@@ -487,8 +515,8 @@ fn await_code(listener: TcpListener, state: &str, controls: &SignInControls) -> 
                 } else {
                     (
                         "400 Bad Request",
-                        "text/plain; charset=utf-8",
-                        "Подтверждение не принято. Вернитесь в Harnessly.".to_owned(),
+                        "text/plain",
+                        "Invalid sign-in callback.".to_owned(),
                     )
                 };
                 let _ = write!(

@@ -198,11 +198,16 @@ final class ComputerUse {
         }
         do {
             try check()
-            requestSystemAccessOnUse()
-            guard AXIsProcessTrusted(), CGPreflightScreenCaptureAccess() else {
-                throw ComputerRefusal("needs_permission", "Grant Accessibility and Screen Recording to Harnessly Agent in macOS")
+            // The workspace grant is checked above. Listing app metadata and
+            // handling leases do not access the screen or synthesize input.
+            let needsSystemAccess = !["computer_list_apps", "computer_acquire", "computer_release"].contains(request.tool)
+            if needsSystemAccess {
+                requestSystemAccessOnUse()
+                guard AXIsProcessTrusted(), CGPreflightScreenCaptureAccess() else {
+                    throw ComputerRefusal("needs_permission", "Grant Accessibility and Screen Recording to Harnessly Agent in macOS")
+                }
             }
-            if shieldEnabled, request.tool != "computer_list_apps" {
+            if shieldEnabled && needsSystemAccess {
                 try shield.open(scope: request.scope) { [weak self] in
                     self?.invalidate()
                     AgentMenu.stopFromShield()

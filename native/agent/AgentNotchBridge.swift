@@ -11,7 +11,14 @@ final class AgentNotchBridge {
     init(stopComputerUse: @escaping () -> Void, updateAction: @escaping (NotchUpdateAction, String) -> Void) {
         notch = AgentNotch(
             stopComputerUse: stopComputerUse, updateAction: updateAction,
-            answer: sendNotchAnswer, attach: attachNotchFile
+            answer: sendNotchAnswer,
+            desktopDecision: { id, decision, completion in
+                decideDesktopRequest(
+                    workspaceId: id.workspace, requestId: id.request,
+                    decision: decision.rawValue, completion: completion
+                )
+            },
+            attach: attachNotchFile
         )
     }
 

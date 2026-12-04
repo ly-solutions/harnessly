@@ -304,21 +304,8 @@ func (c *cli) widgetShow(cmd string, args []string, session string) error {
 	if cmd == "render" && (body["html"] == nil || body["title"] == nil) {
 		return usageErr("harnessly widget render --title T --html @file [--css @file] [--js @file]")
 	}
-	if h, _ := body["html"].(string); strings.Contains(strings.ToLower(h), "<script") {
-		return usageErr("put the script in --js, not in the markup: the widget's page takes no inline script")
-	}
-	status, raw, err := c.call("POST", "/api/cli/apps/widgets", nil, body)
+	out, err := c.saveChatWidget(body)
 	if err != nil {
-		return err
-	}
-	if status != 200 {
-		return widgetRefused(status, raw)
-	}
-	var out struct {
-		ID  string `json:"id"`
-		Rev int    `json:"rev"`
-	}
-	if err := json.Unmarshal(raw, &out); err != nil {
 		return err
 	}
 	// The words the host's tools answer with too (apps.WidgetAnswer): the feed draws a widget under the step that showed it.
@@ -328,6 +315,27 @@ func (c *cli) widgetShow(cmd string, args []string, session string) error {
 		_, _ = fmt.Fprintf(c.env.Stdout, "widget %s shown\n", out.ID)
 	}
 	return nil
+}
+
+type chatWidgetSaved struct {
+	ID  string `json:"id"`
+	Rev int    `json:"rev"`
+}
+
+func (c *cli) saveChatWidget(body map[string]any) (chatWidgetSaved, error) {
+	var out chatWidgetSaved
+	if h, _ := body["html"].(string); strings.Contains(strings.ToLower(h), "<script") {
+		return out, usageErr("put the script in --js, not in the markup: the widget's page takes no inline script")
+	}
+	status, raw, err := c.call("POST", "/api/cli/apps/widgets", nil, body)
+	if err != nil {
+		return out, err
+	}
+	if status != 200 {
+		return out, widgetRefused(status, raw)
+	}
+	err = json.Unmarshal(raw, &out)
+	return out, err
 }
 
 func widgetRefused(status int, raw []byte) error {

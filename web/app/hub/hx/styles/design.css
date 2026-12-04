@@ -28,6 +28,7 @@
 :where(.hd-host) .hx-wsnav .hx-nav__item { position: relative; gap: 9px; padding: 0 10px 0 9px; font-size: 13.5px; letter-spacing: -.01em; overflow: hidden; height: 44px; border-radius: 14px; background: var(--hx-bg-window); color: var(--hx-fg-1); font-weight: 600; box-shadow: 0 1px 2px rgba(12, 14, 34, .06), inset 0 0 0 1px var(--hx-border); transition: transform 220ms var(--hx-ease-out), box-shadow 220ms var(--hx-ease-out); }
 :where(.hd-host) .hx-wsnav .hx-nav__item:hover { background: var(--hx-bg-window); transform: translateY(-1px); box-shadow: 0 8px 22px rgba(12, 14, 34, .12), inset 0 0 0 1px var(--hx-border-strong); }
 :where(.hd-host) .hx-wsnav .hx-nav__item:active { transform: scale(.98); }
+:where(.hd-host) .hx-wsnav .hd-open-desktop { margin-top: 6px; text-decoration: none; }
 :where(.hd-host) .hx-wsnav .hx-nav__ic { width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; background: var(--hx-primary); color: var(--hx-primary-fg); }
 :where(.hd-host) .hx-wsnav .hx-nav__ic .hx-icon { width: 15px; height: 15px; }
 :where(.hd-host) .hx-wsnav .hd-ws-go { margin-left: auto; color: var(--hx-fg-3); transition: transform 240ms var(--hx-ease-out), color 200ms; }

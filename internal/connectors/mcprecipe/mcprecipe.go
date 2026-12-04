@@ -132,6 +132,8 @@ type Recipe struct {
 	// Cursor is the field whose greatest value is passed back as {{cursor}} ("" — none: things are told apart by id).
 	Cursor      string       `json:"cursor,omitempty"`
 	Scout       bool         `json:"scout,omitempty"`
+	Metric      *Metric      `json:"metric,omitempty"`
+	Format      string       `json:"format,omitempty"`
 	Strategy    string       `json:"strategy,omitempty"`
 	Ignore      []string     `json:"ignore,omitempty"`
 	Comparisons []Comparison `json:"comparisons,omitempty"`
@@ -179,7 +181,18 @@ const EventChanged = "item.changed"
 var triggerRe = regexp.MustCompile(`^[a-z][a-z0-9_-]*(\.[a-z0-9_-]+)*$`)
 
 func (r Recipe) check() error {
+	if r.Metric != nil {
+		if err := r.Metric.validate(); err != nil {
+			return err
+		}
+		if r.Script != "" || r.Next != nil || r.PageCursor != "" || r.Cursor != "" || r.ID != "id" {
+			return connectors.Sayf("A metric uses a single poll and the id field")
+		}
+	}
+
 	switch {
+	case r.Format != "" && !(r.Format == "error-groups" && r.Tool == "esql" || r.Format == "markdown-table" && r.Tool == "query" && r.Scout):
+		return connectors.Sayf("Unsupported observability answer format")
 	case !triggerRe.MatchString(r.Trigger) || len(r.Trigger) > 48:
 		return connectors.Sayf("The recipe's trigger: lower-case words with dots, like generation.done")
 	case r.Tool == "" && r.Path == "":
@@ -210,7 +223,7 @@ func (r Recipe) check() error {
 		return connectors.Sayf("The recipe names no id field of a thing")
 	case r.Mode != "" && !slices.Contains([]string{"digest", "notify", "agent"}, r.Mode):
 		return connectors.Sayf("The recipe's mode: digest, notify or agent")
-	case r.Via != nil && (r.Via.Call == "" || r.Via.List == "" || r.Via.NameArg == "" || r.Via.ArgsArg == ""):
+	case r.Via != nil && r.Via.Command == "" && (r.Via.Call == "" || r.Via.List == "" || r.Via.NameArg == "" || r.Via.ArgsArg == ""):
 		return connectors.Sayf("The recipe's via names the gateway's list and call tools and their arguments")
 	}
 	for _, filter := range r.Comparisons {
@@ -314,9 +327,12 @@ func (conn) Discover(_ context.Context, _ connectors.Instance, field string) ([]
 // behind a gateway is judged by what the gateway's list says of it, not by the call tool (which may do anything).
 func guard(ctx context.Context, in connectors.Instance, srv mcpconn.Server, tool string, via *mcpconn.Gateway, scout bool) error {
 	svc := serviceFor(ctx)
+	if tool == "exec" {
+		return connectors.Sayf("Choose a read-only command from the gateway candidates")
+	}
 	tool0 := tool
 	var specs []mcpconn.ToolSpec
-	if scout && via != nil {
+	if via != nil && (scout || via.Command != "") {
 		top, err := svc.ToolSpecs(ctx, srv.ID)
 		if err != nil {
 			return err
@@ -326,7 +342,12 @@ func guard(ctx context.Context, in connectors.Instance, srv mcpconn.Server, tool
 			return connectors.Sayf("the gateway's tool catalog has changed")
 		}
 	}
-	if via != nil {
+	if via != nil && via.Command != "" {
+		var err error
+		if specs, err = mcpconn.CommandGatewaySpecs(ctx, srv.ID, *via, svc.CallTool, tool); err != nil {
+			return err
+		}
+	} else if via != nil {
 		// A gateway that learns schemas by name answers for this one tool (Twenty: learn_tools), not its whole list.
 		tool, args := via.List, json.RawMessage("{}")
 		if len(via.ListArgs) > 0 {
@@ -359,7 +380,7 @@ func guard(ctx context.Context, in connectors.Instance, srv mcpconn.Server, tool
 		return connectors.Sayf("%s has no tool %q", srv.Name, tool)
 	}
 	a := specs[i].Annotations
-	if mcpconn.Classify([]mcpconn.ToolSpec{specs[i]})[0].Excluded {
+	if (via == nil || via.Command == "") && mcpconn.Classify([]mcpconn.ToolSpec{specs[i]})[0].Excluded {
 		return connectors.Sayf("%s marks %q as destructive: a recipe never calls it", srv.Name, tool)
 	}
 	if (a == nil || a.ReadOnlyHint == nil || !*a.ReadOnlyHint) && in.Config["unmarked"] != "yes" {
@@ -843,6 +864,15 @@ func (conn) poll(ctx context.Context, in connectors.Instance, from connectors.Cu
 				key = append(key, strings.SplitN(marks[f], "=", 2)[0])
 			}
 			facts["changed"] = strings.Join(fields, ",")
+			if r.Trigger == "alert.state" || r.Trigger == "incident.state" {
+				// Seeing the same state again after another transition is a new event.
+				observed := t.at
+				if observed.IsZero() {
+					observed = time.Now().UTC()
+				}
+				key = append(key, strconv.FormatInt(observed.UnixMilli(), 10))
+			}
+
 			events = append(events, connectors.Event{Type: EventChanged, ID: r.Trigger + ":" + t.id + ":" + strings.Join(key, "."),
 				At: t.at, Actor: t.actor, Title: t.title, URL: t.url, Thread: t.thread, Facts: facts})
 			changed++

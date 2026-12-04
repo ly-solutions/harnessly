@@ -141,6 +141,28 @@ struct NotchPermission: Equatable, Identifiable {
     let startedAt: Date
 }
 
+struct NotchDesktopRequest: Equatable, Identifiable, Sendable {
+    struct ID: Hashable, Sendable {
+        let workspace: NotchSpace.ID
+        let request: String
+    }
+
+    static let title = "Включить доступ агентов к твоему Маку"
+
+    let id: ID
+    let expiresAt: Date
+    var status = Status.ready
+
+    enum Status: Equatable, Sendable { case ready, submitting, failed, handled }
+}
+
+enum NotchDesktopDecision: String {
+    case allow, deny
+}
+
+typealias NotchDesktopDecisionHandler =
+    @MainActor (NotchDesktopRequest.ID, NotchDesktopDecision, @escaping (Bool) -> Void) -> Void
+
 struct NotchApplicationInfo {
     let name: String
     let icon: NSImage?
@@ -221,6 +243,7 @@ struct NotchSnapshot: Equatable {
     var unreadCompletions: [NotchCompletion] = []
     var limits: [NotchLimit] = []
     var inbox: [NotchInboxItem] = []
+    var desktopRequests: [NotchDesktopRequest] = []
 
     var update: NotchUpdate?
     var answers: [NotchQuestion.ID: NotchAnswerStatus] = [:]
@@ -250,7 +273,7 @@ struct NotchSnapshot: Equatable {
     var highestLimit: NotchLimit? { limits.max { $0.usedPct < $1.usedPct } }
 
     var workingCount: Int { Set(agents.map(\.id)).union(computerUse.map(\.id)).count }
-    var waitingCount: Int { agents.filter(\.needsReply).count + permissions.count }
+    var waitingCount: Int { agents.filter(\.needsReply).count + permissions.count + desktopRequests.count }
 
     var latestWaitingSurface: NotchSurface {
         let chat = agents.filter(\.needsReply).max {
