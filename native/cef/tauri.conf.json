@@ -10,6 +10,9 @@
   },
   "bundle": {
     "active": true,
+    "resources": {
+      "macos/NoOptimizationModels.json": "NoOptimizationModels.json"
+    },
     "targets": [
       "app"
     ],

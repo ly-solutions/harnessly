@@ -18,6 +18,10 @@ func (s *Service) Mount(mux *http.ServeMux) {
 	mux.Handle("POST /api/dot/messages", s.d.Require(s.withGate(s.handlePostMessage)))
 	mux.Handle("POST /api/dot/messages/{id}/open", s.d.Require(s.withGate(s.handleOpenMessage)))
 	mux.Handle("PATCH /api/dot/messages/{id}", s.d.Require(s.withGate(s.handlePinMessage)))
+	mux.Handle("GET /api/dot/messages/{id}/thread", s.d.Require(s.withGate(s.handleReadThread)))
+	mux.Handle("POST /api/dot/messages/{id}/thread", s.d.Require(s.withGate(s.handleWriteThread)))
+	mux.Handle("POST /api/dot/messages/{id}/thread/conversation", s.d.Require(s.withGate(s.handleOpenThreadConversation)))
+	mux.Handle("POST /api/dot/messages/{id}/thread/summary", s.d.Require(s.withGate(s.handlePublishThreadSummary)))
 	mux.Handle("POST /api/dot/messages/{id}/action", s.d.Require(s.withGate(s.handleMessageAction)))
 	mux.Handle("POST /api/dot/watch", s.d.Require(s.withGate(s.handleCreateWatch)))
 	mux.Handle("PATCH /api/dot/watch/{id}", s.d.Require(s.withGate(s.handleUpdateWatch)))
@@ -75,7 +79,12 @@ func (s *Service) handleState(w http.ResponseWriter, r *http.Request, p *auth.Pr
 	if err != nil {
 		return err
 	}
+	threads, err := s.threadSummaries(ctx, p.User.ID, msgs)
+	if err != nil {
+		return err
+	}
 	httpx.WriteJSON(w, http.StatusOK, StateResponse{
+		Threads:        threads,
 		Paused:         paused,
 		ActiveSlots:    active,
 		MaxSlots:       MaxActiveSlotsPerUser,
@@ -90,8 +99,10 @@ func (s *Service) handleState(w http.ResponseWriter, r *http.Request, p *auth.Pr
 
 func (s *Service) handlePostMessage(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
 	var in struct {
-		Body    string `json:"body"`
-		ReplyTo string `json:"replyTo,omitempty"`
+		Body       string `json:"body"`
+		ReplyTo    string `json:"replyTo,omitempty"`
+		ReplyTopic *int   `json:"replyTopic,omitempty"`
+		ReplyWhole bool   `json:"replyWhole,omitempty"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		return err
@@ -108,6 +119,15 @@ func (s *Service) handlePostMessage(w http.ResponseWriter, r *http.Request, p *a
 		if err != nil {
 			return err
 		}
+	}
+
+	var topic *ResultTopic
+	if in.ReplyTopic != nil {
+		i := *in.ReplyTopic
+		if in.ReplyWhole || original.Result == nil || original.Result.Kind != "digest" || i < 0 || i >= len(original.Result.Topics) {
+			return httpx.Invalid("replyTopic", "Раздел сообщения не найден")
+		}
+		topic = &original.Result.Topics[i]
 	}
 
 	userMsg, err := s.AppendMessage(ctx, Message{
@@ -127,7 +147,7 @@ func (s *Service) handlePostMessage(w http.ResponseWriter, r *http.Request, p *a
 		answer = "Не удалось изменить опрос. Текущее состояние можно посмотреть, спросив «за чем следишь?»."
 	}
 	if answer != "" {
-		reply, err := s.AppendMessage(ctx, Message{UserID: p.User.ID, Role: RoleDot, Body: answer, SourceKind: SourceOwn, CreatedAt: userMsg.CreatedAt + 1})
+		reply, err := s.AppendMessage(ctx, Message{UserID: p.User.ID, Role: RoleDot, Body: answer, ReplyTo: userMsg.ID, SourceKind: SourceOwn, CreatedAt: userMsg.CreatedAt + 1})
 		if err != nil {
 			return err
 		}
@@ -158,8 +178,29 @@ func (s *Service) handlePostMessage(w http.ResponseWriter, r *http.Request, p *a
 		promptCtx = sb.String()
 	}
 
-	if related != "" {
+	if original.ID != "" {
 		promptCtx += "\nПользователь отвечает на эту строку Дота (контекст):\n" + messageContext(original)
+		if topic != nil {
+			data, _ := json.Marshal(topic)
+			promptCtx += "\nОтвет адресован только этому разделу:\n" + string(data)
+		}
+		if in.ReplyWhole {
+			promptCtx += "\nОтвет адресован всему сообщению, включая его продолжение."
+			messages, _ := s.ListMessages(ctx, p.User.ID, maxMessagesOut)
+			previous := original
+			found := false
+			for _, message := range messages {
+				if !found {
+					found = message.ID == original.ID
+					continue
+				}
+				if !sameReplyTurn(previous, message) {
+					break
+				}
+				promptCtx += "\n" + messageContext(message)
+				previous = message
+			}
+		}
 	}
 	promptCtx += "\nСостояние источников и ожиданий в хабе:\n" + s.scoutContextForReply(ctx, p.User.ID)
 	promptCtx += "\nДля опросов используй trigger_add с draft или replace. Для ожидания используй инструменты ожиданий Дота."

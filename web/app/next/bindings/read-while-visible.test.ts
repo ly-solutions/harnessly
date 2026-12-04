@@ -10,7 +10,7 @@ import { mergeLog } from '@/next/stores/notif-log';
 const markSeen = vi.fn();
 vi.mock('@/next/commands', () => ({ markSeen: (...args: unknown[]) => markSeen(...args) }));
 
-const { MARK_AGAIN_MS, keepMarking, readUpToOf, useReadWhileVisible } =
+const { MARK_AGAIN_MS, keepMarking, readUpToOf, stageFeedShown, useReadWhileVisible, useStageRead } =
   await import('@/next/bindings/read-while-visible');
 
 const M = 'm-1' as MachineId;
@@ -114,5 +114,21 @@ describe('a chat becomes read', () => {
     const read = chat(200, 200);
     const after = mergeLog(log, [], new Map([[ID, noticeEventOf(read, true)?.key ?? null]]), new Set());
     expect(after[0].read).toBe(true);
+  });
+});
+
+describe('the chat beside a design', () => {
+  it('does not mark a chat read when there is no stage', () => {
+    renderHook(() => useStageRead(null));
+    expect(markSeen).not.toHaveBeenCalled();
+  });
+
+  it('is read while its feed is on screen: docked open or in its window, not folded nor as the island', () => {
+    expect(stageFeedShown({ mode: 'chat' })).toBe(true);
+    expect(stageFeedShown({ mode: 'chat', folded: false })).toBe(true);
+    expect(stageFeedShown({ mode: 'float' })).toBe(true);
+    expect(stageFeedShown({ mode: 'chat', folded: true })).toBe(false);
+    expect(stageFeedShown({ mode: 'island' })).toBe(false);
+    expect(stageFeedShown({ mode: 'notes' })).toBe(false);
   });
 });

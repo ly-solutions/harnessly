@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, type CSSProperties, type WheelEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { CardReply } from '@/next/bindings/reply-field';
 import { ReplyMachine } from '@/next/features/composer/reply-field';
 import { chatTarget, openConversation } from '@/next/features/app-views/agents';
 import type { MachineId } from '@/next/protocol/v2';
 import Icon from '@/next/ui/icon';
+import MetisMark, { METIS_FULL_NAME, METIS_RU_NAME } from '@/next/ui/metis-mark';
 import {
   deleteDotWatchItem,
   fetchDotState,
@@ -20,6 +22,8 @@ import {
   type IDotWatchItem,
 } from '@/next/features/dot/api';
 import { DotResultCard } from '@/next/features/dot/result-card';
+import { WatchResult } from '@/next/features/dot/watch-result';
+import { DotThreadPanel, ThreadLine } from '@/next/features/dot/dot-thread';
 import '@/next/features/dot/dot.css';
 
 export interface IDotPageProps {
@@ -51,32 +55,152 @@ const formatWake = (ms?: number): string => {
   }
 };
 
+const sameDotTurn = (first?: IDotMessage, second?: IDotMessage) =>
+  first?.role === 'dot' &&
+  second?.role === 'dot' &&
+  ((first.workerChatId &&
+    first.workerChatId === second.workerChatId &&
+    first.workerMachineId === second.workerMachineId) ||
+    (first.replyTo && first.replyTo === second.replyTo));
+
+type ReplyScope = number | 'whole';
+type ReplyTarget = IDotMessage & { scope?: ReplyScope };
+const SWIPE_THRESHOLD = -150;
+const WHEEL_DEAD_ZONE = 14;
+const SWIPE_LIMIT = -460;
+
+type SwipeBox = Pick<DOMRect, 'top' | 'bottom' | 'right'>;
+
+type SwipeTarget = {
+  message: IDotMessage;
+  topic?: number;
+  whole: boolean;
+  box: SwipeBox;
+};
+type Swipe = SwipeTarget & { pointerId: number; x: number; y: number; timer?: number; captured?: boolean };
+type WheelSwipe = SwipeTarget & {
+  dx: number;
+  last: number;
+  samples: { time: number; magnitude: number }[];
+  timer?: number;
+};
+
+const swipeTarget = (target: EventTarget | null, row: HTMLElement, message: IDotMessage): SwipeTarget => {
+  const part = target instanceof Element ? target : null;
+  const section = part?.closest<HTMLElement>('[data-dot-topic]');
+  const whole = !section && row.dataset.swipeGroupHead === 'true' && !!part?.closest('[data-swipe-header]');
+  const partBox = (section ?? row).getBoundingClientRect();
+  const box = whole
+    ? Array.from(row.closest('.hx-dot__stream')?.querySelectorAll<HTMLElement>('[data-swipe-head]') ?? [])
+        .filter((entry) => entry.dataset.swipeHead === message.id)
+        .reduce<SwipeBox>((box, entry) => {
+          const next = entry.getBoundingClientRect();
+          return {
+            top: Math.min(box.top, next.top),
+            bottom: Math.max(box.bottom, next.bottom),
+            right: Math.max(box.right, next.right),
+          };
+        }, partBox)
+    : partBox;
+  return { message, topic: section ? Number(section.dataset.dotTopic) : undefined, whole, box };
+};
+
+const clampSwipe = (distance: number) => Math.max(SWIPE_LIMIT, Math.min(0, distance));
+
+const elasticSwipe = (raw: number, max: number) => {
+  const offset = raw * 0.75;
+  const firm = -max * 0.8;
+  return offset > firm ? offset : firm - max * 0.2 * (1 - Math.exp((offset - firm) / (max * 0.4)));
+};
+
+interface SwipePreview {
+  id: string;
+  topic?: number;
+  whole: boolean;
+  offset: number;
+  progress: number;
+  box: SwipeBox;
+  raw: number;
+}
+
+const SwipeHint = ({ preview }: { preview: SwipePreview }) => {
+  const { box, offset, progress, raw } = preview;
+  const centerY = Math.max(90, Math.min(window.innerHeight - 140, (box.top + box.bottom) / 2));
+  const ringLength = 2 * Math.PI * 18;
+  return createPortal(
+    <span
+      className="hx-dot__swipe-icon"
+      data-ready={progress >= 1}
+      data-level={preview.whole ? 'all' : 'one'}
+      aria-hidden="true"
+      style={{ left: box.right + offset / 2 - 20, top: centerY - 20, opacity: Math.min(1, -raw / 40) }}
+    >
+      <svg viewBox="0 0 40 40">
+        <circle className="hx-dot__swipe-bg" cx="20" cy="20" r="18" />
+        <circle
+          className="hx-dot__swipe-ring"
+          cx="20"
+          cy="20"
+          r="18"
+          strokeDasharray={ringLength}
+          strokeDashoffset={ringLength * (1 - progress)}
+        />
+      </svg>
+      <Icon name="undo-2" size="sm" />
+    </span>,
+    document.body,
+  );
+};
+
+const interactive = (target: EventTarget | null) =>
+  target instanceof Element && target.closest('a, button, input, textarea');
+
 const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
   const [state, setState] = useState<IDotState | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
-  const [replyTo, setReplyTo] = useState<IDotMessage | null>(null);
+  const [replyTo, setReplyTo] = useState<ReplyTarget | null>(null);
   const [sending, setSending] = useState(false);
   const [paneTab, setPaneTab] = useState<TPaneTab | null>(null);
   const [selectedAtt, setSelectedAtt] = useState<IDotAttachment | null>(null);
   const [menu, setMenu] = useState<string | null>(null);
+  const [thread, setThread] = useState<{
+    root: IDotMessage;
+    entries: IDotMessage[];
+    topic?: number;
+    answer?: string;
+    whole?: boolean;
+  } | null>(null);
+  const closeThread = () => setThread(null);
   const [selection, setSelection] = useState<string[] | null>(null);
   const feed = useRef<HTMLDivElement>(null);
-  const gesture = useRef<{ x: number; y: number; timer: number } | null>(null);
+  const gesture = useRef<Swipe | null>(null);
+  const wheelGesture = useRef<WheelSwipe | null>(null);
+  const longPress = useRef<{ pointerId: number; releasedAt?: number } | null>(null);
+  const lastVerticalWheel = useRef(-Infinity);
+  const ignoreWheelUntil = useRef(-Infinity);
+  const [swipe, setSwipe] = useState<SwipePreview | null>(null);
   const atBottom = useRef(true);
   useEffect(() => {
     const escape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        window.clearTimeout(gesture.current?.timer);
+        window.clearTimeout(wheelGesture.current?.timer);
+        gesture.current = null;
+        wheelGesture.current = null;
+        setSwipe(null);
         setMenu(null);
         setSelection(null);
         setPaneTab(null);
+        setThread(null);
       }
     };
     window.addEventListener('keydown', escape);
     return () => {
       window.removeEventListener('keydown', escape);
-      if (gesture.current) window.clearTimeout(gesture.current.timer);
+      window.clearTimeout(gesture.current?.timer);
+      window.clearTimeout(wheelGesture.current?.timer);
     };
   }, []);
   useEffect(() => {
@@ -96,7 +220,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
         }
       })
       .catch(() => {
-        if (!cancelled) setError('Не удалось загрузить Дот');
+        if (!cancelled) setError('Не удалось загрузить Метис');
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -106,7 +230,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
     };
   }, []);
 
-  const fastPoll = (state?.activeSlots ?? 0) > 0 || awaitingReplyUntil > 0;
+  const fastPoll = (state?.activeSlots ?? 0) > 0 || awaitingReplyUntil > 0 || thread !== null;
   useEffect(() => {
     let cancelled = false;
     const ms = fastPoll ? 4_000 : 20_000;
@@ -144,9 +268,11 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
     if (!text || sending) return;
     setSending(true);
     try {
-      const { message, reply, runId } = await (context
-        ? sendDotMessage(text, context.id)
-        : sendDotMessage(text));
+      const { message, reply, runId } = await (context?.scope !== undefined
+        ? sendDotMessage(text, context.id, context.scope)
+        : context
+          ? sendDotMessage(text, context.id)
+          : sendDotMessage(text));
       setDraft('');
       setReplyTo(null);
       if (runId) atBottom.current = true;
@@ -218,6 +344,10 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
 
   const messages = state?.messages ?? [];
   const visible = messages.filter((m) => m.attachment?.kind !== 'scout_summary');
+  const heads = visible.map((message, index) => {
+    while (index > 0 && sameDotTurn(visible[index - 1], visible[index])) index--;
+    return visible[index] ?? message;
+  });
   const today = new Date().toDateString();
   const quietToday = !visible.some((m) => new Date(m.createdAt).toDateString() === today);
   const pinned = state?.pinnedMessages ?? visible.filter((m) => m.pinned);
@@ -232,15 +362,133 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
       setActionError('Не удалось изменить источник');
     }
   };
-  const chooseReply = (message: IDotMessage) => {
+  const openThread = (root: IDotMessage, topic?: number, answer?: string, whole?: boolean) => {
     setMenu(null);
-    setReplyTo(message);
+    setReplyTo(null);
+    const entries = topic === undefined ? visible.filter((_, index) => heads[index].id === root.id) : [];
+    setThread({ root, entries, topic, answer, whole });
+  };
+  const chooseReply = (message: IDotMessage, scope?: ReplyScope) => {
+    if (message.role === 'dot' && !message.replyTo) {
+      openThread(message, typeof scope === 'number' ? scope : undefined, undefined, scope === 'whole');
+      return;
+    }
+    setMenu(null);
+    setReplyTo({ ...message, scope });
     document
       .querySelector<HTMLElement>('.hx-dot__comp textarea, .hx-dot__comp [contenteditable="true"]')
       ?.focus();
   };
   const cancelGesture = () => {
-    if (gesture.current) window.clearTimeout(gesture.current.timer);
+    window.clearTimeout(gesture.current?.timer);
+  };
+  const resetGesture = () => {
+    cancelGesture();
+    gesture.current = null;
+    setSwipe(null);
+  };
+  const resetWheel = () => {
+    window.clearTimeout(wheelGesture.current?.timer);
+    wheelGesture.current = null;
+    setSwipe(null);
+  };
+  const showSwipe = (target: SwipeTarget, raw: number) => {
+    if (raw >= -6) {
+      setSwipe(null);
+      return;
+    }
+    setSwipe({
+      id: target.message.id,
+      topic: target.topic,
+      whole: target.whole,
+      offset: elasticSwipe(raw, 140),
+      progress: Math.min(1, raw / SWIPE_THRESHOLD),
+      box: target.box,
+      raw,
+    });
+  };
+  const commitSwipe = (target: SwipeTarget, raw: number) => {
+    if (raw <= SWIPE_THRESHOLD) chooseReply(target.message, target.whole ? 'whole' : target.topic);
+  };
+  const finishWheel = (target: WheelSwipe) => {
+    resetWheel();
+    commitSwipe(target, target.dx + WHEEL_DEAD_ZONE);
+  };
+  const keepWheel = (target: WheelSwipe) => {
+    window.clearTimeout(target.timer);
+    const delay = target.dx + WHEEL_DEAD_ZONE <= SWIPE_THRESHOLD ? 1_100 : 8_000;
+    const timer = window.setTimeout(() => finishWheel(target), delay);
+    wheelGesture.current = { ...target, timer };
+  };
+  const releaseWheel = useEffectEvent((event: Event) => {
+    const target = wheelGesture.current;
+    if (!target || (event instanceof KeyboardEvent && event.key === 'Escape')) return;
+    if (event.timeStamp - target.last > 120) {
+      if (event.type === 'pointerdown') {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      finishWheel(target);
+    }
+  });
+  useEffect(() => {
+    const signals = ['pointermove', 'pointerdown', 'keydown'];
+    const release = (event: Event) => releaseWheel(event);
+    signals.forEach((type) => window.addEventListener(type, release, true));
+    return () => signals.forEach((type) => window.removeEventListener(type, release, true));
+  }, []);
+
+  const handleWheel = (e: WheelEvent<HTMLDivElement>) => {
+    const x = Math.abs(e.deltaX);
+    const y = Math.abs(e.deltaY);
+    const now = e.timeStamp;
+    if (now < ignoreWheelUntil.current || e.ctrlKey || selection || menu || thread || gesture.current) return;
+    let target = wheelGesture.current;
+    if (y > x) {
+      lastVerticalWheel.current = now;
+      if (target) finishWheel(target);
+      return;
+    }
+    if (now - lastVerticalWheel.current < 350 || x < y * 2.5 || x === 0) {
+      if (target) keepWheel({ ...target, last: now, samples: [] });
+      return;
+    }
+    if (!target) {
+      if (e.deltaX <= 0 || interactive(e.target) || !(e.target instanceof Element)) return;
+      const row = e.target.closest<HTMLElement>('[data-swipe-head]');
+      const index = visible.findIndex((message) => row?.id === `dot-message-${message.id}`);
+      if (!row || index < 0) return;
+      target = {
+        ...swipeTarget(e.target, row, visible[index]),
+        dx: 0,
+        last: now,
+        samples: [],
+      };
+    }
+    const scale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? e.currentTarget.clientWidth : 1;
+    const samples = [...target.samples.slice(-4), { time: now, magnitude: x }];
+    const next = { ...target, dx: clampSwipe(target.dx - e.deltaX * scale), last: now, samples };
+    const inertia =
+      samples.length === 5 &&
+      x <= samples[0].magnitude * 0.85 &&
+      samples.every((sample, index) => {
+        if (index === 0) return true;
+        const previous = samples[index - 1];
+        return (
+          sample.magnitude <= previous.magnitude &&
+          sample.magnitude >= previous.magnitude * 0.7 &&
+          sample.time - previous.time < 60
+        );
+      });
+    if (inertia) {
+      ignoreWheelUntil.current = now + 900;
+      finishWheel(next);
+      return;
+    }
+    const raw = next.dx + WHEEL_DEAD_ZONE;
+    if (raw < 0) showSwipe(next, raw);
+    else setSwipe(null);
+    keepWheel(next);
   };
   const pin = async (m: IDotMessage) => {
     setMenu(null);
@@ -275,28 +523,40 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
   };
   const action = (m: IDotMessage, act: NonNullable<IDotMessage['actions']>[number]) => {
     setMenu(null);
-    if (act.kind === 'open_chat' && m.workerChatId) {
-      const chat = chatTarget(`chat:${m.workerChatId}`);
+    if (act.kind === 'open_chat') {
+      const chat = m.workerChatId && chatTarget(`chat:${m.workerChatId}`);
       if (chat) openConversation(chat);
+      else void open(m);
     } else if (act.kind === 'open_pane' && m.attachment) {
       openAttachment(m.attachment);
-    } else if (act.kind === 'edit') {
-      chooseReply(m);
-      setDraft(act.payload || '');
-    } else {
+    } else if (['watch_offer', 'ack', 'dismiss', 'not_mine'].includes(act.kind ?? '')) {
+      void handleAction(m, act.id);
+    } else if (act.kind === 'send_tg' && m.attachment?.kind === 'draft' && m.attachment.preview?.trim()) {
       void handleAction(m, act.id, act.doneText);
+    } else {
+      openThread(m, undefined, act.kind === 'edit' ? 'Изменить черновик' : act.label);
     }
   };
 
-  return (
-    <div className="hx-dot" data-testid="dot-page">
+  const takeTicket = (m: IDotMessage, label = 'Взять этот билет') => openThread(m, undefined, label);
+
+  const feedView = (
+    <div
+      className="hx-dot"
+      data-testid="dot-page"
+      inert={!!thread}
+      onPointerUpCapture={(e) => {
+        if (longPress.current?.pointerId === e.pointerId) longPress.current.releasedAt = performance.now();
+      }}
+    >
       <header className="hx-dot__head hx-dot__column">
         {onOpenDrawer && (
           <button className="hx-dot__ib hx-dot__menu" type="button" aria-label="Меню" onClick={onOpenDrawer}>
             <Icon name="menu" size="sm" />
           </button>
         )}
-        <b>{selection ? `Выбрано ${selection.length}` : 'Дот'}</b>
+        {!selection && <MetisMark className="hx-dot__head-mark" />}
+        <b>{selection ? `Выбрано ${selection.length}` : METIS_FULL_NAME}</b>
         {selection ? (
           <>
             <button
@@ -332,6 +592,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
 
       <div
         className="hx-dot__feed"
+        onWheel={handleWheel}
         ref={feed}
         onScroll={(e) => {
           const el = e.currentTarget;
@@ -344,14 +605,51 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
           {!loading && !error && !visible.length && <p className="hx-dot__muted">Пока тихо</p>}
           {visible.map((m, n) => {
             const previous = visible[n - 1];
-            const timeBreak = !previous || m.createdAt - previous.createdAt >= 15 * 60_000;
+            const continuation = sameDotTurn(previous, m);
+            const continues = sameDotTurn(m, visible[n + 1]);
+            const timeBreak = !previous || (!continuation && m.createdAt - previous.createdAt >= 15 * 60_000);
             const own = m.role === 'user';
+            const panel = own
+              ? undefined
+              : continuation
+                ? continues
+                  ? 'mid'
+                  : 'end'
+                : continues
+                  ? 'start'
+                  : 'solo';
+            const head = heads[n];
+            const threads =
+              state?.threads?.filter(({ id }) => id === m.id || id.startsWith(`${m.id}:`)) ?? [];
+            const dragging = swipe?.id === m.id ? swipe : null;
+            const wholeShift = swipe?.whole && swipe.id === head.id;
+            const groupHead = !own && !continuation && (continues || !!m.result?.topics?.length);
+            const offset = wholeShift ? swipe.offset : dragging?.offset;
             const selected = selection?.includes(m.id);
+            const toggleSelection = () => {
+              if (selection)
+                setSelection(selected ? selection.filter((id) => id !== m.id) : [...selection, m.id]);
+            };
             const opened = menu === m.id;
-            const primary =
-              m.actions?.find((a) => !a.done && a.primary) ??
-              m.actions?.find((a) => !a.done && a.kind !== 'dismiss');
-            const completed = m.actions?.find((a) => a.done && a.doneText);
+            const sent = m.actions?.find((a) => a.done && a.kind === 'send_tg');
+            const availableActions = m.actions?.filter((a) => !a.done && !(sent && a.kind === 'edit')) ?? [];
+            const actions = availableActions.filter((a) => a.kind !== 'dismiss' && a.kind !== 'watch_offer');
+            const ticketAction =
+              m.result?.kind === 'ticket'
+                ? m.actions?.find((a) => /^(?:взять|купить|забронировать)(?:\s|$)/i.test(a.label))
+                : undefined;
+            const inlineActions = actions.filter((a) => a !== ticketAction);
+            const completed =
+              sent ?? m.actions?.find((a) => a.done && a.doneText && a.kind !== 'watch_offer');
+            const draftRecipient = m.result?.recipient;
+            const visibleResult =
+              m.result?.kind === 'message' && m.attachment?.kind === 'draft' && m.attachment.preview
+                ? { ...m.result, text: m.attachment.preview }
+                : m.result;
+            const legacyDraft =
+              m.result?.kind !== 'message' && m.attachment?.kind === 'draft' && m.attachment.preview
+                ? { kind: 'message' as const, recipient: m.attachment.title, text: m.attachment.preview }
+                : undefined;
             const firstSentence = !own && /^([^.!?]{1,28}[.!?])\s(.+)/s.exec(m.body);
             const url = m.attachment?.meta?.url;
             const lastUser = visible
@@ -363,7 +661,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
               (own || lastUser?.id !== m.replyTo) &&
               visible.find((entry) => entry.id === m.replyTo);
             return (
-              <div key={m.id} className="hx-dot__group" data-open={opened}>
+              <div key={m.id} className="hx-dot__group" data-open={opened} data-continuation={!!continuation}>
                 {timeBreak && (
                   <div className="hx-dot__time">
                     {previous &&
@@ -375,36 +673,103 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                 <article
                   id={`dot-message-${m.id}`}
                   className={`hx-dot__row ${own ? 'hx-dot__row--own' : ''}`}
+                  data-ctx={panel}
+                  data-direct-reply={
+                    (!own && previous?.role === 'user' && m.replyTo === previous.id) || undefined
+                  }
                   data-selected={selected}
+                  data-menu-open={opened}
+                  data-thread-active={thread?.root.id === m.id || undefined}
+                  tabIndex={0}
+                  aria-haspopup="menu"
+                  aria-expanded={opened}
+                  onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget || selection) return;
+                    if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+                      e.preventDefault();
+                      setMenu(m.id);
+                    }
+                  }}
+                  data-swipe-head={head.id}
+                  data-swipe-group-head={groupHead || undefined}
+                  data-swipe-whole={wholeShift || undefined}
+                  data-swipe-live={wholeShift || !!dragging || undefined}
+                  style={
+                    offset === undefined ? undefined : ({ '--hx-dot-swipe': `${offset}px` } as CSSProperties)
+                  }
+                  onClickCapture={(e) => {
+                    if (!selection || e.target instanceof HTMLInputElement) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    toggleSelection();
+                  }}
                   onContextMenu={(e) => {
                     e.preventDefault();
-                    setMenu(m.id);
+                    if (!selection && !swipe && !interactive(e.target)) setMenu(m.id);
                   }}
-                  onDoubleClick={() => chooseReply(m)}
                   onPointerDown={(e) => {
-                    if (e.pointerType === 'mouse') return;
-                    cancelGesture();
+                    if (
+                      !e.isPrimary ||
+                      e.button !== 0 ||
+                      selection ||
+                      menu ||
+                      wheelGesture.current ||
+                      interactive(e.target)
+                    )
+                      return;
+                    resetGesture();
+                    resetWheel();
+                    const pointerId = e.pointerId;
                     gesture.current = {
+                      ...swipeTarget(e.target, e.currentTarget, m),
+                      pointerId,
                       x: e.clientX,
                       y: e.clientY,
-                      timer: window.setTimeout(() => setMenu(m.id), 500),
+                      timer:
+                        e.pointerType === 'mouse'
+                          ? undefined
+                          : window.setTimeout(() => {
+                              longPress.current = { pointerId };
+                              resetGesture();
+                              setMenu(m.id);
+                            }, 500),
                     };
                   }}
                   onPointerMove={(e) => {
                     const start = gesture.current;
-                    if (start && (Math.abs(e.clientX - start.x) > 10 || Math.abs(e.clientY - start.y) > 10))
-                      cancelGesture();
+                    if (!start || start.message.id !== m.id || start.pointerId !== e.pointerId) return;
+                    const dx = clampSwipe(e.clientX - start.x);
+                    const dy = Math.abs(e.clientY - start.y);
+                    if (Math.abs(e.clientX - start.x) > 6 || dy > 6) cancelGesture();
+                    if (dy > 40 || (dy > 10 && dy > -dx)) {
+                      resetGesture();
+                      return;
+                    }
+                    if (e.pointerType === 'mouse' && dx < -6 && !start.captured) {
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      start.captured = true;
+                    }
+                    if (start.captured) window.getSelection()?.removeAllRanges();
+                    showSwipe(start, dx);
                   }}
                   onPointerUp={(e) => {
                     const start = gesture.current;
-                    cancelGesture();
-                    gesture.current = null;
-                    if (start && start.x - e.clientX > 56 && Math.abs(start.y - e.clientY) < 40)
-                      chooseReply(m);
+                    if (!start || start.pointerId !== e.pointerId || start.message.id !== m.id) return;
+                    resetGesture();
+                    if (Math.abs(start.y - e.clientY) < 40)
+                      commitSwipe(start, clampSwipe(e.clientX - start.x));
                   }}
-                  onPointerCancel={() => {
-                    cancelGesture();
-                    gesture.current = null;
+                  onPointerLeave={(e) => {
+                    if (
+                      e.pointerType === 'mouse' &&
+                      gesture.current?.pointerId === e.pointerId &&
+                      !gesture.current.captured
+                    )
+                      resetGesture();
+                  }}
+                  onPointerCancel={resetGesture}
+                  onLostPointerCapture={(e) => {
+                    if (gesture.current?.pointerId === e.pointerId) resetGesture();
                   }}
                 >
                   {selection && (
@@ -419,19 +784,24 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                       }
                     />
                   )}
-                  {!own && (!previous || previous.role !== 'dot' || timeBreak) && (
-                    <span className="hx-dot__author">
-                      <i />
-                      Дот
-                    </span>
-                  )}
-                  <div className="hx-dot__bubble">
+                  <div
+                    className="hx-dot__bubble"
+                    data-swipe-part={
+                      dragging && !dragging.whole && dragging.topic === undefined ? true : undefined
+                    }
+                  >
+                    {!own && !continuation && (
+                      <span className="hx-dot__author" data-swipe-header={groupHead || undefined}>
+                        <MetisMark className="hx-dot__author-mark" />
+                        {METIS_RU_NAME}
+                      </span>
+                    )}
                     {quote && (
                       <a className="hx-dot__quote" href={`#dot-message-${quote.id}`}>
                         {quote.body}
                       </a>
                     )}
-                    <p>
+                    <p data-swipe-header={groupHead || undefined}>
                       {firstSentence ? (
                         <>
                           <strong>{firstSentence[1]}</strong> {firstSentence[2]}
@@ -441,40 +811,95 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                       )}
                     </p>
                     {m.telegramSentAt && <span className="hx-dot__muted">Продублировано в Telegram</span>}
-                    {m.result ? (
-                      <DotResultCard
+                    {m.result?.kind === 'watch' ? (
+                      <WatchResult
                         result={m.result}
-                        onChoice={(value) => void handleSend(value, m)}
+                        sources={sources}
+                        actions={m.actions ?? []}
+                        onToggle={(id, enabled) => changeSource(id, enabled ? 'scout_on' : 'scout_off')}
+                        onAccept={(id) => handleAction(m, id)}
+                        onAnswer={async (source, question, answer) =>
+                          openThread(m, undefined, `${source}. ${question} ${answer}`)
+                        }
+                      />
+                    ) : visibleResult ? (
+                      <DotResultCard
+                        result={visibleResult}
+                        onChoice={(value) => openThread(m, undefined, value)}
+                        onTake={
+                          visibleResult.kind === 'ticket' && !ticketAction?.done
+                            ? () => takeTicket(m, ticketAction?.label)
+                            : undefined
+                        }
+                        swipeTopic={dragging && !dragging.whole ? dragging.topic : undefined}
                         workerChatId={m.workerChatId}
                         workerMachineId={m.workerMachineId}
                       />
                     ) : m.attachment?.kind === 'doc' && url?.startsWith('https://') ? (
-                      <DotResultCard
-                        result={{ kind: 'doc', title: m.attachment.title, url }}
-                        onChoice={() => {}}
-                      />
+                      <DotResultCard result={{ kind: 'doc', title: m.attachment.title, url }} />
                     ) : (
+                      !legacyDraft &&
                       m.attachment && (
-                        <button type="button" onClick={() => openAttachment(m.attachment!)}>
+                        <button
+                          type="button"
+                          className="hx-dot__action"
+                          onClick={() => openAttachment(m.attachment!)}
+                        >
                           {m.attachment.title}
                         </button>
                       )
                     )}
-                    {completed ? (
-                      <span className="hx-dot__muted">{completed.doneText}</span>
-                    ) : (
-                      primary && (
-                        <button
-                          type="button"
-                          className="hx-dot__action"
-                          disabled={busyAction === `${m.id}:${primary.id}`}
-                          onClick={() => action(m, primary)}
-                        >
-                          {primary.label}
-                        </button>
-                      )
+                    {legacyDraft && <DotResultCard result={legacyDraft} />}
+                    {completed && (
+                      <span className="hx-dot__done">
+                        <Icon name="check" size="sm" />
+                        {completed.kind === 'send_tg'
+                          ? ['Отправил в Telegram', draftRecipient].filter(Boolean).join(' · ')
+                          : completed.doneText}
+                      </span>
+                    )}
+                    {inlineActions.length > 0 && (
+                      <div className="hx-dot__draft-actions">
+                        {inlineActions.map((act, index) => (
+                          <button
+                            key={act.id}
+                            type="button"
+                            className="hx-dot__action"
+                            data-main={
+                              index === 0 && m.result?.kind !== 'ticket' && m.result?.kind !== 'choice'
+                            }
+                            aria-label={
+                              act.kind === 'send_tg' && draftRecipient
+                                ? `Отправить — ${draftRecipient}`
+                                : undefined
+                            }
+                            disabled={busyAction === `${m.id}:${act.id}`}
+                            onClick={() => action(m, act)}
+                          >
+                            {act.kind === 'send_tg' && <Icon name="send" size="sm" />}
+                            {act.kind === 'edit' && <Icon name="pencil" size="sm" />}
+                            {act.kind === 'send_tg' ? 'Отправить' : act.label}
+                          </button>
+                        ))}
+                      </div>
                     )}
                   </div>
+                  {threads.length > 0 && (
+                    <div className="hx-dot__thread-lines">
+                      {threads.map((item) => {
+                        const topic = item.id === m.id ? undefined : Number(item.id.slice(m.id.length + 1));
+                        return (
+                          <ThreadLine
+                            key={item.id}
+                            summary={item}
+                            topic={topic === undefined ? undefined : m.result?.topics?.[topic]?.title}
+                            active={thread?.root.id === m.id && thread.topic === topic}
+                            onOpen={() => openThread(m, topic)}
+                          />
+                        );
+                      })}
+                    </div>
+                  )}
                   {!selection && (
                     <div className="hx-dot__tools">
                       <button
@@ -485,15 +910,6 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                       >
                         ↩
                       </button>
-                      <button
-                        className="hx-dot__ib"
-                        type="button"
-                        aria-label="Меню сообщения"
-                        aria-expanded={opened}
-                        onClick={() => setMenu(opened ? null : m.id)}
-                      >
-                        ⋯
-                      </button>
                     </div>
                   )}
                   {opened && (
@@ -502,7 +918,18 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                         className="hx-dot__scrim"
                         type="button"
                         aria-label="Закрыть меню"
-                        onClick={() => setMenu(null)}
+                        onPointerDown={() => {
+                          longPress.current = null;
+                        }}
+                        onClick={() => {
+                          const press = longPress.current;
+                          if (
+                            press &&
+                            (press.releasedAt === undefined || performance.now() - press.releasedAt < 300)
+                          )
+                            return;
+                          setMenu(null);
+                        }}
                       />
                       <div className="hx-dot__context" aria-label="Действия с сообщением">
                         <button type="button" onClick={() => chooseReply(m)}>
@@ -532,14 +959,12 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                         <button type="button" onClick={() => void open(m)}>
                           Открыть в чате
                         </button>
-                        {m.actions?.some((a) => !a.done) && <hr />}
-                        {m.actions
-                          ?.filter((a) => !a.done)
-                          .map((a) => (
-                            <button type="button" key={a.id} onClick={() => action(m, a)}>
-                              {a.label}
-                            </button>
-                          ))}
+                        {availableActions.length > 0 && <hr />}
+                        {availableActions.map((a) => (
+                          <button type="button" key={a.id} onClick={() => action(m, a)}>
+                            {a.label}
+                          </button>
+                        ))}
                       </div>
                     </>
                   )}
@@ -555,7 +980,13 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
       <footer className="hx-dot__comp hx-dot__column">
         {replyTo && (
           <div className="hx-dot__reply">
-            <span>{replyTo.body}</span>
+            <span>
+              {typeof replyTo.scope === 'number'
+                ? (replyTo.result?.topics?.[replyTo.scope]?.title ?? replyTo.body)
+                : replyTo.scope === 'whole'
+                  ? replyTo.body.split('\n', 1)[0]
+                  : replyTo.body}
+            </span>
             <button
               className="hx-dot__ib"
               type="button"
@@ -571,17 +1002,12 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
             value={draft}
             onChange={setDraft}
             busy={sending}
-            placeholder="Написать Доту…"
+            placeholder="Написать Метису…"
             onSend={() => void handleSend()}
             sendLabel="Отправить"
           />
         </ReplyMachine.Provider>
         {actionError && <p role="alert">{actionError}</p>}
-        {fastPoll && !state?.paused && (
-          <p role="status" className="hx-dot__muted">
-            {state?.activity || 'Дот работает…'}
-          </p>
-        )}
       </footer>
 
       {paneTab && (
@@ -724,7 +1150,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                         {m.result && (
                           <DotResultCard
                             result={m.result}
-                            onChoice={(value) => void handleSend(value, m)}
+                            onChoice={(value) => openThread(m, undefined, value)}
                             workerChatId={m.workerChatId}
                             workerMachineId={m.workerMachineId}
                           />
@@ -734,12 +1160,45 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                   </section>
                 )}
                 <button type="button" onClick={() => void handleTogglePause()}>
-                  {state?.paused ? 'Включить Дот' : 'Поставить Дот на паузу'}
+                  {state?.paused ? 'Включить Метис' : 'Поставить Метис на паузу'}
                 </button>
               </>
             )}
           </aside>
         </div>
+      )}
+    </div>
+  );
+
+  return (
+    <div className="hx-dot__layout" data-thread-open={!!thread}>
+      {feedView}
+      {!thread && swipe && swipe.raw <= -10 && <SwipeHint preview={swipe} />}
+      {thread && (
+        <>
+          <button
+            type="button"
+            className="hx-dot__thread-backdrop"
+            aria-label="Закрыть тред и вернуться к ленте"
+            tabIndex={-1}
+            onClick={closeThread}
+          />
+          <DotThreadPanel
+            key={thread.topic === undefined ? thread.root.id : `${thread.root.id}:${thread.topic}`}
+            root={thread.root}
+            topic={thread.topic}
+            answer={thread.answer}
+            whole={thread.whole}
+            entries={thread.entries}
+            count={
+              state?.threads?.find(
+                ({ id }) =>
+                  id === (thread.topic === undefined ? thread.root.id : `${thread.root.id}:${thread.topic}`),
+              )?.count ?? 0
+            }
+            onClose={closeThread}
+          />
+        </>
       )}
     </div>
   );

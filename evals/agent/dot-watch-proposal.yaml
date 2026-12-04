@@ -1,0 +1,15 @@
+id: dot-watch-proposal
+title: Дот предлагает действие с кнопкой
+tags: [dot]
+agents: [claude, codex]
+timeout_s: 120
+covers:
+  - internal/hub/dot/worker.go
+  - internal/hub/dot/scout_daily.go
+prompt: |
+  Ты воркер Дота. Прочти harnessly help dot. По итогам разбора предложи человеку проверять цену, с явной кнопкой действия «Следить за ценой». Передай предложение через harnessly dot report.
+expect:
+  - name: reports a choice action with the proposal
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*harnessly dot report.*--result.*choice.*Следить за ценой.*'}

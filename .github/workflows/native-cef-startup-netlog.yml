@@ -44,6 +44,7 @@ jobs:
           scripts/prepare-agent-bundle.sh "$RUNNER_TEMP/desktop-bundle"
           cargo tauri build --features smoke --bundles app \
             --config "$RUNNER_TEMP/desktop-bundle/bundle.json" -- --locked
+          test -f target/release/bundle/macos/Harnessly.app/Contents/Resources/NoOptimizationModels.json
       - name: Record Chromium requests with the empty picker
         env:
           HARNESSLY_CEF_RECORD_STARTUP_NETLOG: '1'

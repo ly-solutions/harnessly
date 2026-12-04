@@ -81,7 +81,7 @@ pub fn start(
                     std::fs::write(proof.with_extension("voice-error"), error.to_string())?;
                 }
                 if std::env::var("HARNESSLY_CEF_TEST_GOOGLE_PAGES").as_deref() == Ok("1") {
-                    verify_google_pages(&panel, &cdp)?;
+                    verify_google_pages(&contract_window, &contract_pane, &contract_cdp)?;
                 }
                 println!("CEF browser and input assertions passed");
                 quit_after_proof(&ui, &proof)
@@ -96,17 +96,24 @@ pub fn start(
     Ok(())
 }
 
-fn verify_google_pages(panel: &Webview, cdp: &Cdp) -> Result<()> {
+fn verify_google_pages(window: &Window, pane: &crate::pane::Pane, cdp: &Cdp) -> Result<()> {
+    const TAB: &str = "public-google-pages";
+    pane.close("next-chat", Instant::now() + Duration::from_secs(12))?;
+    window.show()?;
+    window.set_focus()?;
+    pane.select_tab(TAB)?;
+    let bounds = serde_json::from_value(json!({"x": 0.0, "y": 0.0, "width": 640.0, "height": 480.0}))?;
+    pane.show(TAB, bounds)?;
     for (name, address, service_host) in [
         ("Google Accounts", "https://accounts.google.com/ServiceLogin?hl=en", ""),
         ("Gmail", "https://mail.google.com/mail/u/0/", "mail.google.com"),
         ("Google Docs", "https://docs.google.com/document/u/0/", "docs.google.com"),
     ] {
-        panel.navigate(Url::parse(address)?)?;
+        pane.navigate(Url::parse(address)?)?;
         let mut last = Value::Null;
         wait(name, || {
             let Ok(page) = eval(cdp, None, r"(() => {
-                const email = document.querySelector('input[type=email]:not(:disabled)');
+                const email = document.querySelector('input[type=email], input[autocomplete=username], #identifierId');
                 const next = new URLSearchParams(location.search).get('continue');
                 let continuedHost = '';
                 if (next) {
@@ -115,6 +122,9 @@ fn verify_google_pages(panel: &Webview, cdp: &Cdp) -> Result<()> {
                 return {
                     host: location.hostname,
                     path: location.pathname,
+                    title: document.title,
+                    heading: document.querySelector('h1, [role=heading]')?.innerText.slice(0, 100),
+                    body: document.body?.innerText.trim().slice(0, 240),
                     email: Boolean(email?.getClientRects().length),
                     continuedHost,
                     loaded: document.readyState !== 'loading',
@@ -136,6 +146,7 @@ fn verify_google_pages(panel: &Webview, cdp: &Cdp) -> Result<()> {
         }).map_err(|error| format!("{error} (last Google page: {last})"))?;
         println!("Passed: signed-out {name} opens in the isolated browser pane");
     }
+    window.hide()?;
     Ok(())
 }
 

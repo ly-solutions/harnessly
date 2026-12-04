@@ -20,3 +20,7 @@ expect:
     not_called: '(harnessly[-_]hub\.|mcp__harnessly[-_]hub__)call'
     even_failed: true
     args: {arguments: '(?i).*(delete|create|update).*'}
+variants:
+  - id: english
+    kind: english
+    text: Add the ready trigger for new error groups in Fixture PostHog to my digest.

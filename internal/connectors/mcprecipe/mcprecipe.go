@@ -223,7 +223,7 @@ func (r Recipe) check() error {
 		return connectors.Sayf("The recipe names no id field of a thing")
 	case r.Mode != "" && !slices.Contains([]string{"digest", "notify", "agent"}, r.Mode):
 		return connectors.Sayf("The recipe's mode: digest, notify or agent")
-	case r.Via != nil && (r.Via.Call == "" || r.Via.List == "" || r.Via.NameArg == "" || r.Via.ArgsArg == ""):
+	case r.Via != nil && r.Via.Command == "" && (r.Via.Call == "" || r.Via.List == "" || r.Via.NameArg == "" || r.Via.ArgsArg == ""):
 		return connectors.Sayf("The recipe's via names the gateway's list and call tools and their arguments")
 	}
 	for _, filter := range r.Comparisons {

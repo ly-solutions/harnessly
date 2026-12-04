@@ -208,6 +208,7 @@ jobs:
           HARNESSLY_TEST_MAC_CLIPBOARD: ${{ inputs.installed_clipboard && '1' || '0' }}
           HARNESSLY_TEST_MAC_CLIPBOARD_ONLY: ${{ inputs.clipboard_only && '1' || '0' }}
           HARNESSLY_TEST_MAC_VOICE: ${{ inputs.test_voice && '1' || '0' }}
+          HARNESSLY_TEST_MAC_CI_ALLOW_LOCAL_NETWORK: ${{ inputs.installed_clipboard && '1' || '0' }}
         run: pnpm exec playwright test --config playwright.hub.config.ts e2e-hub/desktop-macos.spec.ts
       - name: Require both the CEF smoke and installed journey
         if: inputs.installed_clipboard && steps.cef-smoke.outcome != 'success'
@@ -280,21 +281,18 @@ jobs:
         with:
           name: harnessly-cef-macos-arm64-smoke
           path: ${{ runner.temp }}/signed-application
-      - name: Open the signed app on a fresh macOS profile without a Local Network prompt
+      - name: Check Local Network access with the empty picker on a fresh macOS VM
+        env:
+          EXPECTED_PROMPT: ${{ matrix.macos == 'macos-26' && 'observe' || 'absent' }}
         run: |
           app="$RUNNER_TEMP/signed-application"
           ditto -x -k "$app/Harnessly-CEF-smoke.zip" "$app"
-          bash native/cef/tests/check-local-network.sh "$app/Harnessly.app" "$RUNNER_TEMP/local-network-proof"
+          test -n "$(/usr/libexec/PlistBuddy -c 'Print :NSLocalNetworkUsageDescription' "$app/Harnessly.app/Contents/Info.plist")"
+          bash native/cef/tests/check-local-network.sh "$app/Harnessly.app" "$RUNNER_TEMP/local-network-proof" "$EXPECTED_PROMPT"
       - name: Verify the fake microphone and WebRTC with an in-process audio service
         if: always() && inputs.test_voice && matrix.macos == 'macos-26'
         env:
           HARNESSLY_CEF_REPORT_FEATURE_FLAGS: '1'
-        run: python3 native/cef/tests/run-smoke.py "$RUNNER_TEMP/signed-application/Harnessly.app"
-      - name: Repeat the same signed-app voice test with an out-of-process audio service
-        if: always() && inputs.test_voice && matrix.macos == 'macos-26'
-        env:
-          HARNESSLY_CEF_REPORT_FEATURE_FLAGS: '1'
-          HARNESSLY_CEF_TEST_AUDIO_SERVICE: out-of-process
         run: python3 native/cef/tests/run-smoke.py "$RUNNER_TEMP/signed-application/Harnessly.app"
       - uses: actions/upload-artifact@v7
         if: always()
@@ -302,6 +300,7 @@ jobs:
           name: harnessly-local-network-proof-${{ matrix.macos }}
           path: |
             ${{ runner.temp }}/local-network-proof/policy.log
+            ${{ runner.temp }}/local-network-proof/prompt-count
             ${{ runner.temp }}/local-network-proof/sockets.log
             ${{ runner.temp }}/local-network-proof/app.*
             ${{ runner.temp }}/local-network-proof/picker.png

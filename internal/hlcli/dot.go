@@ -92,24 +92,26 @@ func (c *cli) dotReport(args []string) error {
 		return nil
 	}
 	f, err := parseFlags(args, map[string]string{
-		"summary":      "summary",
-		"s":            "summary",
-		"outcome":      "outcome",
-		"body":         "body",
-		"error":        "error",
-		"watch-title":  "watch-title",
-		"watch-kind":   "watch-kind",
-		"watch-wake":   "watch-wake",
-		"watch-ref":    "watch-ref",
-		"watch-notes":  "watch-notes",
-		"doc":          "doc",
-		"result":       "result",
-		"state":        "state",
-		"watch-plan":   "watch-plan",
-		"watch-done":   "watch-done",
-		"draft":        "draft",
-		"draft-title":  "draft-title",
-		"draft-target": "draft-target",
+		"summary":            "summary",
+		"s":                  "summary",
+		"outcome":            "outcome",
+		"body":               "body",
+		"error":              "error",
+		"watch-title":        "watch-title",
+		"watch-kind":         "watch-kind",
+		"watch-wake":         "watch-wake",
+		"watch-ref":          "watch-ref",
+		"watch-notes":        "watch-notes",
+		"watch-parent":       "watch-parent",
+		"watch-parent-title": "watch-parent-title",
+		"doc":                "doc",
+		"result":             "result",
+		"state":              "state",
+		"watch-plan":         "watch-plan",
+		"watch-done":         "watch-done",
+		"draft":              "draft",
+		"draft-title":        "draft-title",
+		"draft-target":       "draft-target",
 	})
 	if err != nil {
 		return err
@@ -119,9 +121,9 @@ func (c *cli) dotReport(args []string) error {
 	}
 	outcome := strings.ToLower(strings.TrimSpace(f.values["outcome"]))
 	switch outcome {
-	case "", "quiet", "urgent", "start_task":
+	case "", "quiet", "urgent", "start_task", "thread_summary":
 	default:
-		return usageErr("--outcome is quiet, urgent, or start_task")
+		return usageErr("--outcome is quiet, urgent, start_task, or thread_summary")
 	}
 	summary := strings.TrimSpace(f.values["summary"])
 	if summary == "" && outcome != "quiet" {
@@ -176,6 +178,16 @@ func (c *cli) dotReport(args []string) error {
 		}
 		if notes := strings.TrimSpace(f.values["watch-notes"]); notes != "" {
 			item["notes"] = notes
+		}
+		if parent := strings.TrimSpace(f.values["watch-parent"]); parent != "" {
+			if strings.HasPrefix(parent, "dw_") {
+				item["parentId"] = parent
+			} else {
+				item["parentRef"] = parent
+			}
+		}
+		if ptitle := strings.TrimSpace(f.values["watch-parent-title"]); ptitle != "" {
+			item["parentTitle"] = ptitle
 		}
 		artifacts = append(artifacts, item)
 	}

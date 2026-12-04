@@ -4099,6 +4099,10 @@
         {
           "name": "result_json",
           "type": "TEXT"
+        },
+        {
+          "name": "thread_id",
+          "type": "TEXT"
         }
       ],
       "primaryKey": [
@@ -4110,6 +4114,15 @@
           "columns": [
             "user_id",
             "created_at"
+          ]
+        },
+        {
+          "name": "idx_dot_messages_thread",
+          "columns": [
+            "user_id",
+            "thread_id",
+            "created_at",
+            "id"
           ]
         }
       ]
@@ -4205,6 +4218,44 @@
       ],
       "primaryKey": [
         "user_id"
+      ]
+    },
+    "dot_thread_chats": {
+      "columns": [
+        {
+          "name": "user_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "thread_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "machine_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "conversation_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "launch_key",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "summary_entry_id",
+          "type": "TEXT",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "user_id",
+        "thread_id"
       ]
     },
     "dot_watch_items": {

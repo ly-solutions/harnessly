@@ -25,23 +25,73 @@ function Sparkline({ points }: { points: number[] }) {
 
 export function DotResultCard({
   result,
+  swipeTopic,
   onChoice,
+  onTake,
   workerChatId,
   workerMachineId,
 }: {
   result: IDotResult;
-  onChoice: (choice: string) => void;
+  swipeTopic?: number;
+  onChoice?: (choice: string) => void;
+  onTake?: () => void;
   workerChatId?: string;
   workerMachineId?: string;
 }) {
   const title = result.title;
   const url = result.url?.startsWith('https://') ? result.url : undefined;
 
+  if (result.kind === 'doc') {
+    const points = result.points?.filter((point) => typeof point !== 'number') ?? [];
+    const plurals = new Intl.PluralRules('ru');
+    const info = [
+      result.storyCount &&
+        `${result.storyCount} ${{ one: 'история', few: 'истории' }[plurals.select(result.storyCount) as 'one' | 'few'] ?? 'историй'}`,
+      result.readingMinutes &&
+        `${result.readingMinutes} ${{ one: 'минута', few: 'минуты' }[plurals.select(result.readingMinutes) as 'one' | 'few'] ?? 'минут'} чтения`,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    return (
+      <div className="hx-dot__object hx-dot__doc">
+        <div className="hx-dot__doc-meta">
+          <Icon name="file-text" size="sm" />
+          <span>{result.period ? `Документ · ${result.period}` : 'Документ'}</span>
+        </div>
+        <strong className="hx-dot__doc-title">{title || 'Документ'}</strong>
+        {points.length > 0 && (
+          <ol className="hx-dot__doc-points">
+            {points.map(({ title, meaning }, i) => (
+              <li key={i}>
+                <b>{title}</b>
+                <span>{meaning}</span>
+              </li>
+            ))}
+          </ol>
+        )}
+        {(info || url) && (
+          <div className="hx-dot__doc-footer">
+            {info && <span>{info}</span>}
+            {url && (
+              <a href={url} target="_blank" rel="noreferrer">
+                Открыть документ →
+              </a>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
   if (result.kind === 'digest') {
     return (
       <div className="hx-dot__digest">
         {result.topics?.map(({ title, lines }, index) => (
-          <section aria-label={title} key={index}>
+          <section
+            aria-label={title}
+            data-dot-topic={index}
+            data-swipe-part={swipeTopic === index || undefined}
+            key={index}
+          >
             <strong>{title}</strong>
             <ul>
               {lines.map((text, i) => (
@@ -59,10 +109,17 @@ export function DotResultCard({
     );
   }
   if (result.kind === 'choice') {
+    if (!onChoice) return null;
     return (
       <div className="hx-dot__choices">
-        {result.choices?.map((choice) => (
-          <button type="button" className="hx-dot__action" key={choice} onClick={() => onChoice(choice)}>
+        {result.choices?.map((choice, index) => (
+          <button
+            type="button"
+            className="hx-dot__action"
+            data-main={index === 0}
+            key={choice}
+            onClick={() => onChoice(choice)}
+          >
             {choice}
           </button>
         ))}
@@ -81,7 +138,9 @@ export function DotResultCard({
             </div>
             <div className="hx-dot__route-line">
               <span>{result.duration}</span>
-              <Icon name="plane" size="sm" />
+              <span className="hx-dot__route-track">
+                <Icon name="plane" size="sm" />
+              </span>
             </div>
             <div>
               <strong>{result.to}</strong>
@@ -90,14 +149,20 @@ export function DotResultCard({
           </div>
           {result.text && <span>{result.text}</span>}
         </div>
-        {(result.value || result.subtitle || url) && (
+        {(result.value || result.subtitle || url || onTake) && (
           <div className="hx-dot__ticket-stub">
             <strong>{result.value}</strong>
             <span>{result.subtitle}</span>
-            {url && (
-              <a href={url} target="_blank" rel="noreferrer">
-                Открыть рейс
-              </a>
+            {onTake ? (
+              <button type="button" className="hx-dot__action" data-main="true" onClick={onTake}>
+                Взять
+              </button>
+            ) : (
+              url && (
+                <a href={url} target="_blank" rel="noreferrer">
+                  Открыть рейс
+                </a>
+              )
             )}
           </div>
         )}
@@ -146,7 +211,7 @@ export function DotResultCard({
           <strong>{result.value}</strong>
           <span>{result.subtitle || result.text}</span>
         </div>
-        <Sparkline points={result.points ?? []} />
+        <Sparkline points={result.points?.filter((point) => typeof point === 'number') ?? []} />
       </div>
     );
   }
@@ -190,7 +255,7 @@ export function DotResultCard({
       {result.status && <span>{result.status}</span>}
     </>
   );
-  const style = `hx-dot__object hx-dot__object-head ${result.kind === 'doc' ? 'hx-dot__doc' : ''}`;
+  const style = 'hx-dot__object hx-dot__object-head';
   return url ? (
     <a className={style} href={url} target="_blank" rel="noreferrer">
       {description}

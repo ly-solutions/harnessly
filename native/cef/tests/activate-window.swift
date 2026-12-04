@@ -1,6 +1,7 @@
 import AppKit
 import CoreGraphics
 import Foundation
+import Vision
 
 func fail(_ message: String) -> Never {
     FileHandle.standardError.write(Data("\(message)\n".utf8))
@@ -74,6 +75,57 @@ func hideFrontmostTestBrowser(_ browser: NSRunningApplication) {
     up.post(tap: .cghidEventTap)
 }
 
+func allowLocalTestNetwork() throws {
+    guard ProcessInfo.processInfo.environment["HARNESSLY_TEST_MAC_CI_ALLOW_LOCAL_NETWORK"] == "1" else { return }
+    let systemDialog = "com.apple.UserNotificationCenter"
+    guard let owner = NSWorkspace.shared.frontmostApplication,
+          owner.bundleIdentifier == systemDialog else { return }
+    let capture = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+    defer { try? FileManager.default.removeItem(at: capture) }
+    let screenshot = Process()
+    screenshot.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+    screenshot.arguments = ["-x", "-D", "1", capture.path]
+    try screenshot.run()
+    screenshot.waitUntilExit()
+    guard screenshot.terminationStatus == 0 else { fail("Could not capture the local network dialog") }
+
+    let request = VNRecognizeTextRequest()
+    request.recognitionLanguages = ["en-US"]
+    try VNImageRequestHandler(url: capture, options: [:]).perform([request])
+    let lines = (request.results ?? []).compactMap { observation in
+        observation.topCandidates(1).first.map { (text: $0.string, box: observation.boundingBox) }
+    }
+    let message = lines.map { $0.text }.joined(separator: " ").lowercased()
+    guard message.contains("harnessly"), message.contains("to find"), message.contains("devices on local networks"),
+          lines.contains(where: { $0.text == "Don’t Allow" || $0.text == "Don't Allow" }),
+          let button = lines.first(where: { $0.text == "Allow" }),
+          NSWorkspace.shared.frontmostApplication?.processIdentifier == owner.processIdentifier else {
+        fail("A different system dialog is in front of the Harnessly window")
+    }
+    let screen = CGDisplayBounds(CGMainDisplayID())
+    let point = CGPoint(x: screen.minX + screen.width * button.box.midX,
+                        y: screen.minY + screen.height * (1 - button.box.midY))
+    let matching = onscreenWindows().compactMap { row -> (id: Int, area: CGFloat)? in
+        guard row[kCGWindowOwnerPID as String] as? Int == Int(owner.processIdentifier),
+              let id = row[kCGWindowNumber as String] as? Int, let rect = bounds(of: row),
+              rect.contains(point) else { return nil }
+        return (id, rect.width * rect.height)
+    }
+    guard let dialog = matching.min(by: { $0.area < $1.area }) else {
+        fail("Could not identify the visible local network dialog")
+    }
+    click(point)
+    let deadline = Date().addingTimeInterval(6)
+    repeat {
+        if !onscreenWindows().contains(where: { $0[kCGWindowNumber as String] as? Int == dialog.id }) {
+            print("Allowed the confirmed Harnessly local network prompt on the test runner")
+            return
+        }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+    } while Date() < deadline
+    fail("The local network dialog did not close after clicking Allow")
+}
+
 guard CommandLine.arguments.count == 2, let pid = Int(CommandLine.arguments[1]), pid > 1,
       let processIdentifier = pid_t(exactly: pid),
       let application = NSRunningApplication(processIdentifier: processIdentifier),
@@ -84,6 +136,7 @@ print("Foreground before returning by mouse: \(foreground()); target PID \(pid)"
 guard CGPreflightPostEventAccess() else {
     fail("The runner has no permission to post a native mouse event")
 }
+try allowLocalTestNetwork()
 
 var point = findTitleBar(of: pid, for: 1)
 if point == nil,
@@ -114,5 +167,13 @@ guard let point else {
     }
     fail("Harnessly has no exposed title bar to click; foreground: \(foreground())")
 }
+try allowLocalTestNetwork()
 click(point)
-print("Posted a native click to the visible Harnessly window")
+RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+if NSWorkspace.shared.frontmostApplication?.processIdentifier != processIdentifier {
+    print("Foreground after the first click: \(foreground())")
+    try allowLocalTestNetwork()
+    if let target = findTitleBar(of: pid, for: 2) { click(target) }
+    RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+}
+print("Posted a native click to the visible Harnessly window; foreground: \(foreground())")

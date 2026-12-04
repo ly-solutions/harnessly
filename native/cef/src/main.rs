@@ -252,17 +252,35 @@ fn entry() -> Result<()> {
             "PreconnectToSearch",
             "SearchEnginePreconnect2",
         ])
-        .enable_features(["SkipListAccountsWithoutGaiaCookies"])
+        .enable_features([
+            "EnableIPv6ReachabilityOverride",
+            "SkipListAccountsWithoutGaiaCookies",
+        ])
         .command_line_args([
             ("--site-per-process", None::<String>),
             ("--disable-background-networking", None),
             ("--disable-component-update", None),
             ("--disable-field-trial-config", None),
             ("--disable-sync", None),
-        ])
-        // CEF 154 still starts the model manifest installer with updates disabled.
-        // Harnessly updates the embedded browser through Sparkle.
-        .command_line_arg("--component-updater", Some("url-source=https://127.0.0.1:0"));
+        ]);
+    #[cfg(target_os = "macos")]
+    let runtime = {
+        let executable = std::env::current_exe()?;
+        let manifest = executable
+            .ancestors()
+            .nth(2)
+            .map(|contents| contents.join("Resources/NoOptimizationModels.json"));
+        if let Some(manifest) = manifest.filter(|path| path.is_file()) {
+            // CEF 154 runs the on-device AI manifest broker even with component updates off.
+            // The bundled empty manifest suppresses that one download.
+            runtime.command_line_arg(
+                "--optimization-guide-manifest-override",
+                Some(manifest.to_string_lossy()),
+            )
+        } else {
+            runtime
+        }
+    };
     #[cfg(feature = "smoke")]
     let runtime = if let Ok(path) = std::env::var("HARNESSLY_CEF_TEST_STARTUP_NETLOG") {
         runtime
