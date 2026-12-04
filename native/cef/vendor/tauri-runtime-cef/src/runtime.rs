@@ -2776,6 +2776,17 @@ wrap_with_args! {
             let value = CefString::from(&command_line.switch_value(Some(&key))).to_string();
             eprintln!("CEF browser switch --{name}={value}");
           }
+          for name in [
+            "remote-debugging-port",
+            "remote-debugging-pipe",
+            "site-per-process",
+            "use-fake-device-for-media-stream",
+            "disable-audio-input",
+            "use-file-for-fake-audio-capture",
+          ] {
+            let key = CefString::from(name);
+            eprintln!("CEF browser switch --{name}: {}", command_line.has_switch(Some(&key)) == 1);
+          }
         }
       }
     }

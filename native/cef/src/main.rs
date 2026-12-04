@@ -244,16 +244,23 @@ fn entry() -> Result<()> {
         .deep_link_schemes(["harnessly"])
         // Cast discovery requests macOS Local Network access as soon as the picker opens.
         .disable_features(["MediaRouter", "DialMediaRouteProvider", "CastMediaRouteProvider"])
-        .command_line_arg("site-per-process", None::<String>);
+        .command_line_arg("--site-per-process", None::<String>);
     #[cfg(all(feature = "smoke", target_os = "macos"))]
     let runtime = if let Some(recording) = microphone::fake_recording() {
         // The loopback peers in Apple's CI VM cannot resolve each other's mDNS
         // candidates. Keep this override with the fake device, out of release.
+        let runtime = runtime.disable_features(["WebRtcHideLocalIpsWithMdns"]);
+        let runtime = if std::env::var("HARNESSLY_CEF_TEST_AUDIO_SERVICE").as_deref()
+            == Ok("out-of-process")
+        {
+            runtime.enable_features(["AudioServiceOutOfProcess"])
+        } else {
+            runtime.disable_features(["AudioServiceOutOfProcess"])
+        };
         runtime
-            .disable_features(["WebRtcHideLocalIpsWithMdns", "AudioServiceOutOfProcess"])
-            .command_line_arg("use-fake-device-for-media-stream", None::<String>)
-            .command_line_arg("disable-audio-input", None::<String>)
-            .command_line_arg("use-file-for-fake-audio-capture", Some(recording))
+            .command_line_arg("--use-fake-device-for-media-stream", None::<String>)
+            .command_line_arg("--disable-audio-input", None::<String>)
+            .command_line_arg("--use-file-for-fake-audio-capture", Some(recording))
     } else {
         runtime
     };

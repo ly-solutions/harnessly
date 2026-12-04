@@ -268,8 +268,12 @@ jobs:
   local-network:
     needs: macos
     if: ${{ !cancelled() && needs.macos.outputs.signed-smoke-app != '' && (github.ref == 'refs/heads/main' || inputs.installed_clipboard || inputs.test_voice) }}
-    runs-on: macos-15
-    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        macos: [macos-15, macos-26]
+    runs-on: ${{ matrix.macos }}
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -281,11 +285,23 @@ jobs:
           app="$RUNNER_TEMP/signed-application"
           ditto -x -k "$app/Harnessly-CEF-smoke.zip" "$app"
           bash native/cef/tests/check-local-network.sh "$app/Harnessly.app" "$RUNNER_TEMP/local-network-proof"
+      - name: Verify the fake microphone and WebRTC with an in-process audio service
+        if: always() && inputs.test_voice && matrix.macos == 'macos-26'
+        env:
+          HARNESSLY_CEF_REPORT_FEATURE_FLAGS: '1'
+        run: python3 native/cef/tests/run-smoke.py "$RUNNER_TEMP/signed-application/Harnessly.app"
+      - name: Repeat the same signed-app voice test with an out-of-process audio service
+        if: always() && inputs.test_voice && matrix.macos == 'macos-26'
+        env:
+          HARNESSLY_CEF_REPORT_FEATURE_FLAGS: '1'
+          HARNESSLY_CEF_TEST_AUDIO_SERVICE: out-of-process
+        run: python3 native/cef/tests/run-smoke.py "$RUNNER_TEMP/signed-application/Harnessly.app"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: harnessly-local-network-proof
+          name: harnessly-local-network-proof-${{ matrix.macos }}
           path: |
             ${{ runner.temp }}/local-network-proof/policy.log
+            ${{ runner.temp }}/local-network-proof/sockets.log
             ${{ runner.temp }}/local-network-proof/app.*
             ${{ runner.temp }}/local-network-proof/picker.png
