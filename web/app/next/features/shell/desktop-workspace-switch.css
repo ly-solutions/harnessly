@@ -38,6 +38,17 @@
   border-radius: 50%;
   background: var(--hx-bg-window);
 }
+.hx-desktop-workspaces__error {
+  position: fixed;
+  inset: 62px auto auto 18px;
+  z-index: 66;
+  padding: var(--hx-space-2);
+  border: 1px solid var(--hx-border);
+  border-radius: var(--hx-radius-sm);
+  background: var(--hx-bg-raised);
+  color: var(--hx-fg-1);
+  font-size: var(--hx-text-sm);
+}
 .hx-app:has(> .hx-desktop-workspaces) .hx-sidebar .hx-brand {
   padding-inline-start: calc(var(--hx-space-2) + 37px);
 }
