@@ -36,7 +36,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: native-cef-${{ github.ref }}
+  group: native-cef-sparkle-preview-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -111,8 +111,16 @@ jobs:
           ln "$bin/harnessly-machine" "$bin/agent"
           echo "HARNESSLY_RUNTIME_BUNDLE=$bin" >> "$GITHUB_ENV"
           echo "E2E_BIN_DIR=$bin" >> "$GITHUB_ENV"
-      - name: Stage the Agent before signing either app
-        run: scripts/prepare-agent-bundle.sh "$RUNNER_TEMP/desktop-bundle"
+      - name: Stage the Agent and Sparkle before signing the preview
+        run: |
+          scratch="$RUNNER_TEMP/notch-sparkle"
+          mkdir -p "$scratch"
+          version=2.10.1
+          curl -fsSL --retry 3 "https://github.com/sparkle-project/Sparkle/releases/download/$version/Sparkle-$version.tar.xz" -o "$scratch/sparkle.tar.xz"
+          printf '%s  %s\n' 1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27 "$scratch/sparkle.tar.xz" | shasum -a 256 --check
+          tar -xJf "$scratch/sparkle.tar.xz" -C "$scratch"
+          jq -n --arg framework "$scratch/Sparkle.framework" '{bundle:{macOS:{frameworks:[$framework]}}}' > "$scratch/cef-preview.json"
+          scripts/prepare-agent-bundle.sh "$RUNNER_TEMP/desktop-bundle" "$scratch/cef-preview.json"
       - name: Bundle and sign with the CEF sandbox enabled
         env:
           TAURI_CEF_HELPER_USE_APP_BINARY: "1"
@@ -125,6 +133,7 @@ jobs:
           test -d "$app"
           echo "CEF_BUNDLE=$PWD/$app" >> "$GITHUB_ENV"
           test -d "$app/Contents/Frameworks/Chromium Embedded Framework.framework"
+          test -d "$app/Contents/Frameworks/Sparkle.framework"
           find "$app/Contents/Frameworks" -name '*Helper*.app' -print | tee "$RUNNER_TEMP/cef-helpers"
           test -s "$RUNNER_TEMP/cef-helpers"
           codesign --verify --deep --strict --verbose=2 "$app"
