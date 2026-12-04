@@ -25,7 +25,7 @@ use crate::{
     xpc,
 };
 
-const PICKER: &str = "workspace-picker";
+pub(crate) const PICKER: &str = "workspace-picker";
 const LOCAL_COMMANDS: &[&str] = &[
     "desktop-bootstrap",
     "desktop-add-workspace",
@@ -48,12 +48,44 @@ pub struct Desktop {
 pub struct ShellWindow {
     pub ui: Webview,
     pub ui_cdp: Arc<Cdp>,
-    pub pane: Arc<Pane>,
+    workspace: Uuid,
+    browser_profile: Uuid,
+    pane: Arc<Mutex<Option<Arc<Pane>>>>,
 }
 
 impl ShellWindow {
     fn window(&self) -> Window {
         self.ui.window()
+    }
+
+    pub(crate) fn browser_pane(&self) -> Option<Arc<Pane>> {
+        self.pane.lock().unwrap().clone()
+    }
+
+    pub(crate) fn ensure_browser_pane(&self) -> Result<Arc<Pane>> {
+        if let Some(pane) = self.browser_pane() {
+            return Ok(pane);
+        }
+        let shell = self.clone();
+        Ok(on_main(self.ui.app_handle().clone(), move |app| {
+            if app.state::<DesktopState>().lock().unwrap().active != Some(shell.workspace) {
+                return Err("ui_unavailable: the workspace is no longer active".into());
+            }
+            if let Some(pane) = shell.browser_pane() {
+                return Ok(pane);
+            }
+            // Creation is serialized on the AppKit thread. Don't hold a mutex
+            // across CEF calls, which can run callbacks while creating the view.
+            let pane = Pane::new(
+                &shell.window(),
+                shell.ui.clone(),
+                shell.browser_profile,
+                shell.workspace,
+            )?;
+            pane.install_takeover()?;
+            *shell.pane.lock().unwrap() = Some(pane.clone());
+            Ok(pane)
+        })?)
     }
 }
 
@@ -87,29 +119,77 @@ pub fn setup(
             show_picker(app.handle())?;
         }
     }
-    let switch = tauri::menu::MenuItemBuilder::with_id("switch-workspace", "Switch workspace")
+    let updates = crate::updates::start(app.handle());
+    install_menu(app.handle(), updates)?;
+    Ok(())
+}
+
+pub(crate) fn install_menu(app: &AppHandle, updates: bool) -> Result<()> {
+    use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
+
+    let settings = MenuItemBuilder::with_id("settings", "Настройки…")
+        .accelerator("Cmd+,")
+        .build(app)?;
+    let update = MenuItemBuilder::with_id("check-for-updates", "Проверить обновления…")
+        .enabled(updates)
+        .build(app)?;
+    let app_menu = SubmenuBuilder::new(app, "Harnessly")
+        .about_with_text("О программе Harnessly", None)
+        .item(&update)
+        .separator()
+        .item(&settings)
+        .separator()
+        .services()
+        .separator()
+        .hide()
+        .hide_others()
+        .show_all()
+        .separator()
+        .quit()
+        .build()?;
+    // The AppKit responder chain routes these selectors to the focused CEF
+    // child view. Handling them as desktop bridge commands would lose focus.
+    let edit = SubmenuBuilder::new(app, "Правка")
+        .undo_with_text("Отменить")
+        .redo_with_text("Повторить")
+        .separator()
+        .cut_with_text("Вырезать")
+        .copy_with_text("Скопировать")
+        .paste_with_text("Вставить")
+        .select_all_with_text("Выбрать всё")
+        .build()?;
+    let view = SubmenuBuilder::new(app, "Вид")
+        .fullscreen_with_text("Полноэкранный режим")
+        .build()?;
+    let switch = MenuItemBuilder::with_id("switch-workspace", "Сменить пространство…")
         .accelerator("Cmd+Ctrl+S")
         .build(app)?;
-    let spaces = tauri::menu::SubmenuBuilder::new(app, "Workspaces")
+    let windows = SubmenuBuilder::new(app, "Окно")
         .item(&switch)
+        .separator()
+        .minimize()
+        .maximize()
+        .close_window()
+        .separator()
+        .bring_all_to_front()
         .build()?;
-    let mut app_menu = tauri::menu::SubmenuBuilder::new(app, "Harnessly");
-    if crate::updates::start(app.handle()) {
-        app_menu = app_menu.text("check-for-updates", "Check for Updates…");
-    }
-    let app_menu = app_menu.quit().build()?;
-    let browser = tauri::menu::SubmenuBuilder::new(app, "Browser")
+    let browser = SubmenuBuilder::new(app, "Browser")
         .text("take-browser", "Take control")
         .text("return-browser", "Return control to agent")
         .build()?;
-    let help = tauri::menu::SubmenuBuilder::new(app, "Справка")
-        .text("copy-diagnostics", "Скопировать диагностику")
+    let help = SubmenuBuilder::new(app, "Справка")
+        .text("desktop-help", "Справка Harnessly")
         .build()?;
     app.set_menu(
-        tauri::menu::MenuBuilder::new(app)
-            .items(&[&app_menu, &spaces, &browser, &help])
+        MenuBuilder::new(app)
+            .items(&[&app_menu, &edit, &view, &windows, &browser, &help])
             .build()?,
     )?;
+    #[cfg(target_os = "macos")]
+    {
+        windows.set_as_windows_menu_for_nsapp()?;
+        help.set_as_help_menu_for_nsapp()?;
+    }
     Ok(())
 }
 
@@ -149,8 +229,16 @@ pub fn events(app: &AppHandle, event: RunEvent) {
 }
 
 pub fn menu(app: &AppHandle, id: &str) {
-    if id == "copy-diagnostics" {
-        crate::diagnostics::copy(app);
+    if id == "settings" {
+        if let Err(error) = open_workspace_section(app, "settings") {
+            eprintln!("Could not open settings: {error}");
+        }
+        return;
+    }
+    if id == "desktop-help" {
+        if let Err(error) = open_workspace_section(app, "help") {
+            eprintln!("Could not open help: {error}");
+        }
         return;
     }
     if id == "check-for-updates" {
@@ -181,14 +269,43 @@ pub fn menu(app: &AppHandle, id: &str) {
     }
     if let Some(state) = app.try_state::<DesktopState>() {
         let desktop = state.lock().unwrap();
-        if let Some(shell) = desktop.active.and_then(|id| desktop.windows.get(&id)) {
+        if let Some(pane) = desktop
+            .active
+            .and_then(|id| desktop.windows.get(&id))
+            .and_then(ShellWindow::browser_pane)
+        {
             match id {
-                "take-browser" => shell.pane.owner.human(),
-                "return-browser" => shell.pane.release(),
+                "take-browser" => pane.owner.human(),
+                "return-browser" => pane.release(),
                 _ => {}
             }
         }
     }
+}
+
+fn open_workspace_section(app: &AppHandle, section: &str) -> Result<()> {
+    let active = {
+        let state = app.state::<DesktopState>();
+        let desktop = state.lock().unwrap();
+        desktop
+            .active
+            .map(|id| desktop.registry.get(id))
+            .transpose()?
+    };
+    if let Some(workspace) = active {
+        let shell = open_workspace(app, workspace.id, true)?;
+        let mut address = workspace.url;
+        address.set_path(&format!(
+            "{}/agents/{section}",
+            address.path().trim_end_matches('/')
+        ));
+        address.set_query(None);
+        address.set_fragment(None);
+        shell.ui.navigate(address)?;
+    } else {
+        show_picker(app)?;
+    }
+    Ok(())
 }
 
 fn parse_add_link(url: &Url) -> Option<Url> {
@@ -206,6 +323,13 @@ fn parse_add_link(url: &Url) -> Option<Url> {
     crate::hub_url(&value).ok()
 }
 
+#[derive(Debug, PartialEq, Eq)]
+struct GateDraft {
+    id: String,
+    item: u8,
+    option: String,
+}
+
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NotificationTarget {
@@ -216,6 +340,8 @@ pub struct NotificationTarget {
     conversation_id: String,
     #[serde(default)]
     url: String,
+    #[serde(skip)]
+    gate_draft: Option<GateDraft>,
 }
 
 fn parse_notification_link(url: &Url) -> Option<NotificationTarget> {
@@ -226,7 +352,7 @@ fn parse_notification_link(url: &Url) -> Option<NotificationTarget> {
         return None;
     }
     let fields = url.query_pairs().collect::<Vec<_>>();
-    if fields.len() != 3 {
+    if !matches!(fields.len(), 3 | 6) {
         return None;
     }
     let value = |key| {
@@ -248,11 +374,39 @@ fn parse_notification_link(url: &Url) -> Option<NotificationTarget> {
     if !valid_id(machine_id) || !valid_id(conversation_id) {
         return None;
     }
+    let gate_draft = if fields.len() == 6 {
+        let id = value("gateId")?;
+        let item = value("gateItem")?.parse::<u8>().ok()?;
+        let option = value("gateOption")?;
+        let valid_token = |value: &str, max| {
+            !value.is_empty()
+                && value.len() <= max
+                && value.bytes().all(|byte| {
+                    byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b':' | b'.')
+                })
+        };
+        if !(id.starts_with("q:") || id.starts_with("p:"))
+            || id.len() <= 2
+            || !valid_token(id, 256)
+            || item > 3
+            || !valid_token(option, 128)
+        {
+            return None;
+        }
+        Some(GateDraft {
+            id: id.into(),
+            item,
+            option: option.into(),
+        })
+    } else {
+        None
+    };
     Some(NotificationTarget {
         workspace_id,
         machine_id: machine_id.to_owned(),
         conversation_id: conversation_id.to_owned(),
         url: String::new(),
+        gate_draft,
     })
 }
 
@@ -271,6 +425,14 @@ pub fn open_notification(app: &AppHandle, target: NotificationTarget) -> Result<
             "c",
             &format!("agent:{}:{}", target.machine_id, target.conversation_id),
         );
+        if let Some(draft) = &target.gate_draft {
+            let hash = url::form_urlencoded::Serializer::new(String::new())
+                .append_pair("hlGateDraft", &draft.id)
+                .append_pair("hlGateItem", &draft.item.to_string())
+                .append_pair("hlGateOption", &draft.option)
+                .finish();
+            address.set_fragment(Some(&hash));
+        }
     } else if let Ok(url) = address.join(&target.url)
         && crate::is_web_url(&url)
         && url.origin() == address.origin()
@@ -304,6 +466,8 @@ fn show_picker(app: &AppHandle) -> Result<Webview> {
         .min_inner_size(470.0, 440.0)
         .build()?;
     hide_on_close(&window);
+    #[cfg(target_os = "macos")]
+    crate::startup_window::restore_geometry(&window)?;
     let mut builder =
         WebviewBuilder::<tauri::DynRuntime>::new(PICKER, WebviewUrl::App("index.html".into()))
             .on_navigation(move |url| url.origin() == navigation_origin)
@@ -317,7 +481,10 @@ fn show_picker(app: &AppHandle) -> Result<Webview> {
         .as_cef_webview_attributes_mut()
         .ok_or("Expected the CEF runtime")?
         .ipc_origin = Some(local_origin);
-    Ok(window.add_child(builder)?)
+    let view = window.add_child(builder)?;
+    #[cfg(target_os = "macos")]
+    crate::startup_window::reveal_on_paint(&view, &local_origin)?;
+    Ok(view)
 }
 
 fn hide_on_close(window: &Window) {
@@ -340,21 +507,25 @@ fn create_window(app: &AppHandle, workspace: &Workspace, visible: bool) -> Resul
         .build()?;
     hide_on_close(&window);
     #[cfg(feature = "smoke")]
-    crate::startup_mark("window_created");
+    crate::startup_mark("window_adopted");
+    #[cfg(target_os = "macos")]
+    crate::startup_window::restore_geometry(&window)?;
+    let size = window
+        .inner_size()?
+        .to_logical::<f64>(window.scale_factor()?);
     let ui = crate::hub_view(
         &window,
         &format!("ui-{id}"),
         workspace.url.clone(),
         id,
-        1200.0,
-        800.0,
+        size.width,
+        size.height,
     )?;
+    #[cfg(target_os = "macos")]
+    crate::startup_window::reveal_on_paint(&ui, &workspace.url.origin())?;
     #[cfg(feature = "smoke")]
     crate::startup_mark("hub_view_created");
     let ui_cdp = Arc::new(Cdp::new(ui.clone())?);
-    let pane = Pane::new(&window, ui.clone(), workspace.browser_profile, id)?;
-    #[cfg(feature = "smoke")]
-    crate::startup_mark("pane_created");
     let target = ui.clone();
     let parent = window.clone();
     window.on_window_event(move |event| {
@@ -364,7 +535,13 @@ fn create_window(app: &AppHandle, workspace: &Workspace, visible: bool) -> Resul
             let _ = target.set_size(size.to_logical::<f64>(scale));
         }
     });
-    Ok(ShellWindow { ui, ui_cdp, pane })
+    Ok(ShellWindow {
+        ui,
+        ui_cdp,
+        workspace: id,
+        browser_profile: workspace.browser_profile,
+        pane: Arc::new(Mutex::new(None)),
+    })
 }
 
 pub fn open_workspace(app: &AppHandle, id: Uuid, show: bool) -> Result<ShellWindow> {
@@ -384,6 +561,8 @@ pub fn open_workspace(app: &AppHandle, id: Uuid, show: bool) -> Result<ShellWind
     let shell = if let Some(existing) = existing {
         existing
     } else {
+        // On launch let AppKit show the workspace surface while Chromium
+        // creates the hosted hub and its companion browser profile.
         let first_window = show && app.get_webview(PICKER).is_none() && old.is_none();
         let shell = create_window(app, &workspace, first_window)?;
         state.lock().unwrap().windows.insert(id, shell.clone());
@@ -391,7 +570,9 @@ pub fn open_workspace(app: &AppHandle, id: Uuid, show: bool) -> Result<ShellWind
     };
     if show {
         if let Some(old) = old {
-            old.pane.owner.human();
+            if let Some(pane) = old.browser_pane() {
+                pane.owner.human();
+            }
             old.window().hide()?;
         }
         {
@@ -402,10 +583,9 @@ pub fn open_workspace(app: &AppHandle, id: Uuid, show: bool) -> Result<ShellWind
                 picker.window().hide()?;
             }
         }
-        shell.pane.install_takeover()?;
         shell.window().show()?;
         #[cfg(feature = "smoke")]
-        crate::startup_mark("window_show_requested");
+        crate::startup_mark("workspace_ready_to_show");
         shell.window().set_focus()?;
         xpc::activate(id);
     }
@@ -575,7 +755,9 @@ pub async fn desktop_remove_workspace(
                 desktop.windows.remove(&workspace.id)
             };
             if let Some(shell) = shell {
-                shell.pane.owner.human();
+                if let Some(pane) = shell.browser_pane() {
+                    pane.owner.human();
+                }
                 shell.window().destroy()?;
             }
             Ok(())
@@ -614,6 +796,28 @@ pub fn err(error: impl std::fmt::Display) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn gate_draft_link_is_scoped_to_one_conversation_and_option() {
+        let base = "harnessly://open-workspace?workspaceId=2016a191-f973-472a-bc40-86595c8df27a&machineId=mac&conversationId=tab-a";
+        let parse = |suffix: &str| {
+            parse_notification_link(&Url::parse(&format!("{base}{suffix}")).unwrap())
+        };
+        assert!(parse("").unwrap().gate_draft.is_none());
+        assert_eq!(
+            parse("&gateId=q%3Acursor&gateItem=1&gateOption=2")
+                .unwrap()
+                .gate_draft,
+            Some(GateDraft {
+                id: "q:cursor".into(),
+                item: 1,
+                option: "2".into()
+            })
+        );
+        assert!(parse("&gateId=q%3Acursor&gateItem=1").is_none());
+        assert!(parse("&gateId=q%3Acursor&gateItem=5&gateOption=2").is_none());
+        assert!(parse("&gateId=unknown&gateItem=1&gateOption=2").is_none());
+    }
+
     #[test]
     fn deep_link_only_prefills_a_hub() {
         let parsed = |value: &str| parse_add_link(&Url::parse(value).unwrap());

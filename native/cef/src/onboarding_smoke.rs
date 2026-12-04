@@ -42,24 +42,24 @@ pub fn start_relaunch(app: &AppHandle, proof: PathBuf) -> Result<()> {
     thread::spawn(move || {
         let measure = || -> Result<()> {
             let chat = Cdp::new(ui)?;
-            let document = when(
-                &chat,
-                "interactive hub after relaunch",
-                45,
-                r"new Promise(resolve => requestAnimationFrame(() => {
-                    const field = document.querySelector('.hx-stage .hx-composer__input');
-                    if (!field || field.disabled || !document.hasFocus()) return resolve(null);
-                    requestAnimationFrame(() => {
-                        const navigation = performance.getEntriesByType('navigation')[0];
-                        resolve({
-                            documentReadyMs: performance.now(),
-                            responseStartMs: navigation.responseStart,
+            let mut last = Value::Null;
+            let document = wait("interactive hub after relaunch", 45, || {
+                last = evaluate(
+                    &chat,
+                    r"(() => {
+                        const field = document.querySelector('.hx-composer__input');
+                        const nav = performance.getEntriesByType('navigation')[0];
+                        return {
+                            ready: Boolean(field && !field.disabled && field.getClientRects().length),
+                            path: location.pathname, visibility: document.visibilityState,
+                            documentReadyMs: performance.now(), responseStartMs: nav?.responseStart,
                             firstPaint: performance.getEntriesByType('paint').map(p => [p.name, p.startTime]),
                             transferBytes: performance.getEntriesByType('resource').reduce((n, r) => n + r.transferSize, 0)
-                        });
-                    });
-                }))",
-            )?;
+                        };
+                    })()",
+                )?;
+                Ok((last["ready"] == true).then(|| last.clone()))
+            }).map_err(|error| format!("{error}, last document: {last}"))?;
             crate::startup_mark("hub_interactive");
             fs::write(proof, serde_json::to_vec(&document)?)?;
             Ok(())
@@ -265,7 +265,8 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
         let visible = desktop
             .windows
             .get(&id)
-            .is_some_and(|shell| shell.pane.browser_is_visible());
+            .and_then(|shell| shell.browser_pane())
+            .is_some_and(|pane| pane.browser_is_visible());
         Ok(visible.then_some(id))
     })?;
     println!("Desktop journey: hosted web opened a visible native CEF pane");

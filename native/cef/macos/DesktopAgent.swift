@@ -1,22 +1,8 @@
-import AppKit
 import Foundation
 import ServiceManagement
 import UserNotifications
 
 typealias ByteReply = @convention(c) (UnsafeRawPointer?, Int, UnsafeMutableRawPointer?) -> Void
-
-@_cdecl("hl_cef_diagnostics_display_rate")
-func diagnosticsDisplayRate(_ handle: UnsafeRawPointer) -> UInt32 {
-    let window = Unmanaged<NSWindow>.fromOpaque(handle).takeUnretainedValue()
-    return UInt32(window.screen?.maximumFramesPerSecond ?? NSScreen.main?.maximumFramesPerSecond ?? 0)
-}
-
-@_cdecl("hl_cef_diagnostics_clipboard")
-func diagnosticsClipboard(_ text: UnsafePointer<CChar>) {
-    let pasteboard = NSPasteboard.general
-    pasteboard.clearContents()
-    pasteboard.setString(String(cString: text), forType: .string)
-}
 
 // XPC may report a connection error and finish an invocation concurrently.
 private final class ReplyOnce: @unchecked Sendable {

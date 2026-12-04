@@ -1,11 +1,12 @@
 mod bridge;
 mod cdp;
 mod desktop;
-mod diagnostics;
 mod hotkey;
 mod pane;
 mod signin;
 mod spaces;
+#[cfg(target_os = "macos")]
+mod startup_window;
 mod updates;
 mod xpc;
 
@@ -19,9 +20,11 @@ mod takeover;
 #[cfg(feature = "smoke")]
 mod smoke;
 
+#[cfg(all(feature = "smoke", target_os = "macos"))]
+mod editor_smoke;
+
 #[cfg(feature = "smoke")]
 mod onboarding_smoke;
-
 #[cfg(feature = "smoke")]
 mod performance_smoke;
 
@@ -221,6 +224,12 @@ fn entry() -> Result<()> {
         .root_cache_path(cache)
         .deep_link_schemes(["harnessly"])
         .command_line_arg("site-per-process", None::<String>);
+    #[cfg(target_os = "macos")]
+    let runtime = if let Some(registry) = registry.as_ref().filter(|_| !background) {
+        startup_window::prepare(runtime, registry, pending_url.is_some())?
+    } else {
+        runtime
+    };
     let app = tauri::Builder::default()
         .runtime(runtime)
         .invoke_handler(tauri::generate_handler![
@@ -239,6 +248,7 @@ fn entry() -> Result<()> {
             startup_mark("cef_initialized");
             #[cfg(feature = "smoke")]
             if let Some(proof) = legacy_smoke {
+                desktop::install_menu(app.handle(), false)?;
                 let hub = pending_url.ok_or("CEF smoke requires a test hub URL")?;
                 let (ui, panel) = open_shell(app.handle(), hub.clone(), Uuid::new_v4())?;
                 let owner = cdp::InputOwner::default();

@@ -211,11 +211,16 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
       const cef = JSON.parse(readFileSync(proof, 'utf8'));
       cef.idle = idle;
       cef.firstWindowMs = await firstWindow;
-      cef.startup = await measureStartup(binary, stack.root, profile);
+      const startupError: string[] = [];
+      cef.startup = await measureStartup(binary, stack.root, profile).catch((error: unknown) => {
+        startupError.push(String(error));
+        return null;
+      });
       const chrome = await measureChrome(stack.root, cef.address, page.context());
       const evidence = JSON.stringify({ cef, chrome }, null, 2);
       console.log(evidence);
       await testInfo.attach('desktop performance', { body: evidence, contentType: 'application/json' });
+      expect(startupError).toEqual([]);
       return;
     }
 
