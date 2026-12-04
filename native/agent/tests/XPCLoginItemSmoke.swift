@@ -52,6 +52,29 @@ struct XPCLoginItemSmoke {
         guard let negotiatedVersion else { throw Failure.connectionClosed }
         guard negotiatedVersion == HLAgentXPCVersion else { throw Failure.incompatibleVersion }
         try verifyAccess(proxy, peer)
+        try verifyBookmark()
+    }
+
+    private static func verifyBookmark() throws {
+        let scratch = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let before = scratch.appendingPathComponent("before", isDirectory: true)
+        let after = scratch.appendingPathComponent("after", isDirectory: true)
+        try FileManager.default.createDirectory(at: before, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        guard let bookmark = before.path.withCString(createFolderBookmark) else {
+            throw Failure.access("Could not create a bookmark for an approved directory")
+        }
+        defer { free(bookmark) }
+        try FileManager.default.moveItem(at: before, to: after)
+        guard let resolved = resolveFolderBookmark(bookmark) else {
+            throw Failure.access("Folder bookmark did not resolve after rename")
+        }
+        defer { free(resolved) }
+        guard String(cString: resolved) == after.path else {
+            throw Failure.access("Folder bookmark did not follow the approved directory")
+        }
+        print("Folder bookmark resolved the approved directory after rename.")
     }
 
     private static func agentReply(_ payload: [String: Any], _ send: (Data, @escaping (Data) -> Void) -> Void) throws -> [String: Any] {

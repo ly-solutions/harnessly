@@ -120,7 +120,7 @@ jobs:
           PLIST
           swiftc -target "$(uname -m)-apple-macosx14.0" -swift-version 5 -parse-as-library \
             -import-objc-header native/bridge/AgentXPC.gen.h \
-            native/bridge/AgentXPCSigning.swift native/agent/tests/XPCLoginItemSmoke.swift -o "$entry"
+            native/bridge/AgentXPCSigning.swift native/agent/FolderBookmarks.swift native/agent/tests/XPCLoginItemSmoke.swift -o "$entry"
           codesign --force --options runtime --sign - "$app"
           codesign --verify --deep --strict "$app"
           "$entry"
