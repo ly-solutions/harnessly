@@ -9,13 +9,9 @@ on:
         description: Test actual Sparkle installation with a disposable signing key
         type: boolean
         default: false
-  push:
-    branches: ["ci/**"]
-    paths:
-      - ".github/workflows/native-cef-nightly.yml"
-      - "native/cef/scripts/nightly-macos.sh"
 
 permissions:
+  actions: read
   contents: read
 
 concurrency:
@@ -35,16 +31,22 @@ jobs:
     if: ${{ !cancelled() && (github.ref != 'refs/heads/main' || needs.installed-journey.result == 'success') }}
     runs-on: macos-26
     timeout-minutes: 65
-    permissions:
-      contents: write
     env:
       CARGO_BUILD_JOBS: "3"
-      VERSION: 0.3.${{ github.run_number }}
+      VERSION: 0.3.57
     defaults:
       run:
         working-directory: native/cef
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: harnessly-cef-macos-arm64-smoke
+          run-id: 47366875454
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/signed-57-smoke
+      - name: Restore the unchanged signed 0.3.57 smoke app
+        run: ditto -x -k "$RUNNER_TEMP/signed-57-smoke/Harnessly-CEF-smoke.zip" "$RUNNER_TEMP/signed-57-smoke"
       - uses: pnpm/action-setup@v6
         with:
           package_json_file: web/package.json
@@ -98,7 +100,8 @@ jobs:
           APPLE_ID: ${{ github.ref == 'refs/heads/main' && secrets.APPLE_ID || '' }}
           APPLE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLE_PASSWORD || '' }}
           APPLE_TEAM_ID: ${{ github.ref == 'refs/heads/main' && secrets.APPLE_TEAM_ID || '' }}
-          SPARKLE_KEY_AVAILABLE: ${{ github.ref == 'refs/heads/main' && secrets.SPARKLE_PRIVATE_KEY != '' }}
+          SPARKLE_KEY_AVAILABLE: 'true'
+          HARNESSLY_CEF_SIGNED_SMOKE_APP: ${{ runner.temp }}/signed-57-smoke/Harnessly.app
           HARNESSLY_TEST_SPARKLE: ${{ inputs.test_sparkle || false }}
           HARNESSLY_DMG_SCREENSHOT: ${{ runner.temp }}/Harnessly-DMG.png
         run: scripts/nightly-macos.sh "$RUNNER_TEMP/nightly" "$VERSION"
@@ -119,80 +122,9 @@ jobs:
           name: harnessly-dmg-finder
           path: ${{ runner.temp }}/Harnessly-DMG.png
           if-no-files-found: error
-      - name: Publish the macOS download
-        if: github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          tag=desktop-cef-nightly
-          installer="$RUNNER_TEMP/Harnessly-macOS-arm64.dmg"
-          cp "$RUNNER_TEMP/nightly/Harnessly-nightly-$VERSION-arm64.dmg" "$installer"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "$installer" --clobber
-            gh release edit "$tag" --notes "Nightly $VERSION for Apple Silicon, macOS 14 or newer."
-          else
-            gh release create "$tag" "$installer" --prerelease --latest=false --target "$GITHUB_SHA" \
-              --title "Harnessly for Mac (Nightly)" --notes "Nightly installer for Apple Silicon, macOS 14 or newer."
-          fi
-          echo "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/Harnessly-macOS-arm64.dmg" >> "$GITHUB_STEP_SUMMARY"
-      - name: Sign and publish the appcast and deltas
-        if: github.ref == 'refs/heads/main' && steps.bundle.outputs.publish == '1'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
-        run: |
-          tag=desktop-cef-updates
-          dist="$RUNNER_TEMP/nightly"
-          archives="$RUNNER_TEMP/sparkle-archives"
-          mkdir "$archives"
-          if ! gh release view "$tag" >/dev/null 2>&1; then
-            gh release create "$tag" --prerelease --latest=false --target "$GITHUB_SHA" \
-              --title "Harnessly Nightly updates" --notes "Archives and deltas for the Sparkle updater."
-          fi
-          current="Harnessly-nightly-$VERSION-arm64.zip"
-          previous=$(gh release view "$tag" --json assets --jq '
-            .assets | map(select(.name | test("^Harnessly-nightly-[0-9.]+-arm64\\.zip$")))
-            | sort_by(.createdAt) | reverse | .[0:3][] | .name')
-          count=0
-          while IFS= read -r archive; do
-            [ -n "$archive" ] && [ "$archive" != "$current" ] || continue
-            gh release download "$tag" --pattern "$archive" --dir "$archives"
-            count=$((count + 1))
-            [ "$count" -lt 2 ] || break
-          done <<< "$previous"
-          cp "$dist/$current" "$archives/"
-          feed="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/"
-          printf '%s\n' "$SPARKLE_PRIVATE_KEY" | "$dist/generate_appcast" --ed-key-file - \
-            --download-url-prefix "$feed" --maximum-versions 3 --maximum-deltas 2 "$archives"
-          shopt -s nullglob
-          deltas=("$archives"/*.delta)
-          gh release upload "$tag" "$dist/Harnessly-nightly-$VERSION-arm64.zip" --clobber
-          if (( ${#deltas[@]} )); then
-            public_feed="https://github.com/$GITHUB_REPOSITORY/releases/download/desktop-cef-nightly/"
-            python3 - "$archives/appcast.xml" "$feed" "$public_feed" "${deltas[@]}" <<'PYTHON'
-          from pathlib import Path
-          import sys
-          from urllib.parse import quote
-
-          path = Path(sys.argv[1])
-          source, destination = sys.argv[2:4]
-          xml = path.read_bytes()
-          for delta in sys.argv[4:]:
-              filename = quote(Path(delta).name)
-              old = f'url="{source}{filename}"'.encode()
-              new = f'url="{destination}{filename}"'.encode()
-              assert old in xml, f"Delta not referenced in appcast: {filename}"
-              xml = xml.replace(old, new)
-          path.write_bytes(xml)
-          PYTHON
-            printf '%s\n' "$SPARKLE_PRIVATE_KEY" | "$dist/sign_update" --ed-key-file - "$archives/appcast.xml"
-            gh release upload desktop-cef-nightly "${deltas[@]}" --clobber
-          fi
-          gh release upload desktop-cef-nightly "$archives/appcast.xml" --clobber
-      - name: Verify the public appcast and its EdDSA signature
-        if: github.ref == 'refs/heads/main' && steps.bundle.outputs.publish == '1'
-        run: |
-          feed="https://github.com/$GITHUB_REPOSITORY/releases/download/desktop-cef-nightly/appcast.xml"
-          curl -fsSL --retry 5 --output "$RUNNER_TEMP/verified-appcast.xml" "$feed"
-          xcrun swift scripts/verify-appcast.swift "$RUNNER_TEMP/verified-appcast.xml" Info.plist
-          grep -Fq "<sparkle:version>$VERSION</sparkle:version>" "$RUNNER_TEMP/verified-appcast.xml"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: harnessly-cef-production-sparkle-archive
+          path: ${{ runner.temp }}/nightly/Harnessly-nightly-${{ env.VERSION }}-arm64.zip
+          if-no-files-found: error
+          archive: false

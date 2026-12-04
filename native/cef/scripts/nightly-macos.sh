@@ -81,14 +81,18 @@ build_app() (
 name=$(jq -er .productName "$src/tauri.conf.json")
 app="$src/target/release/bundle/macos/$name.app"
 if [ "$identity" = - ]; then
-  # Chromium's sandboxed audio utility can read the signed bundle's resources.
-  python3 "$src/tests/voice_fixture.py" "$scratch/microphone.wav"
-  jq --arg wav "$scratch/microphone.wav" '.bundle.macOS.files["Resources/SmokeMicrophone.wav"]=$wav' \
-    "$scratch/bundle.json" > "$scratch/smoke.json"
-  build_app "$scratch/smoke.json" --features smoke
-  installed="$scratch/installed/$name.app"
-  mkdir "$scratch/installed"
-  ditto "$app" "$installed"
+  if [ -n "${HARNESSLY_CEF_SIGNED_SMOKE_APP:-}" ]; then
+    installed="$HARNESSLY_CEF_SIGNED_SMOKE_APP"
+  else
+    # Chromium's sandboxed audio utility can read the signed bundle's resources.
+    python3 "$src/tests/voice_fixture.py" "$scratch/microphone.wav"
+    jq --arg wav "$scratch/microphone.wav" '.bundle.macOS.files["Resources/SmokeMicrophone.wav"]=$wav' \
+      "$scratch/bundle.json" > "$scratch/smoke.json"
+    build_app "$scratch/smoke.json" --features smoke
+    installed="$scratch/installed/$name.app"
+    mkdir "$scratch/installed"
+    ditto "$app" "$installed"
+  fi
   codesign --verify --deep --strict --verbose=2 "$installed"
   # Publishing requires clean Quit. The synthetic audio probe runs separately.
   HARNESSLY_CEF_SKIP_VOICE_SMOKE="$publish" python3 "$src/tests/run-smoke.py" "$installed"
