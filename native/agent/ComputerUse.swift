@@ -455,9 +455,9 @@ final class ComputerUse {
         var suggestedCrop: CGRect?
         // A small first frame keeps the local model within the MCP call's deadline.
         // The second pass reads the chosen area at the window's native density.
-        let localPixels = 360_000.0
+        let localPixels = 230_400.0
         if let local = grounder.local, let jpeg = try? groundingJPEG(base, maxPixels: localPixels),
-           let point = await grounder.locate(query, jpeg: jpeg, endpoint: local, timeout: timeout(22)) {
+           let point = await grounder.locate(query, jpeg: jpeg, endpoint: local, timeout: timeout(30)) {
             try verify()
             let width = min(area.width, max(48, area.width / 4))
             let height = min(area.height, max(48, area.height / 4))

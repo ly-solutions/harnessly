@@ -48,10 +48,10 @@ import json
 import sys
 from PIL import Image, ImageDraw, ImageFont
 
-canvas = Image.new("RGB", (800, 450), "#f8f9fa")
+canvas = Image.new("RGB", (640, 360), "#f8f9fa")
 draw = ImageDraw.Draw(canvas)
-draw.rounded_rectangle((181, 125, 325, 172), radius=12, fill="#3441a7")
-draw.text((192, 137), "Pointer sample", fill="white", font=ImageFont.load_default(size=23))
+draw.rounded_rectangle((145, 100, 260, 138), radius=12, fill="#3441a7")
+draw.text((151, 110), "Pointer sample", fill="white", font=ImageFont.load_default(size=15))
 encoded = io.BytesIO()
 canvas.save(encoded, format="JPEG")
 contents = [
