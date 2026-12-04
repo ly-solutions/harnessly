@@ -78,6 +78,9 @@ pub type NativeWindowEventHandler = dyn Fn(&str, &dyn ActiveEventLoop, Arc<dyn w
 
 /// Customizes the CEF settings before initialization, see [`Cef::with_settings`].
 type SettingsCallback = dyn FnOnce(&mut cef::Settings) + Send + Sync;
+#[cfg(target_os = "macos")]
+use crate::platform::macos::startup_window::{PreparedStartupWindow, StartupWindow};
+
 
 /// The `cef` crate used by this runtime, re-exported for convenience.
 ///
@@ -498,6 +501,8 @@ pub struct Cef {
   sandbox: SandboxPolicy,
   downgrade: DowngradePolicy,
   settings_callback: Option<Box<SettingsCallback>>,
+  #[cfg(target_os = "macos")]
+  startup_window: Option<StartupWindow>,
   window_event_handler: Option<Arc<NativeWindowEventHandler>>,
 }
 
@@ -570,6 +575,22 @@ impl Cef {
     F: FnOnce(&mut cef::Settings) + Send + Sync + 'static,
   {
     self.settings_callback = Some(Box::new(callback));
+    self
+  }
+
+  /// Draws a native window before CEF initializes. Tauri adopts that same
+  /// window when it creates a window with the specified label.
+  #[cfg(target_os = "macos")]
+  #[must_use]
+  pub fn with_macos_startup_window(
+    mut self,
+    label: String,
+    title: String,
+    size: (f64, f64),
+    minimum: (f64, f64),
+    prepare: impl FnOnce(*mut std::ffi::c_void) + Send + Sync + 'static,
+  ) -> Self {
+    self.startup_window = Some(StartupWindow::new(label, title, size, minimum, prepare));
     self
   }
 
@@ -1229,6 +1250,8 @@ pub(crate) struct RuntimeContext<T: UserEvent> {
   /// woken on macOS. See [`Self::wake_event_loop`].
   #[cfg(target_os = "macos")]
   wake: crate::platform::macos::MainThreadWake,
+  #[cfg(target_os = "macos")]
+  pub(crate) startup_window: Arc<Mutex<Option<PreparedStartupWindow>>>,
   #[cfg(target_os = "macos")]
   shutdown_completed: Arc<AtomicBool>,
   main_thread_id: std::thread::ThreadId,
@@ -3061,7 +3084,7 @@ impl TerminationSignals {
 impl<T: UserEvent> CefRuntime<T> {
   fn init(
     mut event_loop_builder: EventLoopBuilder,
-    runtime_args: RuntimeInitArgs<Cef>,
+    #[allow(unused_mut)] mut runtime_args: RuntimeInitArgs<Cef>,
   ) -> Result<Self> {
     // Snapshot before CEF can touch anything, so we can tell an embedder's own
     // signal policy apart from the handlers CEF installs in `cef::initialize`.
@@ -3078,6 +3101,26 @@ impl<T: UserEvent> CefRuntime<T> {
 
     #[cfg(target_os = "macos")]
     let is_helper = is_cef_helper_process();
+
+    #[cfg(target_os = "macos")]
+    let (early_event_loop, startup_window, early_events, early_delegate) = {
+      if !is_helper {
+        crate::platform::macos::setup_application();
+      }
+      event_loop_builder.with_default_menu(false);
+      if let Some(window) = runtime_args.runtime_init_attrs.startup_window.take().filter(|_| !is_helper) {
+        let events = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let deferred = events.clone();
+        let delegate = crate::platform::macos::set_application_event_handler(Box::new(move |event| {
+          deferred.borrow_mut().push(event);
+        }));
+        let mut event_loop = event_loop_builder.build().map_err(|e| Error::CreateWindow(Box::new(e)))?;
+        let window = window.build(&mut event_loop)?;
+        (Some(event_loop), Some(window), Some(events), Some(delegate))
+      } else {
+        (None, None, None, None)
+      }
+    };
 
     #[cfg(target_os = "macos")]
     let (_sandbox, _loader) = {
@@ -3097,11 +3140,6 @@ impl<T: UserEvent> CefRuntime<T> {
 
       (sandbox, loader)
     };
-
-    #[cfg(target_os = "macos")]
-    if !is_helper {
-      crate::platform::macos::setup_application();
-    }
 
     // The CEF API version table must be initialized before any other CEF call
     // (e.g. `args.as_cmd_line()` below), otherwise the process crashes with no
@@ -3171,6 +3209,8 @@ impl<T: UserEvent> CefRuntime<T> {
       sandbox: sandbox_policy,
       downgrade: downgrade_policy,
       settings_callback,
+      #[cfg(target_os = "macos")]
+      startup_window: _,
       window_event_handler,
       // Already applied, above, before the first CEF call.
       api_version: _,
@@ -3403,12 +3443,13 @@ impl<T: UserEvent> CefRuntime<T> {
       event_loop_builder.with_msg_hook(hook);
     }
 
+    #[cfg(not(target_os = "macos"))]
+    let event_loop = event_loop_builder.build().map_err(|e| Error::CreateWindow(Box::new(e)))?;
     #[cfg(target_os = "macos")]
-    event_loop_builder.with_default_menu(false);
-
-    let event_loop = event_loop_builder
-      .build()
-      .map_err(|e| Error::CreateWindow(Box::new(e)))?;
+    let event_loop = match early_event_loop {
+      Some(event_loop) => event_loop,
+      None => event_loop_builder.build().map_err(|e| Error::CreateWindow(Box::new(e)))?,
+    };
     let proxy = event_loop.create_proxy();
     let (sender, receiver) = mpsc::channel();
     let context_initialized = Arc::new(AtomicBool::new(false));
@@ -3426,6 +3467,8 @@ impl<T: UserEvent> CefRuntime<T> {
       proxy,
       #[cfg(target_os = "macos")]
       wake,
+      #[cfg(target_os = "macos")]
+      startup_window: Arc::new(Mutex::new(startup_window)),
       #[cfg(target_os = "macos")]
       shutdown_completed: Default::default(),
       main_thread_id: std::thread::current().id(),
@@ -3577,7 +3620,7 @@ impl<T: UserEvent> CefRuntime<T> {
       use crate::platform::macos::AppDelegateEvent;
 
       let context_ = context.clone();
-      let handler = Box::new(move |event| match event {
+      let handler = move |event| match event {
         AppDelegateEvent::TryTerminate => {
           let _ = context_.send_message(Message::RequestExit(0));
         }
@@ -3594,8 +3637,14 @@ impl<T: UserEvent> CefRuntime<T> {
         AppDelegateEvent::OpenURLs { urls } => {
           let _ = context_.send_message(Message::Opened(urls));
         }
-      });
-      let app_delegate = crate::platform::macos::set_application_event_handler(handler);
+      };
+      if let Some(events) = early_events {
+        for event in events.borrow_mut().drain(..) {
+          handler(event);
+        }
+      }
+      let app_delegate = crate::platform::macos::set_application_event_handler(Box::new(handler));
+      drop(early_delegate);
       Some(app_delegate)
     } else {
       None

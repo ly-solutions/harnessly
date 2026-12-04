@@ -11,7 +11,7 @@ unsafe extern "C" {
 
 pub fn authorize(complete: Completion) {
     #[cfg(feature = "smoke")]
-    if fake_device() {
+    if fake_recording().is_some() {
         complete(true);
         return;
     }
@@ -26,7 +26,7 @@ extern "C" fn finish(context: *mut c_void, allowed: bool) {
 }
 
 #[cfg(feature = "smoke")]
-pub fn fake_device() -> bool {
-    std::env::var_os("HARNESSLY_CEF_SMOKE").is_some()
-        && std::env::var_os("HARNESSLY_CEF_FAKE_MICROPHONE").is_some()
+pub fn fake_recording() -> Option<String> {
+    std::env::var_os("HARNESSLY_CEF_SMOKE")?;
+    std::env::var("HARNESSLY_CEF_FAKE_MICROPHONE").ok()
 }

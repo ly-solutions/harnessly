@@ -8,13 +8,19 @@ window.startVoiceSmoke = async () => {
     let microphone;
     try {
         await context.resume();
-        microphone = await navigator.mediaDevices.getUserMedia({ audio: true });
-        await context.audioWorklet.addModule('/voice-worklet.js');
-        const meter = new AudioWorkletNode(context, 'meter', { numberOfOutputs: 0 });
-        const samples = new Promise((resolve) => {
-            meter.port.onmessage = ({ data }) => resolve(data);
+        microphone = await navigator.mediaDevices.getUserMedia({
+            audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
         });
-        context.createMediaStreamSource(microphone).connect(meter);
+        await context.audioWorklet.addModule('/voice-worklet.js');
+        const silentOutput = context.createGain();
+        silentOutput.gain.value = 0;
+        silentOutput.connect(context.destination);
+        const signal = (stream) => new Promise(resolve => {
+            const meter = new AudioWorkletNode(context, 'meter');
+            meter.port.onmessage = ({ data }) => resolve(data);
+            context.createMediaStreamSource(stream).connect(meter).connect(silentOutput);
+        });
+        const samples = signal(microphone);
 
         const tone = context.createOscillator();
         const reply = context.createMediaStreamDestination();
@@ -35,6 +41,9 @@ window.startVoiceSmoke = async () => {
                 audio.play().then(resolve, reject);
             };
         });
+        const uplink = new Promise((resolve) => {
+            server.ontrack = ({ streams }) => resolve(signal(streams[0]));
+        });
         const offer = await client.createOffer();
         await server.setRemoteDescription(offer);
         await client.setLocalDescription(offer);
@@ -42,19 +51,28 @@ window.startVoiceSmoke = async () => {
         await client.setRemoteDescription(answer);
         await server.setLocalDescription(answer);
 
-        await playback;
-        const hasSound = async (peer) =>
-            [...(await peer.getStats()).values()].some(({ type, kind, totalAudioEnergy }) =>
-                type === 'inbound-rtp' && kind === 'audio' && totalAudioEnergy > 0);
-        const deadline = performance.now() + 6_000;
-        while (performance.now() < deadline) {
-            if (audio.currentTime > 0 && await hasSound(client) && await hasSound(server)) {
-                window.voiceSmoke = { samples: await samples, sent: true, played: true };
-                return;
+        const received = () => client.getStats().then(stats =>
+            [...stats.values()].some(({ type, kind, totalAudioEnergy }) =>
+                type === 'inbound-rtp' && kind === 'audio' && totalAudioEnergy > 0));
+        const played = async () => {
+            await playback;
+            while (context.state !== 'closed' && !(audio.currentTime > 0 && await received())) {
+                await new Promise(resolve => setTimeout(resolve, 50));
             }
-            await new Promise(resolve => setTimeout(resolve, 50));
+            return true;
+        };
+        let timeout;
+        try {
+            const [captured, sent, heard] = await Promise.race([
+                Promise.all([samples, uplink, played()]),
+                new Promise((_, reject) => {
+                    timeout = setTimeout(() => reject(new Error('Missing captured or played audio')), 6_000);
+                }),
+            ]);
+            window.voiceSmoke = { samples: captured, sent, played: heard };
+        } finally {
+            clearTimeout(timeout);
         }
-        throw new Error('No non-silent audio in both directions');
     } catch (error) {
         window.voiceSmoke = { error: String(error) };
     } finally {

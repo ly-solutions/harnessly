@@ -25,6 +25,7 @@ fn build_xpc() {
 
     for source in [
         "macos/DesktopAgent.swift",
+        "macos/StartupWindow.swift",
         "macos/DesktopAgent.h",
         "macos/Microphone.swift",
         "../bridge/AgentXPCSigning.swift",
@@ -54,6 +55,7 @@ fn build_xpc() {
         "-import-objc-header",
         "macos/DesktopAgent.h",
         "macos/DesktopAgent.swift",
+        "macos/StartupWindow.swift",
         "macos/Microphone.swift",
         "../bridge/AgentXPCSigning.swift",
     ]);

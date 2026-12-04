@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: MIT
 
 use cef::{
-  Browser, ImplBrowser, ImplBrowserHost, ImplView, ImplWindow, browser_view_get_for_browser,
+  Browser, ImplBrowser, ImplBrowserHost, ImplView, ImplWindow, RuntimeStyle, browser_view_get_for_browser,
 };
 use objc2::rc::Retained;
 use objc2_app_kit::{NSColor, NSView, NSWindow};
@@ -44,6 +44,13 @@ pub(crate) fn close_popup_window(browser: &Browser, parents: &[Retained<NSWindow
   {
     #[cfg(feature = "shutdown-smoke")]
     eprintln!("CEF shutdown: closing AppKit window for popup {}", browser.identifier());
+    if host.runtime_style() == RuntimeStyle::ALLOY {
+      // Closing the native window may leave its view retained by AppKit.
+      // Detach the CEF host view so its dealloc can report WindowDestroyed,
+      // as when a root webview closes. Keep the window retained just for close.
+      view.removeFromSuperview();
+      drop(view);
+    }
     window.close();
   }
 }

@@ -237,7 +237,7 @@ fn run(
         )
     })?;
     #[cfg(target_os = "macos")]
-    if crate::microphone::fake_device() {
+    if crate::microphone::fake_recording().is_some() {
         verify_voice(a, browser)?;
     }
     let snapshot = browser.snapshot(None)?;

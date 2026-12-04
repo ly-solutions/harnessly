@@ -1,9 +1,12 @@
+import math
 import os
 import signal
 import subprocess
+import struct
 import sys
 import tempfile
 import time
+import wave
 from pathlib import Path
 
 
@@ -71,6 +74,13 @@ subprocess.run([sys.executable, Path(__file__).with_name("verify-media-signing.p
 binary = app / "Contents" / "MacOS" / "harnessly-cef"
 with tempfile.TemporaryDirectory(prefix="harnessly-cef-") as directory:
     temporary = Path(directory)
+    recording = temporary / "microphone.wav"
+    with wave.open(str(recording), "wb") as wav:
+        wav.setparams((1, 2, 48_000, 0, "NONE", "not compressed"))
+        wav.writeframes(b"".join(
+            struct.pack("<h", int(10_000 * math.sin(math.tau * 220 * sample / 48_000)))
+            for sample in range(48_000)
+        ))
     url_file = temporary / "fixture-url"
     proof = temporary / "smoke-proof"
     with subprocess.Popen([sys.executable, Path(__file__).with_name("fixture.py"), url_file]) as fixture:
@@ -85,7 +95,7 @@ with tempfile.TemporaryDirectory(prefix="harnessly-cef-") as directory:
                 env={
                     **os.environ,
                     "HARNESSLY_CEF_SMOKE": str(proof),
-                    "HARNESSLY_CEF_FAKE_MICROPHONE": "1",
+                    "HARNESSLY_CEF_FAKE_MICROPHONE": str(recording),
                     "HARNESSLY_CEF_CACHE": str(temporary / "cache"),
                 },
                 proof=proof,

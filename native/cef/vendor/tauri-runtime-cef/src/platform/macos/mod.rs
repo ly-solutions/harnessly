@@ -8,6 +8,7 @@ mod event_loop;
 mod fullscreen;
 mod monitor;
 mod progress;
+pub(crate) mod startup_window;
 mod utils;
 mod wake;
 mod webview;
