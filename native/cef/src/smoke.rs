@@ -18,6 +18,15 @@ use crate::{
     cdp::{Cdp, InputOwner},
 };
 
+fn quit_after_proof(view: &Webview, proof: &Path) -> Result<()> {
+    std::fs::write(proof, b"passed\n")?;
+    let request = proof.with_extension("quit");
+    wait("the runner to request Command-Q", || {
+        Ok(request.exists().then_some(()))
+    })?;
+    crate::editor_smoke::quit(view)
+}
+
 pub fn start(
     app: &AppHandle,
     hub: Url,
@@ -59,12 +68,11 @@ pub fn start(
             .and_then(|()| crate::editor_smoke::verify(&ui, &first, "#editor-smoke", "hub"))
             .and_then(|()| crate::editor_smoke::verify(&panel, &cdp, "input", "browser pane"))
             .and_then(|()| run_tool_contract(&hub, &contract_window, &contract_pane, &contract_cdp))
-            .and_then(|()| Ok(std::fs::write(proof, b"passed\n")?))
-        {
-            Ok(()) => {
-                println!("CEF smoke passed");
-                app.exit(0);
-            }
+            .and_then(|()| {
+                println!("CEF smoke assertions passed");
+                quit_after_proof(&ui, &proof)
+            }) {
+            Ok(()) => {}
             Err(error) => {
                 eprintln!("CEF smoke failed: {error}");
                 app.exit(1);
@@ -420,9 +428,8 @@ pub fn start_local_picker(app: &AppHandle, proof: PathBuf) -> Result<()> {
                 let result = eval(&cdp, None, &script);
                 if matches!(result, Ok(Value::Bool(true))) {
                     crate::editor_smoke::verify(&picker, &cdp, "#hub-url", "workspace picker")?;
-                    std::fs::write(&proof, b"passed\n")?;
                     println!("Passed: local picker IPC and prefilled hub link");
-                    return Ok(());
+                    return quit_after_proof(&picker, &proof);
                 }
                 if Instant::now() >= until {
                     return Err(format!("Local picker did not bootstrap: {result:?}").into());
@@ -431,7 +438,7 @@ pub fn start_local_picker(app: &AppHandle, proof: PathBuf) -> Result<()> {
             }
         })();
         match result {
-            Ok(()) => app.exit(0),
+            Ok(()) => {}
             Err(error) => {
                 eprintln!("Desktop picker smoke failed: {error}");
                 app.exit(1);

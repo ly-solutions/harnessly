@@ -30,7 +30,7 @@ jobs:
       contents: write
     env:
       CARGO_BUILD_JOBS: "3"
-      VERSION: 0.3.${{ github.run_number }}
+      VERSION: "0.3.35"
     defaults:
       run:
         working-directory: native/cef
