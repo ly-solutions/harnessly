@@ -10,8 +10,8 @@ import (
 )
 
 func TestFixturesPassTheirOwnSchema(t *testing.T) {
-	if got := len(Blocks()); got != 12 {
-		t.Fatalf("first wave is 12 types, got %d", got)
+	if got := len(Blocks()); got != 17 {
+		t.Fatalf("two waves are 17 types, got %d", got)
 	}
 	for _, b := range Blocks() {
 		if len(b.Fixtures) == 0 {

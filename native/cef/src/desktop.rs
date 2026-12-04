@@ -274,7 +274,20 @@ pub fn show_workspace_menu(app: &AppHandle, id: Uuid, x: f64, y: f64) -> Result<
     let size = window
         .inner_size()?
         .to_logical::<f64>(window.scale_factor()?);
-    let position = LogicalPosition::new(x.clamp(0.0, size.width), y.clamp(0.0, size.height));
+    let y = y.clamp(0.0, size.height);
+    #[cfg(target_os = "macos")]
+    let y = {
+        // Muda converts the supplied top-left coordinate to a bottom-left NSView coordinate.
+        // The CEF window's flipped content view already uses a top-left origin.
+        let view = unsafe { &*window.ns_view()?.cast::<objc2_app_kit::NSView>() };
+        if view.isFlipped() {
+            let height = view.frame().size.height;
+            height - y.min(height)
+        } else {
+            y
+        }
+    };
+    let position = LogicalPosition::new(x.clamp(0.0, size.width), y);
     let mut popup = MenuBuilder::new(app);
     for (index, workspace) in workspaces.iter().enumerate() {
         let mut item = CheckMenuItemBuilder::with_id(

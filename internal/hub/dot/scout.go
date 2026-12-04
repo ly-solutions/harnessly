@@ -239,6 +239,9 @@ func (s *Service) scoutSignal(ctx context.Context, ev eventbus.Event) error {
 	if err != nil || c.Scope != sources.ScopeUser || !c.Managed || scoutUtility(c.Name) {
 		return nil
 	}
+	if s.d.Sources.ScoutTwinOf(ctx, c) != "" {
+		return nil // the same server from the person's other machine is scouted already (HRN-1985)
+	}
 	var hash string
 	if err := s.d.DB.QueryRow(ctx, `SELECT t.hash FROM connection_tools t JOIN connection_bindings b
         ON t.connection_id = b.connection_id AND t.epoch = b.epoch

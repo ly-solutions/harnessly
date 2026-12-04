@@ -1,0 +1,35 @@
+/* A connected server's card (MCP Apps): its own page in a sandbox, framed like the chat's cards. */
+.hx-hubcard {
+  display: grid;
+  gap: var(--hx-space-1);
+  margin: var(--hx-space-1) 0;
+  padding: var(--hx-space-2);
+  border: 1px solid var(--hx-card-line);
+  border-radius: var(--hx-card-radius);
+  background: var(--hx-card-bg);
+}
+.hx-hubcard__from {
+  color: var(--hx-fg-2);
+  font-size: var(--hx-card-label-size);
+}
+.hx-hubcard__frame {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  transition: height 160ms ease;
+}
+.hx-hubcard__wait {
+  height: 96px;
+  border-radius: var(--hx-card-radius-inner);
+  background: var(--hx-bg-hover);
+}
+.hx-hubcard__more {
+  justify-self: start;
+  padding: 2px 10px;
+  border: 1px solid var(--hx-card-line);
+  border-radius: var(--hx-radius-full);
+  color: var(--hx-fg-1);
+  background: transparent;
+  cursor: pointer;
+}

@@ -1214,6 +1214,586 @@
   }
  },
  {
+  "group": "primitive",
+  "type": "table",
+  "title": "Таблица",
+  "hint": "Колонки и строки текста (до 5 × 20): сравнение, список с полями. highlight — колонка-рекомендация, collapse сворачивает строки в «Ещё N». На узкой ленте таблица прокручивается вбок внутри карточки.",
+  "name": "обычный",
+  "state": "default",
+  "source": {
+   "props": {
+    "columns": [
+     {},
+     {
+      "label": "Kling"
+     },
+     {
+      "label": "Seedance"
+     }
+    ],
+    "highlight": 2,
+    "rows": [
+     [
+      "Цена 5 с",
+      "0,42 $",
+      "0,30 $"
+     ],
+     [
+      "Длина",
+      "до 15 с",
+      "до 30 с"
+     ],
+     [
+      "Звук",
+      "есть",
+      "нет"
+     ]
+    ]
+   },
+   "type": "table"
+  },
+  "tree": {
+   "children": [
+    {
+     "props": {
+      "columns": [
+       {},
+       {
+        "label": "Kling"
+       },
+       {
+        "label": "Seedance"
+       }
+      ],
+      "highlight": 2,
+      "rows": [
+       [
+        "Цена 5 с",
+        "0,42 $",
+        "0,30 $"
+       ],
+       [
+        "Длина",
+        "до 15 с",
+        "до 30 с"
+       ],
+       [
+        "Звук",
+        "есть",
+        "нет"
+       ]
+      ]
+     },
+     "type": "table"
+    }
+   ],
+   "type": "card"
+  }
+ },
+ {
+  "group": "primitive",
+  "type": "table",
+  "title": "Таблица",
+  "hint": "Колонки и строки текста (до 5 × 20): сравнение, список с полями. highlight — колонка-рекомендация, collapse сворачивает строки в «Ещё N». На узкой ленте таблица прокручивается вбок внутри карточки.",
+  "name": "длинная",
+  "state": "long",
+  "source": {
+   "props": {
+    "collapse": 3,
+    "columns": [
+     {
+      "label": "Сервис"
+     },
+     {
+      "align": "end",
+      "label": "p95"
+     },
+     {
+      "align": "end",
+      "label": "Ошибки"
+     }
+    ],
+    "rows": [
+     [
+      "feed",
+      "320 мс",
+      "0,4%"
+     ],
+     [
+      "auth",
+      "90 мс",
+      "0,0%"
+     ],
+     [
+      "search",
+      "540 мс",
+      "1,2%"
+     ],
+     [
+      "billing",
+      "210 мс",
+      "0,1%"
+     ],
+     [
+      "media",
+      "1,2 с",
+      "2,8%"
+     ]
+    ]
+   },
+   "type": "table"
+  },
+  "tree": {
+   "children": [
+    {
+     "props": {
+      "collapse": 3,
+      "columns": [
+       {
+        "label": "Сервис"
+       },
+       {
+        "align": "end",
+        "label": "p95"
+       },
+       {
+        "align": "end",
+        "label": "Ошибки"
+       }
+      ],
+      "rows": [
+       [
+        "feed",
+        "320 мс",
+        "0,4%"
+       ],
+       [
+        "auth",
+        "90 мс",
+        "0,0%"
+       ],
+       [
+        "search",
+        "540 мс",
+        "1,2%"
+       ],
+       [
+        "billing",
+        "210 мс",
+        "0,1%"
+       ],
+       [
+        "media",
+        "1,2 с",
+        "2,8%"
+       ]
+      ]
+     },
+     "type": "table"
+    }
+   ],
+   "type": "card"
+  }
+ },
+ {
+  "group": "primitive",
+  "type": "progress",
+  "title": "Список задач с прогрессом",
+  "hint": "Задачи, каждая со своим состоянием (queued, running, done, failed, skipped), прогрессом 0–100 и живым eta. Для пачки работ: рендеры, миграции, прогоны.",
+  "name": "обычный",
+  "state": "default",
+  "source": {
+   "props": {
+    "items": [
+     {
+      "label": "Сцена 1 · 120 кадров",
+      "state": "done"
+     },
+     {
+      "eta": "2026-12-04T21:40:00Z",
+      "label": "Сцена 2 · 96 кадров",
+      "progress": 45,
+      "state": "running"
+     },
+     {
+      "label": "Сцена 3",
+      "state": "queued"
+     }
+    ]
+   },
+   "type": "progress"
+  },
+  "tree": {
+   "children": [
+    {
+     "props": {
+      "items": [
+       {
+        "label": "Сцена 1 · 120 кадров",
+        "state": "done"
+       },
+       {
+        "eta": "2026-12-04T21:40:00Z",
+        "label": "Сцена 2 · 96 кадров",
+        "progress": 45,
+        "state": "running"
+       },
+       {
+        "label": "Сцена 3",
+        "state": "queued"
+       }
+      ]
+     },
+     "type": "progress"
+    }
+   ],
+   "type": "card"
+  }
+ },
+ {
+  "group": "primitive",
+  "type": "progress",
+  "title": "Список задач с прогрессом",
+  "hint": "Задачи, каждая со своим состоянием (queued, running, done, failed, skipped), прогрессом 0–100 и живым eta. Для пачки работ: рендеры, миграции, прогоны.",
+  "name": "с ошибкой",
+  "state": "failed",
+  "source": {
+   "props": {
+    "items": [
+     {
+      "label": "Миграция users",
+      "state": "done"
+     },
+     {
+      "label": "Миграция orders",
+      "state": "failed",
+      "sub": "lock timeout"
+     },
+     {
+      "label": "Миграция events",
+      "state": "skipped"
+     }
+    ]
+   },
+   "type": "progress"
+  },
+  "tree": {
+   "children": [
+    {
+     "props": {
+      "items": [
+       {
+        "label": "Миграция users",
+        "state": "done"
+       },
+       {
+        "label": "Миграция orders",
+        "state": "failed",
+        "sub": "lock timeout"
+       },
+       {
+        "label": "Миграция events",
+        "state": "skipped"
+       }
+      ]
+     },
+     "type": "progress"
+    }
+   ],
+   "type": "card"
+  }
+ },
+ {
+  "group": "primitive",
+  "type": "diff",
+  "title": "Дифф",
+  "hint": "Изменение файла: строки add/del/ctx и заголовки hunk, счётчик +/−, ссылка на полный дифф. collapse сворачивает длинный.",
+  "name": "обычный",
+  "state": "default",
+  "source": {
+   "props": {
+    "added": 2,
+    "file": "internal/hub/feed.go",
+    "lines": [
+     {
+      "kind": "hunk",
+      "text": "@@ -41,6 +41,7 @@ func (f *Feed) Hide"
+     },
+     {
+      "kind": "ctx",
+      "text": "\tif it.Kind == KindNoise {"
+     },
+     {
+      "kind": "del",
+      "text": "\t\treturn true"
+     },
+     {
+      "kind": "add",
+      "text": "\t\tf.hidden++"
+     },
+     {
+      "kind": "add",
+      "text": "\t\treturn !f.ShowNoise"
+     },
+     {
+      "kind": "ctx",
+      "text": "\t}"
+     }
+    ],
+    "removed": 1
+   },
+   "type": "diff"
+  },
+  "tree": {
+   "children": [
+    {
+     "props": {
+      "added": 2,
+      "file": "internal/hub/feed.go",
+      "lines": [
+       {
+        "kind": "hunk",
+        "text": "@@ -41,6 +41,7 @@ func (f *Feed) Hide"
+       },
+       {
+        "kind": "ctx",
+        "text": "\tif it.Kind == KindNoise {"
+       },
+       {
+        "kind": "del",
+        "text": "\t\treturn true"
+       },
+       {
+        "kind": "add",
+        "text": "\t\tf.hidden++"
+       },
+       {
+        "kind": "add",
+        "text": "\t\treturn !f.ShowNoise"
+       },
+       {
+        "kind": "ctx",
+        "text": "\t}"
+       }
+      ],
+      "removed": 1
+     },
+     "type": "diff"
+    }
+   ],
+   "type": "card"
+  }
+ },
+ {
+  "group": "primitive",
+  "type": "timeline",
+  "title": "Хронология",
+  "hint": "События по времени сверху вниз: живое «12 мин назад», иконка и тон у каждого. Для разбора инцидента, истории сделки, хода выката.",
+  "name": "обычный",
+  "state": "default",
+  "source": {
+   "props": {
+    "items": [
+     {
+      "at": "2026-12-04T09:58:00Z",
+      "icon": "rocket",
+      "title": "Выкат 0.367 начат"
+     },
+     {
+      "at": "2026-12-04T10:02:00Z",
+      "icon": "triangle-alert",
+      "title": "p95 /api/feed вырос на 38%",
+      "tone": "danger"
+     },
+     {
+      "at": "2026-12-04T10:05:00Z",
+      "icon": "undo-2",
+      "sub": "автоматически по порогу",
+      "title": "Откат на 0.366",
+      "tone": "ok"
+     }
+    ]
+   },
+   "type": "timeline"
+  },
+  "tree": {
+   "children": [
+    {
+     "props": {
+      "items": [
+       {
+        "at": "2026-12-04T09:58:00Z",
+        "icon": "rocket",
+        "title": "Выкат 0.367 начат"
+       },
+       {
+        "at": "2026-12-04T10:02:00Z",
+        "icon": "triangle-alert",
+        "title": "p95 /api/feed вырос на 38%",
+        "tone": "danger"
+       },
+       {
+        "at": "2026-12-04T10:05:00Z",
+        "icon": "undo-2",
+        "sub": "автоматически по порогу",
+        "title": "Откат на 0.366",
+        "tone": "ok"
+       }
+      ]
+     },
+     "type": "timeline"
+    }
+   ],
+   "type": "card"
+  }
+ },
+ {
+  "group": "primitive",
+  "type": "form",
+  "title": "Форма",
+  "hint": "Поля для ответа человека: text, long, number, date, select (options), toggle. Значения уходят клавишей choose с choice = id формы.",
+  "name": "обычный",
+  "state": "default",
+  "source": {
+   "props": {
+    "fields": [
+     {
+      "id": "title",
+      "kind": "text",
+      "label": "Название",
+      "value": "Обзор кобальта"
+     },
+     {
+      "id": "due",
+      "kind": "date",
+      "label": "Срок",
+      "value": "2026-12-10"
+     },
+     {
+      "id": "format",
+      "kind": "select",
+      "label": "Формат",
+      "options": [
+       "Документ",
+       "Доска",
+       "Таблица"
+      ],
+      "value": "Документ"
+     },
+     {
+      "id": "notify",
+      "kind": "toggle",
+      "label": "Написать в Telegram, когда готово",
+      "value": "true"
+     }
+    ],
+    "id": "brief"
+   },
+   "type": "form"
+  },
+  "tree": {
+   "children": [
+    {
+     "props": {
+      "fields": [
+       {
+        "id": "title",
+        "kind": "text",
+        "label": "Название",
+        "value": "Обзор кобальта"
+       },
+       {
+        "id": "due",
+        "kind": "date",
+        "label": "Срок",
+        "value": "2026-12-10"
+       },
+       {
+        "id": "format",
+        "kind": "select",
+        "label": "Формат",
+        "options": [
+         "Документ",
+         "Доска",
+         "Таблица"
+        ],
+        "value": "Документ"
+       },
+       {
+        "id": "notify",
+        "kind": "toggle",
+        "label": "Написать в Telegram, когда готово",
+        "value": "true"
+       }
+      ],
+      "id": "brief"
+     },
+     "type": "form"
+    }
+   ],
+   "type": "card"
+  }
+ },
+ {
+  "group": "primitive",
+  "type": "calendar",
+  "title": "Календарь месяца",
+  "hint": "Сетка месяца (month = YYYY-MM): отмеченные дни с тоном и подписью, сегодня подсвечено само. Подписи отмеченных дней — строками под сеткой.",
+  "name": "обычный",
+  "state": "default",
+  "source": {
+   "props": {
+    "days": [
+     {
+      "date": "2026-12-04",
+      "label": "Ревью каталога",
+      "tone": "info"
+     },
+     {
+      "date": "2026-12-10",
+      "label": "Сдача обзора",
+      "tone": "warn"
+     },
+     {
+      "date": "2026-12-24",
+      "label": "Релиз",
+      "tone": "ok"
+     }
+    ],
+    "month": "2026-12"
+   },
+   "type": "calendar"
+  },
+  "tree": {
+   "children": [
+    {
+     "props": {
+      "days": [
+       {
+        "date": "2026-12-04",
+        "label": "Ревью каталога",
+        "tone": "info"
+       },
+       {
+        "date": "2026-12-10",
+        "label": "Сдача обзора",
+        "tone": "warn"
+       },
+       {
+        "date": "2026-12-24",
+        "label": "Релиз",
+        "tone": "ok"
+       }
+      ],
+      "month": "2026-12"
+     },
+     "type": "calendar"
+    }
+   ],
+   "type": "card"
+  }
+ },
+ {
   "group": "block",
   "type": "alert",
   "title": "Тревога",
@@ -1407,6 +1987,194 @@
      "type": "keys"
     }
    ],
+   "type": "card"
+  }
+ },
+ {
+  "group": "block",
+  "type": "compare",
+  "title": "Сравнение",
+  "hint": "Два–четыре варианта по строкам признаков (таблица), рекомендованный подсвечен, почему — строкой; choose: клавиши выбора.",
+  "name": "два варианта",
+  "state": "default",
+  "source": {
+   "props": {
+    "choose": true,
+    "options": [
+     {
+      "cells": [
+       "0,42 $",
+       "до 15 с",
+       "есть"
+      ],
+      "name": "Kling"
+     },
+     {
+      "cells": [
+       "0,30 $",
+       "до 30 с",
+       "нет"
+      ],
+      "name": "Seedance",
+      "recommended": true
+     }
+    ],
+    "rows": [
+     "Цена 5 с",
+     "Длина",
+     "Звук"
+    ],
+    "title": "Чем делать ролик",
+    "why": "Звук не нужен, а дешевле на треть."
+   },
+   "type": "compare",
+   "version": 1
+  },
+  "tree": {
+   "children": [
+    {
+     "props": {
+      "columns": [
+       {},
+       {
+        "label": "Kling"
+       },
+       {
+        "label": "Seedance"
+       }
+      ],
+      "highlight": 2,
+      "rows": [
+       [
+        "Цена 5 с",
+        "0,42 $",
+        "0,30 $"
+       ],
+       [
+        "Длина",
+        "до 15 с",
+        "до 30 с"
+       ],
+       [
+        "Звук",
+        "есть",
+        "нет"
+       ]
+      ]
+     },
+     "type": "table"
+    },
+    {
+     "props": {
+      "text": "Звук не нужен, а дешевле на треть.",
+      "tone": "muted"
+     },
+     "type": "text"
+    },
+    {
+     "props": {
+      "items": [
+       {
+        "action": "reply",
+        "label": "Беру Kling",
+        "primary": false,
+        "text": "Выбираю Kling"
+       },
+       {
+        "action": "reply",
+        "label": "Беру Seedance",
+        "primary": true,
+        "text": "Выбираю Seedance"
+       }
+      ]
+     },
+     "type": "keys"
+    }
+   ],
+   "props": {
+    "icon": "arrow-left-right",
+    "title": "Чем делать ролик"
+   },
+   "type": "card"
+  }
+ },
+ {
+  "group": "block",
+  "type": "compare",
+  "title": "Сравнение",
+  "hint": "Два–четыре варианта по строкам признаков (таблица), рекомендованный подсвечен, почему — строкой; choose: клавиши выбора.",
+  "name": "четыре без выбора",
+  "state": "full",
+  "source": {
+   "props": {
+    "options": [
+     {
+      "cells": [
+       "1"
+      ],
+      "name": "А"
+     },
+     {
+      "cells": [
+       "2"
+      ],
+      "name": "Б"
+     },
+     {
+      "cells": [
+       "3"
+      ],
+      "name": "В"
+     },
+     {
+      "cells": [
+       "4"
+      ],
+      "name": "Г"
+     }
+    ],
+    "rows": [
+     "Цена"
+    ]
+   },
+   "type": "compare",
+   "version": 1
+  },
+  "tree": {
+   "children": [
+    {
+     "props": {
+      "columns": [
+       {},
+       {
+        "label": "А"
+       },
+       {
+        "label": "Б"
+       },
+       {
+        "label": "В"
+       },
+       {
+        "label": "Г"
+       }
+      ],
+      "rows": [
+       [
+        "Цена",
+        "1",
+        "2",
+        "3",
+        "4"
+       ]
+      ]
+     },
+     "type": "table"
+    }
+   ],
+   "props": {
+    "icon": "arrow-left-right"
+   },
    "type": "card"
   }
  },
@@ -1744,6 +2512,71 @@
  },
  {
   "group": "block",
+  "type": "gallery",
+  "title": "Галерея",
+  "hint": "Картинки и видео сеткой (до 6) с подписями и просмотром по нажатию; text — строка под ними.",
+  "name": "три кадра",
+  "state": "default",
+  "source": {
+   "props": {
+    "items": [
+     {
+      "image": "https://picsum.photos/seed/c1/400/300",
+      "label": "Тёплый"
+     },
+     {
+      "image": "https://picsum.photos/seed/c2/400/300",
+      "label": "Холодный"
+     },
+     {
+      "image": "https://picsum.photos/seed/c3/400/300",
+      "label": "Ч/б"
+     }
+    ],
+    "text": "Советую тёплый: лучше читается заголовок.",
+    "title": "Варианты обложки"
+   },
+   "type": "gallery",
+   "version": 1
+  },
+  "tree": {
+   "children": [
+    {
+     "props": {
+      "items": [
+       {
+        "image": "https://picsum.photos/seed/c1/400/300",
+        "label": "Тёплый"
+       },
+       {
+        "image": "https://picsum.photos/seed/c2/400/300",
+        "label": "Холодный"
+       },
+       {
+        "image": "https://picsum.photos/seed/c3/400/300",
+        "label": "Ч/б"
+       }
+      ]
+     },
+     "type": "media"
+    },
+    {
+     "props": {
+      "text": "Советую тёплый: лучше читается заголовок.",
+      "tone": "muted"
+     },
+     "type": "text"
+    }
+   ],
+   "props": {
+    "icon": "images",
+    "title": "Варианты обложки"
+   },
+   "type": "card"
+  }
+ },
+ {
+  "group": "block",
   "type": "image",
   "title": "Картинка",
   "hint": "Картинка по HTTPS-ссылке с подписью и альтернативным текстом.",
@@ -1884,6 +2717,112 @@
    "props": {
     "icon": "square-kanban",
     "title": "Починить логин"
+   },
+   "type": "card"
+  }
+ },
+ {
+  "group": "block",
+  "type": "kpi-row",
+  "title": "Ряд показателей",
+  "hint": "Две–четыре ключевые цифры за период с изменением и тоном.",
+  "name": "неделя",
+  "state": "default",
+  "source": {
+   "props": {
+    "items": [
+     {
+      "delta": "↑ 12%",
+      "label": "оборот",
+      "tone": "ok",
+      "value": "2,4 млн ₽"
+     },
+     {
+      "label": "заказов",
+      "value": "1 830"
+     },
+     {
+      "delta": "↑ 0,8 п.",
+      "label": "возвраты",
+      "tone": "warn",
+      "value": "3,1%"
+     }
+    ],
+    "period": "28 ноя – 4 дек",
+    "title": "Продажи за неделю"
+   },
+   "type": "kpi-row",
+   "version": 1
+  },
+  "tree": {
+   "children": [
+    {
+     "props": {
+      "items": [
+       {
+        "delta": "↑ 12%",
+        "label": "оборот",
+        "tone": "ok",
+        "value": "2,4 млн ₽"
+       },
+       {
+        "label": "заказов",
+        "value": "1 830"
+       },
+       {
+        "delta": "↑ 0,8 п.",
+        "label": "возвраты",
+        "tone": "warn",
+        "value": "3,1%"
+       }
+      ]
+     },
+     "type": "stats"
+    }
+   ],
+   "props": {
+    "icon": "chart-column",
+    "subtitle": "28 ноя – 4 дек",
+    "title": "Продажи за неделю"
+   },
+   "type": "card"
+  }
+ },
+ {
+  "group": "block",
+  "type": "kpi-row",
+  "title": "Ряд показателей",
+  "hint": "Две–четыре ключевые цифры за период с изменением и тоном.",
+  "name": "одна",
+  "state": "one",
+  "source": {
+   "props": {
+    "items": [
+     {
+      "label": "активных",
+      "value": "412"
+     }
+    ]
+   },
+   "type": "kpi-row",
+   "version": 1
+  },
+  "tree": {
+   "children": [
+    {
+     "props": {
+      "items": [
+       {
+        "label": "активных",
+        "value": "412"
+       }
+      ]
+     },
+     "type": "stats"
+    }
+   ],
+   "props": {
+    "icon": "chart-column"
    },
    "type": "card"
   }
@@ -2054,6 +2993,281 @@
    "props": {
     "icon": "git-merge",
     "title": "fix: опечатка"
+   },
+   "type": "card"
+  }
+ },
+ {
+  "group": "block",
+  "type": "progress-list",
+  "title": "Пачка работ",
+  "hint": "Список задач с состоянием и прогрессом; заголовок сам считает, сколько готово.",
+  "name": "рендер",
+  "state": "default",
+  "source": {
+   "props": {
+    "items": [
+     {
+      "label": "Сцена 1",
+      "state": "done"
+     },
+     {
+      "eta": "2026-12-04T21:40:00Z",
+      "label": "Сцена 2",
+      "progress": 45,
+      "state": "running"
+     },
+     {
+      "label": "Сцена 3",
+      "state": "queued"
+     }
+    ],
+    "stop": true,
+    "title": "Рендер сцен"
+   },
+   "type": "progress-list",
+   "version": 1
+  },
+  "tree": {
+   "children": [
+    {
+     "props": {
+      "items": [
+       {
+        "label": "Сцена 1",
+        "state": "done"
+       },
+       {
+        "eta": "2026-12-04T21:40:00Z",
+        "label": "Сцена 2",
+        "progress": 45,
+        "state": "running"
+       },
+       {
+        "label": "Сцена 3",
+        "state": "queued"
+       }
+      ]
+     },
+     "type": "progress"
+    },
+    {
+     "props": {
+      "items": [
+       {
+        "action": "reply",
+        "label": "Остановить",
+        "text": "Остановить: Рендер сцен"
+       }
+      ]
+     },
+     "type": "keys"
+    }
+   ],
+   "props": {
+    "icon": "list-checks",
+    "subtitle": "готово 1 из 3",
+    "title": "Рендер сцен"
+   },
+   "type": "card"
+  }
+ },
+ {
+  "group": "block",
+  "type": "progress-list",
+  "title": "Пачка работ",
+  "hint": "Список задач с состоянием и прогрессом; заголовок сам считает, сколько готово.",
+  "name": "с ошибкой",
+  "state": "failed",
+  "source": {
+   "props": {
+    "items": [
+     {
+      "label": "Миграция users",
+      "state": "done"
+     },
+     {
+      "label": "Миграция orders",
+      "state": "failed",
+      "sub": "lock timeout"
+     }
+    ]
+   },
+   "type": "progress-list",
+   "version": 1
+  },
+  "tree": {
+   "children": [
+    {
+     "props": {
+      "items": [
+       {
+        "label": "Миграция users",
+        "state": "done"
+       },
+       {
+        "label": "Миграция orders",
+        "state": "failed",
+        "sub": "lock timeout"
+       }
+      ]
+     },
+     "type": "progress"
+    }
+   ],
+   "props": {
+    "icon": "list-checks",
+    "subtitle": "готово 1 из 2, ошибок 1",
+    "tone": "danger"
+   },
+   "type": "card"
+  }
+ },
+ {
+  "group": "block",
+  "type": "rollout",
+  "title": "Выкат",
+  "hint": "Ход выката: этапы с прогрессом, что идёт сейчас, живое eta, среда и версия, хвост лога; stop — клавиша «Остановить выкат».",
+  "name": "идёт",
+  "state": "default",
+  "source": {
+   "props": {
+    "env": "прод",
+    "eta": "2026-12-04T21:40:00Z",
+    "now": "канарейка 10%, ошибок нет",
+    "stages": [
+     {
+      "label": "Сборка",
+      "progress": 100
+     },
+     {
+      "label": "Канарейка",
+      "progress": 60
+     },
+     {
+      "label": "Все",
+      "progress": 0
+     }
+    ],
+    "stop": true,
+    "title": "Выкат harnessly",
+    "url": "https://ci.example.com/p/2899",
+    "version": "0.367.0"
+   },
+   "type": "rollout",
+   "version": 1
+  },
+  "tree": {
+   "children": [
+    {
+     "props": {
+      "eta": "2026-12-04T21:40:00Z",
+      "items": [
+       {
+        "label": "Сборка",
+        "progress": 100
+       },
+       {
+        "label": "Канарейка",
+        "progress": 60
+       },
+       {
+        "label": "Все",
+        "progress": 0
+       }
+      ],
+      "now": "канарейка 10%, ошибок нет"
+     },
+     "type": "stages"
+    },
+    {
+     "props": {
+      "items": [
+       {
+        "action": "open",
+        "icon": "external-link",
+        "label": "Пайплайн",
+        "url": "https://ci.example.com/p/2899"
+       },
+       {
+        "action": "reply",
+        "label": "Остановить выкат",
+        "text": "Остановить выкат"
+       }
+      ]
+     },
+     "type": "keys"
+    }
+   ],
+   "props": {
+    "icon": "rocket",
+    "subtitle": "0.367.0 · прод",
+    "title": "Выкат harnessly"
+   },
+   "type": "card"
+  }
+ },
+ {
+  "group": "block",
+  "type": "rollout",
+  "title": "Выкат",
+  "hint": "Ход выката: этапы с прогрессом, что идёт сейчас, живое eta, среда и версия, хвост лога; stop — клавиша «Остановить выкат».",
+  "name": "упал",
+  "state": "failed",
+  "source": {
+   "props": {
+    "log": [
+     "--- FAIL: TestFeed (0.02s)",
+     "feed_test.go:41: want 3, got 2"
+    ],
+    "stages": [
+     {
+      "label": "Сборка",
+      "progress": 100
+     },
+     {
+      "label": "Тесты",
+      "progress": 40
+     }
+    ],
+    "title": "Выкат упал",
+    "tone": "danger"
+   },
+   "type": "rollout",
+   "version": 1
+  },
+  "tree": {
+   "children": [
+    {
+     "props": {
+      "items": [
+       {
+        "label": "Сборка",
+        "progress": 100
+       },
+       {
+        "label": "Тесты",
+        "progress": 40
+       }
+      ]
+     },
+     "type": "stages"
+    },
+    {
+     "props": {
+      "kind": "log",
+      "lines": [
+       "--- FAIL: TestFeed (0.02s)",
+       "feed_test.go:41: want 3, got 2"
+      ]
+     },
+     "type": "preview"
+    }
+   ],
+   "props": {
+    "icon": "rocket",
+    "title": "Выкат упал",
+    "tone": "danger"
    },
    "type": "card"
   }

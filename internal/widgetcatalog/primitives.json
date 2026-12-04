@@ -1768,5 +1768,689 @@
     }
    }
   ]
+ },
+ {
+  "type": "table",
+  "version": 1,
+  "title": "Таблица",
+  "hint": "Колонки и строки текста (до 5 × 20): сравнение, список с полями. highlight — колонка-рекомендация, collapse сворачивает строки в «Ещё N». На узкой ленте таблица прокручивается вбок внутри карточки.",
+  "props": {
+   "type": "object",
+   "properties": {
+    "columns": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "label": {
+        "type": "string",
+        "maxLength": 40
+       },
+       "align": {
+        "type": "string",
+        "enum": [
+         "start",
+         "end"
+        ]
+       }
+      },
+      "required": [],
+      "additionalProperties": false
+     },
+     "maxItems": 5,
+     "minItems": 1
+    },
+    "rows": {
+     "type": "array",
+     "items": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "maxLength": 120
+      },
+      "maxItems": 5,
+      "minItems": 1
+     },
+     "maxItems": 20,
+     "minItems": 1
+    },
+    "highlight": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4
+    },
+    "collapse": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 20
+    },
+    "caption": {
+     "type": "string",
+     "maxLength": 160
+    }
+   },
+   "required": [
+    "columns",
+    "rows"
+   ],
+   "additionalProperties": false
+  },
+  "examples": [
+   {
+    "name": "обычный",
+    "state": "default",
+    "node": {
+     "type": "table",
+     "props": {
+      "columns": [
+       {},
+       {
+        "label": "Kling"
+       },
+       {
+        "label": "Seedance"
+       }
+      ],
+      "highlight": 2,
+      "rows": [
+       [
+        "Цена 5 с",
+        "0,42 $",
+        "0,30 $"
+       ],
+       [
+        "Длина",
+        "до 15 с",
+        "до 30 с"
+       ],
+       [
+        "Звук",
+        "есть",
+        "нет"
+       ]
+      ]
+     }
+    }
+   },
+   {
+    "name": "длинная",
+    "state": "long",
+    "node": {
+     "type": "table",
+     "props": {
+      "collapse": 3,
+      "columns": [
+       {
+        "label": "Сервис"
+       },
+       {
+        "label": "p95",
+        "align": "end"
+       },
+       {
+        "label": "Ошибки",
+        "align": "end"
+       }
+      ],
+      "rows": [
+       [
+        "feed",
+        "320 мс",
+        "0,4%"
+       ],
+       [
+        "auth",
+        "90 мс",
+        "0,0%"
+       ],
+       [
+        "search",
+        "540 мс",
+        "1,2%"
+       ],
+       [
+        "billing",
+        "210 мс",
+        "0,1%"
+       ],
+       [
+        "media",
+        "1,2 с",
+        "2,8%"
+       ]
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "type": "progress",
+  "version": 1,
+  "title": "Список задач с прогрессом",
+  "hint": "Задачи, каждая со своим состоянием (queued, running, done, failed, skipped), прогрессом 0–100 и живым eta. Для пачки работ: рендеры, миграции, прогоны.",
+  "props": {
+   "type": "object",
+   "properties": {
+    "items": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "label": {
+        "type": "string",
+        "maxLength": 120
+       },
+       "sub": {
+        "type": "string",
+        "maxLength": 160
+       },
+       "state": {
+        "type": "string",
+        "enum": [
+         "queued",
+         "running",
+         "done",
+         "failed",
+         "skipped"
+        ]
+       },
+       "progress": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 100
+       },
+       "eta": {
+        "type": "string",
+        "maxLength": 40,
+        "format": "date-time"
+       },
+       "url": {
+        "type": "string",
+        "maxLength": 2000,
+        "format": "https-url"
+       }
+      },
+      "required": [
+       "label",
+       "state"
+      ],
+      "additionalProperties": false
+     },
+     "maxItems": 16,
+     "minItems": 1
+    },
+    "collapse": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 16
+    }
+   },
+   "required": [
+    "items"
+   ],
+   "additionalProperties": false
+  },
+  "examples": [
+   {
+    "name": "обычный",
+    "state": "default",
+    "node": {
+     "type": "progress",
+     "props": {
+      "items": [
+       {
+        "label": "Сцена 1 · 120 кадров",
+        "state": "done"
+       },
+       {
+        "label": "Сцена 2 · 96 кадров",
+        "state": "running",
+        "progress": 45,
+        "eta": "2026-12-04T21:40:00Z"
+       },
+       {
+        "label": "Сцена 3",
+        "state": "queued"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "name": "с ошибкой",
+    "state": "failed",
+    "node": {
+     "type": "progress",
+     "props": {
+      "items": [
+       {
+        "label": "Миграция users",
+        "state": "done"
+       },
+       {
+        "label": "Миграция orders",
+        "state": "failed",
+        "sub": "lock timeout"
+       },
+       {
+        "label": "Миграция events",
+        "state": "skipped"
+       }
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "type": "diff",
+  "version": 1,
+  "title": "Дифф",
+  "hint": "Изменение файла: строки add/del/ctx и заголовки hunk, счётчик +/−, ссылка на полный дифф. collapse сворачивает длинный.",
+  "props": {
+   "type": "object",
+   "properties": {
+    "file": {
+     "type": "string",
+     "maxLength": 200
+    },
+    "added": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "removed": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "lines": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "kind": {
+        "type": "string",
+        "enum": [
+         "add",
+         "del",
+         "ctx",
+         "hunk"
+        ]
+       },
+       "text": {
+        "type": "string",
+        "maxLength": 240
+       }
+      },
+      "required": [
+       "kind",
+       "text"
+      ],
+      "additionalProperties": false
+     },
+     "maxItems": 40,
+     "minItems": 1
+    },
+    "collapse": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 40
+    },
+    "url": {
+     "type": "string",
+     "maxLength": 2000,
+     "format": "https-url"
+    }
+   },
+   "required": [
+    "lines"
+   ],
+   "additionalProperties": false
+  },
+  "examples": [
+   {
+    "name": "обычный",
+    "state": "default",
+    "node": {
+     "type": "diff",
+     "props": {
+      "file": "internal/hub/feed.go",
+      "added": 2,
+      "removed": 1,
+      "lines": [
+       {
+        "kind": "hunk",
+        "text": "@@ -41,6 +41,7 @@ func (f *Feed) Hide"
+       },
+       {
+        "kind": "ctx",
+        "text": "\tif it.Kind == KindNoise {"
+       },
+       {
+        "kind": "del",
+        "text": "\t\treturn true"
+       },
+       {
+        "kind": "add",
+        "text": "\t\tf.hidden++"
+       },
+       {
+        "kind": "add",
+        "text": "\t\treturn !f.ShowNoise"
+       },
+       {
+        "kind": "ctx",
+        "text": "\t}"
+       }
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "type": "timeline",
+  "version": 1,
+  "title": "Хронология",
+  "hint": "События по времени сверху вниз: живое «12 мин назад», иконка и тон у каждого. Для разбора инцидента, истории сделки, хода выката.",
+  "props": {
+   "type": "object",
+   "properties": {
+    "items": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "at": {
+        "type": "string",
+        "maxLength": 40,
+        "format": "date-time"
+       },
+       "title": {
+        "type": "string",
+        "maxLength": 160
+       },
+       "sub": {
+        "type": "string",
+        "maxLength": 200
+       },
+       "icon": {
+        "type": "string",
+        "maxLength": 40,
+        "format": "icon"
+       },
+       "tone": {
+        "type": "string",
+        "enum": [
+         "neutral",
+         "ok",
+         "warn",
+         "danger",
+         "info"
+        ]
+       },
+       "url": {
+        "type": "string",
+        "maxLength": 2000,
+        "format": "https-url"
+       }
+      },
+      "required": [
+       "title"
+      ],
+      "additionalProperties": false
+     },
+     "maxItems": 16,
+     "minItems": 1
+    },
+    "collapse": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 16
+    }
+   },
+   "required": [
+    "items"
+   ],
+   "additionalProperties": false
+  },
+  "examples": [
+   {
+    "name": "обычный",
+    "state": "default",
+    "node": {
+     "type": "timeline",
+     "props": {
+      "items": [
+       {
+        "at": "2026-12-04T09:58:00Z",
+        "title": "Выкат 0.367 начат",
+        "icon": "rocket"
+       },
+       {
+        "at": "2026-12-04T10:02:00Z",
+        "title": "p95 /api/feed вырос на 38%",
+        "tone": "danger",
+        "icon": "triangle-alert"
+       },
+       {
+        "at": "2026-12-04T10:05:00Z",
+        "title": "Откат на 0.366",
+        "tone": "ok",
+        "icon": "undo-2",
+        "sub": "автоматически по порогу"
+       }
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "type": "form",
+  "version": 1,
+  "title": "Форма",
+  "hint": "Поля для ответа человека: text, long, number, date, select (options), toggle. Значения уходят клавишей choose с choice = id формы.",
+  "props": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "maxLength": 40,
+     "pattern": "^[a-z0-9_-]+$"
+    },
+    "fields": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string",
+        "maxLength": 40,
+        "pattern": "^[a-z0-9_-]+$"
+       },
+       "label": {
+        "type": "string",
+        "maxLength": 80
+       },
+       "kind": {
+        "type": "string",
+        "enum": [
+         "text",
+         "long",
+         "number",
+         "date",
+         "select",
+         "toggle"
+        ]
+       },
+       "options": {
+        "type": "array",
+        "items": {
+         "type": "string",
+         "maxLength": 80
+        },
+        "maxItems": 8
+       },
+       "value": {
+        "type": "string",
+        "maxLength": 400
+       },
+       "placeholder": {
+        "type": "string",
+        "maxLength": 80
+       },
+       "required": {
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "id",
+       "label",
+       "kind"
+      ],
+      "additionalProperties": false
+     },
+     "maxItems": 8,
+     "minItems": 1
+    }
+   },
+   "required": [
+    "id",
+    "fields"
+   ],
+   "additionalProperties": false
+  },
+  "examples": [
+   {
+    "name": "обычный",
+    "state": "default",
+    "node": {
+     "type": "form",
+     "props": {
+      "id": "brief",
+      "fields": [
+       {
+        "id": "title",
+        "label": "Название",
+        "kind": "text",
+        "value": "Обзор кобальта"
+       },
+       {
+        "id": "due",
+        "label": "Срок",
+        "kind": "date",
+        "value": "2026-12-10"
+       },
+       {
+        "id": "format",
+        "label": "Формат",
+        "kind": "select",
+        "options": [
+         "Документ",
+         "Доска",
+         "Таблица"
+        ],
+        "value": "Документ"
+       },
+       {
+        "id": "notify",
+        "label": "Написать в Telegram, когда готово",
+        "kind": "toggle",
+        "value": "true"
+       }
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "type": "calendar",
+  "version": 1,
+  "title": "Календарь месяца",
+  "hint": "Сетка месяца (month = YYYY-MM): отмеченные дни с тоном и подписью, сегодня подсвечено само. Подписи отмеченных дней — строками под сеткой.",
+  "props": {
+   "type": "object",
+   "properties": {
+    "month": {
+     "type": "string",
+     "maxLength": 7,
+     "pattern": "^[0-9]{4}-[0-9]{2}$"
+    },
+    "days": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "date": {
+        "type": "string",
+        "maxLength": 10,
+        "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+       },
+       "tone": {
+        "type": "string",
+        "enum": [
+         "neutral",
+         "ok",
+         "warn",
+         "danger",
+         "info"
+        ]
+       },
+       "label": {
+        "type": "string",
+        "maxLength": 60
+       }
+      },
+      "required": [
+       "date"
+      ],
+      "additionalProperties": false
+     },
+     "maxItems": 31
+    },
+    "weekStart": {
+     "type": "string",
+     "enum": [
+      "mon",
+      "sun"
+     ]
+    }
+   },
+   "required": [
+    "month"
+   ],
+   "additionalProperties": false
+  },
+  "examples": [
+   {
+    "name": "обычный",
+    "state": "default",
+    "node": {
+     "type": "calendar",
+     "props": {
+      "month": "2026-12",
+      "days": [
+       {
+        "date": "2026-12-04",
+        "label": "Ревью каталога",
+        "tone": "info"
+       },
+       {
+        "date": "2026-12-10",
+        "label": "Сдача обзора",
+        "tone": "warn"
+       },
+       {
+        "date": "2026-12-24",
+        "label": "Релиз",
+        "tone": "ok"
+       }
+      ]
+     }
+    }
+   }
+  ]
  }
 ]

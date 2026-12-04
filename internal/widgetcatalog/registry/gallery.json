@@ -1,0 +1,77 @@
+{
+  "type": "gallery",
+  "version": 1,
+  "legacyKind": "tree",
+  "title": "Галерея",
+  "hint": "Картинки и видео сеткой (до 6) с подписями и просмотром по нажатию; text — строка под ними.",
+  "props": {
+    "type": "object",
+    "properties": {
+      "title": {
+        "type": "string",
+        "maxLength": 120
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "image": {
+              "type": "string",
+              "maxLength": 2000,
+              "format": "https-url"
+            },
+            "url": {
+              "type": "string",
+              "maxLength": 2000,
+              "format": "https-url"
+            },
+            "label": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "video": {
+              "type": "boolean"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "maxItems": 6,
+        "minItems": 1
+      },
+      "text": {
+        "type": "string",
+        "maxLength": 240
+      }
+    },
+    "required": [
+      "items"
+    ],
+    "additionalProperties": false
+  },
+  "fixtures": [
+    {
+      "name": "три кадра",
+      "state": "default",
+      "props": {
+        "title": "Варианты обложки",
+        "items": [
+          {
+            "image": "https://picsum.photos/seed/c1/400/300",
+            "label": "Тёплый"
+          },
+          {
+            "image": "https://picsum.photos/seed/c2/400/300",
+            "label": "Холодный"
+          },
+          {
+            "image": "https://picsum.photos/seed/c3/400/300",
+            "label": "Ч/б"
+          }
+        ],
+        "text": "Советую тёплый: лучше читается заголовок."
+      }
+    }
+  ]
+}

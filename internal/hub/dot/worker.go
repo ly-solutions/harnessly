@@ -411,6 +411,20 @@ func (s *Service) startRunOnMachine(ctx context.Context, run WorkerRun, machineI
 	return err
 }
 
+// feedTextRule is how a feed line reads (4.12: «очень странные непонятные описания»): what happened in plain words, why
+// it matters to the person, what to do or what Dot does; Moscow time in one form; the service's jargon only in --body.
+const feedTextRule = `Как писать --summary (это строка в ленте человека): 1) что случилось — простыми словами; 2) чем это важно ему; 3) что сделать ему или что сделаешь ты. 1–2 предложения. Время только по Москве и только в виде «5 дек, 01:05» (или «в 01:05», если сегодня), без UTC и ISO. Без жаргона и внутренних кодов: имена подов, BackoffLimitExceeded, restic, snapshot e2a6e897, id прогонов и хеши — только в --body (раскрытие под строкой). «Взял в работу X» пиши, только если передаёшь --watch-kind start_task; иначе пиши, что можно сделать.`
+
+// watchListRule keeps the watch list a reference: an event with little in it made workers act on a case of the
+// list («изменение в k8s → Взял в работу OPS-508»).
+const watchListRule = `Список «на контроле» — справка. Не действуй по делу из него и не упоминай его, если событие не про это дело (в событии нет его ключа, ссылки или темы). Событие, из которого непонятно, что случилось, закрывай тихо.`
+
+// crmTaskRule: a CRM task «Mawø: как идут продажи» was told as «Mawø спрашивает…», to both people at once.
+const crmTaskRule = `Задача CRM (источник crm, триггер task.*) — дело команды, а не вопрос: имя в начале («Mawø: …») — партнёр или тема, а не автор. Никогда не пиши «X спрашивает». Сверь исполнителя: crm execute_tool find_one_task (assigneeId) и find_many_workspace_members по почте человека; задача не на нём — закрой тихо. Сверить не удалось — пиши как о задаче команды («В CRM задача по Mawø: …»), без «спрашивает», «просит» и «ответить ему».`
+
+// commandRule: a refused pipe made workers think all of Bash was refused, and end without a report.
+const commandRule = `Команды запускай по одной: без &&, ; и перенаправлений в файл; пайп в head, tail, grep, wc, sort, uniq, cut, jq можно. Отказ одной команды не запрещает остальные: продолжай другим путём и обязательно отправь dot report.`
+
 // buildWorkerPrompt enforces the core Dot rules:
 // 1) Step 1 = check ground truth reality (git log, tracker, connectors) — close silently if noise or already done.
 // 2) External inputs run strictly in read-only + draft mode.
@@ -445,6 +459,9 @@ func (s *Service) buildWorkerPrompt(run WorkerRun) string {
 - Если речь о задаче/коде — проверь git log и "harnessly issue КЛЮЧ".
 - Если событие пришло из подключения хаба (source "mcp:…", connection "conn_…"), сверяй его через MCP-сервер harnessly-hub: connections → tool_schema → call (он только читает). Список трекеров и вики — "harnessly connections".
 - Если сверить нечем или команду отклонили — не останавливайся: прими решение по тексту события и всё равно отправь итог. Чат без dot report — сорванный прогон.
+- %[7]s
+- %[8]s
+- %[9]s
 - Жёсткое правило тишины: если это шум, стикер, болтовня без дела, задача уже сделана/закрыта/отменена ИЛИ заблокирована другой незавершённой задачей (например «начинать после X») — ВСЕГДА закрывай тихо (--outcome quiet). НИКОГДА не пиши человеку пустые сводки вроде «статус New, срока нет, срочного ничего, действий не нужно».
 Шаг 2 (решение по задаче или сообщению):
 - Если это реальная инженерная/кодовая задача, назначенная на человека, с понятной постановкой, не заблокирована и не требует физического действия руками (вроде теста микрофона на устройстве) — БЕЗ лишних вопросов отдай её в работу: передай флаги --watch-title "<КЛЮЧ>: <суть>" --watch-kind start_task --watch-ref "<КЛЮЧ>" и в --summary коротко напиши «Взял в работу <КЛЮЧ>: …» (хаб сам поднимет полноценный кодовый чат с тестами и валидацией).
@@ -459,9 +476,10 @@ func (s *Service) buildWorkerPrompt(run WorkerRun) string {
 Если есть batch, оцени основное событие и весь пакет вместе, затем дай один итог.
 
 В конце один раз отправь итог (ОБЯЗАТЕЛЬНО, даже если что-то не получилось — тогда скажи это в --body): %[5]s
-summary — коротко и по-человечески (1–2 предложения, без воды); quiet — закрыть молча, urgent — человеку надо знать сейчас; без --outcome — обычная строка в чате.
+%[10]s
+quiet — закрыть молча, urgent — человеку надо знать сейчас; без --outcome — обычная строка в чате.
 %[6]s`,
-			timeLine, watchBlock, run.TriggerKind, run.PromptContext, report, UrgentRule)
+			timeLine, watchBlock, run.TriggerKind, run.PromptContext, report, UrgentRule, watchListRule, crmTaskRule, commandRule, feedTextRule)
 	}
 	return fmt.Sprintf(`Ты проактивный агент «Дот» (скрытый воркер, без лишнего шума в сайдбаре).
 %[1]s
@@ -476,12 +494,14 @@ summary — коротко и по-человечески (1–2 предлож�
 Если есть batch, оцени основное событие и весь пакет вместе, затем дай один итог.
 
 В конце один раз отправь итог: %[5]s
-summary — то, что увидит человек, коротко и по делу; quiet — закрыть молча, urgent — нужно знать сейчас (уйдёт пушем); без --outcome — обычная строка в чате.
+%[10]s
+%[11]s
+quiet — закрыть молча, urgent — нужно знать сейчас (уйдёт пушем); без --outcome — обычная строка в чате.
 %[9]s
 Если команды dot report нет (старая машина), отправь тот же итог запросом (токен в $%[6]s, не печатай его):
 curl -sS -X POST "http://127.0.0.1:$%[7]s/automations/report" -H 'content-type: application/json' -H "X-Result-Token: $%[6]s" \
   -d '{"runId":"%[8]s","summary":"<итог>","outcome":"","body":""}'`,
-		timeLine, watchBlock, run.TriggerKind, run.PromptContext, report, s.d.TokenEnv, s.d.PortEnv, run.ID, UrgentRule)
+		timeLine, watchBlock, run.TriggerKind, run.PromptContext, report, s.d.TokenEnv, s.d.PortEnv, run.ID, UrgentRule, feedTextRule, watchListRule)
 }
 
 func (s *Service) formatActiveWatchList(userID string) string {
@@ -729,6 +749,16 @@ func (s *Service) HandleReport(ctx context.Context, rep WorkerReport) (*Message,
 	if (rep.Quiet && run.TriggerKind != TriggerUserReply) || strings.TrimSpace(rep.Body) == "" {
 		return nil, nil
 	}
+	var problemID string
+	if key := problemKey(run); key != "" && threadID == "" && run.TriggerKind != TriggerUserReply {
+		folded, id, err := s.foldProblem(ctx, run.UserID, key)
+		if err != nil {
+			s.d.Log.Warn("dot problem fold failed", "run", run.ID, "error", err)
+		} else if folded != nil {
+			return folded, nil
+		}
+		problemID = id
+	}
 	var tgSent int64
 	if rep.Urgent && threadID == "" && s.ringUrgent(ctx, run.UserID, "dot-run:"+run.ID, "Дот", rep.Body) {
 		tgSent = now
@@ -741,13 +771,15 @@ func (s *Service) HandleReport(ctx context.Context, rep WorkerReport) (*Message,
 	enrichTelegramDraftAction(&rep, run.PromptContext)
 	enrichTaskWorkAction(&rep, run.PromptContext)
 	s.maybeAutoStartTask(ctx, run, &rep, watchItemID)
+	rep.Body = claimOnlyStarted(rep.Body, rep.Actions)
 	if run.TriggerKind == TriggerDelta {
 		var event BusDeltaContext
-		if json.Unmarshal([]byte(run.PromptContext), &event) == nil && event.Connection != "" {
+		if json.Unmarshal([]byte(run.PromptContext), &event) == nil && event.Connection != "" && !s.ownTaskEvent(ctx, run.UserID, event) {
 			rep.Actions = append(rep.Actions, ActionButton{ID: "not_mine", Label: "Не моё", Kind: "not_mine", DoneText: "Отмечено"})
 		}
 	}
 	message := Message{
+		ID:              problemID,
 		UserID:          run.UserID,
 		ThreadID:        threadID,
 		ReplyTo:         replyTo,
@@ -871,13 +903,30 @@ func (s *Service) maybeAutoStartTask(ctx context.Context, run WorkerRun, rep *Wo
 	var p taskWorkPayload
 	_ = json.Unmarshal([]byte(rep.Actions[idx].Payload), &p)
 	key := strings.ToUpper(strings.TrimSpace(p.Key))
+	if key == "" {
+		if refs := ExtractRefs(p.URL + " " + rep.Body); len(refs) > 0 {
+			key = strings.ToUpper(refs[0])
+		}
+	}
+	if why := s.autoStartRefusal(ctx, run); why != "" {
+		s.d.Log.Info("dot auto-start task refused", "run", run.ID, "key", key, "why", why)
+		rep.AutoStartTask = false
+		return
+	}
 	if key != "" {
 		if active, err := s.ActiveChatRefs(ctx, run.UserID); err == nil && active[key] {
+			rep.AutoStartTask = false
 			return
 		}
 		if s.hasRecentTaskStart(ctx, run.UserID, key) {
+			rep.AutoStartTask = false
 			return
 		}
+	}
+	if !s.starts.take(run.UserID, key, s.d.Now()) {
+		s.d.Log.Info("dot auto-start task refused", "run", run.ID, "key", key, "why", "started already or the hourly limit")
+		rep.AutoStartTask = false
+		return
 	}
 	label, convID, err := s.startTaskChat(ctx, run.UserID, Message{
 		Body:            strings.TrimSpace(rep.Body),
@@ -886,6 +935,8 @@ func (s *Service) maybeAutoStartTask(ctx context.Context, run WorkerRun, rep *Wo
 	}, rep.Actions[idx].Payload)
 	if err != nil {
 		s.d.Log.Warn("dot auto-start task skipped", "run", run.ID, "key", key, "error", err)
+		s.starts.release(run.UserID, key)
+		rep.AutoStartTask = false
 		return
 	}
 	doneAct := rep.Actions[idx]

@@ -32,7 +32,6 @@ function Sparkline({ points }: { points: number[] }) {
 export function DotResultCard({
   result,
   inlineDraft,
-  swipeTopic,
   onChoice,
   onTake,
   onStop,
@@ -47,7 +46,6 @@ export function DotResultCard({
     onChange: (text: string) => void;
     onReset: () => void;
   };
-  swipeTopic?: number;
   onChoice?: (choice: string) => void;
   onTake?: () => void;
   onStop?: () => void;
@@ -120,12 +118,7 @@ export function DotResultCard({
     return (
       <div className="hx-dot__digest">
         {result.topics?.map(({ title, lines }, index) => (
-          <section
-            aria-label={title}
-            data-dot-topic={index}
-            data-swipe-part={swipeTopic === index || undefined}
-            key={index}
-          >
+          <section aria-label={title} data-dot-topic={index} key={index}>
             <strong>{title}</strong>
             <ul>
               {lines.map((text, i) => (

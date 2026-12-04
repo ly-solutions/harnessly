@@ -1,0 +1,106 @@
+{
+  "type": "kpi-row",
+  "version": 1,
+  "legacyKind": "tree",
+  "title": "Ряд показателей",
+  "hint": "Две–четыре ключевые цифры за период с изменением и тоном.",
+  "props": {
+    "type": "object",
+    "properties": {
+      "title": {
+        "type": "string",
+        "maxLength": 120
+      },
+      "period": {
+        "type": "string",
+        "maxLength": 60
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "label": {
+              "type": "string",
+              "maxLength": 60
+            },
+            "value": {
+              "type": "string",
+              "maxLength": 24
+            },
+            "delta": {
+              "type": "string",
+              "maxLength": 24
+            },
+            "tone": {
+              "type": "string",
+              "enum": [
+                "neutral",
+                "ok",
+                "warn",
+                "danger",
+                "info"
+              ]
+            }
+          },
+          "required": [
+            "label",
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "maxItems": 4,
+        "minItems": 1
+      },
+      "url": {
+        "type": "string",
+        "maxLength": 2000,
+        "format": "https-url"
+      }
+    },
+    "required": [
+      "items"
+    ],
+    "additionalProperties": false
+  },
+  "fixtures": [
+    {
+      "name": "неделя",
+      "state": "default",
+      "props": {
+        "title": "Продажи за неделю",
+        "period": "28 ноя – 4 дек",
+        "items": [
+          {
+            "label": "оборот",
+            "value": "2,4 млн ₽",
+            "delta": "↑ 12%",
+            "tone": "ok"
+          },
+          {
+            "label": "заказов",
+            "value": "1 830"
+          },
+          {
+            "label": "возвраты",
+            "value": "3,1%",
+            "delta": "↑ 0,8 п.",
+            "tone": "warn"
+          }
+        ]
+      }
+    },
+    {
+      "name": "одна",
+      "state": "one",
+      "props": {
+        "items": [
+          {
+            "label": "активных",
+            "value": "412"
+          }
+        ]
+      }
+    }
+  ]
+}

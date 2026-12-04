@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { WidgetTree, type IWidgetAction, type TWidgetNode } from './widget-tree';
+import { WidgetTree, formLines, monthGrid, type IWidgetAction, type TWidgetNode } from './widget-tree';
 import { widgetTypes } from './primitives.gen';
 import gallery from './gallery.gen.json';
 import { card, keys, meeting, options } from './sdk';
@@ -48,6 +48,56 @@ describe('WidgetTree', () => {
     expect(onAction).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'choose', choice: 'plan', picked: ['В понедельник'] }),
     );
+  });
+
+  it('sends what the person typed in a form with choose (HRN-1971)', () => {
+    const onAction = vi.fn<(a: IWidgetAction) => void>();
+    const node = {
+      type: 'card',
+      children: [
+        {
+          type: 'form',
+          props: {
+            id: 'brief',
+            fields: [
+              { id: 'title', label: 'Название', kind: 'text', value: 'Обзор' },
+              {
+                id: 'format',
+                label: 'Формат',
+                kind: 'select',
+                options: ['Документ', 'Доска'],
+                value: 'Документ',
+              },
+              { id: 'tg', label: 'В Telegram', kind: 'toggle' },
+            ],
+          },
+        },
+        {
+          type: 'keys',
+          props: { items: [{ label: 'Отправить', action: 'choose', choice: 'brief', primary: true }] },
+        },
+      ],
+    } as TWidgetNode;
+    render(<WidgetTree onAction={onAction} node={node} />);
+    fireEvent.change(screen.getByLabelText('Название'), { target: { value: 'Обзор кобальта' } });
+    fireEvent.change(screen.getByLabelText('Формат'), { target: { value: 'Доска' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'В Telegram' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+    expect(onAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'choose',
+        choice: 'brief',
+        picked: ['Название: Обзор кобальта', 'Формат: Доска', 'В Telegram: да'],
+      }),
+    );
+  });
+
+  it('lays a month out from its first weekday', () => {
+    const dec = monthGrid('2026-12');
+    expect(dec.slice(0, 2)).toEqual([null, 1]); // 1 December 2026 is a Tuesday
+    expect(dec.length % 7).toBe(0);
+    expect(monthGrid('2026-12', 'sun')[2]).toBe(1);
+    expect(formLines({ id: 'f', fields: [{ id: 'a', label: 'А', kind: 'text' }] })).toEqual([]);
   });
 
   it('keeps the meeting time live', () => {

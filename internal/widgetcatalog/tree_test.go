@@ -102,3 +102,26 @@ func TestPrimitivesAndBlocksDoNotShareNames(t *testing.T) {
 		}
 	}
 }
+
+func TestSecondWaveRules(t *testing.T) {
+	codes := func(raw string) string {
+		_, errs := CheckTreeRaw([]byte(raw))
+		var out []string
+		for _, e := range errs {
+			out = append(out, e.Code+" "+e.Path)
+		}
+		return strings.Join(out, "; ")
+	}
+	form := `{"type":"card","children":[{"type":"form","props":{"id":"f","fields":[{"id":"a","label":"А","kind":"select","options":["x"]},{"id":"a","label":"Б","kind":"text"}]}},{"type":"keys","props":{"items":[{"label":"Ок","action":"choose","choice":"f"}]}}]}`
+	if got := codes(form); !strings.Contains(got, "W104 children[0].props.fields[0].options") || !strings.Contains(got, "W106 children[0].props.fields[1].id") || strings.Contains(got, "W111") {
+		t.Errorf("form: %s", got)
+	}
+	table := `{"type":"card","children":[{"type":"table","props":{"columns":[{"label":"a"},{"label":"b"}],"rows":[["1"]],"highlight":3}}]}`
+	if got := codes(table); !strings.Contains(got, "children[0].props.rows[0]") || !strings.Contains(got, "children[0].props.highlight") {
+		t.Errorf("table: %s", got)
+	}
+	cal := `{"type":"card","children":[{"type":"calendar","props":{"month":"2026-12","days":[{"date":"2026-11-30"}]}}]}`
+	if got := codes(cal); !strings.Contains(got, "children[0].props.days[0].date") {
+		t.Errorf("calendar: %s", got)
+	}
+}

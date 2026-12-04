@@ -1,0 +1,138 @@
+{
+  "type": "rollout",
+  "version": 1,
+  "legacyKind": "tree",
+  "title": "Выкат",
+  "hint": "Ход выката: этапы с прогрессом, что идёт сейчас, живое eta, среда и версия, хвост лога; stop — клавиша «Остановить выкат».",
+  "props": {
+    "type": "object",
+    "properties": {
+      "title": {
+        "type": "string",
+        "maxLength": 120
+      },
+      "version": {
+        "type": "string",
+        "maxLength": 40
+      },
+      "env": {
+        "type": "string",
+        "maxLength": 40
+      },
+      "stages": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "label": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "progress": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            }
+          },
+          "required": [
+            "label",
+            "progress"
+          ],
+          "additionalProperties": false
+        },
+        "maxItems": 8,
+        "minItems": 2
+      },
+      "now": {
+        "type": "string",
+        "maxLength": 160
+      },
+      "eta": {
+        "type": "string",
+        "maxLength": 40,
+        "format": "date-time"
+      },
+      "log": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "maxItems": 6
+      },
+      "url": {
+        "type": "string",
+        "maxLength": 2000,
+        "format": "https-url"
+      },
+      "stop": {
+        "type": "boolean"
+      },
+      "tone": {
+        "type": "string",
+        "enum": [
+          "neutral",
+          "ok",
+          "warn",
+          "danger",
+          "info"
+        ]
+      }
+    },
+    "required": [
+      "stages"
+    ],
+    "additionalProperties": false
+  },
+  "fixtures": [
+    {
+      "name": "идёт",
+      "state": "default",
+      "props": {
+        "title": "Выкат harnessly",
+        "version": "0.367.0",
+        "env": "прод",
+        "stages": [
+          {
+            "label": "Сборка",
+            "progress": 100
+          },
+          {
+            "label": "Канарейка",
+            "progress": 60
+          },
+          {
+            "label": "Все",
+            "progress": 0
+          }
+        ],
+        "now": "канарейка 10%, ошибок нет",
+        "eta": "2026-12-04T21:40:00Z",
+        "url": "https://ci.example.com/p/2899",
+        "stop": true
+      }
+    },
+    {
+      "name": "упал",
+      "state": "failed",
+      "props": {
+        "title": "Выкат упал",
+        "tone": "danger",
+        "stages": [
+          {
+            "label": "Сборка",
+            "progress": 100
+          },
+          {
+            "label": "Тесты",
+            "progress": 40
+          }
+        ],
+        "log": [
+          "--- FAIL: TestFeed (0.02s)",
+          "feed_test.go:41: want 3, got 2"
+        ]
+      }
+    }
+  ]
+}

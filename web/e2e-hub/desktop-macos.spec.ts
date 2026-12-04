@@ -705,26 +705,26 @@ test('installed app signs in, opens a chat and switches between isolated hubs', 
       return;
     }
     if (secondHub) {
-      const workspaceMarker = (suffix: string) =>
+      const workspaceMarker = (suffix: string, timeout: number) =>
         expect
           .poll(
             () => {
               waiting();
               return existsSync(`${proof}.${suffix}`);
             },
-            { timeout: 360_000 },
+            { message: `Desktop did not write the ${suffix} marker`, timeout },
           )
           .toBe(true);
       if (workspaceClick) {
-        await workspaceMarker('second-focus');
+        await workspaceMarker('second-focus', 160_000);
         clickDesktopWindow(workspaceClick, desktopPIDFile);
-        await workspaceMarker('second-menu');
+        await workspaceMarker('second-menu', 35_000);
         const screenshot = join(logs, 'workspace-switcher-menu.png');
         const point = JSON.parse(readFileSync(`${proof}.second-menu`, 'utf8')) as [number, number];
         clickDesktopWindow(workspaceClick, desktopPIDFile, { screenshot, point });
         await testInfo.attach('workspace switcher menu', { path: screenshot, contentType: 'image/png' });
       }
-      await workspaceMarker('second-ready');
+      await workspaceMarker('second-ready', 45_000);
       const link = `harnessly://add?${new URLSearchParams({ hub: secondHub.hub })}`;
       execFileSync('/usr/bin/open', ['-a', resolve(app!), link], { timeout: 12_000 });
       const otherPage = await approveDesktop(

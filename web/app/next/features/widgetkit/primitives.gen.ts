@@ -245,6 +245,88 @@ export interface IWRouteProps {
 
 export type IWDividerProps = Record<string, never>;
 
+export interface IWTablePropsColumnsItem {
+  align?: 'start' | 'end';
+  label?: string;
+}
+
+export interface IWTableProps {
+  caption?: string;
+  collapse?: number;
+  columns: IWTablePropsColumnsItem[];
+  highlight?: number;
+  rows: string[][];
+}
+
+export interface IWProgressPropsItemsItem {
+  eta?: string;
+  label: string;
+  progress?: number;
+  state: 'queued' | 'running' | 'done' | 'failed' | 'skipped';
+  sub?: string;
+  url?: string;
+}
+
+export interface IWProgressProps {
+  collapse?: number;
+  items: IWProgressPropsItemsItem[];
+}
+
+export interface IWDiffPropsLinesItem {
+  kind: 'add' | 'del' | 'ctx' | 'hunk';
+  text: string;
+}
+
+export interface IWDiffProps {
+  added?: number;
+  collapse?: number;
+  file?: string;
+  lines: IWDiffPropsLinesItem[];
+  removed?: number;
+  url?: string;
+}
+
+export interface IWTimelinePropsItemsItem {
+  at?: string;
+  icon?: string;
+  sub?: string;
+  title: string;
+  tone?: 'neutral' | 'ok' | 'warn' | 'danger' | 'info';
+  url?: string;
+}
+
+export interface IWTimelineProps {
+  collapse?: number;
+  items: IWTimelinePropsItemsItem[];
+}
+
+export interface IWFormPropsFieldsItem {
+  id: string;
+  kind: 'text' | 'long' | 'number' | 'date' | 'select' | 'toggle';
+  label: string;
+  options?: string[];
+  placeholder?: string;
+  required?: boolean;
+  value?: string;
+}
+
+export interface IWFormProps {
+  fields: IWFormPropsFieldsItem[];
+  id: string;
+}
+
+export interface IWCalendarPropsDaysItem {
+  date: string;
+  label?: string;
+  tone?: 'neutral' | 'ok' | 'warn' | 'danger' | 'info';
+}
+
+export interface IWCalendarProps {
+  days?: IWCalendarPropsDaysItem[];
+  month: string;
+  weekStart?: 'mon' | 'sun';
+}
+
 // A node of a widget tree: a primitive with its props and, for containers, children.
 export type TWidgetNode =
   | { type: 'card'; version?: 1; props?: IWCardProps; children?: TWidgetNode[] }
@@ -269,7 +351,13 @@ export type TWidgetNode =
   | { type: 'keys'; version?: 1; props?: IWKeysProps }
   | { type: 'chart'; version?: 1; props?: IWChartProps }
   | { type: 'route'; version?: 1; props?: IWRouteProps }
-  | { type: 'divider'; version?: 1; props?: IWDividerProps };
+  | { type: 'divider'; version?: 1; props?: IWDividerProps }
+  | { type: 'table'; version?: 1; props?: IWTableProps }
+  | { type: 'progress'; version?: 1; props?: IWProgressProps }
+  | { type: 'diff'; version?: 1; props?: IWDiffProps }
+  | { type: 'timeline'; version?: 1; props?: IWTimelineProps }
+  | { type: 'form'; version?: 1; props?: IWFormProps }
+  | { type: 'calendar'; version?: 1; props?: IWCalendarProps };
 
 export type TWidgetType = TWidgetNode['type'];
 
@@ -297,4 +385,10 @@ export const widgetTypes: readonly TWidgetType[] = [
   'chart',
   'route',
   'divider',
+  'table',
+  'progress',
+  'diff',
+  'timeline',
+  'form',
+  'calendar',
 ];

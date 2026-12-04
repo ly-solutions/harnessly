@@ -2,6 +2,7 @@ package widgetcatalog
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -275,6 +276,115 @@ var presets = map[string]func(p nodeMap) nodeMap{
 		kids := []nodeMap{rows("added", "eye"), rows("offer", "plus")}
 		kids = append(kids, asks...)
 		return nd("card", nodeMap{"title": p["title"], "icon": "eye"}, kids...)
+	},
+	"compare": func(p nodeMap) nodeMap {
+		opts, _ := p["options"].([]any)
+		rows, _ := p["rows"].([]any)
+		cols := []any{nodeMap{}}
+		table := nodeMap{}
+		var keys []any
+		for i, o := range opts {
+			m, _ := o.(map[string]any)
+			cols = append(cols, nodeMap{"label": m["name"]})
+			rec, _ := m["recommended"].(bool)
+			if rec {
+				table["highlight"] = i + 1
+			}
+			keys = append(keys, nodeMap{"label": "Беру " + str(m, "name"), "action": "reply", "text": "Выбираю " + str(m, "name"), "primary": rec})
+		}
+		cells := make([]any, 0, len(rows))
+		for r, label := range rows {
+			row := []any{label}
+			for _, o := range opts {
+				m, _ := o.(map[string]any)
+				c, _ := m["cells"].([]any)
+				v := any("—")
+				if r < len(c) {
+					v = c[r]
+				}
+				row = append(row, v)
+			}
+			cells = append(cells, row)
+		}
+		table["columns"], table["rows"] = cols, cells
+		card := pick(p, "title")
+		card["icon"] = "arrow-left-right"
+		var choose nodeMap
+		if b, _ := p["choose"].(bool); b {
+			choose = nd("keys", nodeMap{"items": keys})
+		}
+		return nd("card", card, nd("table", table), textNode(str(p, "why"), "muted"), choose)
+	},
+	"rollout": func(p nodeMap) nodeMap {
+		card := pick(p, "title", "tone")
+		card["icon"] = "rocket"
+		if card["title"] == nil {
+			card["title"] = "Выкат"
+		}
+		var sub []string
+		for _, k := range []string{"version", "env"} {
+			if s := str(p, k); s != "" {
+				sub = append(sub, s)
+			}
+		}
+		if len(sub) > 0 {
+			card["subtitle"] = strings.Join(sub, " · ")
+		}
+		var log nodeMap
+		if l, ok := p["log"].([]any); ok && len(l) > 0 {
+			log = nd("preview", nodeMap{"kind": "log", "lines": l})
+		}
+		var keys []any
+		if u := str(p, "url"); u != "" {
+			keys = append(keys, nodeMap{"label": "Пайплайн", "icon": "external-link", "action": "open", "url": u})
+		}
+		if b, _ := p["stop"].(bool); b {
+			keys = append(keys, nodeMap{"label": "Остановить выкат", "action": "reply", "text": "Остановить выкат"})
+		}
+		var k nodeMap
+		if len(keys) > 0 {
+			k = nd("keys", nodeMap{"items": keys})
+		}
+		return nd("card", card, nd("stages", pick(p, "stages:items", "now", "eta")), log, k)
+	},
+	"kpi-row": func(p nodeMap) nodeMap {
+		card := pick(p, "title", "url")
+		card["icon"] = "chart-column"
+		if s := str(p, "period"); s != "" {
+			card["subtitle"] = s
+		}
+		return nd("card", card, nd("stats", pick(p, "items")))
+	},
+	"gallery": func(p nodeMap) nodeMap {
+		card := pick(p, "title")
+		card["icon"] = "images"
+		return nd("card", card, nd("media", pick(p, "items")), textNode(str(p, "text"), "muted"))
+	},
+	"progress-list": func(p nodeMap) nodeMap {
+		items, _ := p["items"].([]any)
+		done, failed := 0, 0
+		for _, it := range items {
+			m, _ := it.(map[string]any)
+			switch m["state"] {
+			case "done":
+				done++
+			case "failed":
+				failed++
+			}
+		}
+		card := pick(p, "title")
+		card["icon"] = "list-checks"
+		sub := fmt.Sprintf("готово %d из %d", done, len(items))
+		if failed > 0 {
+			sub += fmt.Sprintf(", ошибок %d", failed)
+			card["tone"] = "danger"
+		}
+		card["subtitle"] = sub
+		var stop nodeMap
+		if b, _ := p["stop"].(bool); b && done+failed < len(items) {
+			stop = nd("keys", nodeMap{"items": []any{nodeMap{"label": "Остановить", "action": "reply", "text": "Остановить: " + str(p, "title")}}})
+		}
+		return nd("card", card, nd("progress", pick(p, "items", "collapse")), stop)
 	},
 }
 

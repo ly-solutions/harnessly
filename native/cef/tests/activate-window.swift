@@ -96,22 +96,23 @@ func clickAddWorkspace(pid: Int, anchor: CGPoint, capture: URL) throws {
         }
         click(anchor)
     }
-    var networkAllowed = try allowLocalTestNetwork(inspectVisible: true)
+    var networkPrompts = try allowLocalTestNetwork(inspectVisible: true) ? 1 : 0
     openWorkspaceMenu()
     let deadline = Date().addingTimeInterval(10)
     repeat {
-        if !networkAllowed, NSWorkspace.shared.frontmostApplication?.processIdentifier != pid_t(pid),
+        if networkPrompts < 2, NSWorkspace.shared.frontmostApplication?.processIdentifier != pid_t(pid),
            try allowLocalTestNetwork(inspectVisible: true) {
-            networkAllowed = true
+            networkPrompts += 1
             openWorkspaceMenu()
         }
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid_t(pid) else {
             fail("Harnessly is not in front while opening its workspace menu")
         }
-        let menus = onscreenWindows().compactMap { row -> CGRect? in
+        let menus = onscreenWindows().compactMap { row -> (id: Int, rect: CGRect)? in
             guard row[kCGWindowOwnerPID as String] as? Int == pid,
-                  (row[kCGWindowLayer as String] as? Int ?? 0) > 0 else { return nil }
-            return bounds(of: row)
+                  (row[kCGWindowLayer as String] as? Int ?? 0) > 0,
+                  let id = row[kCGWindowNumber as String] as? Int, let rect = bounds(of: row) else { return nil }
+            return (id, rect)
         }
         if !menus.isEmpty {
             try captureDisplay(to: capture)
@@ -126,15 +127,25 @@ func clickAddWorkspace(pid: Int, anchor: CGPoint, capture: URL) throws {
                 let box = line.boundingBox
                 let point = CGPoint(x: screen.minX + screen.width * box.midX,
                                     y: screen.minY + screen.height * (1 - box.midY))
-                guard menus.contains(where: { $0.contains(point) }),
+                guard let menu = menus.first(where: { $0.rect.contains(point) }),
                       NSWorkspace.shared.frontmostApplication?.processIdentifier == pid_t(pid) else { continue }
+                guard abs(menu.rect.minX - anchor.x) < 60, abs(menu.rect.minY - anchor.y) < 60 else {
+                    fail("Workspace menu opened at \(menu.rect) away from its button at \(anchor)")
+                }
                 click(point)
-                log("Clicked the visible Добавить пространство item in Harnessly's workspace menu")
-                return
+                let closeDeadline = Date().addingTimeInterval(4)
+                repeat {
+                    if !onscreenWindows().contains(where: { $0[kCGWindowNumber as String] as? Int == menu.id }) {
+                        log("Clicked the visible Добавить пространство item and the workspace menu closed")
+                        return
+                    }
+                    RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+                } while Date() < closeDeadline
+                fail("The workspace menu remained open after the native click")
             }
         }
-        if !networkAllowed, try allowLocalTestNetwork(inspectVisible: true) {
-            networkAllowed = true
+        if networkPrompts < 2, try allowLocalTestNetwork(inspectVisible: true) {
+            networkPrompts += 1
             openWorkspaceMenu()
         }
         RunLoop.current.run(until: Date().addingTimeInterval(0.10))

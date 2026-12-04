@@ -78,6 +78,10 @@ func ShouldIngestBusEvent(e eventbus.Event) (allow bool, sourceKind, dedupeKey, 
 		}
 	}
 
+	if emptyScoutEvent(e) {
+		return false, "", "", "skipped_empty"
+	}
+
 	sourceKind = SourceExternal
 	if e.Mine {
 		sourceKind = SourceOwn
@@ -185,4 +189,23 @@ func (s *Service) dispatchAsync() {
 			s.d.Log.Warn("dot async dispatch failed", "error", err)
 		}
 	})
+}
+
+// emptyScoutEvent is an event of a scouted recipe that says nothing but its trigger: no headline, no fact. A worker
+// woken by it has nothing to judge and takes its topic from the watch list.
+func emptyScoutEvent(e eventbus.Event) bool {
+	summary := strings.TrimSpace(e.Facts["summary"])
+	if summary == "" || summary != strings.TrimSpace(e.Facts["trigger"]) {
+		return false
+	}
+	for k, v := range e.Facts {
+		switch k {
+		case "summary", "trigger", "server", "mode":
+			continue
+		}
+		if strings.TrimSpace(v) != "" {
+			return false
+		}
+	}
+	return true
 }

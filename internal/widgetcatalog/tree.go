@@ -146,7 +146,7 @@ func CheckTree(obj map[string]any) []Error {
 	}
 	for _, c := range w.chooses {
 		if !w.choices[c.id] {
-			w.errs = append(w.errs, Error{CodeAction, c.path, fmt.Sprintf("choose sends options %q, but the widget has no options with that id", c.id)})
+			w.errs = append(w.errs, Error{CodeAction, c.path, fmt.Sprintf("choose sends %q, but the widget has no options or form with that id", c.id)})
 		}
 	}
 	return w.errs
@@ -283,7 +283,7 @@ func (w *treeWalk) semantics(path, t string, props map[string]any) {
 				}
 			case "choose":
 				if s, _ := m["choice"].(string); s == "" {
-					w.errs = append(w.errs, Error{CodeAction, ip + ".choice", "choose needs the id of an options node"})
+					w.errs = append(w.errs, Error{CodeAction, ip + ".choice", "choose needs the id of an options or form node"})
 				} else {
 					w.chooses = append(w.chooses, struct{ path, id string }{ip + ".choice", s})
 				}
@@ -312,6 +312,45 @@ func (w *treeWalk) semantics(path, t string, props map[string]any) {
 			u, _ := m["url"].(string)
 			if img == "" && u == "" {
 				w.errs = append(w.errs, Error{CodeRequired, fmt.Sprintf("%s.items[%d].image", path, i), "a media item needs image (a preview) or url"})
+			}
+		}
+	case "form":
+		if id, _ := props["id"].(string); id != "" {
+			w.choices[id] = true
+		}
+		fields, _ := props["fields"].([]any)
+		seen := map[string]bool{}
+		for i, it := range fields {
+			m, _ := it.(map[string]any)
+			fp := fmt.Sprintf("%s.fields[%d]", path, i)
+			if id, _ := m["id"].(string); seen[id] {
+				w.errs = append(w.errs, Error{CodeLimit, fp + ".id", "two fields with one id"})
+			} else {
+				seen[id] = true
+			}
+			opts, _ := m["options"].([]any)
+			if m["kind"] == "select" && len(opts) < 2 {
+				w.errs = append(w.errs, Error{CodeRequired, fp + ".options", "a select needs at least two options"})
+			}
+		}
+	case "table":
+		cols, _ := props["columns"].([]any)
+		rows, _ := props["rows"].([]any)
+		for i, r := range rows {
+			if cells, ok := r.([]any); ok && len(cells) != len(cols) {
+				w.errs = append(w.errs, Error{CodeLimit, fmt.Sprintf("%s.rows[%d]", path, i), fmt.Sprintf("the row has %d cells for %d columns", len(cells), len(cols))})
+			}
+		}
+		if h, ok := props["highlight"].(float64); ok && int(h) >= len(cols) {
+			w.errs = append(w.errs, Error{CodeLimit, path + ".highlight", "no column with that index"})
+		}
+	case "calendar":
+		month, _ := props["month"].(string)
+		days, _ := props["days"].([]any)
+		for i, it := range days {
+			m, _ := it.(map[string]any)
+			if d, _ := m["date"].(string); month != "" && !strings.HasPrefix(d, month+"-") {
+				w.errs = append(w.errs, Error{CodeLimit, fmt.Sprintf("%s.days[%d].date", path, i), "the day is not in the month " + month})
 			}
 		}
 	case "meeting":

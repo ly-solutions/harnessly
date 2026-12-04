@@ -44,6 +44,20 @@ export interface IDotPropsChoice {
   title?: string;
 }
 
+export interface IDotPropsCompareOptionsItem {
+  cells: string[];
+  name: string;
+  recommended?: boolean;
+}
+
+export interface IDotPropsCompare {
+  choose?: boolean;
+  options: IDotPropsCompareOptionsItem[];
+  rows: string[];
+  title?: string;
+  why?: string;
+}
+
 export interface IDotPropsDeal {
   stage?: number;
   stages?: string[];
@@ -80,6 +94,19 @@ export interface IDotPropsFile {
   url: string;
 }
 
+export interface IDotPropsGalleryItemsItem {
+  image?: string;
+  label?: string;
+  url?: string;
+  video?: boolean;
+}
+
+export interface IDotPropsGallery {
+  items: IDotPropsGalleryItemsItem[];
+  text?: string;
+  title?: string;
+}
+
 export interface IDotPropsImage {
   text?: string;
   title?: string;
@@ -92,6 +119,20 @@ export interface IDotPropsIssue {
   subtitle?: string;
   title: string;
   tone?: 'neutral' | 'ok' | 'warn' | 'danger' | 'info';
+  url?: string;
+}
+
+export interface IDotPropsKpiRowItemsItem {
+  delta?: string;
+  label: string;
+  tone?: 'neutral' | 'ok' | 'warn' | 'danger' | 'info';
+  value: string;
+}
+
+export interface IDotPropsKpiRow {
+  items: IDotPropsKpiRowItemsItem[];
+  period?: string;
+  title?: string;
   url?: string;
 }
 
@@ -141,6 +182,40 @@ export interface IDotPropsMr {
   url?: string;
 }
 
+export interface IDotPropsProgressListItemsItem {
+  eta?: string;
+  label: string;
+  progress?: number;
+  state: 'queued' | 'running' | 'done' | 'failed' | 'skipped';
+  sub?: string;
+  url?: string;
+}
+
+export interface IDotPropsProgressList {
+  collapse?: number;
+  items: IDotPropsProgressListItemsItem[];
+  stop?: boolean;
+  title?: string;
+}
+
+export interface IDotPropsRolloutStagesItem {
+  label: string;
+  progress: number;
+}
+
+export interface IDotPropsRollout {
+  env?: string;
+  eta?: string;
+  log?: string[];
+  now?: string;
+  stages: IDotPropsRolloutStagesItem[];
+  stop?: boolean;
+  title?: string;
+  tone?: 'neutral' | 'ok' | 'warn' | 'danger' | 'info';
+  url?: string;
+  version?: string;
+}
+
 export interface IDotPropsTicket {
   arrival?: string;
   departure?: string;
@@ -181,14 +256,19 @@ export interface IDotPropsWatch {
 export type TDotWidgetBlock =
   | { type: 'alert'; version: 1; props: IDotPropsAlert }
   | { type: 'choice'; version: 1; props: IDotPropsChoice }
+  | { type: 'compare'; version: 1; props: IDotPropsCompare }
   | { type: 'deal'; version: 1; props: IDotPropsDeal }
   | { type: 'doc-digest'; version: 1; props: IDotPropsDocDigest }
   | { type: 'draft-message'; version: 1; props: IDotPropsDraftMessage }
   | { type: 'file'; version: 1; props: IDotPropsFile }
+  | { type: 'gallery'; version: 1; props: IDotPropsGallery }
   | { type: 'image'; version: 1; props: IDotPropsImage }
   | { type: 'issue'; version: 1; props: IDotPropsIssue }
+  | { type: 'kpi-row'; version: 1; props: IDotPropsKpiRow }
   | { type: 'metric'; version: 1; props: IDotPropsMetric }
   | { type: 'mr'; version: 1; props: IDotPropsMr }
+  | { type: 'progress-list'; version: 1; props: IDotPropsProgressList }
+  | { type: 'rollout'; version: 1; props: IDotPropsRollout }
   | { type: 'ticket'; version: 1; props: IDotPropsTicket }
   | { type: 'watch'; version: 1; props: IDotPropsWatch };
 
@@ -198,14 +278,19 @@ export type TDotWidgetType = TDotWidgetBlock['type'];
 export const dotWidgetLegacyKind: Record<TDotWidgetType, string> = {
   alert: 'alert',
   choice: 'choice',
+  compare: 'tree',
   deal: 'deal',
   'doc-digest': 'doc',
   'draft-message': 'message',
   file: 'file',
+  gallery: 'tree',
   image: 'image',
   issue: 'issue',
+  'kpi-row': 'tree',
   metric: 'metric',
   mr: 'mr',
+  'progress-list': 'tree',
+  rollout: 'tree',
   ticket: 'ticket',
   watch: 'watch',
 };
