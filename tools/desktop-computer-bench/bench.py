@@ -305,15 +305,24 @@ class Bench:
         result = self.b.json("computer_ground", snapshot=state["snapshot"], element_description="Pointer sample")
         require(result.get("source") == "ax" and result["element"] == row_by_name(state, "pointer sample"),
                 "Grounding did not return the exact AX element")
-        if os.environ.get("HARNESSLY_GROUNDING_LOCAL_URL"):
-            frame = next(row["frame"] for row in state["elements"] if row["id"] == result["element"])
-            visual = snapshot(self.b, SAFARI, mode="vision")
-            require(not visual["elements"], "Expected the vision-only fixture")
-            point = self.b.json("computer_ground", snapshot=visual["snapshot"], element_description="Pointer sample")
-            require(point.get("source") == "local_grounder", "The live model returned no local grounding candidate")
-            require(frame["x"] <= point["x"] < frame["x"] + frame["width"]
-                    and frame["y"] <= point["y"] < frame["y"] + frame["height"],
-                    "The live model placed its point outside the known button bounds")
+
+    def model_ground(self):
+        app = "com.example.GroundingFixture"
+        fixture = os.environ["HARNESSLY_GROUNDING_FIXTURE_APP"]
+        process = subprocess.Popen([str(Path(fixture) / "Contents" / "MacOS" / "GroundingFixture")])
+        try:
+            state = observe(self.b, app, lambda fresh: fresh.get("degraded") and "image" in fresh, mode="som")
+            require(not any("AXPress" in row.get("actions", ()) for row in state["elements"]),
+                    "Expected the fixture with no actionable AX controls")
+            point = self.b.json("computer_ground", snapshot=state["snapshot"],
+                                element_description="the blue button labelled Pointer sample")
+            require(point.get("source") == "local_grounder",
+                    "The live model returned no local grounding candidate")
+            require(181 <= point["x"] <= 325 and 125 <= point["y"] <= 172,
+                    f"The live model's point landed outside the fixture button: {point['x']}, {point['y']}")
+        finally:
+            process.terminate()
+            process.wait(timeout=10)
 
     def safari_mutation(self):
         state = self.safari_open()
@@ -385,7 +394,7 @@ CASES = (
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--list", action="store_true", help="List checks and exit")
-    parser.add_argument("--case", choices=CASES, action="append", help="Run selected cases")
+    parser.add_argument("--case", choices=CASES + ("model_ground",), action="append", help="Run selected cases")
     parser.add_argument("--out", type=Path, help="Write redacted JSON results")
     parser.add_argument("command", nargs=argparse.REMAINDER, help="Stdio MCP server command after --")
     args = parser.parse_args()

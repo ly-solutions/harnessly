@@ -71,7 +71,22 @@ jq -r '.choices[0].message.content // "no model content"' "$dir/vision-out.json"
 probe_pid=$!
 sleep 1
 export HARNESSLY_GROUNDING_LOCAL_URL=http://127.0.0.1:8766/v1
-if ! bash tools/desktop-computer-bench/run-fixture.sh "$1" --case safari_ground; then
+export HARNESSLY_GROUNDING_FIXTURE_APP="$dir/Grounding Fixture.app"
+mkdir -p "$HARNESSLY_GROUNDING_FIXTURE_APP/Contents/MacOS"
+cat > "$HARNESSLY_GROUNDING_FIXTURE_APP/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>com.example.GroundingFixture</string>
+  <key>CFBundleExecutable</key><string>GroundingFixture</string>
+  <key>CFBundleName</key><string>Grounding Fixture</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleVersion</key><string>1</string>
+</dict></plist>
+PLIST
+swiftc -parse-as-library tools/desktop-computer-bench/ModelWindow.swift -o "$HARNESSLY_GROUNDING_FIXTURE_APP/Contents/MacOS/GroundingFixture"
+codesign --force --sign - "$HARNESSLY_GROUNDING_FIXTURE_APP"
+if ! bash tools/desktop-computer-bench/run-fixture.sh "$1" --case model_ground; then
   tail -60 "$dir/probe.log"
   tail -80 "$dir/server.log"
   exit 1

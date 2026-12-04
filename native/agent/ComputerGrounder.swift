@@ -82,10 +82,18 @@ struct ComputerGrounder {
         defer { session.finishTasksAndInvalidate() }
         guard let (bytes, response) = try? await session.data(for: request),
               let status = (response as? HTTPURLResponse)?.statusCode, status == 200,
-              bytes.count <= 64 * 1024,
-              let result = try? JSONDecoder().decode(Completion.self, from: bytes),
-              let message = result.choices.first?.message.content else { return nil }
-        return Self.normalizedPoint(message)
+              bytes.count <= 64 * 1024 else { return nil }
+        return Self.responsePoint(bytes, isLocal: endpoint.isLocal)
+    }
+
+    static func responsePoint(_ bytes: Data, isLocal: Bool) -> CGPoint? {
+        guard let result = try? JSONDecoder().decode(Completion.self, from: bytes),
+              let message = result.choices.first?.message else { return nil }
+        if let content = message.content, let point = normalizedPoint(content) { return point }
+        // The Holo2 template can open a reasoning block even with reasoning disabled.
+        // MLX-VLM may place the entire constrained coordinate object in that field.
+        guard isLocal else { return nil }
+        return (message.reasoningContent ?? message.reasoning).flatMap(normalizedPoint)
     }
 
     static func normalizedPoint(_ content: String) -> CGPoint? {
@@ -100,7 +108,16 @@ struct ComputerGrounder {
 
     private struct Completion: Decodable {
         struct Choice: Decodable {
-            struct Message: Decodable { let content: String? }
+            struct Message: Decodable {
+                let content: String?
+                let reasoningContent: String?
+                let reasoning: String?
+
+                enum CodingKeys: String, CodingKey {
+                    case content, reasoning
+                    case reasoningContent = "reasoning_content"
+                }
+            }
             let message: Message
         }
         let choices: [Choice]

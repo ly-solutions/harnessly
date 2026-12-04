@@ -12,6 +12,12 @@ struct ComputerGrounderTests {
                         #"{"x":true,"y":500}"#, #"{"x":10,"y":10,"action":"click"}"#, "Click at " + response, "null"] {
             precondition(ComputerGrounder.normalizedPoint(invalid) == nil)
         }
+        let mlxResponse = Data(#"{"choices":[{"message":{"content":null,"reasoning_content":"{\"x\":250,\"y\":750}"}}]}"#.utf8)
+        let mlxPoint = ComputerGrounder.responsePoint(mlxResponse, isLocal: true)
+        precondition(mlxPoint?.x == 0.25 && mlxPoint?.y == 0.75)
+        precondition(ComputerGrounder.responsePoint(mlxResponse, isLocal: false) == nil)
+        let prose = Data(#"{"choices":[{"message":{"reasoning":"I would click near the center"}}]}"#.utf8)
+        precondition(ComputerGrounder.responsePoint(prose, isLocal: true) == nil)
 
         let environment = [
             "HARNESSLY_GROUNDING_LOCAL_URL": "http://127.0.0.1:8765/",
