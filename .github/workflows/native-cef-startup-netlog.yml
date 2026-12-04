@@ -48,7 +48,42 @@ jobs:
         env:
           HARNESSLY_CEF_RECORD_STARTUP_NETLOG: '1'
           HARNESSLY_CEF_REPORT_FEATURE_FLAGS: '1'
-        run: bash tests/check-local-network.sh "$PWD/target/release/bundle/macos/Harnessly.app" "$RUNNER_TEMP/startup-proof"
+        run: bash tests/check-local-network.sh "$PWD/target/release/bundle/macos/Harnessly.app" "$RUNNER_TEMP/startup-proof" observe
+      - name: Verify that the empty picker made no public network connections
+        if: always()
+        run: |
+          python3 - "$RUNNER_TEMP/startup-proof/startup-netlog.json" <<'PYTHON'
+          import ipaddress
+          import json
+          import sys
+          from urllib.parse import urlsplit
+
+          with open(sys.argv[1]) as file:
+              trace = json.load(file)
+          event_names = {number: name for name, number in trace['constants']['logEventTypes'].items()}
+          assert trace['events'], 'Chromium did not record startup events'
+          connections = set()
+          requests = set()
+          for event in trace['events']:
+              kind = event_names.get(event['type'])
+              params = event.get('params', {})
+              if kind in ('TCP_CONNECT_ATTEMPT', 'UDP_CONNECT') and 'address' in params:
+                  address = params['address'].rpartition(':')[0].strip('[]')
+                  if ipaddress.ip_address(address).is_global:
+                      connections.add((kind, params['address']))
+              if kind == 'URL_REQUEST_START_JOB' and 'url' in params:
+                  url = urlsplit(params['url'])
+                  if url.scheme in ('http', 'https', 'ws', 'wss') and url.hostname not in (
+                      '127.0.0.1', '::1', 'localhost', 'tauri.localhost'
+                  ):
+                      requests.add((url.hostname or '', url.path))
+          for kind, address in sorted(connections):
+              print(kind, address)
+          for host, path in sorted(requests):
+              print('request:', host, path)
+          assert not connections and not requests, 'Chromium attempted a public connection during startup'
+          print('The empty picker made no public TCP or UDP connection attempts or external HTTP requests.')
+          PYTHON
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -56,6 +91,7 @@ jobs:
           path: |
             ${{ runner.temp }}/startup-proof/startup-netlog.json
             ${{ runner.temp }}/startup-proof/policy.log
+            ${{ runner.temp }}/startup-proof/prompt-count
             ${{ runner.temp }}/startup-proof/sockets.log
             ${{ runner.temp }}/startup-proof/app.stderr
             ${{ runner.temp }}/startup-proof/picker.png

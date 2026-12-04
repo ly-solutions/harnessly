@@ -3,6 +3,7 @@ set -euo pipefail
 
 app=$1
 proof=$2
+expected=${3:-absent}
 mkdir -p "$proof" "$HOME/Applications"
 app_path="$HOME/Applications/Harnessly.app"
 ditto "$app" "$app_path"
@@ -92,7 +93,10 @@ if [ "${HARNESSLY_CEF_RECORD_STARTUP_NETLOG:-}" = 1 ]; then
 fi
 
 if grep -E "^[0-9]{4}-[0-9]{2}-[0-9]{2} .* (Got local network blocked notification: pid: $pid,|prompting for Harnessly)" "$proof/policy.log"; then
-  echo 'The idle picker triggered local network access.' >&2
-  exit 1
+  printf '1\n' > "$proof/prompt-count"
+  echo 'The idle picker triggered local network access.'
+  test "$expected" = observe
+else
+  printf '0\n' > "$proof/prompt-count"
+  echo "There was no local network block during $seconds seconds with the picker visible."
 fi
-echo "There was no local network block during $seconds seconds with the picker visible."

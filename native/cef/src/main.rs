@@ -244,7 +244,25 @@ fn entry() -> Result<()> {
         .deep_link_schemes(["harnessly"])
         // Cast discovery requests macOS Local Network access as soon as the picker opens.
         .disable_features(["MediaRouter", "DialMediaRouteProvider", "CastMediaRouteProvider"])
-        .command_line_arg("--site-per-process", None::<String>);
+        // Keep Chromium's own service requests out of the webview startup path.
+        .disable_features([
+            "AimEnabled",
+            "NetworkTimeServiceQuerying",
+            "OptimizationHints",
+            "PreconnectToSearch",
+            "SearchEnginePreconnect2",
+        ])
+        .enable_features([
+            "EnableIPv6ReachabilityOverride",
+            "SkipListAccountsWithoutGaiaCookies",
+        ])
+        .command_line_args([
+            ("--site-per-process", None::<String>),
+            ("--disable-background-networking", None),
+            ("--disable-component-update", None),
+            ("--disable-field-trial-config", None),
+            ("--disable-sync", None),
+        ]);
     #[cfg(feature = "smoke")]
     let runtime = if let Ok(path) = std::env::var("HARNESSLY_CEF_TEST_STARTUP_NETLOG") {
         runtime
