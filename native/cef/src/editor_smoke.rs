@@ -38,6 +38,10 @@ fn key(view: &Webview, character: u8, code: u16) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn quit(view: &Webview) -> Result<()> {
+    key(view, b'q', 12)
+}
+
 pub fn verify(view: &Webview, cdp: &Cdp, selector: &str, label: &str) -> Result<()> {
     view.window().show()?;
     view.window().set_focus()?;

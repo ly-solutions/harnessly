@@ -104,7 +104,15 @@ fn when(cdp: &Cdp, label: &str, seconds: u64, js: &str) -> Result<Value> {
     let mut last_timeout = None;
     wait(label, seconds, || match evaluate(cdp, js) {
         Ok(value) => Ok((value != Value::Bool(false) && !value.is_null()).then_some(value)),
-        Err(error) if error.to_string().contains("timed out") => {
+        Err(error)
+            if [
+                "timed out",
+                "Inspected target navigated or closed",
+                "Execution context was destroyed",
+            ]
+            .iter()
+            .any(|reason| error.to_string().contains(reason)) =>
+        {
             last_timeout = Some(error.to_string());
             Ok(None)
         }
