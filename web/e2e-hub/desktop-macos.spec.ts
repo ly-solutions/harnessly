@@ -318,7 +318,16 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
     if (clipboard) {
       // A headless browser cannot present the OS's confirmation for an external protocol.
       const address = await returnLink.getAttribute('href');
-      execFileSync('/usr/bin/open', ['-a', resolve(app!), address!], { timeout: 10_000 });
+      try {
+        execFileSync('/usr/bin/open', ['-a', resolve(app!), address!], { timeout: 3_000 });
+      } catch (error) {
+        console.log(`The browser-return launch could not be observed: ${String(error)}`);
+      }
+      const click = process.env.HARNESSLY_TEST_MAC_NATIVE_CLICK;
+      if (!click || !desktopPIDFile) throw new Error('The installed journey needs the native click helper');
+      const appPid = readFileSync(desktopPIDFile, 'utf8').trim();
+      expect(appPid).toMatch(/^\d+$/);
+      console.log(execFileSync(click, [appPid], { encoding: 'utf8', timeout: 10_000 }).trim());
     }
 
     if (isPerformance) {
