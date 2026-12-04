@@ -200,7 +200,33 @@ fn send_prompt(chat: &Cdp, prompt: &str) -> Result<()> {
         15,
         &format!("{FIELD}?.value === {expected}"),
     )?;
-    click(chat, ".hx-stage .hx-composer button:has([data-i=arrow-up])")
+    let position = when(
+        chat,
+        "the visible Send button can receive a click",
+        25,
+        r"(() => {
+            const button = document.querySelector('.hx-stage .hx-composer button:has([data-i=arrow-up])');
+            if (!button || button.disabled || button.getAttribute('aria-busy') === 'true') return false;
+            const rect = button.getBoundingClientRect();
+            const x = Math.round(rect.left + rect.width / 2);
+            const y = Math.round(rect.top + rect.height / 2);
+            return button.contains(document.elementFromPoint(x, y)) ? [x, y] : false;
+        })()",
+    )?;
+    let x = position[0]
+        .as_i64()
+        .ok_or("Missing Send button x coordinate")?;
+    let y = position[1]
+        .as_i64()
+        .ok_or("Missing Send button y coordinate")?;
+    for event in ["mousePressed", "mouseReleased"] {
+        chat.command(
+            None,
+            "Input.dispatchMouseEvent",
+            json!({"type": event, "x": x, "y": y, "button": "left", "clickCount": 1}),
+        )?;
+    }
+    Ok(())
 }
 
 fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {

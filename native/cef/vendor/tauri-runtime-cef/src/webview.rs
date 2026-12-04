@@ -750,8 +750,10 @@ impl<T: UserEvent> WinitCefApp<T> {
     let initialization_scripts = initialization_scripts(&mut pending.webview_attributes);
     let ipc_origin = pending.runtime_specific_attributes.ipc_origin.clone();
     let initialize_in_renderer = pending.runtime_specific_attributes.initialize_in_renderer
-      && matches!(pending.url.scheme(), "http" | "https")
-      && ipc_origin.as_ref().is_some_and(|origin| pending.url.origin() == *origin);
+      && url::Url::parse(&pending.url).is_ok_and(|url| {
+        matches!(url.scheme(), "http" | "https")
+          && ipc_origin.as_ref().is_some_and(|origin| url.origin() == *origin)
+      });
     let uri_scheme_protocols: Arc<HashMap<_, _>> = Arc::new(
       pending
         .uri_scheme_protocols
