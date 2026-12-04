@@ -30,6 +30,15 @@ for scale in 1...2 {
     cg.addLine(to: CGPoint(x: 359, y: 199))
     cg.strokePath()
 
+    // Finder draws icon names with the system appearance. This neutral
+    // background keeps both the light and dark appearance's text legible.
+    let labelBackground = NSColor(srgbRed: 0.46, green: 0.47, blue: 0.49, alpha: 1)
+    labelBackground.setFill()
+    for x in [158, 482] {
+        let label = CGRect(x: x - 56, y: 112, width: 112, height: 24)
+        NSBezierPath(roundedRect: label, xRadius: 8, yRadius: 8).fill()
+    }
+
     let title = NSAttributedString(string: "Перетащи Harnessly в Программы", attributes: [
         .font: NSFont.systemFont(ofSize: 17, weight: .medium),
         .foregroundColor: NSColor(srgbRed: 0.89, green: 0.91, blue: 0.95, alpha: 1),
