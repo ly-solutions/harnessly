@@ -6,6 +6,15 @@ on:
       browser_url:
         description: Optional public HTTPS page for the installed desktop journey
         type: string
+      installed_clipboard:
+        description: Verify AppKit paste in the authenticated chat launched by macOS
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      installed_clipboard:
+        type: boolean
+        default: false
   push:
     branches: [main, "ci/**"]
     paths:
@@ -40,7 +49,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: native-cef-${{ github.ref }}
+  group: native-cef-${{ github.ref }}-${{ inputs.installed_clipboard }}
   cancel-in-progress: true
 
 jobs:
@@ -140,8 +149,15 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$app"
           codesign --display --verbose=4 "$app"
       - name: Install the signed journey app
+        env:
+          INSTALLED_CLIPBOARD: ${{ inputs.installed_clipboard && '1' || '0' }}
         run: |
-          app="$RUNNER_TEMP/Harnessly.app"
+          directory="$RUNNER_TEMP"
+          if [ "$INSTALLED_CLIPBOARD" = 1 ]; then
+            directory="$HOME/Applications"
+            mkdir -p "$directory"
+          fi
+          app="$directory/Harnessly.app"
           ditto "$CEF_BUNDLE" "$app"
           codesign --verify --deep --strict --verbose=2 "$app"
           codesign --display --verbose=4 "$app"
@@ -167,6 +183,7 @@ jobs:
           HARNESSLY_TEST_TLS_PROXY: ${{ runner.temp }}/desktop-bins/desktop-tls-proxy
           NODE_EXTRA_CA_CERTS: ${{ runner.temp }}/desktop-tls/ca.pem
           HARNESSLY_TEST_EXTERNAL_PAGE: ${{ inputs.browser_url }}
+          HARNESSLY_TEST_MAC_CLIPBOARD: ${{ inputs.installed_clipboard && '1' || '0' }}
         run: pnpm exec playwright test --config playwright.hub.config.ts e2e-hub/desktop-macos.spec.ts
       - name: Build the release app
         if: github.event_name != 'pull_request'

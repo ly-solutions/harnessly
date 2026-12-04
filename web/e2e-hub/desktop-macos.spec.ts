@@ -46,6 +46,7 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
   let stack: Stack | undefined;
   let desktop: ChildProcess | undefined;
   let voice: ChildProcess | undefined;
+  let desktopPIDFile: string | undefined;
   const site = createServer((_request, reply) => {
     reply.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
     reply.end('<!doctype html><title>Desktop journey site</title><p>Native CEF is showing this page.</p>');
@@ -55,6 +56,7 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
   const externalPage = process.env.HARNESSLY_TEST_EXTERNAL_PAGE || 'https://example.com/';
   const proxy = process.env.HARNESSLY_TEST_TLS_PROXY;
   const isPerformance = process.env.HARNESSLY_TEST_MAC_PERF === '1';
+  const clipboard = !isPerformance && process.env.HARNESSLY_TEST_MAC_CLIPBOARD === '1';
   const microphone =
     !isPerformance && process.env.HARNESSLY_TEST_MAC_VOICE === '1'
       ? join(resolve(app!), 'Contents', 'Resources', 'SmokeMicrophone.wav')
@@ -96,33 +98,51 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
     const binary = join(resolve(app!), 'Contents', 'MacOS', 'harnessly-cef');
     const profile = join(stack.root, 'mac-profile');
     const launched = performance.now();
-    desktop = spawn(binary, ['--hub', stack.hub], {
-      env: {
-        ...process.env,
-        HARNESSLY_CEF_HOME: profile,
-        HARNESSLY_CEF_ONBOARDING_SMOKE: proof,
-        HARNESSLY_CEF_JOURNEY_HUB: stack.hub,
-        HARNESSLY_CEF_TEST_EXTERNAL_PAGE: externalPage,
-        ...(microphone
-          ? {
-              HARNESSLY_CEF_FAKE_MICROPHONE: microphone,
-              HARNESSLY_CEF_JOURNEY_VOICE: '1',
-            }
-          : {}),
-        HARNESSLY_CEF_JOURNEY_BROWSER: `http://127.0.0.1:${address.port}/`,
-      },
-      stdio: ['ignore', 'inherit', 'pipe'],
-    });
+    const environment = {
+      HARNESSLY_CEF_HOME: profile,
+      HARNESSLY_CEF_ONBOARDING_SMOKE: proof,
+      HARNESSLY_CEF_JOURNEY_HUB: stack.hub,
+      HARNESSLY_CEF_TEST_EXTERNAL_PAGE: externalPage,
+      ...(microphone
+        ? {
+            HARNESSLY_CEF_FAKE_MICROPHONE: microphone,
+            HARNESSLY_CEF_JOURNEY_VOICE: '1',
+          }
+        : {}),
+      HARNESSLY_CEF_JOURNEY_BROWSER: `http://127.0.0.1:${address.port}/`,
+    };
+    let desktopErrors: () => string;
+    if (clipboard) {
+      desktopPIDFile = `${proof}.pid`;
+      const logs = process.env.E2E_LOGS_DIR ?? stack.root;
+      mkdirSync(logs, { recursive: true });
+      const stdout = join(logs, 'desktop-app.stdout');
+      const stderr = join(logs, 'desktop-app.stderr');
+      writeFileSync(stdout, '');
+      writeFileSync(stderr, '');
+      const args = ['-n', '-W', '-a', resolve(app!), '--stdout', stdout, '--stderr', stderr];
+      for (const [key, value] of Object.entries({ ...environment, HARNESSLY_CEF_JOURNEY_CLIPBOARD: '1' })) {
+        args.push('--env', `${key}=${value}`);
+      }
+      desktop = spawn('/usr/bin/open', [...args, '--args', '--hub', stack.hub], { stdio: 'inherit' });
+      desktopErrors = () => readFileSync(stderr, 'utf8').slice(-16_384);
+    } else {
+      desktop = spawn(binary, ['--hub', stack.hub], {
+        env: { ...process.env, ...environment },
+        stdio: ['ignore', 'inherit', 'pipe'],
+      });
+      let stderr = '';
+      desktop.stderr?.setEncoding('utf8');
+      desktop.stderr?.on('data', (text: string) => {
+        process.stderr.write(text);
+        stderr = (stderr + text).slice(-4096);
+      });
+      desktopErrors = () => stderr;
+    }
     const firstWindow =
       isPerformance && desktop.pid
         ? visibleWindow(desktop.pid, launched).catch((error: unknown) => ({ error: String(error) }))
         : null;
-    let desktopErrors = '';
-    desktop.stderr?.setEncoding('utf8');
-    desktop.stderr?.on('data', (text: string) => {
-      process.stderr.write(text);
-      desktopErrors = (desktopErrors + text).slice(-4096);
-    });
     let launchError: Error | undefined;
     let earlyExit: number | null | undefined;
     const exit = new Promise<number | null>((done) => {
@@ -263,7 +283,7 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
       const idle = await idleCpu(desktop.pid!);
       writeFileSync(`${proof}.gpu-done`, '');
       expect(await exit).toBe(0);
-      expect(existsSync(proof), desktopErrors).toBe(true);
+      expect(existsSync(proof), desktopErrors()).toBe(true);
       const cef = JSON.parse(readFileSync(proof, 'utf8'));
       cef.idle = idle;
       cef.firstWindowMs = await firstWindow;
@@ -281,7 +301,7 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
     }
 
     expect(await exit).toBe(0);
-    expect(existsSync(proof), `desktop finished without its success proof:\n${desktopErrors}`).toBe(true);
+    expect(existsSync(proof), `desktop finished without its success proof:\n${desktopErrors()}`).toBe(true);
     const result = JSON.parse(readFileSync(proof, 'utf8'));
     if (tls) {
       await expect
@@ -306,6 +326,7 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
       chat: true,
       browser: true,
       voice: Boolean(microphone),
+      clipboard,
       externalPage: new URL(externalPage).origin,
     });
     expect(['accepted', 'suppressed']).toContain(result.notificationRequest);
@@ -314,6 +335,16 @@ test('installed app signs in, opens a chat and shows the isolated browser', asyn
       contentType: 'application/json',
     });
   } finally {
+    if (desktop?.exitCode === null && desktopPIDFile && existsSync(desktopPIDFile)) {
+      const pid = Number(readFileSync(desktopPIDFile, 'utf8'));
+      if (Number.isSafeInteger(pid) && pid > 1) {
+        try {
+          process.kill(pid);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+        }
+      }
+    }
     desktop?.kill();
     voice?.kill();
     site.close();

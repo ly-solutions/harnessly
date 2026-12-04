@@ -602,6 +602,7 @@ pub fn open_workspace(app: &AppHandle, id: Uuid, show: bool) -> Result<ShellWind
         #[cfg(feature = "smoke")]
         crate::startup_mark("workspace_ready_to_show");
         shell.window().set_focus()?;
+        shell.ui.set_focus()?;
         xpc::activate(id);
     }
     Ok(shell)

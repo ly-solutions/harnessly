@@ -67,10 +67,40 @@ pub fn verify(view: &Webview, cdp: &Cdp, selector: &str, label: &str) -> Result<
     if !clipboard(view, pasted, true)? {
         return Err("Could not seed the macOS clipboard".into());
     }
+    eval(
+        cdp,
+        None,
+        &format!(
+            r"(() => {{
+            const original = {element};
+            const events = window.harnesslyEditSmokeEvents = [];
+            for (const type of ['paste', 'beforeinput', 'input']) {{
+                document.addEventListener(type, event => {{
+                    if (events.length < 20) events.push([
+                        type, event.target === original,
+                        event.clipboardData?.getData('text/plain').length ?? -1,
+                        event.inputType ?? '', event.defaultPrevented
+                    ]);
+                }}, true);
+            }}
+            window.harnesslyEditSmokeState = () => ({{
+                focused: document.hasFocus(),
+                active: document.activeElement === {element},
+                sameEditor: original === {element},
+                valueLength: {element}?.value?.length,
+                events
+            }});
+        }})()"
+        ),
+    )?;
     key(view, b'v', 9)?;
     let value = format!("{element}.value");
     wait(&format!("{label} Command-V"), || {
         Ok((eval(cdp, None, &value)? == pasted).then_some(()))
+    })
+    .map_err(|error| {
+        let state = eval(cdp, None, "window.harnesslyEditSmokeState?.()");
+        format!("{error}; paste state: {state:?}")
     })?;
     key(view, b'a', 0)?;
     let selection = format!("[{element}.selectionStart,{element}.selectionEnd]");

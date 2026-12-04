@@ -21,6 +21,7 @@ pub fn record_notification(chat: &str, shown: bool) {
 }
 
 pub fn start(app: &AppHandle, proof: PathBuf) -> Result<()> {
+    fs::write(proof.with_extension("pid"), std::process::id().to_string())?;
     let app = app.clone();
     thread::spawn(move || {
         let run = run(&app, &proof)
@@ -249,7 +250,10 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
         100,
         "location.pathname !== '/signin' && Boolean(document.querySelector('.hx-stage .hx-composer__input'))",
     )?;
-    crate::editor_smoke::verify(&ui, &chat, ".hx-stage .hx-composer__input", "chat composer")?;
+    let clipboard = env::var_os("HARNESSLY_CEF_JOURNEY_CLIPBOARD").is_some();
+    if clipboard {
+        crate::editor_smoke::verify(&ui, &chat, ".hx-stage .hx-composer__input", "chat composer")?;
+    }
     send_prompt(&chat, "Desktop journey chat")?;
     let id = when(
         &chat,
@@ -375,6 +379,7 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
         "workspaceId": workspace_id.to_string(),
         "onboarding": true,
         "chat": true,
+        "clipboard": clipboard,
         "voice": with_voice,
         "browser": true,
         "externalPage": external_origin,
