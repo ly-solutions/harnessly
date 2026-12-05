@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import CoreGraphics
 import Foundation
 import Vision
@@ -87,7 +88,7 @@ func captureDisplay(to url: URL) throws {
 }
 
 func clickAddWorkspace(pid: Int, anchor: CGPoint, capture: URL) throws {
-    func openWorkspaceMenu() {
+    func openWorkspaceMenu(recipient: pid_t? = nil) {
         if NSWorkspace.shared.frontmostApplication?.processIdentifier != pid_t(pid),
            let titleBar = findTitleBar(of: pid, for: 2) {
             click(titleBar, recipient: pid_t(pid))
@@ -97,19 +98,23 @@ func clickAddWorkspace(pid: Int, anchor: CGPoint, capture: URL) throws {
             (row[kCGWindowLayer as String] as? Int) == 0 && bounds(of: row)?.contains(anchor) == true
         }
         guard target?[kCGWindowOwnerPID as String] as? Int == pid,
+              let windowNumber = target?[kCGWindowNumber as String] as? Int,
               NSWorkspace.shared.frontmostApplication?.processIdentifier == pid_t(pid) else {
             fail("Workspace switcher at \(anchor) does not belong to the frontmost Harnessly window")
         }
-        click(anchor)
+        click(anchor, recipient: recipient, windowNumber: windowNumber)
     }
     var networkPrompts = try allowLocalTestNetwork(inspectVisible: true) ? 1 : 0
     openWorkspaceMenu()
+    var retryAt = Date().addingTimeInterval(2)
+    var openingAttempts = 1
     let deadline = Date().addingTimeInterval(25)
     repeat {
         if networkPrompts < 2, NSWorkspace.shared.frontmostApplication?.processIdentifier != pid_t(pid),
            try allowLocalTestNetwork(inspectVisible: true) {
             networkPrompts += 1
             openWorkspaceMenu()
+            retryAt = Date().addingTimeInterval(2)
         }
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid_t(pid) else {
             fail("Harnessly is not in front while opening its workspace menu")
@@ -117,7 +122,8 @@ func clickAddWorkspace(pid: Int, anchor: CGPoint, capture: URL) throws {
         let menus = onscreenWindows().compactMap { row -> (id: Int, rect: CGRect)? in
             guard row[kCGWindowOwnerPID as String] as? Int == pid,
                   (row[kCGWindowLayer as String] as? Int ?? 0) > 0,
-                  let id = row[kCGWindowNumber as String] as? Int, let rect = bounds(of: row) else { return nil }
+                  let id = row[kCGWindowNumber as String] as? Int, let rect = bounds(of: row),
+                  rect.width >= 150, rect.height >= 48 else { return nil }
             return (id, rect)
         }
         if !menus.isEmpty {
@@ -161,7 +167,11 @@ func clickAddWorkspace(pid: Int, anchor: CGPoint, capture: URL) throws {
                         fail("Harnessly lost focus while selecting the workspace menu item")
                     }
                     click(point, recipient: pid_t(pid), windowNumber: menu.id)
-                    guard closedAfterClick() else { fail("The workspace menu remained open after native clicks") }
+                    if !closedAfterClick() {
+                        guard pressVisibleMenuItem(at: point, pid: pid_t(pid)), closedAfterClick() else {
+                            fail("The workspace menu remained open after native clicks")
+                        }
+                    }
                 }
                 log("Clicked the visible Добавить пространство item and the workspace menu closed")
                 return
@@ -170,6 +180,11 @@ func clickAddWorkspace(pid: Int, anchor: CGPoint, capture: URL) throws {
         if networkPrompts < 2, try allowLocalTestNetwork(inspectVisible: true) {
             networkPrompts += 1
             openWorkspaceMenu()
+            retryAt = Date().addingTimeInterval(2)
+        } else if menus.isEmpty, openingAttempts < 3, Date() >= retryAt {
+            openingAttempts += 1
+            openWorkspaceMenu(recipient: pid_t(pid))
+            retryAt = Date().addingTimeInterval(2)
         }
         RunLoop.current.run(until: Date().addingTimeInterval(0.10))
     } while Date() < deadline
@@ -177,6 +192,24 @@ func clickAddWorkspace(pid: Int, anchor: CGPoint, capture: URL) throws {
         try captureDisplay(to: capture)
     }
     fail("Could not find Добавить пространство in the visible Harnessly workspace menu")
+}
+
+func pressVisibleMenuItem(at point: CGPoint, pid: pid_t) -> Bool {
+    guard AXIsProcessTrusted(), NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return false }
+    var match: AXUIElement?
+    let app = AXUIElementCreateApplication(pid)
+    guard AXUIElementCopyElementAtPosition(app, Float(point.x), Float(point.y), &match) == .success,
+          let item = match else { return false }
+    var owner: pid_t = 0
+    var role: CFTypeRef?
+    var title: CFTypeRef?
+    guard AXUIElementGetPid(item, &owner) == .success, owner == pid,
+          AXUIElementCopyAttributeValue(item, kAXRoleAttribute as CFString, &role) == .success,
+          role as? String == kAXMenuItemRole,
+          AXUIElementCopyAttributeValue(item, kAXTitleAttribute as CFString, &title) == .success,
+          (title as? String)?.hasPrefix("Добавить пространство") == true else { return false }
+    log("Pressing the same visible workspace menu item through macOS Accessibility")
+    return AXUIElementPerformAction(item, kAXPressAction as CFString) == .success
 }
 
 func hideFrontmostTestBrowser(_ browser: NSRunningApplication) {
