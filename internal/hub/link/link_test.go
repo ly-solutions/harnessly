@@ -814,6 +814,7 @@ func TestMapError(t *testing.T) {
 		{hubproto.Errf(hubproto.CodeBusy, "login running"), "login.start", 409, "conflict"},
 		{hubproto.Errf(hubproto.CodeNotFound, "no such login"), "login.cancel", 404, "not_found"},
 		{hubproto.Errf(hubproto.CodeInvalid, "bad name"), "env.deliver", 400, "invalid_request"},
+		{hubproto.Errf(hubproto.CodeNoLogin, "sign in first"), "conversations.start", 409, "no_login"},
 		{hubproto.Errf(hubproto.CodeFailed, "npm broke"), "agents.install", 502, "machine_error"},
 	} {
 		var he *httpx.Error

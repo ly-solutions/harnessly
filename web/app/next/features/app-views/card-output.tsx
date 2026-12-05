@@ -3,7 +3,7 @@
 import { useEffect } from 'react';
 import { loadOutput } from '@/next/commands/pages';
 import { useAppViewHost } from '@/next/features/app-views/host';
-import { pluginToolOf } from '@/next/features/app-views/card';
+import { isHubCall, pluginToolOf } from '@/next/features/app-views/card';
 import type { ToolEntry } from '@/next/features/chat/types';
 
 /** A plugin's tool step whose cut output starts like an app's card. */
@@ -16,7 +16,7 @@ export const cardOutputPending = (entry: {
   entry.output?.truncated != null &&
   entry.output.text.trimStart().startsWith('{') &&
   entry.output.text.includes('"resourceUri"') &&
-  pluginToolOf(entry.tool ?? '') !== null;
+  (pluginToolOf(entry.tool ?? '') !== null || isHubCall(entry.tool ?? ''));
 
 const asked = new Set<string>();
 

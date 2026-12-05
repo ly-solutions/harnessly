@@ -38,6 +38,11 @@ func (s *Service) Run(ctx context.Context) {
 		s.leaderSince = time.Time{}
 		s.mu.Unlock()
 	}()
+	if gone, err := s.RetireScoutTwins(ctx); err != nil && ctx.Err() == nil {
+		s.log.Warn("scout twin connections not retired", "error", err)
+	} else if len(gone) > 0 {
+		s.log.Info("scout twin connections retired (HRN-1991)", "count", len(gone), "ids", gone)
+	}
 	t := time.NewTicker(tickEvery)
 	defer t.Stop()
 	for {

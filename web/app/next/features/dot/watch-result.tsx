@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import Icon from '@/next/ui/icon';
 import type {
   IDotAction,
@@ -7,6 +7,43 @@ import type {
   IDotWatchChoice,
   IDotWatchSelection,
 } from '@/next/features/dot/api';
+
+/** A one-line field that grows with its text up to 8 lines, then scrolls. Enter sends, Shift+Enter breaks the line. */
+function GrowField({
+  value,
+  label,
+  placeholder,
+  onChange,
+}: {
+  value: string;
+  label: string;
+  placeholder: string;
+  onChange: (value: string) => void;
+}) {
+  const field = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const el = field.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  }, [value]);
+  return (
+    <textarea
+      ref={field}
+      rows={1}
+      aria-label={label}
+      placeholder={placeholder}
+      maxLength={2000}
+      value={value}
+      onChange={(event) => onChange(event.currentTarget.value)}
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        event.currentTarget.form?.requestSubmit();
+      }}
+    />
+  );
+}
 
 export function WatchResult({
   result,
@@ -99,7 +136,7 @@ export function WatchResult({
           Следить за всем предложенным
         </button>
       )}
-      {result.ask?.map(({ name, question, options, selections = [] }, index) => {
+      {result.ask?.map(({ name, question, options, selections = [], kind }, index) => {
         const pending = optimistic?.question === index ? optimistic : null;
         const byLabel = new Map(selections.map((item) => [item.label, item]));
         const rows: IDotWatchSelection[] = options
@@ -111,7 +148,7 @@ export function WatchResult({
         }
         return (
           <div className="hx-dot__watch-row" key={name}>
-            <Icon name="database" size="sm" />
+            <Icon name={kind === 'request' ? 'sparkles' : 'database'} size="sm" />
             <div>
               <b>{name}</b>
               <span>{question}</span>
@@ -123,6 +160,41 @@ export function WatchResult({
                       pending?.label === item.label
                         ? pending.enabled
                         : (sources.find((source) => source.id === item.sourceId)?.enabled ?? item.enabled);
+                    if (item.custom) {
+                      const sent = pending?.label === item.label && !item.runId;
+                      return (
+                        <div className="hx-dot__watch-own" key={item.id}>
+                          <div>
+                            <p>{item.label}</p>
+                            <small>
+                              {item.error
+                                ? item.error
+                                : sent
+                                  ? 'Передаю Метису…'
+                                  : item.runId
+                                    ? 'Передал Метису, он разбирается…'
+                                    : (item.note ?? 'Своё')}
+                            </small>
+                          </div>
+                          <button
+                            className="hx-dot__watch-remove"
+                            type="button"
+                            aria-label={`Убрать: ${item.label}`}
+                            disabled={!!optimistic}
+                            onClick={() =>
+                              void choose({
+                                question: index,
+                                label: item.label,
+                                enabled: false,
+                                remove: true,
+                              })
+                            }
+                          >
+                            ×
+                          </button>
+                        </div>
+                      );
+                    }
                     return (
                       <div className="hx-dot__watch-option-row" key={item.id}>
                         <label className="hx-dot__watch-option">
@@ -142,26 +214,7 @@ export function WatchResult({
                             <Icon name="check" size="sm" />
                           </span>
                           <span>{item.label}</span>
-                          {item.custom && <small>своё</small>}
                         </label>
-                        {item.custom && (
-                          <button
-                            className="hx-dot__watch-remove"
-                            type="button"
-                            aria-label={`Убрать: ${item.label}`}
-                            disabled={!!optimistic}
-                            onClick={() =>
-                              void choose({
-                                question: index,
-                                label: item.label,
-                                enabled: false,
-                                remove: true,
-                              })
-                            }
-                          >
-                            ×
-                          </button>
-                        )}
                         {item.error ? (
                           <span className="hx-dot__watch-choice-state">{item.error}</span>
                         ) : (
@@ -183,15 +236,11 @@ export function WatchResult({
                   });
                 }}
               >
-                <input
-                  aria-label={`Свой пункт: ${name}`}
-                  placeholder="Добавить своё…"
-                  maxLength={240}
+                <GrowField
+                  label={`Свой пункт: ${name}`}
+                  placeholder={kind === 'request' ? 'Написать Метису…' : 'Добавить своё…'}
                   value={custom[name] ?? ''}
-                  onChange={(event) => {
-                    const value = event.currentTarget.value;
-                    setCustom((prev) => ({ ...prev, [name]: value }));
-                  }}
+                  onChange={(value) => setCustom((prev) => ({ ...prev, [name]: value }))}
                 />
                 <button
                   type="submit"

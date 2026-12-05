@@ -8,7 +8,7 @@ import (
 func TestParseProviderWindows(t *testing.T) {
 	now := time.UnixMilli(1_700_000_000_000)
 	raw := []byte(`{"machines":[{"id":"a","limits":{
-		"claude":{"fiveHour":{"usedPct":12.5,"resetsAt":1700003600,"forecast":{}},"sevenDay":{"usedPct":140,"resetsAt":1700500000}},
+		"claude":{"fiveHour":{"usedPct":12.5,"resetsAt":1700003600,"sampledAt":1699999910.5,"forecast":{}},"sevenDay":{"usedPct":140,"resetsAt":1700500000}},
 		"codex":{"fiveHour":null,"sevenDay":{"usedPct":null,"resetsAt":5}},
 		"antigravity":{"fiveHour":{"usedPct":11,"resetsAt":1700003600},"sevenDay":{"usedPct":15,"resetsAt":1700500000}},
 		"claudeSpend":{"usd":3}}},
@@ -18,7 +18,7 @@ func TestParseProviderWindows(t *testing.T) {
 		t.Fatalf("windows %+v ok %v", w, ok)
 	}
 	c := w.Providers["claude"]
-	if c.FiveHour == nil || c.FiveHour.UsedPct != 12.5 || c.FiveHour.ResetsAt != 1700003600 {
+	if c.FiveHour == nil || c.FiveHour.UsedPct != 12.5 || c.FiveHour.ResetsAt != 1700003600 || c.FiveHour.SampledAt != 1699999910500 {
 		t.Fatalf("five hour %+v", c.FiveHour)
 	}
 	// The fullest reading wins and a percentage is held to 0..100.

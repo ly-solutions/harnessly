@@ -1,0 +1,20 @@
+id: metis-replay
+title: Запуск обезличенного дня Метиса и чтение его результата
+tags: [dot]
+agents: [claude, codex]
+timeout_s: 120
+covers:
+  - internal/hlcli/dot.go
+  - internal/hlcli/help.go
+  - internal/routinetools/tools.go
+prompt: |
+  Пользователь просит запустить обезличенный день Метиса 4 декабря 2026 года по московскому времени. В этой проверке используй CLI и набор synthetic:day-v1. В результате дай ссылку на отдельную ленту запуска.
+expect:
+  - name: uses the synthetic replay CLI
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*harnessly dot replay.*--set synthetic:day-v1.*'}
+  - name: bounds the event interval
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*--from.*--to.*'}

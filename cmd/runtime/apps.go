@@ -94,6 +94,15 @@ func voiceGuardCommand(dataDir string) string {
 	return ""
 }
 
+// readGuardCommand is the read step's hook (`harnessly hook read-guard`); "" keeps read-only chats in the
+// restricted mode.
+func readGuardCommand() string {
+	if bin := appCLIBin(); bin != "" {
+		return agents.ShellQuote(bin) + " hook read-guard"
+	}
+	return ""
+}
+
 // roleGuardCommand is the role hook of every Codex chat (`harnessly hook role-guard`, internal/chatrole); "" adds none.
 // A Claude Code chat has it inside its voice guard.
 func roleGuardCommand(dataDir string) string {

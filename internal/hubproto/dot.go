@@ -8,3 +8,6 @@ const (
 	OpConversationsStartReadOnly = "conversations.start.readonly"
 	SafetyReadOnlyDraft          = "read_only_draft"
 )
+
+// DotReplayRunPrefix identifies isolated replays on the report path.
+const DotReplayRunPrefix = "dr_replay_"

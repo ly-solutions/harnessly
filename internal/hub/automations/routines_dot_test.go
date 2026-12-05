@@ -13,6 +13,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/hub/dot"
 	"github.com/ly-solutions/harnessly/internal/hub/link"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
+	"github.com/ly-solutions/harnessly/internal/hubproto"
 	"github.com/ly-solutions/harnessly/internal/scriptbox"
 )
 
@@ -35,7 +36,10 @@ func (l *dotRoutineLink) Get(id string) *link.Link {
 	return &link.Link{MachineID: id}
 }
 
-func (l *dotRoutineLink) Do(_ context.Context, _, _ string, params any, _ time.Duration) (json.RawMessage, error) {
+func (l *dotRoutineLink) Do(_ context.Context, _, op string, params any, _ time.Duration) (json.RawMessage, error) {
+	if op == hubproto.OpAgentsStatus {
+		return json.RawMessage(`{"agents":[{"provider":"claude","installed":true,"login":"logged_in"}]}`), nil
+	}
 	l.calls = append(l.calls, params.(map[string]any))
 	return json.RawMessage(`{"conversationId":"tab-test"}`), nil
 }

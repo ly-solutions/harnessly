@@ -6,8 +6,12 @@ import (
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/chatrole"
+	"github.com/ly-solutions/harnessly/internal/mcpconn"
 	"github.com/ly-solutions/harnessly/internal/voice/consent"
 )
+
+// The read step of a Metis run (chatrole.Read) tells an MCP call that reads by its name and arguments.
+func init() { chatrole.MCPRead = mcpconn.ReadOnlyNamedCall }
 
 // voiceGuard is the PreToolUse hook of the voice mode (`harnessly hook voice-guard [--agent codex]`): while
 // the person talks to this chat by voice, a call that reaches outside waits for their «да» (internal/voice/consent).
@@ -55,6 +59,15 @@ func (c *cli) roleGuard() error {
 		return nil
 	}
 	if out := chatrole.Answer(c.hookInput(), role); out != nil {
+		_, _ = c.env.Stdout.Write(out)
+	}
+	return nil
+}
+
+// readGuard is the read step's hook (`harnessly hook read-guard`): it allows what reads and refuses what
+// writes, whatever the chat's session is marked with.
+func (c *cli) readGuard() error {
+	if out := chatrole.Answer(c.hookInput(), chatrole.Read); out != nil {
 		_, _ = c.env.Stdout.Write(out)
 	}
 	return nil

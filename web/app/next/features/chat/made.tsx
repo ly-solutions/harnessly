@@ -3,7 +3,16 @@
 // whole name and «Открыть» / «Поделиться»; code, tasks and files are a row of one line with the state at its end. Many
 // tasks the turn created are one group «Создано N задач»; tasks of one epic are its tree under a line of progress. A
 // right click, two fingers or a held finger open the menu of the row's kind (link-menu.tsx).
-import { Fragment, lazy, Suspense, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
+import {
+  Children,
+  Fragment,
+  lazy,
+  Suspense,
+  useMemo,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from 'react';
 import Icon from '@/next/ui/icon';
 import { toast } from '@/next/ui/toast';
 import { plural, t } from '@/next/i18n';
@@ -774,6 +783,7 @@ interface IMadeProps {
 }
 
 const Made = ({ context, links, outputs, files, deliveries, count, head = true }: IMadeProps) => {
+  const [expanded, setExpanded] = useState(false);
   const items = useMemo(
     () =>
       context.machine ? links.flatMap(({ link }) => (link.item ? [link.item] : [])) : ([] as IArtifactItem[]),
@@ -784,6 +794,26 @@ const Made = ({ context, links, outputs, files, deliveries, count, head = true }
   const tasks = links.filter((made) => made.link.kind === LINK.task);
   const { epics, batch, single } = groupTasks(tasks, read);
   const rest = links.filter((made) => made.link.kind !== LINK.task);
+  const rows = [
+    ...outputs.map((output) =>
+      output.kind === 'doc' ? (
+        <DocRow key={`doc:${output.ref}`} output={output} context={context} />
+      ) : output.kind === 'design' ? (
+        <DesignRow key={`design:${output.ref}`} output={output} context={context} />
+      ) : (
+        <OtherRow key={`${output.kind}:${output.ref}`} output={output} context={context} />
+      ),
+    ),
+    ...rest.map((made) => (
+      <LinkRow key={`${made.output.kind}:${made.output.ref}`} made={made} context={context} {...read(made)} />
+    )),
+    ...epics.map((epic) => <EpicRows key={epic.key} epic={epic} context={context} read={read} />),
+    ...(batch.length > 0 ? [<BatchRows key="batch" tasks={batch} context={context} read={read} />] : []),
+    ...single.map((made) => <LineRow key={made.output.ref} made={made} context={context} {...read(made)} />),
+    ...Children.toArray(deliveries),
+    ...files.map((file) => <FileRow key={file.path} file={file} context={context} />),
+  ];
+  const more = rows.length - 3;
   if (count === 0) return null;
   return (
     <section className="hx-made" aria-label={t('next.turnMade.head')}>
@@ -793,34 +823,17 @@ const Made = ({ context, links, outputs, files, deliveries, count, head = true }
           <span>{count}</span>
         </div>
       )}
-      {outputs.map((output) =>
-        output.kind === 'doc' ? (
-          <DocRow key={`doc:${output.ref}`} output={output} context={context} />
-        ) : output.kind === 'design' ? (
-          <DesignRow key={`design:${output.ref}`} output={output} context={context} />
-        ) : (
-          <OtherRow key={`${output.kind}:${output.ref}`} output={output} context={context} />
-        ),
+      {head && !expanded ? rows.slice(0, 3) : rows}
+      {head && more > 0 && (
+        <button
+          type="button"
+          className="hx-made__more"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded ? t('next.turnMade.collapse') : t('next.turnMade.showMore', { n: more })}
+        </button>
       )}
-      {rest.map((made) => (
-        <LinkRow
-          key={`${made.output.kind}:${made.output.ref}`}
-          made={made}
-          context={context}
-          {...read(made)}
-        />
-      ))}
-      {epics.map((epic) => (
-        <EpicRows key={epic.key} epic={epic} context={context} read={read} />
-      ))}
-      {batch.length > 0 && <BatchRows tasks={batch} context={context} read={read} />}
-      {single.map((made) => (
-        <LineRow key={made.output.ref} made={made} context={context} {...read(made)} />
-      ))}
-      {deliveries}
-      {files.map((file) => (
-        <FileRow key={file.path} file={file} context={context} />
-      ))}
     </section>
   );
 };

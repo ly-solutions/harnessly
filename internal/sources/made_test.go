@@ -252,3 +252,21 @@ func TestMadeKeepsThePageOfACommandThatAlsoDelivers(t *testing.T) {
 		}
 	}
 }
+
+func TestMadeSeparatesReadsFromSuccessfulWrites(t *testing.T) {
+	body := madePair(t, 1, "Bash", map[string]any{"command": "example-artifact list"}, "https://docs.example.com/a/digest\nhttps://docs.example.com/a/report", false) +
+		madePair(t, 2, "Bash", map[string]any{"command": "example-artifact publish --file report.md --slug report"}, "https://docs.example.com/a/report", false) +
+		madePair(t, 3, "Bash", map[string]any{"command": "example-artifact show report"}, "https://docs.example.com/a/report", false) +
+		madePair(t, 4, "Bash", map[string]any{"command": "example-artifact publish --file draft.md"}, "https://docs.example.com/a/draft", true) +
+		madePair(t, 5, "Bash", map[string]any{"command": "example-board edit flow --add node.json"}, "https://docs.example.com/b/flow?k=key", false)
+	rt, path := madeRoute(t, body)
+	res, found, failed := rt.Read(path, "")
+	if !found || failed || len(res.Made) != 3 {
+		t.Fatalf("made: %s", madeLines(res))
+	}
+	board, report, read := res.Made[0], res.Made[1], res.Made[2]
+	if board.ReadOnly || board.Kind != wire.MadeBoard || board.Op != wire.OutputChanged ||
+		report.ReadOnly || report.Op != wire.OutputChanged || time.UnixMilli(int64(report.At)).UTC().Format("05.000") != "02.500" || !read.ReadOnly {
+		t.Fatalf("attribution: %+v", res.Made)
+	}
+}

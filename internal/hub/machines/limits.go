@@ -31,9 +31,13 @@ func (s *Service) onLimits(ctx context.Context, m store.Machine, e hubproto.Limi
 			if reset < 0 {
 				reset = 0
 			}
-			err := s.db.S().PutProviderWindow(ctx, store.ProviderWindow{
+			sampledAt := w.SampledAt
+			if sampledAt == 0 || sampledAt > now {
+				sampledAt = now
+			}
+			err := s.db.S().PutProviderWindowIfNewer(ctx, store.ProviderWindow{
 				MachineID: m.ID, Provider: provider, Window: win,
-				UsedPct: math.Min(100, math.Max(0, w.UsedPct)), ResetsAt: reset, SampledAt: now,
+				UsedPct: math.Min(100, math.Max(0, w.UsedPct)), ResetsAt: reset, SampledAt: sampledAt,
 			})
 			if err != nil {
 				s.log.Warn("provider window not saved", "machine", m.ID, "provider", provider, "window", win, "error", err)

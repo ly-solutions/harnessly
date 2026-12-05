@@ -575,6 +575,24 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
         format!("{error} (composer: {state:?})")
     })?;
     println!("Desktop journey: chat answered through the real hub and runtime");
+    if env::var_os("HARNESSLY_CEF_WORKSPACE_SHELL_SMOKE").is_some() {
+        when(&chat, "the workspace shell is cached by the native protocol worker", 30, r"(async () => {
+            const source = navigator.serviceWorker.controller?.scriptURL;
+            const build = document.querySelector('meta[name=harnessly-workspace-build]')?.content;
+            if (!source || !build || new URL(source).searchParams.get('shell') !== '2') return false;
+            const base = new URL(document.baseURI);
+            const cache = await caches.open('hx-app:' + encodeURIComponent(base.pathname) + ':' + build);
+            const shell = await cache.match(new URL('_workspace-shell', base).href);
+            return shell?.headers.get('X-Harnessly-Workspace-Build') === build;
+        })()")?;
+        ui.navigate(url::Url::parse(&hub)?.join("/agents/")?)?;
+        when(&chat, "the workspace enters through the HTTP cache and offline-worker race", 30, r"(() => {
+            const nav = performance.getEntriesByType('navigation')[0];
+            return nav?.workerMatchedSourceType === 'race-network-and-fetch-handler' &&
+                Boolean(document.querySelector('.hx-stage .hx-composer__input'));
+        })()")?;
+        println!("Desktop journey: signed CEF used the production workspace worker and the HTTP cache race");
+    }
     if clipboard && env::var_os("HARNESSLY_CEF_JOURNEY_CLIPBOARD_ONLY").is_some() {
         return Ok(json!({ "clipboard": true, "chat": true }));
     }

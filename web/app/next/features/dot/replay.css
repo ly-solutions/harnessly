@@ -1,0 +1,88 @@
+.hx-dot__layout > .hx-dot-replay {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+}
+.hx-dot-replay__controls {
+  position: relative;
+  z-index: 10;
+  white-space: nowrap;
+}
+.hx-dot-replay__controls summary,
+.hx-dot-replay__trace summary {
+  cursor: pointer;
+}
+.hx-dot-replay__controls > div {
+  position: absolute;
+  top: calc(100% + 8px);
+  inset-inline-end: 0;
+  box-sizing: border-box;
+  width: min(390px, 85vw);
+  max-height: 65vh;
+  overflow: auto;
+  border-radius: var(--hx-card-radius);
+  background: var(--hx-bg-raised);
+  box-shadow: var(--hx-shadow-overlay);
+  padding: 14px;
+  white-space: normal;
+}
+.hx-dot-replay__controls form,
+.hx-dot-replay__controls section {
+  display: grid;
+  gap: 8px;
+}
+.hx-dot-replay__controls label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.hx-dot-replay__controls section button {
+  text-align: start;
+  border-radius: var(--hx-radius-sm);
+  padding: 6px;
+}
+.hx-dot-replay__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding-block: 10px;
+  color: var(--hx-fg-2);
+}
+.hx-dot-replay__head button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.hx-dot-replay__tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.hx-dot-replay__tabs button {
+  padding: 6px 10px;
+  border-radius: var(--hx-radius-sm);
+}
+.hx-dot-replay__tabs button[aria-pressed='true'] {
+  background: var(--hx-bg-hover);
+}
+.hx-dot-replay__event {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+}
+.hx-dot-replay__trace {
+  color: var(--hx-fg-2);
+}
+.hx-dot-replay__trace dt {
+  font-weight: 600;
+}
+.hx-dot-replay__trace dd {
+  margin: 0 0 8px;
+}
+.hx-dot-replay__trace pre {
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

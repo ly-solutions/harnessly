@@ -57,7 +57,8 @@ func TestDotDailyScoutQueuesOncePerOwnerAndCountsSuccessfulReads(t *testing.T) {
 	}
 }
 
-func TestDailyScoutPreservesStructuredBodyAndAsksWhenNoPollCanBeChosen(t *testing.T) {
+// A data source such as the lakehouse holds no events: it gets no question of its own and no card of its own.
+func TestDailyScoutAsksNothingAboutDataSources(t *testing.T) {
 	s, _, _, _ := setupDot(t)
 	s.d.Sources = sources.New(sources.Deps{DB: s.d.DB})
 	body := `{"padding":"` + strings.Repeat("x", 3000) + `","choices":[]}`
@@ -66,7 +67,15 @@ func TestDailyScoutPreservesStructuredBodyAndAsksWhenNoPollCanBeChosen(t *testin
 		{Connection: "test-lakehouse-1", Name: "lakehouse", Add: true},
 		{Connection: "test-lakehouse-2", Name: "lakehouse", Add: true},
 	})
-	if err != nil || msg == nil || msg.Result == nil || len(msg.Result.Ask) != 1 || len(msg.Result.Ask[0].Options) == 0 {
-		t.Fatalf("structured question: %+v, %v", msg, err)
+	if err != nil || msg != nil {
+		t.Fatalf("question about a data source: %+v, %v", msg, err)
+	}
+}
+
+func TestServiceKeyJoinsAConnectionsTwins(t *testing.T) {
+	for _, name := range []string{"PostHog", " posthog ", "PostHog · mac"} {
+		if serviceKey(name) != "posthog" {
+			t.Fatalf("%q is %q", name, serviceKey(name))
+		}
 	}
 }

@@ -297,11 +297,29 @@ func tsOf(d Data) float64 {
 // ExhaustedReset is when the windows of an entry that ran out reset (unix seconds), the latest of them: what the limits
 // say a chat held on its usage limit waits for. 0 when no window is at its limit, or none resets after now.
 func ExhaustedReset(d Data, now float64) float64 {
+	return exhaustedReset(d, now, 0)
+}
+
+// ExhaustedResetFresh treats limits with no recent provider measurement as unknown.
+func ExhaustedResetFresh(d Data, now, maxAge float64) float64 {
+	return exhaustedReset(d, now, maxAge)
+}
+
+func exhaustedReset(d Data, now, maxAge float64) float64 {
 	var reset float64
 	for _, k := range []string{"five_hour", "seven_day"} {
 		w, ok := object(d[k])
 		if !ok || !(num(w["used_percentage"]) >= 100) {
 			continue
+		}
+		if maxAge > 0 {
+			at := num(w["at"])
+			if at == 0 {
+				at = num(d["ts"])
+			}
+			if at == 0 || at > now || now-at > maxAge {
+				continue
+			}
 		}
 		if r := num(w["resets_at"]); r > now && r > reset {
 			reset = r

@@ -437,8 +437,9 @@ const ChatView = ({
             ? [{ key: item.key, startedAt: item.turn.startedAt, endedAt: item.turn.endedAt }]
             : [],
         ),
+        new Map(delegated.map((child) => [child.id, child.createdAt])),
       ),
-    [subchatsMade, items],
+    [subchatsMade, items, delegated],
   );
 
   // Another agent's card: its chat opens here when it is one of the person's, an answer goes back from this chat.

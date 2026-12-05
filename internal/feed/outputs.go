@@ -31,11 +31,14 @@ func (b *builder) remember(o *jsvalue.Object, use, tool, summary string) {
 	if v, ok := o.Get("publish"); ok {
 		c.publish, _ = v.(*jsvalue.Object)
 	}
-	if tool == "Bash" {
-		c.command = strings.TrimPrefix(summary, "$ ")
+	if tool == "Bash" || tool == "exec_command" {
+		c.command = o.Object("call").String("command")
+		if c.command == "" {
+			c.command = strings.TrimPrefix(summary, "$ ")
+		}
 	}
 	c.deliver = outputs.IsDeliverTool(tool)
-	if c.publish == nil && c.command == "" && !c.deliver {
+	if _, board := outputs.BoardWriter(tool); c.publish == nil && c.command == "" && !c.deliver && !board {
 		return
 	}
 	b.calls[use] = c
@@ -98,8 +101,11 @@ func mergePages(have, add []string) []string {
 // made stays made however often it changed it after.
 func addOutput(t *turn, out wire.TurnOutput) {
 	out.Title = outputs.Clip(out.Title)
-	if out.Ref == "" || out.Title == "" {
+	if out.Ref == "" || out.Title == "" || out.Op == "" {
 		return
+	}
+	if out.Kind == wire.OutputArtifact {
+		out.Written = true
 	}
 	for i, have := range t.rec.Outputs {
 		if have.Kind == out.Kind && have.Ref == out.Ref {

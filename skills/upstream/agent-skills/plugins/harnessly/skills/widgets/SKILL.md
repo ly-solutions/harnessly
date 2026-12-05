@@ -1,6 +1,6 @@
 ---
 name: widgets
-description: Pick and build the card that ends a turn or shows a result — in the chat («карточка хода»), in the feed of the hub's assistant, or under the chat's right column — from the design's widget primitives (card, kv, list, stages, preview, stats, bars, options, draft, files, media, meeting, agenda, steps, notice, silence, keys, chart…) and catalog blocks (ticket, deal, metric, mr, draft-message, choice, alert…), check it with `harnessly widget check` (codes W1xx schema, W2xx style, W3xx render) and show it. Use when a turn ends with something the person should look at, confirm, choose or answer, when a result is better seen than read (progress, numbers, a meeting, files, a draft to send), when the person asks for a card or a widget in the chat, when you write your own widget markup, or when a widget check fails.
+description: Pick and build the card that ends a turn or shows a result — in the chat («карточка хода»), in the feed of the hub's assistant, or under the chat's right column — from the design's widget primitives (card, kv, list, stages, preview, stats, bars, options, draft, files, media, meeting, agenda, steps, notice, silence, keys, chart, table, progress, diff, timeline, form, calendar…) and catalog blocks (ticket, deal, metric, mr, draft-message, choice, alert, compare, rollout, kpi-row, gallery, progress-list…), check it with `harnessly widget check` (codes W1xx schema, W2xx style, W3xx render) and show it. Use when a turn ends with something the person should look at, confirm, choose or answer, when a result is better seen than read (progress, numbers, a meeting, files, a draft to send), when the person asks for a card or a widget in the chat, when you write your own widget markup, or when a widget check fails.
 ---
 
 # Widgets: the card of a turn
@@ -36,6 +36,9 @@ would read it. Pick the finale by what you need from the person, then the primit
 | **сделай сам** — only the person can (a login, a call, a payment) | `steps`, the `draft` to send with Copy | `open` the place, `copy` the text |
 | **не получилось** — failed, with what was tried | `notice` tone danger, `steps` of what was tried | `reply` «попробуй иначе», `open` the log |
 | **в фоне** — work goes on after the turn | `stages` with live `eta`, `preview` log | `reply` «остановить» |
+| **сравни** — options side by side | block `compare` (a `table`, the recommended column lit, `why`) | `choose: true` gives «Беру …» keys |
+| **заполни** — a few facts at once | `form` (text, long, number, date, select, toggle) | primary `choose` with the form's id |
+| **пачка** — many jobs of one kind | block `progress-list` / `progress` (state, %, live `eta` each) | `reply` «остановить» |
 
 - **A card or `notice_ask`.** A question you wait for *inside* the turn (a minute or two, the work goes on with the
   answer) is `notice_ask` (or AskUserQuestion). A choice the person may answer later — after the turn, by a deadline,
@@ -49,7 +52,10 @@ would read it. Pick the finale by what you need from the person, then the primit
   `copy` copies. A key with `until` (a meeting's «Подключиться») hides itself when the time passes.
 - **Short:** a card is read in two seconds. Title ≤ 6 words, rows ≤ 6, lists fold with `collapse`. A card over 480 px
   tall fails the check (W302): split it or fold it.
-- **Blocks first:** a catalog block (`ticket`, `deal`, `metric`, `mr`, `draft-message`, `choice`, `alert`, `watch`…)
+- **Before your own HTML, look here:** a table → `table`; progress of several jobs → `progress`; a deploy →
+  block `rollout`; numbers of a period → block `kpi-row`; a change of code → `diff`; what happened when →
+  `timeline`; dates of a month → `calendar`; pictures → block `gallery`; fields to fill → `form`.
+- **Blocks first:** a catalog block (`ticket`, `deal`, `metric`, `mr`, `draft-message`, `choice`, `alert`, `watch`, `compare`, `rollout`, `kpi-row`, `gallery`, `progress-list`…)
   is a ready card for a common case; use it when it fits, a tree of primitives when nothing does.
 
 ## Build, check, show

@@ -156,6 +156,7 @@ export const OUTPUT_OPS = ['created', 'changed'] as const;
 export type OutputOp = (typeof OUTPUT_OPS)[number];
 /** ref is a link (artifact, mr, stand), a design's id, or a file's path (doc, delivery). */
 export interface TurnOutput {
+  written?: boolean;
   kind: OutputKind;
   op: OutputOp;
   title: string;
@@ -767,6 +768,8 @@ export interface MadeTaskInfo {
 /** ref is the link of a document, a board or a task (a board's ?k= stays: it opens it) or a design's id; title is empty when
  *  the runtime does not know it. cover and designKind belong to a design. */
 export interface MadeItem {
+  written?: boolean;
+  readOnly?: boolean;
   kind: MadeKind;
   ref: string;
   title: string;
@@ -782,6 +785,7 @@ export interface MadeItem {
 export const MADE_FROM_KINDS = ['subagent', 'subchat'] as const;
 /** Who made a thing a chat inherits; id is the subchat's conversation or the subagent's; title is empty when unknown. */
 export interface MadeFrom {
+  viaId?: string;
   kind: (typeof MADE_FROM_KINDS)[number];
   id: string;
   title: string;
@@ -2684,7 +2688,7 @@ const turn: Decoder<Turn> = (v, p) => {
       outputs: array(
         object(
           { kind: oneOf(OUTPUT_KINDS), op: oneOf(OUTPUT_OPS), title: str, ref: str },
-          { name: str, mime: str, size: int, sha256: str },
+          { name: str, mime: str, size: int, sha256: str, written: bool },
         ),
       ),
       pictures: array(str),
@@ -2818,7 +2822,12 @@ const madeItem: Decoder<MadeItem> = object(
     cover: nullable(id),
     designKind: nullable(designKind),
   },
-  { task: madeTaskInfo, from: object({ kind: oneOf(MADE_FROM_KINDS), id, title: str }) },
+  {
+    task: madeTaskInfo,
+    from: object({ kind: oneOf(MADE_FROM_KINDS), id, title: str }, { viaId: id }),
+    readOnly: bool,
+    written: bool,
+  },
 );
 // A kind of thing this page does not know (a runtime newer than it) is left out of the list, not a reason to refuse it.
 const madeItems: Decoder<MadeItem[]> = (v, p) => {

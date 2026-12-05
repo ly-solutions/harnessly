@@ -16,6 +16,7 @@ afterEach(cleanup);
 
 const page: TurnOutput = {
   kind: 'artifact',
+  written: true,
   op: 'created',
   title: 'Разбор выката',
   ref: 'https://docs.example.com/a/razbor',
@@ -384,4 +385,20 @@ describe('the final file of a turn with a design (GitHub #125)', () => {
     const save = screen.getByRole('link', { name: /next.delivered.save|Скачать|Download/ });
     expect(save.getAttribute('href')).toBe('/dl?path=/w/a.html');
   });
+});
+
+it('limits the turn card to three items and expands the rest', () => {
+  draw(SHOWN_BY_DEFAULT, [
+    ...Array.from({ length: 5 }, (_, i) => ({ ...design, ref: `item-${i}`, title: `Draft ${i}` })),
+    { ...page, written: undefined },
+  ]);
+  const block = document.querySelector('.hx-made')!;
+  expect(block.querySelectorAll('.hx-made__row')).toHaveLength(3);
+  expect(screen.queryByText(page.title)).toBeNull();
+  const more = block.querySelector<HTMLButtonElement>('.hx-made__more')!;
+  expect(more.getAttribute('aria-expanded')).toBe('false');
+  fireEvent.click(more);
+  expect(block.querySelectorAll('.hx-made__row')).toHaveLength(5);
+  fireEvent.click(more);
+  expect(block.querySelectorAll('.hx-made__row')).toHaveLength(3);
 });

@@ -21,7 +21,7 @@ func (s *Service) queuedWorkers(ctx context.Context) ([]WorkerRun, error) {
 	if err := s.expireQueuedDeltas(ctx, now); err != nil {
 		return nil, err
 	}
-	rows, err := s.d.DB.Query(ctx, `SELECT id,user_id,trigger_kind,source_kind,safety_mode,dedupe_key,prompt_context,watch_item_id,created_at
+	rows, err := s.d.DB.Query(ctx, `SELECT id,user_id,trigger_kind,source_kind,safety_mode,dedupe_key,prompt_context,watch_item_id,created_at,machine_id
 		FROM dot_worker_runs WHERE status=?
 		ORDER BY CASE
 			WHEN trigger_kind IN (?,?) THEN 0
@@ -39,7 +39,7 @@ func (s *Service) queuedWorkers(ctx context.Context) ([]WorkerRun, error) {
 	var queued []WorkerRun
 	for rows.Next() {
 		var r WorkerRun
-		if err := rows.Scan(&r.ID, &r.UserID, &r.TriggerKind, &r.SourceKind, &r.SafetyMode, &r.DedupeKey, &r.PromptContext, &r.WatchItemID, &r.CreatedAt); err != nil {
+		if err := rows.Scan(&r.ID, &r.UserID, &r.TriggerKind, &r.SourceKind, &r.SafetyMode, &r.DedupeKey, &r.PromptContext, &r.WatchItemID, &r.CreatedAt, &r.MachineID); err != nil {
 			rows.Close()
 			return nil, err
 		}

@@ -8,7 +8,14 @@ import Icon from '@/next/ui/icon';
 import CopyButton from '@/next/features/chat/copy-button';
 import { clockTime, meetingState, parseTime, relativeTime, useWidgetClock } from './clock';
 import type {
+  IWCalendarProps,
   IWChartProps,
+  IWDiffProps,
+  IWFormProps,
+  IWProgressProps,
+  IWTableProps,
+  IWTimelineProps,
+  IWWorkProps,
   IWKeysPropsItemsItem,
   IWListProps,
   IWOptionsProps,
@@ -34,6 +41,10 @@ interface IWidgetHost {
   picks: Record<string, { selected: number[]; other: string }>;
   setPick: (id: string, value: { selected: number[]; other: string }) => void;
   options: Record<string, IWOptionsProps>;
+  /** The forms of the widget and what the person typed in them, by the form's id. */
+  forms: Record<string, IWFormProps>;
+  values: Record<string, Record<string, string>>;
+  setValue: (form: string, field: string, value: string) => void;
 }
 
 const HostContext = createContext<IWidgetHost | null>(null);
@@ -56,6 +67,22 @@ function collectOptions(node: TWidgetNode, into: Record<string, IWOptionsProps>)
   if ('children' in node && node.children) for (const child of node.children) collectOptions(child, into);
 }
 
+function collectForms(node: TWidgetNode, into: Record<string, IWFormProps>) {
+  if (node.type === 'form' && node.props?.id) into[node.props.id] = node.props;
+  if ('children' in node && node.children) for (const child of node.children) collectForms(child, into);
+}
+
+/** What a form sends: one line per field, «Поле: значение»; a toggle is «да» or «нет». */
+export function formLines(form: IWFormProps, typed: Record<string, string> = {}): string[] {
+  return form.fields
+    .map((f) => {
+      const v = typed[f.id] ?? f.value ?? '';
+      if (f.kind === 'toggle') return `${f.label}: ${v === 'true' ? 'да' : 'нет'}`;
+      return v.trim() ? `${f.label}: ${v.trim()}` : '';
+    })
+    .filter(Boolean);
+}
+
 /**
  * Draws one widget. onAction receives the keys: open is done here when the host has no handler; copy always is.
  * readOnly greys the keys out (a widget in the gallery or an old message).
@@ -70,6 +97,12 @@ export function WidgetTree({
   readOnly?: boolean;
 }) {
   const [picks, setPicks] = useState<IWidgetHost['picks']>({});
+  const [values, setValues] = useState<IWidgetHost['values']>({});
+  const forms = useMemo(() => {
+    const into: Record<string, IWFormProps> = {};
+    collectForms(node, into);
+    return into;
+  }, [node]);
   const options = useMemo(() => {
     const into: Record<string, IWOptionsProps> = {};
     collectOptions(node, into);
@@ -82,8 +115,12 @@ export function WidgetTree({
       picks,
       options,
       setPick: (id, value) => setPicks((prev) => ({ ...prev, [id]: value })),
+      forms,
+      values,
+      setValue: (form, field, value) =>
+        setValues((prev) => ({ ...prev, [form]: { ...prev[form], [field]: value } })),
     }),
-    [onAction, readOnly, picks, options],
+    [onAction, readOnly, picks, options, forms, values],
   );
   return (
     <HostContext.Provider value={host}>
@@ -316,6 +353,20 @@ function WidgetNode({ node }: { node: TWidgetNode }): ReactNode {
         </div>
       );
     }
+    case 'table':
+      return node.props ? <Table {...node.props} /> : null;
+    case 'progress':
+      return node.props ? <Progress {...node.props} /> : null;
+    case 'diff':
+      return node.props ? <Diff {...node.props} /> : null;
+    case 'timeline':
+      return node.props ? <Timeline {...node.props} /> : null;
+    case 'form':
+      return node.props ? <Form {...node.props} /> : null;
+    case 'calendar':
+      return node.props ? <Calendar {...node.props} /> : null;
+    case 'work':
+      return node.props ? <Work {...node.props} /> : null;
     case 'divider':
       return <hr className="hx-w-divider" />;
     default:
@@ -745,7 +796,9 @@ function Keys({ items: all }: { items: IWKeysPropsItemsItem[] }) {
       text: key.text,
       choice: key.choice,
     };
-    if (key.action === 'choose' && key.choice) {
+    if (key.action === 'choose' && key.choice && host.forms[key.choice]) {
+      action.picked = formLines(host.forms[key.choice], host.values[key.choice]);
+    } else if (key.action === 'choose' && key.choice) {
       const opts = host.options[key.choice];
       const pick = host.picks[key.choice] ?? { selected: opts?.selected ?? [], other: '' };
       action.picked = [...pick.selected.map((n) => opts?.options[n]?.label ?? ''), pick.other].filter(
@@ -789,6 +842,443 @@ function Keys({ items: all }: { items: IWKeysPropsItemsItem[] }) {
           </button>
         ),
       )}
+    </div>
+  );
+}
+
+/** «Ещё N» under a long list: shows the rest. */
+function useCollapse<T>(items: T[], collapse?: number) {
+  const [open, setOpen] = useState(false);
+  const limit = collapse && items.length > collapse + 1 && !open ? collapse : items.length;
+  const more =
+    limit < items.length ? (
+      <button type="button" className="hx-w-more" onClick={() => setOpen(true)}>
+        Ещё {items.length - limit}
+      </button>
+    ) : null;
+  return { shown: items.slice(0, limit), more };
+}
+
+function Table({ columns, rows, highlight, collapse, caption }: IWTableProps) {
+  const { shown, more } = useCollapse(rows, collapse);
+  return (
+    <div className="hx-w-table">
+      <div className="hx-w-table__scroll">
+        <table>
+          {caption ? <caption>{caption}</caption> : null}
+          {columns.some((c) => c.label) ? (
+            <thead>
+              <tr>
+                {columns.map((c, i) => (
+                  <th key={i} data-align={c.align ?? 'start'} data-hl={String(i === highlight)}>
+                    {c.label ?? ''}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+          ) : null}
+          <tbody>
+            {shown.map((r, i) => (
+              <tr key={i}>
+                {r.map((cell, j) => (
+                  <td key={j} data-align={columns[j]?.align ?? 'start'} data-hl={String(j === highlight)}>
+                    {cell}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {more}
+    </div>
+  );
+}
+
+const PROGRESS_ICON: Record<string, string> = {
+  queued: 'circle-dashed',
+  running: 'loader-circle',
+  done: 'circle-check',
+  failed: 'circle-x',
+  skipped: 'ban',
+};
+
+function Progress({ items, collapse }: IWProgressProps) {
+  const now = useWidgetClock();
+  const { shown, more } = useCollapse(items, collapse);
+  return (
+    <div className="hx-w-progress">
+      {shown.map((it, i) => {
+        const eta = parseTime(it.eta);
+        const body = (
+          <>
+            <span className="hx-w-progress__icon">
+              <Icon name={PROGRESS_ICON[it.state] ?? 'circle'} size="sm" />
+            </span>
+            <span className="hx-w-progress__main">
+              <b>{it.label}</b>
+              {it.sub ? <small>{it.sub}</small> : null}
+              {it.state === 'running' && it.progress !== undefined ? (
+                <span className="hx-w-bar__track">
+                  <i style={{ width: `${Math.max(0, Math.min(100, it.progress))}%` }} />
+                </span>
+              ) : null}
+            </span>
+            <small className="hx-w-progress__meta">
+              {it.state === 'running'
+                ? [
+                    it.progress !== undefined ? `${it.progress}%` : '',
+                    eta !== null && eta > now ? relativeTime(eta, now) : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')
+                : ''}
+            </small>
+          </>
+        );
+        return it.url ? (
+          <a
+            key={i}
+            className="hx-w-progress__row"
+            data-state={it.state}
+            href={it.url}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {body}
+          </a>
+        ) : (
+          <div key={i} className="hx-w-progress__row" data-state={it.state}>
+            {body}
+          </div>
+        );
+      })}
+      {more}
+    </div>
+  );
+}
+
+const DIFF_MARK: Record<string, string> = { add: '+', del: '−', ctx: ' ', hunk: '' };
+
+function Diff({ file, added, removed, lines, collapse, url }: IWDiffProps) {
+  const { shown, more } = useCollapse(lines, collapse);
+  return (
+    <div className="hx-w-diff">
+      {file || added !== undefined || removed !== undefined ? (
+        <div className="hx-w-diff__head">
+          {url ? (
+            <a href={url} target="_blank" rel="noreferrer">
+              {file}
+            </a>
+          ) : (
+            <span>{file}</span>
+          )}
+          {added !== undefined ? <b data-kind="add">+{added}</b> : null}
+          {removed !== undefined ? <b data-kind="del">−{removed}</b> : null}
+        </div>
+      ) : null}
+      <pre className="hx-w-diff__body">
+        {shown.map((l, i) => (
+          <span key={i} className="hx-w-diff__line" data-kind={l.kind}>
+            <i aria-hidden="true">{DIFF_MARK[l.kind]}</i>
+            {l.text}
+            {'\n'}
+          </span>
+        ))}
+      </pre>
+      {more}
+    </div>
+  );
+}
+
+function Timeline({ items, collapse }: IWTimelineProps) {
+  const now = useWidgetClock();
+  const { shown, more } = useCollapse(items, collapse);
+  return (
+    <div className="hx-w-timeline">
+      <ol>
+        {shown.map((it, i) => {
+          const at = parseTime(it.at);
+          const title = it.url ? (
+            <a href={it.url} target="_blank" rel="noreferrer">
+              {it.title}
+            </a>
+          ) : (
+            <b>{it.title}</b>
+          );
+          return (
+            <li key={i} data-tone={tone(it.tone)}>
+              <span className="hx-w-timeline__dot">{it.icon ? <Icon name={it.icon} size="sm" /> : null}</span>
+              <span className="hx-w-timeline__main">
+                {title}
+                {it.sub ? <small>{it.sub}</small> : null}
+              </span>
+              {at !== null ? (
+                <time className="hx-w-timeline__at" dateTime={it.at} title={relativeTime(at, now)}>
+                  {/* Within the hour «5 мин назад»; older events keep their own time, or they all read «14 ч назад». */}
+                  {Math.abs(now - at) < 3_600_000 ? relativeTime(at, now) : clockTime(at, now)}
+                </time>
+              ) : null}
+            </li>
+          );
+        })}
+      </ol>
+      {more}
+    </div>
+  );
+}
+
+function Form({ id, fields }: IWFormProps) {
+  const host = useContext(HostContext);
+  const typed = host?.values[id] ?? {};
+  const set = (field: string, v: string) => host?.setValue(id, field, v);
+  const off = !host || host.readOnly;
+  return (
+    <div className="hx-w-form">
+      {fields.map((f) => {
+        const v = typed[f.id] ?? f.value ?? '';
+        const fid = `hx-w-form-${id}-${f.id}`;
+        if (f.kind === 'toggle')
+          return (
+            <label key={f.id} className="hx-w-form__toggle">
+              <input
+                type="checkbox"
+                disabled={off}
+                checked={v === 'true'}
+                onChange={(e) => set(f.id, String(e.target.checked))}
+              />
+              <span>{f.label}</span>
+            </label>
+          );
+        let control: ReactNode;
+        if (f.kind === 'long')
+          control = (
+            <textarea
+              id={fid}
+              rows={3}
+              disabled={off}
+              value={v}
+              placeholder={f.placeholder}
+              onChange={(e) => set(f.id, e.target.value)}
+            />
+          );
+        else if (f.kind === 'select')
+          control = (
+            <select id={fid} disabled={off} value={v} onChange={(e) => set(f.id, e.target.value)}>
+              {v === '' ? <option value="">—</option> : null}
+              {(f.options ?? []).map((o) => (
+                <option key={o} value={o}>
+                  {o}
+                </option>
+              ))}
+            </select>
+          );
+        else
+          control = (
+            <input
+              id={fid}
+              type={f.kind === 'number' ? 'number' : f.kind === 'date' ? 'date' : 'text'}
+              disabled={off}
+              value={v}
+              placeholder={f.placeholder}
+              onChange={(e) => set(f.id, e.target.value)}
+            />
+          );
+        return (
+          <div key={f.id} className="hx-w-form__field">
+            <label htmlFor={fid}>
+              {f.label}
+              {f.required ? <i aria-hidden="true"> *</i> : null}
+            </label>
+            {control}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+const WEEKDAYS_MON = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'];
+
+/** The days of the month as a grid of weeks; null is a cell of another month. */
+export function monthGrid(month: string, weekStart: 'mon' | 'sun' = 'mon'): (number | null)[] {
+  const [y, m] = month.split('-').map(Number);
+  const first = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
+  const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const lead = weekStart === 'mon' ? (first + 6) % 7 : first;
+  const cells: (number | null)[] = Array.from({ length: lead }, () => null);
+  for (let d = 1; d <= days; d++) cells.push(d);
+  while (cells.length % 7) cells.push(null);
+  return cells;
+}
+
+function Calendar({ month, days = [], weekStart = 'mon' }: IWCalendarProps) {
+  const now = useWidgetClock();
+  const today = new Date(now);
+  const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  const marks = new Map(days.map((d) => [d.date, d]));
+  const head = weekStart === 'mon' ? WEEKDAYS_MON : [WEEKDAYS_MON[6], ...WEEKDAYS_MON.slice(0, 6)];
+  const [y, m] = month.split('-').map(Number);
+  const title = `${new Intl.DateTimeFormat('ru-RU', { month: 'long' }).format(new Date(y, m - 1, 1))} ${y}`;
+  return (
+    <div className="hx-w-cal">
+      <b className="hx-w-cal__title">{title}</b>
+      <div className="hx-w-cal__grid" role="grid">
+        {head.map((d) => (
+          <small key={d} className="hx-w-cal__wd">
+            {d}
+          </small>
+        ))}
+        {monthGrid(month, weekStart).map((d, i) => {
+          if (d === null) return <span key={i} />;
+          const key = `${month}-${String(d).padStart(2, '0')}`;
+          const mark = marks.get(key);
+          return (
+            <span
+              key={i}
+              className="hx-w-cal__day"
+              data-today={String(key === todayKey)}
+              data-mark={String(!!mark)}
+              data-tone={mark ? (tone(mark.tone) ?? 'accent') : undefined}
+              title={mark?.label}
+            >
+              {d}
+            </span>
+          );
+        })}
+      </div>
+      {days.some((d) => d.label) ? (
+        <ul className="hx-w-cal__marks">
+          {days
+            .filter((d) => d.label)
+            .map((d) => (
+              <li key={d.date} data-tone={tone(d.tone) ?? 'accent'}>
+                <i aria-hidden="true" />
+                <small>{Number(d.date.slice(8))}</small>
+                <span>{d.label}</span>
+              </li>
+            ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+/** «14 мин», «1 ч 5 мин»: how long the runner works or worked. */
+export function spanText(ms: number): string {
+  const min = Math.max(1, Math.round(ms / 60_000));
+  if (min < 60) return `${min} мин`;
+  const h = Math.floor(min / 60);
+  return min % 60 ? `${h} ч ${min % 60} мин` : `${h} ч`;
+}
+
+const AREA: Record<string, string> = { work: 'Работа', life: 'Жизнь' };
+
+/**
+ * What a runner that took work does now (the board «Дот — тихий (пузыри)», wk1/wk2): the step in words and
+ * its last action, how long it goes; a bar and the list of the plan around the step; where the work came from and
+ * who does it. Done or failed, the same place shows the result.
+ */
+function Work(p: IWWorkProps) {
+  const now = useWidgetClock();
+  const steps = p.steps ?? [];
+  const over = p.state === 'done' || p.state === 'failed' || p.state === 'stopped';
+  let cur = steps.findIndex((s) => s.state === 'now');
+  if (cur < 0 && !over) cur = steps.findIndex((s) => s.state === 'next');
+  if (over) cur = steps.length;
+  const started = parseTime(p.started);
+  const ended = parseTime(p.ended);
+  const span = started !== null ? spanText((over && ended !== null ? ended : now) - started) : '';
+  const head = over
+    ? (p.result ??
+      (p.state === 'failed' ? 'Не получилось' : p.state === 'stopped' ? 'Остановлено' : 'Готово'))
+    : (p.now ?? steps[cur]?.text ?? 'Работаю');
+  const first = Math.max(0, cur - 2);
+  const last = Math.min(steps.length - 1, cur + 2);
+  const shown = steps.map((s, k) => ({ s, k })).filter((r) => r.k >= first && r.k <= last);
+  const stateOf = (k: number) => (over || k < cur ? 'done' : k === cur ? 'cur' : 'next');
+  return (
+    <div className="hx-w-work" data-state={p.state}>
+      <div className="hx-w-work__top">
+        {over ? (
+          <Icon
+            name={p.state === 'done' ? 'circle-check' : p.state === 'failed' ? 'circle-x' : 'ban'}
+            size="sm"
+          />
+        ) : (
+          <span className="hx-w-work__spin" aria-label="работает" />
+        )}
+        <span className="hx-w-work__now">
+          <b>{head}</b>
+          {!over && p.action ? (
+            <span key={p.action} className="hx-w-work__act">
+              {p.action}
+            </span>
+          ) : null}
+        </span>
+        {span ? <span className="hx-w-work__t">{over ? `за ${span}` : span}</span> : null}
+      </div>
+      {steps.length > 1 ? (
+        <div className="hx-w-work__bar" aria-hidden="true">
+          {steps.map((_, k) => (
+            <i key={k} data-st={stateOf(k)} />
+          ))}
+        </div>
+      ) : null}
+      {steps.length > 0 && !over ? (
+        <div className="hx-w-work__plan">
+          {first > 0 ? (
+            <div className="hx-w-work__row" data-st="done">
+              <Icon name="check" size="sm" />
+              <span>Ещё {first} сделано</span>
+            </div>
+          ) : null}
+          {shown.map(({ s, k }) => (
+            <div key={k} className="hx-w-work__row" data-st={stateOf(k)}>
+              {k < cur ? (
+                <Icon name="check" size="sm" />
+              ) : (
+                <span className={k === cur ? 'hx-w-work__dot' : 'hx-w-work__o'} />
+              )}
+              <span>{s.text}</span>
+            </div>
+          ))}
+          {last < steps.length - 1 ? (
+            <div className="hx-w-work__row" data-st="next">
+              <span className="hx-w-work__o" />
+              <span>ещё {steps.length - 1 - last}</span>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      {p.source ? (
+        <div className="hx-w-work__src">
+          <Icon name="corner-down-right" size="sm" />
+          <span>{p.source}</span>
+        </div>
+      ) : null}
+      {p.area || p.runner || p.task || p.until ? (
+        <div className="hx-w-work__foot">
+          {p.area ? (
+            <span className="hx-w-work__area" data-a={p.area}>
+              {AREA[p.area]}
+            </span>
+          ) : null}
+          {p.runner ? (
+            <span>
+              <Icon name="cpu" size="sm" />
+              {p.runner}
+            </span>
+          ) : null}
+          {p.task ? (
+            <span>
+              <Icon name="list-checks" size="sm" />
+              {p.task}
+            </span>
+          ) : null}
+          {p.until && !over ? <span className="hx-w-work__until">{p.until}</span> : null}
+        </div>
+      ) : null}
     </div>
   );
 }

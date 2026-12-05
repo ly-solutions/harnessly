@@ -454,9 +454,7 @@ pub fn open_notification(app: &AppHandle, target: NotificationTarget) -> Result<
     let mut address = workspace.url.clone();
     let opens_chat = !target.machine_id.is_empty() && !target.conversation_id.is_empty();
     if opens_chat {
-        address.set_path(&format!("{}/agents/", address.path().trim_end_matches('/')));
-        address.set_query(None);
-        address.set_fragment(None);
+        address = workspace.workspace_page();
         address.query_pairs_mut().append_pair(
             "c",
             &format!("agent:{}:{}", target.machine_id, target.conversation_id),
@@ -570,7 +568,7 @@ fn create_window(app: &AppHandle, workspace: &Workspace, visible: bool) -> Resul
     let ui = crate::hub_view(
         &window,
         &format!("ui-{id}"),
-        workspace.url.clone(),
+        workspace.start_url(),
         id,
         size.width,
         size.height,
@@ -627,6 +625,19 @@ pub fn open_workspace(app: &AppHandle, id: Uuid, show: bool) -> Result<ShellWind
             if let Some(pane) = old.browser_pane() {
                 pane.owner.human();
             }
+            if let Err(error) = old
+                .ui
+                .eval("window.dispatchEvent(new Event('harnessly:workspace-inactive'))")
+            {
+                eprintln!("Could not clear the previous workspace's cached shell: {error}");
+            }
+            let browser = old.ui_cdp.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+                if let Err(error) = browser.command_until("Network.clearBrowserCache", json!({}), deadline) {
+                    eprintln!("Could not clear the previous workspace's HTTP cache: {error}");
+                }
+            });
             old.window().hide()?;
         }
         {

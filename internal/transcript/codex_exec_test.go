@@ -131,7 +131,15 @@ func TestCodexCodeModePrintedAnswerShowsTheOutput(t *testing.T) {
 	if strings.Contains(got, "original_token_count") || !strings.Contains(got, "/work/harnessly") {
 		t.Fatalf("result: %s", got)
 	}
-	if got := codexPrinted(`{"name":"x","output":"y"}`); got != `{"name":"x","output":"y"}` {
+	if got, _ := codexPrinted(`{"name":"x","output":"y"}`); got != `{"name":"x","output":"y"}` {
 		t.Fatalf("a command's own JSON changed: %s", got)
+	}
+}
+
+func TestCodexPrintedKeepsFailedExecLinksOnlyInDisplay(t *testing.T) {
+	display, links := codexPrinted(`{"exit_code":2,"output":"https://docs.example.com/a/failed"}` + "\n" +
+		`{"exit_code":0,"output":"https://docs.example.com/a/published"}`)
+	if !strings.Contains(display, "/failed") || strings.Contains(links, "/failed") || !strings.Contains(links, "/published") {
+		t.Fatalf("display=%q link source=%q", display, links)
 	}
 }

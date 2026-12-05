@@ -34,6 +34,18 @@ const EVENTS: &[&str] = &["notify.open", "quick.prompt", "browser.pane"];
 #[tauri::command]
 pub fn bridge_ready(view: Webview) -> Value {
     let managed = view.label().starts_with("ui-");
+    if managed {
+        // The authenticated workspace has already replaced the hub's entry page. Remember it for the next launch.
+        tauri::async_runtime::spawn_blocking(move || {
+            if let Some(state) = view.try_state::<DesktopState>()
+                && let Ok((id, _, _)) = current(&view)
+                && let Ok(url) = view.url()
+                && let Err(error) = state.lock().unwrap().registry.remember_workspace_page(id, &url)
+            {
+                eprintln!("Could not remember the workspace start URL: {error}");
+            }
+        });
+    }
     json!({
         "protocol": crate::SHELL_PROTOCOL,
         "shell": {

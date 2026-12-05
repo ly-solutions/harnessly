@@ -6,6 +6,7 @@ import '@/next/styles/order';
 
 import { useEffect } from 'react';
 import { offlineBase } from '@/next/offline/client';
+import { appWorkerScript } from '@/next/offline/shell';
 import { netStore, startNet } from '@/next/offline/net';
 import { openThisComputer } from '@/next/offline/this-computer';
 import Shell, { type IShellProps } from '@/next/bindings/shell';
@@ -20,10 +21,10 @@ const NextEntry = (props: IShellProps) => {
   // the boot finds who is signed in by itself (me), so a late owner is no other person.
   useEffect(() => {
     void bootNext();
-    if (import.meta.env.PROD && 'serviceWorker' in navigator)
-      void navigator.serviceWorker
-        .register(offlineBase() + 'sw.js', { scope: offlineBase() })
-        .catch(() => undefined);
+    if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+      const scope = offlineBase();
+      void navigator.serviceWorker.register(appWorkerScript(scope), { scope }).catch(() => undefined);
+    }
     return () => void shutdownNext();
   }, []);
   // Whether the device reaches the server: offline the page draws what it kept and says so.

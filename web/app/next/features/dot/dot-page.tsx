@@ -1,11 +1,15 @@
+import { DotDigest, DotNow, isDigestNoise } from './dot-priority';
+import { ReplayControls, ReplayView } from './replay';
 import { DotLiveHeading } from './live-time';
-import { useEffect, useEffectEvent, useRef, useState, type CSSProperties, type WheelEvent } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import Md from '@/next/features/chat/md';
 import { CardReply } from '@/next/bindings/reply-field';
 import { ReplyMachine } from '@/next/features/composer/reply-field';
 import { chatTarget, openConversation } from '@/next/features/app-views/agents';
-import type { MachineId } from '@/next/protocol/v2';
+import { goTo, ROUTE } from '@/next/routes/routes';
+import type { ConvId, MachineId } from '@/next/protocol/v2';
+import { RunnerWork } from '@/next/features/widgetkit/runner-work';
 import Icon from '@/next/ui/icon';
 import MetisMark, { METIS_RU_NAME } from '@/next/ui/metis-mark';
 import {
@@ -80,6 +84,7 @@ type SwipeTarget = {
   topic?: number;
   whole: boolean;
   box: SwipeBox;
+  elements: HTMLElement[];
 };
 type Swipe = SwipeTarget & { pointerId: number; x: number; y: number; timer?: number; captured?: boolean };
 type WheelSwipe = SwipeTarget & {
@@ -93,20 +98,26 @@ const swipeTarget = (target: EventTarget | null, row: HTMLElement, message: IDot
   const part = target instanceof Element ? target : null;
   const section = part?.closest<HTMLElement>('[data-dot-topic]');
   const whole = !section && row.dataset.swipeGroupHead === 'true' && !!part?.closest('[data-swipe-header]');
-  const partBox = (section ?? row).getBoundingClientRect();
-  const box = whole
-    ? Array.from(row.closest('.hx-dot__stream')?.querySelectorAll<HTMLElement>('[data-swipe-head]') ?? [])
-        .filter((entry) => entry.dataset.swipeHead === message.id)
-        .reduce<SwipeBox>((box, entry) => {
-          const next = entry.getBoundingClientRect();
-          return {
-            top: Math.min(box.top, next.top),
-            bottom: Math.max(box.bottom, next.bottom),
-            right: Math.max(box.right, next.right),
-          };
-        }, partBox)
-    : partBox;
-  return { message, topic: section ? Number(section.dataset.dotTopic) : undefined, whole, box };
+  const elements = [section ?? (whole ? row : (row.querySelector<HTMLElement>('.hx-dot__bubble') ?? row))];
+  if (whole) {
+    for (let group = row.parentElement?.nextElementSibling; group; group = group.nextElementSibling) {
+      const next = group.querySelector<HTMLElement>(':scope > [data-swipe-head]');
+      if (next?.dataset.swipeHead !== message.id) break;
+      elements.push(next);
+    }
+  }
+  const box = elements.reduce<SwipeBox>(
+    (bounds, element) => {
+      const rect = element.getBoundingClientRect();
+      return {
+        top: Math.min(bounds.top, rect.top),
+        bottom: Math.max(bounds.bottom, rect.bottom),
+        right: Math.max(bounds.right, rect.right),
+      };
+    },
+    { top: Infinity, bottom: -Infinity, right: -Infinity },
+  );
+  return { message, topic: section ? Number(section.dataset.dotTopic) : undefined, whole, box, elements };
 };
 
 const clampSwipe = (distance: number) => Math.max(SWIPE_LIMIT, Math.min(0, distance));
@@ -117,44 +128,33 @@ const elasticSwipe = (raw: number, max: number) => {
   return offset > firm ? offset : firm - max * 0.2 * (1 - Math.exp((offset - firm) / (max * 0.4)));
 };
 
-interface SwipePreview {
-  id: string;
-  topic?: number;
-  whole: boolean;
-  offset: number;
-  progress: number;
-  box: SwipeBox;
-  raw: number;
-}
+const ringLength = 2 * Math.PI * 18;
 
-const SwipeHint = ({ preview }: { preview: SwipePreview }) => {
-  const { box, offset, progress, raw } = preview;
-  const centerY = Math.max(90, Math.min(window.innerHeight - 140, (box.top + box.bottom) / 2));
-  const ringLength = 2 * Math.PI * 18;
-  return createPortal(
-    <span
-      className="hx-dot__swipe-icon"
-      data-ready={progress >= 1}
-      data-level={preview.whole ? 'all' : 'one'}
-      aria-hidden="true"
-      style={{ left: box.right + offset / 2 - 20, top: centerY - 20, opacity: Math.min(1, -raw / 40) }}
-    >
+const SwipeHint = ({ marker, ring }: { marker: Ref<HTMLSpanElement>; ring: Ref<SVGCircleElement> }) =>
+  createPortal(
+    <span ref={marker} className="hx-dot__swipe-icon" aria-hidden="true">
       <svg viewBox="0 0 40 40">
         <circle className="hx-dot__swipe-bg" cx="20" cy="20" r="18" />
         <circle
+          ref={ring}
           className="hx-dot__swipe-ring"
           cx="20"
           cy="20"
           r="18"
           strokeDasharray={ringLength}
-          strokeDashoffset={ringLength * (1 - progress)}
         />
       </svg>
       <Icon name="undo-2" size="sm" />
     </span>,
     document.body,
   );
-};
+
+function clearSwipeElements(elements?: HTMLElement[]) {
+  for (const element of elements ?? []) {
+    element.removeAttribute('data-swipe-live');
+    element.style.removeProperty('transform');
+  }
+}
 
 const interactive = (target: EventTarget | null) =>
   target instanceof Element && target.closest('a, button, input, textarea');
@@ -179,6 +179,15 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
   const [draftEdits, setDraftEdits] = useState<Record<string, string>>({});
   const [replyTo, setReplyTo] = useState<ReplyTarget | null>(null);
   const [sending, setSending] = useState(false);
+  const [replayId, setReplayId] = useState(() => new URLSearchParams(location.search).get('replay'));
+  const [debugReplay, setDebugReplay] = useState(() => localStorage.getItem('metis-debug-replay') === 'true');
+  const openReplay = (id: string | null) => {
+    const url = new URL(location.href);
+    if (id) url.searchParams.set('replay', id);
+    else url.searchParams.delete('replay');
+    history.replaceState(history.state, '', url);
+    setReplayId(id);
+  };
   const [paneTab, setPaneTab] = useState<TPaneTab | null>(null);
   const [selectedAtt, setSelectedAtt] = useState<IDotAttachment | null>(null);
   const [menu, setMenu] = useState<string | null>(null);
@@ -197,7 +206,20 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
   const longPress = useRef<{ pointerId: number; releasedAt?: number } | null>(null);
   const lastVerticalWheel = useRef(-Infinity);
   const ignoreWheelUntil = useRef(-Infinity);
-  const [swipe, setSwipe] = useState<SwipePreview | null>(null);
+  const swipeMarker = useRef<HTMLSpanElement>(null);
+  const swipeRing = useRef<SVGCircleElement>(null);
+  const swipeFrame = useRef<number | null>(null);
+  const swipePaint = useRef<{ target: SwipeTarget; raw: number } | null>(null);
+  const movedElements = useRef<HTMLElement[] | undefined>(undefined);
+  const clearSwipe = () => {
+    if (swipeFrame.current !== null) cancelAnimationFrame(swipeFrame.current);
+    swipeFrame.current = null;
+    swipePaint.current = null;
+    clearSwipeElements(movedElements.current);
+    movedElements.current = undefined;
+    swipeMarker.current?.removeAttribute('data-visible');
+  };
+  const cancelSwipeAnimation = useEffectEvent(clearSwipe);
   const atBottom = useRef(true);
   useEffect(() => {
     const escape = (event: KeyboardEvent) => {
@@ -206,7 +228,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
         window.clearTimeout(wheelGesture.current?.timer);
         gesture.current = null;
         wheelGesture.current = null;
-        setSwipe(null);
+        cancelSwipeAnimation();
         setMenu(null);
         setSelection(null);
         setPaneTab(null);
@@ -218,6 +240,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
       window.removeEventListener('keydown', escape);
       window.clearTimeout(gesture.current?.timer);
       window.clearTimeout(wheelGesture.current?.timer);
+      cancelSwipeAnimation();
     };
   }, []);
   useEffect(() => {
@@ -256,10 +279,10 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
     let cancelled = false;
     const ms = fastPoll ? 4_000 : 20_000;
     const id = window.setInterval(() => {
-      if (typeof document !== 'undefined' && document.hidden) return;
+      if (document.hidden || wheelGesture.current || gesture.current?.captured) return;
       void fetchDotState()
         .then((next) => {
-          if (cancelled) return;
+          if (cancelled || wheelGesture.current || gesture.current?.captured) return;
           setState(next);
           setError(null);
           if (awaitingReplyUntil > 0 && Date.now() >= awaitingReplyUntil) {
@@ -376,7 +399,8 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
   };
 
   const messages = state?.messages ?? [];
-  const visible = messages.filter((m) => m.attachment?.kind !== 'scout_summary');
+  const noise = messages.filter(isDigestNoise);
+  const visible = messages.filter((m) => m.attachment?.kind !== 'scout_summary' && !isDigestNoise(m));
   const heads = visible.map((message, index) => {
     while (index > 0 && sameDotTurn(visible[index - 1], visible[index])) index--;
     return visible[index] ?? message;
@@ -450,26 +474,47 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
   const resetGesture = () => {
     cancelGesture();
     gesture.current = null;
-    setSwipe(null);
+    clearSwipe();
   };
   const resetWheel = () => {
     window.clearTimeout(wheelGesture.current?.timer);
     wheelGesture.current = null;
-    setSwipe(null);
+    clearSwipe();
   };
   const showSwipe = (target: SwipeTarget, raw: number) => {
-    if (raw >= -6) {
-      setSwipe(null);
-      return;
-    }
-    setSwipe({
-      id: target.message.id,
-      topic: target.topic,
-      whole: target.whole,
-      offset: elasticSwipe(raw, 140),
-      progress: Math.min(1, raw / SWIPE_THRESHOLD),
-      box: target.box,
-      raw,
+    const previous = swipePaint.current;
+    if (previous?.target.elements === target.elements && previous.raw === raw) return;
+    swipePaint.current = { target, raw };
+    if (swipeFrame.current !== null) return;
+    swipeFrame.current = requestAnimationFrame(() => {
+      swipeFrame.current = null;
+      const paint = swipePaint.current;
+      if (!paint) return;
+      const { target, raw } = paint;
+      const marker = swipeMarker.current;
+      if (raw >= -6) {
+        clearSwipeElements(movedElements.current);
+        movedElements.current = undefined;
+        marker?.removeAttribute('data-visible');
+        return;
+      }
+      const offset = elasticSwipe(raw, target.whole ? 150 : 140);
+      if (!movedElements.current) {
+        movedElements.current = target.elements;
+        for (const element of target.elements) element.setAttribute('data-swipe-live', 'true');
+      }
+      for (const element of target.elements) element.style.transform = `translate3d(${offset}px, 0, 0)`;
+      if (!marker) return;
+      const { box } = target;
+      const centerY = Math.max(90, Math.min(window.innerHeight - 140, (box.top + box.bottom) / 2));
+      marker.style.translate = `${box.right + offset / 2 - 20}px ${centerY - 20}px`;
+      marker.style.opacity = String(Math.min(1, -raw / 40));
+      marker.dataset.ready = String(raw <= SWIPE_THRESHOLD);
+      marker.dataset.visible = 'true';
+      swipeRing.current?.setAttribute(
+        'stroke-dashoffset',
+        String(ringLength * (1 - Math.min(1, raw / SWIPE_THRESHOLD))),
+      );
     });
   };
   const commitSwipe = (target: SwipeTarget, raw: number) => {
@@ -511,34 +556,56 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
     return () => signals.forEach((type) => window.removeEventListener(type, release, true));
   }, []);
 
-  const handleWheel = (e: WheelEvent<HTMLDivElement>) => {
+  const handleWheel = useEffectEvent((e: WheelEvent) => {
+    const mode = e.deltaMode;
     const x = Math.abs(e.deltaX);
     const y = Math.abs(e.deltaY);
     const now = e.timeStamp;
-    if (now < ignoreWheelUntil.current || e.ctrlKey || selection || menu || thread || gesture.current) return;
+    if (e.ctrlKey) return;
+    if (now < ignoreWheelUntil.current) {
+      if (x >= y) e.preventDefault();
+      return;
+    }
+    if (selection || menu || thread || settingsOpen || gesture.current) return;
     let target = wheelGesture.current;
-    if (y > x) {
-      lastVerticalWheel.current = now;
-      if (target) finishWheel(target);
-      return;
-    }
-    if (now - lastVerticalWheel.current < 350 || x < y * 2.5 || x === 0) {
-      if (target) keepWheel({ ...target, last: now, samples: [] });
-      return;
-    }
-    if (!target) {
-      if (e.deltaX <= 0 || interactive(e.target) || !(e.target instanceof Element)) return;
+    const horizontal = x > 0 && x >= y * 2.5;
+    if (target) {
+      // Cancel the whole native event, including its vertical component, until this gesture releases.
+      e.preventDefault();
+      if (!horizontal) {
+        if (y > x && now - target.last > 120) {
+          lastVerticalWheel.current = now;
+          finishWheel(target);
+          return;
+        }
+        target.last = now;
+        target.samples = [];
+        keepWheel(target);
+        return;
+      }
+    } else {
+      if (y > x) lastVerticalWheel.current = now;
+      if (
+        !horizontal ||
+        now - lastVerticalWheel.current < 350 ||
+        e.deltaX <= 0 ||
+        interactive(e.target) ||
+        !(e.target instanceof Element) ||
+        !e.cancelable
+      )
+        return;
       const row = e.target.closest<HTMLElement>('[data-swipe-head]');
-      const index = visible.findIndex((message) => row?.id === `dot-message-${message.id}`);
-      if (!row || index < 0) return;
+      const message = row && visible.find((entry) => row.id === `dot-message-${entry.id}`);
+      if (!row || !message) return;
+      e.preventDefault();
       target = {
-        ...swipeTarget(e.target, row, visible[index]),
+        ...swipeTarget(e.target, row, message),
         dx: 0,
         last: now,
         samples: [],
       };
     }
-    const scale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? e.currentTarget.clientWidth : 1;
+    const scale = mode === 1 ? 16 : mode === 2 ? (feed.current?.clientWidth ?? 1) : 1;
     const samples = [...target.samples.slice(-4), { time: now, magnitude: x }];
     const next = { ...target, dx: clampSwipe(target.dx - e.deltaX * scale), last: now, samples };
     const inertia =
@@ -558,11 +625,15 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
       finishWheel(next);
       return;
     }
-    const raw = next.dx + WHEEL_DEAD_ZONE;
-    if (raw < 0) showSwipe(next, raw);
-    else setSwipe(null);
+    showSwipe(next, next.dx + WHEEL_DEAD_ZONE);
     keepWheel(next);
-  };
+  });
+  useEffect(() => {
+    const element = feed.current;
+    const wheel = (event: WheelEvent) => handleWheel(event);
+    element?.addEventListener('wheel', wheel, { passive: false });
+    return () => element?.removeEventListener('wheel', wheel);
+  }, []);
   const pin = async (m: IDotMessage) => {
     setMenu(null);
     try {
@@ -602,6 +673,8 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
       else void open(m);
     } else if (act.kind === 'open_pane' && m.attachment) {
       openAttachment(m.attachment);
+    } else if (act.kind === 'open_routine' && act.payload) {
+      goTo({ kind: ROUTE.routines, id: act.payload });
     } else if (['watch_offer', 'ack', 'dismiss', 'not_mine'].includes(act.kind ?? '')) {
       void handleAction(m, act.id);
     } else if (act.kind === 'send_tg' && m.attachment?.kind === 'draft' && m.attachment.preview?.trim()) {
@@ -621,7 +694,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
     <div
       className="hx-dot"
       data-testid="dot-page"
-      inert={!!thread || settingsOpen}
+      inert={!!thread || settingsOpen || !!replayId}
       onPointerUpCapture={(e) => {
         if (longPress.current?.pointerId === e.pointerId) longPress.current.releasedAt = performance.now();
       }}
@@ -641,6 +714,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
             {state && <small>{state.paused ? 'На паузе' : `Слежу за ${sourceCount} ${sourceWord}`}</small>}
           </div>
         )}
+        {!selection && debugReplay && <ReplayControls onOpen={openReplay} />}
         {selection ? (
           <>
             <button
@@ -676,9 +750,12 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
         )}
       </header>
 
+      <div className="hx-dot__column hx-dot__priority">
+        <DotNow messages={visible} />
+        <DotDigest messages={noise} />
+      </div>
       <div
         className="hx-dot__feed"
-        onWheel={handleWheel}
         ref={feed}
         onScroll={(e) => {
           const el = e.currentTarget;
@@ -707,10 +784,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
             const head = heads[n];
             const threads =
               state?.threads?.filter(({ id }) => id === m.id || id.startsWith(`${m.id}:`)) ?? [];
-            const dragging = swipe?.id === m.id ? swipe : null;
-            const wholeShift = swipe?.whole && swipe.id === head.id;
             const groupHead = !own && !continuation && (continues || !!m.result?.topics?.length);
-            const offset = wholeShift ? swipe.offset : dragging?.offset;
             const selected = selection?.includes(m.id);
             const toggleSelection = () => {
               if (selection)
@@ -793,11 +867,6 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                   }}
                   data-swipe-head={head.id}
                   data-swipe-group-head={groupHead || undefined}
-                  data-swipe-whole={wholeShift || undefined}
-                  data-swipe-live={wholeShift || !!dragging || undefined}
-                  style={
-                    offset === undefined ? undefined : ({ '--hx-dot-swipe': `${offset}px` } as CSSProperties)
-                  }
                   onClickCapture={(e) => {
                     if (
                       !selection ||
@@ -811,7 +880,13 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                   }}
                   onContextMenu={(e) => {
                     e.preventDefault();
-                    if (!selection && !swipe && !interactive(e.target)) setMenu(m.id);
+                    if (
+                      !selection &&
+                      !wheelGesture.current &&
+                      !gesture.current?.captured &&
+                      !interactive(e.target)
+                    )
+                      setMenu(m.id);
                   }}
                   onPointerDown={(e) => {
                     if (
@@ -847,22 +922,22 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                     const dx = clampSwipe(e.clientX - start.x);
                     const dy = Math.abs(e.clientY - start.y);
                     if (Math.abs(e.clientX - start.x) > 6 || dy > 6) cancelGesture();
-                    if (dy > 40 || (dy > 10 && dy > -dx)) {
+                    if (!start.captured && (dy > 40 || (dy > 10 && dy > -dx))) {
                       resetGesture();
                       return;
                     }
-                    if (e.pointerType === 'mouse' && dx < -6 && !start.captured) {
+                    if (dx < -6 && !start.captured) {
                       e.currentTarget.setPointerCapture(e.pointerId);
                       start.captured = true;
                     }
-                    if (start.captured) window.getSelection()?.removeAllRanges();
+                    if (start.captured && e.pointerType === 'mouse') window.getSelection()?.removeAllRanges();
                     showSwipe(start, dx);
                   }}
                   onPointerUp={(e) => {
                     const start = gesture.current;
                     if (!start || start.pointerId !== e.pointerId || start.message.id !== m.id) return;
                     resetGesture();
-                    if (Math.abs(start.y - e.clientY) < 40)
+                    if (start.captured || Math.abs(start.y - e.clientY) < 40)
                       commitSwipe(start, clampSwipe(e.clientX - start.x));
                   }}
                   onPointerLeave={(e) => {
@@ -890,12 +965,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                       }
                     />
                   )}
-                  <div
-                    className="hx-dot__bubble"
-                    data-swipe-part={
-                      dragging && !dragging.whole && dragging.topic === undefined ? true : undefined
-                    }
-                  >
+                  <div className="hx-dot__bubble">
                     {!own && !continuation && (
                       <span className="hx-dot__author" data-swipe-header={groupHead || undefined}>
                         <MetisMark className="hx-dot__author-mark" />
@@ -957,7 +1027,6 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                                 )
                             : undefined
                         }
-                        swipeTopic={dragging && !dragging.whole ? dragging.topic : undefined}
                         workerChatId={m.workerChatId}
                         workerMachineId={m.workerMachineId}
                       />
@@ -976,13 +1045,23 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                       )
                     )}
                     {legacyDraft && <DotResultCard result={legacyDraft} inlineDraft={inlineDraft} />}
-                    {completed && (
-                      <span className="hx-dot__done">
-                        <Icon name="check" size="sm" />
-                        {completed.kind === 'send_tg'
-                          ? ['Отправил в Telegram', draftRecipient].filter(Boolean).join(' · ')
-                          : completed.doneText}
-                      </span>
+                    {completed?.kind === 'start_task' && completed.chat ? (
+                      <RunnerWork
+                        machine={completed.chat.machine as MachineId}
+                        conv={completed.chat.conv as ConvId}
+                        task={completed.chat.key}
+                        area="work"
+                        until="Напишу, когда закончу"
+                      />
+                    ) : (
+                      completed && (
+                        <span className="hx-dot__done">
+                          <Icon name="check" size="sm" />
+                          {completed.kind === 'send_tg'
+                            ? ['Отправил в Telegram', draftRecipient].filter(Boolean).join(' · ')
+                            : completed.doneText}
+                        </span>
+                      )
                     )}
                     {inlineActions.length > 0 && (
                       <div className="hx-dot__draft-actions">
@@ -1352,6 +1431,24 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
               </div>
             ))}
         </section>
+        <section className="hx-dot-settings__section">
+          <div className="hx-dot__sheet-row">
+            <span>Режим отладки</span>
+            <button
+              type="button"
+              className="hx-dot__switch"
+              role="switch"
+              aria-label="Режим отладки"
+              aria-checked={debugReplay}
+              onClick={() => {
+                localStorage.setItem('metis-debug-replay', String(!debugReplay));
+                setDebugReplay(!debugReplay);
+              }}
+            >
+              <i />
+            </button>
+          </div>
+        </section>
       </div>
     </section>
   );
@@ -1360,7 +1457,8 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
     <div className="hx-dot__layout" data-thread-open={!!thread}>
       {feedView}
       {settingsView}
-      {!thread && swipe && swipe.raw <= -10 && <SwipeHint preview={swipe} />}
+      {replayId && <ReplayView key={replayId} id={replayId} onClose={() => openReplay(null)} />}
+      <SwipeHint marker={swipeMarker} ring={swipeRing} />
       {thread && (
         <>
           <button

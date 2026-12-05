@@ -152,6 +152,12 @@ func EnvPrefixOf(name string) string {
 	return ""
 }
 
+// The areas of a message: the person's work, or the rest of their life (friends, family, trips, sport, purchases).
+const (
+	AreaWork = "work"
+	AreaLife = "life"
+)
+
 // Service is the hub-side Dot coordinator.
 type Service struct {
 	d Deps
@@ -159,7 +165,11 @@ type Service struct {
 	linkSweep       atomic.Int64
 	entitySweep     atomic.Int64
 	dailyScoutSweep atomic.Int64
+	replayPass      atomic.Bool
 	running         atomic.Bool
+	// starts are the task chats this process started on its own lately (person|KEY → when): a guard against two
+	// workers of one person starting the same task at once, and the hourly limit.
+	starts autoStarts
 }
 
 // New creates a Dot service.
@@ -245,6 +255,16 @@ type ActionButton struct {
 	Done     bool   `json:"done,omitempty"`
 	DoneText string `json:"doneText,omitempty"`
 	Payload  string `json:"payload,omitempty"`
+	// Chat is the runner a start_task started: the feed draws its live work, then its result, in place.
+	Chat *TaskChat `json:"chat,omitempty"`
+}
+
+// TaskChat is a chat started on a machine to do a task.
+type TaskChat struct {
+	Machine   string `json:"machine"`
+	Conv      string `json:"conv"`
+	StartedAt int64  `json:"startedAt"`
+	Key       string `json:"key,omitempty"`
 }
 
 // Message is one entry in the person's Dot chat stream.
@@ -266,6 +286,12 @@ type Message struct {
 	WorkerMachineID string         `json:"workerMachineId,omitempty"`
 	TelegramSentAt  int64          `json:"telegramSentAt,omitempty"`
 	CreatedAt       int64          `json:"createdAt"`
+	// Area is the part of the person's life the message is about: work or life ("" — not said).
+	Area string `json:"area,omitempty"`
+	// Importance is how much the message matters to the person now, 1 (noise for the digest) to 5 (a person waits, money,
+	// prod, today's deadline); 0 — not judged. ImportanceWhy says why in one line.
+	Importance    int    `json:"importance,omitempty"`
+	ImportanceWhy string `json:"importanceWhy,omitempty"`
 }
 
 // WorkerRun tracks one hidden background worker execution.
@@ -358,4 +384,7 @@ type WorkerReport struct {
 	AutoStartTask    bool              `json:"autoStartTask,omitempty"`
 	Urgent           bool              `json:"urgent,omitempty"`
 	Error            string            `json:"error,omitempty"`
+	Area             string            `json:"area,omitempty"`
+	Importance       int               `json:"importance,omitempty"`
+	ImportanceWhy    string            `json:"importanceWhy,omitempty"`
 }

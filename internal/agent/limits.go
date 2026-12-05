@@ -40,8 +40,9 @@ func (h *hub) startLimits() {
 func (h *hub) limitsServed() bool { return h.a.cfg.RuntimePort != 0 && !h.observe }
 
 type rawWindow struct {
-	UsedPct  *float64 `json:"usedPct"`
-	ResetsAt *float64 `json:"resetsAt"`
+	UsedPct   *float64 `json:"usedPct"`
+	ResetsAt  *float64 `json:"resetsAt"`
+	SampledAt *float64 `json:"sampledAt"`
 }
 
 type rawProvider struct {
@@ -107,6 +108,9 @@ func window(w *rawWindow) *hubproto.LimitWindow {
 	if w.ResetsAt != nil && !math.IsNaN(*w.ResetsAt) && !math.IsInf(*w.ResetsAt, 0) && *w.ResetsAt > 0 {
 		out.ResetsAt = int64(*w.ResetsAt)
 	}
+	if w.SampledAt != nil && !math.IsNaN(*w.SampledAt) && !math.IsInf(*w.SampledAt, 0) && *w.SampledAt > 0 {
+		out.SampledAt = int64(*w.SampledAt * 1000)
+	}
 	return out
 }
 
@@ -115,4 +119,16 @@ func fuller(a, b *hubproto.LimitWindow) *hubproto.LimitWindow {
 		return b
 	}
 	return a
+}
+
+// Reuse the subscription feed after a worker starts or reports.
+func (h *hub) refreshWorkerLimits() {
+	if h.a.cfg.RuntimePort == 0 {
+		return
+	}
+	h.goBG(func() {
+		if w, ok := h.a.providerWindows(); ok {
+			h.emitSubscribed(hubproto.EventLimitsWindows, "windows", w)
+		}
+	})
 }

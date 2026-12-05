@@ -1,6 +1,7 @@
 package chatrole
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"strings"
@@ -115,5 +116,41 @@ func TestGuardCommandFailsClosed(t *testing.T) {
 	}
 	if out := run("cat", "hl-plan"); out != `{"tool_name":"Edit"}` {
 		t.Fatalf("a working hook's answer and input: %q", out)
+	}
+}
+
+func TestReadRoleReadsEverythingAndWritesNothing(t *testing.T) {
+	MCPRead = func(tool string, _ json.RawMessage) bool { return strings.HasSuffix(tool, "__query") }
+	defer func() { MCPRead = nil }()
+	call := func(tool, input string) string {
+		out := Answer([]byte(`{"tool_name":"`+tool+`","tool_input":`+input+`}`), Read)
+		switch {
+		case out == nil:
+			return "rules"
+		case strings.Contains(string(out), `"allow"`):
+			return "allow"
+		}
+		return "deny"
+	}
+	cases := []struct{ tool, input, want string }{
+		{"Read", `{"file_path":"/x"}`, "allow"},
+		{"Skill", `{"skill":"crm"}`, "allow"},
+		{"Bash", `{"command":"git log -5 | head"}`, "allow"},
+		{"Bash", `{"command":"harnessly issue create --project HRN --title x"}`, "allow"},
+		{"Bash", `{"command":"harnessly issue comment HRN-1 hi"}`, "deny"},
+		{"Bash", `{"command":"harnessly connector act tg send"}`, "deny"},
+		{"Bash", `{"command":"rm -rf /tmp/x"}`, "deny"},
+		{"Bash", `{"command":"git push origin HEAD:main"}`, "deny"},
+		{"Bash", "{\"command\":\"harnessly dot report --summary 'a | b `x`'\"}", "rules"},
+		{"WebFetch", `{"url":"https://example.com"}`, "deny"},
+		{"mcp__plugin_x_lakehouse__query", `{"sql":"select 1"}`, "allow"},
+		{"mcp__plugin_x_crm__execute_tool", `{"toolName":"update_one_task"}`, "deny"},
+		{"Edit", `{"file_path":"/x"}`, "deny"},
+		{"Write", `{"file_path":"/x"}`, "deny"},
+	}
+	for _, c := range cases {
+		if got := call(c.tool, c.input); got != c.want {
+			t.Errorf("%s %s: %s, want %s", c.tool, c.input, got, c.want)
+		}
 	}
 }

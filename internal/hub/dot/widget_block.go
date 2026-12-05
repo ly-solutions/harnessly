@@ -23,6 +23,24 @@ func resultFromBlock(obj map[string]any) (*Result, error) {
 		return nil, &ErrWidgetBlock{findings}
 	}
 	block, _ := widgetcatalog.Lookup(obj["type"].(string))
+	if block.LegacyKind == "tree" {
+		// A block of the second wave has no flat kind of the feed: it is stored as the tree it expands into.
+		raw, err := json.Marshal(widgetcatalog.Expand(obj))
+		if err != nil {
+			return nil, err
+		}
+		var tree map[string]any
+		if err := json.Unmarshal(raw, &tree); err != nil {
+			return nil, err
+		}
+		res, err := resultFromWidget(tree)
+		if err == nil && res.Title == "" {
+			if props, ok := obj["props"].(map[string]any); ok {
+				res.Title, _ = props["title"].(string)
+			}
+		}
+		return res, err
+	}
 	flat := map[string]any{"kind": block.LegacyKind}
 	for k, v := range obj["props"].(map[string]any) {
 		flat[k] = v

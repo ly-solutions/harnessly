@@ -66,18 +66,7 @@ func (s *Service) ForgetSource(ctx context.Context, by Caller, id, origin string
 				snapshot.State.Memo = state.Memo
 			}
 		}
-		for _, table := range []string{"source_state", "source_versions", "hook_aliases", "hook_seen"} {
-			if _, err := q.Exec(ctx, "DELETE FROM "+table+" WHERE source_id IN (SELECT id FROM sources WHERE connection_id = ?)", c.ID); err != nil {
-				return err
-			}
-		}
-		for _, table := range []string{"hook_spool", "connection_oauth_flows", "connection_oauth", "connection_tools", "sources", "connection_bindings"} {
-			if _, err := q.Exec(ctx, "DELETE FROM "+table+" WHERE connection_id = ?", c.ID); err != nil {
-				return err
-			}
-		}
-		_, err := q.Exec(ctx, "DELETE FROM connections WHERE id = ? AND owner_id = ?", c.ID, by.User)
-		return err
+		return deleteConnectionRows(ctx, q, c.ID, by.User)
 	})
 	if err == nil {
 		s.syncOwner(ctx, by.User)
@@ -148,5 +137,21 @@ func (s *Service) editOrigin(ctx context.Context, by Caller, req hubproto.ConnRe
 	if err == nil {
 		s.syncOwner(ctx, by.User)
 	}
+	return err
+}
+
+// deleteConnectionRows removes a connection with its sources, their state and its binding, in the caller's transaction.
+func deleteConnectionRows(ctx context.Context, q store.Q, id, owner string) error {
+	for _, table := range []string{"source_state", "source_versions", "hook_aliases", "hook_seen", "dot_scout_sources"} {
+		if _, err := q.Exec(ctx, "DELETE FROM "+table+" WHERE source_id IN (SELECT id FROM sources WHERE connection_id = ?)", id); err != nil {
+			return err
+		}
+	}
+	for _, table := range []string{"hook_spool", "connection_oauth_flows", "connection_oauth", "connection_tools", "sources", "connection_bindings"} {
+		if _, err := q.Exec(ctx, "DELETE FROM "+table+" WHERE connection_id = ?", id); err != nil {
+			return err
+		}
+	}
+	_, err := q.Exec(ctx, "DELETE FROM connections WHERE id = ? AND owner_id = ?", id, owner)
 	return err
 }

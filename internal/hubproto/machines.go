@@ -71,8 +71,9 @@ type MetricsSample struct {
 // LimitWindow is one window of a provider's subscription: how much of it is used and when it resets. A reading the machine
 // could not take is left out of the event.
 type LimitWindow struct {
-	UsedPct  float64 `json:"usedPct"`            // 0..100
-	ResetsAt int64   `json:"resetsAt,omitempty"` // Unix seconds, as the provider says it
+	UsedPct   float64 `json:"usedPct"`             // 0..100
+	ResetsAt  int64   `json:"resetsAt,omitempty"`  // Unix seconds, as the provider says it
+	SampledAt int64   `json:"sampledAt,omitempty"` // Unix milliseconds at the source, not at delivery
 }
 
 // ProviderWindows are the windows of one provider.

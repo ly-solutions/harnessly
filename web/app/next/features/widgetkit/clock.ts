@@ -1,6 +1,6 @@
 // Live time of widgets: one shared clock that ticks every 15 s and on returning to the tab, so «через
 // 12 мин», «идёт, ещё 8 мин» and «закончилась» change by themselves without a new message.
-import { useSyncExternalStore } from 'react';
+import { createContext, useContext, useSyncExternalStore } from 'react';
 
 const listeners = new Set<() => void>();
 let now = Date.now();
@@ -28,8 +28,13 @@ function subscribe(listener: () => void) {
   };
 }
 
+export const VirtualWidgetTime = createContext<number | undefined>(undefined);
+
+const subscribeVirtual = () => () => {};
+
 export function useWidgetClock(): number {
-  return useSyncExternalStore(subscribe, () => now);
+  const virtual = useContext(VirtualWidgetTime);
+  return useSyncExternalStore(virtual === undefined ? subscribe : subscribeVirtual, () => virtual ?? now);
 }
 
 const MINUTE = 60_000;

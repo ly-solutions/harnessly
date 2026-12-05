@@ -17,6 +17,9 @@ const BusConsumer = "dot"
 // into at most one worker run per thread window.
 const BusThreadCooldown = 10 * time.Minute
 
+// GroupTalkCooldown is how long the talk of a group without a mention waits after a look at it.
+const GroupTalkCooldown = 30 * time.Minute
+
 // BusDeltaContext is the compact structured event passed to a Dot worker from the hub's event bus.
 type BusDeltaContext struct {
 	EventID      string            `json:"eventId"`
@@ -64,11 +67,8 @@ func ShouldIngestBusEvent(e eventbus.Event) (allow bool, sourceKind, dedupeKey, 
 		if strings.TrimSpace(e.Thread) == "tg:777000" || strings.EqualFold(strings.TrimSpace(e.Actor), "Telegram") {
 			return false, "", "", "skipped_system_chat"
 		}
-		if strings.EqualFold(e.Facts["chat"], "group") &&
-			!strings.EqualFold(e.Facts["mentioned"], "true") &&
-			!strings.EqualFold(e.Facts["mention"], "true") {
-			return false, "", "", "skipped_group_noise"
-		}
+		// Groups are most of a person's talk: every one goes to the sorting step, batched by thread (GroupTalkCooldown),
+		// and the model judges it; code cuts only service noise and bots.
 	}
 
 	if typ == "webhook.received" {
@@ -76,6 +76,10 @@ func ShouldIngestBusEvent(e eventbus.Event) (allow bool, sourceKind, dedupeKey, 
 		case "ci.passed", "ci.canceled", "push", "gitlab.release", "release", "tag_push":
 			return false, "", "", "skipped_webhook_noise"
 		}
+	}
+
+	if emptyScoutEvent(e) {
+		return false, "", "", "skipped_empty"
 	}
 
 	sourceKind = SourceExternal
@@ -122,7 +126,7 @@ func (s *Service) HandleBusEvent(ctx context.Context, e eventbus.Event) error {
 		return nil
 	}
 	// Batch bursts in the same thread and deduplicate twin envelopes across VMs.
-	recent, err := s.HasRecentOrActiveDedupe(ctx, e.Owner, dedupeKey, BusThreadCooldown)
+	recent, err := s.HasRecentOrActiveDedupe(ctx, e.Owner, dedupeKey, busCooldown(e))
 	if err != nil || recent {
 		return err
 	}
@@ -137,6 +141,25 @@ func (s *Service) HandleBusEvent(ctx context.Context, e eventbus.Event) error {
 		}
 	}
 
+	payload := busDeltaOf(e)
+	b, _ := json.Marshal(payload)
+	if _, err := s.QueueRun(ctx, e.Owner, TriggerDelta, sourceKind, dedupeKey, "", string(b)); err != nil {
+		return err
+	}
+	s.dispatchAsync()
+	return nil
+}
+
+func busCooldown(e eventbus.Event) time.Duration {
+	cooldown := BusThreadCooldown
+	if groupTalk(e) {
+		// A group's talk without a mention: one look per half hour reads the whole stretch.
+		cooldown = GroupTalkCooldown
+	}
+	return cooldown
+}
+
+func busDeltaOf(e eventbus.Event) BusDeltaContext {
 	payload := BusDeltaContext{
 		EventID:    e.ID,
 		Type:       e.Type,
@@ -155,12 +178,7 @@ func (s *Service) HandleBusEvent(ctx context.Context, e eventbus.Event) error {
 	if !e.At.IsZero() {
 		payload.At = e.At.UTC().Format(time.RFC3339)
 	}
-	b, _ := json.Marshal(payload)
-	if _, err := s.QueueRun(ctx, e.Owner, TriggerDelta, sourceKind, dedupeKey, "", string(b)); err != nil {
-		return err
-	}
-	s.dispatchAsync()
-	return nil
+	return payload
 }
 
 func (s *Service) isEnabledForUser(ctx context.Context, userID string) bool {
@@ -185,4 +203,29 @@ func (s *Service) dispatchAsync() {
 			s.d.Log.Warn("dot async dispatch failed", "error", err)
 		}
 	})
+}
+
+// emptyScoutEvent is an event of a scouted recipe that says nothing but its trigger: no headline, no fact. A worker
+// woken by it has nothing to judge and takes its topic from the watch list.
+func emptyScoutEvent(e eventbus.Event) bool {
+	summary := strings.TrimSpace(e.Facts["summary"])
+	if summary == "" || summary != strings.TrimSpace(e.Facts["trigger"]) {
+		return false
+	}
+	for k, v := range e.Facts {
+		switch k {
+		case "summary", "trigger", "server", "mode":
+			continue
+		}
+		if strings.TrimSpace(v) != "" {
+			return false
+		}
+	}
+	return true
+}
+
+// groupTalk is a message of a group that does not name the person.
+func groupTalk(e eventbus.Event) bool {
+	return strings.EqualFold(e.Facts["chat"], "group") && !strings.EqualFold(e.Facts["mentioned"], "true") &&
+		!strings.EqualFold(e.Facts["mention"], "true")
 }

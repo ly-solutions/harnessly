@@ -64,6 +64,12 @@ type peer struct {
 	Bot   bool `json:"bot,omitempty"`
 	// Archived says the chat is in the account's archive (folder 1), as the dialogs last said.
 	Archived bool `json:"archived,omitempty"`
+	// Muted and Unread are how the person keeps the chat, as the dialogs last said: notifications off, and how many
+	// messages wait unread: signals for the sorting step of how much the person follows a group.
+	Muted  bool `json:"muted,omitempty"`
+	Unread int  `json:"unread,omitempty"`
+	// Seen says the dialogs told Muted and Unread at least once.
+	Seen bool `json:"seen,omitempty"`
 }
 
 // book is the connection's peers by marked id, kept in peers.json of its folder.
@@ -128,8 +134,8 @@ func (b *book) put(id int64, p peer) {
 		// A min constructor comes without the hash: keep the one known.
 		p.Hash = old.Hash
 	}
-	// Where the chat lies is the dialogs' to say, not the entity's.
-	p.Archived = old.Archived
+	// Where the chat lies and how it is kept are the dialogs' to say, not the entity's.
+	p.Archived, p.Muted, p.Unread, p.Seen = old.Archived, old.Muted, old.Unread, old.Seen
 	if had && old == p {
 		return
 	}
@@ -148,6 +154,29 @@ func (b *book) setArchived(id int64, archived bool) {
 	p.Archived = archived
 	b.peers[id] = p
 	b.dirty = true
+}
+
+// setKept notes how the person keeps a chat: muted or not, and its unread count.
+func (b *book) setKept(id int64, muted bool, unread int) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	p, ok := b.peers[id]
+	if !ok || (p.Seen && p.Muted == muted && p.Unread == unread) {
+		return
+	}
+	p.Muted, p.Unread, p.Seen = muted, unread, true
+	b.peers[id] = p
+	b.dirty = true
+}
+
+// isBot says whether the sender of a message is a bot the book knows.
+func (b *book) isBot(m *tg.Message) bool {
+	from, ok := m.GetFromID()
+	if !ok {
+		return false
+	}
+	p, _ := b.get(markedPeer(from))
+	return p.Bot
 }
 
 // save writes the book when it changed.

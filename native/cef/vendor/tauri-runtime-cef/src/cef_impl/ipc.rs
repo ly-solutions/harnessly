@@ -13,9 +13,15 @@ use crate::{
 
 const IPC_MESSAGE_NAME: &str = "tauri:ipc";
 pub(crate) const IPC_ORIGIN_KEY: &str = "harnessly-ipc-origin";
+pub(crate) const IPC_PRELOAD_KEY: &str = "harnessly-ipc-preload";
+
+struct TrustedIpc {
+  origin: String,
+  preload: Option<String>,
+}
 
 thread_local! {
-  static IPC_ORIGINS: RefCell<HashMap<i32, String>> = RefCell::new(HashMap::new());
+  static IPC_WEBVIEWS: RefCell<HashMap<i32, TrustedIpc>> = RefCell::new(HashMap::new());
 }
 const IPC_POST_MESSAGE_FUNCTION: &str = "postMessage";
 
@@ -122,14 +128,20 @@ wrap_render_process_handler! {
         let origin = CefString::from(&info.string(Some(&CefString::from(IPC_ORIGIN_KEY))))
           .to_string();
         if !origin.is_empty() {
-          IPC_ORIGINS.with_borrow_mut(|origins| origins.insert(browser.identifier(), origin));
+          let preload = CefString::from(&info.string(Some(&CefString::from(IPC_PRELOAD_KEY))))
+            .to_string();
+          let trusted = TrustedIpc {
+            origin,
+            preload: (!preload.is_empty()).then_some(preload),
+          };
+          IPC_WEBVIEWS.with_borrow_mut(|views| views.insert(browser.identifier(), trusted));
         }
       }
     }
 
     fn on_browser_destroyed(&self, browser: Option<&mut Browser>) {
       if let Some(browser) = browser {
-        IPC_ORIGINS.with_borrow_mut(|origins| origins.remove(&browser.identifier()));
+        IPC_WEBVIEWS.with_borrow_mut(|views| views.remove(&browser.identifier()));
       }
     }
 
@@ -142,10 +154,29 @@ wrap_render_process_handler! {
       let (Some(browser), Some(frame)) = (browser, frame.filter(|frame| frame.is_main() != 0))
       else { return };
       let Ok(url) = url::Url::parse(&CefString::from(&frame.url()).to_string()) else { return };
-      if IPC_ORIGINS.with_borrow(|origins| {
-        origins.get(&browser.identifier()) == Some(&url.origin().ascii_serialization())
-      }) {
-        install_ipc_post_message(context);
+      let origin = url.origin().ascii_serialization();
+      let trusted = IPC_WEBVIEWS.with_borrow(|views| {
+        views.get(&browser.identifier())
+          .filter(|view| view.origin == origin)
+          .map(|view| view.preload.clone())
+      });
+      if let Some(preload) = trusted
+        && let Some(context) = context
+      {
+        install_ipc_post_message(Some(&mut *context));
+        if let Some(source) = preload {
+          let mut result = None;
+          let mut error = None;
+          if context.eval(
+            Some(&CefString::from(source.as_str())),
+            None,
+            1,
+            Some(&mut result),
+            Some(&mut error),
+          ) == 0 {
+            eprintln!("CEF could not initialize the trusted main frame");
+          }
+        }
       }
     }
   }

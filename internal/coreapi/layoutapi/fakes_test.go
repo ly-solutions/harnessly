@@ -192,6 +192,17 @@ func (a *fakeAgents) ValidateLaunch(provider string, model, effort any) (*agents
 func (a *fakeAgents) SelectOpusFirst() (*agents.Launch, string) {
 	return a.ValidateLaunch(agents.Claude, "opus", nil)
 }
+func (a *fakeAgents) SelectTier(tier string, _ bool) (string, *agents.Launch, string) {
+	model := "sonnet"
+	switch tier {
+	case "fast":
+		model = "haiku"
+	case "smart":
+		model = "opus"
+	}
+	l, refusal := a.ValidateLaunch(agents.Claude, model, nil)
+	return agents.Claude, l, refusal
+}
 func (a *fakeAgents) LaunchLine(provider, ws string, l *agents.Launch) (string, error) {
 	line := provider + "-launch --ws " + ws
 	if l != nil && l.Model != nil {

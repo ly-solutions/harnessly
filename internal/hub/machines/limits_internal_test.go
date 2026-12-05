@@ -61,6 +61,13 @@ func TestOnLimitsKeepsLastReading(t *testing.T) {
 	if got, _ = st.ProviderWindowsOfMachine(ctx, m.ID); len(got) != 2 {
 		t.Fatalf("after a second reading %+v", got)
 	}
+	// A repeated old provider sample can arrive after a fresh one.
+	ev.Providers["claude"] = hubproto.ProviderWindows{SevenDay: &hubproto.LimitWindow{UsedPct: 100, SampledAt: now.Add(-time.Hour).UnixMilli()}}
+	s.onLimits(ctx, *m, ev)
+	if got, err = st.ProviderWindowsOfMachine(ctx, m.ID); err != nil || len(got) != 2 || got[1].UsedPct != 7 {
+		t.Fatalf("old sample overwrote latest: %+v, %v", got, err)
+	}
+
 	// Where the feature is off, nothing is kept.
 	s2 := &Service{db: db, gate: gateStub{on: false}, log: s.log, now: s.now}
 	s2.res.init()

@@ -76,7 +76,10 @@ var (
 	// A claude.ai artifact; a page of the team's catalogue is told by its host (artifactLink).
 	claudeArtifactRe = regexp.MustCompile(`^https?://claude\.ai/(?:code/)?artifact/`)
 	// The artifacts CLI publishing a page: `<name>-artifact publish …`, `harnessly artifact publish …`, `harnessly docs publish …` (through the hub).
-	artifactCmdRe = regexp.MustCompile(`(?:^|[\s;&|(/-])(?:artifacts?\s+publish|harnessly\s+docs?\s+publish)\b`)
+	artifactCmdRe = regexp.MustCompile(`(?:^|[;&|\n])\s*(?:[\w./-]+-)?artifacts?\s+publish\b|(?:^|[;&|\n])\s*harnessly\s+(?:docs?|artifacts?)\s+publish\b`)
+	boardCmdRe    = regexp.MustCompile(`(?:^|[;&|\n])\s*(?:[\w./-]+-)?board\s+(create|edit)\b`)
+	slugFlagRe    = regexp.MustCompile(`(?:^|\s)--slug[=\s]+['"]?([\w-]+)(?:['"\s;&|]|$)`)
+	boardUpdateRe = regexp.MustCompile(`\bboard\s+edit\s+['"]?([^\s'";&|]+)`)
 	// The name of one feature stand under the stands' domain.
 	standNameRe = regexp.MustCompile(`^[\w-]+$`)
 	// A dev server the agent shows: `harnessly open http://localhost:5173` (or the deployment's name of the command).
@@ -99,6 +102,17 @@ var (
 	// designBoardRe is a board of a design: a .dc.html file right in its project folder.
 	designBoardRe = regexp.MustCompile(`/design-artifacts/[a-z0-9][a-z0-9-]{0,62}/project/([^/]+\.dc\.html)$`)
 )
+
+// BoardWriter recognizes the board plugin tools whose successful replies describe a mutation.
+func BoardWriter(tool string) (wire.OutputOp, bool) {
+	switch {
+	case tool == "board_create" || strings.HasSuffix(tool, "__board_create"):
+		return wire.OutputCreated, true
+	case tool == "board_edit" || strings.HasSuffix(tool, "__board_edit"):
+		return wire.OutputChanged, true
+	}
+	return "", false
+}
 
 // IsDeliverTool: the MCP tool deliver_file, under whatever name its server is given.
 func IsDeliverTool(tool string) bool {
@@ -123,6 +137,12 @@ func Of(cfg Config, c Call, links []string) []wire.TurnOutput {
 	if c.Publish != nil {
 		return artifactOf(cfg, c.Publish, links)
 	}
+	if op, ok := BoardWriter(c.Tool); ok {
+		if link := mutationLink(cfg, links, "", true); link != "" {
+			return []wire.TurnOutput{{Kind: wire.OutputArtifact, Op: op, Ref: link, Title: SlugOf(link)}}
+		}
+		return nil
+	}
 	cmd := c.Command
 	var out []wire.TurnOutput
 	if c.Deliver || deliverCmdRe.MatchString(cmd) {
@@ -142,8 +162,26 @@ func Of(cfg Config, c Call, links []string) []wire.TurnOutput {
 	}
 	switch {
 	case artifactCmdRe.MatchString(cmd):
-		if link := first(links, func(l string) bool { return ArtifactLink(cfg, l) }); link != "" {
-			return append(out, wire.TurnOutput{Kind: wire.OutputArtifact, Op: wire.OutputCreated, Ref: link, Title: titleOr(cmd, link)})
+		slug := ""
+		op := wire.OutputCreated
+		if m := slugFlagRe.FindStringSubmatch(cmd); m != nil {
+			slug = m[1]
+		}
+		if strings.Contains(cmd, "--slug") {
+			op = wire.OutputChanged
+		}
+		if link := mutationLink(cfg, links, slug, false); link != "" {
+			return append(out, wire.TurnOutput{Kind: wire.OutputArtifact, Op: op, Ref: link, Title: titleOr(cmd, SlugOf(link))})
+		}
+	case boardCmdRe.MatchString(cmd):
+		slug := ""
+		op := wire.OutputCreated
+		if m := boardUpdateRe.FindStringSubmatch(cmd); m != nil {
+			op = wire.OutputChanged
+			slug = SlugOf(m[1])
+		}
+		if link := mutationLink(cfg, links, slug, true); link != "" {
+			return append(out, wire.TurnOutput{Kind: wire.OutputArtifact, Op: op, Ref: link, Title: titleOr(cmd, SlugOf(link))})
 		}
 	case strings.Contains(cmd, "glab mr create") || strings.Contains(cmd, "gh pr create") ||
 		(strings.Contains(cmd, "git push") && strings.Contains(cmd, "merge_request.create")):
@@ -173,6 +211,35 @@ func Of(cfg Config, c Call, links []string) []wire.TurnOutput {
 		}
 	}
 	return out
+}
+
+// A command can print URLs it read as well as what it published. Match an explicit target, or require
+// an unambiguous output. Several URLs for the same page (reader, public link) still name one result.
+func mutationLink(cfg Config, links []string, slug string, board bool) string {
+	var result string
+	for _, link := range links {
+		if !ArtifactLink(cfg, link) {
+			continue
+		}
+		u, err := url.Parse(link)
+		if err != nil || strings.HasPrefix(u.Path, "/b/") != board {
+			continue
+		}
+		if strings.EqualFold(u.Host, cfg.DocsHost) && !board && !strings.HasPrefix(u.Path, "/a/") {
+			continue
+		}
+		key := SlugOf(link)
+		if key == "" || key == "api" || (slug != "" && key != slug) {
+			continue
+		}
+		if result != "" && SlugOf(result) != key {
+			return ""
+		}
+		if result == "" {
+			result = link
+		}
+	}
+	return result
 }
 
 // artifactOf is the page an Artifact call published: the address in its result, its title or its file's name.
@@ -206,7 +273,7 @@ func artifactOf(cfg Config, pub *jsvalue.Object, links []string) []wire.TurnOutp
 func opened(cfg Config, link string) (wire.TurnOutput, bool) {
 	switch {
 	case ArtifactLink(cfg, link):
-		return wire.TurnOutput{Kind: wire.OutputArtifact, Op: wire.OutputCreated, Ref: link, Title: SlugOf(link)}, true
+		return wire.TurnOutput{Kind: wire.OutputArtifact, Ref: link, Title: SlugOf(link)}, true
 	case mrLinkRe.MatchString(link):
 		return wire.TurnOutput{Kind: wire.OutputMR, Op: wire.OutputCreated, Ref: link, Title: mrName(link)}, true
 	case commitLinkRe.MatchString(link):
@@ -387,10 +454,4 @@ func Clip(s string) string {
 		return string(r[:TitleMax-1]) + "…"
 	}
 	return s
-}
-
-// Publishes: the call puts a new page out (the Artifact tool, the artifacts CLI), as against one that only shows or
-// reads a page.
-func Publishes(c Call) bool {
-	return c.Publish != nil || artifactCmdRe.MatchString(c.Command)
 }

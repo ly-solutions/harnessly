@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -57,6 +58,7 @@ type Agent struct {
 	clients map[*link]struct{}
 	// automationTokens: runId → its one result token, consumed on first use (valid or not) and lost on restart.
 	automationTokens map[string]string
+	replayChats      map[string]replayChat
 	// pendingStates: a runtime's state commit or patch waiting for the cluster's state.result.
 	pendingStates map[string]chan StateResult
 	// pendingDocs: a doc.publish or doc.acl waiting for the cluster's doc.result, a notify.call for its
@@ -333,6 +335,9 @@ func (a *Agent) startConversation(req map[string]json.RawMessage) (json.RawMessa
 	if runID != "" && resultToken != "" && !ordinaryThread {
 		a.mu.Lock()
 		a.automationTokens[runID] = resultToken
+		if strings.HasPrefix(runID, hubproto.DotReplayRunPrefix) {
+			a.rememberReplayChat(runID, started)
+		}
 		a.mu.Unlock()
 	}
 	return started, nil

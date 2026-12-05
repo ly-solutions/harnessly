@@ -36,6 +36,12 @@ var routinesPathRe = regexp.MustCompile(`^/api/[^/]+/routines(?:/([^/]+))?(?:/(r
 
 func routinesCall(r *http.Request) (hubproto.RoutinesCall, bool) {
 	p := strings.TrimPrefix(r.URL.Path, "/agents")
+	if p == "/api/cli/dot/replay" && r.Method == http.MethodPost {
+		return hubproto.RoutinesCall{Op: "dot_replay"}, true
+	}
+	if p == "/api/cli/dot/replay-result" && r.Method == http.MethodPost {
+		return hubproto.RoutinesCall{Op: "dot_replay_result"}, true
+	}
 	if p == "/api/cli/dot/watch" && r.Method == http.MethodPost {
 		return hubproto.RoutinesCall{Op: "watch_add"}, true
 	}
@@ -86,7 +92,7 @@ func routinesRoutes(d deps) []gate.Route {
 				return
 			}
 			call, _ := routinesCall(r)
-			if call.Op == "create" || call.Op == "update" || call.Op == "fire" || call.Op == "watch_add" {
+			if call.Op == "create" || call.Op == "update" || call.Op == "fire" || call.Op == "watch_add" || call.Op == "dot_replay" || call.Op == "dot_replay_result" {
 				raw, err := io.ReadAll(io.LimitReader(r.Body, 200<<10))
 				if err != nil || !json.Valid(raw) {
 					peerJSON(w, http.StatusBadRequest, map[string]string{"error": "Тело задачи — JSON"})

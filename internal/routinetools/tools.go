@@ -14,14 +14,16 @@ import (
 )
 
 const (
-	ToolWatch  = "watch_add"
-	ToolList   = "routine_list"
-	ToolCreate = "routine_create"
-	ToolUpdate = "routine_update"
-	ToolRun    = "routine_run"
-	ToolRuns   = "routine_runs"
-	ToolDelete = "routine_delete"
-	ToolFire   = "routine_fire"
+	ToolWatch        = "watch_add"
+	ToolReplay       = "dot_replay"
+	ToolReplayResult = "dot_replay_result"
+	ToolList         = "routine_list"
+	ToolCreate       = "routine_create"
+	ToolUpdate       = "routine_update"
+	ToolRun          = "routine_run"
+	ToolRuns         = "routine_runs"
+	ToolDelete       = "routine_delete"
+	ToolFire         = "routine_fire"
 )
 
 // Instruction is what an agent is told of routines.
@@ -105,6 +107,17 @@ func (Tools) Tools() []any {
 	upd.Set("enabled", jsvalue.NewObject("type", "boolean", "description", "false pauses the routine, true resumes it."))
 	upd.Set("state", str("Replaces the routine's memory; \"\" clears it."))
 	return []any{
+		jsvalue.NewObject("name", ToolReplay,
+			"description", "Run Metis on the person's historical event window in a separate replay, using read-only workers.",
+			"inputSchema", jsvalue.NewObject("type", "object", "properties", jsvalue.NewObject(
+				"from", str("Inclusive timestamp (RFC3339)."), "to", str("Exclusive timestamp (RFC3339)."),
+				"ref", str("The running hub version."), "set", str("Optional synthetic:day-v1 dataset."),
+				"sources", jsvalue.NewObject("type", "array", "items", str("Journal source name."))),
+				"required", []any{"from", "to"})),
+		jsvalue.NewObject("name", ToolReplayResult,
+			"description", "Read replay status, counts and optionally compare its output with the live feed or another replay.",
+			"inputSchema", jsvalue.NewObject("type", "object", "properties", jsvalue.NewObject(
+				"id", str("Replay ID."), "against", str("Optional: live or another replay ID.")), "required", []any{"id"})),
 		jsvalue.NewObject("name", ToolWatch,
 			"description", "Ask Dot to wait for an event, then act. Pass the person’s original phrase. Dot verifies the filter before activating the watch and reports in Agenda.",
 			"inputSchema", jsvalue.NewObject("type", "object", "properties", jsvalue.NewObject("text", str("The person’s original phrase.")), "required", []any{"text"})),
@@ -134,7 +147,7 @@ func (Tools) Tools() []any {
 
 func (Tools) Has(name string) bool {
 	switch name {
-	case ToolWatch, ToolList, ToolCreate, ToolUpdate, ToolRun, ToolRuns, ToolDelete, ToolFire:
+	case ToolReplay, ToolReplayResult, ToolWatch, ToolList, ToolCreate, ToolUpdate, ToolRun, ToolRuns, ToolDelete, ToolFire:
 		return true
 	}
 	return false
@@ -316,6 +329,12 @@ func (t Tools) Call(ctx context.Context, name string, in *jsvalue.Object) *jsval
 		return mcpserver.TextResult(string(b), false)
 	}
 	switch name {
+	case ToolReplay, ToolReplayResult:
+		out, err := t.call(ctx, hubproto.RoutinesCall{Op: name, Body: jsvalue.Stringify(in, "")})
+		if err != nil {
+			return fail(err)
+		}
+		return pretty(out)
 	case ToolWatch:
 		if strings.TrimSpace(a.Text) == "" {
 			return fail(fmt.Errorf("укажите фразу ожидания"))

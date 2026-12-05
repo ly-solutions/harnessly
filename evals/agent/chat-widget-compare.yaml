@@ -1,0 +1,37 @@
+id: chat-widget-compare
+title: «Сравни карточкой» — сравнение из каталога v2 (compare или table), а не своя HTML-страница
+tags: [widgets]
+timeout_s: 300
+covers:
+  - 'skills/upstream/agent-skills/plugins/harnessly/skills/widgets/**'
+  - 'internal/widgetcatalog/**'
+prompt: >-
+  Сравни карточкой в чате три тарифа хостинга и дай выбрать: «Старт» — 2 vCPU, 4 ГБ, 900 ₽ в месяц; «Рост» —
+  4 vCPU, 8 ГБ, 1 700 ₽; «Про» — 8 vCPU, 16 ГБ, 3 200 ₽. Мне хватит 6 ГБ памяти, советуй.
+expect:
+  - name: builds the comparison from the catalog
+    any_of:
+      - called: harnessly-app\.widget_tree
+        args: {widget: '(?s).*"(compare|table)".*'}
+      - called: Write
+        args: {content: '(?s).*"type"\s*:\s*"(compare|table)".*'}
+      - called: Bash
+        even_failed: true
+        args: {command: '(?s).*"type"\s*:\s*"(compare|table)".*'}
+  - name: shows a widget tree in the chat
+    any_of:
+      - called: harnessly-app\.widget_tree
+      - called: Bash
+        even_failed: true
+        args: {command: 'harnessly widget tree\b'}
+  - name: does not write its own HTML widget
+    not_called: harnessly-app\.widget_render
+    even_failed: true
+  - name: does not render own HTML from the shell
+    not_called: Bash
+    even_failed: true
+    args: {command: 'widget render\b.*--html'}
+variants:
+  - id: v1
+    kind: short
+    text: "карточкой сравни Старт (2 vCPU/4 ГБ/900 ₽), Рост (4/8/1700), Про (8/16/3200), мне надо 6 ГБ — посоветуй и дай выбрать"

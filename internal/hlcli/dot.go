@@ -61,7 +61,7 @@ func (c *cli) dotRun() (runID, token, port string, err error) {
 
 func (c *cli) dot(args []string) error {
 	if len(args) == 0 {
-		return usageErr("dot needs a subcommand: watch or report")
+		return usageErr("dot needs a subcommand: watch, report, replay or replay-result")
 	}
 	switch args[0] {
 	case "help", "-h", "--help":
@@ -82,10 +82,62 @@ func (c *cli) dot(args []string) error {
 			c.out("Дот проверяет источник и фильтр. Итог появится в Повестке.\n")
 		}
 		return nil
+	case "replay", "replay-result":
+		return c.dotReplay(args[0], args[1:])
 	case "report":
 		return c.dotReport(args[1:])
 	}
 	return usageErr("unknown dot command %q", args[0])
+}
+
+func (c *cli) dotReplay(op string, args []string) error {
+	f, err := parseFlags(args, map[string]string{"from": "from", "to": "to", "ref": "ref", "sources": "sources", "set": "set", "against": "against", "check": "check"})
+	if err != nil {
+		return err
+	}
+	check := f.values["check"]
+	if check != "" && (op != "replay-result" || check != "expected") {
+		return usageErr("--check expected needs replay-result")
+	}
+	var body any
+	if op == "replay" {
+		if len(f.pos) != 0 || f.values["from"] == "" || f.values["to"] == "" {
+			return usageErr("harnessly dot replay --from RFC3339 --to RFC3339 [--ref VERSION] [--sources A,B] [--set synthetic:day-v1]")
+		}
+		var sources []string
+		for _, source := range strings.Split(f.values["sources"], ",") {
+			if source = strings.TrimSpace(source); source != "" {
+				sources = append(sources, source)
+			}
+		}
+		body = map[string]any{"from": f.values["from"], "to": f.values["to"], "ref": f.values["ref"], "set": f.values["set"], "sources": sources}
+	} else {
+		if len(f.pos) != 1 {
+			return usageErr("harnessly dot replay-result ID [--against live|ID] [--check expected]")
+		}
+		body = map[string]string{"id": f.pos[0], "against": f.values["against"]}
+	}
+	raw, err := c.request("POST", "/api/cli/dot/"+op, nil, body)
+	if err != nil {
+		return err
+	}
+	c.printRaw(raw)
+	if check != "" {
+		var output struct {
+			Replay struct {
+				Status  string
+				Dataset string
+			}
+			Stats map[string]int
+		}
+		if err := json.Unmarshal(raw, &output); err != nil {
+			return err
+		}
+		if output.Replay.Status != "done" || !strings.HasPrefix(output.Replay.Dataset, "synthetic:") || output.Stats["unverified"] > 0 || output.Stats["regressions"] > 0 {
+			return fail("synthetic replay is incomplete or differs from the expected results")
+		}
+	}
+	return nil
 }
 
 func (c *cli) dotReport(args []string) error {
@@ -114,6 +166,9 @@ func (c *cli) dotReport(args []string) error {
 		"draft":              "draft",
 		"draft-title":        "draft-title",
 		"draft-target":       "draft-target",
+		"area":               "area",
+		"importance":         "importance",
+		"why":                "why",
 	})
 	if err != nil {
 		return err
@@ -137,6 +192,19 @@ func (c *cli) dotReport(args []string) error {
 	}
 
 	var artifacts []map[string]any
+	if area := strings.ToLower(strings.TrimSpace(f.values["area"])); area != "" {
+		if area != "work" && area != "life" {
+			return usageErr("--area is work or life")
+		}
+		artifacts = append(artifacts, map[string]any{"kind": "area", "value": area})
+	}
+	if raw := strings.TrimSpace(f.values["importance"]); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > 5 {
+			return usageErr("--importance is 1 to 5")
+		}
+		artifacts = append(artifacts, map[string]any{"kind": "importance", "value": n, "why": strings.TrimSpace(f.values["why"])})
+	}
 	if raw := f.values["result"]; raw != "" {
 		var result map[string]any
 		if len(raw) > widgetcatalog.MaxTreeBytes || json.Unmarshal([]byte(raw), &result) != nil || (result["kind"] == nil && !widgetcatalog.IsWidget(result)) {

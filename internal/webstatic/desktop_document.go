@@ -18,6 +18,7 @@ func AllowDesktopDocument(w http.ResponseWriter, r *http.Request, html []byte) b
 	}
 	const header = "X-Harnessly-Shell-Protocol"
 	w.Header().Add("Vary", header)
+	w.Header().Set("X-Harnessly-Shell-Protocols", string(match[1]))
 	requested := strings.TrimSpace(r.Header.Get(header))
 	if requested == "" {
 		return true

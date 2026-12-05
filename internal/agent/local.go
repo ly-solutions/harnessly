@@ -305,6 +305,7 @@ func (a *Agent) automationReport(w http.ResponseWriter, r *http.Request) {
 	}
 	a.mu.Lock()
 	expected, had := a.automationTokens[runID]
+	replay := a.replayChats[runID]
 	if had {
 		a.automationTokens[runID] = "" // single-use regardless of outcome: an empty token is a used one
 	}
@@ -332,9 +333,18 @@ func (a *Agent) automationReport(w http.ResponseWriter, r *http.Request) {
 	}
 	ev.Artifacts, _ = field[[]map[string]any](obj, "artifacts")
 	ev.Delivered, _ = field[[]string](obj, "delivered")
+	if replay.id != "" && had {
+		ev.CostUSD = a.replayChatCost(r.Context(), replay)
+		a.mu.Lock()
+		delete(a.replayChats, runID)
+		a.mu.Unlock()
+	}
 	a.broadcast(ev)
 	if a.hub != nil {
 		a.hub.emitAutomationResult(ev)
+		if strings.HasPrefix(runID, "dr_") {
+			a.hub.refreshWorkerLimits()
+		}
 	}
 	Log("info", "automation report relayed", F{"runId", runID})
 	reply(w, 200, map[string]bool{"ok": true})

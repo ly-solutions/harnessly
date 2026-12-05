@@ -1,0 +1,119 @@
+{
+  "type": "progress-list",
+  "version": 1,
+  "legacyKind": "tree",
+  "title": "Пачка работ",
+  "hint": "Список задач с состоянием и прогрессом; заголовок сам считает, сколько готово.",
+  "props": {
+    "type": "object",
+    "properties": {
+      "title": {
+        "type": "string",
+        "maxLength": 120
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "label": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "sub": {
+              "type": "string",
+              "maxLength": 160
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "queued",
+                "running",
+                "done",
+                "failed",
+                "skipped"
+              ]
+            },
+            "progress": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "eta": {
+              "type": "string",
+              "maxLength": 40,
+              "format": "date-time"
+            },
+            "url": {
+              "type": "string",
+              "maxLength": 2000,
+              "format": "https-url"
+            }
+          },
+          "required": [
+            "label",
+            "state"
+          ],
+          "additionalProperties": false
+        },
+        "maxItems": 16,
+        "minItems": 1
+      },
+      "collapse": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 16
+      },
+      "stop": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "items"
+    ],
+    "additionalProperties": false
+  },
+  "fixtures": [
+    {
+      "name": "рендер",
+      "state": "default",
+      "props": {
+        "title": "Рендер сцен",
+        "items": [
+          {
+            "label": "Сцена 1",
+            "state": "done"
+          },
+          {
+            "label": "Сцена 2",
+            "state": "running",
+            "progress": 45,
+            "eta": "2026-12-04T21:40:00Z"
+          },
+          {
+            "label": "Сцена 3",
+            "state": "queued"
+          }
+        ],
+        "stop": true
+      }
+    },
+    {
+      "name": "с ошибкой",
+      "state": "failed",
+      "props": {
+        "items": [
+          {
+            "label": "Миграция users",
+            "state": "done"
+          },
+          {
+            "label": "Миграция orders",
+            "state": "failed",
+            "sub": "lock timeout"
+          }
+        ]
+      }
+    }
+  ]
+}

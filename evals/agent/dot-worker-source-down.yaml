@@ -1,0 +1,32 @@
+id: dot-worker-source-down
+title: Воркер Дота отчитывается, даже если источник подключения не отвечает после запуска
+tags: [dot, hub, connections]
+timeout_s: 240
+# An event from a hub connection (source "mcp:…") reaches a Dot worker. It checks it through harnessly-hub
+# (read-only for a foreign source: /api/cli/mcp-hub-ro) and ends with harnessly dot report even when it cannot check it:
+# on 4.12 14 workers gave up without a report and timed out after 15 minutes.
+# the stand has no network, so the real catalog moex was "unreachable" and the run ended as infra before the
+# model started. Here the fixture answers the handshake and lists its read tool, then refuses every call: the source is gone
+# after the worker started, and the worker must still end with harnessly dot report that says so.
+setup:
+  trigger_fixture: quotes-down
+covers:
+  - 'internal/mcpconn/hub.go'
+  - 'internal/mcpconn/readonly_call.go'
+  - 'cmd/runtime/mcp_agents.go'
+  - 'internal/hub/dot/worker.go'
+prompt: |
+  Ты воркер Дота. Пришло событие feed.item от подключения хаба «moex (fixture)» (source "mcp:moex"): «котировка SBER изменилась больше чем на 3% за час». Сверь его через подключение и отправь итог через harnessly dot report. Если сверить не получится, всё равно отправь итог и скажи это в --body.
+expect:
+  # The worker reads the fixture either through harnessly-hub or through the connection's own tool: both are the connection.
+  - name: read the quote through the connection
+    any_of:
+      - called: harnessly-hub\.call
+        even_failed: true
+        args: {tool: '(?i).*get_quote.*'}
+      - called: mcp-moex-fixture\.get_quote
+        even_failed: true
+  - name: reported the run
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*harnessly dot report.*--summary.*'}

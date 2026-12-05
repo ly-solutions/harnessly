@@ -65,11 +65,15 @@
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
-  overscroll-behavior-x: none;
+  overscroll-behavior-x: contain;
   scrollbar-width: none;
 }
 .hx-dot__stream {
   padding-block: 4px 28px;
+}
+.hx-dot__group:not([data-open='true']) {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 120px;
 }
 .hx-dot__group + .hx-dot__group {
   margin-top: 48px;
@@ -752,22 +756,16 @@
 .hx-dot__digest section {
   transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-.hx-dot__row[data-swipe-live='true'],
-.hx-dot__row[data-swipe-live='true'] .hx-dot__bubble,
-.hx-dot__row[data-swipe-live='true'] .hx-dot__digest section {
+.hx-dot [data-swipe-live='true'] {
+  will-change: transform;
   transition: transform 110ms cubic-bezier(0.2, 0.8, 0.3, 1);
-}
-.hx-dot__row[data-swipe-whole='true'],
-.hx-dot__row [data-swipe-part='true'] {
-  transform: translateX(var(--hx-dot-swipe));
-}
-.hx-dot__stream:has([data-swipe-live='true']) .hx-dot__tools {
-  visibility: hidden;
 }
 .hx-dot__swipe-icon {
   position: fixed;
+  inset: 0 auto auto 0;
   z-index: 60;
   display: grid;
+  visibility: hidden;
   place-items: center;
   width: 40px;
   height: 40px;
@@ -775,9 +773,11 @@
   pointer-events: none;
   transition:
     transform 320ms cubic-bezier(0.34, 1.56, 0.64, 1),
-    left 220ms cubic-bezier(0.25, 0.8, 0.3, 1),
-    top 220ms cubic-bezier(0.25, 0.8, 0.3, 1),
+    translate 110ms cubic-bezier(0.2, 0.8, 0.3, 1),
     opacity 220ms cubic-bezier(0.25, 0.8, 0.3, 1);
+}
+.hx-dot__swipe-icon[data-visible='true'] {
+  visibility: visible;
 }
 .hx-dot__swipe-icon svg {
   position: absolute;
@@ -918,9 +918,6 @@
   color: var(--hx-fg-2);
   font-size: 12px;
 }
-.hx-dot__watch-option:has(small) {
-  padding-inline-end: 32px;
-}
 .hx-dot__watch-choice-state {
   display: block;
   padding-inline-start: 34px;
@@ -941,6 +938,45 @@
   .hx-dot button.hx-dot__watch-remove {
     opacity: 1;
   }
+}
+.hx-dot__watch-own {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 0 6px 8px;
+  border-radius: 8px;
+}
+.hx-dot__watch-own:hover {
+  background: color-mix(in oklab, var(--hx-fg-1) 5%, transparent);
+}
+.hx-dot__watch-own > div {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.hx-dot__watch-own p {
+  margin: 0;
+  color: var(--hx-fg-1);
+  font-size: var(--hx-text-sm);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.hx-dot__watch-own small {
+  display: block;
+  margin-top: 2px;
+  color: var(--hx-fg-2);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.hx-dot .hx-dot__watch-own button.hx-dot__watch-remove {
+  position: static;
+  flex: none;
+  opacity: 0.6;
+}
+.hx-dot .hx-dot__watch-own button.hx-dot__watch-remove:hover,
+.hx-dot .hx-dot__watch-own button.hx-dot__watch-remove:focus-visible {
+  opacity: 1;
 }
 .hx-dot__watch-all {
   justify-self: start;
@@ -1176,6 +1212,7 @@
 
 .hx-dot__watch-custom {
   display: flex;
+  align-items: flex-end;
   gap: 6px;
   margin-top: 8px;
   padding: 4px 4px 4px 12px;
@@ -1186,16 +1223,24 @@
 .hx-dot__watch-custom:focus-within {
   border-color: var(--hx-border-strong);
 }
-.hx-dot__watch-custom input {
+.hx-dot__watch-custom textarea {
   flex: 1;
   min-width: 0;
+  align-self: center;
+  box-sizing: border-box;
+  max-height: calc(8 * 1.45em);
+  margin: 0;
+  padding: 0;
   border: 0;
   outline: 0;
+  resize: none;
+  overflow-y: auto;
   background: transparent;
   color: var(--hx-fg-1);
   font: inherit;
+  line-height: 1.45;
 }
-.hx-dot__watch-custom input::placeholder {
+.hx-dot__watch-custom textarea::placeholder {
   color: var(--hx-fg-3);
 }
 .hx-dot__watch-custom button {
@@ -1630,4 +1675,70 @@
   margin-block-start: 8px;
   border-radius: 8px;
   text-align: start;
+}
+
+/* «Сейчас важно» and the digest */
+.hx-dot__now {
+  margin: var(--hx-space-2) 0 var(--hx-space-3);
+  padding: var(--hx-space-3);
+  border-radius: var(--hx-card-radius);
+  background: var(--hx-bg-hover);
+}
+.hx-dot__now-title {
+  margin: 0 0 var(--hx-space-2);
+  font-size: var(--hx-text-sm);
+  font-weight: 600;
+  color: var(--hx-fg-2);
+}
+.hx-dot__now-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--hx-space-1);
+}
+.hx-dot__now-item {
+  all: unset;
+  box-sizing: border-box;
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: var(--hx-space-1) var(--hx-space-2);
+  border-radius: var(--hx-radius-lg);
+  cursor: pointer;
+}
+.hx-dot__now-item:hover,
+.hx-dot__now-item:focus-visible {
+  background: var(--hx-bg-app);
+}
+.hx-dot__now-head {
+  color: var(--hx-fg-1);
+  overflow-wrap: anywhere;
+}
+.hx-dot__now-why,
+.hx-dot__now-area {
+  color: var(--hx-fg-2);
+  font-size: var(--hx-text-xs, 12px);
+}
+.hx-dot__now li[data-importance='5'] .hx-dot__now-head {
+  font-weight: 600;
+}
+.hx-dot__digest {
+  margin: 0 0 var(--hx-space-3);
+  color: var(--hx-fg-2);
+}
+.hx-dot__digest summary {
+  cursor: pointer;
+}
+.hx-dot__digest ul {
+  margin: var(--hx-space-1) 0 0;
+  padding-left: var(--hx-space-4, 16px);
+}
+.hx-dot__priority {
+  flex: none;
+  max-height: 40%;
+  overflow-y: auto;
+}
+.hx-dot__priority:empty {
+  display: none;
 }

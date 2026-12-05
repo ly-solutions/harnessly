@@ -88,8 +88,8 @@ export const hasOrigin = (clientId: string): boolean => {
 };
 
 /**
- * The person sent this message just now from the field: the feed goes down to it even from up in the history. A queued
- * message the runtime hands over when the turn ends flies too, but it does not move a reader who is up there.
+ * The person just sent this message from the field. The feed can pin it when the person is following the chat.
+ * A queued message handed over by the runtime has no such marker.
  */
 export const sentByHand = (clientId: string): boolean => {
   const place = places.get(clientId);

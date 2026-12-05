@@ -11,12 +11,15 @@ import (
 	"github.com/ly-solutions/harnessly/internal/hub/link"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
 	"github.com/ly-solutions/harnessly/internal/hub/store/storetest"
+	"github.com/ly-solutions/harnessly/internal/hubproto"
 )
 
 type fakeLinks struct {
-	online map[string]bool
-	calls  []map[string]any
-	ops    []string
+	online       map[string]bool
+	calls        []map[string]any
+	ops          []string
+	loggedOut    map[string]bool
+	tierFallback map[string]bool
 }
 
 func (f *fakeLinks) Get(id string) *link.Link {
@@ -26,7 +29,18 @@ func (f *fakeLinks) Get(id string) *link.Link {
 	return nil
 }
 
-func (f *fakeLinks) Do(_ context.Context, _ string, op string, params any, _ time.Duration) (json.RawMessage, error) {
+func (f *fakeLinks) Do(_ context.Context, machine string, op string, params any, _ time.Duration) (json.RawMessage, error) {
+	if op == hubproto.OpAgentsStatus {
+		login := hubproto.LoggedIn
+		if f.loggedOut[machine] {
+			login = hubproto.LoggedOut
+		}
+		resp := map[string]any{"agents": []hubproto.AgentStatus{{Provider: hubproto.ProviderClaude, Installed: true, Login: login}}}
+		if f.tierFallback[machine] {
+			resp["tierFallback"] = true
+		}
+		return json.Marshal(resp)
+	}
 	f.ops = append(f.ops, op)
 	if m, ok := params.(map[string]any); ok {
 		f.calls = append(f.calls, m)

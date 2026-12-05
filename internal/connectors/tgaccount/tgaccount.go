@@ -621,6 +621,20 @@ func follow(ctx context.Context, in connectors.Instance, emit connectors.Emit) e
 			return err
 		}
 		self.Store(me.ID)
+		// The dialogs say which groups the person mutes and reads; they are read again now and then.
+		api := c.API()
+		go func() {
+			t := time.NewTicker(dialogsEvery)
+			defer t.Stop()
+			for {
+				_, _ = dialogs(ctx, api, bookOf(in), dialogsKept)
+				select {
+				case <-ctx.Done():
+					return
+				case <-t.C:
+				}
+			}
+		}()
 		livesMu.Lock()
 		lives[in.ID] = c.API()
 		livesMu.Unlock()
@@ -632,6 +646,12 @@ func follow(ctx context.Context, in connectors.Instance, emit connectors.Emit) e
 		return mgr.Run(ctx, c.API(), me.ID, managerAuth())
 	})
 }
+
+const (
+	// dialogsEvery is how often the dialogs are read again for how the person keeps each chat; dialogsKept how many.
+	dialogsEvery = 20 * time.Minute
+	dialogsKept  = 300
+)
 
 // eventOf makes the event of a new message, or false when the connection's choice leaves it out.
 func eventOf(b *book, mode string, self int64, m *tg.Message) (connectors.Event, bool) {
@@ -657,6 +677,19 @@ func eventOf(b *book, mode string, self int64, m *tg.Message) (connectors.Event,
 		facts["chat"] = "group"
 		if m.Out || (mode == eventsDirect && !m.Mentioned) {
 			return connectors.Event{}, false
+		}
+		// How the person keeps the group: signals for the sorting step, not a filter.
+		if p.Seen {
+			facts["unread"] = strconv.Itoa(p.Unread)
+			if p.Muted {
+				facts["muted"] = "true"
+			}
+		}
+		if p.Username != "" {
+			facts["public"] = "true"
+		}
+		if b.isBot(m) {
+			facts["bot"] = "true"
 		}
 	}
 	if m.Mentioned {

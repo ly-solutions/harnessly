@@ -793,10 +793,11 @@ type TurnFile struct {
 // TurnOutput is a thing a turn made: what it is, whether it is new, what it is called and what opens it — a link (an
 // artifact, a merge request, a stand), a design's id, or a file's path (a document).
 type TurnOutput struct {
-	Kind  OutputKind `json:"kind"`
-	Op    OutputOp   `json:"op"`
-	Title string     `json:"title"`
-	Ref   string     `json:"ref"`
+	Written bool       `json:"written,omitempty"`
+	Kind    OutputKind `json:"kind"`
+	Op      OutputOp   `json:"op"`
+	Title   string     `json:"title"`
+	Ref     string     `json:"ref"`
 	// A delivered file (kind delivery): Ref is its path; its name, type, size in bytes and sha256 as the platform read them.
 	Name   string `json:"name,omitempty"`
 	Mime   string `json:"mime,omitempty"`

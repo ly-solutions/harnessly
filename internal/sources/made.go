@@ -13,11 +13,13 @@ import (
 // MadeLink is a document, a board, a design or a tracker task the conversation made, opened or changed. Ref is the
 // page's address (a board keeps its ?k= key, which opens it), the design's id or the task's address.
 type MadeLink struct {
-	Kind  wire.MadeKind
-	Ref   string
-	Title string
-	Op    wire.OutputOp
-	At    wire.Ms
+	ReadOnly bool
+	Identity string
+	Kind     wire.MadeKind
+	Ref      string
+	Title    string
+	Op       wire.OutputOp
+	At       wire.Ms
 }
 
 // youtrackTools are the tracker's tools (the MCP server's names, after its prefix) that make or change a task, and
@@ -164,7 +166,7 @@ func (m *Made) call(e *jsvalue.Object, at wire.Ms) {
 		}
 	}
 	c.Deliver = outputs.IsDeliverTool(tool)
-	if c.Publish == nil && c.Command == "" && !c.Deliver {
+	if _, board := outputs.BoardWriter(tool); c.Publish == nil && c.Command == "" && !c.Deliver && !board {
 		return
 	}
 	if m.pending == nil || len(m.pending) >= madePendingMax {
@@ -208,11 +210,7 @@ func (m *Made) take(c outputs.Call, links []string, at wire.Ms) {
 	for _, out := range outputs.Of(m.config(), c, links) {
 		switch out.Kind {
 		case wire.OutputArtifact:
-			op := out.Op
-			if !outputs.Publishes(c) {
-				op = wire.OutputChanged // shown, not made
-			}
-			m.page(out.Ref, out.Title, op, at)
+			m.page(out.Ref, out.Title, out.Op, at)
 		case wire.OutputDesign:
 			m.put(MadeLink{Kind: wire.MadeDesign, Ref: out.Ref, Op: out.Op, At: at}, "design:"+out.Ref)
 		case wire.OutputMR:
@@ -234,7 +232,7 @@ func (m *Made) takeLinks(links []string, at wire.Ms) {
 	}
 	for _, l := range links {
 		if m.Links.docSlug(cleanURL(l)) != "" {
-			m.page(l, "", wire.OutputChanged, at)
+			m.page(l, "", "", at)
 		}
 	}
 }
@@ -256,7 +254,12 @@ func (m *Made) page(ref, title string, op wire.OutputOp, at wire.Ms) {
 	if title == outputs.SlugOf(ref) {
 		title = ""
 	}
-	m.put(MadeLink{Kind: kind, Ref: ref, Title: title, Op: op, At: at}, key)
+	readOnly := op == ""
+	if readOnly {
+		op = wire.OutputChanged
+	}
+	key = string(kind) + ":" + key
+	m.put(MadeLink{Kind: kind, Ref: ref, Title: title, Op: op, At: at, ReadOnly: readOnly, Identity: key}, key)
 }
 
 // put adds a thing once: it keeps the newest time, a name once known, a board's key once seen, and «created» wins.
@@ -272,6 +275,12 @@ func (m *Made) put(l MadeLink, key string) {
 		c := l
 		m.byKey[key] = &c
 		m.order = append(m.order, key)
+		return
+	}
+	if have.ReadOnly != l.ReadOnly {
+		if have.ReadOnly {
+			*have = l
+		}
 		return
 	}
 	newer := l.At > have.At

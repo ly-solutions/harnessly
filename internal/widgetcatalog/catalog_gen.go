@@ -13,14 +13,19 @@ type Served struct {
 var ServedBlocks = []Served{
 	{Type: "alert", Version: 1, LegacyKind: "alert"},
 	{Type: "choice", Version: 1, LegacyKind: "choice"},
+	{Type: "compare", Version: 1, LegacyKind: "tree"},
 	{Type: "deal", Version: 1, LegacyKind: "deal"},
 	{Type: "doc-digest", Version: 1, LegacyKind: "doc"},
 	{Type: "draft-message", Version: 1, LegacyKind: "message"},
 	{Type: "file", Version: 1, LegacyKind: "file"},
+	{Type: "gallery", Version: 1, LegacyKind: "tree"},
 	{Type: "image", Version: 1, LegacyKind: "image"},
 	{Type: "issue", Version: 1, LegacyKind: "issue"},
+	{Type: "kpi-row", Version: 1, LegacyKind: "tree"},
 	{Type: "metric", Version: 1, LegacyKind: "metric"},
 	{Type: "mr", Version: 1, LegacyKind: "mr"},
+	{Type: "progress-list", Version: 1, LegacyKind: "tree"},
+	{Type: "rollout", Version: 1, LegacyKind: "tree"},
 	{Type: "ticket", Version: 1, LegacyKind: "ticket"},
 	{Type: "watch", Version: 1, LegacyKind: "watch"},
 }
@@ -69,6 +74,20 @@ type PropsChoice struct {
 	Title   string   `json:"title,omitempty"`
 }
 
+type PropsCompareOptionsItem struct {
+	Cells       []string `json:"cells"`
+	Name        string   `json:"name"`
+	Recommended bool     `json:"recommended,omitempty"`
+}
+
+type PropsCompare struct {
+	Choose  bool                      `json:"choose,omitempty"`
+	Options []PropsCompareOptionsItem `json:"options"`
+	Rows    []string                  `json:"rows"`
+	Title   string                    `json:"title,omitempty"`
+	Why     string                    `json:"why,omitempty"`
+}
+
 type PropsDeal struct {
 	Stage    int64    `json:"stage,omitempty"`
 	Stages   []string `json:"stages,omitempty"`
@@ -105,6 +124,19 @@ type PropsFile struct {
 	Url   string `json:"url"`
 }
 
+type PropsGalleryItemsItem struct {
+	Image string `json:"image,omitempty"`
+	Label string `json:"label,omitempty"`
+	Url   string `json:"url,omitempty"`
+	Video bool   `json:"video,omitempty"`
+}
+
+type PropsGallery struct {
+	Items []PropsGalleryItemsItem `json:"items"`
+	Text  string                  `json:"text,omitempty"`
+	Title string                  `json:"title,omitempty"`
+}
+
 type PropsImage struct {
 	Text  string `json:"text,omitempty"`
 	Title string `json:"title,omitempty"`
@@ -118,6 +150,20 @@ type PropsIssue struct {
 	Title    string `json:"title"`
 	Tone     string `json:"tone,omitempty"`
 	Url      string `json:"url,omitempty"`
+}
+
+type PropsKpiRowItemsItem struct {
+	Delta string `json:"delta,omitempty"`
+	Label string `json:"label"`
+	Tone  string `json:"tone,omitempty"`
+	Value string `json:"value"`
+}
+
+type PropsKpiRow struct {
+	Items  []PropsKpiRowItemsItem `json:"items"`
+	Period string                 `json:"period,omitempty"`
+	Title  string                 `json:"title,omitempty"`
+	Url    string                 `json:"url,omitempty"`
 }
 
 type PropsMetricMetricDeployment struct {
@@ -164,6 +210,40 @@ type PropsMr struct {
 	Title    string `json:"title"`
 	Tone     string `json:"tone,omitempty"`
 	Url      string `json:"url,omitempty"`
+}
+
+type PropsProgressListItemsItem struct {
+	Eta      string `json:"eta,omitempty"`
+	Label    string `json:"label"`
+	Progress int64  `json:"progress,omitempty"`
+	State    string `json:"state"`
+	Sub      string `json:"sub,omitempty"`
+	Url      string `json:"url,omitempty"`
+}
+
+type PropsProgressList struct {
+	Collapse int64                        `json:"collapse,omitempty"`
+	Items    []PropsProgressListItemsItem `json:"items"`
+	Stop     bool                         `json:"stop,omitempty"`
+	Title    string                       `json:"title,omitempty"`
+}
+
+type PropsRolloutStagesItem struct {
+	Label    string `json:"label"`
+	Progress int64  `json:"progress"`
+}
+
+type PropsRollout struct {
+	Env     string                   `json:"env,omitempty"`
+	Eta     string                   `json:"eta,omitempty"`
+	Log     []string                 `json:"log,omitempty"`
+	Now     string                   `json:"now,omitempty"`
+	Stages  []PropsRolloutStagesItem `json:"stages"`
+	Stop    bool                     `json:"stop,omitempty"`
+	Title   string                   `json:"title,omitempty"`
+	Tone    string                   `json:"tone,omitempty"`
+	Url     string                   `json:"url,omitempty"`
+	Version string                   `json:"version,omitempty"`
 }
 
 type PropsTicket struct {

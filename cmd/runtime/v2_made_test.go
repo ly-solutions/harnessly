@@ -205,7 +205,7 @@ func TestMadeInheritsSubagentsAndSubchats(t *testing.T) {
 	dir := filepath.Dir(rec.TranscriptPath)
 	kid := wire.Conversation{ID: "tab-2", Title: "Chart", TranscriptPath: filepath.Join(dir, "k.jsonl"), ParentID: &rec.ID}
 	write(kid.TranscriptPath, mr(4, viaChat))
-	grand := wire.Conversation{ID: "tab-3", TranscriptPath: filepath.Join(dir, "g.jsonl"), ParentID: &kid.ID}
+	grand := wire.Conversation{ID: "tab-3", Title: "Nested", TranscriptPath: filepath.Join(dir, "g.jsonl"), ParentID: &kid.ID}
 	write(grand.TranscriptPath, mr(5, deep))
 	other := wire.Conversation{ID: "tab-4", TranscriptPath: filepath.Join(dir, "o.jsonl")}
 	write(other.TranscriptPath, mr(6, "https://gitlab.example.com/acme/web/-/merge_requests/9"))
@@ -227,9 +227,12 @@ func TestMadeInheritsSubagentsAndSubchats(t *testing.T) {
 		if it.From != nil {
 			who = string(it.From.Kind) + ":" + it.From.Title
 		}
+		if it.Ref == deep && (it.From == nil || it.From.ID != grand.ID || it.From.ViaID != kid.ID) {
+			t.Fatalf("nested author: %+v", it.From)
+		}
 		from[it.Ref] = who
 	}
-	want := map[string]string{own: "own", viaAgent: "subagent:Fix the form", viaChat: "subchat:Chart", deep: "subchat:Chart"}
+	want := map[string]string{own: "own", viaAgent: "subagent:Fix the form", viaChat: "subchat:Chart", deep: "subchat:Nested"}
 	if len(from) != len(want) || len(got.Items) != len(want) {
 		t.Fatalf("items %v, want %v", from, want)
 	}
@@ -237,5 +240,26 @@ func TestMadeInheritsSubagentsAndSubchats(t *testing.T) {
 		if from[ref] != who {
 			t.Fatalf("%s from %q, want %q", ref, from[ref], who)
 		}
+	}
+}
+
+func TestMadeAttributesAPageToTheSubchatThatPublishedIt(t *testing.T) {
+	const doc = "https://docs.example.com/a/notes"
+	const other = "https://docs.example.com/a/digest"
+	m, rec := madeFixture(t, pairLines(6, "Bash", `{"command":"example-artifact show notes"}`, doc)...)
+	kid := wire.Conversation{ID: "tab-2", Title: "Research", TranscriptPath: filepath.Join(filepath.Dir(rec.TranscriptPath), "kid.jsonl"), ParentID: &rec.ID}
+	lines := pairLines(2, "Bash", `{"command":"example-artifact publish --file notes.md --title Notes"}`, doc)
+	lines = append(lines, pairLines(4, "Bash", `{"command":"example-artifact list"}`, other+`\n`+doc)...)
+	if err := os.WriteFile(kid.TranscriptPath, []byte(strings.Join(lines, "\n")+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	m.chats = func(context.Context) []wire.Conversation { return []wire.Conversation{rec, kid} }
+	got, err := m.Made(context.Background(), rec.ID)
+	if err != nil || len(got.Items) != 2 {
+		t.Fatalf("made: %+v, %v", got, err)
+	}
+	if read, wrote := got.Items[0], got.Items[1]; !read.ReadOnly || read.Ref != other ||
+		!wrote.Written || wrote.ReadOnly || wrote.Ref != doc || wrote.Title != "Notes" || wrote.From == nil || wrote.From.ID != kid.ID || wrote.At >= read.At {
+		t.Fatalf("attribution: %+v", got.Items)
 	}
 }

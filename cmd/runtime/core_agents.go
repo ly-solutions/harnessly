@@ -223,6 +223,7 @@ func newCoreAgents(c coreAgentsConfig) *coreAgents {
 			Apps:            appLauncher,
 			ExtraMCP:        withNeedsAuthForgotten(mcpClaudeConfig(mcpEnabled, filepath.Join(c.DataDir, "preview-mcp.json"), filepath.Join(c.DataDir, "mcp"))),
 			ReadOnlyMCP:     mcpClaudeReadOnlyConfig(filepath.Join(c.DataDir, "preview-mcp.json"), filepath.Join(c.DataDir, "mcp")),
+			ReadGuardHook:   readGuardCommand(),
 			ClaudeDir:       env("CLAUDE_CONFIG_DIR", filepath.Join(c.Home, ".claude")),
 			DesktopSandbox:  desktopSandbox, DesktopWritableRoots: desktopRoots,
 		},
@@ -578,6 +579,62 @@ func (a *coreAgents) SelectOpusFirst() (*agents.Launch, string) {
 	}
 	return nil, locale.Pick("Neither Claude Opus nor GPT‑6.2 Sol is available on this machine",
 		"На этой машине недоступны и Claude Opus, и GPT‑6.2 Sol")
+}
+
+// SelectTier picks the first healthy provider/profile/model for a capability tier (fast, balanced, smart) using
+// optional live overrides in model-tiers.json and automatic failover across Claude, GPT, GLM, Kimi, Gemini, and custom
+// profiles.
+func (a *coreAgents) SelectTier(rawTier string, readOnly bool) (string, *agents.Launch, string) {
+	tier, ok := providers.ParseModelTier(rawTier)
+	if !ok {
+		return "", nil, locale.Pick("Unknown model tier: "+rawTier, "Неизвестный класс модели: "+rawTier)
+	}
+	rt := a.runtime()
+	profiles := providers.Launcher{Store: a.profiles}
+	var cfgDirs []string
+	if a.profiles != nil && a.profiles.Dir != "" {
+		cfgDirs = append(cfgDirs, a.profiles.Dir, filepath.Join(filepath.Dir(a.profiles.Dir), "v2"))
+	}
+	cfg := providers.LoadModelTierConfig(cfgDirs...)
+	now := float64(time.Now().Unix())
+	var claudeLimited bool
+	if a.nativeDataDir != "" {
+		windows := (&limits.Cache{File: filepath.Join(a.nativeDataDir, "rate-limits.json")}).Read()
+		claudeLimited = limits.ExhaustedResetFresh(windows["claude"], now, (5*time.Minute).Seconds()) > 0
+	}
+	avail := providers.ModelTierAvailability{
+		ClaudeInstalled:      rt.Claude.Installed,
+		ClaudeLoggedIn:       rt.Claude.LoggedIn,
+		ClaudeRateLimited:    claudeLimited,
+		CodexInstalled:       rt.Codex.Installed,
+		CodexLoggedIn:        rt.Codex.LoggedIn,
+		AntigravityInstalled: rt.Antigravity.Installed,
+		AntigravityLoggedIn:  rt.Antigravity.LoggedIn,
+		Presets:              providers.Presets(),
+		ProfileReady: func(id string) bool {
+			_, ready, _, found := profiles.Lookup(id)
+			return found && ready
+		},
+		ProfileModelOK: func(id, model string) bool {
+			_, ok := profiles.Model(id, model)
+			return ok
+		},
+	}
+	entry, found := providers.ResolveModelTier(tier, cfg, avail, readOnly)
+	if !found {
+		return "", nil, "no_login: " + locale.Pick("No healthy model available for tier "+string(tier),
+			"На этой машине нет доступной модели для класса "+string(tier))
+	}
+	provider := string(entry.Provider)
+	if entry.Profile != "" {
+		m := entry.Model
+		return provider, &agents.Launch{Profile: entry.Profile, Model: &m}, ""
+	}
+	l, refusal := a.ValidateLaunch(provider, entry.Model, nil)
+	if refusal != "" {
+		return "", nil, refusal
+	}
+	return provider, l, ""
 }
 
 func (a *coreAgents) codexLine(workspaceID, resumeID string, launch *agents.Launch) (string, error) {

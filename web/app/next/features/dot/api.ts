@@ -28,6 +28,8 @@ export interface IDotAction {
   sending?: boolean;
   doneText?: string;
   payload?: string;
+  /** The runner a start_task started: the feed draws its live work in place of «В работе». */
+  chat?: { machine: string; conv: string; startedAt: number; key?: string };
 }
 
 export interface IDotDocumentPoint {
@@ -50,6 +52,9 @@ export interface IDotWatchSelection {
   runId?: string;
   sourceId?: string;
   error?: string;
+  /** Metis' state of a custom item: the message that carried it and where the answer is. */
+  request?: string;
+  note?: string;
 }
 
 export interface IDotWatchChoice {
@@ -113,7 +118,14 @@ export interface IDotResult {
   process?: IDotProcess;
   added?: IDotWatchResultRow[];
   offer?: IDotWatchResultRow[];
-  ask?: { name: string; question: string; options: string[]; selections?: IDotWatchSelection[] }[];
+  ask?: {
+    name: string;
+    question: string;
+    options: string[];
+    selections?: IDotWatchSelection[];
+    /** `request`: the card's block for the person's own wish, answered by Metis. */
+    kind?: string;
+  }[];
   title?: string;
   subtitle?: string;
   text?: string;
@@ -156,6 +168,12 @@ export interface IDotMessage {
   workerMachineId?: string;
   telegramSentAt?: number;
   createdAt: number;
+  /** work or life: the part of the person's life the message is about */
+  area?: 'work' | 'life';
+  /** 1 (noise, goes to the digest) to 5 (a person waits, money, prod, today's deadline); absent — not judged */
+  importance?: number;
+  /** one line of why it matters now */
+  importanceWhy?: string;
 }
 
 export interface IDotItemLink {
@@ -348,3 +366,87 @@ export interface IDotMedia {
   previewUrl?: string;
   title?: string;
 }
+
+export interface IDotReplayInfo {
+  budgetUsd?: number;
+  id: string;
+  from: number;
+  to: number;
+  createdAt: number;
+  version: string;
+  dataset?: string;
+  status: string;
+  url: string;
+}
+
+export interface IDotReplayEvent {
+  importance?: number;
+  importanceWhy?: string;
+  costUsd?: number;
+  tools?: string[];
+  simulated?: string[];
+  reads?: 'current' | 'synthetic';
+  threadOf?: string;
+  question?: string;
+  event: {
+    id: string;
+    at: string;
+    type: string;
+    source: string;
+    ext?: string;
+    facts?: Record<string, string>;
+  };
+  filter: string;
+  status: string;
+  context?: string;
+  note?: string;
+  stepNote?: string;
+  durationMs?: number;
+  message?: IDotMessage;
+  expected?: {
+    show: boolean;
+    filter: string;
+    widget?: string;
+    text?: string;
+    case?: string;
+    parent?: string;
+  };
+}
+
+export interface IDotReplay extends IDotReplayInfo {
+  events: IDotReplayEvent[];
+  cases?: IDotWatchItem[];
+}
+
+export const listDotReplays = (): Promise<IDotReplayInfo[]> => request('/api/dot/replays');
+
+export const fetchDotReplay = (id: string): Promise<IDotReplay> =>
+  request(`/api/dot/replays/${encodeURIComponent(id)}`);
+
+export const startDotReplay = (body: { from: string; to: string; set?: string }): Promise<IDotReplayInfo> =>
+  request('/api/dot/replays', { method: 'POST', body: JSON.stringify(body) });
+
+export const compareDotReplay = (
+  id: string,
+  against: string,
+): Promise<{
+  added: string[];
+  removed: string[];
+  changed: { event: string; before: string; after: string }[];
+}> => request(`/api/dot/replays/${encodeURIComponent(id)}/compare?against=${encodeURIComponent(against)}`);
+
+export const sendReplayReply = (id: string, eventId: string, body: string): Promise<IDotReplay> =>
+  request(`/api/dot/replays/${encodeURIComponent(id)}/reply`, {
+    method: 'POST',
+    body: JSON.stringify({ eventId, body }),
+  });
+
+export const simulateReplayAction = (
+  id: string,
+  eventId: string,
+  label: string,
+): Promise<{ simulated: string[] }> =>
+  request(`/api/dot/replays/${encodeURIComponent(id)}/action`, {
+    method: 'POST',
+    body: JSON.stringify({ eventId, label }),
+  });

@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { createContext, useContext, useSyncExternalStore } from 'react';
 import type { IDotMeeting, IDotResult } from './api';
 
 const listeners = new Set<() => void>();
@@ -27,8 +27,13 @@ function subscribe(listener: () => void) {
   };
 }
 
+export const VirtualDotTime = createContext<number | undefined>(undefined);
+
+const subscribeVirtual = () => () => {};
+
 export function useDotClock() {
-  return useSyncExternalStore(subscribe, () => now);
+  const virtual = useContext(VirtualDotTime);
+  return useSyncExternalStore(virtual === undefined ? subscribe : subscribeVirtual, () => virtual ?? now);
 }
 
 const minute = 60_000;

@@ -271,7 +271,7 @@ describe('DotPage', () => {
     expect(screen.getByText('Второй абзац.').tagName).toBe('P');
   });
 
-  it('tracks multiple source choices and adds a checked custom row to the same list', async () => {
+  it('tracks multiple source choices and sends a custom item to Metis as a row of its own', async () => {
     const message: dotApi.IDotMessage = {
       id: 'scout',
       role: 'dot',
@@ -330,15 +330,25 @@ describe('DotPage', () => {
     expect(sales.checked).toBe(false);
     expect(checkbox('Новые клиенты').checked).toBe(true);
 
-    fireEvent.change(screen.getByPlaceholderText('Добавить своё…'), {
-      target: { value: 'Баланс за неделю' },
+    const field = screen.getByPlaceholderText('Добавить своё…');
+    fireEvent.change(field, { target: { value: 'Баланс за неделю' } });
+    // Shift+Enter is a line break: nothing is sent.
+    fireEvent.keyDown(field, { key: 'Enter', shiftKey: true });
+    expect(dotApi.updateDotWatchChoice).toHaveBeenCalledTimes(3);
+    // A long text stays one item, in a row of its own that wraps, not a checkbox row.
+    fireEvent.keyDown(field, { key: 'Enter' });
+    await waitFor(() => expect(screen.getByText('Баланс за неделю')).toBeTruthy());
+    await waitFor(() => expect((field as HTMLTextAreaElement).value).toBe(''));
+    expect(screen.queryByRole('checkbox', { name: /Баланс за неделю/ })).toBeNull();
+    expect(screen.getByText('Своё')).toBeTruthy();
+    expect(dotApi.updateDotWatchChoice).toHaveBeenCalledWith('scout', {
+      question: 0,
+      label: 'Баланс за неделю',
+      enabled: true,
+      custom: true,
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Добавить свой пункт' }));
-    await waitFor(() => expect(checkbox(/Баланс за неделю/).disabled).toBe(false));
-    expect(checkbox(/Баланс за неделю/).checked).toBe(true);
-    expect(screen.getByText('своё')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Убрать: Баланс за неделю' }));
-    await waitFor(() => expect(screen.queryByRole('checkbox', { name: /Баланс за неделю/ })).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Баланс за неделю')).toBeNull());
     expect(dotApi.updateDotWatchChoice).toHaveBeenLastCalledWith('scout', {
       question: 0,
       label: 'Баланс за неделю',
@@ -373,6 +383,7 @@ describe('DotPage', () => {
       const event = createEvent.wheel(target, { deltaX, deltaY });
       Object.defineProperty(event, 'timeStamp', { value: stamp });
       fireEvent(target, event);
+      return event.defaultPrevented;
     };
 
     const move = (stamp: number) => {
@@ -383,7 +394,7 @@ describe('DotPage', () => {
 
     vi.useFakeTimers();
     try {
-      wheel(15, 80, 1000);
+      expect(wheel(15, 80, 1000)).toBe(false);
       wheel(220, 0, 1300);
       wheel(220, 100, 1400);
       move(1600);
@@ -393,12 +404,17 @@ describe('DotPage', () => {
       move(1800);
       expect(dotApi.openDotThreadConversation).not.toHaveBeenCalled();
 
-      wheel(220, 0, 1950);
-      expect(document.querySelector('.hx-dot__swipe-icon[data-ready="true"]')).toBeTruthy();
+      expect(wheel(220, 0, 1950)).toBe(true);
+      act(() => vi.advanceTimersToNextFrame());
+      expect(
+        document.querySelector('.hx-dot__swipe-icon[data-visible="true"][data-ready="true"]'),
+      ).toBeTruthy();
       move(2070);
       await act(() => vi.advanceTimersByTimeAsync(600));
       expect(dotApi.openDotThreadConversation).not.toHaveBeenCalled();
-      expect(document.querySelector('.hx-dot__swipe-icon[data-ready="true"]')).toBeTruthy();
+      expect(
+        document.querySelector('.hx-dot__swipe-icon[data-visible="true"][data-ready="true"]'),
+      ).toBeTruthy();
       move(2550);
       expect(dotApi.openDotThreadConversation).toHaveBeenCalledExactlyOnceWith('morning', 0);
       fireEvent.click(screen.getByRole('button', { name: 'Назад к Метису' }));
@@ -426,21 +442,26 @@ describe('DotPage', () => {
 
       wheel(120, 0, 7000);
       await act(() => vi.advanceTimersByTimeAsync(2000));
-      expect(document.querySelector('.hx-dot__swipe-icon[data-ready="false"]')).toBeTruthy();
+      expect(
+        document.querySelector('.hx-dot__swipe-icon[data-visible="true"][data-ready="false"]'),
+      ).toBeTruthy();
       expect(dotApi.openDotThreadConversation).not.toHaveBeenCalled();
       wheel(3, 60, 9000);
-      expect(document.querySelector('.hx-dot__swipe-icon')).toBeNull();
+      expect(document.querySelector('.hx-dot__swipe-icon[data-visible="true"]')).toBeNull();
       expect(dotApi.openDotThreadConversation).not.toHaveBeenCalled();
 
-      wheel(220, 0, 9500);
-      wheel(3, 60, 9550);
+      expect(wheel(220, 0, 9500)).toBe(true);
+      expect(wheel(3, 60, 9550)).toBe(true);
+      expect(dotApi.openDotThreadConversation).not.toHaveBeenCalled();
+      move(9680);
       expect(dotApi.openDotThreadConversation).toHaveBeenCalledExactlyOnceWith('morning', 0);
       fireEvent.click(screen.getByRole('button', { name: 'Назад к Метису' }));
       vi.mocked(dotApi.openDotThreadConversation).mockClear();
 
       const header = screen.getByText('Доброе утро', { exact: true });
       wheel(160, 0, 14000, header);
-      expect(document.querySelector('#dot-message-morning[data-swipe-whole="true"]')).toBeTruthy();
+      act(() => vi.advanceTimersToNextFrame());
+      expect(document.querySelector('#dot-message-morning[data-swipe-live="true"]')).toBeTruthy();
       expect(dotApi.openDotThreadConversation).not.toHaveBeenCalled();
       wheel(8, 0, 14020, header);
       move(14150);

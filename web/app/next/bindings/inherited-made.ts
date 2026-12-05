@@ -6,6 +6,7 @@ import { loadMade } from '@/next/commands/pages';
 import type { TurnOutput } from '@/next/features/chat/types';
 import type { ILiftedOutput } from '@/next/features/chat/delegation';
 import type { ConvId, MachineId, MadeFrom, MadeItem, MadeKind, OutputKind } from '@/next/protocol/v2';
+import { sameKey } from '@/next/features/pane/made-model';
 import { hasFeature } from '@/next/stores/machines';
 
 const NONE: readonly MadeItem[] = [];
@@ -29,21 +30,19 @@ const OUTPUT_OF = {
   file: 'delivery',
 } as const satisfies Record<MadeKind, OutputKind>;
 
-/** What one subchat made, the newest first, as the feed's cards; the chat's own things and subagents' are not here. */
+const actuallyMade = (item: MadeItem) =>
+  !item.readOnly && ((item.kind !== 'doc' && item.kind !== 'board') || item.written === true);
+
+/** What one subchat and its descendants made. */
 export const subchatOutputs = (items: readonly MadeItem[], subchat: string): TurnOutput[] =>
   items
-    .filter((item) => item.from?.kind === 'subchat' && item.from.id === subchat)
+    .filter(
+      (item): item is MadeItem & { from: MadeFrom } =>
+        actuallyMade(item) && item.from?.kind === 'subchat' && (item.from.viaId ?? item.from.id) === subchat,
+    )
     .map((item) => {
-      const output: TurnOutput = {
-        kind: OUTPUT_OF[item.kind],
-        op: item.op,
-        ref: item.ref,
-        title: item.title,
-      };
-      // A file handed over is named by its file, not its whole path.
-      return item.kind === 'file'
-        ? { ...output, name: item.ref.slice(item.ref.lastIndexOf('/') + 1) }
-        : output;
+      const { via, ...output } = outputOf(item);
+      return via.id === subchat ? output : { ...output, via };
     });
 
 /** A turn of the chat as the lifting needs it: its key in the feed and when it ran (endedAt null: still running). */
@@ -61,33 +60,36 @@ const outputOf = (item: MadeItem & { from: MadeFrom }): ILiftedOutput => {
     ref: item.ref,
     title: item.title,
     via: item.from,
+    ...(item.written ? { written: true } : {}),
   };
   return item.kind === 'file' ? { ...output, name: item.ref.slice(item.ref.lastIndexOf('/') + 1) } : output;
 };
 
-/**
- * What the chat's subchats (and theirs, and its subagents) made, by the turn of this chat it belongs to:
- * the person works in the root chat, so a thing a helper made shows in «Сделано за ход» of the turn that was running
- * or had just ended when it was made: the first turn that ended at or after it, the running one, or — made after the
- * last turn — the last one. Each thing once, by its latest change.
- */
+/** Delegated work stays with the turn that launched the direct subchat. Tools in the current
+ * chat's own subagents are assigned by the time they produced their result. */
 export const liftedByTurn = (
   items: readonly MadeItem[],
   turns: readonly ITurnSpan[],
+  delegatedAt?: ReadonlyMap<string, number>,
 ): Map<string, ILiftedOutput[]> => {
   const out = new Map<string, ILiftedOutput[]>();
   if (turns.length === 0) return out;
   const ordered = [...turns].sort((a, b) => a.startedAt - b.startedAt);
   const latest = new Map<string, MadeItem & { from: MadeFrom }>();
   for (const item of items) {
-    if (!item.from) continue;
-    const key = `${item.kind}:${item.ref}`;
+    if (!item.from || !actuallyMade(item)) continue;
+    const key = sameKey(item);
     const seen = latest.get(key);
     if (!seen || item.at > seen.at) latest.set(key, { ...item, from: item.from });
   }
   for (const item of latest.values()) {
+    const spawn = delegatedAt?.get(item.from.viaId ?? item.from.id);
     const turn =
-      ordered.find((t) => t.endedAt === null || t.endedAt >= item.at) ?? ordered[ordered.length - 1];
+      item.from.kind === 'subchat' && delegatedAt
+        ? ordered.find(
+            (t) => spawn !== undefined && t.startedAt <= spawn && (t.endedAt === null || spawn <= t.endedAt),
+          )
+        : (ordered.find((t) => t.endedAt === null || t.endedAt >= item.at) ?? ordered[ordered.length - 1]);
     if (!turn) continue;
     const list = out.get(turn.key) ?? [];
     list.push(outputOf(item));

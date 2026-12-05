@@ -546,8 +546,8 @@ func (b *builder) tool(s *step, o *jsvalue.Object, typ, id string, at wire.Ms, o
 		b.touch(o, name)
 		b.remember(o, use, name, summary)
 	}
-	if typ == "exec-command-stream" {
-		b.ran(summary, str(o, "stdout"))
+	if typ == "exec-command-stream" && str(o, "status") != "error" && str(o, "status") != "failed" {
+		b.ran(str(o, "command"), str(o, "stdout"))
 	}
 }
 

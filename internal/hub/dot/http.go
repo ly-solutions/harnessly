@@ -13,6 +13,7 @@ import (
 // Mount registers all Dot HTTP routes on mux.
 // Every person route is gated by auth.Require and the rollout switch `hub-dot` (returns 404 when off).
 func (s *Service) Mount(mux *http.ServeMux) {
+	s.mountReplay(mux)
 	mux.Handle("POST /api/dot/sources/{id}", s.d.Require(s.withGate(s.handleSourceAction)))
 	mux.Handle("GET /api/dot/state", s.d.Require(s.withGate(s.handleState)))
 	mux.Handle("POST /api/dot/messages", s.d.Require(s.withGate(s.handlePostMessage)))

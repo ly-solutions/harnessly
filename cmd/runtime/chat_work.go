@@ -67,7 +67,11 @@ type chatWork interface {
 	chatCwd(id string) (string, bool)
 	// chatSession is the tmux session a chat's agent runs in.
 	chatSession(id string) (string, bool)
+	// chatRecord is a chat as its actor last left it, with its transcript.
+	chatRecord(id string) (wire.Conversation, bool)
 }
+
+func (v *v2Live) chatRecord(id string) (wire.Conversation, bool) { return v.rt.Record(id) }
 
 func (v *v2Live) chatSession(id string) (string, bool) {
 	rec, ok := v.rt.Record(id)

@@ -122,6 +122,16 @@ const fileCard = (file: { path: string; op: FileOp }, onOpenFile: IOutputsContex
   };
 };
 
+const confirmed = (output: TurnOutput) => output.kind !== 'artifact' || output.written === true;
+
+const identity = (output: TurnOutput) => {
+  if (output.kind === 'artifact') {
+    const link = linkOf(output, appConfig());
+    if (link?.kind === LINK.doc || link?.kind === LINK.board) return `artifact:${link.kind}:${link.key}`;
+  }
+  return `${output.kind}:${output.ref}`;
+};
+
 /** The things the turn made that are links: each is a live card of its service (link-output.ts). */
 export const linksOf = (
   item: TurnItem,
@@ -134,7 +144,7 @@ const linksAmong = (
 ): { output: TurnOutput; link: ILinkOutput }[] =>
   mergeStands(
     outputs.flatMap((output) => {
-      if (!context.shown[output.kind] || output.kind === 'delivery') return [];
+      if (!context.shown[output.kind] || output.kind === 'delivery' || !confirmed(output)) return [];
       const link = linkOf(output, appConfig());
       return link ? [{ output, link }] : [];
     }),
@@ -321,11 +331,18 @@ export const drawnOf = (item: TurnItem): readonly string[] =>
 
 /** The turn's own outputs with what the chat's helpers made during it, each thing once. */
 export const withLifted = (item: TurnItem, lifted: readonly TurnOutput[] | undefined): TurnItem => {
-  if (!lifted || lifted.length === 0) return item;
   const own = item.turn.outputs ?? [];
-  const seen = new Set(own.map((o) => `${o.kind}:${o.ref}`));
-  const more = lifted.filter((o) => !seen.has(`${o.kind}:${o.ref}`));
-  return more.length === 0 ? item : { ...item, turn: { ...item.turn, outputs: [...own, ...more] } };
+  const seen = new Set<string>();
+  const merged = [...own, ...(lifted ?? [])].filter((output) => {
+    if (!confirmed(output)) return false;
+    const key = identity(output);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return merged.length === own.length && merged.every((output, i) => output === own[i])
+    ? item
+    : { ...item, turn: { ...item.turn, outputs: merged } };
 };
 
 const Outputs = ({ item: own }: { item: TurnItem }) => {
@@ -367,7 +384,9 @@ export const OutputList = ({ outputs }: { outputs: readonly TurnOutput[] }) => {
 
 /** The things of the kinds shown that are no links and no files handed over: a document of the folder, a design. */
 const plainAmong = (all: readonly TurnOutput[], context: IOutputsContext): TurnOutput[] =>
-  all.filter((o) => context.shown[o.kind] && o.kind !== 'delivery' && linkOf(o, appConfig()) === null);
+  all.filter(
+    (o) => context.shown[o.kind] && o.kind !== 'delivery' && confirmed(o) && linkOf(o, appConfig()) === null,
+  );
 
 const OutputCards = ({
   outputs,

@@ -676,7 +676,12 @@ other side decides who may write to it (Settings → Machines → «Связь �
 	"dot": `harnessly dot watch PHRASE
   Ask Dot to wait for an event and act. Dot checks the source and shows the expectation in Agenda.
 
-  harnessly dot report --summary TEXT [--outcome quiet|urgent] [--body TEXT] [--result JSON]
+  harnessly dot replay --from RFC3339 --to RFC3339 [--sources A,B] [--set synthetic:day-v1] [--ref VERSION]
+  harnessly dot replay-result ID [--against live|ID] [--check expected]
+    Replays own events separately, using the running hub version and read-only workers. Reports stay in the replay.
+  harnessly dot report --summary TEXT [--outcome quiet|urgent] [--body TEXT] [--result JSON] [--area work|life]
+  --area says what the message is about: work, or life (friends, family, trips, sport, purchases, health).
+  --importance 1-5 --why TEXT: how much it matters now and why in one line; the feed ranks by it, 1 goes to the digest.
   --result takes a block of the widget catalog: {"type":T,"version":1,"props":{...}}. Types: ticket, issue, deal, mr,
   doc-digest, draft-message, metric, watch, choice, alert, file, image. A field outside the schema, a value over its
   limit or a non-HTTPS url is refused with a W1xx code and the path of the field; fix it and report again.

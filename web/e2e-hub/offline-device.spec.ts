@@ -109,24 +109,29 @@ test('2. the service worker keeps the app, the page keeps the chat', async () =>
     timeout: 30_000,
   });
   await expect
-    .poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null), { timeout: 20_000 })
-    .toBe(true);
-  await expect
     .poll(
       () =>
         page.evaluate(async () => {
-          const names = await caches.keys();
-          const pageCache = names.find((n) => n.startsWith('hx-app:') && n.endsWith(':page'));
-          const appCache = names.find((n) => n.startsWith('hx-app:') && !n.endsWith(':page'));
-          if (!pageCache || !appCache) return 0;
+          const script = navigator.serviceWorker.controller?.scriptURL;
+          const build = document.querySelector<HTMLMetaElement>(
+            'meta[name="harnessly-workspace-build"]',
+          )?.content;
+          if (!script || new URL(script).searchParams.get('workspace') !== '1' || !build) return false;
+          const base = new URL(document.baseURI);
+          const key = 'hx-app:' + encodeURIComponent(base.pathname) + ':' + build;
+          if (!(await caches.has(key))) return false;
+          const cache = await caches.open(key);
+          const shell = await cache.match(new URL('_workspace-shell', base).href);
           return (
-            (await (await caches.open(pageCache)).keys()).length *
-            (await (await caches.open(appCache)).keys()).length
+            shell?.headers.get('X-Harnessly-Workspace-Build') === build &&
+            (await cache.keys()).some((request) =>
+              new URL(request.url).pathname.startsWith(base.pathname + 'assets/'),
+            )
           );
         }),
       { timeout: 30_000 },
     )
-    .toBeGreaterThan(0);
+    .toBe(true);
   // The feed is written to the device on its own beat (FEEDS_DELAY_MS), into the person's IndexedDB.
   await expect
     .poll(
@@ -156,6 +161,8 @@ test('2. the service worker keeps the app, the page keeps the chat', async () =>
 
 test('3. offline, the same app opens with the chat and says it is offline', async () => {
   await context.setOffline(true);
+  await page.goto(`${stack.hub}/agents/`);
+  await expect(page.locator('.hx-brand')).toBeVisible({ timeout: 30_000 });
   await page.goto(chatUrl);
   // The app, not a reader: the sidebar and its brand, the chat from the device.
   await expect(page.locator('.hx-brand')).toBeVisible({ timeout: 30_000 });

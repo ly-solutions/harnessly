@@ -75,6 +75,7 @@ func (s *Service) logout(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	s.clearCookie(w)
+	w.Header().Set("Clear-Site-Data", `"cache"`)
 	httpx.NoContent(w)
 	return nil
 }
@@ -91,6 +92,7 @@ func (s *Service) logoutAll(w http.ResponseWriter, r *http.Request, p *Principal
 	s.Audit(ctx, p.User.ID, "logout_all", r, "")
 	s.sessionsEnded(p.User.ID)
 	s.clearCookie(w)
+	w.Header().Set("Clear-Site-Data", `"cache"`)
 	httpx.NoContent(w)
 	return nil
 }

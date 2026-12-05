@@ -246,18 +246,27 @@ func (a *api) automationStart(c *call) {
 		c.fail(400, msgEmptyAutomation.String())
 		return
 	}
-	model := any("sonnet")
-	if m, ok := c.str("model"); ok {
-		model = m
+	mode, _ := c.str("safetyMode")
+	readOnly := mode == SafetyReadOnlyDraft
+	provider := agents.Claude
+	var choice *agents.Launch
+	var refusal string
+	if tier, ok := c.str("tier"); ok && tier != "" {
+		provider, choice, refusal = a.d.Agents.SelectTier(tier, readOnly)
+	} else {
+		model := any("sonnet")
+		if m, ok := c.str("model"); ok {
+			model = m
+		}
+		choice, refusal = a.d.Agents.ValidateLaunch(agents.Claude, model, nil)
 	}
-	choice, refusal := a.d.Agents.ValidateLaunch(agents.Claude, model, nil)
 	if refusal != "" {
 		c.fail(400, refusal)
 		return
 	}
 	// A run fed by someone else's words (the hub's Dot on an outside letter or chat) starts able only to read:
 	// the CLI's restricted mode, not words of the prompt.
-	if mode, _ := c.str("safetyMode"); mode == SafetyReadOnlyDraft {
+	if readOnly {
 		if choice == nil {
 			choice = &agents.Launch{}
 		}
@@ -284,7 +293,7 @@ func (a *api) automationStart(c *call) {
 	if ordinary, _ := c.field("ordinaryThread"); ordinary == true && !hidden && from != nil && from.App == "dot" {
 		meta = jsvalue.NewObject("from", jsvalue.NewObject("app", from.App, "label", from.Label, "title", from.Title))
 	}
-	conv := a.start(c, launch.Options{Provider: agents.Claude, WorkspaceID: ws, Prompt: &prompt, Launch: choice, Cwd: cwd, Env: env,
+	conv := a.start(c, launch.Options{Provider: provider, WorkspaceID: ws, Prompt: &prompt, Launch: choice, Cwd: cwd, Env: env,
 		Meta: meta})
 	if conv != nil {
 		if hidden && from != nil && from.App == "dot" {

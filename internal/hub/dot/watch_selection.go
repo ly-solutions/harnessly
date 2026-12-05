@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/ly-solutions/harnessly/internal/hub/auth"
@@ -77,9 +78,6 @@ func (s *Service) editWatchQuestion(ctx context.Context, owner, id string, quest
 				}
 			}
 		}
-		if ask.Connection == "" || ask.Version == 0 {
-			return httpx.Invalid("question", "Подключение для этого вопроса недоступно")
-		}
 		if err := edit(q, ask); err != nil {
 			return err
 		}
@@ -98,10 +96,15 @@ func (s *Service) editWatchQuestion(ctx context.Context, owner, id string, quest
 
 func (s *Service) setWatchSelection(ctx context.Context, owner, id string, in watchSelectionInput) (Message, error) {
 	label := strings.TrimSpace(in.Label)
-	if s.d.Sources == nil || label == "" || utf8.RuneCountInString(label) > 240 || strings.EqualFold(label, "Ни за чем") {
+	if s.d.Sources == nil || label == "" || utf8.RuneCountInString(label) > 2000 || strings.EqualFold(label, "Ни за чем") {
 		return Message{}, httpx.Invalid("label", "Укажите, за чем следить")
 	}
 	var sourceChanged bool
+	// What Metis is told is read before the transaction, not inside it.
+	var requestContext string
+	if in.Custom && in.Enabled {
+		requestContext = s.scoutContextForReply(ctx, owner)
+	}
 	msg, err := s.editWatchQuestion(ctx, owner, id, in.Question, func(q store.Q, ask *WatchQuestion) error {
 		var item *WatchSelection
 		for i := range ask.Selections {
@@ -133,7 +136,19 @@ func (s *Service) setWatchSelection(ctx context.Context, owner, id string, in wa
 		if in.Remove && !item.Custom {
 			return httpx.Invalid("remove", "Можно убрать только свой пункт")
 		}
+		wasRemoved, hadError := item.Removed, item.Error != ""
 		item.Enabled, item.Removed, item.Error = in.Enabled && !in.Remove, in.Remove, ""
+		if item.Custom {
+			// A custom item is a request to Metis, never a recipe of one connection: Metis decides if it is a
+			// routine, a trigger or a question, and answers in the feed under the person's own words.
+			if !item.Enabled || item.RunID != "" || item.Request != "" && !wasRemoved && !hadError {
+				return nil
+			}
+			return s.sendWatchRequest(ctx, q, owner, id, item, requestContext)
+		}
+		if ask.Connection == "" || ask.Version == 0 {
+			return httpx.Invalid("question", "Подключение для этого вопроса недоступно")
+		}
 		if item.SourceID != "" {
 			err := s.d.Sources.SetScoutSelectionEnabled(ctx, q, owner, ask.Connection, item.SourceID, item.Enabled)
 			if errors.Is(err, sources.ErrScoutBudget) {
@@ -188,6 +203,36 @@ func (s *Service) setWatchSelection(ctx context.Context, owner, id string, in wa
 	s.dispatchAsync()
 	return msg, nil
 }
+
+// sendWatchRequest hands the person's own item to Metis as a message in the feed under the card, like any reply.
+func (s *Service) sendWatchRequest(ctx context.Context, q store.Q, owner, card string, item *WatchSelection, state string) error {
+	text := strings.TrimSpace(item.Label)
+	user, err := s.appendMessage(ctx, q, Message{UserID: owner, Role: RoleUser, Body: text, ReplyTo: card, SourceKind: SourceOwn})
+	if err != nil {
+		return err
+	}
+	run, err := s.queueRun(ctx, q, owner, TriggerUserReply, SourceOwn, "reply:"+user.ID, "", customWatchContext(text, state, s.d.Now()))
+	if err != nil {
+		return err
+	}
+	item.RunID, item.Request, item.Note = run.ID, user.ID, ""
+	return nil
+}
+
+// customWatchRules is what Metis is told about an item the person wrote in the «Можно следить» card.
+const customWatchRules = `Это свой пункт из карточки «Можно следить»: просьба к тебе, а не рецепт опроса одного подключения. Реши сам, что это, и сделай:
+- расписание, дайджест или отчёт («каждый понедельник», «по пятницам утром», «еженедельно») — создай регулярную задачу инструментом routine_create (или «harnessly routine create»), не cron и не /loop. Время по Москве: --cron в зоне МСК и --words словами человека. Если времена разные и один cron их не выражает (понедельник 19:00 и пятница 09:00), сделай по одной задаче на каждое время с одним брифом и названием вроде «Дайджест Тиксли — понедельник вечером». В --prompt положи полный бриф для агента, который не видит этот чат: что собрать и откуда, для кого и в каком формате, что считать «на что обратить внимание». Окружение у такой задачи полное: Лейкхаус, PostHog, Grafana, CRM, трекер, логи и остальные подключения через harnessly-hub, бери данные из всех систем, которые нужны по смыслу, а не из одной. Если человек написал «для бизнес-руководителя, не технический» — пиши простым языком, цифры с «что это значит» и «куда смотреть». Канал: notice, если человек не назвал другой.
+- ожидание события («скажи, когда придёт…», «следи за…») — триггер через trigger_add (draft, если нет готового пресета) или ожидание Дота; в подключении, которое просто хранит данные (Лейкхаус), событий нет, там расписание и запрос, а не триггер.
+- если по тексту нельзя понять, расписание это или событие, или не хватает главного (когда, что именно) — задай один короткий уточняющий вопрос в этом треде и ничего не создавай.
+Не отвечай «не удалось подобрать опрос» и не превращай текст в опрос одного подключения. В ответе, одной-двумя строками без служебных слов: что создал (название), когда сработает в словах и куда придёт результат. Не ставь --outcome quiet: человек ждёт ответ.`
+
+func customWatchContext(text, state string, now time.Time) string {
+	msk := now.UTC().In(time.FixedZone("MSK", 3*3600)).Format("2006-01-02 15:04")
+	return customWatchMarker + text + "\n\n" + customWatchRules + "\nСейчас по Москве: " + msk + "\nСостояние источников и ожиданий в хабе:\n" + state
+}
+
+// customWatchMarker opens a run's context when it carries a card item, so its report can close that item.
+const customWatchMarker = "Свой пункт карточки слежки:\n"
 
 func (s *Service) finishWatchSelection(ctx context.Context, run WorkerRun, target scoutTarget, rep WorkerReport) (*Message, error) {
 	pick := target.Selection

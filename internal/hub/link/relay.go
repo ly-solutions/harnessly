@@ -75,6 +75,8 @@ func MapError(err error, op string) error {
 		return httpx.Conflict(reason, "Уже выполняется другая операция на этой машине").With("agentError", ae.Text)
 	case hubproto.CodeNotFound:
 		return httpx.New(http.StatusNotFound, "not_found", "Машина не нашла такую операцию").With("agentError", ae.Text)
+	case hubproto.CodeNoLogin:
+		return httpx.New(http.StatusConflict, ae.Code, "На машине нужен вход в провайдер").With("op", op)
 	case hubproto.CodeInvalid:
 		return httpx.New(http.StatusBadRequest, "invalid_request", "Машина не приняла запрос").With("agentError", ae.Text)
 	default:

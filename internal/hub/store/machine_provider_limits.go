@@ -18,10 +18,22 @@ type ProviderWindow struct {
 
 // PutProviderWindow replaces the machine's reading of one window.
 func (s Store) PutProviderWindow(ctx context.Context, w ProviderWindow) error {
-	_, err := s.q.Exec(ctx, `INSERT INTO machine_provider_limits (machine_id, provider, win, used_pct, resets_at, sampled_at)
+	return s.putProviderWindow(ctx, w, false)
+}
+
+// PutProviderWindowIfNewer ignores delayed samples from a machine's usage feed.
+func (s Store) PutProviderWindowIfNewer(ctx context.Context, w ProviderWindow) error {
+	return s.putProviderWindow(ctx, w, true)
+}
+
+func (s Store) putProviderWindow(ctx context.Context, w ProviderWindow, newerOnly bool) error {
+	query := `INSERT INTO machine_provider_limits (machine_id, provider, win, used_pct, resets_at, sampled_at)
 		VALUES (?, ?, ?, ?, ?, ?)
-		ON CONFLICT (machine_id, provider, win) DO UPDATE SET used_pct = excluded.used_pct, resets_at = excluded.resets_at, sampled_at = excluded.sampled_at`,
-		w.MachineID, w.Provider, w.Window, w.UsedPct, w.ResetsAt, w.SampledAt)
+		ON CONFLICT (machine_id, provider, win) DO UPDATE SET used_pct = excluded.used_pct, resets_at = excluded.resets_at, sampled_at = excluded.sampled_at`
+	if newerOnly {
+		query += " WHERE excluded.sampled_at >= machine_provider_limits.sampled_at"
+	}
+	_, err := s.q.Exec(ctx, query, w.MachineID, w.Provider, w.Window, w.UsedPct, w.ResetsAt, w.SampledAt)
 	return err
 }
 

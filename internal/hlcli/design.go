@@ -525,6 +525,10 @@ func (c *cli) hook(args []string) error {
 	if len(args) == 1 && args[0] == "role-guard" {
 		return c.roleGuard()
 	}
+	if len(args) == 1 && args[0] == "read-guard" {
+		// The read step of a Metis run: allows what reads, refuses what writes.
+		return c.readGuard()
+	}
 	if len(args) == 1 && args[0] == "voice-guard" {
 		return c.voiceGuard(false)
 	}
@@ -536,7 +540,7 @@ func (c *cli) hook(args []string) error {
 		return nil
 	}
 	if len(args) != 1 || (args[0] != "design-guard" && args[0] != "design-release") {
-		return usageErr("hook status <event>|design-guard|design-release|voice-guard [--agent codex]|app-guard --policy <file> [--agent codex]|app-context --policy <file>|app-context --live|app-validate --policy <file> --event PostToolUse|Stop")
+		return usageErr("hook status <event>|design-guard|design-release|voice-guard [--agent codex]|read-guard|app-guard --policy <file> [--agent codex]|app-context --policy <file>|app-context --live|app-validate --policy <file> --event PostToolUse|Stop")
 	}
 	if args[0] == "design-release" {
 		c.releaseLeases()

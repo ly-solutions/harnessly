@@ -405,10 +405,10 @@ func (s *Service) appendMessage(ctx context.Context, db store.Q, m Message) (Mes
 		return Message{}, err
 	}
 	if _, err := db.Exec(ctx, `INSERT INTO dot_messages
-		(id, user_id, role, body, step_note, attachment_json, actions_json, source_kind, watch_item_id, worker_chat_id, worker_machine_id, telegram_sent_at, created_at, reply_to, result_json, thread_id)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''))`,
+		(id, user_id, role, body, step_note, attachment_json, actions_json, source_kind, watch_item_id, worker_chat_id, worker_machine_id, telegram_sent_at, created_at, reply_to, result_json, thread_id, area, importance, importance_why)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?)`,
 		m.ID, m.UserID, m.Role, m.Body, m.StepNote, attJSON, string(actBytes), m.SourceKind,
-		m.WatchItemID, m.WorkerChatID, m.WorkerMachineID, m.TelegramSentAt, m.CreatedAt, m.ReplyTo, string(resultJSON), m.ThreadID); err != nil {
+		m.WatchItemID, m.WorkerChatID, m.WorkerMachineID, m.TelegramSentAt, m.CreatedAt, m.ReplyTo, string(resultJSON), m.ThreadID, m.Area, m.Importance, m.ImportanceWhy); err != nil {
 		return Message{}, err
 	}
 	return m, nil
@@ -416,7 +416,7 @@ func (s *Service) appendMessage(ctx context.Context, db store.Q, m Message) (Mes
 
 const messageColumns = `id, user_id, role, body, step_note, attachment_json, actions_json,
 	source_kind, watch_item_id, worker_chat_id, worker_machine_id, telegram_sent_at, created_at,
-	COALESCE(reply_to, ''), COALESCE(pinned, 0), COALESCE(result_json, ''), COALESCE(thread_id, '')`
+	COALESCE(reply_to, ''), COALESCE(pinned, 0), COALESCE(result_json, ''), COALESCE(thread_id, ''), COALESCE(area, ''), COALESCE(importance, 0), COALESCE(importance_why, '')`
 
 // ListMessages returns the person's recent Dot chat messages in chronological order.
 func (s *Service) ListMessages(ctx context.Context, userID string, limit int) ([]Message, error) {
@@ -458,7 +458,7 @@ func scanMessage(row interface{ Scan(...any) error }) (Message, error) {
 	var attRaw, actRaw, resultRaw string
 	if err := row.Scan(&m.ID, &m.UserID, &m.Role, &m.Body, &m.StepNote, &attRaw, &actRaw,
 		&m.SourceKind, &m.WatchItemID, &m.WorkerChatID, &m.WorkerMachineID, &m.TelegramSentAt,
-		&m.CreatedAt, &m.ReplyTo, &m.Pinned, &resultRaw, &m.ThreadID); err != nil {
+		&m.CreatedAt, &m.ReplyTo, &m.Pinned, &resultRaw, &m.ThreadID, &m.Area, &m.Importance, &m.ImportanceWhy); err != nil {
 		return Message{}, err
 	}
 	if attRaw != "" {
@@ -519,12 +519,16 @@ func (s *Service) completeMessageAction(ctx context.Context, userID, msgID, acti
 				return s.sendDraft(ctx, userID, msgID, actionID, doneText, text)
 			}
 			if !m.Actions[i].Done && m.Actions[i].Kind == "start_task" {
-				label, convID, err := s.startTaskChat(ctx, userID, m, m.Actions[i].Payload)
+				label, chat, err := s.startTaskRunner(ctx, userID, m, m.Actions[i].Payload)
 				if err != nil {
 					return Message{}, err
 				}
+				convID := chat.Conv
 				if label != "" {
 					m.Actions[i].DoneText = label
+				}
+				if convID != "" {
+					m.Actions[i].Chat = &chat
 				}
 				if m.WatchItemID != "" && convID != "" {
 					_, _ = s.AddItemLink(ctx, userID, m.WatchItemID, ItemLink{
@@ -563,9 +567,9 @@ func (s *Service) completeMessageAction(ctx context.Context, userID, msgID, acti
 	return m, nil
 }
 
-// startTaskChat promotes a read-only Dot task card into a full visible coding conversation on the person's healthy
+// startTaskRunner promotes a read-only Dot task card into a full visible coding conversation on the person's healthy
 // online machine, with built-in ground-truth verification and validation guardrails.
-func (s *Service) startTaskChat(ctx context.Context, userID string, msg Message, rawPayload string) (string, string, error) {
+func (s *Service) startTaskRunner(ctx context.Context, userID string, msg Message, rawPayload string) (string, TaskChat, error) {
 	var p taskWorkPayload
 	if json.Unmarshal([]byte(rawPayload), &p) != nil {
 		p.Key = strings.TrimSpace(rawPayload)
@@ -573,11 +577,11 @@ func (s *Service) startTaskChat(ctx context.Context, userID string, msg Message,
 	p.Key = strings.TrimSpace(p.Key)
 	p.URL = strings.TrimSpace(p.URL)
 	if p.Key == "" && p.URL == "" {
-		return "", "", httpx.New(http.StatusBadRequest, "bad_task", "Не удалось определить задачу для запуска")
+		return "", TaskChat{}, httpx.New(http.StatusBadRequest, "bad_task", "Не удалось определить задачу для запуска")
 	}
 	machineID := s.connectedMachineFor(ctx, userID, msg.WorkerMachineID)
 	if machineID == "" || s.d.Links == nil {
-		return "", "", httpx.New(http.StatusBadGateway, "no_machine_online", "Нет рабочей машины на связи, чтобы взять задачу в работу")
+		return "", TaskChat{}, httpx.New(http.StatusBadGateway, "no_machine_online", "Нет рабочей машины на связи, чтобы взять задачу в работу")
 	}
 	target := p.Key
 	if target == "" {
@@ -589,6 +593,8 @@ func (s *Service) startTaskChat(ctx context.Context, userID string, msg Message,
 	prompt.WriteString("Возьми в работу задачу ")
 	prompt.WriteString(target)
 	prompt.WriteString(".\n")
+	// The feed draws the runner's plan live: a plan from the first step is what makes it readable.
+	prompt.WriteString("0. С первого шага веди план работы (TodoWrite в Claude Code, update_plan в Codex): 3–6 шагов простыми словами, ровно один шаг «в работе», обновляй его по ходу — человек видит план живьём в ленте.\n")
 	if p.Key != "" {
 		prompt.WriteString("1. Сначала проверь реальность: прочитай детали и комментарии через `harnessly issue ")
 		prompt.WriteString(p.Key)
@@ -611,6 +617,8 @@ func (s *Service) startTaskChat(ctx context.Context, userID string, msg Message,
 		"resultToken":   rawTok,
 		"limitContinue": true,
 		"safetyMode":    SafetyFull,
+		"tier":          "balanced",
+		"model":         "sonnet",
 		"from": map[string]any{
 			"app":    "dot",
 			"label":  "Дот",
@@ -619,7 +627,7 @@ func (s *Service) startTaskChat(ctx context.Context, userID string, msg Message,
 	}
 	raw, err := s.d.Links.Do(ctx, machineID, opConversationsStart, params, startTimeout)
 	if err != nil {
-		return "", "", httpx.New(http.StatusBadGateway, "task_start_failed", "Не удалось запустить чат по задаче: "+err.Error())
+		return "", TaskChat{}, httpx.New(http.StatusBadGateway, "task_start_failed", "Не удалось запустить чат по задаче: "+err.Error())
 	}
 	var started struct {
 		ConversationID string `json:"conversationId"`
@@ -629,7 +637,7 @@ func (s *Service) startTaskChat(ctx context.Context, userID string, msg Message,
 	if p.Key != "" {
 		label = "В работе · " + p.Key
 	}
-	return label, started.ConversationID, nil
+	return label, TaskChat{Machine: machineID, Conv: started.ConversationID, StartedAt: store.Ms(s.d.Now()), Key: p.Key}, nil
 }
 
 // hasRecentTaskStart prevents auto-starting the same issue key twice within 24 hours.

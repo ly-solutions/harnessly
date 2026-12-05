@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/connectors"
+	"github.com/ly-solutions/harnessly/internal/connectors/mcprecipe"
 	"github.com/ly-solutions/harnessly/internal/hub/sources"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
 )
@@ -99,13 +101,19 @@ func (s *Service) dailyScoutAccounts(ctx context.Context, owner string, now time
 	if err != nil {
 		return nil, err
 	}
+	manual, err := s.enabledSourceTools(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
 	seen := make(map[string]bool)
 	var out []dailyScoutAccount
 	for _, c := range conns {
-		if scoutUtility(c.Name) || seen[c.Connection] {
+		// One service reached through several connections (another machine, another account) is checked once.
+		service := serviceKey(c.Name)
+		if scoutUtility(c.Name) || seen[c.Connection] || seen["service:"+service] {
 			continue
 		}
-		seen[c.Connection] = true
+		seen[c.Connection], seen["service:"+service] = true, true
 		entry := dailyScoutAccount{Connection: c.Connection, Version: c.Version, Name: c.Name}
 		var hasSource, pending, reads int
 		err = s.d.DB.QueryRow(ctx, `SELECT
@@ -120,6 +128,7 @@ func (s *Service) dailyScoutAccounts(ctx context.Context, owner string, now time
 		if pending > 0 {
 			continue
 		}
+		hasSource += len(manual[service])
 		if hasSource == 0 {
 			entry.Add = true
 			entry.Reasons = append(entry.Reasons, "для подключения пока нет опроса")
@@ -131,9 +140,14 @@ func (s *Service) dailyScoutAccounts(ctx context.Context, owner string, now time
 			entry.Noise = true
 			entry.Reasons = append(entry.Reasons, "у событий мало подтверждений или несколько помечены «Не моё»")
 		}
+		// What already watches this service counts whichever connection or hand it came from.
 		available := map[string]bool{}
+		for _, tool := range manual[service] {
+			available[tool] = true
+			entry.Existing = append(entry.Existing, tool)
+		}
 		for _, p := range polls {
-			if p.Connection == c.Connection {
+			if serviceKey(p.Name) == service {
 				available[p.Recipe.Tool] = true
 				entry.Existing = append(entry.Existing, p.Recipe.Tool)
 			}
@@ -270,9 +284,10 @@ func (s *Service) finishDailyScout(ctx context.Context, run WorkerRun, rep Worke
 	for _, choice := range report.Choices {
 		choices[choice.Connection] = append(choices[choice.Connection], choice)
 	}
+	listed := map[string]bool{}
 	for _, account := range accounts {
 		list := choices[account.Connection]
-		if len(list) == 0 && !isLakehouseScout(account.Name) {
+		if len(list) == 0 {
 			continue
 		}
 		options, err := s.d.Sources.ScoutOptions(ctx, run.UserID, account.Connection, account.Version)
@@ -293,6 +308,7 @@ func (s *Service) finishDailyScout(ctx context.Context, run WorkerRun, rep Worke
 				if stringsIn(account.Repair, choice.Replace) && !choice.Offer {
 					err := s.d.Sources.RepairScoutPoll(ctx, run.UserID, account.Connection, account.Version, choice.Replace, choice.ScoutChoice)
 					if err == nil {
+						listed[strings.ToLower(watchRow(account.Name, "", option).Name)] = true
 						result.Added = append(result.Added, watchRow(account.Name, choice.Replace, option))
 						used[option.Tool] = true
 					} else if !errors.Is(err, sources.ErrNotFound) {
@@ -304,6 +320,12 @@ func (s *Service) finishDailyScout(ctx context.Context, run WorkerRun, rep Worke
 			if !account.Add || stringsIn(account.Existing, option.Tool) {
 				continue
 			}
+			// The same line is shown once, however many connections or choices carry it.
+			name := strings.ToLower(watchRow(account.Name, "", option).Name)
+			if listed[name] {
+				continue
+			}
+			listed[name] = true
 			used[option.Tool] = true
 			if choice.Offer {
 				id := "watch_offer_" + fmt.Sprint(len(result.Offer))
@@ -323,14 +345,14 @@ func (s *Service) finishDailyScout(ctx context.Context, run WorkerRun, rep Worke
 				result.Added = append(result.Added, watchRow(account.Name, source.ID, option))
 			}
 		}
-		if account.Add && isLakehouseScout(account.Name) && len(used) == 0 && len(result.Ask) == 0 {
-			result.Ask = append(result.Ask, WatchQuestion{Name: "Лейкхаус", Question: "За чем следить в Лейкхаусе?",
-				Options: []string{"Выручка за день", "Новые организаторы"}, Connection: account.Connection, Version: account.Version})
-		}
 	}
-	if len(result.Added)+len(result.Offer)+len(result.Ask) == 0 {
+	if len(result.Added)+len(result.Offer) == 0 {
 		return nil, nil
 	}
+	// One block for the person's own wish: it goes to Metis, who decides what it is. A data source such as the
+	// lakehouse gets no question of its own: it holds data, not events.
+	result.Ask = append(result.Ask, WatchQuestion{Name: "Своё", Kind: "request", Options: []string{},
+		Question: "Чего ещё не хватает? Напиши Метису: событие, дайджест или расписание."})
 	msg, err := s.AppendMessage(ctx, message)
 	return &msg, err
 }
@@ -342,4 +364,41 @@ func stringsIn(list []string, value string) bool {
 		}
 	}
 	return false
+}
+
+// serviceKey names a service the way people do: "PostHog · mac" and "PostHog" are one.
+func serviceKey(name string) string {
+	name = strings.ToLower(strings.TrimSpace(name))
+	if i := strings.Index(name, " ·"); i > 0 {
+		name = name[:i]
+	}
+	return strings.TrimSpace(name)
+}
+
+// enabledSourceTools are the read tools of every enabled source the person has, made by hand or by the scout,
+// by service: what is already watched is not offered again.
+func (s *Service) enabledSourceTools(ctx context.Context, owner string) (map[string][]string, error) {
+	rows, err := s.d.DB.Query(ctx, `SELECT c.name, v.spec FROM sources src
+		JOIN connections c ON c.id=src.connection_id
+		JOIN source_versions v ON v.source_id=src.id AND v.hash=src.approved_version
+		WHERE src.owner_id=? AND src.enabled=1`, owner)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string][]string{}
+	for rows.Next() {
+		var name, raw string
+		if err := rows.Scan(&name, &raw); err != nil {
+			return nil, err
+		}
+		var spec connectors.SourceSpec
+		var recipe mcprecipe.Recipe
+		if json.Unmarshal([]byte(raw), &spec) != nil || json.Unmarshal(spec.Recipe, &recipe) != nil {
+			continue
+		}
+		key := serviceKey(name)
+		out[key] = append(out[key], recipe.Tool)
+	}
+	return out, rows.Err()
 }

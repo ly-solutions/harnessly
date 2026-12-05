@@ -4,6 +4,7 @@ package buildinfo
 import (
 	"os"
 	"regexp"
+	"runtime/debug"
 	"strings"
 )
 
@@ -16,7 +17,26 @@ var Version = "dev"
 
 var version = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$`)
 
-func init() { Version = resolve(Version, os.Getenv("HUB_VERSION")) }
+var Revision string
+
+func init() {
+	if linked, ok := strings.CutPrefix(Version, "dev-"); ok {
+		Revision = linked
+	}
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, setting := range info.Settings {
+			if setting.Key == "vcs.revision" && Revision == "" {
+				Revision = setting.Value
+			}
+		}
+	}
+	Version = resolve(Version, os.Getenv("HUB_VERSION"))
+}
+
+// CurrentRef accepts the running version or an unambiguous prefix of its build revision.
+func CurrentRef(ref string) bool {
+	return ref == "" || ref == Version || (len(ref) >= 7 && strings.HasPrefix(Revision, ref))
+}
 
 // resolve is the version the hub says: the linked one, unless it is a development build and HUB_VERSION names one.
 func resolve(linked, env string) string {

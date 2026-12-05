@@ -44,6 +44,7 @@ var MadeFromKinds = []MadeFromKind{MadeFromSubagent, MadeFromSubchat}
 // MadeFrom is the subagent or delegated chat that made a thing: the chat that started them inherits all they made. ID
 // is the subchat's conversation id or the subagent's id; Title its name, "" when unknown.
 type MadeFrom struct {
+	ViaID string       `json:"viaId,omitempty"`
 	Kind  MadeFromKind `json:"kind"`
 	ID    string       `json:"id"`
 	Title string       `json:"title"`
@@ -81,8 +82,10 @@ const MadeTaskChildrenMax = 50
 
 // MadeItem is one thing the chat made or touched. Ref is the page's URL for a doc or a board (a board keeps its ?k=
 // key, it is what opens it; never show it), the design's id for a design, the task's address for a task. Title is "" when the runtime does not know
-// it. Op is "created" or "changed" (opening counts as changed). Cover and DesignKind are set for a design only.
+// it. ReadOnly marks a page seen without a write. Cover and DesignKind are set for a design only.
 type MadeItem struct {
+	Written    bool        `json:"written,omitempty"`
+	ReadOnly   bool        `json:"readOnly,omitempty"`
 	Kind       MadeKind    `json:"kind"`
 	Ref        string      `json:"ref"`
 	Title      string      `json:"title"`

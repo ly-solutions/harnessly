@@ -160,8 +160,56 @@ func TestWorkspaceFilesAreSentGzipped(t *testing.T) {
 		t.Errorf("range: %d %q %q", r.Code, r.Header.Get("Content-Encoding"), r.Body)
 	}
 	page := w.owner.Do("GET", "/agents/", nil, append([]string{"Accept-Encoding", "gzip"}, navigate...)...)
-	if page.Code != 200 || page.Header.Get("Content-Encoding") != "gzip" || page.Header.Get("Cache-Control") != "no-cache" {
+	if page.Code != 200 || page.Header.Get("Content-Encoding") != "gzip" || page.Header.Get("Cache-Control") != "private, no-cache" {
 		t.Errorf("page: %d %v", page.Code, page.Header)
+	}
+}
+
+func TestWorkspaceShellValidatesWithoutSavingMachineSettings(t *testing.T) {
+	const build = "a1b2c3d4e5f6a7b8"
+	w := setupWorkspace(t, fleetOn, hubtest.WithOptions(func(o *api.Options) {
+		index := strings.Replace(workspaceIndex, "</head>",
+			`<meta name="harnessly-workspace-build" content="`+build+`" />`+
+				`<meta name="harnessly-workspace-config" content="" />`+
+				`<meta name="harnessly-shell-protocols" content="2" /></head>`, 1)
+		o.Workspace = fstest.MapFS{"index.html": {Data: []byte(index)}}
+	}))
+	page := w.owner.Do("GET", "/agents/chats/42", nil, navigate...)
+	tag := page.Header.Get("ETag")
+	if page.Code != 200 || tag == "" || page.Header.Get("X-Harnessly-Workspace-Build") != build ||
+		page.Header.Get("Cache-Control") != "private, max-age=0, stale-while-revalidate=60" ||
+		!strings.Contains(strings.Join(page.Header.Values("Vary"), ","), "Cookie") ||
+		strings.Contains(string(page.Body), w.homeName) ||
+		!strings.Contains(string(page.Body), `name="harnessly-workspace-config" content="/agents/_shell-config"`) {
+		t.Fatalf("expected a neutral shell: %s %v", page, page.Header)
+	}
+	if r := w.owner.Do("GET", "/agents/", nil, "If-None-Match", tag, "X-Harnessly-Shell-Protocol", "2"); r.Code != 304 || len(r.Body) != 0 {
+		t.Fatalf("validator for another workspace route: %s", r)
+	}
+	if r := w.owner.Do("GET", "/agents/", nil, "If-None-Match", tag, "X-Harnessly-Shell-Protocol", "1"); r.Code != 426 || r.Header.Get("X-Harnessly-Shell-Upgrade") != "1" {
+		t.Fatalf("protocol must be checked before the validator: %s", r)
+	}
+	config := w.owner.Do("GET", "/agents/_shell-config", nil, "X-Harnessly-Shell-Protocol", "2")
+	if config.Code != 200 || config.Header.Get("Cache-Control") != "no-store" || !strings.Contains(string(config.Body), w.homeName) {
+		t.Fatalf("expected current user settings outside the shell: %s %v", config, config.Header)
+	}
+	if r := w.owner.Do("POST", "/api/auth/logout", map[string]any{}); r.Code != 204 || r.Header.Get("Clear-Site-Data") != `"cache"` {
+		t.Fatalf("logout: %s", r)
+	}
+	if r := w.owner.Do("GET", "/agents/_shell-config", nil); r.Code != 401 {
+		t.Fatalf("old session cannot read the settings: %s", r)
+	}
+	if r := w.owner.Do("GET", "/agents/", nil, append([]string{"If-None-Match", tag}, navigate...)...); r.Code != 302 {
+		t.Fatalf("logout cannot validate an old shell: %s", r)
+	}
+	next := w.s.SignIn("other@example.com")
+	next.NewSpace("Другой")
+	if r := next.Do("GET", "/agents/", nil, "If-None-Match", tag); r.Code != 304 {
+		t.Fatalf("same neutral shell after signing in as someone else: %s", r)
+	}
+	if r := next.Do("GET", "/agents/_shell-config", nil); r.Code != 200 ||
+		strings.Contains(string(r.Body), w.homeName) || strings.Contains(string(r.Body), "productName") {
+		t.Fatalf("account without a home machine receives only defaults: %s", r)
 	}
 }
 

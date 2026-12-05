@@ -1,10 +1,12 @@
 package transcript
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -491,13 +493,13 @@ func (s *codexState) responseItem(p *jsvalue.Object, ts float64) []*jsvalue.Obje
 			s.imageCall = ""
 		}
 		// A script that printed exec_command's whole answer shows the command's output, not the JSON around it.
-		text := codexPrinted(codexOutputText(prop(p, "output")))
+		text, linkText := codexPrinted(codexOutputText(prop(p, "output")))
 		result := codexEntry("tool-result", ts, "toolUseId", callID, "isError", false, "summary", summarizeCodexOutput(text))
 		if text != "" && cardResult(text) == "" {
 			setResultText(result, text)
 		}
 		// The addresses the output names, as Claude's results keep them: a delivered file, a page shown or read.
-		if links := resultLinks(text, false); len(links) > 0 {
+		if links := resultLinks(linkText, false); len(links) > 0 {
 			result.Set("links", links)
 		}
 		if rep, ok := codexPictureReport(text); ok {
@@ -1101,11 +1103,12 @@ func codexOutputText(out any) string {
 // codexPrinted is an output with what a code-mode script printed of exec_command's answers ({"exit_code":0,"output":
 // "…"} on a line) put back as the command's own text: an address in a JSON string ends in an escaped «\n», not a
 // newline.
-func codexPrinted(text string) string {
+func codexPrinted(text string) (display, linkText string) {
 	if !strings.Contains(text, `"output"`) {
-		return text
+		return text, text
 	}
 	lines := strings.Split(text, "\n")
+	linkLines := slices.Clone(lines)
 	for i, line := range lines {
 		if !strings.HasPrefix(line, "{") {
 			continue
@@ -1118,9 +1121,13 @@ func codexPrinted(text string) string {
 		// Only exec_command's answer: a JSON line the command itself printed stays as it is.
 		if json.Unmarshal([]byte(line), &answer) == nil && answer.Output != nil && (answer.ExitCode != nil || answer.WallTime != nil) {
 			lines[i] = *answer.Output
+			linkLines[i] = ""
+			if bytes.Equal(bytes.TrimSpace(answer.ExitCode), []byte("0")) {
+				linkLines[i] = *answer.Output
+			}
 		}
 	}
-	return strings.Join(lines, "\n")
+	return strings.Join(lines, "\n"), strings.Join(linkLines, "\n")
 }
 
 // codexPictureReport finds the report of harnessly's picture tool in an output: at its start (a direct call) or on a

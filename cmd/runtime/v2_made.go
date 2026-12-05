@@ -71,7 +71,7 @@ func (m v2Made) Made(ctx context.Context, conv string) (wire.ChatMade, error) {
 		return wire.ChatMade{}, convo.ErrNotFound
 	}
 	out := wire.ChatMade{Items: []wire.MadeItem{}, Complete: true}
-	c := madeCollect{m: m, ctx: ctx, out: &out, touched: map[string]sources.MadeLink{}, seen: map[string]bool{}}
+	c := madeCollect{m: m, ctx: ctx, out: &out, touched: map[string]sources.MadeLink{}, seen: map[string]int{}}
 	// The chat's own first: a thing it made itself is never shown as a subchat's.
 	if err := c.chat(rec, nil); err != nil {
 		return wire.ChatMade{}, err
@@ -93,7 +93,9 @@ func (m v2Made) Made(ctx context.Context, conv string) (wire.ChatMade, error) {
 	}
 	sort.SliceStable(out.Items, func(i, j int) bool { return out.Items[i].At > out.Items[j].At })
 	if len(out.Items) > wire.MadeMax {
+		sort.SliceStable(out.Items, func(i, j int) bool { return !out.Items[i].ReadOnly && out.Items[j].ReadOnly })
 		out.Items = out.Items[:wire.MadeMax]
+		sort.SliceStable(out.Items, func(i, j int) bool { return out.Items[i].At > out.Items[j].At })
 	}
 	m.readTasks(ctx, out.Items)
 	return out, nil
@@ -165,7 +167,7 @@ type madeCollect struct {
 	out     *wire.ChatMade
 	touched map[string]sources.MadeLink
 	// seen are the things listed, by kind and ref: one made twice is listed once, as its first maker's.
-	seen map[string]bool
+	seen map[string]int
 	// kids are the delegated chats of each chat, by its id.
 	kids map[string][]wire.Conversation
 }
@@ -214,18 +216,28 @@ func (c *madeCollect) transcript(path string, from *wire.MadeFrom, strict bool) 
 		if l.Kind == wire.MadeTask && !wire.MadeWantsTasks(c.ctx) {
 			continue
 		}
-		key := string(l.Kind) + "\x00" + l.Ref
-		if c.seen[key] {
+		key := l.Identity
+		if key == "" {
+			key = string(l.Kind) + "\x00" + l.Ref
+		}
+		item := wire.MadeItem{Kind: l.Kind, Ref: l.Ref, Title: l.Title, Op: l.Op, At: l.At, From: from, ReadOnly: l.ReadOnly,
+			Written: !l.ReadOnly && (l.Kind == wire.MadeDoc || l.Kind == wire.MadeBoard)}
+		if index, exists := c.seen[key]; exists {
+			current := c.out.Items[index]
+			if current.ReadOnly && !item.ReadOnly ||
+				current.Written && item.Written && current.From != nil && item.At > current.At {
+				c.out.Items[index] = item
+			}
 			continue
 		}
-		c.seen[key] = true
-		c.out.Items = append(c.out.Items, wire.MadeItem{Kind: l.Kind, Ref: l.Ref, Title: l.Title, Op: l.Op, At: l.At, From: from})
+		c.seen[key] = len(c.out.Items)
+		c.out.Items = append(c.out.Items, item)
 	}
 	return nil
 }
 
-// inherit adds what the chat's delegated chats made, theirs too, down to madeDepth; each is marked with the subchat
-// of the chat asked about it came through (via; nil at the first level).
+// inherit keeps the actual author of each nested result and the direct subchat
+// through which it belongs to the root conversation.
 func (c *madeCollect) inherit(conv string, depth int, visited map[string]bool, via *wire.MadeFrom) {
 	if depth > madeDepth {
 		return
@@ -235,12 +247,16 @@ func (c *madeCollect) inherit(conv string, depth int, visited map[string]bool, v
 			continue
 		}
 		visited[kid.ID] = true
-		from := via
-		if from == nil {
-			from = &wire.MadeFrom{Kind: wire.MadeFromSubchat, ID: kid.ID, Title: kid.Title}
+		from := &wire.MadeFrom{Kind: wire.MadeFromSubchat, ID: kid.ID, Title: kid.Title}
+		if via != nil {
+			from.ViaID = via.ID
 		}
 		_ = c.chat(kid, from)
-		c.inherit(kid.ID, depth+1, visited, from)
+		root := via
+		if root == nil {
+			root = from
+		}
+		c.inherit(kid.ID, depth+1, visited, root)
 	}
 }
 

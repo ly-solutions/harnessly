@@ -30,7 +30,15 @@ const (
 	// Coordinate: the chat hands work out (delegate_task, the team's task list), reads and checks; it edits no file and
 	// runs no build or test suite itself.
 	Coordinate Role = "coordinate"
+	// Read: the first step of a Metis run: the chat has the person's whole environment to read with — the
+	// plugins, the skills, every MCP server, memory, search — and changes nothing, but for creating a task in the tracker
+	// and the report of its run. A call the rules know to read is allowed outright; any other is refused.
+	Read Role = "read"
 )
+
+// MCPRead tells an MCP call that only reads by the tool's name (mcp__<server>__<tool>) and its arguments; the hook's
+// command sets it (mcpconn.ReadOnlyNamedCall), so that this package needs no MCP. Nil refuses every MCP call.
+var MCPRead func(tool string, args json.RawMessage) bool
 
 var sessionRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
 
@@ -69,7 +77,7 @@ func Of(dir, session string) Role {
 		return None
 	}
 	switch r := Role(strings.TrimSpace(string(raw))); r {
-	case Plan, Coordinate:
+	case Plan, Coordinate, Read:
 		return r
 	}
 	return None
@@ -104,7 +112,10 @@ var substRe = regexp.MustCompile("\\$\\(|`|<\\(|>\\(|(^|[\\s|;&])xargs\\b")
 
 // readOnly tells whether a command line only looks: every step of it is a looking command and it writes no file. A line
 // that runs commands inside it is not taken for a look.
-func readOnly(command string) bool {
+func readOnly(command string) bool { return readLine(command, readOnlyStep) }
+
+// readLine is readOnly with step telling each step of the line.
+func readLine(command string, step func([]string) bool) bool {
 	if substRe.MatchString(command) {
 		return false
 	}
@@ -113,8 +124,8 @@ func readOnly(command string) bool {
 			return false
 		}
 	}
-	for _, step := range splitRe.Split(command, -1) {
-		if !readOnlyStep(strings.Fields(strings.TrimSpace(step))) {
+	for _, part := range splitRe.Split(command, -1) {
+		if !step(strings.Fields(strings.TrimSpace(part))) {
 			return false
 		}
 	}
@@ -215,6 +226,11 @@ func Verdict(r Role, tool, command string) string {
 				"edit files or run commands that write. Send the plan with submit_plan (the tool of the harnessly MCP server), " +
 				"end the turn with [[question]] and wait: once the plan is approved the edits are allowed and you are told to go on."
 		}
+	case Read:
+		return "This step of the run only reads: it may look anywhere (files, the tracker, every connected service " +
+			"through its read tools, skills, search) and create a task (harnessly issue create) or send its report " +
+			"(harnessly dot report), but it changes nothing else. Do not try another way: say in the report what should be " +
+			"done, or create a task for it; the work step that takes the task may act."
 	case Coordinate:
 		if editTools[tool] {
 			return "This chat is the coordinator: it does not edit files itself. Hand the change to a delegated chat " +
@@ -228,12 +244,72 @@ func Verdict(r Role, tool, command string) string {
 	return ""
 }
 
+// readTools are the built-in tools that only read, look up or think, allowed in the read step as they are.
+var readTools = map[string]bool{"Read": true, "Grep": true, "Glob": true, "LS": true, "NotebookRead": true, "Skill": true,
+	"ToolSearch": true, "WebSearch": true, "TodoWrite": true, "Task": true, "Agent": true, "BashOutput": true,
+	"TaskOutput": true, "ListMcpResourcesTool": true, "ReadMcpResourceTool": true}
+
+// readStep is a step of a shell line the read step runs: a look (readOnlyStep), or harnessly's reads, a task's creation
+// and the run's report; never an issue's update or comment, a page's change or a connector's action.
+func readStep(words []string) bool {
+	for len(words) > 0 && strings.Contains(words[0], "=") && !strings.HasPrefix(words[0], "=") {
+		words = words[1:]
+	}
+	switch {
+	case len(words) == 0:
+		return true
+	case words[0] != "harnessly":
+		return readOnlyStep(words)
+	case len(words) < 2:
+		return false
+	}
+	sub := ""
+	if len(words) > 2 {
+		sub = words[2]
+	}
+	switch words[1] {
+	case "issues", "pages", "connections", "connectors", "status":
+		return true
+	case "issue":
+		return sub != "update" && sub != "comment"
+	case "page":
+		return sub != "create" && sub != "update"
+	case "connector":
+		return sub == "read"
+	case "dot":
+		return sub == "report"
+	}
+	return false
+}
+
+// ownCommand is a line that is one of the run's own commands: its report or a task's creation.
+var ownCommand = regexp.MustCompile(`^\s*harnessly\s+(dot\s+report|issue\s+create)\s`)
+
+// ReadAllowed tells a call the read step may make (Read): a reading tool, a shell line of readStep steps, or an MCP
+// call MCPRead knows to read.
+func ReadAllowed(tool, command string, input json.RawMessage) bool {
+	switch {
+	case readTools[tool]:
+		return true
+	case shellTools[tool]:
+		return readLine(command, readStep)
+	case strings.HasPrefix(tool, "mcp__"):
+		return MCPRead != nil && MCPRead(tool, input)
+	}
+	return false
+}
+
 // HookInput is the part of a PreToolUse hook's input read here (Claude Code's and Codex's alike).
 type HookInput struct {
 	ToolName  string `json:"tool_name"`
 	ToolInput struct {
 		Command any `json:"command"`
 	} `json:"tool_input"`
+}
+
+// rawInput is the call's whole input, for the MCP calls of the read step.
+type rawInput struct {
+	ToolInput json.RawMessage `json:"tool_input"`
 }
 
 func (in HookInput) command() string {
@@ -264,6 +340,23 @@ func Answer(raw []byte, r Role) []byte {
 	var in HookInput
 	if json.Unmarshal(raw, &in) != nil || in.ToolName == "" {
 		return nil
+	}
+	if r == Read {
+		var raw2 rawInput
+		_ = json.Unmarshal(raw, &raw2)
+		if ReadAllowed(in.ToolName, in.command(), raw2.ToolInput) {
+			out, _ := json.Marshal(map[string]any{"hookSpecificOutput": map[string]any{
+				"hookEventName": "PreToolUse", "permissionDecision": "allow",
+				"permissionDecisionReason": "the read step of the run: this call only reads",
+			}})
+			return out
+		}
+		// The run's own commands carry free text (quotes, pipes, backticks in a report) the line rules cannot read
+		// through: they are left to the chat's permission rules, which allow them and refuse their writing forms.
+		// Anything else is refused here, whatever the person's own rules would allow.
+		if shellTools[in.ToolName] && ownCommand.MatchString(in.command()) {
+			return nil
+		}
 	}
 	why := Verdict(r, in.ToolName, in.command())
 	if why == "" {

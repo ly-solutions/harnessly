@@ -71,16 +71,40 @@ func (s *Service) Tick(ctx context.Context) {
 	if err := s.DispatchQueued(ctx); err != nil && ctx.Err() == nil {
 		s.d.Log.Warn("dot dispatch queued failed", "error", err)
 	}
+	s.runReplayPass(ctx)
 }
 
 // ReapTimeouts fails any background worker that exceeded the 15-minute hard cap so slots never leak.
 func (s *Service) ReapTimeouts(ctx context.Context) error {
-	now := store.Ms(s.d.Now())
-	_, err := s.d.DB.Exec(ctx, `UPDATE dot_worker_runs
-		SET status = ?, error = ?, finished_at = ?
-		WHERE status = ? AND timeout_at > 0 AND timeout_at <= ?`,
-		RunFailed, "timeout_15m", now, RunRunning, now)
-	return err
+	rows, err := s.d.DB.Query(ctx, `SELECT id,user_id,source_kind,watch_item_id,trigger_kind,prompt_context,result_token_hash
+		FROM dot_worker_runs WHERE status=? AND timeout_at>0 AND timeout_at<=? LIMIT 100`, RunRunning, store.Ms(s.d.Now()))
+	if err != nil {
+		return err
+	}
+	type expired struct {
+		run  WorkerRun
+		hash string
+	}
+	var runs []expired
+	for rows.Next() {
+		var e expired
+		if err := rows.Scan(&e.run.ID, &e.run.UserID, &e.run.SourceKind, &e.run.WatchItemID, &e.run.TriggerKind, &e.run.PromptContext, &e.hash); err != nil {
+			rows.Close()
+			return err
+		}
+		runs = append(runs, e)
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	for _, e := range runs {
+		if err := s.retryWorker(ctx, e.run, e.hash, "timeout_15m"); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // CleanupExpired removes fired reminders whose 14-day TTL has elapsed.
@@ -239,6 +263,7 @@ func (s *Service) DispatchQueued(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	providerStates := map[string]workerProviderState{}
 	for i, r := range queued {
 		paused, err := s.IsPaused(ctx, r.UserID)
 		if err != nil || paused {
@@ -260,10 +285,46 @@ func (s *Service) DispatchQueued(ctx context.Context) error {
 				}
 			}
 		}
+		if machineID != "" {
+			preferred = machineID
+		}
+		hasNoLogin := false
+		machineID = s.connectedMachineMatching(ctx, r.UserID, preferred, func(id string) (float64, bool) {
+			if id == r.MachineID {
+				return 0, false
+			}
+			state, ok := providerStates[id]
+			if !ok {
+				state = s.workerProviderState(ctx, id)
+				providerStates[id] = state
+			}
+			hasNoLogin = hasNoLogin || state.noLogin
+			return state.remaining, state.ready
+		})
 		if machineID == "" {
-			machineID = s.connectedMachineFor(ctx, r.UserID, preferred)
+			// When Claude is logged out or exhausted on every machine, fall back to a connected machine that
+			// advertises healthy tier fallback providers (GPT Luna, GLM Flash, Kimi, etc.) so SelectTier can run.
+			machineID = s.connectedMachineMatching(ctx, r.UserID, preferred, func(id string) (float64, bool) {
+				if id == r.MachineID {
+					return 0, false
+				}
+				state := providerStates[id]
+				return 0, state.fallbackReady
+			})
 		}
 		if machineID == "" {
+			code := ""
+			age := s.d.Now().Sub(time.UnixMilli(r.CreatedAt))
+			if hasNoLogin {
+				code = "no_login"
+			} else if r.MachineID != "" || age >= WorkerTimeout {
+				code = "no_ready_machine"
+			}
+			if code != "" {
+				if err := s.failWorker(ctx, r, RunQueued, "", code); err != nil {
+					return err
+				}
+			}
 			continue
 		}
 		if r.TriggerKind == TriggerDelta {
@@ -286,6 +347,16 @@ func preferredMachineFromContext(raw string) string {
 		return strings.TrimSpace(bus.MachineID)
 	}
 	return ""
+}
+
+// workerTierAndModel picks the fast/cheap tier (Haiku -> GPT Luna -> GLM Flash -> Kimi) for high-volume read-only
+// triage (including radar/grafana/logs/chat/tracker deltas) and scout catalog discovery, while keeping balanced
+// (Sonnet -> GPT Sol) for interactive replies, routines, and full-access runs.
+func workerTierAndModel(run WorkerRun) (tier, model string) {
+	if run.TriggerKind == TriggerScout || (run.TriggerKind == TriggerDelta && run.SafetyMode == SafetyReadOnlyDraft) {
+		return "fast", "haiku"
+	}
+	return "balanced", "sonnet"
 }
 
 func (s *Service) startRunOnMachine(ctx context.Context, run WorkerRun, machineID string) error {
@@ -368,15 +439,16 @@ func (s *Service) startRunOnMachine(ctx context.Context, run WorkerRun, machineI
 		prompt = s.buildWorkerPrompt(run)
 	}
 	params := map[string]any{
-		"workspaceId":   nil,
-		"cwd":           nil,
-		"prompt":        prompt,
-		"runId":         run.ID,
-		"resultToken":   rawTok,
-		"limitContinue": false,
-		"timeoutSec":    int(timeout.Seconds()),
-		"safetyMode":    run.SafetyMode,
-		"env":           s.workerEnv(run, rawTok),
+		"providerPreflight": true,
+		"workspaceId":       nil,
+		"cwd":               nil,
+		"prompt":            prompt,
+		"runId":             run.ID,
+		"resultToken":       rawTok,
+		"limitContinue":     false,
+		"timeoutSec":        int(timeout.Seconds()),
+		"safetyMode":        run.SafetyMode,
+		"env":               s.workerEnv(run, rawTok),
 		"from": map[string]any{
 			"app":    "dot",
 			"label":  "Дот",
@@ -386,6 +458,10 @@ func (s *Service) startRunOnMachine(ctx context.Context, run WorkerRun, machineI
 
 	if routine.Model != "" {
 		params["model"] = routine.Model
+	} else {
+		tier, model := workerTierAndModel(run)
+		params["tier"] = tier
+		params["model"] = model
 	}
 	// A run on someone else's words goes by the read-only operation: a machine too old to start it restricted refuses it
 	// as unknown, and the run fails instead of running unrestricted.
@@ -395,33 +471,72 @@ func (s *Service) startRunOnMachine(ctx context.Context, run WorkerRun, machineI
 	}
 	raw, err := s.d.Links.Do(ctx, machineID, op, params, startTimeout)
 	if err != nil {
-		if errors.Is(err, httpx.ErrMachineOffline) {
-			// Put back in queue so it runs once the machine reconnects.
-			_, _ = s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET status = ?, machine_id = '', started_at = 0, timeout_at = 0 WHERE id = ?`, RunQueued, run.ID)
-			return nil
+		code := workerRetryCode(err.Error())
+		if errors.Is(err, httpx.ErrMachineOffline) || errors.Is(err, context.DeadlineExceeded) {
+			code = "machine_timeout"
 		}
-		_, _ = s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET status = ?, error = ?, finished_at = ? WHERE id = ?`, RunFailed, err.Error(), store.Ms(s.d.Now()), run.ID)
-		return err
+		if code != "" {
+			return s.retryWorker(ctx, run, tokHash, code)
+		}
+		return s.failWorker(ctx, run, RunRunning, tokHash, "start_failed")
 	}
 	var started struct {
 		ConversationID string `json:"conversationId"`
 	}
 	_ = json.Unmarshal(raw, &started)
-	_, err = s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET conversation_id = ? WHERE id = ?`, started.ConversationID, run.ID)
+	_, err = s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET conversation_id = ? WHERE id = ? AND result_token_hash = ? AND status = ?`, started.ConversationID, run.ID, tokHash, RunRunning)
 	return err
 }
+
+// feedTextRule is how a feed line reads (4.12: «очень странные непонятные описания»): what happened in plain words, why
+// it matters to the person, what to do or what Dot does; Moscow time in one form; the service's jargon only in --body.
+const feedTextRule = `Как писать --summary — строку ленты; человек должен понять её за 5 секунд. Хаб сам допишет под ней «Откуда: …» со ссылкой и временем события, но назвать источник словами нужно и тебе.
+1) Первая фраза — что случилось, простыми словами и с источником: «Ромыч написал в Telegram, ждёт ответа», «В задаче HRN-545 статус вернули в New», «Grafana: ночной бэкап дизайна на сервере runner-2 не прошёл».
+2) Вторая — чем это важно человеку (одной фразой, без пересказа событий).
+3) Последняя — одно главное действие: ответить, одобрить, выбрать, открыть, проверить, починить — и виджет для него в --result (черновик ответа kind=message, задача issue, алерт alert, документ doc); это станет главной кнопкой. Или прямо: «От тебя ничего не нужно: <что сделаю или что уже сделано>». Сообщение без действия не отправляй — закрой тихо.
+Время — только по Москве и только в виде «4 дек, 11:55» (или «в 11:55», если сегодня). Никаких UTC, ISO и «Z» — ни в --summary, ни в --body.
+Без жаргона в --summary: имена подов, томов и юнитов, BackoffLimitExceeded, restic, хеши, id прогонов, имена подключений («radar-msk», «conn_…»), «event.new» — только в --body. Пиши как человек: «диск базы zitadel в проде», «кластер в Москве», «сервис бэкапа дизайна». Ключи задач (HRN-545) можно.
+Служебная смена в трекере, которую сделала автоматика (сверка с git вернула статус, бот переназначил) и которая не требует решения человека, — тихо.
+Всегда передавай --area: life — личное (друзья, семья, поездки, тренировки, покупки, здоровье, досуг), work — работа. Личное разбирай так же внимательно, как работу: черновик ответа другу, напоминание, билет.
+«Взял в работу X» пиши, только если передаёшь --watch-kind start_task.
+Всегда передавай --importance 1–5 и --why «одна строка, почему это важно человеку сейчас». Шкала:
+5 — клиент, партнёр или руководство ждёт ответа или решения; жалоба клиента; обращения клиентов без ответа; сбой прода или риск потерять данные (бэкапы не проходят); деньги компании или клиента под угрозой; встреча прямо сейчас или срок сегодня; близкие просят о помощи;
+4 — живой человек в личке ждёт ответа; упоминание или обсуждение в рабочем чате, которое касается человека; встреча или срок в ближайшие дни; цель CRM P0–P1; эпик в работе;
+3 — обычная рабочая задача, личное дело без срока, мелкие личные траты;
+2 — полезно знать, действия не требует;
+1 — шум без контекста: служебные смены в трекере, повторы, автоматика — уйдёт в сводку, а не отдельным сообщением.
+Не молчи, если ждут клиенты, партнёры или покупатели: вопрос или жалоба клиента, обращения в поддержку без ответа, сбой у клиента, деньги — даже если спрашивают не лично человека и это сводка бота. Такое — важность 4–5 и пункт, а не тишина. Важность 4–5 и --outcome quiet вместе не бывают.
+Важность определяет контекст, а не источник: смотри, кто ждёт, есть ли деньги, клиенты, прод, срок, цель, связь с делами на контроле.
+Сообщение рабочего или семейного группового чата без упоминания тебя: прочитай последние сообщения треда. Если там решают что-то, просят команду, назначают срок или встречу, обсуждают клиента, деньги или прод — один пункт: о чём договариваются и что нужно от человека. Болтовня — тихо.
+Своё исходящее сообщение (вопрос, обещание, договорённость) — тоже повод: поищи ответ или контекст в других переписках, задачах и документах и свяжи их; так, например, «Цветы для Элджернона» нашлись в переписке с Соней и Антоном.`
+
+// watchListRule keeps the watch list a reference: an event with little in it made workers act on a case of the
+// list («изменение в k8s → Взял в работу OPS-508»).
+const watchListRule = `Список «на контроле» — справка. Не действуй по делу из него и не упоминай его, если событие не про это дело (в событии нет его ключа, ссылки или темы). Событие, из которого непонятно, что случилось, закрывай тихо.`
+
+// crmTaskRule: a CRM task «Mawø: как идут продажи» was told as «Mawø спрашивает…», to both people at once.
+const crmTaskRule = `Задача CRM (источник crm, триггер task.*) — дело команды, а не вопрос: имя в начале («Mawø: …») — партнёр или тема, а не автор. Никогда не пиши «X спрашивает». Сверь исполнителя: crm execute_tool find_one_task (assigneeId) и find_many_workspace_members по почте человека; задача не на нём — закрой тихо. Сверить не удалось — пиши как о задаче команды («В CRM задача по Mawø: …»), без «спрашивает», «просит» и «ответить ему».`
+
+// commandRule: a refused pipe made workers think all of Bash was refused, and end without a report.
+const commandRule = `Команды запускай по одной: без &&, ; и перенаправлений в файл; пайп в head, tail, grep, wc, sort, uniq, cut, jq можно. Отказ одной команды не запрещает остальные: продолжай другим путём и обязательно отправь dot report.`
 
 // buildWorkerPrompt enforces the core Dot rules:
 // 1) Step 1 = check ground truth reality (git log, tracker, connectors) — close silently if noise or already done.
 // 2) External inputs run strictly in read-only + draft mode.
 // 3) Watch items (alarms/cases) and draft cards flow back through `harnessly dot report`.
 func (s *Service) buildWorkerPrompt(run WorkerRun) string {
-	now := s.d.Now().UTC()
+	watchBlock := s.formatActiveWatchList(run.UserID)
+	if cases := s.caseContextBlock(run); cases != "" {
+		watchBlock += "\n" + cases
+	}
+	return s.renderWorkerPrompt(run, s.d.Now().UTC(), watchBlock)
+}
+
+func (s *Service) renderWorkerPrompt(run WorkerRun, now time.Time, watchBlock string) string {
 	msk := now.In(time.FixedZone("MSK", 3*3600))
 	timeLine := fmt.Sprintf("Сейчас: %s (МСК: %s)", now.Format(time.RFC3339), msk.Format("2006-01-02 15:04"))
-	watchBlock := s.formatActiveWatchList(run.UserID)
 
-	report := `harnessly dot report --summary "<итог>" [--outcome quiet|urgent] [--body "<что проверил>"] [--watch-title "<название>" --watch-wake "<RFC3339 или +2h/+2d>" --watch-kind reminder|case --watch-ref "<ссылка>"] [--watch-done "<id>"] [--draft "<текст черновика>"] [--result '<JSON>']`
+	report := `harnessly dot report --summary "<итог>" [--outcome quiet|urgent] [--body "<что проверил>"] [--watch-title "<название>" --watch-wake "<RFC3339 или +2h/+2d>" --watch-kind reminder|case --watch-ref "<ссылка>"] [--watch-done "<id>"] [--draft "<текст черновика>"] [--result '<JSON>'] --area work|life --importance 1-5 --why "<почему важно>"`
 
 	report += "\n" + widgetcatalog.TreePrompt() + widgetcatalog.Prompt() + "\nСтарая плоская форма с kind принимается по-прежнему. Если есть объект, --result принимает JSON с kind и полями объекта. Виды ticket (from, to, departure, arrival, duration, value), deal (title, subtitle, value, stages, stage), issue или mr (title, status, url), metric или alert (title, metric), doc (title, url), message (recipient, text, chatId) или choice (choices). Каждое предложение должно иметь явное действие, иначе Повестка отклонит отчёт. Если предлагаешь написать человеку, используй только kind=message. Укажи адресата recipient и полный текст для отправки в text. Если известен подтверждённый числовой ID Telegram-чата адресата, укажи chatId, чтобы рядом с черновиком появилась кнопка «Отправить». Название действия отвечает на вопросы «что сделать» и «кому», текст для отправки всегда виден. Для таких предложений не используй choice. Поля URL используют HTTPS. При наличии шаблона используй его. Для другого объекта можно сгенерировать kind=widget с title, html, css, js и data. В html только разметка тела, код отдельно в js, все входные данные в data. Скрипту доступен window.widgetData, сети нет. Выбирай простой видимый блок и проверь корректность разметки. Утренний дайджест передавай одним сообщением с kind=digest и массивом topics из объектов title и lines, если отдельного документа нет. " + documentResultPrompt + "\n" + metricResultPrompt + "\n" + processResultPrompt + "\n" + calendarMediaResultPrompt
 
@@ -437,7 +552,7 @@ func (s *Service) buildWorkerPrompt(run WorkerRun) string {
 
 	if run.SafetyMode == SafetyReadOnlyDraft {
 
-		return fmt.Sprintf(`Ты проактивный агент «Дот» (скрытый воркер). Источник чужой, поэтому этот чат запущен только на чтение: сам ты только сверяешь факты и принимаешь решение.
+		return fmt.Sprintf(`Ты проактивный агент «Дот» (скрытый воркер). Источник чужой, поэтому это шаг разбора: читать можно всё, писать нельзя ничего, кроме задачи в трекере (harnessly issue create) и итога (harnessly dot report). Для чтения у тебя всё окружение человека: скиллы, плагины и их MCP (лейкхаус, CRM, PostHog, Grafana, Radar, логи), harnessly-hub, память, веб-поиск. Нужны цифры (продажи, заказы, ошибки, метрики) — найди их сам читающим запросом, а не проси человека. Запись, отправку и правку оставь шагу работы: опиши их в итоге или заведи задачу.
 %[1]s
 %[2]s
 Шаг 1 (ОБЯЗАТЕЛЬНО): сверь реальность.
@@ -445,6 +560,9 @@ func (s *Service) buildWorkerPrompt(run WorkerRun) string {
 - Если речь о задаче/коде — проверь git log и "harnessly issue КЛЮЧ".
 - Если событие пришло из подключения хаба (source "mcp:…", connection "conn_…"), сверяй его через MCP-сервер harnessly-hub: connections → tool_schema → call (он только читает). Список трекеров и вики — "harnessly connections".
 - Если сверить нечем или команду отклонили — не останавливайся: прими решение по тексту события и всё равно отправь итог. Чат без dot report — сорванный прогон.
+- %[7]s
+- %[8]s
+- %[9]s
 - Жёсткое правило тишины: если это шум, стикер, болтовня без дела, задача уже сделана/закрыта/отменена ИЛИ заблокирована другой незавершённой задачей (например «начинать после X») — ВСЕГДА закрывай тихо (--outcome quiet). НИКОГДА не пиши человеку пустые сводки вроде «статус New, срока нет, срочного ничего, действий не нужно».
 Шаг 2 (решение по задаче или сообщению):
 - Если это реальная инженерная/кодовая задача, назначенная на человека, с понятной постановкой, не заблокирована и не требует физического действия руками (вроде теста микрофона на устройстве) — БЕЗ лишних вопросов отдай её в работу: передай флаги --watch-title "<КЛЮЧ>: <суть>" --watch-kind start_task --watch-ref "<КЛЮЧ>" и в --summary коротко напиши «Взял в работу <КЛЮЧ>: …» (хаб сам поднимет полноценный кодовый чат с тестами и валидацией).
@@ -459,9 +577,10 @@ func (s *Service) buildWorkerPrompt(run WorkerRun) string {
 Если есть batch, оцени основное событие и весь пакет вместе, затем дай один итог.
 
 В конце один раз отправь итог (ОБЯЗАТЕЛЬНО, даже если что-то не получилось — тогда скажи это в --body): %[5]s
-summary — коротко и по-человечески (1–2 предложения, без воды); quiet — закрыть молча, urgent — человеку надо знать сейчас; без --outcome — обычная строка в чате.
+%[10]s
+quiet — закрыть молча, urgent — человеку надо знать сейчас; без --outcome — обычная строка в чате.
 %[6]s`,
-			timeLine, watchBlock, run.TriggerKind, run.PromptContext, report, UrgentRule)
+			timeLine, watchBlock, run.TriggerKind, run.PromptContext, report, UrgentRule, watchListRule, crmTaskRule, commandRule, feedTextRule)
 	}
 	return fmt.Sprintf(`Ты проактивный агент «Дот» (скрытый воркер, без лишнего шума в сайдбаре).
 %[1]s
@@ -476,12 +595,14 @@ summary — коротко и по-человечески (1–2 предлож�
 Если есть batch, оцени основное событие и весь пакет вместе, затем дай один итог.
 
 В конце один раз отправь итог: %[5]s
-summary — то, что увидит человек, коротко и по делу; quiet — закрыть молча, urgent — нужно знать сейчас (уйдёт пушем); без --outcome — обычная строка в чате.
+%[10]s
+%[11]s
+quiet — закрыть молча, urgent — нужно знать сейчас (уйдёт пушем); без --outcome — обычная строка в чате.
 %[9]s
 Если команды dot report нет (старая машина), отправь тот же итог запросом (токен в $%[6]s, не печатай его):
 curl -sS -X POST "http://127.0.0.1:$%[7]s/automations/report" -H 'content-type: application/json' -H "X-Result-Token: $%[6]s" \
   -d '{"runId":"%[8]s","summary":"<итог>","outcome":"","body":""}'`,
-		timeLine, watchBlock, run.TriggerKind, run.PromptContext, report, s.d.TokenEnv, s.d.PortEnv, run.ID, UrgentRule)
+		timeLine, watchBlock, run.TriggerKind, run.PromptContext, report, s.d.TokenEnv, s.d.PortEnv, run.ID, UrgentRule, feedTextRule, watchListRule)
 }
 
 func (s *Service) formatActiveWatchList(userID string) string {
@@ -588,6 +709,9 @@ func (s *Service) HandleReport(ctx context.Context, rep WorkerReport) (*Message,
 	gotHash := hashToken(rep.ResultToken)
 	if storedHash == "" || subtle.ConstantTimeCompare([]byte(storedHash), []byte(gotHash)) != 1 {
 		return nil, httpx.New(http.StatusForbidden, "bad_token", "Неверный токен запуска")
+	}
+	if code := workerRetryCode(rep.Error); code != "" {
+		return nil, s.retryWorker(ctx, run, storedHash, code)
 	}
 	if run.TriggerKind == triggerDraftRewrite {
 		return nil, s.finishDraftRewrite(ctx, run, rep, storedHash)
@@ -725,9 +849,21 @@ func (s *Service) HandleReport(ctx context.Context, rep WorkerReport) (*Message,
 		doneStatus := StatusDone
 		_, _ = s.UpdateWatchItem(ctx, run.UserID, targetID, WatchPatch{Status: &doneStatus})
 	}
+	s.recordCaseEvidence(ctx, run, upsertedIDs, rep.Body)
 	// Never silence a direct user_reply: the person explicitly asked Dot in chat and expects the reply.
 	if (rep.Quiet && run.TriggerKind != TriggerUserReply) || strings.TrimSpace(rep.Body) == "" {
+		s.closeWatchRequest(ctx, run, rep.Error != "")
 		return nil, nil
+	}
+	var problemID string
+	if key := problemKey(run); key != "" && threadID == "" && run.TriggerKind != TriggerUserReply {
+		folded, id, err := s.foldProblem(ctx, run.UserID, key)
+		if err != nil {
+			s.d.Log.Warn("dot problem fold failed", "run", run.ID, "error", err)
+		} else if folded != nil {
+			return folded, nil
+		}
+		problemID = id
 	}
 	var tgSent int64
 	if rep.Urgent && threadID == "" && s.ringUrgent(ctx, run.UserID, "dot-run:"+run.ID, "Дот", rep.Body) {
@@ -741,13 +877,28 @@ func (s *Service) HandleReport(ctx context.Context, rep WorkerReport) (*Message,
 	enrichTelegramDraftAction(&rep, run.PromptContext)
 	enrichTaskWorkAction(&rep, run.PromptContext)
 	s.maybeAutoStartTask(ctx, run, &rep, watchItemID)
+	rep.Body = claimOnlyStarted(rep.Body, rep.Actions)
+	if isWatchRequest(run) && rep.Error == "" {
+		rep.Actions = append(rep.Actions, s.watchRequestRoutines(ctx, run)...)
+	}
 	if run.TriggerKind == TriggerDelta {
 		var event BusDeltaContext
-		if json.Unmarshal([]byte(run.PromptContext), &event) == nil && event.Connection != "" {
+		if json.Unmarshal([]byte(run.PromptContext), &event) == nil && event.Connection != "" && !s.ownTaskEvent(ctx, run.UserID, event) {
 			rep.Actions = append(rep.Actions, ActionButton{ID: "not_mine", Label: "Не моё", Kind: "not_mine", DoneText: "Отмечено"})
 		}
 	}
+	if run.TriggerKind == TriggerDelta && threadID == "" {
+		if line := s.originLine(ctx, run.PromptContext); line != "" && !strings.Contains(rep.Body, "Откуда:") {
+			rep.Body = strings.TrimSpace(rep.Body) + "\n\n" + line
+		}
+	}
+	rep.Importance, rep.ImportanceWhy = importanceFloor(run, rep.Importance, rep.ImportanceWhy)
+	rep.Body, rep.StepNote = mskTimes(rep.Body), mskTimes(rep.StepNote)
 	message := Message{
+		ID:              problemID,
+		Area:            rep.Area,
+		Importance:      rep.Importance,
+		ImportanceWhy:   rep.ImportanceWhy,
 		UserID:          run.UserID,
 		ThreadID:        threadID,
 		ReplyTo:         replyTo,
@@ -770,6 +921,7 @@ func (s *Service) HandleReport(ctx context.Context, rep WorkerReport) (*Message,
 	if err != nil {
 		return nil, err
 	}
+	s.closeWatchRequest(ctx, run, rep.Error != "")
 	return &msg, nil
 }
 
@@ -871,25 +1023,48 @@ func (s *Service) maybeAutoStartTask(ctx context.Context, run WorkerRun, rep *Wo
 	var p taskWorkPayload
 	_ = json.Unmarshal([]byte(rep.Actions[idx].Payload), &p)
 	key := strings.ToUpper(strings.TrimSpace(p.Key))
+	if key == "" {
+		if refs := ExtractRefs(p.URL + " " + rep.Body); len(refs) > 0 {
+			key = strings.ToUpper(refs[0])
+		}
+	}
+	if why := s.autoStartRefusal(ctx, run); why != "" {
+		s.d.Log.Info("dot auto-start task refused", "run", run.ID, "key", key, "why", why)
+		rep.AutoStartTask = false
+		return
+	}
 	if key != "" {
 		if active, err := s.ActiveChatRefs(ctx, run.UserID); err == nil && active[key] {
+			rep.AutoStartTask = false
 			return
 		}
 		if s.hasRecentTaskStart(ctx, run.UserID, key) {
+			rep.AutoStartTask = false
 			return
 		}
 	}
-	label, convID, err := s.startTaskChat(ctx, run.UserID, Message{
+	if !s.starts.take(run.UserID, key, s.d.Now()) {
+		s.d.Log.Info("dot auto-start task refused", "run", run.ID, "key", key, "why", "started already or the hourly limit")
+		rep.AutoStartTask = false
+		return
+	}
+	label, chat, err := s.startTaskRunner(ctx, run.UserID, Message{
 		Body:            strings.TrimSpace(rep.Body),
 		WorkerMachineID: run.MachineID,
 		WatchItemID:     watchItemID,
 	}, rep.Actions[idx].Payload)
 	if err != nil {
 		s.d.Log.Warn("dot auto-start task skipped", "run", run.ID, "key", key, "error", err)
+		s.starts.release(run.UserID, key)
+		rep.AutoStartTask = false
 		return
 	}
+	convID := chat.Conv
 	doneAct := rep.Actions[idx]
 	doneAct.Done = true
+	if convID != "" {
+		doneAct.Chat = &chat
+	}
 	if label != "" {
 		doneAct.DoneText = label
 	}
@@ -904,6 +1079,10 @@ func (s *Service) maybeAutoStartTask(ctx context.Context, run WorkerRun, rep *Wo
 }
 
 func (s *Service) connectedMachineFor(ctx context.Context, userID, preferred string) string {
+	return s.connectedMachineMatching(ctx, userID, preferred, nil)
+}
+
+func (s *Service) connectedMachineMatching(ctx context.Context, userID, preferred string, score func(string) (float64, bool)) string {
 	if s.d.Links == nil {
 		return ""
 	}
@@ -915,39 +1094,44 @@ func (s *Service) connectedMachineFor(ctx context.Context, userID, preferred str
 	if err != nil {
 		return ""
 	}
-	defer rows.Close()
-	var healthyBest, fallbackPreferred, fallbackFirst string
-	var healthyBestDone int64 = -1
+	var ids []string
 	for rows.Next() {
 		var id string
-		if rows.Scan(&id) != nil || s.d.Links.Get(id) == nil {
+		if rows.Scan(&id) == nil {
+			ids = append(ids, id)
+		}
+	}
+	rows.Close()
+	best := ""
+	bestScore := -2.0
+	for _, id := range ids {
+		if s.d.Links.Get(id) == nil {
 			continue
 		}
-		if !unhealthy[id] {
-			if preferred != "" && id == preferred {
-				return id
+		candidateScore := 0.0
+		if score != nil {
+			var ok bool
+			candidateScore, ok = score(id)
+			if !ok {
+				continue
 			}
-			d := lastDone[id]
-			if healthyBest == "" || d > healthyBestDone {
-				healthyBest = id
-				healthyBestDone = d
-			}
-			continue
 		}
-		if preferred != "" && id == preferred {
-			fallbackPreferred = id
-		}
-		if fallbackFirst == "" {
-			fallbackFirst = id
+		if best == "" || candidateScore > bestScore || candidateScore == bestScore &&
+			betterWorkerMachine(id, best, preferred, unhealthy, lastDone) {
+			best, bestScore = id, candidateScore
 		}
 	}
-	if healthyBest != "" {
-		return healthyBest
+	return best
+}
+
+func betterWorkerMachine(candidate, current, preferred string, unhealthy map[string]bool, lastDone map[string]int64) bool {
+	if unhealthy[candidate] != unhealthy[current] {
+		return !unhealthy[candidate]
 	}
-	if fallbackPreferred != "" {
-		return fallbackPreferred
+	if candidate == preferred || current == preferred {
+		return candidate == preferred
 	}
-	return fallbackFirst
+	return lastDone[candidate] > lastDone[current]
 }
 
 // machineHealth inspects finished Dot runs within machineFailureCooldown:

@@ -38,7 +38,7 @@ const closure = (bundle: OutputBundle, roots: readonly string[]): Set<string> =>
   return seen;
 };
 
-export const offlineApp = (): Plugin => ({
+export const offlineApp = (dictionaryModule: string): Plugin => ({
   name: 'harnessly-offline-app',
   apply: 'build',
   writeBundle(options, bundle) {
@@ -52,23 +52,35 @@ export const offlineApp = (): Plugin => ({
       )
       .map((c) => c.fileName);
     if (roots.length < 2) this.error('The offline app found no entry or no shell');
-    const core = [...closure(bundle as OutputBundle, roots)].filter(keepable).sort();
+    const index = resolve(dir, 'index.html');
+    const html = readFileSync(index, 'utf8');
+    const marker = '<meta name="harnessly-workspace-build" content="" />';
+    if (!html.includes(marker)) this.error('index.html has no workspace build marker');
+    const firstAssets = [...html.matchAll(/\.\/(assets\/[A-Za-z0-9._/-]+)/g)].map((match) => match[1]);
+    // When the hub is offline its settings cannot choose the locale. The browser may need either fallback dictionary.
+    const fallbackDictionaries = ['en', 'ru'].map((locale) => {
+      const dictionary = chunks.find((chunk) => chunk.facadeModuleId === `\0${dictionaryModule}${locale}`);
+      if (!dictionary) this.error(`The offline app found no ${locale} dictionary`);
+      return dictionary.fileName;
+    });
+    const core = [...closure(bundle, [...roots, ...firstAssets, ...fallbackDictionaries])]
+      .filter(keepable)
+      .sort();
     const files = Object.values(bundle)
       .map((f) => f.fileName)
       .filter((name) => keepable(name) && sizeOf(name) <= MAX_FILE)
       .sort();
-    const hash = createHash('sha256');
+    const hash = createHash('sha256').update(html);
     for (const file of files) hash.update(file);
+    const version = hash.digest('hex').slice(0, 16);
+    writeFileSync(index, html.replace(marker, marker.replace('content=""', `content="${version}"`)));
     const worker = resolve(dir, 'sw.js');
     const source = readFileSync(worker, 'utf8');
     if (!source.includes('/* offline manifest */ null'))
       this.error('sw.js has no place for the offline manifest');
     writeFileSync(
       worker,
-      source.replace(
-        '/* offline manifest */ null',
-        JSON.stringify({ version: hash.digest('hex').slice(0, 16), core, files }),
-      ),
+      source.replace('/* offline manifest */ null', JSON.stringify({ version, core, files })),
     );
   },
 });

@@ -241,3 +241,16 @@ func TestCodexTranscriptTail(t *testing.T) {
 		t.Fatal("a missing transcript has no limits")
 	}
 }
+
+func TestExhaustedResetFreshIgnoresOldSample(t *testing.T) {
+	now := float64(20_000)
+	data := Data{"ts": now - 60, "five_hour": Data{"used_percentage": float64(100), "resets_at": now + 800, "at": now - 600},
+		"seven_day": Data{"used_percentage": float64(100), "resets_at": now + 900}}
+	if got := ExhaustedResetFresh(data, now, 300); got != now+900 {
+		t.Fatalf("got %v, want the fresh weekly reset", got)
+	}
+	delete(data, "seven_day")
+	if got := ExhaustedResetFresh(data, now, 300); got != 0 {
+		t.Fatalf("old sample still blocked launch: %v", got)
+	}
+}

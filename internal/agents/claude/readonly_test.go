@@ -98,3 +98,53 @@ func TestReadOnlyLaunchGetsReadOnlyHub(t *testing.T) {
 		t.Fatal("a read-only chat got the person's own servers")
 	}
 }
+
+// The read step of a Metis run: with the read-guard hook a read-only chat keeps the person's environment —
+// settings, plugins, skills, MCP servers — and the hook, failing closed, decides what reads.
+func TestReadStepKeepsTheEnvironment(t *testing.T) {
+	c := testConfig(t)
+	c.HooksPath = filepath.Join(t.TempDir(), "hooks.json")
+	if err := os.WriteFile(c.HooksPath, []byte(`{"hooks":{}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c.PluginDir = func() string { return "/data/skills" }
+	c.ReadGuardHook = "/bin/harnessly hook read-guard"
+	l := launch("haiku", "")
+	l.ReadOnly = true
+	got, err := c.Flags("work", l, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"--permission-mode dontAsk", "--plugin-dir '/data/skills'"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("no %s in %q", want, got)
+		}
+	}
+	for _, never := range []string{"--restricted", "--strict-mcp-config", "--tools ", "--dangerously-skip-permissions"} {
+		if strings.Contains(got, never) {
+			t.Fatalf("%s in %q", never, got)
+		}
+	}
+	f := strings.Fields(got)
+	raw, err := os.ReadFile(strings.Trim(f[slices.Index(f, "--settings")+1], "'"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s struct {
+		Permissions struct{ Allow, Deny []string }
+		Hooks       map[string][]struct {
+			Hooks []struct{ Command string }
+		}
+	}
+	if err := json.Unmarshal(raw, &s); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(s.Permissions.Allow, "Skill") || !slices.Contains(s.Permissions.Deny, "Edit") {
+		t.Fatalf("rules: %+v", s.Permissions)
+	}
+	pre := s.Hooks["PreToolUse"]
+	if len(pre) == 0 || !strings.Contains(pre[len(pre)-1].Hooks[0].Command, "hook read-guard") ||
+		!strings.Contains(pre[len(pre)-1].Hooks[0].Command, `"deny"`) {
+		t.Fatalf("no failing-closed read guard: %+v", pre)
+	}
+}

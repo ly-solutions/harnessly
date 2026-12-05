@@ -189,6 +189,7 @@ func folderDialogs(ctx context.Context, api dialogsAPI, b *book, folder, max int
 			}
 			archived := folder == folderArchive || d.FolderID == folderArchive
 			b.setArchived(id, archived)
+			b.setKept(id, muted, d.UnreadCount)
 			dl := dialog{ID: id, Unread: d.UnreadCount, Mentions: d.UnreadMentionsCount, Pinned: d.Pinned,
 				Muted: muted, Archived: archived}
 			if at := dates[key{id, d.TopMessage}]; at > 0 {

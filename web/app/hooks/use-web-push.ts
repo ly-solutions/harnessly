@@ -4,6 +4,7 @@ import { create } from 'zustand';
 import { appFetch, currentMachineId, prefixAppPath } from '@/lib/app-path';
 import { getDeviceId, isMobileDevice } from '@/lib/push-device';
 import { t } from '@/lib/i18n';
+import { appWorkerScript } from '@/next/offline/shell';
 
 export type TPushState = 'unknown' | 'unsupported' | 'needs-install' | 'denied' | 'off' | 'on';
 
@@ -61,7 +62,7 @@ const workerRegistration = async (): Promise<ServiceWorkerRegistration> => {
   const scope = prefixAppPath('/');
   const reg =
     (await navigator.serviceWorker.getRegistration(scope)) ??
-    (await navigator.serviceWorker.register(prefixAppPath('/sw.js'), { scope }));
+    (await navigator.serviceWorker.register(appWorkerScript(scope), { scope }));
   if (reg.active) return reg;
   const pending = reg.installing ?? reg.waiting;
   if (!pending) throw new Error('worker registration has no worker');

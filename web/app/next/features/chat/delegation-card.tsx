@@ -13,6 +13,7 @@ import {
   type TChildState,
 } from '@/next/features/chat/delegation';
 import { OutputList } from '@/next/features/chat/outputs';
+import { RunnerWork } from '@/next/features/widgetkit/runner-work';
 import type { Conversation } from '@/next/protocol/v2';
 import { goTo, ROUTE } from '@/next/routes/routes';
 import Icon from '@/next/ui/icon';
@@ -76,10 +77,21 @@ export const DelegationCard = ({ chat }: { chat: Conversation }) => {
   const [open, setOpen] = useState(false);
   // The live cards read their services only once the list was first opened; folded again, they stay as they are.
   const [shown, setShown] = useState(false);
-  if (outputs.length === 0) return <DelegationHead chat={chat} />;
+  // What the subchat does now, live, and its result in the same place once it is over.
+  const work = (
+    <RunnerWork machine={chat.machineId} conv={chat.id} area="work" until="Напишу, когда закончит" />
+  );
+  if (outputs.length === 0)
+    return (
+      <div className="hx-deleg-item">
+        <DelegationHead chat={chat} />
+        {work}
+      </div>
+    );
   return (
     <div className="hx-deleg-item">
       <DelegationHead chat={chat} />
+      {work}
       <button
         type="button"
         className="hx-deleg__made"

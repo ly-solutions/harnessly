@@ -38,6 +38,8 @@ type WatchQuestion struct {
 	Connection string           `json:"connection,omitempty"`
 	Version    int64            `json:"version,omitempty"`
 	Selections []WatchSelection `json:"selections,omitempty"`
+	// Kind "request" is the card's one free-text block: what the person types goes to Metis, not into a connection.
+	Kind string `json:"kind,omitempty"`
 }
 
 type WatchSelection struct {
@@ -49,6 +51,9 @@ type WatchSelection struct {
 	RunID    string `json:"runId,omitempty"`
 	SourceID string `json:"sourceId,omitempty"`
 	Error    string `json:"error,omitempty"`
+	// Request is the person's message that carried this custom item to Metis; Note is where its answer is.
+	Request string `json:"request,omitempty"`
+	Note    string `json:"note,omitempty"`
 }
 
 type MetricPoint struct {

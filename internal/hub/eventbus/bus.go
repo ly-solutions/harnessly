@@ -439,3 +439,33 @@ func boolInt(b bool) int {
 	}
 	return 0
 }
+
+// OwnerWindow reads the owner's journal by occurrence time. Like List, it
+// returns envelopes and does not resolve references to today's source data.
+func (b *Bus) OwnerWindow(ctx context.Context, owner string, from, to time.Time, sources []string, limit int) ([]Event, error) {
+	if owner == "" || limit < 1 || limit > 2001 {
+		return nil, errors.New("invalid event window")
+	}
+	query := `SELECT ` + eventSelect + ` FROM bus_events WHERE owner_id = ? AND at >= ? AND at < ?`
+	args := []any{owner, from.UnixMilli(), to.UnixMilli()}
+	if len(sources) > 0 {
+		query += " AND source IN (" + strings.TrimSuffix(strings.Repeat("?,", len(sources)), ",") + ")"
+		for _, source := range sources {
+			args = append(args, source)
+		}
+	}
+	rows, err := b.db.Query(ctx, query+" ORDER BY at, seq LIMIT ?", append(args, limit)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Event
+	for rows.Next() {
+		event, err := scanEvent(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, event)
+	}
+	return out, rows.Err()
+}

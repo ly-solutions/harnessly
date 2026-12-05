@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/hub/dot"
 	"github.com/ly-solutions/harnessly/internal/hub/httpx"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
 )
@@ -39,6 +41,43 @@ func (h *Hub) agentRoutines(w http.ResponseWriter, r *http.Request) error {
 	var call hubproto.RoutinesCall
 	if err := json.NewDecoder(io.LimitReader(r.Body, 256<<10)).Decode(&call); err != nil {
 		return httpx.Invalid("body", "Некорректный запрос")
+	}
+	switch call.Op {
+	case "dot_replay":
+		var input dot.ReplayInput
+		if err := json.Unmarshal(call.Body, &input); err != nil {
+			return httpx.Invalid("body", "Некорректный запрос прогона")
+		}
+		info, err := h.Dot.StartReplay(r.Context(), u.ID, input)
+		if err != nil {
+			return err
+		}
+		info.URL = strings.TrimRight(h.cfg.PublicURL, "/") + info.URL
+		httpx.WriteJSON(w, http.StatusAccepted, info)
+		return nil
+	case "dot_replay_result":
+		var input struct {
+			ID      string `json:"id"`
+			Against string `json:"against"`
+		}
+		if err := json.Unmarshal(call.Body, &input); err != nil {
+			return httpx.Invalid("body", "Некорректный запрос прогона")
+		}
+		result, err := h.Dot.GetReplay(r.Context(), u.ID, input.ID)
+		if err != nil {
+			return err
+		}
+		result.URL = strings.TrimRight(h.cfg.PublicURL, "/") + result.URL
+		out := map[string]any{"replay": result.ReplayInfo, "stats": result.Stats(), "costUsd": result.Spend()}
+		if input.Against != "" {
+			diff, err := h.Dot.CompareReplay(r.Context(), u.ID, input.ID, input.Against)
+			if err != nil {
+				return err
+			}
+			out["compare"] = diff
+		}
+		httpx.WriteJSON(w, http.StatusOK, out)
+		return nil
 	}
 	if call.Op == "watch_add" {
 		var in struct {

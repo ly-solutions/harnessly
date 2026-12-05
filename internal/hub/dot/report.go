@@ -27,6 +27,7 @@ const maxWatchUpsertsPerReport = 5
 // machineReport is the automations.result event of a machine agent: the worker's report relayed by the agent of the
 // machine it ran on (internal/agent/local.go automationReport).
 type machineReport struct {
+	CostUSD     *float64         `json:"costUsd,omitempty"`
 	RunID       string           `json:"runId"`
 	ResultToken string           `json:"resultToken"`
 	Summary     string           `json:"summary"`
@@ -61,6 +62,9 @@ func (s *Service) MachineReport(machineID string, raw json.RawMessage) bool {
 }
 
 func (s *Service) takeMachineReport(ctx context.Context, machineID string, e machineReport) error {
+	if strings.HasPrefix(e.RunID, replayWorkerPrefix) {
+		return s.takeReplayReport(ctx, machineID, e)
+	}
 	var ranOn string
 	err := s.d.DB.QueryRow(ctx, `SELECT machine_id FROM dot_worker_runs WHERE id = ?`, e.RunID).Scan(&ranOn)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -110,6 +114,17 @@ func applyReportArtifacts(rep *WorkerReport, artifacts []map[string]any, now tim
 	for _, a := range artifacts {
 		kind := strings.ToLower(strField(a, "kind"))
 		switch kind {
+		case "area":
+			// work or life: the part of the person's life the message is about (the feed tells them apart).
+			if v := strings.ToLower(strings.TrimSpace(strField(a, "value"))); v == AreaWork || v == AreaLife {
+				rep.Area = v
+			}
+		case "importance":
+			// 1–5 and one line of why: the feed ranks by it, 1 goes to the digest.
+			if n, ok := a["value"].(float64); ok && n >= 1 && n <= 5 {
+				rep.Importance = int(n)
+				rep.ImportanceWhy = clip(strings.TrimSpace(strField(a, "why")), 160)
+			}
 		case "dot_result":
 			if obj, ok := a["result"].(map[string]any); ok && widgetcatalog.IsWidget(obj) {
 				if result, err := resultFromWidget(obj); err == nil && result.Kind != "watch" {
@@ -195,6 +210,11 @@ func applyReportArtifacts(rep *WorkerReport, artifacts []map[string]any, now tim
 				}
 			}
 		}
+	}
+	// A worker that judged the message 4 or 5 and still closed it quiet contradicts itself (haiku did on a customer's
+	// question): what matters that much is shown.
+	if rep.Quiet && rep.Importance >= 4 && strings.TrimSpace(rep.Body) != "" {
+		rep.Quiet = false
 	}
 }
 

@@ -111,6 +111,8 @@ type Agents interface {
 	ValidateProfileLaunch(provider, profile string, model, effort any) (*agents.Launch, string)
 	// SelectOpusFirst chooses native Opus or GPT‑6.2 Sol through Claude Code, before a conversation starts.
 	SelectOpusFirst() (*agents.Launch, string)
+	// SelectTier resolves a capability tier (fast, balanced, smart) to the first healthy provider/profile/model.
+	SelectTier(tier string, readOnly bool) (string, *agents.Launch, string)
 	LaunchLine(provider, workspaceID string, launch *agents.Launch) (string, error)
 	ResumeLine(provider, sessionID, workspaceID string, launch *agents.Launch) (string, error)
 	Start(StartRequest) StartResult

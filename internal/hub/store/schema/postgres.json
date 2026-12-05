@@ -4177,6 +4177,18 @@
         {
           "name": "thread_id",
           "type": "text"
+        },
+        {
+          "name": "area",
+          "type": "text"
+        },
+        {
+          "name": "importance",
+          "type": "integer"
+        },
+        {
+          "name": "importance_why",
+          "type": "text"
         }
       ],
       "primaryKey": [
@@ -4197,6 +4209,108 @@
             "thread_id",
             "created_at",
             "id"
+          ]
+        }
+      ]
+    },
+    "dot_replays": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "user_id",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "started_at",
+          "type": "bigint",
+          "notNull": true
+        },
+        {
+          "name": "from_at",
+          "type": "bigint",
+          "notNull": true
+        },
+        {
+          "name": "to_at",
+          "type": "bigint",
+          "notNull": true
+        },
+        {
+          "name": "version",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "dataset",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "status",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "active_run",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "machine_id",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "token_hash",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "deadline",
+          "type": "bigint",
+          "notNull": true
+        },
+        {
+          "name": "data_json",
+          "type": "text",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "dot_replays_owner_active",
+          "unique": true,
+          "columns": [
+            "user_id"
+          ]
+        },
+        {
+          "name": "dot_replays_owner_recent",
+          "columns": [
+            "user_id",
+            "started_at"
+          ]
+        },
+        {
+          "name": "dot_replays_queue",
+          "columns": [
+            "status",
+            "started_at"
+          ]
+        },
+        {
+          "name": "dot_replays_single_worker",
+          "unique": true,
+          "columns": [
+            "status"
           ]
         }
       ]
@@ -4526,6 +4640,10 @@
         {
           "name": "draft_text",
           "type": "text"
+        },
+        {
+          "name": "retry_count",
+          "type": "integer"
         }
       ],
       "primaryKey": [

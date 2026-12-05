@@ -16,7 +16,16 @@ func setupTriggerFixture(data, kind string) (func(), error) {
 		return func() {}, nil
 	}
 	var name, tool, input, items string
+	// down: the source answers the handshake and lists its tools but refuses every call, as one that went away after the
+	// worker started.
+	down := false
 	switch kind {
+	case "quotes", "quotes-down":
+		// a stand has no network, so the Moscow Exchange connection of a Dot worker is a local fixture.
+		name, tool = "moex (fixture)", "get_quote"
+		input = `{"type":"object","properties":{"secid":{"type":"string"}},"required":["secid"]}`
+		items = `{"secid":"SBER","last":312.4,"prev_hour":300.1,"change_pct":4.1,"currency":"RUB"}`
+		down = kind == "quotes-down"
 	case "generations":
 		name, tool = "Higgsfield", "list_generations"
 		input = `{"type":"object","properties":{}}`
@@ -81,6 +90,8 @@ func setupTriggerFixture(data, kind string) (func(), error) {
 		case "tools/call":
 			var body any
 			switch {
+			case down:
+				response["error"] = map[string]any{"code": -32000, "message": "source unavailable: upstream did not answer"}
 			case kind == "posthog" && req.Params.Name == "exec":
 				command := req.Params.Arguments.Command
 				switch {

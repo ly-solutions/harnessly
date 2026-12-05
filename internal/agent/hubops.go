@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -117,9 +118,28 @@ func (h *hub) opAutomationStart(op string, req map[string]json.RawMessage, pol h
 		}
 		return nil, nil, h.allow(opConversationsStart, false, "starting automation conversations through the hub")
 	}
+	tier, _ := field[string](req, "tier")
+	if probe, _ := field[bool](req, "providerPreflight"); probe {
+		if tier == "" {
+			ctx, cancel := context.WithTimeout(h.ctx, 5*time.Second)
+			status := h.oneStatus(ctx, hubproto.ProviderClaude)
+			cancel()
+			switch status.Login {
+			case hubproto.LoggedOut:
+				return nil, nil, hubproto.Errf(hubproto.CodeNoLogin, "Claude needs a new login")
+			case hubproto.LoggedIn:
+			default:
+				return nil, nil, hubproto.Errf(hubproto.CodeFailed, "Claude login could not be verified")
+			}
+		}
+		defer h.refreshWorkerLimits()
+	}
 	started, err := h.a.startConversation(req)
 	h.audit.Record(opConversationsStart, err == nil, map[string]any{"runId": runID})
 	if err != nil {
+		if wireErr := hubproto.ParseError(err.Error()); wireErr.Code == hubproto.CodeNoLogin {
+			return nil, nil, wireErr
+		}
 		return nil, nil, err
 	}
 	return started, nil, nil
@@ -275,7 +295,17 @@ func (h *hub) handle(l *link, req map[string]json.RawMessage) (any, func(), erro
 		}
 		ctx, cancel := context.WithTimeout(h.ctx, statusTimeout)
 		defer cancel()
-		return map[string]any{"agents": h.statuses(ctx, providers)}, nil, nil
+		agents := h.statuses(ctx, providers)
+		resp := map[string]any{"agents": agents}
+		for _, ag := range agents {
+			if ag.Provider == hubproto.ProviderClaude && ag.Installed {
+				if h.hasTierFallback(ctx) {
+					resp["tierFallback"] = true
+				}
+				break
+			}
+		}
+		return resp, nil, nil
 	case hubproto.OpAgentsInstall:
 		return h.opInstall(req, pol)
 	case hubproto.OpProviderCheck:
@@ -702,4 +732,19 @@ func (h *hub) opDesign(op string, req map[string]json.RawMessage) (any, func(), 
 		return nil, nil, hubproto.Errf(hubproto.CodeFailed, "%s", err.Error())
 	}
 	return res, nil, nil
+}
+
+// hasTierFallback reports whether this machine has at least one non-Claude fallback provider ready for multi-provider
+// model tiers (a saved provider key such as GLM/Kimi, or an authenticated ChatGPT/Codex CLI session for the gpt profile).
+func (h *hub) hasTierFallback(ctx context.Context) bool {
+	if h.a != nil && h.a.cfg.DataDir != "" {
+		if entries, err := os.ReadDir(filepath.Join(h.a.cfg.DataDir, "providers")); err == nil {
+			for _, e := range entries {
+				if !e.IsDir() && strings.HasSuffix(e.Name(), ".key") {
+					return true
+				}
+			}
+		}
+	}
+	return h.oneStatus(ctx, hubproto.ProviderCodex).Login == hubproto.LoggedIn
 }

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Feed, { type IFeedProps } from '@/next/features/chat/feed';
 import { forgetPlaces } from '@/next/features/chat/feed-place';
 import type { FeedItem, TurnItem } from '@/next/features/chat/types';
-import { noteExit } from '@/next/ui/flight';
+import { bindLaunch, launchFrom, noteExit } from '@/next/ui/flight';
 
 const VIEW = 600;
 const DOCK = 200;
@@ -72,7 +72,15 @@ const outgoing = (clientId: string) =>
   ({
     kind: 'outgoing',
     key: `out:${clientId}`,
-    message: { clientId, text: 'ещё вопрос', status: 'sending', attachments: [] },
+    message: {
+      clientId,
+      text: 'ещё вопрос',
+      state: { k: 'submitting' },
+      stateSince: Date.now(),
+      createdAt: Date.now(),
+      mode: 'queue',
+      attachments: [],
+    },
   }) as unknown as FeedItem;
 
 const done = () => Promise.resolve();
@@ -163,13 +171,19 @@ describe('the feed away from the bottom', () => {
     expect(container.querySelector('.hx-tonew')?.textContent).toBe('New message');
   });
 
-  it('is not pulled down by a queued message the runtime hands over, only by one the person sends', () => {
+  it('keeps the reader in history when a queued message or a manual send is appended', () => {
     const { scroller, show } = open(history);
     readerScrollsTo(scroller, 700);
     // The queue's row left by itself when the turn ended: it flies, the reader stays.
     noteExit('q1', { left: 0, top: 0, width: 10, height: 10 }, 'ещё вопрос');
     geo.height = 3200;
     show([...history, outgoing('q1')]);
+    resized();
+    expect(geo.top).toBe(700);
+    launchFrom({ left: 0, top: 0, width: 10, height: 10 }, 'ещё вопрос');
+    bindLaunch('typed');
+    geo.height = 3400;
+    show([...history, outgoing('q1'), outgoing('typed')]);
     resized();
     expect(geo.top).toBe(700);
   });

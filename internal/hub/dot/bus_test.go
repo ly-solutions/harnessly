@@ -28,6 +28,21 @@ func TestShouldIngestBusEventFiltersNoiseAndClassifiesTrust(t *testing.T) {
 			wantReason: "skipped_no_owner",
 		},
 		{
+			name: "scouted event with only its trigger dropped",
+			ev: eventbus.Event{Owner: "u1", Type: "event.new", Source: "mcp:radar-msk", Ext: "abc",
+				Facts: map[string]string{"trigger": "event.new", "summary": "event.new", "server": "radar-msk"}},
+			wantAllow:  false,
+			wantReason: "skipped_empty",
+		},
+		{
+			name: "scouted event with a headline kept",
+			ev: eventbus.Event{Owner: "u1", Type: "event.new", Source: "mcp:radar-msk", Ext: "abc",
+				Facts: map[string]string{"trigger": "event.new", "summary": "event.new · Back-off restarting", "server": "radar-msk"}},
+			wantAllow:  true,
+			wantSource: SourceExternal,
+			wantDedupe: "bus:mcp:radar-msk:abc",
+		},
+		{
 			name:       "internal signal dropped",
 			ev:         eventbus.Event{Owner: "u1", Type: "access.changed", Source: "harnessly"},
 			wantAllow:  false,
@@ -52,13 +67,33 @@ func TestShouldIngestBusEventFiltersNoiseAndClassifiesTrust(t *testing.T) {
 			wantReason: "skipped_archived",
 		},
 		{
-			name: "group chatter without mention dropped",
+			name: "group talk without a mention goes to sorting (HRN-2005)",
+			ev: eventbus.Event{
+				Owner: "u1", Type: "chat.message", Source: "telegram-account", Thread: "tg:-1003",
+				Facts: map[string]string{"chat": "group", "reply": "true", "muted": "true", "unread": "4000"},
+			},
+			wantAllow:  true,
+			wantSource: SourceExternal,
+			wantDedupe: "bus:telegram-account:tg:-1003",
+		},
+		{
+			name: "a work group the person reads comes without a mention",
+			ev: eventbus.Event{
+				Owner: "u1", Type: "chat.message", Source: "telegram-account", Thread: "tg:-5080026710",
+				Facts: map[string]string{"chat": "group", "unread": "0"},
+			},
+			wantAllow:  true,
+			wantSource: SourceExternal,
+			wantDedupe: "bus:telegram-account:tg:-5080026710",
+		},
+		{
+			name: "a bot in a followed group stays out",
 			ev: eventbus.Event{
 				Owner: "u1", Type: "chat.message", Source: "telegram-account",
-				Facts: map[string]string{"chat": "group", "reply": "true"},
+				Facts: map[string]string{"chat": "group", "unread": "0", "bot": "true"},
 			},
 			wantAllow:  false,
-			wantReason: "skipped_group_noise",
+			wantReason: "skipped_bot",
 		},
 		{
 			name: "group mention allowed as external",
@@ -419,6 +454,10 @@ func TestTaskWorkActionStartsFullVisibleChatOnClick(t *testing.T) {
 	if len(links.ops) != 1 || links.ops[0] != opConversationsStart {
 		t.Fatalf("expected full conversations.start op, got %v", links.ops)
 	}
+	// The feed knows the runner it started, to draw its live work.
+	if c := updated.Actions[0].Chat; c == nil || c.Machine != "m1" || c.Conv == "" || c.Key != "ACME-245" || c.StartedAt == 0 {
+		t.Fatalf("the started runner is not kept: %+v", updated.Actions[0].Chat)
+	}
 	call := links.calls[0]
 	if call["safetyMode"] != SafetyFull {
 		t.Fatalf("expected safetyMode=full, got %v", call["safetyMode"])
@@ -427,7 +466,7 @@ func TestTaskWorkActionStartsFullVisibleChatOnClick(t *testing.T) {
 	if from == nil || from["hidden"] != false {
 		t.Fatalf("expected visible chat (from.hidden=false), got %+v", call["from"])
 	}
-	if prompt, _ := call["prompt"].(string); !strings.Contains(prompt, "ACME-245") || !strings.Contains(prompt, "harnessly issue ACME-245") {
+	if prompt, _ := call["prompt"].(string); !strings.Contains(prompt, "ACME-245") || !strings.Contains(prompt, "harnessly issue ACME-245") || !strings.Contains(prompt, "TodoWrite") {
 		t.Fatalf("unexpected task prompt: %q", prompt)
 	}
 }
@@ -598,5 +637,55 @@ func TestAutoLinkChatsSyncsThreeLineSummary(t *testing.T) {
 	}
 	if !strings.Contains(links[0].Summary3Lines, "Ускорил три медленных теста.") || strings.Contains(links[0].Summary3Lines, "Лишняя четвёртая строка.") {
 		t.Fatalf("unexpected 3-line summary: %q", links[0].Summary3Lines)
+	}
+}
+
+func TestWorkerTierSelectionFastForTriageAndScout(t *testing.T) {
+	s, links, _, _ := setupDot(t)
+	ctx := context.Background()
+	links.online["m1"] = true
+
+	if _, err := s.QueueRun(ctx, "u1", TriggerDelta, SourceExternal, "k-radar", "", `{"source":"mcp:radar"}`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.QueueRun(ctx, "u1", TriggerUserReply, SourceOwn, "k-reply", "", "что нового?"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DispatchQueued(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(links.calls) != 2 {
+		t.Fatalf("expected 2 dispatched runs, got %d", len(links.calls))
+	}
+	// user_reply dispatches first (priority 0) with balanced/sonnet; read-only delta dispatches with fast/haiku.
+	if links.calls[0]["tier"] != "balanced" || links.calls[0]["model"] != "sonnet" {
+		t.Fatalf("user_reply tier/model: %+v", links.calls[0])
+	}
+	if links.calls[1]["tier"] != "fast" || links.calls[1]["model"] != "haiku" {
+		t.Fatalf("read-only delta tier/model: %+v", links.calls[1])
+	}
+	if tier, model := workerTierAndModel(WorkerRun{TriggerKind: TriggerScout, SafetyMode: SafetyReadOnlyDraft}); tier != "fast" || model != "haiku" {
+		t.Fatalf("scout tier/model: %s/%s", tier, model)
+	}
+}
+
+func TestWorkerPlacementUsesTierFallbackWhenAllClaudeUnavailable(t *testing.T) {
+	s, links, _, _ := setupDot(t)
+	ctx := context.Background()
+	links.online["m1"] = true
+	links.loggedOut = map[string]bool{"m1": true}
+	links.tierFallback = map[string]bool{"m1": true}
+
+	if _, err := s.QueueRun(ctx, "u1", TriggerDelta, SourceExternal, "k-fallback", "", `{"source":"mcp:radar"}`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DispatchQueued(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(links.calls) != 1 {
+		t.Fatalf("expected fallback dispatch, got %d calls", len(links.calls))
+	}
+	if links.calls[0]["tier"] != "fast" {
+		t.Fatalf("expected fast tier on fallback dispatch, got %+v", links.calls[0])
 	}
 }

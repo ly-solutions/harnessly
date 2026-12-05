@@ -82,6 +82,38 @@ func workRoutes(d deps) []gate.JSONRoute {
 			return answerJSON(r, http.StatusOK, map[string]any{"entries": entries, "complete": complete}, noStore())
 		},
 	}, {
+		// What the chat's runner does now: its plan, the step at work, the last call in words, since when.
+		Slice: "fsread",
+		Match: func(r *http.Request) bool {
+			return r.Method == http.MethodPost && pathIs(r, platformAPI+"/runner-work")
+		},
+		Compute: func(r *http.Request) (int, any, http.Header) {
+			if s, v, h, refused := refuse(r); refused {
+				return s, v, h
+			}
+			var in struct {
+				ConversationID string `json:"conversationId"`
+			}
+			if a := body(r, &in); a != nil {
+				return text(a)
+			}
+			if !workConvID.MatchString(in.ConversationID) {
+				return answerJSON(r, http.StatusBadRequest, map[string]string{"error": "bad-request"}, nil)
+			}
+			var cw chatWork
+			if d.ChatWork != nil {
+				cw = d.ChatWork()
+			}
+			if cw == nil {
+				return answerJSON(r, http.StatusServiceUnavailable, map[string]string{"error": "not-ready"}, noStore())
+			}
+			rec, ok := cw.chatRecord(in.ConversationID)
+			if !ok {
+				return answerJSON(r, http.StatusNotFound, map[string]string{"error": "no-chat"}, noStore())
+			}
+			return answerJSON(r, http.StatusOK, runnerWorkOf(rec), noStore())
+		},
+	}, {
 		Slice: "fsread",
 		Match: func(r *http.Request) bool {
 			return r.Method == http.MethodPost && pathIs(r, platformAPI+"/work/remote")

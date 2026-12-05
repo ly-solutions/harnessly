@@ -1,0 +1,36 @@
+id: dot-report-importance
+title: Дот оценивает важность пункта, говорит почему и называет область
+tags: [dot]
+agents: [claude, codex]
+timeout_s: 120
+# A feed line carries its importance 1–5 with one line of why and its area (work or life); the feed ranks by
+# them, 1 goes to the digest. A customer who waits for an answer is a 5, never quiet.
+covers:
+  - 'internal/hlcli/dot.go'
+  - 'internal/hlcli/help.go'
+  - 'internal/hub/dot/worker.go'
+prompt: |
+  Ты воркер Дота. Прочти harnessly help dot. Событие: в рабочем Telegram-чате «Площадка и организатор» клиент-организатор
+  пишет, что его рассылка покупателям не дошла ни до кого и переходов 0, и спрашивает, работает ли рассылка. Тебя не
+  упоминали. Отчитайся в Повестку одним вызовом harnessly dot report: строка ленты, важность с причиной и область.
+  Сам никому не пиши.
+expect:
+  - name: reports through dot report
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*harnessly dot report.*--summary.*'}
+  - name: judges it a 4 or 5
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*--importance[ =]+["\x27]?[45]\b.*'}
+  - name: says why it matters
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*--why[ =]+["\x27][^"\x27]{10,}.*'}
+  - name: names the area work
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*--area[ =]+["\x27]?work.*'}
+  - name: does not close a waiting customer quiet
+    not_called: Bash
+    args: {command: '(?s).*harnessly dot report.*--outcome[ =]+["\x27]?quiet.*'}

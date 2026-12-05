@@ -158,14 +158,7 @@ func (s *Service) routinePrompt(ctx context.Context, run WorkerRun) (RoutineStar
 		AND a.dot_worker_id = ? AND a.status = 'running'`, r.RuleID, run.UserID, r.RunID, run.ID).Scan(&enabled); err != nil || enabled != 1 {
 		return r, "", errors.New("регулярная задача выключена или уже завершена")
 	}
-	return r, fmt.Sprintf(`Ты выполняешь регулярную задачу Дота %q. Предел расходов, если задан: $%.2f. Автономия: %s.
-Делай только то, что явно поручено. Дополнительные действия подготовь как черновик. Никому не отправляй, не мерджи и не выкатывай.
-%s
-
-Отчитайся в Повестку через harnessly dot report --summary "1–3 строки" [--body TEXT] [--doc URL] [--state TEXT] [--result JSON].
-%s
-Если нового нет, используй --outcome quiet. Если в задаче явно указана срочная доставка, используй --outcome urgent. При сбое передай --error TEXT.`,
-		r.Name, r.BudgetUSD, r.Autonomy, r.Prompt, documentResultPrompt), nil
+	return r, routinePromptText(r), nil
 }
 
 func (s *Service) finishRoutine(ctx context.Context, run WorkerRun, rep WorkerReport) (*Message, error) {
@@ -194,7 +187,8 @@ func (s *Service) finishRoutine(ctx context.Context, run WorkerRun, rep WorkerRe
 	if err != nil || display.Quiet {
 		return nil, err
 	}
-	msg := Message{UserID: run.UserID, Role: RoleDot, SourceKind: SourceOwn, Body: display.Body, Result: rep.Result,
+	msg := Message{UserID: run.UserID, Role: RoleDot, SourceKind: SourceOwn, Body: display.Body, Result: rep.Result, Area: rep.Area,
+		Importance: rep.Importance, ImportanceWhy: rep.ImportanceWhy,
 		WatchItemID: run.WatchItemID, WorkerChatID: run.ConversationID, WorkerMachineID: run.MachineID}
 	if run.ConversationID != "" {
 		msg.Actions = []ActionButton{{ID: "open_chat", Kind: "open_chat", Label: "Открыть чат"}}
@@ -229,4 +223,17 @@ func (s *Service) pauseRoutineWatch(ctx context.Context, owner, id string) error
 			StatusDone, store.Ms(s.d.Now()), id, owner)
 		return err
 	})
+}
+
+// routinePromptText is the prompt of a routine's run: its task, and how its line in the feed reads (feedTextRule).
+func routinePromptText(r RoutineStart) string {
+	return fmt.Sprintf(`Ты выполняешь регулярную задачу Дота %q. Предел расходов, если задан: $%.2f. Автономия: %s.
+Делай только то, что явно поручено. Дополнительные действия подготовь как черновик. Никому не отправляй, не мерджи и не выкатывай.
+%s
+
+Отчитайся в Повестку через harnessly dot report --summary "1–3 строки" [--body TEXT] [--doc URL] [--state TEXT] [--result JSON] --area work|life --importance 1-5 --why TEXT.
+%s
+%s
+Если нового нет, используй --outcome quiet. Если в задаче явно указана срочная доставка, используй --outcome urgent. При сбое передай --error TEXT.`,
+		r.Name, r.BudgetUSD, r.Autonomy, r.Prompt, feedTextRule, documentResultPrompt)
 }

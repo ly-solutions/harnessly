@@ -40,3 +40,63 @@ func TestHubReadOnlyStartForcesTheMode(t *testing.T) {
 		t.Fatalf("modes the runtime got: %q", modes)
 	}
 }
+
+func TestWorkerPreflightRefusesLoggedOutClaude(t *testing.T) {
+	r := startHubAgent(t, rigOptions{runtimeRoute: func(w http.ResponseWriter, req *http.Request) bool {
+		if !strings.HasSuffix(req.URL.Path, "/api/agent/automations/start") {
+			return false
+		}
+		t.Error("runtime start was called for a logged-out provider")
+		w.WriteHeader(http.StatusBadRequest)
+		return true
+	}})
+	r.rig.Script("claude", `if [ "$1" = "--version" ]; then echo 2.0.0; exit 0; fi
+echo '{"loggedIn":false}'; exit 1`)
+	_, err := r.connect().call(hubproto.OpConversationsStartReadOnly, map[string]any{
+		"prompt": "p", "runId": "dr_logged_out", "resultToken": "token", "providerPreflight": true,
+	})
+	if !strings.HasPrefix(err, "no_login: ") {
+		t.Fatalf("want no_login, got %q", err)
+	}
+}
+
+func TestWorkerPreflightAllowsTierFailoverWhenClaudeLoggedOut(t *testing.T) {
+	var called int
+	r := startHubAgent(t, rigOptions{runtimeRoute: func(w http.ResponseWriter, req *http.Request) bool {
+		if !strings.HasSuffix(req.URL.Path, "/api/agent/automations/start") {
+			return false
+		}
+		called++
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"conversationId":"c-fallback"}`))
+		return true
+	}})
+	r.rig.Script("claude", `if [ "$1" = "--version" ]; then echo 2.0.0; exit 0; fi
+echo '{"loggedIn":false}'; exit 1`)
+	_, err := r.connect().call(hubproto.OpConversationsStartReadOnly, map[string]any{
+		"prompt": "p", "runId": "dr_tier_fallback", "resultToken": "token", "providerPreflight": true, "tier": "fast",
+	})
+	if err != "" {
+		t.Fatalf("expected tier failover to reach runtime, got error %q", err)
+	}
+	if called != 1 {
+		t.Fatalf("expected runtime start once, got %d", called)
+	}
+}
+
+func TestWorkerPreflightPreservesRuntimeTierLoginError(t *testing.T) {
+	r := startHubAgent(t, rigOptions{runtimeRoute: func(w http.ResponseWriter, req *http.Request) bool {
+		if !strings.HasSuffix(req.URL.Path, "/api/agent/automations/start") {
+			return false
+		}
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"no_login: No healthy model available for tier fast"}`))
+		return true
+	}})
+	_, err := r.connect().call(hubproto.OpConversationsStartReadOnly, map[string]any{
+		"prompt": "p", "runId": "dr_logged_out", "resultToken": "token", "providerPreflight": true, "tier": "fast",
+	})
+	if !strings.HasPrefix(err, "no_login: ") {
+		t.Fatalf("want no_login, got %q", err)
+	}
+}

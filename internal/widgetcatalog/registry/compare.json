@@ -1,0 +1,138 @@
+{
+  "type": "compare",
+  "version": 1,
+  "legacyKind": "tree",
+  "title": "Сравнение",
+  "hint": "Два–четыре варианта по строкам признаков (таблица), рекомендованный подсвечен, почему — строкой; choose: клавиши выбора.",
+  "props": {
+    "type": "object",
+    "properties": {
+      "title": {
+        "type": "string",
+        "maxLength": 120
+      },
+      "rows": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "maxItems": 10,
+        "minItems": 1
+      },
+      "options": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "cells": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "maxItems": 10,
+              "minItems": 1
+            },
+            "recommended": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "name",
+            "cells"
+          ],
+          "additionalProperties": false
+        },
+        "maxItems": 4,
+        "minItems": 2
+      },
+      "why": {
+        "type": "string",
+        "maxLength": 240
+      },
+      "choose": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "rows",
+      "options"
+    ],
+    "additionalProperties": false
+  },
+  "fixtures": [
+    {
+      "name": "два варианта",
+      "state": "default",
+      "props": {
+        "title": "Чем делать ролик",
+        "rows": [
+          "Цена 5 с",
+          "Длина",
+          "Звук"
+        ],
+        "options": [
+          {
+            "name": "Kling",
+            "cells": [
+              "0,42 $",
+              "до 15 с",
+              "есть"
+            ]
+          },
+          {
+            "name": "Seedance",
+            "cells": [
+              "0,30 $",
+              "до 30 с",
+              "нет"
+            ],
+            "recommended": true
+          }
+        ],
+        "why": "Звук не нужен, а дешевле на треть.",
+        "choose": true
+      }
+    },
+    {
+      "name": "четыре без выбора",
+      "state": "full",
+      "props": {
+        "rows": [
+          "Цена"
+        ],
+        "options": [
+          {
+            "name": "А",
+            "cells": [
+              "1"
+            ]
+          },
+          {
+            "name": "Б",
+            "cells": [
+              "2"
+            ]
+          },
+          {
+            "name": "В",
+            "cells": [
+              "3"
+            ]
+          },
+          {
+            "name": "Г",
+            "cells": [
+              "4"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

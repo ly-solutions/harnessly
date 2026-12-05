@@ -92,6 +92,7 @@ pub fn discover(value: &str) -> Result<Workspace> {
         icon: doc.icon,
         signed_in: false,
         account_email: None,
+        workspace_page_opened: false,
         sso: doc.sso,
     })
 }

@@ -217,3 +217,18 @@ func TestOpenedAddressIsItsOwnKind(t *testing.T) {
 		t.Fatal("the reader's document is told by its exact path")
 	}
 }
+
+func TestOnlySuccessfulArtifactWritesProduceTurnCards(t *testing.T) {
+	t.Setenv("RUNTIME_DOCS_HOST", "docs.example.com")
+	text := `{"type":"user","timestamp":"2026-10-12T10:00:00.000Z","message":{"role":"user","content":"prepare notes"}}` + "\n" +
+		toolPair(t, 1, "Bash", map[string]any{"command": "harnessly open https://docs.example.com/a/digest"}, "opened") +
+		toolPair(t, 2, "Bash", map[string]any{"command": "example-artifact list"}, "https://docs.example.com/a/digest") +
+		toolPair(t, 3, "Bash", map[string]any{"command": "example-artifact publish --file notes.md --slug notes"}, "https://docs.example.com/a/notes")
+	f := New("c1", wire.ProviderClaude, &ClaudeSource{Path: write(t, text)})
+	f.Load()
+	validate(t, f)
+	out := f.b.turns[0].rec.Outputs
+	if len(out) != 1 || out[0].Ref != "https://docs.example.com/a/notes" || out[0].Op != wire.OutputChanged {
+		t.Fatalf("outputs: %+v", out)
+	}
+}
