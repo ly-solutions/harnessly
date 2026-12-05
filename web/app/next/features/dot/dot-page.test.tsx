@@ -373,6 +373,7 @@ describe('DotPage', () => {
       const event = createEvent.wheel(target, { deltaX, deltaY });
       Object.defineProperty(event, 'timeStamp', { value: stamp });
       fireEvent(target, event);
+      return event.defaultPrevented;
     };
 
     const move = (stamp: number) => {
@@ -383,7 +384,7 @@ describe('DotPage', () => {
 
     vi.useFakeTimers();
     try {
-      wheel(15, 80, 1000);
+      expect(wheel(15, 80, 1000)).toBe(false);
       wheel(220, 0, 1300);
       wheel(220, 100, 1400);
       move(1600);
@@ -393,12 +394,17 @@ describe('DotPage', () => {
       move(1800);
       expect(dotApi.openDotThreadConversation).not.toHaveBeenCalled();
 
-      wheel(220, 0, 1950);
-      expect(document.querySelector('.hx-dot__swipe-icon[data-ready="true"]')).toBeTruthy();
+      expect(wheel(220, 0, 1950)).toBe(true);
+      act(() => vi.advanceTimersToNextFrame());
+      expect(
+        document.querySelector('.hx-dot__swipe-icon[data-visible="true"][data-ready="true"]'),
+      ).toBeTruthy();
       move(2070);
       await act(() => vi.advanceTimersByTimeAsync(600));
       expect(dotApi.openDotThreadConversation).not.toHaveBeenCalled();
-      expect(document.querySelector('.hx-dot__swipe-icon[data-ready="true"]')).toBeTruthy();
+      expect(
+        document.querySelector('.hx-dot__swipe-icon[data-visible="true"][data-ready="true"]'),
+      ).toBeTruthy();
       move(2550);
       expect(dotApi.openDotThreadConversation).toHaveBeenCalledExactlyOnceWith('morning', 0);
       fireEvent.click(screen.getByRole('button', { name: 'Назад к Метису' }));
@@ -426,21 +432,26 @@ describe('DotPage', () => {
 
       wheel(120, 0, 7000);
       await act(() => vi.advanceTimersByTimeAsync(2000));
-      expect(document.querySelector('.hx-dot__swipe-icon[data-ready="false"]')).toBeTruthy();
+      expect(
+        document.querySelector('.hx-dot__swipe-icon[data-visible="true"][data-ready="false"]'),
+      ).toBeTruthy();
       expect(dotApi.openDotThreadConversation).not.toHaveBeenCalled();
       wheel(3, 60, 9000);
-      expect(document.querySelector('.hx-dot__swipe-icon')).toBeNull();
+      expect(document.querySelector('.hx-dot__swipe-icon[data-visible="true"]')).toBeNull();
       expect(dotApi.openDotThreadConversation).not.toHaveBeenCalled();
 
-      wheel(220, 0, 9500);
-      wheel(3, 60, 9550);
+      expect(wheel(220, 0, 9500)).toBe(true);
+      expect(wheel(3, 60, 9550)).toBe(true);
+      expect(dotApi.openDotThreadConversation).not.toHaveBeenCalled();
+      move(9680);
       expect(dotApi.openDotThreadConversation).toHaveBeenCalledExactlyOnceWith('morning', 0);
       fireEvent.click(screen.getByRole('button', { name: 'Назад к Метису' }));
       vi.mocked(dotApi.openDotThreadConversation).mockClear();
 
       const header = screen.getByText('Доброе утро', { exact: true });
       wheel(160, 0, 14000, header);
-      expect(document.querySelector('#dot-message-morning[data-swipe-whole="true"]')).toBeTruthy();
+      act(() => vi.advanceTimersToNextFrame());
+      expect(document.querySelector('#dot-message-morning[data-swipe-live="true"]')).toBeTruthy();
       expect(dotApi.openDotThreadConversation).not.toHaveBeenCalled();
       wheel(8, 0, 14020, header);
       move(14150);

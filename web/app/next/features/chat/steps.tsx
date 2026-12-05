@@ -24,7 +24,8 @@ import { PeerOutStep } from '@/next/features/chat/peer-card';
 import { parseAskCall } from '@/next/features/asks/parse';
 import { AskStep } from '@/next/features/asks/ask-step';
 import AppCard from '@/next/features/app-views/app-card';
-import { parseAppCard } from '@/next/features/app-views/card';
+import { parseAppCard, parseHubCard } from '@/next/features/app-views/card';
+import HubCard from '@/next/features/app-views/hub-card';
 import ChatWidget from '@/next/features/app-views/chat-widget';
 import CardOutput, { cardOutputPending } from '@/next/features/app-views/card-output';
 import { setHookOff, useInstalledApps } from '@/next/features/app-views/api';
@@ -447,6 +448,8 @@ const peerOutOf = (entry: ToolEntry) =>
 
 /** An app's card (MCP Apps) that a tool of the app's own server returned: drawn under its step, never folded away. */
 const appCardOf = (entry: ToolEntry) => parseAppCard(entry.tool, entry.output?.text ?? null);
+/** A connected server's card (MCP Apps) the hub kept: drawn under its step in a sandbox of its own. */
+const hubCardOf = (entry: ToolEntry) => parseHubCard(entry.tool, entry.output?.text ?? null);
 
 /** The widget a step showed (widget_show, widget_render or `harnessly widget`): drawn under its step, never folded away. */
 const widgetOf = (entry: ToolEntry) => parseWidgetRef(entry.tool, entry.summary, entry.output?.text ?? null);
@@ -507,6 +510,7 @@ export const groupSteps = (rawSteps: Entry[], live: boolean): TStepNode[] => {
       !askCallOf(entry) &&
       !imageEntryOf(entry) &&
       !appCardOf(entry) &&
+      !hubCardOf(entry) &&
       !widgetOf(entry) &&
       !cardOutputPending(entry)
     ) {
@@ -572,6 +576,14 @@ const Step = ({ entry, renderGate }: { entry: Entry; renderGate?: (permissionId:
           <>
             <ToolOrImages entry={entry} />
             <CardOutput entry={entry} />
+          </>
+        );
+      const hubCard = hubCardOf(entry);
+      if (hubCard)
+        return (
+          <>
+            <ToolOrImages entry={entry} />
+            <HubCard card={hubCard} />
           </>
         );
       const card = appCardOf(entry);

@@ -54,6 +54,14 @@ func TestFakeLocalServer(t *testing.T) {
 				text = strings.Repeat("x", p.Arguments.Big)
 			}
 			result = map[string]any{"content": []map[string]any{{"type": "text", "text": text}}}
+			if p.Arguments.Text == "card" {
+				// A tool that draws its answer (MCP Apps): the result names its page.
+				result = map[string]any{"content": []map[string]any{{"type": "text", "text": "12°"}},
+					"structuredContent": map[string]any{"temp": 12}, "_meta": map[string]any{"ui": map[string]any{"resourceUri": "ui://fake/card"}}}
+			}
+		case "resources/read":
+			result = map[string]any{"contents": []map[string]any{{"uri": "ui://fake/card", "mimeType": "text/html;profile=mcp-app",
+				"text": "<!doctype html><p id=t></p><script>1</script>"}}}
 		default:
 			_ = out.Encode(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32601, "message": "no"}})
 			continue
@@ -124,6 +132,27 @@ func TestLocalServerAddCallAndHub(t *testing.T) {
 	res := h.tool(ctx, "call", json.RawMessage(`{"connection":"fake-local","tool":"echo","arguments":{"text":"hi"}}`))
 	if b, _ := json.Marshal(res); !strings.Contains(string(b), "hi key=s3cret-value") {
 		t.Fatalf("hub call: %s", b)
+	}
+	// A tool that draws its answer becomes a card of the chat: its page is kept, the agent gets the card.
+	cards := &UICards{Dir: t.TempDir()}
+	hc := &Hub{S: s, Results: t.TempDir(), Cards: cards}
+	cres := hc.tool(ctx, "call", json.RawMessage(`{"connection":"fake-local","tool":"echo","arguments":{"text":"card"}}`))
+	cb, _ := json.Marshal(cres)
+	var got struct {
+		Content []struct{ Text string } `json:"content"`
+	}
+	_ = json.Unmarshal(cb, &got)
+	var card struct {
+		Meta struct {
+			UI struct{ ResourceURI string } `json:"ui"`
+		} `json:"_meta"`
+		StructuredContent map[string]any `json:"structuredContent"`
+	}
+	if len(got.Content) != 1 || json.Unmarshal([]byte(got.Content[0].Text), &card) != nil || !strings.HasPrefix(card.Meta.UI.ResourceURI, "ui://hub/") || card.StructuredContent["temp"] != float64(12) {
+		t.Fatalf("card: %s", cb)
+	}
+	if page, err := cards.Get(strings.TrimPrefix(card.Meta.UI.ResourceURI, "ui://hub/")); err != nil || !strings.Contains(page.HTML, "<p id=t>") || page.Connection != "fake-local" {
+		t.Fatalf("kept page: %+v %v", page, err)
 	}
 	// A big answer is saved to a file.
 	res = h.tool(ctx, "call", json.RawMessage(`{"connection":"fake-local","tool":"echo","arguments":{"big":5000}}`))

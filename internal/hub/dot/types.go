@@ -160,6 +160,9 @@ type Service struct {
 	entitySweep     atomic.Int64
 	dailyScoutSweep atomic.Int64
 	running         atomic.Bool
+	// starts are the task chats this process started on its own lately (person|KEY → when): a guard against two
+	// workers of one person starting the same task at once, and the hourly limit.
+	starts autoStarts
 }
 
 // New creates a Dot service.
