@@ -749,6 +749,11 @@ impl<T: UserEvent> WinitCefApp<T> {
 
     let initialization_scripts = initialization_scripts(&mut pending.webview_attributes);
     let ipc_origin = pending.runtime_specific_attributes.ipc_origin.clone();
+    let initialize_in_renderer = pending.runtime_specific_attributes.initialize_in_renderer
+      && url::Url::parse(&pending.url).is_ok_and(|url| {
+        matches!(url.scheme(), "http" | "https")
+          && ipc_origin.as_ref().is_some_and(|origin| url.origin() == *origin)
+      });
     let uri_scheme_protocols: Arc<HashMap<_, _>> = Arc::new(
       pending
         .uri_scheme_protocols
@@ -818,7 +823,7 @@ impl<T: UserEvent> WinitCefApp<T> {
         window_id,
         webview_id,
         label: pending.label.clone(),
-        initial_url: Some(pending.url.as_str().to_string()),
+        initial_url: (!initialize_in_renderer).then(|| pending.url.as_str().to_string()),
         devtools_enabled,
         zoom_hotkeys_enabled,
         allowed_chrome_commands,
@@ -915,16 +920,35 @@ impl<T: UserEvent> WinitCefApp<T> {
         // soon as it is created. A deferred load of about:blank can otherwise
         // replace a URL opened immediately by the caller.
         let starts_empty = ipc_origin.is_none() && real_initial_url == "about:blank";
-        let initial_url = CefString::from(if starts_empty {
-          real_initial_url.as_str()
-        } else {
-          INITIAL_LOAD_URL
-        });
+        let mut direct_load = false;
         let mut extra_info = ipc_origin.as_ref().and_then(|origin| {
           let dictionary = cef::dictionary_value_create()?;
           let key = CefString::from(crate::cef_impl::ipc::IPC_ORIGIN_KEY);
           let value = CefString::from(origin.ascii_serialization().as_str());
-          (dictionary.set_string(Some(&key), Some(&value)) != 0).then_some(dictionary)
+          if dictionary.set_string(Some(&key), Some(&value)) == 0 {
+            return None;
+          }
+          if initialize_in_renderer
+            && let Some(source) = initialization_script_source(
+              &initialization_scripts,
+              &custom_protocol_scheme,
+              &custom_scheme_domain_names,
+            )
+          {
+            let key = CefString::from(crate::cef_impl::ipc::IPC_PRELOAD_KEY);
+            direct_load = dictionary.set_string(
+              Some(&key),
+              Some(&CefString::from(source.as_str())),
+            ) != 0;
+          }
+          Some(dictionary)
+        });
+        // The trusted hosted view installs its script from the CEF renderer's
+        // main-frame V8 callback. Other views keep the deferred CDP sequence.
+        let initial_url = CefString::from(if direct_load || starts_empty {
+          real_initial_url.as_str()
+        } else {
+          INITIAL_LOAD_URL
         });
         let Some(browser) = cef::browser_host_create_browser_sync(
           Some(&window_info),
@@ -979,14 +1003,16 @@ impl<T: UserEvent> WinitCefApp<T> {
         if let Some(user_agent) = &user_agent {
           apply_user_agent_override(&host, user_agent);
         }
-        load_initial_url_after_registering_initialization_scripts(
-          &browser,
-          &initialization_scripts,
-          &custom_protocol_scheme,
-          &custom_scheme_domain_names,
-          (!starts_empty).then_some(real_initial_url.as_str()),
-          &pending_initial_loads,
-        );
+        if !direct_load {
+          load_initial_url_after_registering_initialization_scripts(
+            &browser,
+            &initialization_scripts,
+            &custom_protocol_scheme,
+            &custom_scheme_domain_names,
+            (!starts_empty).then_some(real_initial_url.as_str()),
+            &pending_initial_loads,
+          );
+        }
 
         browser_tx
           .send(AppWebview {
@@ -1539,6 +1565,9 @@ pub struct CefWebviewAttributes {
   /// Only the main frame of this exact origin may request the microphone.
   /// No webview without this opt-in, including a popup, receives media capture.
   pub microphone: Option<(url::Origin, AuthorizeMicrophone)>,
+  /// Start directly on the trusted HTTP(S) origin. The renderer installs the
+  /// document scripts before any page script, in that origin's main frame only.
+  pub initialize_in_renderer: bool,
   /// Signals the application's protocol on first-party main document requests
   /// and reports whether the server rejected that protocol.
   pub desktop_protocol: Option<(u32, Arc<dyn Fn(bool) + Send + Sync>)>,
@@ -2374,7 +2403,7 @@ pub(crate) fn add_dev_tools_observer(
   })
 }
 
-fn devtools_initialization_script_source(
+fn initialization_script_source(
   initialization_scripts: &[CefInitScript],
   custom_protocol_scheme: &str,
   custom_scheme_domain_names: &[String],
@@ -2424,7 +2453,7 @@ fn register_initialization_scripts(
   initial_url: Option<&str>,
   pending_initial_loads: &PendingInitialLoads,
 ) -> std::result::Result<bool, crate::DevToolsMessageIdExhausted> {
-  let Some(source) = devtools_initialization_script_source(
+  let Some(source) = initialization_script_source(
     initialization_scripts,
     custom_protocol_scheme,
     custom_scheme_domain_names,

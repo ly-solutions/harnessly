@@ -45,6 +45,19 @@ func (r Recipe) matchesChange(item thing, changed []string) bool {
 	return true
 }
 
+// snapVersion is the version of snapshotID: raise it when what the id is made of changes.
+const snapVersion = 2
+
+// volatileKeys change at every poll of a thing that did not change: a k8s event's count and its last time, an age.
+// Kept in the id, a chronic warning is «new» every poll (12 posts on the same failing backup in two hours).
+var volatileKeys = map[string]bool{
+	"count": true, "lasttimestamp": true, "last_timestamp": true, "firsttimestamp": true, "first_timestamp": true,
+	"eventtime": true, "event_time": true, "lastseen": true, "last_seen": true, "firstseen": true, "first_seen": true,
+	"resourceversion": true, "resource_version": true, "managedfields": true, "series": true, "age": true,
+	"lastobservedtime": true, "last_observed_time": true, "deprecatedcount": true, "deprecatedlasttimestamp": true,
+	"deprecatedfirsttimestamp": true,
+}
+
 func snapshotID(item any, ignored []string) string {
 	data, _ := json.Marshal(normalizeSnapshot(item, "", ignored))
 	hash := sha256.Sum256(data)
@@ -59,6 +72,9 @@ func normalizeSnapshot(value any, path string, ignored []string) any {
 			field := key
 			if path != "" {
 				field = path + "." + key
+			}
+			if volatileKeys[strings.ToLower(key)] {
+				continue
 			}
 			switch strings.ToLower(key) {
 			case "updated_at", "updatedat", "fetched_at", "fetchedat", "request_id", "requestid",
@@ -87,7 +103,9 @@ func scoutSummary(r Recipe, item thing) string {
 	if i := strings.LastIndexByte(field, '.'); i >= 0 {
 		field = field[i+1:]
 	}
-	if !slices.Contains([]string{"name", "title", "subject", "summary"}, strings.ToLower(field)) {
+	// A headline-like field only: an event's message or text is its headline too (radar's events, grafana's
+	// annotations: HRN-1983), while a body, content or prompt stays at the machine.
+	if !slices.Contains([]string{"name", "title", "subject", "summary", "message", "text", "description"}, strings.ToLower(field)) {
 		return r.Trigger
 	}
 	title := strings.Map(func(ch rune) rune {
@@ -100,5 +118,5 @@ func scoutSummary(r Recipe, item thing) string {
 	if title == "" {
 		return r.Trigger
 	}
-	return r.Trigger + " · " + clip(title, 100)
+	return r.Trigger + " · " + clip(title, 160)
 }
