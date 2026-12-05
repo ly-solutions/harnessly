@@ -3,6 +3,7 @@ import { calmPoll } from '@/next/core/net/calm-poll';
 import { t } from '@/next/i18n';
 import type { ConvId, MachineId } from '@/next/protocol/v2';
 import { appConfig } from '@/platform/config';
+import { DESKTOP_DEVICES_CHANGED } from './desktop-permissions';
 
 type DesktopRequest = {
   requestId: string;
@@ -41,6 +42,9 @@ function DesktopRequestCard({
       });
       if (!response.ok && response.status !== 404 && response.status !== 409) {
         throw new Error('Desktop decision failed');
+      }
+      if (enable && decision === 'allow' && response.ok) {
+        window.dispatchEvent(new Event(DESKTOP_DEVICES_CHANGED));
       }
       finished();
     } catch {

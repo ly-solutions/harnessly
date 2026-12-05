@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { pinLocale } from '@/next/i18n';
 import * as config from '@/platform/config';
+import ChatDesktopPermissions from './desktop-permissions';
 import ChatDesktopRequests from './desktop-requests';
 
 const hub = 'https://hub.example.com';
@@ -75,4 +76,40 @@ it('links to the app when the account has no paired Mac', async () => {
   const link = await screen.findByRole('link', { name: 'Open Harnessly' });
   expect(link.getAttribute('href')).toBe(`harnessly://add-workspace?url=${encodeURIComponent(hub)}`);
   expect(screen.queryByRole('button', { name: 'Enable' })).toBeNull();
+});
+
+it('refreshes device permissions straight after opting in despite a prior disabled response', async () => {
+  const devices = `${hub}/api/me/devices`;
+  let enabled = false;
+  const fetchMock = vi.fn(async (input: string) => {
+    if (input === `${requests}/request-card`) {
+      enabled = true;
+      return Response.json({ state: 'allowed' });
+    }
+    if (input.startsWith(`${requests}?`)) {
+      return Response.json({ requests: [{ ...card, kind: 'enableDevices' }] });
+    }
+    if (input === devices) {
+      return enabled
+        ? Response.json({ devices: [{ id: 'my-mac', name: 'Mac', os: 'macos', online: true }] })
+        : Response.json({ error: 'not_enabled' }, { status: 404 });
+    }
+    if (input === `${devices}/my-mac/permission-requests`) {
+      return Response.json({
+        requests: [{ ...card, requestId: 'browser', kind: 'browser', deviceId: 'my-mac' }],
+      });
+    }
+    throw new Error(`Unexpected request ${input}`);
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  const { container } = render(
+    <>
+      <ChatDesktopPermissions machine={agent.machineId} machineName="Workspace" conversation="tab-open" />
+      <ChatDesktopRequests machine={agent.machineId} conversation="tab-open" />
+    </>,
+  );
+  await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => input === devices)).toBe(true));
+  expect(container.querySelector('[data-desktop-permission=browser]')).toBeNull();
+  fireEvent.click(await screen.findByRole('button', { name: 'Enable' }));
+  await waitFor(() => expect(container.querySelector('[data-desktop-permission=browser]')).not.toBeNull());
 });
