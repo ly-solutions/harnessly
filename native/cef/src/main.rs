@@ -291,7 +291,7 @@ fn entry() -> Result<()> {
     #[cfg(feature = "smoke")]
     let runtime = if let Ok(path) = std::env::var("HARNESSLY_CEF_BENCH_CHROMIUM_TRACE") {
         runtime.command_line_args([
-            ("--trace-startup", Some("navigation,loading,ServiceWorker,renderer_host,startup,content,ipc,blink.user_timing,disabled-by-default-navigation".to_owned())),
+            ("--trace-startup", Some("navigation,loading,ServiceWorker,renderer_host,startup,content,ipc,toplevel,sequence_manager,blink.user_timing,disabled-by-default-navigation".to_owned())),
             ("--trace-startup-format", Some("json".to_owned())),
             ("--trace-startup-duration", Some("7".to_owned())),
             ("--trace-startup-file", Some(path)),

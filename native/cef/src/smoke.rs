@@ -101,6 +101,7 @@ fn check_notch_owner_session(hub: &Url, cdp: &Cdp) -> Result<()> {
         icon: hub.clone(),
         signed_in: true,
         account_email: None,
+        workspace_page_opened: false,
         sso: None,
         browser_profile: Uuid::new_v4(),
     };

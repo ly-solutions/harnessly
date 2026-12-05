@@ -1,12 +1,19 @@
+const isWorkspaceShell = () =>
+  Boolean(document.querySelector<HTMLMetaElement>('meta[name="harnessly-workspace-config"]')?.content);
+
+/** Push and the workspace shell use the same registration for this scope. */
+export const appWorkerScript = (base: string): string => {
+  const source = `${base}sw.js`;
+  if (!isWorkspaceShell()) return source;
+  const protocol = (window as { harnesslyWorkspaceProtocol?: string }).harnesslyWorkspaceProtocol;
+  return `${source}?workspace=1${protocol ? `&shell=${encodeURIComponent(protocol)}` : ''}`;
+};
+
 /** The hub's shared workspace shell is independent of notifications and web-push permission. */
 export const registerWorkspaceShell = (base: string): void => {
-  if (!document.querySelector<HTMLMetaElement>('meta[name="harnessly-workspace-config"]')?.content) return;
-  if (!navigator.serviceWorker) return;
+  if (!isWorkspaceShell() || !navigator.serviceWorker) return;
   window.addEventListener('harnessly:workspace-inactive', () => void forgetWorkspaceShell(base));
-  const protocol = (window as { harnesslyWorkspaceProtocol?: string }).harnesslyWorkspaceProtocol;
-  const source = new URL(`${base}sw.js?workspace=1`, location.origin);
-  if (protocol) source.searchParams.set('shell', protocol);
-  void navigator.serviceWorker.register(source, { scope: base }).catch(() => undefined);
+  void navigator.serviceWorker.register(appWorkerScript(base), { scope: base }).catch(() => undefined);
 };
 
 /** A successful sign-out or a desktop space switch drops the HTML while keeping immutable build files. */

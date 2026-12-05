@@ -138,6 +138,29 @@ pub fn start_relaunch(app: &AppHandle, proof: PathBuf) -> Result<()> {
     Ok(())
 }
 
+fn check_startup_deep_link(app: &AppHandle, ui: &Webview, chat: &Cdp, id: &str) -> Result<()> {
+    let workspace = ui.label().strip_prefix("ui-").ok_or("Missing workspace label")?;
+    let machine = evaluate(chat, r"fetch(new URL('api/v2/machines', document.baseURI))
+        .then(response => response.json()).then(list => list.length === 1 ? list[0].id : null)")?;
+    let machine = machine.as_str().ok_or("Expected the fixture's single machine")?;
+    let mut link = url::Url::parse("harnessly://open-workspace")?;
+    link.query_pairs_mut()
+        .append_pair("workspaceId", workspace)
+        .append_pair("machineId", machine)
+        .append_pair("conversationId", id);
+    let target = crate::desktop::parse_notification_link(&link).ok_or("Could not parse the workspace deep link")?;
+    evaluate(chat, "history.replaceState(null, '', document.baseURI)")?;
+    crate::desktop::on_main(app.clone(), move |app| crate::desktop::open_notification(app, target))?;
+    let expected = serde_json::to_string(id)?;
+    when(chat, "deep link reopened the fixture conversation", 35, &format!(r"(() => {{
+        const chat = new URLSearchParams(location.search).get('c');
+        return (chat?.split(':').at(-1) === {expected} || location.pathname.split('/').at(-1) === {expected}) &&
+            document.body?.innerText.includes('Fake agent reply: Desktop journey chat');
+    }})()"))?;
+    println!("Startup journey: authenticated deep link restored the selected conversation");
+    Ok(())
+}
+
 fn wait_for_cached_workspace_shell(chat: &Cdp) -> Result<()> {
     let result = when(chat, "the authenticated workspace shell and its active service worker", 20, r"(async () => {
         const documentBuild = document.querySelector('meta[name=harnessly-workspace-build]')?.content;
@@ -602,6 +625,7 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
     }
     if std::env::var_os("HARNESSLY_TEST_MAC_PERF").is_some() {
         if env::var_os("HARNESSLY_TEST_MAC_STARTUP_CHROMIUM_TRACE").is_some() {
+            check_startup_deep_link(app, &ui, &chat, id.as_str().ok_or("Missing chat identifier")?)?;
             let state = if wait_for_cached_workspace_shell(&chat).is_ok() { "ready" } else { "unavailable" };
             fs::write(proof.with_extension("shell"), state)?;
         }

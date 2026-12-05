@@ -357,7 +357,7 @@ pub struct NotificationTarget {
     gate_draft: Option<GateDraft>,
 }
 
-fn parse_notification_link(url: &Url) -> Option<NotificationTarget> {
+pub(crate) fn parse_notification_link(url: &Url) -> Option<NotificationTarget> {
     if url.scheme() != "harnessly"
         || url.host_str() != Some("open-workspace")
         || !matches!(url.path(), "" | "/")
@@ -431,9 +431,7 @@ pub fn open_notification(app: &AppHandle, target: NotificationTarget) -> Result<
     let shell = open_workspace(app, workspace.id, true)?;
     let mut address = workspace.url.clone();
     if !target.machine_id.is_empty() && !target.conversation_id.is_empty() {
-        address.set_path(&format!("{}/agents/", address.path().trim_end_matches('/')));
-        address.set_query(None);
-        address.set_fragment(None);
+        address = workspace.workspace_page();
         address.query_pairs_mut().append_pair(
             "c",
             &format!("agent:{}:{}", target.machine_id, target.conversation_id),
@@ -538,10 +536,17 @@ fn create_window(app: &AppHandle, workspace: &Workspace, visible: bool) -> Resul
         .to_logical::<f64>(window.scale_factor()?);
     #[cfg(feature = "smoke")]
     crate::startup_mark("hub_view_build_enter");
+    let url = workspace.start_url();
+    #[cfg(feature = "smoke")]
+    let url = if std::env::var_os("HARNESSLY_CEF_BENCH_HUB_ROOT").is_some() {
+        workspace.url.clone()
+    } else {
+        url
+    };
     let ui = crate::hub_view(
         &window,
         &format!("ui-{id}"),
-        workspace.url.clone(),
+        url,
         id,
         size.width,
         size.height,

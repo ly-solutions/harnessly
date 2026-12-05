@@ -27,9 +27,32 @@ pub struct Workspace {
     pub signed_in: bool,
     pub account_email: Option<String>,
     #[serde(skip_serializing)]
+    pub(crate) workspace_page_opened: bool,
+    #[serde(skip_serializing)]
     pub(crate) sso: Option<Sso>,
     #[serde(skip_serializing)]
     pub(crate) browser_profile: Uuid,
+}
+
+impl Workspace {
+    pub(crate) fn workspace_page(&self) -> Url {
+        let mut page = self.url.clone();
+        page.set_path(&format!(
+            "{}/agents/",
+            self.url.path().trim_end_matches('/')
+        ));
+        page.set_query(None);
+        page.set_fragment(None);
+        page
+    }
+
+    pub fn start_url(&self) -> Url {
+        if self.workspace_page_opened {
+            self.workspace_page()
+        } else {
+            self.url.clone()
+        }
+    }
 }
 
 // Only the unprivileged display data reaches the page. Store the complete
@@ -43,6 +66,8 @@ struct StoredWorkspace {
     signed_in: bool,
     #[serde(default)]
     account_email: Option<String>,
+    #[serde(default)]
+    workspace_page_opened: bool,
     sso: Option<Sso>,
     browser_profile: Uuid,
 }
@@ -56,6 +81,7 @@ impl From<Workspace> for StoredWorkspace {
             icon: value.icon,
             signed_in: value.signed_in,
             account_email: value.account_email,
+            workspace_page_opened: value.workspace_page_opened,
             sso: value.sso,
             browser_profile: value.browser_profile,
         }
@@ -71,6 +97,7 @@ impl From<&StoredWorkspace> for Workspace {
             icon: value.icon.clone(),
             signed_in: value.signed_in,
             account_email: value.account_email.clone(),
+            workspace_page_opened: value.workspace_page_opened,
             sso: value.sso.clone(),
             browser_profile: value.browser_profile,
         }
@@ -140,6 +167,22 @@ impl Registry {
         })
     }
 
+    pub fn remember_workspace_page(&mut self, id: Uuid, page: &Url) -> Result<()> {
+        let workspace = self.get(id)?;
+        let entry = workspace.workspace_page();
+        if workspace.workspace_page_opened
+            || page.origin() != entry.origin()
+            || !page.path().starts_with(entry.path())
+        {
+            return Ok(());
+        }
+        self.update(|contents| {
+            if let Some(space) = contents.spaces.iter_mut().find(|space| space.id == id) {
+                space.workspace_page_opened = true;
+            }
+        })
+    }
+
     pub fn remove(&mut self, id: Uuid) -> Result<()> {
         let workspace = self.get(id)?;
         self.update(|contents| {
@@ -194,6 +237,51 @@ mod tests {
     use super::*;
 
     #[test]
+    fn remembers_a_workspace_entry_after_opening_the_same_hubs_chat() {
+        let root = tempfile::tempdir().unwrap();
+        let id = Uuid::new_v4();
+        let base: Url = "https://hub.example.com/team".parse().unwrap();
+        fs::write(
+            root.path().join("workspaces.json"),
+            serde_json::to_vec(&serde_json::json!({
+                "active": id,
+                "pending_wipe": [],
+                "spaces": [{
+                    "id": id, "name": "Hub", "url": base, "icon": base,
+                    "signed_in": true, "browser_profile": Uuid::new_v4(),
+                }],
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let mut registry = Registry::load(root.path()).unwrap();
+        assert_eq!(registry.get(id).unwrap().start_url(), base);
+        for path in [
+            "https://different.example.com/team/agents/",
+            "https://hub.example.com/team/agents-old/",
+        ] {
+            registry
+                .remember_workspace_page(id, &path.parse().unwrap())
+                .unwrap();
+            assert_eq!(registry.get(id).unwrap().start_url(), base);
+        }
+        registry
+            .remember_workspace_page(
+                id,
+                &"https://hub.example.com/team/agents/c/chat?filter=recent"
+                    .parse()
+                    .unwrap(),
+            )
+            .unwrap();
+        let stored = Registry::load(root.path()).unwrap().get(id).unwrap();
+        assert_eq!(
+            stored.start_url().as_str(),
+            "https://hub.example.com/team/agents/"
+        );
+        assert_eq!(stored.url, base);
+    }
+
+    #[test]
     fn erasing_one_space_keeps_the_other_profile_on_the_same_hub() {
         let root = tempfile::tempdir().unwrap();
         let cache = root.path().join("cef");
@@ -207,6 +295,7 @@ mod tests {
             url: url.clone(),
             signed_in: false,
             account_email: None,
+            workspace_page_opened: false,
             sso: None,
         };
         let (a, b) = (workspace(), workspace());
