@@ -507,6 +507,11 @@ fn check_workspace_switch(
         pending.push(".tmp");
         fs::write(&pending, serde_json::to_vec(&[origin_x + x, origin_y + y])?)?;
         fs::rename(pending, menu)?;
+        let mut selected = proof.clone();
+        selected.push(".second-selected");
+        wait("the native workspace menu selection", 65, || {
+            Ok(std::path::Path::new(&selected).is_file().then_some(()))
+        })?;
     } else {
         editor_smoke::key(first, b'N', 45, true)?;
     }

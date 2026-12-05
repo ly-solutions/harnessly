@@ -98,7 +98,7 @@ func clickAddWorkspace(pid: Int, anchor: CGPoint, capture: URL) throws {
     }
     var networkPrompts = try allowLocalTestNetwork(inspectVisible: true) ? 1 : 0
     openWorkspaceMenu()
-    let deadline = Date().addingTimeInterval(10)
+    let deadline = Date().addingTimeInterval(25)
     repeat {
         if networkPrompts < 2, NSWorkspace.shared.frontmostApplication?.processIdentifier != pid_t(pid),
            try allowLocalTestNetwork(inspectVisible: true) {

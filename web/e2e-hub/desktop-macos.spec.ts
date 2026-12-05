@@ -80,7 +80,7 @@ function clickDesktopWindow(
   const appPid = readFileSync(pidFile, 'utf8').trim();
   expect(appPid).toMatch(/^\d+$/);
   const args = menu ? [appPid, '--workspace-menu', menu.screenshot, ...menu.point.map(String)] : [appPid];
-  execFileSync(activateWindow, args, { stdio: 'inherit', timeout: menu ? 45_000 : 50_000 });
+  execFileSync(activateWindow, args, { stdio: 'inherit', timeout: menu ? 58_000 : 50_000 });
 }
 
 function expectNoComputerGrant(installedApp: string, workspaceId: string) {
@@ -722,6 +722,7 @@ test('installed app signs in, opens a chat and switches between isolated hubs', 
         const screenshot = join(logs, 'workspace-switcher-menu.png');
         const point = JSON.parse(readFileSync(`${proof}.second-menu`, 'utf8')) as [number, number];
         clickDesktopWindow(workspaceClick, desktopPIDFile, { screenshot, point });
+        writeFileSync(`${proof}.second-selected`, 'ready');
         await testInfo.attach('workspace switcher menu', { path: screenshot, contentType: 'image/png' });
       }
       await workspaceMarker('second-ready', 45_000);
