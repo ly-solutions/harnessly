@@ -6,7 +6,10 @@ export const appWorkerScript = (base: string): string => {
   const source = `${base}sw.js`;
   if (!isWorkspaceShell()) return source;
   const protocol = (window as { harnesslyWorkspaceProtocol?: string }).harnesslyWorkspaceProtocol;
-  return `${source}?workspace=1${protocol ? `&shell=${encodeURIComponent(protocol)}` : ''}`;
+  const navigation = performance.getEntriesByType('navigation')[0]?.name ?? location.href;
+  const benchmark = new URL(navigation).searchParams.get('bench-shell');
+  const extra = benchmark === 'http' || benchmark === 'preload' ? `&bench-shell=${benchmark}` : '';
+  return `${source}?workspace=1${protocol ? `&shell=${encodeURIComponent(protocol)}` : ''}${extra}`;
 };
 
 /** The hub's shared workspace shell is independent of notifications and web-push permission. */

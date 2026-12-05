@@ -280,7 +280,7 @@ export default defineConfig({
     collectShell(),
     orderShellStyles(),
     pdfAssets(),
-    offlineApp(),
+    offlineApp(DICTIONARY),
   ],
   resolve: {
     alias: {

@@ -1,6 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
-import { lstatSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { cpSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { chromium, expect, type BrowserContext } from '@playwright/test';
 
@@ -50,7 +50,14 @@ export async function measureStartup(binary: string, root: string, profile: stri
   const cache = join(profile, 'cef');
   const results = [];
   const coldHTTP = ['Cache', 'Code Cache', 'CacheStorage'];
-  const samples = [
+  type Launch = {
+    temperature: string;
+    initialLoad: string;
+    clear: string[];
+    navMode?: 'http' | 'preload';
+    prime?: boolean;
+  };
+  const samples: Launch[] = [
     { temperature: 'warm', initialLoad: 'deferred', clear: [] },
     { temperature: 'warm', initialLoad: 'direct', clear: [] },
     { temperature: 'warm', initialLoad: 'direct', clear: [] },
@@ -70,10 +77,24 @@ export async function measureStartup(binary: string, root: string, profile: stri
   if (netLogDir) mkdirSync(netLogDir, { recursive: true });
   if (chromiumTraceDir) mkdirSync(chromiumTraceDir, { recursive: true });
   let launches = samples;
+  const benchProfiles = new Map<string, string>();
   if (chromiumTraceDir) {
-    const hub = { ...samples[1], temperature: 'warm from hub dashboard' };
-    const workspace = { ...samples[1], temperature: 'warm directly in workspace' };
-    launches = Array.from({ length: 5 }, (_, i) => (i % 2 ? [workspace, hub] : [hub, workspace])).flat();
+    expect(workspaceShell, 'the authenticated fixture registered its workspace worker').toBe(true);
+    const http = { ...samples[1], temperature: 'warm HTTP cache', navMode: 'http' } as const;
+    const preload = { ...samples[1], temperature: 'warm navigation preload', navMode: 'preload' } as const;
+    for (const { navMode } of [http, preload]) {
+      const target = join(root, `nav-profile-${navMode}`);
+      cpSync(profile, target, {
+        recursive: true,
+        filter: (path) => !['SingletonLock', 'SingletonCookie', 'SingletonSocket'].includes(basename(path)),
+      });
+      benchProfiles.set(navMode, target);
+    }
+    launches = [
+      { ...http, prime: true },
+      { ...preload, prime: true },
+      ...Array.from({ length: 5 }, (_, i) => (i % 2 ? [preload, http] : [http, preload])).flat(),
+    ];
   } else if (netLogDir) launches = Array.from({ length: 5 }, () => samples[1]);
   else if (nativeTrace) {
     launches = Array.from({ length: 5 }, (_, i) =>
@@ -81,14 +102,17 @@ export async function measureStartup(binary: string, root: string, profile: stri
     ).flat();
   } else if (frontend) launches = Array.from({ length: 5 }, () => samples[0]);
   else if (profiling) launches = samples.slice(0, 6);
-  for (const { temperature, initialLoad, clear } of launches) {
+  for (const { temperature, initialLoad, clear, navMode, prime } of launches) {
     if (clear.length) removeTestCaches(cache, new Set(clear));
-    const locksBeforeStart = profileLocks(cache);
+    const selectedProfile = navMode ? benchProfiles.get(navMode)! : profile;
+    const locksBeforeStart = profileLocks(join(selectedProfile, 'cef'));
     const proof = join(root, 'desktop-startup-proof');
-    const netLogPath = netLogDir ? join(netLogDir, `startup-${results.length + 1}.netlog.json`) : undefined;
-    const chromiumTracePath = chromiumTraceDir
-      ? join(chromiumTraceDir, `startup-${results.length + 1}.chromium.json`)
-      : undefined;
+    const netLogPath =
+      netLogDir && !prime ? join(netLogDir, `startup-${results.length + 1}.netlog.json`) : undefined;
+    const chromiumTracePath =
+      chromiumTraceDir && !prime
+        ? join(chromiumTraceDir, `startup-${results.length + 1}.chromium.json`)
+        : undefined;
     rmSync(proof, { force: true });
     const requested = performance.now();
     const requestedEpoch = performance.timeOrigin + requested;
@@ -96,14 +120,13 @@ export async function measureStartup(binary: string, root: string, profile: stri
     const desktop = spawn(binary, [], {
       env: {
         ...process.env,
-        HARNESSLY_CEF_HOME: profile,
+        HARNESSLY_CEF_HOME: selectedProfile,
         HARNESSLY_CEF_STARTUP_PROOF: proof,
         HARNESSLY_CEF_BENCH_EXEC_NS: execMonotonicNs,
         HARNESSLY_CEF_BENCH_NETLOG: netLogPath,
         HARNESSLY_CEF_BENCH_CHROMIUM_TRACE: chromiumTracePath,
-        HARNESSLY_CEF_BENCH_HUB_ROOT:
-          chromiumTracePath && temperature === 'warm from hub dashboard' ? '1' : undefined,
-        HARNESSLY_CEF_BENCH_TRY_WORKSPACE_SHELL: chromiumTracePath && workspaceShell ? '1' : undefined,
+        HARNESSLY_CEF_BENCH_NAV_MODE: navMode,
+        HARNESSLY_CEF_BENCH_PRIME_NAV: prime ? '1' : undefined,
         HARNESSLY_CEF_BENCH_DEFERRED_HUB: initialLoad === 'deferred' ? '1' : undefined,
         HARNESSLY_CEF_BENCH_PROFILE: profiling ? '1' : undefined,
       },
@@ -153,6 +176,7 @@ export async function measureStartup(binary: string, root: string, profile: stri
         }
       }
       const report = JSON.parse(readFileSync(proof, 'utf8'));
+      if (prime) continue;
       if (chromiumTracePath) {
         const trace = JSON.parse(readFileSync(chromiumTracePath, 'utf8'));
         expect(trace.traceEvents.length).toBeGreaterThan(0);
@@ -161,13 +185,10 @@ export async function measureStartup(binary: string, root: string, profile: stri
             e.name === 'NavigationStartToNavigationCommitSent' &&
             /^https?:/.test(e.args?.page_load?.url ?? ''),
         );
-        expect(new URL(nav.args.page_load.url).pathname, temperature).toBe(
-          temperature === 'warm from hub dashboard' ? '/' : '/agents/',
-        );
-        if (workspaceShell) {
-          expect(report.workerStartMs, temperature).toBeGreaterThan(0);
-          expect(report.workspaceShellReady, temperature).toBe(true);
-        }
+        const address = new URL(nav.args.page_load.url);
+        expect(address.pathname, temperature).toBe('/agents/');
+        expect(address.searchParams.get('bench-shell'), temperature).toBe(navMode);
+        expect(report.workspaceShellReady, temperature).toBe(true);
       }
       const browserInteractiveMs = report.navigationEpochMs + report.documentReadyMs - requestedEpoch;
       results.push({

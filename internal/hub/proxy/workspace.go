@@ -354,6 +354,10 @@ func (s *Service) workspacePage(w http.ResponseWriter, r *http.Request, u store.
 	}
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Cache-Control", "private, no-cache")
+	if len(build) != 0 && r.URL.Query().Get("bench-shell") == "http" {
+		h.Set("Cache-Control", "private, max-age=0, stale-while-revalidate=60")
+		h.Add("Vary", "Cookie")
+	}
 	// The weak validator describes the document before content encoding and is shared by its gzip and plain copies.
 	h.Set("ETag", fmt.Sprintf(`W/"%x"`, sha256.Sum256(raw)))
 	webstatic.WriteBody(w, r, raw, nil)

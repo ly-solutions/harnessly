@@ -19,6 +19,7 @@ const pageCache = cachePrefix + 'page';
 const pageKey = new URL(BASE, self.location.origin).href;
 const workerURL = new URL(self.location.href);
 const workspace = workerURL.searchParams.has('workspace');
+const benchmark = workerURL.searchParams.get('bench-shell');
 const shellProtocol = workerURL.searchParams.get('shell');
 const shellProtocolHeader = 'X-Harnessly-Shell-Protocol';
 const shellKey = new URL('_workspace-shell', pageKey).href;
@@ -96,6 +97,20 @@ self.addEventListener('install', (event) =>
   event.waitUntil(
     (async () => {
       if (offline) {
+        if (workspace && benchmark === 'http') {
+          const url = new URL(pageKey);
+          const pattern = new URLPattern({
+            protocol: url.protocol.slice(0, -1),
+            hostname: url.hostname,
+            port: url.port,
+            pathname: url.pathname,
+            search: 'bench-shell=http',
+          });
+          await event.addRoutes({
+            condition: { urlPattern: pattern, requestMode: 'navigate', requestMethod: 'get' },
+            source: 'race-network-and-fetch-handler',
+          });
+        }
         const epoch = shellEpoch;
         let document;
         if (workspace && shellProtocol) {
@@ -120,6 +135,8 @@ self.addEventListener('activate', (event) =>
       for (const name of await caches.keys())
         if (stale(name) && !previous.includes(name)) await caches.delete(name);
       if (workspace) await caches.delete(pageCache);
+      if (benchmark === 'preload') await self.registration.navigationPreload.enable();
+      if (benchmark === 'http') await self.registration.navigationPreload.disable();
       await self.clients.claim();
     })(),
   ),
@@ -216,13 +233,14 @@ const forgetWorkspaceShell = () => {
   });
 };
 
-const refreshWorkspaceShell = async (request, cached, epoch) => {
+const refreshWorkspaceShell = async (request, cached, epoch, preload) => {
   const headers = new Headers(request.headers);
   const protocol = headers.get(shellProtocolHeader) ?? shellProtocol;
   if (protocol) headers.set(shellProtocolHeader, protocol);
   const tag = cached.headers.get('ETag');
   if (tag) headers.set('If-None-Match', tag);
-  const response = await fetch(request, { headers, cache: 'no-store', redirect: 'manual' });
+  const response =
+    (await preload) ?? (await fetch(request, { headers, cache: 'no-store', redirect: 'manual' }));
   if (epoch !== shellEpoch || response.status === 304) return;
   if (isWorkspaceShell(response, protocol)) {
     await keepWorkspaceShell(response, epoch);
@@ -252,15 +270,28 @@ const fetchWorkspaceDocument = async (request, protocol) => {
 const openWorkspaceShell = (event) => {
   const epoch = shellEpoch;
   const protocol = event.request.headers.get(shellProtocolHeader) ?? shellProtocol;
+  const preload = benchmark === 'preload' ? event.preloadResponse.catch(() => undefined) : undefined;
   let afterResponse = Promise.resolve();
   const respond = (async () => {
-    const cache = await caches.open(appCache);
-    const cached = await cache.match(shellKey);
-    if (cached && isWorkspaceShell(cached, protocol) && (await hasCore(cache)) && epoch === shellEpoch) {
-      afterResponse = refreshWorkspaceShell(event.request, cached, epoch);
-      return cached;
+    const fromCache = caches.open(appCache).then(async (cache) => {
+      const page = await cache.match(shellKey);
+      return page && isWorkspaceShell(page, protocol) && epoch === shellEpoch ? { page, cached: true } : null;
+    });
+    const fromPreload = preload?.then((page) =>
+      page && isWorkspaceShell(page, protocol) ? { page, cached: false } : null,
+    );
+    const winner = fromPreload
+      ? await Promise.race([
+          fromCache.then((choice) => choice ?? fromPreload),
+          fromPreload.then((choice) => choice ?? fromCache),
+        ])
+      : await fromCache;
+    if (winner?.cached) {
+      afterResponse = refreshWorkspaceShell(event.request, winner.page, epoch, preload);
+      return winner.page;
     }
-    const response = await fetchWorkspaceDocument(event.request, protocol).catch(offlinePage);
+    const response =
+      winner?.page ?? (await fetchWorkspaceDocument(event.request, protocol).catch(offlinePage));
     if (isWorkspaceShell(response, protocol)) afterResponse = keepWorkspaceShell(response.clone(), epoch);
     else if (response.ok && response.headers.has(buildHeader) && knowsProtocol(response, protocol))
       afterResponse = self.registration.update();

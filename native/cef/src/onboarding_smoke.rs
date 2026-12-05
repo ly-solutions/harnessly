@@ -82,7 +82,9 @@ pub fn start_relaunch(app: &AppHandle, proof: PathBuf) -> Result<()> {
                         workerStartMs: nav?.workerStart, documentBytes: nav?.transferSize,
                         fetchStartMs: nav?.fetchStart, connectStartMs: nav?.connectStart,
                         connectEndMs: nav?.connectEnd, connectSecureMs: nav?.secureConnectionStart,
-                        requestStartMs: nav?.requestStart, workerRouter: nav?.deliveryType,
+                        requestStartMs: nav?.requestStart,
+                        deliveryType: nav?.deliveryType, workerMatchedSource: nav?.workerMatchedSourceType,
+                        workerFinalSource: nav?.workerFinalSourceType,
                         firstPaint: performance.getEntriesByType('paint').map(p => [p.name, p.startTime]),
                         transferBytes: resources.reduce((n, r) => n + r[5], 0),
                         document: [nav?.responseStart, nav?.responseEnd, nav?.domInteractive, nav?.domComplete],
@@ -114,8 +116,26 @@ pub fn start_relaunch(app: &AppHandle, proof: PathBuf) -> Result<()> {
             if let Some(profile) = profile {
                 document["mainThreadProfile"] = profile;
             }
-            if env::var_os("HARNESSLY_CEF_BENCH_TRY_WORKSPACE_SHELL").is_some() {
-                document["workspaceShellReady"] = json!(wait_for_cached_workspace_shell(&chat).is_ok());
+            if let Ok(mode) = env::var("HARNESSLY_CEF_BENCH_NAV_MODE") {
+                wait_for_cached_workspace_shell(&chat)?;
+                let expected = serde_json::to_string(&mode)?;
+                when(&chat, "the correct navigation strategy controls the workspace", 25, &format!(r"(() => {{
+                    const script = navigator.serviceWorker.controller?.scriptURL;
+                    return Boolean(script && new URL(script).searchParams.get('bench-shell') === {expected});
+                }})()"))?;
+                document["workspaceShellReady"] = json!(true);
+                if env::var_os("HARNESSLY_CEF_BENCH_PRIME_NAV").is_some() && mode == "http" {
+                    let primed = evaluate(&chat, r"(async () => {
+                        const nav = performance.getEntriesByType('navigation')[0];
+                        const protocol = window.harnesslyWorkspaceProtocol;
+                        const reply = await fetch(nav.name, { cache: 'reload', headers: { 'X-Harnessly-Shell-Protocol': protocol } });
+                        await reply.arrayBuffer();
+                        return reply.ok && reply.headers.get('cache-control')?.includes('stale-while-revalidate');
+                    })()")?;
+                    if primed != Value::Bool(true) {
+                        return Err("The benchmark could not prime its authenticated HTTP cache".into());
+                    }
+                }
             }
             fs::write(proof, serde_json::to_vec(&document)?)?;
             Ok(())

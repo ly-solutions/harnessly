@@ -38,7 +38,7 @@ const closure = (bundle: OutputBundle, roots: readonly string[]): Set<string> =>
   return seen;
 };
 
-export const offlineApp = (): Plugin => ({
+export const offlineApp = (dictionaryModule: string): Plugin => ({
   name: 'harnessly-offline-app',
   apply: 'build',
   writeBundle(options, bundle) {
@@ -57,7 +57,15 @@ export const offlineApp = (): Plugin => ({
     const marker = '<meta name="harnessly-workspace-build" content="" />';
     if (!html.includes(marker)) this.error('index.html has no workspace build marker');
     const firstAssets = [...html.matchAll(/\.\/(assets\/[A-Za-z0-9._/-]+)/g)].map((match) => match[1]);
-    const core = [...closure(bundle, [...roots, ...firstAssets])].filter(keepable).sort();
+    // When the hub is offline its settings cannot choose the locale. The browser may need either fallback dictionary.
+    const fallbackDictionaries = ['en', 'ru'].map((locale) => {
+      const dictionary = chunks.find((chunk) => chunk.facadeModuleId === `\0${dictionaryModule}${locale}`);
+      if (!dictionary) this.error(`The offline app found no ${locale} dictionary`);
+      return dictionary.fileName;
+    });
+    const core = [...closure(bundle, [...roots, ...firstAssets, ...fallbackDictionaries])]
+      .filter(keepable)
+      .sort();
     const files = Object.values(bundle)
       .map((f) => f.fileName)
       .filter((name) => keepable(name) && sizeOf(name) <= MAX_FILE)

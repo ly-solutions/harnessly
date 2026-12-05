@@ -538,8 +538,10 @@ fn create_window(app: &AppHandle, workspace: &Workspace, visible: bool) -> Resul
     crate::startup_mark("hub_view_build_enter");
     let url = workspace.start_url();
     #[cfg(feature = "smoke")]
-    let url = if std::env::var_os("HARNESSLY_CEF_BENCH_HUB_ROOT").is_some() {
-        workspace.url.clone()
+    let url = if let Ok(mode) = std::env::var("HARNESSLY_CEF_BENCH_NAV_MODE") {
+        let mut url = url;
+        url.query_pairs_mut().append_pair("bench-shell", &mode);
+        url
     } else {
         url
     };
