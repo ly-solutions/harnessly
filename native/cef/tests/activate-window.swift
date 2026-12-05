@@ -59,10 +59,16 @@ func findTitleBar(of pid: Int, for seconds: TimeInterval) -> CGPoint? {
     return nil
 }
 
-func click(_ point: CGPoint, recipient: pid_t? = nil) {
+func click(_ point: CGPoint, recipient: pid_t? = nil, windowNumber: Int? = nil) {
     guard let down = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: point, mouseButton: .left),
           let up = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: point, mouseButton: .left) else {
         fail("CoreGraphics could not create the native mouse click")
+    }
+    if let windowNumber {
+        for event in [down, up] {
+            event.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(windowNumber))
+            event.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: Int64(windowNumber))
+        }
     }
     if let recipient { down.postToPid(recipient) }
     else { down.post(tap: .cghidEventTap) }
@@ -132,16 +138,33 @@ func clickAddWorkspace(pid: Int, anchor: CGPoint, capture: URL) throws {
                 guard abs(menu.rect.minX - anchor.x) < 60, abs(menu.rect.minY - anchor.y) < 60 else {
                     fail("Workspace menu opened at \(menu.rect) away from its button at \(anchor)")
                 }
-                click(point)
-                let closeDeadline = Date().addingTimeInterval(4)
-                repeat {
-                    if !onscreenWindows().contains(where: { $0[kCGWindowNumber as String] as? Int == menu.id }) {
-                        log("Clicked the visible Добавить пространство item and the workspace menu closed")
-                        return
+                guard let move = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left) else {
+                    fail("CoreGraphics could not move onto the visible workspace menu item")
+                }
+                move.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(menu.id))
+                move.post(tap: .cghidEventTap)
+                RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+                func closedAfterClick() -> Bool {
+                    let closeDeadline = Date().addingTimeInterval(2)
+                    repeat {
+                        if !onscreenWindows().contains(where: {
+                            $0[kCGWindowNumber as String] as? Int == menu.id
+                                && ($0[kCGWindowAlpha as String] as? Double ?? 1) > 0
+                        }) { return true }
+                        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+                    } while Date() < closeDeadline
+                    return false
+                }
+                click(point, windowNumber: menu.id)
+                if !closedAfterClick() {
+                    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid_t(pid) else {
+                        fail("Harnessly lost focus while selecting the workspace menu item")
                     }
-                    RunLoop.current.run(until: Date().addingTimeInterval(0.05))
-                } while Date() < closeDeadline
-                fail("The workspace menu remained open after the native click")
+                    click(point, recipient: pid_t(pid), windowNumber: menu.id)
+                    guard closedAfterClick() else { fail("The workspace menu remained open after native clicks") }
+                }
+                log("Clicked the visible Добавить пространство item and the workspace menu closed")
+                return
             }
         }
         if networkPrompts < 2, try allowLocalTestNetwork(inspectVisible: true) {
