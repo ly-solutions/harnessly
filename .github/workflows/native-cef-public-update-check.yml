@@ -1,0 +1,78 @@
+name: native-cef-public-update-check
+
+on:
+  push:
+    branches: [ci/hrn-1927-public-update63]
+    paths: [.github/workflows/native-cef-public-update-check.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  public-update:
+    runs-on: macos-15
+    timeout-minutes: 12
+    env:
+      OLD_VERSION: 0.3.62
+      EXPECTED_VERSION: 0.3.63
+    steps:
+      - name: Download the previous unmodified public app
+        run: |
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download"
+          curl --fail --silent --show-error --location --retry 3 \
+            "$base/desktop-cef-nightly/appcast.xml" -o "$RUNNER_TEMP/public-appcast.xml"
+          grep -F "<sparkle:version>$EXPECTED_VERSION</sparkle:version>" "$RUNNER_TEMP/public-appcast.xml"
+          curl --fail --silent --show-error --location --retry 3 \
+            "$base/desktop-cef-updates/Harnessly-nightly-$OLD_VERSION-arm64.zip" -o "$RUNNER_TEMP/public-previous.zip"
+          mkdir -p "$HOME/Applications"
+          ditto -x -k "$RUNNER_TEMP/public-previous.zip" "$HOME/Applications"
+          app="$HOME/Applications/Harnessly.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist")" = "$OLD_VERSION"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :SUFeedURL' "$app/Contents/Info.plist")" = \
+            "$base/desktop-cef-nightly/appcast.xml"
+      - name: Let the unchanged app install the public update on a normal quit
+        env:
+          HARNESSLY_CEF_HOME: ${{ runner.temp }}/public-update-profile
+        run: |
+          app="$HOME/Applications/Harnessly.app"
+          binary="$app/Contents/MacOS/harnessly-cef"
+          capture="$RUNNER_TEMP/public-update.log"
+          "$binary" > "$capture" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for _ in {1..120}; do
+            if grep -Fq "Harnessly update ready: $EXPECTED_VERSION" "$capture"; then break; fi
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 3
+          done
+          grep -F "Harnessly update ready: $EXPECTED_VERSION" "$capture"
+          cat > "$RUNNER_TEMP/quit-app.swift" <<'SWIFT'
+          import AppKit
+          import Foundation
+
+          guard let pid = pid_t(CommandLine.arguments[1]),
+                let app = NSRunningApplication(processIdentifier: pid),
+                app.bundleIdentifier == "ru.harnessly.desktop",
+                app.bundleURL?.standardizedFileURL == URL(fileURLWithPath: CommandLine.arguments[2]).standardizedFileURL,
+                app.terminate() else {
+              fatalError("Launch Services did not send Quit to the installed test app")
+          }
+          SWIFT
+          swift "$RUNNER_TEMP/quit-app.swift" "$pid" "$app"
+          for _ in {1..60}; do
+            version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist" 2>/dev/null || true)
+            if [ "$version" = "$EXPECTED_VERSION" ]; then
+              codesign --verify --deep --strict --verbose=2 "$app"
+              echo "The unchanged production $OLD_VERSION installed $EXPECTED_VERSION after normal Quit."
+              exit 0
+            fi
+            sleep 1
+          done
+          cat "$capture"
+          exit 1
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: harnessly-public-update-log
+          path: ${{ runner.temp }}/public-update.log
