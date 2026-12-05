@@ -1,142 +1,116 @@
-name: native-cef-nightly
+name: native-cef-publish-64
 
 on:
-  schedule:
-    - cron: "17 2 * * *"
   workflow_dispatch:
-    inputs:
-      test_sparkle:
-        description: Test actual Sparkle installation with a disposable signing key
-        type: boolean
-        default: false
-  push:
-    branches: ["ci/**"]
-    paths:
-      - ".github/workflows/native-cef-nightly.yml"
-      - "native/cef/scripts/nightly-macos.sh"
 
 permissions:
+  actions: read
   contents: read
 
 concurrency:
   group: native-cef-nightly-${{ github.ref }}
   cancel-in-progress: false
 
-jobs:
-  installed-journey:
-    if: github.ref == 'refs/heads/main'
-    uses: ./.github/workflows/native-cef.yml
-    with:
-      installed_clipboard: true
-      clipboard_only: true
+env:
+  VERSION: 0.3.64
+  SOURCE_SHA: f2712eae2b901f35799c7bd1ac2e4a8db8fe5f08
+  PACKAGE_RUN: '47457042179'
+  PACKAGE_SHA: a4e043d9143336e56b03e4f94f6a95b2410b220e
 
-  macos:
-    needs: installed-journey
-    if: ${{ !cancelled() && (github.ref != 'refs/heads/main' || needs.installed-journey.result == 'success') }}
-    runs-on: macos-26
-    timeout-minutes: 65
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/release/hrn-1927-publish64'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Confirm both macOS checks used the release source tree
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch origin "$SOURCE_SHA" "$PACKAGE_SHA"
+          check_run() {
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$1" |
+              jq -e --arg sha "$PACKAGE_SHA" --arg workflow "$2" '
+                .head_sha == $sha and .head_branch == "bench/hrn-1927-stage64"
+                  and (.path | split("@")[0]) == $workflow and .conclusion == "success"'
+          }
+          check_run "$PACKAGE_RUN" '.github/workflows/native-cef-nightly.yml'
+          check_job() {
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PACKAGE_RUN/jobs" | jq -e \
+              --arg label "$1" --arg step "$2" \
+              '.jobs | any(.conclusion == "success" and (.labels | index($label)) != null
+                and (.steps | any(.name == $step and .conclusion == "success")))'
+          }
+          check_job 'macos-15' 'Test hub sign-in, Agent pairing, chat and native pane'
+          check_job 'macos-26' 'Bundle the app, Agent, CEF and Sparkle'
+          diff -u <(printf '%s\n' '.github/workflows/native-cef-nightly.yml') \
+            <(git diff --name-only "$SOURCE_SHA" "$PACKAGE_SHA" | sort)
+
+  publish:
+    needs: verify
+    runs-on: macos-15
+    timeout-minutes: 45
     permissions:
+      actions: read
       contents: write
-    env:
-      CARGO_BUILD_JOBS: "3"
-      VERSION: 0.3.${{ github.run_number }}
     defaults:
       run:
         working-directory: native/cef
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
         with:
-          package_json_file: web/package.json
-      - uses: actions/setup-node@v7
+          ref: ${{ env.SOURCE_SHA }}
+      - uses: actions/download-artifact@v8
         with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: web/pnpm-lock.yaml
-      - uses: actions/setup-go@v7.1.0
-        with:
-          go-version-file: go.mod
-      - name: Build runtime web assets
-        working-directory: web
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm build:bundle
-      - name: Select Apple Silicon toolchains
-        run: |
-          test "$(uname -m)" = arm64
-          rustup toolchain install 1.95.0 1.96.0 --profile minimal
-          echo "CARGO_INSTALL_ROOT=$RUNNER_TEMP/tauri-v3" >> "$GITHUB_ENV"
-      - uses: actions/cache/restore@v5
-        id: tauri-cli
-        with:
-          path: ${{ runner.temp }}/tauri-v3/bin
-          key: ${{ runner.os }}-${{ runner.arch }}-tauri-cli-3.0.0-alpha.6-rust-1.95.0-${{ hashFiles('native/cef/vendor/install-tauri-cli.sh', 'native/cef/vendor/tauri-bundler-3.0.0-alpha.5.patch') }}
-      - name: Install pinned Tauri CLI
-        run: |
-          if [ ! -x "$CARGO_INSTALL_ROOT/bin/cargo-tauri" ]; then
-            vendor/install-tauri-cli.sh
-          fi
-          echo "$CARGO_INSTALL_ROOT/bin" >> "$GITHUB_PATH"
-      - uses: actions/cache/save@v5
-        if: steps.tauri-cli.outputs.cache-hit != 'true'
-        with:
-          path: ${{ runner.temp }}/tauri-v3/bin
-          key: ${{ steps.tauri-cli.outputs.cache-primary-key }}
-      - uses: actions/cache@v5
-        with:
-          path: |
-            ~/Library/Caches/tauri-cef
-            native/cef/target
-            native/agent/target
-          key: ${{ runner.os }}-${{ runner.arch }}-nightly-${{ hashFiles('native/cef/Cargo.lock', 'native/agent/Cargo.lock') }}
-      - name: Bundle the app, Agent, CEF and Sparkle
-        id: bundle
-        env:
-          APPLE_CERTIFICATE: ${{ github.ref == 'refs/heads/main' && secrets.APPLE_CERTIFICATE || '' }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
-          APPLE_SIGNING_IDENTITY: ${{ github.ref == 'refs/heads/main' && secrets.APPLE_SIGNING_IDENTITY || '' }}
-          APPLE_ID: ${{ github.ref == 'refs/heads/main' && secrets.APPLE_ID || '' }}
-          APPLE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLE_PASSWORD || '' }}
-          APPLE_TEAM_ID: ${{ github.ref == 'refs/heads/main' && secrets.APPLE_TEAM_ID || '' }}
-          SPARKLE_KEY_AVAILABLE: ${{ github.ref == 'refs/heads/main' && secrets.SPARKLE_PRIVATE_KEY != '' }}
-          HARNESSLY_TEST_SPARKLE: ${{ inputs.test_sparkle || false }}
-          HARNESSLY_DMG_SCREENSHOT: ${{ runner.temp }}/Harnessly-DMG.png
-        run: scripts/nightly-macos.sh "$RUNNER_TEMP/nightly" "$VERSION"
-      - uses: actions/upload-artifact@v7
-        if: always() && inputs.test_sparkle
-        with:
-          name: sparkle-installation-proof
-          path: ${{ runner.temp }}/nightly/sparkle-proof
-          if-no-files-found: warn
-      - uses: actions/upload-artifact@v7
-        with:
-          name: harnessly-cef-nightly-macos-arm64
-          path: ${{ runner.temp }}/nightly/Harnessly-nightly-${{ env.VERSION }}-arm64.dmg
-          archive: false
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v7
-        with:
-          name: harnessly-dmg-finder
-          path: ${{ runner.temp }}/Harnessly-DMG.png
-          if-no-files-found: error
-      - name: Publish the macOS download
-        if: github.ref == 'refs/heads/main'
+          name: Harnessly-nightly-${{ env.VERSION }}-arm64.dmg
+          run-id: ${{ env.PACKAGE_RUN }}
+          path: ${{ runner.temp }}/nightly
+          github-token: ${{ github.token }}
+      - name: Download the exact Sparkle archive bytes
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag=desktop-cef-nightly
-          installer="$RUNNER_TEMP/Harnessly-macOS-arm64.dmg"
-          cp "$RUNNER_TEMP/nightly/Harnessly-nightly-$VERSION-arm64.dmg" "$installer"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "$installer" --clobber
-            gh release edit "$tag" --notes "Nightly $VERSION for Apple Silicon, macOS 14 or newer."
-          else
-            gh release create "$tag" "$installer" --prerelease --latest=false --target "$GITHUB_SHA" \
-              --title "Harnessly for Mac (Nightly)" --notes "Nightly installer for Apple Silicon, macOS 14 or newer."
-          fi
-          echo "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/Harnessly-macOS-arm64.dmg" >> "$GITHUB_STEP_SUMMARY"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15904993430/zip" \
+            > "$RUNNER_TEMP/nightly/Harnessly-nightly-$VERSION-arm64.zip"
+      - name: Verify the staged installer and updater configuration
+        run: |
+          dist="$RUNNER_TEMP/nightly"
+          (cd "$dist"
+          shasum -a 256 -c <<'CHECKSUMS'
+          c5da48c4d691df7b9e9714d8d254437bb0e3b700e4a033be74eeb449d9d12c7b  Harnessly-nightly-0.3.64-arm64.dmg
+          a93a9d458d61ca9357fba0a890a8eb06a22f3e51a1c918696608d5e2d71fb889  Harnessly-nightly-0.3.64-arm64.zip
+          CHECKSUMS
+          )
+          temp_app="$RUNNER_TEMP/extracted-update"
+          mkdir "$temp_app"
+          ditto -x -k "$dist/Harnessly-nightly-$VERSION-arm64.zip" "$temp_app"
+          app="$temp_app/Harnessly.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          test ! -e "$app/Contents/Resources/SmokeMicrophone.wav"
+          info="$app/Contents/Info.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$info")" = "$VERSION"
+          for key in SUPublicEDKey SUFeedURL; do
+            test "$(/usr/libexec/PlistBuddy -c "Print :$key" "$info")" = \
+              "$(/usr/libexec/PlistBuddy -c "Print :$key" Info.plist)"
+          done
+          hdiutil imageinfo "$dist/Harnessly-nightly-$VERSION-arm64.dmg" >/dev/null
+          sparkle="$RUNNER_TEMP/sparkle"
+          scripts/stage-sparkle.sh "$sparkle"
+          install -m 755 "$sparkle/bin/generate_appcast" "$dist/generate_appcast"
+          install -m 755 "$sparkle/bin/sign_update" "$dist/sign_update"
+          feed="https://github.com/$GITHUB_REPOSITORY/releases/download/desktop-cef-nightly/appcast.xml"
+          curl -fsSL --retry 5 "$feed" -o "$RUNNER_TEMP/current-appcast.xml"
+          xcrun swift scripts/verify-appcast.swift "$RUNNER_TEMP/current-appcast.xml" Info.plist
+          python3 - "$RUNNER_TEMP/current-appcast.xml" "$VERSION" <<'PYTHON'
+          from sys import argv
+          from xml.etree import ElementTree as ET
+
+          ns = {'sparkle': 'http://www.andymatuschak.org/xml-namespaces/sparkle'}
+          versions = ET.parse(argv[1]).findall('./channel/item/sparkle:version', ns)
+          number = lambda text: tuple(map(int, text.split('.')))
+          assert versions and all(number(item.text) <= number(argv[2]) for item in versions)
+          PYTHON
       - name: Sign and publish the appcast and deltas
-        if: github.ref == 'refs/heads/main' && steps.bundle.outputs.publish == '1'
         env:
           GH_TOKEN: ${{ github.token }}
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
@@ -188,11 +162,33 @@ jobs:
             printf '%s\n' "$SPARKLE_PRIVATE_KEY" | "$dist/sign_update" --ed-key-file - "$archives/appcast.xml"
             gh release upload desktop-cef-nightly "${deltas[@]}" --clobber
           fi
+          xcrun swift scripts/verify-appcast.swift "$archives/appcast.xml" Info.plist
           gh release upload desktop-cef-nightly "$archives/appcast.xml" --clobber
       - name: Verify the public appcast and its EdDSA signature
-        if: github.ref == 'refs/heads/main' && steps.bundle.outputs.publish == '1'
         run: |
           feed="https://github.com/$GITHUB_REPOSITORY/releases/download/desktop-cef-nightly/appcast.xml"
-          curl -fsSL --retry 5 --output "$RUNNER_TEMP/verified-appcast.xml" "$feed"
-          xcrun swift scripts/verify-appcast.swift "$RUNNER_TEMP/verified-appcast.xml" Info.plist
-          grep -Fq "<sparkle:version>$VERSION</sparkle:version>" "$RUNNER_TEMP/verified-appcast.xml"
+          for attempt in {1..18}; do
+            if curl -fsSL --max-time 10 --output "$RUNNER_TEMP/verified-appcast.xml" "$feed" &&
+              grep -Fq "<sparkle:version>$VERSION</sparkle:version>" "$RUNNER_TEMP/verified-appcast.xml"; then
+              xcrun swift scripts/verify-appcast.swift "$RUNNER_TEMP/verified-appcast.xml" Info.plist
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "The stable appcast URL has not propagated version $VERSION yet." >&2
+          exit 1
+      - name: Publish the macOS download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=desktop-cef-nightly
+          installer="$RUNNER_TEMP/Harnessly-macOS-arm64.dmg"
+          cp "$RUNNER_TEMP/nightly/Harnessly-nightly-$VERSION-arm64.dmg" "$installer"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "$installer" --clobber
+            gh release edit "$tag" --notes "Nightly $VERSION for Apple Silicon, macOS 14 or newer."
+          else
+            gh release create "$tag" "$installer" --prerelease --latest=false --target "$GITHUB_SHA" \
+              --title "Harnessly for Mac (Nightly)" --notes "Nightly installer for Apple Silicon, macOS 14 or newer."
+          fi
+          echo "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/Harnessly-macOS-arm64.dmg" >> "$GITHUB_STEP_SUMMARY"

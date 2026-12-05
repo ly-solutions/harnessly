@@ -9,6 +9,7 @@ setup:
   connections: [moex]
 covers:
   - 'internal/mcpconn/hub.go'
+  - 'internal/mcpconn/readonly_call.go'
   - 'cmd/runtime/mcp_agents.go'
   - 'internal/hub/dot/worker.go'
 prompt: |
