@@ -507,6 +507,12 @@ fn check_workspace_switch(
         pending.push(".tmp");
         fs::write(&pending, serde_json::to_vec(&[origin_x + x, origin_y + y])?)?;
         fs::rename(pending, menu)?;
+        let mut open = proof.clone();
+        open.push(".second-open");
+        wait("the visible workspace switcher is ready for its click", 65, || {
+            Ok(std::path::Path::new(&open).is_file().then_some(()))
+        })?;
+        dispatch_click(&first_cdp, &button)?;
         let mut selected = proof.clone();
         selected.push(".second-selected");
         wait("the native workspace menu selection", 65, || {

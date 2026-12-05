@@ -87,35 +87,22 @@ func captureDisplay(to url: URL) throws {
     guard screenshot.terminationStatus == 0 else { fail("Could not capture the test display") }
 }
 
-func clickAddWorkspace(pid: Int, anchor: CGPoint, capture: URL) throws {
-    func openWorkspaceMenu(recipient: pid_t? = nil) {
-        if NSWorkspace.shared.frontmostApplication?.processIdentifier != pid_t(pid),
-           let titleBar = findTitleBar(of: pid, for: 2) {
-            click(titleBar, recipient: pid_t(pid))
-            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
-        }
-        let target = onscreenWindows().first { row in
-            (row[kCGWindowLayer as String] as? Int) == 0 && bounds(of: row)?.contains(anchor) == true
-        }
-        guard target?[kCGWindowOwnerPID as String] as? Int == pid,
-              let windowNumber = target?[kCGWindowNumber as String] as? Int,
-              NSWorkspace.shared.frontmostApplication?.processIdentifier == pid_t(pid) else {
-            fail("Workspace switcher at \(anchor) does not belong to the frontmost Harnessly window")
-        }
-        click(anchor, recipient: recipient, windowNumber: windowNumber)
+func clickAddWorkspace(pid: Int, anchor: CGPoint, capture: URL, ready: URL) throws {
+    for _ in 0..<2 {
+        guard try allowLocalTestNetwork(inspectVisible: true) else { break }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.75))
     }
-    var networkPrompts = try allowLocalTestNetwork(inspectVisible: true) ? 1 : 0
-    openWorkspaceMenu()
-    var retryAt = Date().addingTimeInterval(2)
-    var openingAttempts = 1
+    if NSWorkspace.shared.frontmostApplication?.processIdentifier != pid_t(pid),
+       let titleBar = findTitleBar(of: pid, for: 2) {
+        click(titleBar, recipient: pid_t(pid))
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+    }
+    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid_t(pid) else {
+        fail("Harnessly is not in front while opening its workspace menu")
+    }
+    try Data("ready".utf8).write(to: ready, options: .atomic)
     let deadline = Date().addingTimeInterval(25)
     repeat {
-        if networkPrompts < 2, NSWorkspace.shared.frontmostApplication?.processIdentifier != pid_t(pid),
-           try allowLocalTestNetwork(inspectVisible: true) {
-            networkPrompts += 1
-            openWorkspaceMenu()
-            retryAt = Date().addingTimeInterval(2)
-        }
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid_t(pid) else {
             fail("Harnessly is not in front while opening its workspace menu")
         }
@@ -176,15 +163,6 @@ func clickAddWorkspace(pid: Int, anchor: CGPoint, capture: URL) throws {
                 log("Clicked the visible Добавить пространство item and the workspace menu closed")
                 return
             }
-        }
-        if networkPrompts < 2, try allowLocalTestNetwork(inspectVisible: true) {
-            networkPrompts += 1
-            openWorkspaceMenu()
-            retryAt = Date().addingTimeInterval(2)
-        } else if menus.isEmpty, openingAttempts < 3, Date() >= retryAt {
-            openingAttempts += 1
-            openWorkspaceMenu(recipient: pid_t(pid))
-            retryAt = Date().addingTimeInterval(2)
         }
         RunLoop.current.run(until: Date().addingTimeInterval(0.10))
     } while Date() < deadline
@@ -307,7 +285,7 @@ func allowLocalTestNetwork(inspectVisible: Bool = false) throws -> Bool {
 }
 
 let args = CommandLine.arguments
-let workspaceMenu = args.count == 6 && args[2] == "--workspace-menu"
+let workspaceMenu = args.count == 7 && args[2] == "--workspace-menu"
 guard args.count == 2 || workspaceMenu, let pid = Int(args[1]), pid > 1,
       let processIdentifier = pid_t(exactly: pid),
       let application = NSRunningApplication(processIdentifier: processIdentifier),
@@ -321,7 +299,8 @@ if workspaceMenu {
     guard let x = Double(args[4]), x.isFinite, let y = Double(args[5]), y.isFinite else {
         fail("Expected finite screen coordinates for the workspace switcher")
     }
-    try clickAddWorkspace(pid: pid, anchor: CGPoint(x: x, y: y), capture: URL(fileURLWithPath: args[3]))
+    try clickAddWorkspace(pid: pid, anchor: CGPoint(x: x, y: y),
+                          capture: URL(fileURLWithPath: args[3]), ready: URL(fileURLWithPath: args[6]))
     exit(0)
 }
 log("Foreground before returning by mouse: \(foreground()); target PID \(pid)")
