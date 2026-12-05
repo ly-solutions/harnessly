@@ -5,6 +5,8 @@ import type { ConvId, MachineId } from '@/next/protocol/v2';
 import { toast } from '@/next/ui/toast';
 import { appConfig } from '@/platform/config';
 
+export const DESKTOP_DEVICES_CHANGED = 'harnessly:desktop-devices-changed';
+
 type DesktopPermissionRequest = {
   requestId: string;
   deviceId: string;
@@ -28,10 +30,16 @@ const requestHub = (hubUrl: string, path: string, options?: RequestInit) =>
     ...options,
   });
 
-const getHub = async <T,>(hubUrl: string, path: string, lifetime: AbortSignal): Promise<T> => {
+const getHub = async <T,>(
+  hubUrl: string,
+  path: string,
+  lifetime: AbortSignal,
+  unavailable?: T,
+): Promise<T> => {
   const response = await requestHub(hubUrl, path, {
     signal: AbortSignal.any([lifetime, AbortSignal.timeout(12_000)]),
   });
+  if (response.status === 404 && unavailable !== undefined) return unavailable;
   if (!response.ok) throw new Error(`Hub returned HTTP ${response.status}`);
   return (await response.json()) as T;
 };
@@ -126,6 +134,12 @@ const ChatDesktopPermissions = ({
   const hubUrl = appConfig().hubUrl;
   const [cards, setCards] = useState<RequestCard[]>([]);
   const [decided, setDecided] = useState<string[]>([]);
+  const [devicesRevision, setDevicesRevision] = useState(0);
+  useEffect(() => {
+    const refresh = () => setDevicesRevision((revision) => revision + 1);
+    window.addEventListener(DESKTOP_DEVICES_CHANGED, refresh);
+    return () => window.removeEventListener(DESKTOP_DEVICES_CHANGED, refresh);
+  }, []);
   useEffect(() => {
     if (!hubUrl) return;
     const lifetime = new AbortController();
@@ -137,9 +151,12 @@ const ChatDesktopPermissions = ({
       max: 60_000,
       look: async () => {
         if (Date.now() - checked > 30_000) {
-          const result = await getHub<{ devices: Device[] }>(hubUrl, '/api/me/devices', lifetime.signal);
+          const result = await getHub<{ devices: Device[] }>(hubUrl, '/api/me/devices', lifetime.signal, {
+            devices: [],
+          });
           devices = result.devices.filter((device) => device.online && device.os === 'macos');
-          checked = Date.now();
+          // After opt-in the Mac may still be reconnecting. Keep checking the list until there is an online Mac.
+          if (devices.length !== 0) checked = Date.now();
         }
         const snapshots = await Promise.allSettled(
           devices.map(async (device) => {
@@ -175,7 +192,7 @@ const ChatDesktopPermissions = ({
       stop();
       lifetime.abort();
     };
-  }, [hubUrl, machine, conversation]);
+  }, [hubUrl, machine, conversation, devicesRevision]);
 
   if (!hubUrl) return null;
   return cards

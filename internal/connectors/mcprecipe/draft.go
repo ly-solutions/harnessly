@@ -158,6 +158,9 @@ func Draft(ctx context.Context, in DraftInput) (Recipe, []Sample, error) {
 		r.Args = nil
 	}
 	list, _ := listOf(pick(body, r.Items))
+	if in.Scout && len(r.Facts) == 0 && len(list) > 0 {
+		r.Facts = guessFacts(list[0])
+	}
 	var things []thing
 	for _, v := range list {
 		if t, ok := r.mapThing(v); ok {
@@ -312,4 +315,28 @@ func Verify(ctx context.Context, server string, r Recipe, unmarked bool) ([]Samp
 		return nil, connectors.Sayf("the third poll still produced %d events; check the cutoff, filters or volatile fields", len(events))
 	}
 	return preview, nil
+}
+
+// factKeys are the short fields that tell what an event is about when its headline says little (a k8s event's reason
+// and object, an alert's state): a scouted recipe keeps up to four of them as facts.
+var factKeys = []string{"reason", "type", "severity", "level", "status", "state", "namespace", "kind",
+	"involvedObject.kind", "involvedObject.name", "object", "service", "alertname", "dashboardUID", "assigneeId", "assignee"}
+
+func guessFacts(item any) []string {
+	var out []string
+	for _, k := range factKeys {
+		v := pick(item, k)
+		switch v.(type) {
+		case string, float64, bool:
+		default:
+			continue
+		}
+		if s := str(v); s != "" && len(s) <= 120 {
+			out = append(out, k)
+		}
+		if len(out) == 4 {
+			break
+		}
+	}
+	return out
 }

@@ -97,6 +97,7 @@ fn hub_view(
         attrs.microphone = Some((origin.clone(), microphone::authorize));
     }
     attrs.ipc_origin = Some(origin);
+    attrs.initialize_in_renderer = true;
     if label.starts_with("ui-") {
         let window = window.clone();
         attrs.desktop_protocol = Some((
@@ -244,6 +245,8 @@ fn entry() -> Result<()> {
         .deep_link_schemes(["harnessly"])
         // Cast discovery requests macOS Local Network access as soon as the picker opens.
         .disable_features(["MediaRouter", "DialMediaRouteProvider", "CastMediaRouteProvider"])
+        // Let macOS resolve hostnames instead of opening DNS sockets to a local resolver from Chromium.
+        .disable_features(["AsyncDns", "DnsOverHttpsUpgrade"])
         // Keep Chromium's own service requests out of the webview startup path.
         .disable_features([
             "AimEnabled",

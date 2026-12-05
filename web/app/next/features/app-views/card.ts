@@ -56,6 +56,43 @@ export const parseAppCard = (tool: string, output: string | null): IAppCard | nu
   return { app: m[1], view: m[2], data: body.structuredContent ?? body.data ?? null, ...from };
 };
 
+/** A card of a connected server's tool, called through the hub: its page is kept by the machine. */
+export interface IHubCard {
+  id: string;
+  connection: string;
+  tool: string;
+  content: unknown;
+  structuredContent: unknown;
+}
+
+const HUB_CALL_RE = /(?:^|[_.])harnessly-hub(?:__|\.)call$/;
+const HUB_URI_RE = /^ui:\/\/hub\/([0-9a-f]{32})$/;
+
+/** The hub's call tool, as Claude Code or Codex names it. */
+export const isHubCall = (tool: string): boolean => HUB_CALL_RE.test(tool);
+
+/** The card the hub made of a connected server's answer; null for any other step. */
+export const parseHubCard = (tool: string, output: string | null): IHubCard | null => {
+  if (output === null || !isHubCall(tool) || !output.trimStart().startsWith('{')) return null;
+  let body: unknown;
+  try {
+    body = JSON.parse(output);
+  } catch {
+    return null;
+  }
+  if (!isRecord(body) || !isRecord(body._meta) || !isRecord(body._meta.ui)) return null;
+  const uri = body._meta.ui.resourceUri;
+  const m = typeof uri === 'string' ? HUB_URI_RE.exec(uri) : null;
+  if (!m) return null;
+  return {
+    id: m[1],
+    connection: typeof body.connection === 'string' ? body.connection : '',
+    tool: typeof body.tool === 'string' ? body.tool : '',
+    content: body.content ?? [],
+    structuredContent: body.structuredContent ?? null,
+  };
+};
+
 /** The card's tool is the app's own: its plugin is the app's, and the server is one of the app's. */
 export const isOwnTool = (card: IAppCard, app: { id: string; mcpServers: readonly string[] }): boolean =>
   card.app === app.id && card.plugin === pluginName(app.id) && app.mcpServers.includes(card.server);
