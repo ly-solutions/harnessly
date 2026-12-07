@@ -131,7 +131,7 @@ jobs:
       GH_REPO: ${{ github.repository }}
       VERSION: 0.2.${{ github.run_number }}
     steps:
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true

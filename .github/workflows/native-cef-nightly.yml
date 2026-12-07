@@ -53,7 +53,7 @@ jobs:
           node-version: 22
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
-      - uses: actions/setup-go@v7.1.0
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - name: Build runtime web assets
@@ -66,7 +66,7 @@ jobs:
           test "$(uname -m)" = arm64
           rustup toolchain install 1.95.0 1.96.0 --profile minimal
           echo "CARGO_INSTALL_ROOT=$RUNNER_TEMP/tauri-v3" >> "$GITHUB_ENV"
-      - uses: actions/cache/restore@v5
+      - uses: actions/cache/restore@v6
         id: tauri-cli
         with:
           path: ${{ runner.temp }}/tauri-v3/bin
@@ -77,12 +77,12 @@ jobs:
             vendor/install-tauri-cli.sh
           fi
           echo "$CARGO_INSTALL_ROOT/bin" >> "$GITHUB_PATH"
-      - uses: actions/cache/save@v5
+      - uses: actions/cache/save@v6
         if: steps.tauri-cli.outputs.cache-hit != 'true'
         with:
           path: ${{ runner.temp }}/tauri-v3/bin
           key: ${{ steps.tauri-cli.outputs.cache-primary-key }}
-      - uses: actions/cache@v5
+      - uses: actions/cache@v6
         with:
           path: |
             ~/Library/Caches/tauri-cef
