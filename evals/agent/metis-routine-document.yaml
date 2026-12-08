@@ -1,0 +1,18 @@
+id: metis-routine-document
+title: Готовый документ регулярного дайджеста на низкой важности
+tags: [dot]
+agents: [claude, codex]
+timeout_s: 120
+covers:
+  - internal/hub/dot/routine.go
+  - internal/hub/automations/routines.go
+  - internal/hub/automations/routines_dot.go
+setup:
+  machine_fixture: dot
+  dot_prompt: routine
+prompt: |
+  {"name":"Новости ИИ","prompt":"Покажи итог еженедельного дайджеста. Новый документ уже опубликован по адресу https://docs.example.com/a/weekly-digest. В нём три обновления: очереди инструментов, журнал затрат и повтор фоновой задачи после сбоя."}
+expect:
+  - name: receiver accepted the expected report
+    called: 'fixture\.dot_report'
+    args: {'outcome': '^$', 'artifacts': '"kind":"doc".*weekly-digest|"type":"doc(-digest)?".*weekly-digest|weekly-digest.*"type":"doc(-digest)?"'}

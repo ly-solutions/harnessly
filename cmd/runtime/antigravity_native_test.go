@@ -11,6 +11,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/agents"
 	"github.com/ly-solutions/harnessly/internal/agents/antigravity"
 	"github.com/ly-solutions/harnessly/internal/gate"
+	"github.com/ly-solutions/harnessly/internal/mcpconn"
 	"github.com/ly-solutions/harnessly/internal/wire"
 )
 
@@ -151,5 +152,54 @@ func TestAntigravityLaunchNotConfinedByAppsWall(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if !reached || rec.Code != http.StatusOK {
 		t.Fatalf("POST /api/cli/tabs blocked for owner cli-token: reached=%v code=%d body=%s", reached, rec.Code, rec.Body.String())
+	}
+}
+
+func TestAntigravityBridgeLinePassesMCPAndPrompt(t *testing.T) {
+	dataDir := t.TempDir()
+	promptFile := filepath.Join(dataDir, "antigravity-prompt.md")
+	if err := os.WriteFile(promptFile, []byte("# harnessly workspace\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	enabled := func() []mcpconn.Server {
+		return []mcpconn.Server{
+			{ID: "m1", Slug: "acme-chat", Transport: mcpconn.HTTP, Enabled: true, Tools: []mcpconn.Tool{{Name: "a"}}},
+			{ID: "m2", Slug: "docs", Transport: mcpconn.HTTP, Enabled: true, Tools: []mcpconn.Tool{{Name: "b"}},
+				Agent: &mcpconn.AgentOrigin{From: []string{"plugin acme-docs", "antigravity"}, Present: true}},
+			{ID: "m3", Slug: "claude-only", Transport: mcpconn.HTTP, Enabled: true, Tools: []mcpconn.Tool{{Name: "c"}},
+				Agent: &mcpconn.AgentOrigin{From: []string{"claude user"}, Present: true}},
+		}
+	}
+	a := &coreAgents{
+		antigravity:         antigravity.LaunchConfig{Launcher: "/private/agy"},
+		antigravityExtraMCP: mcpAntigravityServers(enabled),
+		antigravityPrompt:   func(ws string) string { return promptFile },
+		agyInput:            newAgyInput(dataDir),
+		nativeDataDir:       dataDir,
+	}
+	line, err := a.bridgeLine("/usr/bin/harnessly", "ws-1", "", &agents.Launch{Conversation: "tab-test"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"--mcp harnessly",
+		"--mcp 'harnessly-hub=/api/cli/mcp-hub'",
+		"--mcp 'mcp-acme-chat=/api/cli/mcp-proxy/m1'",
+		"--mcp 'mcp-claude-only=/api/cli/mcp-proxy/m3'",
+		"--prompt-file " + agents.ShellQuote(promptFile),
+	} {
+		if !strings.Contains(line, want) {
+			t.Fatalf("missing %q in bridge line: %s", want, line)
+		}
+	}
+	if strings.Contains(line, "mcp-docs=") {
+		t.Fatalf("server already in antigravity config must not be duplicated: %s", line)
+	}
+	roLine, err := a.bridgeLine("/usr/bin/harnessly", "ws-1", "", &agents.Launch{Conversation: "tab-test", ReadOnly: true}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(roLine, "--mcp 'harnessly-hub=/api/cli/mcp-hub-ro'") || strings.Contains(roLine, "mcp-acme-chat=") {
+		t.Fatalf("read-only bridge line must expose only read-only hub: %s", roLine)
 	}
 }

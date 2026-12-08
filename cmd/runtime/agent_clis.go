@@ -164,6 +164,8 @@ func cliChecks(list []cliupdate.Status) []machineCheck {
 			parts = append(parts, "обновляется до "+s.Latest)
 		case cliupdate.StateManaged:
 			parts = append(parts, s.Detail)
+			c.FixCommand = manualUpdateCommand(s.CLI)
+			c.Fixable = true
 		case cliupdate.StateShadowed, cliupdate.StateFailed:
 			c.OK = false
 			parts = append(parts, s.Detail)
@@ -182,6 +184,17 @@ func cliChecks(list []cliupdate.Status) []machineCheck {
 		out = append(out, c)
 	}
 	return out
+}
+
+func manualUpdateCommand(cli string) string {
+	switch cli {
+	case "claude":
+		return "sudo claude update"
+	case "codex":
+		return "sudo npm install -g @openai/codex@latest"
+	default:
+		return ""
+	}
 }
 
 // codexLiveModels are the «gpt-live» models of the Codex a chat starts (cliupdate.LiveModels).

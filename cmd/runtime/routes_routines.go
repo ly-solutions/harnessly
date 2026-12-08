@@ -42,8 +42,26 @@ func routinesCall(r *http.Request) (hubproto.RoutinesCall, bool) {
 	if p == "/api/cli/dot/replay-result" && r.Method == http.MethodPost {
 		return hubproto.RoutinesCall{Op: "dot_replay_result"}, true
 	}
+	if p == "/api/cli/dot/filter-report" && r.Method == http.MethodPost {
+		return hubproto.RoutinesCall{Op: "dot_filter_report"}, true
+	}
+	if p == "/api/cli/dot/questions" && r.Method == http.MethodPost {
+		return hubproto.RoutinesCall{Op: "dot_questions"}, true
+	}
+	if p == "/api/cli/dot/feedback" && r.Method == http.MethodPost {
+		return hubproto.RoutinesCall{Op: "dot_feedback"}, true
+	}
+	if p == "/api/cli/dot/cost" && r.Method == http.MethodPost {
+		return hubproto.RoutinesCall{Op: "dot_cost"}, true
+	}
+	if p == "/api/cli/dot/case" && r.Method == http.MethodPost {
+		return hubproto.RoutinesCall{Op: "dot_case"}, true
+	}
 	if p == "/api/cli/dot/watch" && r.Method == http.MethodPost {
 		return hubproto.RoutinesCall{Op: "watch_add"}, true
+	}
+	if p == "/api/cli/dot/watchers" && r.Method == http.MethodPost {
+		return hubproto.RoutinesCall{Op: "watchers"}, true
 	}
 	if !strings.HasPrefix(p, platformAPI+"/routines") && !strings.HasPrefix(p, "/api/cli/routines") {
 		return hubproto.RoutinesCall{}, false
@@ -92,7 +110,7 @@ func routinesRoutes(d deps) []gate.Route {
 				return
 			}
 			call, _ := routinesCall(r)
-			if call.Op == "create" || call.Op == "update" || call.Op == "fire" || call.Op == "watch_add" || call.Op == "dot_replay" || call.Op == "dot_replay_result" {
+			if call.Op == "create" || call.Op == "update" || call.Op == "fire" || call.Op == "watch_add" || call.Op == "watchers" || call.Op == "dot_replay" || call.Op == "dot_replay_result" || call.Op == "dot_filter_report" || call.Op == "dot_cost" || call.Op == "dot_case" || call.Op == "dot_feedback" || call.Op == "dot_questions" {
 				raw, err := io.ReadAll(io.LimitReader(r.Body, 200<<10))
 				if err != nil || !json.Valid(raw) {
 					peerJSON(w, http.StatusBadRequest, map[string]string{"error": "Тело задачи — JSON"})

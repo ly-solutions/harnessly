@@ -556,6 +556,67 @@ func (c *ytClient) projectID(ctx context.Context, project string) (string, error
 	return "", fmt.Errorf("%w: project %q not found", ErrNotFound, project)
 }
 
+// requiredFields are the project's fields that cannot be empty and have no default (HRN wants a State): an issue
+// created without them is refused with 400. Type takes the asked type; any other field its default or, for a state,
+// the first unresolved value. A field whose value cannot be chosen is left out, and YouTrack's refusal says which.
+func (c *ytClient) requiredFields(ctx context.Context, pid string, in IssueCreate) []map[string]any {
+	var fields []struct {
+		Type          string `json:"$type"`
+		CanBeEmpty    bool   `json:"canBeEmpty"`
+		DefaultValues []struct {
+			Name string `json:"name"`
+		} `json:"defaultValues"`
+		Field struct {
+			Name      string `json:"name"`
+			FieldType struct {
+				IsMultiValue bool `json:"isMultiValue"`
+			} `json:"fieldType"`
+		} `json:"field"`
+		Bundle struct {
+			Values []struct {
+				Name       string `json:"name"`
+				IsResolved bool   `json:"isResolved"`
+				Archived   bool   `json:"archived"`
+			} `json:"values"`
+		} `json:"bundle"`
+	}
+	if c.get(ctx, "admin/projects/"+pid+"/customFields",
+		Q("fields", "$type,canBeEmpty,defaultValues(name),field(name,fieldType(isMultiValue)),bundle(values(name,isResolved,archived))", "$top", "100"), &fields) != nil {
+		return nil
+	}
+	issueType := map[string]string{
+		"EnumProjectCustomField":    "SingleEnumIssueCustomField",
+		"StateProjectCustomField":   "StateIssueCustomField",
+		"OwnedProjectCustomField":   "SingleOwnedIssueCustomField",
+		"VersionProjectCustomField": "SingleVersionIssueCustomField",
+		"BuildProjectCustomField":   "SingleBuildIssueCustomField",
+	}
+	var out []map[string]any
+	for _, f := range fields {
+		kind, ok := issueType[f.Type]
+		if f.CanBeEmpty || len(f.DefaultValues) > 0 || f.Field.FieldType.IsMultiValue || !ok {
+			continue
+		}
+		value := ""
+		if strings.EqualFold(f.Field.Name, "Type") {
+			value = strings.TrimSpace(in.Type)
+		}
+		for _, v := range f.Bundle.Values {
+			if value != "" {
+				break
+			}
+			if !v.Archived && !v.IsResolved {
+				value = v.Name
+			}
+		}
+		if value == "" {
+			continue
+		}
+		out = append(out, map[string]any{"$type": kind, "name": f.Field.Name, "value": map[string]string{"name": value}})
+	}
+	return out
+}
+
 func (c *ytClient) runCommand(ctx context.Context, key, query string) error {
 	if strings.TrimSpace(query) == "" {
 		return nil
@@ -593,6 +654,9 @@ func (c *ytClient) CreateIssue(ctx context.Context, in IssueCreate) (*Issue, err
 	}
 	if in.Description != "" {
 		body["description"] = in.Description
+	}
+	if required := c.requiredFields(ctx, pid, in); len(required) > 0 {
+		body["customFields"] = required
 	}
 	var raw ytIssue
 	if err := c.post(ctx, "issues", Q("fields", ytIssueFields), body, &raw); err != nil {

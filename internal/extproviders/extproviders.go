@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -112,6 +113,10 @@ type Model struct {
 	// Window is the model's context window in tokens, as the provider lists it or the person typed it; 0: unknown
 	// (Claude Code then keeps its own and compacts the chat late on a smaller window).
 	Window int `json:"window,omitempty"`
+	// InPrice and OutPrice are the provider's list price in US dollars per million input and output tokens, as its
+	// catalog says it (OpenRouter's pricing); 0: unknown or free. A refresh always takes the provider's.
+	InPrice  float64 `json:"inPrice,omitempty"`
+	OutPrice float64 `json:"outPrice,omitempty"`
 	// Manual: the person added the model; a refresh from the provider keeps it even when the provider does not list it.
 	Manual bool `json:"manual,omitempty"`
 	// Edited: the person gave the model its name or efforts; a refresh keeps what they gave.
@@ -121,7 +126,7 @@ type Model struct {
 // Equal says whether two models are the same in every field.
 func (m Model) Equal(o Model) bool {
 	return m.ID == o.ID && m.Label == o.Label && slices.Equal(m.Efforts, o.Efforts) && m.DefaultEffort == o.DefaultEffort && m.Window == o.Window &&
-		m.Manual == o.Manual && m.Edited == o.Edited && m.EffortKnown == o.EffortKnown
+		m.InPrice == o.InPrice && m.OutPrice == o.OutPrice && m.Manual == o.Manual && m.Edited == o.Edited && m.EffortKnown == o.EffortKnown
 }
 
 // ModelEfforts are the efforts a model may be given, in their order: those of the wire.
@@ -144,6 +149,7 @@ func MergeModels(kept, fresh []Model) []Model {
 				// The provider says the window the person did not give.
 				k.Window = f.Window
 			}
+			k.InPrice, k.OutPrice = f.InPrice, f.OutPrice
 			f = k
 		}
 		seen[f.ID] = true
@@ -305,6 +311,10 @@ var presets = []Preset{
 	{ID: "groq", Name: "Groq", BaseURL: "https://api.groq.com/openai/v1", API: APIOpenAI, KeyURL: "https://console.groq.com/keys"},
 	{ID: "xai", Name: "xAI", BaseURL: "https://api.x.ai/v1", API: APIOpenAI, KeyURL: "https://console.x.ai"},
 	{ID: "openrouter", Name: "OpenRouter", BaseURL: "https://openrouter.ai/api/v1", API: APIOpenAI, KeyURL: "https://openrouter.ai/keys"},
+	// The settings' tiles of Gemini, Mistral and Qwen open these: each vendor's OpenAI-compatible address.
+	{ID: "gemini", Name: "Google Gemini", BaseURL: "https://generativelanguage.googleapis.com/v1beta/openai", API: APIOpenAI, KeyURL: "https://aistudio.google.com/apikey"},
+	{ID: "mistral", Name: "Mistral", BaseURL: "https://api.mistral.ai/v1", API: APIOpenAI, KeyURL: "https://console.mistral.ai/api-keys"},
+	{ID: "qwen", Name: "Qwen Cloud", BaseURL: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1", API: APIOpenAI, KeyURL: "https://modelstudio.console.alibabacloud.com/?tab=playground#/api-key"},
 	// The vendors Claude Code runs chats on by a key. A person adds as many accounts of one as they have keys, each
 	// under a name of its own; the sign-in by a Claude subscription is not among them (one for the machine, the CLI's).
 	{ID: "anthropic", Name: "Anthropic API", BaseURL: "https://api.anthropic.com", API: APIAnthropic, KeyURL: "https://console.anthropic.com/settings/keys"},
@@ -381,6 +391,9 @@ func cleanModels(in []Model) ([]Model, error) {
 		m.Efforts = efforts
 		if m.Window < 0 || m.Window > MaxWindow {
 			return nil, refuse(ReasonBadModel)
+		}
+		if !validPrice(m.InPrice) || !validPrice(m.OutPrice) {
+			m.InPrice, m.OutPrice = 0, 0
 		}
 		if seen[m.ID] {
 			continue
@@ -531,3 +544,6 @@ func (s *Store) change(edit func(*fileBody) error) error {
 	}
 	return s.write(body)
 }
+
+// validPrice: a price per million tokens a catalog may say (a negative one is OpenRouter's «varies», e.g. its router).
+func validPrice(p float64) bool { return p >= 0 && p < 1e6 && !math.IsNaN(p) }

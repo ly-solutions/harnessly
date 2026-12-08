@@ -96,6 +96,11 @@ const VoiceLiveAssistant = ({ machine, ask = null }: IVoiceLiveAssistantProps) =
     said: (text) => {
       if (typed.current) typed.current.said = text;
     },
+    seedHistory: () =>
+      now.current.lines
+        .filter((l) => (l.role === 'user' || l.role === 'assistant') && l.text.trim())
+        .slice(-12)
+        .map((l) => `${l.role === 'user' ? 'person' : 'voice'}: ${l.text}`),
   };
   const hands = useVoiceHands({ machine, conv: null, controls, assistant });
   const handsRef = useRef(hands);
@@ -200,6 +205,7 @@ const VoiceLiveAssistant = ({ machine, ask = null }: IVoiceLiveAssistantProps) =
       }}
       onLine={onLine}
       context={() => assistantNote(now.current.chats, now.current.focus)}
+      primer={() => ({ conv: ASSISTANT_CONV })}
     />
   );
 };

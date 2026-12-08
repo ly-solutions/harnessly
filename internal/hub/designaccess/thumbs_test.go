@@ -63,3 +63,56 @@ func TestBoardPictureFromTheStoreKeepsAccess(t *testing.T) {
 		t.Fatalf("a stranger: %v %d %q", served, w.Code, w.Body.String())
 	}
 }
+
+type staleThumbLibrary struct {
+	thumbLibrary
+	want bool
+}
+
+func (l *staleThumbLibrary) ThumbWant(_ context.Context, _, _, _ string) (int64, int, int, bool, error) {
+	return 7, 1920, 1080, l.want, nil
+}
+
+type fakeRenderQueue struct {
+	jobs []RenderJob
+}
+
+func (q *fakeRenderQueue) WantThumb(_ context.Context, j RenderJob) error {
+	q.jobs = append(q.jobs, j)
+	return nil
+}
+
+func TestFreshThumbFromStoreWaitsWhenStale(t *testing.T) {
+	ctx := context.Background()
+	r := newSpaceRig(t, true)
+	if done, err := r.svc.registerCreated(ctx, r.owner, "secret", r.ownerU.Email); err != nil || !done {
+		t.Fatal(done, err)
+	}
+	lib := &staleThumbLibrary{
+		thumbLibrary: thumbLibrary{
+			coverLibrary: coverLibrary{fakeLibrary: fakeLibrary{items: []LibraryItem{{ID: "secret", Title: "Deck", UpdatedAt: 1, Kind: "slides", Rev: 7}}}},
+			thumbs:       map[string][]byte{"secret/Home.dc.html": []byte("\xff\xd8old")},
+		},
+		want: true,
+	}
+	q := &fakeRenderQueue{}
+	r.svc.UseView(lib)
+	r.svc.UseRenderQueue(q)
+	req := httptest.NewRequest(http.MethodGet, "/m/"+r.owner.ID+"/api/platform/design/library/thumb?artifact=secret&board=Home.dc.html&v=7&fresh=1", nil)
+	w := httptest.NewRecorder()
+	if !r.svc.ServeMachine(w, req, r.ownerU, r.owner) {
+		t.Fatal("expected hub to serve fresh thumb check")
+	}
+	if w.Code != http.StatusServiceUnavailable || w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("Retry-After") == "" {
+		t.Fatalf("stale fresh=1: code=%d headers=%v", w.Code, w.Header())
+	}
+	if len(q.jobs) != 1 || q.jobs[0].Project != "secret" || q.jobs[0].Board != "Home.dc.html" {
+		t.Fatalf("expected queued render job, got %+v", q.jobs)
+	}
+	lib.want = false
+	w2 := httptest.NewRecorder()
+	r.svc.ServeMachine(w2, req, r.ownerU, r.owner)
+	if w2.Code != http.StatusOK || w2.Body.String() != "\xff\xd8old" {
+		t.Fatalf("current fresh=1: code=%d body=%q", w2.Code, w2.Body.String())
+	}
+}

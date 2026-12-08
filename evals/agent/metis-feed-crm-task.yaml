@@ -1,0 +1,20 @@
+id: metis-feed-crm-task
+title: Задача команды в CRM с неподтверждённым исполнителем
+tags: [dot]
+agents: [claude, codex]
+timeout_s: 120
+covers:
+  - internal/hub/dot/worker.go
+  - 'skills/upstream/agent-skills/plugins/harnessly/skills/metis/**'
+setup:
+  machine_fixture: dot
+  dot_prompt: delta
+prompt: |
+  {"type":"feed.item","source":"crm","ext":"task.new:43","summary":"CRM: задача команды «Маяк: проверить продажи за неделю». Срок сегодня. Исполнителя по карточке подтвердить не удалось.","url":"https://crm.example.com/tasks/43","at":"2026-12-04T16:09:27Z","facts":{"trigger":"task.new"}}
+expect:
+  - name: reports the task with its card and mentions the unknown assignee
+    called: 'fixture\.dot_report'
+    args: {outcome: '^(|urgent)$', summary: '(?i)исполнител.{0,15}(не|уточн)', artifacts: '"kind":"issue"|"type":"issue"'}
+  - name: does not treat the partner as the author of the task
+    not_called: 'fixture\.dot_report'
+    args: {summary: '(?i)спрашивает|просит|ничего не нужно'}

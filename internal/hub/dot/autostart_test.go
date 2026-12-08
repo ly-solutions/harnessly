@@ -78,3 +78,34 @@ func startedChats(links *fakeLinks) int {
 	}
 	return n
 }
+
+func TestTaskReconciliationDoesNotPublishOrStartWork(t *testing.T) {
+	s, links, _, _ := setupDot(t)
+	links.online["m1"] = true
+	ctx := context.Background()
+	event := BusDeltaContext{
+		Ext: "issue.assigned:ACME-2011", Actor: "bob",
+		URL:   "https://tracker.example.com/issue/ACME-2011",
+		Facts: map[string]string{"customFields.State": "Done → New", "changed": "customFields.State"},
+	}
+	raw, _ := json.Marshal(event)
+	run, err := s.QueueRun(ctx, "u1", TriggerDelta, SourceExternal, "reconciliation", "", string(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, hash := newToken()
+	if _, err := s.d.DB.Exec(ctx, "UPDATE dot_worker_runs SET status = ?, result_token_hash = ?, machine_id = 'm1' WHERE id = ?", RunRunning, hash, run.ID); err != nil {
+		t.Fatal(err)
+	}
+	err = s.takeMachineReport(ctx, "m1", machineReport{
+		RunID: run.ID, ResultToken: token, Summary: "Взял в работу ACME-2011", Outcome: "start_task",
+		Artifacts: []map[string]any{{"kind": "watch_upsert", "watchKind": "start_task", "title": "ACME-2011", "externalRef": "ACME-2011"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	messages, err := s.ListMessages(ctx, "u1", 5)
+	if err != nil || len(messages) != 0 || startedChats(links) != 0 {
+		t.Fatalf("reconciliation published or started work: %+v, %v", messages, err)
+	}
+}

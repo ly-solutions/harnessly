@@ -95,8 +95,21 @@ func (e chatEvents) TurnStarted(turnID string) { e.sink.TurnStarted(e.conv, turn
 func (e chatEvents) TurnEnded(turnID, status, detail string) {
 	e.sink.TurnEnded(e.conv, turnID, status, detail)
 }
+
+// UserInputSink is an optional extension of Sink for answering item/tool/requestUserInput.
+type UserInputSink interface {
+	UserInput(ctx context.Context, conv string, req UserInputRequest) (map[string][]string, bool)
+}
+
 func (e chatEvents) Approval(ctx context.Context, a Approval) (Decision, bool) {
 	return e.sink.Approval(ctx, e.conv, a)
+}
+
+func (e chatEvents) UserInput(ctx context.Context, req UserInputRequest) (map[string][]string, bool) {
+	if s, ok := e.sink.(UserInputSink); ok {
+		return s.UserInput(ctx, e.conv, req)
+	}
+	return nil, false
 }
 func (e chatEvents) Lost() { e.sink.Lost(e.conv) }
 

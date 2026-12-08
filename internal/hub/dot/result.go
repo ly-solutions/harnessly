@@ -88,6 +88,7 @@ type MetricResult struct {
 }
 
 type Result struct {
+	Sections   []DigestSection  `json:"sections,omitempty"`
 	RelativeAt int64            `json:"relativeAt,omitempty"`
 	Meeting    *MeetingResult   `json:"meeting,omitempty"`
 	Agenda     []AgendaEntry    `json:"agenda,omitempty"`
@@ -176,7 +177,7 @@ func cleanResult(in *Result) *Result {
 		return nil
 	}
 	switch r.Kind {
-	case "ticket", "deal", "issue", "mr", "metric", "alert", "doc", "message", "choice", "widget", "digest", "watch", "process", "meeting", "agenda", "files", "media", "text", "file", "image", "tree":
+	case "ticket", "deal", "issue", "mr", "metric", "alert", "doc", "message", "choice", "widget", "digest", "watch", "process", "meeting", "agenda", "files", "media", "text", "file", "image", "tree", "daily_digest":
 	default:
 		return nil
 	}
@@ -242,6 +243,28 @@ func cleanResult(in *Result) *Result {
 	}
 	r.Points = r.Points[:min(len(r.Points), 64)]
 	r.Stage = max(0, min(r.Stage, len(r.Stages)-1))
+	if r.Kind != "daily_digest" {
+		r.Sections = nil
+	} else if len(in.Sections) > 0 {
+		sections := make([]DigestSection, len(in.Sections))
+		for i, sec := range in.Sections {
+			points := make([]DigestPoint, len(sec.Points))
+			for j, pt := range sec.Points {
+				if pt.Draft != nil {
+					d := *pt.Draft
+					d.Recipient = clip(strings.TrimSpace(d.Recipient), 120)
+					d.Text = clip(strings.TrimSpace(d.Text), maxDraftText)
+					d.ChatID = clip(strings.TrimSpace(d.ChatID), 64)
+					d.ActionID = clip(strings.TrimSpace(d.ActionID), 64)
+					pt.Draft = &d
+				}
+				points[j] = pt
+			}
+			sec.Points = points
+			sections[i] = sec
+		}
+		r.Sections = sections
+	}
 	if len(r.Tree) == 0 {
 		r.Tree = legacyTree(&r)
 	}
@@ -257,7 +280,14 @@ func decodeResult(raw string) *Result {
 }
 
 func applyResultActions(rep *WorkerReport) {
-	if rep.Result == nil || rep.Result.Kind != "message" || rep.Result.Text == "" {
+	if rep.Result == nil {
+		return
+	}
+	if rep.Result.Kind == "daily_digest" {
+		applyDigestActions(rep)
+		return
+	}
+	if rep.Result.Kind != "message" || rep.Result.Text == "" {
 		return
 	}
 	if rep.Attachment == nil {

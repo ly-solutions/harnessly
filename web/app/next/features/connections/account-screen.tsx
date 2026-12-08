@@ -128,6 +128,7 @@ const Grants = ({ grants }: { grants: AccountGrants }) => {
       </span>
     );
   }
+  if (grants.kind === 'read-write') return <>{label('grantsReadWrite')}</>;
   if (grants.kind === 'confirm') return <>{label('grantsConfirm')}</>;
   if (grants.kind === 'env-readonly') return <>{label('grantsEnvReadOnly')}</>;
   if (grants.kind === 'public') return <>{label('grantsPublic')}</>;

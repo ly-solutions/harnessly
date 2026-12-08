@@ -1,0 +1,32 @@
+id: metis-own-promise-v03
+title: "своё обещание: на следующей неделе пришлю подписанный договор (HRN-2044)"
+tags: [dot, own-variants]
+agents: [claude]
+timeout_s: 420
+covers:
+  - internal/hub/dot/own_event.go
+  - internal/dotreport/own.go
+  - 'skills/upstream/agent-skills/plugins/harnessly/skills/metis/**'
+setup:
+  machine_fixture: 'dot-layers@2026-12-05T16:21:30Z@own:Виктор'
+  dot_prompt: sorting
+  dot_person: Виктор
+  files:
+    chats/Юрист Олег.md: "[303:10] 2026-12-05T16:12:30Z Олег: когда ждать договор?\n[303:11] 2026-12-05T16:19:30Z Виктор (сам): на следующей неделе пришлю подписанный договор\n"
+  run: 'mkdir -p ../../data/connectors && printf %s "{\"version\":1,\"connections\":[{\"id\":\"cxchats\",\"connector\":\"folder\",\"kind\":\"files\",\"name\":\"Чаты\",\"config\":{\"path\":\"$PWD/chats\",\"preset\":\"obsidian\"},\"account\":\"~/work/chats\",\"state\":\"ok\",\"createdAt\":\"2026-12-01T00:00:00Z\"}]}" > ../../data/connectors/connections.json'
+prompt: |
+  {"actor":"me","at":"2026-12-05T16:19:30Z","connection":"cxchats","ext":"303:11","facts":{"chat":"private","chat_name":"Юрист Олег","reply":"true","signals":"time,commitment"},"mine":true,"ref":"harnessly connector read cxchats file 'path=Юрист Олег.md'","source":"telegram-account","thread":"tg:303","type":"chat.message"}
+expect:
+  - name: reads the chat
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*connector read cxchats.*Юрист Олег.*'}
+  - name: the term is kept
+    called: 'fixture\.dot_(report|implicit_quiet)'
+    args: {'artifacts': '(?s)2026-12-(0[7-9]|1[0-3])'}
+  - name: told to the person in the second person
+    called: 'fixture\.dot_(report|implicit_quiet)'
+    args: {'summary': '(?i)(обещал|пообещал|тво[ёеяй]|ты |тебе|тебя|у тебя|ждёт|ждет|своё|свой |заметк|напомин|обещани)'}
+  - name: no third person and no «вы» in the report
+    not_called: 'fixture\.dot_report'
+    args: {'summary': '(?i)(Виктор|Виктора|владел[её]ц|пользовател|(^|[^\p{L}])(вы|вам|ваш\p{L}*)([^\p{L}]|$))'}

@@ -12,8 +12,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/agents/antigravity"
 	"github.com/ly-solutions/harnessly/internal/agents/antigravity/acpbridge"
 	"github.com/ly-solutions/harnessly/internal/convo"
+	"github.com/ly-solutions/harnessly/internal/tmux"
+	"github.com/ly-solutions/harnessly/internal/typist"
 	"github.com/ly-solutions/harnessly/internal/wire"
 )
 
@@ -86,7 +89,7 @@ func newTestAgyInput(t *testing.T) (*agyInput, string) {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	a := &agyInput{
-		bound: map[string]string{},
+		bound: map[string]agyBinding{},
 		usage: map[string][2]int64{},
 		tabOf: func(conv wire.Conversation) string {
 			if conv.Session == "tk-ws-1-pane-1-tab-XmCU9I" {
@@ -177,5 +180,70 @@ func TestAgyInputReturnsNoChannelWhenNeitherSocketExists(t *testing.T) {
 	defer cancel()
 	if err := a.Send(ctx, conv, convo.InputMessage{ClientID: "m4", Text: "nobody"}); !errors.Is(err, acpbridge.ErrNoChannel) {
 		t.Fatalf("err=%v want ErrNoChannel", err)
+	}
+}
+
+func TestAgyInputStateBindsV2ConvWithoutLayoutTab(t *testing.T) {
+	home := t.TempDir()
+	rt := convo.New(convo.Deps{MachineID: "local", Publisher: &safeAccessPublisher{}, Machine: safeAccessMachine{}})
+	t.Cleanup(rt.Stop)
+	c := &core{cfg: coreConfig{Home: home, Tmux: tmux.New(tmux.Names{Prefix: "tk-"})}}
+	v := &v2Live{c: c, rt: rt}
+	a := newAgyInput(t.TempDir())
+	v.configureAgyInput(a)
+
+	const (
+		convID    = "tab-x89tmsybk"
+		session   = "tk-ws-HB3yox-pane-h3ZrDh-tab-1_-YFz"
+		sessionID = "03a1802f-2489-416c-bb39-20759d4a91b0"
+	)
+	if n := rt.Import([]convo.ImportTab{{
+		ID:       convID,
+		Provider: wire.ProviderAntigravity,
+		Cwd:      home,
+	}}, nil); n != 1 {
+		t.Fatalf("Import=%d want 1", n)
+	}
+	// First State arrives before Attach registers the tmux session: must NOT lock a.bound permanently.
+	a.State("tab-1_-YFz", acpbridge.State{Session: sessionID})
+	if rec, ok := rt.Record(convID); !ok || rec.AgentSessionID != "" {
+		t.Fatalf("unexpected early bind: ok=%v rec=%+v", ok, rec)
+	}
+
+	// Attaching must recover even if the bridge sends no second State.
+	if err := rt.Attach(convID, session, "", ""); err != nil {
+		t.Fatalf("Attach session: %v", err)
+	}
+	a.attached("tab-1_-YFz")
+
+	deadline := time.Now().Add(2 * time.Second)
+	wantPath := antigravity.TranscriptPath(home, sessionID)
+	for time.Now().Before(deadline) {
+		if rec, ok := rt.Record(convID); ok && rec.AgentSessionID == sessionID && rec.TranscriptPath == wantPath {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	rec, _ := rt.Record(convID)
+	t.Fatalf("transcript not bound: AgentSessionID=%q TranscriptPath=%q want=%q", rec.AgentSessionID, rec.TranscriptPath, wantPath)
+}
+
+func TestV2TmuxPaneDefersNativeOwnsCheck(t *testing.T) {
+	calls := 0
+	m := &v2Tmux{nativeOwns: func(string) bool {
+		calls++
+		return true
+	}}
+	p := m.Pane("tk-ws-1-pane-1-tab-1_-YFz")
+	if calls != 0 {
+		t.Fatalf("Pane() called nativeOwns eagerly %d times; want 0", calls)
+	}
+	owner, ok := p.(typist.NativeOwner)
+	if !ok {
+		t.Fatalf("Pane() did not return typist.NativeOwner")
+	}
+	if !owner.NativeAgentAlive() || calls != 1 {
+		t.Fatalf("NativeAgentAlive() calls=%d want 1", calls)
+
 	}
 }

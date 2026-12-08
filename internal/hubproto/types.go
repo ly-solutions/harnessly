@@ -61,11 +61,12 @@ func (v Via) Valid() bool {
 	return v == ViaCommand || v == ViaSSH || v == ViaLocal || v == ViaContainer
 }
 
-// Providers the agent knows. Gemini is a card in the UI and nothing here.
+// Providers the agent knows. Gemini is a card in the UI; Antigravity is the native Gemini CLI (`agy`).
 const (
-	ProviderClaude = "claude"
-	ProviderCodex  = "codex"
-	ProviderGemini = "gemini"
+	ProviderClaude      = "claude"
+	ProviderCodex       = "codex"
+	ProviderGemini      = "gemini"
+	ProviderAntigravity = "antigravity"
 )
 
 // KindCLI marks the status of a CLI the machine's owner described for sign-in, not an agent.

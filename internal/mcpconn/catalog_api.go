@@ -14,7 +14,7 @@ var apiCatalog = []CatalogEntry{
 	{ID: "tinvest", Name: "Т-Инвестиции", Kind: KindFinance, Transport: API, Auth: AuthEnv,
 		URL:        "https://invest-public-api.tinkoff.ru/rest",
 		APIHeaders: map[string]string{"Authorization": "Bearer {TINVEST_TOKEN}"},
-		Env:        []EnvField{{Name: "TINVEST_TOKEN", Label: "Токен T-Invest API", Secret: true, Hint: "Т-Инвестиции → Настройки → Токены; для чтения хватит токена «только чтение»"}},
+		Env:        []EnvField{{Name: "TINVEST_TOKEN", Label: "Токен T-Invest API", Secret: true, Hint: "Т-Инвестиции → Настройки → Токены (полный доступ или только чтение)"}},
 		TokenURL:   "https://www.tbank.ru/invest/settings/api/", DocsURL: "https://developer.tbank.ru/invest/api",
 		Guide:   "Every call is POST with a JSON body to /tinkoff.public.invest.api.contract.v1.<Service>/<Method>: UsersService/GetAccounts {}, OperationsService/GetPortfolio {\"accountId\":…}, MarketDataService/GetLastPrices {\"instrumentId\":[…]}, InstrumentsService/FindInstrument {\"query\":\"SBER\"}, MarketDataService/GetCandles. Money is {units, nano}. Never place orders without the person's explicit yes.",
 		Blurb:   "Your T-Invest portfolio, accounts, operations, quotes and instruments",

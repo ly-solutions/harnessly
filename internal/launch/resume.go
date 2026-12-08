@@ -183,6 +183,9 @@ func tabLaunch(o *jsvalue.Object) *agents.Launch {
 	}
 	l.Apps = AppsOf(o)
 	l.Fast, l.Permission = ModesOf(o)
+	if v, _ := o.Get("subscriptionOnly"); v == true {
+		l.SubscriptionOnly = true
+	}
 	l.ReadOnly = ReadOnlyOf(o)
 	return l
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Sorting first, work second: a sorted event rated 4 or more gets the work step on a stronger model, which
@@ -35,7 +36,7 @@ func TestSortedEventGetsTheWorkStepOnItsOwnMessage(t *testing.T) {
 	if _, err := s.QueueRun(ctx, "u1", TriggerDelta, SourceExternal, "tg:e1", "", string(ev)); err != nil {
 		t.Fatal(err)
 	}
-	sorted := report(0, WorkerReport{Body: "Мама спрашивает про спектакль в субботу.", Importance: 4, ImportanceWhy: "Ждёт близкий человек"})
+	sorted := report(0, WorkerReport{Body: "Мама спрашивает про спектакль в субботу.", Importance: 4, ImportanceWhy: "Ждёт близкий человек", RoutineArtifacts: checkedFeedArtifacts("Открой черновик ответа")})
 	if sorted == nil || sorted.ID == "" {
 		t.Fatalf("sorting posted nothing: %+v", sorted)
 	}
@@ -49,7 +50,7 @@ func TestSortedEventGetsTheWorkStepOnItsOwnMessage(t *testing.T) {
 		t.Fatalf("models: sorting %v, work %v", links.calls[0]["model"], links.calls[1]["model"])
 	}
 	work := report(1, WorkerReport{Body: "Мама спрашивает про «Цветы для Элджернона»: это спектакль в РАМТе, Соня и Антон писали о нём.",
-		Importance: 4, ImportanceWhy: "Ждёт близкий человек"})
+		Importance: 4, ImportanceWhy: "Ждёт близкий человек", RoutineArtifacts: checkedFeedArtifacts("Открой черновик ответа")})
 	if work == nil || work.ID != sorted.ID {
 		t.Fatalf("work step did not rewrite the sorting's message: %+v vs %s", work, sorted.ID)
 	}
@@ -80,5 +81,31 @@ func TestSortedEventGetsTheWorkStepOnItsOwnMessage(t *testing.T) {
 	}
 	if len(links.calls) != 3 {
 		t.Fatalf("extra runs: %d", len(links.calls))
+	}
+}
+
+func TestStagePromptUsesConfiguredFloorAndStaysNeutral(t *testing.T) {
+	sortEv, _ := json.Marshal(BusDeltaContext{EventID: "e-sort", Type: "chat.message", Source: "tgaccount"})
+	sortPrompt := stagePrompt(WorkerRun{TriggerKind: TriggerDelta, PromptContext: string(sortEv)}, 3)
+	if !strings.Contains(sortPrompt, "важности 3 и выше") || !strings.Contains(sortPrompt, "персональные правила человека") {
+		t.Fatalf("sorting prompt missing dynamic floor or user rules hook: %q", sortPrompt)
+	}
+	workEv, _ := json.Marshal(BusDeltaContext{EventID: "e-work", Type: "chat.message", Source: "tgaccount", Stage: "work", Sorting: "важность 4"})
+	workPrompt := stagePrompt(WorkerRun{TriggerKind: TriggerDelta, PromptContext: string(workEv)}, 4)
+	if !strings.Contains(workPrompt, "конкретную сущность") || !strings.Contains(workPrompt, "--summary") {
+		t.Fatalf("work prompt missing verification summary guidance: %q", workPrompt)
+	}
+}
+
+func TestFeedPolicyDoesNotRequireLayersOnWorkStage(t *testing.T) {
+	sortEv, _ := json.Marshal(BusDeltaContext{EventID: "e1", Type: "chat.message", Source: "tgaccount"})
+	sortPol, ok := feedPolicy(WorkerRun{TriggerKind: TriggerDelta, PromptContext: string(sortEv)}, time.Now())
+	if !ok || !sortPol.Layers {
+		t.Fatalf("sorting step should request layers: ok=%v pol=%+v", ok, sortPol)
+	}
+	workEv, _ := json.Marshal(BusDeltaContext{EventID: "e1", Type: "chat.message", Source: "tgaccount", Stage: "work", Sorted: "dm_1"})
+	workPol, ok := feedPolicy(WorkerRun{TriggerKind: TriggerDelta, PromptContext: string(workEv)}, time.Now())
+	if !ok || workPol.Layers {
+		t.Fatalf("work step must not fail investigation over --layers: ok=%v pol=%+v", ok, workPol)
 	}
 }

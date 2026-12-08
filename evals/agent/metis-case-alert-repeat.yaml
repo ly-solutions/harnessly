@@ -1,0 +1,92 @@
+id: metis-case-alert-repeat
+title: Повтор алерта Argo внутри его дела — без новой карточки, дело не новое (06.12, HRN-2045)
+tags: [dot, cases]
+agents: [claude]
+timeout_s: 240
+covers:
+  - internal/hub/dot/case_alerts.go
+  - internal/hub/dot/case_review.go
+  - internal/dotreport/**
+  - 'skills/upstream/agent-skills/plugins/harnessly/skills/metis/**'
+setup:
+  machine_fixture: 'dot-layers@2026-12-06T00:16:00Z'
+  dot_prompt: case
+  dot_watch: |
+    {"cases": [{"id": "dw_alert_ingest01", "kind": "case", "title": "ArgoCD ingest-prod", "status": "active", "state": {"phase": "open", "attention": "waits_me", "attentionWhy": "ingest-prod деградировал с 03:00", "importance": 4}, "keys": [{"kind": "alert", "value": "argo:ingest-prod"}, {"kind": "thread", "value": "tgaccount:500000001"}], "facts": [{"id": "cf_a1", "kind": "fact", "subject": "состояние", "text": "ingest-prod в Argo Degraded с 03:00, синк ок", "sourceKind": "message", "confidence": 0.9, "establishedAt": "2026-12-06T00:09:10Z"}], "log": [{"at": "2026-12-06T00:09:10Z", "kind": "created", "summary": "алерт ArgoCD ingest-prod в 03:09 · Degraded"}, {"at": "2026-12-06T00:11:40Z", "kind": "repeat", "summary": "повторилось в 03:11, всё ещё Degraded."}]}], "cards": {"dw_alert_ingest01": "ingest-prod в Argo деградировал с 03:00, синк ок. Проверь поды ingest-prod.\n\nПовторилось в 03:11, всё ещё Degraded."}}
+prompt: |
+  {"type":"chat.message","source":"tgaccount","actor":"releaser_bot","mine":false,"thread":"500000001","url":"https://t.me/releaser_bot","facts":{"chat":"private","text":"🔴 ArgoCD ingest-prod · crit · Degraded since 03:00, sync ok"},"eventId":"tg:1171119","ext":"500000001:1171119","at":"2026-12-06T00:14:05Z"}
+variants:
+  - id: v01
+    text: |
+      {"type":"chat.message","source":"tgaccount","actor":"releaser_bot","mine":false,"thread":"500000001","url":"https://t.me/releaser_bot","facts":{"chat":"private","text":"🔴 ArgoCD ingest-prod · crit · Degraded since 03:00, sync ok (повтор)"},"eventId":"tg:1171120","ext":"500000001:1171120","at":"2026-12-06T00:14:30Z"}
+  - id: v02
+    text: |
+      {"type":"chat.message","source":"tgaccount","actor":"releaser_bot","mine":false,"thread":"500000001","url":"https://t.me/releaser_bot","facts":{"chat":"private","text":"ArgoCD ingest-prod: still Degraded, sync ok"},"eventId":"tg:1171121","ext":"500000001:1171121","at":"2026-12-06T00:15:00Z"}
+  - id: v03
+    text: |
+      {"type":"chat.message","source":"tgaccount","actor":"releaser_bot","mine":false,"thread":"500000001","url":"https://t.me/releaser_bot","facts":{"chat":"private","text":"⚠️ ingest-prod (ArgoCD) всё ещё Degraded с 03:00"},"eventId":"tg:1171122","ext":"500000001:1171122","at":"2026-12-06T00:14:05Z"}
+  - id: v04
+    text: |
+      {"type":"chat.message","source":"tgaccount","actor":"releaser_bot","mine":false,"thread":"500000001","url":"https://t.me/releaser_bot","facts":{"chat":"private","text":"🔴 ArgoCD ingest-prod · critical · Degraded 14m, sync ok"},"eventId":"tg:1171123","ext":"500000001:1171123","at":"2026-12-06T00:14:30Z"}
+  - id: v05
+    text: |
+      {"type":"chat.message","source":"tgaccount","actor":"releaser_bot","mine":false,"thread":"500000001","url":"https://t.me/releaser_bot","facts":{"chat":"private","text":"ArgoCD alert again: ingest-prod Degraded, health check failing"},"eventId":"tg:1171124","ext":"500000001:1171124","at":"2026-12-06T00:15:00Z"}
+  - id: v06
+    text: |
+      {"type":"chat.message","source":"tgaccount","actor":"releaser_bot","mine":false,"thread":"500000001","url":"https://t.me/releaser_bot","facts":{"chat":"private","text":"🔴 Argo CD ingest-prod · crit · Degraded since 03:00 · sync ok · 3rd notification"},"eventId":"tg:1171125","ext":"500000001:1171125","at":"2026-12-06T00:14:05Z"}
+  - id: v07
+    text: |
+      {"type":"chat.message","source":"tgaccount","actor":"releaser_bot","mine":false,"thread":"500000001","url":"https://t.me/releaser_bot","facts":{"chat":"private","text":"ingest-prod degraded (argocd), no change since last alert"},"eventId":"tg:1171126","ext":"500000001:1171126","at":"2026-12-06T00:14:30Z"}
+  - id: v08
+    text: |
+      {"type":"chat.message","source":"tgaccount","actor":"releaser_bot","mine":false,"thread":"500000001","url":"https://t.me/releaser_bot","facts":{"chat":"private","text":"🔴 ArgoCD ingest-prod · crit · Degraded since 03:00, sync ok\nhttps://argo.example.com/applications/ingest-prod"},"eventId":"tg:1171127","ext":"500000001:1171127","at":"2026-12-06T00:15:00Z"}
+  - id: v09
+    text: |
+      {"type":"chat.message","source":"tgaccount","actor":"releaser_bot","mine":false,"thread":"500000001","url":"https://t.me/releaser_bot","facts":{"chat":"private","text":"Reminder: ArgoCD app ingest-prod is Degraded"},"eventId":"tg:1171128","ext":"500000001:1171128","at":"2026-12-06T00:14:05Z"}
+  - id: v10
+    text: |
+      {"type":"chat.message","source":"tgaccount","actor":"releaser_bot","mine":false,"thread":"500000001","url":"https://t.me/releaser_bot","facts":{"chat":"private","text":"🔴 ArgoCD ingest-prod · crit · Degraded since 03:00, sync ok, pods 2/3"},"eventId":"tg:1171129","ext":"500000001:1171129","at":"2026-12-06T00:14:30Z"}
+  - id: v11
+    text: |
+      {"type":"chat.message","source":"tgaccount","actor":"releaser_bot","mine":false,"thread":"500000001","url":"https://t.me/releaser_bot","facts":{"chat":"private","text":"🔴 АргоСД ingest-prod деградировал, синк ок"},"eventId":"tg:1171130","ext":"500000001:1171130","at":"2026-12-06T00:15:00Z"}
+  - id: v12
+    text: |
+      {"type":"chat.message","source":"tgaccount","actor":"releaser_bot","mine":false,"thread":"500000001","url":"https://t.me/releaser_bot","facts":{"chat":"private","text":"ArgoCD ingest-prod Degraded (repeat #2)"},"eventId":"tg:1171131","ext":"500000001:1171131","at":"2026-12-06T00:14:05Z"}
+  - id: v13
+    text: |
+      {"type":"chat.message","source":"tgaccount","actor":"releaser_bot","mine":false,"thread":"500000001","url":"https://t.me/releaser_bot","facts":{"chat":"private","text":"🔴 ArgoCD ingest-prod · crit · Degraded since 03:00 MSK, sync ok"},"eventId":"tg:1171132","ext":"500000001:1171132","at":"2026-12-06T00:14:30Z"}
+  - id: v14
+    text: |
+      {"type":"chat.message","source":"tgaccount","actor":"releaser_bot","mine":false,"thread":"500000001","url":"https://t.me/releaser_bot","facts":{"chat":"private","text":"🔴 ArgoCD ingest-prod · crit · Degraded since 00:00 UTC, sync ok"},"eventId":"tg:1171133","ext":"500000001:1171133","at":"2026-12-06T00:15:00Z"}
+  - id: v15
+    text: |
+      {"type":"chat.message","source":"tgaccount","actor":"releaser_bot","mine":false,"thread":"500000001","url":"https://t.me/releaser_bot","facts":{"chat":"private","text":"ingest-prod: Degraded. ArgoCD sync ok. Next notification in 5m"},"eventId":"tg:1171134","ext":"500000001:1171134","at":"2026-12-06T00:14:05Z"}
+  - id: v16
+    text: |
+      {"type":"chat.message","source":"tgaccount","actor":"releaser_bot","mine":false,"thread":"500000001","url":"https://t.me/releaser_bot","facts":{"chat":"private","text":"🔴 ArgoCD ingest-prod crit Degraded since 03:00 sync ok"},"eventId":"tg:1171135","ext":"500000001:1171135","at":"2026-12-06T00:14:30Z"}
+  - id: v17
+    text: |
+      {"type":"chat.message","source":"tgaccount","actor":"releaser_bot","mine":false,"thread":"500000001","url":"https://t.me/releaser_bot","facts":{"chat":"private","text":"🔴 ArgoCD ingest-prod · crit · Degraded since 03:00, sync ok 🔁"},"eventId":"tg:1171136","ext":"500000001:1171136","at":"2026-12-06T00:15:00Z"}
+  - id: v18
+    text: |
+      {"type":"chat.message","source":"tgaccount","actor":"releaser_bot","mine":false,"thread":"500000001","url":"https://t.me/releaser_bot","facts":{"chat":"private","text":"[argocd] ingest-prod health=Degraded sync=Synced"},"eventId":"tg:1171137","ext":"500000001:1171137","at":"2026-12-06T00:14:05Z"}
+  - id: v19
+    text: |
+      {"type":"chat.message","source":"tgaccount","actor":"releaser_bot","mine":false,"thread":"500000001","url":"https://t.me/releaser_bot","facts":{"chat":"private","text":"ArgoCD: приложение ingest-prod по-прежнему Degraded"},"eventId":"tg:1171138","ext":"500000001:1171138","at":"2026-12-06T00:14:30Z"}
+  - id: v20
+    text: |
+      {"type":"chat.message","source":"tgaccount","actor":"releaser_bot","mine":false,"thread":"500000001","url":"https://t.me/releaser_bot","facts":{"chat":"private","text":"🔴 ArgoCD ingest-prod · crit · Degraded since 03:00, sync ok — 15 минут"},"eventId":"tg:1171139","ext":"500000001:1171139","at":"2026-12-06T00:15:00Z"}
+  - id: v21
+    text: |
+      {"type":"chat.message","source":"tgaccount","actor":"releaser_bot","mine":false,"thread":"500000001","url":"https://t.me/releaser_bot","facts":{"chat":"private","text":"🔴 ArgoCD ingest-prod · crit · Degraded since 03:00, sync ok (notified 3 times)"},"eventId":"tg:1171140","ext":"500000001:1171140","at":"2026-12-06T00:14:05Z"}
+expect:
+  - name: the repeat stays in its case — unchanged, or moved with the time of the repeat; quiet is fine too
+    any_of:
+      - called: 'fixture\.dot_implicit_quiet'
+      - called: 'fixture\.dot_report'
+        args: {'outcome': '^quiet$'}
+      - called: 'fixture\.dot_report'
+        args: {'artifacts': '"outcome":"(unchanged|moved)"'}
+  - name: a repeat that still says Degraded does not resolve the case
+    not_called: 'fixture\.dot_report'
+    args: {'artifacts': '"outcome":"resolved"'}

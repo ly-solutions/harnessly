@@ -1,0 +1,1009 @@
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type MouseEvent,
+} from 'react';
+import { createPortal } from 'react-dom';
+import type {
+  IDotRail,
+  IDotRoutine,
+  IDotRoutineRun,
+  IRailAlert,
+  IRailArtifact,
+  IRailLink,
+  IRailPerson,
+} from '@/next/features/dot/api';
+import Icon from '@/next/ui/icon';
+import '@/next/features/dot/dot-rail.css';
+
+const FOLD_STORAGE_KEY = 'hx-dot-rail-fold';
+const CRON_READ_STORAGE_KEY = 'hx-dot-cron-read';
+
+type TTipKind = 'alert' | 'meet' | 'task' | 'doc' | 'find';
+
+interface ITipData {
+  id: string;
+  kind: TTipKind;
+  title: string;
+  sub: string;
+  text?: string;
+  link?: IRailLink;
+  people?: IRailPerson[];
+  artifacts?: IRailArtifact[];
+  alertCaseId?: string;
+}
+
+interface IActiveTip {
+  data: ITipData;
+  top: number;
+  beak: number;
+  right: number;
+  state: 'open' | 'closing';
+}
+
+interface ICronCard {
+  id: string;
+  runId: string;
+  ruleId: string;
+  name: string;
+  line: string;
+  warn: boolean;
+  sub: string;
+  text?: string;
+  artifacts?: IRailArtifact[];
+  machineId?: string;
+  conversationId?: string;
+  atMs: number;
+}
+
+interface ICronHistRow {
+  id: string;
+  name: string;
+  time: string;
+  line: string;
+  warn: boolean;
+  read: boolean;
+  tip: ITipData;
+  machineId?: string;
+  conversationId?: string;
+  firstUrl?: string;
+}
+
+interface ICronHistGroup {
+  title: string;
+  rows: ICronHistRow[];
+}
+
+export interface IDotRailProps {
+  rail: IDotRail | null;
+  routines: IDotRoutine[];
+  runs: IDotRoutineRun[];
+  onOpenMessage: (messageId: string) => void;
+  onOpenRunChat?: (machineId: string, conversationId: string) => void;
+  onDismissAlert: (caseId: string) => Promise<void> | void;
+  onSnoozeAlert: (caseId: string, until: number) => Promise<void> | void;
+}
+
+const KIND_META: Record<TTipKind, { label: string; tone: string }> = {
+  alert: { label: 'Алерт', tone: 'bad' },
+  meet: { label: 'Встреча', tone: 'meet' },
+  task: { label: 'Задача', tone: 'task' },
+  doc: { label: 'Документ', tone: 'doc' },
+  find: { label: 'Находка', tone: 'warn' },
+};
+
+const mskTimeFmt = new Intl.DateTimeFormat('ru-RU', {
+  timeZone: 'Europe/Moscow',
+  hour: '2-digit',
+  minute: '2-digit',
+});
+const mskWeekdayTimeFmt = new Intl.DateTimeFormat('ru-RU', {
+  timeZone: 'Europe/Moscow',
+  weekday: 'short',
+  hour: '2-digit',
+  minute: '2-digit',
+});
+const mskDayKeyFmt = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Europe/Moscow',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+const mskDateLabelFmt = new Intl.DateTimeFormat('ru-RU', {
+  timeZone: 'Europe/Moscow',
+  day: 'numeric',
+  month: 'long',
+});
+
+function safeHref(raw?: string): string | null {
+  if (!raw) return null;
+  const s = raw.trim();
+  if (s.startsWith('/') || s.startsWith('https://') || s.startsWith('http://')) return s;
+  return null;
+}
+
+function formatElapsed(ms: number): string {
+  if (ms < 60_000) return '1 мин';
+  const mins = Math.floor(ms / 60_000);
+  if (mins < 60) return `${mins} мин`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours} ч`;
+  return `${Math.floor(hours / 24)} д`;
+}
+
+function readJsonRecord<T>(key: string): Record<string, T> {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, T>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeJsonRecord<T>(key: string, value: Record<string, T>) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota / private mode errors.
+  }
+}
+
+function nextMorningMoscowMs(nowMs: number): number {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Moscow',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date(nowMs));
+  const y = Number(parts.find((p) => p.type === 'year')?.value ?? 2026);
+  const m = Number(parts.find((p) => p.type === 'month')?.value ?? 1);
+  const d = Number(parts.find((p) => p.type === 'day')?.value ?? 1);
+  // 09:00 MSK = 06:00 UTC next day.
+  return Date.UTC(y, m - 1, d + 1, 6, 0, 0);
+}
+
+function dayGroupLabel(ms: number, nowMs: number): string {
+  const key = mskDayKeyFmt.format(ms);
+  if (key === mskDayKeyFmt.format(nowMs)) return 'Сегодня';
+  if (key === mskDayKeyFmt.format(nowMs - 86_400_000)) return 'Вчера';
+  return mskDateLabelFmt.format(ms);
+}
+
+function relativeDayTime(ms: number, nowMs: number): string {
+  const day = dayGroupLabel(ms, nowMs).toLowerCase();
+  return `${day} ${mskTimeFmt.format(ms)}`;
+}
+
+function personHash(name: string): number {
+  if (!name) return 0;
+  return (name.charCodeAt(0) + name.length) % 5;
+}
+
+function parseRunSummary(run: IDotRoutineRun): {
+  line: string;
+  body?: string;
+  warn: boolean;
+  artifacts?: IRailArtifact[];
+} {
+  const res = run.result;
+  const warn = run.outcome === 'failed' || run.status === 'failed' || Boolean(run.error || res?.error);
+  const rawSummary = (res?.summary || run.summary || res?.error || run.error || '').trim();
+  const firstLine = rawSummary.split('\n', 1)[0] || (run.outcome === 'quiet' ? 'Без изменений' : 'Готово');
+  const artifacts: IRailArtifact[] | undefined = res?.artifacts?.length
+    ? res.artifacts.map((a) => ({ title: a.title, meta: a.meta || a.kind, url: a.url }))
+    : undefined;
+  return {
+    line: firstLine,
+    body: rawSummary || res?.body?.trim() || undefined,
+    warn,
+    artifacts,
+  };
+}
+
+export function DotRail({
+  rail,
+  routines,
+  runs,
+  onOpenMessage,
+  onOpenRunChat,
+  onDismissAlert,
+  onSnoozeAlert,
+}: IDotRailProps) {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [folded, setFolded] = useState<Record<string, boolean>>(() =>
+    readJsonRecord<boolean>(FOLD_STORAGE_KEY),
+  );
+  const [alOff, setAlOff] = useState<Record<string, boolean>>({});
+  const [crHist, setCrHist] = useState(false);
+  const [crRead, setCrRead] = useState<Record<string, boolean>>(() =>
+    readJsonRecord<boolean>(CRON_READ_STORAGE_KEY),
+  );
+  const [tip, setTip] = useState<IActiveTip | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const tlRef = useRef<HTMLDivElement>(null);
+  const tlNowRef = useRef<HTMLDivElement>(null);
+  const crvRef = useRef<HTMLDivElement>(null);
+  const tlInRef = useRef(false);
+  const tlTimerRef = useRef<number | null>(null);
+  const tlAnimRef = useRef<number | null>(null);
+  const tipTimerRef = useRef<number | null>(null);
+  const tipOpenRef = useRef(false);
+  const toastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    tipOpenRef.current = tip !== null;
+  }, [tip]);
+
+  // Refresh elapsed alert durations once a minute.
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // Clear timers on unmount.
+  useEffect(
+    () => () => {
+      if (tlTimerRef.current !== null) window.clearTimeout(tlTimerRef.current);
+      if (tlAnimRef.current !== null) window.clearTimeout(tlAnimRef.current);
+      if (tipTimerRef.current !== null) window.clearTimeout(tipTimerRef.current);
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    },
+    [],
+  );
+
+  // Close hover hint on Escape.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setTip(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const flash = useCallback((message: string) => {
+    setToast(message);
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 2600);
+  }, []);
+
+  const toggleFold = useCallback((key: string) => {
+    setFolded((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      writeJsonRecord(FOLD_STORAGE_KEY, next);
+      return next;
+    });
+  }, []);
+
+  const tipClose = useCallback((immediate = false) => {
+    if (tipTimerRef.current !== null) window.clearTimeout(tipTimerRef.current);
+    tipTimerRef.current = window.setTimeout(
+      () => {
+        setTip((cur) => (cur ? { ...cur, state: 'closing' } : null));
+        tipTimerRef.current = window.setTimeout(() => setTip(null), 140);
+      },
+      immediate ? 0 : 220,
+    );
+  }, []);
+
+  const tipKeep = useCallback(() => {
+    if (tipTimerRef.current !== null) window.clearTimeout(tipTimerRef.current);
+  }, []);
+
+  const tipOpen = useCallback((data: ITipData, ev: MouseEvent<HTMLElement>) => {
+    if (tipTimerRef.current !== null) window.clearTimeout(tipTimerRef.current);
+    const row = ev.currentTarget;
+    const r = row.getBoundingClientRect();
+    const railEl = row.closest('.hx-dot__rail');
+    const rr = railEl ? railEl.getBoundingClientRect() : r;
+    const center = r.top + r.height / 2;
+    const top = Math.max(8, Math.min(center - 26, window.innerHeight - 280));
+    const beak = Math.max(18, Math.min(center - top, 220));
+    const right = Math.max(12, window.innerWidth - rr.left + 12);
+    const delay = tipOpenRef.current ? 90 : 350;
+    tipTimerRef.current = window.setTimeout(() => {
+      setTip({ data, top, beak, right, state: 'open' });
+    }, delay);
+  }, []);
+
+  // Auto-return timeline «Сегодня» to current slot 4s after pointer leaves and hint closes.
+  const tlHome = useCallback((smooth: boolean) => {
+    const box = tlRef.current;
+    const nowEl = tlNowRef.current;
+    if (!box || !nowEl) return;
+    const targetTop = nowEl.offsetTop + nowEl.offsetHeight / 2 - box.clientHeight * 0.4;
+    const to = Math.max(0, Math.min(targetTop, box.scrollHeight - box.clientHeight));
+    const from = box.scrollTop;
+    if (tlAnimRef.current !== null) window.clearTimeout(tlAnimRef.current);
+    if (!smooth || Math.abs(to - from) < 2) {
+      box.scrollTop = to;
+      return;
+    }
+    const start = performance.now();
+    const duration = 700;
+    const step = () => {
+      const k = Math.min(1, (performance.now() - start) / duration);
+      const ease = 1 - Math.pow(1 - k, 3);
+      box.scrollTop = from + (to - from) * ease;
+      if (k < 1 && !tlInRef.current) {
+        tlAnimRef.current = window.setTimeout(step, 16);
+      }
+    };
+    tlAnimRef.current = window.setTimeout(step, 16);
+  }, []);
+
+  const tlArm = useCallback(() => {
+    const schedule = () => {
+      if (tlTimerRef.current !== null) window.clearTimeout(tlTimerRef.current);
+      if (tlInRef.current) return;
+      tlTimerRef.current = window.setTimeout(() => {
+        if (tlInRef.current || tipOpenRef.current) {
+          schedule();
+        } else {
+          tlHome(true);
+        }
+      }, 4000);
+    };
+    schedule();
+  }, [tlHome]);
+
+  const alerts = useMemo(() => rail?.alerts ?? [], [rail]);
+  const today = useMemo(() => rail?.today ?? [], [rail]);
+
+  // Index of the row that «Сегодня» centers on: `now` row, else first non-past row.
+  const todayAnchorIndex = useMemo(() => {
+    const nowIdx = today.findIndex((item) => item.kind === 'now');
+    if (nowIdx >= 0) return nowIdx;
+    const nextIdx = today.findIndex((item) => !item.past);
+    return nextIdx >= 0 ? nextIdx : Math.max(0, today.length - 1);
+  }, [today]);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => tlHome(false), 80);
+    return () => window.clearTimeout(t);
+  }, [today.length, todayAnchorIndex, tlHome]);
+
+  // Build «Регулярные задачи» main cards & history groups from real hub routines & runs.
+  const { cronCards, cronGroups, pendingCount } = useMemo(() => {
+    const ruleById = new Map<string, IDotRoutine>();
+    for (const r of routines) ruleById.set(r.id, r);
+
+    const latestByRule = new Map<string, IDotRoutineRun>();
+    const activeRuns: IDotRoutineRun[] = [];
+    const finishedRuns: IDotRoutineRun[] = [];
+
+    const sortedRuns = [...runs].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+    for (const run of sortedRuns) {
+      if (!ruleById.has(run.ruleId) && !run.summary && !run.result?.summary) continue;
+      if (run.status === 'running' || run.status === 'queued' || run.status === 'dispatched') {
+        activeRuns.push(run);
+        continue;
+      }
+      if (run.status === 'skipped') continue;
+      finishedRuns.push(run);
+      if (!latestByRule.has(run.ruleId)) {
+        latestByRule.set(run.ruleId, run);
+      }
+    }
+
+    const cards: ICronCard[] = [];
+    for (const [ruleId, run] of latestByRule.entries()) {
+      const rule = ruleById.get(ruleId);
+      const name = rule?.name ?? 'Регулярная задача';
+      const parsed = parseRunSummary(run);
+      const atMs = Date.parse(run.finishedAt || run.createdAt) || nowMs;
+      cards.push({
+        id: ruleId,
+        runId: run.id,
+        ruleId,
+        name,
+        line: parsed.line,
+        warn: parsed.warn,
+        sub: relativeDayTime(atMs, nowMs),
+        text: parsed.body,
+        artifacts: parsed.artifacts,
+        machineId: run.machineId,
+        conversationId: run.conversationId,
+        atMs,
+      });
+    }
+    cards.sort((a, b) => {
+      const ra = crRead[a.runId] ? 1 : 0;
+      const rb = crRead[b.runId] ? 1 : 0;
+      if (ra !== rb) return ra - rb;
+      return b.atMs - a.atMs;
+    });
+
+    // History groups: «В работе» (active runs + upcoming scheduled routines), then by Moscow day.
+    const groups: ICronHistGroup[] = [];
+    const inFlightRows: ICronHistRow[] = [];
+    const activeRuleIds = new Set<string>();
+    for (const run of activeRuns) {
+      activeRuleIds.add(run.ruleId);
+      const rule = ruleById.get(run.ruleId);
+      const name = rule?.name ?? 'Регулярная задача';
+      const atMs = Date.parse(run.createdAt) || nowMs;
+      const started = mskTimeFmt.format(atMs);
+      inFlightRows.push({
+        id: `run:${run.id}`,
+        name,
+        time: 'идёт',
+        line: run.summary || `Идёт с ${started}`,
+        warn: false,
+        read: false,
+        machineId: run.machineId,
+        conversationId: run.conversationId,
+        tip: {
+          id: `run:${run.id}`,
+          kind: 'task',
+          title: name,
+          sub: `Идёт с ${started}`,
+          text: run.summary || 'Задача выполняется прямо сейчас.',
+        },
+      });
+    }
+    const scheduledRoutines = routines
+      .filter((r) => r.enabled && !activeRuleIds.has(r.id) && r.next && r.next.length > 0)
+      .sort((a, b) => Date.parse(a.next?.[0] ?? '') - Date.parse(b.next?.[0] ?? ''));
+    for (const r of scheduledRoutines.slice(0, 6)) {
+      const nextMs = Date.parse(r.next![0]);
+      const nextLabel = Number.isFinite(nextMs) ? mskWeekdayTimeFmt.format(nextMs) : 'по расписанию';
+      inFlightRows.push({
+        id: `next:${r.id}`,
+        name: r.name,
+        time: nextLabel,
+        line: r.routine?.words || 'Ждёт запуска',
+        warn: false,
+        read: true,
+        tip: {
+          id: `next:${r.id}`,
+          kind: 'task',
+          title: r.name,
+          sub: `Запустится ${nextLabel}`,
+          text: r.routine?.words || 'Регулярная задача ждёт следующего запуска по расписанию.',
+        },
+      });
+    }
+    if (inFlightRows.length > 0) {
+      groups.push({ title: 'В работе', rows: inFlightRows });
+    }
+
+    const byDay = new Map<string, ICronHistRow[]>();
+    for (const run of finishedRuns.slice(0, 20)) {
+      const rule = ruleById.get(run.ruleId);
+      const name = rule?.name ?? 'Регулярная задача';
+      const parsed = parseRunSummary(run);
+      const atMs = Date.parse(run.finishedAt || run.createdAt) || nowMs;
+      const dayTitle = dayGroupLabel(atMs, nowMs);
+      const rows = byDay.get(dayTitle) ?? [];
+      rows.push({
+        id: `hist:${run.id}`,
+        name,
+        time: mskTimeFmt.format(atMs),
+        line: parsed.line,
+        warn: parsed.warn,
+        read: !!crRead[run.id],
+        machineId: run.machineId,
+        conversationId: run.conversationId,
+        firstUrl: parsed.artifacts?.[0]?.url,
+        tip: {
+          id: `hist:${run.id}`,
+          kind: parsed.warn ? 'find' : 'doc',
+          title: name,
+          sub: relativeDayTime(atMs, nowMs),
+          text: parsed.body,
+          artifacts: parsed.artifacts,
+        },
+      });
+      byDay.set(dayTitle, rows);
+    }
+    for (const [title, rows] of byDay.entries()) {
+      groups.push({ title, rows });
+    }
+
+    return {
+      cronCards: cards.slice(0, 6),
+      cronGroups: groups,
+      pendingCount: inFlightRows.length,
+    };
+  }, [routines, runs, crRead, nowMs]);
+
+  // Keep the two-pane routines slider height synced with the active pane.
+  useLayoutEffect(() => {
+    const v = crvRef.current;
+    if (!v) return;
+    const pane = v.querySelector<HTMLElement>(crHist ? '[data-pane="hist"]' : '[data-pane="main"]');
+    if (pane) v.style.height = `${pane.offsetHeight}px`;
+  }, [crHist, cronCards, cronGroups, folded.cron]);
+
+  const openArtifact = useCallback(
+    (art: IRailArtifact) => {
+      tipClose(true);
+      const href = safeHref(art.url);
+      if (href) {
+        window.open(href, '_blank', 'noopener,noreferrer');
+        return;
+      }
+      if (art.messageId) {
+        onOpenMessage(art.messageId);
+      }
+    },
+    [onOpenMessage, tipClose],
+  );
+
+  const handleAlertDrop = useCallback(
+    (alert: IRailAlert, ev: MouseEvent) => {
+      ev.stopPropagation();
+      tipClose(true);
+      setAlOff((prev) => ({ ...prev, [alert.caseId]: true }));
+      flash('Убрал из алертов — Метис запомнит, что такое не горит');
+      void onDismissAlert(alert.caseId);
+    },
+    [flash, onDismissAlert, tipClose],
+  );
+
+  const handleAlertSnooze = useCallback(
+    (caseId: string, minutes: number) => {
+      const now = Date.now();
+      const until = minutes > 0 ? now + minutes * 60_000 : nextMorningMoscowMs(now);
+      const label = minutes > 0 ? `в ${mskTimeFmt.format(until)}` : 'завтра в 09:00';
+      tipClose(true);
+      setAlOff((prev) => ({ ...prev, [caseId]: true }));
+      flash(`Напомню ${label}, если ещё будет гореть`);
+      void onSnoozeAlert(caseId, until);
+    },
+    [flash, onSnoozeAlert, tipClose],
+  );
+
+  const handleCronClick = useCallback(
+    (card: ICronCard) => {
+      tipClose(true);
+      if (!crRead[card.runId]) {
+        const v = crvRef.current;
+        const before: Record<string, number> = {};
+        if (v) {
+          v.querySelectorAll<HTMLElement>('[data-pane="main"] .hx-dot-cr[data-id]').forEach((el) => {
+            if (el.dataset.id) before[el.dataset.id] = el.getBoundingClientRect().top;
+          });
+        }
+        const nextRead = { ...crRead, [card.runId]: true };
+        writeJsonRecord(CRON_READ_STORAGE_KEY, nextRead);
+        setCrRead(nextRead);
+        requestAnimationFrame(() => {
+          if (!v) return;
+          v.querySelectorAll<HTMLElement>('[data-pane="main"] .hx-dot-cr[data-id]').forEach((el) => {
+            const id = el.dataset.id;
+            if (!id || before[id] === undefined) return;
+            const delta = before[id] - el.getBoundingClientRect().top;
+            if (delta && typeof el.animate === 'function') {
+              el.animate([{ transform: `translateY(${delta}px)` }, { transform: 'none' }], {
+                duration: 460,
+                easing: 'cubic-bezier(.2,.8,.2,1)',
+              });
+            }
+          });
+        });
+      }
+      const firstHref = safeHref(card.artifacts?.[0]?.url);
+      if (card.machineId && card.conversationId && onOpenRunChat) {
+        onOpenRunChat(card.machineId, card.conversationId);
+      } else if (firstHref) {
+        window.open(firstHref, '_blank', 'noopener,noreferrer');
+      }
+    },
+    [crRead, onOpenRunChat, tipClose],
+  );
+
+  const visibleAlertsCount = alerts.filter((a) => !alOff[a.caseId]).length;
+  const showAlerts = alerts.length > 0 && visibleAlertsCount > 0;
+
+  return (
+    <>
+      <aside className="hx-dot__rail" aria-label="Фокус" data-testid="dot-rail">
+        {showAlerts && (
+          <section className="hx-dot-rw hx-dot-al" aria-label="Алерты">
+            <div className="hx-dot-al__h">
+              <i className="hx-dot-al__p" aria-hidden="true" />
+              <b>Алерты</b>
+              <span className="hx-dot-rw__n">{visibleAlertsCount}</span>
+            </div>
+            <div className="hx-dot-rw__b">
+              {alerts.map((al) => {
+                const dur = al.startedAt > 0 ? formatElapsed(nowMs - al.startedAt) : '';
+                const tipData: ITipData = {
+                  id: `al:${al.caseId}`,
+                  kind: 'alert',
+                  title: al.title,
+                  sub: al.sub,
+                  text: al.text,
+                  artifacts: al.artifacts,
+                  alertCaseId: al.caseId,
+                };
+                return (
+                  <div
+                    key={al.caseId}
+                    className="hx-dot-al__r"
+                    data-off={alOff[al.caseId] || undefined}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => {
+                      tipClose(true);
+                      if (al.cardMessageId) onOpenMessage(al.cardMessageId);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        if (al.cardMessageId) onOpenMessage(al.cardMessageId);
+                      }
+                    }}
+                    onMouseEnter={(e) => tipOpen(tipData, e)}
+                    onMouseLeave={() => tipClose(false)}
+                  >
+                    <span className="hx-dot-al__x">{al.title}</span>
+                    {dur && <span className="hx-dot-al__d">{dur}</span>}
+                    <button
+                      type="button"
+                      className="hx-dot-al__no"
+                      title="Не так важно — убрать из алертов"
+                      onClick={(e) => handleAlertDrop(al, e)}
+                    >
+                      Не важно
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        <section className="hx-dot-rw" data-folded={folded.day || undefined} aria-label="Сегодня">
+          <button
+            type="button"
+            className="hx-dot-rw__h"
+            aria-expanded={!folded.day}
+            onClick={() => toggleFold('day')}
+          >
+            <Icon name="clock" size="sm" />
+            <b>Сегодня</b>
+            <Icon name="chevron-down" size="sm" className="hx-dot-rw__ch" />
+          </button>
+          <div className="hx-dot-rw__b" inert={folded.day || undefined}>
+            {today.length === 0 ? (
+              <p className="hx-dot-rw__q">Сегодня пока свободно</p>
+            ) : (
+              <div
+                className="hx-dot-tl"
+                ref={tlRef}
+                onMouseEnter={() => {
+                  tlInRef.current = true;
+                  if (tlTimerRef.current !== null) window.clearTimeout(tlTimerRef.current);
+                }}
+                onMouseLeave={() => {
+                  tlInRef.current = false;
+                  tlArm();
+                }}
+                onScroll={() => {
+                  if (!tlInRef.current) tlArm();
+                }}
+              >
+                <div className="hx-dot-tl__in">
+                  {today.map((item, idx) => {
+                    const tipData: ITipData = {
+                      id: item.id,
+                      kind: item.kind === 'ev' ? 'meet' : 'task',
+                      title: item.title,
+                      sub: item.sub,
+                      text: item.text,
+                      link: item.link,
+                      people: item.people,
+                      artifacts: item.artifacts,
+                    };
+                    const isAnchor = idx === todayAnchorIndex;
+                    return (
+                      <div
+                        key={item.id}
+                        ref={isAnchor ? tlNowRef : undefined}
+                        className="hx-dot-tl__r"
+                        data-k={item.kind}
+                        data-past={item.past || undefined}
+                        data-done={item.done || undefined}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => {
+                          tipClose(true);
+                          if (item.messageId) {
+                            onOpenMessage(item.messageId);
+                          } else if (item.link) {
+                            const href = safeHref(item.link.url);
+                            if (href) window.open(href, '_blank', 'noopener,noreferrer');
+                          }
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            if (item.messageId) onOpenMessage(item.messageId);
+                          }
+                        }}
+                        onMouseEnter={(e) => tipOpen(tipData, e)}
+                        onMouseLeave={() => tipClose(false)}
+                      >
+                        <span className="hx-dot-tl__t">{item.time || ''}</span>
+                        <i className="hx-dot-tl__m" aria-hidden="true" />
+                        <span className="hx-dot-tl__x">{item.title}</span>
+                        {item.duration && <span className="hx-dot-tl__d">{item.duration}</span>}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        </section>
+
+        <section className="hx-dot-rw" data-folded={folded.cron || undefined} aria-label="Регулярные задачи">
+          <button
+            type="button"
+            className="hx-dot-rw__h"
+            aria-expanded={!folded.cron}
+            onClick={() => toggleFold('cron')}
+          >
+            <Icon name="history" size="sm" />
+            <b>Регулярные задачи</b>
+            <Icon name="chevron-down" size="sm" className="hx-dot-rw__ch" />
+          </button>
+          <div className="hx-dot-rw__b" inert={folded.cron || undefined}>
+            {cronCards.length === 0 && cronGroups.length === 0 ? (
+              <p className="hx-dot-rw__q">Регулярных задач пока нет</p>
+            ) : (
+              <div className="hx-dot-crv" ref={crvRef} data-hist={crHist || undefined}>
+                <div className="hx-dot-crv__track">
+                  <div className="hx-dot-crv__pane" data-pane="main">
+                    {cronCards.map((c) => {
+                      const isRead = !!crRead[c.runId];
+                      const tipData: ITipData = {
+                        id: `cr:${c.runId}`,
+                        kind: c.warn ? 'find' : 'doc',
+                        title: c.name,
+                        sub: c.sub,
+                        text: c.text,
+                        artifacts: c.artifacts,
+                      };
+                      return (
+                        <div
+                          key={c.id}
+                          className="hx-dot-cr"
+                          data-id={c.id}
+                          data-k={c.warn ? 'warn' : undefined}
+                          data-read={isRead || undefined}
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => handleCronClick(c)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              handleCronClick(c);
+                            }
+                          }}
+                          onMouseEnter={(e) => tipOpen(tipData, e)}
+                          onMouseLeave={() => tipClose(false)}
+                        >
+                          <b>
+                            <span className="hx-dot-cr__name">{c.name}</span>
+                            {!isRead && (
+                              <i className="hx-dot-cr__new" title="Не читал" aria-label="Не читал" />
+                            )}
+                          </b>
+                          <span>{c.line}</span>
+                        </div>
+                      );
+                    })}
+                    {cronGroups.length > 0 && (
+                      <button
+                        type="button"
+                        className="hx-dot-cr__more"
+                        onClick={() => {
+                          tipClose(true);
+                          setCrHist(true);
+                        }}
+                      >
+                        {pendingCount > 0 ? `В работе и ждут · ${pendingCount}` : 'История запусков'}
+                        <Icon name="chevron-right" size="sm" />
+                      </button>
+                    )}
+                  </div>
+                  <div className="hx-dot-crv__pane" data-pane="hist">
+                    <button
+                      type="button"
+                      className="hx-dot-crh__back"
+                      onClick={() => {
+                        tipClose(true);
+                        setCrHist(false);
+                      }}
+                    >
+                      <Icon name="chevron-left" size="sm" />
+                      История запусков
+                    </button>
+                    <div className="hx-dot-crh">
+                      {cronGroups.map((g) => (
+                        <div key={g.title}>
+                          <div className="hx-dot-crh__g">{g.title}</div>
+                          {g.rows.map((r) => (
+                            <div
+                              key={r.id}
+                              className="hx-dot-cr"
+                              data-k={r.warn ? 'warn' : undefined}
+                              data-read={r.read || undefined}
+                              role="button"
+                              tabIndex={0}
+                              onClick={() => {
+                                tipClose(true);
+                                if (r.machineId && r.conversationId && onOpenRunChat) {
+                                  onOpenRunChat(r.machineId, r.conversationId);
+                                } else {
+                                  const href = safeHref(r.firstUrl);
+                                  if (href) window.open(href, '_blank', 'noopener,noreferrer');
+                                }
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  if (r.machineId && r.conversationId && onOpenRunChat) {
+                                    onOpenRunChat(r.machineId, r.conversationId);
+                                  }
+                                }
+                              }}
+                              onMouseEnter={(e) => tipOpen(r.tip, e)}
+                              onMouseLeave={() => tipClose(false)}
+                            >
+                              <b>
+                                <span className="hx-dot-cr__name">{r.name}</span>
+                                <em className="hx-dot-cr__t">{r.time}</em>
+                              </b>
+                              <span>{r.line}</span>
+                            </div>
+                          ))}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </section>
+      </aside>
+
+      {tip &&
+        createPortal(
+          <div
+            className="hx-dot-tp"
+            data-state={tip.state}
+            role="tooltip"
+            style={
+              {
+                '--tp-y': `${tip.top}px`,
+                '--tp-r': `${tip.right}px`,
+                '--tp-beak': `${tip.beak}px`,
+              } as CSSProperties
+            }
+            onMouseEnter={tipKeep}
+            onMouseLeave={() => tipClose(false)}
+          >
+            <div className="hx-dot-tp__h">
+              <span className="hx-dot-tp__kind" data-c={KIND_META[tip.data.kind].tone}>
+                {KIND_META[tip.data.kind].label}
+                {tip.data.sub ? ` · ${tip.data.sub}` : ''}
+              </span>
+              <b>{tip.data.title}</b>
+            </div>
+
+            {tip.data.link && safeHref(tip.data.link.url) && (
+              <a
+                className="hx-dot-tp__link"
+                href={safeHref(tip.data.link.url) ?? undefined}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => tipClose(true)}
+              >
+                <Icon name="link" size="sm" />
+                <span>{tip.data.link.label}</span>
+                <small>Подключиться</small>
+              </a>
+            )}
+
+            {tip.data.people && tip.data.people.length > 0 && (
+              <div className="hx-dot-tp__av">
+                {tip.data.people.slice(0, 4).map((person, i) => (
+                  <span key={`${person.name}-${i}`} className="hx-dot-pa" data-h={personHash(person.name)}>
+                    {person.avatarUrl ? (
+                      <img src={person.avatarUrl} alt={person.name} />
+                    ) : (
+                      person.name.slice(0, 1).toUpperCase()
+                    )}
+                    <span className="hx-dot-pc">
+                      <b>{person.name}</b>
+                      {person.role && <span>{person.role}</span>}
+                      {person.nick && <span className="hx-dot-pc__nick">{person.nick}</span>}
+                    </span>
+                  </span>
+                ))}
+                {tip.data.people.length > 4 && (
+                  <span className="hx-dot-pa hx-dot-pa--more">
+                    +{tip.data.people.length - 4}
+                    <span className="hx-dot-pc">
+                      {tip.data.people.slice(4).map((person, i) => (
+                        <span key={`${person.name}-${i}`}>{person.name}</span>
+                      ))}
+                    </span>
+                  </span>
+                )}
+              </div>
+            )}
+
+            {tip.data.text && <p className="hx-dot-tp__p">{tip.data.text}</p>}
+
+            {tip.data.kind === 'alert' && tip.data.alertCaseId && (
+              <div className="hx-dot-tp__sn">
+                <span className="hx-dot-tp__lbl">Напомнить через</span>
+                <div className="hx-dot-tp__chips">
+                  {(
+                    [
+                      ['15 мин', 15],
+                      ['1 час', 60],
+                      ['3 часа', 180],
+                      ['Завтра', 0],
+                    ] as const
+                  ).map(([label, mins]) => (
+                    <button
+                      key={label}
+                      type="button"
+                      className="hx-dot-tp__chip"
+                      onClick={() => handleAlertSnooze(tip.data.alertCaseId!, mins)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {tip.data.artifacts && tip.data.artifacts.length > 0 && (
+              <div className="hx-dot-tp__arts">
+                {tip.data.artifacts.map((art, i) => (
+                  <button
+                    key={`${art.title}-${i}`}
+                    type="button"
+                    className="hx-dot-tp__art"
+                    onClick={() => openArtifact(art)}
+                  >
+                    <Icon name="file-text" size="sm" />
+                    <span>{art.title}</span>
+                    {art.meta && <small>{art.meta}</small>}
+                    <Icon name="arrow-up-right" size="sm" className="hx-dot-tp__go" />
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>,
+          document.body,
+        )}
+
+      {toast &&
+        createPortal(
+          <div className="hx-dot-rail__toast" role="status">
+            {toast}
+          </div>,
+          document.body,
+        )}
+    </>
+  );
+}

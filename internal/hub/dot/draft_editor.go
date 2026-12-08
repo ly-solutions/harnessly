@@ -159,6 +159,9 @@ func (s *Service) sendDraft(ctx context.Context, owner, id, actionID, doneText s
 	var chat, text string
 	claimed, err := s.editLockedMessageAction(ctx, owner, id, actionID, "send_tg", func(m *Message, action *ActionButton) error {
 		chat, text = "", ""
+		if m.caseRetired {
+			return retiredCardError()
+		}
 		if action.Done {
 			return nil
 		}
@@ -167,6 +170,9 @@ func (s *Service) sendDraft(ctx context.Context, owner, id, actionID, doneText s
 		}
 		if m.Attachment != nil && m.Attachment.Kind == "draft" {
 			chat, text = m.Attachment.Meta["telegramChat"], m.Attachment.Preview
+		} else if d := findDigestDraft(m, actionID); d != nil {
+			chat = firstNonEmpty(strings.TrimSpace(action.Payload), strings.TrimSpace(d.ChatID))
+			text = d.Text
 		}
 		if edited != nil {
 			text = *edited
@@ -193,6 +199,9 @@ func (s *Service) sendDraft(ctx context.Context, owner, id, actionID, doneText s
 			}
 			if m.Result != nil && m.Result.Kind == "message" {
 				m.Result.Text = text
+			}
+			if d := findDigestDraft(m, actionID); d != nil {
+				d.Text = text
 			}
 			action.Done = true
 			if doneText != "" {

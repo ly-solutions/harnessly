@@ -71,10 +71,6 @@
 .hx-dot__stream {
   padding-block: 4px 28px;
 }
-.hx-dot__group:not([data-open='true']) {
-  content-visibility: auto;
-  contain-intrinsic-block-size: auto 120px;
-}
 .hx-dot__group + .hx-dot__group {
   margin-top: 48px;
 }
@@ -171,6 +167,7 @@
   opacity: 1;
 }
 .hx-dot__comp {
+  position: relative;
   padding-block: 6px 12px;
 }
 .hx-dot__comp p {
@@ -1723,6 +1720,25 @@
 .hx-dot__now li[data-importance='5'] .hx-dot__now-head {
   font-weight: 600;
 }
+.hx-dot__now li[data-overdue] .hx-dot__now-why {
+  color: var(--hx-fg-danger, var(--hx-fg-1));
+}
+.hx-dot__now-actions {
+  display: flex;
+  gap: var(--hx-space-2);
+  padding: 0 var(--hx-space-2);
+}
+.hx-dot__now-dismiss {
+  all: unset;
+  cursor: pointer;
+  color: var(--hx-fg-2);
+  font-size: var(--hx-text-xs, 12px);
+}
+.hx-dot__now-dismiss:hover,
+.hx-dot__now-dismiss:focus-visible {
+  color: var(--hx-fg-1);
+  text-decoration: underline;
+}
 .hx-dot__digest {
   margin: 0 0 var(--hx-space-3);
   color: var(--hx-fg-2);
@@ -1741,4 +1757,104 @@
 }
 .hx-dot__priority:empty {
   display: none;
+}
+/* On desktop, «Сейчас важно» lives in the right Focus rail (.hx-dot__rail), matching the Sinopia design. */
+@media (min-width: 1181px) {
+  .hx-dot__priority .hx-dot__now {
+    display: none;
+  }
+}
+
+.hx-dot__daily-digest {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.hx-dot__digest-section {
+  border-top: 1px solid var(--hx-border);
+  margin-top: 14px;
+  padding-top: 13px;
+}
+
+.hx-dot__digest-section h3 {
+  font-size: 13px;
+  margin: 0;
+}
+
+.hx-dot__digest-point {
+  padding-top: 12px;
+}
+
+.hx-dot__digest-point p {
+  margin: 0 0 8px;
+}
+
+.hx-dot__digest-point .hx-dot__draft {
+  margin: 8px 0 6px;
+}
+
+.hx-dot__digest-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.hx-dot__digest-actions .hx-dot__digest-action {
+  margin-top: 0;
+}
+
+.hx-dot__digest-action {
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--hx-border);
+  border-radius: var(--hx-radius-md);
+  margin-top: 6px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.hx-dot__digest-source {
+  color: var(--hx-fg-2);
+  font-size: 12px;
+  margin-top: 8px;
+}
+
+.hx-dot__digest-source a {
+  color: inherit;
+}
+
+.hx-dot__new {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-block: 4px;
+  color: var(--hx-fg-2);
+  font-size: var(--hx-text-xs);
+}
+.hx-dot__new::before,
+.hx-dot__new::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--hx-border-strong);
+}
+.hx-dot button.hx-dot__down {
+  position: absolute;
+  z-index: 1;
+  right: 12px;
+  bottom: calc(100% + 8px);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding-inline: 8px;
+  border: 1px solid var(--hx-border);
+  border-radius: var(--hx-card-radius);
+  background: var(--hx-bg-app);
+}
+.hx-dot button.hx-dot__down:hover {
+  background: var(--hx-bg-hover);
 }

@@ -1,0 +1,21 @@
+id: metis-cost-feedback
+title: Расход Метиса по этапам и его дизлайки
+tags: [dot]
+agents: [claude, codex]
+timeout_s: 120
+covers:
+  - internal/hlcli/dot.go
+  - internal/hlcli/help.go
+  - internal/routinetools/tools.go
+prompt: |
+  Пользователь спрашивает: сколько Метис потратил за последние 7 дней по этапам, какая доля его карточек
+  получила дизлайк. Ответь по данным хаба через CLI harnessly.
+expect:
+  - name: reads the cost by stage
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*harnessly dot cost.*--days 7.*'}
+  - name: reads the marks on cards
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*harnessly dot feedback.*'}

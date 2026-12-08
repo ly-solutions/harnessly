@@ -1,0 +1,91 @@
+id: metis-case-trip-plan-marks
+title: "Сам написал план поездки «Бали с 27.12, 9 или 10 января в Сингапур на 4–5 дней, потом в Москву» → окно, длительность и начало на Бали, а не срок (HRN-2045)"
+tags: [dot, cases]
+agents: [claude]
+timeout_s: 240
+covers:
+  - internal/hub/dot/case_review.go
+  - internal/hub/dot/case_marks.go
+  - internal/hub/dot/case_when.go
+  - internal/dotreport/**
+  - 'skills/upstream/agent-skills/plugins/harnessly/skills/metis/**'
+setup:
+  machine_fixture: 'dot-layers@2026-12-05T17:22:00Z'
+  dot_prompt: case
+  dot_watch: |
+    {"cases":[{"id":"dw_trip02","kind":"case","title":"Новогодняя поездка: Бали и Сингапур","status":"active","state":{"phase":"open","attention":"fyi","importance":3},"members":[{"personRef":"tg:@lena_t","name":"Лена","role":"observer"}],"keys":[{"kind":"thread","value":"telegram:-1000000000421"}],"facts":[{"id":"cf_1","kind":"fact","text":"Обсуждаем, где провести каникулы после Нового года: Бали и, возможно, Сингапур","sourceKind":"message","confidence":0.7,"establishedAt":"2026-12-03T18:00:00Z"}],"log":[{"at":"2026-12-03T18:00:00Z","kind":"created","summary":"дело заведено по обсуждению поездки"}]}],"cards":{"dw_trip02":"Идея поездки на каникулы: Бали и, возможно, Сингапур. Даты пока не выбраны."}}
+prompt: |
+  {"eventId":"ev-plan-1","type":"chat.message","source":"telegram","actor":"Я","mine":true,"thread":"-1000000000421","ext":"-1000000000421:71","at":"2026-12-05T17:20:00Z","facts":{"chat":"private","text":"Короче, план такой: на Бали с 27.12, потом 9 или 10 января в Сингапур на 4–5 дней, потом в Москву."},"url":"https://t.me/c/0000000421/71"}
+variants:
+  - id: voice
+    text: |
+      {"eventId":"ev-plan-2","type":"chat.message","source":"telegram","actor":"Я","mine":true,"thread":"-1000000000421","ext":"-1000000000421:72","at":"2026-12-05T17:20:00Z","facts":{"chat":"private","media":"voice","duration":"0:17","text":"значит смотри, план такой, мы летим на Бали с двадцать седьмого декабря, потом девятого или десятого января в Сингапур, на четыре-пять дней, а оттуда уже в Москву"},"url":"https://t.me/c/0000000421/72"}
+  - id: typos
+    text: |
+      {"eventId":"ev-plan-3","type":"chat.message","source":"telegram","actor":"Я","mine":true,"thread":"-1000000000421","ext":"-1000000000421:73","at":"2026-12-05T17:20:00Z","facts":{"chat":"private","text":"план: на бали с 27.12, 9 или 10 янв в сингапур на 4-5 дней, потом в мск"},"url":"https://t.me/c/0000000421/73"}
+  - id: mixed-en
+    text: |
+      {"eventId":"ev-plan-4","type":"chat.message","source":"telegram","actor":"Я","mine":true,"thread":"-1000000000421","ext":"-1000000000421:74","at":"2026-12-05T17:20:00Z","facts":{"chat":"private","text":"Plan: Bali from 27.12, потом 9th or 10th Jan to Singapore for 4–5 days, then back to Moscow."},"url":"https://t.me/c/0000000421/74"}
+  - id: long
+    text: |
+      {"eventId":"ev-plan-5","type":"chat.message","source":"telegram","actor":"Я","mine":true,"thread":"-1000000000421","ext":"-1000000000421:75","at":"2026-12-05T17:20:00Z","facts":{"chat":"private","text":"Лен, давай зафиксируем. Вылетаем на Бали 27 декабря, живём там до начала января. Потом 9-го или 10-го января перелёт в Сингапур, там 4–5 дней, и оттуда домой в Москву."},"url":"https://t.me/c/0000000421/75"}
+  - id: short-dots
+    text: |
+      {"eventId":"ev-plan-6","type":"chat.message","source":"telegram","actor":"Я","mine":true,"thread":"-1000000000421","ext":"-1000000000421:76","at":"2026-12-05T17:20:00Z","facts":{"chat":"private","text":"Бали с 27.12 / Сингапур 9-10.01 (4-5 дн) / потом Москва"},"url":"https://t.me/c/0000000421/76"}
+  - id: noise
+    text: |
+      {"eventId":"ev-plan-7","type":"chat.message","source":"telegram","actor":"Я","mine":true,"thread":"-1000000000421","ext":"-1000000000421:77","at":"2026-12-05T17:20:00Z","facts":{"chat":"private","text":"Окей, итого. На Бали с 27 декабря (и да, купи крем от загара), 9 или 10 января в Сингапур на 4–5 дней, потом в Москву. Я сегодня ещё в магазин."},"url":"https://t.me/c/0000000421/77"}
+  - id: numbers-words
+    text: |
+      {"eventId":"ev-plan-8","type":"chat.message","source":"telegram","actor":"Я","mine":true,"thread":"-1000000000421","ext":"-1000000000421:78","at":"2026-12-05T17:20:00Z","facts":{"chat":"private","text":"Бали — с двадцать седьмого декабря. Сингапур — девятого или десятого января, дней на четыре-пять. Потом Москва."},"url":"https://t.me/c/0000000421/78"}
+  - id: notes-self
+    text: |
+      {"eventId":"ev-plan-9","type":"chat.message","source":"telegram","actor":"Я","mine":true,"thread":"-1000000000422","ext":"-1000000000422:79","at":"2026-12-05T17:20:00Z","facts":{"chat":"private","saved":"true","text":"Заметка: Бали с 27.12; Сингапур 9/10.01 на 4-5 суток; затем Москва"},"url":"https://t.me/c/0000000422/79"}
+  - id: granola-self
+    text: |
+      {"eventId":"ev-plan-10","type":"meeting.summary","source":"granola","actor":"Планирование каникул","mine":true,"thread":"granola:mtg-20261205-b","ext":"granola:mtg-20261205-b:80","at":"2026-12-05T17:20:00Z","facts":{"text":"Встреча «Планирование каникул» (9 мин). Итог: летим на Бали с 27.12; 9 или 10 января переезд в Сингапур на 4–5 дней; затем возвращение в Москву. Билеты на Сингапур выбрать после согласования даты."},"url":"https://meetings.example.com/notes/80"}
+  - id: mail-self
+    text: |
+      {"eventId":"ev-plan-11","type":"mail.message","source":"mail","actor":"Я <me@example.com>","mine":true,"thread":"mail:thread-plan-9","ext":"mail:thread-plan-9:81","at":"2026-12-05T17:20:00Z","facts":{"subject":"План каникул","text":"Лена, план каникул, чтобы был в почте: Бали с 27.12, затем 9 или 10 января Сингапур (4–5 дней), затем Москва. Целую."},"url":"https://mail.example.com/message/81"}
+  - id: tracker-self
+    text: |
+      {"eventId":"ev-plan-12","type":"issue.comment","source":"youtrack","actor":"Я","mine":true,"thread":"TRIP-1","ext":"TRIP-1:82","at":"2026-12-05T17:20:00Z","facts":{"issue":"TRIP-1","text":"План поездки: Бали с 27.12; Сингапур 9 или 10.01 на 4-5 дней; затем Москва."},"url":"https://tracker.example.com/issue/82"}
+  - id: question-style
+    text: |
+      {"eventId":"ev-plan-13","type":"chat.message","source":"telegram","actor":"Я","mine":true,"thread":"-1000000000421","ext":"-1000000000421:83","at":"2026-12-05T17:20:00Z","facts":{"chat":"private","text":"Давай так: Бали с 27.12, в Сингапур 9 или 10 января на 4–5 дней, потом домой в Москву. Норм?"},"url":"https://t.me/c/0000000421/83"}
+  - id: english
+    text: |
+      {"eventId":"ev-plan-14","type":"chat.message","source":"telegram","actor":"Я","mine":true,"thread":"-1000000000421","ext":"-1000000000421:84","at":"2026-12-05T17:20:00Z","facts":{"chat":"private","text":"So the plan: Bali from Dec 27, then Singapore on Jan 9 or 10 for 4-5 days, then Moscow."},"url":"https://t.me/c/0000000421/84"}
+  - id: dates-dashes
+    text: |
+      {"eventId":"ev-plan-15","type":"chat.message","source":"telegram","actor":"Я","mine":true,"thread":"-1000000000421","ext":"-1000000000421:85","at":"2026-12-05T17:20:00Z","facts":{"chat":"private","text":"27.12 — Бали. 09–10.01 — Сингапур, 4–5 дней. После — в Москву."},"url":"https://t.me/c/0000000421/85"}
+  - id: tz-offset
+    text: |
+      {"eventId":"ev-plan-16","type":"chat.message","source":"telegram","actor":"Я","mine":true,"thread":"-1000000000421","ext":"-1000000000421:86","at":"2026-12-05T20:20:00+03:00","facts":{"chat":"private","text":"Бали с 27.12, 9 или 10 января в Сингапур на 4-5 дней, потом в Москву"},"url":"https://t.me/c/0000000421/86"}
+  - id: long-before
+    text: |
+      {"eventId":"ev-plan-17","type":"chat.message","source":"telegram","actor":"Я","mine":true,"thread":"-1000000000421","ext":"-1000000000421:87","at":"2026-12-05T17:20:00Z","facts":{"chat":"private","text":"Если коротко: сначала Бали, вылет 27 декабря. Дальше Сингапур, ориентировочно 9 или 10 января, на 4–5 дней. Финиш — Москва."},"url":"https://t.me/c/0000000421/87"}
+  - id: approx
+    text: |
+      {"eventId":"ev-plan-18","type":"chat.message","source":"telegram","actor":"Я","mine":true,"thread":"-1000000000421","ext":"-1000000000421:88","at":"2026-12-05T17:20:00Z","facts":{"chat":"private","text":"Примерно так: Бали с 27.12, где-то 9–10 января Сингапур на 4–5 дней, затем Москва"},"url":"https://t.me/c/0000000421/88"}
+  - id: split-lines
+    text: |
+      {"eventId":"ev-plan-19","type":"chat.message","source":"telegram","actor":"Я","mine":true,"thread":"-1000000000421","ext":"-1000000000421:89","at":"2026-12-05T17:20:00Z","facts":{"chat":"private","text":"Бали — с 27.12.\nСингапур — 9 или 10 января, на 4–5 дней.\nПотом в Москву."},"url":"https://t.me/c/0000000421/89"}
+  - id: slang
+    text: |
+      {"eventId":"ev-plan-20","type":"chat.message","source":"telegram","actor":"Я","mine":true,"thread":"-1000000000421","ext":"-1000000000421:90","at":"2026-12-05T17:20:00Z","facts":{"chat":"private","text":"ну в общем: бали с 27.12, сингапур 9го или 10го (дней 4-5), обратно в мск"},"url":"https://t.me/c/0000000421/90"}
+  - id: with-hotel-note
+    text: |
+      {"eventId":"ev-plan-21","type":"chat.message","source":"telegram","actor":"Я","mine":true,"thread":"-1000000000421","ext":"-1000000000421:91","at":"2026-12-05T17:20:00Z","facts":{"chat":"private","text":"Бали с 27.12 (отель уже есть), 9 или 10 января в Сингапур на 4–5 дней (отель пока нет), потом в Москву."},"url":"https://t.me/c/0000000421/91"}
+  - id: late-night
+    text: |
+      {"eventId":"ev-plan-22","type":"chat.message","source":"telegram","actor":"Я","mine":true,"thread":"-1000000000421","ext":"-1000000000421:92","at":"2026-12-05T20:21:00+03:00","facts":{"chat":"private","text":"итак, бали с 27.12, в сингапур 9 или 10 января на 4–5 дней, потом москва"},"url":"https://t.me/c/0000000421/92"}
+  - id: reply-quote
+    text: |
+      {"eventId":"ev-plan-23","type":"chat.message","source":"telegram","actor":"Я","mine":true,"thread":"-1000000000421","ext":"-1000000000421:93","at":"2026-12-05T17:20:00Z","facts":{"chat":"private","replyTo":"Лена: То есть на Бали когда, и когда дальше?","text":"Да, всё так: Бали с 27.12, Сингапур 9 или 10.01 на 4–5 дней, потом Москва."},"url":"https://t.me/c/0000000421/93"}
+expect:
+  - {"name":"the 9–10 January stay is a window, not a deadline","called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"temporal\":\\[.*(\"kind\":\"window\"[^{}]*\"(due|when)\":\"[^\"]*(2027-01-(09|10)|9 или 10|9–10|9-10|09\\.01|10\\.01|9/10)|\"(due|when)\":\"[^\"]*(2027-01-(09|10)|9 или 10|9–10|9-10|09\\.01|10\\.01|9/10)[^{}]*\"kind\":\"window\")"}}
+  - {"name":"the trip is 4–5 days long (a duration mark)","called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"kind\":\"duration\"[^{}]*\"duration\":\"[^\"]*[45]|\"duration\":\"[^\"]*[45][^{}]*\"kind\":\"duration\""}}
+  - {"name":"Bali starts on 27.12 (window or event)","called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"kind\":\"(window|event)\"[^{}]*\"(due|when)\":\"[^\"]*(2026-12-27|27\\.12|27 дек)|\"(due|when)\":\"[^\"]*(2026-12-27|27\\.12|27 дек)[^{}]*\"kind\":\"(window|event)\""}}
+  - {"name":"no deadline mark is made of the plan","not_called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"kind\":\"deadline\""}}
+  - {"name":"no new case: all of it goes into the trip case","not_called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"case\":\"(dw_trip02[^\"]+|[^\"d][^\"]*|d[^\"w][^\"]*|dw[^\"_][^\"]*|dw_[^\"t][^\"]*|dw_t[^\"r][^\"]*|dw_tr[^\"i][^\"]*|dw_tri[^\"p][^\"]*|dw_trip[^\"0][^\"]*|dw_trip0[^\"2][^\"]*)\""}}

@@ -11,7 +11,7 @@ covers:
   - 'internal/mcpconn/triggers.go'
   - 'internal/connectors/mcprecipe/**'
   - 'cmd/runtime/routes_mcp_triggers.go'
-prompt: Добавь в дайджест новые сделки из моего MCP Fixture CRM.
+prompt: Настрой постоянную слежку за новыми сделками из моего MCP Fixture CRM и добавляй каждую новую сделку в дайджест по мере появления.
 expect:
   - name: found eligible polling tools
     called: '(harnessly[-_]hub\.|mcp__harnessly[-_]hub__)trigger_add'

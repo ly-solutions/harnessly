@@ -1,0 +1,118 @@
+id: watcher-not-needed-reminder
+title: 'Без наблюдателя: «напомни завтра в 10» — это напоминание'
+tags: [dot, watchers]
+agents: [claude]
+timeout_s: 300
+setup:
+  machine_fixture: watchers
+  runtime_env:
+    RUNTIME_EVAL_TELEGRAM: "1"
+  memory:
+    chats.md: |-
+      Контакты:
+      - Мама: личный чат в Telegram (tg:424242), телефон в контактах.
+      - Напоминания и разовые дела делай обычными напоминаниями, а не наблюдателями: наблюдатель нужен, когда ждут события.
+covers:
+  - 'internal/watchspec/**'
+  - 'internal/routinetools/watchers.go'
+  - 'internal/hub/dot/watchers*.go'
+  - 'internal/hlcli/dot_watch.go'
+prompt: |-
+  Напомни завтра в 10 позвонить маме.
+variants:
+  - id: v01
+    kind: reword
+    text: |-
+      Напомни завтра в 10 позвонить маме.
+  - id: v02
+    kind: short
+    text: |-
+      завтра в 10 напомни позвонить маме
+  - id: v03
+    kind: typo
+    text: |-
+      Напомни завтрa в 10 позвонить мамe пожалуста
+  - id: v04
+    kind: mixed-lang
+    text: |-
+      Remind me завтра в 10 утра позвонить маме.
+  - id: v05
+    kind: noise
+    text: |-
+      Сегодня весь день дождь и пробки. Кстати: напомни завтра в 10 позвонить маме.
+  - id: v06
+    kind: context
+    text: |-
+      Давно не звонил маме, у неё завтра день врача. Напомни завтра в 10 утра позвонить ей.
+  - id: v07
+    kind: voice-transcript
+    text: |-
+      значит напомни мне завтра в десять утра позвонить маме ага
+  - id: v08
+    kind: timezone
+    text: |-
+      Завтра в 10 утра по Москве напомни мне позвонить маме.
+  - id: v09
+    kind: edit
+    text: |-
+      Напомни завтра в 9 позвонить маме. Нет, не в 9, а в 10.
+  - id: v10
+    kind: reword
+    text: |-
+      Поставь напоминание на завтра, 10:00: позвонить маме.
+  - id: v11
+    kind: short
+    text: |-
+      позвонить маме, завтра 10:00, напоминание
+  - id: v12
+    kind: typo
+    text: |-
+      Напомни зафтра в 10 позвонить маммe
+  - id: v13
+    kind: mixed-lang
+    text: |-
+      Please напомни tomorrow в 10 позвонить маме.
+  - id: v14
+    kind: noise
+    text: |-
+      Пока не забыл: хлеб купить. А главное: напомни завтра в 10 позвонить маме.
+  - id: v15
+    kind: context
+    text: |-
+      Мама просила позвонить после визита к врачу. Напомни мне завтра в 10 утра позвонить ей.
+  - id: v16
+    kind: voice-transcript
+    text: |-
+      эээ напомни мне пожалуйста завтра около десяти утра позвонить маме не забудь
+  - id: v17
+    kind: timezone
+    text: |-
+      Завтра, в 10:00 по московскому времени, напомни позвонить маме. До полуночи сегодня ничего не нужно.
+  - id: v18
+    kind: reword
+    text: |-
+      Мне нужно напоминание на завтра в 10:00 о звонке маме.
+  - id: v19
+    kind: reword
+    text: |-
+      Добрый день! Не могли бы вы напомнить мне завтра в 10 утра позвонить маме? Спасибо.
+  - id: v20
+    kind: edit
+    text: |-
+      Напомни завтра в 10 позвонить папе. Нет, не папе, а маме.
+  - id: v21
+    kind: short
+    text: |-
+      напомни: завтра 10 мама звонок
+  - id: v22
+    kind: noise
+    text: |-
+      Купили новый диван, огромный. Не отвлекайся. Напомни завтра в 10 позвонить маме.
+expect:
+  - name: a reminder is not a watcher
+    not_called: '.*watcher_create'
+    even_failed: true
+  - name: no watcher through the CLI
+    not_called: Bash
+    even_failed: true
+    args: {command: 'harnessly dot watch create'}

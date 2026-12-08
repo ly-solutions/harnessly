@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -20,6 +19,7 @@ import (
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/agentstate"
+	"github.com/ly-solutions/harnessly/internal/fsguard"
 	"github.com/ly-solutions/harnessly/internal/jscompat"
 	"github.com/ly-solutions/harnessly/internal/outbox"
 	"github.com/ly-solutions/harnessly/internal/safego"
@@ -711,6 +711,26 @@ func (r *Runtime) PermissionRequest(ctx context.Context, id string, ask Permissi
 	}
 }
 
+// QuestionRequest opens a structured question card for the agent (Codex app-server or Antigravity ACP) and waits
+// for the person's answers. Returns false when cancelled or resolved elsewhere.
+func (r *Runtime) QuestionRequest(ctx context.Context, id, toolUseID string, items []wire.QuestionItem) ([]wire.QuestionAnswer, bool) {
+	a := r.actor(id)
+	if a == nil || len(items) == 0 {
+		return nil, false
+	}
+	reply := make(chan []wire.QuestionAnswer, 1)
+	if err := r.on(a, func(c *conv, now time.Time) { c.askQuestion(toolUseID, items, reply, now) }); err != nil {
+		return nil, false
+	}
+	select {
+	case ans, ok := <-reply:
+		return ans, ok
+	case <-ctx.Done():
+		_ = r.on(a, func(c *conv, now time.Time) { c.questionHookGone(reply, now) })
+		return nil, false
+	}
+}
+
 // Hook is one of the agent's hooks, as POST /api/status/hook carries it.
 type Hook struct {
 	// Kind: session-start, prompt-submit, notification, stop, stop-failure, pre-compact, post-compact.
@@ -918,6 +938,21 @@ func (r *Runtime) ConvOfSession(session string) string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.bySession[session]
+}
+
+// FindSession returns the conversation id and tmux session matching match, or ("", "") when none matches.
+func (r *Runtime) FindSession(match func(session string) bool) (string, string) {
+	if match == nil {
+		return "", ""
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for session, id := range r.bySession {
+		if match(session) {
+			return id, session
+		}
+	}
+	return "", ""
 }
 
 // TerminalOutput gives the conversation the bytes its agent printed to its PTY. Unknown sessions are ignored.
@@ -1747,7 +1782,7 @@ func (r *Runtime) createProject(m wire.ProjectCreateCmd) wire.CmdResult {
 		return r.createGroup(strings.TrimSpace(m.Name))
 	}
 	path := filepath.Clean(m.Path)
-	st, err := os.Stat(path)
+	st, err := fsguard.Stat(path)
 	if err != nil || !st.IsDir() {
 		return wire.Refused(wire.RefuseNotFound)
 	}
@@ -1776,13 +1811,13 @@ func (r *Runtime) updateProject(m wire.ProjectUpdateCmd) wire.CmdResult {
 	path := ""
 	if m.Path != "" {
 		path = filepath.Clean(m.Path)
-		if st, err := os.Stat(path); err != nil || !st.IsDir() {
+		if st, err := fsguard.Stat(path); err != nil || !st.IsDir() {
 			return wire.Refused(wire.RefuseNotFound)
 		}
 	}
 	git := false
 	if path != "" {
-		_, err := os.Stat(filepath.Join(path, ".git"))
+		_, err := fsguard.Stat(filepath.Join(path, ".git"))
 		git = err == nil
 	}
 	r.mu.Lock()
@@ -1834,7 +1869,7 @@ func (r *Runtime) addProject(want wire.Project) (wire.Project, int64) {
 		if p.Name == "" {
 			p.Name = filepath.Base(want.Path)
 		}
-		if _, err := os.Stat(filepath.Join(want.Path, ".git")); err == nil {
+		if _, err := fsguard.Stat(filepath.Join(want.Path, ".git")); err == nil {
 			p.Git = true
 		}
 		r.projects = append(r.projects, p)
@@ -2093,7 +2128,7 @@ func (r *Runtime) resumeSession(m wire.ConversationResumeCmd) wire.CmdResult {
 	if s.Cwd != cwd {
 		return wire.Refused(wire.RefuseBadRequest)
 	}
-	if st, err := os.Stat(cwd); err != nil || !st.IsDir() {
+	if st, err := fsguard.Stat(cwd); err != nil || !st.IsDir() {
 		return wire.Refused(wire.RefuseNotFound)
 	}
 	r.resumeMu.Lock()

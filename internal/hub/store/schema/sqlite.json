@@ -1174,6 +1174,65 @@
         "token_id"
       ]
     },
+    "bus_event_content": {
+      "columns": [
+        {
+          "name": "seq",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "owner_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "event_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "connection",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "enc",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "expires_at",
+          "type": "BIGINT",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "seq"
+      ],
+      "indexes": [
+        {
+          "name": "bus_event_content_event",
+          "unique": true,
+          "columns": [
+            "event_id"
+          ]
+        },
+        {
+          "name": "bus_event_content_expires",
+          "columns": [
+            "expires_at"
+          ]
+        },
+        {
+          "name": "bus_event_content_owner",
+          "columns": [
+            "owner_id",
+            "connection"
+          ]
+        }
+      ]
+    },
     "bus_event_types": {
       "columns": [
         {
@@ -3909,6 +3968,847 @@
         "item_id"
       ]
     },
+    "dot_case_events": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "case_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "user_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "event_ref",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "run_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "confidence",
+          "type": "REAL",
+          "notNull": true
+        },
+        {
+          "name": "why",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "removed_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "applied_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "created_at",
+          "type": "BIGINT",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "dot_case_events_ref",
+          "unique": true,
+          "columns": [
+            "case_id",
+            "event_ref"
+          ]
+        },
+        {
+          "name": "dot_case_events_run",
+          "columns": [
+            "user_id",
+            "run_id"
+          ]
+        }
+      ]
+    },
+    "dot_case_facts": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "case_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "user_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "kind",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "subject",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "text",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "source_kind",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "source_ref",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "confidence",
+          "type": "REAL",
+          "notNull": true
+        },
+        {
+          "name": "created_by",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "established_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "replaced_by",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "replaced_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "disputed_with",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "quote",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "created_at",
+          "type": "BIGINT",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "dot_case_facts_case",
+          "columns": [
+            "case_id",
+            "replaced_by"
+          ]
+        }
+      ]
+    },
+    "dot_case_keys": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "case_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "user_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "kind",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "value",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "created_at",
+          "type": "BIGINT",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "dot_case_keys_case",
+          "unique": true,
+          "columns": [
+            "case_id",
+            "kind",
+            "value"
+          ]
+        },
+        {
+          "name": "dot_case_keys_lookup",
+          "columns": [
+            "user_id",
+            "kind",
+            "value"
+          ]
+        }
+      ]
+    },
+    "dot_case_log": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "case_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "user_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "actor",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "kind",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "summary",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "why",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "ref",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "run_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "undo_json",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "undone_at",
+          "type": "BIGINT",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "dot_case_log_case",
+          "columns": [
+            "case_id",
+            "at"
+          ]
+        },
+        {
+          "name": "dot_case_log_user",
+          "columns": [
+            "user_id",
+            "at"
+          ]
+        }
+      ]
+    },
+    "dot_case_marks": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "case_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "user_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "kind",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "label",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "mark_key",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "end_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "soft_edges",
+          "type": "INTEGER",
+          "notNull": true
+        },
+        {
+          "name": "rrule",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "exdates",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "until_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "anchor_mark",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "anchor_watch",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "offset_ms",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "await_from",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "await_thread",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "await_message",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "await_dir",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "wait_ms",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "duration_ms",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "accuracy",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "tz",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "source_kind",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "source_ref",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "confidence",
+          "type": "REAL",
+          "notNull": true
+        },
+        {
+          "name": "status",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "superseded_by",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "watcher_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "created_by",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "reached_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "done_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "created_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "updated_at",
+          "type": "BIGINT",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "dot_case_marks_case",
+          "columns": [
+            "case_id",
+            "status"
+          ]
+        },
+        {
+          "name": "dot_case_marks_user",
+          "columns": [
+            "user_id",
+            "status",
+            "at"
+          ]
+        }
+      ]
+    },
+    "dot_case_members": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "case_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "user_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "person_ref",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "name",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "role",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "via",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "created_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "updated_at",
+          "type": "BIGINT",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "dot_case_members_ref",
+          "unique": true,
+          "columns": [
+            "case_id",
+            "person_ref"
+          ]
+        },
+        {
+          "name": "dot_case_members_user",
+          "columns": [
+            "user_id",
+            "person_ref"
+          ]
+        }
+      ]
+    },
+    "dot_case_state": {
+      "columns": [
+        {
+          "name": "case_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "user_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "phase",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "waiting_on",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "attention",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "attention_why",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "attention_until",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "importance",
+          "type": "INTEGER",
+          "notNull": true
+        },
+        {
+          "name": "version",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "merged_into",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "card_message_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "resolution",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "close_reason",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "last_event_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "last_machine_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "last_conversation_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "reviewed_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "alarm_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "rang_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "rang_importance",
+          "type": "INTEGER",
+          "notNull": true
+        },
+        {
+          "name": "created_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "updated_at",
+          "type": "BIGINT",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "case_id"
+      ],
+      "indexes": [
+        {
+          "name": "dot_case_state_attention",
+          "columns": [
+            "user_id",
+            "attention"
+          ]
+        },
+        {
+          "name": "dot_case_state_merged",
+          "columns": [
+            "merged_into"
+          ]
+        },
+        {
+          "name": "dot_case_state_user",
+          "columns": [
+            "user_id",
+            "phase"
+          ]
+        }
+      ]
+    },
+    "dot_connection_cards": {
+      "columns": [
+        {
+          "name": "user_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "connection_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "card",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "status",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "error",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "checked_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "updated_at",
+          "type": "BIGINT",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "user_id",
+        "connection_id"
+      ]
+    },
+    "dot_costs": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "user_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "run_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "stage",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "arm",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "model",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "via",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "session_key",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "source",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "tokens_in",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "tokens_out",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "cost_micros",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "at",
+          "type": "BIGINT",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "dot_costs_session",
+          "columns": [
+            "session_key"
+          ]
+        },
+        {
+          "name": "dot_costs_user_at",
+          "columns": [
+            "user_id",
+            "at"
+          ]
+        }
+      ]
+    },
     "dot_expectation_events": {
       "columns": [
         {
@@ -4027,6 +4927,111 @@
         "item_id"
       ]
     },
+    "dot_feedback": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "user_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "message_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "reason",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "note",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "run_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "event_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "case_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "source",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "thread",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "arm",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "p",
+          "type": "DOUBLE PRECISION"
+        },
+        {
+          "name": "importance",
+          "type": "INTEGER",
+          "notNull": true
+        },
+        {
+          "name": "created_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "revoked_at",
+          "type": "BIGINT",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "dot_feedback_message",
+          "columns": [
+            "message_id",
+            "revoked_at"
+          ]
+        },
+        {
+          "name": "dot_feedback_thread",
+          "columns": [
+            "user_id",
+            "thread",
+            "reason"
+          ]
+        },
+        {
+          "name": "dot_feedback_user_at",
+          "columns": [
+            "user_id",
+            "created_at"
+          ]
+        }
+      ]
+    },
     "dot_item_links": {
       "columns": [
         {
@@ -4091,6 +5096,83 @@
             "user_id",
             "ref_kind",
             "ref_id"
+          ]
+        }
+      ]
+    },
+    "dot_knowledge": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "user_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "subject",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "subject_key",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "text",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "source_kind",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "source_ref",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "confidence",
+          "type": "DOUBLE PRECISION",
+          "notNull": true
+        },
+        {
+          "name": "case_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "replaced_by",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "replaced_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "created_at",
+          "type": "BIGINT",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "dot_knowledge_user",
+          "columns": [
+            "user_id",
+            "subject_key",
+            "replaced_by"
           ]
         }
       ]
@@ -4189,6 +5271,14 @@
         {
           "name": "importance_why",
           "type": "TEXT"
+        },
+        {
+          "name": "case_version",
+          "type": "INTEGER"
+        },
+        {
+          "name": "case_retired",
+          "type": "INTEGER"
         }
       ],
       "primaryKey": [
@@ -4209,6 +5299,187 @@
             "thread_id",
             "created_at",
             "id"
+          ]
+        }
+      ]
+    },
+    "dot_provider_holds": {
+      "columns": [
+        {
+          "name": "user_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "machine_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "provider",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "reason",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "until_at",
+          "type": "BIGINT",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "user_id",
+        "machine_id",
+        "provider"
+      ]
+    },
+    "dot_questions": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "user_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "case_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "subject",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "subject_key",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "text",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "why",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "default_answer",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "tried_json",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "facts_json",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "urgent",
+          "type": "INTEGER",
+          "notNull": true
+        },
+        {
+          "name": "source",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "run_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "status",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "reason",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "merged_into",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "message_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "answer",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "answer_via",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "created_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "asked_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "answered_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "updated_at",
+          "type": "BIGINT",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "dot_questions_case",
+          "columns": [
+            "user_id",
+            "case_id",
+            "status"
+          ]
+        },
+        {
+          "name": "dot_questions_message",
+          "columns": [
+            "user_id",
+            "message_id"
+          ]
+        },
+        {
+          "name": "dot_questions_user",
+          "columns": [
+            "user_id",
+            "status",
+            "created_at"
           ]
         }
       ]
@@ -4355,6 +5626,68 @@
         }
       ]
     },
+    "dot_rules": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "user_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "title",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "instruction",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "scope",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "enabled",
+          "type": "INTEGER",
+          "notNull": true
+        },
+        {
+          "name": "preset_key",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "created_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "updated_at",
+          "type": "BIGINT",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "idx_dot_rules_user",
+          "columns": [
+            "user_id",
+            "enabled",
+            "updated_at"
+          ]
+        }
+      ]
+    },
     "dot_scout_sources": {
       "columns": [
         {
@@ -4402,6 +5735,34 @@
           "name": "updated_at",
           "type": "BIGINT",
           "notNull": true
+        },
+        {
+          "name": "read_message_id",
+          "type": "TEXT"
+        },
+        {
+          "name": "read_created_at",
+          "type": "BIGINT"
+        },
+        {
+          "name": "work_step_floor",
+          "type": "INTEGER"
+        },
+        {
+          "name": "filter_config",
+          "type": "TEXT"
+        },
+        {
+          "name": "recovery_count",
+          "type": "BIGINT"
+        },
+        {
+          "name": "recovery_last_report",
+          "type": "BIGINT"
+        },
+        {
+          "name": "recovery_alert",
+          "type": "BIGINT"
         }
       ],
       "primaryKey": [
@@ -4545,6 +5906,262 @@
         }
       ]
     },
+    "dot_watcher_effects": {
+      "columns": [
+        {
+          "name": "user_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "key",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "item_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "created_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "delivery_state",
+          "type": "TEXT"
+        }
+      ],
+      "primaryKey": [
+        "user_id",
+        "key"
+      ]
+    },
+    "dot_watcher_firings": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "item_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "key",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "seq",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "kind",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "outcome",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "reason",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "detail",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "created_at",
+          "type": "BIGINT",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "dot_watcher_firings_item",
+          "columns": [
+            "item_id",
+            "created_at"
+          ]
+        },
+        {
+          "name": "dot_watcher_firings_key",
+          "unique": true,
+          "columns": [
+            "item_id",
+            "key"
+          ]
+        }
+      ]
+    },
+    "dot_watchers": {
+      "columns": [
+        {
+          "name": "item_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "spec",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "state",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "fires",
+          "type": "INTEGER",
+          "notNull": true
+        },
+        {
+          "name": "last_dedupe",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "origin_chat",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "origin_machine",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "every_ms",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "next_poll_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "last_event_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "broken_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "broken_error",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "handoffs",
+          "type": "INTEGER",
+          "notNull": true
+        },
+        {
+          "name": "listen_types",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "listen_threads",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "dropped",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "depth",
+          "type": "INTEGER",
+          "notNull": true
+        },
+        {
+          "name": "budget_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "calls",
+          "type": "INTEGER",
+          "notNull": true
+        },
+        {
+          "name": "checks",
+          "type": "INTEGER",
+          "notNull": true
+        },
+        {
+          "name": "agents",
+          "type": "INTEGER",
+          "notNull": true
+        },
+        {
+          "name": "throttled_until",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "agent_chat",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "agent_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "pulse_ms",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "pulse_told_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "created_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "updated_at",
+          "type": "BIGINT",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "item_id"
+      ],
+      "indexes": [
+        {
+          "name": "dot_watchers_poll",
+          "columns": [
+            "next_poll_at"
+          ]
+        }
+      ]
+    },
     "dot_worker_runs": {
       "columns": [
         {
@@ -4644,12 +6261,57 @@
         {
           "name": "retry_count",
           "type": "INTEGER"
+        },
+        {
+          "name": "report_policy",
+          "type": "TEXT"
+        },
+        {
+          "name": "filter_verdict",
+          "type": "TEXT"
+        },
+        {
+          "name": "accepted_as",
+          "type": "TEXT"
+        },
+        {
+          "name": "report_outcome",
+          "type": "TEXT"
+        },
+        {
+          "name": "recover_at",
+          "type": "BIGINT"
+        },
+        {
+          "name": "recovery_checkpoint",
+          "type": "TEXT"
+        },
+        {
+          "name": "background_provider",
+          "type": "TEXT"
         }
       ],
       "primaryKey": [
         "id"
       ],
       "indexes": [
+        {
+          "name": "dot_scoped_recovery_history",
+          "columns": [
+            "user_id",
+            "trigger_kind",
+            "watch_item_id",
+            "finished_at",
+            "id"
+          ]
+        },
+        {
+          "name": "dot_worker_recovery_due",
+          "columns": [
+            "status",
+            "recover_at"
+          ]
+        },
         {
           "name": "dot_worker_runs_dedupe",
           "columns": [
@@ -4686,6 +6348,42 @@
           "columns": [
             "user_id",
             "dedupe_key"
+          ]
+        }
+      ]
+    },
+    "dot_worker_timeouts": {
+      "columns": [
+        {
+          "name": "attempt_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "user_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "machine_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "finished_at",
+          "type": "BIGINT",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "attempt_id"
+      ],
+      "indexes": [
+        {
+          "name": "idx_dot_worker_timeouts_user",
+          "columns": [
+            "user_id",
+            "finished_at"
           ]
         }
       ]

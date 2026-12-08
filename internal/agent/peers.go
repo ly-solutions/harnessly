@@ -185,12 +185,14 @@ func (h *hub) signedPost(ctx context.Context, timeout time.Duration, sign func(e
 
 // readSigned reads the hub's answer to a signed call into out, or the error the hub said.
 func readSigned(status int, data []byte, out any) error {
-	switch status {
-	case http.StatusOK:
+	// Any success: dot_replay answers 202 Accepted with the replay it started.
+	if status >= 200 && status < 300 {
 		if json.Unmarshal(data, out) != nil {
 			return errors.New("the hub gave an answer that is not JSON")
 		}
 		return nil
+	}
+	switch status {
 	case http.StatusNotFound:
 		// A hub that does not carry the route answers a bare 404; a 404 with an error of its own (a routine or a
 		// machine not found) is the hub's real answer and must not be taken for «not served».

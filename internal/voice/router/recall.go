@@ -90,6 +90,54 @@ func MemoryRecaller(root string, extraDirs ...string) Recaller {
 	}
 }
 
+// MatchLines scores short text lines (such as past voice talk turns) against query stems and returns up to limit hits.
+func MatchLines(lines []string, query string, limit int) []string {
+	want := stems(query)
+	if len(want) == 0 || limit <= 0 {
+		return nil
+	}
+	type hit struct {
+		score int
+		idx   int
+		line  string
+	}
+	var hits []hit
+	seen := map[string]bool{}
+	for i, raw := range lines {
+		line := clip(one(raw), 400)
+		if line == "" || seen[line] {
+			continue
+		}
+		have := stems(line)
+		score := 0
+		for w := range want {
+			if have[w] {
+				score++
+			}
+		}
+		if score == 0 {
+			continue
+		}
+		seen[line] = true
+		hits = append(hits, hit{score: score, idx: i, line: line})
+	}
+	// Higher score first; ties prefer newer turns.
+	sort.SliceStable(hits, func(i, j int) bool {
+		if hits[i].score != hits[j].score {
+			return hits[i].score > hits[j].score
+		}
+		return hits[i].idx > hits[j].idx
+	})
+	if len(hits) > limit {
+		hits = hits[:limit]
+	}
+	out := make([]string, len(hits))
+	for i, h := range hits {
+		out[i] = h.line
+	}
+	return out
+}
+
 // recallMax is how many memories one recall gives the model.
 const recallMax = 8
 

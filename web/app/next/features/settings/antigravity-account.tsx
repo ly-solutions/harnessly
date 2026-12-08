@@ -42,7 +42,7 @@ export const AntigravityAccount = ({
               </SetButton>
             ) : undefined
           }
-          accounts={ready && limits ? [{ key: 'main', name, plan: limits.plan, limits, spend: null }] : []}
+          accounts={limits ? [{ key: 'main', name, plan: limits.plan, limits, spend: null }] : []}
         />
       </Group>
       {installError && <FormError>{installError}</FormError>}

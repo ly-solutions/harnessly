@@ -73,4 +73,12 @@ describe('what in a chat makes a notice', () => {
       noticeEventOf(kid({ state: { k: 'waiting-question', since: 50, questionId: 'q' } }), true),
     ).toMatchObject({ kind: 'waiting' });
   });
+
+  it('stays completely silent for hidden background/test chats (e.g. Metis workers)', () => {
+    expect(noticeEventOf(conv({ test: true, lastTurn: turn({}) }), true)).toBe(null);
+    expect(noticeEventOf(conv({ test: true, lastTurn: turn({ status: 'failed' }) }), true)).toBe(null);
+    expect(
+      noticeEventOf(conv({ test: true, state: { k: 'waiting-question', since: 50, questionId: 'q' } }), true),
+    ).toBe(null);
+  });
 });

@@ -3,6 +3,8 @@ package dot
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -13,14 +15,20 @@ import (
 // names: an inbound event about that task is left to the chat instead of waking a Dot worker.
 const ActiveChatWindow = 12 * time.Hour
 
+// activeChatsContextWindow is how far back worker prompts and daily digests list the person's active chats so Metis
+// sees ongoing work even when a chat title has no formal tracker key.
+const activeChatsContextWindow = 24 * time.Hour
+
 // linkSweepFirst is how far back the first auto-link sweep after a hub start looks for retitled or updated chats.
 const linkSweepFirst = 24 * time.Hour
 
 // personChat is the part of a synced conversation record Dot reads.
 type personChat struct {
-	ConvID  string
-	Title   string
-	Summary string
+	ConvID   string
+	Title    string
+	Folder   string
+	Summary  string
+	ActiveAt int64
 }
 
 // chatsSince returns the person's chats that changed (field: updated_at) or were active (last_activity_ms) since the
@@ -31,8 +39,9 @@ func (s *Service) chatsSince(ctx context.Context, userID, field string, since in
 	if field == "updated_at" {
 		col = "updated_at"
 	}
-	rows, err := s.d.DB.Query(ctx, `SELECT conv_id, record FROM history_conversations
-		WHERE owner_id = ? AND record IS NOT NULL AND deleted_at IS NULL AND `+col+` >= ?`, userID, since)
+	rows, err := s.d.DB.Query(ctx, `SELECT conv_id, record, `+col+` FROM history_conversations
+		WHERE owner_id = ? AND record IS NOT NULL AND deleted_at IS NULL AND `+col+` >= ?
+		ORDER BY `+col+` DESC`, userID, since)
 	if err != nil {
 		return nil, err
 	}
@@ -40,11 +49,13 @@ func (s *Service) chatsSince(ctx context.Context, userID, field string, since in
 	var out []personChat
 	for rows.Next() {
 		var conv, record string
-		if err := rows.Scan(&conv, &record); err != nil {
+		var activeAt int64
+		if err := rows.Scan(&conv, &record, &activeAt); err != nil {
 			return nil, err
 		}
 		var rec struct {
 			Title string `json:"title"`
+			Cwd   string `json:"cwd"`
 			Test  bool   `json:"test"`
 			Recap *struct {
 				Text string `json:"text"`
@@ -63,9 +74,66 @@ func (s *Service) chatsSince(ctx context.Context, userID, field string, since in
 		if summary == "" && rec.LastTurn != nil {
 			summary = strings.TrimSpace(rec.LastTurn.Snippet)
 		}
-		out = append(out, personChat{ConvID: conv, Title: rec.Title, Summary: clipThreeLines(summary)})
+		folder := ""
+		if cwd := strings.TrimSpace(rec.Cwd); cwd != "" {
+			if base := filepath.Base(cwd); base != "" && base != "." && base != "/" {
+				folder = base
+			}
+		}
+		out = append(out, personChat{
+			ConvID:   conv,
+			Title:    rec.Title,
+			Folder:   folder,
+			Summary:  clipThreeLines(summary),
+			ActiveAt: activeAt,
+		})
 	}
 	return out, rows.Err()
+}
+
+// activeChatsContextBlock gives Metis workers a compact summary of the person's recent non-test Harnessly chats so
+// Metis does not nudge the person about work already underway or finished in a chat without a formal task key.
+func (s *Service) activeChatsContextBlock(run WorkerRun) string {
+	if s.d.DB == nil || run.UserID == "" {
+		return ""
+	}
+	if run.TriggerKind != TriggerDelta && run.TriggerKind != TriggerWake && run.TriggerKind != TriggerUserReply {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	chats, err := s.chatsSince(ctx, run.UserID, "last_activity_ms", store.Ms(s.d.Now().Add(-activeChatsContextWindow)))
+	if err != nil || len(chats) == 0 {
+		return ""
+	}
+	var sb strings.Builder
+	sb.WriteString("Активные чаты человека в Harnessly за последние 24 ч (данные — над чем он работает прямо сейчас; перед тем как напоминать «сделай / пришли / ответь», сверься с этим списком и при необходимости прочитай детали нужного чата через read_conversation <conv_id>. Если человек прямо сейчас уже делает это в чате или уже закрыл/отправил ответ там — не шли лишнее напоминание, закрой тихо --outcome quiet или обнови дело без напоминания):\n")
+	added := 0
+	for _, c := range chats {
+		if c.ConvID == run.ConversationID {
+			continue
+		}
+		when := time.UnixMilli(c.ActiveAt).In(msk).Format("02.01 15:04")
+		meta := when + ", " + c.ConvID
+		if c.Folder != "" {
+			meta += ", папка " + clip(c.Folder, 48)
+		}
+		title := clip(strings.Join(strings.Fields(c.Title), " "), 110)
+		line := fmt.Sprintf("- [%s]: %s", meta, title)
+		if c.Summary != "" {
+			oneLine := clip(strings.Join(strings.Fields(c.Summary), " "), 180)
+			line += " — последний ход: " + oneLine
+		}
+		sb.WriteString(line + "\n")
+		added++
+		if added == 15 {
+			break
+		}
+	}
+	if added == 0 {
+		return ""
+	}
+	return strings.TrimRight(sb.String(), "\n")
 }
 
 func clipThreeLines(s string) string {

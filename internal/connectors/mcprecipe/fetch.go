@@ -312,7 +312,49 @@ func (r Recipe) mapThing(v any) (thing, bool) {
 		}
 		t.watch[f] = str(pick(v, f))
 	}
+	if r.Trigger == "annotation.new" && r.Tool == "get_annotations" {
+		if t.title == "" || r.Title == "text" {
+			t.title = grafanaAnnotationTitle(v)
+		}
+		if t.at.IsZero() {
+			t.at = when(pick(v, "time"))
+		}
+		if state := field(v, "newState"); state != "" {
+			if t.facts == nil {
+				t.facts = map[string]string{}
+			}
+			t.facts["newState"] = clip(state, factMax)
+		}
+	}
 	return t, true
+}
+
+// Grafana embeds the host and resource in the annotation text after longer labels.
+func grafanaAnnotationTitle(v any) string {
+	text := field(v, "text")
+	name := field(v, "alertName")
+	_, labels, ok := strings.Cut(text, "{")
+	if !ok || name == "" {
+		return text
+	}
+	labels, _, ok = strings.Cut(labels, "}")
+	if !ok {
+		return text
+	}
+	var host, resource string
+	for _, label := range strings.Split(labels, ",") {
+		key, value, _ := strings.Cut(strings.TrimSpace(label), "=")
+		switch key {
+		case "host":
+			host = clip(strings.TrimSpace(value), factMax)
+		case "name":
+			resource = clip(strings.TrimSpace(value), factMax)
+		}
+	}
+	if resource == "" && host == "" {
+		return text
+	}
+	return strings.Join(strings.Fields(name+" "+resource+" "+host), " ")
 }
 
 // pickItems is the list at items; "a|b|c" names the places it may be, the first that holds a list wins ("" — the

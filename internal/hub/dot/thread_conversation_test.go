@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/ly-solutions/harnessly/internal/hub/store"
 )
 
 func TestDotThreadStartsOneOrdinaryConversationAndReadsItsHistory(t *testing.T) {
@@ -78,5 +80,34 @@ func TestDotThreadStartsOneOrdinaryConversationAndReadsItsHistory(t *testing.T) 
 	feed, err := s.ListMessages(ctx, "u1", 10)
 	if err != nil || len(feed) != 2 || !strings.Contains(feed[1].Body, "Есть рейс в 09:00.") {
 		t.Fatalf("ordinary thread recap: %+v, %v", feed, err)
+	}
+}
+
+func TestDotThreadPrefersMachineWithHealthyProviderOverLoggedOutOrigin(t *testing.T) {
+	s, links, _, _ := setupDot(t)
+	ctx := context.Background()
+	if err := s.d.DB.S().CreateMachine(ctx, &store.Machine{ID: "m2", Name: "dev-healthy", KeyPub: "pk-2", CreatedBy: "u1"}); err != nil {
+		t.Fatal(err)
+	}
+	links.online["m1"] = true
+	links.online["m2"] = true
+	links.loggedOut = map[string]bool{"m1": true}
+	links.agyExec = map[string]bool{"m2": true}
+	root, err := s.AppendMessage(ctx, Message{
+		UserID: "u1", Role: RoleDot, Body: "Разбор на m1", WorkerMachineID: "m1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	thread, err := s.openThread(ctx, "u1", root.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chat, err := s.openThreadConversation(ctx, "u1", thread)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if chat.MachineID != "m2" {
+		t.Fatalf("expected thread routed to healthy machine m2, got %q", chat.MachineID)
 	}
 }

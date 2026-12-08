@@ -16,6 +16,8 @@ import {
   useLiveLine,
 } from '@/next/features/assistant/store';
 import Composer from '@/next/features/composer/composer';
+import { saveVoiceSettings, settingsOf } from '@/next/features/voice-live/api';
+import { useVoiceState } from '@/next/features/voice-live/use-voice-state';
 import { t } from '@/next/i18n';
 import type { ConvId, MachineId } from '@/next/protocol/v2';
 import { goTo, ROUTE } from '@/next/routes/routes';
@@ -39,12 +41,15 @@ const SUGGESTIONS = [
 
 const MAX_TEXT = 20_000;
 const nothing = () => undefined;
+const voiceLabel = (v: string) => v.charAt(0).toUpperCase() + v.slice(1);
 
 const AssistantScreen = ({ machine, onOpenDrawer, voice: own = null }: IScreenProps) => {
   const talk = useAssistantTalk(machine);
   const live = useLiveLine();
   const registered = useAssistantVoiceSlot();
   const voice = own ?? registered;
+  const [voiceState] = useVoiceState(machine);
+  const [voiceBusy, setVoiceBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [text, setText] = useState('');
   const dock = useRef<HTMLDivElement>(null);
@@ -127,6 +132,31 @@ const AssistantScreen = ({ machine, onOpenDrawer, voice: own = null }: IScreenPr
           <Icon name="menu" />
         </button>
         <h1 className="hx-asst__title">{t('next.assistant.title')}</h1>
+        {voiceState?.ready && voiceState.voices.length > 1 && (
+          <label className="hx-asst__voice">
+            <Icon name="audio-lines" size="sm" />
+            <select
+              className="hx-asst__voice-sel"
+              aria-label={t('next.chatgpt.voice.voice')}
+              value={voiceState.voice}
+              disabled={voiceBusy}
+              onChange={(e) => {
+                const next = e.target.value;
+                if (!next || next === voiceState.voice) return;
+                setVoiceBusy(true);
+                void saveVoiceSettings(machine, { ...settingsOf(voiceState), voice: next }).finally(() =>
+                  setVoiceBusy(false),
+                );
+              }}
+            >
+              {voiceState.voices.map((v) => (
+                <option key={v} value={v}>
+                  {voiceLabel(v)}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </header>
       <div className="hx-asst__body">
         <ChatsBar

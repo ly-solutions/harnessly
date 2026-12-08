@@ -5,7 +5,8 @@ connector follows one contract, `internal/connectors`, and adds three things to 
 
 1. **A way to connect.** A `Spec` with the fields of the form; the secret ones are kept in the machine's safe.
 2. **Tools for the agent.** Reads, free (`harnessly connector read`), and actions outward on the person's behalf
-   (`harnessly connector act`), which run only after the person's yes on the card of the chat.
+   (`harnessly connector act`), which run directly in read-write mode by default (or wait for the person's yes on a
+   card in the chat when `runtime.connectors.confirmActions` is turned on).
 3. **A source of events.** A `Poller` or a `Watcher` the runtime runs with a cursor kept on the machine. Its events are
    short envelopes without text, delivered to the hub's rules and to the inbox in the formats they take today.
 
@@ -176,7 +177,9 @@ incoming webhook (`webhook`), RSS (`feed`) and folder (`folder`) send theirs sin
   `Result.Data` (with `From`: "mail from ann@example.com"), your own words in `Result.Text`. The runtime marks `Data`
   as untrusted; never put outside text into `Text`.
 - **Actions outward** (send a letter or a message, create or answer a meeting, delete) are `Spec.Actions`. The agent
-  runs `harnessly connector act <connection> <action> key=value… --why "…"`; the runtime keeps the proposal and shows a
+  runs `harnessly connector act <connection> <action> key=value… --why "…"`. By default, actions run directly in
+  read-write mode and are recorded in the journal of sends (`sent.jsonl`). When `runtime.connectors.confirmActions` is
+  turned on, the runtime keeps the proposal and shows a
   card in that chat with the action's `Title` and every argument as it will be used. The person's yes (a page request
   with their session: no agent can make it) runs `Act` with exactly those args, once; no answer in 30 minutes expires
   it. Every run is a line of the journal of sends: when, which connection, which action, the args, which chat asked,
@@ -714,15 +717,33 @@ person; this is their account itself.
   signs this device out of Telegram (`Forgetter`). A session ended from the phone is forgotten by the source, and the
   page shows a new code.
 - **Source**: gotd's updates manager over the account's updates; its state is kept, so a restart catches up with
-  `getDifference`. The source waits without an error until the sign-in. Events, `chat.message` without text,
-  `thread` = `tg:<marked chat id>`, `ref` = `message chat=<id> id=<message>`, facts `chat=private|group`, `mentioned`,
-  `reply`, `forwarded`, `media`, `bot`, `archived`, `topic` (a forum's topic; `thread` is then `tg:<id>:<topic>`), and
-  the link to the message (`t.me/<username>/<n>`, or `t.me/c/<id>/<n>` of a private supergroup, for its members): by
-  «Events of new messages», private chats and mentions in groups (the default), every chat but channels, or none.
-  Archived chats give events as the others: the archive is a folder of the list, not a mute. A photo or a
-  file without a caption is an event too. The person's own messages in private chats come with `mine`. Channel posts
-  and the person's own Saved Messages are never events. Edits and deletions are not events: an edit would announce
-  the same message twice and a deletion carries nothing to read; `messages` shows `(edited …)`. Inbox kind `telegram`.
+  `getDifference`. The source waits without an error until the sign-in. Events: `chat.message` (a new
+  message), `chat.edited`, `chat.poll`, `chat.reaction`, `chat.deleted`, `chat.pinned` and `chat.read`;
+  `thread` = `tg:<marked chat id>` (`tg:<id>:<topic>` in a forum's topic), `ref` = `message chat=<id> id=<message>`
+  (`poll chat= id=` for a poll: the voters of an open poll come by that read), facts `chat=private|group|saved`,
+  `chat_name`, `msg`, `mentioned`, `reply`, `forwarded`, `media`, `bot`, `archived`, `topic`, `sent_by=metis`, and the
+  link to the message (`t.me/<username>/<n>`, or `t.me/c/<id>/<n>` of a private supergroup, for its members).
+  - **Which messages**: the person's own messages go from everywhere (a private chat, a bot, a group, a supergroup, Saved
+    Messages) with `mine`; others' messages by «Events of new messages»: private chats and mentions in groups (the
+    default), every chat but channels, or none (none stops the own ones too). The messages of bots go as any other.
+    A channel's post, and a comment under it in the channel's discussion group (and the copy of the post there), are
+    never events. Archived chats give events as the others. A photo or a file without a caption is an event too.
+  - **Text**: the event carries the text of the message (`Event.Text`, up to `TextMax` runes, with `[photo]`-like marks
+    of attachments, a poll's question and options, and the links the text hides). It never goes to the rules, the
+    inbox or the facts: the machine sends it as `content`, the hub takes it out of the event before the rules and keeps
+    it sealed for the owner in the table `bus_event_content` for 14 days (docs/hub/event-bus.md), read by `Bus.Content`. Before it leaves the connector, `connectors.Scrub` hides login codes, passwords, tokens, keys and card numbers. An event with attachments waits up to 45 s for their reading; the fact `content` says it is ready, and `content=pending` that it went before the reading was done. A forward and a quote in the text are marked `[forwarded…]` / `[quote of another message…]`: another person's, untrusted text.
+  - **What happens to a message**: `chat.edited` (new text and, when the connection saw the old one, `\n\n[was]\n<old>`;
+    fact `edit=text|other|unknown`; an edit of somebody else's message that kept its text is no event), `chat.poll` (of
+    the person's own polls: facts `poll_total`, `poll_votes` per option, `poll_closed`, `poll_anon`), `chat.reaction`
+    (to the person's own message: `reactions=👍2,❤1`, `total`, the last reactor as the actor), `chat.deleted` (a message
+    the connection saw, of the person's or in a private chat, with its text), `chat.pinned` (`pinned=true|false`),
+    `chat.read` (the other side of a private chat read the person's messages, `max_id`; bots and Saved Messages are
+    left out). These wake no worker of Metis: they feed the watchers of the bus.
+  - **Who sent it**: a message sent by an action of this connector (after the person's «да») is told when it comes back:
+    `sent_by=metis`, so that Metis does not take it for something new. The send's random id is noted before the call, and
+    Telegram's `updateMessageID` links it to the message id.
+  - In the history (`messages`, `search`) the person's own lines are named «<first name> (сам)».
+  Inbox kind `telegram`.
 - **Reads**: `chats [limit=] [unread=true]`, `messages chat= [limit=] [before=]`, `message chat= id=`,
   `search q= [chat=] [limit=] [before=|next=]`, `me`. A chat is `@username`, a `t.me` link, `+phone`, `me` (Saved
   Messages), the marked id from `chats` (users as they are, groups `-id`, supergroups and channels `-100…`) or a
@@ -747,6 +768,32 @@ person; this is their account itself.
 - **Actions**: `send chat= text= [reply=]` writes as the person after their yes on the card (and the bot's «Send /
   Don't send» when a bot is bound): what the agent reads in chats is other people's words, and a message cannot be
   taken back. `note text=` is Direct: the person's own Saved Messages, at once, at most 20 an hour.
+- **Polls and deleting** (`poll.go`): `poll chat= question= options=a|b|c [multiple=true] [anonymous=false] [reply=]`
+  sends a real Telegram poll (`messages.sendMedia` with `InputMediaPoll`): 2 to 12 options separated by `|` (or by new
+  lines), each up to 100 characters, the question up to 255; by default several options may be chosen and voters are
+  public. `delete chat= id=|ids=1,2,3 [revoke=true]` deletes the person's own messages (`messages.deleteMessages`,
+  `channels.deleteMessages` for supergroups and channels; at most 100 at once): every message is read first and the
+  action is refused when one is not found in that chat or was written by somebody else. Both go through the card, and
+  `chat` is their trusted recipient, as for `send`. A poll in a chat reads as its question, its options with the votes
+  each has (when Telegram gives them) and the total of voters.
+- **More actions** (`actions.go`), each after the person's yes on the card; the ones that only touch a message
+  (`edit`, `forward`, `react`, `pin`, `unpin`, `read`, `vote`, `stop-poll`) can have their `chat` (and `to`) marked
+  trusted like `send`, the ones that change a chat or the account (`create`, `invite`, `kick`, `rename`, `describe`,
+  `archive`, `unarchive`, `mute`, `unmute`, `block`, `unblock`, `join`, `leave`) never run without the card.
+  `edit chat= id= text= [format=]` (own messages only), `forward chat= id=|ids= to= [copy=true]`,
+  `react chat= id= emoji=👍|none`, `pin chat= id= [silent=true] [only_me=false]`, `unpin chat= id=|all=true`,
+  `read chat= [max_id=]`, `vote chat= id= options=1,3|none` (numbers as `poll-info` shows them), `stop-poll chat= id=`
+  (own polls), `create title= [kind=group|supergroup|channel] [members=@a,@b] [about=]`, `invite chat= users=`,
+  `kick chat= user= [ban=true]`, `rename chat= title=`, `describe chat= about=`, `archive|unarchive chat=`,
+  `mute chat= [for=8h|7d]` / `unmute chat=`, `block|unblock chat=`, `join chat=@name|t.me/+invite`, `leave chat=`.
+  `send` and `poll` take `at=` to send later (a time with its zone, or `+90m`, `+2h`, `+3d`; ten seconds to a year
+  ahead): Telegram keeps it in the chat's scheduled messages. The names of tools and actions take only `a-z0-9-`, so
+  it is `stop-poll` and `poll-info`.
+- **More reads** (no card, untrusted data): `members chat= [limit=] [q=]`, `user who=` (profile), `resolve who=` (a
+  `@name`, link or phone into the id for `chat=`), `poll-info chat= id=` (options, votes and, when not anonymous, who
+  voted for what), `pinned chat=`, `reactions chat= id=`, `contacts [q=]`, `topics chat=` (a forum's topics),
+  `media chat= id=` (saves the photo or file of a message under `downloads/` in the connection's folder, up to 200 MB,
+  and answers its path; the name is cleaned of folders and hidden dots).
 - **Photos and files** (`media.go`): `send` and `note` take `file=` (the absolute path on the machine that holds the
   session, usually in the chat's folder), and then `text=` is optional, its caption (at most 1024 characters). A JPEG,
   PNG or WebP picture up to 10 MB goes as a photo; anything else, or a picture with `as=file`, as a document with its

@@ -507,8 +507,11 @@ func (h *Hub) tool(ctx context.Context, name string, raw json.RawMessage) map[st
 		if err != nil {
 			return textResult(h.why(srv, err), true)
 		}
+		if ans.Status >= 300 {
+			return textResult(apiFailure(ans), true)
+		}
 		head := fmt.Sprintf("HTTP %d %s\n", ans.Status, ans.ContentType)
-		res := textResult(head+string(ans.Body), ans.Status >= 400)
+		res := textResult(head+string(ans.Body), false)
 		raw, _ := json.Marshal(res)
 		return h.spill(srv.Slug, "api", raw)
 	}
@@ -803,6 +806,10 @@ func (h *Hub) server(ref string) (Server, error) {
 
 // why tells the agent what to do about a failed call, without the server's own words (they may carry a token).
 func (h *Hub) why(srv Server, err error) string {
+	var upstream *statusError
+	if errors.As(err, &upstream) && !errors.Is(err, ErrDenied) {
+		return srv.Name + ": " + apiFailure(APIAnswer{Status: upstream.Status, retryAfter: upstream.Header.Get("Retry-After")})
+	}
 	switch {
 	case errors.Is(err, ErrNoRuntime):
 		return fmt.Sprintf("%s cannot start: %s. Tell the person; the machine needs it installed.", srv.Name, problemOf(err))

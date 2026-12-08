@@ -39,9 +39,17 @@ var EditRoutes = map[string]func(*design.API, *http.Request) design.Answer{
 	"video/scene":      (*design.API).VideoScene,
 	"video/overlay":    (*design.API).VideoOverlay,
 	"video/comments":   (*design.API).VideoComments,
+	"scene3d":          (*design.API).Scene3D,
 	"scene3d/comments": (*design.API).Scene3DComments,
 	"site/comments":    (*design.API).SiteComments,
 	"site/props":       (*design.API).SiteProps,
+}
+
+// BodyRoutes are read-only binary routes served directly from the hub's working copy of the store.
+var BodyRoutes = map[string]func(*design.API, http.ResponseWriter, *http.Request){
+	"scene3d/model":       (*design.API).Scene3DModel,
+	"scene3d/frame-image": (*design.API).Scene3DFrameImage,
+	"scene3d/shot":        (*design.API).Scene3DShot,
 }
 
 // workspace is the hub's working copy of one project: the files as of head, with what each was when written.
@@ -59,14 +67,62 @@ type wsFile struct {
 	mtime time.Time
 }
 
-// Edit runs an edit route through EditAnswer and writes the handler's answer to w; an error comes before anything is
-// written (designaccess.Viewer).
+// Edit runs an edit or read route through the hub's working copy and writes the handler's answer to w; an error comes
+// before anything is written (designaccess.Viewer).
 func (v *View) Edit(ctx context.Context, w http.ResponseWriter, r *http.Request, spaceID, project, author, route string) error {
+	if bodyHandler := BodyRoutes[route]; bodyHandler != nil {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			return ErrBadPath
+		}
+		return v.serveBodyRoute(ctx, w, r, spaceID, project, author, bodyHandler)
+	}
 	ans, err := v.EditAnswer(ctx, spaceID, project, author, route, r)
 	if err != nil {
 		return err
 	}
 	gate.WriteJSON(w, ans.Status, ans.Body, ans.Header)
+	return nil
+}
+
+func (v *View) serveBodyRoute(ctx context.Context, w http.ResponseWriter, r *http.Request, spaceID, project, author string, handler func(*design.API, http.ResponseWriter, *http.Request)) error {
+	if !design.IsLibraryID(project) || strings.ContainsAny(spaceID, "/\\.") {
+		return ErrBadPath
+	}
+	room, err := v.o.Rooms(ctx, spaceID)
+	if err != nil {
+		return err
+	}
+	ws := v.workspaceOf(spaceID, project)
+	ws.mu.Lock()
+	defer ws.mu.Unlock()
+	head, err := v.Head(ctx, spaceID, project)
+	if err != nil {
+		return err
+	}
+	if head == 0 {
+		return ErrMissing
+	}
+	if ws.head != head {
+		if err := v.readWorkspace(ctx, room, ws, spaceID, project, head); err != nil {
+			ws.head = 0
+			return err
+		}
+	}
+	lib := design.New(design.Config{
+		LibraryDir: ws.base,
+		DataDir:    filepath.Join(v.o.Dir, "edit-data"),
+		KitsDir:    v.projectKits(ctx, spaceID, ws.base, project),
+		Passive:    true,
+		ShareProbe: func(string) design.ShareFSReport { return design.ShareFSReport{OK: true, At: time.Now()} },
+	})
+	api := &design.API{
+		L:           lib,
+		PlatformAPI: "/api/platform",
+		Session:     func(*http.Request) bool { return true },
+		Person:      func(*http.Request) string { return author },
+		APIRefusal:  func(*http.Request) (int, any, http.Header, bool) { return 0, nil, nil, false },
+	}
+	handler(api, w, r)
 	return nil
 }
 

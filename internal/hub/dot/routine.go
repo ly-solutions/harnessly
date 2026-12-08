@@ -27,6 +27,7 @@ type RoutineStart struct {
 	RunID, RuleID, Name, Prompt, Model, Autonomy string
 	BudgetUSD                                    float64
 	Long                                         bool
+	Digest, DigestName, DigestFeedback           string
 }
 
 type RoutineResult struct {
@@ -136,8 +137,8 @@ func (s *Service) QueueRoutine(ctx context.Context, spec RoutineSpec, start Rout
 			safety = SafetyFull
 		}
 		_, err = q.Exec(ctx, `INSERT INTO dot_worker_runs
-			(id, user_id, trigger_kind, source_kind, safety_mode, status, prompt_context, watch_item_id, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, spec.Owner, triggerRoutine, SourceOwn, safety, RunQueued,
+			(id, user_id, trigger_kind, source_kind, safety_mode, status, prompt_context, watch_item_id, created_at, recovery_checkpoint)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'slot_claimed')`, id, spec.Owner, triggerRoutine, SourceOwn, safety, RunQueued,
 			string(raw), routineItemID(spec.ID), now)
 		return err
 	})
@@ -158,7 +159,12 @@ func (s *Service) routinePrompt(ctx context.Context, run WorkerRun) (RoutineStar
 		AND a.dot_worker_id = ? AND a.status = 'running'`, r.RuleID, run.UserID, r.RunID, run.ID).Scan(&enabled); err != nil || enabled != 1 {
 		return r, "", errors.New("регулярная задача выключена или уже завершена")
 	}
-	return r, routinePromptText(r), nil
+	prompt := RoutinePromptText(r)
+	if r.Digest != "" {
+		prompt += s.digestContext(ctx, run.UserID)
+	}
+	handoff, err := s.scopedHandoff(ctx, run)
+	return r, prompt + handoff, err
 }
 
 func (s *Service) finishRoutine(ctx context.Context, run WorkerRun, rep WorkerReport) (*Message, error) {
@@ -176,7 +182,11 @@ func (s *Service) finishRoutine(ctx context.Context, run WorkerRun, rep WorkerRe
 			}
 		}
 		if !hasDocument {
-			artifacts = append(artifacts, map[string]any{"kind": "doc", "title": result.Title, "url": result.URL})
+			title := strings.TrimSpace(result.Title)
+			if title == "" {
+				title = start.Name
+			}
+			artifacts = append(artifacts, map[string]any{"kind": "doc", "title": title, "url": result.URL})
 		}
 	}
 	display, err := s.d.RoutineResult(ctx, RoutineResult{
@@ -184,16 +194,26 @@ func (s *Service) finishRoutine(ctx context.Context, run WorkerRun, rep WorkerRe
 		Quiet: rep.Quiet, Summary: rep.Body, Body: rep.StepNote, Error: rep.Error,
 		State: rep.RoutineState, Artifacts: artifacts,
 	})
-	if err != nil || display.Quiet {
+	if err != nil || rep.Error != "" {
 		return nil, err
 	}
-	msg := Message{UserID: run.UserID, Role: RoleDot, SourceKind: SourceOwn, Body: display.Body, Result: rep.Result, Area: rep.Area,
+	if display.Quiet {
+		return nil, s.recordScopedEvidence(ctx, run, nil)
+	}
+	msg := Message{UserID: run.UserID, Role: RoleDot, SourceKind: SourceOwn, Body: mskTimes(display.Body), Result: rep.Result, Area: rep.Area,
 		Importance: rep.Importance, ImportanceWhy: rep.ImportanceWhy,
 		WatchItemID: run.WatchItemID, WorkerChatID: run.ConversationID, WorkerMachineID: run.MachineID}
-	if run.ConversationID != "" {
+	if start.Digest != "" {
+		if rep.Error != "" {
+			return nil, nil
+		}
+		msg.Body = rep.Body
+	} else if run.ConversationID != "" {
 		msg.Actions = []ActionButton{{ID: "open_chat", Kind: "open_chat", Label: "Открыть чат"}}
 	}
 	if strings.HasPrefix(display.Document, "https://") {
+		// Importance 1 is folded out of the visible feed. Keep delivered documents visible.
+		msg.Importance = max(msg.Importance, 2)
 		if msg.Result != nil && msg.Result.Kind == "doc" && msg.Result.URL == "" {
 			result := *msg.Result
 			result.URL = display.Document
@@ -201,10 +221,18 @@ func (s *Service) finishRoutine(ctx context.Context, run WorkerRun, rep WorkerRe
 		}
 		msg.Attachment = &Attachment{Kind: "doc", Title: "Открыть документ", Meta: map[string]string{"url": display.Document}}
 	}
-	if rep.Urgent && display.UrgentAllowed && s.ringUrgent(ctx, run.UserID, "dot-routine:"+run.ID, start.Name, msg.Body) {
-		msg.TelegramSentAt = store.Ms(s.d.Now())
+	title := firstNonEmpty(start.Name, "Метис")
+	if rep.Urgent && display.UrgentAllowed {
+		if s.ringUrgent(ctx, run.UserID, "dot-routine:"+run.ID, title, msg.Body) {
+			msg.TelegramSentAt = store.Ms(s.d.Now())
+		}
+	} else {
+		s.ringBell(ctx, run.UserID, "dot-routine:"+run.ID, title, msg.Body)
 	}
 	msg, err = s.AppendMessage(ctx, msg)
+	if err == nil {
+		err = s.recordScopedEvidence(ctx, run, &msg)
+	}
 	return &msg, err
 }
 
@@ -225,8 +253,11 @@ func (s *Service) pauseRoutineWatch(ctx context.Context, owner, id string) error
 	})
 }
 
-// routinePromptText is the prompt of a routine's run: its task, and how its line in the feed reads (feedTextRule).
-func routinePromptText(r RoutineStart) string {
+// RoutinePromptText is the prompt of a routine's run: its task, and how its line in the feed reads (feedTextRule).
+func RoutinePromptText(r RoutineStart) string {
+	if r.Digest != "" {
+		return digestPrompt(r)
+	}
 	return fmt.Sprintf(`Ты выполняешь регулярную задачу Дота %q. Предел расходов, если задан: $%.2f. Автономия: %s.
 Делай только то, что явно поручено. Дополнительные действия подготовь как черновик. Никому не отправляй, не мерджи и не выкатывай.
 %s
@@ -234,6 +265,6 @@ func routinePromptText(r RoutineStart) string {
 Отчитайся в Повестку через harnessly dot report --summary "1–3 строки" [--body TEXT] [--doc URL] [--state TEXT] [--result JSON] --area work|life --importance 1-5 --why TEXT.
 %s
 %s
-Если нового нет, используй --outcome quiet. Если в задаче явно указана срочная доставка, используй --outcome urgent. При сбое передай --error TEXT.`,
+Новый готовый результат порученной задачи покажи в Повестке. Если уже есть URL нового документа, передай его в карточке документа, закончи строку действием «Открой документ» и отправь обычный отчёт. Повторно документ не публикуй. Если нового результата нет, используй --outcome quiet и не прикладывай старый документ. Если в задаче явно указана срочная доставка, используй --outcome urgent. При сбое передай --error TEXT.`,
 		r.Name, r.BudgetUSD, r.Autonomy, r.Prompt, feedTextRule, documentResultPrompt)
 }

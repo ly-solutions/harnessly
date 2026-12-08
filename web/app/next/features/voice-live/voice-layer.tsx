@@ -29,6 +29,7 @@ import { t } from '@/next/i18n';
 import type { ConvId, MachineId } from '@/next/protocol/v2';
 import { goTo, ROUTE } from '@/next/routes/routes';
 import { conversationsStore } from '@/next/stores/conversations';
+import VoiceQuick, { QUICK_KIND } from '@/next/features/voice-quick/voice-quick';
 import { RoundButton } from '@/next/ui/button';
 import '@/next/styles/voice-layer.css';
 
@@ -160,13 +161,20 @@ const AssistantButton = ({ machine, conv }: { machine: MachineId; conv: ConvId }
           </p>,
           plaqueAt,
         )}
-      <RoundButton
-        icon="audio-lines"
-        className="hx-voice-btn"
-        label={t(focused ? 'next.voice.assistant.focused' : 'next.voice.assistant.button')}
-        aria-pressed={focused}
-        onClick={click}
-      />
+      <VoiceQuick kind={QUICK_KIND.live} machine={machine} inCall={live}>
+        {({ note, ref, ...gestures }) => (
+          <RoundButton
+            {...gestures}
+            ref={ref}
+            icon="audio-lines"
+            className="hx-voice-btn"
+            label={t(focused ? 'next.voice.assistant.focused' : 'next.voice.assistant.button')}
+            note={note}
+            aria-pressed={focused}
+            onClick={click}
+          />
+        )}
+      </VoiceQuick>
     </span>
   );
 };

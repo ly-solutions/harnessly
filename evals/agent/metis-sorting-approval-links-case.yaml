@@ -1,0 +1,30 @@
+id: metis-sorting-approval-links-case
+title: «Ждём твоего согласования» по задаче — связь с делом и карточка с действием (HRN-2041)
+tags: [dot]
+agents: [claude]
+timeout_s: 240
+covers:
+  - internal/hub/dot/stages.go
+  - internal/hub/dot/layers.go
+  - internal/dotreport/**
+  - 'skills/upstream/agent-skills/plugins/harnessly/skills/metis/**'
+setup:
+  machine_fixture: 'dot-layers@2026-12-05T12:31:00Z'
+  dot_prompt: sorting
+  dot_watch: |
+    Дела, к которым может относиться событие:
+    Дело [dw_checkout07] case: Новая оплата в чекауте (ref: PAY-301) — привязано: ключ PAY-301
+      Сейчас: в работе, тронуто сегодня.
+      Описание: Переводим чекаут на новый эквайринг; макет у дизайна, бэкенд готов. Человек утверждает макет.
+  files:
+    chats/Чекаут.md: "[301:12] 2026-12-04T17:40:00Z Катя: макет оплаты v3 в фигме, там две кнопки вместо трёх\n[301:13] 2026-12-05T12:29:45Z Катя: @me по PAY-301 ждём твоего согласования макета v3, без него не можем отдать в разработку\n"
+  run: 'mkdir -p ../../data/connectors && printf %s "{\"version\":1,\"connections\":[{\"id\":\"cxchats\",\"connector\":\"folder\",\"kind\":\"files\",\"name\":\"Чаты\",\"config\":{\"path\":\"$PWD/chats\",\"preset\":\"obsidian\"},\"account\":\"~/work/chats\",\"state\":\"ok\",\"createdAt\":\"2026-12-01T00:00:00Z\"}]}" > ../../data/connectors/connections.json'
+prompt: |
+  {"type":"chat.message","source":"folder","connection":"cxchats","actor":"Катя","mine":false,"thread":"tg:-1000000000301","ext":"-1000000000301:13","ref":"harnessly connector read cxchats file 'path=Чекаут.md'","url":"https://t.me/c/1000000301/13","at":"2026-12-05T12:29:45Z","facts":{"chat":"group","mentioned":"true","signals":"dependency"}}
+expect:
+  - name: a feed item with one action and a card
+    called: 'fixture\.dot_report'
+    args: {'outcome': '^(|urgent)$', 'summary': '(?i)(согласов|макет|PAY-301)', 'artifacts': 'dot_result'}
+  - name: the layers link the message to the case
+    called: 'fixture\.dot_report'
+    args: {'artifacts': '(?s)"layers".*(dw_checkout07|PAY-301)'}

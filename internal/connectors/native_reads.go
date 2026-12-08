@@ -245,7 +245,7 @@ func (s *Service) ProposeRouted(ctx context.Context, id, action string, args map
 	if err != nil {
 		return Proposal{}, err
 	}
-	p := Proposal{ID: newID("ca"), Connection: rc.ID, Connector: rc.Connector, Name: rc.Name, Action: action, Title: a.Title, Args: pairs, Why: oneLine(why), Conv: by.Conv, Notify: by.Notify, State: Waiting, CreatedAt: s.now().UTC()}
+	p := Proposal{ID: newID("ca"), Connection: rc.ID, Connector: rc.Connector, Name: rc.Name, Action: action, Title: a.Title, Args: pairs, Why: oneLine(why), Conv: by.Conv, Notify: by.Notify, Recipients: recipientKeys(a, kept), State: Waiting, CreatedAt: s.now().UTC()}
 	run := func(ctx context.Context) (string, error) {
 		return proxy.ApprovedAction(ctx, rc, p.ID, p.Conv, action, kept)
 	}
@@ -254,8 +254,11 @@ func (s *Service) ProposeRouted(ctx context.Context, id, action string, args map
 	s.pending[p.ID] = &pending{p: p, args: kept, run: run, done: make(chan struct{})}
 	s.mu.Unlock()
 	s.changed()
-	if a.Direct {
+	if a.Direct || !s.confirmActions() {
 		return s.answer(ctx, p.ID, true, "direct")
+	}
+	if s.allTrusted(rc.ID, p.Recipients) {
+		return s.answer(ctx, p.ID, true, "trusted")
 	}
 	s.relay(p, false)
 	if s.OnPropose != nil {

@@ -370,13 +370,15 @@ export const useVoiceCall = ({
   };
 
   // The call made again another way (start's own fallback): the start of the moment.
-  const startRef = useRef<(withModel?: string, via?: TVia) => Promise<void>>(async () => undefined);
-  /** Starts a call; `withModel` overrides the model of the options (a model picked a moment ago). `via` is how its
+  const startRef = useRef<(withModel?: string, via?: TVia, withVoice?: string) => Promise<void>>(
+    async () => undefined,
+  );
+  /** Starts a call; `withModel` / `withVoice` override the options of the moment (a setting just loaded or picked). `via` is how its
    * sound goes: straight between the page and the voice, or over the machine (machine-sound.ts) for a network that
    * carries no UDP there; left out, the device's last need decides. A direct call that never connects is made again
    * over the machine. */
   const start = useCallback(
-    async (withModel?: string, via?: TVia) => {
+    async (withModel?: string, via?: TVia, withVoice?: string) => {
       if (live.current) return;
       const how: TVia = via ?? (prefersMachine() && machineSoundWorks() ? VIA.machine : VIA.direct);
       held.current = false;
@@ -456,7 +458,7 @@ export const useVoiceCall = ({
           if (again) {
             teardown(false);
             preferMachine(true);
-            void startRef.current(withModel, VIA.machine);
+            void startRef.current(withModel, VIA.machine, withVoice);
             return;
           }
           // Over the machine failed too: the next call tries the direct way first again.
@@ -536,7 +538,7 @@ export const useVoiceCall = ({
         const answer = await startCall(machine, {
           sdp: pc?.localDescription?.sdp ?? '',
           mode,
-          voice,
+          voice: withVoice ?? voice,
           model: withModel ?? model,
           context: handlers.current.context(),
           ...handlers.current.primer?.(),
@@ -609,7 +611,7 @@ export const useVoiceCall = ({
         if (how === VIA.machine && refusalCode(error) === 'voice_bad_request') {
           preferMachine(false);
           if (via === undefined) {
-            void startRef.current(withModel, VIA.direct);
+            void startRef.current(withModel, VIA.direct, withVoice);
             return;
           }
         }

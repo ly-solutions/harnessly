@@ -195,6 +195,23 @@ func (s *Service) serveThumb(w http.ResponseWriter, r *http.Request, u store.Use
 	if may, err := s.mayOpen(r.Context(), u, m, id); err != nil || !may {
 		return none()
 	}
+	fresh := q.Get("fresh") == "1"
+	if fresh {
+		if tw, ok := s.view.(ThumbWanter); ok {
+			if rev, bw, bh, want, err := tw.ThumbWant(r.Context(), m.SpaceID, id, board); err == nil && want {
+				if s.render != nil && m.CreatedBy != "" {
+					if prefix, _, found := strings.Cut(strings.TrimPrefix(r.URL.Path, "/m/"+m.ID), "/design/library/thumb"); found && strings.HasPrefix(prefix, "/api/") {
+						_ = s.render.WantThumb(r.Context(), RenderJob{SpaceID: m.SpaceID, MachineID: m.ID, OwnerID: m.CreatedBy, Prefix: prefix,
+							Project: id, Board: board, Rev: rev, BoardW: bw, BoardH: bh})
+					}
+				}
+				w.Header().Set("Cache-Control", "no-store")
+				w.Header().Set("Retry-After", "3")
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return true
+			}
+		}
+	}
 	s.wantRender(r, m, id, board)
 	b, sha, err := th.Thumb(r.Context(), m.SpaceID, id, board, maxThumb)
 	if err != nil || len(b) == 0 {

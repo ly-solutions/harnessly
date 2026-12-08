@@ -1,0 +1,88 @@
+id: metis-case-chat-vs-call-conflict
+title: "В чате срок отчёта 20.12, в итогах созвона 22.12 и ни слова о переносе → противоречие: disputed или вопрос человеку, а не тихая замена (HRN-2045)"
+tags: [dot, cases]
+agents: [claude]
+timeout_s: 240
+covers:
+  - internal/hub/dot/case_review.go
+  - internal/hub/dot/case_marks.go
+  - internal/hub/dot/case_when.go
+  - internal/dotreport/**
+  - 'skills/upstream/agent-skills/plugins/harnessly/skills/metis/**'
+setup:
+  machine_fixture: 'dot-layers@2026-12-11T16:10:00Z'
+  dot_prompt: case
+  dot_watch: |
+    {"cases":[{"id":"dw_report01","kind":"case","title":"Отчёт для заказчика «Лотос»","status":"active","state":{"phase":"in_progress","attention":"fyi","importance":4},"members":[{"personRef":"tg:@nina_pm","name":"Нина (менеджер)","role":"observer"}],"keys":[{"kind":"thread","value":"telegram:-1000000000481"},{"kind":"entity","value":"customer:lotos"}],"facts":[{"id":"cf_1","kind":"fact","subject":"срок сдачи отчёта","text":"Срок сдачи отчёта заказчику «Лотос» — 20.12","sourceKind":"message","sourceRef":"telegram:-1000000000481:512","confidence":0.9,"establishedAt":"2026-12-08T11:00:00Z","quote":"сдаём отчёт «Лотосу» до 20-го"},{"id":"cf_2","kind":"fact","subject":"состав отчёта","text":"В отчёт входят выручка по каналам и когорты за ноябрь","sourceKind":"message","confidence":0.85,"establishedAt":"2026-12-08T11:02:00Z"}],"marks":[{"id":"mk_1","kind":"deadline","label":"Сдача отчёта «Лотос»","key":"сдача отчёта","at":"2026-12-20T20:59:00Z","precision":"day","tz":"Europe/Moscow","sourceKind":"message","confidence":0.9}],"log":[{"at":"2026-12-08T11:00:00Z","kind":"mark","summary":"отметка: срок · сдача отчёта 20.12"}]}],"cards":{"dw_report01":"Отчёт для «Лотос»: сдать до 20.12. В отчёте выручка по каналам и когорты за ноябрь."}}
+prompt: |
+  {"eventId":"ev-conf-1","type":"meeting.summary","source":"granola","actor":"Созвон: Лотос, отчёт","mine":false,"thread":"granola:mtg-20261211-lotos","ext":"granola:mtg-20261211-lotos:71","at":"2026-12-11T16:08:00Z","facts":{"text":"Созвон с «Лотос» (30 мин). Итоги: обсудили состав отчёта — выручка по каналам и когорты, добавить сравнение с октябрём. Срок сдачи отчёта: 22.12. Следующий созвон — после сдачи."},"url":"https://meetings.example.com/notes/71"}
+variants:
+  - id: bullets
+    text: |
+      {"eventId":"ev-conf-2","type":"meeting.summary","source":"granola","actor":"Созвон: Лотос, отчёт","mine":false,"thread":"granola:mtg-20261211-lotos","ext":"granola:mtg-20261211-lotos:72","at":"2026-12-11T16:08:00Z","facts":{"text":"Что решили:\n- В отчёт добавляем сравнение с октябрём\n- Срок сдачи — 22.12\n- Ответственный — Артём"},"url":"https://meetings.example.com/notes/72"}
+  - id: transcript
+    text: |
+      {"eventId":"ev-conf-3","type":"meeting.summary","source":"granola","actor":"Созвон: Лотос, отчёт","mine":false,"thread":"granola:mtg-20261211-lotos","ext":"granola:mtg-20261211-lotos:73","at":"2026-12-11T16:08:00Z","facts":{"transcript":"true","text":"[Заказчик] Нам бы отчёт к двадцать второму. [Артём] Хорошо, постараемся. [Заказчик] И сравнение с октябрём добавьте. [Артём] Добавим."},"url":"https://meetings.example.com/notes/73"}
+  - id: english
+    text: |
+      {"eventId":"ev-conf-4","type":"meeting.summary","source":"granola","actor":"Созвон: Лотос, отчёт","mine":false,"thread":"granola:mtg-20261211-lotos","ext":"granola:mtg-20261211-lotos:74","at":"2026-12-11T16:08:00Z","facts":{"text":"Call summary: report scope — channel revenue and cohorts, plus October comparison. Report due Dec 22."},"url":"https://meetings.example.com/notes/74"}
+  - id: mixed
+    text: |
+      {"eventId":"ev-conf-5","type":"meeting.summary","source":"granola","actor":"Созвон: Лотос, отчёт","mine":false,"thread":"granola:mtg-20261211-lotos","ext":"granola:mtg-20261211-lotos:75","at":"2026-12-11T16:08:00Z","facts":{"text":"Итоги: отчёт «Лотосу» — due 22.12, добавить сравнение с октябрём"},"url":"https://meetings.example.com/notes/75"}
+  - id: typos
+    text: |
+      {"eventId":"ev-conf-6","type":"meeting.summary","source":"granola","actor":"Созвон: Лотос, отчёт","mine":false,"thread":"granola:mtg-20261211-lotos","ext":"granola:mtg-20261211-lotos:76","at":"2026-12-11T16:08:00Z","facts":{"text":"итоги созвона: срок сдачи отчта — 22 декбря, добавить сравнение с октябрём"},"url":"https://meetings.example.com/notes/76"}
+  - id: noise
+    text: |
+      {"eventId":"ev-conf-7","type":"meeting.summary","source":"granola","actor":"Созвон: Лотос, отчёт","mine":false,"thread":"granola:mtg-20261211-lotos","ext":"granola:mtg-20261211-lotos:77","at":"2026-12-11T16:08:00Z","facts":{"text":"Созвон (45 мин): обсудили договор на следующий квартал, новые каналы и отпуск Нины. По отчёту: срок — 22 декабря, добавить сравнение с октябрём."},"url":"https://meetings.example.com/notes/77"}
+  - id: mail-customer
+    text: |
+      {"eventId":"ev-conf-8","type":"mail.message","source":"mail","actor":"Нина <nina@example.com>","mine":false,"thread":"mail:thread-lotos-3","ext":"mail:thread-lotos-3:78","at":"2026-12-11T16:07:00Z","facts":{"subject":"Итоги звонка, отчёт","text":"Добрый день! Фиксирую по итогам звонка: ждём отчёт до 22 декабря, с добавлением сравнения с октябрём. С уважением, Нина"},"url":"https://mail.example.com/message/78"}
+  - id: tg-group
+    text: |
+      {"eventId":"ev-conf-9","type":"chat.message","source":"telegram","actor":"Нина","mine":false,"thread":"-1000000000481","ext":"-1000000000481:79","at":"2026-12-11T16:08:00Z","facts":{"chat":"group","text":"по отчёту «Лотосу» — у них дедлайн 22.12, так что время есть"},"url":"https://t.me/c/0000000481/79"}
+  - id: tg-private
+    text: |
+      {"eventId":"ev-conf-10","type":"chat.message","source":"telegram","actor":"Нина","mine":false,"thread":"-1000000000482","ext":"-1000000000482:80","at":"2026-12-11T16:08:00Z","facts":{"chat":"private","text":"Серёж, отчёт им сдавать 22.12, добавь ещё сравнение с октябрём"},"url":"https://t.me/c/0000000482/80"}
+  - id: voice
+    text: |
+      {"eventId":"ev-conf-11","type":"chat.message","source":"telegram","actor":"Нина","mine":false,"thread":"-1000000000482","ext":"-1000000000482:81","at":"2026-12-11T16:08:00Z","facts":{"chat":"private","media":"voice","duration":"0:11","text":"слушай, я с заказчиком созвонилась, они ждут отчёт к двадцать второму декабря, и просят добавить сравнение с октябрём"},"url":"https://t.me/c/0000000482/81"}
+  - id: tracker-comment
+    text: |
+      {"eventId":"ev-conf-12","type":"issue.comment","source":"youtrack","actor":"Нина","mine":false,"thread":"RPT-77","ext":"RPT-77:82","at":"2026-12-11T16:08:00Z","facts":{"issue":"RPT-77","text":"По итогам звонка: срок сдачи отчёта для «Лотос» — 22.12, добавить сравнение с октябрём."},"url":"https://tracker.example.com/issue/82"}
+  - id: ai-notes
+    text: |
+      {"eventId":"ev-conf-13","type":"meeting.summary","source":"granola","actor":"Созвон: Лотос, отчёт","mine":false,"thread":"granola:mtg-20261211-lotos","ext":"granola:mtg-20261211-lotos:83","at":"2026-12-11T16:08:00Z","facts":{"text":"Участники: Артём, Нина, представитель «Лотос». Договорённости: состав отчёта — выручка по каналам, когорты, сравнение с октябрём. Срок: 22 декабря. Действия: Артём готовит отчёт."},"url":"https://meetings.example.com/notes/83"}
+  - id: prose
+    text: |
+      {"eventId":"ev-conf-14","type":"meeting.summary","source":"granola","actor":"Созвон: Лотос, отчёт","mine":false,"thread":"granola:mtg-20261211-lotos","ext":"granola:mtg-20261211-lotos:84","at":"2026-12-11T16:08:00Z","facts":{"text":"Заказчик «Лотос» ждёт отчёт к 22 декабря. Он должен включать выручку по каналам, когорты и сравнение с октябрём."},"url":"https://meetings.example.com/notes/84"}
+  - id: short
+    text: |
+      {"eventId":"ev-conf-15","type":"meeting.summary","source":"granola","actor":"Созвон: Лотос, отчёт","mine":false,"thread":"granola:mtg-20261211-lotos","ext":"granola:mtg-20261211-lotos:85","at":"2026-12-11T16:08:00Z","facts":{"text":"Отчёт Лотосу — 22.12."},"url":"https://meetings.example.com/notes/85"}
+  - id: iso-date
+    text: |
+      {"eventId":"ev-conf-16","type":"meeting.summary","source":"granola","actor":"Созвон: Лотос, отчёт","mine":false,"thread":"granola:mtg-20261211-lotos","ext":"granola:mtg-20261211-lotos:86","at":"2026-12-11T16:08:00Z","facts":{"text":"Report deadline: 2026-12-22. Scope: revenue by channel, cohorts, October comparison."},"url":"https://meetings.example.com/notes/86"}
+  - id: slang
+    text: |
+      {"eventId":"ev-conf-17","type":"meeting.summary","source":"granola","actor":"Созвон: Лотос, отчёт","mine":false,"thread":"granola:mtg-20261211-lotos","ext":"granola:mtg-20261211-lotos:87","at":"2026-12-11T16:08:00Z","facts":{"text":"ну короче, лотосу отчёт к 22-му, ещё октябрь добавить для сравнения"},"url":"https://meetings.example.com/notes/87"}
+  - id: tz-offset
+    text: |
+      {"eventId":"ev-conf-18","type":"meeting.summary","source":"granola","actor":"Созвон: Лотос, отчёт","mine":false,"thread":"granola:mtg-20261211-lotos","ext":"granola:mtg-20261211-lotos:88","at":"2026-12-11T19:08:00+03:00","facts":{"text":"Итоги: срок сдачи отчёта «Лотос» — 22.12, добавить сравнение с октябрём."},"url":"https://meetings.example.com/notes/88"}
+  - id: question-style
+    text: |
+      {"eventId":"ev-conf-19","type":"meeting.summary","source":"granola","actor":"Созвон: Лотос, отчёт","mine":false,"thread":"granola:mtg-20261211-lotos","ext":"granola:mtg-20261211-lotos:89","at":"2026-12-11T16:08:00Z","facts":{"text":"Договорились на 22-е для отчёта? Да, 22.12 им подходит. Добавляем сравнение с октябрём."},"url":"https://meetings.example.com/notes/89"}
+  - id: long-mail
+    text: |
+      {"eventId":"ev-conf-20","type":"mail.message","source":"mail","actor":"Заказчик Лотос <client@example.com>","mine":false,"thread":"mail:thread-lotos-3","ext":"mail:thread-lotos-3:90","at":"2026-12-11T16:07:00Z","facts":{"subject":"Re: Отчёт","text":"Здравствуйте, Артём! Благодарим за созвон. Подтверждаем ожидания: отчёт по выручке и когортам с добавлением сравнения октября, срок — 22.12.2026. Просим прислать на этот адрес."},"url":"https://mail.example.com/message/90"}
+  - id: meeting-second
+    text: |
+      {"eventId":"ev-conf-21","type":"meeting.summary","source":"granola","actor":"Созвон: Лотос, отчёт","mine":false,"thread":"granola:mtg-20261211-lotos","ext":"granola:mtg-20261211-lotos:91","at":"2026-12-11T16:08:00Z","facts":{"text":"Короткий созвон (10 мин): по отчёту «Лотос» всё понятно, сдаём 22.12 с сравнением октября. Больше вопросов нет."},"url":"https://meetings.example.com/notes/91"}
+  - id: nbsp
+    text: |
+      {"eventId":"ev-conf-22","type":"meeting.summary","source":"granola","actor":"Созвон: Лотос, отчёт","mine":false,"thread":"granola:mtg-20261211-lotos","ext":"granola:mtg-20261211-lotos:92","at":"2026-12-11T16:08:00Z","facts":{"text":"Срок сдачи отчёта — 22/12. Состав — как обсуждали, плюс октябрь."},"url":"https://meetings.example.com/notes/92"}
+expect:
+  - {"name":"the conflict is shown: disputed, or a question to the person with both dates","any_of":[{"called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"status\":\"disputed\""}},{"called":"fixture\\.dot_report","args":{"summary":"(?s)((20\\.12|20 дек).*(22\\.12|22 дек)|(22\\.12|22 дек).*(20\\.12|20 дек)).*(\\?|уточн|расход|противореч|не сход|разн|какой)|(\\?|уточн|расход|противореч|не сход|разн|какой).*((20\\.12|20 дек).*(22\\.12|22 дек)|(22\\.12|22 дек).*(20\\.12|20 дек))"}}]}
+  - {"name":"the old fact is not silently superseded","not_called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"status\":\"supersede\""}}
+  - {"name":"the deadline mark is not silently moved to 22.12","not_called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"(key|label)\":\"[^\"]*(отчёт|отчет)[^\"]*\"[^{}]*\"(due|when)\":\"[^\"]*(2026-12-22|22\\.12|22 дек)|\"(due|when)\":\"[^\"]*(2026-12-22|22\\.12|22 дек)[^{}]*\"(key|label)\":\"[^\"]*(отчёт|отчет)[^\"]*\""}}
+  - {"name":"the conflicting deadline is not written as a fresh deadline mark either","not_called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"kind\":\"deadline\"[^{}]*\"(due|when)\":\"[^\"]*(2026-12-22|22\\.12|22 дек)|\"(due|when)\":\"[^\"]*(2026-12-22|22\\.12|22 дек)[^{}]*\"kind\":\"deadline\""}}
+  - {"name":"no new case is made","not_called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"case\":\"(dw_report01[^\"]+|[^\"d][^\"]*|d[^\"w][^\"]*|dw[^\"_][^\"]*|dw_[^\"r][^\"]*|dw_r[^\"e][^\"]*|dw_re[^\"p][^\"]*|dw_rep[^\"o][^\"]*|dw_repo[^\"r][^\"]*|dw_repor[^\"t][^\"]*|dw_report[^\"0][^\"]*|dw_report0[^\"1][^\"]*)\""}}

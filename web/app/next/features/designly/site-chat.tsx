@@ -332,12 +332,81 @@ const ChatMore = ({
   );
 };
 
+export interface ISiteChatSwitch {
+  currentId: string | null;
+  list: readonly { id: string; title: string }[];
+  onPick: (id: string | null) => void;
+}
+
+const ChatTitleSwitch = ({ title, chats }: { title: string; chats: ISiteChatSwitch }) => {
+  const { open, setOpen, menu, root } = useMenu();
+  return (
+    <div className="hx-placement hx-site__chat-picker" ref={root}>
+      <button
+        type="button"
+        className="hx-site__chat-switch"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`${title} · ${t('next.header.switchChat')}`}
+        title={title}
+        onPointerDown={(event) => event.stopPropagation()}
+        onClick={() => setOpen((on) => !on)}
+      >
+        <span className="hx-site__chat-title">{title}</span>
+        <Icon name="chevron-down" size="sm" className="hx-site__chat-chev" />
+      </button>
+      {menu.value !== null && (
+        <div
+          className="hx-site-menu hx-chatmenu hx-site__chat-menu"
+          data-state={menu.state}
+          role="menu"
+          aria-label={t('next.header.switchChat')}
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            className="hx-option hx-chatmenu__row"
+            onClick={() => {
+              setOpen(false);
+              chats.onPick(null);
+            }}
+          >
+            <Icon name="plus" size="sm" />
+            <span className="hx-option__name">{t('next.assistant.newChat')}</span>
+          </button>
+          {chats.list.length > 0 && <div className="hx-more__sep" />}
+          {chats.list.map((row) => (
+            <button
+              key={row.id}
+              type="button"
+              role="menuitemradio"
+              className="hx-option hx-chatmenu__row"
+              aria-checked={row.id === chats.currentId}
+              onClick={() => {
+                setOpen(false);
+                if (row.id !== chats.currentId) chats.onPick(row.id);
+              }}
+            >
+              <Icon name="message-square" size="sm" />
+              <span className="hx-option__name">{row.title}</span>
+              {row.id === chats.currentId && <Icon name="check" size="sm" className="hx-chatmenu__check" />}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
 export interface ISiteChatProps {
   title: string;
   /** The chat itself (its feed and its field), drawn only while the chat is open and through its exit. */
   children?: ReactNode;
   /** In place of the title: the switch of the design's chats. */
   heading?: ReactNode;
+  /** Dropdown arrow beside the chat title to create a new chat or switch between chats for this attachment. */
+  chats?: ISiteChatSwitch;
   /** The chat on screen is giving way to the one just picked. */
   swapping?: boolean;
   mode: TSiteMode;
@@ -372,6 +441,7 @@ export const SiteChat = ({
   title,
   children,
   heading,
+  chats,
   swapping = false,
   mode,
   float,
@@ -438,7 +508,12 @@ export const SiteChat = ({
               }}
             />
           ) : (
-            (heading ?? <span className="hx-site__chat-title">{title}</span>)
+            (heading ??
+            (chats ? (
+              <ChatTitleSwitch title={title} chats={chats} />
+            ) : (
+              <span className="hx-site__chat-title">{title}</span>
+            )))
           )}
           <span className="hx-spacer" />
           <button

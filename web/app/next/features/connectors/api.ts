@@ -399,6 +399,8 @@ export interface IConnectorsList {
   connections: readonly IConnectorConn[];
   /** The connectors that have default rules (internal/connectors/rules). */
   ruled: readonly string[];
+  /** Whether non-Direct connector actions wait for a confirmation card in chat (default false: read-write directly). */
+  confirmActions?: boolean;
   /** The runtime supports hub storage for new sources, independent of reachability. */
   hubConfigured: boolean;
   /** The hub is answering now (manual storage changes are available). */
@@ -430,6 +432,7 @@ const readListing = orRefusal((o): IConnectorsList => ({
   catalog: list(o.catalog, 'catalog', readSpec),
   connections: list(o.connections, 'connections', readConnectorConn),
   ruled: o.ruled === undefined ? [] : list(o.ruled, 'ruled', (v) => str(v, 'ruled')),
+  confirmActions: o.confirmActions === true,
   hubConfigured: o.hubConfigured === true,
   hubAvailable: o.hubAvailable === true,
   hubWaiting:

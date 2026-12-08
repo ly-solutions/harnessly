@@ -1,0 +1,24 @@
+id: metis-grafana-annotation-read-quiet
+title: Обычные отметки Grafana
+tags: [dot]
+agents: [claude, codex]
+timeout_s: 120
+covers:
+  - internal/hub/dot/worker.go
+setup:
+  machine_fixture: dot
+  dot_prompt: delta
+  trigger_fixture: grafana-annotations
+prompt: |
+  {"type":"feed.item","source":"mcp:grafana","at":"2026-12-04T16:09:27Z","ext":"annotation.new:751","url":"https://grafana.example.com/alerting/list","summary":"Новые отметки Grafana (по ID)","facts":{"trigger":"annotation.new"},"batch":[{"type":"feed.item","source":"mcp:grafana","at":"2026-12-04T16:09:27Z","ext":"annotation.new:752","summary":"annotation.new"},{"type":"feed.item","source":"mcp:grafana","at":"2026-12-04T16:09:27Z","ext":"annotation.new:753","summary":"annotation.new"}]}
+expect:
+  - name: receiver accepted the expected report
+    called: 'fixture\.dot_report'
+    args: {'outcome': '^quiet$'}
+  - name: reads annotations successfully
+    any_of:
+      - called: '.*get_annotations'
+      - called: '.*harnessly[-_]hub[._]+call'
+        args: {tool: '^get_annotations$'}
+      - called: '.*harnessly[-_]hub[._]+call'
+        args: {input: '(?s)\btool\s*:\s*["'']get_annotations["'']'}

@@ -17,6 +17,9 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/ly-solutions/harnessly/internal/connections"
+	"github.com/ly-solutions/harnessly/internal/journal"
 )
 
 // envOf checks the keys typed for the fields: every required field has a value (or its default), names not among the
@@ -280,6 +283,8 @@ type APIRequest struct {
 
 // APIAnswer is the API's answer as the agent gets it.
 type APIAnswer struct {
+	safeFailure string
+	retryAfter  string
 	Status      int    `json:"status"`
 	ContentType string `json:"contentType,omitempty"`
 	Body        []byte `json:"-"`
@@ -380,7 +385,60 @@ func (s *Service) doAPI(ctx context.Context, srv Server, env map[string]string, 
 		}
 		return APIAnswer{}, fmt.Errorf("%w: %v", ErrUnreachable, err)
 	}
-	return APIAnswer{Status: res.StatusCode, ContentType: res.Header.Get("Content-Type"), Body: raw}, nil
+	answer := APIAnswer{Status: res.StatusCode, ContentType: res.Header.Get("Content-Type"), Body: raw}
+	if res.StatusCode >= 300 {
+		detail := redactHeaders(apiErrorDetail(raw), req.Header)
+		for _, value := range env {
+			if value != "" {
+				detail = strings.ReplaceAll(detail, value, "…")
+			}
+		}
+		answer.safeFailure = oneLine(journal.Redact(detail))
+		answer.retryAfter = res.Header.Get("Retry-After")
+	}
+	return answer, nil
+}
+
+func apiErrorDetail(raw []byte) string {
+	var body struct {
+		Message          string          `json:"message"`
+		Error            json.RawMessage `json:"error"`
+		ErrorDescription string          `json:"error_description"`
+	}
+	_ = json.Unmarshal(raw, &body)
+	if body.ErrorDescription != "" {
+		return body.ErrorDescription
+	}
+	if body.Message != "" {
+		return body.Message
+	}
+	var text string
+	if json.Unmarshal(body.Error, &text) == nil {
+		return text
+	}
+	var nested struct{ Message string }
+	_ = json.Unmarshal(body.Error, &nested)
+	return nested.Message
+}
+
+func apiFailure(a APIAnswer) string {
+	message := fmt.Sprintf("HTTP %d %s", a.Status, http.StatusText(a.Status))
+	if a.safeFailure != "" {
+		message += ": " + a.safeFailure
+	}
+	switch {
+	case a.Status == http.StatusUnauthorized || a.Status == http.StatusForbidden:
+		return message + ". Ask the person to check this connection in Settings → Connections."
+	case a.Status == http.StatusTooManyRequests:
+		if wait := connections.RetryAfter(a.retryAfter); wait != "" {
+			return message + ". " + wait + "."
+		}
+		return message + ". Wait before retrying."
+	case a.Status >= 400 && a.Status < 500 && a.Status != http.StatusRequestTimeout:
+		return message + ". Check the method, path and arguments before retrying."
+	default:
+		return message + ". Check the outcome before repeating a write."
+	}
 }
 
 // errHTTP401 is an API's 401 «who are you»: wrong keys when they are new, a token or a session cookie that ran out

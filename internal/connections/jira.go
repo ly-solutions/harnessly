@@ -517,7 +517,10 @@ func (c *jiraClient) search(ctx context.Context, jql string, fields []string, li
 }
 
 // jiraSearchGone: the endpoint is not there (404, 405) or was removed (410, which StatusErr reads as not-found).
-func jiraSearchGone(err error) bool { return errors.Is(err, ErrNotFound) }
+func jiraSearchGone(err error) bool {
+	var response *RejectedError
+	return errors.Is(err, ErrNotFound) || errors.As(err, &response) && response.Status == http.StatusMethodNotAllowed
+}
 
 func (c *jiraClient) searchTokens(ctx context.Context, jql string, fields []string, limit int) ([]jiraIssueJSON, error) {
 	var out []jiraIssueJSON

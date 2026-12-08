@@ -220,3 +220,11 @@ func TestAuthDirOfTheRuntimeConfig(t *testing.T) {
 		t.Errorf("no config: %q", got)
 	}
 }
+
+func TestNoLoginShell(t *testing.T) {
+	for shell, want := range map[string]bool{"/usr/sbin/nologin": true, "/bin/false": true, "/sbin/nologin\n": true, "/bin/bash": false, "/usr/bin/zsh": false, "": false} {
+		if got := noLoginShell(shell); got != want {
+			t.Errorf("noLoginShell(%q) = %v, want %v", shell, got, want)
+		}
+	}
+}

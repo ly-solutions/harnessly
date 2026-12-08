@@ -20,6 +20,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/ly-solutions/harnessly/internal/dotreport"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
 	"github.com/ly-solutions/harnessly/internal/proc"
 )
@@ -58,7 +59,8 @@ type Agent struct {
 	clients map[*link]struct{}
 	// automationTokens: runId → its one result token, consumed on first use (valid or not) and lost on restart.
 	automationTokens map[string]string
-	replayChats      map[string]replayChat
+	dotFeedReports   map[string]dotFeedAttempt
+	runChats         map[string]runChat
 	// pendingStates: a runtime's state commit or patch waiting for the cluster's state.result.
 	pendingStates map[string]chan StateResult
 	// pendingDocs: a doc.publish or doc.acl waiting for the cluster's doc.result, a notify.call for its
@@ -315,7 +317,9 @@ func (a *Agent) startConversation(req map[string]json.RawMessage) (json.RawMessa
 	runID, _ := field[string](req, "runId")
 	resultToken, _ := field[string](req, "resultToken")
 	ordinaryThread, _ := field[bool](req, "ordinaryThread")
-	b := body(req, "runId", "resultToken")
+	policy, checked := field[dotreport.Policy](req, dotreport.PolicyParam)
+	checked = checked && runID != "" && resultToken != "" && !ordinaryThread
+	b := body(req, "runId", "resultToken", dotreport.PolicyParam)
 	if runID != "" && !ordinaryThread {
 		// The conversation reports back to this process over loopback, so the port is the agent's own.
 		env, _ := field[map[string]json.RawMessage](req, "env")
@@ -327,17 +331,49 @@ func (a *Agent) startConversation(req map[string]json.RawMessage) (json.RawMessa
 		raw, _ := json.Marshal(env)
 		b["env"] = raw
 	}
-	started, err := a.callRuntimeWithin(a.cfg.RuntimeAPI+"/automations/start", b, runtimeStartTO)
+	if checked {
+		a.mu.Lock()
+		if a.dotFeedReports == nil {
+			a.dotFeedReports = make(map[string]dotFeedAttempt)
+		}
+		now := time.Now()
+		for id, attempt := range a.dotFeedReports {
+			if !now.Before(attempt.expiresAt) {
+				delete(a.dotFeedReports, id)
+			}
+		}
+		timeout, _ := field[int](req, "timeoutSec")
+		if timeout <= 0 {
+			timeout = int(time.Hour.Seconds())
+		}
+		a.automationTokens[runID] = resultToken
+		a.dotFeedReports[runID] = dotFeedAttempt{policy: policy, expiresAt: now.Add(time.Duration(timeout) * time.Second)}
+		a.mu.Unlock()
+	}
+	path := a.cfg.RuntimeAPI + "/automations/start"
+	if _, ok := req["backgroundRoute"]; ok {
+		path = a.cfg.RuntimePlatformAPI + "/automations/start-v1"
+	}
+	started, err := a.callRuntimeWithin(path, b, runtimeStartTO)
 	if err != nil {
+		if checked {
+			a.mu.Lock()
+			delete(a.automationTokens, runID)
+			delete(a.dotFeedReports, runID)
+			a.mu.Unlock()
+		}
 		return nil, err
 	}
 	// Kept in memory only, never written or logged: the one thing that authorizes this run's report.
-	if runID != "" && resultToken != "" && !ordinaryThread {
+	if !checked && runID != "" && resultToken != "" && !ordinaryThread {
 		a.mu.Lock()
 		a.automationTokens[runID] = resultToken
-		if strings.HasPrefix(runID, hubproto.DotReplayRunPrefix) {
-			a.rememberReplayChat(runID, started)
-		}
+		a.mu.Unlock()
+	}
+	// Every run of Metis tells its cost and session with its report, replays and feed runs alike.
+	if strings.HasPrefix(runID, "dr_") && resultToken != "" {
+		a.mu.Lock()
+		a.rememberRunChat(runID, started)
 		a.mu.Unlock()
 	}
 	return started, nil

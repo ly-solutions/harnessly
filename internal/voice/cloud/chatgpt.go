@@ -148,3 +148,19 @@ func chatGPTWav(pcm []byte) []byte {
 	b.Write(pcm)
 	return b.Bytes()
 }
+
+// ChatGPTTranscribe is the same recognition for a caller that already holds the whole recording (the attachments of
+// messages): pcm is mono, 16 kHz, 16-bit little-endian; opts.Key and opts.Folder are the Codex sign-in's token
+// and account. It gives the text, or the failure in the person's words; no text and no failure is a recording of silence.
+func ChatGPTTranscribe(ctx context.Context, opts Options, pcm []byte) (text, failure string) {
+	if opts.Key == "" {
+		return "", "Нет входа в Codex по подписке ChatGPT: войдите командой codex login."
+	}
+	if len(pcm) == 0 {
+		return "", ""
+	}
+	if len(pcm) > chatGPTHoldMax {
+		return "", "Запись длиннее 30 минут: распознавание по подписке её не примет."
+	}
+	return chatGPTTranscribe(ctx, opts, pcm)
+}

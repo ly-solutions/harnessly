@@ -27,7 +27,7 @@ const widgetCatalogUsage = `harnessly widget catalog [TYPE | icons] [--json]
       W206 inline script. harnessly widget catalog tokens lists the tokens.`
 
 func (c *cli) widgetCatalog(args []string) error {
-	asJSON := false
+	asJSON := c.json
 	var rest []string
 	for _, a := range args {
 		if a == "--json" {
@@ -74,7 +74,11 @@ func (c *cli) widgetCatalog(args []string) error {
 }
 
 func (c *cli) widgetCheck(args []string) error {
-	asJSON, render := false, false
+	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
+		c.out("%s\n", widgetCatalogUsage)
+		return nil
+	}
+	asJSON, render := c.json, false
 	src, page, htmlSrc, cssSrc, shotsDir := "", "", "", "", ""
 	for i := 0; i < len(args); i++ {
 		a := args[i]

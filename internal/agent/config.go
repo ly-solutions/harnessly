@@ -68,6 +68,10 @@ type Config struct {
 
 	// LocalTokenHeader carries the token from agent.json on the loopback routes the CLIs call.
 	LocalTokenHeader string
+	// DotReport runs `harnessly dot report` with args in env and answers its exit code and output: the way a Dot run on
+	// Codex, which has no network in its read-only sandbox, reports (codex_exec.go). It is the command line's own code, so
+	// the report is checked as any other; the program that builds the agent sets it.
+	DotReport func(args []string, env map[string]string) (int, string)
 	// ReportPortEnv is the variable a launched automation conversation finds this agent's port in.
 	ReportPortEnv string
 	// ExtraStateFiles are files of the data directory's root the platform also keeps a copy of.
@@ -240,7 +244,7 @@ func LoadConfig() (Config, error) {
 		}
 	}
 	c.LocalTokenHeader = env("AGENT_LOCAL_TOKEN_HEADER", "x-agent-local-token")
-	c.ReportPortEnv = env("AGENT_REPORT_PORT_ENV", "AGENT_REPORT_PORT")
+	c.ReportPortEnv = env("AGENT_REPORT_PORT_ENV", "HARNESS_AGENT_REPORT_PORT")
 	for _, f := range strings.Split(env("AGENT_EXTRA_STATE_FILES", ""), ",") {
 		if f = strings.TrimSpace(f); f != "" && !strings.ContainsAny(f, "/\\") {
 			c.ExtraStateFiles = append(c.ExtraStateFiles, f)

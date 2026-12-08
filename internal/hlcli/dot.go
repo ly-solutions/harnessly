@@ -5,13 +5,17 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"github.com/ly-solutions/harnessly/internal/connectors"
 	"io"
 	"net/http"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/dotreport"
+	"github.com/ly-solutions/harnessly/internal/dotsignal"
 	"github.com/ly-solutions/harnessly/internal/widgetcatalog"
 )
 
@@ -24,11 +28,12 @@ import (
 
 const (
 	dotRunSuffix   = "DOT_RUNID"
-	dotDefaultPort = "AGENT_REPORT_PORT"
+	dotDefaultPort = "HARNESS_AGENT_REPORT_PORT"
+	dotLegacyPort  = "AGENT_REPORT_PORT"
 )
 
 // dotRun finds the run's id, token and the agent's port in the environment.
-func (c *cli) dotRun() (runID, token, port string, err error) {
+func (c *cli) dotRun() (runID, token, port string, checkFeed bool, err error) {
 	environ := c.env.Environ
 	if environ == nil {
 		environ = os.Environ
@@ -42,7 +47,7 @@ func (c *cli) dotRun() (runID, token, port string, err error) {
 		}
 	}
 	if runID == "" {
-		return "", "", "", fmt.Errorf("dot report runs only in a Dot run: no *%s in the environment", dotRunSuffix)
+		return "", "", "", false, fmt.Errorf("dot report runs only in a Dot run: no *%s in the environment", dotRunSuffix)
 	}
 	token = c.env.Getenv(prefix + "DOT_TOKEN")
 	portEnv := c.env.Getenv(prefix + "DOT_PORT_ENV")
@@ -50,13 +55,16 @@ func (c *cli) dotRun() (runID, token, port string, err error) {
 		portEnv = dotDefaultPort
 	}
 	port = c.env.Getenv(portEnv)
+	if port == "" && portEnv == dotDefaultPort {
+		port = c.env.Getenv(dotLegacyPort)
+	}
 	if n, perr := strconv.Atoi(port); perr != nil || n <= 0 || n > 65535 {
-		return "", "", "", fmt.Errorf("dot report runs only in a Dot run: %s holds no port", portEnv)
+		return "", "", "", false, fmt.Errorf("dot report runs only in a Dot run: %s holds no port", portEnv)
 	}
 	if token == "" {
-		return "", "", "", fmt.Errorf("dot report runs only in a Dot run: %sDOT_TOKEN is not set", prefix)
+		return "", "", "", false, fmt.Errorf("dot report runs only in a Dot run: %sDOT_TOKEN is not set", prefix)
 	}
-	return runID, token, port, nil
+	return runID, token, port, c.env.Getenv(prefix+dotreport.EnvSuffix) == "1", nil
 }
 
 func (c *cli) dot(args []string) error {
@@ -68,30 +76,33 @@ func (c *cli) dot(args []string) error {
 		c.out("%s\n", commandHelp["dot"])
 		return nil
 	case "watch":
-		text := strings.TrimSpace(strings.Join(args[1:], " "))
-		if text == "" {
-			return usageErr("harnessly dot watch PHRASE")
-		}
-		raw, err := c.request("POST", "/api/cli/dot/watch", nil, map[string]string{"text": text})
-		if err != nil {
-			return err
-		}
-		if c.json {
-			c.printRaw(raw)
-		} else {
-			c.out("Дот проверяет источник и фильтр. Итог появится в Повестке.\n")
-		}
-		return nil
+		return c.dotWatch(args[1:])
+	case "card":
+		return c.dotCard(args[1:])
+	case "bus":
+		return c.dotBus(args[1:])
 	case "replay", "replay-result":
 		return c.dotReplay(args[0], args[1:])
 	case "report":
 		return c.dotReport(args[1:])
+	case "filter":
+		return c.dotFilter(args[1:])
+	case "filter-report":
+		return c.dotFilterReport(args[1:])
+	case "cost":
+		return c.dotCost(args[1:])
+	case "case", "cases":
+		return c.dotCase(args[1:])
+	case "feedback":
+		return c.dotFeedback(args[1:])
+	case "questions", "question":
+		return c.dotQuestions(args[1:])
 	}
 	return usageErr("unknown dot command %q", args[0])
 }
 
 func (c *cli) dotReplay(op string, args []string) error {
-	f, err := parseFlags(args, map[string]string{"from": "from", "to": "to", "ref": "ref", "sources": "sources", "set": "set", "against": "against", "check": "check"})
+	f, err := parseFlags(args, map[string]string{"from": "from", "to": "to", "ref": "ref", "sources": "sources", "set": "set", "against": "against", "check": "check", "model": "model"})
 	if err != nil {
 		return err
 	}
@@ -102,7 +113,7 @@ func (c *cli) dotReplay(op string, args []string) error {
 	var body any
 	if op == "replay" {
 		if len(f.pos) != 0 || f.values["from"] == "" || f.values["to"] == "" {
-			return usageErr("harnessly dot replay --from RFC3339 --to RFC3339 [--ref VERSION] [--sources A,B] [--set synthetic:day-v1]")
+			return usageErr("harnessly dot replay --from RFC3339 --to RFC3339 [--ref VERSION] [--sources A,B] [--set synthetic:day-v1] [--model haiku|sonnet]")
 		}
 		var sources []string
 		for _, source := range strings.Split(f.values["sources"], ",") {
@@ -110,7 +121,7 @@ func (c *cli) dotReplay(op string, args []string) error {
 				sources = append(sources, source)
 			}
 		}
-		body = map[string]any{"from": f.values["from"], "to": f.values["to"], "ref": f.values["ref"], "set": f.values["set"], "sources": sources}
+		body = map[string]any{"from": f.values["from"], "to": f.values["to"], "ref": f.values["ref"], "set": f.values["set"], "sources": sources, "model": f.values["model"]}
 	} else {
 		if len(f.pos) != 1 {
 			return usageErr("harnessly dot replay-result ID [--against live|ID] [--check expected]")
@@ -147,6 +158,10 @@ func (c *cli) dotReport(args []string) error {
 	}
 	f, err := parseFlags(args, map[string]string{
 		"summary":            "summary",
+		"action":             "action",
+		"source":             "source",
+		"source-name":        "source-name",
+		"source-at":          "source-at",
 		"s":                  "summary",
 		"outcome":            "outcome",
 		"body":               "body",
@@ -163,12 +178,20 @@ func (c *cli) dotReport(args []string) error {
 		"state":              "state",
 		"watch-plan":         "watch-plan",
 		"watch-done":         "watch-done",
+		"rule-preset":        "rule-preset",
+		"rule-title":         "rule-title",
+		"rule-instruction":   "rule-instruction",
+		"rule-scope":         "rule-scope",
+		"rule-delete":        "rule-delete",
 		"draft":              "draft",
 		"draft-title":        "draft-title",
 		"draft-target":       "draft-target",
 		"area":               "area",
 		"importance":         "importance",
 		"why":                "why",
+		"layers":             "layers",
+		"ask":                "ask",
+		"answers":            "answers",
 	})
 	if err != nil {
 		return err
@@ -183,20 +206,58 @@ func (c *cli) dotReport(args []string) error {
 		return usageErr("--outcome is quiet, urgent, start_task, or thread_summary")
 	}
 	summary := strings.TrimSpace(f.values["summary"])
-	if summary == "" && outcome != "quiet" {
-		return usageErr("dot report needs --summary: one line of what the run found")
-	}
-	runID, token, port, err := c.dotRun()
+	runID, token, port, checked, err := c.dotRun()
 	if err != nil {
 		return err
 	}
-
+	if !checked && summary == "" && outcome != "quiet" {
+		return usageErr("dot report needs --summary: one line of what the run found")
+	}
 	var artifacts []map[string]any
+	if checked || f.values["action"] != "" || f.values["source"] != "" || f.values["source-name"] != "" || f.values["source-at"] != "" {
+		artifacts = append(artifacts, map[string]any{"kind": dotreport.MetadataKind,
+			"action": f.values["action"], "source": f.values["source"], "sourceName": f.values["source-name"], "at": f.values["source-at"]})
+	}
 	if area := strings.ToLower(strings.TrimSpace(f.values["area"])); area != "" {
-		if area != "work" && area != "life" {
+		if !checked && area != "work" && area != "life" {
 			return usageErr("--area is work or life")
 		}
 		artifacts = append(artifacts, map[string]any{"kind": "area", "value": area})
+	}
+	if checked {
+		// The hub asks the sorting for its layers only from a CLI that can pass them.
+		artifacts = append(artifacts, map[string]any{"kind": dotreport.CapsKind, "layers": true})
+	}
+	if raw := strings.TrimSpace(f.values["layers"]); raw != "" {
+		var layers map[string]any
+		if len(raw) > 16<<10 || json.Unmarshal([]byte(raw), &layers) != nil || layers == nil {
+			return usageErr(`--layers expects a JSON object up to 16 KiB: {"signals":[],"context":"","action":[],"temporal":[],"knowledge":[],"state":[],"attention":{}}`)
+		}
+		artifacts = append(artifacts, map[string]any{"kind": dotreport.LayersKind, "layers": layers})
+	}
+	if raw := strings.TrimSpace(f.values["ask"]); raw != "" {
+		// A question to the person: one object or a list; the hub queues and merges them.
+		var one map[string]any
+		var many []map[string]any
+		switch {
+		case len(raw) > 8<<10:
+			return usageErr("--ask is up to 8 KiB")
+		case json.Unmarshal([]byte(raw), &one) == nil && one != nil:
+			many = []map[string]any{one}
+		case json.Unmarshal([]byte(raw), &many) == nil:
+		default:
+			return usageErr(`--ask expects {"text":"…","subject":"…","case":"dw_…","why":"…","default":"…","tried":["…"],"urgent":false} or a list of them`)
+		}
+		for _, q := range many {
+			artifacts = append(artifacts, map[string]any{"kind": dotreport.QuestionKind, "question": q})
+		}
+	}
+	if raw := strings.TrimSpace(f.values["answers"]); raw != "" {
+		var answers map[string]any
+		if len(raw) > 8<<10 || json.Unmarshal([]byte(raw), &answers) != nil || answers == nil {
+			return usageErr(`--answers expects {"q_…":"ответ человека"}`)
+		}
+		artifacts = append(artifacts, map[string]any{"kind": dotreport.AnswersKind, "answers": answers})
 	}
 	if raw := strings.TrimSpace(f.values["importance"]); raw != "" {
 		n, err := strconv.Atoi(raw)
@@ -206,25 +267,36 @@ func (c *cli) dotReport(args []string) error {
 		artifacts = append(artifacts, map[string]any{"kind": "importance", "value": n, "why": strings.TrimSpace(f.values["why"])})
 	}
 	if raw := f.values["result"]; raw != "" {
+		if !checked && outcome == "quiet" {
+			return usageErr("--outcome quiet несовместим с --result")
+		}
 		var result map[string]any
-		if len(raw) > widgetcatalog.MaxTreeBytes || json.Unmarshal([]byte(raw), &result) != nil || (result["kind"] == nil && !widgetcatalog.IsWidget(result)) {
-			return usageErr("--result expects a widget: a tree of primitives with a card root {\"type\":\"card\",\"props\":{...},\"children\":[...]}, a catalog block {\"type\":T,\"version\":1,\"props\":{...}} (or the old JSON with kind), up to 32 KiB")
-		}
-		if widgetcatalog.IsTree(result) {
-			if findings := widgetcatalog.CheckTree(result); len(findings) > 0 {
-				return usageErr("--result refused, fix the widget and report again:\n%s", widgetcatalog.Format(findings))
+		switch {
+		case len(raw) > widgetcatalog.MaxTreeBytes || json.Unmarshal([]byte(raw), &result) != nil ||
+			(result["kind"] == nil && !widgetcatalog.IsWidget(result)):
+			if !checked {
+				return usageErr("--result expects a widget tree, a catalog block, or a typed JSON object up to 32 KiB")
 			}
-		} else if widgetcatalog.Envelope(result) {
-			if findings := widgetcatalog.Check(result); len(findings) > 0 {
-				return usageErr("--result refused, fix the fields and report again:\n%s", widgetcatalog.Format(findings))
+			artifacts = append(artifacts, map[string]any{"kind": "dot_invalid_result"})
+		default:
+			if !checked {
+				var findings []widgetcatalog.Error
+				if widgetcatalog.IsTree(result) {
+					findings = widgetcatalog.CheckTree(result)
+				} else if widgetcatalog.Envelope(result) {
+					findings = widgetcatalog.Check(result)
+				}
+				if len(findings) > 0 {
+					return usageErr("--result refused, fix the widget and report again:\n%s", widgetcatalog.Format(findings))
+				}
 			}
-		}
-		if result["kind"] == "widget" {
-			if err := c.saveDotWidget(result, runID); err != nil {
-				return err
+			if !checked && result["kind"] == "widget" {
+				if err := c.saveDotWidget(result, runID); err != nil {
+					return err
+				}
 			}
+			artifacts = append(artifacts, map[string]any{"kind": "dot_result", "result": result})
 		}
-		artifacts = append(artifacts, map[string]any{"kind": "dot_result", "result": result})
 	}
 	if raw := f.values["watch-plan"]; raw != "" {
 		var plan map[string]any
@@ -233,8 +305,20 @@ func (c *cli) dotReport(args []string) error {
 		}
 		artifacts = append(artifacts, map[string]any{"kind": "watch_plan", "plan": plan})
 	}
+	if strings.TrimSpace(f.values["rule-preset"]) != "" || strings.TrimSpace(f.values["rule-instruction"]) != "" {
+		artifacts = append(artifacts, map[string]any{
+			"kind":        "rule_upsert",
+			"presetKey":   strings.TrimSpace(f.values["rule-preset"]),
+			"title":       strings.TrimSpace(f.values["rule-title"]),
+			"instruction": strings.TrimSpace(f.values["rule-instruction"]),
+			"scope":       strings.TrimSpace(f.values["rule-scope"]),
+		})
+	}
+	if del := strings.TrimSpace(f.values["rule-delete"]); del != "" {
+		artifacts = append(artifacts, map[string]any{"kind": "rule_delete", "id": del})
+	}
 	if doc := strings.TrimSpace(f.values["doc"]); doc != "" {
-		if !strings.HasPrefix(doc, "https://") {
+		if !checked && !strings.HasPrefix(doc, "https://") {
 			return usageErr("--doc expects an HTTPS document URL")
 		}
 		artifacts = append(artifacts, map[string]any{"kind": "doc", "title": "Открыть документ", "url": doc})
@@ -321,6 +405,15 @@ func (c *cli) dotReport(args []string) error {
 	}
 	defer res.Body.Close()
 	answer, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
+	if res.StatusCode == http.StatusUnprocessableEntity {
+		var rejected struct {
+			Problems  []string `json:"problems"`
+			Remaining int      `json:"remaining"`
+		}
+		if json.Unmarshal(answer, &rejected) == nil && len(rejected.Problems) > 0 {
+			return fail("Отчёт не принят. Осталось исправлений: %d\n- %s", rejected.Remaining, strings.Join(rejected.Problems, "\n- "))
+		}
+	}
 	if res.StatusCode >= 300 {
 		return fmt.Errorf("the machine's agent refused the report (%d): %s", res.StatusCode, strings.TrimSpace(string(answer)))
 	}
@@ -362,5 +455,433 @@ func (c *cli) saveDotWidget(result map[string]any, runID string) error {
 	delete(result, "css")
 	delete(result, "js")
 	delete(result, "data")
+	return nil
+}
+
+// dotFilter is the cheap filter of Metis on this machine: the hub runs it here before the full sorting of an
+// event, with the request in HARNESS_ROUTINE_STATE (or stdin), and reads p from what it prints. --text-file judges a
+// text given whole (an eval), by the same path.
+func (c *cli) dotFilter(args []string) error {
+	f, err := parseFlags(args, map[string]string{"text-file": "text-file", "model": "model", "think": "think", "about-file": "about-file", "question": "question"})
+	if err != nil {
+		return err
+	}
+	var req dotsignal.Request
+	if path := f.values["text-file"]; path != "" {
+		text, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		req.Context, req.Event = string(text), json.RawMessage(`{}`)
+	} else {
+		raw := strings.TrimSpace(c.env.Getenv("HARNESS_ROUTINE_STATE"))
+		if raw == "" {
+			b, err := io.ReadAll(io.LimitReader(c.env.Stdin, 256<<10))
+			if err != nil {
+				return err
+			}
+			raw = strings.TrimSpace(string(b))
+		}
+		if json.Unmarshal([]byte(raw), &req) != nil {
+			return usageErr("harnessly dot filter: a request {model, think, about, event} in HARNESS_ROUTINE_STATE or stdin, or --text-file FILE")
+		}
+	}
+	if m := f.values["model"]; m != "" {
+		req.Model = m
+	}
+	if q := f.values["question"]; q != "" {
+		req.Question = q
+	}
+	if t := f.values["think"]; t != "" {
+		req.Think = t == "true" || t == "on" || t == "1"
+	}
+	if path := f.values["about-file"]; path != "" {
+		about, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		req.About = string(about)
+	}
+	if req.Model != "" && !dotsignal.AllowedModel(req.Model) {
+		return usageErr("--model: one of the cheap models: %s", strings.Join(dotsignal.Models(), ", "))
+	}
+	raw, err := c.request(http.MethodPost, "/api/cli/dot/filter", nil, req)
+	if err != nil {
+		return err
+	}
+	c.printRaw(raw)
+	return nil
+}
+
+// dotFilterReport shows the A/B of the cheap filter by arm, and sets its threshold or its model for chats.
+func (c *cli) dotFilterReport(args []string) error {
+	f, err := parseFlags(args, map[string]string{"days": "days", "threshold": "threshold", "chat-model": "chat-model"})
+	if err != nil {
+		return err
+	}
+	body := map[string]any{}
+	if v := f.values["days"]; v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 90 {
+			return usageErr("--days takes 1 to 90")
+		}
+		body["days"] = n
+	}
+	if v := f.values["threshold"]; v != "" {
+		x, err := strconv.ParseFloat(v, 64)
+		if err != nil || x <= 0 || x >= 1 {
+			return usageErr("--threshold takes a p between 0 and 1, e.g. 0.3")
+		}
+		body["threshold"] = x
+	}
+	if v := f.values["chat-model"]; v != "" {
+		if !dotsignal.AllowedModel(v) {
+			return usageErr("--chat-model: one of %s", strings.Join(dotsignal.Models(), ", "))
+		}
+		body["chatModel"] = v
+	}
+	raw, err := c.request(http.MethodPost, "/api/cli/dot/filter-report", nil, body)
+	if err != nil {
+		return err
+	}
+	if c.json {
+		c.printRaw(raw)
+		return nil
+	}
+	var r struct {
+		Config struct {
+			Threshold float64 `json:"threshold"`
+			ChatModel string  `json:"chatModel"`
+		} `json:"config"`
+		Days int `json:"days"`
+		Arms []struct {
+			Arm, Model                    string
+			Events, Passed, Failed, Cards int
+			Dislikes                      *int
+			CostUSD                       float64 `json:"costUsd"`
+			MedianMs                      int64   `json:"medianMs"`
+			Via                           []string
+		} `json:"arms"`
+	}
+	if err := json.Unmarshal(raw, &r); err != nil {
+		return err
+	}
+	c.out("Фильтр Метиса за %d дн.: порог %.2f, чаты — %s\n", r.Days, r.Config.Threshold, r.Config.ChatModel)
+	c.out("плечо\tмодель\tсобытий\tдальше\tкарточек\tдизлайков\tсбоев\t$\tмедиана\tпуть\n")
+	for _, a := range r.Arms {
+		dis := "—"
+		if a.Dislikes != nil {
+			dis = strconv.Itoa(*a.Dislikes)
+		}
+		c.out("%s\t%s\t%d\t%d\t%d\t%s\t%d\t%.4f\t%dms\t%s\n", a.Arm, a.Model, a.Events, a.Passed, a.Cards, dis, a.Failed, a.CostUSD, a.MedianMs, strings.Join(a.Via, ","))
+	}
+	return nil
+}
+
+// MetisMark ends a text that Metis wrote into a tracker or a wiki in the person's name: the things Metis
+// made are marked, so that the events about them are not taken for the person's own news.
+const MetisMark = connectors.MetisMark
+
+// viaMetis marks a text written inside a run of Metis; outside a run the text stays as it is.
+func (c *cli) viaMetis(text string) string {
+	if strings.TrimSpace(text) == "" || strings.Contains(text, MetisMark) {
+		return text
+	}
+	environ := c.env.Environ
+	if environ == nil {
+		environ = os.Environ
+	}
+	for _, kv := range environ() {
+		if k, v, _ := strings.Cut(kv, "="); strings.HasSuffix(k, dotRunSuffix) && v != "" {
+			return strings.TrimRight(text, "\n") + "\n\n" + MetisMark
+		}
+	}
+	return text
+}
+
+// dotCost shows what Metis spent by day and stage, the funnel of events and the filter's arms in money.
+func (c *cli) dotCost(args []string) error {
+	f, err := parseFlags(args, map[string]string{"days": "days", "from": "from", "to": "to", "zone": "zone"})
+	if err != nil {
+		return err
+	}
+	body := map[string]any{}
+	if v := f.values["days"]; v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 90 {
+			return usageErr("--days takes 1 to 90")
+		}
+		body["days"] = n
+	}
+	for _, k := range []string{"from", "to", "zone"} {
+		if v := f.values[k]; v != "" {
+			body[k] = v
+		}
+	}
+	raw, err := c.request(http.MethodPost, "/api/cli/dot/cost", nil, body)
+	if err != nil {
+		return err
+	}
+	if c.json {
+		c.printRaw(raw)
+		return nil
+	}
+	var r struct {
+		From, To, Zone string
+		CostUSD        float64 `json:"costUsd"`
+		Days           []struct {
+			Day      string
+			CostUSD  float64 `json:"costUsd"`
+			UsageUSD float64 `json:"usageUsd"`
+			Sessions int
+			Stages   []struct {
+				Stage               string
+				Calls, Unpriced     int
+				TokensIn, TokensOut int64
+				CostUSD             float64 `json:"costUsd"`
+			}
+			Arms []struct {
+				Arm, Model                string
+				Events, Passed, Cards     int
+				CostUSD, SortUSD, WorkUSD float64
+				Feedback                  map[string]int
+			}
+			Funnel struct{ Events, Addressed, Filtered, Skipped, Sorted, Cards, Work int }
+		}
+	}
+	if err := json.Unmarshal(raw, &r); err != nil {
+		return err
+	}
+	c.out("Метис %s — %s (%s): $%.4f\n", r.From, r.To, r.Zone, r.CostUSD)
+	for _, d := range r.Days {
+		c.out("\n%s  $%.4f  (usage_calls тех же сессий: $%.4f, сессий %d)\n", d.Day, d.CostUSD, d.UsageUSD, d.Sessions)
+		f := d.Funnel
+		c.out("  воронка: событий %d → по правилам %d, фильтр отсёк %d, иначе пропущено %d, разобрано %d, карточек %d, работа %d\n",
+			f.Events, f.Addressed, f.Filtered, f.Skipped, f.Sorted, f.Cards, f.Work)
+		c.out("  этап\tвызовов\tтокены вх/вых\t$\tбез цены\n")
+		for _, s := range d.Stages {
+			c.out("  %s\t%d\t%d/%d\t%.4f\t%d\n", s.Stage, s.Calls, s.TokensIn, s.TokensOut, s.CostUSD, s.Unpriced)
+		}
+		if len(d.Arms) > 0 {
+			c.out("  плечо\tмодель\tсобытий\tдальше\tкарточек\t$ фильтр\t$ разбор\t$ работа\tотметки\n")
+			for _, a := range d.Arms {
+				var marks []string
+				for k, n := range a.Feedback {
+					marks = append(marks, fmt.Sprintf("%s:%d", k, n))
+				}
+				sort.Strings(marks)
+				c.out("  %s\t%s\t%d\t%d\t%d\t%.4f\t%.4f\t%.4f\t%s\n", a.Arm, a.Model, a.Events, a.Passed, a.Cards, a.CostUSD, a.SortUSD, a.WorkUSD, strings.Join(marks, " "))
+			}
+		}
+	}
+	return nil
+}
+
+// dotCase reads and changes the cases of Metis through the hub, as the person of this machine.
+func (c *cli) dotCase(args []string) error {
+	if len(args) == 0 {
+		args = []string{"focus"}
+	}
+	rest := append([]string(nil), args[1:]...)
+	for i, a := range rest {
+		if a == "--all" {
+			rest[i] = "--all=1"
+		}
+	}
+	f, err := parseFlags(rest, map[string]string{"kind": "kind", "label": "label", "when": "when", "end": "end", "rrule": "rrule",
+		"wait": "wait", "duration": "duration", "anchor": "anchor", "offset": "offset", "from": "from", "thread": "thread", "dir": "dir",
+		"key": "key", "why": "why", "subject": "subject", "status": "status", "name": "name", "role": "role", "resolution": "resolution",
+		"if-match": "if-match", "keep": "keep", "tz": "tz", "precision": "precision", "all": "all"})
+	if err != nil {
+		return err
+	}
+	v := f.values
+	pos := f.pos
+	need := func(n int, usage string) error {
+		if len(pos) < n {
+			return usageErr("harnessly dot case %s %s", args[0], usage)
+		}
+		return nil
+	}
+	call := map[string]any{"action": args[0], "why": v["why"]}
+	if len(pos) > 0 {
+		call["id"] = pos[0]
+	}
+	switch args[0] {
+	case "list":
+		call["all"] = v["all"] != "" && v["all"] != "false"
+	case "focus", "questions", "missed":
+	case "get":
+		if err := need(1, "ID"); err != nil {
+			return err
+		}
+	case "mark":
+		if err := need(1, "ID --kind K --label TEXT [--when WHEN]"); err != nil {
+			return err
+		}
+		m := map[string]any{"kind": v["kind"], "label": v["label"], "when": v["when"], "endWhen": v["end"], "rrule": v["rrule"],
+			"wait": v["wait"], "duration": v["duration"], "anchorMark": v["anchor"], "offset": v["offset"], "awaitFrom": v["from"],
+			"awaitThread": v["thread"], "awaitDir": v["dir"], "key": v["key"], "tz": v["tz"], "precision": v["precision"], "why": v["why"]}
+		call["mark"] = m
+	case "mark-status":
+		if err := need(3, "ID MARK done|cancelled"); err != nil {
+			return err
+		}
+		call["markId"], call["status"] = pos[1], pos[2]
+	case "fact":
+		if err := need(2, "ID TEXT"); err != nil {
+			return err
+		}
+		call["fact"] = map[string]any{"text": strings.Join(pos[1:], " "), "subject": v["subject"], "status": v["status"], "why": v["why"]}
+	case "key":
+		if err := need(3, "ID KIND VALUE"); err != nil {
+			return err
+		}
+		call["action"], call["keys"] = "keys", []map[string]string{{"kind": pos[1], "value": pos[2]}}
+	case "member":
+		if err := need(2, "ID REF"); err != nil {
+			return err
+		}
+		call["member"] = map[string]any{"personRef": pos[1], "name": v["name"], "role": v["role"]}
+	case "phase":
+		if err := need(2, "ID PHASE"); err != nil {
+			return err
+		}
+		call["phase"], call["text"] = pos[1], v["resolution"]
+		if m := v["if-match"]; m != "" {
+			n, err := strconv.ParseInt(m, 10, 64)
+			if err != nil {
+				return usageErr("--if-match takes the case's version")
+			}
+			call["ifMatch"] = n
+		}
+	case "attention":
+		if err := need(2, "ID answered|irrelevant"); err != nil {
+			return err
+		}
+		call["text"] = pos[1]
+	case "merge":
+		if err := need(2, "ID INTO"); err != nil {
+			return err
+		}
+		call["into"] = pos[1]
+	case "undo":
+		if err := need(2, "ID ENTRY"); err != nil {
+			return err
+		}
+		call["entry"] = pos[1]
+	case "unlink":
+		if err := need(2, "ID EVENT"); err != nil {
+			return err
+		}
+		call["event"] = pos[1]
+	case "answer":
+		if err := need(1, "ID [--keep FACT] [TEXT]"); err != nil {
+			return err
+		}
+		call["keep"], call["text"] = v["keep"], strings.Join(pos[1:], " ")
+	default:
+		return usageErr("unknown dot case command %q", args[0])
+	}
+	raw, err := c.request(http.MethodPost, "/api/cli/dot/case", nil, call)
+	if err != nil {
+		return err
+	}
+	c.printRaw(raw)
+	return nil
+}
+
+// dotFeedback shows the person's marks on Metis's cards — by reason, the filter's calibration by arm, the misses —
+// or puts a mark on a card.
+func (c *cli) dotFeedback(args []string) error {
+	f, err := parseFlags(args, map[string]string{"days": "days", "message": "message", "reason": "reason", "note": "note"})
+	if err != nil {
+		return err
+	}
+	body := map[string]any{}
+	if v := f.values["days"]; v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 90 {
+			return usageErr("--days takes 1 to 90")
+		}
+		body["days"] = n
+	}
+	for _, k := range []string{"message", "reason", "note"} {
+		if v := f.values[k]; v != "" {
+			body[k] = v
+		}
+	}
+	if body["reason"] != nil && body["message"] == nil {
+		return usageErr("--reason needs --message ID")
+	}
+	raw, err := c.request(http.MethodPost, "/api/cli/dot/feedback", nil, body)
+	if err != nil {
+		return err
+	}
+	if c.json || body["message"] != nil {
+		c.printRaw(raw)
+		return nil
+	}
+	var r struct {
+		Days     int
+		ByReason map[string]int `json:"byReason"`
+		Arms     []struct {
+			Arm                                                          string
+			Labelled, Needed, NotNeeded, LostAtThreshold, CutAtThreshold int
+			CutAtSuggested                                               int
+			Threshold, Suggested, Brier                                  float64
+			Note                                                         string
+		}
+		Missed []struct {
+			MessageID, Reason, Source, Thread string
+			Importance                        int
+		}
+		Rules []string
+	}
+	if err := json.Unmarshal(raw, &r); err != nil {
+		return err
+	}
+	var reasons []string
+	for k, n := range r.ByReason {
+		reasons = append(reasons, fmt.Sprintf("%s:%d", k, n))
+	}
+	sort.Strings(reasons)
+	c.out("Отметки за %d дн.: %s\n", r.Days, strings.Join(reasons, " "))
+	c.out("плечо\tразмечено\tнужных\tненужных\tпорог\tпотеряно\tотсечено\tпредложено\tотсечёт\tBrier\n")
+	for _, a := range r.Arms {
+		c.out("%s\t%d\t%d\t%d\t%.2f\t%d\t%d\t%.2f\t%d\t%.3f\t%s\n", a.Arm, a.Labelled, a.Needed, a.NotNeeded, a.Threshold,
+			a.LostAtThreshold, a.CutAtThreshold, a.Suggested, a.CutAtSuggested, a.Brier, a.Note)
+	}
+	if len(r.Missed) > 0 {
+		c.out("Пропуски (нужное, показанное тихо или поздно): %d\n", len(r.Missed))
+		for _, m := range r.Missed {
+			c.out("  %s\t%s\tважность %d\t%s\n", m.MessageID, m.Reason, m.Importance, firstNonEmpty(m.Thread, m.Source))
+		}
+	}
+	for _, t := range r.Rules {
+		c.out("правило: %s\n", t)
+	}
+	return nil
+}
+
+// dotQuestions shows the shared queue of Metis's questions to the person or answers one.
+func (c *cli) dotQuestions(args []string) error {
+	body := map[string]any{"action": "list"}
+	switch {
+	case len(args) > 0 && args[0] == "answer":
+		if len(args) < 3 {
+			return usageErr("harnessly dot questions answer ID TEXT")
+		}
+		body = map[string]any{"action": "answer", "id": args[1], "text": strings.Join(args[2:], " ")}
+	case len(args) > 0 && args[0] == "--all":
+		body["all"] = true
+	case len(args) > 0:
+		return usageErr("harnessly dot questions [--all] | answer ID TEXT")
+	}
+	raw, err := c.request(http.MethodPost, "/api/cli/dot/questions", nil, body)
+	if err != nil {
+		return err
+	}
+	c.printRaw(raw)
 	return nil
 }

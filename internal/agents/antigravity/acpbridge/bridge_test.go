@@ -65,8 +65,14 @@ func fakeAgent() {
 		reply := func(result any) { write(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": result}) }
 		switch m.Method {
 		case "initialize":
-			reply(map[string]any{"protocolVersion": 1, "agentCapabilities": map[string]any{"sessionCapabilities": map[string]any{"resume": map[string]any{}}}})
+			reply(map[string]any{"protocolVersion": 1, "agentCapabilities": map[string]any{
+				"sessionCapabilities": map[string]any{"resume": map[string]any{}},
+				"_meta":               map[string]any{"antigravity": map[string]any{"systemPrompt": map[string]any{"append": true}}},
+			}})
 		case "session/new", "session/resume":
+			if dump := os.Getenv("FAKE_AGY_SESSION_DUMP"); dump != "" {
+				_ = os.WriteFile(dump, m.Params, 0o600)
+			}
 			reply(map[string]any{"sessionId": "11111111-2222-4333-8444-555555555555", "configOptions": options(model, effort, mode)})
 		case "session/set_config_option":
 			var p struct{ ConfigID, Value string }
@@ -330,5 +336,62 @@ func TestResolveAndBox(t *testing.T) {
 	}
 	if boxLines("", 20)[0] != ">" {
 		t.Fatal("an empty box is a lone >")
+	}
+}
+
+func TestBridgeSendsSystemPromptAndExtraMCP(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	dump := filepath.Join(dir, "session-params.json")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ended := make(chan error, 1)
+	go func() {
+		ended <- Run(ctx, Config{
+			Agy: exe, Cwd: dir,
+			Env:          append(os.Environ(), "FAKE_AGY_ACP=1", "FAKE_AGY_SESSION_DUMP="+dump),
+			SystemPrompt: "# harnessly workspace\nuse harnessly connectors",
+			MCP: []MCPServer{
+				{Name: "harnessly", Command: "/bin/harnessly", Args: []string{"antigravity-mcp"}},
+				{Name: "harnessly-hub", Command: "/bin/harnessly", Args: []string{"antigravity-mcp", "--path", "/api/cli/mcp-hub"}},
+			},
+		})
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(dump); err == nil {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	cancel()
+	if err := <-ended; err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatalf("bridge ended with unexpected error: %v", err)
+	}
+	raw, err := os.ReadFile(dump)
+	if err != nil {
+		t.Fatalf("session params not written: %v", err)
+	}
+	var got struct {
+		MCPServers []MCPServer `json:"mcpServers"`
+		Meta       struct {
+			Antigravity struct {
+				SystemPrompt struct {
+					Append string `json:"append"`
+				} `json:"systemPrompt"`
+			} `json:"antigravity"`
+		} `json:"_meta"`
+	}
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatalf("unmarshal %s: %v", raw, err)
+	}
+	if len(got.MCPServers) != 2 || got.MCPServers[1].Name != "harnessly-hub" {
+		t.Fatalf("mcpServers: %+v", got.MCPServers)
+	}
+	if got.Meta.Antigravity.SystemPrompt.Append != "# harnessly workspace\nuse harnessly connectors" {
+		t.Fatalf("systemPrompt.append: %q", got.Meta.Antigravity.SystemPrompt.Append)
 	}
 }

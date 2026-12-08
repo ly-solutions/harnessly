@@ -116,6 +116,12 @@ func (s *Service) tickReplay(ctx context.Context) error {
 		return err
 	}
 	tier, model := workerTierAndModel(run)
+	switch r.Model {
+	case "haiku":
+		tier, model = "fast", "haiku"
+	case "sonnet":
+		tier, model = "balanced", "sonnet"
+	}
 	startedRaw, err := s.d.Links.Do(ctx, machine, hubproto.OpConversationsStartReadOnly, map[string]any{
 		"prompt": prompt, "runId": run.ID, "resultToken": token, "timeoutSec": int(replayTimeout.Seconds()), "safetyMode": SafetyReadOnlyDraft,
 		"tier": tier, "model": model, "env": s.workerEnv(run, token),
@@ -266,7 +272,7 @@ func (s *Service) finishReplay(ctx context.Context, r replayRow, rep WorkerRepor
 			record.Note = "Воркер решил не показывать событие"
 		}
 	}
-	if r.Spend() >= replayBudgetUSD {
+	if r.Spend() >= replayBudget(r.Model) {
 		for i := range r.Events {
 			if r.Events[i].Status == RunQueued {
 				r.Events[i].Status = RunSkipped

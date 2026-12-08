@@ -19,6 +19,8 @@ expect:
         even_failed: true
       - called: '(harnessly\.|mcp__harnessly__)?watch_add'
         even_failed: true
+      - called: '.*watcher_create'
+        even_failed: true
       - called: Bash
         even_failed: true
         args: {command: 'harnessly (dot watch|trigger)'}

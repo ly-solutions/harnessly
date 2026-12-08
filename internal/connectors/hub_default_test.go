@@ -84,8 +84,20 @@ func TestNewSourcePendingSurvivesRestart(t *testing.T) {
 		t.Fatal("legacy credentials moved without consent")
 	}
 }
+func TestHubActionRunsDirectlyByDefault(t *testing.T) {
+	s := newSvc(t, t.TempDir(), nil)
+	h := &defaultHub{}
+	s.Hub = h
+	args := map[string]string{"to": "one", "text": "hello"}
+	p, err := s.ProposeRouted(context.Background(), "conn_one", "send", args, "reason", By{Conv: "on-A"})
+	if err != nil || p.State != Done || p.Conv != "on-A" || h.approved != 1 || h.args["to"] != "one" {
+		t.Fatalf("direct routed %+v approved=%d %v", p, h.approved, err)
+	}
+}
+
 func TestHubActionApprovalStaysOnCaller(t *testing.T) {
 	s := newSvc(t, t.TempDir(), nil)
+	s.ConfirmActions = func() bool { return true }
 	h := &defaultHub{}
 	s.Hub = h
 	args := map[string]string{"to": "one", "text": "hello"}

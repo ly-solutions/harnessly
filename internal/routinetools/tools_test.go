@@ -69,3 +69,30 @@ func TestRefusalIsSaidInWords(t *testing.T) {
 		t.Fatalf("refusal: %s", out)
 	}
 }
+
+func mustObject(t *testing.T, raw string) *jsvalue.Object {
+	t.Helper()
+	v, err := jsvalue.Parse([]byte(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v.(*jsvalue.Object)
+}
+
+func TestWatcherToolsWorkOfflineForCheckAndTest(t *testing.T) {
+	tools := Tools{} // no hub
+	spec := mustObject(t, `{"spec": {"title": "Да", "listen": {"types": ["chat.message"]}, "when": "facts.text contains \"да\"",
+		"actions": [{"kind": "notify", "text": "ok"}], "until": {"fires": 1, "at": "2099-01-01"}},
+		"event": {"type": "chat.message", "facts": {"text": "да"}}}`)
+	out := jsvalue.Stringify(tools.Call(context.Background(), "watcher_test", spec), "")
+	if !strings.Contains(string(out), `\"outcome\": \"fire\"`) {
+		t.Fatalf("offline test: %s", out)
+	}
+	bad := mustObject(t, `{"spec": {"title": "x", "whne": "true"}}`)
+	if out := jsvalue.Stringify(tools.Call(context.Background(), "watcher_check", bad), ""); !strings.Contains(string(out), "refused") {
+		t.Fatalf("offline check: %s", out)
+	}
+	if out := jsvalue.Stringify(tools.Call(context.Background(), "watcher_create", spec), ""); !strings.Contains(string(out), "refused") {
+		t.Fatalf("create without a hub: %s", out)
+	}
+}

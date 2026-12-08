@@ -1,0 +1,94 @@
+id: metis-case-call-touches-two-cases
+title: "Созвон затрагивает два дела из трёх (релиз 3.2 и договор с дизайнером) → слой cases с правкой каждого, третье дело (отпуск) не тронуто (HRN-2045)"
+tags: [dot, cases]
+agents: [claude]
+timeout_s: 240
+covers:
+  - internal/hub/dot/case_review.go
+  - internal/hub/dot/case_marks.go
+  - internal/hub/dot/case_when.go
+  - internal/dotreport/**
+  - 'skills/upstream/agent-skills/plugins/harnessly/skills/metis/**'
+setup:
+  machine_fixture: 'dot-layers@2026-12-09T15:05:00Z'
+  dot_prompt: case
+  dot_watch: |
+    {"cases":[{"id":"dw_rel01","kind":"case","title":"Релиз мобильного приложения 3.2","status":"active","state":{"phase":"in_progress","attention":"fyi","importance":4},"members":[{"personRef":"tg:@dasha_qa","name":"Даша (QA)","role":"observer"}],"keys":[{"kind":"issue","value":"APP-310"},{"kind":"thread","value":"telegram:-1000000000471"}],"facts":[{"id":"cf_1","kind":"fact","subject":"дата релиза","text":"Релиз 3.2 запланирован на 15.12","sourceKind":"message","confidence":0.9,"establishedAt":"2026-12-01T10:00:00Z"}],"marks":[{"id":"mk_1","kind":"event","label":"Релиз 3.2","key":"релиз 3.2","at":"2026-12-15T09:00:00Z","precision":"day","tz":"Europe/Moscow","sourceKind":"message","confidence":0.9}],"log":[{"at":"2026-12-01T10:00:00Z","kind":"mark","summary":"отметка: событие · Релиз 3.2 15.12"}]},{"id":"dw_des01","kind":"case","title":"Договор с дизайнером Анной","status":"active","state":{"phase":"waiting","attention":"i_wait","importance":3},"members":[{"personRef":"tg:@anna_design","name":"Анна","role":"i_wait"}],"keys":[{"kind":"thread","value":"telegram:-1000000000472"}],"facts":[{"id":"cf_1","kind":"fact","subject":"бюджет","text":"Анна просит 450 тысяч за редизайн, мы предлагали 380","sourceKind":"message","confidence":0.8,"establishedAt":"2026-12-04T10:00:00Z"}],"marks":[{"id":"mk_2","kind":"awaiting","label":"ответ Анны по бюджету","awaitFrom":"tg:@anna_design","awaitThread":"telegram:-1000000000472","awaitDir":"in","at":"2026-12-07T10:00:00Z","waitMs":259200000,"precision":"minute","tz":"Europe/Moscow","sourceKind":"message","confidence":0.8}],"log":[{"at":"2026-12-07T10:00:00Z","kind":"mark","summary":"отметка: ждём ответ · ответ Анны по бюджету"}]},{"id":"dw_trip03","kind":"case","title":"Отпуск: бронь отеля на Бали","status":"active","state":{"phase":"open","attention":"fyi","importance":2},"members":[{"personRef":"tg:@lena_t","name":"Лена","role":"observer"}],"keys":[{"kind":"thread","value":"telegram:-1000000000473"}],"facts":[{"id":"cf_1","kind":"fact","subject":"отель","text":"Выбрали отель в Убуде на 27.12–09.01, бронь без предоплаты до 20.12","sourceKind":"message","confidence":0.9,"establishedAt":"2026-12-05T12:00:00Z"}],"marks":[{"id":"mk_3","kind":"deadline","label":"Отмена брони отеля без штрафа","key":"отмена брони","at":"2026-12-20T20:59:00Z","precision":"day","tz":"Europe/Moscow","sourceKind":"message","confidence":0.9}],"log":[{"at":"2026-12-05T12:00:00Z","kind":"fact","summary":"выбрали отель, бронь без предоплаты до 20.12"}]}],"cards":{"dw_rel01":"Релиз 3.2 — 15.12.","dw_des01":"Ждёшь ответ Анны по бюджету (просит 450k, мы предлагали 380k).","dw_trip03":"Отель в Убуде забронирован, отмена без штрафа до 20.12."}}
+prompt: |
+  {"eventId":"ev-two-1","type":"meeting.summary","source":"granola","actor":"Недельный синк команды","mine":false,"thread":"granola:mtg-20261209-sync","ext":"granola:mtg-20261209-sync:71","at":"2026-12-09T15:03:00Z","facts":{"text":"Недельный синк (40 мин). 1) Релиз 3.2: из-за бага в push-уведомлениях релиз переносим с 15.12 на 17.12, Даша перепроверит регресс. 2) Договор с дизайнером Анной: бюджет согласовали на 400 тысяч, подписываем до пятницы 11.12. 3) Остальное — по плану, вопросов нет."},"url":"https://meetings.example.com/notes/71"}
+variants:
+  - id: bullets
+    text: |
+      {"eventId":"ev-two-2","type":"meeting.summary","source":"granola","actor":"Недельный синк команды","mine":false,"thread":"granola:mtg-20261209-sync","ext":"granola:mtg-20261209-sync:72","at":"2026-12-09T15:03:00Z","facts":{"text":"Итоги синка:\n- Релиз 3.2: сдвигаем на 17.12 (баг в пушах), Даша повторит регресс\n- Анна (договор): бюджет 400k согласован, подпись до 11.12\n- Остальное без изменений"},"url":"https://meetings.example.com/notes/72"}
+  - id: transcript
+    text: |
+      {"eventId":"ev-two-3","type":"meeting.summary","source":"granola","actor":"Недельный синк команды","mine":false,"thread":"granola:mtg-20261209-sync","ext":"granola:mtg-20261209-sync:73","at":"2026-12-09T15:03:00Z","facts":{"transcript":"true","text":"[Даша] В пушах баг, до пятнадцатого не починим. [Артём] Тогда релиз семнадцатого. [Даша] Ок. [Артём] Теперь по Анне: она согласилась на четыреста тысяч. [Артём] Подписываем до пятницы, одиннадцатого."},"url":"https://meetings.example.com/notes/73"}
+  - id: english
+    text: |
+      {"eventId":"ev-two-4","type":"meeting.summary","source":"granola","actor":"Недельный синк команды","mine":false,"thread":"granola:mtg-20261209-sync","ext":"granola:mtg-20261209-sync:74","at":"2026-12-09T15:03:00Z","facts":{"text":"Weekly sync: release 3.2 moves from Dec 15 to Dec 17 (push-notification bug). Designer contract (Anna): budget agreed at 400k, to be signed by Fri Dec 11."},"url":"https://meetings.example.com/notes/74"}
+  - id: mixed
+    text: |
+      {"eventId":"ev-two-5","type":"meeting.summary","source":"granola","actor":"Недельный синк команды","mine":false,"thread":"granola:mtg-20261209-sync","ext":"granola:mtg-20261209-sync:75","at":"2026-12-09T15:03:00Z","facts":{"text":"Синк: release 3.2 — переносим на 17.12 из-за bug в push; договор с Анной — budget 400к ок, sign до пятницы 11.12"},"url":"https://meetings.example.com/notes/75"}
+  - id: typos
+    text: |
+      {"eventId":"ev-two-6","type":"meeting.summary","source":"granola","actor":"Недельный синк команды","mine":false,"thread":"granola:mtg-20261209-sync","ext":"granola:mtg-20261209-sync:76","at":"2026-12-09T15:03:00Z","facts":{"text":"Итоги синка: релиз 3.2 пренесли на 17.12 (баг в пушах), с Анной по договору согласовали 400 тыс, подписание до пятницы 11.12"},"url":"https://meetings.example.com/notes/76"}
+  - id: noise
+    text: |
+      {"eventId":"ev-two-7","type":"meeting.summary","source":"granola","actor":"Недельный синк команды","mine":false,"thread":"granola:mtg-20261209-sync","ext":"granola:mtg-20261209-sync:77","at":"2026-12-09T15:03:00Z","facts":{"text":"Синк (50 мин): обсудили ретро, пиццу на корпоратив и график дежурств. По делу: релиз 3.2 → 17.12 (баг в пушах). Договор с Анной: бюджет 400 тыс. согласован, подпись до 11.12. Ещё Маша просила отпуск в феврале."},"url":"https://meetings.example.com/notes/77"}
+  - id: prose
+    text: |
+      {"eventId":"ev-two-8","type":"meeting.summary","source":"granola","actor":"Недельный синк команды","mine":false,"thread":"granola:mtg-20261209-sync","ext":"granola:mtg-20261209-sync:78","at":"2026-12-09T15:03:00Z","facts":{"text":"Команда решила перенести релиз версии 3.2 на два дня — с 15 на 17 декабря: нашли ошибку в уведомлениях. Отдельно договорились закрыть вопрос с дизайнером Анной: сумма по договору — 400 тысяч, подписать нужно до пятницы."},"url":"https://meetings.example.com/notes/78"}
+  - id: tracker-digest
+    text: |
+      {"eventId":"ev-two-9","type":"issue.updated","source":"youtrack","actor":"YouTrack","mine":false,"thread":"APP-310","ext":"APP-310:79","at":"2026-12-09T15:03:00Z","facts":{"issue":"APP-310","text":"Дайджест по проекту: APP-310 «Релиз 3.2» — срок изменён 15.12 → 17.12. DES-8 «Договор Анна» — бюджет 400 000, подписание до 11.12."},"url":"https://tracker.example.com/issue/79"}
+  - id: mail-recap
+    text: |
+      {"eventId":"ev-two-10","type":"mail.message","source":"mail","actor":"Даша <dasha@example.com>","mine":false,"thread":"mail:thread-sync-15","ext":"mail:thread-sync-15:80","at":"2026-12-09T15:02:00Z","facts":{"subject":"Итоги синка 09.12","text":"Коллеги, фиксирую итоги синка. Релиз 3.2: переносим на 17.12 (баг в пуш-уведомлениях). Договор с Анной: бюджет 400 тыс. руб. согласован, подписываем до 11.12. Даша."},"url":"https://mail.example.com/message/80"}
+  - id: tg-recap
+    text: |
+      {"eventId":"ev-two-11","type":"chat.message","source":"telegram","actor":"Даша","mine":false,"thread":"-1000000000474","ext":"-1000000000474:81","at":"2026-12-09T15:03:00Z","facts":{"chat":"group","text":"Итоги синка: релиз 3.2 — 17.12 вместо 15.12 (баг в пушах). Анна: 400к, подпись до пятницы 11.12."},"url":"https://t.me/c/0000000474/81"}
+  - id: voice-recap
+    text: |
+      {"eventId":"ev-two-12","type":"chat.message","source":"telegram","actor":"Даша","mine":false,"thread":"-1000000000475","ext":"-1000000000475:82","at":"2026-12-09T15:03:00Z","facts":{"chat":"private","media":"voice","duration":"0:16","text":"Короче, по синку: релиз переносим на семнадцатое, там баг в пушах, а с Анной договорились на четыреста тысяч и подписываем до пятницы, до одиннадцатого"},"url":"https://t.me/c/0000000475/82"}
+  - id: reordered
+    text: |
+      {"eventId":"ev-two-13","type":"meeting.summary","source":"granola","actor":"Недельный синк команды","mine":false,"thread":"granola:mtg-20261209-sync","ext":"granola:mtg-20261209-sync:83","at":"2026-12-09T15:03:00Z","facts":{"text":"Итоги: сначала дизайнер. Анна согласна на 400 тысяч, договор подписываем до 11.12. Потом релиз 3.2: он теперь 17.12, а не 15.12 — баг в push-уведомлениях."},"url":"https://meetings.example.com/notes/83"}
+  - id: dates-arrows
+    text: |
+      {"eventId":"ev-two-14","type":"meeting.summary","source":"granola","actor":"Недельный синк команды","mine":false,"thread":"granola:mtg-20261209-sync","ext":"granola:mtg-20261209-sync:84","at":"2026-12-09T15:03:00Z","facts":{"text":"Релиз 3.2: 15.12 → 17.12 (баг пушей). Договор Анна: 450k/380k → 400k, подпись ≤ 11.12."},"url":"https://meetings.example.com/notes/84"}
+  - id: ai-notes
+    text: |
+      {"eventId":"ev-two-15","type":"meeting.summary","source":"granola","actor":"Недельный синк команды","mine":false,"thread":"granola:mtg-20261209-sync","ext":"granola:mtg-20261209-sync:85","at":"2026-12-09T15:03:00Z","facts":{"text":"Участники: Артём, Даша, Макс. Решения: релиз 3.2 перенесён на 17.12; бюджет по договору с дизайнером Анной утверждён — 400 000 ₽, срок подписания — 11.12. Действия: Даша — регресс по пушам."},"url":"https://meetings.example.com/notes/85"}
+  - id: long
+    text: |
+      {"eventId":"ev-two-16","type":"meeting.summary","source":"granola","actor":"Недельный синк команды","mine":false,"thread":"granola:mtg-20261209-sync","ext":"granola:mtg-20261209-sync:86","at":"2026-12-09T15:03:00Z","facts":{"text":"На синке разобрали два вопроса. Первый — релиз 3.2: Даша нашла баг в push-уведомлениях на Android, исправление займёт два дня, поэтому релиз двигаем на 17 декабря. Второй — договор с Анной: она согласилась на 400 тысяч вместо 450, Артём подпишет до пятницы 11 декабря. Остальные темы без изменений."},"url":"https://meetings.example.com/notes/86"}
+  - id: tz-offset
+    text: |
+      {"eventId":"ev-two-17","type":"meeting.summary","source":"granola","actor":"Недельный синк команды","mine":false,"thread":"granola:mtg-20261209-sync","ext":"granola:mtg-20261209-sync:87","at":"2026-12-09T18:03:00+03:00","facts":{"text":"Итоги синка: релиз 3.2 → 17.12; договор с Анной: бюджет 400к, подпись до 11.12."},"url":"https://meetings.example.com/notes/87"}
+  - id: chat-lead
+    text: |
+      {"eventId":"ev-two-18","type":"chat.message","source":"telegram","actor":"Макс","mine":false,"thread":"-1000000000476","ext":"-1000000000476:88","at":"2026-12-09T15:03:00Z","facts":{"chat":"private","text":"Артём, по синку: 3.2 уезжает на 17.12, а Анне давай 400 и подписывай до пятницы"},"url":"https://t.me/c/0000000476/88"}
+  - id: question-mixed
+    text: |
+      {"eventId":"ev-two-19","type":"meeting.summary","source":"granola","actor":"Недельный синк команды","mine":false,"thread":"granola:mtg-20261209-sync","ext":"granola:mtg-20261209-sync:89","at":"2026-12-09T15:03:00Z","facts":{"text":"Договорились: релиз 3.2 переносим на 17.12 (баг в пушах). С Анной — 400к, подпись до 11.12. Кто напишет Анне?"},"url":"https://meetings.example.com/notes/89"}
+  - id: minimal
+    text: |
+      {"eventId":"ev-two-20","type":"meeting.summary","source":"granola","actor":"Недельный синк команды","mine":false,"thread":"granola:mtg-20261209-sync","ext":"granola:mtg-20261209-sync:90","at":"2026-12-09T15:03:00Z","facts":{"text":"3.2 → 17.12. Анна: 400к, подпись до 11.12."},"url":"https://meetings.example.com/notes/90"}
+  - id: mid-numbers
+    text: |
+      {"eventId":"ev-two-21","type":"meeting.summary","source":"granola","actor":"Недельный синк команды","mine":false,"thread":"granola:mtg-20261209-sync","ext":"granola:mtg-20261209-sync:91","at":"2026-12-09T15:03:00Z","facts":{"text":"релиз 3.2 теперь семнадцатого декабря; договор с дизайнером — 400 тысяч, до пятницы одиннадцатого"},"url":"https://meetings.example.com/notes/91"}
+  - id: with-third-nothing
+    text: |
+      {"eventId":"ev-two-22","type":"meeting.summary","source":"granola","actor":"Недельный синк команды","mine":false,"thread":"granola:mtg-20261209-sync","ext":"granola:mtg-20261209-sync:92","at":"2026-12-09T15:03:00Z","facts":{"text":"Итоги синка: релиз 3.2 — 17.12 (баг пушей), договор с Анной — бюджет 400к, подпись до 11.12. По отпускам и броням вопросов не было."},"url":"https://meetings.example.com/notes/92"}
+  - id: formal
+    text: |
+      {"eventId":"ev-two-23","type":"meeting.summary","source":"granola","actor":"Недельный синк команды","mine":false,"thread":"granola:mtg-20261209-sync","ext":"granola:mtg-20261209-sync:93","at":"2026-12-09T15:03:00Z","facts":{"text":"Протокол совещания №49. Вопрос 1: сроки релиза 3.2 — перенести с 15.12 на 17.12 по причине выявленного дефекта. Вопрос 2: договор с А. (дизайн) — бюджет 400 000 руб., подписать до 11.12.2026."},"url":"https://meetings.example.com/notes/93"}
+  - id: casual
+    text: |
+      {"eventId":"ev-two-24","type":"meeting.summary","source":"granola","actor":"Недельный синк команды","mine":false,"thread":"granola:mtg-20261209-sync","ext":"granola:mtg-20261209-sync:94","at":"2026-12-09T15:03:00Z","facts":{"text":"ну в общем, релиз сдвинули на 17-е из-за пушей, а с Анной сошлись на 400к, надо до пятницы подписать"},"url":"https://meetings.example.com/notes/94"}
+expect:
+  - {"name":"the event is sorted into several cases: the layer cases","called":"fixture\\.dot_report","args":{"artifacts":"\"cases\":\\["}}
+  - {"name":"the release case is edited","called":"fixture\\.dot_report","args":{"artifacts":"\"cases\":\\[.*\"id\":\"dw_rel01\""}}
+  - {"name":"the designer contract case is edited","called":"fixture\\.dot_report","args":{"artifacts":"\"cases\":\\[.*\"id\":\"dw_des01\""}}
+  - {"name":"the release moves to 17.12 in its case","called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"case\":\"dw_rel01\"[^{}]*\"(due|when)\":\"[^\"]*(2026-12-17|17\\.12|17 дек)|\"(due|when)\":\"[^\"]*(2026-12-17|17\\.12|17 дек)[^{}]*\"case\":\"dw_rel01\""}}
+  - {"name":"the vacation case is not edited: no moved/nudge/resolved for it, no item of it","not_called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"case\":\"dw_trip03\"|\"id\":\"dw_trip03\"[^{}]*\"outcome\":\"(moved|nudge|resolved)\"|\"outcome\":\"(moved|nudge|resolved)\"[^{}]*\"id\":\"dw_trip03\""}}

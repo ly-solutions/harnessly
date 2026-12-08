@@ -116,6 +116,47 @@
 }
 
 /* The chat's head: its name and «⋯». */
+.hx-site__chat-picker {
+  min-width: 0;
+  max-width: 100%;
+}
+.hx-site__chat-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  height: 28px;
+  padding: 0 6px;
+  margin-left: -6px;
+  border: 0;
+  border-radius: var(--hx-radius-sm, 6px);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.hx-site__chat-switch:hover,
+.hx-site__chat-switch[aria-expanded='true'] {
+  background: var(--hx-bg-hover);
+}
+.hx-site__chat-chev {
+  flex: none;
+  color: var(--hx-fg-3);
+  transition: transform 160ms ease;
+}
+.hx-site__chat-switch[aria-expanded='true'] .hx-site__chat-chev {
+  transform: rotate(180deg);
+}
+.hx-site__chat-menu {
+  left: 0;
+  right: auto;
+  max-height: min(360px, calc(100dvh - 140px));
+  overflow-y: auto;
+}
+.hx-studio-bar__url {
+  cursor: default;
+}
 .hx-chatmenu {
   width: 268px;
 }

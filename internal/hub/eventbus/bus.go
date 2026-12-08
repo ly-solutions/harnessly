@@ -31,6 +31,10 @@ type Bus struct {
 	emitted  Emitted // told of events sent by API (emit.go)
 	emitDef  EmitLimit
 	emitMax  EmitLimit
+
+	contentKey []byte // the hub's master key for the sealed content of events (content.go)
+	// ContentRetention is how long a content lives; 0 keeps it DefaultContentRetention.
+	ContentRetention time.Duration
 }
 
 // DefaultRetention is how long an event stays in the journal by default.
@@ -234,6 +238,9 @@ func (b *Bus) appendIn(ctx context.Context, q store.Q, res []Outcome, valid int,
 		if _, err := q.Exec(ctx, `INSERT INTO bus_events (`+eventCols+`) VALUES `+strings.TrimSuffix(strings.Repeat(row+", ", len(chunk)), ", "), args...); err != nil {
 			return err
 		}
+		if err := b.keepContent(ctx, q, res, chunk, now); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -391,6 +398,9 @@ func (b *Bus) Sweep(ctx context.Context) (int64, error) {
 		keep = DefaultRetention
 	}
 	before := store.Ms(b.now().Add(-keep))
+	if _, err := b.db.Exec(ctx, `DELETE FROM bus_event_content WHERE expires_at < ?`, store.Ms(b.now())); err != nil {
+		return 0, err
+	}
 	total, err := b.sweepSignals(ctx)
 	if err != nil {
 		return total, err

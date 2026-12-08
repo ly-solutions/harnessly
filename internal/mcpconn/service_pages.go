@@ -180,7 +180,7 @@ var coreGuides = map[string]guide{
 		},
 		Steps: []string{
 			"Open Figma, then Settings and the Security tab.",
-			"In \"Personal access tokens\" press Generate new token, give it a name and read-only access to files.",
+			"In \"Personal access tokens\" press Generate new token, give it a name and access to files.",
 			"Copy the token (it starts with figd_; it is shown once) and paste it below.",
 			"Press Connect. The first start downloads the server and takes a minute or two.",
 		},
@@ -234,8 +234,8 @@ var coreGuides = map[string]guide{
 		"Google Slides API", "https://console.cloud.google.com/apis/library/slides.googleapis.com",
 		"https://developers.google.com/slides/api/guides/overview"),
 	"google-analytics": {
-		About:   "Google Analytics 4 counts visits to your site and app. This is Google's own server: the agent builds reports, compares periods and looks at the live audience. It reads through a service account that you give access to your property.",
-		AboutRu: "Google Analytics 4 считает визиты на сайт и в приложение. Это официальный сервер Google: агент соберёт отчёт, сравнит периоды и посмотрит аудиторию прямо сейчас. Читает через сервисный аккаунт, которому вы даёте доступ к ресурсу.",
+		About:   "Google Analytics 4 counts visits to your site and app. This is Google's own server: the agent builds reports, compares periods, looks at the live audience and manages GA4 settings (read and write by default; set ANALYTICS_MCP_ALLOW_WRITE to false for read-only).",
+		AboutRu: "Google Analytics 4 считает визиты на сайт и в приложение. Это официальный сервер Google: агент соберёт отчёт, сравнит периоды, посмотрит аудиторию и настроит GA4 (чтение и запись по умолчанию; укажите false в ANALYTICS_MCP_ALLOW_WRITE, если нужно только чтение).",
 		Can: []string{
 			"List the accounts and properties you can see",
 			"Build a report by dimensions and metrics for any period",
@@ -251,13 +251,13 @@ var coreGuides = map[string]guide{
 		Steps: []string{
 			"In Google Cloud open IAM, then Service accounts, and create an account (or take one you have).",
 			"In its Keys tab add a key of type JSON: a file downloads.",
-			"In Google Analytics open Admin, Property access management, and add the account's email with the Viewer role.",
+			"In Google Analytics open Admin, Property access management, and add the account's email with the role you want (Editor for read and write, or Viewer for read-only).",
 			"Also switch on the Google Analytics Data API and Admin API in the project, paste the file's contents below and press Connect.",
 		},
 		StepsRu: []string{
 			"В Google Cloud откройте IAM, затем «Сервисные аккаунты» и создайте аккаунт (или возьмите свой).",
 			"На вкладке «Ключи» добавьте ключ типа JSON: скачается файл.",
-			"В Google Analytics откройте «Администратор», «Управление доступом к ресурсу» и добавьте email этого аккаунта с ролью «Читатель».",
+			"В Google Analytics откройте «Администратор», «Управление доступом к ресурсу» и добавьте email этого аккаунта с нужной ролью («Редактор» для чтения и записи или «Читатель» только для просмотра).",
 			"Включите в проекте Google Analytics Data API и Admin API, вставьте содержимое файла ниже и нажмите «Подключить».",
 		},
 		Links: []Link{

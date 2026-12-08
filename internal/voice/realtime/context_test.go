@@ -153,3 +153,66 @@ func TestDigestReadsAndAnswersItself(t *testing.T) {
 		t.Fatal("the agent mode still hands over")
 	}
 }
+
+func TestMemoryNotesAllPrioritizesUserPinnedFeedbackAndDeduplicates(t *testing.T) {
+	d1, d2 := t.TempDir(), t.TempDir()
+	writeMemory(t, d1, "owner", "user", "Профиль пользователя", "# Кто\n\nЗвать Саша, общаться на ты и по-свойски.")
+	pinnedRaw := "---\nname: pin\ndescription: Закреплённое правило\nmetadata:\n  pinned: true\n  type: project\n---\n\nДетали\n"
+	if err := os.WriteFile(filepath.Join(d1, "pin.md"), []byte(pinnedRaw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	writeMemory(t, d2, "fb", "feedback", "Отвечать коротко", "тело")
+	writeMemory(t, d2, "fb_dup", "feedback", "Отвечать коротко", "дубль")
+
+	got := MemoryNotesAll(d1, d2, d1)
+	if len(got) != 3 {
+		t.Fatalf("want 3 prioritized notes, got %q", got)
+	}
+	if !strings.Contains(got[0], "Профиль пользователя") || !strings.Contains(got[0], "Звать Саша") {
+		t.Fatalf("user memory with excerpt must come first: %q", got[0])
+	}
+	if got[1] != "Закреплённое правило" || got[2] != "Отвечать коротко" {
+		t.Fatalf("order wrong: %q", got)
+	}
+}
+
+func TestAssistantCallLoadsNotesAndHistoryWithoutConv(t *testing.T) {
+	f, srv := newFake(t)
+	var primed map[string]int
+	s := New(Config{
+		Dir:       t.TempDir(),
+		Tokens:    TokenFunc(func() (Token, bool) { return Token{Access: "tok-secret"}, true }),
+		Endpoints: Endpoints{Call: srv.URL + "/codex", Live: "ws" + strings.TrimPrefix(srv.URL, "http") + "/live"},
+		Notes:     func(conv string) []string { return []string{"Звать Саша, на ты"} },
+		History: func(mode, conv string) []HistoryLine {
+			if mode != ModeAssistant {
+				return nil
+			}
+			return []HistoryLine{
+				{Role: "user", Text: "Смотрел Голодные игры"},
+				{Role: "assistant", Text: "Попробуй Сквозь снег"},
+			}
+		},
+		Primed: func(_ string, sizes map[string]int) { primed = sizes },
+	})
+	_ = s.SaveSettings(Settings{Subscription: true})
+	if _, err := s.Start(context.Background(), CallInput{SDP: "v=0", Mode: ModeAssistant}); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	sess := f.body["session"].(map[string]any)
+	f.mu.Unlock()
+	items, _ := sess["initial_items"].([]any)
+	if len(items) != 1 {
+		t.Fatalf("expected initial_items with notes and history, got %v", sess["initial_items"])
+	}
+	text := items[0].(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
+	for _, want := range []string{"Звать Саша", "User: Смотрел Голодные игры", "Assistant: Попробуй Сквозь снег"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("%q not in %q", want, text)
+		}
+	}
+	if primed["notes"] != 1 || primed["history"] != 2 {
+		t.Fatalf("primed %v", primed)
+	}
+}

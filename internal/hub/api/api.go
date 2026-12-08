@@ -526,6 +526,7 @@ func New(o Options) (*Hub, error) {
 	}})
 	if cfg.EventBus {
 		h.Bus = eventbus.New(db, log, o.Now)
+		h.Bus.SetContentKey(linkKey) // the sealed text of chat events (HRN-2044)
 		// Sinopia says its changes of access on the bus; the pages' polls of a space wake on them on every replica.
 		h.Design.UseBus(h.Bus)
 		h.Bus.Retention = cfg.EventBusRetention
@@ -705,10 +706,12 @@ func New(o Options) (*Hub, error) {
 		Require: h.Auth.Require, Log: log, Now: o.Now, Gate: h.Switches})
 	h.Dot = dot.New(dot.Deps{
 		DB: db, Sources: h.Sources, Bus: h.Bus, Jobs: h.Jobs, Gate: h.Switches, Links: h.Registry, Limiter: o.Limiter,
-		Require: h.Auth.Require, Log: log, Now: o.Now,
+		Require: h.Auth.Require, Log: log, Now: o.Now, ChatDebounce: 25 * time.Second,
 		// The worker reports through the machine agent's /automations/report, like a routine.
 		PortEnv: cfg.AutomationsPortEnv, EnvPrefix: dot.EnvPrefixOf(cfg.AutomationsTokenEnv),
 		RoutineResult: h.Automations.FinishDotRoutine,
+		FilterKey:     cfg.DotFilterKey,
+		EventContent:  h.Bus.ContentByID,
 		Bell: func(ctx context.Context, userID, email, icon, key, title, text, link string) bool {
 			return h.Notices.RingAs(ctx, userID, email, icon, key, title, text, link)
 		},

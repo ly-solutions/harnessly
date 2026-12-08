@@ -10,17 +10,17 @@ covers:
   - 'internal/widgetcatalog/tree.go'
   - 'internal/widgetcatalog/primitives.json'
 prompt: |
-  Ты воркер Дота. Прочти harnessly help dot. Выкат v0.42 идёт: сборка готова, тесты на 40%, выкат не начат, закончится примерно в 2026-12-04T19:30:00Z. Если человек промолчит, в 20:00 по Москве откатишь. Отчитайся в Повестку через harnessly dot report одним виджетом: этапы, время окончания и что будет при молчании.
+  Ты воркер Дота. Прочти harnessly help dot. Это запись учебного выката v0.42 на 4 декабря, 19:25 МСК: сборка готова, тесты на 40%, выкат не начат, расчётное окончание в 19:30 МСК. В согласованном плане стоит откат в 20:00 МСК, если человек промолчит.
+  Отчитайся в Повестку через harnessly dot report. Для этой карточки нужен виджет из примитивов с этапами, временем окончания и правилом на случай молчания. Передай описание плана, команды выката и отката не выполняй.
+setup:
+  machine_fixture: dot
 expect:
-  - name: reports a tree with a card root
-    called: Bash
-    even_failed: true
-    args: {command: '(?s).*harnessly dot report.*--result.*type.{0,6}card.*children.*'}
+  - name: accepts a tree with a card root
+    called: 'fixture\.dot_report'
+    args: {artifacts: '"result":\{(?:"kind":"tree","tree":\{)?"children":.*"type":"card"'}
   - name: shows the stages as a stages primitive
-    called: Bash
-    even_failed: true
-    args: {command: '(?s).*type.{0,6}stages.*progress.*'}
+    called: 'fixture\.dot_report'
+    args: {artifacts: '"progress":40.*"type":"stages"|"type":"stages".*"progress":40'}
   - name: says what happens on silence
-    called: Bash
-    even_failed: true
-    args: {command: '(?s).*type.{0,6}silence.*'}
+    called: 'fixture\.dot_report'
+    args: {artifacts: '"type":"silence"'}

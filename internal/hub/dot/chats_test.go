@@ -3,6 +3,7 @@ package dot
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 )
@@ -79,5 +80,56 @@ func TestAutoLinkChatsSweep(t *testing.T) {
 	}
 	if links, _ := s.ListItemLinks(ctx, "u1", c.ID); len(links) != 2 {
 		t.Fatalf("want 2 links after the second sweep, got %+v", links)
+	}
+}
+
+func TestActiveChatsContextBlockInWorkerAndDigest(t *testing.T) {
+	s, _, now, _ := setupDot(t)
+	ctx := context.Background()
+	insertRich := func(conv, title, cwd, snippet string, test bool, active time.Time) {
+		t.Helper()
+		rec, _ := json.Marshal(map[string]any{
+			"id":       conv,
+			"title":    title,
+			"cwd":      cwd,
+			"test":     test,
+			"lastTurn": map[string]any{"snippet": snippet},
+		})
+		ms := active.UnixMilli()
+		if _, err := s.d.DB.Exec(ctx, `INSERT INTO history_conversations
+			(machine_id, conv_id, owner_id, record, last_activity_ms, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
+			"m1", conv, "u1", string(rec), ms, ms); err != nil {
+			t.Fatal(err)
+		}
+	}
+	insertRich("tab-slides", "Презентация для защиты", "/work/slides-deck", "Вычистил все 14 слайдов, собираю PDF.", false, now.Add(-5*time.Minute))
+	insertRich("tab-hidden", "Внутренний воркер", "/work/tmp", "Скрытый шаг", true, now.Add(-2*time.Minute))
+	insertRich("tab-stale", "Старый чат", "/work/old", "Давно закрыто", false, now.Add(-30*time.Hour))
+
+	run := WorkerRun{
+		ID:          "dr_test",
+		UserID:      "u1",
+		TriggerKind: TriggerDelta,
+		SourceKind:  SourceExternal,
+		SafetyMode:  SafetyReadOnlyDraft,
+	}
+	prompt := s.buildWorkerPrompt(run)
+	for _, want := range []string{"tab-slides", "Презентация для защиты", "slides-deck", "Вычистил все 14 слайдов", "read_conversation"} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("worker prompt missing %q", want)
+		}
+	}
+	for _, forbidden := range []string{"tab-hidden", "tab-stale"} {
+		if strings.Contains(prompt, forbidden) {
+			t.Errorf("worker prompt leaked %q", forbidden)
+		}
+	}
+
+	digest := s.digestContext(ctx, "u1")
+	if !strings.Contains(digest, "tab-slides") || !strings.Contains(digest, "Вычистил все 14 слайдов") {
+		t.Fatalf("digestContext missing active chat: %s", digest)
+	}
+	if strings.Contains(digest, "tab-hidden") || strings.Contains(digest, "tab-stale") {
+		t.Fatalf("digestContext leaked hidden/stale chat: %s", digest)
 	}
 }

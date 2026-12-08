@@ -1112,7 +1112,9 @@ const Shell = ({ owner }: IShellProps) => {
   const notices = useNotices({
     person: owner || 'local',
     currentId: besideId ?? currentId,
+    onDot: route.kind === ROUTE.dot,
     onOpenChat: openChat,
+    onOpenDot: () => openScreen({ kind: ROUTE.dot }),
   });
   useTurnSummaries();
   setHistoryPerson(owner || 'local');
@@ -1532,7 +1534,11 @@ const Shell = ({ owner }: IShellProps) => {
       }}
       dot={
         hubSwitches?.dot
-          ? { current: route.kind === ROUTE.dot, onOpen: () => openScreen({ kind: ROUTE.dot }) }
+          ? {
+              current: route.kind === ROUTE.dot,
+              unread: notices.notices.some((n) => n.chatId === '' && n.link === '/dot'),
+              onOpen: () => openScreen({ kind: ROUTE.dot }),
+            }
           : undefined
       }
       onNewChat={() => {
@@ -1638,6 +1644,8 @@ const Shell = ({ owner }: IShellProps) => {
           readOpened(item);
           setNotifications(null);
           if (item.chatId) openChat(item.chatId);
+          else if (item.link === '/dot') openScreen({ kind: ROUTE.dot });
+          else if (item.link) window.location.assign(item.link);
           else setMachineReveal((n) => n + 1);
         }}
       />

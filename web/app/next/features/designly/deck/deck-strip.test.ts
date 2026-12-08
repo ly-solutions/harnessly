@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { stripTurns } from '@/next/features/designly/deck/deck-strip';
+import { stripTurns, withThumbTry } from '@/next/features/designly/deck/deck-strip';
 
 describe('stripTurns', () => {
   it('asks for two pictures at a time, in the order of the strip', () => {
@@ -13,5 +13,13 @@ describe('stripTurns', () => {
 
   it('skips the slides without a picture and asks again for a picture that changed', () => {
     expect(stripTurns([null, 'a2', 'b', 'c'], new Set(['a1', 'b']))).toEqual([false, true, true, true]);
+  });
+});
+
+describe('withThumbTry', () => {
+  it('leaves the URL untouched on the first try and appends try=N on retries', () => {
+    expect(withThumbTry('/thumb?v=1&fresh=1', 0)).toBe('/thumb?v=1&fresh=1');
+    expect(withThumbTry('/thumb?v=1&fresh=1', 2)).toBe('/thumb?v=1&fresh=1&try=2');
+    expect(withThumbTry('/thumb', 1)).toBe('/thumb?try=1');
   });
 });

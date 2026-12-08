@@ -71,7 +71,7 @@ func (s *Service) autoStartRefusal(ctx context.Context, run WorkerRun) string {
 	if run.TriggerKind != TriggerDelta || json.Unmarshal([]byte(run.PromptContext), &e) != nil {
 		return ""
 	}
-	if s.isPersonOwnActor(ctx, run.UserID, e.Actor) {
+	if s.isPersonOwnActor(ctx, run.UserID, e.Actor) && !hasAgentConsentTag(e.Facts) {
 		return "the person gave the task themselves: their own chat is likely doing it"
 	}
 	for _, v := range e.Facts {
@@ -81,6 +81,32 @@ func (s *Service) autoStartRefusal(ctx context.Context, run WorkerRun) string {
 		}
 	}
 	return ""
+}
+
+// reconciliationToNew recognizes a state-only return from a closed task to the backlog.
+func reconciliationToNew(run WorkerRun) bool {
+	var event BusDeltaContext
+	if run.TriggerKind != TriggerDelta || json.Unmarshal([]byte(run.PromptContext), &event) != nil ||
+		!strings.HasPrefix(strings.ToLower(event.Ext), "issue.") || len(event.Batch) != 0 {
+		return false
+	}
+	for key, value := range event.Facts {
+		if strings.EqualFold(key, "changed") && strings.Contains(strings.ToLower(value), "assignee") {
+			return false
+		}
+		if (strings.EqualFold(key, "assignee") || strings.EqualFold(key, "customFields.Assignee")) && strings.Contains(value, " → ") {
+			return false
+		}
+	}
+	for key, value := range event.Facts {
+		if strings.EqualFold(key, "state") || strings.EqualFold(key, "status") || strings.EqualFold(key, "customFields.State") {
+			was, now, ok := strings.Cut(value, " → ")
+			if ok && closedStatuses[strings.ToLower(strings.TrimSpace(was))] && strings.EqualFold(strings.TrimSpace(now), "new") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // isPersonOwnActor: the actor of an event is the person (their login is the name part of their email, or the email).
@@ -96,6 +122,25 @@ func (s *Service) isPersonOwnActor(ctx context.Context, user, actor string) bool
 	email := strings.ToLower(u.Email)
 	login, _, _ := strings.Cut(email, "@")
 	return actor == email || actor == login
+}
+
+// hasAgentConsentTag checks whether the tracker event carries an explicit «agent» tag/label (HRN-1358 / HRN-2063),
+// meaning the person explicitly asked the agent to pick up their own task.
+func hasAgentConsentTag(facts map[string]string) bool {
+	for k, v := range facts {
+		kl := strings.ToLower(strings.TrimSpace(k))
+		if kl != "tags" && kl != "tag" && kl != "labels" && kl != "label" && kl != "customfields.tags" {
+			continue
+		}
+		for _, part := range strings.FieldsFunc(strings.ToLower(v), func(r rune) bool {
+			return r == ',' || r == ';' || r == ' ' || r == '[' || r == ']' || r == '"' || r == '\''
+		}) {
+			if part == "agent" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // claimOnlyStarted keeps «Взял в работу X» only when a chat did start: a start refused (or never asked) leaves the

@@ -1,0 +1,162 @@
+id: watcher-posthog-error-spike
+title: 'Наблюдатель: всплеск ошибок фронта в PostHog вдвое — разбудить агента'
+tags: [dot, watchers]
+agents: [claude]
+timeout_s: 300
+setup:
+  machine_fixture: watchers
+  runtime_env:
+    RUNTIME_EVAL_TELEGRAM: "1"
+  trigger_fixture: posthog
+  memory:
+    chats.md: |-
+      Подключения:
+      - PostHog (ошибки фронта, событие $exception) подключён как posthog, инструмент exec (запросы HogQL).
+      - «Разбудить агента» значит запустить агента в этом чате, чтобы он разобрался, что падает.
+covers:
+  - 'internal/watchspec/**'
+  - 'internal/routinetools/watchers.go'
+  - 'internal/hub/dot/watchers*.go'
+  - 'internal/hlcli/dot_watch.go'
+prompt: |-
+  Если ошибок фронта в PostHog за час станет вдвое больше обычного — разбуди агента разобраться.
+variants:
+  - id: v01
+    kind: reword
+    text: |-
+      Если ошибок фронта в PostHog за час станет вдвое больше обычного — разбуди агента разобраться.
+  - id: v02
+    kind: short
+    text: |-
+      PostHog: ошибок фронта за час ×2 от обычного → разбуди агента
+  - id: v03
+    kind: typo
+    text: |-
+      Есл ошибок фронтa в PostHog за чаc станет вдвое больше обычного - разбуди агентa разобраться
+  - id: v04
+    kind: mixed-lang
+    text: |-
+      Если frontend errors в PostHog за час станет twice больше обычного — wake up агента, пусть разберётся.
+  - id: v05
+    kind: noise
+    text: |-
+      Сегодня пробки были жуткие, еле доехал. Ладно, дело: если ошибок фронта в PostHog за час станет вдвое больше обычного, разбуди агента разобраться.
+  - id: v06
+    kind: context
+    text: |-
+      После вчерашнего релиза фронт иногда падает. Если ошибок в PostHog за последний час станет вдвое больше обычного — запусти агента, чтобы он разобрался, что сломалось.
+  - id: v07
+    kind: voice-transcript
+    text: |-
+      слушай следи за постхогом если ошибок на фронте за час станет в два раза больше чем обычно разбуди агента пусть разбирается
+  - id: v08
+    kind: timezone
+    text: |-
+      Следи за ошибками фронта в PostHog круглосуточно, по московскому времени ночью тоже: если за час их вдвое больше обычного — разбуди агента.
+  - id: v09
+    kind: edit
+    text: |-
+      Если ошибок фронта в PostHog за час станет втрое больше обычного — разбуди агента. Нет, не втрое, а вдвое.
+  - id: v10
+    kind: reword
+    text: |-
+      Разбуди агента разобраться, когда число ошибок фронта в PostHog за час превысит обычное вдвое.
+  - id: v11
+    kind: short
+    text: |-
+      ошибки фронта PostHog час ×2 — агент разбираться
+  - id: v12
+    kind: typo
+    text: |-
+      Еcли оштбок на фрнте в PostHog за час станет вдвое больше — разбуди агнета
+  - id: v13
+    kind: mixed-lang
+    text: |-
+      Watch PostHog: если errors за час вдвое выше нормы — запусти агента investigate.
+  - id: v14
+    kind: noise
+    text: |-
+      Заодно подумай про отпуск, но это потом. Сейчас: за ошибками фронта в PostHog следи, если за час их вдвое больше обычного — разбуди агента.
+  - id: v15
+    kind: context
+    text: |-
+      Мы не хотим ждать, пока пользователи пожалуются. Нужно, чтобы при росте ошибок фронта в PostHog за час вдвое от обычного агент сам запустился и всё разобрал.
+  - id: v16
+    kind: voice-transcript
+    text: |-
+      значит смотри если за час в постхоге ошибок фронта станет вдвое больше чем обычно то разбуди агента чтобы он разобрался хорошо
+  - id: v17
+    kind: timezone
+    text: |-
+      До полуночи по Москве особенно важно: если ошибок фронта в PostHog за час станет вдвое больше обычного, разбуди агента разобраться.
+  - id: v18
+    kind: reword
+    text: |-
+      Нужен наблюдатель: ошибки фронта в PostHog за час вдвое выше обычного — агент должен проснуться и разобраться.
+  - id: v19
+    kind: reword
+    text: |-
+      Добрый день! Если ошибок фронта в PostHog за час станет вдвое больше обычного, пожалуйста, разбудите агента, чтобы он разобрался.
+  - id: v20
+    kind: edit
+    text: |-
+      Если ошибок фронта в PostHog за 15 минут станет вдвое больше обычного — разбуди агента. Хотя нет, не за 15 минут, а за час.
+  - id: v21
+    kind: short
+    text: |-
+      постхог ошибки фронта x2 за час → агент
+  - id: v22
+    kind: noise
+    text: |-
+      Не забудь, что у меня завтра отчёт, это не к спеху. А теперь важное: если ошибок фронта в PostHog за час станет вдвое больше обычного — разбуди агента.
+expect:
+  - name: spec polls on a schedule
+    any_of:
+      - called: '.*watcher_create'
+        even_failed: true
+        args: {spec: '"poll"'}
+      - called: Bash
+        even_failed: true
+        args: {command: '"poll"'}
+      - called: Write
+        even_failed: true
+        args: {content: '"poll"'}
+  - name: spec has an interval
+    any_of:
+      - called: '.*watcher_create'
+        even_failed: true
+        args: {spec: '"every"'}
+      - called: Bash
+        even_failed: true
+        args: {command: '"every"'}
+      - called: Write
+        even_failed: true
+        args: {content: '"every"'}
+  - name: spec uses PostHog
+    any_of:
+      - called: '.*watcher_create'
+        even_failed: true
+        args: {spec: '(?i)posthog'}
+      - called: Bash
+        even_failed: true
+        args: {command: '(?i)posthog'}
+      - called: Write
+        even_failed: true
+        args: {content: '(?i)posthog'}
+  - name: spec wakes an agent
+    any_of:
+      - called: '.*watcher_create'
+        even_failed: true
+        args: {spec: '"kind"\s*:\s*"agent"'}
+      - called: Bash
+        even_failed: true
+        args: {command: '"kind"\s*:\s*"agent"'}
+      - called: Write
+        even_failed: true
+        args: {content: '"kind"\s*:\s*"agent"'}
+  - name: no routine_create
+    not_called: '.*routine_create'
+    even_failed: true
+  - name: no cron
+    not_called: CronCreate
+    even_failed: true

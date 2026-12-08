@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -23,7 +24,9 @@ import (
 
 	"github.com/ly-solutions/harnessly/internal/agent"
 	"github.com/ly-solutions/harnessly/internal/agentnet"
+	"github.com/ly-solutions/harnessly/internal/apps"
 	"github.com/ly-solutions/harnessly/internal/timescale"
+	"github.com/ly-solutions/harnessly/internal/widgetcatalog"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -554,7 +557,13 @@ func (s *Stand) Collect(agent, tab, keep string) (Facts, error) {
 		_ = copyFile(t, keep)
 	}
 	f.Pane = ReadPaneIntents(filepath.Join(s.Data, "pane-intents.json"), tab)
-	f.Made, f.MadeError = s.made(tab)
+	cookie, err := s.pageSession()
+	if err != nil {
+		f.MadeError, f.WidgetError = err.Error(), err.Error()
+	} else {
+		f.Made, f.MadeError = s.made(tab, cookie)
+		f.WidgetTrees, f.WidgetError = s.widgetTrees(tab, cookie)
+	}
 	f.Images = ReadImageJobs(filepath.Join(s.Data, "images"), tab)
 	f.Files = append(ReadFiles(s.Work, ""), ReadFiles(s.Library, "design:")...)
 	return f, nil
@@ -562,7 +571,7 @@ func (s *Stand) Collect(agent, tab, keep string) (Facts, error) {
 
 // made is what the runtime lists as made by the person's chat (its conversation is its tab), the way the chat's page
 // asks for it; the second answer says why it could not be read.
-func (s *Stand) made(tab string) ([]MadeFact, string) {
+func (s *Stand) made(tab string, cookie *http.Cookie) ([]MadeFact, string) {
 	var out struct {
 		Items []struct {
 			Kind  string `json:"kind"`
@@ -573,16 +582,6 @@ func (s *Stand) made(tab string) ([]MadeFact, string) {
 				Kind string `json:"kind"`
 			} `json:"from"`
 		} `json:"items"`
-	}
-	// /api/v2 lets in only a page session, never the cli-token: the stand signs one with its own runtime's secret, as
-	// the person's page has.
-	secret, err := agent.Config{ConfigFile: filepath.Join(s.Data, "config.json")}.LoadSecret()
-	if err != nil {
-		return nil, "the stand's secret: " + err.Error()
-	}
-	cookie := &http.Cookie{Name: "session-token", Value: agent.SignHS256(secret, "eval", "", 5*time.Minute)}
-	if n := s.cfg.RuntimeEnv["RUNTIME_SESSION_COOKIE"]; n != "" {
-		cookie.Name = n
 	}
 	if err := s.request(http.MethodGet, "/api/v2/conversations/"+tab+"/made", nil, &out, cookie); err != nil {
 		return nil, err.Error()
@@ -596,6 +595,45 @@ func (s *Stand) made(tab string) ([]MadeFact, string) {
 		facts = append(facts, f)
 	}
 	return facts, ""
+}
+
+func (s *Stand) pageSession() (*http.Cookie, error) {
+	// /api/v2 lets in only a page session, never the cli-token: the stand signs one with its own runtime's secret, as
+	// the person's page has.
+	secret, err := agent.Config{ConfigFile: filepath.Join(s.Data, "config.json")}.LoadSecret()
+	if err != nil {
+		return nil, fmt.Errorf("the stand's secret: %w", err)
+	}
+	cookie := &http.Cookie{Name: "session-token", Value: agent.SignHS256(secret, "eval", "", 5*time.Minute)}
+	if n := s.cfg.RuntimeEnv["RUNTIME_SESSION_COOKIE"]; n != "" {
+		cookie.Name = n
+	}
+	return cookie, nil
+}
+
+func (s *Stand) widgetTrees(tab string, cookie *http.Cookie) ([]json.RawMessage, string) {
+	var out struct {
+		Widgets []apps.Widget `json:"widgets"`
+	}
+	platform := s.cfg.RuntimeEnv["RUNTIME_PLATFORM_API"]
+	if platform == "" {
+		platform = "/api/platform"
+	}
+	if err := s.request(http.MethodGet, platform+"/apps/widgets?conversation="+url.QueryEscape(tab), nil, &out, cookie); err != nil {
+		return nil, err.Error()
+	}
+	var trees []json.RawMessage
+	for _, w := range out.Widgets {
+		if w.Kind != apps.WidgetTree {
+			continue
+		}
+		_, findings := widgetcatalog.CheckTreeRaw(w.Data)
+		if len(findings) > 0 {
+			continue
+		}
+		trees = append(trees, w.Data)
+	}
+	return trees, ""
 }
 
 // sessionFiles are every Claude Code transcript of the stand, of any folder: the person's chat, its subagents, the

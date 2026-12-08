@@ -1,0 +1,461 @@
+[
+ {
+  "id": "img01-deadline",
+  "kind": "photo",
+  "file": "data/img01-deadline.png",
+  "gold": [
+   [
+    "15 декабря"
+   ],
+   [
+    "18:00"
+   ],
+   [
+    "марина"
+   ]
+  ],
+  "mime": "image/png"
+ },
+ {
+  "id": "img02-chat",
+  "kind": "photo",
+  "file": "data/img02-chat.png",
+  "gold": [
+   [
+    "до среды"
+   ],
+   [
+    "договор"
+   ]
+  ],
+  "mime": "image/png"
+ },
+ {
+  "id": "img03-receipt",
+  "kind": "photo",
+  "file": "data/img03-receipt.png",
+  "gold": [
+   [
+    "205"
+   ],
+   [
+    "молоко"
+   ]
+  ],
+  "mime": "image/png"
+ },
+ {
+  "id": "img04-poster",
+  "kind": "photo",
+  "file": "data/img04-poster.png",
+  "gold": [
+   [
+    "21 декабря"
+   ],
+   [
+    "19:30"
+   ],
+   [
+    "смольная"
+   ]
+  ],
+  "mime": "image/png"
+ },
+ {
+  "id": "img05-ticket",
+  "kind": "photo",
+  "file": "data/img05-ticket.png",
+  "gold": [
+   [
+    "su 1234",
+    "su1234"
+   ],
+   [
+    "07:45",
+    "7:45"
+   ],
+   [
+    "10.01"
+   ]
+  ],
+  "mime": "image/png"
+ },
+ {
+  "id": "img06-english",
+  "kind": "photo",
+  "file": "data/img06-english.png",
+  "gold": [
+   [
+    "thursday"
+   ],
+   [
+    "14:00"
+   ],
+   [
+    "room 5"
+   ]
+  ],
+  "mime": "image/png"
+ },
+ {
+  "id": "img07-error",
+  "kind": "photo",
+  "file": "data/img07-error.png",
+  "gold": [
+   [
+    "connection refused"
+   ],
+   [
+    "5432"
+   ]
+  ],
+  "mime": "image/png"
+ },
+ {
+  "id": "img09-lowcontrast",
+  "kind": "photo",
+  "file": "data/img09-lowcontrast.png",
+  "gold": [
+   [
+    "30.12"
+   ],
+   [
+    "18 400",
+    "18400"
+   ]
+  ],
+  "mime": "image/png"
+ },
+ {
+  "id": "img10-rotated",
+  "kind": "photo",
+  "file": "data/img10-rotated.png",
+  "gold": [
+   [
+    "sunnyday2026"
+   ]
+  ],
+  "mime": "image/png"
+ },
+ {
+  "id": "img08-notext",
+  "kind": "photo",
+  "file": "data/img08-notext.png",
+  "gold": [
+   [
+    "текст: нет",
+    "текст: отсутствует",
+    "текста нет",
+    "нет текста",
+    "текст: —"
+   ]
+  ],
+  "mime": "image/png",
+  "note": "a fractal picture: nothing to read"
+ },
+ {
+  "id": "voc01-report",
+  "kind": "voice",
+  "file": "data/voc01-report.ogg",
+  "gold": [
+   [
+    "отчёт",
+    "отчет"
+   ],
+   [
+    "пятниц"
+   ],
+   [
+    "двенадцат",
+    "12"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 0
+ },
+ {
+  "id": "voc02-call",
+  "kind": "voice",
+  "file": "data/voc02-call.ogg",
+  "gold": [
+   [
+    "созвон"
+   ],
+   [
+    "сред"
+   ],
+   [
+    "15",
+    "пятнадцать"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 0
+ },
+ {
+  "id": "voc03-rent",
+  "kind": "voice",
+  "file": "data/voc03-rent.ogg",
+  "gold": [
+   [
+    "аренд"
+   ],
+   [
+    "42",
+    "сорок две"
+   ],
+   [
+    "недел"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 0
+ },
+ {
+  "id": "voc04-incident",
+  "kind": "voice",
+  "file": "data/voc04-incident.ogg",
+  "gold": [
+   [
+    "прод"
+   ],
+   [
+    "оплат"
+   ],
+   [
+    "срочно"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 0
+ },
+ {
+  "id": "voc05-english",
+  "kind": "voice",
+  "file": "data/voc05-english.ogg",
+  "gold": [
+   [
+    "contract"
+   ],
+   [
+    "friday"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 0
+ },
+ {
+  "id": "voc06-long",
+  "kind": "voice",
+  "file": "data/voc06-long.ogg",
+  "gold": [
+   [
+    "clickhouse",
+    "кликхаус",
+    "клик хаус"
+   ],
+   [
+    "март"
+   ],
+   [
+    "дима"
+   ],
+   [
+    "300",
+    "трёхсот",
+    "трехсот"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 0
+ },
+ {
+  "id": "voc07-short",
+  "kind": "voice",
+  "file": "data/voc07-short.ogg",
+  "gold": [
+   [
+    "давай"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 0
+ },
+ {
+  "id": "voc08-silence",
+  "kind": "voice",
+  "file": "data/voc08-silence.ogg",
+  "gold": [],
+  "mime": "audio/ogg",
+  "seconds": 5,
+  "expect_empty": true,
+  "note": "noise only: nothing may be invented"
+ },
+ {
+  "id": "vid01-round",
+  "kind": "video",
+  "file": "data/vid01-round.mp4",
+  "gold": [
+   [
+    "18 декабря",
+    "восемнадцат"
+   ],
+   [
+    "релиз"
+   ]
+  ],
+  "mime": "video/mp4",
+  "seconds": 8,
+  "round": true
+ },
+ {
+  "id": "vid02-sale",
+  "kind": "video",
+  "file": "data/vid02-sale.mp4",
+  "gold": [
+   [
+    "30"
+   ],
+   [
+    "31 декабря",
+    "конца года"
+   ]
+  ],
+  "mime": "video/mp4",
+  "seconds": 8,
+  "round": false
+ },
+ {
+  "id": "vid03-silent",
+  "kind": "video",
+  "file": "data/vid03-silent.mp4",
+  "gold": [
+   [
+    "25"
+   ],
+   [
+    "склад"
+   ]
+  ],
+  "mime": "video/mp4",
+  "seconds": 8,
+  "round": false
+ },
+ {
+  "id": "doc01-contract",
+  "kind": "document",
+  "file": "data/doc01-contract.pdf",
+  "gold": [
+   [
+    "0,1"
+   ],
+   [
+    "5 рабочих"
+   ]
+  ],
+  "mime": "application/pdf"
+ },
+ {
+  "id": "doc02-protocol",
+  "kind": "document",
+  "file": "data/doc02-protocol.docx",
+  "gold": [
+   [
+    "25 декабря"
+   ],
+   [
+    "300 тысяч"
+   ]
+  ]
+ },
+ {
+  "id": "doc03-budget",
+  "kind": "document",
+  "file": "data/doc03-budget.xlsx",
+  "gold": [
+   [
+    "43500",
+    "43 500"
+   ],
+   [
+    "аренд"
+   ]
+  ]
+ },
+ {
+  "id": "doc04-todo",
+  "kind": "document",
+  "file": "data/doc04-todo.txt",
+  "gold": [
+   [
+    "3 января"
+   ],
+   [
+    "убуд"
+   ]
+  ],
+  "mime": "text/plain"
+ },
+ {
+  "id": "doc05-long",
+  "kind": "document",
+  "file": "data/doc05-long.pdf",
+  "gold": [
+   [
+    "90 дней"
+   ]
+  ],
+  "mime": "application/pdf"
+ },
+ {
+  "id": "doc06-scan",
+  "kind": "document",
+  "file": "data/doc06-scan.pdf",
+  "gold": [
+   [
+    "15 декабря"
+   ],
+   [
+    "18:00"
+   ]
+  ],
+  "note": "a scan: no text layer"
+ },
+ {
+  "id": "lnk01-example",
+  "kind": "link",
+  "file": "data/",
+  "gold": [
+   [
+    "example domain"
+   ]
+  ],
+  "url": "https://example.com/"
+ },
+ {
+  "id": "lnk02-iana",
+  "kind": "link",
+  "file": "data/",
+  "gold": [
+   [
+    "iana"
+   ],
+   [
+    "reserved",
+    "example"
+   ]
+  ],
+  "url": "https://www.iana.org/help/example-domains"
+ },
+ {
+  "id": "lnk03-wiki",
+  "kind": "link",
+  "file": "data/",
+  "gold": [
+   [
+    "telegram"
+   ]
+  ],
+  "url": "https://en.wikipedia.org/wiki/Telegram_(software)"
+ }
+]

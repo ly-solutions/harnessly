@@ -170,14 +170,243 @@ if (DOT_ROUTE) {
         ],
       },
     ],
+    sources: [
+      { id: 's1', name: 'Telegram', label: 'личные и группы', enabled: true, broken: false },
+      { id: 's2', name: 'YouTrack', label: 'задачи HRN', enabled: true, broken: false },
+      { id: 's3', name: 'Grafana', label: 'алерты прода', enabled: true, broken: false },
+    ],
   };
+  let railData = {
+    alerts: [
+      {
+        caseId: 'al1',
+        title: 'Не входят на acme.example',
+        sub: 'Прод · горит 40 мин',
+        startedAt: at - 40 * 60_000,
+        text: 'После выката в 18:02 вход падает с ошибкой сессии, задело около 140 человек. Метис сравнивает с прошлой версией и предложит откат или фикс.',
+        cardMessageId: 'm4',
+      },
+      {
+        caseId: 'al2',
+        title: 'Возврат без аннуляции билета',
+        sub: 'Деньги · 12 мин',
+        startedAt: at - 12 * 60_000,
+        text: 'По заказу 0c7e9b29 ушёл возврат 1 500 ₽, а билет всё ещё активен. Партнёр спрашивает в рабочем чате.',
+        cardMessageId: 'm4',
+      },
+      {
+        caseId: 'al3',
+        title: 'Админку shop-admin правят по кругу',
+        sub: 'Конфиг · 25 мин',
+        startedAt: at - 25 * 60_000,
+        text: 'За час 11 правок боевой конфигурации без автора: одно значение переключается туда и обратно.',
+      },
+    ],
+    today: [
+      {
+        id: 't1',
+        kind: 'ev',
+        time: '09:00',
+        startAt: at - 9 * 3600e3,
+        title: 'Утренняя сводка',
+        past: true,
+        sub: '09:00 · прошла',
+        text: 'Сводка за ночь готова, лежит в регулярных задачах.',
+      },
+      {
+        id: 't3',
+        kind: 'ev',
+        time: '11:30',
+        startAt: at - 7 * 3600e3,
+        title: 'Стендап',
+        past: true,
+        sub: '11:30–11:45 · прошла',
+        text: 'Обсудили релиз harnessly и дежурство на выходных.',
+        people: [
+          { name: 'Пётр', role: 'бэкенд · Acme', nick: '@petr_k' },
+          { name: 'Алина', role: 'дизайн · Acme', nick: '@alina.design' },
+          { name: 'Денис', role: 'инфра · Acme', nick: '@den_ops' },
+          { name: 'Катя', role: 'продукт · Acme', nick: '@kate_p' },
+          { name: 'Олег', role: 'поддержка · Acme', nick: '@oleg_s' },
+        ],
+        artifacts: [
+          { title: 'Итоги стендапа', meta: '2 мин чтения', messageId: 'm1' },
+          { title: 'Запись', meta: '15 мин', messageId: 'm1' },
+        ],
+      },
+      {
+        id: 't5',
+        kind: 'task',
+        time: '15:00',
+        startAt: at - 3 * 3600e3,
+        title: 'Разбор триггеров Метиса',
+        past: true,
+        done: true,
+        sub: '15:00 · сделано',
+        text: 'Причину дублей нашли, фикс в работе — HRN-1984.',
+      },
+      {
+        id: 't7',
+        kind: 'now',
+        time: '18:42',
+        startAt: at,
+        title: 'Возврат 0c7e9b29',
+        duration: '48 мин',
+        sub: 'Сейчас · осталось 48 мин',
+        text: 'Проверить, аннулирован ли билет, и решить, возвращать ли деньги. Успеть до встречи с JOHN в 19:30.',
+        messageId: 'm4',
+      },
+      {
+        id: 'p1',
+        kind: 'par',
+        startAt: at + 1,
+        title: 'Влить HRN-2038',
+        duration: 'ждёт CI',
+        sub: 'параллельно · ждёт CI, ~6 мин',
+        text: 'Сборка идёт сама — как позеленеет, останется нажать «влить».',
+      },
+      {
+        id: 'p2',
+        kind: 'par',
+        startAt: at + 2,
+        title: 'Ответ партнёру ЛУЧ',
+        duration: 'черновик',
+        sub: 'параллельно · черновик готов',
+        text: 'Метис написал ответ про расхождение в выплатах. Нужно прочитать и отправить.',
+        artifacts: [{ title: 'Черновик ответа', meta: '1 мин чтения', messageId: 'm1' }],
+      },
+      {
+        id: 't8',
+        kind: 'ev',
+        time: '19:30',
+        startAt: at + 48 * 60_000,
+        title: 'Встреча с JOHN',
+        sub: '19:30–20:00 · через 48 мин',
+        text: 'Обсудить возврат по 0c7e9b29 и следующий шаг по интеграции Acme.',
+        link: { label: 'Google Meet', provider: 'Google Meet', url: 'https://meet.google.com/abc-defg-hij' },
+        people: [{ name: 'Анна', role: 'партнёр · Acme', nick: '@anna_px' }],
+        artifacts: [
+          { title: 'Подготовка', meta: '2 мин чтения', messageId: 'm1' },
+          { title: 'Итоги 28 ноября', meta: '3 мин чтения', messageId: 'm1' },
+        ],
+      },
+      {
+        id: 't10',
+        kind: 'task',
+        time: '21:00',
+        startAt: at + 140 * 60_000,
+        title: 'Бронь зала на баскетбол',
+        sub: 'До воскресенья',
+        text: 'В чате «Баскетбол» 3 голоса из 4. Как наберётся четвёртый — бронировать Смольную 12.',
+      },
+    ],
+    focus: {
+      items: [
+        {
+          caseId: 'f1',
+          title: 'Возврат 0c7e9b29',
+          why: 'Проверить аннуляцию билета до 19:30',
+          importance: 5,
+          dueLabel: 'до 19:30',
+          cardMessageId: 'm4',
+          updatedAt: at,
+        },
+      ],
+    },
+  };
+  const mockRoutines = {
+    routines: [
+      { id: 'r1', name: 'Утренняя сводка', enabled: true, next: [new Date(at + 14 * 3600e3).toISOString()] },
+      { id: 'r2', name: 'Сверка выплат', enabled: true, next: [new Date(at + 15 * 3600e3).toISOString()] },
+      { id: 'r3', name: 'Аналитика недели', enabled: true, next: [new Date(at + 48 * 3600e3).toISOString()] },
+      {
+        id: 'r4',
+        name: 'Разбор возвратов',
+        enabled: true,
+        next: [new Date(at + 24 * 3600e3).toISOString()],
+        routine: { words: 'Каждый день в 18:20' },
+      },
+      {
+        id: 'r5',
+        name: 'Дайджест партнёров',
+        enabled: true,
+        next: [new Date(at + 36 * 3600e3).toISOString()],
+        routine: { words: 'По понедельникам в 09:00' },
+      },
+    ],
+  };
+  const mockRuns = {
+    runs: [
+      {
+        id: 'run_live',
+        ruleId: 'r4',
+        status: 'running',
+        summary: 'Собрал 23 возврата, сверяю с билетами',
+        createdAt: new Date(at - 20 * 60_000).toISOString(),
+      },
+      {
+        id: 'run_1',
+        ruleId: 'r1',
+        status: 'done',
+        outcome: 'ok',
+        summary: 'Подготовил сводку за ночь · 3 мин чтения',
+        createdAt: new Date(at - 9 * 3600e3).toISOString(),
+        finishedAt: new Date(at - 9 * 3600e3 + 60_000).toISOString(),
+        result: {
+          summary:
+            'Ночью было тихо, кроме короткого сбоя radar-msk. Двое партнёров ответили, один ждёт договор. Выручка пятницы на 22% выше средней.',
+          artifacts: [
+            { title: 'Сводка за сегодня', meta: '3 мин чтения', url: 'https://docs.acme.example/demo' },
+          ],
+        },
+      },
+      {
+        id: 'run_2',
+        ruleId: 'r2',
+        status: 'done',
+        outcome: 'failed',
+        summary: 'Не сходится 12 400 ₽ — три выплаты ЛУЧ',
+        error: 'Три выплаты организатору ЛУЧ есть у нас, но их нет в реестре Т-Банка.',
+        createdAt: new Date(at - 8 * 3600e3).toISOString(),
+        finishedAt: new Date(at - 8 * 3600e3 + 60_000).toISOString(),
+      },
+      {
+        id: 'run_3',
+        ruleId: 'r3',
+        status: 'done',
+        outcome: 'ok',
+        summary: 'Подготовил 3 документа · выручка +18%',
+        createdAt: new Date(at - 26 * 3600e3).toISOString(),
+        finishedAt: new Date(at - 26 * 3600e3 + 60_000).toISOString(),
+        result: {
+          summary:
+            'Выручка +18% за неделю: рост дали два больших мероприятия в Питере, конверсия в покупку не изменилась.',
+          artifacts: [
+            { title: 'Выручка по дням', meta: '2 мин чтения', url: 'https://docs.acme.example/demo1' },
+            { title: 'Воронка покупки', meta: '2 мин чтения', url: 'https://docs.acme.example/demo2' },
+          ],
+        },
+      },
+    ],
+  };
+  const jsonResp = (data: unknown) =>
+    Promise.resolve(new Response(JSON.stringify(data), { headers: { 'content-type': 'application/json' } }));
   const realFetch = window.fetch.bind(window);
-  window.fetch = (input, init) =>
-    String(input).includes('/api/dot/state')
-      ? Promise.resolve(
-          new Response(JSON.stringify(state), { headers: { 'content-type': 'application/json' } }),
-        )
-      : realFetch(input, init);
+  window.fetch = (input, init) => {
+    const u = String(input);
+    if (u.includes('/api/dot/state')) return jsonResp(state);
+    if (u.includes('/api/dot/read')) return Promise.resolve(new Response(null, { status: 204 }));
+    if (u.includes('/api/dot/rail')) return jsonResp(railData);
+    if (u.includes('/api/dot/cases/focus')) return jsonResp(railData.focus);
+    if (u.includes('/api/dot/cases/') && u.includes('/attention')) {
+      const m = /\/api\/dot\/cases\/([^/]+)\/attention/.exec(u);
+      if (m) railData = { ...railData, alerts: railData.alerts.filter((a) => a.caseId !== m[1]) };
+      return jsonResp(railData.focus);
+    }
+    if (u.includes('/automations/routines')) return jsonResp(mockRoutines);
+    if (u.includes('/automations/runs')) return jsonResp(mockRuns);
+    return realFetch(input, init);
+  };
 }
 pinLocale(params.get('lang') === 'en' ? 'en' : 'ru');
 

@@ -196,3 +196,15 @@ func TestDotReportRefusesBadCatalogBlock(t *testing.T) {
 		t.Fatalf("valid block: exit %d sent %v: %s", code, sent, msg)
 	}
 }
+
+func TestViaMetisMarksOnlyInsideARun(t *testing.T) {
+	in := &cli{env: Env{Environ: func() []string { return []string{"PX_DOT_RUNID=run1"} }}}
+	got := in.viaMetis("Итоги недели")
+	if !strings.HasSuffix(got, MetisMark) || strings.Count(in.viaMetis(got), MetisMark) != 1 {
+		t.Fatalf("in a run: %q", got)
+	}
+	out := &cli{env: Env{Environ: func() []string { return []string{"HOME=/x"} }}}
+	if out.viaMetis("Итоги недели") != "Итоги недели" {
+		t.Fatal("outside a run the text stays")
+	}
+}

@@ -376,3 +376,33 @@ func TestSyncAgentsOneLocalServerTwoPorts(t *testing.T) {
 		t.Fatalf("note: %+v", rep.Outcomes)
 	}
 }
+
+func TestScanAgentsAntigravityAndHasAgent(t *testing.T) {
+	home := t.TempDir()
+	write(t, filepath.Join(home, ".claude.json"), `{"mcpServers": {"onlyclaude": {"type": "http", "url": "https://claude.example.com/mcp"}}}`)
+	write(t, filepath.Join(home, ".gemini", "config", "mcp_config.json"), `{"mcpServers": {
+		"docs": {"url": "http://127.0.0.1:18376/docs/mcp"},
+		"onlyagy": {"url": "https://agy.example.com/mcp"}
+	}}`)
+	found, skipped := scan(home)
+	if len(skipped) != 0 {
+		t.Fatalf("unexpected skipped: %+v", skipped)
+	}
+	s := New(t.TempDir(), newSecrets(), nil)
+	if _, err := s.SyncAgents(found, skipped); err != nil {
+		t.Fatal(err)
+	}
+	byName := map[string]Server{}
+	for _, srv := range mustList(t, s) {
+		byName[srv.Name] = srv
+	}
+	if cl := byName["onlyclaude"]; !cl.HasAgent("claude") || cl.HasAgent("codex") || cl.HasAgent("antigravity") {
+		t.Fatalf("onlyclaude HasAgent mismatch: %+v", cl.Agent)
+	}
+	if ag := byName["onlyagy"]; ag.HasAgent("claude") || ag.HasAgent("codex") || !ag.HasAgent("antigravity") {
+		t.Fatalf("onlyagy HasAgent mismatch: %+v", ag.Agent)
+	}
+	if d := byName["docs"]; !d.HasAgent("antigravity") || d.HasAgent("claude") || d.HasAgent("codex") {
+		t.Fatalf("docs HasAgent mismatch: %+v", d.Agent)
+	}
+}

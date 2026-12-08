@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/assistant"
 	"github.com/ly-solutions/harnessly/internal/gate"
 	"github.com/ly-solutions/harnessly/internal/journal"
 	"github.com/ly-solutions/harnessly/internal/memsync"
@@ -33,9 +34,28 @@ func voiceRouter(d deps) *router.Router {
 	}
 	claudeDir := env("CLAUDE_CONFIG_DIR", filepath.Join(d.Home, ".claude"))
 	projects := filepath.Join(claudeDir, "projects")
+	memRecall := router.MemoryRecaller(projects, memsync.AutoMemoryDir(claudeDir, d.Home))
+	recall := func(ctx context.Context, query string) []string {
+		out := memRecall(ctx, query)
+		talk := assistantService(d).Get("")
+		var lines []string
+		for _, l := range talk.Lines {
+			if (l.Role == assistant.RoleUser || l.Role == assistant.RoleAssistant) && strings.TrimSpace(l.Text) != "" {
+				who := "person"
+				if l.Role == assistant.RoleAssistant {
+					who = "assistant"
+				}
+				lines = append(lines, who+": "+l.Text)
+			}
+		}
+		if hits := router.MatchLines(lines, query, 4); len(hits) > 0 {
+			out = append(out, hits...)
+		}
+		return out
+	}
 	return &router.Router{
 		Ask:      router.First(own, router.CodexAsker("", model, "")),
-		Recall:   router.MemoryRecaller(projects, memsync.AutoMemoryDir(claudeDir, d.Home)),
+		Recall:   recall,
 		ReadChat: d.ReadChat,
 	}
 }

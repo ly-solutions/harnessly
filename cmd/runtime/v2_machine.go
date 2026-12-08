@@ -204,7 +204,7 @@ func (m *v2Tmux) Pane(session string) typist.Pane {
 	// While the terminal is off every write is checked against what is in the pane's foreground: text that reaches a
 	// bare shell runs as commands (see internal/chatguard).
 	pane := chatguard.Guarded(v2Pane{tm: m.tm, session: session, term: m.term, tall: &m.tall}, m.guard, func() string { return m.tm.PaneCurrentCommand(session) })
-	if m.nativeOwns != nil && m.nativeOwns(session) {
+	if m.nativeOwns != nil {
 		return nativeOwnedPane{Pane: pane, alive: func() bool { return m.nativeOwns(session) }}
 	}
 	return pane

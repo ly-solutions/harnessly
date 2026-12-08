@@ -3,7 +3,10 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-const css = readFileSync(new URL('./dot.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+const css =
+  readFileSync(new URL('./dot.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '') +
+  '\n' +
+  readFileSync(new URL('./dot-rail.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 const tokens = readFileSync(new URL('../../styles/tokens.css', import.meta.url), 'utf8');
 
 const RADIUS_PX = [8, 12, 18, 24, 999]; // --hx-radius-*

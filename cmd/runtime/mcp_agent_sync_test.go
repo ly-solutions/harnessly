@@ -1,0 +1,122 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/ly-solutions/harnessly/internal/mcpconn"
+)
+
+func TestAgentSyncIgnoresClaudeJSONMetadataChurn(t *testing.T) {
+	home := t.TempDir()
+	dataDir := t.TempDir()
+	claudePath := filepath.Join(home, ".claude.json")
+	write := func(body string) {
+		t.Helper()
+		if err := os.WriteFile(claudePath, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(`{"numStartups":1,"mcpServers":{"bridge":{"type":"http","url":"http://127.0.0.1:41001/mcp"}}}`)
+
+	probes := map[string]int{}
+	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	ms := mcpconn.New(filepath.Join(dataDir, "mcp.json"), nil, nil)
+	s := &agentSyncer{
+		d:       deps{Home: home, DataDir: dataDir},
+		ms:      ms,
+		checked: map[string]bool{},
+		now:     func() time.Time { return now },
+		ask:     func(mcpconn.AskKey) {},
+		reach: func(_ context.Context, u string) error {
+			probes[u]++
+			return nil
+		},
+	}
+
+	if _, err := s.Run(context.Background(), false); err != nil {
+		t.Fatal(err)
+	}
+	if probes["http://127.0.0.1:41001/mcp"] != 1 {
+		t.Fatalf("first sync probes = %d, want 1", probes["http://127.0.0.1:41001/mcp"])
+	}
+
+	// Claude Code rewrites unrelated metadata in ~/.claude.json every minute: must not rescan or re-probe.
+	now = now.Add(time.Minute)
+	write(`{"numStartups":2,"tipsHistory":{"a":1},"projects":{"/tmp/p":{"lastCost":0.12}},"mcpServers":{"bridge":{"type":"http","url":"http://127.0.0.1:41001/mcp"}}}`)
+	if _, err := s.Run(context.Background(), false); err != nil {
+		t.Fatal(err)
+	}
+	if probes["http://127.0.0.1:41001/mcp"] != 1 {
+		t.Fatalf("after metadata churn probes = %d, want 1", probes["http://127.0.0.1:41001/mcp"])
+	}
+}
+
+func TestAgentSyncRetryBackoffSkipsAlreadySyncedLoopback(t *testing.T) {
+	home := t.TempDir()
+	dataDir := t.TempDir()
+	claudePath := filepath.Join(home, ".claude.json")
+	cfg := `{"mcpServers":{
+		"healthy":{"type":"http","url":"http://127.0.0.1:41002/mcp"},
+		"down":{"type":"http","url":"http://127.0.0.1:41003/mcp"}
+	}}`
+	if err := os.WriteFile(claudePath, []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	probes := map[string]int{}
+	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	ms := mcpconn.New(filepath.Join(dataDir, "mcp.json"), nil, nil)
+	s := &agentSyncer{
+		d:       deps{Home: home, DataDir: dataDir},
+		ms:      ms,
+		checked: map[string]bool{},
+		now:     func() time.Time { return now },
+		ask:     func(mcpconn.AskKey) {},
+		reach: func(_ context.Context, u string) error {
+			probes[u]++
+			if u == "http://127.0.0.1:41003/mcp" {
+				return errors.New("connection refused")
+			}
+			return nil
+		},
+	}
+
+	// First tick: probes both; healthy is synced, down is skipped and schedules retry in 1m.
+	if _, err := s.Run(context.Background(), false); err != nil {
+		t.Fatal(err)
+	}
+	if probes["http://127.0.0.1:41002/mcp"] != 1 || probes["http://127.0.0.1:41003/mcp"] != 1 {
+		t.Fatalf("first tick probes = %v, want 1 each", probes)
+	}
+
+	// 1m later: retry runs, probes ONLY down (not already-synced healthy), next retry backs off to 2m.
+	now = now.Add(time.Minute)
+	if _, err := s.Run(context.Background(), false); err != nil {
+		t.Fatal(err)
+	}
+	if probes["http://127.0.0.1:41002/mcp"] != 1 || probes["http://127.0.0.1:41003/mcp"] != 2 {
+		t.Fatalf("after 1m probes = %v, want healthy=1 down=2", probes)
+	}
+
+	// 1m later (only 1m into 2m backoff): must NOT probe at all.
+	now = now.Add(time.Minute)
+	if _, err := s.Run(context.Background(), false); err != nil {
+		t.Fatal(err)
+	}
+	if probes["http://127.0.0.1:41002/mcp"] != 1 || probes["http://127.0.0.1:41003/mcp"] != 2 {
+		t.Fatalf("during backoff probes = %v, want healthy=1 down=2", probes)
+	}
+
+	// Force rescan: probes both again.
+	if _, err := s.Run(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	if probes["http://127.0.0.1:41002/mcp"] != 2 || probes["http://127.0.0.1:41003/mcp"] != 3 {
+		t.Fatalf("after force rescan probes = %v, want healthy=2 down=3", probes)
+	}
+}

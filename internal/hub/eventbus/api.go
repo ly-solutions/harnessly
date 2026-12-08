@@ -75,6 +75,7 @@ func (b *Bus) Mount(mux *http.ServeMux, prefix string, a *auth.Service) {
 	mux.Handle("GET "+p+"/types", guard(b.listTypes))
 	mux.Handle("PUT "+p+"/types", guard(b.putType))
 	mux.Handle("DELETE "+p+"/types", guard(b.dropType))
+	mux.Handle("DELETE "+p+"/content", guard(b.eraseContent))
 	mux.Handle("GET "+p+"/subscriptions", guard(b.listSubs))
 	mux.Handle("POST "+p+"/subscriptions/{id}/replay", guard(b.replay))
 	mux.Handle("POST "+p+"/subscriptions/{id}/pause", guard(b.pause(true)))
@@ -373,4 +374,21 @@ func (b *Bus) pause(paused bool) func(w http.ResponseWriter, r *http.Request, pr
 		w.WriteHeader(http.StatusNoContent)
 		return nil
 	}
+}
+
+// eraseContent drops the person's own sealed contents: all of them, or those of one connection
+// (?connection=). The events stay, only their text goes. It says how many.
+func (b *Bus) eraseContent(w http.ResponseWriter, r *http.Request, pr *auth.Principal) error {
+	var n int64
+	var err error
+	if c := strings.TrimSpace(r.URL.Query().Get("connection")); c != "" {
+		n, err = b.DeleteConnectionContent(r.Context(), pr.User.ID, c)
+	} else {
+		n, err = b.DeleteContent(r.Context(), pr.User.ID, time.Time{})
+	}
+	if err != nil {
+		return err
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"deleted": n})
+	return nil
 }

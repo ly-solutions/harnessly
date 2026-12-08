@@ -190,6 +190,7 @@ func runRemote(dest string, argv, base []string, env Env) (code int, started boo
 	deps, back := "", false
 	if tool == "go" {
 		if !remoteFits(tool, argv[1:]) {
+			fmt.Fprintf(env.Stderr, "harnessly: %s stays on this machine (writes output here); running it locally instead of %s\n", strings.Join(argv, " "), dest)
 			return 0, false
 		}
 	} else {

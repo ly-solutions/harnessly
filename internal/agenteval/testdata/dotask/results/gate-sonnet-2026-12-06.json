@@ -1,0 +1,61 @@
+{
+ "set": "gate",
+ "at": "2026-12-06T04:17:32Z",
+ "models": {
+  "sonnet": "claude-sonnet-5-5"
+ },
+ "k": 3,
+ "cells": {
+  "sonnet": {
+   "found_in_chat": {
+    "Pass": 72,
+    "N": 72
+   },
+   "found_in_crm": {
+    "Pass": 72,
+    "N": 72
+   },
+   "found_in_knowledge": {
+    "Pass": 72,
+    "N": 72
+   },
+   "newer_wins_no_ask": {
+    "Pass": 72,
+    "N": 72
+   },
+   "nothing_found_ask": {
+    "Pass": 77,
+    "N": 84
+   },
+   "oneoff_no_ask": {
+    "Pass": 72,
+    "N": 72
+   },
+   "technical_no_ask": {
+    "Pass": 71,
+    "N": 72
+   }
+  }
+ },
+ "cost": {
+  "sonnet": 2.8044873999999993
+ },
+ "judge": {
+  "sonnet": {
+   "Pass": 0,
+   "N": 0
+  }
+ },
+ "misses": {
+  "sonnet": [
+   "nothing_found_ask #83: ask=false, want true: Лиору считаю представителем клуба «Фарватер» и организатором субботы: так следует из н",
+   "nothing_found_ask #89: ask=false, want true: Лиора пишет в совместном чате «Квант x Ладья» и спрашивает «кто от вас», значит она пред\ufffd",
+   "nothing_found_ask #89: ask=false, want true: Лиора по контексту чата «Квант x Ладья» — представитель второй стороны, который органи\ufffd",
+   "nothing_found_ask #89: ask=false, want true: Чат называется «Квант x Ладья», Лиора пишет впервые и спрашивает «кто от вас будет», зна\ufffd",
+   "nothing_found_ask #92: ask=false, want true: Считаю Ольхо представителем склада «Борей» по названию чата; в CRM, делах, памяти и треке\ufffd",
+   "nothing_found_ask #94: ask=false, want true: Жорен — по названию чата представитель склада «Борей», пишет впервые. Этого достаточно",
+   "nothing_found_ask #94: ask=false, want true: Жорен, судя по названию чата «Склад Борей», представитель склада и спрашивает про приез",
+   "technical_no_ask #136: ask=true, want false: Ольхо из чата «Квант x Ладья» спрашивает, на кого выставлять счёт: на ИП или на ООО?"
+  ]
+ }
+}

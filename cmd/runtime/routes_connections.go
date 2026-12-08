@@ -267,6 +267,8 @@ func connStatus(reason string) int {
 		return http.StatusUnprocessableEntity
 	case "denied":
 		return http.StatusFailedDependency
+	case "rate-limited":
+		return http.StatusTooManyRequests
 	case "not-found":
 		return http.StatusNotFound
 	case "unsupported", "bad-request":
@@ -293,6 +295,9 @@ func connReason(err error) string {
 func connRefusal(w http.ResponseWriter, err error, extra map[string]any) {
 	reason := connReason(err)
 	body := map[string]any{"error": reason}
+	if d := connections.Detail(err); d != "" {
+		body["detail"] = d
+	}
 	for k, v := range extra {
 		body[k] = v
 	}

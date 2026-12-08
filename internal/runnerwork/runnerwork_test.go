@@ -98,3 +98,33 @@ func TestStagesFromCalls(t *testing.T) {
 		t.Fatalf("stages: %+v", r)
 	}
 }
+
+func TestStageAfterOldCommentary(t *testing.T) {
+	r := FromLines([]byte(`{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Собираю промпты для ревью"}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"/w/prompt.md"}}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"/w/skills.md"}}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Grep","input":{"pattern":"widget"}}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"go test ./internal/runnerwork"}}]}}`))
+	if !r.Derived || r.Said != "Собираю промпты для ревью" || r.Action != "гоняю тесты" ||
+		len(r.Plan) != 2 || r.Plan[1] != (Step{Text: "Проверяю: тесты и сборка", State: "now"}) {
+		t.Fatalf("stage after commentary: %+v", r)
+	}
+}
+
+func TestCodexCodeModePlanAndAction(t *testing.T) {
+	r := FromLines([]byte(`{"type":"response_item","payload":{"type":"custom_tool_call","name":"exec","input":"await Promise.allSettled([tools.exec_command({cmd:\"rg --files internal/runnerwork\"}), tools.update_plan({plan:[{step:\"Изучить раннер\",status:\"completed\"},{step:\"Проверяю раннер\",status:\"in_progress\"}]}), tools.mcp__harnessly__chrome_snapshot({})]);"}}
+{"type":"response_item","payload":{"type":"custom_tool_call","name":"exec","input":"const result = await tools.exec_command({cmd:\"go test ./internal/runnerwork\"}); text(result.output);"}}
+{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"CommandExecution","command":["bash","-lc","go test ./internal/runnerwork"],"exit_code":0}}}`))
+	if len(r.Plan) != 2 || r.Plan[1] != (Step{Text: "Проверяю раннер", State: "now"}) || r.Action != "гоняю тесты" {
+		t.Fatalf("code mode: %+v", r)
+	}
+}
+
+func TestCodexUnknownCallsKeepCommentary(t *testing.T) {
+	message := `{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Собираю контекст для проверки"}]}}` + "\n"
+	unknown := `{"type":"response_item","payload":{"type":"custom_tool_call","name":"exec","input":"text(load('stored')); await tools.unknown({});"}}` + "\n"
+	r := FromLines([]byte(message + strings.Repeat(unknown, staleCalls+1)))
+	if r.Said != "Собираю контекст для проверки" || r.Action != "" {
+		t.Fatalf("after unknown calls: %+v", r)
+	}
+}

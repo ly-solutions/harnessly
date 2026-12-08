@@ -21,7 +21,7 @@ import { convsLoadedStore, useConversationList } from '@/next/stores/conversatio
 import { SOURCE, originOf } from '@/next/stores/conversation-merge';
 import { readUpToOf } from '@/next/bindings/read-while-visible';
 import { addHistory, dropHistory, useHistory } from '@/next/stores/notice-history';
-import { NOTICE_KIND } from '@/next/stores/notices';
+import { NOTICE_KIND, dismissNotice, useNoticeList } from '@/next/stores/notices';
 import {
   LOG_KIND,
   dropLog,
@@ -38,6 +38,7 @@ const waits = (status: string): status is TWaitingStatus =>
   (WAITING_STATUS as readonly string[]).includes(status);
 const LOG_ID = 'log:';
 const HISTORY_ID = 'history:';
+const HUB_ID = 'hub:';
 
 /** The log's event of a chat as it stands now, or null: a finished turn with its gist, a failed one with why. */
 export const logEventOf = (conv: Conversation): Omit<ILogEntry, 'read'> | null => {
@@ -215,6 +216,7 @@ export const useNotificationCenter = ({
   setLogPerson(person);
   const log = useLog();
   const history = useHistory();
+  const hubNotices = useNoticeList();
   const convs = useConversationList(null);
   const byId = useMemo(() => new Map<string, Conversation>((convs ?? []).map((c) => [c.id, c])), [convs]);
   const shown = useMemo(() => (chats === null ? null : new Set(chats.map((c) => c.id))), [chats]);
@@ -267,6 +269,19 @@ export const useNotificationCenter = ({
         unread: !e.read,
         chatId: e.chatId,
       }));
+    const hub = hubNotices
+      .filter((n) => n.chatId === '' && n.kind === NOTICE_KIND.access)
+      .map((n): INotification => ({
+        id: HUB_ID + n.key,
+        kind: NOTIFICATION_KIND.done,
+        icon: n.icon,
+        title: n.title,
+        text: n.text,
+        at: n.at,
+        unread: true,
+        chatId: null,
+        ...(n.link ? { link: n.link } : {}),
+      }));
     const done = history.map((e): INotification => ({
       id: HISTORY_ID + e.key,
       kind: NOTIFICATION_KIND.done,
@@ -277,8 +292,8 @@ export const useNotificationCenter = ({
       unread: false,
       chatId: e.chatId,
     }));
-    return [...waiting, ...notificationsFromMachines(machineNotices), ...logged, ...done];
-  }, [chats, byId, log, shown, history, machineNotices]);
+    return [...waiting, ...notificationsFromMachines(machineNotices), ...hub, ...logged, ...done];
+  }, [chats, byId, log, shown, history, hubNotices, machineNotices]);
 
   /** The chats of unread rows are read on their machines too: the sidebar's mark goes with the centre's. */
   const seeChats = useCallback(
@@ -296,10 +311,14 @@ export const useNotificationCenter = ({
 
   const logKeys = (list: readonly INotification[]) =>
     list.filter((i) => i.id.startsWith(LOG_ID)).map((i) => i.id.slice(LOG_ID.length));
+  const dismissHub = (list: readonly INotification[]) => {
+    for (const i of list) if (i.id.startsWith(HUB_ID)) dismissNotice(i.id.slice(HUB_ID.length));
+  };
 
   const onRead = useCallback(
     (list: readonly INotification[]) => {
       markLogRead(logKeys(list));
+      dismissHub(list);
       seeChats(list);
     },
     [seeChats],
@@ -308,6 +327,7 @@ export const useNotificationCenter = ({
   const onRemove = useCallback(
     (list: readonly INotification[]) => {
       dropLog(logKeys(list));
+      dismissHub(list);
       dropHistory(list.filter((i) => i.id.startsWith(HISTORY_ID)).map((i) => i.id.slice(HISTORY_ID.length)));
       seeChats(list);
     },
@@ -334,4 +354,5 @@ export const useNotificationCenter = ({
 /** The row of the centre that was opened: its event is read in the log at once (the chat follows when it opens). */
 export const readOpened = (item: INotification): void => {
   if (item.id.startsWith(LOG_ID)) markLogRead([item.id.slice(LOG_ID.length)]);
+  if (item.id.startsWith(HUB_ID)) dismissNotice(item.id.slice(HUB_ID.length));
 };

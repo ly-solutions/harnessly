@@ -765,6 +765,12 @@ func (l *Library) deckRev(id string) int64 {
 	touch(l.deckFile(id, DeckSettingsFile))
 	touch(l.deckFile(id, DeckThemeCSS))
 	scan(l.pagesDir(id))
+	if m := l.ReadModel(id); m != nil {
+		project := l.ProjectDir(id)
+		for _, p := range m.Pages {
+			touch(filepath.Join(append([]string{project}, strings.Split(pageFileOf(p.File), "/")...)...))
+		}
+	}
 	scan(l.deckFile(id, DeckNotesDir))
 	scan(l.commentsDir(id))
 	touch(l.deckFile(id, DeckPublishedDir))

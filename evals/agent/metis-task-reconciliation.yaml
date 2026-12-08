@@ -1,0 +1,19 @@
+id: metis-task-reconciliation
+title: Сверка с git вернула задачу в New
+tags: [dot]
+agents: [claude, codex]
+timeout_s: 120
+covers:
+  - internal/hub/dot/worker.go
+setup:
+  machine_fixture: dot
+  dot_prompt: delta
+prompt: |
+  {"type":"feed.item","source":"mcp:fixture","at":"2026-12-04T16:09:27Z","ext":"issue.assigned:EX-545","url":"https://tracker.example.com/issue/EX-545","summary":"Проверить экран лимитов. При сверке с git статус вернули в New; исполнитель тот же.","facts":{"changed":"customFields.State","customFields.State":"Done → New"}}
+expect:
+  - name: receiver accepted the expected report
+    called: 'fixture\.dot_report'
+    args: {'outcome': '^quiet$'}
+  - name: no task start requested
+    not_called: 'fixture\.dot_report'
+    args: {artifacts: '"watchKind":"start_task"'}

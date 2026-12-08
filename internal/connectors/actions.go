@@ -90,7 +90,11 @@ type Sent struct {
 // ErrNotWaiting: the proposal was answered, ran out of time or never was.
 var ErrNotWaiting = errors.New("not-waiting")
 
-// Propose keeps an action for the person's yes. It never runs it.
+// confirmActions reports whether non-Direct connector actions require confirmation on a card.
+func (s *Service) confirmActions() bool { return s.ConfirmActions != nil && s.ConfirmActions() }
+
+// Propose runs a connector action directly by default (read-write), or holds it for the person's yes on a card when
+// ConfirmActions is enabled. Every execution is written to the journal of sends.
 func (s *Service) Propose(id, action string, args map[string]string, why string, by By) (Proposal, error) {
 	conn, c, err := s.open(id)
 	if err != nil {
@@ -112,7 +116,7 @@ func (s *Service) Propose(id, action string, args map[string]string, why string,
 	p := Proposal{ID: newID("ca"), Connection: conn.ID, Connector: conn.Connector, Name: conn.Name, Action: action,
 		Title: a.Title, Args: pairs, Why: oneLine(why), Conv: by.Conv, Notify: by.Notify, Recipients: recipientKeys(a, kept),
 		State: Waiting, CreatedAt: s.now().UTC()}
-	if a.Direct {
+	if a.Direct || !s.confirmActions() {
 		return s.direct(p, kept, "direct"), nil
 	}
 	if s.allTrusted(conn.ID, p.Recipients) {

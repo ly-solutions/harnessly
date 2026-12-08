@@ -139,7 +139,7 @@ import {
   type IPageGo,
   type IPendingTake,
 } from '@/next/features/designly/page-link';
-import ModeButton from '@/next/features/designly/mode-button';
+import StudioBar from '@/next/features/designly/studio-bar';
 import PickSplit from '@/next/features/designly/draw/pick-split';
 import { useDrawTool } from '@/next/features/designly/draw/use-draw-tool';
 import { PICK_TOOL } from '@/next/features/designly/draw/types';
@@ -1851,346 +1851,362 @@ const SiteView = ({
         <div className="hx-site__view">
           <div className="hx-browser">
             {phone && barMenu && <SheetScrim phoneOnly state={pop.state} onClose={pop.close} />}
-            <div className="hx-browser__bar" ref={anchorsRef} data-compact={compact}>
-              {/* A narrow window shows the design over the chat: the way back to it. */}
-              {!pane && !compact && stage && !guest && (
-                <button
-                  type="button"
-                  className="hx-tochat hx-site__back"
-                  aria-label={t('next.site.toChat')}
-                  onClick={() => stage.onSview(false)}
-                >
-                  <Icon name="message-square" size="sm" />
-                  <span>{t('next.pane.chat')}</span>
-                </button>
-              )}
-              {canBack && (
-                <button
-                  type="button"
-                  className="hx-head-btn hx-tipped hx-browser__back"
-                  aria-label={t('next.site.backTo', { name: pageName(backTo) })}
-                  onClick={goBack}
-                >
-                  <Icon name="arrow-left" />
-                  <span className="hx-tip" data-pos="below" data-align="start">
-                    {t('next.site.backTo', { name: pageName(backTo) })}
-                  </span>
-                </button>
-              )}
-              {mode && !compact && <ModeButton mode={{ ...mode, versions: undefined }} icons />}
-              {/* «Обновить макет» (HRN-1764): the board loads again, its settings and place kept as a reload keeps them;
-                the icon turns while it loads. It stays on a narrow bar, the board's field gives the room; a phone has it in «⋯». */}
-              {!compact && (
-                <button
-                  type="button"
-                  className="hx-head-btn hx-tipped hx-browser__reload"
-                  aria-label={t('next.site.reloadBoard')}
-                  aria-busy={loading}
-                  onClick={() => onReload(false)}
-                >
-                  <Icon name="rotate-cw" />
-                  <span className="hx-tip" data-pos="below" data-align="start">
-                    {t('next.site.reloadBoard')}
-                  </span>
-                </button>
-              )}
-              <div className="hx-browser__addr">
-                <button
-                  type="button"
-                  className="hx-browser__url"
-                  aria-haspopup="dialog"
-                  aria-expanded={pop.pop === POP.pages}
-                  aria-disabled={pages.length === 0}
-                  onClick={() => pages.length > 0 && pop.toggle(POP.pages)}
-                >
-                  <span className="hx-browser__page-name">{addrName}</span>
-                  {title !== addrName && <span className="hx-browser__path">{title}</span>}
-                  {pages.length > 0 && (
-                    <Icon name="chevrons-up-down" size="sm" className="hx-browser__chev" />
+            <StudioBar
+              barRef={anchorsRef}
+              compact={compact}
+              mode={mode}
+              beforeMode={
+                <>
+                  {/* A narrow window shows the design over the chat: the way back to it. */}
+                  {!pane && !compact && stage && !guest && (
+                    <button
+                      type="button"
+                      className="hx-tochat hx-site__back"
+                      aria-label={t('next.site.toChat')}
+                      onClick={() => stage.onSview(false)}
+                    >
+                      <Icon name="message-square" size="sm" />
+                      <span>{t('next.pane.chat')}</span>
+                    </button>
                   )}
-                  <span className="hx-browser__load" data-on={loading} />
-                </button>
-                {pop.shownPop === POP.pages && (
-                  <PagePicker
-                    pages={pages}
-                    path={pagePath}
-                    state={pop.state}
-                    place={PICKER_PLACE.start}
-                    boards={{
-                      changed: chatBoards ?? NO_BOARDS,
-                      onNew:
-                        onNewBoard &&
-                        (() => {
-                          pop.close();
-                          onNewBoard();
-                        }),
-                    }}
-                    onGo={(to) => {
-                      pop.close();
-                      onNavigate(to);
-                    }}
-                    onClose={pop.close}
-                    onSave={
-                      downloads
-                        ? (to, at) => {
-                            // The list leaves; the page's downloads open where its button was.
-                            pop.close();
-                            setPageSaving({ path: to, x: at.right, y: at.bottom, open: true });
-                          }
-                        : undefined
-                    }
-                    saveLabel={(p) => t('next.download.pageOf', { name: p.name })}
-                  />
-                )}
-              </div>
-              {compact && stage && stage.mode === 'chat' && (
-                <button
-                  type="button"
-                  className="hx-head-btn hx-site__swap"
-                  aria-label={t('next.site.siteFull')}
-                  onClick={() => stage.onMode('island', sectionSize())}
-                >
-                  <Icon name="maximize-2" />
-                </button>
-              )}
-              {/* «Выделить» is on the bar only while no field has it: the chat folded, the field in its pill. */}
-              {stage &&
-                !compact &&
-                selectOnBar &&
-                (guest ? (
+                  {canBack && (
+                    <button
+                      type="button"
+                      className="hx-head-btn hx-tipped hx-browser__back"
+                      aria-label={t('next.site.backTo', { name: pageName(backTo) })}
+                      onClick={goBack}
+                    >
+                      <Icon name="arrow-left" />
+                      <span className="hx-tip" data-pos="below" data-align="start">
+                        {t('next.site.backTo', { name: pageName(backTo) })}
+                      </span>
+                    </button>
+                  )}
+                </>
+              }
+              afterMode={
+                !compact ? (
                   <button
                     type="button"
-                    className="hx-head-btn hx-tipped hx-browser__pick"
-                    aria-pressed={stage.picking ?? false}
-                    aria-disabled={stage.picking === null}
-                    aria-label={guest.pickLabel ?? t('next.site.pick')}
-                    onClick={() => stage.picking !== null && togglePick()}
+                    className="hx-head-btn hx-tipped hx-browser__reload"
+                    aria-label={t('next.site.reloadBoard')}
+                    aria-busy={loading}
+                    onClick={() => onReload(false)}
                   >
-                    <Icon name="square-mouse-pointer" />
-                    <span className="hx-tip" data-pos="below">
-                      {guest.pickTip ?? t('next.site.pickTip')}
-                      {keys && <kbd>C</kbd>}
+                    <Icon name="rotate-cw" />
+                    <span className="hx-tip" data-pos="below" data-align="start">
+                      {t('next.site.reloadBoard')}
                     </span>
                   </button>
-                ) : (
-                  <PickSplit
-                    tool={drawTool.tool}
-                    on={drawTool.on}
-                    disabled={stage.picking === null}
-                    blockTip={t('next.site.pickTip')}
-                    keys={keys}
-                    blockKey={pickKey ?? 'V'}
-                    onToggle={drawTool.toggle}
-                    onTool={drawTool.choose}
-                  />
-                ))}
-              {guest?.full && (
-                <button
-                  type="button"
-                  className="hx-browser__tool hx-tipped"
-                  aria-label={guest.full.label}
-                  onClick={guest.full.onOpen}
-                >
-                  <Icon name="maximize-2" size="sm" />
-                  <span className="hx-browser__tool-label">{guest.full.label}</span>
-                  <span className="hx-tip" data-pos="below">
-                    {guest.full.tip}
-                    <kbd>F</kbd>
-                  </span>
-                </button>
-              )}
-              <div className="hx-browser__anchor">
-                <button
-                  type="button"
-                  className="hx-browser__dev hx-tipped"
-                  aria-expanded={pop.pop === POP.device}
-                  aria-label={t('next.site.device')}
-                  onClick={() => pop.toggle(POP.device)}
-                >
-                  <Icon name={device.icon} size="sm" />
-                  <span className="hx-browser__dev-size">
-                    {overview ? t('next.site.devices.overview') : sizeText}
-                  </span>
-                  <span className="hx-tip" data-pos="below">
-                    {t('next.site.deviceTip')}
-                  </span>
-                </button>
-                {pop.shownPop === POP.device && (
-                  <DeviceMenu
-                    state={pop.state}
-                    device={device}
-                    size={vp && !overview ? { w: vp.vw, h: vp.vh } : null}
-                    zoom={canvas}
-                    onPick={(id) => {
-                      pop.close();
-                      pickDevice(id);
-                    }}
-                    onSize={(next) => {
-                      changeViewport({ device: 'fill', rot: false, size: next });
-                    }}
-                  />
-                )}
-              </div>
-              {looking && !guest && comments && (
-                <button
-                  type="button"
-                  className="hx-head-btn hx-tipped hx-browser__comment"
-                  aria-pressed={comments.on}
-                  aria-label={t('next.site.comment')}
-                  onClick={comments.toggle}
-                >
-                  <Icon name="message-square-plus" />
-                  <span className="hx-tip" data-pos="below">
-                    {t('next.site.comment')}
-                    <kbd>C</kbd>
-                  </span>
-                </button>
-              )}
-              {/* The pins of the board's comments, shown or hidden (HRN-1917): only while the board has some. */}
-              {!guest && comments && comments.count > 0 && (
-                <button
-                  type="button"
-                  className="hx-head-btn hx-tipped hx-browser__comments"
-                  aria-pressed={comments.shown}
-                  aria-label={t(comments.shown ? 'next.site.commentsHide' : 'next.site.commentsShow')}
-                  onClick={comments.toggleShown}
-                >
-                  <Icon name={comments.shown ? 'message-square-text' : 'message-square'} />
-                  <span className="hx-browser__count">{comments.count}</span>
-                  <span className="hx-tip" data-pos="below">
-                    {t(comments.shown ? 'next.site.commentsHide' : 'next.site.commentsShow')}
-                  </span>
-                </button>
-              )}
-              {/* Beside a phone the settings are on its pill. */}
-              {!phone && (!phonePillOn || phonePillHidden) && (
-                <button
-                  type="button"
-                  className="hx-head-btn hx-tipped hx-browser__opt"
-                  aria-pressed={settings.on}
-                  aria-disabled={settings.disabled}
-                  aria-label={t('next.site.tweaks.title')}
-                  onClick={settings.toggle}
-                >
-                  <Icon name="sliders-horizontal" />
-                  <span className="hx-tip" data-pos="below">
-                    {settings.disabled ? t('next.site.tweaksNone') : t('next.site.tweaks.title')}
-                  </span>
-                </button>
-              )}
-              {downloads && pageSaving && (
-                <ProjectDownloadMenu
-                  items={pageDownloads({ ...downloads, board: pageSaving.path }, pageSaving.path, 'page')}
-                  open={pageSaving.open}
-                  onOpenChange={(open) => setPageSaving((now) => now && { ...now, open })}
-                  anchor={{ getBoundingClientRect: () => new DOMRect(pageSaving.x, pageSaving.y, 0, 0) }}
-                />
-              )}
-              {kit}
-              {(pane || access) && !phone && (
-                <button
-                  type="button"
-                  className="hx-head-btn hx-tipped hx-browser__share"
-                  aria-label={access?.label ?? t('next.pane.designShare')}
-                  onClick={access ? access.onOpen : pane?.onShare}
-                >
-                  <Icon name="share" />
-                  <span className="hx-tip" data-pos="below" data-align="end">
-                    {access?.label ?? t('next.pane.designShare')}
-                  </span>
-                </button>
-              )}
-              <div className="hx-browser__anchor">
-                <button
-                  type="button"
-                  className="hx-head-btn hx-tipped hx-browser__more"
-                  aria-expanded={pop.pop === POP.more || pop.pop === POP.phone}
-                  aria-label={t('next.site.more')}
-                  onClick={() => pop.toggle(pop.pop === POP.phone ? POP.phone : POP.more)}
-                >
-                  <Icon name="ellipsis" />
-                  <span className="hx-tip" data-pos="below" data-align="end">
-                    {t('next.site.more')}
-                  </span>
-                </button>
-                {pop.shownPop === POP.more && (
-                  <div
-                    className="hx-site-menu hx-site-menu--end hx-more hx-sheet-phone"
-                    data-state={pop.state}
-                    role="menu"
+                ) : undefined
+              }
+              address={
+                <div className="hx-browser__addr">
+                  <button
+                    type="button"
+                    className="hx-browser__url"
+                    aria-haspopup="dialog"
+                    aria-expanded={pop.pop === POP.pages}
+                    aria-disabled={pages.length === 0}
+                    onClick={() => pages.length > 0 && pop.toggle(POP.pages)}
                   >
-                    <SheetGrip />
-                    {paneChat && (
-                      <div className="hx-more__chat">
-                        <span className="hx-more__label">{t('next.site.paneChat')}</span>
-                        <PaneChatModes
-                          mode={paneChat.mode}
-                          onMode={(mode) => paneChat.onMode(mode, sectionSize())}
-                        />
-                      </div>
+                    <span className="hx-browser__page-name">{addrName}</span>
+                    {title !== addrName && <span className="hx-browser__path">{title}</span>}
+                    {pages.length > 0 && (
+                      <Icon name="chevrons-up-down" size="sm" className="hx-browser__chev" />
                     )}
-                    {moreItems.map((item) => (
-                      <Fragment key={item.id}>
-                        {item.sep && <div className="hx-more__sep" />}
-                        <button
-                          type="button"
-                          role={item.on === undefined ? 'menuitem' : 'menuitemcheckbox'}
-                          className="hx-option hx-more__item"
-                          aria-checked={item.on}
-                          aria-expanded={item.sub ? savingOpen : undefined}
-                          aria-disabled={item.disabled}
-                          onClick={() => !item.disabled && item.pick()}
-                        >
-                          <Icon name={item.icon} size="sm" />
-                          <span className="hx-more__label">{item.label}</span>
-                          {keys && <kbd className="hx-more__kbd">{item.kbd}</kbd>}
-                          {item.on !== undefined && (
-                            <Icon name="check" size="sm" className="hx-more__check" />
-                          )}
-                          {item.sub && <Icon name="chevron-down" size="sm" className="hx-more__chev" />}
-                        </button>
-                        {item.sub && savingOpen && (
-                          <div className="hx-more__sub">
-                            {item.sub.map((row) => (
-                              <button
-                                key={row.id}
-                                type="button"
-                                role="menuitem"
-                                className="hx-option hx-more__item"
-                                aria-disabled={row.disabled}
-                                title={row.hint}
-                                onClick={() => !row.disabled && closing(row.pick)()}
-                              >
-                                <Icon name={row.icon} size="sm" />
-                                <span className="hx-more__label">{row.label}</span>
-                              </button>
-                            ))}
+                    <span className="hx-browser__load" data-on={loading} />
+                  </button>
+                  {pop.shownPop === POP.pages && (
+                    <PagePicker
+                      pages={pages}
+                      path={pagePath}
+                      state={pop.state}
+                      place={PICKER_PLACE.start}
+                      boards={{
+                        changed: chatBoards ?? NO_BOARDS,
+                        onNew:
+                          onNewBoard &&
+                          (() => {
+                            pop.close();
+                            onNewBoard();
+                          }),
+                      }}
+                      onGo={(to) => {
+                        pop.close();
+                        onNavigate(to);
+                      }}
+                      onClose={pop.close}
+                      onSave={
+                        downloads
+                          ? (to, at) => {
+                              // The list leaves; the page's downloads open where its button was.
+                              pop.close();
+                              setPageSaving({ path: to, x: at.right, y: at.bottom, open: true });
+                            }
+                          : undefined
+                      }
+                      saveLabel={(p) => t('next.download.pageOf', { name: p.name })}
+                    />
+                  )}
+                </div>
+              }
+              right={
+                <>
+                  {/* A phone has no placement picker: this one button goes both ways, the site whole and back to its chat;
+                one way only, a design left whole kept its chat out of reach on every return. */}
+                  {compact && stage && (
+                    <button
+                      type="button"
+                      className="hx-head-btn hx-site__swap"
+                      aria-label={stage.mode === 'chat' ? t('next.site.siteFull') : t('next.site.chatFull')}
+                      onClick={() => stage.onMode(stage.mode === 'chat' ? 'island' : 'chat', sectionSize())}
+                    >
+                      <Icon name={stage.mode === 'chat' ? 'maximize-2' : 'message-square'} />
+                    </button>
+                  )}
+                  {/* «Выделить» is on the bar only while no field has it: the chat folded, the field in its pill. */}
+                  {stage &&
+                    !compact &&
+                    selectOnBar &&
+                    (guest ? (
+                      <button
+                        type="button"
+                        className="hx-head-btn hx-tipped hx-browser__pick"
+                        aria-pressed={stage.picking ?? false}
+                        aria-disabled={stage.picking === null}
+                        aria-label={guest.pickLabel ?? t('next.site.pick')}
+                        onClick={() => stage.picking !== null && togglePick()}
+                      >
+                        <Icon name="square-mouse-pointer" />
+                        <span className="hx-tip" data-pos="below">
+                          {guest.pickTip ?? t('next.site.pickTip')}
+                          {keys && <kbd>C</kbd>}
+                        </span>
+                      </button>
+                    ) : (
+                      <PickSplit
+                        tool={drawTool.tool}
+                        on={drawTool.on}
+                        disabled={stage.picking === null}
+                        blockTip={t('next.site.pickTip')}
+                        keys={keys}
+                        blockKey={pickKey ?? 'V'}
+                        onToggle={drawTool.toggle}
+                        onTool={drawTool.choose}
+                      />
+                    ))}
+                  {guest?.full && (
+                    <button
+                      type="button"
+                      className="hx-browser__tool hx-tipped"
+                      aria-label={guest.full.label}
+                      onClick={guest.full.onOpen}
+                    >
+                      <Icon name="maximize-2" size="sm" />
+                      <span className="hx-browser__tool-label">{guest.full.label}</span>
+                      <span className="hx-tip" data-pos="below">
+                        {guest.full.tip}
+                        <kbd>F</kbd>
+                      </span>
+                    </button>
+                  )}
+                  <div className="hx-browser__anchor">
+                    <button
+                      type="button"
+                      className="hx-browser__dev hx-tipped"
+                      aria-expanded={pop.pop === POP.device}
+                      aria-label={t('next.site.device')}
+                      onClick={() => pop.toggle(POP.device)}
+                    >
+                      <Icon name={device.icon} size="sm" />
+                      <span className="hx-browser__dev-size">
+                        {overview ? t('next.site.devices.overview') : sizeText}
+                      </span>
+                      <span className="hx-tip" data-pos="below">
+                        {t('next.site.deviceTip')}
+                      </span>
+                    </button>
+                    {pop.shownPop === POP.device && (
+                      <DeviceMenu
+                        state={pop.state}
+                        device={device}
+                        size={vp && !overview ? { w: vp.vw, h: vp.vh } : null}
+                        zoom={canvas}
+                        onPick={(id) => {
+                          pop.close();
+                          pickDevice(id);
+                        }}
+                        onSize={(next) => {
+                          changeViewport({ device: 'fill', rot: false, size: next });
+                        }}
+                      />
+                    )}
+                  </div>
+                  {looking && !guest && comments && (
+                    <button
+                      type="button"
+                      className="hx-head-btn hx-tipped hx-browser__comment"
+                      aria-pressed={comments.on}
+                      aria-label={t('next.site.comment')}
+                      onClick={comments.toggle}
+                    >
+                      <Icon name="message-square-plus" />
+                      <span className="hx-tip" data-pos="below">
+                        {t('next.site.comment')}
+                        <kbd>C</kbd>
+                      </span>
+                    </button>
+                  )}
+                  {/* The pins of the board's comments, shown or hidden (HRN-1917): only while the board has some. */}
+                  {!guest && comments && comments.count > 0 && (
+                    <button
+                      type="button"
+                      className="hx-head-btn hx-tipped hx-browser__comments"
+                      aria-pressed={comments.shown}
+                      aria-label={t(comments.shown ? 'next.site.commentsHide' : 'next.site.commentsShow')}
+                      onClick={comments.toggleShown}
+                    >
+                      <Icon name={comments.shown ? 'message-square-text' : 'message-square'} />
+                      <span className="hx-browser__count">{comments.count}</span>
+                      <span className="hx-tip" data-pos="below">
+                        {t(comments.shown ? 'next.site.commentsHide' : 'next.site.commentsShow')}
+                      </span>
+                    </button>
+                  )}
+                  {/* Beside a phone the settings are on its pill. */}
+                  {!phone && (!phonePillOn || phonePillHidden) && (
+                    <button
+                      type="button"
+                      className="hx-head-btn hx-tipped hx-browser__opt"
+                      aria-pressed={settings.on}
+                      aria-disabled={settings.disabled}
+                      aria-label={t('next.site.tweaks.title')}
+                      onClick={settings.toggle}
+                    >
+                      <Icon name="sliders-horizontal" />
+                      <span className="hx-tip" data-pos="below">
+                        {settings.disabled ? t('next.site.tweaksNone') : t('next.site.tweaks.title')}
+                      </span>
+                    </button>
+                  )}
+                  {downloads && pageSaving && (
+                    <ProjectDownloadMenu
+                      items={pageDownloads({ ...downloads, board: pageSaving.path }, pageSaving.path, 'page')}
+                      open={pageSaving.open}
+                      onOpenChange={(open) => setPageSaving((now) => now && { ...now, open })}
+                      anchor={{ getBoundingClientRect: () => new DOMRect(pageSaving.x, pageSaving.y, 0, 0) }}
+                    />
+                  )}
+                  {kit}
+                  {(pane || access) && !phone && (
+                    <button
+                      type="button"
+                      className="hx-head-btn hx-tipped hx-browser__share"
+                      aria-label={access?.label ?? t('next.pane.designShare')}
+                      onClick={access ? access.onOpen : pane?.onShare}
+                    >
+                      <Icon name="share" />
+                      <span className="hx-tip" data-pos="below" data-align="end">
+                        {access?.label ?? t('next.pane.designShare')}
+                      </span>
+                    </button>
+                  )}
+                  <div className="hx-browser__anchor">
+                    <button
+                      type="button"
+                      className="hx-head-btn hx-tipped hx-browser__more"
+                      aria-expanded={pop.pop === POP.more || pop.pop === POP.phone}
+                      aria-label={t('next.site.more')}
+                      onClick={() => pop.toggle(pop.pop === POP.phone ? POP.phone : POP.more)}
+                    >
+                      <Icon name="ellipsis" />
+                      <span className="hx-tip" data-pos="below" data-align="end">
+                        {t('next.site.more')}
+                      </span>
+                    </button>
+                    {pop.shownPop === POP.more && (
+                      <div
+                        className="hx-site-menu hx-site-menu--end hx-more hx-sheet-phone"
+                        data-state={pop.state}
+                        role="menu"
+                      >
+                        <SheetGrip />
+                        {paneChat && (
+                          <div className="hx-more__chat">
+                            <span className="hx-more__label">{t('next.site.paneChat')}</span>
+                            <PaneChatModes
+                              mode={paneChat.mode}
+                              onMode={(mode) => paneChat.onMode(mode, sectionSize())}
+                            />
                           </div>
                         )}
-                      </Fragment>
-                    ))}
+                        {moreItems.map((item) => (
+                          <Fragment key={item.id}>
+                            {item.sep && <div className="hx-more__sep" />}
+                            <button
+                              type="button"
+                              role={item.on === undefined ? 'menuitem' : 'menuitemcheckbox'}
+                              className="hx-option hx-more__item"
+                              aria-checked={item.on}
+                              aria-expanded={item.sub ? savingOpen : undefined}
+                              aria-disabled={item.disabled}
+                              onClick={() => !item.disabled && item.pick()}
+                            >
+                              <Icon name={item.icon} size="sm" />
+                              <span className="hx-more__label">{item.label}</span>
+                              {keys && <kbd className="hx-more__kbd">{item.kbd}</kbd>}
+                              {item.on !== undefined && (
+                                <Icon name="check" size="sm" className="hx-more__check" />
+                              )}
+                              {item.sub && <Icon name="chevron-down" size="sm" className="hx-more__chev" />}
+                            </button>
+                            {item.sub && savingOpen && (
+                              <div className="hx-more__sub">
+                                {item.sub.map((row) => (
+                                  <button
+                                    key={row.id}
+                                    type="button"
+                                    role="menuitem"
+                                    className="hx-option hx-more__item"
+                                    aria-disabled={row.disabled}
+                                    title={row.hint}
+                                    onClick={() => !row.disabled && closing(row.pick)()}
+                                  >
+                                    <Icon name={row.icon} size="sm" />
+                                    <span className="hx-more__label">{row.label}</span>
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </Fragment>
+                        ))}
+                      </div>
+                    )}
+                    {pop.shownPop === POP.phone && qr && (
+                      <PhonePopover modules={qr} state={pop.state} onCopy={onCopyLink} />
+                    )}
                   </div>
-                )}
-                {pop.shownPop === POP.phone && qr && (
-                  <PhonePopover modules={qr} state={pop.state} onCopy={onCopyLink} />
-                )}
-              </div>
-              {guest?.actions}
-              {!compact && !guest && (designPanel || toolPane) && (
-                <button
-                  type="button"
-                  className="hx-head-btn hx-tipped hx-browser__panel"
-                  aria-pressed={designPanel ? designPanel.tab !== null : toolPane?.open}
-                  aria-label={t('next.header.pane')}
-                  onClick={() => (designPanel ? designPanel.open(DESIGN_TAB.tools) : toolPane?.onToggle())}
-                >
-                  <Icon name="panel-right" />
-                  <span className="hx-tip" data-pos="below" data-align="end">
-                    {t('next.site.panelTip')}
-                  </span>
-                </button>
-              )}
-            </div>
+                  {guest?.actions}
+                  {!compact && !guest && (designPanel || toolPane) && (
+                    <button
+                      type="button"
+                      className="hx-head-btn hx-tipped hx-browser__panel"
+                      aria-pressed={designPanel ? designPanel.tab !== null : toolPane?.open}
+                      aria-label={t('next.header.pane')}
+                      onClick={() =>
+                        designPanel ? designPanel.open(DESIGN_TAB.tools) : toolPane?.onToggle()
+                      }
+                    >
+                      <Icon name="panel-right" />
+                      <span className="hx-tip" data-pos="below" data-align="end">
+                        {t('next.site.panelTip')}
+                      </span>
+                    </button>
+                  )}
+                </>
+              }
+            />
 
             <div className="hx-browser__page" data-kind="page">
               {drawTool.palette && <div className="hx-draw-strip">{drawTool.palette}</div>}

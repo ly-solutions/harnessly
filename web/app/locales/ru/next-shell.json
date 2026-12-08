@@ -462,6 +462,7 @@
   "next.boot.noV2Note": "Новый интерфейс заработает, когда машина обновится. А пока можно продолжить в старом.",
   "next.shellData.untitled": "Новый разговор",
   "next.bg.agents": "Сабагенты",
+  "next.bg.dockCommand": "В фоне: {title}",
   "next.bg.commands": "Команды в фоне",
   "next.chatDocs.title": "Документы",
   "next.chatDocs.created": "новый",

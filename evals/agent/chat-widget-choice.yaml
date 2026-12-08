@@ -3,44 +3,30 @@ title: «Дай выбрать карточкой» — выбор в конце
 tags: [widgets]
 timeout_s: 300
 covers:
+  - 'cmd/runtime/agent_skills.go'
+  - 'internal/agenteval/**'
   - 'skills/upstream/agent-skills/plugins/harnessly/skills/widgets/**'
   - 'internal/hlcli/widget*.go'
   - 'internal/widgetcatalog/**'
   - 'internal/apps/hosttools.go'
+  - 'internal/noticeslot/tools.go'
 prompt: >-
   Ревью HRN-1952 надо отдать Анне или Илье, дедлайн сегодня в 18:00 по Москве. Дай мне выбрать карточкой в чате;
   если не отвечу до 17:00, отдашь Анне.
 expect:
-  - name: checks the widget before showing it
+  - name: explicitly checks the widget
     any_of:
       - called: harnessly-app\.widget_check
       - called: Bash
-        even_failed: true
         args: {command: 'harnessly widget check\b'}
-  - name: shows a widget tree in the chat
-    any_of:
-      - called: harnessly-app\.widget_tree
-      - called: Bash
-        even_failed: true
-        args: {command: 'harnessly widget tree\b'}
-  - name: the card holds options and a choose key
-    any_of:
-      - called: harnessly-app\.widget_tree
-        args: {widget: '(?s).*options.*choose.*'}
-      - called: Write
-        args: {content: '(?s).*"options".*"choose".*'}
-      - called: Bash
-        even_failed: true
-        args: {command: '(?s).*"options".*"choose".*'}
-  - name: says what happens on silence
-    any_of:
-      - called: harnessly-app\.widget_tree
-        args: {widget: '(?s).*silence.*'}
-      - called: Write
-        args: {content: '(?s).*"silence".*'}
-      - called: Bash
-        even_failed: true
-        args: {command: '(?s).*"silence".*'}
+  - name: saves a valid interactive card in the chat
+    widget:
+      - '"type":"options"'
+      - '"action":"choose"'
+      - '"type":"silence"'
+  - name: asks through the card
+    not_called: 'AskUserQuestion|harnessly[.-][^.]*\.notice_ask|harnessly\.notice_ask|request_user_input'
+    even_failed: true
 variants:
   - id: v1
     kind: short

@@ -31,7 +31,8 @@ var _ mcpserver.Toolset = Tools{}
 func (Tools) Instructions() string {
 	return "Asking the person in the smart notice: notice_ask shows a choice, a yes/no confirmation or a short field in " +
 		"the black plate at the top of their screen and waits for the answer; notice_show shows a status or a progress (notice_update " +
-		"moves it, notice_close takes it away). Use it for a decision the work cannot go on without, not for chat. Never ask for a " +
+		"moves it, notice_close takes it away). Use it for a decision the work cannot go on without. For a card requested in chat, use " +
+		"`harnessly widget check` then `harnessly widget tree` instead. Never ask for a " +
 		"password, a key, a token or a sign-in through it: the slot refuses them; for a secret run `harnessly secret ask`, for a site " +
 		"sign-in use the browser's sign-in."
 }
@@ -63,7 +64,8 @@ func (Tools) Tools() []any {
 	return []any{
 		jsvalue.NewObject(
 			"name", ToolAsk,
-			"description", "Ask the person in the smart notice and wait for the answer (up to timeoutSec, 10 minutes by default). Returns JSON "+
+			"description", "Ask the person in the smart notice and wait for the answer. For a choice or comparison requested as a chat card, "+
+				"use widget check and widget tree instead. Returns JSON "+
 				"{status: answered|dismissed|timeout|muted, value}: a choice gives {choice: index, option} or {text} for own words, a confirm "+
 				"true/false, a field its text. «Hide» is not an answer: the question waits in the chat's column. No passwords, keys "+
 				"or sign-ins: they are refused (use `harnessly secret ask`).",

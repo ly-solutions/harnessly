@@ -206,7 +206,7 @@ func (l timelineLayout) Recover(session string) (string, string, bool) {
 	if !ok {
 		return "", "", false
 	}
-	layouts := coreLayouts{store: l.c.store, claude: l.c.claude, history: l.c.history}
+	layouts := coreLayouts{store: l.c.store, cache: l.c.layoutTabs, claude: l.c.claude, history: l.c.history}
 	tabs, ok := layouts.Tabs(wsID)
 	if !ok {
 		return "", "", false

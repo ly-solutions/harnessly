@@ -6,9 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"net"
 	"net/http"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -231,6 +234,28 @@ func listedEfforts(raw json.RawMessage) ([]string, bool) {
 	return levels, len(levels) > 0
 }
 
+// routerEfforts reads OpenRouter's per-model reasoning metadata ({"supported_efforts":[…],"default_effort":…}): the
+// levels a chat may pick and the one the model starts on. A model whose reasoning is only switched on or off, or only
+// given a token budget, has no levels to pick, and that is known. No metadata at all: nothing is known.
+func routerEfforts(raw json.RawMessage) (levels []string, def string, known bool) {
+	var r *struct {
+		Supported []string `json:"supported_efforts"`
+		Default   string   `json:"default_effort"`
+	}
+	if len(raw) == 0 || json.Unmarshal(raw, &r) != nil || r == nil {
+		return nil, "", false
+	}
+	for _, level := range []string{"low", "medium", "high", "xhigh", "max"} {
+		if slices.Contains(r.Supported, level) {
+			levels = append(levels, level)
+		}
+	}
+	if slices.Contains(levels, r.Default) {
+		def = r.Default
+	}
+	return levels, def, true
+}
+
 // parseModels reads {"data":[{"id":…}]} (OpenAI, Anthropic, OpenRouter) or {"models":[{"id"|"name":…}]}; ok is false
 // for anything else.
 func parseModels(raw []byte) ([]Model, bool) {
@@ -238,8 +263,13 @@ func parseModels(raw []byte) ([]Model, bool) {
 		Data []struct {
 			ID           string          `json:"id"`
 			Capabilities json.RawMessage `json:"capabilities"`
+			Reasoning    json.RawMessage `json:"reasoning"`
 			DisplayName  string          `json:"display_name"`
 			Name         string          `json:"name"`
+			Pricing      *struct {
+				Prompt     string `json:"prompt"`
+				Completion string `json:"completion"`
+			} `json:"pricing"`
 			modelWindow
 		} `json:"data"`
 		Models []struct {
@@ -253,10 +283,10 @@ func parseModels(raw []byte) ([]Model, bool) {
 	}
 	out := []Model{}
 	seen := map[string]bool{}
-	add := func(id, label string, window int, capabilities json.RawMessage) {
+	add := func(id, label string, window int, capabilities json.RawMessage) *Model {
 		id = strings.TrimSpace(id)
 		if id == "" || len(id) > MaxModelID || seen[id] || len(out) >= MaxModels {
-			return
+			return nil
 		}
 		seen[id] = true
 		if label == id || len(label) > MaxModelID {
@@ -268,13 +298,23 @@ func parseModels(raw []byte) ([]Model, bool) {
 		m := Model{ID: id, Label: label, Window: window}
 		m.Efforts, m.EffortKnown = listedEfforts(capabilities)
 		out = append(out, m)
+		return &out[len(out)-1]
 	}
 	for _, m := range doc.Data {
 		label := m.DisplayName
 		if label == "" {
 			label = m.Name
 		}
-		add(m.ID, label, m.window(), m.Capabilities)
+		got := add(m.ID, label, m.window(), m.Capabilities)
+		if got == nil {
+			continue
+		}
+		if m.Pricing != nil {
+			got.InPrice, got.OutPrice = perMillion(m.Pricing.Prompt), perMillion(m.Pricing.Completion)
+		}
+		if !got.EffortKnown {
+			got.Efforts, got.DefaultEffort, got.EffortKnown = routerEfforts(m.Reasoning)
+		}
 	}
 	for _, m := range doc.Models {
 		if m.ID == "" {
@@ -327,4 +367,14 @@ func speaksAnthropic(raw []byte) bool {
 func IsTimeout(err error) bool {
 	var ne net.Error
 	return errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &ne) && ne.Timeout())
+}
+
+// perMillion is OpenRouter's price of one token (a decimal string, "-1" when it varies) in dollars per million tokens;
+// 0 for anything else.
+func perMillion(perToken string) float64 {
+	v, err := strconv.ParseFloat(strings.TrimSpace(perToken), 64)
+	if err != nil || v <= 0 || math.IsInf(v, 0) || v > 1 {
+		return 0
+	}
+	return math.Round(v*1e6*1e4) / 1e4
 }

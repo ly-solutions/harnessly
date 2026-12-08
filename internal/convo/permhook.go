@@ -174,6 +174,51 @@ func (c *conv) askPermission(ask PermissionAsk, reply chan PermissionReply, now 
 	}
 }
 
+// askQuestion opens a structured question card (or attaches replyQ to an already-open transcript card for the same call).
+func (c *conv) askQuestion(toolUseID string, items []wire.QuestionItem, reply chan []wire.QuestionAnswer, now time.Time) {
+	c.read(now)
+	qID := wire.QuestionID(toolUseID)
+	if toolUseID == "" {
+		qID = c.screenGateID()
+	}
+	if g := c.gates[qID]; g != nil && g.q != nil && g.state().K == wire.GateStateOpen {
+		g.replyQ = reply
+		if len(items) > 0 {
+			g.q.Items = items
+		}
+		c.setGateState(g, wire.GateState{K: wire.GateStateOpen}, now)
+		return
+	}
+	q := wire.Question{
+		ID:             qID,
+		ConversationID: c.rec.ID,
+		AskedAt:        ms(now),
+		Items:          items,
+		State:          wire.GateState{K: wire.GateStateOpen},
+	}
+	g := &gate{q: &q, replyQ: reply}
+	if !c.addGate(g) {
+		close(reply)
+		return
+	}
+	c.input(agentstate.Input{K: agentstate.QuestionAsked, GateID: q.ID}, now)
+	c.emit(wire.QuestionAskedEv{Question: q})
+}
+
+func (c *conv) questionHookGone(reply chan []wire.QuestionAnswer, now time.Time) {
+	for _, g := range c.gates {
+		if g.replyQ != reply {
+			continue
+		}
+		g.replyQ = nil
+		if g.state().K == wire.GateStateOpen {
+			c.closeGate(g.id(), wire.ClosedAgentMovedOn, now)
+			c.input(agentstate.Input{K: agentstate.GateResolved}, now)
+		}
+		return
+	}
+}
+
 // screenCardOf is the open card the screen made for the call this hook asks about, the card in the wait or any other
 // open card of the same command (the chat may have left its wait with the main agent's stop).
 func (c *conv) screenCardOf(ask PermissionAsk, plan bool, summary string) *gate {

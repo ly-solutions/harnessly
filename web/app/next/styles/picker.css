@@ -1267,3 +1267,70 @@
     transition: none !important;
   }
 }
+
+/* A many-model provider's models by vendor (vendor-groups.ts): a header that folds, a star that pins it first. */
+.hx-pk__vendor + .hx-pk__vendor {
+  margin-top: 2px;
+}
+.hx-pk__vhd {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 4px;
+}
+.hx-pk__vname {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--hx-fg-2);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.hx-pk__vname:hover {
+  background: var(--hx-bg-hover);
+  color: var(--hx-fg-1);
+}
+.hx-pk__vn {
+  color: var(--hx-fg-3);
+  font-weight: 400;
+}
+.hx-pk__star {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--hx-fg-3);
+  cursor: pointer;
+  opacity: 0.55;
+  transition:
+    opacity 150ms ease,
+    color 150ms ease;
+}
+.hx-pk__vhd:hover .hx-pk__star,
+.hx-pk__star:focus-visible {
+  opacity: 1;
+}
+.hx-pk__star:hover {
+  background: var(--hx-bg-hover);
+}
+.hx-pk__star[aria-pressed='true'] {
+  color: var(--hx-warning);
+  opacity: 1;
+}
+.hx-pk__price {
+  font-variant-numeric: tabular-nums;
+}

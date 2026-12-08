@@ -253,8 +253,8 @@ func (m *Manager) scanAll() {
 	}
 	m.syncBackground()
 	m.mu.Unlock()
-	for _, id := range unknown {
-		safego.Go("status resolve unknown", func() { m.resolveUnknown(id) })
+	if len(unknown) > 0 {
+		safego.Go("status resolve unknown", func() { m.resolveUnknownBatch(unknown) })
 	}
 }
 
@@ -271,41 +271,49 @@ func (m *Manager) Rescan() { m.scanAll() }
 // resolveUnknown settles a tab whose turn was running at the restart, only on something definite: no agent in the
 // pane, or a transcript that finished with an answer.
 func (m *Manager) resolveUnknown(tabID string) {
-	m.mu.Lock()
-	e := m.tabs[tabID]
-	if e == nil || e.CliState != Unknown {
-		m.mu.Unlock()
+	m.resolveUnknownBatch([]string{tabID})
+}
+
+func (m *Manager) resolveUnknownBatch(tabIDs []string) {
+	if len(tabIDs) == 0 {
 		return
 	}
-	p, session, transcript := m.provider(e), e.TmuxSession, e.JSONLPath
-	m.mu.Unlock()
 	panes, ok := m.d.Tmux.ReadAllPanes()
 	if !ok {
-		return // tmux did not answer: the stuck watchdog settles the tab later
+		return // tmux did not answer: the stuck watchdog settles the tabs later
 	}
-	running := false
-	if pane, has := panes[session]; has && pane.PID != 0 && p != nil {
-		running = p.Running(pane.PID, m.d.Procs.Children(pane.PID))
-	}
-	settle := ""
-	if !running {
-		settle = Idle
-	} else if p != nil && transcript != "" {
-		if s, err := p.Snapshot(transcript, false); err == nil && s.Idle && !s.Stale && s.LastAssistantSnippet != nil {
-			settle = ReadyForReview
+	for _, tabID := range tabIDs {
+		m.mu.Lock()
+		e := m.tabs[tabID]
+		if e == nil || e.CliState != Unknown {
+			m.mu.Unlock()
+			continue
 		}
+		p, session, transcript := m.provider(e), e.TmuxSession, e.JSONLPath
+		m.mu.Unlock()
+		running := false
+		if pane, has := panes[session]; has && pane.PID != 0 && p != nil {
+			running = p.Running(pane.PID, m.d.Procs.Children(pane.PID))
+		}
+		settle := ""
+		if !running {
+			settle = Idle
+		} else if p != nil && transcript != "" {
+			if s, err := p.Snapshot(transcript, false); err == nil && s.Idle && !s.Stale && s.LastAssistantSnippet != nil {
+				settle = ReadyForReview
+			}
+		}
+		if settle == "" {
+			continue
+		}
+		m.mu.Lock()
+		if e = m.tabs[tabID]; e != nil && e.CliState == Unknown {
+			m.applyCliState(tabID, e, settle, applyOpts{silent: true})
+			m.persistToLayout(e)
+			m.broadcastUpdate(tabID, e, nil)
+		}
+		m.mu.Unlock()
 	}
-	if settle == "" {
-		return
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if e = m.tabs[tabID]; e == nil || e.CliState != Unknown {
-		return
-	}
-	m.applyCliState(tabID, e, settle, applyOpts{silent: true})
-	m.persistToLayout(e)
-	m.broadcastUpdate(tabID, e, nil)
 }
 
 func (m *Manager) pollIntervalFor(n int) time.Duration {

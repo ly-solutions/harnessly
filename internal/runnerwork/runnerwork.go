@@ -14,6 +14,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/ly-solutions/harnessly/internal/codemode"
 )
 
 // Step is one step of the plan: done, now (the one at work) or next.
@@ -77,8 +79,8 @@ func FromLines(raw []byte) Read {
 				out.Plan = plan
 				continue
 			}
-			calls++
 			if a := Say(c.name, c.input); a != "" {
+				calls++
 				out.Action = a
 				acts = append(acts, stageOf(a))
 			}
@@ -236,7 +238,13 @@ func callsOf(line []byte) []call {
 		_ = json.Unmarshal([]byte(v.Payload.Arguments), &in)
 		out = append(out, call{v.Payload.Name, in})
 	case "custom_tool_call":
-		out = append(out, call{v.Payload.Name, map[string]any{"input": v.Payload.Input}})
+		if v.Payload.Name == "exec" {
+			for _, nested := range codemode.Calls(v.Payload.Input) {
+				out = append(out, call{nested.Name, nested.Arguments()})
+			}
+		} else {
+			out = append(out, call{v.Payload.Name, map[string]any{"input": v.Payload.Input}})
+		}
 	}
 	return out
 }
@@ -337,7 +345,11 @@ func planOf(name string, in map[string]any) ([]Step, bool) {
 	case "todowrite":
 		items, _ = in["todos"].([]any)
 	case "update_plan":
-		items, _ = in["plan"].([]any)
+		var ok bool
+		items, ok = in["plan"].([]any)
+		if !ok {
+			return nil, false
+		}
 		text = "step"
 	default:
 		return nil, false

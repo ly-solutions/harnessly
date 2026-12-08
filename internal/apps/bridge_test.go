@@ -210,7 +210,7 @@ func TestRemoteFailuresAreWords(t *testing.T) {
 		c := &mcpConn{url: srv.URL + path, http: &http.Client{CheckRedirect: noRedirects}}
 		_, err := c.rpc(context.Background(), 1, "initialize", map[string]any{})
 		var be *BridgeError
-		if !errors.As(err, &be) || be.Message != want || be.Detail == "" || strings.Contains(be.Error(), "hunter2") || strings.Contains(be.Error(), "10.0.0.9") {
+		if !errors.As(err, &be) || be.Message != want || be.Detail == "" || be.Hint == "" || strings.Contains(be.Error(), "hunter2") || strings.Contains(be.Error(), "10.0.0.9") {
 			t.Errorf("%s: %+v", path, err)
 		}
 	}

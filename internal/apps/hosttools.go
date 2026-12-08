@@ -207,11 +207,11 @@ func (t HostTools) Tools() []any {
 			"options, draft, files, media, meeting, agenda, steps, notice, silence, keys, chart, route, divider, and a block of the catalog "+
 			"(ticket, deal, issue, mr, metric, alert, doc-digest, draft-message, choice, watch, file, image) may stand as a node. No colours, "+
 			"fonts or sizes: only tone and size from their lists; times are ISO 8601 and stay live; keys act open, copy, reply or choose. "+
-			"Prefer it to widget_render. A wrong tree is refused with W1xx codes and paths: fix and call again. widget_catalog lists the fields.",
+			"First run widget_check on this same tree and fix any findings. Use widget_tree to deliver a choice or comparison requested as a chat card. A wrong tree is refused with W1xx codes and paths. widget_catalog lists the fields.",
 			jsvalue.NewObject("widget", jsvalue.NewObject("type", "object", "description", "The tree: {\"type\":\"card\",\"props\":{\"title\":…},\"children\":[…]}, up to 32 KB."),
 				"title", str("A short name of the widget, optional."),
 				"id", str("A widget of this chat to change; omit for a new one.")), "widget"),
-		tool("widget_check", "Check a widget tree (or a catalog block) without showing it: «ok», or one line per finding «Wxxx path: what is wrong».",
+		tool("widget_check", "Required before showing a chat card with widget_tree. Check the same tree (or catalog block): «ok», or one line per finding «Wxxx path: what is wrong».",
 			jsvalue.NewObject("widget", jsvalue.NewObject("type", "object", "description", "The tree or the block.")), "widget"),
 		tool("widget_catalog", "The widget primitives and catalog blocks with their fields; with type, one of them with its schema and examples "+
 			"(a block also as the tree it expands into); type icons lists the icon names.",

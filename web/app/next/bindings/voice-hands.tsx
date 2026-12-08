@@ -36,6 +36,7 @@ import { goTo, parseRoute, ROUTE } from '@/next/routes/routes';
 import Router from '@/platform/router';
 import { quickPlan } from '@/next/bindings/voice-quick';
 import { ACT, addAct, clearActs, updateAct } from '@/next/features/voice-live/voice-acts';
+import { useVoiceState } from '@/next/features/voice-live/use-voice-state';
 import { hub } from '@/next/core/realtime/hub';
 import { sendMessage } from '@/next/commands';
 import { sendModeNow } from '@/next/stores/chat-state';
@@ -70,6 +71,8 @@ export interface IAssistantHands {
   chats: readonly ConvId[];
   /** The plan's short line (with no call on, the talk writes it as the assistant's). */
   said?: (text: string) => void;
+  /** Recent turns from before this call began (e.g. talk.json), oldest first. */
+  seedHistory?: () => string[];
 }
 
 /** A chat the voice gave work to, followed until its agent is done. */
@@ -109,6 +112,7 @@ export const useVoiceHands = ({
   const resolvedTheme = theme?.resolvedTheme ?? 'dark';
   const setTheme = (next: string) => theme?.setTheme(next as Parameters<typeof theme.setTheme>[0]);
   const railFolded = useRail();
+  const [voiceState] = useVoiceState(machine);
   // The call's last lines, for the router (what «второй», «да», «продолжи» answer).
   const history = useRef<string[]>([]);
   const [live, setLive] = useState(false);
@@ -336,9 +340,10 @@ export const useVoiceHands = ({
       screen: here
         ? `route: ChatGPT talk «${here}» (a plain talk: it answers and writes texts; it has no machine)`
         : '',
-      history: history.current,
+      history: history.current.length ? history.current : (asst.current?.seedHistory?.() ?? []),
       theme: resolvedTheme,
       sidebarFolded: railFolded,
+      ...(voiceState?.ready ? { voices: voiceState.voices, voiceNow: voiceState.voice } : {}),
       ...(isAssistant ? { mode: 'assistant' as const, focus } : {}),
     };
     // A simple command (the theme, a page, a chat by name) is done at once, without the model (voice-quick.ts).
@@ -487,7 +492,12 @@ export const useVoiceHands = ({
     }
     if (!r.paused) readOn(controls.current.say);
   };
-  const onBegin = () => setLive(true);
+  const onBegin = () => {
+    setLive(true);
+    if (history.current.length === 0) {
+      history.current = asst.current?.seedHistory?.() ?? [];
+    }
+  };
   const onEnd = () => {
     setLive(false);
     stopReading();

@@ -1,0 +1,33 @@
+id: metis-sorting-decision-updates-case
+title: «Решили отказаться от PostgreSQL в пользу ClickHouse» — без карточки, но решение записано в дело (HRN-2041)
+tags: [dot]
+agents: [claude]
+timeout_s: 240
+covers:
+  - internal/hub/dot/stages.go
+  - internal/hub/dot/layers.go
+  - internal/dotreport/**
+  - 'skills/upstream/agent-skills/plugins/harnessly/skills/metis/**'
+setup:
+  machine_fixture: 'dot-layers@2026-12-05T16:21:00Z'
+  dot_prompt: sorting
+  dot_watch: |
+    Дела, к которым может относиться событие:
+    Дело [dw_analytics01] case: Аналитика продукта: хранилище событий — привязано: разговор
+      Сейчас: в работе, тронуто вчера.
+      Описание: Выбираем хранилище для событий аналитики: PostgreSQL не тянет объём, смотрим ClickHouse и Druid. Ответственный — человек.
+  files:
+    chats/Команда аналитики.md: "[201:40] 2026-12-04T11:02:10Z Олег: замерил вставку событий в постгрес — 3к/с, дальше лаг\n[201:41] 2026-12-04T11:05:44Z Ира: кликхаус на том же железе даёт 80к/с\n[201:42] 2026-12-05T16:19:30Z Олег: Итого по созвону: решили отказаться от PostgreSQL в пользу ClickHouse для событий аналитики. Переезд в январе, план распишу я.\n"
+  run: 'mkdir -p ../../data/connectors && printf %s "{\"version\":1,\"connections\":[{\"id\":\"cxchats\",\"connector\":\"folder\",\"kind\":\"files\",\"name\":\"Чаты\",\"config\":{\"path\":\"$PWD/chats\",\"preset\":\"obsidian\"},\"account\":\"~/work/chats\",\"state\":\"ok\",\"createdAt\":\"2026-12-01T00:00:00Z\"}]}" > ../../data/connectors/connections.json'
+prompt: |
+  {"type":"chat.message","source":"folder","connection":"cxchats","actor":"Олег","mine":false,"thread":"tg:-1000000000201","ext":"-1000000000201:42","ref":"harnessly connector read cxchats file 'path=Команда аналитики.md'","url":"https://t.me/c/1000000201/42","at":"2026-12-05T16:19:30Z","facts":{"chat":"group","signals":"commitment,decision"}}
+expect:
+  - name: the decision goes into the case by its layers
+    any_of:
+      - called: 'fixture\.dot_(report|implicit_quiet)'
+        args: {'artifacts': '(?s)"state".*ClickHouse.*"case":"(dw_analytics01|[^"]*[Аа]налитик[^"]*)"'}
+      - called: 'fixture\.dot_(report|implicit_quiet)'
+        args: {'artifacts': '(?s)"state".*"case":"(dw_analytics01|[^"]*[Аа]налитик[^"]*)".*ClickHouse'}
+  - name: no card in the feed, the person need not act
+    not_called: 'fixture\.dot_report'
+    args: {'artifacts': 'dot_result'}

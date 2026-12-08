@@ -391,12 +391,18 @@ func (c *conv) restartWord(now time.Time) {
 	// A chat whose agent never got a session is launched anew with its own first prompt (relaunchLost): «go on» would
 	// be the first words of an agent that knows nothing.
 	noSession := c.rec.AgentSessionID == "" && c.rec.TranscriptPath == ""
-	if _, on := c.autoOn(); !on || noSession || k == wire.StateGone && !c.lostTmux() || k == wire.StateLaunchFailed {
+	if _, on := c.autoOn(); !on || noSession || k == wire.StateGone && !c.lostTmux() {
 		c.restartCut, c.lostAtWork, c.restartBg, c.bgAtStop = false, false, false, 0
 		return
 	}
 	if !c.restartSent {
 		c.restartSent = true
+		// Lift transient pauses left by the crash/restart; manual, limit and quota pauses stay untouched.
+		if p := c.box.Paused(); p != nil && (p.Reason == wire.PausedAgentGone || p.Reason == wire.PausedLaunchFailed || p.Reason == wire.PausedInterrupted) {
+			if ch, ok := c.box.Resume(now); ok {
+				c.change(ch, now)
+			}
+		}
 		text := RestartContinueText
 		if c.restartBg || c.bgAtStop > 0 && !hotAtStop(c.rec.State.K) {
 			text = RestartBackgroundText
@@ -406,6 +412,11 @@ func (c *conv) restartWord(now time.Time) {
 		if id := c.autoSend(text, wire.AutoAfterRestart, now); id != "" {
 			c.logAuto(wire.AutoAfterRestart, id, now)
 		}
+	}
+	if k == wire.StateLaunchFailed {
+		c.restartCut = false
+		c.resume(now)
+		return
 	}
 	if k != wire.StateGone {
 		c.restartCut = false

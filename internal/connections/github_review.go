@@ -89,12 +89,10 @@ func (c *ghClient) send(ctx context.Context, method, path string, body, out any)
 func ghStatusErr(res *Response) error {
 	// A classic token names its scopes; a fine-grained one names none and is refused like any other.
 	if scopes := res.Header.Get("X-OAuth-Scopes"); res.Status == http.StatusForbidden && scopes != "" && !strings.Contains(scopes, "repo") {
-		return fmt.Errorf("%w: the token lacks the repo scope", ErrDenied)
+		return &RejectedError{Message: "the token lacks the repo scope", reason: ErrDenied}
 	}
 	return StatusErr(res)
 }
-
-const ghErrMax = 200
 
 // gql is one GraphQL call; the first error GitHub names is the answer's error.
 func (c *ghClient) gql(ctx context.Context, query string, vars map[string]any, out any) error {
@@ -123,27 +121,20 @@ func (c *ghClient) gql(ctx context.Context, query string, vars map[string]any, o
 		e := env.Errors[0]
 		switch e.Type {
 		case "NOT_FOUND":
-			return fmt.Errorf("%w: %s", ErrNotFound, clipText(e.Message, ghErrMax))
+			return &RejectedError{Message: cleanServiceMessage(e.Message, c.token), reason: ErrNotFound}
 		case "FORBIDDEN":
-			return fmt.Errorf("%w: %s", ErrDenied, clipText(e.Message, ghErrMax))
+			return &RejectedError{Message: cleanServiceMessage(e.Message, c.token), reason: ErrDenied}
 		case "INSUFFICIENT_SCOPES":
-			return fmt.Errorf("%w: the token lacks the repo scope", ErrDenied)
+			return &RejectedError{Message: "the token lacks the repo scope", reason: ErrDenied}
 		}
-		return fmt.Errorf("%w: %s", ErrUnreachable, clipText(e.Message, ghErrMax))
+		return &RejectedError{Message: cleanServiceMessage(e.Message, c.token), reason: ErrServiceResponse}
 	}
 	if out != nil {
 		if err := json.Unmarshal(env.Data, out); err != nil {
-			return fmt.Errorf("%w: not the answer asked of GitHub", ErrUnreachable)
+			return &RejectedError{Message: "GitHub returned an unexpected GraphQL result", reason: ErrServiceResponse}
 		}
 	}
 	return nil
-}
-
-func clipText(s string, n int) string {
-	if len(s) > n {
-		return s[:n] + "…"
-	}
-	return s
 }
 
 type gqlActor struct {

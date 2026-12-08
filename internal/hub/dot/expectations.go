@@ -12,6 +12,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/hub/httpx"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
 	"github.com/ly-solutions/harnessly/internal/scriptbox"
+	"github.com/ly-solutions/harnessly/internal/watchspec"
 )
 
 const (
@@ -43,9 +44,24 @@ type watchPlan struct {
 	ParentID          string         `json:"parentId,omitempty"`
 	Script            string         `json:"script,omitempty"`
 	Examples          []watchExample `json:"examples,omitempty"`
+	// Watcher marks a deterministic watcher (watchers.go): Listen picks its events, dot_watchers keeps it.
+	Watcher bool              `json:"watcher,omitempty"`
+	Listen  *watchspec.Select `json:"listen,omitempty"`
 }
 
 func (p watchPlan) matches(e eventbus.Event) bool {
+	if p.Watcher {
+		// The keys only: where, the condition and the content are the evaluation's.
+		if p.Listen == nil {
+			return false
+		}
+		if selfCaused(e, p.Listen) {
+			return false // Metis's own doing does not wake a watcher (a loop guard)
+		}
+		l := *p.Listen
+		l.Where = ""
+		return l.Match(eventMap(e), nil, nil)
+	}
 	return p.Type == e.Type && p.Source == e.Source &&
 		(p.Connection == "" || p.Connection == e.Connection) &&
 		(p.Entity == "" || p.Entity == e.Ext) &&
@@ -60,6 +76,10 @@ func (s *Service) RequestWatch(ctx context.Context, owner, text string) (WorkerR
 	text = strings.TrimSpace(text)
 	if len(text) == 0 || len(text) > 4000 {
 		return WorkerRun{}, httpx.Invalid("text", "Опишите, чего дождаться и что сделать")
+	}
+	switch strings.ToLower(text) {
+	case "--help", "-h", "help", "--version", "-v":
+		return WorkerRun{}, httpx.Invalid("text", "Укажите, какого события ждать и что сделать, а не флаг справки")
 	}
 	run, err := s.QueueRun(ctx, owner, triggerPlanWatch, SourceExternal, "", "", text)
 	if err == nil {

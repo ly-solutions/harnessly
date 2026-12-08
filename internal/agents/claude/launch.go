@@ -367,7 +367,7 @@ func (c LaunchConfig) flagsAndWrap(workspaceID string, launch *agents.Launch, pr
 		if policy, ok := c.Profiles.(interface{ ClaudeMCPExcluded(string) []string }); ok && !disableMCP {
 			excluded = policy.ClaudeMCPExcluded(launch.Profile)
 		}
-		path, err := c.Profiles.ClaudeSettings(launch.Profile, *launch.Model, c.HooksPath)
+		path, err := c.profileSettings(launch, c.HooksPath)
 		if err != nil {
 			return "", "", err
 		}
@@ -552,6 +552,20 @@ func (c LaunchConfig) flagsAndWrap(workspaceID string, launch *agents.Launch, pr
 	return strings.Join(parts, " "), strings.TrimSpace(lineEnv + " " + apps.Env + " " + apps.Wrap), nil
 }
 
+// Restricted and subscription-only launches must validate the effective profile, not its name.
+func (c LaunchConfig) profileSettings(l *agents.Launch, hooks string) (string, error) {
+	if l.SubscriptionOnly || l.ReadOnly {
+		p, ok := c.Profiles.(interface {
+			SubscriptionSettings(string, string, string) (string, error)
+		})
+		if !ok {
+			return "", ErrNoProfiles
+		}
+		return p.SubscriptionSettings(l.Profile, *l.Model, hooks)
+	}
+	return c.Profiles.ClaudeSettings(l.Profile, *l.Model, hooks)
+}
+
 // ReadOnlyTools are the only built-in tools of a read-only chat (agents.Launch.ReadOnly): Bash only for the commands
 // of ReadOnlyAllow; whatever else it asks for is refused without a prompt.
 const ReadOnlyTools = "Read,Grep,Glob,Bash"
@@ -632,7 +646,23 @@ func (c LaunchConfig) readOnlyFlags(workspaceID string, launch *agents.Launch, p
 	if full {
 		allow = append(append([]string{}, allow...), ReadStepAllow...)
 	}
-	settings, err := AllowSettings(c.HooksPath, allow)
+	base := c.HooksPath
+	if launch.Profile != "" {
+		// Only the built-in subscription relay is supported in restricted mode.
+		// Start from its transport settings, then add all normal read-only restrictions.
+		if c.Profiles == nil {
+			return "", ErrNoProfiles
+		}
+		if err := agents.CheckLaunch(launch); err != nil {
+			return "", err
+		}
+		var err error
+		base, err = c.profileSettings(launch, base)
+		if err != nil {
+			return "", err
+		}
+	}
+	settings, err := AllowSettings(base, allow)
 	if err != nil {
 		return "", err
 	}

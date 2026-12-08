@@ -479,15 +479,52 @@ func (c *conv) keys(g *gate, work func(p typist.Pane) error, ok func(now time.Ti
 }
 
 func (c *conv) answer(device string, m wire.AnswerCmd, now time.Time) wire.CmdResult {
-	if c.rec.Provider == wire.ProviderAntigravity {
-		return wire.Refused(wire.RefuseUnsupported)
-	}
 	g, code := c.gateFor(m.QuestionID)
 	if code != "" {
 		return wire.Refused(code)
 	}
 	if g.q == nil {
 		return wire.Refused(wire.RefuseGateClosed)
+	}
+	if g.replyQ != nil {
+		if m.ChatAbout {
+			ch := g.replyQ
+			g.replyQ = nil
+			close(ch)
+			c.setGateState(g, wire.GateState{K: wire.GateStateClosed, At: ms(now), Reason: wire.ClosedChatAbout}, now)
+			c.input(agentstate.Input{K: agentstate.GateResolved}, now)
+			return wire.Accepted(wire.ConvChannel(c.rec.ID), c.convSeq())
+		}
+		if _, _, code := answerKeys(g.q.Items, m.Answers); code != "" {
+			return wire.Refused(code)
+		}
+		ch := g.replyQ
+		g.replyQ = nil
+		select {
+		case ch <- m.Answers:
+		default:
+		}
+		close(ch)
+		c.setGateState(g, wire.GateState{K: wire.GateStateAnswered, At: ms(now), ByDevice: device}, now)
+		c.input(agentstate.Input{K: agentstate.GateResolved}, now)
+		return wire.Accepted(wire.ConvChannel(c.rec.ID), c.convSeq())
+	}
+	if c.rec.Provider == wire.ProviderAntigravity {
+		if m.ChatAbout {
+			c.setGateState(g, wire.GateState{K: wire.GateStateClosed, At: ms(now), Reason: wire.ClosedChatAbout}, now)
+			c.input(agentstate.Input{K: agentstate.GateResolved}, now)
+			return wire.Accepted(wire.ConvChannel(c.rec.ID), c.convSeq())
+		}
+		if _, _, code := answerKeys(g.q.Items, m.Answers); code != "" {
+			return wire.Refused(code)
+		}
+		text := formatQuestionAnswers(g.q.Items, m.Answers)
+		c.setGateState(g, wire.GateState{K: wire.GateStateAnswered, At: ms(now), ByDevice: device}, now)
+		c.input(agentstate.Input{K: agentstate.GateResolved}, now)
+		if text != "" {
+			return c.send(wire.SendCmd{OpID: m.OpID, Text: text}, now)
+		}
+		return wire.Accepted(wire.ConvChannel(c.rec.ID), c.convSeq())
 	}
 	if m.ChatAbout {
 		c.answering(g, m.OpID, device, now)
@@ -551,6 +588,34 @@ func answerKeys(items []wire.QuestionItem, answers []wire.QuestionAnswer) ([]scr
 		return nil, nil, wire.RefuseOptionUnknown
 	}
 	return shapes, choices, ""
+}
+
+func formatQuestionAnswers(items []wire.QuestionItem, answers []wire.QuestionAnswer) string {
+	var lines []string
+	for _, a := range answers {
+		if a.I < 0 || a.I >= len(items) {
+			continue
+		}
+		item := items[a.I]
+		var picked []string
+		for _, idx := range a.Choices {
+			if idx >= 0 && idx < len(item.Options) {
+				picked = append(picked, item.Options[idx].Label)
+			}
+		}
+		if a.Text != nil && strings.TrimSpace(*a.Text) != "" {
+			picked = append(picked, strings.TrimSpace(*a.Text))
+		}
+		if len(picked) == 0 {
+			continue
+		}
+		if len(items) == 1 {
+			lines = append(lines, strings.Join(picked, ", "))
+		} else {
+			lines = append(lines, item.Question+": "+strings.Join(picked, ", "))
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 func (c *conv) decide(device string, m wire.DecideCmd, now time.Time) wire.CmdResult {

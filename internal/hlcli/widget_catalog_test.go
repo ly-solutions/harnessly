@@ -2,6 +2,7 @@ package hlcli
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -44,5 +45,17 @@ func TestWidgetCatalog(t *testing.T) {
 	out, err = runCLI(t, nil, "widget", "catalog", "deal")
 	if err != nil || !strings.Contains(out, `"expandsInto"`) {
 		t.Fatalf("catalog deal: %v\n%s", err, out)
+	}
+}
+
+func TestWidgetJSONUsesGlobalFlag(t *testing.T) {
+	out, err := runCLI(t, nil, "widget", "check", "--json", "--html", "<p>text</p>")
+	var result struct{ OK bool }
+	if err != nil || json.Unmarshal([]byte(out), &result) != nil || !result.OK {
+		t.Fatalf("check JSON: %q, %v", out, err)
+	}
+	out, err = runCLI(t, nil, "widget", "catalog", "--json")
+	if err != nil || !strings.Contains(out, `"primitives"`) || !strings.Contains(out, `"blocks"`) {
+		t.Fatalf("catalog JSON: %q, %v", out, err)
 	}
 }

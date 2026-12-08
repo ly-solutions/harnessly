@@ -1309,6 +1309,9 @@ func (s RuntimeSettings) Validate() error {
 	if s.RestartContinue != "" {
 		errs = append(errs, in("restartContinue", s.RestartContinue, OnOffs))
 	}
+	if s.ConfirmConnectorActions != "" {
+		errs = append(errs, in("confirmConnectorActions", s.ConfirmConnectorActions, OnOffs))
+	}
 	if d := s.Delegation; d != nil && (d.MaxChildren < 1 || d.MaxChildren > DelegationMaxChildren) {
 		errs = append(errs, errors.New("delegation.maxChildren: 1 to "+strconv.Itoa(DelegationMaxChildren)))
 	}

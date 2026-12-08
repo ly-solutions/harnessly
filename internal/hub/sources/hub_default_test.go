@@ -154,6 +154,7 @@ func TestHubDefaultApprovedActionOnPinnedMachine(t *testing.T) {
 			return b.m.NativeAct(ctx, binding, got.Chat, action, args)
 		}), nil
 	})
+	a.svc.ConfirmActions = func() bool { return true }
 	ctx := context.Background()
 	args := map[string]string{"text": "approved"}
 	offer := func() connectors.Proposal {

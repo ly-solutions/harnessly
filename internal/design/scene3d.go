@@ -440,10 +440,14 @@ func readScene3DMeta(dir string) *Scene3DMeta {
 	return &m
 }
 
-// Scene3DModelOf is the model for the scene's current .blend; a missing one starts being built.
+// Scene3DModelOf is the model for the scene's current .blend; a missing one starts being built. When the machine or
+// hub store lacks the blender-lab folder, a cached ready model synced in .media/scene3d/ is returned.
 func (l *Library) Scene3DModelOf(id string) (Scene3DModel, error) {
 	_, blend, hash, err := l.scene3dTarget(id)
 	if err != nil {
+		if prev := l.scene3dPrev(id, ""); prev != nil {
+			return *prev, nil
+		}
 		return Scene3DModel{Status: Scene3DFailed, Error: err.Error()}, nil
 	}
 	dir := l.scene3dCache(id, hash)
@@ -527,6 +531,9 @@ func (l *Library) scene3dBuild(id, blend, hash, dir string) {
 		}
 		s3Touch()
 		s3Reg.Unlock()
+		if err == nil {
+			l.pushToStore(id)
+		}
 	}()
 }
 
@@ -615,7 +622,11 @@ func (l *Library) Scene3DModelFile(id, h string) (string, string, error) {
 	if h == "" {
 		_, _, hash, err := l.scene3dTarget(id)
 		if err != nil {
-			return "", "", err
+			if prev := l.scene3dPrev(id, ""); prev != nil {
+				hash = prev.Hash
+			} else {
+				return "", "", err
+			}
 		}
 		h = hash
 	}
@@ -823,7 +834,11 @@ func (l *Library) Scene3DFrameFile(id, key string) (string, error) {
 	}
 	_, _, hash, err := l.scene3dTarget(id)
 	if err != nil {
-		return "", err
+		if prev := l.scene3dPrev(id, ""); prev != nil {
+			hash = prev.Hash
+		} else {
+			return "", err
+		}
 	}
 	f := filepath.Join(l.scene3dCache(id, hash), "frames", key+".jpg")
 	if !isRealFile(f) {

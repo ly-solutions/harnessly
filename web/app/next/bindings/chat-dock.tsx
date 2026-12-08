@@ -85,7 +85,7 @@ import type { ComposerMode, DockNotice, QueueRow } from '@/next/features/compose
 import QuestionCard, { type TCardSend } from '@/next/features/questions/question-card';
 import type { AttachmentRef, ConvId, Conversation, MachineId, PromoteTo } from '@/next/protocol/v2';
 import { reconnectNow, useConnection } from '@/next/stores/connection';
-import { openGates, useFedClients, useGates, useQueue } from '@/next/stores/conversation';
+import { openGates, useBackground, useFedClients, useGates, useQueue } from '@/next/stores/conversation';
 import { useAgentState } from '@/next/stores/chat-state';
 import { useConversationOn } from '@/next/stores/conversations';
 import {
@@ -278,6 +278,7 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
   const ownAnswer = useDraftText(question ? conv : null);
   const chatState = useAgentState(conv);
   const working = chatState?.k === 'working';
+  const background = useBackground(conv);
   const waitingAgents = useWaitingAgents(conv);
   const stopped = chatState?.k === 'stopped' && chatState.resumable;
   let mode: ComposerMode = 'idle';
@@ -668,7 +669,11 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
       <DockBar notice={keyNotice} />
       <DockBar notice={moveNotice} />
       <DockBar notice={voiceNotice} />
-      <DockStatus pending={status.pending} steps={status.steps} />
+      <DockStatus
+        pending={status.pending}
+        steps={status.steps}
+        background={machineOff ? undefined : background}
+      />
       <GoalBar
         goal={provider === 'claude' ? (record?.goal ?? null) : null}
         stopping={pending.some(

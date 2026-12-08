@@ -390,6 +390,33 @@ func (s *Service) dispatch(ctx context.Context, l *link.Link, m store.Machine, e
 				s.log.Warn("push.apns.result not delivered", "machine", m.ID, "error", err)
 			}
 		})
+	case hubproto.EventNotifyCall:
+		raw := ev.Raw
+		safego.Go("machines notify.call", func() {
+			var in struct {
+				RequestID string `json:"requestId"`
+				Action    string `json:"action"`
+			}
+			if json.Unmarshal(raw, &in) != nil || in.RequestID == "" {
+				return
+			}
+			// The hub has no shared Telegram bot of its own (Telegram reaches the person through their connectors or
+			// per-machine bots in Settings → Notifications). Answer immediately so the runtime never stalls until timeout.
+			res := hubproto.NotifyResult{RequestID: in.RequestID, Status: http.StatusBadRequest, Body: json.RawMessage(`{"error":"unknown action"}`)}
+			switch in.Action {
+			case "status":
+				res.Status = http.StatusOK
+				res.Body = json.RawMessage(`{"enabled":false}`)
+			case "link", "unlink", "instruction", "send":
+				res.Status = http.StatusNotFound
+				res.Body = json.RawMessage(`{"error":"no-shared"}`)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			if _, err := l.Call(ctx, hubproto.OpNotifyResult, res); err != nil {
+				s.log.Warn("notify.result not delivered", "machine", m.ID, "error", err)
+			}
+		})
 	case hubproto.EventTbotJoin:
 		if s.tbotJoin != nil {
 			raw := ev.Raw

@@ -62,6 +62,8 @@ func TestDetectorLeavesRetriesThatMayPass(t *testing.T) {
 		"  ⎿  API Error (500 Internal Server Error) · Retrying in 1 seconds… (attempt 1/10)\r\n",
 		"  ⎿  API Error (529 overloaded_error) · Retrying in 4 seconds… (attempt 3/10)\r\n",
 		"  ⎿  API Error (Connection error.) · Retrying in 2 seconds… (attempt 2/10)\r\n",
+		// a 403 Cloudflare edge block is transient, not an auth/model refusal.
+		"  ⎿  API Error: 403 Attention Required! | Cloudflare · Retrying in 5 seconds… (attempt 1/10)\r\n",
 		// A later retryable notice is the CLI's latest word: an older refusal above it has been retried past.
 		"✻ 403 Forbidden · Retrying in 5s · attempt 1/10\r\n✻ 503 Service Unavailable · Retrying in 9s · attempt 2/10\r\n",
 		// The person's or the agent's words quoting a notice are not a notice.

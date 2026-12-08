@@ -237,11 +237,30 @@ func walk(root string, maxDepth int) []string {
 	return out
 }
 
+func isClaudeTranscriptPath(root, full string) bool {
+	rel, err := filepath.Rel(root, full)
+	if err != nil {
+		return false
+	}
+	parts := strings.Split(filepath.ToSlash(rel), "/")
+	if len(parts) <= 4 {
+		return true
+	}
+	for _, p := range parts[:len(parts)-1] {
+		if p == "subagents" || p == "workflows" {
+			return true
+		}
+	}
+	return false
+}
+
 func (c *Collector) list() []transcriptFile {
 	var out []transcriptFile
-	// projects/<dir>/<session>.jsonl and projects/<dir>/<session>/subagents/agent-*.jsonl
-	for _, f := range walk(c.cfg.ClaudeRoot, 3) {
-		out = append(out, transcriptFile{f, "claude"})
+	// projects/<dir>/<session>.jsonl, subagents/agent-*.jsonl, and workflows/wf_*/agent-*.jsonl
+	for _, f := range walk(c.cfg.ClaudeRoot, 8) {
+		if isClaudeTranscriptPath(c.cfg.ClaudeRoot, f) {
+			out = append(out, transcriptFile{f, "claude"})
+		}
 	}
 	codexRoots := []string{c.cfg.CodexRoot}
 	if c.cfg.MoreCodexRoots != nil {

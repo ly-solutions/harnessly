@@ -226,9 +226,9 @@ describe('deck shell', () => {
       f.getAttribute('src'),
     );
     expect(sources).toEqual([
-      'https://slot.example/s2.dc.html',
-      'https://slot.example/s3.dc.html',
-      'https://slot.example/s1.dc.html',
+      'https://slot.example/s2.dc.html?dkv=v1',
+      'https://slot.example/s3.dc.html?dkv=v2',
+      'https://slot.example/s1.dc.html?dkv=v0',
     ]);
     expect(document.querySelectorAll('.hx-deck__frame[data-top="0"][data-on="0"]')).toHaveLength(2);
   });

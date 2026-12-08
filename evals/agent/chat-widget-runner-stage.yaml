@@ -1,0 +1,27 @@
+id: chat-widget-runner-stage
+title: Карточка работы раннера показывает текущий этап после старой реплики
+tags: [widgets]
+set: heldout
+timeout_s: 300
+covers:
+  - 'internal/runnerwork/**'
+  - 'internal/codemode/scan.go'
+  - 'web/app/next/features/widgetkit/runner-work*'
+  - 'internal/widgetcatalog/**'
+prompt: >-
+  Нарисуй по этим данным карточку в этом чате с примитивом work. Это макет из готовых данных.
+  Раннер работает. Старая реплика: «Собираю промпты для ревью». Сделано: «Изучил файлы».
+  Текущий заголовок и шаг: «Проверяю: тесты и сборка». Последнее действие: «гоняю тесты».
+expect:
+  - name: explicitly checks the widget
+    any_of:
+      - called: harnessly-app\.widget_check
+      - called: Bash
+        args: {command: 'harnessly widget check\b'}
+  - name: saves a work card that shows the active test stage
+    widget:
+      - '"type":"work"'
+      - '"state":"working"'
+      - '"state":"now","text":"Проверяю: тесты и сборка"'
+      - '"action":"[^"]*[тТ]ест[^"]*"'
+      - '"now":"Проверяю: тесты и сборка"'

@@ -59,6 +59,7 @@ func (h envHeld) setHash() string {
 type envKeeper struct {
 	path   string
 	plugin string // the plugin folder the list is applied into
+	home   string // person's HOME for mirroring skills to Codex and Antigravity; "" skips mirroring
 	// hasSecret says whether a secret an MCP server names is on this machine; nil knows none.
 	hasSecret func(name string) bool
 	// setupAllowed says whether the machine may be set up by the list; nil allows (tests).
@@ -72,7 +73,8 @@ type envKeeper struct {
 }
 
 func newEnvKeeper(dataDir string) *envKeeper {
-	k := &envKeeper{path: filepath.Join(dataDir, envFile), plugin: filepath.Join(dataDir, hubproto.EnvPluginDir)}
+	home, _ := os.UserHomeDir()
+	k := &envKeeper{path: filepath.Join(dataDir, envFile), plugin: filepath.Join(dataDir, hubproto.EnvPluginDir), home: home}
 	raw, err := os.ReadFile(k.path)
 	switch {
 	case os.IsNotExist(err):
@@ -416,6 +418,7 @@ func (k *envKeeper) write(skills map[string]string, servers map[string]any) (map
 	failed := map[string]error{}
 	if len(skills) == 0 && len(servers) == 0 {
 		_ = os.RemoveAll(k.plugin) // nothing for the chats: no plugin, no empty folder loaded
+		k.syncCLISkills(nil)
 		return failed, nil
 	}
 	if err := writeFileAtomic(filepath.Join(k.plugin, ".claude-plugin", "plugin.json"), []byte(envPluginManifest)); err != nil {
@@ -441,7 +444,55 @@ func (k *envKeeper) write(skills map[string]string, servers map[string]any) (map
 		}
 	}
 	k.prune(skills)
+	k.syncCLISkills(skills)
 	return failed, mcpErr
+}
+
+// syncCLISkills mirrors hub-environment skills into Codex (~/.codex/skills/hub-env/<id>) and Antigravity
+// (~/.gemini/config/skills/hub-env-<id>) so all three CLIs receive the hub's environment items identically.
+// A manifest next to the plugin tracks what we wrote so removed items are pruned without touching user files.
+func (k *envKeeper) syncCLISkills(skills map[string]string) {
+	if k.home == "" || k.home == "/" {
+		return
+	}
+	codexHome := os.Getenv("CODEX_HOME")
+	if codexHome == "" {
+		codexHome = filepath.Join(k.home, ".codex")
+	}
+	manifestPath := filepath.Join(filepath.Dir(k.plugin), "cli-skills-managed.json")
+	var prev []string
+	if raw, err := os.ReadFile(manifestPath); err == nil {
+		_ = json.Unmarshal(raw, &prev)
+	}
+	want := map[string]bool{}
+	var managed []string
+	for id, body := range skills {
+		targets := []string{
+			filepath.Join(codexHome, "skills", "hub-env", id, "SKILL.md"),
+			filepath.Join(k.home, ".gemini", "config", "skills", "hub-env-"+id, "SKILL.md"),
+		}
+		for _, dst := range targets {
+			if err := writeFileAtomic(dst, []byte(body)); err == nil {
+				want[dst] = true
+				managed = append(managed, dst)
+			}
+		}
+	}
+	for _, old := range prev {
+		if !want[old] {
+			_ = os.Remove(old)
+			_ = os.Remove(filepath.Dir(old))
+		}
+	}
+	slices.Sort(managed)
+	if len(managed) == 0 {
+		_ = os.Remove(manifestPath)
+		_ = os.Remove(filepath.Join(codexHome, "skills", "hub-env"))
+		return
+	}
+	if raw, err := json.Marshal(managed); err == nil {
+		_ = writeFileAtomic(manifestPath, append(raw, '\n'))
+	}
 }
 
 // prune removes the skills of the plugin folder that are not in the list any more.

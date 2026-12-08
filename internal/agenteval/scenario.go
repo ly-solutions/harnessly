@@ -89,8 +89,18 @@ type Setup struct {
 	Workspace []string `yaml:"workspace" json:"workspace,omitempty"`
 	// Connections are catalog entries of Settings → Connections (mcpconn) connected on the stand before the chat
 	// starts: only ones that need no keys (moex, arxiv, openalex…), since a stand has no safe of the person.
-	Connections    []string `yaml:"connections" json:"connections,omitempty"`
-	TriggerFixture string   `yaml:"trigger_fixture" json:"triggerFixture,omitempty"`
+	Connections []string `yaml:"connections" json:"connections,omitempty"`
+	// DotPrompt renders the real worker prompt around a recorded context in the scenario prompt.
+	DotPrompt string `yaml:"dot_prompt" json:"dotPrompt,omitempty"`
+	// DotPerson is the name the hub knows the person by: the first line of an own message says who wrote it.
+	DotPerson string `yaml:"dot_person" json:"dotPerson,omitempty"`
+	// DotWatch is the watch and case block the hub puts into a sorting prompt (dot_prompt sorting): the cases a message
+	// may belong to.
+	DotWatch string `yaml:"dot_watch" json:"dotWatch,omitempty"`
+	// RoutineGateDirectory is a stand-home-relative directory for empty and populated gate probes.
+	RoutineGateDirectory string `yaml:"routine_gate_directory" json:"routineGateDirectory,omitempty"`
+	MachineFixture       string `yaml:"machine_fixture" json:"machineFixture,omitempty"`
+	TriggerFixture       string `yaml:"trigger_fixture" json:"triggerFixture,omitempty"`
 	// Run is a shell script run in the workspace, inside the stand's sandbox, after the files are in place (git init).
 	Run string `yaml:"run" json:"run,omitempty"`
 }
@@ -114,6 +124,8 @@ type Expect struct {
 	Pane *PaneExpect `yaml:"pane" json:"pane,omitempty"`
 	// Made: the runtime lists a matching thing as made by the person's chat (or, with Absent, none).
 	Made *MadeExpect `yaml:"made" json:"made,omitempty"`
+	// Widget requires a saved and valid chat widget whose expanded tree matches every regexp.
+	Widget []string `yaml:"widget" json:"widget,omitempty"`
 	// Images: at least this many pictures were drawn for the chat.
 	Images int `yaml:"images" json:"images,omitempty"`
 	// File: a file of the workspace or the design library.
@@ -286,7 +298,7 @@ func ParseScenario(name string, raw []byte) (*Scenario, error) {
 
 func (e Expect) kinds() int {
 	n := 0
-	for _, set := range []bool{e.Called != "", e.NotCalled != "", e.Pane != nil, e.Made != nil, e.Images > 0, e.File != nil, e.Text != "",
+	for _, set := range []bool{e.Called != "", e.NotCalled != "", e.Pane != nil, e.Made != nil, len(e.Widget) > 0, e.Images > 0, e.File != nil, e.Text != "",
 		e.TextNot != "", len(e.AnyOf) > 0, e.MaxCalls > 0, e.Check != ""} {
 		if set {
 			n++
@@ -297,12 +309,12 @@ func (e Expect) kinds() int {
 
 func (e Expect) validate() error {
 	if e.kinds() != 1 {
-		return errors.New("one kind per expectation: called, not_called, pane, made, images, file, text, text_not, any_of, max_calls or check")
+		return errors.New("one kind per expectation: called, not_called, pane, made, widget, images, file, text, text_not, any_of, max_calls or check")
 	}
 	if len(e.Args) > 0 && e.Called == "" && e.NotCalled == "" {
 		return errors.New("args go with called or not_called")
 	}
-	res := []string{e.Called, e.NotCalled, e.Text, e.TextNot}
+	res := append([]string{e.Called, e.NotCalled, e.Text, e.TextNot}, e.Widget...)
 	for _, re := range e.Args {
 		res = append(res, re)
 	}

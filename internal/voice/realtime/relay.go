@@ -366,6 +366,9 @@ func serveAudio(w http.ResponseWriter, r *http.Request, c *Call) {
 				if err := ws.Write(ctx, m.kind, m.data); err != nil {
 					return
 				}
+				if m.kind == websocket.MessageBinary {
+					rl.toPageN.Add(1)
+				}
 			case <-ctx.Done():
 				return
 			}

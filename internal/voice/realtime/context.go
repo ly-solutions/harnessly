@@ -18,27 +18,39 @@ import (
 //
 // All of it is the person's own and goes only into their own call. The journal gets its sizes, never its words.
 
+// HistoryLine is one recent spoken or typed turn from before this call began, so a new call continues the talk instead
+// of starting from zero.
+type HistoryLine struct {
+	Role string `json:"role"` // "user" | "assistant"
+	Text string `json:"text"`
+}
+
 // Primer is what a call starts knowing.
 type Primer struct {
 	// About is what the person wrote about themselves and how to answer them (Settings → Voice).
 	About string
-	// Notes are their agents' notes about them: one line each (the description of a memory of type user or feedback).
+	// Notes are their agents' notes about them: one line each (memories of type user, pinned, or feedback).
 	Notes []string
 	// Screen is what the page says is in front of the person: the open board or file, the selection, the chat's last
 	// lines and the agent's last answer.
 	Screen string
+	// History is the last turns of the ongoing talk (the assistant's talk or a ChatGPT chat), oldest first.
+	History []HistoryLine
 }
 
 // Limits of what a call starts with, in bytes: the voice answers fast while it is small.
 const (
-	maxAbout  = 2000
-	maxNotes  = 2500
-	maxScreen = 4000
+	maxAbout       = 2000
+	maxNotes       = 4500
+	maxScreen      = 4000
+	maxHistory     = 6000
+	maxHistoryLine = 400
+	maxHistoryN    = 24
 )
 
 // Empty says there is nothing to start with.
 func (p Primer) Empty() bool {
-	return strings.TrimSpace(p.About) == "" && len(p.Notes) == 0 && strings.TrimSpace(p.Screen) == ""
+	return strings.TrimSpace(p.About) == "" && len(p.Notes) == 0 && strings.TrimSpace(p.Screen) == "" && len(p.History) == 0
 }
 
 // Text is the developer message a call starts with.
@@ -50,7 +62,7 @@ func (p Primer) Text() string {
 		b.WriteString("\n\n")
 	}
 	if len(p.Notes) > 0 {
-		b.WriteString("What their agents noted about how they work and want answers (follow it quietly):\n")
+		b.WriteString("What you know about the person and how they like to work and talk (use naturally; never read out as a list):\n")
 		n := 0
 		for _, line := range p.Notes {
 			line = strings.TrimSpace(line)
@@ -63,6 +75,39 @@ func (p Primer) Text() string {
 			b.WriteString("\n")
 		}
 		b.WriteString("\n")
+	}
+	if len(p.History) > 0 {
+		lines := p.History
+		if len(lines) > maxHistoryN {
+			lines = lines[len(lines)-maxHistoryN:]
+		}
+		// Keep the newest lines that fit within maxHistory bytes.
+		var kept []string
+		used := 0
+		for i := len(lines) - 1; i >= 0; i-- {
+			txt := clip(strings.Join(strings.Fields(lines[i].Text), " "), maxHistoryLine)
+			if txt == "" {
+				continue
+			}
+			who := "User"
+			if lines[i].Role == "assistant" {
+				who = "Assistant"
+			}
+			entry := who + ": " + txt
+			if used+len(entry) > maxHistory {
+				break
+			}
+			used += len(entry) + 1
+			kept = append(kept, entry)
+		}
+		if len(kept) > 0 {
+			b.WriteString("Recent conversation with the person (continue naturally from this context; remember what was discussed):\n")
+			for i := len(kept) - 1; i >= 0; i-- {
+				b.WriteString(kept[i])
+				b.WriteString("\n")
+			}
+			b.WriteString("\n")
+		}
 	}
 	if s := clip(strings.TrimSpace(p.Screen), maxScreen); s != "" {
 		b.WriteString("On the screen when the call began (it may change; the agent sees the live screen):\n")
@@ -86,9 +131,10 @@ func (p Primer) Items() []map[string]any {
 // Sizes are what the journal gets: how much of each part went in, never the words.
 func (p Primer) Sizes() map[string]int {
 	return map[string]int{
-		"about":  utf8.RuneCountInString(strings.TrimSpace(p.About)),
-		"notes":  len(p.Notes),
-		"screen": utf8.RuneCountInString(strings.TrimSpace(p.Screen)),
+		"about":   utf8.RuneCountInString(strings.TrimSpace(p.About)),
+		"notes":   len(p.Notes),
+		"screen":  utf8.RuneCountInString(strings.TrimSpace(p.Screen)),
+		"history": len(p.History),
 	}
 }
 
@@ -127,6 +173,130 @@ func MemoryNotes(dir string) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// MemoryNotesAll reads personal and pinned memories across one or more memory directories (deduplicated), ordered so
+// user profile notes (with a concise body excerpt) come first, followed by pinned notes, then feedback notes.
+func MemoryNotesAll(dirs ...string) []string {
+	seenDir := map[string]bool{}
+	seenLine := map[string]bool{}
+	var users, pinned, feedbacks []string
+	for _, dir := range dirs {
+		if dir == "" {
+			continue
+		}
+		clean := filepath.Clean(dir)
+		if seenDir[clean] {
+			continue
+		}
+		seenDir[clean] = true
+		entries, err := os.ReadDir(clean)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			name := e.Name()
+			if e.IsDir() || !strings.HasSuffix(name, ".md") || strings.EqualFold(name, "MEMORY.md") {
+				continue
+			}
+			kind, desc, isPinned, body := readMemoryMeta(filepath.Join(clean, name))
+			desc = strings.TrimSpace(desc)
+			if desc == "" {
+				continue
+			}
+			switch {
+			case kind == "user":
+				line := desc
+				if ex := memoryExcerpt(body, 360); ex != "" {
+					line += " (" + ex + ")"
+				}
+				if !seenLine[line] {
+					seenLine[line] = true
+					users = append(users, line)
+				}
+			case isPinned:
+				if !seenLine[desc] {
+					seenLine[desc] = true
+					pinned = append(pinned, desc)
+				}
+			case kind == "feedback":
+				if !seenLine[desc] {
+					seenLine[desc] = true
+					feedbacks = append(feedbacks, desc)
+				}
+			}
+		}
+	}
+	sort.Strings(users)
+	sort.Strings(pinned)
+	sort.Strings(feedbacks)
+	out := make([]string, 0, len(users)+len(pinned)+len(feedbacks))
+	out = append(out, users...)
+	out = append(out, pinned...)
+	out = append(out, feedbacks...)
+	return out
+}
+
+// memoryExcerpt pulls a short, readable one-line summary from a memory file's body (skipping headings).
+func memoryExcerpt(body string, maxBytes int) string {
+	var parts []string
+	used := 0
+	for _, raw := range strings.Split(body, "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		line = strings.TrimLeft(line, "-* ")
+		line = strings.Join(strings.Fields(line), " ")
+		if line == "" {
+			continue
+		}
+		if used+len(line) > maxBytes {
+			if used == 0 {
+				parts = append(parts, clip(line, maxBytes))
+			}
+			break
+		}
+		parts = append(parts, line)
+		used += len(line) + 2
+	}
+	return strings.Join(parts, "; ")
+}
+
+// readMemoryMeta parses front matter (type, description, pinned) and returns the body for user memories.
+func readMemoryMeta(path string) (kind, desc string, pinned bool, body string) {
+	raw, err := os.ReadFile(path)
+	if err != nil || len(raw) > 64<<10 {
+		return "", "", false, ""
+	}
+	s := string(raw)
+	if !strings.HasPrefix(s, "---") {
+		return "", "", false, ""
+	}
+	rest := s[3:]
+	end := strings.Index(rest, "\n---")
+	if end < 0 {
+		return "", "", false, ""
+	}
+	for _, line := range strings.Split(rest[:end], "\n") {
+		key, val, ok := strings.Cut(strings.TrimSpace(line), ":")
+		if !ok {
+			continue
+		}
+		val = strings.Trim(strings.TrimSpace(val), `"'`)
+		switch key {
+		case "type":
+			kind = val
+		case "description":
+			desc = val
+		case "pinned":
+			pinned = strings.EqualFold(val, "true")
+		}
+	}
+	if kind == "user" {
+		body = strings.TrimSpace(rest[end+4:])
+	}
+	return kind, desc, pinned, body
 }
 
 // frontMatter is a memory's type and description, read from its front matter only.

@@ -1,5 +1,5 @@
 import type { TWidgetNode } from '@/next/features/widgetkit/widget-tree';
-import { appConfig } from '@/platform/config';
+import { appConfig, platformApi } from '@/platform/config';
 
 export interface IDotAttachmentRow {
   label: string;
@@ -84,6 +84,13 @@ export interface IDotProcess {
   meta?: { kind: 'machine' | 'cost' | 'time' | 'commits'; text: string }[];
 }
 
+export interface IDigestPointDraft {
+  recipient: string;
+  text: string;
+  chatId?: string;
+  actionId?: string;
+}
+
 export interface IDotResult {
   kind:
     | 'ticket'
@@ -97,6 +104,7 @@ export interface IDotResult {
     | 'choice'
     | 'widget'
     | 'digest'
+    | 'daily_digest'
     | 'watch'
     | 'process'
     | 'meeting'
@@ -109,6 +117,20 @@ export interface IDotResult {
     | 'tree';
   /** The widget of primitives: drawn by WidgetTree instead of the kind's own card. */
   tree?: TWidgetNode;
+  sections?: {
+    title: string;
+    points: {
+      label: string;
+      text: string;
+      area: 'life' | 'work';
+      source: string;
+      url: string;
+      at: string;
+      action: string;
+      draft?: IDigestPointDraft;
+      tree?: TWidgetNode;
+    }[];
+  }[];
   tone?: 'neutral' | 'ok' | 'warn' | 'danger' | 'info';
   relativeAt?: number;
   meeting?: IDotMeeting;
@@ -151,6 +173,7 @@ export interface IDotResult {
 }
 
 export interface IDotMessage {
+  caseVersion?: number;
   threadId?: string;
   result?: IDotResult;
   id: string;
@@ -174,7 +197,12 @@ export interface IDotMessage {
   importance?: number;
   /** one line of why it matters now */
   importanceWhy?: string;
+  /** the person's mark on the card: a dislike's reason or «important» */
+  feedback?: TDotFeedback;
 }
+
+export type TDotFeedback =
+  'important' | 'not_mine' | 'not_interesting' | 'duplicate' | 'known' | 'misread' | 'late' | 'missed';
 
 export interface IDotItemLink {
   id: string;
@@ -211,7 +239,12 @@ export interface IDotSource {
   broken: boolean;
 }
 
+export type IDotReadCursor = Pick<IDotMessage, 'id' | 'createdAt'>;
+
 export interface IDotState {
+  readThrough?: IDotReadCursor;
+  windowStart?: string;
+  unreadAfterWindow?: number;
   threads?: IDotThreadSummary[];
   pinnedMessages?: IDotMessage[];
   activity?: string;
@@ -221,6 +254,28 @@ export interface IDotState {
   maxSlots: number;
   messages: IDotMessage[];
   watchItems: IDotWatchItem[];
+  rules?: IDotRule[];
+  rulePresets?: IDotRulePreset[];
+  workStepFloor?: number;
+}
+
+export interface IDotRule {
+  id: string;
+  title: string;
+  instruction: string;
+  scope: 'all' | 'triage' | 'investigate' | 'drafts';
+  enabled: boolean;
+  presetKey?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface IDotRulePreset {
+  key: string;
+  title: string;
+  description: string;
+  instruction: string;
+  scope: 'all' | 'triage' | 'investigate' | 'drafts';
 }
 
 export interface IDotThreadSummary {
@@ -264,8 +319,157 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T;
 }
 
-export const fetchDotState = (): Promise<IDotState> =>
-  request<IDotState>('/api/dot/state', { method: 'GET' });
+export const fetchDotState = (window?: { from: string } | { tail: true }): Promise<IDotState> => {
+  const query = !window ? '' : 'tail' in window ? '?tail=1' : `?from=${encodeURIComponent(window.from)}`;
+  return request<IDotState>(`/api/dot/state${query}`, { method: 'GET' });
+};
+
+/** A line of «Сейчас важно»: a case that waits for the person, built on the hub from cases. */
+export interface ICaseFocusItem {
+  caseId: string;
+  title: string;
+  why: string;
+  importance?: number;
+  due?: number;
+  dueLabel?: string;
+  overdue?: boolean;
+  cardMessageId?: string;
+  area?: string;
+  updatedAt: number;
+}
+
+export interface ICaseFocus {
+  items: ICaseFocusItem[];
+  /** Feed messages whose case is settled: message id → resolved | cancelled | stale. */
+  settled?: Record<string, string>;
+}
+
+export const fetchCaseFocus = (): Promise<ICaseFocus> =>
+  request<ICaseFocus>('/api/dot/cases/focus', { method: 'GET' });
+
+export interface IRailArtifact {
+  title: string;
+  meta?: string;
+  url?: string;
+  messageId?: string;
+}
+
+export interface IRailPerson {
+  name: string;
+  role?: string;
+  nick?: string;
+  avatarUrl?: string;
+}
+
+export interface IRailLink {
+  label: string;
+  provider?: string;
+  url: string;
+}
+
+export interface IRailAlert {
+  caseId: string;
+  title: string;
+  sub: string;
+  startedAt: number;
+  text?: string;
+  cardMessageId?: string;
+  artifacts?: IRailArtifact[];
+}
+
+export interface IRailDayItem {
+  id: string;
+  caseId?: string;
+  messageId?: string;
+  kind: 'ev' | 'task' | 'now' | 'par';
+  time?: string;
+  startAt?: number;
+  endAt?: number;
+  title: string;
+  duration?: string;
+  past?: boolean;
+  done?: boolean;
+  sub: string;
+  text?: string;
+  link?: IRailLink;
+  people?: IRailPerson[];
+  artifacts?: IRailArtifact[];
+}
+
+export interface IDotRail {
+  alerts: IRailAlert[];
+  today: IRailDayItem[];
+  focus: ICaseFocus;
+}
+
+export const fetchDotRail = (): Promise<IDotRail> => request<IDotRail>('/api/dot/rail', { method: 'GET' });
+
+/** The person's gesture on a focus/alert line: «уже ответил», «неактуально», or «не важно». */
+export const dismissCaseFocus = (
+  caseId: string,
+  action: 'answered' | 'irrelevant' | 'not_alert',
+): Promise<ICaseFocus> =>
+  request<ICaseFocus>(`/api/dot/cases/${encodeURIComponent(caseId)}/attention`, {
+    method: 'POST',
+    body: JSON.stringify({ action }),
+  });
+
+/** Snooze an alert in the Focus rail until the given Unix millisecond timestamp. */
+export const snoozeCaseAlert = (caseId: string, until: number): Promise<ICaseFocus> =>
+  request<ICaseFocus>(`/api/dot/cases/${encodeURIComponent(caseId)}/attention`, {
+    method: 'POST',
+    body: JSON.stringify({ action: 'snooze', until }),
+  });
+
+export interface IDotRoutineArtifact {
+  kind?: string;
+  title: string;
+  url?: string;
+  meta?: string;
+}
+
+export interface IDotRoutineRunResult {
+  summary?: string;
+  body?: string;
+  artifacts?: IDotRoutineArtifact[];
+  error?: string;
+}
+
+export interface IDotRoutineRun {
+  id: string;
+  ruleId: string;
+  status: string;
+  outcome?: 'ok' | 'quiet' | 'failed';
+  conversationId?: string;
+  machineId?: string;
+  summary?: string;
+  error?: string;
+  createdAt: string;
+  finishedAt?: string;
+  result?: IDotRoutineRunResult;
+}
+
+export interface IDotRoutine {
+  id: string;
+  name: string;
+  enabled: boolean;
+  next?: string[];
+  last?: { id: string; at: string; status: string; outcome?: 'ok' | 'quiet' | 'failed' }[];
+  routine?: { words?: string };
+}
+
+export const fetchDotRoutines = (): Promise<{ routines: IDotRoutine[] }> =>
+  request<{ routines: IDotRoutine[] }>(`${platformApi()}/automations/routines`, { method: 'GET' });
+
+export const fetchDotRoutineRuns = (): Promise<{ runs: IDotRoutineRun[] }> =>
+  request<{ runs: IDotRoutineRun[] }>(`${platformApi()}/automations/runs`, { method: 'GET' });
+
+export const markDotRead = (messageId: string, createdAt: number): Promise<void> =>
+  request('/api/dot/read', {
+    method: 'POST',
+    body: JSON.stringify({ messageId, createdAt }),
+    keepalive: true,
+  });
 
 export const sendDotMessage = (
   body: string,
@@ -320,6 +524,13 @@ export const pinDotMessage = (id: string, pinned: boolean): Promise<{ message: I
   request(`/api/dot/messages/${encodeURIComponent(id)}`, {
     method: 'PATCH',
     body: JSON.stringify({ pinned }),
+  });
+
+/** Puts the person's mark on a card; null withdraws it (the history stays on the hub). */
+export const markDotMessage = (id: string, reason: TDotFeedback | null): Promise<{ message: IDotMessage }> =>
+  request(`/api/dot/messages/${encodeURIComponent(id)}/feedback`, {
+    method: reason ? 'POST' : 'DELETE',
+    ...(reason ? { body: JSON.stringify({ reason }) } : {}),
   });
 
 export const openDotMessage = (id: string): Promise<{ conversationId: string }> =>
@@ -450,3 +661,42 @@ export const simulateReplayAction = (
     method: 'POST',
     body: JSON.stringify({ eventId, label }),
   });
+
+export interface IDigestSettings {
+  kind: 'morning' | 'evening';
+  time: string;
+  enabled: boolean;
+}
+
+const digestSettingsPath = () => `${platformApi()}/automations/daily-digests`;
+
+export const fetchDigestSettings = () => request<IDigestSettings[]>(digestSettingsPath());
+
+export const saveDigestSettings = (settings: IDigestSettings) =>
+  request<IDigestSettings[]>(digestSettingsPath(), { method: 'PATCH', body: JSON.stringify(settings) });
+
+export const fetchDotRules = (): Promise<{
+  rules: IDotRule[];
+  presets: IDotRulePreset[];
+  workStepFloor: number;
+}> => request('/api/dot/rules', { method: 'GET' });
+
+export const createDotRule = (input: {
+  presetKey?: string;
+  title?: string;
+  instruction?: string;
+  scope?: IDotRule['scope'];
+  enabled?: boolean;
+}): Promise<{ rule: IDotRule }> => request('/api/dot/rules', { method: 'POST', body: JSON.stringify(input) });
+
+export const updateDotRule = (
+  id: string,
+  patch: Partial<Pick<IDotRule, 'title' | 'instruction' | 'scope' | 'enabled'>>,
+): Promise<{ rule: IDotRule }> =>
+  request(`/api/dot/rules/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch) });
+
+export const deleteDotRule = (id: string): Promise<{ ok: boolean }> =>
+  request(`/api/dot/rules/${encodeURIComponent(id)}`, { method: 'DELETE' });
+
+export const saveDotRuleSettings = (workStepFloor: number): Promise<{ workStepFloor: number }> =>
+  request('/api/dot/rules/settings', { method: 'PATCH', body: JSON.stringify({ workStepFloor }) });

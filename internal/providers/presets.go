@@ -22,6 +22,8 @@ type Model struct {
 	EffortUnknown bool
 	Efforts       []wire.Effort
 	DefaultEffort wire.Effort
+	// InPrice and OutPrice are dollars per million input and output tokens, as the provider's catalog lists them.
+	InPrice, OutPrice float64
 }
 
 // Preset is a vendor setup.
@@ -208,7 +210,7 @@ func (p Preset) ModelOf(id string) (Model, bool) {
 func (p Preset) AgentModels() []wire.AgentModel {
 	out := make([]wire.AgentModel, len(p.Models))
 	for i, m := range p.Models {
-		out[i] = wire.AgentModel{ID: m.ID, Label: m.Label, Hint: m.Hint, EffortUnknown: m.EffortUnknown, Efforts: append([]wire.Effort{}, m.Efforts...)}
+		out[i] = wire.AgentModel{ID: m.ID, Label: m.Label, Hint: m.Hint, InPrice: m.InPrice, OutPrice: m.OutPrice, EffortUnknown: m.EffortUnknown, Efforts: append([]wire.Effort{}, m.Efforts...)}
 		if m.DefaultEffort != "" {
 			def := m.DefaultEffort
 			out[i].DefaultEffort = &def

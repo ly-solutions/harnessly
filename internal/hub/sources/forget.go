@@ -147,6 +147,10 @@ func deleteConnectionRows(ctx context.Context, q store.Q, id, owner string) erro
 			return err
 		}
 	}
+	// The texts of its chat messages the journal kept go with it.
+	if _, err := q.Exec(ctx, "DELETE FROM bus_event_content WHERE owner_id = ? AND connection = ?", owner, id); err != nil {
+		return err
+	}
 	for _, table := range []string{"hook_spool", "connection_oauth_flows", "connection_oauth", "connection_tools", "sources", "connection_bindings"} {
 		if _, err := q.Exec(ctx, "DELETE FROM "+table+" WHERE connection_id = ?", id); err != nil {
 			return err

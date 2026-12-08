@@ -1,21 +1,27 @@
 package dot
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
+	"sort"
 	"strings"
+	"time"
 
 	"github.com/ly-solutions/harnessly/internal/hub/auth"
 	"github.com/ly-solutions/harnessly/internal/hub/httpx"
+	"github.com/ly-solutions/harnessly/internal/hub/store"
 )
 
 // Mount registers all Dot HTTP routes on mux.
 // Every person route is gated by auth.Require and the rollout switch `hub-dot` (returns 404 when off).
 func (s *Service) Mount(mux *http.ServeMux) {
 	s.mountReplay(mux)
+	s.mountCases(mux)
 	mux.Handle("POST /api/dot/sources/{id}", s.d.Require(s.withGate(s.handleSourceAction)))
 	mux.Handle("GET /api/dot/state", s.d.Require(s.withGate(s.handleState)))
+	mux.Handle("POST /api/dot/read", s.d.Require(s.withGate(s.handleMarkRead)))
 	mux.Handle("POST /api/dot/messages", s.d.Require(s.withGate(s.handlePostMessage)))
 	mux.Handle("POST /api/dot/messages/{id}/open", s.d.Require(s.withGate(s.handleOpenMessage)))
 	mux.Handle("PATCH /api/dot/messages/{id}", s.d.Require(s.withGate(s.handlePinMessage)))
@@ -27,11 +33,19 @@ func (s *Service) Mount(mux *http.ServeMux) {
 	mux.Handle("POST /api/dot/messages/{id}/draft", s.d.Require(s.withGate(s.handleRewriteDraft)))
 	mux.Handle("GET /api/dot/messages/{id}/draft/{run}", s.d.Require(s.withGate(s.handleDraftRewriteState)))
 	mux.Handle("POST /api/dot/messages/{id}/action", s.d.Require(s.withGate(s.handleMessageAction)))
+	mux.Handle("POST /api/dot/messages/{id}/feedback", s.d.Require(s.withGate(s.handleFeedback)))
+	mux.Handle("DELETE /api/dot/messages/{id}/feedback", s.d.Require(s.withGate(s.handleFeedback)))
 	mux.Handle("POST /api/dot/watch", s.d.Require(s.withGate(s.handleCreateWatch)))
 	mux.Handle("PATCH /api/dot/watch/{id}", s.d.Require(s.withGate(s.handleUpdateWatch)))
 	mux.Handle("DELETE /api/dot/watch/{id}", s.d.Require(s.withGate(s.handleDeleteWatch)))
 	mux.Handle("POST /api/dot/watch/{id}/version", s.d.Require(s.withGate(s.handleWatchVersion)))
 	mux.Handle("POST /api/dot/watch/{id}/links", s.d.Require(s.withGate(s.handleAddLink)))
+	s.mountWatchers(mux)
+	mux.Handle("GET /api/dot/rules", s.d.Require(s.withGate(s.handleListRules)))
+	mux.Handle("POST /api/dot/rules", s.d.Require(s.withGate(s.handleCreateRule)))
+	mux.Handle("PATCH /api/dot/rules/settings", s.d.Require(s.withGate(s.handleUpdateRuleSettings)))
+	mux.Handle("PATCH /api/dot/rules/{id}", s.d.Require(s.withGate(s.handleUpdateRule)))
+	mux.Handle("DELETE /api/dot/rules/{id}", s.d.Require(s.withGate(s.handleDeleteRule)))
 	mux.Handle("POST /api/dot/pause", s.d.Require(s.withGate(s.handlePause)))
 	mux.Handle("POST /api/dot/ingest", s.d.Require(s.withGate(s.handleIngest)))
 	// Worker callback authenticates via its one-time per-run resultToken hash.
@@ -63,7 +77,7 @@ func readJSON(r *http.Request, dst any) error {
 
 func (s *Service) handleState(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
 	ctx := r.Context()
-	paused, err := s.IsPaused(ctx, p.User.ID)
+	paused, readThrough, err := s.feedSettings(ctx, p.User.ID)
 	if err != nil {
 		return err
 	}
@@ -71,7 +85,8 @@ func (s *Service) handleState(w http.ResponseWriter, r *http.Request, p *auth.Pr
 	if err != nil {
 		return err
 	}
-	msgs, err := s.ListMessages(ctx, p.User.ID, maxMessagesOut)
+	query := r.URL.Query()
+	msgs, windowStart, unreadAfterWindow, err := s.feedMessages(ctx, p.User.ID, readThrough, query.Get("from"), query.Get("tail") == "1")
 	if err != nil {
 		return err
 	}
@@ -90,16 +105,26 @@ func (s *Service) handleState(w http.ResponseWriter, r *http.Request, p *auth.Pr
 	if err != nil {
 		return err
 	}
+	rules, err := s.ListRules(ctx, p.User.ID)
+	if err != nil {
+		return err
+	}
 	httpx.WriteJSON(w, http.StatusOK, StateResponse{
-		Threads:        threads,
-		Paused:         paused,
-		ActiveSlots:    active,
-		MaxSlots:       MaxActiveSlotsPerUser,
-		Messages:       msgs,
-		WatchItems:     items,
-		Sources:        s.sourceRows(ctx, p.User.ID),
-		PinnedMessages: pinned,
-		Activity:       s.activity(ctx, p.User.ID, active),
+		ReadThrough:       readThrough,
+		WindowStart:       windowStart,
+		UnreadAfterWindow: unreadAfterWindow,
+		Threads:           threads,
+		Paused:            paused,
+		ActiveSlots:       active,
+		MaxSlots:          MaxActiveSlotsPerUser,
+		Messages:          msgs,
+		WatchItems:        items,
+		Rules:             rules,
+		RulePresets:       DefaultRulePresets(),
+		WorkStepFloor:     s.WorkStepFloorForUser(ctx, p.User.ID),
+		Sources:           s.sourceRows(ctx, p.User.ID),
+		PinnedMessages:    pinned,
+		Activity:          s.activity(ctx, p.User.ID, active),
 	})
 	return nil
 }
@@ -147,6 +172,15 @@ func (s *Service) handlePostMessage(w http.ResponseWriter, r *http.Request, p *a
 	if err != nil {
 		return err
 	}
+	// A reply to Metis's questions: matched answers are knowledge at once, no run needed.
+	if ack, ok := s.answerFromReply(ctx, p.User.ID, original.ID, text); ok {
+		reply, err := s.AppendMessage(ctx, Message{UserID: p.User.ID, Role: RoleDot, Body: ack, ReplyTo: userMsg.ID, SourceKind: SourceOwn, CreatedAt: userMsg.CreatedAt + 1})
+		if err != nil {
+			return err
+		}
+		httpx.WriteJSON(w, http.StatusCreated, map[string]any{"message": userMsg, "reply": reply, "runId": ""})
+		return nil
+	}
 	related := original.Body
 	answer, replyErr := s.replyScout(ctx, p.User.ID, text, related)
 	if replyErr != nil {
@@ -164,20 +198,26 @@ func (s *Service) handlePostMessage(w http.ResponseWriter, r *http.Request, p *a
 	// Deterministically link any mentioned issue/MR/board to an existing active case (never silently creates a case).
 	_, _ = s.AutoLinkText(ctx, p.User.ID, RefChat, "dot:"+userMsg.ID, "Чат с Метисом", text, text)
 
-	// Include recent chat history so Dot has conversational continuity when replying.
+	// Include recent chat history plus recent direct user<->Metis exchanges so noisy feed cards never push the
+	// person's own earlier messages out of conversational context.
 	promptCtx := text
-	if recent, err := s.ListMessages(ctx, p.User.ID, 8); err == nil && len(recent) > 1 {
+	if recent, err := s.recentConversationHistory(ctx, p.User.ID, userMsg.ID); err == nil && len(recent) > 0 {
 		var sb strings.Builder
-		sb.WriteString("Последние сообщения в чате с Дотом:\n")
-		for _, m := range recent[:len(recent)-1] {
+		sb.WriteString("Последние сообщения в чате с Дотом (от старых к новым):\n")
+		for _, m := range recent {
 			who := "Человек"
 			if m.Role == RoleDot {
 				who = "Дот"
 			}
+			when := ""
+			if m.CreatedAt > 0 {
+				when = " [" + time.UnixMilli(m.CreatedAt).In(msk).Format("02.01 15:04") + "]"
+			}
 			sb.WriteString("- ")
 			sb.WriteString(who)
+			sb.WriteString(when)
 			sb.WriteString(": ")
-			sb.WriteString(clip(m.Body, 400))
+			sb.WriteString(clip(m.Body, 600))
 			sb.WriteString("\n")
 		}
 		sb.WriteString("\nНовое сообщение человека:\n")
@@ -353,4 +393,126 @@ func (s *Service) handleWatchVersion(w http.ResponseWriter, r *http.Request, p *
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]int64{"version": in.Version})
 	return nil
+}
+
+func (s *Service) handleListRules(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	rules, err := s.ListRules(r.Context(), p.User.ID)
+	if err != nil {
+		return err
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+		"rules":         rules,
+		"presets":       DefaultRulePresets(),
+		"workStepFloor": s.WorkStepFloorForUser(r.Context(), p.User.ID),
+	})
+	return nil
+}
+
+func (s *Service) handleCreateRule(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	var in struct {
+		PresetKey   string `json:"presetKey"`
+		Title       string `json:"title"`
+		Instruction string `json:"instruction"`
+		Scope       string `json:"scope"`
+		Enabled     *bool  `json:"enabled"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	enabled := true
+	if in.Enabled != nil {
+		enabled = *in.Enabled
+	}
+	rule, err := s.UpsertRule(r.Context(), p.User.ID, Rule{
+		PresetKey:   in.PresetKey,
+		Title:       in.Title,
+		Instruction: in.Instruction,
+		Scope:       in.Scope,
+		Enabled:     enabled,
+	})
+	if err != nil {
+		return err
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"rule": rule})
+	return nil
+}
+
+func (s *Service) handleUpdateRule(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	var in RulePatch
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	rule, err := s.UpdateRule(r.Context(), p.User.ID, r.PathValue("id"), in)
+	if err != nil {
+		return err
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"rule": rule})
+	return nil
+}
+
+func (s *Service) handleDeleteRule(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	if err := s.DeleteRule(r.Context(), p.User.ID, r.PathValue("id")); err != nil {
+		return err
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
+	return nil
+}
+
+func (s *Service) handleUpdateRuleSettings(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	var in struct {
+		WorkStepFloor int `json:"workStepFloor"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	floor, err := s.SetWorkStepFloor(r.Context(), p.User.ID, in.WorkStepFloor)
+	if err != nil {
+		return err
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"workStepFloor": floor})
+	return nil
+}
+
+// recentConversationHistory returns up to 15 recent feed messages plus the last 6 direct person<->Metis exchanges
+// (within 72h) so a burst of proactive feed cards never wipes the person's own earlier messages out of context.
+func (s *Service) recentConversationHistory(ctx context.Context, userID, excludeID string) ([]Message, error) {
+	recent, err := s.ListMessages(ctx, userID, 15)
+	if err != nil {
+		return nil, err
+	}
+	byID := map[string]Message{}
+	for _, m := range recent {
+		if m.ID == excludeID {
+			continue
+		}
+		byID[m.ID] = m
+	}
+	if s.d.DB != nil {
+		since := store.Ms(s.d.Now().Add(-72 * time.Hour))
+		direct, err := s.listMessages(ctx, `SELECT `+messageColumns+` FROM (
+			SELECT * FROM dot_messages
+			WHERE user_id = ? AND thread_id IS NULL AND created_at >= ?
+			  AND (role = ? OR reply_to IN (SELECT id FROM dot_messages WHERE user_id = ? AND role = ? AND created_at >= ?))
+			ORDER BY created_at DESC, id DESC LIMIT 6
+		) sub ORDER BY created_at, id`, userID, since, RoleUser, userID, RoleUser, since)
+		if err == nil {
+			for _, m := range direct {
+				if m.ID == excludeID {
+					continue
+				}
+				byID[m.ID] = m
+			}
+		}
+	}
+	out := make([]Message, 0, len(byID))
+	for _, m := range byID {
+		out = append(out, m)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].CreatedAt != out[j].CreatedAt {
+			return out[i].CreatedAt < out[j].CreatedAt
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out, nil
 }

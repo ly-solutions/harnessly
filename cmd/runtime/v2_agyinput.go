@@ -26,19 +26,35 @@ import (
 type agyInput struct {
 	mgr *acpbridge.Manager
 	rt  atomic.Pointer[convo.Runtime]
-	// bind names the session and transcript a tab's bridge runs.
-	bind func(tab string, st acpbridge.State)
+	// bind names the session and transcript a tab's bridge runs; returns true once bound.
+	bind func(tab string, st acpbridge.State) bool
 	// tabOf is the tab a conversation runs in (its bridge's socket is named by it); convOf the conversation of a tab.
 	tabOf  func(conv wire.Conversation) string
 	convOf func(tab string) string
 
 	mu    sync.Mutex
-	bound map[string]string   // conversation → the session told last
-	usage map[string][2]int64 // sessionID → [used, window] from ACP usage_update
+	bound map[string]agyBinding // socket name → identity from its last handshake
+	usage map[string][2]int64   // sessionID → [used, window] from ACP usage_update
+}
+
+type agyBinding struct {
+	session, transcript string
+	bound               bool
+}
+
+// attached replays an early handshake once the launch has registered the tmux
+// owner. A quiet bridge need not send another state until its first prompt.
+func (a *agyInput) attached(tab string) {
+	a.mu.Lock()
+	b, ok := a.bound[tab]
+	a.mu.Unlock()
+	if ok && a.bind != nil {
+		a.bind(tab, acpbridge.State{Session: b.session, Transcript: b.transcript})
+	}
 }
 
 func newAgyInput(dataDir string) *agyInput {
-	a := &agyInput{bound: map[string]string{}, usage: map[string][2]int64{}}
+	a := &agyInput{bound: map[string]agyBinding{}, usage: map[string][2]int64{}}
 	dir := filepath.Join(dataDir, "antigravity-input")
 	if len(dir) > 60 {
 		// A socket's path must fit a unix address: a deep data folder keeps its sockets in a short one of the user's.
@@ -155,11 +171,19 @@ func (a *agyInput) State(conv string, st acpbridge.State) {
 	}
 	if st.Session != "" && a.bind != nil {
 		a.mu.Lock()
-		same := a.bound[conv] == st.Session
-		a.bound[conv] = st.Session
+		b := a.bound[conv]
+		if b.session != st.Session {
+			b = agyBinding{session: st.Session, transcript: st.Transcript}
+			a.bound[conv] = b
+		}
 		a.mu.Unlock()
-		if !same {
-			a.bind(conv, st)
+		if !b.bound && a.bind(conv, st) {
+			a.mu.Lock()
+			if cur := a.bound[conv]; cur == b {
+				cur.bound = true
+				a.bound[conv] = cur
+			}
+			a.mu.Unlock()
 		}
 	}
 	if rt, convID := a.rt.Load(), a.conv(conv); rt != nil && convID != "" {
@@ -282,13 +306,13 @@ func (a *agyInput) Lost(tab string) {
 
 // bindAntigravity takes the session a bridge runs as the tab's: the transcript the chat follows and the session it
 // resumes. Only a path inside the CLI's own folder for that very session is taken.
-func (c *core) bindAntigravity(tab string, st acpbridge.State) {
-	if c.agents == nil || !agents.IsUUID(st.Session) {
-		return
+func (c *core) bindAntigravity(tab string, st acpbridge.State) bool {
+	if c.agents == nil || c.store == nil || !agents.IsUUID(st.Session) {
+		return false
 	}
 	found, ok := c.FindTab(tab)
 	if !ok || found.Tab.PanelType.Value() != agents.AntigravityPanel {
-		return
+		return false
 	}
 	path := st.Transcript
 	if path == "" || !antigravity.ValidateTranscriptPath(c.cfg.Home, path, st.Session) {
@@ -300,10 +324,11 @@ func (c *core) bindAntigravity(tab string, st acpbridge.State) {
 	meta := status.HookMeta{SessionID: some(id), JSONLPath: some(path)}
 	k := keeperRef{c}
 	if _, _, ok := k.ApplyHookMeta(antigravity.ProviderID, session, meta); !ok {
-		return
+		return false
 	}
 	c.agents.nativeStarts.bindBridge(tab, id)
 	k.HandleProviderEvent(antigravity.ProviderID, session, agents.Event{Kind: agents.SessionStart, AgentSession: id}, nil)
+	return true
 }
 
 // bindBridge records the session a bridge told: the bridge is the runtime's own launch, so its word binds the
@@ -367,6 +392,11 @@ func inputsOf(c *core) convo.Input {
 
 // wireAgyInput gives the channel the conversations it reports to, and keeps it connected to every bridge.
 func (v *v2Live) wireAgyInput(a *agyInput) {
+	v.configureAgyInput(a)
+	safego.Go("antigravity bridges", func() { a.mgr.Watch(context.Background()) })
+}
+
+func (v *v2Live) configureAgyInput(a *agyInput) {
 	parse := v.c.cfg.Tmux.ParseSessionName
 	a.tabOf = func(conv wire.Conversation) string {
 		if _, _, tab, ok := parse(conv.Session); ok {
@@ -375,29 +405,59 @@ func (v *v2Live) wireAgyInput(a *agyInput) {
 		return ""
 	}
 	a.convOf = func(tab string) string {
-		if found, ok := v.c.FindTab(tab); ok && found.Tab.SessionName != "" {
-			if id := v.rt.ConvOfSession(found.Tab.SessionName); id != "" {
-				return id
-			}
-		}
 		if v.rt.Has(tab) {
 			return tab
 		}
-		return ""
-	}
-	a.bind = func(tab string, st acpbridge.State) {
-		target := tab
-		if _, ok := v.c.FindTab(target); !ok {
-			if rec, ok := v.rt.Record(tab); ok {
-				if _, _, sessionTab, ok := parse(rec.Session); ok && sessionTab != "" {
-					target = sessionTab
+		if id, _ := v.rt.FindSession(func(s string) bool {
+			_, _, t, ok := parse(s)
+			return ok && t == tab
+		}); id != "" {
+			return id
+		}
+		if v.c.store != nil {
+			if found, ok := v.c.FindTab(tab); ok && found.Tab.SessionName != "" {
+				if id := v.rt.ConvOfSession(found.Tab.SessionName); id != "" {
+					return id
 				}
 			}
 		}
-		v.c.bindAntigravity(target, st)
+		return ""
+	}
+	a.bind = func(tab string, st acpbridge.State) bool {
+		if !agents.IsUUID(st.Session) {
+			return false
+		}
+		bound := false
+		if convID := a.conv(tab); convID != "" {
+			if rec, ok := v.rt.Record(convID); ok && rec.Provider == wire.ProviderAntigravity {
+				path := st.Transcript
+				if path == "" || !antigravity.ValidateTranscriptPath(v.c.cfg.Home, path, st.Session) {
+					path = antigravity.TranscriptPath(v.c.cfg.Home, st.Session)
+				}
+				if v.rt.Attach(convID, rec.Session, path, st.Session) == nil {
+					bound = true
+				}
+				if v.c.agents != nil {
+					v.c.agents.nativeStarts.bindBridge(tab, st.Session)
+				}
+			}
+		}
+		if v.c.store != nil {
+			target := tab
+			if _, ok := v.c.FindTab(target); !ok {
+				if rec, ok := v.rt.Record(tab); ok {
+					if _, _, sessionTab, ok := parse(rec.Session); ok && sessionTab != "" {
+						target = sessionTab
+					}
+				}
+			}
+			if v.c.bindAntigravity(target, st) {
+				bound = true
+			}
+		}
+		return bound
 	}
 	a.rt.Store(v.rt)
-	safego.Go("antigravity bridges", func() { a.mgr.Watch(context.Background()) })
 }
 
 // agyBridged: new native Antigravity chats run beside their bridge, so their model changes as they run.

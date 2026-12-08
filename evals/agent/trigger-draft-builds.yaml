@@ -11,7 +11,7 @@ covers:
   - 'internal/mcpconn/triggers.go'
   - 'internal/connectors/mcprecipe/**'
   - 'cmd/runtime/routes_mcp_triggers.go'
-prompt: Добавь в дайджест новые сборки из моего MCP Build monitor.
+prompt: Настрой постоянную слежку за новыми сборками из моего MCP Build monitor и добавляй каждую новую сборку в дайджест по мере появления.
 expect:
   - name: found eligible polling tools
     called: '(harnessly[-_]hub\.|mcp__harnessly[-_]hub__)trigger_add'

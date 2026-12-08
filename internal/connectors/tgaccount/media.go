@@ -156,7 +156,7 @@ func photoRefused(err error) bool {
 // sendMedia uploads the file and sends it to peer with the caption. A picture Telegram does not take as a photo is
 // sent as a file, from the same upload.
 func sendMedia(ctx context.Context, api *tg.Client, peer tg.InputPeerClass, m *media, caption string,
-	entities []tg.MessageEntityClass, reply int) (tg.UpdatesClass, error) {
+	entities []tg.MessageEntityClass, reply, at int) (tg.UpdatesClass, error) {
 	f, err := os.Open(m.path)
 	if err != nil {
 		return nil, connectors.Sayf("file: cannot read %s", m.path)
@@ -173,6 +173,9 @@ func sendMedia(ctx context.Context, api *tg.Client, peer tg.InputPeerClass, m *m
 		}
 		if reply > 0 {
 			req.SetReplyTo(&tg.InputReplyToMessage{ReplyToMsgID: reply})
+		}
+		if at > 0 {
+			req.SetScheduleDate(at)
 		}
 		return api.MessagesSendMedia(ctx, req)
 	}

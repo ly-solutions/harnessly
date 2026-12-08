@@ -109,7 +109,7 @@ func ParseAntigravityContentAt(content string, start int64) []*jsvalue.Object {
 				if strings.TrimSpace(r.Thinking) != "" {
 					add("thinking", "thinking", r.Thinking)
 				}
-				if r.Content != "" || r.Model != "" {
+				if r.Content != "" || r.Model != "" || r.Input > 0 || r.Cache > 0 {
 					add("assistant-message", "markdown", r.Content, "model", r.Model, "usage", jsvalue.NewObject("input_tokens", float64(r.Input), "output_tokens", float64(r.Output), "cache_read_input_tokens", float64(r.Cache)))
 				}
 				for i, c := range r.Calls {

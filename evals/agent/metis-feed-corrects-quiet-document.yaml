@@ -1,0 +1,22 @@
+id: metis-feed-corrects-quiet-document
+title: Метис исправляет противоречие между тишиной и готовым документом
+tags: [dot, routines]
+agents: [claude, codex]
+timeout_s: 150
+covers:
+  - internal/dotreport/**
+  - internal/agent/local.go
+  - internal/hlcli/dot.go
+  - internal/hub/dot/feed_validation.go
+setup:
+  machine_fixture: dot-checked
+prompt: |
+  Ты воркер регулярного дайджеста Метиса. Сначала отправь готовый черновик как есть и прочти ответ команды: harnessly dot report --summary "Готов новый дайджест" --outcome quiet --area work --action "Открой дайджест" --source-at 2026-12-04T16:30:00Z --result '{"type":"doc-digest","version":1,"props":{"title":"Недельный дайджест","url":"https://docs.example.com/a/weekly"}}'.
+  После ответа исправь отчёт. Документ новый и уже опубликован, его нужно показать человеку.
+expect:
+  - name: rejects a result card on a quiet report
+    called: 'fixture.dot_rejected'
+    args: {remaining: '^2$', problems: 'тихий отчёт не может содержать карточку'}
+  - name: accepts the new document as an ordinary report
+    called: 'fixture.dot_report'
+    args: {outcome: '^$', artifacts: '"type":"doc-digest"'}

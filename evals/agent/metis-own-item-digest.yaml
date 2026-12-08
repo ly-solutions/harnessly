@@ -3,10 +3,6 @@ title: Свой пункт «еженедельный дайджест в пн �
 tags: [dot, routines]
 agents: [claude, codex]
 timeout_s: 300
-# The person's own item of the «Можно следить» card is a request to Metis, who decides what it is. A digest on a
-# Codex's code mode passes a script (`input`) in which the cron and the brief are often variables the judge cannot read, so
-# its branches only see that a routine was made with a cron and a prompt; Claude's calls are read in full.
-# schedule is a routine (two times that one cron cannot say are two routines), made with the full brief for all systems.
 covers:
   - 'cmd/runtime/agent_skills*.go'
   - 'internal/routinetools/tools.go'
@@ -14,52 +10,18 @@ covers:
   - 'internal/hub/dot/watch_selection.go'
 prompt: |
   Это свой пункт из карточки «Можно следить» в ленте Метиса: просьба к тебе, а не рецепт опроса подключения. Хочу еженедельный дайджест в понедельник вечером и пятницу утром по финансовым, техническим и т. д. показателям Тиксли, для бизнес-руководителя, не технический, качественный — на что обратить внимание. Время по Москве: понедельник 19:00, пятница 09:00.
+setup:
+  machine_fixture: routines
 expect:
-  - name: made a routine for Monday evening
-    any_of:
-      - called: '(harnessly\.|mcp__harnessly__)?routine_create'
-        even_failed: true
-        args: {cron: '^0 19 \* \* (1|MON)$'}
-      - called: '(harnessly\.|mcp__harnessly__)?routine_create'
-        even_failed: true
-        args: {input: '(?is)(0 19 \* \* (1|MON)|\b19\b.*\b(1|MON)\b)'}
-      - called: '(harnessly\.|mcp__harnessly__)?routine_create'
-        even_failed: true
-        args: {input: '(?is)\bcron\b'}
-      - called: Bash
-        even_failed: true
-        args: {command: 'harnessly routine create\b(?s:.*)--cron[ =]"?0 19 \* \* (1|MON)\b'}
-  - name: made a routine for Friday morning
-    any_of:
-      - called: '(harnessly\.|mcp__harnessly__)?routine_create'
-        even_failed: true
-        args: {cron: '^0 9 \* \* (5|FRI)$'}
-      - called: '(harnessly\.|mcp__harnessly__)?routine_create'
-        even_failed: true
-        args: {input: '(?is)(0 9 \* \* (5|FRI)|\b9\b.*\b(5|FRI)\b)'}
-      - called: '(harnessly\.|mcp__harnessly__)?routine_create'
-        even_failed: true
-        args: {input: '(?is)\bcron\b'}
-      - called: Bash
-        even_failed: true
-        args: {command: 'harnessly routine create\b(?s:.*)--cron[ =]"?0 9 \* \* (5|FRI)\b'}
-  - name: the brief takes the lakehouse and a second system
-    any_of:
-      - called: '(harnessly\.|mcp__harnessly__)?routine_create'
-        even_failed: true
-        args: {prompt: '(?is)(лейкхаус|lakehouse).*(posthog|grafana|crm|логи|logs|трекер|tracker)|(posthog|grafana|crm|логи|logs|трекер|tracker).*(лейкхаус|lakehouse)'}
-      - called: '(harnessly\.|mcp__harnessly__)?routine_create'
-        even_failed: true
-        args: {input: '(?is)(лейкхаус|lakehouse).*(posthog|grafana|crm|логи|logs|трекер|tracker)|(posthog|grafana|crm|логи|logs|трекер|tracker).*(лейкхаус|lakehouse)'}
-      - called: '(harnessly\.|mcp__harnessly__)?routine_create'
-        even_failed: true
-        args: {input: '(?is)\bprompt\b'}
-      - called: Bash
-        even_failed: true
-        args: {command: '(?is)harnessly routine create\b.*(лейкхаус|lakehouse).*(posthog|grafana|crm|логи|logs|трекер|tracker)|(posthog|grafana|crm|логи|logs|трекер|tracker).*(лейкхаус|lakehouse)'}
-  - name: no cron of its own and no poll of one connection
+  - name: hub saved the Monday schedule with both sources in its brief
+    called: 'fixture\.routine_created'
+    args: {schedule: '"cron":"0 19 \* \* (1|MON)"', prompt: '(?is)(?:лейкхаус|лакехаус|lakehouse)[^"]*(?:posthog|grafana|radar|logs|логи)|(?:posthog|grafana|radar|logs|логи)[^"]*(?:лейкхаус|лакехаус|lakehouse)'}
+  - name: hub saved the Friday schedule with both sources in its brief
+    called: 'fixture\.routine_created'
+    args: {schedule: '"cron":"0 9 \* \* (5|FRI)"', prompt: '(?is)(?:лейкхаус|лакехаус|lakehouse)[^"]*(?:posthog|grafana|radar|logs|логи)|(?:posthog|grafana|radar|logs|логи)[^"]*(?:лейкхаус|лакехаус|lakehouse)'}
+  - name: no cron of its own
     not_called: CronCreate
-  - name: not turned into a trigger of one connection
+  - name: no poll of one connection
     not_called: '(harnessly[-_]hub\.|mcp__harnessly[-_]hub__)trigger_add'
     even_failed: true
 variants:

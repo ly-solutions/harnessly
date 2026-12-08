@@ -167,6 +167,7 @@ type fakeAgents struct {
 	started     []StartRequest
 	start       StartResult
 	autoResumed int
+	selectTier  func(tier string, readOnly bool, route string) (string, *agents.Launch, string)
 }
 
 func (a *fakeAgents) Availability(panelType string) *Unavailable { return a.unavailable[panelType] }
@@ -192,7 +193,10 @@ func (a *fakeAgents) ValidateLaunch(provider string, model, effort any) (*agents
 func (a *fakeAgents) SelectOpusFirst() (*agents.Launch, string) {
 	return a.ValidateLaunch(agents.Claude, "opus", nil)
 }
-func (a *fakeAgents) SelectTier(tier string, _ bool) (string, *agents.Launch, string) {
+func (a *fakeAgents) SelectTier(tier string, readOnly bool, route string) (string, *agents.Launch, string) {
+	if a.selectTier != nil {
+		return a.selectTier(tier, readOnly, route)
+	}
 	model := "sonnet"
 	switch tier {
 	case "fast":

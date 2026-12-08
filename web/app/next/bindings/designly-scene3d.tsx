@@ -13,8 +13,13 @@ export type IDesignlyScene3dProps = Omit<IScene3dViewProps, 'state' | 'stateErro
 /** The scene is read again this often while its page is visible, ms. */
 const POLL_MS = 3000;
 
-const useScene3dState = (machine: IScene3dViewProps['machine'], id: string): string | null => {
+const useScene3dState = (
+  machine: IScene3dViewProps['machine'],
+  id: string,
+  preferStore: boolean,
+): { error: string | null; usedStore: boolean } => {
   const [error, setError] = useState<string | null>(null);
+  const [usedStore, setUsedStore] = useState(preferStore);
   useEffect(() => {
     let abort: AbortController | null = null;
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -25,10 +30,11 @@ const useScene3dState = (machine: IScene3dViewProps['machine'], id: string): str
       abort?.abort();
       const now = new AbortController();
       abort = now;
-      fetchScene3d(machine, id, now.signal).then(
-        (state) => {
+      fetchScene3d(machine, id, now.signal, preferStore).then(
+        ({ state, fromStore }) => {
           if (!live) return;
           setScene3d(id, state);
+          setUsedStore(fromStore);
           setError(null);
           schedule();
         },
@@ -54,14 +60,22 @@ const useScene3dState = (machine: IScene3dViewProps['machine'], id: string): str
       if (timer) clearTimeout(timer);
       document.removeEventListener('visibilitychange', visible);
     };
-  }, [machine, id]);
-  return error;
+  }, [machine, id, preferStore]);
+  return { error, usedStore };
 };
 
-const DesignlyScene3d = ({ viewing, ...props }: IDesignlyScene3dProps) => {
-  const error = useScene3dState(props.machine, props.id);
+const DesignlyScene3d = ({ viewing, fromStore = false, ...props }: IDesignlyScene3dProps) => {
+  const { error, usedStore } = useScene3dState(props.machine, props.id, fromStore);
   const state = useScene3d(props.id);
-  return <Scene3dView {...props} state={state} stateError={error} canPin={viewing !== true} />;
+  return (
+    <Scene3dView
+      {...props}
+      fromStore={fromStore || usedStore}
+      state={state}
+      stateError={error}
+      canPin={viewing !== true}
+    />
+  );
 };
 
 export default DesignlyScene3d;

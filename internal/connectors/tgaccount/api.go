@@ -42,14 +42,19 @@ func (accountConn) Read(ctx context.Context, in connectors.Instance, tool string
 	switch tool {
 	case "chats", "messages", "message", "search", "me":
 	default:
-		return connectors.Result{}, connectors.ErrUnknownTool
+		if !extraReads[tool] {
+			return connectors.Result{}, connectors.ErrUnknownTool
+		}
+	}
+	if out, ok, err := evalStand(in, tool, args); ok {
+		return out, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	b := bookOf(in)
 	var out connectors.Result
 	err := withAPI(ctx, in, func(ctx context.Context, api *tg.Client) error {
-		return afterFlood(ctx, func() error { return readOne(ctx, api, b, tool, args, &out) })
+		return afterFlood(ctx, func() error { return readOne(ctx, in, api, b, tool, args, &out) })
 	})
 	return out, err
 }
@@ -71,7 +76,10 @@ func afterFlood(ctx context.Context, f func() error) error {
 	return f()
 }
 
-func readOne(ctx context.Context, api *tg.Client, b *book, tool string, args map[string]string, out *connectors.Result) error {
+func readOne(ctx context.Context, in connectors.Instance, api *tg.Client, b *book, tool string, args map[string]string, out *connectors.Result) error {
+	if extraReads[tool] {
+		return readExtra(ctx, in, api, b, tool, args, out)
+	}
 	var err error
 	switch tool {
 	case "chats":
@@ -327,10 +335,23 @@ func readMessages(ctx context.Context, api *tg.Client, b *book, args map[string]
 		return connectors.Result{Text: "No messages."}, nil
 	}
 	slices.Reverse(ms)
+	b.ensure(ctx, api, ms)
 	self := selfOf(ctx, api)
 	where := chatName(b, id)
 	return connectors.Result{Text: fmt.Sprintf("%d messages of %s, the oldest first (they stay unread)", len(ms), where),
 		Data: lines(b, self, ms, false), From: "telegram: " + where}, nil
+}
+
+// An inbox watermark is evidence about this account, not the recipient's outbox receipt.
+// A missing, manually unread, or topic-specific dialog is deliberately unknown.
+func inboxCovered(m *tg.Message, dialog *tg.Dialog) bool {
+	if m == nil || dialog == nil || m.Out || m.ID <= 0 || dialog.UnreadMark || m.PeerID == nil || dialog.Peer == nil || markedPeer(m.PeerID) != markedPeer(dialog.Peer) {
+		return false
+	}
+	if h, ok := m.ReplyTo.(*tg.MessageReplyHeader); ok && h.ForumTopic {
+		return false
+	}
+	return dialog.ReadInboxMaxID >= m.ID
 }
 
 func readMessage(ctx context.Context, api *tg.Client, b *book, args map[string]string) (connectors.Result, error) {
@@ -349,11 +370,26 @@ func readMessage(ctx context.Context, api *tg.Client, b *book, args map[string]s
 	if len(ms) == 0 || ms[0].GetID() != msgID {
 		return connectors.Result{}, connectors.ErrNotFound
 	}
+	b.ensure(ctx, api, ms)
 	where := chatName(b, id)
 	result := connectors.Result{Text: "1 message of " + where, Data: lines(b, selfOf(ctx, api), ms, false),
 		From: "telegram: " + where}
 	if m, ok := ms[0].(*tg.Message); ok {
 		result.Structured = map[string]any{"text": m.Message, "hasMedia": attachment(m) != ""}
+		if !m.Out {
+			probe, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+			dialogs, probeErr := api.MessagesGetPeerDialogs(probe, []tg.InputDialogPeerClass{&tg.InputDialogPeer{Peer: peer}})
+			cancel()
+			if probeErr == nil && dialogs != nil {
+				for _, item := range dialogs.Dialogs {
+					if d, ok := item.(*tg.Dialog); ok && inboxCovered(m, d) {
+						result.Text += "; the account's inbox read cursor covers this message (not proof the request was answered)"
+						result.Structured["inboxRead"] = true
+						break
+					}
+				}
+			}
+		}
 	}
 	return result, nil
 }
@@ -394,6 +430,7 @@ func readSearch(ctx context.Context, api *tg.Client, b *book, args map[string]st
 	if len(ms) == 0 {
 		return connectors.Result{Text: "Nothing found in " + where + "."}, nil
 	}
+	b.ensure(ctx, api, ms)
 	text := fmt.Sprintf("%d messages found in %s, the latest first", len(ms), where)
 	if len(ms) >= limit {
 		last := ms[len(ms)-1]
@@ -510,10 +547,19 @@ func lines(b *book, self int64, ms []tg.NotEmptyMessage, withChat bool) string {
 			sb.WriteString(" [" + k + "]")
 		}
 		// The whole text, every line of it; a caption of a photo or a file is the message's text too.
-		sb.WriteString(": " + strings.ReplaceAll(m.Message, "\n", "\n    "))
+		text := m.Message
+		if md, ok := m.Media.(*tg.MessageMediaPoll); ok {
+			if text != "" {
+				text += "\n"
+			}
+			text += pollText(md)
+		}
+		sb.WriteString(": " + strings.ReplaceAll(text, "\n", "\n    "))
 		if links := linksOf(m); len(links) > 0 {
 			sb.WriteString("\n    links: " + strings.Join(links, " "))
 		}
+		// What the attachment and the link say: read on the machine, kept in the owner's cache.
+		sb.WriteString(b.contentLines(chat, m.ID, m))
 		sb.WriteString("\n")
 	}
 	return sb.String()
@@ -523,17 +569,20 @@ func lines(b *book, self int64, ms []tg.NotEmptyMessage, withChat bool) string {
 func (b *book) fromName(m tg.NotEmptyMessage, self int64) string {
 	switch m := m.(type) {
 	case *tg.Message:
-		return b.senderName(m, self)
+		if name := b.senderName(m, self); name != "me" {
+			return name
+		}
+		return b.ownLabel()
 	case *tg.MessageService:
 		if m.Out {
-			return "me"
+			return b.ownLabel()
 		}
 		from, ok := m.GetFromID()
 		if !ok {
 			from = m.PeerID
 		}
 		if id := markedPeer(from); id == self {
-			return "me"
+			return b.ownLabel()
 		} else {
 			return clip(b.name(id), 80)
 		}
@@ -711,7 +760,16 @@ func mediaKind(m *tg.Message) string {
 // ---- actions -----------------------------------------------------------------------------------------------------
 
 func (accountConn) Act(ctx context.Context, in connectors.Instance, action string, args map[string]string) (connectors.Result, error) {
-	if action != "send" && action != "note" {
+	switch action {
+	case "send", "note":
+	case "poll":
+		return actPoll(ctx, in, args)
+	case "delete":
+		return actDelete(ctx, in, args)
+	default:
+		if f, ok := actions[action]; ok {
+			return f(ctx, in, args)
+		}
 		return connectors.Result{}, connectors.ErrUnknownTool
 	}
 	file, err := mediaOf(args["file"], args["as"])
@@ -750,6 +808,13 @@ func (accountConn) Act(ctx context.Context, in connectors.Instance, action strin
 		}
 		reply = n
 	}
+	at, err := parseAt(args["at"], time.Now())
+	if err != nil {
+		return connectors.Result{}, err
+	}
+	if at > 0 && action == "note" {
+		return connectors.Result{}, connectors.Sayf("at: only send is scheduled")
+	}
 	timeout := time.Minute
 	if file != nil {
 		timeout = mediaTimeout
@@ -770,7 +835,7 @@ func (accountConn) Act(ctx context.Context, in connectors.Instance, action strin
 		var res tg.UpdatesClass
 		var err error
 		if file != nil {
-			res, err = sendMedia(ctx, api, peer, file, text, entities, reply)
+			res, err = sendMedia(ctx, api, peer, file, text, entities, reply, at)
 		} else {
 			req := &tg.MessagesSendMessageRequest{Peer: peer, Message: text, RandomID: randomID(), NoWebpage: false}
 			if len(entities) > 0 {
@@ -779,6 +844,9 @@ func (accountConn) Act(ctx context.Context, in connectors.Instance, action strin
 			if reply > 0 {
 				req.SetReplyTo(&tg.InputReplyToMessage{ReplyToMsgID: reply})
 			}
+			if at > 0 {
+				req.SetScheduleDate(at)
+			}
 			res, err = api.MessagesSendMessage(ctx, req)
 		}
 		if err != nil {
@@ -786,6 +854,9 @@ func (accountConn) Act(ctx context.Context, in connectors.Instance, action strin
 		}
 		where := chatName(b, id)
 		what := "Sent"
+		if at > 0 {
+			what = "Scheduled for " + timeOf(at)
+		}
 		if file != nil {
 			what = "Sent the file " + file.name
 			if file.photo {
@@ -794,6 +865,7 @@ func (accountConn) Act(ctx context.Context, in connectors.Instance, action strin
 		}
 		out = connectors.Result{Text: what + " to " + where}
 		if n := sentID(res); n != 0 {
+			b.markSent(id, n)
 			out.Text = fmt.Sprintf("%s to %s, message %d", what, where, n)
 		}
 		return nil
@@ -836,10 +908,14 @@ func countNote(in connectors.Instance) error {
 	return keep(in, m)
 }
 
+// randomID is the id of one send of this connector. Every send of it is the agent's, made in the person's name after
+// their yes, so the id is noted: the message it makes comes back as an update marked sent by Metis (events.go).
 func randomID() int64 {
 	var b [8]byte
 	_, _ = rand.Read(b[:])
-	return int64(binary.LittleEndian.Uint64(b[:]) &^ (1 << 63))
+	id := int64(binary.LittleEndian.Uint64(b[:]) &^ (1 << 63))
+	noteRandom(id)
+	return id
 }
 
 // sentID finds the id of the message a send made.
@@ -856,3 +932,6 @@ func sentID(res tg.UpdatesClass) int {
 	}
 	return 0
 }
+
+// timeOf writes a Unix time for a reader.
+func timeOf(unix int) string { return time.Unix(int64(unix), 0).UTC().Format(time.RFC3339) }

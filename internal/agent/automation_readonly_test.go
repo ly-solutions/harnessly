@@ -100,3 +100,25 @@ func TestWorkerPreflightPreservesRuntimeTierLoginError(t *testing.T) {
 		t.Fatalf("want no_login, got %q", err)
 	}
 }
+
+func TestVersionedBackgroundNeverCallsLegacyStart(t *testing.T) {
+	r := startHubAgent(t, rigOptions{runtimeRoute: func(w http.ResponseWriter, req *http.Request) bool {
+		if strings.HasSuffix(req.URL.Path, "/automations/start") {
+			t.Error("legacy runtime started")
+			return true
+		}
+		if !strings.HasSuffix(req.URL.Path, "/automations/start-v1") {
+			return false
+		}
+		var body map[string]any
+		if err := json.NewDecoder(req.Body).Decode(&body); err != nil || body["backgroundRoute"] != "fallback" || body["safetyMode"] != hubproto.SafetyReadOnlyDraft {
+			t.Errorf("versioned request lost route or restrictions")
+		}
+		w.WriteHeader(404)
+		return true
+	}})
+	_, err := r.connect().call(hubproto.OpConversationsStartReadOnly, map[string]any{"prompt": "p", "runId": "dr_v1", "resultToken": "token", "backgroundRoute": "fallback", "tier": "fast"})
+	if err == "" {
+		t.Fatal("old runtime accepted")
+	}
+}

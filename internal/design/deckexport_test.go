@@ -667,3 +667,69 @@ func waitDeckJobs(l *Library) {
 		time.Sleep(20 * time.Millisecond)
 	}
 }
+
+func TestWritePPTXEmbedsLocalVideoAndPoster(t *testing.T) {
+	dir := t.TempDir()
+	assets := filepath.Join(dir, "assets")
+	if err := os.MkdirAll(assets, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mp4Bytes := []byte("\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom")
+	posterBytes := []byte("\x89PNG\r\n\x1a\nposter")
+	if err := os.WriteFile(filepath.Join(assets, "demo.mp4"), mp4Bytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(assets, "poster.png"), posterBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	pv, reason := resolveDeckVideo(dir, deckVideoDOM{X: 100, Y: 80, W: 640, H: 360, Src: "assets/demo.mp4", Poster: "assets/poster.png"}, 1)
+	if reason != "" {
+		t.Fatalf("resolveDeckVideo failed: %s", reason)
+	}
+	if _, reason := resolveDeckVideo(dir, deckVideoDOM{Src: "https://example.com/a.mp4"}, 1); reason == "" {
+		t.Fatal("expected reason for remote video URL")
+	}
+	if _, reason := resolveDeckVideo(dir, deckVideoDOM{Src: "assets/clip.webm"}, 1); reason == "" {
+		t.Fatal("expected reason for unsupported format")
+	}
+	if _, reason := resolveDeckVideo(dir, deckVideoDOM{Src: "../outside.mp4"}, 1); reason == "" {
+		t.Fatal("expected reason for path traversal")
+	}
+
+	var buf bytes.Buffer
+	err := writePPTX(&buf, pptxDeck{
+		Title: "Video Deck",
+		W:     1920,
+		H:     1080,
+		Slides: []pptxSlide{{
+			Title:   "Slide 1",
+			Picture: []byte("\x89PNG\r\n\x1a\nslide"),
+			Videos:  []pptxVideo{pv},
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts := unzipAll(t, buf.Bytes())
+	if !bytes.Equal(parts["ppt/media/video_1_1.mp4"], mp4Bytes) {
+		t.Fatalf("missing or mismatched embedded mp4")
+	}
+	if !bytes.Equal(parts["ppt/media/video_poster_1_1.png"], posterBytes) {
+		t.Fatalf("missing or mismatched poster png")
+	}
+	ct := string(parts["[Content_Types].xml"])
+	if !strings.Contains(ct, `Extension="mp4" ContentType="video/mp4"`) {
+		t.Fatalf("[Content_Types].xml missing mp4 default: %s", ct)
+	}
+	rels := string(parts["ppt/slides/_rels/slide1.xml.rels"])
+	if !strings.Contains(rels, `relationships/video" Target="../media/video_1_1.mp4"`) ||
+		!strings.Contains(rels, `2007/relationships/media" Target="../media/video_1_1.mp4"`) ||
+		!strings.Contains(rels, `relationships/image" Target="../media/video_poster_1_1.png"`) {
+		t.Fatalf("slide1.xml.rels missing video/media/poster rels: %s", rels)
+	}
+	slide := string(parts["ppt/slides/slide1.xml"])
+	if !strings.Contains(slide, `<a:videoFile r:link="`) || !strings.Contains(slide, `<p14:media `) || !strings.Contains(slide, `<p:timing>`) {
+		t.Fatalf("slide1.xml missing video markup or timing: %s", slide)
+	}
+}

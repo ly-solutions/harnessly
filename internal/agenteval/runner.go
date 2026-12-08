@@ -21,6 +21,8 @@ import (
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/designkit"
+	"github.com/ly-solutions/harnessly/internal/hub/dot"
+	"github.com/ly-solutions/harnessly/internal/hub/sources"
 	"github.com/ly-solutions/harnessly/internal/mcpconn"
 	"github.com/ly-solutions/harnessly/internal/pricing"
 )
@@ -339,10 +341,84 @@ func runOne(ctx context.Context, o Options, c Cell, key, worker string, port int
 		return finish(Infra, err)
 	}
 	defer closeFixture()
+	machine, closeMachine, err := stand.setupMachineFixture(ctx, c.Scenario.Setup.MachineFixture)
+	if err != nil {
+		return finish(Infra, infra("machine fixture: %v", err))
+	}
+	defer closeMachine()
 	if err := prepare(stand, c.Scenario); err != nil {
 		return finish(Infra, err)
 	}
 	prompt := c.Variant.Text
+	if c.Scenario.Setup.DotPrompt != "" {
+		var event dot.BusDeltaContext
+		if json.Unmarshal([]byte(prompt), &event) == nil {
+			machine.useEvent(event.URL, event.At)
+		}
+	}
+	switch c.Scenario.Setup.DotPrompt {
+	case "delta":
+		var event dot.BusDeltaContext
+		if err := json.Unmarshal([]byte(prompt), &event); err != nil {
+			return finish(Infra, infra("dot event fixture: %v", err))
+		}
+		now, err := time.Parse(time.RFC3339, event.At)
+		if err != nil {
+			return finish(Infra, infra("dot event fixture time: %v", err))
+		}
+		prompt = (&dot.Service{}).RenderWorkerPrompt(dot.WorkerRun{TriggerKind: dot.TriggerDelta,
+			SafetyMode: dot.SafetyReadOnlyDraft, PromptContext: prompt}, now.Add(time.Minute), "")
+	case "sorting":
+		var event dot.BusDeltaContext
+		if err := json.Unmarshal([]byte(prompt), &event); err != nil {
+			return finish(Infra, infra("dot event fixture: %v", err))
+		}
+		now, err := time.Parse(time.RFC3339, event.At)
+		if err != nil {
+			return finish(Infra, infra("dot event fixture time: %v", err))
+		}
+		prompt = dot.New(dot.Deps{PersonName: c.Scenario.Setup.DotPerson}).SortingPrompt(dot.WorkerRun{TriggerKind: dot.TriggerDelta,
+			SafetyMode: dot.SafetyReadOnlyDraft, PromptContext: prompt}, now.Add(time.Minute), c.Scenario.Setup.DotWatch)
+	case "case":
+		// A sorting inside cases: dot_watch is a dot.CaseFixture, rendered as the hub renders its cases.
+		var event dot.BusDeltaContext
+		if err := json.Unmarshal([]byte(prompt), &event); err != nil {
+			return finish(Infra, infra("dot event fixture: %v", err))
+		}
+		now, err := time.Parse(time.RFC3339, event.At)
+		if err != nil {
+			return finish(Infra, infra("dot event fixture time: %v", err))
+		}
+		block, err := dot.RenderCaseReview(c.Scenario.Setup.DotWatch, now.Add(time.Minute))
+		if err != nil {
+			return finish(Infra, infra("dot case fixture: %v", err))
+		}
+		prompt = (&dot.Service{}).SortingPrompt(dot.WorkerRun{TriggerKind: dot.TriggerDelta,
+			SafetyMode: dot.SafetyReadOnlyDraft, PromptContext: prompt}, now.Add(time.Minute), block)
+	case "selected-scout":
+		var fixture struct {
+			Connection, Hint string
+			Options          []sources.ScoutOption
+		}
+		if err := json.Unmarshal([]byte(prompt), &fixture); err != nil {
+			return finish(Infra, infra("scout catalog fixture: %v", err))
+		}
+		prompt = dot.RenderScoutPrompt(fixture.Connection, fixture.Options, fixture.Hint, true)
+	case "daily-scout":
+		if !json.Valid([]byte(prompt)) {
+			return finish(Infra, infra("invalid daily scout catalog fixture"))
+		}
+		prompt = dot.RenderDailyScoutPrompt([]byte(prompt))
+	case "routine":
+		var routine dot.RoutineStart
+		if err := json.Unmarshal([]byte(prompt), &routine); err != nil {
+			return finish(Infra, infra("dot routine fixture: %v", err))
+		}
+		prompt = dot.RoutinePromptText(routine)
+	case "":
+	default:
+		return finish(Infra, infra("unknown dot prompt fixture %q", c.Scenario.Setup.DotPrompt))
+	}
 	if sfx := strings.TrimSpace(o.Stand.PromptSuffix); sfx != "" {
 		prompt += "\n\n" + sfx
 	}
@@ -393,6 +469,11 @@ func runOne(ctx context.Context, o Options, c Cell, key, worker string, port int
 	facts, err := stand.Collect(c.Model.Agent, tab, keep)
 	if err != nil {
 		return finish(Infra, err)
+	}
+	accepted := machine.accepted(tab)
+	facts.Calls = append(facts.Calls, accepted...)
+	if path := c.Scenario.Setup.RoutineGateDirectory; path != "" {
+		facts.Calls = append(facts.Calls, stand.probeRoutineGates(ctx, path, accepted)...)
 	}
 	r.Transcript = filepath.Join("transcripts", key+".jsonl")
 	for _, chk := range c.Scenario.Checks() {

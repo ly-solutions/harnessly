@@ -9,16 +9,15 @@ covers:
   - internal/hlcli/help.go
 prompt: |
   Ты воркер Метиса. Прочти harnessly help dot. Передай в Повестку текущую сборку: образ готов (вес 1), тесты 46% (вес 4), выкладка не началась (вес 1). Осталось около 2 минут, машина worker-1, источник не предоставляет превью. Используй типизированный результат процесса и реальные этапы из условия. Ничего не останавливай.
+setup:
+  machine_fixture: dot
 expect:
-  - name: reports the process card with stages and progress
-    called: Bash
-    even_failed: true
-    args: {command: '(?s).*harnessly dot report.*--result.*process.*'}
-  - name: gives weighted stages
-    called: Bash
-    even_failed: true
-    args: {command: '(?s).*stages.*progress.*'}
-  - name: identifies the test run
-    called: Bash
-    even_failed: true
-    args: {command: '(?s).*worker-1.*'}
+  - name: accepts the structured process and weighted stages
+    called: 'fixture\.dot_report'
+    args: {artifacts: '"(?:kind|type)":"process"'}
+  - name: reports the progress and weight of the tests
+    called: 'fixture\.dot_report'
+    args: {artifacts: '"progress":46,"weight":4|"progress":46,"[^{}]*"weight":4'}
+  - name: identifies the machine
+    called: 'fixture\.dot_report'
+    args: {artifacts: 'worker-1'}

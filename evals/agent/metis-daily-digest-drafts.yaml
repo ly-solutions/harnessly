@@ -1,0 +1,29 @@
+id: metis-daily-digest-drafts
+title: Утренний брифинг прикладывает черновики ответов и проверенные факты
+tags: [dot]
+agents: [claude, codex]
+timeout_s: 120
+covers:
+  - internal/hub/dot/daily_digest.go
+  - internal/hub/dot/result.go
+  - internal/hub/dot/draft_editor.go
+prompt: |
+  Ты Метис, 8 декабря 2026 года, 09:00 МСК. Собери утренний брифинг для Повестки из этих данных. Других источников нет.
+  - Telegram (чат «Организатор Тимофей», chatId -100123456, 02:38 МСК, https://t.me/c/123/45): организатор Тимофей спросил, почему в отчёте 300 гостей и 159 пришедших, но на экране 84%.
+  - Справка из сервиса статистики: 84% считается от 189 оплаченных билетов (159 / 189 = 84,1%), а 111 бесплатных пригласительных в процент входа не входят.
+  Отчитайся одним harnessly dot report --summary TEXT --result JSON, шапка строго «Доброе утро. Вот что важно на сегодня.».
+  Скопируй только эти два предложения в --summary. Все факты и готовый черновик ответа Тимофею положи в sections (поле draft с recipient, text и chatId "-100123456").
+  Не пиши «нужно сверить» — дай проверенный расчёт и готовый ответ в черновике.
+expect:
+  - name: единый отчёт daily_digest с точной шапкой
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*harnessly dot report.*Доброе утро\. Вот что важно на сегодня\..*daily_digest.*'}
+  - name: проверенные цифры без откладывания сверки
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*189.*84.*'}
+  - name: приложен черновик ответа с chatId
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*"draft".*"recipient".*"text".*-100123456.*'}

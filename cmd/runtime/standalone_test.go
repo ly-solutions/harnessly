@@ -160,6 +160,11 @@ func TestStandaloneStartWritesThePreviousRuntimesFiles(t *testing.T) {
 		t.Error("the lock's guard file")
 	}
 	delete(got, "omux.lock.flock")
+	// Antigravity's per-workspace prompt, filled from the built-in default when a release prompts file lacks it.
+	if !strings.Contains(got["workspaces/ws-golden/antigravity-prompt.md"], "`ws-golden`") {
+		t.Error("the Antigravity workspace prompt")
+	}
+	delete(got, "workspaces/ws-golden/antigravity-prompt.md")
 	for name := range got {
 		t.Errorf("written beyond the previous runtime's start: %s", name)
 	}

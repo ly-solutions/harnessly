@@ -29,6 +29,9 @@ type Facts struct {
 	// …/made): what the chat's «Сделано за ход» and «Документы» are drawn from. MadeError says why it was not read.
 	Made      []MadeFact `json:"made,omitempty"`
 	MadeError string     `json:"madeError,omitempty"`
+	// WidgetTrees are the valid, expanded trees recorded in the chat's feed.
+	WidgetTrees []json.RawMessage `json:"widgetTrees,omitempty"`
+	WidgetError string            `json:"widgetError,omitempty"`
 	// Images are the picture jobs of the chat.
 	Images []ImageJob `json:"images"`
 	// Files are the workspace's files ("design:" before the design library's), with the text of the small ones.

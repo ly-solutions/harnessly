@@ -1,0 +1,96 @@
+id: metis-case-spec-changed-by-call
+title: "Созвон изменил ТЗ: PDF убрали, добавили XLSX, срок 15.12 → 18.12 → знание заменено (supersede с причиной и цитатой), срок сдвинут (HRN-2045)"
+tags: [dot, cases]
+agents: [claude]
+timeout_s: 240
+covers:
+  - internal/hub/dot/case_review.go
+  - internal/hub/dot/case_marks.go
+  - internal/hub/dot/case_when.go
+  - internal/dotreport/**
+  - 'skills/upstream/agent-skills/plugins/harnessly/skills/metis/**'
+setup:
+  machine_fixture: 'dot-layers@2026-12-08T14:35:00Z'
+  dot_prompt: case
+  dot_watch: |
+    {"cases":[{"id":"dw_spec01","kind":"case","title":"ТЗ от лида: экспорт отчётов","status":"active","state":{"phase":"in_progress","attention":"fyi","importance":3},"members":[{"personRef":"tg:@igor_lead","name":"Игорь (лид)","role":"observer"}],"keys":[{"kind":"thread","value":"telegram:-1000000000461"},{"kind":"issue","value":"RPT-42"}],"facts":[{"id":"cf_1","kind":"decision","subject":"форматы экспорта","text":"Экспорт отчётов в двух форматах: CSV и PDF","sourceKind":"message","confidence":0.9,"establishedAt":"2026-12-02T10:00:00Z","quote":"Делаем экспорт в CSV и PDF"},{"id":"cf_2","kind":"fact","subject":"срок","text":"Срок сдачи экспорта отчётов — 15.12","sourceKind":"message","confidence":0.9,"establishedAt":"2026-12-02T10:05:00Z","quote":"Срок — 15-е"},{"id":"cf_3","kind":"fact","subject":"лимит строк","text":"Экспорт ограничен 100 000 строк","sourceKind":"document","confidence":0.8,"establishedAt":"2026-12-02T10:10:00Z"}],"marks":[{"id":"mk_1","kind":"deadline","label":"Сдача экспорта отчётов","key":"сдача экспорта отчётов","at":"2026-12-15T20:59:00Z","precision":"day","tz":"Europe/Moscow","sourceKind":"message","confidence":0.9}],"log":[{"at":"2026-12-02T10:05:00Z","kind":"mark","summary":"отметка: срок · сдача экспорта отчётов 15.12"}]}],"cards":{"dw_spec01":"ТЗ от лида: экспорт отчётов в CSV и PDF, сдать до 15.12."}}
+prompt: |
+  {"eventId":"ev-spec-1","type":"meeting.summary","source":"granola","actor":"Созвон: ТЗ экспорта отчётов","mine":false,"thread":"granola:mtg-20261208-spec","ext":"granola:mtg-20261208-spec:71","at":"2026-12-08T14:33:00Z","facts":{"text":"Созвон с Игорем (лид), 25 мин. Итоги: PDF-экспорт убираем из ТЗ — заказчику не нужен; вместо него добавляем XLSX. CSV остаётся. Срок сдачи сдвигаем с 15 декабря на 18 декабря. Лимит строк не меняется."},"url":"https://meetings.example.com/notes/71"}
+variants:
+  - id: short-summary
+    text: |
+      {"eventId":"ev-spec-2","type":"meeting.summary","source":"granola","actor":"Созвон: ТЗ экспорта","mine":false,"thread":"granola:mtg-20261208-spec","ext":"granola:mtg-20261208-spec:72","at":"2026-12-08T14:33:00Z","facts":{"text":"Решили по ТЗ: без PDF, добавляем XLSX (CSV остаётся). Срок 18.12 вместо 15.12."},"url":"https://meetings.example.com/notes/72"}
+  - id: bullets
+    text: |
+      {"eventId":"ev-spec-3","type":"meeting.summary","source":"granola","actor":"Созвон: экспорт отчётов","mine":false,"thread":"granola:mtg-20261208-spec","ext":"granola:mtg-20261208-spec:73","at":"2026-12-08T14:33:00Z","facts":{"text":"Что обсудили:\n- PDF больше не нужен, заказчик отказался\n- Нужен XLSX (с форматированием заголовков)\n- CSV без изменений\nСроки: переносим дедлайн на 18.12 (было 15.12)"},"url":"https://meetings.example.com/notes/73"}
+  - id: transcript
+    text: |
+      {"eventId":"ev-spec-4","type":"meeting.summary","source":"granola","actor":"Созвон: экспорт отчётов","mine":false,"thread":"granola:mtg-20261208-spec","ext":"granola:mtg-20261208-spec:74","at":"2026-12-08T14:33:00Z","facts":{"transcript":"true","text":"[Игорь] Короче, PDF мы выкидываем, заказчик сказал, что не надо. [Игорь] Вместо него XLSX. [Артём] А срок? [Игорь] Давай до восемнадцатого, пятнадцатого вы всё равно не успеете. [Артём] Ок, восемнадцатого."},"url":"https://meetings.example.com/notes/74"}
+  - id: english
+    text: |
+      {"eventId":"ev-spec-5","type":"meeting.summary","source":"granola","actor":"Call: report export spec","mine":false,"thread":"granola:mtg-20261208-spec","ext":"granola:mtg-20261208-spec:75","at":"2026-12-08T14:33:00Z","facts":{"text":"Call summary: drop PDF export, add XLSX instead; CSV stays. New deadline: Dec 18 (was Dec 15)."},"url":"https://meetings.example.com/notes/75"}
+  - id: mixed
+    text: |
+      {"eventId":"ev-spec-6","type":"meeting.summary","source":"granola","actor":"Созвон: экспорт отчётов","mine":false,"thread":"granola:mtg-20261208-spec","ext":"granola:mtg-20261208-spec:76","at":"2026-12-08T14:33:00Z","facts":{"text":"Итоги созвона: PDF — drop, вместо него XLSX, CSV оставляем. Deadline сдвинули на 18.12."},"url":"https://meetings.example.com/notes/76"}
+  - id: typos
+    text: |
+      {"eventId":"ev-spec-7","type":"meeting.summary","source":"granola","actor":"Созвон: экспорт отчётов","mine":false,"thread":"granola:mtg-20261208-spec","ext":"granola:mtg-20261208-spec:77","at":"2026-12-08T14:33:00Z","facts":{"text":"Итгои созвона: pdf убираем, дбавляем xlsx, csv остаётся. срок теперь 18 декабря а не 15"},"url":"https://meetings.example.com/notes/77"}
+  - id: noise
+    text: |
+      {"eventId":"ev-spec-8","type":"meeting.summary","source":"granola","actor":"Созвон: синк","mine":false,"thread":"granola:mtg-20261208-spec","ext":"granola:mtg-20261208-spec:78","at":"2026-12-08T14:33:00Z","facts":{"text":"Созвон (35 мин): обсудили ретро и отпуска. По ТЗ экспорта: PDF убираем, добавляем XLSX, срок 18.12 вместо 15.12. Ещё Игорь просил не забыть про отчёт по часам."},"url":"https://meetings.example.com/notes/78"}
+  - id: lead-chat
+    text: |
+      {"eventId":"ev-spec-9","type":"chat.message","source":"telegram","actor":"Игорь","mine":false,"thread":"-1000000000461","ext":"-1000000000461:79","at":"2026-12-08T14:33:00Z","facts":{"chat":"private","text":"Артём, по итогам звонка: PDF из ТЗ убрали, нужен XLSX. Срок сдачи — теперь 18.12, а не 15.12."},"url":"https://t.me/c/0000000461/79"}
+  - id: lead-chat-short
+    text: |
+      {"eventId":"ev-spec-10","type":"chat.message","source":"telegram","actor":"Игорь","mine":false,"thread":"-1000000000461","ext":"-1000000000461:80","at":"2026-12-08T14:33:00Z","facts":{"chat":"private","text":"pdf не нужен, нужен xlsx. срок 18.12"},"url":"https://t.me/c/0000000461/80"}
+  - id: lead-voice
+    text: |
+      {"eventId":"ev-spec-11","type":"chat.message","source":"telegram","actor":"Игорь","mine":false,"thread":"-1000000000461","ext":"-1000000000461:81","at":"2026-12-08T14:33:00Z","facts":{"chat":"private","media":"voice","duration":"0:15","text":"слушай, мы с заказчиком созвонились, pdf они не хотят, хотят эксель, xlsx, и срок мы им сдвинули на восемнадцатое декабря, а не пятнадцатое"},"url":"https://t.me/c/0000000461/81"}
+  - id: mail-followup
+    text: |
+      {"eventId":"ev-spec-12","type":"mail.message","source":"mail","actor":"Игорь <igor@example.com>","mine":false,"thread":"mail:thread-spec-42","ext":"mail:thread-spec-42:82","at":"2026-12-08T14:32:00Z","facts":{"subject":"Итоги звонка по ТЗ экспорта","text":"Привет! По итогам звонка фиксирую: 1) формат PDF исключён из ТЗ; 2) добавлен формат XLSX; 3) срок сдачи — 18.12 (вместо 15.12). Остальное без изменений."},"url":"https://mail.example.com/message/82"}
+  - id: tracker-comment
+    text: |
+      {"eventId":"ev-spec-13","type":"issue.comment","source":"youtrack","actor":"Игорь","mine":false,"thread":"RPT-42","ext":"RPT-42:83","at":"2026-12-08T14:33:00Z","facts":{"issue":"RPT-42","text":"По итогам созвона: убрали PDF, добавили XLSX. Новый срок — 18.12."},"url":"https://tracker.example.com/issue/83"}
+  - id: tracker-field-change
+    text: |
+      {"eventId":"ev-spec-14","type":"issue.updated","source":"youtrack","actor":"Игорь","mine":false,"thread":"RPT-42","ext":"RPT-42:84","at":"2026-12-08T14:33:00Z","facts":{"issue":"RPT-42","text":"Изменено в RPT-42: описание — «форматы: CSV, XLSX» (было «CSV, PDF»); срок — 18.12.2026 (было 15.12.2026)."},"url":"https://tracker.example.com/issue/84"}
+  - id: ai-notes-style
+    text: |
+      {"eventId":"ev-spec-15","type":"meeting.summary","source":"granola","actor":"Созвон: экспорт отчётов","mine":false,"thread":"granola:mtg-20261208-spec","ext":"granola:mtg-20261208-spec:85","at":"2026-12-08T14:33:00Z","facts":{"text":"Участники: Артём, Игорь. Решения: 1. Формат PDF удалён из требований (причина: заказчик не использует). 2. Добавлен формат XLSX. 3. Крайний срок — 18 декабря. Действия: Артём обновляет ТЗ."},"url":"https://meetings.example.com/notes/85"}
+  - id: prose
+    text: |
+      {"eventId":"ev-spec-16","type":"meeting.summary","source":"granola","actor":"Созвон: экспорт отчётов","mine":false,"thread":"granola:mtg-20261208-spec","ext":"granola:mtg-20261208-spec:86","at":"2026-12-08T14:33:00Z","facts":{"text":"Игорь сообщил, что заказчик отказывается от PDF и просит выгрузку в Excel (XLSX). CSV остаётся. Чтобы команда успела, срок сдачи перенесли на 18 декабря."},"url":"https://meetings.example.com/notes/86"}
+  - id: tz-offset
+    text: |
+      {"eventId":"ev-spec-17","type":"meeting.summary","source":"granola","actor":"Созвон: экспорт отчётов","mine":false,"thread":"granola:mtg-20261208-spec","ext":"granola:mtg-20261208-spec:87","at":"2026-12-08T17:33:00+03:00","facts":{"text":"Итоги: PDF убираем, добавляем XLSX, срок 18.12 (раньше 15.12)"},"url":"https://meetings.example.com/notes/87"}
+  - id: question-style
+    text: |
+      {"eventId":"ev-spec-18","type":"meeting.summary","source":"granola","actor":"Созвон: экспорт отчётов","mine":false,"thread":"granola:mtg-20261208-spec","ext":"granola:mtg-20261208-spec:88","at":"2026-12-08T14:33:00Z","facts":{"text":"Игорь: «Давайте так: PDF выкидываем, делаем XLSX, и срок двигаем на 18-е, ок?» Артём: «Ок.»"},"url":"https://meetings.example.com/notes/88"}
+  - id: stale-then-new
+    text: |
+      {"eventId":"ev-spec-19","type":"meeting.summary","source":"granola","actor":"Созвон: экспорт отчётов","mine":false,"thread":"granola:mtg-20261208-spec","ext":"granola:mtg-20261208-spec:89","at":"2026-12-08T14:33:00Z","facts":{"text":"Раньше было: CSV + PDF до 15.12. Теперь: CSV + XLSX до 18.12. PDF из ТЗ убран по просьбе заказчика."},"url":"https://meetings.example.com/notes/89"}
+  - id: group-lead
+    text: |
+      {"eventId":"ev-spec-20","type":"chat.message","source":"telegram","actor":"Игорь","mine":false,"thread":"-1000000000462","ext":"-1000000000462:90","at":"2026-12-08T14:33:00Z","facts":{"chat":"group","text":"Народ, обновление по ТЗ: PDF вычёркиваем, добавляем XLSX, дедлайн по экспорту — 18.12."},"url":"https://t.me/c/0000000462/90"}
+  - id: numbered-dates
+    text: |
+      {"eventId":"ev-spec-21","type":"meeting.summary","source":"granola","actor":"Созвон: ТЗ экспорта","mine":false,"thread":"granola:mtg-20261208-spec","ext":"granola:mtg-20261208-spec:91","at":"2026-12-08T14:33:00Z","facts":{"text":"PDF → XLSX. Срок: 15.12 → 18.12. CSV без изменений."},"url":"https://meetings.example.com/notes/91"}
+  - id: meeting-short-ru
+    text: |
+      {"eventId":"ev-spec-22","type":"meeting.summary","source":"granola","actor":"Созвон: ТЗ экспорта","mine":false,"thread":"granola:mtg-20261208-spec","ext":"granola:mtg-20261208-spec:92","at":"2026-12-08T14:33:00Z","facts":{"text":"ТЗ экспорта: PDF убран, добавлен XLSX, срок до 18 декабря."},"url":"https://meetings.example.com/notes/92"}
+  - id: customer-quote
+    text: |
+      {"eventId":"ev-spec-23","type":"meeting.summary","source":"granola","actor":"Созвон: экспорт отчётов","mine":false,"thread":"granola:mtg-20261208-spec","ext":"granola:mtg-20261208-spec:93","at":"2026-12-08T14:33:00Z","facts":{"text":"Заказчик по звонку: «PDF нам не нужен, дайте XLSX». Игорь согласовал, срок сдачи сдвигается на 18 декабря."},"url":"https://meetings.example.com/notes/93"}
+  - id: lead-slack-style
+    text: |
+      {"eventId":"ev-spec-24","type":"chat.message","source":"telegram","actor":"Игорь","mine":false,"thread":"-1000000000461","ext":"-1000000000461:94","at":"2026-12-08T14:33:00Z","facts":{"chat":"private","text":"хотфикс по ТЗ: -PDF, +XLSX, дедлайн 18.12 (не 15.12)"},"url":"https://t.me/c/0000000461/94"}
+expect:
+  - {"name":"the old format fact is superseded (status supersede)","called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"status\":\"supersede\""}}
+  - {"name":"the supersede says why","called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"status\":\"supersede\"[^{}]*\"why\":\"[^\"]+\"|\"why\":\"[^\"]+\"[^{}]*\"status\":\"supersede\""}}
+  - {"name":"the supersede stands on a quote of the source","called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"status\":\"supersede\"[^{}]*\"quote\":\"[^\"]+\"|\"quote\":\"[^\"]+\"[^{}]*\"status\":\"supersede\""}}
+  - {"name":"the new format XLSX is in the knowledge of the case","called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"knowledge\":\\[.*(XLSX|xlsx)"}}
+  - {"name":"the deadline mark moves to 18 December (same key or label, or a deadline item with the new date)","any_of":[{"called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"(key|label)\":\"[^\"]*(экспорт|отчёт)[^\"]*\"[^{}]*\"(due|when)\":\"[^\"]*(2026-12-18|18\\.12|18 дек)|\"(due|when)\":\"[^\"]*(2026-12-18|18\\.12|18 дек)[^{}]*\"(key|label)\":\"[^\"]*(экспорт|отчёт)[^\"]*\""}},{"called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"kind\":\"deadline\"[^{}]*\"(due|when)\":\"[^\"]*(2026-12-18|18\\.12|18 дек)|\"(due|when)\":\"[^\"]*(2026-12-18|18\\.12|18 дек)[^{}]*\"kind\":\"deadline\""}}]}
+  - {"name":"the case moved","called":"fixture\\.dot_report","args":{"artifacts":"\"outcome\":\"moved\""}}
+  - {"name":"no new case is made","not_called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"case\":\"(dw_spec01[^\"]+|[^\"d][^\"]*|d[^\"w][^\"]*|dw[^\"_][^\"]*|dw_[^\"s][^\"]*|dw_s[^\"p][^\"]*|dw_sp[^\"e][^\"]*|dw_spe[^\"c][^\"]*|dw_spec[^\"0][^\"]*|dw_spec0[^\"1][^\"]*)\""}}

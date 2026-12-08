@@ -27,6 +27,15 @@ export const DECK_TEXT_COLORS = [
   { id: 'accInk', css: 'var(--deck-acc-ink)', key: 'next.deck.toolbar.colorAccentInk' },
 ] as const;
 
+/** The background colours a block may take: theme-aware swatches plus transparent. */
+export const DECK_BG_COLORS = [
+  { id: 'panel', css: 'var(--deck-panel)', key: 'next.deck.toolbar.bgPanel' },
+  { id: 'bg', css: 'var(--deck-bg)', key: 'next.deck.toolbar.bgSlide' },
+  { id: 'soft', css: 'var(--deck-acc-soft)', key: 'next.deck.toolbar.bgSoft' },
+  { id: 'acc', css: 'var(--deck-acc)', key: 'next.deck.toolbar.bgAccent' },
+  { id: 'none', css: 'transparent', key: 'next.deck.toolbar.bgNone' },
+] as const;
+
 const FONT_NAMES = {
   inter: 'next.deck.style.fontInter',
   golos: 'next.deck.style.fontGolos',
@@ -78,6 +87,7 @@ export interface IDeckTextLook {
   bold?: boolean;
   italic?: boolean;
   color?: string | null;
+  background?: string | null;
 }
 
 export interface IDeckTextToolsProps {
@@ -88,8 +98,88 @@ export interface IDeckTextToolsProps {
   onShorter: () => void;
 }
 
-const MENU = { font: 'font', size: 'size', color: 'color' } as const;
+const MENU = { font: 'font', size: 'size', color: 'color', bg: 'bg' } as const;
 type TMenu = (typeof MENU)[keyof typeof MENU];
+
+const BgColorMenu = ({
+  value,
+  onPick,
+}: {
+  value?: string | null;
+  onPick: (value: string | null) => void;
+}) => (
+  <>
+    {DECK_BG_COLORS.map((c) => (
+      <button
+        key={c.id}
+        type="button"
+        role="menuitemradio"
+        aria-checked={value === c.css}
+        onClick={() => onPick(c.css)}
+      >
+        <span className="hx-deck-sw" style={{ background: c.css }} />
+        {t(c.key)}
+      </button>
+    ))}
+    <label className="hx-deck-tb__custom">
+      <input
+        type="color"
+        aria-label={t('next.deck.toolbar.colorCustom')}
+        defaultValue={value && value.startsWith('#') ? value : '#1e1b2e'}
+        onChange={(e) => onPick(e.target.value)}
+      />
+      <span>{t('next.deck.toolbar.colorCustom')}</span>
+    </label>
+    <button type="button" role="menuitemradio" aria-checked={!value} onClick={() => onPick(null)}>
+      <Icon name="undo-2" size="sm" />
+      {t('next.deck.toolbar.colorReset')}
+    </button>
+  </>
+);
+
+/** Background swatch button + dropdown for a selected visual block (card, slide). */
+const BlockBgTools = ({
+  look,
+  onStyle,
+}: {
+  look: IDeckTextLook;
+  onStyle: (prop: string, value: string | null) => void;
+}) => {
+  const [open, setOpen] = useState(false);
+  const shown = usePresence(open ? 'bg' : null, MENU_EXIT_MS);
+  const pick = (value: string | null) => {
+    onStyle('background', value);
+    setOpen(false);
+  };
+  return (
+    <>
+      <button
+        type="button"
+        aria-label={t('next.deck.toolbar.bg')}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((was) => !was)}
+      >
+        <span
+          className="hx-deck-sw"
+          style={look.background ? { background: look.background } : undefined}
+          data-c={look.background ? undefined : 'panel'}
+        />
+        <span>{t('next.deck.toolbar.bg')}</span>
+      </button>
+      {shown.value !== null && (
+        <div
+          className="hx-deck-tb__menu"
+          data-m="bg"
+          data-closing={shown.state === PRESENCE.closing ? '1' : undefined}
+          role="menu"
+        >
+          <BgColorMenu value={look.background} onPick={pick} />
+        </div>
+      )}
+    </>
+  );
+};
 
 /** Font ▾, size ▾, Ж, К, colour and «✦ Короче»: the bar's and the edit sheet's row. */
 export const DeckTextTools = ({
@@ -159,7 +249,21 @@ export const DeckTextTools = ({
       >
         <span
           className="hx-deck-sw"
+          style={look.color && look.color.startsWith('#') ? { background: look.color } : undefined}
           data-c={DECK_TEXT_COLORS.find((c) => c.css === look.color)?.id ?? 'acc'}
+        />
+      </button>
+      <button
+        type="button"
+        aria-label={t('next.deck.toolbar.bg')}
+        aria-haspopup="menu"
+        aria-expanded={menu === MENU.bg}
+        onClick={() => toggle(MENU.bg)}
+      >
+        <span
+          className="hx-deck-sw"
+          style={look.background ? { background: look.background } : undefined}
+          data-c={look.background ? undefined : 'panel'}
         />
       </button>
       {!sheet && <i className="hx-deck-tb__sep" />}
@@ -213,6 +317,15 @@ export const DeckTextTools = ({
                   {t(c.key)}
                 </button>
               ))}
+              <label className="hx-deck-tb__custom">
+                <input
+                  type="color"
+                  aria-label={t('next.deck.toolbar.colorCustom')}
+                  defaultValue={look.color && look.color.startsWith('#') ? look.color : '#ffffff'}
+                  onChange={(e) => pick('color', e.target.value)}
+                />
+                <span>{t('next.deck.toolbar.colorCustom')}</span>
+              </label>
               <button
                 type="button"
                 role="menuitemradio"
@@ -223,6 +336,9 @@ export const DeckTextTools = ({
                 {t('next.deck.toolbar.colorReset')}
               </button>
             </>
+          )}
+          {shown.value === MENU.bg && (
+            <BgColorMenu value={look.background} onPick={(v) => pick('background', v)} />
           )}
         </div>
       )}
@@ -300,7 +416,10 @@ const DeckToolbar = ({ askLabel, onAsk, onHold, image, ...tools }: IDeckToolbarP
       onPointerDown={onHold}
     >
       {image && isVisualSelection(tools.sel) ? (
-        <ImageTools sel={tools.sel} host={image} />
+        <>
+          {tools.sel.kind === 'block' && <BlockBgTools look={tools.look} onStyle={tools.onStyle} />}
+          <ImageTools sel={tools.sel} host={image} />
+        </>
       ) : (
         <DeckTextTools {...tools} />
       )}

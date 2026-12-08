@@ -1024,6 +1024,11 @@ export const useSiteStage = ({
   });
   const chat: ISiteChatProps = {
     title: headTitle,
+    chats: {
+      currentId: convId,
+      list: rowsOf.map((row) => ({ id: row.id, title: row.title })),
+      onPick: pickChat,
+    },
     swapping: swap.leaving,
     mode,
     float: shownFloat,

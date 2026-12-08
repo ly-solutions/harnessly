@@ -42,10 +42,38 @@ type Approval struct {
 type Decision string
 
 const (
-	Accept  Decision = "accept"
-	Decline Decision = "decline" // refused, the turn goes on
-	Cancel  Decision = "cancel"  // refused, and the turn is interrupted
+	Accept           Decision = "accept"
+	AcceptForSession Decision = "acceptForSession"
+	Decline          Decision = "decline" // refused, the turn goes on
+	Cancel           Decision = "cancel"  // refused, and the turn is interrupted
 )
+
+// UserInputOption is one choice in a Codex item/tool/requestUserInput question.
+type UserInputOption struct {
+	Label       string `json:"label"`
+	Description string `json:"description"`
+}
+
+// UserInputQuestion is one question in a Codex item/tool/requestUserInput request.
+type UserInputQuestion struct {
+	ID       string            `json:"id"`
+	Header   string            `json:"header"`
+	Question string            `json:"question"`
+	Options  []UserInputOption `json:"options"`
+	IsOther  bool              `json:"isOther"`
+	IsSecret bool              `json:"isSecret"`
+}
+
+// UserInputRequest is what Codex asks the person via item/tool/requestUserInput.
+type UserInputRequest struct {
+	CallID    string
+	Questions []UserInputQuestion
+}
+
+// UserInputEvents is an optional extension of Events for answering item/tool/requestUserInput over the structured channel.
+type UserInputEvents interface {
+	UserInput(ctx context.Context, req UserInputRequest) (map[string][]string, bool)
+}
 
 // Turn statuses of the protocol.
 const (
@@ -432,7 +460,7 @@ func (s *Session) handle(c *conn, id json.RawMessage, method string, params json
 		if cancel != nil {
 			cancel()
 		}
-	case "item/commandExecution/requestApproval", "item/fileChange/requestApproval":
+	case "item/commandExecution/requestApproval", "item/fileChange/requestApproval", "item/permissions/requestApproval":
 		if id == nil || s.ev == nil {
 			return
 		}
@@ -452,6 +480,43 @@ func (s *Session) handle(c *conn, id json.RawMessage, method string, params json
 			// Answered only while the request still stands: one that was resolved elsewhere takes no second answer.
 			if ok && open {
 				_ = c.reply(id, map[string]any{"decision": d})
+			}
+		})
+	case "item/tool/requestUserInput":
+		ui, ok := s.ev.(UserInputEvents)
+		if id == nil || !ok {
+			return
+		}
+		var qp struct {
+			ItemID    string              `json:"itemId"`
+			CallID    string              `json:"callId"`
+			Questions []UserInputQuestion `json:"questions"`
+		}
+		if json.Unmarshal(params, &qp) != nil || len(qp.Questions) == 0 {
+			return
+		}
+		callID := qp.CallID
+		if callID == "" {
+			callID = qp.ItemID
+		}
+		req := UserInputRequest{CallID: callID, Questions: qp.Questions}
+		ctx, cancel := context.WithCancel(context.Background())
+		s.mu.Lock()
+		s.asks[string(id)] = cancel
+		s.mu.Unlock()
+		safego.Go("codex app-server user input", func() {
+			defer cancel()
+			answers, answered := ui.UserInput(ctx, req)
+			s.mu.Lock()
+			_, open := s.asks[string(id)]
+			delete(s.asks, string(id))
+			s.mu.Unlock()
+			if answered && open {
+				payload := map[string]any{}
+				for qid, vals := range answers {
+					payload[qid] = map[string]any{"answers": vals}
+				}
+				_ = c.reply(id, map[string]any{"answers": payload})
 			}
 		})
 	}

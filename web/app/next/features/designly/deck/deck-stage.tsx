@@ -214,6 +214,10 @@ const DeckStage = ({
     const left = away === null ? undefined : elements.current.get(away);
     if (left && away !== null && away !== src) onAway?.(left, away);
     srcNow.current = src;
+    if (src === null) {
+      promoted.current = null;
+      return;
+    }
     const frame = frames.find((f) => f.src === src);
     if (!frame?.loaded || promoted.current === src) return;
     promoted.current = src;

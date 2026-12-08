@@ -219,3 +219,35 @@ func TestAssistantRulesAnswerQuestionsThemselves(t *testing.T) {
 		}
 	}
 }
+
+func TestAssistantRouteFallsBackToPlainTextInsteadOf502(t *testing.T) {
+	r := Router{Ask: func(_ context.Context, _, _ string) (string, error) {
+		return "Решение понадобится, когда разберём варианты по голосу и памяти.", nil
+	}}
+	p, err := r.Route(context.Background(), Request{Task: "когда от меня нужно решение?", Mode: ModeAssistant})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !strings.Contains(p.Say, "Решение понадобится") || len(p.Actions) != 0 {
+		t.Fatalf("got %+v", p)
+	}
+	// Truncated/broken JSON still returns ErrNoPlan so JSON errors are not spoken aloud.
+	broken := Router{Ask: func(_ context.Context, _, _ string) (string, error) {
+		return `{"say":"обрезалось`, nil
+	}}
+	if _, err := broken.Route(context.Background(), Request{Task: "тест", Mode: ModeAssistant}); err == nil {
+		t.Fatal("broken JSON must still fail")
+	}
+}
+
+func TestMatchLinesFindsPastTalkByStems(t *testing.T) {
+	lines := []string{
+		"person: вчера смотрел Голодные игры",
+		"assistant: советую Сквозь снег",
+		"person: а ещё бегущий в лабиринте",
+	}
+	got := MatchLines(lines, "что я смотрел про голодные", 2)
+	if len(got) != 1 || !strings.Contains(got[0], "Голодные игры") {
+		t.Fatalf("got %v", got)
+	}
+}

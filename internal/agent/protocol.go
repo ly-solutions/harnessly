@@ -83,13 +83,16 @@ type evMachine struct {
 }
 
 type evAutomationResult struct {
-	CostUSD     *float64 `json:"costUsd,omitempty"`
-	Event       string   `json:"event"`
-	RunID       string   `json:"runId"`
-	ResultToken string   `json:"resultToken"`
-	Summary     string   `json:"summary"`
-	BugIssueID  string   `json:"bugIssueId,omitempty"`
-	MrURL       string   `json:"mrUrl,omitempty"`
+	CostUSD *float64 `json:"costUsd,omitempty"`
+	// SessionKey is the agent's own session of a Metis run's chat (Claude's session id): the hub matches it with
+	// usage_calls to cost the run by its stage.
+	SessionKey  string `json:"sessionKey,omitempty"`
+	Event       string `json:"event"`
+	RunID       string `json:"runId"`
+	ResultToken string `json:"resultToken"`
+	Summary     string `json:"summary"`
+	BugIssueID  string `json:"bugIssueId,omitempty"`
+	MrURL       string `json:"mrUrl,omitempty"`
 	// A routine's report: how it went, the full text, what it made, the memory for the next run and the
 	// channels it reached. The hub checks them; an automation's report leaves them empty.
 	Outcome   string           `json:"outcome,omitempty"`

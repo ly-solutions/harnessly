@@ -40,7 +40,8 @@ type Launch struct {
 	// and a short list of read commands, no MCP server, no plugin, no app and no prompt to ask (claude.ReadOnlyFlags).
 	// A run fed by someone else's words (an outside letter, a chat) gets it, so an instruction slipped into them cannot
 	// write, send or reach the network. It is kept on the tab: every later launch of the chat is as restricted.
-	ReadOnly bool `json:"readOnly,omitempty"`
+	ReadOnly         bool `json:"readOnly,omitempty"`
+	SubscriptionOnly bool `json:"subscriptionOnly,omitempty"`
 	// Conversation is the chat this launch is for. The runtime sets it when it starts or resumes the agent, and it is not
 	// kept on the tab: the apps' launch records it in the launch's own folder (internal/apps), where the guard's journal
 	// reads which chat a launch belongs to. Empty when the runtime does not know the chat at that point.

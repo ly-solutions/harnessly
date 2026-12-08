@@ -14,28 +14,7 @@
   container: scene3d / inline-size;
 }
 .hx-scene3d__bar {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 48px;
-  min-width: 0;
-}
-.hx-scene3d__title {
-  margin: 0;
-  font-size: var(--hx-text-lg);
-  font-weight: var(--hx-weight-semibold);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-}
-.hx-scene3d__engine {
-  color: var(--hx-fg-3);
-  font-size: var(--hx-text-xs);
-  white-space: nowrap;
-}
-.hx-scene3d__grow {
-  flex: 1;
+  margin: 0 -10px;
 }
 .hx-scene3d__bar .hx-head-btn[aria-pressed='true'] {
   color: var(--hx-fg-1);

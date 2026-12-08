@@ -1,7 +1,9 @@
+import { DigestScheduleSettings } from './daily-digest';
 import { DotDigest, DotNow, isDigestNoise } from './dot-priority';
 import { ReplayControls, ReplayView } from './replay';
 import { DotLiveHeading } from './live-time';
-import { useEffect, useEffectEvent, useRef, useState, type Ref } from 'react';
+import { useDotFeedReading } from './feed-reading';
+import { useCallback, useEffect, useEffectEvent, useRef, useState, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import Md from '@/next/features/chat/md';
 import { CardReply } from '@/next/bindings/reply-field';
@@ -14,25 +16,50 @@ import Icon from '@/next/ui/icon';
 import MetisMark, { METIS_RU_NAME } from '@/next/ui/metis-mark';
 import {
   deleteDotWatchItem,
+  dismissCaseFocus,
+  fetchCaseFocus,
+  fetchDotRail,
+  fetchDotRoutineRuns,
+  fetchDotRoutines,
   fetchDotState,
   openDotMessage,
   pinDotMessage,
+  markDotMessage,
+  snoozeCaseAlert,
+  type TDotFeedback,
   pauseDotWatch,
   runDotAction,
   sendDotMessage,
   setDotPaused,
   updateDotSource,
   updateDotWatchChoice,
+  type ICaseFocus,
   type IDotAttachment,
   type IDotMessage,
+  type IDotRail,
+  type IDotRoutine,
+  type IDotRoutineRun,
   type IDotState,
   type IDotWatchItem,
   type IDotWatchChoice,
 } from '@/next/features/dot/api';
+import { DotRail } from '@/next/features/dot/dot-rail';
 import { DotResultCard } from '@/next/features/dot/result-card';
 import { WatchResult } from '@/next/features/dot/watch-result';
 import { DotThreadPanel, ThreadLine } from '@/next/features/dot/dot-thread';
 import '@/next/features/dot/dot.css';
+
+/** The marks a card takes, in the order its menu shows them. */
+const DOT_FEEDBACK: { key: TDotFeedback; label: string }[] = [
+  { key: 'important', label: 'Важно' },
+  { key: 'not_mine', label: 'Не моё' },
+  { key: 'not_interesting', label: 'Не интересно' },
+  { key: 'duplicate', label: 'Дубликат' },
+  { key: 'known', label: 'Уже знаю' },
+  { key: 'misread', label: 'Неверно понял' },
+  { key: 'late', label: 'Поздно' },
+  { key: 'missed', label: 'Пропустил' },
+];
 
 export interface IDotPageProps {
   onOpenDrawer?: () => void;
@@ -63,8 +90,34 @@ const formatWake = (ms?: number): string => {
   }
 };
 
+const moscowDay = new Intl.DateTimeFormat('ru-RU', { timeZone: 'Europe/Moscow', dateStyle: 'medium' });
+const moscowTime = new Intl.DateTimeFormat('ru-RU', { timeZone: 'Europe/Moscow', timeStyle: 'short' });
+const digestTime = (ms: number) => {
+  const day = moscowDay.format(ms);
+  return `${day === moscowDay.format(Date.now()) ? 'Сегодня' : day}, ${moscowTime.format(ms)}`;
+};
+
+// Each successive window starts at the last displayed message. Keep the earlier
+// rows mounted so loading more preserves the user's position in the feed.
+function mergeFeedWindow(previous: IDotState | null, next: IDotState): IDotState {
+  const start = previous?.messages.findIndex(({ id }) => id === next.windowStart) ?? -1;
+  if (!previous || start <= 0) return next;
+  // A live case can move from the cached prefix into this window, even under
+  // a new physical ID after a click. Never drop unrelated legacy messages.
+  const ids = new Set(next.messages.map((m) => m.id));
+  const cases = new Set(
+    next.messages.filter((m) => m.caseVersion && m.watchItemId).map((m) => m.watchItemId),
+  );
+  const prefix = previous.messages
+    .slice(0, start)
+    .filter((m) => !ids.has(m.id) && !(m.caseVersion && cases.has(m.watchItemId)));
+  return { ...next, messages: [...prefix, ...next.messages] };
+}
+
 const sameDotTurn = (first?: IDotMessage, second?: IDotMessage) =>
   first?.role === 'dot' &&
+  first.result?.kind !== 'daily_digest' &&
+  second?.result?.kind !== 'daily_digest' &&
   second?.role === 'dot' &&
   ((first.workerChatId &&
     first.workerChatId === second.workerChatId &&
@@ -174,6 +227,8 @@ function SettingsRow({ label, hint, value }: { label: string; hint?: string; val
 const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
   const [state, setState] = useState<IDotState | null>(null);
   const [loading, setLoading] = useState(true);
+  const windowStart = useRef<string>(undefined);
+  const loadingWindow = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [draftEdits, setDraftEdits] = useState<Record<string, string>>({});
@@ -200,7 +255,6 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
   } | null>(null);
   const closeThread = () => setThread(null);
   const [selection, setSelection] = useState<string[] | null>(null);
-  const feed = useRef<HTMLDivElement>(null);
   const gesture = useRef<Swipe | null>(null);
   const wheelGesture = useRef<WheelSwipe | null>(null);
   const longPress = useRef<{ pointerId: number; releasedAt?: number } | null>(null);
@@ -220,7 +274,6 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
     swipeMarker.current?.removeAttribute('data-visible');
   };
   const cancelSwipeAnimation = useEffectEvent(clearSwipe);
-  const atBottom = useRef(true);
   useEffect(() => {
     const escape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -243,27 +296,25 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
       cancelSwipeAnimation();
     };
   }, []);
-  useEffect(() => {
-    if (atBottom.current && feed.current) feed.current.scrollTop = feed.current.scrollHeight;
-  }, [state?.messages]);
   const [awaitingReplyUntil, setAwaitingReplyUntil] = useState(0);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    void fetchDotState()
-      .then((next) => {
-        if (!cancelled) {
-          setState(next);
-          setError(null);
-        }
+    // Keep the opening measurements stable when the feed's fonts are still loading.
+    void Promise.all([fetchDotState(), document.fonts?.ready])
+      .then(([next]) => {
+        if (cancelled) return;
+        windowStart.current = next.windowStart;
+        setState(next);
+        setError(null);
+        setLoading(false);
       })
       .catch(() => {
-        if (!cancelled) setError('Не удалось загрузить Метис');
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (cancelled) return;
+        setError('Не удалось загрузить Метис');
+        setLoading(false);
       });
     return () => {
       cancelled = true;
@@ -279,11 +330,21 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
     let cancelled = false;
     const ms = fastPoll ? 4_000 : 20_000;
     const id = window.setInterval(() => {
-      if (document.hidden || wheelGesture.current || gesture.current?.captured) return;
-      void fetchDotState()
+      if (document.hidden || loadingWindow.current || wheelGesture.current || gesture.current?.captured)
+        return;
+      const from = windowStart.current;
+      void fetchDotState(from ? { from } : undefined)
         .then((next) => {
-          if (cancelled || wheelGesture.current || gesture.current?.captured) return;
-          setState(next);
+          if (
+            cancelled ||
+            loadingWindow.current ||
+            from !== windowStart.current ||
+            wheelGesture.current ||
+            gesture.current?.captured
+          )
+            return;
+          windowStart.current = next.windowStart;
+          setState((previous) => (from ? mergeFeedWindow(previous, next) : next));
           setError(null);
           if (awaitingReplyUntil > 0 && Date.now() >= awaitingReplyUntil) {
             setAwaitingReplyUntil(0);
@@ -327,7 +388,8 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
           : sendDotMessage(text));
       setDraft('');
       setReplyTo(null);
-      if (runId) atBottom.current = true;
+      if (runId) jumpOnSend.current = true;
+      if (windowStart.current) void jumpToLatest();
       setAwaitingReplyUntil(runId ? Date.now() + 90_000 : 0);
       setState((prev) => {
         if (!prev) return prev;
@@ -399,6 +461,100 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
   };
 
   const messages = state?.messages ?? [];
+  // Focus rail («Алерты», «Сегодня», «Регулярные задачи») and «Сейчас важно» from cases.
+  const [focus, setFocus] = useState<ICaseFocus | null>(null);
+  const [rail, setRail] = useState<IDotRail | null>(null);
+  const [railRoutines, setRailRoutines] = useState<IDotRoutine[]>([]);
+  const [railRuns, setRailRuns] = useState<IDotRoutineRun[]>([]);
+  const feedVersion = `${messages.length}:${messages[messages.length - 1]?.id ?? ''}`;
+  const reloadRail = useCallback(() => {
+    let live = true;
+    fetchDotRail()
+      .then((next) => {
+        if (!live) return;
+        const normalizedFocus: ICaseFocus = {
+          ...(next.focus ?? { items: [] }),
+          items: next.focus?.items ?? [],
+        };
+        setRail({
+          alerts: next.alerts ?? [],
+          today: next.today ?? [],
+          focus: normalizedFocus,
+        });
+        setFocus(normalizedFocus);
+      })
+      .catch(() => {
+        // Older hub without /api/dot/rail: fall back to /api/dot/cases/focus.
+        fetchCaseFocus()
+          .then((f) => {
+            if (!live) return;
+            setFocus({ ...f, items: f.items ?? [] });
+          })
+          .catch(() => live && setFocus(null));
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+  useEffect(() => reloadRail(), [feedVersion, reloadRail]);
+  useEffect(() => {
+    let live = true;
+    const loadRoutines = () => {
+      void Promise.all([
+        fetchDotRoutines().catch(() => ({ routines: [] as IDotRoutine[] })),
+        fetchDotRoutineRuns().catch(() => ({ runs: [] as IDotRoutineRun[] })),
+      ]).then(([rt, rn]) => {
+        if (!live) return;
+        setRailRoutines(rt.routines ?? []);
+        setRailRuns(rn.runs ?? []);
+      });
+    };
+    loadRoutines();
+    const id = window.setInterval(() => {
+      if (!document.hidden) loadRoutines();
+    }, 30_000);
+    return () => {
+      live = false;
+      window.clearInterval(id);
+    };
+  }, [feedVersion]);
+  const dismissFocus = (caseId: string, action: 'answered' | 'irrelevant') => {
+    dismissCaseFocus(caseId, action)
+      .then((f) => {
+        setFocus({ ...f, items: f.items ?? [] });
+        reloadRail();
+      })
+      .catch(() => setActionError('Не удалось убрать дело из важного'));
+  };
+  const dismissRailAlert = async (caseId: string) => {
+    try {
+      const f = await dismissCaseFocus(caseId, 'not_alert');
+      setFocus({ ...f, items: f.items ?? [] });
+      setRail((prev) => (prev ? { ...prev, alerts: prev.alerts.filter((a) => a.caseId !== caseId) } : prev));
+    } catch {
+      setActionError('Не удалось убрать алерт');
+    }
+  };
+  const snoozeRailAlert = async (caseId: string, until: number) => {
+    try {
+      const f = await snoozeCaseAlert(caseId, until);
+      setFocus({ ...f, items: f.items ?? [] });
+      setRail((prev) => (prev ? { ...prev, alerts: prev.alerts.filter((a) => a.caseId !== caseId) } : prev));
+    } catch {
+      setActionError('Не удалось отложить алерт');
+    }
+  };
+  const openRailMessage = (messageId: string) => {
+    const el = document.getElementById(`dot-message-${messageId}`);
+    if (el) {
+      el.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+      return;
+    }
+    const target = messages.find((m) => m.id === messageId);
+    if (target) {
+      setThread({ root: target, entries: [target] });
+    }
+  };
   const noise = messages.filter(isDigestNoise);
   const visible = messages.filter((m) => m.attachment?.kind !== 'scout_summary' && !isDigestNoise(m));
   const heads = visible.map((message, index) => {
@@ -414,6 +570,43 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
   const sourceCount = new Set(sources.filter((source) => source.enabled).map((source) => source.name)).size;
   const sourceWord = new Intl.PluralRules('ru').select(sourceCount) === 'one' ? 'источником' : 'источниками';
   const settingsOpen = paneTab === 'settings';
+  const { feed, divider, endPad, dividerID, dividerCount, below, updateBelow, jumpOnSend, jumpToBottom } =
+    useDotFeedReading(loading ? null : state, visible, !!(thread || paneTab || replayId || menu));
+  const handleFeedScroll = () => {
+    updateBelow();
+    const node = feed.current;
+    const last = state?.messages.at(-1);
+    if (!node || !last || !state?.unreadAfterWindow || loadingWindow.current) return;
+    if (node.scrollHeight - node.clientHeight - node.scrollTop > 120) return;
+    loadingWindow.current = true;
+    void fetchDotState({ from: last.id })
+      .then((next) => {
+        windowStart.current = next.windowStart;
+        setState((previous) => mergeFeedWindow(previous, next));
+      })
+      .catch(() => {})
+      .finally(() => {
+        loadingWindow.current = false;
+      });
+  };
+  const jumpToLatest = async () => {
+    if (!state?.unreadAfterWindow && !windowStart.current) {
+      jumpToBottom();
+      return;
+    }
+    if (loadingWindow.current) return;
+    loadingWindow.current = true;
+    try {
+      const next = await fetchDotState({ tail: true });
+      windowStart.current = undefined;
+      jumpOnSend.current = true;
+      setState(next);
+    } catch {
+      setActionError('Не удалось загрузить последние сообщения');
+    } finally {
+      loadingWindow.current = false;
+    }
+  };
   const changeSource = async (id: string, kind: string) => {
     try {
       const updated = await updateDotSource(id, kind);
@@ -633,7 +826,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
     const wheel = (event: WheelEvent) => handleWheel(event);
     element?.addEventListener('wheel', wheel, { passive: false });
     return () => element?.removeEventListener('wheel', wheel);
-  }, []);
+  }, [feed]);
   const pin = async (m: IDotMessage) => {
     setMenu(null);
     try {
@@ -653,6 +846,21 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
       );
     } catch {
       setActionError('Не удалось закрепить сообщение');
+    }
+  };
+  const mark = async (m: IDotMessage, reason: TDotFeedback | null) => {
+    setMenu(null);
+    try {
+      const { message } = await markDotMessage(m.id, reason);
+      setState(
+        (prev) =>
+          prev && {
+            ...prev,
+            messages: prev.messages.map((entry) => (entry.id === m.id ? message : entry)),
+          },
+      );
+    } catch {
+      setActionError('Не удалось сохранить отметку');
     }
   };
   const open = async (m: IDotMessage) => {
@@ -751,17 +959,10 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
       </header>
 
       <div className="hx-dot__column hx-dot__priority">
-        <DotNow messages={visible} />
+        <DotNow messages={visible} focus={focus} onDismiss={dismissFocus} />
         <DotDigest messages={noise} />
       </div>
-      <div
-        className="hx-dot__feed"
-        ref={feed}
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 72;
-        }}
-      >
+      <div className="hx-dot__feed" ref={feed} onScroll={handleFeedScroll}>
         <div className="hx-dot__column hx-dot__stream">
           {loading && <p className="hx-dot__muted">Загрузка…</p>}
           {error && <p role="alert">{error}</p>}
@@ -770,7 +971,17 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
             const previous = visible[n - 1];
             const continuation = sameDotTurn(previous, m);
             const continues = sameDotTurn(m, visible[n + 1]);
-            const timeBreak = !previous || (!continuation && m.createdAt - previous.createdAt >= 15 * 60_000);
+            const isDailyDigest = m.result?.kind === 'daily_digest';
+            const timeBreak =
+              isDailyDigest ||
+              !previous ||
+              (!continuation && m.createdAt - previous.createdAt >= 15 * 60_000);
+            const newBoundary = dividerID === m.id;
+            const combineTime =
+              newBoundary &&
+              (isDailyDigest ||
+                !previous ||
+                moscowDay.format(previous.createdAt) !== moscowDay.format(m.createdAt));
             const own = m.role === 'user';
             const panel = own
               ? undefined
@@ -813,9 +1024,14 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
               m.result?.kind === 'ticket'
                 ? m.actions?.find((a) => /^(?:взять|купить|забронировать)(?:\s|$)/i.test(a.label))
                 : undefined;
-            const inlineActions = actions.filter((a) => a !== ticketAction);
-            const completed =
-              sent ?? m.actions?.find((a) => a.done && a.doneText && a.kind !== 'watch_offer');
+            const inlineActions = actions.filter(
+              (a) => a !== ticketAction && !(isDailyDigest && a.kind === 'send_tg'),
+            );
+            const completed = isDailyDigest
+              ? m.actions?.find(
+                  (a) => a.done && a.doneText && a.kind !== 'watch_offer' && a.kind !== 'send_tg',
+                )
+              : (sent ?? m.actions?.find((a) => a.done && a.doneText && a.kind !== 'watch_offer'));
             const draftRecipient = m.result?.recipient;
             const visibleResult =
               m.result?.kind === 'message' && m.attachment?.kind === 'draft' && m.attachment.preview
@@ -837,16 +1053,26 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
               visible.find((entry) => entry.id === m.replyTo);
             return (
               <div key={m.id} className="hx-dot__group" data-open={opened} data-continuation={!!continuation}>
-                {timeBreak && (
+                {newBoundary && (
+                  <div className="hx-dot__new" ref={divider}>
+                    {combineTime
+                      ? `Новое · ${dividerCount} · ${digestTime(m.createdAt)}`
+                      : `Новое · ${dividerCount}`}
+                  </div>
+                )}
+                {timeBreak && !combineTime && (
                   <div className="hx-dot__time">
-                    {previous &&
-                    new Date(previous.createdAt).toDateString() === new Date(m.createdAt).toDateString()
-                      ? formatTime(m.createdAt)
-                      : formatWake(m.createdAt)}
+                    {isDailyDigest
+                      ? digestTime(m.createdAt)
+                      : previous &&
+                          new Date(previous.createdAt).toDateString() === new Date(m.createdAt).toDateString()
+                        ? formatTime(m.createdAt)
+                        : formatWake(m.createdAt)}
                   </div>
                 )}
                 <article
                   id={`dot-message-${m.id}`}
+                  data-dot-read-id={m.id}
                   className={`hx-dot__row ${own ? 'hx-dot__row--own' : ''}`}
                   data-ctx={panel}
                   data-direct-reply={
@@ -966,7 +1192,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                     />
                   )}
                   <div className="hx-dot__bubble">
-                    {!own && !continuation && (
+                    {!own && !continuation && !isDailyDigest && (
                       <span className="hx-dot__author" data-swipe-header={groupHead || undefined}>
                         <MetisMark className="hx-dot__author-mark" />
                         {METIS_RU_NAME}
@@ -984,10 +1210,16 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                       <p>{m.body}</p>
                     ) : (
                       m.body && (
-                        <div className="hx-dot__message-text" data-swipe-header={groupHead || undefined}>
+                        <div
+                          className="hx-dot__message-text"
+                          data-swipe-header={groupHead || undefined}
+                          data-ctx={isDailyDigest && m.result?.sections?.length ? 'start' : undefined}
+                        >
                           <Md
                             md={
-                              firstSentence && /^[\p{L}\p{N} ,–-]+[.!?]$/u.test(firstSentence[1])
+                              !isDailyDigest &&
+                              firstSentence &&
+                              /^[\p{L}\p{N} ,–-]+[.!?]$/u.test(firstSentence[1])
                                 ? `**${firstSentence[1]}**${firstSentence[2]}${firstSentence[3]}`
                                 : m.body
                             }
@@ -1011,6 +1243,25 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                       <DotResultCard
                         result={visibleResult}
                         inlineDraft={inlineDraft}
+                        digestProps={
+                          isDailyDigest
+                            ? {
+                                messageId: m.id,
+                                actions: m.actions,
+                                busyAction,
+                                draftEdits,
+                                onDraftChange: (key, text) =>
+                                  setDraftEdits((prev) => ({ ...prev, [key]: text })),
+                                onDraftReset: resetDraftEdit,
+                                onSendDraft: (act, text, editKey) => {
+                                  if (!text.trim()) return;
+                                  void handleAction(m, act.id, act.doneText, text).then((ok) => {
+                                    if (ok) resetDraftEdit(editKey);
+                                  });
+                                },
+                              }
+                            : undefined
+                        }
                         onChoice={(value) => openThread(m, undefined, value)}
                         onTake={
                           visibleResult.kind === 'ticket' && !ticketAction?.done
@@ -1167,6 +1418,21 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                         <button type="button" onClick={() => void open(m)}>
                           Открыть в чате
                         </button>
+                        {m.role === 'dot' && (
+                          <>
+                            <hr />
+                            {DOT_FEEDBACK.map((f) => (
+                              <button
+                                type="button"
+                                key={f.key}
+                                aria-pressed={m.feedback === f.key}
+                                onClick={() => void mark(m, m.feedback === f.key ? null : f.key)}
+                              >
+                                {m.feedback === f.key ? `✓ ${f.label}` : f.label}
+                              </button>
+                            ))}
+                          </>
+                        )}
                         {availableActions.length > 0 && <hr />}
                         {availableActions.map((a) => (
                           <button type="button" key={a.id} onClick={() => action(m, a)}>
@@ -1183,9 +1449,21 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
           {!loading && !error && quietToday && visible.length > 0 && (
             <p className="hx-dot__muted">Сегодня тихо</p>
           )}
+          <div ref={endPad} aria-hidden="true" />
         </div>
       </div>
       <footer className="hx-dot__comp hx-dot__column">
+        {below.canScroll && (
+          <button
+            type="button"
+            className="hx-dot__down"
+            aria-label={below.count ? `Вниз · новых: ${below.count}` : 'Вниз'}
+            onClick={() => void jumpToLatest()}
+          >
+            <Icon name="arrow-down" size="sm" />
+            {below.count > 0 && <span>{below.count}</span>}
+          </button>
+        )}
         {replyTo && (
           <div className="hx-dot__reply">
             <span>
@@ -1394,11 +1672,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
         </section>
         <section className="hx-dot-settings__section">
           <h2>Когда писать</h2>
-          <SettingsRow
-            label="Утренняя сводка"
-            hint="Всё важное за ночь одним сообщением"
-            value="По расписанию задачи"
-          />
+          <DigestScheduleSettings />
           <SettingsRow label="Тихие часы" value="Не настроены" />
           <SettingsRow label="Дублировать в Telegram" value="Срочное при подключении" />
           <SettingsRow label="Показывать в чёлке" value="Вопросы и подтверждения" />
@@ -1414,7 +1688,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
           <SettingsRow label="Модель для ответов" value="Модель по умолчанию" />
           <h3>Регулярные задачи</h3>
           {watchItems
-            .filter((it) => it.kind === 'routine')
+            .filter((it) => it.kind === 'routine' && !it.id.startsWith('dw_routine_metis_brief_'))
             .map((it) => (
               <div className="hx-dot__sheet-row" key={it.id}>
                 <span>{it.title}</span>
@@ -1456,6 +1730,21 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
   return (
     <div className="hx-dot__layout" data-thread-open={!!thread}>
       {feedView}
+      {!settingsOpen && !replayId && (
+        <DotRail
+          rail={rail}
+          routines={railRoutines}
+          runs={railRuns}
+          onOpenMessage={openRailMessage}
+          onOpenRunChat={(_machineId, conversationId) => {
+            const chat = chatTarget(`chat:${conversationId}`);
+            if (chat) openConversation(chat);
+            else goTo({ kind: ROUTE.chat, id: conversationId as ConvId });
+          }}
+          onDismissAlert={dismissRailAlert}
+          onSnoozeAlert={snoozeRailAlert}
+        />
+      )}
       {settingsView}
       {replayId && <ReplayView key={replayId} id={replayId} onClose={() => openReplay(null)} />}
       <SwipeHint marker={swipeMarker} ring={swipeRing} />

@@ -1989,15 +1989,27 @@
       return found ? found[1].toLowerCase() + ': ' + found[2] : '';
     }).filter(Boolean).join('; ');
   }
+  function deckCleanClass(raw) {
+    var c = String(raw || '').replace(/\s+/g, ' ').trim();
+    return /^[A-Za-z0-9_ -]{1,120}$/.test(c) ? c : '';
+  }
   function deckPlain(node) {
     if (DECK_RAW_TEXT[node.localName]) return false;
+    var allowSpanClass = deckOwnWords(node);
     for (var c = node.firstChild; c; c = c.nextSibling) {
       if (c.nodeType === 3) { if (String(c.nodeValue).indexOf('{{') >= 0) return false; continue; }
       if (c.nodeType === 8) continue;
       if (c.nodeType !== 1) return false;
-      var piece = c.localName === 'span' && deckPieceStyle(c);
+      var cls = allowSpanClass && c.localName === 'span' ? deckCleanClass(c.getAttribute('class')) : '';
+      var piece = c.localName === 'span' && (deckPieceStyle(c) || cls !== '');
       if (!piece && !DECK_INLINE[c.localName]) return false;
-      for (var i = 0; i < c.attributes.length; i += 1) if (c.attributes[i].name !== 'data-dc-tpl' && !(piece && c.attributes[i].name === 'style')) return false;
+      for (var i = 0; i < c.attributes.length; i += 1) {
+        var an = c.attributes[i].name;
+        if (an === 'data-dc-tpl') continue;
+        if (piece && an === 'class' && cls !== '') continue;
+        if (piece && an === 'style' && deckPieceStyle(c)) continue;
+        return false;
+      }
       if (!deckPlain(c)) return false;
     }
     return true;
@@ -2093,8 +2105,10 @@
       if (lower === 'span') {
         if (tag.charAt(1) === '/') return '</span>';
         var style = /\sstyle="([^"]*)"/i.exec(tag);
-        var kept = style ? deckPieceCss(style[1]) : '';
-        return kept ? '<span style="' + kept + '">' : '<span>';
+        var cls = /\sclass="([^"]*)"/i.exec(tag);
+        var keptStyle = style ? deckPieceCss(style[1]) : '';
+        var keptCls = cls ? deckCleanClass(cls[1]) : '';
+        return '<span' + (keptCls ? ' class="' + keptCls + '"' : '') + (keptStyle ? ' style="' + keptStyle + '"' : '') + '>';
       }
       if (!DECK_INLINE[lower]) return '';
       if (lower === 'br') return '<br>';
@@ -2860,6 +2874,7 @@
       if (up.localName === 'img' || deckBackdrop(up)) { found = up; break; }
     }
     found = found || deckBlockAt(node);
+    if (!found && slide && deckNumber(slide) !== null) found = slide;
     return found && genInfo(found).tpl !== null ? found : null;
   }
   function deckVisualTell(force) {

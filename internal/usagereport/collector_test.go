@@ -121,3 +121,31 @@ func TestSlowBuildAnswersWithProgress(t *testing.T) {
 		t.Fatalf("%d builds, want 2", builds)
 	}
 }
+
+func TestWalkFindsNestedSubagentsAndWorkflows(t *testing.T) {
+	root := t.TempDir()
+	want := []string{
+		filepath.Join(root, "proj", "sess.jsonl"),
+		filepath.Join(root, "proj", "sess", "subagents", "agent-1.jsonl"),
+		filepath.Join(root, "proj", "sess", "workflows", "wf_abc", "agent-2.jsonl"),
+		filepath.Join(root, "proj", "sess", "workflows", "wf_abc", "subagents", "agent-3.jsonl"),
+	}
+	for _, p := range want {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("{}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := NewCollector(Config{ClaudeRoot: root, CodexRoot: filepath.Join(root, "none")})
+	got := map[string]bool{}
+	for _, f := range c.list() {
+		got[f.path] = true
+	}
+	for _, p := range want {
+		if !got[p] {
+			t.Errorf("collector missed %s", p)
+		}
+	}
+}

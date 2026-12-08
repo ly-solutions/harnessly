@@ -36,14 +36,24 @@ type Event struct {
 	Ref string `json:"ref,omitempty"`
 	// Mine says the person did it themselves (their own letter, their own message).
 	Mine bool `json:"mine,omitempty"`
+	// Text is the text of the thing (a chat message, with what was read from its attachments), at most TextMax runes. It
+	// goes to the hub only in the sealed content of the journal: never in the rules, the facts or the inbox.
+	// Only a connector whose Spec says so (chat) sets it.
+	Text string `json:"text,omitempty"`
 	// Facts are short facts a rule can filter on: {"hasAttachment": "true", "list": "true", "startsAt": "…"}. At most
 	// FactsMax, each value at most FactMax runes. Never text of the thing.
 	Facts map[string]string `json:"facts,omitempty"`
 }
 
+// MetisMark ends a text Metis wrote in the person's name (a tracker comment, a wiki page); an event whose text carries
+// it gets the fact caused_by=metis.
+const MetisMark = "— сделано Метисом (harnessly), по твоей просьбе"
+
 const (
 	TitleMax = 200
-	FactsMax = 12
+	// TextMax is the longest Text an event keeps; a longer one is cut.
+	TextMax  = 6000
+	FactsMax = 13
 	FactMax  = 200
 	actorMax = 120
 	urlMax   = 2000
@@ -94,6 +104,15 @@ func seal(sp Spec, in Instance, account string, ev Event, now time.Time) (Envelo
 	if len(ev.URL) > urlMax || (ev.URL != "" && !strings.HasPrefix(ev.URL, "https://") && !strings.HasPrefix(ev.URL, "http://")) {
 		ev.URL = ""
 	}
+	if strings.Contains(ev.Text, MetisMark) && ev.Facts["caused_by"] == "" && len(ev.Facts) < FactsMax {
+		facts := make(map[string]string, len(ev.Facts)+1)
+		for k, v := range ev.Facts {
+			facts[k] = v
+		}
+		facts["caused_by"] = "metis"
+		ev.Facts = facts
+	}
+	ev.Text = ClipText(Scrub(ev.Text), TextMax)
 	ev.Thread = clip(oneLine(ev.Thread), idMax)
 	ev.Ref = clip(oneLine(ev.Ref), idMax)
 	if len(ev.Facts) > 0 {
@@ -143,6 +162,10 @@ func (e Envelope) HubEvent() (source, fingerprint string, event json.RawMessage)
 	}
 	if e.Mine {
 		m["mine"] = true
+	}
+	if e.Text != "" {
+		// The hub seals it into the journal and takes it out before the rules see the event (automations.machineEvent).
+		m["content"] = e.Text
 	}
 	if len(e.Facts) > 0 {
 		m["facts"] = maps.Clone(e.Facts)
@@ -201,4 +224,13 @@ func clip(s string, n int) string {
 	}
 	r := []rune(s)
 	return strings.TrimSpace(string(r[:n-1])) + "…"
+}
+
+// ClipText cuts a text at n runes and keeps its lines.
+func ClipText(s string, n int) string {
+	s = strings.TrimSpace(s)
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	return strings.TrimSpace(string([]rune(s)[:n-1])) + "…"
 }

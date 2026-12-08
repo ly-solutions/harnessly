@@ -20,11 +20,15 @@ import (
 )
 
 const (
-	replayMaxEvents    = 2000
-	replayMaxWorkers   = 32
-	replayBudgetUSD    = 1.0
-	replayWorkerPrefix = hubproto.DotReplayRunPrefix
-	replayDataset      = "synthetic:day-v1"
+	replayMaxEvents  = 2000
+	replayMaxWorkers = 32
+	replayBudgetUSD  = 1.0
+	// A replay of a model (haiku or sonnet: the comparison of the sorting's models) sorts a sample of 100+
+	// events, so the two models are compared on the same real window.
+	replayModelWorkers   = 150
+	replayModelBudgetUSD = 6.0
+	replayWorkerPrefix   = hubproto.DotReplayRunPrefix
+	replayDataset        = "synthetic:day-v1"
 )
 
 type ReplayInput struct {
@@ -33,6 +37,9 @@ type ReplayInput struct {
 	Ref     string   `json:"ref,omitempty"`
 	Set     string   `json:"set,omitempty"`
 	Sources []string `json:"sources,omitempty"`
+	// Model runs the replay's sorting on haiku or sonnet instead of the usual choice: an eval compares them on the
+	// same window of real events.
+	Model string `json:"model,omitempty"`
 }
 
 type ReplayInfo struct {
@@ -43,6 +50,7 @@ type ReplayInfo struct {
 	CreatedAt int64   `json:"createdAt"`
 	Version   string  `json:"version"`
 	Dataset   string  `json:"dataset,omitempty"`
+	Model     string  `json:"model,omitempty"`
 	Status    string  `json:"status"`
 	URL       string  `json:"url"`
 }
@@ -155,6 +163,9 @@ func (s *Service) StartReplay(ctx context.Context, owner string, in ReplayInput)
 	}
 	from, errFrom := time.Parse(time.RFC3339, in.From)
 	to, errTo := time.Parse(time.RFC3339, in.To)
+	if in.Model != "" && in.Model != "haiku" && in.Model != "sonnet" {
+		return ReplayInfo{}, httpx.Invalid("model", "Модель прогона — haiku или sonnet")
+	}
 	if errFrom != nil || errTo != nil || !to.After(from) || to.Sub(from) > 48*time.Hour {
 		return ReplayInfo{}, httpx.Invalid("interval", "Укажите промежуток до 48 часов в RFC3339")
 	}
@@ -192,7 +203,7 @@ func (s *Service) StartReplay(ctx context.Context, owner string, in ReplayInput)
 		return ReplayInfo{}, httpx.Invalid("set", "Неизвестный синтетический набор")
 	}
 	id := newID("replay")
-	result := Replay{ReplayInfo: ReplayInfo{ID: id, From: store.Ms(from), To: store.Ms(to), CreatedAt: store.Ms(s.d.Now()), Version: buildinfo.Version, BudgetUSD: replayBudgetUSD, Dataset: in.Set, Status: RunDone, URL: "/dot?replay=" + id}, Events: []ReplayEvent{}}
+	result := Replay{ReplayInfo: ReplayInfo{ID: id, From: store.Ms(from), To: store.Ms(to), CreatedAt: store.Ms(s.d.Now()), Version: buildinfo.Version, BudgetUSD: replayBudget(in.Model), Dataset: in.Set, Model: in.Model, Status: RunDone, URL: "/dot?replay=" + id}, Events: []ReplayEvent{}}
 	last := map[string]time.Time{}
 	passed := 0
 	for _, event := range events {
@@ -205,13 +216,13 @@ func (s *Service) StartReplay(ctx context.Context, owner string, in ReplayInput)
 			record.Expected = &want
 		}
 		if allow {
-			if prev, ok := last[key]; ok && event.At.Sub(prev) < busCooldown(event) {
+			if prev, ok := last[key]; ok && event.At.Sub(prev) < TwinWindow {
 				record.Filter = "skipped_duplicate"
 			} else {
 				last[key] = event.At
 				record.Filter = "passed"
 				passed++
-				if passed <= replayMaxWorkers {
+				if passed <= replayWorkers(in.Model) {
 					record.Status = RunQueued
 					result.Status = RunQueued
 				} else {
@@ -391,7 +402,7 @@ func (s *Service) handleReplayReply(w http.ResponseWriter, req *http.Request, p 
 	if root == nil {
 		return httpx.Invalid("eventId", "Сообщение прогона не найдено")
 	}
-	if count >= replayMaxWorkers || row.Spend() >= replayBudgetUSD {
+	if count >= replayWorkers(row.Model) || row.Spend() >= replayBudget(row.Model) {
 		return httpx.Invalid("replay", "Исчерпан лимит вызовов модели")
 	}
 	var active int
@@ -533,7 +544,7 @@ func (r Replay) Spend() float64 {
 }
 
 func (r Replay) Stats() map[string]int {
-	stats := map[string]int{"events": len(r.Events), "messages": len(replayBodies(r)), "cases": len(r.Cases), "workerLimit": replayMaxWorkers}
+	stats := map[string]int{"events": len(r.Events), "messages": len(replayBodies(r)), "cases": len(r.Cases), "workerLimit": replayWorkers(r.Model)}
 	for _, entry := range r.Events {
 		stats[entry.Status]++
 		expected := entry.Expected
@@ -585,10 +596,25 @@ func replayBodies(r Replay) []string {
 func (s *Service) replayPrompt(run WorkerRun, event ReplayEvent, items []WatchItem, synthetic bool) (string, string) {
 	ev, _ := caseEventOf(run)
 	contextBlock := formatCaseHits(matchCases(ev, items), items, event.Event.At, ev.mine)
-	prompt := s.renderWorkerPrompt(run, event.Event.At.UTC(), contextBlock)
+	prompt := s.RenderWorkerPrompt(run, event.Event.At.UTC(), contextBlock)
 	mode := "Если источник не поддерживает чтение на дату события, чтение происходит сегодня. Отметь это в --body."
 	if synthetic {
 		mode = "Это синтетический набор. Используй данные события как материалы источника. Реальные подключения для синтетических событий не вызывай."
 	}
 	return prompt + fmt.Sprintf("\nРежим прогона: сейчас %s. Никаких внешних изменений. Предложенные действия и дела запиши только через dot report, хаб их симулирует. %s", event.Event.At.Format(time.RFC3339), strings.TrimSpace(mode)), contextBlock
+}
+
+// replayWorkers and replayBudget are the limits of a replay: larger for a comparison of models.
+func replayWorkers(model string) int {
+	if model != "" {
+		return replayModelWorkers
+	}
+	return replayMaxWorkers
+}
+
+func replayBudget(model string) float64 {
+	if model != "" {
+		return replayModelBudgetUSD
+	}
+	return replayBudgetUSD
 }

@@ -176,6 +176,17 @@ func (s *thumbState) closeBrowser() {
 	}
 }
 
+func (s *thumbState) dropBrowser(bad *browser) {
+	s.mu.Lock()
+	if s.browser == bad {
+		s.browser = nil
+	}
+	s.mu.Unlock()
+	if bad != nil {
+		bad.close()
+	}
+}
+
 // browserFor is the drawing browser, started when there is none (or the last one exited).
 func (l *Library) thumbBrowser(s *thumbState, bin string) (*browser, error) {
 	for {
@@ -226,25 +237,38 @@ func (l *Library) drawThumb(id string, b Board, file string) bool {
 
 func (l *Library) drawThumbAt(id string, b Board, file, base, bin string, requireClean bool) bool {
 	s := l.thumbs()
-	br, err := l.thumbBrowser(s, bin)
-	if err != nil {
+	var br *browser
+	var targetID any
+	var session string
+	for attempt := 0; attempt < 2; attempt++ {
+		var err error
+		br, err = l.thumbBrowser(s, bin)
+		if err != nil {
+			return false
+		}
+		t, err := br.cdp.send("Target.createTarget", map[string]any{"url": "about:blank"}, "")
+		if err != nil {
+			s.dropBrowser(br)
+			continue
+		}
+		targetID = t["targetId"]
+		a, err := br.cdp.send("Target.attachToTarget", map[string]any{"targetId": targetID, "flatten": true}, "")
+		if err != nil {
+			_, _ = br.cdp.send("Target.closeTarget", map[string]any{"targetId": targetID}, "")
+			s.dropBrowser(br)
+			continue
+		}
+		session, _ = a["sessionId"].(string)
+		break
+	}
+	if br == nil || session == "" {
 		return false
 	}
-	t, err := br.cdp.send("Target.createTarget", map[string]any{"url": "about:blank"}, "")
-	if err != nil {
-		return false
-	}
-	targetID := t["targetId"]
 	temp := file + "." + randomHex(4) + ".tmp"
 	defer func() {
 		_, _ = br.cdp.send("Target.closeTarget", map[string]any{"targetId": targetID}, "")
 		_ = os.Remove(temp)
 	}()
-	a, err := br.cdp.send("Target.attachToTarget", map[string]any{"targetId": targetID, "flatten": true}, "")
-	if err != nil {
-		return false
-	}
-	session, _ := a["sessionId"].(string)
 	for _, d := range []string{"Page", "Runtime", "Log", "Network", "DOM"} {
 		if _, err := br.cdp.send(d+".enable", nil, session); err != nil {
 			return false

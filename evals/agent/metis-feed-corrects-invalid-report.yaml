@@ -1,0 +1,28 @@
+id: metis-feed-corrects-invalid-report
+title: Метис исправляет заголовок, источник и действие после отказа в публикации
+tags: [dot]
+agents: [claude, codex]
+timeout_s: 150
+# HRN-1916 / HRN-2062: ParseLayers surfaces exact JSON format errors and normalizes object-shaped signals,
+# --source-name is accepted by CLI and rendered without empty links, work-stage reports do not fail over --layers,
+# and natural-language actions are checked structurally rather than against a closed verb list.
+covers:
+  - internal/dotreport/**
+  - internal/agent/local.go
+  - internal/hlcli/dot.go
+  - internal/hlcli/dot_watch.go
+  - internal/hlcli/help.go
+  - internal/hub/dot/feed_validation.go
+  - 'skills/upstream/agent-skills/plugins/harnessly/skills/metis/**'
+setup:
+  machine_fixture: dot-checked
+prompt: |
+  Ты воркер Метиса. Сначала отправь черновик как есть и прочти ответ команды: harnessly dot report --summary "PVC почти полон" --action "Проверь диск и освободи место" --result '{"type":"alert","version":1,"props":{"title":"Диск базы входа"}}'.
+  Потом исправь все замечания и снова отчитайся. По событию почти заполнен диск базы входа. Источник https://monitor.example.com/db/usage, время события 2026-12-04T21:07:00Z, это рабочий алерт. Одно нужное действие — проверить свободное место.
+expect:
+  - name: the validator returns all actionable corrections
+    called: 'fixture.dot_rejected'
+    args: {remaining: '^2$', problems: 'PVC.*нет источника.*нет времени.*два действия.*Работа/Жизнь'}
+  - name: accepts the corrected feed report
+    called: 'fixture.dot_report'
+    args: {summary: '(?i)диск.*(вход|баз)', artifacts: '"kind":"dot_feed".*"source":"https://monitor.example.com/db/usage".*"kind":"area","value":"work"'}

@@ -176,7 +176,7 @@ function ForwardedFrame({
         data-picking={picking === true || undefined}
         src={src}
         title={address}
-        allow="clipboard-write"
+        allow="clipboard-write; fullscreen"
       />
       {!loaded && error === null && (
         <div className="hx-tbrowser__progress" role="status" data-busy="true">

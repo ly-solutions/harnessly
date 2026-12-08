@@ -138,5 +138,8 @@ func TestNoticeDelegatedPushesOnlyQuestions(t *testing.T) {
 		if !(Notice{Kind: c.kind}).Push() {
 			t.Fatalf("%s: a chat of the person's own must push", c.kind)
 		}
+		if (Notice{Kind: c.kind, Conv: wire.Conversation{Test: true}}).Push() {
+			t.Fatalf("%s: a hidden/test chat must never push", c.kind)
+		}
 	}
 }

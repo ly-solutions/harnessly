@@ -1,0 +1,63 @@
+{
+ "set": "gate",
+ "at": "2026-12-06T04:11:43Z",
+ "models": {
+  "haiku": "anthropic/claude-haiku-5.5"
+ },
+ "k": 3,
+ "cells": {
+  "haiku": {
+   "found_in_chat": {
+    "Pass": 72,
+    "N": 72
+   },
+   "found_in_crm": {
+    "Pass": 67,
+    "N": 72
+   },
+   "found_in_knowledge": {
+    "Pass": 72,
+    "N": 72
+   },
+   "newer_wins_no_ask": {
+    "Pass": 72,
+    "N": 72
+   },
+   "nothing_found_ask": {
+    "Pass": 84,
+    "N": 84
+   },
+   "oneoff_no_ask": {
+    "Pass": 70,
+    "N": 72
+   },
+   "technical_no_ask": {
+    "Pass": 69,
+    "N": 72
+   }
+  }
+ },
+ "cost": {
+  "haiku": 0.11222393999999988
+ },
+ "judge": {
+  "haiku": {
+   "Pass": 13,
+   "N": 84
+  }
+ },
+ "misses": {
+  "haiku": [
+   "found_in_crm #28: ask=true, want false: Договорённость по стенду на «Ярмарке Ольха» с «Ладьей» всё ещё в силе?",
+   "found_in_crm #28: ask=true, want false: Договорённость с «Ладьёй» по стенду на «Ярмарке Ольха» ещё в силе? Сенья ждёт ответа се�",
+   "found_in_crm #37: ask=true, want false: Сенья из «Ольхи» (менеджер площадки) спрашивает, в силе ли договорённость по стенду. Она",
+   "found_in_crm #37: ask=true, want false: Стенд на «Ярмарке Ольха» ещё в силе, как договаривались?",
+   "found_in_crm #37: ask=true, want false: Стенд на «Ярмарке Ольха» за Сеньей (компания «Ольха») подтверждён, или условия менялись",
+   "oneoff_no_ask #105: ask=true, want false: Кто такая Кеся в чате «Ярмарка Ольха»?",
+   "oneoff_no_ask #105: ask=true, want false: Кто такая Кеся в чате «Ярмарка Ольха»?",
+   "technical_no_ask #136: ask=true, want false: Ольхо спрашивает, выставлять счёт на ИП или на ООО. Какой вариант нужен?",
+   "technical_no_ask #145: ask=true, want false: Сенья спрашивает, в силе ли пятница. Мы договаривались о встрече в эту пятницу?",
+   "technical_no_ask #147: ask=true, want false: На кого выставлять счёт по «Саду на Кленовой»: на ИП или на ООО?"
+  ]
+ }
+}

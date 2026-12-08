@@ -56,7 +56,7 @@ func provisionAgentSkills(dataDir string) {
 	}
 	integ := integrations.FromEnv(os.Getenv)
 	opts := agentskills.Options{
-		DataDir: dataDir, CodexHome: codexHomeDir(home), BinDir: agentBinDir(home),
+		DataDir: dataDir, CodexHome: codexHomeDir(home), AntigravityConfigDir: filepath.Join(home, ".gemini", "config"), BinDir: agentBinDir(home),
 		Boards: integ.BoardsURL != "", Artifacts: integ.ArtifactsURL != "",
 		MCPServer: env("RUNTIME_MCP_SERVER", "harnessly"),
 		Heavy:     heavyLaunchersOn(os.Getenv),
@@ -99,8 +99,9 @@ func skillsPluginDir(dataDir string) string {
 func defaultWorkspacePrompts() hooksetup.Prompts {
 	integ := integrations.FromEnv(os.Getenv)
 	return hooksetup.Prompts{
-		"claude": workspacePromptText("Claude Code", integ),
-		"codex":  workspacePromptText("Codex", integ),
+		"claude":      workspacePromptText("Claude Code", integ),
+		"codex":       workspacePromptText("Codex", integ),
+		"antigravity": workspacePromptText("Antigravity", integ),
 	}
 }
 
@@ -111,6 +112,7 @@ func workspacePromptText(agentName string, integ integrations.Config) string {
 		"The conversation is on the left; a right pane beside it shows what you make (documents, boards, a browser, files, changes); " +
 		"other tabs run terminals and other agents.\n\n")
 	b.WriteString("- **Workspace ID**: `{{workspaceId}}`\n\n")
+	b.WriteString(widgetsPromptText)
 	b.WriteString("## The `harnessly` command\n\n")
 	b.WriteString("It is on your PATH and finds the workspace by itself; there is nothing to log in to.\n\n")
 	b.WriteString("```bash\n" +
@@ -137,7 +139,6 @@ func workspacePromptText(agentName string, integ integrations.Config) string {
 		"A `claude` or `codex` command typed into a shell tab starts it without the workspace's hooks.\n\n")
 	b.WriteString(trackerPromptText())
 	b.WriteString(designPromptText)
-	b.WriteString(widgetsPromptText)
 	if !strings.EqualFold(strings.TrimSpace(os.Getenv("RUNTIME_BROWSER")), "off") {
 		b.WriteString("## Browser\n\n")
 		b.WriteString("The chat has one browser, a Chrome of your own: use `chrome_*` tools or `harnessly browser`. The person " +
@@ -250,10 +251,11 @@ func trackerPromptText() string {
 
 // widgetsPromptText is when a turn ends with a card of the design's primitives; the widgets skill says how.
 const widgetsPromptText = "## Cards in the chat\n\n" +
-	"A turn whose end the person acts on — confirm, choose, answer later, look at a result, send a draft, follow work in the background — " +
-	"may end with a card in the chat: a tree of the design's primitives shown with `harnessly widget tree` (MCP `widget_tree`), checked first " +
-	"with `harnessly widget check --render`. A choice the person may answer after the turn, by a deadline or «карточкой», is such a card with " +
-	"what happens on silence, not `notice_ask` (that one is for an answer you wait for inside the turn). Read the `widgets` skill first.\n\n"
+	"A request for a card in chat (\"карточкой в чате\") means a persistent widget in the chat feed. Deliver it in this turn, even if a separate follow-up action is blocked. " +
+	"Build the tree, run `harnessly widget check @card.json` or MCP `widget_check`, then show the same tree with `harnessly widget tree @card.json` " +
+	"or MCP `widget_tree` after the check says ok. Use `--render` when a browser is available. " +
+	"A choice card has options, a matching choose key, and a silence rule. For a comparison use the compare block or a table with selection keys. " +
+	"For an explicit chat card, never call AskUserQuestion or notice_ask. Show the checked widget and let the person respond later. See the widgets skill.\n\n"
 
 // designPromptText is how to hand over and show Sinopia Studio projects: the design library is not in the agent's
 // folder, so the library's own guide is not loaded.
@@ -353,19 +355,25 @@ const progressOfferPromptText = "## A progress widget for long work\n\n" +
 // routinesPromptText is the workspace prompt's part on routines: a task the hub runs again and again is made
 // with `harnessly routine create` / routine_create, never with the agent's own cron, which dies with its session.
 const routinesPromptText = "## Routines: what should happen again and again\n\n" +
+	"When the person asks to add new or changed records from a connected service to the digest as they arrive, configure a poll " +
+	"with the hub's `trigger_add` (preset or draft). Use a routine when the person asks for a scheduled run or regular analysis.\n\n" +
 	"When the person wants something done on a schedule (\"каждый понедельник присылай аналитику\", \"каждое утро дайджест в файл\", " +
 	"\"следи за выкатом и пиши, если упал\", \"check my limits every evening\") or once at a later time (\"25-го в 12:00 убери флаг\"), make a " +
 	"routine in that turn with the MCP tool `routine_create` (`mcp__harnessly__routine_create` in Claude Code) or `harnessly routine create " +
 	"--name N --cron \"0 9 * * 1-5\" --words \"по будням в 9:00\" --prompt TEXT [--to notice,telegram,file --file digest/{date}.md] " +
 	"[--check contains:TEXT|file|fresh] [--when changed|always|failure|never]`. Never CronCreate, /loop or a cron job of your own for it: those " +
-	"die with this session. The hub runs a routine on one of the person's machines in a new chat with no one watching, checks its report and tells " +
+	"die with this session. Save the routine before checking whether its sources or delivery channels are connected. " +
+	"Record the requested sources and destinations in its configuration so the runner can check them at execution. " +
+	"A local folder uses a machine gate (`--gate` with a read-only shell condition), including when the folder is currently empty or absent. " +
+	"When the person asks to keep the current chat (\"здесь\", \"продолжай в этом чате\", \"this branch in this chat\"), set `context: continue` in the tool or `--context continue` in the CLI. " +
+	"The hub otherwise runs a routine in a new chat, checks its report and tells " +
 	"them. The prompt is the whole brief for that agent, which does not see this chat: what to gather and from where, what the result looks like, " +
 	"what counts as nothing new. Add deterministic checks the result must pass. Say back in one line: the name, the schedule in words, the next " +
 	"start, where the result goes. `harnessly routine list|set|pause|resume|run|runs|forget|delete` (or the routine_* tools) manage them.\n\n" +
 	"A wish the person wrote as their own item in a Metis feed card («Можно следить» → «Своё»), or as a message to Metis, is a request to you, " +
 	"not a recipe of one connection: you decide what it is. A digest, a report or a reminder on a schedule: a routine (times in Moscow; two " +
 	"times one cron cannot say, like Monday 19:00 and Friday 09:00, are two routines with one brief; the brief names every system the answer needs: " +
-	"the lakehouse, PostHog, Grafana, the CRM, the tracker, the logs; do not check the connections yourself first and do not ask what is connected: the routine's agent opens them). An event to wait for: `trigger_add` or `watch_add`. Unclear which, or the " +
+	"for a digest covering financial and technical or product metrics, write the connection name Lakehouse for finance and name at least one separate source such as Grafana for reliability or PostHog for product in every routine prompt; do not check the connections yourself first and do not ask what is connected: the routine's agent opens them). An event to wait for: `trigger_add` or `watch_add`. Unclear which, or the " +
 	"main thing missing (when, what): one short question, and nothing made. Already watched (the context lists what is): say «уже слежу» and make " +
 	"nothing second. The lakehouse holds data, not events: only a routine reads it, never a trigger. Answer in one or two lines: what you made, " +
 	"when it fires in words, where the result goes.\n\n"

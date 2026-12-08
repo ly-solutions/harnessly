@@ -69,6 +69,17 @@ import { useCoverField } from '@/next/stores/field-cover';
 import '@/next/styles/composer.css';
 import '@/next/styles/picker.css';
 import {
+  countUse,
+  priceLine,
+  readVendorPrefs,
+  shortLabel,
+  toggleStar,
+  vendorGroups,
+  vendorOf,
+  writeVendorPrefs,
+  type IVendorPrefs,
+} from '@/next/features/composer/vendor-groups';
+import {
   groupOfKey,
   openAIMode,
   OPENAI_MODE,
@@ -454,6 +465,14 @@ const ModelPicker = ({
   const [browseGroupKey, setBrowseGroupKey] = useState<string>('');
   const [browseMemberKey, setBrowseMemberKey] = useState<string>(choiceAgentKey(value));
   const [showOlder, setShowOlder] = useState(false);
+  // Vendors of a many-model provider: stars and picks per provider (vendor-groups.ts), and the groups opened by hand.
+  const [vendorPrefs, setVendorPrefs] = useState<Record<string, IVendorPrefs>>({});
+  const [openVendors, setOpenVendors] = useState<ReadonlySet<string>>(() => new Set());
+  const prefsOf = (provider: string) => vendorPrefs[provider] ?? readVendorPrefs(provider);
+  const savePrefs = (provider: string, next: IVendorPrefs) => {
+    writeVendorPrefs(provider, next);
+    setVendorPrefs((all) => ({ ...all, [provider]: next }));
+  };
   const [savedQuick, setSavedQuick] = useState<string[] | null>(() => loadQuickModels());
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
@@ -687,6 +706,10 @@ const ModelPicker = ({
       return;
     }
     if (frozen) return;
+    if (target.profile) {
+      const vendor = vendorOf(next).key;
+      if (vendor) savePrefs(target.profile, countUse(prefsOf(target.profile), vendor));
+    }
     if (add && multi) {
       multi.onToggle(withModel(value, target, next));
       return;
@@ -875,6 +898,12 @@ const ModelPicker = ({
     activeAgent && agentKey(activeAgent) === choiceAgentKey(value) ? value.model : null,
   );
   const shownProvModels = showOlder ? [...primaryProvModels, ...olderProvModels] : primaryProvModels;
+  const provVendorKey = activeAgent?.profile ?? null;
+  const provVendors = provVendorKey ? vendorGroups(visibleProvModels, prefsOf(provVendorKey)) : null;
+  const chosenHere = activeAgent && agentKey(activeAgent) === choiceAgentKey(value) ? value.model : null;
+  const vendorOpen = (g: { key: string; starred: boolean; uses: number; models: readonly AgentModel[] }) =>
+    openVendors.has(`${provVendorKey}:${g.key}`) !==
+    (g.starred || g.uses > 0 || g.models.some((m) => m.id === chosenHere));
   const showAllModelsRow = !singleAgentOnly && (groups.length > 1 || addableEntries.length > 0 || !!extra);
 
   const windowsForTarget = (target: IPickerAgent) => {
@@ -919,7 +948,14 @@ const ModelPicker = ({
     return null;
   };
 
-  const renderModelRow = (target: IPickerAgent, m: AgentModel, idx: number, showLogo: boolean) => {
+  const renderModelRow = (
+    target: IPickerAgent,
+    m: AgentModel,
+    idx: number,
+    showLogo: boolean,
+    short = false,
+  ) => {
+    const price = priceLine(m);
     const across = crosses(target);
     const selected = isChosen(target, m);
     const waitingMedia = !!target.profile && !!mediaMachine && media === null;
@@ -960,9 +996,14 @@ const ModelPicker = ({
             </span>
           )}
           <span className="hx-pk__nm">
-            {m.label}
+            {short ? shortLabel(m) : m.label}
             {accTag && <span className="hx-pk__acc">{accTag}</span>}
           </span>
+          {price && (
+            <span className="hx-pk__side hx-pk__price" title={t('next.picker.priceTip')}>
+              {price}
+            </span>
+          )}
           {rowLim && (
             <span className="hx-pk__limw">
               <LimitRingChip
@@ -1645,8 +1686,59 @@ const ModelPicker = ({
                       )}
                       {!activeAgent.available && openAIMode(activeAgent) && extra?.signIn}
                       {activeAgent.available &&
+                        provVendors &&
+                        provVendorKey &&
+                        provVendors.map((g) => {
+                          const isOpen = vendorOpen(g);
+                          const toggleKey = `${provVendorKey}:${g.key}`;
+                          return (
+                            <div key={g.key || '-'} className="hx-pk__vendor" data-open={isOpen || undefined}>
+                              <div className="hx-pk__vhd">
+                                <button
+                                  type="button"
+                                  className="hx-pk__vname"
+                                  aria-expanded={isOpen}
+                                  onClick={() =>
+                                    setOpenVendors((s) => {
+                                      const next = new Set(s);
+                                      if (next.has(toggleKey)) next.delete(toggleKey);
+                                      else next.add(toggleKey);
+                                      return next;
+                                    })
+                                  }
+                                >
+                                  <Icon name={isOpen ? 'chevron-down' : 'chevron-right'} size="sm" />
+                                  <span>{g.name || t('next.picker.vendorOther')}</span>
+                                  <span className="hx-pk__vn">{g.models.length}</span>
+                                </button>
+                                {g.key && (
+                                  <button
+                                    type="button"
+                                    className="hx-pk__star"
+                                    aria-pressed={g.starred}
+                                    aria-label={t(
+                                      g.starred ? 'next.picker.vendorUnstar' : 'next.picker.vendorStar',
+                                      {
+                                        vendor: g.name,
+                                      },
+                                    )}
+                                    onClick={() =>
+                                      savePrefs(provVendorKey, toggleStar(prefsOf(provVendorKey), g.key))
+                                    }
+                                  >
+                                    <Icon name="star" size="sm" />
+                                  </button>
+                                )}
+                              </div>
+                              {isOpen &&
+                                g.models.map((m, idx) => renderModelRow(activeAgent, m, idx, false, true))}
+                            </div>
+                          );
+                        })}
+                      {activeAgent.available &&
+                        !provVendors &&
                         shownProvModels.map((m, idx) => renderModelRow(activeAgent, m, idx, false))}
-                      {activeAgent.available && olderProvModels.length > 0 && (
+                      {activeAgent.available && !provVendors && olderProvModels.length > 0 && (
                         <button
                           type="button"
                           className={`hx-pk__more${showOlder ? ' is-open' : ''}`}

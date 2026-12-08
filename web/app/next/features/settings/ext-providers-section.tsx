@@ -862,7 +862,14 @@ const ExtProvidersSection = ({
   const [fresh, setFresh] = useState<string | null>(null);
   const [more, setMore] = useState(false);
   const allProviders = state.k === 'ready' ? state.providers : [];
-  const providers = focusId ? allProviders.filter((p) => p.id === focusId) : allProviders;
+  // A provider's own page (focusId) or its «add» page (focusPreset) shows that provider's accounts only, not every key.
+  const ofPreset = (p: IExtProvider) =>
+    !!focusPreset && (p.preset === focusPreset || p.preset.startsWith(`${focusPreset}-`));
+  const providers = focusId
+    ? allProviders.filter((p) => p.id === focusId)
+    : focusPreset
+      ? allProviders.filter(ofPreset)
+      : allProviders;
   const presets = state.k === 'ready' ? state.presets : [];
   // A provider connected is reached by its card («⋯» → one more account); an address of the person's own is always
   // offered. When focused on one provider (clicked from sidebar/connected list), hide the rest of the catalog.

@@ -97,10 +97,13 @@ export const expiredNews = (list: readonly INotice[], now: number): ReadonlySet<
       .map((n) => n.key),
   );
 
-/** The list with `notice` on top: it replaces its chat's notice; the same event twice changes nothing. */
+/** The list with `notice` on top: it replaces its chat's notice (when tied to a chat); the same event twice changes nothing. */
 export const withNotice = (list: readonly INotice[], notice: INotice): readonly INotice[] => {
   if (list.some((n) => n.key === notice.key)) return list;
-  return [notice, ...list.filter((n) => n.chatId !== notice.chatId)].slice(0, MAX_NOTICES);
+  return [notice, ...list.filter((n) => notice.chatId === '' || n.chatId !== notice.chatId)].slice(
+    0,
+    MAX_NOTICES,
+  );
 };
 
 // ---- the list
@@ -162,6 +165,8 @@ export const setNoticeSummary = (key: string, summary: string): void => {
 
 export const dismissNotice = (key: string): void => dropNotices((n) => n.key === key);
 export const clearChatNotices = (chatId: string): void => dropNotices((n) => n.chatId === chatId);
+export const clearLinkNotices = (link: string): void =>
+  dropNotices((n) => n.chatId === '' && n.link === link);
 export const dismissAllNotices = (): void => write([]);
 
 const subscribeList = (listener: () => void) => {

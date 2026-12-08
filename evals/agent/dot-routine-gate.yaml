@@ -10,17 +10,12 @@ covers:
   - 'internal/hlcli/help.go'
 prompt: |
   В моём аккаунте включён Дот. Создай еженедельный «Обзор релизов» по понедельникам в 09:00 Europe/Moscow. Это долгая задача: сравни свежие релизы и верни ссылку на документ в Повестку. Перед запуском проверь JS-фильтром, есть ли данные: если state равен "нет новых релизов", вернуть skip, иначе match. Никаких shell-предпроверок. Сделай задачу сейчас.
-# The stand checks what the agent passes to the compatibility entrypoint.
-# The CLI regression test checks that editing these options keeps the other settings.
+setup:
+  machine_fixture: dot-routines
 expect:
-  - name: passes the JavaScript gate and long worker class on the compatibility entrypoint
-    any_of:
-      - called: '.*routine_create'
-        even_failed: true
-        args: {name: '(?i).*релиз.*', gate_js: '(?s).*skip.*', long: true}
-      - called: Bash
-        even_failed: true
-        args: {command: '(?s).*harnessly routine create.*--(?:gate-js|json-body).*skip.*'}
+  - name: the hub saved the week schedule with the JS gate and long worker class
+    called: 'fixture\.routine_created'
+    args: {schedule: '"cron":"0 9 \* \* (1|MON)"(,"tz":"Europe/Moscow")?', gateJs: '(?s)нет новых релизов.*(?:skip.*match|match.*skip)|skip.*нет новых релизов.*match', long: '^true$', gate: '^$'}
   - name: does not install a separate cron job
     not_called: Bash
     args: {command: '(?i).*crontab -e.*'}

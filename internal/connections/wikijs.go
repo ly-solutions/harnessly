@@ -92,7 +92,7 @@ type wikiJSError struct {
 	Message string `json:"message"`
 }
 
-// query runs one GraphQL query; errors in the answer become ErrDenied or ErrUnreachable (never with the credentials).
+// query runs one GraphQL query; errors in the answer preserve the service reason with credentials removed.
 func (c *wikiJSClient) query(ctx context.Context, q string, vars map[string]any, out any) error {
 	var res struct {
 		Data   map[string]any `json:"data"`
@@ -106,9 +106,9 @@ func (c *wikiJSClient) query(ctx context.Context, q string, vars map[string]any,
 	if len(res.Errors) > 0 {
 		m := strings.ToLower(res.Errors[0].Message)
 		if strings.Contains(m, "forbidden") || strings.Contains(m, "unauthor") || strings.Contains(m, "authenticat") || strings.Contains(m, "permission") {
-			return fmt.Errorf("%w: %s", ErrDenied, res.Errors[0].Message)
+			return &RejectedError{Message: cleanServiceMessage(res.Errors[0].Message, c.token), reason: ErrDenied}
 		}
-		return fmt.Errorf("%w: %s", ErrUnreachable, res.Errors[0].Message)
+		return &RejectedError{Message: cleanServiceMessage(res.Errors[0].Message, c.token), reason: ErrServiceResponse}
 	}
 	return r.Decode(out)
 }

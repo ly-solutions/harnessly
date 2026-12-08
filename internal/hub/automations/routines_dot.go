@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/ly-solutions/harnessly/internal/hub/dot"
+	"github.com/ly-solutions/harnessly/internal/hub/store"
 )
 
 const dotMachine = ":dot"
@@ -19,6 +20,9 @@ func (s *Service) dotRoutine(ctx context.Context, rule Rule) bool {
 }
 
 func (s *Service) routineMachineFor(ctx context.Context, rule Rule) (string, error) {
+	if strings.HasPrefix(rule.ID, digestRulePrefix) && !s.dotRoutine(ctx, rule) {
+		return "", errNoMachine
+	}
 	if s.dotRoutine(ctx, rule) {
 		paused, err := s.dot.IsPaused(ctx, rule.OwnerID)
 		if err != nil {
@@ -86,6 +90,21 @@ func (s *Service) dispatchDotRoutine(ctx, final context.Context, rule Rule, run 
 	}
 	start := dot.RoutineStart{RunID: run.ID, RuleID: rule.ID, Name: rule.Name, Prompt: prompt, Model: s.routineModel(rule),
 		Autonomy: autonomy, BudgetUSD: budget, Long: isLong}
+	for _, spec := range digestRules {
+		if rule.ID == spec.id(rule.OwnerID) {
+			start.Digest = spec.kind
+			// A default digest needs the full read environment. Keep explicit model pins,
+			// but let the normal balanced tier choose an available subscription.
+			if (rule.Model == "" || rule.Model == "default") && start.Model == "sonnet" {
+				start.Model = ""
+			}
+			if u, err := s.db.S().UserByID(ctx, rule.OwnerID); err == nil {
+				if parts := strings.Fields(u.Name); len(parts) != 0 {
+					start.DigestName = parts[0]
+				}
+			}
+		}
+	}
 	if err := s.dot.QueueRoutine(ctx, dotRoutineSpec(rule), start); err != nil {
 		s.release(final, run.ID, err.Error())
 		return false
@@ -105,6 +124,9 @@ func (s *Service) FinishDotRoutine(ctx context.Context, res dot.RoutineResult) (
 	if err != nil || rule.Routine == nil {
 		return dot.RoutineDisplay{}, errors.New("регулярная задача не найдена")
 	}
+	raw, _ := json.Marshal(res.Artifacts)
+	var artifacts []Artifact
+	_ = json.Unmarshal(raw, &artifacts)
 	outcome := OutcomeOK
 	switch {
 	case res.Error != "":
@@ -112,9 +134,6 @@ func (s *Service) FinishDotRoutine(ctx context.Context, res dot.RoutineResult) (
 	case res.Quiet:
 		outcome = OutcomeQuiet
 	}
-	raw, _ := json.Marshal(res.Artifacts)
-	var artifacts []Artifact
-	_ = json.Unmarshal(raw, &artifacts)
 	run, err := s.saveRoutineReport(ctx, rule, Report{
 		RunID: res.LegacyRunID, Outcome: outcome, Summary: res.Summary, Body: res.Body,
 		Artifacts: artifacts, Error: res.Error, State: res.State,
@@ -136,4 +155,31 @@ func (s *Service) FinishDotRoutine(ctx context.Context, res dot.RoutineResult) (
 		}
 	}
 	return display, nil
+}
+
+// hasRoutineDocument only considers completed reports that were visible. A quiet
+// report from an older hub may contain the URL without ever having shown it.
+func hasRoutineDocument(ctx context.Context, q store.Q, ruleID, url string) (bool, error) {
+	rows, err := q.Query(ctx, `SELECT result FROM automation_runs
+		WHERE rule_id = ? AND status = 'done' AND outcome = ? AND result IS NOT NULL`, ruleID, OutcomeOK)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return false, err
+		}
+		var result RoutineResult
+		if json.Unmarshal([]byte(raw), &result) != nil {
+			continue
+		}
+		for _, artifact := range result.Artifacts {
+			if artifact.Kind == "doc" && artifact.URL == url {
+				return true, nil
+			}
+		}
+	}
+	return false, rows.Err()
 }

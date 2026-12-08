@@ -233,12 +233,27 @@ func (a *API) Thumb(w http.ResponseWriter, r *http.Request) {
 		go a.L.WarmThumbs(artifact)
 	}
 	file, current := ans.File, ans.Current
+	fresh := QueryString(r, "fresh") == "1"
 	// fresh=1 (a deck's strip, whose address already moves with the board's file) waits for the picture of this
-	// version: the earlier one, served without being kept, would stay in the strip as long as the address does.
-	if ans.Drawing != nil && (file == "" || QueryString(r, "fresh") == "1") {
-		if drawn, done := ans.Drawing.Wait(thumbWait); done && drawn != "" || file == "" {
+	// version: never fall back to an earlier picture with 200 OK, or the strip keeps it as long as the address does.
+	if ans.Drawing != nil && (file == "" || fresh) {
+		drawn, done := ans.Drawing.Wait(thumbWait)
+		if done && drawn != "" {
+			file, current = drawn, true
+		} else if fresh {
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Retry-After", "3")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		} else if file == "" {
 			file, current = drawn, true
 		}
+	}
+	if fresh && !current {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Retry-After", "3")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
 	}
 	var data []byte
 	if file != "" {

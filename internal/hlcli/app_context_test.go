@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/ly-solutions/harnessly/internal/apps"
 )
@@ -143,5 +144,24 @@ func TestAppContextLiveHook(t *testing.T) {
 	status.Store(500)
 	if got := run(prompt); got != "" {
 		t.Fatalf("a failed answer: %q", got)
+	}
+}
+
+func TestAppContextLiveHookSlowRuntime(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		select {
+		case <-r.Context().Done():
+		case <-time.After(7 * time.Second):
+			t.Error("optional read did not cancel")
+		}
+	}))
+	defer srv.Close()
+	env := map[string]string{"HARNESSLY_URL": srv.URL, "HARNESSLY_CLI_TOKEN": "tok", "HARNESSLY_SESSION": "tab-1"}
+	var out bytes.Buffer
+	code := Run([]string{"hook", "app-context", "--live"}, Env{Getenv: func(k string) string { return env[k] }, Home: t.TempDir(), Stdin: strings.NewReader(`{"hook_event_name":"UserPromptSubmit"}`), Stdout: &out})
+	if code != 0 || out.Len() != 0 {
+		t.Fatalf("exit %d, output %q", code, out.String())
 	}
 }

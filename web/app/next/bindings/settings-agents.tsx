@@ -187,6 +187,8 @@ export const AgentPage = (props: IAgentPageProps) => {
             {state.k === 'ready' && <AgentLoaded {...props} settings={state.value} />}
           </Swap>
         ))}
+      {/* Google's models by a key of AI Studio sit beside its CLI: the Gemini tile opens this one page for both. */}
+      {isAntigravity && <ExtProvidersPage machine={props.machine} focusPreset="gemini" />}
     </>
   );
 };
@@ -588,9 +590,9 @@ export const ModelsPage = ({
     },
     {
       id: 'google',
-      label: ag ? 'Antigravity' : 'Google Gemini',
+      label: 'Google Gemini',
       category: 'providers',
-      agent: ag ? 'antigravity' : 'gemini',
+      agent: 'gemini',
       connected: ag?.status === 'ready' || hasMark('gemini'),
       onOpen: () => (ag ? onOpenAgent('antigravity') : onOpenItem('add-gemini')),
     },

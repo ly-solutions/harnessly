@@ -1002,7 +1002,10 @@ func (c *cli) appContextLive() error {
 		return nil
 	}
 	// Only whether the platform typed the turn (a reminder) goes to the runtime, never the text.
-	status, body, err := c.call("POST", "/api/cli/apps/live-context", nil,
+	// Optional context must finish before the hook runner discards its output after 10 s.
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	status, body, err := c.callContext(ctx, "POST", "/api/cli/apps/live-context", nil,
 		map[string]any{"session": session, "service": delegation.IsService(ev.Prompt)})
 	if err != nil || status != 200 {
 		return nil

@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/agentlogin"
 	"github.com/ly-solutions/harnessly/internal/agents"
 	"github.com/ly-solutions/harnessly/internal/preflight"
 	"github.com/ly-solutions/harnessly/internal/updatecheck"
@@ -258,7 +259,13 @@ func (u *Updater) runOne(ctx context.Context, c CLI) {
 			u.set(st)
 			ver, err := u.install(ctx, c, active, latest)
 			if err != nil {
-				st.State, st.Detail = StateFailed, err.Error()
+				if isPermissionErr(err) {
+					st.State = StateManaged
+					st.Detail = fmt.Sprintf("нет прав на запись при обновлении %s (%s); текущая версия %s продолжает работать (%s)",
+						c.Label, filepath.Dir(active.Real), active.Version, err.Error())
+				} else {
+					st.State, st.Detail = StateFailed, err.Error()
+				}
 				u.log("cliupdate: %s %s → %s: %v", c.Name, active.Version, latest, err)
 			} else {
 				u.log("cliupdate: %s %s → %s", c.Name, active.Version, ver)
@@ -514,7 +521,23 @@ func prune(root, current, previous string) {
 	}
 }
 
+func isPermissionErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, os.ErrPermission) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "permission denied") ||
+		strings.Contains(msg, "eacces") ||
+		strings.Contains(msg, "eperm") ||
+		strings.Contains(msg, "operation not permitted") ||
+		strings.Contains(msg, "read-only file system")
+}
+
 func lastLines(out string) string {
+	out = agentlogin.StripANSI(out)
 	var lines []string
 	for _, l := range strings.Split(out, "\n") {
 		if l = strings.TrimSpace(l); l != "" {

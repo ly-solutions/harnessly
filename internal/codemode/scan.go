@@ -11,6 +11,31 @@ type Object struct {
 	vals map[string]any
 }
 
+// Arguments returns the literal fields of a tool's argument as ordinary Go values.
+func (c Call) Arguments() map[string]any {
+	args, _ := argumentValue(c.Arg).(map[string]any)
+	return args
+}
+
+func argumentValue(v any) any {
+	switch v := v.(type) {
+	case *Object:
+		out := make(map[string]any, len(v.vals))
+		for key, value := range v.vals {
+			out[key] = argumentValue(value)
+		}
+		return out
+	case []any:
+		out := make([]any, len(v))
+		for i, value := range v {
+			out[i] = argumentValue(value)
+		}
+		return out
+	default:
+		return v
+	}
+}
+
 func (o *Object) str(key string) string {
 	if o == nil {
 		return ""

@@ -255,6 +255,17 @@ var deckInline = map[string]bool{"b": true, "strong": true, "i": true, "em": tru
 // script reads it (client.js deckPieceCss).
 var deckPieceDecl = regexp.MustCompile(`(?i)^\s*(color|font-size)\s*:\s*(#[0-9a-f]{3,8}|[a-z]{3,30}|(?:rgba?|hsla?|var)\([^()"';<>]{1,80}\)|[0-9]{1,3}(?:\.[0-9]{1,3})?(?:px|em|rem|%))\s*$`)
 
+// deckClassRe is a safe class list an inline span or emphasis tag may keep during in-place text edits.
+var deckClassRe = regexp.MustCompile(`^[A-Za-z0-9_ -]{1,120}$`)
+
+func deckCleanClass(raw string) string {
+	c := strings.TrimSpace(collapseSpace(raw))
+	if c == "" || !deckClassRe.MatchString(c) {
+		return ""
+	}
+	return c
+}
+
 // deckPieceCSS is what such a piece keeps of a style attribute; "" where it keeps nothing.
 func deckPieceCSS(style string) string {
 	var kept []string
@@ -266,14 +277,31 @@ func deckPieceCSS(style string) string {
 	return strings.Join(kept, "; ")
 }
 
-// deckPiece: a span of a text with a style of colour and size and nothing else, as the hand makes it.
-func deckPiece(n *html.Node) bool {
+func hasOwnWords(n *html.Node) bool {
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		if c.Type == html.TextNode && strings.TrimSpace(c.Data) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// deckPiece: a span of a text with a safe style (colour/size), or (when inside a text block with its own words) a safe
+// class list such as `<span class="err">`.
+func deckPiece(n *html.Node, allowClass bool) bool {
 	if n.Data != "span" {
 		return false
 	}
 	styled := false
 	for _, a := range n.Attr {
 		if a.Key == deckTagMark {
+			continue
+		}
+		if a.Key == "class" {
+			if !allowClass || deckCleanClass(a.Val) == "" {
+				return false
+			}
+			styled = true
 			continue
 		}
 		if a.Key != "style" {
@@ -292,12 +320,13 @@ func deckPiece(n *html.Node) bool {
 	return styled
 }
 
-// textStatic: an element whose content is text, b strong i em u s br without attributes and spans of colour and size,
-// with no {{ }}: the deck edits only those in place.
+// textStatic: an element whose content is text, b strong i em u s br without attributes and spans of colour/size (or
+// safe accent class when the element has its own surrounding words), with no {{ }}: the deck edits only those in place.
 func textStatic(n *html.Node) bool {
 	if deckRawText[n.Data] && n.Namespace == "" {
 		return false
 	}
+	allowSpanClass := hasOwnWords(n)
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
 		switch c.Type {
 		case html.TextNode:
@@ -305,14 +334,18 @@ func textStatic(n *html.Node) bool {
 				return false
 			}
 		case html.ElementNode:
-			piece := c.Namespace == "" && deckPiece(c)
+			piece := c.Namespace == "" && deckPiece(c, allowSpanClass)
 			if c.Namespace != "" || (!deckInline[c.Data] && !piece) {
 				return false
 			}
 			for _, a := range c.Attr {
-				if a.Key != deckTagMark && !(piece && a.Key == "style") {
-					return false
+				if a.Key == deckTagMark {
+					continue
 				}
+				if piece && (a.Key == "style" || (allowSpanClass && a.Key == "class")) {
+					continue
+				}
+				return false
 			}
 			if !textStatic(c) {
 				return false
@@ -461,18 +494,29 @@ func deckCleanHTML(s string) (out string, dynamic bool) {
 			if n == "span" {
 				switch {
 				case tt == html.StartTagToken:
-					style := ""
+					style, cls := "", ""
 					for more {
 						var key, val []byte
 						key, val, more = z.TagAttr()
-						if string(key) == "style" {
+						switch string(key) {
+						case "style":
 							style = deckPieceCSS(string(val))
+						case "class":
+							cls = deckCleanClass(string(val))
 						}
 					}
-					spans = append(spans, style != "")
-					if style != "" {
+					keep := style != "" || cls != ""
+					spans = append(spans, keep)
+					if keep {
 						words.WriteString(" ")
-						b.WriteString(`<span style="` + html.EscapeString(style) + `">`)
+						b.WriteString("<span")
+						if cls != "" {
+							b.WriteString(` class="` + html.EscapeString(cls) + `"`)
+						}
+						if style != "" {
+							b.WriteString(` style="` + html.EscapeString(style) + `"`)
+						}
+						b.WriteString(">")
 					}
 				case tt == html.EndTagToken && len(spans) > 0:
 					if spans[len(spans)-1] {

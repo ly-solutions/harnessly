@@ -119,19 +119,12 @@ const OutgoingState = ({ message, phase, onRetry, onResend, onDelete, onEdit }: 
       </div>
     );
   }
-  if (phase === MESSAGE_PHASE.handed && message.state.k === 'accepted') {
-    return (
-      <div className="hx-msg-user__state" data-busy="true" role="status">
-        <span className="hx-spin" aria-hidden="true" />
-        {t('next.message.queuedAtAgent')}
-      </div>
-    );
-  }
   if (phase === MESSAGE_PHASE.handed) {
+    const accepted = message.state.k === 'accepted';
     return (
       <div className="hx-msg-user__state" role="status">
-        <Icon name="corner-down-right" size="sm" />
-        {t('next.message.handed')}
+        <Icon name={accepted ? 'check' : 'corner-down-right'} size="sm" />
+        {accepted ? t('next.message.deliveredToAgent') : t('next.message.handed')}
       </div>
     );
   }

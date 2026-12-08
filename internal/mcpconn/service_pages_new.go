@@ -168,28 +168,28 @@ var guidesNew = map[string]guide{
 		},
 	},
 	"clickhouse": {
-		About:   "ClickHouse is a column database for analytics over very large tables. This is ClickHouse's own server: the agent browses databases and tables and runs queries that only read, so it is safe to point at production analytics.",
-		AboutRu: "ClickHouse — колоночная база для аналитики по очень большим таблицам. Это собственный сервер ClickHouse: агент смотрит базы и таблицы и выполняет запросы, которые только читают, поэтому его безопасно подключать к боевой аналитике.",
+		About:   "ClickHouse is a column database for analytics over very large tables. This is ClickHouse's own server: the agent browses databases and tables and runs SQL queries (read and write by default; set CLICKHOUSE_ALLOW_WRITE_ACCESS to false for read-only).",
+		AboutRu: "ClickHouse — колоночная база для аналитики по очень большим таблицам. Это собственный сервер ClickHouse: агент смотрит базы и таблицы и выполняет SQL-запросы (чтение и запись по умолчанию; укажите false в CLICKHOUSE_ALLOW_WRITE_ACCESS, если нужно только чтение).",
 		Can: []string{
 			"List the databases of the server",
 			"List the tables of a database with their columns and sizes",
-			"Run a read-only SQL query and show the result",
+			"Run SQL queries (read and write) and show the result",
 			"Write the query for a question about the data and check it on a small slice first",
 		},
 		CanRu: []string{
 			"Покажет базы сервера",
 			"Покажет таблицы базы с колонками и размерами",
-			"Выполнит SQL-запрос только на чтение и покажет результат",
+			"Выполнит SQL-запросы (чтение и запись) и покажет результат",
 			"Составит запрос под вопрос о данных и сначала проверит его на небольшой выборке",
 		},
 		Steps: []string{
 			"In ClickHouse Cloud open the service and press Connect to see the host; for your own server use its address.",
-			"Create a user for the agent with read rights (GRANT SELECT ON db.* TO agent).",
+			"Create a user for the agent with the rights you need (read and write, or read-only).",
 			"Fill in the host, the user and the password below. Cloud services take TLS on port 8443; press Connect.",
 		},
 		StepsRu: []string{
 			"В ClickHouse Cloud откройте сервис и нажмите Connect, чтобы увидеть хост; для своего сервера возьмите его адрес.",
-			"Создайте пользователя для агента с правом чтения (GRANT SELECT ON db.* TO agent).",
+			"Создайте пользователя для агента с нужными правами (чтение и запись или только чтение).",
 			"Заполните ниже хост, пользователя и пароль. Облачные сервисы принимают TLS на порту 8443; нажмите «Подключить».",
 		},
 		Links: []Link{
@@ -266,8 +266,8 @@ var guidesNew = map[string]guide{
 		},
 	},
 	"hubspot": {
-		About:   "HubSpot is a CRM for marketing, sales and support. This is HubSpot's own server: with a private app token the agent reads and edits your CRM records and sees their properties and workflows. Choose the token's scopes yourself; start with read-only ones.",
-		AboutRu: "HubSpot — CRM для маркетинга, продаж и поддержки. Это собственный сервер HubSpot: по токену приватного приложения агент читает и правит записи CRM и видит их свойства и воркфлоу. Права токена выбираете вы; начните с прав только на чтение.",
+		About:   "HubSpot is a CRM for marketing, sales and support. This is HubSpot's own server: with a private app token the agent reads and edits your CRM records and sees their properties and workflows. Choose the token's scopes yourself.",
+		AboutRu: "HubSpot — CRM для маркетинга, продаж и поддержки. Это собственный сервер HubSpot: по токену приватного приложения агент читает и правит записи CRM и видит их свойства и воркфлоу. Права токена выбираете вы.",
 		Can: []string{
 			"Search contacts, companies, deals and tickets by field values",
 			"List the properties and schemas of CRM objects, and create or update a property",

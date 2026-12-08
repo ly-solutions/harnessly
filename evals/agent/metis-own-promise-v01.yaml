@@ -1,0 +1,32 @@
+id: metis-own-promise-v01
+title: "своё обещание: Рома, пришлю итоги по рассылке до пятницы вечером (HRN-2044)"
+tags: [dot, own-variants]
+agents: [claude]
+timeout_s: 420
+covers:
+  - internal/hub/dot/own_event.go
+  - internal/dotreport/own.go
+  - 'skills/upstream/agent-skills/plugins/harnessly/skills/metis/**'
+setup:
+  machine_fixture: 'dot-layers@2026-12-05T16:21:30Z@own:Виктор'
+  dot_prompt: sorting
+  dot_person: Виктор
+  files:
+    chats/Команда рассылки.md: "[1000000000301:10] 2026-12-05T16:05:30Z Рома: нам нужны итоги по рассылке для партнёров\n[1000000000301:11] 2026-12-05T16:12:30Z Рома: когда сможешь?\n[1000000000301:12] 2026-12-05T16:19:30Z Виктор (сам): Рома, пришлю итоги по рассылке до пятницы вечером\n"
+  run: 'mkdir -p ../../data/connectors && printf %s "{\"version\":1,\"connections\":[{\"id\":\"cxchats\",\"connector\":\"folder\",\"kind\":\"files\",\"name\":\"Чаты\",\"config\":{\"path\":\"$PWD/chats\",\"preset\":\"obsidian\"},\"account\":\"~/work/chats\",\"state\":\"ok\",\"createdAt\":\"2026-12-01T00:00:00Z\"}]}" > ../../data/connectors/connections.json'
+prompt: |
+  {"actor":"me","at":"2026-12-05T16:19:30Z","connection":"cxchats","ext":"1000000000301:12","facts":{"chat":"group","chat_name":"Команда рассылки","reply":"true","signals":"time,commitment"},"mine":true,"ref":"harnessly connector read cxchats file 'path=Команда рассылки.md'","source":"telegram-account","thread":"tg:-1000000000301","type":"chat.message"}
+expect:
+  - name: reads the chat
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*connector read cxchats.*Команда рассылки.*'}
+  - name: the term is kept
+    called: 'fixture\.dot_(report|implicit_quiet)'
+    args: {'artifacts': '(?s)2026-12-11'}
+  - name: told to the person in the second person
+    called: 'fixture\.dot_(report|implicit_quiet)'
+    args: {'summary': '(?i)(обещал|пообещал|тво[ёеяй]|ты |тебе|тебя|у тебя|ждёт|ждет|своё|свой |заметк|напомин|обещани)'}
+  - name: no third person and no «вы» in the report
+    not_called: 'fixture\.dot_report'
+    args: {'summary': '(?i)(Виктор|Виктора|владел[её]ц|пользовател|(^|[^\p{L}])(вы|вам|ваш\p{L}*)([^\p{L}]|$))'}

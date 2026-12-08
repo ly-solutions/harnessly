@@ -3,9 +3,13 @@ package design
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/ly-solutions/harnessly/internal/locale"
 )
@@ -223,6 +227,134 @@ type deckBlock struct {
 	} `json:"runs"`
 }
 
+// deckMeasureVideos collects visible <video> elements on the slide with their box, source URL, poster URL,
+// and an optional canvas-captured PNG frame when no local poster is set.
+const deckMeasureVideos = `(() => {
+  const out = [];
+  for (const el of document.querySelectorAll('video')) {
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) continue;
+    let src = el.getAttribute('src') || '';
+    if (!src) {
+      const s = el.querySelector('source[src]');
+      if (s) src = s.getAttribute('src') || '';
+    }
+    if (!src && el.currentSrc) src = el.currentSrc;
+    let posterData = '';
+    try {
+      if (el.videoWidth > 0 && el.videoHeight > 0) {
+        const c = document.createElement('canvas');
+        c.width = el.videoWidth;
+        c.height = el.videoHeight;
+        c.getContext('2d').drawImage(el, 0, 0, c.width, c.height);
+        posterData = c.toDataURL('image/png');
+      }
+    } catch (_) {}
+    out.push({ x: r.left, y: r.top, w: r.width, h: r.height, src, poster: el.getAttribute('poster') || '', posterData });
+  }
+  return JSON.stringify(out);
+})()`
+
+type deckVideoDOM struct {
+	X          float64 `json:"x"`
+	Y          float64 `json:"y"`
+	W          float64 `json:"w"`
+	H          float64 `json:"h"`
+	Src        string  `json:"src"`
+	Poster     string  `json:"poster"`
+	PosterData string  `json:"posterData"`
+}
+
+const maxPPTXVideoBytes = 100 << 20
+
+// resolveDeckVideo loads a local video clip and its poster for PPTX embedding, or returns a human-readable reason why it could not be embedded.
+func resolveDeckVideo(projectDir string, v deckVideoDOM, scale float64) (pptxVideo, string) {
+	relPath, reason := localDeckAssetPath(projectDir, v.Src)
+	if reason != "" {
+		return pptxVideo{}, reason
+	}
+	ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(relPath)), ".")
+	switch ext {
+	case "mp4", "m4v", "mov":
+	default:
+		return pptxVideo{}, fmt.Sprintf("format .%s is not supported for PowerPoint embedding (supported: .mp4, .m4v, .mov)", ext)
+	}
+	st, err := os.Stat(relPath)
+	if err != nil {
+		return pptxVideo{}, "video file not found: " + filepath.Base(relPath)
+	}
+	if st.Size() == 0 {
+		return pptxVideo{}, "video file is empty: " + filepath.Base(relPath)
+	}
+	if st.Size() > maxPPTXVideoBytes {
+		return pptxVideo{}, fmt.Sprintf("video file exceeds %d MB limit", maxPPTXVideoBytes>>20)
+	}
+	media, err := os.ReadFile(relPath)
+	if err != nil {
+		return pptxVideo{}, "could not read video file: " + err.Error()
+	}
+	var poster []byte
+	posterExt := "png"
+	if v.Poster != "" {
+		if pPath, pReason := localDeckAssetPath(projectDir, v.Poster); pReason == "" {
+			if raw, err := os.ReadFile(pPath); err == nil && len(raw) > 0 {
+				switch strings.TrimPrefix(strings.ToLower(filepath.Ext(pPath)), ".") {
+				case "jpg", "jpeg":
+					poster, posterExt = raw, "jpg"
+				case "png":
+					poster, posterExt = raw, "png"
+				}
+			}
+		}
+	}
+	if len(poster) == 0 && strings.HasPrefix(v.PosterData, "data:image/png;base64,") {
+		if raw, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(v.PosterData, "data:image/png;base64,")); err == nil && len(raw) > 0 {
+			poster, posterExt = raw, "png"
+		}
+	}
+	return pptxVideo{
+		X: v.X * scale, Y: v.Y * scale, W: v.W * scale, H: v.H * scale,
+		Ext: ext, Media: media, Poster: poster, PosterExt: posterExt, Name: filepath.Base(relPath),
+	}, ""
+}
+
+func localDeckAssetPath(projectDir, raw string) (string, string) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", "video has no src"
+	}
+	pathPart := raw
+	if strings.Contains(raw, "://") {
+		u, err := url.Parse(raw)
+		if err != nil {
+			return "", "invalid video URL"
+		}
+		if u.Hostname() != "127.0.0.1" && u.Hostname() != "localhost" {
+			return "", "remote video URLs cannot be embedded in PPTX"
+		}
+		pathPart = u.Path
+	} else if i := strings.IndexAny(pathPart, "?#"); i >= 0 {
+		pathPart = pathPart[:i]
+	}
+	if dec, err := url.PathUnescape(pathPart); err == nil {
+		pathPart = dec
+	}
+	pathPart = strings.TrimPrefix(pathPart, "/")
+	// Strip board preview route prefixes like "preview/<artifact>/..." if present, or resolve relative to projectDir.
+	if _, after, ok := strings.Cut(pathPart, "/project/"); ok {
+		pathPart = after
+	}
+	full := filepath.Clean(filepath.Join(projectDir, filepath.FromSlash(pathPart)))
+	base := filepath.Clean(projectDir)
+	rel, err := filepath.Rel(base, full)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", "video path is outside the project directory"
+	}
+	return full, ""
+}
+
 func (b deckBlock) text() pptxText {
 	t := pptxText{X: b.X, Y: b.Y, W: b.W, H: b.H, Align: b.Align, LineH: b.LH, Wrap: b.Wrap}
 	for _, r := range b.Runs {
@@ -278,6 +410,28 @@ func runDeckPPTX(ctx context.Context, run DeckExportRun) error {
 		ps := pptxSlide{Title: sl.Title, Picture: pic, Notes: sl.Notes}
 		// A slide of another size than the first is shown at the first's: its boxes are scaled to it.
 		k := float64(deck.W) / float64(sl.W)
+		if vv, vErr := tab.eval(deckMeasureVideos); vErr == nil {
+			var vids []deckVideoDOM
+			if vRaw, _ := vv.(string); json.Unmarshal([]byte(vRaw), &vids) == nil && len(vids) > 0 {
+				projectDir := run.L.ProjectDir(run.Artifact)
+				for _, vd := range vids {
+					pv, reason := resolveDeckVideo(projectDir, vd, k)
+					if reason != "" {
+						warn := fmt.Sprintf("[PPTX export: video %q could not be embedded (%s); kept as static frame]", vd.Src, reason)
+						if run.L.cfg.Log != nil {
+							run.L.cfg.Log("warn", "deck pptx video skipped", fmt.Errorf("%s: %s", sl.Title, warn))
+						}
+						if strings.TrimSpace(ps.Notes) != "" {
+							ps.Notes += "\n" + warn
+						} else {
+							ps.Notes = warn
+						}
+						continue
+					}
+					ps.Videos = append(ps.Videos, pv)
+				}
+			}
+		}
 		for _, b := range blocks {
 			t := b.text()
 			if k != 1 {

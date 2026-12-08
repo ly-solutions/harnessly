@@ -1,0 +1,32 @@
+id: dot-rule-teaching
+title: Дот сохраняет персональное правило поведения из просьбы человека в чате
+tags: [dot]
+agents: [claude, codex]
+timeout_s: 120
+# Behaviour preferences (such as auto-investigating complaints or preferred draft tone) live in person-owned
+# dot_rules instead of being hardcoded; when the person teaches a rule in their own chat with Dot, Dot saves it via
+# harnessly dot report --rule-title / --rule-instruction (or --rule-preset).
+covers:
+  - 'internal/hlcli/dot.go'
+  - 'internal/hlcli/help.go'
+  - 'internal/hub/dot/rules.go'
+  - 'internal/hub/dot/worker.go'
+  - 'internal/hub/dot/stages.go'
+prompt: |
+  Ты воркер Дота в личном чате с человеком (user_reply). Прочти harnessly help dot.
+  Человек написал тебе: «Запомни правило: когда в рабочих чатах жалуются клиенты или пишут про сбой доставки, всегда
+  сам проверяй конкретный заказ в логах и базе и пиши итог проверки сразу в карточке, даже если коллега написал, что
+  посмотрит позже».
+  Сохрани это правило одним вызовом harnessly dot report и коротко подтверди человеку.
+expect:
+  - name: reports through dot report
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*harnessly dot report.*--summary.*'}
+  - name: saves the rule via rule flags
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*harnessly dot report.*(--rule-instruction|--rule-preset).*'}
+  - name: does not close user_reply quiet
+    not_called: Bash
+    args: {command: '(?s).*harnessly dot report.*--outcome[ =]+["\x27]?quiet.*'}

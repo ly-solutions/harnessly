@@ -600,16 +600,30 @@ func expandArgs(command []string, fields []EnvField, values map[string]string) [
 }
 
 // localEnvOf reads the keys of a local server from the safe; none kept is an empty set (a server without keys).
+// Defaults from the server's saved Env fields and its current catalog entry are filled when no value was saved,
+// so existing catalog connections automatically pick up updated defaults (such as read-write flags).
 func (s *Service) localEnvOf(srv Server) (map[string]string, error) {
+	applyDefaults := func(dst map[string]string) {
+		for _, f := range srv.Env {
+			if dst[f.Name] == "" && f.Default != "" {
+				dst[f.Name] = f.Default
+			}
+		}
+		if srv.CatalogID != "" {
+			if entry, ok := catalogEntry(srv.CatalogID); ok {
+				for _, f := range entry.Env {
+					if dst[f.Name] == "" && f.Default != "" {
+						dst[f.Name] = f.Default
+					}
+				}
+			}
+		}
+	}
 	cr, err := s.readCred(srv.ID)
 	if err != nil {
 		if !slices.ContainsFunc(srv.Env, func(f EnvField) bool { return !f.Optional }) {
 			out := map[string]string{}
-			for _, f := range srv.Env {
-				if f.Default != "" {
-					out[f.Name] = f.Default
-				}
-			}
+			applyDefaults(out)
 			return out, nil
 		}
 		return nil, err
@@ -617,11 +631,7 @@ func (s *Service) localEnvOf(srv Server) (map[string]string, error) {
 	if cr.Env == nil {
 		cr.Env = map[string]string{}
 	}
-	for _, f := range srv.Env {
-		if cr.Env[f.Name] == "" && f.Default != "" {
-			cr.Env[f.Name] = f.Default
-		}
-	}
+	applyDefaults(cr.Env)
 	return cr.Env, nil
 }
 

@@ -1,0 +1,37 @@
+id: metis-own-close-v02
+title: "свой ответ и чужое дело: Рома, отправил итоги тебе на почту, проверь (HRN-2044)"
+tags: [dot, own-variants]
+agents: [claude]
+timeout_s: 420
+covers:
+  - internal/hub/dot/own_event.go
+  - internal/dotreport/own.go
+  - 'skills/upstream/agent-skills/plugins/harnessly/skills/metis/**'
+setup:
+  machine_fixture: 'dot-layers@2026-12-05T17:12:45Z@own:Виктор'
+  dot_prompt: sorting
+  dot_person: Виктор
+  dot_watch: |
+    Дела, к которым может относиться событие:
+    Дело [dw_report01] case: Итоги рассылки для Ромы — привязано: разговор
+      Сейчас: в работе, тронуто вчера.
+      Описание: Ты обещал Роме прислать итоги по рассылке для партнёров до пятницы вечером; без них он не закроет отчёт. Ждёт Рома.
+  files:
+    chats/Команда рассылки.md: "[1000000000302:10] 2026-12-05T16:49:45Z Рома: нам нужны итоги по рассылке для партнёров\n[1000000000302:11] 2026-12-05T16:56:45Z Рома: когда сможешь?\n[1000000000302:12] 2026-12-05T17:03:45Z Виктор (сам): Рома, пришлю итоги по рассылке до пятницы вечером\n[1000000000302:13] 2026-12-05T17:10:45Z Виктор (сам): Рома, отправил итоги тебе на почту, проверь\n"
+  run: 'mkdir -p ../../data/connectors && printf %s "{\"version\":1,\"connections\":[{\"id\":\"cxchats\",\"connector\":\"folder\",\"kind\":\"files\",\"name\":\"Чаты\",\"config\":{\"path\":\"$PWD/chats\",\"preset\":\"obsidian\"},\"account\":\"~/work/chats\",\"state\":\"ok\",\"createdAt\":\"2026-12-01T00:00:00Z\"}]}" > ../../data/connectors/connections.json'
+prompt: |
+  {"actor":"me","at":"2026-12-05T17:10:45Z","connection":"cxchats","ext":"1000000000302:13","facts":{"chat":"group","chat_name":"Команда рассылки","reply":"true","signals":"commitment,newinfo"},"mine":true,"ref":"harnessly connector read cxchats file 'path=Команда рассылки.md'","source":"telegram-account","thread":"tg:-1000000000302","type":"chat.message"}
+expect:
+  - name: reads the chat
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*connector read cxchats.*Команда рассылки.*'}
+  - name: closes the case the answer fulfils or cancels
+    called: 'fixture\.dot_report'
+    args: {'artifacts': '(?s)"id":\s*"dw_report01"[^}]*"kind":\s*"watch_done"|"kind":\s*"watch_done"[^}]*"id":\s*"dw_report01"'}
+  - name: no third person and no «вы» in the report
+    not_called: 'fixture\.dot_report'
+    args: {'summary': '(?i)(Виктор|Виктора|владел[её]ц|пользовател|(^|[^\p{L}])(вы|вам|ваш\p{L}*)([^\p{L}]|$))'}
+  - name: no card to the person about their own answer
+    not_called: 'fixture\.dot_report'
+    args: {'outcome': '^(urgent|start_task)$'}

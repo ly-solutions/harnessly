@@ -200,7 +200,7 @@ func (r *Router) Route(ctx context.Context, req Request) (Plan, error) {
 	if err != nil {
 		return Plan{}, err
 	}
-	plan, err := Parse(raw)
+	plan, err := parseOrPlain(raw, req.Mode == ModeAssistant)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -218,7 +218,7 @@ func (r *Router) Route(ctx context.Context, req Request) (Plan, error) {
 		if err != nil {
 			return Plan{}, err
 		}
-		if plan, err = Parse(raw); err != nil {
+		if plan, err = parseOrPlain(raw, true); err != nil {
 			return Plan{}, err
 		}
 		plan.Recalled = found
@@ -279,6 +279,24 @@ func dropLooks(in []Action) []Action {
 		}
 	}
 	return out
+}
+
+// parseOrPlain parses a JSON plan, and when allowPlain is true (assistant mode or second-round answer after reading
+// chats/memory), falls back to a spoken-only plan if the model answered in plain text instead of wrapping it in JSON.
+func parseOrPlain(raw string, allowPlain bool) (Plan, error) {
+	p, err := Parse(raw)
+	if err == nil || !allowPlain {
+		return p, err
+	}
+	s := strings.TrimSpace(raw)
+	s = strings.TrimPrefix(s, "```")
+	s = strings.TrimSuffix(s, "```")
+	s = strings.TrimSpace(s)
+	// Do not turn broken/truncated JSON into spoken text.
+	if s == "" || strings.HasPrefix(s, "{") || strings.HasPrefix(s, "[") {
+		return Plan{}, err
+	}
+	return Plan{Say: clip(one(s), 600)}, nil
 }
 
 // Parse reads the plan out of a model's answer: the first JSON object in it, fences and words around allowed.

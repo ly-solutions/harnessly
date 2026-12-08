@@ -24,6 +24,7 @@ import { setLookingAt } from '@/next/stores/looking-at';
 import { convsLoadedStore, useConversationList } from '@/next/stores/conversations';
 import {
   clearChatNotices,
+  clearLinkNotices,
   dismissAllNotices,
   dismissNotice,
   dropNotices,
@@ -136,8 +137,10 @@ export const pingArrived = (doc: INotice): void => {
   if (doc.chatId || doc.kind !== 'access') return;
   const settings = notifySnapshot();
   if (!settings.kinds.access) return;
+  const onPage =
+    typeof window !== 'undefined' && doc.link !== undefined && window.location.pathname === doc.link;
   if (document.visibilityState === 'visible') {
-    if (soundOn(settings, 'wait') && firstToPing(doc.key)) playSound('wait');
+    if (!onPage && soundOn(settings, 'wait') && firstToPing(doc.key)) playSound('wait');
     if (!nativeShellNow()?.has('notify.show.v2')) return;
   }
   if (!settings.system) return;
@@ -191,10 +194,13 @@ export interface INoticesOptions {
   person: string;
   /** The chat on screen, if any. */
   currentId: string | null;
+  /** True while the Metis stream (`/dot`) is on screen: its notices clear as read. */
+  onDot?: boolean;
   onOpenChat: (id: string) => void;
+  onOpenDot?: () => void;
 }
 
-export const useNotices = ({ person, currentId, onOpenChat }: INoticesOptions) => {
+export const useNotices = ({ person, currentId, onDot, onOpenChat, onOpenDot }: INoticesOptions) => {
   setNoticesPerson(person);
   const notices = useNoticeList();
   // The person's notices, reads and switches live in a database: the cache above follows it.
@@ -217,10 +223,12 @@ export const useNotices = ({ person, currentId, onOpenChat }: INoticesOptions) =
   const current = useRef(currentId);
   useEffect(() => setLookingAt(currentId), [currentId]);
   const open = useRef(onOpenChat);
+  const openDot = useRef(onOpenDot);
   // Before the effects below, which read them.
   useEffect(() => {
     current.current = currentId;
     open.current = onOpenChat;
+    openDot.current = onOpenDot;
   });
 
   useEffect(() => unlockSound(), []);
@@ -299,6 +307,21 @@ export const useNotices = ({ person, currentId, onOpenChat }: INoticesOptions) =
     };
   }, [currentId, notices]);
 
+  // Metis in front of the person is read: its notices clear as well.
+  useEffect(() => {
+    if (!onDot) return;
+    const clear = () => {
+      if (pageVisible()) clearLinkNotices('/dot');
+    };
+    clear();
+    window.addEventListener('focus', clear);
+    document.addEventListener('visibilitychange', clear);
+    return () => {
+      window.removeEventListener('focus', clear);
+      document.removeEventListener('visibilitychange', clear);
+    };
+  }, [onDot, notices]);
+
   // A click on a push of the runtime (the service worker tells the page) opens its chat here.
   useEffect(() => {
     const onOpen = (event: Event) => {
@@ -316,7 +339,12 @@ export const useNotices = ({ person, currentId, onOpenChat }: INoticesOptions) =
     let gone = false;
     void nativeShell().then((native) => {
       if (gone || !native?.has('notify.open')) return;
-      stop = native.on('notify.open', (click) => openClicked(click, open.current));
+      stop = native.on('notify.open', (click) =>
+        openClicked(click, open.current, (url) => {
+          if (url === '/dot' && openDot.current) openDot.current();
+          else window.location.assign(url);
+        }),
+      );
     });
     return () => {
       gone = true;
@@ -325,6 +353,12 @@ export const useNotices = ({ person, currentId, onOpenChat }: INoticesOptions) =
   }, []);
 
   const onOpen = useCallback((notice: INotice) => {
+    if (notice.chatId === '') {
+      dismissNotice(notice.key);
+      if (notice.link === '/dot' && openDot.current) openDot.current();
+      else if (notice.link) window.location.assign(notice.link);
+      return;
+    }
     clearChatNotices(notice.chatId);
     if (notice.chatId === SAMPLE_CHAT) return;
     open.current(notice.chatId);

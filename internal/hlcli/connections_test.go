@@ -187,3 +187,15 @@ func TestNativeAccountSelectionCommands(t *testing.T) {
 		})
 	}
 }
+
+func TestConnectionRefusalJSON(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"bad-request","detail":"State is required"}`))
+	}))
+	defer srv.Close()
+	r := runConn(t, srv.URL, "issue", "create", "--conn", "fixture", "--project", "DEMO", "--title", "Test", "--json")
+	if r.code == 0 || !strings.Contains(r.errs, `"error":"bad-request"`) || !strings.Contains(r.errs, `"detail":"State is required"`) {
+		t.Fatalf("refusal: %#v", r)
+	}
+}

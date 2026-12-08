@@ -162,9 +162,11 @@ hundred connections do not put thousands of tool descriptions into every chat:
 | `search_tools(query)` | ranks the tools of every turned-on connection by the words of the task (Russian or English); names catalog services that are not connected but would fit |
 | `connections(query?)` | the connections in one line each; with a query, the matching ones with their tools |
 | `tool_schema(connection, tool)` | the tool's input schema, read live (kept 10 minutes) |
-| `call(connection, tool, arguments)` | calls it; a failure on the way is tried once more (OAuth token refreshed, local process restarted); an answer over 12 000 characters is saved to a file and only its start comes back with the path |
+| `call(connection, tool, arguments)` | calls it on the account selected by its connection ID. Setup may be retried before dispatch. If the answer is lost after dispatch, check what the call changed before trying again. An answer over 12 000 characters is saved to a file and only its start comes back with the path |
 | `api_request(connection, method, path, query, body)` | a request to an API connection with the person's keys |
-| `manage(connection, check|on|off)` | checks a connection again, turns it on or off |
+| `manage(connection, action)` | checks a connection again (`check`) or turns it `on` or `off` |
+| `connection_add(…)` | plans a custom connection and asks the person to approve it. Available when the chat can ask for confirmation |
+| `trigger_add(…)` | discovers, drafts and verifies a trigger. Applying it requires the person’s approval. Available when the chat has the trigger planner and can ask for confirmation |
 
 The hub and the servers through the proxy come with the runtime's token in a header, never with a sign-in. The agent
 of a chat with apps (behind the apps' wall) gets neither: it reads an app's content, and through them it could call

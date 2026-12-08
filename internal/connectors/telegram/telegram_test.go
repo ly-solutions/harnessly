@@ -379,7 +379,8 @@ func TestGroupAddedByAStrangerIsLeft(t *testing.T) {
 	if e := h.events()[0]; e.Mine || e.Facts["chat"] != "group" {
 		t.Fatalf("group event: %+v", e)
 	}
-	// Writing to the group waits for the person's yes.
+	// When confirmation is enabled, writing to the group waits for the person's yes.
+	s.ConfirmActions = func() bool { return true }
 	p, err := s.Propose(conn.ID, "send", map[string]string{"chat": "-200", "text": "Friday works"}, "", connectors.By{Conv: "c1"})
 	if err != nil || p.State != connectors.Waiting {
 		t.Fatalf("send to a group: %+v %v", p, err)
@@ -423,6 +424,7 @@ func init() { connectors.Register(outward{}) }
 func TestApprovalInTelegramRunsOnce(t *testing.T) {
 	w := newWorld(t)
 	s, _, _ := w.start(t)
+	s.ConfirmActions = func() bool { return true }
 	bind(t, w, s, map[string]string{})
 	mail, err := s.Connect(context.Background(), "tg-test-mail", "", nil)
 	if err != nil {

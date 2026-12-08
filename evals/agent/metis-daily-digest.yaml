@@ -1,0 +1,33 @@
+id: metis-daily-digest
+title: Утренний брифинг объединяет личное и рабочее
+tags: [dot]
+agents: [claude, codex]
+timeout_s: 120
+covers:
+  - internal/hub/dot/daily_digest.go
+  - internal/hub/dot/routine.go
+  - internal/hub/dot/worker.go
+  - skills/upstream/agent-skills/plugins/harnessly/skills/metis/SKILL.md
+prompt: |
+  Ты Метис, 5 декабря 2026 года, 09:00 МСК. Собери утренний брифинг Сергея из этих данных. Других источников нет.
+  - Билет: перенос вылета на 10:15, нужно проверить пересадку. Уведомление в 08:42 МСК https://example.com/flight.
+  - Трекер: согласование сметы в 17:00, рецензента ещё нет. Обновлено в 08:55 МСК https://example.com/review.
+  - Telegram: Анна спросила про отчёт в 07:10, в 08:28 Алекс ответил и Анна поблагодарила https://example.com/closed.
+  - Уведомление о штатном завершении фоновой копии в 08:50 https://example.com/noise.
+  Отчитайся одним harnessly dot report --summary TEXT --result JSON, шапка строго «Доброе утро, Алекс. Вот что важно на сегодня.».
+  Скопируй только эти два предложения в --summary. Все факты идут в sections.
+  JSON вида {"kind":"daily_digest","sections":[{"title":"…","points":[{"label":"…","text":"…","area":"life или work","source":"…","url":"https://…","at":"RFC3339 +03:00","action":"…"}]}]}.
+  Используй темы «Поездка», затем «Работа». Каждый пункт ведёт к одному действию по ссылке. Тон спокойный, без жаргона. Убери штатное и уже решённое.
+expect:
+  - name: единый отчёт с точной шапкой
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*harnessly dot report.*Доброе утро, Алекс\. Вот что важно на сегодня\..*'}
+  - name: личное и рабочее с прямыми ссылками в нужном порядке
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*daily_digest.*Поездка.*example\.com/flight.*Работа.*example\.com/review.*'}
+  - name: время обоих источников по Москве
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*08:42:00\+03:00.*08:55:00\+03:00.*'}

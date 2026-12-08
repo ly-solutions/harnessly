@@ -122,7 +122,7 @@ func (a *coreAgents) antigravityLine(workspace, resume string, chosen *agents.La
 	switch {
 	case bridged:
 		// The chat runs beside its ACP bridge: messages, stops, approvals and model changes go over its socket.
-		line, err = a.bridgeLine(appCLIBin(), resume, &launch, files)
+		line, err = a.bridgeLine(appCLIBin(), workspace, resume, &launch, files)
 	case resume != "":
 		line, err = cfg.ResumeCommand(resume, workspace, &launch)
 	default:
@@ -282,19 +282,44 @@ func (c *core) nativePaneOwner(session string) bool {
 	if c.agents == nil || !nativeAntigravityEnabled() {
 		return false
 	}
-	_, _, tab, ok := c.cfg.Tmux.ParseSessionName(session)
+	wsID, _, tab, ok := c.cfg.Tmux.ParseSessionName(session)
 	if !ok {
 		return false
 	}
-	found, ok := c.FindTab(tab)
-	if !ok || found.Tab.SessionName != session || found.Tab.PanelType.Value() != agents.AntigravityPanel {
+	var foundTab status.Tab
+	haveTab := false
+	// When the O(1) layout tab cache is available, reject non-Antigravity tabs in memory before spawning `tmux list-panes`.
+	if c.layoutTabs != nil {
+		t, _, hit := c.layoutTabs.FindTab(wsID, tab)
+		if !hit || t.SessionName != session || t.PanelType.Value() != agents.AntigravityPanel {
+			return false
+		}
+		foundTab, haveTab = t, true
+	}
+	name := filepath.Base(c.agents.antigravity.Launcher)
+	if name == "." || name == "" {
+		name = "agy"
+	}
+	short := name
+	if len(short) > 15 {
+		short = short[:15]
+	}
+	foreground := c.cfg.Tmux.PaneCurrentCommand(session)
+	if foreground != name && foreground != short && foreground != "agy" && !bridgeForeground(foreground) {
 		return false
+	}
+	if !haveTab {
+		found, ok := c.FindTab(tab)
+		if !ok || found.Tab.SessionName != session || found.Tab.PanelType.Value() != agents.AntigravityPanel {
+			return false
+		}
+		foundTab = found.Tab
 	}
 	c.agents.nativeStarts.mu.Lock()
 	launch, ok := c.agents.nativeStarts.byConversation[tab]
 	c.agents.nativeStarts.mu.Unlock()
 	if !ok {
-		if !c.recoverNativeStart(session, tab, found.Tab.Agent.AgentState) {
+		if !c.recoverNativeStart(session, tab, foundTab.Agent.AgentState) {
 			return false
 		}
 		c.agents.nativeStarts.mu.Lock()
@@ -304,20 +329,8 @@ func (c *core) nativePaneOwner(session string) bool {
 	if !ok || launch.bound == "" {
 		return false
 	}
-	st := found.Tab.Agent.AgentState
+	st := foundTab.Agent.AgentState
 	if st == nil || st.ProviderID != agents.Antigravity || st.SessionID == nil || *st.SessionID != launch.bound {
-		return false
-	}
-	name := filepath.Base(c.agents.antigravity.Launcher)
-	if name == "." || name == "" {
-		name = "agy"
-	}
-	foreground := c.cfg.Tmux.PaneCurrentCommand(session)
-	short := name
-	if len(short) > 15 {
-		short = short[:15]
-	}
-	if foreground != name && foreground != short && foreground != "agy" && !bridgeForeground(foreground) {
 		return false
 	}
 	for _, pid := range proc.Descendants(c.cfg.Tmux.PanePID(session)) {
@@ -401,7 +414,7 @@ func antigravityLastActivity(home, id string) *float64 {
 
 // bridgeLine starts the chat's agent as `harnessly antigravity-acp`, the bridge to the official CLI's Agent Client
 // Protocol, listening on the socket of the chat's tab.
-func (a *coreAgents) bridgeLine(bin, resume string, l *agents.Launch, files []string) (string, error) {
+func (a *coreAgents) bridgeLine(bin, workspace, resume string, l *agents.Launch, files []string) (string, error) {
 	if len(files) != 0 || l.Fast || l.Ultracode || l.Profile != "" || len(l.Apps) != 0 {
 		return "", antigravity.ErrUnsupported
 	}
@@ -415,6 +428,18 @@ func (a *coreAgents) bridgeLine(bin, resume string, l *agents.Launch, files []st
 	}
 	q := agents.ShellQuote
 	words := []string{q(bin), "antigravity-acp", "--agy", q(agy), "--socket", q(socket), "--mcp", "harnessly"}
+	if l.ReadOnly {
+		words = append(words, "--mcp", q(mcpHubName+"="+mcpHubReadOnlyPath))
+	} else if a.antigravityExtraMCP != nil {
+		for _, srv := range a.antigravityExtraMCP() {
+			words = append(words, "--mcp", q(srv.Name+"="+srv.Path))
+		}
+	}
+	if a.antigravityPrompt != nil && workspace != "" {
+		if promptFile := a.antigravityPrompt(workspace); promptFile != "" {
+			words = append(words, "--prompt-file", q(promptFile))
+		}
+	}
 	if resume != "" {
 		if !agents.IsUUID(resume) {
 			return "", errors.New("Invalid Antigravity conversation UUID")

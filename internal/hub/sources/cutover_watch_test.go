@@ -299,6 +299,7 @@ func TestNewInteractiveBotPairsAndAnswersOnOrigin(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("reply not delivered")
 	}
+	a.svc.ConfirmActions = func() bool { return true }
 	p, err := a.svc.Propose(c.ID, "send", map[string]string{"chat": "group", "text": "test"}, "test", connectors.By{})
 	if err != nil {
 		t.Fatal(err)

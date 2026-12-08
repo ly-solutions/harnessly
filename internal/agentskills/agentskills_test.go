@@ -488,3 +488,42 @@ func TestNoHeavyLaunchersWhenOff(t *testing.T) {
 		t.Error("launchers written while Heavy is off")
 	}
 }
+
+func TestProvisionAntigravitySkills(t *testing.T) {
+	d := newDirs(t)
+	agyCfg := filepath.Join(t.TempDir(), ".gemini", "config")
+	// User's own skill must remain untouched.
+	custom := filepath.Join(agyCfg, "skills", "my-custom", "SKILL.md")
+	if err := os.MkdirAll(filepath.Dir(custom), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(custom, []byte("mine"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	o := d.opts(true, true)
+	o.AntigravityConfigDir = agyCfg
+	o.Source = fakeSource("1", false)
+	if _, err := Provision(o); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"harnessly", "apps", "widgets", "metis", "boards", "artifacts"} {
+		p := filepath.Join(agyCfg, "skills", name, "SKILL.md")
+		if !exists(p) {
+			t.Errorf("missing antigravity skill %s", p)
+		}
+	}
+	if read(t, custom) != "mine" {
+		t.Fatal("user skill was modified")
+	}
+	// Turning boards off removes boards skill for antigravity too, leaving custom skill intact.
+	o.Boards = false
+	if _, err := Provision(o); err != nil {
+		t.Fatal(err)
+	}
+	if exists(filepath.Join(agyCfg, "skills", "boards", "SKILL.md")) {
+		t.Error("boards skill left behind for antigravity")
+	}
+	if read(t, custom) != "mine" {
+		t.Fatal("user skill removed")
+	}
+}

@@ -148,3 +148,43 @@ func TestReadStepKeepsTheEnvironment(t *testing.T) {
 		t.Fatalf("no failing-closed read guard: %+v", pre)
 	}
 }
+
+func TestRestrictedGPTUsesRelaySettingsAndRetainsDeny(t *testing.T) {
+	c := testConfig(t)
+	dir := t.TempDir()
+	c.HooksPath = filepath.Join(dir, "native.json")
+	profile := filepath.Join(dir, "relay.json")
+	if err := os.WriteFile(profile, []byte(`{"env":{"ANTHROPIC_BASE_URL":"http://localhost:9999"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c.Profiles = fixedProfile{path: profile}
+	l := launch("gpt-6-luna", "")
+	l.Profile = "gpt"
+	l.ReadOnly = true
+	got, err := c.Flags("work", l, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := strings.Fields(got)
+	raw, err := os.ReadFile(strings.Trim(f[slices.Index(f, "--settings")+1], "'"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s struct {
+		Env         map[string]string
+		Permissions struct{ Deny []string }
+	}
+	if err = json.Unmarshal(raw, &s); err != nil {
+		t.Fatal(err)
+	}
+	if s.Env["ANTHROPIC_BASE_URL"] != "http://localhost:9999" || !slices.Contains(s.Permissions.Deny, "Write") || !strings.Contains(got, "--permission-mode dontAsk") {
+		t.Fatal("restricted launch lost transport or restrictions")
+	}
+}
+
+func (f fixedProfile) SubscriptionSettings(profile, model, hooks string) (string, error) {
+	if profile != "gpt" {
+		return "", ErrNoProfiles
+	}
+	return f.ClaudeSettings(profile, model, hooks)
+}

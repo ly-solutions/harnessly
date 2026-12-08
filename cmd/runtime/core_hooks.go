@@ -136,8 +136,14 @@ func (s codexSink) CodexSession(session string, info agents.SessionInfo, _ bool)
 
 // FindTab is a layout tab by id, with its workspace (coreapi.TabLookup).
 func (c *core) FindTab(tabID string) (coreapi.FoundTab, bool) {
-	layouts := coreLayouts{store: c.store}
+	layouts := coreLayouts{store: c.store, cache: c.layoutTabs}
 	for _, ws := range layouts.Workspaces() {
+		if c.layoutTabs != nil {
+			if tab, cwd, ok := c.layoutTabs.FindTab(ws.ID, tabID); ok {
+				return coreapi.FoundTab{WorkspaceID: ws.ID, Directories: ws.Directories, Tab: tab, Cwd: cwd}, true
+			}
+			continue
+		}
 		layout := c.store.Layout(ws.ID)
 		if layout == nil {
 			continue

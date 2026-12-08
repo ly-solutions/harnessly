@@ -13,6 +13,7 @@ import type {
   ToolEntry,
 } from '@/next/features/chat/types';
 import { ImageCard, ImageHost, imageEntryOf } from '@/next/features/chat/image-card';
+import BrowserCard, { isBrowserTool } from '@/next/features/chat/browser-card';
 import SubsBlock from '@/next/features/subagents/subs-block';
 import WorkflowCard from '@/next/features/workflows/workflow-card';
 import PeerNotes from '@/next/features/chat/peer-note';
@@ -56,6 +57,7 @@ const TOOL_KINDS = [
   },
   { re: /^(grep|glob|search|ls|find)/i, icon: 'search', key: 'next.tool.search' },
   { re: /^(web|fetch)/i, icon: 'globe', key: 'next.tool.web' },
+  { re: /^chrome_/i, icon: 'agent-browser', key: 'next.tool.browser' },
   { re: /^(task|agent)/i, icon: 'workflow', key: 'next.tool.agent' },
   { re: /^(todo|plan|update_plan)/i, icon: 'list-checks', key: 'next.tool.plan' },
 ] as const satisfies readonly { re: RegExp; icon: TIconName; key: string }[];
@@ -435,6 +437,7 @@ const GROUP_FROM = 3;
 type TStepNode =
   | { kind: 'entry'; entry: Entry }
   | { kind: 'tools'; tools: ToolEntry[] }
+  | { kind: 'browser'; tools: ToolEntry[] }
   | { kind: 'subs'; agents: SubagentEntry[] }
   | { kind: 'workflow'; entry: ToolEntry };
 
@@ -500,6 +503,13 @@ export const groupSteps = (rawSteps: Entry[], live: boolean): TStepNode[] => {
     if (isWorkflowCall(entry)) {
       flush(false);
       out.push({ kind: 'workflow', entry });
+      return;
+    }
+    if (entry.t === 'tool' && isBrowserTool(entry)) {
+      flush(false);
+      const prev = out.at(-1);
+      if (prev?.kind === 'browser') prev.tools.push(entry);
+      else out.push({ kind: 'browser', tools: [entry] });
       return;
     }
     // A message to another agent stays in view: it is not folded into «K actions».
@@ -613,15 +623,30 @@ const Step = ({ entry, renderGate }: { entry: Entry; renderGate?: (permissionId:
   }
 };
 
-const Steps = ({ steps, live, renderGate }: IStepsProps) => (
-  <>
-    {groupSteps(steps, live).map((node) => {
-      if (node.kind === 'tools') return <ToolGroup key={node.tools[0].id} tools={node.tools} />;
-      if (node.kind === 'subs') return <SubsBlock key={node.agents[0].id} agents={node.agents} />;
-      if (node.kind === 'workflow') return <WorkflowCard key={node.entry.id} entry={node.entry} />;
-      return <Step key={node.entry.id} entry={node.entry} renderGate={renderGate} />;
-    })}
-  </>
-);
+const Steps = ({ steps, live, renderGate }: IStepsProps) => {
+  const nodes = groupSteps(steps, live);
+  let lastBrowser = -1;
+  for (let i = nodes.length - 1; i >= 0; i--) {
+    if (nodes[i].kind === 'browser') {
+      lastBrowser = i;
+      break;
+    }
+  }
+  return (
+    <>
+      {nodes.map((node, index) => {
+        if (node.kind === 'tools') return <ToolGroup key={node.tools[0].id} tools={node.tools} />;
+        if (node.kind === 'browser') {
+          const active =
+            live && (index === lastBrowser || node.tools.some((entry) => entry.ok === undefined));
+          return <BrowserCard key={node.tools[0].id} tools={node.tools} live={active} />;
+        }
+        if (node.kind === 'subs') return <SubsBlock key={node.agents[0].id} agents={node.agents} />;
+        if (node.kind === 'workflow') return <WorkflowCard key={node.entry.id} entry={node.entry} />;
+        return <Step key={node.entry.id} entry={node.entry} renderGate={renderGate} />;
+      })}
+    </>
+  );
+};
 
 export default memo(Steps);

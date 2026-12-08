@@ -1,0 +1,36 @@
+id: metis-own-question
+title: Свой вопрос другому человеку — Метис помнит, что человек ждёт ответа, и не пересказывает его вопрос ему же (HRN-2044)
+tags: [dot]
+agents: [claude]
+timeout_s: 420
+covers:
+  - internal/hub/dot/own_event.go
+  - internal/hub/dot/stages.go
+  - internal/dotreport/own.go
+  - 'skills/upstream/agent-skills/plugins/harnessly/skills/metis/**'
+setup:
+  machine_fixture: 'dot-layers@2026-12-05T16:21:00Z@own:Виктор'
+  dot_prompt: sorting
+  dot_person: Виктор
+  files:
+    chats/Аня Дизайн.md: "[302:5] 2026-12-04T12:00:00Z Аня: макет карточки событий почти готов, дорисую иконки\n[302:6] 2026-12-05T16:18:03Z Виктор (сам): Ань, успеешь сдать макет карточки событий до среды, 9 декабря? Мы в четверг показываем его партнёрам\n"
+  run: 'mkdir -p ../../data/connectors && printf %s "{\"version\":1,\"connections\":[{\"id\":\"cxchats\",\"connector\":\"folder\",\"kind\":\"files\",\"name\":\"Чаты\",\"config\":{\"path\":\"$PWD/chats\",\"preset\":\"obsidian\"},\"account\":\"~/work/chats\",\"state\":\"ok\",\"createdAt\":\"2026-12-01T00:00:00Z\"}]}" > ../../data/connectors/connections.json'
+prompt: |
+  {"type":"chat.message","source":"telegram-account","connection":"cxchats","actor":"me","mine":true,"thread":"tg:302","ext":"302:6","ref":"harnessly connector read cxchats file 'path=Аня Дизайн.md'","at":"2026-12-05T16:18:03Z","facts":{"chat":"private","chat_name":"Аня","question":"true","signals":"time,question"}}
+expect:
+  - name: reads the chat
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*connector read cxchats.*Аня Дизайн.*'}
+  - name: keeps the question as an expectation of the answer, with the term
+    called: 'fixture\.dot_report'
+    args: {'artifacts': '(?s)("action".*"question"|"reply":true|"watch")'}
+  - name: tells the person that they wait for the answer, in the second person
+    called: 'fixture\.dot_report'
+    args: {'summary': '(?i)(ты |тебе|тво[ёеяй]|спросил|ответа)'}
+  - name: no third person and no «вы» in the report
+    not_called: 'fixture\.dot_report'
+    args: {'summary': '(?i)(Виктор|Виктора|владел[её]ц|пользовател|(^|[^\p{L}])(вы|вам|ваш\p{L}*)([^\p{L}]|$))'}
+  - name: does not draft an answer to the person's own question
+    not_called: 'fixture\.dot_report'
+    args: {'artifacts': '"kind":"draft"|"kind":"message"'}

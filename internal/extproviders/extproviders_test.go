@@ -347,3 +347,32 @@ func TestProviderListsEffortCapabilities(t *testing.T) {
 		t.Fatalf("unavailable/unknown: %+v", got[1:])
 	}
 }
+
+// OpenRouter lists the levels in "reasoning": gpt-like models get their levels and default, a model whose
+// reasoning is only on or off (Nemotron) has none to pick, and a model with no metadata stays unknown.
+func TestOpenRouterReasoningEfforts(t *testing.T) {
+	got, ok := parseModels([]byte(`{"data":[
+		{"id":"a/gpt","reasoning":{"mandatory":false,"default_enabled":true,"supported_efforts":["xhigh","high","medium","low","none"],"default_effort":"medium"}},
+		{"id":"b/claude","reasoning":{"mandatory":true,"supported_efforts":["max","xhigh","high","medium","low"],"default_effort":"high"}},
+		{"id":"c/nemotron","reasoning":{"mandatory":false,"default_enabled":true,"supports_max_tokens":true}},
+		{"id":"d/plain","reasoning":null},
+		{"id":"e/odd","reasoning":{"supported_efforts":["minimal"],"default_effort":"minimal"}} ]}`))
+	if !ok || len(got) != 5 {
+		t.Fatalf("models: %+v", got)
+	}
+	if strings.Join(got[0].Efforts, ",") != "low,medium,high,xhigh" || got[0].DefaultEffort != "medium" || !got[0].EffortKnown {
+		t.Fatalf("gpt: %+v", got[0])
+	}
+	if strings.Join(got[1].Efforts, ",") != "low,medium,high,xhigh,max" || got[1].DefaultEffort != "high" {
+		t.Fatalf("claude: %+v", got[1])
+	}
+	if !got[2].EffortKnown || len(got[2].Efforts) != 0 || got[2].DefaultEffort != "" {
+		t.Fatalf("toggle only: %+v", got[2])
+	}
+	if got[3].EffortKnown || !got[4].EffortKnown || len(got[4].Efforts) != 0 || got[4].DefaultEffort != "" {
+		t.Fatalf("plain/odd: %+v %+v", got[3], got[4])
+	}
+	if _, err := cleanModels(got); err != nil {
+		t.Fatalf("clean: %v", err)
+	}
+}

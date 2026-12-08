@@ -565,24 +565,47 @@ func (s *Service) saveRoutineReport(ctx context.Context, rule Rule, rep Report, 
 		said = OutcomeOK
 	}
 	day := s.now().In(routineZone(rule))
-	res := RoutineResult{Summary: clip(strings.TrimSpace(rep.Summary), 2000), Body: clip(rep.Body, maxBody), Artifacts: cleanArtifacts(rep.Artifacts),
+	baseResult := RoutineResult{Summary: clip(strings.TrimSpace(rep.Summary), 2000), Body: clip(rep.Body, maxBody), Artifacts: cleanArtifacts(rep.Artifacts),
 		Delivered: rep.Delivered, Error: clip(rep.Error, 2000), Model: s.routineModel(rule), Manual: strings.HasPrefix(fingerprint, "manual:"), Said: said}
-	outcome := said
-	if outcome == OutcomeOK {
-		res.Checks = runChecks(rule.Routine, rep, day)
-		for _, c := range res.Checks {
-			if !c.OK {
-				outcome = OutcomeFailed
-				if res.Error == "" {
-					res.Error = "Проверка не прошла: " + c.Label
+	now := s.now()
+	err := s.db.TxRetry(ctx, func(tx store.Store) error {
+		q := tx.Q()
+		res := baseResult
+		outcome := said
+		if workerID != "" && outcome == OutcomeQuiet {
+			for _, artifact := range res.Artifacts {
+				if artifact.Kind != "doc" || !strings.HasPrefix(artifact.URL, "https://") {
+					continue
+				}
+				// Serialize the document lookup and result write for concurrent runs of this routine.
+				if s.db.Driver() == store.Postgres {
+					var ruleID string
+					if err := q.QueryRow(ctx, `SELECT id FROM automation_rules WHERE id = ? FOR UPDATE`, rule.ID).Scan(&ruleID); err != nil {
+						return err
+					}
+				}
+				seen, err := hasRoutineDocument(ctx, q, rule.ID, artifact.URL)
+				if err != nil {
+					return err
+				}
+				if !seen {
+					outcome = OutcomeOK
+					break
 				}
 			}
 		}
-	}
-	raw, _ := json.Marshal(res)
-	now := s.now()
-	err := s.db.Tx(ctx, func(tx store.Store) error {
-		q := tx.Q()
+		if outcome == OutcomeOK {
+			res.Checks = runChecks(rule.Routine, rep, day)
+			for _, c := range res.Checks {
+				if !c.OK {
+					outcome = OutcomeFailed
+					if res.Error == "" {
+						res.Error = "Проверка не прошла: " + c.Label
+					}
+				}
+			}
+		}
+		raw, _ := json.Marshal(res)
 		r, err := q.Exec(ctx, `UPDATE automation_runs SET status = 'done', outcome = ?, result = ?, summary = ?, bug_issue_id = ?, mr_url = ?, error = ?, finished_at = ?
 			WHERE id = ? AND status = 'running' AND COALESCE(dot_worker_id, '') = ?`, outcome, string(raw), res.Summary,
 			nullable(rep.BugIssueID), nullable(rep.MRURL), nullable(res.Error), store.Ms(now), rep.RunID, workerID)

@@ -202,7 +202,7 @@ describe('Settings → Connections', () => {
     expect(accountRows('Telegram bot')).toHaveLength(1);
   });
 
-  it('reports OAuth scopes and connector confirmation grants separately from unknown grants', async () => {
+  it('reports OAuth scopes and connector grants (read-write by default, confirm when enabled) separately from unknown grants', async () => {
     stub.loadMcp.mockResolvedValueOnce(
       ready({ servers: [{ ...mcp, auth: 'oauth', scopes: ['read:issues', 'write:comments'] }], catalog: [] }),
     );
@@ -213,7 +213,7 @@ describe('Settings → Connections', () => {
     expect(screen.getByText('write:comments')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'My connections' }));
     fireEvent.click(accountRows('Telegram bot')[0]!);
-    expect(screen.getByText('Reading; external actions require confirmation in chat')).toBeTruthy();
+    expect(screen.getByText('Read and write')).toBeTruthy();
   });
 
   it('reports a route problem separately from declared operations and retries only the failing feed', async () => {
@@ -224,7 +224,7 @@ describe('Settings → Connections', () => {
     expect(within(row).getByText('No route')).toBeTruthy();
     fireEvent.click(row);
     expect(screen.getByText('Send through the bot')).toBeTruthy();
-    expect(screen.getByText('Reading; external actions require confirmation in chat')).toBeTruthy();
+    expect(screen.getByText('Read and write')).toBeTruthy();
     expect(stub.loadMcp).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     fireEvent.click(screen.getByRole('button', { name: 'My connections' }));

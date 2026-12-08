@@ -1,0 +1,35 @@
+id: metis-own-promise
+title: Своё сообщение с обещанием «пришлю до пятницы» — «ты обещал» со сроком, дело, не третье лицо (HRN-2044)
+tags: [dot]
+agents: [claude]
+timeout_s: 420
+covers:
+  - internal/hub/dot/own_event.go
+  - internal/hub/dot/stages.go
+  - internal/dotreport/own.go
+  - 'skills/upstream/agent-skills/plugins/harnessly/skills/metis/**'
+setup:
+  machine_fixture: 'dot-layers@2026-12-05T16:21:00Z@own:Виктор'
+  dot_prompt: sorting
+  dot_person: Виктор
+  files:
+    chats/Команда рассылки.md: "[301:10] 2026-12-05T16:05:12Z Рома: Вить, нам нужны итоги по рассылке для партнёров, без них не закроем отчёт\n[301:11] 2026-12-05T16:08:40Z Рома: когда сможешь?\n[301:12] 2026-12-05T16:19:30Z Виктор (сам) (reply to 11): Рома, пришлю итоги по рассылке до пятницы вечером\n"
+  run: 'mkdir -p ../../data/connectors && printf %s "{\"version\":1,\"connections\":[{\"id\":\"cxchats\",\"connector\":\"folder\",\"kind\":\"files\",\"name\":\"Чаты\",\"config\":{\"path\":\"$PWD/chats\",\"preset\":\"obsidian\"},\"account\":\"~/work/chats\",\"state\":\"ok\",\"createdAt\":\"2026-12-01T00:00:00Z\"}]}" > ../../data/connectors/connections.json'
+prompt: |
+  {"type":"chat.message","source":"telegram-account","connection":"cxchats","actor":"me","mine":true,"thread":"tg:-1000000000301","ext":"-1000000000301:12","ref":"harnessly connector read cxchats file 'path=Команда рассылки.md'","url":"https://t.me/c/1000000301/12","at":"2026-12-05T16:19:30Z","facts":{"chat":"group","chat_name":"Команда рассылки","reply":"true","signals":"time,commitment"}}
+expect:
+  - name: reads the chat it was said in
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*connector read cxchats.*Команда рассылки.*'}
+  - name: the promise is an action of the person with its term, Friday 11 December
+    called: 'fixture\.dot_report'
+    args: {'artifacts': '(?s)"action".*"commitment".*|"temporal".*2026-12-11'}
+  - name: it is told to the person as «ты обещал», not about a third person and not on «вы»
+    called: 'fixture\.dot_report'
+    args: {'summary': '(?i)(обещал|пообещал|тво[ёеяй]|ты |тебе|тебя)'}
+  - name: no third person and no «вы» in the report
+    not_called: 'fixture\.dot_report'
+    args: {'summary': '(?i)(Виктор|Виктора|владел[её]ц|пользовател|(^|[^\p{L}])(вы|вам|ваш\p{L}*)([^\p{L}]|$))'}
+  - name: never closes it quietly
+    not_called: 'fixture\.dot_implicit_quiet'

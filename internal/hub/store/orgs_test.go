@@ -199,7 +199,10 @@ func TestMigrationsAreAdditive(t *testing.T) {
 		"0079_usage_session_sums.sql": regexp.MustCompile(`(?is)^INSERT INTO usage_session_sums `),
 		"0050_provider_servers.sql":   regexp.MustCompile(`(?is)^(INSERT INTO (machine_resource_conflicts|provider_servers) |UPDATE machine_resources SET external_id = '' WHERE machine_id IN \(SELECT machine_id FROM machine_resource_conflicts\))`),
 		// Copies pilot routines into new watch rows and mapping rows. It never updates the original routine.
-		"0117_dot_routines.sql": regexp.MustCompile(`(?is)^INSERT INTO (dot_watch_items \(id, user_id, kind, title, source_kind, status, created_at, updated_at, routine_state\)|dot_routines \(rule_id, item_id, source, instruction, settings\))\s+SELECT `),
+		// Removes the feed lines «Метис не смог завершить проверку» of the placement outage; their runs are
+		// retried instead. Only those two exact texts of Metis, nothing a person wrote.
+		"0129_dot_failure_notes_cleanup.sql": regexp.MustCompile(`(?is)^DELETE FROM dot_messages\s+WHERE role = 'dot'\s+AND body IN \('Метис не смог `),
+		"0117_dot_routines.sql":              regexp.MustCompile(`(?is)^INSERT INTO (dot_watch_items \(id, user_id, kind, title, source_kind, status, created_at, updated_at, routine_state\)|dot_routines \(rule_id, item_id, source, instruction, settings\))\s+SELECT `),
 	}
 	entries, err := migrationFiles.ReadDir("migrations")
 	if err != nil {

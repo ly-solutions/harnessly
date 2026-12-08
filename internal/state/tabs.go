@@ -147,28 +147,32 @@ func Value(v any) *any { return &v }
 // UpdateTabAgentState stores what changed of a tab's conversation and its last prompt.
 func (s *Store) UpdateTabAgentState(sessionName string, p Provider, st AgentState) error {
 	return s.mutateTab(sessionName, func(tab *jsvalue.Object) bool {
-		changed := false
-		for _, f := range []struct {
-			field string
-			v     *any
-		}{{"sessionId", st.SessionID}, {"jsonlPath", st.JsonlPath}, {"summary", st.Summary}} {
-			if f.v == nil {
-				continue
-			}
-			if cur, defined := p.readField(tab, f.field); !defined || !jsvalue.SameValue(cur, *f.v) {
-				p.write(tab, f.field, *f.v)
-				changed = true
-			}
-		}
-		if st.LastUserMessage != nil {
-			cur, has := tab.Get("lastUserMessage")
-			if !has || !jsvalue.SameValue(cur, *st.LastUserMessage) {
-				tab.Set("lastUserMessage", *st.LastUserMessage)
-				changed = true
-			}
-		}
-		return changed
+		return applyTabAgentState(tab, p, st)
 	})
+}
+
+func applyTabAgentState(tab *jsvalue.Object, p Provider, st AgentState) bool {
+	changed := false
+	for _, f := range []struct {
+		field string
+		v     *any
+	}{{"sessionId", st.SessionID}, {"jsonlPath", st.JsonlPath}, {"summary", st.Summary}} {
+		if f.v == nil {
+			continue
+		}
+		if cur, defined := p.readField(tab, f.field); !defined || !jsvalue.SameValue(cur, *f.v) {
+			p.write(tab, f.field, *f.v)
+			changed = true
+		}
+	}
+	if st.LastUserMessage != nil {
+		cur, has := tab.Get("lastUserMessage")
+		if !has || !jsvalue.SameValue(cur, *st.LastUserMessage) {
+			tab.Set("lastUserMessage", *st.LastUserMessage)
+			changed = true
+		}
+	}
+	return changed
 }
 
 // UpdateTabAgentSessionID stores a tab's conversation id (nil clears it).
@@ -233,22 +237,138 @@ func (s *Store) UpdateTabLastUserMessage(sessionName string, message any) error 
 // (stored as null when absent).
 func (s *Store) UpdateTabCliStatus(sessionName string, cliState string, dismissedAt *any, lastEventName any) error {
 	return s.mutateTab(sessionName, func(tab *jsvalue.Object) bool {
-		curState, _ := tab.Get("cliState")
-		curDismissed, hasDismissed := tab.Get("dismissedAt")
-		curEvent, _ := tab.Get("lastEventName")
-		sameDismissed := (dismissedAt == nil && !hasDismissed) || (dismissedAt != nil && hasDismissed && jsvalue.SameValue(curDismissed, *dismissedAt))
-		if curState == cliState && sameDismissed && jsvalue.SameValue(curEvent, lastEventName) {
-			return false
-		}
-		tab.Set("cliState", cliState)
-		if dismissedAt == nil {
-			tab.Delete("dismissedAt")
-		} else {
-			tab.Set("dismissedAt", *dismissedAt)
-		}
-		tab.Set("lastEventName", lastEventName)
-		return true
+		return applyTabCliStatus(tab, cliState, dismissedAt, lastEventName)
 	})
+}
+
+func applyTabCliStatus(tab *jsvalue.Object, cliState string, dismissedAt *any, lastEventName any) bool {
+	curState, _ := tab.Get("cliState")
+	curDismissed, hasDismissed := tab.Get("dismissedAt")
+	curEvent, _ := tab.Get("lastEventName")
+	sameDismissed := (dismissedAt == nil && !hasDismissed) || (dismissedAt != nil && hasDismissed && jsvalue.SameValue(curDismissed, *dismissedAt))
+	if curState == cliState && sameDismissed && jsvalue.SameValue(curEvent, lastEventName) {
+		return false
+	}
+	tab.Set("cliState", cliState)
+	if dismissedAt == nil {
+		tab.Delete("dismissedAt")
+	} else {
+		tab.Set("dismissedAt", *dismissedAt)
+	}
+	tab.Set("lastEventName", lastEventName)
+	return true
+}
+
+// TabBatchKind distinguishes the tab update kinds executed together by ApplyTabBatch.
+type TabBatchKind uint8
+
+const (
+	TabBatchCliStatus TabBatchKind = iota + 1
+	TabBatchAgentState
+)
+
+// TabBatchOp is one tab status or agent-state update to apply as part of a workspace batch.
+type TabBatchOp struct {
+	SessionName   string
+	Kind          TabBatchKind
+	CliState      string
+	DismissedAt   *any
+	LastEventName any
+	Provider      Provider
+	AgentState    AgentState
+}
+
+// ApplyTabBatch applies a batch of status/agent updates with one layout.json read and at most one write per workspace,
+// avoiding O(N * layoutSize) re-parsing and serialization during startup scans and status bursts.
+func (s *Store) ApplyTabBatch(ops []TabBatchOp) error {
+	if len(ops) == 0 {
+		return nil
+	}
+	byWS := map[string][]TabBatchOp{}
+	var wsOrder []string
+	for _, op := range ops {
+		wsID, _, _, ok := s.cfg.Tmux.ParseSessionName(op.SessionName)
+		if !ok || !ValidWorkspaceID(wsID) {
+			continue
+		}
+		if _, seen := byWS[wsID]; !seen {
+			wsOrder = append(wsOrder, wsID)
+		}
+		byWS[wsID] = append(byWS[wsID], op)
+	}
+	var firstErr error
+	for _, wsID := range wsOrder {
+		if err := s.applyWorkspaceTabBatch(wsID, byWS[wsID]); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
+}
+
+func (s *Store) applyWorkspaceTabBatch(wsID string, ops []TabBatchOp) error {
+	m := s.layoutLock(wsID)
+	m.Lock()
+	defer m.Unlock()
+	layout := s.readLayout(wsID)
+	if layout == nil {
+		return nil
+	}
+	tabs := allTabs(root(layout))
+	bySession := make(map[string]*jsvalue.Object, len(tabs))
+	for _, t := range tabs {
+		if sn := t.String("sessionName"); sn != "" {
+			if _, exists := bySession[sn]; !exists {
+				bySession[sn] = t
+			}
+		}
+	}
+	owned := s.owned()
+	var beforeBySession map[string]*jsvalue.Object
+	var changedOrder []string
+	if owned {
+		beforeBySession = map[string]*jsvalue.Object{}
+	}
+	anyChanged := false
+	for _, op := range ops {
+		tab := bySession[op.SessionName]
+		if tab == nil {
+			continue
+		}
+		var snap *jsvalue.Object
+		if owned {
+			if _, recorded := beforeBySession[op.SessionName]; !recorded {
+				snap = jsvalue.Clone(tab).(*jsvalue.Object)
+			}
+		}
+		var changed bool
+		switch op.Kind {
+		case TabBatchCliStatus:
+			changed = applyTabCliStatus(tab, op.CliState, op.DismissedAt, op.LastEventName)
+		case TabBatchAgentState:
+			changed = applyTabAgentState(tab, op.Provider, op.AgentState)
+		}
+		if !changed {
+			continue
+		}
+		anyChanged = true
+		if owned && snap != nil {
+			beforeBySession[op.SessionName] = snap
+			changedOrder = append(changedOrder, op.SessionName)
+		}
+	}
+	if !anyChanged {
+		return nil
+	}
+	layout.Set("updatedAt", s.now())
+	if !owned {
+		return s.writeLayout(wsID, layout)
+	}
+	for _, sn := range changedOrder {
+		if set, unset := tabStateDiff(beforeBySession[sn], bySession[sn]); set != nil && !s.patch(layoutName(wsID), sn, set, unset) {
+			layout.Set("stateDirty", true)
+		}
+	}
+	return s.writeLayoutLocal(wsID, layout)
 }
 
 // The metadata keys a merge may set.

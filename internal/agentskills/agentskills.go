@@ -35,9 +35,10 @@ import (
 
 // Options says where the skills go and which are wanted.
 type Options struct {
-	// DataDir is the runtime's data folder; CodexHome Codex's ($CODEX_HOME, else ~/.codex); BinDir the folder of
-	// launchers on the agents' PATH ("" installs none: the helpers are then only next to their skills).
-	DataDir, CodexHome, BinDir string
+	// DataDir is the runtime's data folder; CodexHome Codex's ($CODEX_HOME, else ~/.codex); AntigravityConfigDir
+	// Antigravity's (~/.gemini/config); BinDir the folder of launchers on the agents' PATH ("" installs none: the
+	// helpers are then only next to their skills).
+	DataDir, CodexHome, AntigravityConfigDir, BinDir string
 	// Harnessly is the harnessly executable to link as <BinDir>/harnessly when nothing is there; "" links none.
 	Harnessly string
 	// Heavy puts the launchers of heavy checks (go, vitest, playwright, tsc, eslint, npx) into BinDir: they run the tool
@@ -168,6 +169,10 @@ func Provision(o Options) (Result, error) {
 	if o.CodexHome != "" {
 		root := filepath.Join(o.CodexHome, "skills", "harnessly")
 		sync(root, filepath.Join(root, manifestName), codex)
+	}
+	if o.AntigravityConfigDir != "" {
+		root := filepath.Join(o.AntigravityConfigDir, "skills")
+		sync(root, filepath.Join(o.DataDir, "agent-skills", "antigravity-managed.json"), codex)
 	}
 
 	// The command line tools of the skills.

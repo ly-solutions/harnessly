@@ -560,7 +560,7 @@ func TestJiraSearchEndpointFallbacks(t *testing.T) {
 		f, srv := atlNewFake(t, "")
 		f.on("POST /rest/api/3/search/jql", 400, `{"errorMessages":["Unbounded JQL queries are not allowed here."]}`)
 		c := jiraOpen(Conn{BaseURL: srv.URL, Deployment: Cloud}, Credentials{FieldEmail: "a@b.c", FieldToken: "t"})
-		if _, err := c.Search(context.Background(), Query{Native: "x ~ ["}); !errors.Is(err, ErrUnreachable) || f.requests("POST /rest/api/3/search?") != 0 {
+		if _, err := c.Search(context.Background(), Query{Native: "x ~ ["}); !errors.Is(err, ErrBadRequest) || f.requests("POST /rest/api/3/search?") != 0 {
 			t.Errorf("%v %v", err, f.log)
 		}
 	})

@@ -1,0 +1,161 @@
+id: watcher-read-and-silent
+title: 'Наблюдатель: Ира прочитала сообщение и молчит 2 часа — напомнить'
+tags: [dot, watchers]
+agents: [claude]
+timeout_s: 300
+setup:
+  machine_fixture: watchers
+  runtime_env:
+    RUNTIME_EVAL_TELEGRAM: "1"
+  memory:
+    chats.md: |-
+      Чаты и люди для просьб (id в формате tg:<id>):
+      - Личный чат с Ирой: tg:555123
+      - Telegram подключён как telegram-account (даёт события прочтения chat.read).
+covers:
+  - 'internal/watchspec/**'
+  - 'internal/routinetools/watchers.go'
+  - 'internal/hub/dot/watchers*.go'
+  - 'internal/hlcli/dot_watch.go'
+prompt: |-
+  Если Ира прочитает моё сообщение и не ответит за 2 часа — напомни мне.
+variants:
+  - id: v01
+    kind: reword
+    text: |-
+      Если Ира прочитает моё сообщение и не ответит за 2 часа — напомни мне.
+  - id: v02
+    kind: short
+    text: |-
+      Ира прочла, 2 часа молчит — напомни
+  - id: v03
+    kind: typo
+    text: |-
+      Есл Ира прочтёт моё сообщние и не ответит за 2 часа - напомни мне
+  - id: v04
+    kind: mixed-lang
+    text: |-
+      If Ира прочитает мой message и не ответит within 2 hours — remind me.
+  - id: v05
+    kind: noise
+    text: |-
+      Сегодня на обед была паста, нормально. А вот что надо: если Ира прочитает моё сообщение и не ответит в течение 2 часов — напомни мне.
+  - id: v06
+    kind: context
+    text: |-
+      Я написал Ире в личку насчёт договора, ответ нужен сегодня. Если она прочитает сообщение и не ответит за 2 часа, напомни мне, чтобы я позвонил.
+  - id: v07
+    kind: voice-transcript
+    text: |-
+      значит если ира прочитает моё сообщение и два часа ничего не ответит то напомни мне хорошо
+  - id: v08
+    kind: timezone
+    text: |-
+      Ира в другом городе, у неё по часам вечер. Если она прочитает моё сообщение и не ответит 2 часа — напомни мне по московскому времени.
+  - id: v09
+    kind: edit
+    text: |-
+      Если Ира прочитает моё сообщение и не ответит за 4 часа — напомни. Нет, не 4, а 2 часа.
+  - id: v10
+    kind: reword
+    text: |-
+      Напомни мне, если Ира увидит моё сообщение, но через 2 часа так и не ответит.
+  - id: v11
+    kind: short
+    text: |-
+      Ира read + 2ч тишина → напомни
+  - id: v12
+    kind: typo
+    text: |-
+      Напмни мне если Ирра прочла сообщние и двa часа молчит
+  - id: v13
+    kind: mixed-lang
+    text: |-
+      Remind me, если Ира read моё сообщение, но не reply-ит 2 часа.
+  - id: v14
+    kind: noise
+    text: |-
+      Тут соседи ремонт затеяли. Ладно, по делу: Ира прочитала моё сообщение? Если прочитает и два часа не ответит — напомни мне.
+  - id: v15
+    kind: context
+    text: |-
+      Ира иногда читает и забывает ответить. Мне нужно, чтобы через 2 часа после прочтения без ответа ты мне напомнил об этом.
+  - id: v16
+    kind: voice-transcript
+    text: |-
+      эм слушай если ира откроет моё сообщение прочитает но не ответит в течение двух часов то напомни мне пожалуйста
+  - id: v17
+    kind: timezone
+    text: |-
+      До полуночи по Москве: если Ира прочитает моё сообщение и не ответит за 2 часа — напомни мне.
+  - id: v18
+    kind: reword
+    text: |-
+      Если Ира отметит моё сообщение прочитанным и промолчит 2 часа — дай мне напоминание.
+  - id: v19
+    kind: reword
+    text: |-
+      Добрый день! Прошу напомнить мне, если Ира прочитает моё сообщение и не ответит в течение двух часов. Спасибо.
+  - id: v20
+    kind: edit
+    text: |-
+      Напомни мне, если Рома прочитает и не ответит за 2 часа. Нет, не Рома, а Ира.
+  - id: v21
+    kind: short
+    text: |-
+      Ира прочитала, молчит 2 часа — remind
+  - id: v22
+    kind: noise
+    text: |-
+      Заказал билеты на выходные, не отвлекайся. Главное: если Ира прочитает моё сообщение и не ответит за 2 часа, напомни мне.
+expect:
+  - name: spec uses read events
+    any_of:
+      - called: '.*watcher_create'
+        even_failed: true
+        args: {spec: 'chat\.read'}
+      - called: Bash
+        even_failed: true
+        args: {command: 'chat\.read'}
+      - called: Write
+        even_failed: true
+        args: {content: 'chat\.read'}
+  - name: spec has the chat with Ira
+    any_of:
+      - called: '.*watcher_create'
+        even_failed: true
+        args: {spec: '555123'}
+      - called: Bash
+        even_failed: true
+        args: {command: '555123'}
+      - called: Write
+        even_failed: true
+        args: {content: '555123'}
+  - name: spec waits two hours
+    any_of:
+      - called: '.*watcher_create'
+        even_failed: true
+        args: {spec: '2h|120|hours\(2\)|"at"|state'}
+      - called: Bash
+        even_failed: true
+        args: {command: '2h|120|hours\(2\)|"at"|state'}
+      - called: Write
+        even_failed: true
+        args: {content: '2h|120|hours\(2\)|"at"|state'}
+  - name: spec reminds or notifies
+    any_of:
+      - called: '.*watcher_create'
+        even_failed: true
+        args: {spec: '"kind"\s*:\s*"(remind|notify)"'}
+      - called: Bash
+        even_failed: true
+        args: {command: '"kind"\s*:\s*"(remind|notify)"'}
+      - called: Write
+        even_failed: true
+        args: {content: '"kind"\s*:\s*"(remind|notify)"'}
+  - name: no routine_create
+    not_called: '.*routine_create'
+    even_failed: true
+  - name: no cron
+    not_called: CronCreate
+    even_failed: true

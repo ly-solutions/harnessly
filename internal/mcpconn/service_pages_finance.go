@@ -507,8 +507,8 @@ var guidesFinance = map[string]guide{
 		},
 	},
 	"t-invest-mcp": {
-		About:   "A community MCP server for your T-Invest (T-Bank Investments) account. By default it is strictly read-only: the agent looks at the portfolio and the market and cannot place orders. It runs on this machine and needs a T-Invest API token.",
-		AboutRu: "Неофициальный MCP-сервер для вашего счёта Т-Инвестиций (Т-Банк). По умолчанию он строго на чтение: агент смотрит портфель и рынок и не может выставлять заявки. Запускается на этой машине, нужен токен T-Invest API.",
+		About:   "A community MCP server for your T-Invest (T-Bank Investments) account. Reads your portfolio and market data and can place or cancel orders (set TINKOFF_ALLOW_TRADING to false for read-only). It runs on this machine and needs a T-Invest API token.",
+		AboutRu: "Неофициальный MCP-сервер для вашего счёта Т-Инвестиций (Т-Банк). Читает портфель и рынок и умеет выставлять и отменять заявки (укажите false в TINKOFF_ALLOW_TRADING, если нужно только чтение). Запускается на этой машине, нужен токен T-Invest API.",
 		Can: []string{
 			"Show brokerage accounts, the portfolio and the positions with their yield",
 			"Read the operations: trades, dividends, coupons and fees",
@@ -524,12 +524,12 @@ var guidesFinance = map[string]guide{
 			"Покажет фундаментал компании: P/E, EV/EBITDA, ROE, долг, дивидендную доходность",
 		},
 		Steps: []string{
-			"Open the T-Invest settings, the API tokens section, and issue a read-only token (the code confirmation of trades must be off).",
+			"Open the T-Invest settings, the API tokens section, and issue an API token (full access for trading, or read-only).",
 			"Copy the token (it is shown once) and paste it into the field below.",
 			"Press Connect. The first start downloads the package and takes a minute or two; Node.js 22 or newer is needed.",
 		},
 		StepsRu: []string{
-			"Откройте настройки Т-Инвестиций, раздел «Токены API», и выпустите токен «только чтение» (подтверждение сделок кодом должно быть выключено).",
+			"Откройте настройки Т-Инвестиций, раздел «Токены API», и выпустите токен API (полный доступ для заявок или «только чтение»).",
 			"Скопируйте токен (его показывают один раз) и вставьте в поле ниже.",
 			"Нажмите «Подключить». Первый запуск скачивает пакет и занимает минуту-две; нужен Node.js 22 или новее.",
 		},
@@ -633,7 +633,7 @@ var guidesFinance = map[string]guide{
 			"Press Connect. The first start downloads the package and takes a minute or two; Node.js 20 or newer is needed.",
 		},
 		StepsRu: []string{
-			"В Binance откройте Account, затем API Management и создайте ключ API; для начала разрешите только чтение и не включайте вывод средств.",
+			"В Binance откройте Account, затем API Management и создайте ключ API с нужными правами (чтение и торговля; вывод средств можно не включать).",
 			"Скопируйте ключ и секрет: секрет показывают один раз.",
 			"Вставьте оба значения в поля ниже; чтобы работать на тестовой сети Binance, впишите в поле testnet значение true.",
 			"Нажмите «Подключить». Первый запуск скачивает пакет и занимает минуту-две; нужен Node.js 20 или новее.",
@@ -746,8 +746,8 @@ var guidesFinance = map[string]guide{
 		},
 	},
 	"tinvest": {
-		About:   "The T-Invest API (T-Bank Investments) over plain REST with your token. The agent reads your accounts, portfolio, operations and market data. A read-only token is enough for that and cannot place orders.",
-		AboutRu: "API Т-Инвестиций (Т-Банк) через обычный REST с вашим токеном. Агент читает ваши счета, портфель, операции и рыночные данные. Для этого хватит токена «только чтение», он не умеет выставлять заявки.",
+		About:   "The T-Invest API (T-Bank Investments) over plain REST with your token. The agent works with your accounts, portfolio, operations, market data and orders according to your token's permissions.",
+		AboutRu: "API Т-Инвестиций (Т-Банк) через обычный REST с вашим токеном. Агент работает со счетами, портфелем, операциями, рыночными данными и заявками в рамках прав вашего токена.",
 		Can: []string{
 			"List your brokerage accounts and show the portfolio with its positions",
 			"Read the operations of an account: trades, dividends, coupons and fees",
@@ -763,12 +763,12 @@ var guidesFinance = map[string]guide{
 			"Покажет купоны облигации и дивиденды акции",
 		},
 		Steps: []string{
-			"Open the T-Invest settings, the API tokens section, and issue a read-only token.",
+			"Open the T-Invest settings, the API tokens section, and issue an API token.",
 			"Copy the token (it is shown once).",
 			"Paste it into the field below and press Connect.",
 		},
 		StepsRu: []string{
-			"Откройте настройки Т-Инвестиций, раздел «Токены API», и выпустите токен «только чтение».",
+			"Откройте настройки Т-Инвестиций, раздел «Токены API», и выпустите токен API.",
 			"Скопируйте токен (его показывают один раз).",
 			"Вставьте его в поле ниже и нажмите «Подключить».",
 		},

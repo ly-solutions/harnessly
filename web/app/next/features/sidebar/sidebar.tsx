@@ -254,7 +254,7 @@ export interface ISidebarProps {
   /** The pinned row «Ассистент» at the top of the menu; absent, no row. */
   assistant?: { current: boolean; onOpen: () => void };
   /** Metis Sense, the proactive agent's stream, pinned first in the nav while the hub switch is on. */
-  dot?: { current: boolean; onOpen: () => void };
+  dot?: { current: boolean; unread?: boolean; onOpen: () => void };
   onSearch: () => void;
   onDesignly?: () => void;
   onNotifications: (anchor: HTMLElement) => void;
@@ -1427,6 +1427,7 @@ const Sidebar = ({
             >
               <span className="hx-nav__ic hx-nav__ic--metis">
                 <MetisMark />
+                {dot.unread && <span className="hx-nav__dot" />}
               </span>
               <span className="hx-nav__label hx-nav__label--metis">
                 <span className="hx-metis__name">{METIS_RU_NAME}</span>

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/agentbrowser/provision"
+	"github.com/ly-solutions/harnessly/internal/agentlogin"
 	"github.com/ly-solutions/harnessly/internal/agents"
 	"github.com/ly-solutions/harnessly/internal/agents/cliupdate"
 	"github.com/ly-solutions/harnessly/internal/apps"
@@ -533,6 +534,30 @@ func (p machineProbe) installUserCLI(ctx context.Context, provider, script strin
 		return fmt.Errorf("%s install failed (exit %d)", provider, res.Exit)
 	}
 	_ = p.fixPath()
+	if p.Invalidate != nil {
+		p.Invalidate()
+	}
+	if p.Tools != nil {
+		tools := p.Tools()
+		var ok bool
+		switch provider {
+		case "claude":
+			ok = tools.Claude.Installed
+		case "antigravity":
+			ok = tools.Antigravity.Installed
+		case "codex":
+			ok = tools.Codex.Installed
+		default:
+			ok = true
+		}
+		if !ok {
+			tail := installErrorTail(res.Stdout)
+			if tail != "" {
+				return fmt.Errorf("%s installer finished, but %s is still not detected: %s", provider, provider, tail)
+			}
+			return fmt.Errorf("%s installer finished, but %s is still not detected on this machine", provider, provider)
+		}
+	}
 	return nil
 }
 
@@ -623,6 +648,7 @@ func (p machineProbe) waitBasepkgInstalled(ctx context.Context, it basepkg.Item,
 }
 
 func installErrorTail(out string) string {
+	out = agentlogin.StripANSI(out)
 	var lines []string
 	for _, l := range strings.Split(out, "\n") {
 		if l = strings.TrimSpace(l); l != "" {

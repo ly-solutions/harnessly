@@ -6,13 +6,13 @@ package launch
 
 import (
 	"errors"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/agents"
+	"github.com/ly-solutions/harnessly/internal/fsguard"
 	"github.com/ly-solutions/harnessly/internal/jscompat"
 	"github.com/ly-solutions/harnessly/internal/jsvalue"
 	"github.com/ly-solutions/harnessly/internal/locale"
@@ -212,7 +212,11 @@ func ResolveCwd(requested, workspaceRoot string, extraRoots []string) (string, e
 	if !inside {
 		return "", errors.New(msgCwdOutsideRoot.String())
 	}
-	if st, err := os.Stat(resolved); err != nil || !st.IsDir() {
+	st, err := fsguard.Stat(resolved)
+	if errors.Is(err, fsguard.ErrDirUnavailable) {
+		return "", errors.New(locale.Pick("Project folder is unavailable (filesystem timed out)", "Папка проекта недоступна (таймаут файловой системы)"))
+	}
+	if err != nil || !st.IsDir() {
 		return "", errors.New(msgCwdNotFound.String())
 	}
 	return resolved, nil
@@ -473,6 +477,9 @@ func setLaunchModes(o *jsvalue.Object, l *agents.Launch) {
 		o.Delete("permission")
 	}
 	// A read-only chat stays one: the mark is only ever written, never taken off by another launch.
+	if l.SubscriptionOnly {
+		o.Set("subscriptionOnly", true)
+	}
 	if l.ReadOnly {
 		o.Set("readOnly", true)
 	}

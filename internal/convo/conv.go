@@ -341,6 +341,9 @@ type gate struct {
 	// reply is the agent's permission hook, waiting for the person's decision: it takes the answer, no key is pressed.
 	// Closed with no answer once the gate ends some other way. nil: the answer goes to the menu on the screen.
 	reply chan PermissionReply
+	// replyQ is a structured question channel (Codex app-server item/tool/requestUserInput or Antigravity ACP):
+	// takes the person's answers directly without typing keys into a terminal.
+	replyQ chan []wire.QuestionAnswer
 	// ask is what the hook asked.
 	ask PermissionAsk
 }
@@ -1968,12 +1971,16 @@ func (c *conv) pump(now time.Time) {
 	if c.applyPending(now) {
 		return
 	}
+	if c.antigravityStructured() || len(c.box.Queue().Items) == 0 && !c.box.NeedsLook(now) {
+		c.pumpWith(nil, nil, now)
+		return
+	}
 	var pane typist.Pane
 	if c.rec.Session != "" {
 		pane = c.d.Machine.Pane(c.rec.Session)
 	}
-	if pane == nil || c.antigravityStructured() || len(c.box.Queue().Items) == 0 && !c.box.NeedsLook(now) {
-		c.pumpWith(pane, nil, now)
+	if pane == nil {
+		c.pumpWith(nil, nil, now)
 		return
 	}
 	if c.pumping {
@@ -2016,6 +2023,9 @@ func (c *conv) pumpWith(pane typist.Pane, look *typist.Screen, now time.Time) {
 	c.change(ch, now)
 	if job == nil {
 		return
+	}
+	if pane == nil && c.rec.Session != "" {
+		pane = c.d.Machine.Pane(c.rec.Session)
 	}
 	c.handable.Store(a.HandOver)
 	// The chord is pressed only while the tool still runs: the text takes a moment to type, and a tool that ended

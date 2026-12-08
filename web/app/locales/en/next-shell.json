@@ -450,6 +450,7 @@
   "next.boot.noV2Note": "The new interface starts working once the machine updates. Until then, carry on in the old one.",
   "next.shellData.untitled": "New conversation",
   "next.bg.agents": "Subagents",
+  "next.bg.dockCommand": "In the background: {title}",
   "next.bg.commands": "Background commands",
   "next.chatDocs.title": "Documents",
   "next.chatDocs.created": "new",

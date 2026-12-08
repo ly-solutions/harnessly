@@ -83,6 +83,33 @@ type Layouts interface {
 	RecoverSession(session string) (sessionID string, ok bool)
 }
 
+// TabUpdateKind distinguishes tab persistence operations queued by Manager.
+type TabUpdateKind uint8
+
+const (
+	TabUpdateCliStatus TabUpdateKind = iota + 1
+	TabUpdateAgentState
+)
+
+// TabUpdate is one queued status or agent-state persistence operation.
+type TabUpdate struct {
+	Session         string
+	Kind            TabUpdateKind
+	CliState        string
+	DismissedAt     Opt[float64]
+	LastEventName   string
+	Provider        string
+	SessionID       Opt[string]
+	JSONLPath       Opt[string]
+	Summary         Opt[string]
+	LastUserMessage Opt[string]
+}
+
+// BatchLayouts is an optional extension of Layouts that applies many tab updates in one layout read/write per workspace.
+type BatchLayouts interface {
+	ApplyTabUpdates(updates []TabUpdate) error
+}
+
 // Tmux is what the keeper asks tmux.
 type Tmux interface {
 	ReadAllPanes() (map[string]tmux.PaneInfo, bool)

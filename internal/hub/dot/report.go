@@ -28,6 +28,7 @@ const maxWatchUpsertsPerReport = 5
 // machine it ran on (internal/agent/local.go automationReport).
 type machineReport struct {
 	CostUSD     *float64         `json:"costUsd,omitempty"`
+	SessionKey  string           `json:"sessionKey,omitempty"`
 	RunID       string           `json:"runId"`
 	ResultToken string           `json:"resultToken"`
 	Summary     string           `json:"summary"`
@@ -65,8 +66,8 @@ func (s *Service) takeMachineReport(ctx context.Context, machineID string, e mac
 	if strings.HasPrefix(e.RunID, replayWorkerPrefix) {
 		return s.takeReplayReport(ctx, machineID, e)
 	}
-	var ranOn string
-	err := s.d.DB.QueryRow(ctx, `SELECT machine_id FROM dot_worker_runs WHERE id = ?`, e.RunID).Scan(&ranOn)
+	var ranOn, policy string
+	err := s.d.DB.QueryRow(ctx, `SELECT machine_id, COALESCE(report_policy, '') FROM dot_worker_runs WHERE id = ?`, e.RunID).Scan(&ranOn, &policy)
 	if errors.Is(err, sql.ErrNoRows) {
 		return errors.New("unknown run")
 	}
@@ -78,8 +79,11 @@ func (s *Service) takeMachineReport(ctx context.Context, machineID string, e mac
 	if ranOn != machineID {
 		return errors.New("report from another machine")
 	}
-	if err := checkReportArtifacts(e.Artifacts); err != nil {
-		return err
+	s.recordRunCost(ctx, e.RunID, e.CostUSD, e.SessionKey)
+	if policy == "" {
+		if err := checkReportArtifacts(e.Artifacts); err != nil {
+			return err
+		}
 	}
 	rep := ReportOf(e.RunID, e.ResultToken, e.Summary, e.Outcome, e.Body, e.Error)
 	rep.RoutineState, rep.RoutineArtifacts = e.State, e.Artifacts
@@ -185,6 +189,25 @@ func applyReportArtifacts(rep *WorkerReport, artifacts []map[string]any, now tim
 			}
 			if id != "" && len(rep.WatchDone) < maxWatchUpsertsPerReport {
 				rep.WatchDone = append(rep.WatchDone, id)
+			}
+		case "rule_upsert":
+			if len(rep.RuleUpserts) >= maxRuleUpsertsInRep {
+				continue
+			}
+			spec := RuleUpsertSpec{
+				PresetKey:   clip(strings.TrimSpace(strField(a, "presetKey")), 80),
+				Title:       clip(strings.TrimSpace(strField(a, "title")), maxRuleTitleRunes),
+				Instruction: clip(strings.TrimSpace(strField(a, "instruction")), maxRuleInstrRunes),
+				Scope:       strings.TrimSpace(strField(a, "scope")),
+			}
+			if spec.PresetKey == "" && spec.Instruction == "" {
+				continue
+			}
+			rep.RuleUpserts = append(rep.RuleUpserts, spec)
+		case "rule_delete":
+			ref := strings.TrimSpace(strField(a, "id"))
+			if ref != "" && len(rep.RuleDeletes) < maxRuleUpsertsInRep {
+				rep.RuleDeletes = append(rep.RuleDeletes, ref)
 			}
 		case "draft":
 			body := strings.TrimSpace(strField(a, "body"))

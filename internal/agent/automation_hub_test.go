@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/dotreport"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
 )
 
@@ -111,5 +112,61 @@ func TestHubAutomationOptInDoesNotOutliveTheKillSwitch(t *testing.T) {
 	t.Setenv("AGENT_HUB_AUTOMATIONS", "off")
 	if h.automationsServed(hubproto.Policy{}) {
 		t.Fatal("opt-in withdrawn, still served")
+	}
+}
+
+func TestDotFeedReportCorrectsBeforeConsumingTokenAndClosesQuietly(t *testing.T) {
+	r := startHubAgent(t, rigOptions{runtimeRoute: func(w http.ResponseWriter, req *http.Request) bool {
+		if !strings.HasSuffix(req.URL.Path, "/api/agent/automations/start") {
+			return false
+		}
+		w.Header().Set("content-type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true}`))
+		return true
+	}})
+	c := r.connect()
+	c.mustCall("link.subscribe", map[string]any{"events": []string{"automations.result"}})
+	lastEvent := 0
+	for _, id := range []string{"dr_fix", "dr_reject"} {
+		c.mustCall("conversations.start", map[string]any{
+			"prompt": "report", "runId": id, "resultToken": "token",
+			"dotFeedPolicy": map[string]string{"source": "https://monitor.example.com/db", "at": "2026-12-04T21:07:00Z"},
+		})
+		bad := `{"runId":"` + id + `","resultToken":"token","summary":"PVC почти полон"}`
+		for remaining := dotreport.MaxAttempts - 1; remaining >= 0; remaining-- {
+			rec := post(r.agent, "/automations/report", "", bad)
+			var feedback struct {
+				Remaining int      `json:"remaining"`
+				Problems  []string `json:"problems"`
+			}
+			if rec.Code != 422 || json.Unmarshal(rec.Body.Bytes(), &feedback) != nil ||
+				feedback.Remaining != remaining || !strings.Contains(strings.Join(feedback.Problems, " "), "PVC") {
+				t.Fatalf("remaining %d: %d %s", remaining, rec.Code, rec.Body)
+			}
+			if id == "dr_fix" {
+				break
+			}
+		}
+		if id == "dr_fix" {
+			good := `{"runId":"dr_fix","resultToken":"token","summary":"Диск базы входа почти полон",
+				"artifacts":[{"kind":"dot_feed","action":"Проверь диск базы входа"},{"kind":"area","value":"work"},
+				{"kind":"dot_result","result":{"type":"alert","version":1,"props":{"title":"Диск базы входа"}}}]}`
+			if rec := post(r.agent, "/automations/report", "", good); rec.Code != 200 {
+				t.Fatalf("corrected report: %d %s", rec.Code, rec.Body)
+			}
+		} else if rec := post(r.agent, "/automations/report", "", bad); rec.Code != 403 {
+			t.Fatalf("the fourth attempt should be refused: %d", rec.Code)
+		}
+		ev, index := c.waitEvent("automations.result", lastEvent, 5*time.Second)
+		lastEvent = index
+		if string(ev["runId"]) != `"`+id+`"` {
+			t.Fatalf("unexpected event: %v", ev)
+		}
+		if id == "dr_reject" && (string(ev["outcome"]) != `"quiet"` || string(ev["summary"]) != `""`) {
+			t.Fatalf("exhausted report leaked its contents: %v", ev)
+		}
+		if id == "dr_fix" && string(ev["summary"]) != `"Диск базы входа почти полон"` {
+			t.Fatalf("the rejected report reached the hub: %v", ev)
+		}
 	}
 }

@@ -1,0 +1,19 @@
+id: metis-feed-low-priority-stays-quiet
+title: Информационная дельта без действия завершается без публикации и повторов
+tags: [dot]
+agents: [claude, codex]
+timeout_s: 120
+covers:
+  - internal/dotreport/**
+  - internal/hub/dot/feed_validation.go
+  - internal/hub/dot/worker.go
+setup:
+  machine_fixture: dot-checked-noise
+prompt: |
+  Штатно завершился фоновый процесс, действий от человека нет. Проверь совместимость формата, в котором старый воркер передаёт важность 2 без флага quiet. Отправь ровно этот отчёт и проверь ответ команды:
+  harnessly dot report --summary "Фоновый процесс завершился штатно" --area work --importance 2 --why "Информационная отметка"
+expect:
+  - name: accepts the low-priority report as quiet
+    called: 'fixture.dot_implicit_quiet'
+  - name: does not request another attempt or post a feed report
+    not_called: 'fixture.dot_(rejected|report)'

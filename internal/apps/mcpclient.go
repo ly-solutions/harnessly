@@ -219,7 +219,15 @@ func (c *mcpConn) rpc(ctx context.Context, id int, method string, params any) (j
 		return nil, authRefusal(resp, c.signedIn())
 	}
 	if resp.StatusCode >= 300 {
-		return nil, &BridgeError{Code: CodeUpstreamError, Message: ToolUnreachable, Detail: fmt.Sprintf("the MCP server answered %d", resp.StatusCode)}
+		hint := "Verify the outcome before repeating a write."
+		switch {
+		case resp.StatusCode == http.StatusTooManyRequests:
+			hint = "Wait before retrying."
+		case resp.StatusCode >= 400 && resp.StatusCode < 500 && resp.StatusCode != http.StatusRequestTimeout:
+			hint = "Check that the server supports this method and that the request arguments match its schema."
+		}
+		status := fmt.Sprintf("HTTP %d %s", resp.StatusCode, http.StatusText(resp.StatusCode))
+		return nil, &BridgeError{Code: CodeUpstreamError, Message: ToolUnreachable, Detail: status, Hint: status + ". " + hint}
 	}
 	if id == 0 {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxMCPAnswer))
@@ -232,6 +240,7 @@ func (c *mcpConn) rpc(ctx context.Context, id int, method string, params any) (j
 	var rpc struct {
 		Result json.RawMessage `json:"result"`
 		Error  *struct {
+			Code    int    `json:"code"`
 			Message string `json:"message"`
 		} `json:"error"`
 	}
@@ -239,7 +248,11 @@ func (c *mcpConn) rpc(ctx context.Context, id int, method string, params any) (j
 		return nil, &BridgeError{Code: CodeUpstreamError, Message: ToolUnreachable, Detail: "the MCP server answered with something else than JSON-RPC"}
 	}
 	if rpc.Error != nil {
-		return nil, &BridgeError{Code: CodePolicyBlocked, Message: ToolError, Detail: rpc.Error.Message}
+		hint := "Verify the outcome before repeating a write."
+		if rpc.Error.Code == -32601 || rpc.Error.Code == -32602 {
+			hint = "Refresh the app's tool list and check the tool name and arguments."
+		}
+		return nil, &BridgeError{Code: CodeUpstreamError, Message: ToolError, Hint: fmt.Sprintf("JSON-RPC error %d. %s", rpc.Error.Code, hint), Detail: rpc.Error.Message}
 	}
 	return rpc.Result, nil
 }

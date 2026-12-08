@@ -195,7 +195,8 @@ func TestRuleDraftsAndSendsOnlyTheShownReply(t *testing.T) {
 		t.Fatalf("a draft is not a send: sent %d drafts %d", len(f.sentMails()), len(f.messages("Drafts")))
 	}
 
-	// «Send» in the push: the agent proposes the reply; the card shows every argument as it will go.
+	// «Send» in the push: with confirmation enabled, the agent proposes the reply; the card shows every argument as it will go.
+	svc2.ConfirmActions = func() bool { return true }
 	p, err := svc2.Propose(conn.ID, "reply", map[string]string{"id": "s1@example.org", "to": "ann@example.org",
 		"subject": "Re: Slides", "text": draft}, "ответ на письмо", connectors.By{Conv: "chat-1"})
 	if err != nil || p.State != connectors.Waiting {

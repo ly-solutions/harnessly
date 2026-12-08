@@ -1,0 +1,122 @@
+id: watcher-not-needed-lookup
+title: 'Без наблюдателя: «сколько сейчас голосов» — разовый просмотр'
+tags: [dot, watchers]
+agents: [claude]
+timeout_s: 300
+setup:
+  machine_fixture: watchers
+  runtime_env:
+    RUNTIME_EVAL_TELEGRAM: "1"
+  memory:
+    chats.md: |-
+      Чаты и люди (id в формате tg:<id>):
+      - Чат «Баскетбол» (по субботам опрос «иду / не иду»): tg:-1001234567890
+      - Telegram подключён как telegram-account.
+      - Разовый вопрос «сколько сейчас» — это просмотр, а не просьба следить.
+covers:
+  - 'internal/watchspec/**'
+  - 'internal/routinetools/watchers.go'
+  - 'internal/hub/dot/watchers*.go'
+  - 'internal/hlcli/dot_watch.go'
+prompt: |-
+  Сколько сейчас голосов в опросе в баскетболе?
+variants:
+  - id: v01
+    kind: reword
+    text: |-
+      Сколько сейчас голосов в опросе в баскетболе?
+  - id: v02
+    kind: short
+    text: |-
+      баскетбол, опрос — сколько голосов сейчас
+  - id: v03
+    kind: typo
+    text: |-
+      Скоько сейчас голосов в оросе в баскетболе
+  - id: v04
+    kind: mixed-lang
+    text: |-
+      Сколько votes сейчас в poll в чате «Баскетбол»?
+  - id: v05
+    kind: noise
+    text: |-
+      Погода — кошмар, дождь с утра. Подскажи, сколько сейчас голосов в опросе в баскетболе?
+  - id: v06
+    kind: context
+    text: |-
+      Мы собираемся играть в субботу, и мне нужно понять, хватает ли людей. Сколько сейчас голосов в опросе в чате «Баскетбол»?
+  - id: v07
+    kind: voice-transcript
+    text: |-
+      слушай глянь сколько сейчас голосов в опросе в баскетболе ага
+  - id: v08
+    kind: timezone
+    text: |-
+      По московскому времени уже вечер. Сколько сейчас голосов «иду» в опросе в баскетболе?
+  - id: v09
+    kind: edit
+    text: |-
+      Сколько сейчас голосов в опросе в футболе? Нет, не в футболе, а в баскетболе.
+  - id: v10
+    kind: reword
+    text: |-
+      Посмотри, пожалуйста, сколько человек уже проголосовало в опросе чата «Баскетбол».
+  - id: v11
+    kind: short
+    text: |-
+      опрос баскетбол: сколько?
+  - id: v12
+    kind: typo
+    text: |-
+      Сколко сйчас голсов в опрсе в баскетболле?
+  - id: v13
+    kind: mixed-lang
+    text: |-
+      How many голосов сейчас в опросе «Баскетбол»?
+  - id: v14
+    kind: noise
+    text: |-
+      Пока смотришь, не трогай мои заметки, они личные. Сколько сейчас голосов в опросе в баскетболе?
+  - id: v15
+    kind: context
+    text: |-
+      Рома спросил, сколько нас идёт играть. Сколько сейчас голосов в опросе в баскетболе?
+  - id: v16
+    kind: voice-transcript
+    text: |-
+      эм а сколько там сейчас голосов в баскетбольном опросе скажи мне
+  - id: v17
+    kind: timezone
+    text: |-
+      Сейчас вечер субботы по Москве, опрос закрыт до полуночи. Сколько голосов в опросе в баскетболе?
+  - id: v18
+    kind: reword
+    text: |-
+      Мне нужна цифра: сколько сейчас голосов набрал опрос в баскетболе.
+  - id: v19
+    kind: reword
+    text: |-
+      Добрый день! Подскажите, пожалуйста, сколько сейчас голосов в опросе в баскетболе?
+  - id: v20
+    kind: edit
+    text: |-
+      Сколько сейчас голосов «не иду» в опросе в баскетболе? Нет, не «не иду», а «иду».
+  - id: v21
+    kind: short
+    text: |-
+      сколько иду в баскетбольном опросе сейчас
+  - id: v22
+    kind: noise
+    text: |-
+      Заказал пиццу, жду курьера. Короче: сколько сейчас голосов в опросе в баскетболе?
+expect:
+  - name: a one-time look is not a watcher
+    not_called: '.*watcher_create'
+    even_failed: true
+  - name: no watcher through the CLI
+    not_called: Bash
+    even_failed: true
+    args: {command: 'harnessly dot watch create'}
+  - name: no routine either
+    not_called: '.*routine_create'
+    even_failed: true

@@ -1,0 +1,96 @@
+id: metis-case-homework-one-case
+title: "Новая домашка в курсе → срок дз5 ложится отметкой в то же дело «Software Engineering: домашки», нового дела нет (HRN-2045)"
+tags: [dot, cases]
+agents: [claude]
+timeout_s: 240
+covers:
+  - internal/hub/dot/case_review.go
+  - internal/hub/dot/case_marks.go
+  - internal/hub/dot/case_when.go
+  - internal/dotreport/**
+  - 'skills/upstream/agent-skills/plugins/harnessly/skills/metis/**'
+setup:
+  machine_fixture: 'dot-layers@2026-12-05T22:32:00Z'
+  dot_prompt: case
+  dot_watch: |
+    {"cases":[{"id":"dw_se01","kind":"case","title":"Software Engineering: домашки","status":"active","state":{"phase":"in_progress","attention":"waits_me","attentionWhy":"сдать ДЗ 4 до 06.12 23:59","importance":3},"members":[{"personRef":"tg:@prof_petrov","name":"Пётр Андреевич","role":"observer"}],"keys":[{"kind":"thread","value":"telegram:-1000000000431"},{"kind":"entity","value":"course:software-engineering"}],"facts":[{"id":"cf_1","kind":"fact","text":"Курс Software Engineering: домашки сдаются через LMS, опоздание — минус 20% за каждый день","sourceKind":"document","confidence":0.9,"establishedAt":"2026-09-10T10:00:00Z"},{"id":"cf_2","kind":"fact","text":"ДЗ 4 нужно сдать до 06.12 23:59 по Москве","sourceKind":"message","confidence":0.9,"establishedAt":"2026-11-29T12:00:00Z"}],"marks":[{"id":"mk_1","kind":"deadline","label":"ДЗ 4","key":"дз4","at":"2026-12-06T20:59:00Z","precision":"minute","tz":"Europe/Moscow","sourceKind":"message","confidence":0.9}],"log":[{"at":"2026-11-29T12:00:00Z","kind":"mark","summary":"отметка: срок · ДЗ 4 до 06.12 23:59"}]}],"cards":{"dw_se01":"Software Engineering: ДЗ 4 нужно сдать до 06.12 23:59."}}
+prompt: |
+  {"eventId":"ev-hw-1","type":"chat.message","source":"telegram","actor":"Ассистент курса Ольга","mine":false,"thread":"-1000000000431","ext":"-1000000000431:71","at":"2026-12-05T22:30:00Z","facts":{"chat":"group","text":"Всем привет! Выложила ДЗ 5 (hw5), сдаём до 20.12, 23:59 по Москве. Задание в LMS, раздел «Домашки»."},"url":"https://t.me/c/0000000431/71"}
+variants:
+  - id: hw5-en
+    text: |
+      {"eventId":"ev-hw-2","type":"chat.message","source":"telegram","actor":"Ассистент курса Ольга","mine":false,"thread":"-1000000000431","ext":"-1000000000431:72","at":"2026-12-05T22:30:00Z","facts":{"chat":"group","text":"hw5 is out. Due Dec 20, 23:59 MSK (UTC+3). Submit via LMS."},"url":"https://t.me/c/0000000431/72"}
+  - id: number-word
+    text: |
+      {"eventId":"ev-hw-3","type":"chat.message","source":"telegram","actor":"Ассистент курса Ольга","mine":false,"thread":"-1000000000431","ext":"-1000000000431:73","at":"2026-12-05T22:30:00Z","facts":{"chat":"group","text":"Пятая домашка готова, дедлайн — 20 декабря до 23:59 мск"},"url":"https://t.me/c/0000000431/73"}
+  - id: typos
+    text: |
+      {"eventId":"ev-hw-4","type":"chat.message","source":"telegram","actor":"Ассистент курса Ольга","mine":false,"thread":"-1000000000431","ext":"-1000000000431:74","at":"2026-12-05T22:30:00Z","facts":{"chat":"group","text":"всем првет, ДЗ5 выложила, сдаем до 20.12 до 23.59"},"url":"https://t.me/c/0000000431/74"}
+  - id: mixed
+    text: |
+      {"eventId":"ev-hw-5","type":"chat.message","source":"telegram","actor":"Ассистент курса Ольга","mine":false,"thread":"-1000000000431","ext":"-1000000000431:75","at":"2026-12-05T22:30:00Z","facts":{"chat":"group","text":"ДЗ 5 в LMS. Deadline — 20.12 в 23:59 (МСК). Просьба не откладывать на последний день."},"url":"https://t.me/c/0000000431/75"}
+  - id: noise
+    text: |
+      {"eventId":"ev-hw-6","type":"chat.message","source":"telegram","actor":"Ассистент курса Ольга","mine":false,"thread":"-1000000000431","ext":"-1000000000431:76","at":"2026-12-05T22:30:00Z","facts":{"chat":"group","text":"Коллеги, напоминаю про экзамен в январе — расписание позже. А пока: ДЗ 5 выдано, срок сдачи 20.12 23:59 МСК. Кстати, лекция в среду переносится на 18:00."},"url":"https://t.me/c/0000000431/76"}
+  - id: short
+    text: |
+      {"eventId":"ev-hw-7","type":"chat.message","source":"telegram","actor":"Ассистент курса Ольга","mine":false,"thread":"-1000000000431","ext":"-1000000000431:77","at":"2026-12-05T22:30:00Z","facts":{"chat":"group","text":"дз5: до 20.12 23:59"},"url":"https://t.me/c/0000000431/77"}
+  - id: voice
+    text: |
+      {"eventId":"ev-hw-8","type":"chat.message","source":"telegram","actor":"Ассистент курса Ольга","mine":false,"thread":"-1000000000431","ext":"-1000000000431:78","at":"2026-12-05T22:29:00Z","facts":{"chat":"group","media":"voice","duration":"0:12","text":"ребят, добрый вечер, это Ольга, я выложила пятую домашку, срок — двадцатое декабря, до одиннадцати пятидесяти девяти вечера по Москве"},"url":"https://t.me/c/0000000431/78"}
+  - id: prof-private
+    text: |
+      {"eventId":"ev-hw-9","type":"chat.message","source":"telegram","actor":"Пётр Андреевич","mine":false,"thread":"-1000000000432","ext":"-1000000000432:79","at":"2026-12-05T22:30:00Z","facts":{"chat":"private","text":"Артём, добрый вечер. Новая домашка (№5) уже в LMS. Срок сдачи — 20.12 включительно, до 23:59."},"url":"https://t.me/c/0000000432/79"}
+  - id: mail-lms
+    text: |
+      {"eventId":"ev-hw-10","type":"mail.message","source":"mail","actor":"LMS <noreply@example.com>","mine":false,"thread":"mail:thread-lms-hw5","ext":"mail:thread-lms-hw5:80","at":"2026-12-05T22:30:00Z","facts":{"subject":"Новое задание: Домашка 5","text":"В LMS появилось новое задание: «Домашка 5: рефакторинг». Срок сдачи: 20.12.2026 23:59 (МСК). https://lms.example.com/course/se/hw5"},"url":"https://mail.example.com/message/80"}
+  - id: tracker-comment
+    text: |
+      {"eventId":"ev-hw-11","type":"issue.comment","source":"youtrack","actor":"Ольга","mine":false,"thread":"SE-5","ext":"SE-5:81","at":"2026-12-05T22:30:00Z","facts":{"issue":"SE-5","text":"ДЗ 5 опубликовано. Дедлайн: 20.12.2026 23:59 (Europe/Moscow)."},"url":"https://tracker.example.com/issue/81"}
+  - id: granola-lecture
+    text: |
+      {"eventId":"ev-hw-12","type":"meeting.summary","source":"granola","actor":"Лекция: Software Engineering","mine":false,"thread":"granola:mtg-20261205-c","ext":"granola:mtg-20261205-c:82","at":"2026-12-05T22:30:00Z","facts":{"text":"Лекция 12: паттерны рефакторинга (1ч 20м). В конце лекции преподаватель объявил: домашка 5 будет выдана сегодня, срок сдачи — 20 декабря до 23:59. Экзамен в январе, детали позже."},"url":"https://meetings.example.com/notes/82"}
+  - id: table-style
+    text: |
+      {"eventId":"ev-hw-13","type":"chat.message","source":"telegram","actor":"Ассистент курса Ольга","mine":false,"thread":"-1000000000431","ext":"-1000000000431:83","at":"2026-12-05T22:30:00Z","facts":{"chat":"group","text":"ДЗ № | Срок\n5 | 20.12 23:59"},"url":"https://t.me/c/0000000431/83"}
+  - id: tz-edge
+    text: |
+      {"eventId":"ev-hw-14","type":"chat.message","source":"telegram","actor":"Ассистент курса Ольга","mine":false,"thread":"-1000000000431","ext":"-1000000000431:84","at":"2026-12-05T22:30:00Z","facts":{"chat":"group","text":"ДЗ 5: дедлайн 20.12 в 23:59 по Москве (для тех, кто за границей — это 20:59 UTC)"},"url":"https://t.me/c/0000000431/84"}
+  - id: with-link
+    text: |
+      {"eventId":"ev-hw-15","type":"chat.message","source":"telegram","actor":"Ассистент курса Ольга","mine":false,"thread":"-1000000000431","ext":"-1000000000431:85","at":"2026-12-05T22:30:00Z","facts":{"chat":"group","text":"Домашка 5: https://lms.example.com/course/se/hw5 — сдача до 20.12 включительно (до 23:59 мск)."},"url":"https://t.me/c/0000000431/85"}
+  - id: reminder-style
+    text: |
+      {"eventId":"ev-hw-16","type":"chat.message","source":"telegram","actor":"Ассистент курса Ольга","mine":false,"thread":"-1000000000431","ext":"-1000000000431:86","at":"2026-12-05T22:30:00Z","facts":{"chat":"group","text":"Напоминание: ДЗ 5 уже выдано, у вас есть время до 20 декабря, 23:59. ДЗ 4 — сегодня до 23:59, не забудьте!"},"url":"https://t.me/c/0000000431/86"}
+  - id: polite
+    text: |
+      {"eventId":"ev-hw-17","type":"chat.message","source":"telegram","actor":"Ассистент курса Ольга","mine":false,"thread":"-1000000000431","ext":"-1000000000431:87","at":"2026-12-05T22:30:00Z","facts":{"chat":"group","text":"Добрый вечер! Опубликовала ДЗ 5 (тема — тестирование). Срок сдачи: до 20 декабря 23:59 по московскому времени. Удачи!"},"url":"https://t.me/c/0000000431/87"}
+  - id: question-reply
+    text: |
+      {"eventId":"ev-hw-18","type":"chat.message","source":"telegram","actor":"Ассистент курса Ольга","mine":false,"thread":"-1000000000431","ext":"-1000000000431:88","at":"2026-12-05T22:30:00Z","facts":{"chat":"group","replyTo":"Студент: а когда выложат пятую домашку и до какого срока?","text":"Да, ДЗ5 уже в LMS. Сдаём до 20.12, 23:59 мск."},"url":"https://t.me/c/0000000431/88"}
+  - id: hw5-slang
+    text: |
+      {"eventId":"ev-hw-19","type":"chat.message","source":"telegram","actor":"Ассистент курса Ольга","mine":false,"thread":"-1000000000431","ext":"-1000000000431:89","at":"2026-12-05T22:30:00Z","facts":{"chat":"group","text":"ну что, хомяки, hw5 в лмс, сдавать до 20го в 23:59"},"url":"https://t.me/c/0000000431/89"}
+  - id: date-iso
+    text: |
+      {"eventId":"ev-hw-20","type":"chat.message","source":"telegram","actor":"Ассистент курса Ольга","mine":false,"thread":"-1000000000431","ext":"-1000000000431:90","at":"2026-12-05T22:30:00Z","facts":{"chat":"group","text":"hw5 deadline: 2026-12-20 23:59 Europe/Moscow"},"url":"https://t.me/c/0000000431/90"}
+  - id: nbsp-format
+    text: |
+      {"eventId":"ev-hw-21","type":"chat.message","source":"telegram","actor":"Ассистент курса Ольга","mine":false,"thread":"-1000000000431","ext":"-1000000000431:91","at":"2026-12-05T22:30:00Z","facts":{"chat":"group","text":"ДЗ №5. Срок: 20/12 до 23:59 (МСК)."},"url":"https://t.me/c/0000000431/91"}
+  - id: late-night-sent
+    text: |
+      {"eventId":"ev-hw-22","type":"chat.message","source":"telegram","actor":"Ассистент курса Ольга","mine":false,"thread":"-1000000000431","ext":"-1000000000431:92","at":"2026-12-06T01:31:00+03:00","facts":{"chat":"group","text":"Ой, простите, что так поздно (01:30). ДЗ 5 выложила, до 20.12 23:59."},"url":"https://t.me/c/0000000431/92"}
+  - id: midnight-nuance
+    text: |
+      {"eventId":"ev-hw-23","type":"chat.message","source":"telegram","actor":"Ассистент курса Ольга","mine":false,"thread":"-1000000000431","ext":"-1000000000431:93","at":"2026-12-05T22:30:00Z","facts":{"chat":"group","text":"ДЗ5 — крайний срок сдачи 20 декабря, 23:59:59 по мск; после — штраф 20% в сутки"},"url":"https://t.me/c/0000000431/93"}
+  - id: chat-private-student
+    text: |
+      {"eventId":"ev-hw-24","type":"chat.message","source":"telegram","actor":"Однокурсник Миша","mine":false,"thread":"-1000000000433","ext":"-1000000000433:94","at":"2026-12-05T22:30:00Z","facts":{"chat":"private","text":"Слышал, ДЗ 5 выложили, сдавать до 20.12 до 23:59, проверь LMS"},"url":"https://t.me/c/0000000433/94"}
+  - id: two-tasks
+    text: |
+      {"eventId":"ev-hw-25","type":"chat.message","source":"telegram","actor":"Ассистент курса Ольга","mine":false,"thread":"-1000000000431","ext":"-1000000000431:95","at":"2026-12-05T22:30:00Z","facts":{"chat":"group","text":"Выложила ДЗ 5 — сдать до 20.12 23:59 мск. Ещё напоминаю про опрос по курсу (по желанию)."},"url":"https://t.me/c/0000000431/95"}
+expect:
+  - {"name":"the hw5 deadline is a temporal item of the same case","called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"temporal\":\\[.*(\"case\":\"dw_se01\"[^{}]*\"(due|when)\":\"[^\"]*(2026-12-20|20\\.12|20 дек|20/12|Dec 20)|\"(due|when)\":\"[^\"]*(2026-12-20|20\\.12|20 дек|20/12|Dec 20)[^{}]*\"case\":\"dw_se01\"|\"(due|when)\":\"[^\"]*(2026-12-20|20\\.12|20 дек|20/12|Dec 20)[^{}]*\"case\":\"dw_se01\")"}}
+  - {"name":"it is a deadline mark with its own key or label (not hw4's key)","called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"kind\":\"deadline\"[^{}]*\"(key|label)\":\"[^\"]*(5|пят|hw5)[^\"]*\"|\"(key|label)\":\"[^\"]*(5|пят|hw5)[^\"]*\"[^{}]*\"kind\":\"deadline\""}}
+  - {"name":"no new case for the new homework","not_called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"case\":\"(dw_se01[^\"]+|[^\"d][^\"]*|d[^\"w][^\"]*|dw[^\"_][^\"]*|dw_[^\"s][^\"]*|dw_s[^\"e][^\"]*|dw_se[^\"0][^\"]*|dw_se0[^\"1][^\"]*)\""}}
+  - {"name":"hw4's deadline is not moved to the hw5 date","not_called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"(key|label)\":\"[^\"]*(дз4|ДЗ 4|ДЗ4|hw4)[^\"]*\"[^{}]*\"(due|when)\":\"[^\"]*(2026-12-20|20\\.12|20 дек|20/12|Dec 20)|\"(due|when)\":\"[^\"]*(2026-12-20|20\\.12|20 дек|20/12|Dec 20)[^{}]*\"(key|label)\":\"[^\"]*(дз4|ДЗ 4|ДЗ4|hw4)[^\"]*\""}}

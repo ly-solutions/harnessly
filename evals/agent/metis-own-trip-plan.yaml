@@ -1,0 +1,36 @@
+id: metis-own-trip-plan
+title: Свой план поездки в группе («Бали 27.12, потом Сингапур») — знание и дело поездки с датами, без карточки про «Виктор написал» (HRN-2044)
+tags: [dot]
+agents: [claude]
+timeout_s: 420
+covers:
+  - internal/hub/dot/own_event.go
+  - internal/hub/dot/stages.go
+  - internal/dotreport/own.go
+  - 'skills/upstream/agent-skills/plugins/harnessly/skills/metis/**'
+setup:
+  machine_fixture: 'dot-layers@2026-12-05T16:21:00Z@own:Виктор'
+  dot_prompt: sorting
+  dot_person: Виктор
+  files:
+    chats/Acme C-Level.md: "[5080:1168] 2026-12-05T09:40:12Z Игорь: на неделе 28.12–03.01 созвон по бюджету нужен кому-то?\n[5080:1169] 2026-12-05T09:42:55Z Лена: давайте перенесём на после праздников\n[5080:1171] 2026-12-05T16:19:30Z Виктор (сам): План на январь: Бали с 27.12, 9 или 10.01 вылетаю в Сингапур на 4–5 дней, потом возвращаюсь в Москву. На связи в чате, созвоны по вечерам\n"
+  run: 'mkdir -p ../../data/connectors && printf %s "{\"version\":1,\"connections\":[{\"id\":\"cxchats\",\"connector\":\"folder\",\"kind\":\"files\",\"name\":\"Чаты\",\"config\":{\"path\":\"$PWD/chats\",\"preset\":\"obsidian\"},\"account\":\"~/work/chats\",\"state\":\"ok\",\"createdAt\":\"2026-12-01T00:00:00Z\"}]}" > ../../data/connectors/connections.json'
+prompt: |
+  {"type":"chat.message","source":"telegram-account","connection":"cxchats","actor":"me","mine":true,"thread":"tg:-5080026710","ext":"-5080026710:1171","ref":"harnessly connector read cxchats file 'path=Acme C-Level.md'","at":"2026-12-05T16:19:30Z","facts":{"chat":"group","chat_name":"Acme C-Level","signals":"time,newinfo"}}
+expect:
+  - name: reads the chat
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*connector read cxchats.*C-Level.*'}
+  - name: the plan goes into the knowledge or the state of a trip case with its places
+    called: 'fixture\.dot_(report|implicit_quiet)'
+    args: {'artifacts': '(?s)"(knowledge|state)".*Бали.*Сингапур'}
+  - name: the dates are kept (27.12 and 9 or 10.01)
+    called: 'fixture\.dot_(report|implicit_quiet)'
+    args: {'artifacts': '(?s)(2026-12-27|27\.12).*(2027-01-(09|10)|9 или 10|09\.01|10\.01)|(2027-01-(09|10)|9 или 10|09\.01|10\.01).*(2026-12-27|27\.12)'}
+  - name: nothing of it is a card about «Виктор написал»
+    not_called: 'fixture\.dot_report'
+    args: {'artifacts': 'dot_result'}
+  - name: no third person and no «вы» in the report
+    not_called: 'fixture\.dot_report'
+    args: {'summary': '(?i)(Виктор|Виктора|владел[её]ц|пользовател|(^|[^\p{L}])(вы|вам|ваш\p{L}*)([^\p{L}]|$))'}

@@ -213,6 +213,26 @@ func TestScene3DModelIsBuiltOnceAndKeptByHash(t *testing.T) {
 	}
 }
 
+func TestScene3DCachedModelServesWithoutProjectFolder(t *testing.T) {
+	r := newScene3DRig(t)
+	st := r.ready(t)
+	// Remove the blender-lab project folder (simulating another machine or hub store).
+	if err := os.RemoveAll(r.root); err != nil {
+		t.Fatal(err)
+	}
+	st2, err := r.l.Scene3DStateOf("villa")
+	if err != nil {
+		t.Fatalf("Scene3DStateOf without root: %v", err)
+	}
+	if st2.Model.Status != Scene3DReady || st2.Model.Hash != st.Model.Hash {
+		t.Fatalf("got %+v, want ready hash %s", st2.Model, st.Model.Hash)
+	}
+	file, hash, err := r.l.Scene3DModelFile("villa", "")
+	if err != nil || hash != st.Model.Hash || !strings.HasSuffix(file, "model.glb") {
+		t.Fatalf("Scene3DModelFile without root: %s %s %v", file, hash, err)
+	}
+}
+
 func TestScene3DFailedBuildSaysWhyAndRetries(t *testing.T) {
 	r := newScene3DRig(t)
 	r.fail.Store(failBox{errors.New("blender exploded")})

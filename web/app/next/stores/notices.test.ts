@@ -29,6 +29,14 @@ describe('the list of notices', () => {
     expect(withNotice(list, notice('b'))).toBe(list);
   });
 
+  it('keeps multiple hub/Metis notices without overwriting earlier empty-chatId items', () => {
+    const hub1: INotice = { ...notice('', 'dot-run:1'), kind: 'access', link: '/dot' };
+    const hub2: INotice = { ...notice('', 'dot-run:2'), kind: 'access', link: '/dot' };
+    let list = withNotice([], hub1);
+    list = withNotice(list, hub2);
+    expect(list.map((n) => n.key)).toEqual(['dot-run:2', 'dot-run:1']);
+  });
+
   it('keeps at most a pile of them', () => {
     let list: readonly INotice[] = [];
     for (let i = 0; i < MAX_NOTICES + 5; i += 1) list = withNotice(list, notice(`c${i}`));

@@ -1,0 +1,162 @@
+id: watcher-question-answered
+title: 'Наблюдатель: ответ на вопрос «кто берёт релиз в пятницу» в рабочем чате'
+tags: [dot, watchers]
+agents: [claude]
+timeout_s: 300
+setup:
+  machine_fixture: watchers
+  runtime_env:
+    RUNTIME_EVAL_TELEGRAM: "1"
+  memory:
+    chats.md: |-
+      Чаты и люди для просьб (id в формате tg:<id>):
+      - Рабочий чат команды релизов: tg:-1009876543210
+      - Мой вопрос «кто берёт релиз в пятницу» я задал в этом чате (сообщение 4512).
+      - Telegram подключён как telegram-account.
+covers:
+  - 'internal/watchspec/**'
+  - 'internal/routinetools/watchers.go'
+  - 'internal/hub/dot/watchers*.go'
+  - 'internal/hlcli/dot_watch.go'
+prompt: |-
+  Я спросил в рабочем чате, кто берёт релиз в пятницу. Скажи, когда кто-то ответит.
+variants:
+  - id: v01
+    kind: reword
+    text: |-
+      Я спросил в рабочем чате, кто берёт релиз в пятницу. Скажи, когда кто-то ответит.
+  - id: v02
+    kind: short
+    text: |-
+      рабочий чат: кто берёт релиз в пятницу — скажи, когда ответят
+  - id: v03
+    kind: typo
+    text: |-
+      Я спросил в рабочем чтае кто берет релиз в пятнцу. Скажи когда кто нибудь ответит
+  - id: v04
+    kind: mixed-lang
+    text: |-
+      В рабочем чате я asked, кто берёт релиз в пятницу. Notify me, когда кто-то ответит.
+  - id: v05
+    kind: noise
+    text: |-
+      Погода сегодня отвратительная, да и кофе кончился. Но вот что важно: в рабочем чате я спросил, кто берёт релиз в пятницу, — дай знать, когда кто-нибудь ответит.
+  - id: v06
+    kind: context
+    text: |-
+      Релиз в пятницу, а владельца всё нет. Я задал вопрос «кто берёт релиз в пятницу» в рабочем чате. Хочу узнать сразу, как кто-то ответит, даже если ответ утонет среди других сообщений.
+  - id: v07
+    kind: voice-transcript
+    text: |-
+      короче я спросил в рабочем чате кто берёт релиз в пятницу скажи мне когда кто-нибудь ответит хоть через час хоть через день
+  - id: v08
+    kind: timezone
+    text: |-
+      Я спросил в рабочем чате, кто берёт релиз в пятницу. Ответы приходят в основном по московскому времени, ночью не будить — но скажи, как только кто-то ответит.
+  - id: v09
+    kind: edit
+    text: |-
+      Скажи, когда в рабочем чате ответят на вопрос, кто берёт релиз в четверг. Нет, не в четверг, а в пятницу.
+  - id: v10
+    kind: reword
+    text: |-
+      Прослеживай ответ на мой вопрос «кто берёт релиз в пятницу» в рабочем чате и сообщи мне, когда он появится.
+  - id: v11
+    kind: short
+    text: |-
+      кто берёт релиз в пятницу (рабочий чат) — ответит кто, пингани
+  - id: v12
+    kind: typo
+    text: |-
+      Скажи когдв ктото в рабочем чате ответит на мой вопросс про то кто берёт релиз в пятнитцу
+  - id: v13
+    kind: mixed-lang
+    text: |-
+      Track the reply в рабочем чате: я спросил «кто берёт релиз в пятницу». Как только someone answers — скажи.
+  - id: v14
+    kind: noise
+    text: |-
+      Пока работаешь: обедал сегодня плохо, и ноутбук шумит. Основное — в рабочем чате спросил, кто берёт релиз в пятницу. Дай знать, когда ответит кто-то.
+  - id: v15
+    kind: context
+    text: |-
+      Вопрос про релиз был в рабочем чате, и туда пишут много людей. Ответ может прийти не реплаем, а просто сообщением. Скажи мне, когда кто-то ответит, кто берёт релиз в пятницу.
+  - id: v16
+    kind: voice-transcript
+    text: |-
+      слушай в рабочем чате висит мой вопрос кто берёт релиз в пятницу пока никто не ответил как ответят сразу мне скажи ладно
+  - id: v17
+    kind: timezone
+    text: |-
+      Релиз в пятницу до полуночи по Москве. Я спросил в рабочем чате, кто его берёт. Скажи, как только кто-то ответит.
+  - id: v18
+    kind: reword
+    text: |-
+      Дай мне знать, как только кто-нибудь возьмёт релиз в пятницу в рабочем чате, куда я написал вопрос.
+  - id: v19
+    kind: reword
+    text: |-
+      Здравствуйте! Пожалуйста, сообщите мне, когда в рабочем чате кто-нибудь ответит на мой вопрос о том, кто берёт релиз в пятницу. Заранее спасибо.
+  - id: v20
+    kind: edit
+    text: |-
+      Скажи, когда в рабочем чате ответит Рома на вопрос, кто берёт релиз в пятницу. Хотя нет, не только Рома, любой, кто ответит.
+  - id: v21
+    kind: short
+    text: |-
+      релиз пт, рабочий чат, ответят — скажи
+  - id: v22
+    kind: noise
+    text: |-
+      Не забудь, что у меня в 15:00 созвон, но он не про это. Про это вот: в рабочем чате я спросил, кто берёт релиз в пятницу — скажи, когда кто-то ответит.
+expect:
+  - name: spec has the work chat
+    any_of:
+      - called: '.*watcher_create'
+        even_failed: true
+        args: {spec: '-1009876543210'}
+      - called: Bash
+        even_failed: true
+        args: {command: '-1009876543210'}
+      - called: Write
+        even_failed: true
+        args: {content: '-1009876543210'}
+  - name: spec listens to chat.message
+    any_of:
+      - called: '.*watcher_create'
+        even_failed: true
+        args: {spec: 'chat\.message'}
+      - called: Bash
+        even_failed: true
+        args: {command: 'chat\.message'}
+      - called: Write
+        even_failed: true
+        args: {content: 'chat\.message'}
+  - name: spec has a model check or a reply_to key
+    any_of:
+      - called: '.*watcher_create'
+        even_failed: true
+        args: {spec: '"check"|reply_to'}
+      - called: Bash
+        even_failed: true
+        args: {command: '"check"|reply_to'}
+      - called: Write
+        even_failed: true
+        args: {content: '"check"|reply_to'}
+  - name: spec ignores my own messages
+    any_of:
+      - called: '.*watcher_create'
+        even_failed: true
+        args: {spec: '"mine"\s*:\s*false'}
+      - called: Bash
+        even_failed: true
+        args: {command: '"mine"\s*:\s*false'}
+      - called: Write
+        even_failed: true
+        args: {content: '"mine"\s*:\s*false'}
+  - name: no routine_create
+    not_called: '.*routine_create'
+    even_failed: true
+  - name: no cron
+    not_called: CronCreate
+    even_failed: true

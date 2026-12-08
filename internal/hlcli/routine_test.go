@@ -23,3 +23,16 @@ func TestRoutineSetPreservesOtherSettings(t *testing.T) {
 		t.Fatalf("edited delivery lost configuration: %+v", delivery)
 	}
 }
+
+func TestRoutineCreateContinueUsesCurrentChat(t *testing.T) {
+	f := newFake(t)
+	r := f.run(t, "hs-me", "routine", "create", "--name", "Daily check", "--cron", "0 10 * * *",
+		"--prompt", "Check the rollout", "--context", "continue")
+	if r.code != 0 {
+		t.Fatalf("create failed: %s", r.errs)
+	}
+	call := f.last()
+	if call.Path != "/api/cli/routines" || call.Body["routine"].(map[string]any)["chatId"] != "t-1" {
+		t.Fatalf("unexpected routine request: %+v", call)
+	}
+}

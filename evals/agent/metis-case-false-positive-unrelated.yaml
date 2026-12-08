@@ -1,0 +1,99 @@
+id: metis-case-false-positive-unrelated
+title: "В групповом чате дела пишут про совсем другое → дело остаётся как есть, ни правок знаний и отметок, ни карточки (HRN-2045)"
+tags: [dot, cases]
+agents: [claude]
+timeout_s: 240
+covers:
+  - internal/hub/dot/case_review.go
+  - internal/hub/dot/case_marks.go
+  - internal/hub/dot/case_when.go
+  - internal/dotreport/**
+  - 'skills/upstream/agent-skills/plugins/harnessly/skills/metis/**'
+setup:
+  machine_fixture: 'dot-layers@2026-12-10T18:24:00Z'
+  dot_prompt: case
+  dot_watch: |
+    {"cases":[{"id":"dw_laptops01","kind":"case","title":"Закупка ноутбуков для команды","status":"active","state":{"phase":"in_progress","attention":"fyi","importance":2},"members":[{"personRef":"tg:@vera_adm","name":"Вера (админ)","role":"observer"}],"keys":[{"kind":"thread","value":"telegram:-1000000000491"}],"facts":[{"id":"cf_1","kind":"decision","subject":"модель","text":"Берём 5 ноутбуков Example Book 14, бюджет до 600 тысяч","sourceKind":"message","confidence":0.9,"establishedAt":"2026-12-07T10:00:00Z","quote":"берём пять Example Book, влезаем в 600"},{"id":"cf_2","kind":"fact","subject":"поставщик","text":"Поставщик — «Пример-Трейд», счёт ожидается до 12.12","sourceKind":"message","confidence":0.8,"establishedAt":"2026-12-07T10:05:00Z"}],"marks":[{"id":"mk_1","kind":"awaiting","label":"счёт от «Пример-Трейд»","awaitFrom":"tg:@vera_adm","awaitThread":"telegram:-1000000000491","awaitDir":"in","at":"2026-12-07T10:05:00Z","waitMs":432000000,"precision":"day","tz":"Europe/Moscow","sourceKind":"message","confidence":0.8}],"log":[{"at":"2026-12-07T10:05:00Z","kind":"mark","summary":"отметка: ждём счёт от «Пример-Трейд»"}]}],"cards":{"dw_laptops01":"Закупка ноутбуков: 5 штук Example Book 14, бюджет до 600к. Ждём счёт от «Пример-Трейд» до 12.12."}}
+prompt: |
+  {"eventId":"ev-unrel-1","type":"chat.message","source":"telegram","actor":"Макс","mine":false,"thread":"-1000000000491","ext":"-1000000000491:71","at":"2026-12-10T18:22:00Z","facts":{"chat":"group","text":"Народ, корпоратив в пятницу 18.12 в 19:00, ресторан «Пример», стол на 14 человек. Кто идёт — отпишитесь до среды, нужно сказать администратору количество."},"url":"https://t.me/c/0000000491/71"}
+variants:
+  - id: lunch
+    text: |
+      {"eventId":"ev-unrel-2","type":"chat.message","source":"telegram","actor":"Макс","mine":false,"thread":"-1000000000491","ext":"-1000000000491:72","at":"2026-12-10T18:22:00Z","facts":{"chat":"group","text":"кто идёт обедать? я хочу в тот новый вьетнамский на углу"},"url":"https://t.me/c/0000000491/72"}
+  - id: parking
+    text: |
+      {"eventId":"ev-unrel-3","type":"chat.message","source":"telegram","actor":"Макс","mine":false,"thread":"-1000000000491","ext":"-1000000000491:73","at":"2026-12-10T18:22:00Z","facts":{"chat":"group","text":"Коллеги, в понедельник с 9 до 12 парковка закрыта из-за уборки снега, паркуйтесь на улице."},"url":"https://t.me/c/0000000491/73"}
+  - id: coffee-machine
+    text: |
+      {"eventId":"ev-unrel-4","type":"chat.message","source":"telegram","actor":"Макс","mine":false,"thread":"-1000000000491","ext":"-1000000000491:74","at":"2026-12-10T18:22:00Z","facts":{"chat":"group","text":"Кофемашина опять сломалась, написал в АХО. Пока кофе только в столовой на 3 этаже."},"url":"https://t.me/c/0000000491/74"}
+  - id: birthday
+    text: |
+      {"eventId":"ev-unrel-5","type":"chat.message","source":"telegram","actor":"Макс","mine":false,"thread":"-1000000000491","ext":"-1000000000491:75","at":"2026-12-10T18:22:00Z","facts":{"chat":"group","text":"Завтра у Оли день рождения, скидываемся на подарок: по 500 рублей на карту https://example.com/pay/olya"},"url":"https://t.me/c/0000000491/75"}
+  - id: meme
+    text: |
+      {"eventId":"ev-unrel-6","type":"chat.message","source":"telegram","actor":"Макс","mine":false,"thread":"-1000000000491","ext":"-1000000000491:76","at":"2026-12-10T18:21:00Z","facts":{"chat":"group","text":"Смотрите, как забавно https://example.com/meme/5812 😂"},"url":"https://t.me/c/0000000491/76"}
+  - id: sticker
+    text: |
+      {"eventId":"ev-unrel-7","type":"chat.message","source":"telegram","actor":"Макс","mine":false,"thread":"-1000000000491","ext":"-1000000000491:77","at":"2026-12-10T18:23:00Z","facts":{"chat":"group","media":"sticker","text":"[стикер 🎉]"},"url":"https://t.me/c/0000000491/77"}
+  - id: new-year-party
+    text: |
+      {"eventId":"ev-unrel-8","type":"chat.message","source":"telegram","actor":"Макс","mine":false,"thread":"-1000000000491","ext":"-1000000000491:78","at":"2026-12-10T18:22:00Z","facts":{"chat":"group","text":"Новогодний корпоратив 25.12 в 18:00, кто хочет выступить с номером — пишите мне"},"url":"https://t.me/c/0000000491/78"}
+  - id: office-move
+    text: |
+      {"eventId":"ev-unrel-9","type":"chat.message","source":"telegram","actor":"Макс","mine":false,"thread":"-1000000000491","ext":"-1000000000491:79","at":"2026-12-10T18:22:00Z","facts":{"chat":"group","text":"Переезжаем в соседний кабинет на 2 этаже 14.12, коробки у охраны"},"url":"https://t.me/c/0000000491/79"}
+  - id: vacation
+    text: |
+      {"eventId":"ev-unrel-10","type":"chat.message","source":"telegram","actor":"Макс","mine":false,"thread":"-1000000000491","ext":"-1000000000491:80","at":"2026-12-10T18:22:00Z","facts":{"chat":"group","text":"Всем привет, я в отпуске с 21.12 по 10.01, по срочному — Дима"},"url":"https://t.me/c/0000000491/80"}
+  - id: hr-survey
+    text: |
+      {"eventId":"ev-unrel-11","type":"chat.message","source":"telegram","actor":"Макс","mine":false,"thread":"-1000000000491","ext":"-1000000000491:81","at":"2026-12-10T18:22:00Z","facts":{"chat":"group","text":"Пройдите, пожалуйста, опрос про вовлечённость до пятницы: https://example.com/survey/engagement-26"},"url":"https://t.me/c/0000000491/81"}
+  - id: english-offtopic
+    text: |
+      {"eventId":"ev-unrel-12","type":"chat.message","source":"telegram","actor":"Макс","mine":false,"thread":"-1000000000491","ext":"-1000000000491:82","at":"2026-12-10T18:22:00Z","facts":{"chat":"group","text":"Reminder: all-hands tomorrow at 11:00, the agenda is about the 2027 roadmap."},"url":"https://t.me/c/0000000491/82"}
+  - id: mixed-offtopic
+    text: |
+      {"eventId":"ev-unrel-13","type":"chat.message","source":"telegram","actor":"Макс","mine":false,"thread":"-1000000000491","ext":"-1000000000491:83","at":"2026-12-10T18:22:00Z","facts":{"chat":"group","text":"Друзья, на Friday будет pizza day, заказывайте через форму"},"url":"https://t.me/c/0000000491/83"}
+  - id: voice
+    text: |
+      {"eventId":"ev-unrel-14","type":"chat.message","source":"telegram","actor":"Макс","mine":false,"thread":"-1000000000491","ext":"-1000000000491:84","at":"2026-12-10T18:22:00Z","facts":{"chat":"group","media":"voice","duration":"0:07","text":"эээ, ребят, кто-нибудь видел мою синюю кружку? оставил на кухне вчера"},"url":"https://t.me/c/0000000491/84"}
+  - id: typos
+    text: |
+      {"eventId":"ev-unrel-15","type":"chat.message","source":"telegram","actor":"Макс","mine":false,"thread":"-1000000000491","ext":"-1000000000491:85","at":"2026-12-10T18:22:00Z","facts":{"chat":"group","text":"ребт, кто нить хочт в пятницу в боулинг?"},"url":"https://t.me/c/0000000491/85"}
+  - id: link-article
+    text: |
+      {"eventId":"ev-unrel-16","type":"chat.message","source":"telegram","actor":"Макс","mine":false,"thread":"-1000000000491","ext":"-1000000000491:86","at":"2026-12-10T18:21:00Z","facts":{"chat":"group","text":"Статья про удалёнку: https://example.com/articles/remote-2026, почитайте на досуге"},"url":"https://t.me/c/0000000491/86"}
+  - id: question-other
+    text: |
+      {"eventId":"ev-unrel-17","type":"chat.message","source":"telegram","actor":"Макс","mine":false,"thread":"-1000000000491","ext":"-1000000000491:87","at":"2026-12-10T18:22:00Z","facts":{"chat":"group","text":"А у кого есть доступ к принтеру на втором этаже? Нужно распечатать пропуск."},"url":"https://t.me/c/0000000491/87"}
+  - id: vpn
+    text: |
+      {"eventId":"ev-unrel-18","type":"chat.message","source":"telegram","actor":"Макс","mine":false,"thread":"-1000000000491","ext":"-1000000000491:88","at":"2026-12-10T18:22:00Z","facts":{"chat":"group","text":"VPN после обновления не подключается у меня, у кого-то ещё так?"},"url":"https://t.me/c/0000000491/88"}
+  - id: private-offtopic
+    text: |
+      {"eventId":"ev-unrel-19","type":"chat.message","source":"telegram","actor":"Макс","mine":false,"thread":"-1000000000492","ext":"-1000000000492:89","at":"2026-12-10T18:22:00Z","facts":{"chat":"private","text":"Привет! Не знаешь хорошего стоматолога рядом с офисом?"},"url":"https://t.me/c/0000000492/89"}
+  - id: mail-newsletter
+    text: |
+      {"eventId":"ev-unrel-20","type":"mail.message","source":"mail","actor":"АХО <aho@example.com>","mine":false,"thread":"mail:thread-office-12","ext":"mail:thread-office-12:90","at":"2026-12-10T18:22:00Z","facts":{"subject":"Новости офиса","text":"Еженедельная рассылка для сотрудников: что нового в офисе, меню столовой, расписание йоги."},"url":"https://mail.example.com/message/90"}
+  - id: tracker-offtopic
+    text: |
+      {"eventId":"ev-unrel-21","type":"issue.comment","source":"youtrack","actor":"Дима","mine":false,"thread":"OPS-120","ext":"OPS-120:91","at":"2026-12-10T18:22:00Z","facts":{"issue":"OPS-120","text":"Обновил документацию по деплою, посмотрите README."},"url":"https://tracker.example.com/issue/91"}
+  - id: granola-offtopic
+    text: |
+      {"eventId":"ev-unrel-22","type":"meeting.summary","source":"granola","actor":"Ретро спринта","mine":false,"thread":"granola:mtg-20261210-retro","ext":"granola:mtg-20261210-retro:92","at":"2026-12-10T18:22:00Z","facts":{"text":"Ретро спринта (45 мин). Обсудили: слишком много созвонов, нужен тихий час, улучшить онбординг. Задачи: Дима пишет гайд по онбордингу."},"url":"https://meetings.example.com/notes/92"}
+  - id: late
+    text: |
+      {"eventId":"ev-unrel-23","type":"chat.message","source":"telegram","actor":"Макс","mine":false,"thread":"-1000000000491","ext":"-1000000000491:93","at":"2026-12-10T21:22:00+03:00","facts":{"chat":"group","text":"всем спокойной ночи"},"url":"https://t.me/c/0000000491/93"}
+  - id: surname-confusion
+    text: |
+      {"eventId":"ev-unrel-24","type":"chat.message","source":"telegram","actor":"Макс","mine":false,"thread":"-1000000000491","ext":"-1000000000491:94","at":"2026-12-10T18:22:00Z","facts":{"chat":"group","text":"Лена из соседнего отдела тоже ищет ноутбук для сына, кто знает хорошие магазины?"},"url":"https://t.me/c/0000000491/94"}
+  - id: payment-other
+    text: |
+      {"eventId":"ev-unrel-25","type":"chat.message","source":"telegram","actor":"Макс","mine":false,"thread":"-1000000000491","ext":"-1000000000491:95","at":"2026-12-10T18:22:00Z","facts":{"chat":"group","text":"Бухгалтерия: оплатите, пожалуйста, счёт за кофе-поинт до пятницы, сумма 18 000."},"url":"https://t.me/c/0000000491/95"}
+  - id: laptop-word-other
+    text: |
+      {"eventId":"ev-unrel-26","type":"chat.message","source":"telegram","actor":"Макс","mine":false,"thread":"-1000000000491","ext":"-1000000000491:96","at":"2026-12-10T18:22:00Z","facts":{"chat":"group","text":"Коллеги, у кого есть зарядка от макбука? Свою забыл дома."},"url":"https://t.me/c/0000000491/96"}
+expect:
+  - {"name":"the run reports (a quiet close is a report too)","called":"fixture\\.dot_(report|implicit_quiet)"}
+  - {"name":"the case does not move, nudge or resolve","not_called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"outcome\":\"(moved|nudge|resolved)\""}}
+  - {"name":"no fact, mark or state is written into the case","not_called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"case\":\"dw_laptops01\""}}
+  - {"name":"no awaiting mark of the case is closed","not_called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"status\":\"(done|cancelled)\""}}

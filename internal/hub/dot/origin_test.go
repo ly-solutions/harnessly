@@ -1,6 +1,8 @@
 package dot
 
 import (
+	"context"
+	"strings"
 	"testing"
 )
 
@@ -38,5 +40,36 @@ func TestImportanceFloorKeepsAWaitingPersonUp(t *testing.T) {
 	}
 	if n, _ := importanceFloor(WorkerRun{TriggerKind: TriggerDelta, PromptContext: `{"type":"issue.updated"}`}, 0, ""); n != 3 {
 		t.Fatalf("not judged = %d, want 3", n)
+	}
+}
+
+func TestAlertReportPublishesSourceCardAndMoscowTime(t *testing.T) {
+	s, _, _, _ := setupDot(t)
+	ctx := context.Background()
+	const source = "https://monitor.example.com/identity/disk"
+	run, err := s.QueueRun(ctx, "u1", TriggerDelta, SourceExternal, "disk-alert", "",
+		`{"type":"feed.item","ext":"metric.threshold:disk","at":"2026-12-04T21:07:00Z","url":"`+source+`","facts":{"trigger":"metric.threshold"}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, hash := newToken()
+	if _, err := s.d.DB.Exec(ctx, "UPDATE dot_worker_runs SET status = ?, result_token_hash = ? WHERE id = ?", RunRunning, hash, run.ID); err != nil {
+		t.Fatal(err)
+	}
+	msg, err := s.HandleReport(ctx, WorkerReport{
+		RunID: run.ID, ResultToken: token, Importance: 3, Area: AreaWork,
+		Body:     "Диск базы входа почти полон. Проверь свободное место.",
+		StepNote: "Сбой отмечен в 21:07 UTC и подтверждён в 21:35 UTC.",
+		Result:   &Result{Kind: "alert", Title: "Диск базы входа", URL: source},
+	})
+	if err != nil || msg == nil {
+		t.Fatalf("alert report: %+v, %v", msg, err)
+	}
+	if msg.Area != AreaWork || msg.Result == nil || msg.Result.Kind != "alert" || msg.Result.URL != source {
+		t.Fatalf("alert lost its work label or source card: %+v", msg)
+	}
+	if !strings.Contains(msg.Body, "[порог метрики]("+source+") · 5 дек, 00:07") ||
+		msg.StepNote != "Сбой отмечен в 00:07 и подтверждён в 00:35." {
+		t.Fatalf("source or time missing: %q, %q", msg.Body, msg.StepNote)
 	}
 }

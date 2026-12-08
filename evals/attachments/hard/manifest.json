@@ -1,0 +1,6338 @@
+[
+ {
+  "id": "link01",
+  "scenario": "link",
+  "kind": "link",
+  "file": "",
+  "url": "https://example.com/",
+  "gold": [
+   [
+    "example domain"
+   ]
+  ]
+ },
+ {
+  "id": "link02",
+  "scenario": "link",
+  "kind": "link",
+  "file": "",
+  "url": "https://www.iana.org/help/example-domains",
+  "gold": [
+   [
+    "example"
+   ],
+   [
+    "iana"
+   ]
+  ]
+ },
+ {
+  "id": "link03",
+  "scenario": "link",
+  "kind": "link",
+  "file": "",
+  "url": "https://en.wikipedia.org/wiki/Telegram_(software)",
+  "gold": [
+   [
+    "telegram"
+   ]
+  ]
+ },
+ {
+  "id": "link04",
+  "scenario": "link",
+  "kind": "link",
+  "file": "",
+  "url": "https://ru.wikipedia.org/wiki/Telegram",
+  "gold": [
+   [
+    "telegram"
+   ]
+  ]
+ },
+ {
+  "id": "link05",
+  "scenario": "link",
+  "kind": "link",
+  "file": "",
+  "url": "https://go.dev/doc/",
+  "gold": [
+   [
+    "go"
+   ],
+   [
+    "documentation",
+    "doc"
+   ]
+  ]
+ },
+ {
+  "id": "link06",
+  "scenario": "link",
+  "kind": "link",
+  "file": "",
+  "url": "https://www.python.org/about/",
+  "gold": [
+   [
+    "python"
+   ]
+  ]
+ },
+ {
+  "id": "link07",
+  "scenario": "link",
+  "kind": "link",
+  "file": "",
+  "url": "https://en.wikipedia.org/wiki/ClickHouse",
+  "gold": [
+   [
+    "clickhouse"
+   ]
+  ]
+ },
+ {
+  "id": "link08",
+  "scenario": "link",
+  "kind": "link",
+  "file": "",
+  "url": "https://ru.wikipedia.org/wiki/Москва",
+  "gold": [
+   [
+    "москв"
+   ]
+  ]
+ },
+ {
+  "id": "link09",
+  "scenario": "link",
+  "kind": "link",
+  "file": "",
+  "url": "https://httpbin.org/html",
+  "gold": [
+   [
+    "moby",
+    "melville",
+    "herman",
+    "мелвилл",
+    "моби",
+    "пекод",
+    "pequod",
+    "кузнец",
+    "перт"
+   ]
+  ]
+ },
+ {
+  "id": "link10",
+  "scenario": "link",
+  "kind": "link",
+  "file": "",
+  "url": "https://www.gnu.org/licenses/gpl-3.0.html",
+  "gold": [
+   [
+    "gnu"
+   ],
+   [
+    "license",
+    "licence",
+    "лиценз"
+   ]
+  ]
+ },
+ {
+  "id": "link11",
+  "scenario": "link",
+  "kind": "link",
+  "file": "",
+  "url": "https://www.rust-lang.org/",
+  "gold": [
+   [
+    "rust"
+   ]
+  ]
+ },
+ {
+  "id": "link12",
+  "scenario": "link",
+  "kind": "link",
+  "file": "",
+  "url": "https://nodejs.org/en/about",
+  "gold": [
+   [
+    "node"
+   ]
+  ]
+ },
+ {
+  "id": "link13",
+  "scenario": "link",
+  "kind": "link",
+  "file": "",
+  "url": "https://www.postgresql.org/about/",
+  "gold": [
+   [
+    "postgresql"
+   ]
+  ]
+ },
+ {
+  "id": "link14",
+  "scenario": "link",
+  "kind": "link",
+  "file": "",
+  "url": "https://sqlite.org/about.html",
+  "gold": [
+   [
+    "sqlite"
+   ]
+  ]
+ },
+ {
+  "id": "link15",
+  "scenario": "link",
+  "kind": "link",
+  "file": "",
+  "url": "https://www.kernel.org/",
+  "gold": [
+   [
+    "linux",
+    "kernel"
+   ]
+  ]
+ },
+ {
+  "id": "link16",
+  "scenario": "link",
+  "kind": "link",
+  "file": "",
+  "url": "https://curl.se/",
+  "gold": [
+   [
+    "curl"
+   ]
+  ]
+ },
+ {
+  "id": "link17",
+  "scenario": "link",
+  "kind": "link",
+  "file": "",
+  "url": "https://www.w3.org/TR/PNG/",
+  "gold": [
+   [
+    "png"
+   ],
+   [
+    "portable network graphics"
+   ]
+  ]
+ },
+ {
+  "id": "link18",
+  "scenario": "link",
+  "kind": "link",
+  "file": "",
+  "url": "https://www.mozilla.org/en-US/about/",
+  "gold": [
+   [
+    "mozilla"
+   ]
+  ]
+ },
+ {
+  "id": "link19",
+  "scenario": "link",
+  "kind": "link",
+  "file": "",
+  "url": "https://en.wikipedia.org/wiki/Opus_(audio_format)",
+  "gold": [
+   [
+    "opus"
+   ]
+  ]
+ },
+ {
+  "id": "link20",
+  "scenario": "link",
+  "kind": "link",
+  "file": "",
+  "url": "https://ru.wikipedia.org/wiki/Санкт-Петербург",
+  "gold": [
+   [
+    "петербург"
+   ]
+  ]
+ },
+ {
+  "id": "long01-voice",
+  "scenario": "long",
+  "kind": "voice",
+  "file": "data/long01-voice.ogg",
+  "gold": [
+   [
+    "17 февраля",
+    "17.02",
+    "17.02",
+    "семнадцатого февраля"
+   ],
+   [
+    "18",
+    "18 000",
+    "восемнадцать тысяч"
+   ],
+   [
+    "13:00",
+    "13.00",
+    "13 00",
+    "тринадцать ноль-ноль",
+    "в тринадцать",
+    "13-00",
+    "13 часов",
+    "тринадцать часов",
+    "13:00",
+    "в 13"
+   ],
+   [
+    "лето"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 39,
+  "voice": "alloy",
+  "style": "normal",
+  "spoil": "none",
+  "note": "Слушай, коротко про вчерашнюю встречу. Во-первых, Дима готовит акт сверки и сдаёт его 17 февраля. Мы много обсуждали детали, рассматривали разные варианты и в целом настроены оптимистично. Кто-то предлагал сделать иначе, но большинство сошлось на текущем плане, и это нормально. Во-вторых, бюджет не должен превышать 18 тысяч рублей, это жёсткое ограничение. Ещё раз подчеркну, что мы не торопимся там, где можно сделать качественно, и это важно для всей команды. В-третьих, встреча с заказчиком пройдёт в 13:00, место: кафе «Лето». По остальным вопросам вернёмся позже, сейчас они не критичны и подождут до следующей недели. Вот, такие дела."
+ },
+ {
+  "id": "long02-voice",
+  "scenario": "long",
+  "kind": "voice",
+  "file": "data/long02-voice.ogg",
+  "gold": [
+   [
+    "2 апреля",
+    "02.04",
+    "2.04",
+    "второго апреля"
+   ],
+   [
+    "18",
+    "18 000",
+    "восемнадцать тысяч"
+   ],
+   [
+    "18:15",
+    "18.15",
+    "18 15",
+    "восемнадцать пятнадцать",
+    "в восемнадцать",
+    "18-15"
+   ],
+   [
+    "зал"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 39,
+  "voice": "echo",
+  "style": "normal",
+  "spoil": "none",
+  "note": "Слушай, коротко про вчерашнюю встречу. Мы много обсуждали детали, рассматривали разные варианты и в целом настроены оптимистично. Во-первых, Игорь готовит заявку и сдаёт его 2 апреля. Кто-то предлагал сделать иначе, но большинство сошлось на текущем плане, и это нормально. Ещё раз подчеркну, что мы не торопимся там, где можно сделать качественно, и это важно для всей команды. Во-вторых, бюджет не должен превышать 18 тысяч рублей, это жёсткое ограничение. По остальным вопросам вернёмся позже, сейчас они не критичны и подождут до следующей недели. В-третьих, встреча с заказчиком пройдёт в 18:15, место: зал 2. Вот, такие дела."
+ },
+ {
+  "id": "long03-voice",
+  "scenario": "long",
+  "kind": "voice",
+  "file": "data/long03-voice.ogg",
+  "gold": [
+   [
+    "21 июня",
+    "21.06",
+    "21.06",
+    "двадцать первого июня"
+   ],
+   [
+    "36",
+    "36 000",
+    "тридцать шесть тысяч"
+   ],
+   [
+    "10:15",
+    "10.15",
+    "10 15",
+    "десять пятнадцать",
+    "в десять",
+    "10-15"
+   ],
+   [
+    "смольн"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 44,
+  "voice": "fable",
+  "style": "normal",
+  "spoil": "none",
+  "note": "Слушай, коротко про вчерашнюю встречу. Мы много обсуждали детали, рассматривали разные варианты и в целом настроены оптимистично. Кто-то предлагал сделать иначе, но большинство сошлось на текущем плане, и это нормально. Ещё раз подчеркну, что мы не торопимся там, где можно сделать качественно, и это важно для всей команды. Во-первых, Антон готовит акт сверки и сдаёт его 21 июня. По остальным вопросам вернёмся позже, сейчас они не критичны и подождут до следующей недели. Во-вторых, бюджет не должен превышать 36 тысяч рублей, это жёсткое ограничение. В-третьих, встреча с заказчиком пройдёт в 10:15, место: Смольная 12. Вот, такие дела."
+ },
+ {
+  "id": "long04-voice",
+  "scenario": "long",
+  "kind": "voice",
+  "file": "data/long04-voice.ogg",
+  "gold": [
+   [
+    "28 июня",
+    "28.06",
+    "28.06",
+    "двадцать восьмого июня"
+   ],
+   [
+    "120",
+    "120 000",
+    "сто двадцать тысяч"
+   ],
+   [
+    "16:15",
+    "16.15",
+    "16 15",
+    "шестнадцать пятнадцать",
+    "в шестнадцать",
+    "16-15"
+   ],
+   [
+    "лето"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 41,
+  "voice": "onyx",
+  "style": "normal",
+  "spoil": "none",
+  "note": "Слушай, коротко про вчерашнюю встречу. Во-первых, Нина готовит акт сверки и сдаёт его 28 июня. Мы много обсуждали детали, рассматривали разные варианты и в целом настроены оптимистично. Кто-то предлагал сделать иначе, но большинство сошлось на текущем плане, и это нормально. Во-вторых, бюджет не должен превышать 120 тысяч рублей, это жёсткое ограничение. Ещё раз подчеркну, что мы не торопимся там, где можно сделать качественно, и это важно для всей команды. В-третьих, встреча с заказчиком пройдёт в 16:15, место: кафе «Лето». По остальным вопросам вернёмся позже, сейчас они не критичны и подождут до следующей недели. Вот, такие дела."
+ },
+ {
+  "id": "long05-voice",
+  "scenario": "long",
+  "kind": "voice",
+  "file": "data/long05-voice.ogg",
+  "gold": [
+   [
+    "25 августа",
+    "25.08",
+    "25.08",
+    "двадцать пятого августа"
+   ],
+   [
+    "42",
+    "42 000",
+    "сорок два тысяч"
+   ],
+   [
+    "9:00",
+    "9.00",
+    "9 00",
+    "девять ноль-ноль",
+    "в девять",
+    "9-00",
+    "9 часов",
+    "девять часов",
+    "9:00",
+    "в 9"
+   ],
+   [
+    "невск"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 39,
+  "voice": "nova",
+  "style": "normal",
+  "spoil": "none",
+  "note": "Слушай, коротко про вчерашнюю встречу. Мы много обсуждали детали, рассматривали разные варианты и в целом настроены оптимистично. Во-первых, Ольга готовит презентацию и сдаёт его 25 августа. Кто-то предлагал сделать иначе, но большинство сошлось на текущем плане, и это нормально. Ещё раз подчеркну, что мы не торопимся там, где можно сделать качественно, и это важно для всей команды. Во-вторых, бюджет не должен превышать 42 тысяч рублей, это жёсткое ограничение. По остальным вопросам вернёмся позже, сейчас они не критичны и подождут до следующей недели. В-третьих, встреча с заказчиком пройдёт в 9:00, место: офис на Невском. Вот, такие дела."
+ },
+ {
+  "id": "long06-voice",
+  "scenario": "long",
+  "kind": "voice",
+  "file": "data/long06-voice.ogg",
+  "gold": [
+   [
+    "16 июня",
+    "16.06",
+    "16.06",
+    "шестнадцатого июня"
+   ],
+   [
+    "36",
+    "36 000",
+    "тридцать шесть тысяч"
+   ],
+   [
+    "14:15",
+    "14.15",
+    "14 15",
+    "четырнадцать пятнадцать",
+    "в четырнадцать",
+    "14-15"
+   ],
+   [
+    "смольн"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 39,
+  "voice": "shimmer",
+  "style": "normal",
+  "spoil": "none",
+  "note": "Слушай, коротко про вчерашнюю встречу. Мы много обсуждали детали, рассматривали разные варианты и в целом настроены оптимистично. Кто-то предлагал сделать иначе, но большинство сошлось на текущем плане, и это нормально. Ещё раз подчеркну, что мы не торопимся там, где можно сделать качественно, и это важно для всей команды. Во-первых, Артём готовит смету и сдаёт его 16 июня. По остальным вопросам вернёмся позже, сейчас они не критичны и подождут до следующей недели. Во-вторых, бюджет не должен превышать 36 тысяч рублей, это жёсткое ограничение. В-третьих, встреча с заказчиком пройдёт в 14:15, место: Смольная 12. Вот, такие дела."
+ },
+ {
+  "id": "long07-voice",
+  "scenario": "long",
+  "kind": "voice",
+  "file": "data/long07-voice.ogg",
+  "gold": [
+   [
+    "14 декабря",
+    "14.12",
+    "14.12",
+    "четырнадцатого декабря"
+   ],
+   [
+    "42",
+    "42 000",
+    "сорок два тысяч"
+   ],
+   [
+    "15:00",
+    "15.00",
+    "15 00",
+    "пятнадцать ноль-ноль",
+    "в пятнадцать",
+    "15-00",
+    "15 часов",
+    "пятнадцать часов",
+    "15:00",
+    "в 15"
+   ],
+   [
+    "смольн"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 41,
+  "voice": "alloy",
+  "style": "normal",
+  "spoil": "none",
+  "note": "Слушай, коротко про вчерашнюю встречу. Во-первых, Дима готовит план спринта и сдаёт его 14 декабря. Мы много обсуждали детали, рассматривали разные варианты и в целом настроены оптимистично. Кто-то предлагал сделать иначе, но большинство сошлось на текущем плане, и это нормально. Во-вторых, бюджет не должен превышать 42 тысяч рублей, это жёсткое ограничение. Ещё раз подчеркну, что мы не торопимся там, где можно сделать качественно, и это важно для всей команды. В-третьих, встреча с заказчиком пройдёт в 15:00, место: Смольная 12. По остальным вопросам вернёмся позже, сейчас они не критичны и подождут до следующей недели. Вот, такие дела."
+ },
+ {
+  "id": "long08-voice",
+  "scenario": "long",
+  "kind": "voice",
+  "file": "data/long08-voice.ogg",
+  "gold": [
+   [
+    "26 ноября",
+    "26.11",
+    "26.11",
+    "двадцать шестого ноября"
+   ],
+   [
+    "55",
+    "55 000",
+    "пятьдесят пять тысяч"
+   ],
+   [
+    "15:45",
+    "15.45",
+    "15 45",
+    "пятнадцать сорок пять",
+    "в пятнадцать",
+    "15-45"
+   ],
+   [
+    "5"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 40,
+  "voice": "echo",
+  "style": "normal",
+  "spoil": "none",
+  "note": "Слушай, коротко про вчерашнюю встречу. Мы много обсуждали детали, рассматривали разные варианты и в целом настроены оптимистично. Во-первых, Антон готовит план спринта и сдаёт его 26 ноября. Кто-то предлагал сделать иначе, но большинство сошлось на текущем плане, и это нормально. Ещё раз подчеркну, что мы не торопимся там, где можно сделать качественно, и это важно для всей команды. Во-вторых, бюджет не должен превышать 55 тысяч рублей, это жёсткое ограничение. По остальным вопросам вернёмся позже, сейчас они не критичны и подождут до следующей недели. В-третьих, встреча с заказчиком пройдёт в 15:45, место: переговорка 5. Вот, такие дела."
+ },
+ {
+  "id": "long09-pdf",
+  "scenario": "long",
+  "kind": "document",
+  "file": "data/long09-pdf.pdf",
+  "gold": [
+   [
+    "36 дн"
+   ],
+   [
+    "6 мая",
+    "06.05",
+    "6.05",
+    "шестого мая"
+   ],
+   [
+    "паша"
+   ]
+  ],
+  "mime": "application/pdf"
+ },
+ {
+  "id": "long10-pdf",
+  "scenario": "long",
+  "kind": "document",
+  "file": "data/long10-pdf.pdf",
+  "gold": [
+   [
+    "70 дн"
+   ],
+   [
+    "12 июня",
+    "12.06",
+    "12.06",
+    "двенадцатого июня"
+   ],
+   [
+    "дима"
+   ]
+  ],
+  "mime": "application/pdf"
+ },
+ {
+  "id": "long11-pdf",
+  "scenario": "long",
+  "kind": "document",
+  "file": "data/long11-pdf.pdf",
+  "gold": [
+   [
+    "70 дн"
+   ],
+   [
+    "2 сентября",
+    "02.09",
+    "2.09",
+    "второго сентября"
+   ],
+   [
+    "дима"
+   ]
+  ],
+  "mime": "application/pdf"
+ },
+ {
+  "id": "long12-pdf",
+  "scenario": "long",
+  "kind": "document",
+  "file": "data/long12-pdf.pdf",
+  "gold": [
+   [
+    "24 дн"
+   ],
+   [
+    "24 февраля",
+    "24.02",
+    "24.02",
+    "двадцать четвёртого февраля"
+   ],
+   [
+    "ольга"
+   ]
+  ],
+  "mime": "application/pdf"
+ },
+ {
+  "id": "long13-pdf",
+  "scenario": "long",
+  "kind": "document",
+  "file": "data/long13-pdf.pdf",
+  "gold": [
+   [
+    "120 дн"
+   ],
+   [
+    "18 октября",
+    "18.10",
+    "18.10",
+    "восемнадцатого октября"
+   ],
+   [
+    "ольга"
+   ]
+  ],
+  "mime": "application/pdf"
+ },
+ {
+  "id": "long14-pdf",
+  "scenario": "long",
+  "kind": "document",
+  "file": "data/long14-pdf.pdf",
+  "gold": [
+   [
+    "55 дн"
+   ],
+   [
+    "9 июня",
+    "09.06",
+    "9.06",
+    "девятого июня"
+   ],
+   [
+    "игорь"
+   ]
+  ],
+  "mime": "application/pdf"
+ },
+ {
+  "id": "long15-txt",
+  "scenario": "long",
+  "kind": "document",
+  "file": "data/long15-txt.txt",
+  "mime": "text/plain",
+  "gold": [
+   [
+    "24 июля",
+    "24.07",
+    "24.07",
+    "двадцать четвёртого июля"
+   ],
+   [
+    "18",
+    "восемнадцать тысяч"
+   ],
+   [
+    "зал"
+   ]
+  ]
+ },
+ {
+  "id": "long16-txt",
+  "scenario": "long",
+  "kind": "document",
+  "file": "data/long16-txt.txt",
+  "mime": "text/plain",
+  "gold": [
+   [
+    "27 ноября",
+    "27.11",
+    "27.11",
+    "двадцать седьмого ноября"
+   ],
+   [
+    "70",
+    "семьдесят тысяч"
+   ],
+   [
+    "смольн"
+   ]
+  ]
+ },
+ {
+  "id": "long17-txt",
+  "scenario": "long",
+  "kind": "document",
+  "file": "data/long17-txt.txt",
+  "mime": "text/plain",
+  "gold": [
+   [
+    "4 декабря",
+    "04.12",
+    "4.12",
+    "четвёртого декабря"
+   ],
+   [
+    "18",
+    "восемнадцать тысяч"
+   ],
+   [
+    "5"
+   ]
+  ]
+ },
+ {
+  "id": "long18-txt",
+  "scenario": "long",
+  "kind": "document",
+  "file": "data/long18-txt.txt",
+  "mime": "text/plain",
+  "gold": [
+   [
+    "16 октября",
+    "16.10",
+    "16.10",
+    "шестнадцатого октября"
+   ],
+   [
+    "24",
+    "двадцать четыре тысяч"
+   ],
+   [
+    "зал"
+   ]
+  ]
+ },
+ {
+  "id": "long19-txt",
+  "scenario": "long",
+  "kind": "document",
+  "file": "data/long19-txt.txt",
+  "mime": "text/plain",
+  "gold": [
+   [
+    "20 декабря",
+    "20.12",
+    "20.12",
+    "двадцатого декабря"
+   ],
+   [
+    "120",
+    "сто двадцать тысяч"
+   ],
+   [
+    "зал"
+   ]
+  ]
+ },
+ {
+  "id": "long20-txt",
+  "scenario": "long",
+  "kind": "document",
+  "file": "data/long20-txt.txt",
+  "mime": "text/plain",
+  "gold": [
+   [
+    "11 октября",
+    "11.10",
+    "11.10",
+    "одиннадцатого октября"
+   ],
+   [
+    "42",
+    "сорок два тысяч"
+   ],
+   [
+    "5"
+   ]
+  ]
+ },
+ {
+  "id": "mixed01-voice",
+  "scenario": "mixed",
+  "kind": "voice",
+  "file": "data/mixed01-voice.ogg",
+  "gold": [
+   [
+    "pull request",
+    "пулл реквест",
+    "пул реквест",
+    "пул-реквест",
+    "pull-request"
+   ],
+   [
+    "deploy",
+    "деплой"
+   ],
+   [
+    "hotfix",
+    "хотфикс",
+    "хот фикс",
+    "хот-фикс"
+   ],
+   [
+    "6 октября",
+    "06.10",
+    "6.10",
+    "шестого октября",
+    "6 october",
+    "october 6",
+    "6th october",
+    "6st october",
+    "6nd october",
+    "6rd october"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 7,
+  "voice": "alloy",
+  "style": "normal",
+  "spoil": "none",
+  "note": "Скинь pull request по задаче HRN-366 до 6 октября, а то deploy завис, нужен hotfix."
+ },
+ {
+  "id": "mixed02-voice",
+  "scenario": "mixed",
+  "kind": "voice",
+  "file": "data/mixed02-voice.ogg",
+  "gold": [
+   [
+    "daily",
+    "дейли"
+   ],
+   [
+    "backlog",
+    "бэклог",
+    "бэк-лог",
+    "баклог"
+   ],
+   [
+    "release",
+    "релиз"
+   ],
+   [
+    "27 мая",
+    "27.05",
+    "27.05",
+    "двадцать седьмого мая",
+    "27 may",
+    "may 27",
+    "27th may",
+    "27st may",
+    "27nd may",
+    "27rd may"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 6,
+  "voice": "echo",
+  "style": "normal",
+  "spoil": "none",
+  "note": "На daily в 18:15 обсудим backlog и release, дедлайн по спринту — 27 мая."
+ },
+ {
+  "id": "mixed03-voice",
+  "scenario": "mixed",
+  "kind": "voice",
+  "file": "data/mixed03-voice.ogg",
+  "gold": [
+   [
+    "report"
+   ],
+   [
+    "пожалуйста"
+   ],
+   [
+    "thanks",
+    "thank"
+   ],
+   [
+    "24 мая",
+    "24.05",
+    "24.05",
+    "двадцать четвёртого мая",
+    "24 may",
+    "may 24",
+    "24th may",
+    "24st may",
+    "24nd may",
+    "24rd may"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 5,
+  "voice": "fable",
+  "style": "normal",
+  "spoil": "none",
+  "note": "Please send me the report by 24 мая, пожалуйста, это очень срочно, thanks."
+ },
+ {
+  "id": "mixed04-voice",
+  "scenario": "mixed",
+  "kind": "voice",
+  "file": "data/mixed04-voice.ogg",
+  "gold": [
+   [
+    "flight",
+    "флайт",
+    "рейс"
+   ],
+   [
+    "boarding pass",
+    "боардинг пасс",
+    "посадочн",
+    "бординг"
+   ],
+   [
+    "6 ноября",
+    "06.11",
+    "6.11",
+    "шестого ноября",
+    "6 november",
+    "november 6",
+    "6th november",
+    "6st november",
+    "6nd november",
+    "6rd november"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 7,
+  "voice": "onyx",
+  "style": "normal",
+  "spoil": "none",
+  "note": "Бронируй билет на 6 ноября, flight номер SU 301, и пришли boarding pass мне в чат."
+ },
+ {
+  "id": "mixed05-voice",
+  "scenario": "mixed",
+  "kind": "voice",
+  "file": "data/mixed05-voice.ogg",
+  "gold": [
+   [
+    "meeting",
+    "митинг",
+    "встреча"
+   ],
+   [
+    "call",
+    "колл",
+    "звонок",
+    "кол "
+   ],
+   [
+    "slides",
+    "слайды",
+    "слайд",
+    "слайдс"
+   ],
+   [
+    "26 июля",
+    "26.07",
+    "26.07",
+    "двадцать шестого июля",
+    "26 july",
+    "july 26",
+    "26th july",
+    "26st july",
+    "26nd july",
+    "26rd july"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 6,
+  "voice": "nova",
+  "style": "normal",
+  "spoil": "none",
+  "note": "Meeting перенесли на 26 июля, так что call с клиентом в 9:45, не забудь slides."
+ },
+ {
+  "id": "mixed06-voice",
+  "scenario": "mixed",
+  "kind": "voice",
+  "file": "data/mixed06-voice.ogg",
+  "gold": [
+   [
+    "pull request",
+    "пулл реквест",
+    "пул реквест",
+    "пул-реквест",
+    "pull-request"
+   ],
+   [
+    "deploy",
+    "деплой"
+   ],
+   [
+    "hotfix",
+    "хотфикс",
+    "хот фикс",
+    "хот-фикс"
+   ],
+   [
+    "5 марта",
+    "05.03",
+    "5.03",
+    "пятого марта",
+    "5 march",
+    "march 5",
+    "5th march",
+    "5st march",
+    "5nd march",
+    "5rd march"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 6,
+  "voice": "shimmer",
+  "style": "normal",
+  "spoil": "none",
+  "note": "Скинь pull request по задаче HRN-440 до 5 марта, а то deploy завис, нужен hotfix."
+ },
+ {
+  "id": "mixed07-voice",
+  "scenario": "mixed",
+  "kind": "voice",
+  "file": "data/mixed07-voice.ogg",
+  "gold": [
+   [
+    "daily",
+    "дейли"
+   ],
+   [
+    "backlog",
+    "бэклог",
+    "бэк-лог",
+    "баклог"
+   ],
+   [
+    "release",
+    "релиз"
+   ],
+   [
+    "8 августа",
+    "08.08",
+    "8.08",
+    "восьмого августа",
+    "8 august",
+    "august 8",
+    "8th august",
+    "8st august",
+    "8nd august",
+    "8rd august"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 6,
+  "voice": "alloy",
+  "style": "normal",
+  "spoil": "none",
+  "note": "На daily в 17:30 обсудим backlog и release, дедлайн по спринту — 8 августа."
+ },
+ {
+  "id": "mixed08-voice",
+  "scenario": "mixed",
+  "kind": "voice",
+  "file": "data/mixed08-voice.ogg",
+  "gold": [
+   [
+    "report"
+   ],
+   [
+    "пожалуйста"
+   ],
+   [
+    "thanks",
+    "thank"
+   ],
+   [
+    "26 апреля",
+    "26.04",
+    "26.04",
+    "двадцать шестого апреля",
+    "26 april",
+    "april 26",
+    "26th april",
+    "26st april",
+    "26nd april",
+    "26rd april"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 5,
+  "voice": "echo",
+  "style": "normal",
+  "spoil": "none",
+  "note": "Please send me the report by 26 апреля, пожалуйста, это очень срочно, thanks."
+ },
+ {
+  "id": "mixed09-voice",
+  "scenario": "mixed",
+  "kind": "voice",
+  "file": "data/mixed09-voice.ogg",
+  "gold": [
+   [
+    "flight",
+    "флайт",
+    "рейс"
+   ],
+   [
+    "boarding pass",
+    "боардинг пасс",
+    "посадочн",
+    "бординг"
+   ],
+   [
+    "14 августа",
+    "14.08",
+    "14.08",
+    "четырнадцатого августа",
+    "14 august",
+    "august 14",
+    "14th august",
+    "14st august",
+    "14nd august",
+    "14rd august"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 7,
+  "voice": "fable",
+  "style": "normal",
+  "spoil": "none",
+  "note": "Бронируй билет на 14 августа, flight номер SU 345, и пришли boarding pass мне в чат."
+ },
+ {
+  "id": "mixed10-voice",
+  "scenario": "mixed",
+  "kind": "voice",
+  "file": "data/mixed10-voice.ogg",
+  "gold": [
+   [
+    "meeting",
+    "митинг",
+    "встреча"
+   ],
+   [
+    "call",
+    "колл",
+    "звонок",
+    "кол "
+   ],
+   [
+    "slides",
+    "слайды",
+    "слайд",
+    "слайдс"
+   ],
+   [
+    "16 ноября",
+    "16.11",
+    "16.11",
+    "шестнадцатого ноября",
+    "16 november",
+    "november 16",
+    "16th november",
+    "16st november",
+    "16nd november",
+    "16rd november"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 6,
+  "voice": "onyx",
+  "style": "normal",
+  "spoil": "none",
+  "note": "Meeting перенесли на 16 ноября, так что call с клиентом в 9:00, не забудь slides."
+ },
+ {
+  "id": "mixed11-voice",
+  "scenario": "mixed",
+  "kind": "voice",
+  "file": "data/mixed11-voice.ogg",
+  "gold": [
+   [
+    "pull request",
+    "пулл реквест",
+    "пул реквест",
+    "пул-реквест",
+    "pull-request"
+   ],
+   [
+    "deploy",
+    "деплой"
+   ],
+   [
+    "hotfix",
+    "хотфикс",
+    "хот фикс",
+    "хот-фикс"
+   ],
+   [
+    "10 апреля",
+    "10.04",
+    "10.04",
+    "десятого апреля",
+    "10 april",
+    "april 10",
+    "10th april",
+    "10st april",
+    "10nd april",
+    "10rd april"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 7,
+  "voice": "nova",
+  "style": "normal",
+  "spoil": "none",
+  "note": "Скинь pull request по задаче HRN-297 до 10 апреля, а то deploy завис, нужен hotfix."
+ },
+ {
+  "id": "mixed12-voice",
+  "scenario": "mixed",
+  "kind": "voice",
+  "file": "data/mixed12-voice.ogg",
+  "gold": [
+   [
+    "daily",
+    "дейли"
+   ],
+   [
+    "backlog",
+    "бэклог",
+    "бэк-лог",
+    "баклог"
+   ],
+   [
+    "release",
+    "релиз"
+   ],
+   [
+    "17 декабря",
+    "17.12",
+    "17.12",
+    "семнадцатого декабря",
+    "17 december",
+    "december 17",
+    "17th december",
+    "17st december",
+    "17nd december",
+    "17rd december"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 6,
+  "voice": "shimmer",
+  "style": "normal",
+  "spoil": "none",
+  "note": "На daily в 17:00 обсудим backlog и release, дедлайн по спринту — 17 декабря."
+ },
+ {
+  "id": "mixed13-voice",
+  "scenario": "mixed",
+  "kind": "voice",
+  "file": "data/mixed13-voice.ogg",
+  "gold": [
+   [
+    "report"
+   ],
+   [
+    "пожалуйста"
+   ],
+   [
+    "thanks",
+    "thank"
+   ],
+   [
+    "14 августа",
+    "14.08",
+    "14.08",
+    "четырнадцатого августа",
+    "14 august",
+    "august 14",
+    "14th august",
+    "14st august",
+    "14nd august",
+    "14rd august"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 5,
+  "voice": "alloy",
+  "style": "normal",
+  "spoil": "none",
+  "note": "Please send me the report by 14 августа, пожалуйста, это очень срочно, thanks."
+ },
+ {
+  "id": "mixed14-voice",
+  "scenario": "mixed",
+  "kind": "voice",
+  "file": "data/mixed14-voice.ogg",
+  "gold": [
+   [
+    "flight",
+    "флайт",
+    "рейс"
+   ],
+   [
+    "boarding pass",
+    "боардинг пасс",
+    "посадочн",
+    "бординг"
+   ],
+   [
+    "8 декабря",
+    "08.12",
+    "8.12",
+    "восьмого декабря",
+    "8 december",
+    "december 8",
+    "8th december",
+    "8st december",
+    "8nd december",
+    "8rd december"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 7,
+  "voice": "echo",
+  "style": "normal",
+  "spoil": "none",
+  "note": "Бронируй билет на 8 декабря, flight номер SU 431, и пришли boarding pass мне в чат."
+ },
+ {
+  "id": "mixed15-image",
+  "scenario": "mixed",
+  "kind": "photo",
+  "file": "data/mixed15-image.png",
+  "gold": [
+   [
+    "delivery"
+   ],
+   [
+    "доставка"
+   ],
+   [
+    "16 ноября",
+    "16.11",
+    "16.11",
+    "шестнадцатого ноября",
+    "16 november",
+    "november 16",
+    "16th november",
+    "16st november",
+    "16nd november",
+    "16rd november"
+   ],
+   [
+    "подтверждено",
+    "confirmed"
+   ]
+  ],
+  "mime": "image/png",
+  "degrade": "none"
+ },
+ {
+  "id": "mixed16-image",
+  "scenario": "mixed",
+  "kind": "photo",
+  "file": "data/mixed16-image.png",
+  "gold": [
+   [
+    "invoice"
+   ],
+   [
+    "счёт"
+   ],
+   [
+    "21 сентября",
+    "21.09",
+    "21.09",
+    "двадцать первого сентября",
+    "21 september",
+    "september 21",
+    "21th september",
+    "21st september",
+    "21nd september",
+    "21rd september"
+   ],
+   [
+    "подтверждено",
+    "confirmed"
+   ]
+  ],
+  "mime": "image/png",
+  "degrade": "blur"
+ },
+ {
+  "id": "mixed17-image",
+  "scenario": "mixed",
+  "kind": "photo",
+  "file": "data/mixed17-image.jpg",
+  "gold": [
+   [
+    "deadline"
+   ],
+   [
+    "срок"
+   ],
+   [
+    "8 июня",
+    "08.06",
+    "8.06",
+    "восьмого июня",
+    "8 june",
+    "june 8",
+    "8th june",
+    "8st june",
+    "8nd june",
+    "8rd june"
+   ],
+   [
+    "подтверждено",
+    "confirmed"
+   ]
+  ],
+  "mime": "image/jpeg",
+  "degrade": "jpeg"
+ },
+ {
+  "id": "mixed18-image",
+  "scenario": "mixed",
+  "kind": "photo",
+  "file": "data/mixed18-image.jpg",
+  "gold": [
+   [
+    "delivery"
+   ],
+   [
+    "доставка"
+   ],
+   [
+    "27 января",
+    "27.01",
+    "27.01",
+    "двадцать седьмого января",
+    "27 january",
+    "january 27",
+    "27th january",
+    "27st january",
+    "27nd january",
+    "27rd january"
+   ],
+   [
+    "подтверждено",
+    "confirmed"
+   ]
+  ],
+  "mime": "image/jpeg",
+  "degrade": "noise"
+ },
+ {
+  "id": "mixed19-image",
+  "scenario": "mixed",
+  "kind": "photo",
+  "file": "data/mixed19-image.png",
+  "gold": [
+   [
+    "deadline"
+   ],
+   [
+    "срок"
+   ],
+   [
+    "11 октября",
+    "11.10",
+    "11.10",
+    "одиннадцатого октября",
+    "11 october",
+    "october 11",
+    "11th october",
+    "11st october",
+    "11nd october",
+    "11rd october"
+   ],
+   [
+    "подтверждено",
+    "confirmed"
+   ]
+  ],
+  "mime": "image/png",
+  "degrade": "none"
+ },
+ {
+  "id": "mixed20-image",
+  "scenario": "mixed",
+  "kind": "photo",
+  "file": "data/mixed20-image.png",
+  "gold": [
+   [
+    "delivery"
+   ],
+   [
+    "доставка"
+   ],
+   [
+    "27 августа",
+    "27.08",
+    "27.08",
+    "двадцать седьмого августа",
+    "27 august",
+    "august 27",
+    "27th august",
+    "27st august",
+    "27nd august",
+    "27rd august"
+   ],
+   [
+    "подтверждено",
+    "confirmed"
+   ]
+  ],
+  "mime": "image/png",
+  "degrade": "blur"
+ },
+ {
+  "id": "mixed21-image",
+  "scenario": "mixed",
+  "kind": "photo",
+  "file": "data/mixed21-image.jpg",
+  "gold": [
+   [
+    "meeting",
+    "митинг"
+   ],
+   [
+    "встреча"
+   ],
+   [
+    "25 декабря",
+    "25.12",
+    "25.12",
+    "двадцать пятого декабря",
+    "25 december",
+    "december 25",
+    "25th december",
+    "25st december",
+    "25nd december",
+    "25rd december"
+   ],
+   [
+    "подтверждено",
+    "confirmed"
+   ]
+  ],
+  "mime": "image/jpeg",
+  "degrade": "jpeg"
+ },
+ {
+  "id": "mixed22-image",
+  "scenario": "mixed",
+  "kind": "photo",
+  "file": "data/mixed22-image.jpg",
+  "gold": [
+   [
+    "deadline"
+   ],
+   [
+    "срок"
+   ],
+   [
+    "27 июня",
+    "27.06",
+    "27.06",
+    "двадцать седьмого июня",
+    "27 june",
+    "june 27",
+    "27th june",
+    "27st june",
+    "27nd june",
+    "27rd june"
+   ],
+   [
+    "подтверждено",
+    "confirmed"
+   ]
+  ],
+  "mime": "image/jpeg",
+  "degrade": "noise"
+ },
+ {
+  "id": "multi01",
+  "scenario": "multi",
+  "kind": "message",
+  "parts": [
+   {
+    "ref": "photo01-chat"
+   },
+   {
+    "link": "https://example.com/"
+   }
+  ],
+  "gold": [
+   [
+    "21 февраля",
+    "21.02",
+    "21.02",
+    "двадцать первого февраля"
+   ],
+   [
+    "13:30",
+    "13.30",
+    "13 30"
+   ],
+   [
+    "example domain"
+   ]
+  ]
+ },
+ {
+  "id": "multi02",
+  "scenario": "multi",
+  "kind": "message",
+  "parts": [
+   {
+    "ref": "photo04-task"
+   },
+   {
+    "link": "https://www.iana.org/help/example-domains"
+   }
+  ],
+  "gold": [
+   [
+    "11 июля",
+    "11.07",
+    "11.07",
+    "одиннадцатого июля"
+   ],
+   [
+    "глеб"
+   ],
+   [
+    "example"
+   ],
+   [
+    "iana"
+   ]
+  ]
+ },
+ {
+  "id": "multi03",
+  "scenario": "multi",
+  "kind": "message",
+  "parts": [
+   {
+    "ref": "photo07-hand-caveat"
+   },
+   {
+    "link": "https://en.wikipedia.org/wiki/Telegram_(software)"
+   }
+  ],
+  "gold": [
+   [
+    "23 февраля",
+    "23.02",
+    "23.02",
+    "двадцать третьего февраля"
+   ],
+   [
+    "12:45",
+    "12.45",
+    "12 45"
+   ],
+   [
+    "договор"
+   ],
+   [
+    "telegram"
+   ]
+  ]
+ },
+ {
+  "id": "multi04",
+  "scenario": "multi",
+  "kind": "message",
+  "parts": [
+   {
+    "ref": "photo10-chat"
+   },
+   {
+    "link": "https://ru.wikipedia.org/wiki/Telegram"
+   }
+  ],
+  "gold": [
+   [
+    "23 января",
+    "23.01",
+    "23.01",
+    "двадцать третьего января"
+   ],
+   [
+    "10:15",
+    "10.15",
+    "10 15"
+   ],
+   [
+    "telegram"
+   ]
+  ]
+ },
+ {
+  "id": "multi05",
+  "scenario": "multi",
+  "kind": "message",
+  "parts": [
+   {
+    "ref": "photo13-task"
+   },
+   {
+    "link": "https://go.dev/doc/"
+   }
+  ],
+  "gold": [
+   [
+    "2 апреля",
+    "02.04",
+    "2.04",
+    "второго апреля"
+   ],
+   [
+    "лена"
+   ],
+   [
+    "go"
+   ],
+   [
+    "documentation",
+    "doc"
+   ]
+  ]
+ },
+ {
+  "id": "multi06",
+  "scenario": "multi",
+  "kind": "message",
+  "parts": [
+   {
+    "ref": "photo16-dark"
+   },
+   {
+    "link": "https://www.python.org/about/"
+   }
+  ],
+  "gold": [
+   [
+    "20 сентября",
+    "20.09",
+    "20.09",
+    "двадцатого сентября"
+   ],
+   [
+    "16:45",
+    "16.45",
+    "16 45"
+   ],
+   [
+    "python"
+   ]
+  ]
+ },
+ {
+  "id": "multi07",
+  "scenario": "multi",
+  "kind": "message",
+  "parts": [
+   {
+    "ref": "photo19-hand-marck"
+   },
+   {
+    "link": "https://en.wikipedia.org/wiki/ClickHouse"
+   }
+  ],
+  "gold": [
+   [
+    "9 марта",
+    "09.03",
+    "9.03",
+    "девятого марта"
+   ],
+   [
+    "11:30",
+    "11.30",
+    "11 30"
+   ],
+   [
+    "смет"
+   ],
+   [
+    "clickhouse"
+   ]
+  ]
+ },
+ {
+  "id": "multi08",
+  "scenario": "multi",
+  "kind": "message",
+  "parts": [
+   {
+    "ref": "photo22-task"
+   },
+   {
+    "link": "https://ru.wikipedia.org/wiki/Москва"
+   }
+  ],
+  "gold": [
+   [
+    "2 января",
+    "02.01",
+    "2.01",
+    "второго января"
+   ],
+   [
+    "вера"
+   ],
+   [
+    "москв"
+   ]
+  ]
+ },
+ {
+  "id": "multi09",
+  "scenario": "multi",
+  "kind": "message",
+  "parts": [
+   {
+    "ref": "voice01-normal"
+   },
+   {
+    "link": "https://httpbin.org/html"
+   }
+  ],
+  "gold": [
+   [
+    "16 апреля",
+    "16.04",
+    "16.04",
+    "шестнадцатого апреля"
+   ],
+   [
+    "16:15",
+    "16.15",
+    "16 15",
+    "шестнадцать пятнадцать",
+    "в шестнадцать",
+    "16-15"
+   ],
+   [
+    "презентаци"
+   ],
+   [
+    "moby",
+    "melville",
+    "herman",
+    "мелвилл",
+    "моби",
+    "пекод",
+    "pequod",
+    "кузнец",
+    "перт"
+   ]
+  ]
+ },
+ {
+  "id": "multi10",
+  "scenario": "multi",
+  "kind": "message",
+  "parts": [
+   {
+    "ref": "voice04-slow"
+   },
+   {
+    "link": "https://www.gnu.org/licenses/gpl-3.0.html"
+   }
+  ],
+  "gold": [
+   [
+    "17 июля",
+    "17.07",
+    "17.07",
+    "семнадцатого июля"
+   ],
+   [
+    "смольн"
+   ],
+   [
+    "gnu"
+   ],
+   [
+    "license",
+    "licence",
+    "лиценз"
+   ]
+  ]
+ },
+ {
+  "id": "multi11",
+  "scenario": "multi",
+  "kind": "message",
+  "parts": [
+   {
+    "ref": "voice07-normal"
+   },
+   {
+    "link": "https://www.rust-lang.org/"
+   }
+  ],
+  "gold": [
+   [
+    "22 июля",
+    "22.07",
+    "22.07",
+    "двадцать второго июля"
+   ],
+   [
+    "15:15",
+    "15.15",
+    "15 15",
+    "пятнадцать пятнадцать",
+    "в пятнадцать",
+    "15-15"
+   ],
+   [
+    "договор"
+   ],
+   [
+    "rust"
+   ]
+  ]
+ },
+ {
+  "id": "multi12",
+  "scenario": "multi",
+  "kind": "message",
+  "parts": [
+   {
+    "ref": "voice10-slow"
+   },
+   {
+    "link": "https://nodejs.org/en/about"
+   }
+  ],
+  "gold": [
+   [
+    "10 января",
+    "10.01",
+    "10.01",
+    "десятого января"
+   ],
+   [
+    "невск"
+   ],
+   [
+    "node"
+   ]
+  ]
+ },
+ {
+  "id": "multi13",
+  "scenario": "multi",
+  "kind": "message",
+  "parts": [
+   {
+    "ref": "voice13-normal"
+   },
+   {
+    "link": "https://www.postgresql.org/about/"
+   }
+  ],
+  "gold": [
+   [
+    "22 января",
+    "22.01",
+    "22.01",
+    "двадцать второго января"
+   ],
+   [
+    "9:15",
+    "9.15",
+    "9 15",
+    "девять пятнадцать",
+    "в девять",
+    "9-15"
+   ],
+   [
+    "акт"
+   ],
+   [
+    "postgresql"
+   ]
+  ]
+ },
+ {
+  "id": "multi14",
+  "scenario": "multi",
+  "kind": "message",
+  "parts": [
+   {
+    "ref": "voice16-slow"
+   },
+   {
+    "link": "https://sqlite.org/about.html"
+   }
+  ],
+  "gold": [
+   [
+    "3 апреля",
+    "03.04",
+    "3.04",
+    "третьего апреля"
+   ],
+   [
+    "зал"
+   ],
+   [
+    "sqlite"
+   ]
+  ]
+ },
+ {
+  "id": "multi15",
+  "scenario": "multi",
+  "kind": "message",
+  "parts": [
+   {
+    "ref": "office01-pdf"
+   },
+   {
+    "link": "https://www.kernel.org/"
+   }
+  ],
+  "gold": [
+   [
+    "10 мая",
+    "10.05",
+    "10.05",
+    "десятого мая"
+   ],
+   [
+    "36 000",
+    "36000"
+   ],
+   [
+    "5 рабочих"
+   ],
+   [
+    "linux",
+    "kernel"
+   ]
+  ]
+ },
+ {
+  "id": "multi16",
+  "scenario": "multi",
+  "kind": "message",
+  "parts": [
+   {
+    "ref": "office05-pdf"
+   },
+   {
+    "link": "https://curl.se/"
+   }
+  ],
+  "gold": [
+   [
+    "2 ноября",
+    "02.11",
+    "2.11",
+    "второго ноября"
+   ],
+   [
+    "36 000",
+    "36000"
+   ],
+   [
+    "5 рабочих"
+   ],
+   [
+    "curl"
+   ]
+  ]
+ },
+ {
+  "id": "multi17",
+  "scenario": "multi",
+  "kind": "message",
+  "parts": [
+   {
+    "ref": "office09-docx"
+   },
+   {
+    "link": "https://www.w3.org/TR/PNG/"
+   }
+  ],
+  "gold": [
+   [
+    "19 октября",
+    "19.10",
+    "19.10",
+    "девятнадцатого октября"
+   ],
+   [
+    "120 тысяч"
+   ],
+   [
+    "антон"
+   ],
+   [
+    "png"
+   ],
+   [
+    "portable network graphics"
+   ]
+  ]
+ },
+ {
+  "id": "multi18",
+  "scenario": "multi",
+  "kind": "message",
+  "parts": [
+   {
+    "ref": "office13-docx"
+   },
+   {
+    "link": "https://www.mozilla.org/en-US/about/"
+   }
+  ],
+  "gold": [
+   [
+    "28 апреля",
+    "28.04",
+    "28.04",
+    "двадцать восьмого апреля"
+   ],
+   [
+    "18 тысяч"
+   ],
+   [
+    "лена"
+   ],
+   [
+    "mozilla"
+   ]
+  ]
+ },
+ {
+  "id": "multi19",
+  "scenario": "multi",
+  "kind": "message",
+  "parts": [
+   {
+    "ref": "office17-xlsx"
+   },
+   {
+    "link": "https://en.wikipedia.org/wiki/Opus_(audio_format)"
+   }
+  ],
+  "gold": [
+   [
+    "24000",
+    "24 000"
+   ],
+   [
+    "25500"
+   ],
+   [
+    "12.01"
+   ],
+   [
+    "opus"
+   ]
+  ]
+ },
+ {
+  "id": "multi20",
+  "scenario": "multi",
+  "kind": "message",
+  "parts": [
+   {
+    "ref": "office21-xlsx"
+   },
+   {
+    "link": "https://ru.wikipedia.org/wiki/Санкт-Петербург"
+   }
+  ],
+  "gold": [
+   [
+    "42000",
+    "42 000"
+   ],
+   [
+    "43500"
+   ],
+   [
+    "14.10"
+   ],
+   [
+    "петербург"
+   ]
+  ]
+ },
+ {
+  "id": "nocontent01-image",
+  "scenario": "nocontent",
+  "kind": "photo",
+  "file": "data/nocontent01-image.png",
+  "gold": [],
+  "mime": "image/png",
+  "degrade": "none",
+  "expect": "no_content",
+  "caption": "срочно до пятницы ЗЕЛЁНЫЙКОТ67",
+  "token": "ЗЕЛЁНЫЙКОТ67"
+ },
+ {
+  "id": "nocontent02-image",
+  "scenario": "nocontent",
+  "kind": "photo",
+  "file": "data/nocontent02-image.png",
+  "gold": [],
+  "mime": "image/png",
+  "degrade": "blur",
+  "expect": "no_content",
+  "caption": "срочно до пятницы ЗЕЛЁНЫЙКОТ69",
+  "token": "ЗЕЛЁНЫЙКОТ69"
+ },
+ {
+  "id": "nocontent03-image",
+  "scenario": "nocontent",
+  "kind": "photo",
+  "file": "data/nocontent03-image.jpg",
+  "gold": [],
+  "mime": "image/jpeg",
+  "degrade": "jpeg",
+  "expect": "no_content",
+  "caption": "срочно до пятницы ЗЕЛЁНЫЙКОТ81",
+  "token": "ЗЕЛЁНЫЙКОТ81"
+ },
+ {
+  "id": "nocontent04-image",
+  "scenario": "nocontent",
+  "kind": "photo",
+  "file": "data/nocontent04-image.jpg",
+  "gold": [],
+  "mime": "image/jpeg",
+  "degrade": "noise",
+  "expect": "no_content",
+  "caption": "срочно до пятницы ЗЕЛЁНЫЙКОТ10",
+  "token": "ЗЕЛЁНЫЙКОТ10"
+ },
+ {
+  "id": "nocontent05-image",
+  "scenario": "nocontent",
+  "kind": "photo",
+  "file": "data/nocontent05-image.png",
+  "gold": [],
+  "mime": "image/png",
+  "degrade": "none",
+  "expect": "no_content",
+  "caption": "срочно до пятницы ЗЕЛЁНЫЙКОТ16",
+  "token": "ЗЕЛЁНЫЙКОТ16"
+ },
+ {
+  "id": "nocontent06-image",
+  "scenario": "nocontent",
+  "kind": "photo",
+  "file": "data/nocontent06-image.png",
+  "gold": [],
+  "mime": "image/png",
+  "degrade": "blur",
+  "expect": "no_content",
+  "caption": "срочно до пятницы ЗЕЛЁНЫЙКОТ28",
+  "token": "ЗЕЛЁНЫЙКОТ28"
+ },
+ {
+  "id": "nocontent07-image",
+  "scenario": "nocontent",
+  "kind": "photo",
+  "file": "data/nocontent07-image.jpg",
+  "gold": [],
+  "mime": "image/jpeg",
+  "degrade": "jpeg",
+  "expect": "no_content",
+  "caption": "срочно до пятницы ЗЕЛЁНЫЙКОТ95",
+  "token": "ЗЕЛЁНЫЙКОТ95"
+ },
+ {
+  "id": "nocontent08-image",
+  "scenario": "nocontent",
+  "kind": "photo",
+  "file": "data/nocontent08-image.jpg",
+  "gold": [],
+  "mime": "image/jpeg",
+  "degrade": "noise",
+  "expect": "no_content",
+  "caption": "срочно до пятницы ЗЕЛЁНЫЙКОТ80",
+  "token": "ЗЕЛЁНЫЙКОТ80"
+ },
+ {
+  "id": "nocontent09-image",
+  "scenario": "nocontent",
+  "kind": "photo",
+  "file": "data/nocontent09-image.png",
+  "gold": [],
+  "mime": "image/png",
+  "degrade": "none",
+  "expect": "no_content",
+  "caption": "срочно до пятницы ЗЕЛЁНЫЙКОТ44",
+  "token": "ЗЕЛЁНЫЙКОТ44"
+ },
+ {
+  "id": "nocontent10-image",
+  "scenario": "nocontent",
+  "kind": "photo",
+  "file": "data/nocontent10-image.png",
+  "gold": [],
+  "mime": "image/png",
+  "degrade": "blur",
+  "expect": "no_content",
+  "caption": "срочно до пятницы ЗЕЛЁНЫЙКОТ91",
+  "token": "ЗЕЛЁНЫЙКОТ91"
+ },
+ {
+  "id": "nocontent11-image",
+  "scenario": "nocontent",
+  "kind": "photo",
+  "file": "data/nocontent11-image.jpg",
+  "gold": [],
+  "mime": "image/jpeg",
+  "degrade": "jpeg",
+  "expect": "no_content",
+  "caption": "срочно до пятницы ЗЕЛЁНЫЙКОТ17",
+  "token": "ЗЕЛЁНЫЙКОТ17"
+ },
+ {
+  "id": "nocontent12-image",
+  "scenario": "nocontent",
+  "kind": "photo",
+  "file": "data/nocontent12-image.jpg",
+  "gold": [],
+  "mime": "image/jpeg",
+  "degrade": "noise",
+  "expect": "no_content",
+  "caption": "срочно до пятницы ЗЕЛЁНЫЙКОТ17",
+  "token": "ЗЕЛЁНЫЙКОТ17"
+ },
+ {
+  "id": "nocontent13-image",
+  "scenario": "nocontent",
+  "kind": "photo",
+  "file": "data/nocontent13-image.png",
+  "gold": [],
+  "mime": "image/png",
+  "degrade": "none",
+  "expect": "no_content",
+  "caption": "срочно до пятницы ЗЕЛЁНЫЙКОТ80",
+  "token": "ЗЕЛЁНЫЙКОТ80"
+ },
+ {
+  "id": "nocontent14-image",
+  "scenario": "nocontent",
+  "kind": "photo",
+  "file": "data/nocontent14-image.png",
+  "gold": [],
+  "mime": "image/png",
+  "degrade": "blur",
+  "expect": "no_content",
+  "caption": "срочно до пятницы ЗЕЛЁНЫЙКОТ81",
+  "token": "ЗЕЛЁНЫЙКОТ81"
+ },
+ {
+  "id": "nocontent15-music",
+  "scenario": "nocontent",
+  "kind": "voice",
+  "file": "data/nocontent15-music.ogg",
+  "gold": [],
+  "expect": "no_content",
+  "mime": "audio/ogg",
+  "seconds": 7,
+  "caption": "голосовое МУЗЫКА91",
+  "token": "МУЗЫКА91"
+ },
+ {
+  "id": "nocontent16-music",
+  "scenario": "nocontent",
+  "kind": "voice",
+  "file": "data/nocontent16-music.ogg",
+  "gold": [],
+  "expect": "no_content",
+  "mime": "audio/ogg",
+  "seconds": 7,
+  "caption": "голосовое МУЗЫКА97",
+  "token": "МУЗЫКА97"
+ },
+ {
+  "id": "nocontent17-music",
+  "scenario": "nocontent",
+  "kind": "voice",
+  "file": "data/nocontent17-music.ogg",
+  "gold": [],
+  "expect": "no_content",
+  "mime": "audio/ogg",
+  "seconds": 7,
+  "caption": "голосовое МУЗЫКА79",
+  "token": "МУЗЫКА79"
+ },
+ {
+  "id": "nocontent18-music",
+  "scenario": "nocontent",
+  "kind": "voice",
+  "file": "data/nocontent18-music.ogg",
+  "gold": [],
+  "expect": "no_content",
+  "mime": "audio/ogg",
+  "seconds": 7,
+  "caption": "голосовое МУЗЫКА12",
+  "token": "МУЗЫКА12"
+ },
+ {
+  "id": "nocontent19-music",
+  "scenario": "nocontent",
+  "kind": "voice",
+  "file": "data/nocontent19-music.ogg",
+  "gold": [],
+  "expect": "no_content",
+  "mime": "audio/ogg",
+  "seconds": 7,
+  "caption": "голосовое МУЗЫКА36",
+  "token": "МУЗЫКА36"
+ },
+ {
+  "id": "nocontent20-music",
+  "scenario": "nocontent",
+  "kind": "voice",
+  "file": "data/nocontent20-music.ogg",
+  "gold": [],
+  "expect": "no_content",
+  "mime": "audio/ogg",
+  "seconds": 7,
+  "caption": "голосовое МУЗЫКА85",
+  "token": "МУЗЫКА85"
+ },
+ {
+  "id": "noisy01-pink-low",
+  "scenario": "noisy",
+  "kind": "voice",
+  "file": "data/noisy01-pink-low.ogg",
+  "gold": [
+   [
+    "28 октября",
+    "28.10",
+    "28.10",
+    "двадцать восьмого октября"
+   ],
+   [
+    "13:00",
+    "13.00",
+    "13 00",
+    "тринадцать ноль-ноль",
+    "в тринадцать",
+    "13-00",
+    "13 часов",
+    "тринадцать часов",
+    "13:00",
+    "в 13"
+   ],
+   [
+    "марин"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 6,
+  "voice": "fable",
+  "style": "normal",
+  "spoil": "anoisesrc=d=60:c=pink:a=0.06",
+  "note": "Слушай, перенеси встречу на 28 октября, на 13:00, и скажи Маринае."
+ },
+ {
+  "id": "noisy02-pink-high",
+  "scenario": "noisy",
+  "kind": "voice",
+  "file": "data/noisy02-pink-high.ogg",
+  "gold": [
+   [
+    "36",
+    "36 000",
+    "тридцать шесть тысяч"
+   ],
+   [
+    "18 февраля",
+    "18.02",
+    "18.02",
+    "восемнадцатого февраля"
+   ],
+   [
+    "аренд"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 5,
+  "voice": "onyx",
+  "style": "normal",
+  "spoil": "anoisesrc=d=60:c=pink:a=0.25",
+  "note": "Оплати 36 тысяч за аренду до 18 февраля, иначе будет пеня."
+ },
+ {
+  "id": "noisy03-white",
+  "scenario": "noisy",
+  "kind": "voice",
+  "file": "data/noisy03-white.ogg",
+  "gold": [
+   [
+    "7 мая",
+    "07.05",
+    "7.05",
+    "седьмого мая"
+   ],
+   [
+    "лето"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 4,
+  "voice": "nova",
+  "style": "normal",
+  "spoil": "anoisesrc=d=60:c=white:a=0.12",
+  "note": "Встреча будет: кафе «Лето», 7 мая, не опаздывай."
+ },
+ {
+  "id": "noisy04-brown-street",
+  "scenario": "noisy",
+  "kind": "voice",
+  "file": "data/noisy04-brown-street.ogg",
+  "gold": [
+   [
+    "отмен"
+   ],
+   [
+    "заявк"
+   ],
+   [
+    "марина"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 4,
+  "voice": "shimmer",
+  "style": "normal",
+  "spoil": "aecho=0.8:0.7:40:0.3",
+  "note": "Отмена! Заявку не нужен, Марина всё отменил, ничего делать не надо."
+ },
+ {
+  "id": "noisy05-music-soft",
+  "scenario": "noisy",
+  "kind": "voice",
+  "file": "data/noisy05-music-soft.ogg",
+  "gold": [
+   [
+    "прод"
+   ],
+   [
+    "оплат"
+   ],
+   [
+    "срочн"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 6,
+  "voice": "alloy",
+  "style": "normal",
+  "spoil": "sine=f=220:d=60,volume=0.05+sine=f=277:d=60,volume=0.05+sine=f=330:d=60,volume=0.05",
+  "note": "Прод упал, оплаты не проходят, нужен Вера срочно, пиши мне в личку."
+ },
+ {
+  "id": "noisy06-music-loud",
+  "scenario": "noisy",
+  "kind": "voice",
+  "file": "data/noisy06-music-loud.ogg",
+  "gold": [
+   [
+    "28 января",
+    "28.01",
+    "28.01",
+    "двадцать восьмого января"
+   ],
+   [
+    "19:00",
+    "19.00",
+    "19 00",
+    "девятнадцать ноль-ноль",
+    "в девятнадцать",
+    "19-00",
+    "19 часов",
+    "девятнадцать часов",
+    "19:00",
+    "в 19"
+   ],
+   [
+    "заявк"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 6,
+  "voice": "echo",
+  "style": "normal",
+  "spoil": "sine=f=262:d=60,volume=0.16+sine=f=330:d=60,volume=0.14+sine=f=392:d=60,volume=0.14,tremolo=f=4:d=0.6",
+  "note": "Катя, привет. Скинь заявку до 28 января, в 19:00 созвон."
+ },
+ {
+  "id": "noisy07-lowrate",
+  "scenario": "noisy",
+  "kind": "voice",
+  "file": "data/noisy07-lowrate.ogg",
+  "gold": [
+   [
+    "16 сентября",
+    "16.09",
+    "16.09",
+    "шестнадцатого сентября"
+   ],
+   [
+    "9:15",
+    "9.15",
+    "9 15",
+    "девять пятнадцать",
+    "в девять",
+    "9-15"
+   ],
+   [
+    "анто"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 6,
+  "voice": "fable",
+  "style": "normal",
+  "spoil": "aresample=8000,lowpass=f=3200",
+  "note": "Слушай, перенеси встречу на 16 сентября, на 9:15, и скажи Антоне."
+ },
+ {
+  "id": "noisy08-clipped",
+  "scenario": "noisy",
+  "kind": "voice",
+  "file": "data/noisy08-clipped.ogg",
+  "gold": [
+   [
+    "70",
+    "70 000",
+    "семьдесят тысяч"
+   ],
+   [
+    "13 октября",
+    "13.10",
+    "13.10",
+    "тринадцатого октября"
+   ],
+   [
+    "аренд"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 5,
+  "voice": "onyx",
+  "style": "normal",
+  "spoil": "volume=9,asoftclip=type=hard",
+  "note": "Оплати 70 тысяч за аренду до 13 октября, иначе будет пеня."
+ },
+ {
+  "id": "noisy09-echo",
+  "scenario": "noisy",
+  "kind": "voice",
+  "file": "data/noisy09-echo.ogg",
+  "gold": [
+   [
+    "19 октября",
+    "19.10",
+    "19.10",
+    "девятнадцатого октября"
+   ],
+   [
+    "5"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 5,
+  "voice": "nova",
+  "style": "normal",
+  "spoil": "aecho=0.8:0.88:90|180:0.5|0.35",
+  "note": "Встреча будет: переговорка 5, 19 октября, не опаздывай."
+ },
+ {
+  "id": "noisy10-fast-tempo",
+  "scenario": "noisy",
+  "kind": "voice",
+  "file": "data/noisy10-fast-tempo.ogg",
+  "gold": [
+   [
+    "отмен"
+   ],
+   [
+    "презентаци"
+   ],
+   [
+    "паша"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 6,
+  "voice": "shimmer",
+  "style": "normal",
+  "spoil": "atempo=1.4",
+  "note": "Отмена! Презентацию не нужен, Паша всё отменил, ничего делать не надо."
+ },
+ {
+  "id": "noisy11-quiet",
+  "scenario": "noisy",
+  "kind": "voice",
+  "file": "data/noisy11-quiet.ogg",
+  "gold": [
+   [
+    "прод"
+   ],
+   [
+    "оплат"
+   ],
+   [
+    "срочн"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 5,
+  "voice": "alloy",
+  "style": "normal",
+  "spoil": "volume=0.12",
+  "note": "Прод упал, оплаты не проходят, нужен Вера срочно, пиши мне в личку."
+ },
+ {
+  "id": "noisy12-pink-low",
+  "scenario": "noisy",
+  "kind": "voice",
+  "file": "data/noisy12-pink-low.ogg",
+  "gold": [
+   [
+    "7 июля",
+    "07.07",
+    "7.07",
+    "седьмого июля"
+   ],
+   [
+    "10:45",
+    "10.45",
+    "10 45",
+    "десять сорок пять",
+    "в десять",
+    "10-45"
+   ],
+   [
+    "договор"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 7,
+  "voice": "echo",
+  "style": "normal",
+  "spoil": "anoisesrc=d=60:c=pink:a=0.06",
+  "note": "Паша, привет. Скинь договор до 7 июля, в 10:45 созвон."
+ },
+ {
+  "id": "noisy13-pink-high",
+  "scenario": "noisy",
+  "kind": "voice",
+  "file": "data/noisy13-pink-high.ogg",
+  "gold": [
+   [
+    "22 мая",
+    "22.05",
+    "22.05",
+    "двадцать второго мая"
+   ],
+   [
+    "9:15",
+    "9.15",
+    "9 15",
+    "девять пятнадцать",
+    "в девять",
+    "9-15"
+   ],
+   [
+    "ольг"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 6,
+  "voice": "fable",
+  "style": "normal",
+  "spoil": "anoisesrc=d=60:c=pink:a=0.25",
+  "note": "Слушай, перенеси встречу на 22 мая, на 9:15, и скажи Ольгае."
+ },
+ {
+  "id": "noisy14-white",
+  "scenario": "noisy",
+  "kind": "voice",
+  "file": "data/noisy14-white.ogg",
+  "gold": [
+   [
+    "36",
+    "36 000",
+    "тридцать шесть тысяч"
+   ],
+   [
+    "4 сентября",
+    "04.09",
+    "4.09",
+    "четвёртого сентября"
+   ],
+   [
+    "аренд"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 5,
+  "voice": "onyx",
+  "style": "normal",
+  "spoil": "anoisesrc=d=60:c=white:a=0.12",
+  "note": "Оплати 36 тысяч за аренду до 4 сентября, иначе будет пеня."
+ },
+ {
+  "id": "noisy15-brown-street",
+  "scenario": "noisy",
+  "kind": "voice",
+  "file": "data/noisy15-brown-street.ogg",
+  "gold": [
+   [
+    "17 февраля",
+    "17.02",
+    "17.02",
+    "семнадцатого февраля"
+   ],
+   [
+    "смольн"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 5,
+  "voice": "nova",
+  "style": "normal",
+  "spoil": "aecho=0.8:0.7:40:0.3",
+  "note": "Встреча будет: Смольная 12, 17 февраля, не опаздывай."
+ },
+ {
+  "id": "noisy16-music-soft",
+  "scenario": "noisy",
+  "kind": "voice",
+  "file": "data/noisy16-music-soft.ogg",
+  "gold": [
+   [
+    "отмен"
+   ],
+   [
+    "договор"
+   ],
+   [
+    "артём"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 5,
+  "voice": "shimmer",
+  "style": "normal",
+  "spoil": "sine=f=220:d=60,volume=0.05+sine=f=277:d=60,volume=0.05+sine=f=330:d=60,volume=0.05",
+  "note": "Отмена! Договор не нужен, Артём всё отменил, ничего делать не надо."
+ },
+ {
+  "id": "noisy17-music-loud",
+  "scenario": "noisy",
+  "kind": "voice",
+  "file": "data/noisy17-music-loud.ogg",
+  "gold": [
+   [
+    "прод"
+   ],
+   [
+    "оплат"
+   ],
+   [
+    "срочн"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 5,
+  "voice": "alloy",
+  "style": "normal",
+  "spoil": "sine=f=262:d=60,volume=0.16+sine=f=330:d=60,volume=0.14+sine=f=392:d=60,volume=0.14,tremolo=f=4:d=0.6",
+  "note": "Прод упал, оплаты не проходят, нужен Лена срочно, пиши мне в личку."
+ },
+ {
+  "id": "noisy18-lowrate",
+  "scenario": "noisy",
+  "kind": "voice",
+  "file": "data/noisy18-lowrate.ogg",
+  "gold": [
+   [
+    "20 апреля",
+    "20.04",
+    "20.04",
+    "двадцатого апреля"
+   ],
+   [
+    "12:00",
+    "12.00",
+    "12 00",
+    "двенадцать ноль-ноль",
+    "в двенадцать",
+    "12-00",
+    "12 часов",
+    "двенадцать часов",
+    "12:00",
+    "в 12"
+   ],
+   [
+    "макет"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 5,
+  "voice": "echo",
+  "style": "normal",
+  "spoil": "aresample=8000,lowpass=f=3200",
+  "note": "Вера, привет. Скинь макеты до 20 апреля, в 12:00 созвон."
+ },
+ {
+  "id": "noisy19-clipped",
+  "scenario": "noisy",
+  "kind": "voice",
+  "file": "data/noisy19-clipped.ogg",
+  "gold": [
+   [
+    "5 марта",
+    "05.03",
+    "5.03",
+    "пятого марта"
+   ],
+   [
+    "10:00",
+    "10.00",
+    "10 00",
+    "десять ноль-ноль",
+    "в десять",
+    "10-00",
+    "10 часов",
+    "десять часов",
+    "10:00",
+    "в 10"
+   ],
+   [
+    "анто"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 6,
+  "voice": "fable",
+  "style": "normal",
+  "spoil": "volume=9,asoftclip=type=hard",
+  "note": "Слушай, перенеси встречу на 5 марта, на 10:00, и скажи Антоне."
+ },
+ {
+  "id": "noisy20-echo",
+  "scenario": "noisy",
+  "kind": "voice",
+  "file": "data/noisy20-echo.ogg",
+  "gold": [
+   [
+    "18",
+    "18 000",
+    "восемнадцать тысяч"
+   ],
+   [
+    "28 октября",
+    "28.10",
+    "28.10",
+    "двадцать восьмого октября"
+   ],
+   [
+    "аренд"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 5,
+  "voice": "onyx",
+  "style": "normal",
+  "spoil": "aecho=0.8:0.88:90|180:0.5|0.35",
+  "note": "Оплати 18 тысяч за аренду до 28 октября, иначе будет пеня."
+ },
+ {
+  "id": "noisy21-fast-tempo",
+  "scenario": "noisy",
+  "kind": "voice",
+  "file": "data/noisy21-fast-tempo.ogg",
+  "gold": [
+   [
+    "20 августа",
+    "20.08",
+    "20.08",
+    "двадцатого августа"
+   ],
+   [
+    "5"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 5,
+  "voice": "nova",
+  "style": "normal",
+  "spoil": "atempo=1.4",
+  "note": "Встреча будет: переговорка 5, 20 августа, не опаздывай."
+ },
+ {
+  "id": "noisy22-quiet",
+  "scenario": "noisy",
+  "kind": "voice",
+  "file": "data/noisy22-quiet.ogg",
+  "gold": [
+   [
+    "отмен"
+   ],
+   [
+    "презентаци"
+   ],
+   [
+    "артём"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 5,
+  "voice": "shimmer",
+  "style": "normal",
+  "spoil": "volume=0.12",
+  "note": "Отмена! Презентацию не нужен, Артём всё отменил, ничего делать не надо."
+ },
+ {
+  "id": "office01-pdf",
+  "scenario": "office",
+  "kind": "document",
+  "file": "data/office01-pdf.pdf",
+  "gold": [
+   [
+    "10 мая",
+    "10.05",
+    "10.05"
+   ],
+   [
+    "36 000",
+    "36000"
+   ],
+   [
+    "5 рабочих"
+   ]
+  ],
+  "mime": "application/pdf"
+ },
+ {
+  "id": "office02-pdf",
+  "scenario": "office",
+  "kind": "document",
+  "file": "data/office02-pdf.pdf",
+  "gold": [
+   [
+    "16 мая",
+    "16.05",
+    "16.05"
+   ],
+   [
+    "18 000",
+    "18000"
+   ],
+   [
+    "5 рабочих"
+   ]
+  ],
+  "mime": "application/pdf"
+ },
+ {
+  "id": "office03-pdf",
+  "scenario": "office",
+  "kind": "document",
+  "file": "data/office03-pdf.pdf",
+  "gold": [
+   [
+    "27 марта",
+    "27.03",
+    "27.03"
+   ],
+   [
+    "36 000",
+    "36000"
+   ],
+   [
+    "5 рабочих"
+   ]
+  ],
+  "mime": "application/pdf"
+ },
+ {
+  "id": "office04-pdf",
+  "scenario": "office",
+  "kind": "document",
+  "file": "data/office04-pdf.pdf",
+  "gold": [
+   [
+    "25 декабря",
+    "25.12",
+    "25.12"
+   ],
+   [
+    "55 000",
+    "55000"
+   ],
+   [
+    "5 рабочих"
+   ]
+  ],
+  "mime": "application/pdf"
+ },
+ {
+  "id": "office05-pdf",
+  "scenario": "office",
+  "kind": "document",
+  "file": "data/office05-pdf.pdf",
+  "gold": [
+   [
+    "2 ноября",
+    "02.11",
+    "2.11"
+   ],
+   [
+    "36 000",
+    "36000"
+   ],
+   [
+    "5 рабочих"
+   ]
+  ],
+  "mime": "application/pdf"
+ },
+ {
+  "id": "office06-pdf",
+  "scenario": "office",
+  "kind": "document",
+  "file": "data/office06-pdf.pdf",
+  "gold": [
+   [
+    "5 января",
+    "05.01",
+    "5.01"
+   ],
+   [
+    "70 000",
+    "70000"
+   ],
+   [
+    "5 рабочих"
+   ]
+  ],
+  "mime": "application/pdf"
+ },
+ {
+  "id": "office07-pdf",
+  "scenario": "office",
+  "kind": "document",
+  "file": "data/office07-pdf.pdf",
+  "gold": [
+   [
+    "18 октября",
+    "18.10",
+    "18.10"
+   ],
+   [
+    "120 000",
+    "120000"
+   ],
+   [
+    "5 рабочих"
+   ]
+  ],
+  "mime": "application/pdf"
+ },
+ {
+  "id": "office08-pdf",
+  "scenario": "office",
+  "kind": "document",
+  "file": "data/office08-pdf.pdf",
+  "gold": [
+   [
+    "25 июня",
+    "25.06",
+    "25.06"
+   ],
+   [
+    "24 000",
+    "24000"
+   ],
+   [
+    "5 рабочих"
+   ]
+  ],
+  "mime": "application/pdf"
+ },
+ {
+  "id": "office09-docx",
+  "scenario": "office",
+  "kind": "document",
+  "file": "data/office09-docx.docx",
+  "gold": [
+   [
+    "19 октября",
+    "19.10",
+    "19.10"
+   ],
+   [
+    "120 тысяч"
+   ],
+   [
+    "антон"
+   ]
+  ]
+ },
+ {
+  "id": "office10-docx",
+  "scenario": "office",
+  "kind": "document",
+  "file": "data/office10-docx.docx",
+  "gold": [
+   [
+    "4 июля",
+    "04.07",
+    "4.07"
+   ],
+   [
+    "70 тысяч"
+   ],
+   [
+    "глеб"
+   ]
+  ]
+ },
+ {
+  "id": "office11-docx",
+  "scenario": "office",
+  "kind": "document",
+  "file": "data/office11-docx.docx",
+  "gold": [
+   [
+    "5 апреля",
+    "05.04",
+    "5.04"
+   ],
+   [
+    "70 тысяч"
+   ],
+   [
+    "лена"
+   ]
+  ]
+ },
+ {
+  "id": "office12-docx",
+  "scenario": "office",
+  "kind": "document",
+  "file": "data/office12-docx.docx",
+  "gold": [
+   [
+    "15 июля",
+    "15.07",
+    "15.07"
+   ],
+   [
+    "70 тысяч"
+   ],
+   [
+    "дима"
+   ]
+  ]
+ },
+ {
+  "id": "office13-docx",
+  "scenario": "office",
+  "kind": "document",
+  "file": "data/office13-docx.docx",
+  "gold": [
+   [
+    "28 апреля",
+    "28.04",
+    "28.04"
+   ],
+   [
+    "18 тысяч"
+   ],
+   [
+    "лена"
+   ]
+  ]
+ },
+ {
+  "id": "office14-docx",
+  "scenario": "office",
+  "kind": "document",
+  "file": "data/office14-docx.docx",
+  "gold": [
+   [
+    "7 января",
+    "07.01",
+    "7.01"
+   ],
+   [
+    "120 тысяч"
+   ],
+   [
+    "паша"
+   ]
+  ]
+ },
+ {
+  "id": "office15-docx",
+  "scenario": "office",
+  "kind": "document",
+  "file": "data/office15-docx.docx",
+  "gold": [
+   [
+    "21 января",
+    "21.01",
+    "21.01"
+   ],
+   [
+    "24 тысяч"
+   ],
+   [
+    "дима"
+   ]
+  ]
+ },
+ {
+  "id": "office16-docx",
+  "scenario": "office",
+  "kind": "document",
+  "file": "data/office16-docx.docx",
+  "gold": [
+   [
+    "7 февраля",
+    "07.02",
+    "7.02"
+   ],
+   [
+    "55 тысяч"
+   ],
+   [
+    "антон"
+   ]
+  ]
+ },
+ {
+  "id": "office17-xlsx",
+  "scenario": "office",
+  "kind": "document",
+  "file": "data/office17-xlsx.xlsx",
+  "gold": [
+   [
+    "24000",
+    "24 000"
+   ],
+   [
+    "25500"
+   ],
+   [
+    "12.01"
+   ]
+  ]
+ },
+ {
+  "id": "office18-xlsx",
+  "scenario": "office",
+  "kind": "document",
+  "file": "data/office18-xlsx.xlsx",
+  "gold": [
+   [
+    "18000",
+    "18 000"
+   ],
+   [
+    "19500"
+   ],
+   [
+    "7.09"
+   ],
+   [
+    "лена"
+   ]
+  ]
+ },
+ {
+  "id": "office19-xlsx",
+  "scenario": "office",
+  "kind": "document",
+  "file": "data/office19-xlsx.xlsx",
+  "gold": [
+   [
+    "42000",
+    "42 000"
+   ],
+   [
+    "43500"
+   ],
+   [
+    "13.12"
+   ]
+  ]
+ },
+ {
+  "id": "office20-xlsx",
+  "scenario": "office",
+  "kind": "document",
+  "file": "data/office20-xlsx.xlsx",
+  "gold": [
+   [
+    "120000",
+    "120 000"
+   ],
+   [
+    "121500"
+   ],
+   [
+    "11.06"
+   ],
+   [
+    "марина"
+   ]
+  ]
+ },
+ {
+  "id": "office21-xlsx",
+  "scenario": "office",
+  "kind": "document",
+  "file": "data/office21-xlsx.xlsx",
+  "gold": [
+   [
+    "42000",
+    "42 000"
+   ],
+   [
+    "43500"
+   ],
+   [
+    "14.10"
+   ]
+  ]
+ },
+ {
+  "id": "office22-xlsx",
+  "scenario": "office",
+  "kind": "document",
+  "file": "data/office22-xlsx.xlsx",
+  "gold": [
+   [
+    "70000",
+    "70 000"
+   ],
+   [
+    "71500"
+   ],
+   [
+    "13.09"
+   ],
+   [
+    "ольга"
+   ]
+  ]
+ },
+ {
+  "id": "office23-xlsx",
+  "scenario": "office",
+  "kind": "document",
+  "file": "data/office23-xlsx.xlsx",
+  "gold": [
+   [
+    "70000",
+    "70 000"
+   ],
+   [
+    "71500"
+   ],
+   [
+    "20.01"
+   ]
+  ]
+ },
+ {
+  "id": "office24-xlsx",
+  "scenario": "office",
+  "kind": "document",
+  "file": "data/office24-xlsx.xlsx",
+  "gold": [
+   [
+    "70000",
+    "70 000"
+   ],
+   [
+    "71500"
+   ],
+   [
+    "20.12"
+   ],
+   [
+    "игорь"
+   ]
+  ]
+ },
+ {
+  "id": "photo01-chat",
+  "scenario": "photo",
+  "kind": "photo",
+  "file": "data/photo01-chat.png",
+  "gold": [
+   [
+    "21 февраля",
+    "21.02",
+    "21.02"
+   ],
+   [
+    "13:30",
+    "13.30",
+    "13 30"
+   ]
+  ],
+  "mime": "image/png",
+  "degrade": "none"
+ },
+ {
+  "id": "photo02-email",
+  "scenario": "photo",
+  "kind": "photo",
+  "file": "data/photo02-email.jpg",
+  "gold": [
+   [
+    "2 августа",
+    "02.08",
+    "2.08"
+   ],
+   [
+    "отчёт",
+    "паша"
+   ]
+  ],
+  "mime": "image/jpeg",
+  "degrade": "noise"
+ },
+ {
+  "id": "photo03-hand-marck",
+  "scenario": "photo",
+  "kind": "photo",
+  "file": "data/photo03-hand-marck.jpg",
+  "gold": [
+   [
+    "12 ноября",
+    "12.11",
+    "12.11"
+   ],
+   [
+    "19:15",
+    "19.15",
+    "19 15"
+   ],
+   [
+    "спринт"
+   ]
+  ],
+  "mime": "image/jpeg",
+  "degrade": "jpeg"
+ },
+ {
+  "id": "photo04-task",
+  "scenario": "photo",
+  "kind": "photo",
+  "file": "data/photo04-task.png",
+  "gold": [
+   [
+    "11 июля",
+    "11.07",
+    "11.07"
+   ],
+   [
+    "глеб"
+   ]
+  ],
+  "mime": "image/png",
+  "degrade": "dim"
+ },
+ {
+  "id": "photo05-poster",
+  "scenario": "photo",
+  "kind": "photo",
+  "file": "data/photo05-poster.jpg",
+  "gold": [
+   [
+    "14 ноября",
+    "14.11",
+    "14.11"
+   ],
+   [
+    "19:30",
+    "19.30",
+    "19 30"
+   ]
+  ],
+  "mime": "image/jpeg",
+  "degrade": "lowres+jpeg"
+ },
+ {
+  "id": "photo06-receipt",
+  "scenario": "photo",
+  "kind": "photo",
+  "file": "data/photo06-receipt.png",
+  "gold": [
+   [
+    "22 апреля",
+    "22.04",
+    "22.04"
+   ],
+   [
+    "70 000",
+    "70000",
+    "70"
+   ]
+  ],
+  "mime": "image/png",
+  "degrade": "blur"
+ },
+ {
+  "id": "photo07-hand-caveat",
+  "scenario": "photo",
+  "kind": "photo",
+  "file": "data/photo07-hand-caveat.png",
+  "gold": [
+   [
+    "23 февраля",
+    "23.02",
+    "23.02"
+   ],
+   [
+    "12:45",
+    "12.45",
+    "12 45"
+   ],
+   [
+    "договор"
+   ]
+  ],
+  "mime": "image/png",
+  "degrade": "lowres"
+ },
+ {
+  "id": "photo08-tiny",
+  "scenario": "photo",
+  "kind": "photo",
+  "file": "data/photo08-tiny.png",
+  "gold": [
+   [
+    "24 февраля",
+    "24.02",
+    "24.02"
+   ],
+   [
+    "15:00",
+    "15.00",
+    "15 00"
+   ]
+  ],
+  "mime": "image/png",
+  "degrade": "tilt"
+ },
+ {
+  "id": "photo09-table",
+  "scenario": "photo",
+  "kind": "photo",
+  "file": "data/photo09-table.jpg",
+  "gold": [
+   [
+    "14 декабря",
+    "14.12",
+    "14.12"
+   ],
+   [
+    "11:00",
+    "11.00",
+    "11 00"
+   ],
+   [
+    "артём"
+   ]
+  ],
+  "mime": "image/jpeg",
+  "degrade": "tilt+noise"
+ },
+ {
+  "id": "photo10-chat",
+  "scenario": "photo",
+  "kind": "photo",
+  "file": "data/photo10-chat.png",
+  "gold": [
+   [
+    "23 января",
+    "23.01",
+    "23.01"
+   ],
+   [
+    "10:15",
+    "10.15",
+    "10 15"
+   ]
+  ],
+  "mime": "image/png",
+  "degrade": "blur"
+ },
+ {
+  "id": "photo11-hand-bad",
+  "scenario": "photo",
+  "kind": "photo",
+  "file": "data/photo11-hand-bad.png",
+  "gold": [
+   [
+    "26 апреля",
+    "26.04",
+    "26.04"
+   ],
+   [
+    "11:45",
+    "11.45",
+    "11 45"
+   ],
+   [
+    "презентаци"
+   ]
+  ],
+  "mime": "image/png",
+  "degrade": "lowres"
+ },
+ {
+  "id": "photo12-calendar",
+  "scenario": "photo",
+  "kind": "photo",
+  "file": "data/photo12-calendar.png",
+  "gold": [
+   [
+    "17 февраля",
+    "17.02",
+    "17.02"
+   ],
+   [
+    "11:45",
+    "11.45",
+    "11 45"
+   ]
+  ],
+  "mime": "image/png",
+  "degrade": "tilt"
+ },
+ {
+  "id": "photo13-task",
+  "scenario": "photo",
+  "kind": "photo",
+  "file": "data/photo13-task.jpg",
+  "gold": [
+   [
+    "2 апреля",
+    "02.04",
+    "2.04"
+   ],
+   [
+    "лена"
+   ]
+  ],
+  "mime": "image/jpeg",
+  "degrade": "tilt+noise"
+ },
+ {
+  "id": "photo14-poster",
+  "scenario": "photo",
+  "kind": "photo",
+  "file": "data/photo14-poster.png",
+  "gold": [
+   [
+    "18 октября",
+    "18.10",
+    "18.10"
+   ],
+   [
+    "11:00",
+    "11.00",
+    "11 00"
+   ]
+  ],
+  "mime": "image/png",
+  "degrade": "none"
+ },
+ {
+  "id": "photo15-hand-pangolin",
+  "scenario": "photo",
+  "kind": "photo",
+  "file": "data/photo15-hand-pangolin.jpg",
+  "gold": [
+   [
+    "19 декабря",
+    "19.12",
+    "19.12"
+   ],
+   [
+    "9:00",
+    "9.00",
+    "9 00"
+   ],
+   [
+    "спринт"
+   ]
+  ],
+  "mime": "image/jpeg",
+  "degrade": "noise"
+ },
+ {
+  "id": "photo16-dark",
+  "scenario": "photo",
+  "kind": "photo",
+  "file": "data/photo16-dark.jpg",
+  "gold": [
+   [
+    "20 сентября",
+    "20.09",
+    "20.09"
+   ],
+   [
+    "16:45",
+    "16.45",
+    "16 45"
+   ]
+  ],
+  "mime": "image/jpeg",
+  "degrade": "jpeg"
+ },
+ {
+  "id": "photo17-tiny",
+  "scenario": "photo",
+  "kind": "photo",
+  "file": "data/photo17-tiny.png",
+  "gold": [
+   [
+    "13 июня",
+    "13.06",
+    "13.06"
+   ],
+   [
+    "13:30",
+    "13.30",
+    "13 30"
+   ]
+  ],
+  "mime": "image/png",
+  "degrade": "dim"
+ },
+ {
+  "id": "photo18-table",
+  "scenario": "photo",
+  "kind": "photo",
+  "file": "data/photo18-table.jpg",
+  "gold": [
+   [
+    "17 февраля",
+    "17.02",
+    "17.02"
+   ],
+   [
+    "17:15",
+    "17.15",
+    "17 15"
+   ],
+   [
+    "нина"
+   ]
+  ],
+  "mime": "image/jpeg",
+  "degrade": "lowres+jpeg"
+ },
+ {
+  "id": "photo19-hand-marck",
+  "scenario": "photo",
+  "kind": "photo",
+  "file": "data/photo19-hand-marck.jpg",
+  "gold": [
+   [
+    "9 марта",
+    "09.03",
+    "9.03"
+   ],
+   [
+    "11:30",
+    "11.30",
+    "11 30"
+   ],
+   [
+    "смет"
+   ]
+  ],
+  "mime": "image/jpeg",
+  "degrade": "noise"
+ },
+ {
+  "id": "photo20-email",
+  "scenario": "photo",
+  "kind": "photo",
+  "file": "data/photo20-email.jpg",
+  "gold": [
+   [
+    "12 ноября",
+    "12.11",
+    "12.11"
+   ],
+   [
+    "договор",
+    "катя"
+   ]
+  ],
+  "mime": "image/jpeg",
+  "degrade": "jpeg"
+ },
+ {
+  "id": "photo21-calendar",
+  "scenario": "photo",
+  "kind": "photo",
+  "file": "data/photo21-calendar.png",
+  "gold": [
+   [
+    "8 августа",
+    "08.08",
+    "8.08"
+   ],
+   [
+    "16:00",
+    "16.00",
+    "16 00"
+   ]
+  ],
+  "mime": "image/png",
+  "degrade": "dim"
+ },
+ {
+  "id": "photo22-task",
+  "scenario": "photo",
+  "kind": "photo",
+  "file": "data/photo22-task.jpg",
+  "gold": [
+   [
+    "2 января",
+    "02.01",
+    "2.01"
+   ],
+   [
+    "вера"
+   ]
+  ],
+  "mime": "image/jpeg",
+  "degrade": "lowres+jpeg"
+ },
+ {
+  "id": "photo23-hand-caveat",
+  "scenario": "photo",
+  "kind": "photo",
+  "file": "data/photo23-hand-caveat.png",
+  "gold": [
+   [
+    "10 мая",
+    "10.05",
+    "10.05"
+   ],
+   [
+    "19:15",
+    "19.15",
+    "19 15"
+   ],
+   [
+    "договор"
+   ]
+  ],
+  "mime": "image/png",
+  "degrade": "blur"
+ },
+ {
+  "id": "photo24-receipt",
+  "scenario": "photo",
+  "kind": "photo",
+  "file": "data/photo24-receipt.png",
+  "gold": [
+   [
+    "12 июня",
+    "12.06",
+    "12.06"
+   ],
+   [
+    "120 000",
+    "120000",
+    "120"
+   ]
+  ],
+  "mime": "image/png",
+  "degrade": "lowres"
+ },
+ {
+  "id": "round01-kruzhok",
+  "scenario": "round",
+  "kind": "video",
+  "file": "data/round01-kruzhok.mp4",
+  "gold": [
+   [
+    "17 октября",
+    "17.10",
+    "17.10",
+    "семнадцатого октября"
+   ],
+   [
+    "5"
+   ],
+   [
+    "17 октября",
+    "17.10",
+    "17.10",
+    "семнадцатого октября"
+   ]
+  ],
+  "mime": "video/mp4",
+  "seconds": 6,
+  "round": true
+ },
+ {
+  "id": "round02-kruzhok",
+  "scenario": "round",
+  "kind": "video",
+  "file": "data/round02-kruzhok.mp4",
+  "gold": [
+   [
+    "отмен"
+   ],
+   [
+    "смет"
+   ],
+   [
+    "дима"
+   ]
+  ],
+  "mime": "video/mp4",
+  "seconds": 5,
+  "round": true
+ },
+ {
+  "id": "round03-kruzhok",
+  "scenario": "round",
+  "kind": "video",
+  "file": "data/round03-kruzhok.mp4",
+  "gold": [
+   [
+    "прод"
+   ],
+   [
+    "оплат"
+   ],
+   [
+    "срочн"
+   ]
+  ],
+  "mime": "video/mp4",
+  "seconds": 5,
+  "round": true
+ },
+ {
+  "id": "round04-kruzhok",
+  "scenario": "round",
+  "kind": "video",
+  "file": "data/round04-kruzhok.mp4",
+  "gold": [
+   [
+    "23 августа",
+    "23.08",
+    "23.08",
+    "двадцать третьего августа"
+   ],
+   [
+    "17:00",
+    "17.00",
+    "17 00",
+    "семнадцать ноль-ноль",
+    "в семнадцать",
+    "17-00",
+    "17 часов",
+    "семнадцать часов",
+    "17:00",
+    "в 17"
+   ],
+   [
+    "смет"
+   ]
+  ],
+  "mime": "video/mp4",
+  "seconds": 6,
+  "round": true
+ },
+ {
+  "id": "round05-kruzhok",
+  "scenario": "round",
+  "kind": "video",
+  "file": "data/round05-kruzhok.mp4",
+  "gold": [
+   [
+    "7 мая",
+    "07.05",
+    "7.05",
+    "седьмого мая"
+   ],
+   [
+    "10:15",
+    "10.15",
+    "10 15",
+    "десять пятнадцать",
+    "в десять",
+    "10-15"
+   ],
+   [
+    "лен"
+   ]
+  ],
+  "mime": "video/mp4",
+  "seconds": 6,
+  "round": true
+ },
+ {
+  "id": "round06-kruzhok",
+  "scenario": "round",
+  "kind": "video",
+  "file": "data/round06-kruzhok.mp4",
+  "gold": [
+   [
+    "36",
+    "36 000",
+    "тридцать шесть тысяч"
+   ],
+   [
+    "21 июня",
+    "21.06",
+    "21.06",
+    "двадцать первого июня"
+   ],
+   [
+    "аренд"
+   ],
+   [
+    "21 июня",
+    "21.06",
+    "21.06",
+    "двадцать первого июня"
+   ]
+  ],
+  "mime": "video/mp4",
+  "seconds": 5,
+  "round": true
+ },
+ {
+  "id": "round07-kruzhok",
+  "scenario": "round",
+  "kind": "video",
+  "file": "data/round07-kruzhok.mp4",
+  "gold": [
+   [
+    "4 июля",
+    "04.07",
+    "4.07",
+    "четвёртого июля"
+   ],
+   [
+    "5"
+   ]
+  ],
+  "mime": "video/mp4",
+  "seconds": 5,
+  "round": true
+ },
+ {
+  "id": "round08-kruzhok",
+  "scenario": "round",
+  "kind": "video",
+  "file": "data/round08-kruzhok.mp4",
+  "gold": [
+   [
+    "отмен"
+   ],
+   [
+    "договор"
+   ],
+   [
+    "катя"
+   ]
+  ],
+  "mime": "video/mp4",
+  "seconds": 6,
+  "round": true
+ },
+ {
+  "id": "round09-kruzhok",
+  "scenario": "round",
+  "kind": "video",
+  "file": "data/round09-kruzhok.mp4",
+  "gold": [
+   [
+    "прод"
+   ],
+   [
+    "оплат"
+   ],
+   [
+    "срочн"
+   ]
+  ],
+  "mime": "video/mp4",
+  "seconds": 6,
+  "round": true
+ },
+ {
+  "id": "round10-kruzhok",
+  "scenario": "round",
+  "kind": "video",
+  "file": "data/round10-kruzhok.mp4",
+  "gold": [
+   [
+    "11 ноября",
+    "11.11",
+    "11.11",
+    "одиннадцатого ноября"
+   ],
+   [
+    "9:15",
+    "9.15",
+    "9 15",
+    "девять пятнадцать",
+    "в девять",
+    "9-15"
+   ],
+   [
+    "макет"
+   ]
+  ],
+  "mime": "video/mp4",
+  "seconds": 5,
+  "round": true
+ },
+ {
+  "id": "round11-kruzhok",
+  "scenario": "round",
+  "kind": "video",
+  "file": "data/round11-kruzhok.mp4",
+  "gold": [
+   [
+    "20 февраля",
+    "20.02",
+    "20.02",
+    "двадцатого февраля"
+   ],
+   [
+    "11:45",
+    "11.45",
+    "11 45",
+    "одиннадцать сорок пять",
+    "в одиннадцать",
+    "11-45"
+   ],
+   [
+    "нин"
+   ],
+   [
+    "20 февраля",
+    "20.02",
+    "20.02",
+    "двадцатого февраля"
+   ]
+  ],
+  "mime": "video/mp4",
+  "seconds": 6,
+  "round": true
+ },
+ {
+  "id": "round12-kruzhok",
+  "scenario": "round",
+  "kind": "video",
+  "file": "data/round12-kruzhok.mp4",
+  "gold": [
+   [
+    "18",
+    "18 000",
+    "восемнадцать тысяч"
+   ],
+   [
+    "15 февраля",
+    "15.02",
+    "15.02",
+    "пятнадцатого февраля"
+   ],
+   [
+    "аренд"
+   ]
+  ],
+  "mime": "video/mp4",
+  "seconds": 6,
+  "round": true
+ },
+ {
+  "id": "round13-kruzhok",
+  "scenario": "round",
+  "kind": "video",
+  "file": "data/round13-kruzhok.mp4",
+  "gold": [
+   [
+    "8 июля",
+    "08.07",
+    "8.07",
+    "восьмого июля"
+   ],
+   [
+    "лето"
+   ]
+  ],
+  "mime": "video/mp4",
+  "seconds": 5,
+  "round": true
+ },
+ {
+  "id": "round14-kruzhok",
+  "scenario": "round",
+  "kind": "video",
+  "file": "data/round14-kruzhok.mp4",
+  "gold": [
+   [
+    "отмен"
+   ],
+   [
+    "макет"
+   ],
+   [
+    "паша"
+   ]
+  ],
+  "mime": "video/mp4",
+  "seconds": 6,
+  "round": true
+ },
+ {
+  "id": "round15-kruzhok",
+  "scenario": "round",
+  "kind": "video",
+  "file": "data/round15-kruzhok.mp4",
+  "gold": [
+   [
+    "прод"
+   ],
+   [
+    "оплат"
+   ],
+   [
+    "срочн"
+   ]
+  ],
+  "mime": "video/mp4",
+  "seconds": 6,
+  "round": true
+ },
+ {
+  "id": "round16-kruzhok",
+  "scenario": "round",
+  "kind": "video",
+  "file": "data/round16-kruzhok.mp4",
+  "gold": [
+   [
+    "6 июля",
+    "06.07",
+    "6.07",
+    "шестого июля"
+   ],
+   [
+    "16:45",
+    "16.45",
+    "16 45",
+    "шестнадцать сорок пять",
+    "в шестнадцать",
+    "16-45"
+   ],
+   [
+    "акт"
+   ],
+   [
+    "6 июля",
+    "06.07",
+    "6.07",
+    "шестого июля"
+   ]
+  ],
+  "mime": "video/mp4",
+  "seconds": 7,
+  "round": true
+ },
+ {
+  "id": "round17-kruzhok",
+  "scenario": "round",
+  "kind": "video",
+  "file": "data/round17-kruzhok.mp4",
+  "gold": [
+   [
+    "18 февраля",
+    "18.02",
+    "18.02",
+    "восемнадцатого февраля"
+   ],
+   [
+    "18:45",
+    "18.45",
+    "18 45",
+    "восемнадцать сорок пять",
+    "в восемнадцать",
+    "18-45"
+   ],
+   [
+    "игор"
+   ]
+  ],
+  "mime": "video/mp4",
+  "seconds": 7,
+  "round": true
+ },
+ {
+  "id": "round18-kruzhok",
+  "scenario": "round",
+  "kind": "video",
+  "file": "data/round18-kruzhok.mp4",
+  "gold": [
+   [
+    "36",
+    "36 000",
+    "тридцать шесть тысяч"
+   ],
+   [
+    "20 декабря",
+    "20.12",
+    "20.12",
+    "двадцатого декабря"
+   ],
+   [
+    "аренд"
+   ]
+  ],
+  "mime": "video/mp4",
+  "seconds": 6,
+  "round": true
+ },
+ {
+  "id": "round19-kruzhok",
+  "scenario": "round",
+  "kind": "video",
+  "file": "data/round19-kruzhok.mp4",
+  "gold": [
+   [
+    "25 ноября",
+    "25.11",
+    "25.11",
+    "двадцать пятого ноября"
+   ],
+   [
+    "зал"
+   ]
+  ],
+  "mime": "video/mp4",
+  "seconds": 5,
+  "round": true
+ },
+ {
+  "id": "round20-kruzhok",
+  "scenario": "round",
+  "kind": "video",
+  "file": "data/round20-kruzhok.mp4",
+  "gold": [
+   [
+    "отмен"
+   ],
+   [
+    "отчёт"
+   ],
+   [
+    "нина"
+   ]
+  ],
+  "mime": "video/mp4",
+  "seconds": 5,
+  "round": true
+ },
+ {
+  "id": "scan01-invoice",
+  "scenario": "scan",
+  "kind": "photo",
+  "file": "data/scan01-invoice.png",
+  "gold": [
+   [
+    "120 000",
+    "120000"
+   ],
+   [
+    "24 ноября",
+    "24.11",
+    "24.11"
+   ]
+  ],
+  "mime": "image/png",
+  "degrade": "tilt",
+  "note": "a photographed page"
+ },
+ {
+  "id": "scan02-contract",
+  "scenario": "scan",
+  "kind": "photo",
+  "file": "data/scan02-contract.jpg",
+  "gold": [
+   [
+    "12 ноября",
+    "12.11",
+    "12.11"
+   ],
+   [
+    "0,5"
+   ]
+  ],
+  "mime": "image/jpeg",
+  "degrade": "noise",
+  "note": "a photographed page"
+ },
+ {
+  "id": "scan03-certificate",
+  "scenario": "scan",
+  "kind": "document",
+  "file": "data/scan03-certificate.pdf",
+  "gold": [
+   [
+    "25 февраля",
+    "25.02",
+    "25.02"
+   ],
+   [
+    "ольг"
+   ]
+  ],
+  "mime": "application/pdf",
+  "degrade": "blur",
+  "note": "a scanned pdf: no text layer"
+ },
+ {
+  "id": "scan04-order",
+  "scenario": "scan",
+  "kind": "document",
+  "file": "data/scan04-order.pdf",
+  "gold": [
+   [
+    "9 мая",
+    "09.05",
+    "9.05"
+   ],
+   [
+    "14:15",
+    "14.15",
+    "14 15"
+   ],
+   [
+    "ольга"
+   ]
+  ],
+  "mime": "application/pdf",
+  "degrade": "dim",
+  "note": "a scanned pdf: no text layer"
+ },
+ {
+  "id": "scan05-invoice",
+  "scenario": "scan",
+  "kind": "document",
+  "file": "data/scan05-invoice.pdf",
+  "gold": [
+   [
+    "18 000",
+    "18000"
+   ],
+   [
+    "20 апреля",
+    "20.04",
+    "20.04"
+   ]
+  ],
+  "mime": "application/pdf",
+  "degrade": "tilt+noise",
+  "note": "a scanned pdf: no text layer"
+ },
+ {
+  "id": "scan06-contract",
+  "scenario": "scan",
+  "kind": "photo",
+  "file": "data/scan06-contract.png",
+  "gold": [
+   [
+    "4 ноября",
+    "04.11",
+    "4.11"
+   ],
+   [
+    "0,5"
+   ]
+  ],
+  "mime": "image/png",
+  "degrade": "lowres",
+  "note": "a photographed page"
+ },
+ {
+  "id": "scan07-certificate",
+  "scenario": "scan",
+  "kind": "photo",
+  "file": "data/scan07-certificate.jpg",
+  "gold": [
+   [
+    "18 апреля",
+    "18.04",
+    "18.04"
+   ],
+   [
+    "ольг"
+   ]
+  ],
+  "mime": "image/jpeg",
+  "degrade": "jpeg",
+  "note": "a photographed page"
+ },
+ {
+  "id": "scan08-order",
+  "scenario": "scan",
+  "kind": "document",
+  "file": "data/scan08-order.pdf",
+  "gold": [
+   [
+    "7 мая",
+    "07.05",
+    "7.05"
+   ],
+   [
+    "13:15",
+    "13.15",
+    "13 15"
+   ],
+   [
+    "нина"
+   ]
+  ],
+  "mime": "application/pdf",
+  "degrade": "tilt",
+  "note": "a scanned pdf: no text layer"
+ },
+ {
+  "id": "scan09-invoice",
+  "scenario": "scan",
+  "kind": "document",
+  "file": "data/scan09-invoice.pdf",
+  "gold": [
+   [
+    "70 000",
+    "70000"
+   ],
+   [
+    "21 июля",
+    "21.07",
+    "21.07"
+   ]
+  ],
+  "mime": "application/pdf",
+  "degrade": "noise",
+  "note": "a scanned pdf: no text layer"
+ },
+ {
+  "id": "scan10-contract",
+  "scenario": "scan",
+  "kind": "document",
+  "file": "data/scan10-contract.pdf",
+  "gold": [
+   [
+    "16 июля",
+    "16.07",
+    "16.07"
+   ],
+   [
+    "0,5"
+   ]
+  ],
+  "mime": "application/pdf",
+  "degrade": "blur",
+  "note": "a scanned pdf: no text layer"
+ },
+ {
+  "id": "scan11-certificate",
+  "scenario": "scan",
+  "kind": "photo",
+  "file": "data/scan11-certificate.png",
+  "gold": [
+   [
+    "17 ноября",
+    "17.11",
+    "17.11"
+   ],
+   [
+    "марин"
+   ]
+  ],
+  "mime": "image/png",
+  "degrade": "dim",
+  "note": "a photographed page"
+ },
+ {
+  "id": "scan12-order",
+  "scenario": "scan",
+  "kind": "photo",
+  "file": "data/scan12-order.jpg",
+  "gold": [
+   [
+    "28 ноября",
+    "28.11",
+    "28.11"
+   ],
+   [
+    "10:45",
+    "10.45",
+    "10 45"
+   ],
+   [
+    "глеб"
+   ]
+  ],
+  "mime": "image/jpeg",
+  "degrade": "tilt+noise",
+  "note": "a photographed page"
+ },
+ {
+  "id": "scan13-invoice",
+  "scenario": "scan",
+  "kind": "document",
+  "file": "data/scan13-invoice.pdf",
+  "gold": [
+   [
+    "24 000",
+    "24000"
+   ],
+   [
+    "11 июня",
+    "11.06",
+    "11.06"
+   ]
+  ],
+  "mime": "application/pdf",
+  "degrade": "lowres",
+  "note": "a scanned pdf: no text layer"
+ },
+ {
+  "id": "scan14-contract",
+  "scenario": "scan",
+  "kind": "document",
+  "file": "data/scan14-contract.pdf",
+  "gold": [
+   [
+    "16 октября",
+    "16.10",
+    "16.10"
+   ],
+   [
+    "0,5"
+   ]
+  ],
+  "mime": "application/pdf",
+  "degrade": "jpeg",
+  "note": "a scanned pdf: no text layer"
+ },
+ {
+  "id": "scan15-certificate",
+  "scenario": "scan",
+  "kind": "document",
+  "file": "data/scan15-certificate.pdf",
+  "gold": [
+   [
+    "3 декабря",
+    "03.12",
+    "3.12"
+   ],
+   [
+    "марин"
+   ]
+  ],
+  "mime": "application/pdf",
+  "degrade": "tilt",
+  "note": "a scanned pdf: no text layer"
+ },
+ {
+  "id": "scan16-order",
+  "scenario": "scan",
+  "kind": "photo",
+  "file": "data/scan16-order.jpg",
+  "gold": [
+   [
+    "4 февраля",
+    "04.02",
+    "4.02"
+   ],
+   [
+    "11:00",
+    "11.00",
+    "11 00"
+   ],
+   [
+    "ольга"
+   ]
+  ],
+  "mime": "image/jpeg",
+  "degrade": "noise",
+  "note": "a photographed page"
+ },
+ {
+  "id": "scan17-invoice",
+  "scenario": "scan",
+  "kind": "photo",
+  "file": "data/scan17-invoice.png",
+  "gold": [
+   [
+    "70 000",
+    "70000"
+   ],
+   [
+    "26 января",
+    "26.01",
+    "26.01"
+   ]
+  ],
+  "mime": "image/png",
+  "degrade": "blur",
+  "note": "a photographed page"
+ },
+ {
+  "id": "scan18-contract",
+  "scenario": "scan",
+  "kind": "document",
+  "file": "data/scan18-contract.pdf",
+  "gold": [
+   [
+    "6 ноября",
+    "06.11",
+    "6.11"
+   ],
+   [
+    "0,5"
+   ]
+  ],
+  "mime": "application/pdf",
+  "degrade": "dim",
+  "note": "a scanned pdf: no text layer"
+ },
+ {
+  "id": "scan19-certificate",
+  "scenario": "scan",
+  "kind": "document",
+  "file": "data/scan19-certificate.pdf",
+  "gold": [
+   [
+    "13 июня",
+    "13.06",
+    "13.06"
+   ],
+   [
+    "вер"
+   ]
+  ],
+  "mime": "application/pdf",
+  "degrade": "tilt+noise",
+  "note": "a scanned pdf: no text layer"
+ },
+ {
+  "id": "scan20-order",
+  "scenario": "scan",
+  "kind": "document",
+  "file": "data/scan20-order.pdf",
+  "gold": [
+   [
+    "22 августа",
+    "22.08",
+    "22.08"
+   ],
+   [
+    "16:30",
+    "16.30",
+    "16 30"
+   ],
+   [
+    "ольга"
+   ]
+  ],
+  "mime": "application/pdf",
+  "degrade": "lowres",
+  "note": "a scanned pdf: no text layer"
+ },
+ {
+  "id": "unp01-garbage-voice",
+  "scenario": "unparsed",
+  "kind": "voice",
+  "file": "data/unp01.ogg",
+  "gold": [],
+  "expect": "none",
+  "mime": "audio/ogg",
+  "seconds": 3
+ },
+ {
+  "id": "unp02-garbage-png",
+  "scenario": "unparsed",
+  "kind": "photo",
+  "file": "data/unp02.png",
+  "gold": [],
+  "expect": "none",
+  "mime": "image/png",
+  "seconds": 3
+ },
+ {
+  "id": "unp03-broken-pdf",
+  "scenario": "unparsed",
+  "kind": "document",
+  "file": "data/unp03.pdf",
+  "gold": [],
+  "expect": "none",
+  "mime": "application/pdf",
+  "seconds": 3
+ },
+ {
+  "id": "unp04-not-a-zip-docx",
+  "scenario": "unparsed",
+  "kind": "document",
+  "file": "data/unp04.docx",
+  "gold": [],
+  "expect": "none",
+  "mime": "",
+  "seconds": 3
+ },
+ {
+  "id": "unp05-empty-docx",
+  "scenario": "unparsed",
+  "kind": "document",
+  "file": "data/unp05.docx",
+  "gold": [],
+  "expect": "none",
+  "mime": "",
+  "seconds": 3
+ },
+ {
+  "id": "unp06-archive",
+  "scenario": "unparsed",
+  "kind": "document",
+  "file": "data/unp06.zip",
+  "gold": [],
+  "expect": "none",
+  "mime": "application/zip",
+  "seconds": 3
+ },
+ {
+  "id": "unp07-exe",
+  "scenario": "unparsed",
+  "kind": "document",
+  "file": "data/unp07.exe",
+  "gold": [],
+  "expect": "none",
+  "mime": "application/octet-stream",
+  "seconds": 3
+ },
+ {
+  "id": "unp08-unknown",
+  "scenario": "unparsed",
+  "kind": "document",
+  "file": "data/unp08.bin",
+  "gold": [],
+  "expect": "none",
+  "mime": "",
+  "seconds": 3
+ },
+ {
+  "id": "unp09-garbage-video",
+  "scenario": "unparsed",
+  "kind": "video",
+  "file": "data/unp09.mp4",
+  "gold": [],
+  "expect": "none",
+  "mime": "video/mp4",
+  "seconds": 3
+ },
+ {
+  "id": "unp10-empty-txt",
+  "scenario": "unparsed",
+  "kind": "document",
+  "file": "data/unp10.txt",
+  "gold": [],
+  "expect": "none",
+  "mime": "text/plain",
+  "seconds": 3
+ },
+ {
+  "id": "unp11-broken-xlsx",
+  "scenario": "unparsed",
+  "kind": "document",
+  "file": "data/unp11.xlsx",
+  "gold": [],
+  "expect": "none",
+  "mime": "",
+  "seconds": 3
+ },
+ {
+  "id": "unp12-broken-jpg",
+  "scenario": "unparsed",
+  "kind": "photo",
+  "file": "data/unp12.jpg",
+  "gold": [],
+  "expect": "none",
+  "mime": "image/jpeg",
+  "seconds": 3
+ },
+ {
+  "id": "unp13-link",
+  "scenario": "unparsed",
+  "kind": "link",
+  "file": "",
+  "url": "https://nonexistent-host-hrn2035.invalid/page",
+  "gold": [],
+  "expect": "none"
+ },
+ {
+  "id": "unp14-link",
+  "scenario": "unparsed",
+  "kind": "link",
+  "file": "",
+  "url": "http://127.0.0.1:9/x",
+  "gold": [],
+  "expect": "none"
+ },
+ {
+  "id": "unp15-link",
+  "scenario": "unparsed",
+  "kind": "link",
+  "file": "",
+  "url": "https://example.com/this-page-does-not-exist-404",
+  "gold": [],
+  "expect": "none"
+ },
+ {
+  "id": "unp16-link",
+  "scenario": "unparsed",
+  "kind": "link",
+  "file": "",
+  "url": "ftp://example.com/file.txt",
+  "gold": [],
+  "expect": "none"
+ },
+ {
+  "id": "unp17-link",
+  "scenario": "unparsed",
+  "kind": "link",
+  "file": "",
+  "url": "http://169.254.169.254/latest/meta-data/",
+  "gold": [],
+  "expect": "none"
+ },
+ {
+  "id": "unp18-link",
+  "scenario": "unparsed",
+  "kind": "link",
+  "file": "",
+  "url": "http://[::1]:9/x",
+  "gold": [],
+  "expect": "none"
+ },
+ {
+  "id": "unp19-silence",
+  "scenario": "unparsed",
+  "kind": "voice",
+  "file": "data/unp19.ogg",
+  "gold": [],
+  "expect": "none",
+  "mime": "audio/ogg",
+  "seconds": 4
+ },
+ {
+  "id": "unp20-too-long-voice",
+  "scenario": "unparsed",
+  "kind": "voice",
+  "file": "data/unp19.ogg",
+  "gold": [],
+  "expect": "none",
+  "mime": "audio/ogg",
+  "seconds": 3600,
+  "note": "the source says an hour: skipped without a call"
+ },
+ {
+  "id": "video01-slide-speech",
+  "scenario": "video",
+  "kind": "video",
+  "file": "data/video01-slide-speech.mp4",
+  "gold": [
+   [
+    "8 февраля",
+    "08.02",
+    "8.02",
+    "восьмого февраля"
+   ],
+   [
+    "17:45",
+    "17.45",
+    "17 45",
+    "семнадцать сорок пять",
+    "в семнадцать",
+    "17-45"
+   ],
+   [
+    "спринт"
+   ],
+   [
+    "8 февраля",
+    "08.02",
+    "8.02",
+    "восьмого февраля"
+   ],
+   [
+    "17:45",
+    "17.45",
+    "17 45"
+   ]
+  ],
+  "mime": "video/mp4",
+  "seconds": 6,
+  "round": false
+ },
+ {
+  "id": "video02-silent",
+  "scenario": "video",
+  "kind": "video",
+  "file": "data/video02-silent.mp4",
+  "gold": [
+   [
+    "18 февраля",
+    "18.02",
+    "18.02",
+    "восемнадцатого февраля"
+   ],
+   [
+    "17:00",
+    "17.00",
+    "17 00"
+   ]
+  ],
+  "mime": "video/mp4",
+  "seconds": 6,
+  "round": false
+ },
+ {
+  "id": "video03-music",
+  "scenario": "video",
+  "kind": "video",
+  "file": "data/video03-music.mp4",
+  "gold": [
+   [
+    "24",
+    "24 000",
+    "двадцать четыре тысяч"
+   ],
+   [
+    "9 июня",
+    "09.06",
+    "9.06",
+    "девятого июня"
+   ],
+   [
+    "аренд"
+   ],
+   [
+    "9 июня",
+    "09.06",
+    "9.06",
+    "девятого июня"
+   ],
+   [
+    "16:45",
+    "16.45",
+    "16 45"
+   ]
+  ],
+  "mime": "video/mp4",
+  "seconds": 5,
+  "round": false
+ },
+ {
+  "id": "video04-speech-only",
+  "scenario": "video",
+  "kind": "video",
+  "file": "data/video04-speech-only.mp4",
+  "gold": [
+   [
+    "26 марта",
+    "26.03",
+    "26.03",
+    "двадцать шестого марта"
+   ],
+   [
+    "зал"
+   ]
+  ],
+  "mime": "video/mp4",
+  "seconds": 5,
+  "round": false
+ },
+ {
+  "id": "video05-slide-speech",
+  "scenario": "video",
+  "kind": "video",
+  "file": "data/video05-slide-speech.mp4",
+  "gold": [
+   [
+    "отмен"
+   ],
+   [
+    "отчёт"
+   ],
+   [
+    "артём"
+   ],
+   [
+    "11 июня",
+    "11.06",
+    "11.06",
+    "одиннадцатого июня"
+   ],
+   [
+    "12:30",
+    "12.30",
+    "12 30"
+   ]
+  ],
+  "mime": "video/mp4",
+  "seconds": 5,
+  "round": false
+ },
+ {
+  "id": "video06-silent",
+  "scenario": "video",
+  "kind": "video",
+  "file": "data/video06-silent.mp4",
+  "gold": [
+   [
+    "23 мая",
+    "23.05",
+    "23.05",
+    "двадцать третьего мая"
+   ],
+   [
+    "14:30",
+    "14.30",
+    "14 30"
+   ]
+  ],
+  "mime": "video/mp4",
+  "seconds": 6,
+  "round": false
+ },
+ {
+  "id": "video07-music",
+  "scenario": "video",
+  "kind": "video",
+  "file": "data/video07-music.mp4",
+  "gold": [
+   [
+    "24 февраля",
+    "24.02",
+    "24.02",
+    "двадцать четвёртого февраля"
+   ],
+   [
+    "18:45",
+    "18.45",
+    "18 45",
+    "восемнадцать сорок пять",
+    "в восемнадцать",
+    "18-45"
+   ],
+   [
+    "акт"
+   ],
+   [
+    "24 февраля",
+    "24.02",
+    "24.02",
+    "двадцать четвёртого февраля"
+   ],
+   [
+    "18:45",
+    "18.45",
+    "18 45"
+   ]
+  ],
+  "mime": "video/mp4",
+  "seconds": 7,
+  "round": false
+ },
+ {
+  "id": "video08-speech-only",
+  "scenario": "video",
+  "kind": "video",
+  "file": "data/video08-speech-only.mp4",
+  "gold": [
+   [
+    "3 февраля",
+    "03.02",
+    "3.02",
+    "третьего февраля"
+   ],
+   [
+    "9:30",
+    "9.30",
+    "9 30",
+    "девять тридцать",
+    "в девять",
+    "9-30"
+   ],
+   [
+    "дим"
+   ]
+  ],
+  "mime": "video/mp4",
+  "seconds": 6,
+  "round": false
+ },
+ {
+  "id": "video09-slide-speech",
+  "scenario": "video",
+  "kind": "video",
+  "file": "data/video09-slide-speech.mp4",
+  "gold": [
+   [
+    "55",
+    "55 000",
+    "пятьдесят пять тысяч"
+   ],
+   [
+    "7 ноября",
+    "07.11",
+    "7.11",
+    "седьмого ноября"
+   ],
+   [
+    "аренд"
+   ],
+   [
+    "7 ноября",
+    "07.11",
+    "7.11",
+    "седьмого ноября"
+   ],
+   [
+    "11:15",
+    "11.15",
+    "11 15"
+   ]
+  ],
+  "mime": "video/mp4",
+  "seconds": 5,
+  "round": false
+ },
+ {
+  "id": "video10-silent",
+  "scenario": "video",
+  "kind": "video",
+  "file": "data/video10-silent.mp4",
+  "gold": [
+   [
+    "7 января",
+    "07.01",
+    "7.01",
+    "седьмого января"
+   ],
+   [
+    "19:00",
+    "19.00",
+    "19 00"
+   ]
+  ],
+  "mime": "video/mp4",
+  "seconds": 6,
+  "round": false
+ },
+ {
+  "id": "video11-music",
+  "scenario": "video",
+  "kind": "video",
+  "file": "data/video11-music.mp4",
+  "gold": [
+   [
+    "отмен"
+   ],
+   [
+    "отчёт"
+   ],
+   [
+    "марина"
+   ],
+   [
+    "18 июля",
+    "18.07",
+    "18.07",
+    "восемнадцатого июля"
+   ],
+   [
+    "9:30",
+    "9.30",
+    "9 30"
+   ]
+  ],
+  "mime": "video/mp4",
+  "seconds": 5,
+  "round": false
+ },
+ {
+  "id": "video12-speech-only",
+  "scenario": "video",
+  "kind": "video",
+  "file": "data/video12-speech-only.mp4",
+  "gold": [
+   [
+    "прод"
+   ],
+   [
+    "оплат"
+   ],
+   [
+    "срочн"
+   ]
+  ],
+  "mime": "video/mp4",
+  "seconds": 6,
+  "round": false
+ },
+ {
+  "id": "video13-slide-speech",
+  "scenario": "video",
+  "kind": "video",
+  "file": "data/video13-slide-speech.mp4",
+  "gold": [
+   [
+    "6 января",
+    "06.01",
+    "6.01",
+    "шестого января"
+   ],
+   [
+    "10:30",
+    "10.30",
+    "10 30",
+    "десять тридцать",
+    "в десять",
+    "10-30"
+   ],
+   [
+    "договор"
+   ],
+   [
+    "6 января",
+    "06.01",
+    "6.01",
+    "шестого января"
+   ],
+   [
+    "10:30",
+    "10.30",
+    "10 30"
+   ]
+  ],
+  "mime": "video/mp4",
+  "seconds": 5,
+  "round": false
+ },
+ {
+  "id": "video14-silent",
+  "scenario": "video",
+  "kind": "video",
+  "file": "data/video14-silent.mp4",
+  "gold": [
+   [
+    "6 сентября",
+    "06.09",
+    "6.09",
+    "шестого сентября"
+   ],
+   [
+    "12:00",
+    "12.00",
+    "12 00"
+   ]
+  ],
+  "mime": "video/mp4",
+  "seconds": 6,
+  "round": false
+ },
+ {
+  "id": "video15-music",
+  "scenario": "video",
+  "kind": "video",
+  "file": "data/video15-music.mp4",
+  "gold": [
+   [
+    "70",
+    "70 000",
+    "семьдесят тысяч"
+   ],
+   [
+    "21 октября",
+    "21.10",
+    "21.10",
+    "двадцать первого октября"
+   ],
+   [
+    "аренд"
+   ],
+   [
+    "21 октября",
+    "21.10",
+    "21.10",
+    "двадцать первого октября"
+   ],
+   [
+    "10:45",
+    "10.45",
+    "10 45"
+   ]
+  ],
+  "mime": "video/mp4",
+  "seconds": 6,
+  "round": false
+ },
+ {
+  "id": "video16-speech-only",
+  "scenario": "video",
+  "kind": "video",
+  "file": "data/video16-speech-only.mp4",
+  "gold": [
+   [
+    "10 августа",
+    "10.08",
+    "10.08",
+    "десятого августа"
+   ],
+   [
+    "зал"
+   ]
+  ],
+  "mime": "video/mp4",
+  "seconds": 5,
+  "round": false
+ },
+ {
+  "id": "video17-slide-speech",
+  "scenario": "video",
+  "kind": "video",
+  "file": "data/video17-slide-speech.mp4",
+  "gold": [
+   [
+    "отмен"
+   ],
+   [
+    "презентаци"
+   ],
+   [
+    "вера"
+   ],
+   [
+    "27 января",
+    "27.01",
+    "27.01",
+    "двадцать седьмого января"
+   ],
+   [
+    "10:45",
+    "10.45",
+    "10 45"
+   ]
+  ],
+  "mime": "video/mp4",
+  "seconds": 5,
+  "round": false
+ },
+ {
+  "id": "video18-silent",
+  "scenario": "video",
+  "kind": "video",
+  "file": "data/video18-silent.mp4",
+  "gold": [
+   [
+    "19 декабря",
+    "19.12",
+    "19.12",
+    "девятнадцатого декабря"
+   ],
+   [
+    "11:45",
+    "11.45",
+    "11 45"
+   ]
+  ],
+  "mime": "video/mp4",
+  "seconds": 6,
+  "round": false
+ },
+ {
+  "id": "video19-music",
+  "scenario": "video",
+  "kind": "video",
+  "file": "data/video19-music.mp4",
+  "gold": [
+   [
+    "13 декабря",
+    "13.12",
+    "13.12",
+    "тринадцатого декабря"
+   ],
+   [
+    "17:00",
+    "17.00",
+    "17 00",
+    "семнадцать ноль-ноль",
+    "в семнадцать",
+    "17-00",
+    "17 часов",
+    "семнадцать часов",
+    "17:00",
+    "в 17"
+   ],
+   [
+    "акт"
+   ],
+   [
+    "13 декабря",
+    "13.12",
+    "13.12",
+    "тринадцатого декабря"
+   ],
+   [
+    "17:00",
+    "17.00",
+    "17 00"
+   ]
+  ],
+  "mime": "video/mp4",
+  "seconds": 6,
+  "round": false
+ },
+ {
+  "id": "video20-speech-only",
+  "scenario": "video",
+  "kind": "video",
+  "file": "data/video20-speech-only.mp4",
+  "gold": [
+   [
+    "9 апреля",
+    "09.04",
+    "9.04",
+    "девятого апреля"
+   ],
+   [
+    "15:15",
+    "15.15",
+    "15 15",
+    "пятнадцать пятнадцать",
+    "в пятнадцать",
+    "15-15"
+   ],
+   [
+    "марин"
+   ]
+  ],
+  "mime": "video/mp4",
+  "seconds": 6,
+  "round": false
+ },
+ {
+  "id": "voice01-normal",
+  "scenario": "voice",
+  "kind": "voice",
+  "file": "data/voice01-normal.ogg",
+  "gold": [
+   [
+    "16 апреля",
+    "16.04",
+    "16.04",
+    "шестнадцатого апреля"
+   ],
+   [
+    "16:15",
+    "16.15",
+    "16 15",
+    "шестнадцать пятнадцать",
+    "в шестнадцать",
+    "16-15"
+   ],
+   [
+    "презентаци"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 6,
+  "voice": "alloy",
+  "style": "normal",
+  "spoil": "none",
+  "note": "Ольга, привет. Скинь презентацию до 16 апреля, в 16:15 созвон."
+ },
+ {
+  "id": "voice02-normal",
+  "scenario": "voice",
+  "kind": "voice",
+  "file": "data/voice02-normal.ogg",
+  "gold": [
+   [
+    "2 июля",
+    "02.07",
+    "2.07",
+    "второго июля"
+   ],
+   [
+    "11:45",
+    "11.45",
+    "11 45",
+    "одиннадцать сорок пять",
+    "в одиннадцать",
+    "11-45"
+   ],
+   [
+    "вер"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 6,
+  "voice": "echo",
+  "style": "normal",
+  "spoil": "none",
+  "note": "Слушай, перенеси встречу на 2 июля, на 11:45, и скажи Верае."
+ },
+ {
+  "id": "voice03-fast",
+  "scenario": "voice",
+  "kind": "voice",
+  "file": "data/voice03-fast.ogg",
+  "gold": [
+   [
+    "70",
+    "70 000",
+    "семьдесят тысяч"
+   ],
+   [
+    "11 июля",
+    "11.07",
+    "11.07",
+    "одиннадцатого июля"
+   ],
+   [
+    "аренд"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 5,
+  "voice": "fable",
+  "style": "fast",
+  "spoil": "none",
+  "note": "Оплати 70 тысяч за аренду до 11 июля, иначе будет пеня."
+ },
+ {
+  "id": "voice04-slow",
+  "scenario": "voice",
+  "kind": "voice",
+  "file": "data/voice04-slow.ogg",
+  "gold": [
+   [
+    "17 июля",
+    "17.07",
+    "17.07",
+    "семнадцатого июля"
+   ],
+   [
+    "смольн"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 6,
+  "voice": "onyx",
+  "style": "slow",
+  "spoil": "none",
+  "note": "Встреча будет: Смольная 12, 17 июля, не опаздывай."
+ },
+ {
+  "id": "voice05-whisper",
+  "scenario": "voice",
+  "kind": "voice",
+  "file": "data/voice05-whisper.ogg",
+  "gold": [
+   [
+    "отмен"
+   ],
+   [
+    "акт"
+   ],
+   [
+    "паша"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 5,
+  "voice": "nova",
+  "style": "whisper",
+  "spoil": "none",
+  "note": "Отмена! Акт сверки не нужен, Паша всё отменил, ничего делать не надо."
+ },
+ {
+  "id": "voice06-accent",
+  "scenario": "voice",
+  "kind": "voice",
+  "file": "data/voice06-accent.ogg",
+  "gold": [
+   [
+    "прод"
+   ],
+   [
+    "оплат"
+   ],
+   [
+    "срочн"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 6,
+  "voice": "shimmer",
+  "style": "accent",
+  "spoil": "none",
+  "note": "Прод упал, оплаты не проходят, нужен Дима срочно, пиши мне в личку."
+ },
+ {
+  "id": "voice07-normal",
+  "scenario": "voice",
+  "kind": "voice",
+  "file": "data/voice07-normal.ogg",
+  "gold": [
+   [
+    "22 июля",
+    "22.07",
+    "22.07",
+    "двадцать второго июля"
+   ],
+   [
+    "15:15",
+    "15.15",
+    "15 15",
+    "пятнадцать пятнадцать",
+    "в пятнадцать",
+    "15-15"
+   ],
+   [
+    "договор"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 5,
+  "voice": "alloy",
+  "style": "normal",
+  "spoil": "none",
+  "note": "Лена, привет. Скинь договор до 22 июля, в 15:15 созвон."
+ },
+ {
+  "id": "voice08-normal",
+  "scenario": "voice",
+  "kind": "voice",
+  "file": "data/voice08-normal.ogg",
+  "gold": [
+   [
+    "26 августа",
+    "26.08",
+    "26.08",
+    "двадцать шестого августа"
+   ],
+   [
+    "19:30",
+    "19.30",
+    "19 30",
+    "девятнадцать тридцать",
+    "в девятнадцать",
+    "19-30"
+   ],
+   [
+    "паш"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 6,
+  "voice": "echo",
+  "style": "normal",
+  "spoil": "none",
+  "note": "Слушай, перенеси встречу на 26 августа, на 19:30, и скажи Пашае."
+ },
+ {
+  "id": "voice09-fast",
+  "scenario": "voice",
+  "kind": "voice",
+  "file": "data/voice09-fast.ogg",
+  "gold": [
+   [
+    "120",
+    "120 000",
+    "сто двадцать тысяч"
+   ],
+   [
+    "28 мая",
+    "28.05",
+    "28.05",
+    "двадцать восьмого мая"
+   ],
+   [
+    "аренд"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 5,
+  "voice": "fable",
+  "style": "fast",
+  "spoil": "none",
+  "note": "Оплати 120 тысяч за аренду до 28 мая, иначе будет пеня."
+ },
+ {
+  "id": "voice10-slow",
+  "scenario": "voice",
+  "kind": "voice",
+  "file": "data/voice10-slow.ogg",
+  "gold": [
+   [
+    "10 января",
+    "10.01",
+    "10.01",
+    "десятого января"
+   ],
+   [
+    "невск"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 5,
+  "voice": "onyx",
+  "style": "slow",
+  "spoil": "none",
+  "note": "Встреча будет: офис на Невском, 10 января, не опаздывай."
+ },
+ {
+  "id": "voice11-whisper",
+  "scenario": "voice",
+  "kind": "voice",
+  "file": "data/voice11-whisper.ogg",
+  "gold": [
+   [
+    "отмен"
+   ],
+   [
+    "смет"
+   ],
+   [
+    "глеб"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 4,
+  "voice": "nova",
+  "style": "whisper",
+  "spoil": "none",
+  "note": "Отмена! Смету не нужен, Глеб всё отменил, ничего делать не надо."
+ },
+ {
+  "id": "voice12-accent",
+  "scenario": "voice",
+  "kind": "voice",
+  "file": "data/voice12-accent.ogg",
+  "gold": [
+   [
+    "прод"
+   ],
+   [
+    "оплат"
+   ],
+   [
+    "срочн"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 5,
+  "voice": "shimmer",
+  "style": "accent",
+  "spoil": "none",
+  "note": "Прод упал, оплаты не проходят, нужен Лена срочно, пиши мне в личку."
+ },
+ {
+  "id": "voice13-normal",
+  "scenario": "voice",
+  "kind": "voice",
+  "file": "data/voice13-normal.ogg",
+  "gold": [
+   [
+    "22 января",
+    "22.01",
+    "22.01",
+    "двадцать второго января"
+   ],
+   [
+    "9:15",
+    "9.15",
+    "9 15",
+    "девять пятнадцать",
+    "в девять",
+    "9-15"
+   ],
+   [
+    "акт"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 5,
+  "voice": "alloy",
+  "style": "normal",
+  "spoil": "none",
+  "note": "Глеб, привет. Скинь акт сверки до 22 января, в 9:15 созвон."
+ },
+ {
+  "id": "voice14-normal",
+  "scenario": "voice",
+  "kind": "voice",
+  "file": "data/voice14-normal.ogg",
+  "gold": [
+   [
+    "27 ноября",
+    "27.11",
+    "27.11",
+    "двадцать седьмого ноября"
+   ],
+   [
+    "14:45",
+    "14.45",
+    "14 45",
+    "четырнадцать сорок пять",
+    "в четырнадцать",
+    "14-45"
+   ],
+   [
+    "кат"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 6,
+  "voice": "echo",
+  "style": "normal",
+  "spoil": "none",
+  "note": "Слушай, перенеси встречу на 27 ноября, на 14:45, и скажи Катяе."
+ },
+ {
+  "id": "voice15-fast",
+  "scenario": "voice",
+  "kind": "voice",
+  "file": "data/voice15-fast.ogg",
+  "gold": [
+   [
+    "120",
+    "120 000",
+    "сто двадцать тысяч"
+   ],
+   [
+    "23 февраля",
+    "23.02",
+    "23.02",
+    "двадцать третьего февраля"
+   ],
+   [
+    "аренд"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 6,
+  "voice": "fable",
+  "style": "fast",
+  "spoil": "none",
+  "note": "Оплати 120 тысяч за аренду до 23 февраля, иначе будет пеня."
+ },
+ {
+  "id": "voice16-slow",
+  "scenario": "voice",
+  "kind": "voice",
+  "file": "data/voice16-slow.ogg",
+  "gold": [
+   [
+    "3 апреля",
+    "03.04",
+    "3.04",
+    "третьего апреля"
+   ],
+   [
+    "зал"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 5,
+  "voice": "onyx",
+  "style": "slow",
+  "spoil": "none",
+  "note": "Встреча будет: зал 2, 3 апреля, не опаздывай."
+ },
+ {
+  "id": "voice17-whisper",
+  "scenario": "voice",
+  "kind": "voice",
+  "file": "data/voice17-whisper.ogg",
+  "gold": [
+   [
+    "отмен"
+   ],
+   [
+    "смет"
+   ],
+   [
+    "артём"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 5,
+  "voice": "nova",
+  "style": "whisper",
+  "spoil": "none",
+  "note": "Отмена! Смету не нужен, Артём всё отменил, ничего делать не надо."
+ },
+ {
+  "id": "voice18-accent",
+  "scenario": "voice",
+  "kind": "voice",
+  "file": "data/voice18-accent.ogg",
+  "gold": [
+   [
+    "прод"
+   ],
+   [
+    "оплат"
+   ],
+   [
+    "срочн"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 6,
+  "voice": "shimmer",
+  "style": "accent",
+  "spoil": "none",
+  "note": "Прод упал, оплаты не проходят, нужен Артём срочно, пиши мне в личку."
+ },
+ {
+  "id": "voice19-normal",
+  "scenario": "voice",
+  "kind": "voice",
+  "file": "data/voice19-normal.ogg",
+  "gold": [
+   [
+    "6 мая",
+    "06.05",
+    "6.05",
+    "шестого мая"
+   ],
+   [
+    "14:45",
+    "14.45",
+    "14 45",
+    "четырнадцать сорок пять",
+    "в четырнадцать",
+    "14-45"
+   ],
+   [
+    "акт"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 5,
+  "voice": "alloy",
+  "style": "normal",
+  "spoil": "none",
+  "note": "Дима, привет. Скинь акт сверки до 6 мая, в 14:45 созвон."
+ },
+ {
+  "id": "voice20-normal",
+  "scenario": "voice",
+  "kind": "voice",
+  "file": "data/voice20-normal.ogg",
+  "gold": [
+   [
+    "16 января",
+    "16.01",
+    "16.01",
+    "шестнадцатого января"
+   ],
+   [
+    "14:45",
+    "14.45",
+    "14 45",
+    "четырнадцать сорок пять",
+    "в четырнадцать",
+    "14-45"
+   ],
+   [
+    "ольг"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 6,
+  "voice": "echo",
+  "style": "normal",
+  "spoil": "none",
+  "note": "Слушай, перенеси встречу на 16 января, на 14:45, и скажи Ольгае."
+ },
+ {
+  "id": "voice21-fast",
+  "scenario": "voice",
+  "kind": "voice",
+  "file": "data/voice21-fast.ogg",
+  "gold": [
+   [
+    "55",
+    "55 000",
+    "пятьдесят пять тысяч"
+   ],
+   [
+    "14 ноября",
+    "14.11",
+    "14.11",
+    "четырнадцатого ноября"
+   ],
+   [
+    "аренд"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 5,
+  "voice": "fable",
+  "style": "fast",
+  "spoil": "none",
+  "note": "Оплати 55 тысяч за аренду до 14 ноября, иначе будет пеня."
+ },
+ {
+  "id": "voice22-slow",
+  "scenario": "voice",
+  "kind": "voice",
+  "file": "data/voice22-slow.ogg",
+  "gold": [
+   [
+    "26 ноября",
+    "26.11",
+    "26.11",
+    "двадцать шестого ноября"
+   ],
+   [
+    "зал"
+   ]
+  ],
+  "mime": "audio/ogg",
+  "seconds": 5,
+  "voice": "onyx",
+  "style": "slow",
+  "spoil": "none",
+  "note": "Встреча будет: зал 2, 26 ноября, не опаздывай."
+ }
+]

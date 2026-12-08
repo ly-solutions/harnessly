@@ -20,3 +20,4 @@ internal/codemode/**
 internal/hlcli/**
 !**/*_test.go
 !internal/hlcli/eval*.go
+internal/dotreport/**

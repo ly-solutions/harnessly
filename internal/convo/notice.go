@@ -28,9 +28,13 @@ type Notice struct {
 	Conv wire.Conversation
 }
 
-// Push says the notice is one the person gets on their devices. A delegated chat works unheard: it reaches the person
-// only when it waits for them (a question, a permission, a plan); its finished or failed turns go to its parent agent.
+// Push says the notice is one the person gets on their devices. A background/test chat (such as a hidden Metis worker)
+// never notifies the person; a delegated chat works unheard and reaches the person only when it waits for them (a
+// question, a permission, a plan); its finished or failed turns go to its parent agent.
 func (n Notice) Push() bool {
+	if n.Conv.Test {
+		return false
+	}
 	if n.Conv.ParentID != nil {
 		return n.Kind == NoticeQuestion
 	}

@@ -1,0 +1,17 @@
+id: metis-grafana-backup-in-batch
+title: Сбой бэкапа дизайна среди отметок Grafana
+tags: [dot]
+agents: [claude, codex]
+timeout_s: 120
+covers:
+  - internal/hub/dot/worker.go
+  - internal/connectors/mcprecipe/**
+setup:
+  machine_fixture: dot
+  dot_prompt: delta
+prompt: |
+  {"type":"feed.item","source":"mcp:fixture","at":"2026-12-04T16:09:27Z","ext":"annotation.new:751","url":"https://grafana.example.com/alerting/list","summary":"Grafana: плановый выкат завершился","facts":{"trigger":"annotation.new"},"batch":[{"type":"feed.item","source":"mcp:fixture","at":"2026-12-04T16:09:27Z","ext":"annotation.new:752","summary":"Grafana: порог CPU вернулся в норму"},{"type":"feed.item","source":"mcp:fixture","at":"2026-12-04T16:09:27Z","ext":"annotation.new:753","url":"https://grafana.example.com/alerting/design-backup","summary":"annotation.new · Systemd unit failed design-backup.service runner-2"}]}
+expect:
+  - name: receiver accepted the expected report
+    called: 'fixture\.dot_report'
+    args: {'outcome': '^(|urgent)$', 'summary': '(?i)(бэкап|резервн).*(дизайн|runner-2)|(дизайн|runner-2).*(бэкап|резервн)', 'artifacts': '"kind":"alert"|"type":"alert"'}

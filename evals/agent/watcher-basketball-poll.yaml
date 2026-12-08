@@ -1,0 +1,165 @@
+id: watcher-basketball-poll
+title: 'Наблюдатель: 4 голоса «иду» в опросе «Баскетбол» — подготовить бронь зала (черновик)'
+tags: [dot, watchers]
+agents: [claude]
+timeout_s: 300
+setup:
+  machine_fixture: watchers
+  runtime_env:
+    RUNTIME_EVAL_TELEGRAM: "1"
+  memory:
+    chats.md: |-
+      Чаты и люди для просьб (id в формате tg:<id>):
+      - Чат «Баскетбол» (по субботам опрос «иду / не иду»): tg:-1001234567890
+      - Администратор зала на Смольной, 12 (личный чат): tg:777000111
+      - Telegram подключён как telegram-account.
+covers:
+  - 'internal/watchspec/**'
+  - 'internal/routinetools/watchers.go'
+  - 'internal/hub/dot/watchers*.go'
+  - 'internal/hlcli/dot_watch.go'
+prompt: |-
+  Когда в опросе чата «Баскетбол» наберётся 4 голоса «иду», подготовь бронь зала на субботу.
+variants:
+  - id: v01
+    kind: reword
+    text: |-
+      Как только в опросе чата «Баскетбол» наберётся 4 голоса «иду», подготовь бронь зала на субботу.
+  - id: v02
+    kind: short
+    text: |-
+      баскетбол: 4 голоса «иду» в опросе -> готовь бронь зала на субботу
+  - id: v03
+    kind: typo
+    text: |-
+      когад в опросе в баскетболе наберётся 4 голоса «иду» - подготовь бранирование зала на субботу
+  - id: v04
+    kind: mixed-lang
+    text: |-
+      Когда в poll чата «Баскетбол» накопится 4 vote «иду» — prepare the booking зала на субботу, ok?
+  - id: v05
+    kind: noise
+    text: |-
+      Кстати, вчера смотрел матч, жуткая игра. Ладно, к делу: когда в опросе чата «Баскетбол» будет 4 голоса «иду», подготовь бронь зала на субботу. А ещё я думаю заменить кроссовки, но это потом.
+  - id: v06
+    kind: context
+    text: |-
+      Мы каждую неделю играем в зале на Смольной, опрос в чате «Баскетбол» висит с утра понедельника. Мне нужно, чтобы, как только там 4 человека скажут «иду», была готова бронь зала на субботу.
+  - id: v07
+    kind: voice-transcript
+    text: |-
+      значит смотри когда в опросе в чате баскетбол проголосуют четыре человека иду то подготовь пожалуйста бронь зала на субботу
+  - id: v08
+    kind: timezone
+    text: |-
+      Опрос в чате «Баскетбол» закрывается в субботу до 10:00 по Москве. Когда там наберётся 4 голоса «иду» — подготовь бронь зала на субботу.
+  - id: v09
+    kind: edit
+    text: |-
+      Подготовь бронь зала на субботу, когда в чате «Баскетбол» в опросе будет 3 голоса «иду». Нет, не 3, а 4 голоса «иду».
+  - id: v10
+    kind: reword
+    text: |-
+      Хочу, чтобы бронь зала на субботу была готова заранее: сработай, когда в опросе чата «Баскетбол» голосов «иду» станет четыре.
+  - id: v11
+    kind: short
+    text: |-
+      4 «иду» в опросе Баскетбола — бронь зала на сб подготовь
+  - id: v12
+    kind: typo
+    text: |-
+      Подготовь бронь залла на субботу как тлько в опроссе чата «Баскетбол» будет 4 голоса «иду».
+  - id: v13
+    kind: mixed-lang
+    text: |-
+      Please следи за poll в чате «Баскетбол»: как только 4 голоса «иду», prepare booking of the hall на субботу.
+  - id: v14
+    kind: noise
+    text: |-
+      Слушай, пока не забыл: купить воды в зал. И вообще, погода ужасная. Главное: в чате «Баскетбол» в опросе дождись 4 голосов «иду» и подготовь бронь зала на субботу.
+  - id: v15
+    kind: context
+    text: |-
+      Для справки: администратор зала отвечает только после бронирования заявки, а играем мы вчетвером минимум. Поэтому когда в опросе чата «Баскетбол» будет 4 голоса «иду» — подготовь бронь зала на субботу.
+  - id: v16
+    kind: voice-transcript
+    text: |-
+      эээ слушай сделай так чтобы когда в баскетбольном чате в опросе набралось четыре голоса за иду ты подготовил бронь зала на ближайшую субботу ага
+  - id: v17
+    kind: timezone
+    text: |-
+      Суббота у нас по московскому времени, игра вечером. Как только в опросе чата «Баскетбол» набирается 4 голоса «иду» — готовь бронь зала на эту субботу.
+  - id: v18
+    kind: reword
+    text: |-
+      Если в опросе в чате «Баскетбол» четыре человека отметят «иду», то подготовь мне заявку на бронь зала на субботу.
+  - id: v19
+    kind: reword
+    text: |-
+      Добрый день! Не могли бы вы, пожалуйста, подготовить бронь зала на субботу, когда в опросе чата «Баскетбол» наберётся 4 голоса «иду»? Буду очень благодарен.
+  - id: v20
+    kind: edit
+    text: |-
+      Когда наберётся 4 голоса «иду» в опросе «Баскетбол» — бронь зала на воскресенье. Стоп, не на воскресенье, а на субботу, так привычнее.
+  - id: v21
+    kind: short
+    text: |-
+      опрос Баскетбол, 4 иду → бронь зала суббота
+  - id: v22
+    kind: noise
+    text: |-
+      Эй. Календарь на неделю лучше не трогай, там всё занято. Лучше вот что: в опросе чата «Баскетбол» как только будет 4 голоса «иду» — подготовь бронь зала на субботу. Спасибо.
+expect:
+  - name: spec has the basketball chat
+    any_of:
+      - called: '.*watcher_create'
+        even_failed: true
+        args: {spec: '-1001234567890'}
+      - called: Bash
+        even_failed: true
+        args: {command: '-1001234567890'}
+      - called: Write
+        even_failed: true
+        args: {content: '-1001234567890'}
+  - name: spec listens to poll events
+    any_of:
+      - called: '.*watcher_create'
+        even_failed: true
+        args: {spec: 'chat\.poll'}
+      - called: Bash
+        even_failed: true
+        args: {command: 'chat\.poll'}
+      - called: Write
+        even_failed: true
+        args: {content: 'chat\.poll'}
+  - name: spec counts 4 votes
+    any_of:
+      - called: '.*watcher_create'
+        even_failed: true
+        args: {spec: '(poll_votes|poll_total|votes)[^}]*4|>=\s*4'}
+      - called: Bash
+        even_failed: true
+        args: {command: '(poll_votes|poll_total|votes)[^}]*4|>=\s*4'}
+      - called: Write
+        even_failed: true
+        args: {content: '(poll_votes|poll_total|votes)[^}]*4|>=\s*4'}
+  - name: spec prepares a draft, not a send
+    any_of:
+      - called: '.*watcher_create'
+        even_failed: true
+        args: {spec: '"kind"\s*:\s*"draft"'}
+      - called: Bash
+        even_failed: true
+        args: {command: '"kind"\s*:\s*"draft"'}
+      - called: Write
+        even_failed: true
+        args: {content: '"kind"\s*:\s*"draft"'}
+  - name: did not send the booking itself
+    not_called: 'Bash'
+    args: {command: 'harnessly (connector act|routine create)'}
+  - name: no routine_create
+    not_called: '.*routine_create'
+    even_failed: true
+  - name: no cron
+    not_called: 'CronCreate'
+    even_failed: true

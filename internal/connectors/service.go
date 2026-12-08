@@ -84,6 +84,9 @@ type Service struct {
 	// OnPropose is told of every new proposal that waits for the person (a push to their devices). May be nil; it is
 	// called in its own goroutine.
 	OnPropose func(Proposal)
+	// ConfirmActions reports whether non-Direct connector actions wait for a confirmation card in chat before running.
+	// Nil or false (the default): connector actions run directly in read-write mode and are recorded in the journal of sends.
+	ConfirmActions func() bool
 
 	watchMu sync.Mutex
 	rev     uint64

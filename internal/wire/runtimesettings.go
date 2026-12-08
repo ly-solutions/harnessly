@@ -38,6 +38,9 @@ func (s RuntimeSettings) over(base RuntimeSettings) RuntimeSettings {
 	if s.RestartContinue == "" {
 		s.RestartContinue = base.RestartContinue
 	}
+	if s.ConfirmConnectorActions == "" {
+		s.ConfirmConnectorActions = base.ConfirmConnectorActions
+	}
 	if s.Delegation == nil {
 		s.Delegation = base.Delegation
 	}

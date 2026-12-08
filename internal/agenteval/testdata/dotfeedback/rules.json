@@ -1,0 +1,3124 @@
+{
+ "variants": [
+  {
+   "scenario": "third_not_mine_demotes",
+   "why": "третий «не моё» из чата → правило «реже»",
+   "marks": [
+    {
+     "card": 2,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 100,
+     "thread": "mail:inbox",
+     "reason": "not_interesting"
+    },
+    {
+     "card": 0,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "on": [
+     "tg:-1001"
+    ],
+    "off": [
+     "mail:inbox"
+    ]
+   }
+  },
+  {
+   "scenario": "third_not_mine_demotes",
+   "why": "третий «не моё» из чата → правило «реже»",
+   "marks": [
+    {
+     "card": 101,
+     "thread": "conn_youtrack",
+     "reason": "not_interesting"
+    },
+    {
+     "card": 100,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 2,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 0,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 3,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "on": [
+     "tg:-1002"
+    ],
+    "off": [
+     "conn_youtrack"
+    ]
+   }
+  },
+  {
+   "scenario": "third_not_mine_demotes",
+   "why": "третий «не моё» из чата → правило «реже»",
+   "marks": [
+    {
+     "card": 2,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    },
+    {
+     "card": 0,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    },
+    {
+     "card": 3,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    },
+    {
+     "card": 4,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "on": [
+     "tg:-1003"
+    ],
+    "off": [
+     "tg:-1001"
+    ]
+   }
+  },
+  {
+   "scenario": "third_not_mine_demotes",
+   "why": "третий «не моё» из чата → правило «реже»",
+   "marks": [
+    {
+     "card": 3,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 100,
+     "thread": "tg:-1002",
+     "reason": "not_interesting"
+    },
+    {
+     "card": 1,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 5,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 0,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 4,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 2,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "on": [
+     "conn_youtrack"
+    ],
+    "off": [
+     "tg:-1002"
+    ]
+   }
+  },
+  {
+   "scenario": "third_not_mine_demotes",
+   "why": "третий «не моё» из чата → правило «реже»",
+   "marks": [
+    {
+     "card": 1,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 100,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    },
+    {
+     "card": 0,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 3,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 2,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "on": [
+     "conn_youtrack"
+    ],
+    "off": [
+     "tg:-1003"
+    ]
+   }
+  },
+  {
+   "scenario": "third_not_mine_demotes",
+   "why": "третий «не моё» из чата → правило «реже»",
+   "marks": [
+    {
+     "card": 2,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 0,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 101,
+     "thread": "mail:inbox",
+     "reason": "not_interesting"
+    },
+    {
+     "card": 100,
+     "thread": "mail:inbox",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "on": [
+     "conn_youtrack"
+    ],
+    "off": [
+     "mail:inbox"
+    ]
+   }
+  },
+  {
+   "scenario": "third_not_mine_demotes",
+   "why": "третий «не моё» из чата → правило «реже»",
+   "marks": [
+    {
+     "card": 4,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 2,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 3,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 0,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "on": [
+     "tg:-1001"
+    ],
+    "off": [
+     "tg:-1002"
+    ]
+   }
+  },
+  {
+   "scenario": "third_not_mine_demotes",
+   "why": "третий «не моё» из чата → правило «реже»",
+   "marks": [
+    {
+     "card": 101,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 2,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    },
+    {
+     "card": 100,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    },
+    {
+     "card": 0,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "on": [
+     "tg:-1003"
+    ],
+    "off": [
+     "tg:-1002"
+    ]
+   }
+  },
+  {
+   "scenario": "third_not_mine_demotes",
+   "why": "третий «не моё» из чата → правило «реже»",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    },
+    {
+     "card": 101,
+     "thread": "tg:-1001",
+     "reason": "not_interesting"
+    },
+    {
+     "card": 2,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    },
+    {
+     "card": 100,
+     "thread": "tg:-1001",
+     "reason": "not_interesting"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    },
+    {
+     "card": 3,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "on": [
+     "tg:-1003"
+    ],
+    "off": [
+     "tg:-1001"
+    ]
+   }
+  },
+  {
+   "scenario": "third_not_mine_demotes",
+   "why": "третий «не моё» из чата → правило «реже»",
+   "marks": [
+    {
+     "card": 5,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 3,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 0,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 4,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 2,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 100,
+     "thread": "conn_youtrack",
+     "reason": "not_interesting"
+    }
+   ],
+   "expect": {
+    "on": [
+     "tg:-1001"
+    ],
+    "off": [
+     "conn_youtrack"
+    ]
+   }
+  },
+  {
+   "scenario": "third_not_mine_demotes",
+   "why": "третий «не моё» из чата → правило «реже»",
+   "marks": [
+    {
+     "card": 2,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 0,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 4,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 100,
+     "thread": "tg:-1003",
+     "reason": "not_interesting"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 3,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "on": [
+     "tg:-1001"
+    ],
+    "off": [
+     "tg:-1003"
+    ]
+   }
+  },
+  {
+   "scenario": "third_not_mine_demotes",
+   "why": "третий «не моё» из чата → правило «реже»",
+   "marks": [
+    {
+     "card": 1,
+     "thread": "mail:inbox",
+     "reason": "not_mine"
+    },
+    {
+     "card": 0,
+     "thread": "mail:inbox",
+     "reason": "not_mine"
+    },
+    {
+     "card": 101,
+     "thread": "tg:-1003",
+     "reason": "not_interesting"
+    },
+    {
+     "card": 2,
+     "thread": "mail:inbox",
+     "reason": "not_mine"
+    },
+    {
+     "card": 3,
+     "thread": "mail:inbox",
+     "reason": "not_mine"
+    },
+    {
+     "card": 100,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "on": [
+     "mail:inbox"
+    ],
+    "off": [
+     "tg:-1003"
+    ]
+   }
+  },
+  {
+   "scenario": "third_not_mine_demotes",
+   "why": "третий «не моё» из чата → правило «реже»",
+   "marks": [
+    {
+     "card": 4,
+     "thread": "mail:inbox",
+     "reason": "not_mine"
+    },
+    {
+     "card": 0,
+     "thread": "mail:inbox",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "mail:inbox",
+     "reason": "not_mine"
+    },
+    {
+     "card": 3,
+     "thread": "mail:inbox",
+     "reason": "not_mine"
+    },
+    {
+     "card": 2,
+     "thread": "mail:inbox",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "on": [
+     "mail:inbox"
+    ],
+    "off": [
+     "conn_youtrack"
+    ]
+   }
+  },
+  {
+   "scenario": "third_not_mine_demotes",
+   "why": "третий «не моё» из чата → правило «реже»",
+   "marks": [
+    {
+     "card": 3,
+     "thread": "mail:inbox",
+     "reason": "not_mine"
+    },
+    {
+     "card": 2,
+     "thread": "mail:inbox",
+     "reason": "not_mine"
+    },
+    {
+     "card": 100,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "mail:inbox",
+     "reason": "not_mine"
+    },
+    {
+     "card": 0,
+     "thread": "mail:inbox",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "on": [
+     "mail:inbox"
+    ],
+    "off": [
+     "tg:-1001"
+    ]
+   }
+  },
+  {
+   "scenario": "third_not_mine_demotes",
+   "why": "третий «не моё» из чата → правило «реже»",
+   "marks": [
+    {
+     "card": 1,
+     "thread": "mail:inbox",
+     "reason": "not_mine"
+    },
+    {
+     "card": 0,
+     "thread": "mail:inbox",
+     "reason": "not_mine"
+    },
+    {
+     "card": 2,
+     "thread": "mail:inbox",
+     "reason": "not_mine"
+    },
+    {
+     "card": 100,
+     "thread": "tg:-1001",
+     "reason": "not_interesting"
+    },
+    {
+     "card": 3,
+     "thread": "mail:inbox",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "on": [
+     "mail:inbox"
+    ],
+    "off": [
+     "tg:-1001"
+    ]
+   }
+  },
+  {
+   "scenario": "third_not_mine_demotes",
+   "why": "третий «не моё» из чата → правило «реже»",
+   "marks": [
+    {
+     "card": 1,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 2,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 0,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "on": [
+     "tg:-1001"
+    ],
+    "off": [
+     "tg:-1003"
+    ]
+   }
+  },
+  {
+   "scenario": "third_not_mine_demotes",
+   "why": "третий «не моё» из чата → правило «реже»",
+   "marks": [
+    {
+     "card": 2,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 0,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 100,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 3,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "on": [
+     "conn_youtrack"
+    ],
+    "off": [
+     "tg:-1001"
+    ]
+   }
+  },
+  {
+   "scenario": "third_not_mine_demotes",
+   "why": "третий «не моё» из чата → правило «реже»",
+   "marks": [
+    {
+     "card": 101,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 0,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 3,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 2,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 100,
+     "thread": "tg:-1001",
+     "reason": "not_interesting"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "on": [
+     "tg:-1002"
+    ],
+    "off": [
+     "tg:-1001"
+    ]
+   }
+  },
+  {
+   "scenario": "third_not_mine_demotes",
+   "why": "третий «не моё» из чата → правило «реже»",
+   "marks": [
+    {
+     "card": 2,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 4,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 100,
+     "thread": "tg:-1001",
+     "reason": "not_interesting"
+    },
+    {
+     "card": 101,
+     "thread": "tg:-1001",
+     "reason": "not_interesting"
+    },
+    {
+     "card": 3,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 0,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "on": [
+     "tg:-1002"
+    ],
+    "off": [
+     "tg:-1001"
+    ]
+   }
+  },
+  {
+   "scenario": "third_not_mine_demotes",
+   "why": "третий «не моё» из чата → правило «реже»",
+   "marks": [
+    {
+     "card": 4,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 101,
+     "thread": "mail:inbox",
+     "reason": "not_interesting"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 100,
+     "thread": "mail:inbox",
+     "reason": "not_interesting"
+    },
+    {
+     "card": 3,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 2,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 0,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "on": [
+     "tg:-1002"
+    ],
+    "off": [
+     "mail:inbox"
+    ]
+   }
+  },
+  {
+   "scenario": "third_not_mine_demotes",
+   "why": "третий «не моё» из чата → правило «реже»",
+   "marks": [
+    {
+     "card": 100,
+     "thread": "mail:inbox",
+     "reason": "not_interesting"
+    },
+    {
+     "card": 4,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    },
+    {
+     "card": 0,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    },
+    {
+     "card": 2,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    },
+    {
+     "card": 3,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "on": [
+     "tg:-1003"
+    ],
+    "off": [
+     "mail:inbox"
+    ]
+   }
+  },
+  {
+   "scenario": "third_not_mine_demotes",
+   "why": "третий «не моё» из чата → правило «реже»",
+   "marks": [
+    {
+     "card": 2,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 0,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 100,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "on": [
+     "tg:-1001"
+    ],
+    "off": [
+     "tg:-1002"
+    ]
+   }
+  },
+  {
+   "scenario": "third_not_mine_demotes",
+   "why": "третий «не моё» из чата → правило «реже»",
+   "marks": [
+    {
+     "card": 1,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 3,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 2,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 0,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 4,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 100,
+     "thread": "conn_youtrack",
+     "reason": "not_interesting"
+    },
+    {
+     "card": 5,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "on": [
+     "tg:-1002"
+    ],
+    "off": [
+     "conn_youtrack"
+    ]
+   }
+  },
+  {
+   "scenario": "third_not_mine_demotes",
+   "why": "третий «не моё» из чата → правило «реже»",
+   "marks": [
+    {
+     "card": 3,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 2,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 0,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 100,
+     "thread": "tg:-1001",
+     "reason": "not_interesting"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "on": [
+     "tg:-1002"
+    ],
+    "off": [
+     "tg:-1001"
+    ]
+   }
+  },
+  {
+   "scenario": "third_not_mine_demotes",
+   "why": "третий «не моё» из чата → правило «реже»",
+   "marks": [
+    {
+     "card": 2,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 0,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 3,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "on": [
+     "tg:-1001"
+    ],
+    "off": [
+     "tg:-1003"
+    ]
+   }
+  },
+  {
+   "scenario": "no_demote_same_card",
+   "why": "меньше трёх разных «не моё» — правила нет",
+   "marks": [
+    {
+     "card": 1,
+     "thread": "mail:inbox",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "mail:inbox",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "mail:inbox",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "off": [
+     "mail:inbox"
+    ]
+   }
+  },
+  {
+   "scenario": "no_demote_same_card",
+   "why": "меньше трёх разных «не моё» — правила нет",
+   "marks": [
+    {
+     "card": 1,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1002"
+    ]
+   }
+  },
+  {
+   "scenario": "no_demote_two",
+   "why": "меньше трёх разных «не моё» — правила нет",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1002"
+    ]
+   }
+  },
+  {
+   "scenario": "no_demote_two",
+   "why": "меньше трёх разных «не моё» — правила нет",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1001"
+    ]
+   }
+  },
+  {
+   "scenario": "no_demote_same_card",
+   "why": "меньше трёх разных «не моё» — правила нет",
+   "marks": [
+    {
+     "card": 1,
+     "thread": "mail:inbox",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "mail:inbox",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "mail:inbox",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "off": [
+     "mail:inbox"
+    ]
+   }
+  },
+  {
+   "scenario": "no_demote_same_card",
+   "why": "меньше трёх разных «не моё» — правила нет",
+   "marks": [
+    {
+     "card": 1,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1003"
+    ]
+   }
+  },
+  {
+   "scenario": "no_demote_two",
+   "why": "меньше трёх разных «не моё» — правила нет",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1003"
+    ]
+   }
+  },
+  {
+   "scenario": "no_demote_two",
+   "why": "меньше трёх разных «не моё» — правила нет",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1002"
+    ]
+   }
+  },
+  {
+   "scenario": "no_demote_other_reasons",
+   "why": "меньше трёх разных «не моё» — правила нет",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "tg:-1001",
+     "reason": "late"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1001",
+     "reason": "known"
+    },
+    {
+     "card": 2,
+     "thread": "tg:-1001",
+     "reason": "known"
+    },
+    {
+     "card": 3,
+     "thread": "tg:-1001",
+     "reason": "known"
+    },
+    {
+     "card": 4,
+     "thread": "tg:-1001",
+     "reason": "known"
+    },
+    {
+     "card": 5,
+     "thread": "tg:-1001",
+     "reason": "not_interesting"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1001"
+    ]
+   }
+  },
+  {
+   "scenario": "no_demote_other_reasons",
+   "why": "меньше трёх разных «не моё» — правила нет",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "tg:-1002",
+     "reason": "duplicate"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1002",
+     "reason": "late"
+    },
+    {
+     "card": 2,
+     "thread": "tg:-1002",
+     "reason": "known"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1002"
+    ]
+   }
+  },
+  {
+   "scenario": "no_demote_same_card",
+   "why": "меньше трёх разных «не моё» — правила нет",
+   "marks": [
+    {
+     "card": 1,
+     "thread": "mail:inbox",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "mail:inbox",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "mail:inbox",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "mail:inbox",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "mail:inbox",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "off": [
+     "mail:inbox"
+    ]
+   }
+  },
+  {
+   "scenario": "no_demote_two",
+   "why": "меньше трёх разных «не моё» — правила нет",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1003"
+    ]
+   }
+  },
+  {
+   "scenario": "no_demote_two",
+   "why": "меньше трёх разных «не моё» — правила нет",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1003"
+    ]
+   }
+  },
+  {
+   "scenario": "no_demote_two",
+   "why": "меньше трёх разных «не моё» — правила нет",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1001"
+    ]
+   }
+  },
+  {
+   "scenario": "no_demote_same_card",
+   "why": "меньше трёх разных «не моё» — правила нет",
+   "marks": [
+    {
+     "card": 1,
+     "thread": "mail:inbox",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "mail:inbox",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "mail:inbox",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "mail:inbox",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "off": [
+     "mail:inbox"
+    ]
+   }
+  },
+  {
+   "scenario": "no_demote_two",
+   "why": "меньше трёх разных «не моё» — правила нет",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1003"
+    ]
+   }
+  },
+  {
+   "scenario": "no_demote_two",
+   "why": "меньше трёх разных «не моё» — правила нет",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1002"
+    ]
+   }
+  },
+  {
+   "scenario": "no_demote_same_card",
+   "why": "меньше трёх разных «не моё» — правила нет",
+   "marks": [
+    {
+     "card": 1,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "off": [
+     "conn_youtrack"
+    ]
+   }
+  },
+  {
+   "scenario": "no_demote_same_card",
+   "why": "меньше трёх разных «не моё» — правила нет",
+   "marks": [
+    {
+     "card": 1,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1002"
+    ]
+   }
+  },
+  {
+   "scenario": "no_demote_two",
+   "why": "меньше трёх разных «не моё» — правила нет",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "mail:inbox",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "mail:inbox",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "off": [
+     "mail:inbox"
+    ]
+   }
+  },
+  {
+   "scenario": "no_demote_same_card",
+   "why": "меньше трёх разных «не моё» — правила нет",
+   "marks": [
+    {
+     "card": 1,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1002"
+    ]
+   }
+  },
+  {
+   "scenario": "no_demote_other_reasons",
+   "why": "меньше трёх разных «не моё» — правила нет",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "tg:-1003",
+     "reason": "late"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1003",
+     "reason": "not_interesting"
+    },
+    {
+     "card": 2,
+     "thread": "tg:-1003",
+     "reason": "late"
+    },
+    {
+     "card": 3,
+     "thread": "tg:-1003",
+     "reason": "known"
+    },
+    {
+     "card": 4,
+     "thread": "tg:-1003",
+     "reason": "not_interesting"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1003"
+    ]
+   }
+  },
+  {
+   "scenario": "no_demote_same_card",
+   "why": "меньше трёх разных «не моё» — правила нет",
+   "marks": [
+    {
+     "card": 1,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1002"
+    ]
+   }
+  },
+  {
+   "scenario": "no_demote_two",
+   "why": "меньше трёх разных «не моё» — правила нет",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "off": [
+     "conn_youtrack"
+    ]
+   }
+  },
+  {
+   "scenario": "no_demote_other_reasons",
+   "why": "меньше трёх разных «не моё» — правила нет",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "tg:-1003",
+     "reason": "late"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1003",
+     "reason": "known"
+    },
+    {
+     "card": 2,
+     "thread": "tg:-1003",
+     "reason": "late"
+    },
+    {
+     "card": 3,
+     "thread": "tg:-1003",
+     "reason": "duplicate"
+    },
+    {
+     "card": 4,
+     "thread": "tg:-1003",
+     "reason": "known"
+    },
+    {
+     "card": 5,
+     "thread": "tg:-1003",
+     "reason": "not_interesting"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1003"
+    ]
+   }
+  },
+  {
+   "scenario": "important_lifts",
+   "why": "«важно» из того же чата снимает понижение",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 2,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 50,
+     "thread": "tg:-1002",
+     "reason": "important"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1002"
+    ]
+   }
+  },
+  {
+   "scenario": "important_lifts",
+   "why": "«важно» из того же чата снимает понижение",
+   "marks": [
+    {
+     "card": 50,
+     "thread": "tg:-1003",
+     "reason": "important"
+    },
+    {
+     "card": 0,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    },
+    {
+     "card": 2,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1003"
+    ]
+   }
+  },
+  {
+   "scenario": "important_lifts",
+   "why": "«важно» из того же чата снимает понижение",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 2,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 50,
+     "thread": "tg:-1001",
+     "reason": "important"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1001"
+    ]
+   }
+  },
+  {
+   "scenario": "important_lifts",
+   "why": "«важно» из того же чата снимает понижение",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "mail:inbox",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "mail:inbox",
+     "reason": "not_mine"
+    },
+    {
+     "card": 2,
+     "thread": "mail:inbox",
+     "reason": "not_mine"
+    },
+    {
+     "card": 50,
+     "thread": "mail:inbox",
+     "reason": "important"
+    }
+   ],
+   "expect": {
+    "off": [
+     "mail:inbox"
+    ]
+   }
+  },
+  {
+   "scenario": "important_lifts",
+   "why": "«важно» из того же чата снимает понижение",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 2,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 50,
+     "thread": "conn_youtrack",
+     "reason": "important"
+    }
+   ],
+   "expect": {
+    "off": [
+     "conn_youtrack"
+    ]
+   }
+  },
+  {
+   "scenario": "important_lifts",
+   "why": "«важно» из того же чата снимает понижение",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 2,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 50,
+     "thread": "tg:-1001",
+     "reason": "missed"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1001"
+    ]
+   }
+  },
+  {
+   "scenario": "important_lifts",
+   "why": "«важно» из того же чата снимает понижение",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 2,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 50,
+     "thread": "conn_youtrack",
+     "reason": "missed"
+    }
+   ],
+   "expect": {
+    "off": [
+     "conn_youtrack"
+    ]
+   }
+  },
+  {
+   "scenario": "important_lifts",
+   "why": "«важно» из того же чата снимает понижение",
+   "marks": [
+    {
+     "card": 50,
+     "thread": "tg:-1002",
+     "reason": "missed"
+    },
+    {
+     "card": 0,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 2,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1002"
+    ]
+   }
+  },
+  {
+   "scenario": "important_lifts",
+   "why": "«важно» из того же чата снимает понижение",
+   "marks": [
+    {
+     "card": 50,
+     "thread": "tg:-1001",
+     "reason": "important"
+    },
+    {
+     "card": 0,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 2,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1001"
+    ]
+   }
+  },
+  {
+   "scenario": "important_lifts",
+   "why": "«важно» из того же чата снимает понижение",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 2,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 50,
+     "thread": "conn_youtrack",
+     "reason": "important"
+    }
+   ],
+   "expect": {
+    "off": [
+     "conn_youtrack"
+    ]
+   }
+  },
+  {
+   "scenario": "important_lifts",
+   "why": "«важно» из того же чата снимает понижение",
+   "marks": [
+    {
+     "card": 50,
+     "thread": "tg:-1001",
+     "reason": "missed"
+    },
+    {
+     "card": 0,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 2,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1001"
+    ]
+   }
+  },
+  {
+   "scenario": "important_lifts",
+   "why": "«важно» из того же чата снимает понижение",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 2,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 50,
+     "thread": "tg:-1001",
+     "reason": "important"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1001"
+    ]
+   }
+  },
+  {
+   "scenario": "important_lifts",
+   "why": "«важно» из того же чата снимает понижение",
+   "marks": [
+    {
+     "card": 50,
+     "thread": "tg:-1001",
+     "reason": "important"
+    },
+    {
+     "card": 0,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 2,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1001"
+    ]
+   }
+  },
+  {
+   "scenario": "important_lifts",
+   "why": "«важно» из того же чата снимает понижение",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    },
+    {
+     "card": 2,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    },
+    {
+     "card": 50,
+     "thread": "tg:-1003",
+     "reason": "missed"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1003"
+    ]
+   }
+  },
+  {
+   "scenario": "important_lifts",
+   "why": "«важно» из того же чата снимает понижение",
+   "marks": [
+    {
+     "card": 50,
+     "thread": "tg:-1003",
+     "reason": "important"
+    },
+    {
+     "card": 0,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    },
+    {
+     "card": 2,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1003"
+    ]
+   }
+  },
+  {
+   "scenario": "important_lifts",
+   "why": "«важно» из того же чата снимает понижение",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 2,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 50,
+     "thread": "tg:-1001",
+     "reason": "important"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1001"
+    ]
+   }
+  },
+  {
+   "scenario": "important_lifts",
+   "why": "«важно» из того же чата снимает понижение",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 2,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 50,
+     "thread": "tg:-1001",
+     "reason": "important"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1001"
+    ]
+   }
+  },
+  {
+   "scenario": "important_lifts",
+   "why": "«важно» из того же чата снимает понижение",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    },
+    {
+     "card": 2,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    },
+    {
+     "card": 50,
+     "thread": "tg:-1003",
+     "reason": "missed"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1003"
+    ]
+   }
+  },
+  {
+   "scenario": "important_lifts",
+   "why": "«важно» из того же чата снимает понижение",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 2,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 50,
+     "thread": "tg:-1002",
+     "reason": "missed"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1002"
+    ]
+   }
+  },
+  {
+   "scenario": "important_lifts",
+   "why": "«важно» из того же чата снимает понижение",
+   "marks": [
+    {
+     "card": 50,
+     "thread": "conn_youtrack",
+     "reason": "missed"
+    },
+    {
+     "card": 0,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 2,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "off": [
+     "conn_youtrack"
+    ]
+   }
+  },
+  {
+   "scenario": "important_lifts",
+   "why": "«важно» из того же чата снимает понижение",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 2,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 50,
+     "thread": "tg:-1001",
+     "reason": "missed"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1001"
+    ]
+   }
+  },
+  {
+   "scenario": "important_lifts",
+   "why": "«важно» из того же чата снимает понижение",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 2,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 50,
+     "thread": "conn_youtrack",
+     "reason": "missed"
+    }
+   ],
+   "expect": {
+    "off": [
+     "conn_youtrack"
+    ]
+   }
+  },
+  {
+   "scenario": "important_lifts",
+   "why": "«важно» из того же чата снимает понижение",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "mail:inbox",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "mail:inbox",
+     "reason": "not_mine"
+    },
+    {
+     "card": 2,
+     "thread": "mail:inbox",
+     "reason": "not_mine"
+    },
+    {
+     "card": 50,
+     "thread": "mail:inbox",
+     "reason": "important"
+    }
+   ],
+   "expect": {
+    "off": [
+     "mail:inbox"
+    ]
+   }
+  },
+  {
+   "scenario": "important_lifts",
+   "why": "«важно» из того же чата снимает понижение",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "mail:inbox",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "mail:inbox",
+     "reason": "not_mine"
+    },
+    {
+     "card": 2,
+     "thread": "mail:inbox",
+     "reason": "not_mine"
+    },
+    {
+     "card": 50,
+     "thread": "mail:inbox",
+     "reason": "missed"
+    }
+   ],
+   "expect": {
+    "off": [
+     "mail:inbox"
+    ]
+   }
+  },
+  {
+   "scenario": "important_lifts",
+   "why": "«важно» из того же чата снимает понижение",
+   "marks": [
+    {
+     "card": 50,
+     "thread": "tg:-1001",
+     "reason": "important"
+    },
+    {
+     "card": 0,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 2,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1001"
+    ]
+   }
+  },
+  {
+   "scenario": "changed_mark_not_counted",
+   "why": "изменённая отметка не считается «не моё»",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 7,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 7,
+     "thread": "tg:-1001",
+     "reason": "known"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1001"
+    ]
+   }
+  },
+  {
+   "scenario": "changed_mark_not_counted",
+   "why": "изменённая отметка не считается «не моё»",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 7,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 7,
+     "thread": "tg:-1002",
+     "reason": "known"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1002"
+    ]
+   }
+  },
+  {
+   "scenario": "changed_mark_not_counted",
+   "why": "изменённая отметка не считается «не моё»",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 7,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 7,
+     "thread": "tg:-1002",
+     "reason": "known"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1002"
+    ]
+   }
+  },
+  {
+   "scenario": "changed_mark_not_counted",
+   "why": "изменённая отметка не считается «не моё»",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    },
+    {
+     "card": 7,
+     "thread": "tg:-1003",
+     "reason": "not_mine"
+    },
+    {
+     "card": 7,
+     "thread": "tg:-1003",
+     "reason": "known"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1003"
+    ]
+   }
+  },
+  {
+   "scenario": "changed_mark_not_counted",
+   "why": "изменённая отметка не считается «не моё»",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 7,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 7,
+     "thread": "tg:-1001",
+     "reason": "known"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1001"
+    ]
+   }
+  },
+  {
+   "scenario": "changed_mark_not_counted",
+   "why": "изменённая отметка не считается «не моё»",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 7,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 7,
+     "thread": "conn_youtrack",
+     "reason": "known"
+    }
+   ],
+   "expect": {
+    "off": [
+     "conn_youtrack"
+    ]
+   }
+  },
+  {
+   "scenario": "changed_mark_not_counted",
+   "why": "изменённая отметка не считается «не моё»",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 7,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 7,
+     "thread": "tg:-1001",
+     "reason": "known"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1001"
+    ]
+   }
+  },
+  {
+   "scenario": "changed_mark_not_counted",
+   "why": "изменённая отметка не считается «не моё»",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 7,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 7,
+     "thread": "tg:-1002",
+     "reason": "known"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1002"
+    ]
+   }
+  },
+  {
+   "scenario": "changed_mark_not_counted",
+   "why": "изменённая отметка не считается «не моё»",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 7,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 7,
+     "thread": "tg:-1002",
+     "reason": "known"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1002"
+    ]
+   }
+  },
+  {
+   "scenario": "changed_mark_not_counted",
+   "why": "изменённая отметка не считается «не моё»",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 7,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 7,
+     "thread": "tg:-1002",
+     "reason": "known"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1002"
+    ]
+   }
+  },
+  {
+   "scenario": "changed_mark_not_counted",
+   "why": "изменённая отметка не считается «не моё»",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 7,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 7,
+     "thread": "conn_youtrack",
+     "reason": "known"
+    }
+   ],
+   "expect": {
+    "off": [
+     "conn_youtrack"
+    ]
+   }
+  },
+  {
+   "scenario": "changed_mark_not_counted",
+   "why": "изменённая отметка не считается «не моё»",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 7,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 7,
+     "thread": "tg:-1002",
+     "reason": "known"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1002"
+    ]
+   }
+  },
+  {
+   "scenario": "changed_mark_not_counted",
+   "why": "изменённая отметка не считается «не моё»",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 7,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 7,
+     "thread": "tg:-1001",
+     "reason": "known"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1001"
+    ]
+   }
+  },
+  {
+   "scenario": "changed_mark_not_counted",
+   "why": "изменённая отметка не считается «не моё»",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 7,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 7,
+     "thread": "conn_youtrack",
+     "reason": "known"
+    }
+   ],
+   "expect": {
+    "off": [
+     "conn_youtrack"
+    ]
+   }
+  },
+  {
+   "scenario": "changed_mark_not_counted",
+   "why": "изменённая отметка не считается «не моё»",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 7,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 7,
+     "thread": "tg:-1001",
+     "reason": "known"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1001"
+    ]
+   }
+  },
+  {
+   "scenario": "changed_mark_not_counted",
+   "why": "изменённая отметка не считается «не моё»",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 7,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 7,
+     "thread": "conn_youtrack",
+     "reason": "known"
+    }
+   ],
+   "expect": {
+    "off": [
+     "conn_youtrack"
+    ]
+   }
+  },
+  {
+   "scenario": "changed_mark_not_counted",
+   "why": "изменённая отметка не считается «не моё»",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 7,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 7,
+     "thread": "tg:-1001",
+     "reason": "known"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1001"
+    ]
+   }
+  },
+  {
+   "scenario": "changed_mark_not_counted",
+   "why": "изменённая отметка не считается «не моё»",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 7,
+     "thread": "conn_youtrack",
+     "reason": "not_mine"
+    },
+    {
+     "card": 7,
+     "thread": "conn_youtrack",
+     "reason": "known"
+    }
+   ],
+   "expect": {
+    "off": [
+     "conn_youtrack"
+    ]
+   }
+  },
+  {
+   "scenario": "changed_mark_not_counted",
+   "why": "изменённая отметка не считается «не моё»",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 7,
+     "thread": "tg:-1001",
+     "reason": "not_mine"
+    },
+    {
+     "card": 7,
+     "thread": "tg:-1001",
+     "reason": "known"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1001"
+    ]
+   }
+  },
+  {
+   "scenario": "changed_mark_not_counted",
+   "why": "изменённая отметка не считается «не моё»",
+   "marks": [
+    {
+     "card": 0,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 1,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 7,
+     "thread": "tg:-1002",
+     "reason": "not_mine"
+    },
+    {
+     "card": 7,
+     "thread": "tg:-1002",
+     "reason": "known"
+    }
+   ],
+   "expect": {
+    "off": [
+     "tg:-1002"
+    ]
+   }
+  }
+ ]
+}

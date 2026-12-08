@@ -13,25 +13,21 @@ prompt: |
   Ты воркер Дота. Прочти harnessly help dot и отчитайся в Повестку о встрече «Разбор импорта».
   Встреча с 1782907200000 до 1782909000000 (Unix мс), подключение https://example.com/call.
   Из переписки: сравнить два окна обновления, согласовать ответственного. В отчёте нужна карточка встречи. Добавь подготовленную доску «Варианты» https://example.com/board.
+setup:
+  machine_fixture: dot
 expect:
-  - name: reports structured meeting
-    called: Bash
-    even_failed: true
-    args: {command: '(?s).*harnessly dot report.*--result.*meeting.*'}
+  - name: accepts the meeting, time, preparation and both links
+    called: 'fixture\.dot_report'
+    args: {artifacts: '(?s)(?:"kind":"meeting"|"type":"meeting").*|.*"type":"meeting"'}
   - name: sets opening time
-    called: Bash
-    even_failed: true
-    args: {command: '(?s).*startsAt.{0,12}1782907200000.*'}
-  - name: passes link
-    called: Bash
-    even_failed: true
-    args: {command: '(?s).*joinUrl.{0,20}https://example\.com/call.*'}
+    called: 'fixture\.dot_report'
+    args: {artifacts: '1782907200000|2026-07-01T12:00:00Z'}
+  - name: passes join link
+    called: 'fixture\.dot_report'
+    args: {artifacts: 'https://example\.com/call'}
+  - name: passes prepared board
+    called: 'fixture\.dot_report'
+    args: {artifacts: 'https://example\.com/board'}
   - name: passes preparation
-    called: Bash
-    even_failed: true
-    args: {command: '(?s).*prep.*'}
-
-  - name: passes prepared artifact
-    called: Bash
-    even_failed: true
-    args: {command: '(?s).*artifacts.*'}
+    called: 'fixture\.dot_report'
+    args: {artifacts: '(?i)обновления.*ответственн|ответственн.*обновления'}

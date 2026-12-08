@@ -79,6 +79,131 @@ func (h *Hub) agentRoutines(w http.ResponseWriter, r *http.Request) error {
 		httpx.WriteJSON(w, http.StatusOK, out)
 		return nil
 	}
+	if call.Op == "dot_case" {
+		// The cases from a machine: `harnessly dot case …`, the MCP tools, plugins.
+		var in dot.CaseCall
+		if err := json.Unmarshal(call.Body, &in); err != nil {
+			return httpx.Invalid("body", "Некорректный запрос дела")
+		}
+		out, err := h.Dot.HandleCaseCall(r.Context(), u.ID, in)
+		if err != nil {
+			return err
+		}
+		httpx.WriteJSON(w, http.StatusOK, out)
+		return nil
+	}
+	if call.Op == "dot_filter_report" {
+		var in struct {
+			Days      int     `json:"days"`
+			Threshold float64 `json:"threshold"`
+			ChatModel string  `json:"chatModel"`
+		}
+		_ = json.Unmarshal(call.Body, &in)
+		cfg := h.Dot.FilterConfigForUser(r.Context(), u.ID)
+		if in.Threshold != 0 || in.ChatModel != "" {
+			if in.Threshold != 0 {
+				cfg.Threshold = in.Threshold
+			}
+			if in.ChatModel != "" {
+				cfg.ChatModel = in.ChatModel
+			}
+			if cfg, err = h.Dot.SetFilterConfig(r.Context(), u.ID, cfg); err != nil {
+				return err
+			}
+		}
+		if in.Days <= 0 || in.Days > 90 {
+			in.Days = 7
+		}
+		report, err := h.Dot.FilterReport(r.Context(), u.ID, time.Now().Add(-time.Duration(in.Days)*24*time.Hour))
+		if err != nil {
+			return err
+		}
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"config": cfg, "days": in.Days, "arms": report})
+		return nil
+	}
+	if call.Op == "dot_questions" {
+		var in struct {
+			Action, ID, Text string
+			All              bool
+		}
+		_ = json.Unmarshal(call.Body, &in)
+		if in.Action == "answer" {
+			q, err := h.Dot.AnswerQuestion(r.Context(), u.ID, in.ID, in.Text, "cli")
+			if err != nil {
+				return err
+			}
+			httpx.WriteJSON(w, http.StatusOK, map[string]any{"question": q})
+			return nil
+		}
+		qs, err := h.Dot.ListQuestions(r.Context(), u.ID, in.All)
+		if err != nil {
+			return err
+		}
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"questions": qs})
+		return nil
+	}
+	if call.Op == "dot_feedback" {
+		var in struct {
+			Days    int    `json:"days"`
+			Message string `json:"message"`
+			Reason  string `json:"reason"`
+			Note    string `json:"note"`
+		}
+		_ = json.Unmarshal(call.Body, &in)
+		if in.Message != "" {
+			fb, err := h.Dot.SetFeedback(r.Context(), u.ID, in.Message, in.Reason, in.Note)
+			if err != nil {
+				return err
+			}
+			httpx.WriteJSON(w, http.StatusOK, map[string]any{"feedback": fb})
+			return nil
+		}
+		if in.Days <= 0 || in.Days > 90 {
+			in.Days = 30
+		}
+		report, err := h.Dot.FeedbackReport(r.Context(), u.ID, time.Now().Add(-time.Duration(in.Days)*24*time.Hour))
+		if err != nil {
+			return err
+		}
+		report.Days = in.Days
+		httpx.WriteJSON(w, http.StatusOK, report)
+		return nil
+	}
+	if call.Op == "dot_cost" {
+		var in struct {
+			Days int    `json:"days"`
+			From string `json:"from"`
+			To   string `json:"to"`
+			Zone string `json:"zone"`
+		}
+		_ = json.Unmarshal(call.Body, &in)
+		from, to, err := dot.CostRange(time.Now(), in.Days, in.From, in.To)
+		if err != nil {
+			return httpx.Invalid("from", err.Error())
+		}
+		report, err := h.Dot.CostReport(r.Context(), u.ID, from, to, in.Zone)
+		if err != nil {
+			return err
+		}
+		httpx.WriteJSON(w, http.StatusOK, report)
+		return nil
+	}
+	if call.Op == "watchers" {
+		// Watchers on the bus: {op, ...dot.WatcherRequest}; the call's machine is where the chat lives.
+		var in struct {
+			Op string `json:"op"`
+			dot.WatcherRequest
+		}
+		if err := json.Unmarshal(call.Body, &in); err != nil {
+			return httpx.Invalid("body", "Некорректный запрос наблюдателя")
+		}
+		out, err := h.Dot.WatcherCall(r.Context(), u.ID, m.ID, in.Op, in.WatcherRequest)
+		if err != nil {
+			return err
+		}
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"result": out})
+		return nil
+	}
 	if call.Op == "watch_add" {
 		var in struct {
 			Text string `json:"text"`

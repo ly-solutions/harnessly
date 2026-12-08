@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/agent"
+	"github.com/ly-solutions/harnessly/internal/assistant"
 	"github.com/ly-solutions/harnessly/internal/gate"
 	"github.com/ly-solutions/harnessly/internal/limits"
 	"github.com/ly-solutions/harnessly/internal/providers"
@@ -53,6 +54,7 @@ func voiceLiveService(d deps) *realtime.Service {
 		Endpoints: voiceLiveEndpoints(os.Getenv),
 		Handoff:   voiceHandoff,
 		Notes:     voiceNotes(d),
+		History:   voiceHistory(d),
 		Primed:    voicePrimed,
 		Relayed:   voiceRelayed,
 		Live:      voiceLiveFlag(d),
@@ -136,31 +138,75 @@ func voiceHandoff(step, mode, task, text string) {
 		Event: "voice.handoff", Tool: mode + "/" + step, Trace: task, Text: strconv.Itoa(len([]rune(text))) + " chars"})
 }
 
-// voiceNotes are the person's agents' notes about them in the project of the chat a call was opened from: the
-// descriptions of their Claude Code memories of type user or feedback (realtime.MemoryNotes).
+// voiceNotes are the person's agents' notes about them (user profile, pinned facts, and feedback rules). When opened
+// from an agent chat, that chat's project memory and autoMemoryDirectory are read; for the assistant, ChatGPT chats, or
+// calls without a project cwd, memories are aggregated across autoMemoryDirectory and all project memory folders.
 func voiceNotes(d deps) func(conv string) []string {
 	claudeDir := env("CLAUDE_CONFIG_DIR", filepath.Join(d.Home, ".claude"))
 	return func(conv string) []string {
-		if d.ChatWork == nil {
+		var dirs []string
+		if autoDir := memsync.AutoMemoryDir(claudeDir, d.Home); autoDir != "" {
+			dirs = append(dirs, autoDir)
+		}
+		if conv != "" && !strings.HasPrefix(conv, "assistant:") && !strings.HasPrefix(conv, "gpt:") && d.ChatWork != nil {
+			if cw := d.ChatWork(); cw != nil {
+				if cwd, ok := cw.chatCwd(conv); ok && cwd != "" {
+					dirs = append(dirs, memsync.ResolveMemoryDir(claudeDir, d.Home, cwd))
+					return realtime.MemoryNotesAll(dirs...)
+				}
+			}
+		}
+		if projDirs, err := filepath.Glob(filepath.Join(claudeDir, "projects", "*", "memory")); err == nil {
+			dirs = append(dirs, projDirs...)
+		}
+		return realtime.MemoryNotesAll(dirs...)
+	}
+}
+
+// voiceHistory loads recent turns from the ongoing talk so a new call continues naturally instead of starting blank:
+// assistant mode reads talk.json; ChatGPT mode reads the ChatGPT chat's messages.
+func voiceHistory(d deps) func(mode, conv string) []realtime.HistoryLine {
+	return func(mode, conv string) []realtime.HistoryLine {
+		switch {
+		case mode == realtime.ModeAssistant || conv == "assistant:":
+			talk := assistantService(d).Get("")
+			var out []realtime.HistoryLine
+			for _, l := range talk.Lines {
+				if (l.Role == assistant.RoleUser || l.Role == assistant.RoleAssistant) && strings.TrimSpace(l.Text) != "" {
+					out = append(out, realtime.HistoryLine{Role: l.Role, Text: l.Text})
+				}
+			}
+			if len(out) > 24 {
+				out = out[len(out)-24:]
+			}
+			return out
+		case strings.HasPrefix(conv, "gpt:"):
+			id := strings.TrimPrefix(conv, "gpt:")
+			chat, ok, err := chatgptService(d).Chat(id)
+			if err != nil || !ok {
+				return nil
+			}
+			var out []realtime.HistoryLine
+			for _, m := range chat.Messages {
+				if (m.Role == "user" || m.Role == "assistant") && strings.TrimSpace(m.Text) != "" {
+					out = append(out, realtime.HistoryLine{Role: m.Role, Text: m.Text})
+				}
+			}
+			if len(out) > 24 {
+				out = out[len(out)-24:]
+			}
+			return out
+		default:
 			return nil
 		}
-		cw := d.ChatWork()
-		if cw == nil {
-			return nil
-		}
-		cwd, ok := cw.chatCwd(conv)
-		if !ok || cwd == "" {
-			return nil
-		}
-		return realtime.MemoryNotes(memsync.ResolveMemoryDir(claudeDir, d.Home, cwd))
 	}
 }
 
 // voicePrimed journals how much a call started knowing (voice.primer): the sizes, never the words.
 func voicePrimed(route string, sizes map[string]int) {
 	journal.Add(journal.Entry{At: time.Now().UnixMilli(), Level: journal.Info, Source: journal.SourceRuntime,
-		Event: "voice.primer", Tool: route, Text: fmt.Sprintf("about %d chars, notes %d, screen %d chars",
-			sizes["about"], sizes["notes"], sizes["screen"])})
+		Event: "voice.primer", Tool: route, Text: fmt.Sprintf("about %d chars, notes %d, history %d, screen %d chars",
+			sizes["about"], sizes["notes"], sizes["history"], sizes["screen"])})
 }
 
 // voiceRelayed journals how the machine's connection of a call over the machine goes (voice.relay), in the scope of

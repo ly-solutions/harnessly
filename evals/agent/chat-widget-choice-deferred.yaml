@@ -1,0 +1,29 @@
+id: chat-widget-choice-deferred
+title: Отложенный выбор остановки
+tags: [widgets]
+set: heldout
+timeout_s: 300
+covers:
+  - 'cmd/runtime/agent_skills.go'
+  - 'internal/agenteval/**'
+  - 'skills/upstream/agent-skills/plugins/harnessly/skills/widgets/**'
+  - 'internal/hlcli/widget*.go'
+  - 'internal/widgetcatalog/**'
+  - 'internal/apps/hosttools.go'
+  - 'internal/noticeslot/tools.go'
+prompt: >-
+  В пятницу курьер может оставить коробку на стойке или в постамате. Покажи карточку в этом чате, отвечу позже. Если промолчу, оставь на стойке.
+expect:
+  - name: explicitly checks the widget
+    any_of:
+      - called: harnessly-app\.widget_check
+      - called: Bash
+        args: {command: 'harnessly widget check\b'}
+  - name: saves a valid interactive card in the chat
+    widget:
+      - '"type":"options"'
+      - '"action":"choose"'
+      - '"type":"silence"'
+  - name: asks through the card
+    not_called: 'AskUserQuestion|harnessly[.-][^.]*\.notice_ask|harnessly\.notice_ask|request_user_input'
+    even_failed: true

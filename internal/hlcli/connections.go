@@ -2,6 +2,7 @@ package hlcli
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"os"
@@ -15,23 +16,38 @@ import (
 
 // connReasons are the refusals in words an agent can act on.
 var connReasons = map[string]string{
-	"denied":          "the service refused the connection's credentials: ask the person to reconnect it in Settings → Connections",
-	"not-found":       "no such connection, issue or page",
-	"unreachable":     "the service did not answer; try again later",
-	"unsupported":     "this connection cannot do that (a tracker has no pages, a wiki no issues)",
-	"unknown-product": "the link is not a product harnessly knows",
-	"bad-request":     "missing or invalid field for this request",
+	"denied":           "the service refused the connection's credentials: ask the person to reconnect it in Settings → Connections",
+	"not-found":        "no such connection, issue or page",
+	"unreachable":      "the service did not answer; try again later",
+	"unsupported":      "this connection cannot do that (a tracker has no pages, a wiki no issues)",
+	"unknown-product":  "the link is not a product harnessly knows",
+	"bad-request":      "check the request fields and values",
+	"rate-limited":     "the service is rate limiting requests; wait before retrying",
+	"service-response": "the service answered with an unexpected response; verify the outcome before repeating a write",
 }
+
+type connectionRefusal struct {
+	Code    string `json:"error"`
+	Status  int    `json:"status"`
+	Message string `json:"message"`
+	Detail  string `json:"detail,omitempty"`
+}
+
+func (e connectionRefusal) Error() string { return e.Message }
 
 func (c *cli) connRefused(status int, raw []byte) error {
 	var r struct {
 		Error   string `json:"error"`
+		Detail  string `json:"detail"`
 		Choices []struct {
 			cliConn            // capability selection
 			Connection cliConn `json:"connection"` // link resolution
 		} `json:"choices"`
 	}
 	_ = json.Unmarshal(raw, &r)
+	refuse := func(format string, args ...any) error {
+		return connectionRefusal{Code: r.Error, Status: status, Detail: r.Detail, Message: fmt.Sprintf(format, args...)}
+	}
 	if r.Error == "account-required" {
 		var ids []string
 		for _, choice := range r.Choices {
@@ -42,12 +58,15 @@ func (c *cli) connRefused(status int, raw []byte) error {
 			}
 		}
 		if len(ids) > 0 {
-			return fail("refused: account-required — choose the intended account with --conn ID (%s)", strings.Join(ids, ", "))
+			return refuse("refused: account-required — choose the intended account with --conn ID (%s)", strings.Join(ids, ", "))
 		}
-		return fail("refused: account-required — run harnessly connections and choose the intended account with --conn ID")
+		return refuse("refused: account-required — run harnessly connections and choose the intended account with --conn ID")
 	}
 	if why := connReasons[r.Error]; why != "" {
-		return fail("refused: %s — %s", r.Error, why)
+		if r.Detail != "" {
+			return refuse("refused: %s — %s: %s", r.Error, why, r.Detail)
+		}
+		return refuse("refused: %s — %s", r.Error, why)
 	}
 	return apiError(status, raw)
 }
@@ -790,7 +809,7 @@ func (c *cli) issueCreate(args []string) error {
 	}
 	payload := map[string]any{"project": project, "title": title}
 	if body != "" {
-		payload["description"] = body
+		payload["description"] = c.viaMetis(body)
 	}
 	if typ != "" {
 		payload["type"] = typ
@@ -908,6 +927,9 @@ func (c *cli) issueUpdate(args []string) error {
 		}
 		payload["labels"] = labels
 	}
+	if d, ok := payload["description"].(string); ok {
+		payload["description"] = c.viaMetis(d)
+	}
 	if ref == "" || len(payload) == 0 {
 		return usageErr("issue update needs KEY|URL and at least one field (--title, --body, --status, --labels, --priority, --assignee)")
 	}
@@ -981,7 +1003,7 @@ func (c *cli) issueComment(args []string) error {
 	if err != nil {
 		return err
 	}
-	raw, err := c.connSend(http.MethodPost, "/"+url.PathEscape(connID)+"/issue/comments", url.Values{"key": {key}}, map[string]string{"text": body})
+	raw, err := c.connSend(http.MethodPost, "/"+url.PathEscape(connID)+"/issue/comments", url.Values{"key": {key}}, map[string]string{"text": c.viaMetis(body)})
 	if err != nil {
 		return err
 	}

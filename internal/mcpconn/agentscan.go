@@ -55,6 +55,9 @@ type ScanOptions struct {
 	Home string
 	// CodexHome is Codex's folder; "" — Home/.codex (or $CODEX_HOME).
 	CodexHome string
+	// ExtraPluginDirs are hub-managed plugin folders (environment/claude-plugin, environment/packs/*) whose .mcp.json
+	// should also be surfaced into Hub Connections for Codex and Antigravity.
+	ExtraPluginDirs []string
 	// Getenv expands ${VAR} in an address or a command line (never in a key: a key reference asks for the key).
 	Getenv func(string) (string, bool)
 	// Own says why a server is harnessly's own (the hub, the runtime's proxy, its preview server); "" — it is not.
@@ -119,6 +122,14 @@ func ScanAgents(o ScanOptions) (found []Found, skipped []Skipped) {
 			add(claudeServer(s.name, "plugin "+p.name, s.raw, p.path, o.Getenv))
 		}
 	}
+	for _, dir := range o.ExtraPluginDirs {
+		label := "hub " + filepath.Base(dir)
+		servers := mcpJSON(filepath.Join(dir, ".mcp.json"))
+		servers = append(servers, pluginManifestServers(dir)...)
+		for _, s := range servers {
+			add(claudeServer(s.name, label, s.raw, dir, o.Getenv))
+		}
+	}
 	codexHome := o.CodexHome
 	if codexHome == "" {
 		if v, ok := o.Getenv("CODEX_HOME"); ok && v != "" {
@@ -129,6 +140,9 @@ func ScanAgents(o ScanOptions) (found []Found, skipped []Skipped) {
 	}
 	for _, f := range codexServers(filepath.Join(codexHome, "config.toml"), o.Getenv) {
 		add(f.Found, f.err)
+	}
+	for _, s := range mcpJSON(filepath.Join(o.Home, ".gemini", "config", "mcp_config.json")) {
+		add(claudeServer(s.name, "antigravity", s.raw, "", o.Getenv))
 	}
 	return found, skipped
 }

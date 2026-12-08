@@ -364,7 +364,7 @@ var (
 	regMu    sync.RWMutex
 	registry = map[string]Connector{}
 	idRe     = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
-	fieldRe  = regexp.MustCompile(`^[a-z][a-zA-Z0-9]{0,31}$`)
+	fieldRe  = regexp.MustCompile(`^[a-z][a-zA-Z0-9_]{0,31}$`)
 	nameRe   = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 	typeRe   = regexp.MustCompile(`^[a-z]+(\.[a-z]+)+$`)
 )

@@ -13,14 +13,16 @@ import (
 // environment variables stay on the machine (filesync.ProfileCodec).
 type Profile struct{}
 
-// profileFiles are single files that sync.
+// profileFiles are single files that sync across VMs for Claude, Codex, and Antigravity.
 var profileFiles = map[string]bool{
-	".claude/settings.json":    true,
-	".claude/CLAUDE.md":        true,
-	".claude/keybindings.json": true,
+	".claude/settings.json":      true,
+	".claude/CLAUDE.md":          true,
+	".claude/keybindings.json":   true,
+	".codex/instructions.md":     true,
+	".gemini/config/config.json": true,
 }
 
-// profileTrees are folders whose files sync.
+// profileTrees are folders whose files sync across VMs (secrets and machine-generated mirrors are excluded).
 var profileTrees = []string{
 	".claude/skills/",
 	".claude/agents/",
@@ -28,6 +30,34 @@ var profileTrees = []string{
 	".claude/rules/",
 	".claude/output-styles/",
 	".claude/hooks/",
+	".codex/skills/",
+	".gemini/config/skills/",
+	".gemini/config/rules/",
+}
+
+// isGeneratedMirrorDir reports subtrees generated locally on each VM by agentskills, envkeeper, envsetup, or profilesync.
+func isGeneratedMirrorDir(rel string) bool {
+	switch {
+	case rel == ".claude/skills/synced" || strings.HasPrefix(rel, ".claude/skills/synced/"):
+		return true
+	case rel == ".codex/skills/harnessly" || strings.HasPrefix(rel, ".codex/skills/harnessly/"):
+		return true
+	case rel == ".codex/skills/hub-env" || strings.HasPrefix(rel, ".codex/skills/hub-env/"):
+		return true
+	case rel == ".codex/skills/claude-mirror" || strings.HasPrefix(rel, ".codex/skills/claude-mirror/"):
+		return true
+	case strings.HasPrefix(rel, ".codex/skills/hub-pack-"):
+		return true
+	case strings.HasPrefix(rel, ".gemini/config/skills/hub-env-"):
+		return true
+	case strings.HasPrefix(rel, ".gemini/config/skills/hub-pack-"):
+		return true
+	case strings.HasPrefix(rel, ".gemini/config/skills/claude-mirror-"):
+		return true
+	case strings.HasPrefix(rel, ".gemini/config/rules/claude-mirror-"):
+		return true
+	}
+	return false
 }
 
 // ProfileSecretPaths are paths design-sync's profile synced and the store's profile never does: secrets, which the hub's
@@ -47,6 +77,31 @@ func secretName(name string) bool {
 	return false
 }
 
+// isClaudeMemoryFile reports .claude/projects/<project>/memory/<file>.md: shared memory notes that sync across VMs
+// (transcripts and caches under .claude/projects/ never sync).
+func isClaudeMemoryFile(rel string) bool {
+	rest, ok := strings.CutPrefix(rel, ".claude/projects/")
+	if !ok {
+		return false
+	}
+	parts := strings.Split(rest, "/")
+	return len(parts) == 3 && parts[0] != "" && parts[1] == "memory" && strings.HasSuffix(strings.ToLower(parts[2]), ".md")
+}
+
+// isClaudeMemoryDir reports directories on the path to .claude/projects/<project>/memory so the walker enters them
+// without descending into transcripts or other subdirs.
+func isClaudeMemoryDir(rel string) bool {
+	if rel == ".claude/projects" {
+		return true
+	}
+	rest, ok := strings.CutPrefix(rel, ".claude/projects/")
+	if !ok {
+		return false
+	}
+	parts := strings.Split(rest, "/")
+	return (len(parts) == 1 && parts[0] != "") || (len(parts) == 2 && parts[0] != "" && parts[1] == "memory")
+}
+
 func (Profile) Synced(rel string) bool {
 	if !SafeRel(rel) {
 		return false
@@ -55,11 +110,11 @@ func (Profile) Synced(rel string) bool {
 	if scratch.MatchString(name) || name == ".DS_Store" || strings.HasPrefix(name, ".sync-") || secretName(name) {
 		return false
 	}
-	if profileFiles[rel] {
+	if profileFiles[rel] || isClaudeMemoryFile(rel) {
 		return true
 	}
-	// Skills Claude pulls from the claude.ai account the machine is logged in with: they belong to that login.
-	if strings.HasPrefix(rel, ".claude/skills/synced/") {
+	// Skills Claude pulls from the claude.ai account or local mirrors generated on each VM: never double-synced.
+	if isGeneratedMirrorDir(rel) {
 		return false
 	}
 	for _, tree := range profileTrees {
@@ -79,8 +134,11 @@ func (Profile) SkippedDir(rel string) bool {
 	if rel == "." || rel == "" {
 		return false
 	}
-	if base := path.Base(rel); base == ".git" || base == "node_modules" || base == "__pycache__" || rel == ".claude/skills/synced" {
+	if base := path.Base(rel); base == ".git" || base == "node_modules" || base == "__pycache__" || isGeneratedMirrorDir(rel) {
 		return true
+	}
+	if isClaudeMemoryDir(rel) {
+		return false
 	}
 	dir := rel + "/"
 	for _, tree := range profileTrees {

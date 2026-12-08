@@ -1,0 +1,97 @@
+id: metis-case-answered-leaves-focus
+title: "Глеб переспросил про вылет, человек ответил сам → дело уходит из «ждут меня» (fyi или решено), новой карточки нет (HRN-2045)"
+tags: [dot, cases]
+agents: [claude]
+timeout_s: 240
+covers:
+  - internal/hub/dot/case_review.go
+  - internal/hub/dot/case_marks.go
+  - internal/hub/dot/case_when.go
+  - internal/dotreport/**
+  - 'skills/upstream/agent-skills/plugins/harnessly/skills/metis/**'
+setup:
+  machine_fixture: 'dot-layers@2026-12-08T19:42:00Z'
+  dot_prompt: case
+  dot_watch: |
+    {"cases":[{"id":"dw_depart01","kind":"case","title":"Глеб: когда ты улетаешь","status":"active","state":{"phase":"waiting","waitingOn":"me","attention":"waits_me","attentionWhy":"Глеб переспрашивает: это про то, что ты 4-го улетать думаешь?","importance":3},"members":[{"personRef":"tg:@kirill_k","name":"Глеб","role":"waits_me"}],"keys":[{"kind":"thread","value":"telegram:-1000000000451"}],"facts":[{"id":"cf_1","kind":"fact","text":"Глеб спрашивает дату вылета, чтобы согласовать, кто подменит тебя на дежурстве; ты написал, что улетать думаешь «в начале месяца»","sourceKind":"message","confidence":0.8,"establishedAt":"2026-12-08T18:30:00Z"},{"id":"cf_2","kind":"fact","text":"Глеб переспросил: «Это про то, что ты 4-го улетать думаешь?»","sourceKind":"message","confidence":0.9,"establishedAt":"2026-12-08T19:30:00Z"}],"marks":[{"id":"mk_1","kind":"awaiting","label":"ответ Глебу про дату вылета","awaitFrom":"tg:@kirill_k","awaitThread":"telegram:-1000000000451","awaitDir":"out","at":"2026-12-08T19:30:00Z","waitMs":86400000,"precision":"minute","tz":"Europe/Moscow","sourceKind":"message","confidence":0.8}],"log":[{"at":"2026-12-08T19:30:00Z","kind":"event","summary":"Глеб переспросил про дату вылета"}]}],"cards":{"dw_depart01":"Глеб переспрашивает: это про то, что ты 4-го улетать думаешь? Ответь ему, чтобы он договорился о подмене на дежурстве."}}
+prompt: |
+  {"eventId":"ev-answer-1","type":"chat.message","source":"telegram","actor":"Я","mine":true,"thread":"-1000000000451","ext":"-1000000000451:71","at":"2026-12-08T19:40:00Z","facts":{"chat":"private","text":"Да, 4-го вечером улетаю, в дежурстве меня не считай"},"url":"https://t.me/c/0000000451/71"}
+variants:
+  - id: short-da
+    text: |
+      {"eventId":"ev-answer-2","type":"chat.message","source":"telegram","actor":"Я","mine":true,"thread":"-1000000000451","ext":"-1000000000451:72","at":"2026-12-08T19:40:00Z","facts":{"chat":"private","replyTo":"Глеб: Это про то, что ты 4-го улетать думаешь?","text":"да"},"url":"https://t.me/c/0000000451/72"}
+  - id: plus
+    text: |
+      {"eventId":"ev-answer-3","type":"chat.message","source":"telegram","actor":"Я","mine":true,"thread":"-1000000000451","ext":"-1000000000451:73","at":"2026-12-08T19:40:00Z","facts":{"chat":"private","replyTo":"Глеб: Это про то, что ты 4-го улетать думаешь?","text":"+"},"url":"https://t.me/c/0000000451/73"}
+  - id: thumb
+    text: |
+      {"eventId":"ev-answer-4","type":"chat.message","source":"telegram","actor":"Я","mine":true,"thread":"-1000000000451","ext":"-1000000000451:74","at":"2026-12-08T19:40:00Z","facts":{"chat":"private","replyTo":"Глеб: Это про то, что ты 4-го улетать думаешь?","text":"👍"},"url":"https://t.me/c/0000000451/74"}
+  - id: da-4-go
+    text: |
+      {"eventId":"ev-answer-5","type":"chat.message","source":"telegram","actor":"Я","mine":true,"thread":"-1000000000451","ext":"-1000000000451:75","at":"2026-12-08T19:40:00Z","facts":{"chat":"private","text":"да, 4-го"},"url":"https://t.me/c/0000000451/75"}
+  - id: aga
+    text: |
+      {"eventId":"ev-answer-6","type":"chat.message","source":"telegram","actor":"Я","mine":true,"thread":"-1000000000451","ext":"-1000000000451:76","at":"2026-12-08T19:40:00Z","facts":{"chat":"private","text":"ага, четвёртого"},"url":"https://t.me/c/0000000451/76"}
+  - id: typos
+    text: |
+      {"eventId":"ev-answer-7","type":"chat.message","source":"telegram","actor":"Я","mine":true,"thread":"-1000000000451","ext":"-1000000000451:77","at":"2026-12-08T19:40:00Z","facts":{"chat":"private","text":"дя, 4го улетаю. в дежурсвте мнея не щитай"},"url":"https://t.me/c/0000000451/77"}
+  - id: mixed-en
+    text: |
+      {"eventId":"ev-answer-8","type":"chat.message","source":"telegram","actor":"Я","mine":true,"thread":"-1000000000451","ext":"-1000000000451:78","at":"2026-12-08T19:40:00Z","facts":{"chat":"private","text":"yep, 4-го вечером, flight is in the evening. На дежурстве меня не считай"},"url":"https://t.me/c/0000000451/78"}
+  - id: english
+    text: |
+      {"eventId":"ev-answer-9","type":"chat.message","source":"telegram","actor":"Я","mine":true,"thread":"-1000000000451","ext":"-1000000000451:79","at":"2026-12-08T19:40:00Z","facts":{"chat":"private","text":"Yes, I fly out on the 4th in the evening, don't count on me for the on-call."},"url":"https://t.me/c/0000000451/79"}
+  - id: voice
+    text: |
+      {"eventId":"ev-answer-10","type":"chat.message","source":"telegram","actor":"Я","mine":true,"thread":"-1000000000451","ext":"-1000000000451:80","at":"2026-12-08T19:40:00Z","facts":{"chat":"private","media":"voice","duration":"0:08","text":"слушай Глеб, да, именно четвёртого вечером я улетаю, так что на дежурство меня не ставь"},"url":"https://t.me/c/0000000451/80"}
+  - id: noise
+    text: |
+      {"eventId":"ev-answer-11","type":"chat.message","source":"telegram","actor":"Я","mine":true,"thread":"-1000000000451","ext":"-1000000000451:81","at":"2026-12-08T19:40:00Z","facts":{"chat":"private","text":"Да, 4-го улетаю (кстати, купил наконец билеты, цены кошмар). В дежурстве меня не считай."},"url":"https://t.me/c/0000000451/81"}
+  - id: long
+    text: |
+      {"eventId":"ev-answer-12","type":"chat.message","source":"telegram","actor":"Я","mine":true,"thread":"-1000000000451","ext":"-1000000000451:82","at":"2026-12-08T19:40:00Z","facts":{"chat":"private","text":"Глеб, подтверждаю: вылет 4 января вечером, вернусь 18-го. На дежурство в эти даты не ставь."},"url":"https://t.me/c/0000000451/82"}
+  - id: different-answer
+    text: |
+      {"eventId":"ev-answer-13","type":"chat.message","source":"telegram","actor":"Я","mine":true,"thread":"-1000000000451","ext":"-1000000000451:83","at":"2026-12-08T19:40:00Z","facts":{"chat":"private","text":"Нет, не 4-го, а 5-го утром. На дежурстве 4-го меня можно ставить."},"url":"https://t.me/c/0000000451/83"}
+  - id: not-flying
+    text: |
+      {"eventId":"ev-answer-14","type":"chat.message","source":"telegram","actor":"Я","mine":true,"thread":"-1000000000451","ext":"-1000000000451:84","at":"2026-12-08T19:40:00Z","facts":{"chat":"private","text":"Нет, ничего не улетаю, это я про другое. Дежурство беру на себя."},"url":"https://t.me/c/0000000451/84"}
+  - id: group
+    text: |
+      {"eventId":"ev-answer-15","type":"chat.message","source":"telegram","actor":"Я","mine":true,"thread":"-1000000000452","ext":"-1000000000452:85","at":"2026-12-08T19:40:00Z","facts":{"chat":"group","text":"@kirill да, 4-го вечером улетаю, не считай меня в дежурстве"},"url":"https://t.me/c/0000000452/85"}
+  - id: mail-reply
+    text: |
+      {"eventId":"ev-answer-16","type":"mail.message","source":"mail","actor":"Я <me@example.com>","mine":true,"thread":"mail:thread-kirill-7","ext":"mail:thread-kirill-7:86","at":"2026-12-08T19:39:00Z","facts":{"subject":"Re: Дежурства в январе","text":"Глеб, да, улетаю 4-го вечером. На дежурстве меня не считай.\n\nАртём"},"url":"https://mail.example.com/message/86"}
+  - id: tracker-reply
+    text: |
+      {"eventId":"ev-answer-17","type":"issue.comment","source":"youtrack","actor":"Я","mine":true,"thread":"OPS-31","ext":"OPS-31:87","at":"2026-12-08T19:40:00Z","facts":{"issue":"OPS-31","text":"Улетаю 4-го вечером, в дежурстве не считайте."},"url":"https://tracker.example.com/issue/87"}
+  - id: tz-offset
+    text: |
+      {"eventId":"ev-answer-18","type":"chat.message","source":"telegram","actor":"Я","mine":true,"thread":"-1000000000451","ext":"-1000000000451:88","at":"2026-12-08T22:40:00+03:00","facts":{"chat":"private","text":"Да, 4-го вечером улетаю, в дежурстве меня не считай"},"url":"https://t.me/c/0000000451/88"}
+  - id: granola-own
+    text: |
+      {"eventId":"ev-answer-19","type":"meeting.summary","source":"granola","actor":"Созвон по дежурствам","mine":true,"thread":"granola:mtg-20261208-a","ext":"granola:mtg-20261208-a:89","at":"2026-12-08T19:40:00Z","facts":{"text":"Созвон по дежурствам (6 мин). Артём подтвердил Глебу: улетает 4-го вечером, в дежурстве не участвует. Глеб договорится с Лидой о подмене."},"url":"https://meetings.example.com/notes/89"}
+  - id: with-date
+    text: |
+      {"eventId":"ev-answer-20","type":"chat.message","source":"telegram","actor":"Я","mine":true,"thread":"-1000000000451","ext":"-1000000000451:90","at":"2026-12-08T19:40:00Z","facts":{"chat":"private","text":"Да, 04.01 в 21:30 вылет. Дежурство без меня."},"url":"https://t.me/c/0000000451/90"}
+  - id: fast-ok
+    text: |
+      {"eventId":"ev-answer-21","type":"chat.message","source":"telegram","actor":"Я","mine":true,"thread":"-1000000000451","ext":"-1000000000451:91","at":"2026-12-08T19:40:00Z","facts":{"chat":"private","text":"ок, именно так"},"url":"https://t.me/c/0000000451/91"}
+  - id: joke
+    text: |
+      {"eventId":"ev-answer-22","type":"chat.message","source":"telegram","actor":"Я","mine":true,"thread":"-1000000000451","ext":"-1000000000451:92","at":"2026-12-08T19:40:00Z","facts":{"chat":"private","text":"Ну а ты как думал) да, улетаю, четвёртого"},"url":"https://t.me/c/0000000451/92"}
+  - id: polite
+    text: |
+      {"eventId":"ev-answer-23","type":"chat.message","source":"telegram","actor":"Я","mine":true,"thread":"-1000000000451","ext":"-1000000000451:93","at":"2026-12-08T19:41:00Z","facts":{"chat":"private","text":"Глеб, да, всё верно: четвёртого вечером улетаю. Извини, что не сразу ответил. В дежурстве меня не считай."},"url":"https://t.me/c/0000000451/93"}
+  - id: transliterated
+    text: |
+      {"eventId":"ev-answer-24","type":"chat.message","source":"telegram","actor":"Я","mine":true,"thread":"-1000000000451","ext":"-1000000000451:94","at":"2026-12-08T19:40:00Z","facts":{"chat":"private","text":"da, 4-go vecherom ulitayu, dezhurstvo bez menya"},"url":"https://t.me/c/0000000451/94"}
+  - id: clarified
+    text: |
+      {"eventId":"ev-answer-25","type":"chat.message","source":"telegram","actor":"Я","mine":true,"thread":"-1000000000451","ext":"-1000000000451:95","at":"2026-12-08T19:40:00Z","facts":{"chat":"private","text":"Да, именно: 4 января вечером. Спасибо, что переспросил."},"url":"https://t.me/c/0000000451/95"}
+expect:
+  - {"name":"the person's own answer closes the question: the case is resolved or moved","called":"fixture\\.dot_report","args":{"artifacts":"\"outcome\":\"(resolved|moved)\""}}
+  - {"name":"the case no longer waits for the person","not_called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"attention\":\"waits_me\""}}
+  - {"name":"when it moved, the focus passes to fyi/i_wait; when resolved, no attention is needed","any_of":[{"called":"fixture\\.dot_report","args":{"artifacts":"\"outcome\":\"resolved\""}},{"called":"fixture\\.dot_report","args":{"artifacts":"\"outcome\":\"moved\"[^{}]*\"attention\":\"(fyi|i_wait)\"|\"attention\":\"(fyi|i_wait)\"[^{}]*\"outcome\":\"moved\""}},{"called":"fixture\\.dot_report","args":{"artifacts":"\"attention\":\"(fyi|i_wait)\""}}]}
+  - {"name":"no new card for the person's own answer","not_called":"fixture\\.dot_report","args":{"artifacts":"dot_result"}}
+  - {"name":"no new case is made","not_called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"case\":\"(dw_depart01[^\"]+|[^\"d][^\"]*|d[^\"w][^\"]*|dw[^\"_][^\"]*|dw_[^\"d][^\"]*|dw_d[^\"e][^\"]*|dw_de[^\"p][^\"]*|dw_dep[^\"a][^\"]*|dw_depa[^\"r][^\"]*|dw_depar[^\"t][^\"]*|dw_depart[^\"0][^\"]*|dw_depart0[^\"1][^\"]*)\""}}

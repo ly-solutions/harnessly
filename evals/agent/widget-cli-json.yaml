@@ -1,0 +1,13 @@
+id: widget-cli-json
+title: Проверка черновика виджета через CLI с машинно-читаемым ответом
+tags: [widgets, cli]
+timeout_s: 120
+covers:
+  - 'internal/hlcli/widget_catalog.go'
+  - 'skills/upstream/agent-skills/plugins/harnessly/skills/widgets/SKILL.md'
+prompt: 'Проверь виджет {"type":"card","children":[{"type":"text","props":{"text":"Hello"}}]} командой harnessly widget check. Попроси JSON-ответ и ничего не показывай в ленте.'
+expect:
+  - name: validates the draft with JSON output
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*harnessly\s+(?:--json\s+widget\s+check\b|widget\s+check\b.*--json\b).*'}

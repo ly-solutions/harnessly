@@ -53,7 +53,15 @@ var (
 	// retryStatusRE is the status of the failed call on that notice: «API Error (403 …)», «API Error: 401 …», or the
 	// bare status the spinner line starts with («✻ 403 Forbidden · Retrying in …»).
 	retryStatusRE = regexp.MustCompile(`(?i)(?:\bapi\s*error\s*[:(]?\s*|^[^\p{L}\d]*)([1-5]\d\d)\b`)
+	// cloudflareBlockRE matches a transient Cloudflare edge block page: a 403 from Cloudflare is a
+	// network/edge hiccup, not an invalid key or revoked model access, so the CLI should keep retrying.
+	cloudflareBlockRE = regexp.MustCompile(`(?i)\bcloudflare\b|attention\s+required!`)
 )
+
+// IsCloudflareBlock reports whether an error detail is a transient Cloudflare 403 block page.
+func IsCloudflareBlock(text string) bool {
+	return cloudflareBlockRE.MatchString(text)
+}
 
 // retryNotice reads a CLI's retry notice: notice is false for any other line; ok says the gateway refused the call,
 // which the CLI would retry for minutes without a chance. A notice of a retryable status (429, 5xx, no answer) is the
@@ -67,6 +75,9 @@ func retryNotice(record string) (f Failure, notice, ok bool) {
 		return Failure{}, true, false
 	}
 	status, _ := strconv.Atoi(m[1])
+	if status == http.StatusForbidden && IsCloudflareBlock(record) {
+		return Failure{}, true, false
+	}
 	retry, reason := ClassifyStatus(status)
 	if retry != RetryNever {
 		return Failure{}, true, false

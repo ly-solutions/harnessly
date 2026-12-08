@@ -60,6 +60,7 @@ var Settings = []Setting{
 	{Doc: SettingsDocRuntime, Key: "idleStop", Owner: OwnerMachine},
 	{Doc: SettingsDocRuntime, Key: "limitContinue", Owner: OwnerMachine},
 	{Doc: SettingsDocRuntime, Key: "restartContinue", Owner: OwnerMachine},
+	{Doc: SettingsDocRuntime, Key: "confirmConnectorActions", Owner: OwnerMachine},
 	{Doc: SettingsDocRuntime, Key: "delegation", Owner: OwnerMachine},
 	{Doc: SettingsDocRuntime, Key: "noticeSummary", Owner: OwnerMachine},
 

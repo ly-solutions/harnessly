@@ -70,14 +70,24 @@ type peer struct {
 	Unread int  `json:"unread,omitempty"`
 	// Seen says the dialogs told Muted and Unread at least once.
 	Seen bool `json:"seen,omitempty"`
+	// Linked says a supergroup is the discussion of a channel: its replies to a post are comments.
+	Linked bool `json:"linked,omitempty"`
 }
 
 // book is the connection's peers by marked id, kept in peers.json of its folder.
 type book struct {
-	mu    sync.Mutex
+	mu sync.Mutex
+	// owner names the connection's content in the cache of attachments, dir is its folder.
+	owner string
+	dir   string
 	path  string
 	peers map[int64]peer
 	dirty bool
+	// msgs is what the connection remembers of the latest messages it saw or sent (events.go).
+	msgs msgMemo
+	// ownName is the first name of the account's person, read once the connection runs: history lines name their own
+	// messages by it.
+	ownName string
 }
 
 var (
@@ -95,7 +105,7 @@ func bookOf(in connectors.Instance) *book {
 	if b := books[in.ID]; b != nil && b.path == path {
 		return b
 	}
-	b := &book{path: path, peers: map[int64]peer{}}
+	b := &book{path: path, owner: ownerOf(in), dir: in.Dir, peers: map[int64]peer{}}
 	if path != "" {
 		if raw, err := os.ReadFile(path); err == nil {
 			var kept map[string]peer
@@ -222,7 +232,7 @@ func (b *book) learnChat(c tg.ChatClass) {
 		b.put(markChat(c.ID), peer{Kind: kindChat, Title: oneLine(c.Title)})
 	case *tg.Channel:
 		b.put(markChannel(c.ID), peer{Kind: kindChannel, Hash: c.AccessHash, Title: oneLine(c.Title),
-			Username: c.Username, Group: c.Megagroup || c.Gigagroup})
+			Username: c.Username, Group: c.Megagroup || c.Gigagroup, Linked: c.HasLink && c.Megagroup})
 	case *tg.ChannelForbidden:
 		b.put(markChannel(c.ID), peer{Kind: kindChannel, Hash: c.AccessHash, Title: oneLine(c.Title), Group: c.Megagroup})
 	}
@@ -288,6 +298,22 @@ func (b *book) name(id int64) string {
 		return "@" + p.Username
 	}
 	return strconv.FormatInt(id, 10)
+}
+
+// ownLabel names the person in a history line: the messages typed by them, as the agent reads them.
+func (b *book) ownLabel() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.ownName != "" {
+		return b.ownName + " (сам)"
+	}
+	return "me (сам)"
+}
+
+func (b *book) setOwnName(name string) {
+	b.mu.Lock()
+	b.ownName = oneLine(name)
+	b.mu.Unlock()
 }
 
 // senderName names who wrote a message.

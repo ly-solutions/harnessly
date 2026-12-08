@@ -93,6 +93,10 @@ type AgentModel struct {
 	Ultracode bool `json:"ultracode,omitempty"`
 	// Fast: the model runs in its CLI's fast mode (Claude Code's /fast, Codex's fast service tier); absent when not.
 	Fast bool `json:"fast,omitempty"`
+	// InPrice and OutPrice: the provider's list price in US dollars per million input and output tokens (a key's
+	// provider that publishes it, e.g. OpenRouter); absent when unknown.
+	InPrice  float64 `json:"inPrice,omitempty"`
+	OutPrice float64 `json:"outPrice,omitempty"`
 }
 
 // MachineLoad is a machine's load at one moment.
@@ -589,6 +593,9 @@ type RuntimeSettings struct {
 	IdleStop        IdleStop `json:"idleStop"`
 	LimitContinue   OnOff    `json:"limitContinue,omitempty"`
 	RestartContinue OnOff    `json:"restartContinue,omitempty"`
+	// ConfirmConnectorActions turns on confirmation cards before outward connector actions (Telegram, mail, calendar).
+	// Absent or "off" (default): connector actions run directly in read-write mode; "on": each action waits for a card.
+	ConfirmConnectorActions OnOff `json:"confirmConnectorActions,omitempty"`
 	// Delegation is what agents may do with the chats they delegate; absent is DefaultDelegation, and a PUT without it
 	// keeps what was set.
 	Delegation *DelegationSettings `json:"delegation,omitempty"`

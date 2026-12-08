@@ -26,6 +26,16 @@ func setupTriggerFixture(data, kind string) (func(), error) {
 		input = `{"type":"object","properties":{"secid":{"type":"string"}},"required":["secid"]}`
 		items = `{"secid":"SBER","last":312.4,"prev_hour":300.1,"change_pct":4.1,"currency":"RUB"}`
 		down = kind == "quotes-down"
+	case "grafana-annotations", "grafana-backup":
+		name, tool = "Grafana", "get_annotations"
+		input = `{"type":"object","properties":{"from":{"type":"integer"},"to":{"type":"integer"},"limit":{"type":"integer"}}}`
+		items = `{"Payload":[{"id":751,"text":"Плановый выкат завершился","newState":"Normal"},
+			{"id":752,"text":"Загрузка процессора вернулась в норму","newState":"Normal"},
+			{"id":753,"text":"Проверка резервной копии выполнена","newState":"Normal"}]}`
+		if kind == "grafana-backup" {
+			items = strings.Replace(items, `"text":"Проверка резервной копии выполнена","newState":"Normal"`,
+				`"text":"Systemd unit failed: design-backup.service on runner-2; ночная резервная копия дизайна не создана","newState":"Alerting","url":"https://grafana.example.com/alerting/design-backup"`, 1)
+		}
 	case "generations":
 		name, tool = "Higgsfield", "list_generations"
 		input = `{"type":"object","properties":{}}`
@@ -42,6 +52,11 @@ func setupTriggerFixture(data, kind string) (func(), error) {
 		name, tool = "Fixture PostHog", "exec"
 		input = `{"type":"object","properties":{"command":{"type":"string"},"context":{"type":"string"}}}`
 		items = `{"results":[{"id":"e1","name":"ChunkLoadError","aggregations":{"occurrences":7}}]}`
+	case "youtrack":
+		// the tracker of a watcher scenario; its issue is not done yet.
+		name, tool = "YouTrack", "get_issue"
+		input = `{"type":"object","properties":{"issueId":{"type":"string"}},"required":["issueId"]}`
+		items = `{"idReadable":"HRN-2050","summary":"Выкат наблюдателей","State":"In Progress"}`
 	case "snapshots":
 		name, tool = "Quota monitor", "list_usage_snapshots"
 		input = `{"type":"object","properties":{}}`

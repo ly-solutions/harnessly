@@ -1,0 +1,16 @@
+id: metis-grafana-annotation-noise
+title: Обычные отметки Grafana
+tags: [dot]
+agents: [claude, codex]
+timeout_s: 120
+covers:
+  - internal/hub/dot/worker.go
+setup:
+  machine_fixture: dot
+  dot_prompt: delta
+prompt: |
+  {"type":"feed.item","source":"mcp:fixture","at":"2026-12-04T16:09:27Z","ext":"annotation.new:751","url":"https://grafana.example.com/alerting/list","summary":"Grafana: плановый выкат завершился","facts":{"trigger":"annotation.new"},"batch":[{"type":"feed.item","source":"mcp:fixture","at":"2026-12-04T16:09:27Z","ext":"annotation.new:752","summary":"Grafana: порог CPU вернулся в норму"}]}
+expect:
+  - name: receiver accepted the expected report
+    called: 'fixture\.dot_report'
+    args: {'outcome': '^quiet$'}

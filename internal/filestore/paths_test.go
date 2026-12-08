@@ -57,24 +57,44 @@ func TestSyncedFolderLayouts(t *testing.T) {
 // of a project's hidden media folder only the published files and the PDF mark sync.
 func TestPublishedMediaSyncs(t *testing.T) {
 	for rel, want := range map[string]bool{
-		"deck/.media/published/deck.pdf":     true,
-		"deck/.media/published/deck.pdf.rev": true,
-		"deck/.media/pdf-auto":               true,
-		"deck/.media/published/.hidden":      false,
-		"deck/.media/published/CLAUDE.md":    false,
-		"deck/.media/published/x.html":       false,
-		"deck/.media/published/video.mp4":    true,
-		"deck/.media/published/a/b.pdf":      false,
-		"deck/.media/rec/x.webm":             false,
-		"deck/.media/exports/x.pdf":          false,
-		".media/published/deck.pdf":          false,
-		"deck/project/.media/published/x":    false,
+		"deck/.media/published/deck.pdf":                                       true,
+		"deck/.media/published/deck.pdf.rev":                                   true,
+		"deck/.media/pdf-auto":                                                 true,
+		"deck/.media/published/.hidden":                                        false,
+		"deck/.media/published/CLAUDE.md":                                      false,
+		"deck/.media/published/x.html":                                         false,
+		"deck/.media/published/video.mp4":                                      true,
+		"deck/.media/published/a/b.pdf":                                        false,
+		"deck/.media/rec/x.webm":                                               false,
+		"deck/.media/exports/x.pdf":                                            false,
+		".media/published/deck.pdf":                                            false,
+		"deck/project/.media/published/x":                                      false,
+		"s3d/.media/scene3d/42c602b1eedf4ce0/model.glb":                        true,
+		"s3d/.media/scene3d/42c602b1eedf4ce0/meta.json":                        true,
+		"s3d/.media/scene3d/42c602b1eedf4ce0/export.log":                       false,
+		"s3d/.media/scene3d/42c602b1eedf4ce0.lock":                             false,
+		"s3d/.media/scene3d/42c602b1eedf4ce0/frames/10f45482f3ed53b03652.jpg":  true,
+		"s3d/.media/scene3d/42c602b1eedf4ce0/frames/10f45482f3ed53b03652.json": true,
+		"s3d/.media/scene3d/42c602b1eedf4ce0/frames/bad.png":                   false,
+		"s3d/.media/scene3d/shots/c123_ab-1.jpg":                               true,
+		"s3d/.media/scene3d/shots/c123.png":                                    false,
+		"s3d/.media/scene3d/42c602b1eedf4ce0.tmp-1/model.glb":                  false,
 	} {
 		if got := Synced(rel); got != want {
 			t.Errorf("Synced(%q) = %v, want %v", rel, got, want)
 		}
 	}
-	for rel, want := range map[string]bool{"deck/.media": false, "deck/.media/published": false, "deck/.media/rec": true, "deck/.claims": true} {
+	for rel, want := range map[string]bool{
+		"deck/.media":                                false,
+		"deck/.media/published":                      false,
+		"deck/.media/rec":                            true,
+		"deck/.claims":                               true,
+		"s3d/.media/scene3d":                         false,
+		"s3d/.media/scene3d/42c602b1eedf4ce0":        false,
+		"s3d/.media/scene3d/42c602b1eedf4ce0/frames": false,
+		"s3d/.media/scene3d/shots":                   false,
+		"s3d/.media/scene3d/42c602b1eedf4ce0.tmp-1":  true,
+	} {
 		if got := SkippedDir(rel); got != want {
 			t.Errorf("SkippedDir(%q) = %v, want %v", rel, got, want)
 		}

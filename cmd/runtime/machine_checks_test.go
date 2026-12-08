@@ -168,8 +168,24 @@ func TestFixOnlyKnownChecks(t *testing.T) {
 func TestInstallAgentCLIsAndBasepkg(t *testing.T) {
 	p, home := fakeProbe(t)
 	var ran []string
+	installed := map[string]bool{}
+	p.Tools = func() preflight.Result {
+		return preflight.Result{
+			Claude:      preflight.Claude{Installed: installed["claude"]},
+			Antigravity: preflight.Antigravity{Installed: installed["antigravity"]},
+			Codex:       preflight.Codex{Installed: installed["codex"]},
+		}
+	}
 	p.RunLogin = func(_ context.Context, script string, _ ...string) (preflight.LoginResult, error) {
 		ran = append(ran, script)
+		switch {
+		case strings.Contains(script, "claude.ai"):
+			installed["claude"] = true
+		case strings.Contains(script, "antigravity.google"):
+			installed["antigravity"] = true
+		case strings.Contains(script, "@openai/codex"):
+			installed["codex"] = true
+		}
 		return preflight.LoginResult{Exit: 0}, nil
 	}
 	for _, target := range []string{"install:claude", "install:antigravity", "install:codex"} {
@@ -185,6 +201,15 @@ func TestInstallAgentCLIsAndBasepkg(t *testing.T) {
 	}
 	if raw, err := os.ReadFile(filepath.Join(home, ".bashrc")); err != nil || !strings.Contains(string(raw), ".local/bin") {
 		t.Fatalf("PATH was not added after CLI install: %q %v", raw, err)
+	}
+
+	// #280: installer exits 0, but Antigravity is still not detected on the machine -> must fail, not report success.
+	installed["antigravity"] = false
+	p.RunLogin = func(_ context.Context, _ string, _ ...string) (preflight.LoginResult, error) {
+		return preflight.LoginResult{Exit: 0, Stdout: "\x1b[31mwarning: skipped\x1b[0m\n"}, nil
+	}
+	if err := p.fix(context.Background(), "install:antigravity"); err == nil || !strings.Contains(err.Error(), "not detected") || strings.Contains(err.Error(), "\x1b[") {
+		t.Fatalf("expected clean detection failure without ANSI, got: %v", err)
 	}
 
 	var asked []string

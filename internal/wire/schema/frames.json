@@ -187,6 +187,7 @@
         "idleStop": {"$ref": "#/$defs/IdleStop"},
         "limitContinue": {"$ref": "#/$defs/OnOff"},
         "restartContinue": {"$ref": "#/$defs/OnOff"},
+        "confirmConnectorActions": {"$ref": "#/$defs/OnOff"},
         "delegation": {"$ref": "#/$defs/DelegationSettings"},
         "noticeSummary": {"$ref": "#/$defs/NoticeSummaryModel"}
       }

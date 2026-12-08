@@ -38,8 +38,11 @@ func TestExternalRunStartsReadOnlyOnTheMachine(t *testing.T) {
 			t.Fatalf("run in mode %q went by %q", mode, links.ops[i])
 		}
 		env, _ := p["env"].(map[string]string)
-		if env["HARNESS_DOT_RUNID"] != p["runId"] || env["HARNESS_DOT_TOKEN"] != p["resultToken"] || env["HARNESS_DOT_PORT_ENV"] != "AGENT_REPORT_PORT" {
+		if env["HARNESS_DOT_RUNID"] != p["runId"] || env["HARNESS_DOT_TOKEN"] != p["resultToken"] || env["HARNESS_DOT_PORT_ENV"] != "HARNESS_AGENT_REPORT_PORT" {
 			t.Fatalf("env %v", env)
+		}
+		if !strings.HasPrefix(env["HARNESS_DOT_PORT_ENV"], "HARNESS_") {
+			t.Fatalf("port env %q must match runtime HARNESS_ prefix", env["HARNESS_DOT_PORT_ENV"])
 		}
 		for k := range env {
 			if !strings.HasPrefix(k, "HARNESS_") {

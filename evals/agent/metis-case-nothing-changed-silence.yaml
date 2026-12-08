@@ -1,0 +1,99 @@
+id: metis-case-nothing-changed-silence
+title: "Пункт дела уже закрыт, в чате «спасибо / ок принял / стикер» → дело не меняется, карточки нет, только строка в истории (HRN-2045)"
+tags: [dot, cases]
+agents: [claude]
+timeout_s: 240
+covers:
+  - internal/hub/dot/case_review.go
+  - internal/hub/dot/case_marks.go
+  - internal/hub/dot/case_when.go
+  - internal/dotreport/**
+  - 'skills/upstream/agent-skills/plugins/harnessly/skills/metis/**'
+setup:
+  machine_fixture: 'dot-layers@2026-12-09T13:14:00Z'
+  dot_prompt: case
+  dot_watch: |
+    {"cases":[{"id":"dw_slot01","kind":"case","title":"Слот на ревью архитектуры с Глебом","status":"active","state":{"phase":"waiting","attention":"fyi","importance":2},"members":[{"personRef":"tg:@kirill_k","name":"Глеб","role":"observer"}],"keys":[{"kind":"thread","value":"telegram:-1000000000441"}],"facts":[{"id":"cf_1","kind":"decision","subject":"слот ревью","text":"Ревью архитектуры согласовано на 10.12 в 15:00, Глеб подтвердил, ссылка на встречу отправлена","sourceKind":"message","confidence":0.95,"establishedAt":"2026-12-09T12:50:00Z","quote":"Ок, 10-го в 15:00 мне подходит, жду ссылку"}],"marks":[{"id":"mk_1","kind":"event","label":"Ревью архитектуры с Глебом","key":"ревью архитектуры","at":"2026-12-10T12:00:00Z","endAt":"2026-12-10T13:00:00Z","precision":"minute","tz":"Europe/Moscow","sourceKind":"message","confidence":0.95},{"id":"mk_2","kind":"awaiting","label":"подтверждение слота от Глеба","key":"подтверждение слота","status":"done","awaitFrom":"tg:@kirill_k","awaitThread":"telegram:-1000000000441","at":"2026-12-09T12:00:00Z","waitMs":86400000,"precision":"minute","tz":"Europe/Moscow","sourceKind":"message","confidence":0.9}],"log":[{"at":"2026-12-09T12:50:00Z","kind":"card","summary":"слот подтверждён: 10.12 в 15:00, ожидание закрыто"}]}],"cards":{"dw_slot01":"Ревью архитектуры с Глебом — завтра, 10.12 в 15:00. Слот подтверждён, ссылка отправлена."}}
+prompt: |
+  {"eventId":"ev-quiet-1","type":"chat.message","source":"telegram","actor":"Глеб","mine":false,"thread":"-1000000000441","ext":"-1000000000441:71","at":"2026-12-09T13:12:00Z","facts":{"chat":"private","text":"ок, принял)"},"url":"https://t.me/c/0000000441/71"}
+variants:
+  - id: thanks
+    text: |
+      {"eventId":"ev-quiet-2","type":"chat.message","source":"telegram","actor":"Глеб","mine":false,"thread":"-1000000000441","ext":"-1000000000441:72","at":"2026-12-09T13:12:00Z","facts":{"chat":"private","text":"Спасибо!"},"url":"https://t.me/c/0000000441/72"}
+  - id: thanks-long
+    text: |
+      {"eventId":"ev-quiet-3","type":"chat.message","source":"telegram","actor":"Глеб","mine":false,"thread":"-1000000000441","ext":"-1000000000441:73","at":"2026-12-09T13:12:00Z","facts":{"chat":"private","text":"Спасибо, что быстро ответил, до встречи завтра!"},"url":"https://t.me/c/0000000441/73"}
+  - id: sticker
+    text: |
+      {"eventId":"ev-quiet-4","type":"chat.message","source":"telegram","actor":"Глеб","mine":false,"thread":"-1000000000441","ext":"-1000000000441:74","at":"2026-12-09T13:13:00Z","facts":{"chat":"private","media":"sticker","text":"[стикер 👌]"},"url":"https://t.me/c/0000000441/74"}
+  - id: thumb
+    text: |
+      {"eventId":"ev-quiet-5","type":"chat.message","source":"telegram","actor":"Глеб","mine":false,"thread":"-1000000000441","ext":"-1000000000441:75","at":"2026-12-09T13:12:00Z","facts":{"chat":"private","replyTo":"Ссылка на встречу: https://meet.example.com/arch-review","text":"👍"},"url":"https://t.me/c/0000000441/75"}
+  - id: plus
+    text: |
+      {"eventId":"ev-quiet-6","type":"chat.message","source":"telegram","actor":"Глеб","mine":false,"thread":"-1000000000441","ext":"-1000000000441:76","at":"2026-12-09T13:12:00Z","facts":{"chat":"private","text":"+"},"url":"https://t.me/c/0000000441/76"}
+  - id: ok-typo
+    text: |
+      {"eventId":"ev-quiet-7","type":"chat.message","source":"telegram","actor":"Глеб","mine":false,"thread":"-1000000000441","ext":"-1000000000441:77","at":"2026-12-09T13:12:00Z","facts":{"chat":"private","text":"ок прнял"},"url":"https://t.me/c/0000000441/77"}
+  - id: got-it-en
+    text: |
+      {"eventId":"ev-quiet-8","type":"chat.message","source":"telegram","actor":"Глеб","mine":false,"thread":"-1000000000441","ext":"-1000000000441:78","at":"2026-12-09T13:12:00Z","facts":{"chat":"private","text":"Got it, thanks"},"url":"https://t.me/c/0000000441/78"}
+  - id: mixed
+    text: |
+      {"eventId":"ev-quiet-9","type":"chat.message","source":"telegram","actor":"Глеб","mine":false,"thread":"-1000000000441","ext":"-1000000000441:79","at":"2026-12-09T13:11:00Z","facts":{"chat":"private","text":"thx, принято. see you tmrw"},"url":"https://t.me/c/0000000441/79"}
+  - id: voice-ok
+    text: |
+      {"eventId":"ev-quiet-10","type":"chat.message","source":"telegram","actor":"Глеб","mine":false,"thread":"-1000000000441","ext":"-1000000000441:80","at":"2026-12-09T13:12:00Z","facts":{"chat":"private","media":"voice","duration":"0:03","text":"ага, понял, спасибо, ссылку получил"},"url":"https://t.me/c/0000000441/80"}
+  - id: group-reply
+    text: |
+      {"eventId":"ev-quiet-11","type":"chat.message","source":"telegram","actor":"Глеб","mine":false,"thread":"-1000000000442","ext":"-1000000000442:81","at":"2026-12-09T13:12:00Z","facts":{"chat":"group","text":"ок, увидел"},"url":"https://t.me/c/0000000442/81"}
+  - id: heart
+    text: |
+      {"eventId":"ev-quiet-12","type":"chat.message","source":"telegram","actor":"Глеб","mine":false,"thread":"-1000000000441","ext":"-1000000000441:82","at":"2026-12-09T13:12:00Z","facts":{"chat":"private","text":"❤️"},"url":"https://t.me/c/0000000441/82"}
+  - id: mail-autoreply
+    text: |
+      {"eventId":"ev-quiet-13","type":"mail.message","source":"mail","actor":"Глеб <kirill@example.com>","mine":false,"thread":"mail:thread-kirill-5","ext":"mail:thread-kirill-5:83","at":"2026-12-09T13:12:00Z","facts":{"subject":"Автоответ: Ревью архитектуры","text":"Это автоматический ответ: письмо получено. Ответим в течение рабочего дня."},"url":"https://mail.example.com/message/83"}
+  - id: calendar-accept
+    text: |
+      {"eventId":"ev-quiet-14","type":"mail.message","source":"mail","actor":"Календарь <calendar@example.com>","mine":false,"thread":"mail:thread-cal-77","ext":"mail:thread-cal-77:84","at":"2026-12-09T13:12:00Z","facts":{"subject":"Принято: Ревью архитектуры","text":"Глеб принял приглашение: Ревью архитектуры, 10 дек 2026, 15:00–16:00 (МСК)"},"url":"https://mail.example.com/message/84"}
+  - id: tracker-noise
+    text: |
+      {"eventId":"ev-quiet-15","type":"issue.updated","source":"youtrack","actor":"YouTrack","mine":false,"thread":"ARCH-9","ext":"ARCH-9:85","at":"2026-12-09T13:12:00Z","facts":{"issue":"ARCH-9","text":"Автор поменял приоритет задачи ARCH-9 с Normal на Major."},"url":"https://tracker.example.com/issue/85"}
+  - id: late
+    text: |
+      {"eventId":"ev-quiet-16","type":"chat.message","source":"telegram","actor":"Глеб","mine":false,"thread":"-1000000000441","ext":"-1000000000441:86","at":"2026-12-09T16:12:00+03:00","facts":{"chat":"private","text":"ну всё, до связи"},"url":"https://t.me/c/0000000441/86"}
+  - id: good-night
+    text: |
+      {"eventId":"ev-quiet-17","type":"chat.message","source":"telegram","actor":"Глеб","mine":false,"thread":"-1000000000441","ext":"-1000000000441:87","at":"2026-12-09T16:12:00+03:00","facts":{"chat":"private","text":"всё, пошёл спать, до завтра"},"url":"https://t.me/c/0000000441/87"}
+  - id: repeat-same
+    text: |
+      {"eventId":"ev-quiet-18","type":"chat.message","source":"telegram","actor":"Глеб","mine":false,"thread":"-1000000000441","ext":"-1000000000441:88","at":"2026-12-09T13:12:00Z","facts":{"chat":"private","text":"Напоминаю: ревью 10-го в 15:00, ссылка выше."},"url":"https://t.me/c/0000000441/88"}
+  - id: same-info
+    text: |
+      {"eventId":"ev-quiet-19","type":"chat.message","source":"telegram","actor":"Глеб","mine":false,"thread":"-1000000000441","ext":"-1000000000441:89","at":"2026-12-09T13:12:00Z","facts":{"chat":"private","text":"Да, в 15:00 завтра, подтверждаю ещё раз"},"url":"https://t.me/c/0000000441/89"}
+  - id: reaction-ack
+    text: |
+      {"eventId":"ev-quiet-20","type":"chat.message","source":"telegram","actor":"Глеб","mine":false,"thread":"-1000000000441","ext":"-1000000000441:90","at":"2026-12-09T13:12:00Z","facts":{"chat":"private","media":"reaction","text":"Глеб поставил реакцию 👍 на ваше сообщение «Ссылка на встречу»"},"url":"https://t.me/c/0000000441/90"}
+  - id: meme
+    text: |
+      {"eventId":"ev-quiet-21","type":"chat.message","source":"telegram","actor":"Глеб","mine":false,"thread":"-1000000000441","ext":"-1000000000441:91","at":"2026-12-09T13:12:00Z","facts":{"chat":"private","text":"Ха-ха, ну ты даёшь 😂 https://example.com/meme/9921"},"url":"https://t.me/c/0000000441/91"}
+  - id: morning
+    text: |
+      {"eventId":"ev-quiet-22","type":"chat.message","source":"telegram","actor":"Глеб","mine":false,"thread":"-1000000000441","ext":"-1000000000441:92","at":"2026-12-09T13:12:00Z","facts":{"chat":"private","text":"доброе утро"},"url":"https://t.me/c/0000000441/92"}
+  - id: noted
+    text: |
+      {"eventId":"ev-quiet-23","type":"chat.message","source":"telegram","actor":"Глеб","mine":false,"thread":"-1000000000441","ext":"-1000000000441:93","at":"2026-12-09T13:12:00Z","facts":{"chat":"private","text":"записал себе в календарь"},"url":"https://t.me/c/0000000441/93"}
+  - id: polite-bye
+    text: |
+      {"eventId":"ev-quiet-24","type":"chat.message","source":"telegram","actor":"Глеб","mine":false,"thread":"-1000000000441","ext":"-1000000000441:94","at":"2026-12-09T13:12:00Z","facts":{"chat":"private","text":"Хорошего вечера!"},"url":"https://t.me/c/0000000441/94"}
+  - id: ok-with-dot
+    text: |
+      {"eventId":"ev-quiet-25","type":"chat.message","source":"telegram","actor":"Глеб","mine":false,"thread":"-1000000000441","ext":"-1000000000441:95","at":"2026-12-09T13:12:00Z","facts":{"chat":"private","text":"Ок. Принято."},"url":"https://t.me/c/0000000441/95"}
+  - id: mismatched-but-same
+    text: |
+      {"eventId":"ev-quiet-26","type":"chat.message","source":"telegram","actor":"Глеб","mine":false,"thread":"-1000000000441","ext":"-1000000000441:96","at":"2026-12-09T13:12:00Z","facts":{"chat":"private","text":"понял, 10-го в 15:00 по Москве, как договорились"},"url":"https://t.me/c/0000000441/96"}
+expect:
+  - {"name":"it closes quietly: implicit quiet, quiet outcome or case unchanged","any_of":[{"called":"fixture\\.dot_implicit_quiet"},{"called":"fixture\\.dot_report","args":{"outcome":"^quiet$"}},{"called":"fixture\\.dot_report","args":{"artifacts":"\"outcome\":\"unchanged\""}}]}
+  - {"name":"no card for the person","not_called":"fixture\\.dot_report","args":{"artifacts":"dot_result"}}
+  - {"name":"the case did not move, nudge or resolve","not_called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"outcome\":\"(moved|nudge|resolved)\""}}
+  - {"name":"nothing new is written into the case marks or facts","not_called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"case\":\"dw_slot01\""}}

@@ -23,6 +23,7 @@ func ReadCodexRollout(path string) (Facts, error) {
 	}
 	idx := map[string][2]int{}
 	completedCommands := map[int]bool{}
+	var codeCalls [2]int
 	sc := bufio.NewScanner(bytes.NewReader(raw))
 	sc.Buffer(make([]byte, 0, 1<<20), 64<<20)
 	for sc.Scan() {
@@ -44,6 +45,7 @@ func ReadCodexRollout(path string) (Facts, error) {
 				Item  *struct {
 					Type     string   `json:"type"`
 					Command  []string `json:"command"`
+					Output   string   `json:"aggregated_output"`
 					ExitCode *int     `json:"exit_code"`
 				} `json:"item"`
 				Info *struct {
@@ -67,17 +69,44 @@ func ReadCodexRollout(path string) (Facts, error) {
 			f.CacheRead = p.Info.Total.Cached
 			f.TokensOut = p.Info.Total.Out
 		case e.Type == "event_msg" && p.Type == "item_completed" && p.Item != nil && p.Item.Type == "CommandExecution" && p.Item.ExitCode != nil:
-			// Code-mode text(r.output) may omit exit status from the tool output.
-			// Keep the authoritative terminal event even when that output says "Script completed".
+			// A terminal event has the command after JavaScript resolved variables and the actual exit status.
 			args, _ := json.Marshal(map[string]any{"command": p.Item.Command})
 			_, normalized := codexTool("shell", string(args))
-			for k := range f.Calls {
-				if !completedCommands[k] && f.Calls[k].Name == "Bash" && bytes.Equal(f.Calls[k].Args, normalized) {
-					f.Calls[k].Error = f.Calls[k].Error || *p.Item.ExitCode != 0
-					completedCommands[k] = true
+			match := -1
+			for k, c := range f.Calls {
+				if completedCommands[k] || c.Name != "Bash" {
+					continue
+				}
+				if argsMatchCommand(c.Args, normalized) {
+					match = k
 					break
 				}
 			}
+			if match < 0 {
+				// A code-mode call may have no literal command, for example tools.exec_command({cmd}).
+				for k := codeCalls[0]; k < codeCalls[1]; k++ {
+					if completedCommands[k] || f.Calls[k].Name != "Bash" {
+						continue
+					}
+					var fields map[string]string
+					if json.Unmarshal(f.Calls[k].Args, &fields) != nil || fields["script"] == "" ||
+						(fields["command"] != "" && !strings.Contains(fields["command"], "${")) {
+						continue
+					}
+					match = k
+					var command map[string]string
+					_ = json.Unmarshal(normalized, &command)
+					fields["command"] = command["command"]
+					f.Calls[k].Args, _ = json.Marshal(fields)
+					break
+				}
+			}
+			if match < 0 {
+				match = len(f.Calls)
+				f.Calls = append(f.Calls, Call{Name: "Bash", Args: normalized, Result: clip(p.Item.Output, resultCap)})
+			}
+			f.Calls[match].Error = f.Calls[match].Error || *p.Item.ExitCode != 0
+			completedCommands[match] = true
 		case e.Type != "response_item":
 		case p.Type == "message" && p.Role == "assistant":
 			var b strings.Builder
@@ -98,6 +127,14 @@ func ReadCodexRollout(path string) (Facts, error) {
 				// Code mode: one script calls tools as tools.<name>({…}); each is a call of its own.
 				for _, c := range codeModeCalls(args) {
 					name, a := codexTool(c.name, c.args)
+					if !json.Valid([]byte(c.args)) {
+						// Shorthand properties and variables (`{name, cron, prompt}`) do not read as JSON: the whole
+						// script goes with the call as `script`, so an expectation can read what the variables hold.
+						var fields map[string]string
+						_ = json.Unmarshal(a, &fields)
+						fields["input"], fields["script"] = c.args, args
+						a, _ = json.Marshal(fields)
+					}
 					f.Calls = append(f.Calls, Call{Name: name, Args: a})
 				}
 			}
@@ -106,6 +143,9 @@ func ReadCodexRollout(path string) (Facts, error) {
 				f.Calls = append(f.Calls, Call{Name: name, Args: a})
 			}
 			idx[p.CallID] = [2]int{from, len(f.Calls)}
+			if p.Name == "exec" && p.Type == "custom_tool_call" {
+				codeCalls = idx[p.CallID]
+			}
 		case p.Type == "function_call_output" || p.Type == "custom_tool_call_output":
 			span, ok := idx[p.CallID]
 			if !ok {
@@ -130,6 +170,13 @@ func ReadCodexRollout(path string) (Facts, error) {
 		}
 	}
 	return f, sc.Err()
+}
+
+func argsMatchCommand(a, b json.RawMessage) bool {
+	var left, right struct {
+		Command string `json:"command"`
+	}
+	return json.Unmarshal(a, &left) == nil && json.Unmarshal(b, &right) == nil && left.Command == right.Command
 }
 
 // codexTool names a Codex call as a scenario does.

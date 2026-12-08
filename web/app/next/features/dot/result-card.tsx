@@ -1,3 +1,4 @@
+import { DailyDigestSections, type IDailyDigestInteractiveProps } from './daily-digest';
 import '@/next/features/dot/catalog.css';
 import { AgendaCard, FilesCard, MediaCard, MeetingCard } from '@/next/features/dot/calendar-media-cards';
 import Icon from '@/next/ui/icon';
@@ -32,6 +33,7 @@ function Sparkline({ points }: { points: number[] }) {
 export function DotResultCard({
   result,
   inlineDraft,
+  digestProps,
   onChoice,
   onTake,
   onStop,
@@ -46,6 +48,7 @@ export function DotResultCard({
     onChange: (text: string) => void;
     onReset: () => void;
   };
+  digestProps?: Omit<IDailyDigestInteractiveProps, 'onChoice'>;
   onChoice?: (choice: string) => void;
   onTake?: () => void;
   onStop?: () => void;
@@ -55,6 +58,10 @@ export function DotResultCard({
   const title = result.title;
   const url = result.url?.startsWith('https://') ? result.url : undefined;
 
+  if (result.kind === 'daily_digest')
+    return result.sections?.length ? (
+      <DailyDigestSections sections={result.sections} {...digestProps} onChoice={onChoice} />
+    ) : null;
   if (result.kind === 'text') return null;
   if (result.tree) {
     // A widget of primitives: reply and choose go to the thread as the person's answer, open opens the link.
@@ -242,6 +249,11 @@ export function DotResultCard({
           <span>{result.subtitle || result.text}</span>
         </div>
         <Sparkline points={result.points?.filter((point) => typeof point === 'number') ?? []} />
+        {result.kind === 'alert' && url && (
+          <a href={url} target="_blank" rel="noreferrer">
+            Открыть алерт
+          </a>
+        )}
       </div>
     );
   }

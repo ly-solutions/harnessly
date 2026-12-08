@@ -171,6 +171,11 @@ func antigravityCall(name string, raw json.RawMessage, use string) []*jsvalue.Ob
 		}
 		return out
 	}
+	if name == "ask_question" {
+		if q := antigravityQuestion(args, use); q != nil {
+			return []*jsvalue.Object{q}
+		}
+	}
 	tool, input := antigravityTool(name, args)
 	summary := summarizeToolCall(tool, input)
 	if tool == name {
@@ -234,4 +239,66 @@ func antigravityResultText(content string) (string, *int64) {
 	}
 	text = strings.TrimPrefix(text, "Encountered error in step execution: ")
 	return text, exit
+}
+
+// antigravityQuestion parses Antigravity's ask_question tool call into an ask-user-question entry.
+func antigravityQuestion(args *jsvalue.Object, use string) *jsvalue.Object {
+	if args == nil {
+		return nil
+	}
+	raw, _ := args.Get("questions")
+	list, ok := raw.([]any)
+	if !ok || len(list) == 0 {
+		return nil
+	}
+	var qs []any
+	for _, item := range list {
+		o, ok := item.(*jsvalue.Object)
+		if !ok {
+			continue
+		}
+		qText := strings.TrimSpace(agyString(o, "question"))
+		if qText == "" {
+			continue
+		}
+		header := strings.TrimSpace(agyString(o, "header"))
+		multi := false
+		for _, k := range []string{"is_multi_select", "multiSelect", "multi_select"} {
+			if v, ok := o.Get(k); ok {
+				if b, ok := v.(bool); ok && b {
+					multi = true
+				}
+			}
+		}
+		var opts []any
+		if rawOpts, ok := o.Get("options"); ok {
+			if ol, ok := rawOpts.([]any); ok {
+				for _, opt := range ol {
+					switch ov := opt.(type) {
+					case string:
+						if strings.TrimSpace(ov) != "" {
+							opts = append(opts, obj("label", ov, "description", ""))
+						}
+					case *jsvalue.Object:
+						label := strings.TrimSpace(agyString(ov, "label"))
+						if label == "" {
+							label = strings.TrimSpace(agyString(ov, "title"))
+						}
+						if label != "" {
+							opts = append(opts, obj("label", label, "description", strings.TrimSpace(agyString(ov, "description"))))
+						}
+					}
+				}
+			}
+		}
+		if opts == nil {
+			opts = []any{}
+		}
+		qs = append(qs, obj("question", qText, "header", header, "options", opts, "multiSelect", multi, "preview", false))
+	}
+	if len(qs) == 0 {
+		return nil
+	}
+	e := obj("id", unsetID, "type", "ask-user-question", "toolUseId", use, "questions", qs, "status", "pending")
+	return e
 }

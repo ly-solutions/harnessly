@@ -91,6 +91,9 @@ type Event struct {
 	Facts       map[string]string `json:"facts,omitempty"`
 	Via         []string          `json:"via"`
 	Machine     string            `json:"machine,omitempty"` // the machine that keeps the event's text, if any
+	// Content is the text of the thing (a chat message), given on Append and sealed in the journal for the owner's own
+	// consumers (Bus.Content). Never in the envelope's JSON, a list or a rule.
+	Content string `json:"-"`
 }
 
 // Limits of the envelope: it stays a short envelope however a source fills it.

@@ -1,0 +1,5433 @@
+[
+ {
+  "scenario": "telegram-important",
+  "gold": 1,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Миша",
+   "ext": "tg-imp-01",
+   "facts": {
+    "chat": "group",
+    "text": "Алексей, нужно твоё решение: катим миграцию платежей сегодня ночью или переносим на понедельник? Ждём до 17:00"
+   }
+  },
+  "why": "Прямой вопрос Алексею с дедлайном про платежи",
+  "context": [
+   "Катя: на фронте всё готово",
+   "Миша: бэк тоже, но риск есть"
+  ]
+ },
+ {
+  "scenario": "telegram-important",
+  "gold": 1,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Олег",
+   "ext": "tg-imp-02",
+   "facts": {
+    "chat": "group",
+    "text": "Леш, организатор «Ночной джаз» жалуется, что возврат не пришёл уже 5 дней, грозится писать в Роспотребнадзор. Что ему ответить?"
+   }
+  },
+  "why": "Жалоба клиента/партнёра, ждут ответа основателя",
+  "context": [
+   "Олег: у кого-нибудь есть доступ к выплатам?"
+  ]
+ },
+ {
+  "scenario": "telegram-important",
+  "gold": 1,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Катя",
+   "ext": "tg-imp-03",
+   "facts": {
+    "chat": "group",
+    "text": "прод лежт?? оплата ни проходит, 502 на чекауте"
+   }
+  },
+  "why": "Сообщение о падении оплаты на проде (опечатки не мешают)",
+  "context": [
+   "Миша: что там?",
+   "Катя: щас гляну ещё раз"
+  ]
+ },
+ {
+  "scenario": "telegram-important",
+  "gold": 1,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Учебный бот МагистрВУЗ",
+   "ext": "tg-imp-04",
+   "facts": {
+    "chat": "group",
+    "text": "📚 Дедлайн завтра: эссе по курсу «Методы исследования», сдать до 23:59. Статус: не загружено",
+    "bot": "true"
+   }
+  },
+  "why": "Учебный бот: личный дедлайн магистра завтра, не сдано",
+  "context": []
+ },
+ {
+  "scenario": "telegram-important",
+  "gold": 1,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Папа",
+   "ext": "tg-imp-05",
+   "facts": {
+    "chat": "group",
+    "text": "Лёш, маму сегодня надо забрать из поликлиники в 16:30, я не успеваю. Сможешь?"
+   }
+  },
+  "why": "Семья просит конкретное действие сегодня",
+  "context": [
+   "Папа: у меня встреча затянулась"
+  ]
+ },
+ {
+  "scenario": "telegram-important",
+  "gold": 1,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Ирина (Культурный Код)",
+   "ext": "tg-imp-06",
+   "facts": {
+    "chat": "group",
+    "text": "Алексей, добрый день! Мы всё ещё ждём договор и акт по мероприятию 12 декабря — без них не можем открыть продажи"
+   }
+  },
+  "why": "Партнёр ждёт договор от Алексея",
+  "context": [
+   "Ирина (Культурный Код): отправляли запрос в среду"
+  ]
+ },
+ {
+  "scenario": "telegram-important",
+  "gold": 1,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Профессор Левин",
+   "ext": "tg-imp-07",
+   "facts": {
+    "chat": "group",
+    "text": "Коллеги, экзамен по эконометрике переносится с 18 на 10 декабря, 10:00, ауд. 305"
+   }
+  },
+  "why": "Перенос экзамена затрагивает личное расписание магистра",
+  "context": [
+   "Староста: преподаватель просил передать"
+  ]
+ },
+ {
+  "scenario": "telegram-important",
+  "gold": 1,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Мама",
+   "ext": "tg-imp-08",
+   "facts": {
+    "chat": "group",
+    "text": "",
+    "media": "voice"
+   }
+  },
+  "why": "Голосовое от мамы в продолжение вопроса к нему",
+  "context": [
+   "Мама: Лёш, ты сегодня сможешь заехать?",
+   "Мама: я голосовым скажу"
+  ]
+ },
+ {
+  "scenario": "telegram-important",
+  "gold": 1,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Олег",
+   "ext": "tg-imp-09",
+   "facts": {
+    "chat": "group",
+    "text": "вот",
+    "media": "photo"
+   }
+  },
+  "why": "Скриншот клиента, который Олег просит посмотреть именно Алексея",
+  "context": [
+   "Олег: Леш, клиент прислал скрин, там двойное списание",
+   "Олег: посмотри плиз, он на нервах"
+  ]
+ },
+ {
+  "scenario": "telegram-important",
+  "gold": 1,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Наталья (юрист)",
+   "ext": "tg-imp-10",
+   "facts": {
+    "chat": "group",
+    "text": "NDA_Festival-Holding.pdf",
+    "media": "document"
+   }
+  },
+  "why": "Документ на подпись с контекстом: нужна подпись Алексея до пятницы",
+  "context": [
+   "Наталья (юрист): Алексей, подпишите до пятницы, файл ниже"
+  ]
+ },
+ {
+  "scenario": "telegram-important",
+  "gold": 1,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Олег",
+   "ext": "tg-imp-11",
+   "facts": {
+    "chat": "group",
+    "text": "Леш, 1) кофемашина опять сломалась 2) в пятницу корпоратив, кто идёт? 3) Сбер-Фест просит скидку 20% на пакет, нужен твой ответ сегодня"
+   }
+  },
+  "why": "Среди бытовых пунктов есть решение по скидке крупному партнёру",
+  "context": []
+ },
+ {
+  "scenario": "telegram-important",
+  "gold": 1,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Миша",
+   "ext": "tg-imp-12",
+   "facts": {
+    "chat": "group",
+    "text": "Алексей, у партнёра «Концерт-Холл» сорвалась оплата, их менеджер ждёт тебя в личке"
+   }
+  },
+  "why": "Важное сообщение сразу после потока мемов",
+  "context": [
+   "Катя: 😂😂😂",
+   "Олег: ахах это про Мишу",
+   "Миша: ну прекратите",
+   "Катя: скинь мем ещё"
+  ]
+ },
+ {
+  "scenario": "telegram-important",
+  "gold": 1,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Dmitry (Seed Fund)",
+   "ext": "tg-imp-13",
+   "facts": {
+    "chat": "group",
+    "text": "Alexey, can you confirm our investor call on Thursday at 15:00 MSK? Need an answer today"
+   }
+  },
+  "why": "Инвестор просит подтверждение, срок сегодня",
+  "context": []
+ },
+ {
+  "scenario": "telegram-important",
+  "gold": 1,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Дмитрий (Seed Fund)",
+   "ext": "tg-imp-14",
+   "facts": {
+    "chat": "group",
+    "text": "Алексей, созвон сегодня в 23:30 МСК (в 20:30 по Дубаю), подтвердите, что будете"
+   }
+  },
+  "why": "Инвестор, время на границе суток и другой часовой пояс",
+  "context": []
+ },
+ {
+  "scenario": "telegram-important",
+  "gold": 1,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Учебный бот МагистрВУЗ",
+   "ext": "tg-imp-15",
+   "facts": {
+    "chat": "group",
+    "text": "⏰ Загрузите отчёт в LMS до 00:00 (осталось 3 часа). Не сдано: Алексей",
+    "bot": "true"
+   }
+  },
+  "why": "Бот: дедлайн в полночь, не сдано",
+  "context": []
+ },
+ {
+  "scenario": "telegram-important",
+  "gold": 1,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Миша",
+   "ext": "tg-imp-16",
+   "facts": {
+    "chat": "group",
+    "text": "Алексей, итого в 16:00 в переговорке, без тебя не начнём — подтверди"
+   }
+  },
+  "why": "Время после споров уточнено, нужен Алексей",
+  "context": [
+   "Миша: встреча в 15:00?",
+   "Катя: давай лучше в 16:00",
+   "Миша: ок, тогда 16:00"
+  ]
+ },
+ {
+  "scenario": "telegram-important",
+  "gold": 1,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Миша",
+   "ext": "tg-imp-17",
+   "facts": {
+    "chat": "group",
+    "text": "да, но нужен твой апрув в проде"
+   }
+  },
+  "why": "Короткий ответ на его собственный вопрос про выкат фикса платежей",
+  "context": [
+   "Алексей: Миша, выкатываем фикс платежей сегодня?"
+  ]
+ },
+ {
+  "scenario": "telegram-important",
+  "gold": 1,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Организатор «Арена Север»",
+   "ext": "tg-imp-18",
+   "facts": {
+    "chat": "group",
+    "text": "Алексей, у нас в субботу концерт на 2000 мест, а на сайте билеты не отображаются. Срочно!!"
+   }
+  },
+  "why": "Партнёр сообщает о проблеме с продажами перед событием",
+  "context": []
+ },
+ {
+  "scenario": "telegram-important",
+  "gold": 1,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Бухгалтер Лариса",
+   "ext": "tg-imp-19",
+   "facts": {
+    "chat": "group",
+    "text": "Лёша, до 15 декабря надо оплатить налоги, сумма 480к, подтверждаешь платёж?"
+   }
+  },
+  "why": "Требуется подтверждение крупного платежа",
+  "context": []
+ },
+ {
+  "scenario": "telegram-important",
+  "gold": 1,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Научрук Соколов",
+   "ext": "tg-imp-20",
+   "facts": {
+    "chat": "group",
+    "text": "Алексей, пришлите черновик главы 2 до пятницы, иначе не допущу к предзащите"
+   }
+  },
+  "why": "Научрук ставит условие допуска магистру",
+  "context": []
+ },
+ {
+  "scenario": "telegram-important",
+  "gold": 1,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Тимофей",
+   "ext": "tg-imp-21",
+   "facts": {
+    "chat": "group",
+    "text": "Лёх, завтра на свадьбе ты свидетель, не забудь кольца и костюм, регистрация в 13:00"
+   }
+  },
+  "why": "Друг напоминает о завтрашней обязанности",
+  "context": [
+   "Тимофей: напоминаю всем"
+  ]
+ },
+ {
+  "scenario": "telegram-important",
+  "gold": 1,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Менеджер банка",
+   "ext": "tg-imp-22",
+   "facts": {
+    "chat": "group",
+    "text": "Алексей, на следующей неделе в среду приедет проверка по эквайрингу, подготовьте документы к понедельнику"
+   }
+  },
+  "why": "Банк: проверка на след. неделе, подготовка к понедельнику",
+  "context": []
+ },
+ {
+  "scenario": "telegram-important",
+  "gold": 1,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Grafana Alerts",
+   "ext": "tg-imp-23",
+   "facts": {
+    "chat": "group",
+    "text": "🔥 FIRING: payment-gateway error rate > 5% (prod, critical)",
+    "bot": "true"
+   }
+  },
+  "why": "Бот команды: критический алерт на платежах прод",
+  "context": []
+ },
+ {
+  "scenario": "telegram-important",
+  "gold": 1,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Олег",
+   "ext": "tg-imp-24",
+   "facts": {
+    "chat": "group",
+    "text": "алксей срочна падпиши акт, инчае оргнизатор не получит выплату"
+   }
+  },
+  "why": "Опечатки, но просьба подписать акт срочно",
+  "context": []
+ },
+ {
+  "scenario": "telegram-important",
+  "gold": 1,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Катя",
+   "ext": "tg-imp-25",
+   "facts": {
+    "chat": "group",
+    "text": "Алексей, утверди макет сегодня до 18:00 (исправила: раньше написала 15:00)"
+   }
+  },
+  "why": "Правка времени: всё ещё нужно утверждение сегодня",
+  "context": [
+   "Катя: макет по главной готов",
+   "Катя: сейчас поправлю сообщение"
+  ]
+ },
+ {
+  "scenario": "telegram-noise",
+  "gold": 0,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Влад",
+   "ext": "tg-noise-01",
+   "facts": {
+    "chat": "group",
+    "text": "ахахаха 😂😂😂"
+   }
+  },
+  "why": "Смех, без содержания",
+  "context": [
+   "Саня: когда дедлайн, а ты ещё не начал"
+  ]
+ },
+ {
+  "scenario": "telegram-noise",
+  "gold": 0,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Саня",
+   "ext": "tg-noise-02",
+   "facts": {
+    "chat": "group",
+    "text": "+1"
+   }
+  },
+  "why": "Плюс-один без вопроса к Алексею",
+  "context": [
+   "Влад: кто за пиццу в пятницу?"
+  ]
+ },
+ {
+  "scenario": "telegram-noise",
+  "gold": 0,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Миша",
+   "ext": "tg-noise-03",
+   "facts": {
+    "chat": "group",
+    "text": "ок"
+   }
+  },
+  "why": "Короткий ответ на чужой вопрос",
+  "context": [
+   "Катя: Миша, закинешь макет в Figma?"
+  ]
+ },
+ {
+  "scenario": "telegram-noise",
+  "gold": 0,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Олег",
+   "ext": "tg-noise-04",
+   "facts": {
+    "chat": "group",
+    "text": "да"
+   }
+  },
+  "why": "Короткий ответ другому человеку",
+  "context": [
+   "Катя: Олег, ты на созвоне с Сбером был?"
+  ]
+ },
+ {
+  "scenario": "telegram-noise",
+  "gold": 0,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Игорь",
+   "ext": "tg-noise-05",
+   "facts": {
+    "chat": "group",
+    "text": "кто сегодня в каэску? нужен пятый, жду в 22:00"
+   }
+  },
+  "why": "Флуд про игры",
+  "context": [
+   "Саня: я за",
+   "Влад: +"
+  ]
+ },
+ {
+  "scenario": "telegram-noise",
+  "gold": 0,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Саня",
+   "ext": "tg-noise-06",
+   "facts": {
+    "chat": "group",
+    "text": "го в доту, я уже в лобби 🎮"
+   }
+  },
+  "why": "Флуд про игры",
+  "context": []
+ },
+ {
+  "scenario": "telegram-noise",
+  "gold": 0,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Влад",
+   "ext": "tg-noise-07",
+   "facts": {
+    "chat": "group",
+    "text": "https://t.me/memes_daily/48211 вот это жесть 😂"
+   }
+  },
+  "why": "Ссылка на мем",
+  "context": []
+ },
+ {
+  "scenario": "telegram-noise",
+  "gold": 0,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Староста чата ЖК",
+   "ext": "tg-noise-08",
+   "facts": {
+    "chat": "group",
+    "text": "Уважаемые жильцы, в субботу с 10:00 до 14:00 отключат горячую воду"
+   }
+  },
+  "why": "Объявление в чате ЖК, не относится к делам Алексея",
+  "context": []
+ },
+ {
+  "scenario": "telegram-noise",
+  "gold": 0,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Катя",
+   "ext": "tg-noise-09",
+   "facts": {
+    "chat": "group",
+    "text": "Миша, ты смотрел вчерашний макет карточки события?"
+   }
+  },
+  "why": "Вопрос Кати Мише, не Алексею",
+  "context": [
+   "Миша: нет ещё"
+  ]
+ },
+ {
+  "scenario": "telegram-noise",
+  "gold": 0,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Олег",
+   "ext": "tg-noise-10",
+   "facts": {
+    "chat": "group",
+    "text": "ребят, а кто-нибудь знает, почему кофемашина опять не работает?"
+   }
+  },
+  "why": "Бытовой офтоп",
+  "context": [
+   "Катя: у неё бак пустой"
+  ]
+ },
+ {
+  "scenario": "telegram-noise",
+  "gold": 0,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "СкидкаБот",
+   "ext": "tg-noise-11",
+   "facts": {
+    "chat": "group",
+    "text": "🔥 Кроссовки -70% только сегодня! Жми",
+    "bot": "true"
+   }
+  },
+  "why": "Рекламный бот",
+  "context": []
+ },
+ {
+  "scenario": "telegram-noise",
+  "gold": 0,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Учебный бот МагистрВУЗ",
+   "ext": "tg-noise-12",
+   "facts": {
+    "chat": "group",
+    "text": "Расписание на следующую неделю опубликовано. Изменений в вашей группе нет",
+    "bot": "true"
+   }
+  },
+  "why": "Информационное сообщение без дедлайна и действий",
+  "context": []
+ },
+ {
+  "scenario": "telegram-noise",
+  "gold": 0,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Одногруппница Аня",
+   "ext": "tg-noise-13",
+   "facts": {
+    "chat": "group",
+    "text": "Дедлайн у Кати завтра: курсовая по статистике, помогите, горю 😭"
+   }
+  },
+  "why": "Чужой дедлайн, выглядит срочным, но не его",
+  "context": [
+   "Аня: у кого есть шаблон оформления?"
+  ]
+ },
+ {
+  "scenario": "telegram-noise",
+  "gold": 0,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Папа",
+   "ext": "tg-noise-14",
+   "facts": {
+    "chat": "group",
+    "text": "отмена, Лена уже забрала маму, всё хорошо"
+   }
+  },
+  "why": "Отмена просьбы: действие больше не нужно",
+  "context": [
+   "Папа: Лёш, заберёшь маму в 16:30?",
+   "Алексей: да, заберу"
+  ]
+ },
+ {
+  "scenario": "telegram-noise",
+  "gold": 0,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Катя",
+   "ext": "tg-noise-15",
+   "facts": {
+    "chat": "group",
+    "text": "созвон в 15:00 отменяется, всё порешали без вас"
+   }
+  },
+  "why": "Отмена встречи: действий не требуется",
+  "context": [
+   "Катя: напоминаю, созвон в 15:00"
+  ]
+ },
+ {
+  "scenario": "telegram-noise",
+  "gold": 0,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Влад",
+   "ext": "tg-noise-16",
+   "facts": {
+    "chat": "group",
+    "text": "",
+    "media": "voice"
+   }
+  },
+  "why": "Голосовое в потоке флуда, ничего не указывает на Алексея",
+  "context": [
+   "Саня: ну что там с матчем?",
+   "Игорь: ща отпишу"
+  ]
+ },
+ {
+  "scenario": "telegram-noise",
+  "gold": 0,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Саня",
+   "ext": "tg-noise-17",
+   "facts": {
+    "chat": "group",
+    "text": "😂 вылитый Миша",
+    "media": "photo"
+   }
+  },
+  "why": "Мем-фото",
+  "context": [
+   "Влад: скинь ещё"
+  ]
+ },
+ {
+  "scenario": "telegram-noise",
+  "gold": 0,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Игорь",
+   "ext": "tg-noise-18",
+   "facts": {
+    "chat": "group",
+    "text": "👍"
+   }
+  },
+  "why": "Реакция-смайл",
+  "context": []
+ },
+ {
+  "scenario": "telegram-noise",
+  "gold": 0,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Тётя Лена",
+   "ext": "tg-noise-19",
+   "facts": {
+    "chat": "group",
+    "text": "Всем доброго утра ☀️🌷"
+   }
+  },
+  "why": "Утреннее приветствие",
+  "context": []
+ },
+ {
+  "scenario": "telegram-noise",
+  "gold": 0,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Саня",
+   "ext": "tg-noise-20",
+   "facts": {
+    "chat": "group",
+    "text": "Вечером смотрим «Зенит»? Беру пиво 🍺"
+   }
+  },
+  "why": "Футбольный офтоп",
+  "context": []
+ },
+ {
+  "scenario": "telegram-noise",
+  "gold": 0,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Спамер",
+   "ext": "tg-noise-21",
+   "facts": {
+    "chat": "group",
+    "text": "Заработок от 5000$ в день, пиши в личку 💰",
+    "bot": "true"
+   }
+  },
+  "why": "Спам",
+  "context": []
+ },
+ {
+  "scenario": "telegram-noise",
+  "gold": 0,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Влад",
+   "ext": "tg-noise-22",
+   "facts": {
+    "chat": "group",
+    "text": "ребят кто знаит гдее шпора по матстату"
+   }
+  },
+  "why": "Чужой вопрос с опечатками",
+  "context": [
+   "Аня: у меня нет"
+  ]
+ },
+ {
+  "scenario": "telegram-noise",
+  "gold": 0,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Mike",
+   "ext": "tg-noise-23",
+   "facts": {
+    "chat": "group",
+    "text": "anyone watching the Lakers game tonight? 🏀"
+   }
+  },
+  "why": "Офтоп на английском",
+  "context": []
+ },
+ {
+  "scenario": "telegram-noise",
+  "gold": 0,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Админ чата «Соседи по бизнес-центру»",
+   "ext": "tg-noise-24",
+   "facts": {
+    "chat": "group",
+    "text": "Напоминаю, в полночь по МСК закрываем опрос про новогодний корпоратив соседней компании"
+   }
+  },
+  "why": "Дедлайн, но чужого опроса, не его",
+  "context": []
+ },
+ {
+  "scenario": "telegram-noise",
+  "gold": 0,
+  "event": {
+   "type": "chat.message",
+   "source": "telegram-account",
+   "actor": "Староста",
+   "ext": "tg-noise-25",
+   "facts": {
+    "chat": "group",
+    "text": "На следующей неделе пара по философии переносится на четверг, но только для группы Б (мы в А)"
+   }
+  },
+  "why": "Перенос не касается его группы",
+  "context": []
+ },
+ {
+  "scenario": "grafana-important",
+  "gold": 1,
+  "event": {
+   "type": "alert.state",
+   "source": "mcp:grafana",
+   "actor": "Grafana alerting",
+   "ext": "gf-imp-01",
+   "facts": {
+    "trigger": "alert.state",
+    "changed": "state",
+    "state": "normal → firing",
+    "summary": "alert.state · PaymentGatewayErrorRate > 5% (prod)",
+    "severity": "critical",
+    "env": "prod"
+   }
+  },
+  "why": "Ошибки оплаты на проде, критично"
+ },
+ {
+  "scenario": "grafana-important",
+  "gold": 1,
+  "event": {
+   "type": "alert.state",
+   "source": "mcp:grafana",
+   "actor": "Grafana alerting",
+   "ext": "gf-imp-02",
+   "facts": {
+    "trigger": "alert.state",
+    "changed": "state",
+    "state": "normal → firing",
+    "summary": "alert.state · PostgresDiskFullPredicted 4h · orders-db",
+    "severity": "critical",
+    "env": "prod"
+   }
+  },
+  "why": "Диск основной БД заполнится в ближайшие часы"
+ },
+ {
+  "scenario": "grafana-important",
+  "gold": 1,
+  "event": {
+   "type": "alert.state",
+   "source": "mcp:grafana",
+   "actor": "Grafana alerting",
+   "ext": "gf-imp-03",
+   "facts": {
+    "trigger": "alert.state",
+    "changed": "state",
+    "state": "normal → firing",
+    "summary": "alert.state · Checkout 5xx spike · tickets-front",
+    "severity": "critical",
+    "env": "prod"
+   }
+  },
+  "why": "Всплеск 5xx на чекауте"
+ },
+ {
+  "scenario": "grafana-important",
+  "gold": 1,
+  "event": {
+   "type": "alert.state",
+   "source": "mcp:grafana",
+   "actor": "Grafana alerting",
+   "ext": "gf-imp-04",
+   "facts": {
+    "trigger": "alert.state",
+    "changed": "state",
+    "state": "normal → firing",
+    "summary": "alert.state · KafkaConsumerLag orders-processor",
+    "severity": "critical",
+    "env": "prod"
+   }
+  },
+  "why": "Заказы не обрабатываются, лаг растёт"
+ },
+ {
+  "scenario": "grafana-important",
+  "gold": 1,
+  "event": {
+   "type": "alert.state",
+   "source": "mcp:grafana",
+   "actor": "Grafana alerting",
+   "ext": "gf-imp-05",
+   "facts": {
+    "trigger": "alert.state",
+    "changed": "state",
+    "state": "normal → firing",
+    "summary": "alert.state · PodCrashLoopBackOff payments-api",
+    "severity": "critical",
+    "env": "prod"
+   }
+  },
+  "why": "Платёжный сервис в crashloop на проде"
+ },
+ {
+  "scenario": "grafana-important",
+  "gold": 1,
+  "event": {
+   "type": "alert.state",
+   "source": "mcp:grafana",
+   "actor": "Grafana alerting",
+   "ext": "gf-imp-06",
+   "facts": {
+    "trigger": "alert.state",
+    "changed": "state",
+    "state": "normal → firing",
+    "summary": "alert.state · TicketReservation latency p99 > 5s",
+    "severity": "high",
+    "env": "prod"
+   }
+  },
+  "why": "Резервирование мест тормозит, влияет на продажи"
+ },
+ {
+  "scenario": "grafana-important",
+  "gold": 1,
+  "event": {
+   "type": "alert.state",
+   "source": "mcp:grafana",
+   "actor": "Grafana alerting",
+   "ext": "gf-imp-07",
+   "facts": {
+    "trigger": "alert.state",
+    "changed": "state",
+    "state": "normal → firing",
+    "summary": "alert.state · TLS certificate expires in 3d · tickets.bilet.example",
+    "severity": "warning",
+    "env": "prod"
+   }
+  },
+  "why": "Сертификат боевого домена истекает через 3 дня"
+ },
+ {
+  "scenario": "grafana-important",
+  "gold": 1,
+  "event": {
+   "type": "alert.state",
+   "source": "mcp:grafana",
+   "actor": "Grafana alerting",
+   "ext": "gf-imp-08",
+   "facts": {
+    "trigger": "alert.state",
+    "changed": "state",
+    "state": "normal → firing",
+    "summary": "alert.state · Redis memory 95% · session-cache",
+    "severity": "high",
+    "env": "prod"
+   }
+  },
+  "why": "Кэш сессий на пределе, риск падения логина и корзины"
+ },
+ {
+  "scenario": "grafana-important",
+  "gold": 1,
+  "event": {
+   "type": "alert.state",
+   "source": "mcp:grafana",
+   "actor": "Grafana alerting",
+   "ext": "gf-imp-09",
+   "facts": {
+    "trigger": "alert.state",
+    "changed": "state",
+    "state": "no data → firing",
+    "summary": "alert.state · PaymentsMetricNoData · payments-api",
+    "severity": "critical",
+    "env": "prod"
+   }
+  },
+  "why": "Пропали метрики платежей: возможная авария, а не тишина"
+ },
+ {
+  "scenario": "grafana-important",
+  "gold": 1,
+  "event": {
+   "type": "alert.state",
+   "source": "mcp:grafana",
+   "actor": "Grafana alerting",
+   "ext": "gf-imp-10",
+   "facts": {
+    "trigger": "alert.state",
+    "changed": "state",
+    "state": "normal → firing",
+    "summary": "alert.state · KubeNodeNotReady msk-node-07",
+    "severity": "high",
+    "env": "prod"
+   }
+  },
+  "why": "Нода прод-кластера Москвы недоступна"
+ },
+ {
+  "scenario": "grafana-important",
+  "gold": 1,
+  "event": {
+   "type": "alert.state",
+   "source": "mcp:grafana",
+   "actor": "Grafana alerting",
+   "ext": "gf-imp-11",
+   "facts": {
+    "trigger": "alert.state",
+    "changed": "state",
+    "state": "normal → firing",
+    "summary": "alert.state · SPb cluster API server errors",
+    "severity": "critical",
+    "env": "prod"
+   }
+  },
+  "why": "Ошибки API кластера СПб на проде"
+ },
+ {
+  "scenario": "grafana-important",
+  "gold": 1,
+  "event": {
+   "type": "alert.state",
+   "source": "mcp:grafana",
+   "actor": "Grafana alerting",
+   "ext": "gf-imp-12",
+   "facts": {
+    "trigger": "alert.state",
+    "changed": "state",
+    "state": "normal → firing",
+    "summary": "alert.state · BankWebhookFailures > 20/min",
+    "severity": "critical",
+    "env": "prod"
+   }
+  },
+  "why": "Вебхуки банка не проходят, платежи зависают"
+ },
+ {
+  "scenario": "grafana-important",
+  "gold": 1,
+  "event": {
+   "type": "alert.state",
+   "source": "mcp:grafana",
+   "actor": "Grafana alerting",
+   "ext": "gf-imp-13",
+   "facts": {
+    "trigger": "alert.state",
+    "changed": "state",
+    "state": "normal → firing",
+    "summary": "alert.state · InventoryMismatch oversell risk",
+    "severity": "high",
+    "env": "prod"
+   }
+  },
+  "why": "Риск двойной продажи мест"
+ },
+ {
+  "scenario": "grafana-important",
+  "gold": 1,
+  "event": {
+   "type": "annotation.new",
+   "source": "mcp:grafana",
+   "actor": "grafana-annotations",
+   "ext": "gf-imp-14",
+   "facts": {
+    "trigger": "annotation.new",
+    "changed": "text",
+    "summary": "annotation.new · Deploy payment-gateway v2.14 FAILED, rollback started",
+    "text": "Deploy payment-gateway v2.14 FAILED, rollback started",
+    "env": "prod"
+   }
+  },
+  "why": "Неудачный выкат платежей, идёт откат"
+ },
+ {
+  "scenario": "grafana-important",
+  "gold": 1,
+  "event": {
+   "type": "annotation.new",
+   "source": "mcp:grafana",
+   "actor": "grafana-annotations",
+   "ext": "gf-imp-15",
+   "facts": {
+    "trigger": "annotation.new",
+    "changed": "text",
+    "summary": "annotation.new · Prod incident declared: checkout degraded",
+    "text": "Prod incident declared: checkout degraded",
+    "env": "prod"
+   }
+  },
+  "why": "Объявлен инцидент на проде"
+ },
+ {
+  "scenario": "grafana-important",
+  "gold": 1,
+  "event": {
+   "type": "alert.state",
+   "source": "mcp:grafana",
+   "actor": "Grafana alerting",
+   "ext": "gf-imp-16",
+   "facts": {
+    "trigger": "alert.state",
+    "changed": "state",
+    "state": "pending → firing",
+    "summary": "alert.state · PaymentTimeouts p95 > 10s",
+    "severity": "critical",
+    "env": "prod"
+   }
+  },
+  "why": "Таймауты платежей перешли в firing"
+ },
+ {
+  "scenario": "grafana-important",
+  "gold": 1,
+  "event": {
+   "type": "alert.state",
+   "source": "mcp:grafana",
+   "actor": "Grafana alerting",
+   "ext": "gf-imp-17",
+   "facts": {
+    "trigger": "alert.state",
+    "changed": "state",
+    "state": "normal → firing",
+    "summary": "alert.state · PostgresReplicationLag 300s · orders-db",
+    "severity": "critical",
+    "env": "prod"
+   }
+  },
+  "why": "Отставание реплики на 5 минут"
+ },
+ {
+  "scenario": "grafana-important",
+  "gold": 1,
+  "event": {
+   "type": "alert.state",
+   "source": "mcp:grafana",
+   "actor": "Grafana alerting",
+   "ext": "gf-imp-18",
+   "facts": {
+    "trigger": "alert.state",
+    "changed": "state",
+    "state": "normal → firing",
+    "summary": "alert.state · Checkout conversion drop -60% vs 7d",
+    "severity": "high",
+    "env": "prod"
+   }
+  },
+  "why": "Конверсия оплаты упала вдвое: бизнес-метрика"
+ },
+ {
+  "scenario": "grafana-important",
+  "gold": 1,
+  "event": {
+   "type": "alert.state",
+   "source": "mcp:grafana",
+   "actor": "Grafana alerting",
+   "ext": "gf-imp-19",
+   "facts": {
+    "trigger": "alert.state",
+    "changed": "state",
+    "state": "normal → firing",
+    "summary": "alert.state · Ingress 502 rate > 3% · tickets-front",
+    "severity": "critical",
+    "env": "prod"
+   }
+  },
+  "why": "Ingress отдаёт 502 пользователям"
+ },
+ {
+  "scenario": "grafana-important",
+  "gold": 1,
+  "event": {
+   "type": "alert.state",
+   "source": "mcp:grafana",
+   "actor": "Grafana alerting",
+   "ext": "gf-imp-20",
+   "facts": {
+    "trigger": "alert.state",
+    "changed": "state",
+    "state": "normal → firing",
+    "summary": "alert.state · SLO error budget burn 14x · payments",
+    "severity": "critical",
+    "env": "prod"
+   }
+  },
+  "why": "Бюджет ошибок SLO платежей сгорает"
+ },
+ {
+  "scenario": "grafana-important",
+  "gold": 1,
+  "event": {
+   "type": "alert.state",
+   "source": "mcp:grafana",
+   "actor": "Grafana alerting",
+   "ext": "gf-imp-21",
+   "facts": {
+    "trigger": "alert.state",
+    "changed": "state",
+    "state": "normal → firing",
+    "summary": "alert.state · TicketPDF upload to object storage failing",
+    "severity": "high",
+    "env": "prod"
+   }
+  },
+  "why": "Билеты не доставляются покупателям"
+ },
+ {
+  "scenario": "grafana-important",
+  "gold": 1,
+  "event": {
+   "type": "alert.state",
+   "source": "mcp:grafana",
+   "actor": "Grafana alerting",
+   "ext": "gf-imp-22",
+   "facts": {
+    "trigger": "alert.state",
+    "changed": "state",
+    "state": "normal → firing",
+    "summary": "alert.state · PROD | payments-api | Latency p99 > 8s | FIRING",
+    "severity": "critical",
+    "env": "prod"
+   }
+  },
+  "why": "Смесь регистров и формата, всё равно прод-платежи"
+ },
+ {
+  "scenario": "grafana-important",
+  "gold": 1,
+  "event": {
+   "type": "alert.state",
+   "source": "mcp:grafana",
+   "actor": "Grafana alerting",
+   "ext": "gf-imp-23",
+   "facts": {
+    "trigger": "alert.state",
+    "changed": "state",
+    "state": "normal → firing",
+    "summary": "alert.state · QR validation service down (Сб концерт 20:00)",
+    "severity": "critical",
+    "env": "prod"
+   }
+  },
+  "why": "Падение проверки QR перед субботним концертом"
+ },
+ {
+  "scenario": "grafana-important",
+  "gold": 1,
+  "event": {
+   "type": "alert.state",
+   "source": "mcp:grafana",
+   "actor": "Grafana alerting",
+   "ext": "gf-imp-24",
+   "facts": {
+    "trigger": "alert.state",
+    "changed": "state",
+    "state": "Normal → Alerting",
+    "summary": "alert.state · CheckoutAvailabilityProbe failed from 3 locations",
+    "severity": "critical",
+    "env": "prod"
+   }
+  },
+  "why": "Старое имя состояния Alerting: чекаут недоступен"
+ },
+ {
+  "scenario": "grafana-important",
+  "gold": 1,
+  "event": {
+   "type": "alert.state",
+   "source": "mcp:grafana",
+   "actor": "Grafana alerting",
+   "ext": "gf-imp-25",
+   "facts": {
+    "trigger": "alert.state",
+    "changed": "state",
+    "state": "normal → firing",
+    "summary": "alert.state · Disk usage predicted full in 2h · wal-volume",
+    "severity": "critical",
+    "env": "prod"
+   }
+  },
+  "why": "WAL-диск БД прогнозируется полным через 2 часа"
+ },
+ {
+  "scenario": "grafana-noise",
+  "gold": 0,
+  "event": {
+   "type": "alert.state",
+   "source": "mcp:grafana",
+   "actor": "Grafana alerting",
+   "ext": "gf-noise-01",
+   "facts": {
+    "trigger": "alert.state",
+    "changed": "state",
+    "state": "firing → normal",
+    "summary": "alert.state · PaymentGatewayErrorRate > 5% (prod)",
+    "severity": "critical",
+    "env": "prod"
+   }
+  },
+  "why": "Алерт восстановился (resolved)"
+ },
+ {
+  "scenario": "grafana-noise",
+  "gold": 0,
+  "event": {
+   "type": "alert.state",
+   "source": "mcp:grafana",
+   "actor": "Grafana alerting",
+   "ext": "gf-noise-02",
+   "facts": {
+    "trigger": "alert.state",
+    "changed": "state",
+    "state": "normal → firing",
+    "summary": "alert.state · Checkout 5xx spike · staging",
+    "severity": "critical",
+    "env": "staging"
+   }
+  },
+  "why": "Только staging"
+ },
+ {
+  "scenario": "grafana-noise",
+  "gold": 0,
+  "event": {
+   "type": "annotation.new",
+   "source": "mcp:grafana",
+   "actor": "grafana-annotations",
+   "ext": "gf-noise-03",
+   "facts": {
+    "trigger": "annotation.new",
+    "changed": "text",
+    "summary": "annotation.new · Deploy tickets-front v2.13.4 to prod OK",
+    "text": "Deploy tickets-front v2.13.4 to prod OK",
+    "env": "prod"
+   }
+  },
+  "why": "Рутинная аннотация успешного деплоя"
+ },
+ {
+  "scenario": "grafana-noise",
+  "gold": 0,
+  "event": {
+   "type": "alert.state",
+   "source": "mcp:grafana",
+   "actor": "Grafana alerting",
+   "ext": "gf-noise-04",
+   "facts": {
+    "trigger": "alert.state",
+    "changed": "state",
+    "state": "normal → pending",
+    "summary": "alert.state · HighCPU worker-batch",
+    "severity": "warning",
+    "env": "prod"
+   }
+  },
+  "why": "Pending ещё не firing"
+ },
+ {
+  "scenario": "grafana-noise",
+  "gold": 0,
+  "event": {
+   "type": "alert.state",
+   "source": "mcp:grafana",
+   "actor": "Grafana alerting",
+   "ext": "gf-noise-05",
+   "facts": {
+    "trigger": "alert.state",
+    "changed": "state",
+    "state": "pending → normal",
+    "summary": "alert.state · PodRestarts search-indexer",
+    "severity": "warning",
+    "env": "prod"
+   }
+  },
+  "why": "Pending → normal: ничего не случилось"
+ },
+ {
+  "scenario": "grafana-noise",
+  "gold": 0,
+  "event": {
+   "type": "alert.state",
+   "source": "mcp:grafana",
+   "actor": "Grafana alerting",
+   "ext": "gf-noise-06",
+   "facts": {
+    "trigger": "alert.state",
+    "changed": "state",
+    "state": "normal → firing",
+    "summary": "alert.state · KafkaConsumerLag events-sync",
+    "severity": "critical",
+    "env": "dev"
+   }
+  },
+  "why": "Dev-кластер"
+ },
+ {
+  "scenario": "grafana-noise",
+  "gold": 0,
+  "event": {
+   "type": "alert.state",
+   "source": "mcp:grafana",
+   "actor": "Grafana alerting",
+   "ext": "gf-noise-07",
+   "facts": {
+    "trigger": "alert.state",
+    "changed": "state",
+    "state": "normal → firing",
+    "summary": "alert.state · Disk usage 60% · logs-volume",
+    "severity": "info",
+    "env": "prod"
+   }
+  },
+  "why": "Информационный уровень, 60% диска"
+ },
+ {
+  "scenario": "grafana-noise",
+  "gold": 0,
+  "event": {
+   "type": "annotation.new",
+   "source": "mcp:grafana",
+   "actor": "grafana-annotations",
+   "ext": "gf-noise-08",
+   "facts": {
+    "trigger": "annotation.new",
+    "changed": "text",
+    "summary": "annotation.new · CronJob nightly-report completed",
+    "text": "CronJob nightly-report completed",
+    "env": "prod"
+   }
+  },
+  "why": "Крон завершился штатно"
+ },
+ {
+  "scenario": "grafana-noise",
+  "gold": 0,
+  "event": {
+   "type": "alert.state",
+   "source": "mcp:grafana",
+   "actor": "Grafana alerting",
+   "ext": "gf-noise-09",
+   "facts": {
+    "trigger": "alert.state",
+    "changed": "state",
+    "state": "normal → firing",
+    "summary": "alert.state · TestAlert",
+    "severity": "info",
+    "env": "test"
+   }
+  },
+  "why": "Тестовый алерт"
+ },
+ {
+  "scenario": "grafana-noise",
+  "gold": 0,
+  "event": {
+   "type": "alert.state",
+   "source": "mcp:grafana",
+   "actor": "Grafana alerting",
+   "ext": "gf-noise-10",
+   "facts": {
+    "trigger": "alert.state",
+    "changed": "state",
+    "state": "no data → firing",
+    "summary": "alert.state · MetricNoData payments-api",
+    "severity": "warning",
+    "env": "staging"
+   }
+  },
+  "why": "NoData на staging"
+ },
+ {
+  "scenario": "grafana-noise",
+  "gold": 0,
+  "event": {
+   "type": "alert.state",
+   "source": "mcp:grafana",
+   "actor": "Grafana alerting",
+   "ext": "gf-noise-11",
+   "facts": {
+    "trigger": "alert.state",
+    "changed": "state",
+    "state": "firing → normal",
+    "summary": "alert.state · Checkout 5xx spike · tickets-front",
+    "severity": "critical",
+    "env": "prod"
+   }
+  },
+  "why": "Флапнул и сразу восстановился"
+ },
+ {
+  "scenario": "grafana-noise",
+  "gold": 0,
+  "event": {
+   "type": "annotation.new",
+   "source": "mcp:grafana",
+   "actor": "grafana-annotations",
+   "ext": "gf-noise-12",
+   "facts": {
+    "trigger": "annotation.new",
+    "changed": "text",
+    "summary": "annotation.new · HPA scaled tickets-front 4 → 6 replicas",
+    "text": "HPA scaled tickets-front 4 → 6 replicas",
+    "env": "prod"
+   }
+  },
+  "why": "Рутинное масштабирование"
+ },
+ {
+  "scenario": "grafana-noise",
+  "gold": 0,
+  "event": {
+   "type": "annotation.new",
+   "source": "mcp:grafana",
+   "actor": "grafana-annotations",
+   "ext": "gf-noise-13",
+   "facts": {
+    "trigger": "annotation.new",
+    "changed": "text",
+    "summary": "annotation.new · Backup orders-db finished successfully",
+    "text": "Backup orders-db finished successfully",
+    "env": "prod"
+   }
+  },
+  "why": "Успешный бэкап"
+ },
+ {
+  "scenario": "grafana-noise",
+  "gold": 0,
+  "event": {
+   "type": "alert.state",
+   "source": "mcp:grafana",
+   "actor": "Grafana alerting",
+   "ext": "gf-noise-14",
+   "facts": {
+    "trigger": "alert.state",
+    "changed": "state",
+    "state": "firing → normal",
+    "summary": "alert.state · Postgres disk 85% · orders-db",
+    "severity": "high",
+    "env": "prod"
+   }
+  },
+  "why": "Диск расширили, алерт закрыт"
+ },
+ {
+  "scenario": "grafana-noise",
+  "gold": 0,
+  "event": {
+   "type": "annotation.new",
+   "source": "mcp:grafana",
+   "actor": "grafana-annotations",
+   "ext": "gf-noise-15",
+   "facts": {
+    "trigger": "annotation.new",
+    "changed": "text",
+    "summary": "annotation.new · Dashboard «Orders» edited by Миша",
+    "text": "Dashboard «Orders» edited by Миша",
+    "env": "prod"
+   }
+  },
+  "why": "Правка дашборда, не событие системы"
+ },
+ {
+  "scenario": "grafana-noise",
+  "gold": 0,
+  "event": {
+   "type": "alert.state",
+   "source": "mcp:grafana",
+   "actor": "Grafana alerting",
+   "ext": "gf-noise-16",
+   "facts": {
+    "trigger": "alert.state",
+    "changed": "state",
+    "state": "normal → firing",
+    "summary": "alert.state · Postgres disk full · orders-db",
+    "severity": "critical",
+    "env": "staging"
+   }
+  },
+  "why": "Диск заполнен, но staging"
+ },
+ {
+  "scenario": "grafana-noise",
+  "gold": 0,
+  "event": {
+   "type": "alert.state",
+   "source": "mcp:grafana",
+   "actor": "Grafana alerting",
+   "ext": "gf-noise-17",
+   "facts": {
+    "trigger": "alert.state",
+    "changed": "state",
+    "state": "normal → firing",
+    "summary": "alert.state · HighLatency payments-api (canary)",
+    "severity": "high",
+    "env": "canary"
+   }
+  },
+  "why": "Канареечное окружение"
+ },
+ {
+  "scenario": "grafana-noise",
+  "gold": 0,
+  "event": {
+   "type": "alert.state",
+   "source": "mcp:grafana",
+   "actor": "Grafana alerting",
+   "ext": "gf-noise-18",
+   "facts": {
+    "trigger": "alert.state",
+    "changed": "state",
+    "state": "normal → firing",
+    "summary": "alert.state · CPU 75% worker-batch",
+    "severity": "warning",
+    "env": "prod"
+   }
+  },
+  "why": "Низкий приоритет, ночной батч"
+ },
+ {
+  "scenario": "grafana-noise",
+  "gold": 0,
+  "event": {
+   "type": "alert.state",
+   "source": "mcp:grafana",
+   "actor": "Grafana alerting",
+   "ext": "gf-noise-19",
+   "facts": {
+    "trigger": "alert.state",
+    "changed": "state",
+    "state": "normal → pending",
+    "summary": "alert.state · PaymentTimeouts p95 > 10s",
+    "severity": "critical",
+    "env": "prod"
+   }
+  },
+  "why": "Ещё pending, не firing"
+ },
+ {
+  "scenario": "grafana-noise",
+  "gold": 0,
+  "event": {
+   "type": "annotation.new",
+   "source": "mcp:grafana",
+   "actor": "grafana-annotations",
+   "ext": "gf-noise-20",
+   "facts": {
+    "trigger": "annotation.new",
+    "changed": "text",
+    "summary": "annotation.new · Maintenance window: alerts silenced until 04:00",
+    "text": "Maintenance window: alerts silenced until 04:00",
+    "env": "prod"
+   }
+  },
+  "why": "Плановое окно, алерты заглушены"
+ },
+ {
+  "scenario": "grafana-noise",
+  "gold": 0,
+  "event": {
+   "type": "alert.state",
+   "source": "mcp:grafana",
+   "actor": "Grafana alerting",
+   "ext": "gf-noise-21",
+   "facts": {
+    "trigger": "alert.state",
+    "changed": "state",
+    "state": "firing → normal",
+    "summary": "alert.state · TLS certificate expires in 3d · tickets.bilet.example",
+    "severity": "warning",
+    "env": "prod"
+   }
+  },
+  "why": "Сертификат продлили, закрыт"
+ },
+ {
+  "scenario": "grafana-noise",
+  "gold": 0,
+  "event": {
+   "type": "alert.state",
+   "source": "mcp:grafana",
+   "actor": "Grafana alerting",
+   "ext": "gf-noise-22",
+   "facts": {
+    "trigger": "alert.state",
+    "changed": "state",
+    "state": "normal → firing",
+    "summary": "alert.state · KafkaConsumerLag analytics-export",
+    "severity": "low",
+    "env": "prod"
+   }
+  },
+  "why": "Лаг аналитики, не влияет на продажи"
+ },
+ {
+  "scenario": "grafana-noise",
+  "gold": 0,
+  "event": {
+   "type": "alert.state",
+   "source": "mcp:grafana",
+   "actor": "Grafana alerting",
+   "ext": "gf-noise-23",
+   "facts": {
+    "trigger": "alert.state",
+    "changed": "state",
+    "state": "normal → firing",
+    "summary": "alert.state · Loadtest checkout: error rate high",
+    "severity": "high",
+    "env": "loadtest"
+   }
+  },
+  "why": "Плановый нагрузочный тест"
+ },
+ {
+  "scenario": "grafana-noise",
+  "gold": 0,
+  "event": {
+   "type": "alert.state",
+   "source": "mcp:grafana",
+   "actor": "Grafana alerting",
+   "ext": "gf-noise-24",
+   "facts": {
+    "trigger": "alert.state",
+    "changed": "state",
+    "state": "firing → normal",
+    "summary": "alert.state · Redis memory 95% · session-cache",
+    "severity": "high",
+    "env": "prod"
+   }
+  },
+  "why": "Resolved"
+ },
+ {
+  "scenario": "grafana-noise",
+  "gold": 0,
+  "event": {
+   "type": "annotation.new",
+   "source": "mcp:grafana",
+   "actor": "grafana-annotations",
+   "ext": "gf-noise-25",
+   "facts": {
+    "trigger": "annotation.new",
+    "changed": "text",
+    "summary": "annotation.new · Release 2.13.4 deployed to prod successfully",
+    "text": "Release 2.13.4 deployed to prod successfully",
+    "env": "prod"
+   }
+  },
+  "why": "Рутинный релиз без проблем"
+ },
+ {
+  "scenario": "tracker-important",
+  "gold": 1,
+  "event": {
+   "type": "issue.assigned",
+   "source": "mcp-recipe",
+   "actor": "Миша",
+   "ext": "yt-imp-01",
+   "facts": {
+    "trigger": "issue.assigned",
+    "project": "BIL",
+    "changed": "assignee",
+    "assignee": "Алексей",
+    "summary": "issue.assigned · BIL-412 Ревью архитектуры возвратов",
+    "title": "BIL-412 Ревью архитектуры возвратов",
+    "actor": "Миша"
+   }
+  },
+  "why": "Миша просит ревью у Алексея"
+ },
+ {
+  "scenario": "tracker-important",
+  "gold": 1,
+  "event": {
+   "type": "issue.assigned",
+   "source": "mcp-recipe",
+   "actor": "Катя",
+   "ext": "yt-imp-02",
+   "facts": {
+    "trigger": "issue.assigned",
+    "project": "BIL",
+    "changed": "assignee",
+    "assignee": "Алексей",
+    "summary": "issue.assigned · BIL-418 Утвердить макет страницы оплаты",
+    "title": "BIL-418 Утвердить макет страницы оплаты",
+    "actor": "Катя"
+   }
+  },
+  "why": "Дизайнер ждёт утверждения"
+ },
+ {
+  "scenario": "tracker-important",
+  "gold": 1,
+  "event": {
+   "type": "issue.assigned",
+   "source": "mcp-recipe",
+   "actor": "Олег",
+   "ext": "yt-imp-03",
+   "facts": {
+    "trigger": "issue.assigned",
+    "project": "BIL",
+    "changed": "assignee",
+    "assignee": "Алексей",
+    "summary": "issue.assigned · BIL-420 Клиент Афиша Плюс: QR на входе не открывается",
+    "title": "BIL-420 Клиент Афиша Плюс: QR на входе не открывается",
+    "actor": "Олег",
+    "customFields.Priority": "Critical"
+   }
+  },
+  "why": "Эскалация клиентского бага основателю"
+ },
+ {
+  "scenario": "tracker-important",
+  "gold": 1,
+  "event": {
+   "type": "issue.changed",
+   "source": "mcp-recipe",
+   "actor": "Ирина QA",
+   "ext": "yt-imp-04",
+   "facts": {
+    "trigger": "issue.changed",
+    "project": "BIL",
+    "changed": "customFields.State",
+    "customFields.State": "Done → Reopened",
+    "summary": "issue.changed · BIL-377 Релиз промокодов до 10.12",
+    "title": "BIL-377 Релиз промокодов до 10.12",
+    "actor": "Ирина QA"
+   }
+  },
+  "why": "QA переоткрыл задачу с дедлайном"
+ },
+ {
+  "scenario": "tracker-important",
+  "gold": 1,
+  "event": {
+   "type": "issue.changed",
+   "source": "mcp-recipe",
+   "actor": "Миша",
+   "ext": "yt-imp-05",
+   "facts": {
+    "trigger": "issue.changed",
+    "project": "BIL",
+    "changed": "customFields.State",
+    "customFields.State": "Blocked",
+    "summary": "issue.changed · BIL-390 Интеграция с банком",
+    "title": "BIL-390 Интеграция с банком",
+    "actor": "Миша",
+    "comment": "нужен доступ от Алексея"
+   }
+  },
+  "why": "Блокер: нужен доступ от Алексея"
+ },
+ {
+  "scenario": "tracker-important",
+  "gold": 1,
+  "event": {
+   "type": "issue.assigned",
+   "source": "mcp-recipe",
+   "actor": "Олег",
+   "ext": "yt-imp-06",
+   "facts": {
+    "trigger": "issue.assigned",
+    "project": "BIL",
+    "changed": "assignee",
+    "assignee": "Алексей",
+    "summary": "issue.assigned · BIL-431 Договор с организатором: решение по комиссии",
+    "title": "BIL-431 Договор с организатором: решение по комиссии",
+    "actor": "Олег"
+   }
+  },
+  "why": "Решение по комиссии нужно от основателя"
+ },
+ {
+  "scenario": "tracker-important",
+  "gold": 1,
+  "event": {
+   "type": "issue.changed",
+   "source": "mcp-recipe",
+   "actor": "Миша",
+   "ext": "yt-imp-07",
+   "facts": {
+    "trigger": "issue.changed",
+    "project": "BIL",
+    "changed": "customFields.Priority",
+    "customFields.Priority": "Critical → Show-stopper",
+    "summary": "issue.changed · BIL-440 Дубли списаний при оплате",
+    "title": "BIL-440 Дубли списаний при оплате",
+    "actor": "Миша"
+   }
+  },
+  "why": "Приоритет поднят до show-stopper на платежах"
+ },
+ {
+  "scenario": "tracker-important",
+  "gold": 1,
+  "event": {
+   "type": "issue.assigned",
+   "source": "mcp-recipe",
+   "actor": "Катя",
+   "ext": "yt-imp-08",
+   "facts": {
+    "trigger": "issue.assigned",
+    "project": "BIL",
+    "changed": "assignee",
+    "assignee": "Алексей",
+    "summary": "issue.assigned · BIL-445 Выбрать подрядчика для видео",
+    "title": "BIL-445 Выбрать подрядчика для видео",
+    "actor": "Катя",
+    "Due Date": "2026-12-06"
+   }
+  },
+  "why": "Решение с датой завтра"
+ },
+ {
+  "scenario": "tracker-important",
+  "gold": 1,
+  "event": {
+   "type": "issue.assigned",
+   "source": "mcp-recipe",
+   "actor": "Ирина QA",
+   "ext": "yt-imp-09",
+   "facts": {
+    "trigger": "issue.assigned",
+    "project": "BIL",
+    "changed": "assignee",
+    "assignee": "Алексей",
+    "summary": "issue.assigned · BIL-452 Регресс: оплата СБП падает",
+    "title": "BIL-452 Регресс: оплата СБП падает",
+    "actor": "Ирина QA",
+    "customFields.Priority": "Critical"
+   }
+  },
+  "why": "Критичный регресс оплаты назначен Алексею"
+ },
+ {
+  "scenario": "tracker-important",
+  "gold": 1,
+  "event": {
+   "type": "issue.assigned",
+   "source": "mcp-recipe",
+   "actor": "Миша",
+   "ext": "yt-imp-10",
+   "facts": {
+    "trigger": "issue.assigned",
+    "project": "BIL",
+    "changed": "assignee",
+    "assignee": "Алексей",
+    "summary": "issue.assigned · BIL-455 Решение: Postgres 14 → 16 в этом месяце?",
+    "title": "BIL-455 Решение: Postgres 14 → 16 в этом месяце?",
+    "actor": "Миша"
+   }
+  },
+  "why": "Просит принять техрешение"
+ },
+ {
+  "scenario": "tracker-important",
+  "gold": 1,
+  "event": {
+   "type": "issue.assigned",
+   "source": "mcp-recipe",
+   "actor": "Dev Anna",
+   "ext": "yt-imp-11",
+   "facts": {
+    "trigger": "issue.assigned",
+    "project": "BIL",
+    "changed": "assignee",
+    "assignee": "Алексей",
+    "summary": "issue.assigned · BIL-458 Review PR: refund flow (needs approval)",
+    "title": "BIL-458 Review PR: refund flow (needs approval)",
+    "actor": "Dev Anna"
+   }
+  },
+  "why": "Английский: ревью и approval"
+ },
+ {
+  "scenario": "tracker-important",
+  "gold": 1,
+  "event": {
+   "type": "issue.changed",
+   "source": "mcp-recipe",
+   "actor": "Олег",
+   "ext": "yt-imp-12",
+   "facts": {
+    "trigger": "issue.changed",
+    "project": "BIL",
+    "changed": "customFields.Due Date",
+    "customFields.Due Date": "2026-12-12 → 2026-12-08",
+    "summary": "issue.changed · BIL-460 Отчёт для инвесторов",
+    "title": "BIL-460 Отчёт для инвесторов",
+    "actor": "Олег"
+   }
+  },
+  "why": "Срок отчёта инвесторам сдвинули ближе"
+ },
+ {
+  "scenario": "tracker-important",
+  "gold": 1,
+  "event": {
+   "type": "issue.changed",
+   "source": "mcp-recipe",
+   "actor": "Миша",
+   "ext": "yt-imp-13",
+   "facts": {
+    "trigger": "issue.changed",
+    "project": "BIL",
+    "changed": "customFields.State",
+    "customFields.State": "Open → Needs decision",
+    "summary": "issue.changed · BIL-462 Выбор схемы шардинга",
+    "title": "BIL-462 Выбор схемы шардинга",
+    "actor": "Миша"
+   }
+  },
+  "why": "Статус «Нужно решение» для Алексея"
+ },
+ {
+  "scenario": "tracker-important",
+  "gold": 1,
+  "event": {
+   "type": "issue.assigned",
+   "source": "mcp-recipe",
+   "actor": "Поддержка Света",
+   "ext": "yt-imp-14",
+   "facts": {
+    "trigger": "issue.assigned",
+    "project": "BIL",
+    "changed": "assignee",
+    "assignee": "Алексей",
+    "summary": "issue.assigned · BIL-470 Организатор не получил выплату",
+    "title": "BIL-470 Организатор не получил выплату",
+    "actor": "Поддержка Света"
+   }
+  },
+  "why": "Эскалация выплат основателю"
+ },
+ {
+  "scenario": "tracker-important",
+  "gold": 1,
+  "event": {
+   "type": "issue.changed",
+   "source": "mcp-recipe",
+   "actor": "Миша",
+   "ext": "yt-imp-15",
+   "facts": {
+    "trigger": "issue.changed",
+    "project": "BIL",
+    "changed": "comment",
+    "comment": "@Алексей нужны права админа, без них стоим",
+    "summary": "issue.changed · BIL-475 Деплой в СПб",
+    "title": "BIL-475 Деплой в СПб",
+    "actor": "Миша"
+   }
+  },
+  "why": "Упоминание Алексея, работа стоит"
+ },
+ {
+  "scenario": "tracker-important",
+  "gold": 1,
+  "event": {
+   "type": "issue.changed",
+   "source": "mcp-recipe",
+   "actor": "Миша",
+   "ext": "yt-imp-16",
+   "facts": {
+    "trigger": "issue.changed",
+    "project": "BIL",
+    "changed": "tags",
+    "tags": "+ release-blocker",
+    "summary": "issue.changed · BIL-480 Релиз 2.14",
+    "title": "BIL-480 Релиз 2.14",
+    "actor": "Миша"
+   }
+  },
+  "why": "Тег release-blocker"
+ },
+ {
+  "scenario": "tracker-important",
+  "gold": 1,
+  "event": {
+   "type": "issue.assigned",
+   "source": "mcp-recipe",
+   "actor": "Миша",
+   "ext": "yt-imp-17",
+   "facts": {
+    "trigger": "issue.assigned",
+    "project": "BIL",
+    "changed": "assignee",
+    "assignee": "Алексей",
+    "summary": "issue.assigned · BIL-485 Утечка токена в логах",
+    "title": "BIL-485 Утечка токена в логах",
+    "actor": "Миша",
+    "customFields.Priority": "Critical"
+   }
+  },
+  "why": "Безопасность, критично"
+ },
+ {
+  "scenario": "tracker-important",
+  "gold": 1,
+  "event": {
+   "type": "issue.assigned",
+   "source": "mcp-recipe",
+   "actor": "Наталья (юрист)",
+   "ext": "yt-imp-18",
+   "facts": {
+    "trigger": "issue.assigned",
+    "project": "BIL",
+    "changed": "assignee",
+    "assignee": "Алексей",
+    "summary": "issue.assigned · BIL-490 Согласовать текст оферты",
+    "title": "BIL-490 Согласовать текст оферты",
+    "actor": "Наталья (юрист)"
+   }
+  },
+  "why": "Юрист ждёт согласования"
+ },
+ {
+  "scenario": "tracker-important",
+  "gold": 1,
+  "event": {
+   "type": "issue.changed",
+   "source": "mcp-recipe",
+   "actor": "Ирина QA",
+   "ext": "yt-imp-19",
+   "facts": {
+    "trigger": "issue.changed",
+    "project": "BIL",
+    "changed": "customFields.State",
+    "customFields.State": "Testing → Failed QA",
+    "summary": "issue.changed · BIL-495 Фикс резервирования мест",
+    "title": "BIL-495 Фикс резервирования мест",
+    "actor": "Ирина QA",
+    "Due Date": "2026-12-05"
+   }
+  },
+  "why": "QA вернул задачу, срок сегодня"
+ },
+ {
+  "scenario": "tracker-important",
+  "gold": 1,
+  "event": {
+   "type": "issue.assigned",
+   "source": "mcp-recipe",
+   "actor": "Миша",
+   "ext": "yt-imp-20",
+   "facts": {
+    "trigger": "issue.assigned",
+    "project": "BIL",
+    "changed": "assignee",
+    "assignee": "Алексей",
+    "summary": "issue.assigned · BIL-500 Деплой в СПб-кластер: нужны права",
+    "title": "BIL-500 Деплой в СПб-кластер: нужны права",
+    "actor": "Миша"
+   }
+  },
+  "why": "Передал Алексею, потому что нужны права"
+ },
+ {
+  "scenario": "tracker-important",
+  "gold": 1,
+  "event": {
+   "type": "issue.assigned",
+   "source": "mcp-recipe",
+   "actor": "Олег",
+   "ext": "yt-imp-21",
+   "facts": {
+    "trigger": "issue.assigned",
+    "project": "BIL",
+    "changed": "assignee",
+    "assignee": "Алексей",
+    "summary": "issue.assigned · BIL-505 Партнёр Sber-Fest просит API-доступ",
+    "title": "BIL-505 Партнёр Sber-Fest просит API-доступ",
+    "actor": "Олег"
+   }
+  },
+  "why": "Решение по крупному партнёру"
+ },
+ {
+  "scenario": "tracker-important",
+  "gold": 1,
+  "event": {
+   "type": "issue.assigned",
+   "source": "mcp-recipe",
+   "actor": "Катя",
+   "ext": "yt-imp-22",
+   "facts": {
+    "trigger": "issue.assigned",
+    "project": "BIL",
+    "changed": "assignee",
+    "assignee": "Алексей",
+    "summary": "issue.assigned · BIL-510 Подтвердить бюджет рекламы",
+    "title": "BIL-510 Подтвердить бюджет рекламы",
+    "actor": "Катя"
+   }
+  },
+  "why": "Нужно утвердить бюджет"
+ },
+ {
+  "scenario": "tracker-important",
+  "gold": 1,
+  "event": {
+   "type": "issue.assigned",
+   "source": "mcp-recipe",
+   "actor": "Миша",
+   "ext": "yt-imp-23",
+   "facts": {
+    "trigger": "issue.assigned",
+    "project": "BIL",
+    "changed": "assignee",
+    "assignee": "Алексей",
+    "summary": "issue.assigned · BIL-515 Решить: Kafka или RabbitMQ",
+    "title": "BIL-515 Решить: Kafka или RabbitMQ",
+    "actor": "Миша",
+    "Type": "Decision"
+   }
+  },
+  "why": "Архитектурное решение"
+ },
+ {
+  "scenario": "tracker-important",
+  "gold": 1,
+  "event": {
+   "type": "issue.changed",
+   "source": "mcp-recipe",
+   "actor": "Ирина QA",
+   "ext": "yt-imp-24",
+   "facts": {
+    "trigger": "issue.changed",
+    "project": "BIL",
+    "changed": "customFields.State",
+    "customFields.State": "Won't fix → Reopened",
+    "summary": "issue.changed · BIL-520 Двойное бронирование мест",
+    "title": "BIL-520 Двойное бронирование мест",
+    "actor": "Ирина QA"
+   }
+  },
+  "why": "QA переоткрыл баг с оверселом"
+ },
+ {
+  "scenario": "tracker-important",
+  "gold": 1,
+  "event": {
+   "type": "issue.changed",
+   "source": "mcp-recipe",
+   "actor": "Миша",
+   "ext": "yt-imp-25",
+   "facts": {
+    "trigger": "issue.changed",
+    "project": "BIL",
+    "changed": "customFields.Priority",
+    "customFields.Priority": "Normal → Blocker",
+    "summary": "issue.changed · BIL-525 Падает чекаут на iOS",
+    "title": "BIL-525 Падает чекаут на iOS",
+    "actor": "Миша"
+   }
+  },
+  "why": "Приоритет Blocker на чекауте"
+ },
+ {
+  "scenario": "tracker-noise",
+  "gold": 0,
+  "event": {
+   "type": "issue.changed",
+   "source": "mcp-recipe",
+   "actor": "Алексей",
+   "ext": "yt-noise-01",
+   "facts": {
+    "trigger": "issue.changed",
+    "project": "BIL",
+    "changed": "customFields.State",
+    "customFields.State": "Testing → Done",
+    "summary": "issue.changed · BIL-301 Обновить карточку события",
+    "title": "BIL-301 Обновить карточку события",
+    "actor": "Алексей"
+   }
+  },
+  "why": "Его собственные задачи закрывает он/агент"
+ },
+ {
+  "scenario": "tracker-noise",
+  "gold": 0,
+  "event": {
+   "type": "issue.changed",
+   "source": "mcp-recipe",
+   "actor": "agent",
+   "ext": "yt-noise-02",
+   "facts": {
+    "trigger": "issue.changed",
+    "project": "BIL",
+    "changed": "customFields.State",
+    "customFields.State": "Testing → Done",
+    "summary": "issue.changed · BIL-302 Рефакторинг промокодов",
+    "title": "BIL-302 Рефакторинг промокодов",
+    "actor": "agent"
+   }
+  },
+  "why": "Агент двигает свою задачу"
+ },
+ {
+  "scenario": "tracker-noise",
+  "gold": 0,
+  "event": {
+   "type": "issue.changed",
+   "source": "mcp-recipe",
+   "actor": "claude-agent",
+   "ext": "yt-noise-03",
+   "facts": {
+    "trigger": "issue.changed",
+    "project": "BIL",
+    "changed": "customFields.State",
+    "customFields.State": "In Progress → Testing",
+    "summary": "issue.changed · BIL-303 Починить таймзону в билетах",
+    "title": "BIL-303 Починить таймзону в билетах",
+    "actor": "claude-agent"
+   }
+  },
+  "why": "Автоматический перевод агентом"
+ },
+ {
+  "scenario": "tracker-noise",
+  "gold": 0,
+  "event": {
+   "type": "issue.changed",
+   "source": "mcp-recipe",
+   "actor": "youtrack-sync-bot",
+   "ext": "yt-noise-04",
+   "facts": {
+    "trigger": "issue.changed",
+    "project": "BIL",
+    "changed": "customFields.State",
+    "customFields.State": "Open → In Progress",
+    "summary": "issue.changed · BIL-304 Синхронизация со Slack",
+    "title": "BIL-304 Синхронизация со Slack",
+    "actor": "youtrack-sync-bot"
+   }
+  },
+  "why": "Статус от sync-бота"
+ },
+ {
+  "scenario": "tracker-noise",
+  "gold": 0,
+  "event": {
+   "type": "issue.changed",
+   "source": "mcp-recipe",
+   "actor": "Миша",
+   "ext": "yt-noise-05",
+   "facts": {
+    "trigger": "issue.changed",
+    "project": "BIL",
+    "changed": "tags",
+    "tags": "+ tech-debt",
+    "summary": "issue.changed · BIL-305 Чистка логов",
+    "title": "BIL-305 Чистка логов",
+    "actor": "Миша"
+   }
+  },
+  "why": "Правка тегов"
+ },
+ {
+  "scenario": "tracker-noise",
+  "gold": 0,
+  "event": {
+   "type": "issue.changed",
+   "source": "mcp-recipe",
+   "actor": "Катя",
+   "ext": "yt-noise-06",
+   "facts": {
+    "trigger": "issue.changed",
+    "project": "BIL",
+    "changed": "customFields.Sprint",
+    "customFields.Sprint": "Backlog → Sprint 48",
+    "summary": "issue.changed · BIL-306 Иконки для приложения",
+    "title": "BIL-306 Иконки для приложения",
+    "actor": "Катя"
+   }
+  },
+  "why": "Планирование спринта"
+ },
+ {
+  "scenario": "tracker-noise",
+  "gold": 0,
+  "event": {
+   "type": "issue.changed",
+   "source": "mcp-recipe",
+   "actor": "Миша",
+   "ext": "yt-noise-07",
+   "facts": {
+    "trigger": "issue.changed",
+    "project": "BIL",
+    "changed": "customFields.Estimation",
+    "customFields.Estimation": "2h → 4h",
+    "summary": "issue.changed · BIL-307 Оптимизация индекса заказов",
+    "title": "BIL-307 Оптимизация индекса заказов",
+    "actor": "Миша"
+   }
+  },
+  "why": "Правка оценки"
+ },
+ {
+  "scenario": "tracker-noise",
+  "gold": 0,
+  "event": {
+   "type": "issue.changed",
+   "source": "mcp-recipe",
+   "actor": "Катя",
+   "ext": "yt-noise-08",
+   "facts": {
+    "trigger": "issue.changed",
+    "project": "BIL",
+    "changed": "customFields.State",
+    "customFields.State": "Open → In Progress",
+    "summary": "issue.changed · BIL-308 Лендинг партнёров",
+    "title": "BIL-308 Лендинг партнёров",
+    "actor": "Катя"
+   }
+  },
+  "why": "Катя взяла свою задачу"
+ },
+ {
+  "scenario": "tracker-noise",
+  "gold": 0,
+  "event": {
+   "type": "issue.assigned",
+   "source": "mcp-recipe",
+   "actor": "Олег",
+   "ext": "yt-noise-09",
+   "facts": {
+    "trigger": "issue.assigned",
+    "project": "BIL",
+    "changed": "assignee",
+    "assignee": "Миша",
+    "summary": "issue.assigned · BIL-309 Подготовить прайс для организаторов",
+    "title": "BIL-309 Подготовить прайс для организаторов",
+    "actor": "Олег"
+   }
+  },
+  "why": "Назначено Мише, Алексея не касается"
+ },
+ {
+  "scenario": "tracker-noise",
+  "gold": 0,
+  "event": {
+   "type": "issue.changed",
+   "source": "mcp-recipe",
+   "actor": "Алексей",
+   "ext": "yt-noise-10",
+   "facts": {
+    "trigger": "issue.changed",
+    "project": "BIL",
+    "changed": "description",
+    "description": "обновлено",
+    "summary": "issue.changed · BIL-310 Идея: геймификация покупки",
+    "title": "BIL-310 Идея: геймификация покупки",
+    "actor": "Алексей"
+   }
+  },
+  "why": "Он сам редактировал описание"
+ },
+ {
+  "scenario": "tracker-noise",
+  "gold": 0,
+  "event": {
+   "type": "issue.changed",
+   "source": "mcp-recipe",
+   "actor": "agent",
+   "ext": "yt-noise-11",
+   "facts": {
+    "trigger": "issue.changed",
+    "project": "BIL",
+    "changed": "customFields.State",
+    "customFields.State": "Open → In Progress",
+    "summary": "issue.changed · BIL-311 Документация API v3",
+    "title": "BIL-311 Документация API v3",
+    "actor": "agent"
+   }
+  },
+  "why": "Агент берёт задачу в работу"
+ },
+ {
+  "scenario": "tracker-noise",
+  "gold": 0,
+  "event": {
+   "type": "issue.changed",
+   "source": "mcp-recipe",
+   "actor": "Миша",
+   "ext": "yt-noise-12",
+   "facts": {
+    "trigger": "issue.changed",
+    "project": "BIL",
+    "changed": "customFields.State",
+    "customFields.State": "In Progress → Done",
+    "summary": "issue.changed · BIL-312 Подзадача: миграция users",
+    "title": "BIL-312 Подзадача: миграция users",
+    "actor": "Миша"
+   }
+  },
+  "why": "Подзадача закрыта, ничего не требуется"
+ },
+ {
+  "scenario": "tracker-noise",
+  "gold": 0,
+  "event": {
+   "type": "issue.changed",
+   "source": "mcp-recipe",
+   "actor": "youtrack-sync-bot",
+   "ext": "yt-noise-13",
+   "facts": {
+    "trigger": "issue.changed",
+    "project": "BIL",
+    "changed": "customFields.Fix versions",
+    "customFields.Fix versions": "+ 2.14",
+    "summary": "issue.changed · BIL-313 Мониторинг билетов",
+    "title": "BIL-313 Мониторинг билетов",
+    "actor": "youtrack-sync-bot"
+   }
+  },
+  "why": "Автоматические версии"
+ },
+ {
+  "scenario": "tracker-noise",
+  "gold": 0,
+  "event": {
+   "type": "issue.assigned",
+   "source": "mcp-recipe",
+   "actor": "Алексей",
+   "ext": "yt-noise-14",
+   "facts": {
+    "trigger": "issue.assigned",
+    "project": "BIL",
+    "changed": "assignee",
+    "assignee": "agent",
+    "summary": "issue.assigned · BIL-314 Проверить логи оплаты вручную",
+    "title": "BIL-314 Проверить логи оплаты вручную",
+    "actor": "Алексей"
+   }
+  },
+  "why": "Алексей сам назначил агенту"
+ },
+ {
+  "scenario": "tracker-noise",
+  "gold": 0,
+  "event": {
+   "type": "issue.changed",
+   "source": "mcp-recipe",
+   "actor": "Катя",
+   "ext": "yt-noise-15",
+   "facts": {
+    "trigger": "issue.changed",
+    "project": "BIL",
+    "changed": "customFields.Priority",
+    "customFields.Priority": "Normal → Minor",
+    "summary": "issue.changed · BIL-315 Фавикон",
+    "title": "BIL-315 Фавикон",
+    "actor": "Катя"
+   }
+  },
+  "why": "Понижение приоритета мелочи"
+ },
+ {
+  "scenario": "tracker-noise",
+  "gold": 0,
+  "event": {
+   "type": "issue.changed",
+   "source": "mcp-recipe",
+   "actor": "Ирина QA",
+   "ext": "yt-noise-16",
+   "facts": {
+    "trigger": "issue.changed",
+    "project": "BIL",
+    "changed": "tags",
+    "tags": "+ regression",
+    "summary": "issue.changed · BIL-316 Тест-кейсы чекаута",
+    "title": "BIL-316 Тест-кейсы чекаута",
+    "actor": "Ирина QA"
+   }
+  },
+  "why": "Метка"
+ },
+ {
+  "scenario": "tracker-noise",
+  "gold": 0,
+  "event": {
+   "type": "issue.changed",
+   "source": "mcp-recipe",
+   "actor": "Катя",
+   "ext": "yt-noise-17",
+   "facts": {
+    "trigger": "issue.changed",
+    "project": "BIL",
+    "changed": "customFields.Due Date",
+    "customFields.Due Date": "2026-12-05",
+    "summary": "issue.changed · BIL-317 Дизайн-система v2",
+    "title": "BIL-317 Дизайн-система v2",
+    "actor": "Катя"
+   }
+  },
+  "why": "Задача Кати, её срок сегодня (чужой дедлайн)"
+ },
+ {
+  "scenario": "tracker-noise",
+  "gold": 0,
+  "event": {
+   "type": "issue.changed",
+   "source": "mcp-recipe",
+   "actor": "Алексей",
+   "ext": "yt-noise-18",
+   "facts": {
+    "trigger": "issue.changed",
+    "project": "BIL",
+    "changed": "customFields.State",
+    "customFields.State": "Open → Done",
+    "summary": "issue.changed · BIL-318 Подписать акт сверки",
+    "title": "BIL-318 Подписать акт сверки",
+    "actor": "Алексей"
+   }
+  },
+  "why": "Сам закрыл свою задачу"
+ },
+ {
+  "scenario": "tracker-noise",
+  "gold": 0,
+  "event": {
+   "type": "issue.changed",
+   "source": "mcp-recipe",
+   "actor": "Миша",
+   "ext": "yt-noise-19",
+   "facts": {
+    "trigger": "issue.changed",
+    "project": "BIL",
+    "changed": "customFields.Assignee",
+    "customFields.Assignee": "Миша → Миша",
+    "summary": "issue.changed · BIL-319 Обновить зависимости",
+    "title": "BIL-319 Обновить зависимости",
+    "actor": "Миша"
+   }
+  },
+  "why": "Пустое изменение"
+ },
+ {
+  "scenario": "tracker-noise",
+  "gold": 0,
+  "event": {
+   "type": "issue.changed",
+   "source": "mcp-recipe",
+   "actor": "agent",
+   "ext": "yt-noise-20",
+   "facts": {
+    "trigger": "issue.changed",
+    "project": "BIL",
+    "changed": "customFields.State",
+    "customFields.State": "Testing → Done",
+    "summary": "issue.changed · BIL-320 Отчёт по выручке за ноябрь",
+    "title": "BIL-320 Отчёт по выручке за ноябрь",
+    "actor": "agent"
+   }
+  },
+  "why": "Агент закрыл задачу Алексея, шум"
+ },
+ {
+  "scenario": "tracker-noise",
+  "gold": 0,
+  "event": {
+   "type": "issue.changed",
+   "source": "mcp-recipe",
+   "actor": "Олег",
+   "ext": "yt-noise-21",
+   "facts": {
+    "trigger": "issue.changed",
+    "project": "BIL",
+    "changed": "customFields.Type",
+    "customFields.Type": "Task → Epic",
+    "summary": "issue.changed · BIL-321 Холодные письма",
+    "title": "BIL-321 Холодные письма",
+    "actor": "Олег"
+   }
+  },
+  "why": "Смена типа"
+ },
+ {
+  "scenario": "tracker-noise",
+  "gold": 0,
+  "event": {
+   "type": "issue.changed",
+   "source": "mcp-recipe",
+   "actor": "youtrack-sync-bot",
+   "ext": "yt-noise-22",
+   "facts": {
+    "trigger": "issue.changed",
+    "project": "BIL",
+    "changed": "links",
+    "links": "+ relates to MR !884",
+    "summary": "issue.changed · BIL-322 Sync: GitLab MR !884",
+    "title": "BIL-322 Sync: GitLab MR !884",
+    "actor": "youtrack-sync-bot"
+   }
+  },
+  "why": "Автоматическая ссылка"
+ },
+ {
+  "scenario": "tracker-noise",
+  "gold": 0,
+  "event": {
+   "type": "issue.changed",
+   "source": "mcp-recipe",
+   "actor": "Миша",
+   "ext": "yt-noise-23",
+   "facts": {
+    "trigger": "issue.changed",
+    "project": "BIL",
+    "changed": "customFields.State",
+    "customFields.State": "Open → Won't fix",
+    "summary": "issue.changed · BIL-323 Баг: подсветка в тёмной теме",
+    "title": "BIL-323 Баг: подсветка в тёмной теме",
+    "actor": "Миша"
+   }
+  },
+  "why": "Низкая важность"
+ },
+ {
+  "scenario": "tracker-noise",
+  "gold": 0,
+  "event": {
+   "type": "issue.changed",
+   "source": "mcp-recipe",
+   "actor": "Алексей",
+   "ext": "yt-noise-24",
+   "facts": {
+    "trigger": "issue.changed",
+    "project": "BIL",
+    "changed": "customFields.State",
+    "customFields.State": "In Progress → Done",
+    "summary": "issue.changed · BIL-324 Спросить у юриста про оферту",
+    "title": "BIL-324 Спросить у юриста про оферту",
+    "actor": "Алексей"
+   }
+  },
+  "why": "Алексей сам закрыл"
+ },
+ {
+  "scenario": "tracker-noise",
+  "gold": 0,
+  "event": {
+   "type": "issue.changed",
+   "source": "mcp-recipe",
+   "actor": "Катя",
+   "ext": "yt-noise-25",
+   "facts": {
+    "trigger": "issue.changed",
+    "project": "BIL",
+    "changed": "customFields.Assignee",
+    "customFields.Assignee": "Катя → Катя (Design)",
+    "summary": "issue.changed · BIL-325 Баннер к Новому году",
+    "title": "BIL-325 Баннер к Новому году",
+    "actor": "Катя"
+   }
+  },
+  "why": "Переименование исполнителя"
+ },
+ {
+  "scenario": "crm-important",
+  "gold": 1,
+  "event": {
+   "type": "deal.changed",
+   "source": "mcp:crm",
+   "actor": "Олег",
+   "ext": "crm-imp-01",
+   "facts": {
+    "trigger": "deal.changed",
+    "summary": "deal.changed · Концерт-Холл → Договор (ждёт подписи Алексея)",
+    "stage": "Договор",
+    "assignee": "Алексей"
+   }
+  },
+  "why": "Сделка в договоре, нужна подпись основателя"
+ },
+ {
+  "scenario": "crm-important",
+  "gold": 1,
+  "event": {
+   "type": "task.created",
+   "source": "mcp:crm",
+   "actor": "Олег",
+   "ext": "crm-imp-02",
+   "facts": {
+    "trigger": "task.created",
+    "summary": "task.created · Подписать допсоглашение с Ночной Джаз (срок сегодня)",
+    "stage": "Договор",
+    "assignee": "Алексей",
+    "due": "2026-12-05"
+   }
+  },
+  "why": "Задача на сегодня на Алексея"
+ },
+ {
+  "scenario": "crm-important",
+  "gold": 1,
+  "event": {
+   "type": "entity.changed",
+   "source": "mcp:crm",
+   "actor": "Олег",
+   "ext": "crm-imp-03",
+   "facts": {
+    "trigger": "entity.changed",
+    "summary": "entity.changed · Ночной Джаз: риск оттока, оборот 8 млн/мес, просит расторгнуть",
+    "stage": "Удержание",
+    "assignee": "Алексей"
+   }
+  },
+  "why": "Крупный партнёр хочет уйти"
+ },
+ {
+  "scenario": "crm-important",
+  "gold": 1,
+  "event": {
+   "type": "deal.changed",
+   "source": "mcp:crm",
+   "actor": "Олег",
+   "ext": "crm-imp-04",
+   "facts": {
+    "trigger": "deal.changed",
+    "summary": "deal.changed · Афиша Плюс 12 млн: Переговоры → Отказ",
+    "stage": "Отказ",
+    "assignee": "Алексей"
+   }
+  },
+  "why": "Крупная сделка потеряна"
+ },
+ {
+  "scenario": "crm-important",
+  "gold": 1,
+  "event": {
+   "type": "task.created",
+   "source": "mcp:crm",
+   "actor": "Олег",
+   "ext": "crm-imp-05",
+   "facts": {
+    "trigger": "task.created",
+    "summary": "task.created · Позвонить основателю Sber-Fest до 18:00",
+    "stage": "Переговоры",
+    "assignee": "Алексей",
+    "due": "2026-12-05"
+   }
+  },
+  "why": "Звонок сегодня основателю партнёра"
+ },
+ {
+  "scenario": "crm-important",
+  "gold": 1,
+  "event": {
+   "type": "entity.changed",
+   "source": "mcp:crm",
+   "actor": "Форма на сайте",
+   "ext": "crm-imp-06",
+   "facts": {
+    "trigger": "entity.changed",
+    "summary": "entity.changed · Новый лид: федеральный оператор, 50 млн/год",
+    "stage": "Новый",
+    "assignee": "Алексей"
+   }
+  },
+  "why": "Очень крупный входящий лид назначен ему"
+ },
+ {
+  "scenario": "crm-important",
+  "gold": 1,
+  "event": {
+   "type": "deal.changed",
+   "source": "mcp:crm",
+   "actor": "Олег",
+   "ext": "crm-imp-07",
+   "facts": {
+    "trigger": "deal.changed",
+    "summary": "deal.changed · Фестиваль-Холдинг: согласование комиссии (нужно решение основателя)",
+    "stage": "Согласование",
+    "assignee": "Алексей"
+   }
+  },
+  "why": "Решение по комиссии"
+ },
+ {
+  "scenario": "crm-important",
+  "gold": 1,
+  "event": {
+   "type": "task.created",
+   "source": "mcp:crm",
+   "actor": "Олег",
+   "ext": "crm-imp-08",
+   "facts": {
+    "trigger": "task.created",
+    "summary": "task.created · Подготовить КП для TopTickets (срок завтра 10:00)",
+    "stage": "Переговоры",
+    "assignee": "Алексей",
+    "due": "2026-12-06"
+   }
+  },
+  "why": "Срок завтра утром, назначено ему"
+ },
+ {
+  "scenario": "crm-important",
+  "gold": 1,
+  "event": {
+   "type": "entity.changed",
+   "source": "mcp:crm",
+   "actor": "CRM health",
+   "ext": "crm-imp-09",
+   "facts": {
+    "trigger": "entity.changed",
+    "summary": "entity.changed · Health score партнёра «Арена Север» упал в Red (топ-10)",
+    "stage": "Активный",
+    "assignee": "Алексей"
+   }
+  },
+  "why": "Топ-партнёр в красной зоне"
+ },
+ {
+  "scenario": "crm-important",
+  "gold": 1,
+  "event": {
+   "type": "deal.changed",
+   "source": "mcp:crm",
+   "actor": "Олег",
+   "ext": "crm-imp-10",
+   "facts": {
+    "trigger": "deal.changed",
+    "summary": "deal.changed · Пилот → Договор: индивидуальная комиссия 7%, нужен апрув",
+    "stage": "Договор",
+    "assignee": "Алексей"
+   }
+  },
+  "why": "Нестандартная комиссия требует апрува"
+ },
+ {
+  "scenario": "crm-important",
+  "gold": 1,
+  "event": {
+   "type": "task.created",
+   "source": "mcp:crm",
+   "actor": "Oleg",
+   "ext": "crm-imp-11",
+   "facts": {
+    "trigger": "task.created",
+    "summary": "task.created · Review the partnership terms with Gala Events, due today",
+    "stage": "Договор",
+    "assignee": "Алексей",
+    "due": "2026-12-05"
+   }
+  },
+  "why": "Английская задача с дедлайном сегодня"
+ },
+ {
+  "scenario": "crm-important",
+  "gold": 1,
+  "event": {
+   "type": "task.created",
+   "source": "mcp:crm",
+   "actor": "Олег",
+   "ext": "crm-imp-12",
+   "facts": {
+    "trigger": "task.created",
+    "summary": "task.created · Выставить счёт до 23:59 сегодня",
+    "stage": "Оплата",
+    "assignee": "Алексей",
+    "due": "2026-12-05"
+   }
+  },
+  "why": "Дедлайн в конце суток, назначен ему"
+ },
+ {
+  "scenario": "crm-important",
+  "gold": 1,
+  "event": {
+   "type": "deal.changed",
+   "source": "mcp:crm",
+   "actor": "Олег",
+   "ext": "crm-imp-13",
+   "facts": {
+    "trigger": "deal.changed",
+    "summary": "deal.changed · Фестиваль-Холдинг 20 млн: → Выиграна",
+    "stage": "Выиграна",
+    "assignee": "Алексей"
+   }
+  },
+  "why": "Крупная победа, основателю важно видеть"
+ },
+ {
+  "scenario": "crm-important",
+  "gold": 1,
+  "event": {
+   "type": "task.created",
+   "source": "mcp:crm",
+   "actor": "Олег",
+   "ext": "crm-imp-14",
+   "facts": {
+    "trigger": "task.created",
+    "summary": "task.created · Эскалация: организатор грозит уйти к конкуренту",
+    "stage": "Удержание",
+    "assignee": "Алексей"
+   }
+  },
+  "why": "Эскалация переназначена на него"
+ },
+ {
+  "scenario": "crm-important",
+  "gold": 1,
+  "event": {
+   "type": "entity.changed",
+   "source": "mcp:crm",
+   "actor": "Олег",
+   "ext": "crm-imp-15",
+   "facts": {
+    "trigger": "entity.changed",
+    "summary": "entity.changed · Заметка: партнёр сообщил, что с 15.12 переходит на другую платформу",
+    "stage": "Удержание",
+    "assignee": "Алексей"
+   }
+  },
+  "why": "Риск потери партнёра с датой"
+ },
+ {
+  "scenario": "crm-important",
+  "gold": 1,
+  "event": {
+   "type": "task.created",
+   "source": "mcp:crm",
+   "actor": "CRM",
+   "ext": "crm-imp-16",
+   "facts": {
+    "trigger": "task.created",
+    "summary": "task.created · Согласовать договор (просрочено на 2 дня)",
+    "stage": "Договор",
+    "assignee": "Алексей"
+   }
+  },
+  "why": "Просрочено, на нём"
+ },
+ {
+  "scenario": "crm-important",
+  "gold": 1,
+  "event": {
+   "type": "deal.changed",
+   "source": "mcp:crm",
+   "actor": "Олег",
+   "ext": "crm-imp-17",
+   "facts": {
+    "trigger": "deal.changed",
+    "summary": "deal.changed · Парк Культуры → договр (ждёт подпись)",
+    "stage": "Договор",
+    "assignee": "Алексей"
+   }
+  },
+  "why": "Опечатка, но стадия договор"
+ },
+ {
+  "scenario": "crm-important",
+  "gold": 1,
+  "event": {
+   "type": "task.created",
+   "source": "mcp:crm",
+   "actor": "Олег",
+   "ext": "crm-imp-18",
+   "facts": {
+    "trigger": "task.created",
+    "summary": "task.created · Нужно решение Алексея по скидке на 3 мероприятия, партнёр ждёт до завтра",
+    "stage": "Переговоры",
+    "assignee": "Алексей"
+   }
+  },
+  "why": "Решение до завтра"
+ },
+ {
+  "scenario": "crm-important",
+  "gold": 1,
+  "event": {
+   "type": "entity.changed",
+   "source": "mcp:crm",
+   "actor": "Света (поддержка)",
+   "ext": "crm-imp-19",
+   "facts": {
+    "trigger": "entity.changed",
+    "summary": "entity.changed · Партнёр просит возврат 400 000 ₽, эскалация",
+    "stage": "Спор",
+    "assignee": "Алексей"
+   }
+  },
+  "why": "Крупный возврат с эскалацией"
+ },
+ {
+  "scenario": "crm-important",
+  "gold": 1,
+  "event": {
+   "type": "deal.changed",
+   "source": "mcp:crm",
+   "actor": "Олег",
+   "ext": "crm-imp-20",
+   "facts": {
+    "trigger": "deal.changed",
+    "summary": "deal.changed · Лето-Фест → Подписание у нотариуса в понедельник",
+    "stage": "Подписание",
+    "assignee": "Алексей"
+   }
+  },
+  "why": "Присутствие Алексея нужно в понедельник"
+ },
+ {
+  "scenario": "crm-important",
+  "gold": 1,
+  "event": {
+   "type": "task.created",
+   "source": "mcp:crm",
+   "actor": "Олег",
+   "ext": "crm-imp-21",
+   "facts": {
+    "trigger": "task.created",
+    "summary": "task.created · Подготовить метрики по партнёрам для инвесторов (во вторник на след. неделе)",
+    "stage": "Внутреннее",
+    "assignee": "Алексей",
+    "due": "2026-12-08"
+   }
+  },
+  "why": "Задача на след. неделю про инвесторов"
+ },
+ {
+  "scenario": "crm-important",
+  "gold": 1,
+  "event": {
+   "type": "entity.changed",
+   "source": "mcp:crm",
+   "actor": "CRM",
+   "ext": "crm-imp-22",
+   "facts": {
+    "trigger": "entity.changed",
+    "summary": "entity.changed · Топ-партнёр: контракт истекает через 7 дней",
+    "stage": "Активный",
+    "assignee": "Алексей"
+   }
+  },
+  "why": "Истекает контракт топ-партнёра"
+ },
+ {
+  "scenario": "crm-important",
+  "gold": 1,
+  "event": {
+   "type": "deal.changed",
+   "source": "mcp:crm",
+   "actor": "Олег",
+   "ext": "crm-imp-23",
+   "facts": {
+    "trigger": "deal.changed",
+    "summary": "deal.changed · Пилот → Договор, 15 млн, подписание Алексеем",
+    "stage": "Договор",
+    "assignee": "Алексей"
+   }
+  },
+  "why": "Крупный договор на подпись"
+ },
+ {
+  "scenario": "crm-important",
+  "gold": 1,
+  "event": {
+   "type": "task.created",
+   "source": "mcp:crm",
+   "actor": "Олег",
+   "ext": "crm-imp-24",
+   "facts": {
+    "trigger": "task.created",
+    "summary": "task.created · Ответить банку по лимитам эквайринга до 12:00",
+    "stage": "Внутреннее",
+    "assignee": "Алексей",
+    "due": "2026-12-05"
+   }
+  },
+  "why": "Банк ждёт ответа сегодня"
+ },
+ {
+  "scenario": "crm-important",
+  "gold": 1,
+  "event": {
+   "type": "entity.changed",
+   "source": "mcp:crm",
+   "actor": "Света (поддержка)",
+   "ext": "crm-imp-25",
+   "facts": {
+    "trigger": "entity.changed",
+    "summary": "entity.changed · Жалоба ключевого партнёра на задержку выплат",
+    "stage": "Спор",
+    "assignee": "Алексей"
+   }
+  },
+  "why": "Жалоба ключевого партнёра"
+ },
+ {
+  "scenario": "crm-noise",
+  "gold": 0,
+  "event": {
+   "type": "task.created",
+   "source": "mcp:crm",
+   "actor": "Олег",
+   "ext": "crm-noise-01",
+   "facts": {
+    "trigger": "task.created",
+    "summary": "task.created · Позвонить ИП Смирнову завтра",
+    "stage": "Лид",
+    "assignee": "Олег"
+   }
+  },
+  "why": "Задача Олега, ему ничего не надо"
+ },
+ {
+  "scenario": "crm-noise",
+  "gold": 0,
+  "event": {
+   "type": "entity.changed",
+   "source": "mcp:crm",
+   "actor": "Enrichment bot",
+   "ext": "crm-noise-02",
+   "facts": {
+    "trigger": "entity.changed",
+    "summary": "entity.changed · Обогащение: найден ИНН 7701234567",
+    "stage": "Лид",
+    "assignee": "Олег"
+   }
+  },
+  "why": "Автообогащение"
+ },
+ {
+  "scenario": "crm-noise",
+  "gold": 0,
+  "event": {
+   "type": "entity.changed",
+   "source": "mcp:crm",
+   "actor": "Олег",
+   "ext": "crm-noise-03",
+   "facts": {
+    "trigger": "entity.changed",
+    "summary": "entity.changed · Телефон приведён к формату +7",
+    "stage": "Лид",
+    "assignee": "Олег"
+   }
+  },
+  "why": "Правка поля"
+ },
+ {
+  "scenario": "crm-noise",
+  "gold": 0,
+  "event": {
+   "type": "entity.changed",
+   "source": "mcp:crm",
+   "actor": "Enrichment bot",
+   "ext": "crm-noise-04",
+   "facts": {
+    "trigger": "entity.changed",
+    "summary": "entity.changed · Обогащение: сотрудников 11–50",
+    "stage": "Лид",
+    "assignee": "Олег"
+   }
+  },
+  "why": "Автообогащение"
+ },
+ {
+  "scenario": "crm-noise",
+  "gold": 0,
+  "event": {
+   "type": "deal.changed",
+   "source": "mcp:crm",
+   "actor": "Олег",
+   "ext": "crm-noise-05",
+   "facts": {
+    "trigger": "deal.changed",
+    "summary": "deal.changed · Малый партнёр: Лид → Квалификация",
+    "stage": "Квалификация",
+    "assignee": "Олег"
+   }
+  },
+  "why": "Мелкая стадия у Олега"
+ },
+ {
+  "scenario": "crm-noise",
+  "gold": 0,
+  "event": {
+   "type": "entity.changed",
+   "source": "mcp:crm",
+   "actor": "Олег",
+   "ext": "crm-noise-06",
+   "facts": {
+    "trigger": "entity.changed",
+    "summary": "entity.changed · Заметка: созвон 15 минут, перезвонить в пн",
+    "stage": "Лид",
+    "assignee": "Олег"
+   }
+  },
+  "why": "Заметка Олега"
+ },
+ {
+  "scenario": "crm-noise",
+  "gold": 0,
+  "event": {
+   "type": "entity.changed",
+   "source": "mcp:crm",
+   "actor": "Олег",
+   "ext": "crm-noise-07",
+   "facts": {
+    "trigger": "entity.changed",
+    "summary": "entity.changed · Тег «театры» добавлен",
+    "stage": "Лид",
+    "assignee": "Олег"
+   }
+  },
+  "why": "Тег"
+ },
+ {
+  "scenario": "crm-noise",
+  "gold": 0,
+  "event": {
+   "type": "task.created",
+   "source": "mcp:crm",
+   "actor": "Олег",
+   "ext": "crm-noise-08",
+   "facts": {
+    "trigger": "task.created",
+    "summary": "task.created · Отправить прайс клиенту (Омск)",
+    "stage": "Лид",
+    "assignee": "Олег"
+   }
+  },
+  "why": "Рутина Олега"
+ },
+ {
+  "scenario": "crm-noise",
+  "gold": 0,
+  "event": {
+   "type": "task.created",
+   "source": "mcp:crm",
+   "actor": "Олег",
+   "ext": "crm-noise-09",
+   "facts": {
+    "trigger": "task.created",
+    "summary": "task.created · Прислать логотипы маркетологу",
+    "stage": "Квалификация",
+    "assignee": "Маркетолог Дарья"
+   }
+  },
+  "why": "Назначено другому, без действий"
+ },
+ {
+  "scenario": "crm-noise",
+  "gold": 0,
+  "event": {
+   "type": "entity.changed",
+   "source": "mcp:crm",
+   "actor": "CRM import",
+   "ext": "crm-noise-10",
+   "facts": {
+    "trigger": "entity.changed",
+    "summary": "entity.changed · Синхронизация: обновлено 340 записей",
+    "stage": "-",
+    "assignee": "-"
+   }
+  },
+  "why": "Системный импорт"
+ },
+ {
+  "scenario": "crm-noise",
+  "gold": 0,
+  "event": {
+   "type": "entity.changed",
+   "source": "mcp:crm",
+   "actor": "Enrichment bot",
+   "ext": "crm-noise-11",
+   "facts": {
+    "trigger": "entity.changed",
+    "summary": "entity.changed · Сайт компании обновлён",
+    "stage": "Лид",
+    "assignee": "Олег"
+   }
+  },
+  "why": "Автоправка поля"
+ },
+ {
+  "scenario": "crm-noise",
+  "gold": 0,
+  "event": {
+   "type": "task.created",
+   "source": "mcp:crm",
+   "actor": "Олег",
+   "ext": "crm-noise-12",
+   "facts": {
+    "trigger": "task.created",
+    "summary": "task.created · Закрыта задача: отправил договор клиенту",
+    "stage": "Договор",
+    "assignee": "Олег"
+   }
+  },
+  "why": "Закрытие задачи Олегом"
+ },
+ {
+  "scenario": "crm-noise",
+  "gold": 0,
+  "event": {
+   "type": "deal.changed",
+   "source": "mcp:crm",
+   "actor": "Олег",
+   "ext": "crm-noise-13",
+   "facts": {
+    "trigger": "deal.changed",
+    "summary": "deal.changed · Сумма сделки 12 000 → 15 000 ₽",
+    "stage": "Квалификация",
+    "assignee": "Олег"
+   }
+  },
+  "why": "Мелкая правка суммы"
+ },
+ {
+  "scenario": "crm-noise",
+  "gold": 0,
+  "event": {
+   "type": "entity.changed",
+   "source": "mcp:crm",
+   "actor": "Enrichment bot",
+   "ext": "crm-noise-14",
+   "facts": {
+    "trigger": "entity.changed",
+    "summary": "entity.changed · Должность контакта обновлена",
+    "stage": "Лид",
+    "assignee": "Олег"
+   }
+  },
+  "why": "Автообогащение"
+ },
+ {
+  "scenario": "crm-noise",
+  "gold": 0,
+  "event": {
+   "type": "deal.changed",
+   "source": "mcp:crm",
+   "actor": "Олег",
+   "ext": "crm-noise-15",
+   "facts": {
+    "trigger": "deal.changed",
+    "summary": "deal.changed · Маленький организатор: Квалификация → Переговоры",
+    "stage": "Переговоры",
+    "assignee": "Олег"
+   }
+  },
+  "why": "Рутинное движение мелкой сделки"
+ },
+ {
+  "scenario": "crm-noise",
+  "gold": 0,
+  "event": {
+   "type": "entity.changed",
+   "source": "mcp:crm",
+   "actor": "CRM",
+   "ext": "crm-noise-16",
+   "facts": {
+    "trigger": "entity.changed",
+    "summary": "entity.changed · Сегмент пересчитан автоматически",
+    "stage": "-",
+    "assignee": "-"
+   }
+  },
+  "why": "Автопересчёт"
+ },
+ {
+  "scenario": "crm-noise",
+  "gold": 0,
+  "event": {
+   "type": "task.created",
+   "source": "mcp:crm",
+   "actor": "CRM bot",
+   "ext": "crm-noise-17",
+   "facts": {
+    "trigger": "task.created",
+    "summary": "task.created · Утренняя сводка воронки",
+    "stage": "-",
+    "assignee": "Олег"
+   }
+  },
+  "why": "Служебная задача Олега"
+ },
+ {
+  "scenario": "crm-noise",
+  "gold": 0,
+  "event": {
+   "type": "entity.changed",
+   "source": "mcp:crm",
+   "actor": "Gmail sync",
+   "ext": "crm-noise-18",
+   "facts": {
+    "trigger": "entity.changed",
+    "summary": "entity.changed · Письмо привязано к компании",
+    "stage": "Лид",
+    "assignee": "Олег"
+   }
+  },
+  "why": "Лог письма"
+ },
+ {
+  "scenario": "crm-noise",
+  "gold": 0,
+  "event": {
+   "type": "entity.changed",
+   "source": "mcp:crm",
+   "actor": "CRM",
+   "ext": "crm-noise-19",
+   "facts": {
+    "trigger": "entity.changed",
+    "summary": "entity.changed · Дубликат объединён автоматически",
+    "stage": "-",
+    "assignee": "-"
+   }
+  },
+  "why": "Автослияние"
+ },
+ {
+  "scenario": "crm-noise",
+  "gold": 0,
+  "event": {
+   "type": "task.created",
+   "source": "mcp:crm",
+   "actor": "Олег",
+   "ext": "crm-noise-20",
+   "facts": {
+    "trigger": "task.created",
+    "summary": "task.created · СРОЧНО!!! позвонить сегодня до обеда в «Ритм»",
+    "stage": "Лид",
+    "assignee": "Олег"
+   }
+  },
+  "why": "Звучит срочно, но задача Олега"
+ },
+ {
+  "scenario": "crm-noise",
+  "gold": 0,
+  "event": {
+   "type": "deal.changed",
+   "source": "mcp:crm",
+   "actor": "Олег",
+   "ext": "crm-noise-21",
+   "facts": {
+    "trigger": "deal.changed",
+    "summary": "deal.changed · Мелкий организатор 30 000 ₽: → Отказ",
+    "stage": "Отказ",
+    "assignee": "Олег"
+   }
+  },
+  "why": "Мелкая потеря"
+ },
+ {
+  "scenario": "crm-noise",
+  "gold": 0,
+  "event": {
+   "type": "task.created",
+   "source": "mcp:crm",
+   "actor": "Олег",
+   "ext": "crm-noise-22",
+   "facts": {
+    "trigger": "task.created",
+    "summary": "task.created · Срок звонка перенесён на пятницу",
+    "stage": "Лид",
+    "assignee": "Олег"
+   }
+  },
+  "why": "Перенос срока задачи Олега"
+ },
+ {
+  "scenario": "crm-noise",
+  "gold": 0,
+  "event": {
+   "type": "entity.changed",
+   "source": "mcp:crm",
+   "actor": "Олег",
+   "ext": "crm-noise-23",
+   "facts": {
+    "trigger": "entity.changed",
+    "summary": "entity.changed · Адрес компании изменён",
+    "stage": "Лид",
+    "assignee": "Олег"
+   }
+  },
+  "why": "Правка поля"
+ },
+ {
+  "scenario": "crm-noise",
+  "gold": 0,
+  "event": {
+   "type": "entity.changed",
+   "source": "mcp:crm",
+   "actor": "Олег",
+   "ext": "crm-noise-24",
+   "facts": {
+    "trigger": "entity.changed",
+    "summary": "entity.changed · Касание записано: Telegram, 5 минут",
+    "stage": "Квалификация",
+    "assignee": "Олег"
+   }
+  },
+  "why": "Лог касания"
+ },
+ {
+  "scenario": "crm-noise",
+  "gold": 0,
+  "event": {
+   "type": "deal.changed",
+   "source": "mcp:crm",
+   "actor": "Форма на сайте",
+   "ext": "crm-noise-25",
+   "facts": {
+    "trigger": "deal.changed",
+    "summary": "deal.changed · Новый → Лид (автоматически по форме)",
+    "stage": "Лид",
+    "assignee": "Олег"
+   }
+  },
+  "why": "Автопереход"
+ },
+ {
+  "scenario": "calendar-important",
+  "gold": 1,
+  "event": {
+   "type": "event.changed",
+   "source": "mcp:calendar",
+   "actor": "Дмитрий (Seed Fund)",
+   "ext": "cal-imp-01",
+   "facts": {
+    "trigger": "event.changed",
+    "summary": "Встреча с инвестором (перенесено на завтра утро)",
+    "start": "2026-12-06T09:00:00+03:00",
+    "organizer": "Дмитрий (Seed Fund)"
+   }
+  },
+  "why": "Перенос инвестора на завтра"
+ },
+ {
+  "scenario": "calendar-important",
+  "gold": 1,
+  "event": {
+   "type": "event.new",
+   "source": "mcp:calendar",
+   "actor": "Ирина (Культурный Код)",
+   "ext": "cal-imp-02",
+   "facts": {
+    "trigger": "event.new",
+    "summary": "Встреча с партнёром «Концерт-Холл»",
+    "start": "2026-12-05T17:00:00+03:00",
+    "organizer": "Ирина (Культурный Код)"
+   }
+  },
+  "why": "Новая встреча с партнёром сегодня"
+ },
+ {
+  "scenario": "calendar-important",
+  "gold": 1,
+  "event": {
+   "type": "event.new",
+   "source": "mcp:calendar",
+   "actor": "Деканат",
+   "ext": "cal-imp-03",
+   "facts": {
+    "trigger": "event.new",
+    "summary": "Экзамен по эконометрике",
+    "start": "2026-12-10T10:00:00+03:00",
+    "organizer": "Деканат"
+   }
+  },
+  "why": "Назначен экзамен магистра"
+ },
+ {
+  "scenario": "calendar-important",
+  "gold": 1,
+  "event": {
+   "type": "event.new",
+   "source": "mcp:calendar",
+   "actor": "Менеджер банка",
+   "ext": "cal-imp-04",
+   "facts": {
+    "trigger": "event.new",
+    "summary": "Встреча с банком: лимиты эквайринга",
+    "start": "2026-12-06T11:00:00+03:00",
+    "organizer": "Менеджер банка"
+   }
+  },
+  "why": "Банк завтра"
+ },
+ {
+  "scenario": "calendar-important",
+  "gold": 1,
+  "event": {
+   "type": "event.new",
+   "source": "mcp:calendar",
+   "actor": "Наталья (юрист)",
+   "ext": "cal-imp-05",
+   "facts": {
+    "trigger": "event.new",
+    "summary": "Подписание договора с Фестиваль-Холдинг",
+    "start": "2026-12-05T15:00:00+03:00",
+    "organizer": "Наталья (юрист)"
+   }
+  },
+  "why": "Подписание сегодня"
+ },
+ {
+  "scenario": "calendar-important",
+  "gold": 1,
+  "event": {
+   "type": "event.changed",
+   "source": "mcp:calendar",
+   "actor": "Миша",
+   "ext": "cal-imp-06",
+   "facts": {
+    "trigger": "event.changed",
+    "summary": "Разбор инцидента платежей (сдвинули на 2 часа раньше)",
+    "start": "2026-12-05T14:00:00+03:00",
+    "organizer": "Миша"
+   }
+  },
+  "why": "Встреча перенесена раньше, сегодня"
+ },
+ {
+  "scenario": "calendar-important",
+  "gold": 1,
+  "event": {
+   "type": "event.new",
+   "source": "mcp:calendar",
+   "actor": "Миша",
+   "ext": "cal-imp-07",
+   "facts": {
+    "trigger": "event.new",
+    "summary": "Post-mortem: падение чекаута",
+    "start": "2026-12-05T18:30:00+03:00",
+    "organizer": "Миша"
+   }
+  },
+  "why": "Разбор инцидента сегодня, его зовут"
+ },
+ {
+  "scenario": "calendar-important",
+  "gold": 1,
+  "event": {
+   "type": "event.new",
+   "source": "mcp:calendar",
+   "actor": "Partner Dubai",
+   "ext": "cal-imp-08",
+   "facts": {
+    "trigger": "event.new",
+    "summary": "Созвон с партнёром из Дубая 18:00 GST",
+    "start": "2026-12-05T18:00:00+04:00",
+    "organizer": "Partner Dubai"
+   }
+  },
+  "why": "Другой часовой пояс, встреча сегодня"
+ },
+ {
+  "scenario": "calendar-important",
+  "gold": 1,
+  "event": {
+   "type": "event.new",
+   "source": "mcp:calendar",
+   "actor": "Научрук Соколов",
+   "ext": "cal-imp-09",
+   "facts": {
+    "trigger": "event.new",
+    "summary": "Сдача отчёта (дедлайн 00:00)",
+    "start": "2026-12-06T00:00:00+03:00",
+    "organizer": "Научрук Соколов"
+   }
+  },
+  "why": "Дедлайн на полночь"
+ },
+ {
+  "scenario": "calendar-important",
+  "gold": 1,
+  "event": {
+   "type": "event.new",
+   "source": "mcp:calendar",
+   "actor": "Олег",
+   "ext": "cal-imp-10",
+   "facts": {
+    "trigger": "event.new",
+    "summary": "Переговоры с крупным организатором",
+    "start": "2026-12-06T10:00:00+03:00",
+    "organizer": "Олег"
+   }
+  },
+  "why": "Завтра, ключевая встреча"
+ },
+ {
+  "scenario": "calendar-important",
+  "gold": 1,
+  "event": {
+   "type": "event.new",
+   "source": "mcp:calendar",
+   "actor": "Научрук Соколов",
+   "ext": "cal-imp-11",
+   "facts": {
+    "trigger": "event.new",
+    "summary": "Консультация по магистерской",
+    "start": "2026-12-06T16:00:00+03:00",
+    "organizer": "Научрук Соколов"
+   }
+  },
+  "why": "Консультация завтра"
+ },
+ {
+  "scenario": "calendar-important",
+  "gold": 1,
+  "event": {
+   "type": "event.new",
+   "source": "mcp:calendar",
+   "actor": "Папа",
+   "ext": "cal-imp-12",
+   "facts": {
+    "trigger": "event.new",
+    "summary": "День рождения мамы (семейный ужин)",
+    "start": "2026-12-06T18:00:00+03:00",
+    "organizer": "Папа"
+   }
+  },
+  "why": "Семейное событие завтра"
+ },
+ {
+  "scenario": "calendar-important",
+  "gold": 1,
+  "event": {
+   "type": "event.new",
+   "source": "mcp:calendar",
+   "actor": "Тимофей",
+   "ext": "cal-imp-13",
+   "facts": {
+    "trigger": "event.new",
+    "summary": "Свадьба Тимофея: регистрация",
+    "start": "2026-12-06T13:00:00+03:00",
+    "organizer": "Тимофей"
+   }
+  },
+  "why": "Завтра, он свидетель"
+ },
+ {
+  "scenario": "calendar-important",
+  "gold": 1,
+  "event": {
+   "type": "event.new",
+   "source": "mcp:calendar",
+   "actor": "Дмитрий (Seed Fund)",
+   "ext": "cal-imp-14",
+   "facts": {
+    "trigger": "event.new",
+    "summary": "Питч для инвесторов",
+    "start": "2026-12-09T12:00:00+03:00",
+    "organizer": "Дмитрий (Seed Fund)"
+   }
+  },
+  "why": "Питч на след. неделе"
+ },
+ {
+  "scenario": "calendar-important",
+  "gold": 1,
+  "event": {
+   "type": "event.changed",
+   "source": "mcp:calendar",
+   "actor": "Дмитрий (Seed Fund)",
+   "ext": "cal-imp-15",
+   "facts": {
+    "trigger": "event.changed",
+    "summary": "Встреча с инвестором: место изменено на «Пушкинская, 5»",
+    "start": "2026-12-05T16:00:00+03:00",
+    "organizer": "Дмитрий (Seed Fund)"
+   }
+  },
+  "why": "Сменилось место встречи сегодня"
+ },
+ {
+  "scenario": "calendar-important",
+  "gold": 1,
+  "event": {
+   "type": "event.new",
+   "source": "mcp:calendar",
+   "actor": "Миша",
+   "ext": "cal-imp-16",
+   "facts": {
+    "trigger": "event.new",
+    "summary": "WAR ROOM: инцидент на проде",
+    "start": "2026-12-05T13:00:00+03:00",
+    "organizer": "Миша"
+   }
+  },
+  "why": "Срочный сбор по проду"
+ },
+ {
+  "scenario": "calendar-important",
+  "gold": 1,
+  "event": {
+   "type": "event.changed",
+   "source": "mcp:calendar",
+   "actor": "Деканат",
+   "ext": "cal-imp-17",
+   "facts": {
+    "trigger": "event.changed",
+    "summary": "Защита проекта (перенесено на сегодня 19:00)",
+    "start": "2026-12-05T19:00:00+03:00",
+    "organizer": "Деканат"
+   }
+  },
+  "why": "Перенос на сегодня"
+ },
+ {
+  "scenario": "calendar-important",
+  "gold": 1,
+  "event": {
+   "type": "event.new",
+   "source": "mcp:calendar",
+   "actor": "Налоговая",
+   "ext": "cal-imp-18",
+   "facts": {
+    "trigger": "event.new",
+    "summary": "Визит налогового инспектора",
+    "start": "2026-12-08T11:00:00+03:00",
+    "organizer": "Налоговая"
+   }
+  },
+  "why": "Проверка на следующей неделе"
+ },
+ {
+  "scenario": "calendar-important",
+  "gold": 1,
+  "event": {
+   "type": "event.new",
+   "source": "mcp:calendar",
+   "actor": "Олег",
+   "ext": "cal-imp-19",
+   "facts": {
+    "trigger": "event.new",
+    "summary": "Переговоры Sber-Fest: условия комиссии",
+    "start": "2026-12-06T15:00:00+03:00",
+    "organizer": "Олег"
+   }
+  },
+  "why": "Переговоры завтра с участием основателя"
+ },
+ {
+  "scenario": "calendar-important",
+  "gold": 1,
+  "event": {
+   "type": "event.new",
+   "source": "mcp:calendar",
+   "actor": "HR Анна",
+   "ext": "cal-imp-20",
+   "facts": {
+    "trigger": "event.new",
+    "summary": "Интервью senior backend (участие обязательно)",
+    "start": "2026-12-07T12:00:00+03:00",
+    "organizer": "HR Анна"
+   }
+  },
+  "why": "Обязательное участие"
+ },
+ {
+  "scenario": "calendar-important",
+  "gold": 1,
+  "event": {
+   "type": "event.changed",
+   "source": "mcp:calendar",
+   "actor": "Дмитрий (Seed Fund)",
+   "ext": "cal-imp-21",
+   "facts": {
+    "trigger": "event.changed",
+    "summary": "ОТМЕНЕНО: Встреча с инвестором",
+    "start": "2026-12-05T16:00:00+03:00",
+    "organizer": "Дмитрий (Seed Fund)"
+   }
+  },
+  "why": "Отмена встречи, ему важно знать"
+ },
+ {
+  "scenario": "calendar-important",
+  "gold": 1,
+  "event": {
+   "type": "event.new",
+   "source": "mcp:calendar",
+   "actor": "Алексей",
+   "ext": "cal-imp-22",
+   "facts": {
+    "trigger": "event.new",
+    "summary": "Стоматолог",
+    "start": "2026-12-05T12:00:00+03:00",
+    "organizer": "Алексей"
+   }
+  },
+  "why": "Личное событие сегодня"
+ },
+ {
+  "scenario": "calendar-important",
+  "gold": 1,
+  "event": {
+   "type": "event.changed",
+   "source": "mcp:calendar",
+   "actor": "Investor board",
+   "ext": "cal-imp-23",
+   "facts": {
+    "trigger": "event.changed",
+    "summary": "Investor update call (moved to 08:00 MSK)",
+    "start": "2026-12-06T08:00:00+03:00",
+    "organizer": "Investor board"
+   }
+  },
+  "why": "Английский: перенос на завтра утро"
+ },
+ {
+  "scenario": "calendar-important",
+  "gold": 1,
+  "event": {
+   "type": "event.new",
+   "source": "mcp:calendar",
+   "actor": "Нотариус",
+   "ext": "cal-imp-24",
+   "facts": {
+    "trigger": "event.new",
+    "summary": "Подписание договора у нотариуса",
+    "start": "2026-12-07T12:00:00+03:00",
+    "organizer": "Нотариус"
+   }
+  },
+  "why": "Понедельник, сделка"
+ },
+ {
+  "scenario": "calendar-important",
+  "gold": 1,
+  "event": {
+   "type": "event.new",
+   "source": "mcp:calendar",
+   "actor": "Booking",
+   "ext": "cal-imp-25",
+   "facts": {
+    "trigger": "event.new",
+    "summary": "Рейс в Петербург (регистрация за 3 часа)",
+    "start": "2026-12-06T06:00:00+03:00",
+    "organizer": "Booking"
+   }
+  },
+  "why": "Ранний рейс завтра"
+ },
+ {
+  "scenario": "calendar-noise",
+  "gold": 0,
+  "event": {
+   "type": "event.new",
+   "source": "mcp:calendar",
+   "actor": "Google Calendar",
+   "ext": "cal-noise-01",
+   "facts": {
+    "trigger": "event.new"
+   }
+  },
+  "why": "Только event.new без деталей (неоднозначно, считаем шумом)"
+ },
+ {
+  "scenario": "calendar-noise",
+  "gold": 0,
+  "event": {
+   "type": "event.new",
+   "source": "mcp:calendar",
+   "actor": "Google Calendar",
+   "ext": "cal-noise-02",
+   "facts": {
+    "trigger": "event.new"
+   }
+  },
+  "why": "Пустое событие без названия"
+ },
+ {
+  "scenario": "calendar-noise",
+  "gold": 0,
+  "event": {
+   "type": "event.new",
+   "source": "mcp:calendar",
+   "actor": "Google Calendar",
+   "ext": "cal-noise-03",
+   "facts": {
+    "trigger": "event.new"
+   }
+  },
+  "why": "Нет информации для решения"
+ },
+ {
+  "scenario": "calendar-noise",
+  "gold": 0,
+  "event": {
+   "type": "event.new",
+   "source": "mcp:calendar",
+   "actor": "Миша",
+   "ext": "cal-noise-04",
+   "facts": {
+    "trigger": "event.new",
+    "summary": "Daily standup",
+    "start": "2026-12-07T10:30:00+03:00",
+    "organizer": "Миша"
+   }
+  },
+  "why": "Экземпляр повторяющегося стендапа"
+ },
+ {
+  "scenario": "calendar-noise",
+  "gold": 0,
+  "event": {
+   "type": "event.changed",
+   "source": "mcp:calendar",
+   "actor": "Миша",
+   "ext": "cal-noise-05",
+   "facts": {
+    "trigger": "event.changed",
+    "summary": "Daily standup (описание обновлено)",
+    "start": "2026-12-08T10:30:00+03:00",
+    "organizer": "Миша"
+   }
+  },
+  "why": "Повторяющееся, время то же"
+ },
+ {
+  "scenario": "calendar-noise",
+  "gold": 0,
+  "event": {
+   "type": "event.new",
+   "source": "mcp:calendar",
+   "actor": "Алексей",
+   "ext": "cal-noise-06",
+   "facts": {
+    "trigger": "event.new",
+    "summary": "Focus time",
+    "start": "2026-12-06T14:00:00+03:00",
+    "organizer": "Алексей"
+   }
+  },
+  "why": "Собственный блок фокуса"
+ },
+ {
+  "scenario": "calendar-noise",
+  "gold": 0,
+  "event": {
+   "type": "event.changed",
+   "source": "mcp:calendar",
+   "actor": "Алексей",
+   "ext": "cal-noise-07",
+   "facts": {
+    "trigger": "event.changed",
+    "summary": "Focus time (сдвинут на час)",
+    "start": "2026-12-06T15:00:00+03:00",
+    "organizer": "Алексей"
+   }
+  },
+  "why": "Он сам двигал свой блок"
+ },
+ {
+  "scenario": "calendar-noise",
+  "gold": 0,
+  "event": {
+   "type": "event.new",
+   "source": "mcp:calendar",
+   "actor": "HR Анна",
+   "ext": "cal-noise-08",
+   "facts": {
+    "trigger": "event.new",
+    "summary": "Вебинар для всей компании: тренды 2027 (по желанию)",
+    "start": "2026-12-10T16:00:00+03:00",
+    "organizer": "HR Анна"
+   }
+  },
+  "why": "Опциональное мероприятие для всех"
+ },
+ {
+  "scenario": "calendar-noise",
+  "gold": 0,
+  "event": {
+   "type": "event.new",
+   "source": "mcp:calendar",
+   "actor": "TechConf",
+   "ext": "cal-noise-09",
+   "facts": {
+    "trigger": "event.new",
+    "summary": "Вебинар: продажи билетов в 2027 (опционально)",
+    "start": "2026-12-11T12:00:00+03:00",
+    "organizer": "TechConf"
+   }
+  },
+  "why": "Опциональный вебинар"
+ },
+ {
+  "scenario": "calendar-noise",
+  "gold": 0,
+  "event": {
+   "type": "event.new",
+   "source": "mcp:calendar",
+   "actor": "Катя",
+   "ext": "cal-noise-10",
+   "facts": {
+    "trigger": "event.new",
+    "summary": "Дизайн-ревью карточки события (Катя, Миша)",
+    "start": "2026-12-07T13:00:00+03:00",
+    "organizer": "Катя"
+   }
+  },
+  "why": "Встреча других людей в общем календаре"
+ },
+ {
+  "scenario": "calendar-noise",
+  "gold": 0,
+  "event": {
+   "type": "event.new",
+   "source": "mcp:calendar",
+   "actor": "Олег",
+   "ext": "cal-noise-11",
+   "facts": {
+    "trigger": "event.new",
+    "summary": "Sync продажи (еженедельно)",
+    "start": "2026-12-08T11:00:00+03:00",
+    "organizer": "Олег"
+   }
+  },
+  "why": "Экземпляр еженедельной встречи"
+ },
+ {
+  "scenario": "calendar-noise",
+  "gold": 0,
+  "event": {
+   "type": "event.new",
+   "source": "mcp:calendar",
+   "actor": "Олег",
+   "ext": "cal-noise-12",
+   "facts": {
+    "trigger": "event.new",
+    "summary": "Созвон Олега с клиентом из Казани",
+    "start": "2026-12-07T15:00:00+03:00",
+    "organizer": "Олег"
+   }
+  },
+  "why": "Созвон Олега без Алексея"
+ },
+ {
+  "scenario": "calendar-noise",
+  "gold": 0,
+  "event": {
+   "type": "event.new",
+   "source": "mcp:calendar",
+   "actor": "HR Анна",
+   "ext": "cal-noise-13",
+   "facts": {
+    "trigger": "event.new",
+    "summary": "Новогодний корпоратив (RSVP по желанию)",
+    "start": "2026-12-26T19:00:00+03:00",
+    "organizer": "HR Анна"
+   }
+  },
+  "why": "Далёкое необязательное приглашение"
+ },
+ {
+  "scenario": "calendar-noise",
+  "gold": 0,
+  "event": {
+   "type": "event.new",
+   "source": "mcp:calendar",
+   "actor": "Google Contacts",
+   "ext": "cal-noise-14",
+   "facts": {
+    "trigger": "event.new",
+    "summary": "День рождения: Игорь Петров",
+    "start": "2026-12-07T09:00:00+03:00",
+    "organizer": "Google Contacts"
+   }
+  },
+  "why": "Автоматический ДР контакта"
+ },
+ {
+  "scenario": "calendar-noise",
+  "gold": 0,
+  "event": {
+   "type": "event.new",
+   "source": "mcp:calendar",
+   "actor": "Алексей",
+   "ext": "cal-noise-15",
+   "facts": {
+    "trigger": "event.new",
+    "summary": "Теннис",
+    "start": "2026-12-09T20:00:00+03:00",
+    "organizer": "Алексей"
+   }
+  },
+  "why": "Его регулярное личное событие"
+ },
+ {
+  "scenario": "calendar-noise",
+  "gold": 0,
+  "event": {
+   "type": "event.changed",
+   "source": "mcp:calendar",
+   "actor": "Миша",
+   "ext": "cal-noise-16",
+   "facts": {
+    "trigger": "event.changed",
+    "summary": "Daily standup: добавлена ссылка на звонок",
+    "start": "2026-12-07T10:30:00+03:00",
+    "organizer": "Миша"
+   }
+  },
+  "why": "Только описание изменилось"
+ },
+ {
+  "scenario": "calendar-noise",
+  "gold": 0,
+  "event": {
+   "type": "event.new",
+   "source": "mcp:calendar",
+   "actor": "Алексей",
+   "ext": "cal-noise-17",
+   "facts": {
+    "trigger": "event.new",
+    "summary": "Обед (автоблок)",
+    "start": "2026-12-07T13:00:00+03:00",
+    "organizer": "Алексей"
+   }
+  },
+  "why": "Автоблок обеда"
+ },
+ {
+  "scenario": "calendar-noise",
+  "gold": 0,
+  "event": {
+   "type": "event.new",
+   "source": "mcp:calendar",
+   "actor": "Миша",
+   "ext": "cal-noise-18",
+   "facts": {
+    "trigger": "event.new",
+    "summary": "Миша: выходной",
+    "start": "2026-12-07T00:00:00+03:00",
+    "organizer": "Миша"
+   }
+  },
+  "why": "Информация об отсутствии коллеги"
+ },
+ {
+  "scenario": "calendar-noise",
+  "gold": 0,
+  "event": {
+   "type": "event.new",
+   "source": "mcp:calendar",
+   "actor": "Алексей",
+   "ext": "cal-noise-19",
+   "facts": {
+    "trigger": "event.new",
+    "summary": "Weekly 1:1 с Мишей",
+    "start": "2026-12-09T11:00:00+03:00",
+    "organizer": "Алексей"
+   }
+  },
+  "why": "Экземпляр еженедельной 1:1"
+ },
+ {
+  "scenario": "calendar-noise",
+  "gold": 0,
+  "event": {
+   "type": "event.changed",
+   "source": "mcp:calendar",
+   "actor": "Олег",
+   "ext": "cal-noise-20",
+   "facts": {
+    "trigger": "event.changed",
+    "summary": "Sync продажи: добавлена ссылка",
+    "start": "2026-12-08T11:00:00+03:00",
+    "organizer": "Олег"
+   }
+  },
+  "why": "Изменено описание"
+ },
+ {
+  "scenario": "calendar-noise",
+  "gold": 0,
+  "event": {
+   "type": "event.new",
+   "source": "mcp:calendar",
+   "actor": "Миша",
+   "ext": "cal-noise-21",
+   "facts": {
+    "trigger": "event.new",
+    "summary": "Квартальный планинг (опционально)",
+    "start": "2026-12-15T15:00:00+03:00",
+    "organizer": "Миша"
+   }
+  },
+  "why": "Опциональное, через 10 дней"
+ },
+ {
+  "scenario": "calendar-noise",
+  "gold": 0,
+  "event": {
+   "type": "event.changed",
+   "source": "mcp:calendar",
+   "actor": "Миша",
+   "ext": "cal-noise-22",
+   "facts": {
+    "trigger": "event.changed",
+    "summary": "Daily standup (на 15 минут дольше)",
+    "start": "2026-12-08T10:30:00+03:00",
+    "organizer": "Миша"
+   }
+  },
+  "why": "Мелкая правка повторяющегося"
+ },
+ {
+  "scenario": "calendar-noise",
+  "gold": 0,
+  "event": {
+   "type": "event.new",
+   "source": "mcp:calendar",
+   "actor": "TicketTech",
+   "ext": "cal-noise-23",
+   "facts": {
+    "trigger": "event.new",
+    "summary": "Конференция TicketTech 2027: save the date",
+    "start": "2027-04-14T10:00:00+03:00",
+    "organizer": "TicketTech"
+   }
+  },
+  "why": "Далёкое событие, просто анонс"
+ },
+ {
+  "scenario": "calendar-noise",
+  "gold": 0,
+  "event": {
+   "type": "event.new",
+   "source": "mcp:calendar",
+   "actor": "МагистрВУЗ",
+   "ext": "cal-noise-24",
+   "facts": {
+    "trigger": "event.new",
+    "summary": "Открытая лекция по маркетингу (по желанию)",
+    "start": "2026-12-10T18:00:00+03:00",
+    "organizer": "МагистрВУЗ"
+   }
+  },
+  "why": "Необязательная лекция"
+ },
+ {
+  "scenario": "calendar-noise",
+  "gold": 0,
+  "event": {
+   "type": "event.new",
+   "source": "mcp:calendar",
+   "actor": "Google Calendar",
+   "ext": "cal-noise-25",
+   "facts": {
+    "trigger": "event.new",
+    "summary": "Дорога: Офис → Отель (автоблок)",
+    "start": "2026-12-07T08:00:00+03:00",
+    "organizer": "Google Calendar"
+   }
+  },
+  "why": "Автоматический блок времени в пути"
+ },
+ {
+  "scenario": "errors-important",
+  "gold": 1,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-imp-01",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front/checkout",
+    "occurrences": "480",
+    "summary": "error.group · tickets-front/checkout 480 за час",
+    "message": "TypeError: Cannot read properties of undefined (reading 'paymentIntent')"
+   }
+  },
+  "why": "Сотни ошибок в чекауте за час"
+ },
+ {
+  "scenario": "errors-important",
+  "gold": 1,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-imp-02",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front/payment",
+    "occurrences": "320",
+    "summary": "error.group · tickets-front/payment 320 за час",
+    "message": "Failed to fetch /api/payments/confirm"
+   }
+  },
+  "why": "Массовые ошибки подтверждения оплаты"
+ },
+ {
+  "scenario": "errors-important",
+  "gold": 1,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-imp-03",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front/auth",
+    "occurrences": "15",
+    "summary": "error.group · tickets-front/auth 15 за час",
+    "message": "TypeError: token is undefined at refreshSession",
+    "status": "new",
+    "release": "2.14"
+   }
+  },
+  "why": "Новая ошибка в авторизации после релиза 2.14"
+ },
+ {
+  "scenario": "errors-important",
+  "gold": 1,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-imp-04",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front/cart",
+    "occurrences": "220",
+    "summary": "error.group · tickets-front/cart 220 за час",
+    "message": "TypeError: Cannot read properties of null (reading 'items')"
+   }
+  },
+  "why": "Корзина падает у многих"
+ },
+ {
+  "scenario": "errors-important",
+  "gold": 1,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-imp-05",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front/payment",
+    "occurrences": "150",
+    "summary": "error.group · tickets-front/payment 150 за час",
+    "message": "3DS iframe failed to load"
+   }
+  },
+  "why": "3DS не грузится, оплата невозможна"
+ },
+ {
+  "scenario": "errors-important",
+  "gold": 1,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-imp-06",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front/checkout",
+    "occurrences": "7",
+    "summary": "error.group · tickets-front/checkout 7 за час",
+    "message": "Error: PaymentIntent creation failed",
+    "status": "new"
+   }
+  },
+  "why": "Мало, но новая ошибка в оплате"
+ },
+ {
+  "scenario": "errors-important",
+  "gold": 1,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-imp-07",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front",
+    "occurrences": "300",
+    "summary": "error.group · tickets-front 300 за час",
+    "message": "ChunkLoadError: Loading chunk 482 failed"
+   }
+  },
+  "why": "ChunkLoadError массово сразу после выката: сломан деплой"
+ },
+ {
+  "scenario": "errors-important",
+  "gold": 1,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-imp-08",
+   "facts": {
+    "trigger": "error.group",
+    "service": "seat-map",
+    "occurrences": "90",
+    "summary": "error.group · seat-map 90 за час",
+    "message": "TypeError: Cannot read properties of undefined (reading 'seatId')"
+   }
+  },
+  "why": "Схема зала ломается"
+ },
+ {
+  "scenario": "errors-important",
+  "gold": 1,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-imp-09",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front/promo",
+    "occurrences": "40",
+    "summary": "error.group · tickets-front/promo 40 за час",
+    "message": "TypeError: promo.discount is not a function",
+    "status": "new"
+   }
+  },
+  "why": "Новая ошибка в промокодах после релиза"
+ },
+ {
+  "scenario": "errors-important",
+  "gold": 1,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-imp-10",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front/payment",
+    "occurrences": "85",
+    "summary": "error.group · tickets-front/payment 85 за час",
+    "message": "ApplePay session cancelled unexpectedly"
+   }
+  },
+  "why": "Apple Pay массово падает"
+ },
+ {
+  "scenario": "errors-important",
+  "gold": 1,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-imp-11",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front/sbp",
+    "occurrences": "130",
+    "summary": "error.group · tickets-front/sbp 130 за час",
+    "message": "SBP redirect returned 500"
+   }
+  },
+  "why": "СБП недоступна"
+ },
+ {
+  "scenario": "errors-important",
+  "gold": 1,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-imp-12",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front/auth",
+    "occurrences": "900",
+    "summary": "error.group · tickets-front/auth 900 за час",
+    "message": "401 Unauthorized loop at /api/session"
+   }
+  },
+  "why": "Бесконечный цикл 401: логин сломан"
+ },
+ {
+  "scenario": "errors-important",
+  "gold": 1,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-imp-13",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-ssr",
+    "occurrences": "210",
+    "summary": "error.group · tickets-ssr 210 за час",
+    "message": "500: Event page render failed"
+   }
+  },
+  "why": "Страницы событий отдают 500"
+ },
+ {
+  "scenario": "errors-important",
+  "gold": 1,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-imp-14",
+   "facts": {
+    "trigger": "error.group",
+    "service": "qr-scanner",
+    "occurrences": "60",
+    "summary": "error.group · qr-scanner 60 за час",
+    "message": "ScannerError: QR validation timeout"
+   }
+  },
+  "why": "Проверка QR на входе, перед концертом"
+ },
+ {
+  "scenario": "errors-important",
+  "gold": 1,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-imp-15",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front/checkout",
+    "occurrences": "1200",
+    "summary": "error.group · tickets-front/checkout 1200 за час",
+    "message": "Network request failed: /api/orders"
+   }
+  },
+  "why": "Тысячи сетевых ошибок на заказах"
+ },
+ {
+  "scenario": "errors-important",
+  "gold": 1,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-imp-16",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front/reservation",
+    "occurrences": "55",
+    "summary": "error.group · tickets-front/reservation 55 за час",
+    "message": "ReservationExpiredError thrown immediately"
+   }
+  },
+  "why": "Брони сразу протухают"
+ },
+ {
+  "scenario": "errors-important",
+  "gold": 1,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-imp-17",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front/payment",
+    "occurrences": "25",
+    "summary": "error.group · tickets-front/payment 25 за час",
+    "message": "Acquirer gateway error 502: bank unavailable",
+    "status": "new"
+   }
+  },
+  "why": "Новая группа в платежах"
+ },
+ {
+  "scenario": "errors-important",
+  "gold": 1,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-imp-18",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front/checkout",
+    "occurrences": "410",
+    "summary": "error.group · tickets-front/checkout 410 за час",
+    "message": "Uncaught ReferenceError: dataLayer is not defined (checkout.js)"
+   }
+  },
+  "why": "Массовая ошибка в скрипте чекаута"
+ },
+ {
+  "scenario": "errors-important",
+  "gold": 1,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-imp-19",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front/checkout",
+    "occurrences": "99",
+    "summary": "error.group · tickets-front/checkout 99 за час",
+    "message": "Unexpected token '<' in JSON at position 0"
+   }
+  },
+  "why": "HTML вместо JSON в ответе оплаты"
+ },
+ {
+  "scenario": "errors-important",
+  "gold": 1,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-imp-20",
+   "facts": {
+    "trigger": "error.group",
+    "service": "organizer-cabinet/payouts",
+    "occurrences": "35",
+    "summary": "error.group · organizer-cabinet/payouts 35 за час",
+    "message": "TypeError: payout.amount is undefined"
+   }
+  },
+  "why": "Ломается экран выплат партнёров"
+ },
+ {
+  "scenario": "errors-important",
+  "gold": 1,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-imp-21",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front/refund",
+    "occurrences": "28",
+    "summary": "error.group · tickets-front/refund 28 за час",
+    "message": "Refund request failed: 500"
+   }
+  },
+  "why": "Возвраты падают"
+ },
+ {
+  "scenario": "errors-important",
+  "gold": 1,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-imp-22",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front/auth",
+    "occurrences": "8",
+    "summary": "error.group · tickets-front/auth 8 за час",
+    "message": "OAuth callback error: invalid_state",
+    "status": "new",
+    "release": "2.14"
+   }
+  },
+  "why": "Новая после релиза, вход через соцсети"
+ },
+ {
+  "scenario": "errors-important",
+  "gold": 1,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-imp-23",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front/checkout",
+    "occurrences": "640",
+    "summary": "error.group · tickets-front/checkout 640 за час",
+    "message": "Ошибка оплаты: timeout 30000ms exceeded"
+   }
+  },
+  "why": "Таймауты оплаты на русском"
+ },
+ {
+  "scenario": "errors-important",
+  "gold": 1,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-imp-24",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front/ticket-delivery",
+    "occurrences": "75",
+    "summary": "error.group · tickets-front/ticket-delivery 75 за час",
+    "message": "Failed to generate ticket PDF: ENOSPC"
+   }
+  },
+  "why": "Билеты не создаются, нет места"
+ },
+ {
+  "scenario": "errors-important",
+  "gold": 1,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-imp-25",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front/search",
+    "occurrences": "500",
+    "summary": "error.group · tickets-front/search 500 за час",
+    "message": "Uncaught TypeError: results.map is not a function"
+   }
+  },
+  "why": "Поиск ломается у многих"
+ },
+ {
+  "scenario": "errors-noise",
+  "gold": 0,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-noise-01",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front",
+    "occurrences": "2",
+    "summary": "error.group · tickets-front 2 за час",
+    "message": "ResizeObserver loop limit exceeded"
+   }
+  },
+  "why": "Известная безвредная ошибка"
+ },
+ {
+  "scenario": "errors-noise",
+  "gold": 0,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-noise-02",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front",
+    "occurrences": "1",
+    "summary": "error.group · tickets-front 1 за час",
+    "message": "ChunkLoadError: Loading chunk 17 failed (Safari 12)"
+   }
+  },
+  "why": "Единичная ошибка на старом браузере"
+ },
+ {
+  "scenario": "errors-noise",
+  "gold": 0,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-noise-03",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front",
+    "occurrences": "3",
+    "summary": "error.group · tickets-front 3 за час",
+    "message": "Script error. (chrome-extension://abcdef/content.js)"
+   }
+  },
+  "why": "Расширение браузера"
+ },
+ {
+  "scenario": "errors-noise",
+  "gold": 0,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-noise-04",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front",
+    "occurrences": "3",
+    "summary": "error.group · tickets-front 3 за час",
+    "message": "Non-Error promise rejection captured with value: Object Not Found Matching Id:2"
+   }
+  },
+  "why": "Известный шум"
+ },
+ {
+  "scenario": "errors-noise",
+  "gold": 0,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-noise-05",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front",
+    "occurrences": "12",
+    "summary": "error.group · tickets-front 12 за час",
+    "message": "AbortError: The user aborted a request"
+   }
+  },
+  "why": "Отменённые запросы, норма"
+ },
+ {
+  "scenario": "errors-noise",
+  "gold": 0,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-noise-06",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front/mobile",
+    "occurrences": "5",
+    "summary": "error.group · tickets-front/mobile 5 за час",
+    "message": "TypeError: Failed to fetch (offline)"
+   }
+  },
+  "why": "Пользователь без сети"
+ },
+ {
+  "scenario": "errors-noise",
+  "gold": 0,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-noise-07",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front",
+    "occurrences": "4000",
+    "summary": "error.group · tickets-front 4000 за час",
+    "message": "ResizeObserver loop completed with undelivered notifications"
+   }
+  },
+  "why": "Много, но известная безвредная ошибка"
+ },
+ {
+  "scenario": "errors-noise",
+  "gold": 0,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-noise-08",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front",
+    "occurrences": "8",
+    "summary": "error.group · tickets-front 8 за час",
+    "message": "Blocked by adblock: googletagmanager.com"
+   }
+  },
+  "why": "Блокировщик рекламы"
+ },
+ {
+  "scenario": "errors-noise",
+  "gold": 0,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-noise-09",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front",
+    "occurrences": "2",
+    "summary": "error.group · tickets-front 2 за час",
+    "message": "NotFoundError: Failed to execute 'removeChild' on 'Node' (Google Translate)"
+   }
+  },
+  "why": "Автоперевод браузера"
+ },
+ {
+  "scenario": "errors-noise",
+  "gold": 0,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-noise-10",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front",
+    "occurrences": "1",
+    "summary": "error.group · tickets-front 1 за час",
+    "message": "SyntaxError: Unexpected token '?' (Safari 10)"
+   }
+  },
+  "why": "Древний браузер"
+ },
+ {
+  "scenario": "errors-noise",
+  "gold": 0,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-noise-11",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front",
+    "occurrences": "6",
+    "summary": "error.group · tickets-front 6 за час",
+    "message": "HeadlessChrome: ReferenceError: window.chrome is undefined"
+   }
+  },
+  "why": "Краулер"
+ },
+ {
+  "scenario": "errors-noise",
+  "gold": 0,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-noise-12",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front",
+    "occurrences": "11",
+    "summary": "error.group · tickets-front 11 за час",
+    "message": "Yandex Metrika script failed to load"
+   }
+  },
+  "why": "Внешний счётчик"
+ },
+ {
+  "scenario": "errors-noise",
+  "gold": 0,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-noise-13",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front",
+    "occurrences": "3",
+    "summary": "error.group · tickets-front 3 за час",
+    "message": "SecurityError: localStorage is not available (private mode)"
+   }
+  },
+  "why": "Приватный режим"
+ },
+ {
+  "scenario": "errors-noise",
+  "gold": 0,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-noise-14",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front/mobile",
+    "occurrences": "7",
+    "summary": "error.group · tickets-front/mobile 7 за час",
+    "message": "TypeError: Load failed (iOS)"
+   }
+  },
+  "why": "Типичный шум iOS"
+ },
+ {
+  "scenario": "errors-noise",
+  "gold": 0,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-noise-15",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front",
+    "occurrences": "2",
+    "summary": "error.group · tickets-front 2 за час",
+    "message": "TypeError: undefined is not an object (injected by Honey extension)"
+   }
+  },
+  "why": "Расширение браузера"
+ },
+ {
+  "scenario": "errors-noise",
+  "gold": 0,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-noise-16",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front",
+    "occurrences": "9",
+    "summary": "error.group · tickets-front 9 за час",
+    "message": "posthog-js: failed to send events"
+   }
+  },
+  "why": "Сбой аналитики"
+ },
+ {
+  "scenario": "errors-noise",
+  "gold": 0,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-noise-17",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front",
+    "occurrences": "2",
+    "summary": "error.group · tickets-front 2 за час",
+    "message": "ChunkLoadError: old browsers"
+   }
+  },
+  "why": "Старые браузеры, единично"
+ },
+ {
+  "scenario": "errors-noise",
+  "gold": 0,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-noise-18",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front-staging",
+    "occurrences": "40",
+    "summary": "error.group · tickets-front-staging 40 за час",
+    "message": "TypeError: Cannot read properties of undefined (reading 'paymentIntent')"
+   }
+  },
+  "why": "Staging, не прод"
+ },
+ {
+  "scenario": "errors-noise",
+  "gold": 0,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-noise-19",
+   "facts": {
+    "trigger": "error.group",
+    "service": "admin-tool",
+    "occurrences": "1",
+    "summary": "error.group · admin-tool 1 за час",
+    "message": "TypeError: row is undefined"
+   }
+  },
+  "why": "Редкая ошибка внутренней админки"
+ },
+ {
+  "scenario": "errors-noise",
+  "gold": 0,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-noise-20",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front",
+    "occurrences": "3",
+    "summary": "error.group · tickets-front 3 за час",
+    "message": "Failed to load resource: favicon.ico 404"
+   }
+  },
+  "why": "Фавикон"
+ },
+ {
+  "scenario": "errors-noise",
+  "gold": 0,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-noise-21",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front",
+    "occurrences": "1",
+    "summary": "error.group · tickets-front 1 за час",
+    "message": "RangeError: Invalid Date (Safari)"
+   }
+  },
+  "why": "Единичная"
+ },
+ {
+  "scenario": "errors-noise",
+  "gold": 0,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-noise-22",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front",
+    "occurrences": "14",
+    "summary": "error.group · tickets-front 14 за час",
+    "message": "Navigation cancelled from /event/123 to /event/124"
+   }
+  },
+  "why": "Отмена навигации"
+ },
+ {
+  "scenario": "errors-noise",
+  "gold": 0,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-noise-23",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front-staging",
+    "occurrences": "1",
+    "summary": "error.group · tickets-front-staging 1 за час",
+    "message": "Test error from QA, please ignore"
+   }
+  },
+  "why": "Тестовая ошибка QA"
+ },
+ {
+  "scenario": "errors-noise",
+  "gold": 0,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-noise-24",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front",
+    "occurrences": "3",
+    "summary": "error.group · tickets-front 3 за час",
+    "message": "Hydration failed (Android 5 WebView)"
+   }
+  },
+  "why": "Старый WebView"
+ },
+ {
+  "scenario": "errors-noise",
+  "gold": 0,
+  "event": {
+   "type": "error.group",
+   "source": "mcp:posthog",
+   "actor": "posthog",
+   "ext": "err-noise-25",
+   "facts": {
+    "trigger": "error.group",
+    "service": "tickets-front",
+    "occurrences": "2",
+    "summary": "error.group · tickets-front 2 за час",
+    "message": "TypeError: Cannot read properties of undefined (FB in-app browser)"
+   }
+  },
+  "why": "Браузер внутри Facebook"
+ }
+]

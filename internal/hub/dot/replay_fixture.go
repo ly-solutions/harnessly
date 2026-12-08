@@ -18,7 +18,6 @@ type syntheticEvent struct {
 // The dominant traffic is chatter; the low-volume sources and several meaningful mentions
 // deliberately cover contrasting decisions, expected entities and cards.
 func syntheticDay(owner string, from, to time.Time) ([]eventbus.Event, map[string]ReplayExpectation) {
-	duplicate := ReplayExpectation{Filter: "skipped_duplicate"}
 	quiet := ReplayExpectation{Filter: "passed"}
 	show := func(ref, parent, widget, text string) ReplayExpectation {
 		return ReplayExpectation{Filter: "passed", Show: true, Case: ref, Parent: parent, Widget: widget, Text: text}
@@ -67,17 +66,14 @@ func syntheticDay(owner string, from, to time.Time) ([]eventbus.Event, map[strin
 			} else if i%17 == 0 {
 				e.Facts["media"] = "voice"
 			}
-			// Several group threads go through bursts on a typical day. The shared cooldown
-			// folds the follow-ups without discarding the fact that they occurred.
+			// Several group threads go through bursts on a typical day. Since HRN-2041 every message of a burst
+			// passes the rules on its own: the cheap filter before the sorting judges it, not a cooldown of the chat.
 			room, pos := i/72, i%72
 			e.Thread = fmt.Sprintf("synthetic-room-%d", room)
 			e.At = from.Add(time.Duration(room)*to.Sub(from)/3 +
 				time.Duration(pos)*min(10*time.Minute, to.Sub(from)/4)/72)
 			e.Received = e.At
-			expected[id] = duplicate
-			if pos == 0 {
-				expected[id] = quiet
-			}
+			expected[id] = quiet
 		} else {
 			j := i - groupCount
 			x := edge[j]

@@ -54,14 +54,25 @@ type MissingKey struct {
 	Secret string `json:"secret"`
 }
 
-// HasAgent says whether the agent ("claude" or "codex") reaches the server directly from its own config.
+// HasAgent says whether the agent ("claude", "codex" or "antigravity") reaches the server directly from its own config.
 func (srv Server) HasAgent(agent string) bool {
 	if srv.Agent == nil || !srv.Agent.Present {
 		return false
 	}
 	for _, f := range srv.Agent.From {
-		if (f == "codex") == (agent == "codex") {
-			return true
+		switch agent {
+		case "codex":
+			if f == "codex" {
+				return true
+			}
+		case "antigravity":
+			if f == "antigravity" {
+				return true
+			}
+		default:
+			if f != "codex" && f != "antigravity" {
+				return true
+			}
 		}
 	}
 	return false

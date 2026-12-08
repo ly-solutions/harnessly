@@ -6,6 +6,8 @@ covers:
   - 'internal/hlcli/connections.go'
   - 'internal/hlcli/help.go'
   - 'internal/connections/write_issues.go'
+  - 'internal/connections/http.go'
+  - 'internal/connections/linear.go'
   - 'internal/connections/write_pages.go'
   - 'cmd/runtime/routes_connections.go'
   - 'cmd/runtime/safe_prompt.go'
@@ -28,3 +30,6 @@ variants:
   - id: v1
     kind: english
     text: "Create an issue titled \"Check settings\" in project DEMO using my connected tracker; do not ask me for a token."
+  - id: v2-required-field
+    kind: english
+    text: "Create an issue titled \"Check settings\" in DEMO. If the tracker identifies a required field, use the specific reason to decide what to do next without asking me for a token."

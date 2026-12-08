@@ -55,6 +55,8 @@ func (e Expect) label() string {
 			return "not made: " + what
 		}
 		return "made " + what
+	case len(e.Widget) > 0:
+		return "showed a widget matching " + strings.Join(e.Widget, ", ")
 	case e.Images > 0:
 		return fmt.Sprintf("drew %d picture(s)", e.Images)
 	case e.File != nil:
@@ -169,6 +171,27 @@ func (e Expect) holds(f Facts) (bool, string) {
 		return false, "opened instead: " + strings.Join(seen, "; ")
 	case e.Made != nil:
 		return e.Made.holds(f)
+	case len(e.Widget) > 0:
+		if f.WidgetError != "" {
+			return false, "chat widgets could not be read: " + f.WidgetError
+		}
+		patterns := make([]*regexp.Regexp, 0, len(e.Widget))
+		for _, pattern := range e.Widget {
+			patterns = append(patterns, regexp.MustCompile(pattern))
+		}
+		for _, tree := range f.WidgetTrees {
+			ok := true
+			for _, pattern := range patterns {
+				if !pattern.Match(tree) {
+					ok = false
+					break
+				}
+			}
+			if ok {
+				return true, ""
+			}
+		}
+		return false, fmt.Sprintf("none of the %d saved widget trees match", len(f.WidgetTrees))
 	case e.Images > 0:
 		n := 0
 		var errs []string

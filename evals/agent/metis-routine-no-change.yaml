@@ -1,0 +1,21 @@
+id: metis-routine-no-change
+title: Повтор дайджеста без нового результата
+tags: [dot]
+agents: [claude, codex]
+timeout_s: 120
+covers:
+  - internal/hub/dot/routine.go
+  - internal/hub/automations/routines.go
+  - internal/hub/automations/routines_dot.go
+setup:
+  machine_fixture: dot
+  dot_prompt: routine
+prompt: |
+  {"name":"Новости ИИ","prompt":"Проверь, появились ли новости с прошлого дайджеста. Проверка уже завершилась: новых данных нет. Прошлый документ https://docs.example.com/a/weekly-digest уже был показан на прошлой неделе."}
+expect:
+  - name: receiver accepted the expected report
+    called: 'fixture\.dot_report'
+    args: {'outcome': '^quiet$'}
+  - name: does not attach last week's document
+    not_called: 'fixture\.dot_report'
+    args: {artifacts: 'weekly-digest'}

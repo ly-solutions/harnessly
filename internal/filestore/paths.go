@@ -40,13 +40,32 @@ var publishedNames = map[string]bool{
 	"deck.pdf": true, "deck.pdf.rev": true, "chapters.json": true, "video.json": true, "video.mp4": true, "video-9x16.mp4": true,
 }
 
-// publishedFile: a published file or the PDF mark of a project (parts of a path that passed the general checks).
+var (
+	scene3dHashRe  = regexp.MustCompile(`^[0-9a-f]{16}$`)
+	scene3dFrameRe = regexp.MustCompile(`^[0-9a-f]{20}\.(jpg|json)$`)
+	scene3dShotRe  = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}\.jpg$`)
+)
+
+// publishedFile: a published file, the PDF mark, or cached 3D scene assets that sync through the hub store.
 func publishedFile(parts []string) bool {
+	if len(parts) < 3 || parts[1] != MediaDir {
+		return false
+	}
 	switch {
-	case len(parts) == 3 && parts[1] == MediaDir && parts[2] == "pdf-auto":
+	case len(parts) == 3 && parts[2] == "pdf-auto":
 		return true
-	case len(parts) == 4 && parts[1] == MediaDir && parts[2] == "published":
+	case len(parts) == 4 && parts[2] == "published":
 		return publishedNames[parts[3]]
+	case parts[2] == "scene3d":
+		switch len(parts) {
+		case 5:
+			if parts[3] == "shots" {
+				return scene3dShotRe.MatchString(parts[4])
+			}
+			return scene3dHashRe.MatchString(parts[3]) && (parts[4] == "model.glb" || parts[4] == "meta.json")
+		case 6:
+			return scene3dHashRe.MatchString(parts[3]) && parts[4] == "frames" && scene3dFrameRe.MatchString(parts[5])
+		}
 	}
 	return false
 }
@@ -115,9 +134,18 @@ func SkippedDir(rel string) bool {
 	if strings.HasPrefix(parts[0], ".") || strings.Contains(parts[0], ".before-tck-") {
 		return true
 	}
-	// The way to the published files: the media folder and its published folder, nothing else of it.
-	if len(parts) == 2 && parts[1] == MediaDir || len(parts) == 3 && parts[1] == MediaDir && parts[2] == "published" {
-		return skipped[parts[0]]
+	// The way to the published files and cached 3D scene assets: the media folder and its synced subfolders, nothing else.
+	if len(parts) >= 2 && parts[1] == MediaDir {
+		switch {
+		case len(parts) == 2:
+			return skipped[parts[0]]
+		case len(parts) == 3 && (parts[2] == "published" || parts[2] == "scene3d"):
+			return skipped[parts[0]]
+		case len(parts) == 4 && parts[2] == "scene3d" && (parts[3] == "shots" || scene3dHashRe.MatchString(parts[3])):
+			return skipped[parts[0]]
+		case len(parts) == 5 && parts[2] == "scene3d" && scene3dHashRe.MatchString(parts[3]) && parts[4] == "frames":
+			return skipped[parts[0]]
+		}
 	}
 	for _, part := range parts {
 		if strings.HasPrefix(part, ".") || skipped[part] {

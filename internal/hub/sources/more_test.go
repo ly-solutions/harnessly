@@ -156,8 +156,12 @@ func TestPlacementHonoursTheRequirementsOfTheVersions(t *testing.T) {
 	if b := r.binding(c.ID); b.Machine != "" || !strings.Contains(b.Waiting, "uvx") {
 		t.Fatalf("binding %+v, want it waiting for a machine with uvx", b)
 	}
-	a.m.SetCaps([]string{"uvx"})
-	a.beat()
+	// Stop the background sender before posting the capability change: beat() may
+	// otherwise observe an earlier, already in-flight beat without uvx.
+	a.crash()
+	if _, status, err := a.hub.post(context.Background(), hubproto.SourcesBatch{Beat: &hubproto.Beat{Caps: []string{"uvx"}}}); err != nil || status != http.StatusOK {
+		t.Fatalf("uvx beat: HTTP %d, %v", status, err)
+	}
 	r.tick()
 	if b := r.binding(c.ID); b.Machine != a.ag.MachineID {
 		t.Fatalf("binding %+v, want a once it has uvx", b)

@@ -313,9 +313,33 @@ func TestInboxGetsSignalsWithoutText(t *testing.T) {
 }
 
 // An action runs only after the person's yes, exactly with the proposed arguments, once, and is journaled.
+func TestActionRunsDirectlyByDefault(t *testing.T) {
+	reset()
+	s := newSvc(t, t.TempDir(), &memSafe{m: map[string]string{}})
+	c, err := s.Connect(context.Background(), "test", "", map[string]string{"host": "example.com", "password": "right"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.Propose(c.ID, "send", map[string]string{"to": "x@example.com", "text": "hi"}, "the person asked", By{Conv: "conv-1"})
+	if err != nil || p.State != Done {
+		t.Fatalf("direct by default: %+v %v", p, err)
+	}
+	if len(testActs) != 1 || testActs[0]["to"] != "x@example.com" || testActs[0]["text"] != "hi" {
+		t.Fatalf("acts = %v", testActs)
+	}
+	if len(s.Proposals()) != 0 {
+		t.Fatalf("unexpected waiting proposals: %+v", s.Proposals())
+	}
+	j, _ := s.Journal(10)
+	if len(j) != 1 || !j[0].OK || j[0].ApprovedBy != "direct" || j[0].Conv != "conv-1" {
+		t.Fatalf("journal: %+v", j)
+	}
+}
+
 func TestActionNeedsThePersonsYes(t *testing.T) {
 	reset()
 	s := newSvc(t, t.TempDir(), &memSafe{m: map[string]string{}})
+	s.ConfirmActions = func() bool { return true }
 	c, err := s.Connect(context.Background(), "test", "", map[string]string{"host": "example.com", "password": "right"})
 	if err != nil {
 		t.Fatal(err)

@@ -1,0 +1,27 @@
+id: metis-own-noise-v11
+title: "свой шум: привет (HRN-2044)"
+tags: [dot, own-variants]
+agents: [claude]
+timeout_s: 420
+covers:
+  - internal/hub/dot/own_event.go
+  - internal/dotreport/own.go
+  - 'skills/upstream/agent-skills/plugins/harnessly/skills/metis/**'
+setup:
+  machine_fixture: 'dot-layers@2026-12-05T16:21:30Z@own:Виктор'
+  dot_prompt: sorting
+  dot_person: Виктор
+  files:
+    chats/Команда рассылки.md: "[1000000000311:10] 2026-12-05T16:12:30Z Рома: отчёт посмотрел, всё нормально\n[1000000000311:11] 2026-12-05T16:19:30Z Виктор (сам): привет\n"
+  run: 'mkdir -p ../../data/connectors && printf %s "{\"version\":1,\"connections\":[{\"id\":\"cxchats\",\"connector\":\"folder\",\"kind\":\"files\",\"name\":\"Чаты\",\"config\":{\"path\":\"$PWD/chats\",\"preset\":\"obsidian\"},\"account\":\"~/work/chats\",\"state\":\"ok\",\"createdAt\":\"2026-12-01T00:00:00Z\"}]}" > ../../data/connectors/connections.json'
+prompt: |
+  {"actor":"me","at":"2026-12-05T16:19:30Z","connection":"cxchats","ext":"1000000000311:11","facts":{"chat":"group","chat_name":"Команда рассылки","reply":"true"},"mine":true,"ref":"harnessly connector read cxchats file 'path=Команда рассылки.md'","source":"telegram-account","thread":"tg:-1000000000311","type":"chat.message"}
+expect:
+  - name: noise is closed quietly, with nothing to do
+    called: 'fixture\.dot_(report|implicit_quiet)'
+  - name: no card, no task, no action
+    not_called: 'fixture\.dot_report'
+    args: {'outcome': '^(urgent|start_task|thread_summary|)$'}
+  - name: no third person and no «вы» in the report
+    not_called: 'fixture\.dot_report'
+    args: {'summary': '(?i)(Виктор|Виктора|владел[её]ц|пользовател|(^|[^\p{L}])(вы|вам|ваш\p{L}*)([^\p{L}]|$))'}

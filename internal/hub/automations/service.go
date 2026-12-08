@@ -135,6 +135,8 @@ func (s *Service) Mount(mux *http.ServeMux) {
 	mux.Handle("DELETE "+p+"/rules/{id}", s.guard(s.removeRule))
 	mux.Handle("GET "+p+"/runs", s.guard(s.listRuns))
 	mux.Handle("GET "+p+"/routines", s.guard(s.listRoutines))
+	mux.Handle("GET "+p+"/daily-digests", s.guard(s.digestSettings))
+	mux.Handle("PATCH "+p+"/daily-digests", s.guard(s.digestSettings))
 	mux.Handle("POST "+p+"/rules/{id}/run", s.guard(s.runNow))
 	mux.Handle("POST "+p+"/rules/{id}/fire", s.guard(s.fireRule))
 	mux.Handle("POST "+p+"/rules/{id}/fire-key", s.guard(s.newFireKey))
@@ -301,6 +303,9 @@ func (s *Service) patchRule(w http.ResponseWriter, r *http.Request, p *auth.Prin
 	if err != nil {
 		return err
 	}
+	if strings.HasPrefix(rule.ID, digestRulePrefix) {
+		return invalid("Измени расписание сводки в настройках Метиса")
+	}
 	if err := s.apply(r.Context(), &rule, b); err != nil {
 		return err
 	}
@@ -319,6 +324,9 @@ func (s *Service) patchRule(w http.ResponseWriter, r *http.Request, p *auth.Prin
 }
 
 func (s *Service) removeRule(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	if strings.HasPrefix(r.PathValue("id"), digestRulePrefix) {
+		return invalid("Выключи сводку в настройках Метиса")
+	}
 	gone, err := s.deleteRule(r.Context(), r.PathValue("id"), p.User.ID)
 	if err != nil {
 		return err
@@ -532,6 +540,8 @@ func (s *Service) machineEvent(ctx context.Context, m store.Machine, raw json.Ra
 	if reserved(b.Source) || m.CreatedBy == "" {
 		return nil, invalid("Источник или машина не подходят")
 	}
+	// The text of a chat message goes to the journal sealed for its owner, never to the rules.
+	content := str(b.Event, "content")
 	for _, k := range textKeys {
 		delete(b.Event, k)
 	}
@@ -539,7 +549,9 @@ func (s *Service) machineEvent(ctx context.Context, m store.Machine, raw json.Ra
 	if err != nil {
 		return nil, err
 	}
-	s.journal(ctx, machineBusEvent(m, b.Source, b.Fingerprint, b.Event))
+	be := machineBusEvent(m, b.Source, b.Fingerprint, b.Event)
+	be.Content = content
+	s.journal(ctx, be)
 	results, _, err := s.take(ctx, m.CreatedBy, b.Source, b.Fingerprint, b.Event, clean)
 	return results, err
 }

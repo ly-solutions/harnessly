@@ -77,10 +77,7 @@ export const DelegationCard = ({ chat }: { chat: Conversation }) => {
   const [open, setOpen] = useState(false);
   // The live cards read their services only once the list was first opened; folded again, they stay as they are.
   const [shown, setShown] = useState(false);
-  // What the subchat does now, live, and its result in the same place once it is over.
-  const work = (
-    <RunnerWork machine={chat.machineId} conv={chat.id} area="work" until="Напишу, когда закончит" />
-  );
+  const work = <RunnerWork machine={chat.machineId} conv={chat.id} compact />;
   if (outputs.length === 0)
     return (
       <div className="hx-deleg-item">

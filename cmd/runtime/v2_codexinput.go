@@ -95,22 +95,70 @@ func (c *codexInput) Approval(ctx context.Context, conv string, a codexapp.Appro
 	if rt == nil {
 		return "", false
 	}
-	ask := convo.PermissionAsk{Tool: "Bash", Cwd: a.Cwd}
+	ask := convo.PermissionAsk{Tool: "Bash", Cwd: a.Cwd, Suggestions: json.RawMessage(`["session"]`)}
 	fields := map[string]string{"command": a.Command}
 	if a.Command == "" {
 		ask.Tool, fields = "Edit", map[string]string{"file_path": strings.Join(a.Paths, ", ")}
+	}
+	if a.Reason != "" {
+		fields["description"] = a.Reason
 	}
 	ask.Input, _ = json.Marshal(fields)
 	reply, ok := rt.PermissionRequest(ctx, conv, ask)
 	switch {
 	case !ok:
 		return "", false
+	case reply.Behavior == "allow" && len(reply.UpdatedPermissions) > 0:
+		return codexapp.AcceptForSession, true
 	case reply.Behavior == "allow":
 		return codexapp.Accept, true
 	case reply.Interrupt:
 		return codexapp.Cancel, true
 	}
 	return codexapp.Decline, true
+}
+
+// UserInput puts Codex's item/tool/requestUserInput poll on the person's QuestionCard and carries the answers back.
+func (c *codexInput) UserInput(ctx context.Context, conv string, req codexapp.UserInputRequest) (map[string][]string, bool) {
+	rt := c.rt.Load()
+	if rt == nil || len(req.Questions) == 0 {
+		return nil, false
+	}
+	items := make([]wire.QuestionItem, len(req.Questions))
+	for i, q := range req.Questions {
+		opts := make([]wire.QuestionOption, len(q.Options))
+		for j, o := range q.Options {
+			var desc *string
+			if o.Description != "" {
+				d := o.Description
+				desc = &d
+			}
+			opts[j] = wire.QuestionOption{Label: o.Label, Description: desc}
+		}
+		items[i] = wire.QuestionItem{Header: q.Header, Question: q.Question, Options: opts}
+	}
+	answers, ok := rt.QuestionRequest(ctx, conv, req.CallID, items)
+	if !ok {
+		return nil, false
+	}
+	out := make(map[string][]string, len(req.Questions))
+	for _, a := range answers {
+		if a.I < 0 || a.I >= len(req.Questions) {
+			continue
+		}
+		q := req.Questions[a.I]
+		var picked []string
+		for _, idx := range a.Choices {
+			if idx >= 0 && idx < len(q.Options) {
+				picked = append(picked, q.Options[idx].Label)
+			}
+		}
+		if a.Text != nil && strings.TrimSpace(*a.Text) != "" {
+			picked = append(picked, strings.TrimSpace(*a.Text))
+		}
+		out[q.ID] = picked
+	}
+	return out, true
 }
 
 func (c *codexInput) Lost(conv string) {

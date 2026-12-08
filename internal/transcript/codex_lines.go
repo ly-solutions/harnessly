@@ -468,6 +468,11 @@ func (s *codexState) responseItem(p *jsvalue.Object, ts float64) []*jsvalue.Obje
 				args = v
 			}
 		}
+		if name == "request_user_input" || name == "RequestUserInput" {
+			if e := codexAskUserQuestion(args, callID, ts, s.syntheticCallID); e != nil {
+				return []*jsvalue.Object{e}
+			}
+		}
 		call := codexEntry("tool-call", ts, "toolUseId", callID, "toolName", name,
 			"summary", summarizeCodexCall(name, args), "status", "pending")
 		if imagecard.IsGenerate(name) {
@@ -742,20 +747,10 @@ func (s *codexState) eventMsg(p *jsvalue.Object, ts float64) []*jsvalue.Object {
 		}
 		return one(codexEntry("plan", ts, "toolUseId", "", "markdown", md, "status", status))
 	case "request_user_input", "RequestUserInput":
-		question := safeString(prop(p, "question"))
-		if question == "" {
-			return nil
+		if e := codexAskUserQuestion(p, safeString(prop(p, "call_id")), ts, s.syntheticCallID); e != nil {
+			return one(e)
 		}
-		e := codexEntry("ask-user-question", ts)
-		toolUseID := safeString(prop(p, "call_id"))
-		if toolUseID == "" {
-			toolUseID = s.syntheticCallID()
-		}
-		e.Set("toolUseId", toolUseID)
-		e.Set("questions", []any{jsvalue.NewObject("question", question, "header", "", "options", []any{},
-			"multiSelect", false, "preview", false)})
-		e.Set("status", "pending")
-		return one(e)
+		return nil
 	case "item_completed":
 		item := prop(p, "item")
 		if prop(item, "type") == "Extension" && prop(item, "kind") == "image_gen.generation" {
@@ -1147,4 +1142,71 @@ func codexPictureReport(text string) (imagecard.Report, bool) {
 		}
 	}
 	return imagecard.Report{}, false
+}
+
+// codexAskUserQuestion parses Codex's request_user_input (both modern questions:[...] and legacy flat question).
+func codexAskUserQuestion(p any, callID string, ts float64, synth func() string) *jsvalue.Object {
+	var qs []any
+	if rawList, ok := prop(p, "questions").([]any); ok && len(rawList) > 0 {
+		for _, item := range rawList {
+			qText := safeString(prop(item, "question"))
+			if qText == "" {
+				continue
+			}
+			header := safeString(prop(item, "header"))
+			multi := boolProp(item, "multiSelect") || boolProp(item, "is_multi_select") || boolProp(item, "isMultiSelect")
+			opts := codexQuestionOptions(prop(item, "options"))
+			qs = append(qs, jsvalue.NewObject("question", qText, "header", header, "options", opts,
+				"multiSelect", multi, "preview", false))
+		}
+	}
+	if len(qs) == 0 {
+		question := safeString(prop(p, "question"))
+		if question == "" {
+			return nil
+		}
+		opts := codexQuestionOptions(prop(p, "options"))
+		multi := boolProp(p, "multiSelect") || boolProp(p, "is_multi_select") || boolProp(p, "isMultiSelect")
+		qs = []any{jsvalue.NewObject("question", question, "header", safeString(prop(p, "header")), "options", opts,
+			"multiSelect", multi, "preview", false)}
+	}
+	e := codexEntry("ask-user-question", ts)
+	if callID == "" {
+		callID = synth()
+	}
+	e.Set("toolUseId", callID)
+	e.Set("questions", qs)
+	e.Set("status", "pending")
+	return e
+}
+
+func codexQuestionOptions(raw any) []any {
+	list, ok := raw.([]any)
+	if !ok || len(list) == 0 {
+		return []any{}
+	}
+	out := make([]any, 0, len(list))
+	for _, it := range list {
+		switch v := it.(type) {
+		case string:
+			if strings.TrimSpace(v) != "" {
+				out = append(out, jsvalue.NewObject("label", v, "description", ""))
+			}
+		default:
+			label := safeString(prop(it, "label"))
+			if label == "" {
+				label = safeString(prop(it, "title"))
+			}
+			if label == "" {
+				continue
+			}
+			out = append(out, jsvalue.NewObject("label", label, "description", safeString(prop(it, "description"))))
+		}
+	}
+	return out
+}
+
+func boolProp(v any, key string) bool {
+	b, _ := prop(v, key).(bool)
+	return b
 }

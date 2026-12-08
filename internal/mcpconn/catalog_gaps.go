@@ -30,7 +30,7 @@ var gapCatalog = []CatalogEntry{
 		URL: "https://api.yookassa.ru/v3", CheckPath: "/me",
 		APIHeaders: map[string]string{"Authorization": "Basic {BASIC:YOOKASSA_SHOP_ID:YOOKASSA_SECRET_KEY}"},
 		Env: []EnvField{{Name: "YOOKASSA_SHOP_ID", Label: "shopId", Hint: "Личный кабинет ЮKassa → Настройки → Магазин"},
-			{Name: "YOOKASSA_SECRET_KEY", Label: "Секретный ключ", Secret: true, Hint: "Интеграция → Ключи API → выпустить ключ (лучше с правами только на чтение)"}},
+			{Name: "YOOKASSA_SECRET_KEY", Label: "Секретный ключ", Secret: true, Hint: "Интеграция → Ключи API → выпустить секретный ключ"}},
 		TokenURL: "https://yookassa.ru/my/merchant/integration/api-keys", DocsURL: "https://yookassa.ru/developers/api",
 		Guide:   "Shop: GET /me; payments: GET /payments?limit=100&created_at.gte=2026-01-01T00:00:00Z&status=succeeded (cursor: next_cursor → cursor=); one: GET /payments/{id}; refunds: GET /refunds?payment_id=…; receipts: GET /receipts?payment_id=…. Amounts are strings in rubles (amount.value). Refunds and captures (POST) only with the person's yes.",
 		Blurb:   "Payments, refunds and receipts of your ЮKassa shop; tells you of payments and refunds",
@@ -96,12 +96,12 @@ var guidesGaps = map[string]guide{
 		CanRu:   []string{"Показать платежи и их статус", "Найти платёж и его чек", "Показать возвраты", "Посчитать выручку за период", "Сообщать о платежах и возвратах"},
 		Steps: []string{
 			"In the YooKassa account open Settings → Shop and copy the shopId.",
-			"Open Integration → API keys and issue a secret key (a read-only one is enough for reading and triggers).",
+			"Open Integration → API keys and issue a secret key.",
 			"Paste both below and press Connect; then turn on a ready trigger, or the webhook for notifications at once.",
 		},
 		StepsRu: []string{
 			"В личном кабинете ЮKassa откройте «Настройки → Магазин» и скопируйте shopId.",
-			"Откройте «Интеграция → Ключи API» и выпустите секретный ключ (для чтения и триггеров хватит ключа только на чтение).",
+			"Откройте «Интеграция → Ключи API» и выпустите секретный ключ.",
 			"Вставьте оба значения ниже и нажмите «Подключить», затем включите готовый триггер или вебхук для мгновенных уведомлений.",
 		},
 		Links: []Link{link(LinkDocs, "https://yookassa.ru/developers/api"),

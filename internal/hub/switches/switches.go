@@ -41,6 +41,8 @@ const (
 	ConnectionsLocalTools = "connections-local-tools"
 	// HubDot: proactive agent «Dot» in the hub.
 	HubDot = "hub-dot"
+	// HubDotCodeWork: allow Dot's start_task coding chats to run in full write mode for this person.
+	HubDotCodeWork = "hub-dot-code-work"
 )
 
 type Gate interface {

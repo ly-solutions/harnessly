@@ -3,6 +3,8 @@ package dot
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"github.com/ly-solutions/harnessly/internal/dotsignal"
 	"strings"
 	"testing"
 	"time"
@@ -154,7 +156,7 @@ func (g fakeGate) On(_ context.Context, feature, person, _ string) bool {
 	return g[feature+":"+person]
 }
 
-func TestHandleBusEventRespectsGateAndThreadCooldown(t *testing.T) {
+func TestHandleBusEventRespectsGateAndKeepsEveryMessage(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
 	db := storetest.Open(t)
@@ -183,40 +185,27 @@ func TestHandleBusEventRespectsGateAndThreadCooldown(t *testing.T) {
 		t.Fatalf("expected 0 runs for disabled user, got %d", count)
 	}
 
-	// Enabled user gets 1 run for a burst of 3 messages in the same thread within 10 minutes.
-	for _, id := range []string{"e1", "e2", "e3"} {
+	// No pause of a thread: a burst of 3 messages is 3 events, each judged on its own; a twin envelope of
+	// the same message (another VM) is one.
+	for _, id := range []string{"e1", "e2", "e3", "e3"} {
 		if err := s.HandleBusEvent(ctx, eventbus.Event{
 			ID: id, Owner: "u1", Type: "chat.message", Source: "telegram-account",
-			Thread: "tg:42", Ref: "harnessly connector read cx1 message chat=42 id=" + id,
+			Thread: "tg:42", Ext: "42:" + id, Ref: "harnessly connector read cx1 message chat=42 id=" + id,
 			Facts: map[string]string{"chat": "private"}, At: now,
 		}); err != nil {
 			t.Fatalf("u1 event %s: %v", id, err)
 		}
 	}
 	_ = db.QueryRow(ctx, `SELECT COUNT(*) FROM dot_worker_runs WHERE user_id = 'u1'`).Scan(&count)
-	if count != 1 {
-		t.Fatalf("expected 1 batched run for thread burst, got %d", count)
+	if count != 3 {
+		t.Fatalf("expected a run per message of the burst, got %d", count)
 	}
 
 	// Verify external DM queued in read_only_draft mode.
 	var safety string
-	_ = db.QueryRow(ctx, `SELECT safety_mode FROM dot_worker_runs WHERE user_id = 'u1'`).Scan(&safety)
+	_ = db.QueryRow(ctx, `SELECT safety_mode FROM dot_worker_runs WHERE user_id = 'u1' LIMIT 1`).Scan(&safety)
 	if safety != SafetyReadOnlyDraft {
 		t.Fatalf("expected safety_mode=%q, got %q", SafetyReadOnlyDraft, safety)
-	}
-
-	// Mark run done, advance 11 minutes -> next message in same thread queues a fresh run.
-	_, _ = db.Exec(ctx, `UPDATE dot_worker_runs SET status = ? WHERE user_id = 'u1'`, RunDone)
-	now = now.Add(BusThreadCooldown + time.Minute)
-	if err := s.HandleBusEvent(ctx, eventbus.Event{
-		ID: "e4", Owner: "u1", Type: "chat.message", Source: "telegram-account",
-		Thread: "tg:42", Mine: true, Facts: map[string]string{"chat": "private"}, At: now,
-	}); err != nil {
-		t.Fatalf("u1 event after cooldown: %v", err)
-	}
-	_ = db.QueryRow(ctx, `SELECT COUNT(*) FROM dot_worker_runs WHERE user_id = 'u1'`).Scan(&count)
-	if count != 2 {
-		t.Fatalf("expected 2 runs after cooldown elapsed, got %d", count)
 	}
 }
 
@@ -459,8 +448,11 @@ func TestTaskWorkActionStartsFullVisibleChatOnClick(t *testing.T) {
 		t.Fatalf("the started runner is not kept: %+v", updated.Actions[0].Chat)
 	}
 	call := links.calls[0]
-	if call["safetyMode"] != SafetyFull {
-		t.Fatalf("expected safetyMode=full, got %v", call["safetyMode"])
+	if call["safetyMode"] != taskSafetyMode(false) {
+		t.Fatalf("expected safetyMode=%s, got %v", taskSafetyMode(false), call["safetyMode"])
+	}
+	if p, _ := call["prompt"].(string); !strings.Contains(p, "код не пиши") {
+		t.Fatalf("code mode is off, the runner must only analyse: %s", p)
 	}
 	from, _ := call["from"].(map[string]any)
 	if from == nil || from["hidden"] != false {
@@ -505,8 +497,11 @@ func TestTaskAutoStartOnReadyIssue(t *testing.T) {
 		t.Fatalf("expected auto-start via conversations.start, got %v", links.ops)
 	}
 	call := links.calls[0]
-	if call["safetyMode"] != SafetyFull {
-		t.Fatalf("expected safetyMode=full, got %v", call["safetyMode"])
+	if call["safetyMode"] != taskSafetyMode(false) {
+		t.Fatalf("expected safetyMode=%s, got %v", taskSafetyMode(false), call["safetyMode"])
+	}
+	if p, _ := call["prompt"].(string); !strings.Contains(p, "код не пиши") {
+		t.Fatalf("code mode is off, the runner must only analyse: %s", p)
 	}
 	from, _ := call["from"].(map[string]any)
 	if from == nil || from["hidden"] != false {
@@ -690,6 +685,146 @@ func TestWorkerPlacementUsesTierFallbackWhenAllClaudeUnavailable(t *testing.T) {
 	}
 }
 
+func checkedFeedArtifacts(action string) []map[string]any {
+	return []map[string]any{
+		{"kind": "dot_feed", "action": action, "source": "https://chat.example.com/source", "at": "2026-12-04T16:09:00Z"},
+		{"kind": "area", "value": "work"},
+		{"kind": "dot_result", "result": map[string]any{
+			"type": "draft-message", "version": float64(1), "props": map[string]any{"recipient": "Коллега", "text": "Я проверю."},
+		}},
+	}
+}
+
+func TestHandleReportSilencesNoActionLowImportanceDelta(t *testing.T) {
+	s, links, _, _ := setupDot(t)
+	ctx := context.Background()
+	links.online["m1"] = true
+
+	// Tracker status update rated 2 ("no action needed") must stay silent rather than posting a feed card.
+	run, err := s.QueueRun(ctx, "u1", TriggerDelta, SourceExternal, "k-fyi", "", `{"type":"issue.updated","url":"https://tracker.example.com/issue/ACME-12"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DispatchQueued(ctx); err != nil {
+		t.Fatal(err)
+	}
+	msg, err := s.HandleReport(ctx, WorkerReport{
+		RunID:         run.ID,
+		ResultToken:   links.calls[0]["resultToken"].(string),
+		Body:          "В задаче ACME-12 сменился статус.",
+		Importance:    2,
+		ImportanceWhy: "Информационно, действия не требует",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var status string
+	if err := s.d.DB.QueryRow(ctx, "SELECT status FROM dot_worker_runs WHERE id=?", run.ID).Scan(&status); err != nil || status != RunDone {
+		t.Fatalf("low-importance report should complete without a retry: %s %v", status, err)
+	}
+	if msg != nil {
+		t.Fatalf("expected low-importance no-action delta to stay silent, got message %+v", msg)
+	}
+
+	// Private DM where a human waits is still lifted to importance 4 by importanceFloor and posted.
+	run2, err := s.QueueRun(ctx, "u1", TriggerDelta, SourceExternal, "k-dm", "", `{"type":"chat.message","facts":{"chat":"private"}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DispatchQueued(ctx); err != nil {
+		t.Fatal(err)
+	}
+	msg2, err := s.HandleReport(ctx, WorkerReport{
+		RunID:            run2.ID,
+		ResultToken:      links.calls[1]["resultToken"].(string),
+		Body:             "Коллега ждёт ответа в личке.",
+		RoutineArtifacts: checkedFeedArtifacts("Открой черновик ответа"),
+		Importance:       2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if msg2 == nil || msg2.Importance != 4 {
+		t.Fatalf("expected waiting human DM to be lifted to importance 4 and posted, got %+v", msg2)
+	}
+}
+
+func TestWakeUpdatesExistingWatchCardAndUpsertReusesFiredWatchItem(t *testing.T) {
+	s, links, now, _ := setupDot(t)
+	ctx := context.Background()
+	links.online["m1"] = true
+
+	// 1. Initial delta posts a card tied to a watch item (reminder).
+	run1, err := s.QueueRun(ctx, "u1", TriggerDelta, SourceExternal, "tg:9044", "", `{"type":"chat.message","thread":"tg:9044","facts":{"chat":"private"}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DispatchQueued(ctx); err != nil {
+		t.Fatal(err)
+	}
+	wakeAt := now.Add(30 * time.Minute).UnixMilli()
+	msg1, err := s.HandleReport(ctx, WorkerReport{
+		RunID:            run1.ID,
+		ResultToken:      links.calls[0]["resultToken"].(string),
+		Body:             "Коллега спрашивает про трек на хакатоне.",
+		RoutineArtifacts: checkedFeedArtifacts("Открой черновик ответа"),
+		Importance:       4,
+		Attachment:       &Attachment{Kind: "draft", Preview: "Трек 2!", Meta: map[string]string{"telegramChat": "9044"}},
+		WatchUpserts: []WatchUpsertSpec{{
+			Kind:        KindReminder,
+			Title:       "Хакатон: предпросмотр до 18:00",
+			ExternalRef: "tg:9044",
+			WakeAt:      wakeAt,
+		}},
+	})
+	if err != nil || msg1 == nil || msg1.WatchItemID == "" {
+		t.Fatalf("initial report failed: msg=%+v err=%v", msg1, err)
+	}
+	watchID := msg1.WatchItemID
+
+	// 2. Snoozing a fired watch item via UpsertWatchItem must reuse the same ID and reactivate it (no duplicates).
+	fired := StatusFired
+	if _, err := s.UpdateWatchItem(ctx, "u1", watchID, WatchPatch{Status: &fired}); err != nil {
+		t.Fatal(err)
+	}
+	snoozed, err := s.UpsertWatchItem(ctx, "u1", WatchItem{
+		Kind:        KindReminder,
+		Title:       "Хакатон: предпросмотр до 18:00",
+		ExternalRef: "tg:9044",
+		WakeAt:      now.Add(2 * time.Hour).UnixMilli(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snoozed.ID != watchID || snoozed.Status != StatusActive {
+		t.Fatalf("expected fired item %s to be reused and reactivated, got id=%s status=%s", watchID, snoozed.ID, snoozed.Status)
+	}
+
+	// 3. When wake fires for that watch item, it updates the existing card in place instead of posting a 2nd bubble.
+	*now = now.Add(35 * time.Minute)
+	wakeRun, err := s.QueueRun(ctx, "u1", TriggerWake, SourceExternal, "wake:"+watchID, watchID, `{"id":"`+watchID+`"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DispatchQueued(ctx); err != nil {
+		t.Fatal(err)
+	}
+	msg2, err := s.HandleReport(ctx, WorkerReport{
+		RunID:            wakeRun.ID,
+		ResultToken:      links.calls[1]["resultToken"].(string),
+		Body:             "Напоминание: предпросмотр через 25 минут, ответа ещё нет.",
+		RoutineArtifacts: checkedFeedArtifacts("Открой черновик ответа"),
+		Importance:       4,
+	})
+	if err != nil || msg2 == nil || msg2.ID != msg1.ID {
+		t.Fatalf("expected wake to update existing card %s in place, got %+v err=%v", msg1.ID, msg2, err)
+	}
+	msgs, err := s.ListMessages(ctx, "u1", 20)
+	if err != nil || len(msgs) != 1 {
+		t.Fatalf("expected 1 card in feed (no duplicate), got %d: %v", len(msgs), err)
+	}
+}
+
 func TestWorkerPlacementRejectsNativeOnlyFallbackForReadOnly(t *testing.T) {
 	s, links, _, _ := setupDot(t)
 	ctx := context.Background()
@@ -704,5 +839,130 @@ func TestWorkerPlacementRejectsNativeOnlyFallbackForReadOnly(t *testing.T) {
 	}
 	if len(links.calls) != 0 {
 		t.Fatal("a native-only fallback started a read-only worker")
+	}
+}
+
+// a message checked for signals is sorted on its own; chatter of a group never reaches a model.
+func TestHandleBusEventSortsEveryMessageWithSignalsOnItsOwn(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 5, 15, 3, 0, 0, time.UTC)
+	db := storetest.Open(t)
+	if err := db.S().CreateUser(ctx, &store.User{ID: "u1", Email: "alex@example.com", Name: "Alex"}); err != nil {
+		t.Fatal(err)
+	}
+	s := New(Deps{DB: db, Gate: fakeGate{Switch + ":alex@example.com": true}, Now: func() time.Time { return now }})
+	send := func(id, thread string, facts map[string]string) {
+		t.Helper()
+		if err := s.HandleBusEvent(ctx, eventbus.Event{ID: id, Owner: "u1", Type: "chat.message", Source: "telegram-account",
+			Thread: thread, Ext: strings.TrimPrefix(thread, "tg:") + ":" + id, Facts: facts, At: now}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	send("357214", "tg:-1002305401698", map[string]string{"chat": "group", "signals": "none"})
+	send("357215", "tg:-1002305401698", map[string]string{"chat": "group", "bot": "true", "reply": "true", "signals": "time"})
+	send("357216", "tg:-1002305401698", map[string]string{"chat": "group", "signals": "decision"})
+	send("11", "tg:621064152", map[string]string{"chat": "private", "signals": "none"})
+	send("21", "tg:-1002000000001", map[string]string{"chat": "group", "muted": "true", "signals": "question"})
+	rows, err := db.Query(ctx, `SELECT dedupe_key FROM dot_worker_runs WHERE user_id='u1' ORDER BY dedupe_key`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys []string
+	for rows.Next() {
+		var k string
+		_ = rows.Scan(&k)
+		keys = append(keys, k)
+	}
+	rows.Close()
+	// Every message goes on to the cheap filter on its own: no cooldown of a chat folds the talk.
+	want := []string{"bus:telegram-account:msg:-1002000000001:21", "bus:telegram-account:msg:-1002305401698:357214",
+		"bus:telegram-account:msg:-1002305401698:357215", "bus:telegram-account:msg:-1002305401698:357216", "bus:telegram-account:msg:621064152:11"}
+	if strings.Join(keys, " ") != strings.Join(want, " ") {
+		t.Fatalf("runs %v, want %v", keys, want)
+	}
+	if allow, _, key, _ := ShouldIngestBusEvent(eventbus.Event{ID: "x", Owner: "u1", Type: "chat.message", Source: "telegram-account",
+		Thread: "tg:-1", Ext: "-1:1", Facts: map[string]string{"chat": "group", "signals": "none"}}); !allow || key != "bus:telegram-account:msg:-1:1" {
+		t.Fatalf("chatter is not dropped by rules alone: %v %s", allow, key)
+	}
+	// A sticker that answers nothing is noise by the rules; one that answers is the filter's.
+	sticker := eventbus.Event{ID: "y", Owner: "u1", Type: "chat.message", Source: "telegram-account", Thread: "tg:-1", Ext: "-1:2",
+		Facts: map[string]string{"chat": "group", "signals": "none", "media": "sticker"}}
+	if allow, _, _, reason := ShouldIngestBusEvent(sticker); allow || reason != "skipped_sticker" {
+		t.Fatalf("a bare sticker passed: %v %s", allow, reason)
+	}
+	sticker.Facts["reply"] = "true"
+	if allow, _, _, _ := ShouldIngestBusEvent(sticker); !allow {
+		t.Fatal("a sticker answering a message was dropped")
+	}
+}
+
+// before the sorting a cheap filter judges an event; the rules let an addressed one straight through, a
+// verdict under the threshold ends the run, and a filter that cannot judge lets it through.
+func TestFilterQueuedSkipsUnderThresholdAndFailsOpen(t *testing.T) {
+	s, links, _, _ := setupDot(t)
+	links.online["m1"] = true
+	ctx := context.Background()
+	queue := func(key string, e BusDeltaContext) WorkerRun {
+		t.Helper()
+		b, _ := json.Marshal(e)
+		r, err := s.QueueRun(ctx, "u1", TriggerDelta, SourceExternal, key, "", string(b))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	group := queue("g", BusDeltaContext{EventID: "e1", Type: "chat.message", Source: "telegram-account", Ext: "-1:5", MachineID: "m1",
+		Facts: map[string]string{"chat": "group"}})
+	private := queue("p", BusDeltaContext{EventID: "e2", Type: "chat.message", Source: "telegram-account", Ext: "7:1", MachineID: "m1",
+		Facts: map[string]string{"chat": "private"}})
+	alert := queue("a", BusDeltaContext{EventID: "e3", Type: "alert.state", Source: "mcp:conn_x", MachineID: "m1"})
+	low := 0.1
+	links.gateP = &low
+	left := s.filterQueued(ctx, []WorkerRun{group, private})
+	if len(left) != 1 || left[0].ID != private.ID || len(links.gates) != 0 {
+		t.Fatalf("left %v after %d filter calls", left, len(links.gates))
+	}
+	var status, reason, verdict string
+	_ = s.d.DB.QueryRow(ctx, `SELECT status, COALESCE(skip_reason,''), filter_verdict FROM dot_worker_runs WHERE id = ?`, group.ID).Scan(&status, &reason, &verdict)
+	if status != RunQueued || !strings.HasPrefix(verdict, `{"parked":"chat|ext:-1:5"`) {
+		t.Fatalf("a group message waits for its chat's batch: %s %s %s", status, reason, verdict)
+	}
+	_ = s.d.DB.QueryRow(ctx, `SELECT filter_verdict FROM dot_worker_runs WHERE id = ?`, private.ID).Scan(&verdict)
+	if !strings.Contains(verdict, `"rule":"addressed"`) {
+		t.Fatalf("private verdict %s", verdict)
+	}
+	links.gateP = nil // the machine knows no filter: not addressed, so it waits and is judged again (no fail-open)
+	if left := s.filterQueued(ctx, []WorkerRun{alert}); len(left) != 0 {
+		t.Fatal("a failed filter let an event through unjudged")
+	}
+	_ = s.d.DB.QueryRow(ctx, `SELECT status, filter_verdict FROM dot_worker_runs WHERE id = ?`, alert.ID).Scan(&status, &verdict)
+	var v FilterVerdict
+	if json.Unmarshal([]byte(verdict), &v) != nil || status != RunQueued || v.Retry != 1 || v.RetryAt == 0 || v.Error == "" {
+		t.Fatalf("alert %s verdict %s", status, verdict)
+	}
+	if left := s.filterQueued(ctx, []WorkerRun{alert}); len(left) != 0 || len(links.gates) != 1 {
+		t.Fatal("a run was judged again before its retry was due")
+	}
+	_, _ = s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET filter_verdict = ? WHERE id = ?`,
+		fmt.Sprintf(`{"retry":%d,"retryAt":1}`, filterRetries-1), alert.ID)
+	if left := s.filterQueued(ctx, []WorkerRun{alert}); len(left) != 1 {
+		t.Fatal("an event that failed every retry must go on, not be lost")
+	}
+	_ = s.d.DB.QueryRow(ctx, `SELECT filter_verdict FROM dot_worker_runs WHERE id = ?`, alert.ID).Scan(&verdict)
+	if json.Unmarshal([]byte(verdict), &v) != nil || !v.Passed || v.Error == "" || v.Arm != dotsignal.ArmOf("e3") {
+		t.Fatalf("alert verdict %s", verdict)
+	}
+	high := 0.9
+	links.gateP = &high
+	busy := queue("b", BusDeltaContext{EventID: "e4", Type: "alert.state", Source: "mcp:conn_x", MachineID: "m1"})
+	if s.claimFilter(ctx, busy.ID) != filterMine || s.claimFilter(ctx, busy.ID) != filterBusy {
+		t.Fatal("a run was claimed twice")
+	}
+	if left := s.filterQueued(ctx, []WorkerRun{busy}); len(left) != 0 || len(links.gates) != 2 {
+		t.Fatal("a run another dispatch judges went on")
+	}
+	report, err := s.FilterReport(ctx, "u1", time.Unix(0, 0))
+	if err != nil || len(report) != 2 {
+		t.Fatalf("report %+v %v", report, err)
 	}
 }

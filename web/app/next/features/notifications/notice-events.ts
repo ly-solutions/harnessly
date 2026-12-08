@@ -20,6 +20,8 @@ const WAITING = new Set<string>([CHAT_STATUS.question, CHAT_STATUS.perm, CHAT_ST
 
 /** The event the chat stands at now, or null when nothing in it waits for the person or is new to them. */
 export const noticeEventOf = (conv: Conversation, machineOnline: boolean): INoticeEvent | null => {
+  // Background/test chats (such as hidden Metis worker runs) never notify the person.
+  if (conv.test) return null;
   const status = chatStatusOf(conv, machineOnline);
   if (status === CHAT_STATUS.none) return null;
   // A delegated chat works unheard: it reaches the person only when it waits for them; its ends go to its parent agent.

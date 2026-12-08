@@ -359,12 +359,14 @@ var (
 	// ErrUnknown: the link is not a product we know.
 	ErrUnknown = errors.New("unknown-product")
 	// ErrBadRequest: required input is missing or malformed.
-	ErrBadRequest = errors.New("bad-request")
+	ErrBadRequest      = errors.New("bad-request")
+	ErrRateLimited     = errors.New("rate-limited")
+	ErrServiceResponse = errors.New("service-response")
 )
 
 // Reason is the short word for an error the page and the CLI show.
 func Reason(err error) string {
-	for _, e := range []error{ErrDenied, ErrNotFound, ErrUnsupported, ErrUnknown, ErrBadRequest, ErrUnreachable} {
+	for _, e := range []error{ErrDenied, ErrNotFound, ErrUnsupported, ErrUnknown, ErrBadRequest, ErrRateLimited, ErrServiceResponse, ErrUnreachable} {
 		if errors.Is(err, e) {
 			return e.Error()
 		}

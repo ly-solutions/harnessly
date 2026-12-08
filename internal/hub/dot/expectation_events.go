@@ -51,11 +51,15 @@ func (s *Service) ingestExpectations(ctx context.Context, e eventbus.Event) erro
 	if err != nil || paused {
 		return err
 	}
+	// A watcher's exact keys are columns: the events of other types and chats are dropped here, before any JSON or
+	// script.
 	rows, err := s.d.DB.Query(ctx, `SELECT i.id, w.plan FROM dot_expectations w JOIN dot_watch_items i ON i.id = w.item_id
+		LEFT JOIN dot_watchers x ON x.item_id = w.item_id
 		WHERE i.user_id = ? AND i.status = ? AND i.created_at <= ?
 		AND (i.expires_at = 0 OR i.expires_at > ?) AND w.paused = 0 AND w.last_seq < ?
+		AND (x.item_id IS NULL OR ((x.listen_types = '' OR x.listen_types LIKE ?) AND (x.listen_threads = '' OR x.listen_threads LIKE ?)))
 		AND (i.parent_id = '' OR EXISTS (SELECT 1 FROM dot_watch_items p WHERE p.id = i.parent_id AND p.status = 'active'))`,
-		e.Owner, StatusActive, store.Ms(e.Received), store.Ms(s.d.Now()), e.Seq)
+		e.Owner, StatusActive, store.Ms(e.Received), store.Ms(s.d.Now()), e.Seq, "%,"+likeEscape(e.Type)+",%", "%,"+likeEscape(e.Thread)+",%")
 	if err != nil {
 		return err
 	}
@@ -80,6 +84,17 @@ func (s *Service) ingestExpectations(ctx context.Context, e eventbus.Event) erro
 		return err
 	}
 	for _, id := range candidates {
+		// The ceiling of a watcher's queue: past it the event is dropped and counted, never piled up.
+		var queued int
+		if err := s.d.DB.QueryRow(ctx, `SELECT COUNT(*) FROM dot_expectation_events WHERE item_id = ?`, id).Scan(&queued); err != nil {
+			return err
+		}
+		if queued >= maxWatcherQueue {
+			if _, err := s.d.DB.Exec(ctx, `UPDATE dot_watchers SET dropped = dropped + 1 WHERE item_id = ?`, id); err != nil {
+				return err
+			}
+			continue
+		}
 		if _, err := s.d.DB.Exec(ctx, `INSERT INTO dot_expectation_events (item_id, seq)
 			SELECT item_id, ? FROM dot_expectations WHERE item_id = ? AND last_seq < ?
 			ON CONFLICT DO NOTHING`, e.Seq, id, e.Seq); err != nil {
@@ -100,7 +115,8 @@ func (s *Service) evaluateQueuedExpectations(ctx context.Context) error {
 		AND (w.pending_run = '' OR EXISTS (SELECT 1 FROM dot_worker_runs r WHERE r.id = w.pending_run AND r.status IN ('failed', 'skipped')))
 		AND (i.parent_id = '' OR EXISTS (SELECT 1 FROM dot_watch_items p WHERE p.id = i.parent_id AND p.status = 'active'))
 		AND NOT EXISTS (SELECT 1 FROM dot_settings d WHERE d.user_id = i.user_id AND d.paused = 1)
-		GROUP BY w.item_id ORDER BY MIN(e.seq) LIMIT 8`, StatusActive, store.Ms(s.d.Now()))
+		AND NOT EXISTS (SELECT 1 FROM dot_watchers x WHERE x.item_id = w.item_id AND (x.broken_at > 0 OR x.throttled_until > ?))
+		GROUP BY w.item_id ORDER BY MIN(e.seq) LIMIT 32`, StatusActive, store.Ms(s.d.Now()), store.Ms(s.d.Now()))
 	if err != nil {
 		return err
 	}
@@ -121,6 +137,7 @@ func (s *Service) evaluateQueuedExpectations(ctx context.Context) error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
+	var jobs []func(context.Context) error
 	for _, d := range work {
 		w, err := scanExpectation(s.d.DB.QueryRow(ctx, `SELECT `+watchSelect+watchJoin+` WHERE i.id = ? AND i.status = ? AND w.last_seq < ? AND w.paused = 0
 			AND (w.pending_run = '' OR EXISTS (SELECT 1 FROM dot_worker_runs r WHERE r.id = w.pending_run AND r.status IN ('failed', 'skipped')))`,
@@ -145,6 +162,11 @@ func (s *Service) evaluateQueuedExpectations(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		if w.plan.Watcher {
+			w, e := w, e
+			jobs = append(jobs, func(ctx context.Context) error { return s.handleWatcherEvent(ctx, w, e) })
+			continue
+		}
 		input, readErr := s.watchInput(ctx, w.id, e)
 		event, err := json.Marshal(input)
 		if err != nil {
@@ -154,7 +176,7 @@ func (s *Service) evaluateQueuedExpectations(ctx context.Context) error {
 			return err
 		}
 	}
-	return nil
+	return runWatcherPool(ctx, jobs)
 }
 
 func (s *Service) handleWatchEvent(ctx context.Context, w expectation, seq int64, event json.RawMessage, filterErr error) error {

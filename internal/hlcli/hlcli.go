@@ -6,6 +6,7 @@ package hlcli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -128,6 +129,11 @@ func Run(args []string, env Env) int {
 		fmt.Fprintln(env.Stderr, "Run `harnessly --help` for the commands.")
 		return exitUsage
 	}
+	var refusal connectionRefusal
+	if c.json && errors.As(err, &refusal) {
+		_ = json.NewEncoder(env.Stderr).Encode(refusal)
+		return exitError
+	}
 	fmt.Fprintln(env.Stderr, "harnessly: "+err.Error())
 	return exitError
 }
@@ -232,10 +238,7 @@ func (c *cli) run(args []string) error {
 	case "antigravity-acp":
 		return c.antigravityACP(rest)
 	case "antigravity-mcp":
-		if len(rest) != 0 {
-			return usageErr("antigravity-mcp takes no arguments")
-		}
-		return c.antigravityMCP()
+		return c.antigravityMCP(rest)
 	case "hook":
 		if len(rest) == 2 && rest[0] == "antigravity" {
 			c.antigravityHook(rest[1])
@@ -365,7 +368,11 @@ func (c *cli) endpoint() (base, token string, err error) {
 		token = readTrim(filepath.Join(dir, "cli-token"))
 	}
 	if token == "" {
-		return "", "", fail("no CLI token: %s is missing and HARNESSLY_CLI_TOKEN is not set", filepath.Join(dir, "cli-token"))
+		tokPath := filepath.Join(dir, "cli-token")
+		if st, statErr := os.Stat(tokPath); statErr == nil && st.Size() == 0 {
+			return "", "", fail("this command is not available in a chat with a sandboxed app (%s is masked)", tokPath)
+		}
+		return "", "", fail("no CLI token: %s is missing and HARNESSLY_CLI_TOKEN is not set", tokPath)
 	}
 	return base, token, nil
 }
@@ -379,6 +386,10 @@ func (c *cli) header() string {
 
 // call sends one request to the runtime and returns the status and body.
 func (c *cli) call(method, path string, query url.Values, body any) (int, []byte, error) {
+	return c.callContext(context.Background(), method, path, query, body)
+}
+
+func (c *cli) callContext(ctx context.Context, method, path string, query url.Values, body any) (int, []byte, error) {
 	base, token, err := c.endpoint()
 	if err != nil {
 		return 0, nil, err
@@ -395,7 +406,7 @@ func (c *cli) call(method, path string, query url.Values, body any) (int, []byte
 		}
 		rd = bytes.NewReader(raw)
 	}
-	req, err := http.NewRequest(method, target, rd)
+	req, err := http.NewRequestWithContext(ctx, method, target, rd)
 	if err != nil {
 		return 0, nil, err
 	}

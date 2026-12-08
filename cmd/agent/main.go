@@ -5,12 +5,16 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/ly-solutions/harnessly/internal/agent"
+	"github.com/ly-solutions/harnessly/internal/hlcli"
 	"github.com/ly-solutions/harnessly/internal/memlimit"
 )
 
@@ -27,6 +31,7 @@ func main() {
 		os.Exit(1)
 	}
 	cfg.UsageFeed = usageFeed
+	cfg.DotReport = dotReport
 	a, err := agent.New(cfg)
 	if err != nil {
 		agent.Log("error", "agent failed to start", agent.F{K: "error", V: err.Error()})
@@ -51,4 +56,22 @@ func main() {
 		agent.Log("error", "agent failed to start", agent.F{K: "error", V: err.Error()})
 		os.Exit(1)
 	}
+}
+
+// dotReport is `harnessly dot report` in this process: the report of a Dot run on Codex (internal/agent codex_exec.go).
+func dotReport(args []string, env map[string]string) (int, string) {
+	var out bytes.Buffer
+	code := hlcli.Run(args, hlcli.Env{
+		Getenv: func(k string) string { return env[k] },
+		Environ: func() []string {
+			list := make([]string, 0, len(env))
+			for k, v := range env {
+				list = append(list, k+"="+v)
+			}
+			return list
+		},
+		Stdout: &out, Stderr: &out,
+		Client: &http.Client{Timeout: 30 * time.Second},
+	})
+	return code, out.String()
 }

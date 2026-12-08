@@ -17,6 +17,7 @@ import (
 
 	"github.com/ly-solutions/harnessly/internal/agentlogin"
 	"github.com/ly-solutions/harnessly/internal/agentnet"
+	"github.com/ly-solutions/harnessly/internal/agents/antigravity"
 	"github.com/ly-solutions/harnessly/internal/agents/claude"
 	"github.com/ly-solutions/harnessly/internal/agents/codex"
 	"github.com/ly-solutions/harnessly/internal/agents/install"
@@ -611,6 +612,8 @@ func (h *hub) oneStatus(ctx context.Context, provider string) hubproto.AgentStat
 		st = claude.Status(ctx, h.shell, h.a.cfg.EnvDir)
 	case hubproto.ProviderCodex:
 		st = codex.Status(ctx, h.shell, h.a.cfg.EnvDir)
+	case hubproto.ProviderAntigravity:
+		st = antigravity.Status(ctx, h.shell, h.a.cfg.EnvDir)
 	default:
 		if c, ok := agentlogin.FindCLI(h.clisFile(), provider); ok && !agentlogin.Reserved(provider) {
 			return agentlogin.CLIStatus(ctx, h.shell, h.a.cfg.EnvDir, c)
@@ -727,6 +730,8 @@ func (h *hub) noteConsole(_ context.Context, consoleURL, provider, state string,
 		label = "Claude"
 	case hubproto.ProviderCodex:
 		label = "Codex"
+	case hubproto.ProviderAntigravity:
+		label = "Antigravity"
 	default:
 		if c, ok := agentlogin.FindCLI(h.clisFile(), provider); ok {
 			label = c.Label

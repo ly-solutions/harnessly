@@ -26,6 +26,9 @@ export interface IExtModel {
   defaultEffort?: TExtEffort | '';
   /** The context window in tokens; 0 or absent: unknown. */
   window?: number;
+  /** The list price in dollars per million input and output tokens (OpenRouter's catalog); absent: unknown. */
+  inPrice?: number;
+  outPrice?: number;
   /** The person added it; a refresh keeps it. */
   manual?: boolean;
   /** The person named it or gave it its levels; a refresh keeps what they gave. */
@@ -118,6 +121,8 @@ const readModel = (v: unknown): IExtModel => {
     ...(o.effortKnown === true ? { effortKnown: true } : {}),
     defaultEffort,
     window,
+    ...(typeof o.inPrice === 'number' && o.inPrice > 0 ? { inPrice: o.inPrice } : {}),
+    ...(typeof o.outPrice === 'number' && o.outPrice > 0 ? { outPrice: o.outPrice } : {}),
     manual: o.manual === true,
     edited: o.edited === true,
   };

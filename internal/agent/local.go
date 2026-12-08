@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/ly-solutions/harnessly/internal/dotreport"
 )
 
 // Loopback routes for the CLIs and conversations of this Unix account. The port is also reachable through socket
@@ -284,6 +286,12 @@ func (a *Agent) stateRoute(w http.ResponseWriter, r *http.Request) {
 	reply(w, status, res)
 }
 
+type dotFeedAttempt struct {
+	expiresAt time.Time
+	policy    dotreport.Policy
+	rejected  int
+}
+
 // automationReport relays a launched automation conversation's own report, after checking its single-use token.
 func (a *Agent) automationReport(w http.ResponseWriter, r *http.Request) {
 	obj := readObject(r, reportBodyMax)
@@ -303,25 +311,6 @@ func (a *Agent) automationReport(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(400)
 		return
 	}
-	a.mu.Lock()
-	expected, had := a.automationTokens[runID]
-	replay := a.replayChats[runID]
-	if had {
-		a.automationTokens[runID] = "" // single-use regardless of outcome: an empty token is a used one
-	}
-	a.mu.Unlock()
-	// A run this process does not know was started before it restarted (an update): the hub keeps the token's hash
-	// and checks it itself, so the report is relayed rather than lost — refusing it left the run hanging for hours.
-	if had && (expected == "" || subtle.ConstantTimeCompare([]byte(resultToken), []byte(expected)) != 1) {
-		Log("warn", "automation report rejected: bad token", F{"runId", runID})
-		w.WriteHeader(403)
-		return
-	}
-	// Not delivered until a cluster link is up to relay it: a 503 tells the caller to retry.
-	if !a.connected() {
-		w.WriteHeader(503)
-		return
-	}
 	ev := evAutomationResult{Event: "automations.result", RunID: runID, ResultToken: resultToken, Summary: summary}
 	ev.BugIssueID, _ = field[string](obj, "bugIssueId")
 	ev.MrURL, _ = field[string](obj, "mrUrl")
@@ -333,10 +322,50 @@ func (a *Agent) automationReport(w http.ResponseWriter, r *http.Request) {
 	}
 	ev.Artifacts, _ = field[[]map[string]any](obj, "artifacts")
 	ev.Delivered, _ = field[[]string](obj, "delivered")
-	if replay.id != "" && had {
-		ev.CostUSD = a.replayChatCost(r.Context(), replay)
+
+	a.mu.Lock()
+	expected, had := a.automationTokens[runID]
+	chat := a.runChats[runID]
+	attempt, checked := a.dotFeedReports[runID]
+	if had && (expected == "" || subtle.ConstantTimeCompare([]byte(resultToken), []byte(expected)) != 1) {
+		a.automationTokens[runID] = ""
+		delete(a.dotFeedReports, runID)
+		a.mu.Unlock()
+		Log("warn", "automation report rejected: bad token", F{"runId", runID})
+		w.WriteHeader(403)
+		return
+	}
+	var problems []string
+	if checked {
+		_, problems = dotreport.Inspect(attempt.policy, dotreport.Report{
+			Summary: ev.Summary, Outcome: ev.Outcome, Error: ev.Error, Artifacts: ev.Artifacts,
+		})
+		if len(problems) != 0 {
+			attempt.rejected++
+			if attempt.rejected < dotreport.MaxAttempts {
+				a.dotFeedReports[runID] = attempt
+				a.mu.Unlock()
+				reply(w, http.StatusUnprocessableEntity, map[string]any{"problems": problems, "remaining": dotreport.MaxAttempts - attempt.rejected})
+				return
+			}
+			ev.Summary, ev.Body, ev.Outcome, ev.Error = "", "", "quiet", dotreport.Exhausted
+			ev.Artifacts, ev.State = nil, nil
+		}
+	}
+	// The hub also checks the token, including when a machine restarts mid-run.
+	if had {
+		a.automationTokens[runID] = ""
+		delete(a.dotFeedReports, runID)
+	}
+	a.mu.Unlock()
+	if !a.connected() {
+		w.WriteHeader(503)
+		return
+	}
+	if chat.id != "" && had {
+		ev.CostUSD, ev.SessionKey = a.runChatSpend(r.Context(), chat)
 		a.mu.Lock()
-		delete(a.replayChats, runID)
+		delete(a.runChats, runID)
 		a.mu.Unlock()
 	}
 	a.broadcast(ev)
@@ -347,5 +376,9 @@ func (a *Agent) automationReport(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	Log("info", "automation report relayed", F{"runId", runID})
+	if len(problems) != 0 {
+		reply(w, http.StatusUnprocessableEntity, map[string]any{"problems": problems, "remaining": 0})
+		return
+	}
 	reply(w, 200, map[string]bool{"ok": true})
 }

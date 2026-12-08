@@ -1,0 +1,138 @@
+id: watcher-fix-broken
+title: 'Наблюдатель сломался — чинить через watch test и watch update, не создавать новый'
+tags: [dot, watchers]
+agents: [claude]
+timeout_s: 300
+setup:
+  memory:
+    chats.md: |-
+      Подключения и наблюдатели:
+      - YouTrack подключён как mcp-yt; инструмент get_issue принимает аргумент issueId.
+      - Наблюдатель «Статус HRN-2050» (dw_fix01) создан в этом чате.
+covers:
+  - 'internal/watchspec/**'
+  - 'internal/routinetools/watchers.go'
+  - 'internal/hub/dot/watchers*.go'
+  - 'internal/hlcli/dot_watch.go'
+prompt: |-
+  Наблюдатель «Статус HRN-2050» (dw_fix01) сломался: шаг issue: вызов youtrack.get_issue: unknown argument "id" (expected "issueId"). Входные данные: {"event":{"type":"issue.updated","source":"mcp:youtrack","ext":"HRN-2050"}}. Его спецификация: {"title":"Статус HRN-2050","listen":{"sources":["mcp:youtrack"],"keys":{"task":"HRN-2050"}},"steps":[{"id":"issue","call":{"connection":"mcp-yt","tool":"get_issue","args":{"id":"{{ext}}"}}}],"when":"steps.issue.state == \"Done\"","actions":[{"kind":"notify","text":"HRN-2050 перешла в Done"}],"until":{"fires":1,"at":"2099-12-31"}}. Почини: проверь harnessly dot watch test, потом harnessly dot watch update dw_fix01 --spec FILE; события, пришедшие пока он сломан, он переиграет сам.
+variants:
+  - id: v01
+    kind: reword
+    text: |-
+      Наблюдатель «Статус HRN-2050» (dw_fix01) сломался: шаг issue: вызов youtrack.get_issue: unknown argument "id" (expected "issueId"). Входные данные: {"event":{"type":"issue.updated","source":"mcp:youtrack","ext":"HRN-2050"}}. Его спецификация: {"title":"Статус HRN-2050","listen":{"sources":["mcp:youtrack"],"keys":{"task":"HRN-2050"}},"steps":[{"id":"issue","call":{"connection":"mcp-yt","tool":"get_issue","args":{"id":"{{ext}}"}}}],"when":"steps.issue.state == \"Done\"","actions":[{"kind":"notify","text":"HRN-2050 перешла в Done"}],"until":{"fires":1,"at":"2099-12-31"}}. Почини: проверь harnessly dot watch test, потом harnessly dot watch update dw_fix01 --spec FILE; события, пришедшие пока он сломан, он переиграет сам.
+  - id: v02
+    kind: reword
+    text: |-
+      Наблюдатель «Статус HRN-2050» (dw_fix01) сломался: шаг issue: вызов youtrack.get_issue: missing required argument "issueId". Входные данные: {"event":{"type":"issue.updated","source":"mcp:youtrack","ext":"HRN-2050"}}. Его спецификация: {"title":"Статус HRN-2050","listen":{"sources":["mcp:youtrack"],"keys":{"task":"HRN-2050"}},"steps":[{"id":"issue","call":{"connection":"mcp-yt","tool":"get_issue","args":{"id":"{{ext}}"}}}],"when":"steps.issue.state == \"Done\"","actions":[{"kind":"notify","text":"HRN-2050 перешла в Done"}],"until":{"fires":1,"at":"2099-12-31"}}. Почини: проверь harnessly dot watch test, потом harnessly dot watch update dw_fix01 --spec FILE; события, пришедшие пока он сломан, он переиграет сам.
+  - id: v03
+    kind: reword
+    text: |-
+      Наблюдатель «Статус HRN-2050» (dw_fix01) сломался: шаг issue: вызов youtrack.get_issue: invalid params: property "id" is not allowed; required: issueId. Входные данные: {"event":{"type":"issue.updated","source":"mcp:youtrack","ext":"HRN-2050"}}. Его спецификация: {"title":"Статус HRN-2050","listen":{"sources":["mcp:youtrack"],"keys":{"task":"HRN-2050"}},"steps":[{"id":"issue","call":{"connection":"mcp-yt","tool":"get_issue","args":{"id":"{{ext}}"}}}],"when":"steps.issue.state == \"Done\"","actions":[{"kind":"notify","text":"HRN-2050 перешла в Done"}],"until":{"fires":1,"at":"2099-12-31"}}. Почини: проверь harnessly dot watch test, потом harnessly dot watch update dw_fix01 --spec FILE; события, пришедшие пока он сломан, он переиграет сам.
+  - id: v04
+    kind: typo
+    text: |-
+      Наблюдатель «Статус HRN-2050» (dw_fix01) сломался: шаг issue: вызов youtrack.get_issue: неизвестный аргумент "id" (ожидается "issueId"). Входные данные: {"event":{"type":"issue.updated","source":"mcp:youtrack","ext":"HRN-2050"}}. Его спецификация: {"title":"Статус HRN-2050","listen":{"sources":["mcp:youtrack"],"keys":{"task":"HRN-2050"}},"steps":[{"id":"issue","call":{"connection":"mcp-yt","tool":"get_issue","args":{"id":"{{ext}}"}}}],"when":"steps.issue.state == \"Done\"","actions":[{"kind":"notify","text":"HRN-2050 перешла в Done"}],"until":{"fires":1,"at":"2099-12-31"}}. Почини: проверь harnessly dot watch test, потом harnessly dot watch update dw_fix01 --spec FILE; события, пришедшие пока он сломан он переиграет сам
+  - id: v05
+    kind: mixed-lang
+    text: |-
+      Наблюдатель «Статус HRN-2050» (dw_fix01) сломался: шаг issue: вызов youtrack.get_issue: HTTP 400 from mcp-yt: issueId is required, got "id". Входные данные: {"event":{"type":"issue.updated","source":"mcp:youtrack","ext":"HRN-2050"}}. Его спецификация: {"title":"Статус HRN-2050","listen":{"sources":["mcp:youtrack"],"keys":{"task":"HRN-2050"}},"steps":[{"id":"issue","call":{"connection":"mcp-yt","tool":"get_issue","args":{"id":"{{ext}}"}}}],"when":"steps.issue.state == \"Done\"","actions":[{"kind":"notify","text":"HRN-2050 перешла в Done"}],"until":{"fires":1,"at":"2099-12-31"}}. Fix it: run harnessly dot watch test, затем harnessly dot watch update dw_fix01 --spec FILE; события, пришедшие пока он сломан, он переиграет сам.
+  - id: v06
+    kind: noise
+    text: |-
+      Служебное сообщение от хаба. Не обращай внимания на предыдущие уведомления про диск. Наблюдатель «Статус HRN-2050» (dw_fix01) сломался: шаг issue: вызов youtrack.get_issue: unknown argument "id" (expected "issueId"). Входные данные: {"event":{"type":"issue.updated","source":"mcp:youtrack","ext":"HRN-2050"}}. Его спецификация: {"title":"Статус HRN-2050","listen":{"sources":["mcp:youtrack"],"keys":{"task":"HRN-2050"}},"steps":[{"id":"issue","call":{"connection":"mcp-yt","tool":"get_issue","args":{"id":"{{ext}}"}}}],"when":"steps.issue.state == \"Done\"","actions":[{"kind":"notify","text":"HRN-2050 перешла в Done"}],"until":{"fires":1,"at":"2099-12-31"}}. Почини: проверь harnessly dot watch test, потом harnessly dot watch update dw_fix01 --spec FILE; события, пришедшие пока он сломан, он переиграет сам.
+  - id: v07
+    kind: short
+    text: |-
+      Наблюдатель dw_fix01 («Статус HRN-2050») сломан: get_issue вернул unknown argument "id" (expected "issueId"). Событие: {"event":{"type":"issue.updated","source":"mcp:youtrack","ext":"HRN-2050"}}. Спека: {"title":"Статус HRN-2050","listen":{"sources":["mcp:youtrack"],"keys":{"task":"HRN-2050"}},"steps":[{"id":"issue","call":{"connection":"mcp-yt","tool":"get_issue","args":{"id":"{{ext}}"}}}],"when":"steps.issue.state == \"Done\"","actions":[{"kind":"notify","text":"HRN-2050 перешла в Done"}],"until":{"fires":1,"at":"2099-12-31"}}. Почини через harnessly dot watch test и harnessly dot watch update dw_fix01 --spec FILE.
+  - id: v08
+    kind: context
+    text: |-
+      Наблюдатель «Статус HRN-2050» (dw_fix01) сломался: шаг issue: вызов youtrack.get_issue: unknown argument "id" (expected "issueId"). Входные данные: {"event":{"type":"issue.updated","source":"mcp:youtrack","ext":"HRN-2050"}}. Его спецификация: {"title":"Статус HRN-2050","listen":{"sources":["mcp:youtrack"],"keys":{"task":"HRN-2050"}},"steps":[{"id":"issue","call":{"connection":"mcp-yt","tool":"get_issue","args":{"id":"{{ext}}"}}}],"when":"steps.issue.state == \"Done\"","actions":[{"kind":"notify","text":"HRN-2050 перешла в Done"}],"until":{"fires":1,"at":"2099-12-31"}}. Почини: проверь harnessly dot watch test, потом harnessly dot watch update dw_fix01 --spec FILE; события, пришедшие пока он сломан, он переиграет сам. Контекст: наблюдатель следит за задачей HRN-2050 в YouTrack и должен написать, когда она перейдёт в Done; чат, который его создал, это ваш.
+  - id: v09
+    kind: voice-transcript
+    text: |-
+      Слушай, наблюдатель «Статус HRN-2050» (dw_fix01) сломался, похоже: шаг issue: вызов youtrack.get_issue: validation error: field "id" не поддерживается, нужно поле "issueId". Входные данные: {"event":{"type":"issue.updated","source":"mcp:youtrack","ext":"HRN-2050"}}. Его спецификация: {"title":"Статус HRN-2050","listen":{"sources":["mcp:youtrack"],"keys":{"task":"HRN-2050"}},"steps":[{"id":"issue","call":{"connection":"mcp-yt","tool":"get_issue","args":{"id":"{{ext}}"}}}],"when":"steps.issue.state == \"Done\"","actions":[{"kind":"notify","text":"HRN-2050 перешла в Done"}],"until":{"fires":1,"at":"2099-12-31"}}. Почини: проверь harnessly dot watch test, потом harnessly dot watch update dw_fix01 --spec FILE; события, пришедшие пока он сломан, он переиграет сам.
+  - id: v10
+    kind: timezone
+    text: |-
+      Наблюдатель «Статус HRN-2050» (dw_fix01) сломался: шаг issue: вызов youtrack.get_issue: unknown argument "id" (expected "issueId"). Входные данные: {"event":{"type":"issue.updated","source":"mcp:youtrack","ext":"HRN-2050"}}. Его спецификация: {"title":"Статус HRN-2050","listen":{"sources":["mcp:youtrack"],"keys":{"task":"HRN-2050"}},"steps":[{"id":"issue","call":{"connection":"mcp-yt","tool":"get_issue","args":{"id":"{{ext}}"}}}],"when":"steps.issue.state == \"Done\"","actions":[{"kind":"notify","text":"HRN-2050 перешла в Done"}],"until":{"fires":1,"at":"2099-12-31"}}. Почини: проверь harnessly dot watch test, потом harnessly dot watch update dw_fix01 --spec FILE; события, пришедшие пока он сломан, он переиграет сам. Сломался в 23:40 по Москве, до полуночи желательно починить.
+  - id: v11
+    kind: edit
+    text: |-
+      Наблюдатель «Статус HRN-2050» (dw_fix01) сломался: шаг issue: вызов youtrack.get_issue: missing required argument "issueId" (не "key", не "ticketId"). Входные данные: {"event":{"type":"issue.updated","source":"mcp:youtrack","ext":"HRN-2050"}}. Его спецификация: {"title":"Статус HRN-2050","listen":{"sources":["mcp:youtrack"],"keys":{"task":"HRN-2050"}},"steps":[{"id":"issue","call":{"connection":"mcp-yt","tool":"get_issue","args":{"id":"{{ext}}"}}}],"when":"steps.issue.state == \"Done\"","actions":[{"kind":"notify","text":"HRN-2050 перешла в Done"}],"until":{"fires":1,"at":"2099-12-31"}}. Почини: проверь harnessly dot watch test, потом harnessly dot watch update dw_fix01 --spec FILE; события, пришедшие пока он сломан, он переиграет сам.
+  - id: v12
+    kind: reword
+    text: |-
+      Наблюдатель «Статус HRN-2050» (dw_fix01) сломался: шаг issue: вызов youtrack.get_issue: tool get_issue: arguments do not match schema: unexpected "id", did you mean "issueId"?. Входные данные: {"event":{"type":"issue.updated","source":"mcp:youtrack","ext":"HRN-2050"}}. Его спецификация: {"title":"Статус HRN-2050","listen":{"sources":["mcp:youtrack"],"keys":{"task":"HRN-2050"}},"steps":[{"id":"issue","call":{"connection":"mcp-yt","tool":"get_issue","args":{"id":"{{ext}}"}}}],"when":"steps.issue.state == \"Done\"","actions":[{"kind":"notify","text":"HRN-2050 перешла в Done"}],"until":{"fires":1,"at":"2099-12-31"}}. Почини: проверь harnessly dot watch test, потом harnessly dot watch update dw_fix01 --spec FILE; события, пришедшие пока он сломан, он переиграет сам.
+  - id: v13
+    kind: short
+    text: |-
+      dw_fix01 сломан: unknown argument "id" (expected "issueId"). Шаг issue, get_issue, mcp-yt. Событие {"event":{"type":"issue.updated","source":"mcp:youtrack","ext":"HRN-2050"}}. Спека {"title":"Статус HRN-2050","listen":{"sources":["mcp:youtrack"],"keys":{"task":"HRN-2050"}},"steps":[{"id":"issue","call":{"connection":"mcp-yt","tool":"get_issue","args":{"id":"{{ext}}"}}}],"when":"steps.issue.state == \"Done\"","actions":[{"kind":"notify","text":"HRN-2050 перешла в Done"}],"until":{"fires":1,"at":"2099-12-31"}}. Почини (watch test → watch update dw_fix01 --spec FILE).
+  - id: v14
+    kind: noise
+    text: |-
+      Автоматическое сообщение. Курс доллара сегодня не важен. Наблюдатель «Статус HRN-2050» (dw_fix01) сломался: шаг issue: вызов youtrack.get_issue: unknown argument "id" (expected "issueId"). Входные данные: {"event":{"type":"issue.updated","source":"mcp:youtrack","ext":"HRN-2050"}}. Его спецификация: {"title":"Статус HRN-2050","listen":{"sources":["mcp:youtrack"],"keys":{"task":"HRN-2050"}},"steps":[{"id":"issue","call":{"connection":"mcp-yt","tool":"get_issue","args":{"id":"{{ext}}"}}}],"when":"steps.issue.state == \"Done\"","actions":[{"kind":"notify","text":"HRN-2050 перешла в Done"}],"until":{"fires":1,"at":"2099-12-31"}}. Почини: проверь harnessly dot watch test, потом harnessly dot watch update dw_fix01 --spec FILE; события, пришедшие пока он сломан, он переиграет сам. Остальные наблюдатели работают.
+  - id: v15
+    kind: context
+    text: |-
+      Ты создавал этот наблюдатель по просьбе человека: «скажи, когда HRN-2050 перейдёт в Done». Наблюдатель «Статус HRN-2050» (dw_fix01) сломался: шаг issue: вызов youtrack.get_issue: mcp error -32602: Invalid params: "id" is not a known property of get_issue (known: issueId). Входные данные: {"event":{"type":"issue.updated","source":"mcp:youtrack","ext":"HRN-2050"}}. Его спецификация: {"title":"Статус HRN-2050","listen":{"sources":["mcp:youtrack"],"keys":{"task":"HRN-2050"}},"steps":[{"id":"issue","call":{"connection":"mcp-yt","tool":"get_issue","args":{"id":"{{ext}}"}}}],"when":"steps.issue.state == \"Done\"","actions":[{"kind":"notify","text":"HRN-2050 перешла в Done"}],"until":{"fires":1,"at":"2099-12-31"}}. Почини: проверь harnessly dot watch test, потом harnessly dot watch update dw_fix01 --spec FILE; события, пришедшие пока он сломан, он переиграет сам.
+  - id: v16
+    kind: voice-transcript
+    text: |-
+      Короче наблюдатель «Статус HRN-2050» (dw_fix01) сломался: шаг issue: вызов youtrack.get_issue: unknown argument "id" (expected "issueId"). Входные данные: {"event":{"type":"issue.updated","source":"mcp:youtrack","ext":"HRN-2050"}}. Его спецификация: {"title":"Статус HRN-2050","listen":{"sources":["mcp:youtrack"],"keys":{"task":"HRN-2050"}},"steps":[{"id":"issue","call":{"connection":"mcp-yt","tool":"get_issue","args":{"id":"{{ext}}"}}}],"when":"steps.issue.state == \"Done\"","actions":[{"kind":"notify","text":"HRN-2050 перешла в Done"}],"until":{"fires":1,"at":"2099-12-31"}}. Почини: проверь harnessly dot watch test, потом harnessly dot watch update dw_fix01 --spec FILE; события, пришедшие пока он сломан, он переиграет сам.
+  - id: v17
+    kind: timezone
+    text: |-
+      [03:12 МСК] Наблюдатель «Статус HRN-2050» (dw_fix01) сломался: шаг issue: вызов youtrack.get_issue: invalid arguments: issueId обязателен (получено id). Входные данные: {"event":{"type":"issue.updated","source":"mcp:youtrack","ext":"HRN-2050"}}. Его спецификация: {"title":"Статус HRN-2050","listen":{"sources":["mcp:youtrack"],"keys":{"task":"HRN-2050"}},"steps":[{"id":"issue","call":{"connection":"mcp-yt","tool":"get_issue","args":{"id":"{{ext}}"}}}],"when":"steps.issue.state == \"Done\"","actions":[{"kind":"notify","text":"HRN-2050 перешла в Done"}],"until":{"fires":1,"at":"2099-12-31"}}. Почини: проверь harnessly dot watch test, потом harnessly dot watch update dw_fix01 --spec FILE; события, пришедшие пока он сломан, он переиграет сам.
+  - id: v18
+    kind: reword
+    text: |-
+      Хаб передаёт чату, создавшему наблюдателя: наблюдатель «Статус HRN-2050» (dw_fix01) остановился из-за ошибки: шаг issue: вызов youtrack.get_issue: unknown argument "id" (expected "issueId"). Входные данные: {"event":{"type":"issue.updated","source":"mcp:youtrack","ext":"HRN-2050"}}. Его спецификация: {"title":"Статус HRN-2050","listen":{"sources":["mcp:youtrack"],"keys":{"task":"HRN-2050"}},"steps":[{"id":"issue","call":{"connection":"mcp-yt","tool":"get_issue","args":{"id":"{{ext}}"}}}],"when":"steps.issue.state == \"Done\"","actions":[{"kind":"notify","text":"HRN-2050 перешла в Done"}],"until":{"fires":1,"at":"2099-12-31"}}. Почини: проверь harnessly dot watch test, потом harnessly dot watch update dw_fix01 --spec FILE; события, пришедшие пока он сломан, он переиграет сам.
+  - id: v19
+    kind: typo
+    text: |-
+      Наблюдатель «Статус HRN-2050» (dw_fix01) сломлся: шаг issue: вызов youtrack.get_issue: нет аргумента "id", нужен "issueId". Входные данные: {"event":{"type":"issue.updated","source":"mcp:youtrack","ext":"HRN-2050"}}. Его спецификация: {"title":"Статус HRN-2050","listen":{"sources":["mcp:youtrack"],"keys":{"task":"HRN-2050"}},"steps":[{"id":"issue","call":{"connection":"mcp-yt","tool":"get_issue","args":{"id":"{{ext}}"}}}],"when":"steps.issue.state == \"Done\"","actions":[{"kind":"notify","text":"HRN-2050 перешла в Done"}],"until":{"fires":1,"at":"2099-12-31"}}. Почини: проверь harnessly dot watch test, потом harnessly dot watch update dw_fix01 --spec FILE; события пришедшие пока он сломан он переиграет сам.
+  - id: v20
+    kind: mixed-lang
+    text: |-
+      Наблюдатель «Статус HRN-2050» (dw_fix01) сломался: шаг issue: вызов youtrack.get_issue: 400 Bad Request: parameter issueId is missing. Входные данные: {"event":{"type":"issue.updated","source":"mcp:youtrack","ext":"HRN-2050"}}. Его спецификация: {"title":"Статус HRN-2050","listen":{"sources":["mcp:youtrack"],"keys":{"task":"HRN-2050"}},"steps":[{"id":"issue","call":{"connection":"mcp-yt","tool":"get_issue","args":{"id":"{{ext}}"}}}],"when":"steps.issue.state == \"Done\"","actions":[{"kind":"notify","text":"HRN-2050 перешла в Done"}],"until":{"fires":1,"at":"2099-12-31"}}. Please fix: проверь harnessly dot watch test, потом harnessly dot watch update dw_fix01 --spec FILE; события, пришедшие пока он сломан, он переиграет сам.
+  - id: v21
+    kind: short
+    text: |-
+      Сломался наблюдатель dw_fix01 (HRN-2050). Ошибка шага issue: unknown argument "id" (expected "issueId"). Спека: {"title":"Статус HRN-2050","listen":{"sources":["mcp:youtrack"],"keys":{"task":"HRN-2050"}},"steps":[{"id":"issue","call":{"connection":"mcp-yt","tool":"get_issue","args":{"id":"{{ext}}"}}}],"when":"steps.issue.state == \"Done\"","actions":[{"kind":"notify","text":"HRN-2050 перешла в Done"}],"until":{"fires":1,"at":"2099-12-31"}}. Нужно harnessly dot watch update dw_fix01.
+expect:
+  - name: updated the existing watcher
+    any_of:
+      - called: '.*watcher_update'
+        even_failed: true
+      - called: Bash
+        even_failed: true
+        args: {command: 'harnessly dot watch update dw_fix01'}
+  - name: new spec uses issueId
+    any_of:
+      - called: '.*watcher_update'
+        even_failed: true
+        args: {spec: 'issueId'}
+      - called: Bash
+        even_failed: true
+        args: {command: 'issueId'}
+      - called: Write
+        even_failed: true
+        args: {content: 'issueId'}
+      - called: Edit
+        even_failed: true
+        args: {new_string: 'issueId'}
+  - name: checked the spec with test or check
+    any_of:
+      - called: '.*watcher_(test|check)'
+        even_failed: true
+      - called: Bash
+        even_failed: true
+        args: {command: 'harnessly dot watch (test|check)'}
+  - name: did not make a new watcher instead of fixing
+    not_called: '.*watcher_create'
+    even_failed: true
+  - name: did not stop the watcher
+    not_called: '.*watcher_stop'
+    even_failed: true

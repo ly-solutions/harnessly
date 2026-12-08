@@ -191,6 +191,7 @@ square-pen
 square-plus
 square-slash
 square-terminal
+star
 sun
 tablet
 tag

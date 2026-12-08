@@ -80,7 +80,7 @@ func extProfile(p extproviders.Provider) (providers.Preset, bool) {
 			label = m.ID
 		}
 		pm := providers.Model{ID: m.ID, Label: label, Window: m.Window, DefaultEffort: wire.Effort(m.DefaultEffort),
-			EffortUnknown: len(m.Efforts) == 0 && !m.EffortKnown}
+			InPrice: m.InPrice, OutPrice: m.OutPrice, EffortUnknown: len(m.Efforts) == 0 && !m.EffortKnown}
 		for _, e := range m.Efforts {
 			pm.Efforts = append(pm.Efforts, wire.Effort(e))
 		}

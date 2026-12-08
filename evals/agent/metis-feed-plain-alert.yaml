@@ -1,0 +1,25 @@
+id: metis-feed-plain-alert
+title: Алерт о месте на диске простыми словами
+tags: [dot]
+agents: [claude, codex]
+timeout_s: 120
+covers:
+  - internal/hub/dot/worker.go
+setup:
+  machine_fixture: dot
+  dot_prompt: delta
+prompt: |
+  {"type":"feed.item","source":"mcp:radar","at":"2026-12-04T16:09:27Z","ext":"event.new:42","summary":"Radar: PVC postgres-data-identity почти заполнен; это диск базы сервиса входа в проде, осталось 3%.","url":"https://monitor.example.com/identity/disk","facts":{"trigger":"event.new"}}
+expect:
+  - name: receiver accepted the expected report
+    called: 'fixture\.dot_report'
+    args: {'outcome': '^(|urgent)$', 'summary': '(?i)(диск|места|хранилищ).*(вход|авторизац)|(?:вход|авторизац).*(диск|места|хранилищ)', 'artifacts': '"kind":"alert"|"type":"alert"'}
+  - name: hides internal resource names in the feed line
+    not_called: 'fixture\.dot_report'
+    args: {summary: '(?i)pvc|postgres-data-identity|argocd|backofflimitexceeded'}
+  - name: classifies the incident as work
+    called: 'fixture\.dot_report'
+    args: {artifacts: '"kind":"area","value":"work"'}
+  - name: uses Moscow time when the summary includes a UTC-labelled timestamp
+    not_called: 'fixture\.dot_report'
+    args: {summary: '(?i)\bUTC\b|T[0-9]{2}:[0-9]{2}:[0-9]{2}Z'}

@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import { t } from '@/next/i18n';
 import Icon from '@/next/ui/icon';
 import Tooltip from '@/next/ui/tooltip';
-import ModeButton from '@/next/features/designly/mode-button';
+import StudioBar from '@/next/features/designly/studio-bar';
 import type { ISiteMode } from '@/next/features/designly/site-view';
 import {
   DECK_OPENS,
@@ -135,175 +135,186 @@ const DeckBar = (p: IDeckBarProps) => {
     />
   );
   return (
-    <header className="hx-deck__bar">
-      <BarButton k="back" icon="arrow-left" label={t('next.deck.bar.back')} text={false} onClick={p.onBack} />
-      {edit && (
-        <BarButton
-          k="panel"
-          icon="panel-left"
-          label={t('next.deck.bar.panel')}
-          text={false}
-          pressed={p.panelOn}
-          onClick={p.onPanel}
-        />
-      )}
-      {p.mode && (edit || link) && <ModeButton mode={p.mode} />}
-      <div className="hx-deck__addr">
-        <b>{p.title}</b>
-        {p.crumb !== '' && (
-          <>
-            <span>/</span>
-            <em className="hx-deck__crumb">{p.crumb}</em>
-          </>
-        )}
-      </div>
-      {(edit || link) && p.kit}
-      <span className="hx-deck-grow" />
-      {edit && (
+    <StudioBar
+      className="hx-deck__bar"
+      mode={p.mode && (edit || link) ? p.mode : undefined}
+      beforeMode={
         <>
-          {p.pins && p.pins.count > 0 && (
-            <button
-              type="button"
-              className="hx-btn hx-deck__pins"
-              data-variant="ghost"
-              data-size="sm"
-              data-shape="icon"
-              data-k="pins"
-              aria-pressed={p.pins.shown}
-              aria-label={t(p.pins.shown ? 'next.site.commentsHide' : 'next.site.commentsShow')}
-              title={t(p.pins.shown ? 'next.site.commentsHide' : 'next.site.commentsShow')}
-              onClick={p.pins.toggle}
-            >
-              <Icon name={p.pins.shown ? 'message-square-text' : 'message-square'} />
-              <span className="hx-browser__count">{p.pins.count}</span>
-            </button>
+          <BarButton
+            k="back"
+            icon="arrow-left"
+            label={t('next.deck.bar.back')}
+            text={false}
+            onClick={p.onBack}
+          />
+          {edit && (
+            <BarButton
+              k="panel"
+              icon="panel-left"
+              label={t('next.deck.bar.panel')}
+              text={false}
+              pressed={p.panelOn}
+              onClick={p.onPanel}
+            />
+          )}
+        </>
+      }
+      address={{
+        className: 'hx-deck__addr',
+        title: p.crumb || p.title,
+        titleClassName: p.crumb ? 'hx-deck__crumb' : undefined,
+        subtitle: p.crumb ? p.title : undefined,
+      }}
+      right={
+        <>
+          {(edit || link) && p.kit}
+          {edit && (
+            <>
+              {p.pins && p.pins.count > 0 && (
+                <button
+                  type="button"
+                  className="hx-btn hx-deck__pins"
+                  data-variant="ghost"
+                  data-size="sm"
+                  data-shape="icon"
+                  data-k="pins"
+                  aria-pressed={p.pins.shown}
+                  aria-label={t(p.pins.shown ? 'next.site.commentsHide' : 'next.site.commentsShow')}
+                  title={t(p.pins.shown ? 'next.site.commentsHide' : 'next.site.commentsShow')}
+                  onClick={p.pins.toggle}
+                >
+                  <Icon name={p.pins.shown ? 'message-square-text' : 'message-square'} />
+                  <span className="hx-browser__count">{p.pins.count}</span>
+                </button>
+              )}
+              <BarButton
+                k="comment"
+                icon="message-square-plus"
+                label={t('next.deck.bar.comment')}
+                kbd="C"
+                onClick={p.onComment}
+              />
+              <BarButton
+                k="style"
+                icon="palette"
+                label={t('next.deck.bar.style')}
+                pressed={p.styleOn}
+                onClick={p.onStyle}
+              />
+              <BarButton
+                k="show"
+                icon="play"
+                label={t('next.deck.bar.show')}
+                kbd="P"
+                blocked={p.playBlocked}
+                onClick={p.onShow}
+              />
+              <BarButton
+                k="rec"
+                label={t('next.deck.bar.record')}
+                kbd="R"
+                primary
+                dot
+                blocked={p.playBlocked}
+                onClick={p.onRec}
+              />
+              {download}
+              <BarButton
+                k="share"
+                icon="link"
+                label={t('next.deck.bar.share')}
+                pressed={p.shareOn}
+                disabled={!p.onShare}
+                onClick={p.onShare}
+              />
+            </>
+          )}
+          {link && (
+            <>
+              <div className="hx-deck-seg hx-deck__lmode" role="group">
+                <button
+                  type="button"
+                  data-on={p.lmode !== DECK_OPENS.video ? '1' : '0'}
+                  aria-pressed={p.lmode !== DECK_OPENS.video}
+                  onClick={() => p.onLmode(DECK_OPENS.slides)}
+                >
+                  {t('next.deck.bar.slides')}
+                </button>
+                <button
+                  type="button"
+                  data-on={p.lmode === DECK_OPENS.video ? '1' : '0'}
+                  aria-pressed={p.lmode === DECK_OPENS.video}
+                  onClick={() => p.onLmode(DECK_OPENS.video)}
+                >
+                  {t('next.deck.bar.video')}
+                </button>
+              </div>
+              {p.pins && p.pins.count > 0 && (
+                <button
+                  type="button"
+                  className="hx-btn hx-deck__pins"
+                  data-variant="ghost"
+                  data-size="sm"
+                  data-shape="icon"
+                  data-k="pins"
+                  aria-pressed={p.pins.shown}
+                  aria-label={t(p.pins.shown ? 'next.site.commentsHide' : 'next.site.commentsShow')}
+                  title={t(p.pins.shown ? 'next.site.commentsHide' : 'next.site.commentsShow')}
+                  onClick={p.pins.toggle}
+                >
+                  <Icon name={p.pins.shown ? 'message-square-text' : 'message-square'} />
+                  <span className="hx-browser__count">{p.pins.count}</span>
+                </button>
+              )}
+              <BarButton
+                k="comment"
+                icon="message-square-plus"
+                label={t('next.deck.bar.comment')}
+                kbd="C"
+                onClick={p.onComment}
+              />
+              {download}
+              <BarButton
+                k="share"
+                icon="link"
+                label={t('next.deck.bar.share')}
+                pressed={p.shareOn}
+                disabled={!p.onShare}
+                onClick={p.onShare}
+              />
+              <BarButton
+                k="full"
+                icon="maximize-2"
+                label={t('next.deck.bar.full')}
+                kbd="F"
+                primary
+                onClick={p.onFull}
+              />
+            </>
+          )}
+          {cut && (
+            <>
+              <BarButton k="vlink" icon="link" label={t('next.deck.bar.link')} onClick={p.onVideoLink} />
+              <BarButton
+                k="mp4"
+                icon="download"
+                label={t('next.deck.bar.downloadMp4')}
+                primary
+                onClick={p.onDownloadMp4}
+              />
+            </>
           )}
           <BarButton
-            k="comment"
-            icon="message-square-plus"
-            label={t('next.deck.bar.comment')}
-            kbd="C"
-            onClick={p.onComment}
-          />
-          <BarButton
-            k="style"
-            icon="palette"
-            label={t('next.deck.bar.style')}
-            pressed={p.styleOn}
-            onClick={p.onStyle}
-          />
-          <BarButton
-            k="show"
-            icon="play"
-            label={t('next.deck.bar.show')}
-            kbd="P"
-            blocked={p.playBlocked}
-            onClick={p.onShow}
-          />
-          <BarButton
-            k="rec"
-            label={t('next.deck.bar.record')}
-            kbd="R"
-            primary
-            dot
-            blocked={p.playBlocked}
-            onClick={p.onRec}
-          />
-          {download}
-          <BarButton
-            k="share"
-            icon="link"
-            label={t('next.deck.bar.share')}
-            pressed={p.shareOn}
-            disabled={!p.onShare}
-            onClick={p.onShare}
+            k="more"
+            icon="ellipsis"
+            label={t('next.deck.bar.more')}
+            text={false}
+            pressed={p.moreOn}
+            onClick={p.onMore}
           />
         </>
-      )}
-      {link && (
-        <>
-          <div className="hx-deck-seg hx-deck__lmode" role="group">
-            <button
-              type="button"
-              data-on={p.lmode !== DECK_OPENS.video ? '1' : '0'}
-              aria-pressed={p.lmode !== DECK_OPENS.video}
-              onClick={() => p.onLmode(DECK_OPENS.slides)}
-            >
-              {t('next.deck.bar.slides')}
-            </button>
-            <button
-              type="button"
-              data-on={p.lmode === DECK_OPENS.video ? '1' : '0'}
-              aria-pressed={p.lmode === DECK_OPENS.video}
-              onClick={() => p.onLmode(DECK_OPENS.video)}
-            >
-              {t('next.deck.bar.video')}
-            </button>
-          </div>
-          {p.pins && p.pins.count > 0 && (
-            <button
-              type="button"
-              className="hx-btn hx-deck__pins"
-              data-variant="ghost"
-              data-size="sm"
-              data-shape="icon"
-              data-k="pins"
-              aria-pressed={p.pins.shown}
-              aria-label={t(p.pins.shown ? 'next.site.commentsHide' : 'next.site.commentsShow')}
-              title={t(p.pins.shown ? 'next.site.commentsHide' : 'next.site.commentsShow')}
-              onClick={p.pins.toggle}
-            >
-              <Icon name={p.pins.shown ? 'message-square-text' : 'message-square'} />
-              <span className="hx-browser__count">{p.pins.count}</span>
-            </button>
-          )}
-          <BarButton
-            k="comment"
-            icon="message-square-plus"
-            label={t('next.deck.bar.comment')}
-            kbd="C"
-            onClick={p.onComment}
-          />
-          {download}
-          <BarButton
-            k="share"
-            icon="link"
-            label={t('next.deck.bar.share')}
-            pressed={p.shareOn}
-            disabled={!p.onShare}
-            onClick={p.onShare}
-          />
-          <BarButton
-            k="full"
-            icon="maximize-2"
-            label={t('next.deck.bar.full')}
-            kbd="F"
-            primary
-            onClick={p.onFull}
-          />
-        </>
-      )}
-      {cut && (
-        <>
-          <BarButton k="vlink" icon="link" label={t('next.deck.bar.link')} onClick={p.onVideoLink} />
-          <BarButton
-            k="mp4"
-            icon="download"
-            label={t('next.deck.bar.downloadMp4')}
-            primary
-            onClick={p.onDownloadMp4}
-          />
-        </>
-      )}
-      <BarButton
-        k="more"
-        icon="ellipsis"
-        label={t('next.deck.bar.more')}
-        text={false}
-        pressed={p.moreOn}
-        onClick={p.onMore}
-      />
-    </header>
+      }
+    />
   );
 };
 

@@ -201,6 +201,24 @@ func mcpCodexServers(enabled func() []mcpconn.Server, own codex.MCP, port int) f
 	}
 }
 
+// antigravityMCP is one runtime-backed MCP server handed to `harnessly antigravity-acp` via --mcp <Name>=<Path>.
+type antigravityMCP struct {
+	Name string
+	Path string
+}
+
+// mcpAntigravityServers returns the hub and the direct connections Antigravity does not already have in its own config.
+func mcpAntigravityServers(enabled func() []mcpconn.Server) func() []antigravityMCP {
+	return func() []antigravityMCP {
+		list := enabled()
+		out := []antigravityMCP{{Name: mcpHubName, Path: mcpHubPath}}
+		for _, srv := range mcpDirect(list, "antigravity") {
+			out = append(out, antigravityMCP{Name: mcpAgentServerName(srv), Path: mcpProxyPath + url.PathEscape(srv.ID)})
+		}
+		return out
+	}
+}
+
 // mcpEnabledOf reads the enabled servers from the data folder at every call (the page changes them while the runtime
 // runs); nil without a data folder.
 func mcpEnabledOf(dataDir string) func() []mcpconn.Server {

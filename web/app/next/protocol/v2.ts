@@ -674,6 +674,9 @@ export interface AgentModel {
   ultracode?: boolean;
   /** The model runs in its CLI's fast mode (Claude Code's /fast, Codex's fast tier); absent when it does not. */
   fast?: boolean;
+  /** The provider's list price in dollars per million input and output tokens; absent when unknown. */
+  inPrice?: number;
+  outPrice?: number;
 }
 export interface MachineLoad {
   at: Ms;
@@ -2535,7 +2538,7 @@ const agentModel: Decoder<AgentModel> = object(
     efforts: array(effort),
     defaultEffort: nullable(effort),
   },
-  { effortUnknown: bool, ultracode: bool, fast: bool },
+  { effortUnknown: bool, ultracode: bool, fast: bool, inPrice: num, outPrice: num },
 );
 const PROFILE_ID = /^[a-z][a-z0-9-]{0,31}$/;
 const profileId: Decoder<ProfileId> = (v, p) =>

@@ -261,6 +261,13 @@ func TestForAgentAndCheckRoute(t *testing.T) {
 		t.Fatalf("the shadow started %d drawings", n)
 	}
 	rec = &plainWriter{h: http.Header{}}
+	req = httptest.NewRequest("GET", "/x?artifact=alpha&board=Main.dc.html&v=1&fresh=1", nil)
+	req.Header.Set("Cookie", "ok")
+	a.Thumb(rec, req)
+	if rec.code != http.StatusServiceUnavailable || rec.h.Get("Cache-Control") != "no-store" || rec.h.Get("Retry-After") == "" {
+		t.Fatalf("stale thumb with fresh=1 = %d %v", rec.code, rec.h)
+	}
+	rec = &plainWriter{h: http.Header{}}
 	req = httptest.NewRequest("GET", "/x?artifact=alpha&board=..%2Fx.html", nil)
 	req.Header.Set("Cookie", "ok")
 	a.Thumb(rec, req)

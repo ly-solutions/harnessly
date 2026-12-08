@@ -15,12 +15,21 @@ import (
 )
 
 type fakeLinks struct {
+	backgroundQwen       map[string]bool
 	online               map[string]bool
 	calls                []map[string]any
 	ops                  []string
 	loggedOut            map[string]bool
 	tierFallback         map[string]bool
 	readOnlyTierFallback map[string]bool
+	unprobed             map[string]bool
+	codexExec            map[string]bool
+	agyExec              map[string]bool
+	// gates are the filter's calls; gateP answers them with that p, else the filter fails (fail-open).
+	gates []hubproto.GateCall
+	gateP *float64
+	// sendErr refuses conversations.send (a join into a live run) with this error.
+	sendErr error
 }
 
 func (f *fakeLinks) Get(id string) *link.Link {
@@ -32,18 +41,45 @@ func (f *fakeLinks) Get(id string) *link.Link {
 
 func (f *fakeLinks) Do(_ context.Context, machine string, op string, params any, _ time.Duration) (json.RawMessage, error) {
 	if op == hubproto.OpAgentsStatus {
+		if f.unprobed[machine] {
+			return json.Marshal(map[string]any{"agents": []hubproto.AgentStatus{{Provider: hubproto.ProviderClaude, Login: hubproto.LoginUnknown}}})
+		}
 		login := hubproto.LoggedIn
 		if f.loggedOut[machine] {
 			login = hubproto.LoggedOut
 		}
-		resp := map[string]any{"agents": []hubproto.AgentStatus{{Provider: hubproto.ProviderClaude, Installed: true, Login: login}}}
+		resp := map[string]any{"backgroundRouteV1": true, "agents": []hubproto.AgentStatus{{Provider: hubproto.ProviderClaude, Installed: true, Login: login}}}
+		resp["backgroundQwen"] = f.backgroundQwen[machine]
+		if f.codexExec[machine] {
+			resp["agents"] = append(resp["agents"].([]hubproto.AgentStatus), hubproto.AgentStatus{Provider: hubproto.ProviderCodex, Installed: true, Login: hubproto.LoggedIn})
+			resp["codexExec"] = true
+		}
+		if f.agyExec[machine] {
+			resp["agents"] = append(resp["agents"].([]hubproto.AgentStatus), hubproto.AgentStatus{Provider: hubproto.ProviderAntigravity, Installed: true, Login: hubproto.LoggedIn})
+			resp["agyExec"] = true
+		}
 		if f.tierFallback[machine] {
+			resp["backgroundGPT"] = true
 			resp["tierFallback"] = true
 		}
 		if f.readOnlyTierFallback[machine] {
+			resp["backgroundGPT"] = true
 			resp["readOnlyTierFallback"] = true
 		}
 		return json.Marshal(resp)
+	}
+	if op == hubproto.OpRoutineGate {
+		call, _ := params.(hubproto.GateCall)
+		f.gates = append(f.gates, call)
+		if f.gateP == nil {
+			return json.Marshal(hubproto.GateAnswer{ExitCode: 2, Stderr: "unknown command"})
+		}
+		out, _ := json.Marshal(map[string]any{"p": *f.gateP, "model": "anthropic/claude-haiku-5.5", "via": "openrouter", "ms": 400, "costUsd": 0.0001, "tokensIn": 800, "tokensOut": 5})
+		return json.Marshal(hubproto.GateAnswer{Stdout: string(out)})
+	}
+	if op == hubproto.OpConversationsSend && f.sendErr != nil {
+		f.ops = append(f.ops, op)
+		return nil, f.sendErr
 	}
 	f.ops = append(f.ops, op)
 	if m, ok := params.(map[string]any); ok {
@@ -66,7 +102,9 @@ func setupDot(t *testing.T) (*Service, *fakeLinks, *time.Time, *int) {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 12, 3, 17, 50, 0, 0, time.UTC)
-	links := &fakeLinks{online: map[string]bool{}}
+	// The machines' filter lets everything through unless a test says otherwise.
+	pass := 0.9
+	links := &fakeLinks{online: map[string]bool{}, gateP: &pass}
 	rings := 0
 	s := New(Deps{
 		DB:    db,
@@ -257,15 +295,29 @@ func TestWorkerPoolMax2SlotsTimeoutAndReport(t *testing.T) {
 	// Worker reports back with its signed token -> frees slot and posts message + urgent ring.
 	runID, _ := p0["runId"].(string)
 	tok, _ := p0["resultToken"].(string)
-	msg, err := s.HandleReport(ctx, WorkerReport{
+	report := WorkerReport{
 		RunID:       runID,
 		ResultToken: tok,
 		Body:        "Починил гонку в TestStoreSync, тесты зелёные.",
-		Urgent:      true,
-		Actions:     []ActionButton{{ID: "merge", Label: "Влить !1184", Primary: true, Kind: "merge"}},
-	})
+		RoutineArtifacts: []map[string]any{
+			{"kind": "dot_feed", "action": "Открой изменения", "source": "https://gitlab.example.com/project/merge_requests/1184", "at": "2026-12-04T21:07:00Z"},
+			{"kind": "area", "value": "work"},
+			{"kind": "dot_result", "result": map[string]any{
+				"type": "mr", "version": float64(1), "props": map[string]any{"title": "Исправление синхронизации"},
+			}},
+		},
+		Urgent:  true,
+		Actions: []ActionButton{{ID: "merge", Label: "Влить !1184", Primary: true, Kind: "merge"}},
+	}
+	applyReportArtifacts(&report, report.RoutineArtifacts, *now)
+	msg, err := s.HandleReport(ctx, report)
 	if err != nil || msg == nil {
 		t.Fatalf("HandleReport failed: msg=%+v err=%v", msg, err)
+	}
+	if !strings.Contains(msg.Body, "Открой изменения") ||
+		!strings.Contains(msg.Body, "[источник](https://gitlab.example.com/project/merge_requests/1184) · 5 дек, 00:07") ||
+		msg.Area != AreaWork {
+		t.Fatalf("checked metadata was not rendered: %+v", msg)
 	}
 	if *rings != 1 {
 		t.Fatalf("expected urgent ring on worker report, got %d", *rings)
@@ -298,7 +350,7 @@ func TestMachineReportRoutesDotRuns(t *testing.T) {
 	runID, _ := p["runId"].(string)
 	tok, _ := p["resultToken"].(string)
 	prompt, _ := p["prompt"].(string)
-	if !IsRun(runID) || !strings.Contains(prompt, "/automations/report") || !strings.Contains(prompt, "$AGENT_REPORT_PORT") ||
+	if !IsRun(runID) || !strings.Contains(prompt, "/automations/report") || !strings.Contains(prompt, "$HARNESS_AGENT_REPORT_PORT") ||
 		strings.Contains(prompt, tok) {
 		t.Fatalf("run %q prompt %q", runID, prompt)
 	}
@@ -321,5 +373,52 @@ func TestMachineReportRoutesDotRuns(t *testing.T) {
 	}
 	if r := ReportOf("dr_x", "t", " итог ", " URGENT ", "", ""); !r.Urgent || r.Quiet || r.Body != "итог" {
 		t.Fatalf("report of: %+v", r)
+	}
+}
+
+func TestNonUrgentReportRingsBellWithoutTelegram(t *testing.T) {
+	s, links, now, _ := setupDot(t)
+	ctx := context.Background()
+	links.online["m1"] = true
+	var belled []string
+	var tg []string
+	s.d.Bell = func(_ context.Context, _, _, _, key, title, text, link string) bool {
+		belled = append(belled, key+"|"+title+"|"+link+"|"+text)
+		return true
+	}
+	s.d.Telegram = func(_ context.Context, _, text string) bool {
+		tg = append(tg, text)
+		return true
+	}
+	if _, err := s.QueueRun(ctx, "u1", TriggerDelta, SourceExternal, "k-nonurgent", "", `{"source":"tg","url":"https://chat.example.com/1","at":"2026-12-03T17:45:00Z"}`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DispatchQueued(ctx); err != nil || len(links.calls) != 1 {
+		t.Fatalf("dispatch: %v calls=%d", err, len(links.calls))
+	}
+	p := links.calls[0]
+	runID, _ := p["runId"].(string)
+	tok, _ := p["resultToken"].(string)
+	rep := WorkerReport{
+		RunID:       runID,
+		ResultToken: tok,
+		Body:        "Клиент ждёт ответ по рассылке.",
+		Importance:  4,
+		RoutineArtifacts: []map[string]any{
+			{"kind": "dot_feed", "action": "Ответь клиенту в чате", "source": "https://chat.example.com/1", "at": "2026-12-03T17:45:00Z"},
+			{"kind": "area", "value": "work"},
+			{"kind": "dot_result", "result": map[string]any{"type": "alert", "version": float64(1), "props": map[string]any{"title": "Вопрос клиента"}}},
+		},
+	}
+	applyReportArtifacts(&rep, rep.RoutineArtifacts, *now)
+	msg, err := s.HandleReport(ctx, rep)
+	if err != nil || msg == nil {
+		t.Fatalf("HandleReport: msg=%+v err=%v", msg, err)
+	}
+	if len(belled) != 1 || !strings.Contains(belled[0], "|Метис|/dot|Клиент ждёт ответ по рассылке.") {
+		t.Fatalf("expected 1 Metis bell notice, got %v", belled)
+	}
+	if len(tg) != 0 {
+		t.Fatalf("non-urgent report must not push to Telegram, got %v", tg)
 	}
 }

@@ -1295,3 +1295,41 @@ func TestGitAuthorFollowsTransferredMachineOnReconnect(t *testing.T) {
 	a.Connect()
 	expect(recipient.Email)
 }
+
+func TestNotifyCallAnsweredWithoutSharedBot(t *testing.T) {
+	f := setup(t)
+	a := f.s.NewAgent(nil)
+	got := make(chan hubproto.NotifyResult, 4)
+	a.Handle(hubproto.OpNotifyResult, func(c hubtest.Call) (any, error) {
+		raw, err := json.Marshal(c.Params)
+		if err != nil {
+			return nil, err
+		}
+		var res hubproto.NotifyResult
+		if err := json.Unmarshal(raw, &res); err != nil {
+			return nil, err
+		}
+		got <- res
+		return map[string]any{"settled": true}, nil
+	})
+	if r := a.Register(f.owner.NewCode(f.spaceID, "dir"), hubproto.ProfileDir, hubproto.ViaCommand); r.Code != http.StatusCreated {
+		t.Fatal(r)
+	}
+	a.Connect()
+
+	expect := func(reqID, action string, wantStatus int, wantBody string) {
+		t.Helper()
+		a.Emit(map[string]any{"event": hubproto.EventNotifyCall, "requestId": reqID, "action": action})
+		select {
+		case res := <-got:
+			if res.RequestID != reqID || res.Status != wantStatus || string(res.Body) != wantBody {
+				t.Fatalf("notify.call %s: got %+v (body=%s), want status=%d body=%s", action, res, string(res.Body), wantStatus, wantBody)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("notify.call %s: timed out waiting for notify.result", action)
+		}
+	}
+	expect("r-status", "status", http.StatusOK, `{"enabled":false}`)
+	expect("r-send", "send", http.StatusNotFound, `{"error":"no-shared"}`)
+	expect("r-bad", "bogus", http.StatusBadRequest, `{"error":"unknown action"}`)
+}

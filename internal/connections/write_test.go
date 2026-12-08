@@ -3,6 +3,7 @@ package connections
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -441,5 +442,70 @@ func TestServiceToolsIncludeWrites(t *testing.T) {
 	wikiTools := s.Tools(Conn{Capabilities: []Capability{Pages}})
 	if len(wikiTools) != 4 {
 		t.Fatalf("expected 4 wiki tools (2 read + 2 write), got %d", len(wikiTools))
+	}
+}
+
+// HRN's State cannot be empty and has no default: YouTrack refuses an issue without it (400 «State is required»),
+// which the CLI showed as «the service did not answer». The create sends the first open state and the asked type.
+func TestYouTrackCreateFillsRequiredFields(t *testing.T) {
+	ctx := context.Background()
+	var created map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/admin/projects":
+			_, _ = w.Write([]byte(`[{"id":"0-1","shortName":"HRN","name":"Harnessly"}]`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/admin/projects/0-1/customFields":
+			_, _ = w.Write([]byte(`[
+ {"$type":"StateProjectCustomField","canBeEmpty":false,"defaultValues":[],"field":{"name":"State","fieldType":{"isMultiValue":false}},
+  "bundle":{"values":[{"name":"Done","isResolved":true},{"name":"New","isResolved":false},{"name":"In Progress","isResolved":false}]}},
+ {"$type":"EnumProjectCustomField","canBeEmpty":false,"defaultValues":[],"field":{"name":"Type","fieldType":{"isMultiValue":false}},
+  "bundle":{"values":[{"name":"Epic"},{"name":"Feature"}]}},
+ {"$type":"EnumProjectCustomField","canBeEmpty":true,"defaultValues":[],"field":{"name":"Направление","fieldType":{"isMultiValue":false}},"bundle":{"values":[{"name":"Ядро"}]}},
+ {"$type":"EnumProjectCustomField","canBeEmpty":false,"defaultValues":[{"name":"Normal"}],"field":{"name":"Priority","fieldType":{"isMultiValue":false}},"bundle":{"values":[{"name":"Normal"}]}}
+]`))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/issues":
+			_ = json.NewDecoder(r.Body).Decode(&created)
+			if created["customFields"] == nil {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"error":"bad_request","error_description":"State is required"}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"id":"2-1","idReadable":"HRN-99","summary":"YT","project":{"shortName":"HRN"}}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/commands":
+			_, _ = w.Write([]byte(`{}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/issues/HRN-99":
+			_, _ = w.Write([]byte(`{"id":"2-1","idReadable":"HRN-99","summary":"YT","project":{"shortName":"HRN"}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	yt := ProviderOf(YouTrack).Open(Conn{Kind: YouTrack, BaseURL: srv.URL}, Credentials{FieldToken: "perm:x"}, newTestHTTP(srv)).(IssueWriter)
+	if iss, err := yt.CreateIssue(ctx, IssueCreate{Project: "HRN", Title: "YT", Type: "Feature"}); err != nil || iss.Key != "HRN-99" {
+		t.Fatalf("youtrack create: %+v %v", iss, err)
+	}
+	raw, _ := json.Marshal(created["customFields"])
+	got := string(raw)
+	for _, want := range []string{`"name":"State"`, `"value":{"name":"New"}`, `"name":"Type"`, `"value":{"name":"Feature"}`} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("customFields %s lack %s", got, want)
+		}
+	}
+	if strings.Contains(got, "Направление") || strings.Contains(got, "Priority") {
+		t.Fatalf("an optional or defaulted field was sent: %s", got)
+	}
+}
+
+func TestRejectionKeepsTheServiceReason(t *testing.T) {
+	err := StatusErr(&Response{Status: http.StatusBadRequest, Body: []byte(`{"error":"bad_request","error_description":"State is required"}`)})
+	if !errors.Is(err, ErrBadRequest) || errors.Is(err, ErrUnreachable) || Detail(err) != "State is required" {
+		t.Fatalf("400 must be a bad request with the reason, got %v (%q)", err, Detail(err))
+	}
+	if Reason(err) != "bad-request" {
+		t.Fatalf("reason %q", Reason(err))
+	}
+	if err := StatusErr(&Response{Status: http.StatusBadGateway, Body: []byte(`oops`)}); !errors.Is(err, ErrServiceResponse) {
+		t.Fatalf("502 stays unreachable: %v", err)
 	}
 }

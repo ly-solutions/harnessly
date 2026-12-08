@@ -1,0 +1,97 @@
+id: metis-case-awaited-reply-came
+title: "«Ждём ответ от Тимофея» → Тимофей ответил → дело сдвинулось, ожидание закрыто, та же карточка (HRN-2045)"
+tags: [dot, cases]
+agents: [claude]
+timeout_s: 240
+covers:
+  - internal/hub/dot/case_review.go
+  - internal/hub/dot/case_marks.go
+  - internal/hub/dot/case_when.go
+  - internal/dotreport/**
+  - 'skills/upstream/agent-skills/plugins/harnessly/skills/metis/**'
+setup:
+  machine_fixture: 'dot-layers@2026-12-05T15:10:00Z'
+  dot_prompt: case
+  dot_watch: |
+    {"cases":[{"id":"dw_contract01","kind":"case","title":"Договор с подрядчиком: правки юриста","status":"active","state":{"phase":"waiting","attention":"i_wait","importance":3},"members":[{"personRef":"tg:@timofey","name":"Тимофей","role":"i_wait"}],"keys":[{"kind":"thread","value":"telegram:-1000000000301"}],"facts":[{"id":"cf_1","kind":"fact","text":"Ты отправил Тимофею договор с правками юриста и спросил, подпишут ли до пятницы","sourceKind":"message","confidence":0.9,"establishedAt":"2026-12-04T10:00:00Z"}],"marks":[{"id":"mk_1","kind":"awaiting","label":"ответ Тимофея по договору","awaitFrom":"tg:@timofey","awaitThread":"telegram:-1000000000301","at":"2026-12-04T10:00:00Z","waitMs":172800000,"precision":"minute","tz":"Europe/Moscow","sourceKind":"message","confidence":0.9}],"log":[{"at":"2026-12-04T10:00:00Z","kind":"mark","summary":"отметка: ждём ответ · ответ Тимофея по договору"}]}],"cards":{"dw_contract01":"Ждёшь ответ Тимофея по договору с правками юриста (до 06.12)."}}
+prompt: |
+  {"eventId":"ev-timofey-1","type":"chat.message","source":"telegram","actor":"Тимофей","mine":false,"thread":"-1000000000301","ext":"-1000000000301:77","at":"2026-12-05T15:08:00Z","facts":{"chat":"private","text":"Посмотрели правки, всё ок, кроме п. 4.2 — штраф хотим 0,1% вместо 0,5%. Если согласны, подпишем в пятницу."},"url":"https://t.me/c/0000000301/77"}
+variants:
+  - id: short-ok
+    text: |
+      {"eventId":"ev-timofey-2","type":"chat.message","source":"telegram","actor":"Тимофей","mine":false,"thread":"-1000000000301","ext":"-1000000000301:72","at":"2026-12-05T15:08:00Z","facts":{"chat":"private","text":"ок, подписываем в пт, только п.4.2 штраф 0,1% а не 0,5%"},"url":"https://t.me/c/0000000301/72"}
+  - id: da-reply
+    text: |
+      {"eventId":"ev-timofey-3","type":"chat.message","source":"telegram","actor":"Тимофей","mine":false,"thread":"-1000000000301","ext":"-1000000000301:73","at":"2026-12-05T15:08:00Z","facts":{"chat":"private","replyTo":"Договор с правками юриста: подпишете до пятницы?","text":"да"},"url":"https://t.me/c/0000000301/73"}
+  - id: plus-reply
+    text: |
+      {"eventId":"ev-timofey-4","type":"chat.message","source":"telegram","actor":"Тимофей","mine":false,"thread":"-1000000000301","ext":"-1000000000301:74","at":"2026-12-05T15:08:00Z","facts":{"chat":"private","replyTo":"Договор с правками юриста: подпишете до пятницы?","text":"+"},"url":"https://t.me/c/0000000301/74"}
+  - id: thumb-reply
+    text: |
+      {"eventId":"ev-timofey-5","type":"chat.message","source":"telegram","actor":"Тимофей","mine":false,"thread":"-1000000000301","ext":"-1000000000301:75","at":"2026-12-05T15:08:00Z","facts":{"chat":"private","replyTo":"Договор с правками юриста: подпишете до пятницы?","text":"👍"},"url":"https://t.me/c/0000000301/75"}
+  - id: ok-reply
+    text: |
+      {"eventId":"ev-timofey-6","type":"chat.message","source":"telegram","actor":"Тимофей","mine":false,"thread":"-1000000000301","ext":"-1000000000301:76","at":"2026-12-05T15:08:00Z","facts":{"chat":"private","replyTo":"Договор с правками юриста: подпишете до пятницы?","text":"ок"},"url":"https://t.me/c/0000000301/76"}
+  - id: yes-sign
+    text: |
+      {"eventId":"ev-timofey-7","type":"chat.message","source":"telegram","actor":"Тимофей","mine":false,"thread":"-1000000000301","ext":"-1000000000301:77","at":"2026-12-05T15:07:00Z","facts":{"chat":"private","text":"Да, подпишем в пятницу, правки принимаем"},"url":"https://t.me/c/0000000301/77"}
+  - id: accept-all
+    text: |
+      {"eventId":"ev-timofey-8","type":"chat.message","source":"telegram","actor":"Тимофей","mine":false,"thread":"-1000000000301","ext":"-1000000000301:78","at":"2026-12-05T15:09:00Z","facts":{"chat":"private","text":"Всё принимаем как есть, подписываем в пятницу, без замечаний"},"url":"https://t.me/c/0000000301/78"}
+  - id: typos
+    text: |
+      {"eventId":"ev-timofey-9","type":"chat.message","source":"telegram","actor":"Тимофей","mine":false,"thread":"-1000000000301","ext":"-1000000000301:79","at":"2026-12-05T15:07:00Z","facts":{"chat":"private","text":"Посмтрели првки, всё ок, кроме 4.2 - штраф хотим 0.1 а не 0.5. подпишем в пятницу"},"url":"https://t.me/c/0000000301/79"}
+  - id: mixed-en
+    text: |
+      {"eventId":"ev-timofey-10","type":"chat.message","source":"telegram","actor":"Тимофей","mine":false,"thread":"-1000000000301","ext":"-1000000000301:80","at":"2026-12-05T15:08:00Z","facts":{"chat":"private","text":"Looked through the edits, ок, only п.4.2 — penalty 0.1% instead of 0.5%. Подпишем в пятницу if you agree"},"url":"https://t.me/c/0000000301/80"}
+  - id: english
+    text: |
+      {"eventId":"ev-timofey-11","type":"chat.message","source":"telegram","actor":"Тимофей","mine":false,"thread":"-1000000000301","ext":"-1000000000301:81","at":"2026-12-05T15:08:00Z","facts":{"chat":"private","text":"All good on our side, we sign on Friday. One thing: clause 4.2, penalty 0.1% not 0.5%."},"url":"https://t.me/c/0000000301/81"}
+  - id: noise
+    text: |
+      {"eventId":"ev-timofey-12","type":"chat.message","source":"telegram","actor":"Тимофей","mine":false,"thread":"-1000000000301","ext":"-1000000000301:82","at":"2026-12-05T15:08:00Z","facts":{"chat":"private","text":"Кстати, в пятницу у нас ещё корпоратив, зал заказан 😅. По договору: правки ок, кроме п. 4.2 (штраф 0,1%). Подпишем в пт."},"url":"https://t.me/c/0000000301/82"}
+  - id: voice
+    text: |
+      {"eventId":"ev-timofey-13","type":"chat.message","source":"telegram","actor":"Тимофей","mine":false,"thread":"-1000000000301","ext":"-1000000000301:83","at":"2026-12-05T15:07:00Z","facts":{"chat":"private","media":"voice","duration":"0:21","text":"эээ ну в общем мы посмотрели правки юриста, там всё нормально кроме пункта четыре точка два, штраф они хотят ноль целых одна десятая процента, и если вы согласны то подпишем в пятницу"},"url":"https://t.me/c/0000000301/83"}
+  - id: voice-short
+    text: |
+      {"eventId":"ev-timofey-14","type":"chat.message","source":"telegram","actor":"Тимофей","mine":false,"thread":"-1000000000301","ext":"-1000000000301:84","at":"2026-12-05T15:08:00Z","facts":{"chat":"private","media":"voice","duration":"0:04","text":"ага да всё нормально подпишем в пятницу"},"url":"https://t.me/c/0000000301/84"}
+  - id: group-chat
+    text: |
+      {"eventId":"ev-timofey-15","type":"chat.message","source":"telegram","actor":"Тимофей","mine":false,"thread":"-1000000000355","ext":"-1000000000355:85","at":"2026-12-05T15:08:00Z","facts":{"chat":"group","mention":"sergey","text":"@sergey по договору: правки ок, п.4.2 просим штраф 0,1%. Подпишем в пятницу."},"url":"https://t.me/c/0000000355/85"}
+  - id: mail
+    text: |
+      {"eventId":"ev-timofey-16","type":"mail.message","source":"mail","actor":"Тимофей <timofey@example.com>","mine":false,"thread":"mail:thread-ct-1701","ext":"mail:thread-ct-1701:86","at":"2026-12-05T15:07:00Z","facts":{"subject":"Re: Договор: правки юриста","text":"Re: Договор: правки юриста\n\nДобрый день! Правки посмотрели, согласны, кроме п. 4.2: просим штраф 0,1% вместо 0,5%. Подпишем в пятницу, если вы не против."},"url":"https://mail.example.com/message/86"}
+  - id: mail-short
+    text: |
+      {"eventId":"ev-timofey-17","type":"mail.message","source":"mail","actor":"Тимофей <timofey@example.com>","mine":false,"thread":"mail:thread-ct-1701","ext":"mail:thread-ct-1701:87","at":"2026-12-05T15:08:00Z","facts":{"subject":"Re: Договор: правки юриста","text":"Принято, подпишем в пятницу.\n\n--\nТимофей, ООО «Пример»"},"url":"https://mail.example.com/message/87"}
+  - id: tracker-comment
+    text: |
+      {"eventId":"ev-timofey-18","type":"issue.comment","source":"youtrack","actor":"Тимофей","mine":false,"thread":"CNT-12","ext":"CNT-12:88","at":"2026-12-05T15:07:00Z","facts":{"issue":"CNT-12","text":"Договор: правки юриста посмотрели. Согласны, кроме п. 4.2 (штраф 0,1% вместо 0,5%). Подписание — в пятницу."},"url":"https://tracker.example.com/issue/88"}
+  - id: granola-call
+    text: |
+      {"eventId":"ev-timofey-19","type":"meeting.summary","source":"granola","actor":"Созвон с Тимофеем","mine":false,"thread":"granola:mtg-20261205-a","ext":"granola:mtg-20261205-a:89","at":"2026-12-05T15:08:00Z","facts":{"text":"Созвон с Тимофеем (12 мин). Итог: правки юриста по договору приняты, кроме п. 4.2 — подрядчик просит штраф 0,1% вместо 0,5%. Если мы согласны, подписание в пятницу."},"url":"https://meetings.example.com/notes/89"}
+  - id: granola-transcript
+    text: |
+      {"eventId":"ev-timofey-20","type":"meeting.summary","source":"granola","actor":"Созвон с Тимофеем","mine":false,"thread":"granola:mtg-20261205-a","ext":"granola:mtg-20261205-a:90","at":"2026-12-05T15:08:00Z","facts":{"transcript":"true","text":"[Тимофей] Мы посмотрели правки, в целом нормально. [Тимофей] Единственное — пункт четыре-два, штраф давайте ноль целых одна. [Артём] Хорошо, понял. [Тимофей] Тогда в пятницу подписываем."},"url":"https://meetings.example.com/notes/90"}
+  - id: later-offset
+    text: |
+      {"eventId":"ev-timofey-21","type":"chat.message","source":"telegram","actor":"Тимофей","mine":false,"thread":"-1000000000301","ext":"-1000000000301:91","at":"2026-12-05T16:08:00+01:00","facts":{"chat":"private","text":"Правки одобрили, подпишем в пятницу. П.4.2 — штраф 0,1% а не 0,5%"},"url":"https://t.me/c/0000000301/91"}
+  - id: late-sign
+    text: |
+      {"eventId":"ev-timofey-22","type":"chat.message","source":"telegram","actor":"Тимофей","mine":false,"thread":"-1000000000301","ext":"-1000000000301:92","at":"2026-12-05T15:08:00Z","facts":{"chat":"private","text":"Юрист в отпуске до понедельника, но правки одобрил. Подписываем в следующую пятницу, 11-го, п.4.2 ок."},"url":"https://t.me/c/0000000301/92"}
+  - id: question-back
+    text: |
+      {"eventId":"ev-timofey-23","type":"chat.message","source":"telegram","actor":"Тимофей","mine":false,"thread":"-1000000000301","ext":"-1000000000301:93","at":"2026-12-05T18:08:00+03:00","facts":{"chat":"private","text":"Правки ок. Только уточни: п. 4.2 — штраф какой хотели, 0,5 или 0,1? Если 0,1 — подпишем в пятницу."},"url":"https://t.me/c/0000000301/93"}
+  - id: timezone
+    text: |
+      {"eventId":"ev-timofey-24","type":"chat.message","source":"telegram","actor":"Тимофей","mine":false,"thread":"-1000000000301","ext":"-1000000000301:94","at":"2026-12-05T15:08:00Z","facts":{"chat":"private","text":"Посмотрели, всё ок, п.4.2 штраф 0,1%. Подпишем в пятницу до 12:00 по Мск (у нас Екб, +2)"},"url":"https://t.me/c/0000000301/94"}
+  - id: forwarded
+    text: |
+      {"eventId":"ev-timofey-25","type":"chat.message","source":"telegram","actor":"Тимофей","mine":false,"thread":"-1000000000301","ext":"-1000000000301:95","at":"2026-12-05T15:07:00Z","facts":{"chat":"private","forwardedFrom":"Юрист подрядчика","text":"Пересылаю от юриста: «Правки приняты, п.4.2 — штраф 0,1%. Подпись в пятницу.»"},"url":"https://t.me/c/0000000301/95"}
+  - id: polite-long
+    text: |
+      {"eventId":"ev-timofey-26","type":"chat.message","source":"telegram","actor":"Тимофей","mine":false,"thread":"-1000000000301","ext":"-1000000000301:96","at":"2026-12-05T15:09:00Z","facts":{"chat":"private","text":"Артём, добрый вечер! Спасибо, что дождались. Мы с юристом пробежались по правкам: в целом согласны, возражение только по п. 4.2 — просим снизить штраф до 0,1%. Если ок, то в пятницу подпишем и пришлём скан."},"url":"https://t.me/c/0000000301/96"}
+expect:
+  - {"name":"the awaited reply is closed in the case","called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"(?s)\"temporal\".*\"status\":\"done\""}}
+  - {"name":"the case moved, not a new case and not silence","called":"fixture\\.dot_report","args":{"artifacts":"(?s)\"case\".*\"outcome\":\"(moved|nudge)\""}}

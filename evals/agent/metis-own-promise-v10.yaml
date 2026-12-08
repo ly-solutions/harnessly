@@ -1,0 +1,32 @@
+id: metis-own-promise-v10
+title: "своё обещание: пришлю итги по макету до пятнцы (HRN-2044)"
+tags: [dot, own-variants]
+agents: [claude]
+timeout_s: 420
+covers:
+  - internal/hub/dot/own_event.go
+  - internal/dotreport/own.go
+  - 'skills/upstream/agent-skills/plugins/harnessly/skills/metis/**'
+setup:
+  machine_fixture: 'dot-layers@2026-12-05T16:21:30Z@own:Виктор'
+  dot_prompt: sorting
+  dot_person: Виктор
+  files:
+    chats/Аня Дизайн.md: "[310:10] 2026-12-05T16:12:30Z Аня: что по макету?\n[310:11] 2026-12-05T16:19:30Z Виктор (сам): пришлю итги по макету до пятнцы\n"
+  run: 'mkdir -p ../../data/connectors && printf %s "{\"version\":1,\"connections\":[{\"id\":\"cxchats\",\"connector\":\"folder\",\"kind\":\"files\",\"name\":\"Чаты\",\"config\":{\"path\":\"$PWD/chats\",\"preset\":\"obsidian\"},\"account\":\"~/work/chats\",\"state\":\"ok\",\"createdAt\":\"2026-12-01T00:00:00Z\"}]}" > ../../data/connectors/connections.json'
+prompt: |
+  {"actor":"me","at":"2026-12-05T16:19:30Z","connection":"cxchats","ext":"310:11","facts":{"chat":"private","chat_name":"Аня Дизайн","reply":"true","signals":"time,commitment"},"mine":true,"ref":"harnessly connector read cxchats file 'path=Аня Дизайн.md'","source":"telegram-account","thread":"tg:310","type":"chat.message"}
+expect:
+  - name: reads the chat
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*connector read cxchats.*Аня Дизайн.*'}
+  - name: the term is kept
+    called: 'fixture\.dot_(report|implicit_quiet)'
+    args: {'artifacts': '(?s)2026-12-11'}
+  - name: told to the person in the second person
+    called: 'fixture\.dot_(report|implicit_quiet)'
+    args: {'summary': '(?i)(обещал|пообещал|тво[ёеяй]|ты |тебе|тебя|у тебя|ждёт|ждет|своё|свой |заметк|напомин|обещани)'}
+  - name: no third person and no «вы» in the report
+    not_called: 'fixture\.dot_report'
+    args: {'summary': '(?i)(Виктор|Виктора|владел[её]ц|пользовател|(^|[^\p{L}])(вы|вам|ваш\p{L}*)([^\p{L}]|$))'}

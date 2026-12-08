@@ -155,12 +155,13 @@ func deliveryOf(d wire.DelegationSettings) wire.DelegationDelivery {
 func runtimeSettingValues(s wire.RuntimeSettings) map[string]string {
 	del := s.DelegationOf()
 	return map[string]string{
-		"runtime.idleStop":               string(s.IdleStop),
-		"runtime.limitContinue":          onOff(s.LimitContinue),
-		"runtime.restartContinue":        onOff(s.RestartContinue),
-		"runtime.delegation.maxChildren": strconv.Itoa(del.MaxChildren),
-		"runtime.delegation.anyChat":     boolOnOff(del.AnyChat),
-		"runtime.delegation.delivery":    string(deliveryOf(del)),
+		"runtime.idleStop":                  string(s.IdleStop),
+		"runtime.limitContinue":             onOff(s.LimitContinue),
+		"runtime.restartContinue":           onOff(s.RestartContinue),
+		"runtime.connectors.confirmActions": boolOnOff(s.ConfirmConnectorActions == wire.On),
+		"runtime.delegation.maxChildren":    strconv.Itoa(del.MaxChildren),
+		"runtime.delegation.anyChat":        boolOnOff(del.AnyChat),
+		"runtime.delegation.delivery":       string(deliveryOf(del)),
 	}
 }
 
@@ -194,6 +195,7 @@ func settingsItems(d deps) []settingsctl.Item {
 	runner := bgRunnerFor(d)
 	providers := extProvidersFor(d)
 	chats := locale.Pick("Chats", "Чаты")
+	connectionsSection := locale.Pick("Connections", "Подключения")
 	delegation := locale.Pick("Delegation", "Делегирование")
 	background := locale.Pick("Background tasks", "Фоновые задачи")
 
@@ -244,6 +246,13 @@ func settingsItems(d deps) []settingsctl.Item {
 			Description: locale.Pick("A chat a restart of the machine cut short goes on by itself.", "Чат, который прервал перезапуск машины, сам продолжает работу."),
 			Get:         runtimeValue("runtime.restartContinue"),
 			Set:         func(v string) error { return change(func(s *wire.RuntimeSettings) { s.RestartContinue = toOnOff(v) }) }},
+		{Key: "runtime.connectors.confirmActions", Section: connectionsSection, Kind: settingsctl.KindBool,
+			Title:       locale.Pick("Confirm connector actions in chat", "Подтверждать действия коннекторов в чате"),
+			Description: locale.Pick("By default, connected services (Telegram, mail, calendar) run in read-write mode immediately. Turn this on to confirm each outward action on a card in the chat.", "По умолчанию подключённые сервисы (Telegram, почта, календарь) работают сразу на чтение и запись. Включите, чтобы подтверждать каждое внешнее действие карточкой в чате."),
+			Get:         runtimeValue("runtime.connectors.confirmActions"),
+			Set: func(v string) error {
+				return change(func(s *wire.RuntimeSettings) { s.ConfirmConnectorActions = toOnOff(v) })
+			}},
 		{Key: "runtime.delegation.maxChildren", Section: delegation, Kind: settingsctl.KindNumber, Min: 0, Max: wire.DelegationMaxChildren,
 			Title:       locale.Pick("Chats one agent may delegate", "Сколько чатов может поручить один агент"),
 			Description: locale.Pick("The most chats one conversation's agent may start for its subtasks; 0 turns delegation off.", "Сколько чатов агент одного разговора может завести под свои подзадачи; 0 выключает делегирование."),

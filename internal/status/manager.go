@@ -60,7 +60,10 @@ type Manager struct {
 
 	compactTimers map[string]*time.Timer
 	trustNext     map[string]float64 // tab → when its trust dialog may next be answered
-	persist       chan func()
+	persistMu     sync.Mutex
+	persistQueue  []TabUpdate
+	persistCliIdx map[string]int // session → index in persistQueue for coalescing repeated cli-status writes
+	persistWake   chan struct{}
 	watch         *jsonlWatch
 	feed          *background.Feed
 	ctx           context.Context
@@ -75,8 +78,9 @@ func New(d Deps, hub Broadcaster) *Manager {
 		d.Log = func(string, string, ...any) {}
 	}
 	m := &Manager{d: d, hub: hub, tabs: map[string]*Entry{}, compactTimers: map[string]*time.Timer{},
-		trustNext: map[string]float64{},
-		persist:   make(chan func(), 1024), pollReset: make(chan time.Duration, 1), ctx: context.Background()}
+		trustNext:     map[string]float64{},
+		persistCliIdx: map[string]int{},
+		persistWake:   make(chan struct{}, 1), pollReset: make(chan time.Duration, 1), ctx: context.Background()}
 	m.watch = newJSONLWatch(m)
 	m.feed = background.NewFeed(background.Deps{
 		ReadTasks: func(t string) []background.Task {
@@ -160,41 +164,100 @@ func (m *Manager) shutdown() {
 	m.hub.Shutdown()
 }
 
-// persistLoop writes tab changes to the layout one at a time, in the order they were made.
+// persistLoop drains queued tab changes in batches so startup scans and status bursts rewrite each layout.json once
+// instead of once per tab.
 func (m *Manager) persistLoop(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case fn := <-m.persist:
-			fn()
+		case <-m.persistWake:
+			for {
+				batch := m.drainPersist()
+				if len(batch) == 0 {
+					break
+				}
+				m.flushPersistBatch(batch)
+				if ctx.Err() != nil {
+					return
+				}
+			}
 		}
 	}
 }
 
-func (m *Manager) enqueuePersist(fn func()) {
+func (m *Manager) enqueuePersist(op TabUpdate) {
+	m.persistMu.Lock()
+	if op.Kind == TabUpdateCliStatus {
+		if idx, ok := m.persistCliIdx[op.Session]; ok && idx < len(m.persistQueue) && m.persistQueue[idx].Kind == TabUpdateCliStatus && m.persistQueue[idx].Session == op.Session {
+			m.persistQueue[idx] = op
+		} else {
+			m.persistCliIdx[op.Session] = len(m.persistQueue)
+			m.persistQueue = append(m.persistQueue, op)
+		}
+	} else {
+		m.persistQueue = append(m.persistQueue, op)
+	}
+	m.persistMu.Unlock()
 	select {
-	case m.persist <- fn:
+	case m.persistWake <- struct{}{}:
 	default:
-		safego.Go("status persist enqueue", func() { m.persist <- fn })
+	}
+}
+
+func (m *Manager) drainPersist() []TabUpdate {
+	m.persistMu.Lock()
+	defer m.persistMu.Unlock()
+	if len(m.persistQueue) == 0 {
+		return nil
+	}
+	batch := m.persistQueue
+	m.persistQueue = nil
+	clear(m.persistCliIdx)
+	return batch
+}
+
+func (m *Manager) flushPersistBatch(batch []TabUpdate) {
+	if bl, ok := m.d.Layouts.(BatchLayouts); ok {
+		if err := bl.ApplyTabUpdates(batch); err != nil {
+			m.d.Log("debug", "persist tab batch failed", "count", len(batch), "err", err)
+		}
+		return
+	}
+	for _, op := range batch {
+		switch op.Kind {
+		case TabUpdateCliStatus:
+			if err := m.d.Layouts.UpdateTabCliStatus(op.Session, op.CliState, op.DismissedAt, op.LastEventName); err != nil {
+				m.d.Log("debug", "persist cli state failed", "err", err)
+			}
+		case TabUpdateAgentState:
+			if err := m.d.Layouts.UpdateTabAgentState(op.Session, op.Provider, op.SessionID, op.JSONLPath, op.Summary, op.LastUserMessage); err != nil {
+				m.d.Log("debug", "store agent state failed", "err", err)
+			}
+		}
 	}
 }
 
 // persistToLayout saves the tab's state, dismissal and last event name. Called with the lock held.
 func (m *Manager) persistToLayout(e *Entry) {
-	session, state, dismissed, event := e.TmuxSession, e.CliState, e.DismissedAt, e.lastEventName()
-	m.enqueuePersist(func() {
-		if err := m.d.Layouts.UpdateTabCliStatus(session, state, dismissed, event); err != nil {
-			m.d.Log("debug", "persist cli state failed", "err", err)
-		}
+	m.enqueuePersist(TabUpdate{
+		Session:       e.TmuxSession,
+		Kind:          TabUpdateCliStatus,
+		CliState:      e.CliState,
+		DismissedAt:   e.DismissedAt,
+		LastEventName: e.lastEventName(),
 	})
 }
 
 func (m *Manager) storeAgentState(session, provider string, sessionID, jsonlPath, summary, lastUser Opt[string]) {
-	m.enqueuePersist(func() {
-		if err := m.d.Layouts.UpdateTabAgentState(session, provider, sessionID, jsonlPath, summary, lastUser); err != nil {
-			m.d.Log("debug", "store agent state failed", "err", err)
-		}
+	m.enqueuePersist(TabUpdate{
+		Session:         session,
+		Kind:            TabUpdateAgentState,
+		Provider:        provider,
+		SessionID:       sessionID,
+		JSONLPath:       jsonlPath,
+		Summary:         summary,
+		LastUserMessage: lastUser,
 	})
 }
 

@@ -294,6 +294,24 @@ func tsOf(d Data) float64 {
 	return orZero(d["ts"])
 }
 
+// BackgroundReserved keeps the last measured Claude reserve until a newer observation replaces it.
+func BackgroundReserved(d Data, now float64) bool {
+	for _, k := range []string{"five_hour", "seven_day"} {
+		w, ok := object(d[k])
+		if !ok {
+			continue
+		}
+		at := orZero(w["at"])
+		if at == 0 {
+			at = orZero(d["ts"])
+		}
+		if at <= now && num(w["used_percentage"]) > 70 {
+			return true
+		}
+	}
+	return false
+}
+
 // ExhaustedReset is when the windows of an entry that ran out reset (unix seconds), the latest of them: what the limits
 // say a chat held on its usage limit waits for. 0 when no window is at its limit, or none resets after now.
 func ExhaustedReset(d Data, now float64) float64 {

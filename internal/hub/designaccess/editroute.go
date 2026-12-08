@@ -19,7 +19,7 @@ import (
 // machine off the hub reads it from the store. Everything else, and a project the store has nothing of, goes to the
 // machine as before.
 
-var editPath = regexp.MustCompile(`^/api/[A-Za-z0-9_-]+/design/((?:deck|video|scene3d|site)(?:/[a-z]+)?)$`)
+var editPath = regexp.MustCompile(`^/api/[A-Za-z0-9_-]+/design/((?:deck|video|scene3d|site)(?:/[a-z-]+)?)$`)
 
 // editBodyMax caps what the hub reads of an edit (a slide's patch is the largest); a larger body goes to the machine.
 const editBodyMax = 4 << 20
@@ -28,7 +28,8 @@ const editBodyMax = 4 << 20
 func editNeed(route, method string) (string, bool) {
 	read := method == http.MethodGet || method == http.MethodHead
 	switch {
-	case route == "deck" || route == "video":
+	case route == "deck" || route == "video" || route == "scene3d" ||
+		route == "scene3d/model" || route == "scene3d/frame-image" || route == "scene3d/shot":
 		return roleView, read
 	case route == "site/props":
 		// The settings everybody sees a board with: picked by whoever may comment.

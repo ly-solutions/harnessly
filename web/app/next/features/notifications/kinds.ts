@@ -17,8 +17,10 @@ export interface INotification {
   text: string;
   at: number;
   unread: boolean;
-  /** The chat a row opens; null for a machine's row, which opens the machine's card. */
+  /** The chat a row opens; null for a machine's row or a hub notice (which opens `link`). */
   chatId: string | null;
+  /** Target route/URL for a hub notice (such as `/dot` for Metis). */
+  link?: string;
   /** Where it was answered («из уведомления»), for what the person did. */
   note?: string;
 }

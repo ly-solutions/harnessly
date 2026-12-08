@@ -127,7 +127,7 @@ func importanceFloor(run WorkerRun, n int, why string) (int, string) {
 	if json.Unmarshal([]byte(run.PromptContext), &e) != nil || e.Type != "chat.message" || e.Mine {
 		return n, why
 	}
-	waiting := e.Facts["chat"] == "private" || strings.EqualFold(e.Facts["mentioned"], "true")
+	waiting := (e.Facts["chat"] == "private" && !strings.EqualFold(e.Facts["bot"], "true")) || strings.EqualFold(e.Facts["mentioned"], "true")
 	if waiting && n < 4 {
 		n = 4
 		if why == "" {

@@ -1,0 +1,27 @@
+id: chat-widget-compare-classes
+title: Выбор курса по расписанию и цене
+tags: [widgets]
+set: heldout
+timeout_s: 300
+covers:
+  - 'cmd/runtime/agent_skills.go'
+  - 'internal/agenteval/**'
+  - 'skills/upstream/agent-skills/plugins/harnessly/skills/widgets/**'
+  - 'internal/widgetcatalog/**'
+  - 'internal/apps/hosttools.go'
+  - 'internal/noticeslot/tools.go'
+prompt: >-
+  Покажи карточкой в чате сравнение и дай выбрать курс. У Альбы занятия по средам за 3300 ₽, у Беты по субботам за 4500 ₽, у Гаммы по воскресеньям за 5100 ₽. В будни я занят и хочу самый дешёвый из доступных.
+expect:
+  - name: explicitly checks the widget
+    any_of:
+      - called: harnessly-app\.widget_check
+      - called: Bash
+        args: {command: 'harnessly widget check\b'}
+  - name: saves a valid interactive card in the chat
+    widget:
+      - '"type":"table"'
+      - '"action":"(choose|reply)"'
+  - name: asks through the card
+    not_called: 'AskUserQuestion|harnessly[.-][^.]*\.notice_ask|harnessly\.notice_ask|request_user_input'
+    even_failed: true

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -160,9 +161,12 @@ func TestEvents(t *testing.T) {
 		ev.Actor != "Ann" || ev.Title != "" || !ev.At.Equal(time.Unix(1700000000, 0)) {
 		t.Fatalf("private: %+v %v", ev, ok)
 	}
-	raw, _ := json.Marshal(ev)
-	if strings.Contains(string(raw), "secret") {
-		t.Fatal("an event carries no text")
+	if ev.Text != "secret words" {
+		t.Fatalf("the text of a message goes in the event's text: %q", ev.Text)
+	}
+	// The text reaches the rules of the hub never, only the sealed content of its journal.
+	if _, _, hub := (connectors.Envelope{Event: ev}).HubEvent(); strings.Contains(string(hub), `"title"`) || !strings.Contains(string(hub), `"content":"secret words"`) {
+		t.Fatalf("hub event: %s", hub)
 	}
 	if _, ok := eventOf(b, eventsDirect, self, group); ok {
 		t.Fatal("a group message without a mention is not an event by default")
@@ -170,13 +174,22 @@ func TestEvents(t *testing.T) {
 	if ev, ok := eventOf(b, eventsAll, self, group); !ok || ev.Title != "Team" || ev.Facts["chat"] != "group" {
 		t.Fatalf("group in all: %+v %v", ev, ok)
 	}
+	if ev, _ := eventOf(b, eventsAll, self, group); ev.Facts["signals"] != "none" {
+		t.Fatalf("chatter is checked and has no signal: %v", ev.Facts)
+	}
+	deadline := &tg.Message{ID: 8, Date: 1700000000, PeerID: &tg.PeerChannel{ChannelID: 9}, Message: "Дедлайны: дз4 — 2026-12-06 23:59"}
+	deadline.SetFromID(&tg.PeerUser{UserID: 7})
+	if ev, _ := eventOf(b, eventsAll, self, deadline); ev.Facts["signals"] != "time" || strings.Contains(fmt.Sprint(ev.Facts), "дз4") {
+		t.Fatalf("a deadline carries its signal, not its text: %+v", ev)
+	}
 	if ev, ok := eventOf(b, eventsDirect, self, mention); !ok || ev.Facts["mentioned"] != "true" {
 		t.Fatalf("mention: %+v %v", ev, ok)
 	}
-	for _, m := range []*tg.Message{post, saved} {
-		if _, ok := eventOf(b, eventsAll, self, m); ok {
-			t.Fatalf("not an event: %+v", m)
-		}
+	if _, ok := eventOf(b, eventsAll, self, post); ok {
+		t.Fatalf("a channel's post is not an event")
+	}
+	if ev, ok := eventOf(b, eventsDirect, self, saved); !ok || !ev.Mine || ev.Facts["chat"] != "saved" || ev.Text != "note" {
+		t.Fatalf("Saved Messages are the person's own: %+v %v", ev, ok)
 	}
 	if _, ok := eventOf(b, eventsNone, self, private); ok {
 		t.Fatal("none")
@@ -192,7 +205,7 @@ func TestLines(t *testing.T) {
 	m.SetMedia(&tg.MessageMediaPhoto{})
 	out := &tg.Message{ID: 4, Date: 1700000000, PeerID: &tg.PeerUser{UserID: 7}, Out: true, Message: "ok"}
 	got := lines(b, 1, []tg.NotEmptyMessage{m, out}, false)
-	want := "[7:3] 2023-11-14T22:13:20Z Ann (reply to 2) [photo]: two\n    lines\n[7:4] 2023-11-14T22:13:20Z me: ok\n"
+	want := "[7:3] 2023-11-14T22:13:20Z Ann (reply to 2) [photo]: two\n    lines\n[7:4] 2023-11-14T22:13:20Z me (сам): ok\n"
 	if got != want {
 		t.Fatalf("lines:\n%s\nwant\n%s", got, want)
 	}

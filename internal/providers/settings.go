@@ -78,6 +78,10 @@ func (p Preset) claudeEnv(base string, model Model) map[string]string {
 // kept unless the profile sets it. The key itself is never written here. The file is named after the profile and the
 // model, because the context window is the model's. A switched profile's chat goes to its proxy, with the proxy's key.
 func (s *Store) SettingsFile(id, model, hooksPath string) (string, error) {
+	return s.settingsFile(id, model, hooksPath, false)
+}
+
+func (s *Store) settingsFile(id, model, hooksPath string, subscription bool) (string, error) {
 	p, ok := Find(id)
 	if !ok {
 		return "", fmt.Errorf("providers: no profile %q", id)
@@ -88,6 +92,15 @@ func (s *Store) SettingsFile(id, model, hooksPath string) (string, error) {
 	m, ok := p.ModelOf(model)
 	if !ok {
 		return "", ErrUnknownModel
+	}
+	if subscription {
+		switch {
+		case id == "gpt" && p.Switched: // Only the built-in ChatGPT relay has a switch.
+		case model == "qwen4-max" && p.qwenPlan() && s.QwenPlanReady() && LoadModelTierConfig(s.Dir, filepath.Join(filepath.Dir(s.Dir), "v2")).AllowBackgroundQwen:
+			p.Small = model
+		default:
+			return "", ErrSwitchOff
+		}
 	}
 	s.refresh(id)
 	base, keyFile := p.BaseURL, s.KeyFile(id)
@@ -167,6 +180,9 @@ func (s *Store) SettingsFile(id, model, hooksPath string) (string, error) {
 	} else {
 		settings["apiKeyHelper"] = "cat " + shellQuote(keyFile)
 	}
+	if subscription && id == QwenPlanProfile {
+		settings["apiKeyHelper"] = "grep -E '^sk-sp-[[:alnum:]_-]+$' " + shellQuote(keyFile)
+	}
 	body, err := json.MarshalIndent(settings, "", "  ")
 	if err != nil {
 		return "", err
@@ -175,6 +191,9 @@ func (s *Store) SettingsFile(id, model, hooksPath string) (string, error) {
 		return "", err
 	}
 	target := filepath.Join(s.Dir, id+"."+strings.Trim(slugRe.ReplaceAllString(strings.ToLower(model), "-"), "-")+".settings.json")
+	if subscription {
+		target += ".subscription.json"
+	}
 	if have, err := os.ReadFile(target); err == nil && string(have) == string(body) {
 		return target, nil
 	}

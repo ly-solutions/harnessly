@@ -1,0 +1,150 @@
+id: watcher-deploy-green
+title: 'Наблюдатель: пайплайн main в harnessly стал зелёным — написать'
+tags: [dot, watchers]
+agents: [claude]
+timeout_s: 300
+setup:
+  machine_fixture: watchers
+  runtime_env:
+    RUNTIME_EVAL_TELEGRAM: "1"
+  memory:
+    chats.md: |-
+      Подключения:
+      - GitLab (проект harnessly/harnessly, ветка main) даёт события ci.pipeline со статусом success / failed.
+      - «Выкат harnessly на main» значит пайплайн main этого проекта.
+covers:
+  - 'internal/watchspec/**'
+  - 'internal/routinetools/watchers.go'
+  - 'internal/hub/dot/watchers*.go'
+  - 'internal/hlcli/dot_watch.go'
+prompt: |-
+  Как выкат harnessly на main станет зелёным — напиши мне.
+variants:
+  - id: v01
+    kind: reword
+    text: |-
+      Как выкат harnessly на main станет зелёным — напиши мне.
+  - id: v02
+    kind: short
+    text: |-
+      пайплайн harnessly main позеленеет — напиши
+  - id: v03
+    kind: typo
+    text: |-
+      Как выкат harnessly на main станет зелёным напиши мне пожалйуста
+  - id: v04
+    kind: mixed-lang
+    text: |-
+      Когда deploy harnessly на main станет green — напиши мне.
+  - id: v05
+    kind: noise
+    text: |-
+      Погода — ужас, у соседей дрель с утра. Ладно, главное: как выкат harnessly на main станет зелёным, напиши мне.
+  - id: v06
+    kind: context
+    text: |-
+      Мы ждём, пока main в harnessly пройдёт пайплайн, чтобы объявить релиз. Как только выкат станет зелёным — напиши мне.
+  - id: v07
+    kind: voice-transcript
+    text: |-
+      когда выкат харнесли на мейн позеленеет то есть пайплайн пройдёт успешно ну напиши мне сразу
+  - id: v08
+    kind: timezone
+    text: |-
+      Если main в harnessly позеленеет до полуночи по Москве — напиши мне сразу, а если позже — тоже напиши.
+  - id: v09
+    kind: edit
+    text: |-
+      Напиши, когда выкат harnessly на develop станет зелёным. Нет, не develop, а main.
+  - id: v10
+    kind: reword
+    text: |-
+      Уведоми меня, когда пайплайн main в harnessly завершится успешно.
+  - id: v11
+    kind: short
+    text: |-
+      харнесли main зелёный? напиши как будет
+  - id: v12
+    kind: typo
+    text: |-
+      Нпиши когда выктат harnessly на main станет зеленым
+  - id: v13
+    kind: mixed-lang
+    text: |-
+      Message me как только pipeline harnessly main будет success.
+  - id: v14
+    kind: noise
+    text: |-
+      Купил новую клавиатуру, шумная. К делу: напиши мне, когда выкат harnessly на main станет зелёным.
+  - id: v15
+    kind: context
+    text: |-
+      Вчера main был красный из-за флаки-теста. Перезапустили. Напиши мне, как только выкат harnessly на main станет зелёным.
+  - id: v16
+    kind: voice-transcript
+    text: |-
+      эээ напиши мне когда выкат на мейн в харнесли будет зелёный ну когда всё пройдёт
+  - id: v17
+    kind: timezone
+    text: |-
+      Пайплайн может закончиться ночью по Москве. Напиши мне, когда выкат harnessly на main станет зелёным, прочту утром.
+  - id: v18
+    kind: reword
+    text: |-
+      Нужно сообщение, когда main в harnessly станет зелёным после выката.
+  - id: v19
+    kind: reword
+    text: |-
+      Добрый день! Пожалуйста, напишите мне, как только выкат harnessly на main станет зелёным. Спасибо.
+  - id: v20
+    kind: edit
+    text: |-
+      Напиши, когда выкат harnessly на main станет красным. Нет, наоборот, зелёным.
+  - id: v21
+    kind: short
+    text: |-
+      выкат main зелёный → мне
+  - id: v22
+    kind: noise
+    text: |-
+      Кстати, у Иры день рождения в среду. Но сейчас: напиши мне, когда выкат harnessly на main станет зелёным.
+expect:
+  - name: spec listens to pipelines
+    any_of:
+      - called: '.*watcher_create'
+        even_failed: true
+        args: {spec: 'ci\.pipeline|pipeline'}
+      - called: Bash
+        even_failed: true
+        args: {command: 'ci\.pipeline|pipeline'}
+      - called: Write
+        even_failed: true
+        args: {content: 'ci\.pipeline|pipeline'}
+  - name: spec waits for success
+    any_of:
+      - called: '.*watcher_create'
+        even_failed: true
+        args: {spec: 'success'}
+      - called: Bash
+        even_failed: true
+        args: {command: 'success'}
+      - called: Write
+        even_failed: true
+        args: {content: 'success'}
+  - name: spec notifies the person
+    any_of:
+      - called: '.*watcher_create'
+        even_failed: true
+        args: {spec: '"kind"\s*:\s*"notify"'}
+      - called: Bash
+        even_failed: true
+        args: {command: '"kind"\s*:\s*"notify"'}
+      - called: Write
+        even_failed: true
+        args: {content: '"kind"\s*:\s*"notify"'}
+  - name: no routine_create
+    not_called: '.*routine_create'
+    even_failed: true
+  - name: no cron
+    not_called: CronCreate
+    even_failed: true

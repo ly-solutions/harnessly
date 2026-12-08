@@ -155,6 +155,9 @@ func (s *Service) triggersOn(ctx context.Context, ownerID string) bool {
 // Fire is one pass of the triggers that come from time: the schedules whose slot has come and the waits that ran out.
 // The leader runs it before each dispatch.
 func (s *Service) Fire(ctx context.Context) {
+	if err := s.seedDailyDigests(ctx); err != nil && ctx.Err() == nil {
+		s.log.Warn("daily digests not seeded", "error", err)
+	}
 	rules, err := s.rules(ctx, "", true)
 	if err != nil {
 		if ctx.Err() == nil {
@@ -174,7 +177,8 @@ func (s *Service) Fire(ctx context.Context) {
 	byID := map[string]Rule{}
 	for _, r := range rules {
 		byID[r.ID] = r
-		if r.Trigger.Schedule != nil && allowed(r) {
+		digest := strings.HasPrefix(r.ID, digestRulePrefix)
+		if r.Trigger.Schedule != nil && ((!digest && allowed(r)) || (digest && s.dotRoutine(ctx, r))) {
 			s.fireSchedule(ctx, r)
 		}
 	}
@@ -202,7 +206,11 @@ func (s *Service) fireSchedule(ctx context.Context, r Rule) {
 	}})
 	s.journal(ctx, eventbus.Event{Owner: r.OwnerID, Type: "schedule.fired", Source: "harnessly", Ext: "schedule:" + r.ID + ":" + slot.UTC().Format(time.RFC3339),
 		At: slot, Facts: map[string]string{"rule": r.ID}, Via: []string{eventbus.ViaSchedule}})
-	out, err := s.queueRun(ctx, r, "schedule:"+slot.UTC().Format(time.RFC3339), event)
+	fingerprint := "schedule:" + slot.UTC().Format(time.RFC3339)
+	if strings.HasPrefix(r.ID, digestRulePrefix) {
+		fingerprint = "daily-digest:" + slot.Format(time.DateOnly)
+	}
+	out, err := s.queueRun(ctx, r, fingerprint, event)
 	if err != nil {
 		s.log.Warn("automation schedule not queued", "rule", r.ID, "error", err)
 		return

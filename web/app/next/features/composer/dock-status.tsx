@@ -10,6 +10,7 @@ import {
   type TStep,
   type TStepState,
 } from '@/next/features/composer/launch-chain';
+import type { BackgroundTask } from '@/next/protocol/v2';
 import Icon from '@/next/ui/icon';
 import { usePresence } from '@/next/ui/presence';
 import { t } from '@/next/i18n';
@@ -22,6 +23,7 @@ export interface IDockStatusProps {
   pending: string | null;
   /** The steps of a start; null: none is under way. They take the place of the sentence while they last. */
   steps: ILaunchStep[] | null;
+  background?: readonly BackgroundTask[];
 }
 
 type TContent = { kind: 'steps'; steps: ILaunchStep[] } | { kind: 'pending'; text: string };
@@ -34,15 +36,21 @@ const STEP_ICON: Record<TStepState, string> = {
 
 const stepLabel = (id: TStep): string => t(`next.launch.step.${id}`);
 
-const DockStatus = ({ pending, steps }: IDockStatusProps) => {
+const DockStatus = ({ pending, steps, background }: IDockStatusProps) => {
   let content: TContent | null = null;
   let key = '';
   if (steps) {
     content = { kind: 'steps', steps };
     key = `steps ${stepsKey(steps)}`;
-  } else if (pending) {
-    content = { kind: 'pending', text: pending };
-    key = `pending ${pending}`;
+  } else {
+    const task = background?.find(
+      (x) => x.kind === 'command' && x.status === 'running' && x.endedAt === null && !x.devServer,
+    );
+    pending ??= task ? t('next.bg.dockCommand', { title: task.title || t('next.bg.commands') }) : null;
+    if (pending) {
+      content = { kind: 'pending', text: pending };
+      key = `pending ${pending}`;
+    }
   }
   const stable = useStable(content, key);
   const { value, state } = usePresence(stable, DOCK_STATUS_EXIT_MS);

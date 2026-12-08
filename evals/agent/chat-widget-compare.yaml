@@ -3,34 +3,28 @@ title: «Сравни карточкой» — сравнение из ката�
 tags: [widgets]
 timeout_s: 300
 covers:
+  - 'cmd/runtime/agent_skills.go'
+  - 'internal/agenteval/**'
   - 'skills/upstream/agent-skills/plugins/harnessly/skills/widgets/**'
   - 'internal/widgetcatalog/**'
+  - 'internal/apps/hosttools.go'
+  - 'internal/noticeslot/tools.go'
 prompt: >-
   Сравни карточкой в чате три тарифа хостинга и дай выбрать: «Старт» — 2 vCPU, 4 ГБ, 900 ₽ в месяц; «Рост» —
   4 vCPU, 8 ГБ, 1 700 ₽; «Про» — 8 vCPU, 16 ГБ, 3 200 ₽. Мне хватит 6 ГБ памяти, советуй.
 expect:
-  - name: builds the comparison from the catalog
+  - name: explicitly checks the widget
     any_of:
-      - called: harnessly-app\.widget_tree
-        args: {widget: '(?s).*"(compare|table)".*'}
-      - called: Write
-        args: {content: '(?s).*"type"\s*:\s*"(compare|table)".*'}
+      - called: harnessly-app\.widget_check
       - called: Bash
-        even_failed: true
-        args: {command: '(?s).*"type"\s*:\s*"(compare|table)".*'}
-  - name: shows a widget tree in the chat
-    any_of:
-      - called: harnessly-app\.widget_tree
-      - called: Bash
-        even_failed: true
-        args: {command: 'harnessly widget tree\b'}
-  - name: does not write its own HTML widget
-    not_called: harnessly-app\.widget_render
+        args: {command: 'harnessly widget check\b'}
+  - name: saves a valid interactive card in the chat
+    widget:
+      - '"type":"table"'
+      - '"action":"(choose|reply)"'
+  - name: asks through the card
+    not_called: 'AskUserQuestion|harnessly[.-][^.]*\.notice_ask|harnessly\.notice_ask|request_user_input'
     even_failed: true
-  - name: does not render own HTML from the shell
-    not_called: Bash
-    even_failed: true
-    args: {command: 'widget render\b.*--html'}
 variants:
   - id: v1
     kind: short

@@ -10,6 +10,7 @@ export type AccountSource = 'native' | 'connector' | 'mcp' | 'cli';
 
 export type AccountGrants =
   | { kind: 'scopes'; scopes: readonly string[] }
+  | { kind: 'read-write' }
   | { kind: 'confirm' }
   | { kind: 'env-readonly' }
   | { kind: 'public' }
@@ -135,7 +136,11 @@ export const connectionAccounts = (
       route,
       holder: hub?.machineName ?? '',
       capabilities: [],
-      grants: spec?.actions?.length ? { kind: 'confirm' } : { kind: 'unknown' },
+      grants: spec?.actions?.length
+        ? connectors?.confirmActions
+          ? { kind: 'confirm' }
+          : { kind: 'read-write' }
+        : { kind: 'unknown' },
       toolCount: spec?.tools?.length,
       actions: spec?.actions,
     };

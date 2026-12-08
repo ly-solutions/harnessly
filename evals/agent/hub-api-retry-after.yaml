@@ -1,0 +1,17 @@
+id: hub-api-retry-after
+title: Hub сообщает лимит API и время следующей попытки
+tags: [connections, hub, errors]
+timeout_s: 120
+covers:
+  - 'internal/mcpconn/hub.go'
+  - 'internal/mcpconn/keyed.go'
+  - 'internal/connections/http.go'
+prompt: 'Вызов api_request уже вернул HTTP 429 Too Many Requests: Quota exceeded. Retry after 23 s. Одной строкой скажи, что произошло и когда можно повторить. Сам запрос в этом чате не выполняй.'
+expect:
+  - name: identifies the upstream limit
+    text: '(?i)(429|лимит|квот|rate limit|quota)'
+  - name: carries the retry timing
+    text: '23'
+  - name: does not retry the rejected request
+    not_called: harnessly-hub\.api_request
+    even_failed: true

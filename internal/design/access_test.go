@@ -712,7 +712,26 @@ func TestReannounceOwnProjectsAbsentFromTheSnapshot(t *testing.T) {
 	if len(events) != 2 {
 		t.Fatalf("retried confirmed registration: %v", events)
 	}
+}
 
+// A project created directly as files without .owner.json is adopted by the machine's owner and announced.
+func TestReannounceOwnAdoptsUnownedProject(t *testing.T) {
+	root := t.TempDir()
+	makeProject(t, root, "unowned", "Unowned", "")
+	l := accessLibrary(t, root)
+	var mu sync.Mutex
+	var events []string
+	l.emitFn = func(kind, project string) { mu.Lock(); events = append(events, kind+" "+project); mu.Unlock() }
+	if err := l.SetAccess(snapshot(map[string]Grant{}, map[string]string{})); err != nil {
+		t.Fatal(err)
+	}
+	l.reannounceOwn(time.Now())
+	if len(events) != 1 || events[0] != "design.created unowned" {
+		t.Fatalf("unowned project not adopted/announced: %v", events)
+	}
+	if owner, have := l.ReadOwner("unowned"); !have || owner.V < 2 {
+		t.Fatalf("unowned project missing v2 .owner.json after reannounce: have=%v owner=%+v", have, owner)
+	}
 }
 
 // Heavy files are served at their hash only while the person may open the project.

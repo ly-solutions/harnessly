@@ -79,6 +79,8 @@ func (f *fakeRuntime) serve(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/api/cli/peers/send":
 		_, _ = w.Write([]byte(`{"id":"pm_1","state":"delivered","to":{"ref":"dev-department/tab-rsk","title":"Модель по умолчанию",` +
 			`"machineName":"dev-department","owner":"Иван","state":"busy"}}`))
+	case r.URL.Path == "/api/cli/routines" && r.Method == "POST":
+		_, _ = w.Write([]byte(`{"routine":{"id":"fixture","name":"Daily check"}}`))
 	case r.URL.Path == "/api/cli/workspaces":
 		_, _ = w.Write([]byte(`{"workspaces":[{"id":"ws-1","name":"Work","directories":["/home/a/work"]}]}`))
 	case r.URL.Path == "/api/cli/tabs" && r.Method == "GET":

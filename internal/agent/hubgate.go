@@ -47,11 +47,8 @@ func runGate(ctx context.Context, call hubproto.GateCall, dir, home string) hubp
 	if st, err := os.Stat(dir); err == nil && st.IsDir() {
 		cmd.Dir = dir
 	}
-	env := os.Environ()
-	if home != "" {
-		env = append(env, "PATH="+filepath.Join(home, ".local", "bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
-	}
-	cmd.Env = append(env, "HARNESS_ROUTINE_STATE="+call.State, "HARNESS_ROUTINE_RUN="+call.RunID)
+	exe, _ := os.Executable()
+	cmd.Env = gateEnv(os.Environ(), exe, home, call)
 	cmd.WaitDelay = 2 * time.Second
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &limitWriter{b: &out, n: hubproto.GateMaxOutput}, &limitWriter{b: &errOut, n: 4 << 10}
@@ -75,6 +72,58 @@ func runGate(ctx context.Context, call hubproto.GateCall, dir, home string) hubp
 type limitWriter struct {
 	b *bytes.Buffer
 	n int
+}
+
+// gateEnv prepares the environment for a gate command, replacing PATH so the sibling harnessly CLI
+// next to the running agent executable is always found even when ~/.local/bin has a broken symlink.
+func gateEnv(base []string, exePath, home string, call hubproto.GateCall) []string {
+	var currentPath string
+	out := make([]string, 0, len(base)+3)
+	for _, entry := range base {
+		switch {
+		case strings.HasPrefix(entry, "PATH="):
+			currentPath = strings.TrimPrefix(entry, "PATH=")
+		case strings.HasPrefix(entry, "HARNESS_ROUTINE_STATE="), strings.HasPrefix(entry, "HARNESS_ROUTINE_RUN="):
+		default:
+			out = append(out, entry)
+		}
+	}
+	if p := gatePATH(exePath, home, currentPath); p != "" {
+		out = append(out, "PATH="+p)
+	}
+	return append(out, "HARNESS_ROUTINE_STATE="+call.State, "HARNESS_ROUTINE_RUN="+call.RunID)
+}
+
+func gatePATH(exePath, home, current string) string {
+	var prefixes []string
+	if exePath != "" {
+		exeDir := filepath.Dir(exePath)
+		prefixes = append(prefixes, exeDir)
+		paneDir := filepath.Join(filepath.Dir(exeDir), "bin", "pane")
+		if st, err := os.Stat(paneDir); err == nil && st.IsDir() {
+			prefixes = append(prefixes, paneDir)
+		}
+	}
+	if home != "" {
+		prefixes = append(prefixes, filepath.Join(home, ".local", "bin"))
+	}
+	seen := map[string]bool{}
+	var parts []string
+	add := func(dir string) {
+		dir = strings.TrimSpace(dir)
+		if dir == "" || seen[dir] {
+			return
+		}
+		seen[dir] = true
+		parts = append(parts, dir)
+	}
+	for _, p := range prefixes {
+		add(p)
+	}
+	for _, p := range filepath.SplitList(current) {
+		add(p)
+	}
+	return strings.Join(parts, string(os.PathListSeparator))
 }
 
 func (w *limitWriter) Write(p []byte) (int, error) {

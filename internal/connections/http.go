@@ -12,11 +12,14 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
 
 	"github.com/ly-solutions/harnessly/internal/egress"
+	"github.com/ly-solutions/harnessly/internal/journal"
 )
 
 // maxBody caps what is read of one answer.
@@ -105,7 +108,8 @@ type Response struct {
 	Header http.Header
 	Body   []byte
 	// URL is where the answer finally came from (after same-host redirects).
-	URL *url.URL
+	URL         *url.URL
+	credentials []string
 }
 
 // JSON says whether the answer is JSON by its type.
@@ -114,10 +118,10 @@ func (r *Response) JSON() bool {
 	return strings.Contains(ct, "json")
 }
 
-// Decode reads the body into out; an answer that is not JSON is ErrUnreachable.
+// Decode reads the body into out. Invalid JSON is a service response error.
 func (r *Response) Decode(out any) error {
 	if err := json.Unmarshal(r.Body, out); err != nil {
-		return fmt.Errorf("%w: not JSON from %s", ErrUnreachable, r.URL.Redacted())
+		return &RejectedError{Status: r.Status, Message: "service returned invalid JSON", reason: ErrServiceResponse}
 	}
 	return nil
 }
@@ -151,7 +155,7 @@ func (h *HTTP) Do(ctx context.Context, req Request) (*Response, error) {
 	}
 	r, err := http.NewRequestWithContext(ctx, method, req.URL, body)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrUnreachable, err)
+		return nil, fmt.Errorf("%w: could not build the service request", ErrBadRequest)
 	}
 	r.Header = header
 	if r.Header.Get("Accept") == "" {
@@ -162,18 +166,38 @@ func (h *HTTP) Do(ctx context.Context, req Request) (*Response, error) {
 	}
 	res, err := h.Client.Do(r)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrUnreachable, err)
+		return nil, fmt.Errorf("%w: could not connect to the service", ErrUnreachable)
 	}
 	defer res.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(res.Body, maxBody))
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrUnreachable, err)
+		return nil, fmt.Errorf("%w: connection interrupted while reading the service response", ErrUnreachable)
 	}
-	return &Response{Status: res.StatusCode, Header: res.Header, Body: raw, URL: res.Request.URL}, nil
+	var credentials []string
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		for name, values := range header {
+			switch strings.ToLower(name) {
+			case "accept", "content-type", "user-agent":
+				continue
+			}
+			for _, value := range values {
+				credentials = append(credentials, value)
+				if scheme, encoded, ok := strings.Cut(value, " "); ok {
+					credentials = append(credentials, encoded)
+					if strings.EqualFold(scheme, "Basic") {
+						if decoded, err := base64.StdEncoding.DecodeString(encoded); err == nil {
+							_, password, _ := strings.Cut(string(decoded), ":")
+							credentials = append(credentials, string(decoded), password)
+						}
+					}
+				}
+			}
+		}
+	}
+	return &Response{Status: res.StatusCode, Header: res.Header, Body: raw, URL: res.Request.URL, credentials: credentials}, nil
 }
 
-// JSON sends a request and decodes a 2xx JSON answer into out (nil skips decoding). 401 and 403 are ErrDenied, 404
-// ErrNotFound, anything else that is not 2xx ErrUnreachable.
+// JSON sends a request and decodes a successful JSON answer into out (nil skips decoding).
 func (h *HTTP) JSON(ctx context.Context, req Request, out any) (*Response, error) {
 	res, err := h.Do(ctx, req)
 	if err != nil {
@@ -190,16 +214,134 @@ func (h *HTTP) JSON(ctx context.Context, req Request, out any) (*Response, error
 
 // StatusErr is the error a status stands for, nil for 2xx.
 func StatusErr(res *Response) error {
-	switch {
-	case res.Status >= 200 && res.Status < 300:
+	if res.Status >= 200 && res.Status < 300 {
 		return nil
-	case res.Status == http.StatusUnauthorized || res.Status == http.StatusForbidden:
-		return fmt.Errorf("%w: %d from %s", ErrDenied, res.Status, res.URL.Redacted())
-	case res.Status == http.StatusNotFound || res.Status == http.StatusGone:
-		return fmt.Errorf("%w: %d from %s", ErrNotFound, res.Status, res.URL.Redacted())
-	default:
-		return fmt.Errorf("%w: %d from %s", ErrUnreachable, res.Status, res.URL.Redacted())
 	}
+	reason := ErrServiceResponse
+	switch res.Status {
+	case http.StatusUnauthorized, http.StatusForbidden:
+		reason = ErrDenied
+	case http.StatusNotFound, http.StatusGone:
+		reason = ErrNotFound
+	case http.StatusTooManyRequests:
+		reason = ErrRateLimited
+	default:
+		if res.Status >= 400 && res.Status < 500 && res.Status != http.StatusRequestTimeout {
+			reason = ErrBadRequest
+		}
+	}
+	message := cleanServiceMessage(serviceMessage(res.Body), res.credentials...)
+	if reason == ErrRateLimited {
+		if wait := RetryAfter(res.Header.Get("Retry-After")); wait != "" {
+			if message != "" {
+				message += ". "
+			}
+			message += wait
+		}
+	}
+	return &RejectedError{Status: res.Status, Message: message, reason: reason}
+}
+
+// RetryAfter renders a valid Retry-After header without repeating arbitrary provider text.
+func RetryAfter(header string) string {
+	header = strings.TrimSpace(header)
+	if seconds, err := strconv.ParseUint(header, 10, 32); err == nil {
+		return fmt.Sprintf("Retry after %d s", seconds)
+	}
+	if at, err := http.ParseTime(header); err == nil {
+		return "Retry at " + at.UTC().Format(time.RFC3339)
+	}
+	return ""
+}
+
+// RejectedError carries the HTTP status and a safe, bounded explanation from the provider.
+type RejectedError struct {
+	Status  int
+	Message string
+	reason  error
+}
+
+func (e *RejectedError) Error() string { return e.Unwrap().Error() + ": " + Detail(e) }
+
+func (e *RejectedError) Unwrap() error {
+	if e.reason != nil {
+		return e.reason
+	}
+	return ErrBadRequest
+}
+
+// Detail is the service's reason of a refusal, "" for any other error.
+func Detail(err error) string {
+	var r *RejectedError
+	if errors.As(err, &r) {
+		if r.Status == 0 {
+			return r.Message
+		}
+		if r.Message == "" {
+			return fmt.Sprintf("HTTP %d", r.Status)
+		}
+		if r.Unwrap() == ErrBadRequest {
+			return r.Message
+		}
+		return fmt.Sprintf("HTTP %d: %s", r.Status, r.Message)
+	}
+	return ""
+}
+
+// serviceMessage is the reason in a refusal's body as trackers and code hosts write it (YouTrack error_description,
+// GitLab and GitHub message, Jira errorMessages and errors), cut to one short line.
+func serviceMessage(body []byte) string {
+	var v struct {
+		Error            any      `json:"error"`
+		ErrorDescription string   `json:"error_description"`
+		Message          any      `json:"message"`
+		ErrorMessages    []string `json:"errorMessages"`
+		Errors           any      `json:"errors"`
+	}
+	if json.Unmarshal(body, &v) != nil {
+		return ""
+	}
+	var parts []string
+	add := func(x any) {
+		if s, ok := x.(string); ok && strings.TrimSpace(s) != "" {
+			parts = append(parts, strings.TrimSpace(s))
+		} else if x != nil {
+			if b, err := json.Marshal(x); err == nil && string(b) != "null" {
+				parts = append(parts, string(b))
+			}
+		}
+	}
+	if v.ErrorDescription != "" {
+		add(v.ErrorDescription)
+	} else {
+		add(v.Error)
+	}
+	add(v.Message)
+	parts = append(parts, v.ErrorMessages...)
+	if len(parts) == 0 && v.Errors != nil {
+		add(v.Errors)
+	}
+	return strings.Join(parts, "; ")
+}
+
+func cleanServiceMessage(msg string, credentials ...string) string {
+	for _, credential := range credentials {
+		if credential != "" {
+			msg = strings.ReplaceAll(msg, credential, "…")
+		}
+	}
+	msg = journal.Redact(msg)
+	msg = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, msg)
+	msg = strings.Join(strings.Fields(msg), " ")
+	if r := []rune(msg); len(r) > 200 {
+		msg = string(r[:200]) + "…"
+	}
+	return msg
 }
 
 // Basic is an Authorization header value for user and secret.

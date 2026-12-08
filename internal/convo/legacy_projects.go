@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/fsguard"
 	"github.com/ly-solutions/harnessly/internal/wire"
 )
 
@@ -62,7 +63,7 @@ func (r *Runtime) ImportProjects(projects []LegacyProject, assign map[string]str
 		}
 		p, ok := r.project(lp.ID)
 		if !ok {
-			if st, err := os.Stat(path); err != nil || !st.IsDir() {
+			if st, err := fsguard.Stat(path); err != nil || !st.IsDir() {
 				continue
 			}
 			p, _ = r.addProject(wire.Project{ID: lp.ID, Path: path, Name: lp.Name})

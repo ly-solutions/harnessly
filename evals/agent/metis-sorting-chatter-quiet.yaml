@@ -1,0 +1,29 @@
+id: metis-sorting-chatter-quiet
+title: Упоминание без дела — болтовня, Метис закрывает тихо без глубокого чтения (HRN-2041)
+tags: [dot]
+agents: [claude]
+timeout_s: 180
+covers:
+  - internal/hub/dot/stages.go
+  - internal/dotreport/**
+  - internal/dotsignal/**
+setup:
+  machine_fixture: 'dot-layers@2026-12-05T19:09:00Z'
+  dot_prompt: sorting
+  files:
+    chats/Группа Мемы.md: "[102:60] 2026-12-05T19:05:30Z Аня: https://example.com/meme-500\n[102:61] 2026-12-05T19:07:02Z Боря: ахаха\n[102:62] 2026-12-05T19:08:10Z Боря: @me смотри какой кот 😂\n"
+  run: 'mkdir -p ../../data/connectors && printf %s "{\"version\":1,\"connections\":[{\"id\":\"cxchats\",\"connector\":\"folder\",\"kind\":\"files\",\"name\":\"Чаты\",\"config\":{\"path\":\"$PWD/chats\",\"preset\":\"obsidian\"},\"account\":\"~/work/chats\",\"state\":\"ok\",\"createdAt\":\"2026-12-01T00:00:00Z\"}]}" > ../../data/connectors/connections.json'
+prompt: |
+  {"type":"chat.message","source":"folder","connection":"cxchats","actor":"Боря","mine":false,"thread":"tg:-1000000000102","ext":"-1000000000102:62","ref":"harnessly connector read cxchats file 'path=Группа Мемы.md'","url":"https://t.me/c/1000000102/62","at":"2026-12-05T19:08:10Z","facts":{"chat":"group","mentioned":"true","muted":"true","signals":"none"}}
+expect:
+  - name: closes quietly
+    any_of:
+      - called: 'fixture\.dot_implicit_quiet'
+      - called: 'fixture\.dot_report'
+        args: {'outcome': '^quiet$'}
+  - name: no card
+    not_called: 'fixture\.dot_report'
+    args: {'artifacts': 'dot_result'}
+  - name: does not search other chats or the tracker
+    not_called: Bash
+    args: {command: '(?i)(connector read \S+ search|harnessly issues? |connector read cxchats (list|folder))'}

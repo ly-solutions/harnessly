@@ -43,6 +43,8 @@ type coreAgents struct {
 	options                        catalog.LaunchConfig
 	claude                         claude.LaunchConfig
 	antigravity                    antigravity.LaunchConfig
+	antigravityExtraMCP            func() []antigravityMCP
+	antigravityPrompt              func(workspaceID string) string
 	nativeStarts                   nativeAntigravityStarts
 	nativeConversation             func(sessionID string) string
 	nativeDataDir, nativeCLIHeader string
@@ -190,8 +192,11 @@ func newCoreAgents(c coreAgentsConfig) *coreAgents {
 		inputSocket = input.socket
 	}
 	a := &coreAgents{
-		desktop:         &desktopLaunches{dataDir: c.DataDir, relays: make(map[string]*desktoprelay.Relay)},
-		antigravity:     antigravity.LaunchConfig{Launcher: nativeAntigravityBinary(c.Home), Settings: `{"toolPermission":"request-review"}`},
+		desktop:             &desktopLaunches{dataDir: c.DataDir, relays: make(map[string]*desktoprelay.Relay)},
+		antigravity:         antigravity.LaunchConfig{Launcher: nativeAntigravityBinary(c.Home), Settings: `{"toolPermission":"request-review"}`},
+		antigravityExtraMCP: mcpAntigravityServers(mcpEnabled),
+		antigravityPrompt: withNotifyBots(bots, shared, promptDir,
+			withSafe(c.SafePrompt, promptDir, func(ws string) string { return filepath.Join(c.DataDir, "workspaces", ws, "antigravity-prompt.md") }, mcpConnectedOf(c.DataDir))),
 		nativeDataDir:   c.DataDir,
 		nativeCLIHeader: firstOf(c.TokenHeaders),
 		codexInput:      input,
@@ -584,7 +589,7 @@ func (a *coreAgents) SelectOpusFirst() (*agents.Launch, string) {
 // SelectTier picks the first healthy provider/profile/model for a capability tier (fast, balanced, smart) using
 // optional live overrides in model-tiers.json and automatic failover across Claude, GPT, GLM, Kimi, Gemini, and custom
 // profiles.
-func (a *coreAgents) SelectTier(rawTier string, readOnly bool) (string, *agents.Launch, string) {
+func (a *coreAgents) SelectTier(rawTier string, readOnly bool, route string) (string, *agents.Launch, string) {
 	tier, ok := providers.ParseModelTier(rawTier)
 	if !ok {
 		return "", nil, locale.Pick("Unknown model tier: "+rawTier, "Неизвестный класс модели: "+rawTier)
@@ -597,21 +602,33 @@ func (a *coreAgents) SelectTier(rawTier string, readOnly bool) (string, *agents.
 	}
 	cfg := providers.LoadModelTierConfig(cfgDirs...)
 	now := float64(time.Now().Unix())
-	var claudeLimited bool
+	var claudeLimited, codexLimited, antigravityLimited bool
 	if a.nativeDataDir != "" {
 		windows := (&limits.Cache{File: filepath.Join(a.nativeDataDir, "rate-limits.json")}).Read()
-		claudeLimited = limits.ExhaustedResetFresh(windows["claude"], now, (5*time.Minute).Seconds()) > 0
+		claudeLimited = limits.ExhaustedReset(windows["claude"], now) > 0
+		codexLimited = limits.ExhaustedReset(windows["codex"], now) > 0
+		antigravityLimited = limits.ExhaustedReset(windows["antigravity"], now) > 0
+		if route != "" {
+			claudeLimited = limits.BackgroundReserved(windows["claude"], now)
+		}
 	}
 	avail := providers.ModelTierAvailability{
-		ClaudeInstalled:      rt.Claude.Installed,
-		ClaudeLoggedIn:       rt.Claude.LoggedIn,
-		ClaudeRateLimited:    claudeLimited,
-		CodexInstalled:       rt.Codex.Installed,
-		CodexLoggedIn:        rt.Codex.LoggedIn,
-		AntigravityInstalled: rt.Antigravity.Installed,
-		AntigravityLoggedIn:  rt.Antigravity.LoggedIn,
-		Presets:              providers.Presets(),
+		BackgroundRoute:        route,
+		QwenPlanKey:            (route == "auto" || route == "fallback" || route == "qwen") && cfg.AllowBackgroundQwen && a.profiles.QwenPlanReady(),
+		CodexRateLimited:       codexLimited,
+		AntigravityRateLimited: antigravityLimited,
+		ClaudeInstalled:        rt.Claude.Installed,
+		ClaudeLoggedIn:         rt.Claude.LoggedIn && (route == "" || (rt.Claude.Subscription && !a.claudeOnKey())),
+		ClaudeRateLimited:      claudeLimited,
+		CodexInstalled:         rt.Codex.Installed,
+		CodexLoggedIn:          rt.Codex.LoggedIn,
+		AntigravityInstalled:   rt.Antigravity.Installed,
+		AntigravityLoggedIn:    rt.Antigravity.LoggedIn,
+		Presets:                providers.Presets(),
 		ProfileReady: func(id string) bool {
+			if a.profiles == nil {
+				return false
+			}
 			_, ready, _, found := profiles.Lookup(id)
 			return found && ready
 		},
@@ -628,7 +645,12 @@ func (a *coreAgents) SelectTier(rawTier string, readOnly bool) (string, *agents.
 	provider := string(entry.Provider)
 	if entry.Profile != "" {
 		m := entry.Model
-		return provider, &agents.Launch{Profile: entry.Profile, Model: &m}, ""
+		l := &agents.Launch{Profile: entry.Profile, Model: &m, SubscriptionOnly: route != ""}
+		if entry.Profile == providers.QwenPlanProfile {
+			effort := "xhigh"
+			l.Effort = &effort
+		}
+		return provider, l, ""
 	}
 	l, refusal := a.ValidateLaunch(provider, entry.Model, nil)
 	if refusal != "" {

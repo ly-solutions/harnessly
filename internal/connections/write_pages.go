@@ -443,9 +443,9 @@ func (c *mediaWikiClient) editPage(ctx context.Context, title, text string) (*Pa
 	if res.Error != nil {
 		code := strings.ToLower(res.Error.Code)
 		if strings.Contains(code, "denied") || strings.Contains(code, "auth") || strings.Contains(code, "permission") || code == "readapidenied" || code == "protectedpage" {
-			return nil, fmt.Errorf("%w: %s", ErrDenied, res.Error.Info)
+			return nil, &RejectedError{Message: cleanServiceMessage(res.Error.Info, c.token, csrf), reason: ErrDenied}
 		}
-		return nil, fmt.Errorf("%w: %s", ErrUnreachable, res.Error.Info)
+		return nil, &RejectedError{Message: cleanServiceMessage(res.Error.Info, c.token, csrf), reason: ErrServiceResponse}
 	}
 	if res.Edit.Title != "" {
 		title = res.Edit.Title
@@ -537,7 +537,7 @@ func (c *wikiJSClient) CreatePage(ctx context.Context, in PageCreate) (*Page, er
 	}
 	res := out.Data.Pages.Create
 	if !res.ResponseResult.Succeeded || res.Page == nil {
-		return nil, fmt.Errorf("%w: %s", ErrUnreachable, res.ResponseResult.Message)
+		return nil, &RejectedError{Message: cleanServiceMessage(res.ResponseResult.Message, c.token), reason: ErrServiceResponse}
 	}
 	pg := c.page(*res.Page)
 	pg.Body = in.Body
@@ -588,7 +588,7 @@ func (c *wikiJSClient) UpdatePage(ctx context.Context, id string, in PageUpdate)
 	}
 	res := out.Data.Pages.Update
 	if !res.ResponseResult.Succeeded || res.Page == nil {
-		return nil, fmt.Errorf("%w: %s", ErrUnreachable, res.ResponseResult.Message)
+		return nil, &RejectedError{Message: cleanServiceMessage(res.ResponseResult.Message, c.token), reason: ErrServiceResponse}
 	}
 	pg := c.page(*res.Page)
 	pg.Body = body

@@ -29,7 +29,8 @@ type Written struct {
 var EditRoutes = map[string]bool{
 	"deck": true, "deck/settings": true, "deck/notes": true, "deck/patch": true, "deck/comments": true, "deck/pdf": true,
 	"video": true, "video/settings": true, "video/scene": true, "video/overlay": true, "video/comments": true,
-	"scene3d/comments": true, "site/comments": true, "site/props": true,
+	"scene3d": true, "scene3d/model": true, "scene3d/frame-image": true, "scene3d/shot": true, "scene3d/comments": true,
+	"site/comments": true, "site/props": true,
 }
 
 // servedSegment: a first segment of a path the public route answers. The names that begin with two underscores are the

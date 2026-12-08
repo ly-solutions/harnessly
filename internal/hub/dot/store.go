@@ -63,7 +63,7 @@ func (s *Service) SetPaused(ctx context.Context, userID string, paused bool) err
 	}
 	if paused {
 		_, err := s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET status = ?, error = ?, finished_at = ?
-			WHERE user_id = ? AND status = ?`, RunSkipped, "paused_by_user", now, userID, RunQueued)
+			WHERE user_id = ? AND status = ? AND COALESCE(accepted_as,'')=''`, RunSkipped, "paused_by_user", now, userID, RunQueued)
 		return err
 	}
 	return nil
@@ -224,7 +224,7 @@ func (s *Service) ListWatchItems(ctx context.Context, userID string) ([]WatchIte
 	rows, err := s.d.DB.Query(ctx, `SELECT id, user_id, kind, parent_id, title, notes, external_ref, source_kind, status, wake_at, expires_at, created_at, updated_at,
  EXISTS (SELECT 1 FROM dot_expectations WHERE item_id = dot_watch_items.id), `+watchPausedExpr+`
 		FROM dot_watch_items
-		WHERE user_id = ? AND status IN (?, ?)
+		WHERE user_id = ? AND status IN (?, ?) AND kind <> 'watcher'
 		ORDER BY CASE WHEN wake_at > 0 THEN 0 ELSE 1 END, wake_at ASC, updated_at DESC
 		LIMIT ?`, userID, StatusActive, StatusFired, maxWatchItems)
 	if err != nil {
@@ -416,7 +416,7 @@ func (s *Service) appendMessage(ctx context.Context, db store.Q, m Message) (Mes
 
 const messageColumns = `id, user_id, role, body, step_note, attachment_json, actions_json,
 	source_kind, watch_item_id, worker_chat_id, worker_machine_id, telegram_sent_at, created_at,
-	COALESCE(reply_to, ''), COALESCE(pinned, 0), COALESCE(result_json, ''), COALESCE(thread_id, ''), COALESCE(area, ''), COALESCE(importance, 0), COALESCE(importance_why, '')`
+	COALESCE(reply_to, ''), COALESCE(pinned, 0), COALESCE(result_json, ''), COALESCE(thread_id, ''), COALESCE(area, ''), COALESCE(importance, 0), COALESCE(importance_why, ''), COALESCE(case_version,0), COALESCE(case_retired,0)`
 
 // ListMessages returns the person's recent Dot chat messages in chronological order.
 func (s *Service) ListMessages(ctx context.Context, userID string, limit int) ([]Message, error) {
@@ -424,15 +424,15 @@ func (s *Service) ListMessages(ctx context.Context, userID string, limit int) ([
 		limit = maxMessagesOut
 	}
 	return s.listMessages(ctx, `SELECT `+messageColumns+` FROM (
-			SELECT * FROM dot_messages WHERE user_id = ? AND thread_id IS NULL
+			SELECT * FROM dot_messages WHERE user_id = ? AND thread_id IS NULL AND COALESCE(case_retired,0) = 0
 			AND NOT (role = 'dot' AND source_kind = 'external' AND body LIKE 'Подключил %'
 			  AND (body LIKE '% — слежу за:%' OR body LIKE '% — нечего отслеживать,%'))
-			ORDER BY created_at DESC LIMIT ?
-		) sub ORDER BY created_at ASC`, userID, limit)
+			ORDER BY created_at DESC, id DESC LIMIT ?
+		) sub ORDER BY created_at ASC, id ASC`, userID, limit)
 }
 
 func (s *Service) listPinnedMessages(ctx context.Context, owner string) ([]Message, error) {
-	return s.listMessages(ctx, `SELECT `+messageColumns+` FROM dot_messages WHERE user_id = ? AND pinned = 1 AND thread_id IS NULL
+	return s.listMessages(ctx, `SELECT `+messageColumns+` FROM dot_messages WHERE user_id = ? AND pinned = 1 AND thread_id IS NULL AND COALESCE(case_retired,0) = 0
 		ORDER BY created_at DESC LIMIT ?`, owner, maxMessagesOut)
 }
 
@@ -450,7 +450,14 @@ func (s *Service) listMessages(ctx context.Context, query string, args ...any) (
 		}
 		out = append(out, m)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	if len(out) > 0 {
+		s.withFeedback(ctx, out[0].UserID, out)
+	}
+	return out, nil
 }
 
 func scanMessage(row interface{ Scan(...any) error }) (Message, error) {
@@ -458,10 +465,10 @@ func scanMessage(row interface{ Scan(...any) error }) (Message, error) {
 	var attRaw, actRaw, resultRaw string
 	if err := row.Scan(&m.ID, &m.UserID, &m.Role, &m.Body, &m.StepNote, &attRaw, &actRaw,
 		&m.SourceKind, &m.WatchItemID, &m.WorkerChatID, &m.WorkerMachineID, &m.TelegramSentAt,
-		&m.CreatedAt, &m.ReplyTo, &m.Pinned, &resultRaw, &m.ThreadID, &m.Area, &m.Importance, &m.ImportanceWhy); err != nil {
+		&m.CreatedAt, &m.ReplyTo, &m.Pinned, &resultRaw, &m.ThreadID, &m.Area, &m.Importance, &m.ImportanceWhy, &m.CaseVersion, &m.caseRetired); err != nil {
 		return Message{}, err
 	}
-	if attRaw != "" {
+	if attRaw != "" && attRaw != "null" {
 		var att Attachment
 		if json.Unmarshal([]byte(attRaw), &att) == nil {
 			m.Attachment = &att
@@ -479,6 +486,12 @@ func (s *Service) getMessage(ctx context.Context, userID, msgID string) (Message
 	if errors.Is(err, sql.ErrNoRows) {
 		return Message{}, httpx.New(http.StatusNotFound, "not_found", "Сообщение не найдено")
 	}
+	if err == nil {
+		var reason string
+		_ = s.d.DB.QueryRow(ctx, `SELECT reason FROM dot_feedback WHERE user_id = ? AND message_id = ? AND revoked_at = 0 ORDER BY created_at DESC LIMIT 1`,
+			userID, m.ID).Scan(&reason)
+		m.Feedback = reason
+	}
 	return m, err
 }
 
@@ -491,6 +504,10 @@ func (s *Service) completeMessageAction(ctx context.Context, userID, msgID, acti
 	m, err := s.getMessage(ctx, userID, msgID)
 	if err != nil {
 		return Message{}, err
+	}
+
+	if m.caseRetired {
+		return Message{}, retiredCardError()
 	}
 
 	found := false
@@ -561,10 +578,35 @@ func (s *Service) completeMessageAction(ctx context.Context, userID, msgID, acti
 	}
 	// If the message was tied to a watch item and action is ack/dismiss, mark the watch item done with 14d TTL.
 	if m.WatchItemID != "" && actionKind != "start_task" {
+		// A card of a case in the new model is a view of the case: answering it (a draft sent, «Помню»)
+		// does not close the case — its history says what the person did, the next event or upkeep decides.
+		if s.caseActedOn(ctx, userID, m.WatchItemID, actionKind) {
+			return m, nil
+		}
 		st := StatusDone
 		_, _ = s.UpdateWatchItem(ctx, userID, m.WatchItemID, WatchPatch{Status: &st})
 	}
 	return m, nil
+}
+
+// codeWorkEnabledFor reports whether «Метис пишет код» is enabled for this person via the per-person rollout switch
+// SwitchCodeWork. Off by default so other users stay in read-only analysis mode unless opted in.
+func (s *Service) codeWorkEnabledFor(ctx context.Context, userID string) bool {
+	if s.d.Gate == nil || s.d.DB == nil || strings.TrimSpace(userID) == "" {
+		return false
+	}
+	u, err := s.d.DB.S().UserByID(ctx, userID)
+	if err != nil || u.Email == "" {
+		return false
+	}
+	return s.d.Gate.On(ctx, SwitchCodeWork, u.Email, "")
+}
+
+func taskSafetyMode(codeWork bool) string {
+	if codeWork {
+		return SafetyFull
+	}
+	return SafetyReadOnlyDraft
 }
 
 // startTaskRunner promotes a read-only Dot task card into a full visible coding conversation on the person's healthy
@@ -579,10 +621,11 @@ func (s *Service) startTaskRunner(ctx context.Context, userID string, msg Messag
 	if p.Key == "" && p.URL == "" {
 		return "", TaskChat{}, httpx.New(http.StatusBadRequest, "bad_task", "Не удалось определить задачу для запуска")
 	}
-	machineID := s.connectedMachineFor(ctx, userID, msg.WorkerMachineID)
+	machineID := s.threadMachineFor(ctx, userID, msg.WorkerMachineID)
 	if machineID == "" || s.d.Links == nil {
 		return "", TaskChat{}, httpx.New(http.StatusBadGateway, "no_machine_online", "Нет рабочей машины на связи, чтобы взять задачу в работу")
 	}
+	codeWork := s.codeWorkEnabledFor(ctx, userID)
 	target := p.Key
 	if target == "" {
 		target = p.URL
@@ -602,7 +645,11 @@ func (s *Service) startTaskRunner(ctx context.Context, userID string, msg Messag
 	} else {
 		prompt.WriteString("1. Сначала проверь реальность по ссылке и в `git log`. Если задача уже сделана, закрыта, заблокирована или требует физического действия человека — не трогай код, коротко напиши причину и остановись.\n")
 	}
-	prompt.WriteString("2. Если задача актуальна и готова — реализуй её по правилам проекта, прогони тесты, линтеры и валидацию. Не выкатывай в прод и не делай необратимых внешних действий без подтверждения человека; кратко отчитайся о результате.")
+	if codeWork {
+		prompt.WriteString("2. Режим «Метис пишет код» включён: если задача актуальна и готова — реализуй её целиком сам по правилам проекта (ветка/изменения, тесты, линтеры, валидация, MR или коммит по правилам репозитория). Не выкатывай в прод и не делай необратимых внешних действий без подтверждения человека. В финале дай человеку только короткое саммари: что сделано, где ветка/MR, что проверено и нужно ли что-то от него.")
+	} else {
+		prompt.WriteString("2. Режим «Метис пишет код» выключен: код не пиши — не правь файлы, не создавай ветки, коммиты и MR, не запускай сборки и тесты. Разбери задачу по трекеру и коду и ответь коротко: что не так и почему, какие файлы и что именно поменял бы (3–6 пунктов), как проверить, чего не хватает от человека. Закончи строкой «Могу написать код — написал бы сам, если включить режим „Метис пишет код“».")
+	}
 	if body := strings.TrimSpace(msg.Body); body != "" {
 		prompt.WriteString("\n\nКонтекст от Дота: ")
 		prompt.WriteString(body)
@@ -616,7 +663,7 @@ func (s *Service) startTaskRunner(ctx context.Context, userID string, msg Messag
 		"runId":         runID,
 		"resultToken":   rawTok,
 		"limitContinue": true,
-		"safetyMode":    SafetyFull,
+		"safetyMode":    taskSafetyMode(codeWork),
 		"tier":          "balanced",
 		"model":         "sonnet",
 		"from": map[string]any{
@@ -693,6 +740,7 @@ func (s *Service) HasActiveDedupe(ctx context.Context, userID, dedupeKey string)
 }
 
 // HasRecentOrActiveDedupe checks if there is a queued/running worker OR a run created within cooldown for this dedupe key.
+// A failed run is not "recent": the same event coming again is sorted.
 func (s *Service) HasRecentOrActiveDedupe(ctx context.Context, userID, dedupeKey string, cooldown time.Duration) (bool, error) {
 	if dedupeKey == "" {
 		return false, nil
@@ -700,8 +748,8 @@ func (s *Service) HasRecentOrActiveDedupe(ctx context.Context, userID, dedupeKey
 	since := store.Ms(s.d.Now().Add(-cooldown))
 	var n int
 	err := s.d.DB.QueryRow(ctx, `SELECT COUNT(*) FROM dot_worker_runs
-		WHERE user_id = ? AND dedupe_key = ? AND (status IN (?, ?) OR created_at >= ?)`,
-		userID, dedupeKey, RunQueued, RunRunning, since).Scan(&n)
+		WHERE user_id = ? AND dedupe_key = ? AND (status IN (?, ?) OR created_at >= ? AND status <> ?)`,
+		userID, dedupeKey, RunQueued, RunRunning, since, RunFailed).Scan(&n)
 	return n > 0, err
 }
 
@@ -716,13 +764,13 @@ func (s *Service) UpsertWatchItem(ctx context.Context, userID string, in WatchIt
 	var existingID string
 	if in.ExternalRef != "" {
 		_ = s.d.DB.QueryRow(ctx, `SELECT id FROM dot_watch_items
-			WHERE user_id = ? AND status = ? AND LOWER(external_ref) = LOWER(?) LIMIT 1`,
-			userID, StatusActive, in.ExternalRef).Scan(&existingID)
+			WHERE user_id = ? AND status IN (?, ?) AND LOWER(external_ref) = LOWER(?) ORDER BY updated_at DESC LIMIT 1`,
+			userID, StatusActive, StatusFired, in.ExternalRef).Scan(&existingID)
 	}
 	if existingID == "" {
 		_ = s.d.DB.QueryRow(ctx, `SELECT id FROM dot_watch_items
-			WHERE user_id = ? AND status = ? AND LOWER(title) = LOWER(?) LIMIT 1`,
-			userID, StatusActive, in.Title).Scan(&existingID)
+			WHERE user_id = ? AND status IN (?, ?) AND LOWER(title) = LOWER(?) ORDER BY updated_at DESC LIMIT 1`,
+			userID, StatusActive, StatusFired, in.Title).Scan(&existingID)
 	}
 	if existingID != "" {
 		patch := WatchPatch{Title: &in.Title}
@@ -731,6 +779,8 @@ func (s *Service) UpsertWatchItem(ctx context.Context, userID string, in WatchIt
 		}
 		if in.WakeAt > 0 {
 			patch.WakeAt = &in.WakeAt
+			active := StatusActive
+			patch.Status = &active
 		}
 		if in.ExternalRef != "" {
 			patch.ExternalRef = &in.ExternalRef

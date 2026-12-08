@@ -171,8 +171,9 @@ describe('the feed away from the bottom', () => {
     expect(container.querySelector('.hx-tonew')?.textContent).toBe('New message');
   });
 
-  it('keeps the reader in history when a queued message or a manual send is appended', () => {
+  it('is not pulled down by a queued message, and smoothly scrolls down on a manual send', () => {
     const { scroller, show } = open(history);
+    const scrollTo = vi.spyOn(scroller, 'scrollTo');
     readerScrollsTo(scroller, 700);
     // The queue's row left by itself when the turn ended: it flies, the reader stays.
     noteExit('q1', { left: 0, top: 0, width: 10, height: 10 }, 'ещё вопрос');
@@ -180,12 +181,13 @@ describe('the feed away from the bottom', () => {
     show([...history, outgoing('q1')]);
     resized();
     expect(geo.top).toBe(700);
+    expect(scrollTo).not.toHaveBeenCalled();
     launchFrom({ left: 0, top: 0, width: 10, height: 10 }, 'ещё вопрос');
     bindLaunch('typed');
     geo.height = 3400;
     show([...history, outgoing('q1'), outgoing('typed')]);
     resized();
-    expect(geo.top).toBe(700);
+    expect(scrollTo).toHaveBeenCalledWith({ top: 3400, behavior: 'smooth' });
   });
 
   it('a shrink that pulls the position up does not count as the reader coming back to the bottom', () => {

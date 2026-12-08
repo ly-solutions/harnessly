@@ -321,7 +321,7 @@ func (l *Library) reannounceOwn(now time.Time) {
 	if !ok {
 		return
 	}
-	who, _ := l.Identity()
+	who, idErr := l.Identity()
 	for _, a := range l.ListArtifacts() {
 		id := a.ID
 		if _, has := snap.Projects[id]; has {
@@ -331,6 +331,12 @@ func (l *Library) reannounceOwn(now time.Time) {
 			continue
 		}
 		owner, have := l.ReadOwner(id)
+		if !have {
+			if idErr != nil || l.SetOwnerAs(id, "") != nil {
+				continue
+			}
+			owner, have = l.ReadOwner(id)
+		}
 		if !have || owner.V < 2 || owner.Claimed || !owner.Mine(who) {
 			continue
 		}

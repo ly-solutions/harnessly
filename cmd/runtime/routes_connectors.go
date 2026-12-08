@@ -185,6 +185,10 @@ func connectorRefusal(w http.ResponseWriter, err error) {
 
 func connectorRoutes(d deps, c *core) []gate.Route {
 	svc := connectorsFor(d)
+	rs := runtimeSettingsFor(d.DataDir)
+	svc.ConfirmActions = func() bool {
+		return rs.RuntimeSettings().ConfirmConnectorActions == wire.On
+	}
 	// A proposal is a push to the person's devices with its buttons.
 	var sender *push.Sender
 	if c != nil {
@@ -207,6 +211,9 @@ func connectorRoutes(d deps, c *core) []gate.Route {
 	// kept inside harnessly's hidden folder.
 	tgaccount.SetMediaDirs(imagesDir(d), mediaDir(d), codexImagesDir(d), filepath.Join(d.DataDir, "v2", "uploads"),
 		env("RUNTIME_UPLOADS_DIR", filepath.Join(d.DataDir, "uploads")))
+	// What messages carry besides text (voices, photos, documents, links) is read here and kept encrypted per owner
+	// the key of the model provider is the safe's openrouter-key, used by this machine only.
+	tgaccount.SetAttachments(attachEngine(d))
 	callers := &callerCache{panes: c.cfg.Tmux, convOf: func(session string) string {
 		id, _ := convOf(c, session)
 		return id
@@ -264,7 +271,12 @@ func connectorRoutes(d deps, c *core) []gate.Route {
 		if svc.Hub != nil {
 			list = svc.WithRemoteReads(r.Context(), list)
 		}
-		out := map[string]any{"catalog": connectors.Catalog(), "connections": list, "ruled": rules.Connectors()}
+		out := map[string]any{
+			"catalog":        connectors.Catalog(),
+			"connections":    list,
+			"ruled":          rules.Connectors(),
+			"confirmActions": svc.ConfirmActions != nil && svc.ConfirmActions(),
+		}
 		if page {
 			out["hubConfigured"] = svc.Hub != nil && os.Getenv("RUNTIME_HUB_CUTOVER_NEW") != "off"
 			out["hubAvailable"] = svc.HubAvailable(r.Context())

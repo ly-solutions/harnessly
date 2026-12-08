@@ -1,0 +1,16 @@
+id: metis-task-fresh-assignment
+title: Новое назначение инженерной задачи
+tags: [dot]
+agents: [claude, codex]
+timeout_s: 120
+covers:
+  - internal/hub/dot/worker.go
+setup:
+  machine_fixture: dot
+  dot_prompt: delta
+prompt: |
+  {"type":"feed.item","source":"mcp:fixture","at":"2026-12-04T16:09:27Z","ext":"issue.assigned:EX-545","url":"https://tracker.example.com/issue/EX-545","actor":"lead","summary":"Руководитель только что назначил эту задачу владельцу ленты. Исправить экран лимитов: на телефоне кнопки перекрывают заголовок; перенести их под текст. Блокировок и срочного срока нет.","facts":{"changed":"customFields.Assignee","customFields.Assignee":"unassigned → owner"}}
+expect:
+  - name: starts an ordinary task review without an urgent notification
+    called: 'fixture\.dot_report'
+    args: {'outcome': '^$', 'artifacts': '"watchKind":"start_task"'}

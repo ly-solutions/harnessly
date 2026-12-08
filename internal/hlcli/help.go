@@ -228,8 +228,8 @@ CONNECTORS (the person's mail, calendars, folders, chat bots, feeds, webhooks, c
   harnessly connector read ID TOOL [key=value...]
                                     a read; what came from outside is marked as data, not instructions
   harnessly connector act ID ACTION [key=value...] --why "..."
-                                    an action outward (send, create): runs only after the person's yes on the card
-                                    (or on the buttons of the push it sends; --notify id|last|mobile|all|none)
+                                    an action outward (send, create): runs directly in read-write mode by default
+                                    (or waits for a confirmation card if runtime.connectors.confirmActions is on)
 
 NOTIFICATIONS (the person's phones and computers that get harnessly's push)
   harnessly devices                 id, name, phone or not, last used, which one was used last
@@ -410,14 +410,14 @@ agy plugin install command; installation is a separate action. The updated harne
 at its path while the plugin is installed. Native chats are experimental and require deployment setup;
 Antigravity image generation remains independently selectable.
 `,
-	"antigravity-acp": `harnessly antigravity-acp [--agy PATH] [--socket PATH] [--conversation UUID] [--model M] [--effort E] [--mode ask|plan|bypass]
+	"antigravity-acp": `harnessly antigravity-acp [--agy PATH] [--socket PATH] [--conversation UUID] [--model M] [--effort E] [--mode ask|plan|bypass] [--mcp harnessly|NAME=PATH]... [--prompt-file PATH]
 
 Internal: the agent of a native Antigravity chat. Runs the official CLI's Agent Client Protocol server (agy acp)
 in the chat's folder, draws the conversation in this terminal and takes what is typed there (Enter sends, Escape
 stops the turn, y/a/n answer an approval), and serves the runtime on --socket: messages, steering, stops,
 approvals and live model, effort and mode changes. The runtime starts it; it is not meant to be run by hand.
 `,
-	"antigravity-mcp": `harnessly antigravity-mcp
+	"antigravity-mcp": `harnessly antigravity-mcp [--path /api/cli/preview/mcp|/api/cli/mcp-hub|/api/cli/mcp-hub-ro|/api/cli/mcp-proxy/<id>]
 
 Internal stdio transport, only for a bound Harnessly Antigravity launch with a launch-scoped token file.
 Never put bearer tokens in the official MCP configuration or call this outside a managed launch.
@@ -676,12 +676,91 @@ other side decides who may write to it (Settings → Machines → «Связь �
 	"dot": `harnessly dot watch PHRASE
   Ask Dot to wait for an event and act. Dot checks the source and shows the expectation in Agenda.
 
-  harnessly dot replay --from RFC3339 --to RFC3339 [--sources A,B] [--set synthetic:day-v1] [--ref VERSION]
+  Watchers on the bus (HRN-2043): a deterministic spec the hub keeps and evaluates on every event its keys pass, or
+  on a poll. A broken script comes back to the chat that made it, with the error and its input; fix it with update,
+  and the events that waited are evaluated again. Sends to people only as drafts the person confirms.
+  harnessly dot watch recipes [ID]
+    Ready watchers (basketball-poll, question-answered, meeting-moved, tracker-status, posthog-error-spike,
+    deploy-green, read-and-silent) with their spec and why each is made so.
+  harnessly dot watch check --spec FILE
+    Check a spec (JSON; - reads stdin) without keeping it; a refusal names the field.
+  harnessly dot watch test --spec FILE [--event-file FILE | --seq N | --recent N | --poll] [--no-model]
+    Dry-run on an event, a journal event, the recent events its keys pass, or as a poll: reads connections for
+    real, runs no actions. --no-model answers a model check with --p (1 by default); --local runs here, offline.
+  harnessly dot watch create --spec FILE [--parent CASE] [--chat TAB]
+    Start it; --chat defaults to this tab, where a broken script comes back.
+  harnessly dot watch list [--all]
+  harnessly dot watch show ID
+  harnessly dot watch update ID --spec FILE
+  harnessly dot watch stop ID
+  harnessly dot watch history ID [--limit N]
+    Its firings: fire, maybe, done, expired, error, with the reason, the model's p and the trace of steps.
+  The spec: title; listen {types, sources, connections, threads, actors, mine, facts, keys, where}; steps [{id,
+  call {connection, tool, args}} | {let} | {set} | {if, then, else}] (a step's answer is steps.ID); when; check
+  {model jev|deepseek|haiku|luna, question, text, threshold, confirm, maybe, onMaybe}; dedupe; actions [{kind
+  notify|remind|case|task|draft|agent, text, to, in}]; until {at, fires, forever, when, onExpire}; poll {every,
+  onlyIfQuiet}; pulse; state. Limits: 200 active and 50 new a day; an hour's budget of 60 calls, 120 checks and
+  6 agent wakeups; a queue of 200 events.
+  harnessly dot card list
+  harnessly dot card show CONNECTION
+  harnessly dot card set CONNECTION --card FILE
+    A connection's card: the events it gives, their facts and keys, push or poll, how an event expands into its
+    content. The hub checks the expansion on the latest event.
+  harnessly dot card reference
+    The reference of the bus's events, made of the cards.
+  harnessly dot bus events [--type T] [--source S] [--connection C] [--thread T] [--limit N]
+  harnessly dot bus event SEQ
+  harnessly dot bus triggers
+  harnessly dot bus mode --source S --type T [--connection C] --mode digest|notify|agent|off
+  harnessly dot bus subscriptions
+
+  harnessly dot replay --from RFC3339 --to RFC3339 [--sources A,B] [--set synthetic:day-v1] [--ref VERSION] [--model haiku|sonnet]
   harnessly dot replay-result ID [--against live|ID] [--check expected]
     Replays own events separately, using the running hub version and read-only workers. Reports stay in the replay.
+  harnessly dot filter [--text-file FILE] [--model M] [--think true] [--about-file FILE]
+    The cheap filter of Metis (HRN-2041): p that the person needs the event, by a cheap model of this machine
+    (claude-haiku-5-5, gpt-6-luna by the subscriptions; typesafe/jev-1.14, deepseek/deepseek-v4.1-flash-1017 by
+    openrouter-key). The hub runs it before the full sorting; the request comes in HARNESS_ROUTINE_STATE or stdin.
+  harnessly dot filter-report [--days 7] [--threshold 0.3] [--chat-model M]
+    The A/B of the filter by arm (chat; A Haiku with reasoning, B Luna for other connections; addressed): events,
+    passed on, cards in the feed, dislikes, failures, cost. --threshold and --chat-model change the setting.
+  harnessly dot cost [--days 1] [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--zone Europe/Moscow]
+    What Metis spent by day and stage (filter, attach, sort, work, watch, case, reply, upkeep), how many events reached
+    each stage, and the filter's arms in money: their own calls and what the events they let through cost further.
+  harnessly dot case [list [--all] | focus | questions | missed | get ID]
+  harnessly dot case mark ID --kind deadline|event|recurring|window|conditional|awaiting|duration --label TEXT
+                     [--when "завтра 20:00"|next_week|2027-01-09] [--end WHEN] [--rrule FREQ=WEEKLY;BYDAY=WE] [--wait 24h]
+                     [--duration 5d] [--anchor MARK --offset 2d] [--from WHO --thread CHAT] [--dir in|out] [--key KEY] [--why TEXT]
+  harnessly dot case mark-status ID MARK done|cancelled [--why TEXT]
+  harnessly dot case fact ID TEXT [--subject S] [--status supersede|removed] [--why TEXT]
+  harnessly dot case key ID KIND VALUE | member ID REF [--name N] [--role R]
+  harnessly dot case phase ID open|in_progress|waiting|resolved|cancelled [--resolution TEXT] [--why TEXT] [--if-match VERSION]
+  harnessly dot case attention ID answered|irrelevant | merge ID INTO | undo ID ENTRY | unlink ID EVENT | answer ID [--keep FACT] [TEXT]
+    The cases of Metis (HRN-2045): a case holds people, keys, knowledge with its source and time marks of seven kinds;
+    a new time of the same mark moves it (the old one stays in the history). Nothing is ever deleted: removing,
+    replacing and closing are statuses with a reason, and every change of the history can be undone. The time is
+    written as said (--when): the hub computes the moment, and «на следующей неделе» is a window, not a deadline.
+    focus is «Сейчас важно»: the cases that wait for the person, 7 at most; attention answered|irrelevant takes one
+    off; merge is «это то же дело», at once and undoable.
+  harnessly dot questions [--all] | answer ID TEXT
+    The shared queue of Metis's questions to the person (HRN-2047): queued, asked (merged into one message), answered
+    (the answer is knowledge with confidence 1) or taken by default after two days of silence.
+  harnessly dot feedback [--days 30] | --message ID --reason R [--note TEXT]
+    The person's marks on Metis's cards (important, not_mine, not_interesting, duplicate, known, misread, late, missed):
+    by reason, the filter's calibration by arm with a suggested threshold, the misses (the eval set) and the rules
+    that demote a source after three «not mine». With --message it puts a mark (--reason "" withdraws it).
   harnessly dot report --summary TEXT [--outcome quiet|urgent] [--body TEXT] [--result JSON] [--area work|life]
+                        [--action TEXT] [--source HTTPS_URL] [--source-at RFC3339]
   --area says what the message is about: work, or life (friends, family, trips, sport, purchases, health).
   --importance 1-5 --why TEXT: how much it matters now and why in one line; the feed ranks by it, 1 goes to the digest.
+  --layers JSON: what the sorting of a message extracted (HRN-2041): signals, context (what was read), action,
+    temporal (each with due in RFC3339), knowledge and state (each with case: a case id or title, the hub writes them
+    there), attention {importance, urgency, reply}; every item has text and confidence, novelty, relevance from 0 to 1.
+  --ask JSON: a question to the person (HRN-2047), only after looking for the answer yourself and only when it helps
+    later: {"text","subject","case","why","default" (what holds if they stay silent),"tried" (where you looked),"urgent"};
+    the hub merges the questions into one message, at most three a day and one per case. Questions about connections,
+    tokens or access are refused. --answers {"q_…":"text"}: the person's answers to queued questions read from a reply.
+  --rule-title TEXT --rule-instruction TEXT [--rule-scope all|triage|investigate|drafts] [--rule-preset KEY] [--rule-delete ID]: save or remove a person-defined Dot behaviour rule (honoured only on the person's own chat/reply runs).
   --result takes a block of the widget catalog: {"type":T,"version":1,"props":{...}}. Types: ticket, issue, deal, mr,
   doc-digest, draft-message, metric, watch, choice, alert, file, image. A field outside the schema, a value over its
   limit or a non-HTTPS url is refused with a W1xx code and the path of the field; fix it and report again.
@@ -774,7 +853,7 @@ Flags:
   --once, --until YYYY-MM-DD   run one time, or stop after that day
   --budget USD        the run's spending cap the agent is told to keep
   --chat ID           the chat the routine was made in (shown as «Открыть чат задачи»)
-  --context continue  each run goes into the --chat chat itself (after its turn, waking it), not a new chat
+  --context continue  each run goes into this chat (or the chat selected by --chat), waking it after its turn
   --off / --on        make it paused / running
 `,
 	"memory": `harnessly memory [status] | harnessly memory sync [--cwd DIR | --all]

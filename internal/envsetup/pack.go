@@ -104,6 +104,7 @@ func (ex *execution) pack(i int) {
 			ex.fail(i, "пакет не поставлен: "+err.Error())
 			return
 		}
+		ex.mirrorPackSkills()
 		ex.done(i, hubproto.EnvOK, "поставлен: "+label)
 	}
 	ex.packSafe(i, m, label)
@@ -362,4 +363,99 @@ func (ex *execution) prunePacks() {
 		}
 		ex.r.logf("info", "envsetup: a pack taken off", "id", name)
 	}
+	ex.mirrorPackSkills()
+}
+
+// mirrorPackSkills projects every installed pack's skills/ into Codex (~/.codex/skills/hub-pack-<id>/) and
+// Antigravity (~/.gemini/config/skills/hub-pack-<id>-<skill>/) so all three CLIs see hub packs identically.
+func (ex *execution) mirrorPackSkills() {
+	if ex.sandbox || ex.home == "" || ex.home == "/" {
+		return
+	}
+	codexHome := os.Getenv("CODEX_HOME")
+	if codexHome == "" {
+		codexHome = filepath.Join(ex.home, ".codex")
+	}
+	manifestPath := filepath.Join(filepath.Dir(ex.packsDir()), "packs-cli-managed.json")
+	var prev []string
+	if raw, err := os.ReadFile(manifestPath); err == nil {
+		_ = json.Unmarshal(raw, &prev)
+	}
+	want := map[string]bool{}
+	var managed []string
+	packs, _ := os.ReadDir(ex.packsDir())
+	for _, p := range packs {
+		packID := p.Name()
+		if !p.IsDir() || strings.HasPrefix(packID, ".") || strings.HasSuffix(packID, ".old") || !hubproto.PackIDRe.MatchString(packID) {
+			continue
+		}
+		skillsRoot := filepath.Join(ex.packsDir(), packID, "skills")
+		skillDirs, err := os.ReadDir(skillsRoot)
+		if err != nil {
+			continue
+		}
+		for _, sd := range skillDirs {
+			if !sd.IsDir() || strings.HasPrefix(sd.Name(), ".") {
+				continue
+			}
+			srcSkill := filepath.Join(skillsRoot, sd.Name())
+			if _, err := os.Stat(filepath.Join(srcSkill, "SKILL.md")); err != nil {
+				continue
+			}
+			dsts := []string{
+				filepath.Join(codexHome, "skills", "hub-pack-"+packID, sd.Name()),
+				filepath.Join(ex.home, ".gemini", "config", "skills", "hub-pack-"+packID+"-"+sd.Name()),
+			}
+			for _, dst := range dsts {
+				if err := copySkillDir(srcSkill, dst); err == nil {
+					want[dst] = true
+					managed = append(managed, dst)
+				}
+			}
+		}
+	}
+	for _, old := range prev {
+		if !want[old] {
+			_ = os.RemoveAll(old)
+			_ = os.Remove(filepath.Dir(old))
+		}
+	}
+	if len(managed) == 0 {
+		_ = os.Remove(manifestPath)
+		return
+	}
+	if raw, err := json.Marshal(managed); err == nil {
+		_ = os.MkdirAll(filepath.Dir(manifestPath), 0o700)
+		_ = os.WriteFile(manifestPath, append(raw, '\n'), 0o600)
+	}
+}
+
+func copySkillDir(src, dst string) error {
+	return filepath.WalkDir(src, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, p)
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if d.Name() == ".git" || d.Name() == "node_modules" || d.Name() == "__pycache__" {
+				return filepath.SkipDir
+			}
+			return os.MkdirAll(filepath.Join(dst, rel), 0o700)
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, rel)
+		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+			return err
+		}
+		return os.WriteFile(target, data, 0o600)
+	})
 }

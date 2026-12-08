@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Group, SwitchRow } from '@/next/features/settings/rows';
 import VoiceSection, { type IRemoteForm } from '@/next/features/settings/voice-section';
 import { setVoiceAssistant, useVoiceAssistant } from '@/next/features/voice-live/assistant-setting';
+import VoiceLiveSettings from '@/next/features/voice-live/settings';
 import {
   loadVoiceEngine,
   saveVoiceEngine,
@@ -134,6 +135,7 @@ export const VoicePage = ({ machine }: { machine: MachineId }) => {
           onChange={onAssistant}
         />
       </Group>
+      <VoiceLiveSettings machine={machine} />
       <VoiceSection
         engine={engine}
         prefs={prefs}

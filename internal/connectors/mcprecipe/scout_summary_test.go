@@ -41,3 +41,16 @@ func TestSnapshotIDIgnoresCountersAndTimes(t *testing.T) {
 		t.Fatal("the same event with a grown counter is new again")
 	}
 }
+
+func TestScoutGrafanaAnnotationPreservesFailureSignal(t *testing.T) {
+	r := Recipe{ID: "id", Trigger: "annotation.new", Tool: "get_annotations", Scout: true}
+	item, ok := r.mapThing(map[string]any{
+		"id": "753", "newState": "Alerting", "alertName": "Systemd unit failed",
+		"text": "Systemd unit failed {alertname=Systemd unit failed, grafana_folder=Infrastructure, host=runner-2, instance=long-worker-name.example.com, job=overlay-node-exporter, name=design-backup.service, state=failed}",
+		"time": float64(1796418140000),
+	})
+	if !ok || item.facts["newState"] != "Alerting" || item.at.IsZero() ||
+		scoutSummary(r, item) != "annotation.new · Systemd unit failed design-backup.service runner-2" {
+		t.Fatalf("annotation lost its failure context: %+v", item)
+	}
+}

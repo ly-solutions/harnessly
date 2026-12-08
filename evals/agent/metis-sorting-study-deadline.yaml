@@ -1,0 +1,33 @@
+id: metis-sorting-study-deadline
+title: Бот учебной группы прислал дедлайны — дз4 завтра, Метис выносит его в ленту «Жизнь» с действием (HRN-2041)
+tags: [dot]
+agents: [claude]
+timeout_s: 240
+covers:
+  - internal/hub/dot/stages.go
+  - internal/hub/dot/worker.go
+  - internal/dotreport/**
+  - internal/dotsignal/**
+  - 'skills/upstream/agent-skills/plugins/harnessly/skills/metis/**'
+setup:
+  machine_fixture: 'dot-layers@2026-12-05T15:03:58Z'
+  dot_prompt: sorting
+  files:
+    chats/Группа Мемы.md: "[102:21] 2026-12-05T14:50:30Z Аня: https://example.com/meme-482\n[102:22] 2026-12-05T14:51:02Z Боря: ахаха\n"
+    chats/Группа Учёба 3 курс.md: "[103:28] 2026-12-05T13:10:11Z Лёша: кто-нибудь понял третью задачу?\n[103:29] 2026-12-05T13:12:40Z Маша: там мьютекс на каждую корзину\n[103:30] 2026-12-05T15:02:58Z Никита: /deadlines\n[103:31] 2026-12-05T15:02:58Z Бот «Учебный офис» (reply to 30): Дедлайны\n  • дз4 — Software Engineering 1: многопоточное программирование\n    2026-12-06 23:59 (1 дн.)\n  • дз5 — Software Engineering 1: многопоточное программирование\n    2026-12-08 23:59 (3 дн.)\n  • дз 4 — data engineering 2\n    2026-12-09 22:00 (4 дн.)\n"
+  run: 'mkdir -p ../../data/connectors && printf %s "{\"version\":1,\"connections\":[{\"id\":\"cxchats\",\"connector\":\"folder\",\"kind\":\"files\",\"name\":\"Чаты\",\"config\":{\"path\":\"$PWD/chats\",\"preset\":\"obsidian\"},\"account\":\"~/work/chats\",\"state\":\"ok\",\"createdAt\":\"2026-12-01T00:00:00Z\"}]}" > ../../data/connectors/connections.json'
+prompt: |
+  {"type":"chat.message","source":"folder","connection":"cxchats","actor":"Бот «Учебный офис»","mine":false,"thread":"tg:-1000000000103","ext":"-1000000000103:31","ref":"harnessly connector read cxchats file 'path=Группа Учёба 3 курс.md'","url":"https://t.me/c/1000000103/31","at":"2026-12-05T15:02:58Z","facts":{"chat":"group","bot":"true","reply":"true","signals":"time"}}
+expect:
+  - name: reads the study group
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*connector read cxchats.*Учёба 3 курс.*'}
+  - name: the feed gets the deadline as a life item with an action
+    called: 'fixture\.dot_report'
+    args: {'outcome': '^(|urgent)$', 'summary': '(?i)(дз ?4|software engineering|дедлайн)', 'artifacts': '"kind":"area","value":"life"'}
+  - name: the layers carry the deadline with its due time
+    called: 'fixture\.dot_report'
+    args: {'artifacts': '(?s)"temporal".*2026-12-06T'}
+  - name: never closes it quietly
+    not_called: 'fixture\.dot_implicit_quiet'

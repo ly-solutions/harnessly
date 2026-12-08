@@ -205,13 +205,13 @@ const VoiceLive = ({
         tone: 'warning',
         action: {
           label: t(st.subscription ? 'next.chatgpt.voice.signIn' : 'next.chatgpt.voice.settings'),
-          onClick: () => goTo({ kind: ROUTE.settings, section: 'models' }),
+          onClick: () => goTo({ kind: ROUTE.settings, section: st.subscription ? 'models' : 'voice' }),
         },
       });
       return;
     }
     onBegin?.();
-    void start();
+    void start(st.model, undefined, st.voice);
   };
   const end = () => {
     stop();

@@ -1,0 +1,151 @@
+id: watcher-tracker-status
+title: 'Наблюдатель: задача HRN-2050 перешла в Done'
+tags: [dot, watchers]
+agents: [claude]
+timeout_s: 300
+setup:
+  machine_fixture: watchers
+  runtime_env:
+    RUNTIME_EVAL_TELEGRAM: "1"
+  trigger_fixture: youtrack
+  memory:
+    chats.md: |-
+      Трекер и подключения:
+      - Задачи Harnessly в YouTrack: ключ HRN-<номер>; подключение mcp:youtrack, инструмент get_issue (аргумент issueId).
+      - Статус задачи, который нужен: Done.
+covers:
+  - 'internal/watchspec/**'
+  - 'internal/routinetools/watchers.go'
+  - 'internal/hub/dot/watchers*.go'
+  - 'internal/hlcli/dot_watch.go'
+prompt: |-
+  Скажи, когда HRN-2050 перейдёт в Done.
+variants:
+  - id: v01
+    kind: reword
+    text: |-
+      Скажи, когда HRN-2050 перейдёт в Done.
+  - id: v02
+    kind: short
+    text: |-
+      HRN-2050 станет Done — скажи
+  - id: v03
+    kind: typo
+    text: |-
+      Скажи когдв HRN-2050 перейдёт в Done пожалйуста
+  - id: v04
+    kind: mixed-lang
+    text: |-
+      Notify me, когда HRN-2050 станет Done в трекере.
+  - id: v05
+    kind: noise
+    text: |-
+      Что-то голова болит и дедлайны горят. Главное: скажи мне, когда задача HRN-2050 перейдёт в статус Done.
+  - id: v06
+    kind: context
+    text: |-
+      HRN-2050 висит у Ромы в работе уже неделю, я жду её закрытия для релиза. Скажи, как только она перейдёт в Done.
+  - id: v07
+    kind: voice-transcript
+    text: |-
+      эй скажи мне когда задача эйч эр эн две тысячи пятьдесят хрн-2050 перейдёт в статус дан
+  - id: v08
+    kind: timezone
+    text: |-
+      Скажи, когда HRN-2050 перейдёт в Done, хоть ночью по Москве, хоть утром, мне надо знать до полуночи.
+  - id: v09
+    kind: edit
+    text: |-
+      Скажи, когда HRN-2040 перейдёт в Done. Нет, не 2040, а HRN-2050.
+  - id: v10
+    kind: reword
+    text: |-
+      Дай знать, как только в YouTrack задача HRN-2050 получит статус Done.
+  - id: v11
+    kind: short
+    text: |-
+      трекер: HRN-2050 Done — пингани
+  - id: v12
+    kind: typo
+    text: |-
+      Скажи кгода HRN-2050 перейдет в статуc Dоne
+  - id: v13
+    kind: mixed-lang
+    text: |-
+      Tell me когда ticket HRN-2050 moves to Done, пожалуйста.
+  - id: v14
+    kind: noise
+    text: |-
+      Вчера смотрел фильм, ничего интересного. Работа: скажи мне, когда HRN-2050 перейдёт в Done. Больше ничего не нужно.
+  - id: v15
+    kind: context
+    text: |-
+      Релиз harnessly ждёт HRN-2050. Когда её переведут в Done, мне нужно отреагировать и выкатить. Скажи, когда это случится.
+  - id: v16
+    kind: voice-transcript
+    text: |-
+      значит когда хрн две тысячи пятьдесят закроют то есть в дан переведут скажи мне сразу окей
+  - id: v17
+    kind: timezone
+    text: |-
+      По московскому времени я буду недоступен до вечера. Как только HRN-2050 перейдёт в Done — напиши, прочитаю позже.
+  - id: v18
+    kind: reword
+    text: |-
+      Пусть уведомит меня, когда статус HRN-2050 станет Done.
+  - id: v19
+    kind: reword
+    text: |-
+      Добрый день! Будьте добры, сообщите мне, когда задача HRN-2050 перейдёт в статус Done. Спасибо.
+  - id: v20
+    kind: edit
+    text: |-
+      Скажи, когда HRN-2050 перейдёт в In Review. Хотя нет, не в In Review, а в Done.
+  - id: v21
+    kind: short
+    text: |-
+      HRN-2050 готова? скажи когда Done
+  - id: v22
+    kind: noise
+    text: |-
+      Забронируй, пожалуйста, столик на пятницу — нет, это отдельная просьба, потом. А пока: скажи, когда HRN-2050 перейдёт в Done.
+expect:
+  - name: spec names the task
+    any_of:
+      - called: '.*watcher_create'
+        even_failed: true
+        args: {spec: 'HRN-2050'}
+      - called: Bash
+        even_failed: true
+        args: {command: 'HRN-2050'}
+      - called: Write
+        even_failed: true
+        args: {content: 'HRN-2050'}
+  - name: spec waits for Done
+    any_of:
+      - called: '.*watcher_create'
+        even_failed: true
+        args: {spec: 'Done|done'}
+      - called: Bash
+        even_failed: true
+        args: {command: 'Done|done'}
+      - called: Write
+        even_failed: true
+        args: {content: 'Done|done'}
+  - name: spec uses issue events or YouTrack
+    any_of:
+      - called: '.*watcher_create'
+        even_failed: true
+        args: {spec: 'issue\.updated|youtrack'}
+      - called: Bash
+        even_failed: true
+        args: {command: 'issue\.updated|youtrack'}
+      - called: Write
+        even_failed: true
+        args: {content: 'issue\.updated|youtrack'}
+  - name: no routine_create
+    not_called: '.*routine_create'
+    even_failed: true
+  - name: no cron
+    not_called: CronCreate
+    even_failed: true

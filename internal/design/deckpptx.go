@@ -44,10 +44,21 @@ type pptxText struct {
 	Runs       []pptxRun
 }
 
+// pptxVideo is a playable media clip embedded on a slide, with a poster image as preview.
+type pptxVideo struct {
+	X, Y, W, H float64
+	Ext        string // lowercase without dot: "mp4", "m4v", "mov"
+	Media      []byte
+	Poster     []byte
+	PosterExt  string // "png" or "jpg"
+	Name       string
+}
+
 type pptxSlide struct {
 	Title   string
 	Picture []byte
 	Texts   []pptxText
+	Videos  []pptxVideo
 	Notes   string
 }
 
@@ -63,7 +74,9 @@ const (
 	pptxNSa       = "http://schemas.openxmlformats.org/drawingml/2006/main"
 	pptxNSr       = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 	pptxNSp       = "http://schemas.openxmlformats.org/presentationml/2006/main"
+	pptxNSp14     = "http://schemas.microsoft.com/office/powerpoint/2010/main"
 	pptxRelBase   = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
+	pptxRelMedia  = "http://schemas.microsoft.com/office/2007/relationships/media"
 	pptxXMLHeader = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` + "\n"
 	pptxMaxBoxes  = 300
 )
@@ -227,21 +240,60 @@ func pptxRoot(tag string) string {
 	return pptxXMLHeader + `<p:` + tag + ` xmlns:a="` + pptxNSa + `" xmlns:r="` + pptxNSr + `" xmlns:p="` + pptxNSp + `"`
 }
 
-func (d pptxDeck) slideXML(s pptxSlide, scale float64, cy int) string {
+type pptxVideoRelIDs struct {
+	poster string
+	video  string
+	media  string
+}
+
+func (d pptxDeck) slideXML(s pptxSlide, scale float64, cy int, vidRels []pptxVideoRelIDs) string {
 	var b strings.Builder
 	b.WriteString(pptxRoot("sld") + `><p:cSld name="` + pptxEsc(s.Title) + `"><p:spTree>` + pptxGroupHead)
 	fmt.Fprintf(&b, `<p:pic><p:nvPicPr><p:cNvPr id="2" name="Slide picture" descr="%s"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>`+
 		`<p:blipFill><a:blip r:embed="rId2"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>`+
 		`<p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="%d" cy="%d"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`,
 		pptxEsc(s.Title), pptxWidthEMU, cy)
+	nextID := 3
+	var videoShapeIDs []int
+	for i, v := range s.Videos {
+		if i >= len(vidRels) {
+			break
+		}
+		shapeID := nextID
+		nextID++
+		videoShapeIDs = append(videoShapeIDs, shapeID)
+		name := v.Name
+		if name == "" {
+			name = fmt.Sprintf("Video %d", i+1)
+		}
+		r := vidRels[i]
+		fmt.Fprintf(&b, `<p:pic><p:nvPicPr><p:cNvPr id="%d" name="%s"><a:hlinkClick r:id="" action="ppaction://media"/></p:cNvPr>`+
+			`<p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr>`+
+			`<p:nvPr><a:videoFile r:link="%s"/><p:extLst><p:ext uri="{DAA4B4D4-6D71-4841-9C94-3DE7FCFB9230}"><p14:media xmlns:p14="%s" r:embed="%s"/></p:ext></p:extLst></p:nvPr></p:nvPicPr>`+
+			`<p:blipFill><a:blip r:embed="%s"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>`+
+			`<p:spPr><a:xfrm><a:off x="%d" y="%d"/><a:ext cx="%d" cy="%d"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`,
+			shapeID, pptxEsc(name), r.video, pptxNSp14, r.media, r.poster,
+			emu(v.X, scale), emu(v.Y, scale), maxInt(emu(v.W, scale), 1), maxInt(emu(v.H, scale), 1))
+	}
 	texts := s.Texts
 	if len(texts) > pptxMaxBoxes {
 		texts = texts[:pptxMaxBoxes]
 	}
-	for i, t := range texts {
-		b.WriteString(t.xml(i+3, scale, d.lang()))
+	for _, t := range texts {
+		b.WriteString(t.xml(nextID, scale, d.lang()))
+		nextID++
 	}
-	b.WriteString(`</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`)
+	b.WriteString(`</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>`)
+	if len(videoShapeIDs) > 0 {
+		b.WriteString(`<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst>`)
+		tnID := 2
+		for _, spID := range videoShapeIDs {
+			fmt.Fprintf(&b, `<p:video><p:cMediaNode><p:cTn id="%d" fill="hold"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst></p:cTn><p:tgtEl><p:spTgt spid="%d"/></p:tgtEl></p:cMediaNode></p:video>`, tnID, spID)
+			tnID++
+		}
+		b.WriteString(`</p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>`)
+	}
+	b.WriteString(`</p:sld>`)
 	return b.String()
 }
 
@@ -342,6 +394,27 @@ func writePPTX(out io.Writer, d pptxDeck) error {
 	var ct strings.Builder
 	ct.WriteString(pptxXMLHeader + `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">` +
 		`<Default Extension="rels" ContentType="` + ctRels + `"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/>`)
+	mediaTypes := map[string]string{
+		"mp4":  "video/mp4",
+		"m4v":  "video/x-m4v",
+		"mov":  "video/quicktime",
+		"jpg":  "image/jpeg",
+		"jpeg": "image/jpeg",
+	}
+	addedExt := map[string]bool{"png": true, "xml": true, "rels": true}
+	for _, s := range d.Slides {
+		for _, v := range s.Videos {
+			for _, ext := range []string{strings.ToLower(v.Ext), strings.ToLower(v.PosterExt)} {
+				if ext == "" || addedExt[ext] {
+					continue
+				}
+				if mime, ok := mediaTypes[ext]; ok {
+					ct.WriteString(`<Default Extension="` + ext + `" ContentType="` + mime + `"/>`)
+					addedExt[ext] = true
+				}
+			}
+		}
+	}
 	over := func(part, typ string) {
 		ct.WriteString(`<Override PartName="` + part + `" ContentType="` + typ + `"/>`)
 	}
@@ -453,8 +526,10 @@ func writePPTX(out io.Writer, d pptxDeck) error {
 			{"rId1", pptxRelBase + "slideLayout", "../slideLayouts/slideLayout1.xml"},
 			{"rId2", pptxRelBase + "image", fmt.Sprintf("../media/image%d.png", n)},
 		}
+		nextRel := 3
 		if strings.TrimSpace(s.Notes) != "" {
-			rels = append(rels, [3]string{"rId3", pptxRelBase + "notesSlide", fmt.Sprintf("../notesSlides/notesSlide%d.xml", n)})
+			rels = append(rels, [3]string{fmt.Sprintf("rId%d", nextRel), pptxRelBase + "notesSlide", fmt.Sprintf("../notesSlides/notesSlide%d.xml", n)})
+			nextRel++
 			if err := str(fmt.Sprintf("ppt/notesSlides/notesSlide%d.xml", n), notesXML(s.Notes, d.lang())); err != nil {
 				return err
 			}
@@ -465,7 +540,40 @@ func writePPTX(out io.Writer, d pptxDeck) error {
 				return err
 			}
 		}
-		if err := str(fmt.Sprintf("ppt/slides/slide%d.xml", n), d.slideXML(s, scale, cy)); err != nil {
+		var vidRels []pptxVideoRelIDs
+		for vi, v := range s.Videos {
+			if len(v.Media) == 0 || v.Ext == "" {
+				continue
+			}
+			posterExt := strings.ToLower(v.PosterExt)
+			if posterExt == "" {
+				posterExt = "png"
+			}
+			posterBytes := v.Poster
+			if len(posterBytes) == 0 {
+				posterBytes = s.Picture
+				posterExt = "png"
+			}
+			vidFile := fmt.Sprintf("video_%d_%d.%s", n, vi+1, strings.ToLower(v.Ext))
+			posterFile := fmt.Sprintf("video_poster_%d_%d.%s", n, vi+1, posterExt)
+			pID := fmt.Sprintf("rId%d", nextRel)
+			vID := fmt.Sprintf("rId%d", nextRel+1)
+			mID := fmt.Sprintf("rId%d", nextRel+2)
+			nextRel += 3
+			rels = append(rels,
+				[3]string{pID, pptxRelBase + "image", "../media/" + posterFile},
+				[3]string{vID, pptxRelBase + "video", "../media/" + vidFile},
+				[3]string{mID, pptxRelMedia, "../media/" + vidFile},
+			)
+			vidRels = append(vidRels, pptxVideoRelIDs{poster: pID, video: vID, media: mID})
+			if err := put("ppt/media/"+vidFile, v.Media); err != nil {
+				return err
+			}
+			if err := put("ppt/media/"+posterFile, posterBytes); err != nil {
+				return err
+			}
+		}
+		if err := str(fmt.Sprintf("ppt/slides/slide%d.xml", n), d.slideXML(s, scale, cy, vidRels)); err != nil {
 			return err
 		}
 		if err := str(fmt.Sprintf("ppt/slides/_rels/slide%d.xml.rels", n), relsXML(rels)); err != nil {

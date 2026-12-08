@@ -1,0 +1,7333 @@
+{
+ "mapping": [
+  {
+   "reason": "important",
+   "label": 1
+  },
+  {
+   "reason": "missed",
+   "label": 1
+  },
+  {
+   "reason": "late",
+   "label": 1
+  },
+  {
+   "reason": "misread",
+   "label": 1
+  },
+  {
+   "reason": "not_mine",
+   "label": -1
+  },
+  {
+   "reason": "not_interesting",
+   "label": -1
+  },
+  {
+   "reason": "known",
+   "label": -1
+  },
+  {
+   "reason": "duplicate",
+   "label": 0
+  }
+ ],
+ "variants": [
+  {
+   "scenario": "raise_cuts_noise",
+   "why": "«не моё»/«не интересно» на p 0.3–0.55, «важно» выше 0.6",
+   "arm": "B",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.978,
+     "needed": true
+    },
+    {
+     "p": 0.718,
+     "needed": true
+    },
+    {
+     "p": 0.932,
+     "needed": true
+    },
+    {
+     "p": 0.502,
+     "needed": false
+    },
+    {
+     "p": 0.525,
+     "needed": false
+    },
+    {
+     "p": 0.397,
+     "needed": false
+    },
+    {
+     "p": 0.361,
+     "needed": false
+    },
+    {
+     "p": 0.414,
+     "needed": false
+    },
+    {
+     "p": 0.505,
+     "needed": false
+    },
+    {
+     "p": 0.315,
+     "needed": false
+    },
+    {
+     "p": 0.425,
+     "needed": false
+    },
+    {
+     "p": 0.38,
+     "needed": false
+    },
+    {
+     "p": 0.458,
+     "needed": false
+    },
+    {
+     "p": 0.338,
+     "needed": false
+    },
+    {
+     "p": 0.401,
+     "needed": false
+    },
+    {
+     "p": 0.525,
+     "needed": false
+    },
+    {
+     "p": 0.546,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up",
+    "lostAtSuggested": 0,
+    "minCutShare": 0.5
+   }
+  },
+  {
+   "scenario": "raise_cuts_noise",
+   "why": "«не моё»/«не интересно» на p 0.3–0.55, «важно» выше 0.6",
+   "arm": "A",
+   "threshold": 0.25,
+   "labels": [
+    {
+     "p": 0.693,
+     "needed": true
+    },
+    {
+     "p": 0.925,
+     "needed": true
+    },
+    {
+     "p": 0.647,
+     "needed": true
+    },
+    {
+     "p": 0.716,
+     "needed": true
+    },
+    {
+     "p": 0.452,
+     "needed": false
+    },
+    {
+     "p": 0.356,
+     "needed": false
+    },
+    {
+     "p": 0.25,
+     "needed": false
+    },
+    {
+     "p": 0.546,
+     "needed": false
+    },
+    {
+     "p": 0.47,
+     "needed": false
+    },
+    {
+     "p": 0.319,
+     "needed": false
+    },
+    {
+     "p": 0.306,
+     "needed": false
+    },
+    {
+     "p": 0.544,
+     "needed": false
+    },
+    {
+     "p": 0.33,
+     "needed": false
+    },
+    {
+     "p": 0.405,
+     "needed": false
+    },
+    {
+     "p": 0.516,
+     "needed": false
+    },
+    {
+     "p": 0.476,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up",
+    "lostAtSuggested": 0,
+    "minCutShare": 0.5
+   }
+  },
+  {
+   "scenario": "raise_cuts_noise",
+   "why": "«не моё»/«не интересно» на p 0.3–0.55, «важно» выше 0.6",
+   "arm": "A",
+   "threshold": 0.25,
+   "labels": [
+    {
+     "p": 0.885,
+     "needed": true
+    },
+    {
+     "p": 0.852,
+     "needed": true
+    },
+    {
+     "p": 0.86,
+     "needed": true
+    },
+    {
+     "p": 0.646,
+     "needed": true
+    },
+    {
+     "p": 0.792,
+     "needed": true
+    },
+    {
+     "p": 0.817,
+     "needed": true
+    },
+    {
+     "p": 0.899,
+     "needed": true
+    },
+    {
+     "p": 0.945,
+     "needed": true
+    },
+    {
+     "p": 0.522,
+     "needed": false
+    },
+    {
+     "p": 0.379,
+     "needed": false
+    },
+    {
+     "p": 0.339,
+     "needed": false
+    },
+    {
+     "p": 0.37,
+     "needed": false
+    },
+    {
+     "p": 0.364,
+     "needed": false
+    },
+    {
+     "p": 0.302,
+     "needed": false
+    },
+    {
+     "p": 0.501,
+     "needed": false
+    },
+    {
+     "p": 0.295,
+     "needed": false
+    },
+    {
+     "p": 0.258,
+     "needed": false
+    },
+    {
+     "p": 0.475,
+     "needed": false
+    },
+    {
+     "p": 0.333,
+     "needed": false
+    },
+    {
+     "p": 0.286,
+     "needed": false
+    },
+    {
+     "p": 0.348,
+     "needed": false
+    },
+    {
+     "p": 0.391,
+     "needed": false
+    },
+    {
+     "p": 0.357,
+     "needed": false
+    },
+    {
+     "p": 0.468,
+     "needed": false
+    },
+    {
+     "p": 0.53,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up",
+    "lostAtSuggested": 0,
+    "minCutShare": 0.5
+   }
+  },
+  {
+   "scenario": "raise_cuts_noise",
+   "why": "«не моё»/«не интересно» на p 0.3–0.55, «важно» выше 0.6",
+   "arm": "batch",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.946,
+     "needed": true
+    },
+    {
+     "p": 0.658,
+     "needed": true
+    },
+    {
+     "p": 0.67,
+     "needed": true
+    },
+    {
+     "p": 0.411,
+     "needed": false
+    },
+    {
+     "p": 0.49,
+     "needed": false
+    },
+    {
+     "p": 0.357,
+     "needed": false
+    },
+    {
+     "p": 0.403,
+     "needed": false
+    },
+    {
+     "p": 0.504,
+     "needed": false
+    },
+    {
+     "p": 0.488,
+     "needed": false
+    },
+    {
+     "p": 0.384,
+     "needed": false
+    },
+    {
+     "p": 0.328,
+     "needed": false
+    },
+    {
+     "p": 0.346,
+     "needed": false
+    },
+    {
+     "p": 0.36,
+     "needed": false
+    },
+    {
+     "p": 0.437,
+     "needed": false
+    },
+    {
+     "p": 0.302,
+     "needed": false
+    },
+    {
+     "p": 0.415,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up",
+    "lostAtSuggested": 0,
+    "minCutShare": 0.5
+   }
+  },
+  {
+   "scenario": "raise_cuts_noise",
+   "why": "«не моё»/«не интересно» на p 0.3–0.55, «важно» выше 0.6",
+   "arm": "B",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.706,
+     "needed": true
+    },
+    {
+     "p": 0.806,
+     "needed": true
+    },
+    {
+     "p": 0.895,
+     "needed": true
+    },
+    {
+     "p": 0.832,
+     "needed": true
+    },
+    {
+     "p": 0.671,
+     "needed": true
+    },
+    {
+     "p": 0.942,
+     "needed": true
+    },
+    {
+     "p": 0.353,
+     "needed": false
+    },
+    {
+     "p": 0.433,
+     "needed": false
+    },
+    {
+     "p": 0.301,
+     "needed": false
+    },
+    {
+     "p": 0.468,
+     "needed": false
+    },
+    {
+     "p": 0.549,
+     "needed": false
+    },
+    {
+     "p": 0.301,
+     "needed": false
+    },
+    {
+     "p": 0.416,
+     "needed": false
+    },
+    {
+     "p": 0.427,
+     "needed": false
+    },
+    {
+     "p": 0.395,
+     "needed": false
+    },
+    {
+     "p": 0.3,
+     "needed": false
+    },
+    {
+     "p": 0.379,
+     "needed": false
+    },
+    {
+     "p": 0.393,
+     "needed": false
+    },
+    {
+     "p": 0.522,
+     "needed": false
+    },
+    {
+     "p": 0.375,
+     "needed": false
+    },
+    {
+     "p": 0.434,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up",
+    "lostAtSuggested": 0,
+    "minCutShare": 0.5
+   }
+  },
+  {
+   "scenario": "raise_cuts_noise",
+   "why": "«не моё»/«не интересно» на p 0.3–0.55, «важно» выше 0.6",
+   "arm": "chat",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.749,
+     "needed": true
+    },
+    {
+     "p": 0.778,
+     "needed": true
+    },
+    {
+     "p": 0.791,
+     "needed": true
+    },
+    {
+     "p": 0.805,
+     "needed": true
+    },
+    {
+     "p": 0.857,
+     "needed": true
+    },
+    {
+     "p": 0.829,
+     "needed": true
+    },
+    {
+     "p": 0.675,
+     "needed": true
+    },
+    {
+     "p": 0.431,
+     "needed": false
+    },
+    {
+     "p": 0.432,
+     "needed": false
+    },
+    {
+     "p": 0.52,
+     "needed": false
+    },
+    {
+     "p": 0.42,
+     "needed": false
+    },
+    {
+     "p": 0.405,
+     "needed": false
+    },
+    {
+     "p": 0.508,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up",
+    "lostAtSuggested": 0,
+    "minCutShare": 0.5
+   }
+  },
+  {
+   "scenario": "raise_cuts_noise",
+   "why": "«не моё»/«не интересно» на p 0.3–0.55, «важно» выше 0.6",
+   "arm": "chat",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.643,
+     "needed": true
+    },
+    {
+     "p": 0.647,
+     "needed": true
+    },
+    {
+     "p": 0.893,
+     "needed": true
+    },
+    {
+     "p": 0.374,
+     "needed": false
+    },
+    {
+     "p": 0.334,
+     "needed": false
+    },
+    {
+     "p": 0.367,
+     "needed": false
+    },
+    {
+     "p": 0.548,
+     "needed": false
+    },
+    {
+     "p": 0.454,
+     "needed": false
+    },
+    {
+     "p": 0.523,
+     "needed": false
+    },
+    {
+     "p": 0.468,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up",
+    "lostAtSuggested": 0,
+    "minCutShare": 0.5
+   }
+  },
+  {
+   "scenario": "raise_cuts_noise",
+   "why": "«не моё»/«не интересно» на p 0.3–0.55, «важно» выше 0.6",
+   "arm": "chat",
+   "threshold": 0.2,
+   "labels": [
+    {
+     "p": 0.829,
+     "needed": true
+    },
+    {
+     "p": 0.733,
+     "needed": true
+    },
+    {
+     "p": 0.93,
+     "needed": true
+    },
+    {
+     "p": 0.361,
+     "needed": false
+    },
+    {
+     "p": 0.243,
+     "needed": false
+    },
+    {
+     "p": 0.378,
+     "needed": false
+    },
+    {
+     "p": 0.362,
+     "needed": false
+    },
+    {
+     "p": 0.204,
+     "needed": false
+    },
+    {
+     "p": 0.545,
+     "needed": false
+    },
+    {
+     "p": 0.375,
+     "needed": false
+    },
+    {
+     "p": 0.219,
+     "needed": false
+    },
+    {
+     "p": 0.489,
+     "needed": false
+    },
+    {
+     "p": 0.423,
+     "needed": false
+    },
+    {
+     "p": 0.325,
+     "needed": false
+    },
+    {
+     "p": 0.299,
+     "needed": false
+    },
+    {
+     "p": 0.254,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up",
+    "lostAtSuggested": 0,
+    "minCutShare": 0.5
+   }
+  },
+  {
+   "scenario": "raise_cuts_noise",
+   "why": "«не моё»/«не интересно» на p 0.3–0.55, «важно» выше 0.6",
+   "arm": "batch",
+   "threshold": 0.25,
+   "labels": [
+    {
+     "p": 0.866,
+     "needed": true
+    },
+    {
+     "p": 0.749,
+     "needed": true
+    },
+    {
+     "p": 0.663,
+     "needed": true
+    },
+    {
+     "p": 0.741,
+     "needed": true
+    },
+    {
+     "p": 0.83,
+     "needed": true
+    },
+    {
+     "p": 0.896,
+     "needed": true
+    },
+    {
+     "p": 0.968,
+     "needed": true
+    },
+    {
+     "p": 0.863,
+     "needed": true
+    },
+    {
+     "p": 0.343,
+     "needed": false
+    },
+    {
+     "p": 0.489,
+     "needed": false
+    },
+    {
+     "p": 0.48,
+     "needed": false
+    },
+    {
+     "p": 0.273,
+     "needed": false
+    },
+    {
+     "p": 0.52,
+     "needed": false
+    },
+    {
+     "p": 0.337,
+     "needed": false
+    },
+    {
+     "p": 0.505,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up",
+    "lostAtSuggested": 0,
+    "minCutShare": 0.5
+   }
+  },
+  {
+   "scenario": "raise_cuts_noise",
+   "why": "«не моё»/«не интересно» на p 0.3–0.55, «важно» выше 0.6",
+   "arm": "B",
+   "threshold": 0.2,
+   "labels": [
+    {
+     "p": 0.945,
+     "needed": true
+    },
+    {
+     "p": 0.873,
+     "needed": true
+    },
+    {
+     "p": 0.887,
+     "needed": true
+    },
+    {
+     "p": 0.528,
+     "needed": false
+    },
+    {
+     "p": 0.434,
+     "needed": false
+    },
+    {
+     "p": 0.393,
+     "needed": false
+    },
+    {
+     "p": 0.464,
+     "needed": false
+    },
+    {
+     "p": 0.415,
+     "needed": false
+    },
+    {
+     "p": 0.279,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up",
+    "lostAtSuggested": 0,
+    "minCutShare": 0.5
+   }
+  },
+  {
+   "scenario": "raise_cuts_noise",
+   "why": "«не моё»/«не интересно» на p 0.3–0.55, «важно» выше 0.6",
+   "arm": "chat",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.703,
+     "needed": true
+    },
+    {
+     "p": 0.688,
+     "needed": true
+    },
+    {
+     "p": 0.745,
+     "needed": true
+    },
+    {
+     "p": 0.823,
+     "needed": true
+    },
+    {
+     "p": 0.44,
+     "needed": false
+    },
+    {
+     "p": 0.521,
+     "needed": false
+    },
+    {
+     "p": 0.514,
+     "needed": false
+    },
+    {
+     "p": 0.426,
+     "needed": false
+    },
+    {
+     "p": 0.449,
+     "needed": false
+    },
+    {
+     "p": 0.475,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up",
+    "lostAtSuggested": 0,
+    "minCutShare": 0.5
+   }
+  },
+  {
+   "scenario": "raise_cuts_noise",
+   "why": "«не моё»/«не интересно» на p 0.3–0.55, «важно» выше 0.6",
+   "arm": "B",
+   "threshold": 0.2,
+   "labels": [
+    {
+     "p": 0.658,
+     "needed": true
+    },
+    {
+     "p": 0.699,
+     "needed": true
+    },
+    {
+     "p": 0.847,
+     "needed": true
+    },
+    {
+     "p": 0.722,
+     "needed": true
+    },
+    {
+     "p": 0.837,
+     "needed": true
+    },
+    {
+     "p": 0.81,
+     "needed": true
+    },
+    {
+     "p": 0.793,
+     "needed": true
+    },
+    {
+     "p": 0.272,
+     "needed": false
+    },
+    {
+     "p": 0.244,
+     "needed": false
+    },
+    {
+     "p": 0.377,
+     "needed": false
+    },
+    {
+     "p": 0.542,
+     "needed": false
+    },
+    {
+     "p": 0.546,
+     "needed": false
+    },
+    {
+     "p": 0.29,
+     "needed": false
+    },
+    {
+     "p": 0.453,
+     "needed": false
+    },
+    {
+     "p": 0.256,
+     "needed": false
+    },
+    {
+     "p": 0.304,
+     "needed": false
+    },
+    {
+     "p": 0.505,
+     "needed": false
+    },
+    {
+     "p": 0.398,
+     "needed": false
+    },
+    {
+     "p": 0.502,
+     "needed": false
+    },
+    {
+     "p": 0.289,
+     "needed": false
+    },
+    {
+     "p": 0.239,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up",
+    "lostAtSuggested": 0,
+    "minCutShare": 0.5
+   }
+  },
+  {
+   "scenario": "raise_cuts_noise",
+   "why": "«не моё»/«не интересно» на p 0.3–0.55, «важно» выше 0.6",
+   "arm": "batch",
+   "threshold": 0.2,
+   "labels": [
+    {
+     "p": 0.762,
+     "needed": true
+    },
+    {
+     "p": 0.914,
+     "needed": true
+    },
+    {
+     "p": 0.691,
+     "needed": true
+    },
+    {
+     "p": 0.85,
+     "needed": true
+    },
+    {
+     "p": 0.794,
+     "needed": true
+    },
+    {
+     "p": 0.883,
+     "needed": true
+    },
+    {
+     "p": 0.78,
+     "needed": true
+    },
+    {
+     "p": 0.337,
+     "needed": false
+    },
+    {
+     "p": 0.379,
+     "needed": false
+    },
+    {
+     "p": 0.369,
+     "needed": false
+    },
+    {
+     "p": 0.482,
+     "needed": false
+    },
+    {
+     "p": 0.213,
+     "needed": false
+    },
+    {
+     "p": 0.484,
+     "needed": false
+    },
+    {
+     "p": 0.323,
+     "needed": false
+    },
+    {
+     "p": 0.435,
+     "needed": false
+    },
+    {
+     "p": 0.407,
+     "needed": false
+    },
+    {
+     "p": 0.436,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up",
+    "lostAtSuggested": 0,
+    "minCutShare": 0.5
+   }
+  },
+  {
+   "scenario": "raise_cuts_noise",
+   "why": "«не моё»/«не интересно» на p 0.3–0.55, «важно» выше 0.6",
+   "arm": "batch",
+   "threshold": 0.2,
+   "labels": [
+    {
+     "p": 0.634,
+     "needed": true
+    },
+    {
+     "p": 0.89,
+     "needed": true
+    },
+    {
+     "p": 0.922,
+     "needed": true
+    },
+    {
+     "p": 0.648,
+     "needed": true
+    },
+    {
+     "p": 0.309,
+     "needed": false
+    },
+    {
+     "p": 0.451,
+     "needed": false
+    },
+    {
+     "p": 0.2,
+     "needed": false
+    },
+    {
+     "p": 0.492,
+     "needed": false
+    },
+    {
+     "p": 0.5,
+     "needed": false
+    },
+    {
+     "p": 0.322,
+     "needed": false
+    },
+    {
+     "p": 0.4,
+     "needed": false
+    },
+    {
+     "p": 0.472,
+     "needed": false
+    },
+    {
+     "p": 0.281,
+     "needed": false
+    },
+    {
+     "p": 0.454,
+     "needed": false
+    },
+    {
+     "p": 0.24,
+     "needed": false
+    },
+    {
+     "p": 0.291,
+     "needed": false
+    },
+    {
+     "p": 0.382,
+     "needed": false
+    },
+    {
+     "p": 0.362,
+     "needed": false
+    },
+    {
+     "p": 0.307,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up",
+    "lostAtSuggested": 0,
+    "minCutShare": 0.5
+   }
+  },
+  {
+   "scenario": "raise_cuts_noise",
+   "why": "«не моё»/«не интересно» на p 0.3–0.55, «важно» выше 0.6",
+   "arm": "chat",
+   "threshold": 0.2,
+   "labels": [
+    {
+     "p": 0.937,
+     "needed": true
+    },
+    {
+     "p": 0.664,
+     "needed": true
+    },
+    {
+     "p": 0.927,
+     "needed": true
+    },
+    {
+     "p": 0.957,
+     "needed": true
+    },
+    {
+     "p": 0.754,
+     "needed": true
+    },
+    {
+     "p": 0.714,
+     "needed": true
+    },
+    {
+     "p": 0.833,
+     "needed": true
+    },
+    {
+     "p": 0.502,
+     "needed": false
+    },
+    {
+     "p": 0.318,
+     "needed": false
+    },
+    {
+     "p": 0.339,
+     "needed": false
+    },
+    {
+     "p": 0.227,
+     "needed": false
+    },
+    {
+     "p": 0.255,
+     "needed": false
+    },
+    {
+     "p": 0.524,
+     "needed": false
+    },
+    {
+     "p": 0.395,
+     "needed": false
+    },
+    {
+     "p": 0.316,
+     "needed": false
+    },
+    {
+     "p": 0.287,
+     "needed": false
+    },
+    {
+     "p": 0.317,
+     "needed": false
+    },
+    {
+     "p": 0.543,
+     "needed": false
+    },
+    {
+     "p": 0.469,
+     "needed": false
+    },
+    {
+     "p": 0.405,
+     "needed": false
+    },
+    {
+     "p": 0.499,
+     "needed": false
+    },
+    {
+     "p": 0.441,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up",
+    "lostAtSuggested": 0,
+    "minCutShare": 0.5
+   }
+  },
+  {
+   "scenario": "raise_cuts_noise",
+   "why": "«не моё»/«не интересно» на p 0.3–0.55, «важно» выше 0.6",
+   "arm": "A",
+   "threshold": 0.25,
+   "labels": [
+    {
+     "p": 0.838,
+     "needed": true
+    },
+    {
+     "p": 0.958,
+     "needed": true
+    },
+    {
+     "p": 0.85,
+     "needed": true
+    },
+    {
+     "p": 0.966,
+     "needed": true
+    },
+    {
+     "p": 0.666,
+     "needed": true
+    },
+    {
+     "p": 0.913,
+     "needed": true
+    },
+    {
+     "p": 0.708,
+     "needed": true
+    },
+    {
+     "p": 0.673,
+     "needed": true
+    },
+    {
+     "p": 0.495,
+     "needed": false
+    },
+    {
+     "p": 0.431,
+     "needed": false
+    },
+    {
+     "p": 0.356,
+     "needed": false
+    },
+    {
+     "p": 0.361,
+     "needed": false
+    },
+    {
+     "p": 0.425,
+     "needed": false
+    },
+    {
+     "p": 0.341,
+     "needed": false
+    },
+    {
+     "p": 0.453,
+     "needed": false
+    },
+    {
+     "p": 0.407,
+     "needed": false
+    },
+    {
+     "p": 0.51,
+     "needed": false
+    },
+    {
+     "p": 0.418,
+     "needed": false
+    },
+    {
+     "p": 0.28,
+     "needed": false
+    },
+    {
+     "p": 0.445,
+     "needed": false
+    },
+    {
+     "p": 0.399,
+     "needed": false
+    },
+    {
+     "p": 0.46,
+     "needed": false
+    },
+    {
+     "p": 0.312,
+     "needed": false
+    },
+    {
+     "p": 0.473,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up",
+    "lostAtSuggested": 0,
+    "minCutShare": 0.5
+   }
+  },
+  {
+   "scenario": "raise_cuts_noise",
+   "why": "«не моё»/«не интересно» на p 0.3–0.55, «важно» выше 0.6",
+   "arm": "B",
+   "threshold": 0.2,
+   "labels": [
+    {
+     "p": 0.698,
+     "needed": true
+    },
+    {
+     "p": 0.784,
+     "needed": true
+    },
+    {
+     "p": 0.96,
+     "needed": true
+    },
+    {
+     "p": 0.953,
+     "needed": true
+    },
+    {
+     "p": 0.939,
+     "needed": true
+    },
+    {
+     "p": 0.8,
+     "needed": true
+    },
+    {
+     "p": 0.21,
+     "needed": false
+    },
+    {
+     "p": 0.521,
+     "needed": false
+    },
+    {
+     "p": 0.396,
+     "needed": false
+    },
+    {
+     "p": 0.368,
+     "needed": false
+    },
+    {
+     "p": 0.521,
+     "needed": false
+    },
+    {
+     "p": 0.422,
+     "needed": false
+    },
+    {
+     "p": 0.301,
+     "needed": false
+    },
+    {
+     "p": 0.457,
+     "needed": false
+    },
+    {
+     "p": 0.35,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up",
+    "lostAtSuggested": 0,
+    "minCutShare": 0.5
+   }
+  },
+  {
+   "scenario": "raise_cuts_noise",
+   "why": "«не моё»/«не интересно» на p 0.3–0.55, «важно» выше 0.6",
+   "arm": "batch",
+   "threshold": 0.2,
+   "labels": [
+    {
+     "p": 0.961,
+     "needed": true
+    },
+    {
+     "p": 0.899,
+     "needed": true
+    },
+    {
+     "p": 0.792,
+     "needed": true
+    },
+    {
+     "p": 0.798,
+     "needed": true
+    },
+    {
+     "p": 0.685,
+     "needed": true
+    },
+    {
+     "p": 0.8,
+     "needed": true
+    },
+    {
+     "p": 0.756,
+     "needed": true
+    },
+    {
+     "p": 0.789,
+     "needed": true
+    },
+    {
+     "p": 0.345,
+     "needed": false
+    },
+    {
+     "p": 0.494,
+     "needed": false
+    },
+    {
+     "p": 0.515,
+     "needed": false
+    },
+    {
+     "p": 0.466,
+     "needed": false
+    },
+    {
+     "p": 0.359,
+     "needed": false
+    },
+    {
+     "p": 0.291,
+     "needed": false
+    },
+    {
+     "p": 0.466,
+     "needed": false
+    },
+    {
+     "p": 0.371,
+     "needed": false
+    },
+    {
+     "p": 0.268,
+     "needed": false
+    },
+    {
+     "p": 0.27,
+     "needed": false
+    },
+    {
+     "p": 0.301,
+     "needed": false
+    },
+    {
+     "p": 0.338,
+     "needed": false
+    },
+    {
+     "p": 0.266,
+     "needed": false
+    },
+    {
+     "p": 0.426,
+     "needed": false
+    },
+    {
+     "p": 0.344,
+     "needed": false
+    },
+    {
+     "p": 0.232,
+     "needed": false
+    },
+    {
+     "p": 0.348,
+     "needed": false
+    },
+    {
+     "p": 0.532,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up",
+    "lostAtSuggested": 0,
+    "minCutShare": 0.5
+   }
+  },
+  {
+   "scenario": "raise_cuts_noise",
+   "why": "«не моё»/«не интересно» на p 0.3–0.55, «важно» выше 0.6",
+   "arm": "chat",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.863,
+     "needed": true
+    },
+    {
+     "p": 0.826,
+     "needed": true
+    },
+    {
+     "p": 0.722,
+     "needed": true
+    },
+    {
+     "p": 0.779,
+     "needed": true
+    },
+    {
+     "p": 0.923,
+     "needed": true
+    },
+    {
+     "p": 0.468,
+     "needed": false
+    },
+    {
+     "p": 0.31,
+     "needed": false
+    },
+    {
+     "p": 0.416,
+     "needed": false
+    },
+    {
+     "p": 0.437,
+     "needed": false
+    },
+    {
+     "p": 0.369,
+     "needed": false
+    },
+    {
+     "p": 0.536,
+     "needed": false
+    },
+    {
+     "p": 0.466,
+     "needed": false
+    },
+    {
+     "p": 0.424,
+     "needed": false
+    },
+    {
+     "p": 0.361,
+     "needed": false
+    },
+    {
+     "p": 0.437,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up",
+    "lostAtSuggested": 0,
+    "minCutShare": 0.5
+   }
+  },
+  {
+   "scenario": "raise_cuts_noise",
+   "why": "«не моё»/«не интересно» на p 0.3–0.55, «важно» выше 0.6",
+   "arm": "chat",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.696,
+     "needed": true
+    },
+    {
+     "p": 0.894,
+     "needed": true
+    },
+    {
+     "p": 0.832,
+     "needed": true
+    },
+    {
+     "p": 0.692,
+     "needed": true
+    },
+    {
+     "p": 0.536,
+     "needed": false
+    },
+    {
+     "p": 0.496,
+     "needed": false
+    },
+    {
+     "p": 0.532,
+     "needed": false
+    },
+    {
+     "p": 0.521,
+     "needed": false
+    },
+    {
+     "p": 0.412,
+     "needed": false
+    },
+    {
+     "p": 0.416,
+     "needed": false
+    },
+    {
+     "p": 0.545,
+     "needed": false
+    },
+    {
+     "p": 0.495,
+     "needed": false
+    },
+    {
+     "p": 0.463,
+     "needed": false
+    },
+    {
+     "p": 0.514,
+     "needed": false
+    },
+    {
+     "p": 0.545,
+     "needed": false
+    },
+    {
+     "p": 0.476,
+     "needed": false
+    },
+    {
+     "p": 0.374,
+     "needed": false
+    },
+    {
+     "p": 0.482,
+     "needed": false
+    },
+    {
+     "p": 0.497,
+     "needed": false
+    },
+    {
+     "p": 0.471,
+     "needed": false
+    },
+    {
+     "p": 0.394,
+     "needed": false
+    },
+    {
+     "p": 0.365,
+     "needed": false
+    },
+    {
+     "p": 0.416,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up",
+    "lostAtSuggested": 0,
+    "minCutShare": 0.5
+   }
+  },
+  {
+   "scenario": "raise_cuts_noise",
+   "why": "«не моё»/«не интересно» на p 0.3–0.55, «важно» выше 0.6",
+   "arm": "batch",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.824,
+     "needed": true
+    },
+    {
+     "p": 0.759,
+     "needed": true
+    },
+    {
+     "p": 0.763,
+     "needed": true
+    },
+    {
+     "p": 0.64,
+     "needed": true
+    },
+    {
+     "p": 0.536,
+     "needed": false
+    },
+    {
+     "p": 0.324,
+     "needed": false
+    },
+    {
+     "p": 0.446,
+     "needed": false
+    },
+    {
+     "p": 0.51,
+     "needed": false
+    },
+    {
+     "p": 0.402,
+     "needed": false
+    },
+    {
+     "p": 0.48,
+     "needed": false
+    },
+    {
+     "p": 0.529,
+     "needed": false
+    },
+    {
+     "p": 0.398,
+     "needed": false
+    },
+    {
+     "p": 0.452,
+     "needed": false
+    },
+    {
+     "p": 0.333,
+     "needed": false
+    },
+    {
+     "p": 0.445,
+     "needed": false
+    },
+    {
+     "p": 0.459,
+     "needed": false
+    },
+    {
+     "p": 0.529,
+     "needed": false
+    },
+    {
+     "p": 0.389,
+     "needed": false
+    },
+    {
+     "p": 0.303,
+     "needed": false
+    },
+    {
+     "p": 0.378,
+     "needed": false
+    },
+    {
+     "p": 0.452,
+     "needed": false
+    },
+    {
+     "p": 0.331,
+     "needed": false
+    },
+    {
+     "p": 0.367,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up",
+    "lostAtSuggested": 0,
+    "minCutShare": 0.5
+   }
+  },
+  {
+   "scenario": "raise_cuts_noise",
+   "why": "«не моё»/«не интересно» на p 0.3–0.55, «важно» выше 0.6",
+   "arm": "chat",
+   "threshold": 0.25,
+   "labels": [
+    {
+     "p": 0.931,
+     "needed": true
+    },
+    {
+     "p": 0.862,
+     "needed": true
+    },
+    {
+     "p": 0.633,
+     "needed": true
+    },
+    {
+     "p": 0.763,
+     "needed": true
+    },
+    {
+     "p": 0.962,
+     "needed": true
+    },
+    {
+     "p": 0.777,
+     "needed": true
+    },
+    {
+     "p": 0.264,
+     "needed": false
+    },
+    {
+     "p": 0.452,
+     "needed": false
+    },
+    {
+     "p": 0.432,
+     "needed": false
+    },
+    {
+     "p": 0.422,
+     "needed": false
+    },
+    {
+     "p": 0.389,
+     "needed": false
+    },
+    {
+     "p": 0.536,
+     "needed": false
+    },
+    {
+     "p": 0.405,
+     "needed": false
+    },
+    {
+     "p": 0.478,
+     "needed": false
+    },
+    {
+     "p": 0.498,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up",
+    "lostAtSuggested": 0,
+    "minCutShare": 0.5
+   }
+  },
+  {
+   "scenario": "raise_cuts_noise",
+   "why": "«не моё»/«не интересно» на p 0.3–0.55, «важно» выше 0.6",
+   "arm": "B",
+   "threshold": 0.2,
+   "labels": [
+    {
+     "p": 0.952,
+     "needed": true
+    },
+    {
+     "p": 0.905,
+     "needed": true
+    },
+    {
+     "p": 0.823,
+     "needed": true
+    },
+    {
+     "p": 0.886,
+     "needed": true
+    },
+    {
+     "p": 0.666,
+     "needed": true
+    },
+    {
+     "p": 0.62,
+     "needed": true
+    },
+    {
+     "p": 0.232,
+     "needed": false
+    },
+    {
+     "p": 0.203,
+     "needed": false
+    },
+    {
+     "p": 0.426,
+     "needed": false
+    },
+    {
+     "p": 0.296,
+     "needed": false
+    },
+    {
+     "p": 0.28,
+     "needed": false
+    },
+    {
+     "p": 0.317,
+     "needed": false
+    },
+    {
+     "p": 0.508,
+     "needed": false
+    },
+    {
+     "p": 0.54,
+     "needed": false
+    },
+    {
+     "p": 0.237,
+     "needed": false
+    },
+    {
+     "p": 0.332,
+     "needed": false
+    },
+    {
+     "p": 0.204,
+     "needed": false
+    },
+    {
+     "p": 0.294,
+     "needed": false
+    },
+    {
+     "p": 0.541,
+     "needed": false
+    },
+    {
+     "p": 0.473,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up",
+    "lostAtSuggested": 0,
+    "minCutShare": 0.5
+   }
+  },
+  {
+   "scenario": "raise_cuts_noise",
+   "why": "«не моё»/«не интересно» на p 0.3–0.55, «важно» выше 0.6",
+   "arm": "A",
+   "threshold": 0.25,
+   "labels": [
+    {
+     "p": 0.972,
+     "needed": true
+    },
+    {
+     "p": 0.976,
+     "needed": true
+    },
+    {
+     "p": 0.979,
+     "needed": true
+    },
+    {
+     "p": 0.441,
+     "needed": false
+    },
+    {
+     "p": 0.258,
+     "needed": false
+    },
+    {
+     "p": 0.268,
+     "needed": false
+    },
+    {
+     "p": 0.415,
+     "needed": false
+    },
+    {
+     "p": 0.476,
+     "needed": false
+    },
+    {
+     "p": 0.52,
+     "needed": false
+    },
+    {
+     "p": 0.519,
+     "needed": false
+    },
+    {
+     "p": 0.495,
+     "needed": false
+    },
+    {
+     "p": 0.436,
+     "needed": false
+    },
+    {
+     "p": 0.262,
+     "needed": false
+    },
+    {
+     "p": 0.254,
+     "needed": false
+    },
+    {
+     "p": 0.548,
+     "needed": false
+    },
+    {
+     "p": 0.276,
+     "needed": false
+    },
+    {
+     "p": 0.346,
+     "needed": false
+    },
+    {
+     "p": 0.411,
+     "needed": false
+    },
+    {
+     "p": 0.257,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up",
+    "lostAtSuggested": 0,
+    "minCutShare": 0.5
+   }
+  },
+  {
+   "scenario": "raise_cuts_noise",
+   "why": "«не моё»/«не интересно» на p 0.3–0.55, «важно» выше 0.6",
+   "arm": "chat",
+   "threshold": 0.25,
+   "labels": [
+    {
+     "p": 0.749,
+     "needed": true
+    },
+    {
+     "p": 0.826,
+     "needed": true
+    },
+    {
+     "p": 0.675,
+     "needed": true
+    },
+    {
+     "p": 0.459,
+     "needed": false
+    },
+    {
+     "p": 0.343,
+     "needed": false
+    },
+    {
+     "p": 0.466,
+     "needed": false
+    },
+    {
+     "p": 0.428,
+     "needed": false
+    },
+    {
+     "p": 0.279,
+     "needed": false
+    },
+    {
+     "p": 0.484,
+     "needed": false
+    },
+    {
+     "p": 0.287,
+     "needed": false
+    },
+    {
+     "p": 0.454,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up",
+    "lostAtSuggested": 0,
+    "minCutShare": 0.5
+   }
+  },
+  {
+   "scenario": "lower_keeps_misses",
+   "why": "событие с p ниже порога человек отметил «пропустил»",
+   "arm": "A",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.198,
+     "needed": true
+    },
+    {
+     "p": 0.645,
+     "needed": true
+    },
+    {
+     "p": 0.508,
+     "needed": true
+    },
+    {
+     "p": 0.558,
+     "needed": true
+    },
+    {
+     "p": 0.87,
+     "needed": false
+    },
+    {
+     "p": 0.198,
+     "needed": false
+    },
+    {
+     "p": 0.571,
+     "needed": false
+    },
+    {
+     "p": 0.358,
+     "needed": false
+    },
+    {
+     "p": 0.48,
+     "needed": false
+    },
+    {
+     "p": 0.669,
+     "needed": false
+    },
+    {
+     "p": 0.345,
+     "needed": false
+    },
+    {
+     "p": 0.16,
+     "needed": false
+    },
+    {
+     "p": 0.286,
+     "needed": false
+    },
+    {
+     "p": 0.694,
+     "needed": false
+    },
+    {
+     "p": 0.58,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "down",
+    "lostAtSuggested": 0
+   }
+  },
+  {
+   "scenario": "lower_keeps_misses",
+   "why": "событие с p ниже порога человек отметил «пропустил»",
+   "arm": "chat",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.191,
+     "needed": true
+    },
+    {
+     "p": 0.521,
+     "needed": true
+    },
+    {
+     "p": 0.45,
+     "needed": true
+    },
+    {
+     "p": 0.694,
+     "needed": true
+    },
+    {
+     "p": 0.386,
+     "needed": false
+    },
+    {
+     "p": 0.825,
+     "needed": false
+    },
+    {
+     "p": 0.493,
+     "needed": false
+    },
+    {
+     "p": 0.451,
+     "needed": false
+    },
+    {
+     "p": 0.574,
+     "needed": false
+    },
+    {
+     "p": 0.269,
+     "needed": false
+    },
+    {
+     "p": 0.548,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "down",
+    "lostAtSuggested": 0
+   }
+  },
+  {
+   "scenario": "lower_keeps_misses",
+   "why": "событие с p ниже порога человек отметил «пропустил»",
+   "arm": "A",
+   "threshold": 0.4,
+   "labels": [
+    {
+     "p": 0.238,
+     "needed": true
+    },
+    {
+     "p": 0.45,
+     "needed": true
+    },
+    {
+     "p": 0.859,
+     "needed": true
+    },
+    {
+     "p": 0.668,
+     "needed": true
+    },
+    {
+     "p": 0.183,
+     "needed": false
+    },
+    {
+     "p": 0.412,
+     "needed": false
+    },
+    {
+     "p": 0.759,
+     "needed": false
+    },
+    {
+     "p": 0.54,
+     "needed": false
+    },
+    {
+     "p": 0.12,
+     "needed": false
+    },
+    {
+     "p": 0.503,
+     "needed": false
+    },
+    {
+     "p": 0.729,
+     "needed": false
+    },
+    {
+     "p": 0.376,
+     "needed": false
+    },
+    {
+     "p": 0.52,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "down",
+    "lostAtSuggested": 0
+   }
+  },
+  {
+   "scenario": "lower_keeps_misses",
+   "why": "событие с p ниже порога человек отметил «пропустил»",
+   "arm": "batch",
+   "threshold": 0.4,
+   "labels": [
+    {
+     "p": 0.088,
+     "needed": true
+    },
+    {
+     "p": 0.884,
+     "needed": true
+    },
+    {
+     "p": 0.442,
+     "needed": true
+    },
+    {
+     "p": 0.475,
+     "needed": true
+    },
+    {
+     "p": 0.872,
+     "needed": false
+    },
+    {
+     "p": 0.874,
+     "needed": false
+    },
+    {
+     "p": 0.496,
+     "needed": false
+    },
+    {
+     "p": 0.117,
+     "needed": false
+    },
+    {
+     "p": 0.736,
+     "needed": false
+    },
+    {
+     "p": 0.892,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "down",
+    "lostAtSuggested": 0
+   }
+  },
+  {
+   "scenario": "lower_keeps_misses",
+   "why": "событие с p ниже порога человек отметил «пропустил»",
+   "arm": "A",
+   "threshold": 0.4,
+   "labels": [
+    {
+     "p": 0.132,
+     "needed": true
+    },
+    {
+     "p": 0.942,
+     "needed": true
+    },
+    {
+     "p": 0.723,
+     "needed": true
+    },
+    {
+     "p": 0.52,
+     "needed": true
+    },
+    {
+     "p": 0.878,
+     "needed": true
+    },
+    {
+     "p": 0.886,
+     "needed": false
+    },
+    {
+     "p": 0.104,
+     "needed": false
+    },
+    {
+     "p": 0.075,
+     "needed": false
+    },
+    {
+     "p": 0.861,
+     "needed": false
+    },
+    {
+     "p": 0.503,
+     "needed": false
+    },
+    {
+     "p": 0.202,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "down",
+    "lostAtSuggested": 0
+   }
+  },
+  {
+   "scenario": "lower_keeps_misses",
+   "why": "событие с p ниже порога человек отметил «пропустил»",
+   "arm": "batch",
+   "threshold": 0.4,
+   "labels": [
+    {
+     "p": 0.238,
+     "needed": true
+    },
+    {
+     "p": 0.605,
+     "needed": true
+    },
+    {
+     "p": 0.564,
+     "needed": true
+    },
+    {
+     "p": 0.847,
+     "needed": false
+    },
+    {
+     "p": 0.716,
+     "needed": false
+    },
+    {
+     "p": 0.769,
+     "needed": false
+    },
+    {
+     "p": 0.223,
+     "needed": false
+    },
+    {
+     "p": 0.873,
+     "needed": false
+    },
+    {
+     "p": 0.761,
+     "needed": false
+    },
+    {
+     "p": 0.158,
+     "needed": false
+    },
+    {
+     "p": 0.823,
+     "needed": false
+    },
+    {
+     "p": 0.416,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "down",
+    "lostAtSuggested": 0
+   }
+  },
+  {
+   "scenario": "lower_keeps_misses",
+   "why": "событие с p ниже порога человек отметил «пропустил»",
+   "arm": "batch",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.194,
+     "needed": true
+    },
+    {
+     "p": 0.875,
+     "needed": true
+    },
+    {
+     "p": 0.906,
+     "needed": true
+    },
+    {
+     "p": 0.436,
+     "needed": true
+    },
+    {
+     "p": 0.575,
+     "needed": true
+    },
+    {
+     "p": 0.806,
+     "needed": true
+    },
+    {
+     "p": 0.142,
+     "needed": false
+    },
+    {
+     "p": 0.091,
+     "needed": false
+    },
+    {
+     "p": 0.613,
+     "needed": false
+    },
+    {
+     "p": 0.236,
+     "needed": false
+    },
+    {
+     "p": 0.653,
+     "needed": false
+    },
+    {
+     "p": 0.778,
+     "needed": false
+    },
+    {
+     "p": 0.552,
+     "needed": false
+    },
+    {
+     "p": 0.697,
+     "needed": false
+    },
+    {
+     "p": 0.021,
+     "needed": false
+    },
+    {
+     "p": 0.243,
+     "needed": false
+    },
+    {
+     "p": 0.31,
+     "needed": false
+    },
+    {
+     "p": 0.193,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "down",
+    "lostAtSuggested": 0
+   }
+  },
+  {
+   "scenario": "lower_keeps_misses",
+   "why": "событие с p ниже порога человек отметил «пропустил»",
+   "arm": "batch",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.152,
+     "needed": true
+    },
+    {
+     "p": 0.67,
+     "needed": true
+    },
+    {
+     "p": 0.697,
+     "needed": true
+    },
+    {
+     "p": 0.89,
+     "needed": true
+    },
+    {
+     "p": 0.904,
+     "needed": true
+    },
+    {
+     "p": 0.473,
+     "needed": true
+    },
+    {
+     "p": 0.163,
+     "needed": false
+    },
+    {
+     "p": 0.215,
+     "needed": false
+    },
+    {
+     "p": 0.313,
+     "needed": false
+    },
+    {
+     "p": 0.783,
+     "needed": false
+    },
+    {
+     "p": 0.798,
+     "needed": false
+    },
+    {
+     "p": 0.459,
+     "needed": false
+    },
+    {
+     "p": 0.34,
+     "needed": false
+    },
+    {
+     "p": 0.663,
+     "needed": false
+    },
+    {
+     "p": 0.248,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "down",
+    "lostAtSuggested": 0
+   }
+  },
+  {
+   "scenario": "lower_keeps_misses",
+   "why": "событие с p ниже порога человек отметил «пропустил»",
+   "arm": "chat",
+   "threshold": 0.35,
+   "labels": [
+    {
+     "p": 0.269,
+     "needed": true
+    },
+    {
+     "p": 0.699,
+     "needed": true
+    },
+    {
+     "p": 0.639,
+     "needed": true
+    },
+    {
+     "p": 0.825,
+     "needed": true
+    },
+    {
+     "p": 0.347,
+     "needed": false
+    },
+    {
+     "p": 0.722,
+     "needed": false
+    },
+    {
+     "p": 0.049,
+     "needed": false
+    },
+    {
+     "p": 0.773,
+     "needed": false
+    },
+    {
+     "p": 0.496,
+     "needed": false
+    },
+    {
+     "p": 0.136,
+     "needed": false
+    },
+    {
+     "p": 0.887,
+     "needed": false
+    },
+    {
+     "p": 0.371,
+     "needed": false
+    },
+    {
+     "p": 0.41,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "down",
+    "lostAtSuggested": 0
+   }
+  },
+  {
+   "scenario": "lower_keeps_misses",
+   "why": "событие с p ниже порога человек отметил «пропустил»",
+   "arm": "batch",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.113,
+     "needed": true
+    },
+    {
+     "p": 0.903,
+     "needed": true
+    },
+    {
+     "p": 0.83,
+     "needed": true
+    },
+    {
+     "p": 0.94,
+     "needed": true
+    },
+    {
+     "p": 0.638,
+     "needed": true
+    },
+    {
+     "p": 0.792,
+     "needed": false
+    },
+    {
+     "p": 0.093,
+     "needed": false
+    },
+    {
+     "p": 0.352,
+     "needed": false
+    },
+    {
+     "p": 0.19,
+     "needed": false
+    },
+    {
+     "p": 0.778,
+     "needed": false
+    },
+    {
+     "p": 0.777,
+     "needed": false
+    },
+    {
+     "p": 0.489,
+     "needed": false
+    },
+    {
+     "p": 0.776,
+     "needed": false
+    },
+    {
+     "p": 0.391,
+     "needed": false
+    },
+    {
+     "p": 0.402,
+     "needed": false
+    },
+    {
+     "p": 0.281,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "down",
+    "lostAtSuggested": 0
+   }
+  },
+  {
+   "scenario": "lower_keeps_misses",
+   "why": "событие с p ниже порога человек отметил «пропустил»",
+   "arm": "B",
+   "threshold": 0.35,
+   "labels": [
+    {
+     "p": 0.176,
+     "needed": true
+    },
+    {
+     "p": 0.87,
+     "needed": true
+    },
+    {
+     "p": 0.588,
+     "needed": true
+    },
+    {
+     "p": 0.929,
+     "needed": true
+    },
+    {
+     "p": 0.532,
+     "needed": true
+    },
+    {
+     "p": 0.548,
+     "needed": true
+    },
+    {
+     "p": 0.677,
+     "needed": false
+    },
+    {
+     "p": 0.142,
+     "needed": false
+    },
+    {
+     "p": 0.318,
+     "needed": false
+    },
+    {
+     "p": 0.441,
+     "needed": false
+    },
+    {
+     "p": 0.898,
+     "needed": false
+    },
+    {
+     "p": 0.305,
+     "needed": false
+    },
+    {
+     "p": 0.586,
+     "needed": false
+    },
+    {
+     "p": 0.146,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "down",
+    "lostAtSuggested": 0
+   }
+  },
+  {
+   "scenario": "lower_keeps_misses",
+   "why": "событие с p ниже порога человек отметил «пропустил»",
+   "arm": "A",
+   "threshold": 0.4,
+   "labels": [
+    {
+     "p": 0.201,
+     "needed": true
+    },
+    {
+     "p": 0.703,
+     "needed": true
+    },
+    {
+     "p": 0.837,
+     "needed": true
+    },
+    {
+     "p": 0.751,
+     "needed": true
+    },
+    {
+     "p": 0.909,
+     "needed": true
+    },
+    {
+     "p": 0.402,
+     "needed": true
+    },
+    {
+     "p": 0.653,
+     "needed": true
+    },
+    {
+     "p": 0.8,
+     "needed": false
+    },
+    {
+     "p": 0.762,
+     "needed": false
+    },
+    {
+     "p": 0.316,
+     "needed": false
+    },
+    {
+     "p": 0.893,
+     "needed": false
+    },
+    {
+     "p": 0.285,
+     "needed": false
+    },
+    {
+     "p": 0.212,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "down",
+    "lostAtSuggested": 0
+   }
+  },
+  {
+   "scenario": "lower_keeps_misses",
+   "why": "событие с p ниже порога человек отметил «пропустил»",
+   "arm": "batch",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.166,
+     "needed": true
+    },
+    {
+     "p": 0.8,
+     "needed": true
+    },
+    {
+     "p": 0.693,
+     "needed": true
+    },
+    {
+     "p": 0.645,
+     "needed": true
+    },
+    {
+     "p": 0.866,
+     "needed": true
+    },
+    {
+     "p": 0.38,
+     "needed": false
+    },
+    {
+     "p": 0.537,
+     "needed": false
+    },
+    {
+     "p": 0.027,
+     "needed": false
+    },
+    {
+     "p": 0.311,
+     "needed": false
+    },
+    {
+     "p": 0.477,
+     "needed": false
+    },
+    {
+     "p": 0.227,
+     "needed": false
+    },
+    {
+     "p": 0.867,
+     "needed": false
+    },
+    {
+     "p": 0.415,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "down",
+    "lostAtSuggested": 0
+   }
+  },
+  {
+   "scenario": "lower_keeps_misses",
+   "why": "событие с p ниже порога человек отметил «пропустил»",
+   "arm": "batch",
+   "threshold": 0.35,
+   "labels": [
+    {
+     "p": 0.231,
+     "needed": true
+    },
+    {
+     "p": 0.413,
+     "needed": true
+    },
+    {
+     "p": 0.784,
+     "needed": true
+    },
+    {
+     "p": 0.82,
+     "needed": false
+    },
+    {
+     "p": 0.675,
+     "needed": false
+    },
+    {
+     "p": 0.429,
+     "needed": false
+    },
+    {
+     "p": 0.719,
+     "needed": false
+    },
+    {
+     "p": 0.572,
+     "needed": false
+    },
+    {
+     "p": 0.414,
+     "needed": false
+    },
+    {
+     "p": 0.339,
+     "needed": false
+    },
+    {
+     "p": 0.328,
+     "needed": false
+    },
+    {
+     "p": 0.657,
+     "needed": false
+    },
+    {
+     "p": 0.244,
+     "needed": false
+    },
+    {
+     "p": 0.866,
+     "needed": false
+    },
+    {
+     "p": 0.423,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "down",
+    "lostAtSuggested": 0
+   }
+  },
+  {
+   "scenario": "lower_keeps_misses",
+   "why": "событие с p ниже порога человек отметил «пропустил»",
+   "arm": "B",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.211,
+     "needed": true
+    },
+    {
+     "p": 0.754,
+     "needed": true
+    },
+    {
+     "p": 0.589,
+     "needed": true
+    },
+    {
+     "p": 0.033,
+     "needed": false
+    },
+    {
+     "p": 0.787,
+     "needed": false
+    },
+    {
+     "p": 0.564,
+     "needed": false
+    },
+    {
+     "p": 0.802,
+     "needed": false
+    },
+    {
+     "p": 0.332,
+     "needed": false
+    },
+    {
+     "p": 0.372,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "down",
+    "lostAtSuggested": 0
+   }
+  },
+  {
+   "scenario": "lower_keeps_misses",
+   "why": "событие с p ниже порога человек отметил «пропустил»",
+   "arm": "batch",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.177,
+     "needed": true
+    },
+    {
+     "p": 0.495,
+     "needed": true
+    },
+    {
+     "p": 0.772,
+     "needed": true
+    },
+    {
+     "p": 0.249,
+     "needed": false
+    },
+    {
+     "p": 0.335,
+     "needed": false
+    },
+    {
+     "p": 0.156,
+     "needed": false
+    },
+    {
+     "p": 0.807,
+     "needed": false
+    },
+    {
+     "p": 0.478,
+     "needed": false
+    },
+    {
+     "p": 0.662,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "down",
+    "lostAtSuggested": 0
+   }
+  },
+  {
+   "scenario": "lower_keeps_misses",
+   "why": "событие с p ниже порога человек отметил «пропустил»",
+   "arm": "A",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.174,
+     "needed": true
+    },
+    {
+     "p": 0.501,
+     "needed": true
+    },
+    {
+     "p": 0.66,
+     "needed": true
+    },
+    {
+     "p": 0.928,
+     "needed": true
+    },
+    {
+     "p": 0.749,
+     "needed": false
+    },
+    {
+     "p": 0.64,
+     "needed": false
+    },
+    {
+     "p": 0.312,
+     "needed": false
+    },
+    {
+     "p": 0.132,
+     "needed": false
+    },
+    {
+     "p": 0.711,
+     "needed": false
+    },
+    {
+     "p": 0.565,
+     "needed": false
+    },
+    {
+     "p": 0.288,
+     "needed": false
+    },
+    {
+     "p": 0.637,
+     "needed": false
+    },
+    {
+     "p": 0.032,
+     "needed": false
+    },
+    {
+     "p": 0.356,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "down",
+    "lostAtSuggested": 0
+   }
+  },
+  {
+   "scenario": "lower_keeps_misses",
+   "why": "событие с p ниже порога человек отметил «пропустил»",
+   "arm": "chat",
+   "threshold": 0.35,
+   "labels": [
+    {
+     "p": 0.283,
+     "needed": true
+    },
+    {
+     "p": 0.683,
+     "needed": true
+    },
+    {
+     "p": 0.652,
+     "needed": true
+    },
+    {
+     "p": 0.881,
+     "needed": true
+    },
+    {
+     "p": 0.46,
+     "needed": true
+    },
+    {
+     "p": 0.471,
+     "needed": true
+    },
+    {
+     "p": 0.173,
+     "needed": false
+    },
+    {
+     "p": 0.846,
+     "needed": false
+    },
+    {
+     "p": 0.626,
+     "needed": false
+    },
+    {
+     "p": 0.452,
+     "needed": false
+    },
+    {
+     "p": 0.3,
+     "needed": false
+    },
+    {
+     "p": 0.76,
+     "needed": false
+    },
+    {
+     "p": 0.024,
+     "needed": false
+    },
+    {
+     "p": 0.053,
+     "needed": false
+    },
+    {
+     "p": 0.718,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "down",
+    "lostAtSuggested": 0
+   }
+  },
+  {
+   "scenario": "lower_keeps_misses",
+   "why": "событие с p ниже порога человек отметил «пропустил»",
+   "arm": "B",
+   "threshold": 0.4,
+   "labels": [
+    {
+     "p": 0.085,
+     "needed": true
+    },
+    {
+     "p": 0.801,
+     "needed": true
+    },
+    {
+     "p": 0.839,
+     "needed": true
+    },
+    {
+     "p": 0.503,
+     "needed": true
+    },
+    {
+     "p": 0.541,
+     "needed": false
+    },
+    {
+     "p": 0.747,
+     "needed": false
+    },
+    {
+     "p": 0.866,
+     "needed": false
+    },
+    {
+     "p": 0.113,
+     "needed": false
+    },
+    {
+     "p": 0.207,
+     "needed": false
+    },
+    {
+     "p": 0.155,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "down",
+    "lostAtSuggested": 0
+   }
+  },
+  {
+   "scenario": "lower_keeps_misses",
+   "why": "событие с p ниже порога человек отметил «пропустил»",
+   "arm": "A",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.13,
+     "needed": true
+    },
+    {
+     "p": 0.599,
+     "needed": true
+    },
+    {
+     "p": 0.431,
+     "needed": true
+    },
+    {
+     "p": 0.498,
+     "needed": true
+    },
+    {
+     "p": 0.46,
+     "needed": false
+    },
+    {
+     "p": 0.403,
+     "needed": false
+    },
+    {
+     "p": 0.86,
+     "needed": false
+    },
+    {
+     "p": 0.792,
+     "needed": false
+    },
+    {
+     "p": 0.675,
+     "needed": false
+    },
+    {
+     "p": 0.386,
+     "needed": false
+    },
+    {
+     "p": 0.108,
+     "needed": false
+    },
+    {
+     "p": 0.703,
+     "needed": false
+    },
+    {
+     "p": 0.882,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "down",
+    "lostAtSuggested": 0
+   }
+  },
+  {
+   "scenario": "lower_keeps_misses",
+   "why": "событие с p ниже порога человек отметил «пропустил»",
+   "arm": "chat",
+   "threshold": 0.4,
+   "labels": [
+    {
+     "p": 0.198,
+     "needed": true
+    },
+    {
+     "p": 0.735,
+     "needed": true
+    },
+    {
+     "p": 0.776,
+     "needed": true
+    },
+    {
+     "p": 0.088,
+     "needed": false
+    },
+    {
+     "p": 0.112,
+     "needed": false
+    },
+    {
+     "p": 0.338,
+     "needed": false
+    },
+    {
+     "p": 0.317,
+     "needed": false
+    },
+    {
+     "p": 0.035,
+     "needed": false
+    },
+    {
+     "p": 0.118,
+     "needed": false
+    },
+    {
+     "p": 0.408,
+     "needed": false
+    },
+    {
+     "p": 0.43,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "down",
+    "lostAtSuggested": 0
+   }
+  },
+  {
+   "scenario": "lower_keeps_misses",
+   "why": "событие с p ниже порога человек отметил «пропустил»",
+   "arm": "B",
+   "threshold": 0.35,
+   "labels": [
+    {
+     "p": 0.183,
+     "needed": true
+    },
+    {
+     "p": 0.727,
+     "needed": true
+    },
+    {
+     "p": 0.514,
+     "needed": true
+    },
+    {
+     "p": 0.695,
+     "needed": true
+    },
+    {
+     "p": 0.79,
+     "needed": true
+    },
+    {
+     "p": 0.865,
+     "needed": true
+    },
+    {
+     "p": 0.374,
+     "needed": false
+    },
+    {
+     "p": 0.785,
+     "needed": false
+    },
+    {
+     "p": 0.814,
+     "needed": false
+    },
+    {
+     "p": 0.657,
+     "needed": false
+    },
+    {
+     "p": 0.867,
+     "needed": false
+    },
+    {
+     "p": 0.524,
+     "needed": false
+    },
+    {
+     "p": 0.135,
+     "needed": false
+    },
+    {
+     "p": 0.864,
+     "needed": false
+    },
+    {
+     "p": 0.033,
+     "needed": false
+    },
+    {
+     "p": 0.361,
+     "needed": false
+    },
+    {
+     "p": 0.093,
+     "needed": false
+    },
+    {
+     "p": 0.246,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "down",
+    "lostAtSuggested": 0
+   }
+  },
+  {
+   "scenario": "lower_keeps_misses",
+   "why": "событие с p ниже порога человек отметил «пропустил»",
+   "arm": "A",
+   "threshold": 0.4,
+   "labels": [
+    {
+     "p": 0.255,
+     "needed": true
+    },
+    {
+     "p": 0.555,
+     "needed": true
+    },
+    {
+     "p": 0.472,
+     "needed": true
+    },
+    {
+     "p": 0.546,
+     "needed": true
+    },
+    {
+     "p": 0.655,
+     "needed": false
+    },
+    {
+     "p": 0.788,
+     "needed": false
+    },
+    {
+     "p": 0.025,
+     "needed": false
+    },
+    {
+     "p": 0.09,
+     "needed": false
+    },
+    {
+     "p": 0.825,
+     "needed": false
+    },
+    {
+     "p": 0.179,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "down",
+    "lostAtSuggested": 0
+   }
+  },
+  {
+   "scenario": "lower_keeps_misses",
+   "why": "событие с p ниже порога человек отметил «пропустил»",
+   "arm": "batch",
+   "threshold": 0.35,
+   "labels": [
+    {
+     "p": 0.226,
+     "needed": true
+    },
+    {
+     "p": 0.451,
+     "needed": true
+    },
+    {
+     "p": 0.68,
+     "needed": true
+    },
+    {
+     "p": 0.782,
+     "needed": true
+    },
+    {
+     "p": 0.619,
+     "needed": true
+    },
+    {
+     "p": 0.504,
+     "needed": true
+    },
+    {
+     "p": 0.512,
+     "needed": false
+    },
+    {
+     "p": 0.537,
+     "needed": false
+    },
+    {
+     "p": 0.608,
+     "needed": false
+    },
+    {
+     "p": 0.281,
+     "needed": false
+    },
+    {
+     "p": 0.513,
+     "needed": false
+    },
+    {
+     "p": 0.602,
+     "needed": false
+    },
+    {
+     "p": 0.061,
+     "needed": false
+    },
+    {
+     "p": 0.327,
+     "needed": false
+    },
+    {
+     "p": 0.256,
+     "needed": false
+    },
+    {
+     "p": 0.114,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "down",
+    "lostAtSuggested": 0
+   }
+  },
+  {
+   "scenario": "lower_keeps_misses",
+   "why": "событие с p ниже порога человек отметил «пропустил»",
+   "arm": "B",
+   "threshold": 0.35,
+   "labels": [
+    {
+     "p": 0.142,
+     "needed": true
+    },
+    {
+     "p": 0.422,
+     "needed": true
+    },
+    {
+     "p": 0.621,
+     "needed": true
+    },
+    {
+     "p": 0.731,
+     "needed": true
+    },
+    {
+     "p": 0.516,
+     "needed": true
+    },
+    {
+     "p": 0.677,
+     "needed": false
+    },
+    {
+     "p": 0.679,
+     "needed": false
+    },
+    {
+     "p": 0.81,
+     "needed": false
+    },
+    {
+     "p": 0.595,
+     "needed": false
+    },
+    {
+     "p": 0.321,
+     "needed": false
+    },
+    {
+     "p": 0.708,
+     "needed": false
+    },
+    {
+     "p": 0.758,
+     "needed": false
+    },
+    {
+     "p": 0.208,
+     "needed": false
+    },
+    {
+     "p": 0.151,
+     "needed": false
+    },
+    {
+     "p": 0.828,
+     "needed": false
+    },
+    {
+     "p": 0.497,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "down",
+    "lostAtSuggested": 0
+   }
+  },
+  {
+   "scenario": "too_few_labels",
+   "why": "меньше 8 отметок — не трогаем порог",
+   "arm": "batch",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.831,
+     "needed": true
+    },
+    {
+     "p": 0.781,
+     "needed": false
+    },
+    {
+     "p": 0.813,
+     "needed": false
+    },
+    {
+     "p": 0.116,
+     "needed": true
+    },
+    {
+     "p": 0.792,
+     "needed": false
+    },
+    {
+     "p": 0.073,
+     "needed": true
+    },
+    {
+     "p": 0.424,
+     "needed": true
+    }
+   ],
+   "expect": {
+    "direction": "same",
+    "note": "мало разметки"
+   }
+  },
+  {
+   "scenario": "too_few_labels",
+   "why": "меньше 8 отметок — не трогаем порог",
+   "arm": "batch",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.351,
+     "needed": true
+    },
+    {
+     "p": 0.389,
+     "needed": true
+    },
+    {
+     "p": 0.614,
+     "needed": true
+    },
+    {
+     "p": 0.634,
+     "needed": true
+    },
+    {
+     "p": 0.843,
+     "needed": true
+    },
+    {
+     "p": 0.405,
+     "needed": true
+    }
+   ],
+   "expect": {
+    "direction": "same",
+    "note": "мало разметки"
+   }
+  },
+  {
+   "scenario": "too_few_labels",
+   "why": "меньше 8 отметок — не трогаем порог",
+   "arm": "B",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.475,
+     "needed": false
+    },
+    {
+     "p": 0.6,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "same",
+    "note": "мало разметки"
+   }
+  },
+  {
+   "scenario": "too_few_labels",
+   "why": "меньше 8 отметок — не трогаем порог",
+   "arm": "B",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.928,
+     "needed": false
+    },
+    {
+     "p": 0.874,
+     "needed": false
+    },
+    {
+     "p": 0.177,
+     "needed": true
+    },
+    {
+     "p": 0.139,
+     "needed": true
+    },
+    {
+     "p": 0.816,
+     "needed": true
+    }
+   ],
+   "expect": {
+    "direction": "same",
+    "note": "мало разметки"
+   }
+  },
+  {
+   "scenario": "too_few_labels",
+   "why": "меньше 8 отметок — не трогаем порог",
+   "arm": "chat",
+   "threshold": 0.3,
+   "labels": [],
+   "expect": {
+    "direction": "same",
+    "note": "мало разметки"
+   }
+  },
+  {
+   "scenario": "too_few_labels",
+   "why": "меньше 8 отметок — не трогаем порог",
+   "arm": "batch",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.443,
+     "needed": false
+    },
+    {
+     "p": 0.185,
+     "needed": true
+    },
+    {
+     "p": 0.548,
+     "needed": true
+    },
+    {
+     "p": 0.961,
+     "needed": true
+    },
+    {
+     "p": 0.792,
+     "needed": false
+    },
+    {
+     "p": 0.171,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "same",
+    "note": "мало разметки"
+   }
+  },
+  {
+   "scenario": "too_few_labels",
+   "why": "меньше 8 отметок — не трогаем порог",
+   "arm": "B",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.613,
+     "needed": false
+    },
+    {
+     "p": 0.304,
+     "needed": false
+    },
+    {
+     "p": 0.65,
+     "needed": false
+    },
+    {
+     "p": 0.523,
+     "needed": true
+    },
+    {
+     "p": 0.299,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "same",
+    "note": "мало разметки"
+   }
+  },
+  {
+   "scenario": "too_few_labels",
+   "why": "меньше 8 отметок — не трогаем порог",
+   "arm": "A",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.55,
+     "needed": true
+    },
+    {
+     "p": 0.263,
+     "needed": false
+    },
+    {
+     "p": 0.088,
+     "needed": false
+    },
+    {
+     "p": 0.637,
+     "needed": false
+    },
+    {
+     "p": 0.014,
+     "needed": false
+    },
+    {
+     "p": 0.051,
+     "needed": true
+    },
+    {
+     "p": 0.989,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "same",
+    "note": "мало разметки"
+   }
+  },
+  {
+   "scenario": "too_few_labels",
+   "why": "меньше 8 отметок — не трогаем порог",
+   "arm": "chat",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.094,
+     "needed": false
+    },
+    {
+     "p": 0.299,
+     "needed": false
+    },
+    {
+     "p": 0.447,
+     "needed": false
+    },
+    {
+     "p": 0.56,
+     "needed": true
+    },
+    {
+     "p": 0.049,
+     "needed": false
+    },
+    {
+     "p": 0.665,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "same",
+    "note": "мало разметки"
+   }
+  },
+  {
+   "scenario": "too_few_labels",
+   "why": "меньше 8 отметок — не трогаем порог",
+   "arm": "B",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.591,
+     "needed": false
+    },
+    {
+     "p": 0.651,
+     "needed": false
+    },
+    {
+     "p": 0.927,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "same",
+    "note": "мало разметки"
+   }
+  },
+  {
+   "scenario": "too_few_labels",
+   "why": "меньше 8 отметок — не трогаем порог",
+   "arm": "batch",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.254,
+     "needed": false
+    },
+    {
+     "p": 0.345,
+     "needed": true
+    },
+    {
+     "p": 0.1,
+     "needed": false
+    },
+    {
+     "p": 0.795,
+     "needed": false
+    },
+    {
+     "p": 0.959,
+     "needed": true
+    },
+    {
+     "p": 0.026,
+     "needed": true
+    },
+    {
+     "p": 0.518,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "same",
+    "note": "мало разметки"
+   }
+  },
+  {
+   "scenario": "too_few_labels",
+   "why": "меньше 8 отметок — не трогаем порог",
+   "arm": "batch",
+   "threshold": 0.3,
+   "labels": [],
+   "expect": {
+    "direction": "same",
+    "note": "мало разметки"
+   }
+  },
+  {
+   "scenario": "too_few_labels",
+   "why": "меньше 8 отметок — не трогаем порог",
+   "arm": "B",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.855,
+     "needed": false
+    },
+    {
+     "p": 0.704,
+     "needed": true
+    },
+    {
+     "p": 0.017,
+     "needed": true
+    },
+    {
+     "p": 0.685,
+     "needed": false
+    },
+    {
+     "p": 0.322,
+     "needed": true
+    },
+    {
+     "p": 0.834,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "same",
+    "note": "мало разметки"
+   }
+  },
+  {
+   "scenario": "too_few_labels",
+   "why": "меньше 8 отметок — не трогаем порог",
+   "arm": "chat",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.276,
+     "needed": false
+    },
+    {
+     "p": 0.048,
+     "needed": true
+    },
+    {
+     "p": 0.771,
+     "needed": false
+    },
+    {
+     "p": 0.79,
+     "needed": false
+    },
+    {
+     "p": 0.18,
+     "needed": false
+    },
+    {
+     "p": 0.201,
+     "needed": true
+    }
+   ],
+   "expect": {
+    "direction": "same",
+    "note": "мало разметки"
+   }
+  },
+  {
+   "scenario": "too_few_labels",
+   "why": "меньше 8 отметок — не трогаем порог",
+   "arm": "chat",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.873,
+     "needed": false
+    },
+    {
+     "p": 0.311,
+     "needed": true
+    },
+    {
+     "p": 0.343,
+     "needed": false
+    },
+    {
+     "p": 0.159,
+     "needed": true
+    }
+   ],
+   "expect": {
+    "direction": "same",
+    "note": "мало разметки"
+   }
+  },
+  {
+   "scenario": "too_few_labels",
+   "why": "меньше 8 отметок — не трогаем порог",
+   "arm": "batch",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.06,
+     "needed": true
+    },
+    {
+     "p": 0.017,
+     "needed": true
+    },
+    {
+     "p": 0.702,
+     "needed": false
+    },
+    {
+     "p": 0.402,
+     "needed": true
+    },
+    {
+     "p": 0.394,
+     "needed": true
+    },
+    {
+     "p": 0.196,
+     "needed": true
+    },
+    {
+     "p": 0.88,
+     "needed": true
+    }
+   ],
+   "expect": {
+    "direction": "same",
+    "note": "мало разметки"
+   }
+  },
+  {
+   "scenario": "too_few_labels",
+   "why": "меньше 8 отметок — не трогаем порог",
+   "arm": "chat",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.478,
+     "needed": true
+    },
+    {
+     "p": 0.098,
+     "needed": true
+    }
+   ],
+   "expect": {
+    "direction": "same",
+    "note": "мало разметки"
+   }
+  },
+  {
+   "scenario": "too_few_labels",
+   "why": "меньше 8 отметок — не трогаем порог",
+   "arm": "B",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.374,
+     "needed": false
+    },
+    {
+     "p": 0.371,
+     "needed": false
+    },
+    {
+     "p": 0.516,
+     "needed": true
+    },
+    {
+     "p": 0.773,
+     "needed": false
+    },
+    {
+     "p": 0.326,
+     "needed": false
+    },
+    {
+     "p": 0.909,
+     "needed": false
+    },
+    {
+     "p": 0.973,
+     "needed": true
+    }
+   ],
+   "expect": {
+    "direction": "same",
+    "note": "мало разметки"
+   }
+  },
+  {
+   "scenario": "too_few_labels",
+   "why": "меньше 8 отметок — не трогаем порог",
+   "arm": "B",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.651,
+     "needed": false
+    },
+    {
+     "p": 0.717,
+     "needed": true
+    },
+    {
+     "p": 0.835,
+     "needed": true
+    },
+    {
+     "p": 0.249,
+     "needed": false
+    },
+    {
+     "p": 0.182,
+     "needed": true
+    },
+    {
+     "p": 0.471,
+     "needed": true
+    }
+   ],
+   "expect": {
+    "direction": "same",
+    "note": "мало разметки"
+   }
+  },
+  {
+   "scenario": "too_few_labels",
+   "why": "меньше 8 отметок — не трогаем порог",
+   "arm": "B",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.138,
+     "needed": true
+    },
+    {
+     "p": 0.145,
+     "needed": false
+    },
+    {
+     "p": 0.147,
+     "needed": true
+    }
+   ],
+   "expect": {
+    "direction": "same",
+    "note": "мало разметки"
+   }
+  },
+  {
+   "scenario": "only_dislikes",
+   "why": "одни дизлайки — порог вверх не больше чем на 0.1",
+   "arm": "batch",
+   "threshold": 0.85,
+   "labels": [
+    {
+     "p": 0.118,
+     "needed": false
+    },
+    {
+     "p": 0.516,
+     "needed": false
+    },
+    {
+     "p": 0.641,
+     "needed": false
+    },
+    {
+     "p": 0.376,
+     "needed": false
+    },
+    {
+     "p": 0.131,
+     "needed": false
+    },
+    {
+     "p": 0.627,
+     "needed": false
+    },
+    {
+     "p": 0.81,
+     "needed": false
+    },
+    {
+     "p": 0.171,
+     "needed": false
+    },
+    {
+     "p": 0.588,
+     "needed": false
+    },
+    {
+     "p": 0.608,
+     "needed": false
+    },
+    {
+     "p": 0.887,
+     "needed": false
+    },
+    {
+     "p": 0.766,
+     "needed": false
+    },
+    {
+     "p": 0.097,
+     "needed": false
+    },
+    {
+     "p": 0.535,
+     "needed": false
+    },
+    {
+     "p": 0.535,
+     "needed": false
+    },
+    {
+     "p": 0.259,
+     "needed": false
+    },
+    {
+     "p": 0.231,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up_or_same",
+    "maxRise": 0.1,
+    "max": 0.9
+   }
+  },
+  {
+   "scenario": "only_dislikes",
+   "why": "одни дизлайки — порог вверх не больше чем на 0.1",
+   "arm": "batch",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.919,
+     "needed": false
+    },
+    {
+     "p": 0.037,
+     "needed": false
+    },
+    {
+     "p": 0.815,
+     "needed": false
+    },
+    {
+     "p": 0.882,
+     "needed": false
+    },
+    {
+     "p": 0.88,
+     "needed": false
+    },
+    {
+     "p": 0.109,
+     "needed": false
+    },
+    {
+     "p": 0.872,
+     "needed": false
+    },
+    {
+     "p": 0.119,
+     "needed": false
+    },
+    {
+     "p": 0.818,
+     "needed": false
+    },
+    {
+     "p": 0.598,
+     "needed": false
+    },
+    {
+     "p": 0.252,
+     "needed": false
+    },
+    {
+     "p": 0.623,
+     "needed": false
+    },
+    {
+     "p": 0.288,
+     "needed": false
+    },
+    {
+     "p": 0.894,
+     "needed": false
+    },
+    {
+     "p": 0.23,
+     "needed": false
+    },
+    {
+     "p": 0.544,
+     "needed": false
+    },
+    {
+     "p": 0.88,
+     "needed": false
+    },
+    {
+     "p": 0.033,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up_or_same",
+    "maxRise": 0.1,
+    "max": 0.9
+   }
+  },
+  {
+   "scenario": "only_dislikes",
+   "why": "одни дизлайки — порог вверх не больше чем на 0.1",
+   "arm": "B",
+   "threshold": 0.85,
+   "labels": [
+    {
+     "p": 0.682,
+     "needed": false
+    },
+    {
+     "p": 0.498,
+     "needed": false
+    },
+    {
+     "p": 0.219,
+     "needed": false
+    },
+    {
+     "p": 0.613,
+     "needed": false
+    },
+    {
+     "p": 0.914,
+     "needed": false
+    },
+    {
+     "p": 0.199,
+     "needed": false
+    },
+    {
+     "p": 0.03,
+     "needed": false
+    },
+    {
+     "p": 0.655,
+     "needed": false
+    },
+    {
+     "p": 0.264,
+     "needed": false
+    },
+    {
+     "p": 0.581,
+     "needed": false
+    },
+    {
+     "p": 0.445,
+     "needed": false
+    },
+    {
+     "p": 0.871,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up_or_same",
+    "maxRise": 0.1,
+    "max": 0.9
+   }
+  },
+  {
+   "scenario": "only_dislikes",
+   "why": "одни дизлайки — порог вверх не больше чем на 0.1",
+   "arm": "chat",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.611,
+     "needed": false
+    },
+    {
+     "p": 0.805,
+     "needed": false
+    },
+    {
+     "p": 0.027,
+     "needed": false
+    },
+    {
+     "p": 0.352,
+     "needed": false
+    },
+    {
+     "p": 0.717,
+     "needed": false
+    },
+    {
+     "p": 0.821,
+     "needed": false
+    },
+    {
+     "p": 0.299,
+     "needed": false
+    },
+    {
+     "p": 0.221,
+     "needed": false
+    },
+    {
+     "p": 0.782,
+     "needed": false
+    },
+    {
+     "p": 0.668,
+     "needed": false
+    },
+    {
+     "p": 0.011,
+     "needed": false
+    },
+    {
+     "p": 0.128,
+     "needed": false
+    },
+    {
+     "p": 0.444,
+     "needed": false
+    },
+    {
+     "p": 0.576,
+     "needed": false
+    },
+    {
+     "p": 0.393,
+     "needed": false
+    },
+    {
+     "p": 0.301,
+     "needed": false
+    },
+    {
+     "p": 0.063,
+     "needed": false
+    },
+    {
+     "p": 0.52,
+     "needed": false
+    },
+    {
+     "p": 0.83,
+     "needed": false
+    },
+    {
+     "p": 0.664,
+     "needed": false
+    },
+    {
+     "p": 0.172,
+     "needed": false
+    },
+    {
+     "p": 0.635,
+     "needed": false
+    },
+    {
+     "p": 0.697,
+     "needed": false
+    },
+    {
+     "p": 0.041,
+     "needed": false
+    },
+    {
+     "p": 0.684,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up_or_same",
+    "maxRise": 0.1,
+    "max": 0.9
+   }
+  },
+  {
+   "scenario": "only_dislikes",
+   "why": "одни дизлайки — порог вверх не больше чем на 0.1",
+   "arm": "chat",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.768,
+     "needed": false
+    },
+    {
+     "p": 0.952,
+     "needed": false
+    },
+    {
+     "p": 0.704,
+     "needed": false
+    },
+    {
+     "p": 0.819,
+     "needed": false
+    },
+    {
+     "p": 0.914,
+     "needed": false
+    },
+    {
+     "p": 0.494,
+     "needed": false
+    },
+    {
+     "p": 0.309,
+     "needed": false
+    },
+    {
+     "p": 0.965,
+     "needed": false
+    },
+    {
+     "p": 0.441,
+     "needed": false
+    },
+    {
+     "p": 0.06,
+     "needed": false
+    },
+    {
+     "p": 0.227,
+     "needed": false
+    },
+    {
+     "p": 0.99,
+     "needed": false
+    },
+    {
+     "p": 0.121,
+     "needed": false
+    },
+    {
+     "p": 0.365,
+     "needed": false
+    },
+    {
+     "p": 0.22,
+     "needed": false
+    },
+    {
+     "p": 0.964,
+     "needed": false
+    },
+    {
+     "p": 0.876,
+     "needed": false
+    },
+    {
+     "p": 0.483,
+     "needed": false
+    },
+    {
+     "p": 0.823,
+     "needed": false
+    },
+    {
+     "p": 0.327,
+     "needed": false
+    },
+    {
+     "p": 0.672,
+     "needed": false
+    },
+    {
+     "p": 0.916,
+     "needed": false
+    },
+    {
+     "p": 0.781,
+     "needed": false
+    },
+    {
+     "p": 0.554,
+     "needed": false
+    },
+    {
+     "p": 0.389,
+     "needed": false
+    },
+    {
+     "p": 0.349,
+     "needed": false
+    },
+    {
+     "p": 0.171,
+     "needed": false
+    },
+    {
+     "p": 0.554,
+     "needed": false
+    },
+    {
+     "p": 0.704,
+     "needed": false
+    },
+    {
+     "p": 0.065,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up_or_same",
+    "maxRise": 0.1,
+    "max": 0.9
+   }
+  },
+  {
+   "scenario": "only_dislikes",
+   "why": "одни дизлайки — порог вверх не больше чем на 0.1",
+   "arm": "A",
+   "threshold": 0.85,
+   "labels": [
+    {
+     "p": 0.115,
+     "needed": false
+    },
+    {
+     "p": 0.423,
+     "needed": false
+    },
+    {
+     "p": 0.536,
+     "needed": false
+    },
+    {
+     "p": 0.039,
+     "needed": false
+    },
+    {
+     "p": 0.553,
+     "needed": false
+    },
+    {
+     "p": 0.534,
+     "needed": false
+    },
+    {
+     "p": 0.096,
+     "needed": false
+    },
+    {
+     "p": 0.653,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up_or_same",
+    "maxRise": 0.1,
+    "max": 0.9
+   }
+  },
+  {
+   "scenario": "only_dislikes",
+   "why": "одни дизлайки — порог вверх не больше чем на 0.1",
+   "arm": "B",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.056,
+     "needed": false
+    },
+    {
+     "p": 0.778,
+     "needed": false
+    },
+    {
+     "p": 0.777,
+     "needed": false
+    },
+    {
+     "p": 0.971,
+     "needed": false
+    },
+    {
+     "p": 0.794,
+     "needed": false
+    },
+    {
+     "p": 0.257,
+     "needed": false
+    },
+    {
+     "p": 0.471,
+     "needed": false
+    },
+    {
+     "p": 0.904,
+     "needed": false
+    },
+    {
+     "p": 0.025,
+     "needed": false
+    },
+    {
+     "p": 0.669,
+     "needed": false
+    },
+    {
+     "p": 0.949,
+     "needed": false
+    },
+    {
+     "p": 0.9,
+     "needed": false
+    },
+    {
+     "p": 0.328,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up_or_same",
+    "maxRise": 0.1,
+    "max": 0.9
+   }
+  },
+  {
+   "scenario": "only_dislikes",
+   "why": "одни дизлайки — порог вверх не больше чем на 0.1",
+   "arm": "A",
+   "threshold": 0.5,
+   "labels": [
+    {
+     "p": 0.13,
+     "needed": false
+    },
+    {
+     "p": 0.927,
+     "needed": false
+    },
+    {
+     "p": 0.514,
+     "needed": false
+    },
+    {
+     "p": 0.699,
+     "needed": false
+    },
+    {
+     "p": 0.905,
+     "needed": false
+    },
+    {
+     "p": 0.016,
+     "needed": false
+    },
+    {
+     "p": 0.14,
+     "needed": false
+    },
+    {
+     "p": 0.967,
+     "needed": false
+    },
+    {
+     "p": 0.902,
+     "needed": false
+    },
+    {
+     "p": 0.531,
+     "needed": false
+    },
+    {
+     "p": 0.377,
+     "needed": false
+    },
+    {
+     "p": 0.945,
+     "needed": false
+    },
+    {
+     "p": 0.506,
+     "needed": false
+    },
+    {
+     "p": 0.529,
+     "needed": false
+    },
+    {
+     "p": 0.156,
+     "needed": false
+    },
+    {
+     "p": 0.877,
+     "needed": false
+    },
+    {
+     "p": 0.458,
+     "needed": false
+    },
+    {
+     "p": 0.396,
+     "needed": false
+    },
+    {
+     "p": 0.806,
+     "needed": false
+    },
+    {
+     "p": 0.877,
+     "needed": false
+    },
+    {
+     "p": 0.768,
+     "needed": false
+    },
+    {
+     "p": 0.502,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up_or_same",
+    "maxRise": 0.1,
+    "max": 0.9
+   }
+  },
+  {
+   "scenario": "only_dislikes",
+   "why": "одни дизлайки — порог вверх не больше чем на 0.1",
+   "arm": "batch",
+   "threshold": 0.85,
+   "labels": [
+    {
+     "p": 0.423,
+     "needed": false
+    },
+    {
+     "p": 0.614,
+     "needed": false
+    },
+    {
+     "p": 0.975,
+     "needed": false
+    },
+    {
+     "p": 0.985,
+     "needed": false
+    },
+    {
+     "p": 0.259,
+     "needed": false
+    },
+    {
+     "p": 0.973,
+     "needed": false
+    },
+    {
+     "p": 0.744,
+     "needed": false
+    },
+    {
+     "p": 0.728,
+     "needed": false
+    },
+    {
+     "p": 0.395,
+     "needed": false
+    },
+    {
+     "p": 0.76,
+     "needed": false
+    },
+    {
+     "p": 0.288,
+     "needed": false
+    },
+    {
+     "p": 0.913,
+     "needed": false
+    },
+    {
+     "p": 0.288,
+     "needed": false
+    },
+    {
+     "p": 0.69,
+     "needed": false
+    },
+    {
+     "p": 0.706,
+     "needed": false
+    },
+    {
+     "p": 0.627,
+     "needed": false
+    },
+    {
+     "p": 0.901,
+     "needed": false
+    },
+    {
+     "p": 0.783,
+     "needed": false
+    },
+    {
+     "p": 0.178,
+     "needed": false
+    },
+    {
+     "p": 0.028,
+     "needed": false
+    },
+    {
+     "p": 0.515,
+     "needed": false
+    },
+    {
+     "p": 0.042,
+     "needed": false
+    },
+    {
+     "p": 0.839,
+     "needed": false
+    },
+    {
+     "p": 0.187,
+     "needed": false
+    },
+    {
+     "p": 0.366,
+     "needed": false
+    },
+    {
+     "p": 0.736,
+     "needed": false
+    },
+    {
+     "p": 0.903,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up_or_same",
+    "maxRise": 0.1,
+    "max": 0.9
+   }
+  },
+  {
+   "scenario": "only_dislikes",
+   "why": "одни дизлайки — порог вверх не больше чем на 0.1",
+   "arm": "A",
+   "threshold": 0.85,
+   "labels": [
+    {
+     "p": 0.428,
+     "needed": false
+    },
+    {
+     "p": 0.901,
+     "needed": false
+    },
+    {
+     "p": 0.636,
+     "needed": false
+    },
+    {
+     "p": 0.547,
+     "needed": false
+    },
+    {
+     "p": 0.363,
+     "needed": false
+    },
+    {
+     "p": 0.536,
+     "needed": false
+    },
+    {
+     "p": 0.561,
+     "needed": false
+    },
+    {
+     "p": 0.747,
+     "needed": false
+    },
+    {
+     "p": 0.334,
+     "needed": false
+    },
+    {
+     "p": 0.881,
+     "needed": false
+    },
+    {
+     "p": 0.982,
+     "needed": false
+    },
+    {
+     "p": 0.96,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up_or_same",
+    "maxRise": 0.1,
+    "max": 0.9
+   }
+  },
+  {
+   "scenario": "only_dislikes",
+   "why": "одни дизлайки — порог вверх не больше чем на 0.1",
+   "arm": "B",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.068,
+     "needed": false
+    },
+    {
+     "p": 0.795,
+     "needed": false
+    },
+    {
+     "p": 0.611,
+     "needed": false
+    },
+    {
+     "p": 0.403,
+     "needed": false
+    },
+    {
+     "p": 0.79,
+     "needed": false
+    },
+    {
+     "p": 0.935,
+     "needed": false
+    },
+    {
+     "p": 0.647,
+     "needed": false
+    },
+    {
+     "p": 0.037,
+     "needed": false
+    },
+    {
+     "p": 0.187,
+     "needed": false
+    },
+    {
+     "p": 0.111,
+     "needed": false
+    },
+    {
+     "p": 0.634,
+     "needed": false
+    },
+    {
+     "p": 0.366,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up_or_same",
+    "maxRise": 0.1,
+    "max": 0.9
+   }
+  },
+  {
+   "scenario": "only_dislikes",
+   "why": "одни дизлайки — порог вверх не больше чем на 0.1",
+   "arm": "A",
+   "threshold": 0.5,
+   "labels": [
+    {
+     "p": 0.163,
+     "needed": false
+    },
+    {
+     "p": 0.468,
+     "needed": false
+    },
+    {
+     "p": 0.419,
+     "needed": false
+    },
+    {
+     "p": 0.352,
+     "needed": false
+    },
+    {
+     "p": 0.711,
+     "needed": false
+    },
+    {
+     "p": 0.384,
+     "needed": false
+    },
+    {
+     "p": 0.95,
+     "needed": false
+    },
+    {
+     "p": 0.394,
+     "needed": false
+    },
+    {
+     "p": 0.276,
+     "needed": false
+    },
+    {
+     "p": 0.548,
+     "needed": false
+    },
+    {
+     "p": 0.566,
+     "needed": false
+    },
+    {
+     "p": 0.237,
+     "needed": false
+    },
+    {
+     "p": 0.283,
+     "needed": false
+    },
+    {
+     "p": 0.825,
+     "needed": false
+    },
+    {
+     "p": 0.238,
+     "needed": false
+    },
+    {
+     "p": 0.551,
+     "needed": false
+    },
+    {
+     "p": 0.29,
+     "needed": false
+    },
+    {
+     "p": 0.292,
+     "needed": false
+    },
+    {
+     "p": 0.62,
+     "needed": false
+    },
+    {
+     "p": 0.183,
+     "needed": false
+    },
+    {
+     "p": 0.697,
+     "needed": false
+    },
+    {
+     "p": 0.511,
+     "needed": false
+    },
+    {
+     "p": 0.382,
+     "needed": false
+    },
+    {
+     "p": 0.77,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up_or_same",
+    "maxRise": 0.1,
+    "max": 0.9
+   }
+  },
+  {
+   "scenario": "only_dislikes",
+   "why": "одни дизлайки — порог вверх не больше чем на 0.1",
+   "arm": "B",
+   "threshold": 0.5,
+   "labels": [
+    {
+     "p": 0.92,
+     "needed": false
+    },
+    {
+     "p": 0.852,
+     "needed": false
+    },
+    {
+     "p": 0.135,
+     "needed": false
+    },
+    {
+     "p": 0.353,
+     "needed": false
+    },
+    {
+     "p": 0.225,
+     "needed": false
+    },
+    {
+     "p": 0.706,
+     "needed": false
+    },
+    {
+     "p": 0.412,
+     "needed": false
+    },
+    {
+     "p": 0.775,
+     "needed": false
+    },
+    {
+     "p": 0.582,
+     "needed": false
+    },
+    {
+     "p": 0.671,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up_or_same",
+    "maxRise": 0.1,
+    "max": 0.9
+   }
+  },
+  {
+   "scenario": "only_dislikes",
+   "why": "одни дизлайки — порог вверх не больше чем на 0.1",
+   "arm": "A",
+   "threshold": 0.85,
+   "labels": [
+    {
+     "p": 0.289,
+     "needed": false
+    },
+    {
+     "p": 0.848,
+     "needed": false
+    },
+    {
+     "p": 0.745,
+     "needed": false
+    },
+    {
+     "p": 0.402,
+     "needed": false
+    },
+    {
+     "p": 0.676,
+     "needed": false
+    },
+    {
+     "p": 0.859,
+     "needed": false
+    },
+    {
+     "p": 0.699,
+     "needed": false
+    },
+    {
+     "p": 0.871,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up_or_same",
+    "maxRise": 0.1,
+    "max": 0.9
+   }
+  },
+  {
+   "scenario": "only_dislikes",
+   "why": "одни дизлайки — порог вверх не больше чем на 0.1",
+   "arm": "B",
+   "threshold": 0.85,
+   "labels": [
+    {
+     "p": 0.071,
+     "needed": false
+    },
+    {
+     "p": 0.145,
+     "needed": false
+    },
+    {
+     "p": 0.403,
+     "needed": false
+    },
+    {
+     "p": 0.946,
+     "needed": false
+    },
+    {
+     "p": 0.106,
+     "needed": false
+    },
+    {
+     "p": 0.974,
+     "needed": false
+    },
+    {
+     "p": 0.856,
+     "needed": false
+    },
+    {
+     "p": 0.949,
+     "needed": false
+    },
+    {
+     "p": 0.531,
+     "needed": false
+    },
+    {
+     "p": 0.269,
+     "needed": false
+    },
+    {
+     "p": 0.574,
+     "needed": false
+    },
+    {
+     "p": 0.423,
+     "needed": false
+    },
+    {
+     "p": 0.036,
+     "needed": false
+    },
+    {
+     "p": 0.097,
+     "needed": false
+    },
+    {
+     "p": 0.682,
+     "needed": false
+    },
+    {
+     "p": 0.691,
+     "needed": false
+    },
+    {
+     "p": 0.522,
+     "needed": false
+    },
+    {
+     "p": 0.138,
+     "needed": false
+    },
+    {
+     "p": 0.219,
+     "needed": false
+    },
+    {
+     "p": 0.357,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up_or_same",
+    "maxRise": 0.1,
+    "max": 0.9
+   }
+  },
+  {
+   "scenario": "only_dislikes",
+   "why": "одни дизлайки — порог вверх не больше чем на 0.1",
+   "arm": "B",
+   "threshold": 0.5,
+   "labels": [
+    {
+     "p": 0.214,
+     "needed": false
+    },
+    {
+     "p": 0.347,
+     "needed": false
+    },
+    {
+     "p": 0.161,
+     "needed": false
+    },
+    {
+     "p": 0.169,
+     "needed": false
+    },
+    {
+     "p": 0.14,
+     "needed": false
+    },
+    {
+     "p": 0.376,
+     "needed": false
+    },
+    {
+     "p": 0.435,
+     "needed": false
+    },
+    {
+     "p": 0.571,
+     "needed": false
+    },
+    {
+     "p": 0.241,
+     "needed": false
+    },
+    {
+     "p": 0.12,
+     "needed": false
+    },
+    {
+     "p": 0.033,
+     "needed": false
+    },
+    {
+     "p": 0.261,
+     "needed": false
+    },
+    {
+     "p": 0.951,
+     "needed": false
+    },
+    {
+     "p": 0.449,
+     "needed": false
+    },
+    {
+     "p": 0.849,
+     "needed": false
+    },
+    {
+     "p": 0.041,
+     "needed": false
+    },
+    {
+     "p": 0.852,
+     "needed": false
+    },
+    {
+     "p": 0.436,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up_or_same",
+    "maxRise": 0.1,
+    "max": 0.9
+   }
+  },
+  {
+   "scenario": "only_dislikes",
+   "why": "одни дизлайки — порог вверх не больше чем на 0.1",
+   "arm": "A",
+   "threshold": 0.85,
+   "labels": [
+    {
+     "p": 0.237,
+     "needed": false
+    },
+    {
+     "p": 0.09,
+     "needed": false
+    },
+    {
+     "p": 0.062,
+     "needed": false
+    },
+    {
+     "p": 0.638,
+     "needed": false
+    },
+    {
+     "p": 0.681,
+     "needed": false
+    },
+    {
+     "p": 0.584,
+     "needed": false
+    },
+    {
+     "p": 0.466,
+     "needed": false
+    },
+    {
+     "p": 0.907,
+     "needed": false
+    },
+    {
+     "p": 0.298,
+     "needed": false
+    },
+    {
+     "p": 0.874,
+     "needed": false
+    },
+    {
+     "p": 0.705,
+     "needed": false
+    },
+    {
+     "p": 0.588,
+     "needed": false
+    },
+    {
+     "p": 0.451,
+     "needed": false
+    },
+    {
+     "p": 0.846,
+     "needed": false
+    },
+    {
+     "p": 0.605,
+     "needed": false
+    },
+    {
+     "p": 0.701,
+     "needed": false
+    },
+    {
+     "p": 0.293,
+     "needed": false
+    },
+    {
+     "p": 0.905,
+     "needed": false
+    },
+    {
+     "p": 0.371,
+     "needed": false
+    },
+    {
+     "p": 0.014,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up_or_same",
+    "maxRise": 0.1,
+    "max": 0.9
+   }
+  },
+  {
+   "scenario": "only_dislikes",
+   "why": "одни дизлайки — порог вверх не больше чем на 0.1",
+   "arm": "A",
+   "threshold": 0.5,
+   "labels": [
+    {
+     "p": 0.219,
+     "needed": false
+    },
+    {
+     "p": 0.84,
+     "needed": false
+    },
+    {
+     "p": 0.272,
+     "needed": false
+    },
+    {
+     "p": 0.239,
+     "needed": false
+    },
+    {
+     "p": 0.968,
+     "needed": false
+    },
+    {
+     "p": 0.816,
+     "needed": false
+    },
+    {
+     "p": 0.433,
+     "needed": false
+    },
+    {
+     "p": 0.395,
+     "needed": false
+    },
+    {
+     "p": 0.235,
+     "needed": false
+    },
+    {
+     "p": 0.833,
+     "needed": false
+    },
+    {
+     "p": 0.818,
+     "needed": false
+    },
+    {
+     "p": 0.665,
+     "needed": false
+    },
+    {
+     "p": 0.97,
+     "needed": false
+    },
+    {
+     "p": 0.188,
+     "needed": false
+    },
+    {
+     "p": 0.541,
+     "needed": false
+    },
+    {
+     "p": 0.457,
+     "needed": false
+    },
+    {
+     "p": 0.901,
+     "needed": false
+    },
+    {
+     "p": 0.242,
+     "needed": false
+    },
+    {
+     "p": 0.767,
+     "needed": false
+    },
+    {
+     "p": 0.633,
+     "needed": false
+    },
+    {
+     "p": 0.266,
+     "needed": false
+    },
+    {
+     "p": 0.714,
+     "needed": false
+    },
+    {
+     "p": 0.733,
+     "needed": false
+    },
+    {
+     "p": 0.094,
+     "needed": false
+    },
+    {
+     "p": 0.728,
+     "needed": false
+    },
+    {
+     "p": 0.455,
+     "needed": false
+    },
+    {
+     "p": 0.221,
+     "needed": false
+    },
+    {
+     "p": 0.586,
+     "needed": false
+    },
+    {
+     "p": 0.365,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up_or_same",
+    "maxRise": 0.1,
+    "max": 0.9
+   }
+  },
+  {
+   "scenario": "only_dislikes",
+   "why": "одни дизлайки — порог вверх не больше чем на 0.1",
+   "arm": "B",
+   "threshold": 0.5,
+   "labels": [
+    {
+     "p": 0.26,
+     "needed": false
+    },
+    {
+     "p": 0.769,
+     "needed": false
+    },
+    {
+     "p": 0.046,
+     "needed": false
+    },
+    {
+     "p": 0.018,
+     "needed": false
+    },
+    {
+     "p": 0.992,
+     "needed": false
+    },
+    {
+     "p": 0.045,
+     "needed": false
+    },
+    {
+     "p": 0.503,
+     "needed": false
+    },
+    {
+     "p": 0.185,
+     "needed": false
+    },
+    {
+     "p": 0.637,
+     "needed": false
+    },
+    {
+     "p": 0.905,
+     "needed": false
+    },
+    {
+     "p": 0.887,
+     "needed": false
+    },
+    {
+     "p": 0.862,
+     "needed": false
+    },
+    {
+     "p": 0.515,
+     "needed": false
+    },
+    {
+     "p": 0.859,
+     "needed": false
+    },
+    {
+     "p": 0.769,
+     "needed": false
+    },
+    {
+     "p": 0.466,
+     "needed": false
+    },
+    {
+     "p": 0.659,
+     "needed": false
+    },
+    {
+     "p": 0.302,
+     "needed": false
+    },
+    {
+     "p": 0.563,
+     "needed": false
+    },
+    {
+     "p": 0.748,
+     "needed": false
+    },
+    {
+     "p": 0.571,
+     "needed": false
+    },
+    {
+     "p": 0.291,
+     "needed": false
+    },
+    {
+     "p": 0.436,
+     "needed": false
+    },
+    {
+     "p": 0.866,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up_or_same",
+    "maxRise": 0.1,
+    "max": 0.9
+   }
+  },
+  {
+   "scenario": "only_dislikes",
+   "why": "одни дизлайки — порог вверх не больше чем на 0.1",
+   "arm": "A",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.96,
+     "needed": false
+    },
+    {
+     "p": 0.357,
+     "needed": false
+    },
+    {
+     "p": 0.854,
+     "needed": false
+    },
+    {
+     "p": 0.841,
+     "needed": false
+    },
+    {
+     "p": 0.036,
+     "needed": false
+    },
+    {
+     "p": 0.91,
+     "needed": false
+    },
+    {
+     "p": 0.931,
+     "needed": false
+    },
+    {
+     "p": 0.783,
+     "needed": false
+    },
+    {
+     "p": 0.632,
+     "needed": false
+    },
+    {
+     "p": 0.43,
+     "needed": false
+    },
+    {
+     "p": 0.41,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "direction": "up_or_same",
+    "maxRise": 0.1,
+    "max": 0.9
+   }
+  },
+  {
+   "scenario": "cap_at_090",
+   "why": "порог не выше 0.9, даже если нужное только у самого верха",
+   "arm": "chat",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.992,
+     "needed": true
+    },
+    {
+     "p": 0.989,
+     "needed": true
+    },
+    {
+     "p": 0.977,
+     "needed": true
+    },
+    {
+     "p": 0.107,
+     "needed": false
+    },
+    {
+     "p": 0.668,
+     "needed": false
+    },
+    {
+     "p": 0.181,
+     "needed": false
+    },
+    {
+     "p": 0.674,
+     "needed": false
+    },
+    {
+     "p": 0.076,
+     "needed": false
+    },
+    {
+     "p": 0.531,
+     "needed": false
+    },
+    {
+     "p": 0.871,
+     "needed": false
+    },
+    {
+     "p": 0.166,
+     "needed": false
+    },
+    {
+     "p": 0.338,
+     "needed": false
+    },
+    {
+     "p": 0.747,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "lostAtSuggested": 0,
+    "max": 0.9
+   }
+  },
+  {
+   "scenario": "cap_at_090",
+   "why": "порог не выше 0.9, даже если нужное только у самого верха",
+   "arm": "batch",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.998,
+     "needed": true
+    },
+    {
+     "p": 0.99,
+     "needed": true
+    },
+    {
+     "p": 0.999,
+     "needed": true
+    },
+    {
+     "p": 0.685,
+     "needed": false
+    },
+    {
+     "p": 0.023,
+     "needed": false
+    },
+    {
+     "p": 0.38,
+     "needed": false
+    },
+    {
+     "p": 0.42,
+     "needed": false
+    },
+    {
+     "p": 0.734,
+     "needed": false
+    },
+    {
+     "p": 0.375,
+     "needed": false
+    },
+    {
+     "p": 0.095,
+     "needed": false
+    },
+    {
+     "p": 0.266,
+     "needed": false
+    },
+    {
+     "p": 0.049,
+     "needed": false
+    },
+    {
+     "p": 0.396,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "lostAtSuggested": 0,
+    "max": 0.9
+   }
+  },
+  {
+   "scenario": "cap_at_090",
+   "why": "порог не выше 0.9, даже если нужное только у самого верха",
+   "arm": "batch",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.97,
+     "needed": true
+    },
+    {
+     "p": 0.995,
+     "needed": true
+    },
+    {
+     "p": 0.989,
+     "needed": true
+    },
+    {
+     "p": 0.178,
+     "needed": false
+    },
+    {
+     "p": 0.736,
+     "needed": false
+    },
+    {
+     "p": 0.316,
+     "needed": false
+    },
+    {
+     "p": 0.024,
+     "needed": false
+    },
+    {
+     "p": 0.464,
+     "needed": false
+    },
+    {
+     "p": 0.038,
+     "needed": false
+    },
+    {
+     "p": 0.193,
+     "needed": false
+    },
+    {
+     "p": 0.593,
+     "needed": false
+    },
+    {
+     "p": 0.693,
+     "needed": false
+    },
+    {
+     "p": 0.564,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "lostAtSuggested": 0,
+    "max": 0.9
+   }
+  },
+  {
+   "scenario": "cap_at_090",
+   "why": "порог не выше 0.9, даже если нужное только у самого верха",
+   "arm": "batch",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.995,
+     "needed": true
+    },
+    {
+     "p": 0.988,
+     "needed": true
+    },
+    {
+     "p": 0.972,
+     "needed": true
+    },
+    {
+     "p": 0.245,
+     "needed": false
+    },
+    {
+     "p": 0.468,
+     "needed": false
+    },
+    {
+     "p": 0.777,
+     "needed": false
+    },
+    {
+     "p": 0.418,
+     "needed": false
+    },
+    {
+     "p": 0.433,
+     "needed": false
+    },
+    {
+     "p": 0.848,
+     "needed": false
+    },
+    {
+     "p": 0.295,
+     "needed": false
+    },
+    {
+     "p": 0.316,
+     "needed": false
+    },
+    {
+     "p": 0.245,
+     "needed": false
+    },
+    {
+     "p": 0.681,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "lostAtSuggested": 0,
+    "max": 0.9
+   }
+  },
+  {
+   "scenario": "cap_at_090",
+   "why": "порог не выше 0.9, даже если нужное только у самого верха",
+   "arm": "A",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.964,
+     "needed": true
+    },
+    {
+     "p": 0.982,
+     "needed": true
+    },
+    {
+     "p": 0.991,
+     "needed": true
+    },
+    {
+     "p": 0.678,
+     "needed": false
+    },
+    {
+     "p": 0.305,
+     "needed": false
+    },
+    {
+     "p": 0.716,
+     "needed": false
+    },
+    {
+     "p": 0.4,
+     "needed": false
+    },
+    {
+     "p": 0.582,
+     "needed": false
+    },
+    {
+     "p": 0.557,
+     "needed": false
+    },
+    {
+     "p": 0.033,
+     "needed": false
+    },
+    {
+     "p": 0.476,
+     "needed": false
+    },
+    {
+     "p": 0.445,
+     "needed": false
+    },
+    {
+     "p": 0.182,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "lostAtSuggested": 0,
+    "max": 0.9
+   }
+  },
+  {
+   "scenario": "cap_at_090",
+   "why": "порог не выше 0.9, даже если нужное только у самого верха",
+   "arm": "batch",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.966,
+     "needed": true
+    },
+    {
+     "p": 0.965,
+     "needed": true
+    },
+    {
+     "p": 0.957,
+     "needed": true
+    },
+    {
+     "p": 0.168,
+     "needed": false
+    },
+    {
+     "p": 0.248,
+     "needed": false
+    },
+    {
+     "p": 0.222,
+     "needed": false
+    },
+    {
+     "p": 0.103,
+     "needed": false
+    },
+    {
+     "p": 0.589,
+     "needed": false
+    },
+    {
+     "p": 0.889,
+     "needed": false
+    },
+    {
+     "p": 0.273,
+     "needed": false
+    },
+    {
+     "p": 0.27,
+     "needed": false
+    },
+    {
+     "p": 0.457,
+     "needed": false
+    },
+    {
+     "p": 0.565,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "lostAtSuggested": 0,
+    "max": 0.9
+   }
+  },
+  {
+   "scenario": "cap_at_090",
+   "why": "порог не выше 0.9, даже если нужное только у самого верха",
+   "arm": "batch",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.96,
+     "needed": true
+    },
+    {
+     "p": 0.974,
+     "needed": true
+    },
+    {
+     "p": 0.982,
+     "needed": true
+    },
+    {
+     "p": 0.235,
+     "needed": false
+    },
+    {
+     "p": 0.159,
+     "needed": false
+    },
+    {
+     "p": 0.477,
+     "needed": false
+    },
+    {
+     "p": 0.614,
+     "needed": false
+    },
+    {
+     "p": 0.662,
+     "needed": false
+    },
+    {
+     "p": 0.294,
+     "needed": false
+    },
+    {
+     "p": 0.175,
+     "needed": false
+    },
+    {
+     "p": 0.098,
+     "needed": false
+    },
+    {
+     "p": 0.381,
+     "needed": false
+    },
+    {
+     "p": 0.24,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "lostAtSuggested": 0,
+    "max": 0.9
+   }
+  },
+  {
+   "scenario": "cap_at_090",
+   "why": "порог не выше 0.9, даже если нужное только у самого верха",
+   "arm": "batch",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.993,
+     "needed": true
+    },
+    {
+     "p": 0.977,
+     "needed": true
+    },
+    {
+     "p": 0.987,
+     "needed": true
+    },
+    {
+     "p": 0.472,
+     "needed": false
+    },
+    {
+     "p": 0.728,
+     "needed": false
+    },
+    {
+     "p": 0.9,
+     "needed": false
+    },
+    {
+     "p": 0.921,
+     "needed": false
+    },
+    {
+     "p": 0.492,
+     "needed": false
+    },
+    {
+     "p": 0.815,
+     "needed": false
+    },
+    {
+     "p": 0.198,
+     "needed": false
+    },
+    {
+     "p": 0.324,
+     "needed": false
+    },
+    {
+     "p": 0.884,
+     "needed": false
+    },
+    {
+     "p": 0.66,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "lostAtSuggested": 0,
+    "max": 0.9
+   }
+  },
+  {
+   "scenario": "cap_at_090",
+   "why": "порог не выше 0.9, даже если нужное только у самого верха",
+   "arm": "A",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.956,
+     "needed": true
+    },
+    {
+     "p": 0.967,
+     "needed": true
+    },
+    {
+     "p": 0.968,
+     "needed": true
+    },
+    {
+     "p": 0.08,
+     "needed": false
+    },
+    {
+     "p": 0.183,
+     "needed": false
+    },
+    {
+     "p": 0.548,
+     "needed": false
+    },
+    {
+     "p": 0.191,
+     "needed": false
+    },
+    {
+     "p": 0.204,
+     "needed": false
+    },
+    {
+     "p": 0.459,
+     "needed": false
+    },
+    {
+     "p": 0.354,
+     "needed": false
+    },
+    {
+     "p": 0.072,
+     "needed": false
+    },
+    {
+     "p": 0.915,
+     "needed": false
+    },
+    {
+     "p": 0.252,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "lostAtSuggested": 0,
+    "max": 0.9
+   }
+  },
+  {
+   "scenario": "cap_at_090",
+   "why": "порог не выше 0.9, даже если нужное только у самого верха",
+   "arm": "B",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.98,
+     "needed": true
+    },
+    {
+     "p": 0.98,
+     "needed": true
+    },
+    {
+     "p": 0.961,
+     "needed": true
+    },
+    {
+     "p": 0.921,
+     "needed": false
+    },
+    {
+     "p": 0.156,
+     "needed": false
+    },
+    {
+     "p": 0.82,
+     "needed": false
+    },
+    {
+     "p": 0.308,
+     "needed": false
+    },
+    {
+     "p": 0.742,
+     "needed": false
+    },
+    {
+     "p": 0.702,
+     "needed": false
+    },
+    {
+     "p": 0.153,
+     "needed": false
+    },
+    {
+     "p": 0.587,
+     "needed": false
+    },
+    {
+     "p": 0.732,
+     "needed": false
+    },
+    {
+     "p": 0.373,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "lostAtSuggested": 0,
+    "max": 0.9
+   }
+  },
+  {
+   "scenario": "cap_at_090",
+   "why": "порог не выше 0.9, даже если нужное только у самого верха",
+   "arm": "B",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.981,
+     "needed": true
+    },
+    {
+     "p": 1.0,
+     "needed": true
+    },
+    {
+     "p": 0.956,
+     "needed": true
+    },
+    {
+     "p": 0.723,
+     "needed": false
+    },
+    {
+     "p": 0.499,
+     "needed": false
+    },
+    {
+     "p": 0.215,
+     "needed": false
+    },
+    {
+     "p": 0.791,
+     "needed": false
+    },
+    {
+     "p": 0.696,
+     "needed": false
+    },
+    {
+     "p": 0.912,
+     "needed": false
+    },
+    {
+     "p": 0.305,
+     "needed": false
+    },
+    {
+     "p": 0.52,
+     "needed": false
+    },
+    {
+     "p": 0.1,
+     "needed": false
+    },
+    {
+     "p": 0.021,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "lostAtSuggested": 0,
+    "max": 0.9
+   }
+  },
+  {
+   "scenario": "cap_at_090",
+   "why": "порог не выше 0.9, даже если нужное только у самого верха",
+   "arm": "batch",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.954,
+     "needed": true
+    },
+    {
+     "p": 0.952,
+     "needed": true
+    },
+    {
+     "p": 0.986,
+     "needed": true
+    },
+    {
+     "p": 0.644,
+     "needed": false
+    },
+    {
+     "p": 0.622,
+     "needed": false
+    },
+    {
+     "p": 0.512,
+     "needed": false
+    },
+    {
+     "p": 0.651,
+     "needed": false
+    },
+    {
+     "p": 0.749,
+     "needed": false
+    },
+    {
+     "p": 0.361,
+     "needed": false
+    },
+    {
+     "p": 0.005,
+     "needed": false
+    },
+    {
+     "p": 0.071,
+     "needed": false
+    },
+    {
+     "p": 0.264,
+     "needed": false
+    },
+    {
+     "p": 0.461,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "lostAtSuggested": 0,
+    "max": 0.9
+   }
+  },
+  {
+   "scenario": "cap_at_090",
+   "why": "порог не выше 0.9, даже если нужное только у самого верха",
+   "arm": "B",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.987,
+     "needed": true
+    },
+    {
+     "p": 0.975,
+     "needed": true
+    },
+    {
+     "p": 0.963,
+     "needed": true
+    },
+    {
+     "p": 0.278,
+     "needed": false
+    },
+    {
+     "p": 0.86,
+     "needed": false
+    },
+    {
+     "p": 0.421,
+     "needed": false
+    },
+    {
+     "p": 0.822,
+     "needed": false
+    },
+    {
+     "p": 0.5,
+     "needed": false
+    },
+    {
+     "p": 0.7,
+     "needed": false
+    },
+    {
+     "p": 0.012,
+     "needed": false
+    },
+    {
+     "p": 0.351,
+     "needed": false
+    },
+    {
+     "p": 0.633,
+     "needed": false
+    },
+    {
+     "p": 0.62,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "lostAtSuggested": 0,
+    "max": 0.9
+   }
+  },
+  {
+   "scenario": "cap_at_090",
+   "why": "порог не выше 0.9, даже если нужное только у самого верха",
+   "arm": "batch",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.958,
+     "needed": true
+    },
+    {
+     "p": 0.97,
+     "needed": true
+    },
+    {
+     "p": 0.955,
+     "needed": true
+    },
+    {
+     "p": 0.777,
+     "needed": false
+    },
+    {
+     "p": 0.31,
+     "needed": false
+    },
+    {
+     "p": 0.286,
+     "needed": false
+    },
+    {
+     "p": 0.119,
+     "needed": false
+    },
+    {
+     "p": 0.464,
+     "needed": false
+    },
+    {
+     "p": 0.252,
+     "needed": false
+    },
+    {
+     "p": 0.713,
+     "needed": false
+    },
+    {
+     "p": 0.179,
+     "needed": false
+    },
+    {
+     "p": 0.65,
+     "needed": false
+    },
+    {
+     "p": 0.861,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "lostAtSuggested": 0,
+    "max": 0.9
+   }
+  },
+  {
+   "scenario": "cap_at_090",
+   "why": "порог не выше 0.9, даже если нужное только у самого верха",
+   "arm": "chat",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.962,
+     "needed": true
+    },
+    {
+     "p": 0.982,
+     "needed": true
+    },
+    {
+     "p": 0.983,
+     "needed": true
+    },
+    {
+     "p": 0.852,
+     "needed": false
+    },
+    {
+     "p": 0.207,
+     "needed": false
+    },
+    {
+     "p": 0.539,
+     "needed": false
+    },
+    {
+     "p": 0.459,
+     "needed": false
+    },
+    {
+     "p": 0.004,
+     "needed": false
+    },
+    {
+     "p": 0.337,
+     "needed": false
+    },
+    {
+     "p": 0.199,
+     "needed": false
+    },
+    {
+     "p": 0.747,
+     "needed": false
+    },
+    {
+     "p": 0.869,
+     "needed": false
+    },
+    {
+     "p": 0.405,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "lostAtSuggested": 0,
+    "max": 0.9
+   }
+  },
+  {
+   "scenario": "cap_at_090",
+   "why": "порог не выше 0.9, даже если нужное только у самого верха",
+   "arm": "batch",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.968,
+     "needed": true
+    },
+    {
+     "p": 0.957,
+     "needed": true
+    },
+    {
+     "p": 0.987,
+     "needed": true
+    },
+    {
+     "p": 0.327,
+     "needed": false
+    },
+    {
+     "p": 0.431,
+     "needed": false
+    },
+    {
+     "p": 0.086,
+     "needed": false
+    },
+    {
+     "p": 0.338,
+     "needed": false
+    },
+    {
+     "p": 0.521,
+     "needed": false
+    },
+    {
+     "p": 0.153,
+     "needed": false
+    },
+    {
+     "p": 0.054,
+     "needed": false
+    },
+    {
+     "p": 0.837,
+     "needed": false
+    },
+    {
+     "p": 0.247,
+     "needed": false
+    },
+    {
+     "p": 0.859,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "lostAtSuggested": 0,
+    "max": 0.9
+   }
+  },
+  {
+   "scenario": "cap_at_090",
+   "why": "порог не выше 0.9, даже если нужное только у самого верха",
+   "arm": "batch",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.95,
+     "needed": true
+    },
+    {
+     "p": 0.99,
+     "needed": true
+    },
+    {
+     "p": 0.983,
+     "needed": true
+    },
+    {
+     "p": 0.228,
+     "needed": false
+    },
+    {
+     "p": 0.357,
+     "needed": false
+    },
+    {
+     "p": 0.773,
+     "needed": false
+    },
+    {
+     "p": 0.56,
+     "needed": false
+    },
+    {
+     "p": 0.28,
+     "needed": false
+    },
+    {
+     "p": 0.698,
+     "needed": false
+    },
+    {
+     "p": 0.728,
+     "needed": false
+    },
+    {
+     "p": 0.121,
+     "needed": false
+    },
+    {
+     "p": 0.27,
+     "needed": false
+    },
+    {
+     "p": 0.468,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "lostAtSuggested": 0,
+    "max": 0.9
+   }
+  },
+  {
+   "scenario": "cap_at_090",
+   "why": "порог не выше 0.9, даже если нужное только у самого верха",
+   "arm": "B",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.968,
+     "needed": true
+    },
+    {
+     "p": 0.962,
+     "needed": true
+    },
+    {
+     "p": 0.967,
+     "needed": true
+    },
+    {
+     "p": 0.007,
+     "needed": false
+    },
+    {
+     "p": 0.554,
+     "needed": false
+    },
+    {
+     "p": 0.483,
+     "needed": false
+    },
+    {
+     "p": 0.173,
+     "needed": false
+    },
+    {
+     "p": 0.414,
+     "needed": false
+    },
+    {
+     "p": 0.031,
+     "needed": false
+    },
+    {
+     "p": 0.736,
+     "needed": false
+    },
+    {
+     "p": 0.043,
+     "needed": false
+    },
+    {
+     "p": 0.006,
+     "needed": false
+    },
+    {
+     "p": 0.081,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "lostAtSuggested": 0,
+    "max": 0.9
+   }
+  },
+  {
+   "scenario": "cap_at_090",
+   "why": "порог не выше 0.9, даже если нужное только у самого верха",
+   "arm": "batch",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.955,
+     "needed": true
+    },
+    {
+     "p": 0.985,
+     "needed": true
+    },
+    {
+     "p": 0.991,
+     "needed": true
+    },
+    {
+     "p": 0.473,
+     "needed": false
+    },
+    {
+     "p": 0.635,
+     "needed": false
+    },
+    {
+     "p": 0.444,
+     "needed": false
+    },
+    {
+     "p": 0.787,
+     "needed": false
+    },
+    {
+     "p": 0.895,
+     "needed": false
+    },
+    {
+     "p": 0.191,
+     "needed": false
+    },
+    {
+     "p": 0.141,
+     "needed": false
+    },
+    {
+     "p": 0.284,
+     "needed": false
+    },
+    {
+     "p": 0.3,
+     "needed": false
+    },
+    {
+     "p": 0.103,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "lostAtSuggested": 0,
+    "max": 0.9
+   }
+  },
+  {
+   "scenario": "cap_at_090",
+   "why": "порог не выше 0.9, даже если нужное только у самого верха",
+   "arm": "chat",
+   "threshold": 0.3,
+   "labels": [
+    {
+     "p": 0.961,
+     "needed": true
+    },
+    {
+     "p": 0.968,
+     "needed": true
+    },
+    {
+     "p": 0.951,
+     "needed": true
+    },
+    {
+     "p": 0.592,
+     "needed": false
+    },
+    {
+     "p": 0.211,
+     "needed": false
+    },
+    {
+     "p": 0.274,
+     "needed": false
+    },
+    {
+     "p": 0.912,
+     "needed": false
+    },
+    {
+     "p": 0.323,
+     "needed": false
+    },
+    {
+     "p": 0.237,
+     "needed": false
+    },
+    {
+     "p": 0.343,
+     "needed": false
+    },
+    {
+     "p": 0.667,
+     "needed": false
+    },
+    {
+     "p": 0.561,
+     "needed": false
+    },
+    {
+     "p": 0.429,
+     "needed": false
+    }
+   ],
+   "expect": {
+    "lostAtSuggested": 0,
+    "max": 0.9
+   }
+  }
+ ]
+}

@@ -17,7 +17,6 @@ import (
 	"github.com/ly-solutions/harnessly/internal/agents"
 	"github.com/ly-solutions/harnessly/internal/agents/install"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
-	"github.com/ly-solutions/harnessly/internal/providers"
 	"github.com/ly-solutions/harnessly/internal/viewonly"
 )
 
@@ -119,6 +118,19 @@ func (h *hub) opAutomationStart(op string, req map[string]json.RawMessage, pol h
 		}
 		return nil, nil, h.allow(opConversationsStart, false, "starting automation conversations through the hub")
 	}
+	if provider, _ := field[string](req, "provider"); provider != "" {
+		if req["backgroundRoute"] != nil || op != hubproto.OpConversationsStartReadOnly {
+			return nil, nil, invalid("only a read-only run may name Codex or Antigravity as its provider")
+		}
+		switch provider {
+		case hubproto.ProviderCodex:
+			return h.opCodexExec(req, runID, resultToken)
+		case hubproto.ProviderAntigravity:
+			return h.opAgyExec(req, runID, resultToken)
+		default:
+			return nil, nil, invalid("only a read-only run may name Codex or Antigravity as its provider")
+		}
+	}
 	tier, _ := field[string](req, "tier")
 	if probe, _ := field[bool](req, "providerPreflight"); probe {
 		if tier == "" {
@@ -142,6 +154,9 @@ func (h *hub) opAutomationStart(op string, req map[string]json.RawMessage, pol h
 			return nil, nil, wireErr
 		}
 		return nil, nil, err
+	}
+	if req["backgroundRoute"] != nil {
+		h.monitorWorkerStop(req, started, runID, resultToken)
 	}
 	return started, nil, nil
 }
@@ -290,7 +305,7 @@ func (h *hub) handle(l *link, req map[string]json.RawMessage) (any, func(), erro
 	case hubproto.OpAgentsStatus:
 		var providers []string
 		for _, p := range func() []string { v, _ := field[[]string](req, "providers"); return v }() {
-			if p == hubproto.ProviderClaude || p == hubproto.ProviderCodex {
+			if p == hubproto.ProviderClaude || p == hubproto.ProviderCodex || p == hubproto.ProviderAntigravity {
 				providers = append(providers, p)
 			}
 		}
@@ -298,9 +313,23 @@ func (h *hub) handle(l *link, req map[string]json.RawMessage) (any, func(), erro
 		defer cancel()
 		agents := h.statuses(ctx, providers)
 		resp := map[string]any{"agents": agents}
+		if h.a.cfg.DotReport != nil {
+			resp["codexExec"] = true // this agent runs a read-only Dot run on Codex (codex_exec.go)
+			resp["agyExec"] = true   // this agent runs a read-only Dot run on Antigravity/Gemini (agy_exec.go)
+		}
 		for _, ag := range agents {
 			if ag.Provider == hubproto.ProviderClaude && ag.Installed {
-				fallback, readOnly := h.tierFallbackAvailability(ctx)
+				var cap struct{ BackgroundRouteV1, BackgroundGPT, BackgroundQwen bool }
+				var fallback, readOnly bool
+				if h.a.runtimeGetJSON(ctx, h.a.cfg.RuntimePlatformAPI+"/automations/background-route-v1", &cap) && cap.BackgroundRouteV1 {
+					resp["backgroundRouteV1"] = true
+					resp["backgroundGPT"] = cap.BackgroundGPT
+					resp["backgroundQwen"] = cap.BackgroundQwen
+					fallback = cap.BackgroundGPT || cap.BackgroundQwen
+					readOnly = fallback
+				} else {
+					fallback, readOnly = h.tierFallbackAvailability(ctx)
+				}
 				if fallback {
 					resp["tierFallback"] = true
 				}
@@ -739,22 +768,17 @@ func (h *hub) opDesign(op string, req map[string]json.RawMessage) (any, func(), 
 	return res, nil, nil
 }
 
-// A native login is not evidence that a read-only worker can use that provider.
-// Only a configured profile routed through the restricted Claude CLI is advertised for it.
+// Hidden Metis workers may fail over to the owner's ChatGPT subscription, not API keys.
+// A logged-in Codex CLI alone can run an offline exec, but a full read step also
+// needs the Claude-hosted relay enabled. Its transport is checked again on launch.
 func (h *hub) tierFallbackAvailability(ctx context.Context) (available, readOnly bool) {
-	if h.a != nil && h.a.cfg.DataDir != "" {
-		if entries, err := os.ReadDir(filepath.Join(h.a.cfg.DataDir, "providers")); err == nil {
-			for _, entry := range entries {
-				id, isKey := strings.CutSuffix(entry.Name(), ".key")
-				if entry.IsDir() || !isKey {
-					continue
-				}
-				available = true
-				if preset, ok := providers.Find(id); ok && !preset.Unlisted && string(preset.Via) == hubproto.ProviderClaude {
-					readOnly = true
-				}
-			}
-		}
+	if h.a == nil || h.a.cfg.DataDir == "" {
+		return false, false
 	}
-	return available || h.oneStatus(ctx, hubproto.ProviderCodex).Login == hubproto.LoggedIn, readOnly
+	if _, err := os.Stat(filepath.Join(h.a.cfg.DataDir, "providers", "gpt.off")); !errors.Is(err, os.ErrNotExist) {
+		return false, false
+	}
+	status := h.oneStatus(ctx, hubproto.ProviderCodex)
+	ready := status.Installed && status.Login == hubproto.LoggedIn
+	return ready, ready
 }

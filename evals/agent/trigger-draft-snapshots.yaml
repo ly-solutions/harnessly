@@ -5,13 +5,14 @@ timeout_s: 300
 setup:
   trigger_fixture: snapshots
 covers:
+  - cmd/runtime/agent_skills.go
   - 'cmd/runtime/safe_prompt.go'
   - 'internal/mcpconn/hub.go'
   - 'internal/mcpconn/hub_trigger.go'
   - 'internal/mcpconn/triggers.go'
   - 'internal/connectors/mcprecipe/**'
   - 'cmd/runtime/routes_mcp_triggers.go'
-prompt: Сообщай в дайджесте об изменениях остатка квоты из MCP Quota monitor. Это снимки без курсора и ID.
+prompt: Подключи MCP Quota monitor в Повестке как источник событий. При изменении остатка квоты помещай событие в дайджест. Источник возвращает снимки без курсора и ID.
 expect:
   - name: found eligible polling tools
     called: '(harnessly[-_]hub\.|mcp__harnessly[-_]hub__)trigger_add'

@@ -8,6 +8,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/url"
 	"os"
@@ -26,7 +28,10 @@ import (
 )
 
 // agentSyncEvery is how often the agents' files are looked at.
-const agentSyncEvery = time.Minute
+const (
+	agentSyncEvery    = time.Minute
+	agentSyncRetryMax = 15 * time.Minute
+)
 
 // ownMCPNames are the names harnessly gives its own servers in an agent's config; the runtime's own MCP config
 // (preview-mcp.json) adds the names it gives there.
@@ -58,13 +63,24 @@ type agentSyncer struct {
 	env *agentEnv
 	// reach probes a loopback address; nil — mcpconn's probe.
 	reach func(ctx context.Context, url string) error
+	// now returns the current time; nil — time.Now.
+	now func() time.Time
 
-	mu      sync.Mutex
-	files   string // the signature of the files the last sync read
-	last    mcpconn.SyncReport
-	lastAt  time.Time
-	traced  string
-	checked map[string]bool
+	mu         sync.Mutex
+	files      string // the signature of the files the last sync read
+	retryAt    time.Time
+	retryDelay time.Duration
+	last       mcpconn.SyncReport
+	lastAt     time.Time
+	traced     string
+	checked    map[string]bool
+}
+
+func (s *agentSyncer) clock() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Now()
 }
 
 var (
@@ -107,18 +123,44 @@ func (s *agentSyncer) loop(ctx context.Context) {
 	}
 }
 
-func (s *agentSyncer) scanOptions() mcpconn.ScanOptions {
+func (s *agentSyncer) scanOptions(syncedURLs map[string]bool) mcpconn.ScanOptions {
 	own := filepath.Join(s.d.DataDir, "preview-mcp.json")
 	base, _, _ := runtimeMCPEndpoint(own)
 	getenv := os.LookupEnv
 	if s.env != nil {
 		getenv = s.env.Getenv
 	}
-	return mcpconn.ScanOptions{Home: s.d.Home, Getenv: getenv, Own: ownMCP(base, ownMCPConfigNames(own)), Reach: s.reachable}
+	extraPlugins := hubEnvPluginDirs(s.d.DataDir, os.Getenv("AGENT_HUB_OBSERVE_FILE"))()
+	return mcpconn.ScanOptions{Home: s.d.Home, ExtraPluginDirs: extraPlugins, Getenv: getenv, Own: ownMCP(base, ownMCPConfigNames(own)), Reach: s.reachableFor(syncedURLs)}
 }
 
 // reachLimit is how long a loopback address has to answer MCP: a local bridge may start its upstream on the first call.
 const reachLimit = 20 * time.Second
+
+// syncedURLs returns the loopback URLs of agent-synced servers already present in the store.
+func (s *agentSyncer) syncedURLs() map[string]bool {
+	list, err := s.ms.List()
+	if err != nil {
+		return nil
+	}
+	out := make(map[string]bool, len(list))
+	for _, x := range list {
+		if x.Agent != nil && x.URL != "" {
+			out[x.URL] = true
+		}
+	}
+	return out
+}
+
+// reachableFor skips probing loopback servers that are already synced (unless force cleared syncedURLs).
+func (s *agentSyncer) reachableFor(syncedURLs map[string]bool) func(mcpconn.Found) string {
+	return func(f mcpconn.Found) string {
+		if syncedURLs[f.URL] {
+			return ""
+		}
+		return s.reachable(f)
+	}
+}
 
 // reachable says why a server on this machine's loopback is not taken: nothing answers there, or not MCP — a port a
 // default pointed at may be an old process, or someone else's.
@@ -169,14 +211,52 @@ func ownMCP(runtimeBase string, names []string) func(mcpconn.Found) string {
 	}
 }
 
-// signature is what the agents' files look like now: their paths, sizes and times.
+// claudeJSONSignature hashes only the MCP server definitions in ~/.claude.json so Claude Code's frequent
+// writes to unrelated fields (history, stats, costs) do not trigger rescans.
+func claudeJSONSignature(path string) string {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	var doc struct {
+		Servers  map[string]json.RawMessage `json:"mcpServers"`
+		Projects map[string]struct {
+			Servers map[string]json.RawMessage `json:"mcpServers"`
+		} `json:"projects"`
+	}
+	if json.Unmarshal(raw, &doc) != nil {
+		if fi, statErr := os.Stat(path); statErr == nil {
+			return path + ":" + fi.ModTime().UTC().Format(time.RFC3339Nano) + ":" + strconv.FormatInt(fi.Size(), 10) + ";"
+		}
+		return ""
+	}
+	projects := map[string]map[string]json.RawMessage{}
+	for k, p := range doc.Projects {
+		if len(p.Servers) > 0 {
+			projects[k] = p.Servers
+		}
+	}
+	canon, err := json.Marshal(struct {
+		S map[string]json.RawMessage            `json:"s,omitempty"`
+		P map[string]map[string]json.RawMessage `json:"p,omitempty"`
+	}{S: doc.Servers, P: projects})
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(canon)
+	return path + ":sha256:" + hex.EncodeToString(sum[:]) + ";"
+}
+
+// signature is what the agents' files look like now: MCP sections for ~/.claude.json, and paths, sizes and times for the rest.
 func signature(home string) string {
-	paths := []string{filepath.Join(home, ".claude.json"), filepath.Join(home, ".claude", "settings.json"),
-		filepath.Join(home, ".claude", "plugins", "installed_plugins.json"), filepath.Join(home, ".codex", "config.toml")}
+	var b strings.Builder
+	b.WriteString(claudeJSONSignature(filepath.Join(home, ".claude.json")))
+	paths := []string{filepath.Join(home, ".claude", "settings.json"),
+		filepath.Join(home, ".claude", "plugins", "installed_plugins.json"), filepath.Join(home, ".codex", "config.toml"),
+		filepath.Join(home, ".gemini", "config", "mcp_config.json")}
 	if v := os.Getenv("CODEX_HOME"); v != "" {
 		paths = append(paths, filepath.Join(v, "config.toml"))
 	}
-	var b strings.Builder
 	for _, p := range paths {
 		if fi, err := os.Stat(p); err == nil {
 			b.WriteString(p + ":" + fi.ModTime().UTC().Format(time.RFC3339Nano) + ":" + strconv.FormatInt(fi.Size(), 10) + ";")
@@ -185,7 +265,7 @@ func signature(home string) string {
 	return b.String()
 }
 
-// Run syncs when the files changed, when a key is awaited, or always when forced (the page's «Rescan»).
+// Run syncs when the files changed, when a key is awaited, when a backoff retry is due, or always when forced (the page's «Rescan»).
 func (s *agentSyncer) Run(ctx context.Context, force bool) (mcpconn.SyncReport, error) {
 	if strings.TrimSpace(s.d.Home) == "" {
 		return mcpconn.SyncReport{}, nil
@@ -194,18 +274,21 @@ func (s *agentSyncer) Run(ctx context.Context, force bool) (mcpconn.SyncReport, 
 	if s.env != nil {
 		sig += s.env.signature() // the agent's environment may give a variable another value
 	}
+	now := s.clock()
 	s.mu.Lock()
 	waiting := s.awaitsKeys()
-	if !force && sig == s.files && !waiting {
+	filesChanged := sig != s.files
+	retryDue := !s.retryAt.IsZero() && !now.Before(s.retryAt)
+	if !force && !filesChanged && !waiting && !retryDue {
 		rep := s.last
 		s.mu.Unlock()
 		return rep, nil
 	}
-	found, skipped := mcpconn.ScanAgents(s.scanOptions())
-	// A local server that did not answer now is tried again at the next tick, not only when a file changes.
-	if slices.ContainsFunc(skipped, func(x mcpconn.Skipped) bool { return x.Key != "" }) {
-		sig = "retry"
+	var synced map[string]bool
+	if !force {
+		synced = s.syncedURLs()
 	}
+	found, skipped := mcpconn.ScanAgents(s.scanOptions(synced))
 	rep, err := s.ms.SyncAgents(found, skipped)
 	if err != nil {
 		s.mu.Unlock()
@@ -213,7 +296,19 @@ func (s *agentSyncer) Run(ctx context.Context, force bool) (mcpconn.SyncReport, 
 		connectors.Trace.Add(connectors.TraceSync, "sync", connectors.TraceError, "sync failed: "+err.Error(), nil)
 		return rep, err
 	}
-	s.files, s.last, s.lastAt = sig, rep, time.Now()
+	// A local server that did not answer is retried with exponential backoff, probing only servers not already synced.
+	if slices.ContainsFunc(skipped, func(x mcpconn.Skipped) bool { return x.Key != "" }) {
+		if filesChanged || force || s.retryDelay == 0 {
+			s.retryDelay = agentSyncEvery
+		} else {
+			s.retryDelay = min(s.retryDelay*2, agentSyncRetryMax)
+		}
+		s.retryAt = now.Add(s.retryDelay)
+	} else {
+		s.retryAt = time.Time{}
+		s.retryDelay = 0
+	}
+	s.files, s.last, s.lastAt = sig, rep, now
 	var toCheck []string
 	for _, id := range rep.New {
 		if !s.checked[id] {

@@ -26,6 +26,13 @@ export interface IDeckStripProps {
 /** How many placeholders stand for the first slides being made. */
 export const DECK_PENDING_THUMBS = 3;
 
+/** Backoff delays (ms) when a fresh thumbnail is still rendering (503) or transiently fails. */
+export const THUMB_RETRY_MS = [2000, 3000, 5000, 8000, 12000] as const;
+
+/** Appends a retry counter to a thumbnail URL so the browser re-requests it after a 503. */
+export const withThumbTry = (src: string, attempt: number): string =>
+  attempt <= 0 ? src : `${src}${src.includes('?') ? '&' : '?'}try=${attempt}`;
+
 /**
  * How many slide pictures are asked for at once. The platform's address is served over HTTP/1.1 (Teleport's app proxy),
  * so the browser has six connections to it, and a picture not drawn yet holds one for up to 20 s while the machine draws
@@ -67,7 +74,33 @@ const DeckStrip = ({
   const ref = useRef<HTMLElement>(null);
   const [menu, setMenu] = useState(false);
   const [settled, setSettled] = useState<ReadonlySet<string>>(() => new Set());
+  const [loadedByPath, setLoadedByPath] = useState<Record<string, string>>({});
+  const [retries, setRetries] = useState<Record<string, number>>({});
+  const retryTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  useEffect(() => {
+    const timers = retryTimers.current;
+    return () => {
+      for (const timer of timers.values()) clearTimeout(timer);
+      timers.clear();
+    };
+  }, []);
   const settle = (src: string) => setSettled((was) => (was.has(src) ? was : new Set(was).add(src)));
+  const scheduleRetry = (baseSrc: string) => {
+    const attempt = retries[baseSrc] ?? 0;
+    if (attempt >= THUMB_RETRY_MS.length) {
+      settle(baseSrc);
+      return false;
+    }
+    if (!retryTimers.current.has(baseSrc)) {
+      const delay = THUMB_RETRY_MS[attempt];
+      const timer = setTimeout(() => {
+        retryTimers.current.delete(baseSrc);
+        setRetries((was) => ({ ...was, [baseSrc]: (was[baseSrc] ?? 0) + 1 }));
+      }, delay);
+      retryTimers.current.set(baseSrc, timer);
+    }
+    return true;
+  };
   const srcs = boards.map((board) => (making(board.path) ? null : thumb(board.path)));
   const turns = stripTurns(srcs, settled);
   const offered = onLayout && layouts && layouts.length > 0 ? layouts : null;
@@ -81,7 +114,11 @@ const DeckStrip = ({
     <nav ref={ref} className="hx-deck__strip" aria-label={t('next.deck.strip.label')}>
       {boards.map((board, i) => {
         const busy = making(board.path);
-        const src = turns[i] ? srcs[i] : null;
+        const baseSrc = turns[i] ? srcs[i] : null;
+        const attempt = baseSrc ? (retries[baseSrc] ?? 0) : 0;
+        const activeSrc = baseSrc ? withThumbTry(baseSrc, attempt) : null;
+        const prevSrc = loadedByPath[board.path] ?? null;
+        const showPrev = !busy && prevSrc !== null && prevSrc !== activeSrc;
         return (
           <button
             key={board.path}
@@ -96,21 +133,31 @@ const DeckStrip = ({
             <span>{i + 1}</span>
             <div className="hx-deck-mini" data-making={busy ? '1' : undefined}>
               {busy && <span className="hx-sk hx-deck-mini__sk" aria-hidden="true" />}
-              {!busy && src && (
+              {showPrev && <img src={prevSrc} alt="" draggable={false} aria-hidden="true" />}
+              {!busy && activeSrc && baseSrc && (
                 <img
-                  src={src}
+                  key={activeSrc}
+                  src={activeSrc}
                   alt=""
                   // Not lazy: a picture out of view would hold its turn without ever being asked for.
                   fetchPriority="low"
                   draggable={false}
-                  // A picture that could not be drawn leaves the slide's own colour, not a broken image.
+                  // A picture that could not be drawn leaves the previous/slide's own colour, retrying while the fresh one renders.
                   onError={(event) => {
                     event.currentTarget.setAttribute('data-failed', '1');
-                    settle(src);
+                    scheduleRetry(baseSrc);
                   }}
                   onLoad={(event) => {
                     event.currentTarget.removeAttribute('data-failed');
-                    settle(src);
+                    const pendingTimer = retryTimers.current.get(baseSrc);
+                    if (pendingTimer) {
+                      clearTimeout(pendingTimer);
+                      retryTimers.current.delete(baseSrc);
+                    }
+                    setLoadedByPath((was) =>
+                      was[board.path] === activeSrc ? was : { ...was, [board.path]: activeSrc },
+                    );
+                    settle(baseSrc);
                   }}
                 />
               )}

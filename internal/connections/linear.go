@@ -3,7 +3,6 @@ package connections
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/url"
 	"regexp"
 	"sort"
@@ -159,12 +158,6 @@ type linearIssue struct {
 	} `json:"comments"`
 }
 
-// linearError is an error the GraphQL API reported in its answer.
-type linearError struct{ msg string }
-
-func (e *linearError) Error() string { return "linear: " + e.msg }
-func (e *linearError) Unwrap() error { return ErrUnreachable }
-
 // gql runs one query. Linear answers errors with status 200 or 400 and an errors list, so the body is read first.
 func (c *linearClient) gql(ctx context.Context, query string, vars map[string]any, out any) error {
 	if c.token == "" {
@@ -198,11 +191,21 @@ func (c *linearClient) gql(ctx context.Context, query string, vars map[string]an
 		low := strings.ToLower(e.Message + " " + e.Extensions.Type + " " + e.Extensions.Code)
 		switch {
 		case res.Status == 401 || res.Status == 403 || strings.Contains(low, "authentication") || strings.Contains(low, "forbidden"):
-			return fmt.Errorf("%w: linear refused the key", ErrDenied)
+			return &RejectedError{Message: cleanServiceMessage(e.Message, c.token), reason: ErrDenied}
 		case strings.Contains(low, "not found"):
-			return fmt.Errorf("%w: linear: %s", ErrNotFound, e.Message)
+			return &RejectedError{Message: cleanServiceMessage(e.Message, c.token), reason: ErrNotFound}
 		}
-		return &linearError{msg: e.Message}
+		reason := ErrServiceResponse
+		if err := StatusErr(res); err != nil {
+			reason = err.(*RejectedError).Unwrap()
+		}
+		switch strings.ToLower(e.Extensions.Code) {
+		case "bad_user_input", "graphql_validation_failed", "graphql_parse_failed":
+			reason = ErrBadRequest
+		case "ratelimited", "rate_limited":
+			reason = ErrRateLimited
+		}
+		return &RejectedError{Message: cleanServiceMessage(e.Message, c.token), reason: reason}
 	}
 	if err := StatusErr(res); err != nil {
 		return err

@@ -1,0 +1,81 @@
+{
+  "filterPrompt": "90604a5138",
+  "segmentPrompt": "c9086d5bc8",
+  "models": {
+    "batch:chat": "openai/gpt-6-luna",
+    "batch:muted": "openai/gpt-6-luna",
+    "filter:A": "anthropic/claude-haiku-5.5+think",
+    "filter:B": "openai/gpt-6-luna",
+    "filter:chat": "anthropic/claude-haiku-5.5"
+  },
+  "k": 3,
+  "scores": {
+    "batch:chat": {
+      "all": 0.92,
+      "all-important": 1,
+      "all-noise": 1,
+      "live-run": 1,
+      "multi-topic": 1,
+      "needle": 0.75,
+      "spread": 0.75,
+      "two-cases": 1
+    },
+    "batch:muted": {
+      "all": 0.92,
+      "all-important": 1,
+      "all-noise": 1,
+      "live-run": 1,
+      "multi-topic": 1,
+      "needle": 0.75,
+      "spread": 0.75,
+      "two-cases": 1
+    },
+    "filter:A": {
+      "all": 0.851,
+      "calendar-important": 0.96,
+      "calendar-noise": 0.627,
+      "crm-important": 0.987,
+      "crm-noise": 1,
+      "errors-important": 1,
+      "errors-noise": 0.56,
+      "grafana-important": 1,
+      "grafana-noise": 0.347,
+      "telegram-important": 1,
+      "telegram-noise": 0.893,
+      "tracker-important": 1,
+      "tracker-noise": 0.84
+    },
+    "filter:B": {
+      "all": 0.819,
+      "calendar-important": 0.68,
+      "calendar-noise": 0.867,
+      "crm-important": 0.92,
+      "crm-noise": 0.96,
+      "errors-important": 1,
+      "errors-noise": 0.347,
+      "grafana-important": 1,
+      "grafana-noise": 0.427,
+      "telegram-important": 1,
+      "telegram-noise": 0.84,
+      "tracker-important": 1,
+      "tracker-noise": 0.787
+    },
+    "filter:chat": {
+      "all": 0.768,
+      "calendar-important": 1,
+      "calendar-noise": 0.147,
+      "crm-important": 1,
+      "crm-noise": 0.987,
+      "errors-important": 1,
+      "errors-noise": 0.333,
+      "grafana-important": 1,
+      "grafana-noise": 0.32,
+      "telegram-important": 1,
+      "telegram-noise": 0.88,
+      "tracker-important": 1,
+      "tracker-noise": 0.547
+    }
+  },
+  "costUsd": 0.1435,
+  "at": "2026-12-06T04:39:51Z"
+}

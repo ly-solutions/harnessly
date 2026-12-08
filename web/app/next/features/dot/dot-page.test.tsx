@@ -4,10 +4,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DotPage from '@/next/features/dot/dot-page';
 import * as dotApi from '@/next/features/dot/api';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
 
 vi.mock('@/next/features/dot/api', () => ({
   fetchDotState: vi.fn(),
+  markDotRead: vi.fn().mockResolvedValue(undefined),
+  fetchDigestSettings: vi.fn().mockResolvedValue([]),
   updateDotWatchChoice: vi.fn(),
   openDotThreadConversation: vi.fn(),
   sendDotMessage: vi.fn(),
@@ -15,6 +21,14 @@ vi.mock('@/next/features/dot/api', () => ({
   setDotPaused: vi.fn(),
   createDotWatchItem: vi.fn(),
   deleteDotWatchItem: vi.fn(),
+  // A hub without cases: the focus stays the old one, from the feed.
+  fetchCaseFocus: vi.fn().mockRejectedValue(new Error('dot 404')),
+  fetchDotRail: vi.fn().mockRejectedValue(new Error('dot 404')),
+  fetchDotRoutines: vi.fn().mockResolvedValue({ routines: [] }),
+  fetchDotRoutineRuns: vi.fn().mockResolvedValue({ runs: [] }),
+  dismissCaseFocus: vi.fn(),
+  snoozeCaseAlert: vi.fn(),
+  markDotMessage: vi.fn(),
 }));
 
 describe('DotPage', () => {
@@ -35,6 +49,180 @@ describe('DotPage', () => {
       addEventListener: () => undefined,
       removeEventListener: () => undefined,
     })) as unknown as typeof window.matchMedia;
+  });
+
+  const feedMessages: dotApi.IDotMessage[] = [
+    { id: 'm1', userId: 'u1', role: 'dot', body: 'Ранее', sourceKind: 'own', createdAt: 100 },
+    { id: 'm2', userId: 'u1', role: 'dot', body: 'Второе', sourceKind: 'own', createdAt: 200 },
+    { id: 'm3', userId: 'u1', role: 'dot', body: 'Третье', sourceKind: 'own', createdAt: 300 },
+  ];
+
+  const mockFeed = (readThrough: dotApi.IDotReadCursor, messages = feedMessages) => {
+    vi.mocked(dotApi.fetchDotState).mockResolvedValue({
+      activeSlots: 0,
+      maxSlots: 2,
+      paused: false,
+      messages,
+      watchItems: [],
+      readThrough,
+    });
+  };
+
+  it.each(['message', 'digest', 'read'] as const)('positions the feed on open: %s', async (kind) => {
+    const messages =
+      kind === 'digest'
+        ? [
+            feedMessages[0],
+            {
+              ...feedMessages[1],
+              body: 'Доброе утро',
+              result: { kind: 'daily_digest' as const, sections: [{ title: 'Работа', points: [] }] },
+            },
+            feedMessages[2],
+          ]
+        : feedMessages;
+    mockFeed(messages[kind === 'read' ? 2 : 0], messages);
+    const height = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(980);
+    const geometry = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      return { top: this.classList.contains('hx-dot__new') ? 360 : 0 } as DOMRect;
+    });
+    try {
+      const { container } = render(<DotPage />);
+      await screen.findByText('Третье');
+      const feed = container.querySelector('.hx-dot__feed')!;
+      expect(feed.scrollTop).toBe(kind === 'read' ? 980 : 360);
+      const divider = screen.queryByText(/^Новое · 2(?:$| · )/);
+      if (kind === 'read') {
+        expect(divider).toBeNull();
+      } else {
+        expect(divider?.parentElement?.querySelector('[data-dot-read-id]')?.id).toBe('dot-message-m2');
+        if (kind === 'digest') {
+          expect(divider?.textContent).toMatch(/^Новое · 2 · /);
+          expect(divider?.parentElement?.textContent).toContain('Доброе утро');
+          expect(divider?.parentElement?.querySelector('.hx-dot__time')).toBeNull();
+        }
+      }
+    } finally {
+      height.mockRestore();
+      geometry.mockRestore();
+    }
+  });
+
+  it('leaves room to align a short unread tail with the top of the feed', async () => {
+    mockFeed(feedMessages[1]);
+    const height = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(500);
+    const client = vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(300);
+    const geometry = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      return { top: this.classList.contains('hx-dot__new') ? 400 : 0 } as DOMRect;
+    });
+    try {
+      const { container } = render(<DotPage />);
+      await screen.findByText('Новое · 1');
+      expect(container.querySelector('.hx-dot__feed')?.scrollTop).toBe(400);
+      expect(container.querySelector<HTMLElement>('.hx-dot__stream > div:last-child')?.style.height).toBe(
+        '200px',
+      );
+    } finally {
+      height.mockRestore();
+      client.mockRestore();
+      geometry.mockRestore();
+    }
+  });
+
+  it('keeps the previous rows when the next unread window loads', async () => {
+    const initial: dotApi.IDotState = {
+      activeSlots: 0,
+      maxSlots: 2,
+      paused: false,
+      messages: feedMessages.slice(0, 2),
+      watchItems: [],
+      windowStart: 'm1',
+      unreadAfterWindow: 1,
+    };
+    vi.mocked(dotApi.fetchDotState)
+      .mockResolvedValueOnce(initial)
+      .mockResolvedValueOnce({
+        ...initial,
+        messages: feedMessages.slice(1),
+        windowStart: 'm2',
+        unreadAfterWindow: 0,
+      });
+    const { container } = render(<DotPage />);
+    expect(await screen.findByText(/^Новое · 3/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Вниз · новых:/ })).toBeTruthy();
+    fireEvent.scroll(container.querySelector('.hx-dot__feed')!);
+    expect(await screen.findByText('Третье')).toBeTruthy();
+    expect(screen.getByText('Ранее')).toBeTruthy();
+    expect(screen.getAllByText('Второе')).toHaveLength(1);
+    expect(dotApi.fetchDotState).toHaveBeenLastCalledWith({ from: 'm2' });
+  });
+
+  it('replaces an acted-on case card from the cached prefix with its live revision', async () => {
+    const old = { ...feedMessages[0], watchItemId: 'case-1', caseVersion: 1 };
+    const first = {
+      activeSlots: 0,
+      maxSlots: 2,
+      paused: false,
+      messages: [old, feedMessages[1]],
+      watchItems: [],
+      windowStart: old.id,
+      unreadAfterWindow: 1,
+    };
+    vi.mocked(dotApi.fetchDotState)
+      .mockResolvedValueOnce(first)
+      .mockResolvedValueOnce({
+        ...first,
+        messages: [feedMessages[1], { ...feedMessages[2], watchItemId: old.watchItemId, caseVersion: 2 }],
+        windowStart: 'm2',
+        unreadAfterWindow: 0,
+      });
+    const { container } = render(<DotPage />);
+    expect(await screen.findByText('Ранее')).toBeTruthy();
+    fireEvent.scroll(container.querySelector('.hx-dot__feed')!);
+    expect(await screen.findByText('Третье')).toBeTruthy();
+    expect(screen.queryByText('Ранее')).toBeNull();
+  });
+
+  it('marks only intersecting rows and debounces the latest cursor', async () => {
+    mockFeed(feedMessages[0]);
+    let callback: IntersectionObserverCallback;
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(fn: IntersectionObserverCallback) {
+          callback = fn;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const { container } = render(<DotPage />);
+    await screen.findByText('Третье');
+    expect(dotApi.markDotRead).not.toHaveBeenCalled();
+    vi.useFakeTimers();
+    const [first, second, third] = container.querySelectorAll('[data-dot-read-id]');
+    const intersect = (target: Element, isIntersecting: boolean) => {
+      callback([{ target, isIntersecting } as IntersectionObserverEntry], {} as IntersectionObserver);
+    };
+    act(() => {
+      intersect(first, true);
+      intersect(third, false);
+      vi.advanceTimersByTime(600);
+    });
+    expect(dotApi.markDotRead).not.toHaveBeenCalled();
+    act(() => {
+      intersect(second, true);
+      vi.advanceTimersByTime(300);
+      intersect(third, true);
+      vi.advanceTimersByTime(449);
+    });
+    expect(dotApi.markDotRead).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(1));
+    expect(dotApi.markDotRead).toHaveBeenCalledExactlyOnceWith('m3', 300);
   });
 
   it('renders Dot messages, sends a reply, starts a work action in a thread, and pauses via right pane', async () => {
@@ -469,5 +657,126 @@ describe('DotPage', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('marks a card from its menu and withdraws the mark (HRN-2053)', async () => {
+    const card = {
+      id: 'c1',
+      userId: 'u1',
+      role: 'dot',
+      body: 'Скидка в чате соседей',
+      sourceKind: 'external',
+      createdAt: 100,
+    } as const;
+    vi.mocked(dotApi.fetchDotState).mockResolvedValue({
+      paused: false,
+      activeSlots: 0,
+      maxSlots: 2,
+      watchItems: [],
+      messages: [{ ...card }],
+    });
+    vi.mocked(dotApi.markDotMessage).mockResolvedValueOnce({ message: { ...card, feedback: 'not_mine' } });
+    render(<DotPage />);
+    fireEvent.contextMenu(await screen.findByText('Скидка в чате соседей'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Не моё' }));
+    await waitFor(() => expect(dotApi.markDotMessage).toHaveBeenCalledExactlyOnceWith('c1', 'not_mine'));
+    vi.mocked(dotApi.markDotMessage).mockResolvedValueOnce({ message: { ...card } });
+    fireEvent.contextMenu(screen.getByText('Скидка в чате соседей'));
+    const marked = await screen.findByRole('button', { name: '✓ Не моё' });
+    expect(marked.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(marked);
+    await waitFor(() => expect(dotApi.markDotMessage).toHaveBeenLastCalledWith('c1', null));
+  });
+
+  it('edits and sends a daily digest point draft inline without duplicating bottom actions (HRN-2066)', async () => {
+    const digestMsg: dotApi.IDotMessage = {
+      id: 'dg1',
+      userId: 'u1',
+      role: 'dot',
+      body: 'Доброе утро. Вот что важно на сегодня.',
+      sourceKind: 'external',
+      createdAt: 1765173840000,
+      result: {
+        kind: 'daily_digest',
+        sections: [
+          {
+            title: 'Кому ответить',
+            points: [
+              {
+                label: 'Тимофей ждёт ответ по статистике.',
+                text: 'Процент 84% считается от 189 оплаченных гостей.',
+                area: 'work',
+                source: 'Организатор Тимофей',
+                url: 'https://t.me/c/123/45',
+                at: '2026-12-08T02:38:00+03:00',
+                action: 'Открыть вопрос Тимофея',
+                draft: {
+                  recipient: 'Организатор Тимофей',
+                  text: 'Привет! 84% считается от оплаченных гостей.',
+                  chatId: '-100123456',
+                  actionId: 'digest_send_0',
+                },
+              },
+            ],
+          },
+        ],
+      },
+      actions: [
+        {
+          id: 'digest_send_0',
+          kind: 'send_tg',
+          label: 'Отправить в Telegram',
+          primary: true,
+          doneText: 'Отправлено в Telegram',
+          payload: '-100123456',
+        },
+      ],
+    };
+    vi.mocked(dotApi.fetchDotState).mockResolvedValue({
+      paused: false,
+      activeSlots: 0,
+      maxSlots: 2,
+      watchItems: [],
+      messages: [digestMsg],
+    });
+    vi.mocked(dotApi.runDotAction).mockResolvedValueOnce({
+      message: {
+        ...digestMsg,
+        result: {
+          ...digestMsg.result!,
+          sections: [
+            {
+              ...digestMsg.result!.sections![0],
+              points: [
+                {
+                  ...digestMsg.result!.sections![0].points[0],
+                  draft: {
+                    ...digestMsg.result!.sections![0].points[0].draft!,
+                    text: 'Тимофей, привет! 84% от 189 оплаченных.',
+                  },
+                },
+              ],
+            },
+          ],
+        },
+        actions: [{ ...digestMsg.actions![0], done: true }],
+      },
+    });
+    render(<DotPage />);
+    const textarea = (await screen.findByLabelText('Черновик — Организатор Тимофей')) as HTMLTextAreaElement;
+    expect(textarea.value).toBe('Привет! 84% считается от оплаченных гостей.');
+    // Bottom .hx-dot__draft-actions must not duplicate digest_send_0.
+    expect(screen.getAllByRole('button', { name: 'Отправить — Организатор Тимофей' })).toHaveLength(1);
+    fireEvent.change(textarea, { target: { value: 'Тимофей, привет! 84% от 189 оплаченных.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить — Организатор Тимофей' }));
+    await waitFor(() =>
+      expect(dotApi.runDotAction).toHaveBeenCalledExactlyOnceWith(
+        'dg1',
+        'digest_send_0',
+        'Отправлено в Telegram',
+        'Тимофей, привет! 84% от 189 оплаченных.',
+      ),
+    );
+    expect(await screen.findByText('Отправил в Telegram · Организатор Тимофей')).toBeTruthy();
   });
 });

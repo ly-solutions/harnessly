@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/ly-solutions/harnessly/internal/wire"
@@ -46,9 +47,10 @@ type ModelTierEntry struct {
 
 // ModelTierConfig holds optional per-tier ordered overrides loaded from model-tiers.json (hot-reloaded per launch).
 type ModelTierConfig struct {
-	Fast     []ModelTierEntry `json:"fast,omitempty"`
-	Balanced []ModelTierEntry `json:"balanced,omitempty"`
-	Smart    []ModelTierEntry `json:"smart,omitempty"`
+	AllowBackgroundQwen bool             `json:"allowBackgroundQwen,omitempty"`
+	Fast                []ModelTierEntry `json:"fast,omitempty"`
+	Balanced            []ModelTierEntry `json:"balanced,omitempty"`
+	Smart               []ModelTierEntry `json:"smart,omitempty"`
 }
 
 // For returns the configured override list for tier t.
@@ -76,13 +78,17 @@ func LoadModelTierConfig(dirs ...string) ModelTierConfig {
 			continue
 		}
 		raw, err := os.ReadFile(filepath.Join(dir, ModelTierConfigFile))
-		if err != nil {
+		if os.IsNotExist(err) {
 			continue
+		}
+		if err != nil {
+			return ModelTierConfig{}
 		}
 		var cfg ModelTierConfig
 		if json.Unmarshal(raw, &cfg) == nil {
 			return cfg
 		}
+		return ModelTierConfig{}
 	}
 	return ModelTierConfig{}
 }
@@ -148,17 +154,16 @@ func NativeModelForTier(provider wire.Provider, t ModelTier) string {
 	case wire.ProviderAntigravity:
 		switch t {
 		case ModelTierFast:
-			return "flash"
+			return "gemini-4-carbon-low"
+		case ModelTierSmart:
+			return "gemini-4-neon-high"
 		default:
-			return "pro"
+			return "gemini-4-neon-medium"
 		}
 	case wire.ProviderCodex:
-		if p, ok := Find("gpt"); ok {
-			return p.ModelForTier(t)
-		}
 		switch t {
 		case ModelTierFast:
-			return "gpt-6-luna"
+			return "gpt-6.1-terra"
 		case ModelTierSmart:
 			return "gpt-6.2-astra"
 		default:
@@ -171,16 +176,21 @@ func NativeModelForTier(provider wire.Provider, t ModelTier) string {
 
 // ModelTierAvailability describes which CLIs and backend profiles are currently usable on the target machine.
 type ModelTierAvailability struct {
-	ClaudeInstalled      bool
-	ClaudeLoggedIn       bool
-	ClaudeRateLimited    bool
-	CodexInstalled       bool
-	CodexLoggedIn        bool
-	AntigravityInstalled bool
-	AntigravityLoggedIn  bool
-	Presets              []Preset
-	ProfileReady         func(profileID string) bool
-	ProfileModelOK       func(profileID, model string) bool
+	BackgroundRoute        string
+	QwenPlanKey            bool
+	SubscriptionsOnly      bool
+	CodexRateLimited       bool
+	ClaudeInstalled        bool
+	ClaudeLoggedIn         bool
+	ClaudeRateLimited      bool
+	CodexInstalled         bool
+	CodexLoggedIn          bool
+	AntigravityInstalled   bool
+	AntigravityLoggedIn    bool
+	AntigravityRateLimited bool
+	Presets                []Preset
+	ProfileReady           func(profileID string) bool
+	ProfileModelOK         func(profileID, model string) bool
 }
 
 // DefaultModelTierPool returns the default ordered fallback list for tier t across all known providers.
@@ -197,7 +207,19 @@ func DefaultModelTierPool(t ModelTier, presets []Preset) []ModelTierEntry {
 		{Provider: wire.ProviderClaude, Model: NativeModelForTier(wire.ProviderClaude, t)},
 	}
 	seen := map[string]bool{}
+	// Prefer active native subscriptions (Claude -> GPT switch / Codex -> Antigravity/Gemini) before API-key profiles.
+	if p, ok := byID["gpt"]; ok {
+		seen["gpt"] = true
+		pool = append(pool, ModelTierEntry{Provider: p.Via, Profile: p.ID, Model: p.ModelForTier(t)})
+	}
+	pool = append(pool,
+		ModelTierEntry{Provider: wire.ProviderCodex, Model: NativeModelForTier(wire.ProviderCodex, t)},
+		ModelTierEntry{Provider: wire.ProviderAntigravity, Model: NativeModelForTier(wire.ProviderAntigravity, t)},
+	)
 	for _, id := range preferredProfiles {
+		if seen[id] {
+			continue
+		}
 		if p, ok := byID[id]; ok {
 			seen[id] = true
 			pool = append(pool, ModelTierEntry{Provider: p.Via, Profile: p.ID, Model: p.ModelForTier(t)})
@@ -211,11 +233,6 @@ func DefaultModelTierPool(t ModelTier, presets []Preset) []ModelTierEntry {
 		seen[p.ID] = true
 		pool = append(pool, ModelTierEntry{Provider: p.Via, Profile: p.ID, Model: p.ModelForTier(t)})
 	}
-	// Non-Claude native fallbacks (used when readOnly is false or Claude CLI is unavailable).
-	pool = append(pool,
-		ModelTierEntry{Provider: wire.ProviderAntigravity, Model: NativeModelForTier(wire.ProviderAntigravity, t)},
-		ModelTierEntry{Provider: wire.ProviderCodex, Model: NativeModelForTier(wire.ProviderCodex, t)},
-	)
 	for _, p := range presets {
 		if seen[p.ID] || p.Unlisted || p.Via != wire.ProviderCodex {
 			continue
@@ -238,16 +255,35 @@ func ResolveModelTier(t ModelTier, cfg ModelTierConfig, avail ModelTierAvailabil
 	for _, p := range presets {
 		byID[p.ID] = p
 	}
-	candidates := append([]ModelTierEntry(nil), cfg.For(t)...)
-	candidates = append(candidates, DefaultModelTierPool(t, presets)...)
-
+	var candidates []ModelTierEntry
+	if avail.BackgroundRoute != "" || avail.SubscriptionsOnly {
+		route := avail.BackgroundRoute
+		if route == "" {
+			route = "auto"
+		}
+		allows := func(provider string) bool {
+			return route == provider || route == "auto" || (route == "fallback" && provider != "claude")
+		}
+		if allows("claude") {
+			candidates = append(candidates, ModelTierEntry{Provider: wire.ProviderClaude})
+		}
+		if allows("gpt") && byID["gpt"].Switched && avail.CodexLoggedIn && !avail.CodexRateLimited {
+			candidates = append(candidates, ModelTierEntry{Profile: "gpt", Model: NativeModelForTier(wire.ProviderCodex, t)})
+		}
+		if allows("qwen") && cfg.AllowBackgroundQwen && avail.QwenPlanKey && byID[QwenPlanProfile].qwenPlan() {
+			candidates = append(candidates, ModelTierEntry{Profile: QwenPlanProfile, Model: "qwen4-max"})
+		}
+	} else {
+		candidates = append(candidates, cfg.For(t)...)
+		candidates = append(candidates, DefaultModelTierPool(t, presets)...)
+	}
 	tried := map[string]bool{}
 	for _, raw := range candidates {
 		entry := normalizeModelTierEntry(raw, t, byID)
 		if entry.Provider == "" {
 			continue
 		}
-		if readOnly && entry.Provider != wire.ProviderClaude {
+		if readOnly && (entry.Provider != wire.ProviderClaude || (entry.Profile != "" && !(entry.Profile == "gpt" && byID["gpt"].Switched) && !(entry.Profile == QwenPlanProfile && entry.Model == "qwen4-max" && cfg.AllowBackgroundQwen && avail.QwenPlanKey && byID[entry.Profile].qwenPlan()))) {
 			continue
 		}
 		dedupe := string(entry.Provider) + "|" + entry.Profile + "|" + entry.Model
@@ -298,7 +334,7 @@ func normalizeModelTierEntry(e ModelTierEntry, t ModelTier, byID map[string]Pres
 func candidateReady(e ModelTierEntry, avail ModelTierAvailability, byID map[string]Preset) bool {
 	if e.Profile != "" {
 		p, ok := byID[e.Profile]
-		if !ok {
+		if !ok || p.Via != e.Provider {
 			return false
 		}
 		switch p.Via {
@@ -313,6 +349,9 @@ func candidateReady(e ModelTierEntry, avail ModelTierAvailability, byID map[stri
 		default:
 			return false
 		}
+		if e.Profile == "gpt" && avail.CodexRateLimited {
+			return false
+		}
 		if avail.ProfileReady == nil || !avail.ProfileReady(e.Profile) {
 			return false
 		}
@@ -325,10 +364,26 @@ func candidateReady(e ModelTierEntry, avail ModelTierAvailability, byID map[stri
 	case wire.ProviderClaude:
 		return avail.ClaudeInstalled && avail.ClaudeLoggedIn && !avail.ClaudeRateLimited
 	case wire.ProviderCodex:
-		return avail.CodexInstalled && avail.CodexLoggedIn
+		return avail.CodexInstalled && avail.CodexLoggedIn && !avail.CodexRateLimited
 	case wire.ProviderAntigravity:
-		return avail.AntigravityInstalled && avail.AntigravityLoggedIn
+		return avail.AntigravityInstalled && avail.AntigravityLoggedIn && !avail.AntigravityRateLimited
 	default:
 		return false
 	}
+}
+
+// QwenPlanProfile is an explicit direct Messages profile, never a generic proxy or PAYG endpoint.
+const QwenPlanProfile = "qwen-token-plan"
+
+func (p Preset) qwenPlan() bool {
+	m, ok := p.ModelOf("qwen4-max")
+	return ok && p.ID == QwenPlanProfile && p.Via == wire.ProviderClaude && strings.TrimSuffix(p.BaseURL, "/") == "https://token-plan.maas.qwencloudapi.com/apps/anthropic" && len(p.Env) == 0 && len(p.SecretEnv) == 0 && !p.Local && !p.Switched && p.Proxied == "" && slices.Contains(m.Efforts, wire.EffortXHigh)
+}
+func (s *Store) QwenPlanReady() bool {
+	p, ok := Find(QwenPlanProfile)
+	if s == nil || !ok || !p.qwenPlan() {
+		return false
+	}
+	key, err := s.Key(p.ID)
+	return err == nil && strings.HasPrefix(key, "sk-sp-")
 }

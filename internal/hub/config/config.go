@@ -306,6 +306,8 @@ type Config struct {
 	LaunchToken string
 	// InboxTriageToken is a separate service credential; it cannot start conversations.
 	InboxTriageToken string
+	// DotFilterKey is the OpenRouter key of Metis's cheap filter on the hub; empty: machines judge.
+	DotFilterKey string
 	// RolloutToken (HUB_ROLLOUT_TOKEN, 32 characters or more) opens POST /api/rollout, the pipeline's word that a rollout
 	// of the hub or of the runtimes starts or ends (internal/hub/rollout); empty keeps the route shut.
 	RolloutToken           string
@@ -1020,7 +1022,7 @@ func Load(lookup func(string) (string, bool)) (*Config, error) {
 	default:
 		bad("HUB_AUTOMATIONS must be on or off")
 	}
-	c.AutomationsSecret, c.AutomationsPortEnv = get("HUB_AUTOMATIONS_SECRET"), def("HUB_AUTOMATIONS_PORT_ENV", "AGENT_REPORT_PORT")
+	c.AutomationsSecret, c.AutomationsPortEnv = get("HUB_AUTOMATIONS_SECRET"), def("HUB_AUTOMATIONS_PORT_ENV", "HARNESS_AGENT_REPORT_PORT")
 	c.AutomationsTokenEnv = def("HUB_AUTOMATIONS_TOKEN_ENV", "HARNESS_AUTOMATION_RESULT_TOKEN")
 	if c.RolloutToken = get("HUB_ROLLOUT_TOKEN"); c.RolloutToken != "" && len(c.RolloutToken) < 32 {
 		bad("HUB_ROLLOUT_TOKEN must be 32 characters or more")
@@ -1032,6 +1034,7 @@ func Load(lookup func(string) (string, bool)) (*Config, error) {
 		(len(c.InboxTriageToken) < 32 || c.InboxTriageToken == c.LaunchToken) {
 		bad("HUB_INBOX_TRIAGE_TOKEN must be at least 32 characters and distinct from HUB_LAUNCH_TOKEN")
 	}
+	c.DotFilterKey = strings.TrimSpace(get("HUB_DOT_FILTER_OPENROUTER_KEY"))
 	c.AutomationsNotifyURL, c.AutomationsNotifyToken = strings.TrimRight(get("HUB_AUTOMATIONS_NOTIFY_URL"), "/"), get("HUB_AUTOMATIONS_NOTIFY_TOKEN")
 	if c.RoutinesModel = strings.TrimSpace(get("HUB_ROUTINES_MODEL")); c.RoutinesModel == "" {
 		c.RoutinesModel = "sonnet"

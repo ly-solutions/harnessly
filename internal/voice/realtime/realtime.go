@@ -72,9 +72,12 @@ type Config struct {
 	// Handoff hears every task the voice handed over (step "task") and every result told back for one (step
 	// "result"), with the call's mode: the runtime writes them into its journal.
 	Handoff func(step, mode, task, text string)
-	// Notes gives the person's agents' notes about them for the chat a call was opened from (MemoryNotes of its
-	// project); nil gives none.
+	// Notes gives the person's agents' notes about them for the chat a call was opened from (or across all memory
+	// folders for assistant/ChatGPT calls); nil gives none.
 	Notes func(conv string) []string
+	// History gives the recent spoken/typed turns of an ongoing talk (assistant talk.json or ChatGPT chat) when the
+	// caller did not supply them directly; nil gives none.
+	History func(mode, conv string) []HistoryLine
 	// Primed hears the sizes of what a call started knowing (Primer.Sizes): the runtime journals them, never the words.
 	Primed func(route string, sizes map[string]int)
 	// Relayed hears how the machine's own connection of a call over the machine goes (relay.go): its states, the
@@ -356,6 +359,8 @@ type CallInput struct {
 	Conv string `json:"conv"`
 	// Screen is what is in front of the person (Primer.Screen).
 	Screen string `json:"screen"`
+	// History is recent turns from before this call began (oldest first); when empty, Config.History may fill it.
+	History []HistoryLine `json:"history,omitempty"`
 	// Delivery and Effort of this call; empty takes the settings'.
 	Delivery string `json:"delivery"`
 	Effort   string `json:"effort"`
@@ -426,9 +431,12 @@ func (s *Service) Start(ctx context.Context, in CallInput) (*Started, error) {
 		Effort:   pick(in.Effort, st.Effort, Efforts),
 	}
 	instructions := Instructions(mode, in.Context, style)
-	primer := Primer{About: st.About, Screen: in.Screen}
-	if st.notesOn() && s.cfg.Notes != nil && in.Conv != "" {
+	primer := Primer{About: st.About, Screen: in.Screen, History: in.History}
+	if st.notesOn() && s.cfg.Notes != nil {
 		primer.Notes = s.cfg.Notes(in.Conv)
+	}
+	if len(primer.History) == 0 && s.cfg.History != nil {
+		primer.History = s.cfg.History(mode, in.Conv)
 	}
 	if s.cfg.Primed != nil {
 		s.cfg.Primed(r, primer.Sizes())

@@ -20,6 +20,7 @@ import (
 
 type coreLayouts struct {
 	store   *state.Store
+	cache   *layoutTabsCache
 	claude  *claude.Detector
 	history *history.Store
 }
@@ -44,6 +45,9 @@ func (l coreLayouts) Workspaces() []status.Workspace {
 }
 
 func (l coreLayouts) Tabs(wsID string) ([]status.Tab, bool) {
+	if l.cache != nil {
+		return l.cache.Tabs(wsID)
+	}
 	layout := l.store.Layout(wsID)
 	if layout == nil {
 		return nil, false
@@ -56,6 +60,11 @@ func (l coreLayouts) Tabs(wsID string) ([]status.Tab, bool) {
 }
 
 func (l coreLayouts) UpdateTabCliStatus(session, cliState string, dismissedAt status.Opt[float64], lastEventName string) error {
+	dismissed, event := cliStatusArgs(dismissedAt, lastEventName)
+	return l.store.UpdateTabCliStatus(session, cliState, dismissed, event)
+}
+
+func cliStatusArgs(dismissedAt status.Opt[float64], lastEventName string) (*any, any) {
 	var dismissed *any
 	if dismissedAt.Set {
 		var v any
@@ -68,7 +77,7 @@ func (l coreLayouts) UpdateTabCliStatus(session, cliState string, dismissedAt st
 	if lastEventName != "" {
 		event = lastEventName
 	}
-	return l.store.UpdateTabCliStatus(session, cliState, dismissed, event)
+	return dismissed, event
 }
 
 func optAny(o status.Opt[string]) *any {
@@ -86,16 +95,53 @@ func (l coreLayouts) UpdateTabAgentState(session, provider string, sessionID, js
 		SessionID: optAny(sessionID), JsonlPath: optAny(jsonlPath), Summary: optAny(summary), LastUserMessage: optAny(lastUser)})
 }
 
+func (l coreLayouts) ApplyTabUpdates(updates []status.TabUpdate) error {
+	ops := make([]state.TabBatchOp, 0, len(updates))
+	for _, u := range updates {
+		switch u.Kind {
+		case status.TabUpdateCliStatus:
+			dismissed, event := cliStatusArgs(u.DismissedAt, u.LastEventName)
+			ops = append(ops, state.TabBatchOp{
+				SessionName:   u.Session,
+				Kind:          state.TabBatchCliStatus,
+				CliState:      u.CliState,
+				DismissedAt:   dismissed,
+				LastEventName: event,
+			})
+		case status.TabUpdateAgentState:
+			ops = append(ops, state.TabBatchOp{
+				SessionName: u.Session,
+				Kind:        state.TabBatchAgentState,
+				Provider:    state.Provider(u.Provider),
+				AgentState: state.AgentState{
+					SessionID:       optAny(u.SessionID),
+					JsonlPath:       optAny(u.JSONLPath),
+					Summary:         optAny(u.Summary),
+					LastUserMessage: optAny(u.LastUserMessage),
+				},
+			})
+		}
+	}
+	return l.store.ApplyTabBatch(ops)
+}
+
 func (l coreLayouts) RecoverSession(session string) (string, bool) {
-	wsID, _, _, ok := tmuxNames.ParseSessionName(session)
+	wsID, _, tabID, ok := tmuxNames.ParseSessionName(session)
 	if !ok {
 		return "", false
 	}
 	var tab *status.Tab
-	if tabs, ok := l.Tabs(wsID); ok {
-		for i := range tabs {
-			if tabs[i].SessionName == session {
-				tab = &tabs[i]
+	if l.cache != nil {
+		if t, _, found := l.cache.FindTab(wsID, tabID); found && t.SessionName == session {
+			tab = &t
+		}
+	}
+	if tab == nil {
+		if tabs, ok := l.Tabs(wsID); ok {
+			for i := range tabs {
+				if tabs[i].SessionName == session {
+					tab = &tabs[i]
+				}
 			}
 		}
 	}

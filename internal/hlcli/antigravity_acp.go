@@ -18,6 +18,7 @@ import (
 // starts it as the chat's agent and talks to it on --socket.
 func (c *cli) antigravityACP(args []string) error {
 	cfg := acpbridge.Config{Agy: "agy"}
+	seenMCP := map[string]bool{}
 	for i := 0; i < len(args); i++ {
 		name, value, inline := strings.Cut(args[i], "=")
 		if !inline {
@@ -42,11 +43,29 @@ func (c *cli) antigravityACP(args []string) error {
 		case "--effort":
 			cfg.Effort = value
 		case "--mcp":
-			// The harnessly tools reach the session as an MCP server of its own, unless the official plugin that
-			// carries them is installed (two servers of one name would clash).
-			if value == "harnessly" && !antigravityPluginInstalled(c.env.Home) {
-				if bin, err := os.Executable(); err == nil {
-					cfg.MCP = append(cfg.MCP, acpbridge.MCPServer{Name: "harnessly", Command: bin, Args: []string{"antigravity-mcp"}, Env: harnesslyEnv()})
+			// The harnessly tools and the person's connections reach the session as stdio MCP servers
+			// backed by the runtime's HTTP endpoints, so no bearer token is ever placed in config.
+			if value == "harnessly" {
+				if !antigravityPluginInstalled(c.env.Home) && !seenMCP["harnessly"] {
+					if bin, err := os.Executable(); err == nil {
+						seenMCP["harnessly"] = true
+						cfg.MCP = append(cfg.MCP, acpbridge.MCPServer{Name: "harnessly", Command: bin, Args: []string{"antigravity-mcp"}, Env: harnesslyEnv()})
+					}
+				}
+			} else if srvName, path, ok := strings.Cut(value, "="); ok && validAntigravityMCPName(srvName) && validAntigravityMCPPath(path) {
+				if !seenMCP[srvName] {
+					if bin, err := os.Executable(); err == nil {
+						seenMCP[srvName] = true
+						cfg.MCP = append(cfg.MCP, acpbridge.MCPServer{Name: srvName, Command: bin, Args: []string{"antigravity-mcp", "--path", path}, Env: harnesslyEnv()})
+					}
+				}
+			} else {
+				return usageErr("antigravity-acp: invalid --mcp %q", value)
+			}
+		case "--prompt-file":
+			if raw, err := os.ReadFile(value); err == nil {
+				if text := strings.TrimSpace(string(raw)); text != "" {
+					cfg.SystemPrompt = text
 				}
 			}
 		case "--prompt-interactive", "-i":
@@ -82,6 +101,20 @@ func (c *cli) antigravityACP(args []string) error {
 		return nil
 	}
 	return err
+}
+
+// validAntigravityMCPName checks that an MCP server name passed via --mcp is a safe identifier.
+func validAntigravityMCPName(name string) bool {
+	if name == "" || len(name) > 128 {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		ch := name[i]
+		if !((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '-' || ch == '_' || ch == '.') {
+			return false
+		}
+	}
+	return true
 }
 
 // antigravityPluginInstalled: the official CLI has the harnessly-native plugin, whose MCP server gives the tools.

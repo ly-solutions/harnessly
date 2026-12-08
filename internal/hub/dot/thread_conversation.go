@@ -75,7 +75,7 @@ func (s *Service) openThreadConversation(ctx context.Context, owner string, thre
 	}
 
 	root := thread.Root[0]
-	chat.MachineID = s.connectedMachineFor(ctx, owner, root.WorkerMachineID)
+	chat.MachineID = s.threadMachineFor(ctx, owner, root.WorkerMachineID)
 	if chat.MachineID == "" || s.d.Links == nil {
 		return threadConversation{}, httpx.New(http.StatusBadGateway, "no_machine_online", "Нет рабочей машины на связи")
 	}
@@ -100,7 +100,7 @@ func (s *Service) openThreadConversation(ctx context.Context, owner string, thre
 	if err != nil {
 		var remote *hubproto.Error
 		if errors.Is(err, httpx.ErrMachineOffline) || (errors.As(err, &remote) &&
-			(remote.Code == hubproto.CodePolicyDenied || remote.Code == hubproto.CodeUnsupported || remote.Code == hubproto.CodeInvalid)) {
+			(remote.Code == hubproto.CodePolicyDenied || remote.Code == hubproto.CodeUnsupported || remote.Code == hubproto.CodeInvalid || remote.Code == hubproto.CodeNoLogin)) {
 			_, _ = s.d.DB.Exec(context.WithoutCancel(ctx), `DELETE FROM dot_thread_chats
 				WHERE user_id=? AND thread_id=? AND launch_key=? AND conversation_id=''`, owner, thread.ID, chat.launchKey)
 		}
@@ -114,6 +114,31 @@ func (s *Service) openThreadConversation(ctx context.Context, owner string, thre
 	}
 	chat.ConversationID = result.ConversationID
 	return chat, s.bindThreadConversation(context.WithoutCancel(ctx), owner, thread.ID, chat)
+}
+
+// threadMachineFor picks a connected machine with a healthy interactive provider (Claude, GPT/Codex, Antigravity/Gemini,
+// or Qwen) so opening a Metis thread never lands on a host whose Claude login expired when another host is ready.
+func (s *Service) threadMachineFor(ctx context.Context, owner, preferred string) string {
+	best := s.connectedMachineMatching(ctx, owner, preferred, func(id string) (float64, bool) {
+		st := s.workerProviderState(ctx, id)
+		switch {
+		case st.ready:
+			rem := max(st.remaining, 0)
+			return 200 + rem, true
+		case st.fallbackReady || st.codexReadOnlyReady:
+			return 120, true
+		case st.agyReadOnlyReady:
+			return 110, true
+		case st.qwenReady:
+			return 100, true
+		default:
+			return 0, false
+		}
+	})
+	if best != "" {
+		return best
+	}
+	return s.connectedMachineFor(ctx, owner, preferred)
 }
 
 // A new runtime can find an idle conversation even before it has a transcript.
@@ -159,6 +184,18 @@ func (s *Service) ordinaryThreadContext(ctx context.Context, owner string, threa
 				data, _ := json.Marshal(item)
 				prompt.Write(data)
 				prompt.WriteByte('\n')
+			}
+			if c, err := s.GetCase(ctx, owner, entry.WatchItemID); err == nil {
+				if len(c.Facts) > 0 || c.State.AttentionWhy != "" || c.State.Resolution != "" {
+					data, _ := json.Marshal(struct {
+						State CaseState  `json:"state"`
+						Facts []CaseFact `json:"facts,omitempty"`
+						Marks []CaseMark `json:"marks,omitempty"`
+					}{State: c.State, Facts: c.Facts, Marks: c.Marks})
+					prompt.WriteString("Состояние и факты дела: ")
+					prompt.Write(data)
+					prompt.WriteByte('\n')
+				}
 			}
 			if links, err := s.ListItemLinks(ctx, owner, entry.WatchItemID); err == nil {
 				data, _ := json.Marshal(links)

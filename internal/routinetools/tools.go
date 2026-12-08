@@ -17,6 +17,9 @@ const (
 	ToolWatch        = "watch_add"
 	ToolReplay       = "dot_replay"
 	ToolReplayResult = "dot_replay_result"
+	ToolCost         = "dot_cost"
+	ToolCase         = "dot_case"
+	ToolFeedback     = "dot_feedback"
 	ToolList         = "routine_list"
 	ToolCreate       = "routine_create"
 	ToolUpdate       = "routine_update"
@@ -27,7 +30,17 @@ const (
 )
 
 // Instruction is what an agent is told of routines.
-const Instruction = "When asked to wait for an event and then do something, pass the person’s original phrase to watch_add. " +
+const Instruction = "When asked to wait for an event and then do something («скажи, когда ответят», «как наберётся 4 голоса — " +
+	"забронируй», «если перенесут встречу»), make a watcher: watcher_recipes for a ready one, watcher_test on real events, " +
+	"then watcher_create — the hub keeps it, and its broken script comes back to this chat to fix with watcher_update. " +
+	"A deterministic condition first; a cheap model check (jev) only for meaning. Sends to people only as drafts. " +
+	"«Когда X — сделай Y»: Y happens only when X does — never send, propose (connector act) or book now. A message to " +
+	"other people is the watcher's draft action, one press of the person, even when they say «не спрашивая меня»: say so. " +
+	"The chat ids, people and threads are in your memory and in bus_events: look there before asking. " +
+	"A Telegram account is a connector of the machine (`harnessly connectors`), not a harnessly-hub connection: its chats, " +
+	"edits, polls and reads come on the hub's bus by themselves — look at bus_events for the thread, not at the hub's " +
+	"connections list, before you say it is not connected. " +
+	"A vague ask you cannot put as keys and a condition: pass the person’s original phrase to watch_add. " +
 	"Routines (регулярные задачи): when the person asks for something to happen again and again — «каждый " +
 	"понедельник присылай аналитику», «каждое утро дайджест в файл», «следи за выкатом и пиши, если упал», «раз в неделю " +
 	"проверяй лимиты» — or once at a later time («25-го в 12:00 убери флаг»), make a routine with routine_create (or " +
@@ -106,18 +119,48 @@ func (Tools) Tools() []any {
 	upd.Set("id", id)
 	upd.Set("enabled", jsvalue.NewObject("type", "boolean", "description", "false pauses the routine, true resumes it."))
 	upd.Set("state", str("Replaces the routine's memory; \"\" clears it."))
-	return []any{
+	return append([]any{
 		jsvalue.NewObject("name", ToolReplay,
 			"description", "Run Metis on the person's historical event window in a separate replay, using read-only workers.",
 			"inputSchema", jsvalue.NewObject("type", "object", "properties", jsvalue.NewObject(
 				"from", str("Inclusive timestamp (RFC3339)."), "to", str("Exclusive timestamp (RFC3339)."),
 				"ref", str("The running hub version."), "set", str("Optional synthetic:day-v1 dataset."),
+				"model", str("Optional: haiku or sonnet for the sorting, to compare models on the same window."),
 				"sources", jsvalue.NewObject("type", "array", "items", str("Journal source name."))),
 				"required", []any{"from", "to"})),
 		jsvalue.NewObject("name", ToolReplayResult,
 			"description", "Read replay status, counts and optionally compare its output with the live feed or another replay.",
 			"inputSchema", jsvalue.NewObject("type", "object", "properties", jsvalue.NewObject(
 				"id", str("Replay ID."), "against", str("Optional: live or another replay ID.")), "required", []any{"id"})),
+		jsvalue.NewObject("name", ToolCost,
+			"description", "What Metis spent by day and stage (filter, attach, sort, work, watch, case, reply, upkeep): calls, tokens, USD at API prices, the funnel of events (how many reached each stage) and the filter's A/B arms in money.",
+			"inputSchema", jsvalue.NewObject("type", "object", "properties", jsvalue.NewObject(
+				"days", jsvalue.NewObject("type", "integer", "description", "The last N days up to today (1–90); default 1."),
+				"from", str("First day, YYYY-MM-DD."), "to", str("Last day, YYYY-MM-DD."),
+				"zone", str("Time zone the days are cut in; default Europe/Moscow.")))),
+		jsvalue.NewObject("name", ToolCase,
+			"description", "Read or change a case of Metis (дело): people, keys, knowledge with its source, time marks of seven kinds "+
+				"(deadline, event, recurring, window, conditional, awaiting, duration), history. action list|get|focus|questions|missed "+
+				"reads; mark, mark-status, fact, keys, member, phase, attention (answered|irrelevant in text), merge (into), undo (entry), "+
+				"unlink (event), answer (keep or text) change. A mark's time goes in mark.when as said («завтра 20:00», next_week, "+
+				"2027-01-09): the hub computes it. Nothing is deleted: removing and closing are statuses, every change can be undone.",
+			"inputSchema", jsvalue.NewObject("type", "object", "properties", jsvalue.NewObject(
+				"action", str("list, get, focus, questions, missed, mark, mark-status, fact, keys, member, phase, attention, merge, undo, unlink, answer."),
+				"id", str("The case (dw_…)."),
+				"mark", jsvalue.NewObject("type", "object", "description", "kind, label, when, endWhen, rrule, wait, duration, anchorMark, offset, awaitFrom, awaitThread, awaitDir, key, tz, why."),
+				"markId", str("mark-status: the mark."), "status", str("mark-status: done or cancelled."),
+				"fact", jsvalue.NewObject("type", "object", "description", "text, subject, status (supersede, removed), why, quote."),
+				"keys", jsvalue.NewObject("type", "array", "items", jsvalue.NewObject("type", "object", "description", "kind (thread, issue, url, entity, person, order, email) and value.")),
+				"member", jsvalue.NewObject("type", "object", "description", "personRef, name, role."),
+				"phase", str("open, in_progress, waiting, resolved, cancelled."), "text", str("phase: the resolution; attention: answered or irrelevant; answer: the right answer."),
+				"why", str("Why, in one line."), "ifMatch", jsvalue.NewObject("type", "integer", "description", "The case's version the change was made against."),
+				"into", str("merge: the case it is the same as."), "entry", str("undo: the history line."), "event", str("unlink: the event."),
+				"keep", str("answer: the fact that is right."), "all", jsvalue.NewObject("type", "boolean", "description", "list: closed cases too.")),
+				"required", []any{"action"})),
+		jsvalue.NewObject("name", ToolFeedback,
+			"description", "The person's marks on Metis's cards: counts by reason, the cheap filter's calibration by arm (labelled, lost and cut at the threshold, a suggested threshold), the misses (needed but shown quietly or late) and the rules that demote a source.",
+			"inputSchema", jsvalue.NewObject("type", "object", "properties", jsvalue.NewObject(
+				"days", jsvalue.NewObject("type", "integer", "description", "The last N days (1–90); default 30.")))),
 		jsvalue.NewObject("name", ToolWatch,
 			"description", "Ask Dot to wait for an event, then act. Pass the person’s original phrase. Dot verifies the filter before activating the watch and reports in Agenda.",
 			"inputSchema", jsvalue.NewObject("type", "object", "properties", jsvalue.NewObject("text", str("The person’s original phrase.")), "required", []any{"text"})),
@@ -142,15 +185,16 @@ func (Tools) Tools() []any {
 		jsvalue.NewObject("name", ToolDelete,
 			"description", "Delete a routine and its history. Only when the person asked to delete it; to stop it, pause it.",
 			"inputSchema", jsvalue.NewObject("type", "object", "properties", jsvalue.NewObject("id", id), "required", []any{"id"})),
-	}
+	}, watcherSchemas()...)
 }
 
 func (Tools) Has(name string) bool {
 	switch name {
-	case ToolReplay, ToolReplayResult, ToolWatch, ToolList, ToolCreate, ToolUpdate, ToolRun, ToolRuns, ToolDelete, ToolFire:
+	case ToolReplay, ToolReplayResult, ToolCost, ToolCase, ToolFeedback, ToolWatch, ToolList, ToolCreate, ToolUpdate, ToolRun, ToolRuns, ToolDelete, ToolFire:
 		return true
 	}
-	return false
+	_, ok := watcherTool(name)
+	return ok
 }
 
 type args struct {
@@ -319,6 +363,9 @@ func (t Tools) call(ctx context.Context, c hubproto.RoutinesCall) (map[string]an
 }
 
 func (t Tools) Call(ctx context.Context, name string, in *jsvalue.Object) *jsvalue.Object {
+	if w, ok := watcherTool(name); ok {
+		return t.callWatcher(ctx, w, in)
+	}
 	var a args
 	if err := json.Unmarshal(jsvalue.Stringify(in, ""), &a); err != nil {
 		return mcpserver.TextResult("refused: "+err.Error(), true)
@@ -329,8 +376,14 @@ func (t Tools) Call(ctx context.Context, name string, in *jsvalue.Object) *jsval
 		return mcpserver.TextResult(string(b), false)
 	}
 	switch name {
-	case ToolReplay, ToolReplayResult:
+	case ToolReplay, ToolReplayResult, ToolCost, ToolFeedback:
 		out, err := t.call(ctx, hubproto.RoutinesCall{Op: name, Body: jsvalue.Stringify(in, "")})
+		if err != nil {
+			return fail(err)
+		}
+		return pretty(out)
+	case ToolCase:
+		out, err := t.call(ctx, hubproto.RoutinesCall{Op: "dot_case", Body: jsvalue.Stringify(in, "")})
 		if err != nil {
 			return fail(err)
 		}

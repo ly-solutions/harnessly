@@ -195,6 +195,11 @@ func workspacePrompts() hooksetup.Prompts {
 		agent.Log("warn", "standalone: workspace prompts not read; the built-in ones are used", agent.F{K: "file", V: f}, agent.F{K: "err", V: err.Error()})
 		return defaultWorkspacePrompts()
 	}
+	for k, v := range defaultWorkspacePrompts() {
+		if _, ok := p[k]; !ok {
+			p[k] = v
+		}
+	}
 	return p
 }
 

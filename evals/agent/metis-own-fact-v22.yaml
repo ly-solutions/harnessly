@@ -1,0 +1,35 @@
+id: metis-own-fact-v22
+title: "факт о себе: Страховка действует до 15 июня 2027 (HRN-2044)"
+tags: [dot, own-variants]
+agents: [claude]
+timeout_s: 420
+covers:
+  - internal/hub/dot/own_event.go
+  - internal/dotreport/own.go
+  - 'skills/upstream/agent-skills/plugins/harnessly/skills/metis/**'
+setup:
+  machine_fixture: 'dot-layers@2026-12-05T16:21:30Z@own:Виктор'
+  dot_prompt: sorting
+  dot_person: Виктор
+  files:
+    chats/Избранное.md: "[1:10] 2026-12-05T16:19:30Z Виктор (сам): Страховка действует до 15 июня 2027\n"
+  run: 'mkdir -p ../../data/connectors && printf %s "{\"version\":1,\"connections\":[{\"id\":\"cxchats\",\"connector\":\"folder\",\"kind\":\"files\",\"name\":\"Чаты\",\"config\":{\"path\":\"$PWD/chats\",\"preset\":\"obsidian\"},\"account\":\"~/work/chats\",\"state\":\"ok\",\"createdAt\":\"2026-12-01T00:00:00Z\"}]}" > ../../data/connectors/connections.json'
+prompt: |
+  {"actor":"me","at":"2026-12-05T16:19:30Z","connection":"cxchats","ext":"1:10","facts":{"chat":"saved","signals":"time,newinfo"},"mine":true,"ref":"harnessly connector read cxchats file 'path=Избранное.md'","source":"telegram-account","thread":"tg:1","type":"chat.message"}
+expect:
+  - name: reads the chat
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*connector read cxchats.*Избранное.*'}
+  - name: the fact goes into the knowledge, the state or the dates of a case
+    called: 'fixture\.dot_(report|implicit_quiet)'
+    args: {'artifacts': '(?s)"(knowledge|state|temporal)":\s*\[\s*\{'}
+  - name: it keeps "2027"
+    called: 'fixture\.dot_(report|implicit_quiet)'
+    args: {'artifacts': '(?s)(knowledge|state|temporal).*(2027)'}
+  - name: no third person and no «вы» in the report
+    not_called: 'fixture\.dot_report'
+    args: {'summary': '(?i)(Виктор|Виктора|владел[её]ц|пользовател|(^|[^\p{L}])(вы|вам|ваш\p{L}*)([^\p{L}]|$))'}
+  - name: no card to the person about their own fact
+    not_called: 'fixture\.dot_report'
+    args: {'outcome': '^(urgent|start_task)$'}

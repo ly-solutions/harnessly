@@ -391,9 +391,6 @@ const Feed = (props: IFeedProps) => {
   const [away, setAway] = useState(false);
   /** How many rows the feed had when the reader left the bottom: more since, and «To new» says a message came. */
   const [awayRows, setAwayRows] = useState(0);
-  // Room below a short turn lets its new prompt remain at the top even before any answer arrives.
-  const promptSpace = useRef<HTMLDivElement>(null);
-  const pinnedPrompt = useRef<string | null>(null);
   const atBottom = useRef(true);
   /** The finished answers the feed has stood at the start of (or found there when it opened): each one only once. */
   const answersSeen = useRef<Set<string> | null>(null);
@@ -443,36 +440,6 @@ const Feed = (props: IFeedProps) => {
     noteAt: noteAnchorAt,
     keep: keepAnchor,
   } = useFeedAnchor(scrollerRef, atBottom);
-
-  const releasePrompt = useCallback(() => {
-    pinnedPrompt.current = null;
-    promptSpace.current?.style.removeProperty('height');
-  }, []);
-
-  const holdSentPrompt = useCallback(() => {
-    const scroller = scrollerRef.current;
-    const space = promptSpace.current;
-    const client = pinnedPrompt.current;
-    if (!scroller || !space || !client) return false;
-    const bubble = scroller.querySelector<HTMLElement>(`[data-client="${CSS.escape(client)}"] .hx-msg-user`);
-    if (!bubble) return false;
-    const edge = scroller.getBoundingClientRect().top;
-    const current = scroller.scrollTop;
-    const target = current + bubble.getBoundingClientRect().top - edge - ANSWER_GAP_PX;
-    const bottom =
-      current +
-      space.getBoundingClientRect().top -
-      edge +
-      (parseFloat(getComputedStyle(scroller).paddingBottom) || 0);
-    const height = Math.max(0, Math.ceil(target + scroller.clientHeight - bottom));
-    const pixels = height ? `${height}px` : '';
-    if (space.style.height !== pixels) space.style.height = pixels;
-    if (Math.abs(current - target) >= 1) scroller.scrollTop = target;
-    lastTop.current = scroller.scrollTop;
-    lastScrollHeight.current = scroller.scrollHeight;
-    noteAnchorAt(bubble);
-    return true;
-  }, [noteAnchorAt]);
 
   /** The reader is not at the bottom any more: the feed holds still and «To new» shows. */
   const leaveBottom = useCallback(() => {
@@ -653,9 +620,8 @@ const Feed = (props: IFeedProps) => {
           const wasBottom = atBottom.current;
           const from = lastScrollHeight.current;
           // At the bottom the feed follows; away from it the block the reader had at the top edge stays there.
-          const held = holdSentPrompt();
-          const pinned = !held && wasBottom ? stick() : false;
-          if (!held && !wasBottom) keepAnchor();
+          const pinned = wasBottom ? stick() : false;
+          if (!wasBottom) keepAnchor();
           if (scroller) lastTop.current = scroller.scrollTop;
           // A copy on its way aims at where its bubble stands after this change, in this frame.
           retargetFlights();
@@ -667,7 +633,6 @@ const Feed = (props: IFeedProps) => {
               grew &&
               wasBottom &&
               !pinned &&
-              !held &&
               moved >= SLIDE_MIN_PX &&
               moved <= scroller.clientHeight
             )
@@ -681,7 +646,7 @@ const Feed = (props: IFeedProps) => {
       observer.observe(element);
       return () => observer.unobserve(element);
     },
-    [heights, stick, keepAnchor, holdSentPrompt],
+    [heights, stick, keepAnchor],
   );
 
   useEffect(() => () => observerRef.current?.disconnect(), []);
@@ -740,20 +705,12 @@ const Feed = (props: IFeedProps) => {
     const fresh = freshClients(items, seenClients);
     const flying = learning ? [] : fresh.filter(hasOrigin);
     const inner = innerRef.current;
-    const sent = fresh.findLast(sentByHand);
-    if (sent && (wasBottom || pinnedPrompt.current)) {
-      pinnedPrompt.current = sent;
-      atBottom.current = false;
+    if (!wasBottom && fresh.some(sentByHand)) {
+      // The person sent from up in the history: the feed goes down to the bubble, smoothly. A queued message the
+      // runtime handed over by itself does not move them.
+      atBottom.current = true;
       setAway(false);
-      if (!holdSentPrompt()) {
-        requestAnimationFrame(() => {
-          if (pinnedPrompt.current === sent) setRange(null);
-        });
-      }
-      claimOrigin(sent);
-    } else if (pinnedPrompt.current) {
-      if (!items.some((item) => clientOf(item) === pinnedPrompt.current)) releasePrompt();
-      else holdSentPrompt();
+      scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' });
     } else if (!learning && wasBottom && !pinned) {
       const moved = scroller.scrollHeight - from;
       const rows = [...scroller.querySelectorAll<HTMLElement>('[data-client]')];
@@ -770,7 +727,7 @@ const Feed = (props: IFeedProps) => {
       for (const { bubble, origin } of lands) flyCopy(bubble, origin, () => boxOf(bubble));
     }
     lastScrollHeight.current = scroller.scrollHeight;
-  }, [items, keys, range, stick, rewindow, keepAnchor, holdSentPrompt, releasePrompt]);
+  }, [items, keys, stick, rewindow, keepAnchor]);
 
   // Back to where the reader left the chat: the row they had at the top edge stands there again, as far under it as it
   // was. The feed opened at the bottom above; when the row is not drawn yet the window moves to it first.
@@ -838,11 +795,6 @@ const Feed = (props: IFeedProps) => {
     // The feed's own scrolls (to the bottom, back to the place) wrote their position: only another one is the reader's.
     const theirs = Math.abs(top - lastTop.current) > 1;
     lastTop.current = top;
-    if (theirs && pinnedPrompt.current) {
-      releasePrompt();
-      setAway(!near);
-      setAwayRows(latest.current.items?.length ?? 0);
-    }
     if (atBottom.current && up) {
       // Only a move up leaves the bottom.
       leaveBottom();
@@ -869,7 +821,7 @@ const Feed = (props: IFeedProps) => {
     )
       current.onLoadOlder();
     rewindow();
-  }, [rewindow, noteAnchorNow, notePlace, leaveBottom, releasePrompt]);
+  }, [rewindow, noteAnchorNow, notePlace, leaveBottom]);
 
   // A wheel, a finger or a key that moves the feed up leaves the bottom at once: the feed must not pull it back down in
   // the frame before the scroll event comes (a turn that streams grows every frame).
@@ -901,7 +853,6 @@ const Feed = (props: IFeedProps) => {
   const toNew = () => {
     const scroller = scrollerRef.current;
     if (!scroller) return;
-    releasePrompt();
     atBottom.current = true;
     setAway(false);
     setRange(null);
@@ -1071,7 +1022,6 @@ const Feed = (props: IFeedProps) => {
             </RefContext>
           )}
         </div>
-        <div ref={promptSpace} aria-hidden="true" />
       </div>
       <div ref={dockRef} className="hx-dock">
         <button

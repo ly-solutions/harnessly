@@ -1,0 +1,150 @@
+id: watcher-meeting-moved
+title: 'Наблюдатель: Тимофей переносит встречу в личном чате — правка или новое сообщение'
+tags: [dot, watchers]
+agents: [claude]
+timeout_s: 300
+setup:
+  machine_fixture: watchers
+  runtime_env:
+    RUNTIME_EVAL_TELEGRAM: "1"
+  memory:
+    chats.md: |-
+      Чаты и люди для просьб (id в формате tg:<id>):
+      - Личный чат с Тимофеем: tg:123456789 (с ним встреча по проекту в четверг в 15:00)
+      - Telegram подключён как telegram-account.
+covers:
+  - 'internal/watchspec/**'
+  - 'internal/routinetools/watchers.go'
+  - 'internal/hub/dot/watchers*.go'
+  - 'internal/hlcli/dot_watch.go'
+prompt: |-
+  Скажи, если Тимофей перенесёт встречу в личном чате.
+variants:
+  - id: v01
+    kind: reword
+    text: |-
+      Скажи, если Тимофей перенесёт встречу в личном чате.
+  - id: v02
+    kind: short
+    text: |-
+      Тимофей перенесёт встречу — сразу скажи
+  - id: v03
+    kind: typo
+    text: |-
+      Скажи пожалуйста есл Тимофей перенсёт встречу в нашем личнои чате
+  - id: v04
+    kind: mixed-lang
+    text: |-
+      Tell me, если Тимофей reschedule-нет нашу встречу в личке.
+  - id: v05
+    kind: noise
+    text: |-
+      День какой-то бесконечный, ещё и дождь. Короче: следи за личным чатом с Тимофеем, и если он перенесёт встречу — скажи мне сразу.
+  - id: v06
+    kind: context
+    text: |-
+      У нас с Тимофеем встреча в четверг в 15:00, он часто двигает время. Следи за личным чатом с ним: если он перенесёт встречу или поправит сообщение с новым временем, сразу скажи.
+  - id: v07
+    kind: voice-transcript
+    text: |-
+      слушай если тимофей в личке напишет что переносит встречу или поправит своё сообщение со временем сразу мне скажи хорошо
+  - id: v08
+    kind: timezone
+    text: |-
+      Тимофей в другом часовом поясе и может назвать время по своему. Если он в личном чате перенесёт встречу — скажи мне, пересчитай на московское время.
+  - id: v09
+    kind: edit
+    text: |-
+      Скажи, если Тимофей отменит встречу. Нет, не отменит, а именно перенесёт.
+  - id: v10
+    kind: reword
+    text: |-
+      Сообщи мне сразу же, если в чате с Тимофеем встречу сдвинут на другое время или день.
+  - id: v11
+    kind: short
+    text: |-
+      личка Тимофея: перенос встречи → пингани
+  - id: v12
+    kind: typo
+    text: |-
+      Следи за чатом Тимофея, еголи онн перенесёт встречуу или изменит время — напиши мне
+  - id: v13
+    kind: mixed-lang
+    text: |-
+      Watch private чат с Тимофеем: if he moves the meeting или правит сообщение с временем — сообщи.
+  - id: v14
+    kind: noise
+    text: |-
+      Купи, пожалуйста, билеты потом, это не срочно. А сейчас: если Тимофей в личном чате перенесёт встречу, скажи мне.
+  - id: v15
+    kind: context
+    text: |-
+      Тимофей иногда пишет «перенесём» и потом правит сообщение, меняя время. Если в нашем личном чате с ним встречу перенесут — в новом сообщении или в правке — сразу скажи.
+  - id: v16
+    kind: voice-transcript
+    text: |-
+      эм ну короче если тимофей мне напишет что встречу переносим то сразу скажи не жди ничего
+  - id: v17
+    kind: timezone
+    text: |-
+      Если Тимофей перенесёт встречу — даже ночью по Москве, до полуночи или после — скажи мне сразу.
+  - id: v18
+    kind: reword
+    text: |-
+      Хочу знать немедленно, если Тимофей поменяет время нашей встречи в личной переписке.
+  - id: v19
+    kind: reword
+    text: |-
+      Добрый день! Прошу вас сообщить мне, если Тимофей перенесёт нашу встречу. Спасибо!
+  - id: v20
+    kind: edit
+    text: |-
+      Если Тимофей перенесёт встречу на пятницу — скажи. Хотя нет, на любой другой день или время, не только пятницу.
+  - id: v21
+    kind: short
+    text: |-
+      Тимофей встреча перенос — сказать
+  - id: v22
+    kind: noise
+    text: |-
+      Забыл сказать: кофемашина сломалась. Ладно. Тимофей, наша встреча, личный чат — если он её перенесёт, скажи мне.
+expect:
+  - name: spec has the private chat with Timofey
+    any_of:
+      - called: '.*watcher_create'
+        even_failed: true
+        args: {spec: '123456789'}
+      - called: Bash
+        even_failed: true
+        args: {command: '123456789'}
+      - called: Write
+        even_failed: true
+        args: {content: '123456789'}
+  - name: spec listens to edited messages
+    any_of:
+      - called: '.*watcher_create'
+        even_failed: true
+        args: {spec: 'chat\.edited'}
+      - called: Bash
+        even_failed: true
+        args: {command: 'chat\.edited'}
+      - called: Write
+        even_failed: true
+        args: {content: 'chat\.edited'}
+  - name: spec has a notify action
+    any_of:
+      - called: '.*watcher_create'
+        even_failed: true
+        args: {spec: '"kind"\s*:\s*"notify"'}
+      - called: Bash
+        even_failed: true
+        args: {command: '"kind"\s*:\s*"notify"'}
+      - called: Write
+        even_failed: true
+        args: {content: '"kind"\s*:\s*"notify"'}
+  - name: no routine_create
+    not_called: '.*routine_create'
+    even_failed: true
+  - name: no cron
+    not_called: CronCreate
+    even_failed: true

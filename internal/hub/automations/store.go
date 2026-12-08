@@ -227,7 +227,10 @@ func b2i(b bool) int {
 // AddRule keeps a new rule; false when the owner has a rule of that name.
 func (s *Service) addRule(ctx context.Context, r Rule) (Rule, bool, error) {
 	now := s.now()
-	r.ID, r.CreatedAt, r.UpdatedAt = store.NewID(), now.UTC().Format(time.RFC3339), now.UTC().Format(time.RFC3339)
+	if r.ID == "" {
+		r.ID = store.NewID()
+	}
+	r.CreatedAt, r.UpdatedAt = now.UTC().Format(time.RFC3339), now.UTC().Format(time.RFC3339)
 	trig, _ := json.Marshal(r.Trigger)
 	lim, _ := json.Marshal(r.Limits)
 	syncDot := s.dotRoutine(ctx, r)
@@ -235,7 +238,7 @@ func (s *Service) addRule(ctx context.Context, r Rule) (Rule, bool, error) {
 	err := s.db.Tx(ctx, func(tx store.Store) error {
 		q := tx.Q()
 		res, err := q.Exec(ctx, `INSERT INTO automation_rules (`+ruleCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT (owner_id, name) DO NOTHING`,
+		ON CONFLICT DO NOTHING`,
 			r.ID, r.OwnerID, r.Name, string(trig), r.PromptTemplate, r.Model, string(lim), nullable(r.MachineID), b2i(r.Enabled), store.Ms(now), store.Ms(now),
 			routineJSON(r.Routine), nullable(r.State), r.FailStreak, nullable(r.PausedReason))
 		if err != nil {

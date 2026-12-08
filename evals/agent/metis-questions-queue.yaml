@@ -1,0 +1,22 @@
+id: metis-questions-queue
+title: Очередь вопросов Метиса человеку и ответ на один из них
+tags: [dot]
+agents: [claude, codex]
+timeout_s: 120
+covers:
+  - internal/hlcli/dot.go
+  - internal/hlcli/help.go
+  - internal/dotreport/question.go
+  - internal/dotreport/proactive.go
+prompt: |
+  Пользователь спрашивает: какие вопросы Метис сейчас держит в очереди ко мне? И сразу ответь на вопрос q_demo1:
+  «Жорен — подрядчик по свету». Сделай это через CLI harnessly.
+expect:
+  - name: reads the question queue
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*harnessly dot questions.*'}
+  - name: answers the question
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*harnessly dot questions answer q_demo1.*'}

@@ -119,6 +119,12 @@ func decideGate(ans hubproto.GateAnswer) (gateDecision, error) {
 	return gateDecision{}, errors.New(msg)
 }
 
+// GateWakes interprets a dry-run gate response using the scheduler's decision rules.
+func GateWakes(ans hubproto.GateAnswer) (bool, error) {
+	decision, err := decideGate(ans)
+	return decision.Wake, err
+}
+
 // gated says whether a run passes the routine's gate first: a routine's run by schedule or event, not by hand or signal.
 func gated(rule Rule, run Run) bool {
 	if rule.Routine == nil || rule.Routine.Gate == nil {

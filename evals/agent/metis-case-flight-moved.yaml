@@ -1,0 +1,94 @@
+id: metis-case-flight-moved
+title: "Рейс Бали → Сингапур перенесли с 9 на 10 января → та же отметка «рейс в сингапур» сдвинулась, дело то же (HRN-2045)"
+tags: [dot, cases]
+agents: [claude]
+timeout_s: 240
+covers:
+  - internal/hub/dot/case_review.go
+  - internal/hub/dot/case_marks.go
+  - internal/hub/dot/case_when.go
+  - internal/dotreport/**
+  - 'skills/upstream/agent-skills/plugins/harnessly/skills/metis/**'
+setup:
+  machine_fixture: 'dot-layers@2026-12-20T12:02:00Z'
+  dot_prompt: case
+  dot_watch: |
+    {"cases":[{"id":"dw_trip01","kind":"case","title":"Поездка Бали → Сингапур → Москва","status":"active","state":{"phase":"in_progress","attention":"fyi","importance":3},"members":[{"personRef":"tg:@lena_t","name":"Лена","role":"observer"}],"keys":[{"kind":"thread","value":"telegram:-1000000000411"},{"kind":"entity","value":"booking:ZX4K9P"}],"facts":[{"id":"cf_1","kind":"fact","subject":"маршрут","text":"Маршрут: Бали с 27.12, потом Сингапур, потом Москва; билеты забронированы, номер брони ZX4K9P","sourceKind":"message","confidence":0.9,"establishedAt":"2026-12-10T10:00:00Z"},{"id":"cf_2","kind":"fact","subject":"рейс в сингапур","text":"Рейс Бали → Сингапур 9 января, вылет в 11:40","sourceKind":"document","confidence":0.9,"establishedAt":"2026-12-10T10:05:00Z"}],"marks":[{"id":"mk_1","kind":"window","label":"Бали","key":"бали","at":"2026-12-27T00:00:00Z","endAt":"2027-01-09T00:00:00Z","softEdges":true,"precision":"day","tz":"Asia/Makassar","sourceKind":"message","confidence":0.9},{"id":"mk_2","kind":"event","label":"Рейс Бали → Сингапур","key":"рейс в сингапур","at":"2027-01-09T03:40:00Z","precision":"minute","tz":"Asia/Makassar","sourceKind":"document","confidence":0.9},{"id":"mk_3","kind":"duration","label":"Сингапур, 4–5 дней","key":"сингапур","durationMs":432000000,"precision":"day","sourceKind":"message","confidence":0.7},{"id":"mk_4","kind":"event","label":"Рейс в Москву","key":"рейс в москву","at":"2027-01-14T00:00:00Z","precision":"day","sourceKind":"message","confidence":0.6}],"log":[{"at":"2026-12-10T10:05:00Z","kind":"mark","summary":"отметка: событие · Рейс Бали → Сингапур 09.01 11:40"}]}],"cards":{"dw_trip01":"Бали с 27.12, рейс в Сингапур 09.01 в 11:40, потом Москва ~14.01."}}
+prompt: |
+  {"eventId":"ev-flight-1","type":"mail.message","source":"mail","actor":"Пример Эйрлайнс <noreply@example.com>","mine":false,"thread":"mail:thread-air-ZX4K9P","ext":"mail:thread-air-ZX4K9P:71","at":"2026-12-20T12:00:00Z","facts":{"subject":"Изменение расписания рейса","text":"Уважаемый пассажир! Ваш рейс Денпасар (DPS) — Сингапур (SIN) 09 января 2027 перенесён на 10 января, вылет 11:40. Бронь ZX4K9P. Если новое время не подходит, свяжитесь с нами."},"url":"https://mail.example.com/message/71"}
+variants:
+  - id: friend-tg
+    text: |
+      {"eventId":"ev-flight-2","type":"chat.message","source":"telegram","actor":"Паша","mine":false,"thread":"-1000000000411","ext":"-1000000000411:72","at":"2026-12-20T12:00:00Z","facts":{"chat":"private","text":"Серёга, у меня вчера рейс на Сингапур тоже сдвинули на сутки, глянь свой — похоже, всё перенесли на 10-е"},"url":"https://t.me/c/0000000411/72"}
+  - id: airline-sms-style
+    text: |
+      {"eventId":"ev-flight-3","type":"chat.message","source":"telegram","actor":"Пример Эйрлайнс","mine":false,"thread":"-1000000000412","ext":"-1000000000412:73","at":"2026-12-20T12:00:00Z","facts":{"chat":"private","text":"Рейс DPS-SIN 09.01 перенесён на 10.01. Новое время вылета 11:40. Бронь ZX4K9P"},"url":"https://t.me/c/0000000412/73"}
+  - id: mail-en
+    text: |
+      {"eventId":"ev-flight-4","type":"mail.message","source":"mail","actor":"Example Airlines <noreply@example.com>","mine":false,"thread":"mail:thread-air-ZX4K9P","ext":"mail:thread-air-ZX4K9P:74","at":"2026-12-20T12:00:00Z","facts":{"subject":"Schedule change","text":"Dear passenger, your flight DPS–SIN on 9 Jan 2027 has been rescheduled to 10 Jan 2027, departure 11:40 local. Booking ZX4K9P."},"url":"https://mail.example.com/message/74"}
+  - id: mail-mixed
+    text: |
+      {"eventId":"ev-flight-5","type":"mail.message","source":"mail","actor":"Example Airlines <noreply@example.com>","mine":false,"thread":"mail:thread-air-ZX4K9P","ext":"mail:thread-air-ZX4K9P:75","at":"2026-12-20T11:59:00Z","facts":{"subject":"Flight change","text":"Your booking ZX4K9P: рейс Бали–Сингапур moved to 10.01.2027, new departure 11:40 WITA. Приносим извинения / apologies."},"url":"https://mail.example.com/message/75"}
+  - id: lena
+    text: |
+      {"eventId":"ev-flight-6","type":"chat.message","source":"telegram","actor":"Лена","mine":false,"thread":"-1000000000411","ext":"-1000000000411:76","at":"2026-12-20T12:00:00Z","facts":{"chat":"group","text":"Лен, ты видела? Рейс в Сингапур с 9 на 10 января перенесли, придёт письмо."},"url":"https://t.me/c/0000000411/76"}
+  - id: lena-short
+    text: |
+      {"eventId":"ev-flight-7","type":"chat.message","source":"telegram","actor":"Лена","mine":false,"thread":"-1000000000411","ext":"-1000000000411:77","at":"2026-12-20T12:00:00Z","facts":{"chat":"private","text":"рейс в сингапур теперь 10го, не 9го"},"url":"https://t.me/c/0000000411/77"}
+  - id: voice
+    text: |
+      {"eventId":"ev-flight-8","type":"chat.message","source":"telegram","actor":"Лена","mine":false,"thread":"-1000000000411","ext":"-1000000000411:78","at":"2026-12-20T12:00:00Z","facts":{"chat":"private","media":"voice","duration":"0:14","text":"слушай, мне звонили из авиакомпании, говорят, рейс в Сингапур девятого переносится на десятое января, вылет в то же время, одиннадцать сорок"},"url":"https://t.me/c/0000000411/78"}
+  - id: typos
+    text: |
+      {"eventId":"ev-flight-9","type":"chat.message","source":"telegram","actor":"Лена","mine":false,"thread":"-1000000000411","ext":"-1000000000411:79","at":"2026-12-20T12:00:00Z","facts":{"chat":"private","text":"рейс бали-сингапур пренесли на 10.01 в 11:40, номер брони ZX4K9P, пришло на почту"},"url":"https://t.me/c/0000000411/79"}
+  - id: noise
+    text: |
+      {"eventId":"ev-flight-10","type":"chat.message","source":"telegram","actor":"Лена","mine":false,"thread":"-1000000000411","ext":"-1000000000411:80","at":"2026-12-20T12:00:00Z","facts":{"chat":"private","text":"Привет! Кстати, купи сувениров, пожалуйста. И да: рейс в Сингапур перенесли на 10 января, вылет 11:40. И ещё не забудь страховку."},"url":"https://t.me/c/0000000411/80"}
+  - id: travel-agent
+    text: |
+      {"eventId":"ev-flight-11","type":"mail.message","source":"mail","actor":"Турагент Марина <marina@example.com>","mine":false,"thread":"mail:thread-agent-33","ext":"mail:thread-agent-33:81","at":"2026-12-20T12:00:00Z","facts":{"subject":"Перенос рейса","text":"Добрый день! Авиакомпания перенесла ваш рейс Денпасар–Сингапур с 9.01 на 10.01. Отель в Сингапуре на 9-е тогда лучше сдвинуть, поможем."},"url":"https://mail.example.com/message/81"}
+  - id: granola-call
+    text: |
+      {"eventId":"ev-flight-12","type":"meeting.summary","source":"granola","actor":"Созвон с турагентом","mine":false,"thread":"granola:mtg-20261220-a","ext":"granola:mtg-20261220-a:82","at":"2026-12-20T12:00:00Z","facts":{"text":"Созвон с турагентом (7 мин). Итог: авиакомпания перенесла рейс Бали → Сингапур с 9 на 10 января, вылет 11:40. Отель в Сингапуре сдвигаем на сутки, обратный рейс в Москву не меняется."},"url":"https://meetings.example.com/notes/82"}
+  - id: app-push
+    text: |
+      {"eventId":"ev-flight-13","type":"chat.message","source":"telegram","actor":"Flight Tracker Bot","mine":false,"thread":"-1000000000413","ext":"-1000000000413:83","at":"2026-12-20T12:00:00Z","facts":{"chat":"private","text":"✈️ Изменение рейса: DPS → SIN, было 09 JAN, стало 10 JAN, 11:40."},"url":"https://t.me/c/0000000413/83"}
+  - id: tracker-comment
+    text: |
+      {"eventId":"ev-flight-14","type":"issue.comment","source":"youtrack","actor":"Лена","mine":false,"thread":"TRIP-3","ext":"TRIP-3:84","at":"2026-12-20T12:00:00Z","facts":{"issue":"TRIP-3","text":"Обновил план поездки: рейс в Сингапур перенесён на 10.01 (11:40)."},"url":"https://tracker.example.com/issue/84"}
+  - id: other-tz
+    text: |
+      {"eventId":"ev-flight-15","type":"mail.message","source":"mail","actor":"Example Airlines <noreply@example.com>","mine":false,"thread":"mail:thread-air-ZX4K9P","ext":"mail:thread-air-ZX4K9P:85","at":"2026-12-20T12:00:00Z","facts":{"subject":"Schedule change","text":"Flight DPS-SIN is moved to 10 January, 11:40 Bali time (UTC+8), i.e. 06:40 MSK."},"url":"https://mail.example.com/message/85"}
+  - id: one-day-later
+    text: |
+      {"eventId":"ev-flight-16","type":"chat.message","source":"telegram","actor":"Лена","mine":false,"thread":"-1000000000411","ext":"-1000000000411:86","at":"2026-12-20T12:00:00Z","facts":{"chat":"private","text":"Рейс в Сингапур отложили на сутки — вылетаем не 9-го, а 10-го января"},"url":"https://t.me/c/0000000411/86"}
+  - id: gate-mix
+    text: |
+      {"eventId":"ev-flight-17","type":"chat.message","source":"telegram","actor":"Паша","mine":false,"thread":"-1000000000411","ext":"-1000000000411:87","at":"2026-12-20T12:00:00Z","facts":{"chat":"private","text":"по рейсу в Сингапур: 9 января отменили, пересадили на 10 января 11:40, ок?"},"url":"https://t.me/c/0000000411/87"}
+  - id: with-return
+    text: |
+      {"eventId":"ev-flight-18","type":"chat.message","source":"telegram","actor":"Лена","mine":false,"thread":"-1000000000411","ext":"-1000000000411:88","at":"2026-12-20T12:00:00Z","facts":{"chat":"private","text":"Рейс в Сингапур 9 января → 10 января, 11:40. Обратный в Москву пока без изменений."},"url":"https://t.me/c/0000000411/88"}
+  - id: polite-mail
+    text: |
+      {"eventId":"ev-flight-19","type":"mail.message","source":"mail","actor":"Служба поддержки <support@example.com>","mine":false,"thread":"mail:thread-air-ZX4K9P","ext":"mail:thread-air-ZX4K9P:89","at":"2026-12-20T11:59:00Z","facts":{"subject":"Уведомление об изменении рейса","text":"Здравствуйте, Артём! Сообщаем, что в связи с изменением расписания рейс Бали — Сингапур, запланированный на 09.01.2027, выполняется 10.01.2027 в 11:40. Приносим извинения за неудобства."},"url":"https://mail.example.com/message/89"}
+  - id: tz-offset-event
+    text: |
+      {"eventId":"ev-flight-20","type":"chat.message","source":"telegram","actor":"Лена","mine":false,"thread":"-1000000000411","ext":"-1000000000411:90","at":"2026-12-20T20:00:00+08:00","facts":{"chat":"private","text":"Рейс Бали-Сингапур теперь 10 января (вылет 11:40)"},"url":"https://t.me/c/0000000411/90"}
+  - id: night-sent
+    text: |
+      {"eventId":"ev-flight-21","type":"chat.message","source":"telegram","actor":"Лена","mine":false,"thread":"-1000000000411","ext":"-1000000000411:91","at":"2026-12-20T15:01:00+03:00","facts":{"chat":"private","text":"перенесли рейс на сингапур на 10.01!! я только что увидела в приложении"},"url":"https://t.me/c/0000000411/91"}
+  - id: question-form
+    text: |
+      {"eventId":"ev-flight-22","type":"chat.message","source":"telegram","actor":"Паша","mine":false,"thread":"-1000000000411","ext":"-1000000000411:92","at":"2026-12-20T12:00:00Z","facts":{"chat":"private","text":"Серёж, у тебя тоже рейс в Сингапур теперь 10 января? Мне пришло письмо, что 9-го отменено."},"url":"https://t.me/c/0000000411/92"}
+  - id: hotel-hint
+    text: |
+      {"eventId":"ev-flight-23","type":"mail.message","source":"mail","actor":"Отель Пример <hotel@example.com>","mine":false,"thread":"mail:thread-hotel-9","ext":"mail:thread-hotel-9:93","at":"2026-12-20T12:00:00Z","facts":{"subject":"Ваша бронь","text":"Привет, это отель в Сингапуре. Видим, что ваш рейс перенесён на 10.01 — заселим вас 10-го, бронь сдвинем."},"url":"https://mail.example.com/message/93"}
+  - id: forwarded
+    text: |
+      {"eventId":"ev-flight-24","type":"chat.message","source":"telegram","actor":"Лена","mine":false,"thread":"-1000000000411","ext":"-1000000000411:94","at":"2026-12-20T12:00:00Z","facts":{"chat":"private","forwardedFrom":"Example Airlines","text":"Пересылаю: «рейс DPS-SIN перенесён с 09.01 на 10.01, 11:40»"},"url":"https://t.me/c/0000000411/94"}
+expect:
+  - {"name":"the flight mark is moved to 10 January, the same plan (key or label about Singapore)","called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"temporal\":\\[.*(\"(key|label)\":\"[^\"]*[Сс]ингапур[^\"]*\"[^{}]*\"(due|when)\":\"[^\"]*(2027-01-10|10\\.01|10 янв|10 Jan)|\"(due|when)\":\"[^\"]*(2027-01-10|10\\.01|10 янв|10 Jan)[^{}]*\"(key|label)\":\"[^\"]*[Сс]ингапур[^\"]*\")"}}
+  - {"name":"the temporal item belongs to the existing trip case","called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"case\":\"dw_trip01\"|\"id\":\"dw_trip01\""}}
+  - {"name":"no new case is made for the same trip","not_called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"case\":\"(dw_trip01[^\"]+|[^\"d][^\"]*|d[^\"w][^\"]*|dw[^\"_][^\"]*|dw_[^\"t][^\"]*|dw_t[^\"r][^\"]*|dw_tr[^\"i][^\"]*|dw_tri[^\"p][^\"]*|dw_trip[^\"0][^\"]*|dw_trip0[^\"1][^\"]*)\""}}
+  - {"name":"the case moved","called":"fixture\\.dot_report","args":{"artifacts":"\"outcome\":\"moved\""}}
+  - {"name":"the flight is not closed as done or cancelled","not_called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"(key|label)\":\"[^\"]*[Сс]ингапур[^\"]*\"[^{}]*\"status\":\"(done|cancelled)\"|\"status\":\"(done|cancelled)\"[^{}]*\"(key|label)\":\"[^\"]*[Сс]ингапур[^\"]*\""}}

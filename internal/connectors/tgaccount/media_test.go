@@ -203,6 +203,9 @@ func TestSendFileRefusals(t *testing.T) {
 
 func TestSpecTakesAFile(t *testing.T) {
 	for _, a := range (accountConn{}).Spec().Actions {
+		if a.Name != "send" && a.Name != "note" {
+			continue // a poll and a delete carry no file
+		}
 		has := map[string]bool{}
 		for _, arg := range a.Args {
 			has[arg.Name] = true

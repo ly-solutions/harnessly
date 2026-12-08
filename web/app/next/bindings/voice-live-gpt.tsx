@@ -87,6 +87,7 @@ const VoiceLiveGpt = ({ machine, conv, id }: IVoiceLiveGptProps) => {
       onBegin={hands.onBegin}
       onEnd={hands.onEnd}
       context={() => (title ? `ChatGPT chat «${title}»` : '')}
+      primer={() => ({ conv })}
       onLine={(line) => {
         hands.onLine(line);
         // Each line said goes to the feed as it is over, the person's and ChatGPT's.

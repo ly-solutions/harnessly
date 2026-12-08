@@ -14,9 +14,14 @@ func TestEditRoutesAreTheHubsRoutes(t *testing.T) {
 			t.Errorf("designaccess.EditRoutes lacks %q", route)
 		}
 	}
+	for route := range BodyRoutes {
+		if !designaccess.EditRoutes[route] {
+			t.Errorf("designaccess.EditRoutes lacks body route %q", route)
+		}
+	}
 	for route := range designaccess.EditRoutes {
-		if EditRoutes[route] == nil {
-			t.Errorf("designview.EditRoutes lacks %q", route)
+		if EditRoutes[route] == nil && BodyRoutes[route] == nil {
+			t.Errorf("designview.EditRoutes/BodyRoutes lacks %q", route)
 		}
 	}
 }

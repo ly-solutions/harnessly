@@ -31,6 +31,7 @@ import { gatesStore, openGates } from '@/next/stores/conversation';
 import { meStore, patchSettings } from '@/next/stores/me';
 import { sendModeNow } from '@/next/stores/chat-state';
 import { ACT, addAct, updateAct } from '@/next/features/voice-live/voice-acts';
+import { loadVoiceState, saveVoiceSettings, settingsOf } from '@/next/features/voice-live/api';
 import { t } from '@/next/i18n';
 
 export interface IRouteAction {
@@ -189,6 +190,9 @@ export interface IRouteContext {
   mode?: 'assistant';
   /** The chat in the assistant's focus. */
   focus?: ConvId | null;
+  /** Available live voices and current voice, so the person can switch voice by saying it. */
+  voices?: readonly string[];
+  voiceNow?: string;
 }
 
 const readingLine = (): string => {
@@ -258,6 +262,16 @@ export const routeRequest = (task: string, said: string | undefined, ctx: IRoute
           now: s?.voiceMascot ?? '',
         },
         { key: 'textSize', label: 'Размер текста', values: ['s', 'm', 'l'], now: s?.textSize ?? '' },
+        ...(ctx.voices?.length
+          ? [
+              {
+                key: 'voice',
+                label: 'Голос ассистента (вступит в силу со следующего звонка)',
+                values: [...ctx.voices],
+                now: ctx.voiceNow ?? '',
+              },
+            ]
+          : []),
       ],
       agents: AGENTS.map(([id, label]) => ({ id, label })),
       efforts: EFFORTS,
@@ -475,7 +489,7 @@ const runAction = async (a: IRouteAction, h: IPlanHands): Promise<boolean> => {
       return true;
     }
     case 'setting': {
-      const ok = await changeSetting(a);
+      const ok = await changeSetting(a, h.machine);
       if (ok) addAct(t('next.voice.acts.setting', { key: a.key ?? '', value: a.value ?? '' }));
       return ok;
     }
@@ -493,12 +507,22 @@ const runAction = async (a: IRouteAction, h: IPlanHands): Promise<boolean> => {
   }
 };
 
-const changeSetting = async (a: IRouteAction): Promise<boolean> => {
+const changeSetting = async (a: IRouteAction, machine: MachineId): Promise<boolean> => {
   if (a.key === 'enterSends') return (await patchSettings({ enterSends: a.value === 'on' })).r === 'accepted';
   if (a.key === 'voiceMascot' && (a.value === 'h' || a.value === 'face'))
     return (await patchSettings({ voiceMascot: a.value })).r === 'accepted';
   if (a.key === 'textSize' && (a.value === 's' || a.value === 'm' || a.value === 'l'))
     return (await patchSettings({ textSize: a.value })).r === 'accepted';
+  if (a.key === 'voice' && a.value) {
+    try {
+      const st = await loadVoiceState(machine);
+      if (!st.voices.includes(a.value)) return false;
+      await saveVoiceSettings(machine, { ...settingsOf(st), voice: a.value });
+      return true;
+    } catch {
+      return false;
+    }
+  }
   return false;
 };
 

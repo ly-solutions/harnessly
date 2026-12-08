@@ -130,6 +130,25 @@ func (c *cli) routine(args []string) error {
 		if err != nil {
 			return err
 		}
+		if settings, ok := body["routine"].(map[string]any); ok && settings["context"] == "continue" && settings["chatId"] == nil {
+			session := c.session()
+			if session == "" {
+				return usageErr("--context continue needs a harnessly chat or --chat TAB_ID")
+			}
+			tabs, err := c.listTabs(c.workspace)
+			if err != nil {
+				return err
+			}
+			for _, tab := range tabs {
+				if tab.SessionName == session && tab.TabID != "" {
+					settings["chatId"] = tab.TabID
+					break
+				}
+			}
+			if settings["chatId"] == nil {
+				return usageErr("could not find this chat for --context continue; pass --chat TAB_ID")
+			}
+		}
 		raw, err := c.request("POST", path, nil, body)
 		if err != nil {
 			return err

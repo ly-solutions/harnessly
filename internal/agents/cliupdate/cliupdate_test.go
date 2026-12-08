@@ -112,11 +112,12 @@ func TestPruneKeepsTheNewestAndTheRunning(t *testing.T) {
 
 // fakeShell answers the updater's scripts by what they do.
 type fakeShell struct {
-	mu      sync.Mutex
-	list    map[string]string // cli → listing
-	latest  map[string]string
-	install string // the output of the npm install script
-	scripts []string
+	mu           sync.Mutex
+	list         map[string]string // cli → listing
+	latest       map[string]string
+	install      string // the output of the npm install script
+	claudeUpdate preflight.LoginResult
+	scripts      []string
 }
 
 func (f *fakeShell) RunLogin(_ context.Context, script string, _ ...string) (preflight.LoginResult, error) {
@@ -139,6 +140,8 @@ func (f *fakeShell) RunLogin(_ context.Context, script string, _ ...string) (pre
 		}
 	case strings.Contains(script, "npm install"):
 		return preflight.LoginResult{Stdout: f.install}, nil
+	case strings.Contains(script, " update "):
+		return f.claudeUpdate, nil
 	}
 	return preflight.LoginResult{}, nil
 }
@@ -259,6 +262,48 @@ func TestScanLiveModels(t *testing.T) {
 	got := ScanLiveModels(strings.NewReader(body))
 	if strings.Join(got, ",") != "gpt-live-1-codex,gpt-live-1.2-codex" {
 		t.Fatalf("got %v", got)
+	}
+}
+
+func TestPermissionErrorStripsANSIAndStaysManaged(t *testing.T) {
+	home := t.TempDir()
+	binDir := filepath.Join(home, ".local", "bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(binDir, "claude")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sh := &fakeShell{
+		list:   map[string]string{"claude": bin + "\t" + bin + "\t2.1.0\n"},
+		latest: map[string]string{"claude": "2.2.0"},
+		claudeUpdate: preflight.LoginResult{
+			Exit:   1,
+			Stdout: "\x1b[31mError: EACCES: permission denied, open '/usr/local/bin/.claude.tmp'\x1b[0m\n",
+		},
+	}
+	u := New(Deps{Shell: sh, Home: home})
+	u.Run(context.Background())
+	var claude *Status
+	for i := range u.Status() {
+		s := u.Status()[i]
+		if s.CLI == "claude" {
+			claude = &s
+			break
+		}
+	}
+	if claude == nil {
+		t.Fatal("claude status missing")
+	}
+	if claude.State != StateManaged {
+		t.Fatalf("state = %q, want %q (detail=%q)", claude.State, StateManaged, claude.Detail)
+	}
+	if strings.Contains(claude.Detail, "\x1b[") {
+		t.Fatalf("detail still contains ANSI escape: %q", claude.Detail)
+	}
+	if !strings.Contains(strings.ToLower(claude.Detail), "permission denied") {
+		t.Fatalf("detail missing permission reason: %q", claude.Detail)
 	}
 }
 

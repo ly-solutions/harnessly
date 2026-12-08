@@ -41,7 +41,7 @@ var notifyReasons = map[string]string{
 	"rejected":      "Telegram refused the message",
 	"failed":        "the runtime could not read its bots",
 	"not-linked":    "the person has not connected Telegram: Settings → Notifications → «Connect Telegram»",
-	"no-shared":     "there is no shared bot here: send through a bot of the person's own with --bot (harnessly notify list)",
+	"no-shared":     "there is no shared bot here: send through a bot of the person's own with --bot (harnessly notify list), or through a Telegram connector (harnessly connectors)",
 	"offline":       "the platform did not answer, try again later",
 	"disabled":      "bots of the person's own are switched off: send without --bot",
 }

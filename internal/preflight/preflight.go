@@ -56,6 +56,8 @@ type Claude struct {
 	// LoggedIn is what `claude auth status` says (exit 0); a probe that ran out of time counts as signed in, as it
 	// does not prove the opposite. A ~/.claude folder says nothing: the CLI makes it on its first start, signed in or not.
 	LoggedIn bool `json:"loggedIn"`
+	// Subscription is affirmative first-party OAuth evidence, not the permissive interactive login check.
+	Subscription bool `json:"-"`
 	// Unchecked: the runtime's screen reading was not checked against this version (cliversion's table).
 	Unchecked bool `json:"unchecked,omitempty"`
 }
@@ -257,13 +259,23 @@ func (c *Checker) loginShell() string {
 	if c.Shell != "" {
 		return c.Shell
 	}
-	if s := accountShell(os.Getuid()); s != "" {
+	if s := accountShell(os.Getuid()); s != "" && !noLoginShell(s) {
 		return s
 	}
-	if s := c.getenv("SHELL"); s != "" {
+	if s := c.getenv("SHELL"); s != "" && !noLoginShell(s) {
 		return s
 	}
 	return "/bin/bash"
+}
+
+// noLoginShell is an account shell that refuses to run anything (a service account's nologin or false): the login
+// probe then uses bash, or every status reads «not installed» (Metis placed nothing on a profile machine).
+func noLoginShell(shell string) bool {
+	switch filepath.Base(strings.TrimSpace(shell)) {
+	case "nologin", "false":
+		return true
+	}
+	return false
 }
 
 func accountShell(uid int) string {
@@ -438,7 +450,7 @@ func (c *Checker) claudeProbe(path string) Claude {
 		}
 	}
 	if r.Installed {
-		r.LoggedIn = c.claudeLoggedIn(path)
+		r.LoggedIn, r.Subscription = c.claudeLoggedIn(path)
 	}
 	return r
 }
@@ -465,13 +477,18 @@ func (c *Checker) claudeStatus(path string) Claude {
 // when it does. A probe that ran out of time proves nothing, so it counts as signed in. So does a home that keeps
 // credentials or names its own endpoint or key in the CLI's settings: the runtime gives those to the chat, not to this
 // probe, and a machine that worked must not lose its agent to a stricter check.
-func (c *Checker) claudeLoggedIn(path string) bool {
+func (c *Checker) claudeLoggedIn(path string) (bool, bool) {
 	env := c.withPath(path)
 	if c.AuthDir != "" {
 		env = append(env, "CLAUDE_SECURESTORAGE_CONFIG_DIR="+c.AuthDir)
 	}
-	_, err := run("claude", env, path, "auth", "status")
-	return err == nil || errors.Is(err, errTimedOut) || c.claudeConfigured()
+	raw, err := run("claude", env, path, "auth", "status")
+	var auth struct {
+		LoggedIn                bool
+		AuthMethod, APIProvider string
+	}
+	sub := err == nil && json.Unmarshal([]byte(raw), &auth) == nil && auth.LoggedIn && auth.APIProvider == "firstParty" && (auth.AuthMethod == "claude.ai" || auth.AuthMethod == "oauth_token")
+	return err == nil || errors.Is(err, errTimedOut) || c.claudeConfigured(), sub
 }
 
 // claudeConfigured reports whether the home holds a sign-in of the CLI or settings that bring one.

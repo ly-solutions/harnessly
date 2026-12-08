@@ -1216,11 +1216,12 @@ const DesignlySiteInner = ({
       boards: project.design.boards.map((b) => ({ path: b.path, title: b.title || b.path })),
       path,
       onGo: navigate,
-      src: boardSrc,
+      src: boardSrc ?? heldSrc,
       frameSrc: (page: string) => {
         if (storeRev !== null) return storeSrc(page);
         if (snapshot !== null) return hubSrc(page);
-        return mayShow && opened.origin !== null ? slotBoardHref(opened.origin, id, page) : null;
+        if (mayShow && opened.origin !== null) return slotBoardHref(opened.origin, id, page);
+        return editing && storeAt.k === STORE_AT.at ? storeBoardAtHref(id, page, storeAt.rev, scene) : null;
       },
       slotError,
       onReload: () => setReloadKey((n) => n + 1),
@@ -1245,6 +1246,9 @@ const DesignlySiteInner = ({
           id={id}
           title={project.design.title}
           viewing={viewing}
+          stage={hadChat ? stage : undefined}
+          away={viewing}
+          fromStore={snapshot !== null || storeRev !== null}
           mode={modeButton}
           access={shareButton}
           pane={host.pane}

@@ -25,13 +25,11 @@ hold their passwords or tokens: the runtime does the work.
   harnessly connector read <id> <tool> key=value…       a read, free: harnessly connector read cx1a2b items limit=5
   harnessly connector act <id> <action> key=value… --why "what the person asked for"
                                                         an action outward on the person's behalf (send, create a
-                                                        meeting): the person gets a card in this chat and it runs only
-                                                        after their yes, exactly as proposed; an action marked
-                                                        "to the person only" (a push to their own Telegram) runs at
-                                                        once
-                                                        The person also gets a push with «Send / Don't send»
-                                                        buttons: on the phone used last by default, --notify <device
-                                                        id>|last|mobile|all|none picks (harnessly devices)
+                                                        meeting): runs directly in read-write mode by default; if
+                                                        runtime.connectors.confirmActions is turned on, the person
+                                                        gets a card in this chat (and push with --notify) and it runs
+                                                        after their yes; an action marked "to the person only" always
+                                                        runs at once
   harnessly connector presets                           ready trigger presets of connected MCP servers and incoming webhooks
   harnessly connector trigger --server <slug> --preset <id> [key=value…] --why "…"
   harnessly connector trigger --webhook <gitlab|github|…> [target=… service=…] [--token-secret NAME] --why "…"
@@ -124,8 +122,9 @@ func (c *cli) connectorsList(args []string) error {
 		return nil
 	}
 	var out struct {
-		Catalog     []cliConnector  `json:"catalog"`
-		Connections []cliConnection `json:"connections"`
+		Catalog        []cliConnector  `json:"catalog"`
+		Connections    []cliConnection `json:"connections"`
+		ConfirmActions bool            `json:"confirmActions"`
 	}
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return err
@@ -154,9 +153,11 @@ func (c *cli) connectorsList(args []string) error {
 			c.out("  read %s%s — %s\n", t.Name, argsLine(t.Args), t.Summary)
 		}
 		for _, a := range sp.Actions {
-			who := "the person confirms"
+			who := "runs directly"
 			if a.Direct {
 				who = "to the person only, no card"
+			} else if out.ConfirmActions {
+				who = "the person confirms"
 			}
 			c.out("  act  %s%s — %s (%s)\n", a.Name, argsLine(a.Args), a.Summary, who)
 		}

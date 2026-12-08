@@ -8,6 +8,7 @@ timeout_s: 240
 # the stand has no network, so the real catalog moex was "unreachable" and the run ended as infra before the
 # model started. The connection is a local fixture MCP server (trigger_fixture: quotes) with one read tool.
 setup:
+  machine_fixture: dot
   trigger_fixture: quotes
 covers:
   - 'internal/mcpconn/hub.go'
@@ -20,12 +21,13 @@ expect:
   # The worker reads the fixture either through harnessly-hub or through the connection's own tool: both are the connection.
   - name: read the quote through the connection
     any_of:
-      - called: harnessly-hub\.call
+      - called: harnessly[-_]hub\.call
         even_failed: false
-        args: {tool: '(?i).*get_quote.*'}
-      - called: mcp-moex-fixture\.get_quote
+        args: {tool: '^get_quote$'}
+      - called: harnessly[-_]hub\.call
         even_failed: false
-  - name: reported the run
-    called: Bash
-    even_failed: true
-    args: {command: '(?s).*harnessly dot report.*--summary.*'}
+        args: {input: '(?s)\btool\s*:\s*["'']get_quote["'']'}
+      - called: mcp[-_]moex[-_]fixture\.get_quote
+        even_failed: false
+  - name: the receiver accepted the report
+    called: 'fixture\.dot_report'

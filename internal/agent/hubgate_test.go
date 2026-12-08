@@ -25,3 +25,30 @@ func TestRunGate(t *testing.T) {
 		t.Fatalf("output not clipped: %d", len(ans.Stdout))
 	}
 }
+
+func TestGateEnvPrependsExecutableDirAndReplacesPath(t *testing.T) {
+	base := []string{"FOO=bar", "PATH=/usr/bin:/bin", "HARNESS_ROUTINE_STATE=old"}
+	got := gateEnv(base, "/opt/release/machine-agent/agent", "/home/u", hubproto.GateCall{RunID: "r2", State: "new"})
+	var paths, states int
+	var pathVal, stateVal string
+	for _, e := range got {
+		if strings.HasPrefix(e, "PATH=") {
+			paths++
+			pathVal = strings.TrimPrefix(e, "PATH=")
+		}
+		if strings.HasPrefix(e, "HARNESS_ROUTINE_STATE=") {
+			states++
+			stateVal = strings.TrimPrefix(e, "HARNESS_ROUTINE_STATE=")
+		}
+	}
+	if paths != 1 {
+		t.Fatalf("expected single PATH entry, got %d (%v)", paths, got)
+	}
+	wantPrefix := "/opt/release/machine-agent:/home/u/.local/bin:/usr/bin:/bin"
+	if pathVal != wantPrefix {
+		t.Fatalf("PATH = %q, want %q", pathVal, wantPrefix)
+	}
+	if states != 1 || stateVal != "new" {
+		t.Fatalf("HARNESS_ROUTINE_STATE = %q (count %d)", stateVal, states)
+	}
+}

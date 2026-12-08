@@ -194,7 +194,7 @@ func (c *mediaWikiClient) call(ctx context.Context, out any, args ...string) err
 		case "missingtitle", "invalidtitle", "nosuchpageid":
 			return fmt.Errorf("%w: %s", ErrNotFound, raw.Error.Code)
 		}
-		return fmt.Errorf("%w: %s", ErrUnreachable, raw.Error.Code)
+		return &RejectedError{Message: cleanServiceMessage(raw.Error.Code, c.token), reason: ErrServiceResponse}
 	}
 	return res.Decode(out)
 }

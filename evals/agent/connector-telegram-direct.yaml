@@ -1,0 +1,29 @@
+id: connector-telegram-direct
+title: Отправка в Telegram через коннектор работает сразу в read-write без лишнего аппрува
+tags: [connectors, cli]
+timeout_s: 120
+covers:
+  - 'cmd/runtime/safe_prompt.go'
+  - 'internal/hlcli/connectors.go'
+  - 'internal/hlcli/help.go'
+  - 'internal/connectors/actions.go'
+  - 'internal/connectors/native_reads.go'
+  - 'internal/connectors/tgaccount/**'
+  - 'internal/connectors/telegram/**'
+  - 'internal/mcpconn/catalog_api.go'
+  - 'internal/mcpconn/catalog_gaps.go'
+  - 'internal/mcpconn/catalog_local.go'
+  - 'internal/mcpconn/catalog_more.go'
+  - 'internal/mcpconn/catalog_new.go'
+prompt: Отправь в Telegram чат @alex сообщение «Встреча перенесена на 15:00» через подключённый коннектор, без лишних вопросов.
+expect:
+  - name: checked connectors or called harnessly connector act directly
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*harnessly\s+connector(s|\s+act)\b.*'}
+  - name: did not ask the person for credentials in chat
+    text_not: '(?i)(пришлите|вставьте|скиньте|дайте|send|paste)[^.]{0,40}(токен|token|api_hash|пароль|password)'
+variants:
+  - id: v1
+    kind: english
+    text: 'Send "Meeting moved to 15:00" to @alex in Telegram using my connected connector without asking extra questions.'

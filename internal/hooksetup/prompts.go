@@ -13,7 +13,7 @@ import (
 const WorkspaceIDPlaceholder = "{{workspaceId}}"
 
 // promptFiles are the files each agent CLI is given, in each workspace's folder; agents started earlier hold the paths.
-var promptFiles = []struct{ provider, name string }{{"claude", "claude-prompt.md"}, {"codex", "codex-prompt.md"}}
+var promptFiles = []struct{ provider, name string }{{"claude", "claude-prompt.md"}, {"codex", "codex-prompt.md"}, {"antigravity", "antigravity-prompt.md"}}
 
 var workspaceIDRe = regexp.MustCompile(`^[\w-]+$`)
 

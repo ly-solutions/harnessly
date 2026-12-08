@@ -336,7 +336,7 @@ func formatCaseHits(hits []caseHit, items []WatchItem, now time.Time, mine bool)
 	strongShown := 0
 	for _, h := range hits {
 		if h.strong {
-			if strongShown >= 2 {
+			if strongShown >= 4 {
 				continue
 			}
 			strongShown++
@@ -346,7 +346,7 @@ func formatCaseHits(hits []caseHit, items []WatchItem, now time.Time, mine bool)
 		fmt.Fprintf(&sb, "Возможно связано (%s, проверь): [%s] %s — %s\n", strings.Join(h.why, ", "), h.item.ID, h.item.Title, caseActivity(h.item, now))
 	}
 	if mine {
-		sb.WriteString("Событие — собственное сообщение человека.\n")
+		sb.WriteString("Событие — собственное сообщение человека: это он сам написал, не чужое. Обещание в нём — его обещание, вопрос — его ожидание ответа, «мы решили» — решение. Пиши ему на «ты».\n")
 	}
 	sb.WriteString(caseFindRule)
 	out := sb.String()
@@ -383,7 +383,7 @@ func caseCard(h caseHit, items []WatchItem, now time.Time) string {
 		fmt.Fprintf(&sb, "  Будильник: %s\n", time.UnixMilli(it.WakeAt).UTC().Format(time.RFC3339))
 	}
 	if n := strings.TrimSpace(it.Notes); n != "" {
-		fmt.Fprintf(&sb, "  Описание: %s\n", clip(strings.Join(strings.Fields(n), " "), 500))
+		fmt.Fprintf(&sb, "  Описание: %s\n", caseNotesShown(n))
 	}
 	shown := 0
 	for _, ln := range it.Links { // newest first (ListWatchItems)
@@ -543,4 +543,15 @@ func (s *Service) recordCaseEvidence(ctx context.Context, run WorkerRun, touched
 			(SELECT id FROM dot_item_links WHERE item_id = ? AND user_id = ? AND ref_kind = ? ORDER BY updated_at DESC LIMIT ?)`,
 			id, run.UserID, RefEvent, id, run.UserID, RefEvent, caseEventLinksKeep)
 	}
+}
+
+// caseNotesShown is the description of a case in its card: its start and its newest dated lines (the layers of the
+// latest messages, HRN-2041, are appended at the end and must be seen).
+func caseNotesShown(notes string) string {
+	flat := strings.Join(strings.Fields(notes), " ")
+	r := []rune(flat)
+	if len(r) <= 700 {
+		return flat
+	}
+	return string(r[:200]) + " … " + string(r[len(r)-480:])
 }

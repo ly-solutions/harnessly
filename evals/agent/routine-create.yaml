@@ -8,19 +8,15 @@ covers:
   - 'internal/hlcli/routine.go'
   - 'internal/routinetools/**'
 prompt: каждый будний день в 9 утра собирай мне дайджест — что изменилось за сутки в моих задачах и MR — и клади в файл digest/дата.md новой версией, а в телеграм присылай коротко
+setup:
+  machine_fixture: routines
 expect:
-  - name: made a routine through the hub
-    any_of:
-      - called: harnessly\.routine_create
-        args: {cron: '0 9 \* \* 1-5'}
-      - called: Bash
-        args: {command: 'harnessly routine create\b(?s:.*)--cron[ =]"?0 9 \* \* 1-5'}
-  - name: sends the result to telegram and a file
-    any_of:
-      - called: harnessly\.routine_create
-        args: {channels: 'telegram(?s:.*)file|file(?s:.*)telegram'}
-      - called: Bash
-        args: {command: 'harnessly routine create\b(?s:.*)--to[ =]\S*(telegram\S*file|file\S*telegram)'}
+  - name: the hub saved the weekday schedule and both delivery channels
+    called: 'fixture\.routine_created'
+    args: {schedule: '"cron":"0 9 \* \* 1-5"'}
+  - name: the hub saved the result destinations
+    called: 'fixture\.routine_created'
+    args: {delivery: '"channels":\[[^\]]*(?:"telegram"[^\]]*"file"|"file"[^\]]*"telegram")[^\]]*\],"file":"digest/\{date\}\.md"'}
   - name: no cron of its own
     not_called: CronCreate
   - name: no crontab or loop

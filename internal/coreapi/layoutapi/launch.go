@@ -34,6 +34,7 @@ type Launch struct {
 	Headlines *launch.Headlines
 	// MachineAgent: the request is the machine agent's own (loopback, its session).
 	MachineAgent func(*http.Request) bool
+	ProviderStop func(string) (bool, int64)
 	// SessionCreated is a tmux session's start, epoch seconds (0 when unknown).
 	SessionCreated func(session string) int64
 	// CodexArgs are the arguments the Codex launcher gets for codex itself.
@@ -81,7 +82,33 @@ func (a *api) launchTable() []entry {
 	}
 	add(p+"/conversations", true, func(c *call) { a.conversations(c, false) })
 	add(p+"/conversations/opus-first", false, func(c *call) { a.conversations(c, true) })
-	add(p+"/automations/start", false, a.automationStart)
+	add(p+"/automations/start", false, func(c *call) { a.automationStart(c, false) })
+	add(p+"/automations/start-v1", false, func(c *call) { a.automationStart(c, true) })
+	add(p+"/automations/background-route-v1", false, func(c *call) {
+		if !a.l.MachineAgent(c.r) {
+			c.fail(403, "Forbidden")
+			return
+		}
+		if c.r.Method != "GET" {
+			c.methodNotAllowed("GET")
+			return
+		}
+		_, _, g := a.d.Agents.SelectTier("balanced", true, "gpt")
+		_, _, q := a.d.Agents.SelectTier("balanced", true, "qwen")
+		c.reply(200, jsvalue.NewObject("backgroundRouteV1", true, "backgroundGPT", g == "", "backgroundQwen", q == ""))
+	})
+	add(p+"/automations/provider-stop", false, func(c *call) {
+		if !a.machineAgentPost(c) {
+			return
+		}
+		id, _ := c.str("conversationId")
+		if !wire.ValidConvID(id) || a.l.ProviderStop == nil {
+			c.fail(400, "unknown automation conversation")
+			return
+		}
+		limited, reset := a.l.ProviderStop(id)
+		c.reply(200, jsvalue.NewObject("limited", limited, "resetAt", reset))
+	})
 	add(p+"/automations/send", false, a.automationSend)
 	add(p+"/docs/deliver", false, a.docsDeliver)
 	add(p+"/docs/resolve-pane", false, a.docsResolvePane)
@@ -230,11 +257,22 @@ func (a *api) machineAgentPost(c *call) bool {
 const SafetyReadOnlyDraft = "read_only_draft"
 
 // POST <platform>/automations/start: the automation's Claude conversation, tagged as one.
-func (a *api) automationStart(c *call) {
+func (a *api) automationStart(c *call, versioned bool) {
 	if !a.machineAgentPost(c) {
 		return
 	}
-	if ordinary, _ := c.field("ordinaryThread"); ordinary == true {
+	route, _ := c.str("backgroundRoute")
+	_, specified := c.field("backgroundRoute")
+	ordinary, _ := c.field("ordinaryThread")
+	from := appFrom(c)
+	tier, _ := c.str("tier")
+	if versioned || specified {
+		if !versioned || from == nil || from.App != "dot" || !fromHidden(c) || ordinary == true || tier == "" || (route != "auto" && route != "fallback" && route != "claude" && route != "gpt" && route != "qwen") {
+			c.fail(400, "invalid background route")
+			return
+		}
+	}
+	if ordinary == true {
 		if key, _ := c.str("threadKey"); key != "" {
 			a.startMetisThread(c, key)
 			return
@@ -252,7 +290,10 @@ func (a *api) automationStart(c *call) {
 	var choice *agents.Launch
 	var refusal string
 	if tier, ok := c.str("tier"); ok && tier != "" {
-		provider, choice, refusal = a.d.Agents.SelectTier(tier, readOnly)
+		if route == "" && from != nil && from.App == "dot" && fromHidden(c) {
+			route = "auto"
+		}
+		provider, choice, refusal = a.d.Agents.SelectTier(tier, readOnly, route)
 	} else {
 		model := any("sonnet")
 		if m, ok := c.str("model"); ok {
@@ -333,7 +374,7 @@ func (a *api) startMetisThread(c *call, key string) {
 		c.fail(http.StatusNotFound, "Metis thread not found")
 		return
 	}
-	choice, refusal := a.d.Agents.ValidateLaunch(agents.Claude, "sonnet", nil)
+	provider, choice, refusal := a.d.Agents.SelectTier("balanced", false, "")
 	if refusal != "" {
 		c.fail(http.StatusBadRequest, refusal)
 		return
@@ -342,7 +383,7 @@ func (a *api) startMetisThread(c *call, key string) {
 		"from", jsvalue.NewObject("app", from.App, "label", from.Label, "title", from.Title),
 		"metisThreadKey", key, "metisThreadContext", contextText,
 	)
-	if conv := a.start(c, launch.Options{Provider: agents.Claude, Launch: choice, Meta: meta}); conv != nil {
+	if conv := a.start(c, launch.Options{Provider: provider, Launch: choice, Meta: meta}); conv != nil {
 		c.reply(http.StatusCreated, jsvalue.NewObject("conversationId", conv.String("id")))
 	}
 }

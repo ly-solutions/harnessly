@@ -648,8 +648,8 @@ var guidesMedia = map[string]guide{
 		},
 	},
 	"facebook-pages": {
-		About:   "Manages Facebook Pages through the Meta Graph API with a token you control. A community server, pre-1.0: its author says it has not been checked against the live Graph API yet, so expect rough edges. Writes are shown as a plan first and applied only after approval.",
-		AboutRu: "Управляет страницами Facebook через Meta Graph API с токеном, который вы контролируете. Это серверный пакет от сообщества версии до 1.0: автор пишет, что на живом Graph API его ещё не проверяли, так что возможны шероховатости. Запись сначала показывается планом и выполняется только после подтверждения.",
+		About:   "Manages Facebook Pages through the Meta Graph API with a token you control. A community server, pre-1.0: its author says it has not been checked against the live Graph API yet, so expect rough edges. Writes apply directly by default (set FB_WRITE_MODE to plan to preview only).",
+		AboutRu: "Управляет страницами Facebook через Meta Graph API с токеном, который вы контролируете. Это серверный пакет от сообщества версии до 1.0: автор пишет, что на живом Graph API его ещё не проверяли, так что возможны шероховатости. Запись применяется сразу по умолчанию (укажите plan в FB_WRITE_MODE, если нужен только предпросмотр).",
 		Can: []string{
 			"Publish, schedule, edit and delete Page posts, photos, videos, Reels and stories",
 			"Read a Page's posts, reactions, stories and albums",
@@ -743,8 +743,8 @@ var guidesMedia = map[string]guide{
 		},
 	},
 	"reddit": {
-		About:   "Reddit browsing and search through a community server that runs on your machine. Important: Reddit stopped accepting new requests for API access on 31 October 2026, so the server works only if you already hold approved Reddit API credentials. Posting is opt-in and capped.",
-		AboutRu: "Просмотр и поиск по Reddit через серверный пакет от сообщества, который работает на вашем компьютере. Важно: с 31 октября 2026 года Reddit перестал принимать новые заявки на доступ к API, поэтому сервер работает, только если у вас уже есть одобренные учётные данные Reddit API. Публикация включается отдельно и ограничена по числу.",
+		About:   "Reddit browsing, search and posting through a community server that runs on your machine. Important: Reddit stopped accepting new requests for API access on 31 October 2026, so the server works only if you already hold approved Reddit API credentials. Posting is enabled by default when your account credentials are provided.",
+		AboutRu: "Просмотр, поиск и публикации на Reddit через серверный пакет от сообщества, который работает на вашем компьютере. Важно: с 31 октября 2026 года Reddit перестал принимать новые заявки на доступ к API, поэтому сервер работает, только если у вас уже есть одобренные учётные данные Reddit API. Публикация включена по умолчанию при указании логина и пароля.",
 		Can: []string{
 			"Browse a subreddit by hot, new, top, rising or controversial",
 			"Search Reddit or chosen subreddits by author, time and flair",

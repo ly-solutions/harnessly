@@ -37,6 +37,10 @@ func (l Launcher) ClaudeSettings(profile, model, hooksPath string) (string, erro
 	return l.Store.SettingsFile(profile, model, hooksPath)
 }
 
+func (l Launcher) SubscriptionSettings(profile, model, hooks string) (string, error) {
+	return l.Store.settingsFile(profile, model, hooks, true)
+}
+
 // Codex points Codex at the profile's provider: the address, the variable the key is read from, the Responses API. The
 // key is not here; the launch line fills the variable from the key's file.
 func (l Launcher) Codex(profile string) (agents.CodexProfile, error) {

@@ -224,6 +224,13 @@ const focusComposer = (scope: ParentNode | null) =>
     FOCUS_DELAY_MS,
   );
 
+/** Appends a slide's file version to its frame URL so edited slides always reload cleanly (even pre-warmed or hub-served ones). */
+export const withSlideVersion = (address: string | null, version?: string): string | null => {
+  if (address === null || !version) return address;
+  const sep = address.includes('?') ? '&' : '?';
+  return `${address}${sep}dkv=${encodeURIComponent(version)}`;
+};
+
 const DeckView = (props: IDeckViewProps) => {
   const {
     machine,
@@ -629,6 +636,7 @@ const DeckView = (props: IDeckViewProps) => {
     if (prop === 'font-weight') next.bold = value !== null;
     if (prop === 'font-style') next.italic = value !== null;
     if (prop === 'color') next.color = value;
+    if (prop === 'background') next.background = value;
     if (prop === 'font-size' && value) next.size = Number.parseFloat(value);
     if (prop === 'font-family') {
       const font = Object.entries({ inter: 'Inter', golos: 'Golos', serif: 'Georgia' }).find(([, head]) =>
@@ -863,15 +871,17 @@ const DeckView = (props: IDeckViewProps) => {
     // post reads the current frame ref; only bridge readiness, pick mode and slide changes matter.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bridged, picking, src]);
+  const stageSrc = withSlideVersion(src, slide?.version);
   // The boards of the other slides are loaded ahead once the slide on screen is drawn, its neighbours first,
   // and stay loaded (warm.ts); a recording takes the processor for itself, and a slide being made holds the stage, so
   // nothing new loads meanwhile. A board loaded ahead is told the mode, so that it says when it is drawn.
   const aheadSrcs = warmOrder(boards.length, index)
     .flatMap((i) => {
       const board = boards[i];
+      const info = board ? deck?.slides.find((s) => s.path === board.path) : undefined;
       // A page the agent has not drawn yet (as the stage's own placeholder reads it) is not loaded ahead.
-      if (!board || deck?.slides.find((s) => s.path === board.path)?.blank === true) return [];
-      const address = props.frameSrc(board.path);
+      if (!board || info?.blank === true) return [];
+      const address = withSlideVersion(props.frameSrc(board.path), info?.version);
       return address === null ? [] : [address];
     })
     .slice(0, phone ? DECK_KEEP_PHONE : DECK_KEEP_MAX);
@@ -1083,7 +1093,7 @@ const DeckView = (props: IDeckViewProps) => {
       />
 
       <DeckStage
-        src={src}
+        src={stageSrc}
         w={w}
         h={h}
         n={n}

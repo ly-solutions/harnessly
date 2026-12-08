@@ -3,7 +3,7 @@
 // (live scenes or the published MP4), «Комментировать», «Стиль», «Собрать MP4» and «Поделиться».
 import { t } from '@/next/i18n';
 import Icon from '@/next/ui/icon';
-import ModeButton from '@/next/features/designly/mode-button';
+import StudioBar from '@/next/features/designly/studio-bar';
 import type { ISiteMode } from '@/next/features/designly/site-view';
 import { RENDER_BADGE, type TRenderBadge } from '@/next/features/designly/video/video-model';
 import { VIDEO_SOURCE, type TVideoFormat, type TVideoSource } from '@/next/features/designly/video/types';
@@ -87,134 +87,144 @@ const BarButton = ({
 );
 
 const VideoBar = (p: IVideoBarProps) => (
-  <header className="hx-deck__bar hx-video__bar">
-    <BarButton
-      k="back"
-      icon="arrow-left"
-      label={t('next.video.shell.back')}
-      text={false}
-      onClick={p.onBack}
-    />
-    {p.onPanel && !p.viewing && (
-      <BarButton
-        k="panel"
-        icon="panel-left"
-        label={t('next.video.shell.panel')}
-        text={false}
-        pressed={p.panelOn}
-        onClick={p.onPanel}
-      />
-    )}
-    {p.mode && <ModeButton mode={p.mode} />}
-    <div className="hx-deck__addr">
-      <b>{p.title}</b>
-      {p.crumb !== '' && (
-        <>
-          <span>/</span>
-          <em className="hx-deck__crumb">{p.crumb}</em>
-        </>
-      )}
-    </div>
-    <span className="hx-deck-grow" />
-    {p.formats.length > 1 && (
-      <div
-        className="hx-deck-seg hx-video__seg"
-        role="group"
-        aria-label={t('next.video.shell.format')}
-        data-k="format"
-      >
-        {p.formats.map((f) => (
-          <button
-            key={f}
-            type="button"
-            data-on={f === p.format ? '1' : '0'}
-            aria-pressed={f === p.format}
-            onClick={() => p.onFormat(f)}
-          >
-            {f}
-          </button>
-        ))}
-      </div>
-    )}
-    <div
-      className="hx-deck-seg hx-video__seg"
-      role="group"
-      aria-label={t('next.video.shell.source')}
-      data-k="source"
-    >
-      <button
-        type="button"
-        data-on={p.source === VIDEO_SOURCE.live ? '1' : '0'}
-        aria-pressed={p.source === VIDEO_SOURCE.live}
-        onClick={() => p.onSource(VIDEO_SOURCE.live)}
-      >
-        {t('next.video.shell.live')}
-      </button>
-      <button
-        type="button"
-        data-on={p.source === VIDEO_SOURCE.mp4 ? '1' : '0'}
-        aria-pressed={p.source === VIDEO_SOURCE.mp4}
-        disabled={!p.mp4}
-        onClick={() => p.onSource(VIDEO_SOURCE.mp4)}
-      >
-        {t('next.video.shell.mp4')}
-      </button>
-    </div>
-    {!p.viewing && (
+  <StudioBar
+    className="hx-deck__bar hx-video__bar"
+    mode={p.mode}
+    beforeMode={
       <>
         <BarButton
-          k="comment"
-          icon="message-square-plus"
-          label={t('next.video.shell.comment')}
-          onClick={p.onComment}
+          k="back"
+          icon="arrow-left"
+          label={t('next.video.shell.back')}
+          text={false}
+          onClick={p.onBack}
         />
-        <BarButton
-          k="style"
-          icon="palette"
-          label={t('next.video.shell.style')}
-          pressed={p.styleOn}
-          onClick={p.onStyle}
-        />
-        <BarButton
-          k="render"
-          icon="clapperboard"
-          label={t('next.video.shell.render')}
-          pressed={p.renderOn}
-          mark={p.badge === RENDER_BADGE.outdated}
-          onClick={p.onRender}
-        />
+        {p.onPanel && !p.viewing && (
+          <BarButton
+            k="panel"
+            icon="panel-left"
+            label={t('next.video.shell.panel')}
+            text={false}
+            pressed={p.panelOn}
+            onClick={p.onPanel}
+          />
+        )}
       </>
-    )}
-    {p.downloads && (
-      <ProjectDownloadMenu
-        items={p.downloads}
-        trigger={
+    }
+    address={{
+      className: 'hx-deck__addr',
+      title: p.crumb || p.title,
+      titleClassName: p.crumb ? 'hx-deck__crumb' : undefined,
+      subtitle: p.crumb ? p.title : undefined,
+    }}
+    right={
+      <>
+        {p.formats.length > 1 && (
+          <div
+            className="hx-deck-seg hx-video__seg"
+            role="group"
+            aria-label={t('next.video.shell.format')}
+            data-k="format"
+          >
+            {p.formats.map((f) => (
+              <button
+                key={f}
+                type="button"
+                data-on={f === p.format ? '1' : '0'}
+                aria-pressed={f === p.format}
+                onClick={() => p.onFormat(f)}
+              >
+                {f}
+              </button>
+            ))}
+          </div>
+        )}
+        <div
+          className="hx-deck-seg hx-video__seg"
+          role="group"
+          aria-label={t('next.video.shell.source')}
+          data-k="source"
+        >
           <button
             type="button"
-            className="hx-btn"
-            data-variant="ghost"
-            data-size="sm"
-            data-shape="icon"
-            data-k="download"
-            aria-label={t('next.download.label')}
+            data-on={p.source === VIDEO_SOURCE.live ? '1' : '0'}
+            aria-pressed={p.source === VIDEO_SOURCE.live}
+            onClick={() => p.onSource(VIDEO_SOURCE.live)}
           >
-            <Icon name="download" />
+            {t('next.video.shell.live')}
           </button>
-        }
-      />
-    )}
-    <BarButton
-      k="share"
-      icon="link"
-      label={t('next.video.shell.share')}
-      pressed={p.shareOn}
-      disabled={!p.onShare}
-      onClick={p.onShare}
-    />
-    {p.onChatFull && (
-      <BarButton k="chat-full" icon="message-square" label={t('next.site.chatFull')} onClick={p.onChatFull} />
-    )}
-  </header>
+          <button
+            type="button"
+            data-on={p.source === VIDEO_SOURCE.mp4 ? '1' : '0'}
+            aria-pressed={p.source === VIDEO_SOURCE.mp4}
+            disabled={!p.mp4}
+            onClick={() => p.onSource(VIDEO_SOURCE.mp4)}
+          >
+            {t('next.video.shell.mp4')}
+          </button>
+        </div>
+        {!p.viewing && (
+          <>
+            <BarButton
+              k="comment"
+              icon="message-square-plus"
+              label={t('next.video.shell.comment')}
+              onClick={p.onComment}
+            />
+            <BarButton
+              k="style"
+              icon="palette"
+              label={t('next.video.shell.style')}
+              pressed={p.styleOn}
+              onClick={p.onStyle}
+            />
+            <BarButton
+              k="render"
+              icon="clapperboard"
+              label={t('next.video.shell.render')}
+              pressed={p.renderOn}
+              mark={p.badge === RENDER_BADGE.outdated}
+              onClick={p.onRender}
+            />
+          </>
+        )}
+        {p.downloads && (
+          <ProjectDownloadMenu
+            items={p.downloads}
+            trigger={
+              <button
+                type="button"
+                className="hx-btn"
+                data-variant="ghost"
+                data-size="sm"
+                data-shape="icon"
+                data-k="download"
+                aria-label={t('next.download.label')}
+              >
+                <Icon name="download" />
+              </button>
+            }
+          />
+        )}
+        <BarButton
+          k="share"
+          icon="link"
+          label={t('next.video.shell.share')}
+          pressed={p.shareOn}
+          disabled={!p.onShare}
+          onClick={p.onShare}
+        />
+        {p.onChatFull && (
+          <BarButton
+            k="chat-full"
+            icon="message-square"
+            label={t('next.site.chatFull')}
+            onClick={p.onChatFull}
+          />
+        )}
+      </>
+    }
+  />
 );
 
 export default VideoBar;

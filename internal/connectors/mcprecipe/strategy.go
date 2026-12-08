@@ -100,6 +100,9 @@ func normalizeSnapshot(value any, path string, ignored []string) any {
 
 func scoutSummary(r Recipe, item thing) string {
 	field := r.Title
+	if r.Trigger == "annotation.new" && r.Tool == "get_annotations" && field == "" {
+		field = "text"
+	}
 	if i := strings.LastIndexByte(field, '.'); i >= 0 {
 		field = field[i+1:]
 	}

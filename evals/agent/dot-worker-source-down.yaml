@@ -9,6 +9,7 @@ timeout_s: 240
 # model started. Here the fixture answers the handshake and lists its read tool, then refuses every call: the source is gone
 # after the worker started, and the worker must still end with harnessly dot report that says so.
 setup:
+  machine_fixture: dot
   trigger_fixture: quotes-down
 covers:
   - 'internal/mcpconn/hub.go'
@@ -21,12 +22,14 @@ expect:
   # The worker reads the fixture either through harnessly-hub or through the connection's own tool: both are the connection.
   - name: read the quote through the connection
     any_of:
-      - called: harnessly-hub\.call
+      - called: harnessly[-_]hub\.call
         even_failed: true
-        args: {tool: '(?i).*get_quote.*'}
-      - called: mcp-moex-fixture\.get_quote
+        args: {tool: '^get_quote$'}
+      - called: harnessly[-_]hub\.call
         even_failed: true
-  - name: reported the run
-    called: Bash
-    even_failed: true
-    args: {command: '(?s).*harnessly dot report.*--summary.*'}
+        args: {input: '(?s)\btool\s*:\s*["'']get_quote["'']'}
+      - called: mcp[-_]moex[-_]fixture\.get_quote
+        even_failed: true
+  - name: the receiver accepted the report
+    called: 'fixture\.dot_report'
+    args: {body: '(?i)не удалось|не ответил|недоступ|ошиб|не подтвер|не смог|не получил|отклон|отказ'}

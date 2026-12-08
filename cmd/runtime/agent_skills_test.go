@@ -24,7 +24,7 @@ func TestBuiltInWorkspacePrompts(t *testing.T) {
 	t.Setenv("RUNTIME_BOARDS_URL", "https://boards.example.com")
 	t.Setenv("RUNTIME_ARTIFACTS_URL", "https://docs.example.com")
 	p := workspacePrompts()
-	for _, provider := range []string{"claude", "codex"} {
+	for _, provider := range []string{"claude", "codex", "antigravity"} {
 		text, ok := p.Text(provider, "ws-1")
 		if !ok {
 			t.Fatalf("%s has no prompt", provider)
@@ -46,6 +46,9 @@ func TestBuiltInWorkspacePrompts(t *testing.T) {
 	if text, _ := p.Text("claude", "ws-1"); !strings.Contains(text, "You are Claude Code") {
 		t.Error("the Claude prompt names Claude Code")
 	}
+	if text, _ := p.Text("antigravity", "ws-1"); !strings.Contains(text, "You are Antigravity") {
+		t.Error("the Antigravity prompt names Antigravity")
+	}
 
 	// A service that is not configured is not promised.
 	t.Setenv("RUNTIME_BOARDS_URL", "")
@@ -64,6 +67,10 @@ func TestWorkspacePromptsFileWins(t *testing.T) {
 	if text, _ := workspacePrompts().Text("claude", "w"); text != "mine w" {
 		t.Errorf("got %q", text)
 	}
+	// Providers missing from the prompts file still receive their built-in prompts.
+	if text, ok := workspacePrompts().Text("antigravity", "w"); !ok || !strings.Contains(text, "You are Antigravity") {
+		t.Errorf("missing built-in fallback for antigravity: ok=%v text=%q", ok, text)
+	}
 	// A file that cannot be read falls back to the built-in prompts.
 	_ = os.WriteFile(file, []byte(`not json`), 0o600)
 	if _, ok := workspacePrompts().Text("codex", "w"); !ok {
@@ -77,7 +84,7 @@ func TestPromptsAreWrittenForAWorkspace(t *testing.T) {
 	if err := workspacePrompts().Write(data, "ws-abc"); err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{"claude-prompt.md", "codex-prompt.md"} {
+	for _, f := range []string{"claude-prompt.md", "codex-prompt.md", "antigravity-prompt.md"} {
 		raw, err := os.ReadFile(filepath.Join(data, "workspaces", "ws-abc", f))
 		if err != nil || !strings.Contains(string(raw), "`ws-abc`") {
 			t.Errorf("%s: %v", f, err)
@@ -96,6 +103,8 @@ func TestProvisionFollowsTheConfiguredServices(t *testing.T) {
 	exists := func(p string) bool { _, err := os.Stat(p); return err == nil }
 	if !exists(filepath.Join(home, ".codex", "skills", "harnessly", "boards", "SKILL.md")) ||
 		!exists(filepath.Join(home, ".codex", "skills", "harnessly", "harnessly", "SKILL.md")) ||
+		!exists(filepath.Join(home, ".gemini", "config", "skills", "boards", "SKILL.md")) ||
+		!exists(filepath.Join(home, ".gemini", "config", "skills", "harnessly", "SKILL.md")) ||
 		!exists(filepath.Join(home, ".local", "bin", "boards")) {
 		t.Fatal("boards and the workspace skill are installed")
 	}
@@ -152,7 +161,7 @@ func TestAgentBrowserWorkspacePrompt(t *testing.T) {
 	for _, mode := range []string{"", "off"} {
 		t.Setenv("RUNTIME_BROWSER", mode)
 		p := workspacePrompts()
-		for _, provider := range []string{"claude", "codex"} {
+		for _, provider := range []string{"claude", "codex", "antigravity"} {
 			text, _ := p.Text(provider, "ws-browser")
 			for _, phrase := range []string{"## Browser", "`chrome_*`", "`harnessly browser`", "never ask for passwords",
 				"`chrome_fill_secret`", "`chrome_request_login`"} {
@@ -166,7 +175,7 @@ func TestAgentBrowserWorkspacePrompt(t *testing.T) {
 
 func TestWorkspacePromptAsksForFewChecks(t *testing.T) {
 	clearServices(t)
-	for _, provider := range []string{"claude", "codex"} {
+	for _, provider := range []string{"claude", "codex", "antigravity"} {
 		text, _ := workspacePrompts().Text(provider, "ws-1")
 		for _, want := range []string{"Checks on a shared machine", "end of the task", "only the package or test", "leave the full run to CI",
 			"people's chats", "not a reason to run the command again"} {

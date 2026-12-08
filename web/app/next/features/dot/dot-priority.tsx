@@ -1,4 +1,4 @@
-import type { IDotMessage } from './api';
+import type { ICaseFocus, IDotMessage } from './api';
 
 /** How far back the «now» block looks. */
 const nowWindowMs = 48 * 60 * 60_000;
@@ -13,7 +13,8 @@ export const topNow = (messages: IDotMessage[], now = Date.now(), limit = 5): ID
     .slice(0, limit);
 
 /** Noise without context: the worker judged it 1; it is folded into the digest, not a bubble of its own. */
-export const isDigestNoise = (m: IDotMessage): boolean => m.role === 'dot' && m.importance === 1;
+export const isDigestNoise = (m: IDotMessage): boolean =>
+  m.role === 'dot' && m.result?.kind !== 'daily_digest' && m.importance === 1;
 
 const headline = (body: string): string => {
   const line = body.split('\n', 1)[0].replace(/[*_`]/g, '');
@@ -24,8 +25,74 @@ const headline = (body: string): string => {
 const show = (id: string) =>
   document.getElementById(`dot-message-${id}`)?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
 
-/** «Сейчас важно»: the top of the feed, each line with why it matters. */
-export function DotNow({ messages, now }: { messages: IDotMessage[]; now?: number }) {
+/** «Сейчас важно» from the cases: what waits for the person, each line with why and until when. */
+function CaseNow({
+  focus,
+  onDismiss,
+}: {
+  focus: ICaseFocus;
+  onDismiss?: (caseId: string, action: 'answered' | 'irrelevant') => void;
+}) {
+  if (!focus.items.length) return null;
+  return (
+    <section className="hx-dot__now" aria-label="Сейчас важно">
+      <h2 className="hx-dot__now-title">Сейчас важно</h2>
+      <ol className="hx-dot__now-list">
+        {focus.items.map((c) => (
+          <li key={c.caseId} data-importance={c.importance} data-overdue={c.overdue || undefined}>
+            <button
+              type="button"
+              className="hx-dot__now-item"
+              onClick={() => c.cardMessageId && show(c.cardMessageId)}
+            >
+              <span className="hx-dot__now-head">{c.title}</span>
+              <span className="hx-dot__now-why">
+                {c.why}
+                {c.dueLabel ? ` — ${c.dueLabel}` : ''}
+              </span>
+              {c.area === 'life' && <span className="hx-dot__now-area">личное</span>}
+            </button>
+            {onDismiss && (
+              <span className="hx-dot__now-actions">
+                <button
+                  type="button"
+                  className="hx-dot__now-dismiss"
+                  onClick={() => onDismiss(c.caseId, 'answered')}
+                >
+                  Уже ответил
+                </button>
+                <button
+                  type="button"
+                  className="hx-dot__now-dismiss"
+                  onClick={() => onDismiss(c.caseId, 'irrelevant')}
+                >
+                  Неактуально
+                </button>
+              </span>
+            )}
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+/**
+ * «Сейчас важно». With the focus of the cases (the live feed) it shows the cases that wait for the person; the old
+ * focus from feed messages stays only for a replay and a hub without cases.
+ */
+export function DotNow({
+  messages,
+  now,
+  focus,
+  onDismiss,
+}: {
+  messages: IDotMessage[];
+  now?: number;
+  focus?: ICaseFocus | null;
+  onDismiss?: (caseId: string, action: 'answered' | 'irrelevant') => void;
+}) {
+  if (focus) return <CaseNow focus={focus} onDismiss={onDismiss} />;
   const top = topNow(messages, now);
   if (!top.length) return null;
   return (

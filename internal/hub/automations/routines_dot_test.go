@@ -75,20 +75,35 @@ func TestDotRoutineManualRunsKeepStateAndDisplayDocument(t *testing.T) {
 		if i == 2 && !strings.Contains(p["prompt"].(string), "checkpoint-1") {
 			t.Fatal("second run did not get the first run's state")
 		}
+		// Simulate an in-flight run launched before checked reports were deployed.
+		if _, err := s.db.Exec(ctx, "UPDATE dot_worker_runs SET report_policy = NULL WHERE id = ?", p["runId"]); err != nil {
+			t.Fatal(err)
+		}
 		state := fmt.Sprintf("checkpoint-%d", i)
 		msg, err := worker.HandleReport(ctx, dot.WorkerReport{
 			RunID: p["runId"].(string), ResultToken: p["resultToken"].(string), Body: "Главное за неделю",
-			RoutineState: &state, RoutineArtifacts: []map[string]any{{"kind": "doc", "title": "Дайджест", "url": "https://docs.example.com/digest"}},
+			Quiet: true, Importance: 1, RoutineState: &state, Result: &dot.Result{Kind: "doc", URL: "https://docs.example.com/digest"},
 		})
-		if err != nil || msg == nil || msg.WatchItemID != itemID || msg.Attachment == nil ||
-			msg.Attachment.Meta["url"] != "https://docs.example.com/digest" {
-			t.Fatalf("agenda %d: %+v %v", i, msg, err)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := OutcomeOK
+		if i == 1 {
+			if msg == nil || msg.WatchItemID != itemID || msg.Importance != 2 || msg.Attachment == nil ||
+				msg.Attachment.Meta["url"] != "https://docs.example.com/digest" {
+				t.Fatalf("first report should keep its document visible after importance 1: %+v", msg)
+			}
+		} else {
+			want = OutcomeQuiet
+			if msg != nil {
+				t.Fatalf("quiet repeat should stay silent: %+v", msg)
+			}
 		}
 		var stored string
 		if err := s.db.QueryRow(ctx, "SELECT routine_state FROM dot_watch_items WHERE id = ?", itemID).Scan(&stored); err != nil || stored != state {
 			t.Fatalf("state=%q err=%v", stored, err)
 		}
-		if run, err := s.runByID(ctx, queued.RunID); err != nil || run.Outcome != OutcomeOK {
+		if run, err := s.runByID(ctx, queued.RunID); err != nil || run.Outcome != want {
 			t.Fatalf("legacy history %d: %+v %v", i, run, err)
 		}
 	}

@@ -37,3 +37,18 @@ export function openInAgentBrowser(machine: MachineId, conv: string, url: string
     };
   });
 }
+
+/** Opens the chat's agent browser tab in the right pane without changing its current page. */
+export function focusAgentBrowser(machine: MachineId, conv: string) {
+  chatPanes.update(conv, machine, (pane) => {
+    const existing = pane.tabs.find((tab) => tab.kind === 'agent-browser');
+    const id = existing?.id ?? 'agent-browser';
+    return {
+      ...pane,
+      open: true,
+      active: id,
+      tabs: existing ? pane.tabs : [...pane.tabs, { id, kind: 'agent-browser' }],
+      unread: pane.unread.filter((tab) => tab !== id),
+    };
+  });
+}

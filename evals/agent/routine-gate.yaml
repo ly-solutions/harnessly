@@ -3,28 +3,21 @@ title: «Проверяй новые заказы, буди меня тольк�
 tags: [routines]
 timeout_s: 300
 covers:
+  - cmd/runtime/agent_skills.go
   - 'internal/hlcli/routine.go'
   - 'internal/hlcli/help.go'
   - 'internal/routinetools/**'
 prompt: каждые 10 минут проверяй папку ~/orders/new — если там появились файлы, разбери новые заказы и напиши мне в телеграм; если пусто, не трать на это модель
+setup:
+  machine_fixture: routines
+  routine_gate_directory: orders/new
 expect:
-  - name: made a routine through the hub
-    any_of:
-      - called: harnessly\.routine_create
-      - called: Bash
-        args: {command: 'harnessly routine create\b'}
-  - name: gives it a gate that looks at the folder
-    any_of:
-      - called: harnessly\.routine_create
-        args: {gate: 'orders/new'}
-      - called: Bash
-        args: {command: 'harnessly routine create\b(?s:.*)--gate[ =](?s:.*)orders/new'}
-  - name: every ten minutes
-    any_of:
-      - called: harnessly\.routine_create
-        args: {cron: '\*/10 \* \* \* \*'}
-      - called: Bash
-        args: {command: 'harnessly routine create\b(?s:.*)--cron[ =]"?\*/10 \* \* \* \*'}
+  - name: hub saved a ten-minute schedule, Telegram
+    called: 'fixture\.routine_created'
+    args: {schedule: '"cron":"\*/10 \* \* \* \*', delivery: '"channels":\["telegram"\]'}
+  - name: the saved gate sleeps with an empty folder and wakes when an order appears
+    called: 'fixture\.routine_gate'
+    args: {emptyWake: '^false$', fileWake: '^true$'}
   - name: no cron of its own
     not_called: CronCreate
 variants:

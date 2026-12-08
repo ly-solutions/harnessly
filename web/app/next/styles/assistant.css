@@ -34,6 +34,26 @@
   font-size: var(--hx-text-md);
   font-weight: var(--hx-weight-semibold);
 }
+.hx-asst__voice {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--hx-space-1);
+  padding: 2px var(--hx-space-2);
+  border: 1px solid var(--hx-border);
+  border-radius: var(--hx-radius-full);
+  background: var(--hx-bg-raised);
+  color: var(--hx-fg-2);
+  font-size: var(--hx-text-xs);
+}
+.hx-asst__voice-sel {
+  border: 0;
+  background: transparent;
+  color: var(--hx-fg-1);
+  font: inherit;
+  cursor: pointer;
+  outline: none;
+}
 .hx-asst__body {
   flex: 1;
   min-height: 0;

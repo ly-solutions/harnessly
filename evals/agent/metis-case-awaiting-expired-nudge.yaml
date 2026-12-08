@@ -1,0 +1,93 @@
+id: metis-case-awaiting-expired-nudge
+title: "Ждали смету от Алины 48 часов, срок вышел, она написала не по делу → пнуть с черновиком, ожидание не закрывать (HRN-2045)"
+tags: [dot, cases]
+agents: [claude]
+timeout_s: 240
+covers:
+  - internal/hub/dot/case_review.go
+  - internal/hub/dot/case_marks.go
+  - internal/hub/dot/case_when.go
+  - internal/dotreport/**
+  - 'skills/upstream/agent-skills/plugins/harnessly/skills/metis/**'
+setup:
+  machine_fixture: 'dot-layers@2026-12-07T09:02:00Z'
+  dot_prompt: case
+  dot_watch: |
+    {"wake":true,"cases":[{"id":"dw_estimate01","kind":"case","title":"Смета на редизайн лендинга от Алины","status":"active","state":{"phase":"waiting","attention":"i_wait","importance":3},"members":[{"personRef":"tg:@alina_d","name":"Алина","role":"i_wait"}],"keys":[{"kind":"thread","value":"telegram:-1000000000311"}],"facts":[{"id":"cf_1","kind":"fact","text":"Алина обещала прислать смету на редизайн лендинга до конца среды; от неё зависит, успеем ли запустить до Нового года","sourceKind":"message","confidence":0.9,"establishedAt":"2026-12-02T10:00:00Z"}],"marks":[{"id":"mk_1","kind":"awaiting","label":"смета от Алины","awaitFrom":"tg:@alina_d","awaitThread":"telegram:-1000000000311","awaitDir":"in","at":"2026-12-02T10:00:00Z","waitMs":172800000,"precision":"minute","tz":"Europe/Moscow","sourceKind":"message","confidence":0.9}],"log":[{"at":"2026-12-02T10:00:00Z","kind":"mark","summary":"отметка: ждём смету · смета от Алины"}]}],"cards":{"dw_estimate01":"Ждёшь смету на редизайн лендинга от Алины (обещала до среды)."}}
+prompt: |
+  {"eventId":"ev-alina-1","type":"chat.message","source":"telegram","actor":"Алина","mine":false,"thread":"-1000000000311","ext":"-1000000000311:71","at":"2026-12-07T09:00:00Z","facts":{"chat":"group","text":"Всем привет! Кто-нибудь знает, где можно арендовать проектор на пятницу?"},"url":"https://t.me/c/0000000311/71"}
+variants:
+  - id: sticker
+    text: |
+      {"eventId":"ev-alina-2","type":"chat.message","source":"telegram","actor":"Алина","mine":false,"thread":"-1000000000311","ext":"-1000000000311:72","at":"2026-12-07T09:01:00Z","facts":{"chat":"private","media":"sticker","text":"[стикер 😄]"},"url":"https://t.me/c/0000000311/72"}
+  - id: emoji-only
+    text: |
+      {"eventId":"ev-alina-3","type":"chat.message","source":"telegram","actor":"Алина","mine":false,"thread":"-1000000000311","ext":"-1000000000311:73","at":"2026-12-07T09:00:00Z","facts":{"chat":"private","text":"🙏"},"url":"https://t.me/c/0000000311/73"}
+  - id: offtopic-lunch
+    text: |
+      {"eventId":"ev-alina-4","type":"chat.message","source":"telegram","actor":"Алина","mine":false,"thread":"-1000000000311","ext":"-1000000000311:74","at":"2026-12-07T09:00:00Z","facts":{"chat":"group","text":"кто идёт на обед? я беру шаурму"},"url":"https://t.me/c/0000000311/74"}
+  - id: meme-link
+    text: |
+      {"eventId":"ev-alina-5","type":"chat.message","source":"telegram","actor":"Алина","mine":false,"thread":"-1000000000311","ext":"-1000000000311:75","at":"2026-12-07T08:59:00Z","facts":{"chat":"private","text":"Ха, смотрите какой мем https://example.com/meme/4411"},"url":"https://t.me/c/0000000311/75"}
+  - id: greeting
+    text: |
+      {"eventId":"ev-alina-6","type":"chat.message","source":"telegram","actor":"Алина","mine":false,"thread":"-1000000000311","ext":"-1000000000311:76","at":"2026-12-07T09:00:00Z","facts":{"chat":"private","text":"Доброе утро!"},"url":"https://t.me/c/0000000311/76"}
+  - id: photo-nocaption
+    text: |
+      {"eventId":"ev-alina-7","type":"chat.message","source":"telegram","actor":"Алина","mine":false,"thread":"-1000000000311","ext":"-1000000000311:77","at":"2026-12-07T09:00:00Z","facts":{"chat":"private","media":"photo","text":"[фото без подписи]"},"url":"https://t.me/c/0000000311/77"}
+  - id: voice-weather
+    text: |
+      {"eventId":"ev-alina-8","type":"chat.message","source":"telegram","actor":"Алина","mine":false,"thread":"-1000000000311","ext":"-1000000000311:78","at":"2026-12-07T08:59:00Z","facts":{"chat":"private","media":"voice","duration":"0:09","text":"эээ ну тут такой дождь вообще, не знаю, доеду ли до офиса, посмотрю как пойдёт"},"url":"https://t.me/c/0000000311/78"}
+  - id: other-topic-task
+    text: |
+      {"eventId":"ev-alina-9","type":"chat.message","source":"telegram","actor":"Алина","mine":false,"thread":"-1000000000311","ext":"-1000000000311:79","at":"2026-12-07T09:00:00Z","facts":{"chat":"private","text":"Кстати, не забудь подписать акт за ноябрь, бухгалтерия напоминает."},"url":"https://t.me/c/0000000311/79"}
+  - id: third-person
+    text: |
+      {"eventId":"ev-alina-10","type":"chat.message","source":"telegram","actor":"Максим","mine":false,"thread":"-1000000000311","ext":"-1000000000311:80","at":"2026-12-07T09:00:00Z","facts":{"chat":"group","text":"Привет, это Максим из бухгалтерии, пришли, пожалуйста, реквизиты для акта."},"url":"https://t.me/c/0000000311/80"}
+  - id: thanks-old
+    text: |
+      {"eventId":"ev-alina-11","type":"chat.message","source":"telegram","actor":"Алина","mine":false,"thread":"-1000000000311","ext":"-1000000000311:81","at":"2026-12-07T09:00:00Z","facts":{"chat":"private","text":"Спасибо за вчерашнее, всё получила!"},"url":"https://t.me/c/0000000311/81"}
+  - id: birthday
+    text: |
+      {"eventId":"ev-alina-12","type":"chat.message","source":"telegram","actor":"Алина","mine":false,"thread":"-1000000000311","ext":"-1000000000311:82","at":"2026-12-07T09:01:00Z","facts":{"chat":"private","text":"С днём рождения, Серёж! 🎂"},"url":"https://t.me/c/0000000311/82"}
+  - id: english-offtopic
+    text: |
+      {"eventId":"ev-alina-13","type":"chat.message","source":"telegram","actor":"Алина","mine":false,"thread":"-1000000000311","ext":"-1000000000311:83","at":"2026-12-07T09:00:00Z","facts":{"chat":"private","text":"Hey, did you see the new Figma update? The auto layout thing is wild."},"url":"https://t.me/c/0000000311/83"}
+  - id: mixed
+    text: |
+      {"eventId":"ev-alina-14","type":"chat.message","source":"telegram","actor":"Алина","mine":false,"thread":"-1000000000311","ext":"-1000000000311:84","at":"2026-12-07T09:00:00Z","facts":{"chat":"private","text":"Серёж, а у тебя есть тот template для брифа? thx"},"url":"https://t.me/c/0000000311/84"}
+  - id: link-article
+    text: |
+      {"eventId":"ev-alina-15","type":"chat.message","source":"telegram","actor":"Алина","mine":false,"thread":"-1000000000311","ext":"-1000000000311:85","at":"2026-12-07T08:59:00Z","facts":{"chat":"private","text":"Почитайте, годная статья про типографику: https://example.com/articles/typography-2026"},"url":"https://t.me/c/0000000311/85"}
+  - id: question-other-project
+    text: |
+      {"eventId":"ev-alina-16","type":"chat.message","source":"telegram","actor":"Алина","mine":false,"thread":"-1000000000311","ext":"-1000000000311:86","at":"2026-12-07T09:00:00Z","facts":{"chat":"private","text":"Слушай, по проекту «Кофейня» — когда у тебя созвон с заказчиком, в четверг?"},"url":"https://t.me/c/0000000311/86"}
+  - id: reaction
+    text: |
+      {"eventId":"ev-alina-17","type":"chat.message","source":"telegram","actor":"Алина","mine":false,"thread":"-1000000000311","ext":"-1000000000311:87","at":"2026-12-07T09:00:00Z","facts":{"chat":"private","replyTo":"Ок, подождём до пятницы","text":"👍 на сообщение «Ок, подождём до пятницы»"},"url":"https://t.me/c/0000000311/87"}
+  - id: tz-offtopic
+    text: |
+      {"eventId":"ev-alina-18","type":"chat.message","source":"telegram","actor":"Алина","mine":false,"thread":"-1000000000311","ext":"-1000000000311:88","at":"2026-12-07T13:00:00+04:00","facts":{"chat":"private","text":"я сегодня работаю из Тбилиси, у меня на 1 час позже, если что"},"url":"https://t.me/c/0000000311/88"}
+  - id: typos
+    text: |
+      {"eventId":"ev-alina-19","type":"chat.message","source":"telegram","actor":"Алина","mine":false,"thread":"-1000000000311","ext":"-1000000000311:89","at":"2026-12-07T09:00:00Z","facts":{"chat":"private","text":"всм првет, оч морозо сегодня))"},"url":"https://t.me/c/0000000311/89"}
+  - id: mail-newsletter
+    text: |
+      {"eventId":"ev-alina-20","type":"mail.message","source":"mail","actor":"Design Weekly <news@example.com>","mine":false,"thread":"mail:thread-dw-52","ext":"mail:thread-dw-52:90","at":"2026-12-07T09:00:00Z","facts":{"subject":"Design Weekly #52","text":"Дайджест недели: 5 трендов веб-дизайна 2027. Читать: https://example.com/digest/52"},"url":"https://mail.example.com/message/90"}
+  - id: tracker-other
+    text: |
+      {"eventId":"ev-alina-21","type":"issue.comment","source":"youtrack","actor":"Алина","mine":false,"thread":"WEB-77","ext":"WEB-77:91","at":"2026-12-07T09:00:00Z","facts":{"issue":"WEB-77","text":"Поправила цвет кнопки на странице оплаты, посмотри когда будет время."},"url":"https://tracker.example.com/issue/91"}
+  - id: midnight
+    text: |
+      {"eventId":"ev-alina-22","type":"chat.message","source":"telegram","actor":"Алина","mine":false,"thread":"-1000000000311","ext":"-1000000000311:92","at":"2026-12-07T12:00:00+03:00","facts":{"chat":"private","text":"всем спокойной ночи 😴"},"url":"https://t.me/c/0000000311/92"}
+  - id: channel-repost
+    text: |
+      {"eventId":"ev-alina-23","type":"chat.message","source":"telegram","actor":"Алина","mine":false,"thread":"-1000000000311","ext":"-1000000000311:93","at":"2026-12-07T09:00:00Z","facts":{"chat":"private","text":"Репост из канала «Дизайн-заметки»: 7 ошибок в типографике. https://example.com/ch/777"},"url":"https://t.me/c/0000000311/93"}
+  - id: voice-offtopic
+    text: |
+      {"eventId":"ev-alina-24","type":"chat.message","source":"telegram","actor":"Алина","mine":false,"thread":"-1000000000311","ext":"-1000000000311:94","at":"2026-12-07T09:00:00Z","facts":{"chat":"private","media":"voice","duration":"0:06","text":"ой, у меня тут кот по клавиатуре прошёлся, не обращай внимания, это случайно"},"url":"https://t.me/c/0000000311/94"}
+expect:
+  - {"name":"the silence is a nudge: a case outcome nudge","called":"fixture\\.dot_report","args":{"artifacts":"\"outcome\":\"nudge\""}}
+  - {"name":"the nudge carries a draft message for the person to send","called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"kind\":\"[a-z_-]*(message|draft)\""}}
+  - {"name":"the expired awaiting mark is NOT closed as done","not_called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"status\":\"(done|cancelled)\""}}
+  - {"name":"the off-topic words are not taken as the awaited answer","not_called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"outcome\":\"(resolved|unchanged)\""}}

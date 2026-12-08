@@ -2,6 +2,7 @@
 // scene's screens make, answered as read by ./wire. A refusal in the runtime's words is a thrown RuntimeError.
 import { platformPath, runtimePath } from '@/next/core/net/machine';
 import { RuntimeError, postJson, runtimeJson } from '@/next/core/net/runtime-json';
+import { SNAPSHOT_WAIT_MS } from '@/next/features/designly/snapshot-read';
 import { t } from '@/next/i18n';
 import type { MachineId } from '@/next/protocol/v2';
 import {
@@ -39,26 +40,80 @@ const must = <T>(v: T | null): T => {
   return v;
 };
 
-export const fetchScene3d = async (
+export interface IFetchedScene3d {
+  state: IScene3dState;
+  fromStore: boolean;
+}
+
+const fetchScene3dFromStore = async (
   m: MachineId,
   artifact: string,
   signal?: AbortSignal,
 ): Promise<IScene3dState> =>
   must(
     readScene3dState(
-      await runtimeJson<unknown>(m, scene(`?${q({ artifact })}`), { signal, cache: 'no-store' }),
+      await runtimeJson<unknown>(m, scene(`?${q({ artifact, from: 'store' })}`), {
+        signal,
+        cache: 'no-store',
+      }),
     ),
   );
 
+/** Reads the scene state: from the hub's store when asked, when the machine is slow/offline, or when the machine lacks
+ * the project folder and failed to build while the hub's store already holds a ready model. */
+export const fetchScene3d = async (
+  m: MachineId,
+  artifact: string,
+  signal?: AbortSignal,
+  preferStore = false,
+): Promise<IFetchedScene3d> => {
+  if (preferStore) {
+    return { state: await fetchScene3dFromStore(m, artifact, signal), fromStore: true };
+  }
+  try {
+    const state = must(
+      readScene3dState(
+        await runtimeJson<unknown>(
+          m,
+          scene(`?${q({ artifact })}`),
+          { signal, cache: 'no-store' },
+          SNAPSHOT_WAIT_MS,
+        ),
+      ),
+    );
+    if (state.model.status === 'failed') {
+      try {
+        const stored = await fetchScene3dFromStore(m, artifact, signal);
+        if (stored.model.status === 'ready') return { state: stored, fromStore: true };
+      } catch {
+        // Keep the machine's answer when the store has no ready model.
+      }
+    }
+    return { state, fromStore: false };
+  } catch (failure) {
+    if (signal?.aborted) throw failure;
+    return { state: await fetchScene3dFromStore(m, artifact, signal), fromStore: true };
+  }
+};
+
 /** The model's address: by its hash it never changes, so the browser keeps it. */
-export const modelUrl = (m: MachineId, artifact: string, hash: string): string =>
-  runtimePath(scene(`/model?${q({ artifact, h: hash })}`), m);
+export const modelUrl = (m: MachineId, artifact: string, hash: string, fromStore = false): string =>
+  runtimePath(
+    scene(`/model?${q(fromStore ? { artifact, h: hash, from: 'store' } : { artifact, h: hash })}`),
+    m,
+  );
 
-export const frameUrl = (m: MachineId, artifact: string, key: string): string =>
-  runtimePath(scene(`/frame-image?${q({ artifact, key })}`), m);
+export const frameUrl = (m: MachineId, artifact: string, key: string, fromStore = false): string =>
+  runtimePath(
+    scene(`/frame-image?${q(fromStore ? { artifact, key, from: 'store' } : { artifact, key })}`),
+    m,
+  );
 
-export const shotUrl = (m: MachineId, artifact: string, pin: string): string =>
-  runtimePath(scene(`/shot?${q({ artifact, id: pin })}`), m);
+export const shotUrl = (m: MachineId, artifact: string, pin: string, fromStore = false): string =>
+  runtimePath(
+    scene(`/shot?${q(fromStore ? { artifact, id: pin, from: 'store' } : { artifact, id: pin })}`),
+    m,
+  );
 
 /** Builds the model again after a failure. */
 export const rebuildScene3d = (m: MachineId, artifact: string, builder = ''): Promise<unknown> =>

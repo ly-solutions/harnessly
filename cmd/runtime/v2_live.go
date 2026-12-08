@@ -1029,7 +1029,9 @@ func (l *v2Launcher) start(req convo.LaunchRequest, chosen *agents.Launch, promp
 	rt.LaunchMode(req.ID, mode)
 	rt.LaunchStep(req.ID, wire.StepPrompt)
 	prev, _ := rt.Record(req.ID)
-	_ = rt.Attach(req.ID, found.Tab.SessionName, "", "")
+	if err := rt.Attach(req.ID, found.Tab.SessionName, "", ""); err == nil && req.Provider == wire.ProviderAntigravity && v.c.agents.agyInput != nil {
+		v.c.agents.agyInput.attached(tabID)
+	}
 	if prev.Session != "" && prev.Session != found.Tab.SessionName {
 		l.dropLeftTab(req.ID, prev.Session)
 	}

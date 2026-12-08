@@ -49,6 +49,32 @@ describe('DockStatus', () => {
     expect(document.querySelector('.hx-dockstat')).toBeNull();
   });
 
+  it('shows the running command by name until it ends, without counting dev servers', () => {
+    const task = {
+      id: 'bg',
+      conversationId: 'tab-test',
+      kind: 'command',
+      title: 'Wait for update',
+      startedAt: 1,
+      endedAt: null,
+      status: 'running',
+      devServer: false,
+      stoppable: true,
+      outputPath: null,
+    } as const;
+    const view = render(
+      <DockStatus
+        pending={null}
+        steps={null}
+        background={[{ ...task, title: 'server', devServer: true }, task]}
+      />,
+    );
+    expect(screen.getByRole('status').textContent).toContain('In the background: Wait for update');
+    view.rerender(<DockStatus pending={null} steps={null} background={[{ ...task, endedAt: 2 }]} />);
+    act(() => void vi.advanceTimersByTime(DOCK_STATUS_EXIT_MS + 10));
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
   it('draws nothing when nothing waits', () => {
     render(<DockStatus pending={null} steps={null} />);
     expect(document.querySelector('.hx-dockstat')).toBeNull();
