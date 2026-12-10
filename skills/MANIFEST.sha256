@@ -5,10 +5,10 @@ fed2fa9f5d1629c90259d31d21df949318deea06fb23a9b1b403382bd4164690  ./agent-skills
 d6276c0b307e6a7050a677ca964789e5bac1bd4206d02aa2cf608ff7ad9b157a  ./agent-skills/plugins/harnessly/.claude-plugin/plugin.json
 e00a88cbe14946f62d9d784c3a8ee5ca0b9f05430d9eaebf737ffc6aded41cdf  ./agent-skills/plugins/harnessly/skills/apps/SKILL.md
 a43f3c7e9831931950df162a0365174b876452ad0277d14739e2635fd8804546  ./agent-skills/plugins/harnessly/skills/design-kit/SKILL.md
-4d1fdaa499e7fd7f99fd7a2293ff5e90f04e4e02434e03c34a06722b2005a3c5  ./agent-skills/plugins/harnessly/skills/harnessly/SKILL.md
-6d9bcf6e1cd42bf920f1c59e9ee5537e5fc52c360c1c1e5255b9eda5824b5ce8  ./agent-skills/plugins/harnessly/skills/metis/SKILL.md
+b470a91aa2bc7f87eb0726d2eb8d47cad314f135cb92568e67d697de8f7de370  ./agent-skills/plugins/harnessly/skills/harnessly/SKILL.md
+e66d1e55d5ba863f5269a94d9a34e95497fd41174b11bcbc4dd863a824f9d371  ./agent-skills/plugins/harnessly/skills/metis/SKILL.md
 a4304ec07a3a64af7d786882f182145ebc694d7fcadf7037abbdefac8217c2bc  ./agent-skills/plugins/harnessly/skills/metis/references/decision-cards.md
-07c45f5af9fbd6c0d62f2be9722d3f76219db0342c47b4d0e2f3d3c64048ebfb  ./agent-skills/plugins/harnessly/skills/watchers/SKILL.md
+89a1e9563daf39aa3457645e837b218c92df9269a081a131f67ce8d717cacbad  ./agent-skills/plugins/harnessly/skills/watchers/SKILL.md
 1516e00ec0c2f1cdf69db07059f64c8e600edf1beac3b87e1a98ba85a169f7fb  ./agent-skills/plugins/harnessly/skills/widgets/SKILL.md
 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30  ./artifacts/LICENSE
 e5470e80937dc5adb58f2ae034b15f278215182415187c84ae8b61c910bce908  ./artifacts/bin/artifacts.mjs

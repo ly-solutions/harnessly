@@ -59,6 +59,7 @@ interface ICronCard {
   machineId?: string;
   conversationId?: string;
   atMs: number;
+  scheduled?: boolean;
 }
 
 interface ICronHistRow {
@@ -83,6 +84,8 @@ export interface IDotRailProps {
   rail: IDotRail | null;
   routines: IDotRoutine[];
   runs: IDotRoutineRun[];
+  selectedDate?: string | null;
+  onChangeDate?: (date: string | null) => void;
   onOpenMessage: (messageId: string) => void;
   onOpenRunChat?: (machineId: string, conversationId: string) => void;
   onDismissAlert: (caseId: string) => Promise<void> | void;
@@ -209,10 +212,47 @@ function parseRunSummary(run: IDotRoutineRun): {
   };
 }
 
+function shiftDayKey(dayKey: string, deltaDays: number): string {
+  const parts = dayKey.split('-').map(Number);
+  if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) return dayKey;
+  const d = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + deltaDays));
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function dayKeyInTZ(ms: number, tz?: string): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: tz || 'Europe/Moscow',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(ms);
+  } catch {
+    return mskDayKeyFmt.format(ms);
+  }
+}
+
+function railDayHeading(dayKey: string, nowMs: number, tz?: string): string {
+  const todayKey = dayKeyInTZ(nowMs, tz);
+  if (!dayKey || dayKey === todayKey) return 'Сегодня';
+  if (dayKey === shiftDayKey(todayKey, -1)) return 'Вчера';
+  if (dayKey === shiftDayKey(todayKey, 1)) return 'Завтра';
+  const parts = dayKey.split('-').map(Number);
+  if (parts.length === 3 && !parts.some((n) => Number.isNaN(n))) {
+    return mskDateLabelFmt.format(Date.UTC(parts[0], parts[1] - 1, parts[2], 12, 0, 0));
+  }
+  return dayKey;
+}
+
 export function DotRail({
   rail,
   routines,
   runs,
+  selectedDate,
+  onChangeDate,
   onOpenMessage,
   onOpenRunChat,
   onDismissAlert,
@@ -422,6 +462,27 @@ export function DotRail({
       if (ra !== rb) return ra - rb;
       return b.atMs - a.atMs;
     });
+    // Include enabled scheduled routines that have no recent finished run in `runs` (e.g. weekly digests or brand-new crons).
+    const unshownEnabled = routines
+      .filter((r) => r.enabled && !latestByRule.has(r.id))
+      .sort((a, b) => Date.parse(a.next?.[0] ?? '') - Date.parse(b.next?.[0] ?? ''));
+    for (const r of unshownEnabled) {
+      const nextMs = r.next && r.next.length > 0 ? Date.parse(r.next[0]) : Number.NaN;
+      const nextLabel = Number.isFinite(nextMs) ? mskWeekdayTimeFmt.format(nextMs) : 'по расписанию';
+      const words = r.routine?.words?.trim();
+      cards.push({
+        id: r.id,
+        runId: `next:${r.id}`,
+        ruleId: r.id,
+        name: r.name,
+        line: words ? `${words} · ${nextLabel}` : `Следующий запуск: ${nextLabel}`,
+        warn: false,
+        sub: `Запустится ${nextLabel}`,
+        text: words || 'Регулярная задача ждёт следующего запуска по расписанию.',
+        atMs: Number.isFinite(nextMs) ? nextMs : nowMs,
+        scheduled: true,
+      });
+    }
 
     // History groups: «В работе» (active runs + upcoming scheduled routines), then by Moscow day.
     const groups: ICronHistGroup[] = [];
@@ -511,7 +572,7 @@ export function DotRail({
     }
 
     return {
-      cronCards: cards.slice(0, 6),
+      cronCards: cards.slice(0, 12),
       cronGroups: groups,
       pendingCount: inFlightRows.length,
     };
@@ -603,6 +664,21 @@ export function DotRail({
     [crRead, onOpenRunChat, tipClose],
   );
 
+  const railTZ = rail?.tz || 'Europe/Moscow';
+  const todayDayKey = dayKeyInTZ(nowMs, railTZ);
+  const activeDayKey = selectedDate || rail?.date || todayDayKey;
+  const isTodayView = rail?.isToday ?? activeDayKey === todayDayKey;
+  const dayHeading = railDayHeading(activeDayKey, nowMs, railTZ);
+
+  const stepDay = useCallback(
+    (delta: number) => {
+      if (!onChangeDate) return;
+      const next = shiftDayKey(activeDayKey, delta);
+      onChangeDate(next === todayDayKey ? null : next);
+    },
+    [activeDayKey, onChangeDate, todayDayKey],
+  );
+
   const visibleAlertsCount = alerts.filter((a) => !alOff[a.caseId]).length;
   const showAlerts = alerts.length > 0 && visibleAlertsCount > 0;
 
@@ -665,20 +741,68 @@ export function DotRail({
           </section>
         )}
 
-        <section className="hx-dot-rw" data-folded={folded.day || undefined} aria-label="Сегодня">
-          <button
-            type="button"
-            className="hx-dot-rw__h"
-            aria-expanded={!folded.day}
-            onClick={() => toggleFold('day')}
-          >
-            <Icon name="clock" size="sm" />
-            <b>Сегодня</b>
-            <Icon name="chevron-down" size="sm" className="hx-dot-rw__ch" />
-          </button>
+        <section className="hx-dot-rw" data-folded={folded.day || undefined} aria-label={dayHeading}>
+          <div className="hx-dot-rw__hrow">
+            <button
+              type="button"
+              className="hx-dot-rw__h hx-dot-rw__h--flex"
+              aria-expanded={!folded.day}
+              onClick={() => toggleFold('day')}
+            >
+              <Icon name="clock" size="sm" />
+              <b>{dayHeading}</b>
+            </button>
+            {onChangeDate && (
+              <div className="hx-dot-rw__nav" role="group" aria-label="Переключить день">
+                <button
+                  type="button"
+                  className="hx-dot-rw__navbtn"
+                  title="Предыдущий день"
+                  aria-label="Предыдущий день"
+                  onClick={() => stepDay(-1)}
+                >
+                  ‹
+                </button>
+                {!isTodayView && (
+                  <button
+                    type="button"
+                    className="hx-dot-rw__navbtn hx-dot-rw__navbtn--today"
+                    title="Вернуться к сегодня"
+                    onClick={() => onChangeDate(null)}
+                  >
+                    •
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="hx-dot-rw__navbtn"
+                  title="Следующий день"
+                  aria-label="Следующий день"
+                  onClick={() => stepDay(1)}
+                >
+                  ›
+                </button>
+              </div>
+            )}
+            <button
+              type="button"
+              className="hx-dot-rw__chbtn"
+              aria-label={folded.day ? 'Развернуть' : 'Свернуть'}
+              onClick={() => toggleFold('day')}
+            >
+              <Icon name="chevron-down" size="sm" className="hx-dot-rw__ch" />
+            </button>
+          </div>
           <div className="hx-dot-rw__b" inert={folded.day || undefined}>
+            {rail?.calendarPartial && (
+              <p className="hx-dot-rw__partial" data-testid="rail-calendar-partial">
+                Календарь не авторизован — показаны события из чатов и дел
+              </p>
+            )}
             {today.length === 0 ? (
-              <p className="hx-dot-rw__q">Сегодня пока свободно</p>
+              <p className="hx-dot-rw__q">
+                {isTodayView ? 'Сегодня пока свободно' : 'На этот день ничего не записано'}
+              </p>
             ) : (
               <div
                 className="hx-dot-tl"
@@ -768,7 +892,7 @@ export function DotRail({
                 <div className="hx-dot-crv__track">
                   <div className="hx-dot-crv__pane" data-pane="main">
                     {cronCards.map((c) => {
-                      const isRead = !!crRead[c.runId];
+                      const isRead = Boolean(c.scheduled) || !!crRead[c.runId];
                       const tipData: ITipData = {
                         id: `cr:${c.runId}`,
                         kind: c.warn ? 'find' : 'doc',

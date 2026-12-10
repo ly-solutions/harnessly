@@ -172,7 +172,7 @@ describe('deck shell', () => {
     const keys = [...document.querySelectorAll('.hx-deck__bar [data-k]')].map((el) =>
       el.getAttribute('data-k'),
     );
-    expect(keys).toEqual(['back', 'panel', 'comment', 'style', 'show', 'rec', 'download', 'share', 'more']);
+    expect(keys).toEqual(['show', 'rec', 'share', 'more']);
     // Without access to share, the share button is there but cannot be pressed.
     expect(document.querySelector<HTMLButtonElement>('[data-k="share"]')?.disabled).toBe(true);
   });
@@ -189,7 +189,7 @@ describe('deck shell', () => {
     const keys = [...document.querySelectorAll('.hx-deck__bar [data-k]')].map((el) =>
       el.getAttribute('data-k'),
     );
-    expect(keys).toEqual(['back', 'comment', 'download', 'share', 'full', 'more']);
+    expect(keys).toEqual(['comment', 'download', 'share', 'full', 'more']);
     expect(document.querySelector('.hx-deck__lmode')).not.toBeNull();
     key('f');
     expect(root().dataset.full).toBe('1');
@@ -322,7 +322,7 @@ describe('deck shell', () => {
     view();
     expect(root().dataset.panel).toBe('off');
     expect(document.querySelector('.hx-deck-mdock .hx-deck-badge')?.textContent).toBe('1');
-    expect(document.querySelector('.hx-deck-subs__btn')).not.toBeNull();
+    expect(document.querySelector('.hx-deck-subs__btn')).toBeNull();
     fromBoard({
       type: 'tk:deck-select',
       tpl: 7,

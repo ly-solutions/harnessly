@@ -14,6 +14,17 @@ Make a watcher, not a routine, when the trigger is an event («когда отв
 («каждое утро»). A one-off reminder at a time is a reminder, and a question «сколько сейчас голосов» is just a look:
 neither is a watcher.
 
+## The runner does the work, not the chat
+
+The chat where the person asks only makes the watcher. What happens on the event runs on a runner, and no step waits for
+this chat to wake: a sleeping or closed chat loses the work.
+
+- An `agent` action always has `"to": "dot"`. The default is `chat`: never leave it out.
+- Its text carries the whole context, for the runner sees nothing of this chat: ids and addresses, what the person allowed
+  in their words, what to do, where the result goes, how to check it was done, what to say when it could not be done.
+- What a script can decide or read, the script does (`steps`, `when`); the model gets only the rest.
+- Only a broken script comes back to this chat, to be fixed.
+
 ## The reference of events
 
 `harnessly dot card reference` (MCP `events_reference`) prints what each source gives: types, facts, keys, push or
@@ -68,7 +79,7 @@ create the watcher; if the bus has nothing of that source yet, say it starts onc
 - **dedupe** — an expression; the same value never fires twice in a row (an error count per hour, a status).
 - **actions** — `notify` (a line in the feed), `remind` (now with a bell, or `in: "2h"`), `case` (a note on its case;
   with `--parent CASE` it is that case), `task` (a new item), `draft` (a message to send: the person presses «Отправить»;
-  `to: "tg:<id>"` for Telegram), `agent` (wakes this chat, or Dot with `to: "dot"`, with the event's data). Texts take
+  `to: "tg:<id>"` for Telegram), `agent` (with `to: "dot"`, always: a runner gets the text and the event's data). Texts take
   `{{expressions}}`.
 - **until** — `fires` (default 1), `forever: true`, `at` (a date or `2026-12-12T18:00` Moscow time), `when`, and
   `onExpire` actions when the date comes first.

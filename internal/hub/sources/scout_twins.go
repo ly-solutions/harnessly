@@ -8,7 +8,7 @@ import (
 )
 
 // RetireScoutTwins removes the scout-only connections that repeat one of the same person's from another machine
-// (the tail of HRN-1985): of each name the first stays, and the rest go with their polls, so a server is polled
+// (the tail of HRN-1985): of each name the first stays and takes over the polls of the rest, so a server is polled
 // once and the hub no longer holds «more than one account matches». It returns the ids it removed.
 func (s *Service) RetireScoutTwins(ctx context.Context) ([]string, error) {
 	rows, err := s.db.Query(ctx, `SELECT DISTINCT owner_id FROM connections WHERE scope = ? AND owner_id <> ''`, ScopeUser)
@@ -44,6 +44,9 @@ func (s *Service) RetireScoutTwins(ctx context.Context) ([]string, error) {
 				if _, err := q.Exec(ctx, `UPDATE dot_case_entities SET connection_id = ? WHERE connection_id = ?`, keep.ID, c.ID); err != nil {
 					return err
 				}
+				if err := adoptScoutPolls(ctx, q, c.ID, keep.ID); err != nil {
+					return err
+				}
 				return deleteConnectionRows(ctx, q, c.ID, owner)
 			})
 			if err != nil {
@@ -56,6 +59,51 @@ func (s *Service) RetireScoutTwins(ctx context.Context) ([]string, error) {
 		}
 	}
 	return removed, nil
+}
+
+// adoptScoutPolls hands the running polls of a connection about to go to the one that stays: a poll the other
+// has too is turned on there, any other moves with its cursor. Without it a person whose running polls all sat on the
+// copy lost every event of the service, in silence.
+func adoptScoutPolls(ctx context.Context, q store.Q, from, to string) error {
+	rows, err := q.Query(ctx, `SELECT d.source_id, d.tool_key FROM dot_scout_sources d JOIN sources s ON s.id = d.source_id
+		WHERE d.connection_id = ? AND s.enabled = 1 ORDER BY d.source_id`, from)
+	if err != nil {
+		return err
+	}
+	type poll struct{ id, key string }
+	var polls []poll
+	for rows.Next() {
+		var p poll
+		if err := rows.Scan(&p.id, &p.key); err != nil {
+			rows.Close()
+			return err
+		}
+		polls = append(polls, p)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, p := range polls {
+		res, err := q.Exec(ctx, `UPDATE sources SET enabled = 1 WHERE id IN
+			(SELECT source_id FROM dot_scout_sources WHERE connection_id = ? AND tool_key = ?)`, to, p.key)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n > 0 {
+			if err != nil {
+				return err
+			}
+			continue
+		}
+		for _, table := range []string{"sources", "dot_scout_sources"} {
+			col := map[string]string{"sources": "id", "dot_scout_sources": "source_id"}[table]
+			if _, err := q.Exec(ctx, "UPDATE "+table+" SET connection_id = ? WHERE "+col+" = ?", to, p.id); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // scoutTwinsToRetire is the scout-only connections of one person that repeat an earlier one of the same name from

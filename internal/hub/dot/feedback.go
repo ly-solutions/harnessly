@@ -37,7 +37,6 @@ const (
 // FeedbackReasons are the marks a card takes, in the order the card shows them, with their words.
 var FeedbackReasons = []struct{ Key, Label string }{
 	{FeedbackImportant, "Важно"},
-	{FeedbackNotMine, "Не моё"},
 	{FeedbackNotInteresting, "Не интересно"},
 	{FeedbackDuplicate, "Дубликат"},
 	{FeedbackKnown, "Уже знаю"},
@@ -47,6 +46,9 @@ var FeedbackReasons = []struct{ Key, Label string }{
 }
 
 func validFeedback(reason string) bool {
+	if reason == FeedbackNotMine {
+		return true // no longer on the cards (HRN-2110); muting a source and old pages still send it
+	}
 	for _, r := range FeedbackReasons {
 		if r.Key == reason {
 			return true
@@ -281,7 +283,7 @@ func (s *Service) applyFeedbackRule(ctx context.Context, userID string, fb Feedb
 	_, err := s.UpsertRule(ctx, userID, Rule{
 		PresetKey: preset,
 		Title:     clip("Реже: "+key, maxRuleTitleRunes),
-		Instruction: fmt.Sprintf("События из %s человек %d раза отметил «не моё». Если к нему там прямо не обращаются и не ждут его ответа, "+
+		Instruction: fmt.Sprintf("События из %s человек %d раза убрал как лишние. Если к нему там прямо не обращаются и не ждут его ответа, "+
 			"ставь важность не выше 2 и не зови шаг работы. Правило снимается, если он отметит событие оттуда как важное.", key, notMine),
 		Scope:   RuleScopeTriage,
 		Enabled: true,

@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/agents/antigravity"
 	"github.com/ly-solutions/harnessly/internal/agentstate"
 	"github.com/ly-solutions/harnessly/internal/fsguard"
 	"github.com/ly-solutions/harnessly/internal/jscompat"
@@ -270,6 +271,13 @@ func (r *Runtime) restore(f convFile) { r.wake(f, false) }
 func (r *Runtime) wake(f convFile, parked bool) *actor {
 	rec := f.Conv
 	rec.Session, rec.TranscriptPath, rec.AgentSessionID, rec.Person = f.Session, f.TranscriptPath, f.AgentSessionID, f.Person
+	upgradedTranscript := false
+	if rec.Provider == wire.ProviderAntigravity && rec.TranscriptPath != "" {
+		if preferred := antigravity.PreferFullTranscriptPath(rec.TranscriptPath); preferred != rec.TranscriptPath {
+			rec.TranscriptPath = preferred
+			upgradedTranscript = true
+		}
+	}
 	// The agent's tasks are read again after a start; what it waited for when the runtime went down says it was at work.
 	bgAtStop := rec.BgAgents
 	rec.BgAgents = 0
@@ -278,6 +286,9 @@ func (r *Runtime) wake(f convFile, parked bool) *actor {
 		rec.SeenAt = rec.LastActivityAt
 	}
 	c := newConv(&r.d, rec)
+	if upgradedTranscript {
+		c.dirty = true
+	}
 	c.bgAtStop, c.lostAtWork = bgAtStop, f.LostAtWork
 	c.handoffArtifact, c.handoffArtifactClientID = f.HandoffArtifact, f.HandoffArtifactClientID
 	c.metisThreadContext = f.MetisThreadContext
@@ -998,6 +1009,9 @@ func (r *Runtime) Attach(id, session, transcriptPath, agentSessionID string) err
 			if m := c.rec.Model; m != nil && m.Profile != "" && c.d.SessionAccount != nil {
 				c.d.SessionAccount(c.rec.Provider, agentSessionID, m.Profile)
 			}
+		}
+		if c.rec.Provider == wire.ProviderAntigravity && transcriptPath != "" {
+			transcriptPath = antigravity.PreferFullTranscriptPath(transcriptPath)
 		}
 		if transcriptPath != "" && transcriptPath != c.rec.TranscriptPath {
 			// The first transcript of a conversation that began in v2 may hold a turn already (the agent writes it after

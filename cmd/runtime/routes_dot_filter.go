@@ -92,7 +92,14 @@ var _ filterReader = (*connectors.Service)(nil)
 func runDotFilter(ctx context.Context, rd filterReader, ask dotsignal.Asker, req dotsignal.Request) dotsignal.Answer {
 	if strings.TrimSpace(req.Question) != "" {
 		// A watcher's check: the hub gives the text and the question.
-		ans, err := dotsignal.JudgeQuestion(ctx, ask, req.Model, req.About, req.Context, req.Question)
+		model := req.Model
+		if model == "" {
+			model = dotsignal.ModelJev
+		}
+		ans, err := dotsignal.FirstAnswer(ctx, dotsignal.Chain(model, false, true), func(ctx context.Context, c dotsignal.Choice) (dotsignal.Answer, error) {
+			return dotsignal.JudgeQuestion(ctx, ask, c.Model, c.Think, req.About, req.Context, req.Question)
+		})
+		ans.Read, ans.Asked = "given", dotsignal.AskedQuestion
 		if err != nil {
 			ans.Error = err.Error()
 		}
@@ -105,7 +112,11 @@ func runDotFilter(ctx context.Context, rd filterReader, ask dotsignal.Asker, req
 	if strings.TrimSpace(text) == "" {
 		text, read = filterText(ctx, rd, req.Event)
 	}
-	ans, err := dotsignal.Judge(ctx, ask, req.Model, req.Think, req.About, text)
+	var e filterEvent
+	_ = json.Unmarshal(req.Event, &e)
+	ans, err := dotsignal.FirstAnswer(ctx, dotsignal.Chain(dotsignal.ModelOr(req.Model), req.Think, dotsignal.Private(e.Type)), func(ctx context.Context, c dotsignal.Choice) (dotsignal.Answer, error) {
+		return dotsignal.Judge(ctx, ask, c.Model, c.Think, req.About, text)
+	})
 	ans.Read = read
 	if err != nil {
 		ans.Error = err.Error()
@@ -180,11 +191,13 @@ func runDotBatch(ctx context.Context, rd filterReader, ask dotsignal.Asker, req 
 			msgs[i].Actor, msgs[i].Text = e.Actor, dotsignal.EventText(e.Source, e.Type, e.Actor, e.Summary, e.Ext, e.URL, e.Facts)
 		}
 	}
-	var context []string
+	var before []string
 	if text != "" {
-		context = []string{text}
+		before = []string{text}
 	}
-	ans, err := dotsignal.JudgeBatch(ctx, ask, req.Model, req.Think, req.About, "", context, msgs, req.Cases, req.Live)
+	ans, err := dotsignal.FirstAnswer(ctx, dotsignal.Chain(dotsignal.ModelOr(req.Model), req.Think, true), func(ctx context.Context, c dotsignal.Choice) (dotsignal.Answer, error) {
+		return dotsignal.JudgeBatch(ctx, ask, c.Model, c.Think, req.About, "", before, msgs, req.Cases, req.Live)
+	})
 	ans.Read = read
 	if err != nil {
 		ans.Error = err.Error()

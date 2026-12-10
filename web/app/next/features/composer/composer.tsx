@@ -26,6 +26,7 @@ import LimitsMini from '@/next/features/limits/limits-mini';
 import { useHeld } from '@/next/ui/use-held';
 import type { LimitsView } from '@/next/features/limits/model';
 import { mediaBrief } from '@/next/features/composer/provider-media';
+import { AGY_MODE_ICON } from '@/next/features/composer/agents';
 import ModelPicker, { type IModelPickerProps } from '@/next/features/composer/model-picker';
 import type { IPlusApps } from '@/next/features/composer/apps-pane';
 import PlusMenu, {
@@ -489,11 +490,15 @@ const Composer = (props: IComposerProps) => {
   // The dictation counts every text it fixed in the field; «stop and send» goes once the next one is there. A recording
   // that ends otherwise (cancelled, failed, silent) sends nothing.
   const recognizedSeen = useRef(props.recognized ?? 0);
+  const voiceSentAt = useRef(0);
   useEffect(() => {
     const now = props.recognized ?? 0;
     if (now === recognizedSeen.current) return;
     recognizedSeen.current = now;
-    if (sendAfter && canSend) send('now');
+    if (sendAfter && canSend) {
+      voiceSentAt.current = Date.now();
+      send('now');
+    }
   });
   // Every recording starts without the wish to send (state adjusted during render, not in an effect).
   const [recordingNow, setRecordingNow] = useState(false);
@@ -873,6 +878,29 @@ const Composer = (props: IComposerProps) => {
                   </button>
                 </Tuck>
               )}
+            {shownPicker.value &&
+              shownPicker.value.value.provider === 'antigravity' &&
+              shownPicker.value.value.agyMode &&
+              !shownPicker.value.blocked && (
+                <Tuck tucked={tucked}>
+                  <button
+                    type="button"
+                    className="hx-ubadge"
+                    title={t('next.picker.agyModeOff')}
+                    aria-label={t('next.picker.agyModeOff')}
+                    onClick={() =>
+                      shownPicker.value?.onChange({
+                        ...shownPicker.value.value,
+                        agyMode: null,
+                      })
+                    }
+                  >
+                    <Icon name={AGY_MODE_ICON[shownPicker.value.value.agyMode]} size="sm" />
+                    <span>{t(`next.picker.agyMode.${shownPicker.value.value.agyMode}`)}</span>
+                    <Icon name="x" size="sm" className="hx-ubadge__x" />
+                  </button>
+                </Tuck>
+              )}
             {/* The limit is the bars by the context ring and the pill popover's card (HRN-1496); a chip of its own
                 only for a machine that pays by the API (the day's spend), or where no pill stands. */}
             {shownLimits.value && (!shownPicker.value || paysBySpend(shownLimits.value)) && (
@@ -931,7 +959,10 @@ const Composer = (props: IComposerProps) => {
                 label={props.waiting ? t('next.composer.stopWaiting') : t('next.composer.stop')}
                 keys={stopHint ? [stopHint] : undefined}
                 busy={isBusy(stop.phase)}
-                onClick={() => stop.run('stop', props.onStop)}
+                onClick={() => {
+                  if (Date.now() - voiceSentAt.current < 1500) return;
+                  void stop.run('stop', props.onStop);
+                }}
               />
             )}
             {props.sendStatus ? (

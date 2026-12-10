@@ -803,4 +803,188 @@ describe('the page of a service, from the catalog', () => {
     expect(screen.getByText('Prices').closest('a')?.getAttribute('href')).toBe('https://linear.app/pricing');
     expect(within(screen.getByRole('article')).getAllByRole('link')).toHaveLength(2);
   });
+
+  it('offers Sign in with Google as primary and manual keys as secondary fallback, plus multi-account', async () => {
+    const driveEntry = readMcpCatalogEntry({
+      id: 'google-drive',
+      name: 'Google Drive',
+      kind: 'files',
+      url: '',
+      transport: 'stdio',
+      auth: 'env',
+      env: [
+        { name: 'GOOGLE_DRIVE_CLIENT_ID', label: 'Client ID', secret: false, optional: false, hint: '' },
+        {
+          name: 'GOOGLE_DRIVE_CLIENT_SECRET',
+          label: 'Client Secret',
+          secret: true,
+          optional: false,
+          hint: '',
+        },
+        {
+          name: 'GOOGLE_DRIVE_REFRESH_TOKEN',
+          label: 'Refresh Token',
+          secret: true,
+          optional: false,
+          hint: '',
+        },
+      ],
+      oauth: {
+        provider: 'google',
+        scopes: ['https://www.googleapis.com/auth/drive.file'],
+        extraScopes: ['https://www.googleapis.com/auth/drive'],
+      },
+      oauthManaged: true,
+    });
+    const first = readMcpServer(
+      server({
+        id: 'gd1',
+        name: 'Google Drive',
+        catalogId: 'google-drive',
+        url: 'stdio:google-drive',
+        transport: 'stdio',
+        auth: 'oauth',
+        state: 'signin',
+        tools: [],
+        me: '',
+        env: driveEntry.env,
+      }),
+    );
+    const popup = { closed: false, location: { href: '' }, close: vi.fn() } as unknown as Window;
+    vi.spyOn(window, 'open').mockReturnValue(popup);
+    const p = props({
+      catalogOnly: true,
+      item: 'google-drive',
+      mcp: { servers: [], catalog: [driveEntry] },
+      onAdd: vi.fn(async () => ({
+        server: first,
+        authStart: { auth: 'oauth' as const, headerName: '', oauthUnavailable: false, tokenUrl: '' },
+      })),
+      onSignIn: vi.fn(async () => ({ authUrl: 'https://accounts.google.com/o/oauth2/v2/auth?state=s1' })),
+    });
+    render(<Host {...p} />);
+
+    // Primary: Sign in with Google button; secondary toggle to manual keys is present.
+    expect(page().getByRole('button', { name: 'Sign in with Google' })).toBeTruthy();
+    fireEvent.click(page().getByRole('button', { name: 'Or connect with API key / custom keys' }));
+    expect(page().getByLabelText('Client ID')).toBeTruthy();
+    fireEvent.click(page().getByRole('button', { name: 'Back to Sign in with Google' }));
+    fireEvent.click(page().getByRole('button', { name: 'Sign in with Google' }));
+    await waitFor(() => expect(p.onAdd).toHaveBeenCalled());
+    expect(vi.mocked(p.onAdd).mock.calls[0]?.[0].authMode).toBe('oauth');
+    await waitFor(() => expect(p.onSignIn).toHaveBeenCalledWith('gd1'));
+  });
+
+  it('supports adding another account and expanding scopes on a connected Google OAuth connector', async () => {
+    const driveEntry = readMcpCatalogEntry({
+      id: 'google-drive',
+      name: 'Google Drive',
+      kind: 'files',
+      url: '',
+      transport: 'stdio',
+      auth: 'env',
+      env: [
+        {
+          name: 'GOOGLE_DRIVE_REFRESH_TOKEN',
+          label: 'Refresh Token',
+          secret: true,
+          optional: false,
+          hint: '',
+        },
+      ],
+      oauth: {
+        provider: 'google',
+        scopes: ['https://www.googleapis.com/auth/drive.file'],
+        extraScopes: ['https://www.googleapis.com/auth/drive'],
+      },
+      oauthManaged: true,
+    });
+    const personal = readMcpServer(
+      server({
+        id: 'gd1',
+        name: 'Drive Personal',
+        catalogId: 'google-drive',
+        url: 'stdio:google-drive',
+        transport: 'stdio',
+        auth: 'oauth',
+        state: 'ok',
+        me: 'personal@example.com',
+        scopes: ['openid', 'email', 'https://www.googleapis.com/auth/drive.file'],
+        env: driveEntry.env,
+      }),
+    );
+    const work = readMcpServer(
+      server({
+        id: 'gd2',
+        name: 'Drive Work',
+        catalogId: 'google-drive',
+        url: 'stdio:google-drive',
+        transport: 'stdio',
+        auth: 'oauth',
+        state: 'signin',
+        tools: [],
+        me: '',
+        env: driveEntry.env,
+      }),
+    );
+    const popup = { closed: false, location: { href: '' }, close: vi.fn() } as unknown as Window;
+    vi.spyOn(window, 'open').mockReturnValue(popup);
+    const p = props({
+      catalogOnly: true,
+      item: personal.id,
+      mcp: { servers: [personal], catalog: [driveEntry] },
+      onAdd: vi.fn(async () => ({
+        server: work,
+        authStart: { auth: 'oauth' as const, headerName: '', oauthUnavailable: false, tokenUrl: '' },
+      })),
+      onSignIn: vi.fn(async () => ({ authUrl: 'https://accounts.google.com/o/oauth2/v2/auth?state=s2' })),
+    });
+    render(<Host {...p} />);
+
+    // Incremental scope upgrade button triggers onSignIn with extraScopes: true.
+    fireEvent.click(page().getByRole('button', { name: 'Grant more access' }));
+    await waitFor(() => expect(p.onSignIn).toHaveBeenCalledWith('gd1', { extraScopes: true }));
+
+    // Add another account on the stdio/OAuth connector.
+    fireEvent.click(page().getByRole('button', { name: 'Connect another account' }));
+    fireEvent.change(page().getByLabelText('Account name'), { target: { value: 'Drive Work' } });
+    fireEvent.click(page().getByRole('button', { name: 'Sign in with Google' }));
+    await waitFor(() => expect(p.onAdd).toHaveBeenCalled());
+    expect(vi.mocked(p.onAdd).mock.calls[0]?.[0]).toMatchObject({
+      anotherAccountOf: 'gd1',
+      name: 'Drive Work',
+      authMode: 'oauth',
+    });
+  });
+
+  it('offers Sign in with Yandex as primary on Yandex Disk and manual token link as fallback', async () => {
+    const diskEntry = readMcpCatalogEntry({
+      id: 'yandex-disk',
+      name: 'Яндекс Диск',
+      kind: 'files',
+      url: 'https://cloud-api.yandex.net/v1/disk',
+      transport: 'api',
+      auth: 'env',
+      tokenUrl: 'https://yandex.ru/dev/disk/poligon/',
+      env: [
+        { name: 'YANDEX_DISK_TOKEN', label: 'OAuth-токен Диска', secret: true, optional: false, hint: '' },
+      ],
+      oauth: {
+        provider: 'yandex',
+        scopes: ['cloud_api:disk.read', 'cloud_api:disk.write'],
+        extraScopes: [],
+      },
+      oauthManaged: true,
+    });
+    const p = props({
+      catalogOnly: true,
+      item: 'yandex-disk',
+      mcp: { servers: [], catalog: [diskEntry] },
+    });
+    render(<Host {...p} />);
+    expect(page().getByRole('button', { name: 'Sign in with Yandex' })).toBeTruthy();
+    fireEvent.click(page().getByRole('button', { name: 'Or connect with API key / custom keys' }));
+    expect(page().getByRole('link', { name: /Create a token/ })).toBeTruthy();
+    expect(page().getByRole('button', { name: 'Back to Sign in with Yandex' })).toBeTruthy();
+  });
 });

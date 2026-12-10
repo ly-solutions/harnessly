@@ -164,21 +164,33 @@ func triggerPlanner(d deps) mcpconn.TriggerPlanner {
 		if name == "" {
 			name = shortName + " · " + r.Trigger
 		}
-		pairs := []mcpconn.Pair{{Name: "Connection", Value: label}, {Name: "Tool", Value: tool}, {Name: "Trigger", Value: r.Trigger},
-			{Name: "Every", Value: every}, {Name: "Mode", Value: mode}, {Name: "Found now", Value: fmt.Sprintf("%d", len(samples))}}
-		if len(samples) > 0 && samples[0].Title != "" {
-			pairs = append(pairs, mcpconn.Pair{Name: "Newest", Value: samples[0].Title})
+		modeLabel := map[string]string{
+			"digest": "в дайджест",
+			"notify": "уведомлением",
+			"agent":  "в разбор Метису",
+		}[mode]
+		if modeLabel == "" {
+			modeLabel = mode
 		}
-		if unmarked {
-			pairs = append(pairs, mcpconn.Pair{Name: "Not marked read-only", Value: "allowed"})
+		pairs := []mcpconn.Pair{
+			{Name: "Сервис", Value: shortName},
+			{Name: "Режим", Value: fmt.Sprintf("каждые %s · %s", every, modeLabel)},
+			{Name: "Источник", Value: tool},
+		}
+		if len(samples) > 0 && samples[0].Title != "" {
+			example := samples[0].Title
+			if len(samples) > 1 {
+				example = fmt.Sprintf("%s (+%d)", example, len(samples)-1)
+			}
+			pairs = append(pairs, mcpconn.Pair{Name: "Найдено сейчас", Value: example})
+		} else {
+			pairs = append(pairs, mcpconn.Pair{Name: "Найдено сейчас", Value: fmt.Sprintf("%d", len(samples))})
 		}
 		if len(r.Watch) > 0 {
-			pairs = append(pairs, mcpconn.Pair{Name: "Watch", Value: strings.Join(r.Watch, ", ")})
+			pairs = append(pairs, mcpconn.Pair{Name: "Поля изменений", Value: strings.Join(r.Watch, ", ")})
 		}
-		if replace == "" && strings.HasPrefix(ref, mcpconn.RecipeAccountPrefix) && connectorsFor(d).Hub != nil && os.Getenv("RUNTIME_HUB_CUTOVER_NEW") != "off" {
-			pairs = append(pairs, mcpconn.Pair{Name: "Storage", Value: "Hub: trigger definition and cursor. The selected account stays on its machine."})
-		}
-		pairs = append(pairs, versionPairs...)
+		_ = label
+		_ = versionPairs
 		return mcpconn.TriggerPlan{Name: name, Pairs: pairs, Found: samplesText(samples),
 			Save: func(ctx context.Context) (string, error) {
 				ctx = previewContext(ctx)

@@ -368,6 +368,13 @@ func (a *Agent) automationReport(w http.ResponseWriter, r *http.Request) {
 		delete(a.runChats, runID)
 		a.mu.Unlock()
 	}
+	a.mu.Lock()
+	if tel, ok := a.runTelemetry[runID]; ok {
+		ev.TelemetryProvider = tel.provider
+		ev.TelemetryRaw = tel.raw
+		delete(a.runTelemetry, runID)
+	}
+	a.mu.Unlock()
 	a.broadcast(ev)
 	if a.hub != nil {
 		a.hub.emitAutomationResult(ev)

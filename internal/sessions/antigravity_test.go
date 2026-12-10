@@ -36,25 +36,25 @@ func TestAntigravityListerVerifiedNativeSessions(t *testing.T) {
 	if err := os.WriteFile(full, []byte(native), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if r, ok := l.Find(id); !ok || r.Path != path {
-		t.Fatal("canonical not preferred", r, ok)
+	if r, ok := l.Find(id); !ok || r.Path != full {
+		t.Fatal("full transcript not preferred", r, ok)
 	}
 	if got := l.Recent(nil, 5); len(got) != 1 {
 		t.Fatal("duplicate native session", got)
 	}
-	if err := os.Remove(path); err != nil {
+	if err := os.Remove(full); err != nil {
 		t.Fatal(err)
 	}
-	if r, ok := l.Find(id); !ok || r.Path != full {
-		t.Fatal("native full transcript not found", r, ok)
+	if r, ok := l.Find(id); !ok || r.Path != path {
+		t.Fatal("compact fallback transcript not found", r, ok)
 	}
-	if err := os.Rename(full, filepath.Join(dir, "transcript_backup.jsonl")); err != nil {
+	if err := os.Rename(path, filepath.Join(dir, "transcript_backup.jsonl")); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := l.Find(id); ok {
 		t.Fatal("arbitrary backup accepted")
 	}
-	if err := os.Symlink(filepath.Join(dir, "transcript_backup.jsonl"), path); err != nil {
+	if err := os.Symlink(filepath.Join(dir, "transcript_backup.jsonl"), full); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := l.Find(id); ok {

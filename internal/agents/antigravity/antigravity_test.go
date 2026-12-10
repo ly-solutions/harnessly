@@ -73,7 +73,10 @@ func TestLaunchNativeOnly(t *testing.T) {
 			t.Fatal(effort, err)
 		}
 	}
-	for _, launch := range []*agents.Launch{{Fast: true}, {Ultracode: true}, {Profile: "other", Model: ptr("model")}, {Apps: []string{"test.app"}}, {Input: "chat"}, {Permission: wire.PermissionBypass}} {
+	if got, err := c.LaunchCommand("", &agents.Launch{Permission: wire.PermissionBypass}, nil); err != nil || !strings.Contains(got, "--mode 'auto'") {
+		t.Fatalf("bypass permission: got %q, err %v", got, err)
+	}
+	for _, launch := range []*agents.Launch{{Fast: true}, {Ultracode: true}, {Profile: "other", Model: ptr("model")}, {Apps: []string{"test.app"}}, {Input: "chat"}} {
 		if _, err := c.LaunchCommand("", launch, nil); err == nil {
 			t.Fatalf("accepted %+v", launch)
 		}
@@ -88,35 +91,64 @@ func TestLaunchNativeOnly(t *testing.T) {
 
 func TestNativeSessionPath(t *testing.T) {
 	home := t.TempDir()
-	path := TranscriptPath(home, testID)
-	if SessionIDFromPath(path) != testID || !ValidateTranscriptPath(home, path, testID) {
-		t.Fatal(path)
-	}
-	full := filepath.Join(filepath.Dir(path), "transcript_full.jsonl")
-	if SessionIDFromPath(full) != testID || !ValidateTranscriptPath(home, full, testID) {
+	full := TranscriptPath(home, testID)
+	if filepath.Base(full) != "transcript_full.jsonl" || SessionIDFromPath(full) != testID || !ValidateTranscriptPath(home, full, testID) {
 		t.Fatal(full)
 	}
+	compact := filepath.Join(filepath.Dir(full), "transcript.jsonl")
+	if SessionIDFromPath(compact) != testID || !ValidateTranscriptPath(home, compact, testID) {
+		t.Fatal(compact)
+	}
 	for _, name := range []string{"transcript_backup.jsonl", "transcript_full.jsonl.bak", "transcript.jsonl.bak"} {
-		bad := filepath.Join(filepath.Dir(path), name)
+		bad := filepath.Join(filepath.Dir(full), name)
 		if SessionIDFromPath(bad) != "" || ValidateTranscriptPath(home, bad, testID) {
 			t.Fatal("arbitrary transcript accepted", bad)
 		}
 	}
+	// Neither file exists yet: PreferFullTranscriptPath upgrades compact to full.
+	if got := PreferFullTranscriptPath(compact); got != full {
+		t.Fatalf("prefer full when neither exists = %q, want %q", got, full)
+	}
 	if err := os.MkdirAll(filepath.Dir(full), 0700); err != nil {
 		t.Fatal(err)
 	}
+	// Only compact exists: FindSession falls back to compact, PreferFullTranscriptPath keeps compact.
+	if err := os.WriteFile(compact, []byte(""), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if meta, ok := NewDetector(home).FindSession(testID); !ok || meta.JSONLPath != compact {
+		t.Fatalf("compact fallback detection %+v %v", meta, ok)
+	}
+	if got := PreferFullTranscriptPath(compact); got != compact {
+		t.Fatalf("prefer compact when only compact exists = %q, want %q", got, compact)
+	}
+	// Both exist: FindSession and PreferFullTranscriptPath prefer full.
 	if err := os.WriteFile(full, []byte(""), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if meta, ok := NewDetector(home).FindSession(testID); !ok || meta.JSONLPath != full {
 		t.Fatalf("full transcript detection %+v %v", meta, ok)
 	}
+	if got := PreferFullTranscriptPath(compact); got != full {
+		t.Fatalf("prefer full when both exist = %q, want %q", got, full)
+	}
+	// Symlink at transcript_full.jsonl must not be followed.
+	if err := os.Remove(full); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(compact, full); err != nil {
+		t.Fatal(err)
+	}
+	if got := PreferFullTranscriptPath(compact); got != compact {
+		t.Fatalf("symlink full transcript accepted: %q", got)
+	}
 	if err := os.RemoveAll(filepath.Join(Dir(home), "brain")); err != nil {
 		t.Fatal(err)
 	}
-	if ValidateTranscriptPath(home, path, "87654321-1234-1234-1234-123456789abc") {
+	if ValidateTranscriptPath(home, full, "87654321-1234-1234-1234-123456789abc") {
 		t.Fatal("cross-session binding")
 	}
+	path := compact
 	if SessionIDFromPath(filepath.Join(home, testID+".jsonl")) != "" {
 		t.Fatal("filename inferred")
 	}

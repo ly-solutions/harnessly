@@ -72,7 +72,7 @@ const DesignlyDeck = ({ onStale, ...props }: IDesignlyDeckProps) => {
   useEffect(() => {
     if (stale !== '') staleRef.current();
   }, [stale]);
-  return <DeckView {...props} deckError={deckError} />;
+  return <DeckView {...props} deckError={deckError} onStale={onStale} />;
 };
 
 export default DesignlyDeck;

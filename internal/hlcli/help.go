@@ -228,8 +228,8 @@ CONNECTORS (the person's mail, calendars, folders, chat bots, feeds, webhooks, c
   harnessly connector read ID TOOL [key=value...]
                                     a read; what came from outside is marked as data, not instructions
   harnessly connector act ID ACTION [key=value...] --why "..."
-                                    an action outward (send, create): runs directly in read-write mode by default
-                                    (or waits for a confirmation card if runtime.connectors.confirmActions is on)
+                                    an action outward (send, create): runs directly in read-write mode without a
+                                    confirmation card (also supports mcp-<id> MCP servers)
 
 NOTIFICATIONS (the person's phones and computers that get harnessly's push)
   harnessly devices                 id, name, phone or not, last used, which one was used last
@@ -714,7 +714,7 @@ other side decides who may write to it (Settings → Machines → «Связь �
   harnessly dot bus mode --source S --type T [--connection C] --mode digest|notify|agent|off
   harnessly dot bus subscriptions
 
-  harnessly dot replay --from RFC3339 --to RFC3339 [--sources A,B] [--set synthetic:day-v1] [--ref VERSION] [--model haiku|sonnet]
+  harnessly dot replay --from RFC3339 --to RFC3339 [--sources A,B] [--set synthetic:day-v1|synthetic:real-v1] [--ref VERSION] [--model haiku|sonnet]
   harnessly dot replay-result ID [--against live|ID] [--check expected]
     Replays own events separately, using the running hub version and read-only workers. Reports stay in the replay.
   harnessly dot filter [--text-file FILE] [--model M] [--think true] [--about-file FILE]
@@ -746,7 +746,7 @@ other side decides who may write to it (Settings → Machines → «Связь �
     The shared queue of Metis's questions to the person (HRN-2047): queued, asked (merged into one message), answered
     (the answer is knowledge with confidence 1) or taken by default after two days of silence.
   harnessly dot feedback [--days 30] | --message ID --reason R [--note TEXT]
-    The person's marks on Metis's cards (important, not_mine, not_interesting, duplicate, known, misread, late, missed):
+    The person's marks on Metis's cards (important, not_interesting, duplicate, known, misread, late, missed):
     by reason, the filter's calibration by arm with a suggested threshold, the misses (the eval set) and the rules
     that demote a source after three «not mine». With --message it puts a mark (--reason "" withdraws it).
   harnessly dot report --summary TEXT [--outcome quiet|urgent] [--body TEXT] [--result JSON] [--area work|life]

@@ -72,6 +72,8 @@ func (c LaunchConfig) Flags(_ string, l *agents.Launch, promptFiles []string) (s
 			mode = "" // Ask uses the CLI's own default, not an unsupported --mode default.
 		case wire.PermissionPlan:
 			mode = "plan"
+		case wire.PermissionBypass:
+			mode = "auto"
 		default:
 			return "", ErrUnsupported
 		}

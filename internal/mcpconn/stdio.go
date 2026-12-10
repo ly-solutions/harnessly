@@ -27,6 +27,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/ly-solutions/harnessly/internal/secrets"
 )
 
 const (
@@ -621,6 +623,9 @@ func (s *Service) localEnvOf(srv Server) (map[string]string, error) {
 	}
 	cr, err := s.readCred(srv.ID)
 	if err != nil {
+		if srv.Auth == AuthOAuth {
+			return nil, ErrSignInRequired
+		}
 		if !slices.ContainsFunc(srv.Env, func(f EnvField) bool { return !f.Optional }) {
 			out := map[string]string{}
 			applyDefaults(out)
@@ -628,8 +633,26 @@ func (s *Service) localEnvOf(srv Server) (map[string]string, error) {
 		}
 		return nil, err
 	}
+	if srv.Auth == AuthOAuth {
+		if prov, ok := managedProviderOf(srv); ok {
+			if cr.OAuth == nil || (prov.EnvRefreshToken != "" && cr.OAuth.RefreshToken == "") || (prov.EnvAccessToken != "" && cr.OAuth.AccessToken == "") {
+				return nil, ErrSignInRequired
+			}
+			out := managedStdioEnv(prov, cr.OAuth)
+			applyDefaults(out)
+			return out, nil
+		}
+	}
 	if cr.Env == nil {
 		cr.Env = map[string]string{}
+	}
+	for k, safeName := range cr.EnvSafe {
+		if safeName == "" || secrets.IntegrationCredential(safeName) {
+			continue
+		}
+		if raw, rerr := s.secrets.Reveal(safeName); rerr == nil && strings.TrimSpace(raw) != "" {
+			cr.Env[k] = strings.TrimSpace(raw)
+		}
 	}
 	applyDefaults(cr.Env)
 	return cr.Env, nil

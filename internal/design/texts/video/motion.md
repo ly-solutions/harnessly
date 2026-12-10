@@ -64,3 +64,16 @@ to `tk.tl` and returns it. Read the head of `/__lib/motion/tk.js` for options. U
 - **Safe zones.** Key content in the inner 80%. In 9:16 keep clear of the top 250 px and bottom 400 px of 1920.
 - **Do not:** fade everything in the same way, bounce everything, move several things that compete, end on an empty frame, use a move that
   means nothing.
+
+## Motion language (Apple / Linear / Stripe standard)
+
+- **Anti-slop in video.** Ban: uniform fade-ins across every block, generic bordered cards around every bullet, `linear` or default `ease` on
+  entrances, dead static frames with zero camera life, and walls of paragraph text on screen.
+- **Beat choreography & overlap.** Structure each scene into 3–4 crisp rhythmic beats: core statement reveal → visual proof (live tabular
+  counter, bar/ring, drawn SVG path, UI morph) → reading breath → lock/packshot. Overlap consecutive beats by `-=0.2`..`-=0.35` so motion
+  flows instead of starting and stopping.
+- **Kinetic typography.** Reveal headlines by line or word cluster out of a clipped mask (`overflow: hidden`, `yPercent: 110 -> 0`,
+  `expo.out` / `power3.out`, `0.4–0.6s`), never chaotic letter-by-letter scatter. All animated metrics must use
+  `font-variant-numeric: tabular-nums` with clean `snap`.
+- **Depth & camera.** Wrap the scene in `.world` with subtle continuous drift (`scale: 1 -> 1.03`) or purposeful focal push-in. Move background
+  glow/grid layers at 0.3× speed for depth parallax. Keep one clear focal point per beat.

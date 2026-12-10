@@ -99,10 +99,32 @@ type Service struct {
 	runner  *runner
 
 	// Hub is this machine's hub for the cutover of connections (nil: none); MCPServer says where a recipe's MCP server
-	// is outside this machine.
+	// is outside this machine; MCP routes `mcp-...` calls in `connector read` and `connector act` to local MCP servers.
 	Hub       HubLink
 	MCPServer func(ctx context.Context, id string) (MCPServerInfo, error)
+	MCP       MCPDispatch
 	hub       hubState
+}
+
+// MCPToolSpec is one tool exposed by a connected MCP server.
+type MCPToolSpec struct {
+	Name        string
+	Description string
+	InputSchema json.RawMessage
+}
+
+// MCPServerRef is a local MCP server resolved from a ref such as "mcp-<id>" or "mcp-<slug>".
+type MCPServerRef struct {
+	ID    string
+	Slug  string
+	Name  string
+	Tools []MCPToolSpec
+}
+
+// MCPDispatch routes `mcp-<id>` requests from `connector read` and `connector act` to the runtime's MCP service.
+type MCPDispatch interface {
+	ResolveMCP(ctx context.Context, ref string) (MCPServerRef, error)
+	CallMCP(ctx context.Context, id, tool string, args json.RawMessage) (string, error)
 }
 
 // ErrUnknown: no such connector or connection.

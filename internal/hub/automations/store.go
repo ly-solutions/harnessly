@@ -101,8 +101,14 @@ type Run struct {
 	DispatchedAt   string          `json:"dispatchedAt,omitempty"`
 	FinishedAt     string          `json:"finishedAt,omitempty"`
 	// Outcome and Result are a routine's: ok, quiet or failed, and what its agent reported (RoutineResult).
-	Outcome string          `json:"outcome,omitempty"`
-	Result  json.RawMessage `json:"result,omitempty"`
+	Outcome        string          `json:"outcome,omitempty"`
+	Result         json.RawMessage `json:"result,omitempty"`
+	ActualProvider string          `json:"actualProvider,omitempty"`
+	ActualModel    string          `json:"actualModel,omitempty"`
+	FallbackTrail  json.RawMessage `json:"fallbackTrail,omitempty"`
+	ErrorCode      string          `json:"errorCode,omitempty"`
+	ErrorHint      string          `json:"errorHint,omitempty"`
+	CostMicros     int64           `json:"costMicros,omitempty"`
 }
 
 func iso(ms int64) string { return time.UnixMilli(ms).UTC().Format(time.RFC3339) }
@@ -171,15 +177,15 @@ func scanRule(sc rowScanner) (Rule, error) {
 	return r, nil
 }
 
-const runCols = `id, rule_id, fingerprint, status, event_payload, conversation_id, machine_id, bug_issue_id, mr_url, summary, error, created_at, dispatched_at, finished_at, outcome, result`
+const runCols = `id, rule_id, fingerprint, status, event_payload, conversation_id, machine_id, bug_issue_id, mr_url, summary, error, created_at, dispatched_at, finished_at, outcome, result, actual_provider, actual_model, fallback_trail_json, error_code, error_hint, cost_micros`
 
 func scanRun(sc rowScanner) (Run, error) {
 	var r Run
 	var payload string
-	var conv, machine, bug, mr, sum, errText, outcome, result *string
+	var conv, machine, bug, mr, sum, errText, outcome, result, actualProv, actualModel, fallbackTrail, errCode, errHint *string
 	var created int64
-	var disp, fin *int64
-	if err := sc.Scan(&r.ID, &r.RuleID, &r.Fingerprint, &r.Status, &payload, &conv, &machine, &bug, &mr, &sum, &errText, &created, &disp, &fin, &outcome, &result); err != nil {
+	var disp, fin, costMicros *int64
+	if err := sc.Scan(&r.ID, &r.RuleID, &r.Fingerprint, &r.Status, &payload, &conv, &machine, &bug, &mr, &sum, &errText, &created, &disp, &fin, &outcome, &result, &actualProv, &actualModel, &fallbackTrail, &errCode, &errHint, &costMicros); err != nil {
 		return Run{}, err
 	}
 	if outcome != nil {
@@ -188,11 +194,17 @@ func scanRun(sc rowScanner) (Run, error) {
 	if result != nil && *result != "" {
 		r.Result = json.RawMessage(*result)
 	}
+	if fallbackTrail != nil && *fallbackTrail != "" {
+		r.FallbackTrail = json.RawMessage(*fallbackTrail)
+	}
+	if costMicros != nil {
+		r.CostMicros = *costMicros
+	}
 	r.EventPayload = json.RawMessage(payload)
 	for _, p := range []struct {
 		to   *string
 		from *string
-	}{{&r.ConversationID, conv}, {&r.MachineID, machine}, {&r.BugIssueID, bug}, {&r.MRURL, mr}, {&r.Summary, sum}, {&r.Error, errText}} {
+	}{{&r.ConversationID, conv}, {&r.MachineID, machine}, {&r.BugIssueID, bug}, {&r.MRURL, mr}, {&r.Summary, sum}, {&r.Error, errText}, {&r.ActualProvider, actualProv}, {&r.ActualModel, actualModel}, {&r.ErrorCode, errCode}, {&r.ErrorHint, errHint}} {
 		if p.from != nil {
 			*p.to = *p.from
 		}

@@ -54,10 +54,20 @@ export const takesToken = (server: IMcpServer): boolean =>
 
 /** A sign-in the person has not finished yet: said calmly, it is not a failure. */
 export const isQuietState = (server: IMcpServer): boolean =>
-  server.state === MCP_STATE.signin && !takesToken(server) && !isKeyed(server) && server.tools.length === 0;
+  server.state === MCP_STATE.signin &&
+  !takesToken(server) &&
+  (!isKeyed(server) || server.auth === MCP_AUTH.oauth) &&
+  server.tools.length === 0;
 
 /** What the server's last answer found, when it is not fine; null when it is (nothing to say then). */
 export const mcpStateText = (server: IMcpServer): string | null => {
+  if (server.auth === MCP_AUTH.oauth) {
+    if (server.problem !== '') return mcpProblemText(server.problem);
+    if (server.state === MCP_STATE.ok) return null;
+    if (server.state === MCP_STATE.unreachable) return t('next.connections.mcp.state.unreachable');
+    if (server.oauthUnavailable) return t('next.connections.mcp.state.oauthUnavailable');
+    return t('next.connections.mcp.state.signin');
+  }
   if (isKeyed(server)) {
     // A local server says by itself why it does not start.
     if (server.problem !== '') return mcpProblemText(server.problem);

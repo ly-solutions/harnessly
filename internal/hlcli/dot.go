@@ -113,7 +113,7 @@ func (c *cli) dotReplay(op string, args []string) error {
 	var body any
 	if op == "replay" {
 		if len(f.pos) != 0 || f.values["from"] == "" || f.values["to"] == "" {
-			return usageErr("harnessly dot replay --from RFC3339 --to RFC3339 [--ref VERSION] [--sources A,B] [--set synthetic:day-v1] [--model haiku|sonnet]")
+			return usageErr("harnessly dot replay --from RFC3339 --to RFC3339 [--ref VERSION] [--sources A,B] [--set synthetic:day-v1|synthetic:real-v1] [--model haiku|sonnet]")
 		}
 		var sources []string
 		for _, source := range strings.Split(f.values["sources"], ",") {

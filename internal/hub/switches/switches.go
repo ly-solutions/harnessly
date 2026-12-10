@@ -43,6 +43,10 @@ const (
 	HubDot = "hub-dot"
 	// HubDotCodeWork: allow Dot's start_task coding chats to run in full write mode for this person.
 	HubDotCodeWork = "hub-dot-code-work"
+	// HubDotAutoSend: Metis sends a critical message to a chat the person writes in by itself.
+	HubDotAutoSend = "hub-dot-auto-send"
+	// HubDotIncidents: Metis takes up a breakage of the person's production by itself.
+	HubDotIncidents = "hub-dot-incidents"
 )
 
 type Gate interface {

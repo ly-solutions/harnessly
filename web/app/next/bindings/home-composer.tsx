@@ -16,6 +16,7 @@ import { useAgentLimits, useMachineLimits } from '@/next/bindings/use-limits';
 import { useProviderAccounts } from '@/next/bindings/use-provider-accounts';
 import { limitsOwnerOf } from '@/next/features/limits/model';
 import { useUploads } from '@/next/bindings/use-uploads';
+import { applyAgyMode } from '@/next/features/composer/agents';
 import { rememberChoice } from '@/next/features/composer/start-choice';
 import { useStartChoice } from '@/next/bindings/use-start-choice';
 import { useSlashSource } from '@/next/bindings/slash-source';
@@ -336,7 +337,7 @@ const HomeComposer = ({
         text: written,
         talk,
         first: {
-          text: withMentions(mentions, written.trim()),
+          text: applyAgyMode(withMentions(mentions, written.trim()), choice),
           attachments: [...uploads.ready],
           refs: [...refs],
         },

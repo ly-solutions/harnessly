@@ -17,6 +17,10 @@ import (
 
 const replayTimeout = 2 * time.Minute
 
+// Live work goes first. A queue that never empties must not hold a replay for good: after this wait it
+// takes one read-only worker beside the live ones.
+const replayPatience = 15 * time.Minute
+
 // A slow machine starting a replay must not stop the live timer or its dispatch pass.
 func (s *Service) runReplayPass(ctx context.Context) {
 	if s.d.Bus == nil || !s.replayPass.CompareAndSwap(false, true) {
@@ -116,17 +120,33 @@ func (s *Service) tickReplay(ctx context.Context) error {
 		return err
 	}
 	tier, model := workerTierAndModel(run)
+	params := map[string]any{
+		"prompt": prompt, "runId": run.ID, "resultToken": token, "timeoutSec": int(replayTimeout.Seconds()), "safetyMode": SafetyReadOnlyDraft,
+		"env":  s.workerEnv(run, token),
+		"from": map[string]any{"app": "dot", "label": "Прогон Метиса", "hidden": true},
+	}
+	state := s.workerProviderState(ctx, machine)
 	switch r.Model {
 	case "haiku":
-		tier, model = "fast", "haiku"
+		params["tier"], params["model"] = "fast", "haiku"
 	case "sonnet":
-		tier, model = "balanced", "sonnet"
+		params["tier"], params["model"] = "balanced", "sonnet"
+	case "hydrogen":
+		params["provider"], params["model"], params["prompt"] = hubproto.ProviderAntigravity, "gemini-4-hydrogen-medium", codexRunPrompt+prompt
+	case "neon":
+		params["provider"], params["model"], params["prompt"] = hubproto.ProviderAntigravity, "gemini-4-neon-medium", codexRunPrompt+prompt
+	case "terra":
+		params["provider"], params["model"], params["effort"], params["prompt"] = hubproto.ProviderCodex, "gpt-6.1-terra", "high", codexRunPrompt+prompt
+	default:
+		if state.agyReadOnlyReady {
+			params["provider"], params["model"], params["prompt"] = hubproto.ProviderAntigravity, "gemini-4-hydrogen-medium", codexRunPrompt+prompt
+		} else if state.codexReadOnlyReady {
+			params["provider"], params["model"], params["effort"], params["prompt"] = hubproto.ProviderCodex, "gpt-6.1-terra", "high", codexRunPrompt+prompt
+		} else {
+			params["tier"], params["model"] = tier, model
+		}
 	}
-	startedRaw, err := s.d.Links.Do(ctx, machine, hubproto.OpConversationsStartReadOnly, map[string]any{
-		"prompt": prompt, "runId": run.ID, "resultToken": token, "timeoutSec": int(replayTimeout.Seconds()), "safetyMode": SafetyReadOnlyDraft,
-		"tier": tier, "model": model, "env": s.workerEnv(run, token),
-		"from": map[string]any{"app": "dot", "label": "Прогон Метиса", "hidden": true},
-	}, startTimeout)
+	startedRaw, err := s.d.Links.Do(ctx, machine, hubproto.OpConversationsStartReadOnly, params, startTimeout)
 	if err != nil {
 		return s.finishReplay(context.WithoutCancel(ctx), r, WorkerReport{Error: "Машина не запустила воркер прогона"})
 	}
@@ -147,9 +167,9 @@ func (s *Service) tickReplay(ctx context.Context) error {
 
 func (s *Service) pickReplay(ctx context.Context, now time.Time) (replayRow, string, error) {
 	rows, err := s.d.DB.Query(ctx, `SELECT id,user_id,started_at FROM dot_replays
-		WHERE status=? AND NOT EXISTS (SELECT 1 FROM dot_worker_runs w
-			WHERE w.user_id=dot_replays.user_id AND w.status IN (?,?))
-		ORDER BY started_at LIMIT 16`, RunQueued, RunQueued, RunRunning)
+		WHERE status=? AND (started_at<=? OR NOT EXISTS (SELECT 1 FROM dot_worker_runs w
+			WHERE w.user_id=dot_replays.user_id AND w.status IN (?,?)))
+		ORDER BY started_at LIMIT 16`, RunQueued, store.Ms(now.Add(-replayPatience)), RunQueued, RunRunning)
 	if err != nil {
 		return replayRow{}, "", err
 	}
@@ -177,6 +197,9 @@ func (s *Service) pickReplay(ctx context.Context, now time.Time) (replayRow, str
 		if !expired && s.isEnabledForUser(ctx, next.owner) {
 			machine = s.connectedMachineMatching(ctx, next.owner, "", func(id string) (float64, bool) {
 				state := s.workerProviderState(ctx, id)
+				if state.agyReadOnlyReady || state.codexReadOnlyReady {
+					return 100, true
+				}
 				return state.remaining, state.ready || state.fallbackReady
 			})
 			if machine == "" {

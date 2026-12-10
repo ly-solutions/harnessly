@@ -1,3 +1,3 @@
 # name  repository  commit  paths…   (paths are copied to upstream/<name>/<path>; skills/sync.sh keeps them equal)
-agent-skills https://github.com/ly-solutions/agent-skills 9a3d1e4683a301b62ff93e018df9e0215fb5c632 plugins/harnessly plugins/boards LICENSE
+agent-skills https://github.com/ly-solutions/agent-skills 8ffa477845cb0775f6e5cff7efbeb1da52a1bc02 plugins/harnessly plugins/boards LICENSE
 artifacts https://github.com/ly-solutions/artifacts 1917bf32d58f04276a71df7677a89c287916ff2a skills/artifacts bin/artifacts.mjs src/cli.mjs LICENSE

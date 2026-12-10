@@ -283,7 +283,8 @@ func (c *Config) antigravityHook(r *http.Request, body any) (int, any, http.Head
 	if !c.AntigravityAuthorize(session, report.Conversation, report.Generation, payload) {
 		return http.StatusNoContent, nil, nil
 	}
-	meta := status.HookMeta{SessionID: optPtr(&payload.SessionID), JSONLPath: optPtr(&payload.TranscriptPath)}
+	transcriptPath := antigravity.PreferFullTranscriptPath(payload.TranscriptPath)
+	meta := status.HookMeta{SessionID: optPtr(&payload.SessionID), JSONLPath: optPtr(&transcriptPath)}
 	if report.Event == "PreInvocation" && payload.LastUserInput != "" {
 		meta.LastUserMessage = optPtr(&payload.LastUserInput)
 	}

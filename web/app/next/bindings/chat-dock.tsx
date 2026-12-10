@@ -39,6 +39,7 @@ import { UI_REQUEST, requestContinue, requestUi } from '@/next/stores/ui-request
 import { useSlashSource } from '@/next/bindings/slash-source';
 import { VoiceSlot } from '@/next/features/voice-live/voice-layer';
 import type { IAppObject } from '@/next/features/voice-live/api';
+import { applyAgyMode, type AgyMode } from '@/next/features/composer/agents';
 import { appCommandsOf } from '@/next/features/composer/app-commands';
 import { AppButtons, AppStarters, appButtonsOf, appStartersOf } from '@/next/features/composer/app-parts';
 import type { ISlashActions } from '@/next/features/composer/slash-model';
@@ -114,6 +115,8 @@ import { agyBridgedOf, limitsOf, useMachine } from '@/next/stores/machines';
 import { useVoice } from '@/next/bindings/use-voice';
 import { useTakesMenu } from '@/next/bindings/use-takes';
 import { usePendingMessages, waitsInQueue, type MessageView } from '@/next/stores/messages';
+import { conversationsStore } from '@/next/stores/conversations';
+import { useAll } from '@/next/core/store';
 import { useWaitingAgents } from '@/next/bindings/waiting';
 import { t } from '@/next/i18n';
 import { bindLaunch } from '@/next/ui/flight';
@@ -280,6 +283,21 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
   const working = chatState?.k === 'working';
   const background = useBackground(conv);
   const waitingAgents = useWaitingAgents(conv);
+  const activeSubchats = useAll(
+    conversationsStore,
+    (store) => {
+      const titles: string[] = [];
+      for (const c of store.values()) {
+        if (c.machineId !== machine || c.parentId !== conv) continue;
+        const k = c.state.k;
+        if (k === 'working' || k === 'starting' || k === 'waiting-permission' || k === 'waiting-question') {
+          titles.push(c.title || c.id);
+        }
+      }
+      return titles;
+    },
+    (a, b) => a.length === b.length && a.every((v, i) => v === b[i]),
+  );
   const stopped = chatState?.k === 'stopped' && chatState.resumable;
   let mode: ComposerMode = 'idle';
   if (question) mode = 'answer';
@@ -449,6 +467,8 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
     },
     [notes],
   );
+  const [agyModes, setAgyModes] = useState<Record<string, AgyMode | null>>({});
+  const agyMode = agyModes[conv] ?? null;
   const onSubmit = useCallback(
     (sendMode: TSendMode) => {
       if (provider === 'antigravity' && !bridged && working && sendMode === 'now') {
@@ -494,19 +514,22 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
       const send = () =>
         sendMessage(machine, {
           conversationId: conv,
-          text: withAnnotations((extra?.wrap ?? keepText)(withQuotes(quotes, withMarks(text.trim()))), [
-            ...carried.map((note, i) => renumberBlock(note.raw, i + 1)),
-            ...designNotes.map((note, i) => formatNote(note, carried.length + i + 1, note.port)),
-            ...(fileChip
-              ? [
-                  formatFileSelection(
-                    carried.length + designNotes.length + 1,
-                    fileChip.path,
-                    fileChip.selection,
-                  ),
-                ]
-              : []),
-          ]),
+          text: applyAgyMode(
+            withAnnotations((extra?.wrap ?? keepText)(withQuotes(quotes, withMarks(text.trim()))), [
+              ...carried.map((note, i) => renumberBlock(note.raw, i + 1)),
+              ...designNotes.map((note, i) => formatNote(note, carried.length + i + 1, note.port)),
+              ...(fileChip
+                ? [
+                    formatFileSelection(
+                      carried.length + designNotes.length + 1,
+                      fileChip.path,
+                      fileChip.selection,
+                    ),
+                  ]
+                : []),
+            ]),
+            provider ? { provider, agyMode } : null,
+          ),
           attachments: [...uploads.ready, ...noteAttachments(designNotes), ...(extra?.attachments ?? [])],
           refs,
           // ↵ and the voice go into the working agent's turn; only ⌃↵ (or the menu) waits for the turn to end.
@@ -543,6 +566,7 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
       bridged,
       installedApps,
       chatApps,
+      agyMode,
     ],
   );
 
@@ -607,6 +631,15 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
   // Promise.finally, not try/finally: the React Compiler does not take a finally yet, and the dock draws on every frame
   // of an answer.
   const onModel = async (choice: IModelChoice) => {
+    if (choice.provider === 'antigravity' && (choice.agyMode ?? null) !== agyMode) {
+      const nextMode = choice.agyMode ?? null;
+      setAgyModes((prev) => ({ ...prev, [conv]: nextMode }));
+      const sameModel =
+        choice.model === (wanted?.id ?? null) &&
+        choice.effort === (wanted?.effort ?? null) &&
+        (choice.permission ?? null) === (record?.model?.permission ?? null);
+      if (sameModel) return;
+    }
     if (choice.model === null) return;
     setModelBusy(true);
     await switchModel(choice, choice.model).finally(() => setModelBusy(false));
@@ -617,6 +650,26 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
   const agent = record
     ? pickerAgentOf(machineView?.machine.agents ?? [], record.provider, record.model?.profile ?? null)
     : null;
+  const waitingLine = useMemo(() => {
+    if (working) return null;
+    if (activeSubchats.length === 1) {
+      return t('next.dock.waitingSubchatOne', { title: activeSubchats[0] });
+    }
+    if (activeSubchats.length > 1) {
+      const preview = activeSubchats.slice(0, 2).join(', ');
+      return t('next.dock.waitingSubchats', {
+        count: activeSubchats.length,
+        titles: activeSubchats.length > 2 ? `${preview}…` : preview,
+      });
+    }
+    if (waitingAgents.length === 1) {
+      return t('next.dock.waitingAgentOne', { title: waitingAgents[0].title || t('next.bg.subagent') });
+    }
+    if (waitingAgents.length > 1) {
+      return t('next.dock.waitingAgents', { count: waitingAgents.length });
+    }
+    return null;
+  }, [working, activeSubchats, waitingAgents]);
   const status = useDockStatus(record, pending, agent);
   // The pill shows what the chat will run on: a change that waits is already the choice, the line over the field says
   // when it takes effect. Ultracode is the exception: the pill shows the mode the agent was last seen in, and an ask
@@ -670,7 +723,7 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
       <DockBar notice={moveNotice} />
       <DockBar notice={voiceNotice} />
       <DockStatus
-        pending={status.pending}
+        pending={status.pending ?? waitingLine}
         steps={status.steps}
         background={machineOff ? undefined : background}
       />
@@ -715,6 +768,7 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
                   effort: wanted?.effort ?? null,
                   ultracode: record.model?.ultracode === true,
                   fast: record.model?.fast === true,
+                  ...(record.provider === 'antigravity' ? { agyMode } : {}),
                   permission: record.model?.permission ?? null,
                 },
                 ultracodeAsked,

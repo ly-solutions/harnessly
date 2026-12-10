@@ -51,19 +51,24 @@ const ContentCostFact = "content_cost"
 
 // CostEntry is one priced call or run.
 type CostEntry struct {
-	ID         string
-	UserID     string
-	RunID      string
-	Stage      string
-	Arm        string
-	Model      string
-	Via        string
-	SessionKey string
-	Source     string
-	TokensIn   int64
-	TokensOut  int64
-	CostUSD    float64
-	At         time.Time
+	ID               string
+	UserID           string
+	RunID            string
+	Stage            string
+	Arm              string
+	Model            string
+	Via              string
+	SessionKey       string
+	Source           string
+	TokensIn         int64
+	TokensOut        int64
+	TokensCacheRead  int64
+	TokensCacheWrite int64
+	TokensReasoning  int64
+	ToolCalls        int
+	LLMTurns         int
+	CostUSD          float64
+	At               time.Time
 }
 
 func usdMicros(usd float64) int64 {
@@ -88,13 +93,16 @@ func (s *Service) RecordCost(ctx context.Context, c CostEntry) error {
 	if c.Source == "" {
 		c.Source = CostFromCall
 	}
-	_, err := s.d.DB.Exec(ctx, `INSERT INTO dot_costs (id, user_id, run_id, stage, arm, model, via, session_key, source, tokens_in, tokens_out, cost_micros, at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	_, err := s.d.DB.Exec(ctx, `INSERT INTO dot_costs (id, user_id, run_id, stage, arm, model, via, session_key, source, tokens_in, tokens_out, tokens_cache_read, tokens_cache_write, tokens_reasoning, tool_calls, llm_turns, cost_micros, at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (id) DO UPDATE SET stage = excluded.stage, arm = excluded.arm, model = excluded.model, via = excluded.via,
 			session_key = excluded.session_key, source = excluded.source, tokens_in = excluded.tokens_in,
-			tokens_out = excluded.tokens_out, cost_micros = excluded.cost_micros`,
+			tokens_out = excluded.tokens_out, tokens_cache_read = excluded.tokens_cache_read,
+			tokens_cache_write = excluded.tokens_cache_write, tokens_reasoning = excluded.tokens_reasoning,
+			tool_calls = excluded.tool_calls, llm_turns = excluded.llm_turns, cost_micros = excluded.cost_micros`,
 		c.ID, c.UserID, c.RunID, clip(c.Stage, 40), clip(c.Arm, 40), clip(c.Model, 120), clip(c.Via, 40), clip(c.SessionKey, 200),
-		c.Source, max(c.TokensIn, 0), max(c.TokensOut, 0), usdMicros(c.CostUSD), store.Ms(c.At))
+		c.Source, max(c.TokensIn, 0), max(c.TokensOut, 0), max(c.TokensCacheRead, 0), max(c.TokensCacheWrite, 0), max(c.TokensReasoning, 0),
+		max(c.ToolCalls, 0), max(c.LLMTurns, 0), usdMicros(c.CostUSD), store.Ms(c.At))
 	return err
 }
 
@@ -153,6 +161,12 @@ func (s *Service) recordAttachCost(ctx context.Context, run WorkerRun, e BusDelt
 // recordRunCost keeps what a run cost by its machine's report: the agent's own count and its session, which
 // ReconcileCosts later matches with usage_calls.
 func (s *Service) recordRunCost(ctx context.Context, runID string, costUSD *float64, sessionKey string) {
+	s.recordRunCostWithTelemetry(ctx, runID, costUSD, sessionKey, "", "")
+}
+
+// recordRunCostWithTelemetry records machine-reported spend together with parsed CLI telemetry
+// (TokensIn/Out, cache read/write, reasoning tokens, tool calls, LLM turns from `codex exec --json` / `agy stream-json`).
+func (s *Service) recordRunCostWithTelemetry(ctx context.Context, runID string, costUSD *float64, sessionKey, telemetryProvider, telemetryRaw string) {
 	if s.d.DB == nil {
 		return
 	}
@@ -166,17 +180,54 @@ func (s *Service) recordRunCost(ctx context.Context, runID string, costUSD *floa
 	if costUSD != nil {
 		cost = *costUSD
 	}
-	if cost <= 0 && sessionKey == "" {
+	var tel AgentTelemetry
+	if strings.TrimSpace(telemetryRaw) != "" {
+		tel = ParseAgentTelemetry(telemetryProvider, telemetryRaw)
+	}
+	hasTel := tel.TokensIn > 0 || tel.TokensOut > 0 || tel.TokensCacheRead > 0 || tel.TokensReasoning > 0 || tel.ToolCalls > 0 || tel.LLMTurns > 0
+	if cost <= 0 && sessionKey == "" && !hasTel {
 		return // an old machine that tells nothing: no row rather than a zero that looks like a free run
 	}
 	_, model := workerTierAndModel(run) // usage_calls name the real one once they come
+	if tel.Model != "" {
+		model = tel.Model
+	}
 	var source string
 	_ = s.d.DB.QueryRow(ctx, `SELECT source FROM dot_costs WHERE id = ?`, costRunPref+runID).Scan(&source)
 	if source == CostFromUsage {
 		return // usage_calls already priced it
 	}
-	if err := s.RecordCost(ctx, CostEntry{ID: costRunPref + runID, UserID: run.UserID, RunID: runID, Stage: RunStage(run),
-		Model: model, Via: "machine", SessionKey: strings.TrimSpace(sessionKey), Source: CostFromMachine, CostUSD: cost}); err != nil {
+	// Warm/reused agent sessions report cumulative session spend on every turn; subtract prior machine-reported spend
+	// for the same session_key so dot_costs never stacks cumulative cost N times before usage_calls reconcile.
+	sess := strings.TrimSpace(sessionKey)
+	if sess != "" && cost > 0 {
+		var priorMicros int64
+		if s.d.DB.QueryRow(ctx, `SELECT COALESCE(SUM(cost_micros), 0) FROM dot_costs WHERE session_key = ? AND id <> ?`, sess, costRunPref+runID).Scan(&priorMicros) == nil && priorMicros > 0 {
+			delta := cost - float64(priorMicros)/1e6
+			if delta < 0 {
+				delta = 0
+			}
+			cost = delta
+		}
+	}
+	if err := s.RecordCost(ctx, CostEntry{
+		ID:               costRunPref + runID,
+		UserID:           run.UserID,
+		RunID:            runID,
+		Stage:            RunStage(run),
+		Model:            model,
+		Via:              "machine",
+		SessionKey:       sess,
+		Source:           CostFromMachine,
+		TokensIn:         tel.TokensIn,
+		TokensOut:        tel.TokensOut,
+		TokensCacheRead:  tel.TokensCacheRead,
+		TokensCacheWrite: tel.TokensCacheWrite,
+		TokensReasoning:  tel.TokensReasoning,
+		ToolCalls:        tel.ToolCalls,
+		LLMTurns:         tel.LLMTurns,
+		CostUSD:          cost,
+	}); err != nil {
 		s.d.Log.Warn("dot cost: run not kept", "run", runID, "error", err)
 	}
 }
@@ -190,49 +241,100 @@ const (
 
 // ReconcileCosts replaces the machine's count of recent runs by the sum of usage_calls of their agent sessions: the
 // same numbers the usage screens show, with tokens and the model. It answers how many rows it priced.
+// selects recently active session_keys, then reconciles ALL dot_costs rows of each session inside a single
+// transaction so SUM(dot_costs for session) strictly equals session_total with zero window-boundary overcounting.
 func (s *Service) ReconcileCosts(ctx context.Context) (int, error) {
 	if s.d.DB == nil {
 		return 0, nil
 	}
 	since := store.Ms(s.d.Now().Add(-costReconcileWindow))
-	rows, err := s.d.DB.Query(ctx, `SELECT id, session_key FROM dot_costs WHERE session_key <> '' AND at >= ? LIMIT 2000`, since)
+	srows, err := s.d.DB.Query(ctx, `SELECT DISTINCT session_key FROM dot_costs WHERE session_key <> '' AND at >= ? LIMIT 500`, since)
 	if err != nil {
 		return 0, err
 	}
-	type row struct{ id, session string }
-	var todo []row
-	for rows.Next() {
-		var r row
-		if rows.Scan(&r.id, &r.session) == nil {
-			todo = append(todo, r)
+	var sessions []string
+	for srows.Next() {
+		var sess string
+		if srows.Scan(&sess) == nil && sess != "" {
+			sessions = append(sessions, sess)
 		}
 	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
+	srows.Close()
+	if err := srows.Err(); err != nil {
 		return 0, err
 	}
 	n := 0
-	for _, r := range todo {
-		u, ok := s.sessionUsage(ctx, r.session)
+	for _, sess := range sessions {
+		u, ok := s.sessionUsage(ctx, sess)
 		if !ok {
 			continue
 		}
-		res, err := s.d.DB.Exec(ctx, `UPDATE dot_costs SET source = ?, tokens_in = ?, tokens_out = ?, cost_micros = ?, model = ?, via = ?
-			WHERE id = ? AND NOT (source = ? AND tokens_in = ? AND tokens_out = ? AND cost_micros = ?)`,
-			CostFromUsage, u.in, u.out, u.micros, u.model, u.via, r.id, CostFromUsage, u.in, u.out, u.micros)
+		var updatedInSess int
+		err := s.d.DB.Tx(ctx, func(tx store.Store) error {
+			q := tx.Q()
+			rows, err := q.Query(ctx, `SELECT id FROM dot_costs WHERE session_key = ? ORDER BY at ASC, id ASC`, sess)
+			if err != nil {
+				return err
+			}
+			var ids []string
+			for rows.Next() {
+				var id string
+				if rows.Scan(&id) == nil {
+					ids = append(ids, id)
+				}
+			}
+			rows.Close()
+			if err := rows.Err(); err != nil {
+				return err
+			}
+			k := len(ids)
+			if k == 0 {
+				return nil
+			}
+			// Split totals deterministically across ALL k rows of this session so sum(rows) == session_total.
+			remIn, remOut, remCacheR, remCacheW, remMicros, remTurns := u.in, u.out, u.cacheRead, u.cacheWrite, u.micros, u.turns
+			for i, id := range ids {
+				var sIn, sOut, sCR, sCW, sMicros, sTurns int64
+				if i == k-1 {
+					sIn, sOut, sCR, sCW, sMicros, sTurns = remIn, remOut, remCacheR, remCacheW, remMicros, remTurns
+				} else {
+					sIn = u.in / int64(k)
+					sOut = u.out / int64(k)
+					sCR = u.cacheRead / int64(k)
+					sCW = u.cacheWrite / int64(k)
+					sMicros = u.micros / int64(k)
+					sTurns = u.turns / int64(k)
+					remIn -= sIn
+					remOut -= sOut
+					remCacheR -= sCR
+					remCacheW -= sCW
+					remMicros -= sMicros
+					remTurns -= sTurns
+				}
+				res, err := q.Exec(ctx, `UPDATE dot_costs SET source = ?, tokens_in = ?, tokens_out = ?, tokens_cache_read = ?, tokens_cache_write = ?, llm_turns = ?, cost_micros = ?, model = ?, via = ?
+					WHERE id = ? AND NOT (source = ? AND tokens_in = ? AND tokens_out = ? AND COALESCE(tokens_cache_read, 0) = ? AND COALESCE(tokens_cache_write, 0) = ? AND COALESCE(llm_turns, 0) = ? AND cost_micros = ? AND model = ? AND via = ?)`,
+					CostFromUsage, sIn, sOut, sCR, sCW, sTurns, sMicros, u.model, u.via, id,
+					CostFromUsage, sIn, sOut, sCR, sCW, sTurns, sMicros, u.model, u.via)
+				if err != nil {
+					return err
+				}
+				if aff, _ := res.RowsAffected(); aff > 0 {
+					updatedInSess++
+				}
+			}
+			return nil
+		})
 		if err != nil {
 			return n, err
 		}
-		if k, _ := res.RowsAffected(); k > 0 {
-			n++
-		}
+		n += updatedInSess
 	}
 	return n, nil
 }
 
 type sessionSpend struct {
-	in, out, micros int64
-	model, via      string
+	in, out, cacheRead, cacheWrite, micros, turns int64
+	model, via                                    string
 }
 
 // sessionUsage sums usage_calls of one agent session. via is «subscription» when the session ran on a plan (its
@@ -240,13 +342,16 @@ type sessionSpend struct {
 func (s *Service) sessionUsage(ctx context.Context, session string) (sessionSpend, bool) {
 	var u sessionSpend
 	var calls int64
+	var rawIn int64
 	var model sql.NullString
-	err := s.d.DB.QueryRow(ctx, `SELECT COUNT(*), COALESCE(SUM(input + cache_read + cache_write_5m + cache_write_1h), 0), COALESCE(SUM(output), 0),
+	err := s.d.DB.QueryRow(ctx, `SELECT COUNT(*), COALESCE(SUM(input), 0), COALESCE(SUM(cache_read), 0), COALESCE(SUM(cache_write_5m + cache_write_1h), 0), COALESCE(SUM(output), 0),
 		COALESCE(SUM(list_cost_micros), 0), MAX(model) FROM usage_calls WHERE session_key = ?`, session).
-		Scan(&calls, &u.in, &u.out, &u.micros, &model)
+		Scan(&calls, &rawIn, &u.cacheRead, &u.cacheWrite, &u.out, &u.micros, &model)
 	if err != nil || calls == 0 {
 		return u, false
 	}
+	u.turns = calls
+	u.in = rawIn + u.cacheRead + u.cacheWrite
 	u.model = model.String
 	u.via = "subscription"
 	var funding sql.NullString
@@ -255,6 +360,141 @@ func (s *Service) sessionUsage(ctx context.Context, session string) (sessionSpen
 		u.via = funding.String
 	}
 	return u, true
+}
+
+// AgentTelemetry is the normalized per-run token/cache/tool breakdown parsed from raw CLI output
+// (`agy --output-format stream-json` or `codex exec --json`).
+type AgentTelemetry struct {
+	Provider         string `json:"provider"`
+	Model            string `json:"model,omitempty"`
+	TokensIn         int64  `json:"tokensIn"`
+	TokensOut        int64  `json:"tokensOut"`
+	TokensCacheRead  int64  `json:"tokensCacheRead"`
+	TokensCacheWrite int64  `json:"tokensCacheWrite"`
+	TokensReasoning  int64  `json:"tokensReasoning"`
+	ToolCalls        int    `json:"toolCalls"`
+	LLMTurns         int    `json:"llmTurns"`
+}
+
+// ParseAgentTelemetry extracts normalized token, cache, reasoning, turn, and tool-call metrics from NDJSON output
+// emitted by `agy --output-format stream-json` or `codex exec --json`.
+func ParseAgentTelemetry(provider, raw string) AgentTelemetry {
+	out := AgentTelemetry{Provider: strings.ToLower(strings.TrimSpace(provider))}
+	for _, line := range strings.Split(raw, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || !strings.HasPrefix(line, "{") {
+			continue
+		}
+		var obj map[string]any
+		if json.Unmarshal([]byte(line), &obj) != nil {
+			continue
+		}
+		if m, ok := obj["model"].(string); ok && m != "" {
+			out.Model = m
+		}
+		kind, _ := obj["type"].(string)
+		if kind == "tool_use" || kind == "tool_call" || kind == "item.completed" {
+			if item, ok := obj["item"].(map[string]any); ok {
+				if it, _ := item["type"].(string); it == "command_execution" || it == "tool_call" || it == "mcp_tool_call" {
+					out.ToolCalls++
+				}
+			} else if kind == "tool_use" || kind == "tool_call" {
+				out.ToolCalls++
+			}
+		}
+		if kind == "turn.completed" || kind == "message_stop" {
+			out.LLMTurns++
+		}
+		// Extract usage from top-level "usage" or nested "stats" / "result.usage".
+		var usage map[string]any
+		if u, ok := obj["usage"].(map[string]any); ok {
+			usage = u
+		} else if st, ok := obj["stats"].(map[string]any); ok {
+			usage = st
+		} else if res, ok := obj["result"].(map[string]any); ok {
+			if u, ok := res["usage"].(map[string]any); ok {
+				usage = u
+			}
+		}
+		if usage == nil {
+			continue
+		}
+		in := telemetryInt64(usage, "input_tokens", "inputTokens", "prompt_tokens")
+		outTok := telemetryInt64(usage, "output_tokens", "outputTokens", "completion_tokens")
+		cacheRead := telemetryInt64(usage, "cached_input_tokens", "cached_tokens", "cache_read_input_tokens", "cachedTokens")
+		cacheWrite := telemetryInt64(usage, "cache_creation_input_tokens", "cache_write_tokens", "cacheWriteTokens")
+		reasoning := telemetryInt64(usage, "reasoning_output_tokens", "thoughts_tokens", "reasoning_tokens", "reasoningTokens")
+		toolCalls := int(telemetryInt64(usage, "tool_calls", "toolCalls"))
+		turns := int(telemetryInt64(usage, "turns", "llm_turns", "num_turns"))
+
+		// OpenAI/Codex reports input_tokens inclusive of cached_input_tokens; subtract cached to avoid double-counting.
+		if (out.Provider == "codex" || out.Provider == "openai") && cacheRead > 0 && in >= cacheRead {
+			in -= cacheRead
+		}
+
+		// For final summary objects (type=="result"), prefer the summary values when present; for per-turn events, accumulate.
+		if kind == "result" {
+			if in > 0 {
+				out.TokensIn = in
+			}
+			if outTok > 0 {
+				out.TokensOut = outTok
+			}
+			if cacheRead > 0 {
+				out.TokensCacheRead = cacheRead
+			}
+			if cacheWrite > 0 {
+				out.TokensCacheWrite = cacheWrite
+			}
+			if reasoning > 0 {
+				out.TokensReasoning = reasoning
+			}
+			if toolCalls > out.ToolCalls {
+				out.ToolCalls = toolCalls
+			}
+			if turns > out.LLMTurns {
+				out.LLMTurns = turns
+			}
+		} else {
+			out.TokensIn += in
+			out.TokensOut += outTok
+			out.TokensCacheRead += cacheRead
+			out.TokensCacheWrite += cacheWrite
+			out.TokensReasoning += reasoning
+			if toolCalls > 0 {
+				out.ToolCalls += toolCalls
+			}
+			if turns > 0 {
+				out.LLMTurns += turns
+			}
+		}
+	}
+	if out.LLMTurns == 0 && (out.TokensIn > 0 || out.TokensOut > 0) {
+		out.LLMTurns = 1
+	}
+	return out
+}
+
+func telemetryInt64(m map[string]any, keys ...string) int64 {
+	for _, k := range keys {
+		if v, ok := m[k]; ok {
+			switch n := v.(type) {
+			case float64:
+				if n > 0 {
+					return int64(n)
+				}
+			case int64:
+				if n > 0 {
+					return n
+				}
+			case json.Number:
+				if i, err := n.Int64(); err == nil && i > 0 {
+					return i
+				}
+			}
+		}
+	}
+	return 0
 }
 
 func (s *Service) reconcileCostsTick(ctx context.Context) {

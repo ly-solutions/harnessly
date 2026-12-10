@@ -140,7 +140,7 @@ export const journal = (
   if (line.text !== undefined) line.text = line.text.slice(0, JOURNAL_TEXT);
   line.chat ??= currentChat() ?? undefined;
   line.trace ??= currentTrace() ?? undefined;
-  const key = `${line.ev}|${line.url ?? ''}|${line.status ?? ''}|${line.text ?? ''}|${line.app ?? ''}`;
+  const key = `${line.ev}|${line.tool ?? ''}|${line.url ?? ''}|${line.status ?? ''}|${line.text ?? ''}|${line.app ?? ''}`;
   const seen = recent.get(key);
   if (seen !== undefined && line.at - seen < SAME_LINE_MS) return;
   if (recent.size > 500) recent.clear();

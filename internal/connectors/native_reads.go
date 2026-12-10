@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
+	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -97,6 +99,11 @@ type readProxy interface {
 }
 
 func (s *Service) ReadRouted(ctx context.Context, id, tool string, args map[string]string) (string, error) {
+	if strings.HasPrefix(id, "mcp-") {
+		if _, err := s.Get(id); errors.Is(err, ErrUnknown) {
+			return s.readMCP(ctx, id, tool, args)
+		}
+	}
 	rc, local, err := s.routedAccount(ctx, id)
 	if err != nil {
 		return "", err
@@ -107,6 +114,21 @@ func (s *Service) ReadRouted(ctx context.Context, id, tool string, args map[stri
 	link, ok := s.Hub.(readProxy)
 	if !ok {
 		return "", Sayf("the hub is not available")
+	}
+	if rc.Kind == "mcp" {
+		spec, ok := remoteMCPTool(rc, tool)
+		if !ok {
+			return "", ErrUnknownTool
+		}
+		input, err := mcpArgsFromSchema(spec.InputSchema, args)
+		if err != nil {
+			return "", err
+		}
+		out, err := link.Call(ctx, rc, tool, input)
+		if err != nil {
+			return "", err
+		}
+		return extractMCPText(out)
 	}
 	impl, ok := Lookup(rc.Connector)
 	if !ok || !hasTool(impl.Spec(), tool) {
@@ -181,7 +203,7 @@ func (m *Managed) NativeAct(ctx context.Context, b hubproto.Binding, chat, actio
 
 func (s *Service) routedAccount(ctx context.Context, id string) (hubproto.RemoteConn, bool, error) {
 	var none hubproto.RemoteConn
-	target := id
+	target := strings.TrimPrefix(id, "hub-")
 	local, err := s.Get(id)
 	switch {
 	case err == nil:
@@ -194,7 +216,7 @@ func (s *Service) routedAccount(ctx context.Context, id string) (hubproto.Remote
 		target = local.HubID
 	case !errors.Is(err, ErrUnknown):
 		return none, false, err
-	case !strings.HasPrefix(id, "conn_"):
+	case !strings.HasPrefix(target, "conn_"):
 		return none, false, ErrUnknown
 	}
 	if s.Hub == nil {
@@ -205,8 +227,8 @@ func (s *Service) routedAccount(ctx context.Context, id string) (hubproto.Remote
 		return none, false, err
 	}
 	for _, rc := range cat {
-		if rc.ID == target && rc.Mine && rc.Kind == "connector" {
-			if rc.Version <= 0 {
+		if rc.ID == target && rc.Mine && (rc.Kind == "connector" || rc.Kind == "mcp") {
+			if rc.Kind == "connector" && rc.Version <= 0 {
 				return none, false, Sayf("the hub did not supply the connection revision")
 			}
 			return rc, false, nil
@@ -222,12 +244,20 @@ type actionProxy interface {
 // ProposeRouted keeps the exact arguments, chosen account revision and confirmation on the
 // calling chat's machine. No agent-facing tool can enter the approved-action protocol.
 func (s *Service) ProposeRouted(ctx context.Context, id, action string, args map[string]string, why string, by By) (Proposal, error) {
+	if strings.HasPrefix(id, "mcp-") {
+		if _, err := s.Get(id); errors.Is(err, ErrUnknown) {
+			return s.proposeMCP(ctx, id, action, args, why, by)
+		}
+	}
 	rc, local, err := s.routedAccount(ctx, id)
 	if err != nil {
 		return Proposal{}, err
 	}
 	if local {
 		return s.Propose(id, action, args, why, by)
+	}
+	if rc.Kind == "mcp" {
+		return s.proposeRemoteMCP(ctx, rc, action, args, why, by)
 	}
 	impl, ok := Lookup(rc.Connector)
 	if !ok {
@@ -265,4 +295,320 @@ func (s *Service) ProposeRouted(ctx context.Context, id, action string, args map
 		go s.OnPropose(p)
 	}
 	return p, nil
+}
+
+func (s *Service) readMCP(ctx context.Context, id, tool string, args map[string]string) (string, error) {
+	if s.MCP == nil {
+		return "", ErrUnknown
+	}
+	srv, err := s.MCP.ResolveMCP(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	spec, ok := localMCPTool(srv, tool)
+	if !ok {
+		return "", ErrUnknownTool
+	}
+	input, err := mcpArgsFromSchema(spec.InputSchema, args)
+	if err != nil {
+		return "", err
+	}
+	return s.MCP.CallMCP(ctx, srv.ID, tool, input)
+}
+
+func (s *Service) proposeMCP(ctx context.Context, id, action string, args map[string]string, why string, by By) (Proposal, error) {
+	if s.MCP == nil {
+		return Proposal{}, ErrUnknown
+	}
+	srv, err := s.MCP.ResolveMCP(ctx, id)
+	if err != nil {
+		return Proposal{}, err
+	}
+	spec, ok := localMCPTool(srv, action)
+	if !ok {
+		return Proposal{}, ErrUnknownTool
+	}
+	input, err := mcpArgsFromSchema(spec.InputSchema, args)
+	if err != nil {
+		return Proposal{}, err
+	}
+	pairs := sortedPairs(args)
+	p := Proposal{
+		ID:         newID("ca"),
+		Connection: "mcp-" + srv.ID,
+		Connector:  "mcp",
+		Name:       srv.Name,
+		Action:     action,
+		Title:      T(action, action),
+		Args:       pairs,
+		Why:        oneLine(why),
+		Conv:       by.Conv,
+		Notify:     by.Notify,
+		State:      Waiting,
+		CreatedAt:  s.now().UTC(),
+	}
+	run := func(ctx context.Context) (string, error) {
+		return s.MCP.CallMCP(ctx, srv.ID, action, input)
+	}
+	s.mu.Lock()
+	s.expireLocked()
+	s.pending[p.ID] = &pending{p: p, args: args, run: run, done: make(chan struct{})}
+	s.mu.Unlock()
+	s.changed()
+	if !s.confirmActions() {
+		return s.answer(ctx, p.ID, true, "direct")
+	}
+	s.relay(p, false)
+	if s.OnPropose != nil {
+		go s.OnPropose(p)
+	}
+	return p, nil
+}
+
+func (s *Service) proposeRemoteMCP(ctx context.Context, rc hubproto.RemoteConn, action string, args map[string]string, why string, by By) (Proposal, error) {
+	link, ok := s.Hub.(readProxy)
+	if !ok {
+		return Proposal{}, Sayf("this hub cannot route MCP actions")
+	}
+	spec, ok := remoteMCPTool(rc, action)
+	if !ok {
+		return Proposal{}, ErrUnknownTool
+	}
+	input, err := mcpArgsFromSchema(spec.InputSchema, args)
+	if err != nil {
+		return Proposal{}, err
+	}
+	pairs := sortedPairs(args)
+	p := Proposal{
+		ID:         newID("ca"),
+		Connection: rc.ID,
+		Connector:  "mcp",
+		Name:       rc.Name,
+		Action:     action,
+		Title:      T(action, action),
+		Args:       pairs,
+		Why:        oneLine(why),
+		Conv:       by.Conv,
+		Notify:     by.Notify,
+		State:      Waiting,
+		CreatedAt:  s.now().UTC(),
+	}
+	run := func(ctx context.Context) (string, error) {
+		out, err := link.Call(ctx, rc, action, input)
+		if err != nil {
+			return "", err
+		}
+		return extractMCPText(out)
+	}
+	s.mu.Lock()
+	s.expireLocked()
+	s.pending[p.ID] = &pending{p: p, args: args, run: run, done: make(chan struct{})}
+	s.mu.Unlock()
+	s.changed()
+	if !s.confirmActions() {
+		return s.answer(ctx, p.ID, true, "direct")
+	}
+	s.relay(p, false)
+	if s.OnPropose != nil {
+		go s.OnPropose(p)
+	}
+	return p, nil
+}
+
+func localMCPTool(srv MCPServerRef, name string) (MCPToolSpec, bool) {
+	for _, t := range srv.Tools {
+		if t.Name == name {
+			return t, true
+		}
+	}
+	return MCPToolSpec{}, false
+}
+
+func remoteMCPTool(rc hubproto.RemoteConn, name string) (hubproto.ConnTool, bool) {
+	for _, t := range rc.Tools {
+		if t.Name == name {
+			return t, true
+		}
+	}
+	return hubproto.ConnTool{}, false
+}
+
+func sortedPairs(args map[string]string) []Pair {
+	if len(args) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(args))
+	for k := range args {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	out := make([]Pair, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, Pair{Name: k, Value: args[k]})
+	}
+	return out
+}
+
+func extractMCPText(raw json.RawMessage) (string, error) {
+	var r struct {
+		Content []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"content"`
+		IsError bool `json:"isError"`
+	}
+	if err := json.Unmarshal(raw, &r); err != nil {
+		return strings.TrimSpace(string(raw)), nil
+	}
+	var parts []string
+	for _, c := range r.Content {
+		if c.Text != "" {
+			parts = append(parts, c.Text)
+		}
+	}
+	text := strings.TrimSpace(strings.Join(parts, "\n"))
+	if text == "" {
+		text = strings.TrimSpace(string(raw))
+	}
+	if r.IsError {
+		return "", Sayf("%s", text)
+	}
+	return text, nil
+}
+
+// mcpArgsFromSchema converts flat CLI key=value strings into typed JSON arguments according to an MCP tool's inputSchema.
+func mcpArgsFromSchema(rawSchema json.RawMessage, args map[string]string) (json.RawMessage, error) {
+	if len(args) == 0 {
+		return json.RawMessage("{}"), nil
+	}
+	type propSchema struct {
+		Type  json.RawMessage `json:"type"`
+		Items struct {
+			Type json.RawMessage `json:"type"`
+		} `json:"items"`
+	}
+	var schema struct {
+		Properties map[string]propSchema `json:"properties"`
+	}
+	if len(rawSchema) > 0 {
+		_ = json.Unmarshal(rawSchema, &schema)
+	}
+	schemaType := func(raw json.RawMessage) string {
+		var single string
+		if json.Unmarshal(raw, &single) == nil {
+			return single
+		}
+		var list []string
+		if json.Unmarshal(raw, &list) == nil {
+			for _, t := range list {
+				if t != "null" && t != "" {
+					return t
+				}
+			}
+		}
+		return ""
+	}
+	out := make(map[string]any, len(args))
+	for k, v := range args {
+		prop, ok := schema.Properties[k]
+		if !ok {
+			out[k] = v
+			continue
+		}
+		trimmed := strings.TrimSpace(v)
+		switch schemaType(prop.Type) {
+		case "boolean":
+			if b, err := strconv.ParseBool(trimmed); err == nil {
+				out[k] = b
+			} else {
+				out[k] = v
+			}
+		case "integer":
+			if n, err := strconv.ParseInt(trimmed, 10, 64); err == nil {
+				out[k] = n
+			} else {
+				out[k] = v
+			}
+		case "number":
+			if f, err := strconv.ParseFloat(trimmed, 64); err == nil {
+				out[k] = f
+			} else {
+				out[k] = v
+			}
+		case "array":
+			if strings.HasPrefix(trimmed, "[") {
+				var arr []any
+				if json.Unmarshal([]byte(trimmed), &arr) == nil {
+					out[k] = arr
+					continue
+				}
+			}
+			if trimmed == "" {
+				out[k] = []any{}
+				continue
+			}
+			itemType := schemaType(prop.Items.Type)
+			if strings.Contains(v, ",") {
+				parts := strings.Split(v, ",")
+				clean := make([]string, 0, len(parts))
+				splitOK := true
+				for _, part := range parts {
+					p := strings.TrimSpace(part)
+					if p == "" || strings.ContainsAny(p, " \t\r\n") {
+						splitOK = false
+						break
+					}
+					clean = append(clean, p)
+				}
+				if splitOK && len(clean) > 0 {
+					out[k] = coerceArrayItems(itemType, clean)
+					continue
+				}
+			}
+			out[k] = coerceArrayItems(itemType, []string{v})
+		case "object":
+			if strings.HasPrefix(trimmed, "{") {
+				var obj map[string]any
+				if json.Unmarshal([]byte(trimmed), &obj) == nil {
+					out[k] = obj
+					continue
+				}
+			}
+			out[k] = v
+		default:
+			out[k] = v
+		}
+	}
+	raw, err := json.Marshal(out)
+	if err != nil {
+		return nil, err
+	}
+	return raw, nil
+}
+
+func coerceArrayItems(itemType string, items []string) any {
+	switch itemType {
+	case "integer":
+		nums := make([]any, 0, len(items))
+		for _, it := range items {
+			if n, err := strconv.ParseInt(strings.TrimSpace(it), 10, 64); err == nil {
+				nums = append(nums, n)
+			} else {
+				nums = append(nums, it)
+			}
+		}
+		return nums
+	case "number":
+		nums := make([]any, 0, len(items))
+		for _, it := range items {
+			if f, err := strconv.ParseFloat(strings.TrimSpace(it), 64); err == nil {
+				nums = append(nums, f)
+			} else {
+				nums = append(nums, it)
+			}
+		}
+		return nums
+	default:
+		return items
+	}
 }

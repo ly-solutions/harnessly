@@ -660,14 +660,15 @@ describe('DotPage', () => {
   });
 
   it('marks a card from its menu and withdraws the mark (HRN-2053)', async () => {
-    const card = {
+    const card: dotApi.IDotMessage = {
       id: 'c1',
       userId: 'u1',
       role: 'dot',
       body: 'Скидка в чате соседей',
+      actions: [{ id: 'not_mine', label: 'Не моё', kind: 'not_mine' }],
       sourceKind: 'external',
       createdAt: 100,
-    } as const;
+    };
     vi.mocked(dotApi.fetchDotState).mockResolvedValue({
       paused: false,
       activeSlots: 0,
@@ -675,14 +676,16 @@ describe('DotPage', () => {
       watchItems: [],
       messages: [{ ...card }],
     });
-    vi.mocked(dotApi.markDotMessage).mockResolvedValueOnce({ message: { ...card, feedback: 'not_mine' } });
+    vi.mocked(dotApi.markDotMessage).mockResolvedValueOnce({ message: { ...card, feedback: 'known' } });
     render(<DotPage />);
+    await screen.findByText('Скидка в чате соседей');
+    expect(screen.queryByRole('button', { name: 'Не моё' })).toBeNull();
     fireEvent.contextMenu(await screen.findByText('Скидка в чате соседей'));
-    fireEvent.click(await screen.findByRole('button', { name: 'Не моё' }));
-    await waitFor(() => expect(dotApi.markDotMessage).toHaveBeenCalledExactlyOnceWith('c1', 'not_mine'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Уже знаю' }));
+    await waitFor(() => expect(dotApi.markDotMessage).toHaveBeenCalledExactlyOnceWith('c1', 'known'));
     vi.mocked(dotApi.markDotMessage).mockResolvedValueOnce({ message: { ...card } });
     fireEvent.contextMenu(screen.getByText('Скидка в чате соседей'));
-    const marked = await screen.findByRole('button', { name: '✓ Не моё' });
+    const marked = await screen.findByRole('button', { name: '✓ Уже знаю' });
     expect(marked.getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(marked);
     await waitFor(() => expect(dotApi.markDotMessage).toHaveBeenLastCalledWith('c1', null));

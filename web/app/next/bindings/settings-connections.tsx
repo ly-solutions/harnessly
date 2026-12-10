@@ -69,6 +69,7 @@ import {
   syncMcp,
   type IMcpList,
   type IMcpServer,
+  type IMcpSignInOptions,
 } from '@/next/features/connections/mcp-api';
 import { triggerApi } from '@/next/features/connections/triggers-api';
 import { appConfig } from '@/platform/config';
@@ -130,7 +131,7 @@ const useMcpSettings = (machine: MachineId, item: string | null, hubConfigured: 
 
   /** Reads the list again in place: a failed read keeps what the page shows. */
   const refresh = useCallback(async () => {
-    const got = mcpOutcome(await loadMcp(machine));
+    const got = mcpOutcome(await loadMcp(machine, { serversOnly: true }));
     if ('value' in got) setState({ k: 'ready', mcp: got.value });
   }, [machine]);
 
@@ -159,13 +160,14 @@ const useMcpSettings = (machine: MachineId, item: string | null, hubConfigured: 
   };
 
   const signIn = useCallback(
-    async (id: string): Promise<TSignInStart> => {
+    async (id: string, options?: IMcpSignInOptions): Promise<TSignInStart> => {
       const got = mcpOutcome(
         await startMcpSignIn(
           machine,
           id,
           window.location.origin,
           `${window.location.pathname}${window.location.search}`,
+          options,
         ),
       );
       return 'error' in got ? { error: got.error } : { authUrl: got.value };

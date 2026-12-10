@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/ly-solutions/harnessly/internal/agents"
 	"github.com/ly-solutions/harnessly/internal/agents/claude"
@@ -144,9 +145,13 @@ func TestWithInitialPrompt(t *testing.T) {
 			t.Errorf("%q: %q", c.want, got)
 		}
 	}
-	long := strings.Repeat("я", agents.MaxInitialPrompt+5)
-	if got := agents.InitialPromptText(long); len([]rune(got)) != agents.MaxInitialPrompt {
-		t.Fatalf("capped to %d", len([]rune(got)))
+	long := "x" + strings.Repeat("я", agents.MaxInitialPrompt)
+	if got := agents.InitialPromptText(long); len(got) > agents.MaxInitialPrompt || !utf8.ValidString(got) || !strings.HasPrefix(long, got) {
+		t.Fatalf("capped to %d bytes", len(got))
+	}
+	// A worker's prompt of the hub's assistant: 30 000 Cyrillic letters pass whole.
+	if whole := strings.Repeat("я", 30_000); agents.InitialPromptText(whole) != whole {
+		t.Fatal("a long prompt was cut")
 	}
 }
 

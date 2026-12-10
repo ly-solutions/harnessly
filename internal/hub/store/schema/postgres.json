@@ -1005,6 +1005,30 @@
         {
           "name": "dot_worker_id",
           "type": "text"
+        },
+        {
+          "name": "actual_provider",
+          "type": "text"
+        },
+        {
+          "name": "actual_model",
+          "type": "text"
+        },
+        {
+          "name": "fallback_trail_json",
+          "type": "text"
+        },
+        {
+          "name": "error_code",
+          "type": "text"
+        },
+        {
+          "name": "error_hint",
+          "type": "text"
+        },
+        {
+          "name": "cost_micros",
+          "type": "bigint"
         }
       ],
       "primaryKey": [
@@ -3931,6 +3955,103 @@
         }
       ]
     },
+    "dot_card_tags": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "user_id",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "message_id",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "case_id",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "tag_id",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "layer",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "emoji",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "label",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "reason",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "card_version",
+          "type": "bigint",
+          "notNull": true
+        },
+        {
+          "name": "idempotency_key",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "created_at",
+          "type": "bigint",
+          "notNull": true
+        },
+        {
+          "name": "revoked_at",
+          "type": "bigint",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "dot_card_tags_idemp",
+          "columns": [
+            "user_id",
+            "idempotency_key"
+          ]
+        },
+        {
+          "name": "dot_card_tags_user_msg",
+          "columns": [
+            "user_id",
+            "message_id",
+            "revoked_at"
+          ]
+        },
+        {
+          "name": "dot_card_tags_user_tag",
+          "columns": [
+            "user_id",
+            "tag_id",
+            "revoked_at"
+          ]
+        }
+      ]
+    },
     "dot_case_entities": {
       "columns": [
         {
@@ -4448,6 +4569,30 @@
           "name": "updated_at",
           "type": "bigint",
           "notNull": true
+        },
+        {
+          "name": "series_id",
+          "type": "text"
+        },
+        {
+          "name": "episode_id",
+          "type": "text"
+        },
+        {
+          "name": "revision",
+          "type": "integer"
+        },
+        {
+          "name": "needs_review",
+          "type": "integer"
+        },
+        {
+          "name": "stakes",
+          "type": "text"
+        },
+        {
+          "name": "effort",
+          "type": "text"
         }
       ],
       "primaryKey": [
@@ -4651,6 +4796,10 @@
           "name": "updated_at",
           "type": "bigint",
           "notNull": true
+        },
+        {
+          "name": "lifecycle",
+          "type": "text"
         }
       ],
       "primaryKey": [
@@ -4788,6 +4937,26 @@
           "name": "at",
           "type": "bigint",
           "notNull": true
+        },
+        {
+          "name": "tokens_cache_read",
+          "type": "bigint"
+        },
+        {
+          "name": "tokens_cache_write",
+          "type": "bigint"
+        },
+        {
+          "name": "tokens_reasoning",
+          "type": "bigint"
+        },
+        {
+          "name": "tool_calls",
+          "type": "integer"
+        },
+        {
+          "name": "llm_turns",
+          "type": "integer"
         }
       ],
       "primaryKey": [
@@ -4805,6 +4974,140 @@
           "columns": [
             "user_id",
             "at"
+          ]
+        }
+      ]
+    },
+    "dot_edges": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "user_id",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "from_kind",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "from_id",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "rel",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "to_kind",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "to_id",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "scope",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "evidence_ref",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "weight",
+          "type": "real",
+          "notNull": true
+        },
+        {
+          "name": "hits",
+          "type": "integer",
+          "notNull": true
+        },
+        {
+          "name": "misses",
+          "type": "integer",
+          "notNull": true
+        },
+        {
+          "name": "valid_from",
+          "type": "bigint",
+          "notNull": true
+        },
+        {
+          "name": "valid_to",
+          "type": "bigint",
+          "notNull": true
+        },
+        {
+          "name": "known_from",
+          "type": "bigint",
+          "notNull": true
+        },
+        {
+          "name": "known_to",
+          "type": "bigint",
+          "notNull": true
+        },
+        {
+          "name": "closed_at",
+          "type": "bigint",
+          "notNull": true
+        },
+        {
+          "name": "created_at",
+          "type": "bigint",
+          "notNull": true
+        },
+        {
+          "name": "updated_at",
+          "type": "bigint",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "dot_edges_from",
+          "columns": [
+            "user_id",
+            "from_kind",
+            "from_id",
+            "closed_at"
+          ]
+        },
+        {
+          "name": "dot_edges_open",
+          "unique": true,
+          "columns": [
+            "user_id",
+            "from_kind",
+            "from_id",
+            "rel",
+            "to_kind",
+            "to_id"
+          ]
+        },
+        {
+          "name": "dot_edges_to",
+          "columns": [
+            "user_id",
+            "to_kind",
+            "to_id",
+            "closed_at"
           ]
         }
       ]
@@ -5279,6 +5582,18 @@
         {
           "name": "case_retired",
           "type": "integer"
+        },
+        {
+          "name": "card_hidden",
+          "type": "integer"
+        },
+        {
+          "name": "card_action",
+          "type": "text"
+        },
+        {
+          "name": "prepared_action_json",
+          "type": "text"
         }
       ],
       "primaryKey": [
@@ -5301,6 +5616,92 @@
             "id"
           ]
         }
+      ]
+    },
+    "dot_model_chains": {
+      "columns": [
+        {
+          "name": "scope_kind",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "scope_id",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "policy_json",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "updated_by",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "updated_at",
+          "type": "bigint",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "scope_kind",
+        "scope_id"
+      ]
+    },
+    "dot_provider_breakers": {
+      "columns": [
+        {
+          "name": "payer_key",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "provider",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "state",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "reason",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "failures",
+          "type": "integer",
+          "notNull": true
+        },
+        {
+          "name": "opened_at",
+          "type": "bigint",
+          "notNull": true
+        },
+        {
+          "name": "cooldown_until",
+          "type": "bigint",
+          "notNull": true
+        },
+        {
+          "name": "probe_in_flight",
+          "type": "integer",
+          "notNull": true
+        },
+        {
+          "name": "updated_at",
+          "type": "bigint",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "payer_key",
+        "provider"
       ]
     },
     "dot_provider_holds": {
@@ -5688,6 +6089,106 @@
         }
       ]
     },
+    "dot_run_evidence": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "run_id",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "user_id",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "source_kind",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "source_url",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "tool_name",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "status",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "summary",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "payload_json",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "observed_at",
+          "type": "bigint",
+          "notNull": true
+        },
+        {
+          "name": "source_id",
+          "type": "text"
+        },
+        {
+          "name": "case_id",
+          "type": "text"
+        },
+        {
+          "name": "hit",
+          "type": "integer"
+        },
+        {
+          "name": "cited",
+          "type": "integer"
+        },
+        {
+          "name": "survived_7d",
+          "type": "integer"
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "idx_dot_run_evidence_run",
+          "columns": [
+            "run_id",
+            "observed_at"
+          ]
+        },
+        {
+          "name": "idx_dot_run_evidence_source",
+          "columns": [
+            "user_id",
+            "source_id"
+          ]
+        },
+        {
+          "name": "idx_dot_run_evidence_user",
+          "columns": [
+            "user_id",
+            "observed_at"
+          ]
+        }
+      ]
+    },
     "dot_scout_sources": {
       "columns": [
         {
@@ -5769,6 +6270,106 @@
         "user_id"
       ]
     },
+    "dot_sources": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "user_id",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "kind",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "locator",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "title",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "what_lives_here",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "alpha",
+          "type": "real",
+          "notNull": true
+        },
+        {
+          "name": "beta",
+          "type": "real",
+          "notNull": true
+        },
+        {
+          "name": "tail_risk",
+          "type": "real",
+          "notNull": true
+        },
+        {
+          "name": "hits",
+          "type": "integer",
+          "notNull": true
+        },
+        {
+          "name": "last_hit_at",
+          "type": "bigint",
+          "notNull": true
+        },
+        {
+          "name": "origin",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "sensitive",
+          "type": "integer",
+          "notNull": true
+        },
+        {
+          "name": "created_at",
+          "type": "bigint",
+          "notNull": true
+        },
+        {
+          "name": "updated_at",
+          "type": "bigint",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "dot_sources_locator",
+          "unique": true,
+          "columns": [
+            "user_id",
+            "kind",
+            "locator"
+          ]
+        },
+        {
+          "name": "dot_sources_user",
+          "columns": [
+            "user_id",
+            "updated_at"
+          ]
+        }
+      ]
+    },
     "dot_thread_chats": {
       "columns": [
         {
@@ -5805,6 +6406,48 @@
       "primaryKey": [
         "user_id",
         "thread_id"
+      ]
+    },
+    "dot_user_profiles": {
+      "columns": [
+        {
+          "name": "user_id",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "schema_version",
+          "type": "integer",
+          "notNull": true
+        },
+        {
+          "name": "profile_version",
+          "type": "bigint",
+          "notNull": true
+        },
+        {
+          "name": "consent_version",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "consent_scope",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "profile_json",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "updated_at",
+          "type": "bigint",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "user_id"
       ]
     },
     "dot_watch_items": {
@@ -6148,6 +6791,34 @@
           "name": "updated_at",
           "type": "bigint",
           "notNull": true
+        },
+        {
+          "name": "schedule_json",
+          "type": "text"
+        },
+        {
+          "name": "memory_text",
+          "type": "text"
+        },
+        {
+          "name": "style_skill",
+          "type": "text"
+        },
+        {
+          "name": "output_schema_json",
+          "type": "text"
+        },
+        {
+          "name": "model_chain_json",
+          "type": "text"
+        },
+        {
+          "name": "notify_when",
+          "type": "text"
+        },
+        {
+          "name": "next_fire_at",
+          "type": "bigint"
         }
       ],
       "primaryKey": [
@@ -6158,6 +6829,12 @@
           "name": "dot_watchers_poll",
           "columns": [
             "next_poll_at"
+          ]
+        },
+        {
+          "name": "idx_dot_watchers_next_fire",
+          "columns": [
+            "next_fire_at"
           ]
         }
       ]
@@ -6289,6 +6966,34 @@
         {
           "name": "background_provider",
           "type": "text"
+        },
+        {
+          "name": "slot_key",
+          "type": "text"
+        },
+        {
+          "name": "actual_provider",
+          "type": "text"
+        },
+        {
+          "name": "actual_model",
+          "type": "text"
+        },
+        {
+          "name": "fallback_trail_json",
+          "type": "text"
+        },
+        {
+          "name": "error_code",
+          "type": "text"
+        },
+        {
+          "name": "error_hint",
+          "type": "text"
+        },
+        {
+          "name": "envelope_json",
+          "type": "text"
         }
       ],
       "primaryKey": [
@@ -6348,6 +7053,20 @@
           "columns": [
             "user_id",
             "dedupe_key"
+          ]
+        },
+        {
+          "name": "idx_dot_worker_runs_slot",
+          "unique": true,
+          "columns": [
+            "slot_key"
+          ]
+        },
+        {
+          "name": "idx_dot_worker_runs_user_finished",
+          "columns": [
+            "user_id",
+            "finished_at"
           ]
         }
       ]

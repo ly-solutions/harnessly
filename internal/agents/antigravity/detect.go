@@ -1,6 +1,7 @@
 package antigravity
 
 import (
+	"errors"
 	"github.com/ly-solutions/harnessly/internal/agents"
 	"github.com/ly-solutions/harnessly/internal/proc"
 	"os"
@@ -33,7 +34,27 @@ func TranscriptPath(home, id string) string {
 	if !agents.IsUUID(id) {
 		return ""
 	}
-	return filepath.Join(Dir(home), "brain", id, ".system_generated", "logs", "transcript.jsonl")
+	return filepath.Join(Dir(home), "brain", id, ".system_generated", "logs", "transcript_full.jsonl")
+}
+
+// PreferFullTranscriptPath upgrades a native compact transcript.jsonl path to
+// its sibling transcript_full.jsonl whenever the full file exists as a regular
+// file (not a symlink) or neither file has been written yet.
+func PreferFullTranscriptPath(path string) string {
+	if filepath.Base(path) != "transcript.jsonl" || SessionIDFromPath(path) == "" {
+		return path
+	}
+	full := filepath.Join(filepath.Dir(path), "transcript_full.jsonl")
+	if st, err := os.Lstat(full); err == nil {
+		if st.Mode().IsRegular() {
+			return full
+		}
+		return path
+	}
+	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+		return full
+	}
+	return path
 }
 
 // SessionIDFromPath reads the UUID ancestor, never the transcript's filename.
@@ -115,7 +136,7 @@ func (d *Detector) FindSession(id string) (SessionMeta, bool) {
 	if base == "" {
 		return SessionMeta{}, false
 	}
-	for _, name := range []string{"transcript.jsonl", "transcript_full.jsonl"} {
+	for _, name := range []string{"transcript_full.jsonl", "transcript.jsonl"} {
 		path := filepath.Join(filepath.Dir(base), name)
 		if !ValidateTranscriptPath(d.Home, path, id) {
 			continue

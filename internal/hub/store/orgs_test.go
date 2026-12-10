@@ -202,7 +202,9 @@ func TestMigrationsAreAdditive(t *testing.T) {
 		// Removes the feed lines «Метис не смог завершить проверку» of the placement outage; their runs are
 		// retried instead. Only those two exact texts of Metis, nothing a person wrote.
 		"0129_dot_failure_notes_cleanup.sql": regexp.MustCompile(`(?is)^DELETE FROM dot_messages\s+WHERE role = 'dot'\s+AND body IN \('Метис не смог `),
-		"0117_dot_routines.sql":              regexp.MustCompile(`(?is)^INSERT INTO (dot_watch_items \(id, user_id, kind, title, source_kind, status, created_at, updated_at, routine_state\)|dot_routines \(rule_id, item_id, source, instruction, settings\))\s+SELECT `),
+		// Turns back on the polls one faulty pass of the dedupe turned off: that pass's minute and scout polls only.
+		"0149_scout_polls_back.sql": regexp.MustCompile(`(?is)^UPDATE sources SET enabled = 1\s+WHERE enabled = 0 AND updated_at BETWEEN 1796412420000 AND 1796412510000\s+AND id IN \(SELECT source_id FROM dot_scout_sources\)`),
+		"0117_dot_routines.sql":     regexp.MustCompile(`(?is)^INSERT INTO (dot_watch_items \(id, user_id, kind, title, source_kind, status, created_at, updated_at, routine_state\)|dot_routines \(rule_id, item_id, source, instruction, settings\))\s+SELECT `),
 	}
 	entries, err := migrationFiles.ReadDir("migrations")
 	if err != nil {

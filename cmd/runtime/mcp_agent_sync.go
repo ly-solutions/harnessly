@@ -74,6 +74,13 @@ type agentSyncer struct {
 	lastAt     time.Time
 	traced     string
 	checked    map[string]bool
+	rechecks   map[string]recheck
+}
+
+// recheck is when a connection that did not answer is tried again.
+type recheck struct {
+	at    time.Time
+	delay time.Duration
 }
 
 func (s *agentSyncer) clock() time.Time {
@@ -111,6 +118,7 @@ func agentSyncFor(d deps) *agentSyncer {
 
 func (s *agentSyncer) loop(ctx context.Context) {
 	_, _ = s.Run(ctx, false) // a failure is logged and traced by Run
+	s.check(s.dueRechecks())
 	t := time.NewTicker(agentSyncEvery)
 	defer t.Stop()
 	for {
@@ -119,8 +127,41 @@ func (s *agentSyncer) loop(ctx context.Context) {
 			return
 		case <-t.C:
 			_, _ = s.Run(ctx, false)
+			s.check(s.dueRechecks())
 		}
 	}
+}
+
+// dueRechecks is the connections that did not answer at their last check and are due another one: without it a server
+// that was down once, or moved to another address, stays "unreachable" until the person checks it by hand.
+// Each waits twice as long after every failure, up to agentSyncRetryMax; one that answers is forgotten.
+func (s *agentSyncer) dueRechecks() []string {
+	list, err := s.ms.List()
+	if err != nil {
+		return nil
+	}
+	now := s.clock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := map[string]recheck{}
+	var due []string
+	for _, x := range list {
+		if x.State != mcpconn.StateUnreachable || !x.Enabled || x.Agent != nil && !x.Agent.Present {
+			continue
+		}
+		r, ok := s.rechecks[x.ID]
+		switch {
+		case !ok:
+			r = recheck{at: now.Add(agentSyncEvery), delay: agentSyncEvery} // the sync's own first check comes before
+		case !now.Before(r.at):
+			due = append(due, x.ID)
+			r.delay = min(r.delay*2, agentSyncRetryMax)
+			r.at = now.Add(r.delay)
+		}
+		next[x.ID] = r
+	}
+	s.rechecks = next
+	return due
 }
 
 func (s *agentSyncer) scanOptions(syncedURLs map[string]bool) mcpconn.ScanOptions {

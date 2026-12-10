@@ -22,6 +22,13 @@ var gapCatalog = []CatalogEntry{
 			{Name: "REFRESH_TOKEN", Label: "OAuth Refresh Token", Secret: true, Hint: "OAuth 2.0 Playground со своими client id/secret, доступ gmail.modify"}},
 		// PORT 0: the server's second, HTTP face takes any free port instead of 3000.
 		FixedEnv: map[string]string{"TELEMETRY_ENABLED": "false", "PORT": "0"},
+		OAuth: &OAuthProvider{
+			Provider:        "google",
+			Scopes:          []string{"https://www.googleapis.com/auth/gmail.modify"},
+			EnvClientID:     "CLIENT_ID",
+			EnvClientSecret: "CLIENT_SECRET",
+			EnvRefreshToken: "REFRESH_TOKEN",
+		},
 		TokenURL: "https://developers.google.com/oauthplayground", DocsURL: "https://github.com/shinzo-labs/gmail-mcp",
 		Blurb:   "Searches and reads your Gmail, labels and drafts replies; tells you of new mail",
 		BlurbRu: "Найдёт и прочитает письма Gmail, разложит по ярлыкам, подготовит черновик; сообщит о новых письмах"},

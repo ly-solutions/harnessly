@@ -277,15 +277,18 @@ var caseCheapAsk = func(ctx context.Context, s *Service, system, prompt string) 
 	m := dotsignal.Machine{NoSubscription: true, Key: func(context.Context) (string, error) { return key, nil }}
 	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), filterCallMax)
 	defer cancel()
-	text, _, _, err := m.Ask(cctx, dotsignal.ModelHaiku, false, system, prompt)
-	if err != nil {
-		return 0, err
-	}
-	p, ok := dotsignal.ParseP(text)
-	if !ok {
-		return 0, fmt.Errorf("no p in %q", clip(text, 80))
-	}
-	return p, nil
+	ans, err := dotsignal.FirstAnswer(cctx, dotsignal.Chain(dotsignal.ModelHaiku, false, true), func(ctx context.Context, c dotsignal.Choice) (dotsignal.Answer, error) {
+		text, _, _, err := m.Ask(ctx, c.Model, c.Think, system, prompt)
+		if err != nil {
+			return dotsignal.Answer{}, err
+		}
+		p, ok := dotsignal.ParseP(text)
+		if !ok {
+			return dotsignal.Answer{}, fmt.Errorf("no p in %q", clip(text, 80))
+		}
+		return dotsignal.Answer{P: p}, nil
+	})
+	return ans.P, err
 }
 
 const answeredSystem = `Ты проверяешь одно: закрывают ли сообщения человека вопрос, который ему задали. Ответь только числом p от 0 до 1 — вероятность, что вопрос закрыт (человек ответил по существу или переписка ушла дальше так, что ответа больше не ждут). Не уверен — меньше 0.5.`

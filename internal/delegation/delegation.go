@@ -329,6 +329,13 @@ func (s *Service) Delegate(ctx context.Context, callerID string, t Task) (wire.C
 	if err != nil {
 		return wire.Conversation{}, err
 	}
+	// Delegated subchats always run autonomously (bypass/auto permission mode) so they do not stall on prompts.
+	// When model is nil, the runtime's defaultPermissionOf already yields PermissionBypass for every provider.
+	if model != nil && model.Permission == "" {
+		m := *model
+		m.Permission = wire.PermissionBypass
+		model = &m
+	}
 	key := peers.NewID()
 	rules := Rules + TeamRules
 	if t.PlanFirst {

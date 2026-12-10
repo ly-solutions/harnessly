@@ -398,7 +398,7 @@ const Detail = ({ machine, r, openRun, tick, reload, onBack }: IDetailProps) => 
         </div>
         <div>
           <small>{t('next.routines.stat.model')}</small>
-          <b>{r.model || t('next.routines.modelDefault')}</b>
+          <b>{!r.model || r.model === 'default' || r.model === 'auto' ? 'Авто · цепочка' : r.model}</b>
         </div>
       </div>
 
@@ -465,7 +465,13 @@ const History = ({ runs, openRun }: { runs: IRun[] | null; openRun?: string }) =
             const isOpen =
               open[run.id] ?? (run.id === openRun || (run.id === first && !openRun && s !== 'queued'));
             const summary =
-              res.summary || run.summary || (s === 'failed' ? res.error || run.error : '') || outcomeWords(s);
+              res.summary ||
+              run.summary ||
+              (s === 'failed' ? run.errorHint || res.error || run.error : '') ||
+              outcomeWords(s);
+            const actualModel = run.actualModel || res.model || '';
+            const costLabel =
+              run.costMicros && run.costMicros > 0 ? `$${(run.costMicros / 1_000_000).toFixed(3)}` : '';
             const fails = (res.checks ?? []).filter((c) => !c.ok);
             const passed = (res.checks ?? []).filter((c) => c.ok).length;
             const sum = [
@@ -495,7 +501,14 @@ const History = ({ runs, openRun }: { runs: IRun[] | null; openRun?: string }) =
                     <b>{outcomeWords(s)}.</b> <span>{summary}</span>
                   </span>
                   <span className="hx-rt-ev__m">
-                    {[res.manual ? t('next.routines.manual') : '', res.model].filter(Boolean).join(' · ')}
+                    {[
+                      res.manual ? t('next.routines.manual') : '',
+                      run.errorCode && s === 'failed' ? run.errorCode : '',
+                      actualModel,
+                      costLabel,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
                     <Icon name="chevron-right" size="sm" />
                   </span>
                 </button>

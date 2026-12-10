@@ -3,6 +3,9 @@
 // runs along the bottom without numbers (deck.css).
 import { useEffect, useRef, useState } from 'react';
 import { t } from '@/next/i18n';
+import Icon from '@/next/ui/icon';
+import Tooltip from '@/next/ui/tooltip';
+import { SIDE } from '@/next/ui/hover-intent';
 import type { IKitLayout } from '@/next/features/designly/deck/api';
 import type { IDeckBoard } from '@/next/features/designly/deck/deck-view';
 
@@ -18,6 +21,10 @@ export interface IDeckStripProps {
   pending: number;
   /** Absent where the agent cannot be asked. */
   onAdd?: () => void;
+  /** Delete a slide (with confirmation modal). */
+  onDelete?: (board: IDeckBoard) => void;
+  /** Reorder slides by dragging from `fromIndex` to `toIndex`. */
+  onReorder?: (fromIndex: number, toIndex: number) => void;
   /** The layouts of the installed kits: «＋ слайд» then opens a list of them (and the agent's blank slide). */
   layouts?: readonly IKitLayout[];
   onLayout?: (layout: IKitLayout) => void;
@@ -68,11 +75,16 @@ const DeckStrip = ({
   making,
   pending,
   onAdd,
+  onDelete,
+  onReorder,
   layouts,
   onLayout,
 }: IDeckStripProps) => {
   const ref = useRef<HTMLElement>(null);
   const [menu, setMenu] = useState(false);
+  const [confirmDel, setConfirmDel] = useState<IDeckBoard | null>(null);
+  const [dragIdx, setDragIdx] = useState<number | null>(null);
+  const [dropAt, setDropAt] = useState<{ index: number; pos: 'before' | 'after' } | null>(null);
   const [settled, setSettled] = useState<ReadonlySet<string>>(() => new Set());
   const [loadedByPath, setLoadedByPath] = useState<Record<string, string>>({});
   const [retries, setRetries] = useState<Record<string, number>>({});
@@ -119,50 +131,108 @@ const DeckStrip = ({
         const activeSrc = baseSrc ? withThumbTry(baseSrc, attempt) : null;
         const prevSrc = loadedByPath[board.path] ?? null;
         const showPrev = !busy && prevSrc !== null && prevSrc !== activeSrc;
+        const canDelete = Boolean(onDelete && boards.length > 1);
+        const canDrag = Boolean(onReorder && boards.length > 1);
+        const dropPos = dropAt?.index === i ? dropAt.pos : undefined;
         return (
-          <button
+          <div
             key={board.path}
-            type="button"
-            className="hx-deck-th"
-            data-on={i === index ? '1' : '0'}
-            aria-current={i === index ? 'true' : undefined}
-            aria-label={t('next.deck.strip.slide', { n: i + 1 })}
-            title={board.title}
-            onClick={() => onGo(i)}
+            className="hx-deck-th__wrap"
+            data-dragging={dragIdx === i ? '1' : undefined}
+            data-drop={dropPos}
+            draggable={canDrag}
+            onDragStart={(event) => {
+              if (!canDrag) return;
+              setDragIdx(i);
+              event.dataTransfer.effectAllowed = 'move';
+              event.dataTransfer.setData('text/plain', String(i));
+            }}
+            onDragOver={(event) => {
+              if (dragIdx === null || dragIdx === i) return;
+              event.preventDefault();
+              event.dataTransfer.dropEffect = 'move';
+              const rect = event.currentTarget.getBoundingClientRect();
+              const pos = event.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+              setDropAt((cur) => (cur?.index === i && cur.pos === pos ? cur : { index: i, pos }));
+            }}
+            onDrop={(event) => {
+              event.preventDefault();
+              if (dragIdx === null || !dropAt || !onReorder) return;
+              let target = dropAt.index + (dropAt.pos === 'after' ? 1 : 0);
+              if (dragIdx < target) target -= 1;
+              if (target !== dragIdx) onReorder(dragIdx, target);
+              setDragIdx(null);
+              setDropAt(null);
+            }}
+            onDragEnd={() => {
+              setDragIdx(null);
+              setDropAt(null);
+            }}
           >
-            <span>{i + 1}</span>
-            <div className="hx-deck-mini" data-making={busy ? '1' : undefined}>
-              {busy && <span className="hx-sk hx-deck-mini__sk" aria-hidden="true" />}
-              {showPrev && <img src={prevSrc} alt="" draggable={false} aria-hidden="true" />}
-              {!busy && activeSrc && baseSrc && (
-                <img
-                  key={activeSrc}
-                  src={activeSrc}
-                  alt=""
-                  // Not lazy: a picture out of view would hold its turn without ever being asked for.
-                  fetchPriority="low"
-                  draggable={false}
-                  // A picture that could not be drawn leaves the previous/slide's own colour, retrying while the fresh one renders.
-                  onError={(event) => {
-                    event.currentTarget.setAttribute('data-failed', '1');
-                    scheduleRetry(baseSrc);
+            <button
+              type="button"
+              className="hx-deck-th"
+              data-on={i === index ? '1' : '0'}
+              aria-current={i === index ? 'true' : undefined}
+              aria-label={t('next.deck.strip.slide', { n: i + 1 })}
+              title={board.title}
+              onClick={() => onGo(i)}
+              onKeyDown={(event) => {
+                if (canDelete && (event.key === 'Delete' || event.key === 'Backspace')) {
+                  event.preventDefault();
+                  setConfirmDel(board);
+                }
+              }}
+            >
+              <span>{i + 1}</span>
+              <div className="hx-deck-mini" data-making={busy ? '1' : undefined}>
+                {busy && <span className="hx-sk hx-deck-mini__sk" aria-hidden="true" />}
+                {showPrev && <img src={prevSrc} alt="" draggable={false} aria-hidden="true" />}
+                {!busy && activeSrc && baseSrc && (
+                  <img
+                    key={activeSrc}
+                    src={activeSrc}
+                    alt=""
+                    // Not lazy: a picture out of view would hold its turn without ever being asked for.
+                    fetchPriority="low"
+                    draggable={false}
+                    // A picture that could not be drawn leaves the previous/slide's own colour, retrying while the fresh one renders.
+                    onError={(event) => {
+                      event.currentTarget.setAttribute('data-failed', '1');
+                      scheduleRetry(baseSrc);
+                    }}
+                    onLoad={(event) => {
+                      event.currentTarget.removeAttribute('data-failed');
+                      const pendingTimer = retryTimers.current.get(baseSrc);
+                      if (pendingTimer) {
+                        clearTimeout(pendingTimer);
+                        retryTimers.current.delete(baseSrc);
+                      }
+                      setLoadedByPath((was) =>
+                        was[board.path] === activeSrc ? was : { ...was, [board.path]: activeSrc },
+                      );
+                      settle(baseSrc);
+                    }}
+                  />
+                )}
+              </div>
+            </button>
+            {canDelete && (
+              <Tooltip label={t('next.deck.strip.delete')} side={SIDE.top}>
+                <button
+                  type="button"
+                  className="hx-deck-th__del"
+                  aria-label={t('next.deck.strip.delete')}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setConfirmDel(board);
                   }}
-                  onLoad={(event) => {
-                    event.currentTarget.removeAttribute('data-failed');
-                    const pendingTimer = retryTimers.current.get(baseSrc);
-                    if (pendingTimer) {
-                      clearTimeout(pendingTimer);
-                      retryTimers.current.delete(baseSrc);
-                    }
-                    setLoadedByPath((was) =>
-                      was[board.path] === activeSrc ? was : { ...was, [board.path]: activeSrc },
-                    );
-                    settle(baseSrc);
-                  }}
-                />
-              )}
-            </div>
-          </button>
+                >
+                  <Icon name="trash-2" size="sm" />
+                </button>
+              </Tooltip>
+            )}
+          </div>
         );
       })}
       {Array.from({ length: pending }, (_, i) => (
@@ -185,33 +255,109 @@ const DeckStrip = ({
         </button>
       )}
       {offered && menu && (
-        <div className="hx-deck-layouts" role="menu" aria-label={t('next.deck.strip.layouts')}>
-          {onAdd && (
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setMenu(false);
-                onAdd();
-              }}
-            >
-              {t('next.deck.strip.askAgent')}
-            </button>
-          )}
-          {offered.map((l) => (
-            <button
-              key={l.address}
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setMenu(false);
-                onLayout?.(l);
-              }}
-            >
-              <span>{l.name}</span>
-              <small>{[l.theme, l.mode, l.purpose].filter(Boolean).join(' · ')}</small>
-            </button>
-          ))}
+        <div
+          className="hx-deck-layouts-backdrop"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setMenu(false);
+          }}
+        >
+          <div
+            className="hx-deck-layouts hx-deck-layouts--grid"
+            role="menu"
+            aria-label={t('next.deck.strip.layouts')}
+          >
+            <div className="hx-deck-layouts__head">
+              <span>{t('next.deck.strip.layouts')}</span>
+              <button
+                type="button"
+                className="hx-head-btn"
+                aria-label={t('next.deck.full.close')}
+                onClick={() => setMenu(false)}
+              >
+                <Icon name="x" size="sm" />
+              </button>
+            </div>
+            <div className="hx-deck-layouts__grid">
+              {onAdd && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="hx-deck-layout-card hx-deck-layout-card--blank"
+                  onClick={() => {
+                    setMenu(false);
+                    onAdd();
+                  }}
+                >
+                  <div className="hx-deck-layout-card__thumb">
+                    <Icon name="sparkles" size="sm" />
+                  </div>
+                  <span className="hx-deck-layout-card__name">{t('next.deck.strip.askAgent')}</span>
+                </button>
+              )}
+              {offered.map((l) => (
+                <button
+                  key={l.address}
+                  type="button"
+                  role="menuitem"
+                  className="hx-deck-layout-card"
+                  onClick={() => {
+                    setMenu(false);
+                    onLayout?.(l);
+                  }}
+                >
+                  <div className="hx-deck-layout-card__thumb" data-mode={l.mode || 'dark'}>
+                    <span className="hx-deck-layout-card__wire-head" />
+                    <span className="hx-deck-layout-card__wire-line" />
+                    <span className="hx-deck-layout-card__wire-line short" />
+                  </div>
+                  <span className="hx-deck-layout-card__name">{l.name}</span>
+                  <small className="hx-deck-layout-card__meta">
+                    {[l.theme, l.mode].filter(Boolean).join(' · ')}
+                  </small>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+      {confirmDel && (
+        <div
+          className="hx-deck-del-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('next.deck.strip.deleteTitle')}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setConfirmDel(null);
+          }}
+        >
+          <div className="hx-deck-del-modal">
+            <h3>{t('next.deck.strip.deleteTitle')}</h3>
+            <p>{t('next.deck.strip.deleteBody', { title: confirmDel.title })}</p>
+            <div className="hx-deck-del-actions">
+              <button
+                type="button"
+                className="hx-btn"
+                data-variant="ghost"
+                data-size="sm"
+                onClick={() => setConfirmDel(null)}
+              >
+                {t('next.deck.comments.cancel')}
+              </button>
+              <button
+                type="button"
+                className="hx-btn"
+                data-variant="danger"
+                data-size="sm"
+                onClick={() => {
+                  const target = confirmDel;
+                  setConfirmDel(null);
+                  onDelete?.(target);
+                }}
+              >
+                {t('next.deck.strip.delete')}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </nav>

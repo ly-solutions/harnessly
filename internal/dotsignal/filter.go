@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"hash/fnv"
 	"io"
 	"net/http"
 	"os"
@@ -57,33 +56,16 @@ const DefaultMutedModel = ModelLuna
 // DefaultBatchModel cuts the batches of chats: the most accurate of the cheap models on the batch eval.
 const DefaultBatchModel = ModelLuna
 
-// The arms of the A/B of the events of other connections (not chats): A is Haiku with reasoning, B is Luna.
+// The arms of the filter's verdicts: chats and the events of other connections (A). B was the Luna half of the A/B that
+// Haiku with reasoning won; the verdicts of those days still carry it.
 const (
 	ArmChat = "chat"
 	ArmA    = "A"
 	ArmB    = "B"
 )
 
-// ArmOf picks the arm of an event by a stable hash of its id: half to A, half to B.
-func ArmOf(eventID string) string {
-	h := fnv.New32a()
-	_, _ = h.Write([]byte(eventID))
-	if h.Sum32()%2 == 0 {
-		return ArmA
-	}
-	return ArmB
-}
-
-// ArmModel is the model and the reasoning of an arm.
-func ArmModel(arm string) (model string, think bool) {
-	switch arm {
-	case ArmA:
-		return ModelHaiku, true
-	case ArmB:
-		return ModelLuna, false
-	}
-	return ModelHaiku, false
-}
+// FilterModel is the model and the reasoning of the single events.
+func FilterModel() (model string, think bool) { return ModelHaiku, true }
 
 // Models lists the cheap models, the default first.
 func Models() []string { return []string{ModelHaiku, ModelLuna, ModelJev, ModelDeepSeek} }
@@ -192,9 +174,9 @@ func splitPrompt(prompt string) (text, question string) {
 }
 
 // JudgeQuestion asks a cheap model a yes-or-no question about a text and reads p, the probability of yes.
-func JudgeQuestion(ctx context.Context, ask Asker, model, about, text, question string) (Answer, error) {
+func JudgeQuestion(ctx context.Context, ask Asker, model string, think bool, about, text, question string) (Answer, error) {
 	if strings.TrimSpace(question) == "" {
-		return Judge(ctx, ask, model, false, about, text)
+		return Judge(ctx, ask, model, think, about, text)
 	}
 	if model == "" {
 		model = ModelJev
@@ -204,8 +186,8 @@ func JudgeQuestion(ctx context.Context, ask Asker, model, about, text, question 
 	}
 	system, prompt := QuestionPrompt(about, text, question)
 	start := time.Now()
-	out, sp, via, err := ask(ctx, model, false, system, prompt)
-	a := Answer{Model: model, Via: via, Ms: time.Since(start).Milliseconds(), CostUSD: sp.CostUSD, TokensIn: sp.In, TokensOut: sp.Out,
+	out, sp, via, err := ask(ctx, model, think, system, prompt)
+	a := Answer{Model: model, Think: think, Via: via, Ms: time.Since(start).Milliseconds(), CostUSD: sp.CostUSD, TokensIn: sp.In, TokensOut: sp.Out,
 		Read: "given", Asked: AskedQuestion}
 	if err != nil {
 		return a, err
@@ -290,14 +272,21 @@ func (m Machine) Ask(ctx context.Context, model string, think bool, system, prom
 	if !AllowedModel(model) && !m.AnyModel {
 		return "", Spend{}, "", fmt.Errorf("unknown filter model %q", model)
 	}
+	// A hung API leaves time for the subscription.
+	ways := 1
+	if !m.NoSubscription && (model == ModelHaiku || model == ModelLuna) {
+		ways = 2
+	}
+	actx, cancel := shareOfTime(ctx, ways)
 	var text string
 	var cost Spend
 	var err error
 	if model == ModelJev {
-		text, cost, err = m.askJev(ctx, model, system, prompt)
+		text, cost, err = m.askJev(actx, model, system, prompt)
 	} else {
-		text, cost, err = m.askOpenRouter(ctx, model, think, system, prompt)
+		text, cost, err = m.askOpenRouter(actx, model, think, system, prompt)
 	}
+	cancel()
 	if err == nil {
 		if _, ok := ParseP(text); ok {
 			return text, cost, ViaOpenRouter, nil
@@ -483,8 +472,8 @@ func (m Machine) askJev(ctx context.Context, model, system, prompt string) (stri
 		} `json:"answers"`
 		Usage struct {
 			Cost float64 `json:"cost"`
-			In   int64   `json:"prompt_tokens"`
-			Out  int64   `json:"completion_tokens"`
+			In   int64   `json:"input_tokens"`
+			Out  int64   `json:"output_tokens"`
 		} `json:"usage"`
 	}
 	if err := postJSON(ctx, OpenRouterURL+"/alpha/decisions", key, body, &r); err != nil {

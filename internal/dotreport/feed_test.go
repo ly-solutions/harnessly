@@ -75,3 +75,19 @@ func TestInspectAcceptsValidActionOutsideHardcodedVerbList(t *testing.T) {
 		t.Fatalf("valid natural-language action was rejected: %v", problems)
 	}
 }
+
+// Nothing for the person to do is a report too: checking and fixing is Metis's own work, not a call to them.
+func TestInspectAcceptsAReportWithoutAction(t *testing.T) {
+	policy := Policy{Source: "https://monitor.example.com/db", At: "2026-12-04T21:07:00Z"}
+	report := Report{Summary: "Бэкап базы входа не идёт с 3 декабря, чиню.", Artifacts: []map[string]any{
+		{"kind": "area", "value": "work"},
+		{"kind": "dot_result", "result": map[string]any{"type": "alert", "version": float64(1), "props": map[string]any{"title": "Бэкап базы входа"}}},
+	}}
+	if _, problems := Inspect(policy, report); len(problems) != 0 {
+		t.Fatal(problems)
+	}
+	report.Summary = "Бэкап базы входа не идёт. Проверь диск сервера."
+	if _, problems := Inspect(policy, report); len(problems) != 1 || !strings.Contains(problems[0], "призыв в --summary") {
+		t.Fatal(problems)
+	}
+}

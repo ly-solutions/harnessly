@@ -145,6 +145,9 @@ type Recipe struct {
 	Filter map[string]string `json:"filter,omitempty"`
 	// Mode is the trigger's mode the first time the hub sees it (digest, notify, agent); the person changes it on /events.
 	Mode string `json:"mode,omitempty"`
+	// InitialBackfill emits the first snapshot's current/upcoming items (capped at 25) instead of silently seeding baseline.
+	// Upcoming calendar/meeting/event items (at in the next 30 days) emit on the first poll automatically.
+	InitialBackfill bool `json:"initialBackfill,omitempty"`
 
 	// Watch are fields (dotted paths) whose change on a thing already seen is an event item.changed, with the fact
 	// «was → now». Their hash is kept, and a short value that looks like a status.
@@ -813,7 +816,10 @@ func (conn) poll(ctx context.Context, in connectors.Instance, from connectors.Cu
 	var events []connectors.Event
 	var current []string // the ids of this answer already known, kept as the newest of Seen
 	changed := 0
+	initialEmitted := 0
+	nowUTC := time.Now().UTC()
 	for _, t := range things {
+		t.at = seenTime(r, t.at, nowUTC)
 		if r.Strategy == "last-id" && t.id == before {
 			break
 		}
@@ -838,7 +844,7 @@ func (conn) poll(ctx context.Context, in connectors.Instance, from connectors.Cu
 			// again; the runner's and the bus's fingerprints drop what was taken.
 			facts := base(t)
 			for k, v := range t.facts {
-				facts[k] = v
+				facts[factKey(k)] = v
 			}
 			events = append(events, connectors.Event{Type: EventItem, ID: r.Trigger + ":" + t.id, At: t.at, Actor: t.actor,
 				Title: t.title, URL: t.url, Thread: t.thread, Facts: facts})
@@ -864,11 +870,11 @@ func (conn) poll(ctx context.Context, in connectors.Instance, from connectors.Cu
 			slices.Sort(fields)
 			facts := base(t)
 			for k, v := range t.facts {
-				facts[k] = v
+				facts[factKey(k)] = v
 			}
 			var key []string
 			for _, f := range fields {
-				facts[f] = wasOf(old[f]) + " → " + clip(t.watch[f], factMax)
+				facts[factKey(f)] = wasOf(old[f]) + " → " + clip(t.watch[f], factMax)
 				key = append(key, strings.SplitN(marks[f], "=", 2)[0])
 			}
 			facts["changed"] = strings.Join(fields, ",")
@@ -891,12 +897,26 @@ func (conn) poll(ctx context.Context, in connectors.Instance, from connectors.Cu
 		if len(marks) > 0 {
 			p.Watched[t.id] = marks
 		}
-		if !m.Primed || !r.matchesChange(t, nil) {
+		if !m.Primed {
+			if !shouldEmitInitial(r, t, nowUTC, initialEmitted) || !r.matchesChange(t, nil) {
+				continue
+			}
+			initialEmitted++
+			facts := base(t)
+			facts["initial"] = "true"
+			for k, v := range t.facts {
+				facts[factKey(k)] = v
+			}
+			events = append(events, connectors.Event{Type: EventItem, ID: r.Trigger + ":" + t.id, At: t.at, Actor: t.actor,
+				Title: t.title, URL: t.url, Thread: t.thread, Facts: facts})
+			continue
+		}
+		if !r.matchesChange(t, nil) {
 			continue
 		}
 		facts := base(t)
 		for k, v := range t.facts {
-			facts[k] = v
+			facts[factKey(k)] = v
 		}
 		events = append(events, connectors.Event{Type: EventItem, ID: r.Trigger + ":" + t.id, At: t.at, Actor: t.actor,
 			Title: t.title, URL: t.url, Thread: t.thread, Facts: facts})
@@ -1004,6 +1024,16 @@ func later(a, b string) bool {
 	return a > b
 }
 
+// seenTime is when a thing happened, as its event says it. A server that writes its own clock without a zone (the tracker:
+// "2026-12-10 15:01:00" in Moscow) reads as UTC, so the news comes from hours ahead; a thing that is not about the future
+// has not happened yet only by such a clock: it happened when the poll saw it.
+func seenTime(r Recipe, at, now time.Time) time.Time {
+	if at.After(now.Add(2*time.Minute)) && at.Before(now.Add(15*time.Hour)) && !isUpcomingTrigger(r) {
+		return now
+	}
+	return at
+}
+
 // timeLayouts are the written times a cursor may be.
 var timeLayouts = []string{time.RFC3339Nano, "2006-01-02T15:04:05.999999999Z0700", "2006-01-02T15:04:05.999999999",
 	"2006-01-02 15:04:05.999999999Z07:00", "2006-01-02 15:04:05.999999999", "2006-01-02"}
@@ -1027,6 +1057,39 @@ func clip(s string, n int) string {
 		return string(r)
 	}
 	return string(r[:n]) + "…"
+}
+
+const (
+	maxInitialBackfill      = 25
+	upcomingBackfillHorizon = 30 * 24 * time.Hour
+)
+
+func isUpcomingTrigger(r Recipe) bool {
+	s := strings.ToLower(r.Trigger + " " + r.Tool)
+	for _, kw := range []string{"meeting", "calendar", "event", "schedule", "appointment", "class", "lesson", "deadline"} {
+		if strings.Contains(s, kw) {
+			return true
+		}
+	}
+	return false
+}
+
+// shouldEmitInitial decides whether an item seen on the very first poll (!m.Primed) should be emitted immediately
+// rather than silently absorbed into the baseline:
+//   - Explicit InitialBackfill recipes emit up to maxInitialBackfill items.
+//   - Calendar / meeting / event recipes automatically emit upcoming future events within the next 30 days so newly
+//     connected calendars immediately feed upcoming meetings into Metis without flooding past history.
+func shouldEmitInitial(r Recipe, t thing, now time.Time, emitted int) bool {
+	if emitted >= maxInitialBackfill {
+		return false
+	}
+	if r.InitialBackfill {
+		return true
+	}
+	if !t.at.IsZero() && t.at.After(now) && t.at.Before(now.Add(upcomingBackfillHorizon)) && isUpcomingTrigger(r) {
+		return true
+	}
+	return false
 }
 
 // trace writes to the developer mode's trace of the connection.

@@ -107,6 +107,10 @@ type CatalogEntry struct {
 	Links []Link `json:"links,omitempty"`
 	// Presets are the entry's ready triggers (presets.go): turned on with a button once it is connected.
 	Presets []TriggerPreset `json:"presets,omitempty"`
+	// OAuth describes managed OAuth 2.0 sign-in (e.g. Google OAuth) as the primary auth flow alongside Env fallback.
+	OAuth *OAuthProvider `json:"oauth,omitempty"`
+	// OAuthManaged is set by Service.Catalog() when the runtime has deployment-managed OAuth credentials configured.
+	OAuthManaged bool `json:"oauthManaged,omitempty"`
 }
 
 // Link kinds on a service's page.
@@ -128,12 +132,14 @@ var remoteCatalog = []CatalogEntry{
 	// Mail and calendar.
 	{ID: "yandex-mail", Name: "Яндекс Почта", Kind: KindMail, URL: "https://mcp.360.yandex.net/v1/mail/mcp", Transport: HTTP,
 		Auth: AuthHeader, HeaderName: "Authorization", TokenPrefix: "OAuth ",
+		OAuth:    &OAuthProvider{Provider: "yandex", Scopes: []string{"mail:imap_full"}, TokenPrefix: "OAuth "},
 		TokenURL: "https://oauth.yandex.ru/authorize?client_id=355734217047470d8064b5dbbf579fee&response_type=token",
 		DocsURL:  "https://yandex.ru/dev/yandex-360/mcp/ru/mail",
 		Blurb:    "Finds and reads mail, sorts it into folders and labels, drafts replies; needs a Yandex 360 subscription",
 		BlurbRu:  "Найдёт и прочитает письма, разложит по папкам и меткам, подготовит черновик ответа; нужна подписка Яндекс 360"},
 	{ID: "yandex-calendar", Name: "Яндекс Календарь", Kind: KindCalendar, URL: "https://mcp.360.yandex.net/v1/calendar/mcp",
 		Transport: HTTP, Auth: AuthHeader, HeaderName: "Authorization", TokenPrefix: "OAuth ",
+		OAuth:    &OAuthProvider{Provider: "yandex", Scopes: []string{"calendar:all"}, TokenPrefix: "OAuth "},
 		TokenURL: "https://oauth.yandex.ru/authorize?client_id=d5fff53202474631801939f538932a5c&response_type=token",
 		DocsURL:  "https://yandex.ru/dev/yandex-360/mcp/ru/calendar",
 		Blurb:    "Reads your schedule and free time, creates and moves meetings; needs a Yandex 360 subscription",
@@ -271,6 +277,9 @@ func catalogEntry(id string) (CatalogEntry, bool) {
 	}
 	return CatalogEntry{}, false
 }
+
+// CatalogEntryByID returns a catalog entry by its id.
+func CatalogEntryByID(id string) (CatalogEntry, bool) { return catalogEntry(id) }
 
 // CatalogName is the name the catalog gives the entry id; the id itself for one it does not know.
 func CatalogName(id string) string {

@@ -5,6 +5,7 @@
 // turns it on and off in the kit's settings.
 import { useCallback, useEffect, useState } from 'react';
 import { useSiteStage } from '@/next/bindings/site-stage';
+import { ChatMore, ChatTitleSwitch } from '@/next/features/designly/site-chat';
 import { useStageRead } from '@/next/bindings/read-while-visible';
 import { fetchLibrary, type IDesignLibrary } from '@/next/features/designly/api';
 import { DiscardPop, PublishPop } from '@/next/features/designly/versions/kit-band';
@@ -249,8 +250,26 @@ export const KitChat = ({ machine, project, fromChat, chip, onBusy }: IKitChatPr
   }, [context, chip]);
   const busy = stage.busy === true || stage.run === 'run';
   useEffect(() => onBusy(busy), [busy, onBusy]);
+  const chatMeta = stage.chatMeta;
   return (
     <aside className="hx-kitchat" aria-label={t('next.versions.kit.chat')}>
+      {chatMeta && (
+        <div className="hx-site__chat-head">
+          {chatMeta.chats ? (
+            <ChatTitleSwitch title={chatMeta.title} chats={chatMeta.chats} />
+          ) : (
+            <span className="hx-site__chat-title">{chatMeta.title}</span>
+          )}
+          <span className="hx-spacer" />
+          <ChatMore
+            mode="chat"
+            onMode={() => undefined}
+            onOnlyChat={chatMeta.onToChat}
+            own={chatMeta.own}
+            items={chatMeta.more}
+          />
+        </div>
+      )}
       <div className="hx-deck-chat">{stage.deckChat}</div>
     </aside>
   );

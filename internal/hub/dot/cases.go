@@ -26,8 +26,15 @@ const (
 	PhaseOpen       = "open"
 	PhaseInProgress = "in_progress"
 	PhaseWaiting    = "waiting"
+	PhaseDormant    = "dormant" // ongoing track quiet between episodes (HRN-2093): hidden from Focus, alive in index
 	PhaseResolved   = "resolved"
 	PhaseCancelled  = "cancelled"
+)
+
+// The lifecycles of a case.
+const (
+	LifecycleFinite  = "finite"  // one-off goal that resolves or cancels
+	LifecycleOngoing = "ongoing" // repeating/continuous track (study, sports, recurring ops): episodes close, case sleeps as dormant
 )
 
 // The roles of a member.
@@ -56,6 +63,7 @@ var keyKinds = map[string]bool{KeyThread: true, KeyIssue: true, KeyURL: true, Ke
 type CaseState struct {
 	CaseID             string `json:"caseId"`
 	Phase              string `json:"phase"`
+	Lifecycle          string `json:"lifecycle,omitempty"`      // finite | ongoing
 	WaitingOn          string `json:"waitingOn,omitempty"`      // me, others
 	Attention          string `json:"attention"`                // waits_me, i_wait, fyi, closed
 	AttentionWhy       string `json:"attentionWhy,omitempty"`   // why it waits for the person, one line
@@ -160,7 +168,7 @@ var undoColumns = map[string]bool{
 	"resolution": true, "close_reason": true, "case_id": true, "item_id": true, "parent_id": true, "watch_item_id": true,
 	"wake_at": true, "card_message_id": true, "importance": true, "waiting_on": true, "role": true, "done_at": true,
 	"at": true, "end_at": true, "title": true, "notes": true, "attention": true, "attention_why": true, "attention_until": true,
-	"disputed_with": true, "removed_at": true,
+	"disputed_with": true, "removed_at": true, "lifecycle": true, "needs_review": true, "revision": true,
 }
 
 func (s *Service) isCase(ctx context.Context, q store.Q, userID, caseID string) (WatchItem, error) {
@@ -195,10 +203,13 @@ func (s *Service) ensureCaseState(ctx context.Context, q store.Q, it WatchItem) 
 
 func (s *Service) caseState(ctx context.Context, q store.Q, caseID string) (CaseState, error) {
 	var st CaseState
-	err := q.QueryRow(ctx, `SELECT case_id, phase, waiting_on, attention, attention_why, attention_until, importance, version, merged_into, card_message_id, resolution, close_reason,
+	err := q.QueryRow(ctx, `SELECT case_id, phase, COALESCE(lifecycle, 'finite'), waiting_on, attention, attention_why, attention_until, importance, version, merged_into, card_message_id, resolution, close_reason,
 		last_event_at, last_machine_id, last_conversation_id, reviewed_at, created_at, updated_at FROM dot_case_state WHERE case_id = ?`, caseID).Scan(
-		&st.CaseID, &st.Phase, &st.WaitingOn, &st.Attention, &st.AttentionWhy, &st.AttentionUntil, &st.Importance, &st.Version, &st.MergedInto, &st.CardMessageID, &st.Resolution, &st.CloseReason,
+		&st.CaseID, &st.Phase, &st.Lifecycle, &st.WaitingOn, &st.Attention, &st.AttentionWhy, &st.AttentionUntil, &st.Importance, &st.Version, &st.MergedInto, &st.CardMessageID, &st.Resolution, &st.CloseReason,
 		&st.LastEventAt, &st.LastMachineID, &st.LastConversationID, &st.ReviewedAt, &st.CreatedAt, &st.UpdatedAt)
+	if st.Lifecycle == "" {
+		st.Lifecycle = LifecycleFinite
+	}
 	return st, err
 }
 
@@ -343,22 +354,28 @@ func (s *Service) caseFacts(ctx context.Context, q store.Q, caseID string, withR
 
 const markColumns = `id, case_id, user_id, kind, label, mark_key, at, end_at, soft_edges, rrule, exdates, until_at, anchor_mark, anchor_watch,
 	offset_ms, await_from, await_thread, await_message, await_dir, wait_ms, duration_ms, accuracy, tz, source_kind, source_ref, confidence, status,
-	superseded_by, watcher_id, created_by, reached_at, done_at, created_at, updated_at`
+	superseded_by, watcher_id, created_by, reached_at, done_at, series_id, episode_id, revision, needs_review, stakes, effort, created_at, updated_at`
+
+const markSelectColumns = `id, case_id, user_id, kind, label, mark_key, at, end_at, soft_edges, rrule, exdates, until_at, anchor_mark, anchor_watch,
+	offset_ms, await_from, await_thread, await_message, await_dir, wait_ms, duration_ms, accuracy, tz, source_kind, source_ref, confidence, status,
+	superseded_by, watcher_id, created_by, reached_at, done_at, COALESCE(series_id, ''), COALESCE(episode_id, ''), COALESCE(revision, 1), COALESCE(needs_review, 0), COALESCE(stakes, ''), COALESCE(effort, ''), created_at, updated_at`
 
 func scanMark(row interface{ Scan(...any) error }) (CaseMark, error) {
 	var m CaseMark
-	var soft int
+	var soft, needsReview int
 	var exdates string
 	err := row.Scan(&m.ID, &m.CaseID, &m.UserID, &m.Kind, &m.Label, &m.Key, &m.At, &m.EndAt, &soft, &m.RRule, &exdates, &m.Until, &m.AnchorMark,
 		&m.AnchorWatch, &m.OffsetMs, &m.AwaitFrom, &m.AwaitThread, &m.AwaitMessage, &m.AwaitDir, &m.WaitMs, &m.DurationMs, &m.Precision, &m.TZ, &m.SourceKind,
-		&m.SourceRef, &m.Confidence, &m.Status, &m.SupersededBy, &m.WatcherID, &m.CreatedBy, &m.ReachedAt, &m.DoneAt, &m.CreatedAt, &m.UpdatedAt)
+		&m.SourceRef, &m.Confidence, &m.Status, &m.SupersededBy, &m.WatcherID, &m.CreatedBy, &m.ReachedAt, &m.DoneAt,
+		&m.SeriesID, &m.EpisodeID, &m.Revision, &needsReview, &m.Stakes, &m.Effort, &m.CreatedAt, &m.UpdatedAt)
 	m.SoftEdges = soft != 0
+	m.NeedsReview = needsReview != 0
 	m.Exdates = decodeExdates(exdates)
 	return m, err
 }
 
 func (s *Service) caseMarks(ctx context.Context, q store.Q, caseID string) ([]CaseMark, error) {
-	rows, err := q.Query(ctx, `SELECT `+markColumns+` FROM dot_case_marks WHERE case_id = ? ORDER BY created_at, id`, caseID)
+	rows, err := q.Query(ctx, `SELECT `+markSelectColumns+` FROM dot_case_marks WHERE case_id = ? ORDER BY created_at, id`, caseID)
 	if err != nil {
 		return nil, err
 	}
@@ -375,7 +392,7 @@ func (s *Service) caseMarks(ctx context.Context, q store.Q, caseID string) ([]Ca
 }
 
 func (s *Service) getMark(ctx context.Context, q store.Q, userID, id string) (CaseMark, error) {
-	m, err := scanMark(q.QueryRow(ctx, `SELECT `+markColumns+` FROM dot_case_marks WHERE id = ? AND user_id = ?`, id, userID))
+	m, err := scanMark(q.QueryRow(ctx, `SELECT `+markSelectColumns+` FROM dot_case_marks WHERE id = ? AND user_id = ?`, id, userID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return m, httpx.New(http.StatusNotFound, "mark_not_found", "Отметка не найдена")
 	}
@@ -722,6 +739,7 @@ const (
 // casePatch is a change of a case's state under compare-and-set.
 type casePatch struct {
 	Phase         *string
+	Lifecycle     *string
 	WaitingOn     *string
 	Attention     *string
 	AttentionWhy  *string
@@ -759,6 +777,9 @@ func (s *Service) patchCaseState(ctx context.Context, q store.Q, caseID string, 
 	}
 	if p.Phase != nil {
 		add("phase", *p.Phase, cur.Phase)
+	}
+	if p.Lifecycle != nil {
+		add("lifecycle", *p.Lifecycle, cur.Lifecycle)
 	}
 	if p.WaitingOn != nil {
 		add("waiting_on", *p.WaitingOn, cur.WaitingOn)
@@ -815,12 +836,36 @@ func (s *Service) patchCaseState(ctx context.Context, q store.Q, caseID string, 
 // reopening brings it back. expect is the version read (0: no check).
 func (s *Service) SetCasePhase(ctx context.Context, userID, caseID, phase, resolution, why, actor string, expect int64) error {
 	switch phase {
-	case PhaseOpen, PhaseInProgress, PhaseWaiting, PhaseResolved, PhaseCancelled:
+	case PhaseOpen, PhaseInProgress, PhaseWaiting, PhaseDormant, PhaseResolved, PhaseCancelled:
 	default:
-		return httpx.New(http.StatusBadRequest, "bad_phase", "Состояние: open, in_progress, waiting, resolved или cancelled")
+		return httpx.New(http.StatusBadRequest, "bad_phase", "Состояние: open, in_progress, waiting, dormant, resolved или cancelled")
 	}
 	return s.d.DB.Tx(ctx, func(tx store.Store) error {
 		return s.setCasePhase(ctx, tx.Q(), userID, caseID, phase, resolution, why, actor, expect, "")
+	})
+}
+
+// SetCaseLifecycle switches a case between finite and ongoing.
+func (s *Service) SetCaseLifecycle(ctx context.Context, userID, caseID, lifecycle, why, actor string) error {
+	if lifecycle != LifecycleFinite && lifecycle != LifecycleOngoing {
+		return httpx.New(http.StatusBadRequest, "bad_lifecycle", "Тип цикла: finite или ongoing")
+	}
+	return s.d.DB.Tx(ctx, func(tx store.Store) error {
+		q := tx.Q()
+		caseID = s.resolveMerged(ctx, q, caseID)
+		it, err := s.isCase(ctx, q, userID, caseID)
+		if err != nil {
+			return err
+		}
+		if err := s.ensureCaseState(ctx, q, it); err != nil {
+			return err
+		}
+		u, err := s.patchCaseState(ctx, q, caseID, 0, casePatch{Lifecycle: &lifecycle})
+		if err != nil {
+			return err
+		}
+		_, err = s.appendCaseLog(ctx, q, userID, caseID, CaseLogEntry{Actor: actor, Kind: "lifecycle", Summary: "цикл: " + lifecycle, Why: why}, &undoOp{Restore: []undoRow{u}})
+		return err
 	})
 }
 
@@ -886,6 +931,8 @@ func phaseRu(p string) string {
 		return "в работе"
 	case PhaseWaiting:
 		return "ждёт"
+	case PhaseDormant:
+		return "спит (повторяющийся трек)"
 	case PhaseResolved:
 		return "решено"
 	case PhaseCancelled:
@@ -931,6 +978,13 @@ func (s *Service) upsertMark(ctx context.Context, q store.Q, userID, caseID stri
 	if err != nil {
 		return CaseMark{}, false, httpx.New(http.StatusBadRequest, "bad_mark", err.Error())
 	}
+	// Ongoing tracks (e.g. recurring trainings/sessions) must never collapse separate-day events into one "moved" mark
+	// even if the agent omitted seriesId/episodeId.
+	if m.Kind == MarkEvent && m.At > 0 && m.SeriesID == "" && m.EpisodeID == "" {
+		if st, serr := s.caseState(ctx, q, caseID); serr == nil && st.Lifecycle == LifecycleOngoing {
+			m.EpisodeID = time.UnixMilli(m.At).In(markZone(m.TZ)).Format("2006-01-02")
+		}
+	}
 	m.Key = markKey(m)
 	m.CaseID, m.UserID = caseID, userID
 	marks, err := s.caseMarks(ctx, q, caseID)
@@ -939,23 +993,37 @@ func (s *Service) upsertMark(ctx context.Context, q store.Q, userID, caseID stri
 	}
 	now := store.Ms(s.d.Now())
 	var prev *CaseMark
+	canonNew := canonicalMarkLabel(m.Label)
 	for i := range marks {
-		if marks[i].live() && marks[i].Key == m.Key {
+		if !marks[i].live() {
+			continue
+		}
+		if marks[i].Key == m.Key {
+			prev = &marks[i]
+			break
+		}
+		// Rolling-upgrade dedup: match legacy keys (e.g. "deadline:дз-8" vs "deadline:дз8") for non-series marks.
+		if m.SeriesID == "" && m.EpisodeID == "" && marks[i].SeriesID == "" && marks[i].EpisodeID == "" &&
+			marks[i].Kind == m.Kind && canonNew != "" && canonicalMarkLabel(marks[i].Label) == canonNew {
 			prev = &marks[i]
 			break
 		}
 	}
 	if prev != nil && sameTime(*prev, m) {
-		if m.Confidence > prev.Confidence || m.SourceRef != "" && prev.SourceRef == "" {
+		needUpdate := m.Confidence > prev.Confidence ||
+			(m.SourceRef != "" && prev.SourceRef == "") ||
+			(m.Stakes != "" && m.Stakes != prev.Stakes) ||
+			(m.Effort != "" && m.Effort != prev.Effort)
+		if needUpdate {
 			conf := max(m.Confidence, prev.Confidence)
-			src := prev.SourceRef
-			if src == "" {
-				src = m.SourceRef
-			}
-			if _, err := q.Exec(ctx, `UPDATE dot_case_marks SET confidence = ?, source_ref = ?, updated_at = ? WHERE id = ?`, conf, src, now, prev.ID); err != nil {
+			src := firstNonEmpty(prev.SourceRef, m.SourceRef)
+			stakes := firstNonEmpty(m.Stakes, prev.Stakes)
+			effort := firstNonEmpty(m.Effort, prev.Effort)
+			if _, err := q.Exec(ctx, `UPDATE dot_case_marks SET confidence = ?, source_ref = ?, stakes = ?, effort = ?, updated_at = ? WHERE id = ?`,
+				conf, src, stakes, effort, now, prev.ID); err != nil {
 				return CaseMark{}, false, err
 			}
-			prev.Confidence, prev.SourceRef = conf, src
+			prev.Confidence, prev.SourceRef, prev.Stakes, prev.Effort = conf, src, stakes, effort
 		}
 		return *prev, false, nil
 	}
@@ -971,18 +1039,32 @@ func (s *Service) upsertMark(ctx context.Context, q store.Q, userID, caseID stri
 	if m.SoftEdges {
 		soft = 1
 	}
-	if _, err := q.Exec(ctx, `INSERT INTO dot_case_marks (`+markColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	needsRev := 0
+	if m.NeedsReview {
+		needsRev = 1
+	}
+	if prev != nil && m.Revision <= prev.Revision {
+		m.Revision = prev.Revision + 1
+	}
+	if _, err := q.Exec(ctx, `INSERT INTO dot_case_marks (`+markColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		m.ID, m.CaseID, m.UserID, m.Kind, m.Label, m.Key, m.At, m.EndAt, soft, m.RRule, encodeExdates(m.Exdates), m.Until, m.AnchorMark, m.AnchorWatch,
 		m.OffsetMs, m.AwaitFrom, m.AwaitThread, m.AwaitMessage, m.AwaitDir, m.WaitMs, m.DurationMs, m.Precision, m.TZ, m.SourceKind, m.SourceRef, m.Confidence,
-		m.Status, "", m.WatcherID, m.CreatedBy, m.ReachedAt, m.DoneAt, m.CreatedAt, m.UpdatedAt); err != nil {
+		m.Status, "", m.WatcherID, m.CreatedBy, m.ReachedAt, m.DoneAt, m.SeriesID, m.EpisodeID, m.Revision, needsRev, m.Stakes, m.Effort, m.CreatedAt, m.UpdatedAt); err != nil {
 		return CaseMark{}, false, err
 	}
 	undo := &undoOp{Delete: []undoRow{{Table: "dot_case_marks", ID: m.ID}}}
 	entry := CaseLogEntry{Actor: m.CreatedBy, Kind: "mark", Summary: "отметка: " + describeMark(m, s.d.Now()), Why: why, Ref: m.SourceRef, RunID: runID}
 	if prev != nil {
-		if _, err := q.Exec(ctx, `UPDATE dot_case_marks SET status = ?, superseded_by = ?, updated_at = ? WHERE id = ?`, MarkMoved, m.ID, now, prev.ID); err != nil {
+		// Atomic CAS on the predecessor prevents concurrent transactions in PostgreSQL from creating two live successors.
+		res, err := q.Exec(ctx, `UPDATE dot_case_marks SET status = ?, superseded_by = ?, updated_at = ? WHERE id = ? AND status IN (?, ?)`,
+			MarkMoved, m.ID, now, prev.ID, MarkFuture, MarkReached)
+		if err != nil {
 			return CaseMark{}, false, err
 		}
+		if aff, _ := res.RowsAffected(); aff == 0 {
+			return CaseMark{}, false, ErrCaseChanged
+		}
+		_, _ = q.Exec(ctx, `UPDATE dot_case_marks SET anchor_mark = ?, updated_at = ? WHERE anchor_mark = ? AND user_id = ?`, m.ID, now, prev.ID, userID)
 		undo.Restore = append(undo.Restore, undoRow{Table: "dot_case_marks", ID: prev.ID, Set: map[string]any{"status": prev.Status, "superseded_by": ""}})
 		entry.Summary = "отметка перенесена: " + describeMark(*prev, s.d.Now()) + " → " + describeMark(m, s.d.Now())
 	}
@@ -993,6 +1075,123 @@ func (s *Service) upsertMark(ctx context.Context, q store.Q, userID, caseID stri
 		return CaseMark{}, false, err
 	}
 	return m, prev != nil, nil
+}
+
+// MoveMark atomically reschedules an existing live mark in one transaction (Red-Team R08):
+// the old mark transitions to MarkMoved pointing at the new mark, revision increments, and dependent open marks of the
+// same case can be flagged with needs_review=1 when cascadeReview is true (e.g. flight reschedule -> review hotel).
+func (s *Service) MoveMark(ctx context.Context, userID, oldMarkID string, replacement CaseMark, why, runID string, cascadeReview bool) (CaseMark, error) {
+	var out CaseMark
+	err := s.d.DB.Tx(ctx, func(tx store.Store) error {
+		q := tx.Q()
+		prev, err := s.getMark(ctx, q, userID, oldMarkID)
+		if err != nil {
+			return err
+		}
+		if !prev.live() {
+			return httpx.New(http.StatusConflict, "mark_not_live", "Исходная отметка уже закрыта или перенесена")
+		}
+		if replacement.Kind == "" {
+			replacement.Kind = prev.Kind
+		}
+		if replacement.Label == "" {
+			replacement.Label = prev.Label
+		}
+		if replacement.TZ == "" {
+			replacement.TZ = prev.TZ
+		}
+		if replacement.SeriesID == "" {
+			replacement.SeriesID = prev.SeriesID
+		}
+		if replacement.Key == "" && prev.SeriesID == "" && prev.EpisodeID == "" && prev.Key != "" {
+			replacement.Key = prev.Key
+		}
+		if replacement.WatcherID == "" {
+			replacement.WatcherID = prev.WatcherID
+		}
+		if replacement.Stakes == "" {
+			replacement.Stakes = prev.Stakes
+		}
+		if replacement.Effort == "" {
+			replacement.Effort = prev.Effort
+		}
+		m, err := normalizeMark(replacement)
+		if err != nil {
+			return httpx.New(http.StatusBadRequest, "bad_mark", err.Error())
+		}
+		m.ID = newID("mk")
+		m.CaseID, m.UserID = prev.CaseID, userID
+		m.Key = markKey(m)
+		m.Revision = prev.Revision + 1
+		now := store.Ms(s.d.Now())
+		m.CreatedAt, m.UpdatedAt = now, now
+		m.Status = MarkFuture
+		soft := 0
+		if m.SoftEdges {
+			soft = 1
+		}
+		// Atomic CAS on prev BEFORE inserting m: in PostgreSQL READ COMMITTED, two concurrent MoveMark calls serialize
+		// on prev's row lock and the second one sees RowsAffected()==0 -> rolls back cleanly with ErrCaseChanged.
+		res, err := q.Exec(ctx, `UPDATE dot_case_marks SET status = ?, superseded_by = ?, updated_at = ? WHERE id = ? AND user_id = ? AND status IN (?, ?)`,
+			MarkMoved, m.ID, now, prev.ID, userID, MarkFuture, MarkReached)
+		if err != nil {
+			return err
+		}
+		if aff, _ := res.RowsAffected(); aff == 0 {
+			return ErrCaseChanged
+		}
+		if _, err := q.Exec(ctx, `INSERT INTO dot_case_marks (`+markColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			m.ID, m.CaseID, m.UserID, m.Kind, m.Label, m.Key, m.At, m.EndAt, soft, m.RRule, encodeExdates(m.Exdates), m.Until, m.AnchorMark, m.AnchorWatch,
+			m.OffsetMs, m.AwaitFrom, m.AwaitThread, m.AwaitMessage, m.AwaitDir, m.WaitMs, m.DurationMs, m.Precision, m.TZ, m.SourceKind, m.SourceRef, m.Confidence,
+			m.Status, "", m.WatcherID, m.CreatedBy, m.ReachedAt, m.DoneAt, m.SeriesID, m.EpisodeID, m.Revision, 0, m.Stakes, m.Effort, m.CreatedAt, m.UpdatedAt); err != nil {
+			return err
+		}
+		// Re-point dependent conditional marks anchored on prev to the moved mark.
+		_, _ = q.Exec(ctx, `UPDATE dot_case_marks SET anchor_mark = ?, updated_at = ? WHERE anchor_mark = ? AND user_id = ?`, m.ID, now, prev.ID, userID)
+		undo := &undoOp{
+			Delete:  []undoRow{{Table: "dot_case_marks", ID: m.ID}},
+			Restore: []undoRow{{Table: "dot_case_marks", ID: prev.ID, Set: map[string]any{"status": prev.Status, "superseded_by": ""}}},
+		}
+		if cascadeReview {
+			rows, err := q.Query(ctx, `SELECT id FROM dot_case_marks WHERE case_id = ? AND user_id = ? AND id NOT IN (?, ?) AND status IN (?, ?)`,
+				prev.CaseID, userID, prev.ID, m.ID, MarkFuture, MarkReached)
+			if err == nil {
+				var depIDs []string
+				for rows.Next() {
+					var id string
+					if rows.Scan(&id) == nil {
+						depIDs = append(depIDs, id)
+					}
+				}
+				rows.Close()
+				for _, did := range depIDs {
+					_, _ = q.Exec(ctx, `UPDATE dot_case_marks SET needs_review = 1, updated_at = ? WHERE id = ?`, now, did)
+					undo.Restore = append(undo.Restore, undoRow{Table: "dot_case_marks", ID: did, Set: map[string]any{"needs_review": 0}})
+				}
+			}
+		}
+		entry := CaseLogEntry{
+			Actor:   m.CreatedBy,
+			Kind:    "mark",
+			Summary: "отметка перенесена: " + describeMark(prev, s.d.Now()) + " → " + describeMark(m, s.d.Now()),
+			Why:     why,
+			Ref:     m.SourceRef,
+			RunID:   runID,
+		}
+		if _, err := s.appendCaseLog(ctx, q, userID, prev.CaseID, entry, undo); err != nil {
+			return err
+		}
+		if _, err := q.Exec(ctx, `UPDATE dot_case_state SET version = version + 1, updated_at = ? WHERE case_id = ?`, now, prev.CaseID); err != nil {
+			return err
+		}
+		out = m
+		return nil
+	})
+	if err == nil {
+		s.refreshCaseAlarm(ctx, userID, out.CaseID)
+		s.afterMarkWritten(ctx, userID, out)
+	}
+	return out, err
 }
 
 // SetMarkStatus marks a mark done or cancelled (or back to future) with why; a conditional mark anchored on it gets
@@ -1038,7 +1237,7 @@ func (s *Service) setMarkStatus(ctx context.Context, q store.Q, userID, markID, 
 	prevStatus := m.Status
 	m.Status, m.DoneAt = status, doneAt
 	if status == MarkDone || status == MarkReached {
-		rows, err := q.Query(ctx, `SELECT `+markColumns+` FROM dot_case_marks WHERE anchor_mark = ? AND user_id = ? AND status = ? AND at = 0`, m.ID, userID, MarkFuture)
+		rows, err := q.Query(ctx, `SELECT `+markSelectColumns+` FROM dot_case_marks WHERE anchor_mark = ? AND user_id = ? AND status = ? AND at = 0`, m.ID, userID, MarkFuture)
 		if err != nil {
 			return m, err
 		}
@@ -1136,7 +1335,7 @@ func (s *Service) refreshCaseAlarm(ctx context.Context, userID, caseID string) {
 func (s *Service) TickCaseMarks(ctx context.Context) error {
 	now := s.d.Now()
 	cur := store.Ms(now)
-	rows, err := s.d.DB.Query(ctx, `SELECT `+markColumns+` FROM dot_case_marks WHERE status = ? AND kind IN (?, ?, ?, ?, ?) AND at > 0 AND at <= ? LIMIT 200`,
+	rows, err := s.d.DB.Query(ctx, `SELECT `+markSelectColumns+` FROM dot_case_marks WHERE status = ? AND kind IN (?, ?, ?, ?, ?) AND at > 0 AND at <= ? LIMIT 200`,
 		MarkFuture, MarkDeadline, MarkEvent, MarkWindow, MarkAwaiting, MarkConditional, cur)
 	if err != nil {
 		return err

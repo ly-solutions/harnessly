@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -22,25 +21,9 @@ func TestParseP(t *testing.T) {
 	}
 }
 
-func TestArmsSplitEventsStablyAndOnlyCheapModels(t *testing.T) {
-	a := 0
-	for i := 0; i < 1000; i++ {
-		id := "ev" + strings.Repeat("x", i%7) + string(rune('a'+i%26)) + string(rune('0'+i%10)) + strings.Repeat("y", i/26)
-		if ArmOf(id) != ArmOf(id) {
-			t.Fatal("arm is not stable")
-		}
-		if ArmOf(id) == ArmA {
-			a++
-		}
-	}
-	if a < 400 || a > 600 {
-		t.Fatalf("A got %d of 1000", a)
-	}
-	if m, think := ArmModel(ArmA); m != ModelHaiku || !think {
-		t.Fatal("arm A is Haiku with reasoning")
-	}
-	if m, _ := ArmModel(ArmB); m != ModelLuna {
-		t.Fatal("arm B is Luna")
+func TestOnlyCheapModelsFilter(t *testing.T) {
+	if m, think := FilterModel(); m != ModelHaiku || !think {
+		t.Fatal("the filter is Haiku with reasoning")
 	}
 	if _, err := Judge(context.Background(), nil, "anthropic/claude-opus-5.5", false, "", "x"); err == nil {
 		t.Fatal("a smart model ran the filter")

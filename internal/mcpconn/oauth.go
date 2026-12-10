@@ -34,10 +34,15 @@ const (
 
 // cred is what the safe keeps under mcp-<id>.
 type cred struct {
-	Header string     `json:"header,omitempty"`
-	OAuth  *oauthCred `json:"oauth,omitempty"`
+	Header string `json:"header,omitempty"`
+	// HeaderSafe optionally names a user safe secret (shared across multiple MCP connections) whose latest value
+	// authorizes Header at call time; Header stays as fallback.
+	HeaderSafe string     `json:"headerSafe,omitempty"`
+	OAuth      *oauthCred `json:"oauth,omitempty"`
 	// Env is a local server's keys by variable name.
 	Env map[string]string `json:"env,omitempty"`
+	// EnvSafe optionally maps env variable names to shared user safe secrets read live in localEnvOf.
+	EnvSafe map[string]string `json:"envSafe,omitempty"`
 }
 
 type oauthCred struct {
@@ -83,6 +88,7 @@ type flow struct {
 	redirectURI string
 	client      client
 	d           discovery
+	managed     string
 	created     time.Time
 }
 
@@ -223,7 +229,9 @@ func (s *Service) startFlow(serverID, redirectURI string, c client, d discovery)
 	q.Set("code_challenge", challengeOf(verifier))
 	q.Set("code_challenge_method", "S256")
 	q.Set("state", state)
-	q.Set("resource", d.Resource)
+	if d.Resource != "" {
+		q.Set("resource", d.Resource)
+	}
 	if d.Scope != "" {
 		q.Set("scope", d.Scope)
 	}
@@ -378,7 +386,9 @@ func (s *Service) accessToken(ctx context.Context, id string, force bool) (strin
 	form := url.Values{
 		"grant_type":    {"refresh_token"},
 		"refresh_token": {o.RefreshToken},
-		"resource":      {o.Resource},
+	}
+	if o.Resource != "" {
+		form.Set("resource", o.Resource)
 	}
 	c := client{ID: o.ClientID, Secret: o.ClientSecret, Method: o.AuthMethod}
 	ans, err := s.token(ctx, o.TokenEndpoint, c, form)

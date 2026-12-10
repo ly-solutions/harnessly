@@ -467,29 +467,30 @@ describe('scope of the permission mode and the catalog of the models (GitHub #12
     expect(view.getByText(/Changes once the agent confirms/)).toBeTruthy();
     expect(view.getByRole('radio', { name: 'Auto' }).getAttribute('aria-checked')).toBe('true');
   });
-  it('offers Antigravity bypass only beside its bridge', () => {
-    const agy = (canSwitch: boolean): IPickerAgent => ({
+  it('offers Antigravity bypass and main/advanced execution modes', () => {
+    const agy: IPickerAgent = {
       ...agent,
       provider: 'antigravity',
       name: 'Antigravity',
       short: 'Antigravity',
-      canSwitch,
-    });
-    const auto = (canSwitch: boolean) => {
-      cleanup();
-      const view = render(
-        <ModelPicker
-          value={choice({ provider: 'antigravity', permission: 'ask' })}
-          agents={[agy(canSwitch)]}
-          locked={false}
-          onChange={vi.fn()}
-        />,
-      );
-      act(() => view.container.querySelector<HTMLButtonElement>('.hx-model')?.click());
-      return view.getByRole('radio', { name: 'Auto' }) as HTMLButtonElement;
+      canSwitch: false,
     };
-    expect(auto(false).disabled).toBe(true);
-    expect(auto(true).disabled).toBe(false);
+    const onChange = vi.fn();
+    const view = render(
+      <ModelPicker
+        value={choice({ provider: 'antigravity', permission: 'bypass' })}
+        agents={[agy]}
+        locked={false}
+        onChange={onChange}
+      />,
+    );
+    act(() => view.container.querySelector<HTMLButtonElement>('.hx-model')?.click());
+    expect((view.getByRole('radio', { name: 'Auto' }) as HTMLButtonElement).disabled).toBe(false);
+    act(() => view.getByRole('switch', { name: 'Boost' }).click());
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ agyMode: 'boost' }));
+    act(() => view.getByText('Advanced modes').click());
+    act(() => view.getByRole('switch', { name: 'Swarm' }).click());
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ agyMode: 'swarm' }));
   });
   it('says the list is the built-in fallback, or a cache with its date', () => {
     expect(catalogNote(codex)).toContain('Built-in model list');

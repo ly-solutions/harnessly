@@ -18,7 +18,7 @@ import (
 // (Machine.Ask: OpenRouter, the subscriptions when it fails). It runs only with DOTSIGNAL_EVAL_DIR set to a folder
 // with dataset.json (chats, field gold) and ds100.json (a mix; the important ones listed in DOTSIGNAL_EVAL_POS), and
 // OPENROUTER_API_KEY in the environment (harnessly secret run --env OPENROUTER_API_KEY=openrouter-key).
-// DOTSIGNAL_EVAL_ARMS picks the arms: chat, A, B, sub (Haiku through the subscription only).
+// DOTSIGNAL_EVAL_ARMS picks the arms: A (Haiku with reasoning), B (Luna), sub (Haiku through the subscription only).
 func TestFilterEval(t *testing.T) {
 	dir := os.Getenv("DOTSIGNAL_EVAL_DIR")
 	if dir == "" {
@@ -26,10 +26,13 @@ func TestFilterEval(t *testing.T) {
 	}
 	texts, gold, tg := evalSet(t, dir)
 	about := os.Getenv("DOTSIGNAL_EVAL_ABOUT")
-	arms := strings.Split(envOrDefault("DOTSIGNAL_EVAL_ARMS", "chat,A,B"), ",")
+	arms := strings.Split(envOrDefault("DOTSIGNAL_EVAL_ARMS", "A,B"), ",")
 	out := map[string]any{}
 	for _, arm := range arms {
-		model, think := ArmModel(arm)
+		model, think := FilterModel()
+		if arm == ArmB {
+			model, think = ModelLuna, false
+		}
 		m := Machine{}
 		ask := m.Ask
 		if arm == "sub" {

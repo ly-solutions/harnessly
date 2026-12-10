@@ -106,6 +106,10 @@ export interface IMcpCustom {
   steps: readonly string[];
   stepsRu: readonly string[];
   links: readonly IMcpLink[];
+  /** Managed OAuth 2.0 provider (e.g. Google OAuth) when supported as primary sign-in alongside Env fallback. */
+  oauth?: IMcpOAuthProvider | null;
+  /** True when the runtime has deployment-managed OAuth client credentials configured. */
+  oauthManaged?: boolean;
 }
 
 export interface IMcpServer {
@@ -165,6 +169,23 @@ export interface IMcpSyncResult {
   added: number;
 }
 
+export interface IMcpOAuthProvider {
+  provider: string;
+  scopes: readonly string[];
+  extraScopes: readonly string[];
+}
+
+export interface IMcpOAuthClient {
+  clientId: string;
+  clientSecret: string;
+}
+
+export interface IMcpSignInOptions {
+  extraScopes?: boolean;
+  clientId?: string;
+  clientSecret?: string;
+}
+
 export interface IMcpCatalogEntry {
   id: string;
   name: string;
@@ -196,6 +217,10 @@ export interface IMcpCatalogEntry {
   steps: readonly string[];
   stepsRu: readonly string[];
   links: readonly IMcpLink[];
+  /** Managed OAuth 2.0 provider (e.g. Google OAuth) when supported as primary sign-in alongside Env fallback. */
+  oauth?: IMcpOAuthProvider | null;
+  /** True when the runtime has deployment-managed OAuth client credentials configured. */
+  oauthManaged?: boolean;
 }
 
 export const MCP_LINK = {
@@ -318,6 +343,18 @@ export const readMcpServer = (v: unknown): IMcpServer => {
   };
 };
 
+const readOAuthProvider = (v: unknown): IMcpOAuthProvider | null => {
+  if (v === undefined || v === null) return null;
+  const o = obj(v, 'mcp oauth provider');
+  const provider = optStr(o.provider, 'oauth.provider');
+  if (provider === '') return null;
+  return {
+    provider,
+    scopes: strings(o.scopes, 'oauth.scopes'),
+    extraScopes: strings(o.extraScopes, 'oauth.extraScopes'),
+  };
+};
+
 export const readMcpCatalogEntry = (v: unknown): IMcpCatalogEntry => {
   const o = obj(v, 'mcp catalog entry');
   return {
@@ -344,6 +381,8 @@ export const readMcpCatalogEntry = (v: unknown): IMcpCatalogEntry => {
     steps: strings(o.steps, 'steps'),
     stepsRu: strings(o.stepsRu, 'stepsRu'),
     links: o.links === undefined || o.links === null ? [] : list(o.links, 'links', readLink),
+    oauth: readOAuthProvider(o.oauth),
+    oauthManaged: o.oauthManaged === true,
   };
 };
 
@@ -387,6 +426,7 @@ const readList = orRefusal((o): IMcpList => ({
   servers: list(o.servers, 'servers', readMcpServer),
   catalog: list(o.catalog, 'catalog', readMcpCatalogEntry),
 }));
+const readServersOnly = orRefusal((o): readonly IMcpServer[] => list(o.servers, 'servers', readMcpServer));
 const readProbed = orRefusal((o) => readMcpProbe(o.probe));
 const readOne = orRefusal((o) => readMcpServer(o.server));
 const readAdded = orRefusal((o): IMcpAdded => ({
@@ -401,8 +441,36 @@ const readRemoved = (v: unknown): TConnAnswer<true> =>
 const path = (machine: MachineId, rest: `/${string}`) => runtimePath(platformPath(rest), machine);
 const one = (id: string, rest = ''): `/${string}` => `/mcp/${encodeURIComponent(id)}${rest}`;
 
-export const loadMcp = (machine: MachineId): Promise<TConnOutcome<IMcpList>> =>
-  getPage(path(machine, '/mcp'), readList, TIMEOUT_MS);
+const catalogCache = new Map<string, readonly IMcpCatalogEntry[]>();
+
+/** Clears the cached static MCP catalog (all machines when omitted). */
+export const clearMcpCatalogCache = (machine?: MachineId) => {
+  if (machine === undefined) catalogCache.clear();
+  else catalogCache.delete(machine);
+};
+
+export interface ILoadMcpOptions {
+  /** Reuse the cached catalog and ask the runtime for servers only (`?catalog=0`). */
+  serversOnly?: boolean;
+}
+
+export const loadMcp = async (
+  machine: MachineId,
+  options?: ILoadMcpOptions,
+): Promise<TConnOutcome<IMcpList>> => {
+  const cached = catalogCache.get(machine);
+  if (cached !== undefined && options?.serversOnly) {
+    const res = await getPage(path(machine, '/mcp?catalog=0'), readServersOnly, TIMEOUT_MS);
+    if (!('ok' in res)) return res;
+    if ('refused' in res.value) return { ok: true, value: res.value };
+    return { ok: true, value: { servers: res.value, catalog: cached } };
+  }
+  const res = await getPage(path(machine, '/mcp'), readList, TIMEOUT_MS);
+  if ('ok' in res && !('refused' in res.value)) {
+    catalogCache.set(machine, res.value.catalog);
+  }
+  return res;
+};
 
 /** What a pasted address is: its transport and how it signs in. */
 export const probeMcp = (machine: MachineId, url: string): Promise<TConnOutcome<IMcpProbe>> =>
@@ -423,6 +491,10 @@ export interface IMcpAddInput {
   anotherAccountOf?: string;
   /** The keys of a local server or an API by variable name; null for the others. */
   env?: Readonly<Record<string, string>> | null;
+  /** Choose "oauth" (Google OAuth) or "env" (manual keys / API key) when a catalog entry supports both. */
+  authMode?: 'oauth' | 'env';
+  /** Custom OAuth client credentials for self-hosted setups without a deployment-managed client. */
+  oauthClient?: IMcpOAuthClient;
 }
 
 /** A local server or an API (no sign-in of its own, only keys). */
@@ -434,8 +506,8 @@ const startsServer = (input: IMcpAddInput): boolean =>
   (input.transport !== null && isKeyedTransport(input.transport));
 
 /** Keeps the server; one that signs in with OAuth is kept in state «signin» until the person does. */
-export const addMcp = (machine: MachineId, input: IMcpAddInput): Promise<TConnOutcome<IMcpAdded>> =>
-  sendBody(
+export const addMcp = async (machine: MachineId, input: IMcpAddInput): Promise<TConnOutcome<IMcpAdded>> => {
+  const res = await sendBody(
     'POST',
     path(machine, '/mcp'),
     {
@@ -447,11 +519,16 @@ export const addMcp = (machine: MachineId, input: IMcpAddInput): Promise<TConnOu
       ...(input.header === null ? {} : { header: input.header }),
       ...(input.anotherAccountOf === undefined ? {} : { anotherAccountOf: input.anotherAccountOf }),
       ...(input.env === undefined || input.env === null ? {} : { env: input.env }),
+      ...(input.authMode === undefined ? {} : { authMode: input.authMode }),
+      ...(input.oauthClient === undefined ? {} : { oauthClient: input.oauthClient }),
     },
     readAdded,
     // A local server is downloaded and started before the machine answers.
     startsServer(input) ? START_TIMEOUT_MS : PROBE_TIMEOUT_MS,
   );
+  if ('ok' in res && !('refused' in res.value)) catalogCache.delete(machine);
+  return res;
+};
 
 /**
  * Where the service's own sign-in is. The runtime builds its callback on the page's origin; the callback's page leads
@@ -462,8 +539,21 @@ export const startMcpSignIn = (
   id: string,
   origin: string,
   returnTo: string,
+  options?: IMcpSignInOptions,
 ): Promise<TConnOutcome<string>> =>
-  sendBody('POST', path(machine, one(id, '/signin')), { origin, returnTo }, readSignIn, TIMEOUT_MS);
+  sendBody(
+    'POST',
+    path(machine, one(id, '/signin')),
+    {
+      origin,
+      returnTo,
+      ...(options?.extraScopes ? { extraScopes: true } : {}),
+      ...(options?.clientId ? { clientId: options.clientId } : {}),
+      ...(options?.clientSecret ? { clientSecret: options.clientSecret } : {}),
+    },
+    readSignIn,
+    TIMEOUT_MS,
+  );
 
 export const setMcpHeader = (
   machine: MachineId,

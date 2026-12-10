@@ -342,7 +342,7 @@ export interface IBridgeHandlers {
    * agreement and the reading; a change and an agreement are asked about in the host's dialog (connections.ts).
    */
   connections?: (
-    op: 'list' | 'tools' | 'call' | 'api' | 'request',
+    op: 'list' | 'tools' | 'call' | 'api' | 'request' | 'connect',
     params: Record<string, unknown>,
   ) => Promise<unknown>;
   /**
@@ -861,6 +861,7 @@ export class AppBridge {
       method === 'harnessly/connections.list' ||
       method === 'harnessly/connections.tools' ||
       method === 'harnessly/connections.request' ||
+      method === 'harnessly/connections.connect' ||
       method === 'harnessly/terminal.resize' ||
       method === 'harnessly/terminal.close'
     )
@@ -1262,6 +1263,22 @@ export class AppBridge {
         return this.need('connections')('request', {
           connection: str('connection', 120),
           ...(p.access === undefined ? {} : { access: p.access }),
+        });
+      case 'harnessly/connections.connect':
+        if (p.access !== undefined && p.access !== 'read' && p.access !== 'all')
+          throw new BridgeError('invalid_params', 'access is read or all');
+        return this.need('connections')('connect', {
+          catalog: str('catalog', 120),
+          ...(typeof p.name === 'string' && p.name.trim() !== ''
+            ? { name: p.name.trim().slice(0, 120) }
+            : {}),
+          ...(p.anotherAccount === true ? { anotherAccount: true } : {}),
+          ...(typeof p.anotherAccountOf === 'string' && p.anotherAccountOf.trim() !== ''
+            ? { anotherAccountOf: p.anotherAccountOf.trim().slice(0, 160) }
+            : {}),
+          ...(p.extraScopes === true ? { extraScopes: true } : {}),
+          ...(p.access === undefined ? {} : { access: p.access }),
+          ...(typeof p.why === 'string' && p.why.trim() !== '' ? { why: p.why.trim().slice(300) } : {}),
         });
       case 'harnessly/agents.run':
         return this.need('agentsRun')({

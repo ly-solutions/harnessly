@@ -107,6 +107,23 @@ func (a *API) SitePages(r *http.Request) Answer {
 			return *no
 		}
 		return answer(a.L.RemovePage(id, page))
+	case "reorder":
+		raw := body.Array("pages")
+		refs := make([]string, 0, len(raw))
+		for _, item := range raw {
+			if s, ok := item.(string); ok && s != "" {
+				refs = append(refs, s)
+			}
+		}
+		if len(refs) == 0 {
+			return JSON(r, http.StatusBadRequest, errorBody(locale.Pick("pages list is expected", "Нужен список pages")), h)
+		}
+		if err := a.L.ReorderPages(id, refs); err != nil {
+			return answer(Page{}, err)
+		}
+		return JSON(r, http.StatusOK, struct {
+			OK bool `json:"ok"`
+		}{true}, h)
 	}
-	return JSON(r, http.StatusBadRequest, errorBody(locale.Pick("Unknown action: create, duplicate, rename, device or remove", "Неизвестное действие: create, duplicate, rename, device или remove")), h)
+	return JSON(r, http.StatusBadRequest, errorBody(locale.Pick("Unknown action: create, duplicate, rename, device, remove or reorder", "Неизвестное действие: create, duplicate, rename, device, remove или reorder")), h)
 }

@@ -322,3 +322,28 @@ func TestPromptThatWentByItselfGetsNoCard(t *testing.T) {
 		t.Fatalf("a card: %d", n)
 	}
 }
+
+// An interstitial notice ending on "Enter to continue · Esc to cancel" opens a clickable dialog card in the chat.
+func TestContinueNoticeOpensDialogCard(t *testing.T) {
+	r := newRig(t)
+	r.user("check docs")
+	r.busy()
+	r.open()
+	r.settle(wire.StateWorking)
+	r.pane.screen = "We're changing auto mode to no longer charge for classifier requests in Claude Code.\n\n" +
+		"However, this session isn't eligible because your requests go through llm-proxy.t-tech.team.\n\n" +
+		"Enter to continue · Esc to cancel\n"
+	for range 8 {
+		r.tick(time.Second)
+	}
+	if k := r.state().K; k != wire.StateWaitingPermission {
+		t.Fatalf("state: %s", k)
+	}
+	ps := r.snap().Permissions
+	if len(ps) != 1 || ps[0].Kind != wire.PermDialog || len(ps[0].Options) != 2 || ps[0].Options[0].Label != "Continue" || ps[0].Options[1].Label != "Cancel" {
+		t.Fatalf("permissions: %+v", ps)
+	}
+	if ps[0].PlanMD == nil || !strings.Contains(*ps[0].PlanMD, "classifier requests") {
+		t.Fatalf("PlanMD: %v", ps[0].PlanMD)
+	}
+}

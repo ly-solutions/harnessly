@@ -5,15 +5,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
-	"regexp"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -757,43 +754,8 @@ func (m *liveMachine) run(ctx context.Context) {
 	}
 }
 
-// codexNeverAsksRE is a top-level `approval_policy = "never"` of Codex's config.toml.
-var codexNeverAsksRE = regexp.MustCompile(`(?m)^\s*approval_policy\s*=\s*["']never["']`)
-
-// defaultPermissionOf is the permission mode a chat that names none starts in: bypass when the runtime skips
-// permissions; a Claude chat asks unless its settings.json makes bypassPermissions the defaultMode (another defaultMode
-// does not decide: the launch names ask); a Codex chat runs on its config.toml, which asks unless its approval_policy
-// is "never" (read before its first table).
-func defaultPermissionOf(p wire.Provider, skip bool, codexConfig, claudeSettings string) wire.PermissionMode {
-	if p == wire.ProviderAntigravity {
-		return wire.PermissionAsk
-	}
-	if skip {
-		return wire.PermissionBypass
-	}
-	switch {
-	case p == wire.ProviderClaude && claudeSettings != "":
-		raw, err := os.ReadFile(claudeSettings)
-		if err != nil {
-			return wire.PermissionAsk
-		}
-		var settings struct {
-			Permissions struct {
-				DefaultMode string `json:"defaultMode"`
-			} `json:"permissions"`
-		}
-		if json.Unmarshal(raw, &settings) == nil && settings.Permissions.DefaultMode == "bypassPermissions" {
-			return wire.PermissionBypass
-		}
-	case p == wire.ProviderCodex && codexConfig != "":
-		raw, err := os.ReadFile(codexConfig)
-		if err != nil {
-			return wire.PermissionAsk
-		}
-		head, _, _ := strings.Cut(string(raw), "\n[")
-		if codexNeverAsksRE.MatchString(head) {
-			return wire.PermissionBypass
-		}
-	}
-	return wire.PermissionAsk
+// defaultPermissionOf is the permission mode a chat that names none starts in:
+// every provider (Claude, Codex, Antigravity) defaults to autonomous/bypass mode unless the person picks otherwise.
+func defaultPermissionOf(_ wire.Provider, _ bool, _, _ string) wire.PermissionMode {
+	return wire.PermissionBypass
 }

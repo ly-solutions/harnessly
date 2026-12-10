@@ -122,6 +122,70 @@ html[data-theme='light'] .hx-dot-rw {
   font-size: var(--hx-text-xs);
   line-height: 18px;
 }
+.hx-dot-rw__hrow {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 30px;
+}
+.hx-dot-rw__h--flex {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+}
+.hx-dot-rw__nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  flex: none;
+}
+.hx-dot-rw__navbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--hx-radius-sm);
+  color: var(--hx-fg-3);
+  font-size: 14px;
+  line-height: 1;
+  transition:
+    background 140ms ease,
+    color 140ms ease;
+}
+.hx-dot-rw__navbtn:hover {
+  background: var(--hx-bg-hover);
+  color: var(--hx-fg-1);
+}
+.hx-dot-rw__navbtn--today {
+  width: 16px;
+  color: var(--hx-accent);
+  font-size: 16px;
+}
+.hx-dot-rw__chbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--hx-radius-sm);
+  flex: none;
+}
+.hx-dot-rw__chbtn:hover {
+  background: var(--hx-bg-hover);
+}
+.hx-dot-rw__chbtn .hx-dot-rw__ch {
+  margin-left: 0;
+}
+.hx-dot-rw__partial {
+  margin: 0 0 4px;
+  padding: 4px 8px;
+  border-radius: var(--hx-radius-sm);
+  background: color-mix(in oklab, var(--hx-warn, var(--hx-accent)) 10%, transparent);
+  color: var(--hx-fg-2);
+  font-size: var(--hx-text-xs);
+  line-height: 16px;
+}
 
 /* Остров 1: Алерты */
 .hx-dot-al {

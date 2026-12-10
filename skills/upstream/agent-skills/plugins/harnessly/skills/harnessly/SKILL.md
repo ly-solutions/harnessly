@@ -121,6 +121,9 @@ harnessly routine set ID --when failure   # only tell when it fails; pause|resum
 
 The same as MCP tools: `routine_create`, `routine_update`, `routine_list`, `routine_run`, `routine_runs`, `routine_delete`.
 
+- The runner does the work, never a chat: no trigger, watcher or routine may wait for this chat to wake. Keep
+  `--context` new (continue only when the person explicitly asks for the runs in this very chat), and give a watcher's
+  `agent` action `to: "dot"`.
 - The prompt is the whole brief for the run's agent, which does not see this chat: what to gather and from where,
   what the result looks like, what counts as «nothing new» (then the run is quiet and the person is not disturbed).
 - The schedule is cron in the person's zone (`--tz`, Europe/Moscow by default) plus their own words (`--words`).
@@ -128,8 +131,9 @@ The same as MCP tools: `routine_create`, `routine_update`, `routine_list`, `rout
   A run that fails one is a failed run; three failed runs in a row pause the routine with one notice.
 - Channels besides the run's chat: `notice` (the bell, the default), `telegram`, `messenger`, `mail`, `file` (a new
   version of `--file` every run), `doc`. `--when changed|always|failure|never` says when the person hears.
-- `--autonomy read` (default) only gathers; `draft` prepares MRs and drafts; `act` changes things but never merges,
-  deploys or writes to people.
+- `--autonomy read` (default) only gathers; `draft` prepares MRs and drafts; `act` does what the task orders. It may send a
+  message only when the task itself says what to send and to whom because the person ordered it; it never pays, merges
+  or deploys.
 - Say back in one line what you made: the name, the schedule in words, the next start, where the result goes.
 
 ## The look of harnessly

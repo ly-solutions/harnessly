@@ -16,6 +16,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/agents"
 	"github.com/ly-solutions/harnessly/internal/agents/codex"
 	"github.com/ly-solutions/harnessly/internal/apptask"
+	"github.com/ly-solutions/harnessly/internal/dotexec"
 	"github.com/ly-solutions/harnessly/internal/jscompat"
 	"github.com/ly-solutions/harnessly/internal/jsvalue"
 	"github.com/ly-solutions/harnessly/internal/launch"
@@ -60,6 +61,8 @@ type Launch struct {
 	// runs' environment files. nil or "": this runtime continues no chat.
 	Continue  func(ctx context.Context, conv, runID, text string) wire.CmdResult
 	RunEnvDir string
+	// DotExec runs a read-only Dot prompt on Codex or Antigravity. nil: the machine agent runs it itself.
+	DotExec func(ctx context.Context, req dotexec.Request) (dotexec.Result, error)
 }
 
 // LaunchRoutes are the launch slice's routes: starting conversations, documents, evals, side chats and Codex lines.
@@ -110,6 +113,7 @@ func (a *api) launchTable() []entry {
 		c.reply(200, jsvalue.NewObject("limited", limited, "resetAt", reset))
 	})
 	add(p+"/automations/send", false, a.automationSend)
+	add(p+dotexec.Route, false, a.dotExec)
 	add(p+"/docs/deliver", false, a.docsDeliver)
 	add(p+"/docs/resolve-pane", false, a.docsResolvePane)
 	add(p+"/eval/start", false, a.evalStart)

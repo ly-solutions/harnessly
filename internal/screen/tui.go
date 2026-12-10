@@ -58,6 +58,8 @@ type Menu struct {
 	FocusedIndex int      `json:"focusedIndex"`
 	// Cut: the window is too low for the menu, and it shows only the options that fit (Claude scrolls the list).
 	Cut bool `json:"-"`
+	// ContinuePrompt: an interstitial notice ending with "Enter to continue [· Esc to cancel]" (no numbered options).
+	ContinuePrompt bool `json:"-"`
 }
 
 var (
@@ -66,7 +68,10 @@ var (
 	optionNumberRE  = re(`^\d+\.` + sp + `*`)
 	yesOptionRE     = re(`^1\.` + sp + `*Yes`)
 	// A dialog's last line: an input box never ends on one of these.
-	dialogFooterRE = re(`^` + sp + `*(?:ctrl\+g to edit|Esc to cancel|Enter to (?:select|confirm))`)
+	dialogFooterRE = re(`^` + sp + `*(?:ctrl\+g to edit|Esc to cancel|Enter to (?:select|confirm|continue))`)
+	// Interstitial notice footer: "Enter to continue · Esc to cancel" or "Press Enter to continue".
+	continueFooterRE = re(`^` + sp + `*(?:Press` + sp + `+)?[Ee]nter to continue(?:` + sp + `*[·•]` + sp + `*[Ee]sc to cancel)?` + sp + `*$`)
+	escCancelRE      = re(`(?i)esc to cancel`)
 	// An option line with the arrow of a list scrolled in its window.
 	scrolledOptionRE = re(`^` + sp + `*(?:[❯›>]` + sp + `+)?[↓↑]` + sp + `*\d+\.?`)
 )
@@ -147,12 +152,52 @@ func menuHeading(lines []string, firstOption string) []string {
 	return heading
 }
 
+// continueMenu is an interstitial notice ending on "Enter to continue [· Esc to cancel]" with no numbered options
+// (e.g. Claude Code's billing/auto-mode update notice). It surfaces as a dialog card with Continue [/ Cancel].
+func continueMenu(lines []string) *Menu {
+	end := len(lines) - 1
+	for end >= 0 && blank(lines[end]) {
+		end--
+	}
+	if end < 1 || !continueFooterRE.MatchString(lines[end]) {
+		return nil
+	}
+	var body []string
+	for i := end - 1; i >= 0 && len(body) < 16; i-- {
+		line := lines[i]
+		if blank(line) {
+			continue
+		}
+		if menuSeparatorRE.MatchString(line) || boxEdgeRE.MatchString(line) {
+			break
+		}
+		body = append([]string{trim(line)}, body...)
+	}
+	if len(body) == 0 {
+		return nil
+	}
+	opts := []string{"Continue"}
+	if escCancelRE.MatchString(lines[end]) {
+		opts = append(opts, "Cancel")
+	}
+	menu := &Menu{Options: opts, ContinuePrompt: true}
+	menu.Title = &body[0]
+	if len(body) > 1 {
+		req := strings.Join(body[1:], "\n")
+		menu.Request = &req
+	}
+	return menu
+}
+
 // FindMenu is the choice block in the last 25 lines of a plain screen; nil when there is none.
 func FindMenu(plain string) *Menu {
 	lines := tail(trimEndLines(plain), menuScanLines)
 	parsed := ParseChoiceOptions(strings.Join(lines, "\n"))
 	if len(parsed.Options) < 2 {
-		return cutMenu(lines)
+		if cut := cutMenu(lines); cut != nil {
+			return cut
+		}
+		return continueMenu(lines)
 	}
 	var heading []string
 	if parsed.Title != "" {
@@ -312,6 +357,15 @@ func readInputLine(styled string) (string, int) {
 // the menu's own focused option (Codex marks it with the › of its input line).
 func MenuBottomRow(plain string, m *Menu) int {
 	if m == nil || len(m.Options) == 0 {
+		return -1
+	}
+	if m.ContinuePrompt {
+		lines := trimEndLines(plain)
+		for i := len(lines) - 1; i >= 0; i-- {
+			if continueFooterRE.MatchString(lines[i]) {
+				return i
+			}
+		}
 		return -1
 	}
 	num, ok := OptionNumber(m.Options[len(m.Options)-1])

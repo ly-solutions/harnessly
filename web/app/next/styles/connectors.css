@@ -272,3 +272,38 @@
 .hx-cx-hub__ask {
   padding: 8px 0 0;
 }
+
+/* Interactive OAuth sign-in card in chat. */
+.hx-cx-oauth__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.hx-cx-oauth__meta {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.hx-cx-oauth__wait {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: var(--hx-radius-sm);
+  background: var(--hx-bg-active);
+  color: var(--hx-fg-2);
+  font-size: var(--hx-text-xs);
+}
+.hx-cx-oauth__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--hx-accent);
+  font-weight: var(--hx-weight-medium);
+  text-decoration: none;
+}
+.hx-cx-oauth__link:hover {
+  text-decoration: underline;
+}

@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/connections"
+	"github.com/ly-solutions/harnessly/internal/secrets"
 )
 
 // Secrets is where credentials are kept: the safe, by name (the shape of connections.Secrets).
@@ -55,6 +56,12 @@ type Service struct {
 	subMu   sync.Mutex
 	subs    map[int]func()
 	nextSub int
+
+	// Optional overrides for deployment-managed OAuth providers (tests and runtime config).
+	googleClient    *GoogleOAuthClient
+	googleEndpoints *GoogleOAuthEndpoints
+	yandexClient    *GoogleOAuthClient
+	yandexEndpoints *GoogleOAuthEndpoints
 }
 
 // New keeps servers in dir/mcp-connections.json and their credentials in secrets. h nil is connections.NewHTTP(nil):
@@ -197,7 +204,23 @@ func (s *Service) Enabled() []Server {
 }
 
 // Catalog is the well-known servers the page offers.
-func (s *Service) Catalog() []CatalogEntry { return slices.Clone(catalog) }
+func (s *Service) Catalog() []CatalogEntry {
+	out := slices.Clone(catalog)
+	managedGoogle := s.hasManagedOAuth(googleProviderName)
+	managedYandex := s.hasManagedOAuth(yandexProviderName)
+	for i := range out {
+		if out[i].OAuth == nil {
+			continue
+		}
+		switch out[i].OAuth.Provider {
+		case googleProviderName:
+			out[i].OAuthManaged = managedGoogle
+		case yandexProviderName:
+			out[i].OAuthManaged = managedYandex
+		}
+	}
+	return out
+}
 
 // Probe finds how a pasted URL speaks MCP and signs in.
 func (s *Service) Probe(ctx context.Context, rawURL string) (*ProbeResult, error) {
@@ -220,7 +243,11 @@ type AddInput struct {
 	Header    *HeaderInput `json:"header,omitempty"`
 	// Env is the keys of a local server, by variable name.
 	Env map[string]string `json:"env,omitempty"`
-	// AnotherAccountOf names the exact existing remote connection whose endpoint to sign in to again.
+	// AuthMode chooses between "oauth" (Google OAuth) and "env" (manual keys / API key) when a catalog entry supports both.
+	AuthMode string `json:"authMode,omitempty"`
+	// OAuthClient supplies custom OAuth client credentials for self-hosted setups without a deployment-managed client.
+	OAuthClient *OAuthClientInput `json:"oauthClient,omitempty"`
+	// AnotherAccountOf names the exact existing connection whose service to add another independent account for.
 	AnotherAccountOf string `json:"anotherAccountOf,omitempty"`
 	// Owner makes the server one app's own sign-in (Server.Owner); the runtime sets it, a request body cannot.
 	Owner string `json:"-"`
@@ -277,7 +304,7 @@ func (s *Service) ByOwner(owner string) (Server, bool) {
 func (s *Service) Add(ctx context.Context, in AddInput) (Server, *AuthStart, error) {
 	var parent Server
 	if in.AnotherAccountOf != "" {
-		if in.Owner != "" || in.URL != "" || in.CatalogID != "" || in.Transport != "" || len(in.Env) != 0 || strings.TrimSpace(in.Name) == "" {
+		if in.Owner != "" || in.URL != "" || in.CatalogID != "" || in.Transport != "" || strings.TrimSpace(in.Name) == "" {
 			return Server{}, nil, ErrBadRequest
 		}
 		var err error
@@ -285,17 +312,33 @@ func (s *Service) Add(ctx context.Context, in AddInput) (Server, *AuthStart, err
 		if err != nil {
 			return Server{}, nil, err
 		}
-		if parent.Owner != "" || !parent.Enabled || parent.Auth != AuthHeader && parent.Auth != AuthOAuth || parent.Transport != HTTP && parent.Transport != SSE {
+		if parent.Owner != "" || !parent.Enabled {
 			return Server{}, nil, ErrBadRequest
 		}
-		in.URL, in.Transport, in.CatalogID = parent.URL, parent.Transport, parent.CatalogID
-		if parent.Custom != nil {
-			in.CatalogID = ""
+		switch parent.Transport {
+		case HTTP, SSE:
+			if len(in.Env) != 0 || (parent.Auth != AuthHeader && parent.Auth != AuthOAuth) {
+				return Server{}, nil, ErrBadRequest
+			}
+			in.URL, in.Transport, in.CatalogID = parent.URL, parent.Transport, parent.CatalogID
+			if parent.Custom != nil {
+				in.CatalogID = ""
+			}
+		case Stdio, API:
+			if parent.CatalogID == "" || parent.Custom != nil {
+				return Server{}, nil, ErrBadRequest
+			}
+			in.CatalogID = parent.CatalogID
+		default:
+			return Server{}, nil, ErrBadRequest
 		}
 	}
 	entry, fromCatalog := catalogEntry(in.CatalogID)
 	if in.CatalogID != "" && !fromCatalog {
 		return Server{}, nil, fmt.Errorf("%w: unknown catalog entry", ErrBadRequest)
+	}
+	if fromCatalog && wantsManagedOAuth(entry, in) {
+		return s.addManagedOAuth(entry, in)
 	}
 	if fromCatalog && entry.Transport == Stdio {
 		return s.addLocal(ctx, entry, in)
@@ -432,6 +475,11 @@ func accountAt(servers []Server, url, owner string) (Server, error) {
 // StartSignIn starts the OAuth sign-in of a server: it rediscovers the server's authorization server, registers the
 // runtime as a client for redirectURI when it is not yet, and answers the URL the person's browser opens.
 func (s *Service) StartSignIn(ctx context.Context, id, redirectURI string) (string, error) {
+	return s.StartSignInWithOptions(ctx, id, redirectURI, SignInOptions{})
+}
+
+// StartSignInWithOptions starts OAuth sign-in with optional incremental scopes or custom OAuth client credentials.
+func (s *Service) StartSignInWithOptions(ctx context.Context, id, redirectURI string, opts SignInOptions) (string, error) {
 	ru, err := url.Parse(redirectURI)
 	if err != nil || (ru.Scheme != "https" && ru.Scheme != "http") || ru.Host == "" || ru.Fragment != "" {
 		return "", fmt.Errorf("%w: bad redirect URI", ErrBadRequest)
@@ -439,6 +487,9 @@ func (s *Service) StartSignIn(ctx context.Context, id, redirectURI string) (stri
 	srv, err := s.Get(id)
 	if err != nil {
 		return "", err
+	}
+	if prov, ok := managedProviderOf(srv); ok {
+		return s.startManagedSignIn(srv, prov, redirectURI, opts)
 	}
 	if srv.Auth != AuthOAuth {
 		return "", fmt.Errorf("%w: the server does not sign in with OAuth", ErrBadRequest)
@@ -470,6 +521,9 @@ func (s *Service) FinishSignIn(ctx context.Context, state, code, errParam string
 	if err != nil {
 		return Server{}, err
 	}
+	if fl.managed != "" {
+		return s.finishManagedSignIn(ctx, srv, fl, code, errParam)
+	}
 	switch {
 	case errParam == "access_denied":
 		return srv, fmt.Errorf("%w: the sign-in was declined", ErrDenied)
@@ -483,7 +537,9 @@ func (s *Service) FinishSignIn(ctx context.Context, state, code, errParam string
 		"code":          {code},
 		"redirect_uri":  {fl.redirectURI},
 		"code_verifier": {fl.verifier},
-		"resource":      {fl.d.Resource},
+	}
+	if fl.d.Resource != "" {
+		form.Set("resource", fl.d.Resource)
 	}
 	ans, err := s.token(ctx, fl.d.Token, fl.client, form)
 	if errors.Is(err, errInvalidClient) {
@@ -529,6 +585,10 @@ func (s *Service) FinishSignIn(ctx context.Context, state, code, errParam string
 // SetHeader sets the typed credential of a server: name (default Authorization; a bare token there gets "Bearer ")
 // and value. The server is checked with it first; a refusal is ErrDenied and nothing changes.
 func (s *Service) SetHeader(ctx context.Context, id, name, value string) (Server, error) {
+	return s.setHeader(ctx, id, name, value, "")
+}
+
+func (s *Service) setHeader(ctx context.Context, id, name, value, safeName string) (Server, error) {
 	srv, err := s.Get(id)
 	if err != nil {
 		return Server{}, err
@@ -543,7 +603,7 @@ func (s *Service) SetHeader(ctx context.Context, id, name, value string) (Server
 	if errors.Is(cerr, ErrDenied) {
 		return Server{}, cerr
 	}
-	if err := s.writeCred(id, cred{Header: hvalue}); err != nil {
+	if err := s.writeCred(id, cred{Header: hvalue, HeaderSafe: strings.TrimSpace(safeName)}); err != nil {
 		return Server{}, err
 	}
 	s.dropFlows(id)
@@ -650,16 +710,25 @@ func (s *Service) authorize(ctx context.Context, srv Server, force bool) (http.H
 		if err != nil {
 			return nil, err
 		}
-		if cr.Header == "" || srv.HeaderName == "" {
+		headerVal := cr.Header
+		if cr.HeaderSafe != "" && !secrets.IntegrationCredential(cr.HeaderSafe) {
+			if raw, rerr := s.secrets.Reveal(cr.HeaderSafe); rerr == nil && strings.TrimSpace(raw) != "" {
+				if _, formatted, herr := headerOf(srv.HeaderName, raw); herr == nil {
+					headerVal = formatted
+				}
+			}
+		}
+		if headerVal == "" || srv.HeaderName == "" {
 			return nil, fmt.Errorf("%w: no credential", ErrSignInRequired)
 		}
-		return http.Header{textproto.CanonicalMIMEHeaderKey(srv.HeaderName): {cr.Header}}, nil
+		return http.Header{textproto.CanonicalMIMEHeaderKey(srv.HeaderName): {headerVal}}, nil
 	case AuthOAuth:
 		token, err := s.accessToken(ctx, srv.ID, force)
 		if err != nil {
 			return nil, err
 		}
-		return http.Header{"Authorization": {"Bearer " + token}}, nil
+		prov, _ := managedProviderOf(srv)
+		return http.Header{"Authorization": {authHeaderPrefix(prov) + token}}, nil
 	}
 	return nil, fmt.Errorf("%w: unknown auth", ErrBadRequest)
 }

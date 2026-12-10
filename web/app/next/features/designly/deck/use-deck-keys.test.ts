@@ -57,7 +57,8 @@ describe('deck keys', () => {
     expect(readBoardKey({ type: 'tk:key', key: 'ArrowRight' })).toBe('ArrowRight');
     expect(readBoardKey({ type: 'tk:key', key: 'Space' })).toBe(' ');
     expect(readBoardKey({ type: 'tk:key', key: 'p' })).toBe('p');
-    expect(readBoardKey({ type: 'tk:key', key: 'Enter' })).toBeNull();
+    expect(readBoardKey({ type: 'tk:key', key: 'Enter' })).toBe('Enter');
+    expect(readBoardKey({ type: 'tk:key', key: 'Tab' })).toBeNull();
     expect(readBoardKey({ type: 'tk:key', key: 'toString' })).toBeNull();
     expect(readBoardKey({ type: 'tk:other', key: 'f' })).toBeNull();
   });

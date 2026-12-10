@@ -24,6 +24,7 @@ export const METHOD_PERMISSION = {
   'harnessly/connections.call': 'connections.read',
   'harnessly/connections.api': 'connections.read',
   'harnessly/connections.request': 'connections.read',
+  'harnessly/connections.connect': 'connections.read',
   'harnessly/storage.get': 'storage',
   'harnessly/storage.set': 'storage',
   'harnessly/storage.delete': 'storage',

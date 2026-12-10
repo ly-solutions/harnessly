@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/ly-solutions/harnessly/internal/secrets"
 )
 
 // The kinds of connection an app sees, as Settings → Connections groups them.
@@ -207,10 +209,26 @@ func (s *Service) Redact(id string, b []byte) []byte {
 	for _, v := range cr.Env {
 		keys = append(keys, v)
 	}
+	for _, safeName := range cr.EnvSafe {
+		if safeName != "" && !secrets.IntegrationCredential(safeName) {
+			if raw, rerr := s.secrets.Reveal(safeName); rerr == nil && strings.TrimSpace(raw) != "" {
+				keys = append(keys, strings.TrimSpace(raw))
+			}
+		}
+	}
 	if cr.Header != "" {
 		keys = append(keys, cr.Header)
 		if _, tail, ok := strings.Cut(cr.Header, " "); ok {
 			keys = append(keys, tail)
+		}
+	}
+	if cr.HeaderSafe != "" && !secrets.IntegrationCredential(cr.HeaderSafe) {
+		if raw, rerr := s.secrets.Reveal(cr.HeaderSafe); rerr == nil && strings.TrimSpace(raw) != "" {
+			val := strings.TrimSpace(raw)
+			keys = append(keys, val)
+			if _, tail, ok := strings.Cut(val, " "); ok {
+				keys = append(keys, tail)
+			}
 		}
 	}
 	if o := cr.OAuth; o != nil {

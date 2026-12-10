@@ -2,6 +2,87 @@ package mcpconn
 
 // guidesNew is the pages of the servers added in HRN-1706 (catalog_new.go).
 var guidesNew = map[string]guide{
+	"google-contacts": {
+		About:   "Google Contacts via the Google People API. Sign in with your Google account with read-only contacts access by default, or expand permissions when you want the agent to manage contacts; manual OAuth tokens are also supported.",
+		AboutRu: "Google Контакты через Google People API. Основной вход — через аккаунт Google с минимальными правами чтения контактов (при необходимости доступ можно расширить); также поддерживается ручной ввод OAuth-токена.",
+		Can: []string{
+			"List your Google Contacts with names, emails and phone numbers",
+			"Search contacts by name, email address or phone number",
+			"Read other contacts you interacted with in Google Workspace",
+		},
+		CanRu: []string{
+			"Покажет список контактов Google с именами, почтой и телефонами",
+			"Найдёт нужный контакт по имени, почте или номеру телефона",
+			"Прочитает сохранённые адреса из раздела «Другие контакты»",
+		},
+		Steps: []string{
+			"Press Sign in with Google below and choose the Google account you want to connect.",
+			"Confirm the requested contacts permission; to add a second Google account, use Connect another account on the connected page.",
+		},
+		StepsRu: []string{
+			"Нажмите «Войти через Google» ниже и выберите нужный аккаунт Google.",
+			"Подтвердите доступ к контактам; при необходимости можно подключить несколько аккаунтов или переключиться на ввод токена вручную.",
+		},
+		Links: []Link{
+			link(LinkDocs, "https://developers.google.com/people/api/rest"),
+			link(LinkToken, "https://developers.google.com/oauthplayground"),
+			link(LinkHome, "https://contacts.google.com/"),
+		},
+	},
+	"google-tasks": {
+		About:   "Google Tasks via the official Tasks REST API. Sign in with your Google account to read task lists, create tasks and mark items completed, with support for multiple independent Google accounts.",
+		AboutRu: "Google Задачи через официальный Tasks REST API. Войдите через Google, чтобы агент читал списки задач, создавал новые задачи и отмечал выполненные; поддерживается несколько независимых аккаунтов.",
+		Can: []string{
+			"List all your Google Tasks lists and open tasks",
+			"Create new tasks with notes and due dates",
+			"Update tasks and mark completed items done",
+		},
+		CanRu: []string{
+			"Покажет все списки задач и открытые задачи в Google Tasks",
+			"Создаст новые задачи с заметками и сроками",
+			"Обновит задачи и отметит выполненные пункты",
+		},
+		Steps: []string{
+			"Press Sign in with Google below and pick the Google account whose tasks you want to link.",
+			"Approve access to Google Tasks; you can link additional accounts or use a manual token if needed.",
+		},
+		StepsRu: []string{
+			"Нажмите «Войти через Google» ниже и выберите аккаунт Google со своими задачами.",
+			"Подтвердите доступ к Google Tasks; при желании можно подключить дополнительные аккаунты или ввести токен вручную.",
+		},
+		Links: []Link{
+			link(LinkDocs, "https://developers.google.com/tasks/reference/rest"),
+			link(LinkToken, "https://developers.google.com/oauthplayground"),
+			link(LinkHome, "https://tasks.google.com/"),
+		},
+	},
+	"google-photos-picker": {
+		About:   "Google Photos Picker API gives scoped access only to the photos and videos you explicitly choose in a picker session, without requesting access to your entire library.",
+		AboutRu: "Google Photos Picker API открывает доступ только к тем фото и видео, которые вы сами выбрали в сессии выбора, без доступа ко всей медиатеке.",
+		Can: []string{
+			"Start a Google Photos Picker session and return its picker link",
+			"Check when you have finished picking items in the session",
+			"List and read metadata of the photos and videos you selected",
+		},
+		CanRu: []string{
+			"Создаст сессию Google Photos Picker и вернёт ссылку для выбора фото",
+			"Проверит, завершён ли выбор элементов в сессии",
+			"Прочитает список и метаданные только выбранных фото и видео",
+		},
+		Steps: []string{
+			"Press Sign in with Google below and choose your Google account.",
+			"Grant the Photos Picker scope; agents will only see items you explicitly select in a picker session.",
+		},
+		StepsRu: []string{
+			"Нажмите «Войти через Google» ниже и выберите свой аккаунт Google.",
+			"Подтвердите доступ Photos Picker; агент увидит только те фото и видео, которые вы сами выберете в сессии.",
+		},
+		Links: []Link{
+			link(LinkDocs, "https://developers.google.com/photos/picker/reference/rest"),
+			link(LinkToken, "https://developers.google.com/oauthplayground"),
+			link(LinkHome, "https://photos.google.com/"),
+		},
+	},
 	"postgres": {
 		About:   "PostgreSQL is the open-source relational database behind a great share of web products. The server connects to one database by its connection string: the agent reads the schema, runs SQL and tunes the database. It can write too, so give it a role with only the rights you want it to have.",
 		AboutRu: "PostgreSQL — открытая реляционная база, на которой стоит большая часть веб-продуктов. Сервер подключается к одной базе по строке подключения: агент читает схему, выполняет SQL и разбирает состояние базы. Писать он тоже умеет, поэтому дайте ему роль только с теми правами, которые готовы отдать.",

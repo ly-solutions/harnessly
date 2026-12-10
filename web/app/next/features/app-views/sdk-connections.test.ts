@@ -262,6 +262,48 @@ describe('the page asks the person', () => {
     await runConnection('request', { connection: 'linear' }, done);
     expect(done.ask).not.toHaveBeenCalled();
   });
+
+  it('connects a catalog service or additional account through the host card', async () => {
+    const card = {
+      catalog: 'google-calendar',
+      name: 'Google Calendar',
+      provider: 'google',
+      authMode: 'oauth' as const,
+      anotherAccountOf: 'srv-1',
+      access: 'read' as const,
+    };
+    const yes: IConnectionIO = {
+      ...io(
+        [
+          { needsConnect: card },
+          {
+            connected: true,
+            id: 'google-calendar',
+            slug: 'google-calendar-2',
+            name: 'Google Calendar (work@example.com)',
+            status: 'ready',
+            access: 'read',
+          },
+        ],
+        true,
+      ),
+      connect: vi.fn(async () => 'srv-2'),
+    };
+    await expect(
+      runConnection('connect', { catalog: 'google-calendar', anotherAccount: true }, yes),
+    ).resolves.toMatchObject({ connected: true, slug: 'google-calendar-2', access: 'read' });
+    expect(yes.connect).toHaveBeenCalledWith(card);
+    expect(yes.call).toHaveBeenLastCalledWith({ op: 'connect_finish', serverId: 'srv-2', access: 'read' });
+
+    const no: IConnectionIO = {
+      ...io([{ needsConnect: card }], false),
+      connect: vi.fn(async () => 'srv-2'),
+    };
+    await expect(
+      runConnection('connect', { catalog: 'google-calendar', anotherAccount: true }, no),
+    ).resolves.toMatchObject({ connected: false, id: 'google-calendar', status: 'not_connected' });
+    expect(no.connect).not.toHaveBeenCalled();
+  });
 });
 
 describe('the event of changed connections', () => {

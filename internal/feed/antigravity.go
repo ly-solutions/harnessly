@@ -10,7 +10,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/wire"
 )
 
-// AntigravitySource reads the native brain/<uuid>/.system_generated/logs/transcript.jsonl.
+// AntigravitySource reads the native brain/<uuid>/.system_generated/logs/transcript_full.jsonl (or compact fallback).
 // DONE belongs to one native step, never to the conversation's turn.
 type AntigravitySource struct {
 	Root   string

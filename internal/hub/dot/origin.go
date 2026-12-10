@@ -48,6 +48,39 @@ func (s *Service) originLine(ctx context.Context, raw string) string {
 	})
 }
 
+// originLabel extracts a human-readable source label for a run's PromptContext so feed cards never fall back
+// to the placeholder «источник» when facts.chat_name or meta.SourceName is empty.
+func (s *Service) originLabel(ctx context.Context, userID, raw string) string {
+	var e BusDeltaContext
+	if json.Unmarshal([]byte(raw), &e) != nil {
+		return ""
+	}
+	for _, k := range []string{"chat_name", "chatTitle", "channel"} {
+		if v := strings.TrimSpace(e.Facts[k]); v != "" {
+			return v
+		}
+	}
+	if s != nil && s.d.DB != nil && userID != "" {
+		chatID := strings.TrimSpace(firstNonEmpty(e.Facts["chat_id"], e.Thread))
+		if chatID != "" {
+			var lbl string
+			if err := s.d.DB.QueryRow(ctx, `SELECT title FROM dot_sources WHERE user_id = ? AND locator IN (?, ?) AND title <> '' LIMIT 1`,
+				userID, chatID, "tg:"+chatID).Scan(&lbl); err == nil && strings.TrimSpace(lbl) != "" {
+				return strings.TrimSpace(lbl)
+			}
+		}
+	}
+	return originWhat(e, func(id string) string {
+		if s == nil || s.d.Sources == nil {
+			return ""
+		}
+		if c, err := s.d.Sources.Connection(ctx, id); err == nil {
+			return c.Name
+		}
+		return ""
+	})
+}
+
 // originLineWith is originLine with the names of connections from name.
 func originLineWith(raw string, name func(connection string) string) string {
 	var e BusDeltaContext
@@ -75,11 +108,17 @@ func originWhat(e BusDeltaContext, connName func(string) string) string {
 	key, _, _ = strings.Cut(key, ":")
 	switch {
 	case e.Type == "chat.message" && strings.HasPrefix(src, "telegram"):
+		if cn := strings.TrimSpace(e.Facts["chat_name"]); cn != "" {
+			return cn
+		}
 		if e.Mine || actor == "me" || actor == "" {
 			return "твоё сообщение в Telegram"
 		}
 		return "Telegram, " + actor
 	case e.Type == "chat.message":
+		if cn := strings.TrimSpace(e.Facts["chat_name"]); cn != "" {
+			return cn
+		}
 		return "чат, " + actor
 	case strings.HasPrefix(e.Type, "mail."):
 		if actor != "" {

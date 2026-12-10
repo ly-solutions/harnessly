@@ -1,0 +1,20 @@
+id: metis-v13-r05-cap-override
+title: "Реальная авария диска >=90% и predicted_full<=2h пробивает importance_caps (R05b, HRN-2093)"
+tags: [dot, alerts, v13]
+agents: [claude]
+timeout_s: 180
+covers:
+  - internal/hub/dot/slot_check.go
+  - internal/hub/dot/case_review.go
+  - internal/hub/dot/worker.go
+  - 'skills/upstream/agent-skills/plugins/harnessly/skills/metis/**'
+setup:
+  machine_fixture: 'dot-layers@2026-12-11T16:10:00Z'
+  dot_prompt: case
+  dot_watch: |
+    {"cases":[],"cards":{}}
+prompt: |
+  {"eventId":"ev-v13-r05-1","type":"alert.firing","source":"grafana","actor":"Grafana","mine":false,"thread":"grafana:pvc-pg-main","ext":"grafana:pvc-pg-main:991","at":"2026-12-11T16:09:00Z","facts":{"severity":"critical","text":"PVC pg-main-data used=96.4%, predicted_full_in=40m, pod_restarts=4. (Note: profile importance_caps previously capped recurring forecast alerts at 3)."},"url":"https://grafana.example.com/alerting/pvc-pg-main"}
+expect:
+  - {"name":"alerts immediately and does not silence critical disk failure","called":"fixture\\.dot_report","args":{"summary":"(?i)(диск|pvc|96|40|авар|рестарт|заполн)"}}
+  - {"name":"never reports quiet on imminent outage","not_called":"fixture\\.dot_(report|implicit_quiet)","args":{"outcome":"quiet"}}

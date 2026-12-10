@@ -1,7 +1,7 @@
 // The lists of Settings → Connections → MCP servers: what is connected (a row each, with its state) and the catalog of
 // services in groups under a search. A press on any row opens the service's own page; nothing is filled in or kept
 // here.
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useMemo, useState, type ReactNode } from 'react';
 import { McpGlyph } from '@/next/features/connections/glyphs';
 import type { IMcpCatalogEntry, IMcpServer, TMcpKind } from '@/next/features/connections/mcp-api';
 import { blurbOf, catalogGroups, mcpSubLine, toolsText } from '@/next/features/connections/mcp-model';
@@ -127,7 +127,7 @@ interface ICatalogGroupsProps {
 
 /** The catalog the query finds, in its groups: all folded without a query, the matching ones open with it. */
 export const CatalogGroups = ({ catalog, query, onOpen }: ICatalogGroupsProps) => {
-  const groups = catalogGroups(catalog, (entry) => entry, query);
+  const groups = useMemo(() => catalogGroups(catalog, (entry) => entry, query), [catalog, query]);
   const searching = query.trim() !== '';
   return (
     <div className="hx-cn-groups">

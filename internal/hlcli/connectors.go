@@ -25,17 +25,14 @@ hold their passwords or tokens: the runtime does the work.
   harnessly connector read <id> <tool> key=value…       a read, free: harnessly connector read cx1a2b items limit=5
   harnessly connector act <id> <action> key=value… --why "what the person asked for"
                                                         an action outward on the person's behalf (send, create a
-                                                        meeting): runs directly in read-write mode by default; if
-                                                        runtime.connectors.confirmActions is turned on, the person
-                                                        gets a card in this chat (and push with --notify) and it runs
-                                                        after their yes; an action marked "to the person only" always
-                                                        runs at once
+                                                        meeting): runs directly in read-write mode without a
+                                                        confirmation card; also routes mcp-<id> to local MCP servers
   harnessly connector presets                           ready trigger presets of connected MCP servers and incoming webhooks
-  harnessly connector trigger --server <slug> --preset <id> [key=value…] --why "…"
-  harnessly connector trigger --webhook <gitlab|github|…> [target=… service=…] [--token-secret NAME] --why "…"
-                                                        propose connecting a trigger (MCP poll recipe or incoming webhook):
-                                                        the person gets a 1-click confirmation card in this chat (and push),
-                                                        and the runtime reads any --token-secret directly from the safe
+  harnessly connector trigger --server <slug> --preset <id> [key=value…] [--why "…"]
+  harnessly connector trigger --webhook <gitlab|github|…> [target=… service=…] [--token-secret NAME] [--why "…"]
+                                                        connect a trigger (MCP poll recipe or incoming webhook)
+                                                        directly without a confirmation card; any --token-secret is
+                                                        read from the safe
   harnessly connector trusted                           recipients the person trusted with the tick on a card: a
                                                         send whose every recipient is one of them (written the same
                                                         way, e.g. the chat id the card showed) runs at once, without
@@ -549,10 +546,7 @@ func (c *cli) connectorTrigger(args []string) error {
 	}
 	if id == "" {
 		if server == "" && wh == "" {
-			return usageErr("harnessly connector trigger --server <slug> --preset <id> [key=value…] --why \"…\" | --webhook <gitlab|github|…> [target=…] --why \"…\"")
-		}
-		if !dryRun && strings.TrimSpace(why) == "" {
-			return usageErr("connector trigger needs --why \"what the person asked for\"")
+			return usageErr("harnessly connector trigger --server <slug> --preset <id> [key=value…] | --webhook <gitlab|github|…> [target=…]")
 		}
 		kv, err := keyValues(pos)
 		if err != nil {

@@ -505,26 +505,27 @@ func TestReadOnlyRunFailsOverFromCodexExecToAntigravity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// First dispatch picks codex-exec.
+	// First dispatch picks Antigravity/Gemini (gemini-4-hydrogen-medium) ahead of Codex.
 	if err := s.DispatchQueued(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if len(l.calls) != 1 || l.calls[0]["provider"] != hubproto.ProviderCodex {
-		t.Fatalf("first dispatch = %+v, want codex", l.calls)
+	if len(l.calls) != 1 || l.calls[0]["provider"] != hubproto.ProviderAntigravity ||
+		l.calls[0]["model"] != "gemini-4-hydrogen-medium" ||
+		!strings.HasPrefix(l.calls[0]["prompt"].(string), codexRunPrompt) {
+		t.Fatalf("first dispatch = %+v, want antigravity gemini-4-hydrogen-medium", l.calls)
 	}
-	// Codex fails with codex_failed -> hub holds codex-exec on m1 and defers retry.
-	if _, err := s.HandleReport(ctx, WorkerReport{RunID: r.ID, ResultToken: l.calls[0]["resultToken"].(string), Error: "codex_failed"}); err != nil {
+	// Antigravity fails with agy_failed -> hub holds antigravity on m1 and defers retry.
+	if _, err := s.HandleReport(ctx, WorkerReport{RunID: r.ID, ResultToken: l.calls[0]["resultToken"].(string), Error: "agy_failed"}); err != nil {
 		t.Fatal(err)
 	}
 	*now = now.Add(3 * time.Minute)
-	// Second dispatch automatically fails over to Antigravity/Gemini on the same machine.
+	// Second dispatch automatically fails over to Codex on the same machine.
 	if err := s.DispatchQueued(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if len(l.calls) != 2 || l.calls[1]["provider"] != hubproto.ProviderAntigravity ||
-		l.calls[1]["model"] != "gemini-4-carbon-low" ||
-		!strings.HasPrefix(l.calls[1]["prompt"].(string), codexRunPrompt) {
-		t.Fatalf("second dispatch = %+v, want antigravity gemini-4-carbon-low", l.calls)
+	if len(l.calls) != 2 || l.calls[1]["provider"] != hubproto.ProviderCodex ||
+		l.calls[1]["model"] != "gpt-6.1-terra" {
+		t.Fatalf("second dispatch = %+v, want codex gpt-6.1-terra", l.calls)
 	}
 }
 

@@ -88,6 +88,29 @@ func TestReplayRunsReadOnlyWithAnIsolatedReportAndVirtualTime(t *testing.T) {
 	}
 }
 
+func TestReplayStartsBesideAQueueThatNeverEmpties(t *testing.T) {
+	s, links, now, _ := setupDot(t)
+	links.online["m1"] = true
+	s.d.Bus = eventbus.New(s.d.DB, s.d.Log, s.d.Now)
+	ctx := context.Background()
+	if _, err := s.StartReplay(ctx, "u1", ReplayInput{From: now.Add(-24 * time.Hour).Format(time.RFC3339), To: now.Format(time.RFC3339), Set: replayDataset}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.QueueRun(ctx, "u1", TriggerDelta, SourceOwn, "live-test", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(replayPatience - time.Minute)
+	if err := s.tickReplay(ctx); err != nil || len(links.calls) != 0 {
+		t.Fatalf("replay jumped the live queue: %v, %d starts", err, len(links.calls))
+	}
+	*now = now.Add(time.Minute)
+	for range 2 {
+		if err := s.tickReplay(ctx); err != nil || len(links.calls) != 1 {
+			t.Fatalf("replay did not take exactly one worker: %v, %d starts", err, len(links.calls))
+		}
+	}
+}
+
 func TestReplayUsesVirtualAlarmTime(t *testing.T) {
 	now := time.Date(2026, 1, 1, 14, 0, 0, 0, time.UTC)
 	due := store.Ms(now.Add(time.Minute))
@@ -137,5 +160,26 @@ func TestReplayJournalReadsOnlyOwnerAndKeepsJournalOrderForEqualTimes(t *testing
 	if err != nil || len(replay.Events) != 3 || replay.Events[0].Event.Ext != "earlier-event" ||
 		replay.Events[1].Event.Ext != "first-arrival" || replay.Events[2].Event.Ext != "same-timestamp" {
 		t.Fatalf("replayed window: %+v, %v", replay.Events, err)
+	}
+}
+
+// Every case of the real week reaches the model, so its score is the model's and not the filter's.
+func TestRealWeekReachesTheModel(t *testing.T) {
+	t.Parallel()
+	to := mskAt(2026, 12, 10, 12, 0)
+	events, expected := realWeek("u1", to.Add(-24*time.Hour), to)
+	keys := map[string]bool{}
+	for _, e := range events {
+		allow, _, key, reason := ShouldIngestBusEvent(e)
+		if !allow || keys[key] {
+			t.Errorf("%s: allowed %v (%s), repeated %v", e.ID, allow, reason, keys[key])
+		}
+		keys[key] = true
+		if _, ok := expected[e.ID]; !ok {
+			t.Errorf("%s has no expectation", e.ID)
+		}
+	}
+	if len(events) > replayWorkers("") {
+		t.Errorf("%d events do not fit a replay", len(events))
 	}
 }

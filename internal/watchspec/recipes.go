@@ -131,7 +131,7 @@ var Recipes = []Recipe{
   "when": "vars.base > 0 && vars.n >= 3 * vars.base && vars.n >= 20",
   "dedupe": "int(now() / hours(1))",
   "actions": [
-    {"kind": "agent", "to": "chat", "text": "Всплеск ошибок в PostHog: {{vars.n}} за 15 минут при обычных {{round(vars.base)}}. Разберись, что падает, и скажи коротко."},
+    {"kind": "agent", "to": "dot", "text": "Всплеск ошибок в PostHog: {{vars.n}} за 15 минут при обычных {{round(vars.base)}}. Разберись, что падает, и скажи коротко."},
     {"kind": "notify", "text": "Всплеск ошибок PostHog: {{vars.n}} за 15 мин (обычно {{round(vars.base)}}), агент разбирается"}
   ],
   "until": {"forever": true, "at": "2099-12-31"},

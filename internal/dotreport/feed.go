@@ -243,12 +243,14 @@ func inspect(policy Policy, report Report) (Metadata, []string) {
 		problems = append(problems, "нет времени источника: передай --source-at в RFC3339, хаб покажет его по Москве")
 	}
 	switch {
+	case actions == 0 && summaryAction.MatchString(report.Summary):
+		problems = append(problems, "призыв в --summary: шаг, который может сделать только человек, передай в --action, а проверку и починку сделай сам")
 	case actions == 0:
-		problems = append(problems, "нет действия: передай одно действие в --action")
+		// Nothing for the person to do is a fine report: what broke, what Metis found, what it already does.
 	case actions > 1 || len(extraAction.FindAllStringIndex(meta.Action, 2)) > 1 || summaryAction.MatchString(report.Summary):
 		problems = append(problems, "два действия вместо одного: оставь один призыв только в --action")
 	case utf8.RuneCountInString(meta.Action) > 140 || strings.ContainsAny(meta.Action, "\r\n") || len(strings.Fields(meta.Action)) < 2:
-		problems = append(problems, "действие должно быть коротким и конкретным, одной строкой до 140 знаков и с глагола: «Открой отчёт», «Ответь Тимофею», «Сдай ДЗ 5», «Проверь диск базы входа»")
+		problems = append(problems, "действие должно быть коротким и конкретным, одной строкой до 140 знаков и с глагола: «Открой отчёт», «Ответь Тимофею», «Сдай ДЗ 5», «Выбери день выката»")
 	}
 	if areas != 1 {
 		problems = append(problems, "нет одной метки Работа/Жизнь: передай --area work или --area life")

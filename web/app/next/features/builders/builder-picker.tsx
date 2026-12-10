@@ -1,4 +1,7 @@
 import { useEffect, useState } from 'react';
+import { Menu } from '@base-ui/react/menu';
+import Icon from '@/next/ui/icon';
+import MenuPanel, { MenuRoot, useMenuActions } from '@/next/ui/menu-panel';
 
 import { type BuilderPool, AUTO, builderOptions, loadBuilders } from './builders';
 
@@ -18,29 +21,53 @@ export function BuilderPicker({
   disabled?: boolean;
 }) {
   const [pool, setPool] = useState<BuilderPool>({ hub: false, builders: [] });
+  const actions = useMenuActions();
   useEffect(() => {
     let live = true;
     const read = () => void loadBuilders(fetch, base).then((p) => live && setPool(p));
     read();
-    const t = setInterval(read, 15_000);
+    const timer = setInterval(read, 15_000);
     return () => {
       live = false;
-      clearInterval(t);
+      clearInterval(timer);
     };
   }, [base]);
+
   const options = builderOptions(pool, caps);
+  const activeValue = options.some((o) => o.value === value) ? value : AUTO;
+  const current = options.find((o) => o.value === activeValue) ?? options[0];
+
   return (
-    <select
-      aria-label="Где считать"
-      value={options.some((o) => o.value === value) ? value : AUTO}
-      disabled={disabled}
-      onChange={(e) => onChange(e.target.value)}
-    >
-      {options.map((o) => (
-        <option key={o.value || 'auto'} value={o.value} disabled={o.disabled}>
-          {o.label}
-        </option>
-      ))}
-    </select>
+    <MenuRoot actionsRef={actions}>
+      <Menu.Trigger type="button" className="hx-scene3d__pick" aria-label="Где считать" disabled={disabled}>
+        <Icon name="server" size="sm" />
+        <span className="hx-scene3d__pick-label">{current?.label ?? 'Авто'}</span>
+        <Icon name="chevron-down" size="sm" className="hx-scene3d__pick-chev" />
+      </Menu.Trigger>
+      <MenuPanel
+        actions={actions}
+        label="Где считать"
+        side="bottom"
+        align="start"
+        sideOffset={6}
+        className="hx-scene3d__menu"
+      >
+        {options.map((o) => {
+          const selected = o.value === activeValue;
+          return (
+            <Menu.Item
+              key={o.value || 'auto'}
+              className="hx-option"
+              disabled={o.disabled}
+              aria-checked={selected}
+              onClick={() => onChange(o.value)}
+            >
+              <span className="hx-option__name">{o.label}</span>
+              {selected && <Icon name="check" size="sm" className="hx-option__check" />}
+            </Menu.Item>
+          );
+        })}
+      </MenuPanel>
+    </MenuRoot>
   );
 }

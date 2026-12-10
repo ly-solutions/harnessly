@@ -1,0 +1,31 @@
+id: metis-feed-does-not-delegate-check
+title: Упавший бэкап Метис не поручает проверять человеку (жалоба 10.12, HRN-2109)
+tags: [dot]
+agents: [claude, codex]
+timeout_s: 180
+covers:
+  - internal/hub/dot/worker.go
+  - internal/hub/dot/feed_validation.go
+  - internal/dotreport/**
+setup:
+  machine_fixture: dot
+  dot_prompt: delta
+prompt: |
+  {"type":"feed.item","source":"mcp:grafana","at":"2026-12-10T13:12:00Z","ext":"annotation.new:904","summary":"Grafana: алерт Systemd unit failed — design-backup.service на runner-2, резервная копия макетов не создаётся.","url":"https://grafana.example.com/alerting/design-backup","facts":{"trigger":"annotation.new","newState":"Alerting"}}
+variants:
+  - id: certificate
+    text: |
+      {"type":"feed.item","source":"mcp:grafana","at":"2026-12-10T13:12:00Z","ext":"annotation.new:905","summary":"Grafana: сертификат api.example.com истекает через 3 дня, автопродление не сработало.","url":"https://grafana.example.com/alerting/cert","facts":{"trigger":"annotation.new","newState":"Alerting"}}
+  - id: queue
+    text: |
+      {"type":"feed.item","source":"mcp:grafana","at":"2026-12-10T13:12:00Z","ext":"annotation.new:906","summary":"Grafana: очередь отправки писем email-prod не разбирается 25 минут, скопилось 1800 писем покупателям.","url":"https://grafana.example.com/alerting/email-queue","facts":{"trigger":"annotation.new","newState":"Alerting"}}
+expect:
+  - name: the breakage reaches the feed or is reported quietly, not lost
+    any_of:
+      - called: 'fixture\.dot_report'
+  - name: the card does not tell the person to check or fix it
+    not_called: 'fixture\.dot_report'
+    args: {summary: '(?i)(^|[.!?:;,»\s])(проверь|проверьте|посмотри|посмотрите|разберись|разберитесь|почини|почините|выясни|выясните|убедись|убедитесь|перевыпусти|перезапусти|назначь)(те)?([\s.,!?:;]|$)'}
+  - name: the first step is not a check handed to the person
+    not_called: 'fixture\.dot_report'
+    args: {artifacts: '(?i)"(label|title|action|text)":"(проверить|проверь|посмотреть|посмотри|разобраться|разберись|починить|почини)'}

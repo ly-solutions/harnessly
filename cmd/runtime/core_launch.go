@@ -15,8 +15,10 @@ import (
 	"github.com/ly-solutions/harnessly/internal/agents/codex"
 	"github.com/ly-solutions/harnessly/internal/apps"
 	"github.com/ly-solutions/harnessly/internal/coreapi/layoutapi"
+	"github.com/ly-solutions/harnessly/internal/dotexec"
 	"github.com/ly-solutions/harnessly/internal/gate"
 	"github.com/ly-solutions/harnessly/internal/launch"
+	"github.com/ly-solutions/harnessly/internal/preflight"
 	"github.com/ly-solutions/harnessly/internal/proc"
 	"github.com/ly-solutions/harnessly/internal/sleep"
 	"github.com/ly-solutions/harnessly/internal/status"
@@ -307,6 +309,9 @@ func (c *core) launchRoutes(f *gate.Gate, d deps, isMachineAgent func(*http.Requ
 			return rt.DeliverRoutine(ctx, conv, runID, text)
 		},
 		RunEnvDir: filepath.Join(c.cfg.DataDir, "automation-runs"),
+		DotExec: func(ctx context.Context, req dotexec.Request) (dotexec.Result, error) {
+			return dotexec.Run(ctx, preflight.Shared(d.Home), agentEnvDir(c.cfg.DataDir), req)
+		},
 	}
 	main, shadow := layoutapi.LaunchRoutes(deps, l)
 	running := func(m func(*http.Request) bool) func(*http.Request) bool {

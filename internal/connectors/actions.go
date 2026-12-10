@@ -42,6 +42,17 @@ type Pair struct {
 	Value string `json:"value"`
 }
 
+// OAuthProposal describes an OAuth sign-in that a chat card starts directly in the person's browser.
+type OAuthProposal struct {
+	CatalogID        string `json:"catalogId"`
+	Provider         string `json:"provider,omitempty"`
+	ServiceName      string `json:"serviceName,omitempty"`
+	AnotherAccountOf string `json:"anotherAccountOf,omitempty"`
+	AccountName      string `json:"accountName,omitempty"`
+	ExtraScopes      bool   `json:"extraScopes,omitempty"`
+	ServerID         string `json:"serverId,omitempty"`
+}
+
 // Proposal is an action waiting for the person's yes, as the card and the agent see it.
 type Proposal struct {
 	ID         string `json:"id"`
@@ -55,6 +66,8 @@ type Proposal struct {
 	Conv       string `json:"conv,omitempty"`
 	// Recipients are whom it reaches, as the trust keys (Action.Recipients); the card offers to trust them.
 	Recipients []string `json:"recipients,omitempty"`
+	// OAuth is set for interactive OAuth sign-in proposals started from a chat card.
+	OAuth *OAuthProposal `json:"oauth,omitempty"`
 	// Notify is By.Notify: where the push about it goes.
 	Notify    string    `json:"notify,omitempty"`
 	State     string    `json:"state"`
@@ -66,8 +79,9 @@ type pending struct {
 	p    Proposal
 	args map[string]string
 	// run is what a yes does, for a proposal that is not an action of a connection (ProposeRun).
-	run  func(ctx context.Context) (string, error)
-	done chan struct{}
+	run       func(ctx context.Context) (string, error)
+	onDecline func(Proposal)
+	done      chan struct{}
 }
 
 // Sent is a line of the journal of sends.
@@ -150,6 +164,80 @@ func (s *Service) ProposeRun(name string, title Text, args []Pair, why string, b
 		go s.OnPropose(p)
 	}
 	return p
+}
+
+// ProposeOAuth keeps an interactive OAuth sign-in proposal for the person's chat card.
+// The card starts OAuth in the person's browser via the runtime, and the OAuth callback finishes it via CompleteProposal.
+func (s *Service) ProposeOAuth(name string, title Text, args []Pair, why string, by By, oauth OAuthProposal, onDecline func(Proposal)) Proposal {
+	cp := oauth
+	p := Proposal{ID: newID("ca"), Connection: OwnService, Connector: OwnService, Name: name, Action: "oauth", Title: title,
+		Args: args, Why: oneLine(why), Conv: by.Conv, Notify: by.Notify, OAuth: &cp, State: Waiting, CreatedAt: s.now().UTC()}
+	s.mu.Lock()
+	s.expireLocked()
+	s.pending[p.ID] = &pending{p: p, onDecline: onDecline, done: make(chan struct{})}
+	s.mu.Unlock()
+	s.changed()
+	if s.OnPropose != nil {
+		go s.OnPropose(p)
+	}
+	return p
+}
+
+// GetProposal returns a waiting proposal by id.
+func (s *Service) GetProposal(id string) (Proposal, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.expireLocked()
+	w := s.pending[id]
+	if w == nil || w.p.State != Waiting {
+		return Proposal{}, false
+	}
+	return w.p, true
+}
+
+// SetProposalOAuthServer records the created pending MCP server id on a waiting OAuth proposal.
+func (s *Service) SetProposalOAuthServer(id, serverID string) error {
+	s.mu.Lock()
+	s.expireLocked()
+	w := s.pending[id]
+	if w == nil || w.p.State != Waiting || w.p.OAuth == nil {
+		s.mu.Unlock()
+		return ErrNotWaiting
+	}
+	cp := *w.p.OAuth
+	cp.ServerID = serverID
+	w.p.OAuth = &cp
+	s.mu.Unlock()
+	s.changed()
+	return nil
+}
+
+// CompleteProposal finishes a waiting OAuth proposal once sign-in succeeds or fails in the callback.
+func (s *Service) CompleteProposal(id string, ok bool, result string) error {
+	s.mu.Lock()
+	s.expireLocked()
+	w := s.pending[id]
+	if w == nil || w.p.State != Waiting {
+		s.mu.Unlock()
+		return ErrNotWaiting
+	}
+	if ok {
+		w.p.State = Done
+	} else {
+		w.p.State = Failed
+	}
+	w.p.Result = result
+	close(w.done)
+	p := w.p
+	s.mu.Unlock()
+	line := Sent{At: s.now().UTC(), Proposal: p.ID, Connection: p.Connection, Connector: p.Connector, Action: p.Action,
+		Args: p.Args, Why: p.Why, Conv: p.Conv, ApprovedBy: "person", OK: ok, Result: p.Result}
+	if jerr := s.journal(line); jerr != nil {
+		s.runner.log.Warn("journal of sends not written", "proposal", p.ID, "error", jerr)
+	}
+	s.changed()
+	s.relay(p, true)
+	return nil
 }
 
 // OwnService is the Connector of a ProposeRun made for a service of the person's own. It is shown on the page's card
@@ -324,7 +412,11 @@ func (s *Service) answer(ctx context.Context, id string, approve bool, by string
 		w.p.State = Declined
 		close(w.done)
 		p := w.p
+		cleanup := w.onDecline
 		s.mu.Unlock()
+		if cleanup != nil {
+			go cleanup(p)
+		}
 		s.changed()
 		s.relay(p, true)
 		return p, nil

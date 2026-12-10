@@ -20,13 +20,16 @@ func (s *Service) mountCases(mux *http.ServeMux) {
 	mux.Handle("GET /api/dot/rail", s.d.Require(s.withGate(s.handleRail)))
 	mux.Handle("GET /api/dot/cases/questions", s.d.Require(s.withGate(s.handleCaseQuestions)))
 	mux.Handle("GET /api/dot/cases/missed", s.d.Require(s.withGate(s.handleMissedCases)))
+	mux.Handle("GET /api/dot/cases/slot-check", s.d.Require(s.withGate(s.handleSlotCheck)))
 	mux.Handle("GET /api/dot/cases/{id}", s.d.Require(s.withGate(s.handleGetCase)))
 	mux.Handle("POST /api/dot/cases/{id}/marks", s.d.Require(s.withGate(s.handleUpsertMark)))
+	mux.Handle("POST /api/dot/cases/{id}/marks/{mark}/move", s.d.Require(s.withGate(s.handleMoveMark)))
 	mux.Handle("PATCH /api/dot/cases/{id}/marks/{mark}", s.d.Require(s.withGate(s.handleMarkStatus)))
 	mux.Handle("POST /api/dot/cases/{id}/facts", s.d.Require(s.withGate(s.handleAddFact)))
 	mux.Handle("POST /api/dot/cases/{id}/keys", s.d.Require(s.withGate(s.handleAddKeys)))
 	mux.Handle("POST /api/dot/cases/{id}/members", s.d.Require(s.withGate(s.handleAddMember)))
 	mux.Handle("POST /api/dot/cases/{id}/phase", s.d.Require(s.withGate(s.handleCasePhase)))
+	mux.Handle("POST /api/dot/cases/{id}/lifecycle", s.d.Require(s.withGate(s.handleCaseLifecycle)))
 	mux.Handle("POST /api/dot/cases/{id}/attention", s.d.Require(s.withGate(s.handleCaseAttention)))
 	mux.Handle("POST /api/dot/cases/{id}/merge", s.d.Require(s.withGate(s.handleMergeCase)))
 	mux.Handle("POST /api/dot/cases/{id}/log/{entry}/undo", s.d.Require(s.withGate(s.handleUndoCaseLog)))
@@ -64,11 +67,42 @@ func (s *Service) handleCaseFocus(w http.ResponseWriter, r *http.Request, p *aut
 }
 
 func (s *Service) handleRail(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
-	rail, err := s.CaseRail(r.Context(), p.User.ID)
+	dateStr := strings.TrimSpace(r.URL.Query().Get("date"))
+	tzStr := strings.TrimSpace(r.URL.Query().Get("tz"))
+	rail, err := s.CaseRailForDate(r.Context(), p.User.ID, dateStr, tzStr)
 	if err != nil {
 		return err
 	}
 	httpx.WriteJSON(w, http.StatusOK, rail)
+	return nil
+}
+
+func (s *Service) handleSlotCheck(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	q := r.URL.Query()
+	startMs, _ := strconv.ParseInt(q.Get("startAt"), 10, 64)
+	endMs, _ := strconv.ParseInt(q.Get("endAt"), 10, 64)
+	if startMs == 0 && q.Get("start") != "" {
+		if t, err := time.Parse(time.RFC3339, q.Get("start")); err == nil {
+			startMs = t.UnixMilli()
+		}
+	}
+	if endMs == 0 && q.Get("end") != "" {
+		if t, err := time.Parse(time.RFC3339, q.Get("end")); err == nil {
+			endMs = t.UnixMilli()
+		}
+	}
+	if startMs <= 0 {
+		return httpx.Invalid("startAt", "Нужно время начала слота (startAt в unix ms или start в RFC3339)")
+	}
+	partialCal, missingCal := s.calendarCoverage(r.Context(), p.User.ID)
+	if q.Get("calendarPartial") == "1" {
+		partialCal = true
+	}
+	out, err := s.checkUTCSlotOverlapsWithCoverage(r.Context(), p.User.ID, startMs, endMs, q.Get("excludeMarkId"), partialCal, missingCal)
+	if err != nil {
+		return err
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
 	return nil
 }
 
@@ -130,6 +164,40 @@ func (s *Service) handleUpsertMark(w http.ResponseWriter, r *http.Request, p *au
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"mark": out, "moved": moved})
 	return nil
+}
+
+func (s *Service) handleMoveMark(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	var in struct {
+		markInput
+		CascadeReview bool `json:"cascadeReview,omitempty"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	m, err := s.markOfInput(in.markInput)
+	if err != nil {
+		return caseErr(err)
+	}
+	out, err := s.MoveMark(r.Context(), p.User.ID, r.PathValue("mark"), m, in.Why, "", in.CascadeReview)
+	if err != nil {
+		return caseErr(err)
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"mark": out})
+	return nil
+}
+
+func (s *Service) handleCaseLifecycle(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+	var in struct {
+		Lifecycle string `json:"lifecycle"`
+		Why       string `json:"why"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	if err := s.SetCaseLifecycle(r.Context(), p.User.ID, r.PathValue("id"), in.Lifecycle, in.Why, "person"); err != nil {
+		return caseErr(err)
+	}
+	return s.handleGetCase(w, r, p)
 }
 
 func (s *Service) handleMarkStatus(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
@@ -357,6 +425,21 @@ func (s *Service) HandleCaseCall(ctx context.Context, userID string, c CaseCall)
 			}
 		}
 		return nil, httpx.New(http.StatusNotFound, "mark_not_found", "Отметка не найдена")
+	case "move-mark":
+		if c.Mark == nil || c.MarkID == "" {
+			return nil, httpx.Invalid("mark", "Нужны markId и новая отметка")
+		}
+		m, err := s.markOfInput(*c.Mark)
+		if err != nil {
+			return nil, caseErr(err)
+		}
+		out, err := s.MoveMark(ctx, userID, c.MarkID, m, firstNonEmpty(c.Mark.Why, c.Why), "", false)
+		return map[string]any{"mark": out}, caseErr(err)
+	case "lifecycle":
+		if err := s.SetCaseLifecycle(ctx, userID, c.ID, c.Text, c.Why, "person"); err != nil {
+			return nil, caseErr(err)
+		}
+		return get()
 	case "fact":
 		if c.Fact == nil {
 			return nil, httpx.Invalid("fact", "Нужен пункт")

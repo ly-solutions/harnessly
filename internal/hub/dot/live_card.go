@@ -94,7 +94,7 @@ func (s *Service) publishCaseCard(ctx context.Context, r WorkerRun, c Case, in M
 			_, err := s.appendCaseLog(ctx, q, r.UserID, c.ID, CaseLogEntry{Kind: "card_seen", Ref: ref, RunID: r.ID, Summary: c.State.Resolution}, nil)
 			return err
 		}
-		m := s.caseCardContent(c, r, event, in, old, outcome, primary)
+		m := s.caseCardContent(ctx, c, r, event, in, old, outcome, primary)
 		if outcome == alertRepeat {
 			_, err := q.Exec(ctx, `UPDATE dot_messages SET body=? WHERE id=? AND user_id=?`, m.Body, old.ID, r.UserID)
 			return err
@@ -173,13 +173,41 @@ func (s *Service) publishCaseCard(ctx context.Context, r WorkerRun, c Case, in M
 	return published, err
 }
 
-func (s *Service) caseCardContent(c Case, r WorkerRun, event BusDeltaContext, in, old Message, outcome string, primary bool) Message {
+func (s *Service) caseCardContent(ctx context.Context, c Case, r WorkerRun, event BusDeltaContext, in, old Message, outcome string, primary bool) Message {
 	m := in
 	m.WatchItemID = c.ID
 	m.UserID = r.UserID
 	m.Role = RoleDot
 	if !primary {
 		m = old
+		// Never reset or overwrite a finalized (confirmed/executing/approved) prepared action card.
+		if !isCardActionFinalized(old.CardAction) {
+			if in.CardAction != "" {
+				m.CardAction = in.CardAction
+				if strings.EqualFold(in.CardAction, CardActionHide) {
+					m.CardHidden = true
+					m.PreparedAction = nil
+				} else if strings.EqualFold(in.CardAction, CardActionReplaceWithOutcome) {
+					m.Actions = nil
+					m.PreparedAction = nil
+				}
+			}
+			if in.PreparedAction != nil && !m.CardHidden {
+				m.PreparedAction = s.normalizePreparedActionForUser(ctx, m.UserID, in.PreparedAction)
+			}
+		}
+	}
+	if primary {
+		if m.PreparedAction != nil {
+			m.PreparedAction = s.normalizePreparedActionForUser(ctx, m.UserID, m.PreparedAction)
+		}
+		if strings.EqualFold(m.CardAction, CardActionHide) {
+			m.CardHidden = true
+			m.PreparedAction = nil
+		} else if strings.EqualFold(m.CardAction, CardActionReplaceWithOutcome) {
+			m.Actions = nil
+			m.PreparedAction = nil
+		}
 	}
 	switch outcome {
 	case alertRepeat, alertResolved:
@@ -245,5 +273,8 @@ func protectCaseActions(old Message, m *Message) bool {
 }
 
 func sameCardContent(a, b Message) bool {
-	return a.Body == b.Body && a.StepNote == b.StepNote && a.Area == b.Area && a.Importance == b.Importance && a.ImportanceWhy == b.ImportanceWhy && reflect.DeepEqual(a.Attachment, b.Attachment) && reflect.DeepEqual(a.Result, b.Result) && (len(a.Actions) == 0 && len(b.Actions) == 0 || reflect.DeepEqual(a.Actions, b.Actions))
+	return a.Body == b.Body && a.StepNote == b.StepNote && a.Area == b.Area && a.Importance == b.Importance && a.ImportanceWhy == b.ImportanceWhy &&
+		a.CardHidden == b.CardHidden && a.CardAction == b.CardAction && reflect.DeepEqual(a.PreparedAction, b.PreparedAction) &&
+		reflect.DeepEqual(a.Attachment, b.Attachment) && reflect.DeepEqual(a.Result, b.Result) &&
+		(len(a.Actions) == 0 && len(b.Actions) == 0 || reflect.DeepEqual(a.Actions, b.Actions))
 }

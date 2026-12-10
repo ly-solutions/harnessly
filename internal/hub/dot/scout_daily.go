@@ -138,7 +138,7 @@ func (s *Service) dailyScoutAccounts(ctx context.Context, owner string, now time
 		}
 		if noisy[c.Connection] {
 			entry.Noise = true
-			entry.Reasons = append(entry.Reasons, "у событий мало подтверждений или несколько помечены «Не моё»")
+			entry.Reasons = append(entry.Reasons, "у событий мало подтверждений или несколько человек убрал как лишние")
 		}
 		// What already watches this service counts whichever connection or hand it came from.
 		available := map[string]bool{}

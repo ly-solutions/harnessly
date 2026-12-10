@@ -3,6 +3,8 @@
 // (live scenes or the published MP4), «Комментировать», «Стиль», «Собрать MP4» and «Поделиться».
 import { t } from '@/next/i18n';
 import Icon from '@/next/ui/icon';
+import Tooltip from '@/next/ui/tooltip';
+import { SIDE } from '@/next/ui/hover-intent';
 import StudioBar from '@/next/features/designly/studio-bar';
 import type { ISiteMode } from '@/next/features/designly/site-view';
 import { RENDER_BADGE, type TRenderBadge } from '@/next/features/designly/video/video-model';
@@ -17,7 +19,7 @@ export interface IVideoBarProps {
   title: string;
   /** The place: «Сцена 3 · 0:12». */
   crumb: string;
-  onBack: () => void;
+  onBack?: () => void;
   /** Absent in the chat's sidebar: the chat is the host's. */
   onPanel?: () => void;
   panelOn: boolean;
@@ -49,41 +51,29 @@ interface IBarButtonProps {
   icon: string;
   label: string;
   pressed?: boolean;
-  primary?: boolean;
   disabled?: boolean;
+  className?: string;
+  align?: 'start' | 'end';
   /** A small mark on the icon: the render is outdated. */
   mark?: boolean;
-  text?: boolean;
   onClick?: () => void;
 }
 
-const BarButton = ({
-  k,
-  icon,
-  label,
-  pressed,
-  primary,
-  disabled,
-  mark,
-  text = true,
-  onClick,
-}: IBarButtonProps) => (
-  <button
-    type="button"
-    className="hx-btn"
-    data-variant={primary ? 'primary' : 'ghost'}
-    data-size="sm"
-    data-shape={text ? undefined : 'icon'}
-    data-k={k}
-    data-mark={mark ? '1' : undefined}
-    aria-label={label}
-    aria-pressed={pressed}
-    disabled={disabled}
-    onClick={onClick}
-  >
-    <Icon name={icon} />
-    {text && <span className="hx-deck-lbl">{label}</span>}
-  </button>
+const BarButton = ({ k, icon, label, pressed, disabled, className, mark, onClick }: IBarButtonProps) => (
+  <Tooltip label={label} side={SIDE.bottom} disabled={disabled}>
+    <button
+      type="button"
+      className={className ? `hx-head-btn ${className}` : 'hx-head-btn'}
+      data-k={k}
+      data-mark={mark ? '1' : undefined}
+      aria-label={label}
+      aria-pressed={pressed}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      <Icon name={icon} />
+    </button>
+  </Tooltip>
 );
 
 const VideoBar = (p: IVideoBarProps) => (
@@ -91,25 +81,9 @@ const VideoBar = (p: IVideoBarProps) => (
     className="hx-deck__bar hx-video__bar"
     mode={p.mode}
     beforeMode={
-      <>
-        <BarButton
-          k="back"
-          icon="arrow-left"
-          label={t('next.video.shell.back')}
-          text={false}
-          onClick={p.onBack}
-        />
-        {p.onPanel && !p.viewing && (
-          <BarButton
-            k="panel"
-            icon="panel-left"
-            label={t('next.video.shell.panel')}
-            text={false}
-            pressed={p.panelOn}
-            onClick={p.onPanel}
-          />
-        )}
-      </>
+      p.onBack ? (
+        <BarButton k="back" icon="arrow-left" label={t('next.video.shell.back')} onClick={p.onBack} />
+      ) : undefined
     }
     address={{
       className: 'hx-deck__addr',
@@ -192,23 +166,23 @@ const VideoBar = (p: IVideoBarProps) => (
           <ProjectDownloadMenu
             items={p.downloads}
             trigger={
-              <button
-                type="button"
-                className="hx-btn"
-                data-variant="ghost"
-                data-size="sm"
-                data-shape="icon"
-                data-k="download"
-                aria-label={t('next.download.label')}
-              >
-                <Icon name="download" />
-              </button>
+              <Tooltip label={t('next.download.label')} side={SIDE.bottom}>
+                <button
+                  type="button"
+                  className="hx-head-btn"
+                  data-k="download"
+                  aria-label={t('next.download.label')}
+                >
+                  <Icon name="download" />
+                </button>
+              </Tooltip>
             }
           />
         )}
         <BarButton
           k="share"
-          icon="link"
+          icon="share"
+          className="hx-browser__share"
           label={t('next.video.shell.share')}
           pressed={p.shareOn}
           disabled={!p.onShare}

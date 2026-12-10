@@ -3,13 +3,11 @@ package agent
 import (
 	"context"
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/ly-solutions/harnessly/internal/agents"
+	"github.com/ly-solutions/harnessly/internal/dotexec"
 	"github.com/ly-solutions/harnessly/internal/dotreport"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
 )
@@ -18,8 +16,6 @@ import (
 // run the sorting through `codex exec --sandbox read-only` instead. Codex's own sandbox is the boundary, nothing is
 // asked, and the run has no network, so it cannot call `dot report`: its last message is one JSON object, and the agent,
 // which is not in the sandbox, hands it to the same `dot report` the Claude runs use.
-
-const codexExecDefaultTimeout = 15 * time.Minute
 
 // codexReportFlags are the options of `dot report` a read-only exec run (Codex or Antigravity) may set;
 // nothing else of its message becomes an argument.
@@ -71,15 +67,14 @@ func codexFailureCode(stderr string, timedOut bool) string {
 
 // opCodexExec is the start of a read-only run on Codex: the run goes on in the background and reports for itself.
 func (h *hub) opCodexExec(req map[string]json.RawMessage, runID, resultToken string) (any, func(), error) {
-	return h.startReadOnlyExec(req, runID, resultToken, hubproto.ProviderCodex, "Codex", "codex_failed",
-		codexFailureCode, func(dir, model, promptFile, answerFile, errFile string) string {
-			return codexExecScript(h.a.cfg.EnvDir, dir, model, promptFile, answerFile, errFile)
-		})
+	var effort string
+	_ = json.Unmarshal(req["effort"], &effort)
+	effort = strings.TrimSpace(effort)
+	return h.startReadOnlyExec(req, runID, resultToken, hubproto.ProviderCodex, "Codex", "codex_failed", effort, codexFailureCode)
 }
 
-func (h *hub) startReadOnlyExec(req map[string]json.RawMessage, runID, resultToken, provider, label, failCode string,
-	classify func(stderr string, timedOut bool) string,
-	buildScript func(dir, model, promptFile, answerFile, errFile string) string) (any, func(), error) {
+func (h *hub) startReadOnlyExec(req map[string]json.RawMessage, runID, resultToken, provider, label, failCode, effort string,
+	classify func(stderr string, timedOut bool) string) (any, func(), error) {
 	if h.a.cfg.DotReport == nil {
 		return nil, nil, hubproto.Errf(hubproto.CodeUnsupported, "this agent cannot report a %s run", label)
 	}
@@ -96,7 +91,7 @@ func (h *hub) startReadOnlyExec(req map[string]json.RawMessage, runID, resultTok
 	model, _ := field[string](req, "model")
 	timeout, _ := field[int](req, "timeoutSec")
 	if timeout <= 0 {
-		timeout = int(codexExecDefaultTimeout.Seconds())
+		timeout = int(dotexec.DefaultTimeout.Seconds())
 	}
 	env, _ := field[map[string]string](req, "env")
 	run := map[string]string{}
@@ -115,14 +110,45 @@ func (h *hub) startReadOnlyExec(req map[string]json.RawMessage, runID, resultTok
 	}
 	h.a.mu.Unlock()
 	h.audit.Record(opConversationsStart, true, map[string]any{"runId": runID, "provider": provider})
-	go h.runReadOnlyExec(runID, provider, failCode, prompt, model, time.Duration(timeout)*time.Second, run, classify, buildScript)
+	go h.runReadOnlyExec(runID, failCode, dotexec.Request{Provider: provider, Model: model, Effort: effort, Prompt: prompt, TimeoutSec: timeout}, run, classify)
 	return map[string]any{"conversationId": ""}, nil, nil
 }
 
-func (h *hub) runReadOnlyExec(runID, provider, failCode, prompt, model string, timeout time.Duration, env map[string]string,
-	classify func(stderr string, timedOut bool) string,
-	buildScript func(dir, model, promptFile, answerFile, errFile string) string) {
-	ctx, cancel := context.WithTimeout(h.ctx, timeout)
+type runTelemetryData struct {
+	provider string
+	raw      string
+}
+
+// execReadOnly runs the CLI in the runtime next door: the agent's service may not write to the person's home, and Codex
+// and Antigravity do not start without their state folder there. A runtime that has no such route (it may be
+// older than the agent) or did not answer leaves the run to the agent itself, as before.
+func (h *hub) execReadOnly(ctx context.Context, runID string, req dotexec.Request) (dotexec.Result, error) {
+	within := time.Duration(req.TimeoutSec) * time.Second
+	if deadline, ok := ctx.Deadline(); ok {
+		within = time.Until(deadline)
+		req.TimeoutSec = max(1, int(within.Seconds()))
+	}
+	raw, err := h.a.callRuntimeWithin(h.a.cfg.RuntimePlatformAPI+dotexec.Route, req, within+execAnswerGrace)
+	if err == nil {
+		var res dotexec.Result
+		if err = json.Unmarshal(raw, &res); err == nil {
+			return res, nil
+		}
+	}
+	if ctx.Err() != nil {
+		return dotexec.Result{Failed: true, TimedOut: true}, nil
+	}
+	Log("info", "the runtime did not run the exec, the agent does", F{"runId", runID}, F{"provider", req.Provider}, F{"error", clipLog(err.Error())})
+	return dotexec.Run(ctx, h.shell, h.a.cfg.EnvDir, req)
+}
+
+// execAnswerGrace is how much longer than the run itself the agent waits for the runtime's answer about it.
+const execAnswerGrace = 15 * time.Second
+
+func (h *hub) runReadOnlyExec(runID, failCode string, req dotexec.Request, env map[string]string,
+	classify func(stderr string, timedOut bool) string) {
+	provider, prompt := req.Provider, req.Prompt
+	ctx, cancel := context.WithTimeout(h.ctx, time.Duration(req.TimeoutSec)*time.Second)
 	defer cancel()
 	failed := func(code string) {
 		args := []string{"dot", "report", "--error=" + code, "--outcome=quiet"}
@@ -130,40 +156,42 @@ func (h *hub) runReadOnlyExec(runID, provider, failCode, prompt, model string, t
 			Log("warn", "exec run failure not reported", F{"runId", runID}, F{"provider", provider}, F{"status", status}, F{"out", clipLog(out)})
 		}
 	}
-	dir, err := os.MkdirTemp("", "dot-"+provider+"-")
-	if err != nil {
-		failed(failCode)
-		return
-	}
-	defer os.RemoveAll(dir)
-	promptFile, answerFile, errFile := filepath.Join(dir, "prompt.txt"), filepath.Join(dir, "answer.txt"), filepath.Join(dir, "stderr.txt")
-	curPrompt := prompt
+	defer func() {
+		h.a.mu.Lock()
+		delete(h.a.runTelemetry, runID)
+		h.a.mu.Unlock()
+	}()
 	// Allow up to 2 attempts: initial run + 1 correction turn when dot report returns validator feedback.
 	for attempt := 0; attempt < 2; attempt++ {
-		if err := os.WriteFile(promptFile, []byte(curPrompt), 0o600); err != nil {
+		res, err := h.execReadOnly(ctx, runID, req)
+		if err != nil {
+			Log("warn", "exec run not started", F{"runId", runID}, F{"provider", provider}, F{"error", clipLog(err.Error())})
 			failed(failCode)
 			return
 		}
-		_ = os.Remove(answerFile)
-		_ = os.Remove(errFile)
-		res, err := h.shell.RunLogin(ctx, buildScript(dir, model, promptFile, answerFile, errFile))
-		stderr, _ := os.ReadFile(errFile)
-		if err != nil || res.Exit != 0 {
-			code := classify(string(stderr), ctx.Err() != nil)
-			Log("warn", "exec run failed", F{"runId", runID}, F{"provider", provider}, F{"code", code}, F{"exit", res.Exit}, F{"stderr", clipLog(string(stderr))})
+		if res.Failed {
+			code := classify(res.Stderr, res.TimedOut)
+			Log("warn", "exec run failed", F{"runId", runID}, F{"provider", provider}, F{"code", code}, F{"exit", res.Exit}, F{"stderr", clipLog(res.Stderr)})
 			failed(code)
 			return
 		}
-		answer, _ := os.ReadFile(answerFile)
-		args, ok := codexReportArgs(string(answer))
+		args, ok := codexReportArgs(res.Answer)
 		if !ok {
 			if attempt == 0 {
-				curPrompt = prompt + "\n\nТвой предыдущий ответ не содержал корректный JSON-объект с полями отчёта. Верни ПОСЛЕДНИМ сообщением один JSON-объект без пояснений."
+				req.Prompt = prompt + "\n\nТвой предыдущий ответ не содержал корректный JSON-объект с полями отчёта. Верни ПОСЛЕДНИМ сообщением один JSON-объект без пояснений."
 				continue
 			}
-			Log("warn", "exec run gave no json report", F{"runId", runID}, F{"provider", provider}, F{"answer", clipLog(string(answer))})
+			Log("warn", "exec run gave no json report", F{"runId", runID}, F{"provider", provider}, F{"answer", clipLog(res.Answer)})
 			failed(failCode)
 			return
+		}
+		if res.Telemetry != "" {
+			h.a.mu.Lock()
+			if h.a.runTelemetry == nil {
+				h.a.runTelemetry = map[string]runTelemetryData{}
+			}
+			h.a.runTelemetry[runID] = runTelemetryData{provider: provider, raw: res.Telemetry}
+			h.a.mu.Unlock()
 		}
 		status, out := h.a.cfg.DotReport(args, env)
 		if status == 0 {
@@ -171,29 +199,12 @@ func (h *hub) runReadOnlyExec(runID, provider, failCode, prompt, model string, t
 		}
 		Log("warn", "exec run report refused", F{"runId", runID}, F{"provider", provider}, F{"attempt", attempt + 1}, F{"status", status}, F{"out", clipLog(out)})
 		if attempt == 0 && strings.Contains(out, "Отчёт не принят") {
-			curPrompt = prompt + "\n\n" + strings.TrimSpace(out) + "\nИсправь перечисленные замечания и верни ПОСЛЕДНИМ сообщением один исправленный JSON-объект без пояснений."
+			req.Prompt = prompt + "\n\n" + strings.TrimSpace(out) + "\nИсправь перечисленные замечания и верни ПОСЛЕДНИМ сообщением один исправленный JSON-объект без пояснений."
 			continue
 		}
 		failed(failCode)
 		return
 	}
-}
-
-// codexExecScript is `codex exec` in Codex's read-only sandbox, with nothing asked, in an empty folder, reading the
-// prompt from a file and writing its last message to another.
-func codexExecScript(envDir, dir, model, promptFile, answerFile, errFile string) string {
-	args := []string{"codex", "exec", "--sandbox", "read-only", "-c", `approval_policy="never"`, "--skip-git-repo-check",
-		"--ephemeral", "-C", dir, "-o", answerFile}
-	if model != "" {
-		args = append(args, "-m", model)
-	}
-	args = append(args, "-")
-	quoted := make([]string, len(args))
-	for i, a := range args {
-		quoted[i] = agents.ShellQuote(a)
-	}
-	return agents.EnvSourcePrefix(envDir, agents.Codex) + strings.Join(quoted, " ") + " <" + agents.ShellQuote(promptFile) +
-		" >/dev/null 2>" + agents.ShellQuote(errFile)
 }
 
 func clipLog(s string) string {

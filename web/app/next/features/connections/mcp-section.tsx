@@ -11,6 +11,7 @@ import {
   type IMcpAuthStart,
   type IMcpList,
   type IMcpServer,
+  type IMcpSignInOptions,
   type IOwnServiceInput,
 } from '@/next/features/connections/mcp-api';
 import { ConnectForm, type TConnectMcp, type TProbeResult } from '@/next/features/connections/mcp-catalog';
@@ -54,7 +55,7 @@ export interface IMcpSectionProps extends IMcpActions {
   onAdd: (input: IMcpAddInput) => Promise<TAddResult>;
   /** Makes an API or a local server of the person's own from the form (the keys typed go to the safe). */
   onAddOwn?: (input: IOwnServiceInput, values: Readonly<Record<string, string>>) => Promise<TAddResult>;
-  onSignIn: (id: string) => Promise<TSignInStart>;
+  onSignIn: (id: string, options?: IMcpSignInOptions) => Promise<TSignInStart>;
   /** Reads the list again; its answer replaces the page's. */
   onRefresh: () => Promise<void>;
   /** The triggers of a connected server. */
@@ -68,6 +69,10 @@ const NEXT = { signIn: 'signIn', token: 'token', none: 'none' } as const;
 type TNext = (typeof NEXT)[keyof typeof NEXT];
 
 const nextStep = (added: IMcpAdded): TNext => {
+  if (added.server.auth === MCP_AUTH.oauth) {
+    if (added.authStart !== null && added.authStart.oauthUnavailable) return NEXT.token;
+    return needsPerson(added.server) ? NEXT.signIn : NEXT.none;
+  }
   // A local server or an API has no sign-in: its keys went with the request.
   if (isKeyed(added.server)) return NEXT.none;
   const start: IMcpAuthStart | null = added.authStart;
@@ -157,7 +162,11 @@ const McpSection = ({
       const next = nextStep(got);
       if (input.anotherAccountOf !== undefined) onOpen(got.server.id);
       if (next === NEXT.signIn) {
-        void start(got.server.id, slot);
+        const signInOpts: IMcpSignInOptions | undefined =
+          input.oauthClient !== undefined
+            ? { clientId: input.oauthClient.clientId, clientSecret: input.oauthClient.clientSecret }
+            : undefined;
+        void start(got.server.id, slot, signInOpts);
         return null;
       }
       release(slot);
@@ -204,6 +213,14 @@ const McpSection = ({
           ask={ask}
           onBack={() => onOpen(null)}
           allowAnotherAccount={catalogOnly}
+          siblings={
+            service.server !== null && service.server.catalogId !== ''
+              ? mcp.servers.filter(
+                  (other) => other.id !== service.server?.id && other.catalogId === service.server?.catalogId,
+                )
+              : []
+          }
+          onOpenAccount={(id) => onOpen(id)}
           triggers={triggers}
         />
       )}

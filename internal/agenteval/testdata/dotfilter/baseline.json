@@ -4,9 +4,7 @@
   "models": {
     "batch:chat": "openai/gpt-6-luna",
     "batch:muted": "openai/gpt-6-luna",
-    "filter:A": "anthropic/claude-haiku-5.5+think",
-    "filter:B": "openai/gpt-6-luna",
-    "filter:chat": "anthropic/claude-haiku-5.5"
+    "filter:A": "anthropic/claude-haiku-5.5+think"
   },
   "k": 3,
   "scores": {
@@ -44,36 +42,6 @@
       "telegram-noise": 0.893,
       "tracker-important": 1,
       "tracker-noise": 0.84
-    },
-    "filter:B": {
-      "all": 0.819,
-      "calendar-important": 0.68,
-      "calendar-noise": 0.867,
-      "crm-important": 0.92,
-      "crm-noise": 0.96,
-      "errors-important": 1,
-      "errors-noise": 0.347,
-      "grafana-important": 1,
-      "grafana-noise": 0.427,
-      "telegram-important": 1,
-      "telegram-noise": 0.84,
-      "tracker-important": 1,
-      "tracker-noise": 0.787
-    },
-    "filter:chat": {
-      "all": 0.768,
-      "calendar-important": 1,
-      "calendar-noise": 0.147,
-      "crm-important": 1,
-      "crm-noise": 0.987,
-      "errors-important": 1,
-      "errors-noise": 0.333,
-      "grafana-important": 1,
-      "grafana-noise": 0.32,
-      "telegram-important": 1,
-      "telegram-noise": 0.88,
-      "tracker-important": 1,
-      "tracker-noise": 0.547
     }
   },
   "costUsd": 0.1435,

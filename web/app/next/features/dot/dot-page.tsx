@@ -24,7 +24,10 @@ import {
   fetchDotState,
   openDotMessage,
   pinDotMessage,
+  addDotCardTag,
+  confirmDotPreparedAction,
   markDotMessage,
+  removeDotCardTag,
   snoozeCaseAlert,
   type TDotFeedback,
   pauseDotWatch,
@@ -52,7 +55,6 @@ import '@/next/features/dot/dot.css';
 /** The marks a card takes, in the order its menu shows them. */
 const DOT_FEEDBACK: { key: TDotFeedback; label: string }[] = [
   { key: 'important', label: 'Важно' },
-  { key: 'not_mine', label: 'Не моё' },
   { key: 'not_interesting', label: 'Не интересно' },
   { key: 'duplicate', label: 'Дубликат' },
   { key: 'known', label: 'Уже знаю' },
@@ -222,6 +224,29 @@ function SettingsRow({ label, hint, value }: { label: string; hint?: string; val
       <span>{value}</span>
     </div>
   );
+}
+
+const QUICK_CARD_TAGS: { key: string; emoji: string; label: string }[] = [
+  { key: 'like', emoji: '👍', label: 'Полезно' },
+  { key: 'dislike', emoji: '👎', label: 'Лишнее' },
+  { key: 'important', emoji: '🔥', label: 'Важно' },
+  { key: 'work', emoji: '💼', label: 'Работа' },
+  { key: 'life', emoji: '🏠', label: 'Личное' },
+  { key: 'later', emoji: '🔖', label: 'Позже' },
+];
+
+function cardTagDisplay(tag: string): { emoji: string; label: string } {
+  const found = QUICK_CARD_TAGS.find((t) => t.key === tag);
+  if (found) return { emoji: found.emoji, label: found.label };
+  return { emoji: '🏷️', label: tag.replace(/^custom:/, '') };
+}
+
+function clientTimeZone(): string | undefined {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
@@ -464,12 +489,13 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
   // Focus rail («Алерты», «Сегодня», «Регулярные задачи») and «Сейчас важно» from cases.
   const [focus, setFocus] = useState<ICaseFocus | null>(null);
   const [rail, setRail] = useState<IDotRail | null>(null);
+  const [railDate, setRailDate] = useState<string | null>(null);
   const [railRoutines, setRailRoutines] = useState<IDotRoutine[]>([]);
   const [railRuns, setRailRuns] = useState<IDotRoutineRun[]>([]);
   const feedVersion = `${messages.length}:${messages[messages.length - 1]?.id ?? ''}`;
   const reloadRail = useCallback(() => {
     let live = true;
-    fetchDotRail()
+    fetchDotRail(railDate, clientTimeZone())
       .then((next) => {
         if (!live) return;
         const normalizedFocus: ICaseFocus = {
@@ -477,6 +503,10 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
           items: next.focus?.items ?? [],
         };
         setRail({
+          date: next.date,
+          tz: next.tz,
+          isToday: next.isToday,
+          calendarPartial: next.calendarPartial,
           alerts: next.alerts ?? [],
           today: next.today ?? [],
           focus: normalizedFocus,
@@ -495,7 +525,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
     return () => {
       live = false;
     };
-  }, []);
+  }, [railDate]);
   useEffect(() => reloadRail(), [feedVersion, reloadRail]);
   useEffect(() => {
     let live = true;
@@ -556,7 +586,66 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
     }
   };
   const noise = messages.filter(isDigestNoise);
-  const visible = messages.filter((m) => m.attachment?.kind !== 'scout_summary' && !isDigestNoise(m));
+  const [tagFilter, setTagFilter] = useState<string[]>([]);
+  const [tagMatchMode, setTagMatchMode] = useState<'and' | 'or'>('and');
+  const [openReactFor, setOpenReactFor] = useState<string | null>(null);
+  const [becChecked, setBecChecked] = useState<Record<string, boolean>>({});
+  const [busyPrepared, setBusyPrepared] = useState<string | null>(null);
+  const toggleCardTag = async (m: IDotMessage, tagKey: string) => {
+    const active = m.tags?.some((t) => t.tag === tagKey) ?? false;
+    try {
+      const res = active ? await removeDotCardTag(m.id, tagKey) : await addDotCardTag(m.id, tagKey);
+      setState((prev) =>
+        prev
+          ? {
+              ...prev,
+              messages: prev.messages.map((item) => (item.id === m.id ? { ...item, tags: res.tags } : item)),
+            }
+          : prev,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Не удалось обновить тег');
+    }
+  };
+  const confirmPrepared = async (m: IDotMessage, verifiedOverride = false) => {
+    if (!m.preparedAction || busyPrepared === m.id) return;
+    setBusyPrepared(m.id);
+    try {
+      const res = await confirmDotPreparedAction(m.id, m.preparedAction.idempotencyKey, verifiedOverride);
+      setState((prev) =>
+        prev
+          ? {
+              ...prev,
+              messages: prev.messages.map((item) =>
+                item.id === m.id
+                  ? {
+                      ...item,
+                      cardAction: res.status || (res.executed ? 'prepared_confirmed' : 'prepared_approved'),
+                      preparedAction: res.preparedAction ?? item.preparedAction,
+                    }
+                  : item,
+              ),
+            }
+          : prev,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Не удалось подтвердить действие');
+    } finally {
+      setBusyPrepared(null);
+    }
+  };
+  const baseVisible = messages.filter(
+    (m) => m.attachment?.kind !== 'scout_summary' && !isDigestNoise(m) && !m.cardHidden,
+  );
+  const usedTags = Array.from(new Set(baseVisible.flatMap((m) => (m.tags ?? []).map((t) => t.tag))));
+  const visible =
+    tagFilter.length === 0
+      ? baseVisible
+      : baseVisible.filter((m) =>
+          tagMatchMode === 'or'
+            ? tagFilter.some((t) => m.tags?.some((ct) => ct.tag === t))
+            : tagFilter.every((t) => m.tags?.some((ct) => ct.tag === t)),
+        );
   const heads = visible.map((message, index) => {
     while (index > 0 && sameDotTurn(visible[index - 1], visible[index])) index--;
     return visible[index] ?? message;
@@ -883,7 +972,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
       openAttachment(m.attachment);
     } else if (act.kind === 'open_routine' && act.payload) {
       goTo({ kind: ROUTE.routines, id: act.payload });
-    } else if (['watch_offer', 'ack', 'dismiss', 'not_mine'].includes(act.kind ?? '')) {
+    } else if (['watch_offer', 'ack', 'dismiss'].includes(act.kind ?? '')) {
       void handleAction(m, act.id);
     } else if (act.kind === 'send_tg' && m.attachment?.kind === 'draft' && m.attachment.preview?.trim()) {
       const edited = draftEdits[m.id];
@@ -961,6 +1050,53 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
       <div className="hx-dot__column hx-dot__priority">
         <DotNow messages={visible} focus={focus} onDismiss={dismissFocus} />
         <DotDigest messages={noise} />
+        {(usedTags.length > 0 || tagFilter.length > 0) && (
+          <div
+            className="hx-dot__tagbar"
+            role="toolbar"
+            aria-label="Фильтр по тегам"
+            data-testid="dot-tag-filter"
+          >
+            {usedTags.map((t) => {
+              const meta = cardTagDisplay(t);
+              const on = tagFilter.includes(t);
+              return (
+                <button
+                  key={t}
+                  type="button"
+                  className="hx-dot__tagchip"
+                  data-active={on || undefined}
+                  aria-pressed={on}
+                  onClick={() =>
+                    setTagFilter((prev) => (prev.includes(t) ? prev.filter((x) => x !== t) : [...prev, t]))
+                  }
+                >
+                  <span>{meta.emoji}</span>
+                  <span>{meta.label}</span>
+                </button>
+              );
+            })}
+            {tagFilter.length >= 2 && (
+              <button
+                type="button"
+                className="hx-dot__tagchip"
+                title="Переключить режим фильтра (И / ИЛИ)"
+                onClick={() => setTagMatchMode((m) => (m === 'and' ? 'or' : 'and'))}
+              >
+                {tagMatchMode === 'and' ? 'Все (И)' : 'Любой (ИЛИ)'}
+              </button>
+            )}
+            {tagFilter.length > 0 && (
+              <button
+                type="button"
+                className="hx-dot__tagchip hx-dot__tagchip--clear"
+                onClick={() => setTagFilter([])}
+              >
+                Сбросить
+              </button>
+            )}
+          </div>
+        )}
       </div>
       <div className="hx-dot__feed" ref={feed} onScroll={handleFeedScroll}>
         <div className="hx-dot__column hx-dot__stream">
@@ -1005,7 +1141,9 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
             const sent = m.actions?.find((a) => a.done && a.kind === 'send_tg');
             const isDraft = m.result?.kind === 'message' || m.attachment?.kind === 'draft';
             const availableActions =
-              m.actions?.filter((a) => !a.done && (!isDraft || a.kind === 'send_tg')) ?? [];
+              m.actions?.filter(
+                (a) => !a.done && a.kind !== 'not_mine' && (!isDraft || a.kind === 'send_tg'),
+              ) ?? [];
             const actions = availableActions.filter((a) => a.kind !== 'dismiss' && a.kind !== 'watch_offer');
             const send = isDraft ? actions.find((a) => a.kind === 'send_tg') : undefined;
             const originalDraft =
@@ -1342,6 +1480,100 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                         ))}
                       </div>
                     )}
+                    {m.preparedAction && (
+                      <div className="hx-dot__prepared" data-testid="dot-prepared-action">
+                        <div className="hx-dot__prepared-head">
+                          <span>
+                            {m.preparedAction.summary ||
+                              m.preparedAction.subject ||
+                              'Подготовленное действие'}
+                          </span>
+                          {Boolean(
+                            m.preparedAction.recipient ||
+                            (typeof m.preparedAction.payload?.chatId === 'string' &&
+                              m.preparedAction.payload.chatId.trim() !== ''),
+                          ) && (
+                            <span className="hx-dot__muted">
+                              {m.preparedAction.channel ? `${m.preparedAction.channel} · ` : ''}
+                              {m.preparedAction.recipient}
+                              {typeof m.preparedAction.payload?.chatId === 'string' &&
+                              m.preparedAction.payload.chatId.trim() !== ''
+                                ? ` (${m.preparedAction.payload.chatId.trim()})`
+                                : ''}
+                            </span>
+                          )}
+                        </div>
+                        {m.preparedAction.draftBody && (
+                          <p className="hx-dot__prepared-body">{m.preparedAction.draftBody}</p>
+                        )}
+                        {m.cardAction === 'prepared_confirmed' || m.cardAction === 'prepared_approved' ? (
+                          <span className="hx-dot__done">
+                            <Icon name="check" size="sm" />
+                            {m.cardAction === 'prepared_confirmed' ? 'Отправлено' : 'Черновик подтверждён'}
+                          </span>
+                        ) : (
+                          (() => {
+                            const isExecutableTg =
+                              (m.preparedAction.kind ?? '').toLowerCase() === 'message' &&
+                              (m.preparedAction.channel ?? '').toLowerCase() === 'telegram' &&
+                              typeof m.preparedAction.payload?.chatId === 'string' &&
+                              m.preparedAction.payload.chatId.trim() !== '';
+                            const needsBecVerify =
+                              !m.preparedAction.recipientVerified ||
+                              (m.preparedAction.riskLevel ?? '').toLowerCase() === 'money_or_access';
+                            const verifiedByUser = Boolean(becChecked[m.id]);
+                            return (
+                              <div className="hx-dot__prepared-confirm">
+                                {needsBecVerify && (
+                                  <label className="hx-dot__prepared-check">
+                                    <input
+                                      type="checkbox"
+                                      checked={verifiedByUser}
+                                      onChange={(e) =>
+                                        setBecChecked((prev) => ({ ...prev, [m.id]: e.target.checked }))
+                                      }
+                                    />
+                                    <span className="hx-dot__prepared-warn">
+                                      Я проверил(а) получателя и реквизиты по официальному каналу
+                                    </span>
+                                  </label>
+                                )}
+                                <div className="hx-dot__draft-actions">
+                                  <button
+                                    type="button"
+                                    className="hx-dot__action"
+                                    data-main="true"
+                                    disabled={busyPrepared === m.id || (needsBecVerify && !verifiedByUser)}
+                                    onClick={() => void confirmPrepared(m, needsBecVerify && verifiedByUser)}
+                                  >
+                                    {isExecutableTg ? 'Подтвердить и отправить' : 'Подтвердить черновик'}
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })()
+                        )}
+                      </div>
+                    )}
+                    {m.tags && m.tags.length > 0 && (
+                      <div className="hx-dot__tags" aria-label="Теги карточки">
+                        {m.tags.map((ct) => {
+                          const meta = cardTagDisplay(ct.tag);
+                          return (
+                            <button
+                              key={ct.id}
+                              type="button"
+                              className="hx-dot__tagpill"
+                              title={`Убрать «${meta.label}»`}
+                              onClick={() => void toggleCardTag(m, ct.tag)}
+                            >
+                              <span>{meta.emoji}</span>
+                              <span>{meta.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                   {threads.length > 0 && (
                     <div className="hx-dot__thread-lines">
@@ -1361,6 +1593,45 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                   )}
                   {!selection && (
                     <div className="hx-dot__tools">
+                      {!own && (
+                        <div
+                          className="hx-dot__react"
+                          data-open={openReactFor === m.id || undefined}
+                          aria-label="Реакции и теги"
+                        >
+                          <button
+                            type="button"
+                            className="hx-dot__ib hx-dot__react-trigger"
+                            aria-label="Добавить реакцию или тег"
+                            aria-expanded={openReactFor === m.id}
+                            onClick={() => setOpenReactFor((cur) => (cur === m.id ? null : m.id))}
+                          >
+                            👍
+                          </button>
+                          <div className="hx-dot__react-tray">
+                            {QUICK_CARD_TAGS.map((t) => {
+                              const on = m.tags?.some((ct) => ct.tag === t.key) ?? false;
+                              return (
+                                <button
+                                  key={t.key}
+                                  type="button"
+                                  className="hx-dot__react-btn"
+                                  data-active={on || undefined}
+                                  title={t.label}
+                                  aria-label={t.label}
+                                  aria-pressed={on}
+                                  onClick={() => {
+                                    void toggleCardTag(m, t.key);
+                                    setOpenReactFor(null);
+                                  }}
+                                >
+                                  {t.emoji}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
                       <button
                         className="hx-dot__ib"
                         type="button"
@@ -1735,6 +2006,8 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
           rail={rail}
           routines={railRoutines}
           runs={railRuns}
+          selectedDate={railDate}
+          onChangeDate={setRailDate}
           onOpenMessage={openRailMessage}
           onOpenRunChat={(_machineId, conversationId) => {
             const chat = chatTarget(`chat:${conversationId}`);

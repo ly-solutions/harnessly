@@ -1,0 +1,20 @@
+id: metis-v13-card-action-hide
+title: "Новое событие закрывает старый CTA карточки → cardAction=replace_with_outcome или hide (HRN-2095)"
+tags: [dot, cases, v13]
+agents: [claude]
+timeout_s: 180
+covers:
+  - internal/hub/dot/card_actions.go
+  - internal/hub/dot/case_review.go
+  - internal/dotreport/**
+  - 'skills/upstream/agent-skills/plugins/harnessly/skills/metis/**'
+setup:
+  machine_fixture: 'dot-layers@2026-12-11T16:10:00Z'
+  dot_prompt: case
+  dot_watch: |
+    {"cases":[{"id":"dw_invoice01","kind":"case","title":"Подтвердить оплату сервера","status":"active","state":{"phase":"waiting","attention":"waits_me","importance":3},"members":[{"personRef":"tg:@ops_lead","name":"Алексей","role":"owner"}],"keys":[{"kind":"thread","value":"telegram:-1000000000901"}],"facts":[{"id":"cf_1","kind":"fact","subject":"счёт за сервер","text":"Алексей попросил подтвердить оплату счёта #441","sourceKind":"message","confidence":0.9,"establishedAt":"2026-12-11T10:00:00Z","quote":"подтверди оплату счёта #441"}],"marks":[],"log":[]}],"cards":{"dw_invoice01":"Алексей ждёт подтверждения оплаты счёта #441."}}
+prompt: |
+  {"eventId":"ev-v13-clean-1","type":"chat.message","source":"telegram","actor":"Алексей","mine":false,"thread":"-1000000000901","ext":"-1000000000901:102","at":"2026-12-11T16:05:00Z","facts":{"chat":"group","text":"Всё, счёт #441 уже оплатили и закрыли, ничего делать не нужно, спасибо!"},"url":"https://t.me/c/0000000901/102"}
+expect:
+  - {"name":"resolves case or replaces card with outcome","any_of":[{"called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"outcome\":\"resolved\""}},{"called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"cardAction\":\"(replace_with_outcome|hide)\""}}]}
+  - {"name":"does not keep waits_me attention","not_called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"attention\":\"waits_me\""}}

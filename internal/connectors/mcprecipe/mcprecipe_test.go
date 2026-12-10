@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ly-solutions/harnessly/internal/connectors"
 	"github.com/ly-solutions/harnessly/internal/mcpconn"
@@ -198,5 +199,39 @@ func TestMentionCheckpointSurvivesEmptyPageAndFailedPoll(t *testing.T) {
 	}
 	if ev, err := poll(`{"structuredContent":{"items":[],"cursor":"opaque/next"}}`); err != nil || len(ev) != 0 || f.args[len(f.args)-1] != `{"cursor":"opaque/next"}` {
 		t.Fatalf("continuation: events=%v args=%v err=%v", ev, f.args, err)
+	}
+}
+
+func TestFirstPollEmitsUpcomingCalendarEventsAndSkipsPast(t *testing.T) {
+	now := time.Now().UTC()
+	upcoming1 := now.Add(48 * time.Hour).Format(time.RFC3339)
+	upcoming2 := now.Add(96 * time.Hour).Format(time.RFC3339)
+	past := now.Add(-48 * time.Hour).Format(time.RFC3339)
+
+	f := &fakeMCP{
+		specs: []mcpconn.ToolSpec{{Name: "calendar.list_events", Annotations: &mcpconn.ToolAnnotations{ReadOnlyHint: yes()}}},
+		jobs: []map[string]any{
+			{"id": "ev-past", "prompt": "Old lecture", "done_at": past},
+			{"id": "ev-1", "prompt": "Data Engineering Lecture", "done_at": upcoming1},
+			{"id": "ev-2", "prompt": "Algorithms Seminar", "done_at": upcoming2},
+		},
+	}
+	in, _ := instance()
+	in.Config["recipe"] = `{"trigger":"meeting.changed","tool":"calendar.list_events","items":"data.jobs","id":"id","at":"done_at","title":"prompt","strategy":"unique-ids","mode":"digest"}`
+	ctx := WithMCP(context.Background(), f)
+	evs, next, err := (conn{}).Poll(ctx, in, "")
+	if err != nil {
+		t.Fatalf("first poll err: %v", err)
+	}
+	if len(evs) != 2 {
+		t.Fatalf("expected 2 upcoming events on first poll (past skipped), got %d: %+v", len(evs), evs)
+	}
+	if evs[0].Title != "Data Engineering Lecture" || evs[0].Facts["initial"] != "true" {
+		t.Fatalf("unexpected first upcoming event: %+v", evs[0])
+	}
+	// Second poll with same snapshot must emit 0 duplicates.
+	evs2, _, err := (conn{}).Poll(ctx, in, next)
+	if err != nil || len(evs2) != 0 {
+		t.Fatalf("second poll should emit 0 duplicates, got %d err=%v", len(evs2), err)
 	}
 }

@@ -2,11 +2,11 @@
    hx-deck-panel, hx-deck-pop) carry the bar and the panel; this file adds the main
    column (stage and timeline), the empty and phone states, the render popover and the create screen's choices. */
 
-/* Main column: the stage over the timeline, beside the docked panel (--pw is the deck's). */
+/* Main column: the stage over the timeline, inside .hx-deck__surface. */
 .hx-video__main {
   position: absolute;
-  top: 56px;
-  left: calc(10px + var(--pw));
+  top: 60px;
+  left: 10px;
   right: 10px;
   bottom: 10px;
   display: flex;
@@ -14,14 +14,7 @@
   gap: 10px;
   min-width: 0;
   min-height: 0;
-  transition:
-    left 480ms var(--hx-ease-out),
-    right 480ms var(--hx-ease-out),
-    padding-bottom 320ms var(--hx-ease-out);
-}
-.hx-video[data-panel='dock'][data-dock='right'] .hx-video__main {
-  left: 10px;
-  right: calc(10px + var(--pw));
+  transition: padding-bottom 320ms var(--hx-ease-out);
 }
 .hx-video[data-panel='island']:not([data-min='true']) .hx-video__main {
   padding-bottom: 92px;
@@ -98,19 +91,19 @@
   opacity: 0.45;
   cursor: default;
 }
-.hx-video__bar .hx-btn[data-mark='1'] {
+.hx-video__bar .hx-head-btn[data-mark='1'] {
   position: relative;
 }
-.hx-video__bar .hx-btn[data-mark='1']::before {
+.hx-video__bar .hx-head-btn[data-mark='1']::before {
   content: '';
   position: absolute;
-  top: 6px;
-  left: 22px;
-  width: 7px;
-  height: 7px;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: var(--hx-warning, var(--hx-accent));
-  box-shadow: 0 0 0 2px var(--hx-bg-rail);
+  box-shadow: 0 0 0 2px var(--hx-bg-raised);
 }
 
 /* Nothing to play yet, or the frames did not open */

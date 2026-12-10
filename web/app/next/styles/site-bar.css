@@ -117,18 +117,18 @@
 
 /* The chat's head: its name and «⋯». */
 .hx-site__chat-picker {
+  flex: 0 1 auto;
   min-width: 0;
-  max-width: 100%;
+  max-width: calc(100% - 40px);
 }
 .hx-site__chat-switch {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 4px;
   min-width: 0;
   max-width: 100%;
   height: 28px;
   padding: 0 6px;
-  margin-left: -6px;
   border: 0;
   border-radius: var(--hx-radius-sm, 6px);
   background: transparent;
@@ -306,6 +306,13 @@
 .hx-site-menu {
   padding: 4px;
   border-radius: 12px;
+}
+.hx-cmenu-pos .hx-site-menu {
+  position: static;
+  top: auto;
+  left: auto;
+  right: auto;
+  animation: none;
 }
 .hx-site-menu .hx-option,
 .hx-site-menu .hx-devopt,

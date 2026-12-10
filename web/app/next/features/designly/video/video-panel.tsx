@@ -13,10 +13,9 @@ import { PANEL_DROP, panelDrop, panelFollow } from '@/next/features/designly/dec
 import { DOCK_W, type IPanelPlacement } from '@/next/features/designly/deck/panel-drag';
 import { DECK_PANEL, type TDeckPanelMode } from '@/next/features/designly/deck/types';
 import { dragChatHead, dragFloatCorner, dragSplit } from '@/next/features/designly/site-drag';
+import { ChatMore, ChatTitleSwitch, type TSiteMode } from '@/next/features/designly/site-chat';
 import type { ISiteStage } from '@/next/features/designly/site-view';
 import { t } from '@/next/i18n';
-import { ChatTerminalButton } from '@/next/features/terminal/chat-terminal';
-import Icon from '@/next/ui/icon';
 import { PRESENCE, usePresence } from '@/next/ui/presence';
 
 const EXIT_MS = 170;
@@ -50,7 +49,7 @@ export interface IVideoPanelProps {
   comments: ReactNode;
   /** What the chat's field wears while the chat shows; null for nothing. */
   context: IVideoChatContext | null;
-  site?: Pick<ISiteStage, 'context'>;
+  site?: Pick<ISiteStage, 'context' | 'chatMeta'>;
   /** Unified drag/dock/float/island placement shared with SiteView. */
   placement?: IPanelPlacement;
   /** «Чат на весь экран»: back to the chat with the video beside it; absent where there is no such way. */
@@ -134,7 +133,17 @@ const VideoPanel = ({
   if (shown.value === null) return null;
   const closing = shown.state === PRESENCE.closing;
   const floating = shown.value === DECK_PANEL.float;
-  const dock = placement?.dock ?? 'left';
+  const chatMeta = site?.chatMeta;
+  const pickMode = (next: TSiteMode) => {
+    if (next === 'chat') onMode(DECK_PANEL.dock);
+    else if (next === 'float') onMode(DECK_PANEL.float);
+    else if (next === 'island') {
+      if (placement) placement.onZone('island', null);
+      else onMode(DECK_PANEL.island);
+    } else if (next === 'notes') {
+      onTab(VIDEO_TAB.comments);
+    }
+  };
 
   const onHeadDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (phone || !placement) return;
@@ -157,8 +166,22 @@ const VideoPanel = ({
       aria-label={t('next.video.shell.panelLabel')}
     >
       <div className="hx-deck-pgrab" aria-label={t('next.video.shell.grab')} {...sheet.grab} />
-      <div className="hx-deck-ph" onPointerDown={onHeadDown}>
-        {!phone && <span className="hx-deck-pgrip" aria-hidden="true" />}
+      <div className="hx-site__chat-head hx-deck-ph" onPointerDown={onHeadDown}>
+        {chatMeta?.chats ? (
+          <ChatTitleSwitch title={chatMeta.title} chats={chatMeta.chats} />
+        ) : (
+          <span className="hx-site__chat-title">{chatMeta?.title || t('next.video.shell.chat')}</span>
+        )}
+        <span className="hx-spacer" />
+        <ChatMore
+          mode={floating ? 'float' : 'chat'}
+          onMode={pickMode}
+          onOnlyChat={onChatFull ?? chatMeta?.onToChat}
+          own={chatMeta?.own}
+          items={chatMeta?.more ?? []}
+        />
+      </div>
+      <div className="hx-deck-panel__tabs">
         <div className="hx-deck-seg" role="tablist" aria-label={t('next.video.shell.panelLabel')}>
           {TABS.map(({ id, key }) => (
             <button
@@ -173,63 +196,6 @@ const VideoPanel = ({
             </button>
           ))}
         </div>
-        <ChatTerminalButton />
-        {onChatFull && (
-          <button
-            className="hx-btn"
-            data-variant="ghost"
-            data-size="sm"
-            data-shape="icon"
-            type="button"
-            aria-label={t('next.site.chatFull')}
-            title={t('next.site.chatFull')}
-            onClick={onChatFull}
-          >
-            <Icon name="message-square" size="sm" />
-          </button>
-        )}
-        {placement && (
-          <button
-            className="hx-btn"
-            data-variant="ghost"
-            data-size="sm"
-            data-shape="icon"
-            data-deck-float=""
-            type="button"
-            aria-label={t('next.site.zone.island')}
-            title={t('next.site.zone.island')}
-            onClick={() => placement.onZone('island', null)}
-          >
-            <Icon name="panel-bottom" size="sm" />
-          </button>
-        )}
-        <button
-          className="hx-btn"
-          data-variant="ghost"
-          data-size="sm"
-          data-shape="icon"
-          data-deck-float=""
-          type="button"
-          aria-label={floating ? t('next.video.shell.dock') : t('next.video.shell.float')}
-          title={floating ? t('next.video.shell.dock') : t('next.video.shell.float')}
-          onClick={() => onMode(floating ? DECK_PANEL.dock : DECK_PANEL.float)}
-        >
-          <Icon
-            name={floating ? (dock === 'right' ? 'panel-right' : 'panel-left') : 'picture-in-picture-2'}
-            size="sm"
-          />
-        </button>
-        <button
-          className="hx-btn"
-          data-variant="ghost"
-          data-size="sm"
-          data-shape="icon"
-          type="button"
-          aria-label={t('next.video.shell.hide')}
-          onClick={() => onMode(DECK_PANEL.off)}
-        >
-          <Icon name="x" size="sm" />
-        </button>
       </div>
       {tab === VIDEO_TAB.chat && (
         <div className="hx-deck-chat" role="tabpanel">

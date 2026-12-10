@@ -346,7 +346,13 @@ func Pick(p Pane, c Clock, provider wire.Provider, want PickWant) error {
 		return err
 	}
 	key := strconv.Itoa(want.N)
-	if s.credentialFocus != 0 {
+	if s.continuePrompt {
+		if want.N == 2 {
+			key = "Escape"
+		} else {
+			key = "Enter"
+		}
+	} else if s.credentialFocus != 0 {
 		if s.credentialFocus != want.N {
 			direction := "Down"
 			if want.N == 1 {

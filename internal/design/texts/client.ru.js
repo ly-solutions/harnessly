@@ -2219,6 +2219,15 @@
       + '[data-tk-deck-text][contenteditable="true"]{outline:none;-webkit-user-modify:read-write}'
       + '[data-tk-deck-text][contenteditable="true"]:focus{background:rgba(123,97,255,.07);box-shadow:0 0 0 .5cqw rgba(123,97,255,.07);border-radius:.4cqw}';
     if (deckMode !== 'edit' && deckStep !== null) css += '[data-step]:not([data-step-on]){opacity:.18;transition:opacity 400ms ease}[data-step]{transition:opacity 400ms ease}';
+    if (deckMode !== 'edit') css += '@keyframes tk-m-rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}'
+      + '@keyframes tk-m-fade{from{opacity:0}to{opacity:1}}'
+      + '@keyframes tk-m-scale{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:none}}'
+      + '[data-motion="rise"]{animation:tk-m-rise 520ms cubic-bezier(.16,1,.3,1) both}'
+      + '[data-motion="fade"]{animation:tk-m-fade 460ms ease both}'
+      + '[data-motion="scale"]{animation:tk-m-scale 520ms cubic-bezier(.16,1,.3,1) both}'
+      + '[data-motion][data-delay="1"]{animation-delay:110ms}[data-motion][data-delay="2"]{animation-delay:220ms}[data-motion][data-delay="3"]{animation-delay:330ms}'
+      + '@media print,[data-tk-print]{[data-motion],[data-step]{animation:none !important;transition:none !important;opacity:1 !important;transform:none !important}}'
+      + '@media (prefers-reduced-motion:reduce){[data-motion]{animation:none !important;opacity:1 !important;transform:none !important}}';
     if (deckMode !== 'edit') css += 'html,body{cursor:default}';
     if (!deckCss) {
       deckCss = document.createElement('style');

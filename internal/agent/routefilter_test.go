@@ -166,6 +166,7 @@ func TestRouteFilterDecisions(t *testing.T) {
 		{"a first-run password", noTerminal, "POST", "/m/abc/api/auth/setup", `{}`, true, ""},
 		{"the console that makes a terminal for the agent", noTerminal, "POST", "/m/abc/api/agent/terminal-tab", `{}`, true, ""},
 		{"an evaluation run", noTerminal, "POST", "/m/abc/api/platform/eval/start", `{}`, true, ""},
+		{"a read-only run of a CLI", noTerminal, "POST", "/m/abc/api/platform/dot/exec", `{}`, true, ""},
 		{"a message of the chat", noTerminal, "POST", "/m/abc/api/v2/cmd/send", `{"opId":"o"}`, false, ""},
 		{"an answer to an agent's question", noTerminal, "POST", "/m/abc/api/v2/cmd/answer", `{"opId":"o"}`, false, ""},
 		{"stopping an agent", noTerminal, "POST", "/m/abc/api/v2/cmd/interrupt", `{"opId":"o"}`, false, ""},

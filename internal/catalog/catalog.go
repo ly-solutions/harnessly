@@ -23,8 +23,8 @@ const cacheTTL = time.Minute
 
 // Config is where the commands come from.
 type Config struct {
-	// ClaudeDir is Claude Code's config folder, CodexDir is Codex's home.
-	ClaudeDir, CodexDir string
+	// ClaudeDir is Claude Code's config folder, CodexDir is Codex's home, GeminiDir is Antigravity's ~/.gemini folder.
+	ClaudeDir, CodexDir, GeminiDir string
 	// WorkspaceRoot is the runtime's workspace folder: no folder means it, and project commands are looked up to it.
 	WorkspaceRoot string
 	// QuickPromptsFile and WorkspacesFile are the runtime's data files.
@@ -102,7 +102,7 @@ func (c *Commands) watched(provider, cwd, root string) []string {
 		return codexWatched(c.cfg.CodexDir)
 	}
 	if provider == "antigravity" {
-		return []string{c.cfg.QuickPromptsFile}
+		return append(antigravityWatched(c.cfg.GeminiDir, cwd, root), c.cfg.QuickPromptsFile)
 	}
 	return nil
 }
@@ -130,13 +130,11 @@ func (c *Commands) Get(provider, cwd, root string) Result {
 		b = scanClaude(c.cfg.ClaudeDir, cwd, root, quickPrompts(c.cfg.QuickPromptsFile))
 	} else if provider == "codex" {
 		b = scanCodex(c.cfg.CodexDir)
+	} else if provider == "antigravity" {
+		b = scanAntigravity(c.cfg.GeminiDir, cwd, root, quickPrompts(c.cfg.QuickPromptsFile))
 	} else {
 		b = newBuilder()
-		if provider == "antigravity" {
-			addQuickPrompts(b, quickPrompts(c.cfg.QuickPromptsFile))
-		} else {
-			b.warn("Unknown agent provider")
-		}
+		b.warn("Unknown agent provider")
 	}
 	cat := Catalog{
 		Provider:    provider,

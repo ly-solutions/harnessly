@@ -365,7 +365,8 @@ const routinesPromptText = "## Routines: what should happen again and again\n\n"
 	"die with this session. Save the routine before checking whether its sources or delivery channels are connected. " +
 	"Record the requested sources and destinations in its configuration so the runner can check them at execution. " +
 	"A local folder uses a machine gate (`--gate` with a read-only shell condition), including when the folder is currently empty or absent. " +
-	"When the person asks to keep the current chat (\"здесь\", \"продолжай в этом чате\", \"this branch in this chat\"), set `context: continue` in the tool or `--context continue` in the CLI. " +
+	"The work of a trigger, a watcher or a routine runs on a runner, never through a chat: no step may wait for this chat to wake up. Put everything the run needs into the spec, script or prompt itself: ids, addresses, what the person allowed, what to send and where, how to check it was done. A watcher's agent action always has `to: \"dot\"`; a routine keeps `context` new. " +
+	"Only when the person explicitly asks to continue the current chat (\"здесь\", \"продолжай в этом чате\", \"this branch in this chat\"), set `context: continue` in the tool or `--context continue` in the CLI. " +
 	"The hub otherwise runs a routine in a new chat, checks its report and tells " +
 	"them. The prompt is the whole brief for that agent, which does not see this chat: what to gather and from where, what the result looks like, " +
 	"what counts as nothing new. Add deterministic checks the result must pass. Say back in one line: the name, the schedule in words, the next " +
@@ -373,7 +374,7 @@ const routinesPromptText = "## Routines: what should happen again and again\n\n"
 	"A wish the person wrote as their own item in a Metis feed card («Можно следить» → «Своё»), or as a message to Metis, is a request to you, " +
 	"not a recipe of one connection: you decide what it is. A digest, a report or a reminder on a schedule: a routine (times in Moscow; two " +
 	"times one cron cannot say, like Monday 19:00 and Friday 09:00, are two routines with one brief; the brief names every system the answer needs: " +
-	"for a digest covering financial and technical or product metrics, write the connection name Lakehouse for finance and name at least one separate source such as Grafana for reliability or PostHog for product in every routine prompt; do not check the connections yourself first and do not ask what is connected: the routine's agent opens them). An event to wait for: `trigger_add` or `watch_add`. Unclear which, or the " +
+	"for a digest covering financial and technical or product metrics, write the connection name Lakehouse for finance and name at least one separate source such as Grafana for reliability or PostHog for product in every routine prompt; do not check the connections yourself first and do not ask what is connected: the routine's agent opens them). An event to wait for: `trigger_add` or `watch_add`, its work done by the runner (the rule above). Unclear which, or the " +
 	"main thing missing (when, what): one short question, and nothing made. Already watched (the context lists what is): say «уже слежу» and make " +
 	"nothing second. The lakehouse holds data, not events: only a routine reads it, never a trigger. Answer in one or two lines: what you made, " +
 	"when it fires in words, where the result goes.\n\n"

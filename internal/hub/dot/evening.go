@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/ly-solutions/harnessly/internal/hub/store"
 )
@@ -33,13 +34,14 @@ type EveningLine struct {
 	At     int64  `json:"at,omitempty"`
 }
 
-// EveningLines gathers the evening list of the person at a moment.
+// EveningLines gathers the evening list of the person at a moment. Metis's own alarms (source_ref wake_at) go off by
+// themselves, so they are not deadlines of the person.
 func (s *Service) EveningLines(ctx context.Context, userID string, now time.Time) ([]EveningLine, error) {
 	cur := store.Ms(now)
 	var out []EveningLine
 	rows, err := s.d.DB.Query(ctx, `SELECT m.case_id, m.kind, m.label, m.at, m.await_dir, m.status, w.title FROM dot_case_marks m
 		JOIN dot_watch_items w ON w.id = m.case_id
-		WHERE m.user_id = ? AND w.status IN (?, ?) AND (
+		WHERE m.user_id = ? AND w.status IN (?, ?) AND m.source_ref <> 'wake_at' AND (
 			(m.kind = ? AND m.status = ? AND m.at > ? AND m.at <= ?) OR
 			(m.kind = ? AND m.await_dir = 'out' AND m.status IN (?, ?) AND m.at > 0 AND m.at + m.wait_ms <= ?))
 		ORDER BY m.at`,
@@ -102,6 +104,19 @@ func (s *Service) EveningLines(ctx context.Context, userID string, now time.Time
 		if norm != "" && seenText[norm] {
 			continue
 		}
+		if dupIdx := findDuplicateEveningLine(lines, l); dupIdx >= 0 {
+			// Keep the richer/more descriptive line (e.g. with case title context).
+			if len([]rune(l.Text)) > len([]rune(lines[dupIdx].Text)) {
+				lines[dupIdx] = l
+			}
+			if l.CaseID != "" {
+				seen[l.CaseID] = true
+			}
+			if norm != "" {
+				seenText[norm] = true
+			}
+			continue
+		}
 		seen[l.CaseID] = l.CaseID != ""
 		seenText[norm] = true
 		lines = append(lines, l)
@@ -112,10 +127,96 @@ func (s *Service) EveningLines(ctx context.Context, userID string, now time.Time
 	return lines, nil
 }
 
+const eveningDedupWindowMs = int64(30 * time.Minute / time.Millisecond)
+
+var eveningStopWords = map[string]bool{
+	"по": true, "в": true, "на": true, "к": true, "с": true, "до": true,
+	"для": true, "и": true, "о": true, "об": true, "из": true, "от": true,
+	"the": true, "of": true, "for": true, "to": true, "in": true, "on": true,
+}
+
+func findDuplicateEveningLine(existing []EveningLine, cand EveningLine) int {
+	candToks := eveningTokens(cand)
+	if len(candToks) == 0 {
+		return -1
+	}
+	for i, prev := range existing {
+		if prev.Kind != cand.Kind {
+			continue
+		}
+		if cand.Kind == "deadline" && prev.At > 0 && cand.At > 0 {
+			diff := prev.At - cand.At
+			if diff < 0 {
+				diff = -diff
+			}
+			if diff > eveningDedupWindowMs {
+				continue
+			}
+		}
+		prevToks := eveningTokens(prev)
+		if len(prevToks) == 0 {
+			continue
+		}
+		inter := 0
+		for tok := range candToks {
+			if prevToks[tok] {
+				inter++
+			}
+		}
+		if inter == 0 {
+			continue
+		}
+		union := len(candToks) + len(prevToks) - inter
+		// Jaccard >= 0.75 collapses near-identical rephrasings ("ДЗ-4 по Data Engineering 2 (Учёба)" vs
+		// "дз 4 — Data Engineering 2") while keeping distinct deliverables at the same deadline separate
+		// (e.g. "ДЗ-8 код Штиль" vs "ДЗ-8 презентация Штиль" -> 3/5 = 0.60).
+		if float64(inter)/float64(union) >= 0.75 {
+			return i
+		}
+	}
+	return -1
+}
+
+func eveningTokens(l EveningLine) map[string]bool {
+	s := strings.TrimSpace(l.Text)
+	if l.Kind == "deadline" {
+		if _, rest, ok := strings.Cut(s, " — "); ok {
+			s = rest
+		}
+	} else if l.Kind == "promise" {
+		s = strings.TrimPrefix(s, "ты обещал:")
+	}
+	// Strip trailing parenthesized case context like " (Учёба)" so two cases with the same deadline label match.
+	if idx := strings.LastIndex(s, " ("); idx > 0 && strings.HasSuffix(s, ")") {
+		s = strings.TrimSpace(s[:idx])
+	}
+	toks := map[string]bool{}
+	var cur strings.Builder
+	flush := func() {
+		if cur.Len() == 0 {
+			return
+		}
+		w := strings.ToLower(cur.String())
+		cur.Reset()
+		if !eveningStopWords[w] {
+			toks[w] = true
+		}
+	}
+	for _, r := range s {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			cur.WriteRune(r)
+		} else {
+			flush()
+		}
+	}
+	flush()
+	return toks
+}
+
 // ComposeEvening writes the evening message.
 func ComposeEvening(lines []EveningLine) string {
 	var b strings.Builder
-	b.WriteString(eveningPrefix + " — проверь, ничего ли не забыто:")
+	b.WriteString(eveningPrefix + " из виду:")
 	for _, l := range lines {
 		b.WriteString("\n• " + l.Text)
 	}

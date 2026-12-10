@@ -210,6 +210,9 @@ func (s *Service) failWorker(ctx context.Context, run WorkerRun, status, hash, c
 		failed = true
 		return recordWorkerTimeout(ctx, q, run.ID, hash, code, now)
 	})
+	if err == nil && failed && run.TriggerKind != triggerRoutine {
+		return s.remindAfterFailedWake(ctx, run.ID)
+	}
 	if err != nil || !failed || run.TriggerKind != triggerRoutine || s.d.RoutineResult == nil {
 		return err
 	}

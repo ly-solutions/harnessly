@@ -114,8 +114,8 @@ func TestAntigravityLaunchScopesAndModes(t *testing.T) {
 	if strings.Contains(line, ".credentials.json") || strings.Contains(line, "--mode") || strings.Contains(line, "dangerously") || strings.Contains(line, "--resume") {
 		t.Fatal("walled token file, foreign flags or permission bypass in native launch")
 	}
-	if got := defaultPermissionOf(wire.ProviderAntigravity, true, "", ""); got != wire.PermissionAsk {
-		t.Fatal("native inherited global bypass setting")
+	if got := defaultPermissionOf(wire.ProviderAntigravity, true, "", ""); got != wire.PermissionBypass {
+		t.Fatalf("antigravity default permission = %q, want %q", got, wire.PermissionBypass)
 	}
 }
 

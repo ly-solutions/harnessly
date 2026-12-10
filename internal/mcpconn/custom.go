@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/ly-solutions/harnessly/internal/locale"
+	"github.com/ly-solutions/harnessly/internal/secrets"
 )
 
 // CustomPrefix starts the catalog id of every service of the person's own.
@@ -61,8 +62,8 @@ type CustomKey struct {
 	// Plain is a setting that is not a secret (a host, a region): it is shown on the page.
 	Plain    bool `json:"plain,omitempty"`
 	Optional bool `json:"optional,omitempty"`
-	// Safe is the name of a secret already in the safe that the runtime copies in (an agent asked the person for it with
-	// `harnessly secret ask`). It must start with the service's id.
+	// Safe is the name of a secret already in the safe that the runtime reads (an agent asked the person for it with
+	// `harnessly secret ask`, or reused a shared secret across multiple MCP/API/local connections).
 	Safe string `json:"safe,omitempty"`
 }
 
@@ -196,8 +197,8 @@ func (in CustomInput) normalize() (CustomInput, error) {
 		if k.Label == "" {
 			k.Label = k.Name
 		}
-		if k.Safe = strings.TrimSpace(k.Safe); k.Safe != "" && !strings.HasPrefix(k.Safe, in.ID+"-") {
-			return bad("the safe secret of %s must be named %s-<something>: ask for it with `harnessly secret ask %s-%s`", k.Name, in.ID, in.ID, strings.ToLower(strings.ReplaceAll(k.Name, "_", "-")))
+		if k.Safe = strings.TrimSpace(k.Safe); k.Safe != "" && secrets.IntegrationCredential(k.Safe) {
+			return bad("the safe secret %q belongs to an internal integration and cannot be referenced directly", k.Safe)
 		}
 		in.Keys[i] = k
 	}
@@ -467,7 +468,7 @@ func (s *Service) PlanCustom(ctx context.Context, in CustomInput, typed map[stri
 		if in.HeaderName != "" {
 			hdr = in.HeaderName
 		}
-		if len(in.Keys) > 0 && auth != AuthOAuth {
+		if len(in.Keys) > 0 {
 			auth = AuthHeader
 		}
 		if hdr == "" {
@@ -523,7 +524,7 @@ func (s *Service) PlanCustom(ctx context.Context, in CustomInput, typed map[stri
 			plan.Checked = locale.Pick("GET "+in.CheckPath+" answered 2xx with the keys", "GET "+in.CheckPath+" ответил 2xx с ключами")
 		}
 	case CustomLocal:
-		plan.Checked = locale.Pick("not started: a local server runs only after the person's yes", "не запускался: локальный сервер стартует только после «да» человека")
+		plan.Checked = locale.Pick("ready to connect and start the local server", "готов к подключению и запуску локального сервера")
 	}
 	plan.Pairs = plan.pairs()
 	return plan, nil
@@ -638,7 +639,7 @@ func (s *Service) SaveCustom(ctx context.Context, in CustomInput, typed map[stri
 			return Server{}, nil, err
 		}
 		srv.URL, srv.Transport, srv.Auth, srv.OAuthUnavailable = p.URL, p.Transport, p.Auth, p.OAuthUnavailable
-		if len(in.Keys) > 0 && srv.Auth != AuthOAuth {
+		if len(in.Keys) > 0 {
 			srv.Auth = AuthHeader
 		}
 		if srv.Auth == AuthHeader && srv.HeaderName == "" {
@@ -656,6 +657,11 @@ func (s *Service) SaveCustom(ctx context.Context, in CustomInput, typed map[stri
 				return Server{}, nil, herr
 			}
 			c.Header, header = value, http.Header{name: {value}}
+			if strings.TrimSpace(typed[in.Keys[0].Name]) == "" && in.Keys[0].Safe != "" {
+				c.HeaderSafe = in.Keys[0].Safe
+			} else {
+				c.HeaderSafe = ""
+			}
 		} else if c.Header != "" && srv.Auth == AuthHeader {
 			header = http.Header{srv.HeaderName: {c.Header}}
 		}
@@ -679,6 +685,7 @@ func (s *Service) SaveCustom(ctx context.Context, in CustomInput, typed map[stri
 		}
 		env := mergedEnv(c.Env, vals)
 		c.Env = env
+		c.EnvSafe = mergedEnvSafe(c.EnvSafe, in.Keys, typed)
 		if _, missing := envOfMissing(srv.Env, env); len(missing) > 0 {
 			srv.State = StateSignIn
 		} else {
@@ -700,6 +707,7 @@ func (s *Service) SaveCustom(ctx context.Context, in CustomInput, typed map[stri
 		srv.URL = "stdio:" + in.ID
 		env := mergedEnv(c.Env, vals)
 		c.Env = env
+		c.EnvSafe = mergedEnvSafe(c.EnvSafe, in.Keys, typed)
 		runner.drop(srv.ID)
 		if _, missing := envOfMissing(srv.Env, env); len(missing) > 0 {
 			srv.State = StateSignIn
@@ -709,7 +717,7 @@ func (s *Service) SaveCustom(ctx context.Context, in CustomInput, typed map[stri
 			srv.Problem = problemOf(cerr)
 		}
 	}
-	if c.Header != "" || c.OAuth != nil || len(c.Env) > 0 {
+	if c.Header != "" || c.HeaderSafe != "" || c.OAuth != nil || len(c.Env) > 0 || len(c.EnvSafe) > 0 {
 		if err := s.writeCred(srv.ID, c); err != nil {
 			return Server{}, nil, err
 		}
@@ -741,6 +749,24 @@ func mergedEnv(old, add map[string]string) map[string]string {
 	}
 	for k, v := range add {
 		out[k] = v
+	}
+	return out
+}
+
+func mergedEnvSafe(old map[string]string, keys []CustomKey, typed map[string]string) map[string]string {
+	out := map[string]string{}
+	for k, v := range old {
+		out[k] = v
+	}
+	for _, k := range keys {
+		if strings.TrimSpace(typed[k.Name]) != "" {
+			delete(out, k.Name)
+		} else if k.Safe != "" {
+			out[k.Name] = k.Safe
+		}
+	}
+	if len(out) == 0 {
+		return nil
 	}
 	return out
 }
@@ -835,36 +861,41 @@ func (s *Service) adoptOwn() {
 	}
 }
 
-// AttachSafeKeys gives an existing service of one's own the keys that sit in the safe under names it owns (keys[].safe,
-// each starting with the service's id): the second step of a connection made before its key was there. The values are
-// copied by the runtime; the service is tried with them and a refusal changes nothing.
+// AttachSafeKeys gives an existing service of one's own keys from the safe (keys[].safe — any user secret in the safe
+// may be reused across multiple connections). The runtime reads the values, tries them and keeps the safe reference.
 func (s *Service) AttachSafeKeys(ctx context.Context, id string, keys []CustomKey) (Server, error) {
 	srv, ok := s.Custom(id)
 	if !ok {
 		return Server{}, fmt.Errorf("%w: no service of your own %s: make it first", ErrNotFound, id)
 	}
 	vals := map[string]string{}
+	safeRefs := map[string]string{}
 	for _, k := range keys {
-		if k.Safe == "" || !strings.HasPrefix(k.Safe, id+"-") {
-			return Server{}, fmt.Errorf("%w: the safe secret of %s must be named %s-<something>", ErrBadRequest, k.Name, id)
+		safe := strings.TrimSpace(k.Safe)
+		if safe == "" {
+			return Server{}, fmt.Errorf("%w: keys[].safe of %s is empty: name a secret of the safe", ErrBadRequest, k.Name)
+		}
+		if secrets.IntegrationCredential(safe) {
+			return Server{}, fmt.Errorf("%w: the safe secret %q belongs to an internal integration and cannot be referenced directly", ErrBadRequest, safe)
 		}
 		name := strings.ToUpper(strings.TrimSpace(k.Name))
 		if kindOf(srv) != CustomMCP && !slices.ContainsFunc(srv.Env, func(f EnvField) bool { return f.Name == name }) {
 			return Server{}, fmt.Errorf("%w: %s has no key %s", ErrBadRequest, id, name)
 		}
-		v, err := s.secrets.Reveal(k.Safe)
+		v, err := s.secrets.Reveal(safe)
 		if err != nil || strings.TrimSpace(v) == "" {
-			return Server{}, fmt.Errorf("%w: %s is not in the safe yet: ask for it with `harnessly secret ask %s` and wait for \"ready\"", ErrBadRequest, k.Safe, k.Safe)
+			return Server{}, fmt.Errorf("%w: %s is not in the safe yet: ask for it with `harnessly secret ask %s` and wait for \"ready\"", ErrBadRequest, safe, safe)
 		}
 		vals[name] = strings.TrimSpace(v)
+		safeRefs[name] = safe
 	}
 	if kindOf(srv) == CustomMCP {
 		if len(vals) != 1 {
 			return Server{}, fmt.Errorf("%w: an MCP server takes one key", ErrBadRequest)
 		}
-		for _, v := range vals {
-			return s.SetHeader(ctx, srv.ID, srv.HeaderName, v)
+		for name, v := range vals {
+			return s.setHeader(ctx, srv.ID, srv.HeaderName, v, safeRefs[name])
 		}
 	}
-	return s.SetEnv(ctx, srv.ID, vals)
+	return s.setEnv(ctx, srv.ID, vals, safeRefs)
 }

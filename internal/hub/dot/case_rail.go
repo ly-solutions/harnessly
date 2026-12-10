@@ -67,11 +67,15 @@ type RailDayItem struct {
 	Artifacts []RailArtifact `json:"artifacts,omitempty"`
 }
 
-// Rail is the right «Фокус» column of Metis: active alerts, today's timeline, and the cases focus.
+// Rail is the right «Фокус» column of Metis: active alerts, day timeline, and the cases focus.
 type Rail struct {
-	Alerts []RailAlert   `json:"alerts"`
-	Today  []RailDayItem `json:"today"`
-	Focus  Focus         `json:"focus"`
+	Date            string        `json:"date"`                      // YYYY-MM-DD in TZ
+	TZ              string        `json:"tz"`                        // IANA timezone used for the day window
+	IsToday         bool          `json:"isToday"`                   // true when Date matches today in TZ
+	CalendarPartial bool          `json:"calendarPartial,omitempty"` // true when an external calendar needs sign-in
+	Alerts          []RailAlert   `json:"alerts"`
+	Today           []RailDayItem `json:"today"`
+	Focus           Focus         `json:"focus"`
 }
 
 const alertDismissMarker = "человек: не важно"
@@ -126,14 +130,31 @@ func (s *Service) SnoozeAttention(ctx context.Context, userID, caseID string, un
 	})
 }
 
-// CaseRail builds the right «Фокус» column of Metis from active cases, marks, and today's feed meetings/agendas.
+// CaseRail builds the right «Фокус» column of Metis for today in the default timezone.
 func (s *Service) CaseRail(ctx context.Context, userID string) (Rail, error) {
+	return s.CaseRailForDate(ctx, userID, "", "")
+}
+
+// CaseRailForDate builds the right «Фокус» column of Metis for any calendar date (YYYY-MM-DD in IANA tz, default today MSK).
+func (s *Service) CaseRailForDate(ctx context.Context, userID, dateStr, tzStr string) (Rail, error) {
 	now := s.d.Now()
 	nowMs := now.UnixMilli()
-	loc := markZone("")
+	loc := markZone(tzStr)
+	tzName := loc.String()
 	nowLocal := now.In(loc)
+	todayStr := nowLocal.Format("2006-01-02")
+
 	dayStart := time.Date(nowLocal.Year(), nowLocal.Month(), nowLocal.Day(), 0, 0, 0, 0, loc)
-	dayEnd := dayStart.Add(24 * time.Hour)
+	isToday := true
+	if ds := strings.TrimSpace(dateStr); ds != "" {
+		parsed, err := time.ParseInLocation("2006-01-02", ds, loc)
+		if err != nil {
+			return Rail{}, httpx.Invalid("date", "Ожидается дата в формате YYYY-MM-DD")
+		}
+		dayStart = time.Date(parsed.Year(), parsed.Month(), parsed.Day(), 0, 0, 0, 0, loc)
+		isToday = dayStart.Format("2006-01-02") == todayStr
+	}
+	dayEnd := dayStart.AddDate(0, 0, 1)
 	dayStartMs := dayStart.UnixMilli()
 	dayEndMs := dayEnd.UnixMilli()
 
@@ -147,9 +168,13 @@ func (s *Service) CaseRail(ctx context.Context, userID string) (Rail, error) {
 	}
 
 	out := Rail{
-		Alerts: []RailAlert{},
-		Today:  []RailDayItem{},
-		Focus:  focus,
+		Date:            dayStart.Format("2006-01-02"),
+		TZ:              tzName,
+		IsToday:         isToday,
+		CalendarPartial: s.calendarNeedsSignin(ctx, userID),
+		Alerts:          []RailAlert{},
+		Today:           []RailDayItem{},
+		Focus:           focus,
 	}
 
 	caseByID := make(map[string]Case, len(allCases))
@@ -219,22 +244,20 @@ func (s *Service) CaseRail(ctx context.Context, userID string) (Rail, error) {
 		out.Alerts = append(out.Alerts, a.item)
 	}
 
-	// 2. Today's timeline items from case marks.
+	// 2. Day timeline items from case marks.
+	// Note: an active alert on a case MUST NOT hide meetings/deadlines of that same case.
 	seenCaseInToday := make(map[string]bool)
 	seenSlot := make(map[string]bool)
 	hasLiveEvent := false
 
 	for _, c := range allCases {
-		if alertCaseIDs[c.ID] {
-			continue
-		}
 		doneCase := c.State.Phase == PhaseResolved || c.Status == StatusDone
 		cancelledCase := c.State.Phase == PhaseCancelled || c.Status == StatusArchived
 		if cancelledCase {
 			continue
 		}
 		for _, m := range c.Marks {
-			if m.Status == MarkCancelled || m.Status == MarkMoved {
+			if m.Status == MarkCancelled || m.Status == MarkMoved || m.Status == MarkDone {
 				continue
 			}
 			at := m.At
@@ -243,8 +266,12 @@ func (s *Service) CaseRail(ctx context.Context, userID string) (Rail, error) {
 			}
 			tLocal := time.UnixMilli(at).In(loc)
 			hhmm := tLocal.Format("15:04")
-			title := firstNonEmpty(strings.TrimSpace(m.Label), c.Title)
-			slotKey := strings.ToLower(title) + "|" + hhmm
+			title := stripAlarmPrefix(firstNonEmpty(strings.TrimSpace(m.Label), c.Title))
+			canon := canonicalMarkLabel(title)
+			if canon == "" {
+				canon = strings.ToLower(title)
+			}
+			slotKey := canon + "|" + hhmm
 			if seenSlot[slotKey] {
 				continue
 			}
@@ -319,8 +346,10 @@ func (s *Service) CaseRail(ctx context.Context, userID string) (Rail, error) {
 		}
 	}
 
-	// 3. Today's meeting & agenda cards from feed messages (in case they have no case mark yet).
-	for _, msg := range s.todayFeedResults(ctx, userID, dayStartMs) {
+	// 3. Target day's meeting & agenda cards from feed messages (looking back 14 days so meetings announced
+	// earlier still appear on their scheduled day).
+	lookbackMs := dayStart.AddDate(0, 0, -14).UnixMilli()
+	for _, msg := range s.todayFeedResults(ctx, userID, lookbackMs) {
 		if msg.Result == nil {
 			continue
 		}
@@ -331,8 +360,12 @@ func (s *Service) CaseRail(ctx context.Context, userID string) (Rail, error) {
 			}
 			tLocal := time.UnixMilli(mt.StartsAt).In(loc)
 			hhmm := tLocal.Format("15:04")
-			title := firstNonEmpty(strings.TrimSpace(mt.Subject), strings.TrimSpace(msg.Result.Title), "Встреча")
-			slotKey := strings.ToLower(title) + "|" + hhmm
+			title := stripAlarmPrefix(firstNonEmpty(strings.TrimSpace(mt.Subject), strings.TrimSpace(msg.Result.Title), "Встреча"))
+			canon := canonicalMarkLabel(title)
+			if canon == "" {
+				canon = strings.ToLower(title)
+			}
+			slotKey := canon + "|" + hhmm
 			if seenSlot[slotKey] {
 				continue
 			}
@@ -384,7 +417,12 @@ func (s *Service) CaseRail(ctx context.Context, userID string) (Rail, error) {
 				}
 				tLocal := time.UnixMilli(ag.StartsAt).In(loc)
 				hhmm := tLocal.Format("15:04")
-				slotKey := strings.ToLower(strings.TrimSpace(ag.Title)) + "|" + hhmm
+				agTitle := stripAlarmPrefix(strings.TrimSpace(ag.Title))
+				canon := canonicalMarkLabel(agTitle)
+				if canon == "" {
+					canon = strings.ToLower(agTitle)
+				}
+				slotKey := canon + "|" + hhmm
 				if seenSlot[slotKey] {
 					continue
 				}
@@ -407,7 +445,7 @@ func (s *Service) CaseRail(ctx context.Context, userID string) (Rail, error) {
 					Time:      hhmm,
 					StartAt:   ag.StartsAt,
 					EndAt:     ag.EndsAt,
-					Title:     ag.Title,
+					Title:     agTitle,
 					Past:      past,
 					Sub:       firstNonEmpty(ag.Subtitle, hhmm),
 					Text:      ag.Subtitle,
@@ -416,56 +454,58 @@ func (s *Service) CaseRail(ctx context.Context, userID string) (Rail, error) {
 		}
 	}
 
-	// 4. Current focus & parallel items from Focus cases (excluding alerts and cases already on today's timeline).
-	nowAdded := hasLiveEvent
-	parCount := 0
-	for _, f := range focus.Items {
-		if alertCaseIDs[f.CaseID] || seenCaseInToday[f.CaseID] {
-			continue
-		}
-		c := caseByID[f.CaseID]
-		dur := shortDueLabel(f)
-		if !nowAdded {
-			nowAdded = true
-			sub := "Сейчас"
+	// 4. Current focus & parallel items from Focus cases (ONLY when viewing today — no fake "now" on other dates).
+	if isToday {
+		nowAdded := hasLiveEvent
+		parCount := 0
+		for _, f := range focus.Items {
+			if alertCaseIDs[f.CaseID] || seenCaseInToday[f.CaseID] {
+				continue
+			}
+			c := caseByID[f.CaseID]
+			dur := shortDueLabel(f)
+			if !nowAdded {
+				nowAdded = true
+				sub := "Сейчас"
+				if f.DueLabel != "" {
+					sub += " · " + f.DueLabel
+				}
+				out.Today = append(out.Today, RailDayItem{
+					ID:        "focus:" + f.CaseID,
+					CaseID:    f.CaseID,
+					MessageID: f.CardMessageID,
+					Kind:      "now",
+					Time:      nowLocal.Format("15:04"),
+					StartAt:   nowMs,
+					Title:     f.Title,
+					Duration:  dur,
+					Sub:       sub,
+					Text:      firstNonEmpty(f.Why, caseSummaryText(c)),
+					Artifacts: artifactsOfLinks(c.Links, f.CardMessageID),
+				})
+				continue
+			}
+			if parCount >= 3 {
+				break
+			}
+			parCount++
+			sub := "параллельно"
 			if f.DueLabel != "" {
 				sub += " · " + f.DueLabel
 			}
 			out.Today = append(out.Today, RailDayItem{
-				ID:        "focus:" + f.CaseID,
+				ID:        "par:" + f.CaseID,
 				CaseID:    f.CaseID,
 				MessageID: f.CardMessageID,
-				Kind:      "now",
-				Time:      nowLocal.Format("15:04"),
-				StartAt:   nowMs,
+				Kind:      "par",
+				StartAt:   nowMs + int64(parCount),
 				Title:     f.Title,
 				Duration:  dur,
 				Sub:       sub,
 				Text:      firstNonEmpty(f.Why, caseSummaryText(c)),
 				Artifacts: artifactsOfLinks(c.Links, f.CardMessageID),
 			})
-			continue
 		}
-		if parCount >= 3 {
-			break
-		}
-		parCount++
-		sub := "параллельно"
-		if f.DueLabel != "" {
-			sub += " · " + f.DueLabel
-		}
-		out.Today = append(out.Today, RailDayItem{
-			ID:        "par:" + f.CaseID,
-			CaseID:    f.CaseID,
-			MessageID: f.CardMessageID,
-			Kind:      "par",
-			StartAt:   nowMs + int64(parCount),
-			Title:     f.Title,
-			Duration:  dur,
-			Sub:       sub,
-			Text:      firstNonEmpty(f.Why, caseSummaryText(c)),
-			Artifacts: artifactsOfLinks(c.Links, f.CardMessageID),
-		})
 	}
 
 	sort.SliceStable(out.Today, func(i, j int) bool {
@@ -710,9 +750,84 @@ func artifactsOfLinks(links []ItemLink, cardMessageID string) []RailArtifact {
 	return out
 }
 
+func stripAlarmPrefix(s string) string {
+	s = strings.TrimSpace(s)
+	low := strings.ToLower(s)
+	for _, pfx := range []string{"будильник:", "будильник —", "будильник -", "alarm:"} {
+		if strings.HasPrefix(low, pfx) {
+			return strings.TrimSpace(s[len(pfx):])
+		}
+	}
+	return s
+}
+
+// SourceStatusLine describes one user connection for the dynamic [OK]/[SIGNIN] catalog.
+type SourceStatusLine struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Kind       string `json:"kind"`
+	Status     string `json:"status"` // OK | SIGNIN
+	Detail     string `json:"detail,omitempty"`
+	IsCalendar bool   `json:"isCalendar,omitempty"`
+}
+
+func (s *Service) userSourceStatuses(ctx context.Context, userID string) []SourceStatusLine {
+	if s.d.Sources == nil {
+		return nil
+	}
+	conns, err := s.d.Sources.OwnConnections(ctx, userID)
+	if err != nil {
+		return nil
+	}
+	out := make([]SourceStatusLine, 0, len(conns))
+	for _, c := range conns {
+		low := strings.ToLower(c.Name + " " + c.Kind + " " + c.Origin)
+		isCal := strings.Contains(low, "calendar") || strings.Contains(low, "календар") || strings.Contains(low, "gcal") || strings.Contains(low, "caldav")
+		st := SourceStatusLine{
+			ID:         c.ID,
+			Name:       firstNonEmpty(c.Name, c.Kind, c.ID),
+			Kind:       c.Kind,
+			Status:     "OK",
+			IsCalendar: isCal,
+		}
+		if oa, err := s.d.Sources.OAuth(ctx, c.ID); err == nil {
+			oas := strings.ToLower(strings.TrimSpace(oa.Status))
+			if oas == "relogin" || oas == "expired" || oas == "disconnected" || oas == "revoked" || oas == "error" || (oas != "" && oas != "connected" && oas != "active" && oas != "ok" && oa.LastError != "") {
+				st.Status = "SIGNIN"
+				st.Detail = firstNonEmpty(oa.LastError, oa.Status)
+			}
+		}
+		out = append(out, st)
+	}
+	return out
+}
+
+func (s *Service) calendarNeedsSignin(ctx context.Context, userID string) bool {
+	partial, _ := s.calendarCoverage(ctx, userID)
+	return partial
+}
+
+// calendarCoverage returns (partialSignin, missing) for the user's configured calendar connectors.
+func (s *Service) calendarCoverage(ctx context.Context, userID string) (bool, bool) {
+	if s.d.Sources == nil {
+		return false, false
+	}
+	hasCal := false
+	for _, st := range s.userSourceStatuses(ctx, userID) {
+		if !st.IsCalendar {
+			continue
+		}
+		hasCal = true
+		if st.Status == "SIGNIN" {
+			return true, false
+		}
+	}
+	return false, !hasCal
+}
+
 func (s *Service) todayFeedResults(ctx context.Context, userID string, sinceMs int64) []Message {
 	rows, err := s.d.DB.Query(ctx, `SELECT id, watch_item_id, body, result_json, created_at FROM dot_messages
-		WHERE user_id = ? AND role = ? AND created_at >= ? AND result_json <> '' ORDER BY created_at DESC LIMIT 60`,
+		WHERE user_id = ? AND role = ? AND created_at >= ? AND result_json <> '' AND COALESCE(card_hidden, 0) = 0 ORDER BY created_at DESC LIMIT 120`,
 		userID, RoleDot, sinceMs)
 	if err != nil {
 		return nil

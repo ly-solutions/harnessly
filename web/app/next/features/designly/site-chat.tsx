@@ -5,9 +5,13 @@
 // field, the host draws it; the island is the chat folded over the site: its field, and over it the agent's last line
 // with what it does now and «Стоп». The field, the pill and the chat are dragged by their grabs (site-drag.ts): where
 // they would stand shows in the ghost.
+import { Menu } from '@base-ui/react/menu';
 import { inHiddenScreen } from '@/next/features/shell/kept-screens';
+import { SIDE } from '@/next/ui/hover-intent';
 import Logo from '@/next/ui/logo';
+import MenuPanel, { MenuRoot, useMenuActions } from '@/next/ui/menu-panel';
 import { usePresence, usePresentFlag } from '@/next/ui/presence';
+import Tooltip from '@/next/ui/tooltip';
 import {
   Fragment,
   useContext,
@@ -221,7 +225,7 @@ const CHAT_LAYOUTS = ['chat', 'float', 'island'] as const;
  * «⋯» of the design's chat, the one button of its head: where the chat stands («Только чат» is the chat's
  * own page), the agent's terminal, the chat's name and its pin, and going on in another model or on another machine.
  */
-const ChatMore = ({
+export const ChatMore = ({
   mode,
   onMode,
   onOnlyChat,
@@ -236,99 +240,81 @@ const ChatMore = ({
   own?: ISiteChatOwn;
   items: readonly IChatMoreItem[];
 }) => {
-  const { open, setOpen, menu, root } = useMenu();
+  const [open, setOpen] = useState(false);
+  const actions = useMenuActions();
   const terminal = useContext(ChatTerminalContext);
   const termKey = useKeyHint('site.terminal');
   useKeys(KEY_SCOPE.site, { 'site.terminal': terminal ? () => terminal.onToggle() : undefined });
   const row = (icon: string, label: string, pick: () => void, kbd?: string | null) => (
-    <button
-      type="button"
-      role="menuitem"
-      className="hx-option hx-chatmenu__row"
-      onClick={() => {
-        setOpen(false);
-        pick();
-      }}
-    >
+    <Menu.Item className="hx-option hx-chatmenu__row" onClick={pick}>
       <Icon name={icon} size="sm" />
       <span className="hx-option__name">{label}</span>
       {kbd && <kbd className="hx-chatmenu__kbd">{kbd}</kbd>}
-    </button>
+    </Menu.Item>
   );
   return (
-    <div className="hx-placement" ref={root}>
-      <button
-        type="button"
-        className="hx-head-btn hx-tipped hx-chatmenu__btn"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label={t('next.site.chatMenu')}
-        onPointerDown={(event) => event.stopPropagation()}
-        onClick={() => setOpen((on) => !on)}
-      >
-        <Icon name="ellipsis" />
-        {!open && (
-          <span className="hx-tip" data-pos="below" data-align="end">
-            {t('next.site.chatMenu')}
-          </span>
-        )}
-      </button>
-      {menu.value !== null && (
-        <div
-          className="hx-site-menu hx-site-menu--end hx-chatmenu"
-          data-state={menu.state}
-          role="menu"
+    <MenuRoot open={open} onOpenChange={setOpen} actionsRef={actions}>
+      <Tooltip label={t('next.site.chatMenu')} side={SIDE.bottom} disabled={open}>
+        <Menu.Trigger
+          className="hx-head-btn hx-chatmenu__btn"
           aria-label={t('next.site.chatMenu')}
           onPointerDown={(event) => event.stopPropagation()}
         >
-          <div className="hx-dl-pop__label">{t('next.site.layout')}</div>
-          {CHAT_LAYOUTS.map((id) => (
-            <button
-              key={id}
-              type="button"
-              role="menuitemradio"
-              className="hx-option hx-chatmenu__row"
-              aria-checked={id === mode}
-              onClick={() => {
-                setOpen(false);
-                if (id !== mode) onMode(id);
-              }}
-            >
-              <Icon name={MODE_ICON[id]} size="sm" />
-              <span className="hx-option__name">{t(`next.site.placement.${id}`)}</span>
-              {id === mode && <Icon name="check" size="sm" className="hx-chatmenu__check" />}
-            </button>
-          ))}
-          {onOnlyChat && row('message-square', t('next.site.chatOnly'), onOnlyChat)}
-          {terminal && (
-            <>
-              <div className="hx-more__sep" />
-              {row(
-                'square-terminal',
-                t(terminal.open ? 'next.site.termHide' : 'next.site.termShow'),
-                terminal.onToggle,
-                termKey,
-              )}
-            </>
-          )}
-          {own && (
-            <>
-              <div className="hx-more__sep" />
-              {onRename && row('pencil', t('next.rowMenu.rename'), onRename)}
-              {row(
-                own.pinned ? 'pin-off' : 'pin',
-                t(own.pinned ? 'next.rowMenu.unpin' : 'next.rowMenu.pin'),
-                own.onPin,
-              )}
-            </>
-          )}
-          {items.length > 0 && <div className="hx-more__sep" />}
-          {items.map((item) => (
-            <Fragment key={item.id}>{row(item.icon, item.label, item.pick)}</Fragment>
-          ))}
-        </div>
-      )}
-    </div>
+          <Icon name="ellipsis" />
+        </Menu.Trigger>
+      </Tooltip>
+      <MenuPanel
+        actions={actions}
+        className="hx-site-menu hx-chatmenu"
+        label={t('next.site.chatMenu')}
+        side="bottom"
+        align="end"
+        sideOffset={6}
+      >
+        <div className="hx-dl-pop__label">{t('next.site.layout')}</div>
+        {CHAT_LAYOUTS.map((id) => (
+          <Menu.Item
+            key={id}
+            className="hx-option hx-chatmenu__row"
+            aria-checked={id === mode}
+            onClick={() => {
+              if (id !== mode) onMode(id);
+            }}
+          >
+            <Icon name={MODE_ICON[id]} size="sm" />
+            <span className="hx-option__name">{t(`next.site.placement.${id}`)}</span>
+            {id === mode && <Icon name="check" size="sm" className="hx-chatmenu__check" />}
+          </Menu.Item>
+        ))}
+        {onOnlyChat && row('message-square', t('next.site.chatOnly'), onOnlyChat)}
+        {terminal && (
+          <>
+            <Menu.Separator className="hx-more__sep" />
+            {row(
+              'square-terminal',
+              t(terminal.open ? 'next.site.termHide' : 'next.site.termShow'),
+              terminal.onToggle,
+              termKey,
+            )}
+          </>
+        )}
+        {own && (
+          <>
+            <Menu.Separator className="hx-more__sep" />
+            {onRename && row('pencil', t('next.rowMenu.rename'), onRename)}
+            {row(
+              own.pinned ? 'pin-off' : 'pin',
+              t(own.pinned ? 'next.rowMenu.unpin' : 'next.rowMenu.pin'),
+              own.onPin,
+            )}
+          </>
+        )}
+        {items.length > 0 && <Menu.Separator className="hx-more__sep" />}
+        {items.map((item) => (
+          <Fragment key={item.id}>{row(item.icon, item.label, item.pick)}</Fragment>
+        ))}
+      </MenuPanel>
+    </MenuRoot>
   );
 };
 
@@ -338,7 +324,7 @@ export interface ISiteChatSwitch {
   onPick: (id: string | null) => void;
 }
 
-const ChatTitleSwitch = ({ title, chats }: { title: string; chats: ISiteChatSwitch }) => {
+export const ChatTitleSwitch = ({ title, chats }: { title: string; chats: ISiteChatSwitch }) => {
   const { open, setOpen, menu, root } = useMenu();
   return (
     <div className="hx-placement hx-site__chat-picker" ref={root}>
@@ -398,6 +384,14 @@ const ChatTitleSwitch = ({ title, chats }: { title: string; chats: ISiteChatSwit
     </div>
   );
 };
+
+export interface ISiteChatMeta {
+  title: string;
+  chats?: ISiteChatSwitch;
+  more: readonly IChatMoreItem[];
+  own?: ISiteChatOwn;
+  onToChat?: () => void;
+}
 
 export interface ISiteChatProps {
   title: string;

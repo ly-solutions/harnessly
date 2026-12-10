@@ -158,7 +158,7 @@ func TestAnsweredEval(t *testing.T) {
 				between = append(between, b.From+": "+b.Text)
 			}
 		}
-		a, err := JudgeQuestion(ctx, m.Ask, model, "", AnsweredText(c.Question.Text, between, c.After[mi].From, c.After[mi].Text), AnsweredQuestion)
+		a, err := JudgeQuestion(ctx, m.Ask, model, false, "", AnsweredText(c.Question.Text, between, c.After[mi].From, c.After[mi].Text), AnsweredQuestion)
 		if err != nil {
 			a.Error, a.P = err.Error(), 0 // a failed check never closes
 		}

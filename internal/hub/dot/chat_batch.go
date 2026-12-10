@@ -202,6 +202,9 @@ func (s *Service) judgeBatch(ctx context.Context, items []batchItem, cfg FilterC
 // applyBatch acts on the answer about a batch: skips the topics under the threshold, makes one sorting of each other.
 func (s *Service) applyBatch(ctx context.Context, items []batchItem, cfg FilterConfig, model string, ans batchAnswer, err string) []WorkerRun {
 	userID, first := items[0].run.UserID, items[0].e
+	if err == "" && ans.Model != "" {
+		model = ans.Model // a stand-in may have answered (HRN-2111)
+	}
 	batchID := items[0].run.ID
 	byExt := map[string]int{}
 	for i, it := range items {
@@ -350,7 +353,10 @@ type batchAnswer struct {
 func (s *Service) askBatch(ctx context.Context, items []batchItem, model, about string, cases, live []dotsignal.Option) (batchAnswer, string) {
 	cctx, cancel := context.WithTimeout(ctx, filterCallMax)
 	defer cancel()
-	userID := items[0].run.UserID
+	userID, machine := items[0].run.UserID, ""
+	if s.d.Links != nil {
+		machine = s.connectedMachineFor(ctx, userID, strings.TrimSpace(items[0].e.MachineID))
+	}
 	if s.d.FilterKey != "" {
 		msgs := make([]dotsignal.BatchMessage, 0, len(items))
 		for _, it := range items {
@@ -368,16 +374,20 @@ func (s *Service) askBatch(ctx context.Context, items []batchItem, model, about 
 			key := s.d.FilterKey
 			m := dotsignal.Machine{NoSubscription: true, Key: func(context.Context) (string, error) { return key, nil }}
 			chat := strings.TrimSpace(items[0].e.Facts["title"])
-			ans, err := dotsignal.JudgeBatch(cctx, m.Ask, model, false, about, chat, s.previousLines(ctx, userID, items[0].e), msgs, cases, live)
+			lines := s.previousLines(ctx, userID, items[0].e)
+			ans, err := dotsignal.FirstAnswer(cctx, dotsignal.Chain(model, false, true), func(ctx context.Context, c dotsignal.Choice) (dotsignal.Answer, error) {
+				return dotsignal.JudgeBatch(ctx, m.Ask, c.Model, c.Think, about, chat, lines, msgs, cases, live)
+			})
 			ans.Read = "bus"
-			if err != nil {
+			if err == nil {
+				return batchAnswer{ans, filterHub}, ""
+			}
+			if machine == "" || !timeForMachine(cctx) {
 				return batchAnswer{ans, filterHub}, err.Error()
 			}
-			return batchAnswer{ans, filterHub}, ""
 		}
 	}
-	machine := s.connectedMachineFor(ctx, userID, strings.TrimSpace(items[0].e.MachineID))
-	if machine == "" || s.d.Links == nil {
+	if machine == "" {
 		return batchAnswer{}, "no machine"
 	}
 	batch := make([]json.RawMessage, len(items))

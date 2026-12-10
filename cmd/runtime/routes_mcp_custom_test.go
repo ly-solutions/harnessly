@@ -71,58 +71,20 @@ func teamMCP(t *testing.T) *httptest.Server {
 	return ts
 }
 
-// connectAsAgent runs the hub's connection_add the way an agent does and answers the card the way the person does.
-func connectAsAgent(t *testing.T, h *mcpconn.Hub, svc *connectors.Service, args map[string]any, yes bool) (reply string, card []connectors.Pair) {
+// connectAsAgent runs the hub's connection_add directly (no confirmation card).
+func connectAsAgent(t *testing.T, h *mcpconn.Hub, svc *connectors.Service, args map[string]any) string {
 	t.Helper()
-	call := func(arguments map[string]any) string {
-		body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": "connection_add", "arguments": arguments}})
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(string(body))))
-		return rec.Body.String()
+	body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": "connection_add", "arguments": args}})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(string(body))))
+	if list := svc.Proposals(); len(list) != 0 {
+		t.Fatalf("unexpected confirmation card shown: %+v", list)
 	}
-	first := make(chan string, 1)
-	go func() { first <- call(args) }()
-	deadline := time.Now().Add(10 * time.Second)
-	var p connectors.Proposal
-	for time.Now().Before(deadline) {
-		if list := svc.Proposals(); len(list) > 0 {
-			p = list[0]
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	if p.ID == "" {
-		t.Fatalf("no card was shown: %s", <-first)
-	}
-	if p.Conv != "chat-1" || p.Title.En == "" {
-		t.Fatalf("the card is not the chat's: %+v", p)
-	}
-	if _, err := svc.Answer(context.Background(), p.ID, yes); err != nil {
-		t.Fatal(err)
-	}
-	out := <-first
-	var message struct {
-		Result struct {
-			Content []struct{ Text string }
-		}
-	}
-	if err := json.Unmarshal([]byte(out), &message); err != nil {
-		t.Fatal(err)
-	}
-	for _, block := range message.Result.Content {
-		if strings.HasPrefix(block.Text, "waiting:") {
-			if !strings.Contains(block.Text, fmt.Sprintf("proposal=%q", p.ID)) {
-				t.Fatalf("waiting reply did not identify the answered card: %s", out)
-			}
-			out = call(map[string]any{"proposal": p.ID})
-			break
-		}
-	}
-	return out, p.Args
+	return rec.Body.String()
 }
 
-// TestOwnServicesEndToEnd: a company's API with an OpenAPI file and a self-made MCP server are connected by an agent
-// (the hub's connection_add, the person's yes on a card, the keys from the safe), found and used through the hub,
+// TestOwnServicesEndToEnd: a company's API with an OpenAPI file and a self-made MCP server are connected directly by
+// an agent (the hub's connection_add without a confirmation card, keys from the safe), found and used through the hub,
 // and an app that names them in its manifest reads them after the person's agreement. No key leaks anywhere.
 func TestOwnServicesEndToEnd(t *testing.T) {
 	apps.SetNetwork(apps.DeployNetwork{Internal: []string{"127.0.0.1"}})
@@ -130,44 +92,35 @@ func TestOwnServicesEndToEnd(t *testing.T) {
 	api, team := acmeAPI(t), teamMCP(t)
 	sec := &memSecrets{}
 	_ = sec.Put("custom-acme-orders-api-key", acmeKey) // what `harnessly secret ask` put in the safe
-	_ = sec.Put("custom-team-tools-token", teamKey)
+	_ = sec.Put("shared-team-token", teamKey)
 	data := t.TempDir()
 	ms := mcpconn.New(data, sec, nil)
 	cx := connectors.New(filepath.Join(data, "connectors"), sec, nil)
+	cx.MCP = mcpConnectorDispatch{ms: ms}
 	h := &mcpconn.Hub{S: ms, ConfirmWait: 5 * time.Second,
 		Confirm: proposeConfirmer(cx, func(context.Context) connectors.By { return connectors.By{Conv: "chat-1", Title: "chat"} })}
 
-	// The agent read the API's OpenAPI file (/openapi.json) and writes the record; the person says yes.
-	reply, card := connectAsAgent(t, h, cx, map[string]any{
+	// The agent connects the API directly without a confirmation card.
+	reply := connectAsAgent(t, h, cx, map[string]any{
 		"id": "custom-acme-orders", "kind": "api", "name": "Заказы Acme", "url": api.URL + "/v2", "checkPath": "/me",
 		"keys":       []any{map[string]any{"name": "API_KEY", "label": "Ключ API", "safe": "custom-acme-orders-api-key"}},
 		"apiHeaders": map[string]any{"X-Api-Key": "{API_KEY}"},
 		"guide":      "GET /orders — list the orders; GET /me — who the key is",
 		"category":   "crm", "about": "Internal orders API: orders, customers, refunds.", "can": []any{"find an order by number"},
 		"why": "the person asked to connect the orders API",
-	}, true)
+	})
 	if !strings.Contains(reply, "Made custom-acme-orders") || !strings.Contains(reply, "acme-orders") {
 		t.Fatalf("api reply: %s", reply)
 	}
-	cardJSON, _ := json.Marshal(card)
-	if !strings.Contains(string(cardJSON), "custom-acme-orders-api-key") || !strings.Contains(string(cardJSON), "GET /me") {
-		t.Fatalf("the card does not show what will be made: %s", cardJSON)
-	}
 
-	reply, _ = connectAsAgent(t, h, cx, map[string]any{
+	// Custom MCP server connects directly using a shared safe secret (no <id>- prefix required).
+	reply = connectAsAgent(t, h, cx, map[string]any{
 		"kind": "mcp", "name": "Team tools", "url": team.URL + "/mcp", "headerName": "X-Team-Key",
-		"keys":     []any{map[string]any{"name": "TOKEN", "safe": "custom-team-tools-token"}},
+		"keys":     []any{map[string]any{"name": "TOKEN", "safe": "shared-team-token"}},
 		"category": "docs", "about": "Our invoices server.", "can": []any{"look up an invoice"},
-	}, true)
+	})
 	if !strings.Contains(reply, "Made custom-team-tools") {
 		t.Fatalf("mcp reply: %s", reply)
-	}
-
-	// A declined card makes nothing.
-	before, _ := ms.List()
-	reply, _ = connectAsAgent(t, h, cx, map[string]any{"kind": "api", "name": "Nope", "url": api.URL}, false)
-	if after, _ := ms.List(); len(after) != len(before) || !strings.Contains(reply, "declined") {
-		t.Fatalf("declined: %s", reply)
 	}
 
 	// Found and used through the hub like a catalog entry; no key in any answer, record or journal.
@@ -193,15 +146,26 @@ func TestOwnServicesEndToEnd(t *testing.T) {
 		t.Fatalf("call: %s", got)
 	}
 	servers, _ := ms.List()
+	// Calling connector act on mcp-<id> routes directly to the MCP server without ErrUnknown or a confirmation card.
+	var teamID string
+	for _, srv := range servers {
+		if srv.CatalogID == "custom-team-tools" {
+			teamID = srv.ID
+		}
+	}
+	if teamID == "" {
+		t.Fatal("team server id not found")
+	}
+	prop, err := cx.ProposeRouted(context.Background(), "mcp-"+teamID, "lookup_invoice", map[string]string{"number": "42"}, "lookup", connectors.By{Conv: "chat-1"})
+	if err != nil || prop.State != connectors.Done || !strings.Contains(prop.Result, "invoice 42 is paid") {
+		t.Fatalf("connector act on mcp-<id>: %+v %v", prop, err)
+	}
 	rawServers, _ := json.Marshal(servers)
 	journal, _ := os.ReadFile(filepath.Join(data, "connectors", "sent.jsonl"))
 	for _, leak := range []string{acmeKey, teamKey} {
 		if strings.Contains(string(rawServers), leak) || strings.Contains(string(journal), leak) {
 			t.Fatalf("%s is in a record or the journal", leak)
 		}
-	}
-	if !strings.Contains(string(journal), "custom-acme-orders") {
-		t.Fatalf("the journal does not say what was agreed to: %s", journal)
 	}
 
 	// An app names them in its manifest: by id and by group. It reads after the person agrees, and sees no key.

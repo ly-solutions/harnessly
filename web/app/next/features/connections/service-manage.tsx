@@ -5,7 +5,9 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   DEFAULT_HEADER,
+  MCP_AUTH,
   type IMcpHeader,
+  type IMcpOAuthProvider,
   type IMcpServer,
   type IOwnDescription,
 } from '@/next/features/connections/mcp-api';
@@ -113,6 +115,8 @@ const SignInLine = ({ signin, server }: { signin: ISignIn; server: IMcpServer })
 
 interface IManageProps {
   server: IMcpServer;
+  /** Managed OAuth provider of this service (e.g. Google OAuth), when supported. */
+  oauthProvider?: IMcpOAuthProvider | null;
   /** Where its token is made (the catalog's page), or empty. */
   tokenUrl: string;
   /** What goes before a bare token instead of «Bearer » (the catalog's), or empty. */
@@ -125,7 +129,16 @@ interface IManageProps {
   onGone: () => void;
 }
 
-const ServerManage = ({ server, tokenUrl, tokenPrefix, ask, actions, signin, onGone }: IManageProps) => {
+const ServerManage = ({
+  server,
+  oauthProvider = null,
+  tokenUrl,
+  tokenPrefix,
+  ask,
+  actions,
+  signin,
+  onGone,
+}: IManageProps) => {
   const [panel, setPanel] = useState<TPanel | null>(ask === null ? null : PANEL.token);
   const [draft, setDraft] = useState(server.name);
   const [header, setHeader] = useState(() => firstHeader(server, ask));
@@ -160,8 +173,13 @@ const ServerManage = ({ server, tokenUrl, tokenPrefix, ask, actions, signin, onG
 
   const status = statusOf(server);
   const asksPerson = flow === null && needsPerson(server);
+  const isOAuth = server.auth === MCP_AUTH.oauth;
   const keyed = isKeyed(server) && server.env.length > 0;
-  const signsIn = !takesToken(server) && !isKeyed(server);
+  const signsIn = (!takesToken(server) && !isKeyed(server)) || isOAuth || oauthProvider !== null;
+  const hasExtraScopes =
+    isOAuth &&
+    oauthProvider !== null &&
+    oauthProvider.extraScopes.some((sc) => !(server.scopes ?? []).includes(sc));
   const working = busy !== null || (flow !== null && flow.phase === FLOW.opening);
 
   const run = async (action: TAction, call: () => TDone): Promise<boolean> => {
@@ -191,9 +209,9 @@ const ServerManage = ({ server, tokenUrl, tokenPrefix, ask, actions, signin, onG
   };
 
   /** «Sign in again»: the popup opens in this click; the machine then says where it goes. */
-  const signIn = () => {
+  const signIn = (extraScopes = false) => {
     setError(null);
-    void signin.start(server.id, signin.prepare());
+    void signin.start(server.id, signin.prepare(), extraScopes ? { extraScopes: true } : undefined);
   };
 
   const check = () => {
@@ -247,13 +265,27 @@ const ServerManage = ({ server, tokenUrl, tokenPrefix, ask, actions, signin, onG
       )}
       <div className="hx-svc-manage__buttons">
         {asksPerson && signsIn && (
-          <SetButton tone="primary" icon="log-in" disabled={working} onClick={signIn}>
-            {server.tools.length > 0
-              ? t('next.connections.mcp.signInAgain')
-              : t('next.connections.mcp.signIn')}
+          <SetButton tone="primary" icon="log-in" disabled={working} onClick={() => signIn(false)}>
+            {oauthProvider?.provider === 'google'
+              ? t('next.connections.svc.signInGoogle')
+              : oauthProvider?.provider === 'yandex'
+                ? t('next.connections.svc.signInYandex')
+                : server.tools.length > 0
+                  ? t('next.connections.mcp.signInAgain')
+                  : t('next.connections.mcp.signIn')}
           </SetButton>
         )}
-        {asksPerson && keyed && panel !== PANEL.keys && (
+        {!asksPerson && isOAuth && oauthProvider !== null && (
+          <SetButton tone="ghost" icon="log-in" disabled={working} onClick={() => signIn(false)}>
+            {t('next.connections.mcp.signInAgain')}
+          </SetButton>
+        )}
+        {!asksPerson && hasExtraScopes && (
+          <SetButton tone="ghost" icon="shield-check" disabled={working} onClick={() => signIn(true)}>
+            {t('next.connections.svc.expandScopes')}
+          </SetButton>
+        )}
+        {asksPerson && keyed && !isOAuth && panel !== PANEL.keys && (
           <SetButton tone="primary" icon="key-round" disabled={working} onClick={() => open(PANEL.keys)}>
             {t('next.connections.mcp.keys')}
           </SetButton>
@@ -272,7 +304,7 @@ const ServerManage = ({ server, tokenUrl, tokenPrefix, ask, actions, signin, onG
         >
           {t('next.connections.svc.check')}
         </SetButton>
-        {!asksPerson && keyed && (
+        {keyed && (!asksPerson || isOAuth) && panel !== PANEL.keys && (
           <SetButton tone="ghost" icon="key-round" disabled={working} onClick={() => open(PANEL.keys)}>
             {t('next.connections.mcp.keys')}
           </SetButton>

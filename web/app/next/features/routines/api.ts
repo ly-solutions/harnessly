@@ -99,6 +99,11 @@ export interface IRun {
   dispatchedAt?: string;
   finishedAt?: string;
   result?: IRunResult;
+  actualProvider?: string;
+  actualModel?: string;
+  errorCode?: string;
+  errorHint?: string;
+  costMicros?: number;
 }
 
 export interface IRoutinesList {

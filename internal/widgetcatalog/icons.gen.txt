@@ -105,6 +105,7 @@ key-round
 keyboard
 languages
 laptop
+laser-pointer
 layers
 layout-dashboard
 layout-grid

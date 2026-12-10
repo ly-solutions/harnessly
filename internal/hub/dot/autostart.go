@@ -94,12 +94,12 @@ func reconciliationToNew(run WorkerRun) bool {
 		if strings.EqualFold(key, "changed") && strings.Contains(strings.ToLower(value), "assignee") {
 			return false
 		}
-		if (strings.EqualFold(key, "assignee") || strings.EqualFold(key, "customFields.Assignee")) && strings.Contains(value, " → ") {
+		if (strings.EqualFold(key, "assignee") || strings.EqualFold(key, "customFields_Assignee")) && strings.Contains(value, " → ") {
 			return false
 		}
 	}
 	for key, value := range event.Facts {
-		if strings.EqualFold(key, "state") || strings.EqualFold(key, "status") || strings.EqualFold(key, "customFields.State") {
+		if strings.EqualFold(key, "state") || strings.EqualFold(key, "status") || strings.EqualFold(key, "customFields_State") {
 			was, now, ok := strings.Cut(value, " → ")
 			if ok && closedStatuses[strings.ToLower(strings.TrimSpace(was))] && strings.EqualFold(strings.TrimSpace(now), "new") {
 				return true
@@ -157,10 +157,5 @@ func claimOnlyStarted(body string, actions []ActionButton) string {
 			return "Можно взять в работу " + rest
 		}
 	}
-	return body
-}
-
-// ownTaskEvent: an event about the person's own task (given to them, or by them) gets no «Не моё».
-func (s *Service) ownTaskEvent(ctx context.Context, user string, e BusDeltaContext) bool {
-	return strings.HasPrefix(strings.ToLower(e.Ext), "issue.assigned") || s.isPersonOwnActor(ctx, user, e.Actor)
+	return strings.NewReplacer("Взялся чинить", "Нужно починить", "Взялась чинить", "Нужно починить").Replace(body)
 }

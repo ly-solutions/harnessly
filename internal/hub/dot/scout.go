@@ -137,7 +137,8 @@ func (s *Service) queueScout(ctx context.Context, owner string, t scoutTarget) (
 	return err == nil, err
 }
 
-// retireDuplicateScoutSources keeps at most one enabled scout connection per service name for each person,
+// retireDuplicateScoutSources keeps at most one enabled scout connection per service name for each person, the earliest:
+// the one sources.RetireScoutTwins keeps too (the two kept different ones and left the person none),
 // and turns off scout duplicates when the person already configured a manual connector for that service.
 func (s *Service) retireDuplicateScoutSources(ctx context.Context) error {
 	if s.d.Sources == nil {
@@ -151,7 +152,7 @@ func (s *Service) retireDuplicateScoutSources(ctx context.Context) error {
 		JOIN sources s ON s.id = d.source_id
 		JOIN connections c ON c.id = s.connection_id
 		WHERE s.enabled = 1
-		ORDER BY s.owner_id, LOWER(c.name), c.updated_at DESC, c.id, s.created_at ASC`)
+		ORDER BY s.owner_id, LOWER(c.name), c.created_at, c.id, s.created_at`)
 	if err != nil {
 		return err
 	}

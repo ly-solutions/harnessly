@@ -19,11 +19,10 @@ import {
 } from '@/next/features/designly/deck/types';
 import type { IDeckComments } from '@/next/features/designly/deck/use-deck-comments';
 import { dragChatHead, dragFloatCorner, dragSplit } from '@/next/features/designly/site-drag';
+import { ChatMore, ChatTitleSwitch, type TSiteMode } from '@/next/features/designly/site-chat';
 import type { ISiteStage } from '@/next/features/designly/site-view';
 import { t } from '@/next/i18n';
 import type { MachineId } from '@/next/protocol/v2';
-import { ChatTerminalButton } from '@/next/features/terminal/chat-terminal';
-import Icon from '@/next/ui/icon';
 import { PRESENCE, usePresence } from '@/next/ui/presence';
 
 /** The panel leaves in 170 ms, the phone's sheet in 240. */
@@ -68,8 +67,8 @@ export interface IDeckPanelFullProps extends IDeckPanelProps {
   /** The deck's one dictation (shared with the notes line under the slide and the notes sheet). */
   dict: IDeckDictation;
   comments: IDeckComments;
-  /** The site stage's `context` takes the chat's chip while the panel shows the chat. */
-  site?: Pick<ISiteStage, 'context'>;
+  /** The site stage's `context` and `chatMeta` for the unified chat header. */
+  site?: Pick<ISiteStage, 'context' | 'chatMeta'>;
   /** Unified drag/dock/float/island placement shared with SiteView. */
   placement?: IPanelPlacement;
 }
@@ -160,7 +159,6 @@ export const DeckPanel = ({
   const closing = shown.state === PRESENCE.closing;
   const floating = shown.value === DECK_PANEL.float;
   const open = threads ? threads.threads.filter((th) => !th.root.resolved).length : comments.open;
-  const dock = placement?.dock ?? 'left';
 
   const onHeadDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (phone || !placement) return;
@@ -171,6 +169,17 @@ export const DeckPanel = ({
       onFloat: placement.onFloat,
       onZone: placement.onZone,
     });
+  };
+  const chatMeta = site?.chatMeta;
+  const pickMode = (next: TSiteMode) => {
+    if (next === 'chat') onMode(DECK_PANEL.dock);
+    else if (next === 'float') onMode(DECK_PANEL.float);
+    else if (next === 'island') {
+      if (placement) placement.onZone('island', null);
+      else onMode(DECK_PANEL.island);
+    } else if (next === 'notes') {
+      onTab(DECK_TAB.comments);
+    }
   };
 
   return (
@@ -183,8 +192,22 @@ export const DeckPanel = ({
       aria-label={t('next.deck.panel.label')}
     >
       <div className="hx-deck-pgrab" aria-label={t('next.deck.panel.grab')} {...sheet.grab} />
-      <div className="hx-deck-ph" onPointerDown={onHeadDown}>
-        {!phone && <span className="hx-deck-pgrip" aria-hidden="true" />}
+      <div className="hx-site__chat-head hx-deck-ph" onPointerDown={onHeadDown}>
+        {chatMeta?.chats ? (
+          <ChatTitleSwitch title={chatMeta.title} chats={chatMeta.chats} />
+        ) : (
+          <span className="hx-site__chat-title">{chatMeta?.title || t('next.deck.panel.chat')}</span>
+        )}
+        <span className="hx-spacer" />
+        <ChatMore
+          mode={floating ? 'float' : 'chat'}
+          onMode={pickMode}
+          onOnlyChat={chatMeta?.onToChat}
+          own={chatMeta?.own}
+          items={chatMeta?.more ?? []}
+        />
+      </div>
+      <div className="hx-deck-panel__tabs">
         <div className="hx-deck-seg" role="tablist" aria-label={t('next.deck.panel.label')}>
           {TABS.map(({ id, key }) => (
             <button
@@ -200,49 +223,6 @@ export const DeckPanel = ({
             </button>
           ))}
         </div>
-        <ChatTerminalButton />
-        {placement && (
-          <button
-            className="hx-btn"
-            data-variant="ghost"
-            data-size="sm"
-            data-shape="icon"
-            data-deck-float=""
-            type="button"
-            aria-label={t('next.site.zone.island')}
-            title={t('next.site.zone.island')}
-            onClick={() => placement.onZone('island', null)}
-          >
-            <Icon name="panel-bottom" size="sm" />
-          </button>
-        )}
-        <button
-          className="hx-btn"
-          data-variant="ghost"
-          data-size="sm"
-          data-shape="icon"
-          data-deck-float=""
-          type="button"
-          aria-label={floating ? t('next.deck.panel.dock') : t('next.deck.panel.float')}
-          title={floating ? t('next.deck.panel.dock') : t('next.deck.panel.float')}
-          onClick={() => onMode(floating ? DECK_PANEL.dock : DECK_PANEL.float)}
-        >
-          <Icon
-            name={floating ? (dock === 'right' ? 'panel-right' : 'panel-left') : 'picture-in-picture-2'}
-            size="sm"
-          />
-        </button>
-        <button
-          className="hx-btn"
-          data-variant="ghost"
-          data-size="sm"
-          data-shape="icon"
-          type="button"
-          aria-label={t('next.deck.panel.hide')}
-          onClick={() => onMode(DECK_PANEL.off)}
-        >
-          <Icon name="x" size="sm" />
-        </button>
       </div>
       {tab === DECK_TAB.chat && (
         <div className="hx-deck-chat" role="tabpanel">

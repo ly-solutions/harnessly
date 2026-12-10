@@ -43,15 +43,18 @@ func retryAfter(raw string, now time.Time) time.Duration {
 	return 0
 }
 
-// Only a single, read-only event without an accepted report may be retried.
+// Only a read-only event, or one batch of them, without an accepted report may be retried.
 // A timeout from start is not proof the machine did not receive the request.
+// The hub itself links an event to its case before the worker starts (linkCaseEvent: a dot_case_events row not yet
+// applied, and a history line of the kind "event"); that is not something the worker did, and counting it as such left
+// every failed run about a known case in attention without a second try.
 func (s *Service) deferAccepted(ctx context.Context, r WorkerRun, hash, code string, minimum time.Duration) (bool, error) {
 	handled := false
 	err := s.d.DB.TxRetry(ctx, func(tx store.Store) error {
 		q := tx.Q()
 		var accepted, pc, safety string
 		var retries, effects int
-		if err := q.QueryRow(ctx, `SELECT COALESCE(accepted_as,''),prompt_context,safety_mode,COALESCE(retry_count,0),CASE WHEN report_outcome<>'' OR EXISTS (SELECT 1 FROM dot_case_events c WHERE c.user_id=r.user_id AND c.run_id=r.id) OR EXISTS(SELECT 1 FROM dot_case_log l WHERE l.user_id=r.user_id AND l.run_id=r.id) OR EXISTS (SELECT 1 FROM dot_messages m WHERE m.user_id=r.user_id AND (m.id='dm_'||r.id OR (r.conversation_id<>'' AND m.worker_chat_id=r.conversation_id AND m.worker_machine_id=r.machine_id))) THEN 1 ELSE 0 END FROM dot_worker_runs r WHERE id=?`, r.ID).Scan(&accepted, &pc, &safety, &retries, &effects); err != nil {
+		if err := q.QueryRow(ctx, `SELECT COALESCE(accepted_as,''),prompt_context,safety_mode,COALESCE(retry_count,0),CASE WHEN report_outcome<>'' OR EXISTS (SELECT 1 FROM dot_case_events c WHERE c.user_id=r.user_id AND c.run_id=r.id AND c.applied_at<>0) OR EXISTS(SELECT 1 FROM dot_case_log l WHERE l.user_id=r.user_id AND l.run_id=r.id AND l.kind<>'event') OR EXISTS (SELECT 1 FROM dot_messages m WHERE m.user_id=r.user_id AND (m.id='dm_'||r.id OR (r.conversation_id<>'' AND m.worker_chat_id=r.conversation_id AND m.worker_machine_id=r.machine_id))) THEN 1 ELSE 0 END FROM dot_worker_runs r WHERE id=?`, r.ID).Scan(&accepted, &pc, &safety, &retries, &effects); err != nil {
 			return err
 		}
 		handled = accepted != ""
@@ -62,7 +65,7 @@ func (s *Service) deferAccepted(ctx context.Context, r WorkerRun, hash, code str
 		state := "attention"
 		var due int64
 		now := s.d.Now()
-		if json.Unmarshal([]byte(pc), &e) == nil && e.EventID != "" && safety == SafetyReadOnlyDraft && len(e.Batch) == 0 && e.BatchTotal == 0 && e.Joined == "" && retries < 2 && effects == 0 {
+		if json.Unmarshal([]byte(pc), &e) == nil && e.EventID != "" && safety == SafetyReadOnlyDraft && e.Joined == "" && retries < 2 && effects == 0 {
 			state = "retry_wait"
 			delay := time.Minute << retries
 			if code == "timeout" || code == "machine_timeout" {

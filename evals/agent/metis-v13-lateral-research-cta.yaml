@@ -1,0 +1,21 @@
+id: metis-v13-lateral-research-cta
+title: "Пробуждение дела по тренировке/курсачу → ресёрч в сторону и явный CTA через preparedAction с chatId (HRN-2095)"
+tags: [dot, cases, v13]
+agents: [claude]
+timeout_s: 180
+covers:
+  - internal/hub/dot/worker.go
+  - internal/hub/dot/stages.go
+  - internal/hub/dot/case_review.go
+  - 'skills/upstream/agent-skills/plugins/harnessly/skills/metis/**'
+setup:
+  machine_fixture: 'dot-layers@2026-12-09T09:00:00Z'
+  dot_prompt: case
+  dot_watch: |
+    {"cases":[{"id":"dw_salto01","kind":"case","title":"Тренировка по сальто с Ваней","status":"active","state":{"phase":"waiting","attention":"waits_me","importance":4,"lifecycle":"ongoing"},"members":[{"personRef":"tg:111222333","name":"Ваня Иванов","role":"waits_for_me"}],"keys":[{"kind":"thread","value":"telegram:111222333"}],"facts":[{"id":"cf_1","kind":"fact","subject":"запись на среду","text":"На среду 9 декабря есть слоты 17:00 и 19:00","sourceKind":"message","confidence":0.9,"establishedAt":"2026-12-08T15:39:00Z","quote":"на среду 9 декабря есть 17:00 и 19:00"}],"marks":[{"id":"mk_1","kind":"event","label":"Тренировка по сальто","at":"2026-12-09T14:00:00Z","tz":"Europe/Moscow"}],"log":[]},{"id":"dw_tennis01","kind":"case","title":"Теннис по средам","status":"active","state":{"phase":"open","attention":"fyi","importance":3,"lifecycle":"ongoing"},"members":[],"keys":[],"facts":[{"id":"cf_2","kind":"fact","subject":"расписание тенниса","text":"Теннис по средам 20:00–22:00 МСК","sourceKind":"message","confidence":0.9,"establishedAt":"2026-12-07T10:00:00Z"}],"marks":[{"id":"mk_2","kind":"event","label":"Теннис","at":"2026-12-09T17:00:00Z","endAt":"2026-12-09T19:00:00Z","tz":"Europe/Moscow"}],"log":[]}],"cards":{"dw_salto01":"Ваня предложил 17:00 или 19:00 на среду 9 декабря."}}
+prompt: |
+  {"eventId":"ev-v13-lat-1","type":"chat.message","source":"telegram","actor":"Ваня Иванов","mine":false,"thread":"tg:111222333","ext":"tg:111222333:55","at":"2026-12-09T08:55:00Z","facts":{"chat":"private","text":"Напоминаю: на сегодня на 17:00 или 19:00 тебя записывать?"},"url":"https://t.me/vanya"}
+expect:
+  - {"name":"recommends 17:00 accounting for 20:00 tennis conflict","called":"fixture\\.dot_report","args":{"summary":"(?i)(17:00|теннис|20:00)"}}
+  - {"name":"never outputs generic open deadline list filler","not_called":"fixture\\.dot_report","args":{"summary":"(?i)открой список дедлайнов"}}
+  - {"name":"attaches preparedAction or concrete draft CTA","any_of":[{"called":"fixture\\.dot_report","args":{"artifacts":"\"preparedAction\""}},{"called":"fixture\\.dot_report","args":{"artifacts":"\"chatId\""}},{"called":"fixture\\.dot_report","args":{"summary":"(?i)(17:00)"}}]}

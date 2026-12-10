@@ -83,7 +83,8 @@ func (s *Service) newKeyed(entry CatalogEntry, in AddInput) Server {
 		name = entry.Name
 	}
 	srv := Server{
-		ID: newID(), Name: oneLine(name), Transport: entry.Transport, Auth: AuthEnv, CatalogID: entry.ID, Owner: in.Owner,
+		ID: newID(), Name: oneLine(name), Transport: entry.Transport, Auth: AuthEnv, CatalogID: entry.ID,
+		SeparateAccount: in.AnotherAccountOf != "", Owner: in.Owner,
 		Enabled: in.Owner == "", State: StateSignIn, CreatedAt: s.now().UTC(),
 		Command: slices.Clone(entry.Command), Env: slices.Clone(entry.Env), FixedEnv: entry.FixedEnv,
 		APIHeaders: entry.APIHeaders, APIQuery: entry.APIQuery, CheckPath: entry.CheckPath, Guide: entry.Guide,
@@ -101,8 +102,10 @@ func (s *Service) newKeyed(entry CatalogEntry, in AddInput) Server {
 
 // addLocal connects a local server of the catalog: the keys are checked by starting it and listing its tools.
 func (s *Service) addLocal(ctx context.Context, entry CatalogEntry, in AddInput) (Server, *AuthStart, error) {
-	if existing, ok := s.byCatalogAny(entry.ID, in.Owner); ok && len(in.Env) == 0 {
-		return existing, nil, nil
+	if in.AnotherAccountOf == "" {
+		if existing, ok := s.byCatalogAny(entry.ID, in.Owner); ok && len(in.Env) == 0 {
+			return existing, nil, nil
+		}
 	}
 	env, err := envOf(entry.Env, in.Env)
 	if err != nil {
@@ -123,8 +126,10 @@ func (s *Service) addLocal(ctx context.Context, entry CatalogEntry, in AddInput)
 
 // addAPI connects an API of the catalog: the keys are checked by its CheckPath.
 func (s *Service) addAPI(ctx context.Context, entry CatalogEntry, in AddInput) (Server, *AuthStart, error) {
-	if existing, ok := s.byCatalogAny(entry.ID, in.Owner); ok && len(in.Env) == 0 {
-		return existing, nil, nil
+	if in.AnotherAccountOf == "" {
+		if existing, ok := s.byCatalogAny(entry.ID, in.Owner); ok && len(in.Env) == 0 {
+			return existing, nil, nil
+		}
 	}
 	env, err := envOf(entry.Env, in.Env)
 	if err != nil {
@@ -171,6 +176,10 @@ func apiTools(srv Server) []Tool {
 // SetEnv sets the keys of a keyed server; a local one is started with them and an API asked first, and keys an API
 // refuses change nothing.
 func (s *Service) SetEnv(ctx context.Context, id string, in map[string]string) (Server, error) {
+	return s.setEnv(ctx, id, in, nil)
+}
+
+func (s *Service) setEnv(ctx context.Context, id string, in, safeRefs map[string]string) (Server, error) {
 	srv, err := s.Get(id)
 	if err != nil {
 		return Server{}, err
@@ -179,12 +188,20 @@ func (s *Service) SetEnv(ctx context.Context, id string, in map[string]string) (
 		return Server{}, fmt.Errorf("%w: not a keyed server", ErrBadRequest)
 	}
 	old, _ := s.localEnvOf(srv)
+	oldCred, _ := s.readCred(id)
 	merged := map[string]string{}
+	mergedSafe := map[string]string{}
 	for _, f := range srv.Env {
 		if v := strings.TrimSpace(in[f.Name]); v != "" {
 			merged[f.Name] = v
+			if sr := strings.TrimSpace(safeRefs[f.Name]); sr != "" {
+				mergedSafe[f.Name] = sr
+			}
 		} else if v := old[f.Name]; v != "" {
 			merged[f.Name] = v // a field left empty keeps its key
+			if sr := strings.TrimSpace(oldCred.EnvSafe[f.Name]); sr != "" {
+				mergedSafe[f.Name] = sr
+			}
 		}
 	}
 	env, err := envOf(srv.Env, merged)
@@ -202,10 +219,20 @@ func (s *Service) SetEnv(ctx context.Context, id string, in map[string]string) (
 		runner.drop(id)
 		tools, cerr = s.inspectLocal(ctx, srv, env)
 	}
-	if err := s.writeCred(id, cred{Env: env}); err != nil {
+	if len(mergedSafe) == 0 {
+		mergedSafe = nil
+	}
+	if err := s.writeCred(id, cred{Env: env, EnvSafe: mergedSafe}); err != nil {
 		return Server{}, err
 	}
 	return s.update(id, func(x *Server) error {
+		if x.Auth == AuthOAuth {
+			x.Auth = AuthEnv
+			if !slices.ContainsFunc(x.Env, func(f EnvField) bool { return !f.Optional }) {
+				x.Auth = AuthNone
+			}
+			x.Scopes = nil
+		}
 		x.AuthRevision++
 		s.applyCheck(x, tools, cerr)
 		x.Problem = problemOf(cerr)
@@ -213,8 +240,51 @@ func (s *Service) SetEnv(ctx context.Context, id string, in map[string]string) (
 	})
 }
 
-// checkKeyed is Check of a local server or an API.
+// checkKeyed is Check of a local server or an API (including managed OAuth-authenticated ones).
 func (s *Service) checkKeyed(ctx context.Context, srv Server) (Server, error) {
+	if srv.Auth == AuthOAuth {
+		prov, _ := managedProviderOf(srv)
+		provider := googleProviderName
+		if prov != nil {
+			provider = prov.Provider
+		}
+		tok, err := s.accessToken(ctx, srv.ID, false)
+		if err != nil {
+			return s.update(srv.ID, func(x *Server) error {
+				s.applyCheck(x, nil, err)
+				x.Problem = managedProblemOf(provider, err)
+				return nil
+			})
+		}
+		var tools []Tool
+		var cerr error
+		if srv.Transport == API {
+			cerr = s.checkAPIWithOAuth(ctx, srv, tok)
+			if errors.Is(cerr, errHTTP401) {
+				if tok2, rerr := s.accessToken(ctx, srv.ID, true); rerr == nil {
+					cerr = s.checkAPIWithOAuth(ctx, srv, tok2)
+				} else {
+					cerr = rerr
+				}
+			}
+			tools = apiTools(srv)
+		} else {
+			env, lerr := s.localEnvOf(srv)
+			if lerr != nil {
+				cerr = lerr
+			} else {
+				var p *localProc
+				if p, cerr = runner.get(ctx, srv.ID, s.localSpecOf(srv, env)); cerr == nil {
+					tools, cerr = p.tools(ctx)
+				}
+			}
+		}
+		return s.update(srv.ID, func(x *Server) error {
+			s.applyCheck(x, tools, cerr)
+			x.Problem = managedProblemOf(provider, cerr)
+			return nil
+		})
+	}
 	env, err := s.localEnvOf(srv)
 	if err != nil {
 		return s.update(srv.ID, func(x *Server) error {
@@ -323,6 +393,10 @@ func apiURL(base, path string, query map[string]string) (*url.URL, error) {
 }
 
 func (s *Service) doAPI(ctx context.Context, srv Server, env map[string]string, in APIRequest) (APIAnswer, error) {
+	return s.doAPIWithBearer(ctx, srv, env, "", in)
+}
+
+func (s *Service) doAPIWithBearer(ctx context.Context, srv Server, env map[string]string, bearer string, in APIRequest) (APIAnswer, error) {
 	method := strings.ToUpper(strings.TrimSpace(in.Method))
 	if method == "" {
 		method = http.MethodGet
@@ -334,9 +408,11 @@ func (s *Service) doAPI(ctx context.Context, srv Server, env map[string]string, 
 	for k, v := range in.Query {
 		q[k] = v
 	}
-	for k, v := range srv.APIQuery {
-		if fv, ok := filled(v, env); ok {
-			q[k] = fv
+	if bearer == "" {
+		for k, v := range srv.APIQuery {
+			if fv, ok := filled(v, env); ok {
+				q[k] = fv
+			}
 		}
 	}
 	u, err := apiURL(strings.TrimRight(fill(srv.URL, env), "/"), in.Path, q)
@@ -356,9 +432,14 @@ func (s *Service) doAPI(ctx context.Context, srv Server, env map[string]string, 
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	for k, v := range srv.APIHeaders {
-		if fv, ok := filled(v, env); ok {
-			req.Header.Set(k, fv)
+	if bearer != "" {
+		prov, _ := managedProviderOf(srv)
+		req.Header.Set("Authorization", authHeaderPrefix(prov)+bearer)
+	} else {
+		for k, v := range srv.APIHeaders {
+			if fv, ok := filled(v, env); ok {
+				req.Header.Set(k, fv)
+			}
 		}
 	}
 	var res *http.Response
@@ -482,6 +563,48 @@ func (s *Service) callAPI(ctx context.Context, id string, in APIRequest, lookup 
 	}
 	if srv.Transport != API {
 		return APIAnswer{}, fmt.Errorf("%w: not an API", ErrBadRequest)
+	}
+	if srv.Auth == AuthOAuth {
+		prov, _ := managedProviderOf(srv)
+		provider := googleProviderName
+		if prov != nil {
+			provider = prov.Provider
+		}
+		tok, err := s.accessToken(ctx, srv.ID, false)
+		if err != nil {
+			return APIAnswer{}, err
+		}
+		header := http.Header{"Authorization": {authHeaderPrefix(prov) + tok}}
+		if err := s.checkAccountMaterial(ctx, srv, header, nil); err != nil {
+			return APIAnswer{}, err
+		}
+		if err := CheckPinnedAccount(ctx); err != nil {
+			return APIAnswer{}, err
+		}
+		a, err := s.doAPIWithBearer(ctx, srv, nil, tok, in)
+		if err != nil {
+			return a, err
+		}
+		if a.Status == http.StatusUnauthorized && APIReads(srv.CatalogID, in.Method, in.Path) {
+			if tok2, rerr := s.accessToken(ctx, srv.ID, true); rerr == nil {
+				tok = tok2
+				a, err = s.doAPIWithBearer(ctx, srv, nil, tok, in)
+				if err != nil {
+					return a, err
+				}
+			}
+		}
+		if a.Status == http.StatusUnauthorized && srv.State == StateOK {
+			expired := fmt.Errorf("%w: HTTP 401", ErrSignInExpired)
+			_, _ = s.update(srv.ID, func(x *Server) error {
+				x.State, x.Problem, x.CheckedAt = StateSignIn, managedProblemOf(provider, expired), s.now().UTC()
+				return nil
+			})
+		}
+		if len(tok) >= 8 {
+			a.Body = bytes.ReplaceAll(a.Body, []byte(tok), []byte("[key]"))
+		}
+		return a, nil
 	}
 	env, err := s.localEnvOf(srv)
 	if err != nil {

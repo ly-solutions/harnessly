@@ -22,20 +22,29 @@ func TestAntigravityLaunch(t *testing.T) {
 	}
 }
 
-func TestAntigravityCommandsFailClosed(t *testing.T) {
+func TestAntigravityCommandsCatalog(t *testing.T) {
 	if !IsProvider("antigravity") || IsProvider("unknown") {
 		t.Fatal("provider recognition")
 	}
-	c := New(Config{WorkspaceRoot: t.TempDir(), CodexDir: t.TempDir()}, func(v any) []byte { b, _ := json.Marshal(v); return b })
-	for _, provider := range []string{"antigravity", "unknown"} {
-		r := c.Get(provider, c.root(), c.root())
-		for _, item := range r.Catalog.Items {
-			if provider != "antigravity" || item.Source != "quick" {
-				t.Fatalf("unexpected native command for %s: %+v", provider, item)
-			}
+	c := New(Config{WorkspaceRoot: t.TempDir(), CodexDir: t.TempDir(), GeminiDir: t.TempDir()}, func(v any) []byte { b, _ := json.Marshal(v); return b })
+	r := c.Get("antigravity", c.root(), c.root())
+	found := map[string]bool{}
+	for _, item := range r.Catalog.Items {
+		found[item.Name] = true
+	}
+	for _, want := range []string{"plan", "goal", "grill-me", "boost", "swarm", "teamwork", "run-workflow", "compact"} {
+		if !found[want] {
+			t.Fatalf("missing antigravity builtin %q in %+v", want, r.Catalog.Items)
 		}
-		if _, ok := Builtin(provider, "help"); ok {
-			t.Fatalf("invented builtin for %s", provider)
+		if _, ok := Builtin("antigravity", want); !ok {
+			t.Fatalf("Builtin(antigravity, %q) = false", want)
 		}
+	}
+	u := c.Get("unknown", c.root(), c.root())
+	if len(u.Catalog.Items) != 0 {
+		t.Fatalf("unexpected items for unknown: %+v", u.Catalog.Items)
+	}
+	if _, ok := Builtin("unknown", "help"); ok {
+		t.Fatal("invented builtin for unknown")
 	}
 }

@@ -98,6 +98,14 @@ func normalizeSnapshot(value any, path string, ignored []string) any {
 	}
 }
 
+// headlineFields are the fields whose text is the headline of a thing: an event's message or text is its headline too
+// (radar's events, grafana's annotations: HRN-1983), while a body, content or prompt stays at the machine.
+var headlineFields = []string{"name", "title", "subject", "summary", "message", "text", "description"}
+
+// factKey is a field's path as the key of a fact: the journal takes no dots, and an event's facts with them were dropped
+// on the way ("customFields.State" → "customFields_State").
+func factKey(path string) string { return strings.ReplaceAll(path, ".", "_") }
+
 func scoutSummary(r Recipe, item thing) string {
 	field := r.Title
 	if r.Trigger == "annotation.new" && r.Tool == "get_annotations" && field == "" {
@@ -106,9 +114,8 @@ func scoutSummary(r Recipe, item thing) string {
 	if i := strings.LastIndexByte(field, '.'); i >= 0 {
 		field = field[i+1:]
 	}
-	// A headline-like field only: an event's message or text is its headline too (radar's events, grafana's
-	// annotations: HRN-1983), while a body, content or prompt stays at the machine.
-	if !slices.Contains([]string{"name", "title", "subject", "summary", "message", "text", "description"}, strings.ToLower(field)) {
+	// A headline-like field only.
+	if !slices.Contains(headlineFields, strings.ToLower(field)) {
 		return r.Trigger
 	}
 	title := strings.Map(func(ch rune) rune {

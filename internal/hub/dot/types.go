@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/dotreport"
 	"github.com/ly-solutions/harnessly/internal/hub/auth"
 	"github.com/ly-solutions/harnessly/internal/hub/eventbus"
 	"github.com/ly-solutions/harnessly/internal/hub/httpx"
@@ -189,6 +190,9 @@ const (
 // Service is the hub-side Dot coordinator.
 type Service struct {
 	d Deps
+	// sourceSearcher searches places outside the hub for FederatedSearch (Metis vNext); nil: the hub's memory only.
+	// Set once at start (SetSourceSearcher), never while serving.
+	sourceSearcher SourceSearcher
 	// linkSweep is when AutoLinkChats last looked at the chats (Unix ms); 0 until the first sweep of this process.
 	linkSweep       atomic.Int64
 	entitySweep     atomic.Int64
@@ -335,6 +339,22 @@ type Message struct {
 	ImportanceWhy string `json:"importanceWhy,omitempty"`
 	// Feedback is the person's active mark on the card: a dislike's reason or «important».
 	Feedback string `json:"feedback,omitempty"`
+	// Self-cleaning feed & Last-Mile prepared action.
+	CardHidden     bool                      `json:"cardHidden,omitempty"`
+	CardAction     string                    `json:"cardAction,omitempty"` // keep | hide | replace_with_outcome | update_cta | prepared_confirmed
+	PreparedAction *dotreport.PreparedAction `json:"preparedAction,omitempty"`
+	// Multi-reaction tags on the card: 3 layers (tag | signal | command).
+	Tags []CardTag `json:"tags,omitempty"`
+}
+
+// CardTag is one active multi-reaction tag on a feed card.
+type CardTag struct {
+	ID        string `json:"id"`
+	MessageID string `json:"messageId"`
+	Tag       string `json:"tag"`
+	Layer     string `json:"layer"` // tag | signal | command
+	Note      string `json:"note,omitempty"`
+	CreatedAt int64  `json:"createdAt"`
 }
 
 // WorkerRun tracks one hidden background worker execution.

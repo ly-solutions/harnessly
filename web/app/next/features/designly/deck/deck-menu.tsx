@@ -116,20 +116,47 @@ export const deckDownloads = (
   deck: IDeckState | null,
   archives: boolean,
   onExport: (format: TDeckExport) => void,
-): IDownloadItem[] =>
-  DECK_EXPORTS.filter((format) => archives || !DECK_ARCHIVES.has(format)).map((format) => {
-    const item = ITEMS[format];
-    const blocked = deck === null ? null : exportBlocked(deck, format);
-    return {
-      id: format,
-      icon: item.icon,
-      label: t(item.name),
-      hint: blocked ?? t(item.hint),
-      disabled: deck === null || blocked !== null,
-      sep: DECK_ARCHIVES.has(format),
-      pick: () => onExport(format),
-    };
-  });
+  currentSlide?: { onPdf: () => void; onHtml: () => void; onPng: () => void } | null,
+): IDownloadItem[] => {
+  const whole: IDownloadItem[] = DECK_EXPORTS.filter((format) => format !== 'bundle' || archives).map(
+    (format) => {
+      const item = ITEMS[format];
+      const blocked = deck === null ? null : exportBlocked(deck, format);
+      return {
+        id: format,
+        icon: item.icon,
+        label: t(item.name),
+        hint: blocked ?? t(item.hint),
+        disabled: deck === null || blocked !== null,
+        sep: format === 'bundle',
+        pick: () => onExport(format),
+      };
+    },
+  );
+  if (!currentSlide) return whole;
+  return [
+    ...whole,
+    {
+      id: 'slide-png',
+      icon: 'image',
+      label: t('next.deck.menu.slidePng'),
+      sep: true,
+      pick: currentSlide.onPng,
+    },
+    {
+      id: 'slide-pdf',
+      icon: 'file-text',
+      label: t('next.deck.menu.slidePdf'),
+      pick: currentSlide.onPdf,
+    },
+    {
+      id: 'slide-html',
+      icon: 'file-code',
+      label: t('next.deck.menu.slideHtml'),
+      pick: currentSlide.onHtml,
+    },
+  ];
+};
 
 const DeckMenu = ({ state, edit, onDownload, onGuest, onPanel, onStyle, onShare }: IDeckMenuProps) => (
   <div
@@ -146,10 +173,6 @@ const DeckMenu = ({ state, edit, onDownload, onGuest, onPanel, onStyle, onShare 
             <Icon name="panel-left" />
             <span>{t('next.deck.menu.chatNotes')}</span>
           </button>
-          <button type="button" className="hx-deck-item" role="menuitem" onClick={onStyle}>
-            <Icon name="palette" />
-            <span>{t('next.deck.bar.style')}</span>
-          </button>
           <button
             type="button"
             className="hx-deck-item"
@@ -157,13 +180,19 @@ const DeckMenu = ({ state, edit, onDownload, onGuest, onPanel, onStyle, onShare 
             disabled={!onShare}
             onClick={onShare}
           >
-            <Icon name="link" />
+            <Icon name="share" />
             <span>{t('next.deck.bar.share')}</span>
           </button>
         </>
       )}
       <div className="hx-deck-menu__sep" />
     </div>
+    {edit && (
+      <button type="button" className="hx-deck-item" role="menuitem" onClick={onStyle}>
+        <Icon name="palette" />
+        <span>{t('next.deck.bar.style')}</span>
+      </button>
+    )}
     <button type="button" className="hx-deck-item" role="menuitem" onClick={onDownload}>
       <Icon name="download" />
       <span>{t('next.download.more')}</span>

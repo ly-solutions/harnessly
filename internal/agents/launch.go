@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -335,15 +336,20 @@ func SplitLauncherModel(s string) (profile, model string) {
 func ShellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 const (
-	// MaxInitialPrompt caps an initial prompt, in UTF-16 units.
-	MaxInitialPrompt = 20_000
+	// MaxInitialPrompt caps an initial prompt, in bytes: Linux takes at most 128 KiB in one argument.
+	MaxInitialPrompt = 120_000
 	// InlinePromptMax: a longer prompt is not typed into the shell (a 16 KB typed line stalled zsh) but read from a file.
 	InlinePromptMax = 2_000
 )
 
 // InitialPromptText is the prompt as it is passed: trimmed and capped.
 func InitialPromptText(prompt string) string {
-	return jscompat.Slice(jscompat.Trim(prompt), MaxInitialPrompt)
+	text := jscompat.Trim(prompt)
+	if len(text) <= MaxInitialPrompt {
+		return text
+	}
+	slog.Warn("initial prompt cut", "bytes", len(text), "max", MaxInitialPrompt)
+	return strings.ToValidUTF8(text[:MaxInitialPrompt], "")
 }
 
 // PromptFromFile is the shell argument that reads a prompt file once and deletes it.

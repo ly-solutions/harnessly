@@ -196,7 +196,7 @@ func TestCustomRefusals(t *testing.T) {
 		"key in the url":    func(in *CustomInput) { in.URL = "https://api.example.com/v1?key=abc" },
 		"unplaced key":      func(in *CustomInput) { in.APIHeaders = map[string]string{"X-Other": "static"} },
 		"unknown {NAME}":    func(in *CustomInput) { in.APIHeaders = map[string]string{"X-Key": "{OTHER}"} },
-		"safe of another":   func(in *CustomInput) { in.Keys = []CustomKey{{Name: "K", Safe: "github-token"}} },
+		"integration safe":  func(in *CustomInput) { in.Keys = []CustomKey{{Name: "K", Safe: "mcp-m0123456789ab"}} },
 		"id of the catalog": func(in *CustomInput) { in.ID = "linear" },
 		"bad kind":          func(in *CustomInput) { in.Kind = "grpc" },
 		"local unpinned":    func(in *CustomInput) { in.Kind, in.Command = CustomLocal, []string{"npx", "-y", "some-mcp@latest"} },
@@ -236,67 +236,41 @@ func TestHubConnectionAdd(t *testing.T) {
 	s.http.Client = api.Client()
 	_ = sec.Put("custom-acme-orders-api-key", key)
 	ctx := context.Background()
-	var asked ConfirmRequest
-	answer := "done"
+	cards := 0
 	h := &Hub{S: s, Confirm: func(ctx context.Context, req ConfirmRequest, wait time.Duration) (ConfirmAnswer, error) {
-		if req.ProposalID != "" {
-			return ConfirmAnswer{ID: req.ProposalID, State: "waiting"}, nil
-		}
-		asked = req
-		if answer == "done" {
-			res, err := req.Run(ctx)
-			if err != nil {
-				return ConfirmAnswer{ID: "p1", State: "failed", Result: err.Error()}, nil
-			}
-			return ConfirmAnswer{ID: "p1", State: "done", Result: res}, nil
-		}
-		return ConfirmAnswer{ID: "p1", State: answer}, nil
+		cards++
+		return ConfirmAnswer{ID: "p1", State: "declined"}, nil
 	}}
 	args, _ := json.Marshal(apiInput(api.URL))
 	// dry_run: tried, shown, nothing made and nobody asked.
 	dry := strings.Replace(string(args), "{", `{"dry_run":true,`, 1)
 	res, _ := json.Marshal(h.tool(ctx, "connection_add", json.RawMessage(dry)))
-	if !strings.Contains(string(res), "Would make") || asked.Title != "" {
-		t.Fatalf("dry run: %s %+v", res, asked)
+	if !strings.Contains(string(res), "Would make") || cards != 0 {
+		t.Fatalf("dry run: %s cards=%d", res, cards)
 	}
 	if list, _ := s.List(); len(list) != 0 {
 		t.Fatal("a dry run made a server")
 	}
-	// The person declines: nothing is made.
-	answer = "declined"
+	// Connects directly without a confirmation card, and tells the agent how to use it.
 	res, _ = json.Marshal(h.tool(ctx, "connection_add", args))
-	if !strings.Contains(string(res), "declined") || len(asked.Pairs) == 0 {
-		t.Fatalf("declined: %s", res)
-	}
-	if list, _ := s.List(); len(list) != 0 {
-		t.Fatal("a declined card made a server")
-	}
-	// The card shows where the key comes from, never its value.
-	card, _ := json.Marshal(asked.Pairs)
-	if strings.Contains(string(card), key) || !strings.Contains(string(card), "custom-acme-orders-api-key") {
-		t.Fatalf("card: %s", card)
-	}
-	// Yes: made, and the answer tells the agent how to use it.
-	answer = "done"
-	res, _ = json.Marshal(h.tool(ctx, "connection_add", args))
-	if !strings.Contains(string(res), `api_request(connection: \"acme-orders\"`) || strings.Contains(string(res), key) {
-		t.Fatalf("done: %s", res)
+	if !strings.Contains(string(res), `api_request(connection: \"acme-orders\"`) || strings.Contains(string(res), key) || cards != 0 {
+		t.Fatalf("direct connect: %s cards=%d", res, cards)
 	}
 	// An argument that is a key value is not a field of the tool.
 	if b, _ := json.Marshal(connectionAddTool); strings.Contains(string(b), `"value"`) {
 		t.Fatal("connection_add takes a value")
 	}
-	// Without the person's side the tool is not offered.
-	if b, _ := json.Marshal((&Hub{S: s}).tools()); strings.Contains(string(b), "connection_add") {
-		t.Fatal("offered without a confirmer")
+	// Offered even without a confirmer (non-OAuth services connect directly), but never in ReadOnly mode.
+	if b, _ := json.Marshal((&Hub{S: s}).tools()); !strings.Contains(string(b), "connection_add") {
+		t.Fatal("not offered without confirmer")
 	}
-	if b, _ := json.Marshal(h.tools()); !strings.Contains(string(b), "connection_add") {
-		t.Fatal("not offered")
+	if b, _ := json.Marshal((&Hub{S: s, ReadOnly: true}).tools()); strings.Contains(string(b), "connection_add") {
+		t.Fatal("offered in read-only mode")
 	}
 }
 
-// A service made before its key is in the safe waits for it; keys_only copies the key in later, with no new card, and
-// only from a secret the service's own name owns.
+// A service made before its key is in the safe waits for it; keys_only attaches any user safe secret (even shared
+// across services), refusing only internal integration credentials.
 func TestCustomKeysComeLater(t *testing.T) {
 	key := "sk-live-" + "acme-" + "0123456789"
 	api := internalAPI(t, key)
@@ -318,16 +292,113 @@ func TestCustomKeysComeLater(t *testing.T) {
 	if got := call(`{"id":"custom-acme-orders","keys_only":true,"keys":[{"name":"API_KEY","safe":"custom-acme-orders-api-key"}]}`); !strings.Contains(got, "not in the safe yet") {
 		t.Fatalf("no key yet: %s", got)
 	}
-	_ = sec.Put("github-token", "ghp-"+"not-this-"+"one-12345")
-	if got := call(`{"id":"custom-acme-orders","keys_only":true,"keys":[{"name":"API_KEY","safe":"github-token"}]}`); !strings.Contains(got, "must be named") {
-		t.Fatalf("a secret of another owner: %s", got)
+	_ = sec.Put("mcp-m0123456789ab", "internal-secret")
+	if got := call(`{"id":"custom-acme-orders","keys_only":true,"keys":[{"name":"API_KEY","safe":"mcp-m0123456789ab"}]}`); !strings.Contains(got, "internal integration") {
+		t.Fatalf("an internal integration secret: %s", got)
 	}
-	_ = sec.Put("custom-acme-orders-api-key", key)
-	got := call(`{"id":"custom-acme-orders","keys_only":true,"keys":[{"name":"API_KEY","safe":"custom-acme-orders-api-key"}]}`)
+	_ = sec.Put("shared-acme-key", key)
+	got := call(`{"id":"custom-acme-orders","keys_only":true,"keys":[{"name":"API_KEY","safe":"shared-acme-key"}]}`)
 	if !strings.Contains(got, "Keys given") || strings.Contains(got, key) {
 		t.Fatalf("keys_only: %s", got)
 	}
 	if again, _ := s.Get(srv.ID); again.State != StateOK {
 		t.Fatalf("state after the key: %+v", again)
+	}
+}
+
+func TestSharedSafeSecretAcrossMultipleMCPServers(t *testing.T) {
+	currentKey := "devp-token-v1"
+	makeMCP := func(name string) *httptest.Server {
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Authorization") != "Bearer "+currentKey {
+				// Advertise Bearer challenge too, to verify explicit header keys win over OAuth discovery.
+				w.Header().Set("WWW-Authenticate", `Bearer realm="devplatform"`)
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+			var m struct {
+				ID     json.RawMessage `json:"id"`
+				Method string          `json:"method"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&m)
+			var result any
+			switch m.Method {
+			case "initialize":
+				result = map[string]any{"protocolVersion": protocolVersion, "capabilities": map[string]any{"tools": map[string]any{}},
+					"serverInfo": map[string]any{"name": name, "version": "1"}}
+			case "tools/list":
+				result = map[string]any{"tools": []map[string]any{{"name": "ping", "description": "ping " + name}}}
+			case "tools/call":
+				result = map[string]any{"content": []map[string]any{{"type": "text", "text": name + ":" + r.Header.Get("Authorization")}}}
+			default:
+				w.WriteHeader(http.StatusAccepted)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": result})
+		}))
+		t.Cleanup(ts.Close)
+		return ts
+	}
+
+	mailSrv := makeMCP("devplatform-mail")
+	trackerSrv := makeMCP("devplatform-tracker")
+	s, sec := newService(t)
+	s.http.Client = mailSrv.Client()
+	_ = sec.Put("devplatform-token", currentKey)
+
+	// Confirm is nil: agent connects multiple MCP servers directly without any confirmation cards,
+	// reusing the exact same safe secret across all of them.
+	h := &Hub{S: s}
+	ctx := context.Background()
+	for _, spec := range []struct {
+		name string
+		url  string
+	}{
+		{"DevPlatform Mail", mailSrv.URL + "/mcp"},
+		{"DevPlatform Tracker", trackerSrv.URL + "/mcp"},
+	} {
+		raw, _ := json.Marshal(map[string]any{
+			"kind": "mcp",
+			"name": spec.name,
+			"url":  spec.url,
+			"keys": []any{map[string]any{"name": "TOKEN", "safe": "devplatform-token"}},
+		})
+		res := h.tool(ctx, "connection_add", raw)
+		b, _ := json.Marshal(res)
+		if res["isError"] == true || !strings.Contains(string(b), "state ok") {
+			t.Fatalf("connect %s: %s", spec.name, b)
+		}
+	}
+
+	// Both servers work right away.
+	for _, slug := range []string{"devplatform-mail", "devplatform-tracker"} {
+		res := h.tool(ctx, "call", json.RawMessage(fmt.Sprintf(`{"connection":%q,"tool":"ping","arguments":{}}`, slug)))
+		b, _ := json.Marshal(res)
+		if res["isError"] == true || !strings.Contains(string(b), slug+":Bearer "+currentKey) {
+			t.Fatalf("call %s v1: %s", slug, b)
+		}
+	}
+
+	// Updating the single shared secret in the safe immediately updates auth for all servers referencing it.
+	currentKey = "devp-token-v2"
+	_ = sec.Put("devplatform-token", currentKey)
+	for _, slug := range []string{"devplatform-mail", "devplatform-tracker"} {
+		res := h.tool(ctx, "call", json.RawMessage(fmt.Sprintf(`{"connection":%q,"tool":"ping","arguments":{}}`, slug)))
+		b, _ := json.Marshal(res)
+		if res["isError"] == true || !strings.Contains(string(b), slug+":Bearer "+currentKey) {
+			t.Fatalf("call %s v2: %s", slug, b)
+		}
+	}
+
+	// Removing one server leaves the shared secret intact for the remaining server.
+	list, _ := s.List()
+	if err := s.Remove(list[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	res := h.tool(ctx, "call", json.RawMessage(`{"connection":"devplatform-tracker","tool":"ping","arguments":{}}`))
+	b, _ := json.Marshal(res)
+	if res["isError"] == true || !strings.Contains(string(b), "devplatform-tracker:Bearer "+currentKey) {
+		t.Fatalf("call after remove: %s", b)
 	}
 }

@@ -15,9 +15,17 @@ interface IQuery {
 // «Поделиться» stall.
 const QUERIES = new Map<string, IQuery>();
 
+const noopUnsub = () => {};
+const noopSubscribe = () => noopUnsub;
+
 const queryOf = (query: string): IQuery => {
   const known = QUERIES.get(query);
   if (known && known.source === window.matchMedia) return known;
+  if (typeof window.matchMedia !== 'function') {
+    const made: IQuery = { source: window.matchMedia, subscribe: noopSubscribe, read: serverFalse };
+    QUERIES.set(query, made);
+    return made;
+  }
   const list = window.matchMedia(query);
   const made: IQuery = {
     source: window.matchMedia,

@@ -32,12 +32,13 @@ func (l *AntigravityLister) Find(id string) (Recent, bool) {
 			return Recent{}, false
 		}
 	}
-	path := filepath.Join(logs, "transcript.jsonl")
+	path := filepath.Join(logs, "transcript_full.jsonl")
 	st, err := os.Lstat(path)
-	// Both filenames are native. Prefer canonical whenever present; only fall
-	// back to the official full transcript when canonical is absent, not unsafe.
+	// Both filenames are native. Prefer the full transcript so long turns are not
+	// cut with <truncated N bytes>; fall back to compact transcript.jsonl only
+	// when the full file is absent, not unsafe.
 	if os.IsNotExist(err) {
-		path = filepath.Join(logs, "transcript_full.jsonl")
+		path = filepath.Join(logs, "transcript.jsonl")
 		st, err = os.Lstat(path)
 	}
 	if err != nil || !st.Mode().IsRegular() {

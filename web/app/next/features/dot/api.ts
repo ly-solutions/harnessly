@@ -172,6 +172,31 @@ export interface IDotResult {
   topics?: { title: string; lines: string[] }[];
 }
 
+export interface IDotCardTag {
+  id: string;
+  messageId: string;
+  tag: string;
+  layer: 'tag' | 'signal' | 'command';
+  note?: string;
+  createdAt: number;
+}
+
+export interface IDotPreparedAction {
+  id?: string;
+  kind: string;
+  channel?: string;
+  recipient?: string;
+  recipientVerified?: boolean;
+  subject?: string;
+  draftBody?: string;
+  summary?: string;
+  idempotencyKey?: string;
+  riskLevel?: string;
+  requiresConfirm?: boolean;
+  endpoint?: string;
+  payload?: Record<string, unknown>;
+}
+
 export interface IDotMessage {
   caseVersion?: number;
   threadId?: string;
@@ -199,6 +224,10 @@ export interface IDotMessage {
   importanceWhy?: string;
   /** the person's mark on the card: a dislike's reason or «important» */
   feedback?: TDotFeedback;
+  cardHidden?: boolean;
+  cardAction?: string;
+  preparedAction?: IDotPreparedAction;
+  tags?: IDotCardTag[];
 }
 
 export type TDotFeedback =
@@ -397,12 +426,22 @@ export interface IRailDayItem {
 }
 
 export interface IDotRail {
+  date?: string;
+  tz?: string;
+  isToday?: boolean;
+  calendarPartial?: boolean;
   alerts: IRailAlert[];
   today: IRailDayItem[];
   focus: ICaseFocus;
 }
 
-export const fetchDotRail = (): Promise<IDotRail> => request<IDotRail>('/api/dot/rail', { method: 'GET' });
+export const fetchDotRail = (date?: string | null, tz?: string): Promise<IDotRail> => {
+  const qs = new URLSearchParams();
+  if (date) qs.set('date', date);
+  if (tz) qs.set('tz', tz);
+  const suffix = qs.toString();
+  return request<IDotRail>(`/api/dot/rail${suffix ? `?${suffix}` : ''}`, { method: 'GET' });
+};
 
 /** The person's gesture on a focus/alert line: «уже ответил», «неактуально», or «не важно». */
 export const dismissCaseFocus = (
@@ -531,6 +570,39 @@ export const markDotMessage = (id: string, reason: TDotFeedback | null): Promise
   request(`/api/dot/messages/${encodeURIComponent(id)}/feedback`, {
     method: reason ? 'POST' : 'DELETE',
     ...(reason ? { body: JSON.stringify({ reason }) } : {}),
+  });
+
+export const addDotCardTag = (
+  id: string,
+  tag: string,
+  note?: string,
+  idempotencyKey?: string,
+): Promise<{ tag: IDotCardTag; tags: IDotCardTag[] }> =>
+  request(`/api/dot/messages/${encodeURIComponent(id)}/tags`, {
+    method: 'POST',
+    body: JSON.stringify({ tag, note, idempotencyKey }),
+  });
+
+export const removeDotCardTag = (id: string, tag: string): Promise<{ tags: IDotCardTag[] }> =>
+  request(`/api/dot/messages/${encodeURIComponent(id)}/tags/${encodeURIComponent(tag)}`, {
+    method: 'DELETE',
+  });
+
+export const confirmDotPreparedAction = (
+  id: string,
+  idempotencyKey?: string,
+  verifiedOverride?: boolean,
+): Promise<{
+  messageId: string;
+  confirmed: boolean;
+  executed?: boolean;
+  status?: string;
+  alreadyConfirmed?: boolean;
+  preparedAction?: IDotPreparedAction;
+}> =>
+  request(`/api/dot/messages/${encodeURIComponent(id)}/prepared-action/confirm`, {
+    method: 'POST',
+    body: JSON.stringify({ idempotencyKey, verifiedOverride }),
   });
 
 export const openDotMessage = (id: string): Promise<{ conversationId: string }> =>

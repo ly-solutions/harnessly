@@ -25,6 +25,26 @@ import (
 type caseRoute struct {
 	caseID string
 	why    string
+	soft   bool // true for 1:1 DM thread-only matches without a strong key (prevents DM tunnel vision)
+}
+
+// isDMThread reports whether a normalized thread key belongs to a 1:1 direct message rather than a group chat.
+// Handles all real Telegram connector thread formats:
+//   - "telegram:123456", "telegram:tg:123456", "telegram-account:tg:123456", "telegram-account:123456", "tg:123456", "telegram:@user"
+//
+// Group/supergroup/channel chat IDs are negative integers (-100… or -…) and return false.
+func isDMThread(keyValue string) bool {
+	v := strings.TrimSpace(strings.ToLower(keyValue))
+	for _, pfx := range []string{"telegram-account:tg:", "telegram-account:", "telegram:tg:", "telegram:", "tg:"} {
+		if strings.HasPrefix(v, pfx) {
+			id := strings.TrimPrefix(v, pfx)
+			if id == "" || strings.HasPrefix(id, "-") {
+				return false
+			}
+			return true
+		}
+	}
+	return false
 }
 
 // routeCase finds the open cases an event surely belongs to by the keys of the case tables and the links of the
@@ -44,6 +64,7 @@ func (s *Service) routeCase(ctx context.Context, run WorkerRun) []caseRoute {
 	}
 	hits := map[string][]string{} // case → why, by strong keys
 	threads := map[string][]string{}
+	dmOnlyThreads := map[string]bool{}
 	for _, k := range ev.keys {
 		kind, value := k.kind, k.id
 		switch kind {
@@ -63,11 +84,15 @@ func (s *Service) routeCase(ctx context.Context, run WorkerRun) []caseRoute {
 		if err != nil {
 			continue
 		}
+		isDM := kind == RefThread && isDMThread(key.Value)
 		for rows.Next() {
 			var id string
 			if rows.Scan(&id) == nil {
 				if kind == RefThread {
 					threads[id] = append(threads[id], "тот же разговор")
+					if isDM {
+						dmOnlyThreads[id] = true
+					}
 				} else {
 					hits[id] = append(hits[id], "тот же ключ "+key.Value)
 				}
@@ -82,6 +107,13 @@ func (s *Service) routeCase(ctx context.Context, run WorkerRun) []caseRoute {
 		}
 	}
 	// The links of cases from before the case tables (dot_item_links) bind too, by the same strong rule.
+	evHasDMThread := false
+	for _, k := range ev.keys {
+		if k.kind == RefThread && isDMThread(k.id) {
+			evHasDMThread = true
+			break
+		}
+	}
 	if items, err := s.ListWatchItems(ctx, run.UserID); err == nil {
 		for _, h := range matchCases(ev, items) {
 			if !h.strong || h.item.Kind != KindCase {
@@ -93,6 +125,9 @@ func (s *Service) routeCase(ctx context.Context, run WorkerRun) []caseRoute {
 			for _, why := range h.why {
 				if why == "тот же разговор" {
 					threads[h.item.ID] = append(threads[h.item.ID], why)
+					if evHasDMThread {
+						dmOnlyThreads[h.item.ID] = true
+					}
 				} else {
 					hits[h.item.ID] = append(hits[h.item.ID], why)
 				}
@@ -105,7 +140,7 @@ func (s *Service) routeCase(ctx context.Context, run WorkerRun) []caseRoute {
 	}
 	if len(out) == 0 && len(threads) == 1 {
 		for id, why := range threads {
-			out = append(out, caseRoute{caseID: id, why: strings.Join(dedupe(why), ", ")})
+			out = append(out, caseRoute{caseID: id, why: strings.Join(dedupe(why), ", "), soft: dmOnlyThreads[id]})
 		}
 	}
 	// The case that shares the conversation too, then the most recent, goes first: the run lives in it.
@@ -169,6 +204,11 @@ func (s *Service) routeToCase(ctx context.Context, run WorkerRun) (WorkerRun, bo
 	var e BusDeltaContext
 	_ = json.Unmarshal([]byte(run.PromptContext), &e)
 	if len(routes) == 1 {
+		// Avoid DM tunnel vision: check soft BEFORE answeredClosesCase so a mixed 1:1 DM message
+		// with no strong key NEVER silently closes an unrelated open case or hard-locks WatchItemID.
+		if routes[0].soft {
+			return run, true
+		}
 		if c, err := s.GetCase(ctx, run.UserID, routes[0].caseID); err == nil && s.answeredClosesCase(ctx, run, c, e) {
 			s.linkCaseEvent(ctx, run, c.ID, ev, routes[0].why, 1)
 			return run, false
@@ -348,9 +388,16 @@ func formatCaseReview(c Case, card string, now time.Time, wake bool) string {
 		}
 	}
 	if len(c.Time.Timeline) > 0 {
-		b.WriteString("Отметки времени (id — чтобы перенести или закрыть):\n")
+		b.WriteString("Отметки времени (id — чтобы перенести через supersedes или закрыть):\n")
 		for _, m := range c.Time.Timeline {
-			fmt.Fprintf(&b, "- %s [%s, key %q]\n", describeMark(m, now), m.ID, m.Key)
+			extra := ""
+			if m.EpisodeID != "" {
+				extra += ", episode " + m.EpisodeID
+			}
+			if m.NeedsReview {
+				extra += ", needs_review=true"
+			}
+			fmt.Fprintf(&b, "- %s [%s, key %q%s]\n", describeMark(m, now), m.ID, m.Key, extra)
 		}
 	}
 	for _, m := range c.Time.Overdue {
@@ -371,6 +418,9 @@ func formatCaseReview(c Case, card string, now time.Time, wake bool) string {
 	}
 	if card != "" {
 		b.WriteString("Карточка, которую человек видит сейчас:\n" + clip(card, 800) + "\n")
+	}
+	if wake {
+		b.WriteString("Перед обновлением карточки: поресёрчи в сторону (соседние чаты, почту, Drive, календарь и другие дела на этот день), закрой неизвестные сам вместо ленивых вопросов, и если нужен ответ/шаг — отдай явный CTA через case.preparedAction (с payload.chatId для Telegram) или очисти устаревшую карточку через cardAction=hide|replace_with_outcome.\n")
 	}
 	return b.String()
 }
@@ -406,8 +456,10 @@ const caseReviewRule = `Ты разбираешь событие внутри э
 
 // reportCase is what a report did to the case it was about, for the card.
 type reportCase struct {
-	caseID  string
-	outcome string
+	caseID         string
+	outcome        string
+	cardAction     string
+	preparedAction *dotreport.PreparedAction
 }
 
 // settleCaseCards handles the cards a report's outcomes settle before its message is made: a case where nothing
@@ -435,7 +487,13 @@ func (s *Service) settleCaseCards(ctx context.Context, run WorkerRun, rcs []repo
 			if rep.Quiet && rc.caseID == run.WatchItemID && outcome == dotreport.CaseResolved {
 				outcome = quietCaseResolution
 			}
-			_, err = s.publishCaseCard(ctx, run, c, Message{Body: rep.Body}, outcome, false, false)
+			cardIn := Message{
+				Body:           rep.Body,
+				CardAction:     rc.cardAction,
+				CardHidden:     strings.EqualFold(rc.cardAction, CardActionHide),
+				PreparedAction: rc.preparedAction,
+			}
+			_, err = s.publishCaseCard(ctx, run, c, cardIn, outcome, false, false)
 			if err != nil {
 				return "", err
 			}
@@ -475,7 +533,8 @@ func (s *Service) applyCaseReport(ctx context.Context, run WorkerRun, rep *Worke
 	}
 	written := 0
 	for _, it := range l.Temporal {
-		if written >= 8 || it.C() < 0.5 || (strings.TrimSpace(it.Case) == "" && runCase == "" && it.R() < 0.5) {
+		// Generous safety cap (64 instead of 8): monthly multi-session schedules never silently truncate.
+		if written >= 64 || it.C() < 0.5 || (strings.TrimSpace(it.Case) == "" && runCase == "" && it.R() < 0.5) {
 			continue
 		}
 		caseID := caseFor(it.Case, firstNonEmpty(it.Label, it.Text))
@@ -535,18 +594,45 @@ func (s *Service) applyCaseReport(ctx context.Context, run WorkerRun, rep *Worke
 			if workStage(run) && o.Outcome != dotreport.CaseUnchanged {
 				outcome = ""
 			} // Work may enrich the card without replaying sorting edits.
-			out = append(out, reportCase{caseID: caseID, outcome: outcome})
+			rc := reportCase{caseID: caseID, outcome: outcome}
+			if workStage(run) && caseID == runCase {
+				// The draft is the work step's own: the sorting has only looked at the event.
+				rc.preparedAction = s.normalizePreparedActionForUser(ctx, run.UserID, o.PreparedAction)
+			}
+			out = append(out, rc)
 			continue
 		}
 		reply := l.Attention != nil && l.Attention.Reply && caseID == runCase
 		s.applyCaseOutcome(ctx, run, caseID, o, rep.Body, reply)
-		out = append(out, reportCase{caseID: caseID, outcome: o.Outcome})
+		// Cross-case isolation: only the run's own case may mutate its feed cardAction / preparedAction.
+		var cardAction string
+		var preparedAction *dotreport.PreparedAction
+		if caseID == runCase {
+			cardAction = o.CardAction
+			preparedAction = s.normalizePreparedActionForUser(ctx, run.UserID, o.PreparedAction)
+			// Guard high-importance / waits_me cards from being silently hidden by untrusted/non-resolved events.
+			if strings.EqualFold(cardAction, CardActionHide) {
+				if cur, err := s.GetCase(ctx, run.UserID, caseID); err == nil {
+					if (cur.State.Importance >= 4 || cur.State.Attention == AttnWaitsMe) && !(o.Outcome == dotreport.CaseResolved && reply) {
+						cardAction = CardActionKeep
+					}
+				}
+			}
+		}
+		out = append(out, reportCase{
+			caseID:         caseID,
+			outcome:        o.Outcome,
+			cardAction:     cardAction,
+			preparedAction: preparedAction,
+		})
 	}
 	if len(out) == 0 && runCase != "" {
 		rc := reportCase{caseID: runCase}
 		if !workStage(run) && !s.firstEdit(ctx, run, runCase) {
 			rc.outcome = dotreport.CaseUnchanged
 		}
+		reviewed := store.Ms(now)
+		_, _ = s.patchCaseState(ctx, s.d.DB, runCase, 0, casePatch{ReviewedAt: &reviewed})
 		out = append(out, rc)
 	}
 	return out
@@ -563,9 +649,24 @@ func (s *Service) applyCaseOutcome(ctx context.Context, run WorkerRun, caseID st
 		keys = append(keys, CaseKey{Kind: k.Kind, Value: k.Value})
 	}
 	_, _ = s.AddCaseKeys(ctx, run.UserID, caseID, keys)
+	// Deterministic hub-side importance_caps override (Red-Team R05/R05b):
+	// if objective failure telemetry is present, floor importance at 5 and force waits_me regardless of profile caps.
+	telemetryHit := ShouldOverrideImportanceCap(ExtractTelemetryOverride(run.PromptContext + " " + body + " " + o.Why))
 	if o.Importance >= 1 && o.Importance <= 5 {
 		imp := o.Importance
+		if telemetryHit && imp < 5 {
+			imp = 5
+		}
 		_, _ = s.patchCaseState(ctx, s.d.DB, caseID, 0, casePatch{Importance: &imp})
+	} else if telemetryHit {
+		imp := 5
+		_, _ = s.patchCaseState(ctx, s.d.DB, caseID, 0, casePatch{Importance: &imp})
+	}
+	if telemetryHit {
+		o.Attention = AttnWaitsMe
+	}
+	if lc := strings.ToLower(strings.TrimSpace(o.Lifecycle)); lc == LifecycleFinite || lc == LifecycleOngoing {
+		_, _ = s.patchCaseState(ctx, s.d.DB, caseID, 0, casePatch{Lifecycle: &lc})
 	}
 	switch o.Outcome {
 	case dotreport.CaseResolved:
@@ -581,7 +682,7 @@ func (s *Service) applyCaseOutcome(ctx context.Context, run WorkerRun, caseID st
 			phase = PhaseWaiting
 		}
 		var p casePatch
-		if phase == PhaseOpen || phase == PhaseInProgress || phase == PhaseWaiting {
+		if phase == PhaseOpen || phase == PhaseInProgress || phase == PhaseWaiting || phase == PhaseDormant {
 			p.Phase = &phase
 		}
 		_, _ = s.patchCaseState(ctx, s.d.DB, caseID, 0, p)
@@ -649,8 +750,53 @@ func (s *Service) applyMarkItem(ctx context.Context, run WorkerRun, caseID strin
 			m.AnchorWatch = anchor
 		}
 	}
-	_, _, err = s.UpsertMark(ctx, run.UserID, caseID, m, clip(it.Text, 300), run.ID)
+	var writtenMark CaseMark
+	// Atomic reschedule: when the item explicitly names an existing mark to supersede, move it in one TX.
+	if sup := strings.TrimSpace(it.Supersedes); sup != "" {
+		if c, err := s.GetCase(ctx, run.UserID, caseID); err == nil {
+			for _, x := range c.Marks {
+				if !x.live() {
+					continue
+				}
+				if x.ID == sup || strings.EqualFold(x.Key, sup) || strings.EqualFold(x.EpisodeID, sup) ||
+					(canonicalMarkLabel(sup) != "" && canonicalMarkLabel(x.Label) == canonicalMarkLabel(sup)) {
+					writtenMark, err = s.MoveMark(ctx, run.UserID, x.ID, m, clip(firstNonEmpty(it.Why, it.Text), 300), run.ID, it.CascadeReview)
+					if err == nil {
+						s.recordUTCSlotOverlapWarning(ctx, run.UserID, caseID, writtenMark, run.ID)
+					}
+					return err
+				}
+			}
+		}
+	}
+	writtenMark, _, err = s.UpsertMark(ctx, run.UserID, caseID, m, clip(it.Text, 300), run.ID)
+	if err == nil {
+		s.recordUTCSlotOverlapWarning(ctx, run.UserID, caseID, writtenMark, run.ID)
+	}
 	return err
+}
+
+// recordUTCSlotOverlapWarning runs deterministic UTC cross-TZ overlap checking on newly written event marks.
+func (s *Service) recordUTCSlotOverlapWarning(ctx context.Context, userID, caseID string, m CaseMark, runID string) {
+	if (m.Kind != MarkEvent && m.Kind != MarkRecurring) || m.At <= 0 {
+		return
+	}
+	partialCal, missingCal := s.calendarCoverage(ctx, userID)
+	check, err := s.checkUTCSlotOverlapsWithCoverage(ctx, userID, m.At, m.EndAt, m.ID, partialCal, missingCal)
+	if err != nil || check.Status != "overlap" || len(check.Overlaps) == 0 {
+		return
+	}
+	var names []string
+	for _, ov := range check.Overlaps {
+		names = append(names, fmt.Sprintf("«%s» (%s)", ov.Label, ov.CaseTitle))
+	}
+	_, _ = s.appendCaseLog(ctx, s.d.DB, userID, caseID, CaseLogEntry{
+		Actor:   "hub",
+		Kind:    "utc_slot_conflict",
+		Summary: "пересечение по времени в UTC: " + strings.Join(names, ", "),
+		Ref:     m.ID,
+		RunID:   runID,
+	}, nil)
 }
 
 // closeMarkOfItem closes the live mark an item names: by its id or key, by its label, or the only live mark of its kind.
@@ -660,6 +806,7 @@ func (s *Service) closeMarkOfItem(ctx context.Context, run WorkerRun, caseID str
 		return err
 	}
 	key := strings.ToLower(strings.TrimSpace(it.Key))
+	ep := strings.ToLower(strings.TrimSpace(it.EpisodeID))
 	label := normTitle(firstNonEmpty(it.Label, it.Text))
 	kind := strings.ToLower(strings.TrimSpace(it.Kind))
 	var pick *CaseMark
@@ -668,7 +815,9 @@ func (s *Service) closeMarkOfItem(ctx context.Context, run WorkerRun, caseID str
 		if !x.live() {
 			continue
 		}
-		if (key != "" && (x.ID == strings.TrimSpace(it.Key) || x.Key == key)) || (label != "" && normTitle(x.Label) == label) {
+		if (ep != "" && strings.EqualFold(x.EpisodeID, ep)) ||
+			(key != "" && (x.ID == strings.TrimSpace(it.Key) || x.Key == key)) ||
+			(ep == "" && label != "" && normTitle(x.Label) == label) {
 			pick = &c.Marks[i]
 			break
 		}
@@ -693,7 +842,18 @@ func markOfItem(it dotreport.Item, now time.Time) (CaseMark, error) {
 	case "", "reminder":
 		kind = MarkDeadline
 	}
-	m := CaseMark{Kind: kind, Label: firstNonEmpty(it.Label, it.Text), Key: it.Key, TZ: it.TZ, RRule: it.RRule, Confidence: it.C()}
+	m := CaseMark{
+		Kind:       kind,
+		Label:      firstNonEmpty(it.Label, it.Text),
+		Key:        it.Key,
+		SeriesID:   strings.TrimSpace(it.SeriesID),
+		EpisodeID:  strings.TrimSpace(it.EpisodeID),
+		Stakes:     strings.ToLower(strings.TrimSpace(it.Stakes)),
+		Effort:     strings.ToLower(strings.TrimSpace(it.Effort)),
+		TZ:         it.TZ,
+		RRule:      it.RRule,
+		Confidence: it.C(),
+	}
 	nm, err := normalizeMark(CaseMark{Kind: kind, Label: "x", AwaitFrom: "x", DurationMs: 1, At: 1, EndAt: 2, RRule: "FREQ=DAILY", AnchorMark: "x"})
 	if err == nil {
 		m.Kind = nm.Kind

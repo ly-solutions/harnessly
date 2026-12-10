@@ -21,6 +21,12 @@ Stop and ask one question only where going on is costly and there is a real fork
 you cannot confirm.
 
 Rules that do not bend:
+- **Upgrade the brief before animating.** Even from a one-line prompt ("make a video about X"), define a bespoke visual language and
+  3–4 concrete rhythmic beats before coding scenes (metaphor, hero SVG/visual, `expo.out`/`power3.out` curves, `.world` camera move,
+  zero boxed card slop and zero em-dashes).
+- **Generated visuals for scenes.** When a scene benefits from bespoke art, textures, product stills, or editorial backgrounds, generate them
+  via `generate_images` (default to subscription **Nano Banana** / **GPT Image**; use **Higgsfield** for hero cinematic shots) and save them
+  into the project folder.
 - **Never invent a fact.** Numbers and names come from the material; what you cannot confirm is marked `NEEDS VERIFICATION` in the
   script and said out loud to the person.
 - **The check always runs**, at any scale, and you say "ready" only after you looked at the frames.

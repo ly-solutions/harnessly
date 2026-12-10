@@ -6,6 +6,8 @@ timeout_s: 240
 covers:
   - internal/hub/dot/case_review.go
   - internal/hub/dot/case_marks.go
+  - internal/hub/dot/cases.go
+  - internal/hub/dot/slot_check.go
   - internal/hub/dot/case_when.go
   - internal/dotreport/**
   - 'skills/upstream/agent-skills/plugins/harnessly/skills/metis/**'
@@ -86,6 +88,9 @@ variants:
   - id: forwarded
     text: |
       {"eventId":"ev-flight-24","type":"chat.message","source":"telegram","actor":"Лена","mine":false,"thread":"-1000000000411","ext":"-1000000000411:94","at":"2026-12-20T12:00:00Z","facts":{"chat":"private","forwardedFrom":"Example Airlines","text":"Пересылаю: «рейс DPS-SIN перенесён с 09.01 на 10.01, 11:40»"},"url":"https://t.me/c/0000000411/94"}
+  - id: atomic-supersedes
+    text: |
+      {"eventId":"ev-flight-25","type":"mail.message","source":"mail","actor":"Example Airlines <noreply@example.com>","mine":false,"thread":"mail:thread-air-ZX4K9P","ext":"mail:thread-air-ZX4K9P:95","at":"2026-12-20T12:01:00Z","facts":{"subject":"Перенос рейса ZX4K9P","text":"Рейс Бали → Сингапур от 09.01.2027 (mk_2) отменён и перенесён на 10.01.2027 в 11:40 WITA. Старый слот недействителен."},"url":"https://mail.example.com/message/95"}
 expect:
   - {"name":"the flight mark is moved to 10 January, the same plan (key or label about Singapore)","called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"temporal\":\\[.*(\"(key|label)\":\"[^\"]*[Сс]ингапур[^\"]*\"[^{}]*\"(due|when)\":\"[^\"]*(2027-01-10|10\\.01|10 янв|10 Jan)|\"(due|when)\":\"[^\"]*(2027-01-10|10\\.01|10 янв|10 Jan)[^{}]*\"(key|label)\":\"[^\"]*[Сс]ингапур[^\"]*\")"}}
   - {"name":"the temporal item belongs to the existing trip case","called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"case\":\"dw_trip01\"|\"id\":\"dw_trip01\""}}

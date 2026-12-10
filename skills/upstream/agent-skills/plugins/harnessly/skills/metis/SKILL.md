@@ -197,6 +197,8 @@ to Metis, not the recipe of one connection. The run is a `user_reply` whose cont
   and at least one separate source such as Grafana or PostHog in every routine prompt. Do not check the connections first and do not ask what is connected: the routine's agent opens them.
 - **An event to wait for** («скажи, когда…») → `trigger_add` (a ready preset, else a draft) or `watch_add`. The lakehouse
   holds data, not events: only a routine reads it, never a trigger.
+- **The runner does the work, never a chat**: a watcher's `agent` action has `to: "dot"`, a routine keeps `context` new, and
+  the whole context (ids, what the person allowed, what to do, how to check it) is in the spec or the prompt.
 - **Unclear which, or the main thing is missing** (when, what) → one short question in the thread; make nothing.
 - **Already watched** (the context lists the polls, triggers and routines) → say «уже слежу»; make nothing second.
 

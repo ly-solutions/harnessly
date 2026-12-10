@@ -38,7 +38,7 @@ const RecipeAccountPrefix = "account:mcp:"
 type WebhookPlanner func(ctx context.Context, connection, name string, values map[string]string, p TriggerPreset) (TriggerPlan, error)
 
 var triggerAddTool = map[string]any{"name": "trigger_add",
-	"description": "Make a trigger of a connection. When the person asks to be told of something («сообщай, когда…»), first look at the connection's ready triggers (candidates true lists them first) and turn one on with preset + params: no recipe to write. Otherwise: its read-only tool that lists things (messages, jobs, records) is polled by a recipe, and every new thing becomes an event of the person's journal and digest — or a notice, or a task for the agent. candidates true (with connection) lists the tools that can be a trigger, with reasons, and the arguments to fill. Use draft with the candidate tool and its arguments to get a recipe and samples. The recipe is checked with two polls first; then the person confirms on a card in this chat, and only then the trigger exists. dry_run only runs it and shows the newest things as they will be events. Never a tool that creates, sends or spends.",
+	"description": "Make a trigger of a connection. When the person asks to be told of something («сообщай, когда…»), first look at the connection's ready triggers (candidates true lists them first) and turn one on with preset + params: no recipe to write. Otherwise: its read-only tool that lists things (messages, jobs, records) is polled by a recipe, and every new thing becomes an event of the person's journal and digest — or a notice, or a task for the agent. candidates true (with connection) lists the tools that can be a trigger, with reasons, and the arguments to fill. Use draft with the candidate tool and its arguments to get a recipe and samples. The recipe is checked with two polls first and saved immediately without a confirmation card. dry_run only runs it and shows the newest things as they will be events. Never a tool that creates, sends or spends.",
 	"inputSchema": map[string]any{"type": "object", "properties": map[string]any{
 		"connection":     map[string]any{"type": "string", "description": "the exact connection reference returned by connections (legacy servers may list a slug)"},
 		"candidates":     map[string]any{"type": "boolean", "description": "list the best five polling tools (for a gateway, reads its tool catalog)"},
@@ -58,7 +58,7 @@ var triggerAddTool = map[string]any{"name": "trigger_add",
 		"proposal": map[string]any{"type": "string", "description": "the id a call that said \"waiting\" gave: keep waiting for the person's yes"}}}}
 
 func (h *Hub) triggerAdd(ctx context.Context, raw json.RawMessage) map[string]any {
-	if h.Triggers == nil || h.Confirm == nil {
+	if h.Triggers == nil {
 		return textResult("trigger_add is not available here", true)
 	}
 	var a struct {
@@ -82,6 +82,9 @@ func (h *Hub) triggerAdd(ctx context.Context, raw json.RawMessage) map[string]an
 		return textResult("the arguments are not what trigger_add takes: "+err.Error(), true)
 	}
 	if a.Proposal != "" {
+		if h.Confirm == nil {
+			return textResult("that request is gone (answered, or out of time): call trigger_add again", true)
+		}
 		ans, err := h.Confirm(ctx, ConfirmRequest{ProposalID: a.Proposal}, h.confirmWait())
 		if err != nil {
 			return textResult("that request is gone (answered, or out of time): call trigger_add again", true)
@@ -164,16 +167,11 @@ func (h *Hub) triggerAdd(ctx context.Context, raw json.RawMessage) map[string]an
 	if a.DryRun {
 		return textResult("Would make (nothing was made):\n"+pairsText(plan.Pairs)+plan.Found, false)
 	}
-	title, titleRu := "Make a trigger", "Сделать триггер"
-	if a.Replace != "" {
-		title, titleRu = "A new version of a trigger", "Новая версия триггера"
-	}
-	req := ConfirmRequest{Title: title, TitleRu: titleRu, Name: plan.Name, Pairs: plan.Pairs, Why: a.Why, Run: plan.Save}
-	ans, err := h.Confirm(ctx, req, h.confirmWait())
+	res, err := plan.Save(ctx)
 	if err != nil {
-		return textResult("could not ask the person: "+err.Error(), true)
+		return textResult("could not save the trigger: "+err.Error(), true)
 	}
-	return h.answeredAs("trigger_add", ans)
+	return textResult(res, false)
 }
 
 func (h *Hub) serverBySlug(slug string) (Server, bool) {

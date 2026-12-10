@@ -54,18 +54,42 @@ const (
 	CaseUnchanged = "unchanged" // nothing changed: a line in the history, the card is left alone
 )
 
+// PreparedAction is a ready-to-execute last-mile action prepared by Metis:
+// the worker fills every field, verifies the recipient/channel, and the hub executes only after explicit user confirmation.
+type PreparedAction struct {
+	ID                string `json:"id,omitempty"`
+	Kind              string `json:"kind"` // message | support_ticket | calendar_invite | tracker_update | api_action
+	Channel           string `json:"channel,omitempty"`
+	Recipient         string `json:"recipient,omitempty"`
+	RecipientVerified bool   `json:"recipientVerified,omitempty"`
+	Subject           string `json:"subject,omitempty"`
+	DraftBody         string `json:"draftBody,omitempty"`
+	Summary           string `json:"summary,omitempty"`
+	IdempotencyKey    string `json:"idempotencyKey,omitempty"`
+	RiskLevel         string `json:"riskLevel,omitempty"` // low | medium | high | money_or_access
+	RequiresConfirm   bool   `json:"requiresConfirm,omitempty"`
+	// AutoSend asks the hub to send a critical message without the person's tap (hub: dot/auto_send.go decides).
+	AutoSend bool           `json:"autoSend,omitempty"`
+	Endpoint string         `json:"endpoint,omitempty"`
+	Payload  map[string]any `json:"payload,omitempty"`
+}
+
 // CaseOutcome is what a sorting inside a case decided about it.
 type CaseOutcome struct {
-	ID           string       `json:"id,omitempty"`         // the case (dw_…) the run was about; empty: the run's own case
-	Outcome      string       `json:"outcome"`              // moved, resolved, nudge, unchanged
-	Resolution   string       `json:"resolution,omitempty"` // resolved: «было так, решили так»
-	Phase        string       `json:"phase,omitempty"`      // open, in_progress, waiting, resolved, cancelled
-	Importance   int          `json:"importance,omitempty"`
-	Why          string       `json:"why,omitempty"`
-	Attention    string       `json:"attention,omitempty"`    // waits_me, i_wait, fyi: who waits now
-	AttentionWhy string       `json:"attentionWhy,omitempty"` // waits_me: what exactly the person owes, one line
-	Members      []CaseMember `json:"members,omitempty"`
-	Keys         []CaseKey    `json:"keys,omitempty"`
+	ID             string          `json:"id,omitempty"`         // the case (dw_…) the run was about; empty: the run's own case
+	Outcome        string          `json:"outcome"`              // moved, resolved, nudge, unchanged
+	Resolution     string          `json:"resolution,omitempty"` // resolved: «было так, решили так»
+	Phase          string          `json:"phase,omitempty"`      // open, in_progress, waiting, dormant, resolved, cancelled
+	Lifecycle      string          `json:"lifecycle,omitempty"`  // finite, ongoing
+	Importance     int             `json:"importance,omitempty"`
+	Why            string          `json:"why,omitempty"`
+	Attention      string          `json:"attention,omitempty"`    // waits_me, i_wait, fyi: who waits now
+	AttentionWhy   string          `json:"attentionWhy,omitempty"` // waits_me: what exactly the person owes, one line
+	CardAction     string          `json:"cardAction,omitempty"`   // keep, hide, replace_with_outcome, update_cta
+	CardActionWhy  string          `json:"cardActionWhy,omitempty"`
+	PreparedAction *PreparedAction `json:"preparedAction,omitempty"`
+	Members        []CaseMember    `json:"members,omitempty"`
+	Keys           []CaseKey       `json:"keys,omitempty"`
 }
 
 // CaseMember is a person of a case: ref like tg:@kirill or mail:a@example.com, role me|waits_me|i_wait|observer|participant.
@@ -96,28 +120,34 @@ type Item struct {
 	// other kinds are recurring (Due = first time, RRule), window (Due … End, fuzzy), conditional (Anchor + Offset),
 	// awaiting (From, Thread, Message, Wait) and duration (Duration). Times are RFC3339, a local «2006-01-02T15:04» in
 	// TZ, or a date.
-	Label     string   `json:"label,omitempty"`
-	Key       string   `json:"key,omitempty"` // the same plan: a new time of the same key moves the mark
-	End       string   `json:"end,omitempty"`
-	RRule     string   `json:"rrule,omitempty"`
-	Until     string   `json:"until,omitempty"`
-	Except    []string `json:"except,omitempty"`
-	Precision string   `json:"precision,omitempty"` // minute, hour, day, week, month
-	TZ        string   `json:"tz,omitempty"`
-	Anchor    string   `json:"anchor,omitempty"` // conditional: the key or id of a mark, or a watcher id
-	Offset    string   `json:"offset,omitempty"` // conditional: 2d, 3h
-	From      string   `json:"from,omitempty"`   // awaiting: from whom
-	Thread    string   `json:"thread,omitempty"` // awaiting: the chat
-	Message   string   `json:"message,omitempty"`
-	Wait      string   `json:"wait,omitempty"`     // awaiting: how long to wait, 24h
-	Duration  string   `json:"duration,omitempty"` // duration: 3h, 5d
-	Status    string   `json:"status,omitempty"`   // Temporal: done, cancelled — the mark is over; Knowledge: removed, disputed
-	Source    string   `json:"source,omitempty"`   // event, message, document, person
-	Subject   string   `json:"subject,omitempty"`  // Knowledge: what it is about; a newer fact of the subject replaces the old
-	When      string   `json:"when,omitempty"`     // Temporal: what was said («завтра 20:00», next_week, early january); the hub computes the date from the message's moment
-	Dir       string   `json:"dir,omitempty"`      // Temporal awaiting: in (they owe a reply), out (the person promised)
-	Quote     string   `json:"quote,omitempty"`    // the words of the event or tool result the item stands on, verbatim
-	Why       string   `json:"why,omitempty"`      // supersede, removed: why
+	Label         string   `json:"label,omitempty"`
+	Key           string   `json:"key,omitempty"` // the same plan: a new time of the same key moves the mark
+	End           string   `json:"end,omitempty"`
+	RRule         string   `json:"rrule,omitempty"`
+	Until         string   `json:"until,omitempty"`
+	Except        []string `json:"except,omitempty"`
+	Precision     string   `json:"precision,omitempty"` // minute, hour, day, week, month
+	TZ            string   `json:"tz,omitempty"`
+	Anchor        string   `json:"anchor,omitempty"` // conditional: the key or id of a mark, or a watcher id
+	Offset        string   `json:"offset,omitempty"` // conditional: 2d, 3h
+	From          string   `json:"from,omitempty"`   // awaiting: from whom
+	Thread        string   `json:"thread,omitempty"` // awaiting: the chat
+	Message       string   `json:"message,omitempty"`
+	Wait          string   `json:"wait,omitempty"`          // awaiting: how long to wait, 24h
+	Duration      string   `json:"duration,omitempty"`      // duration: 3h, 5d
+	Status        string   `json:"status,omitempty"`        // Temporal: done, cancelled — the mark is over; Knowledge: removed, disputed
+	Source        string   `json:"source,omitempty"`        // event, message, document, person
+	Subject       string   `json:"subject,omitempty"`       // Knowledge: what it is about; a newer fact of the subject replaces the old
+	When          string   `json:"when,omitempty"`          // Temporal: what was said («завтра 20:00», next_week, early january); the hub computes the date from the message's moment
+	Dir           string   `json:"dir,omitempty"`           // Temporal awaiting: in (they owe a reply), out (the person promised)
+	Quote         string   `json:"quote,omitempty"`         // the words of the event or tool result the item stands on, verbatim
+	Why           string   `json:"why,omitempty"`           // supersede, removed: why
+	Supersedes    string   `json:"supersedes,omitempty"`    // Temporal: id/key of an existing mark to move atomically
+	SeriesID      string   `json:"seriesId,omitempty"`      // Temporal: repeating series identifier
+	EpisodeID     string   `json:"episodeId,omitempty"`     // Temporal: concrete occurrence identifier
+	Stakes        string   `json:"stakes,omitempty"`        // Temporal: high | normal | low
+	Effort        string   `json:"effort,omitempty"`        // Temporal: quick | medium | deep
+	CascadeReview bool     `json:"cascadeReview,omitempty"` // Temporal: mark sibling marks needs_review on move
 	Scores
 }
 

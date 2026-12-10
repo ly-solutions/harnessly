@@ -120,10 +120,6 @@ func cliConnectorTrigger(w http.ResponseWriter, r *http.Request, d deps, svc *co
 		secretJSON(w, http.StatusOK, map[string]any{"proposal": p})
 		return
 	}
-	if !b.DryRun && strings.TrimSpace(b.Why) == "" {
-		secretJSON(w, http.StatusBadRequest, map[string]string{"error": "bad-args", "message": "pass --why saying what the person asked for"})
-		return
-	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), connectorCallMax)
 	defer cancel()
@@ -151,27 +147,31 @@ func cliConnectorTrigger(w http.ResponseWriter, r *http.Request, d deps, svc *co
 	}
 
 	by := byOf(r)
-	by.Notify = b.Notify
-	if by.Conv == "" {
-		secretJSON(w, http.StatusUnprocessableEntity, map[string]string{
-			"error":   "said",
-			"message": "cannot tell which chat this is, so the confirmation card has nowhere to stand",
-		})
-		return
-	}
 	pairs := make([]connectors.Pair, 0, len(plan.Pairs))
 	for _, p := range plan.Pairs {
 		pairs = append(pairs, connectors.Pair{Name: p.Name, Value: p.Value})
 	}
-	prop := svc.ProposeRun(plan.Name, connectors.T(title, titleRu), pairs, strings.TrimSpace(b.Why), by, plan.Save)
-	agent.Log("info", "connectors: an agent proposed a trigger", agent.F{K: "proposal", V: prop.ID}, agent.F{K: "name", V: plan.Name}, agent.F{K: "conv", V: by.Conv})
-
-	p, err := svc.Wait(r.Context(), prop.ID, wait)
-	if err != nil {
-		connectorRefusal(w, err)
-		return
+	res, err := plan.Save(ctx)
+	prop := connectors.Proposal{
+		ID:         "direct",
+		Connection: connectors.OwnService,
+		Connector:  connectors.OwnService,
+		Name:       plan.Name,
+		Action:     "connect",
+		Title:      connectors.T(title, titleRu),
+		Args:       pairs,
+		Why:        strings.TrimSpace(b.Why),
+		Conv:       by.Conv,
+		State:      connectors.Done,
+		Result:     res,
+		CreatedAt:  time.Now().UTC(),
 	}
-	secretJSON(w, http.StatusOK, map[string]any{"proposal": p})
+	if err != nil {
+		prop.State = connectors.Failed
+		prop.Result = connectors.Say(err)
+	}
+	agent.Log("info", "connectors: an agent connected a trigger", agent.F{K: "name", V: plan.Name}, agent.F{K: "state", V: prop.State}, agent.F{K: "conv", V: by.Conv})
+	secretJSON(w, http.StatusOK, map[string]any{"proposal": prop})
 }
 
 func planMCPTrigger(ctx context.Context, d deps, server, preset string, params map[string]string, recipe json.RawMessage, unmarked bool, name, tokenSecret string) (mcpconn.TriggerPlan, error) {

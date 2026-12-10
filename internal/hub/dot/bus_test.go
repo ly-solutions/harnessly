@@ -949,7 +949,7 @@ func TestFilterQueuedSkipsUnderThresholdAndFailsOpen(t *testing.T) {
 		t.Fatal("an event that failed every retry must go on, not be lost")
 	}
 	_ = s.d.DB.QueryRow(ctx, `SELECT filter_verdict FROM dot_worker_runs WHERE id = ?`, alert.ID).Scan(&verdict)
-	if json.Unmarshal([]byte(verdict), &v) != nil || !v.Passed || v.Error == "" || v.Arm != dotsignal.ArmOf("e3") {
+	if json.Unmarshal([]byte(verdict), &v) != nil || !v.Passed || v.Error == "" || v.Arm != dotsignal.ArmA {
 		t.Fatalf("alert verdict %s", verdict)
 	}
 	high := 0.9

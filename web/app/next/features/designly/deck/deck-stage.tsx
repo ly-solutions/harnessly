@@ -212,7 +212,13 @@ const DeckStage = ({
   useEffect(() => {
     const away = srcNow.current;
     const left = away === null ? undefined : elements.current.get(away);
-    if (left && away !== null && away !== src) onAway?.(left, away);
+    if (left && away !== null && away !== src) {
+      onAway?.(left, away);
+      // Release keyboard focus from the outgoing slide iframe so arrow keys keep turning slides without clicking.
+      if (document.activeElement instanceof HTMLIFrameElement) {
+        document.activeElement.blur();
+      }
+    }
     srcNow.current = src;
     if (src === null) {
       promoted.current = null;

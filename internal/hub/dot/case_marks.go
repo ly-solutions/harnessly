@@ -87,6 +87,12 @@ type CaseMark struct {
 	CreatedBy    string  `json:"createdBy"`
 	ReachedAt    int64   `json:"reachedAt,omitempty"`
 	DoneAt       int64   `json:"doneAt,omitempty"`
+	SeriesID     string  `json:"seriesId,omitempty"`
+	EpisodeID    string  `json:"episodeId,omitempty"`
+	Revision     int     `json:"revision,omitempty"`
+	NeedsReview  bool    `json:"needsReview,omitempty"`
+	Stakes       string  `json:"stakes,omitempty"`
+	Effort       string  `json:"effort,omitempty"`
 	CreatedAt    int64   `json:"createdAt"`
 	UpdatedAt    int64   `json:"updatedAt"`
 }
@@ -110,21 +116,59 @@ func markZone(tz string) *time.Location {
 	return mskZone
 }
 
-// markKey is what makes two marks the same plan: an explicit key, else the kind with the label's words; an awaited
-// reply is the same while it is from the same person in the same chat.
+// canonicalMarkLabel normalizes a mark's human label for deduplication across noisy punctuation/prefixes:
+// strips leading «будильник:», «дедлайн», «срок», replaces ё→е, normalizes «дз-8»/«дз №8»→«дз8».
+func canonicalMarkLabel(raw string) string {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	s = strings.ReplaceAll(s, "ё", "е")
+	for _, pref := range []string{"будильник:", "будильник ", "дедлайн:", "дедлайн ", "срок:", "срок "} {
+		if strings.HasPrefix(s, pref) {
+			s = strings.TrimSpace(strings.TrimPrefix(s, pref))
+		}
+	}
+	repl := strings.NewReplacer("—", " ", "–", " ", "-", " ", "№", " ", ":", " ", "«", " ", "»", " ", "\"", " ")
+	s = repl.Replace(s)
+	words := strings.Fields(s)
+	// Collapse adjacent «дз» + digits (e.g. «дз 8» -> «дз8») for stable matching.
+	var merged []string
+	for i := 0; i < len(words); i++ {
+		if words[i] == "дз" && i+1 < len(words) && len(words[i+1]) > 0 && words[i+1][0] >= '0' && words[i+1][0] <= '9' {
+			merged = append(merged, "дз"+words[i+1])
+			i++
+			continue
+		}
+		merged = append(merged, words[i])
+	}
+	return strings.Join(merged, " ")
+}
+
+// markKey is what makes two marks the same episode/plan:
+//   - explicit Key wins (preserves explicit single-slot plans and reschedules),
+//   - explicit EpisodeID identifies a distinct occurrence inside a series,
+//   - SeriesID with a start time scopes the episode key to its local calendar date so multi-session schedules
+//     (e.g. 4 trainings on Dec 9/13/16/20 with identical title) remain 4 distinct live episodes instead of collapsing,
+//   - an awaiting reply is the same while from the same person in the same chat,
+//   - otherwise kind + canonical label matches single-occurrence events (so moving a single flight updates it in place).
 func markKey(m CaseMark) string {
 	if k := strings.TrimSpace(m.Key); k != "" {
 		return strings.ToLower(k)
 	}
+	if ep := strings.TrimSpace(m.EpisodeID); ep != "" {
+		return m.Kind + ":ep:" + strings.ToLower(ep)
+	}
+	if ser := strings.TrimSpace(m.SeriesID); ser != "" && m.At > 0 {
+		day := time.UnixMilli(m.At).In(markZone(m.TZ)).Format("2006-01-02")
+		return m.Kind + ":ser:" + strings.ToLower(ser) + "@" + day
+	}
 	if m.Kind == MarkAwaiting && (m.AwaitFrom != "" || m.AwaitThread != "") {
 		k := "await:" + strings.ToLower(m.AwaitThread) + ":" + strings.ToLower(m.AwaitFrom)
 		if m.AwaitDir == AwaitOut {
-			k = "promise:" + strings.ToLower(m.AwaitFrom) + ":" + strings.Join(strings.Fields(strings.ToLower(m.Label)), " ")
+			k = "promise:" + strings.ToLower(m.AwaitFrom) + ":" + canonicalMarkLabel(m.Label)
 		}
 		return k
 	}
-	words := strings.Fields(strings.ToLower(m.Label))
-	return m.Kind + ":" + strings.Join(words, " ")
+	canon := canonicalMarkLabel(m.Label)
+	return m.Kind + ":" + canon
 }
 
 // normalizeMark checks a mark and fixes what would be false precision: a «deadline» of week or month precision is a
@@ -150,6 +194,14 @@ func normalizeMark(m CaseMark) (CaseMark, error) {
 		return m, fmt.Errorf("вид отметки %q не из списка: deadline, event, recurring, window, conditional, awaiting, duration", m.Kind)
 	}
 	m.Label = clip(strings.Join(strings.Fields(m.Label), " "), 240)
+	if m.Revision <= 0 {
+		m.Revision = 1
+	}
+	m.SeriesID = strings.TrimSpace(m.SeriesID)
+	m.EpisodeID = strings.TrimSpace(m.EpisodeID)
+	if m.SeriesID != "" && m.EpisodeID == "" && m.At > 0 {
+		m.EpisodeID = strings.ToLower(m.SeriesID) + "@" + time.UnixMilli(m.At).In(markZone(m.TZ)).Format("2006-01-02")
+	}
 	if m.Precision == "" {
 		m.Precision = PrecMinute
 	}

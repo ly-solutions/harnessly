@@ -76,6 +76,10 @@ func CheckPinnedAccount(ctx context.Context) error {
 }
 
 func (s *Service) accountMaterial(ctx context.Context, srv Server, force bool) (http.Header, map[string]string, error) {
+	if srv.Transport == API && srv.Auth == AuthOAuth {
+		header, err := s.authorize(ctx, srv, force)
+		return header, nil, err
+	}
 	if srv.Transport == API || srv.Transport == Stdio {
 		env, err := s.localEnvOf(srv)
 		return nil, env, err

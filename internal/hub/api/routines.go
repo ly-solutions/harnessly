@@ -92,6 +92,129 @@ func (h *Hub) agentRoutines(w http.ResponseWriter, r *http.Request) error {
 		httpx.WriteJSON(w, http.StatusOK, out)
 		return nil
 	}
+	if call.Op == "dot_sources" {
+		var in struct {
+			Action        string `json:"action"`
+			ForFilter     bool   `json:"forFilter"`
+			Kind          string `json:"kind"`
+			Locator       string `json:"locator"`
+			Title         string `json:"title"`
+			WhatLivesHere string `json:"whatLivesHere"`
+			Origin        string `json:"origin"`
+		}
+		if err := json.Unmarshal(call.Body, &in); err != nil {
+			return httpx.Invalid("body", "Некорректный запрос источников")
+		}
+		switch strings.ToLower(strings.TrimSpace(in.Action)) {
+		case "", "list":
+			if in.ForFilter {
+				out, err := h.Dot.ListSourcesForFilter(r.Context(), u.ID)
+				if err != nil {
+					return err
+				}
+				httpx.WriteJSON(w, http.StatusOK, map[string]any{"sources": out})
+				return nil
+			}
+			out, err := h.Dot.ListSources(r.Context(), u.ID, 200)
+			if err != nil {
+				return err
+			}
+			httpx.WriteJSON(w, http.StatusOK, map[string]any{"sources": out})
+			return nil
+		case "add":
+			src, err := h.Dot.UpsertSource(r.Context(), u.ID, dot.SourceInput{
+				Kind: in.Kind, Locator: in.Locator, Title: in.Title, WhatLivesHere: in.WhatLivesHere, Origin: in.Origin,
+			})
+			if err != nil {
+				return err
+			}
+			httpx.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "source": src})
+			return nil
+		default:
+			return httpx.Invalid("action", "Ожидалось list или add")
+		}
+	}
+	if call.Op == "dot_graph" {
+		var in struct {
+			Action      string   `json:"action"`
+			Query       string   `json:"query"`
+			Sphere      string   `json:"sphere"`
+			Kind        string   `json:"kind"`
+			ID          string   `json:"id"`
+			About       string   `json:"about"`
+			Scope       string   `json:"scope"`
+			Need        []string `json:"need"`
+			EvidenceRef string   `json:"evidenceRef"`
+			Text        string   `json:"text"`
+			StartAt     int64    `json:"startAt"`
+			EndAt       int64    `json:"endAt"`
+			FromKind    string   `json:"fromKind"`
+			FromID      string   `json:"fromId"`
+			Rel         string   `json:"rel"`
+			ToKind      string   `json:"toKind"`
+			ToID        string   `json:"toId"`
+			Close       string   `json:"close"`
+			Why         string   `json:"why"`
+		}
+		if err := json.Unmarshal(call.Body, &in); err != nil {
+			return httpx.Invalid("body", "Некорректный запрос графа")
+		}
+		switch strings.ToLower(strings.TrimSpace(in.Action)) {
+		case "recall":
+			res, err := h.Dot.RecallHub(r.Context(), u.ID, in.Query, in.Sphere)
+			if err != nil {
+				return err
+			}
+			httpx.WriteJSON(w, http.StatusOK, res)
+			return nil
+		case "context":
+			res, err := h.Dot.InspectNodeContext(r.Context(), u.ID, in.Kind, in.ID)
+			if err != nil {
+				return err
+			}
+			httpx.WriteJSON(w, http.StatusOK, res)
+			return nil
+		case "search":
+			res, err := h.Dot.FederatedSearch(r.Context(), u.ID, dot.SearchRequest{
+				Query: in.Query, About: in.About, Scope: in.Scope, Need: in.Need,
+			})
+			if err != nil {
+				return err
+			}
+			httpx.WriteJSON(w, http.StatusOK, res)
+			return nil
+		case "note":
+			res, err := h.Dot.NoteWithEvidence(r.Context(), u.ID, dot.NoteRequest{
+				On: in.About, Kind: in.Kind, EvidenceRef: in.EvidenceRef, Text: in.Text, Label: in.Text, At: in.StartAt, EndAt: in.EndAt,
+			})
+			if err != nil {
+				return err
+			}
+			httpx.WriteJSON(w, http.StatusOK, res)
+			return nil
+		case "link":
+			if in.Close != "" {
+				if err := h.Dot.CloseEdge(r.Context(), u.ID, in.Close, in.Why); err != nil {
+					return err
+				}
+				httpx.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "closed": in.Close})
+				return nil
+			}
+			if strings.TrimSpace(in.EvidenceRef) == "" {
+				return httpx.New(http.StatusBadRequest, "evidence_required", "Связь только с evidenceRef")
+			}
+			e, err := h.Dot.LinkEdge(r.Context(), u.ID, dot.Edge{
+				FromKind: in.FromKind, FromID: in.FromID, Rel: in.Rel, ToKind: in.ToKind, ToID: in.ToID, EvidenceRef: in.EvidenceRef,
+			})
+			if err != nil {
+				return err
+			}
+			httpx.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "edge": e})
+			return nil
+		default:
+			return httpx.Invalid("action", "Ожидалось recall, context, search, note или link")
+		}
+	}
 	if call.Op == "dot_filter_report" {
 		var in struct {
 			Days      int     `json:"days"`

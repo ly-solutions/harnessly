@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -118,5 +119,37 @@ func TestAgentSyncRetryBackoffSkipsAlreadySyncedLoopback(t *testing.T) {
 	}
 	if probes["http://127.0.0.1:41002/mcp"] != 2 || probes["http://127.0.0.1:41003/mcp"] != 3 {
 		t.Fatalf("after force rescan probes = %v, want healthy=2 down=3", probes)
+	}
+}
+
+func TestAgentSyncRechecksAnUnreachableConnection(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	ms := mcpconn.New(filepath.Join(dir, "mcp.json"), nil, nil)
+	s := &agentSyncer{d: deps{DataDir: dir}, ms: ms, now: func() time.Time { return now }}
+	_, err := ms.SyncAgents([]mcpconn.Found{{Name: "down", Transport: mcpconn.HTTP, URL: "http://127.0.0.1:41003/mcp"}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ticks []int
+	for minute := range 40 {
+		if len(s.dueRechecks()) > 0 {
+			ticks = append(ticks, minute)
+		}
+		now = now.Add(time.Minute)
+	}
+	if want := []int{1, 3, 7, 15, 30}; !slices.Equal(ticks, want) {
+		t.Fatalf("rechecked at minutes %v, want %v", ticks, want)
+	}
+	list, err := ms.List()
+	if err != nil || len(list) != 1 {
+		t.Fatalf("list = %v, %v", list, err)
+	}
+	if _, err := ms.SetEnabled(list[0].ID, false); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(time.Hour)
+	if due := s.dueRechecks(); len(due) != 0 {
+		t.Fatalf("a connection that is off was rechecked: %v", due)
 	}
 }

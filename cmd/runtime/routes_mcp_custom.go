@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -29,7 +30,7 @@ func ownServiceConfirmer(d deps, c *core) mcpconn.Confirmer {
 		id, _ := convOf(c, session)
 		return id
 	}}
-	return proposeConfirmer(connectorsFor(d), func(ctx context.Context) connectors.By {
+	return proposeConfirmerWithCleanup(connectorsFor(d), mcpFor(d), func(ctx context.Context) connectors.By {
 		if r, _ := ctx.Value(hubRequestKey{}).(*http.Request); r != nil {
 			if conv, _ := callers.of(r); conv != "" {
 				return connectors.By{Conv: conv, Title: secretIdentity(c, conv).Title}
@@ -41,6 +42,10 @@ func ownServiceConfirmer(d deps, c *core) mcpconn.Confirmer {
 
 // proposeConfirmer shows a hub request as a proposal on the card of the chat byOf names, and waits on it.
 func proposeConfirmer(svc *connectors.Service, byOf func(context.Context) connectors.By) mcpconn.Confirmer {
+	return proposeConfirmerWithCleanup(svc, nil, byOf)
+}
+
+func proposeConfirmerWithCleanup(svc *connectors.Service, ms *mcpconn.Service, byOf func(context.Context) connectors.By) mcpconn.Confirmer {
 	return func(ctx context.Context, req mcpconn.ConfirmRequest, wait time.Duration) (mcpconn.ConfirmAnswer, error) {
 		id := req.ProposalID
 		if id == "" {
@@ -52,8 +57,33 @@ func proposeConfirmer(svc *connectors.Service, byOf func(context.Context) connec
 			for _, p := range req.Pairs {
 				pairs = append(pairs, connectors.Pair{Name: p.Name, Value: p.Value})
 			}
-			p := svc.ProposeRun(req.Name, connectors.T(req.Title, req.TitleRu), pairs, req.Why, by, req.Run)
-			agent.Log("info", "mcp: an agent proposed its person's own service", agent.F{K: "proposal", V: p.ID}, agent.F{K: "conv", V: by.Conv})
+			var p connectors.Proposal
+			if req.OAuth != nil {
+				oa := connectors.OAuthProposal{
+					CatalogID:        req.OAuth.CatalogID,
+					Provider:         req.OAuth.Provider,
+					ServiceName:      req.OAuth.ServiceName,
+					AnotherAccountOf: req.OAuth.AnotherAccountOf,
+					AccountName:      req.OAuth.AccountName,
+					ExtraScopes:      req.OAuth.ExtraScopes,
+				}
+				var onDecline func(connectors.Proposal)
+				if ms != nil {
+					onDecline = func(declined connectors.Proposal) {
+						if declined.OAuth == nil || declined.OAuth.ServerID == "" {
+							return
+						}
+						if srv, err := ms.GetExact(declined.OAuth.ServerID); err == nil && srv.State == mcpconn.StateSignIn {
+							_ = ms.Remove(srv.ID)
+						}
+					}
+				}
+				p = svc.ProposeOAuth(req.Name, connectors.T(req.Title, req.TitleRu), pairs, req.Why, by, oa, onDecline)
+				agent.Log("info", "mcp: an agent proposed an OAuth sign-in", agent.F{K: "proposal", V: p.ID}, agent.F{K: "catalog", V: oa.CatalogID}, agent.F{K: "conv", V: by.Conv})
+			} else {
+				p = svc.ProposeRun(req.Name, connectors.T(req.Title, req.TitleRu), pairs, req.Why, by, req.Run)
+				agent.Log("info", "mcp: an agent proposed its person's own service", agent.F{K: "proposal", V: p.ID}, agent.F{K: "conv", V: by.Conv})
+			}
 			id = p.ID
 		}
 		p, err := svc.Wait(ctx, id, wait)
@@ -94,4 +124,95 @@ func mcpCustomRoute(w http.ResponseWriter, r *http.Request, ms *mcpconn.Service,
 	}
 	agent.Log("info", "mcp: own service made", agent.F{K: "id", V: srv.ID}, agent.F{K: "kind", V: b.Input.Kind}, agent.F{K: "state", V: string(srv.State)})
 	connJSON(w, http.StatusOK, map[string]any{"server": srv, "authStart": start})
+}
+
+// mcpProposalSignInRoute: POST <platform>/mcp/proposal/<id>/start-signin starts OAuth sign-in for an agent's OAuth
+// proposal card in the chat. Only the person's page session can call it.
+func mcpProposalSignInRoute(
+	w http.ResponseWriter,
+	r *http.Request,
+	d deps,
+	ms *mcpconn.Service,
+	pages *mcpPages,
+	rest string,
+	ctxOf func(*http.Request) (context.Context, context.CancelFunc),
+) {
+	id, action, _ := strings.Cut(rest, "/")
+	if id == "" || action != "start-signin" {
+		connJSON(w, http.StatusNotFound, map[string]string{"error": "not-found"})
+		return
+	}
+	if r.Method != http.MethodPost {
+		connJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
+		return
+	}
+	var b struct {
+		Origin   string `json:"origin"`
+		ReturnTo string `json:"returnTo"`
+	}
+	if !readSecretBody(r, &b) {
+		connJSON(w, http.StatusBadRequest, map[string]string{"error": "bad-request"})
+		return
+	}
+	origin := pageOrigin(r, b.Origin)
+	if origin == "" {
+		connJSON(w, http.StatusBadRequest, map[string]string{"error": "bad-request"})
+		return
+	}
+	cx := connectorsFor(d)
+	p, ok := cx.GetProposal(id)
+	if !ok || p.OAuth == nil {
+		connJSON(w, http.StatusNotFound, map[string]string{"error": "not-waiting"})
+		return
+	}
+	ctx, cancel := ctxOf(r)
+	defer cancel()
+	var srv mcpconn.Server
+	reused := false
+	if p.OAuth.ServerID != "" {
+		if existing, err := ms.GetExact(p.OAuth.ServerID); err == nil && existing.State == mcpconn.StateSignIn {
+			srv = existing
+			reused = true
+		}
+	}
+	if !reused {
+		in := mcpconn.AddInput{
+			CatalogID:        p.OAuth.CatalogID,
+			AnotherAccountOf: p.OAuth.AnotherAccountOf,
+			Name:             p.OAuth.AccountName,
+			AuthMode:         "oauth",
+		}
+		if in.AnotherAccountOf != "" {
+			in.CatalogID = ""
+		}
+		var err error
+		srv, _, err = ms.Add(ctx, in)
+		if err != nil {
+			agent.Log("info", "mcp: proposal add refused", agent.F{K: "proposal", V: id}, agent.F{K: "reason", V: mcpconn.Reason(err)})
+			mcpRefusal(w, err, nil)
+			return
+		}
+		_ = cx.SetProposalOAuthServer(id, srv.ID)
+	}
+	redirect := origin + browserAPIPrefix(r) + platformAPI + "/mcp/callback"
+	authURL, err := ms.StartSignInWithOptions(ctx, srv.ID, redirect, mcpconn.SignInOptions{
+		ExtraScopes: p.OAuth.ExtraScopes,
+	})
+	if err != nil {
+		agent.Log("info", "mcp: proposal sign-in not started", agent.F{K: "proposal", V: id}, agent.F{K: "id", V: srv.ID}, agent.F{K: "reason", V: mcpconn.Reason(err)})
+		mcpRefusal(w, err, nil)
+		return
+	}
+	u, err := url.Parse(authURL)
+	state := ""
+	if err == nil {
+		state = u.Query().Get("state")
+	}
+	if state == "" {
+		mcpRefusal(w, mcpconn.ErrOAuthFailed, nil)
+		return
+	}
+	pages.put(state, mcpPending{origin: origin, returnTo: mcpReturnTo(r, b.ReturnTo), at: time.Now(), proposalID: id})
+	agent.Log("info", "mcp: proposal sign-in started", agent.F{K: "proposal", V: id}, agent.F{K: "id", V: srv.ID})
+	connJSON(w, http.StatusOK, map[string]any{"authUrl": authURL, "serverId": srv.ID})
 }

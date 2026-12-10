@@ -310,7 +310,8 @@ export type TPageAction =
   | { action: 'create'; title: string }
   | { action: 'duplicate'; page: string }
   | { action: 'rename'; page: string; title: string }
-  | { action: 'remove'; page: string };
+  | { action: 'remove'; page: string }
+  | { action: 'reorder'; pages: readonly string[] };
 
 /** The device every page of the design opens in unless the page names its own ('' when none). */
 export const fetchDesignDevice = async (

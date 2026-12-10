@@ -133,6 +133,10 @@ func usd(v float64) *float64 { return &v }
 var openAIPrices = map[string]openAIPrice{
 	// Standard list prices verified on the official model pages, 2026-11-16.
 	// Per-request long-context surcharges (>272k) are not represented by OpenAICost.
+	// Gemini 4 / Antigravity list prices (USD per million tokens).
+	"gemini-4-carbon":     {2.5, 15, usd(0.25)},
+	"gemini-4-neon":       {1.25, 10, usd(0.125)},
+	"gemini-4-hydrogen":   {0.5, 3, usd(0.05)},
 	"gpt-6.2-astra":       {8, 40, usd(0.4)}, // list price at launch, 17.11.2026 (HRN-1646)
 	"gpt-6.2-sol":         {2, 10, usd(0.1)}, // list price at launch, 17.11.2026, as 6.1 Sol
 	"gpt-6.1-terra":       {1, 5, usd(0.05)}, // https://developers.openai.com/api/docs/models/gpt-6.1-terra
@@ -166,12 +170,12 @@ var openAIPrices = map[string]openAIPrice{
 }
 
 // openAIOrder is the table's own order (the order a model id tries the rows in breaks ties of length by it).
-var openAIOrder = []string{"gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna", "gpt-5.6-luna", "gpt-6-astra", "gpt-6.1-sol", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.5", "gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano", "gpt-5.2-codex", "gpt-5.2-chat-latest", "gpt-5.2",
+var openAIOrder = []string{"gemini-4-carbon", "gemini-4-neon", "gemini-4-hydrogen", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna", "gpt-5.6-luna", "gpt-6-astra", "gpt-6.1-sol", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.5", "gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano", "gpt-5.2-codex", "gpt-5.2-chat-latest", "gpt-5.2",
 	"gpt-5.1-codex-max", "gpt-5.1-codex", "gpt-5.1-chat-latest", "gpt-5.1", "gpt-5-codex", "gpt-5-chat-latest", "gpt-5-mini",
 	"gpt-5-nano", "gpt-5", "gpt-4.1-mini", "gpt-4.1-nano", "gpt-4.1", "gpt-4o-mini", "gpt-4o"}
 
 var (
-	openAIPrefix   = regexp.MustCompile(`^(openai/|models/)`)
+	openAIPrefix   = regexp.MustCompile(`^(openai/|google/|models/)`)
 	openAIDate     = regexp.MustCompile(`-\d{4}-\d{2}-\d{2}$`)
 	openAISnapshot = regexp.MustCompile(`-\d{8}$`)
 	byLength       = func() []string {

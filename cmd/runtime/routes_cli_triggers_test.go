@@ -48,22 +48,13 @@ func TestCLIConnectorPresetsAndTriggerDryRun(t *testing.T) {
 		t.Fatalf("unexpected dryRun body: %s", rec.Body.String())
 	}
 
-	// Missing --why is refused with 400.
+	// Connecting a trigger runs directly without requiring --why or a confirmation card.
 	req = httptest.NewRequest(http.MethodPost, "/api/cli/connectors/trigger",
-		bytes.NewBufferString(`{"webhook":"gitlab","params":{"target":"acme/app"}}`))
-	rec = httptest.NewRecorder()
-	cliConnectorTrigger(rec, req, d, svc, byOf)
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("missing why: got %d, want 400", rec.Code)
-	}
-
-	// With --why and wait=0, creates a waiting confirmation card proposal in the chat.
-	req = httptest.NewRequest(http.MethodPost, "/api/cli/connectors/trigger",
-		bytes.NewBufferString(`{"webhook":"gitlab","params":{"target":"acme/app"},"why":"Watch CI","wait":0}`))
+		bytes.NewBufferString(`{"webhook":"gitlab","params":{"target":"acme/app"},"wait":0}`))
 	rec = httptest.NewRecorder()
 	cliConnectorTrigger(rec, req, d, svc, byOf)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("propose status %d: %s", rec.Code, rec.Body.String())
+		t.Fatalf("direct trigger status %d: %s", rec.Code, rec.Body.String())
 	}
 	var prop struct {
 		Proposal struct {
@@ -71,7 +62,10 @@ func TestCLIConnectorPresetsAndTriggerDryRun(t *testing.T) {
 			State string `json:"state"`
 		} `json:"proposal"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &prop); err != nil || prop.Proposal.ID == "" || prop.Proposal.State != "waiting" {
-		t.Fatalf("unexpected proposal body: %s", rec.Body.String())
+	if err := json.Unmarshal(rec.Body.Bytes(), &prop); err != nil || prop.Proposal.ID == "" || prop.Proposal.State == "waiting" {
+		t.Fatalf("unexpected direct proposal body: %s", rec.Body.String())
+	}
+	if len(svc.Proposals()) != 0 {
+		t.Fatalf("expected no waiting confirmation cards, got %+v", svc.Proposals())
 	}
 }

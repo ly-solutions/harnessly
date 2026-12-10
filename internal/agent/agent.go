@@ -61,6 +61,7 @@ type Agent struct {
 	automationTokens map[string]string
 	dotFeedReports   map[string]dotFeedAttempt
 	runChats         map[string]runChat
+	runTelemetry     map[string]runTelemetryData
 	// pendingStates: a runtime's state commit or patch waiting for the cluster's state.result.
 	pendingStates map[string]chan StateResult
 	// pendingDocs: a doc.publish or doc.acl waiting for the cluster's doc.result, a notify.call for its

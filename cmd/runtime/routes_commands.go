@@ -106,9 +106,11 @@ func errorBody(text string) map[string]string { return map[string]string{"error"
 func commandRoutes(d deps) []gate.JSONRoute {
 	claudeDir := env("CLAUDE_CONFIG_DIR", filepath.Join(d.Home, ".claude"))
 	codexDir := env("CODEX_HOME", filepath.Join(d.Home, ".codex"))
+	geminiDir := filepath.Join(d.Home, ".gemini")
 	commands := catalog.New(catalog.Config{
 		ClaudeDir:        claudeDir,
 		CodexDir:         codexDir,
+		GeminiDir:        geminiDir,
 		WorkspaceRoot:    d.WorkspaceRoot,
 		QuickPromptsFile: filepath.Join(d.DataDir, "quick-prompts.json"),
 		WorkspacesFile:   filepath.Join(d.DataDir, "workspaces.json"),

@@ -176,6 +176,9 @@ func TestEveningList(t *testing.T) {
 	}
 	far := newCase(t, s, "Отпуск")
 	_, _, _ = s.UpsertMark(ctx, "u1", far.ID, CaseMark{Kind: MarkDeadline, Label: "визы", At: now.Add(20 * 24 * time.Hour).UnixMilli()}, "", "")
+	alarm := newCase(t, s, "Баскетбол")
+	_, _, _ = s.UpsertMark(ctx, "u1", alarm.ID, CaseMark{Kind: MarkDeadline, Label: "будильник: Баскетбол", At: now.Add(2 * 24 * time.Hour).UnixMilli(),
+		SourceKind: "agent", SourceRef: "wake_at"}, "", "")
 	q, _ := s.EnqueueQuestion(ctx, "u1", Question{Subject: "Брен", Text: "Кто такой Брен?", Default: "подрядчик", Tried: []string{"чат"}})
 	*now = now.Add(time.Hour)
 	if _, err := s.FlushQuestions(ctx, "u1"); err != nil {
@@ -190,6 +193,12 @@ func TestEveningList(t *testing.T) {
 		if !strings.Contains(msg.Body, want) {
 			t.Fatalf("%q misses %q", msg.Body, want)
 		}
+	}
+	if strings.Contains(msg.Body, "Баскетбол") {
+		t.Fatal("an alarm of Metis is not a deadline of the person")
+	}
+	if strings.Contains(msg.Body, "проверь") {
+		t.Fatal("the card hands a check to the person")
 	}
 	if strings.Contains(msg.Body, "визы") {
 		t.Fatal("a deadline beyond the week")

@@ -1,33 +1,32 @@
 /* The 3D scene's shell (look HRN-1694): hx-scene3d-* classes. The bar; the stage over the timeline on the
    left, as tall as the page lets it be; the panel on the right that folds away (over the stage on a narrow page). */
 .hx-scene3d {
-  position: absolute;
-  inset: 0;
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 0 10px 10px;
   box-sizing: border-box;
-  background: var(--hx-bg-canvas);
+  background: var(--hx-bg-raised);
   color: var(--hx-fg-1);
   font-size: var(--hx-text-sm);
   container: scene3d / inline-size;
-}
-.hx-scene3d__bar {
-  margin: 0 -10px;
 }
 .hx-scene3d__bar .hx-head-btn[aria-pressed='true'] {
   color: var(--hx-fg-1);
 }
 
-/* Body: the work column (stage over timeline) beside the panel. */
+/* Body: the work column (stage over timeline) beside the panel — seamless inside .hx-browser. */
 .hx-scene3d__body {
   position: relative;
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 320px;
-  gap: 10px;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 0;
+  padding: 0;
+  background: var(--hx-bg-canvas);
 }
 .hx-scene3d[data-side='closed'] .hx-scene3d__body {
   grid-template-columns: minmax(0, 1fr);
@@ -37,7 +36,7 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 0;
 }
 
 /* Stage: a soft backdrop of the theme's tokens that sets the model apart; the canvas over it is see-through. */
@@ -46,7 +45,7 @@
   flex: 1;
   min-width: 0;
   min-height: 0;
-  border-radius: 14px;
+  border-radius: 0;
   overflow: hidden;
   background: radial-gradient(
     ellipse 85% 75% at 50% 42%,
@@ -54,7 +53,6 @@
     color-mix(in oklab, var(--hx-bg-canvas) 80%, var(--hx-fg-3)) 70%,
     color-mix(in oklab, var(--hx-bg-canvas) 70%, var(--hx-fg-3))
   );
-  box-shadow: var(--hx-shadow-md);
 }
 .hx-scene3d__view,
 .hx-scene3d__host {
@@ -140,55 +138,94 @@
   border-radius: var(--hx-radius-md);
   color: var(--hx-fg-2);
 }
-.hx-scene3d__select:hover {
-  background: var(--hx-bg-hover);
-}
-.hx-scene3d__select select {
+.hx-scene3d__pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  max-width: 196px;
+  padding: 0 9px;
   border: 0;
+  border-radius: var(--hx-radius-full);
   background: transparent;
   color: var(--hx-fg-1);
   font: inherit;
-  max-width: 150px;
+  font-size: var(--hx-text-xs);
+  font-weight: var(--hx-weight-medium);
   cursor: pointer;
-  outline: none;
+  transition:
+    background 140ms ease,
+    color 140ms ease;
 }
-.hx-scene3d__select select option {
-  background: var(--hx-bg-raised);
-  color: var(--hx-fg-1);
+.hx-scene3d__pick:hover:not(:disabled) {
+  background: var(--hx-bg-hover);
+}
+.hx-scene3d__pick:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.hx-scene3d__pick-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hx-scene3d__pick-chev {
+  flex: none;
+  color: var(--hx-fg-3);
+}
+.hx-scene3d__menu {
+  min-width: 210px;
+  max-width: 300px;
+}
+.hx-scene3d__where {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
 }
 .hx-scene3d__icon {
   display: inline-grid;
   place-items: center;
-  width: var(--hx-control-sm);
-  height: var(--hx-control-sm);
+  width: 30px;
+  height: 30px;
   border: 0;
-  border-radius: var(--hx-radius-md);
+  border-radius: var(--hx-radius-full);
   background: transparent;
   color: var(--hx-fg-2);
   cursor: pointer;
+  transition:
+    background 140ms ease,
+    color 140ms ease;
 }
-.hx-scene3d__icon:hover {
+.hx-scene3d__icon:hover:not(:disabled) {
   background: var(--hx-bg-hover);
   color: var(--hx-fg-1);
 }
 .hx-scene3d__seg {
   display: inline-flex;
+  align-items: center;
   gap: 2px;
-  height: var(--hx-control-sm);
+  height: 30px;
   padding: 2px;
   box-sizing: border-box;
-  border-radius: var(--hx-radius-md);
-  background: var(--hx-bg-hover);
+  border: 1px solid var(--hx-border);
+  border-radius: var(--hx-radius-full);
+  background: var(--hx-bg-active);
 }
 .hx-scene3d__seg button {
+  height: 24px;
   border: 0;
   background: transparent;
   color: var(--hx-fg-2);
   font: inherit;
   font-size: var(--hx-text-xs);
+  font-weight: var(--hx-weight-medium);
   padding: 0 10px;
-  border-radius: calc(var(--hx-radius-md) - 2px);
+  border-radius: var(--hx-radius-full);
   cursor: pointer;
+  transition:
+    background 140ms ease,
+    color 140ms ease;
 }
 .hx-scene3d__seg button:hover {
   color: var(--hx-fg-1);
@@ -199,11 +236,15 @@
   box-shadow: var(--hx-shadow-sm);
 }
 .hx-scene3d__draftBtn {
-  margin-inline-start: 4px;
+  margin-inline-start: 2px;
+  height: 30px;
+  min-height: 0;
+  border-radius: var(--hx-radius-full);
+  padding: 0 12px;
 }
-.hx-scene3d__tools :focus-visible,
-.hx-scene3d__select:focus-within {
-  box-shadow: 0 0 0 2px var(--hx-focus);
+.hx-scene3d__tools :focus-visible {
+  outline: 1.5px solid var(--hx-border-strong);
+  outline-offset: 1px;
 }
 
 .hx-scene3d__toast {
@@ -358,10 +399,10 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 6px 12px 10px;
-  border-radius: 14px;
+  padding: 8px 12px 10px;
+  border-top: 1px solid var(--hx-border);
+  border-radius: 0;
   background: var(--hx-bg-raised);
-  box-shadow: 0 0 0 1px var(--hx-border);
   color: var(--hx-fg-2);
   font-size: var(--hx-text-xs);
 }
@@ -596,9 +637,9 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  border-radius: 14px;
+  border-left: 1px solid var(--hx-border);
+  border-radius: 0;
   background: var(--hx-bg-pane);
-  box-shadow: 0 0 0 1px var(--hx-border);
   overflow: hidden;
 }
 .hx-scene3d__side[hidden] {

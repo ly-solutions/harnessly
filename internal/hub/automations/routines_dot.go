@@ -88,16 +88,17 @@ func (s *Service) dispatchDotRoutine(ctx, final context.Context, rule Rule, run 
 	if isLong && budget == 0 {
 		budget = 15
 	}
-	start := dot.RoutineStart{RunID: run.ID, RuleID: rule.ID, Name: rule.Name, Prompt: prompt, Model: s.routineModel(rule),
+	// Unified Rails: never hardcode "sonnet" for user routines unless explicitly pinned by the user.
+	// Empty model delegates selection to Metis's hierarchical ResolveModelChain (System -> Org -> Person -> Routine).
+	model := strings.TrimSpace(rule.Model)
+	if model == "" || strings.EqualFold(model, "default") || strings.EqualFold(model, "auto") {
+		model = ""
+	}
+	start := dot.RoutineStart{RunID: run.ID, RuleID: rule.ID, Name: rule.Name, Prompt: prompt, Model: model,
 		Autonomy: autonomy, BudgetUSD: budget, Long: isLong}
 	for _, spec := range digestRules {
 		if rule.ID == spec.id(rule.OwnerID) {
 			start.Digest = spec.kind
-			// A default digest needs the full read environment. Keep explicit model pins,
-			// but let the normal balanced tier choose an available subscription.
-			if (rule.Model == "" || rule.Model == "default") && start.Model == "sonnet" {
-				start.Model = ""
-			}
 			if u, err := s.db.S().UserByID(ctx, rule.OwnerID); err == nil {
 				if parts := strings.Fields(u.Name); len(parts) != 0 {
 					start.DigestName = parts[0]
@@ -134,12 +135,44 @@ func (s *Service) FinishDotRoutine(ctx context.Context, res dot.RoutineResult) (
 	case res.Quiet:
 		outcome = OutcomeQuiet
 	}
+	summary := strings.TrimSpace(res.Summary)
+	if bodyText := strings.TrimSpace(res.Body); bodyText != "" && (summary == "" || len([]rune(summary)) < 64) {
+		firstLine := bodyText
+		if nl := strings.IndexByte(firstLine, '\n'); nl > 0 {
+			firstLine = strings.TrimSpace(firstLine[:nl])
+		}
+		if firstLine != "" && firstLine != summary {
+			if summary != "" {
+				summary = summary + " — " + firstLine
+			} else {
+				summary = firstLine
+			}
+			if runes := []rune(summary); len(runes) > 240 {
+				summary = string(runes[:239]) + "…"
+			}
+		}
+	}
 	run, err := s.saveRoutineReport(ctx, rule, Report{
-		RunID: res.LegacyRunID, Outcome: outcome, Summary: res.Summary, Body: res.Body,
+		RunID: res.LegacyRunID, Outcome: outcome, Summary: summary, Body: res.Body,
 		Artifacts: artifacts, Error: res.Error, State: res.State,
 	}, fingerprint, res.WorkerRunID)
 	if err != nil {
 		return dot.RoutineDisplay{}, err
+	}
+	// Persist classified errorCode/errorHint and actual model/cost telemetry onto automation_runs.
+	errCode, errHint := dot.ClassifyRunError(res.Error)
+	actualModel := res.ActualModel
+	actualProvider := res.ActualProvider
+	var costMicros int64
+	var costModel string
+	_ = s.db.QueryRow(ctx, `SELECT COALESCE(MAX(model), ''), COALESCE(SUM(cost_micros), 0) FROM dot_costs WHERE run_id = ?`, res.WorkerRunID).
+		Scan(&costModel, &costMicros)
+	if costModel != "" {
+		actualModel = costModel
+	}
+	if errCode != "" || actualModel != "" || actualProvider != "" || costMicros > 0 {
+		_, _ = s.db.Exec(ctx, `UPDATE automation_runs SET actual_provider = COALESCE(NULLIF(?, ''), actual_provider), actual_model = COALESCE(NULLIF(?, ''), actual_model), error_code = COALESCE(NULLIF(?, ''), error_code), error_hint = COALESCE(NULLIF(?, ''), error_hint), cost_micros = CASE WHEN ? > 0 THEN ? ELSE cost_micros END WHERE id = ?`,
+			actualProvider, actualModel, errCode, errHint, costMicros, costMicros, res.LegacyRunID)
 	}
 	if run.Outcome == OutcomeQuiet {
 		return dot.RoutineDisplay{Quiet: true}, nil

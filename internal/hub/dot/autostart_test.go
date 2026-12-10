@@ -86,7 +86,7 @@ func TestTaskReconciliationDoesNotPublishOrStartWork(t *testing.T) {
 	event := BusDeltaContext{
 		Ext: "issue.assigned:ACME-2011", Actor: "bob",
 		URL:   "https://tracker.example.com/issue/ACME-2011",
-		Facts: map[string]string{"customFields.State": "Done → New", "changed": "customFields.State"},
+		Facts: map[string]string{"customFields_State": "Done → New", "changed": "customFields.State"},
 	}
 	raw, _ := json.Marshal(event)
 	run, err := s.QueueRun(ctx, "u1", TriggerDelta, SourceExternal, "reconciliation", "", string(raw))

@@ -9,13 +9,17 @@ import {
   answerConnectorProposal,
   isConnectorRefusal,
   loadConnectorProposals,
+  startProposalSignIn,
   type IConnectorProposal,
   type TAnswerVerb,
 } from '@/next/features/connectors/api';
+import { McpGlyph } from '@/next/features/connections/glyphs';
+import { MESSAGE_TYPE, POPUP_FEATURES, POPUP_NAME } from '@/next/features/connections/mcp-signin';
 import { t } from '@/next/i18n';
 import type { MachineId } from '@/next/protocol/v2';
 import { PushOffer } from '@/next/bindings/push-offer';
 import { Button } from '@/next/ui/button';
+import Icon from '@/next/ui/icon';
 import { usePresence } from '@/next/ui/presence';
 import '@/next/styles/settings-changes.css';
 import '@/next/styles/connectors.css';
@@ -95,15 +99,51 @@ const useConnectorProposals = (machine: MachineId) => {
 };
 
 interface ICardProps {
+  machine: MachineId;
   proposal: IConnectorProposal;
   closing: boolean;
   onAnswer: (proposal: IConnectorProposal, verb: TAnswerVerb, trust: boolean) => Promise<string | null>;
+  onSettled: (id: string) => void;
 }
 
-const ConnectorActionCard = ({ proposal, closing, onAnswer }: ICardProps) => {
-  const [busy, setBusy] = useState<TAnswerVerb | null>(null);
+const oauthButtonLabel = (provider: string): string => {
+  if (provider === 'google') return t('next.connections.svc.signInGoogle');
+  if (provider === 'yandex') return t('next.connections.svc.signInYandex');
+  return t('next.connections.mcp.signIn');
+};
+
+const ConnectorActionCard = ({ machine, proposal, closing, onAnswer, onSettled }: ICardProps) => {
+  const [busy, setBusy] = useState<TAnswerVerb | 'oauth' | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [trust, setTrust] = useState(false);
+  const [oauthFlow, setOauthFlow] = useState<{ authUrl: string; serverId: string } | null>(null);
+
+  useEffect(() => {
+    if (oauthFlow === null) return;
+    const onMessage = (ev: MessageEvent) => {
+      if (ev.origin !== window.location.origin) return;
+      const d = ev.data;
+      if (typeof d !== 'object' || d === null) return;
+      const msg = d as Record<string, unknown>;
+      if (msg.type !== MESSAGE_TYPE || msg.id !== oauthFlow.serverId) return;
+      if (msg.ok === true) {
+        setOauthFlow(null);
+        setBusy(null);
+        onSettled(proposal.id);
+      } else {
+        setOauthFlow(null);
+        setBusy(null);
+        setFailure(
+          typeof msg.reason === 'string' && msg.reason !== ''
+            ? msg.reason
+            : t('next.connections.mcp.signInFailed'),
+        );
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [oauthFlow, onSettled, proposal.id]);
+
   const answer = async (verb: TAnswerVerb) => {
     if (busy !== null) return;
     setBusy(verb);
@@ -112,17 +152,88 @@ const ConnectorActionCard = ({ proposal, closing, onAnswer }: ICardProps) => {
     setBusy(null);
     setFailure(refused);
   };
+
+  const startOAuth = async () => {
+    if (busy !== null) return;
+    // Open popup synchronously inside the click handler so browsers do not block it.
+    let popup: Window | null = null;
+    try {
+      popup = window.open('', POPUP_NAME, POPUP_FEATURES);
+    } catch {
+      popup = null;
+    }
+    setBusy('oauth');
+    setFailure(null);
+    const res = await startProposalSignIn(
+      machine,
+      proposal.id,
+      window.location.origin,
+      window.location.pathname,
+    );
+    if (!('ok' in res)) {
+      try {
+        popup?.close();
+      } catch {
+        // ignore
+      }
+      setBusy(null);
+      setFailure(pageText(res));
+      return;
+    }
+    if (isConnectorRefusal(res.value)) {
+      try {
+        popup?.close();
+      } catch {
+        // ignore
+      }
+      setBusy(null);
+      setFailure(res.value.message || res.value.refused);
+      return;
+    }
+    const { authUrl, serverId } = res.value;
+    setOauthFlow({ authUrl, serverId });
+    setBusy(null);
+    if (popup && !popup.closed) {
+      try {
+        popup.location.href = authUrl;
+        popup.focus();
+      } catch {
+        // Fallback link is shown in the card below.
+      }
+    }
+  };
+
+  const oauth = proposal.oauth;
+  const isTrigger = /триггер|trigger/i.test(proposal.title);
   return (
     <section
-      className="hx-setask"
+      className={oauth ? 'hx-setask hx-cx-oauth' : 'hx-setask'}
       data-state={closing ? 'closing' : undefined}
-      aria-label={t('next.connectors.ask.aria')}
+      aria-label={t(isTrigger ? 'next.connectors.ask.trigger.aria' : 'next.connectors.ask.aria')}
     >
       <div className="hx-setask__text">
-        <span className="hx-setask__lead">{t('next.connectors.ask.lead')}</span>
-        <strong className="hx-setask__title">
-          {proposal.title} · {proposal.name}
-        </strong>
+        {oauth ? (
+          <div className="hx-cx-oauth__head">
+            <McpGlyph id={oauth.catalogId} name={oauth.serviceName || proposal.name} size="md" />
+            <div className="hx-cx-oauth__meta">
+              <span className="hx-setask__lead">
+                {oauth.anotherAccountOf !== ''
+                  ? t('next.connections.svc.addAccount')
+                  : t('next.connectors.ask.lead')}
+              </span>
+              <strong className="hx-setask__title">{proposal.title}</strong>
+            </div>
+          </div>
+        ) : (
+          <>
+            <span className="hx-setask__lead">
+              {t(isTrigger ? 'next.connectors.ask.trigger.lead' : 'next.connectors.ask.lead')}
+            </span>
+            <strong className="hx-setask__title">
+              {proposal.title} · {proposal.name}
+            </strong>
+          </>
+        )}
         <dl className="hx-cx-args">
           {proposal.args.map((arg) => (
             <div key={arg.name} className="hx-cx-args__row">
@@ -132,6 +243,15 @@ const ConnectorActionCard = ({ proposal, closing, onAnswer }: ICardProps) => {
           ))}
         </dl>
         {proposal.why !== '' && <span className="hx-setask__why">{proposal.why}</span>}
+        {oauthFlow !== null && (
+          <div className="hx-cx-oauth__wait">
+            <span>{t('next.connections.mcp.waiting')}</span>
+            <a className="hx-cx-oauth__link" href={oauthFlow.authUrl} target="_blank" rel="noreferrer">
+              {t('next.connections.mcp.openSignIn')}
+              <Icon name="external-link" size="sm" />
+            </a>
+          </div>
+        )}
         {proposal.recipients.length > 0 && (
           <label className="hx-cx-trust">
             <input
@@ -157,17 +277,29 @@ const ConnectorActionCard = ({ proposal, closing, onAnswer }: ICardProps) => {
           disabled={busy !== null}
           onClick={() => void answer(ANSWER_VERB.decline)}
         >
-          {t('next.connectors.ask.no')}
+          {t(isTrigger ? 'next.connectors.ask.trigger.no' : 'next.connectors.ask.no')}
         </Button>
-        <Button
-          size="sm"
-          variant="primary"
-          busy={busy === ANSWER_VERB.approve}
-          disabled={busy !== null}
-          onClick={() => void answer(ANSWER_VERB.approve)}
-        >
-          {t('next.connectors.ask.yes')}
-        </Button>
+        {oauth ? (
+          <Button
+            size="sm"
+            variant="primary"
+            busy={busy === 'oauth'}
+            disabled={busy !== null}
+            onClick={() => void startOAuth()}
+          >
+            {oauthButtonLabel(oauth.provider)}
+          </Button>
+        ) : (
+          <Button
+            size="sm"
+            variant="primary"
+            busy={busy === ANSWER_VERB.approve}
+            disabled={busy !== null}
+            onClick={() => void answer(ANSWER_VERB.approve)}
+          >
+            {t(isTrigger ? 'next.connectors.ask.trigger.yes' : 'next.connectors.ask.yes')}
+          </Button>
+        )}
       </div>
     </section>
   );
@@ -215,9 +347,11 @@ export const ConnectorActions = ({ machine, conversation }: IConnectorActionsPro
       {offer}
       <ConnectorActionCard
         key={card.value.id}
+        machine={machine}
         proposal={card.value}
         closing={card.state === 'closing'}
         onAnswer={onAnswer}
+        onSettled={proposals.settle}
       />
     </>
   );

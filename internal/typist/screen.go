@@ -44,6 +44,7 @@ type Screen struct {
 	// CredentialPromptID binds a local choice to the credential hint drawn in this prompt. It never leaves the runtime.
 	CredentialPromptID string
 	credentialFocus    int // selected row of an unnumbered credential prompt (1 or 2)
+	continuePrompt     bool
 	// cut: the window is too low for the menu, some of its options are not drawn.
 	cut       bool
 	Input     string
@@ -105,6 +106,7 @@ func Read(styled string, provider wire.Provider) Screen {
 	if st.Menu != nil {
 		// A picker scrolled in its window (the /model list) stays as it is: the person reads it in the terminal.
 		s.cut = st.Menu.Cut && (len(st.Menu.Options) == 1 || s.Menu == MenuPlan || s.Menu == MenuPermission)
+		s.continuePrompt = st.Menu.ContinuePrompt
 		s.Request = menuRequest(st.Menu)
 	}
 	if provider == wire.ProviderClaude {

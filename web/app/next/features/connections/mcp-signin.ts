@@ -3,7 +3,7 @@
 // callback page tells this page by a `harnessly-mcp` message; a GET of the list every 2 s while the popup is open is
 // the fallback (an IdP's COOP can cut the opener). A blocked popup leaves a link to open the sign-in by hand.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { MCP_STATE, type IMcpServer } from '@/next/features/connections/mcp-api';
+import { MCP_STATE, type IMcpServer, type IMcpSignInOptions } from '@/next/features/connections/mcp-api';
 
 /** The popup's name: a second sign-in reuses the window of the first. */
 export const POPUP_NAME = 'harnessly-mcp';
@@ -72,7 +72,7 @@ const closeQuietly = (win: Window | null) => {
 export interface ISignInOptions {
   servers: readonly IMcpServer[] | null;
   /** Where the service's sign-in is, or the words of why the machine would not say. */
-  onStart: (id: string) => Promise<{ authUrl: string } | { error: string }>;
+  onStart: (id: string, options?: IMcpSignInOptions) => Promise<{ authUrl: string } | { error: string }>;
   /** Reads the list again (its answer replaces the page's). */
   onRefresh: () => Promise<void>;
   /** Words for a reason the callback sent. */
@@ -87,7 +87,7 @@ export interface ISignIn {
   /** Gives up a prepared popup that turned out not to be needed. */
   release: (slot: ISlot) => void;
   /** Asks where the sign-in is and sends the prepared popup there. */
-  start: (id: string, slot: ISlot) => Promise<void>;
+  start: (id: string, slot: ISlot, options?: IMcpSignInOptions) => Promise<void>;
   /** The «Open sign-in» link of a blocked popup: opens it in this click. */
   reopen: () => boolean;
   cancel: () => void;
@@ -109,10 +109,10 @@ export const useMcpSignIn = ({ servers, onStart, onRefresh, reasonText }: ISignI
   const release = useCallback((slot: ISlot) => closeQuietly(slot.win), []);
 
   const start = useCallback(
-    async (id: string, slot: ISlot) => {
+    async (id: string, slot: ISlot, options?: IMcpSignInOptions) => {
       setFailure(null);
       setFlow({ id, phase: FLOW.opening, authUrl: null });
-      const got = await onStart(id);
+      const got = await (options === undefined ? onStart(id) : onStart(id, options));
       if (!alive.current) return;
       if ('error' in got) {
         closeQuietly(slot.win);

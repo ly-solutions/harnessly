@@ -13,6 +13,9 @@ import {
 } from 'react';
 import {
   agentKey,
+  AGY_ADVANCED_MODES,
+  AGY_MAIN_MODES,
+  AGY_MODE_ICON,
   choiceAgentKey,
   effortHint,
   effortLabel,
@@ -22,6 +25,7 @@ import {
   modelName,
   modelOf,
   withModel,
+  type AgyMode,
   type IModelChoice,
   type IPickerAgent,
 } from '@/next/features/composer/agents';
@@ -142,6 +146,7 @@ const VIEW = {
   all: 'all',
   prov: 'prov',
   vm: 'vm',
+  agyAdvanced: 'agyAdvanced',
   switch: 'switch',
 } as const;
 type TView = (typeof VIEW)[keyof typeof VIEW];
@@ -149,6 +154,7 @@ type TView = (typeof VIEW)[keyof typeof VIEW];
 const VIEW_ORDER: Record<TView, number> = {
   main: 0,
   vm: 1,
+  agyAdvanced: 1,
   models: 1,
   edit: 2,
   all: 2,
@@ -1257,13 +1263,7 @@ const ModelPicker = ({
                         aria-checked={mode === permissionShown}
                         data-mode={mode}
                         title={t(`next.picker.permissionHint.${mode}`)}
-                        disabled={
-                          frozen ||
-                          (value.provider === 'antigravity' &&
-                            !agent?.canSwitch &&
-                            mode !== 'ask' &&
-                            mode !== 'plan')
-                        }
+                        disabled={frozen}
                         onClick={() => {
                           if (mode !== permissionShown) {
                             const prevIdx = Math.max(0, PERMISSION_MODES.indexOf(permissionShown));
@@ -1330,6 +1330,53 @@ const ModelPicker = ({
                         <span className="hx-pk__sw" aria-hidden="true" />
                       </button>
                     )}
+                  </>
+                )}
+
+                {/* Antigravity execution modes: Boost, Workflows, Goal + Advanced submenu for heavy multi-agent modes */}
+                {value.provider === 'antigravity' && (
+                  <>
+                    <div className="hx-pk__sep" />
+                    {AGY_MAIN_MODES.map((m: AgyMode) => {
+                      const on = value.agyMode === m;
+                      return (
+                        <button
+                          key={m}
+                          type="button"
+                          role="switch"
+                          className={`hx-pk__row hx-picker__chip${on ? ' is-uc' : ''}`}
+                          aria-checked={on}
+                          aria-label={t(`next.picker.agyMode.${m}`)}
+                          data-mode={`agy-${m}`}
+                          data-on={on || undefined}
+                          disabled={frozen}
+                          onClick={() => onChange({ ...value, ...keep, agyMode: on ? null : m })}
+                        >
+                          <Icon name={AGY_MODE_ICON[m]} size="sm" className="hx-pk__ic" />
+                          <span className="hx-pk__nm2">
+                            <span>{t(`next.picker.agyMode.${m}`)}</span>
+                            <InfoHintIcon text={t(`next.picker.agyModeHint.${m}`)} />
+                          </span>
+                          <span className="hx-pk__sw" aria-hidden="true" />
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      className="hx-pk__row hx-picker__vm"
+                      disabled={frozen}
+                      onClick={() => navigate(VIEW.agyAdvanced)}
+                    >
+                      <Icon name="sliders-horizontal" size="sm" className="hx-pk__ic" />
+                      <span className="hx-pk__nm2">
+                        <span>{t('next.picker.agyAdvanced')}</span>
+                        <InfoHintIcon text={t('next.picker.agyAdvancedHint')} />
+                      </span>
+                      {value.agyMode && (AGY_ADVANCED_MODES as readonly string[]).includes(value.agyMode) && (
+                        <span className="hx-pk__side">{t(`next.picker.agyMode.${value.agyMode}`)}</span>
+                      )}
+                      <Icon name="chevron-right" size="sm" className="hx-pk__chev" />
+                    </button>
                   </>
                 )}
 
@@ -1779,6 +1826,53 @@ const ModelPicker = ({
                 )}
                 {multi && <div className="hx-picker__hint">{t('next.picker.multiHint')}</div>}
                 {blocked && <div className="hx-picker__hint">{blocked}</div>}
+              </div>
+            )}
+
+            {/* 6a. ANTIGRAVITY ADVANCED MODES SCREEN */}
+            {value.provider === 'antigravity' && view === VIEW.agyAdvanced && (
+              <div
+                key="agyAdvanced"
+                className="hx-picker__pane"
+                data-pane="agyAdvanced"
+                data-active="true"
+                data-dir={dir || undefined}
+              >
+                <div className="hx-pk__hd">
+                  <button
+                    type="button"
+                    className="hx-pk__back"
+                    aria-label={t('next.picker.back')}
+                    onClick={() => navigate(VIEW.main)}
+                  >
+                    <Icon name="chevron-left" size="sm" />
+                  </button>
+                  <span>{t('next.picker.agyAdvanced')}</span>
+                </div>
+                {AGY_ADVANCED_MODES.map((m: AgyMode) => {
+                  const on = value.agyMode === m;
+                  return (
+                    <button
+                      key={m}
+                      type="button"
+                      role="switch"
+                      className={`hx-pk__row hx-picker__chip${on ? ' is-uc' : ''}`}
+                      aria-checked={on}
+                      aria-label={t(`next.picker.agyMode.${m}`)}
+                      data-mode={`agy-${m}`}
+                      data-on={on || undefined}
+                      disabled={frozen}
+                      onClick={() => onChange({ ...value, ...keep, agyMode: on ? null : m })}
+                    >
+                      <Icon name={AGY_MODE_ICON[m]} size="sm" className="hx-pk__ic" />
+                      <span className="hx-pk__nm2">
+                        <span>{t(`next.picker.agyMode.${m}`)}</span>
+                        <InfoHintIcon text={t(`next.picker.agyModeHint.${m}`)} />
+                      </span>
+                      <span className="hx-pk__sw" aria-hidden="true" />
+                    </button>
+                  );
+                })}
               </div>
             )}
 

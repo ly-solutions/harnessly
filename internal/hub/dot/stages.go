@@ -74,12 +74,22 @@ func rewriteSorted(ctx context.Context, q store.Q, m Message) error {
 	if m.Result == nil {
 		res = []byte("")
 	}
+	prepJSON := ""
+	if m.PreparedAction != nil {
+		if pb, err := json.Marshal(m.PreparedAction); err == nil {
+			prepJSON = string(pb)
+		}
+	}
+	cardHidden := 0
+	if m.CardHidden {
+		cardHidden = 1
+	}
 	r, err := q.Exec(ctx, `UPDATE dot_messages SET body = ?, step_note = ?, attachment_json = ?, actions_json = ?,
 		result_json = ?, importance = ?, importance_why = ?, area = ?, watch_item_id = CASE WHEN ? <> '' THEN ? ELSE watch_item_id END,
-		worker_chat_id = ?, worker_machine_id = ?
+		worker_chat_id = ?, worker_machine_id = ?, card_hidden = ?, card_action = ?, prepared_action_json = ?
 		WHERE id = ? AND user_id = ?`,
 		m.Body, m.StepNote, string(att), string(acts), string(res), m.Importance, m.ImportanceWhy, m.Area,
-		m.WatchItemID, m.WatchItemID, m.WorkerChatID, m.WorkerMachineID, m.ID, m.UserID)
+		m.WatchItemID, m.WatchItemID, m.WorkerChatID, m.WorkerMachineID, cardHidden, m.CardAction, prepJSON, m.ID, m.UserID)
 	if err != nil {
 		return err
 	}
@@ -101,10 +111,11 @@ func stagePrompt(run WorkerRun, floor int) string {
 	}
 	if e.Stage == "work" {
 		return "Это шаг работы: сортировка уже решила, что событие важно (" + strings.TrimSpace(e.Sorting) + "). " +
-			"Сначала назови решение и один недостающий факт, который его изменит. Связывай каждую сумму, дату и обещание с тем вариантом и участником, о которых говорит источник. Не вычисляй неизвестные сборы и не обещай чужое решение. Проверь предложенные варианты на равных условиях дешёвым чтением; расширяй поиск лишь пока новая проверка влияет на выбор. Не раскрывай частные данные во внешнем поиске. Не бронируй, не пиши людям и не запускай разработку. Начни с одного профильного источника и одной независимой сверки; не расходуй бюджет на перебор без критерия остановки. Если чтение недоступно, назови пробел, не выдавай гипотезу за результат. " +
-			"Используй по необходимости: контекст и связи в других переписках (harnessly connectors → connector read по другим чатам и поиск), " +
-			"базах, логах, CRM, трекере и памяти. Если событие требует проверки фактов — сверь конкретную сущность по доступным источникам и вынеси итог проверки прямо в --summary. " +
-			"Итог заменит сообщение сортировки: что изменилось, актуальный итог, чей следующий шаг. Дай ссылку на проверенный вариант. Если ход не за человеком — укажи, кого ждём, не придумывай поручение."
+			"Сначала назови открытый вопрос/выбор и проверь, что можно узнать самому, не перекладывая поиск на человека. Связывай каждую сумму, дату и обещание с тем вариантом и участником, о которых говорит источник. Не вычисляй неизвестные сборы и не обещай чужое решение. Не раскрывай частные данные во внешнем поиске. Не поручай человеку проверку и починку: это твоя работа, ему — вывод и решение, которое не принять без него. Не бронируй, не пиши людям и не запускай разработку. Если источник недоступен ([SIGNIN]), честно назови пробел — не пиши «в календаре пусто» или «слот свободен». " +
+			"Ресёрч в сторону и снятие трения (2nd-Order Friction Removal): не ограничивайся одним чатом — проверь соседние чаты Telegram, почту, Drive, календарь, открытые/спящие дела (тренировки, теннис, поездки), память и веб, чтобы самому закрыть пробелы (какой документ нужен к сроку, какой слот лучше стыкуется с вечером, схема пересадки, ссылка на форму/тикет). Не пиши ленивый черновик с вопросом «что надо подать?» или «выбери сам, я подстроюсь», если ответ можно найти или вывести. " +
+			"Последняя миля (явный CTA): если нужен ответ в Telegram, заявка, тикет или шаг — заполни в слое case объект preparedAction (kind, channel, recipient, summary, draftBody, payload:{\"chatId\":\"...\"}, riskLevel, requiresConfirm:true), чтобы в карточке была кнопка подтверждения и отправки в 1–2 клика. " +
+			"Если событие требует проверки фактов — сверь конкретную сущность по доступным источникам и вынеси итог проверки прямо в --summary. " +
+			"Итог заменит сообщение сортировки: что изменилось, что ты сам проверил в сторону, конкретная рекомендация и чей следующий шаг. Если ход не за человеком — укажи, кого ждём; если старый призыв устарел — передай cardAction=hide или replace_with_outcome."
 	}
 	return fmt.Sprintf(sortingStep, floor)
 }
@@ -122,16 +133,21 @@ const sortingStep = `Это шаг сортировки ОДНОГО сообщ�
 Пустые слои опускай, attention нужен всегда. Пункты state и knowledge хаб запишет в их дело (case: id из блока дел или название; нет такого — хаб заведёт): решение, изменение, риск или факт без срока и просьбы обновляет дело и закрывается тихо (--outcome quiet), без карточки, если внимания человека не требует. Срок меньше 48 часов, который касается человека (учёба, личное, работа), — пункт ленты с одним действием (--area life для учёбы и личного, work для работы), кто бы его ни прислал, хоть бот; срок позже — тихо, он останется в слое temporal.
 Не дели сообщение на «пакет»: перед тобой одно событие. При важности %d и выше хаб запустит шаг работы с черновиками и полным поиском — здесь только разбор.`
 
-// withStage puts the step's text before the first step of the worker prompt.
+// withStage puts the step's text into the structured stage slot (before Step 1 if present, else prepended cleanly
+// so it never silently drops when prompt copy evolves).
 func withStage(prompt, stage string) string {
 	if stage == "" {
 		return prompt
 	}
-	return strings.Replace(prompt, "Шаг 1 (ОБЯЗАТЕЛЬНО): сверь реальность.", stage+"\nШаг 1 (ОБЯЗАТЕЛЬНО): сверь реальность.", 1)
+	const anchor = "Шаг 1 (ОБЯЗАТЕЛЬНО): сверь реальность."
+	if strings.Contains(prompt, anchor) {
+		return strings.Replace(prompt, anchor, stage+"\n"+anchor, 1)
+	}
+	return stage + "\n" + prompt
 }
 
 // SortingPrompt is the prompt of a read-only delta's sorting as the hub starts it, with the step and the checked feed
 // report: evals render the real one (internal/agenteval, dot_prompt sorting).
 func (s *Service) SortingPrompt(run WorkerRun, now time.Time, watchBlock string) string {
-	return withStage(s.RenderWorkerPrompt(run, now, watchBlock), stagePrompt(run, WorkStepFloor)) + feedReportInstructions
+	return beforeRules(withStage(s.RenderWorkerPrompt(run, now, watchBlock), stagePrompt(run, WorkStepFloor)), feedReportInstructions)
 }

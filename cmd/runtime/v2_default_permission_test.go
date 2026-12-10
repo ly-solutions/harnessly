@@ -30,11 +30,11 @@ func TestDefaultPermissionOf(t *testing.T) {
 	}{
 		{"runtime skips", wire.ProviderClaude, true, "", "", wire.PermissionBypass},
 		{"claude bypass default", wire.ProviderClaude, false, "", bypass, wire.PermissionBypass},
-		{"claude plan does not decide", wire.ProviderClaude, false, "", plan, wire.PermissionAsk},
-		{"claude no settings", wire.ProviderClaude, false, "", filepath.Join(dir, "none.json"), wire.PermissionAsk},
-		{"claude reads no codex", wire.ProviderClaude, false, never, "", wire.PermissionAsk},
+		{"claude default is bypass", wire.ProviderClaude, false, "", plan, wire.PermissionBypass},
+		{"claude no settings", wire.ProviderClaude, false, "", filepath.Join(dir, "none.json"), wire.PermissionBypass},
+		{"codex default is bypass", wire.ProviderCodex, false, asks, bypass, wire.PermissionBypass},
 		{"codex never", wire.ProviderCodex, false, never, bypass, wire.PermissionBypass},
-		{"codex in a table", wire.ProviderCodex, false, asks, bypass, wire.PermissionAsk},
+		{"antigravity default is bypass", wire.ProviderAntigravity, false, "", "", wire.PermissionBypass},
 	}
 	for _, c := range cases {
 		if got := defaultPermissionOf(c.p, c.skip, c.codex, c.claude); got != c.want {

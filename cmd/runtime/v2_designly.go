@@ -300,14 +300,15 @@ func kindLine(k wire.DesignKind) string {
 			"at them) and mark what appears on a click with data-step=\"1\", \"2\" and so on. A block the person has moved or "+
 			"retyped by hand (a translate: in its style, or a \"Manual edit\" entry in the history) is changed only when asked. "+
 			"Leave a picture you have no image for as an empty place: a block with data-image-slot and data-image-prompt=\"<what to draw>\", "+
-			"which the person draws on the slide.",
+			"which the person draws on the slide — or generate bespoke art/photography yourself with generate_images (default to subscription Nano Banana / GPT Image; use Higgsfield for hero cinematic visuals) to maximize visual quality.",
 			"Проект — презентация: каждая доска — один слайд 16:9. Цвета и шрифт берутся из CSS-переменных --deck-* файла "+
 				"project/deck-theme.css (подключи его в head каждой доски; рантайм пишет его из темы и шрифта презентации, руками "+
 				"не правь) и из var(--deck-font): используй переменные, не вписывай цвета и шрифты, чтобы смена темы перекрашивала "+
 				"все слайды. Блоки слайда называй data-block=\"<Имя>\" (Заголовок, Текст, Схема: человек указывает на них), а то, что "+
 				"появляется по клику, помечай data-step=\"1\", \"2\" и так далее. Блок, который человек подвинул или переписал "+
-				"руками (translate: в его style или «Правка вручную» в истории), меняй только по просьбе. Картинку, которой у тебя "+
-				"нет, оставь пустым местом: блок с data-image-slot и data-image-prompt=\"<что нарисовать>\", человек нарисует его на слайде.")
+				"руками (translate: в его style или «Правка вручную» в истории), меняй только по просьбе. Для сильного визуала "+
+				"можешь сам генерировать иллюстрации, фото и арт через generate_images (по умолчанию подписочные Nano Banana или GPT Image; "+
+				"Higgsfield — для особо кинематографичных кадров) и подключать их прямо в слайд, а если картинку должен нарисовать человек — оставь блок с data-image-slot и data-image-prompt=\"<что нарисовать>\".")
 	case wire.DesignVideo:
 		return videoKindLine()
 	case wire.DesignScene3D:

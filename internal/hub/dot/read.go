@@ -31,7 +31,7 @@ func (s *Service) feedSettings(ctx context.Context, userID string) (bool, *readC
 }
 
 // Keep the unread window aligned with the bubbles displayed by DotPage.
-const feedVisible = `thread_id IS NULL AND COALESCE(case_retired,0) = 0
+const feedVisible = `thread_id IS NULL AND COALESCE(case_retired,0) = 0 AND COALESCE(card_hidden,0) = 0
 	AND COALESCE(attachment_json, '') NOT LIKE '%"kind":"scout_summary"%'
 	AND NOT (role = 'dot' AND COALESCE(importance, 0) = 1 AND COALESCE(result_json, '') NOT LIKE '%"kind":"daily_digest"%')
 	AND NOT (role = 'dot' AND source_kind = 'external' AND body LIKE 'Подключил %'

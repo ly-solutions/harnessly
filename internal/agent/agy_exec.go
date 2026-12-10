@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/ly-solutions/harnessly/internal/agents"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
 )
 
@@ -29,27 +28,5 @@ func agyFailureCode(stderr string, timedOut bool) string {
 
 // opAgyExec starts a read-only Dot run on Antigravity (`agy`) in the background.
 func (h *hub) opAgyExec(req map[string]json.RawMessage, runID, resultToken string) (any, func(), error) {
-	return h.startReadOnlyExec(req, runID, resultToken, hubproto.ProviderAntigravity, "Antigravity", "agy_failed",
-		agyFailureCode, func(dir, model, promptFile, answerFile, errFile string) string {
-			return agyExecScript(h.a.cfg.EnvDir, dir, model, promptFile, answerFile, errFile)
-		})
-}
-
-// agyExecScript runs `agy` in its read-only plan sandbox inside an empty folder, reading the prompt from stdin and
-// writing stdout to answerFile.
-func agyExecScript(envDir, dir, model, promptFile, answerFile, errFile string) string {
-	args := []string{"agy", "--sandbox", "--mode", "plan", "--output-format", "text"}
-	if model != "" {
-		args = append(args, "--model", model)
-	}
-	quoted := make([]string, len(args))
-	for i, a := range args {
-		quoted[i] = agents.ShellQuote(a)
-	}
-	return agents.EnvSourcePrefix(envDir, agents.Antigravity) +
-		"cd " + agents.ShellQuote(dir) + " && " +
-		strings.Join(quoted, " ") +
-		" <" + agents.ShellQuote(promptFile) +
-		" >" + agents.ShellQuote(answerFile) +
-		" 2>" + agents.ShellQuote(errFile)
+	return h.startReadOnlyExec(req, runID, resultToken, hubproto.ProviderAntigravity, "Antigravity", "agy_failed", "", agyFailureCode)
 }

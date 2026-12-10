@@ -54,13 +54,11 @@ var baselinePath = filepath.Join("testdata", "dotfilter", "baseline.json")
 // regressionRoles are the models production uses now, by role: the filter's arms and the cutting of batches.
 func regressionRoles() map[string]string {
 	roles := map[string]string{}
-	for _, arm := range []string{dotsignal.ArmChat, dotsignal.ArmA, dotsignal.ArmB} {
-		m, think := dotsignal.ArmModel(arm)
-		if think {
-			m += "+think"
-		}
-		roles["filter:"+arm] = m
+	m, think := dotsignal.FilterModel() // the chats' default is the same
+	if think {
+		m += "+think"
 	}
+	roles["filter:"+dotsignal.ArmA] = m
 	roles["batch:chat"] = dotsignal.DefaultBatchModel
 	roles["batch:muted"] = dotsignal.DefaultMutedModel
 	return roles

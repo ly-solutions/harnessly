@@ -86,7 +86,16 @@ import {
 } from '@/next/features/app-views/frame-health';
 import { pageOffer } from '@/next/features/app-views/page-tools';
 import { askConfirm } from '@/next/features/app-views/confirm';
-import { confirmText, consentText, runConnection } from '@/next/features/app-views/connections';
+import {
+  confirmText,
+  connectText,
+  consentText,
+  runConnection,
+  type IConnectionConnect,
+} from '@/next/features/app-views/connections';
+import { addMcp, loadMcp, startMcpSignIn } from '@/next/features/connections/mcp-api';
+import { isConnRefusal } from '@/next/features/connections/api';
+import { MESSAGE_TYPE, POPUP_FEATURES, POPUP_NAME } from '@/next/features/connections/mcp-signin';
 import { routinesHandler } from '@/next/features/app-views/routines';
 import { hostKeys } from '@/next/features/app-views/host-keys';
 import { isBlankDocument, watchLoads } from '@/next/features/app-views/frame-loads';
@@ -878,7 +887,108 @@ const AppFrame = ({
         return runConnection(op, params, {
           call: (body) => callConnections(machine, sid, { ...body, session: sid }),
           ask: (q) =>
-            askConfirm(app.name, q.kind === 'consent' ? consentText(q.card, t) : confirmText(q.change, t)),
+            askConfirm(
+              app.name,
+              q.kind === 'consent'
+                ? consentText(q.card, t)
+                : q.kind === 'connect'
+                  ? connectText(q.card, t)
+                  : confirmText(q.change, t),
+            ),
+          connect: async (spec: IConnectionConnect) => {
+            let popup: Window | null = null;
+            if (spec.authMode === 'oauth') {
+              try {
+                popup = window.open('', POPUP_NAME, POPUP_FEATURES);
+              } catch {
+                popup = null;
+              }
+            }
+            const added = await addMcp(machine, {
+              url: '',
+              name: spec.accountName ?? '',
+              catalogId: spec.anotherAccountOf ? '' : spec.catalog,
+              transport: null,
+              header: null,
+              ...(spec.anotherAccountOf ? { anotherAccountOf: spec.anotherAccountOf } : {}),
+              authMode: spec.authMode,
+            });
+            if (!('ok' in added) || isConnRefusal(added.value)) {
+              try {
+                popup?.close();
+              } catch {
+                // ignore
+              }
+              return null;
+            }
+            const srv = added.value.server;
+            if (srv.state === 'ok') {
+              try {
+                popup?.close();
+              } catch {
+                // ignore
+              }
+              return srv.id;
+            }
+            const started = await startMcpSignIn(
+              machine,
+              srv.id,
+              window.location.origin,
+              window.location.pathname,
+              spec.extraScopes ? { extraScopes: true } : undefined,
+            );
+            if (!('ok' in started) || isConnRefusal(started.value)) {
+              try {
+                popup?.close();
+              } catch {
+                // ignore
+              }
+              return null;
+            }
+            const authUrl = started.value;
+            if (popup && !popup.closed) {
+              try {
+                popup.location.href = authUrl;
+                popup.focus();
+              } catch {
+                // ignore
+              }
+            } else {
+              try {
+                popup = window.open(authUrl, POPUP_NAME, POPUP_FEATURES);
+              } catch {
+                popup = null;
+              }
+            }
+            return new Promise<string | null>((resolve) => {
+              let settled = false;
+              const finish = (id: string | null) => {
+                if (settled) return;
+                settled = true;
+                window.removeEventListener('message', onMsg);
+                window.clearInterval(poll);
+                window.clearTimeout(timeout);
+                resolve(id);
+              };
+              const onMsg = (ev: MessageEvent) => {
+                if (ev.origin !== window.location.origin) return;
+                const d = ev.data;
+                if (typeof d !== 'object' || d === null) return;
+                const m = d as Record<string, unknown>;
+                if (m.type !== MESSAGE_TYPE || m.id !== srv.id) return;
+                finish(m.ok === true ? srv.id : null);
+              };
+              window.addEventListener('message', onMsg);
+              const poll = window.setInterval(async () => {
+                const res = await loadMcp(machine, { serversOnly: true });
+                if ('ok' in res && !isConnRefusal(res.value)) {
+                  const found = res.value.servers.find((s) => s.id === srv.id);
+                  if (found?.state === 'ok') finish(srv.id);
+                }
+              }, 2000);
+              const timeout = window.setTimeout(() => finish(null), 5 * 60_000);
+            });
+          },
         });
       },
       routines: routinesHandler(machine),

@@ -131,6 +131,36 @@ export interface ConnectionInfo {
   guide?: string;
 }
 
+/** Options for `hl.connections.connect`: ask the person to connect a catalog service or add another account. */
+export interface ConnectionConnectOptions {
+  /** Catalog entry id, e.g. `google-calendar`, `gmail`, `google-drive`, `linear`. */
+  catalog: string;
+  /** Optional account label shown on the card. */
+  name?: string;
+  /** Set true to connect an additional independent account for an already-connected service. */
+  anotherAccount?: boolean;
+  /** Optional exact existing connection id/slug to add another account alongside. */
+  anotherAccountOf?: string;
+  /** Request extended OAuth scopes when the connector supports them. */
+  extraScopes?: boolean;
+  /** Desired app access (`read` or `all`) when the manifest declares this connection. */
+  access?: ConnectionAccess;
+  /** One-line reason shown on the host's sign-in card. */
+  why?: string;
+}
+
+/** Result of `hl.connections.connect`. */
+export interface ConnectionConnectResult {
+  connected: boolean;
+  id: string;
+  account?: string;
+  slug?: string;
+  name: string;
+  me?: string;
+  status: ConnectionStatus;
+  access: ConnectionAccess | null;
+}
+
 export interface ConnectionTool {
   name: string;
   description?: string;
@@ -583,6 +613,11 @@ export interface Harnessly {
      * as far as the manifest asks by default. `{granted: false}` when they say no. Call it from a click, not on load.
      */
     request(conn: string, options?: { access?: ConnectionAccess }): Promise<{ granted: boolean; access: ConnectionAccess | null }>;
+    /**
+     * Ask the person to connect a catalog service (or add another independent account) through the host's sign-in /
+     * confirmation card. Call it from a click, not on load.
+     */
+    connect(options: ConnectionConnectOptions): Promise<ConnectionConnectResult>;
   };
   /**
    * The person's routines, the recurring tasks the hub runs (`routines.read`; `setEnabled` needs `routines.write`).

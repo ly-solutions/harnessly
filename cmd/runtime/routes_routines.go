@@ -57,6 +57,12 @@ func routinesCall(r *http.Request) (hubproto.RoutinesCall, bool) {
 	if p == "/api/cli/dot/case" && r.Method == http.MethodPost {
 		return hubproto.RoutinesCall{Op: "dot_case"}, true
 	}
+	if p == "/api/cli/dot/sources" && r.Method == http.MethodPost {
+		return hubproto.RoutinesCall{Op: "dot_sources"}, true
+	}
+	if p == "/api/cli/dot/graph" && r.Method == http.MethodPost {
+		return hubproto.RoutinesCall{Op: "dot_graph"}, true
+	}
 	if p == "/api/cli/dot/watch" && r.Method == http.MethodPost {
 		return hubproto.RoutinesCall{Op: "watch_add"}, true
 	}
@@ -110,7 +116,7 @@ func routinesRoutes(d deps) []gate.Route {
 				return
 			}
 			call, _ := routinesCall(r)
-			if call.Op == "create" || call.Op == "update" || call.Op == "fire" || call.Op == "watch_add" || call.Op == "watchers" || call.Op == "dot_replay" || call.Op == "dot_replay_result" || call.Op == "dot_filter_report" || call.Op == "dot_cost" || call.Op == "dot_case" || call.Op == "dot_feedback" || call.Op == "dot_questions" {
+			if call.Op == "create" || call.Op == "update" || call.Op == "fire" || call.Op == "watch_add" || call.Op == "watchers" || call.Op == "dot_replay" || call.Op == "dot_replay_result" || call.Op == "dot_filter_report" || call.Op == "dot_cost" || call.Op == "dot_case" || call.Op == "dot_sources" || call.Op == "dot_graph" || call.Op == "dot_feedback" || call.Op == "dot_questions" {
 				raw, err := io.ReadAll(io.LimitReader(r.Body, 200<<10))
 				if err != nil || !json.Valid(raw) {
 					peerJSON(w, http.StatusBadRequest, map[string]string{"error": "Тело задачи — JSON"})

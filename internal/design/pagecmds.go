@@ -427,6 +427,47 @@ func (l *Library) RemovePage(id, ref string) (Page, error) {
 	return p, nil
 }
 
+// ReorderPages updates the Order field of the listed pages to match the requested order.
+func (l *Library) ReorderPages(id string, refs []string) error {
+	if len(refs) == 0 {
+		return nil
+	}
+	mu := l.lockOf("boards\x00" + id)
+	mu.Lock()
+	defer mu.Unlock()
+	m, err := l.requireModel(id)
+	if err != nil {
+		return err
+	}
+	seen := make(map[string]bool, len(refs))
+	ordered := make([]Page, 0, len(m.Pages))
+	for _, ref := range refs {
+		p, err := ResolvePage(m, ref)
+		if err != nil {
+			continue
+		}
+		if seen[p.ID] {
+			continue
+		}
+		seen[p.ID] = true
+		ordered = append(ordered, p)
+	}
+	for _, p := range m.Pages {
+		if !seen[p.ID] {
+			ordered = append(ordered, p)
+		}
+	}
+	for i, p := range ordered {
+		order := float64(i + 1)
+		p.Order = &order
+		if _, err := l.writePage(id, p); err != nil {
+			return err
+		}
+	}
+	l.afterPageChange(id)
+	return nil
+}
+
 // PageView is a page with whether its board file is there.
 type PageView struct {
 	Page

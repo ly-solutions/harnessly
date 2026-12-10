@@ -27,16 +27,18 @@ const maxWatchUpsertsPerReport = 5
 // machineReport is the automations.result event of a machine agent: the worker's report relayed by the agent of the
 // machine it ran on (internal/agent/local.go automationReport).
 type machineReport struct {
-	CostUSD     *float64         `json:"costUsd,omitempty"`
-	SessionKey  string           `json:"sessionKey,omitempty"`
-	RunID       string           `json:"runId"`
-	ResultToken string           `json:"resultToken"`
-	Summary     string           `json:"summary"`
-	Outcome     string           `json:"outcome"`
-	Body        string           `json:"body"`
-	Error       string           `json:"error"`
-	State       *string          `json:"state,omitempty"`
-	Artifacts   []map[string]any `json:"artifacts,omitempty"`
+	CostUSD           *float64         `json:"costUsd,omitempty"`
+	SessionKey        string           `json:"sessionKey,omitempty"`
+	RunID             string           `json:"runId"`
+	ResultToken       string           `json:"resultToken"`
+	Summary           string           `json:"summary"`
+	Outcome           string           `json:"outcome"`
+	Body              string           `json:"body"`
+	Error             string           `json:"error"`
+	State             *string          `json:"state,omitempty"`
+	Artifacts         []map[string]any `json:"artifacts,omitempty"`
+	TelemetryProvider string           `json:"telemetryProvider,omitempty"`
+	TelemetryRaw      string           `json:"telemetryRaw,omitempty"`
 }
 
 // IsRun says whether a run id is a Dot worker's.
@@ -79,7 +81,7 @@ func (s *Service) takeMachineReport(ctx context.Context, machineID string, e mac
 	if ranOn != machineID {
 		return errors.New("report from another machine")
 	}
-	s.recordRunCost(ctx, e.RunID, e.CostUSD, e.SessionKey)
+	s.recordRunCostWithTelemetry(ctx, e.RunID, e.CostUSD, e.SessionKey, e.TelemetryProvider, e.TelemetryRaw)
 	if policy == "" {
 		if err := checkReportArtifacts(e.Artifacts); err != nil {
 			return err

@@ -28,7 +28,8 @@ type WatcherTool struct {
 const specArg = "The watcher's spec (JSON object): title, listen {types, sources, connections, threads, actors, mine, facts, keys, " +
 	"where}, steps [{id, call {connection, tool, args} | let | set | if/then/else}], when, check {model jev|deepseek|haiku|luna, " +
 	"question, confirm, maybe, onMaybe}, dedupe, actions [{kind notify|remind|case|task|draft|agent, text, to, in}], until {at, " +
-	"fires, forever, when, onExpire}, poll {every, onlyIfQuiet}, pulse, state. Recipes: watcher_recipes."
+	"fires, forever, when, onExpire}, poll {every, onlyIfQuiet}, pulse, state. An agent action always has to: \"dot\" (a runner), " +
+	"never chat, and its text carries the whole context. Recipes: watcher_recipes."
 
 // WatcherTools are the tools, in the order an agent uses them.
 var WatcherTools = []WatcherTool{

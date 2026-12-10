@@ -90,7 +90,7 @@ func TestRuleScenarios(t *testing.T) {
 		{"bot of an older connector (no text, no signals)", msg("21", false, map[string]string{"chat": "group", "bot": "true"}), "drop:skipped_bot"},
 		{"group bot with text", msg("22", false, map[string]string{"chat": "group", "bot": "true", "text": "Сборка упала"}), "filter:chat"},
 		{"his own tracker assignment (login)", ev("BIL-1", "feed.item", "mcp-recipe", "alice", map[string]string{"trigger": "issue.assigned"}), "own"},
-		{"his own status change (e-mail)", ev("BIL-2", "item.changed", "mcp-recipe", "Alice@Example.com", map[string]string{"customFields.State": "Done"}), "own"},
+		{"his own status change (e-mail)", ev("BIL-2", "item.changed", "mcp-recipe", "Alice@Example.com", map[string]string{"customFields_State": "Done"}), "own"},
 		{"his own calendar event", ev("cal-1", "event.new", "mcp:calendar", "alice", map[string]string{"summary": "Фокус"}), "own"},
 		{"a colleague assigns him a task", ev("BIL-3", "feed.item", "mcp-recipe", "misha", map[string]string{"trigger": "issue.assigned"}), "filter:ab"},
 		{"error group without an author", ev("err-1", "feed.item", "mcp:posthog", "", map[string]string{"trigger": "error.group", "occurrences": "300"}), "filter:ab"},

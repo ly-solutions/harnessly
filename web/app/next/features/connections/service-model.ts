@@ -99,8 +99,29 @@ export const canOf = (entry: IMcpCatalogEntry): readonly string[] => {
   return entry.can;
 };
 
-/** The way to connect, as numbered steps: the catalog's own, or the ones every sign-in kind has. */
-export const stepsOf = (entry: IMcpCatalogEntry): readonly string[] => {
+/** The way to connect, as numbered steps: matches the active auth mode (OAuth vs manual keys). */
+export const stepsOf = (
+  entry: IMcpCatalogEntry,
+  options?: { authMode?: 'oauth' | 'env' },
+): readonly string[] => {
+  const provider = entry.oauth?.provider ?? '';
+  const hasManagedOAuth = provider === 'google' || provider === 'yandex';
+  const usingManagedOAuth = hasManagedOAuth && options?.authMode !== 'env';
+  if (usingManagedOAuth) {
+    const providerLabel = provider === 'yandex' ? (ru() ? 'Яндекс' : 'Yandex') : 'Google';
+    if (entry.oauthManaged === true) {
+      return [
+        t('next.connections.svc.steps.oauth1', { name: providerLabel }),
+        t('next.connections.svc.steps.oauth2'),
+        t('next.connections.svc.steps.oauth3'),
+      ];
+    }
+    return [
+      t('next.connections.svc.steps.customOAuth1', { provider: providerLabel }),
+      t('next.connections.svc.steps.customOAuth2', { provider: providerLabel }),
+      t('next.connections.svc.steps.customOAuth3', { provider: providerLabel }),
+    ];
+  }
   const own = ru() && entry.stepsRu.length > 0 ? entry.stepsRu : entry.steps;
   if (own.length > 0) return own;
   if (isKeyed(entry)) {
@@ -144,8 +165,18 @@ export const linksOf = (entry: IMcpCatalogEntry): readonly IMcpLink[] => {
   return LINK_ORDER.flatMap((kind) => unique.filter((link) => link.kind === kind));
 };
 
-/** A link's name on the page: what it is, not its address. */
-export const linkName = (kind: TMcpLink): string => t(`next.connections.svc.link.${kind}`);
+/** A link's name on the page: what it is, not its address. Distinguishes a GitHub MCP repo from API docs. */
+export const linkName = (kind: TMcpLink, url?: string, hasOtherDocs = false): string => {
+  if (
+    kind === MCP_LINK.docs &&
+    hasOtherDocs &&
+    url !== undefined &&
+    /(^|\.)github\.com$/i.test(linkHost(url))
+  ) {
+    return t('next.connections.svc.link.repo');
+  }
+  return t(`next.connections.svc.link.${kind}`);
+};
 
 /** The host a link goes to, for the small line under its name. */
 export const linkHost = (url: string): string => {

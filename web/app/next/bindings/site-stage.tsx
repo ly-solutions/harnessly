@@ -1207,6 +1207,13 @@ export const useSiteStage = ({
       }
       sendFirst(words, []);
     },
+    chatMeta: {
+      title: headTitle,
+      chats: chat.chats,
+      more,
+      own: chat.own,
+      onToChat: convId ? openChatPage : undefined,
+    },
     deckChat: (
       <DesignChat
         picked={swap.shown}

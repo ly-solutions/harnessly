@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -116,9 +117,10 @@ func mcpRefusal(w http.ResponseWriter, err error, extra map[string]any) {
 
 // mcpPending is a sign-in started from the page: where its answer goes back to.
 type mcpPending struct {
-	origin   string
-	returnTo string
-	at       time.Time
+	origin     string
+	returnTo   string
+	at         time.Time
+	proposalID string
 }
 
 // mcpPages keeps the sign-ins started from the page by their state.
@@ -219,7 +221,70 @@ func mcpRoutesOf(d deps, ms *mcpconn.Service, transport http.RoundTripper, confi
 	ctxOf := func(r *http.Request) (context.Context, context.CancelFunc) {
 		return context.WithTimeout(r.Context(), mcpCallMax)
 	}
-	list := func(w http.ResponseWriter, withCatalog bool) {
+	var (
+		catCacheMu   sync.Mutex
+		catCacheKey  string
+		catCacheJSON json.RawMessage
+	)
+	catalogJSON := func() json.RawMessage {
+		cat := ms.Catalog()
+		var managedG, managedY bool
+		for _, e := range cat {
+			if e.OAuth != nil && e.OAuthManaged {
+				if e.OAuth.Provider == "google" {
+					managedG = true
+				} else if e.OAuth.Provider == "yandex" {
+					managedY = true
+				}
+			}
+		}
+		firstID, lastID := "", ""
+		if len(cat) > 0 {
+			firstID, lastID = cat[0].ID, cat[len(cat)-1].ID
+		}
+		key := strconv.Itoa(len(cat)) + ":" + firstID + ":" + lastID + ":" + strconv.FormatBool(managedG) + ":" + strconv.FormatBool(managedY)
+		catCacheMu.Lock()
+		if key == catCacheKey && len(catCacheJSON) > 0 {
+			raw := catCacheJSON
+			catCacheMu.Unlock()
+			return raw
+		}
+		catCacheMu.Unlock()
+		b, err := json.Marshal(cat)
+		if err != nil {
+			return json.RawMessage("[]")
+		}
+		catCacheMu.Lock()
+		catCacheKey = key
+		catCacheJSON = json.RawMessage(b)
+		catCacheMu.Unlock()
+		return json.RawMessage(b)
+	}
+	writeMCPJSON := func(w http.ResponseWriter, r *http.Request, v any) {
+		b, err := json.Marshal(v)
+		if err != nil {
+			connJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed"})
+			return
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		if len(b) > 2048 && strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+			var buf bytes.Buffer
+			gz, err := gzip.NewWriterLevel(&buf, gzip.BestSpeed)
+			if err == nil {
+				if _, werr := gz.Write(b); werr == nil && gz.Close() == nil {
+					w.Header().Set("Content-Encoding", "gzip")
+					w.Header().Add("Vary", "Accept-Encoding")
+					w.WriteHeader(http.StatusOK)
+					_, _ = w.Write(buf.Bytes())
+					return
+				}
+			}
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(b)
+	}
+	list := func(w http.ResponseWriter, r *http.Request, withCatalog bool) {
 		servers, err := ms.List()
 		if err != nil {
 			agent.Log("warn", "mcp: the list is unreadable")
@@ -231,9 +296,9 @@ func mcpRoutesOf(d deps, ms *mcpconn.Service, transport http.RoundTripper, confi
 		}
 		out := map[string]any{"servers": servers}
 		if withCatalog {
-			out["catalog"] = ms.Catalog()
+			out["catalog"] = catalogJSON()
 		}
-		connJSON(w, http.StatusOK, out)
+		writeMCPJSON(w, r, out)
 	}
 
 	page := func(w http.ResponseWriter, r *http.Request) {
@@ -256,7 +321,8 @@ func mcpRoutesOf(d deps, ms *mcpconn.Service, transport http.RoundTripper, confi
 		case sub:
 			switch r.Method {
 			case http.MethodGet:
-				list(w, true)
+				withCatalog := r.URL.Query().Get("catalog") != "0"
+				list(w, r, withCatalog)
 			case http.MethodPost:
 				var in mcpconn.AddInput
 				if !readSecretBody(r, &in) || strings.TrimSpace(in.URL) == "" && strings.TrimSpace(in.CatalogID) == "" && in.AnotherAccountOf == "" {
@@ -285,6 +351,10 @@ func mcpRoutesOf(d deps, ms *mcpconn.Service, transport http.RoundTripper, confi
 			return
 		case rest == "custom":
 			mcpCustomRoute(w, r, ms, ctxOf)
+			return
+		case strings.HasPrefix(rest, "proposal/"):
+			// POST <platform>/mcp/proposal/<id>/start-signin: starts OAuth for an agent's OAuth proposal card.
+			mcpProposalSignInRoute(w, r, d, ms, pages, strings.TrimPrefix(rest, "proposal/"), ctxOf)
 			return
 		case rest == "sync":
 			// The page's «Rescan»: the agents' configs read again now.
@@ -385,8 +455,11 @@ func mcpRoutesOf(d deps, ms *mcpconn.Service, transport http.RoundTripper, confi
 				return
 			}
 			var b struct {
-				Origin   string `json:"origin"`
-				ReturnTo string `json:"returnTo"`
+				Origin       string `json:"origin"`
+				ReturnTo     string `json:"returnTo"`
+				ExtraScopes  bool   `json:"extraScopes"`
+				ClientID     string `json:"clientId"`
+				ClientSecret string `json:"clientSecret"`
 			}
 			if !readSecretBody(r, &b) {
 				badBody(w)
@@ -401,7 +474,11 @@ func mcpRoutesOf(d deps, ms *mcpconn.Service, transport http.RoundTripper, confi
 			redirect := origin + browserAPIPrefix(r) + platformAPI + "/mcp/callback"
 			ctx, cancel := ctxOf(r)
 			defer cancel()
-			authURL, err := ms.StartSignIn(ctx, id, redirect)
+			authURL, err := ms.StartSignInWithOptions(ctx, id, redirect, mcpconn.SignInOptions{
+				ExtraScopes:  b.ExtraScopes,
+				ClientID:     b.ClientID,
+				ClientSecret: b.ClientSecret,
+			})
 			if err != nil {
 				agent.Log("info", "mcp: sign-in not started", agent.F{K: "id", V: id}, agent.F{K: "reason", V: mcpconn.Reason(err)})
 				mcpRefusal(w, err, nil)
@@ -490,7 +567,7 @@ func mcpRoutesOf(d deps, ms *mcpconn.Service, transport http.RoundTripper, confi
 			notAllowed(w)
 			return
 		}
-		list(w, false)
+		list(w, r, false)
 	}
 
 	px := &mcpProxy{d: d, ms: ms, client: mcpProxyClient(transport)}
@@ -565,6 +642,9 @@ func mcpCallback(w http.ResponseWriter, r *http.Request, d deps, ms *mcpconn.Ser
 		return
 	}
 	agent.Log("info", "mcp: signed in", agent.F{K: "id", V: srv.ID}, agent.F{K: "state", V: string(srv.State)})
+	if pending.proposalID != "" {
+		_ = connectorsFor(d).CompleteProposal(pending.proposalID, true, mcpconn.MadeLine(srv))
+	}
 	mcpCallbackPage(w, http.StatusOK, pending, srv.ID, true, "")
 }
 

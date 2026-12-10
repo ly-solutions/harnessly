@@ -87,6 +87,8 @@ type ReplayExpectation struct {
 	Parent string `json:"parent,omitempty"`
 	Widget string `json:"widget,omitempty"`
 	Text   string `json:"text,omitempty"`
+	// MinImportance is the least importance the run must give the event.
+	MinImportance int `json:"minImportance,omitempty"`
 }
 
 type Replay struct {
@@ -163,8 +165,8 @@ func (s *Service) StartReplay(ctx context.Context, owner string, in ReplayInput)
 	}
 	from, errFrom := time.Parse(time.RFC3339, in.From)
 	to, errTo := time.Parse(time.RFC3339, in.To)
-	if in.Model != "" && in.Model != "haiku" && in.Model != "sonnet" {
-		return ReplayInfo{}, httpx.Invalid("model", "Модель прогона — haiku или sonnet")
+	if in.Model != "" && in.Model != "haiku" && in.Model != "sonnet" && in.Model != "hydrogen" && in.Model != "neon" && in.Model != "terra" {
+		return ReplayInfo{}, httpx.Invalid("model", "Модель прогона — hydrogen, neon, terra, haiku или sonnet")
 	}
 	if errFrom != nil || errTo != nil || !to.After(from) || to.Sub(from) > 48*time.Hour {
 		return ReplayInfo{}, httpx.Invalid("interval", "Укажите промежуток до 48 часов в RFC3339")
@@ -187,6 +189,8 @@ func (s *Service) StartReplay(ctx context.Context, owner string, in ReplayInput)
 	switch in.Set {
 	case replayDataset:
 		events, expected = syntheticDay(owner, from, to)
+	case realDataset:
+		events, expected = realWeek(owner, from, to)
 	case "":
 		if s.d.Bus == nil {
 			return ReplayInfo{}, httpx.New(http.StatusServiceUnavailable, "no_events", "Журнал событий недоступен")
@@ -564,6 +568,9 @@ func (r Replay) Stats() map[string]int {
 		if (entry.Message != nil) != expected.Show {
 			stats["visibilityMismatches"]++
 		}
+		if entry.Importance < expected.MinImportance {
+			stats["importanceMismatches"]++
+		}
 		if expected.Widget != "" && (entry.Message == nil || entry.Message.Result == nil || entry.Message.Result.Kind != expected.Widget) {
 			stats["widgetMismatches"]++
 		}
@@ -577,7 +584,7 @@ func (r Replay) Stats() map[string]int {
 			stats["parentMismatches"]++
 		}
 	}
-	for _, field := range []string{"filterMismatches", "visibilityMismatches", "widgetMismatches", "textMismatches", "caseMismatches", "parentMismatches"} {
+	for _, field := range []string{"filterMismatches", "visibilityMismatches", "importanceMismatches", "widgetMismatches", "textMismatches", "caseMismatches", "parentMismatches"} {
 		stats["regressions"] += stats[field]
 	}
 	return stats
@@ -601,7 +608,7 @@ func (s *Service) replayPrompt(run WorkerRun, event ReplayEvent, items []WatchIt
 	if synthetic {
 		mode = "Это синтетический набор. Используй данные события как материалы источника. Реальные подключения для синтетических событий не вызывай."
 	}
-	return prompt + fmt.Sprintf("\nРежим прогона: сейчас %s. Никаких внешних изменений. Предложенные действия и дела запиши только через dot report, хаб их симулирует. %s", event.Event.At.Format(time.RFC3339), strings.TrimSpace(mode)), contextBlock
+	return beforeRules(prompt, fmt.Sprintf("\nРежим прогона: сейчас %s. Никаких внешних изменений. Предложенные действия и дела запиши только через dot report, хаб их симулирует. %s", event.Event.At.Format(time.RFC3339), strings.TrimSpace(mode))), contextBlock
 }
 
 // replayWorkers and replayBudget are the limits of a replay: larger for a comparison of models.

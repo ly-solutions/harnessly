@@ -206,7 +206,7 @@ func TestRecipePostHogSpike(t *testing.T) {
 	}
 	n = 60
 	r := step()
-	if r.Outcome != OutcomeFire || r.Actions[0].Kind != ActionAgent || r.Actions[0].To != "chat" || r.Ends {
+	if r.Outcome != OutcomeFire || r.Actions[0].Kind != ActionAgent || r.Actions[0].To != "dot" || r.Ends {
 		t.Fatalf("spike: %+v", r)
 	}
 	// Within the same hour the spike does not fire again.

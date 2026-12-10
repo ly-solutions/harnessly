@@ -161,6 +161,16 @@ export const PROPOSAL_STATE = {
   expired: 'expired',
 } as const;
 
+export interface IOAuthProposal {
+  catalogId: string;
+  provider: string;
+  serviceName: string;
+  anotherAccountOf: string;
+  accountName: string;
+  extraScopes: boolean;
+  serverId: string;
+}
+
 export interface IConnectorProposal {
   id: string;
   connection: string;
@@ -171,6 +181,8 @@ export interface IConnectorProposal {
   conv: string;
   /** Whom it reaches, as trust keys; empty when the action cannot be trusted. */
   recipients: readonly string[];
+  /** Present when the proposal asks the person to sign in via OAuth directly from the chat card. */
+  oauth: IOAuthProposal | null;
   state: string;
   result: string;
 }
@@ -341,6 +353,20 @@ const readStep = (v: unknown): IConnectorStep | null => {
   };
 };
 
+const readOAuthProposal = (v: unknown): IOAuthProposal | null => {
+  if (v === undefined || v === null) return null;
+  const o = obj(v, 'oauth');
+  return {
+    catalogId: str(o.catalogId, 'oauth.catalogId'),
+    provider: optStr(o.provider, 'oauth.provider'),
+    serviceName: optStr(o.serviceName, 'oauth.serviceName'),
+    anotherAccountOf: optStr(o.anotherAccountOf, 'oauth.anotherAccountOf'),
+    accountName: optStr(o.accountName, 'oauth.accountName'),
+    extraScopes: o.extraScopes === true,
+    serverId: optStr(o.serverId, 'oauth.serverId'),
+  };
+};
+
 export const readProposal = (v: unknown): IConnectorProposal => {
   const o = obj(v, 'proposal');
   return {
@@ -358,6 +384,7 @@ export const readProposal = (v: unknown): IConnectorProposal => {
       o.recipients === undefined || o.recipients === null
         ? []
         : list(o.recipients, 'recipients', (r) => str(r, 'recipient')),
+    oauth: readOAuthProposal(o.oauth),
     state: str(o.state, 'state'),
     result: optStr(o.result, 'result'),
   };
@@ -526,6 +553,28 @@ export const answerConnectorProposal = (machine: MachineId, id: string, verb: TA
       `/connector-actions/${encodeURIComponent(id)}/${verb}${trust && verb === 'approve' ? '?trust=1' : ''}`,
     ),
     readAnswered,
+    CHECK_TIMEOUT_MS,
+  );
+
+export interface IProposalSignIn {
+  authUrl: string;
+  serverId: string;
+}
+
+const readProposalSignIn = (v: unknown): TConnectorAnswer<IProposalSignIn> => {
+  const o = obj(v, 'signin');
+  const refused = optStr(o.error, 'error');
+  if (refused !== '') return readRefusalBody(refused, o);
+  return { authUrl: str(o.authUrl, 'authUrl'), serverId: str(o.serverId, 'serverId') };
+};
+
+/** Starts OAuth sign-in for an agent's OAuth proposal card in the chat. */
+export const startProposalSignIn = (machine: MachineId, id: string, origin: string, returnTo: string) =>
+  sendBody(
+    'POST',
+    path(machine, `/mcp/proposal/${encodeURIComponent(id)}/start-signin`),
+    { origin, returnTo },
+    readProposalSignIn,
     CHECK_TIMEOUT_MS,
   );
 

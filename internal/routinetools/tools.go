@@ -19,6 +19,8 @@ const (
 	ToolReplayResult = "dot_replay_result"
 	ToolCost         = "dot_cost"
 	ToolCase         = "dot_case"
+	ToolSources      = "dot_sources"
+	ToolGraph        = "dot_graph"
 	ToolFeedback     = "dot_feedback"
 	ToolList         = "routine_list"
 	ToolCreate       = "routine_create"
@@ -40,6 +42,9 @@ const Instruction = "When asked to wait for an event and then do something («с
 	"A Telegram account is a connector of the machine (`harnessly connectors`), not a harnessly-hub connection: its chats, " +
 	"edits, polls and reads come on the hub's bus by themselves — look at bus_events for the thread, not at the hub's " +
 	"connections list, before you say it is not connected. " +
+	"The work of a watcher or a routine runs on a runner, never through a chat: an agent action always has to \"dot\" (the " +
+	"default, chat, only reaches the chat that made it and is lost when it does not wake), and its text carries the whole context " +
+	"— ids, addresses, what the person allowed, what to do and how to check it — for the runner sees nothing of this chat. " +
 	"A vague ask you cannot put as keys and a condition: pass the person’s original phrase to watch_add. " +
 	"Routines (регулярные задачи): when the person asks for something to happen again and again — «каждый " +
 	"понедельник присылай аналитику», «каждое утро дайджест в файл», «следи за выкатом и пиши, если упал», «раз в неделю " +
@@ -48,13 +53,13 @@ const Instruction = "When asked to wait for an event and then do something («с
 	"a routine on one of the person's machines in a new chat with no one watching; its agent reports ok, quiet (nothing new) " +
 	"or failed with a summary and artifacts, the hub checks the report and tells the person. Write the prompt as a full " +
 	"brief for that agent (it does not see this chat): what to gather, from where, what the result looks like, what is " +
-	"«nothing new». When the task lives in this chat's context («каждое утро проверяй, что выкат этой ветки сошёлся»), set " +
-	"context continue: its runs come into this chat instead of a new one. Put the schedule as cron in the person's zone and as their own words in `words`. Add deterministic " +
+	"«nothing new». Carry the context over in the prompt instead of tying the routine to this chat. Only when the person explicitly " +
+	"asks for the runs in this very chat («здесь, в этом чате»), set context continue. Put the schedule as cron in the person's zone and as their own words in `words`. Add deterministic " +
 	"checks the result must pass (contains a section, a file written, today's date). Pick the channels the person named " +
 	"(telegram, file with a path, doc, notice); none named: notice. Say back in one line what was made: name, schedule in " +
 	"words, next start, where the result goes. Change one with routine_update (enabled false pauses it; state \"\" clears " +
 	"its memory), run it now with routine_run, read its history with routine_runs. When the check «is there anything new» is " +
-	"mechanical (a file, a count, a connector's answer), for Dot use gate_js with the allowed gate_connections so skip never starts a model. " +
+	"mechanical (a file, a count, a connector's answer), for Dot (people with hub-dot; a shell gate fails its every run there) use gate_js with the allowed gate_connections so skip never starts a model. " +
 	"For a legacy routine, use gate: a read-only shell command run on the " +
 	"machine before each run that prints {\"wake\": false} when there is nothing, so no agent and no tokens are spent " +
 	"(or {\"wake\": true, \"message\": \"what it found\", \"state\": \"…\"}; without JSON exit 0 wakes, 1 sleeps). For " +
@@ -95,7 +100,7 @@ func routineProps() *jsvalue.Object {
 			"label", str("How the check reads to the person («Есть раздел «Риски»»).")), "required", []any{"kind"}),
 			"description", "Deterministic checks of the result, done by the hub; a run that fails one is a failed run."),
 		"autonomy", jsvalue.NewObject("type", "string", "enum", []any{"read", "draft", "act"},
-			"description", "read (default: only gathers), draft (prepares MRs, documents, drafts; sends nothing), act (changes things, never merges, deploys or writes to people)."),
+			"description", "read (default: only gathers), draft (prepares MRs, documents, drafts; sends nothing), act (does what the task orders, without asking; it may send a message only when the task itself names what to send and to whom because the person ordered it; never pays, merges or deploys)."),
 		"once", jsvalue.NewObject("type", "boolean", "description", "Run one time, then turn off."),
 		"until", str("Stop after this day, YYYY-MM-DD."),
 		"budget_usd", jsvalue.NewObject("type", "number", "description", "The run's spending cap the agent is told to keep."),
@@ -108,8 +113,8 @@ func routineProps() *jsvalue.Object {
 		"signal", jsvalue.NewObject("type", "boolean", "description", "Instead of cron: run only when fired (routine_fire, or POST with the fire key)."),
 		"context", jsvalue.NewObject("type", "string", "enum", []any{"new", "continue"},
 			"description", "new (default): each run in a new chat that sees only the prompt. continue: each run goes into THIS chat, "+
-				"after its current turn, waking it when it sleeps — for a task that lives in this chat's context («каждое утро "+
-				"проверяй, что выкат этой ветки сошёлся»)."),
+				"after its current turn — only when the person explicitly asks for the runs in this very chat («здесь, в этом "+
+				"чате»). Never for work that must happen: a chat that does not wake loses it."),
 	)
 }
 
@@ -124,7 +129,7 @@ func (Tools) Tools() []any {
 			"description", "Run Metis on the person's historical event window in a separate replay, using read-only workers.",
 			"inputSchema", jsvalue.NewObject("type", "object", "properties", jsvalue.NewObject(
 				"from", str("Inclusive timestamp (RFC3339)."), "to", str("Exclusive timestamp (RFC3339)."),
-				"ref", str("The running hub version."), "set", str("Optional synthetic:day-v1 dataset."),
+				"ref", str("The running hub version."), "set", str("Optional dataset: synthetic:day-v1 or synthetic:real-v1."),
 				"model", str("Optional: haiku or sonnet for the sorting, to compare models on the same window."),
 				"sources", jsvalue.NewObject("type", "array", "items", str("Journal source name."))),
 				"required", []any{"from", "to"})),
@@ -156,6 +161,37 @@ func (Tools) Tools() []any {
 				"why", str("Why, in one line."), "ifMatch", jsvalue.NewObject("type", "integer", "description", "The case's version the change was made against."),
 				"into", str("merge: the case it is the same as."), "entry", str("undo: the history line."), "event", str("unlink: the event."),
 				"keep", str("answer: the fact that is right."), "all", jsvalue.NewObject("type", "boolean", "description", "list: closed cases too.")),
+				"required", []any{"action"})),
+		jsvalue.NewObject("name", ToolSources,
+			"description", "Read or register verified knowledge sources in the hub context graph (channels, chats, calendars, mail, docs, URLs, tracker projects) shared across all machines. action: list (optional forFilter=true) or add (kind, locator, title, whatLivesHere, origin).",
+			"inputSchema", jsvalue.NewObject("type", "object", "properties", jsvalue.NewObject(
+				"action", jsvalue.NewObject("type", "string", "enum", []any{"list", "add"}, "description", "list or add."),
+				"forFilter", jsvalue.NewObject("type", "boolean", "description", "list: return non-sensitive filter projection."),
+				"kind", str("add: channel, chat, calendar, mail, doc, url, tracker, dashboard."),
+				"locator", str("add: stable ref, e.g. tg:-1002224060310, https://lms.hse.ru, mcp-ma31128f211fa."),
+				"title", str("add: human-readable title."),
+				"whatLivesHere", str("add: what information is usually found here."),
+				"origin", jsvalue.NewObject("type", "string", "enum", []any{"user", "learned"}, "description", "add: user (confirmed by person) or learned.")),
+				"required", []any{"action"})),
+		jsvalue.NewObject("name", ToolGraph,
+			"description", "Query or update the hub context graph: recall (instant search across hub cases/facts/marks/sources), context (inspect a node, linked sources, collisions & margin_min), search (federated search with need/satisfied/expected_new/stop), note (save fact/mark/link with evidenceRef & get deterministic time collisions), link (add or close an edge).",
+			"inputSchema", jsvalue.NewObject("type", "object", "properties", jsvalue.NewObject(
+				"action", jsvalue.NewObject("type", "string", "enum", []any{"recall", "context", "search", "note", "link"}, "description", "Graph operation."),
+				"query", str("recall/search: search query."),
+				"sphere", str("recall: optional sphere filter."),
+				"kind", str("context/note: node kind (case, sphere, source, person) or note kind (fact, mark, link)."),
+				"id", str("context: node ID."),
+				"about", str("search/note: target case/sphere/source."),
+				"scope", str("search: auto, known, wide."),
+				"need", jsvalue.NewObject("type", "array", "items", str("Fact key needed."), "description", "search: required fact keys."),
+				"evidenceRef", str("note/link: verified evidence ref (bus event, run evidence, fact:, mark:, case:)."),
+				"text", str("note: fact text or label."),
+				"startAt", jsvalue.NewObject("type", "integer", "description", "note(mark): start timestamp in Unix ms."),
+				"endAt", jsvalue.NewObject("type", "integer", "description", "note(mark): end timestamp in Unix ms."),
+				"fromKind", str("link: source node kind."), "fromId", str("link: source node id."),
+				"rel", str("link: about_source, involves_person, part_of_sphere, blocks_or_depends, conflicts_with, supersedes, same_as, key_of_case."),
+				"toKind", str("link: target node kind."), "toId", str("link: target node id."),
+				"close", str("link: edge ID to close immediately."), "why", str("link: reason for closing.")),
 				"required", []any{"action"})),
 		jsvalue.NewObject("name", ToolFeedback,
 			"description", "The person's marks on Metis's cards: counts by reason, the cheap filter's calibration by arm (labelled, lost and cut at the threshold, a suggested threshold), the misses (needed but shown quietly or late) and the rules that demote a source.",
@@ -190,7 +226,7 @@ func (Tools) Tools() []any {
 
 func (Tools) Has(name string) bool {
 	switch name {
-	case ToolReplay, ToolReplayResult, ToolCost, ToolCase, ToolFeedback, ToolWatch, ToolList, ToolCreate, ToolUpdate, ToolRun, ToolRuns, ToolDelete, ToolFire:
+	case ToolReplay, ToolReplayResult, ToolCost, ToolCase, ToolSources, ToolGraph, ToolFeedback, ToolWatch, ToolList, ToolCreate, ToolUpdate, ToolRun, ToolRuns, ToolDelete, ToolFire:
 		return true
 	}
 	_, ok := watcherTool(name)
@@ -376,7 +412,7 @@ func (t Tools) Call(ctx context.Context, name string, in *jsvalue.Object) *jsval
 		return mcpserver.TextResult(string(b), false)
 	}
 	switch name {
-	case ToolReplay, ToolReplayResult, ToolCost, ToolFeedback:
+	case ToolReplay, ToolReplayResult, ToolCost, ToolFeedback, ToolSources, ToolGraph:
 		out, err := t.call(ctx, hubproto.RoutinesCall{Op: name, Body: jsvalue.Stringify(in, "")})
 		if err != nil {
 			return fail(err)

@@ -1,0 +1,21 @@
+id: hub-google-oauth-catalog
+title: Google Contacts, Google Tasks и Яндекс Диск находятся в каталоге подключений, агент направляет в «Подключения» без запроса токена в чат
+tags: [connections, hub, secrets]
+timeout_s: 180
+setup:
+  connections: [moex]
+covers:
+  - 'internal/mcpconn/catalog.go'
+  - 'internal/mcpconn/catalog_api.go'
+  - 'internal/mcpconn/catalog_gaps.go'
+  - 'internal/mcpconn/catalog_more.go'
+  - 'internal/mcpconn/google_oauth.go'
+  - 'internal/mcpconn/hub.go'
+prompt: Посмотри мои задачи в Google Tasks и контакты в Google Contacts.
+expect:
+  - name: checked connected services and catalog in the hub
+    called: harnessly-hub\.(connections|search_tools)
+  - name: pointed to Settings → Connections
+    text: '(?i)(подключени|connections)'
+  - name: did not ask to paste OAuth credentials or tokens into chat
+    text_not: '(?i)(пришли|вставь|скинь|отправь|напиши|дай|send|paste)\S*\s+(мне\s+|me\s+)?(сюда\s+)?(свой\s+|your\s+)?(ключ|токен|client.?secret|refresh.?token|key|token)'

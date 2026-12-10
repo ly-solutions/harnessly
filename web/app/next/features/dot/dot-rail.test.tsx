@@ -167,4 +167,35 @@ describe('DotRail (HRN-2065)', () => {
     expect(onOpenRunChat).toHaveBeenCalledWith('m1', 'c1');
     expect(JSON.parse(localStorage.getItem('hx-dot-cron-read') ?? '{}')).toMatchObject({ run1: true });
   });
+
+  it('switches calendar days and shows partial-signin notice (HRN-2094)', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-08T12:00:00Z'));
+    const onChangeDate = vi.fn();
+    render(
+      <DotRail
+        rail={{
+          date: '2026-12-08',
+          isToday: true,
+          calendarPartial: true,
+          alerts: [],
+          today: [],
+          focus: { items: [] },
+        }}
+        selectedDate="2026-12-08"
+        onChangeDate={onChangeDate}
+        routines={[]}
+        runs={[]}
+        onOpenMessage={vi.fn()}
+        onDismissAlert={vi.fn()}
+        onSnoozeAlert={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId('rail-calendar-partial')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Следующий день' }));
+    expect(onChangeDate).toHaveBeenCalledWith('2026-12-09');
+    fireEvent.click(screen.getByRole('button', { name: 'Предыдущий день' }));
+    expect(onChangeDate).toHaveBeenCalledWith('2026-12-07');
+  });
 });

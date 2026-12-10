@@ -142,6 +142,22 @@ var codexBuiltins = append([]builtin{
 	{"sandbox-add-read-dir", locale.T("Let the sandbox read a folder", "Разрешить песочнице читать папку")},
 })...)
 
+// antigravityBuiltins: the curated slash commands of Antigravity CLI / ACP.
+var antigravityBuiltins = []builtin{
+	{name: "plan", description: locale.T("Plan carefully before executing a task", "Сначала составить и согласовать план, потом править код"), argumentHint: locale.T("[task]", "[задача]"), execution: "send", output: "reply"},
+	{name: "goal", description: locale.T("Keep working autonomously until the goal is verified complete", "Работать автономно до проверенного результата без пауз"), argumentHint: locale.T("<goal>", "<цель>"), execution: "send", output: "reply"},
+	{name: "grill-me", description: locale.T("Interview me one question at a time to align on a plan", "Провести короткое интервью по вопросам перед началом работы"), argumentHint: locale.T("[task]", "[задача]"), execution: "send", output: "reply"},
+	{name: "boost", description: locale.T("Multi-agent deep reasoning for hard bugs and refactors (paid plans, high quota)", "Мультиагентный глубокий разбор сложных багов и рефакторинга (платные планы, высокий расход квоты)"), argumentHint: locale.T("<task>", "<задача>"), execution: "send", output: "reply"},
+	{name: "swarm", description: locale.T("Split work across named workers and a verifier on a shared board (high quota)", "Команда именованных воркеров и верификатор на общей доске (высокий расход квоты)"), argumentHint: locale.T("<task>", "<задача>"), execution: "send", output: "reply"},
+	{name: "teamwork", description: locale.T("Multi-milestone agent team for large projects (paid plans, heaviest quota)", "Команда агентов с этапами и аудитом для больших проектов (платные планы, максимальный расход квоты)"), argumentHint: locale.T("<goal>", "<цель>"), execution: "send", output: "reply"},
+	{name: "run-workflow", description: locale.T("Write and run a Python workflow orchestrating parallel and staged agents", "Написать и запустить Python-пайплайн с параллельными и поэтапными агентами"), argumentHint: locale.T("<task>", "<задача>"), execution: "send", output: "reply"},
+	{name: "compact", description: locale.T("Compact conversation history into a checkpoint to free context", "Сжать историю диалога в чекпоинт, чтобы освободить контекст"), argumentHint: locale.T("[instructions]", "[инструкция]"), execution: "send", output: "transcript"},
+	{name: "btw", description: locale.T("Ask a side question in a read-only fork without interrupting the turn", "Задать побочный вопрос в read-only форке, не прерывая текущий ход"), argumentHint: locale.T("<question>", "<вопрос>"), execution: "send", output: "reply"},
+	{name: "browser", description: locale.T("Hand UI checks, screenshots, and web tasks to a browser subagent", "Передать проверку UI, скриншоты и веб-задачи браузерному субагенту"), argumentHint: locale.T("<task>", "<задача>"), execution: "send", output: "reply"},
+	{name: "schedule", description: locale.T("Wake the agent later in this chat, once or on a cron schedule", "Разбудить агента позже в этом чате — разово или по расписанию"), argumentHint: locale.T("<when> <task>", "<когда> <задача>"), execution: "send", output: "reply"},
+	{name: "learn", description: locale.T("Turn corrections from this session into reusable rules or skills", "Превратить правки из этой сессии в постоянные правила или навыки"), execution: "send", output: "reply"},
+}
+
 // IsCommandName says whether a slash command may have this name.
 func IsCommandName(name string) bool { return commandName.MatchString(name) }
 
@@ -153,6 +169,8 @@ func Builtin(provider, name string) (Item, bool) {
 	case "claude":
 	case "codex":
 		rows = codexBuiltins
+	case "antigravity":
+		rows = antigravityBuiltins
 	default:
 		return Item{}, false
 	}

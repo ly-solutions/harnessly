@@ -101,6 +101,9 @@ type evAutomationResult struct {
 	State     *string          `json:"state,omitempty"`
 	Delivered []string         `json:"delivered,omitempty"`
 	Error     string           `json:"error,omitempty"`
+	// Raw CLI telemetry (NDJSON from `codex exec --json` or `agy --output-format stream-json`).
+	TelemetryProvider string `json:"telemetryProvider,omitempty"`
+	TelemetryRaw      string `json:"telemetryRaw,omitempty"`
 }
 
 // DocBinding is the conversation a document was published from (docs.bound).

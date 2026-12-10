@@ -38,6 +38,42 @@ export interface IPickerAgent {
   status: AgentInstallStatus;
 }
 
+export const AGY_MAIN_MODES = ['boost', 'workflow', 'goal'] as const;
+export const AGY_ADVANCED_MODES = ['swarm', 'teamwork', 'grill'] as const;
+export const AGY_MODES = [...AGY_MAIN_MODES, ...AGY_ADVANCED_MODES] as const;
+export type AgyMode = (typeof AGY_MODES)[number];
+
+export const isAgyMode = (value: unknown): value is AgyMode =>
+  typeof value === 'string' && (AGY_MODES as readonly string[]).includes(value);
+
+export const AGY_MODE_SLASH: Record<AgyMode, string> = {
+  boost: '/boost',
+  workflow: '/run-workflow',
+  goal: '/goal',
+  swarm: '/swarm',
+  teamwork: '/teamwork',
+  grill: '/grill-me',
+};
+
+export const AGY_MODE_ICON: Record<AgyMode, string> = {
+  boost: 'zap',
+  workflow: 'workflow',
+  goal: 'sparkles',
+  swarm: 'layers',
+  teamwork: 'users',
+  grill: 'message-circle',
+};
+
+export const applyAgyMode = (
+  text: string,
+  choice?: { provider?: Provider | null; agyMode?: AgyMode | null } | null,
+): string => {
+  if (!choice || choice.provider !== 'antigravity' || !choice.agyMode) return text;
+  const trimmed = text.trim();
+  if (!trimmed || trimmed.startsWith('/')) return text;
+  return `${AGY_MODE_SLASH[choice.agyMode]} ${trimmed}`;
+};
+
 export interface IModelChoice {
   provider: Provider;
   /** The profile of the group the model is from; null or absent on Claude and Codex themselves. */
@@ -49,6 +85,8 @@ export interface IModelChoice {
   ultracode: boolean;
   /** The CLI's fast mode, on a model that runs it; absent is off. */
   fast?: boolean;
+  /** Antigravity's slash-command execution mode (Boost, Dynamic Workflows, Goal, Swarm, Teamwork, Grill-me). */
+  agyMode?: AgyMode | null;
   /** How the agent asks before it acts; null or absent: the machine's default, for a chat that never chose. */
   permission?: PermissionMode | null;
 }

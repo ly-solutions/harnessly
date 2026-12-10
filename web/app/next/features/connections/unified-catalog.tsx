@@ -177,6 +177,23 @@ export const UnifiedCatalog = ({
     return out;
   }, [connectorConns, connectorSpecs, isRu, mcpCatalog, mcpServers, nativeConns]);
 
+  const trimmed = query.trim().toLocaleLowerCase();
+  const isUrl = looksLikeUrl(query);
+  const home = !trimmed && category === 'all';
+  const visible = useMemo(
+    () =>
+      items.filter((item) => {
+        if (category !== 'all' && item.category !== category) return false;
+        if (!trimmed || isUrl) return true;
+        return (
+          item.name.toLocaleLowerCase().includes(trimmed) ||
+          item.summary.toLocaleLowerCase().includes(trimmed) ||
+          item.id.toLocaleLowerCase().includes(trimmed)
+        );
+      }),
+    [items, category, trimmed, isUrl],
+  );
+
   if (focused === 'link') {
     return (
       <div className="hx-ca-focus">
@@ -212,19 +229,6 @@ export const UnifiedCatalog = ({
       </div>
     );
   }
-
-  const trimmed = query.trim().toLocaleLowerCase();
-  const isUrl = looksLikeUrl(query);
-  const home = !trimmed && category === 'all';
-  const visible = items.filter((item) => {
-    if (category !== 'all' && item.category !== category) return false;
-    if (!trimmed || isUrl) return true;
-    return (
-      item.name.toLocaleLowerCase().includes(trimmed) ||
-      item.summary.toLocaleLowerCase().includes(trimmed) ||
-      item.id.toLocaleLowerCase().includes(trimmed)
-    );
-  });
 
   const openItem = (item: CatalogItem) => {
     if (item.source === 'native') setFocused('link');

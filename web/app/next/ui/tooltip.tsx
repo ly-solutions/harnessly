@@ -84,14 +84,20 @@ const Tooltip = ({
     const tip = tipRef.current;
     const anchor = getTrigger();
     if (!pos || !tip || !anchor || !open) return;
+    const anchorRect = rectOf(anchor);
+    const tipW = tip.offsetWidth;
+    const tipH = tip.offsetHeight;
     const place = placeFloating({
-      anchor: rectOf(anchor),
-      size: { width: tip.offsetWidth, height: tip.offsetHeight },
+      anchor: anchorRect,
+      size: { width: tipW, height: tipH },
       viewport: { width: window.innerWidth, height: window.innerHeight },
       side,
     });
+    const anchorCenter = (anchorRect.left + anchorRect.right) / 2;
+    const arrowX = Math.max(12, Math.min(Math.max(12, tipW - 12), Math.round(anchorCenter - place.x)));
     pos.style.setProperty('--x', `${Math.round(place.x)}px`);
     pos.style.setProperty('--y', `${Math.round(place.y)}px`);
+    tip.style.setProperty('--arrow-x', `${arrowX}px`);
     tip.dataset.side = place.side;
   }, [open, getTrigger, mounted, side, label]);
 
@@ -109,7 +115,9 @@ const Tooltip = ({
     'aria-describedby': mounted ? id : own['aria-describedby'],
   });
 
-  const host = container?.current;
+  const fullscreenEl =
+    typeof document !== 'undefined' ? (document.fullscreenElement as HTMLElement | null) : null;
+  const host = fullscreenEl ?? container?.current;
   return (
     <>
       {trigger}
@@ -127,6 +135,7 @@ const Tooltip = ({
               {content ?? label}
               {!content && note && <span className="hx-tip__note">{note}</span>}
               {!content && keys?.map((key) => <kbd key={key}>{key}</kbd>)}
+              <span className="hx-tip__arrow" aria-hidden="true" />
             </div>
           </div>,
           host,

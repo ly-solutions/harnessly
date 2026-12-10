@@ -668,6 +668,17 @@ export async function connect(options = {}) {
       request('harnessly/connections.api', { connection, method, path, query, body }).then(parseBody),
     request: (connection, { access } = {}) =>
       request('harnessly/connections.request', { connection, access }).then((r) => ({ granted: r.granted === true, access: r.access || null })),
+    connect: (opts = {}) =>
+      request('harnessly/connections.connect', opts).then((r) => ({
+        connected: r.connected === true,
+        id: r.id || '',
+        account: r.account || undefined,
+        slug: r.slug || undefined,
+        name: r.name || '',
+        me: r.me || undefined,
+        status: r.status || 'not_connected',
+        access: r.access || null,
+      })),
   };
   // The person's routines, the recurring tasks the hub runs (routines.read; setEnabled needs routines.write): the
   // routine whose run a chat is ({routine: null} for any other chat), one routine, its runs, and on or off.

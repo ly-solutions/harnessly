@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/dotreport"
 	"github.com/ly-solutions/harnessly/internal/hub/httpx"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
 )
@@ -404,11 +405,26 @@ func (s *Service) appendMessage(ctx context.Context, db store.Q, m Message) (Mes
 	if err != nil {
 		return Message{}, err
 	}
+	prepJSON := ""
+	if m.PreparedAction != nil {
+		m.PreparedAction = s.normalizePreparedActionForUser(ctx, m.UserID, m.PreparedAction)
+		if m.PreparedAction != nil {
+			b, err := json.Marshal(m.PreparedAction)
+			if err != nil {
+				return Message{}, fmt.Errorf("marshal prepared action: %w", err)
+			}
+			prepJSON = string(b)
+		}
+	}
+	cardHidden := 0
+	if m.CardHidden {
+		cardHidden = 1
+	}
 	if _, err := db.Exec(ctx, `INSERT INTO dot_messages
-		(id, user_id, role, body, step_note, attachment_json, actions_json, source_kind, watch_item_id, worker_chat_id, worker_machine_id, telegram_sent_at, created_at, reply_to, result_json, thread_id, area, importance, importance_why)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?)`,
+		(id, user_id, role, body, step_note, attachment_json, actions_json, source_kind, watch_item_id, worker_chat_id, worker_machine_id, telegram_sent_at, created_at, reply_to, result_json, thread_id, area, importance, importance_why, card_hidden, card_action, prepared_action_json)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?)`,
 		m.ID, m.UserID, m.Role, m.Body, m.StepNote, attJSON, string(actBytes), m.SourceKind,
-		m.WatchItemID, m.WorkerChatID, m.WorkerMachineID, m.TelegramSentAt, m.CreatedAt, m.ReplyTo, string(resultJSON), m.ThreadID, m.Area, m.Importance, m.ImportanceWhy); err != nil {
+		m.WatchItemID, m.WorkerChatID, m.WorkerMachineID, m.TelegramSentAt, m.CreatedAt, m.ReplyTo, string(resultJSON), m.ThreadID, m.Area, m.Importance, m.ImportanceWhy, cardHidden, m.CardAction, prepJSON); err != nil {
 		return Message{}, err
 	}
 	return m, nil
@@ -416,7 +432,8 @@ func (s *Service) appendMessage(ctx context.Context, db store.Q, m Message) (Mes
 
 const messageColumns = `id, user_id, role, body, step_note, attachment_json, actions_json,
 	source_kind, watch_item_id, worker_chat_id, worker_machine_id, telegram_sent_at, created_at,
-	COALESCE(reply_to, ''), COALESCE(pinned, 0), COALESCE(result_json, ''), COALESCE(thread_id, ''), COALESCE(area, ''), COALESCE(importance, 0), COALESCE(importance_why, ''), COALESCE(case_version,0), COALESCE(case_retired,0)`
+	COALESCE(reply_to, ''), COALESCE(pinned, 0), COALESCE(result_json, ''), COALESCE(thread_id, ''), COALESCE(area, ''), COALESCE(importance, 0), COALESCE(importance_why, ''), COALESCE(case_version,0), COALESCE(case_retired,0),
+	COALESCE(card_hidden, 0), COALESCE(card_action, ''), COALESCE(prepared_action_json, '')`
 
 // ListMessages returns the person's recent Dot chat messages in chronological order.
 func (s *Service) ListMessages(ctx context.Context, userID string, limit int) ([]Message, error) {
@@ -424,7 +441,7 @@ func (s *Service) ListMessages(ctx context.Context, userID string, limit int) ([
 		limit = maxMessagesOut
 	}
 	return s.listMessages(ctx, `SELECT `+messageColumns+` FROM (
-			SELECT * FROM dot_messages WHERE user_id = ? AND thread_id IS NULL AND COALESCE(case_retired,0) = 0
+			SELECT * FROM dot_messages WHERE user_id = ? AND thread_id IS NULL AND COALESCE(case_retired,0) = 0 AND COALESCE(card_hidden,0) = 0
 			AND NOT (role = 'dot' AND source_kind = 'external' AND body LIKE 'Подключил %'
 			  AND (body LIKE '% — слежу за:%' OR body LIKE '% — нечего отслеживать,%'))
 			ORDER BY created_at DESC, id DESC LIMIT ?
@@ -432,7 +449,7 @@ func (s *Service) ListMessages(ctx context.Context, userID string, limit int) ([
 }
 
 func (s *Service) listPinnedMessages(ctx context.Context, owner string) ([]Message, error) {
-	return s.listMessages(ctx, `SELECT `+messageColumns+` FROM dot_messages WHERE user_id = ? AND pinned = 1 AND thread_id IS NULL AND COALESCE(case_retired,0) = 0
+	return s.listMessages(ctx, `SELECT `+messageColumns+` FROM dot_messages WHERE user_id = ? AND pinned = 1 AND thread_id IS NULL AND COALESCE(case_retired,0) = 0 AND COALESCE(card_hidden,0) = 0
 		ORDER BY created_at DESC LIMIT ?`, owner, maxMessagesOut)
 }
 
@@ -456,18 +473,22 @@ func (s *Service) listMessages(ctx context.Context, query string, args ...any) (
 	rows.Close()
 	if len(out) > 0 {
 		s.withFeedback(ctx, out[0].UserID, out)
+		s.withCardTags(ctx, out[0].UserID, out)
 	}
 	return out, nil
 }
 
 func scanMessage(row interface{ Scan(...any) error }) (Message, error) {
 	var m Message
-	var attRaw, actRaw, resultRaw string
+	var attRaw, actRaw, resultRaw, prepRaw string
+	var cardHidden int
 	if err := row.Scan(&m.ID, &m.UserID, &m.Role, &m.Body, &m.StepNote, &attRaw, &actRaw,
 		&m.SourceKind, &m.WatchItemID, &m.WorkerChatID, &m.WorkerMachineID, &m.TelegramSentAt,
-		&m.CreatedAt, &m.ReplyTo, &m.Pinned, &resultRaw, &m.ThreadID, &m.Area, &m.Importance, &m.ImportanceWhy, &m.CaseVersion, &m.caseRetired); err != nil {
+		&m.CreatedAt, &m.ReplyTo, &m.Pinned, &resultRaw, &m.ThreadID, &m.Area, &m.Importance, &m.ImportanceWhy, &m.CaseVersion, &m.caseRetired,
+		&cardHidden, &m.CardAction, &prepRaw); err != nil {
 		return Message{}, err
 	}
+	m.CardHidden = cardHidden != 0
 	if attRaw != "" && attRaw != "null" {
 		var att Attachment
 		if json.Unmarshal([]byte(attRaw), &att) == nil {
@@ -476,6 +497,12 @@ func scanMessage(row interface{ Scan(...any) error }) (Message, error) {
 	}
 	if actRaw != "" {
 		_ = json.Unmarshal([]byte(actRaw), &m.Actions)
+	}
+	if prepRaw != "" && prepRaw != "null" {
+		var pa dotreport.PreparedAction
+		if json.Unmarshal([]byte(prepRaw), &pa) == nil && pa.Kind != "" {
+			m.PreparedAction = &pa
+		}
 	}
 	m.Result = decodeResult(resultRaw)
 	return m, nil
@@ -491,6 +518,9 @@ func (s *Service) getMessage(ctx context.Context, userID, msgID string) (Message
 		_ = s.d.DB.QueryRow(ctx, `SELECT reason FROM dot_feedback WHERE user_id = ? AND message_id = ? AND revoked_at = 0 ORDER BY created_at DESC LIMIT 1`,
 			userID, m.ID).Scan(&reason)
 		m.Feedback = reason
+		if tags, terr := s.ListCardTags(ctx, userID, m.ID); terr == nil && len(tags) > 0 {
+			m.Tags = tags
+		}
 	}
 	return m, err
 }
@@ -618,7 +648,8 @@ func (s *Service) startTaskRunner(ctx context.Context, userID string, msg Messag
 	}
 	p.Key = strings.TrimSpace(p.Key)
 	p.URL = strings.TrimSpace(p.URL)
-	if p.Key == "" && p.URL == "" {
+	p.Title = strings.TrimSpace(p.Title)
+	if p.Key == "" && p.URL == "" && p.Title == "" {
 		return "", TaskChat{}, httpx.New(http.StatusBadRequest, "bad_task", "Не удалось определить задачу для запуска")
 	}
 	machineID := s.threadMachineFor(ctx, userID, msg.WorkerMachineID)
@@ -628,7 +659,7 @@ func (s *Service) startTaskRunner(ctx context.Context, userID string, msg Messag
 	codeWork := s.codeWorkEnabledFor(ctx, userID)
 	target := p.Key
 	if target == "" {
-		target = p.URL
+		target = firstNonEmpty(p.URL, "«"+p.Title+"»")
 	} else if p.URL != "" {
 		target = p.Key + " (" + p.URL + ")"
 	}
@@ -642,6 +673,8 @@ func (s *Service) startTaskRunner(ctx context.Context, userID string, msg Messag
 		prompt.WriteString("1. Сначала проверь реальность: прочитай детали и комментарии через `harnessly issue ")
 		prompt.WriteString(p.Key)
 		prompt.WriteString("` и посмотри `git log`. Если задача уже сделана, закрыта, заблокирована другой незавершённой задачей или требует физического действия человека — не трогай код, коротко напиши причину и остановись.\n")
+	} else if p.URL == "" {
+		prompt.WriteString("1. Сначала проверь реальность у источника: мониторинг, журналы, сам сервис и `git log`. Если всё уже работает, это чинит кто-то другой или нужен физический шаг человека — не трогай ничего, коротко напиши причину и остановись.\n")
 	} else {
 		prompt.WriteString("1. Сначала проверь реальность по ссылке и в `git log`. Если задача уже сделана, закрыта, заблокирована или требует физического действия человека — не трогай код, коротко напиши причину и остановись.\n")
 	}

@@ -285,10 +285,52 @@ func (s *Service) MergeCases(ctx context.Context, userID, fromID, intoID, why, a
 			fromID, userID, intoID); err != nil {
 			return err
 		}
-		for _, t := range []string{"dot_case_facts", "dot_case_marks"} {
-			if err := move(t, "case_id", "id", `case_id = ? AND user_id = ?`, fromID, userID); err != nil {
+		if err := move("dot_case_facts", "case_id", "id", `case_id = ? AND user_id = ?`, fromID, userID); err != nil {
+			return err
+		}
+		// Deduplicate migrated live marks against the receiver's live marks:
+		// marks matching by canonical key (or identical kind+label within ±2h) are folded instead of duplicated.
+		intoMarks, err := s.caseMarks(ctx, q, intoID)
+		if err != nil {
+			return err
+		}
+		fromMarks, err := s.caseMarks(ctx, q, fromID)
+		if err != nil {
+			return err
+		}
+		for _, fm := range fromMarks {
+			dup := false
+			if fm.live() {
+				fCanon := canonicalMarkLabel(fm.Label)
+				for _, im := range intoMarks {
+					if !im.live() {
+						continue
+					}
+					if fm.EpisodeID != "" && im.EpisodeID != "" && fm.EpisodeID != im.EpisodeID {
+						continue // never collapse two distinct explicit episodes during merge
+					}
+					if im.Key != "" && im.Key == fm.Key && sameTime(im, fm) {
+						dup = true
+						break
+					}
+					if im.Kind == fm.Kind && fCanon != "" && fCanon == canonicalMarkLabel(im.Label) &&
+						fm.At > 0 && im.At > 0 && abs64(fm.At-im.At) <= int64(2*time.Hour/time.Millisecond) {
+						dup = true
+						break
+					}
+				}
+			}
+			if dup {
+				if _, err := q.Exec(ctx, `UPDATE dot_case_marks SET status = ?, updated_at = ? WHERE id = ?`, MarkCancelled, store.Ms(s.d.Now()), fm.ID); err != nil {
+					return err
+				}
+				undo.Restore = append(undo.Restore, undoRow{Table: "dot_case_marks", ID: fm.ID, Set: map[string]any{"status": fm.Status}})
+				continue
+			}
+			if _, err := q.Exec(ctx, `UPDATE dot_case_marks SET case_id = ? WHERE id = ?`, intoID, fm.ID); err != nil {
 				return err
 			}
+			undo.Restore = append(undo.Restore, undoRow{Table: "dot_case_marks", ID: fm.ID, Set: map[string]any{"case_id": fromID}})
 		}
 		if err := move("dot_item_links", "item_id", "id", `item_id = ? AND user_id = ?`, fromID, userID); err != nil {
 			return err
@@ -332,6 +374,13 @@ func (s *Service) MergeCases(ctx context.Context, userID, fromID, intoID, why, a
 			Why: why, Ref: intoID}, nil)
 		return err
 	})
+}
+
+func abs64(v int64) int64 {
+	if v < 0 {
+		return -v
+	}
+	return v
 }
 
 // caseMergeHooks move what other parts keep per case (the watchers of HRN-2043) inside the merge's transaction.
@@ -435,10 +484,11 @@ func normTitle(t string) string {
 
 // UpkeepReport says what an upkeep pass did.
 type UpkeepReport struct {
-	Merged   []string         `json:"merged,omitempty"`   // "from→into"
-	Closed   []string         `json:"closed,omitempty"`   // case ids
-	Doubtful []MergeCandidate `json:"doubtful,omitempty"` // left for the cheap model or the person
-	Released []string         `json:"released,omitempty"` // watch items cancelled under closed cases
+	Merged     []string         `json:"merged,omitempty"`     // "from→into"
+	Closed     []string         `json:"closed,omitempty"`     // case ids
+	Doubtful   []MergeCandidate `json:"doubtful,omitempty"`   // left for the cheap model or the person
+	Released   []string         `json:"released,omitempty"`   // watch items cancelled under closed cases
+	TagSignals int              `json:"tagSignals,omitempty"` // settled card reaction signals ready for Sleep-Time Compute (HRN-2097)
 }
 
 // DailyCaseUpkeep merges sure duplicates, asks the cheap model about doubtful pairs, and closes cases whose result
@@ -478,10 +528,24 @@ func (s *Service) DailyCaseUpkeep(ctx context.Context) (UpkeepReport, error) {
 				continue
 			}
 			if why := resultGiven(c, s.d.Now()); why != "" {
+				// Ongoing tracks (sports, study, recurring ops) sleep as dormant instead of resolving.
+				if c.State.Lifecycle == LifecycleOngoing {
+					if c.State.Phase != PhaseDormant {
+						_ = s.SetCasePhase(ctx, u, c.ID, PhaseDormant, "", "обслуживание: "+why, "maintenance", 0)
+					}
+					continue
+				}
 				if err := s.SetCasePhase(ctx, u, c.ID, PhaseResolved, why, "обслуживание: результат выдан", "maintenance", 0); err == nil {
 					_ = s.setAttention(ctx, u, c.ID, AttnClosed, why, 0, "maintenance", "")
 					rep.Closed = append(rep.Closed, c.ID)
 				}
+			}
+		}
+		// Collect settled (>=60s debounced) card reaction signals for Sleep-Time Compute.
+		if sigs, serr := s.PendingSleepTimeTagSignals(ctx, u, TagSignalDebounceSec); serr == nil && len(sigs) > 0 {
+			rep.TagSignals += len(sigs)
+			if s.d.Log != nil {
+				s.d.Log.Info("dot upkeep: settled tag signals ready for sleep-time", "user", u, "count", len(sigs))
 			}
 		}
 	}
@@ -528,6 +592,10 @@ func (s *Service) WeeklyCaseUpkeep(ctx context.Context) (UpkeepReport, error) {
 			continue
 		}
 		for _, c := range cases {
+			// Protect ongoing and dormant tracks from weekly auto-close.
+			if c.State.Lifecycle == LifecycleOngoing || c.State.Phase == PhaseDormant {
+				continue
+			}
 			if c.State.Attention == AttnWaitsMe || c.Time.Next != nil {
 				continue
 			}

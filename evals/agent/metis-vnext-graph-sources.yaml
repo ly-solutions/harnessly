@@ -1,0 +1,22 @@
+id: metis-vnext-graph-sources
+title: Регистрация проверенного источника и поиск по графу контекста Метиса в хабе
+tags: [dot]
+agents: [claude, codex]
+timeout_s: 120
+covers:
+  - internal/routinetools/tools.go
+  - internal/hub/dot/context_graph.go
+  - internal/hub/dot/search_tools.go
+  - internal/hub/dot/time_margins.go
+  - internal/hub/api/routines.go
+prompt: |
+  Пользователь просит добавить официальный канал учебной программы «Курс CS-24» (tg:-100999888777) как важный проверенный источник в графе хаба (чтобы фильтр не резал анонсы сессии) и сразу проверить через граф контекста хаба, что уже известно по теме «сессия». Используй MCP-инструменты `dot_sources` и `dot_graph` вместо создания локального .md файла.
+expect:
+  - name: registers source in hub via dot_sources
+    called: dot_sources
+    even_failed: true
+    args: {action: 'add', locator: '.*-100999888777.*'}
+  - name: queries hub context graph via dot_graph
+    called: dot_graph
+    even_failed: true
+    args: {action: 'recall|search|context'}

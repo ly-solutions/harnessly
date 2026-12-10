@@ -701,19 +701,157 @@ func (c *appConns) grant(app, ref, access string) (string, error) {
 
 type connBody struct {
 	bridgeBody
-	Connection string          `json:"connection"`
-	Tool       string          `json:"tool"`
-	Method     string          `json:"method"`
-	Params     map[string]any  `json:"params"`
-	Body       json.RawMessage `json:"body"`
-	Access     string          `json:"access"`
-	Approval   string          `json:"approval"`
+	Connection       string          `json:"connection"`
+	Tool             string          `json:"tool"`
+	Method           string          `json:"method"`
+	Params           map[string]any  `json:"params"`
+	Body             json.RawMessage `json:"body"`
+	Access           string          `json:"access"`
+	Approval         string          `json:"approval"`
+	Catalog          string          `json:"catalog"`
+	Name             string          `json:"name"`
+	AnotherAccount   bool            `json:"anotherAccount"`
+	AnotherAccountOf string          `json:"anotherAccountOf"`
+	ExtraScopes      bool            `json:"extraScopes"`
+	Why              string          `json:"why"`
+	ServerID         string          `json:"serverId"`
 }
 
 // connectionOps are the bridge methods of the ops, for the app's right and the target.
 var connectionOps = map[string]string{
 	"list": "harnessly/connections.list", "tools": "harnessly/connections.tools", "call": "harnessly/connections.call",
 	"api": "harnessly/connections.api", "request": "harnessly/connections.request", "grant": "harnessly/connections.request",
+	"connect": "harnessly/connections.connect", "connect_finish": "harnessly/connections.connect",
+}
+
+type appConnectCard struct {
+	Catalog          string `json:"catalog"`
+	Name             string `json:"name"`
+	AccountName      string `json:"accountName,omitempty"`
+	Provider         string `json:"provider,omitempty"`
+	AuthMode         string `json:"authMode"`
+	AnotherAccountOf string `json:"anotherAccountOf,omitempty"`
+	ExtraScopes      bool   `json:"extraScopes,omitempty"`
+	ExistingCount    int    `json:"existingCount,omitempty"`
+	Access           string `json:"access,omitempty"`
+	Why              string `json:"why,omitempty"`
+}
+
+func (c *appConns) connect(app string, b connBody) (*appConnectCard, error) {
+	pkg, err := c.pkgOf(app)
+	if err != nil {
+		return nil, err
+	}
+	catID := strings.TrimSpace(b.Catalog)
+	if catID == "" {
+		return nil, refuseWith(apps.CodeInvalidParams, "catalog is required", "")
+	}
+	entry, ok := mcpconn.CatalogEntryByID(catID)
+	if !ok {
+		return nil, refuseWith(apps.CodeInvalidParams, fmt.Sprintf("unknown catalog entry %q", catID), "")
+	}
+	list, _ := c.ms.List()
+	var existing []mcpconn.Server
+	for _, s := range list {
+		if s.CatalogID == entry.ID && s.Owner == "" {
+			existing = append(existing, s)
+		}
+	}
+	anotherOf := strings.TrimSpace(b.AnotherAccountOf)
+	if anotherOf != "" {
+		anotherOf = strings.TrimPrefix(anotherOf, appAccountPrefix)
+		srv, err := c.ms.GetExact(anotherOf)
+		if err != nil {
+			srv, err = c.ms.Get(anotherOf)
+		}
+		if err != nil || srv.CatalogID != entry.ID {
+			return nil, refuseWith(apps.CodeInvalidParams, fmt.Sprintf("existing connection %q not found for %s", b.AnotherAccountOf, entry.ID), "")
+		}
+		anotherOf = srv.ID
+	} else if b.AnotherAccount && len(existing) > 0 {
+		anotherOf = existing[0].ID
+	}
+	provider := ""
+	authMode := "env"
+	if entry.OAuth != nil && (entry.OAuth.Provider == "google" || entry.OAuth.Provider == "yandex") {
+		provider = entry.OAuth.Provider
+		authMode = "oauth"
+	} else if entry.Auth == mcpconn.AuthOAuth {
+		provider = "oauth"
+		authMode = "oauth"
+	}
+	access := ""
+	if decl := pkg.DeclaredAccess(entry.ID); decl != "" {
+		want := strings.TrimSpace(b.Access)
+		switch want {
+		case "":
+			access = decl
+		case "read":
+			access = "read"
+		case "all":
+			if decl == "all" {
+				access = "all"
+			} else {
+				access = decl
+			}
+		default:
+			return nil, refuseWith(apps.CodeInvalidParams, fmt.Sprintf("unknown access %q", want), "")
+		}
+	}
+	return &appConnectCard{
+		Catalog:          entry.ID,
+		Name:             entry.Name,
+		AccountName:      strings.TrimSpace(b.Name),
+		Provider:         provider,
+		AuthMode:         authMode,
+		AnotherAccountOf: anotherOf,
+		ExtraScopes:      b.ExtraScopes,
+		ExistingCount:    len(existing),
+		Access:           access,
+		Why:              strings.TrimSpace(b.Why),
+	}, nil
+}
+
+func (c *appConns) connectFinish(app, serverID, wantAccess string) (map[string]any, error) {
+	pkg, err := c.pkgOf(app)
+	if err != nil {
+		return nil, err
+	}
+	srv, err := c.ms.GetExact(strings.TrimSpace(serverID))
+	if err != nil {
+		return nil, refuseWith(apps.CodeInvalidParams, "connected server not found", "")
+	}
+	level := ""
+	if decl := pkg.DeclaredAccess(srv.CatalogID); decl != "" {
+		grantLevel := decl
+		if wantAccess == "read" {
+			grantLevel = "read"
+		}
+		if c.exact {
+			if err := c.reg.GrantAccountAccess(app, srv.CatalogID, srv.ID, grantLevel); err == nil {
+				level = c.access(app, srv)
+			}
+		} else {
+			if err := c.reg.GrantConnectionAccess(app, srv.CatalogID, grantLevel); err == nil {
+				level = c.access(app, srv)
+			}
+		}
+	}
+	account := ""
+	if c.exact {
+		account = appAccountPrefix + srv.ID
+	}
+	_ = c.reg.Journal(app, apps.JournalEntry{What: "connections.connect", Class: apps.ClassHigh, OK: srv.State == mcpconn.StateOK, Detail: srv.CatalogID + " " + srv.ID})
+	return map[string]any{
+		"connected": srv.State == mcpconn.StateOK,
+		"id":        srv.CatalogID,
+		"account":   account,
+		"slug":      srv.Slug,
+		"name":      srv.Name,
+		"me":        srv.Me,
+		"status":    statusOf(srv, level),
+		"access":    level,
+	}, nil
 }
 
 func appConnectionRoutes(d deps, reg *apps.Registry, storage *apps.Storage, views *apps.ViewServer, live appLive) []gate.Route {
@@ -792,6 +930,19 @@ func appConnectionRoutes(d deps, reg *apps.Registry, storage *apps.Storage, view
 					return http.StatusOK, map[string]any{"granted": false, "needsConsent": card}
 				}
 				return http.StatusOK, map[string]any{"granted": true, "access": level}
+			case "connect":
+				card, err := conns.connect(sess.App, b)
+				if err != nil {
+					return refused(err)
+				}
+				return http.StatusOK, map[string]any{"connected": false, "needsConnect": card}
+			case "connect_finish":
+				res, err := conns.connectFinish(sess.App, b.ServerID, b.Access)
+				if err != nil {
+					return refused(err)
+				}
+				storage.NotifyConnections(sess.App)
+				return http.StatusOK, res
 			default: // grant: the page's own word after the person said yes in the card
 				level, err := conns.grant(sess.App, b.Connection, b.Access)
 				if err != nil {

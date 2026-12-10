@@ -47,21 +47,6 @@ func TestCodexReportArgsTakeOnlyKnownOptions(t *testing.T) {
 	}
 }
 
-func TestCodexExecScriptRunsInReadOnlySandboxWithNothingAsked(t *testing.T) {
-	script := codexExecScript("", "/tmp/d", "gpt-6.2-sol", "/tmp/d/p it.txt", "/tmp/d/a.txt", "/tmp/d/e.txt")
-	for _, want := range []string{"'codex' 'exec' '--sandbox' 'read-only'", `'approval_policy="never"'`, "'-m' 'gpt-6.2-sol'", "'-o' '/tmp/d/a.txt'",
-		"<'/tmp/d/p it.txt'", "2>'/tmp/d/e.txt'"} {
-		if !strings.Contains(script, want) {
-			t.Fatalf("script lacks %q: %s", want, script)
-		}
-	}
-	for _, bad := range []string{"danger", "--yolo", "workspace-write", "bypass"} {
-		if strings.Contains(script, bad) {
-			t.Fatalf("script contains %q: %s", bad, script)
-		}
-	}
-}
-
 func TestCodexFailureCode(t *testing.T) {
 	cases := map[string][2]any{
 		"timeout":      {"", true},

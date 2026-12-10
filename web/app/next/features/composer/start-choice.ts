@@ -5,6 +5,7 @@ import {
   agentKey,
   choiceAgentKey,
   firstChoice,
+  isAgyMode,
   modesOf,
   type IModelChoice,
   type IPickerAgent,
@@ -30,7 +31,10 @@ export const readLastChoice = (): IModelChoice | null => {
   try {
     const raw: unknown = JSON.parse(localStorage.getItem(LAST_KEY) ?? 'null');
     if (typeof raw !== 'object' || raw === null) return null;
-    const { provider, profile, model, effort, ultracode, fast, permission } = raw as Record<string, unknown>;
+    const { provider, profile, model, effort, ultracode, fast, agyMode, permission } = raw as Record<
+      string,
+      unknown
+    >;
     if (provider !== 'claude' && provider !== 'codex' && provider !== 'antigravity') return null;
     return {
       provider,
@@ -39,6 +43,7 @@ export const readLastChoice = (): IModelChoice | null => {
       effort: isEffort(effort) ? effort : null,
       ultracode: ultracode === true,
       ...(fast === true ? { fast: true } : {}),
+      ...(provider === 'antigravity' && isAgyMode(agyMode) ? { agyMode } : {}),
       ...(isPermission(permission) ? { permission } : {}),
     };
   } catch {
@@ -113,6 +118,7 @@ const choiceFor = (agent: IPickerAgent, last: IModelChoice | null): IModelChoice
     model: model.id,
     effort,
     ultracode: last.ultracode && model.ultracode === true,
+    ...(agent.provider === 'antigravity' && last.agyMode ? { agyMode: last.agyMode } : {}),
     ...modesOf(last, model),
   };
 };

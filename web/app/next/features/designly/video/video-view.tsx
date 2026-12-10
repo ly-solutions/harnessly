@@ -360,43 +360,6 @@ const VideoView = (props: IVideoViewProps) => {
       onPointerDownCapture={view.touch}
       onKeyDownCapture={view.touch}
     >
-      <VideoBar
-        mode={props.mode}
-        viewing={viewing}
-        title={title}
-        crumb={crumb}
-        onBack={back}
-        onPanel={embed ? undefined : chatPlace.togglePanel}
-        panelOn={chatPlace.panelOn}
-        formats={video.settings.formats}
-        format={format}
-        onFormat={setChosen}
-        source={source}
-        onSource={setWant}
-        mp4={info?.published === true}
-        onComment={() => comment(range, null)}
-        onStyle={() => togglePop(POP.style)}
-        styleOn={pop === POP.style}
-        onRender={() => togglePop(POP.render)}
-        renderOn={pop === POP.render}
-        badge={renderBadge(info)}
-        onShare={onShare}
-        shareOn={pop === POP.share}
-        onChatFull={chatFull}
-        downloads={[
-          {
-            id: 'mp4',
-            icon: 'clapperboard',
-            label: t('next.download.videoMp4'),
-            pick: () => setPop(POP.render),
-          },
-          ...projectDownloads(
-            { machine, artifact: id, board: path, archives: props.mayEdit === true },
-            DOWNLOAD_UNIT.scene,
-          ).map((item, i) => (i === 0 ? { ...item, sep: true } : item)),
-        ]}
-      />
-
       {!embed && !viewing && (
         <VideoPanel
           mode={panelMode}
@@ -426,55 +389,94 @@ const VideoView = (props: IVideoViewProps) => {
       )}
       {!embed && !viewing && panelMode === DECK_PANEL.island && stage?.island}
 
-      <div className="hx-video__main">
-        {shownOffer.value && (
-          <div className="hx-video__offer" data-state={shownOffer.state}>
-            <button
-              type="button"
-              className="hx-btn"
-              data-variant="ghost"
-              data-size="sm"
-              onClick={view.takeOffer}
-            >
-              {t('next.video.shell.offerShow')}
-              {shownOffer.value.t !== undefined ? ` ${clock(shownOffer.value.t)}` : ''}
-            </button>
-            <button
-              type="button"
-              className="hx-btn"
-              data-variant="ghost"
-              data-size="sm"
-              aria-label={t('next.video.shell.offerDrop')}
-              onClick={view.dropOffer}
-            >
-              ×
-            </button>
+      <div className="hx-browser hx-deck__surface">
+        <VideoBar
+          mode={props.mode}
+          viewing={viewing}
+          title={title}
+          crumb={crumb}
+          onBack={pane ? back : undefined}
+          onPanel={embed ? undefined : chatPlace.togglePanel}
+          panelOn={chatPlace.panelOn}
+          formats={video.settings.formats}
+          format={format}
+          onFormat={setChosen}
+          source={source}
+          onSource={setWant}
+          mp4={info?.published === true}
+          onComment={() => comment(range, null)}
+          onStyle={() => togglePop(POP.style)}
+          styleOn={pop === POP.style}
+          onRender={() => togglePop(POP.render)}
+          renderOn={pop === POP.render}
+          badge={renderBadge(info)}
+          onShare={onShare}
+          shareOn={pop === POP.share}
+          onChatFull={chatFull}
+          downloads={[
+            {
+              id: 'mp4',
+              icon: 'clapperboard',
+              label: t('next.download.videoMp4'),
+              pick: () => setPop(POP.render),
+            },
+            ...projectDownloads(
+              { machine, artifact: id, board: path, archives: props.mayEdit === true },
+              DOWNLOAD_UNIT.scene,
+            ).map((item, i) => (i === 0 ? { ...item, sep: true } : item)),
+          ]}
+        />
+
+        <div className="hx-video__main">
+          {shownOffer.value && (
+            <div className="hx-video__offer" data-state={shownOffer.state}>
+              <button
+                type="button"
+                className="hx-btn"
+                data-variant="ghost"
+                data-size="sm"
+                onClick={view.takeOffer}
+              >
+                {t('next.video.shell.offerShow')}
+                {shownOffer.value.t !== undefined ? ` ${clock(shownOffer.value.t)}` : ''}
+              </button>
+              <button
+                type="button"
+                className="hx-btn"
+                data-variant="ghost"
+                data-size="sm"
+                aria-label={t('next.video.shell.offerDrop')}
+                onClick={view.dropOffer}
+              >
+                ×
+              </button>
+            </div>
+          )}
+          <div className="hx-video__stage" data-format={format}>
+            {stageBody()}
           </div>
-        )}
-        <div className="hx-video__stage" data-format={format}>
-          {stageBody()}
+          {scenes.length > 0 && phone && <SceneList scenes={scenes} time={time} onPick={pickScene} />}
+          {scenes.length > 0 && !phone && (
+            <div className="hx-video__timeline">
+              <VideoTimeline
+                machine={machine}
+                id={id}
+                video={video}
+                format={format}
+                time={time}
+                onSeek={seek}
+                range={range}
+                onRange={setRange}
+                loop={loop}
+                onLoop={setLoop}
+                onComment={(r) => !viewing && comment(r, null)}
+                onSendToChat={sendToChat}
+                overlays={overlays}
+                zooms={zooms}
+              />
+            </div>
+          )}
         </div>
-        {scenes.length > 0 && phone && <SceneList scenes={scenes} time={time} onPick={pickScene} />}
-        {scenes.length > 0 && !phone && (
-          <div className="hx-video__timeline">
-            <VideoTimeline
-              machine={machine}
-              id={id}
-              video={video}
-              format={format}
-              time={time}
-              onSeek={seek}
-              range={range}
-              onRange={setRange}
-              loop={loop}
-              onLoop={setLoop}
-              onComment={(r) => !viewing && comment(r, null)}
-              onSendToChat={sendToChat}
-              overlays={overlays}
-              zooms={zooms}
-            />
-          </div>
-        )}
       </div>
 
       {shownPop.value === POP.style && (

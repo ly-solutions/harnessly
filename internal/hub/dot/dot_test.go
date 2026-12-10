@@ -315,7 +315,7 @@ func TestWorkerPoolMax2SlotsTimeoutAndReport(t *testing.T) {
 		t.Fatalf("HandleReport failed: msg=%+v err=%v", msg, err)
 	}
 	if !strings.Contains(msg.Body, "Открой изменения") ||
-		!strings.Contains(msg.Body, "[источник](https://gitlab.example.com/project/merge_requests/1184) · 5 дек, 00:07") ||
+		!strings.Contains(msg.Body, "[gitlab.example.com](https://gitlab.example.com/project/merge_requests/1184) · 5 дек, 00:07") ||
 		msg.Area != AreaWork {
 		t.Fatalf("checked metadata was not rendered: %+v", msg)
 	}

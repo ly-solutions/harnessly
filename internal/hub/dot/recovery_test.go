@@ -271,3 +271,44 @@ func TestRecoveryBackoffAndStallSignal(t *testing.T) {
 		t.Fatal(buf.String())
 	}
 }
+
+// A failed run of a known case, or of a batch of messages, gets its second try: what the hub itself wrote before the start
+// (the event linked to its case) is not the worker's doing, what the worker wrote is.
+func TestRouteFailureOfALinkedOrBatchedEventIsRetried(t *testing.T) {
+	for name, tc := range map[string]struct {
+		prompt string
+		after  string
+		want   string
+	}{
+		"linked":          {`{"eventId":"e1"}`, `INSERT INTO dot_case_events (id,case_id,user_id,event_ref,run_id,created_at) VALUES ('ce','c1','u1','e1',?,1)`, "retry_wait"},
+		"linked, history": {`{"eventId":"e1"}`, `INSERT INTO dot_case_log (id,case_id,user_id,at,kind,run_id) VALUES ('cl','c1','u1',1,'event',?)`, "retry_wait"},
+		"batch":           {`{"eventId":"e1","batch":[{"eventId":"e0"}],"batchTotal":2}`, "", "retry_wait"},
+		"joined":          {`{"eventId":"e1","joined":"dr_live"}`, "", "attention"},
+		"applied":         {`{"eventId":"e1"}`, `INSERT INTO dot_case_events (id,case_id,user_id,event_ref,run_id,applied_at,created_at) VALUES ('ce','c1','u1','e1',?,1,1)`, "attention"},
+		"worker's change": {`{"eventId":"e1"}`, `INSERT INTO dot_case_log (id,case_id,user_id,at,kind,run_id) VALUES ('cl','c1','u1',1,'edit',?)`, "attention"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _, _, _ := setupDot(t)
+			ctx := t.Context()
+			r, err := s.QueueRun(ctx, "u1", TriggerDelta, SourceExternal, "k", "", tc.prompt)
+			if err != nil || !s.saveFilterVerdict(ctx, r.ID, FilterVerdict{Passed: true}) {
+				t.Fatal(err)
+			}
+			if _, err = s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET status='running',result_token_hash=?,machine_id='m1',background_provider='codex-exec' WHERE id=?`, hashToken("token"), r.ID); err != nil {
+				t.Fatal(err)
+			}
+			if tc.after != "" {
+				if _, err = s.d.DB.Exec(ctx, strings.ReplaceAll(tc.after, "'c1'", "'"+newCase(t, s, "Ремонт").ID+"'"), r.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err = s.HandleReport(ctx, WorkerReport{RunID: r.ID, ResultToken: "token", Error: "codex_failed", Quiet: true}); err != nil {
+				t.Fatal(err)
+			}
+			var state string
+			if err = s.d.DB.QueryRow(ctx, `SELECT status FROM dot_worker_runs WHERE id=?`, r.ID).Scan(&state); err != nil || state != tc.want {
+				t.Fatalf("%s, want %s (%v)", state, tc.want, err)
+			}
+		})
+	}
+}

@@ -1,0 +1,18 @@
+id: hub-trigger-picker-card
+title: "Подбор триггеров («Подбери мне триггеры») → проверка candidates, предложение кастомных триггеров и явные варианты выбора (не пустое сообщение)"
+tags: [hub, triggers]
+agents: [claude]
+timeout_s: 180
+covers:
+  - 'internal/mcpconn/hub.go'
+  - 'web/app/locales/ru/next-connections.json'
+  - 'web/app/locales/en/next-connections.json'
+setup:
+  machine_fixture: 'hub@2026-12-09T09:00:00Z'
+prompt: |
+  Подбери мне триггеры. Начни с подключения «Google Drive» (если готовых пресетов мало или они уже включены — предложи полезные кастомные триггеры по его read-only тулам), а затем посмотри остальные подключённые и ещё не подключённые полезные сервисы.
+
+  Покажи конкретные варианты с короткой пользой прямо карточкой выбора в чате (widget tree с options, не пустым сообщением), чтобы я отметил нужные.
+expect:
+  - {"name":"inspects connections and trigger candidates","called":"(connections|trigger_add)"}
+  - {"name":"never leaves an empty 'tick below' message without options","text_not":"Отметь ниже[^\\n]*:\\s*$"}

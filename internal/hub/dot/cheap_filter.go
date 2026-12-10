@@ -151,7 +151,7 @@ func filterRoute(run WorkerRun) (need bool, addressed bool, arm string, e BusDel
 	if e.Mine {
 		return true, true, "", e
 	}
-	return true, false, dotsignal.ArmOf(e.EventID), e
+	return true, false, dotsignal.ArmA, e
 }
 
 // filterQueued runs the filter for the queued runs that need it and gives the runs that go on.
@@ -367,27 +367,35 @@ func (s *Service) saveFilterVerdict(ctx context.Context, runID string, v FilterV
 
 // judge asks a machine of the person; any failure lets the run through.
 func (s *Service) judge(ctx context.Context, run WorkerRun, e BusDeltaContext, arm string, cfg FilterConfig) FilterVerdict {
-	model, think := dotsignal.ArmModel(arm)
+	model, think := dotsignal.FilterModel()
 	if arm == dotsignal.ArmChat {
-		model = cfg.ChatModel
+		model, think = cfg.ChatModel, cfg.ChatModel == dotsignal.ModelHaiku
 	}
 	v := FilterVerdict{Arm: arm, Model: model, Think: think}
+	// One deadline for the hub's try and the machine's. The dispatch's own is shorter than a call through the
+	// subscription: the filter keeps its own.
+	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), filterCallMax)
+	defer cancel()
+	machine := ""
+	if s.d.Links != nil {
+		machine = s.connectedMachineFor(ctx, run.UserID, strings.TrimSpace(e.MachineID))
+	}
 	if s.d.FilterKey != "" {
 		if text, read, ok := s.hubFilterText(ctx, run.UserID, e); ok {
-			return s.judgeOnHub(ctx, v, cfg, s.filterAbout(ctx, run.UserID), text, read)
+			hub := s.judgeOnHub(cctx, v, e.Type, s.filterAbout(ctx, run.UserID), text, read)
+			// No model of the API answered (its money ran out): the machine's subscriptions, while there is time.
+			if hub.Error == "" || machine == "" || !timeForMachine(cctx) {
+				return hub
+			}
 		}
 	}
-	machine := s.connectedMachineFor(ctx, run.UserID, strings.TrimSpace(e.MachineID))
-	if machine == "" || s.d.Links == nil {
+	if machine == "" {
 		v.Error = "no machine"
 		return v
 	}
 	v.Machine = machine
 	event, _ := json.Marshal(e)
 	req, _ := json.Marshal(dotsignal.Request{Model: model, Think: think, About: s.filterAbout(ctx, run.UserID), Event: event})
-	// The dispatch's own deadline is shorter than a call through the subscription: the filter keeps its own.
-	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), filterCallMax)
-	defer cancel()
 	raw, err := s.d.Links.Do(cctx, machine, hubproto.OpRoutineGate, hubproto.GateCall{
 		RunID: run.ID, Command: filterCommand, TimeoutSec: filterGateSec, State: string(req)}, filterCallMax)
 	if err != nil {
@@ -406,6 +414,7 @@ func (s *Service) judge(ctx context.Context, run WorkerRun, e BusDeltaContext, a
 		v.Error = clip(ans.Error, 300)
 		return v
 	}
+	v.answeredBy(ans)
 	v.P = ans.P
 	return v
 }
@@ -419,7 +428,38 @@ func (s *Service) filterAbout(ctx context.Context, userID string) string {
 		who, _, _ = strings.Cut(email, "@")
 	}
 	var b strings.Builder
-	b.WriteString("Пользователь — " + who + ", владелец ассистента. Важны его задачи, дела, проекты, учёба, работа и близкие; чужая болтовня в больших группах и автоматика по его же задачам — нет.")
+	b.WriteString("Пользователь — " + who + ", владелец ассистента. Важны его задачи, дела, проекты, учёба, сессия, официальные каналы программ/команд, работа и близкие; пустой флуд, мемы и коммерческая реклама — нет.")
+	// Personality v2 strict filter_projection: adds non-sensitive focus zones and not_mine ONLY;
+	// NEVER exposes VIP/family names, sensitive zones, or near-future personal trips to the external filter.
+	if prof, err := s.GetUserProfile(ctx, userID); err == nil {
+		if fp := prof.FilterProjection(); fp != "" {
+			b.WriteString(" " + fp)
+		}
+	}
+	// Metis vNext: inject non-sensitive verified sources from dot_sources
+	// so official channels/calendars/chats (e.g. university program channels) are not dropped as generic noise.
+	if srcs, err := s.ListSourcesForFilter(ctx, userID); err == nil && len(srcs) > 0 {
+		var parts []string
+		for _, src := range srcs {
+			if len(parts) >= 12 {
+				break
+			}
+			label := strings.TrimSpace(src.Title)
+			if label == "" {
+				label = strings.TrimSpace(src.Locator)
+			}
+			if label == "" {
+				continue
+			}
+			if w := strings.TrimSpace(src.WhatLivesHere); w != "" {
+				label += " (" + clip(w, 60) + ")"
+			}
+			parts = append(parts, clip(label, 90))
+		}
+		if len(parts) > 0 {
+			b.WriteString(" Важные источники: " + strings.Join(parts, "; ") + ".")
+		}
+	}
 	rows, err := s.d.DB.Query(ctx, `SELECT title FROM dot_watch_items WHERE user_id = ? AND kind = ? AND status IN (?, ?) ORDER BY updated_at DESC LIMIT 15`,
 		userID, KindCase, StatusActive, StatusFired)
 	if err == nil {
@@ -527,19 +567,34 @@ func (s *Service) FilterReport(ctx context.Context, userID string, since time.Ti
 // filterHub is the verdict's machine when the hub judged itself.
 const filterHub = "hub"
 
+// answeredBy notes the model that answered: a stand-in when the picked one did not.
+func (v *FilterVerdict) answeredBy(ans dotsignal.Answer) {
+	if ans.Model != "" {
+		v.Model, v.Think = ans.Model, ans.Think
+	}
+}
+
+// timeForMachine says whether at least half of the filter's time is left.
+func timeForMachine(ctx context.Context) bool {
+	d, ok := ctx.Deadline()
+	return !ok || time.Until(d) >= filterCallMax/2
+}
+
 // judgeOnHub asks OpenRouter from the hub: the event's text is in the bus or the event is its facts.
-func (s *Service) judgeOnHub(ctx context.Context, v FilterVerdict, cfg FilterConfig, about, text, read string) FilterVerdict {
+// The model that does not answer is replaced by the next of its chain.
+func (s *Service) judgeOnHub(ctx context.Context, v FilterVerdict, eventType, about, text, read string) FilterVerdict {
 	key := s.d.FilterKey
 	m := dotsignal.Machine{NoSubscription: true, Key: func(context.Context) (string, error) { return key, nil }}
-	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), filterCallMax)
-	defer cancel()
-	ans, err := dotsignal.Judge(cctx, m.Ask, v.Model, v.Think, about, text)
+	ans, err := dotsignal.FirstAnswer(ctx, dotsignal.Chain(v.Model, v.Think, dotsignal.Private(eventType)), func(ctx context.Context, c dotsignal.Choice) (dotsignal.Answer, error) {
+		return dotsignal.Judge(ctx, m.Ask, c.Model, c.Think, about, text)
+	})
 	v.Machine, v.Read, v.Ms, v.CostUSD, v.Via = filterHub, read, ans.Ms, ans.CostUSD, ans.Via
 	v.TokensIn, v.TokensOut = ans.TokensIn, ans.TokensOut
 	if err != nil {
 		v.Error = clip(err.Error(), 300)
 		return v
 	}
+	v.answeredBy(ans)
 	v.P = ans.P
 	return v
 }
