@@ -1648,6 +1648,10 @@ button.hx-project__add {
   touch-action: pan-y;
   -webkit-touch-callout: none;
 }
+.hx-project[data-drag='project'] .hx-project__open {
+  cursor: grab;
+}
+
 .hx-sidebar__list[data-dragging] {
   user-select: none;
   -webkit-user-select: none;

@@ -2,6 +2,12 @@ import { Menu } from '@base-ui/react/menu';
 import { openLookEditor } from '@/next/features/looks/store';
 import { peekedChats, useFolderPrefs } from '@/next/features/sidebar/folder-prefs';
 import ProjectHead from '@/next/features/sidebar/project-head';
+import {
+  keepProjectOrder,
+  orderProjects,
+  placeProject,
+  readProjectOrder,
+} from '@/next/features/sidebar/project-order';
 import { useKeyHint } from '@/next/features/keys/keys-help';
 import Logo from '@/next/ui/logo';
 import { useKeptItems } from '@/next/core/kept';
@@ -126,6 +132,8 @@ const favGroupKey = (group: { id: string }): string => group.id;
 
 /** The hub marks the chats of the routines' and the triggers' runs with this app: one folder, «Регулярные». */
 const RUNS_FOLDER = 'routines';
+
+const SIDEBAR_DRAGS = [...DRAG_KINDS, DROP.project] as const;
 
 const KIDS_SHOWN_BY: ReadonlySet<TChatStatus> = new Set([
   CHAT_STATUS.question,
@@ -987,9 +995,15 @@ const Sidebar = ({
     setKnown(new Set([...(known ?? []), ...ids]));
   }
 
+  const [projectOrder, setProjectOrder] = useState(readProjectOrder);
+  const orderedProjects = useMemo(
+    () => orderProjects(projects ?? [], projectOrder),
+    [projects, projectOrder],
+  );
+  const projectIds = useMemo(() => orderedProjects.map(({ id }) => id), [orderedProjects]);
   const natural = useMemo(
-    () => (chats === null ? null : sectionsOf(chats, projects ?? [], now)),
-    [chats, projects, now],
+    () => (chats === null ? null : sectionsOf(chats, orderedProjects, now)),
+    [chats, orderedProjects, now],
   );
   // While the pointer or the keyboard is in the list, its rows hold their places (group.ts, holdSections).
   const [pointerIn, setPointerIn] = useState(false);
@@ -1245,16 +1259,22 @@ const Sidebar = ({
 
   useDrag({
     listRef,
-    dragKinds: DRAG_KINDS,
+    dragKinds: SIDEBAR_DRAGS,
     dropKinds: DROP_KINDS,
     // A chat steps among chats and a group among groups; a group carried past the loose chats would show a place it
     // cannot take (groups stand first) and jump back on the drop.
     lined: (source, target) =>
       (source.kind === DRAG.chat && target.kind === DROP.chat) ||
-      (source.kind === DRAG.group && target.kind === DROP.group),
+      (source.kind === DRAG.group && target.kind === DROP.group) ||
+      (source.kind === DROP.project && target.kind === DROP.project),
     tracked: false,
     resolve: (source, target) => {
-      const plan = resolveDrop(source, target, favView, chats ?? []);
+      if (source.kind === DROP.project) {
+        if (target.kind !== DROP.project || !target.id || !target.edge) return null;
+        const order = placeProject(projectOrder, projectIds, source.id, target.id, target.edge);
+        return order ? { op: 'order-project' as const, order } : null;
+      }
+      const plan = resolveDrop({ kind: source.kind, id: source.id }, target, favView, chats ?? []);
       if (!plan) return null;
       const can: Record<TDropPlan['op'], boolean> = {
         [PLAN.place]: actions.onPlaceFavorite !== undefined,
@@ -1265,7 +1285,14 @@ const Sidebar = ({
       };
       return can[plan.op] ? plan : null;
     },
-    onDrop: runPlan,
+    onDrop: (plan) => {
+      if (plan.op === 'order-project') {
+        keepProjectOrder(plan.order);
+        setProjectOrder(plan.order);
+      } else {
+        runPlan(plan);
+      }
+    },
     // A chat carried onto the composer of the open chat is attached to its next message.
     external: {
       selector: '[data-chat-drop]',
@@ -1583,6 +1610,7 @@ const Sidebar = ({
                     id={project.id}
                     name={project.name}
                     open={open}
+                    reorderable={projectIds.length > 1}
                     onToggle={() => toggleProject(project.id, open)}
                     onNewChat={actions.onNewChatIn ? () => actions.onNewChatIn?.(project.id) : undefined}
                     onLook={() => openLookEditor({ k: 'folder', id: project.id })}

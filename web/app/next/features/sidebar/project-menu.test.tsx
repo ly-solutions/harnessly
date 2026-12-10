@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useRef, useState } from 'react';
 import { PortalContext } from '@/next/ui/portal';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
@@ -218,4 +218,54 @@ it('renames a profile project without losing its chat and leaves registry-only r
   expect(
     document.querySelector('[data-drop-id="pp-work"]')?.parentElement?.querySelector('[data-chat="tab-a"]'),
   ).toBeTruthy();
+});
+
+it('drags a project with its chats and keeps the new order when the sidebar is reopened', async () => {
+  pinLocale('en');
+  const order = () =>
+    within(screen.getByRole('region', { name: 'Projects' }))
+      .getAllByRole('button', { name: /^(Work|Stay|Remote)$/ })
+      .map((button) => button.querySelector('.hx-item__title')?.textContent);
+
+  render(<Harness />);
+  expect(order()).toEqual(['Work', 'Stay', 'Remote']);
+  const work = screen.getByRole('button', { name: 'Work' });
+  fireEvent.click(work);
+  expect(work.getAttribute('aria-expanded')).toBe('true');
+  const list = work.closest('.hx-sidebar__list')!;
+  const folders = [...list.querySelectorAll('.hx-project[data-drop="project"]')].map(
+    (header) => header.parentElement!,
+  );
+  // jsdom has no layout. The open folder is taller because it contains a chat.
+  const layout = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+    this: Element,
+  ) {
+    const index = folders.indexOf(this as HTMLElement);
+    return new DOMRect(0, [0, 80, 120][index] ?? 0, 200, [80, 40, 40][index] ?? 250);
+  });
+  const pointer = (type: string, y: number) =>
+    new PointerEvent(type, {
+      bubbles: true,
+      cancelable: true,
+      pointerId: 1,
+      pointerType: 'mouse',
+      clientX: 40,
+      clientY: y,
+      button: 0,
+      buttons: type === 'pointerup' ? 0 : 1,
+    });
+  try {
+    fireEvent(work, pointer('pointerdown', 20));
+    fireEvent(window, pointer('pointermove', 140));
+    await act(() => new Promise(requestAnimationFrame));
+    fireEvent(window, pointer('pointerup', 140));
+    await vi.waitFor(() => expect(order()).toEqual(['Stay', 'Remote', 'Work']));
+    expect(work.getAttribute('aria-expanded')).toBe('true');
+    expect(folders[0]?.querySelector('[data-chat="tab-a"]')).toBeTruthy();
+    cleanup();
+    render(<Harness />);
+    expect(order()).toEqual(['Stay', 'Remote', 'Work']);
+  } finally {
+    layout.mockRestore();
+  }
 });

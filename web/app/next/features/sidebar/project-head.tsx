@@ -8,6 +8,7 @@ export interface IProjectHeadProps {
   id: string;
   name: string;
   open: boolean;
+  reorderable: boolean;
   onToggle: () => void;
   onNewChat?: () => void;
   onLook: () => void;
@@ -24,6 +25,7 @@ const ProjectHead = ({
   id,
   name,
   open,
+  reorderable,
   onToggle,
   onNewChat,
   onLook,
@@ -38,6 +40,9 @@ const ProjectHead = ({
   return (
     <div
       className="hx-item hx-project"
+      data-drag={reorderable ? 'project' : undefined}
+      data-drag-id={reorderable ? id : undefined}
+      data-drag-box={reorderable ? 'parent' : undefined}
       data-drop="project"
       data-drop-id={id}
       data-drop-box="parent"
@@ -64,7 +69,7 @@ const ProjectHead = ({
         </span>
         <span className="hx-item__title">{name}</span>
       </button>
-      <span className="hx-item__end">
+      <span className="hx-item__end" data-nodrag="">
         {!mounted && (
           <button
             type="button"
