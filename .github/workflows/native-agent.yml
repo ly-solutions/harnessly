@@ -58,7 +58,7 @@ jobs:
           swiftc native/bridge/AgentXPCSigning.swift native/agent/tests/XPCSigningTest.swift -o "$fixture/verify"
           codesign --force --sign - --identifier ru.harnessly.desktop.agent "$fixture/verify"
           "$fixture/verify" "$fixture/expected" "$fixture/other"
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - name: Exercise the real sandboxed CLI executors on macOS
