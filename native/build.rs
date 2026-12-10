@@ -31,6 +31,7 @@ const COMMANDS: &[&str] = &[
     "device_set_grants",
     "device_choose_folder",
     "device_forget",
+    "device_reconnect",
 ];
 
 fn main() {

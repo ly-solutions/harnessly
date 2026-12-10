@@ -62,8 +62,8 @@ func TestTheRoomKeyComesFromTheSafeOrFromDesignSync(t *testing.T) {
 	ctx := context.Background()
 	key := bytes.Repeat([]byte{5}, 32)
 	home := t.TempDir()
-	id, _ := age.GenerateX25519Identity()
-	other, _ := age.GenerateX25519Identity()
+	id, _ := age.GenerateX25519Identity()    //nolint:staticcheck // tests legacy X25519 identity.age files from design-sync
+	other, _ := age.GenerateX25519Identity() //nolint:staticcheck // tests legacy X25519 identity.age files from design-sync
 	state := filepath.Join(home, ".local", "state", "profile-sync")
 	file := filepath.Join(state, "agent-sergey", "identity.age")
 	_ = os.MkdirAll(filepath.Dir(file), 0o700)

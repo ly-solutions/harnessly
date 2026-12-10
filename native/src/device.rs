@@ -205,6 +205,26 @@ pub fn device_status(app: AppHandle, webview: Webview) -> Result<State, String> 
     Ok(state(&app))
 }
 
+/// Drops any stuck link or backoff sleep and redials the hub immediately (or restarts the link if paired and stopped).
+#[tauri::command]
+pub fn device_reconnect(app: AppHandle, webview: Webview) -> Result<State, String> {
+    caller(&app, &webview, true)?;
+    let has_link = {
+        let device = app.state::<Device>();
+        let running = device.link.lock().unwrap();
+        if let Some(r) = running.as_ref() {
+            r.handle.reconnect();
+            true
+        } else {
+            false
+        }
+    };
+    if !has_link && config(&app).is_some() {
+        resume(&app);
+    }
+    Ok(state(&app))
+}
+
 fn right_name(r: &str) -> &'static str {
     match r {
         "screen" => "видеть экран (снимки экрана)",

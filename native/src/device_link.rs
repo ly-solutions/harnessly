@@ -31,6 +31,9 @@ const DIAL_SCHEME: &str = "Harnessly-Ed25519";
 /// The hub's close code for a device the person disconnected (hubproto.CloseRevoked).
 const CLOSE_REVOKED: u16 = 4010;
 const MAX_FRAME: usize = 32 << 20;
+/// Client-side liveness: ping the hub and drop half-open sockets (sleep, Wi-Fi switch, NAT drop) if it stays silent.
+const PING_EVERY: Duration = Duration::from_secs(25);
+const PONG_TIMEOUT: Duration = Duration::from_secs(60);
 /// The most of a file files.read gives, and of the clipboard.
 pub const MAX_FILE: u64 = 2 << 20;
 /// The long side of a screenshot, in pixels.
@@ -428,11 +431,17 @@ impl Shared {
 /// A running link; dropping it does not stop it, stop() does.
 pub struct LinkHandle {
     stop: watch::Sender<bool>,
+    reconnect: watch::Sender<u64>,
 }
 
 impl LinkHandle {
     pub fn stop(&self) {
         let _ = self.stop.send(true);
+    }
+
+    /// Drops any stuck socket or backoff wait and redials the hub immediately.
+    pub fn reconnect(&self) {
+        self.reconnect.send_modify(|n| *n = n.wrapping_add(1));
     }
 }
 
@@ -448,34 +457,60 @@ pub struct Identity {
 /// The link and the future that runs it (the app spawns it on its runtime): it dials, keeps the link, and redials with a
 /// backoff until stopped or until the hub says the device was disconnected.
 pub fn start(me: Identity, shared: Arc<Shared>) -> (LinkHandle, impl std::future::Future<Output = ()> + Send + 'static) {
-    let (tx, rx) = watch::channel(false);
-    (LinkHandle { stop: tx }, run(me, shared, rx))
+    start_with_keepalive(me, shared, PING_EVERY, PONG_TIMEOUT)
+}
+
+fn start_with_keepalive(
+    me: Identity,
+    shared: Arc<Shared>,
+    ping_every: Duration,
+    pong_timeout: Duration,
+) -> (LinkHandle, impl std::future::Future<Output = ()> + Send + 'static) {
+    let (stop_tx, stop_rx) = watch::channel(false);
+    let (reconnect_tx, reconnect_rx) = watch::channel(0u64);
+    (
+        LinkHandle { stop: stop_tx, reconnect: reconnect_tx },
+        run(me, shared, stop_rx, reconnect_rx, ping_every, pong_timeout),
+    )
 }
 
 enum End {
     RequestsOnly,
     RestoreToolLink,
+    Reconnect,
     Stopped,
     Revoked,
     Lost(String),
 }
 
-async fn run(me: Identity, shared: Arc<Shared>, mut stop: watch::Receiver<bool>) {
+async fn run(
+    me: Identity,
+    shared: Arc<Shared>,
+    mut stop: watch::Receiver<bool>,
+    mut reconnect: watch::Receiver<u64>,
+    ping_every: Duration,
+    pong_timeout: Duration,
+) {
     let mut backoff = Duration::from_secs(1);
     loop {
         if *stop.borrow() {
             break;
         }
+        let _ = reconnect.borrow_and_update();
         shared.set_state("connecting", None);
         let started = Instant::now();
-        let mut end = link_once(&me, &shared, &mut stop, false).await;
+        let mut end = link_once(&me, &shared, &mut stop, &mut reconnect, false, ping_every, pong_timeout).await;
         if matches!(end, End::RequestsOnly) {
             shared.set_state("waiting", Some("Device tools are off".into()));
-            end = link_once(&me, &shared, &mut stop, true).await;
+            end = link_once(&me, &shared, &mut stop, &mut reconnect, true, ping_every, pong_timeout).await;
         }
         match end {
             End::RestoreToolLink => {
                 backoff = Duration::from_secs(1);
+            }
+            End::Reconnect => {
+                backoff = Duration::from_secs(1);
+                continue;
             }
             End::RequestsOnly => unreachable!("the requests link does not fall back"),
             End::Stopped => break,
@@ -490,10 +525,14 @@ async fn run(me: Identity, shared: Arc<Shared>, mut stop: watch::Receiver<bool>)
             backoff = Duration::from_secs(1);
         }
         tokio::select! {
-            _ = tokio::time::sleep(backoff) => {}
+            _ = tokio::time::sleep(backoff) => {
+                backoff = (backoff * 2).min(Duration::from_secs(60));
+            }
             _ = stop.changed() => {}
+            _ = reconnect.changed() => {
+                backoff = Duration::from_secs(1);
+            }
         }
-        backoff = (backoff * 2).min(Duration::from_secs(60));
     }
     *shared.out.lock().unwrap() = None;
     shared.set_state("off", None);
@@ -513,7 +552,10 @@ async fn link_once(
     me: &Identity,
     shared: &Arc<Shared>,
     stop: &mut watch::Receiver<bool>,
+    reconnect: &mut watch::Receiver<u64>,
     requests_only: bool,
+    ping_every: Duration,
+    pong_timeout: Duration,
 ) -> End {
     let mut url = match dial_url(&me.hub) {
         Ok(u) => u,
@@ -550,6 +592,7 @@ async fn link_once(
     let ws = tokio::select! {
         r = tokio::time::timeout(Duration::from_secs(30), dial) => r,
         _ = stop.changed() => return End::Stopped,
+        _ = reconnect.changed() => return End::Reconnect,
     };
     let ws = match ws {
         Err(_) => return End::Lost("the hub did not answer".into()),
@@ -566,7 +609,7 @@ async fn link_once(
         Ok(Ok((ws, _))) => ws,
     };
     if requests_only {
-        return request_feed(ws, shared, stop).await;
+        return request_feed(ws, shared, stop, reconnect, ping_every, pong_timeout).await;
     }
     let (mut sink, mut stream) = ws.split();
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<String>();
@@ -582,11 +625,28 @@ async fn link_once(
     *shared.out.lock().unwrap() = Some(out_tx.clone());
     shared.set_state("online", None);
     let mcp_session = Arc::new(AtomicU8::new(0));
+    let mut ping = tokio::time::interval(ping_every);
+    ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    ping.tick().await;
+    let mut last_rx = Instant::now();
     let end = loop {
         tokio::select! {
             _ = stop.changed() => {
                 let _ = sink.send(Message::Close(None)).await;
                 break End::Stopped;
+            }
+            _ = reconnect.changed() => {
+                let _ = sink.send(Message::Close(None)).await;
+                break End::Reconnect;
+            }
+            _ = ping.tick() => {
+                if last_rx.elapsed() > pong_timeout {
+                    let _ = sink.send(Message::Close(None)).await;
+                    break End::Lost("the hub stopped answering pings".into());
+                }
+                if sink.send(Message::Ping(Default::default())).await.is_err() {
+                    break End::Lost("the link broke".into());
+                }
             }
             Some(frame) = out_rx.recv() => {
                 if sink.send(Message::text(frame)).await.is_err() {
@@ -597,6 +657,7 @@ async fn link_once(
                 None => break End::Lost("the hub closed the link".into()),
                 Some(Err(e)) => break End::Lost(e.to_string()),
                 Some(Ok(Message::Text(text))) => {
+                    last_rx = Instant::now();
                     let shared = shared.clone();
                     let out = out_tx.clone();
                     let text = text.to_string();
@@ -607,6 +668,13 @@ async fn link_once(
                         }
                     });
                 }
+                Some(Ok(Message::Ping(_))) => {
+                    last_rx = Instant::now();
+                    // Flush the Pong tungstenite queued on the split stream even when the link is idle.
+                    if sink.flush().await.is_err() {
+                        break End::Lost("the link broke".into());
+                    }
+                }
                 Some(Ok(Message::Close(frame))) => {
                     if frame.as_ref().map(|f| f.code) == Some(CloseCode::from(CLOSE_REVOKED)) {
                         break End::Revoked;
@@ -614,8 +682,9 @@ async fn link_once(
                     break End::Lost(frame.map(|f| f.reason.to_string()).filter(|r| !r.is_empty())
                         .unwrap_or_else(|| "the hub closed the link".into()));
                 }
-                // Pings are answered by tungstenite itself, on the next write or read.
-                Some(Ok(_)) => {}
+                Some(Ok(_)) => {
+                    last_rx = Instant::now();
+                }
             },
         }
     };
@@ -629,15 +698,33 @@ async fn request_feed(
     mut ws: tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>,
     shared: &Arc<Shared>,
     stop: &mut watch::Receiver<bool>,
+    reconnect: &mut watch::Receiver<u64>,
+    ping_every: Duration,
+    pong_timeout: Duration,
 ) -> End {
     let feed = shared.chat_feed.as_ref().expect("only agents with a feed open this link");
+    let mut ping = tokio::time::interval(ping_every);
+    ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    ping.tick().await;
+    let mut last_rx = Instant::now();
     let end = loop {
         let message = tokio::select! {
             _ = stop.changed() => break End::Stopped,
+            _ = reconnect.changed() => break End::Reconnect,
+            _ = ping.tick() => {
+                if last_rx.elapsed() > pong_timeout {
+                    break End::Lost("the hub stopped answering pings".into());
+                }
+                if ws.send(Message::Ping(Default::default())).await.is_err() {
+                    break End::Lost("The requests link broke".into());
+                }
+                continue;
+            }
             message = ws.next() => message,
         };
         match message {
             Some(Ok(Message::Text(text))) => {
+                last_rx = Instant::now();
                 let Ok(frame) = serde_json::from_str::<Value>(&text) else { continue };
                 let Some(id) = frame.get("id") else { continue };
                 if frame["op"] != "device.chat_feed" || !frame["chats"].is_array() {
@@ -657,13 +744,21 @@ async fn request_feed(
                     break End::RestoreToolLink;
                 }
             }
+            Some(Ok(Message::Ping(_))) => {
+                last_rx = Instant::now();
+                if ws.flush().await.is_err() {
+                    break End::Lost("The requests link broke".into());
+                }
+            }
             Some(Ok(Message::Close(frame))) => {
                 if frame.as_ref().map(|f| f.code) == Some(CloseCode::from(CLOSE_REVOKED)) {
                     break End::Revoked;
                 }
                 break End::Lost("The hub closed the requests link".into());
             }
-            Some(Ok(_)) => {}
+            Some(Ok(_)) => {
+                last_rx = Instant::now();
+            }
             Some(Err(e)) => break End::Lost(e.to_string()),
             None => break End::Lost("The hub closed the requests link".into()),
         }
@@ -1176,5 +1271,85 @@ mod tests {
         assert_eq!(a, json!({"id": 5, "ok": true, "result": {"grants": {"clipboard": true}}}));
         assert_eq!(saved.lock().unwrap().clone().unwrap(), Grants { clipboard: true, ..Default::default() });
         assert!(handle(&shared, r#"{"event":"x"}"#).await.is_none());
+    }
+
+    #[tokio::test]
+    async fn reconnect_breaks_backoff_and_reestablishes_link() {
+        use tokio_tungstenite::accept_async;
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let shared = Shared::new(Grants::default(), Box::new(|_| {}), Box::new(|| {}));
+        let me = Identity {
+            id: "dv_reconn".into(),
+            hub: format!("http://{}", server.local_addr().unwrap()),
+            seed: [6; 32],
+            shell_version: "fixture".into(),
+        };
+        let (handle, task) = start(me, shared.clone());
+        let agent = tokio::spawn(task);
+        tokio::time::timeout(Duration::from_secs(6), async {
+            // First two connections drop right away so the link enters a multi-second backoff.
+            for _ in 0..2 {
+                let (socket, _) = server.accept().await.unwrap();
+                let mut ws = accept_async(socket).await.unwrap();
+                let _ = ws.next().await;
+                let _ = ws.close(None).await;
+            }
+            // Wait briefly for the link to settle into "waiting", then trigger manual reconnect.
+            loop {
+                if shared.status.lock().unwrap().state == "waiting" {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(15)).await;
+            }
+            let before = Instant::now();
+            handle.reconnect();
+            let (socket, _) = server.accept().await.unwrap();
+            assert!(before.elapsed() < Duration::from_secs(1), "reconnect waited for backoff");
+            let mut ws = accept_async(socket).await.unwrap();
+            let hello = ws.next().await.unwrap().unwrap().into_text().unwrap();
+            assert_eq!(serde_json::from_str::<Value>(&hello).unwrap()["event"], "device.hello");
+            handle.stop();
+            agent.await.unwrap();
+        })
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn silent_hub_is_dropped_by_keepalive_and_redialed() {
+        use tokio_tungstenite::accept_async;
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let shared = Shared::new(Grants::default(), Box::new(|_| {}), Box::new(|| {}));
+        let me = Identity {
+            id: "dv_keepalive".into(),
+            hub: format!("http://{}", server.local_addr().unwrap()),
+            seed: [7; 32],
+            shell_version: "fixture".into(),
+        };
+        let (handle, task) = start_with_keepalive(
+            me,
+            shared.clone(),
+            Duration::from_millis(40),
+            Duration::from_millis(120),
+        );
+        let agent = tokio::spawn(task);
+        tokio::time::timeout(Duration::from_secs(6), async {
+            // Accept the first socket and keep it open without reading pings (simulates a half-open network drop).
+            let (socket, _) = server.accept().await.unwrap();
+            let mut dead = accept_async(socket).await.unwrap();
+            let hello = dead.next().await.unwrap().unwrap().into_text().unwrap();
+            assert_eq!(serde_json::from_str::<Value>(&hello).unwrap()["event"], "device.hello");
+
+            // Keep `dead` alive without polling it so tungstenite never answers the client's pings.
+            let (socket2, _) = server.accept().await.unwrap();
+            drop(dead);
+            let mut live = accept_async(socket2).await.unwrap();
+            let hello2 = live.next().await.unwrap().unwrap().into_text().unwrap();
+            assert_eq!(serde_json::from_str::<Value>(&hello2).unwrap()["event"], "device.hello");
+            handle.stop();
+            agent.await.unwrap();
+        })
+        .await
+        .unwrap();
     }
 }

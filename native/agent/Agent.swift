@@ -420,6 +420,7 @@ private final class AgentSleepMove {
     private var notifier: io_object_t = 0
     private var port: IONotificationPortRef?
     private var fallback: NSObjectProtocol?
+    private var wakeObserver: NSObjectProtocol?
 
     init() {
         connection = IORegisterForSystemPower(Unmanaged.passUnretained(self).toOpaque(), &port, { ref, _, kind, argument in
@@ -444,9 +445,16 @@ private final class AgentSleepMove {
                 forName: NSWorkspace.willSleepNotification, object: nil, queue: nil
             ) { [queue] _ in queue.async { hl_agent_will_sleep() } }
         }
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: nil
+        ) { [queue] _ in
+            // Re-establish hub links immediately after wake instead of waiting on half-open sockets.
+            queue.async { _ = hl_agent_reconnect(nil) }
+        }
     }
 
     func stop() {
+        if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
         if let fallback { NSWorkspace.shared.notificationCenter.removeObserver(fallback) }
         if let port {
             IONotificationPortSetDispatchQueue(port, nil)

@@ -33,6 +33,8 @@ private struct Space: Decodable {
     let id: String
     let origin: String
     let online: Bool
+    let linkState: String?
+    let linkError: String?
     let paired: Bool
     let runtime: Bool?
     let tools: Bool?
@@ -256,8 +258,28 @@ final class AgentMenu: NSObject, NSMenuDelegate {
             let sub = NSMenu()
             sub.autoenablesItems = false
             item.submenu = sub
-            let status = space.online ? "На связи" : (space.paired ? "Нет соединения" : "Ожидает подключения")
+            let status: String
+            if state.paused {
+                status = "Локальный агент на паузе"
+            } else if space.online {
+                status = "На связи с хабом"
+            } else if !space.paired {
+                status = "Ожидает подключения"
+            } else if space.linkState == "connecting" {
+                status = "Подключение к хабу…"
+            } else if space.linkState == "revoked" {
+                status = "Отключено со стороны хаба"
+            } else if let err = space.linkError, !err.isEmpty {
+                status = "Нет связи с хабом: \(err)"
+            } else {
+                status = "Нет связи с хабом"
+            }
             sub.addItem(withTitle: status, action: nil, keyEquivalent: "")
+            if space.paired {
+                let retry = sub.addItem(withTitle: "Переподключить", action: #selector(reconnectSpace(_:)), keyEquivalent: "")
+                retry.target = self
+                retry.representedObject = space.id
+            }
             let notify = sub.addItem(withTitle: "Системные уведомления", action: #selector(toggleNotifications(_:)), keyEquivalent: "")
             notify.target = self
             notify.state = notifications.enabled(space.id) ? .on : .off
@@ -333,6 +355,12 @@ final class AgentMenu: NSObject, NSMenuDelegate {
 
     @objc private func resume() {
         hl_agent_pause(false)
+        updateIndicator()
+    }
+
+    @objc private func reconnectSpace(_ item: NSMenuItem) {
+        guard let workspace = item.representedObject as? String else { return }
+        _ = workspace.withCString { hl_agent_reconnect($0) }
         updateIndicator()
     }
 

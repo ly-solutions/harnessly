@@ -225,6 +225,25 @@ extern "C" fn hl_agent_pause(paused: bool) {
 }
 
 #[no_mangle]
+extern "C" fn hl_agent_reconnect(space: *const c_char) -> bool {
+    let Some(process) = PROCESS.get() else {
+        return false;
+    };
+    if space.is_null() {
+        process.registry.reconnect_all();
+        return true;
+    }
+    match read_string(space) {
+        Ok(id) if !id.is_empty() => process.registry.reconnect(&id),
+        Ok(_) => {
+            process.registry.reconnect_all();
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+#[no_mangle]
 extern "C" fn hl_agent_grant(request: *const c_char) -> bool {
     let Some(process) = PROCESS.get() else {
         return false;

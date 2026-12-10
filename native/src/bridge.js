@@ -109,6 +109,7 @@
     'hub.device.grants': function (a) { return invoke('device_set_grants', { grants: p(p(a).grants) }); },
     'hub.device.folder': function () { return invoke('device_choose_folder'); },
     'hub.device.forget': function () { return invoke('device_forget'); },
+    'hub.device.reconnect': function () { return invoke('device_reconnect'); },
   };
   /* schema:events */
   var events = {

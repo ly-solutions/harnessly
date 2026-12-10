@@ -248,6 +248,11 @@
       "doc": "Unpairs this computer here: the link stops and the key leaves the keychain (the page removes the device in the hub).",
       "params": {},
       "result": "{ paired: boolean; id?: string; hub?: string; grants: { screen?: boolean; browser?: boolean; files?: string[]; apps?: boolean; clipboard?: boolean }; link: { state: 'off' | 'connecting' | 'online' | 'waiting' | 'revoked'; error?: string; lastCall?: string }; screenPermission: boolean }"
+    },
+    "hub.device.reconnect": {
+      "doc": "Drops any stuck link or backoff sleep and immediately redials the hub for this paired computer.",
+      "params": {},
+      "result": "{ paired: boolean; id?: string; hub?: string; grants: { screen?: boolean; browser?: boolean; files?: string[]; apps?: boolean; clipboard?: boolean }; link: { state: 'off' | 'connecting' | 'online' | 'waiting' | 'revoked'; error?: string; lastCall?: string }; screenPermission: boolean }"
     }
   },
   "events": {

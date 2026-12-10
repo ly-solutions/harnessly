@@ -653,20 +653,61 @@ impl Registry {
 
     pub fn display(&self) -> Value {
         let state = self.state.lock().unwrap();
-        let spaces: Vec<Value> = state.entries.iter().map(|(id, entry)| json!({
-            "id": id, "origin": entry.origin, "grants": entry.grants,
-            "name": Url::parse(&entry.origin).ok().and_then(|url| url.host_str().map(str::to_owned)),
-            "chats": state.chat_feeds.get(id).map(|feed| feed.chats.as_slice()).unwrap_or_default(),
-            "limits": state.chat_feeds.get(id).map(|feed| feed.limits.as_slice()).unwrap_or_default(),
-            "inbox": state.chat_feeds.get(id).map(|feed| feed.inbox.as_slice()).unwrap_or_default(),
-            "desktopRequests": state.chat_feeds.get(id).map(|feed| feed.desktop_requests.as_slice()).unwrap_or_default(),
-            "feedReady": state.chat_feeds.contains_key(id),
-            "paired": entry.device.is_some(),
-            "deviceId": entry.device,
-            "tools": entry.tools_folder.is_some(),
-            "online": state.links.get(id).is_some_and(|(_, link)| link.status.lock().unwrap().state == "online"),
-        })).collect();
+        let spaces: Vec<Value> = state.entries.iter().map(|(id, entry)| {
+            let link_status = state.links.get(id).map(|(_, link)| link.status.lock().unwrap().clone());
+            let link_state = link_status.as_ref().map(|s| s.state.as_str()).unwrap_or("off");
+            let link_error = link_status.as_ref().and_then(|s| s.error.clone());
+            json!({
+                "id": id, "origin": entry.origin, "grants": entry.grants,
+                "name": Url::parse(&entry.origin).ok().and_then(|url| url.host_str().map(str::to_owned)),
+                "chats": state.chat_feeds.get(id).map(|feed| feed.chats.as_slice()).unwrap_or_default(),
+                "limits": state.chat_feeds.get(id).map(|feed| feed.limits.as_slice()).unwrap_or_default(),
+                "inbox": state.chat_feeds.get(id).map(|feed| feed.inbox.as_slice()).unwrap_or_default(),
+                "desktopRequests": state.chat_feeds.get(id).map(|feed| feed.desktop_requests.as_slice()).unwrap_or_default(),
+                "feedReady": state.chat_feeds.contains_key(id),
+                "paired": entry.device.is_some(),
+                "deviceId": entry.device,
+                "tools": entry.tools_folder.is_some(),
+                "online": link_state == "online",
+                "linkState": link_state,
+                "linkError": link_error,
+            })
+        }).collect();
         json!({"paused": state.paused, "spaces": spaces, "permissionRequests": Self::active_requests(&state, None)})
+    }
+
+    pub fn reconnect(self: &Arc<Self>, id: &str) -> bool {
+        let mut state = self.state.lock().unwrap();
+        let reconnected = if let Some((handle, _)) = state.links.get(id) {
+            handle.reconnect();
+            true
+        } else if state.entries.get(id).is_some_and(|e| e.device.is_some()) {
+            self.start(&mut state, id);
+            state.links.contains_key(id)
+        } else {
+            false
+        };
+        drop(state);
+        if reconnected {
+            #[cfg(all(target_os = "macos", not(test)))]
+            crate::mac::state_changed();
+        }
+        reconnected
+    }
+
+    pub fn reconnect_all(self: &Arc<Self>) {
+        let mut state = self.state.lock().unwrap();
+        let ids: Vec<String> = state.entries.keys().cloned().collect();
+        for id in ids {
+            if let Some((handle, _)) = state.links.get(&id) {
+                handle.reconnect();
+            } else if state.entries.get(&id).is_some_and(|e| e.device.is_some()) {
+                self.start(&mut state, &id);
+            }
+        }
+        drop(state);
+        #[cfg(all(target_os = "macos", not(test)))]
+        crate::mac::state_changed();
     }
 
     pub fn pause(&self, paused: bool) {
@@ -682,7 +723,10 @@ impl Registry {
                 *state.generations.entry(id).or_default() += 1;
             }
         }
-        for (_, link) in state.links.values() {
+        for (handle, link) in state.links.values() {
+            if !paused && link.status.lock().unwrap().state != "online" {
+                handle.reconnect();
+            }
             link.announce_mcp_tools();
         }
     }
@@ -919,5 +963,22 @@ mod tests {
         );
         assert_eq!(reserve_call(&root, "workspace-b", &call), Ok(()));
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn display_reports_link_state_and_reconnect_handles_missing_workspace() {
+        static ID: AtomicU64 = AtomicU64::new(0);
+        let root = std::env::temp_dir().join(format!(
+            "harnessly-agent-reconnect-{}-{}",
+            std::process::id(),
+            ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        let registry = Registry::open(root.clone(), Handle::current()).unwrap();
+        assert!(!registry.reconnect("00000000-0000-0000-0000-000000000000"));
+        registry.reconnect_all();
+        let view = registry.display();
+        assert_eq!(view["paused"], false);
+        assert_eq!(view["spaces"], json!([]));
+        let _ = fs::remove_dir_all(&root);
     }
 }

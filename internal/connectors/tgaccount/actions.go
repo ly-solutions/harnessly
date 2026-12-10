@@ -896,7 +896,7 @@ func actJoin(ctx context.Context, in connectors.Instance, args map[string]string
 		if !ok {
 			return connectors.Sayf("chat: a public group or channel (@username), or an invite link")
 		}
-		if _, err := api.ChannelsJoinChannel(ctx, channelOf(p)); err != nil {
+		if _, err := api.ChannelsJoinChannel(ctx, &tg.ChannelsJoinChannelRequest{Channel: channelOf(p)}); err != nil {
 			return err
 		}
 		out = connectors.Result{Text: "Joined " + chatName(b, id)}

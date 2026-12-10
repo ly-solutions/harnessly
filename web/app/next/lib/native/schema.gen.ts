@@ -79,6 +79,8 @@ export interface NativeMethods {
   'hub.device.folder': { params: Record<string, never>; result: { paired: boolean; id?: string; hub?: string; grants: { screen?: boolean; browser?: boolean; files?: string[]; apps?: boolean; clipboard?: boolean }; link: { state: 'off' | 'connecting' | 'online' | 'waiting' | 'revoked'; error?: string; lastCall?: string }; screenPermission: boolean } };
   /** Unpairs this computer here: the link stops and the key leaves the keychain (the page removes the device in the hub). */
   'hub.device.forget': { params: Record<string, never>; result: { paired: boolean; id?: string; hub?: string; grants: { screen?: boolean; browser?: boolean; files?: string[]; apps?: boolean; clipboard?: boolean }; link: { state: 'off' | 'connecting' | 'online' | 'waiting' | 'revoked'; error?: string; lastCall?: string }; screenPermission: boolean } };
+  /** Drops any stuck link or backoff sleep and immediately redials the hub for this paired computer. */
+  'hub.device.reconnect': { params: Record<string, never>; result: { paired: boolean; id?: string; hub?: string; grants: { screen?: boolean; browser?: boolean; files?: string[]; apps?: boolean; clipboard?: boolean }; link: { state: 'off' | 'connecting' | 'online' | 'waiting' | 'revoked'; error?: string; lastCall?: string }; screenPermission: boolean } };
 }
 
 /** Each event a desktop shell sends the page, with what it carries. */
@@ -140,6 +142,7 @@ export const NATIVE_METHODS: readonly NativeMethod[] = [
   'hub.device.grants',
   'hub.device.folder',
   'hub.device.forget',
+  'hub.device.reconnect',
 ];
 export const NATIVE_EVENTS: readonly NativeEvent[] = [
   'notify.action',

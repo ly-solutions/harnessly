@@ -70,6 +70,7 @@ const BRIDGE_PERMISSIONS: &[&str] = &[
     "allow-device-set-grants",
     "allow-device-choose-folder",
     "allow-device-forget",
+    "allow-device-reconnect",
 ];
 
 struct Shell {
@@ -831,6 +832,8 @@ pub fn run() {
             device::device_choose_folder,
             #[cfg(desktop)]
             device::device_forget,
+            #[cfg(desktop)]
+            device::device_reconnect,
         ])
         .setup(|app| {
             let handle = app.handle().clone();
