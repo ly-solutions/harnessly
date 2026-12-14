@@ -553,12 +553,22 @@ func TestPublicURLWithAPath(t *testing.T) {
 
 func TestTrustSwitchesAreOffByDefault(t *testing.T) {
 	c, err := Load(env(map[string]string{"HUB_PUBLIC_URL": "http://h"}))
-	if err != nil || c.MachineTrust || c.OIDCEmailTrusted {
+	if err != nil || c.MachineTrust || c.MachineAutoTrust || c.OIDCEmailTrusted {
 		t.Fatalf("defaults: %v %+v", err, c)
 	}
 	c, err = Load(env(map[string]string{"HUB_PUBLIC_URL": "http://h", "HUB_MACHINE_TRUST": "on", "HUB_OIDC_EMAIL_TRUSTED": "on"}))
 	if err != nil || !c.MachineTrust || !c.OIDCEmailTrusted {
 		t.Fatalf("on: %v %+v", err, c)
+	}
+}
+
+func TestAutoTrustRequirements(t *testing.T) {
+	for key, value := range map[string]string{"HUB_MACHINE_AUTO_TRUST": "maybe", "HUB_MACHINE_TRUST": "off", "HUB_SIGNUP": "open", "HUB_RUNTIME_DOMAIN": "runtime.example.net"} {
+		settings := map[string]string{"HUB_PUBLIC_URL": "http://h", "HUB_SIGNUP": "invite", "HUB_MACHINE_TRUST": "on", "HUB_MACHINE_AUTO_TRUST": "on"}
+		settings[key] = value
+		if _, err := Load(env(settings)); err == nil || !strings.Contains(err.Error(), "HUB_MACHINE_AUTO_TRUST") {
+			t.Errorf("%s=%s: %v", key, value, err)
+		}
 	}
 }
 

@@ -1030,3 +1030,28 @@ func TestAgentBrowserSocketThroughHub(t *testing.T) {
 		t.Fatalf("anonymous: %v %v", res, err)
 	}
 }
+
+func TestAutoTrustNewMemberMachine(t *testing.T) {
+	f := setup(t, hubtest.Env("HUB_ADMIN_EMAILS", "owner@example.com"), hubtest.Env("HUB_SIGNUP", "invite"), hubtest.Env("HUB_MACHINE_TRUST", "on"), hubtest.Env("HUB_MACHINE_AUTO_TRUST", "on"))
+	const email = "member@example.com"
+	if r := f.owner.Do("POST", "/api/spaces/"+f.spaceID+"/invites", map[string]any{"emails": []string{email}}); r.Code != 201 {
+		t.Fatal(r)
+	}
+	member := f.s.SignIn(email)
+	space, _ := member.NewSpace("Team")
+	id := member.Machine(space, f.runtime()).MachineID
+	by, _, ok, err := f.s.DB.S().MachineTrust(t.Context(), id)
+	if err != nil || !ok || by != "" {
+		t.Fatalf("automatic trust: by=%q ok=%v err=%v", by, ok, err)
+	}
+	path := "/api/machines/" + id
+	if r := member.Do("GET", path+"/open", nil); r.Code != 200 {
+		t.Fatal(r)
+	}
+	if r := member.Do("DELETE", path+"/trust", nil); r.Code != 200 {
+		t.Fatal(r)
+	}
+	if r := member.Do("GET", path+"/open", nil); r.Code != 403 || r.Err() != "machine_untrusted" {
+		t.Fatalf("revoked machine: %s", r)
+	}
+}

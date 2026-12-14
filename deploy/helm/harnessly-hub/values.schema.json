@@ -88,6 +88,7 @@
     "orgs": { "enum": ["off", "on"] },
     "featuresDefault": { "type": "array", "items": { "type": "string" } },
     "machineTrust": { "type": "boolean" },
+    "machineAutoTrust": { "type": "boolean" },
     "oidcEmailTrusted": { "type": "boolean" },
     "edition": { "enum": ["self-hosted", "cloud"] },
     "passkey": { "type": "boolean" },
