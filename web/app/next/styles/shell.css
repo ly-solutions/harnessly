@@ -2124,3 +2124,25 @@ html:has(.hx-app) body {
 [data-play='0'] .hx-stage[data-phase='chat'] > :not(.hx-side, .hx-side__scrim, .hx-side-below) {
   opacity: 0;
 }
+
+.hx-approval {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--hx-space-3);
+  margin: var(--hx-space-3) auto;
+  padding: var(--hx-space-3);
+  max-width: min(560px, 90%);
+  text-align: left;
+  border: 1px solid currentColor;
+  border-radius: 14px;
+  pointer-events: auto;
+  color: var(--hx-fg-2);
+}
+.hx-approval > div {
+  flex: 1 1 220px;
+  overflow-wrap: anywhere;
+}
+.hx-approval .hx-hello__resume {
+  margin: 0;
+}

@@ -391,6 +391,7 @@ export type HubMachine = {
   // registered those keys and may still control it. Absent: an older hub
   awaitsOwner?: { heldBy: PersonRef | null } | null;
   problems: MachineProblem[];
+  runtime?: 'ready' | 'needs_trust' | 'blocked';
   opensRuntime?: boolean; // false: the hub only observes the machine and cannot open its runtime (absent: an older hub)
   canSeeDebug?: boolean; // the viewer may read its openings for debugging (GET /api/machines/{id}/debug); absent: an older hub
   accessLevels?: boolean; // the viewer may open it to someone only to watch (level «view»); absent: an older hub

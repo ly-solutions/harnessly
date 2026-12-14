@@ -338,6 +338,7 @@ export const hubMachine = obj({
   owner: opt(nullable(personRef)),
   awaitsOwner: opt(nullable(obj({ heldBy: nullable(personRef) }))),
   problems: arr(lit('offline', 'idle_week', 'agent_old', 'disk_low', 'login_expired', 'disabled')),
+  runtime: opt(lit('ready', 'needs_trust', 'blocked')),
   opensRuntime: opt(bool),
   canSeeDebug: opt(bool),
   accessLevels: opt(bool),

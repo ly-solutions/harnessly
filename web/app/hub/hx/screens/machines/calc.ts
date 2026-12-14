@@ -632,7 +632,11 @@ export const canOpen = (m: OrgMachine): boolean =>
 export type StepFilter = 'all' | 'step' | 'ready' | 'mine';
 
 /** A machine that needs a step from a person: not reachable, switched off, or with an outdated runner. */
-export const needsStep = (m: OrgMachine): boolean => rowSt(m) === 'off' || m.runnerOutdated;
+export const needsApproval = (m: OrgMachine): boolean =>
+  m.runtime === 'needs_trust' && m.state !== 'disabled' && m.opensRuntime !== false;
+
+export const needsStep = (m: OrgMachine): boolean =>
+  needsApproval(m) || m.runtime === 'blocked' || rowSt(m) === 'off' || m.runnerOutdated;
 
 export const isMine = (m: OrgMachine, userId: string): boolean =>
   m.mine === true || (m.ownerId != null && m.ownerId === userId);
@@ -694,6 +698,16 @@ export const machineSignals = (groups: readonly MachineGroup[], now: number): Ma
   const out: MachineSignal[] = [];
   for (const m of groups.flatMap((g) => g.machines)) {
     const who = m.kind === 'personal' && m.ownerName ? `Владелец — ${m.ownerName}. ` : '';
+    if (needsApproval(m)) {
+      out.push({
+        id: `trust-${m.id}`,
+        machineId: m.id,
+        tone: 'warn',
+        title: `${m.name} ждёт подтверждения`,
+        detail: `${who}До подтверждения администратором машина недоступна в рабочем пространстве.`,
+        action: 'Проверить машину',
+      });
+    }
     if (m.awaitsOwner && m.mine) {
       out.push({
         id: `accept-${m.id}`,

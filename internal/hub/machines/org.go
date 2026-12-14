@@ -88,7 +88,8 @@ type HubMachine struct {
 	Problems    []string         `json:"problems"`
 	// OpensRuntime is false for a machine whose own policy keeps the hub out of its runtime (an observed machine run by
 	// a cluster of its own): the hub lists it, but «Открыть» has nowhere to lead.
-	OpensRuntime bool `json:"opensRuntime"`
+	OpensRuntime bool   `json:"opensRuntime"`
+	Runtime      string `json:"runtime"`
 	// Cloud is what the machine runs on, as its provider says; null when the hub knows no server of it.
 	Cloud *CloudView `json:"cloud"`
 	// Hardware is what the machine said it is made of; null when it said nothing.
@@ -266,6 +267,10 @@ func (s *Service) HubMachines(ctx context.Context, st store.Store, ms []store.Ma
 		}
 		h.Problems = s.problems(m, h.Status, last, now)
 		h.OpensRuntime = opensRuntime(m)
+		h.Runtime, err = s.runtimeState(ctx, m)
+		if err != nil {
+			return nil, err
+		}
 		h.ActiveOps = []OpView{}
 		out = append(out, h)
 	}

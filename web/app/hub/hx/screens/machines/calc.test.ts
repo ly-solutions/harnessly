@@ -8,6 +8,9 @@ import type {
   OrgMachine,
 } from '../../../org/api/machines';
 import {
+  machineSignals,
+  needsApproval,
+  needsStep,
   applyOverlay,
   readiness,
   readyHeadline,
@@ -601,4 +604,20 @@ describe('readiness (GitHub #120)', () => {
     expect(rows.find((r) => r.key === 'workspace')?.tone).toBe('unknown');
     expect(rows.find((r) => r.key === 'access')?.text).toContain('не подтверждена');
   });
+});
+
+it('counts runtime trust separately from registration and accepting ownership', () => {
+  const m = machine({ state: 'online', runtime: 'needs_trust' });
+  expect(needsStep(m)).toBe(true);
+  expect(machineSignals([group({}, [m])], NOW)).toMatchObject([
+    { machineId: m.id, action: 'Проверить машину' },
+  ]);
+  for (const x of [
+    { pending: true },
+    { awaitsOwner: { heldBy: null } },
+    { runtime: 'blocked' as const },
+    { runtime: 'ready' as const },
+  ])
+    expect(needsApproval(machine(x))).toBe(false);
+  expect(needsApproval({ ...m, state: 'disabled' })).toBe(false);
 });

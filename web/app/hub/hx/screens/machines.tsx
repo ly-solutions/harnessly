@@ -10,6 +10,7 @@ import { orgErrorText } from '../../org/api/errors';
 import { Btn } from '../ui';
 import { Titles } from '../shell';
 import { ConnectPage, readAdd, useAddUrl } from './machines/connect';
+import { needsApproval } from './machines/calc';
 import { MachineDrawer } from './machines/drawer';
 import { OpenCtx, useOpenMachine } from './machines/open';
 import { MemberSkeleton, MemberView } from './machines/member-view';
@@ -27,7 +28,7 @@ const Screen = () => {
   const url = useDrawerUrl();
   const list = useMachineList();
   const add = useAddUrl(readAdd(useLocation().search));
-  const ws = useOpenMachine();
+  const ws = useOpenMachine(list.refresh);
 
   // The card stays mounted while it slides away, and a fresh one is mounted every time a machine is opened.
   const [card, setCard] = useState<{ m: string | null; shown: string | null; n: number }>({
@@ -45,6 +46,7 @@ const Screen = () => {
   const adding = add.adding && canAdd;
   const data = list.data;
   const all = data ? data.groups.flatMap((g) => g.machines) : [];
+  const approvals = all.filter((m) => needsApproval(m) && m.canAdmin);
   const title = 'Машины';
   const addable = org ? shell.tenants : [scope.tenant];
   const hint = card.shown ? (all.find((m) => m.id === card.shown) ?? null) : null;
@@ -132,6 +134,22 @@ const Screen = () => {
             ? { action: 'Открыть для отладки', onAction: () => url.open(ws.error!.id) }
             : {})}
         />
+      )}
+      {!member && approvals.length > 0 && (
+        <section className="hxa__msg hxa__trust" data-tone="warn" aria-label="Подтверждение машин">
+          <div className="hxa__stack">
+            <strong>Ждут подтверждения · {approvals.length}</strong>
+            <span>Проверьте владельца каждой машины перед подтверждением.</span>
+            {approvals.map((m) => (
+              <div className="row" key={m.id}>
+                <Btn size="sm" variant="outline" onClick={() => url.open(m.id)}>
+                  {m.name}
+                </Btn>
+                <span className="mut sm">{m.ownerName ?? m.tenantName}</span>
+              </div>
+            ))}
+          </div>
+        </section>
       )}
       <TbotJoins />
       <span className="hx-part-mark" data-hx-part="machines" aria-hidden="true" />

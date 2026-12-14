@@ -103,6 +103,7 @@ export const orgMachineOf = (raw: HubMachine, view: OrgView): OrgMachine => {
     os: hw?.os || null,
     rent: rent ? { provider: rent.provider, plan: rent.plan, price: rent.price } : null,
     managed: x.managed ?? null,
+    runtime: m.runtime,
     opensRuntime: m.opensRuntime ?? true,
     pending: m.status === 'pending',
     host: m.hostname || undefined,

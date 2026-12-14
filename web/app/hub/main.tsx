@@ -1,3 +1,4 @@
+import { StartupBoundary } from '../startup';
 import '@fontsource-variable/inter';
 import '@kit';
 import './hub.css';
@@ -21,9 +22,11 @@ const mount = (env: HubEnv) => {
   if (!root) return;
   createRoot(root).render(
     <StrictMode>
-      <EnvProvider env={env}>
-        <App />
-      </EnvProvider>
+      <StartupBoundary>
+        <EnvProvider env={env}>
+          <App />
+        </EnvProvider>
+      </StartupBoundary>
     </StrictMode>,
   );
 };
