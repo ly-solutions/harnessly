@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { OrgApi } from '../../../org/api';
+import { OrgApiError } from '../../../org/api/errors';
 import { machinesMock } from '../../../org/mock/machines';
 import type { Role } from '../../../org/types';
 
@@ -20,12 +21,14 @@ vi.mock('../../../lib/hooks', () => ({ useNow: () => Date.now() }));
 
 import { MachineDrawer } from './drawer';
 
-const open = async (role: Role, debug?: () => Promise<unknown>) => {
+const open = async (role: Role, debug?: () => Promise<unknown>, online = false) => {
   const api = machinesMock({ role }) as unknown as OrgApi;
   if (debug) (api as unknown as { debugOpenings: () => Promise<unknown> }).debugOpenings = debug;
   state.api = api;
   const list = await api.machinesList('acme', { scope: 'all' });
-  const id = list.groups[0]?.machines[0]?.id ?? '';
+  const id = online
+    ? list.groups.flatMap((g) => g.machines).find((m) => m.state === 'online')!.id
+    : (list.groups[0]?.machines[0]?.id ?? '');
   const setDlg = vi.fn();
   render(
     <MachineDrawer
@@ -59,6 +62,18 @@ describe('machine card: transfer to another tenant', () => {
 });
 
 describe('machine card: the openings for debugging', () => {
+  it('asks for a reason when opening another person’s machine is restricted', async () => {
+    await open('admin', undefined, true);
+    const request = vi
+      .spyOn(state.api, 'openMachine')
+      .mockRejectedValue(new OrgApiError('own_work', 'own work'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Управление' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Открыть машину' }));
+    expect(await screen.findByLabelText('Причина отладки')).toBeTruthy();
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: /Открыть для отладки/ }).hasAttribute('disabled')).toBe(true);
+  });
+
   // The hub lists them to the machine's creator and to who manages the tenant (canSeeDebug); anyone else got 403.
   it('asks for them when the hub says the viewer may see them', async () => {
     const debug = vi.fn(async () => []);

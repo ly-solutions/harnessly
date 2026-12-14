@@ -10,7 +10,7 @@ import { Btn, Drawer, Icon } from '../../ui';
 import { AcceptMachine } from './accept';
 import { AccessSection } from './access';
 import { BuilderSection } from './builder';
-import { cardSub, cleanName, statusOf } from './calc';
+import { canOpen, cardSub, cleanName, statusOf } from './calc';
 import { MachineDialogs } from './dialogs';
 import { DebugLog, DebugPanel } from './debug';
 import { type OpenMachine, useOpenMachine } from './open';
@@ -538,6 +538,11 @@ export const MachineDrawer = ({
             <div className="sec">
               <h4>Действия</h4>
               <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+                {m.canManage && canOpen(m) && (
+                  <Btn variant="outline" size="sm" busy={ws.busyId === id} onClick={() => void ws.open(id)}>
+                    Открыть машину
+                  </Btn>
+                )}
                 {m.canAdmin && renaming === null && busy == null && (
                   <Btn variant="outline" size="sm" onClick={() => setRenaming(m.name)}>
                     Переименовать
