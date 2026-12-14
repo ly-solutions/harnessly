@@ -368,7 +368,7 @@ these routes answer 404 `not_enabled` (the proxy: 404 `not_found`).
 
 | Method, path | Who | Response |
 | --- | --- | --- |
-| `GET /api/me/machines` | signed in | `{machines: [{id, name, host, online, status, lastSeenAt, orgId, orgName, tenantId, tenant}]}` |
+| `GET /api/me/machines` | signed in | `{machines: [{id, name, host, online, status, lastSeenAt, orgId, orgName, tenantId, tenant}]}`. With `?approval=1`, the optional `awaitingApproval` array lists only the viewer’s own machines waiting for trust as `{id, name}`. They remain outside `machines`. |
 | `GET /api/v2/machines` | signed in | the same list as the runtime's `Machine[]` (`reach`, `lastSeenAt`, `orgName`, `tenant`) |
 | `GET /api/v2/machines/events` | signed in | `text/event-stream`: `event: fleet`, `data: {}` when the answer of `GET /api/v2/machines` may have changed for this person (a machine of a space they see was added, removed, renamed, switched on or off, or went on or off line; they joined or left a space, or their role changed). It carries nothing else: the page reads the list again. A comment line every 20 seconds keeps it open. The bus is one process's: with several replicas a page hears only the changes made on its own replica, and reads the list when its tab comes back into view |
 | `ANY /api/v2/…?machine=<id>` | signed in | the runtime's own `/api/v2/…` on that machine through its agent tunnel; sockets too |

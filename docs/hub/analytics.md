@@ -521,7 +521,9 @@ As built (machines):
   first, then by name. A row is computed from what the hub holds: `status` from the link, `lastActiveAt` and
   `chatsRunning` from the top-level `live` sessions of the machine (running: not ended and moved in the last 15
   minutes), `people` from those sessions of the last 30 days, `access` from the new `machine_access` table (migration
-  `0010_machines.sql`; empty means the whole tenant). `opensRuntime` is false when the machine's last policy refused
+  `0010_machines.sql`; empty means the whole tenant). The optional `runtime` field uses the same trust states as
+  the machine card (`ready`, `needs_trust`, `blocked`), independently of the connection status.
+  `opensRuntime` is false when the machine's last policy refused
   runtime sessions (a machine the hub only watches): the page hides «Открыть» and `…/open` answers 409 `observe_only`
  . `awaitsOwner` (`{ heldBy: PersonRef | null }`) is set while the owner has not accepted the keys the
   machine holds ([Whose keys](machine.md#whose-keys)), else null.

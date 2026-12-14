@@ -115,7 +115,7 @@ export const MachineDrawer = ({
     const off = m.state === 'offline' || m.state === 'disabled';
     // The hub knows only whether the machine answers: before that it is at the first step, after it all are done.
     const setup = d.setup ?? null;
-    const needsTrust = !off && setup?.runtime === 'needs_trust';
+    const needsTrust = !off && (setup?.runtime ?? m.runtime) === 'needs_trust';
     const preparing = !off && !needsTrust && setup?.env != null && setup.env.applied < setup.env.total;
     const copyCmd = () => {
       void navigator.clipboard?.writeText(START_CMD).then(

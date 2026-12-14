@@ -150,6 +150,17 @@ func denied(err error) bool {
 // fleet is every machine the person may open now, across the organizations, oldest first within a tenant. onHub keeps
 // only the machines that may answer on the hub's own origin (the workspace, workspace.go), in either mode.
 func (s *Service) fleet(ctx context.Context, userID string, onHub bool) ([]FleetMachine, error) {
+	return s.fleetWithApproval(ctx, userID, onHub, nil)
+}
+
+type approvalNotice struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// Only the owner gets a notice, after the usual membership and access checks.
+// These machines never enter the routable fleet.
+func (s *Service) fleetWithApproval(ctx context.Context, userID string, onHub bool, waiting *[]approvalNotice) ([]FleetMachine, error) {
 	st := s.db.S()
 	byID, orgName, err := s.fleetSpaces(ctx, userID)
 	if err != nil {
@@ -181,6 +192,9 @@ func (s *Service) fleet(ctx context.Context, userID string, onHub bool) ([]Fleet
 				continue
 			}
 			if _, err := s.admit(ctx, userID, m.ID); err != nil {
+				if waiting != nil && errors.Is(err, httpx.ErrMachineUntrusted) && m.CreatedBy == userID && s.cfg.MachineTrust && !s.cfg.SubdomainMode() {
+					*waiting = append(*waiting, approvalNotice{ID: m.ID, Name: m.Name})
+				}
 				if denied(err) {
 					continue // no access, an untrusted machine: it is not there for this person
 				}
@@ -223,11 +237,20 @@ func (s *Service) fleet(ctx context.Context, userID string, onHub bool) ([]Fleet
 }
 
 func (s *Service) meMachines(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
-	list, err := s.fleet(r.Context(), p.User.ID, false)
+	var notices []approvalNotice
+	var waiting *[]approvalNotice
+	if r.URL.Query().Get("approval") == "1" {
+		waiting = &notices
+	}
+	list, err := s.fleetWithApproval(r.Context(), p.User.ID, false, waiting)
 	if err != nil {
 		return err
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"machines": list})
+	body := map[string]any{"machines": list}
+	if len(notices) > 0 {
+		body["awaitingApproval"] = notices
+	}
+	httpx.WriteJSON(w, http.StatusOK, body)
 	return nil
 }
 

@@ -4,7 +4,7 @@ import type { MachinesList, OrgMachine } from '../../../org/api/machines';
 import { plural } from '../../../org/format/machines';
 import { Btn, Icon } from '../../ui';
 import { AcceptMachine } from './accept';
-import { hwLine } from './calc';
+import { hwLine, needsApproval } from './calc';
 import { useOpenMachine } from './open';
 import { ErrorRow } from './parts';
 
@@ -56,12 +56,18 @@ export const MemberView = ({
                 </span>
                 <span className="hb-mrow__t">
                   <b>{m.name}</b>
-                  <small>{memberMeta(m)}</small>
+                  <small>
+                    {needsApproval(m)
+                      ? 'Машина не подтверждена. Обратитесь к администратору пространства.'
+                      : m.runtime === 'blocked'
+                        ? 'Открытие запрещено настройками хаба'
+                        : memberMeta(m)}
+                  </small>
                 </span>
                 <span className="hb-live" data-live={on ? '1' : '0'}>
                   {on ? 'на связи' : 'не на связи'}
                 </span>
-                {m.opensRuntime !== false && (
+                {m.opensRuntime !== false && !needsApproval(m) && m.runtime !== 'blocked' && (
                   <Btn
                     variant={on ? 'primary' : 'outline'}
                     size="sm"

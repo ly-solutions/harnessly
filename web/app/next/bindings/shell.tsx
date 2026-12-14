@@ -117,6 +117,7 @@ import LookSheet from '@/next/features/looks/look-sheet';
 import QuietChat from '@/next/bindings/quiet-chat';
 import { PHONE_QUERY } from '@/next/features/shell/gestures';
 import Greeting from '@/next/features/shell/greeting';
+import { ApprovalNotice } from './approval-notice';
 import { MachineSetup } from '@/next/bindings/machine-setup';
 import HomeTools, { type IHomeTool } from '@/next/features/shell/home-tools';
 import { PeopleBlock } from '@/next/bindings/asks';
@@ -1971,10 +1972,13 @@ const Shell = ({ owner }: IShellProps) => {
           onResume={resumeDialog.show}
           into={into}
           setup={
-            <MachineSetup
-              machine={startOn}
-              onOpenSafe={() => openScreen({ kind: ROUTE.settings, section: 'env' })}
-            />
+            <>
+              <ApprovalNotice />
+              <MachineSetup
+                machine={startOn}
+                onOpenSafe={() => openScreen({ kind: ROUTE.settings, section: 'env' })}
+              />
+            </>
           }
           composer={(hello) => (
             <HomeComposer

@@ -35,6 +35,7 @@
         "name": "Борис"
       },
       "problems": ["offline"],
+      "runtime": "ready",
       "opensRuntime": true,
       "canSeeDebug": true,
       "cloud": null,
@@ -66,6 +67,7 @@
       "access": [],
       "owner": null,
       "problems": ["disabled"],
+      "runtime": "ready",
       "opensRuntime": true,
       "canSeeDebug": true,
       "cloud": null,
@@ -107,6 +109,7 @@
       ],
       "owner": null,
       "problems": [],
+      "runtime": "ready",
       "opensRuntime": true,
       "canSeeDebug": true,
       "cloud": {
@@ -201,6 +204,7 @@
       ],
       "owner": null,
       "problems": [],
+      "runtime": "ready",
       "opensRuntime": true,
       "canSeeDebug": true,
       "cloud": null,

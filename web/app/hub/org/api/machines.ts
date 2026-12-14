@@ -112,6 +112,8 @@ export interface OrgMachine {
   /** The rented server: who rents it, which plan and what the provider charges. Absent on a laptop. */
   rent?: { provider: string; plan: string; price: Money | null } | null;
   managed?: MachineManaged | null;
+  /** Trust on the hub origin, independent of the agent connection. */
+  runtime?: 'ready' | 'needs_trust' | 'blocked';
   /** False when the hub only observes the machine: there is no runtime of it to open here. */
   opensRuntime?: boolean;
   /** The hostname the machine reported; machines of one server share it. */

@@ -381,3 +381,30 @@ func TestWorkspaceLetsASandboxedStoreBoardLoadItsFiles(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkspaceApprovalNotice(t *testing.T) {
+	w := setupWorkspace(t, fleetOn, hubtest.Env("HUB_MACHINE_TRUST", "on"))
+	owner := w.s.SignIn("member@example.com")
+	space, _ := owner.NewSpace("Team")
+	guest := w.s.SignIn("guest@example.com")
+	owner.Join(space, guest)
+	id := owner.Machine(space, pageRuntime("Gamma")).MachineID
+	check := func(p *hubtest.Person, want int) {
+		t.Helper()
+		r := p.Do("GET", "/api/me/machines?approval=1", nil)
+		var got struct {
+			AwaitingApproval []struct{ ID string }
+			Machines         []struct{ ID string }
+		}
+		r.JSON(&got)
+		if r.Code != 200 || len(got.AwaitingApproval) != want || (want == 1 && (got.AwaitingApproval[0].ID != id || len(got.Machines) != 0)) {
+			t.Fatalf("approval list: %s", r)
+		}
+	}
+	check(owner, 1)
+	check(guest, 0)
+	if r := owner.Do("POST", "/api/machines/"+id+"/trust", map[string]string{}); r.Code != 200 {
+		t.Fatal(r)
+	}
+	check(owner, 0)
+}

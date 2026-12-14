@@ -17,7 +17,7 @@ export interface OpenMachine {
   clear: () => void;
 }
 
-export const useOpenMachine = (): OpenMachine => {
+export const useOpenMachine = (onTrusted?: () => void): OpenMachine => {
   const { api } = useOrg();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<OpenMachine['error']>(null);
@@ -49,6 +49,7 @@ export const useOpenMachine = (): OpenMachine => {
       return;
     }
     setBusyId(null);
+    onTrusted?.();
     await open(id);
   };
   const debug = async (id: string, reason: string) => {
