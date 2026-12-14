@@ -275,6 +275,8 @@ func (s *Service) register(w http.ResponseWriter, r *http.Request) error {
 			return httpx.New(http.StatusForbidden, "member_machines_off", "Участники не подключают свои машины: этим кодом можно только переподключить свою")
 		}
 	}
+	// Do not re-grant revoked trust on rekey, or trust an unclaimed local machine.
+	autoTrust := s.cfg.MachineAutoTrust && !again && !code.Local && m.SpaceID != "" && m.CreatedBy != ""
 	var replaced []string
 	err = s.db.Tx(ctx, func(st store.Store) error {
 		if ok, err := st.ConsumeRegCode(ctx, hash, m.ID, now); err != nil {
@@ -297,7 +299,14 @@ func (s *Service) register(w http.ResponseWriter, r *http.Request) error {
 				return err
 			}
 		}
-		return st.CreateMachine(ctx, &m)
+		if err := st.CreateMachine(ctx, &m); err != nil {
+			return err
+		}
+		if autoTrust {
+			// No human approved this machine. A normal trust row keeps revocation effective.
+			return st.TrustMachine(ctx, m.ID, "", now)
+		}
+		return nil
 	})
 	if store.IsUnique(err) {
 		return httpx.Conflict("key_taken", "Эта машина уже зарегистрирована")
@@ -319,6 +328,9 @@ func (s *Service) register(w http.ResponseWriter, r *http.Request) error {
 	}
 	s.auth.Audit(ctx, code.CreatedBy, action, r, m.ID+" "+m.Profile+" "+m.Via)
 
+	if autoTrust {
+		s.auth.Audit(ctx, code.CreatedBy, "machine_auto_trusted", r, m.ID)
+	}
 	res := hubproto.RegisterResponse{MachineID: m.ID, DialURL: DialURL(s.cfg.AgentURL), RuntimeBasePath: "/m/" + m.ID, HubURL: s.cfg.AgentURL}
 	if m.SpaceID != "" {
 		sp, err := s.db.S().SpaceByID(ctx, m.SpaceID)

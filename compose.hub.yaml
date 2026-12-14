@@ -70,6 +70,7 @@ services:
       # Without HUB_RUNTIME_DOMAIN a machine's page runs on the hub's own origin; an owner of a space may trust a machine
       # that an administrator did not connect (docs/hub/api.md, «Trusting a machine»).
       HUB_MACHINE_TRUST: ${HUB_MACHINE_TRUST:-on}
+      HUB_MACHINE_AUTO_TRUST: ${HUB_MACHINE_AUTO_TRUST:-off}
       # Mail for sign-in codes and invitations. Empty: the code is written to the log, marked DEV, which a hub on https
       # refuses unless HUB_MAIL_LOG=allow.
       HUB_SMTP_URL: ${HUB_SMTP_URL:-}

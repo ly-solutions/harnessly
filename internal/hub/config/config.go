@@ -258,6 +258,8 @@ type Config struct {
 	// MachineTrust (HUB_MACHINE_TRUST=on) lets an owner of a space trust a machine to run on the hub's own origin when
 	// the hub has no HUB_RUNTIME_DOMAIN; off: only machines an instance administrator connected open there.
 	MachineTrust bool
+	// MachineAutoTrust grants revocable trust at first registration on an invite-only path-mode hub.
+	MachineAutoTrust bool
 	// OIDCEmailTrusted (HUB_OIDC_EMAIL_TRUSTED=on) takes the email of an OpenID Connect provider as verified even when
 	// the provider does not say email_verified: for a provider the operator runs or trusts. It is how the
 	// first person to sign in through it becomes the administrator of a fresh installation that names none.
@@ -888,6 +890,16 @@ func Load(lookup func(string) (string, bool)) (*Config, error) {
 	case "off", "false", "0", "no":
 	default:
 		bad("HUB_MACHINE_TRUST must be on or off")
+	}
+	switch strings.ToLower(def("HUB_MACHINE_AUTO_TRUST", "off")) {
+	case "on", "true", "1", "yes":
+		if !c.MachineTrust || c.SubdomainMode() || c.Signup != SignupInvite {
+			bad("HUB_MACHINE_AUTO_TRUST requires HUB_MACHINE_TRUST=on, HUB_SIGNUP=invite and no HUB_RUNTIME_DOMAIN")
+		}
+		c.MachineAutoTrust = true
+	case "off", "false", "0", "no":
+	default:
+		bad("HUB_MACHINE_AUTO_TRUST must be on or off")
 	}
 	switch strings.ToLower(def("HUB_REPLICAS", "off")) {
 	case "on", "true", "1", "yes":

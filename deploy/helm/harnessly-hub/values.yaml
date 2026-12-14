@@ -86,6 +86,8 @@ featuresDefault: ["ui.hx"]
 # -- Let an owner of a space trust a machine to open on the hub's own origin when runtimeDomain is empty
 # (HUB_MACHINE_TRUST). Has no effect with runtimeDomain.
 machineTrust: true
+# -- Trust new machines at registration. Only for trusted invite-only installations without runtimeDomain.
+machineAutoTrust: false
 # -- Take the email of the OpenID Connect providers as verified (HUB_OIDC_EMAIL_TRUSTED): lets the first person to sign in
 # through such a provider become the administrator when adminEmails is empty. Only for a provider you run or trust.
 oidcEmailTrusted: false
