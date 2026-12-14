@@ -1,3 +1,4 @@
+import { StartupBoundary, Startup } from './startup';
 import '@fontsource-variable/inter';
 import '@fontsource-variable/jetbrains-mono';
 import '@/styles/base.css';
@@ -141,7 +142,7 @@ const ThemedToaster = () => {
 const Entry = () => {
   const { query } = useRouter();
   const gallery = typeof query.dev === 'string' ? GALLERIES[query.dev] : undefined;
-  if (gallery) return <Suspense fallback={null}>{createElement(gallery)}</Suspense>;
+  if (gallery) return <Suspense fallback={<Startup />}>{createElement(gallery)}</Suspense>;
   return <App />;
 };
 
@@ -149,12 +150,12 @@ const App = () => {
   const { pathname } = useRouter();
   const [phase, reload] = useBootstrap();
   useEffect(() => {
-    if (pathname !== '/docs/[slug]') void loadShell();
+    if (pathname !== '/docs/[slug]') void loadShell().catch(() => undefined);
   }, [pathname]);
-  if (phase.kind === 'checking') return null;
+  if (phase.kind === 'checking') return <Startup />;
   if (phase.kind === 'signed-out') {
     return (
-      <Suspense fallback={null}>
+      <Suspense fallback={<Startup />}>
         <SignIn needsSetup={phase.needsSetup} requiresAuth={phase.requiresAuth} onSignedIn={reload} />
       </Suspense>
     );
@@ -164,11 +165,11 @@ const App = () => {
   return (
     <>
       {pathname === '/docs/[slug]' ? (
-        <Suspense fallback={null}>
+        <Suspense fallback={<Startup />}>
           <Docs {...props} />
         </Suspense>
       ) : (
-        <Suspense fallback={null}>
+        <Suspense fallback={<Startup />}>
           <NextShell owner={typeof props.owner === 'string' ? props.owner : ''} />
         </Suspense>
       )}
@@ -186,9 +187,11 @@ const root = document.getElementById('root');
 if (root) {
   createRoot(root).render(
     <StrictMode>
-      <ThemeProvider>
-        <Entry />
-      </ThemeProvider>
+      <StartupBoundary>
+        <ThemeProvider>
+          <Entry />
+        </ThemeProvider>
+      </StartupBoundary>
     </StrictMode>,
   );
 }
