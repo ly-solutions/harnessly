@@ -184,6 +184,7 @@ var Flags = []Flag{
 	{Name: "HUB_MAIL_LOG", Owner: "mail"},
 	{Name: "HUB_SMTP_URL", Owner: "mail"},
 	{Name: "HUB_MEMORY_SYNC", Owner: "memory", Temporary: true, RemoveAfter: "2027-03-01"},
+	{Name: "HUB_LOG_FORMAT", Owner: "ops"},
 	{Name: "HUB_LOG_LEVEL", Owner: "ops"},
 	{Name: "HUB_METRICS_LISTEN", Owner: "ops"},
 	{Name: "HUB_ROLLOUT_TOKEN", Owner: "ops"},

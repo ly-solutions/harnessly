@@ -971,3 +971,16 @@ func TestStoreGCEvery(t *testing.T) {
 		}
 	}
 }
+
+func TestHubLogFormat(t *testing.T) {
+	for _, tc := range []struct{ value, want string }{{"", "text"}, {"JSON", "json"}, {"xml", ""}} {
+		c, err := Load(env(map[string]string{"HUB_PUBLIC_URL": "http://localhost", "HUB_LOG_FORMAT": tc.value}))
+		if tc.want == "" {
+			if err == nil || !strings.Contains(err.Error(), "HUB_LOG_FORMAT") {
+				t.Fatalf("invalid format: %v", err)
+			}
+		} else if err != nil || c.LogFormat != tc.want {
+			t.Fatalf("format %q: expected %q, error %v", tc.value, tc.want, err)
+		}
+	}
+}

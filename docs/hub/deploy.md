@@ -256,6 +256,7 @@ secret; it exits with 2 and every problem it found when the settings are wrong. 
 | `HUB_EDITION` | `self-hosted` | `cloud` is the hosted service: no OIDC, no local machine, no SSH to private addresses, and `HUB_RUNTIME_DOMAIN` is required. The edition is only what this variable says: nothing else (a domain, a database) makes a hub the cloud one. The cloud edition does not start unless `HUB_ORGS=on`, `HUB_ACCESS_ENFORCE=on` and `HUB_RESOURCE_ACCESS=on` (`shadow` and `warn` are not `on`); a self-hosted hub starts without them and logs a warning for each |
 | `HUB_TERMS_URL` | none | A link shown at sign-in, when set |
 | `HUB_WEB_DIR` | built in | A built `dist-hub` folder to serve instead of the embedded page (development) |
+| `HUB_LOG_FORMAT` | `text` | Hub server logs, `text` or `json` |
 | `HUB_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
 | `HARNESSLY_TELEMETRY` | on in release builds | `off` (or `DO_NOT_TRACK=1`) stops the hub's anonymous error reports and daily heartbeat; `HARNESSLY_TELEMETRY_URL` and `_KEY` send them to your own PostHog instead ([Telemetry](../self-host/telemetry.md)) |
 | `HUB_VERSION` | none | The release the hub says it is, when its binary was built as a development build (`dev`, `dev-<commit>`; the image of a merge request is promoted to the release without a rebuild): set it from the image's tag |
