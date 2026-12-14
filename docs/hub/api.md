@@ -1030,6 +1030,7 @@ requests already carry the base path and pass the route filter unchanged, `X-For
 | `HUB_MIN_AGENT_VERSION` | | refuse older agents (426 / 4012) |
 | `HUB_TERMS_URL` | | shown under the sign-up |
 | `HUB_WEB_DIR` | | serve the UI from this folder instead of the embedded files (development) |
+| `HUB_LOG_FORMAT` | `text` | Hub server logs, `text` or `json` |
 | `HUB_LOG_LEVEL` | `info` | |
 | `HUB_VERSION` | none | The release the hub says it is (`/healthz`, `/api/config`, the machines' manifest) when the binary was linked as a development build (`dev`, `dev-<commit>`): the deployment sets it from the image's tag |
 

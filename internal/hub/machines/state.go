@@ -11,6 +11,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/ly-solutions/harnessly/internal/hub/link"
+	"github.com/ly-solutions/harnessly/internal/hub/machinelog"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
 	"github.com/ly-solutions/harnessly/internal/safego"
@@ -292,6 +293,7 @@ func (s *Service) dispatch(ctx context.Context, l *link.Link, m store.Machine, e
 		if json.Unmarshal(ev.Raw, &e) != nil || e.Job.ID == "" {
 			return
 		}
+		machinelog.Job(s.log, m, e.Job)
 		if raw, ok := normalized(e.Job); ok {
 			s.PublishJob(m, raw)
 		}
@@ -300,6 +302,7 @@ func (s *Service) dispatch(ctx context.Context, l *link.Link, m store.Machine, e
 		if json.Unmarshal(ev.Raw, &e) != nil || e.Login.ID == "" {
 			return
 		}
+		machinelog.Login(s.log, m, e.Login)
 		clean, refused := CleanLogin(e.Login, m.ID)
 		if len(refused) > 0 {
 			s.log.Warn("login fields refused", "machine", m.ID, "provider", clean.Provider, "fields", refused)

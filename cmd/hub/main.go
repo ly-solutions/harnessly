@@ -128,6 +128,10 @@ The hub is configured by HUB_* environment variables; see docs/hub/deploy.md.
 
 // logger writes to w at the configured level.
 func logger(w io.Writer, level string) *slog.Logger {
+	return serverLogger(w, level, "text")
+}
+
+func serverLogger(w io.Writer, level, format string) *slog.Logger {
 	var l slog.Level
 	switch level {
 	case "debug":
@@ -137,12 +141,16 @@ func logger(w io.Writer, level string) *slog.Logger {
 	case "error":
 		l = slog.LevelError
 	}
-	return slog.New(slog.NewTextHandler(w, &slog.HandlerOptions{Level: l}))
+	opts := &slog.HandlerOptions{Level: l}
+	if format == "json" {
+		return slog.New(slog.NewJSONHandler(w, opts))
+	}
+	return slog.New(slog.NewTextHandler(w, opts))
 }
 
 // serve runs the hub until ctx ends. ready, when set, gets the address it listens on once it does.
 func serve(ctx context.Context, cfg *config.Config, ready chan<- string, logOut io.Writer) error {
-	log := logger(logOut, cfg.LogLevel)
+	log := serverLogger(logOut, cfg.LogLevel, cfg.LogFormat)
 	slog.SetDefault(log)
 
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {

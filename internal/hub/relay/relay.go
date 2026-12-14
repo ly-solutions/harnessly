@@ -22,6 +22,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/hub/auth"
 	"github.com/ly-solutions/harnessly/internal/hub/httpx"
 	"github.com/ly-solutions/harnessly/internal/hub/link"
+	"github.com/ly-solutions/harnessly/internal/hub/machinelog"
 	"github.com/ly-solutions/harnessly/internal/hub/machines"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
 	"github.com/ly-solutions/harnessly/internal/hub/tenant"
@@ -276,8 +277,10 @@ func (s *Service) check(w http.ResponseWriter, r *http.Request, t *tenant.Ctx) e
 	}
 	var check hubproto.ProviderCheck
 	if err := s.reg.DoInto(r.Context(), m.ID, hubproto.OpProviderCheck, params, &check, s.t(checkTimeout)); err != nil {
+		machinelog.Relay(s.log, m, prov, hubproto.OpProviderCheck, err)
 		return err
 	}
+	machinelog.Check(s.log, m, prov, check)
 	if req.ProxyURL == "" {
 		// A check with the machine's own settings is the agent's new "access": let the stored status catch up.
 		s.refreshLater(m)
@@ -316,6 +319,7 @@ func (s *Service) loginStart(w http.ResponseWriter, r *http.Request, t *tenant.C
 	var login hubproto.Login
 	err = s.reg.DoInto(r.Context(), m.ID, hubproto.OpLoginStart, map[string]any{"loginId": id, "provider": prov, "method": req.Method}, &login, s.t(callTimeout))
 	if err != nil {
+		machinelog.Relay(s.log, m, prov, hubproto.OpLoginStart, err)
 		return err
 	}
 	if login.ID == "" {
@@ -348,6 +352,7 @@ func (s *Service) loginCode(w http.ResponseWriter, r *http.Request, t *tenant.Ct
 	}
 	m := *t.Machine
 	if _, err := s.reg.Do(r.Context(), m.ID, hubproto.OpLoginCode, map[string]any{"loginId": id, "code": code}, s.t(callTimeout)); err != nil {
+		machinelog.Relay(s.log, m, "", hubproto.OpLoginCode, err)
 		return err
 	}
 	httpx.NoContent(w)

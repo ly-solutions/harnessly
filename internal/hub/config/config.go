@@ -468,10 +468,11 @@ type Config struct {
 	Extensions ExtensionsConfig
 	// RatesURL (HUB_RATES_URL) is where the Central Bank's daily rates are read; "" is cbr.ru, "off" never fetches (money
 	// is then shown in dollars).
-	RatesURL string
-	TermsURL string
-	WebDir   string
-	LogLevel string
+	RatesURL  string
+	TermsURL  string
+	WebDir    string
+	LogLevel  string
+	LogFormat string
 }
 
 // DefaultFeatures are the organizations' flags that are on for an organization that has not chosen, before
@@ -801,9 +802,10 @@ func Load(lookup func(string) (string, bool)) (*Config, error) {
 		LocalCodeGID:   -1,
 		MinAgentVersion: strings.TrimPrefix(
 			get("HUB_MIN_AGENT_VERSION"), "v"),
-		TermsURL: get("HUB_TERMS_URL"),
-		WebDir:   get("HUB_WEB_DIR"),
-		LogLevel: strings.ToLower(def("HUB_LOG_LEVEL", "info")),
+		TermsURL:  get("HUB_TERMS_URL"),
+		WebDir:    get("HUB_WEB_DIR"),
+		LogFormat: strings.ToLower(def("HUB_LOG_FORMAT", "text")),
+		LogLevel:  strings.ToLower(def("HUB_LOG_LEVEL", "info")),
 	}
 	c.DBSchema = get("HUB_DB_SCHEMA")
 	c.DBPooler = strings.ToLower(get("HUB_DB_POOLER"))
@@ -1331,6 +1333,9 @@ func Load(lookup func(string) (string, bool)) (*Config, error) {
 	c.VaultKeys, c.VaultSharedMembers, c.VaultSharedEditors = get("HUB_VAULT_KEYS"), get("HUB_VAULT_SHARED_MEMBERS"), get("HUB_VAULT_SHARED_EDITORS")
 	if c.SecretKey = get("HUB_SECRET_KEY"); c.SecretKey != "" && len(c.SecretKey) < 32 {
 		bad("HUB_SECRET_KEY must be at least 32 characters (openssl rand -base64 32)")
+	}
+	if c.LogFormat != "text" && c.LogFormat != "json" {
+		bad("HUB_LOG_FORMAT must be text or json")
 	}
 	switch c.LogLevel {
 	case "debug", "info", "warn", "error":
