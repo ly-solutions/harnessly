@@ -104,7 +104,14 @@ jobs:
             files=(harnessly_*_"$platform".tar.gz)
             test "${#files[@]}" -eq 1
             tar -tzf "${files[0]}" > members.txt
-            for binary in agent harnessly runtime; do grep -Fx "$binary" members.txt; done
+            binaries=(agent harnessly runtime)
+            if [[ "$platform" == linux_* ]]; then
+              binaries+=(connect-bash connect-chat)
+            elif grep -Ex 'connect-(bash|chat)' members.txt; then
+              echo "Linux-only Connect programs found in $platform" >&2
+              exit 1
+            fi
+            for binary in "${binaries[@]}"; do grep -Fx "$binary" members.txt; done
           done
 
   image:
