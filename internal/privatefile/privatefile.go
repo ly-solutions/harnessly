@@ -19,10 +19,12 @@ func Write(root *os.Root, name string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	defer root.Remove(tmp)
 	_, err = f.Write(data)
-	if err = errors.Join(err, f.Close()); err != nil {
-		return err
+	if err = errors.Join(err, f.Close()); err == nil {
+		err = root.Rename(tmp, name)
 	}
-	return root.Rename(tmp, name)
+	if err != nil {
+		return errors.Join(err, root.Remove(tmp))
+	}
+	return nil
 }

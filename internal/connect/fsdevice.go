@@ -132,23 +132,13 @@ func (d *Device) fsOp(r *FSReq) *FSResp {
 			resp.Entries = append(resp.Entries, Dirent{Name: e.Name(), Mode: mode})
 		}
 	case "read":
+		if r.Off < 0 || r.Size < 0 {
+			return &FSResp{Errno: "EINVAL"}
+		}
 		var f *os.File
 		if f, err = root.Open(p); err == nil {
-			size := r.Size
-			if size < 0 {
-				f.Close()
-				return &FSResp{Errno: "EINVAL"}
-			}
-			if size > maxRead {
-				size = maxRead
-			}
-			buf := make([]byte, size)
-			var n int
-			n, err = f.ReadAt(buf, r.Off)
-			if errors.Is(err, io.EOF) {
-				err = nil
-			}
-			resp.Data = buf[:n]
+			reader := io.NewSectionReader(f, r.Off, int64(min(r.Size, maxRead)))
+			resp.Data, err = io.ReadAll(reader)
 			f.Close()
 		}
 	case "write":

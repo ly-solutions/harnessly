@@ -532,10 +532,16 @@ func (d *Device) start(l *devLink, id uint64, m Msg) {
 		return
 	}
 	cwd, valid := devicePath(m.Cwd)
-	if st, err := os.Stat(cwd); !valid || err != nil || !st.IsDir() {
+	if !valid {
+		fail("invalid working directory")
+		return
+	}
+	workDir, err := os.OpenRoot(cwd)
+	if err != nil {
 		fail(fmt.Sprintf("на устройстве %q нет папки %s", d.Cfg.Name, m.Cwd))
 		return
 	}
+	workDir.Close()
 	for _, f := range m.FilesIn {
 		if err := d.writeMirror(f); err != nil {
 			fail("не записать " + f.Path + ": " + err.Error())
