@@ -1,6 +1,6 @@
 ---
 name: watchers
-description: Watchers on the hub's event bus (HRN-2043) — make, test, fix and stop a deterministic watcher that waits for an event of the person's connections (a Telegram chat, a poll, a tracker, PostHog, GitLab…) and then acts: a note, a reminder, a case, a task, a draft to send after the person's «да», or an agent woken to handle it. Use when the person asks «скажи, когда …», «как только …», «если перенесут / ответят / наберётся N — …», «следи за …», when a case must wait for an answer, when a watcher's broken script comes back to this chat to fix, or when you need the reference of bus events and connection cards.
+description: Watchers on the hub's event bus — make, test, fix and stop a deterministic watcher that waits for an event of the person's connections (a Telegram chat, a poll, a tracker, PostHog, GitLab…) and then acts: a note, a reminder, a case, a task, a draft to send after the person's «да», or an agent woken to handle it. Use when the person asks «скажи, когда …», «как только …», «если перенесут / ответят / наберётся N — …», «следи за …», when a case must wait for an answer, when a watcher's broken script comes back to this chat to fix, or when you need the reference of bus events and connection cards.
 ---
 
 # Watchers on the bus

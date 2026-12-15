@@ -58,7 +58,7 @@ describe('the board frame after show_board → reload_board', () => {
         src: `${SLOT}/a/harnessly/p/a.dc.html`,
         frameKey: `${SLOT}/a/harnessly/p/a.dc.html#0`,
         loadedFor: `${SLOT}/a/harnessly/p/a.dc.html#0`,
-        libReadyFor: `${SLOT}/a/harnessly/p/a.dc.html#0`,
+        confirmedFor: `${SLOT}/a/harnessly/p/a.dc.html#0`,
         onRetry,
       },
     });
@@ -68,10 +68,10 @@ describe('the board frame after show_board → reload_board', () => {
     const { rerender } = mount(onRetry);
     // show_board: another board in the same slot; reload_board: the same address loads again.
     const b = `${SLOT}/a/harnessly/p/b.dc.html`;
-    rerender({ frameRef, src: b, frameKey: `${b}#1`, loadedFor: null, libReadyFor: null, onRetry });
+    rerender({ frameRef, src: b, frameKey: `${b}#1`, loadedFor: null, confirmedFor: null, onRetry });
     fromFrame({ type: 'hl-preview-reload', path: '/a/harnessly/p/b.dc.html' });
     // The load of the hub's page comes after its message: the wait set by the message stands.
-    rerender({ frameRef, src: b, frameKey: `${b}#1`, loadedFor: `${b}#1`, libReadyFor: null, onRetry });
+    rerender({ frameRef, src: b, frameKey: `${b}#1`, loadedFor: `${b}#1`, confirmedFor: null, onRetry });
     act(() => vi.advanceTimersByTime(frameRetryDelay(0)));
     expect(onRetry).toHaveBeenCalledTimes(1);
     expect(lines).toEqual([expect.objectContaining({ src: 'sinopia', ev: 'board.frame-reload' })]);
@@ -79,15 +79,31 @@ describe('the board frame after show_board → reload_board', () => {
 
   it('a refusal the page can not read (loaded, the board never says it is there) opens it anew, a few times at most', () => {
     const onRetry = vi.fn();
-    const { rerender } = mount(onRetry);
-    for (let i = 1; i <= FRAME_SILENT_TRIES + 2; i += 1) {
+    const { rerender, result } = mount(onRetry);
+    for (let i = 1; i <= FRAME_SILENT_TRIES + 1; i += 1) {
       const key = `${SLOT}/a/harnessly/p/b.dc.html#${i}`;
-      rerender({ frameRef, src: key, frameKey: key, loadedFor: key, libReadyFor: null, onRetry });
+      rerender({ frameRef, src: key, frameKey: key, loadedFor: key, confirmedFor: null, onRetry });
       act(() => vi.advanceTimersByTime(FRAME_SILENT_MS + 30000));
     }
     expect(onRetry).toHaveBeenCalledTimes(FRAME_SILENT_TRIES);
     expect(lines.every((l) => l.ev === 'board.frame-silent')).toBe(true);
-    expect(lines).toHaveLength(FRAME_SILENT_TRIES);
+    expect(lines).toHaveLength(FRAME_SILENT_TRIES + 1);
+    expect(result.current.failed).toBe(true);
+    act(() => result.current.retry());
+    expect(onRetry).toHaveBeenCalledTimes(FRAME_SILENT_TRIES + 1);
+  });
+
+  it('cancels a scheduled retry when a slow board answers', () => {
+    const onRetry = vi.fn();
+    const { rerender, result } = mount(onRetry);
+    const props = { frameRef, src: SLOT, frameKey: 'b', loadedFor: 'b', onRetry };
+    rerender({ ...props, confirmedFor: null });
+    act(() => vi.advanceTimersByTime(FRAME_SILENT_MS));
+    expect(result.current.recovering).toBe(true);
+    rerender({ ...props, confirmedFor: 'b' });
+    act(() => vi.advanceTimersByTime(30000));
+    expect(result.current.recovering).toBe(false);
+    expect(onRetry).not.toHaveBeenCalled();
   });
 
   it('a board that draws resets the count, and a refusal of another frame is not this one’s', () => {

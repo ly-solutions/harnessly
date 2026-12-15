@@ -265,3 +265,25 @@
 .hb .md .md-res {
   margin-top: 14px;
 }
+
+.hd-host .mx-request {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  background: var(--hx-warning-soft);
+  border-radius: 12px;
+  margin-bottom: 12px;
+}
+.hd-host .mx-request > span {
+  flex: 1 1 190px;
+  overflow-wrap: anywhere;
+}
+.hd-host .hb-mrow:has(.mx-request) {
+  flex-wrap: wrap;
+}
+.hd-host .hb-mrow .mx-request {
+  flex-basis: 100%;
+  margin-bottom: 0;
+}

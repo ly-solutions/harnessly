@@ -35,7 +35,9 @@ import (
 // Its files are under Dir, a folder of 0700: the config (written on every start), the key Claude Code sends, the port,
 // the log and the binary.
 type GPTProxy struct {
-	Dir string
+	accounts       accountProxies
+	accountProfile string
+	Dir            string
 	// OnFile keeps the switch across restarts: it exists while the switch is on.
 	OnFile string
 	// OffFile keeps the person's «off»; with it set, the switch is on until it exists (switchOn).
@@ -157,6 +159,9 @@ func (g *GPTProxy) rewriteLocked() {
 // RefreshModels gives a running proxy the latest models of Codex's cache. CLIProxyAPI watches its config, so existing
 // chats can switch to a newly offered model without restarting either the proxy or the chat.
 func (g *GPTProxy) RefreshModels() {
+	for _, child := range g.accountList() {
+		child.RefreshModels()
+	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.sup != nil {
@@ -169,6 +174,7 @@ func (g *GPTProxy) config(port int, key string) ProxyConfig {
 	cfg := ProxyConfig{Port: port, AuthDir: filepath.Join(g.Dir, "auth"), ClientKey: key, RelayKey: g.Secret(), Ext: g.extList(), ExtBase: g.ExtRelayBase}
 	if g.On() {
 		cfg.RelayBase = g.RelayBase
+		cfg.accountProfile = g.accountProfile
 	}
 	return cfg
 }
@@ -269,6 +275,9 @@ func (g *GPTProxy) SetOn(ctx context.Context, on bool) error {
 			return err
 		}
 		g.offLocked()
+		for _, child := range g.accountList() {
+			child.Close()
+		}
 		return nil
 	}
 	if !g.signedIn() {
@@ -318,6 +327,9 @@ func (g *GPTProxy) Resume() {
 
 // Close stops the proxy and leaves the switch as it is: the runtime ends.
 func (g *GPTProxy) Close() {
+	for _, child := range g.accountList() {
+		child.Close()
+	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.stopLocked()
@@ -616,6 +628,7 @@ func openProxyLog(path string) (*os.File, error) {
 // GPT relay with the gpt preset's models (RelayBase, "" for none), and the runtime's relay of each OpenAI-compatible
 // provider (ExtBase/<id>). Both relays take RelayKey and put the real credential on; the config holds none.
 type ProxyConfig struct {
+	accountProfile      string
 	Port                int
 	AuthDir             string
 	ClientKey, RelayKey string
@@ -648,7 +661,11 @@ func (c ProxyConfig) YAML() []byte {
 	if c.RelayBase != "" {
 		b.WriteString("codex-api-key:\n")
 		fmt.Fprintf(&b, "  - api-key: %s\n    base-url: %s\n    proxy-url: %s\n    models:\n", q(c.RelayKey), q(c.RelayBase), q("direct"))
-		p, _ := Find("gpt")
+		id := c.accountProfile
+		if id == "" {
+			id = "gpt"
+		}
+		p, _ := Find(id)
 		for _, m := range p.Models {
 			fmt.Fprintf(&b, "      - name: %s\n        alias: %s\n", q(m.ID), q(m.ID))
 			levels("        ", m.Efforts)

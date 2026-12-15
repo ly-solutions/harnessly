@@ -256,6 +256,8 @@ const GuestBody = ({
   const [naming, setNaming] = useState(false);
   const { stage, notes, afterName } = useCommentStage(config, path ?? '', who, () => setNaming(true));
   const commenting = config.rights === 'comment';
+  const [available, setAvailable] = useState(false);
+  const canComment = commenting && available && stage.picking !== null;
   const touch = useTouch();
   const isFull = full === FULL.on;
   const openOutside = src === null ? undefined : () => window.open(src, '_blank', 'noopener');
@@ -291,7 +293,7 @@ const GuestBody = ({
       if (isFull) exit();
       else enter();
     } else if (event.code === 'Escape' && isFull && stage.picking !== true) exit();
-    else if (event.code === 'KeyC' && commenting) stage.onPick();
+    else if (event.code === 'KeyC' && canComment) stage.onPick();
   });
   useEffect(() => {
     window.addEventListener('keydown', onKey);
@@ -303,6 +305,7 @@ const GuestBody = ({
   return (
     <>
       <SiteView
+        onAvailability={setAvailable}
         title={config.title}
         pages={config.boards.map((b) => ({
           path: b.path,
@@ -358,7 +361,7 @@ const GuestBody = ({
         <GuestFull
           touch={touch}
           onExit={exit}
-          comment={commenting ? { picking: stage.picking === true, onToggle: stage.onPick } : null}
+          comment={canComment ? { picking: stage.picking === true, onToggle: stage.onPick } : null}
           onNewTab={openOutside}
         />
       )}

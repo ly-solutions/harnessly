@@ -320,7 +320,14 @@ interface IChatHead {
 export const dragChatHead = (event: ReactPointerEvent<HTMLElement>, head: IChatHead) => {
   const section = sectionOf(event.currentTarget);
   if (!section || event.button !== 0 || onPhone()) return;
-  if ((event.target as Element).closest('button')) return;
+  // React bubbles pointerdown from the menu portal to its logical parent. Capturing that
+  // pointer here would redirect the item's pointerup to the header and lose the click.
+  const target = event.target as Element;
+  if (
+    !event.currentTarget.contains(target) ||
+    target.closest('button, input, a, [role="button"], [role="menu"]')
+  )
+    return;
   const f = head.float;
   if (head.mode === 'float' && !f) return;
   event.preventDefault();

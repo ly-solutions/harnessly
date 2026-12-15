@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/ly-solutions/harnessly/internal/hub/auth"
 	"github.com/ly-solutions/harnessly/internal/hub/httpx"
@@ -25,37 +24,25 @@ type ModelChainStep struct {
 type ModelChainPolicy struct {
 	AllowProviders []string                    `json:"allowProviders,omitempty"`
 	DenyProviders  []string                    `json:"denyProviders,omitempty"`
-	Tiers          map[string][]ModelChainStep `json:"tiers,omitempty"`       // fast | balanced | strong
-	FallbackOn     []string                    `json:"fallbackOn,omitempty"`  // provider_* classes only
-	CooldownSec    map[string]int              `json:"cooldownSec,omitempty"` // reason -> seconds
+	Tiers          map[string][]ModelChainStep `json:"tiers,omitempty"`      // fast | balanced | strong
+	FallbackOn     []string                    `json:"fallbackOn,omitempty"` // provider_* classes only
 	MaxUsdPerRun   float64                     `json:"maxUsdPerRun,omitempty"`
 	PinStrict      bool                        `json:"pinStrict,omitempty"` // if true, never fallback on provider failure
 }
 
-// ResolvedModelChain is the effective ordered chain ready for dispatch, annotated with live DB circuit-breaker states.
+// ResolvedModelChain is the effective ordered chain ready for dispatch.
 type ResolvedModelChain struct {
-	Tier         string            `json:"tier"`
-	Steps        []ModelChainStep  `json:"steps"`
-	Skipped      []BreakerSnapshot `json:"skipped,omitempty"`
-	MaxUsdPerRun float64           `json:"maxUsdPerRun,omitempty"`
-	PinStrict    bool              `json:"pinStrict,omitempty"`
-}
-
-// BreakerSnapshot exposes the DB-backed circuit-breaker state for (payerKey, provider).
-type BreakerSnapshot struct {
-	PayerKey      string `json:"payerKey"`
-	Provider      string `json:"provider"`
-	State         string `json:"state"` // closed | open | half_open
-	Reason        string `json:"reason,omitempty"`
-	Failures      int    `json:"failures"`
-	CooldownUntil int64  `json:"cooldownUntil,omitempty"`
+	Tier         string           `json:"tier"`
+	Steps        []ModelChainStep `json:"steps"`
+	MaxUsdPerRun float64          `json:"maxUsdPerRun,omitempty"`
+	PinStrict    bool             `json:"pinStrict,omitempty"`
 }
 
 // FallbackTrailEntry records each provider attempt in a run for UI transparency in Routines History.
 type FallbackTrailEntry struct {
 	Provider string `json:"provider"`
 	Model    string `json:"model"`
-	Outcome  string `json:"outcome"` // ok | quota | rate_limit | no_login | 5xx | timeout_zero_output | skipped_breaker
+	Outcome  string `json:"outcome"` // ok | quota | rate_limit | no_login | 5xx | timeout_zero_output
 	Reason   string `json:"reason,omitempty"`
 }
 
@@ -78,14 +65,7 @@ func DefaultSystemModelChainPolicy() ModelChainPolicy {
 			"balanced": fast,
 			"strong":   strong,
 		},
-		FallbackOn: []string{"quota", "rate_limit", "no_login", "auth", "5xx", "timeout_zero_output"},
-		CooldownSec: map[string]int{
-			"quota":      900,
-			"rate_limit": 120,
-			"no_login":   300,
-			"auth":       300,
-			"5xx":        60,
-		},
+		FallbackOn:   []string{"quota", "rate_limit", "no_login", "auth", "5xx", "timeout_zero_output"},
 		MaxUsdPerRun: 2.0,
 	}
 }
@@ -110,6 +90,22 @@ func ClassifyRunError(errText string) (code, hint string) {
 		return "", ""
 	}
 	switch {
+	case low == "effect_unconfirmed" || low == "report_effect_unconfirmed":
+		return low, "Проверьте результат у получателя. Повтор может создать дубль."
+	case low == "codex_failed" || low == "agy_failed":
+		return low, "Исполнитель завершился без отчёта. Проверьте вход и журнал запуска на машине."
+	case low == "report_rejected":
+		return low, "Хаб отклонил формат отчёта. Подробности проверки в этой записи отсутствуют."
+	case low == "no_ready_machine":
+		return low, "Нет подходящего исполнителя. Хаб повторит поиск."
+	case low == "source_unavailable":
+		return low, "Нет доступа к данным источника. Проверьте подключение."
+	case low == "start_unconfirmed":
+		return low, "Ожидаем подтверждения запуска. Второй чат не запускаем."
+	case low == "rate_limited":
+		return low, "Достигнут лимит запусков."
+	case low == "policy_denied":
+		return low, "Исполнитель не поддерживает ограничения задачи."
 	case strings.Contains(low, "quota") || strings.Contains(low, "usage limit") || strings.Contains(low, "billing"):
 		return "quota", "Исчерпан лимит подписки провайдера — сработает автофолбэк или повтор после сброса."
 	case strings.Contains(low, "rate limit") || strings.Contains(low, "429") || strings.Contains(low, "resource_exhausted"):
@@ -227,27 +223,9 @@ func (s *Service) ResolveModelChain(ctx context.Context, orgID, userID, tier str
 		steps = steps[:1]
 	}
 
-	// Consult shared DB circuit-breakers; skip open breakers still in cooldown.
-	nowMs := store.Ms(s.d.Now())
-	var active []ModelChainStep
-	var skipped []BreakerSnapshot
-	for _, st := range steps {
-		payer := firstNonEmpty(strings.ToLower(strings.TrimSpace(st.Payer)), "personal")
-		payerKey := payer + ":" + firstNonEmpty(userID, orgID, "global")
-		if b, ok := s.getBreaker(ctx, payerKey, st.Provider); ok && b.State == "open" && b.CooldownUntil > nowMs {
-			skipped = append(skipped, b)
-			continue
-		}
-		active = append(active, st)
-	}
-	// If every step is in cooldown, expose the one whose cooldown expires earliest so caller can inspect or wait.
-	if len(active) == 0 && len(steps) > 0 {
-		active = steps[:1]
-	}
 	return ResolvedModelChain{
 		Tier:         t,
-		Steps:        active,
-		Skipped:      skipped,
+		Steps:        steps,
 		MaxUsdPerRun: eff.MaxUsdPerRun,
 		PinStrict:    eff.PinStrict,
 	}
@@ -277,18 +255,6 @@ func mergeChainPolicy(base, next ModelChainPolicy, canModifyAllowDeny bool) Mode
 	}
 	if len(next.FallbackOn) > 0 {
 		out.FallbackOn = append([]string(nil), next.FallbackOn...)
-	}
-	if len(next.CooldownSec) > 0 {
-		cp := map[string]int{}
-		for k, v := range base.CooldownSec {
-			cp[k] = v
-		}
-		for k, v := range next.CooldownSec {
-			if v > 0 {
-				cp[k] = v
-			}
-		}
-		out.CooldownSec = cp
 	}
 	if next.MaxUsdPerRun > 0 {
 		if out.MaxUsdPerRun == 0 || next.MaxUsdPerRun < out.MaxUsdPerRun || canModifyAllowDeny {
@@ -322,63 +288,6 @@ func filterStepsByPolicy(steps []ModelChainStep, allow, deny []string) []ModelCh
 		out = append(out, st)
 	}
 	return out
-}
-
-func (s *Service) getBreaker(ctx context.Context, payerKey, provider string) (BreakerSnapshot, bool) {
-	if s.d.DB == nil {
-		return BreakerSnapshot{}, false
-	}
-	var b BreakerSnapshot
-	b.PayerKey, b.Provider = payerKey, strings.ToLower(strings.TrimSpace(provider))
-	err := s.d.DB.QueryRow(ctx, `SELECT state, reason, failures, cooldown_until FROM dot_provider_breakers WHERE payer_key = ? AND provider = ?`,
-		b.PayerKey, b.Provider).Scan(&b.State, &b.Reason, &b.Failures, &b.CooldownUntil)
-	if err != nil {
-		return BreakerSnapshot{}, false
-	}
-	return b, true
-}
-
-// RecordProviderFailure trips or extends the shared DB circuit-breaker for (payerKey, provider).
-func (s *Service) RecordProviderFailure(ctx context.Context, payerKey, provider, reason string, cooldownSec int) error {
-	if s.d.DB == nil || payerKey == "" || provider == "" {
-		return nil
-	}
-	if cooldownSec <= 0 {
-		cooldownSec = DefaultSystemModelChainPolicy().CooldownSec[strings.ToLower(strings.TrimSpace(reason))]
-		if cooldownSec <= 0 {
-			cooldownSec = 120
-		}
-	}
-	now := s.d.Now()
-	nowMs := store.Ms(now)
-	untilMs := store.Ms(now.Add(time.Duration(cooldownSec) * time.Second))
-	_, err := s.d.DB.Exec(ctx, `INSERT INTO dot_provider_breakers (payer_key, provider, state, reason, failures, opened_at, cooldown_until, probe_in_flight, updated_at)
-		VALUES (?, ?, 'open', ?, 1, ?, ?, 0, ?)
-		ON CONFLICT (payer_key, provider) DO UPDATE SET
-			state = 'open',
-			reason = excluded.reason,
-			failures = dot_provider_breakers.failures + 1,
-			opened_at = CASE WHEN dot_provider_breakers.state = 'closed' THEN excluded.opened_at ELSE dot_provider_breakers.opened_at END,
-			cooldown_until = excluded.cooldown_until,
-			probe_in_flight = 0,
-			updated_at = excluded.updated_at`,
-		payerKey, strings.ToLower(strings.TrimSpace(provider)), clip(reason, 64), nowMs, untilMs, nowMs)
-	return err
-}
-
-// RecordProviderSuccess closes the DB circuit-breaker for (payerKey, provider) after a healthy run.
-func (s *Service) RecordProviderSuccess(ctx context.Context, payerKey, provider string) error {
-	if s.d.DB == nil || payerKey == "" || provider == "" {
-		return nil
-	}
-	nowMs := store.Ms(s.d.Now())
-	_, err := s.d.DB.Exec(ctx, `UPDATE dot_provider_breakers SET state = 'closed', reason = '', failures = 0, cooldown_until = 0, probe_in_flight = 0, updated_at = ?
-		WHERE payer_key = ? AND provider = ?`, nowMs, payerKey, strings.ToLower(strings.TrimSpace(provider)))
-	return err
-}
-
-func personalPayerKey(userID string) string {
-	return "personal:" + strings.TrimSpace(userID)
 }
 
 func (s *Service) userOrgID(ctx context.Context, userID string) string {

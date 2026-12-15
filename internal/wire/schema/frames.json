@@ -22,7 +22,7 @@
     "HealthLevel": {"enum": ["ok", "warn", "critical"]},
     "HealthMetric": {"enum": ["disk", "mem", "cpu", "io"]},
     "AgentInstallStatus": {"enum": ["ready", "missing", "login-required"]},
-    "Effort": {"enum": ["low", "medium", "high", "xhigh", "max", "ultra"]},
+    "Effort": {"enum": ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"]},
     "GoalStatus": {"enum": ["active", "paused", "met"]},
     "Goal": {
       "type": "object",

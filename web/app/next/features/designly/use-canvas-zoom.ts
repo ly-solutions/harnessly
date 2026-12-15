@@ -72,7 +72,7 @@ const SMOOTH_MS = 320;
 const SETTLE_MS = 150;
 
 /** What a press on the canvas must leave alone: its controls, the handles of «Резина», the pins. */
-const CONTROLS = 'button, a, input, textarea, select, [role="button"], .hx-vpgrab';
+const CONTROLS = 'button, a, input, textarea, select, [role="button"], .hx-vpgrab, .hx-site-load';
 
 /** What the canvas moves: the page's case, or the row of cards of «Обзор». */
 const boxOf = (area: HTMLElement): HTMLElement | null =>
@@ -324,6 +324,8 @@ export const useCanvasZoom = (
     };
 
     const onWheel = (event: WheelEvent) => {
+      // The guide has its own scrollable index and can scroll on a short phone.
+      if (event.target instanceof Element && event.target.closest('.hx-site-load')) return;
       event.preventDefault();
       if (lockedRef.current) return;
       if (event.ctrlKey || event.metaKey) {

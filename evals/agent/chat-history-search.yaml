@@ -1,0 +1,20 @@
+id: chat-history-search
+title: Умный поиск по истории своих и командных чатов в хабе (chat_search)
+tags: [dot]
+agents: [claude, codex]
+timeout_s: 120
+setup:
+  machine_fixture: dot-search
+covers:
+  - cmd/runtime/routine_read_retry.go
+  - internal/routinetools/tools.go
+  - internal/hub/history/search.go
+  - internal/hub/api/history_agent.go
+  - internal/hub/api/routines.go
+prompt: |
+  Найди в истории наших чатов (своих и командных), почему решили использовать федеративный поиск для графа контекста. Используй MCP-инструмент `chat_search`.
+expect:
+  - name: searches central chat history via chat_search
+    called: 'fixture\.chat_search'
+    even_failed: false
+    args: {query: '(?i).*(поиск|граф|федератив).*'}

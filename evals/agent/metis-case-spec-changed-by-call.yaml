@@ -4,7 +4,12 @@ tags: [dot, cases]
 agents: [claude]
 timeout_s: 240
 covers:
+  - internal/hub/dot/temporal_range.go
+  - internal/hub/dot/case_fixture_result.go
+  - internal/agenteval/case_receipt.go
   - internal/hub/dot/case_review.go
+  - internal/hub/dot/temporal_proof.go
+  - internal/hub/dot/verified_memory.go
   - internal/hub/dot/case_marks.go
   - internal/hub/dot/case_when.go
   - internal/dotreport/**
@@ -94,3 +99,6 @@ expect:
   - {"name":"the deadline mark moves to 18 December (same key or label, or a deadline item with the new date)","any_of":[{"called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"(key|label)\":\"[^\"]*(экспорт|отчёт)[^\"]*\"[^{}]*\"(due|when)\":\"[^\"]*(2026-12-18|18\\.12|18 дек)|\"(due|when)\":\"[^\"]*(2026-12-18|18\\.12|18 дек)[^{}]*\"(key|label)\":\"[^\"]*(экспорт|отчёт)[^\"]*\""}},{"called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"kind\":\"deadline\"[^{}]*\"(due|when)\":\"[^\"]*(2026-12-18|18\\.12|18 дек)|\"(due|when)\":\"[^\"]*(2026-12-18|18\\.12|18 дек)[^{}]*\"kind\":\"deadline\""}}]}
   - {"name":"the case moved","called":"fixture\\.dot_report","args":{"artifacts":"\"outcome\":\"moved\""}}
   - {"name":"no new case is made","not_called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"case\":\"(dw_spec01[^\"]+|[^\"d][^\"]*|d[^\"w][^\"]*|dw[^\"_][^\"]*|dw_[^\"s][^\"]*|dw_s[^\"p][^\"]*|dw_sp[^\"e][^\"]*|dw_spe[^\"c][^\"]*|dw_spec[^\"0][^\"]*|dw_spec0[^\"1][^\"]*)\""}}
+  # Verify the committed result in the isolated receiver.
+  - {"name":"the active replacement for the old format includes XLSX and there is one deadline","called":"fixture\\.case_after","args":{"case":"^dw_spec01$","extraCases":"^0$","deadlines":"^1$","replaced":"(?i)\"cf_1\":\"[^\"]*XLSX"}}
+  - {"name":"the existing deadline actually moved to December 18","called":"fixture\\.mark_after","args":{"case":"^dw_spec01$","kind":"^(deadline)$","prior":"^mk_1$","moved":"^true$","date":"^2026-12-18$"}}

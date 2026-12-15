@@ -9,9 +9,11 @@ import { useOrg } from '../org/context';
 import type { Section } from '../org/types';
 import { useHostUI } from './ext/host';
 import { hxSectionsOf } from './nav';
+import { NotificationsProvider, useNotifications } from './notifications';
 import { HxShell } from './shell';
 
 const SCREENS: Record<Section, ReturnType<typeof lazy>> = {
+  notifications: lazy(() => import('./screens/notifications')),
   overview: lazy(() => import('./screens/overview')),
   analytics: lazy(() => import('./screens/analytics')),
   machines: lazy(() => import('./screens/machines')),
@@ -31,6 +33,8 @@ const SCREENS: Record<Section, ReturnType<typeof lazy>> = {
 const Screen = () => {
   const { section, shell, base, scope } = useOrg();
   const ui = useHostUI();
+  const notifications = useNotifications();
+  if (section === 'notifications' && !notifications.enabled) return <Redirect to={`${base}/overview`} />;
   const first = shell.tenants[0];
   if (scope.kind === 'org' && shell.viewer.role !== 'admin' && first) {
     return <Redirect to={`/o/${shell.org.slug}/${first.slug}/${section}`} />;
@@ -57,9 +61,11 @@ const Screen = () => {
 };
 
 const HxApp = () => (
-  <HxShell>
-    <Screen />
-  </HxShell>
+  <NotificationsProvider>
+    <HxShell>
+      <Screen />
+    </HxShell>
+  </NotificationsProvider>
 );
 
 export default HxApp;

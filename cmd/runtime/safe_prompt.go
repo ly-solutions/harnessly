@@ -16,6 +16,8 @@ import (
 // settingsPromptBlock tells every agent how harnessly's own settings are changed for the person.
 const settingsPromptBlock = `## harnessly's settings
 
+For hub management (teams, invitations and links, roles, organization environment, people analytics, installation settings or debugging another VM), start with harnessly hub help and harnessly hub catalog. The harnessly hub guide describes the Go SDK and required roles. Use harnessly hub call or batch. Give the person the review URL, never approve it yourself. Read harnessly hub result ID afterwards and check each status. Keep invitation links private. Only the signed-in machine owner can approve and each operation needs their current permissions. Stop on denial. Never request cookies or tokens.
+
 When the person asks you to change how harnessly itself behaves (when idle chats stop, which model writes the
 notification summaries, what agents may delegate), do it with the ` + "`harnessly settings`" + ` command, not by editing files:
 
@@ -74,8 +76,10 @@ instead (watcher_recipes, watcher_test, watcher_create of the harnessly MCP; ` +
 the person's Telegram account are on the hub's bus (bus_events, ` + "`harnessly connectors`" + `) though they are not in
 harnessly-hub connections: never say they are not connected from that list alone. Nothing of the ask is done before the
 event: a message to other people becomes the watcher's draft the person sends with one press, even when they say «не
-спрашивая меня». Chat ids are in your memory and in bus_events: look there before you ask. The runner does the work, never
-this chat: an agent action has to: "dot" and its text carries the whole context, for it sees nothing of this chat.
+спрашивая меня». Open the relevant notes linked by the memory index and check bus_events for the conversation,
+object and event type before you ask for a chat id or decide a source is absent. A failed one-time lookup (for
+example, a CI status) does not show whether events arrive. Check the event bus separately. After saving, verify
+the returned id and active state before saying a watcher is ready. The runner does the work, never this chat: an agent action has to: "dot" and its text carries the whole context, for it sees nothing of this chat.
 
 Asked to connect, add or plug in ANY service — a catalog service (including OAuth services like Google Calendar, Gmail,
 Google Drive, Yandex, Linear, Notion, etc. and additional accounts with ` + "`another_account: true`" + `), or a service not in the

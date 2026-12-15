@@ -37,7 +37,7 @@ import {
 } from '@/next/features/chat/outputs';
 import type { TurnOutput } from '@/next/features/chat/types';
 import MrDone, { chatMrs, type IDoneMr } from '@/next/features/chat/mr-done';
-import NowBlock from '@/next/features/chat/now';
+import NowBlock, { Compacting } from '@/next/features/chat/now';
 import WaitingLine from '@/next/features/chat/waiting';
 import FeedMenu from '@/next/features/chat/feed-menu';
 import TurnView, { openByDefault, type ITurnHandlers } from '@/next/features/chat/turn';
@@ -52,15 +52,7 @@ import SystemNote, { TerminalStopNote } from '@/next/features/chat/system-note';
 import GoalNote from '@/next/features/chat/goal-note';
 import UserMessage from '@/next/features/chat/user-message';
 import type { BackgroundTask, MachineId } from '@/next/protocol/v2';
-import {
-  boxOf,
-  claimOrigin,
-  flyCopy,
-  hasOrigin,
-  retargetFlights,
-  sentByHand,
-  slideFrom,
-} from '@/next/ui/flight';
+import { boxOf, claimOrigin, flyCopy, hasOrigin, retargetFlights } from '@/next/ui/flight';
 import Icon from '@/next/ui/icon';
 import { useContextMenu } from '@/next/ui/context-menu';
 import LoadFailed, { LOAD_FAILED_SIZE } from '@/next/ui/load-failed';
@@ -83,15 +75,15 @@ import '@/next/styles/chat.css';
 import { countRender } from '@/next/core/perf-journal';
 
 /** Within this many px of the bottom the person reads the bottom. */
-const BOTTOM_SLACK_PX = 32;
+const BOTTOM_SLACK_PX = 2;
 /** A finished answer taller than the feed's visible part stands this far under its top edge, to be read from there. */
 const ANSWER_GAP_PX = 16;
+/** Leave at least three lines of the answer in view below the question. */
+const ANSWER_PREVIEW_PX = 72;
 /** Keys that move the feed up: the reader leaves the bottom with them before the scroll event says so. */
 const UP_KEYS: ReadonlySet<string> = new Set(['ArrowUp', 'PageUp', 'Home']);
 /** Older turns start loading this far from the top, so they are there before the person reaches it. */
 const OLDER_AHEAD_PX = 800;
-/** A turn that grows at the bottom by less than this just follows; by more, the feed slides to its new place. */
-const SLIDE_MIN_PX = 6;
 /** How many of the last items may be new at once (a message, its turn, the live line). */
 const NEW_TAIL = 4;
 /** The turn a search result pointed at shows itself this long (hx-reveal in chat.css). */
@@ -173,6 +165,7 @@ export interface IFeedProps extends THandlers {
   machineName: string;
   /** Since when the agent works, by its state; null when it does not. Shown at the bottom while no live turn is. */
   workingSince?: Ms | null;
+  compacting?: boolean;
   /** The agent is done talking and waits for this many background agents; a tap shows them. Shown in place of the timer. */
   waiting?: { agents: readonly BackgroundTask[]; onOpen: () => void } | null;
   /** The chat's terminal was ended and nothing runs it since: what the quiet line at the bottom says. */
@@ -511,27 +504,39 @@ const Feed = (props: IFeedProps) => {
   }, [reveal, served, revealAt, keys, range, onRevealed]);
   useEffect(() => () => window.clearTimeout(revealTimer.current), []);
 
-  /**
-   * At the bottom the feed follows the turn. A finished answer taller than what the dock leaves visible is the result to
-   * read: its start stands at the top edge instead, and the feed stops following (the reader goes on by hand). Returns
-   * whether the feed stood at an answer's start.
-   */
+  // Follow the last step until the turn settles. Only a new final answer can
+  // stop following. An older final above a live turn must never take its place.
   const stick = useCallback((): boolean => {
     const scroller = scrollerRef.current;
     if (!scroller || !atBottom.current) return false;
-    const answer = [...scroller.querySelectorAll<HTMLElement>('.hx-answer[data-final]')].at(-1);
-    const key = answer?.closest<HTMLElement>('.hx-turnwrap')?.dataset.key;
+    const tail = latest.current.items?.at(-1);
     const seen = answersSeen.current;
-    if (answer && key && seen && !seen.has(key)) {
-      const pad = parseFloat(getComputedStyle(scroller).paddingBottom) || 0;
-      const box = answer.getBoundingClientRect();
-      if (box.height > scroller.clientHeight - pad - ANSWER_GAP_PX) {
-        seen.add(key);
-        scroller.scrollTop += box.top - scroller.getBoundingClientRect().top - ANSWER_GAP_PX;
-        lastTop.current = scroller.scrollTop;
-        leaveBottom();
-        noteAnchorAt(answer);
-        return true;
+    if (tail?.kind === 'turn' && tail.answer && !runs(tail) && seen && !seen.has(tail.key)) {
+      const answer = [...scroller.querySelectorAll<HTMLElement>('.hx-answer[data-final]')].at(-1);
+      const row = answer?.closest<HTMLElement>('.hx-turnwrap');
+      if (answer && row?.dataset.key === tail.key) {
+        // A steer is the question immediately preceding the answer. In full
+        // density the expanded work may separate the two by several screens.
+        const prompt = [...row.querySelectorAll<HTMLElement>('.hx-msg[data-kind="user"]')].at(-1);
+        const box = answer.getBoundingClientRect();
+        const promptTop = prompt?.getBoundingClientRect().top ?? box.top;
+        const pad = parseFloat(getComputedStyle(scroller).paddingBottom) || 0;
+        const room = scroller.clientHeight - pad - ANSWER_GAP_PX;
+        const anchor =
+          prompt && box.top - promptTop + Math.min(box.height, ANSWER_PREVIEW_PX) <= room ? prompt : answer;
+        const start = anchor === prompt ? promptTop : box.top;
+        const target = Math.max(
+          0,
+          scroller.scrollTop + start - scroller.getBoundingClientRect().top - ANSWER_GAP_PX,
+        );
+        if (scroller.scrollHeight - scroller.clientHeight > target + 1) {
+          seen.add(tail.key);
+          scroller.scrollTop = target;
+          lastTop.current = scroller.scrollTop;
+          leaveBottom();
+          noteAnchorAt(anchor);
+          return true;
+        }
       }
     }
     scroller.scrollTop = scroller.scrollHeight;
@@ -601,49 +606,31 @@ const Feed = (props: IFeedProps) => {
       if (!observerRef.current)
         observerRef.current = new ResizeObserver((entries) => {
           const scroller = scrollerRef.current;
-          // A turn that was drawn and grew (the live line came, a step was added) moves what is under it at once; the
-          // dock's own growth follows frame by frame and needs no help.
-          let grew = false;
           for (const entry of entries) {
             const target = entry.target as HTMLElement;
             const height = entry.borderBoxSize?.[0]?.blockSize ?? target.offsetHeight;
+            if (target === scroller) continue;
             if (target === dockRef.current) {
               scroller?.style.setProperty('--dock-pad', `${Math.ceil(height) + 24}px`);
               continue;
             }
             const key = target.dataset.key;
             if (!key) continue;
-            const before = heights.get(key);
-            if (before !== undefined && height > before) grew = true;
             heights.set(key, height);
           }
-          const wasBottom = atBottom.current;
-          const from = lastScrollHeight.current;
-          // At the bottom the feed follows; away from it the block the reader had at the top edge stays there.
-          const pinned = wasBottom ? stick() : false;
-          if (!wasBottom) keepAnchor();
-          if (scroller) lastTop.current = scroller.scrollTop;
-          // A copy on its way aims at where its bubble stands after this change, in this frame.
-          retargetFlights();
+          if (atBottom.current) stick();
+          else keepAnchor();
           if (scroller) {
-            const moved = scroller.scrollHeight - from;
-            const inner = innerRef.current;
-            if (
-              inner &&
-              grew &&
-              wasBottom &&
-              !pinned &&
-              moved >= SLIDE_MIN_PX &&
-              moved <= scroller.clientHeight
-            )
-              slideFrom(inner, moved);
+            lastTop.current = scroller.scrollTop;
             lastScrollHeight.current = scroller.scrollHeight;
           }
+          retargetFlights();
           // The place is not noted again here: a fold that animates has moved the layout again by the next frame, and a
           // place noted then would take the move for the reader's. The reader's scroll notes it (onScroll).
         });
       const observer = observerRef.current;
-      observer.observe(element);
+      // Updating --dock-pad changes the viewport's content box inside this callback.
+      observer.observe(element, { box: 'border-box' });
       return () => observer.unobserve(element);
     },
     [heights, stick, keepAnchor],
@@ -664,7 +651,8 @@ const Feed = (props: IFeedProps) => {
   useLayoutEffect(() => {
     const dock = dockRef.current;
     const inner = innerRef.current;
-    const off = [dock && observe(dock), inner && observe(inner)];
+    const viewport = scrollerRef.current;
+    const off = [dock && observe(dock), inner && observe(inner), viewport && observe(viewport)];
     return () => off.forEach((stop) => stop?.());
   }, [observe]);
 
@@ -675,7 +663,9 @@ const Feed = (props: IFeedProps) => {
     const head = keys[0] ?? null;
     const opened = firstKey.current === null;
     const wasBottom = atBottom.current;
-    const from = lastScrollHeight.current;
+    const learning = seenClients.current === null;
+    const fresh = freshClients(items, seenClients);
+    const flying = learning ? [] : fresh.filter(hasOrigin);
     let pinned = false;
     if (opened) {
       scroller.scrollTop = scroller.scrollHeight;
@@ -699,20 +689,9 @@ const Feed = (props: IFeedProps) => {
       lastTop.current = scroller.scrollTop;
     }
     firstKey.current = head;
-    // The messages that came in just now: a bubble the person sent flies from the field (or from the queue's row it
-    // left) to its place, and the feed slides up to it instead of jumping. History that loads does neither.
-    const learning = seenClients.current === null;
-    const fresh = freshClients(items, seenClients);
-    const flying = learning ? [] : fresh.filter(hasOrigin);
-    const inner = innerRef.current;
-    if (!wasBottom && fresh.some(sentByHand)) {
-      // The person sent from up in the history: the feed goes down to the bubble, smoothly. A queued message the
-      // runtime handed over by itself does not move them.
-      atBottom.current = true;
-      setAway(false);
-      scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' });
-    } else if (!learning && wasBottom && !pinned) {
-      const moved = scroller.scrollHeight - from;
+    // Animate the bubble alone. Translating the thread changes the measured
+    // position of the final answer while a second scroll is already underway.
+    if (!learning && wasBottom && !pinned && flying.length) {
       const rows = [...scroller.querySelectorAll<HTMLElement>('[data-client]')];
       const lands = flying.flatMap((client) => {
         const bubble = rows
@@ -721,9 +700,6 @@ const Feed = (props: IFeedProps) => {
         const origin = claimOrigin(client);
         return bubble && origin ? [{ bubble, origin }] : [];
       });
-      if (inner && moved >= SLIDE_MIN_PX && moved <= scroller.clientHeight) slideFrom(inner, moved);
-      // The copy flies to where the bubble is drawn, read again while it flies: the feed slides, the field shrinks after
-      // its text has left and the feed keeps its bottom, so the place moves under the copy and it lands on the bubble.
       for (const { bubble, origin } of lands) flyCopy(bubble, origin, () => boxOf(bubble));
     }
     lastScrollHeight.current = scroller.scrollHeight;
@@ -782,6 +758,15 @@ const Feed = (props: IFeedProps) => {
     if (scroller.scrollTop < OLDER_AHEAD_PX) latest.current.onLoadOlder();
   }, [items, hasOlder, loadingOlder, olderFailed]);
 
+  const resumeBottom = useCallback(() => {
+    // A final answer that arrived while reading history must not pull the
+    // reader back up after an explicit return to the bottom.
+    const tail = latest.current.items?.at(-1);
+    if (tail?.kind === 'turn' && tail.answer && !runs(tail)) answersSeen.current?.add(tail.key);
+    atBottom.current = true;
+    setAway(false);
+  }, []);
+
   const onScroll = useCallback(() => {
     const scroller = scrollerRef.current;
     if (!scroller) return;
@@ -799,14 +784,10 @@ const Feed = (props: IFeedProps) => {
       // Only a move up leaves the bottom.
       leaveBottom();
     } else if (atBottom.current && !near) {
-      // The event of a scroll the feed made to its bottom can come after the rows grew under it (a picture loaded, a
-      // turn was drawn): it reads short of the bottom though the reader never moved.
-      scroller.scrollTop = scroller.scrollHeight;
-      lastTop.current = scroller.scrollTop;
+      stick();
     } else if (!atBottom.current && near && down) {
       // The reader came down to the bottom by hand: from here the feed follows again.
-      atBottom.current = true;
-      setAway(false);
+      resumeBottom();
     }
     lastScrollHeight.current = scroller.scrollHeight;
     if (theirs) noteAnchorNow();
@@ -821,7 +802,7 @@ const Feed = (props: IFeedProps) => {
     )
       current.onLoadOlder();
     rewindow();
-  }, [rewindow, noteAnchorNow, notePlace, leaveBottom]);
+  }, [rewindow, noteAnchorNow, notePlace, leaveBottom, stick, resumeBottom]);
 
   // A wheel, a finger or a key that moves the feed up leaves the bottom at once: the feed must not pull it back down in
   // the frame before the scroll event comes (a turn that streams grows every frame).
@@ -853,8 +834,7 @@ const Feed = (props: IFeedProps) => {
   const toNew = () => {
     const scroller = scrollerRef.current;
     if (!scroller) return;
-    atBottom.current = true;
-    setAway(false);
+    resumeBottom();
     setRange(null);
     scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' });
   };
@@ -1051,4 +1031,10 @@ const Feed = (props: IFeedProps) => {
   );
 };
 
-export default Feed;
+const ChatFeed = (props: IFeedProps) => (
+  <Compacting.Provider value={props.compacting === true}>
+    <Feed {...props} />
+  </Compacting.Provider>
+);
+
+export default ChatFeed;

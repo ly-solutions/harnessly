@@ -128,6 +128,7 @@
   "next.access.version.pinned": "Эта версия",
   "next.access.version.latest": "Всегда последняя",
   "next.access.pages": "Страницы",
+  "next.access.pages.embedded": "Встроенное приложение не откроется по ссылке на отдельные страницы. Для интерактивного просмотра нужен весь проект с его демоданными. Если их нельзя показывать, отправьте снимок.",
   "next.access.pages.all": "Все страницы",
   "next.access.pages.some": "Страниц: {n}",
   "next.access.guest.refresh": "Обновить до текущей",

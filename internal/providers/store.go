@@ -95,7 +95,14 @@ type ExtProxy interface {
 
 // SwitchOf is the switch of a switched profile; nil for another profile, or when the runtime keeps none.
 func (s *Store) SwitchOf(id string) Switch {
-	if p, ok := Find(id); !ok || !p.Switched {
+	p, ok := Find(id)
+	if !ok || !p.Switched {
+		return nil
+	}
+	if p.Home != "" {
+		if g, ok := s.Switches["gpt"].(*GPTProxy); ok {
+			return g.accountProxy(p)
+		}
 		return nil
 	}
 	return s.Switches[id]

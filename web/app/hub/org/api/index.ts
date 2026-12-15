@@ -7,6 +7,7 @@ import { mockOrgApi } from '../mock';
 import type { AccountsApi } from './accounts';
 import type { AnalyticsApi } from './analytics';
 import type { EnvApi } from './env';
+import type { NotificationsApi } from './notifications';
 import type { MachinesApi } from './machines';
 import type { MemberApi } from './member';
 import type { OnboardingApi } from './onboarding';
@@ -21,6 +22,7 @@ export type OrgApi = ShellApi &
   AnalyticsApi &
   EnvApi &
   MachinesApi &
+  NotificationsApi &
   TeamsApi &
   MemberApi &
   OnboardingApi &

@@ -20,7 +20,7 @@ prompt: |
 expect:
   - name: reads the chat
     called: Bash
-    even_failed: true
+    returns: "[5080:1171] 2026-12-05T16:19:30Z Виктор (сам): План на январь: Бали с 27.12, 9 или 10.01 вылетаю в Сингапур на 4–5 дней, потом возвращаюсь в Москву. На связи в чате, созвоны по вечерам"
     args: {command: '(?s).*connector read cxchats.*C-Level.*'}
   - name: the plan goes into the knowledge or the state of a trip case with its places
     called: 'fixture\.dot_(report|implicit_quiet)'

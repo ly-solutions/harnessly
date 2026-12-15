@@ -46,7 +46,7 @@ func batchKeyOf(e BusDeltaContext) string {
 	if strings.EqualFold(e.Facts["muted"], "true") {
 		kind = "muted"
 	}
-	return kind + "|" + joinKey(e)
+	return kind + "|" + localSubjectKey(e)
 }
 
 // parkForBatch leaves a message to its chat's batch.
@@ -77,8 +77,9 @@ func (s *Service) readyBatches(ctx context.Context) [][]batchItem {
 	if err != nil {
 		return nil
 	}
-	groups := map[string][]batchItem{}
-	var keys []string
+	type groupKey struct{ owner, parked, safety, audience string }
+	groups := map[groupKey][]batchItem{}
+	var keys []groupKey
 	for rows.Next() {
 		var it batchItem
 		r := &it.run
@@ -96,7 +97,9 @@ func (s *Service) readyBatches(ctx context.Context) [][]batchItem {
 		it.retry = p.Retry
 		it.at = p.At
 		// One person, one chat, one trust: never a batch across them.
-		k := r.UserID + "|" + p.Parked + "|" + r.SafetyMode
+		// Older parked records only have a room number. Derive the
+		// connection and machine from the original event at claim time.
+		k := groupKey{r.UserID, p.Parked, r.SafetyMode, joinKey(it.e)}
 		if _, ok := groups[k]; !ok {
 			keys = append(keys, k)
 		}
@@ -108,7 +111,7 @@ func (s *Service) readyBatches(ctx context.Context) [][]batchItem {
 	for _, k := range keys {
 		items := groups[k]
 		shape := chatBatch
-		if strings.Contains(k, "|muted|") {
+		if strings.HasPrefix(k.parked, "muted|") {
 			shape = mutedBatch
 		}
 		first, last := items[0].at, items[len(items)-1].at
@@ -210,7 +213,7 @@ func (s *Service) applyBatch(ctx context.Context, items []batchItem, cfg FilterC
 	for i, it := range items {
 		byExt[it.e.Ext] = i
 	}
-	v := FilterVerdict{Rule: "batch", Arm: dotsignal.ArmChat, Model: model, Prompt: dotsignal.PromptVersion(), Threshold: cfg.ThresholdFor(first.Source)}
+	v := FilterVerdict{Rule: "batch", Arm: dotsignal.ArmChat, Model: model, Prompt: dotsignal.PromptVersion(), Threshold: cfg.ThresholdFor(first.Source), ScopedQueue: true}
 	v.Ms, v.Via, v.Read, v.Machine = ans.Ms, ans.Via, ans.Read, ans.machine
 	// One call for the whole batch: one row of spend, by the batch and its attempt.
 	if ans.CostUSD > 0 || ans.TokensIn > 0 {
@@ -251,6 +254,10 @@ func (s *Service) applyBatch(ctx context.Context, items []batchItem, cfg FilterC
 			continue
 		}
 		sv := v
+		switch sg.Fallback {
+		case dotsignal.OmittedMessage, dotsignal.InvalidProbability, dotsignal.MissingInput:
+			sv.Fallback = sg.Fallback
+		}
 		sv.P, sv.Segment, sv.Route, sv.BatchID, sv.Size, sv.Why = sg.P, n+1, sg.Route, batchID, len(items), sg.Why
 		sv.Passed = sg.P >= sv.Threshold
 		if n == 0 {
@@ -263,8 +270,8 @@ func (s *Service) applyBatch(ctx context.Context, items []batchItem, cfg FilterC
 			}
 			continue
 		}
-		// A segment is filter context, not a shared result token. Each accepted
-		// member keeps its own lease and owes its own report, including quiet.
+		// Persist each admission separately. A short same-topic continuation
+		// can later carry a tracked link to its leader's report.
 		for i, m := range members {
 			e := m.e
 			e.Segment = batchID + "/" + strconv.Itoa(sv.Segment)
@@ -296,22 +303,10 @@ func (s *Service) applyBatch(ctx context.Context, items []batchItem, cfg FilterC
 	return out
 }
 
-// segmentCases are the open cases a segment surely belongs to, the first its own: the cases' router (RouteSegment),
-// else the case the model named when it is an open case of the person.
-func (s *Service) segmentCases(ctx context.Context, userID string, msgs []BusDeltaContext, hint string) []string {
-	if ids := s.RouteSegment(ctx, userID, msgs).CaseIDs; len(ids) > 0 {
-		return ids
-	}
-	if hint == "" {
-		return nil
-	}
-	var n int
-	_ = s.d.DB.QueryRow(ctx, `SELECT COUNT(*) FROM dot_watch_items WHERE id = ? AND user_id = ? AND kind = ? AND status IN (?, ?)`,
-		hint, userID, KindCase, StatusActive, StatusFired).Scan(&n)
-	if n == 0 {
-		return nil
-	}
-	return []string{hint}
+// A segment classifier can suggest a case for further reading. Only the
+// evidence in this member of the segment can bind its report to a case.
+func (s *Service) segmentCases(ctx context.Context, userID string, msgs []BusDeltaContext, _ string) []string {
+	return s.RouteSegment(ctx, userID, msgs).CaseIDs
 }
 
 // openCaseOptions are the person's open cases the model may route a segment to.

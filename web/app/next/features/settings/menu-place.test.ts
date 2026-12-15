@@ -12,6 +12,10 @@ describe('the menu of a settings row', () => {
     expect(opensUp(button(720), 120, 900, 80)).toBe(true);
   });
 
+  it('accounts for the tab strip when comparing the space above and below', () => {
+    expect(opensUp(button(200), 350, 486, 80, 42)).toBe(false);
+  });
+
   it('stays under when there is even less room above', () => {
     expect(opensUp(button(60), 400, 500, 80)).toBe(false);
   });

@@ -112,8 +112,8 @@ func TestMetisV13RoutesAndLeftAlignmentPrefix(t *testing.T) {
 	if shared < 4000 {
 		t.Fatalf("left-alignment prefix too short (%d bytes): timestamp or dynamic data leaked near the top", shared)
 	}
-	if !strings.Contains(pA, "[R05 Override]") || !strings.Contains(pA, "preparedAction") {
-		t.Fatalf("v13 safety & last-mile rules missing from worker prompt")
+	if !strings.Contains(pA, "обмане") || !strings.Contains(pA, "preparedAction") {
+		t.Fatalf("safety and action rules missing from worker prompt")
 	}
 }
 

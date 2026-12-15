@@ -1,8 +1,15 @@
 // The page of one agent CLI (Claude Code, Codex): the options of its settings file as the design groups them. Each row
 // shows what the file says (or what the CLI does while it says nothing) and changes it on the machine, then waits.
 import { useState, type ReactNode } from 'react';
-import { choicesOf, groupsOf, ROW_KIND, shownValue, type IOptionRow } from '@/next/features/settings/options';
-import { Group, MenuRow, SegRow, SwitchRow } from '@/next/features/settings/rows';
+import {
+  CHOICES,
+  choicesOf,
+  groupsOf,
+  ROW_KIND,
+  shownValue,
+  type IOptionRow,
+} from '@/next/features/settings/options';
+import { Group, MenuRow, SegRow, SwitchRow, SetButton } from '@/next/features/settings/rows';
 import { t } from '@/next/i18n';
 import type { AgentModel, AgentOptionKey, AgentOptionValue, AgentSettings } from '@/next/protocol/v2';
 import Icon from '@/next/ui/icon';
@@ -76,17 +83,39 @@ const OptionRowView = ({ row, settings, models, busy, primary = false, onOption 
         onPick={(next) => onOption(row.key, next)}
       />
     );
+  const missing =
+    row.choices === CHOICES.models &&
+    typeof value === 'string' &&
+    value !== '' &&
+    !choices.some((c) => c.value === value);
   return (
-    <MenuRow
-      label={label}
-      hint={hint}
-      icon={icon}
-      tip={tip}
-      value={typeof value === 'boolean' ? null : value}
-      choices={choices}
-      busy={busy}
-      onPick={(next) => onOption(row.key, next)}
-    />
+    <>
+      <MenuRow
+        placeholder={missing ? t('next.settings.model.choose') : undefined}
+        label={label}
+        hint={hint}
+        icon={icon}
+        tip={tip}
+        value={typeof value === 'boolean' ? null : value}
+        choices={choices}
+        busy={busy}
+        onPick={(next) => onOption(row.key, next)}
+      />
+      {missing && (
+        <div className="hx-set__missing-model" role="status">
+          <Icon name="triangle-alert" />
+          <div>
+            <strong>
+              {t(models.length ? 'next.settings.model.missing' : 'next.settings.model.noCatalog')}
+            </strong>
+            <code dir="auto">{value}</code>
+          </div>
+          <SetButton tone="ghost" disabled={busy} onClick={() => onOption(row.key, null)}>
+            {t('next.settings.model.reset')}
+          </SetButton>
+        </div>
+      )}
+    </>
   );
 };
 

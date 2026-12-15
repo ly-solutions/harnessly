@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -171,7 +172,23 @@ func SetCodexLogins(list []Preset) {
 		if !wire.ValidProfileID(p.ID) || p.Via != wire.ProviderCodex || p.Home == "" || len(p.Models) == 0 {
 			continue
 		}
-		kept = append(kept, p)
+		native := p
+		if raw, err := os.ReadFile(filepath.Join(p.Home, "models_cache.json")); err == nil {
+			native = withCodexModels(p, parseSubscriptionModels(raw, wire.Efforts))
+			p = withCodexModels(p, parseGPTModels(raw))
+		}
+		kept = append(kept, native)
+		// The Claude Code bridge uses the built-in subscription preset and the same login home.
+		if p.Vendor == wire.VendorGPT && strings.HasPrefix(p.ID, "cx-") && wire.ValidProfileID("gpt-"+p.ID) {
+			for _, plan := range presets {
+				if plan.ID == "gpt" && plan.Switched {
+					plan.ID, plan.Label, plan.Home = "gpt-"+p.ID, p.Label, p.Home
+					plan.Models, plan.Small, plan.Test = p.Models, p.Small, p.Test
+					kept = append(kept, plan)
+					break
+				}
+			}
+		}
 	}
 	extraMu.Lock()
 	codexLogins = kept

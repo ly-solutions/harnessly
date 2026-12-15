@@ -41,7 +41,7 @@ export const boardGroups = (
   current: string | null,
 ): { chat: ISitePage[]; rest: ISitePage[]; openOnly: string | null } => {
   // Only the boards the chat wrote, the newest first; the one on screen joins them (marked «открыта») when it is not
-  // among them. A chat that wrote none has no section: what was merely opened is not the chat's.
+  // among them. An opened page has no edit dot until a turn actually writes it.
   const byPath = new Map(pages.map((p) => [p.path, p]));
   const chat = [...changed]
     .reverse()
@@ -49,7 +49,7 @@ export const boardGroups = (
     .filter((p): p is ISitePage => p !== undefined);
   let openOnly: string | null = null;
   const here = current === null ? undefined : byPath.get(current);
-  if (chat.length > 0 && here && !changed.has(here.path)) {
+  if (here && !changed.has(here.path)) {
     chat.push(here);
     openOnly = here.path;
   }

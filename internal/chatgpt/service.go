@@ -131,6 +131,22 @@ func (s *Service) forgetModels(key string) {
 	s.models.mu.Unlock()
 }
 
+// RefreshCatalogs warms signed-in accounts without changing the active account.
+func (s *Service) RefreshCatalogs(ctx context.Context) {
+	accounts, err := s.accs.views()
+	if err != nil {
+		return
+	}
+	for _, a := range accounts {
+		if ctx.Err() != nil {
+			return
+		}
+		if a.SignedIn && a.PlanUse {
+			_, _ = s.listModels(ctx, a.Key)
+		}
+	}
+}
+
 // Models are the active account's models.
 func (s *Service) Models(ctx context.Context) ([]Model, error) {
 	key, err := s.accs.active()

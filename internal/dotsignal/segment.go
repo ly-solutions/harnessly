@@ -36,7 +36,16 @@ type Segment struct {
 	P     float64  `json:"p"`
 	Route string   `json:"route"` // case:<id>, live:<id> or new
 	Why   string   `json:"why,omitempty"`
+	// Set only by ParseSegments, never by the model.
+	Fallback string `json:"fallback,omitempty"`
 }
+
+const (
+	MissingInput       = "missing_input"
+	OmittedMessage     = "missing_id"
+	InvalidProbability = "bad_probability"
+	OmittedReason      = "модель не назвала это сообщение"
+)
 
 // RouteNew is the route of a segment that starts a sorting of its own.
 const RouteNew = "new"
@@ -111,7 +120,12 @@ var objectRe = regexp.MustCompile(`(?s)\{.*\}`)
 func ParseSegments(text string, ids []string, cases, live []Option) ([]Segment, error) {
 	raw := objectRe.FindString(text)
 	var got struct {
-		Segments []Segment `json:"segments"`
+		Segments []struct {
+			IDs   []string `json:"ids"`
+			P     *float64 `json:"p"`
+			Route string   `json:"route"`
+			Why   string   `json:"why"`
+		} `json:"segments"`
 	}
 	if raw == "" || json.Unmarshal([]byte(raw), &got) != nil || len(got.Segments) == 0 {
 		return nil, fmt.Errorf("no segments in the answer: %.160q", text)
@@ -141,18 +155,22 @@ func ParseSegments(text string, ids []string, cases, live []Option) ([]Segment, 
 		if len(keep) == 0 {
 			continue
 		}
-		if sg.P < 0 || sg.P > 1 {
-			sg.P = 1
+		// Null and absent are not a measured zero. A broken response
+		// must not discard the message or attach it to a suggested case.
+		seg := Segment{IDs: keep, Route: RouteNew, P: 1}
+		if sg.P == nil || *sg.P < 0 || *sg.P > 1 {
+			seg.Fallback = InvalidProbability
+		} else {
+			seg.P, seg.Why = *sg.P, clipRunes(sg.Why, 200)
+			if routes[sg.Route] {
+				seg.Route = sg.Route
+			}
 		}
-		if !routes[sg.Route] {
-			sg.Route = RouteNew
-		}
-		sg.IDs, sg.Why = keep, clipRunes(sg.Why, 200)
-		out = append(out, sg)
+		out = append(out, seg)
 	}
 	for _, id := range ids {
 		if !seen[id] {
-			out = append(out, Segment{IDs: []string{id}, P: 1, Route: RouteNew, Why: "модель не назвала это сообщение"})
+			out = append(out, Segment{IDs: []string{id}, P: 1, Route: RouteNew, Why: OmittedReason, Fallback: OmittedMessage})
 		}
 	}
 	return out, nil

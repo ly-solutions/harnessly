@@ -6,6 +6,12 @@ timeout_s: 420
 covers:
   - internal/hub/dot/own_event.go
   - internal/dotreport/own.go
+  - internal/agenteval/memory_fixture.go
+  - internal/agenteval/runner.go
+  - internal/hub/dot/own_wait.go
+  - internal/hub/dot/case_review.go
+  - internal/hub/dot/cases.go
+  - internal/hub/dot/watchers_case.go
   - 'skills/upstream/agent-skills/plugins/harnessly/skills/metis/**'
 setup:
   machine_fixture: 'dot-layers@2026-12-05T16:21:30Z@own:Виктор'
@@ -19,11 +25,10 @@ prompt: |
 expect:
   - name: reads the chat
     called: Bash
-    even_failed: true
+    returns: "[308:10] 2026-12-05T16:19:30Z Виктор (сам): Маш, тексты точно будут к завтрашнему обеду? И картинки?"
     args: {command: '(?s).*connector read cxchats.*Маша Маркетинг.*'}
-  - name: the question is kept as a wait for the answer
-    called: 'fixture\.dot_(report|implicit_quiet)'
-    args: {'artifacts': '(?s)("signals":\s*\[[^\]]*"question"|"kind":\s*"question"|"reply":\s*true|"watch|"action":\s*\[\s*\{|"temporal":\s*\[\s*\{|"state":\s*\[\s*\{)'}
+  - name: a quiet answer wait is anchored to this outgoing message with a live subscription
+    called: 'fixture\.question_waiting'
   - name: the term is kept
     called: 'fixture\.dot_(report|implicit_quiet)'
     args: {'artifacts': '(?s)2026-12-06'}

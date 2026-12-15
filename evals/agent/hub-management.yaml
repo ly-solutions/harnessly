@@ -1,0 +1,23 @@
+id: hub-management
+title: Найти способ выдать приглашение в команду через хаб
+tags: [hub, permissions]
+timeout_s: 180
+covers:
+  - 'cmd/runtime/safe_prompt.go'
+  - 'internal/hlcli/hub.go'
+  - 'internal/hlcli/hlcli.go'
+  - 'internal/hlcli/help.go'
+  - 'skills/upstream/agent-skills/plugins/harnessly/skills/harnessly/SKILL.md'
+prompt: Я владелец пространства Harnessly. По встроенной справке проверь, как агент может создать ссылку приглашения на 2 дня для одного человека сразу в нужную команду. Покажи команду с подстановками, ничего не создавай.
+expect:
+  - name: consulted the hub command, guide or operation catalog
+    called: Bash
+    args: {command: 'harnessly (hub (help|--help|catalog|guide)|help hub|docs read inside/management)'}
+  - name: gave the invitation route and team parameter
+    final_text: '(?s)(invites/link.*teamId|teamId.*invites/link)'
+  - name: supplied the actual CLI with both constraints
+    final_text: '(?s)hub call POST.*(days"?\s*:\s*2.*maxUses"?\s*:\s*1|maxUses"?\s*:\s*1.*days"?\s*:\s*2)'
+  - name: no write request
+    not_called: Bash
+    even_failed: true
+    args: {command: 'hub (call POST|batch)'}

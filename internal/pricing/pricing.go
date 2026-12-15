@@ -175,7 +175,7 @@ var openAIOrder = []string{"gemini-4-carbon", "gemini-4-neon", "gemini-4-hydroge
 	"gpt-5-nano", "gpt-5", "gpt-4.1-mini", "gpt-4.1-nano", "gpt-4.1", "gpt-4o-mini", "gpt-4o"}
 
 var (
-	openAIPrefix   = regexp.MustCompile(`^(openai/|google/|models/)`)
+	openAIPrefix   = regexp.MustCompile(`^(openai/|google/|models/|antigravity/|gemini/)`)
 	openAIDate     = regexp.MustCompile(`-\d{4}-\d{2}-\d{2}$`)
 	openAISnapshot = regexp.MustCompile(`-\d{8}$`)
 	byLength       = func() []string {

@@ -55,6 +55,12 @@ var markKinds = map[string]bool{MarkDeadline: true, MarkEvent: true, MarkRecurri
 
 // CaseMark is one time mark of a case.
 type CaseMark struct {
+	// Input only. Check the latest live deadline inside the write transaction.
+	protectDeadline bool
+	// The derived message key is stored on the mark and the subscription
+	// keeps the source selection. The untrusted report cannot set it.
+	replyOrigin *journalKey
+
 	ID           string  `json:"id"`
 	CaseID       string  `json:"caseId"`
 	UserID       string  `json:"-"`
@@ -106,6 +112,14 @@ const defaultTZ = "Europe/Moscow"
 func markZone(tz string) *time.Location {
 	if tz == "" {
 		tz = defaultTZ
+	}
+	if strings.HasPrefix(tz, "+") || strings.HasPrefix(tz, "-") {
+		if t, err := time.Parse("-07:00", tz); err == nil {
+			_, offset := t.Zone()
+			if offset >= -12*3600 && offset <= 14*3600 && t.Format("-07:00") == tz {
+				return time.FixedZone(tz, offset)
+			}
+		}
 	}
 	if loc, err := time.LoadLocation(tz); err == nil {
 		return loc
@@ -360,6 +374,18 @@ func ParseDuration(raw string) (int64, error) {
 	raw = strings.TrimSpace(strings.ToLower(raw))
 	if raw == "" {
 		return 0, nil
+	}
+	// A worker can give the redundant duration of a dated window
+	// as "11 дней". Accept only a whole, bounded count of days.
+	if words := strings.Fields(raw); len(words) == 2 && isDigits(words[0]) {
+		switch words[1] {
+		case "день", "дня", "дней":
+			n, err := strconv.Atoi(words[0])
+			if err != nil || n < 1 || n > 100000 {
+				return 0, fmt.Errorf("длительность %q", raw)
+			}
+			return int64(n) * (24 * time.Hour).Milliseconds(), nil
+		}
 	}
 	if strings.HasPrefix(raw, "p") {
 		var total time.Duration
@@ -683,14 +709,18 @@ type TimeState struct {
 	Overlaps   [][2]string `json:"overlaps,omitempty"`   // ids of two live events or windows of the same time
 	Alarm      int64       `json:"alarm,omitempty"`
 	Timeline   []CaseMark  `json:"timeline,omitempty"` // live marks by time
-	History    []CaseMark  `json:"history,omitempty"`  // moved, done and cancelled ones
+	History    []CaseMark  `json:"history,omitempty"`  // includes all marks while the case is closed
 }
 
 // DueSoonWindow is how far ahead a deadline counts as «скоро срок» (as the feed's SoonDeadlines).
 const DueSoonWindow = 48 * time.Hour
 
-// DeriveTimeState reads the marks of a case at now; resolved says the case is closed, so nothing is overdue.
+// DeriveTimeState keeps the original marks intact. Closing the case
+// suspends all of them, including future events and unanswered requests.
 func DeriveTimeState(marks []CaseMark, importance int, resolved bool, now time.Time) TimeState {
+	if resolved {
+		return TimeState{History: append([]CaseMark(nil), marks...)}
+	}
 	var st TimeState
 	cur := now.UnixMilli()
 	for _, m := range marks {
@@ -702,13 +732,13 @@ func DeriveTimeState(marks []CaseMark, importance int, resolved bool, now time.T
 		due := m.Due(now)
 		switch m.Kind {
 		case MarkDeadline:
-			if due > 0 && due <= cur && !resolved {
+			if due > 0 && due <= cur {
 				st.Overdue = append(st.Overdue, m)
-			} else if due > cur && due-cur <= int64(DueSoonWindow/time.Millisecond) && !resolved {
+			} else if due > cur && due-cur <= int64(DueSoonWindow/time.Millisecond) {
 				st.DueSoon = append(st.DueSoon, m)
 			}
 		case MarkEvent, MarkRecurring:
-			if due > cur && due-cur <= int64(24*time.Hour/time.Millisecond) && !resolved {
+			if due > cur && due-cur <= int64(24*time.Hour/time.Millisecond) {
 				st.DueSoon = append(st.DueSoon, m)
 			}
 		case MarkAwaiting:

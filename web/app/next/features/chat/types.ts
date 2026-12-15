@@ -154,6 +154,7 @@ export type Entry =
 
 /** What the agent is doing this moment, off its screen (2 Hz at most). */
 export interface Now {
+  retry?: { reason: string; attempt: number; total: number };
   turnId: EntryId;
   thought: string | null;
   action: { tool: string; summary: string; command: string | null } | null;

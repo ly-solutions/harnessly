@@ -390,6 +390,15 @@ func (d *Dialer) AdmitJobs(r *http.Request) (store.Machine, error) {
 // AdmitMemory checks the signed request of a machine about its person's memory (POST /agent/memory/*) and returns the
 // machine. Its nonces are kept apart from the dial's and the messages'.
 
+// AdmitManagement verifies the signed batch or result request and checks the machine owner.
+func (d *Dialer) AdmitManagement(r *http.Request, body []byte) (store.Machine, error) {
+	verify := func(pub ed25519.PublicKey, a hubproto.DialAuth, host string, now time.Time) error {
+		return hubproto.VerifyManagement(pub, a, host, now, body)
+	}
+	m, err := d.admit(r, verify, false, "management:")
+	return d.admitted(r, m, err)
+}
+
 // AdmitRoutines checks the signed routines call of a machine (POST /agent/routines) and returns the machine.
 func (d *Dialer) AdmitRoutines(r *http.Request) (store.Machine, error) {
 	m, err := d.admit(r, hubproto.VerifyRoutines, false, "routines:")

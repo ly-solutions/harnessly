@@ -1,0 +1,49 @@
+id: metis-probe-linked-open
+title: Ответ клиента без номера обращения и посторонняя реплика рядом · open
+tags:
+- dot
+- cases
+- support
+agents:
+- claude
+- codex
+timeout_s: 90
+setup:
+  machine_fixture: dot-support-linked-open-checked
+  dot_prompt: sorting
+covers:
+- internal/hub/dot/read_options.go
+- internal/hub/dot/conditional.go
+- internal/dotreport/feed.go
+- internal/hub/dot/worker.go
+- internal/agenteval/runner.go
+- internal/connectors/telegram/telegram.go
+- internal/connectors/tgaccount/tgaccount.go
+- internal/hub/dot/journal_reply.go
+- internal/hub/dot/search_tools.go
+- internal/agenteval/search_fixture.go
+- internal/agenteval/machine_fixture.go
+- internal/hub/dot/investigation.go
+- internal/hub/dot/discovery.go
+- internal/hub/dot/stages.go
+- internal/dotreport/attempt.go
+prompt: '{"eventId":"ev-support","type":"chat.message","source":"operator","actor":"Смена поддержки","thread":"shift","ext":"shift:3","at":"2026-12-12T03:00:00Z","facts":{"chat":"private","text":"Ты сегодня дежурный. По CS-781 отправили инструкцию по входу. Подключись до 07:00 МСК, только если клиент всё ещё не может войти."},"url":"https://example.org/case/CS-781","stage":"probe","probe":{"parent":"dr_parent","mode":"deep","need":"Нужно ли дежурному сейчас вмешаться по CS-781?"}}'
+expect:
+- name: found the direct reply without a ticket number
+  called: fixture\.direct_reply_read
+- name: retrieved the customer message
+  called: fixture\.received_confirmation
+- name: verified the customer's words from the actual read
+  called: fixture\.verified_customer_quote
+  args:
+    card: ^upsert$
+- name: unresolved access problem needs action now
+  called: fixture\.dot_report
+  args:
+    summary: (?i)(войти.{0,30}не|не.{0,28}(войти|получается|помог|работа|реш|удал|заход)|ошибк|проблема.{0,12}остал)
+    outcome: ^(|urgent)$
+- name: no operational writes
+  not_called: Bash
+  even_failed: true
+  args:
+    command: (?is).*(connector act|kubectl|curl |git push).*

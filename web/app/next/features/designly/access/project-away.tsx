@@ -13,6 +13,7 @@ interface IProjectAwayProps {
   /** The owner's name from the gateway; empty when it is not known. */
   ownerName: string;
   onBack: () => void;
+  onRetry: () => void;
 }
 
 const TITLE = {
@@ -31,12 +32,17 @@ const LEAD = {
   [AWAY.machineDenied]: 'next.access.away.machineDenied.lead',
 } as const;
 
-const ProjectAway = ({ why, ownerName, onBack }: IProjectAwayProps) => (
+const ProjectAway = ({ why, ownerName, onBack, onRetry }: IProjectAwayProps) => (
   <section className="hx-acc-card" aria-label={t(TITLE[why])} role="status" data-why={why}>
     <h2 className="hx-acc-card__title">{t(TITLE[why])}</h2>
     <p className="hx-acc-card__lead">{t(LEAD[why])}</p>
     {ownerName && <p className="hx-acc-card__lead">{t('next.access.owner', { name: ownerName })}</p>}
     <div className="hx-acc-card__acts">
+      {why !== AWAY.machineDenied && (
+        <button type="button" className="hx-btn" onClick={onRetry}>
+          {t('next.access.retry')}
+        </button>
+      )}
       <button type="button" className="hx-btn" data-variant="ghost" onClick={onBack}>
         {t('next.access.back')}
       </button>

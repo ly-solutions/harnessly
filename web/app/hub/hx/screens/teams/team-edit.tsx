@@ -120,7 +120,8 @@ export const TeamEditSheet = ({
               data-variant="primary"
               data-size="sm"
               data-busy={busy ? '1' : undefined}
-              aria-disabled={bad}
+              disabled={bad || busy || deleting}
+              aria-disabled={bad || busy || deleting}
               onClick={() => void submit()}
             >
               <span className="md-spin" aria-hidden="true" />

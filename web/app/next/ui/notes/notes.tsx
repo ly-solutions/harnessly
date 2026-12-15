@@ -180,6 +180,8 @@ interface INoteDotProps {
   label: string;
   /** No words yet: the dot is hollow, it asks for them. */
   empty?: boolean;
+  /** Its words are on the way: a ring turns round the dot. */
+  busy?: boolean;
   /** Its row is open. */
   active?: boolean;
   /** Out of reach (faded, another page): it takes no focus. */
@@ -193,6 +195,7 @@ export const NoteDot = ({
   n,
   label,
   empty = false,
+  busy = false,
   active = false,
   inert = false,
   onOpen,
@@ -215,6 +218,7 @@ export const NoteDot = ({
       type="button"
       className={name}
       data-empty={empty || undefined}
+      data-busy={busy || undefined}
       data-active={active || undefined}
       aria-label={label}
       tabIndex={inert ? -1 : undefined}

@@ -4,7 +4,7 @@ import MetisMark from '@/next/ui/metis-mark';
 import Md from '@/next/features/chat/md';
 import { VirtualWidgetTime } from '@/next/features/widgetkit/clock';
 import { DotResultCard } from './result-card';
-import { DotDigest, DotNow, isDigestNoise } from './dot-priority';
+import { DotDigest, isDigestNoise } from './dot-priority';
 import { DotLiveHeading, VirtualDotTime } from './live-time';
 import {
   compareDotReplay,
@@ -466,12 +466,7 @@ export function ReplayView({ id, onClose }: { id: string; onClose: () => void })
                   </ul>
                 </details>
               )}
-              {!all && (
-                <>
-                  <DotNow messages={messages} now={data.to} />
-                  <DotDigest messages={messages.filter(isDigestNoise)} />
-                </>
-              )}
+              {!all && <DotDigest messages={messages.filter(isDigestNoise)} />}
               {all
                 ? [...data.events]
                     .sort((a, b) => a.event.at.localeCompare(b.event.at))

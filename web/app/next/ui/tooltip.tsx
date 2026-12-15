@@ -1,5 +1,5 @@
 // A hint over a control, on the shared hover intent (use-hover-intent.ts), no library: it waits 450 ms like the CSS hints
-// (.hx-tipped), opens at once when another hint was just open (moving along a row of buttons), never shows on touch,
+// (.hx-tipped), opens at once when another hint was just open (moving along a row of buttons), only dedicated help triggers open on tap,
 // mounts inside .hx-root and leaves with an animation. It prefers the top and flips below when there is no room: it
 // never covers the control it explains.
 import {
@@ -23,6 +23,8 @@ const EXIT_MS = 140;
 
 interface ITooltipProps {
   label: string;
+  /** Dedicated help controls can also pin the hint with a tap. */
+  tappable?: boolean;
   /** Optional rich floating content (e.g. structured limit breakdown card); falls back to label when omitted. */
   content?: ReactNode;
   keys?: string[];
@@ -61,6 +63,7 @@ const assign = <T,>(ref: Ref<T> | undefined, value: T | null) => {
 
 const Tooltip = ({
   label,
+  tappable = false,
   content,
   keys,
   note,
@@ -71,7 +74,7 @@ const Tooltip = ({
   const container = usePortalContainer();
   const { open, getTrigger, setTrigger, triggerProps } = useHoverIntent({
     openDelay: HOVER.tipDelay,
-    interactive: false,
+    interactive: tappable,
     warmth: TIP_WARMTH,
   });
   const { mounted, state } = usePresentFlag(open && !disabled, EXIT_MS);
@@ -124,7 +127,7 @@ const Tooltip = ({
       {mounted &&
         host &&
         createPortal(
-          <div ref={posRef} className="hx-tip-pos">
+          <div ref={posRef} className="hx-tip-pos" data-tappable={tappable || undefined}>
             <div
               ref={tipRef}
               id={id}
@@ -132,9 +135,19 @@ const Tooltip = ({
               role="tooltip"
               data-state={state}
             >
-              {content ?? label}
-              {!content && note && <span className="hx-tip__note">{note}</span>}
-              {!content && keys?.map((key) => <kbd key={key}>{key}</kbd>)}
+              {content ?? (
+                <span className="hx-tip__text">
+                  {label}
+                  {note && <span className="hx-tip__note">{note}</span>}
+                </span>
+              )}
+              {!content && !!keys?.length && (
+                <span className="hx-tip__keys">
+                  {keys.map((key) => (
+                    <kbd key={key}>{key}</kbd>
+                  ))}
+                </span>
+              )}
               <span className="hx-tip__arrow" aria-hidden="true" />
             </div>
           </div>,

@@ -8,6 +8,7 @@ import { t } from '@/next/i18n';
 import Icon from '@/next/ui/icon';
 import { usePresentFlag } from '@/next/ui/presence';
 import Switch from '@/next/ui/switch';
+import Tooltip from '@/next/ui/tooltip';
 import { usePhone } from '@/next/ui/use-media';
 
 /** A menu's exit, as long as hx-set-menu-out in settings.css. */
@@ -80,14 +81,11 @@ export const Row = ({
       <span className="hx-set__row-label">
         {label}
         {tip && (
-          <span className="hx-set__qtip" tabIndex={0} aria-label={tip}>
-            <span className="hx-set__qtip-ic" aria-hidden="true">
+          <Tooltip label={tip} tappable>
+            <button type="button" className="hx-set__qtip" aria-label={tip}>
               ?
-            </span>
-            <span className="hx-set__qtip-pop" role="tooltip">
-              {tip}
-            </span>
-          </span>
+            </button>
+          </Tooltip>
         )}
       </span>
       {hint && <span className="hx-set__row-hint">{hint}</span>}
@@ -99,6 +97,7 @@ export const Row = ({
 );
 
 interface IChoiceProps<V extends string | number | null> {
+  placeholder?: string;
   label: string;
   value: V;
   /** `icon`: a glyph before the label (side-by-side choices only). */
@@ -150,14 +149,21 @@ const MENU_EDGE = 8;
  * --hx-isle-h) or past the window's edge, and there is more room above («Как сейчас» opened and nothing
  * showed).
  */
-export const opensUp = (button: DOMRect, menuHeight: number, viewport: number, foot: number): boolean => {
+export const opensUp = (
+  button: DOMRect,
+  menuHeight: number,
+  viewport: number,
+  foot: number,
+  top = 0,
+): boolean => {
   const below = viewport - foot - button.bottom - MENU_GAP;
-  return below < menuHeight && button.top - MENU_GAP > below;
+  return below < menuHeight && button.top - top - MENU_GAP > below;
 };
 
 /** One of a list, opened under its button, or over it when there is no room under it; on a phone a sheet from the
  *  bottom edge over everything (the field of Settings too), so it is never hidden behind it. */
 export const MenuControl = ({
+  placeholder,
   label,
   value,
   choices,
@@ -181,9 +187,13 @@ export const MenuControl = ({
     if (!open || phone || !button || !menuEl) return;
     const foot = Number.parseFloat(getComputedStyle(button).getPropertyValue('--hx-isle-h') || '0');
     const rect = button.getBoundingClientRect();
-    const upward = opensUp(rect, menuEl.scrollHeight, window.innerHeight, foot);
-    const below = window.innerHeight - foot - rect.bottom - MENU_GAP - MENU_EDGE;
-    const above = rect.top - MENU_GAP - MENU_EDGE;
+    // The Settings tab is clipped by the main window, below the strip and above its bottom margin.
+    const page = button.closest('.hx-set__page')?.getBoundingClientRect();
+    const top = page?.top ?? 0;
+    const bottom = page?.bottom ?? window.innerHeight;
+    const upward = opensUp(rect, menuEl.scrollHeight, bottom, foot, top);
+    const below = bottom - foot - rect.bottom - MENU_GAP - MENU_EDGE;
+    const above = rect.top - top - MENU_GAP - MENU_EDGE;
     setUp(upward);
     setRoom(Math.max(120, upward ? above : below));
   }, [open, phone]);
@@ -215,7 +225,7 @@ export const MenuControl = ({
         disabled={disabled}
         onClick={() => setOpen((now) => !now)}
       >
-        <span>{current?.label ?? t('next.settings.unchosen')}</span>
+        <span>{current?.label ?? placeholder ?? t('next.settings.unchosen')}</span>
         <Icon name="chevron-down" size="sm" />
       </button>
       {menu.mounted &&
@@ -225,7 +235,7 @@ export const MenuControl = ({
             ref={list}
             className="hx-set-menu"
             data-state={menu.state}
-            data-up={up || undefined}
+            data-up={(!phone && up) || undefined}
             data-sheet={phone || undefined}
             style={!phone && room !== null ? { maxHeight: room } : undefined}
             role="listbox"
@@ -309,6 +319,7 @@ export const SegRow = <V extends string | number>({
 );
 
 interface IMenuRowProps {
+  placeholder?: string;
   label: string;
   hint?: string | null;
   icon?: string;
@@ -322,6 +333,7 @@ interface IMenuRowProps {
 }
 
 export const MenuRow = ({
+  placeholder,
   label,
   hint,
   icon,
@@ -334,7 +346,14 @@ export const MenuRow = ({
   onPick,
 }: IMenuRowProps) => (
   <Row type="menu" label={label} hint={hint} icon={icon} tip={tip} busy={busy} off={off} mark={mark}>
-    <MenuControl label={label} value={value} choices={choices} onPick={onPick} disabled={off} />
+    <MenuControl
+      placeholder={placeholder}
+      label={label}
+      value={value}
+      choices={choices}
+      onPick={onPick}
+      disabled={off || busy}
+    />
   </Row>
 );
 

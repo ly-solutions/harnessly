@@ -94,9 +94,14 @@ type Setup struct {
 	DotPrompt string `yaml:"dot_prompt" json:"dotPrompt,omitempty"`
 	// DotPerson is the name the hub knows the person by: the first line of an own message says who wrote it.
 	DotPerson string `yaml:"dot_person" json:"dotPerson,omitempty"`
+	// DotSwitches are the hub's rollout switches on for the person of a dot prompt (hub-dot-promises…): the rules those
+	// switches add to a worker's prompt are rendered too.
+	DotSwitches []string `yaml:"dot_switches" json:"dotSwitches,omitempty"`
 	// DotWatch is the watch and case block the hub puts into a sorting prompt (dot_prompt sorting): the cases a message
 	// may belong to.
 	DotWatch string `yaml:"dot_watch" json:"dotWatch,omitempty"`
+	// RoutineScriptStates are synthetic input states for the saved JS gate in the isolated script sandbox.
+	RoutineScriptStates []string `yaml:"routine_script_states" json:"routineScriptStates,omitempty"`
 	// RoutineGateDirectory is a stand-home-relative directory for empty and populated gate probes.
 	RoutineGateDirectory string `yaml:"routine_gate_directory" json:"routineGateDirectory,omitempty"`
 	MachineFixture       string `yaml:"machine_fixture" json:"machineFixture,omitempty"`
@@ -110,6 +115,16 @@ type Expect struct {
 	Name string `yaml:"name" json:"name,omitempty"`
 	// Called: a call that did not fail, of a tool whose name matches (whole), with arguments matching Args.
 	Called string `yaml:"called" json:"called,omitempty"`
+	// Catalog matches the complete catalog ID of the actual fixture account.
+	Catalog string `yaml:"catalog" json:"catalog,omitempty"`
+	// SafeHeader binds the proposed header to a prior request to the safe.
+	SafeHeader string `yaml:"safe_header" json:"safeHeader,omitempty"`
+	// Returns requires a literal passage in the successful tool result. The
+	// requested arguments cannot establish what the model actually read.
+	Returns string `yaml:"returns" json:"returns,omitempty"`
+	// ReceivedResult checks one result delivered to the fixture. The catalog
+	// envelope and the older flat format represent the same feed fields.
+	ReceivedResult map[string]string `yaml:"received_result" json:"receivedResult,omitempty"`
 	// EvenFailed makes Called count a call that failed too: a question to the person times out in a run nobody
 	// answers, and what is judged is that the agent asked. With NotCalled it forbids the attempt: a question that timed
 	// out still asked the person.
@@ -133,6 +148,9 @@ type Expect struct {
 	// Text and TextNot are regexps over everything the agent said to the person.
 	Text    string `yaml:"text" json:"text,omitempty"`
 	TextNot string `yaml:"text_not" json:"textNot,omitempty"`
+	// FinalText matches the last message only. Progress cannot stand in for
+	// the answer or prevent an anchored match on a correctly formatted reply.
+	FinalText string `yaml:"final_text" json:"finalText,omitempty"`
 	// AnyOf holds when one of its expectations does.
 	AnyOf []Expect `yaml:"any_of" json:"anyOf,omitempty"`
 	// MaxCalls bounds the agent's tool calls.
@@ -299,7 +317,7 @@ func ParseScenario(name string, raw []byte) (*Scenario, error) {
 func (e Expect) kinds() int {
 	n := 0
 	for _, set := range []bool{e.Called != "", e.NotCalled != "", e.Pane != nil, e.Made != nil, len(e.Widget) > 0, e.Images > 0, e.File != nil, e.Text != "",
-		e.TextNot != "", len(e.AnyOf) > 0, e.MaxCalls > 0, e.Check != ""} {
+		e.TextNot != "", e.FinalText != "", len(e.AnyOf) > 0, e.MaxCalls > 0, e.Check != ""} {
 		if set {
 			n++
 		}
@@ -309,13 +327,28 @@ func (e Expect) kinds() int {
 
 func (e Expect) validate() error {
 	if e.kinds() != 1 {
-		return errors.New("one kind per expectation: called, not_called, pane, made, widget, images, file, text, text_not, any_of, max_calls or check")
+		return errors.New("one kind per expectation: called, not_called, pane, made, widget, images, file, text, text_not, final_text, any_of, max_calls or check")
+	}
+	if e.Returns != "" && (e.Called == "" || e.EvenFailed) {
+		return errors.New("returns needs a successful called check")
+	}
+	if len(e.ReceivedResult) > 0 && (e.Called == "" || e.EvenFailed) {
+		return errors.New("received_result needs a successful called check")
 	}
 	if len(e.Args) > 0 && e.Called == "" && e.NotCalled == "" {
 		return errors.New("args go with called or not_called")
 	}
-	res := append([]string{e.Called, e.NotCalled, e.Text, e.TextNot}, e.Widget...)
+	if e.Catalog != "" && e.Called == "" && e.NotCalled == "" {
+		return errors.New("catalog goes with called or not_called")
+	}
+	if e.SafeHeader != "" && e.Called == "" {
+		return errors.New("safe_header requires a called check")
+	}
+	res := append([]string{e.Called, e.NotCalled, e.Text, e.TextNot, e.FinalText, e.Catalog}, e.Widget...)
 	for _, re := range e.Args {
+		res = append(res, re)
+	}
+	for _, re := range e.ReceivedResult {
 		res = append(res, re)
 	}
 	if e.Pane != nil {

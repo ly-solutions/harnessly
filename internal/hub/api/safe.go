@@ -126,7 +126,7 @@ func writeSealed(w http.ResponseWriter, r *http.Request, m store.Machine, names 
 // sysRecordOn says whether a machine may keep harnessly's record name in its owner's folder: each record ships dark
 // behind its rollout switch, by the owner and the machine (docs/hub/rollout-switches.md).
 func (h *Hub) sysRecordOn(ctx context.Context, name, ownerID, machineID string) bool {
-	feature := map[string]string{secrets.SysConnections: switches.ConnectionsShared}[name]
+	feature := map[string]string{secrets.SysConnections: switches.ConnectionsShared, secrets.SysProviders: switches.ConnectionsShared}[name]
 	if feature == "" || h.Switches == nil {
 		return false
 	}

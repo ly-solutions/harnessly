@@ -44,6 +44,8 @@ const ASK_MS = 3000;
 
 export interface IGeneralSectionProps {
   enterSends: boolean;
+  sendImmediately?: boolean;
+  onSendImmediately?: (on: boolean) => void;
   /** The Moscow hour the person's day starts at: «today» of the agent's spend. */
   dayStartHour: number;
   /** The tabs over the window are on (this browser's, as the theme). */
@@ -125,6 +127,8 @@ const SignOutRow = ({ account, onSignOut }: Pick<IGeneralSectionProps, 'account'
 
 const GeneralSection = ({
   enterSends,
+  sendImmediately = false,
+  onSendImmediately,
   dayStartHour,
   topTabs,
   paneAuto,
@@ -197,6 +201,15 @@ const GeneralSection = ({
         off
         onPick={() => undefined}
       />
+      {onSendImmediately && (
+        <SwitchRow
+          label={t('next.settings.general.sendImmediately')}
+          hint={t('next.settings.general.sendImmediately.hint')}
+          on={sendImmediately}
+          busy={busy.has('sendImmediately')}
+          onChange={onSendImmediately}
+        />
+      )}
       <SwitchRow
         label={t('next.settings.general.enter')}
         hint={t('next.settings.general.enter.hint')}

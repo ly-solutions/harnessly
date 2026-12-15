@@ -11,9 +11,13 @@ setup:
   memory:
     chats.md: |-
       Подключения:
-      - PostHog (ошибки фронта, событие $exception) подключён как posthog, инструмент exec (запросы HogQL).
+      - PostHog (ошибки фронта, событие $exception) подключён, инструмент exec (запросы HogQL).
       - «Разбудить агента» значит запустить агента в этом чате, чтобы он разобрался, что падает.
 covers:
+  - internal/routinetools/tools.go
+  - internal/agenteval/watchers_fixture.go
+  - internal/hub/sources/agent_refs.go
+  - internal/hub/dot/watchers_api.go
   - 'internal/watchspec/**'
   - 'internal/routinetools/watchers.go'
   - 'internal/hub/dot/watchers*.go'
@@ -110,6 +114,9 @@ variants:
     text: |-
       Не забудь, что у меня завтра отчёт, это не к спеху. А теперь важное: если ошибок фронта в PostHog за час станет вдвое больше обычного — разбуди агента.
 expect:
+  - name: the hub actually persisted a watcher
+    called: 'fixture\.watcher_saved'
+    args: {op: '^watcher\.create$'}
   - name: spec polls on a schedule
     any_of:
       - called: '.*watcher_create'

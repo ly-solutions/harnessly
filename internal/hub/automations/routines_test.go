@@ -285,8 +285,16 @@ func TestLateTimeoutDoesNotCountAgainstANewerSuccess(t *testing.T) {
 	s, c, _ := routineSvc(t)
 	r := addRoutine(t, s, "late", Routine{})
 	old, _ := started(t, s, r, "manual:1")
+	// Reconstruct an overlap created on an older hub. New claims are serialized.
+	ctx := context.Background()
+	if _, err := s.db.Exec(ctx, "UPDATE automation_runs SET status='done' WHERE id=?", old.ID); err != nil {
+		t.Fatal(err)
+	}
 	c.at = c.at.Add(time.Minute)
 	run, token := started(t, s, r, "manual:2")
+	if _, err := s.db.Exec(ctx, "UPDATE automation_runs SET status='running' WHERE id=?", old.ID); err != nil {
+		t.Fatal(err)
+	}
 	report(t, s, run, token, Report{Outcome: "ok", Summary: "Готово"})
 	c.at = c.at.Add(3 * time.Hour)
 	s.sweepRoutines(context.Background())

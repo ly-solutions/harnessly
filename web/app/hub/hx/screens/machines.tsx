@@ -28,7 +28,7 @@ const Screen = () => {
   const url = useDrawerUrl();
   const list = useMachineList();
   const add = useAddUrl(readAdd(useLocation().search));
-  const ws = useOpenMachine(list.refresh);
+  const ws = useOpenMachine();
 
   // The card stays mounted while it slides away, and a fresh one is mounted every time a machine is opened.
   const [card, setCard] = useState<{ m: string | null; shown: string | null; n: number }>({

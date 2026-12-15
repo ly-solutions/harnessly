@@ -173,7 +173,8 @@ func (a agentSelftest) run(ctx context.Context) []machineCheck {
 		return fail("агент не запустился или сразу закрылся: " + lastLines(a.look(name).Plain, 3))
 	}
 
-	// The dialog: the folder's trust is answered on the way, the way a tab answers it.
+	// The dialog: the folder's trust is answered on the way, the way a tab answers it; the imports of the person's own
+	// CLAUDE.md, which Claude asks about in a folder it does not know, are declined.
 	var s typist.Screen
 	exited := false
 	found := a.waitForEvery(ctx, agentStartWait, agentPoll, func() bool {
@@ -183,6 +184,10 @@ func (a agentSelftest) run(ctx context.Context) []machineCheck {
 		}
 		s = a.look(name)
 		if keys := screen.TrustAcceptKeys(s.Plain); keys != nil {
+			_ = a.panes.SendRawKeys(name, keys[0])
+			return false
+		}
+		if keys := screen.ImportsDeclineKeys(s.Plain); keys != nil {
 			_ = a.panes.SendRawKeys(name, keys[0])
 			return false
 		}

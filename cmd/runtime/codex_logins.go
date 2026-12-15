@@ -38,6 +38,7 @@ type codexLoginFlows struct {
 
 	mu    sync.Mutex
 	flows map[string]wire.LoginSource
+	proxy *providers.GPTProxy
 }
 
 var codexLoginHub atomic.Pointer[codexLoginFlows]
@@ -95,6 +96,9 @@ func liveOn(profile string, convs []wire.Conversation) bool {
 func (h *codexLoginFlows) forget(account string) {
 	h.mu.Lock()
 	delete(h.flows, account)
+	if h.proxy != nil {
+		h.proxy.ForgetAccount("gpt-" + codexLoginProfileID(account))
+	}
 	h.mu.Unlock()
 }
 

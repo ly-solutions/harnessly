@@ -389,7 +389,7 @@ func (s *Service) FlushQuestions(ctx context.Context, userID string) (*Message, 
 		return nil, err
 	}
 	if msg.ID != "" {
-		s.ringBell(ctx, userID, "dot-q:"+msg.ID, "Метис · вопрос", msg.Body)
+		s.ringPhone(ctx, userID, "dot-q:"+msg.ID, "Метис · вопрос", msg.Body)
 	}
 	return &msg, nil
 }

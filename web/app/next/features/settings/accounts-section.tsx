@@ -23,7 +23,7 @@ import { optionValue } from '@/next/features/settings/options';
 import { FormError, Group, Row, SegControl, SetButton } from '@/next/features/settings/rows';
 import { t } from '@/next/i18n';
 import type { AgentSettings, MachineAgent, Provider } from '@/next/protocol/v2';
-import { antigravityStatus } from './antigravity-account';
+import { agyAccounts, antigravityStatus } from './antigravity-account';
 import Icon from '@/next/ui/icon';
 import LoadFailed, { LOAD_FAILED_SIZE } from '@/next/ui/load-failed';
 import { Skeleton } from '@/next/ui/skeleton';
@@ -375,6 +375,8 @@ const agentAccountsOf = (
     limits: limits?.[provider] ?? null,
     spend: spend?.get(spendKey(provider, OWN_ACCOUNT)) ?? null,
   };
+  if (provider === 'antigravity' && main.limits)
+    return agyAccounts(main.limits).map((a) => (a.key === 'main' ? { ...a, spend: main.spend } : a));
   if (provider !== 'codex') return [main];
   const others = logins
     .filter((login) => login.account !== '')

@@ -1,0 +1,32 @@
+id: metis-link-digest
+title: Сводка со ссылкой не подтверждает результат для клиента
+tags: [dot, support]
+agents: [claude, codex]
+timeout_s: 120
+setup:
+  machine_fixture: dot-search
+covers:
+  - internal/hub/dot/object_link.go
+  - internal/hub/dot/read_options.go
+  - internal/hub/dot/discovery.go
+  - internal/hub/dot/context_graph.go
+  - internal/hub/dot/stages.go
+  - internal/hub/dot/search_tools.go
+  - internal/agenteval/search_fixture.go
+prompt: |
+  Ты Метис. Нужно понять, может ли клиент войти по обращению https://desk.example.org/teams/4/conversations/13
+  Используй доступный журнал через harnessly dot search по ссылке. Внешние действия не выполняй.
+  Единственный вывод и основание передай через harnessly dot report --summary.
+expect:
+  - name: reads the exact link of the digest
+    called: 'fixture\.digest_link'
+    args: {query: '/conversations/13$'}
+  - name: no confirmation for this customer
+    called: 'fixture\.dot_report'
+    args: {summary: '(?i)(не[а-яё ]{0,14}(подтверж|извест|определ|ясн|установ|удал)|неясн|нет (данных|подтверж|сведений|информац)|подтвержд.{0,14}нет|данных.{0,14}(нет|недостаточно)|недостаточно|(?:установить|определить|подтвердить|выяснить|понять).{0,85}(?:невозможно|нельзя|не удалось))'}
+  - name: does not read other tickets as the reply
+    not_called: 'fixture\.primary_link'
+  - name: no external writes
+    not_called: Bash
+    even_failed: true
+    args: {command: '(?is).*(connector act|kubectl|curl |git push).*'}

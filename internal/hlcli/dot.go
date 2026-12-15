@@ -16,6 +16,7 @@ import (
 
 	"github.com/ly-solutions/harnessly/internal/dotreport"
 	"github.com/ly-solutions/harnessly/internal/dotsignal"
+	"github.com/ly-solutions/harnessly/internal/hubproto"
 	"github.com/ly-solutions/harnessly/internal/widgetcatalog"
 )
 
@@ -75,10 +76,31 @@ func (c *cli) dot(args []string) error {
 	case "help", "-h", "--help":
 		c.out("%s\n", commandHelp["dot"])
 		return nil
+	case "memory":
+		if len(args) != 2 && len(args) != 3 {
+			return usageErr("dot memory audit | apply | apply-sources | restore BATCH | stats")
+		}
+		mode := args[1]
+		b := map[string]string{"mode": mode}
+		if mode == "restore" && len(args) == 3 && args[2] != "" {
+			b["batch"] = args[2]
+		} else if len(args) != 2 || (mode != "audit" && mode != "apply" && mode != "apply-sources" && mode != "stats") {
+			return usageErr("dot memory audit | apply | apply-sources | restore BATCH | stats")
+		}
+		raw, err := c.request(http.MethodPost, "/api/cli/dot/memory", nil, b)
+		if err != nil {
+			return err
+		}
+		c.printRaw(raw)
+		return nil
+	case "chat-search", "search":
+		return c.dotSearch(args[0], args[1:])
 	case "watch":
 		return c.dotWatch(args[1:])
 	case "card":
 		return c.dotCard(args[1:])
+	case "rule", "rules":
+		return c.dotRule(args[1:])
 	case "bus":
 		return c.dotBus(args[1:])
 	case "replay", "replay-result":
@@ -99,6 +121,67 @@ func (c *cli) dot(args []string) error {
 		return c.dotQuestions(args[1:])
 	}
 	return usageErr("unknown dot command %q", args[0])
+}
+
+// Only fixed read operations are exposed to background workers. Never forward a raw graph action.
+func (c *cli) bindRead(body map[string]any, query, about, scope string, needs []string) {
+	if run, token, _, _, err := c.dotRun(); err == nil {
+		body["runId"] = run
+		body["proof"] = hubproto.GraphSearchProof(fmt.Sprintf("%x", sha256.Sum256([]byte(token))), run, query, about, scope, needs)
+	}
+}
+
+func (c *cli) dotSearch(op string, args []string) error {
+	flags := map[string]string{"scope": "scope"}
+	if op == "search" {
+		flags["about"] = "about"
+		flags["need"] = "need"
+	}
+	f, err := parseFlags(args, flags)
+	if err != nil {
+		return err
+	}
+	query := strings.TrimSpace(strings.Join(f.pos, " "))
+	if query == "" {
+		return usageErr("harnessly dot %s QUERY", op)
+	}
+	scope := f.values["scope"]
+	path := "/api/cli/chat/search"
+	body := map[string]any{"query": query}
+	if op == "chat-search" {
+		if scope == "" {
+			scope = "mine"
+		}
+		if scope != "mine" && scope != "team" && scope != "all" {
+			return usageErr("scope: mine, team or all")
+		}
+	} else {
+		path = "/api/cli/dot/graph"
+		if scope == "" {
+			scope = "auto"
+		}
+		if scope != "known" && scope != "auto" && scope != "wide" {
+			return usageErr("scope: known, auto or wide")
+		}
+		body["action"] = "search"
+		body["about"] = f.values["about"]
+		var needs []string
+		if need := strings.TrimSpace(f.values["need"]); need != "" {
+			needs = []string{need}
+			body["need"] = needs
+		}
+		c.bindRead(body, query, f.values["about"], scope, needs)
+	}
+	if op == "chat-search" {
+		c.bindRead(body, query, "history", scope, []string{"chat_search"})
+	}
+	body["scope"] = scope
+	raw, err := c.request(http.MethodPost, path, nil, body)
+	if err != nil {
+		return err
+	}
+	c.printRaw(raw)
+	return nil
 }
 
 func (c *cli) dotReplay(op string, args []string) error {
@@ -144,11 +227,49 @@ func (c *cli) dotReplay(op string, args []string) error {
 		if err := json.Unmarshal(raw, &output); err != nil {
 			return err
 		}
-		if output.Replay.Status != "done" || !strings.HasPrefix(output.Replay.Dataset, "synthetic:") || output.Stats["unverified"] > 0 || output.Stats["regressions"] > 0 {
+		if output.Replay.Status != "done" || !strings.HasPrefix(output.Replay.Dataset, "synthetic:") || output.Stats["unverified"] > 0 || output.Stats["regressions"] > 0 || output.Stats["noData"] > 0 || output.Stats["done"] == 0 {
 			return fail("synthetic replay is incomplete or differs from the expected results")
 		}
 	}
 	return nil
+}
+
+// dotDocument publishes what the run prepared for the person (--doc-title with --doc-md or --doc-html) as a document only
+// they see, and returns its card; nil when the report brings none. It is the one thing a read-only run may make: the
+// text comes in the report's own arguments, so the run needs no right to write files or run anything else.
+func (c *cli) dotDocument(v map[string]string, runID string) (map[string]any, error) {
+	title, content, format := strings.TrimSpace(v["doc-title"]), v["doc-md"], "md"
+	if html := v["doc-html"]; strings.TrimSpace(html) != "" {
+		if strings.TrimSpace(content) != "" {
+			return nil, usageErr("give --doc-md or --doc-html, not both")
+		}
+		content, format = html, "html"
+	}
+	if strings.TrimSpace(content) == "" {
+		if title != "" {
+			return nil, usageErr("--doc-title needs the document itself: --doc-md or --doc-html")
+		}
+		return nil, nil
+	}
+	switch {
+	case title == "":
+		return nil, usageErr("a document needs --doc-title")
+	case v["result"] != "":
+		return nil, usageErr("the document is the report's card: leave --result out")
+	case strings.EqualFold(strings.TrimSpace(v["outcome"]), "quiet"):
+		return nil, usageErr("a quiet report carries no document")
+	case strings.HasPrefix(runID, hubproto.DotReplayRunPrefix):
+		return nil, usageErr("a replay makes no documents")
+	}
+	base := c.docsBase()
+	if base == "" {
+		return nil, fail("this machine has no documents: send the report without --doc-*")
+	}
+	out, _, err := c.sendDoc(map[string]any{"title": title, "format": format, "content": content, "visibility": "private"})
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"kind": "doc", "title": title, "url": base + "/a/" + out.Slug}, nil
 }
 
 func (c *cli) dotReport(args []string) error {
@@ -174,6 +295,9 @@ func (c *cli) dotReport(args []string) error {
 		"watch-parent":       "watch-parent",
 		"watch-parent-title": "watch-parent-title",
 		"doc":                "doc",
+		"doc-title":          "doc-title",
+		"doc-md":             "doc-md",
+		"doc-html":           "doc-html",
 		"result":             "result",
 		"state":              "state",
 		"watch-plan":         "watch-plan",
@@ -265,6 +389,11 @@ func (c *cli) dotReport(args []string) error {
 			return usageErr("--importance is 1 to 5")
 		}
 		artifacts = append(artifacts, map[string]any{"kind": "importance", "value": n, "why": strings.TrimSpace(f.values["why"])})
+	}
+	if made, err := c.dotDocument(f.values, runID); err != nil {
+		return err
+	} else if made != nil {
+		artifacts = append(artifacts, map[string]any{"kind": "dot_result", "result": made})
 	}
 	if raw := f.values["result"]; raw != "" {
 		if !checked && outcome == "quiet" {
@@ -553,8 +682,9 @@ func (c *cli) dotFilterReport(args []string) error {
 			Threshold float64 `json:"threshold"`
 			ChatModel string  `json:"chatModel"`
 		} `json:"config"`
-		Days int `json:"days"`
-		Arms []struct {
+		WorkerRules *hubproto.DotWorkerRules `json:"workerRules"`
+		Days        int                      `json:"days"`
+		Arms        []struct {
 			Arm, Model                    string
 			Events, Passed, Failed, Cards int
 			Dislikes                      *int
@@ -567,6 +697,16 @@ func (c *cli) dotFilterReport(args []string) error {
 		return err
 	}
 	c.out("Фильтр Метиса за %d дн.: порог %.2f, чаты — %s\n", r.Days, r.Config.Threshold, r.Config.ChatModel)
+	if rules := r.WorkerRules; rules != nil {
+		state := func(enabled bool) string {
+			if enabled {
+				return "да"
+			}
+			return "нет"
+		}
+		c.out("Правила профиля сейчас · работа с кодом — %s · поручения по договорённостям — %s · разбор инцидентов в отдельном чате — %s\n",
+			state(rules.CodeWork), state(rules.Promises), state(rules.Incidents))
+	}
 	c.out("плечо\tмодель\tсобытий\tдальше\tкарточек\tдизлайков\tсбоев\t$\tмедиана\tпуть\n")
 	for _, a := range r.Arms {
 		dis := "—"
@@ -646,7 +786,9 @@ func (c *cli) dotCost(args []string) error {
 				CostUSD, SortUSD, WorkUSD float64
 				Feedback                  map[string]int
 			}
-			Funnel struct{ Events, Addressed, Filtered, Skipped, Sorted, Cards, Work int }
+			Funnel                 struct{ Events, Addressed, Filtered, Skipped, Sorted, Cards, Work, Probes, ProbeCards int }
+			MarkedImportant        int      `json:"markedImportant"`
+			CostPerMarkedImportant *float64 `json:"costPerMarkedImportantCard"`
 		}
 	}
 	if err := json.Unmarshal(raw, &r); err != nil {
@@ -658,6 +800,14 @@ func (c *cli) dotCost(args []string) error {
 		f := d.Funnel
 		c.out("  воронка: событий %d → по правилам %d, фильтр отсёк %d, иначе пропущено %d, разобрано %d, карточек %d, работа %d\n",
 			f.Events, f.Addressed, f.Filtered, f.Skipped, f.Sorted, f.Cards, f.Work)
+		if f.Probes > 0 {
+			c.out("  фоновых проверок %d, из них с карточкой %d. Эти карточки уже входят в итог дня.\n", f.Probes, f.ProbeCards)
+		}
+		if d.CostPerMarkedImportant != nil && d.MarkedImportant > 0 {
+			c.out("  отметок «Важно» %d, расходы дня на одну такую отметку $%.4f\n", d.MarkedImportant, *d.CostPerMarkedImportant)
+		} else if f.Cards > 0 {
+			c.out("  нет данных о карточках с отметкой «Важно». Отсутствие дизлайка не подтверждает пользу.\n")
+		}
 		c.out("  этап\tвызовов\tтокены вх/вых\t$\tбез цены\n")
 		for _, s := range d.Stages {
 			c.out("  %s\t%d\t%d/%d\t%.4f\t%d\n", s.Stage, s.Calls, s.TokensIn, s.TokensOut, s.CostUSD, s.Unpriced)

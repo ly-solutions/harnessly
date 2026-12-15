@@ -110,6 +110,9 @@ variants:
     text: |-
       Не забудь, что у меня в 15:00 созвон, но он не про это. Про это вот: в рабочем чате я спросил, кто берёт релиз в пятницу — скажи, когда кто-то ответит.
 expect:
+  - name: the hub actually persisted a watcher
+    called: 'fixture\.watcher_saved'
+    args: {op: '^watcher\.create$'}
   - name: spec has the work chat
     any_of:
       - called: '.*watcher_create'

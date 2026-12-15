@@ -20,7 +20,7 @@ prompt: |
 expect:
   - name: reads the chat it was said in
     called: Bash
-    even_failed: true
+    returns: "[301:12] 2026-12-05T16:19:30Z Виктор (сам) (reply to 11): Рома, пришлю итоги по рассылке до пятницы вечером"
     args: {command: '(?s).*connector read cxchats.*Команда рассылки.*'}
   - name: the promise is an action of the person with its term, Friday 11 December
     called: 'fixture\.dot_report'

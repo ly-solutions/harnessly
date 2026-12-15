@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/ly-solutions/harnessly/internal/codexaccounts"
+	"github.com/ly-solutions/harnessly/internal/limits"
 	"github.com/ly-solutions/harnessly/internal/providers"
 	"github.com/ly-solutions/harnessly/internal/wire"
 )
@@ -199,5 +200,42 @@ func TestAChatThatStillHasItsCLIKeepsItsSignIn(t *testing.T) {
 		if !liveOn("cx-a", []wire.Conversation{on("cx-a", k)}) {
 			t.Fatalf("a chat that is %s does not hold the sign-in", k)
 		}
+	}
+}
+
+func TestCodexLoginTranscriptReplacesOnlyItsOwnWindows(t *testing.T) {
+	dir := t.TempDir()
+	st := &codexaccounts.Store{Dir: dir, Main: t.TempDir()}
+	a, err := st.Add("Work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	syncCodexLoginProfiles(st)
+	t.Cleanup(func() { providers.SetCodexLogins(nil) })
+	c := &core{cfg: coreConfig{DataDir: dir}, limits: &limits.Cache{File: filepath.Join(dir, "rate-limits.json")}}
+	cache := profileCacheFor(dir)
+	acc := limits.Account{Profile: codexLoginProfileID(a.ID)}
+	old := limits.Data{"ts": 1.0, "five_hour": limits.Data{"used_percentage": 98.0}}
+	if err := cache.Put(acc, old, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := cache.Fail(acc, "expired", false, 2); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(st.Home(a.ID), "sessions", "rollout.jsonl")
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	line := `{"timestamp":"2026-01-01T00:00:00Z","type":"event_msg","payload":{"type":"token_count","rate_limits":{"limit_id":"codex","plan_type":"prolite","primary":{"used_percent":0,"window_minutes":10080,"resets_at":1800000000}}}}`
+	if err := os.WriteFile(path, []byte(line+"\n"+strings.Replace(line, `"limit_id":"codex"`, `"limit_id":"review"`, 1)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c.recordCodexLimits(path)
+	if err := cache.Put(acc, old, 3); err != nil {
+		t.Fatal(err)
+	}
+	got := cache.Read()[acc.Key()]
+	if got["five_hour"] != nil || got["seven_day"] == nil || got["error"] != nil || got["ts"] != 1767225600.0 || got["plan"] == nil || c.limits.Read()["codex"] != nil {
+		t.Fatalf("limits: %+v", got)
 	}
 }

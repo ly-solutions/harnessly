@@ -109,11 +109,15 @@ func ParseCodexUsage(body any, now float64) Data {
 	if data["five_hour"] == nil && data["seven_day"] == nil {
 		return nil
 	}
+	setCodexPlan(data, b, now)
+	return data
+}
+
+func setCodexPlan(data, b Data, now float64) {
 	if plan, ok := b["plan_type"].(string); ok && plan != "" {
 		r, size := utf8.DecodeRuneInString(plan)
 		data["plan"] = map[string]any{"name": "ChatGPT " + string(unicode.ToUpper(r)) + plan[size:], "at": now}
 	}
-	return data
 }
 
 // PollCodexUsageOnce asks ChatGPT once and writes the answer (or the failure) as Codex's entry.

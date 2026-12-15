@@ -96,6 +96,15 @@ document.addEventListener('keydown',function(e){
   if((e.ctrlKey||e.metaKey)&&e.altKey&&(e.key==='m'||e.key==='M'||e.code==='KeyM')){e.preventDefault();post({type:'doc:comment-key'})}
 });
 document.addEventListener('click',function(e){
+  var link=e.target.closest&&e.target.closest('a[href]');
+  if(link&&!e.defaultPrevented&&!link.hasAttribute('download')){
+    var href=link.getAttribute('href').trim();
+    if(href && href[0]!=='#' && /^https?:$/.test(link.protocol)){
+      e.preventDefault();
+      window.open(link.href,'_blank','noopener,noreferrer');
+      return;
+    }
+  }
   var sel=window.getSelection();if(sel&&!sel.isCollapsed)return;
   for(var i=0;i<threads.length;i++){var r=locate(threads[i].anchor);if(!r)continue;
     var rs=r.getClientRects();for(var j=0;j<rs.length;j++){var b=rs[j];

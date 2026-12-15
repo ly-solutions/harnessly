@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"github.com/ly-solutions/harnessly/internal/hubproto"
 	"net/http"
 	"regexp"
 	"sort"
@@ -24,8 +26,7 @@ import (
 // calendar, a disk, a tracker). The hub keeps one per kind of place; a place with no adapter is told as skipped.
 type SourceSearcher func(ctx context.Context, userID string, src Source, query string, since, until int64) ([]SearchHit, error)
 
-// SetSourceSearcher plugs the adapter that searches places outside the hub. Without one only the hub's own memory
-// (RecallHub) is searched and outside places are told as skipped, never as empty.
+// SetSourceSearcher plugs the adapter that searches places outside the hub. The default adapter only searches unambiguous Telegram chats.
 func (s *Service) SetSourceSearcher(fn SourceSearcher) { s.sourceSearcher = fn }
 
 // Scopes of a federated search.
@@ -43,26 +44,38 @@ const (
 
 // SearchHit is one find, in one shape whatever the place.
 type SearchHit struct {
-	Ref      string `json:"ref"`
-	SourceID string `json:"sourceId,omitempty"`
-	Source   string `json:"source"`
-	Title    string `json:"title"`
-	Snippet  string `json:"snippet,omitempty"`
-	At       int64  `json:"at,omitempty"`
-	EndAt    int64  `json:"endAt,omitempty"`
-	Local    string `json:"local,omitempty"`
-	Link     string `json:"link,omitempty"`
-	CaseID   string `json:"caseId,omitempty"`
-	Evidence string `json:"evidence,omitempty"` // the id to cite in note and report
+	MultipleLinks bool   `json:"multipleLinks,omitempty"` // a digest points to an object, never proves its outcome
+	Actor         string `json:"actor,omitempty"`
+	Mine          bool   `json:"mine,omitempty"`
+	ReplyToRef    string `json:"replyToRef,omitempty"` // a direct, same-account reply; never proof of an outcome
+	Connection    string `json:"connection,omitempty"`
+	Thread        string `json:"thread,omitempty"`
+	ReadRef       string `json:"readRef,omitempty"`
+	Candidate     bool   `json:"candidate,omitempty"` // context only, never automatic confirmation
+	Ref           string `json:"ref"`
+	SourceID      string `json:"sourceId,omitempty"`
+	Source        string `json:"source"`
+	Title         string `json:"title"`
+	Snippet       string `json:"snippet,omitempty"`
+	At            int64  `json:"at,omitempty"`
+	EndAt         int64  `json:"endAt,omitempty"`
+	Local         string `json:"local,omitempty"`
+	Link          string `json:"link,omitempty"`
+	CaseID        string `json:"caseId,omitempty"`
+	Evidence      string `json:"evidence,omitempty"` // the id to cite in note and report
 }
 
 // SearchedPlace is one place the search asked, and what it said.
 type SearchedPlace struct {
+	Coverage string `json:"coverage,omitempty"`
+	Scanned  int    `json:"scanned,omitempty"`
+	Readable int    `json:"readable,omitempty"`
 	SourceID string `json:"sourceId,omitempty"`
 	Title    string `json:"title"`
 	Status   string `json:"status"` // hit | empty | error | skipped | signin
 	N        int    `json:"n"`
 	Why      string `json:"why,omitempty"`
+	Read     string `json:"read,omitempty"`
 }
 
 // SearchSlot is a filled need.
@@ -76,7 +89,8 @@ type SearchSlot struct {
 
 // SearchRequest is a federated search.
 type SearchRequest struct {
-	Query string `json:"query"`
+	MachineID string `json:"-"`
+	Query     string `json:"query"`
 	// About is the node that orders the places: case:<id>, sphere:<id>, a bare case id or a title.
 	About string `json:"about,omitempty"`
 	// Need names what the search must find, in words: «дата экзамена», «время вылета». The answer says which are filled.
@@ -91,6 +105,9 @@ type SearchRequest struct {
 
 // SearchResponse is its answer in the common envelope.
 type SearchResponse struct {
+	NextReads    []ReadOption          `json:"nextReads,omitempty"`
+	StopReason   string                `json:"stopReason,omitempty"`
+	Partial      bool                  `json:"partial,omitempty"`
 	OK           bool                  `json:"ok"`
 	Hits         []SearchHit           `json:"hits"`
 	Neighbors    []Neighbor            `json:"neighbors"`
@@ -128,6 +145,9 @@ var (
 // needFilled says whether a hit fills a need: it shares a stem of the need's subject words and, when the need asks for
 // a time, carries one (a dated mark, or a date or time in its text).
 func needFilled(need string, h SearchHit) bool {
+	if h.Candidate || h.Ref == "" || h.Evidence == "" {
+		return false
+	}
 	words := strings.FieldsFunc(strings.ToLower(need), func(r rune) bool { return r == '_' || r == ' ' || r == '-' || r == ',' })
 	wantsTime := false
 	var subject []string
@@ -173,6 +193,7 @@ func (s *Service) FederatedSearch(ctx context.Context, userID string, req Search
 	for _, h := range req.SearchedHashes {
 		if h == resp.SearchedID {
 			resp.CachedSameAs, resp.Stop, resp.Exhausted = h, true, true
+			resp.StopReason = "no_new_source"
 			resp.Missing = append(resp.Missing, req.Need...)
 			resp.Hint = "Этот же поиск уже был в этом разборе: повтор ничего нового не даст и не списан. Вызывай report с тем, что есть; чего нет — так и напиши."
 			return resp, nil
@@ -181,7 +202,7 @@ func (s *Service) FederatedSearch(ctx context.Context, userID string, req Search
 	aboutKind, aboutID := s.resolveAbout(ctx, userID, req.About)
 
 	// 1. The hub's own memory: free and instant.
-	rec, err := s.RecallHub(ctx, userID, req.Query, aboutID)
+	rec, err := s.recallHub(ctx, userID, req.Query, aboutID, req.Until, req.Scope == ScopeKnown)
 	if err != nil {
 		return SearchResponse{}, err
 	}
@@ -190,7 +211,11 @@ func (s *Service) FederatedSearch(ctx context.Context, userID string, req Search
 		if it.Kind == NodeSource {
 			continue
 		}
-		resp.Hits = append(resp.Hits, SearchHit{Ref: it.Ref, Source: "hub", Title: it.Title, Snippet: it.Snippet, At: it.At, EndAt: it.EndAt, Local: it.Local, CaseID: it.CaseID, Evidence: it.Ref})
+		evidence := it.Ref
+		if it.ObjectKey {
+			evidence = ""
+		}
+		resp.Hits = append(resp.Hits, SearchHit{Candidate: true, Ref: it.Ref, Source: "hub", Title: it.Title, Snippet: it.Snippet, At: it.At, EndAt: it.EndAt, Local: it.Local, CaseID: it.CaseID, Evidence: evidence})
 		place.N++
 	}
 	if place.N > 0 {
@@ -200,6 +225,15 @@ func (s *Service) FederatedSearch(ctx context.Context, userID string, req Search
 
 	// 2. The places, in the order of experience.
 	known := []Source{}
+	if aboutKind == NodeSource {
+		src, err := s.GetSource(ctx, userID, aboutID)
+		if err != nil {
+			return SearchResponse{}, err
+		}
+		known = append(known, src)
+	} else if strings.HasPrefix(strings.TrimSpace(req.About), "source:") {
+		return SearchResponse{}, httpx.Invalid("about", "Источник не найден")
+	}
 	if aboutID != "" && (aboutKind == NodeCase || aboutKind == NodeSphere) {
 		if nc, err := s.InspectNodeContext(ctx, userID, NodeCase, aboutID); err == nil {
 			for _, r := range nc.WhereToLook {
@@ -221,18 +255,44 @@ func (s *Service) FederatedSearch(ctx context.Context, userID string, req Search
 			wider = append(wider, src)
 		}
 	}
+	searcher := s.sourceSearcher
+	native := searcher == nil
+	why := ""
+	if native && (len(known) > 0 || len(wider) > 0) {
+		searcher, why = s.telegramSearcher(ctx, userID)
+	}
+	skipReason := func(src Source) string {
+		if src.Sensitive {
+			return "Автоматическое чтение чувствительного источника отключено"
+		}
+		if native && telegramSourceChat(src) == "" {
+			return "Нет адаптера источника, проверь доступные чтения через harnessly connectors"
+		}
+		return why
+	}
+	readCtx, cancel := context.WithTimeout(ctx, telegramSearchBudget)
+	defer cancel()
+	if native {
+		observed := s.discoverEvents(readCtx, userID, req, all, known, &resp)
+		resp.NextReads = rankReads(req, append(resp.NextReads, s.possibleReads(readCtx, userID, req, observed, known, all)...))
+	}
+	reads := 0
 	ask := func(srcs []Source) {
-		for i, src := range srcs {
-			if i >= searchPlacesMax {
+		for _, src := range srcs {
+			if reads >= searchPlacesMax || readCtx.Err() != nil || len(resp.Searched) > searchPlacesMax*2 {
 				break
 			}
 			sp := SearchedPlace{SourceID: src.ID, Title: src.Title}
-			if s.sourceSearcher == nil {
-				sp.Status, sp.Why = "skipped", "к этому месту хаб пока не умеет обращаться сам: прочитай его через connector read"
+			if chat := telegramSourceChat(src); chat != "" {
+				sp.Read = "harnessly connector read <id> search chat=" + chat + " q=<query>"
+			}
+			if reason := skipReason(src); reason != "" {
+				sp.Status, sp.Why = "skipped", reason
 				resp.Searched = append(resp.Searched, sp)
 				continue
 			}
-			hits, err := s.sourceSearcher(ctx, userID, src, req.Query, req.Since, req.Until)
+			reads++
+			hits, err := searcher(readCtx, userID, src, req.Query, req.Since, req.Until)
 			switch {
 			case err != nil && strings.Contains(strings.ToLower(err.Error()), "signin"):
 				sp.Status, sp.Why = "signin", "нужен вход: место недоступно, повтор не поможет"
@@ -243,7 +303,14 @@ func (s *Service) FederatedSearch(ctx context.Context, userID string, req Search
 			default:
 				sp.Status, sp.N = "hit", len(hits)
 			}
-			evidence := s.registerSearchRead(ctx, userID, req.RunID, aboutID, src, sp)
+			if err != nil {
+				hits = nil
+			}
+			caseID := aboutID
+			if aboutKind == NodeSource {
+				caseID = ""
+			}
+			evidence := s.registerSearchRead(ctx, userID, req.RunID, caseID, src, sp, hits)
 			for _, h := range hits {
 				h.SourceID, h.Source = src.ID, src.Title
 				if h.Evidence == "" {
@@ -282,9 +349,11 @@ func (s *Service) FederatedSearch(ctx context.Context, userID string, req Search
 		}
 		places := map[string]bool{}
 		for _, h := range resp.Hits {
-			places[h.Source] = true
+			if h.SourceID != "" {
+				places[h.SourceID] = true
+			}
 		}
-		return len(resp.Hits) >= searchEnoughHits || len(places) >= 2
+		return len(places) > 0 && (len(resp.Hits) >= searchEnoughHits || len(places) >= 2)
 	}
 	fill()
 	switch req.Scope {
@@ -301,6 +370,17 @@ func (s *Service) FederatedSearch(ctx context.Context, userID string, req Search
 			fill()
 		}
 	}
+	// Do not truncate all primary reads behind the first ten hub matches.
+	rank := func(h SearchHit) int {
+		if h.SourceID != "" {
+			return 3
+		}
+		if h.Source == "journal" {
+			return 2
+		}
+		return 1
+	}
+	sort.SliceStable(resp.Hits, func(i, j int) bool { return rank(resp.Hits[i]) > rank(resp.Hits[j]) })
 	if len(resp.Hits) > searchHitsMax {
 		resp.Hits = resp.Hits[:searchHitsMax]
 	}
@@ -309,26 +389,60 @@ func (s *Service) FederatedSearch(ctx context.Context, userID string, req Search
 		asked[p.SourceID] = true
 	}
 	for _, src := range all {
-		if !asked[src.ID] && s.sourceSearcher != nil {
+		if !asked[src.ID] && searcher != nil && skipReason(src) == "" {
 			resp.ExpectedNew++
 		}
 	}
 	resp.Neighbors = s.searchNeighbors(ctx, userID, resp.Hits)
-	resp.Stop = enough() || resp.ExpectedNew == 0
+	limited := readCtx.Err() != nil || (reads >= searchPlacesMax && resp.ExpectedNew > 0) || len(resp.Searched) > searchPlacesMax*2
+	if enough() || limited {
+		resp.NextReads = nil
+	} else {
+		// Count fresh destinations, not multiple tools of the same account.
+		next := map[string]bool{}
+		for _, read := range resp.NextReads {
+			next[read.Connection] = true
+		}
+		resp.ExpectedNew += len(next)
+	}
+	resp.Stop = enough() || resp.ExpectedNew == 0 || limited
 	lacking := len(resp.Hits) == 0 || len(resp.Missing) > 0
+	resp.Partial = limited || skippedPlaces(resp.Searched) > 0
+	for _, p := range resp.Searched {
+		if p.Coverage == "journal" {
+			resp.Partial = true
+		}
+	}
+	switch {
+	case len(req.Need) > 0 && len(resp.Missing) == 0:
+		resp.StopReason = "answered"
+	case limited:
+		resp.StopReason = "budget"
+	case !resp.Stop && len(resp.NextReads) > 0:
+		resp.StopReason = "more_sources"
+	case skippedPlaces(resp.Searched) > 0:
+		resp.StopReason = "unavailable"
+	case resp.Stop:
+		resp.StopReason = "no_new_source"
+	default:
+		resp.StopReason = "more_sources"
+	}
 	switch {
 	case len(req.Need) > 0 && len(resp.Missing) == 0:
 		resp.Hint = "Всё из need найдено (satisfied, с evidence для цитаты). Дальше искать не нужно: вызывай note или report."
-	case lacking && resp.ExpectedNew == 0 && skippedPlaces(resp.Searched) > 0:
-		resp.Exhausted = true
-		resp.Hint = "Не найдено в хабе и в доступных местах; " + strconv.Itoa(skippedPlaces(resp.Searched)) + " мест хаб сам не опрашивает (skipped): прочитай самое верхнее из них через connector read один раз, а не повторяй этот поиск."
+	case len(resp.NextReads) > 0 && !resp.Stop:
+		resp.Hint = "Охват неполный. В nextReads есть варианты проверки, а не подтверждения. Выбери релевантное чтение с учётом уже проверенных источников. Для via=connector используй harnessly connector read, для via=mcp — tool_schema и разрешённый вызов. Права и аргументы проверяются отдельно. Не повторяй тот же запрос."
+	case resp.Partial:
+		resp.Hint = "Охват неполный. Проверь searched и нужный первоисточник отдельно. Совпадение или пропуск не подтверждает факт."
+	case len(resp.Hits) > 0 && native:
+		resp.Hint = "Это кандидаты для проверки. Время сообщения не определяет дату события. Сверь исходное сообщение и последующие ответы."
 	case lacking && resp.ExpectedNew == 0:
 		resp.Exhausted = true
 		resp.Hint = "Не найдено" + missingText(resp.Missing) + ", а новых мест для поиска нет (expectedNew=0). Не повторяй поиск другими словами: напиши в report, что искал (searchedId) и не нашёл."
 	case resp.Stop:
 		resp.Hint = "Найденного достаточно. Вызывай note или report; повторный поиск ничего не добавит."
 	default:
-		resp.Hint = "Не найдено" + missingText(resp.Missing) + ". Шире ещё " + strconv.Itoa(resp.ExpectedNew) + " мест: search_everywhere со scope=wide один раз, или report с тем, что есть."
+		resp.Hint = "Не найдено" + missingText(resp.Missing) + ". Шире ещё " + strconv.Itoa(resp.ExpectedNew) + " мест: harnessly dot search с --scope wide (scope=wide) один раз, или report с тем, что есть."
 	}
 	return resp, nil
 }
@@ -343,7 +457,7 @@ func missingText(missing []string) string {
 func skippedPlaces(ps []SearchedPlace) int {
 	n := 0
 	for _, p := range ps {
-		if p.Status == "skipped" {
+		if p.Status == "skipped" || p.Status == "error" || p.Status == "signin" || p.Status == "partial" {
 			n++
 		}
 	}
@@ -391,7 +505,7 @@ func (s *Service) resolveAbout(ctx context.Context, userID, about string) (strin
 }
 
 // registerSearchRead keeps a read of a place as evidence of the run and teaches the place's prior once.
-func (s *Service) registerSearchRead(ctx context.Context, userID, runID, caseID string, src Source, sp SearchedPlace) string {
+func (s *Service) registerSearchRead(ctx context.Context, userID, runID, caseID string, src Source, sp SearchedPlace, hits []SearchHit) string {
 	if runID == "" || sp.Status == "skipped" {
 		return ""
 	}
@@ -399,13 +513,25 @@ func (s *Service) registerSearchRead(ctx context.Context, userID, runID, caseID 
 	if sp.Status == "error" || sp.Status == "signin" {
 		status = sp.Status
 	}
-	ev, err := s.RecordRunEvidence(ctx, RunEvidence{RunID: runID, UserID: userID, SourceKind: src.Kind, SourceURL: src.Locator,
-		ToolName: "search_everywhere", Status: status, Summary: clip(sp.Title+": "+sp.Status, 400)})
+	payload := ""
+	if sp.Status == "hit" {
+		var passages []string
+		for _, h := range hits {
+			passages = append(passages, firstNonEmpty(h.Snippet, h.Title))
+		}
+		data, _ := json.Marshal(hubproto.Witness(runID, passages...))
+		payload = string(data)
+	}
+	ev, err := s.RecordRunEvidence(ctx, RunEvidence{PayloadJSON: payload, RunID: runID, UserID: userID, SourceKind: src.Kind, SourceURL: src.Locator,
+		ToolName: "search_everywhere", Status: status, Summary: clip(sp.Title, 370) + ": " + sp.Status})
 	if err != nil {
 		return ""
 	}
 	if status == "ok" {
 		_, _ = s.RecordSourceOutcome(ctx, userID, SourceOutcome{SourceID: src.ID, CaseID: caseID, RunID: runID, EvidenceRef: ev.ID, Hit: sp.Status == "hit"})
+	}
+	if sp.Status != "hit" {
+		return ""
 	}
 	return ev.ID
 }
@@ -488,8 +614,15 @@ func (s *Service) evidenceKnown(ctx context.Context, userID, ref string) bool {
 			return n > 0
 		}
 	}
-	_ = s.d.DB.QueryRow(ctx, `SELECT COUNT(*) FROM dot_run_evidence WHERE id = ? AND user_id = ?`, ref, userID).Scan(&n)
-	if n > 0 {
+	var name, status, payload string
+	if s.d.DB.QueryRow(ctx, `SELECT tool_name,status,payload_json FROM dot_run_evidence WHERE id=? AND user_id=?`, ref, userID).Scan(&name, &status, &payload) == nil {
+		if status != "ok" {
+			return false
+		}
+		if name == "event_search" || name == "search_everywhere" || name == "chat_search" || strings.HasPrefix(name, "connector.") {
+			var w hubproto.ReadWitness
+			return json.Unmarshal([]byte(payload), &w) == nil && w.Hit
+		}
 		return true
 	}
 	_ = s.d.DB.QueryRow(ctx, `SELECT COUNT(*) FROM bus_events WHERE id = ? AND owner_id = ?`, ref, userID).Scan(&n)
@@ -643,6 +776,8 @@ func (s *Service) handleGraphSearch(w http.ResponseWriter, r *http.Request, p *a
 	if err := readJSON(r, &in); err != nil {
 		return err
 	}
+	// Only a machine-authenticated worker can attribute a read to a run.
+	in.RunID = ""
 	res, err := s.FederatedSearch(r.Context(), p.User.ID, in)
 	if err != nil {
 		return err

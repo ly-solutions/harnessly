@@ -2,6 +2,7 @@ package layoutapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/agents"
 	"github.com/ly-solutions/harnessly/internal/agents/codex"
 	"github.com/ly-solutions/harnessly/internal/apptask"
+	"github.com/ly-solutions/harnessly/internal/automationdef"
 	"github.com/ly-solutions/harnessly/internal/dotexec"
 	"github.com/ly-solutions/harnessly/internal/jscompat"
 	"github.com/ly-solutions/harnessly/internal/jsvalue"
@@ -87,6 +89,29 @@ func (a *api) launchTable() []entry {
 	add(p+"/conversations/opus-first", false, func(c *call) { a.conversations(c, true) })
 	add(p+"/automations/start", false, func(c *call) { a.automationStart(c, false) })
 	add(p+"/automations/start-v1", false, func(c *call) { a.automationStart(c, true) })
+	add(p+"/automations/catalog-v1", false, func(c *call) {
+		if !a.l.MachineAgent(c.r) {
+			c.fail(403, "Forbidden")
+			return
+		}
+		if c.r.Method != http.MethodGet {
+			c.methodNotAllowed("GET")
+			return
+		}
+		impl, ok := a.d.Agents.(interface {
+			AutomationModels() []automationdef.ModelChoice
+		})
+		if !ok {
+			c.fail(501, "Catalog unavailable")
+			return
+		}
+		b, err := json.Marshal(impl.AutomationModels())
+		if err != nil {
+			c.fail(500, "Catalog unavailable")
+			return
+		}
+		c.raw(200, b)
+	})
 	add(p+"/automations/background-route-v1", false, func(c *call) {
 		if !a.l.MachineAgent(c.r) {
 			c.fail(403, "Forbidden")
@@ -316,6 +341,8 @@ func (a *api) automationStart(c *call, versioned bool) {
 			choice = &agents.Launch{}
 		}
 		choice.ReadOnly = true
+		light, _ := c.field("light")
+		choice.Light = light == true
 	}
 	cwd, _ := c.str("cwd")
 	var env []launch.EnvEntry
@@ -689,6 +716,26 @@ func (c *call) launchShape() (*agents.Launch, bool) {
 	l, ok := agents.ReadProfileLaunchShape(profile, model, effort)
 	if ok && l != nil {
 		l.Profile = profile
+	}
+	if raw, present := c.field("permission"); present {
+		mode, valid := raw.(string)
+		if !valid || !wire.PermissionMode(mode).Known() {
+			return nil, false
+		}
+		if l == nil {
+			l = &agents.Launch{}
+		}
+		l.Permission = wire.PermissionMode(mode)
+	}
+	if raw, present := c.field("fast"); present {
+		fast, valid := raw.(bool)
+		if !valid {
+			return nil, false
+		}
+		if l == nil {
+			l = &agents.Launch{}
+		}
+		l.Fast = fast
 	}
 	// The apps on in the chat (the launcher script tells them as it was typed); each is checked by shape.
 	if raw, present := c.field("apps"); present && raw != nil {

@@ -163,3 +163,36 @@ func TestResolveWhenPhrases(t *testing.T) {
 		t.Fatalf("bali: %v %v", time.UnixMilli(w.At).UTC(), err)
 	}
 }
+
+func TestV14WholeDayRangesAndDurations(t *testing.T) {
+	base := time.Date(2026, 12, 5, 16, 19, 0, 0, time.UTC)
+	tz := "Europe/Moscow"
+	for _, tc := range []struct{ text, start, end string }{
+		{"с 9 по 13 декабря", "2026-12-09 00:00", "2026-12-13 23:59"},
+		{"15–25 января", "2027-01-15 00:00", "2027-01-25 23:59"},
+		{"с 1 по 9 декабря", "2026-12-01 00:00", "2026-12-09 23:59"},
+		{"28—29 февраля 2028", "2028-02-28 00:00", "2028-02-29 23:59"},
+	} {
+		got, err := ResolveWhen(tc.text, base, tz)
+		stamp := func(v int64) string { return time.UnixMilli(v).In(markZone(tz)).Format("2006-01-02 15:04") }
+		if err != nil || !got.Fuzzy || got.Precision != PrecDay || stamp(got.At) != tc.start || stamp(got.End) != tc.end {
+			t.Fatal(tc.text, got, err)
+		}
+	}
+	for _, bad := range []string{"с 31 по 13 декабря", "с 9 по 30 февраля 2027", "00–10 января", "30-31 апреля"} {
+		if _, err := ResolveWhen(bad, base, tz); err == nil {
+			t.Fatal("invalid dates wrapped", bad)
+		}
+	}
+	for text, want := range map[string]int64{"1 день": 1, "2 дня": 2, "11 дней": 11} {
+		got, err := ParseDuration(text)
+		if err != nil || got != want*(24*time.Hour).Milliseconds() {
+			t.Fatal(text, got, err)
+		}
+	}
+	for _, bad := range []string{"11 рабочих дней", "11 дней или 12", "1000000000 дней", "0 дней", "-2 дня"} {
+		if _, err := ParseDuration(bad); err == nil {
+			t.Fatal("ambiguous duration parsed", bad)
+		}
+	}
+}

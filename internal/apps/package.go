@@ -41,9 +41,10 @@ const (
 const appIconPath = "harnessly/icon.png"
 
 type Package struct {
-	Icon     string // A small package PNG as a data URL for the app list.
-	Dir      string
-	Manifest *Manifest
+	LoadingImage string // Optional, bounded SVG image for the host while a view starts.
+	Icon         string // A small package PNG as a data URL for the app list.
+	Dir          string
+	Manifest     *Manifest
 	// MCP is the package's .mcp.json servers by name, as written.
 	MCP map[string]MCPServer
 	// PluginParts are the parts of a Claude Code plugin the package carries beyond what an app is made of: hooks that
@@ -192,7 +193,7 @@ var packageCache sync.Map // abs dir -> cachedPackage
 // manifest and the package's top folder (a part of a plugin appearing in it). Size and modification time of each.
 func packageStamp(dir string) string {
 	var b strings.Builder
-	for _, rel := range []string{".", ManifestPath, appIconPath, ".mcp.json", ".claude-plugin/plugin.json"} {
+	for _, rel := range []string{".", ManifestPath, appIconPath, loadingPath, ".mcp.json", ".claude-plugin/plugin.json"} {
 		info, err := os.Stat(filepath.Join(dir, rel))
 		if err != nil {
 			b.WriteString("-;")
@@ -251,6 +252,11 @@ func LoadPackage(dir string) (*Package, Problems) {
 		ps = append(ps, Problem{Path: appIconPath, Message: iconErr.Error()})
 	}
 	p.Icon = icon
+	loading, loadingErr := p.readLoading()
+	if loadingErr != nil {
+		ps = append(ps, Problem{Path: loadingPath, Message: loadingErr.Error(), Warning: true})
+	}
+	p.LoadingImage = loading
 	return p, ps
 }
 

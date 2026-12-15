@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -104,16 +105,17 @@ type replicaChan struct {
 // replica is the agent's end of the chat replication. `emit` hands a frame to the cluster links, `connected` says whether
 // any is up, `askConvs` asks the runtime for its chat list, `pages` reads a chat's pages of turns from the runtime.
 type replica struct {
-	emit      func(any)
-	connected func() bool
-	askConvs  func()
-	pages     func(conv, before string, limit int, steps bool) (json.RawMessage, error)
-	entries   func(conv, turn string) (json.RawMessage, error)
-	output    func(conv, entry string) (json.RawMessage, error)
-	pause     time.Duration
-	convsWait time.Duration // the first wait for the chat list (replicaConvsWait)
-	retryWait time.Duration // the first wait before a cut chat's backfill goes on (replicaRetryWait)
-	ackWait   time.Duration // the first wait for an ack before a resend (replicaAckWait); 0 never resends on time
+	lastResendLog time.Time
+	emit          func(any)
+	connected     func() bool
+	askConvs      func()
+	pages         func(conv, before string, limit int, steps bool) (json.RawMessage, error)
+	entries       func(conv, turn string) (json.RawMessage, error)
+	output        func(conv, entry string) (json.RawMessage, error)
+	pause         time.Duration
+	convsWait     time.Duration // the first wait for the chat list (replicaConvsWait)
+	retryWait     time.Duration // the first wait before a cut chat's backfill goes on (replicaRetryWait)
+	ackWait       time.Duration // the first wait for an ack before a resend (replicaAckWait); 0 never resends on time
 
 	// The tool outputs the cluster's copy gets whole (replica_outputs.go).
 	outQ    chan outputJob
@@ -306,13 +308,18 @@ func (r *replica) overdue(ch string, c *replicaChan) {
 	c.held = false
 	base := max(c.wait, r.ackWait)
 	c.wait = min(base*2, replicaAckWaitMax)
-	events, channels := r.lagLocked()
-	level := "info"
-	if events >= replicaLagWarn {
-		level = "warn"
+	// Thousands of channels can expire together. Count the backlog once
+	// per second instead of walking every channel for every timer under mu.
+	if time.Since(r.lastResendLog) >= time.Second {
+		r.lastResendLog = time.Now()
+		events, channels := r.lagLocked()
+		level := "info"
+		if events >= replicaLagWarn {
+			level = "warn"
+		}
+		Log(level, "chat replica: no ack, sending again", F{"ch", ch}, F{"from", c.acked + 1}, F{"next", c.wait.String()},
+			F{"unackedEvents", events}, F{"unackedChannels", channels})
 	}
-	Log(level, "chat replica: no ack, sending again", F{"ch", ch}, F{"from", c.acked + 1}, F{"next", c.wait.String()},
-		F{"unackedEvents", events}, F{"unackedChannels", channels})
 	r.flushLocked(ch, c)
 }
 
@@ -438,10 +445,12 @@ func (r *replica) convs(records []json.RawMessage) {
 		return
 	}
 	type head struct {
-		ID  string `json:"id"`
-		Rev int64  `json:"rev"`
+		Test bool   `json:"test"`
+		ID   string `json:"id"`
+		Rev  int64  `json:"rev"`
 	}
 	var heads []head
+	background := map[string]bool{}
 	for start := 0; start < len(records); start += replicaConvBatch {
 		end := min(start+replicaConvBatch, len(records))
 		events := make([]json.RawMessage, 0, end-start)
@@ -453,6 +462,9 @@ func (r *replica) convs(records []json.RawMessage) {
 			ev, _ := json.Marshal(map[string]json.RawMessage{"type": json.RawMessage(`"conversation_upsert"`), "conv": rec})
 			events = append(events, ev)
 			heads = append(heads, h)
+			if h.Test {
+				background[h.ID] = true
+			}
 		}
 		r.emit(evV2Backfill{Event: "v2.backfill", Ch: "convs", Events: events})
 	}
@@ -492,6 +504,17 @@ func (r *replica) convs(records []json.RawMessage) {
 		}
 		jobs = append(append(append(newest, fresh...), rest...), stepWalks...)
 	}
+	// Finish foreground history first, without dropping hidden runs linked
+	// from apps or creating sequence holes on the shared conversations channel.
+	slices.SortStableFunc(jobs, func(a, b backfillJob) int {
+		if background[a.id] == background[b.id] {
+			return 0
+		}
+		if background[a.id] {
+			return 1
+		}
+		return -1
+	})
 	go r.backfill(generation, jobs)
 }
 
@@ -551,7 +574,7 @@ func (r *replica) backfillChat(generation int, job backfillJob) *backfillJob {
 		raw, err := r.pages(job.id, before, limit, job.walk)
 		if err != nil {
 			Log("warn", "chat page not read for the cluster", F{"conv", job.id}, F{"error", err.Error()})
-			return &backfillJob{id: job.id, from: before, pages: job.pages - page, walk: job.walk}
+			return &backfillJob{id: job.id, from: before, pages: job.pages - page, walk: job.walk, steps: job.steps}
 		}
 		var p struct {
 			Turns        []json.RawMessage `json:"turns"`

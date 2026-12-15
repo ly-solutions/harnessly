@@ -29,9 +29,146 @@
         if (p) document.documentElement.dataset.palette = p;
       } catch (e) {}
     </script>
+    <style>
+      /* Boot splash and failure recovery for hub.html so a stalled or failed bundle never leaves a blank dark screen (HRN-2199). */
+      #hl-boot {
+        --b-bg: #fcfbf7;
+        --b-ink: #14161a;
+        --b-dot: #7b61ff;
+        --b-track: rgba(20, 22, 26, 0.08);
+        position: fixed;
+        inset: 0;
+        z-index: 2147483000;
+        display: grid;
+        place-items: center;
+        background: var(--b-bg);
+        transition:
+          opacity 0.25s ease,
+          visibility 0s linear 0.25s;
+      }
+      [data-theme='dark'] #hl-boot {
+        --b-bg: #0b0b0d;
+        --b-ink: #f2f2ee;
+        --b-dot: #a792ff;
+        --b-track: rgba(242, 242, 238, 0.08);
+      }
+      #hl-boot .b-stage {
+        display: grid;
+        justify-items: center;
+        gap: 24px;
+      }
+      #hl-boot .b-bar {
+        position: relative;
+        width: 112px;
+        height: 2px;
+        border-radius: 2px;
+        overflow: hidden;
+        background: var(--b-track);
+      }
+      #hl-boot .b-bar::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        width: 45%;
+        border-radius: 2px;
+        background: linear-gradient(90deg, transparent, var(--b-dot), transparent);
+        animation: hl-hb-slide 1.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+      }
+      #hl-boot .b-fail {
+        display: none;
+        flex-direction: column;
+        align-items: center;
+        gap: 10px;
+        max-width: 300px;
+        text-align: center;
+        color: var(--b-ink);
+        font:
+          14px/1.45 system-ui,
+          -apple-system,
+          BlinkMacSystemFont,
+          'Segoe UI',
+          sans-serif;
+      }
+      #hl-boot.failed .b-bar {
+        display: none;
+      }
+      #hl-boot.failed .b-fail {
+        display: flex;
+      }
+      #hl-boot .b-retry {
+        margin-top: 4px;
+        padding: 8px 16px;
+        border: 0;
+        border-radius: 10px;
+        background: var(--b-ink);
+        color: var(--b-bg);
+        font:
+          600 14px/1 system-ui,
+          -apple-system,
+          sans-serif;
+        cursor: pointer;
+      }
+      #hl-boot.out {
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+      }
+      @keyframes hl-hb-slide {
+        from {
+          transform: translateX(-100%);
+        }
+        to {
+          transform: translateX(225%);
+        }
+      }
+    </style>
   </head>
   <body>
+    <div id="hl-boot" aria-hidden="true">
+      <div class="b-stage">
+        <div class="b-bar"></div>
+        <div class="b-fail" role="alert">
+          <div class="b-msg">Не удалось загрузить страницу</div>
+          <button type="button" class="b-retry" id="hl-boot-retry">Обновить</button>
+        </div>
+      </div>
+    </div>
     <div id="root"></div>
+    <script>
+      (function () {
+        var boot = document.getElementById('hl-boot');
+        if (!boot) return;
+        var finished = false;
+        var showFail = function () {
+          if (finished) return;
+          boot.classList.add('failed');
+        };
+        var timer = setTimeout(showFail, 12000);
+        var onErr = function (ev) {
+          var t = ev && ev.target;
+          if (t && t.tagName === 'SCRIPT') showFail();
+        };
+        window.addEventListener('error', onErr, true);
+        var retry = document.getElementById('hl-boot-retry');
+        if (retry) {
+          retry.addEventListener('click', function () {
+            location.reload();
+          });
+        }
+        window.__hlBootDone = function () {
+          if (finished) return;
+          finished = true;
+          clearTimeout(timer);
+          window.removeEventListener('error', onErr, true);
+          requestAnimationFrame(function () {
+            boot.classList.add('out');
+            setTimeout(function () {
+              boot.remove();
+            }, 300);
+          });
+        };
+      })();
+    </script>
     <script type="module" src="/app/hub/main.tsx"></script>
   </body>
 </html>

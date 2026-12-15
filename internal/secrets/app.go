@@ -47,8 +47,11 @@ func ValidSharedName(name string) bool {
 // no route that takes a plain name (the page's safe list, `harnessly secret run`) ever sees it.
 const SysConnections = "sys/connections"
 
+// SysProviders holds portable provider descriptors without keys or login sessions.
+const SysProviders = "sys/providers"
+
 // ValidSysName says whether name is one of harnessly's own records a shared safe keeps.
-func ValidSysName(name string) bool { return name == SysConnections }
+func ValidSysName(name string) bool { return name == SysConnections || name == SysProviders }
 
 // AppShared is the shared safe an app's secrets are mirrored to, so every machine of the person has them:
 // a VM is only a runner, an app's token put on one is there on the next.

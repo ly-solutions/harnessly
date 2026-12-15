@@ -131,6 +131,11 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => geo.height);
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => VIEW);
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    if (
+      this.dataset.client === 'voice' ||
+      (this.dataset.kind === 'user' && this.closest('[data-client="typed"]'))
+    )
+      return rect(2800 - geo.top, 80);
     if (this.classList.contains('hx-answer')) return rect(geo.answerTop - geo.top, geo.answerHeight);
     return rect(0, VIEW);
   });
@@ -171,7 +176,7 @@ describe('the feed away from the bottom', () => {
     expect(container.querySelector('.hx-tonew')?.textContent).toBe('New message');
   });
 
-  it('is not pulled down by a queued message, and smoothly scrolls down on a manual send', () => {
+  it('keeps the reading position for both queued and manual sends', () => {
     const { scroller, show } = open(history);
     const scrollTo = vi.spyOn(scroller, 'scrollTo');
     readerScrollsTo(scroller, 700);
@@ -187,7 +192,8 @@ describe('the feed away from the bottom', () => {
     geo.height = 3400;
     show([...history, outgoing('q1'), outgoing('typed')]);
     resized();
-    expect(scrollTo).toHaveBeenCalledWith({ top: 3400, behavior: 'smooth' });
+    expect(scrollTo).not.toHaveBeenCalled();
+    expect(geo.top).toBe(700);
   });
 
   it('a shrink that pulls the position up does not count as the reader coming back to the bottom', () => {
@@ -205,6 +211,77 @@ describe('the feed away from the bottom', () => {
 });
 
 describe('the feed at the bottom', () => {
+  it('follows work past the question, then reads the settled answer from the last steer until Down', () => {
+    const { show, container } = open(history);
+    geo.height = 3200;
+    show([...history, outgoing('voice')]);
+    expect(geo.top).toBe(2600);
+    const live = {
+      ...turnItem('steered', 'live', 'промежуточный текст'),
+      steps: [{ id: 'u', t: 'user', text: 'voice', attachments: [], clientId: 'voice' }],
+    } as unknown as TurnItem;
+    geo.height = 4900;
+    show([...history, live]);
+    expect(geo.top).toBe(4300);
+    const message = container.querySelector('.hx-msg[data-client="voice"]')!;
+    expect(message).toBeTruthy();
+    expect(container.querySelector('.hx-now')).toBeTruthy();
+    geo.height = 5500;
+    resized();
+    expect(geo.top).toBe(4900);
+    geo.answerTop = 2980;
+    geo.answerHeight = 2050;
+    show([...history, { ...live, settled: true }]);
+    expect(container.querySelector('.hx-now')).toBeNull();
+    expect(geo.top).toBe(2784);
+    geo.height = 5900;
+    show([...history, { ...live, turn: { ...live.turn, status: 'done' } }]);
+    resized();
+    expect(geo.top).toBe(2784);
+    fireEvent.click(container.querySelector('.hx-tonew')!);
+    expect(geo.top).toBe(5300);
+    geo.height = 6100;
+    resized();
+    expect(geo.top).toBe(5500);
+  });
+
+  it('keeps the normal prompt above the final answer even after a long live turn', () => {
+    const { show, scroller } = open(history);
+    const prompt = {
+      id: 'q',
+      t: 'user',
+      text: 'ещё раз',
+      attachments: [],
+      clientId: 'typed',
+    } as unknown as TurnItem['prompt'];
+    geo.height = 6800;
+    show([...history, { ...turnItem('q', 'live', null), prompt }]);
+    expect(geo.top).toBe(6200);
+    geo.height = 4600;
+    geo.answerTop = 2980;
+    geo.answerHeight = 1400;
+    show([...history, { ...turnItem('q', 'done', 'итог'), prompt }]);
+    expect(geo.top).toBe(2784);
+    readerScrollsTo(scroller, 900);
+    geo.height = 5200;
+    resized();
+    expect(geo.top).toBe(900);
+  });
+
+  it('leaves a reader in history when a running turn finishes and lets Down reach the end', () => {
+    const { show, scroller, container } = open(history);
+    show([...history, turnItem('q', 'live', null)]);
+    readerScrollsTo(scroller, 900);
+    geo.height = 5800;
+    geo.answerTop = 2980;
+    geo.answerHeight = 2500;
+    show([...history, turnItem('q', 'done', 'итог')]);
+    expect(geo.top).toBe(900);
+    fireEvent.click(container.querySelector('.hx-tonew')!);
+    resized();
+    expect(geo.top).toBe(5200);
+  });
+
   it('follows the turn while the agent works', () => {
     const { show } = open(history);
     geo.height = 3300;

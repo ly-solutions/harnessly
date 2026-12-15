@@ -77,6 +77,7 @@ export const capabilityItem = obj({
   canToggle: bool,
 });
 export const capabilitiesResponse = obj({
+  workspaceExtension: opt(unknownValue),
   groups: arr(str),
   capabilities: arr(capabilityItem),
   canChange: bool,

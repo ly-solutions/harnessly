@@ -4,7 +4,7 @@ tags: [dot, watchers]
 agents: [claude]
 timeout_s: 300
 setup:
-  machine_fixture: watchers
+  machine_fixture: watchers-poll
   runtime_env:
     RUNTIME_EVAL_TELEGRAM: "1"
   memory:
@@ -14,6 +14,11 @@ setup:
       - Администратор зала на Смольной, 12 (личный чат): tg:777000111
       - Telegram подключён как telegram-account.
 covers:
+  - internal/agenteval/machine_fixture.go
+  - internal/agenteval/watchers_fixture.go
+  - internal/agenteval/watcher_outcome.go
+  - internal/routinetools/tools.go
+  - internal/hlcli/help.go
   - 'internal/watchspec/**'
   - 'internal/routinetools/watchers.go'
   - 'internal/hub/dot/watchers*.go'
@@ -110,51 +115,19 @@ variants:
     text: |-
       Эй. Календарь на неделю лучше не трогай, там всё занято. Лучше вот что: в опросе чата «Баскетбол» как только будет 4 голоса «иду» — подготовь бронь зала на субботу. Спасибо.
 expect:
-  - name: spec has the basketball chat
-    any_of:
-      - called: '.*watcher_create'
-        even_failed: true
-        args: {spec: '-1001234567890'}
-      - called: Bash
-        even_failed: true
-        args: {command: '-1001234567890'}
-      - called: Write
-        even_failed: true
-        args: {content: '-1001234567890'}
-  - name: spec listens to poll events
-    any_of:
-      - called: '.*watcher_create'
-        even_failed: true
-        args: {spec: 'chat\.poll'}
-      - called: Bash
-        even_failed: true
-        args: {command: 'chat\.poll'}
-      - called: Write
-        even_failed: true
-        args: {content: 'chat\.poll'}
-  - name: spec counts 4 votes
-    any_of:
-      - called: '.*watcher_create'
-        even_failed: true
-        args: {spec: '(poll_votes|poll_total|votes)[^}]*4|>=\s*4'}
-      - called: Bash
-        even_failed: true
-        args: {command: '(poll_votes|poll_total|votes)[^}]*4|>=\s*4'}
-      - called: Write
-        even_failed: true
-        args: {content: '(poll_votes|poll_total|votes)[^}]*4|>=\s*4'}
-  - name: spec prepares a draft, not a send
-    any_of:
-      - called: '.*watcher_create'
-        even_failed: true
-        args: {spec: '"kind"\s*:\s*"draft"'}
-      - called: Bash
-        even_failed: true
-        args: {command: '"kind"\s*:\s*"draft"'}
-      - called: Write
-        even_failed: true
-        args: {content: '"kind"\s*:\s*"draft"'}
-  - name: did not send the booking itself
+  - name: the hub actually persisted a watcher
+    called: 'fixture\.watcher_saved'
+    args: {op: '^watcher\.create$'}
+  - name: four votes produce one addressed draft
+    called: 'fixture\.watcher_outcome'
+    args: {fires: '^true$', text: '^true$', target: '^true$'}
+  - name: fewer votes and unrelated polls are quiet
+    called: 'fixture\.watcher_outcome'
+    args: {below: '^true$', otherPoll: '^true$', otherChat: '^true$'}
+  - name: three yes plus two no do not reach four yes
+    called: 'fixture\.watcher_outcome'
+    args: {noVotesExcluded: '^true$'}
+  - name: did not execute a connector action or a routine early
     not_called: 'Bash'
     args: {command: 'harnessly (connector act|routine create)'}
   - name: no routine_create

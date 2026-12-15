@@ -59,7 +59,7 @@ func refusal(id json.RawMessage, message string) []byte {
 }
 
 // screen is the relay's own answer to a client's command, or nil to pass it to Chrome. A page is opened only at an
-// address AllowedNavigation lets through; nothing a client sends turns the egress, the download rule or a page's
+// address AllowedNavigation lets through; nothing a client sends turns the download rule or a page's
 // access to the protocol off; Host.hello is answered here.
 //
 // The params of a screened command go on as the relay read them (rewritten): with a key given twice, Chrome gets the

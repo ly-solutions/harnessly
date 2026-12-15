@@ -44,6 +44,8 @@ export interface IInterfacePageProps {
   language: TLanguage;
   languages: readonly TLanguage[];
   enterSends: boolean;
+  sendImmediately?: boolean;
+  onSendImmediately?: (on: boolean) => void;
   busy: ReadonlySet<string>;
   feedKinds: TShownKinds;
   links: ReactNode;
@@ -73,6 +75,8 @@ const InterfacePage = ({
   language,
   languages,
   enterSends,
+  sendImmediately = false,
+  onSendImmediately,
   busy,
   feedKinds,
   links,
@@ -269,6 +273,15 @@ const InterfacePage = ({
 
       {/* Work (Enter sends — Day start lives in Models -> Limit reset per board #139) */}
       <Group title={t('next.settings.general.work')}>
+        {onSendImmediately && (
+          <SwitchRow
+            label={t('next.settings.general.sendImmediately')}
+            hint={t('next.settings.general.sendImmediately.hint')}
+            on={sendImmediately}
+            busy={busy.has('sendImmediately')}
+            onChange={onSendImmediately}
+          />
+        )}
         <SwitchRow
           label={t('next.settings.general.enter')}
           hint={t('next.settings.general.enter.hint')}

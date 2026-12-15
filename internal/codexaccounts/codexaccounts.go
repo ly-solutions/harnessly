@@ -65,6 +65,12 @@ func (s *Store) folder(id string) string { return filepath.Join(s.Dir, "codex-ac
 // wherever a path is told apart by that name.
 func (s *Store) Home(id string) string { return filepath.Join(s.folder(id), ".codex") }
 
+// IsAccountHome recognizes only a single managed sign-in under this store.
+func (s *Store) IsAccountHome(home string) bool {
+	id := filepath.Base(filepath.Dir(home))
+	return idRe.MatchString(id) && home == s.Home(id)
+}
+
 // AuthFile is the auth.json of an account.
 func (s *Store) AuthFile(id string) string { return filepath.Join(s.Home(id), "auth.json") }
 

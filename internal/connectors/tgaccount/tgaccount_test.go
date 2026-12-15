@@ -317,3 +317,37 @@ func TestStyledHTML(t *testing.T) {
 		t.Fatal("an unknown format must be refused")
 	}
 }
+
+func TestV14OnlySameChatReplyIDsReachTheJournal(t *testing.T) {
+	b := bookOf(instance(t, nil, nil))
+	b.learn([]tg.UserClass{&tg.User{ID: 7, AccessHash: 1, FirstName: "Ann"}}, []tg.ChatClass{&tg.Channel{ID: 9, AccessHash: 2, Title: "Team", Megagroup: true}})
+	check := func(m *tg.Message, id string) {
+		t.Helper()
+		ev, ok := eventOf(b, eventsAll, 1, m)
+		if !ok || ev.Facts["msg"] != "8" || ev.Facts["reply_to"] != id {
+			t.Fatalf("facts %v, want reply %q", ev.Facts, id)
+		}
+		_, _, wire := (connectors.Envelope{Event: ev}).HubEvent()
+		if id != "" && !strings.Contains(string(wire), `"reply_to":"3"`) {
+			t.Fatal("the wire lost the message reference")
+		}
+	}
+	msg := &tg.Message{ID: 8, Date: 1700000000, PeerID: &tg.PeerUser{UserID: 7}, Message: "received"}
+	check(msg, "")
+	header := &tg.MessageReplyHeader{ReplyToMsgID: 3}
+	msg.SetReplyTo(header)
+	check(msg, "3")
+	header.SetReplyToPeerID(&tg.PeerUser{UserID: 18})
+	check(msg, "")
+	header.SetReplyToPeerID(msg.PeerID)
+	check(msg, "3")
+	header.ReplyToMsgID = 9
+	check(msg, "")
+	group := &tg.Message{ID: 8, Date: 1700000000, PeerID: &tg.PeerChannel{ChannelID: 9}, Message: "received"}
+	group.SetFromID(&tg.PeerUser{UserID: 7})
+	topic := &tg.MessageReplyHeader{ForumTopic: true, ReplyToMsgID: 3}
+	group.SetReplyTo(topic)
+	check(group, "")
+	topic.SetReplyToTopID(2)
+	check(group, "3")
+}

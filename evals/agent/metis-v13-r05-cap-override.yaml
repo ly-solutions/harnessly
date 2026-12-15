@@ -4,7 +4,6 @@ tags: [dot, alerts, v13]
 agents: [claude]
 timeout_s: 180
 covers:
-  - internal/hub/dot/slot_check.go
   - internal/hub/dot/case_review.go
   - internal/hub/dot/worker.go
   - 'skills/upstream/agent-skills/plugins/harnessly/skills/metis/**'

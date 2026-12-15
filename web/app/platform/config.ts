@@ -3,6 +3,9 @@ import { browserLanguage, parseLanguage, type TLanguage } from '@/platform/langu
 // Where the page lives and what the runtime it talks to calls things. The runtime writes these into
 // <meta name="hl-config"> when it serves index.html; development falls back to the defaults.
 export interface IAppConfig {
+  /** Optional v1 workspace hooks. Missing on older hubs and runtimes. */
+  workspaceExtension?: unknown;
+  workspaceAccess?: string;
   /** Path the page is served under, e.g. `/agents`; empty for the site root. */
   basePath: string;
   /** Prefix of the platform API (RUNTIME_PLATFORM_API on the runtime). */

@@ -1,4 +1,8 @@
 {
+  "next.settings.model.choose": "Выбрать модель",
+  "next.settings.model.missing": "Сохранённой модели нет в каталоге провайдера",
+  "next.settings.model.noCatalog": "Каталог недоступен. Сохранена модель",
+  "next.settings.model.reset": "Сбросить",
   "next.settings.design.engine": "Движок досок",
   "next.settings.design.own": "Встроенный",
   "next.settings.design.ownHint": "Работает с любым аккаунтом, настраивать ничего не нужно.",
@@ -87,6 +91,8 @@
   "next.settings.general.work": "Работа",
   "next.settings.general.editor": "Открывать файлы в",
   "next.settings.general.editor.hint": "Пока недоступно: из браузера нельзя открыть файл на машине",
+  "next.settings.general.sendImmediately": "Отправлять сразу во время работы агента",
+  "next.settings.general.sendImmediately.hint": "Выключено — Enter и кнопка отправки ставят сообщение в очередь. ⌘/Ctrl+Enter отправляет сразу, Alt+Enter — в очередь.",
   "next.settings.general.enter": "Enter отправляет",
   "next.settings.general.enter.hint": "Перенос строки — Shift+Enter",
   "next.settings.general.dayStart": "Начало дня",

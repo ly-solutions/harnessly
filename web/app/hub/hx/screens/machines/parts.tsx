@@ -331,6 +331,7 @@ const machineAccessLine = (m: OrgMachine): string => {
 };
 
 const statusPillOf = (m: OrgMachine, now: number): { cls: string; label: string } => {
+  if (m.trustRequest) return { cls: 'warn', label: 'Ждёт подтверждения' };
   if (needsApproval(m)) return { cls: 'warn', label: 'Ждёт подтверждения' };
   if (m.runtime === 'blocked') return { cls: 'bad', label: 'Открытие запрещено' };
   if (m.awaitsOwner) return { cls: 'warn', label: 'Ждёт владельца' };
@@ -343,10 +344,11 @@ const statusPillOf = (m: OrgMachine, now: number): { cls: string; label: string 
 };
 
 const rowActionOf = (m: OrgMachine): { label: string; acc?: boolean } | null => {
+  if (m.trustRequest) return { label: 'Проверить узел', acc: true };
   if (needsApproval(m)) return { label: 'Проверить', acc: true };
   if (m.awaitsOwner && m.mine) return { label: 'Принять', acc: true };
   if (m.state === 'offline') return { label: 'Проверить' };
-  if (m.runnerOutdated) return { label: 'Обновить' };
+  if (m.runnerOutdated && m.canManage) return { label: 'Обновить' };
   return null;
 };
 

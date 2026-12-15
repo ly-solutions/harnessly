@@ -1,4 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react';
+import { useAutomationIntent } from '@/next/stores/automation-intent';
+import { NEW_CHAT } from '@/next/stores/drafts';
 import LookBackdrop from '@/next/features/looks/backdrop';
 import Icon from '@/next/ui/icon';
 import { t } from '@/next/i18n';
@@ -44,6 +46,7 @@ const Greeting = ({
   stage = null,
   greeting = null,
 }: IGreetingProps) => {
+  const { intent } = useAutomationIntent(NEW_CHAT);
   const chip = usePresence(into, INTO_EXIT_MS);
   const stageRef = useRef<HTMLDivElement>(null);
   const hasStage = stage !== null;
@@ -120,10 +123,17 @@ const Greeting = ({
     <div className="hx-hello" data-dock={composer ? '' : undefined}>
       <div className="hx-enter" data-enter="up" data-eb="420">
         <div className="hx-hello__title">
-          {greeting?.title ?? (name ? t('next.greeting.title', { name }) : t('next.greeting.titleNoName'))}
+          {intent
+            ? t(intent.task ? 'next.automation.editTitle' : 'next.automation.createTitle')
+            : (greeting?.title ??
+              (name ? t('next.greeting.title', { name }) : t('next.greeting.titleNoName')))}
         </div>
-        {(greeting === null || greeting.sub !== '') && (
-          <div className="hx-hello__sub">{greeting?.sub ?? t('next.greeting.sub')}</div>
+        {(intent || greeting === null || greeting.sub !== '') && (
+          <div className="hx-hello__sub">
+            {intent
+              ? t(intent.task ? 'next.automation.editHelp' : 'next.automation.createHelp')
+              : (greeting?.sub ?? t('next.greeting.sub'))}
+          </div>
         )}
         {chip.value && (
           <div className="hx-hello__into" data-state={chip.state}>

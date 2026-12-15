@@ -3,6 +3,7 @@
 // that ended without an answer says how: «Turn interrupted» with the reason and Continue / Retry turn, «Stopped by
 // you», or that it stopped on the usage limit.
 import { Fragment, memo, useContext, useEffect, useState, type ReactNode } from 'react';
+import { keepsWork } from '@/next/ui/flight';
 import { useSeen } from '@/next/ui/presence';
 import Md from '@/next/features/chat/md';
 import NowBlock from '@/next/features/chat/now';
@@ -137,8 +138,9 @@ const TurnEnd = ({ item, handlers }: { item: TurnItem; handlers: ITurnHandlers }
     );
   }
   const error = parseErrorText(turn.failure?.detail);
+  const compactTimeout = /automatic compaction failed.*timed out/i.test(turn.failure?.detail ?? '');
   // A request that never reached the model is cured by sending it again: «Retry turn» comes first then.
-  const retryFirst = MODEL_CALL.includes(code) && isRetryable(error.kind);
+  const retryFirst = compactTimeout || (MODEL_CALL.includes(code) && isRetryable(error.kind));
   const actions = retryFirst ? [...TURN_ACTIONS].reverse() : TURN_ACTIONS;
   const run: Record<TTurnAction, () => Promise<unknown>> = {
     continue: () => handlers.onContinueTurn(turn.id),
@@ -153,7 +155,10 @@ const TurnEnd = ({ item, handlers }: { item: TurnItem; handlers: ITurnHandlers }
           {action.phase === PENDING.failed ? (
             t('next.turnEnd.actionFailed')
           ) : (
-            <ErrorLine error={error} headline={failureHeadline(code, error)} />
+            <ErrorLine
+              error={error}
+              headline={compactTimeout ? t('next.now.compactTimeout') : failureHeadline(code, error)}
+            />
           )}
         </span>
       </span>
@@ -215,7 +220,11 @@ export const shownBelow = (entry: Entry, drawn: readonly string[]): boolean =>
  * stopped in any, so what the agent thought and wrote up to the stop stays in view under «Остановлено».
  */
 export const openByDefault = (item: FeedItem, density: FeedDensity): boolean =>
-  density === 'full' || (item.kind === 'turn' && item.turn.status === 'interrupted');
+  density === 'full' ||
+  (item.kind === 'turn' &&
+    (item.turn.status === 'interrupted' ||
+      item.steps?.some((step) => step.t === 'user' && step.clientId !== null && keepsWork(step.clientId)) ===
+        true));
 
 interface ITurnViewProps {
   item: TurnItem;
@@ -226,9 +235,7 @@ interface ITurnViewProps {
 
 const TurnView = ({ item, open, machineName, handlers }: ITurnViewProps) => {
   const { turn, steps } = item;
-  const live = turn.status === 'live';
-  // Seen working: the answer that comes now arrives softly; one drawn with a finished turn (history) just stands.
-  const [sawLive] = useState(live);
+  const live = turn.status === 'live' && !item.settled;
   // The messages steered into the turn are messages of the feed, as any: the work is cut where each of them stands.
   const { parts, messages: steered } = splitAtMessages(steps ?? []);
   const worked = parts.flat();
@@ -312,25 +319,12 @@ const TurnView = ({ item, open, machineName, handlers }: ITurnViewProps) => {
   };
   const ends = (
     <>
-      {live && !item.settled && !item.asks && (
-        <NowBlock
-          now={item.now}
-          startedAt={turn.startedAt}
-          wait={item.wait}
-          machineName={machineName}
-          steps={seen ? steps : null}
-        />
-      )}
       {flows.map((entry) => (
         <WorkflowCard key={entry.id} entry={entry} />
       ))}
       {/* The answer, measured by the feed: a finished one taller than the screen is read from its start (feed.tsx). */}
       {item.answer && (
-        <div
-          className="hx-answer"
-          data-final={!live || item.settled || undefined}
-          data-arrive={sawLive || undefined}
-        >
+        <div className="hx-answer" data-final={!live || undefined}>
           {/* With the block «Сделано за ход» a link alone in its paragraph stays a link: its card is at the end. */}
           <LinkCardsInline value={outputs.shown.made}>
             <BigPictures value={outputs.shown.made && outputs.shown.bigShots}>
@@ -341,6 +335,15 @@ const TurnView = ({ item, open, machineName, handlers }: ITurnViewProps) => {
       )}
       <DelegationCards startedAt={turn.startedAt} endedAt={turn.endedAt} />
       <Outputs item={item} />
+      {live && !item.asks && (
+        <NowBlock
+          now={item.now}
+          startedAt={turn.startedAt}
+          wait={item.wait}
+          machineName={machineName}
+          steps={seen ? steps : null}
+        />
+      )}
       <TurnEnd item={item} handlers={handlers} />
       {turn.status === 'done' && item.answer && (
         <TurnActions turnId={turn.id} md={item.answer.md} onFork={handlers.onForkTurn} />
@@ -368,6 +371,7 @@ const TurnView = ({ item, open, machineName, handlers }: ITurnViewProps) => {
             outgoing={null}
             own={entry.clientId !== null}
             steered
+            steeredClient={entry.clientId}
             offline={false}
             onRetry={handlers.onRetryMessage}
             onResend={handlers.onResendMessage}

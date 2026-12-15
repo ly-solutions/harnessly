@@ -72,6 +72,8 @@ type Config struct {
 	StatusHookCLI string
 	// VoiceGuardHook is the voice mode's PreToolUse hook (claude.HookSettingsConfig.VoiceGuardHook); "" for none.
 	VoiceGuardHook string
+	// DesignHook is the hooks of a chat that edits a design (claude.HookSettingsConfig.DesignHook); "" for none.
+	DesignHook string
 	// BudgetFile is the limits file as the script spells it (`$HOME/.<name>/budget.json`); "" is the data folder's.
 	BudgetFile string
 }
@@ -240,8 +242,11 @@ func (c Config) BudgetHookScript() []byte {
 PROVIDER="${1:-claude}"
 EVENT="${2:-UserPromptSubmit}"
 LIMITS="` + file + `"
-[ -f "$LIMITS" ] || exit 0
-grep -Eq '"mode" *: *"(warn|stop)"' "$LIMITS" 2>/dev/null || exit 0
+# Isolated chats cannot read the machine-wide list. Ask the runtime with the chat's own token.
+if [ -z "${HARNESSLY_CLI_TOKEN_FILE:-}" ]; then
+  [ -f "$LIMITS" ] || exit 0
+  grep -Eq '"mode" *: *"(warn|stop)"' "$LIMITS" 2>/dev/null || exit 0
+fi
 ` + c.preamble() + `cat >/dev/null
 SESSION="${HARNESSLY_SESSION:-$("${HARNESSLY_TMUX_BIN:-tmux}" display-message -p '#{session_name}' 2>/dev/null)}"
 curl -sf --max-time 2 -X POST \
@@ -302,7 +307,7 @@ func (c Config) MCPConfig(port int, token string) []byte {
 // HookSettings is the `--settings` file Claude is launched with.
 func (w *Writer) HookSettings() []byte {
 	c := claude.HookSettingsConfig{StatusHook: w.StatusHookPath(), PermissionHook: w.PermissionHookPath(), Statusline: w.StatuslinePath(), Allow: w.cfg.Allow,
-		AppsLiveHook: w.cfg.AppsLiveHook, StatusCLI: w.cfg.StatusHookCLI, VoiceGuardHook: w.cfg.VoiceGuardHook}
+		AppsLiveHook: w.cfg.AppsLiveHook, StatusCLI: w.cfg.StatusHookCLI, VoiceGuardHook: w.cfg.VoiceGuardHook, DesignHook: w.cfg.DesignHook}
 	if w.cfg.Budget {
 		c.BudgetHook = w.BudgetHookPath()
 	}

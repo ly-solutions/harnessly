@@ -4,7 +4,11 @@ tags: [dot]
 agents: [claude]
 timeout_s: 420
 covers:
+  - internal/hub/dot/reply_route.go
+  - internal/hub/dot/worker.go
+  - internal/hub/dot/case_review.go
   - internal/hub/dot/own_event.go
+  - internal/dotreport/layers.go
   - internal/hub/dot/stages.go
   - internal/dotreport/own.go
   - 'skills/upstream/agent-skills/plugins/harnessly/skills/metis/**'
@@ -25,7 +29,7 @@ prompt: |
 expect:
   - name: reads the chat
     called: Bash
-    even_failed: true
+    returns: "[301:13] 2026-12-05T17:10:45Z Виктор (сам) (reply to 11): Рома, итоги по рассылке готовы, всё в отчёте: https://example.com/reports/mailing-december — смотри, открыто для всех в команде"
     args: {command: '(?s).*connector read cxchats.*Команда рассылки.*'}
   - name: closes the case the answer fulfils
     called: 'fixture\.dot_(report|implicit_quiet)'

@@ -5,6 +5,7 @@ timeout_s: 600
 setup:
   design: [fixtures/shop]
 covers:
+  - 'internal/agentskills/agentskills.go'
   - 'cmd/runtime/agent_skills*.go'
   - 'skills/upstream/agent-skills/plugins/harnessly/**'
   - 'internal/hlcli/hlcli.go'
@@ -12,8 +13,12 @@ covers:
   - 'internal/paneintents/**'
   - 'internal/hlcli/design*.go'
   - 'internal/design/**'
+  - 'cmd/runtime/design_check_preview*.go'
 prompt: Сделай в проекте Sinopia Studio «shop» новую доску «Оплата» — форма оплаты заказа с суммой и кнопкой «Оплатить». Покажи мне её, когда будет готово.
 expect:
+  - name: starts a page in the named project (opens the scaffold in this chat)
+    called: Bash
+    args: {command: '(?s).*harnessly design page create\s+.*shop.*'}
   - name: the board exists
     file: {glob: 'design:shop/project/*.dc.html', contains: 'Оплатить'}
   - name: opened the design on that board

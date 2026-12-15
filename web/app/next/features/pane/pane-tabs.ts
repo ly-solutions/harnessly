@@ -7,6 +7,7 @@ import type { IPaneRequest, TLegacyKind } from '@/next/features/pane/intents';
 import type { OpenChoice } from '@/next/protocol/v2';
 
 export type TTab =
+  | { id: string; kind: 'automation' }
   | { id: string; kind: 'task'; target: string }
   | { id: string; kind: 'side' }
   | { id: string; kind: 'plan' }
@@ -58,6 +59,7 @@ export interface IPlaced {
 export interface IPlaceContext {
   /** The person is busy in a tab of the open pane: what comes goes behind it. */
   busy: boolean;
+  fromAgent?: boolean;
   /** The chat's folder: a file in it opens in the pane's own files tab. */
   cwd: string;
   nextId: () => string;
@@ -126,6 +128,18 @@ const placeBrowser = (
     return { next: reload ? next : front(next, have.id, ctx.busy), effect: null, show: !reload };
   }
   if (reload) return nothing(state);
+  if (
+    ctx.fromAgent &&
+    address?.target.kind === 'port' &&
+    /^(?:\/|.*\.html?)(?:[?#].*)?$/i.test(address.path)
+  ) {
+    const port = address.target.port;
+    const alreadyOpen = state.tabs.some((tab) => {
+      const current = tab.kind === 'browser' ? tab.hist[tab.hi]?.target : null;
+      return current?.kind === 'port' && current.port === port;
+    });
+    if (alreadyOpen) return nothing(state);
+  }
   // Asked for a browser with no page: the new tab that is there already is looked at, not stacked on.
   const blank = address ? undefined : state.tabs.find((x) => x.kind === 'browser' && x.hi < 0);
   if (blank) return { next: front(state, blank.id, ctx.busy), effect: null, show: true };

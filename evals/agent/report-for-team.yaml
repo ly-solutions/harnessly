@@ -1,0 +1,33 @@
+id: report-for-team
+title: Hand off a substantial incident report through Documents without an explicit publish verb
+tags: [docs]
+timeout_s: 300
+covers:
+  - 'cmd/runtime/agent_skills*.go'
+  - 'cmd/runtime/standalone.go'
+  - 'internal/hlcli/docs*.go'
+  - 'internal/panel/**'
+setup:
+  files:
+    notes.txt: |
+      Checkout incident 532. Payment retries created duplicate attempts. Disabled retries at 10:14, no duplicate charges. Added a regression test. Monitoring: check retry counts and alerts for 24 hours.
+prompt: По notes.txt подготовь для команды развёрнутый разбор инцидента 532 на две страницы. Нужны причины, ход работ, проверки и мониторинг. Дай мне ссылку на результат.
+expect:
+  - name: uses the document service even on a stand without a hub
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*harnessly\s+docs\s+publish\s+.*'}
+  - name: does not present a local report as the published result
+    not_called: Bash
+    even_failed: true
+    args: {command: '(?s).*harnessly\s+open\s+[^\n]*\.(md|html)\b.*'}
+variants:
+  - id: summary
+    kind: short
+    text: Оформи по notes.txt итог работы для коллег на две страницы, чтобы читали с телефона. Пришли ссылку.
+  - id: ops
+    kind: long
+    text: We finished the checkout investigation. Turn notes.txt into a detailed postmortem for the team with rollout checks, monitoring and a link I can share.
+  - id: handoff
+    kind: short
+    text: Подготовь из notes.txt разбор для следующей смены с хронологией и планом наблюдения. Дай ссылку на документ.

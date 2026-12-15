@@ -77,10 +77,10 @@ func (s *Service) ComputeMarkCollisions(ctx context.Context, userID, excludeCase
 		endAt = startAt
 	}
 	rows, err := s.d.DB.Query(ctx, `SELECT m.id, m.case_id, m.kind, m.label, m.at, m.end_at, m.soft_edges, COALESCE(m.stakes, '')
-		FROM dot_case_marks m JOIN dot_watch_items w ON w.id = m.case_id
+		FROM dot_case_marks m
 		WHERE m.user_id = ? AND m.status IN (?, ?) AND m.at > 0 AND m.case_id <> ? AND m.kind IN (?, ?, ?, ?)
-		AND w.status IN (?, ?)`,
-		userID, MarkFuture, MarkReached, excludeCaseID, MarkDeadline, MarkEvent, MarkWindow, MarkRecurring, StatusActive, StatusFired)
+		AND `+activeTimedCase,
+		userID, MarkFuture, MarkReached, excludeCaseID, MarkDeadline, MarkEvent, MarkWindow, MarkRecurring)
 	if err != nil {
 		return nil, err
 	}

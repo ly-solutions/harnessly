@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/ly-solutions/harnessly/internal/hubproto"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/ly-solutions/harnessly/internal/connectors/telegram/replyspec"
+	"github.com/ly-solutions/harnessly/internal/hubproto"
 )
 
 // NativeReadTools publishes the connector's declared reads, never its outward actions.
@@ -46,6 +48,15 @@ func NativeReadTools(b hubproto.Binding) []hubproto.ConnTool {
 // cannot supply a path, account, credential or connector definition in place of that binding.
 func (m *Managed) NativeRead(ctx context.Context, b hubproto.Binding, tool string, raw json.RawMessage) (json.RawMessage, error) {
 	in, impl, ok := m.nativeInstance(b)
+	if ok && in.Connector == "telegram-bot" && tool == replyspec.ReadTool {
+		reader, supported := impl.(interface {
+			AutomationMessage(Instance, json.RawMessage) (json.RawMessage, error)
+		})
+		if !supported || b.Version <= 0 || b.Epoch <= 0 {
+			return nil, ErrUnknownTool
+		}
+		return reader.AutomationMessage(in, raw)
+	}
 	if !ok || !hasTool(impl.Spec(), tool) {
 		return nil, ErrUnknownTool
 	}
@@ -99,7 +110,23 @@ type readProxy interface {
 }
 
 func (s *Service) ReadRouted(ctx context.Context, id, tool string, args map[string]string) (string, error) {
+	return s.readRouted(ctx, id, tool, args, nil)
+}
+
+// ReadNativeFields uses the same account routing and read permissions as
+// the CLI. Keep native record boundaries separate from untrusted message
+// text. A machine without the typed result may still serve the old read.
+func (s *Service) ReadNativeFields(ctx context.Context, id, tool string, args map[string]string) (map[string]any, error) {
+	var fields map[string]any
+	_, err := s.readRouted(ctx, id, tool, args, &fields)
+	return fields, err
+}
+
+func (s *Service) readRouted(ctx context.Context, id, tool string, args map[string]string, fields *map[string]any) (string, error) {
 	if strings.HasPrefix(id, "mcp-") {
+		if fields != nil {
+			return "", ErrUnknownTool
+		}
 		if _, err := s.Get(id); errors.Is(err, ErrUnknown) {
 			return s.readMCP(ctx, id, tool, args)
 		}
@@ -109,13 +136,16 @@ func (s *Service) ReadRouted(ctx context.Context, id, tool string, args map[stri
 		return "", err
 	}
 	if local {
-		return s.Read(ctx, id, tool, args)
+		return s.readWithFields(ctx, id, tool, args, fields)
 	}
 	link, ok := s.Hub.(readProxy)
 	if !ok {
 		return "", Sayf("the hub is not available")
 	}
 	if rc.Kind == "mcp" {
+		if fields != nil {
+			return "", ErrUnknownTool
+		}
 		spec, ok := remoteMCPTool(rc, tool)
 		if !ok {
 			return "", ErrUnknownTool
@@ -146,6 +176,15 @@ func (s *Service) ReadRouted(ctx context.Context, id, tool string, args map[stri
 	if json.Unmarshal(out, &answer) != nil || len(answer.Content) != 1 || answer.Content[0].Type != "text" {
 		return "", Sayf("the holder gave an invalid read result")
 	}
+	if fields != nil {
+		var native struct {
+			Structured map[string]any `json:"structuredContent"`
+		}
+		if json.Unmarshal(out, &native) != nil {
+			return "", Sayf("the holder gave invalid fields")
+		}
+		*fields = native.Structured
+	}
 	return answer.Content[0].Text, nil
 }
 
@@ -171,6 +210,22 @@ func (m *Managed) NativeAct(ctx context.Context, b hubproto.Binding, chat, actio
 	in, impl, ok := m.nativeInstance(b)
 	if !ok {
 		return nil, ErrUnknown
+	}
+	// This hub-only operation is deliberately absent from Spec.Actions:
+	// neither local nor routed agent proposals can name it.
+	if in.Connector == "telegram-bot" && action == replyspec.Tool {
+		handler, ok := impl.(interface {
+			AutomationReply(context.Context, Instance, int64, json.RawMessage) (json.RawMessage, error)
+		})
+		if !ok || chat != "" || b.Version <= 0 || b.Epoch <= 0 {
+			return nil, ErrUnknownTool
+		}
+		if gate, ok := impl.(ActGate); ok {
+			if err := gate.CanAct(in, action); err != nil {
+				return nil, err
+			}
+		}
+		return handler.AutomationReply(ctx, in, b.Version, raw)
 	}
 	a, ok := actionOf(impl.Spec(), action)
 	if !ok {

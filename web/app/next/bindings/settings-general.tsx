@@ -364,6 +364,10 @@ export const GeneralPage = ({ machine, name, pending, changes }: IGeneralPagePro
     <GeneralSection
       marks={changes.marks}
       enterSends={settings.enterSends}
+      sendImmediately={settings.sendImmediately}
+      onSendImmediately={(sendImmediately) =>
+        void run('sendImmediately', failure, () => savePerson({ sendImmediately }))
+      }
       dayStartHour={settings.dayStartHour}
       topTabs={topTabs}
       paneAuto={paneAuto.on}
@@ -545,6 +549,10 @@ export const InterfaceSettingsPage = ({
       language={locale()}
       languages={offeredLanguages(appConfig().features.languages)}
       enterSends={settings.enterSends}
+      sendImmediately={settings.sendImmediately}
+      onSendImmediately={(sendImmediately) =>
+        void run('sendImmediately', failure, () => savePerson({ sendImmediately }))
+      }
       busy={new Set(waiting.keys())}
       feedKinds={feedKinds}
       links={
@@ -663,6 +671,7 @@ const HostDetailBinding = ({
 
 /** Redesigned «Виртуальные машины» page & per-machine detail page. */
 export const HostsSettingsPage = ({
+  hubUrl,
   machine,
   item,
   now,
@@ -677,6 +686,7 @@ export const HostsSettingsPage = ({
   now: number;
   pending: Pending;
   changes: ISettingChangesHandle;
+  hubUrl: string | null;
   onOpenHost: (id: string) => void;
   onBack: () => void;
   onOpenAgent: (provider: Provider) => void;
@@ -720,7 +730,7 @@ export const HostsSettingsPage = ({
       rows={rows}
       failed={failed}
       busy={new Set(waiting.keys())}
-      hubUrl={appConfig().hubUrl}
+      hubUrl={hubUrl}
       addOpenDefault={item === 'add'}
       thisComputer={
         <ThisComputerCard

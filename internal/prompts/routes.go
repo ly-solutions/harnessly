@@ -558,6 +558,7 @@ func (s *Service) AnswerQuestion(body []byte) Response {
 			req.shapes[i].Preview = screen.PreviewFromScreen(len(req.shapes), before)
 		}
 	}
+	screen.ReadSubmitRow(req.shapes, before)
 	if err := screen.ValidateAnswerRequest(req.shapes, req.choices); err != nil {
 		return fail(400, err.Error())
 	}
@@ -579,25 +580,19 @@ const (
 
 // chatAboutQuestion closes Claude's AskUserQuestion dialog by its «Chat about this» row: the cursor is moved down
 // until it stands on that row, read off the screen after every key (the row's place differs with previews, a free-text
-// row and several options), then Enter. True once the dialog has left the screen.
+// row and several options), then Enter; a dialog without the row is closed by Esc. True once the dialog has left the screen.
 func (s *Service) chatAboutQuestion(session string) bool {
 	for moves := 0; ; moves++ {
 		plain, ok := s.cfg.Panes.Capture(session)
 		if !ok {
 			return false
 		}
-		present, selected := screen.ChatAboutRow(plain)
-		if !present {
+		key, last := screen.LeaveQuestionKey(plain)
+		if key == "" || (!last && moves >= chatAboutMoves) || s.cfg.Panes.SendRawKeys(session, key) != nil {
 			return false
 		}
-		if selected {
-			if s.cfg.Panes.SendRawKeys(session, "Enter") != nil {
-				return false
-			}
+		if last {
 			break
-		}
-		if moves >= chatAboutMoves || s.cfg.Panes.SendRawKeys(session, "Down") != nil {
-			return false
 		}
 		s.clock.Sleep(chatAboutStep)
 	}

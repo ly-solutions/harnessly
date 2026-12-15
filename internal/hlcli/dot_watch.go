@@ -17,7 +17,7 @@ import (
 // Watchers on the bus: harnessly dot watch create|check|test|list|show|update|stop|history|recipes,
 // harnessly dot card list|show|set|reference, harnessly dot bus events|event|triggers|mode|subscriptions.
 // Every command is one operation of the hub (dot.WatcherOps) through /api/cli/dot/watchers; check and test run here too
-// when the hub cannot be reached, so a spec is checked before it is sent.
+// without a runtime. A refusal by the hub must reach the caller unchanged.
 
 // watchSubcommands are the subcommands of harnessly dot watch; anything else is the old phrase form.
 var watchSubcommands = map[string]string{
@@ -41,16 +41,29 @@ func boolArgs(args []string) []string {
 	return out
 }
 
+// A transport failure is the only reason to fall back to a local simulation.
+// A 502 can carry a refusal by the hub (such as an unknown connection).
+type watchOffline struct{ error }
+
 func (c *cli) watchOp(op string, body map[string]any) (json.RawMessage, error) {
 	body["op"] = op
-	raw, err := c.request(http.MethodPost, "/api/cli/dot/watchers", nil, body)
+	status, raw, err := c.call(http.MethodPost, "/api/cli/dot/watchers", nil, body)
 	if err != nil {
+		if op == "watcher.check" || op == "watcher.test" {
+			return nil, watchOffline{err}
+		}
 		return nil, err
+	}
+	if status < 200 || status > 299 {
+		return nil, apiError(status, raw)
 	}
 	var out struct {
 		Result json.RawMessage `json:"result"`
 	}
 	if json.Unmarshal(raw, &out) != nil || out.Result == nil {
+		if op == "watcher.check" || op == "watcher.test" {
+			return nil, fail("the hub returned no watcher result")
+		}
 		return raw, nil
 	}
 	return out.Result, nil
@@ -197,6 +210,10 @@ func (c *cli) dotWatch(args []string) error {
 		}
 		c.out("\nharnessly dot watch recipes ID prints a recipe's spec and why it is made so.\n")
 		return nil
+	case "check":
+		if f.values["local"] == "true" {
+			return c.checkWatchLocally(*spec)
+		}
 	case "test":
 		if path := f.values["event-file"]; path != "" {
 			raw, err := c.readArgFile(path)
@@ -235,14 +252,11 @@ func (c *cli) dotWatch(args []string) error {
 	}
 	raw, err := c.watchOp(op, body)
 	if err != nil {
-		if (args[0] == "check" || args[0] == "test") && spec != nil {
-			// The hub is out of reach (no machine link, an older hub): the local check and run still say much.
+		if _, offline := err.(watchOffline); offline && spec != nil && !c.json {
 			if args[0] == "check" {
-				cmp, _ := watchspec.Compile(*spec, time.Now())
-				c.out("Проверено здесь (хаб недоступен: %v): спецификация верна · %s\n", err, cmp.Summary())
-				return nil
+				return c.checkWatchLocally(*spec)
 			}
-			c.out("Хаб недоступен (%v): прогон здесь, без подключений.\n", err)
+			c.out("Нет связи с машиной (%v). Локальная симуляция без подключений.\n", err)
 			return c.testWatchLocally(*spec, body)
 		}
 		return err
@@ -268,6 +282,20 @@ func (c *cli) dotWatch(args []string) error {
 		return nil
 	}
 	c.printJSON(raw)
+	return nil
+}
+
+func (c *cli) checkWatchLocally(spec watchspec.Spec) error {
+	cmp, err := watchspec.Compile(spec, time.Now())
+	if err != nil {
+		return fail("%v", err)
+	}
+	if c.json {
+		b, _ := json.Marshal(map[string]any{"localOnly": true, "syntaxOK": true, "hubChecked": false, "summary": cmp.Summary()})
+		c.printRaw(b)
+	} else {
+		c.out("Локальная проверка синтаксиса прошла. Хаб и доступ к подключениям не проверены. %s\n", cmp.Summary())
+	}
 	return nil
 }
 
@@ -373,6 +401,42 @@ func (c *cli) dotCard(args []string) error {
 			c.out("%s", ref.Markdown)
 			return nil
 		}
+	}
+	c.printJSON(raw)
+	return nil
+}
+
+// dotRule are the person's standing rules for Metis.
+func (c *cli) dotRule(args []string) error {
+	usage := usageErr("harnessly dot rule list|set --instruction TEXT [--title TEXT] [--scope SCOPE]|delete ID")
+	if len(args) == 0 {
+		return usage
+	}
+	f, err := parseFlags(args[1:], map[string]string{"instruction": "instruction", "title": "title", "scope": "scope"})
+	if err != nil {
+		return err
+	}
+	body := map[string]any{}
+	switch args[0] {
+	case "list":
+	case "set":
+		if f.values["instruction"] == "" {
+			return usage
+		}
+		for k, v := range f.values {
+			body[k] = v
+		}
+	case "delete":
+		if len(f.pos) != 1 {
+			return usage
+		}
+		body["id"] = f.pos[0]
+	default:
+		return usage
+	}
+	raw, err := c.watchOp("rule."+args[0], body)
+	if err != nil {
+		return err
 	}
 	c.printJSON(raw)
 	return nil

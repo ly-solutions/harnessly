@@ -2,8 +2,6 @@ import { useLayoutEffect, useRef, type RefObject } from 'react';
 
 /** How far under the feed's top edge the reader's place is taken. */
 const PROBE_PX = 24;
-/** The width of the feed changed by at least this much: the lines are broken anew. */
-const WIDTH_STEP_PX = 1;
 
 interface IHold {
   el: Element;
@@ -118,26 +116,8 @@ const useFeedAnchor = (
     return el && !atBottom.current ? scrollBack(el, anchor.current) : 0;
   };
 
-  useLayoutEffect(() => {
-    const el = scroller.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    let width = el.clientWidth;
-    const observer = new ResizeObserver(() => {
-      const next = el.clientWidth;
-      if (Math.abs(next - width) < WIDTH_STEP_PX) return;
-      width = next;
-      if (atBottom.current) {
-        el.scrollTop = el.scrollHeight;
-        return;
-      }
-      scrollBack(el, anchor.current);
-    });
-    observer.observe(el);
-    return () => {
-      observer.disconnect();
-      cancelAnimationFrame(frame.current);
-    };
-  }, [scroller, atBottom]);
+  // The feed observes its own viewport alongside the rows, so a resize has a single scroll writer.
+  useLayoutEffect(() => () => cancelAnimationFrame(frame.current), []);
 
   return { note, noteNow, noteAt, keep };
 };

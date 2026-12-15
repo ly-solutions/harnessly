@@ -653,7 +653,14 @@ const CardMenu = ({ provider, onAnother, onOpen }: ICardMenuProps) => {
           </button>
         }
       />
-      <MenuPanel actions={actions} className="hx-cmenu" label={label} align="end" sideOffset={6}>
+      <MenuPanel
+        actions={actions}
+        className="hx-cmenu"
+        menu="settings"
+        label={label}
+        align="end"
+        sideOffset={6}
+      >
         {!provider.managed && (
           <Menu.Item className="hx-cmenu__item" onClick={() => onOpen(EDIT_MODE.key)}>
             <Icon name="key-round" size="sm" />

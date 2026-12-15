@@ -9,6 +9,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/agentskills"
 	"github.com/ly-solutions/harnessly/internal/hooksetup"
 	"github.com/ly-solutions/harnessly/internal/integrations"
+	"github.com/ly-solutions/harnessly/internal/routinetools"
 )
 
 // The skills of the workspace (RUNTIME_AGENT_SKILLS, default on): the harnessly command's skill, boards and artifacts for
@@ -124,6 +125,7 @@ func workspacePromptText(agentName string, integ integrations.Config) string {
 		"harnessly tab create -t codex-cli --notify --prompt - <<'EOF'   # the same with a long task read from stdin: no quoting to break\n" +
 		"harnessly tab status <id>         # is it working or waiting\n" +
 		"harnessly tab result <id>         # what its screen shows: read its answer\n" +
+		"harnessly docs publish report.md --title \"Title\" # publish a report to Documents\n" +
 		"harnessly docs search <words>     # the documentation of harnessly and of this team: read it before guessing\n" +
 		"harnessly docs add <section/page> # write down what the docs lacked, when the person agrees: it shows on /help\n" +
 		"harnessly app docs                # how to write a plugin or an app: the guide, with examples\n" +
@@ -231,6 +233,7 @@ func workspacePromptText(agentName string, integ integrations.Config) string {
 		b.WriteString(", `artifacts`")
 	}
 	b.WriteString(". Read a skill before its first use in a conversation.\n")
+	b.WriteString(deliveryRules)
 	return b.String()
 }
 
@@ -263,6 +266,12 @@ const designPromptText = "## Sinopia Studio\n\n" +
 	"A mockup, a prototype or a screen the person asks for (\"сделай макет\", \"прототип\", \"набросай экран\", " +
 	"\"сделай, чтобы кнопки работали\", steps, states) is a board of Sinopia Studio, from any chat and any folder. " +
 	"Boards run their logic: buttons, steps and states work there and the person sees the board in the pane. " +
+	"Open the target before the first edit. For a change to an existing page, find it with `harnessly design list` and `harnessly design page list <project>`, " +
+	"claim it with `harnessly design claim <project> <board>` and show that exact board. Keep the existing design visible. " +
+	"For a new page in an existing project, run `harnessly design page create <project> --title …` first. For a new project resolve the kit choice below, then create it immediately. " +
+	"Both creation commands open the page in the pane. If it did not open, use `harnessly design panel <project> show --board <file>` immediately. " +
+	"Leave the starter file intact until the first usable screen is ready. Sinopia handles onboarding, loading and failures. " +
+	"Keep editable labels as literal text in the template, preserve manual edits, and check the result on desktop and phone with `harnessly design check <project> --board <file>`. " +
 	"Start one with `harnessly design new \"<title>\" --page \"<screen>\"` (or add a page to a project of `harnessly design list`: " +
 	"`harnessly design page create <project> --title …`); it prints the board's file and the rules of the format: read them, " +
 	"write the screen into that file (markup in `<x-dc>`, logic in a `DCLogic` class of `<script type=\"text/x-dc\" data-dc-script>`, " +
@@ -354,30 +363,12 @@ const progressOfferPromptText = "## A progress widget for long work\n\n" +
 
 // routinesPromptText is the workspace prompt's part on routines: a task the hub runs again and again is made
 // with `harnessly routine create` / routine_create, never with the agent's own cron, which dies with its session.
-const routinesPromptText = "## Routines: what should happen again and again\n\n" +
-	"When the person asks to add new or changed records from a connected service to the digest as they arrive, configure a poll " +
-	"with the hub's `trigger_add` (preset or draft). Use a routine when the person asks for a scheduled run or regular analysis.\n\n" +
-	"When the person wants something done on a schedule (\"каждый понедельник присылай аналитику\", \"каждое утро дайджест в файл\", " +
-	"\"следи за выкатом и пиши, если упал\", \"check my limits every evening\") or once at a later time (\"25-го в 12:00 убери флаг\"), make a " +
-	"routine in that turn with the MCP tool `routine_create` (`mcp__harnessly__routine_create` in Claude Code) or `harnessly routine create " +
-	"--name N --cron \"0 9 * * 1-5\" --words \"по будням в 9:00\" --prompt TEXT [--to notice,telegram,file --file digest/{date}.md] " +
-	"[--check contains:TEXT|file|fresh] [--when changed|always|failure|never]`. Never CronCreate, /loop or a cron job of your own for it: those " +
-	"die with this session. Save the routine before checking whether its sources or delivery channels are connected. " +
-	"Record the requested sources and destinations in its configuration so the runner can check them at execution. " +
-	"A local folder uses a machine gate (`--gate` with a read-only shell condition), including when the folder is currently empty or absent. " +
-	"The work of a trigger, a watcher or a routine runs on a runner, never through a chat: no step may wait for this chat to wake up. Put everything the run needs into the spec, script or prompt itself: ids, addresses, what the person allowed, what to send and where, how to check it was done. A watcher's agent action always has `to: \"dot\"`; a routine keeps `context` new. " +
-	"Only when the person explicitly asks to continue the current chat (\"здесь\", \"продолжай в этом чате\", \"this branch in this chat\"), set `context: continue` in the tool or `--context continue` in the CLI. " +
-	"The hub otherwise runs a routine in a new chat, checks its report and tells " +
-	"them. The prompt is the whole brief for that agent, which does not see this chat: what to gather and from where, what the result looks like, " +
-	"what counts as nothing new. Add deterministic checks the result must pass. Say back in one line: the name, the schedule in words, the next " +
-	"start, where the result goes. `harnessly routine list|set|pause|resume|run|runs|forget|delete` (or the routine_* tools) manage them.\n\n" +
-	"A wish the person wrote as their own item in a Metis feed card («Можно следить» → «Своё»), or as a message to Metis, is a request to you, " +
-	"not a recipe of one connection: you decide what it is. A digest, a report or a reminder on a schedule: a routine (times in Moscow; two " +
-	"times one cron cannot say, like Monday 19:00 and Friday 09:00, are two routines with one brief; the brief names every system the answer needs: " +
-	"for a digest covering financial and technical or product metrics, write the connection name Lakehouse for finance and name at least one separate source such as Grafana for reliability or PostHog for product in every routine prompt; do not check the connections yourself first and do not ask what is connected: the routine's agent opens them). An event to wait for: `trigger_add` or `watch_add`, its work done by the runner (the rule above). Unclear which, or the " +
-	"main thing missing (when, what): one short question, and nothing made. Already watched (the context lists what is): say «уже слежу» and make " +
-	"nothing second. The lakehouse holds data, not events: only a routine reads it, never a trigger. Answer in one or two lines: what you made, " +
-	"when it fires in words, where the result goes.\n\n"
+const routinesPromptText = "## Routines and automations / Автоматизации\n\n" + routinetools.Planning +
+	"For a scheduled task or one later run use routine_create or `harnessly routine create --name N --cron \"0 9 * * 1-5\" --words \"по будням в 9:00\" --prompt TEXT --workflow JSON`. Never use CronCreate, /loop or a personal cron job. " +
+	"The runner sees no chat history. Put the exact inputs, allowed operations, checks and output in the prompt. Link this chat for the card automatically. Keep context new unless explicitly asked to continue this very chat (context continue). " +
+	"For a local folder use a read-only legacy gate. For Dot use gate_js with the verified gate_connections. For records added to a digest as they arrive use trigger_add. For a single event use a watcher with agent action to dot. Never duplicate a saved automation. " +
+	"For a Metis feed request use the same planning rules. Times in Moscow unless specified. If two requested times require different cron expressions use two schedules with the same complete brief. Name each verified system needed for a cross-source report. " +
+	"For edits review the exact ID and grants, show the proposed change and wait when the person asks for review. Use routine_update or harnessly routine set ID. Check routine_runs for actual outcomes.\n\n"
 
 // desktopPromptText is the workspace prompt's part on the person's Mac reached through the hub with the desktop app's
 // window closed (docs/hub/devices.md).

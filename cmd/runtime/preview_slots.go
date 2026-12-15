@@ -499,7 +499,8 @@ func (s *previewSlots) open(d deps, r *http.Request, body any) (int, any, http.H
 		return refuse(400, "invalid origin")
 	}
 	if s.usesPath(app) {
-		return s.openByPath(d, r, app, slot, path, target, neighbours, set)
+		previous, _ := o.Get("previousPathOrigin")
+		return s.openByPath(d, r, app, slot, path, target, neighbours, set, previous)
 	}
 	origin, ok := s.slotOrigin(slot, app)
 	if !ok {
@@ -535,12 +536,13 @@ type previewSession struct {
 	sub, origin, app string
 	// apps are the other pages the same person entered this slot from (a stand beside the product: one site, one
 	// partitioned cookie). Each of them may frame the slot, not only the last.
-	apps       []string
-	slot       int
-	target     devtools.Target
-	targetJSON any
-	portSlots  any
-	cleared    bool
+	apps        []string
+	slot        int
+	target      devtools.Target
+	targetJSON  any
+	portSlots   any
+	cleared     bool
+	watchStatic bool
 }
 
 func previewSessionOf(p map[string]any) (*previewSession, bool) {
@@ -791,6 +793,9 @@ func (s *previewSlots) forward(w http.ResponseWriter, r *http.Request, set *prev
 	prefix := prefixOf(sess.origin)
 	if prefix != "" {
 		claim["pathPrefix"] = prefix
+		if sess.watchStatic {
+			claim["watchStatic"] = true
+		}
 	}
 	// An app's view talks to the page through its own shim: the page bridge would be one more script that holds the
 	// view's page back, and its frame's opaque origin sends the bridge's load no cookie anyway.
@@ -825,7 +830,15 @@ func (s *previewSlots) forward(w http.ResponseWriter, r *http.Request, set *prev
 		u.RawPath = cfg.Path + r.URL.RawPath
 	}
 	out.URL = &u
-	set.proxy.ServeHTTP(&slotWriter{ResponseWriter: w, frame: previewFrameAncestors(sess.framers()...), byPath: prefix != ""}, out)
+	// A nested iframe in a path slot has an opaque sandbox among its ancestors.
+	// No frame-ancestors source can match it. As at the hub (slotFrame), keep
+	// the slot key and sandbox mandatory, but omit our extra framing policy
+	// for this navigation only. The outer frame still has the normal policy.
+	frame := previewFrameAncestors(sess.framers()...)
+	if prefix != "" && previewReloadNavigation(r) {
+		frame = ""
+	}
+	set.proxy.ServeHTTP(&slotWriter{ResponseWriter: w, frame: frame, byPath: prefix != ""}, out)
 }
 
 // slotWriter puts the slot's own headers on what the proxy answers: no shared cache, no indexing, framed only by the
@@ -845,9 +858,14 @@ func (w *slotWriter) fix() {
 	h := w.Header()
 	h.Set("X-Robots-Tag", "noindex, nofollow")
 	h.Set("Cache-Control", previewPrivateCacheControl(strings.Join(h.Values("Cache-Control"), ", ")))
-	h.Add("Content-Security-Policy", w.frame)
+	if w.frame != "" {
+		h.Add("Content-Security-Policy", w.frame)
+	}
 	if w.byPath {
 		pathSlotHeaders(h)
+		if h.Get("X-Hl-Version") != "" {
+			h.Set("Access-Control-Expose-Headers", "X-Hl-Version")
+		}
 	}
 	if lines := h.Values("Set-Cookie"); len(lines) > 0 {
 		h.Del("Set-Cookie")

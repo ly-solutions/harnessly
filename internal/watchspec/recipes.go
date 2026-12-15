@@ -27,20 +27,16 @@ var Recipes = []Recipe{
 	{
 		ID:  "basketball-poll",
 		Ask: "Когда в опросе чата «Баскетбол» наберётся 4 голоса «иду» — забронируй зал на Смольной.",
-		Why: "Условия хватает: число голосов есть в событии chat.poll (facts.poll_votes по порядку вариантов). Telegram " +
-			"присылает событие опроса не всегда, поэтому запасной опрос раз в 15 минут, только когда событий не было. " +
-			"Бронь — действие от имени человека: черновик, уходит только после «да».",
+		Why: "Личный Telegram даёт события chat.poll для опросов владельца, доставка зависит от обновлений Telegram. " +
+			"Найди опрос в переписке и журнале. Подставь точные threads и facts.msg вместо примера 501. " +
+			"Проверь, что «иду» стоит первым в facts.poll_votes. В поле to укажи tg:<id> подтверждённого адресата. " +
+			"Черновик уходит только после подтверждения. Дополнительное чтение в step.call возможно только через " +
+			"доступное подключение хаба с проверенным инструментом. Личный аккаунт Telegram работает на машине.",
 		Spec: spec(`{
   "title": "4 голоса «иду» в опросе Баскетбола → бронь зала",
-  "listen": {"types": ["chat.poll"], "sources": ["telegram-account"], "threads": ["tg:-1001234567890"]},
+  "listen": {"types": ["chat.poll"], "sources": ["telegram-account"], "threads": ["tg:-1001234567890"], "facts": {"msg": "501"}},
   "steps": [
-    {"if": "poll", "then": "read", "else": "from_event"},
-    {"id": "from_event", "let": {"going": "num(first(facts.poll_votes))", "closed": "facts.poll_closed"}},
-    {"if": "true", "then": "decide"},
-    {"id": "read", "if": "!has(state.poll_msg)", "then": "skip"},
-    {"id": "read_poll", "call": {"connection": "TELEGRAM", "tool": "poll", "args": {"chat": "-1001234567890", "id": "{{state.poll_msg}}"}}},
-    {"let": {"going": "num(steps.read_poll.options[0].votes)", "closed": "steps.read_poll.closed"}},
-    {"id": "decide", "set": {"poll_msg": "default(facts.msg, state.poll_msg)", "going": "vars.going"}}
+    {"let": {"going": "num(first(facts.poll_votes))", "closed": "facts.poll_closed"}}
   ],
   "when": "vars.going >= 4",
   "dedupe": "vars.going >= 4",
@@ -48,9 +44,7 @@ var Recipes = []Recipe{
     {"kind": "draft", "text": "Бронирую зал на Смольной, 12 на ближайшую игру: «иду» — {{vars.going}}.", "to": "администратор зала"},
     {"kind": "notify", "text": "В опросе Баскетбола {{vars.going}} голоса «иду» — подготовил бронь зала, подтвердите."}
   ],
-  "until": {"fires": 1, "when": "vars.closed == true", "at": "2099-12-31"},
-  "poll": {"every": "15m", "onlyIfQuiet": true},
-  "state": {"poll_msg": ""}
+  "until": {"fires": 1, "when": "vars.closed == true", "at": "2099-12-31"}
 }`),
 	},
 	{

@@ -941,6 +941,10 @@ func (s *Service) open(id string) (Conn, Connector, error) {
 
 // Read runs a read tool. What came from outside is marked as data, not instructions, before it reaches the agent.
 func (s *Service) Read(ctx context.Context, id, tool string, args map[string]string) (string, error) {
+	return s.readWithFields(ctx, id, tool, args, nil)
+}
+
+func (s *Service) readWithFields(ctx context.Context, id, tool string, args map[string]string, fields *map[string]any) (string, error) {
 	conn, c, err := s.open(id)
 	if err != nil {
 		return "", err
@@ -952,6 +956,9 @@ func (s *Service) Read(ctx context.Context, id, tool string, args map[string]str
 	res, err := r.Read(ctx, s.instance(conn, nil), tool, args)
 	if err != nil {
 		return "", err
+	}
+	if fields != nil {
+		*fields = res.Structured
 	}
 	return res.agentText(conn), nil
 }

@@ -178,12 +178,9 @@ func (c *core) layoutRoutes(f *gate.Gate, d deps) []gate.Route {
 	lib := designAPI(d).L
 	deps.Targets.DesignRef = lib.RefOf
 	// …and a file of a design opens the design on its board, whatever tab the agent named: the board goes
-	// with the request (place); a design without pages of its own is also told by its live control.
+	// with the request (place). Never queue navigation for the next unrelated viewer of the project.
 	deps.Targets.DesignBoard = func(path string) (string, string) {
 		ref, board := lib.BoardOfPath(path)
-		if ref != "" && board != "" && !lib.HasPages(ref) {
-			lib.QueueControl(ref, design.Control{Board: board})
-		}
 		return ref, boardPlace(lib, ref, board)
 	}
 	// `design panel … show` and `design claim` open the design in the chat's pane (and above it, by the intents' lift).
@@ -223,29 +220,36 @@ func openOrToken(cliToken func(*http.Request) bool) func(*http.Request, string) 
 // designOpenPane asks the pane of the chat a tmux session belongs to to show a design, as `open design` does: once
 // within the repeat window, then the board is told to the page that opens. The intents' lift carries it to
 // the chats above a delegated one.
-func (c *core) designOpenPane(lib *design.Library) func(session, ref, board string) bool {
-	return func(session, ref, board string) bool {
+func (c *core) designOpenPane(lib *design.Library) func(session, ref, board string, focus bool) string {
+	return func(session, ref, board string, focus bool) string {
 		if c.intents == nil {
-			return false
+			return ""
 		}
 		tabID := coreStatusHook{c}.AgentTab(session)
+		chat := ""
+		if v := c.v2.Load(); v != nil && v.rt != nil {
+			chat = v.rt.ConvOfSession(session)
+		}
+		if tabID == "" && chat != "" {
+			tabID = c.chatTab(chat)
+		}
 		if tabID == "" {
-			return false
+			return ""
+		}
+		if chat == "" {
+			chat = tabID
 		}
 		// The board goes with the request (place): the pane's design viewer turns to it, pages of its own or not.
-		// Auto: the agent works on the design, it did not ask to show it, so its tab goes behind with a dot and the
-		// pane stays as the person left it; only `open` brings the pane out.
-		cmd := panel.Command{Kind: "open", Tab: "design", Target: ref, Place: boardPlace(lib, ref, board), Auto: true}
+		// Creation and first claim start work before the agent writes. Lifted
+		// intents remain automatic in the parent and cannot take its focus.
+		cmd := panel.Command{Kind: "open", Tab: "design", Target: ref, Place: boardPlace(lib, ref, board), Auto: !focus}
 		if paneauto.Repeated(c.intents, tabID, cmd, time.Now()) == "" {
 			c.intents.Add(tabID, cmd.JSON())
 			if c.sync != nil {
 				c.sync.Broadcast(jsvalue.NewObject("type", "pane-intents", "tabId", tabID))
 			}
 		}
-		if board != "" && !lib.HasPages(ref) {
-			lib.QueueControl(ref, design.Control{Board: board})
-		}
-		return true
+		return chat
 	}
 }
 

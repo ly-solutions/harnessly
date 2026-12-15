@@ -28,6 +28,15 @@ const (
 	queuedFor = 24 * time.Hour
 )
 
+// Coalesce bursts. This is only a latency optimization. A different leader
+// or a restarted process discovers committed work on its next periodic pass.
+func (s *Service) wakeDispatcher() {
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+}
+
 // Run fires the schedules and waits that came due and starts the queued runs, one at a time, until ctx ends.
 func (s *Service) Run(ctx context.Context) {
 	if !s.Enabled() {
@@ -35,14 +44,26 @@ func (s *Service) Run(ctx context.Context) {
 	}
 	t := time.NewTicker(DispatchEvery)
 	defer t.Stop()
+	s.wakeDispatcher()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+			s.Fire(ctx)
+			s.reap(ctx)
+		case <-s.wake:
 		}
-		s.Fire(ctx)
-		s.Dispatch(ctx)
+		// Take a bounded batch of distinct runnable rules without charging the
+		// whole queue a fifteen-second tick per item. One dispatch leader at a time.
+		for i := 0; i < 8 && ctx.Err() == nil; i++ {
+			if !s.dispatchOne(ctx) {
+				break
+			}
+		}
+		if err := s.dispatchReply(ctx); err != nil && ctx.Err() == nil {
+			s.log.Warn("automation reply reconciliation failed", "error", err)
+		}
 	}
 }
 
@@ -113,7 +134,7 @@ func (s *Service) pauseChatGone(ctx context.Context, rule Rule, run Run, why str
 		WHERE id = ? AND status = 'running'`, string(res), reason, store.Ms(s.now()), run.ID); err != nil {
 		s.log.Warn("automation run not marked failed", "run", run.ID, "error", err)
 	}
-	if _, err := s.db.Exec(ctx, `UPDATE automation_rules SET enabled = 0, paused_reason = ? WHERE id = ?`, reason, rule.ID); err != nil {
+	if err := s.updateRoutineProgress(ctx, rule, "enabled=0, paused_reason=?", reason); err != nil {
 		s.log.Warn("routine not paused", "rule", rule.ID, "error", err)
 		return
 	}
@@ -215,6 +236,10 @@ func (s *Service) operatesOthers(ctx context.Context, userID, machineID string) 
 // connected and starts its conversation. It returns whether a run was started.
 func (s *Service) Dispatch(ctx context.Context) bool {
 	s.reap(ctx)
+	return s.dispatchOne(ctx)
+}
+
+func (s *Service) dispatchOne(ctx context.Context) bool {
 	// A run waits for its machine in `queued`: the machine is looked for first, and the run is taken only when there
 	// is somewhere to run it.
 	run, rule, token, machine, err := s.claim(ctx, s.routineMachineFor)
@@ -233,7 +258,10 @@ func (s *Service) Dispatch(ctx context.Context) bool {
 		d, err := s.runGate(ctx, rule, run, machine)
 		switch {
 		case errors.Is(err, errGateUnknown):
-			s.log.Info("routine gate skipped: the machine does not run gates yet", "rule", rule.ID, "machine", machine)
+			// Do not turn a conditional instruction into an unconditional action
+			// when a rolling upgrade leaves one older machine connected.
+			s.failStart(fctx, run.ID, "Предусловие не проверено. Обновите агент на машине исполнителя.")
+			return false
 		case errors.Is(err, httpx.ErrMachineOffline):
 			s.release(fctx, run.ID, err.Error())
 			return false
@@ -243,7 +271,7 @@ func (s *Service) Dispatch(ctx context.Context) bool {
 			s.log.Warn("routine gate failed", "rule", rule.ID, "run", run.ID, "error", err)
 			return false
 		default:
-			s.countGate(fctx, rule.ID, d)
+			s.countGate(fctx, rule, d)
 			if !d.Wake {
 				s.skipRun(fctx, run.ID)
 				s.log.Info("routine gate let the agent sleep", "rule", rule.ID, "run", run.ID)

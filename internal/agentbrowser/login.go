@@ -264,13 +264,12 @@ func (i *Instance) loginURL(id string) string {
 	return "about:blank"
 }
 
-// AllowedURL is shared by chrome_open and login requests: http(s) or about:blank. Where an address may lead
-// (localhost only to the machine's dev servers) is the egress's to decide; see host.Refusal.
+// AllowedURL is shared by chrome_open and login requests: http(s) or about:blank.
 func AllowedURL(raw string) error {
 	if host.AllowedNavigation(raw) {
 		return nil
 	}
-	return errors.New("URL refused: use http://, https:// or about:blank (localhost: this machine's dev servers)")
+	return errors.New("URL refused: use http://, https:// or about:blank")
 }
 
 func (i *Instance) pendingLogin(id string) *LoginAsk {

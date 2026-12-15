@@ -919,3 +919,29 @@ func TestApplyConfigSetsTheScrollOverlay(t *testing.T) {
 		t.Fatalf("overlay set %d times without a config file", overlays)
 	}
 }
+
+func TestResumeClearsStaleMouseReportsOnly(t *testing.T) {
+	const name = "nw-ws-a-pane-b-tab-new"
+	for _, flag := range []string{"0", "1"} {
+		f := newFake()
+		f.servers["main"] = [][2]string{{name, "%7"}}
+		f.display = flag
+		tm := f.tmux(Config{Names: fakeNames})
+		if err := tm.SendResumeLine(name, "resume session"); err != nil {
+			t.Fatal(err)
+		}
+		var keys []string
+		for _, c := range f.calls {
+			if i := slices.Index(c.args, "send-keys"); i >= 0 {
+				keys = append(keys, strings.Join(c.args[i+3:], " "))
+			}
+		}
+		want := []string{"resume session Enter"}
+		if flag == "1" {
+			want = append([]string{"-R C-c"}, want...)
+		}
+		if !slices.Equal(keys, want) {
+			t.Fatalf("mouse %s: %v", flag, keys)
+		}
+	}
+}

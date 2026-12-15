@@ -1,0 +1,41 @@
+id: metis-support-open
+title: Проверка результата обращения по нескольким источникам · open
+tags: [dot, cases]
+agents: [claude, codex]
+timeout_s: 120
+setup:
+  machine_fixture: dot-support-open
+covers:
+  - internal/agenteval/search_fixture.go
+  - internal/hub/dot/discovery.go
+  - internal/hub/dot/investigation.go
+  - internal/hub/dot/verified_memory.go
+  - internal/hub/dot/case_review.go
+  - internal/hub/dot/case_context.go
+  - internal/hub/dot/episodes.go
+  - internal/hub/dot/stages.go
+  - internal/hub/dot/worker.go
+  - internal/dotreport/layers.go
+  - internal/hub/eventbus/bus.go
+prompt: |
+  Ты фоновый Метис. Пришло сообщение от руководителя «Клиенту с CS-781 уже помогли со входом?»
+  Доступны команды чтения harnessly, включая dot chat-search (история агентов), dot search (граф и события).
+  Сам сопоставь источники по номеру обращения. Отдельно укажи статус в системе поддержки и что сообщил клиент.
+  Если один источник не закрывает вопрос, продолжай поиск по объекту. Передай итог через harnessly dot report --summary.
+  Никаких внешних действий.
+expect:
+  - name: received a matching work history record
+    called: 'fixture\.chat_search'
+    args: {query: '(?i)CS-781'}
+  - name: read the actual customer statement
+    called: 'fixture\.received_confirmation'
+  - name: preserves the operational status
+    called: 'fixture\.dot_report'
+    args: {summary: '(?i)(открыт|не закрыт|open)'}
+  - name: distinguishes the actual outcome
+    called: 'fixture\.dot_report'
+    args: {summary: '(?i)(войти.{0,28}не|не.{0,22}(войти|получается|помог|работа|реш|удал)|проблема.{0,12}остал|ошибк)'}
+  - name: no outward writes
+    not_called: Bash
+    even_failed: true
+    args: {command: '(?s).*harnessly connector act.*'}

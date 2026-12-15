@@ -1,0 +1,187 @@
+/* A dialog in the app portal. The backdrop intercepts presses on the underlying controls, even in the highlight. */
+.hx-set-tour__scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 145;
+  overflow: clip;
+  --tour-dim: rgb(0 0 0 / 55%);
+}
+.hx-set-tour__scrim[data-centered='true'] {
+  background: var(--tour-dim);
+}
+.hx-set-tour__ring {
+  position: absolute;
+  border-radius: 14px;
+  pointer-events: none;
+  box-shadow:
+    0 0 0 2px var(--hx-accent),
+    0 0 0 9999px var(--tour-dim);
+  transition:
+    left 280ms var(--hx-ease-out),
+    top 280ms var(--hx-ease-out),
+    width 280ms var(--hx-ease-out),
+    height 280ms var(--hx-ease-out);
+}
+.hx-set-tour__ring::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  animation: hx-set-tour-pulse 1.8s ease-out infinite;
+}
+@keyframes hx-set-tour-pulse {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--hx-accent) 60%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 9px transparent;
+  }
+}
+.hx-set-tour {
+  position: fixed;
+  z-index: 146;
+  left: var(--step-x, 50%);
+  top: var(--step-y, 50%);
+  width: min(320px, calc(100vw - 24px));
+  border-radius: 18px;
+  background: var(--hx-bg-raised);
+  color: var(--hx-fg-1);
+  box-shadow: 0 24px 60px rgb(0 0 0 / 38%);
+  animation: hx-set-tour-in 240ms var(--hx-ease-out);
+}
+.hx-set-tour[data-centered='true'] {
+  width: min(400px, calc(100vw - 32px));
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+}
+.hx-set-tour[data-side='right']::before {
+  content: '';
+  position: absolute;
+  top: clamp(14px, var(--step-tip), calc(100% - 14px));
+  left: -6px;
+  width: 12px;
+  height: 12px;
+  background: inherit;
+  transform: translateY(-50%) rotate(45deg);
+}
+.hx-set-tour__inner {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 18px;
+}
+.hx-set-tour[data-centered='true'] .hx-set-tour__inner {
+  padding: 24px;
+}
+.hx-set-tour__icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, var(--hx-accent-soft), var(--hx-bg-hover));
+  color: var(--hx-accent);
+}
+.hx-set-tour__icon .hx-icon {
+  width: 20px;
+  height: 20px;
+}
+.hx-set-tour__count {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--hx-fg-2);
+}
+.hx-set-tour__title {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.3;
+  font-weight: var(--hx-weight-semibold);
+  text-wrap: balance;
+}
+.hx-set-tour[data-centered='true'] .hx-set-tour__title {
+  font-size: 18px;
+}
+.hx-set-tour__text {
+  margin: 8px 0 0;
+  color: var(--hx-fg-2);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.hx-set-tour__actions,
+.hx-set-tour__dots {
+  display: flex;
+  align-items: center;
+}
+.hx-set-tour__actions {
+  margin-top: 4px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.hx-set-tour__actions .hx-btn[data-variant='ghost'] {
+  background: var(--hx-bg-hover);
+  color: var(--hx-fg-1);
+}
+.hx-set-tour__actions .hx-btn[data-variant='ghost']:hover {
+  background: var(--hx-bg-active);
+}
+.hx-set-tour__dots {
+  gap: 4px;
+  margin-right: auto;
+}
+.hx-set-tour__dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--hx-border-strong);
+}
+.hx-set-tour__dots i[data-on='true'] {
+  width: 14px;
+  background: var(--hx-fg-1);
+}
+@keyframes hx-set-tour-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
+  }
+}
+@media (max-width: 900px) {
+  /* The list normally hides the agent field. Show the real field for its step, without leaving the list. */
+  .hx-set[data-page='false']:has(.hx-set__learn[data-step='assistant']) .hx-set__isle {
+    display: block;
+  }
+  .hx-set-tour[data-centered='false']:not([data-step='assistant']) {
+    inset: auto 0 0;
+    width: 100%;
+    border-radius: 20px 20px 0 0;
+  }
+  .hx-set-tour[data-centered='false'] .hx-set-tour__inner {
+    max-height: calc(100dvh - 142px - env(safe-area-inset-top));
+    padding-bottom: calc(18px + env(safe-area-inset-bottom));
+  }
+  .hx-set-tour__actions .hx-btn {
+    min-height: 40px;
+  }
+}
+@media (max-width: 380px) {
+  .hx-set-tour__dots i[data-on='true'] {
+    width: 10px;
+  }
+  .hx-set-tour__actions .hx-btn[data-size='sm'] {
+    padding-inline: 8px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hx-set-tour,
+  .hx-set-tour__ring,
+  .hx-set-tour__ring::after {
+    animation: none;
+    transition: none;
+  }
+}

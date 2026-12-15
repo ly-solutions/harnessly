@@ -222,6 +222,7 @@ func settingsItems(d deps) []settingsctl.Item {
 		wire.IdleStop6h:  locale.Pick("after 6 hours", "через 6 часов"),
 	}
 	items := []settingsctl.Item{
+		profileItem(d.DataDir), providerTransferItem(d, providers),
 		{Key: "runtime.idleStop", Section: chats, Kind: settingsctl.KindEnum,
 			Title:       locale.Pick("Stop an idle chat", "Останавливать чат без работы"),
 			Description: locale.Pick("After how long without work a chat's agent is stopped to free the machine. The chat stays and starts again with the next message.", "Через сколько без работы агент чата останавливается, чтобы освободить машину. Чат остаётся и запускается снова со следующим сообщением."),

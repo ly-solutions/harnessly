@@ -80,6 +80,9 @@ exec -a claude sleep 3600
 
 const fakeCodex = `#!/bin/sh
 if [ "$1" = "--version" ]; then echo "codex-cli 0.50.0"; exit 0; fi
+# Probes are short-lived. Only the interactive fake should hold a terminal.
+if [ "$1 $2" = "login status" ]; then echo "Logged in using ChatGPT"; exit 0; fi
+if [ "$1 $2" = "debug models" ]; then echo '{"models":[]}'; exit 0; fi
 echo "$*" >> "$HOME/codex-calls.log"
 exec sleep 3600
 `
@@ -140,7 +143,7 @@ func TestStandaloneMachineEndToEnd(t *testing.T) {
 	env := []string{
 		"HOME=" + home, "USER=agent", "LOGNAME=agent", "SHELL=/bin/bash", "LANG=C.UTF-8", "TMUX_TMPDIR=" + tmuxDir,
 		"PATH=" + fakes + ":/usr/local/bin:/usr/bin:/bin",
-		"RUNTIME_GATE_LISTEN=127.0.0.1:" + strconv.Itoa(port), "RUNTIME_GATE_UPSTREAM=", "AGENT_DATA_DIR=" + data, "AGENT_VERSION=9.9.9",
+		"RUNTIME_CLI_AUTOUPDATE=off", "RUNTIME_GATE_LISTEN=127.0.0.1:" + strconv.Itoa(port), "RUNTIME_GATE_UPSTREAM=", "AGENT_DATA_DIR=" + data, "AGENT_VERSION=9.9.9",
 		"RUNTIME_TMUX_SOCKET=" + socket, "RUNTIME_SESSION_PREFIX=hs-", "RUNTIME_CLI_TOKEN_HEADERS=x-acme-token,x-omux-token",
 		"RUNTIME_SCRIPT_DATA_DIRS=.acme-ai", "RUNTIME_MCP_SERVER=acme-preview", "RUNTIME_MCP_TOKEN_ENV=ACME_PREVIEW_TOKEN",
 		"RUNTIME_PROMPT_EDITOR=" + filepath.Join(data, "bin", "acme-prompt-editor"), "RUNTIME_PROMPT_HUMAN_EDITOR_VAR=ACME_HUMAN_EDITOR",
@@ -170,7 +173,9 @@ func TestStandaloneMachineEndToEnd(t *testing.T) {
 		c := exec.Command(bin)
 		c.Env = append(append([]string{}, env...), extra...)
 		c.Stdout, c.Stderr = logFile, logFile
-		c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		// A background process group on the caller's terminal can be stopped by SIGTTIN.
+		// A machine runtime is a service and has no controlling terminal.
+		c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 		if err := c.Start(); err != nil {
 			t.Fatal(err)
 		}
@@ -221,7 +226,9 @@ func TestStandaloneMachineEndToEnd(t *testing.T) {
 		}
 		killTmux()
 	})
-	client := &http.Client{Timeout: 20 * time.Second}
+	// The test talks only to its own loopback gate, independent of global transports and proxy settings.
+	client := &http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{}}
+	defer client.CloseIdleConnections()
 	var cookie, token string
 	call := func(method, path, body string, page bool) (int, string) {
 		req, _ := http.NewRequest(method, base+path, strings.NewReader(body))
@@ -261,9 +268,19 @@ func TestStandaloneMachineEndToEnd(t *testing.T) {
 	// --- start: the machine's files, written once the gate holds the port ---------------------------------------------
 	gateCmd = start()
 	started := time.Now()
+	lastHealth := -1
 	waitFor("health", 30*time.Second, func() bool {
 		code, body := call("GET", "/api/health", "", true)
-		return code == 200 && strings.Contains(body, `"app":"acme"`) && strings.Contains(body, `"version":"9.9.9"`)
+		var result struct{ App, Version string }
+		_ = json.Unmarshal([]byte(body), &result)
+		if code != lastHealth {
+			t.Logf("health: HTTP %d app=%q version=%q", code, result.App, result.Version)
+			if code == 0 {
+				t.Logf("health transport: %s", body)
+			}
+			lastHealth = code
+		}
+		return code == 200 && result.App == "acme" && result.Version == "9.9.9"
 	})
 	if read(filepath.Join(data, "port")) != strconv.Itoa(port) {
 		t.Fatalf("port file: %q", read(filepath.Join(data, "port")))
@@ -280,7 +297,7 @@ func TestStandaloneMachineEndToEnd(t *testing.T) {
 	}
 	_ = json.Unmarshal([]byte(read(filepath.Join(data, "config.json"))), &config)
 	if len(config.AuthSecret) != 64 || len(token) != 64 {
-		t.Fatalf("secret %q, token %q", config.AuthSecret, token)
+		t.Fatalf("unexpected secret and token lengths: %d and %d", len(config.AuthSecret), len(token))
 	}
 	cookie = "session-token=" + agent.SignHS256([]byte(config.AuthSecret), "user", "", time.Hour)
 	if !strings.Contains(read(filepath.Join(data, "preview-mcp.json")), "http://127.0.0.1:"+strconv.Itoa(port)+"/api/cli/preview/mcp") {

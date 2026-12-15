@@ -153,7 +153,7 @@ func (p *fakePanes) CheckTerminalProcess(string) (bool, string) {
 	return p.safe, "bash"
 }
 
-func (p *fakePanes) SendKeys(n, line string) error {
+func (p *fakePanes) SendResumeLine(n, line string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.sent = append(p.sent, n+": "+line)

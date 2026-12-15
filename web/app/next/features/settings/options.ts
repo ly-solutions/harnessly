@@ -210,7 +210,7 @@ const modelChoices = (models: readonly AgentModel[]): IChoice[] =>
 
 /**
  * The choices of a row: the list the row names (a CLI's models come from the machine), «not set» where it is a choice,
- * and the value the file holds if the list does not have it, so the row never hides what is written.
+ * and legacy values of fixed options. A saved model outside the catalog is reported separately.
  */
 export const choicesOf = (
   provider: Provider,
@@ -228,7 +228,7 @@ export const choicesOf = (
         }));
   if (row.unset) list.unshift({ value: null, label: t(`next.settings.choice.${row.key}.unset`), sub: null });
   const known = list.some((choice) => choice.value === current);
-  if (!known && current !== null && typeof current !== 'boolean')
+  if (row.choices !== CHOICES.models && !known && current !== null && typeof current !== 'boolean')
     list.push({
       value: current,
       label: choiceLabel(provider, row.key, current),

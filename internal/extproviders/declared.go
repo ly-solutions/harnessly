@@ -1,8 +1,10 @@
 package extproviders
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -103,6 +105,16 @@ var errDry = errors.New("extproviders: dry")
 // Declare writes accounts. All of it is taken or none: a refusal leaves the registry and the safe as they were. dry
 // only checks: the answer is what a write would say, and nothing changes.
 func (s *Service) Declare(list []Declared, whole, dry bool) error {
+	return s.declare(list, whole, dry, false)
+}
+
+// ImportMissing adds accounts from the owner’s hub safe. Never replace local
+// accounts, change existing defaults or remove a key from the shared safe.
+func (s *Service) ImportMissing(list []Declared) error {
+	return s.declare(list, false, false, true)
+}
+
+func (s *Service) declare(list []Declared, whole, dry, bootstrap bool) error {
 	type event struct {
 		what          string
 		before, after *Provider
@@ -125,12 +137,31 @@ func (s *Service) Declare(list []Declared, whole, dry bool) error {
 		}
 		kept := map[string]bool{}
 		for _, d := range list {
+			if bootstrap && (d.Key == "" || d.ID == "" || d.Remove || len(d.Env) > 0 || len(d.SecretEnv) > 0 || !strings.HasPrefix(d.BaseURL, "https://")) {
+				return refuse(ReasonFailed)
+			}
 			i := -1
 			if d.ID != "" {
 				if !declaredID.MatchString(d.ID) {
 					return refuse(ReasonNotFound)
 				}
 				i = index(d.ID)
+			}
+			if bootstrap {
+				// A copy must never own (delete or rotate) the source registry's key.
+				// Use a separate deterministic ID on the destination.
+				if i >= 0 {
+					continue
+				}
+				sum := sha256.Sum256([]byte(d.ID))
+				target := fmt.Sprintf("copy-%x", sum[:12])
+				if index(target) >= 0 {
+					continue
+				}
+				if strings.HasPrefix(d.Key, "provider-") && d.Key != "provider-"+d.ID+"-key" {
+					return refuse(ReasonSecretUnbound)
+				}
+				d.ID = target
 			}
 			if i >= 0 && next[i].Origin != "" {
 				return refuse(ReasonManaged)
@@ -158,7 +189,7 @@ func (s *Service) Declare(list []Declared, whole, dry bool) error {
 					continue
 				}
 				switch {
-				case SharedRef(ref) || strings.HasPrefix(ref, "provider-"):
+				case SharedRef(ref) || (strings.HasPrefix(ref, "provider-") && !bootstrap):
 					return refuse(ReasonSecretUnbound)
 				case !s.Secrets.Has(ref):
 					return refuse(ReasonNoSecret)
@@ -168,6 +199,9 @@ func (s *Service) Declare(list []Declared, whole, dry bool) error {
 			}
 			want := src.provider("", name)
 			want.Origin = ""
+			if bootstrap && slices.ContainsFunc(body.Providers, func(p Provider) bool { return p.Group() == want.Group() }) {
+				d.Default = false
+			}
 			now := s.Store.now()
 			if i < 0 {
 				if len(next) >= MaxProviders {
@@ -255,4 +289,27 @@ func (s *Service) Declare(list []Declared, whole, dry bool) error {
 		s.changed(e.what, e.before, e.after)
 	}
 	return nil
+}
+
+// PortableAccounts leaves out local servers, proxies, launch variables and
+// environment accounts. Discovered catalogs are refreshed on the destination.
+func (s *Service) PortableAccounts() ([]Declared, error) {
+	ps, err := s.Store.List()
+	if err != nil {
+		return nil, err
+	}
+	var list []Declared
+	for _, p := range ps {
+		if strings.HasPrefix(p.ID, "copy-") || p.Origin != "" || p.Proxy != "" || len(p.Env) != 0 || p.KeyRef == "" || !strings.HasPrefix(p.BaseURL, "https://") || SharedRef(p.KeyRef) {
+			continue
+		}
+		d := p.declared()
+		if len(d.Models) > MaxManagedModels {
+			d.Models = nil
+		}
+		if _, err := d.ManagedSource.Clean(); err == nil {
+			list = append(list, d)
+		}
+	}
+	return list, nil
 }

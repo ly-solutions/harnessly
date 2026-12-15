@@ -45,6 +45,7 @@ export interface PersonSettings {
   /** The voice agent's head in the field while the voice is on. */
   voiceMascot: TVoiceMascot;
   enterSends: boolean;
+  sendImmediately: boolean;
   defaultMachine: MachineId | null;
   notify: { types: string[]; sound: boolean; dnd: boolean };
   quickPrompts: string[];
@@ -118,6 +119,7 @@ export const DEFAULT_SETTINGS: PersonSettings = {
   noticeColor: 'theme',
   voiceMascot: 'h',
   enterSends: true,
+  sendImmediately: false,
   defaultMachine: null,
   notify: { types: ['turn-finished', 'question', 'permission'], sound: false, dnd: false },
   quickPrompts: [],

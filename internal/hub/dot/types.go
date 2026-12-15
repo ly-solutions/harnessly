@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -25,6 +26,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/hub/ratelimit"
 	"github.com/ly-solutions/harnessly/internal/hub/sources"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
+	"github.com/ly-solutions/harnessly/internal/hubproto"
 )
 
 // Switch is the rollout switch for Dot (docs/hub/rollout-switches.md): off for a person, every Dot endpoint answers 404.
@@ -136,22 +138,27 @@ type Deps struct {
 	FilterKey string
 	// EventContent is the sealed text of a bus event (the message and what its attachments say); nil or
 	// empty: the hub has no text of it and a machine reads it.
-	EventContent  func(ctx context.Context, owner, eventID string) (string, error)
-	DB            *store.DB
-	Sources       *sources.Service
-	Bus           *eventbus.Bus
-	Jobs          *jobs.Service
-	Gate          Gate
-	Links         Linker
-	Limiter       *ratelimit.Limiter
-	Require       func(func(http.ResponseWriter, *http.Request, *auth.Principal) error) httpx.Handler
-	Bell          BellFunc
-	Telegram      TelegramFunc
-	SendTelegram  SendTelegramFunc
-	RoutineResult func(context.Context, RoutineResult) (RoutineDisplay, error)
-	Log           *slog.Logger
+	EventContent        func(ctx context.Context, owner, eventID string) (string, error)
+	RecentWork          func(ctx context.Context, owner, query string, from, through time.Time) ([]hubproto.HistorySearchHit, error)
+	DB                  *store.DB
+	Sources             *sources.Service
+	Bus                 *eventbus.Bus
+	Jobs                *jobs.Service
+	Gate                Gate
+	ExplicitAutomations func(context.Context, string) bool
+	Links               Linker
+	Limiter             *ratelimit.Limiter
+	Require             func(func(http.ResponseWriter, *http.Request, *auth.Principal) error) httpx.Handler
+	Bell                BellFunc
+	Telegram            TelegramFunc
+	SendTelegram        SendTelegramFunc
+	RoutineResult       func(context.Context, RoutineResult) (RoutineDisplay, error)
+	Log                 *slog.Logger
 	// PersonName stands for the person's name where the hub has no user to ask: the evals' stand.
 	PersonName string
+	// StandSwitches are the rollout switches the evals' stand has on for its person, where the hub has no user and no
+	// gate to ask: a scenario of a switched feature renders the prompt that person's runs get.
+	StandSwitches []string
 	// Now overrides the clock in tests.
 	Now func() time.Time
 	// ChatDebounce is the quiet window before a newly arrived chat.message starts sorting: consecutive messages in a
@@ -189,8 +196,9 @@ const (
 
 // Service is the hub-side Dot coordinator.
 type Service struct {
-	d Deps
-	// sourceSearcher searches places outside the hub for FederatedSearch (Metis vNext); nil: the hub's memory only.
+	automationCatalog sync.Map // owner + machine ID -> *modelProbe
+	d                 Deps
+	// sourceSearcher searches places outside the hub for FederatedSearch (Metis vNext); nil uses the built-in Telegram adapter.
 	// Set once at start (SetSourceSearcher), never while serving.
 	sourceSearcher SourceSearcher
 	// linkSweep is when AutoLinkChats last looked at the chats (Unix ms); 0 until the first sweep of this process.
@@ -203,7 +211,7 @@ type Service struct {
 	// caseDaily and caseWeekly are when this process last ran the upkeep of cases.
 	caseDaily   atomic.Int64
 	caseWeekly  atomic.Int64
-	dispatching atomic.Bool
+	dispatching atomic.Uint64 // active pass plus coalesced requests during that pass
 	replayPass  atomic.Bool
 	running     atomic.Bool
 	// starts are the task chats this process started on its own lately (person|KEY → when): a guard against two
@@ -312,6 +320,7 @@ type TaskChat struct {
 
 // Message is one entry in the person's Dot chat stream.
 type Message struct {
+	episode         *publication // not part of the wire format
 	caseRetired     bool
 	CaseVersion     int            `json:"caseVersion,omitempty"`
 	ThreadID        string         `json:"threadId,omitempty"`
@@ -437,7 +446,10 @@ type WatchUpsertSpec struct {
 
 // WorkerReport is sent by a hidden Dot worker when it finishes.
 type WorkerReport struct {
-	scoutBody        string
+	scoutBody string
+	// Preserve the worker's explicit quiet verdict across the high-importance
+	// fallback. Only the hub can check subsequent activity of this owner.
+	requestedQuiet   bool
 	ThreadSummary    bool              `json:"threadSummary,omitempty"`
 	Result           *Result           `json:"result,omitempty"`
 	RunID            string            `json:"runId"`
@@ -455,9 +467,12 @@ type WorkerReport struct {
 	RuleUpserts      []RuleUpsertSpec  `json:"ruleUpserts,omitempty"`
 	RuleDeletes      []string          `json:"ruleDeletes,omitempty"`
 	AutoStartTask    bool              `json:"autoStartTask,omitempty"`
-	Urgent           bool              `json:"urgent,omitempty"`
-	Error            string            `json:"error,omitempty"`
-	Area             string            `json:"area,omitempty"`
-	Importance       int               `json:"importance,omitempty"`
-	ImportanceWhy    string            `json:"importanceWhy,omitempty"`
+	// Deed: what AutoStartTask starts is a promise of the person's team made in a chat (a promo code, a short link, a
+	// prepared mailing), not a task of code (promises.go).
+	Deed          bool   `json:"deed,omitempty"`
+	Urgent        bool   `json:"urgent,omitempty"`
+	Error         string `json:"error,omitempty"`
+	Area          string `json:"area,omitempty"`
+	Importance    int    `json:"importance,omitempty"`
+	ImportanceWhy string `json:"importanceWhy,omitempty"`
 }

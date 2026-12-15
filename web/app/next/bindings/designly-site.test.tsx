@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
+import { t } from '@/next/i18n';
 import type { MachineId } from '@/next/protocol/v2';
 import type { IProjectAccess } from '@/next/features/designly/access/api';
 
@@ -124,7 +125,7 @@ const M = 'm1' as MachineId;
 const ORIGIN = 'https://slot1.example';
 let n = 0;
 
-const mount = (onMissing: () => void = () => undefined) =>
+const mount = (onLeaveProject: () => void = () => undefined) =>
   render(
     <DesignlySite
       machine={M}
@@ -132,7 +133,7 @@ const mount = (onMissing: () => void = () => undefined) =>
       maxed={false}
       onToggleMax={() => undefined}
       onOpenDrawer={() => undefined}
-      onMissing={onMissing}
+      onLeaveProject={onLeaveProject}
     />,
   );
 const src = () => screen.getByTestId('src').textContent;
@@ -456,7 +457,7 @@ describe('DesignlySite mode', () => {
         maxed={false}
         onToggleMax={() => undefined}
         onOpenDrawer={() => undefined}
-        onMissing={() => undefined}
+        onLeaveProject={() => undefined}
       />
     );
   };
@@ -503,14 +504,14 @@ describe('DesignlySite project not in the library', () => {
   it('reads the library again while the gateway says the person has a role', async () => {
     shown = { ...library, designs: [] };
     gateway = granted;
-    const missing = vi.fn();
-    mount(missing);
+    const leave = vi.fn();
+    mount(leave);
     await act(async () => {});
     await pass(2000);
-    expect(missing).not.toHaveBeenCalled();
+    expect(leave).not.toHaveBeenCalled();
     shown = library;
     await pass(4000);
-    expect(missing).not.toHaveBeenCalled();
+    expect(leave).not.toHaveBeenCalled();
     // The slot is being entered, or (the entering frame waited out) the page is already shown.
     expect(enterSrc() === `${ORIGIN}/enter?t=1` || src() === `${ORIGIN}/a/d1/p/a.html`).toBe(true);
   });
@@ -533,13 +534,13 @@ describe('DesignlySite project not in the library', () => {
     kept = null;
     shown = { ...library, designs: [] };
     gateway = granted;
-    const missing = vi.fn();
-    mount(missing);
+    const leave = vi.fn();
+    mount(leave);
     await act(async () => {});
     await pass(10_000);
     expect(away()).toBeNull();
     await pass(10_000);
-    expect(missing).not.toHaveBeenCalled();
+    expect(leave).not.toHaveBeenCalled();
     expect(away()?.textContent).toContain('K');
     shown = library;
     await pass(16_000);
@@ -547,23 +548,43 @@ describe('DesignlySite project not in the library', () => {
     expect(enterSrc() === `${ORIGIN}/enter?t=1` || src() === `${ORIGIN}/a/d1/p/a.html`).toBe(true);
   });
 
-  it('leaves at once where the gateway knows no role of its own', async () => {
+  it('keeps the project open through a partial library read without a gateway', async () => {
+    kept = null;
     shown = { ...library, designs: [] };
     gateway = null;
-    const missing = vi.fn();
-    mount(missing);
+    const leave = vi.fn();
+    mount(leave);
     await act(async () => {});
-    expect(missing).toHaveBeenCalledTimes(1);
+    expect(leave).not.toHaveBeenCalled();
+    shown = library;
+    await pass(1000);
+    expect(enterSrc()).toBe(`${ORIGIN}/enter?t=1`);
+    expect(leave).not.toHaveBeenCalled();
+  });
+
+  it('lets the person retry in place when neither library has the project', async () => {
+    kept = null;
+    shown = { ...library, designs: [] };
+    const leave = vi.fn();
+    mount(leave);
+    await act(async () => {});
+    await pass(20_000);
+    expect(leave).not.toHaveBeenCalled();
+    shown = library;
+    fireEvent.click(screen.getByRole('button', { name: t('next.access.retry') }));
+    await act(async () => {});
+    expect(enterSrc()).toBe(`${ORIGIN}/enter?t=1`);
+    expect(leave).not.toHaveBeenCalled();
   });
 
   it('shows the card, not a way back, for a person without a role', async () => {
     shown = { ...library, designs: [] };
     gateway = { ...granted, role: null };
-    const missing = vi.fn();
-    mount(missing);
+    const leave = vi.fn();
+    mount(leave);
     await act(async () => {});
     await pass(20_000);
-    expect(missing).not.toHaveBeenCalled();
+    expect(leave).not.toHaveBeenCalled();
   });
 });
 
@@ -583,7 +604,7 @@ describe('DesignlySite invited editor in hub copy (HRN-1793, HRN-1775)', () => {
         maxed={false}
         onToggleMax={() => undefined}
         onOpenDrawer={() => undefined}
-        onMissing={() => undefined}
+        onLeaveProject={() => undefined}
       />
     );
   };

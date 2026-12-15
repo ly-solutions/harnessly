@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import CopyButton from '@/next/features/chat/copy-button';
 import Icon from '@/next/ui/icon';
-import { WidgetTree, type IWidgetAction } from '@/next/features/widgetkit/widget-tree';
+import { GrowText, WidgetTree, type IWidgetAction } from '@/next/features/widgetkit/widget-tree';
 import {
   fetchDigestSettings,
   saveDigestSettings,
@@ -102,7 +102,7 @@ export function DailyDigestSections({
                       </div>
                     </div>
                     {editable ? (
-                      <textarea
+                      <GrowText
                         className="hx-dot__draft-input"
                         aria-label={`Черновик — ${draft.recipient}`}
                         value={currentText}

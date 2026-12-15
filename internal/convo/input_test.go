@@ -309,3 +309,15 @@ func TestAntigravityContextFallsBackToTranscriptAndLivePermissionUpdatesRunsIn(t
 		t.Fatalf("runsIn after live ACP permission change = %q (configured=%d)", rec.RunsIn, in.configured)
 	}
 }
+
+func TestCodexNarrowTerminalKeepsTurnWorking(t *testing.T) {
+	r := codexRig(t, nil)
+	r.hook("prompt-submit")
+	r.pane.screen = "• Planning initial UI prototype (2m 01s • …\n\n  ⚠ weekly 3% left\n─────\n› Ask Codex to do anything\n─────"
+	for range 3 {
+		r.tick(QuietAfter + time.Second)
+	}
+	if got := r.state().K; got != wire.StateWorking {
+		t.Fatalf("active Codex in a narrow pane: %s", got)
+	}
+}

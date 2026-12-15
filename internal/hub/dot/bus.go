@@ -21,6 +21,7 @@ const TwinWindow = 24 * time.Hour
 
 // BusDeltaContext is the compact structured event passed to a Dot worker from the hub's event bus.
 type BusDeltaContext struct {
+	Probe        *probeContext     `json:"probe,omitempty"`
 	EventID      string            `json:"eventId"`
 	Type         string            `json:"type"`
 	Source       string            `json:"source"`

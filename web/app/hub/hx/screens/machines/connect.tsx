@@ -13,6 +13,8 @@ import type { MachineSetup, OrgMachine } from '../../../org/api/machines';
 import type { IssuedCode, MachineProfile } from '../../../org/api/tenant';
 import { useOrg } from '../../../org/context';
 import type { TenantRef } from '../../../org/types';
+import { useNotifications } from '../../notifications';
+import { Picker } from '../../picker';
 import { Head } from '../../shell';
 import { Btn } from '../../ui';
 
@@ -26,7 +28,10 @@ export const readAdd = (search: string): boolean => new URLSearchParams(search).
 export const withAdd = (search: string, on: boolean): string => {
   const q = new URLSearchParams(search);
   if (on) q.set(KEY, VAL);
-  else q.delete(KEY);
+  else {
+    q.delete(KEY);
+    q.delete('tenant');
+  }
   const s = q.toString();
   return s ? `?${s}` : '';
 };
@@ -113,11 +118,15 @@ export const ConnectPage = ({
   onOpen: (id: string) => void;
 }) => {
   const { api, scope, shell } = useOrg();
+  const notifications = useNotifications();
   const { config, me } = useSession();
   const localOffered = config.connect.local.available && me?.user.isAdmin === true;
   const [step, setStep] = useState(1);
   const [where, setWhere] = useState<Where>('other');
-  const [tenantId, setTenantId] = useState(tenants[0]?.id ?? '');
+  const [tenantId, setTenantId] = useState(() => {
+    const requested = new URLSearchParams(location.search).get('tenant');
+    return tenants.find((t) => t.id === requested)?.id ?? tenants[0]?.id ?? '';
+  });
   const [profile, setProfile] = useState<MachineProfile>('dir');
   const [sure, setSure] = useState(false);
   const [owner, setOwner] = useState<Owner>('me');
@@ -196,7 +205,7 @@ export const ConnectPage = ({
 
   const fresh = joined ? (machines.find((m) => m.id === joined.id) ?? null) : null;
   const live = fresh ? fresh.state === 'online' || fresh.state === 'idle' : joined?.status === 'online';
-  const trusted = setup === null || setup.runtime === 'ready';
+  const trusted = setup?.runtime === 'ready';
   const ready = joined !== null && live && trusted;
 
   // The list is asked again until the machine is in it and answers.
@@ -258,6 +267,7 @@ export const ConnectPage = ({
     setTrusting(true);
     try {
       await api.trustMachine(joinedId);
+      notifications.refresh();
       setSetup((x) => (x ? { ...x, runtime: 'ready' } : x));
     } catch (e) {
       setError(e);
@@ -302,19 +312,17 @@ export const ConnectPage = ({
             <label className="mut sm" htmlFor="cn-tenant">
               Тенант
             </label>
-            <select
+            <Picker
               id="cn-tenant"
-              className="inp"
-              style={{ maxWidth: 280 }}
+              label="Тенант"
               value={tenantId}
-              onChange={(e) => setTenantId(e.target.value)}
-            >
-              {tenants.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
+              onChange={(v) => {
+                setTenantId(v);
+                setTeamId('');
+                setOwner('me');
+              }}
+              options={tenants.map((t) => ({ value: t.id, label: t.name }))}
+            />
           </div>
         )}
         <div className="stack" role="radiogroup" aria-label="Где машина">
@@ -391,20 +399,12 @@ export const ConnectPage = ({
               <b>Общая для команды</b>
               <div className="mut sm">Сборочная или общая машина: открывать чаты может любой в команде.</div>
               {owner === 'team' && (
-                <select
-                  className="inp"
-                  aria-label="Команда"
-                  style={{ marginTop: 8, maxWidth: 280 }}
+                <Picker
+                  label="Команда"
                   value={team?.id ?? ''}
-                  onClick={(e) => e.stopPropagation()}
-                  onChange={(e) => setTeamId(e.target.value)}
-                >
-                  {teams.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setTeamId}
+                  options={teams.map((t) => ({ value: t.id, label: t.name }))}
+                />
               )}
             </div>
           </div>
@@ -493,13 +493,13 @@ export const ConnectPage = ({
           {live && setup && (
             <Check s={setup.runtime === 'ready' ? 'ok' : 'err'}>
               {setup.runtime === 'ready' ? 'Машина подтверждена' : 'Машина ждёт подтверждения'}
-              {setup.runtime === 'needs_trust' && !manages && (
+              {setup.runtime === 'needs_trust' && !setup.canTrust && (
                 <div className="mut sm" style={{ marginTop: 4 }}>
-                  Подтверждает администратор организации: пока этого нет, чаты на ней не откроются. Машина уже
-                  видна ему в разделе «Машины».
+                  Для доступа нужно подтверждение владельца пространства машины. Узел виден ему в разделе
+                  «Машины».
                 </div>
               )}
-              {setup.runtime === 'needs_trust' && manages && (
+              {setup.runtime === 'needs_trust' && setup.canTrust && (
                 <>
                   <div className="mut sm" style={{ margin: '4px 0 8px' }}>
                     Подтвердите, что это ваша машина: пока этого нет, чаты на ней не откроются.

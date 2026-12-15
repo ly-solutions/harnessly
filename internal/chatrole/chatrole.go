@@ -100,9 +100,10 @@ var readGit = map[string]bool{"log": true, "status": true, "diff": true, "show":
 	"ls-files": true, "rev-parse": true, "branch": true, "describe": true, "shortlog": true, "remote": true, "fetch": true, "worktree": true}
 
 var (
-	splitRe    = regexp.MustCompile(`\|\||&&|[|;\n]`)
-	redirectRe = regexp.MustCompile(`(^|[^0-9&>])>>?\s*([^&\s]+)`)
-	findWrite  = regexp.MustCompile(`\s-(delete|exec|execdir|ok|fprint\w*)\b`)
+	splitRe = regexp.MustCompile(`\|\||&&|[|;&\n]`)
+	// quietRe are the redirections that write no file: onto another stream or to /dev/null.
+	quietRe   = regexp.MustCompile(`[0-9]?>&[0-9]\b|[0-9&]?>>?\s*/dev/null(\s|$)`)
+	findWrite = regexp.MustCompile(`\s-(delete|exec|execdir|ok|fprint\w*)\b`)
 	// sedPrint is the one sed a look needs: print lines by number (sed -n '10,40p' file).
 	sedPrint = regexp.MustCompile(`^sed -n ['"]?[0-9]+(,([0-9]+|\$))?p['"]?( [^-;'"][^;'"]*)?$`)
 )
@@ -119,10 +120,9 @@ func readLine(command string, step func([]string) bool) bool {
 	if substRe.MatchString(command) {
 		return false
 	}
-	for _, m := range redirectRe.FindAllStringSubmatch(command, -1) {
-		if m[2] != "/dev/null" {
-			return false
-		}
+	command = quietRe.ReplaceAllString(command, " ")
+	if strings.Contains(command, ">") {
+		return false // it may write a file
 	}
 	for _, part := range splitRe.Split(command, -1) {
 		if !step(strings.Fields(strings.TrimSpace(part))) {
@@ -268,6 +268,8 @@ func readStep(words []string) bool {
 		sub = words[2]
 	}
 	switch words[1] {
+	case "--json", "widget":
+		return structuredRead(words)
 	case "issues", "pages", "connections", "connectors", "status":
 		return true
 	case "issue":
@@ -277,10 +279,40 @@ func readStep(words []string) bool {
 	case "connector":
 		return sub == "read"
 	case "dot":
-		return sub == "report"
+		return sub == "report" || sub == "chat-search" || sub == "search"
 	}
 	return false
 }
+
+// Keep the exception to the explicit read commands the worker is given.
+// In particular, --json must never make a connection action a read. UI
+// checks take an inline literal only, never a URL, file or render options.
+func structuredRead(words []string) bool {
+	if len(words) < 3 || words[0] != "harnessly" {
+		return false
+	}
+	if words[1] == "--json" {
+		return len(words) >= 4 && ((words[2] == "connector" && words[3] == "read") ||
+			(words[2] == "dot" && (words[3] == "search" || words[3] == "chat-search")))
+	}
+	if words[1] != "widget" {
+		return false
+	}
+	switch words[2] {
+	case "catalog":
+		return len(words) == 3 || len(words) == 4 && widgetCatalogKey.MatchString(words[3])
+	case "check":
+		input := strings.Join(words[3:], " ")
+		if len(input) < 4 || !strings.HasPrefix(input, "'{") || !strings.HasSuffix(input, "}'") {
+			return false
+		}
+		literal := input[1 : len(input)-1]
+		return !strings.Contains(literal, "'") && json.Valid([]byte(literal))
+	}
+	return false
+}
+
+var widgetCatalogKey = regexp.MustCompile("^[a-zA-Z0-9_-]{1,64}$")
 
 // ownCommand is a line that is one of the run's own commands: its report or a task's creation.
 var ownCommand = regexp.MustCompile(`^\s*harnessly\s+(dot\s+report|issue\s+create)\s`)

@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { journal } from '@/next/core/journal';
 
 // A board's frame that got something else than the board (the hub's frameSafe page, a refused slot, the page that asks
@@ -11,8 +11,8 @@ const MOST_MS = 30000;
 
 /** A frame that loaded and whose board never said «lib-ready» in this long holds something else than the board. */
 export const FRAME_SILENT_MS = 10000;
-/** At most this many new openings in a row for a silent frame: a board without the runtime's script stays as it is. */
-export const FRAME_SILENT_TRIES = 4;
+/** At most this many new openings in a row for a silent frame: then offer a manual retry. */
+export const FRAME_SILENT_TRIES = 2;
 
 /** How long to wait before the attempt-th new opening (0 is the first). */
 export const frameRetryDelay = (attempt: number): number =>
@@ -38,9 +38,11 @@ export interface IFrameRetryOptions {
   src: string | null;
   /** The frame's address and its reload: a new one is a new load. */
   frameKey: string;
-  /** The key of the load the frame finished, and the one whose board said «lib-ready». */
+  /** The key of the load the frame finished, and the one whose board answered. */
   loadedFor: string | null;
-  libReadyFor: string | null;
+  confirmedFor: string | null;
+  /** Stable across automatic attempts, including while a new slot opens. */
+  page?: string;
   /** Opens the frame anew with a fresh address (the view's reload). */
   onRetry: () => void;
 }
@@ -56,52 +58,78 @@ export const useFrameRetry = ({
   src,
   frameKey,
   loadedFor,
-  libReadyFor,
+  confirmedFor,
+  page,
   onRetry,
 }: IFrameRetryOptions) => {
   const refusals = useRef(0);
   const latestRetry = useRef(onRetry);
-  const latestSrc = useRef(src);
-  const retryTimer = useRef<number | undefined>(undefined);
+  const [problem, setProblem] = useState<{ key: string; exhausted: boolean } | null>(null);
+
   useEffect(() => {
     latestRetry.current = onRetry;
-    latestSrc.current = src;
-  }, [onRetry, src]);
+  }, [onRetry]);
+  const silent = useRef<() => void>(() => undefined);
+  const confirmed = confirmedFor === frameKey;
+  // A late reply or a new document retires the previous failure before the frame is painted.
+  const attemptKey = JSON.stringify([page, frameKey, confirmed]);
+  if (problem && problem.key !== attemptKey) setProblem(null);
   useEffect(() => {
-    if (libReadyFor === frameKey) refusals.current = 0;
-  }, [libReadyFor, frameKey]);
-  const retryFrame = useRef((ev: string, text: string) => {
-    journal({ level: 'warn', src: 'sinopia', ev, text, url: latestSrc.current ?? undefined });
-    window.clearTimeout(retryTimer.current);
-    retryTimer.current = window.setTimeout(() => latestRetry.current(), frameRetryDelay(refusals.current));
-    refusals.current += 1;
-  });
-  useEffect(() => () => window.clearTimeout(retryTimer.current), []);
+    refusals.current = 0;
+  }, [page]);
   useEffect(() => {
+    if (confirmed) refusals.current = 0;
+    let retryTimer: number | undefined;
+    let scheduled = false;
+    const retry = (ev: string, text: string, atOnce = false) => {
+      if (scheduled) return;
+      scheduled = true;
+      journal({ level: 'warn', src: 'sinopia', ev, text, url: src ?? undefined });
+      const attempt = refusals.current;
+      const exhausted = attempt >= FRAME_SILENT_TRIES;
+      setProblem({ key: attemptKey, exhausted });
+      if (exhausted) return;
+      retryTimer = window.setTimeout(
+        () => {
+          refusals.current += 1;
+          latestRetry.current();
+        },
+        atOnce && attempt === 0 ? 0 : frameRetryDelay(attempt),
+      );
+    };
     const onMessage = (event: MessageEvent) => {
       const frame = frameRef.current;
-      if (frame === null || event.source !== frame.contentWindow) return;
+      if (!frame?.contentWindow || event.source !== frame.contentWindow) return;
       const failure = frameFailure(event.data);
-      if (failure === null) return;
+      if (!failure) return;
       const said = (event.data as { hlViewError?: { status?: unknown; text?: unknown } }).hlViewError;
-      retryFrame.current(
+      retry(
         `board.frame-${failure}`,
         failure === 'reload'
           ? 'the board left its slot: opened again'
           : `refused ${String(said?.status ?? '')} ${String(said?.text ?? '')}`.trim(),
+        failure === 'reload',
       );
     };
+    silent.current = () => retry('board.frame-silent', 'the frame loaded without the board');
     window.addEventListener('message', onMessage);
-    return () => window.removeEventListener('message', onMessage);
-  }, [frameRef]);
-  // Loaded, and the board never said it is there: the browser's own refusal, an error page, anything but the board.
-  const silentWatch = src !== null && loadedFor === frameKey && libReadyFor !== frameKey;
+    return () => {
+      window.removeEventListener('message', onMessage);
+      window.clearTimeout(retryTimer);
+    };
+  }, [frameRef, attemptKey, confirmed, src]);
+  const loaded = src !== null && loadedFor === frameKey;
   useEffect(() => {
-    if (!silentWatch || refusals.current >= FRAME_SILENT_TRIES) return;
-    const timer = window.setTimeout(
-      () => retryFrame.current('board.frame-silent', 'the frame loaded without the board'),
-      FRAME_SILENT_MS,
-    );
+    if (!loaded || confirmed) return;
+    const timer = window.setTimeout(() => silent.current(), FRAME_SILENT_MS);
     return () => window.clearTimeout(timer);
-  }, [silentWatch, frameKey]);
+  }, [loaded, confirmed, frameKey]);
+  return {
+    recovering: problem?.key === attemptKey,
+    failed: problem?.key === attemptKey && problem.exhausted,
+    retry: () => {
+      refusals.current = 0;
+      onRetry();
+    },
+  };
 };

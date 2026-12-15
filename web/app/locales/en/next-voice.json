@@ -27,7 +27,7 @@
   "next.voice.assistant.failed": "Could not make it out — say it again, please.",
   "next.voice.assistant.plaque": "The assistant listens · this chat is in focus",
   "next.voice.assistant.open": "Open the assistant",
-  "next.voice.assistant.button": "Voice assistant: put this chat in focus",
+  "next.voice.assistant.button": "Focus the voice assistant on this chat",
   "next.voice.assistant.focused": "The assistant listens to this chat",
   "next.voice.assistant.setting.title": "Voice assistant",
   "next.voice.assistant.setting.label": "Voice as an assistant: a separate chat that runs your chats",

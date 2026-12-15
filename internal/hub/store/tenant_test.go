@@ -14,7 +14,7 @@ var noSpace = map[string]string{
 	"eval_arms": "installation: the catalog of the evaluation", "eval_tasks": "installation: the catalog of the evaluation", "eval_suites": "installation: the catalog of the evaluation",
 	"auth_challenges": "installation", "auth_events": "installation", "ingest_cursors": "installation", "job_leases": "installation",
 	// A person, in whatever space they are.
-	"users": "person", "identities": "person", "passkeys": "person", "sessions": "person", "api_tokens": "person: the apps a person connected (client API)", "devices": "person: their desktop apps (HRN-1900)", "device_links": "person: by the device", "notice_items": "person: their notices (HRN-1421)", "notice_settings": "person: their notification switches", "person_settings": "person",
+	"users": "person", "identities": "person", "passkeys": "person", "sessions": "person", "api_tokens": "person: the apps a person connected (client API)", "devices": "person: their desktop apps (HRN-1900)", "device_links": "person: by the device", "admin_notification_reads": "person: opaque read markers only", "notice_items": "person: their notices (HRN-1421)", "notice_settings": "person: their notification switches", "person_settings": "person",
 	"dot_watch_items": "person: their proactive agent alarms and cases (HRN-1912)", "dot_item_links": "person: by watch item", "dot_messages": "person: their Dot chat stream", "dot_worker_runs": "person: their hidden Dot worker runs", "dot_provider_holds": "person: background provider cooldowns", "dot_worker_timeouts": "person", "dot_settings": "person: their Dot pause switch",
 	"dot_case_entities": "person: by their Dot case",
 	"dot_case_state":    "person: by their Dot case (HRN-2045)", "dot_case_members": "person: by their Dot case (HRN-2045)", "dot_case_keys": "person: by their Dot case (HRN-2045)", "dot_case_facts": "person: by their Dot case (HRN-2045)", "dot_case_log": "person: by their Dot case (HRN-2045)", "dot_case_events": "person: by their Dot case (HRN-2045)", "dot_case_marks": "person: by their Dot case (HRN-2045)",
@@ -26,6 +26,10 @@ var noSpace = map[string]string{
 	"dot_user_profiles":     "person: their Living Personality v2 world profile",
 	"dot_model_chains":      "person/org/system: model fallback chain policies for Metis",
 	"dot_provider_breakers": "global/payer: shared circuit-breaker state per payer and provider",
+	"dot_fact_origins":      "person: by their case and fact",
+	"dot_memory_review":     "person: review of generated case notes",
+	"dot_episodes":          "person: delivery state and ownership of a specific action",
+	"dot_decisions":         "person: per-run decision record",
 	"dot_run_evidence":      "person: per-run evidence registry for zero-hallucination digests",
 	"dot_sources":           "person: the places where their information lives (Metis vNext graph)",
 	"dot_edges":             "person: the links between their cases, spheres, places and people (Metis vNext graph)",
@@ -74,6 +78,8 @@ var noSpace = map[string]string{
 	"upload_owners": "machine", "upload_refs": "machine", "agent_session_mrs": "machine", "session_facts": "machine", "merged_mrs": "machine",
 	"usage_calls": "machine", "usage_session_sums": "machine", "eff_pulse": "machine", "eff_regression_alerts": "machine", "eff_source_facts": "machine", "eff_source_state": "machine",
 	"env_proposals": "machine", "tbot_joins": "machine", "automation_rules": "machine", "automation_runs": "machine", "automation_timers": "machine", "eval_schedules": "machine", "eval_batches": "machine", "eval_runs": "machine", "eval_checks": "machine", "usage_quarantine": "machine",
+	"automation_reply_consents": "person, by automation rule and its machine",
+	"automation_reply_outbox":   "person, with references to an automation rule and run while they exist",
 	// A design, which is a project of a machine.
 	"design_access_log": "design", "design_guest_comments": "design", "design_invites": "design", "design_invite_acceptances": "design", "design_members": "design",
 	"design_projects": "design", "design_requests": "design", "design_share_links": "design", "design_share_views": "design",

@@ -1685,7 +1685,9 @@ export const installBridge = (win: any, doc: any, parentOrigin: string, core: an
   // put in it travels up through the frames to the pane. A frame of another origin, or an opaque one, is not reached.
   const nested = parent !== win.top;
   const frameOrigin: string | null =
-    win.location.origin && win.location.origin !== 'null' ? win.location.origin : null;
+    win.origin !== 'null' && win.location.origin && win.location.origin !== 'null'
+      ? win.location.origin
+      : null;
   const post = (message: Record<string, unknown>) => {
     if (!nested) {
       parent.postMessage(slotKey ? { ...message, hlSlot: slotKey } : message, parentOrigin);
@@ -2489,11 +2491,11 @@ export const resourceTypeOfInitiator = (initiator: string, url: string): string 
  * the bridge uses is taken before the page's scripts run: its own requests are never logged, blocked or delayed, and
  * nothing it reports can report itself again.
  */
-export const installDevtools = (win: any, doc: any, core: any, initial: string | null): void => {
+export const installDevtools = (win: any, doc: any, core: any, initial: string | null, prefix = ''): void => {
   const origin = win.location.origin;
   if (typeof origin !== 'string' || !/^https?:\/\//.test(origin)) return;
   // An opaque-origin document (an app's view in its sandbox) may not reach the slot: no reports, no polling.
-  if (win.origin === 'null') return;
+  if (win.origin === 'null' && !prefix) return;
   const Url = win.URL;
   const parse = win.JSON.parse;
   const stringify = win.JSON.stringify;
@@ -2519,7 +2521,7 @@ export const installDevtools = (win: any, doc: any, core: any, initial: string |
       return null;
     }
   };
-  const reportUrl = `${origin}/__tk/devtools/report`;
+  const reportUrl = `${origin}${prefix}/__tk/devtools/report`;
   const configUrl = `${origin}/__tk/devtools/config`;
   let config: IDevtoolsConfig = core.parseDevtoolsConfig(read(initial)) || {
     blocked: [],
@@ -2642,7 +2644,7 @@ export const installDevtools = (win: any, doc: any, core: any, initial: string |
       source,
       text: core.clip(text, 4000),
       stack,
-      url: win.location.href,
+      url: prefix ? origin + prefix + win.location.pathname + win.location.search : win.location.href,
     });
 
   /** null for what is not a request DevTools show: other schemes, and the platform's own `/__tk/` paths. */
@@ -2655,6 +2657,8 @@ export const installDevtools = (win: any, doc: any, core: any, initial: string |
     }
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
     const same = url.origin === origin;
+    // The server maps the full keyed slot URL back to localhost, even without initial settings.
+    if (same && prefix && url.pathname.startsWith(prefix + '/')) return { same, url: url.href };
     if (same && url.pathname.startsWith('/__tk/') && !url.pathname.startsWith('/__tk/p/')) return null;
     return { same, url: same ? core.slotToTarget(url.href, origin, config.target) : url.href };
   };
@@ -2702,7 +2706,9 @@ export const installDevtools = (win: any, doc: any, core: any, initial: string |
       log('error', 'network', `Blocked in DevTools ${tag}: ${refusals.shift()}`, null);
       return;
     }
-    const info = classifySafely(el.currentSrc || el.src || el.href);
+    const address = el.currentSrc || el.src || el.href;
+    if (!address) return;
+    const info = classifySafely(address);
     if (!info) return;
     log('error', 'network', `Failed to load ${tag}: ${info.url}`, null);
     if (!info.same)
@@ -2755,6 +2761,21 @@ export const installDevtools = (win: any, doc: any, core: any, initial: string |
       busy = false;
     }
   });
+
+  // The path shim already owns requests. Only collect diagnostics here, without
+  // installing another fetch wrapper or polling the origin-only settings endpoint.
+  if (prefix) {
+    win.addEventListener('pagehide', () => flush(true));
+    doc.addEventListener('securitypolicyviolation', (event: any) => {
+      const directive = String(event.effectiveDirective || '');
+      if (!/^(style-src(-elem|-attr)?|img-src|font-src)$/.test(directive)) return;
+      const resource =
+        event.blockedURI === 'inline' ? 'inline' : classifySafely(event.blockedURI)?.url || 'resource';
+      const action = event.disposition === 'report' ? 'Report only' : 'Blocked';
+      log('error', 'network', `${action} by CSP ${directive}: ${resource}`, null);
+    });
+    return;
+  }
 
   if (nativeFetch) {
     win.fetch = (input: any, init?: any) => {

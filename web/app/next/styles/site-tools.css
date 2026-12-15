@@ -487,7 +487,7 @@
   display: flex;
   flex-direction: column;
   width: min(340px, calc(100% - 16px));
-  max-height: calc(100% - 16px);
+  max-height: min(var(--th, 100%), calc(100% - 16px));
   border: 1px solid var(--hx-border-strong);
   border-radius: 16px;
   background: var(--hx-bg-raised);
@@ -520,7 +520,7 @@
 .hx-tweaks[data-moved='true'] {
   --tweaks-top: clamp(0px, var(--ty), calc(100% - 40px));
   top: var(--tweaks-top);
-  max-height: calc(100% - var(--tweaks-top));
+  max-height: min(var(--th, 100%), calc(100% - var(--tweaks-top)));
   left: clamp(0px, var(--tx), max(0px, 100% - 340px));
   right: auto;
 }
@@ -546,7 +546,53 @@
   overscroll-behavior: contain;
   padding: 0 14px 12px;
 }
+/* The panel's lower edge: dragged, it makes the panel shorter or taller. */
+.hx-tweaks__grip {
+  flex: none;
+  display: grid;
+  place-items: center;
+  height: 14px;
+  border-radius: 0 0 16px 16px;
+  cursor: ns-resize;
+  touch-action: none;
+}
+.hx-tweaks__grip::before {
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--hx-border-strong);
+  content: '';
+  transition: background 120ms var(--hx-ease-out);
+}
+.hx-tweaks__grip:is(:hover, :focus-visible)::before {
+  background: var(--hx-fg-3);
+}
+/* A device stands in the middle of what the settings leave free; the page that fills the window stays as it is. */
+/* It glides there and back; the pill beside it follows every frame (phone-pill.tsx). */
+.hx-vparea[data-beside] {
+  transition: margin-right 420ms var(--hx-ease-out);
+}
+.hx-vparea[data-beside='true'] {
+  margin-right: clamp(0px, 100% - 420px, 348px);
+}
+.hx-browser__page:has(> .hx-vparea[data-beside='true']) {
+  background: var(--hx-bg-canvas);
+}
+@media (prefers-reduced-motion: reduce) {
+  .hx-vparea[data-beside] {
+    transition: none;
+  }
+}
 @media (max-width: 900px) {
+  .hx-vparea[data-beside='true'] {
+    margin-right: 0;
+  }
+  .hx-vparea[data-beside] {
+    transition: none;
+  }
+  .hx-tweaks__grip {
+    display: none;
+  }
   .hx-tweaks {
     top: auto;
     bottom: 0;

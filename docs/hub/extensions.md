@@ -90,3 +90,7 @@ endpoint is open, so it carries a fixed reason per state and never the address o
 The error body is `{"error": "<code>", "message": "<text>"}`; 501 or `not_supported` means the call is not available.
 
 See also [capabilities](../capabilities.md).
+
+## Workspace messages
+
+[Workspace UI extensions v1](workspace-ui.md) are configured separately. They do not use an adapter process or require the server extension flag.

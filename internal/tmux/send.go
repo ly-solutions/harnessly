@@ -263,3 +263,16 @@ func (t *Tmux) SendBracketedPasteOnly(name, text string) error {
 func (t *Tmux) SendBracketedPaste(name, text string) error {
 	return t.keys().SendBracketedPaste(name, text)
 }
+
+// SendResumeLine runs only after the caller has verified the agent is gone and the shell is foreground.
+// A killed TUI can leave mouse tracking on. Its reports then land in the shell's edit buffer.
+// Reset tracking and cancel that line before typing a resume command.
+func (t *Tmux) SendResumeLine(name, line string) error {
+	if t.display(name, "#{mouse_any_flag}") == "1" {
+		if err := t.keys().sendKeys(name, "-R", "C-c"); err != nil {
+			return err
+		}
+		t.keys().sleep(enterAfterText)
+	}
+	return t.SendKeys(name, line)
+}

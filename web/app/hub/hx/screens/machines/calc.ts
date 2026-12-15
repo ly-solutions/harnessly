@@ -636,7 +636,12 @@ export const needsApproval = (m: OrgMachine): boolean =>
   m.runtime === 'needs_trust' && m.state !== 'disabled' && m.opensRuntime !== false;
 
 export const needsStep = (m: OrgMachine): boolean =>
-  needsApproval(m) || m.runtime === 'blocked' || rowSt(m) === 'off' || m.runnerOutdated;
+  needsApproval(m) ||
+  m.runtime === 'blocked' ||
+  !!m.trustRequest ||
+  !!(m.awaitsOwner && m.mine) ||
+  rowSt(m) === 'off' ||
+  m.runnerOutdated;
 
 export const isMine = (m: OrgMachine, userId: string): boolean =>
   m.mine === true || (m.ownerId != null && m.ownerId === userId);
@@ -698,15 +703,20 @@ export const machineSignals = (groups: readonly MachineGroup[], now: number): Ma
   const out: MachineSignal[] = [];
   for (const m of groups.flatMap((g) => g.machines)) {
     const who = m.kind === 'personal' && m.ownerName ? `Владелец — ${m.ownerName}. ` : '';
-    if (needsApproval(m)) {
+    if (m.trustRequest || needsApproval(m)) {
       out.push({
         id: `trust-${m.id}`,
         machineId: m.id,
         tone: 'warn',
         title: `${m.name} ждёт подтверждения`,
-        detail: `${who}До подтверждения администратором машина недоступна в рабочем пространстве.`,
-        action: 'Проверить машину',
+        detail: m.trustRequest?.requester
+          ? `${m.trustRequest.reminder ? 'Напоминание' : 'Заявка'} от ${m.trustRequest.requester}`
+          : m.trustRequest
+            ? `${who}Проверьте узел перед подтверждением.`
+            : `${who}До подтверждения администратором машина недоступна в рабочем пространстве.`,
+        action: m.trustRequest ? 'Проверить узел' : 'Проверить машину',
       });
+      continue;
     }
     if (m.awaitsOwner && m.mine) {
       out.push({
@@ -717,6 +727,7 @@ export const machineSignals = (groups: readonly MachineGroup[], now: number): Ma
         detail: 'Ваши личные данные на неё пока не приходят.',
         action: 'Принять машину',
       });
+      continue;
     }
     if (m.state === 'disabled') {
       out.push({
@@ -725,7 +736,7 @@ export const machineSignals = (groups: readonly MachineGroup[], now: number): Ma
         tone: 'risk',
         title: `${m.name} отключена`,
         detail: `${who}Машина выключена в хабе, чаты на ней недоступны.`,
-        action: 'Включить',
+        action: m.canAdmin ? 'Включить' : 'Подробнее',
       });
     } else if (m.state === 'offline') {
       const t = ago(m.since, now);
@@ -744,7 +755,7 @@ export const machineSignals = (groups: readonly MachineGroup[], now: number): Ma
         tone: 'warn',
         title: `На ${m.name} устарел раннер`,
         detail: `Версия ${m.runnerVersion}. Обновить можно из карточки машины.`,
-        action: 'Обновить раннер',
+        action: m.canManage ? 'Обновить раннер' : 'Подробнее',
       });
     }
   }

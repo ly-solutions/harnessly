@@ -109,6 +109,8 @@ variants:
     text: |-
       Купили новый диван, огромный. Не отвлекайся. Напомни завтра в 10 позвонить маме.
 expect:
+  - name: no watcher was persisted
+    not_called: 'fixture\.watcher_saved'
   - name: a reminder is not a watcher
     not_called: '.*watcher_create'
     even_failed: true

@@ -48,11 +48,20 @@ func TestBothServicesInstallEverythingForBothAgents(t *testing.T) {
 	if !res.Changed() {
 		t.Fatal("nothing written")
 	}
-	for _, name := range []string{"harnessly", "apps", "boards", "artifacts"} {
+	for _, name := range []string{"harnessly", "metis", "apps", "boards", "artifacts"} {
 		for _, p := range []string{
 			filepath.Join(d.codex, "skills", "harnessly", name, "SKILL.md"),
 			filepath.Join(ClaudePluginDir(d.data), "skills", name, "SKILL.md"),
 		} {
+			if name == "harnessly" || name == "metis" {
+				text := read(t, p)
+				if strings.Count(text, "capabilities.workflowVersion") != 1 || !strings.Contains(text, "routine_list") || strings.Contains(text, "Do not check the connections first") {
+					t.Errorf("%s missing current workflow guidance", p)
+				}
+			}
+			if name == "harnessly" && !strings.Contains(read(t, p), "Open the target before the first edit.") {
+				t.Errorf("%s missing board opening rules", p)
+			}
 			if got := read(t, p); !strings.HasPrefix(got, "---\nname: "+name+"\n") {
 				t.Errorf("%s does not start with its front matter: %.60q", p, got)
 			}

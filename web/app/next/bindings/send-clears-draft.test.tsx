@@ -137,13 +137,23 @@ describe('a send leaves an empty field', () => {
     await expectEmptyEverywhere(CONV);
   });
 
-  it('Enter into the turn of a working agent', async () => {
+  it('Enter queues while the agent is busy and clears the draft', async () => {
     render(<ChatDock conv={CONV} machine={machine} />);
     await composed(CONV);
     working();
     fireEvent.keyDown(field(), { key: 'Enter' });
     await settle();
-    expect(sent().at(-1)?.body).toMatchObject({ mode: 'steer' });
+    expect(sent().at(-1)?.body).toMatchObject({ mode: 'queue' });
+    await expectEmptyEverywhere(CONV);
+  });
+
+  it('Cmd+Enter sends only the new message into the working turn', async () => {
+    render(<ChatDock conv={CONV} machine={machine} />);
+    await composed(CONV);
+    working();
+    fireEvent.keyDown(field(), { key: 'Enter', code: 'Enter', metaKey: true });
+    await settle();
+    expect(sent().at(-1)?.body).toMatchObject({ mode: 'steer', keepQueue: true });
     await expectEmptyEverywhere(CONV);
   });
 

@@ -592,17 +592,18 @@ func (s *Service) EdgesOf(ctx context.Context, userID, kind, id string, limit in
 
 // RecallHit is one thing the hub found.
 type RecallHit struct {
-	Ref     string   `json:"ref"` // case:<id> | fact:<id> | mark:<id> | source:<id>
-	Kind    string   `json:"kind"`
-	Title   string   `json:"title"`
-	Snippet string   `json:"snippet,omitempty"`
-	CaseID  string   `json:"caseId,omitempty"`
-	At      int64    `json:"at,omitempty"`
-	EndAt   int64    `json:"endAt,omitempty"`
-	Local   string   `json:"local,omitempty"`
-	Stakes  string   `json:"stakes,omitempty"`
-	Why     []string `json:"why,omitempty"`
-	Score   float64  `json:"score"`
+	ObjectKey bool     `json:"objectKey,omitempty"` // an exact case locator, not evidence of an outcome
+	Ref       string   `json:"ref"`                 // case:<id> | fact:<id> | mark:<id> | source:<id>
+	Kind      string   `json:"kind"`
+	Title     string   `json:"title"`
+	Snippet   string   `json:"snippet,omitempty"`
+	CaseID    string   `json:"caseId,omitempty"`
+	At        int64    `json:"at,omitempty"`
+	EndAt     int64    `json:"endAt,omitempty"`
+	Local     string   `json:"local,omitempty"`
+	Stakes    string   `json:"stakes,omitempty"`
+	Why       []string `json:"why,omitempty"`
+	Score     float64  `json:"score"`
 }
 
 // RecallResult is the answer of RecallHub in the common envelope.
@@ -666,6 +667,16 @@ const recallScan = 2000
 // current facts, live marks (with their local time) and places. sphere (an id or a title, optional) lifts what belongs
 // to that sphere. An empty answer says where it looked and what to do next.
 func (s *Service) RecallHub(ctx context.Context, userID, query, sphere string) (RecallResult, error) {
+	return s.recallHub(ctx, userID, query, sphere, 0, false)
+}
+
+func (s *Service) recallHub(ctx context.Context, userID, query, sphere string, until int64, knownOnly bool) (RecallResult, error) {
+	// A current note may describe the future of a replay. When no
+	// historical revision is available, omit the changed row. The due
+	// date of a mark may still be later than the question being asked.
+	if until <= 0 {
+		until = math.MaxInt64
+	}
 	terms := recallTerms(query)
 	res := RecallResult{OK: true, Searched: []string{"cases", "facts", "marks", "sources"}}
 	if len(terms) == 0 {
@@ -675,8 +686,36 @@ func (s *Service) RecallHub(ctx context.Context, userID, query, sphere string) (
 	}
 	inSphere := s.sphereMembers(ctx, userID, sphere)
 	loc := mskLocation()
+	masks, err := memoryMasks(ctx, s.d.DB, userID, "")
+	if err != nil {
+		return res, err
+	}
 	var hits []RecallHit
+	target := exactObjectLink(query)
+	linked := map[string]bool{}
+	if target.path != "" {
+		cases, err := s.objectCaseHints(ctx, userID, target, until)
+		if err != nil {
+			return res, err
+		}
+		for _, c := range cases {
+			if knownOnly && c.CaseID != sphere && !inSphere[c.CaseID] {
+				continue
+			}
+			linked[c.CaseID] = true
+			hits = append(hits, c)
+		}
+	}
 	push := func(h RecallHit, text string) {
+		if h.Kind == NodeCase && linked[h.CaseID] {
+			return
+		}
+		if target.path != "" && knownOnly && h.CaseID != sphere && !inSphere[h.CaseID] {
+			return
+		}
+		if target.path != "" && target.index(text) < 0 {
+			return
+		}
 		sc, why := recallScore(terms, text)
 		if sc == 0 {
 			return
@@ -691,20 +730,22 @@ func (s *Service) RecallHub(ctx context.Context, userID, query, sphere string) (
 		h.Score, h.Why = math.Round(sc*10)/10, why
 		hits = append(hits, h)
 	}
-	rows, err := s.d.DB.Query(ctx, `SELECT id, title, notes, parent_id FROM dot_watch_items WHERE user_id = ? AND kind = ? AND status IN (?, ?)
-		ORDER BY updated_at DESC LIMIT ?`, userID, KindCase, StatusActive, StatusFired, recallScan)
+	rows, err := s.d.DB.Query(ctx, `SELECT id, title, notes, parent_id FROM dot_watch_items WHERE user_id = ? AND kind = ? AND status IN (?, ?) AND updated_at < ?
+		ORDER BY updated_at DESC LIMIT ?`, userID, KindCase, StatusActive, StatusFired, until, recallScan)
 	if err != nil {
 		return res, err
 	}
 	for rows.Next() {
 		var id, title, notes, parent string
 		if rows.Scan(&id, &title, &notes, &parent) == nil {
+			notes = masks.project(id, notes)
 			push(RecallHit{Ref: "case:" + id, Kind: NodeCase, Title: title, Snippet: clip(notes, 240), CaseID: id}, title+" "+notes)
 		}
 	}
 	rows.Close()
-	rows, err = s.d.DB.Query(ctx, `SELECT f.id, f.case_id, f.subject, f.text, f.quote, w.title FROM dot_case_facts f JOIN dot_watch_items w ON w.id = f.case_id
-		WHERE f.user_id = ? AND f.replaced_by = '' ORDER BY f.created_at DESC LIMIT ?`, userID, recallScan)
+	rows, err = s.d.DB.Query(ctx, `SELECT f.id, f.case_id, f.subject, f.text, f.quote, w.title FROM dot_case_facts f JOIN dot_watch_items w ON w.id = f.case_id AND w.user_id = f.user_id
+		WHERE f.user_id = ? AND f.replaced_by = '' AND f.created_at < ? AND f.established_at < ? AND w.updated_at < ?
+		ORDER BY f.created_at DESC LIMIT ?`, userID, until, until, until, recallScan)
 	if err != nil {
 		return res, err
 	}
@@ -717,8 +758,8 @@ func (s *Service) RecallHub(ctx context.Context, userID, query, sphere string) (
 	}
 	rows.Close()
 	rows, err = s.d.DB.Query(ctx, `SELECT m.id, m.case_id, m.kind, m.label, m.at, m.end_at, COALESCE(m.stakes, ''), w.title FROM dot_case_marks m
-		JOIN dot_watch_items w ON w.id = m.case_id WHERE m.user_id = ? AND m.status IN (?, ?) ORDER BY m.at DESC LIMIT ?`,
-		userID, MarkFuture, MarkReached, recallScan)
+		JOIN dot_watch_items w ON w.id = m.case_id AND w.user_id = m.user_id WHERE m.user_id = ? AND m.status IN (?, ?) AND m.updated_at < ? AND w.updated_at < ?
+		AND `+activeTimedCase+` ORDER BY m.at DESC LIMIT ?`, userID, MarkFuture, MarkReached, until, until, recallScan)
 	if err != nil {
 		return res, err
 	}
@@ -740,10 +781,18 @@ func (s *Service) RecallHub(ctx context.Context, userID, query, sphere string) (
 		return res, err
 	}
 	for _, src := range srcs {
+		if src.UpdatedAt >= until {
+			continue
+		}
 		push(RecallHit{Ref: "source:" + src.ID, Kind: NodeSource, Title: src.Title, Snippet: clip(src.WhatLivesHere, 240)},
 			src.Title+" "+src.Locator+" "+src.WhatLivesHere)
 	}
-	sort.SliceStable(hits, func(i, j int) bool { return hits[i].Score > hits[j].Score })
+	sort.SliceStable(hits, func(i, j int) bool {
+		if hits[i].ObjectKey != hits[j].ObjectKey {
+			return hits[i].ObjectKey
+		}
+		return hits[i].Score > hits[j].Score
+	})
 	if len(hits) > 12 {
 		hits = hits[:12]
 	}
@@ -876,6 +925,11 @@ func (s *Service) InspectNodeContext(ctx context.Context, userID, nodeKind, node
 			LEFT JOIN dot_case_state st ON st.case_id = w.id WHERE w.id = ? AND w.user_id = ?`, nodeID, userID).Scan(&out.Title, &out.Notes, &parent, &life); err != nil {
 			return NodeContext{}, httpx.New(404, "node_not_found", "Нет такого дела или сферы: "+nodeID+". Найди его через recall.")
 		}
+		masks, err := memoryMasks(ctx, s.d.DB, userID, nodeID)
+		if err != nil {
+			return out, err
+		}
+		out.Notes = masks.project(nodeID, out.Notes)
 		out.Lifecycle = life
 		if life == LifecycleOngoing {
 			out.Kind = NodeSphere
@@ -890,7 +944,7 @@ func (s *Service) InspectNodeContext(ctx context.Context, userID, nodeKind, node
 			return NodeContext{}, err
 		}
 		out.WhereToLook = ranked
-		rows, err := s.d.DB.Query(ctx, `SELECT `+markSelectColumns+` FROM dot_case_marks WHERE case_id = ? AND user_id = ? AND status IN (?, ?) ORDER BY at`,
+		rows, err := s.d.DB.Query(ctx, `SELECT `+markSelectColumns+` FROM dot_case_marks m WHERE case_id = ? AND user_id = ? AND status IN (?, ?) AND `+activeTimedCase+` ORDER BY at`,
 			nodeID, userID, MarkFuture, MarkReached)
 		if err != nil {
 			return NodeContext{}, err

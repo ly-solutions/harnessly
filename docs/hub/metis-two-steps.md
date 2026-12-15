@@ -13,6 +13,63 @@ rules in the skill `metis` (agent-skills, `plugins/harnessly/skills/metis`), loa
 
 Both run in the read step's environment below. A task either of them creates goes to the full chat further down.
 
+## When the owner is already investigating
+
+A high score can justify further work even when the owner should not be interrupted. For a recent incoming chat message,
+the hub checks an explicit quiet verdict against a later message by the owner in the same source, connection, machine
+and conversation. It ignores messages from agents, forwards and replies to other questions. A matching message can
+justify a single quiet investigation. It cannot resolve the case. The hub processes memory updates first. A new
+notification needs verified evidence beyond the original report or the owner's acknowledgement.
+
+The owner's acknowledgement can arrive as a second event. If the owner-side worker explicitly chose quiet,
+an importance of four or five alone must not echo the person's message back. Check the original conversation,
+sender and timing in both directions. Keep memory from both reports, and let only the incoming event own the
+investigation. An urgent report or an actual prepared action is still eligible for delivery.
+
+On the work step and in these investigations, a distinctive project label, issue key or error signature can bring in
+a recent lead from the owner's history. The search uses the same machine permissions as `dot chat-search --scope mine`.
+The lookup narrows the indexed history to the previous six hours and matches visible assistant messages before ranking
+conversations. This lets a reply remain discoverable when the owner repeats the error in a later question. The hub
+removes its own worker conversations before it picks a lead. This lead cannot establish a fix or prove a deployment. Check the
+relevant primary source and the actual outcome. Do not promise a follow-up that has not been persisted.
+
+For a question the owner actually sent, keep the verified question in its own words. An answer check asks whether
+the reply addresses all parts. A negative answer can close the question. A promise to check later leaves it open.
+
+If work ends quietly after the owner has joined in, consume only the still-pending notification. Preserve the existing
+case and any newer update. Urgent notices, failed investigations of a pending alert and messages the owner has not
+answered keep their fallback delivery.
+
+## Did a run check a source?
+
+`harnessly --json dot filter-report --days 7` includes `readCoverage` for the current profile.
+It groups recorded event outcomes by run, including quiet outcomes. Each row partitions `runs`
+into `noReceipt`, `errorsOnly` and `ok` (at least one successful receipt). `anyError` includes
+runs that later succeeded. The groups `connector`, `history`, `journal` and `search` count runs
+with a successful connector read, chat history hit, event journal result or search of a known
+place. They can overlap. `multiTool` requires two distinct successful tool names. `multiConnector`
+requires two distinct successful connection IDs, possibly two accounts of one service.
+
+The window uses outcome time. Receipts after the first recorded outcome in the window are excluded.
+One query can yield many hits. A search with no hits, a read outside the registry or an existing
+answer in the event can leave no receipt. Successful execution alone cannot establish that the agent
+found the correct answer. An empty array means no outcomes were recorded. A missing field means the
+diagnostic was unavailable. The report never returns source identifiers or text.
+
+`readPaths` partitions the same outcomes by the recorded provider. `codex` is the standalone
+read-only execution and `gpt` is the chat route. `unknown` includes runs without a provider
+record. `toolActivity` is a positive tool-call count in the run's telemetry. Even a shell
+command can produce one. `activityWithoutReceipt` counts that signal among runs with no
+registered read. `messageErrors` and `searchErrors` show how often at least one such operation
+failed, including runs where another read succeeded.
+
+When an event has a read reference, belongs to a case or needs a work step, the dispatcher
+prefers the tool-capable read-only GPT chat over isolated execution if both paths are in
+the configured chain. Plain sorting without a reference or case keeps its old order. The
+stand-alone process can still classify an event when no chat is available, but a probe
+that requires a signed read cannot succeed there. Quota, holds, login and safety checks
+continue to apply to every eligible machine.
+
 ## The read environment of both (read everything, write nothing but a task)
 
 A run on someone else's words (a message, a mail, an alert, an event of a connection) starts as

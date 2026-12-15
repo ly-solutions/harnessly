@@ -3,6 +3,7 @@ package hlcli
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/ly-solutions/harnessly/internal/hubproto"
 	"net/http"
 	"sort"
 	"strconv"
@@ -23,6 +24,7 @@ hold their passwords or tokens: the runtime does the work.
   harnessly connectors                                  connections (id, connector, name, account, state) with their
                                                         tools and actions
   harnessly connector read <id> <tool> key=value…       a read, free: harnessly connector read cx1a2b items limit=5
+    In a Metis run, --json can include the hub's evidenceRef alongside text. Use only this returned ID for the receipt.
   harnessly connector act <id> <action> key=value… --why "what the person asked for"
                                                         an action outward on the person's behalf (send, create a
                                                         meeting): runs directly in read-write mode without a
@@ -223,12 +225,16 @@ func (c *cli) connectorRead(args []string) error {
 	if err != nil {
 		return err
 	}
-	status, raw, err := c.call(http.MethodPost, "/api/cli/connectors/read", nil,
-		map[string]any{"session": c.session(), "connection": args[0], "tool": args[1], "args": kv})
+	body := map[string]any{"session": c.session(), "connection": args[0], "tool": args[1], "args": kv}
+	c.bindRead(body, args[0], args[1], "connector", []string{hubproto.ConnectorArgumentsDigest(kv)})
+	status, raw, err := c.call(http.MethodPost, "/api/cli/connectors/read", nil, body)
 	if err != nil {
 		return err
 	}
 	if status < 200 || status > 299 {
+		if hint := c.localConnectionsHint(status, raw, args[0]); hint != nil {
+			return hint
+		}
 		return c.connectorRefused(status, raw)
 	}
 	if c.json {
@@ -244,6 +250,41 @@ func (c *cli) connectorRead(args []string) error {
 		c.out("\n")
 	}
 	return nil
+}
+
+// localConnectionsHint turns «no such connection» into the list of this machine's connections: an event or a note
+// often carries the id another machine of the person gave the same service, and the agent gave up on it
+// instead of reading with the id here. Nil when the refusal is something else or the list cannot be read.
+func (c *cli) localConnectionsHint(status int, raw []byte, id string) error {
+	var r struct {
+		Error string `json:"error"`
+	}
+	if status != http.StatusNotFound || json.Unmarshal(raw, &r) != nil || r.Error != "not-found" {
+		return nil
+	}
+	st, listRaw, err := c.call(http.MethodGet, "/api/cli/connectors", nil, nil)
+	if err != nil || st < 200 || st > 299 {
+		return nil
+	}
+	var out struct {
+		Connections []cliConnection `json:"connections"`
+	}
+	if json.Unmarshal(listRaw, &out) != nil {
+		return nil
+	}
+	var here []string
+	for _, cn := range out.Connections {
+		line := cn.ID + " (" + cn.Connector
+		if who := firstNonEmpty(cn.Account, cn.Name); who != "" {
+			line += ", " + who
+		}
+		here = append(here, line+")")
+	}
+	if len(here) == 0 {
+		return fail("refused: not-found — no connection %s here, and this machine has no connections", id)
+	}
+	return fail("refused: not-found — no connection %s on this machine (likely the id another machine gave the same service); "+
+		"read again with the id of the same service here: %s", id, strings.Join(here, ", "))
 }
 
 // connectorTrusted lists the recipients the person lets the agent reach without a card. Only the person marks them,

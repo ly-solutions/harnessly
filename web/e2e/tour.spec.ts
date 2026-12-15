@@ -183,6 +183,47 @@ test('the lessons page and the film fit a phone', async ({ page }) => {
   await expect(page.locator('.hx-learn-player')).toHaveCount(0);
 });
 
+test('settings offer their tour once, highlight real controls and lead to the other lessons', async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto(`${rt.url}${base}/settings`);
+  const tour = page.locator('.hx-set-tour');
+  const action = (name: string) => tour.getByRole('button', { name, exact: true }).click();
+  await expect(tour).toContainText('Настройки стали проще');
+  await page.keyboard.press('Escape');
+  await expect(tour).toHaveCount(0);
+  await expect(page).toHaveURL(/\/settings$/);
+
+  await page.setViewportSize({ width: 390, height: 744 });
+  await page.getByRole('button', { name: 'Как тут всё устроено' }).click();
+  await action('Показать');
+  for (const id of ['models', 'connections', 'env', 'hosts', 'assistant']) {
+    await expect(tour).toHaveAttribute('data-step', id);
+    if (id === 'connections') await expect(tour).toContainText('GitLab');
+    await expect
+      .poll(async () => {
+        const row = id === 'assistant' ? '.hx-isle .hx-fold' : `.hx-set__nav-item[data-id="${id}"]`;
+        const ring = await page.locator('.hx-set-tour__ring').boundingBox();
+        const target = await page.locator(row).boundingBox();
+        const box = await tour.boundingBox();
+        if (!ring || !target || !box) return false;
+        const middle = target.y + target.height / 2;
+        return (
+          middle > ring.y &&
+          middle < ring.y + ring.height &&
+          (ring.y >= box.y + box.height || ring.y + ring.height <= box.y)
+        );
+      })
+      .toBe(true);
+    await action(id === 'assistant' ? 'Готово' : 'Дальше');
+  }
+  await expect(tour).toContainText('Посмотреть другие уроки?');
+  await action('Все уроки');
+  await expect(page).toHaveURL(/\/learn$/);
+  await expect(page.locator('.hx-learn-card').first()).toBeVisible();
+});
+
 test('safe lesson walks the settings', async ({ page }) => {
   await lessonAt(page, 'safe');
   await expect(title(page)).toHaveText('Откройте настройки');
@@ -192,8 +233,9 @@ test('safe lesson walks the settings', async ({ page }) => {
     .first()
     .click({ timeout: 5_000 })
     .catch(() => undefined);
-  await expect(title(page)).toHaveText('Откройте «Сейф»', { timeout: 10_000 });
-  await page.locator('.hx-set__nav-item[data-id="safe"]').click();
+  await expect(title(page)).toHaveText('Откройте «Окружение»', { timeout: 10_000 });
+  await expect(page.locator('.hx-set-tour')).toHaveCount(0);
+  await page.locator('.hx-set__nav-item[data-id="env"]').click();
   await expect(title(page)).toHaveText('Откройте «Подключения»', { timeout: 10_000 });
   await snap(page, 'safe-conn');
   await page.locator('.hx-set__nav-item[data-id="connections"]').click();

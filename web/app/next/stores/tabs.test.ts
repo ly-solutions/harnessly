@@ -264,6 +264,16 @@ describe('tabs: persist', () => {
       vi.useRealTimers();
     });
 
+    it('keeps the chat on a direct settings link and updates a single settings tab', () => {
+      startTabs('/c/tab-a', true);
+      tabs.navigate('/settings/models', true);
+      tabs.navigate('/settings/claude', true);
+      expect(paths(tabsSnapshot())).toEqual(['/c/tab-a', '/settings/claude']);
+      const settings = tabsSnapshot().active;
+      tabs.close(settings);
+      expect(activeTab(tabsSnapshot()).path).toBe('/c/tab-a');
+    });
+
     it('writes a moment after a change and comes back after a reload', () => {
       expect(startTabs('/c/tab-a', true)).toBeNull();
       tabs.open('/designly/afisha');
@@ -430,6 +440,12 @@ describe('tabs: one tab per place', () => {
     const withChat = planOpen(s, '/designly/afisha?chat=tab-a', { id: 'n' });
     expect(withChat.did).toBe(OPEN.create);
     expect(planOpen(withChat.state, '/designly/afisha?chat=tab-a&page=3').did).toBe(OPEN.keep);
+  });
+
+  it('resumes the open settings subsection from the profile menu', () => {
+    const plan = planOpen(state('/c/tab-a', '/settings/claude'), '/settings');
+    expect(plan.did).toBe(OPEN.focus);
+    expect(activeTab(plan.state).path).toBe('/settings/claude');
   });
 
   it('settings sections share a tab', () => {

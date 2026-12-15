@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import TurnView, { splitAtMessages, type ITurnHandlers } from '@/next/features/chat/turn';
+import { bindLaunch, launchFrom } from '@/next/ui/flight';
+import TurnView, { openByDefault, splitAtMessages, type ITurnHandlers } from '@/next/features/chat/turn';
 import type { Entry, TurnItem } from '@/next/features/chat/types';
 import { t } from '@/next/i18n';
 
@@ -115,4 +116,31 @@ describe('a turn that failed on a call to the model (HRN-1327)', () => {
     );
     expect(buttons(container)).toEqual([t('next.turnEnd.continue'), t('next.turnEnd.retry')]);
   });
+});
+
+it('shows a live connection retry instead of a generic thought', () => {
+  const live = item([], 'live');
+  const now = {
+    turnId: live.turn.id,
+    at: 2,
+    thought: null,
+    action: null,
+    word: null,
+    retry: { reason: 'refused', attempt: 3, total: 10 },
+  };
+  const view = render(<TurnView item={{ ...live, now }} open machineName="vm" handlers={handlers} />);
+  expect(
+    view.getByText(t('next.now.attempt', { cause: t('next.now.refused'), attempt: 3, total: 10 })),
+  ).toBeTruthy();
+  view.rerender(<TurnView item={live} open machineName="vm" handlers={handlers} />);
+  expect(view.getByText(t('next.now.starting'))).toBeTruthy();
+});
+
+it('retains the work behind keyboard steering but leaves ordinary sends folded', () => {
+  const box = { left: 0, top: 0, width: 1, height: 1 };
+  launchFrom(box, 'text', true);
+  bindLaunch('kbd-steer');
+  const sent = (clientId: string) => ({ ...user('u', 'text'), clientId }) as unknown as Entry;
+  expect(openByDefault(item([say('1', 'before'), sent('kbd-steer')], 'done'), 'compact')).toBe(true);
+  expect(openByDefault(item([say('2', 'before'), sent('ordinary')], 'done'), 'compact')).toBe(false);
 });

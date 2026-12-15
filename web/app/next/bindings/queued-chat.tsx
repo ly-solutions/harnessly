@@ -6,6 +6,8 @@ import {
   useQueuedChats,
   type QueuedChat as TQueuedChat,
 } from '@/next/commands/queued-chats';
+import { readAutomation } from '@/next/features/composer/automation-context';
+import { automationIntents } from '@/next/stores/automation-intent';
 import { QueuedChat, QUEUED_VIEW, type TQueuedView } from '@/next/features/queued-chat/queued-chat';
 import { t } from '@/next/i18n';
 import { goTo, HOME, ROUTE } from '@/next/routes/routes';
@@ -39,14 +41,16 @@ export const QueuedChatScreen = ({ itemId }: { itemId: string }) => {
       toast(t('next.queuedChat.cancelFailed'), { tone: 'warning' });
       return;
     }
-    setDraftText(NEW_CHAT, item.text);
+    const { intent, text } = readAutomation(item.text);
+    automationIntents.patch(NEW_CHAT, () => intent);
+    setDraftText(NEW_CHAT, text);
     toast(t('next.queuedChat.cancelled'), { tone: 'info' });
     goTo(HOME);
   };
   return (
     <QueuedChat
       view={queuedViewOf(item)}
-      text={item?.text ?? null}
+      text={item ? readAutomation(item.text).text : null}
       machine={view ? machineName(view.machine) : ''}
       error={item?.error ?? null}
       onCancel={cancel}

@@ -2,6 +2,7 @@
 // outbox of the confirmed person, machines and one socket per machine. A different person on this page is a clean
 // start: nothing of the previous one stays in memory, and an outbox is never sent under another's name.
 
+import { appConfig } from '@/platform/config';
 import { confirmOfflineOwner, forgetOfflinePage } from '@/next/offline/client';
 import { onBackOnline } from '@/next/offline/net';
 import {
@@ -68,17 +69,23 @@ const LOCAL: Machine = {
 /** How long a runtime that is still starting (503) is let be before /machines is asked again. */
 const STARTING_RETRY_MS = 1000;
 
+// A gateway error such as a JSON 502 is not the standalone runtime.
+function readFleet(value: unknown): FleetMachine[] {
+  if (!Array.isArray(value)) throw new Error('Expected a fleet list');
+  return value;
+}
+
 async function loadMachines(
   gone: () => boolean = () => false,
 ): Promise<FleetMachine[] | 'signed-out' | { code: 'timeout' | 'network' | 'http' }> {
-  let res = await getPage(clusterApi('/machines'), (v) => v as FleetMachine[], 10000);
+  let res = await getPage(clusterApi('/machines'), readFleet, 10000);
   // A standalone runtime answers 503 ({r:'refused',code:'timeout'}) while its core starts: the kept list is drawn
   // meanwhile, and the machines are asked again until it answers.
   const starting = (r: typeof res) =>
     !('ok' in r) && (r.r === 'refused' ? r.code === 'timeout' : r.code === 'http' && r.status === 503);
-  while (starting(res) && !gone()) {
+  while (starting(res) && !gone() && !appConfig().workspaceAccess) {
     await new Promise((resolve) => setTimeout(resolve, STARTING_RETRY_MS));
-    res = await getPage(clusterApi('/machines'), (v) => v as FleetMachine[], 10000);
+    res = await getPage(clusterApi('/machines'), readFleet, 10000);
   }
   if ('ok' in res) return Array.isArray(res.value) ? res.value : [LOCAL];
   // Standalone, or a gateway before stage E: no fleet list, the runtime that served the page is the one machine.
@@ -453,7 +460,7 @@ export async function refreshFleet(): Promise<void> {
   try {
     do {
       fleetAgain = false;
-      const res = await getPage(clusterApi('/machines'), (v) => v as FleetMachine[], 10000);
+      const res = await getPage(clusterApi('/machines'), readFleet, 10000);
       if (mine !== generation) return;
       if ('ok' in res && Array.isArray(res.value)) {
         keepRead(MACHINES_KEY, res.value);

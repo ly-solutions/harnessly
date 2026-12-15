@@ -7,6 +7,7 @@ import { overviewMock } from './overview';
 import { accountsMock } from './accounts';
 import { analyticsMock } from './analytics';
 import { envMock } from './env';
+import { notificationsMock } from './notifications';
 import { machinesMock } from './machines';
 import { shellMock } from './shell';
 import { teamsMock } from './teams';
@@ -18,16 +19,21 @@ import { setShownCurrency } from '../money';
 // The mocks are made in rubles at 90 a dollar (overview.ts).
 setShownCurrency('RUB', 90);
 
-export const mockOrgApi = (ctx: MockCtx): OrgApi => ({
-  ...shellMock(ctx),
-  ...onboardingMock(),
-  ...overviewMock(ctx),
-  ...memberMock(ctx),
-  ...analyticsMock(ctx),
-  ...machinesMock(ctx),
-  ...teamsMock(ctx),
-  ...tenantMock(ctx),
-  ...envMock(ctx),
-  ...accountsMock(ctx),
-  ...toolsMock(ctx),
-});
+export const mockOrgApi = (ctx: MockCtx): OrgApi => {
+  const trusted = new Set<string>();
+  const env = envMock(ctx);
+  return {
+    ...notificationsMock(ctx, trusted, env),
+    ...shellMock(ctx),
+    ...onboardingMock(),
+    ...overviewMock(ctx),
+    ...memberMock(ctx),
+    ...analyticsMock(ctx),
+    ...machinesMock(ctx, trusted),
+    ...teamsMock(ctx),
+    ...tenantMock(ctx),
+    ...env,
+    ...accountsMock(ctx),
+    ...toolsMock(ctx),
+  };
+};

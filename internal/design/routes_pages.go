@@ -105,7 +105,7 @@ func (a *API) CLIPages(r *http.Request) Answer {
 		if err == nil {
 			// The board an agent made opens in its chat's pane, on that board, not on the project's first page.
 			if session, ok := strField(body, "session"); ok && sessionRe.MatchString(session) && a.OpenPane != nil {
-				a.OpenPane(session, project, made.File)
+				a.OpenPane(session, project, made.File, true)
 			}
 		}
 		return answer(made, err)
@@ -223,7 +223,7 @@ func (a *API) cliNewProject(r *http.Request, body *jsvalue.Object, h http.Header
 	_, rules, _, _ := a.L.PrepareDialog(project.ID)
 	opened := false
 	if session, ok := strField(body, "session"); ok && sessionRe.MatchString(session) && a.OpenPane != nil {
-		opened = a.OpenPane(session, project.ID, page.File)
+		opened = a.OpenPane(session, project.ID, page.File, true) != ""
 	}
 	out := NewProject{OK: true, Project: project.ID, Title: project.Title, Dir: a.L.ArtifactDir(project.ID),
 		Board: filepath.Join(a.L.ProjectDir(project.ID), page.File), Rules: rules, Page: page, Opened: opened}

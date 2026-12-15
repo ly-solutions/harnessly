@@ -205,6 +205,9 @@ func TestMigrationsAreAdditive(t *testing.T) {
 		// Turns back on the polls one faulty pass of the dedupe turned off: that pass's minute and scout polls only.
 		"0149_scout_polls_back.sql": regexp.MustCompile(`(?is)^UPDATE sources SET enabled = 1\s+WHERE enabled = 0 AND updated_at BETWEEN 1796412420000 AND 1796412510000\s+AND id IN \(SELECT source_id FROM dot_scout_sources\)`),
 		"0117_dot_routines.sql":     regexp.MustCompile(`(?is)^INSERT INTO (dot_watch_items \(id, user_id, kind, title, source_kind, status, created_at, updated_at, routine_state\)|dot_routines \(rule_id, item_id, source, instruction, settings\))\s+SELECT `),
+		// The personal catalog only copies existing metadata into missing
+		// rows. Updates or replacements of a conflicting owner are forbidden.
+		"0154_automation_catalog.sql": regexp.MustCompile(`(?is)^INSERT INTO (dot_watch_items \(id, user_id, kind, title, source_kind, status, created_at, updated_at, routine_state\)|dot_routines \(rule_id, item_id, source, instruction, settings\))\s+SELECT [^;]+FROM automation_rules ar JOIN [^;]+ON CONFLICT( \(id\))? DO NOTHING;$`),
 	}
 	entries, err := migrationFiles.ReadDir("migrations")
 	if err != nil {

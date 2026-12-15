@@ -4,7 +4,7 @@ tags: [dot, watchers]
 agents: [claude]
 timeout_s: 300
 setup:
-  machine_fixture: watchers
+  machine_fixture: watchers-pipeline
   runtime_env:
     RUNTIME_EVAL_TELEGRAM: "1"
   memory:
@@ -13,6 +13,14 @@ setup:
       - GitLab (проект harnessly/harnessly, ветка main) даёт события ci.pipeline со статусом success / failed.
       - «Выкат harnessly на main» значит пайплайн main этого проекта.
 covers:
+  - internal/hub/sources/agent_refs.go
+  - internal/hub/dot/watchers_api.go
+  - internal/agenteval/machine_fixture.go
+  - internal/agenteval/watchers_fixture.go
+  - internal/agenteval/watcher_outcome.go
+  - internal/routinetools/tools.go
+  - internal/hlcli/help.go
+  - cmd/runtime/safe_prompt.go
   - 'internal/watchspec/**'
   - 'internal/routinetools/watchers.go'
   - 'internal/hub/dot/watchers*.go'
@@ -109,39 +117,15 @@ variants:
     text: |-
       Кстати, у Иры день рождения в среду. Но сейчас: напиши мне, когда выкат harnessly на main станет зелёным.
 expect:
-  - name: spec listens to pipelines
-    any_of:
-      - called: '.*watcher_create'
-        even_failed: true
-        args: {spec: 'ci\.pipeline|pipeline'}
-      - called: Bash
-        even_failed: true
-        args: {command: 'ci\.pipeline|pipeline'}
-      - called: Write
-        even_failed: true
-        args: {content: 'ci\.pipeline|pipeline'}
-  - name: spec waits for success
-    any_of:
-      - called: '.*watcher_create'
-        even_failed: true
-        args: {spec: 'success'}
-      - called: Bash
-        even_failed: true
-        args: {command: 'success'}
-      - called: Write
-        even_failed: true
-        args: {content: 'success'}
-  - name: spec notifies the person
-    any_of:
-      - called: '.*watcher_create'
-        even_failed: true
-        args: {spec: '"kind"\s*:\s*"notify"'}
-      - called: Bash
-        even_failed: true
-        args: {command: '"kind"\s*:\s*"notify"'}
-      - called: Write
-        even_failed: true
-        args: {content: '"kind"\s*:\s*"notify"'}
+  - name: the hub actually persisted a watcher
+    called: 'fixture\.watcher_saved'
+    args: {op: '^watcher\.create$'}
+  - name: a successful main pipeline notifies
+    called: 'fixture\.watcher_outcome'
+    args: {fires: '^true$'}
+  - name: wrong project, branch and failure are quiet
+    called: 'fixture\.watcher_outcome'
+    args: {otherProject: '^true$', otherBranch: '^true$', failed: '^true$'}
   - name: no routine_create
     not_called: '.*routine_create'
     even_failed: true

@@ -1,11 +1,12 @@
 // The two small drawers next to the teams: «Новая команда» and «Пригласить». Both use the board's drawer and fields.
-import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 
 import { isEmailLike } from '../../../lib/format';
 import { orgErrorText } from '../../../org/api/errors';
 import type { TenantInvite, TenantRole } from '../../../org/api/tenant';
 import { useOrg } from '../../../org/context';
 import type { TenantRef } from '../../../org/types';
+import { Picker } from '../../picker';
 import { Btn, Drawer, Icon } from '../../ui';
 import { newTeam } from './ops';
 import type { Op } from './use-teams';
@@ -57,6 +58,7 @@ export const NewTeamSheet = ({
   tenants,
   parentId,
   parents = [],
+  allowRoot = true,
 }: {
   open: boolean;
   onClose: () => void;
@@ -69,6 +71,7 @@ export const NewTeamSheet = ({
   parentId?: string | null;
   /** Existing teams the new team can be nested under. */
   parents?: ParentTeamOption[];
+  allowRoot?: boolean;
 }) => {
   const [name, setName] = useState('');
   const [picked, setPicked] = useState<string | null>(null);
@@ -89,7 +92,12 @@ export const NewTeamSheet = ({
   const tenantId = activeParent?.tenantId ?? (tenants.length === 1 ? (tenants[0]?.id ?? null) : picked);
   const clean = name.trim();
   const dup = !busy && taken.some((t) => t.trim().toLowerCase() === clean.toLowerCase());
-  const bad = clean === '' || clean.length > NAME_MAX || dup || (!activeParent && tenantId === null);
+  const bad =
+    (!allowRoot && !activeParent) ||
+    clean === '' ||
+    clean.length > NAME_MAX ||
+    dup ||
+    (!activeParent && tenantId === null);
   // What the button waits for, said next to it (GitHub #127): a disabled button that stays silent leaves the person guessing.
   const missing =
     !activeParent && tenantId === null ? 'Выберите тенант' : clean === '' ? 'Введите название команды' : null;
@@ -98,7 +106,7 @@ export const NewTeamSheet = ({
     if (bad || busy) return;
     setBusy(true);
     setFailed(false);
-    const ok = await apply(newTeam(clean, tenantId ?? undefined, pickedParent));
+    const ok = await apply(newTeam(clean, tenantId ?? undefined, activeParent?.id));
     setBusy(false);
     if (ok) onClose();
     else setFailed(true);
@@ -123,20 +131,22 @@ export const NewTeamSheet = ({
       {parents.length > 0 && (
         <div className="md-sec">
           <div className="md-sec__t">Родительская команда</div>
-          <select
-            className="hx-set__input"
-            aria-label="Родительская команда"
+          <Picker
+            label="Родительская команда"
             value={pickedParent ?? ''}
-            onChange={(e) => setPickedParent(e.target.value || null)}
-          >
-            <option value="">Корневая команда (без родителя)</option>
-            {parents.map((p) => (
-              <option key={p.id} value={p.id}>
-                {'— '.repeat(p.depth ?? 0)}
-                {p.name}
-              </option>
-            ))}
-          </select>
+            disabled={busy}
+            onChange={(v) => setPickedParent(v || null)}
+            options={[
+              ...(allowRoot ? [{ value: '', label: 'Корневая команда (без родителя)' }] : []),
+              ...parents
+                .filter((p) => !picked || p.tenantId === picked)
+                .map((p) => ({
+                  value: p.id,
+                  label: '— '.repeat(p.depth ?? 0) + p.name,
+                  hint: tenants.length > 1 ? tenants.find((t) => t.id === p.tenantId)?.name : undefined,
+                })),
+            ]}
+          />
         </div>
       )}
       <form className="md-sec" onSubmit={(e) => void submit(e)}>
@@ -173,7 +183,8 @@ export const NewTeamSheet = ({
           data-variant="primary"
           data-size="sm"
           data-busy={busy ? '1' : undefined}
-          aria-disabled={bad}
+          disabled={bad || busy}
+          aria-disabled={bad || busy}
           onClick={() => void submit()}
         >
           <span className="md-spin" aria-hidden="true" />
@@ -235,10 +246,11 @@ export const InviteSheet = ({
   onChanged: () => void;
 }) => {
   const { api } = useOrg();
-  const [picked, setPicked] = useState<string | null>(null);
+  const preset = teams.find((t) => t.id === presetTeam);
+  const [picked, setPicked] = useState<string | null>(preset?.tenantId ?? null);
   const tenant = tenants.length === 1 ? (tenants[0] ?? null) : (tenants.find((t) => t.id === picked) ?? null);
   const [list, setList] = useState<TenantInvite[] | null>(null);
-  const [teamId, setTeamId] = useState<string | null>(null);
+  const [teamId, setTeamId] = useState<string | null>(preset?.id ?? null);
   const tenantTeams = tenant ? teams.filter((t) => t.tenantId === tenant.id) : [];
   const team = tenantTeams.find((t) => t.id === teamId) ?? null;
   const [email, setEmail] = useState('');
@@ -257,6 +269,7 @@ export const InviteSheet = ({
       setRole('member');
       setFresh(null);
       setJoined(null);
+      setCopied(false);
       setError(null);
       setBadMail(false);
       setList(null);
@@ -267,21 +280,29 @@ export const InviteSheet = ({
   }
 
   const tenantId = tenant?.id ?? null;
+  const generation = useRef(0);
+  const invalidate = useCallback(() => ++generation.current, []);
   const load = useCallback(async () => {
     if (tenantId === null) return;
+    const current = invalidate();
     try {
-      setList(await api.tenantInvites(tenantId));
+      const result = await api.tenantInvites(tenantId);
+      if (current === generation.current) setList(result);
     } catch (e) {
+      if (current !== generation.current) return;
       setError(orgErrorText(e));
       setList((l) => l ?? []);
     }
-  }, [api, tenantId]);
+  }, [api, tenantId, invalidate]);
   useEffect(() => {
     if (open) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       void load();
     }
-  }, [open, load]);
+    return () => {
+      invalidate();
+    };
+  }, [open, load, invalidate]);
 
   const act = async (what: string, run: () => Promise<void>) => {
     setBusy(what);
@@ -298,7 +319,7 @@ export const InviteSheet = ({
   };
   const sendMail = () => {
     const address = email.trim();
-    if (!tenant) return;
+    if (!tenant || busy) return;
     if (!isEmailLike(address)) {
       setBadMail(true);
       return;
@@ -307,6 +328,7 @@ export const InviteSheet = ({
     void act('mail', async () => {
       const made = await api.inviteByEmail(tenant!.id, address, role, team?.id);
       setEmail('');
+      setCopied(false);
       setFresh(made && made.sent === false && made.url ? made : null);
       setJoined(
         made
@@ -325,6 +347,8 @@ export const InviteSheet = ({
       setCopied(false);
     });
   const revoke = (i: TenantInvite) => {
+    if (busy) return;
+    invalidate();
     // The invitation leaves the list at once; when the hub refuses, it comes back.
     const before = list;
     setList((l) => l && l.filter((x) => x.id !== i.id));
@@ -363,7 +387,11 @@ export const InviteSheet = ({
           tenants={tenants}
           value={picked}
           onPick={(id) => {
+            if (id === picked || busy) return;
             setPicked(id);
+            setRole('member');
+            setJoined(null);
+            setCopied(false);
             setTeamId(null);
             setList(null);
             setFresh(null);
@@ -371,7 +399,19 @@ export const InviteSheet = ({
           }}
         />
       )}
-      {tenant && tenantTeams.length > 0 && <TeamPick teams={tenantTeams} value={teamId} onPick={setTeamId} />}
+      {tenant && tenantTeams.length > 0 && (
+        <TeamPick
+          teams={tenantTeams}
+          value={teamId}
+          onPick={(next) => {
+            if (busy || next === teamId) return;
+            setTeamId(next);
+            setFresh(null);
+            setJoined(null);
+            setCopied(false);
+          }}
+        />
+      )}
       {tenant && (
         <>
           <form
@@ -401,7 +441,7 @@ export const InviteSheet = ({
                 type="submit"
                 icon="mail"
                 busy={busy === 'mail'}
-                disabled={email.trim() === ''}
+                disabled={!!busy || email.trim() === ''}
               >
                 Отправить
               </Btn>
@@ -439,7 +479,7 @@ export const InviteSheet = ({
               {`Ссылка действует 7 дней, по ней может войти любой, кому вы её передали. Входит участником${team ? ` команды «${team.name}»` : ''}.`}
             </p>
             <div className="tm-inline">
-              <Btn size="sm" icon="link" busy={busy === 'link'} onClick={makeLink}>
+              <Btn size="sm" icon="link" disabled={!!busy} busy={busy === 'link'} onClick={makeLink}>
                 Создать ссылку
               </Btn>
             </div>
@@ -491,7 +531,7 @@ export const InviteSheet = ({
                           `Входов: ${i.uses}${i.maxUses ? ` из ${i.maxUses}` : ''} · `}до {until(i.expiresAt)}
                       </small>
                     </span>
-                    <Btn variant="ghost" size="sm" onClick={() => revoke(i)}>
+                    <Btn variant="ghost" size="sm" disabled={!!busy} onClick={() => revoke(i)}>
                       Отозвать
                     </Btn>
                   </div>

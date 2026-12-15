@@ -246,6 +246,15 @@ func TestHubSafeKeepsTheConnectionsRecordBehindItsSwitch(t *testing.T) {
 	if err := s.Hub.Switches.Set(context.Background(), "connections-shared", "*", "*", true, "", "test"); err != nil {
 		t.Fatal(err)
 	}
+	if err := first.WriteSys(secrets.SysProviders, "[]"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := second.ReadSys(secrets.SysProviders); err != nil || got != "[]" {
+		t.Fatal("provider list unavailable")
+	}
+	if _, err := bobs.ReadSys(secrets.SysProviders); secrets.ReasonOf(err) != secrets.ReasonNotFound {
+		t.Fatal("cross-account read")
+	}
 	if err := first.WriteSys(secrets.SysConnections, `{"version":1}`); err != nil {
 		t.Fatal(err)
 	}

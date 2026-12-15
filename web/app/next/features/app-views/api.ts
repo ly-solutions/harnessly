@@ -106,6 +106,8 @@ export interface IAppChatButton {
 }
 
 export interface IInstalledApp {
+  /** Optional package artwork, only for use as an image. */
+  loadingImage?: string;
   id: string;
   name: string;
   description: string;

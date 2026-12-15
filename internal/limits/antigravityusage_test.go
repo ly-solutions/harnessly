@@ -49,8 +49,16 @@ func TestParseAntigravityUsage(t *testing.T) {
 	if week == nil || week["used_percentage"] != float64(15) {
 		t.Fatalf("seven_day = %#v", week)
 	}
-	if extra, _ := data["extra"].([]any); len(extra) != 0 {
-		t.Fatalf("untouched 3p bucket should not emit extra: %#v", extra)
+	if extra, _ := data["extra"].([]any); len(extra) != 2 {
+		t.Fatalf("both untouched Claude windows should be shown: %#v", extra)
+	} else {
+		for i, kind := range []string{"seven_day", "five_hour"} {
+			item, _ := object(extra[i])
+			w, _ := object(item["window"])
+			if item["kind"] != kind || w["reset_unknown"] != true || w["used_percentage"] != 0.0 {
+				t.Fatalf("invalid untouched window: %#v", item)
+			}
+		}
 	}
 
 	// Untouched primary buckets (1970 reset_time, 100% remaining) still produce valid future windows,

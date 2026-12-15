@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/hub/auth"
 	"github.com/ly-solutions/harnessly/internal/hub/eventbus"
 	"github.com/ly-solutions/harnessly/internal/hub/httpx"
+	"github.com/ly-solutions/harnessly/internal/hub/sources"
 	"github.com/ly-solutions/harnessly/internal/watchspec"
 )
 
@@ -21,6 +23,7 @@ var WatcherOps = []string{
 	"watcher.history", "watcher.recipes",
 	"card.list", "card.get", "card.set", "events.reference",
 	"bus.events", "bus.event", "bus.triggers", "bus.mode", "bus.subscriptions",
+	"rule.list", "rule.set", "rule.delete",
 }
 
 // WatcherRequest is the body of a watcher operation.
@@ -52,6 +55,10 @@ type WatcherRequest struct {
 	Source  string   `json:"source,omitempty"`
 	Type    string   `json:"type,omitempty"`
 	Mode    string   `json:"mode,omitempty"`
+	// rule
+	Title       string `json:"title,omitempty"`
+	Instruction string `json:"instruction,omitempty"`
+	Scope       string `json:"scope,omitempty"`
 }
 
 // TestRun is one evaluation of a dry run.
@@ -64,11 +71,53 @@ type TestRun struct {
 
 // WatcherCall runs one operation for a person. machine is the machine the call came from (a chat's), "" from the page.
 func (s *Service) WatcherCall(ctx context.Context, owner, machine, op string, in WatcherRequest) (any, error) {
+	switch op {
+	case "rule.list":
+		return s.ListRules(ctx, owner)
+	case "rule.set":
+		// The person's word to the agent of their chat. Metis's own hidden runs read other people's words: the
+		// read step's guard refuses them this call, as it refuses any that writes.
+		return s.UpsertRule(ctx, owner, Rule{Title: in.Title, Instruction: in.Instruction, Scope: in.Scope, Enabled: true})
+	case "rule.delete":
+		return map[string]bool{"ok": true}, s.DeleteRule(ctx, owner, in.ID)
+	}
 	needSpec := func() (watchspec.Spec, error) {
 		if in.Spec == nil {
 			return watchspec.Spec{}, httpx.Invalid("spec", "Нужна спецификация наблюдателя (JSON)")
 		}
-		return *in.Spec, nil
+		spec := *in.Spec
+		if s.d.Sources == nil {
+			return spec, nil
+		}
+		// The catalog on the agent's machine presents local publications
+		// as mcp-<local id>. Bind a verified alias only on the originating
+		// machine. Persist the managed identity so the runner can use it.
+		var ids map[string]string
+		for i, step := range spec.Steps {
+			if step.Call == nil {
+				continue
+			}
+			ref := strings.TrimSpace(step.Call.Connection)
+			if !strings.HasPrefix(ref, "mcp-") && !strings.HasPrefix(ref, "hub-conn_") {
+				continue
+			}
+			if ids == nil {
+				var err error
+				ids, err = s.d.Sources.ManagedIDs(ctx, sources.Caller{User: owner, Machine: machine})
+				if err != nil {
+					return watchspec.Spec{}, err
+				}
+				spec.Steps = slices.Clone(spec.Steps)
+			}
+			id := ids[ref]
+			if id == "" {
+				return watchspec.Spec{}, httpx.Invalid("spec", "Подключение не найдено среди доступных хабу на этой машине. Проверьте точный ID через connections. Для событий чата достаточно listen.")
+			}
+			call := *step.Call
+			call.Connection = id
+			spec.Steps[i].Call = &call
+		}
+		return spec, nil
 	}
 	switch op {
 	case "watcher.check":

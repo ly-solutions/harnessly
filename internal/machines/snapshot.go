@@ -78,14 +78,16 @@ type Release struct {
 
 // LimitWindow is one window as the page and the cluster read it. Values from the limits file pass through as they are.
 type LimitWindow struct {
-	UsedPct   Num      `json:"usedPct"`
-	ResetsAt  Num      `json:"resetsAt"`
-	SampledAt any      `json:"sampledAt"`
-	Source    any      `json:"source"`
-	Forecast  Forecast `json:"forecast"`
-	Pace      any      `json:"pace"`
-	ID        *string  `json:"id,omitempty"`
-	Title     *string  `json:"title,omitempty"`
+	ResetUnknown bool     `json:"resetUnknown,omitempty"`
+	Kind         string   `json:"kind,omitempty"`
+	UsedPct      Num      `json:"usedPct"`
+	ResetsAt     Num      `json:"resetsAt"`
+	SampledAt    any      `json:"sampledAt"`
+	Source       any      `json:"source"`
+	Forecast     Forecast `json:"forecast"`
+	Pace         any      `json:"pace"`
+	ID           *string  `json:"id,omitempty"`
+	Title        *string  `json:"title,omitempty"`
 }
 
 type ProviderLimits struct {
@@ -163,6 +165,7 @@ func windowView(raw any, period float64, spec WindowSpec, samples []limits.Sampl
 	if src, has := get(raw, "source"); !nullish(src, has) {
 		w.Source = passed(src)
 	}
+	w.ResetUnknown, _ = getOr(raw, "reset_unknown").(bool)
 	w.Forecast = ForecastWindow(samples, now, spec, a)
 	return w
 }
@@ -182,8 +185,13 @@ func BuildProviderLimits(raw any, samples samplesFunc, now float64, a *Activity)
 			if !idOK || !titleOK {
 				continue
 			}
-			if v := windowView(getOr(item, "window"), periodSevenDay, SevenDay, samples(id), ts, hasTs, nil, nil, now); v != nil {
-				v.ID, v.Title = &id, &title
+			kind, _ := getOr(item, "kind").(string)
+			period, spec := float64(periodSevenDay), SevenDay
+			if kind == "five_hour" {
+				period, spec = periodFiveHour, FiveHour
+			}
+			if v := windowView(getOr(item, "window"), period, spec, samples(id), ts, hasTs, nil, nil, now); v != nil {
+				v.ID, v.Title, v.Kind = &id, &title, kind
 				out.Extra = append(out.Extra, *v)
 			}
 		}

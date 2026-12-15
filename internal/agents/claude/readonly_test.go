@@ -52,7 +52,12 @@ func TestReadOnlyLaunchFlags(t *testing.T) {
 			t.Fatalf("%s not denied: %v", d, s.Permissions.Deny)
 		}
 	}
-	if slices.Contains(s.Permissions.Allow, "Bash") || !slices.Contains(s.Permissions.Allow, "Bash(git log:*)") {
+	for _, cmd := range []string{"Bash(harnessly dot search:*)", "Bash(harnessly dot chat-search:*)"} {
+		if !slices.Contains(s.Permissions.Allow, cmd) {
+			t.Fatalf("missing %s", cmd)
+		}
+	}
+	if slices.Contains(s.Permissions.Allow, "Bash(harnessly dot:*)") || slices.Contains(s.Permissions.Allow, "Bash") || !slices.Contains(s.Permissions.Allow, "Bash(git log:*)") {
 		t.Fatalf("allow %v", s.Permissions.Allow)
 	}
 	resume, err := c.ResumeCommand(session, "work", l)
@@ -187,4 +192,35 @@ func (f fixedProfile) SubscriptionSettings(profile, model, hooks string) (string
 		return "", ErrNoProfiles
 	}
 	return f.ClaudeSettings(profile, model, hooks)
+}
+
+// The sorting of a Metis run: light, it stays out of the person's environment though the machine has the read
+// guard, and the guard still watches it.
+func TestLightReadStepIsBare(t *testing.T) {
+	c := testConfig(t)
+	c.HooksPath = filepath.Join(t.TempDir(), "hooks.json")
+	if err := os.WriteFile(c.HooksPath, []byte(`{"hooks":{}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c.PluginDir = func() string { return "/data/skills" }
+	c.ReadGuardHook = "/bin/harnessly hook read-guard"
+	l := launch("haiku", "")
+	l.ReadOnly, l.Light = true, true
+	got, err := c.Flags("work", l, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"--restricted", "--strict-mcp-config", "--permission-mode dontAsk"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("no %s in %q", want, got)
+		}
+	}
+	if strings.Contains(got, "--plugin-dir") {
+		t.Fatalf("plugins in %q", got)
+	}
+	f := strings.Fields(got)
+	raw, err := os.ReadFile(strings.Trim(f[slices.Index(f, "--settings")+1], "'"))
+	if err != nil || !strings.Contains(string(raw), "hook read-guard") {
+		t.Fatalf("no read guard: %v %s", err, raw)
+	}
 }

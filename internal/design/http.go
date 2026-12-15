@@ -38,8 +38,8 @@ type API struct {
 	UploadFile func(id string) (path string, ok bool)
 	// OpenPane asks the right pane of the chat a tmux session belongs to (and the panes of the chats it was delegated
 	// by) to show a design, on a board ("" for the one it shows): as `open design` does, kept with the chat,
-	// behind with a dot. False when the session is no chat's or the pane cannot be asked. Nil while the core does not run.
-	OpenPane func(session, ref, board string) bool
+	// focused for edits and show, quiet for background controls. Returns the chat ID for live controls, or "" when the pane cannot be asked.
+	OpenPane func(session, ref, board string, focus bool) string
 	// TellChat puts a comment that calls @harnessly into the chat conv, as a message of the person who wrote
 	// it (not the owner's own words); from names them, about says where it was written. Nil while the core does not run.
 	TellChat func(ctx context.Context, conv, from, about, text string) error

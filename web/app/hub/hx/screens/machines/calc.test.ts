@@ -8,9 +8,7 @@ import type {
   OrgMachine,
 } from '../../../org/api/machines';
 import {
-  machineSignals,
   needsApproval,
-  needsStep,
   applyOverlay,
   readiness,
   readyHeadline,
@@ -31,6 +29,8 @@ import {
   hwLine,
   liveLoad,
   machineHit,
+  machineSignals,
+  needsStep,
   offItems,
   orgTiles,
   ramFloor,
@@ -620,4 +620,16 @@ it('counts runtime trust separately from registration and accepting ownership', 
   ])
     expect(needsApproval(machine(x))).toBe(false);
   expect(needsApproval({ ...m, state: 'disabled' })).toBe(false);
+});
+
+it('lists a confirmation reminder once even if the runner also needs an update', () => {
+  const m = machine({
+    runnerOutdated: true,
+    trustRequest: { requester: 'Alex', reminder: true, at: hoursAgo(1) },
+  });
+  expect(needsStep(m)).toBe(true);
+  const signals = machineSignals([group({}, [m])], NOW);
+  expect(signals).toHaveLength(1);
+  expect(signals[0].machineId).toBe(m.id);
+  expect(signals[0].detail).toContain('Alex');
 });

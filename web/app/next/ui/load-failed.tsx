@@ -20,6 +20,8 @@ export interface ILoadFailedProps {
   onRetry: (() => void | Promise<unknown>) | null;
   /** The one step that helps instead («К папке чата»); shown in place of «Повторить». */
   action?: { label: string; icon: string; onClick: () => void } | null;
+  /** Optional help alongside retry, e.g. reporting a failed board to its chat. */
+  secondaryAction?: ILoadFailedProps['action'];
   /** page: a whole screen; pane: a tool of the right pane; inline: a line inside a list or a card. */
   size?: TLoadFailedSize;
   className?: string;
@@ -30,9 +32,11 @@ const LoadFailed = ({
   reason = null,
   onRetry,
   action = null,
+  secondaryAction = null,
   size = LOAD_FAILED_SIZE.pane,
   className,
 }: ILoadFailedProps) => {
+  const help = onRetry ? secondaryAction : action;
   const [busy, setBusy] = useState(false);
   const press = () => {
     if (busy || !onRetry) return;
@@ -63,9 +67,9 @@ const LoadFailed = ({
           {t('next.load.retry')}
         </Button>
       )}
-      {!onRetry && action && (
-        <Button size="sm" icon={action.icon} onClick={action.onClick}>
-          {action.label}
+      {help && (
+        <Button size="sm" icon={help.icon} onClick={help.onClick}>
+          {help.label}
         </Button>
       )}
     </div>

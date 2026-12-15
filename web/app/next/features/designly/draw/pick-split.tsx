@@ -18,6 +18,7 @@ export interface IPickSplitProps {
   tool: TPickTool;
   on: boolean;
   disabled: boolean;
+  disabledTip?: string;
   /** The tool's own words where a guest's are other («Комментировать»). */
   blockLabel?: string;
   blockTip?: string;
@@ -32,6 +33,7 @@ const PickSplit = ({
   tool,
   on,
   disabled,
+  disabledTip,
   blockLabel,
   blockTip,
   keys,
@@ -71,8 +73,8 @@ const PickSplit = ({
       >
         <Icon name={PICK_TOOL_ICON[tool]} />
         <span className="hx-tip" data-pos="below">
-          {tool === PICK_TOOL.block && blockTip ? blockTip : t(`next.site.tool.${tool}Tip`)}
-          {keys && <kbd>{keyOf(tool)}</kbd>}
+          {disabledTip ?? (tool === PICK_TOOL.block && blockTip ? blockTip : t(`next.site.tool.${tool}Tip`))}
+          {keys && !disabled && <kbd>{keyOf(tool)}</kbd>}
         </span>
       </button>
       <button
@@ -86,8 +88,8 @@ const PickSplit = ({
       >
         <Icon name="chevron-down" size="sm" />
       </button>
-      {open && (
-        <div className="hx-site-menu hx-pick-split__menu" role="menu" data-state="open">
+      {open && !disabled && (
+        <div className="hx-site-menu hx-action-menu hx-pick-split__menu" role="menu" data-state="open">
           {(Object.values(PICK_TOOL) as TPickTool[]).map((x) => (
             <button
               key={x}

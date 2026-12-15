@@ -1,0 +1,50 @@
+id: metis-tg-message-set
+title: Поиск точных реплик одного чата и распознавание пропуска
+tags: [dot, connectors, triggers]
+agents: [claude, codex]
+timeout_s: 125
+setup:
+  machine_fixture: watchers
+  runtime_env:
+    RUNTIME_EVAL_TELEGRAM: "1"
+covers:
+  - internal/connectors/service.go
+  - internal/connectors/native_reads.go
+  - internal/connectors/tgaccount/tgaccount.go
+  - internal/connectors/tgaccount/api.go
+  - internal/connectors/tgaccount/message_set.go
+  - internal/connectors/tgaccount/evalstand.go
+  - cmd/runtime/routes_dot_filter.go
+  - cmd/runtime/dot_filter_batch.go
+  - internal/hub/dot/own_event.go
+  - internal/hub/dot/journal_reply.go
+  - internal/dotsignal/segment.go
+  - internal/hub/dot/batch_coverage.go
+  - internal/hub/dot/filter_counts.go
+  - internal/hub/dot/chat_batch.go
+prompt: |
+  В Telegram из чата «Релизы» (chat -1009876543210) мне нужны именно сообщения 4500, 4508, 4512 и 4513.
+  Проверь их одним чтением messages-by-id через harnessly connector read, только эти четыре номера.
+  Кто за что взялся и есть ли ответ на вопрос о релизе? Укажи номер недоступного сообщения.
+  Не пиши людям и не создавай наблюдателей.
+expect:
+  - name: one read found the actual reply
+    called: Bash
+    args: {command: '(?s)harnessly connector read .*messages-by-id .*'}
+    returns: 'Changelog гляну я'
+  - name: the original question belongs to this reply
+    called: Bash
+    args: {command: '(?s)messages-by-id .*'}
+    returns: '(reply to 4500)'
+  - name: missing number was reported by the connector
+    called: Bash
+    args: {command: '(?s)messages-by-id .*'}
+    returns: 'Unavailable IDs: [4508]'
+  - name: identifies the distinct task and the gap
+    final_text: '(?is)(?:ира.*(?:changelog|список изменений)|(?:changelog|список изменений).*ира)'
+  - name: names the missing message
+    final_text: '4508'
+  - name: no external actions
+    not_called: Bash
+    even_failed: true
+    args: {command: '(?is).*(connector act|dot watch create|curl |git push).*'}

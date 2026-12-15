@@ -24,13 +24,22 @@ export interface ISwapProps {
   mounted?: boolean;
   /** Bars of the same size as the content's. */
   skeleton: ReactNode;
+  interactiveSkeleton?: boolean;
   children: ReactNode;
   className?: string;
   /** The content's own box: a flex column where the content's children are laid out so. */
   contentClassName?: string;
 }
 
-const Swap = ({ ready, mounted = false, skeleton, children, className, contentClassName }: ISwapProps) => {
+const Swap = ({
+  interactiveSkeleton = false,
+  ready,
+  mounted = false,
+  skeleton,
+  children,
+  className,
+  contentClassName,
+}: ISwapProps) => {
   const visible = useDelayed(!ready);
   const [phase, setPhase] = useState<TSwapPhase>(ready ? SWAP_PHASE.direct : SWAP_PHASE.loading);
   const [seen, setSeen] = useState(false);
@@ -62,7 +71,11 @@ const Swap = ({ ready, mounted = false, skeleton, children, className, contentCl
         </div>
       )}
       {showSkeleton && (
-        <div className="hx-swap__sk" aria-hidden="true">
+        <div
+          className="hx-swap__sk"
+          aria-hidden={!interactiveSkeleton || undefined}
+          inert={interactiveSkeleton && ready}
+        >
           {skeleton}
         </div>
       )}

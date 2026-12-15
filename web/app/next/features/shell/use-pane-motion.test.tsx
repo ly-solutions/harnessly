@@ -83,17 +83,18 @@ afterEach(() => {
 describe('usePaneMotion', () => {
   it('moves nothing on the first render', () => {
     const { ref, geometry } = setup();
-    renderHook(() => usePaneMotion(ref, true, geometry, true, true, settled));
+    renderHook(() => usePaneMotion(ref, true, geometry, settled));
     expect(fakes).toHaveLength(0);
   });
 
   it('opening slides the pane in from beyond the stage and brings the chat from where it stood', () => {
     const { ref, geometry, feed, dock, side, pane } = setup();
-    const { rerender } = renderHook(({ open }) => usePaneMotion(ref, open, geometry, false, true, settled), {
+    const { rerender } = renderHook(({ open }) => usePaneMotion(ref, open, geometry, settled), {
       initialProps: { open: false },
     });
     rerender({ open: true });
-    expect(fakes).toHaveLength(0);
+    // The inverse translation must already be applied on the first paint.
+    expect(fakes.length).toBeGreaterThan(0);
     flushFrame();
     const of = (el: HTMLElement) => fakes.find((x) => x.target === el);
     // 400 wide and 12 from the edge: 412 to travel.
@@ -101,20 +102,20 @@ describe('usePaneMotion', () => {
       { transform: 'translateX(412px)' },
       { transform: 'translateX(0px)' },
     ]);
-    expect(of(feed)?.keyframes).toEqual([{ translate: '0px 0' }, { translate: '-206px 0' }]);
-    expect(of(dock)?.keyframes[1]).toEqual({ translate: '-206px 0' });
-    expect(of(side)?.keyframes[1]).toEqual({ translate: '-412px 0' });
+    expect(of(feed)?.keyframes).toEqual([{ translate: '206px 0' }, { translate: '0px 0' }]);
+    expect(of(dock)?.keyframes[0]).toEqual({ translate: '206px 0' });
+    expect(of(side)?.keyframes[0]).toEqual({ translate: '412px 0' });
     expect(of(pane)?.options).toMatchObject({ duration: 240, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
   });
 
   it('reveals pane content at the end of the opening slide', async () => {
     const { ref, geometry, pane } = setup();
     const opened = vi.fn();
-    const { rerender } = renderHook(({ open }) => usePaneMotion(ref, open, geometry, false, true, opened), {
+    const { rerender } = renderHook(({ open }) => usePaneMotion(ref, open, geometry, opened), {
       initialProps: { open: false },
     });
     rerender({ open: true });
-    expect(pane.dataset.panim).toBe('pending');
+    expect(pane.dataset.panim).toBe('true');
     flushFrame();
     expect(pane.dataset.panim).toBe('true');
     expect(opened).not.toHaveBeenCalled();
@@ -125,7 +126,7 @@ describe('usePaneMotion', () => {
 
   it('closing sends the pane out and starts the chat the other way round', () => {
     const { ref, geometry, feed, pane } = setup();
-    const { rerender } = renderHook(({ open }) => usePaneMotion(ref, open, geometry, true, true, settled), {
+    const { rerender } = renderHook(({ open }) => usePaneMotion(ref, open, geometry, settled), {
       initialProps: { open: true },
     });
     rerender({ open: false });
@@ -136,12 +137,12 @@ describe('usePaneMotion', () => {
       { transform: 'translateX(412px)' },
     ]);
     expect(of(pane)?.options.fill).toBe('both');
-    expect(of(feed)?.keyframes).toEqual([{ translate: '0px 0' }, { translate: '206px 0' }]);
+    expect(of(feed)?.keyframes).toEqual([{ translate: '-206px 0' }, { translate: '0px 0' }]);
   });
 
   it('a toggle in the middle cancels the slide that runs', () => {
     const { ref, geometry } = setup();
-    const { rerender } = renderHook(({ open }) => usePaneMotion(ref, open, geometry, false, true, settled), {
+    const { rerender } = renderHook(({ open }) => usePaneMotion(ref, open, geometry, settled), {
       initialProps: { open: false },
     });
     rerender({ open: true });
@@ -158,7 +159,7 @@ describe('usePaneMotion', () => {
 
   it('skips the slide on the phone and with reduced motion', () => {
     const phone = setup({ '(max-width: 900px)': true });
-    const a = renderHook(({ open }) => usePaneMotion(phone.ref, open, phone.geometry, false, true, settled), {
+    const a = renderHook(({ open }) => usePaneMotion(phone.ref, open, phone.geometry, settled), {
       initialProps: { open: false },
     });
     a.rerender({ open: true });
@@ -166,7 +167,7 @@ describe('usePaneMotion', () => {
     a.unmount();
     document.body.replaceChildren();
     const calm = setup({ '(prefers-reduced-motion: reduce)': true });
-    const b = renderHook(({ open }) => usePaneMotion(calm.ref, open, calm.geometry, false, true, settled), {
+    const b = renderHook(({ open }) => usePaneMotion(calm.ref, open, calm.geometry, settled), {
       initialProps: { open: false },
     });
     b.rerender({ open: true });

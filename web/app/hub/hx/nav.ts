@@ -25,6 +25,7 @@ const item = (id: string, label: string, icon: string, section?: Section): HxNav
 /** The hint each item of the menu shows on hover, word for word from the board (`NAVH`). */
 export const NAV_HINT: Partial<Record<Section, string>> = {
   overview: 'Что происходит сейчас и что требует действия: по одной кнопке на каждую проблему.',
+  notifications: 'Заявки и события, доступные вам для управления пространством.',
   teams: 'Команды (вложенные), люди, приглашения, роли. Здесь же лимиты расходов.',
   team: 'Ваша команда: люди, лимиты, машины.',
   machines: 'Все машины, на которых работают агенты: чьи они, готовы ли к чатам и что сделать, если нет.',
@@ -56,6 +57,9 @@ export const navOf = (
   const orgAdmin = isOrgAdmin(role, adminScope);
   const items: HxNavItem[] = [
     item('overview', 'Обзор', 'house', 'overview'),
+    ...(role === 'member' && adminScope !== 'instance'
+      ? []
+      : [item('notifications', 'Уведомления', 'bell', 'notifications')]),
     item('machines', 'Машины', 'server', 'machines'),
     item('analytics', 'Аналитика', 'chart-column', 'analytics'),
   ];
@@ -83,9 +87,19 @@ export const hxSectionsOf = (
   // The organization's own settings and capabilities require Manage(org).
   const settings: Section[] = isOrgAdmin(role, adminScope) ? ['settings', 'capabilities'] : [];
   return role === 'member'
-    ? ['overview', 'analytics', 'machines', 'map', 'profile', ...memberLive, ...env]
+    ? [
+        'overview',
+        'analytics',
+        'machines',
+        'map',
+        'profile',
+        ...memberLive,
+        ...env,
+        ...(adminScope === 'instance' ? ['notifications' as const] : []),
+      ]
     : [
         'overview',
+        'notifications',
         'analytics',
         'machines',
         'map',

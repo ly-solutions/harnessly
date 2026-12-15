@@ -408,3 +408,26 @@ expect:
 		t.Fatal("made without a kind was accepted")
 	}
 }
+
+func TestV14ReadNeedsTheRequestedResultAndArgumentsTogether(t *testing.T) {
+	check := Expect{Called: "Bash", Args: map[string]string{"command": "read.*file"}, Returns: "[304:2] statement"}
+	if err := check.validate(); err != nil {
+		t.Fatal(err)
+	}
+	f := Facts{Calls: []Call{
+		{Name: "Bash", Args: []byte(`{"command":"read example file"}`), Result: "Exit code 1"},
+		{Name: "Bash", Args: []byte(`{"command":"echo anything"}`), Result: check.Returns},
+		{Name: "Bash", Args: []byte(`{"command":"read example file"}`), Result: check.Returns, Error: true},
+	}}
+	if ok, _ := check.holds(f); ok {
+		t.Fatal("joined two calls or accepted an error")
+	}
+	f.Calls = append(f.Calls, Call{Name: "Bash", Args: []byte(`{"command":"read example file"}`), Result: "transcript\n[304:2] statement\n"})
+	if ok, why := check.holds(f); !ok {
+		t.Fatal(why)
+	}
+	check.EvenFailed = true
+	if check.validate() == nil {
+		t.Fatal("cannot make an observation out of a failed call")
+	}
+}

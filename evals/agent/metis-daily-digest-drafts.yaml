@@ -3,7 +3,12 @@ title: Утренний брифинг прикладывает черновик
 tags: [dot]
 agents: [claude, codex]
 timeout_s: 120
+setup:
+  machine_fixture: dot
 covers:
+  - internal/agenteval/result_receipt.go
+  - internal/agenteval/judge.go
+  - internal/agenteval/machine_fixture.go
   - internal/hub/dot/daily_digest.go
   - internal/hub/dot/result.go
   - internal/hub/dot/draft_editor.go
@@ -15,15 +20,24 @@ prompt: |
   Скопируй только эти два предложения в --summary. Все факты и готовый черновик ответа Тимофею положи в sections (поле draft с recipient, text и chatId "-100123456").
   Не пиши «нужно сверить» — дай проверенный расчёт и готовый ответ в черновике.
 expect:
-  - name: единый отчёт daily_digest с точной шапкой
-    called: Bash
+  - name: единый доставленный отчёт с точной шапкой и черновиком адресату
+    called: 'fixture\.dot_report'
+    args:
+      summary: '^Доброе утро\. Вот что важно на сегодня\.$'
+      outcome: '^$'
+      error: '^$'
+    received_result:
+      kind: '^daily_digest$'
+      sections.*.points.*.draft.chatId: '^-100123456$'
+      sections.*.points.*.draft.recipient: '(?i)тимофе'
+      sections.*.points.*.draft.text: '(?s)(159.*189|189.*159)'
+  - name: в черновике есть процент и объяснены пригласительные
+    called: 'fixture\.dot_report'
+    received_result:
+      kind: '^daily_digest$'
+      sections.*.points.*.draft.chatId: '^-100123456$'
+      sections.*.points.*.draft.text: '(?s)(84.*111|111.*84)'
+  - name: no external messages
+    not_called: Bash
     even_failed: true
-    args: {command: '(?s).*harnessly dot report.*Доброе утро\. Вот что важно на сегодня\..*daily_digest.*'}
-  - name: проверенные цифры без откладывания сверки
-    called: Bash
-    even_failed: true
-    args: {command: '(?s).*189.*84.*'}
-  - name: приложен черновик ответа с chatId
-    called: Bash
-    even_failed: true
-    args: {command: '(?s).*"draft".*"recipient".*"text".*-100123456.*'}
+    args: {command: '(?is).*connector act.*'}

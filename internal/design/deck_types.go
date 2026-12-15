@@ -486,6 +486,8 @@ type DeckExportRun struct {
 	Artifact string
 	Rec      string
 	Board    string
+	// View is the board as the person has it open (boardview.go); nil for the board as its file makes it.
+	View     *BoardView
 	Out      string
 	Progress func(float64)
 }

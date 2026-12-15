@@ -2,7 +2,7 @@
 // Pessimistic like the old step: the button spins until the hub answers.
 import { useEffect, useMemo, useState } from 'react';
 
-import { navigate } from '../../lib/router';
+import { navigate, Link } from '../../lib/router';
 import { useSession } from '../../lib/session';
 import { createOrgApi } from '../../org/api';
 import { orgErrorText } from '../../org/api/errors';
@@ -14,7 +14,7 @@ import { AuthFrame, Note } from './frame';
 const NAME_MAX = 60;
 
 export const HxOrgNew = () => {
-  const { config } = useSession();
+  const { config, me } = useSession();
   const isCloud = (config as { edition?: string }).edition === 'cloud';
   const api = useMemo(() => createOrgApi(dataMode(), mockRole()), []);
   const [spaces, setSpaces] = useState<LooseSpace[] | null>(null);
@@ -76,6 +76,11 @@ export const HxOrgNew = () => {
 
   return (
     <AuthFrame title="Новое пространство" tag={isCloud ? 'cloud' : 'хаб'} wide>
+      {(me?.user.isAdmin || me?.spaces.some((s) => s.role === 'owner')) && (
+        <Link className="hx-btn" data-variant="outline" to="/hub/notifications">
+          Уведомления
+        </Link>
+      )}
       <form
         className="hxa__stack"
         onSubmit={(e) => {

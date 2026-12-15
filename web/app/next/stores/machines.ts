@@ -2,7 +2,7 @@
 // limits). A machine whose runtime answers no v2 is 'outdated': its chats are not listed (spec §8).
 
 import { createKeyedStore, createStore, sameItems, useAll, useKey, useStore } from '@/next/core/store';
-import { useCallback, useRef, useSyncExternalStore } from 'react';
+import { useCallback, useMemo, useRef, useSyncExternalStore } from 'react';
 
 import {
   FEATURES,
@@ -259,10 +259,15 @@ export const useHomeMachine = () => useStore(homeMachineStore);
 /** The machines in fleet order; null while loading. */
 export function useMachines(): MachineView[] | null {
   const order = useStore(machineOrderStore);
-  const views = useAll(
+  // The order and the records are independent stores. A selector closed over
+  // an old order can otherwise keep returning null until the first live socket.
+  const records = useAll(
     machinesStore,
-    (s) => (order ? order.map((id) => s.get(id)).filter((v): v is MachineView => v !== undefined) : null),
-    (a, b) => (a === null || b === null ? a === b : sameItems(a, b)),
+    (s) => new Map([...s.values()].map((view) => [view.machine.id, view])),
   );
-  return views;
+  return useMemo(
+    () =>
+      order ? order.map((id) => records.get(id)).filter((v): v is MachineView => v !== undefined) : null,
+    [records, order],
+  );
 }

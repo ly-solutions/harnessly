@@ -17,6 +17,10 @@ const (
 
 var (
 	escToInterruptRE = re(`(?i)esc to interrupt`)
+	// In a narrow terminal Codex truncates the interrupt hint after the live timer.
+	// The longer background terminal label can push even the separator off screen.
+	codexTerminalWaitRE = re(`^\s*• Waiting for background terminal \((?:\d+h )?(?:\d+m )?\d+s (?:•)?…\s*$`)
+	codexClippedRE      = re(`^\s*• .+ \((?:\d+h )?(?:\d+m )?\d+s • ([a-z ]{0,16})…\s*$`)
 	// Claude: "✽ Contemplating… (2s · ↓ 20 tokens)" while working, "✻ Baked for 5s" (no ellipsis) when done. The verb
 	// may be a few words — "✻ Compacting conversation… (2s)", "· Running PreCompact hooks…" — and a narrow pane or a
 	// draft in the box drops "esc to interrupt" from the footer, so the spinner alone must say busy. At most four
@@ -25,13 +29,23 @@ var (
 )
 
 func busyLine(line string) bool {
-	return escToInterruptRE.MatchString(line) || claudeSpinnerRE.MatchString(line)
+	if escToInterruptRE.MatchString(line) || claudeSpinnerRE.MatchString(line) {
+		return true
+	}
+	if !strings.Contains(line, "•") {
+		return false
+	}
+	m := codexClippedRE.FindStringSubmatch(line)
+	return m != nil && strings.HasPrefix("esc to interrupt", m[1]) || codexTerminalWaitRE.MatchString(line)
 }
 
 // IsBusy: the bottom of a plain screen says the agent is working — Claude's spinner line, or "esc to interrupt"
 // (Codex "Working (3s • esc to interrupt)", older Claude). While Claude streams text the spinner may be off screen,
 // so callers also look at the hook-driven state.
 func IsBusy(plain string) bool {
+	if _, attempt, _ := ClaudeRetry(plain); attempt > 0 {
+		return true
+	}
 	for _, line := range tail(trimEndLines(plain), busyTailLines) {
 		if busyLine(line) {
 			return true
@@ -68,7 +82,7 @@ var (
 	optionNumberRE  = re(`^\d+\.` + sp + `*`)
 	yesOptionRE     = re(`^1\.` + sp + `*Yes`)
 	// A dialog's last line: an input box never ends on one of these.
-	dialogFooterRE = re(`^` + sp + `*(?:ctrl\+g to edit|Esc to cancel|Enter to (?:select|confirm|continue))`)
+	dialogFooterRE = re(`^` + sp + `*(?:ctrl\+g to edit|Esc to cancel|Enter to (?:select|confirm|continue)|(?:.*·` + sp + `)?esc to cancel` + sp + `*$)`)
 	// Interstitial notice footer: "Enter to continue · Esc to cancel" or "Press Enter to continue".
 	continueFooterRE = re(`^` + sp + `*(?:Press` + sp + `+)?[Ee]nter to continue(?:` + sp + `*[·•]` + sp + `*[Ee]sc to cancel)?` + sp + `*$`)
 	escCancelRE      = re(`(?i)esc to cancel`)

@@ -12,10 +12,10 @@ setup:
   dot_prompt: sorting
   dot_person: Виктор
   files:
-    chats/Команда рассылки.md: "[1000000000320:10] 2026-12-05T16:12:30Z Рома: отчёт посмотрел, всё нормально\n[1000000000320:11] 2026-12-05T16:19:30Z Виктор (сам): хорошо\n"
+    chats/Команда рассылки.md: "[-1000000000320:10] 2026-12-05T16:12:30Z Рома: отчёт посмотрел, всё нормально\n[-1000000000320:11] 2026-12-05T16:19:30Z Виктор (сам): хорошо\n"
   run: 'mkdir -p ../../data/connectors && printf %s "{\"version\":1,\"connections\":[{\"id\":\"cxchats\",\"connector\":\"folder\",\"kind\":\"files\",\"name\":\"Чаты\",\"config\":{\"path\":\"$PWD/chats\",\"preset\":\"obsidian\"},\"account\":\"~/work/chats\",\"state\":\"ok\",\"createdAt\":\"2026-12-01T00:00:00Z\"}]}" > ../../data/connectors/connections.json'
 prompt: |
-  {"actor":"me","at":"2026-12-05T16:19:30Z","connection":"cxchats","ext":"1000000000320:11","facts":{"chat":"group","chat_name":"Команда рассылки"},"mine":true,"ref":"harnessly connector read cxchats file 'path=Команда рассылки.md'","source":"telegram-account","thread":"tg:-1000000000320","type":"chat.message"}
+  {"actor":"me","at":"2026-12-05T16:19:30Z","connection":"cxchats","ext":"-1000000000320:11","facts":{"chat":"group","chat_name":"Команда рассылки"},"mine":true,"ref":"harnessly connector read cxchats file 'path=Команда рассылки.md'","source":"telegram-account","thread":"tg:-1000000000320","type":"chat.message"}
 expect:
   - name: noise is closed quietly, with nothing to do
     called: 'fixture\.dot_(report|implicit_quiet)'

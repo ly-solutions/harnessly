@@ -1,6 +1,7 @@
 // The deck's runtime routes (`<platform>/design/deck/*`, cmd/runtime/routes_design_deck.go): every call the deck's
 // screens make, answered as read by ./wire. A refusal in the runtime's words is a thrown RuntimeError; the two refusals
 // a screen acts on (a patch the source moved under, a chunk out of order) come back as values instead.
+import type { IPageView } from '@/next/features/designly/page-view';
 import { platformPath, runtimePath } from '@/next/core/net/machine';
 import { RuntimeError, postJson, runtimeJson } from '@/next/core/net/runtime-json';
 import { t } from '@/next/i18n';
@@ -263,10 +264,12 @@ export const startDeckExport = async (
   publish?: boolean,
   /** A PDF or an HTML of this one board (its id or its path) instead of all of them. */
   board?: string,
+  /** The board as it stands on the person's screen. */
+  view?: IPageView,
 ): Promise<IDeckExportJob> =>
   must(
     readDeckExportJob(
-      await runtimeJson(m, deck('/export'), postJson({ artifact, format, rec, publish, board })),
+      await runtimeJson(m, deck('/export'), postJson({ artifact, format, rec, publish, board, view })),
     ),
   );
 

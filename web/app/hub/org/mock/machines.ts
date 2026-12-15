@@ -330,7 +330,8 @@ const summarize = (ms: OrgMachine[]): MachinesSummary => {
   };
 };
 
-export const machinesMock = (ctx: MockCtx): MachinesApi => {
+export const machinesMock = (ctx: MockCtx, trusted = new Set<string>()): MachinesApi => {
+  let requestedAt: number | null = null;
   const now = Date.now();
   const store = new Map<string, OrgMachine>(SEEDS.map((s) => [s.id, build(s, ctx.role, now)]));
   const access = new Map<string, MachineAccess>(
@@ -361,7 +362,8 @@ export const machinesMock = (ctx: MockCtx): MachinesApi => {
   };
   /** What a machine reports: all but a couple in order, so that the card's rarer states can be seen. */
   const setupOf = (m: OrgMachine): MachineSetup => ({
-    runtime: m.id === 'm3' ? 'needs_trust' : 'ready',
+    runtime: m.id === 'm3' && !trusted.has(m.id) ? 'needs_trust' : 'ready',
+    canTrust: m.id === 'm3' && ctx.role === 'admin' && !trusted.has(m.id),
     agents: [
       { provider: 'claude', installed: true, version: '2.1.4', login: 'in' },
       m.id === 'm4'
@@ -530,7 +532,32 @@ export const machinesMock = (ctx: MockCtx): MachinesApi => {
       await later(null, 700);
       store.delete(id);
     },
-    trustMachine: async () => later(undefined, 200),
+    trustMachine: async (id) => {
+      if (!setupOf(get(id)).canTrust) throw new OrgApiError('forbidden', '');
+      trusted.add(id);
+      return later(undefined, 200);
+    },
+    workspaceAccess: async (_signal, id) => {
+      if (id && (ctx.role !== 'member' || id !== 'm2')) throw new OrgApiError('forbidden', '');
+      if (id) requestedAt = Date.now();
+      return later(
+        ctx.role === 'member'
+          ? [
+              {
+                id: 'm2',
+                name: 'andrey-01',
+                state: 'needs_trust' as const,
+                ...(requestedAt
+                  ? {
+                      requestedAt: new Date(requestedAt).toISOString(),
+                      retryAt: new Date(requestedAt + 900_000).toISOString(),
+                    }
+                  : {}),
+              },
+            ]
+          : [],
+      );
+    },
     debugMachine: async () => later(undefined, 200),
     debugOpenings: async () => later([], 200),
     startAgentLogin: async (id, provider) => {

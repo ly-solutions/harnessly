@@ -435,6 +435,7 @@ Run only trusted cells. The machine agent treats notebook routes as terminal acc
 | `RUNTIME_CONNECTION_ADAPTERS_FILE`, `RUNTIME_DOC_ADAPTERS_FILE`, `RUNTIME_DOCUMENT_READER_PACKAGES`, `RUNTIME_MEMORY_ADAPTERS_FILE` | [connection adapters](connection-adapters.md), [document adapters](doc-adapters.md), [memory adapters](memory-adapters.md) |
 | `RUNTIME_MEMORY_LOCAL_FOLDERS`, `RUNTIME_MEMORY_SYNC_URL`, `AGENT_HUB_MEMORY` | [memory sync](hub/memory-sync.md) |
 | `RUNTIME_DELEGATE_FULL_CONTEXT` | [orchestration](agents/orchestration.md) |
+| `RUNTIME_CONNECT_URL`, `RUNTIME_CONNECT_RELEASES`, `RUNTIME_CONNECT_DOWNLOAD` | [Harnessly Connect](connect.md): the address a computer reaches the runtime at, the GitHub repository of the app's releases (default `ly-solutions/harnessly-connect`), a folder of release files instead |
 | `RUNTIME_IMAGEGEN_BIN`, `AGENT_EVAL_TOOL_DIRS`, `AGENT_EVAL_WORKSPACE`, `AGENT_HUB_EVAL` | [agent evals](agent-evals.md), [hub evals](hub/eval.md) |
 | `RUNTIME_DATA_MOVE`, `RUNTIME_DATA_MOVE_DELAY` | [the data move to the hub](migrations/0001-data-to-hub.md) |
 | `RUNTIME_UPDATE_MODE`, `RUNTIME_UPDATE_INTERVAL`, `RUNTIME_UPDATE_MIN_GAP`, `RUNTIME_DISK_ROOTS`, `RUNTIME_ENV_SETUP`, `AGENT_CLI_LOGINS_FILE`, `AGENT_HUB_SETUP` | [the machine](hub/machine.md) |
@@ -589,10 +590,9 @@ The runtime service must use `KillMode=process` to preserve the host on restart.
 | `RUNTIME_BROWSER_NICE` | priority of the agent browser's Chrome and Xvfb (`nice`), default `10` |
 | `RUNTIME_BROWSER_DOWNLOAD_LIMIT` | largest download in bytes, default 100 MiB; files land in the profile's `downloads/` (never `~/Downloads`), which holds up to five times the limit; `0` or `off` refuses downloads |
 
-The agent browser goes out only through its host's egress proxy (`--proxy-server`): it opens public addresses and the hosts of `RUNTIME_PREVIEW_PRIVATE_HOSTS`, and on `localhost` only this
-machine's dev servers (this user's listeners, not the runtime's, the machine agent's or `RUNTIME_RESERVED_PORTS`).
-Private networks, link-local addresses and the machine's own addresses (`RUNTIME_PREVIEW_SELF_IPS`) are refused,
-for every request of a page; a name is checked by the address it resolves to, and the proxy connects to that address.
+The agent browser keeps no network rule of its own: Chrome goes out with its own network settings, and what it reaches
+(private networks and every port of `localhost` included) is the deployment's network to decide. A proxy for it goes in
+`RUNTIME_BROWSER_CHROME_ARGS` (Chrome's `--proxy-server` and `--proxy-bypass-list`).
 A page opens only at `http(s)` or `about:blank`: `file:`, `chrome:`, `javascript:` and `data:` are refused for every
 client of the host. After an update the runtime replaces hosts of the previous build (`Host.hello`); with
 `RUNTIME_BROWSER=off` it closes the hosts already running.

@@ -1,0 +1,49 @@
+.hd-host .hd-picker {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  justify-content: space-between;
+  height: 38px;
+}
+.hd-picker > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hd-picker:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.hd-picker-pop {
+  z-index: 1000;
+}
+.hd-picker-menu {
+  min-width: var(--anchor-width);
+  max-width: min(420px, var(--available-width));
+  max-height: min(350px, var(--available-height));
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 5px;
+  border: 1px solid var(--hx-border-strong);
+  border-radius: 14px;
+  background: var(--hx-bg-raised);
+  box-shadow: var(--hx-shadow-overlay);
+  color: var(--hx-fg-1);
+  overflow-wrap: anywhere;
+}
+.hd-picker-menu [data-highlighted] {
+  background: var(--hx-bg-hover);
+  outline: 0;
+}
+.hd-host .set .hd-picker {
+  width: 220px;
+}
+@media (max-width: 680px) {
+  .hd-host .set:has(.hd-picker),
+  .hd-host .set.hd-link-field {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .hd-host .set .hd-picker {
+    width: 100%;
+  }
+}

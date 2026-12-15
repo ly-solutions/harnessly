@@ -1,6 +1,9 @@
 package screen
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // Aside is a screen of Claude Code the person opened in the terminal and left over the input box: a message from the
 // chat cannot go in while it is up, and Esc closes it without changing anything.
@@ -31,10 +34,20 @@ func ClaudeAside(plain string) Aside {
 		return AsideModel
 	case strings.Contains(footer, "to adjust") && strings.HasSuffix(footer, "Esc to cancel"):
 		return AsideEffort
-	case footer != "Esc to cancel":
+	// Claude Code 2.1.341: the pickers save with Enter and name the session in the footer.
+	case strings.HasSuffix(footer, "s to use this session only · enter to save · esc to cancel"):
+		if strings.Contains(footer, "to adjust") {
+			return AsideEffort
+		}
+		return AsideModel
+	case footer != "Esc to cancel" && footer != "esc to cancel":
 		return NoAside
 	}
-	for _, text := range tail(lines[:len(lines)-1], asideLines) {
+	above := tail(lines[:len(lines)-1], asideLines)
+	if footer == "esc to cancel" && !slices.Contains(above, "Login") {
+		return NoAside // Not /login's own dialog, which has its title since 2.1.341.
+	}
+	for _, text := range above {
 		if strings.HasPrefix(text, "Select login method:") || strings.HasPrefix(text, "Paste code here if prompted") {
 			return AsideLogin
 		}

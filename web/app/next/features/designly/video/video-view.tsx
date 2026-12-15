@@ -4,7 +4,7 @@
 // comments (video-comments.tsx). The deck's own parts serve a video too: «Стиль» is DeckStyle on /design/deck/settings,
 // «Поделиться» is the one dialog of every kind; DeckShare in its video variant only where the gateway has none. A phone gets the player and a list of scenes instead of the timeline.
 import { tourSignal } from '@/next/stores/tour';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useState, type ReactNode } from 'react';
 import type { ISiteAccess, ISiteMode, ISiteStage } from '@/next/features/designly/site-view';
 import type { MachineId } from '@/next/protocol/v2';
 import { t } from '@/next/i18n';
@@ -25,6 +25,7 @@ import { shareFormatsOf } from '@/next/features/designly/video/share-view';
 import { DOWNLOAD_UNIT, projectDownloads } from '@/next/features/designly/project-downloads';
 import VideoBar from '@/next/features/designly/video/video-bar';
 import VideoComments from '@/next/features/designly/video/video-comments';
+import { PhoneChatContext } from '@/next/features/designly/phone-chat';
 import VideoPanel, {
   VIDEO_TAB,
   type IVideoChatContext,
@@ -170,6 +171,7 @@ const VideoView = (props: IVideoViewProps) => {
   const { videoError = null } = props;
   const video = useVideo(id);
   const phone = useMedia(VIDEO_PHONE_QUERY);
+  const phoneChat = useContext(PhoneChatContext);
   const embed = pane !== undefined;
   const viewing = props.viewing === true;
 
@@ -412,7 +414,7 @@ const VideoView = (props: IVideoViewProps) => {
           badge={renderBadge(info)}
           onShare={onShare}
           shareOn={pop === POP.share}
-          onChatFull={chatFull}
+          onChatFull={phoneChat ? undefined : chatFull}
           downloads={[
             {
               id: 'mp4',

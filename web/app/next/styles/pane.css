@@ -1038,7 +1038,7 @@ input.hx-tbrowser__url:focus {
   color: var(--hx-fg-3);
   text-align: center;
 }
-/* The narrow chat layout is committed after the compositor slide completes. */
+/* The chat gets its final width before the compositor slide starts. */
 .hx-dock {
   transition: transform var(--hx-dur-xl) var(--hx-ease-in-out);
 }

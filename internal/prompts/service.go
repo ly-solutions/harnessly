@@ -854,8 +854,8 @@ func (s *Service) questionOnScreen(session string) bool {
 	if !ok {
 		return false
 	}
-	present, _ := screen.ChatAboutRow(plain)
-	return present
+	key, _ := screen.LeaveQuestionKey(plain)
+	return key != ""
 }
 
 // mayType says whether text may go into the tab's pane now. With the terminal on, always: what the pane holds is the

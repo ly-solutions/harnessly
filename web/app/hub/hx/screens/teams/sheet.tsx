@@ -231,7 +231,8 @@ const Inner = ({
               data-variant="primary"
               data-size="sm"
               data-busy={saving ? '1' : undefined}
-              aria-disabled={!changed}
+              aria-disabled={!changed || saving}
+              disabled={!changed || saving}
               onClick={() => void save()}
             >
               <span className="md-spin" aria-hidden="true" />

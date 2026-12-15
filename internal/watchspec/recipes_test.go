@@ -53,7 +53,7 @@ func TestRecipeBasketball(t *testing.T) {
 			"facts": map[string]any{"msg": "501", "poll_votes": votes, "poll_closed": closed}}
 	}
 	r := Run(ctx, c, Input{Event: poll("3,2", "false"), Now: t0}, Deps{})
-	if r.Outcome != OutcomeSkip || r.State["poll_msg"] != "501" || r.State["going"] != 3.0 {
+	if r.Outcome != OutcomeSkip || len(r.Actions) != 0 {
 		t.Fatalf("3 votes: %+v", r)
 	}
 	r = Run(ctx, c, Input{Event: poll("4,2", "false"), State: r.State, Now: t0}, Deps{})
@@ -70,19 +70,17 @@ func TestRecipeBasketball(t *testing.T) {
 	if r := Run(ctx, c, Input{Event: poll("2", "true"), Now: t0}, Deps{}); r.Outcome != OutcomeDone || len(r.Actions) != 0 {
 		t.Fatalf("closed: %+v", r)
 	}
-	// The fallback poll: without a known poll it waits; with one it reads the votes by the tool.
-	if r := Run(ctx, c, Input{State: map[string]any{"poll_msg": ""}, Now: t0}, Deps{}); r.Outcome != OutcomeSkip {
-		t.Fatalf("poll without a message: %+v", r)
+	// A second poll in this chat is independent. A local Telegram account
+	// has no managed hub call to use as a second source of votes.
+	other = poll("4,0", "false")
+	other["facts"].(map[string]any)["msg"] = "502"
+	if r := Run(ctx, c, Input{Event: other, Now: t0}, Deps{}); r.Outcome != OutcomeSkip || len(r.Actions) != 0 {
+		t.Fatal("other poll in the same chat")
 	}
-	f := &fakeCalls{reply: func(call Call) (any, error) {
-		if call.Tool != "poll" || call.Args["id"] != "501" {
-			t.Errorf("call %+v", call)
+	for _, step := range c.Spec.Steps {
+		if step.Call != nil {
+			t.Fatal("poll recipe requires an unverified connection")
 		}
-		return map[string]any{"options": []any{map[string]any{"text": "иду", "votes": 4.0}}, "closed": false}, nil
-	}}
-	r = Run(ctx, c, Input{State: map[string]any{"poll_msg": "501"}, Now: t0}, Deps{Call: f.call})
-	if r.Outcome != OutcomeFire || len(f.calls) != 1 {
-		t.Fatalf("poll fired: %+v", r)
 	}
 }
 

@@ -99,7 +99,7 @@ func TestSortingInsideCaseEditsTheSameCard(t *testing.T) {
 	links.online["m1"] = true
 	ctx := context.Background()
 	c := newCase(t, s, "ТЗ от лида: экспорт отчётов")
-	_, _ = s.AddCaseKeys(ctx, "u1", c.ID, []CaseKey{{KeyThread, "telegram:-1000000000701"}})
+	_, _ = s.AddCaseKeys(ctx, "u1", c.ID, []CaseKey{{KeyThread, "telegram:-1000000000701"}, {KeyIssue, "ABC-701"}})
 	_, _ = s.AddCaseFact(ctx, "u1", c.ID, CaseFact{Subject: "форматы", Text: "Форматы: CSV и PDF", SourceKind: "message", Confidence: 0.9}, "")
 	card, _ := s.AppendMessage(ctx, Message{UserID: "u1", Role: RoleDot, Body: "ТЗ: CSV и PDF до 15.12", WatchItemID: c.ID})
 	if _, err := s.patchCaseState(ctx, s.d.DB, c.ID, 0, casePatch{CardMessageID: &card.ID}); err != nil {
@@ -107,7 +107,7 @@ func TestSortingInsideCaseEditsTheSameCard(t *testing.T) {
 	}
 
 	text := "Созвон: PDF убираем, вместо него XLSX. Срок сдвигаем на 18.12."
-	ev := BusDeltaContext{EventID: "call-1", Type: "chat.message", Source: "telegram", Thread: "-1000000000701", Actor: "Лид",
+	ev := BusDeltaContext{EventID: "call-1", Type: "chat.message", Source: "telegram", Thread: "-1000000000701", Summary: "ABC-701", Actor: "Лид",
 		At: "2026-12-05T15:00:00Z", Facts: map[string]string{"chat": "private", "text": text}}
 	run, token := sortInCase(t, s, links, now, ev)
 	if run.WatchItemID != c.ID {
@@ -196,7 +196,7 @@ func TestSortingInsideCaseEditsTheSameCard(t *testing.T) {
 	}
 
 	// Nothing changed: no new card, the old one stays as it is.
-	ev3 := BusDeltaContext{EventID: "thanks-1", Type: "chat.message", Source: "telegram", Thread: "-1000000000701", Actor: "Лид",
+	ev3 := BusDeltaContext{EventID: "thanks-1", Type: "chat.message", Source: "telegram", Thread: "-1000000000701", Summary: "ABC-701", Actor: "Лид",
 		At: "2026-12-05T15:30:00Z", Facts: map[string]string{"chat": "private", "text": "спасибо 👍"}}
 	run3, token3 := sortInCase(t, s, links, now, ev3)
 	before := caseOf(t, s, c.ID)
@@ -213,5 +213,51 @@ func TestSortingInsideCaseEditsTheSameCard(t *testing.T) {
 	after := caseOf(t, s, c.ID)
 	if len(cardsOf(t, s, c.ID)) != 1 || len(after.Facts) != len(before.Facts) {
 		t.Fatalf("unchanged touched the case: cards %v facts %d→%d msg %+v", cardsOf(t, s, c.ID), len(before.Facts), len(after.Facts), m3)
+	}
+}
+
+func TestV14EndingTimeMarkCannotGuessOrCreate(t *testing.T) {
+	s, _, now, _ := setupDot(t)
+	ctx := context.Background()
+	c := newCase(t, s, "Active fixture")
+	run := WorkerRun{ID: "test-run", UserID: "u1", WatchItemID: c.ID, TriggerKind: TriggerDelta}
+	add := func(key string) CaseMark {
+		m, _, err := s.UpsertMark(ctx, "u1", c.ID, CaseMark{Key: key, EpisodeID: key, Kind: MarkDeadline, Label: "Оплатить счёт", At: now.Add(time.Hour).UnixMilli()}, "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	first := add("one")
+	check := func(it dotreport.Item, want bool) {
+		t.Helper()
+		it.Status = "done"
+		it.Kind = "deadline"
+		err := s.applyMarkItem(ctx, run, c.ID, it, "event", "demo", *now)
+		if (err == nil) != want {
+			t.Fatalf("mark %+v: %v", it, err)
+		}
+	}
+	check(dotreport.Item{Key: "no-such-id", Label: first.Label}, false)
+	check(dotreport.Item{EpisodeID: "different", Key: first.Key}, false)
+	check(dotreport.Item{Text: "Проверка совсем другого счёта"}, false)
+	second := add("two")
+	check(dotreport.Item{Label: first.Label}, false)
+	check(dotreport.Item{Key: second.ID, Text: "отменено"}, true)
+	current := caseOf(t, s, c.ID)
+	for _, m := range current.Marks {
+		if m.ID == first.ID && m.Status != MarkFuture || m.ID == second.ID && m.Status != MarkDone {
+			t.Fatal(m.ID, m.Status)
+		}
+	}
+	if got := s.findLayerCase(ctx, run, "Never opened", nil, false); got != "" {
+		t.Fatalf("created an empty case %s", got)
+	}
+	if got := s.findLayerCase(ctx, run, c.Title, nil, false); got != c.ID {
+		t.Fatal("no exact case")
+	}
+	newCase(t, s, c.Title)
+	if got := s.findLayerCase(ctx, run, c.Title, nil, false); got != "" {
+		t.Fatal("ambiguous title closed a mark")
 	}
 }

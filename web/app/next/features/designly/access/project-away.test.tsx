@@ -8,7 +8,7 @@ afterEach(cleanup);
 
 it('names the reason and the owner, and leads back', () => {
   const onBack = vi.fn();
-  render(<ProjectAway why={AWAY.silentNoCopy} ownerName="Анна" onBack={onBack} />);
+  render(<ProjectAway why={AWAY.silentNoCopy} ownerName="Анна" onBack={onBack} onRetry={vi.fn()} />);
   const card = screen.getByRole('status');
   expect(card.textContent).toContain(t('next.access.away.silentNoCopy.title'));
   expect(card.textContent).toContain(t('next.access.owner', { name: 'Анна' }));

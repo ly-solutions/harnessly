@@ -338,6 +338,7 @@ func pending(k wire.MessageStateKind) bool {
 
 // Draft is a message to queue, checked and resolved by the caller (its attachments uploaded and found).
 type Draft struct {
+	KeepQueue   bool
 	ClientID    string
 	Text        string
 	Attachments []wire.AttachmentRef
@@ -390,7 +391,9 @@ func (b *Box) Send(d Draft, agent wire.AgentState, now time.Time) (Change, wire.
 	b.recs[d.ClientID] = r
 	if d.Mode == wire.ModeNow || d.Mode == wire.ModeSteer {
 		// «Сразу» while messages wait: they go with it as one message, theirs first, so nothing is held up behind it.
-		b.gather(&ch, r, now)
+		if !d.KeepQueue {
+			b.gather(&ch, r, now)
+		}
 		b.pushUrgent(d.ClientID, d.Mode)
 	} else {
 		at := len(b.items)

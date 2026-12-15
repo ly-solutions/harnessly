@@ -66,10 +66,13 @@ export const noteLeft = async (
   written: Promise<IHandWritten> | null,
   style: IStyleEdit,
   look: IPicked['look'],
+  /** Words are on the way (the voice is being written down): the note stays for them. */
+  voiced = false,
 ): Promise<INoteLeft | null> => {
   const done = written ? await written : null;
   const left = done?.ok ? NO_EDIT : style;
-  if (!text && !hasEdit(left)) return null;
+  // A block picked and attached with nothing said is a note of its own; the hand's saved changes alone are not.
+  if (!text && !hasEdit(left) && written && !voiced) return null;
   const saved = done?.ok
     ? [
         done.words ? `text: «${plainWords(done.words.now)}» (was «${plainWords(done.words.was)}»)` : '',

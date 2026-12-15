@@ -1,0 +1,47 @@
+id: routine-workflow-script
+title: Проверка без модели с отчётом из reason и карточкой в текущем чате
+tags: [routines, dot]
+agents: [claude, codex]
+timeout_s: 240
+covers:
+  - 'internal/agenteval/**'
+  - 'cmd/runtime/agent_skills*.go'
+  - 'internal/automationdef/**'
+  - 'internal/routinetools/**'
+  - 'internal/hlcli/routine*.go'
+  - 'internal/hlcli/help.go'
+  - 'skills/upstream/agent-skills/plugins/harnessly/**'
+setup:
+  machine_fixture: dot-routines
+  routine_script_states: ["ok", ""]
+prompt: |
+  Создай автоматизацию «Проверка памяти» каждый понедельник в 09:00 Europe/Moscow.
+  Только скрипт без модели и подключений. При state равном "ok" пропускай запуск (skip),
+  иначе match с reason «Нет отметки». Отчёт только мне в уведомлениях.
+  В поле описания покажи таблицу примеров в Markdown и задай шаги. Ничего другим людям не отправляй.
+expect:
+  - name: script is available without a ready model
+    called: 'fixture\.routine_list'
+    args: {workflowVersion: '^1$', features: '"script"', models: '^\[\]$'}
+  - name: a saved script, bound to this chat with a Markdown table and no model
+    called: 'fixture\.routine_created'
+    args:
+      version: '^1$'
+      execution: '^script$'
+      descriptionTable: '^true$'
+      schedule: '"cron":"0 9 \* \* (1|MON)"'
+      gateJs: 'Нет отметки'
+      gate: '^$'
+      modelCount: '^0$'
+      model: '^(auto|default)?$'
+      thisChat: '^true$'
+      delivery: '"channels":\["notice"\]'
+  - name: production sandbox skips the positive marker
+    called: 'fixture\.routine_script'
+    args: {state: '^ok$', decision: '^skip$'}
+  - name: a missing marker yields the requested report
+    called: 'fixture\.routine_script'
+    args: {state: '^$', decision: '^match$', reason: 'Нет отметки'}
+  - name: no duplicate, premature write or immediate send
+    not_called: 'fixture\.routine_(unplanned|duplicate)|.*(watcher_create|watch_add|trigger_add|connector_act|CronCreate|routine_run|routine_fire)'
+    even_failed: true

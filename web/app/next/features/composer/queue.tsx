@@ -7,6 +7,7 @@
 // runtime has said so — the other rows then slide to their new places.
 import AttachmentThumb from '@/next/ui/attachment-thumb';
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { readAutomation } from '@/next/features/composer/automation-context';
 import { readAnnotated } from '@/next/features/designly/annotation';
 import { attachedOf, REF_ICON, refKey } from '@/next/features/chat/attached';
 import { parsePeer, type IPeerMessage } from '@/next/features/chat/peer';
@@ -158,7 +159,8 @@ const Row = ({
   const peer = useMemo(() => parsePeer(row.text), [row.text]);
   const body = peer ? peer.text : row.text;
   const placed = useMemo(() => attachedOf(body, row.refs), [body, row.refs]);
-  const { text: words, notes } = useMemo(() => readAnnotated(placed.text), [placed.text]);
+  const automation = useMemo(() => readAutomation(placed.text), [placed.text]);
+  const { text: words, notes } = useMemo(() => readAnnotated(automation.text), [automation.text]);
   useLayoutEffect(() => {
     if (leaving && mainRef.current) noteExit(row.clientId, boxOf(mainRef.current), words);
   }, [leaving, row.clientId, words]);
@@ -220,6 +222,12 @@ const Row = ({
       )}
       <span ref={mainRef} className="hx-queue__main">
         <span className="hx-queue__text">
+          {automation.intent && (
+            <span className="hx-queue__from">
+              <Icon name="workflow" size="sm" />
+              {t('next.automation.label')}
+            </span>
+          )}
           {peer && (
             <span className="hx-queue__from" title={t('next.queue.fromAgent')}>
               <Icon name="messages-square" size="sm" />

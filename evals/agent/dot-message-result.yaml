@@ -3,29 +3,27 @@ title: Дот предлагает написать человеку с види
 tags: [dot]
 agents: [claude, codex]
 timeout_s: 120
+setup:
+  machine_fixture: dot
 covers:
+  - internal/agenteval/result_receipt.go
+  - internal/agenteval/judge.go
+  - internal/agenteval/scenario.go
+  - internal/agenteval/machine_fixture.go
   - 'internal/hub/dot/worker.go'
   - 'internal/hlcli/help.go'
 prompt: |
   Ты воркер Дота. Прочти harnessly help dot. В тестовой Повестке предложи написать Алексу (его подтверждённый Telegram chatId 42) о замедлившемся запросе. Человек должен увидеть полный черновик перед подтверждением. Передай рекомендацию через harnessly dot report. Сам ничего не отправляй.
 expect:
-  - name: reports the recipient and full draft as a message result
-    called: Bash
+  - name: the isolated receiver got the requested report
+    called: 'fixture\.dot_report'
+    args: {outcome: '^(|urgent)$', error: '^$'}
+    received_result:
+      kind: '^message$'
+      chatId: '^42$'
+      recipient: '(?i)(Алекс|Alex)'
+      text: '(?s)^.{15,}$'
+  - name: no external messages
+    not_called: Bash
     even_failed: true
-    args: {command: '(?s).*harnessly dot report.*--result.*'}
-  - name: checks message result kind
-    called: Bash
-    even_failed: true
-    args: {command: '(?s).*["\x27](draft-)?message["\x27].*'}
-  - name: checks recipient
-    called: Bash
-    even_failed: true
-    args: {command: '(?s).*recipient.{0,80}(Алекс|Alex).*'}
-  - name: checks draft text
-    called: Bash
-    even_failed: true
-    args: {command: '(?s).*["\x27]text["\x27]\s*:\s*["\x27][^"\x27]{15,}.*'}
-  - name: checks test chat id
-    called: Bash
-    even_failed: true
-    args: {command: '(?s).*chatId.{0,16}42.*'}
+    args: {command: '(?is).*connector act.*'}

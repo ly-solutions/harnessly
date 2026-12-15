@@ -53,7 +53,7 @@ func TestPermissionsOff(t *testing.T) {
 		t.Fatalf("an app with rules goes live: %q", needs)
 	}
 	l := &Launcher{Registry: reg, RequireWall: true}
-	if words, err := l.wall([]string{"acme.cash"}, nil, false, nil); err != nil || words != "" {
+	if words, err := l.wall([]string{"acme.cash"}, nil, false, nil, ""); err != nil || words != "" {
 		t.Fatalf("no wall is required: %q %v", words, err)
 	}
 	// The switch writes no grant: with the permissions back on the install waits for the person.
@@ -82,7 +82,7 @@ func TestPermissionsOn(t *testing.T) {
 		t.Fatal("the rules come with a launch")
 	}
 	l := &Launcher{Registry: reg, RequireWall: true}
-	if _, err := l.wall([]string{"acme.cash"}, nil, false, nil); err == nil {
+	if _, err := l.wall([]string{"acme.cash"}, nil, false, nil, ""); err == nil {
 		t.Fatal("a required wall the runtime cannot make refuses the launch")
 	}
 }

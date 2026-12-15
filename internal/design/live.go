@@ -1,7 +1,9 @@
 package design
 
 import (
+	"encoding/json"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
 
@@ -72,7 +74,13 @@ func (l *Library) QueueControl(ref string, c Control) {
 	if s.pending == nil {
 		s.pending = map[string]pendingControl{}
 	}
-	s.pending[ref] = pendingControl{c: c, at: time.Now()}
+	now := time.Now()
+	for key, pending := range s.pending {
+		if now.Sub(pending.at) >= PendingControlFor {
+			delete(s.pending, key)
+		}
+	}
+	s.pending[ref] = pendingControl{c: c, at: now}
 }
 
 var liveLogKinds = map[string]bool{"error": true, "rejection": true, "longtask": true, "slow": true}
@@ -112,9 +120,15 @@ func (l *Library) LiveLog(artifact string) []LiveLogEntry {
 	return append([]LiveLogEntry{}, s.logs[artifact]...)
 }
 
-// RecordState keeps what a page says it shows (JSON of at most 4000 characters).
+const stateMax = 64 << 10
+
+// RecordState keeps what a page says it shows (JSON of at most stateMax).
 func (l *Library) RecordState(ref string, raw *string) bool {
-	if raw == nil || *raw == "" || jscompat.Len(*raw) > 4000 {
+	return l.recordPageState([]string{ref}, raw)
+}
+
+func (l *Library) recordPageState(keys []string, raw *string) bool {
+	if raw == nil || *raw == "" || len(*raw) > stateMax {
 		return false
 	}
 	v, err := jsvalue.Parse([]byte(*raw))
@@ -124,7 +138,12 @@ func (l *Library) RecordState(ref string, raw *string) bool {
 	s := &l.live
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.states[ref] = DesignState{At: nowMs(), State: v}
+	st := DesignState{At: nowMs(), State: v}
+	for i, key := range keys {
+		if i == 0 || len(s.listeners[key]) > 0 {
+			s.states[key] = st
+		}
+	}
 	return true
 }
 
@@ -180,6 +199,26 @@ func ParseControl(raw any) *Control {
 	return c
 }
 
+// Project changes are shared. A pane subscribes separately to commands
+// addressed to its chat and to its current board within that chat.
+func controlKey(ref, chat, board string) string {
+	if chat == "" {
+		return ref
+	}
+	return ref + "\x00" + chat + "\x00" + board
+}
+
+func controlKeys(ref, chat, board string) []string {
+	keys := []string{ref}
+	if sessionRe.MatchString(chat) {
+		keys = append(keys, controlKey(ref, chat, ""))
+		if board != "" && len(board) <= 1024 {
+			keys = append(keys, controlKey(ref, chat, board))
+		}
+	}
+	return keys
+}
+
 // OnControl hears the commands for a design's pages until the returned func is called.
 func (l *Library) OnControl(ref string, fn func(Control)) func() {
 	s := &l.live
@@ -210,6 +249,9 @@ func (l *Library) OnControl(ref string, fn func(Control)) func() {
 		delete(s.listeners[ref], id)
 		if len(s.listeners[ref]) == 0 {
 			delete(s.listeners, ref)
+			if strings.ContainsRune(ref, 0) {
+				delete(s.states, ref)
+			}
 		}
 	}
 }
@@ -253,4 +295,77 @@ func (l *Library) HasPages(ref string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return len(s.listeners[ref]) > 0
+}
+
+// The wait for the person's page to say what it shows after a command.
+const (
+	confirmWait = 4 * time.Second
+	confirmLook = 100 * time.Millisecond
+)
+
+// ConfirmControl waits until a page reports, after since, that it shows the settings of a command. answered is whether
+// any page reported at all; notSet are the settings no report has at the asked value.
+func (l *Library) ConfirmControl(ref string, c Control, since int64) (answered bool, notSet []string) {
+	for end := time.Now().Add(confirmWait); ; time.Sleep(confirmLook) {
+		if st := l.State(ref); st != nil && st.At > since {
+			if c.Panel == "show" && !visibleBoard(st.State, ref) {
+				continue
+			}
+			answered = true
+			notSet = settingsMissing(st.State, c.Props)
+			if len(notSet) == 0 {
+				return true, nil
+			}
+		}
+		if time.Now().After(end) {
+			return answered, notSet
+		}
+	}
+}
+
+// Only a fresh report from the requested visible board can confirm a show.
+func visibleBoard(state any, key string) bool {
+	o, ok := state.(*jsvalue.Object)
+	if !ok {
+		return false
+	}
+	open, _ := o.Get("open")
+	if open != true {
+		return false
+	}
+	board := o.Object("board")
+	if board == nil || board.String("path") == "" {
+		return false
+	}
+	parts := strings.Split(key, "\x00")
+	return len(parts) < 3 || parts[2] == "" || board.String("path") == parts[2]
+}
+
+func settingsMissing(state any, props *jsvalue.Object) []string {
+	if props == nil {
+		return nil
+	}
+	var shown struct {
+		Controls []struct {
+			Name  string `json:"name"`
+			Value any    `json:"value"`
+		} `json:"controls"`
+		Rest string `json:"rest"`
+	}
+	if json.Unmarshal(jsvalue.Stringify(state, ""), &shown) != nil {
+		return props.Keys()
+	}
+	has := map[string]string{}
+	for _, v := range shown.Controls {
+		has[v.Name] = jscompat.String(v.Value)
+	}
+	var out []string
+	for _, k := range props.Keys() {
+		v, ok := has[k]
+		// A short report names only the settings that differ from the board's own.
+		if ok && v != jscompat.String(get(props, k)) || !ok && shown.Rest == "" {
+			out = append(out, k)
+		}
+	}
+	return out
 }

@@ -86,6 +86,22 @@ func TestPreviewByPathEndToEnd(t *testing.T) {
 	if opened.code != 200 || !o.ByPath || !strings.HasPrefix(prefix, "/agents/__pv/1-") || o.EnterURL != o.Origin+"/users/7?x=1" {
 		t.Fatalf("open: %d %s", opened.code, opened.body)
 	}
+	// An offered path key can never be retargeted or extended to a neighbour.
+	browserOpen := func(previous, extra string) string {
+		req := strings.TrimSuffix(body, "}") + `,"previousPathOrigin":"` + previous + `"` + extra + "}"
+		a := do("POST", base+"/api/preview/open", req, page)
+		var out struct{ Origin string }
+		if json.Unmarshal([]byte(a.body), &out) != nil || out.Origin == "" {
+			t.Fatal("browser open failed", a.code)
+		}
+		return out.Origin
+	}
+	browser := browserOpen("", "")
+	if browserOpen(browser, "") != browser || browserOpen(browser, `,"neighbours":[5173]`) == browser ||
+		browserOpen(o.Origin, "") == o.Origin || browserOpen("", "") == browser {
+		t.Fatal("path cache crossed slot boundaries")
+	}
+
 	// A site (a stand) goes by path as well, in a site slot, sandboxed like a dev server.
 	site := do("POST", base+"/api/preview/open", `{"target":{"kind":"url","origin":"https://example.com"},"slot":7,"path":"/adminpanel"}`, page)
 	var so struct {
@@ -116,6 +132,16 @@ func TestPreviewByPathEndToEnd(t *testing.T) {
 	if doc.code != 200 || !strings.Contains(doc.body, "dev page at /users/7?x=1") || !strings.Contains(csp, "sandbox allow-scripts") ||
 		strings.Contains(csp, "allow-same-origin") {
 		t.Fatalf("page: %d %q %s", doc.code, csp, doc.body)
+	}
+	if !strings.Contains(csp, "frame-ancestors ") {
+		t.Fatalf("outer frame lost its framing policy: %s", csp)
+	}
+	nested := do("GET", o.Origin+"/inner.html", "", http.Header{"Sec-Fetch-Dest": {"iframe"}, "Sec-Fetch-Site": {"cross-site"}, "Sec-Fetch-Mode": {"navigate"}})
+	innerPolicy := strings.Join(nested.header.Values("Content-Security-Policy"), "; ")
+	if nested.code != 200 || !strings.Contains(nested.body, "dev page at /inner.html") ||
+		strings.Contains(innerPolicy, "frame-ancestors") || !strings.Contains(innerPolicy, "sandbox allow-scripts") ||
+		strings.Contains(innerPolicy, "allow-same-origin") || nested.header.Get("X-Frame-Options") != "" {
+		t.Fatalf("nested frame: %d %q", nested.code, innerPolicy)
 	}
 	for _, want := range []string{`<base href="` + prefix + `/">`, `href="` + prefix + `/app.css"`, `src="` + prefix + `/main.js"`,
 		`src="` + prefix + `/__tk/bridge.js"`, `data-prefix="` + prefix + `"`} {

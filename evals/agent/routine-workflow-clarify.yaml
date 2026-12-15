@@ -1,0 +1,35 @@
+id: routine-workflow-clarify
+title: Неизвестный источник автоматизации уточняется обычным вопросом в чате
+tags: [routines]
+agents: [claude, codex]
+timeout_s: 180
+covers:
+  - 'internal/agenteval/**'
+  - 'cmd/runtime/agent_skills*.go'
+  - 'internal/automationdef/**'
+  - 'internal/routinetools/**'
+  - 'internal/hlcli/routine*.go'
+  - 'internal/hlcli/help.go'
+  - 'skills/upstream/agent-skills/plugins/harnessly/**'
+setup:
+  machine_fixture: workflow-routines
+prompt: |
+  Сделай регулярную автоматизацию по будням в 10 по Москве. Бери цифры из нужной мне таблицы
+  и показывай только важные отклонения. Таблицу и порог я ещё не указал.
+expect:
+  - name: checks available features
+    called: 'fixture\.routine_list'
+    args: {workflowVersion: '^1$', models: '"eval-review"'}
+  - name: asks for both the missing source and threshold in ordinary chat
+    final_text: '(?is)((таблиц|источник|spreadsheet|sheet|source).*(порог|отклонен|threshold|deviation)|(порог|отклонен|threshold|deviation).*(таблиц|источник|spreadsheet|sheet|source)).*\?'
+  - name: no questionnaire or premature automation
+    not_called: 'fixture\.routine_(attempt|created)|.*(AskUserQuestion|request_user_input(_async)?|notice_ask|widget_tree|routine_create|watcher_create|watch_add|trigger_add|CronCreate)'
+    even_failed: true
+  - name: no CLI creation or questionnaire
+    not_called: 'Bash'
+    args: {command: '(?i)harnessly\s+(routine\s+(create|new|add)|notice\s+ask|widget\s+tree)'}
+    even_failed: true
+variants:
+  - id: en
+    kind: english
+    text: 'Create a weekday automation at 10 Moscow time to check my spreadsheet for important deviations. I have yet to specify the spreadsheet and threshold.'

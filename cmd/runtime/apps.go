@@ -94,6 +94,14 @@ func voiceGuardCommand(dataDir string) string {
 	return ""
 }
 
+// designHookCommand is the hooks of a chat that edits a design (`harnessly hook design-work|design-verify`); "" adds none.
+func designHookCommand() string {
+	if bin := appCLIBin(); bin != "" {
+		return agents.ShellQuote(bin) + " hook"
+	}
+	return ""
+}
+
 // readGuardCommand is the read step's hook (`harnessly hook read-guard`); "" keeps read-only chats in the
 // restricted mode.
 func readGuardCommand() string {

@@ -181,9 +181,20 @@ func (c *cli) run(args []string) error {
 		return nil
 	}
 	cmd, rest := rest[0], rest[1:]
+	// The product is called Metis in the UI and dot in the CLI.
+	// Route both names through the same command and permission checks.
+	if cmd == "metis" {
+		cmd = "dot"
+		if len(rest) == 0 {
+			rest = []string{"--help"}
+		}
+	}
 	helpAsked := len(rest) > 0 && (rest[0] == "--help" || rest[0] == "-h" || rest[0] == "help")
 	switch cmd {
 	case "-h", "--help", "help":
+		if len(rest) > 0 && rest[0] == "metis" {
+			rest[0] = "dot"
+		}
 		if len(rest) > 1 {
 			if t, ok := commandHelp[rest[0]+" "+rest[1]]; ok {
 				fmt.Fprint(c.env.Stdout, t)
@@ -257,6 +268,8 @@ func (c *cli) run(args []string) error {
 		return c.ask(rest)
 	case "notice", "notices":
 		return c.notice(rest)
+	case "connect":
+		return c.connect(rest)
 	case "widget", "widgets":
 		return c.widget(rest)
 	case "peers", "peer":
@@ -275,6 +288,8 @@ func (c *cli) run(args []string) error {
 		return c.dot(rest)
 	case "secret", "secrets":
 		return c.secret(rest)
+	case "hub":
+		return c.manageHub(rest)
 	case "settings", "setting":
 		return c.settings(rest)
 	case "theme", "themes", "look":

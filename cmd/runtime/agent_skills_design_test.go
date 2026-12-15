@@ -44,7 +44,7 @@ func TestWorkspacePromptDrawsMockupsInSinopia(t *testing.T) {
 	for _, agent := range []string{"Claude Code", "Codex"} {
 		p := workspacePromptText(agent, integrations.Config{})
 		for _, want := range []string{"harnessly design new", "DCLogic", "data-props", "http.server", "harnessly design panel <project> show --board",
-			"--kit <id>", "kit_component", "component-from-global-scope", "Сделать то же доской Sinopia?"} {
+			"Open the target before the first edit", "design claim <project>", "Leave the starter file intact", "harnessly design check", "--kit <id>", "kit_component", "component-from-global-scope", "Сделать то же доской Sinopia?"} {
 			if !strings.Contains(p, want) {
 				t.Errorf("%s prompt lacks %q", agent, want)
 			}

@@ -21,6 +21,7 @@ type Options struct {
 	// ("" = storelink.DefaultProfileState).
 	State string
 	// LocalKeys are settings keys that stay on the machine besides filesync.DefaultLocalKeys ("env.MY_ROOT").
+	Portable  bool
 	LocalKeys []string
 	// Claude is the CLI the plugins are installed with ("" = claude on PATH).
 	Claude string
@@ -67,8 +68,12 @@ func Run(ctx context.Context, o Options) {
 			return
 		}
 	}
+	keys := filesync.DefaultLocalKeys
+	if o.Portable {
+		keys = filesync.PortableLocalKeys
+	}
 	codec := &filesync.ProfileCodec{Home: strings.TrimRight(o.Home, "/"), Workspace: strings.TrimRight(o.Workspace, "/"),
-		LocalKeys: append(append([]string(nil), filesync.DefaultLocalKeys...), o.LocalKeys...)}
+		LocalKeys: append(append([]string(nil), keys...), o.LocalKeys...)}
 	codec.SetKey(key)
 	rec := &Reconciler{Home: o.Home, Claude: o.Claude, Log: log.With("part", "plugins")}
 	kick := make(chan struct{}, 1)

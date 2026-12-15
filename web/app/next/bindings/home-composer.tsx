@@ -1,6 +1,8 @@
 // The start page's field: the first message creates a conversation on the active machine and opens it (spec §3,
 // conversation.create with `first`). The field is busy-free and the words stay in it until the machine has created
 // the chat; if it refuses, they are still there and the reason is on screen.
+import { automationIntents, useAutomationIntent } from '@/next/stores/automation-intent';
+import { automationOverhead, withAutomation } from '@/next/features/composer/automation-context';
 import { uploadSrc } from '@/next/commands/uploads';
 import { AttachmentSrc } from '@/next/ui/attachment-thumb';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -36,6 +38,7 @@ import type { Conversation, ConvId, MachineId } from '@/next/protocol/v2';
 import { clearDraft, NEW_CHAT } from '@/next/stores/drafts';
 import { queueChat } from '@/next/commands/queued-chats';
 import { beginStartingChat, startingChatFailed, startingChatMade } from '@/next/commands/starting-chats';
+import { newChatChoiceStore } from '@/next/stores/new-chat';
 import { createStore, useStore } from '@/next/core/store';
 import { useDraftField } from '@/next/bindings/use-draft';
 import { useFieldStash } from '@/next/bindings/use-stash';
@@ -46,7 +49,7 @@ import {
   useMentions,
   withMentions,
 } from '@/next/stores/mentions';
-import { agyBridged, DEFAULT_LIMITS, limitsOf } from '@/next/stores/machines';
+import { useMachine, agyBridged, DEFAULT_LIMITS, limitsOf } from '@/next/stores/machines';
 import { useVoice } from '@/next/bindings/use-voice';
 import VoiceStart from '@/next/features/voice-live/voice-start';
 import { askVoiceStart } from '@/next/features/voice-live/field';
@@ -159,6 +162,9 @@ const HomeComposer = ({
   above = null,
   below = null,
 }: IHomeComposerProps) => {
+  const automation = useAutomationIntent(NEW_CHAT);
+  const intent = automation.intent;
+  const adminOnly = useMachine(machine)?.machine.mine === false;
   const enterSends = useEnterSends();
   // Arriving with something taken from the Apps screen, the person goes on in the field.
   const field = useRef<HTMLTextAreaElement>(null);
@@ -189,7 +195,12 @@ const HomeComposer = ({
   // A talk on the voice has its bar at the top of the screen: the switch gives it the place.
   const voiceNow = useVoiceNow();
   const plainTalk = kind === CHAT_KIND.talk && gptExtra !== null;
-  useKindKey(field, kind, setChatKind);
+  const changeKind = (next: typeof kind) => {
+    if (waiting.current) updateWait(null);
+    if (next === CHAT_KIND.talk) automationIntents.delete(NEW_CHAT);
+    setChatKind(next);
+  };
+  useKindKey(field, kind, changeKind);
   // The apps picked in «+» for the chat to be: turned on in it as soon as the machine has made it.
   const [apps, setApps] = useState<string[]>([]);
   const mentions = useMentions(NEW_CHAT);
@@ -202,7 +213,7 @@ const HomeComposer = ({
   /** The next submit is the voice button's (VoiceStart): it starts the talk in the chat it makes. */
   const talkRef = useRef(false);
   useEffect(() => {
-    if (mentions.length > 0) field.current?.focus();
+    if (mentions.length > 0 || intent) field.current?.focus();
     // Only on arrival: a chip added or removed later leaves the focus where the person put it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -221,7 +232,16 @@ const HomeComposer = ({
   // Several models for one prompt (a beta function): the pill's choice and its companions.
   const { multiModel } = useBeta();
   const [more, setMore] = useState<IModelChoice[]>([]);
-  const companions = useMemo(() => (multiModel ? more : []), [multiModel, more]);
+  const requested = useStore(newChatChoiceStore);
+  // A launch from Settings targets exactly one account, even with a multi-model draft open.
+  if (requested && requested.machine === machine && more.length > 0) setMore([]);
+  useEffect(() => {
+    if (!requested || requested.machine !== machine || newChatChoiceStore.get() !== requested) return;
+    newChatChoiceStore.set(null);
+    setChatKind(CHAT_KIND.task);
+    onPick(requested.choice);
+  }, [requested, machine, onPick]);
+  const companions = useMemo(() => (multiModel && !intent ? more : []), [multiModel, more, intent]);
   const multi = useMemo(() => {
     if (!multiModel || !choice) return undefined;
     const chosen = [choice, ...more];
@@ -239,7 +259,7 @@ const HomeComposer = ({
     if (!choice || choiceKey(next) !== choiceKey(choice)) setMore([]);
     onPick(next);
   };
-  const limits = useAgentLimits(machine, limitsOwnerOf(choice));
+  const limits = useAgentLimits(machine, limitsOwnerOf(choice), choice?.model);
   const allLimits = useMachineLimits(machine);
   const accounts = useProviderAccounts({
     provider: choice?.provider ?? null,
@@ -295,6 +315,7 @@ const HomeComposer = ({
           toast(t('next.queuedChat.notQueued'), { tone: 'error' });
           return;
         }
+        automationIntents.delete(NEW_CHAT);
         clearDraft(NEW_CHAT);
         clearMentions(NEW_CHAT);
         uploads.reset();
@@ -333,11 +354,16 @@ const HomeComposer = ({
         return;
       }
       const written = queued?.text ?? (read() || text);
+      if (intent && adminOnly) {
+        toast(t('next.automation.unavailable'), { tone: 'warning' });
+        return;
+      }
+      if (intent && !written.trim() && !uploads.ready.length && !refs.length && !mentions.length) return;
       const message = queued ?? {
         text: written,
         talk,
         first: {
-          text: applyAgyMode(withMentions(mentions, written.trim()), choice),
+          text: applyAgyMode(withAutomation(withMentions(mentions, written.trim()), intent), choice),
           attachments: [...uploads.ready],
           refs: [...refs],
         },
@@ -435,6 +461,7 @@ const HomeComposer = ({
               failed();
               return;
             }
+            automationIntents.delete(NEW_CHAT);
             clearDraft(NEW_CHAT);
             clearMentions(NEW_CHAT);
             uploads.reset();
@@ -463,6 +490,7 @@ const HomeComposer = ({
         });
         void created.conversation.then((id) => {
           if (!id) return;
+          automationIntents.delete(NEW_CHAT);
           clearDraft(NEW_CHAT);
           clearMentions(NEW_CHAT);
           uploads.reset();
@@ -476,6 +504,8 @@ const HomeComposer = ({
     },
     [
       machine,
+      intent,
+      adminOnly,
       creating,
       cwd,
       projectId,
@@ -598,7 +628,7 @@ const HomeComposer = ({
         {above}
         <div className="hx-enter" data-enter="up" data-eb="520" data-ed="700">
           {/* The switch stands at the top of the stage, in the middle (kind-switch.tsx «top»), not over the field. */}
-          {gptExtra && !voiceNow && <KindSwitch value={kind} onChange={setChatKind} top />}
+          {gptExtra && !voiceNow && <KindSwitch value={kind} onChange={changeKind} top />}
           <DockBar
             notice={voiceNotice ?? (allMachinesOff ? NO_MACHINES : signIn && !plainTalk ? SIGN_IN : null)}
           />
@@ -610,6 +640,17 @@ const HomeComposer = ({
             onSubmit={submitCurrent}
             sending={isWaiting}
             sendStatus={isWaiting ? t('next.newChat.waitingToSend') : undefined}
+            automation={
+              plainTalk || (adminOnly && !intent)
+                ? undefined
+                : {
+                    ...automation,
+                    toggle: () => {
+                      updateWait(null);
+                      automation.toggle();
+                    },
+                  }
+            }
             mode="new"
             onStop={() => Promise.resolve()}
             placeholder={plainTalk ? t('next.kind.talkPlaceholder') : undefined}
@@ -623,11 +664,11 @@ const HomeComposer = ({
                     locked: false,
                     onChange: onPickOne,
                     mediaMachine: machine,
-                    multi,
+                    multi: intent ? undefined : multi,
                     machine: machines,
                     accounts,
                     allLimits,
-                    extra: gptExtra,
+                    extra: intent ? null : gptExtra,
                   }
                 : null
             }
@@ -654,10 +695,12 @@ const HomeComposer = ({
             }
             onRemoveAttachment={uploads.onRemove}
             onRetryAttachment={uploads.onRetry}
-            tools={<VoiceStart machine={machine} busy={creating || isWaiting} onStart={startTalk} />}
+            tools={
+              !intent && <VoiceStart machine={machine} busy={creating || isWaiting} onStart={startTalk} />
+            }
             {...voice}
             limits={limits}
-            maxText={(machine ? limitsOf(machine) : DEFAULT_LIMITS).maxText}
+            maxText={(machine ? limitsOf(machine) : DEFAULT_LIMITS).maxText - automationOverhead(intent)}
           />
         </div>
         {below}

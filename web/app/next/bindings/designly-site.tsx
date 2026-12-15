@@ -2,12 +2,14 @@
 // history, and the page on screen shown in a preview slot. The slot is opened once per load; switching pages inside it
 // only moves the frame to the page's plain address, which skips the ticket round trip and its redirect. Anyone taking
 // the slot meanwhile (another preview, another window) or its cookie nearing its end opens it anew on the next switch.
+import { useMe, personKey } from '@/next/stores/me';
 import { useEditLease } from '@/next/features/designly/use-edit-lease';
 import { preloadDesign } from '@/next/features/designly/offline-download';
 import OfflineDesign from '@/next/features/designly/offline-design';
 import { useOffline } from '@/next/offline/net';
 import { ReplyMachine } from '@/next/features/composer/reply-field';
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import { useDesignRepair } from './use-design-repair';
 import SiteView, {
   type ISiteAccess,
   type ISiteMode,
@@ -83,6 +85,9 @@ import DesignlyDeck from '@/next/bindings/designly-deck';
 import KitBand, { hasKitBand, useProjectKit } from '@/next/features/designly/versions/kit-band';
 import { KIT_DRAFT_VERSION, versionsVia } from '@/next/features/designly/versions/versions-api';
 import { useProjectUndo } from '@/next/features/designly/versions/use-undo';
+import { PhoneChatContext, PhoneChatSheet } from '@/next/features/designly/phone-chat';
+import { deckChatContext } from '@/next/features/designly/deck/deck-panel';
+import { usePhone } from '@/next/ui/use-media';
 import { useDesignSide } from '@/next/features/designly/panel/use-design-side';
 import DesignlyVideo from '@/next/bindings/designly-video';
 import DesignlyScene3d from '@/next/bindings/designly-scene3d';
@@ -160,8 +165,8 @@ export interface IDesignlySiteProps {
   /** Null where there is nothing to widen: the full Sinopia view opens its sidebar from the rail itself. */
   onToggleMax: (() => void) | null;
   onOpenDrawer: () => void;
-  /** The project is not in the library (deleted, wrong address). */
-  onMissing: () => void;
+  /** The person explicitly chose to return to the library. */
+  onLeaveProject: () => void;
   /** `?access=` of the address: the share dialog opens on that block. */
   access?: TAccessFocus | null;
   /** The editing mode (`?edit=1`): the chat, the tools and the pictures' edits. Without it the design is looked at. */
@@ -201,7 +206,7 @@ const DesignlySiteInner = ({
   maxed,
   onToggleMax,
   onOpenDrawer,
-  onMissing,
+  onLeaveProject,
   access: accessFocus = null,
   edit = false,
   onMode,
@@ -264,7 +269,7 @@ const DesignlySiteInner = ({
   /** The openings of a page (port and reload) already opened anew after a refusal: one more try each, never a loop. */
   const refusalReopens = useRef(new Set<string>());
   const [attempt, setAttempt] = useState(0);
-  // The library has no such project: for a person the gateway turns away that is the card, otherwise the way back.
+  // Neither library has returned the project yet.
   const [missing, setMissing] = useState(false);
   // Why it is on neither side (the machine's word and the store's), for the card; null while it is being looked for.
   const [away, setAway] = useState<TAway | null>(null);
@@ -418,18 +423,19 @@ const DesignlySiteInner = ({
       own ? (found) => !abort.signal.aborted && goTo({ ...own, card: found }, { replace: true }) : undefined,
     );
     // The reads end with another project, machine or attempt (start) or with the page (stop), not with a poll.
-    // onMissing is the host's; a new one each render must not load the library again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [machine, id, card, attempt, restored, fresh]);
 
-  const turnedAway = gate.state.k === ACCESS.ready && gate.state.access.role === null;
   // A role the gateway has just given reaches the runtime a moment later (its snapshot): the library is read again
   // for a while before the project counts as gone.
   const granted = gate.state.k === ACCESS.ready && gate.state.access.role !== null;
+  // An unavailable access service and an incomplete library can coincide during startup.
+  // Keep the address and the read alive. Only an explicit refusal belongs on the access screen.
+  const canRetry = granted || gate.state.k === ACCESS.absent;
   const retries = useRef(0);
   const [exhausted, setExhausted] = useState(false);
   useEffect(() => {
-    if (!missing || !granted) return;
+    if (!missing || !canRetry || away === null) return;
     const step = RETRY_STEPS_MS[retries.current];
     // A machine that did not answer has been waited for already (MACHINE_PATIENCE_MS): the card says so at once, and
     // the next look leaves it the same time to answer, so a slow machine is never cut short by the look after it.
@@ -446,17 +452,12 @@ const DesignlySiteInner = ({
       setAttempt((n) => n + 1);
     }, wait);
     return () => clearTimeout(timer);
-  }, [missing, granted, attempt, away]);
-  // A project the gateway gives the person no place in, and no gateway at all, lead back to the library. One they have a
-  // place in but their library does not have after the waits stays on its own card (ProjectAway): not in the store yet.
-  useEffect(() => {
-    if (missing && gate.state.k !== ACCESS.loading && !turnedAway && !granted) onMissing();
-    // onMissing is the host's; a new one each render must not run it again.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [missing, gate.state.k, turnedAway, granted]);
+  }, [missing, canRetry, attempt, away]);
   /** Looks for the project again from the start: the waits run anew. */
   const lookAgain = () => {
+    gate.reload();
     retries.current = 0;
+    setMissing(false);
     setExhausted(false);
     setAway(null);
     setLoadError(null);
@@ -563,8 +564,15 @@ const DesignlySiteInner = ({
     return () => window.clearTimeout(timer);
   }, [refusedAfterEntry, reopenBase]);
   const mayShow = opened !== null && (!entering || (waited && !refused)) && lateKey === null;
+  // The apps on in this document (their panels, selection menu, marks on the boards, the gate before a share). The
+  // chat they send tasks to is the one the pane sits beside, or the one the person came from.
+  // The design's own chat, when it has no pane or chat it was opened from, is the column's.
+  const appsChat =
+    paneConv ?? (chat !== null && chat.startsWith('tab-') ? (chat as ConvId) : null) ?? stage?.conv ?? null;
   const plainSrc =
-    mayShow && opened.origin !== null && path !== null ? slotBoardHref(opened.origin, id, path) : null;
+    mayShow && opened.origin !== null && path !== null
+      ? slotBoardHref(opened.origin, id, path, appsChat)
+      : null;
   const hubSrc = (page: string | null) => (page === null ? null : storeBoardHref(id, page, '', card));
   const src = snapshot !== null ? hubSrc(path) : mayShow ? plainSrc : null;
   const slotOrigin = opened?.origin ?? null;
@@ -584,22 +592,33 @@ const DesignlySiteInner = ({
   const machineWaiting = snapshot?.machine === MACHINE_SAID.waiting;
   // With copies on demand, asking to edit a hub copy brings the project to this machine right away.
   const copyAsked = useRef<string | null>(null);
+  // A phone has the design to look at and its chat in a sheet over it. The mode kept with the chat stays what
+  // the computer left; decks and videos have a phone editor of their own.
+  const phone = usePhone() && pane === undefined && onMode !== undefined;
+  const kind = project?.design.kind;
+  const phoneLooks = phone && kind !== 'slides' && kind !== 'video';
+  const [chatOpen, setChatOpen] = useState(false);
+  const phoneChat =
+    phone && (mayEdit || arriving) ? { open: chatOpen, onOpen: () => setChatOpen(true) } : null;
+  /** The project is wanted on this machine: to be edited, or to be talked about on a phone. */
+  const wanted = asked || (phoneChat !== null && chatOpen);
   useEffect(() => {
-    if (!arriving || !asked || machineDown || card !== undefined) return;
+    if (!arriving || !wanted || machineDown || card !== undefined) return;
     const key = `${machine}|${id}`;
     if (copyAsked.current === key) return;
     copyAsked.current = key;
     void takeCopy(id).catch(() => undefined);
-  }, [arriving, asked, machineDown, card, machine, id]);
+  }, [arriving, wanted, machineDown, card, machine, id]);
   useEffect(() => {
     if (!arriving || machineWaiting) return;
-    const wait = machineDown ? AWAY_POLL_MS : asked ? ARRIVING_ASKED_MS : ARRIVING_MS;
+    const wait = machineDown ? AWAY_POLL_MS : wanted ? ARRIVING_ASKED_MS : ARRIVING_MS;
     const timer = setTimeout(() => setAttempt((n) => n + 1), wait);
     return () => clearTimeout(timer);
-  }, [arriving, machineWaiting, machineDown, asked, attempt]);
+  }, [arriving, machineWaiting, machineDown, wanted, attempt]);
   // A design is looked at unless the editing mode is asked for (and may be): the pane of a chat always edits, one
   // opened from a chat edits as that chat last had it (design-mode).
-  const editing = snapshot === null && (pane !== undefined || (asked && mayEdit) || onMode === undefined);
+  const editing =
+    !phoneLooks && snapshot === null && (pane !== undefined || (asked && mayEdit) || onMode === undefined);
   const viewing = !editing;
   // Edited with its chat, the design and the chat are one place, one tab (chat-place.ts): the address names the chat the
   // column shows, and the pair is kept with the page on screen, so the chat opened from anywhere comes back here.
@@ -613,6 +632,19 @@ const DesignlySiteInner = ({
     // `own` is a new object each render; the chat, the mode and the page are what move this.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [own !== null, editing, columnConv, ownChat, ownEdit, path, id, machine]);
+  // The slide on screen goes with the words written in a deck's sheet, as with the ones of its own panel.
+  const slideNo =
+    phoneChat !== null && chatOpen && kind === 'slides'
+      ? (project?.design.boards.findIndex((b) => b.path === path) ?? -1) + 1
+      : 0;
+  const putContext = useEffectEvent((ctx: ReturnType<typeof deckChatContext> | null) =>
+    stage?.context?.(ctx),
+  );
+  useEffect(() => {
+    if (slideNo === 0) return;
+    putContext(deckChatContext({ slide: slideNo, label: null }));
+    return () => putContext(null);
+  }, [slideNo]);
   // Looking at a design reads it from the hub's store: no slot, nothing asked of the machine for the boards.
   // A project the store has not got (or a hub that does not answer in time) opens from the machine as before, and the
   // machine's sync puts it into the store meanwhile: the store's revision, once it comes, takes over the frames.
@@ -623,7 +655,8 @@ const DesignlySiteInner = ({
   // is hidden for now: it could not be closed and named machines nobody knows.
   useEditLease(id, editing, gated !== null && card === undefined && storeAt.k === STORE_AT.at);
   // «Назад» and ⌘Z / ⌘⇧Z: the project's history step by step, while it is edited on its machine.
-  const undo = useProjectUndo(machine, id, editing && mayEdit, slotOriginNow, () => {
+  const [boardLoading, setBoardLoading] = useState(false);
+  const undo = useProjectUndo(machine, id, editing && mayEdit && !boardLoading, slotOriginNow, () => {
     setAttempt((n) => n + 1);
     setReloadKey((n) => n + 1);
   });
@@ -654,12 +687,14 @@ const DesignlySiteInner = ({
   const [hadChat, setHadChat] = useState(editing);
   if (editing && !hadChat) setHadChat(true);
   // The boards the agent wrote in the chat beside the design: the switcher marks them.
-  const chatBoards = useChatBoards(paneConv ?? stage?.conv ?? null, id);
-  // The apps on in this document (their panels, selection menu, marks on the boards, the gate before a share). The
-  // chat they send tasks to is the one the pane sits beside, or the one the person came from.
-  // The design's own chat, when it has no pane or chat it was opened from, is the column's.
-  const appsChat =
-    paneConv ?? (chat !== null && chat.startsWith('tab-') ? (chat as ConvId) : null) ?? stage?.conv ?? null;
+  const guideUser = useMe();
+  const recovery = useDesignRepair(
+    machine,
+    onScreen && editing && mayEdit ? (paneConv ?? stage?.conv ?? null) : null,
+    id,
+    path,
+  );
+  const chatBoards = useChatBoards(appsChat, id);
   const sinopia = useSinopia({
     machine,
     id,
@@ -824,16 +859,18 @@ const DesignlySiteInner = ({
       x.hist[x.hi] === board ? x : { ...x, hist: [...x.hist.slice(0, x.hi + 1), board], hi: x.hi + 1 },
     );
   });
+  const showRequestedBoard = useEffectEvent((board: string) => {
+    if (path === board && current) return;
+    refreshSlot(board);
+    turnTo(board);
+  });
   // A board asked for (the card of a turn that wrote it): the view turns to it. Asked again (another card,
   // the same board clicked again) it turns again; the person's own switches stand meanwhile.
   const askedSeen = useRef(0);
   useEffect(() => {
     if (!askedPage || pageAt === 0 || askedSeen.current === pageAt || !project) return;
     askedSeen.current = pageAt;
-    refreshSlot(askedPage);
-    turnTo(askedPage);
-    // refreshSlot is this render's; only a new ask (pageAt) or the project's arrival matter.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    showRequestedBoard(askedPage);
   }, [askedPage, pageAt, project]);
   // The address and the page on screen follow each other: a page switched in the site (a link of a board,
   // the list, a tab) is pushed as `?page=`, so Back and Forward of the browser and a copied address find it; an address
@@ -867,14 +904,14 @@ const DesignlySiteInner = ({
 
   useEffect(() => {
     const take = () => {
-      const board = takeNoteBoard(id);
-      if (board !== null) turnTo(board);
+      const board = takeNoteBoard(id, appsChat);
+      if (board !== null) showRequestedBoard(board);
     };
     take();
     return onBoardAsked((place) => {
-      if (place.design === id) take();
+      if (place.design === id && (!place.chat || place.chat === appsChat)) take();
     });
-  }, [id]);
+  }, [id, appsChat]);
 
   // The state of «Опубликовать как сайт» stays with the design while the share dialog opens and closes.
   const boards = project?.design.boards.map((b) => ({ path: b.path, title: b.title || b.path }));
@@ -997,7 +1034,6 @@ const DesignlySiteInner = ({
   // The versions of the project and of its kit: «Версии» opens the side panel's tab, the kit's band over the view.
 
   // Who may change pictures: where there is no gateway the design is as it was (its person edits); otherwise the owner and editors.
-  const back = pane ? pane.onBack : () => goTo({ kind: ROUTE.designly });
   if (gated !== null && gated.role === null) {
     return (
       <NoAccess
@@ -1006,12 +1042,20 @@ const DesignlySiteInner = ({
         onAsked={gate.apply}
         view={isResourceView(shared.state) ? shared.state : null}
         onView={shared.apply}
-        onBack={back}
+        onBack={onLeaveProject}
       />
     );
   }
-  if (missing && project === null && granted && exhausted && away !== null) {
-    return <ProjectAway key={`${id}:${away}`} why={away} ownerName={gated?.ownerName ?? ''} onBack={back} />;
+  if (missing && project === null && canRetry && exhausted && away !== null) {
+    return (
+      <ProjectAway
+        key={`${id}:${away}`}
+        why={away}
+        ownerName={gated?.ownerName ?? ''}
+        onBack={onLeaveProject}
+        onRetry={lookAgain}
+      />
+    );
   }
 
   // «Опубликовать как сайт» lives in «Поделиться», where a manager edits a site design.
@@ -1027,7 +1071,8 @@ const DesignlySiteInner = ({
   const onBoardError =
     mayEdit && sendBoardError
       ? (words: string) => {
-          if (viewing) setMode(true);
+          if (phoneChat) setChatOpen(true);
+          else if (viewing) setMode(true);
           sendBoardError(words);
         }
       : undefined;
@@ -1142,6 +1187,8 @@ const DesignlySiteInner = ({
           : null
       }
       heldSrc={heldSrc}
+      {...recovery}
+      guideStorageKey={guideUser.k === 'ready' ? 'hx-sinopia-guide-v1:' + personKey(guideUser.me) : undefined}
       plainSrc={boardPlainSrc}
       phoneUrl={isPublicAddress(shareUrl) ? shareUrl : null}
       error={slotError}
@@ -1165,13 +1212,14 @@ const DesignlySiteInner = ({
       onCopyLink={copyLink}
       onRetry={() => setReloadKey((n) => n + 1)}
       onOpenDrawer={onOpenDrawer}
-      stage={hadChat ? stage : undefined}
+      stage={hadChat && !phoneLooks ? stage : undefined}
       away={viewing}
       chatBoards={chatBoards}
       onNewBoard={
         mayEdit && stage?.fill
           ? () => {
-              if (viewing) setMode(true);
+              if (phoneChat) setChatOpen(true);
+              else if (viewing) setMode(true);
               stage.fill?.(t('next.site.boardNewAsk'));
             }
           : undefined
@@ -1179,6 +1227,7 @@ const DesignlySiteInner = ({
       onBoardError={onBoardError}
       pane={pane && { onShare: copyLink, chat: paneChat }}
       toolPane={viewing ? null : toolPane}
+      onLoading={setBoardLoading}
       mode={modeButton}
       access={shareButton}
       // The kit's link is the design system of «Макет» → «Обзор»; the bar keeps only what the project is.
@@ -1220,7 +1269,7 @@ const DesignlySiteInner = ({
       frameSrc: (page: string) => {
         if (storeRev !== null) return storeSrc(page);
         if (snapshot !== null) return hubSrc(page);
-        if (mayShow && opened.origin !== null) return slotBoardHref(opened.origin, id, page);
+        if (mayShow && opened.origin !== null) return slotBoardHref(opened.origin, id, page, appsChat);
         return editing && storeAt.k === STORE_AT.at ? storeBoardAtHref(id, page, storeAt.rev, scene) : null;
       },
       slotError,
@@ -1246,10 +1295,10 @@ const DesignlySiteInner = ({
           id={id}
           title={project.design.title}
           viewing={viewing}
-          stage={hadChat ? stage : undefined}
+          stage={hadChat && !phoneLooks ? stage : undefined}
           away={viewing}
           fromStore={snapshot !== null || storeRev !== null}
-          mode={modeButton}
+          mode={phoneLooks ? undefined : modeButton}
           access={shareButton}
           pane={host.pane}
           maxed={maxed}
@@ -1264,7 +1313,22 @@ const DesignlySiteInner = ({
   };
 
   return (
-    <>
+    <PhoneChatContext value={phoneChat}>
+      <PhoneChatSheet
+        open={phoneChat !== null && chatOpen && onScreen}
+        onClose={() => setChatOpen(false)}
+        meta={stage?.chatMeta}
+      >
+        {mayEdit ? (
+          stage?.deckChat
+        ) : (
+          <p className="hx-phone-chat__wait">
+            {t(machineDown ? 'next.site.editorOffline' : 'next.site.arriving', {
+              time: snapshot ? snapshotTime(snapshot.at) : '',
+            })}
+          </p>
+        )}
+      </PhoneChatSheet>
       {entering && opened !== null && (
         <iframe
           className="hx-kit-enter"
@@ -1366,7 +1430,7 @@ const DesignlySiteInner = ({
           }}
         />
       )}
-    </>
+    </PhoneChatContext>
   );
 };
 
@@ -1435,7 +1499,7 @@ export const DesignlyPaneSite = ({
     maxed={false}
     onToggleMax={() => undefined}
     onOpenDrawer={() => undefined}
-    onMissing={onBack}
+    onLeaveProject={onBack}
     pane={{ conv, onBack }}
   />
 );

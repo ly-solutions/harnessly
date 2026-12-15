@@ -573,3 +573,17 @@ func TestPollRefusalsAreSaid(t *testing.T) {
 		eventually(t, "the warning gone", func() bool { return warning() == "" })
 	}
 }
+
+func TestV14BotSuppliesMessageAndReplyKeys(t *testing.T) {
+	w := newWorld(t)
+	s, h, _ := w.start(t)
+	bind(t, w, s, map[string]string{"inbound": "chat", "chat": "conv1"})
+	w.tg.push(map[string]any{"message": map[string]any{"message_id": 88, "date": time.Now().Unix(), "text": "delivered",
+		"chat": map[string]any{"id": owner, "type": "private"}, "from": map[string]any{"id": owner, "first_name": "U"},
+		"reply_to_message": map[string]any{"message_id": 77}}})
+	eventually(t, "reply metadata", func() bool { return len(h.events()) == 1 })
+	ev := h.events()[0]
+	if ev.Facts["msg"] != "88" || ev.Facts["reply_to"] != "77" || ev.Facts["reply"] != "true" {
+		t.Fatal(ev.Facts)
+	}
+}

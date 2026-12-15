@@ -1,9 +1,11 @@
 // Shared Sinopia Studio top bar wrapper: one `.hx-browser__bar` chrome across mockups,
 // presentations (decks), 3D scenes, and video — compact mode switch on the left, address/title pill in the middle,
 // and mode-specific actions on the right.
-import type { ReactNode, RefObject } from 'react';
+import { useContext, type ReactNode, type RefObject } from 'react';
 import Icon from '@/next/ui/icon';
 import ModeButton from '@/next/features/designly/mode-button';
+import { PhoneChatContext } from '@/next/features/designly/phone-chat';
+import { t } from '@/next/i18n';
 import type { ISiteMode } from '@/next/features/designly/site-view';
 
 export interface IStudioAddress {
@@ -78,6 +80,24 @@ export const StudioAddress = ({
   );
 };
 
+/** «Чат» of a phone: the design's chat in a sheet over it (phone-chat.tsx). */
+const PhoneChatButton = () => {
+  const chat = useContext(PhoneChatContext);
+  if (!chat) return null;
+  return (
+    <button
+      type="button"
+      className="hx-head-btn"
+      data-k="phone-chat"
+      aria-label={t('next.pane.chat')}
+      aria-expanded={chat.open}
+      onClick={chat.onOpen}
+    >
+      <Icon name="message-square" />
+    </button>
+  );
+};
+
 const StudioBar = ({
   className,
   barRef,
@@ -97,6 +117,7 @@ const StudioBar = ({
     {mode && !compact && <ModeButton mode={{ ...mode, versions: undefined }} icons />}
     {afterMode}
     {isStudioAddress(address) ? <StudioAddress {...address} /> : address}
+    <PhoneChatButton />
     {right}
   </header>
 );

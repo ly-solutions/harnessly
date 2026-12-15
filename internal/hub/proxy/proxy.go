@@ -76,6 +76,8 @@ type Deps struct {
 	// Workspace is the runtime's built page (web/dist): the hub serves it at /agents/ for the fleet (workspace.go). nil
 	// leaves /agents/ to the hub's page.
 	Workspace fs.FS
+	// WebAssets serves hashed /agents/assets/* from shared storage (S3) when missing locally during rolling updates.
+	WebAssets *webstatic.Fallback
 	// History: the workspace's chat history is read from the hub's copy (internal/hub/history, history.go); false leaves
 	// it to the home machine.
 	History bool
@@ -146,10 +148,11 @@ type Service struct {
 	// clientLim limits the calls of each personal token to the client API.
 	clientLim *ratelimit.Limiter
 	// static keeps the tags and gzipped copies of the workspace page's files.
-	static  webstatic.Cache
-	history bool
-	uploads Uploads
-	vault   *vaultsvc.Service
+	static    webstatic.Cache
+	webAssets *webstatic.Fallback
+	history   bool
+	uploads   Uploads
+	vault     *vaultsvc.Service
 	// docs answers the workspace's documents under docsPrefix (UseDocs); nil: the machines answer.
 	docs       http.Handler
 	docsPrefix string
@@ -200,7 +203,7 @@ type grantCall struct {
 // New makes the proxy.
 func New(d Deps) *Service {
 	s := &Service{
-		cfg: d.Config, db: d.DB, auth: d.Auth, spaces: d.Spaces, reg: d.Reg, tickets: d.Tickets, log: d.Log, now: d.Now, design: d.Design, gate: d.Features, web: d.Workspace, history: d.History, voiceTakes: d.VoiceTakes, fleetBus: d.Fleet, switches: d.Switches, slotKey: d.SlotKey, rollout: d.Rollout,
+		cfg: d.Config, db: d.DB, auth: d.Auth, spaces: d.Spaces, reg: d.Reg, tickets: d.Tickets, log: d.Log, now: d.Now, design: d.Design, gate: d.Features, web: d.Workspace, webAssets: d.WebAssets, history: d.History, voiceTakes: d.VoiceTakes, fleetBus: d.Fleet, switches: d.Switches, slotKey: d.SlotKey, rollout: d.Rollout,
 		clientLim: ratelimit.New(), transports: map[string]*http.Transport{}, grants: map[string]grantEntry{}, calls: map[string]*grantCall{},
 		authz: map[string]time.Time{}, access: map[string]accessYes{}, trust: map[string]time.Time{}, pages: map[string]workspaceConfig{}, asks: map[string]cardAsk{}, bundleRefresh: map[string]time.Time{}, legacy: map[string]time.Time{}, tracked: map[string]map[uint64]context.CancelFunc{},
 	}

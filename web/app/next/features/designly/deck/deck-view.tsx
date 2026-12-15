@@ -9,7 +9,7 @@ import { useLiveHint, useLiveMark } from '@/next/features/voice-live/live-mark';
 import { tourSignal } from '@/next/stores/tour';
 import { placeOf } from '@/next/features/keys/chord';
 import { pressKey } from '@/next/features/designly/sdk/keys';
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { kitFileUrl, type IKitLink } from '@/next/features/designly/kit/kit-api';
 import KitOrigin from '@/next/features/designly/kit/kit-origin';
 import { boardNode } from '@/next/features/designly/kit/use-kit-link';
@@ -95,6 +95,7 @@ import DeckCut from '@/next/features/designly/deck/deck-cut';
 import type { IDeckPlayHost, IDeckPointer } from '@/next/features/designly/deck/deck-play';
 import DeckToast, { deckToast } from '@/next/features/designly/deck/deck-toast';
 import { DECK_SHEET_EXIT_MS, EditSheet, NotesSheet } from '@/next/features/designly/deck/deck-sheets';
+import { PhoneChatContext } from '@/next/features/designly/phone-chat';
 import { DeckPanel, focusDeckChat } from '@/next/features/designly/deck/deck-panel';
 import { DeckCommentLayer } from '@/next/features/designly/deck/deck-comments';
 import {
@@ -257,6 +258,7 @@ const DeckView = (props: IDeckViewProps) => {
   } = props;
   const deck = useDeck(id) ?? null;
   const phone = useMedia(DECK_PHONE_QUERY);
+  const phoneChat = useContext(PhoneChatContext);
   // In the right pane the deck is the compact column (strip below, chat on the left) while the pane is narrow; a pane
   // as wide as the deck's own page (expanded to the whole window) shows the page's layout, with its panel and chat.
   const [wide, setWide] = useState(false);
@@ -1020,7 +1022,7 @@ const DeckView = (props: IDeckViewProps) => {
   const runExport = (format: TDeckExport, recId?: string) => {
     setPop(null);
     const of = format === 'mp4' && deck ? (recId ?? lastRecording(deck) ?? undefined) : undefined;
-    void exportDeck(machine, id, format, of);
+    return exportDeck(machine, id, format, of);
   };
   const listensTo = dict.state.phase === DICT.listening ? dict.state.target : null;
   const dictation: IDeckSubsDictation = {
@@ -1142,12 +1144,26 @@ const DeckView = (props: IDeckViewProps) => {
               (format) => runExport(format),
               current
                 ? {
-                    onPng: () => void runDeckExport(machine, id, DECK_EXPORT.png, { board: current.path }),
-                    onPdf: () => void downloadPdf(machine, id, current.path),
-                    onHtml: () => void runDeckExport(machine, id, DECK_EXPORT.html, { board: current.path }),
+                    onPng: () =>
+                      runDeckExport(machine, id, DECK_EXPORT.png, { board: current.path }).catch(
+                        () => undefined,
+                      ),
+                    onPdf: () => downloadPdf(machine, id, current.path),
+                    onHtml: () =>
+                      runDeckExport(machine, id, DECK_EXPORT.html, { board: current.path }).catch(
+                        () => undefined,
+                      ),
                   }
                 : null,
-            ),
+            ).map((item) => ({
+              ...item,
+              jobKey: JSON.stringify([
+                machine,
+                id,
+                item.id,
+                item.id.startsWith('slide-') ? current?.path : undefined,
+              ]),
+            })),
             ...offlineDownload(machine, id, title),
           ]}
           downloadOn={downloadOn}
@@ -1475,7 +1491,7 @@ const DeckView = (props: IDeckViewProps) => {
 
       {mdock && (
         <DeckMdock
-          onAsk={askAgent}
+          onAsk={phoneChat ? phoneChat.onOpen : askAgent}
           onComments={() => openPanel(DECK_TAB.comments)}
           count={threads ? threads.threads.filter((th) => !th.root.resolved).length : comments.open}
         />

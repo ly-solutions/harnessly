@@ -34,6 +34,8 @@ type ui struct {
 
 	// static keeps the tags and gzipped copies of the build's files.
 	static webstatic.Cache
+	// fallback serves hashed assets from shared storage (S3) when missing locally during rolling updates.
+	fallback *webstatic.Fallback
 }
 
 var inlineScript = regexp.MustCompile(`(?is)<script\b([^>]*)>(.*?)</script>`)
@@ -146,7 +148,13 @@ func (u *ui) serveIndex(w http.ResponseWriter, r *http.Request) {
 
 // serveFile serves one file of the build, gzipped for browsers that take it; false when there is none.
 func (u *ui) serveFile(w http.ResponseWriter, r *http.Request, name string) bool {
-	return u.static.Serve(w, r, u.fsys, name)
+	if u.static.Serve(w, r, u.fsys, name) {
+		return true
+	}
+	if u.fallback != nil && strings.HasPrefix(name, "assets/") {
+		return u.fallback.Serve(w, r, "hub", name)
+	}
+	return false
 }
 
 // noUI is what the hub answers at / when it was built without the page and HUB_WEB_DIR is not set.

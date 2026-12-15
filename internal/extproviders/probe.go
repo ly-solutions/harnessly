@@ -156,6 +156,11 @@ func (p *Prober) doHeader(ctx context.Context, method, url string, h http.Header
 
 // Check asks the provider at base for its models with key, and says how it went.
 func (p *Prober) Check(ctx context.Context, base string, api API, key string) Check {
+	return p.check(ctx, base, api, key, true)
+}
+
+// A background listing must never fall back to sending a test message.
+func (p *Prober) check(ctx context.Context, base string, api API, key string, allowMessage bool) Check {
 	ctx, cancel := context.WithTimeout(ctx, CheckTimeout)
 	defer cancel()
 	start := time.Now()
@@ -185,7 +190,7 @@ func (p *Prober) Check(ctx context.Context, base string, api API, key string) Ch
 	// No list of models at this address (404 and the like). An Anthropic-compatible vendor may have none and still
 	// take messages: a message to a model that does not exist is answered with the API's own error by one that speaks
 	// it, and with a 401 by one that does not take the key.
-	if api != APIAnthropic {
+	if !allowMessage || api != APIAnthropic {
 		return failure(CheckWrongAPI, status, ms())
 	}
 	body, _ := json.Marshal(map[string]any{"model": "harnessly-check", "max_tokens": 1, "messages": []map[string]string{{"role": "user", "content": "ping"}}})

@@ -3,7 +3,16 @@
 // only tones and sizes from lists, never a colour, a font or a pixel, so whatever an agent builds stays in the
 // design system. The tree comes checked by the hub (widgetcatalog.CheckTree); an unknown node is skipped.
 import '@/next/features/widgetkit/widgetkit.css';
-import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from 'react';
 import Icon from '@/next/ui/icon';
 import CopyButton from '@/next/features/chat/copy-button';
 import { clockTime, meetingState, parseTime, relativeTime, useWidgetClock } from './clock';
@@ -568,6 +577,31 @@ function Options({ id, mode = 'single', options, selected, other }: IWOptionsPro
   );
 }
 
+/** A text field as tall as its text: the whole draft is on the screen, with no scrollbar and no resize corner. */
+export function GrowText(props: ComponentProps<'textarea'>) {
+  const field = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const el = field.current;
+    if (!el) return;
+    const fit = () => {
+      el.style.height = 'auto';
+      el.style.height = `${el.scrollHeight}px`;
+    };
+    fit();
+    if (typeof ResizeObserver === 'undefined') return;
+    // The lines wrap anew when the width changes (a phone turned, a pane opened); the height it sets itself is no news.
+    let width = el.clientWidth;
+    const seen = new ResizeObserver(() => {
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      fit();
+    });
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, [props.value]);
+  return <textarea ref={field} {...props} />;
+}
+
 function Draft({
   text,
   recipient,
@@ -583,22 +617,23 @@ function Draft({
   const [value, setValue] = useState(text);
   return (
     <div className="hx-w-draft">
-      {recipient ? <small className="hx-w-draft__to">Кому: {recipient}</small> : null}
+      {recipient || copy ? (
+        <div className="hx-w-draft__head">
+          <small>{recipient ? `Кому: ${recipient}` : 'Текст'}</small>
+          {copy ? <CopyButton text={value} /> : null}
+        </div>
+      ) : null}
       {editable && !host?.readOnly ? (
-        <textarea
+        <GrowText
           className="hx-w-draft__text"
+          aria-label="Текст черновика"
           value={value}
-          rows={Math.min(8, Math.max(2, Math.ceil(value.length / 60)))}
+          rows={2}
           onChange={(e) => setValue(e.target.value)}
         />
       ) : (
         <p className="hx-w-draft__text">{value}</p>
       )}
-      {copy ? (
-        <div className="hx-w-draft__foot">
-          <CopyButton text={value} />
-        </div>
-      ) : null}
     </div>
   );
 }

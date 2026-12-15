@@ -531,7 +531,7 @@ func TestWatchersStayOutOfCaseLists(t *testing.T) {
 	}
 }
 
-func TestWatchForCaseReplyClosesWithoutModel(t *testing.T) {
+func TestWatchForCaseReplyMustAnswerTheQuestion(t *testing.T) {
 	r := newWatcherRig(t)
 	c, err := r.s.CreateWatchItem(r.ctx, "u1", WatchItem{Kind: KindCase, Title: "Релиз в пятницу"})
 	if err != nil {
@@ -554,10 +554,29 @@ func TestWatchForCaseReplyClosesWithoutModel(t *testing.T) {
 	if len(r.checks) != 0 || len(marked) != 0 {
 		t.Fatal("an earlier message counted")
 	}
-	r.event(eventbus.Event{Thread: "tg:1", Actor: "Рома", Facts: map[string]string{"msg": "12", "reply_to": "10"}})
+	// An unsure answer is kept in the case, and the wait goes on; nothing of it is posted to the person.
+	r.p[watchspec.CheckModels["jev"]], r.p[watchspec.CheckModels["deepseek"]] = 0.99, 0.2
+	r.event(eventbus.Event{Thread: "tg:1", Actor: "Бот", Facts: map[string]string{"msg": "11"}})
 	r.evaluate()
-	if len(r.checks) != 0 || len(marked) != 1 || marked[0] != "u1:mk1" {
+	if it, err := r.s.GetWatchItem(r.ctx, "u1", c.ID); err != nil || len(r.checks) != 2 || len(marked) != 0 || !strings.Contains(it.Notes, "Возможно, это ответ (Бот)") {
+		t.Fatalf("unsure: checks %v marked %v notes %q %v", r.checks, marked, it.Notes, err)
+	}
+	r.checks = nil
+	r.p[watchspec.CheckModels["jev"]] = 0.02
+	r.event(eventbus.Event{Thread: "tg:1", Actor: "Рома", Facts: map[string]string{"msg": "12", "reply_to": "10", "content": "На обед буду позже"}})
+	r.evaluate()
+	if len(r.checks) == 0 || len(marked) != 0 {
+		t.Fatal("direct reply bypassed the question check")
+	}
+	r.checks = nil
+	r.p[watchspec.CheckModels["jev"]], r.p[watchspec.CheckModels["deepseek"]] = 0.99, 0.99
+	r.event(eventbus.Event{Thread: "tg:1", Actor: "Рома", Facts: map[string]string{"msg": "13", "reply_to": "10", "content": "Релиз беру я"}})
+	r.evaluate()
+	if len(r.checks) != 2 || len(marked) != 1 || marked[0] != "u1:mk1" {
 		t.Fatalf("checks %v marked %v", r.checks, marked)
+	}
+	if n := r.count(`SELECT COUNT(*) FROM dot_messages WHERE watch_item_id = ? AND importance_why = ?`, c.ID, "дело обновлено наблюдателем"); n != 0 {
+		t.Fatalf("raw watcher notes in the feed: %d", n)
 	}
 	if n := r.count(`SELECT COUNT(*) FROM dot_worker_runs WHERE trigger_kind = ? AND watch_item_id = ?`, TriggerWake, c.ID); n != 1 {
 		t.Fatalf("case wakeups %d", n)

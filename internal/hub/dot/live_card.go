@@ -69,7 +69,17 @@ func (s *Service) publishCaseCard(ctx context.Context, r WorkerRun, c Case, in M
 			return nil
 		}
 		if event.Stage == "work" && event.Sorted != "" && (event.Sorted != old.ID || event.SortedVersion != old.CaseVersion) {
-			return finish()
+			// The card moved on. A newer work step brings the newer answer; with none, this answer is the only one and
+			// the same card takes it.
+			newer := event.Sorted != old.ID
+			if !newer {
+				if err := q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM dot_worker_runs WHERE user_id=? AND watch_item_id=? AND id<>? AND dedupe_key LIKE '%:work' AND status<>? AND created_at>=(SELECT created_at FROM dot_worker_runs WHERE id=?))`, r.UserID, c.ID, r.ID, RunFailed, r.ID).Scan(&newer); err != nil {
+					return err
+				}
+			}
+			if newer {
+				return finish()
+			}
 		}
 		ref := ""
 		if event.EventID != "" {
@@ -93,6 +103,15 @@ func (s *Service) publishCaseCard(ctx context.Context, r WorkerRun, c Case, in M
 			}
 			_, err := s.appendCaseLog(ctx, q, r.UserID, c.ID, CaseLogEntry{Kind: "card_seen", Ref: ref, RunID: r.ID, Summary: c.State.Resolution}, nil)
 			return err
+		}
+		if primary && in.episode != nil && outcome != alertRepeat {
+			_, skip, err := s.beginPublication(ctx, q, r, in.episode, c.ID)
+			if err != nil {
+				return err
+			}
+			if skip {
+				return finish()
+			}
 		}
 		m := s.caseCardContent(ctx, c, r, event, in, old, outcome, primary)
 		if outcome == alertRepeat {
@@ -161,6 +180,12 @@ func (s *Service) publishCaseCard(ctx context.Context, r WorkerRun, c Case, in M
 			}
 		}
 		if primary {
+			if err := s.finishPublication(ctx, q, r, in.episode, m); err != nil {
+				return err
+			}
+			if in.episode != nil && kind != "card" {
+				return finish()
+			}
 			published = &m
 			sortRun := r
 			sortRun.WatchItemID = c.ID

@@ -47,6 +47,13 @@ func runDeckPNG(ctx context.Context, run DeckExportRun) error {
 	}
 	defer tab.close()
 	// One board is one picture, as tall as its page: no zip around it.
+	if run.Board != "" && run.View != nil {
+		pic, _, err := tab.viewPNG(slides[0], *run.View)
+		if err != nil {
+			return fmt.Errorf("%s: %w", slides[0].Title, err)
+		}
+		return os.WriteFile(run.Out, pic, 0o666)
+	}
 	if run.Board != "" {
 		if err := measureFluid(ctx, tab, slides); err != nil {
 			return err

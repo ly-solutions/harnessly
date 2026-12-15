@@ -3,7 +3,14 @@ import type { ITweak } from '@/next/features/designly/page-bridge';
 import { readSiteComment, threadsOf, type ISiteComment } from '@/next/features/designly/panel/api';
 import { keptValues, toApply } from '@/next/features/designly/panel/use-site-props';
 import { findPages, litName } from '@/next/features/designly/panel/pages-tab';
-import { stepOption, tweakChanged, tweakKind, TWEAK_KIND } from '@/next/features/designly/tweaks';
+import {
+  fitTweak,
+  rangeStep,
+  stepOption,
+  tweakChanged,
+  tweakKind,
+  TWEAK_KIND,
+} from '@/next/features/designly/tweaks';
 
 const tweak = (over: Partial<ITweak>): ITweak => ({
   name: 'x',
@@ -63,10 +70,26 @@ describe('the design panel (HRN-1764)', () => {
       tweak({ name: 'period', value: '30', def: '7', options: opts('7', '30') }),
       tweak({ name: 'bad', value: 'a', def: 'a', options: opts('a', 'b') }),
     ];
-    expect(toApply(page, { theme: 'dark', bad: 'zzz' })).toEqual([
-      { name: 'theme', value: 'dark' },
-      { name: 'period', value: '7' },
-    ]);
+    expect(toApply(page, { theme: 'dark', bad: 'zzz' })).toEqual([{ name: 'theme', value: 'dark' }]);
+  });
+
+  it('puts a kept value on once a load, leaves what others set, and takes a dropped one back', () => {
+    const applied = new Map<string, string>();
+    const gap = tweak({ name: 'gap', editor: 'range', value: 12, def: 12, min: 0, max: 48 });
+    expect(toApply([gap], { gap: 20 }, applied)).toEqual([{ name: 'gap', value: 20 }]);
+    // The agent's own value after that stays.
+    expect(toApply([{ ...gap, value: 30 }], { gap: 20 }, applied)).toEqual([]);
+    expect(toApply([{ ...gap, value: 20 }], {}, applied)).toEqual([{ name: 'gap', value: 12 }]);
+    expect(toApply([gap], { gap: '24' })).toEqual([{ name: 'gap', value: 24 }]);
+  });
+
+  it('reads numbers as numbers', () => {
+    const range = tweak({ editor: 'range', value: 12, min: 0, max: 48 });
+    expect(tweakKind(range)).toBe(TWEAK_KIND.range);
+    expect(rangeStep(range)).toBe(1);
+    expect(rangeStep(tweak({ editor: 'range', value: 0.5, min: 0, max: 1 }))).toBe(0.01);
+    expect(fitTweak(tweak({ value: '7', options: opts('7', '30') }), 30)).toBe('30');
+    expect(fitTweak(range, 'x')).toBeNull();
   });
 
   it('draws a scenario as steps and goes round them', () => {

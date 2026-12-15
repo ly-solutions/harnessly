@@ -155,8 +155,9 @@ func applyReportArtifacts(rep *WorkerReport, artifacts []map[string]any, now tim
 				continue
 			}
 			wk := strings.ToLower(strings.TrimSpace(strField(a, "watchKind")))
-			if wk == "start_task" {
+			if wk == "start_task" || wk == "start_deed" {
 				rep.AutoStartTask = true
+				rep.Deed = rep.Deed || wk == "start_deed"
 				wk = KindCase
 			} else if wk != KindCase {
 				wk = KindReminder
@@ -239,6 +240,7 @@ func applyReportArtifacts(rep *WorkerReport, artifacts []map[string]any, now tim
 	// A worker that judged the message 4 or 5 and still closed it quiet contradicts itself (haiku did on a customer's
 	// question): what matters that much is shown.
 	if rep.Quiet && rep.Importance >= 4 && strings.TrimSpace(rep.Body) != "" {
+		rep.requestedQuiet = true
 		rep.Quiet = false
 	}
 }

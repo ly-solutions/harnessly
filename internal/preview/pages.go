@@ -106,16 +106,19 @@ func signInPage(signInURL, parentOrigin, nonce string) string {
 // bridgeTag is the script element of the page's bridge: the parent it talks to, the target's cookie tag, and the
 // DevTools conditions as JSON so it applies them from the first request on.
 func bridgeTag(parentOrigin, cookieTag string, devtoolsJSON string, hasDevtools bool) string {
-	return bridgeTagAt("", parentOrigin, cookieTag, devtoolsJSON, hasDevtools)
+	return bridgeTagAt("", parentOrigin, cookieTag, devtoolsJSON, hasDevtools, "")
 }
 
 // bridgeTagAt is the bridge's tag of a slot by path: its script under the slot's prefix, and the prefix of the
 // document (the slot's, or a neighbour's under it) for the bridge to take off the page's address and put on the
 // root-absolute ones the page builds.
-func bridgeTagAt(prefix, parentOrigin, cookieTag string, devtoolsJSON string, hasDevtools bool) string {
+func bridgeTagAt(prefix, parentOrigin, cookieTag string, devtoolsJSON string, hasDevtools bool, version string) string {
 	conditions := ""
+	if version != "" {
+		conditions += ` data-watch="` + escapeHTML(version) + `"`
+	}
 	if hasDevtools {
-		conditions = ` data-devtools="` + escapeHTML(devtoolsJSON) + `"`
+		conditions += ` data-devtools="` + escapeHTML(devtoolsJSON) + `"`
 	}
 	if prefix != "" {
 		conditions += ` data-prefix="` + escapeHTML(prefix) + `"`

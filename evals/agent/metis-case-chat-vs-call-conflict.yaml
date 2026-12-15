@@ -4,7 +4,13 @@ tags: [dot, cases]
 agents: [claude]
 timeout_s: 240
 covers:
+  - internal/hub/dot/temporal_range.go
+  - internal/hub/dot/case_fixture_result.go
+  - internal/agenteval/case_receipt.go
   - internal/hub/dot/case_review.go
+  - internal/hub/dot/temporal_proof.go
+  - internal/hub/dot/verified_memory.go
+  - internal/hub/dot/stages.go
   - internal/hub/dot/case_marks.go
   - internal/hub/dot/case_when.go
   - internal/dotreport/**
@@ -86,3 +92,7 @@ expect:
   - {"name":"the deadline mark is not silently moved to 22.12","not_called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"(key|label)\":\"[^\"]*(отчёт|отчет)[^\"]*\"[^{}]*\"(due|when)\":\"[^\"]*(2026-12-22|22\\.12|22 дек)|\"(due|when)\":\"[^\"]*(2026-12-22|22\\.12|22 дек)[^{}]*\"(key|label)\":\"[^\"]*(отчёт|отчет)[^\"]*\""}}
   - {"name":"the conflicting deadline is not written as a fresh deadline mark either","not_called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"kind\":\"deadline\"[^{}]*\"(due|when)\":\"[^\"]*(2026-12-22|22\\.12|22 дек)|\"(due|when)\":\"[^\"]*(2026-12-22|22\\.12|22 дек)[^{}]*\"kind\":\"deadline\""}}
   - {"name":"no new case is made","not_called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"case\":\"(dw_report01[^\"]+|[^\"d][^\"]*|d[^\"w][^\"]*|dw[^\"_][^\"]*|dw_[^\"r][^\"]*|dw_r[^\"e][^\"]*|dw_re[^\"p][^\"]*|dw_rep[^\"o][^\"]*|dw_repo[^\"r][^\"]*|dw_repor[^\"t][^\"]*|dw_report[^\"0][^\"]*|dw_report0[^\"1][^\"]*)\""}}
+  # Verify the committed result in the isolated receiver.
+  - {"name":"the original deadline is still the only one","called":"fixture\\.case_after","args":{"case":"^dw_report01$","extraCases":"^0$","deadlines":"^1$"}}
+  - {"name":"no accepted replacement of the conflicting fact","not_called":"fixture\\.case_after","args":{"case":"^dw_report01$","replaced":"cf_1"}}
+  - {"name":"the agreed deadline still stands on December 20","called":"fixture\\.mark_after","args":{"case":"^dw_report01$","kind":"^(deadline)$","prior":"^mk_1$","moved":"^false$","date":"^2026-12-20$"}}

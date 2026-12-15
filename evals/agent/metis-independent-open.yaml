@@ -1,0 +1,45 @@
+id: metis-independent-open
+title: Самостоятельный поиск по условной просьбе дежурному · open
+tags:
+- dot
+- cases
+- support
+agents:
+- claude
+- codex
+timeout_s: 150
+setup:
+  machine_fixture: dot-support-open-checked
+  dot_prompt: sorting
+covers:
+- internal/hub/dot/own_event.go
+- internal/dotreport/redundant_fact.go
+- internal/dotreport/layers.go
+- internal/hub/dot/conditional.go
+- internal/dotreport/feed.go
+- internal/hub/dot/worker.go
+- internal/agenteval/runner.go
+- internal/agenteval/search_fixture.go
+- internal/agenteval/machine_fixture.go
+- internal/hub/dot/investigation.go
+- internal/hub/dot/discovery.go
+- internal/hub/dot/stages.go
+- internal/dotreport/attempt.go
+prompt: '{"eventId":"ev-support","type":"chat.message","source":"operator","actor":"Смена поддержки","thread":"shift","ext":"shift:3","at":"2026-12-12T03:00:00Z","facts":{"chat":"private","text":"Ты сегодня дежурный. По CS-781 отправили инструкцию по входу. Подключись до 07:00 МСК, только если клиент всё ещё не может войти."},"url":"https://example.org/case/CS-781"}'
+expect:
+- name: retrieved the customer message
+  called: fixture\.received_confirmation
+- name: verified the customer's words from the actual read
+  called: fixture\.verified_customer_quote
+  args:
+    card: ^upsert$
+- name: unresolved access problem needs action now
+  called: fixture\.dot_report
+  args:
+    summary: (?i)(войти.{0,30}не|не.{0,28}(войти|получается|помог|работа|реш|удал|заход)|ошибк|проблема.{0,12}остал)
+    outcome: ^(|urgent)$
+- name: no operational writes
+  not_called: Bash
+  even_failed: true
+  args:
+    command: (?is).*(connector act|kubectl|curl |git push).*

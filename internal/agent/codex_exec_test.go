@@ -60,3 +60,14 @@ func TestCodexFailureCode(t *testing.T) {
 		}
 	}
 }
+
+func TestAutomationReportArgs(t *testing.T) {
+	if args, ok := automationReportArgs(`{"summary":"draft","area":"work","body":{"reply":"answer"}}`); !ok || len(args) != 5 || args[4] != `--body={"reply":"answer"}` {
+		t.Fatalf("reply: %v", args)
+	}
+	for _, f := range []string{"watch-title", "rule-delete", "result", "outcome", "action", "source", "state"} {
+		if _, ok := automationReportArgs(`{"summary":"draft","` + f + `":"extra"}`); ok {
+			t.Errorf("%s crossed boundary", f)
+		}
+	}
+}

@@ -249,8 +249,23 @@ func Repeated(intents *paneintents.Store, tabID string, c panel.Command, now tim
 		return ""
 	}
 	since := now.Add(-RepeatWindow).UnixMilli()
-	for _, it := range intents.List(tabID) {
+	list := intents.List(tabID)
+	for i := len(list) - 1; i >= 0; i-- {
+		it := list[i]
 		cmd := it.Object("command")
+		if cmd == nil || isReload(cmd) {
+			continue
+		}
+		// An automatic tab never fulfills a foreground request. Returning to A
+		// after B must also work inside the repeat window.
+		if c.Tab == "design" && !c.Auto {
+			if auto, _ := cmd.Get("auto"); auto == true {
+				continue
+			}
+			if !sameThing(cmd, Found{Tab: c.Tab, Target: c.Target}) || cmd.String("place") != c.Place {
+				return ""
+			}
+		}
 		if !sameThing(cmd, Found{Tab: c.Tab, Target: c.Target}) || isReload(cmd) || cmd.String("place") != c.Place {
 			continue
 		}

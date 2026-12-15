@@ -170,8 +170,9 @@ func (botConn) Spec() connectors.Spec {
 // ---- the connection's record -----------------------------------------------------------------------------------
 
 type group struct {
-	ID    int64  `json:"id"`
-	Title string `json:"title"`
+	Reply *replyTarget `json:"reply,omitempty"`
+	ID    int64        `json:"id"`
+	Title string       `json:"title"`
 }
 
 type message struct {
@@ -407,12 +408,13 @@ type chat struct {
 }
 
 type tgMessage struct {
-	MessageID int64  `json:"message_id"`
-	Date      int64  `json:"date"`
-	Text      string `json:"text"`
-	Caption   string `json:"caption"`
-	From      *user  `json:"from"`
-	Chat      chat   `json:"chat"`
+	SenderChat *chat  `json:"sender_chat"`
+	MessageID  int64  `json:"message_id"`
+	Date       int64  `json:"date"`
+	Text       string `json:"text"`
+	Caption    string `json:"caption"`
+	From       *user  `json:"from"`
+	Chat       chat   `json:"chat"`
 	// ForwardOrigin is set on a message forwarded from someone else.
 	ForwardOrigin *struct {
 		Type       string `json:"type"`
@@ -610,7 +612,15 @@ func (b botConn) handle(ctx context.Context, in connectors.Instance, tok string,
 	}
 	if fresh {
 		m.Handled = u.UpdateID
-		_ = keep(in, m)
+		if u.MyChatMember != nil || u.Message != nil && u.Message.Chat.ID < 0 {
+			if err := keepGroup(in, m); err != nil {
+				// Never acknowledge a group change that would leave a stale reply target.
+				unlock()
+				return nil, false
+			}
+		} else {
+			_ = keep(in, m)
+		}
 	}
 	unlock()
 	// What talks to the runtime (the answer of a proposal runs an action, which may take this lock) goes after it.
@@ -733,6 +743,9 @@ func (b botConn) message(ctx context.Context, in connectors.Instance, tok string
 		}
 		rec := message{ID: id, Chat: msg.Chat.ID, From: m.Who, Mine: true, Text: text, At: at}
 		facts := map[string]string{"chat": "private"}
+		if msg.MessageID > 0 {
+			facts["msg"] = strconv.FormatInt(msg.MessageID, 10)
+		}
 		if o := msg.ForwardOrigin; o != nil {
 			rec.Mine = false
 			rec.Forwarded = forwardedFrom(o.SenderUser, o.SenderName, o.Chat)
@@ -741,6 +754,9 @@ func (b botConn) message(ctx context.Context, in connectors.Instance, tok string
 		var conv string
 		if msg.ReplyTo != nil {
 			facts["reply"] = "true"
+			if msg.ReplyTo.MessageID > 0 && msg.ReplyTo.MessageID < msg.MessageID {
+				facts["reply_to"] = strconv.FormatInt(msg.ReplyTo.MessageID, 10)
+			}
 			conv = m.Replies[strconv.FormatInt(msg.ReplyTo.MessageID, 10)]
 		}
 		if conv == "" && in.Config["inbound"] == inboundChat {
@@ -769,6 +785,11 @@ func (b botConn) message(ctx context.Context, in connectors.Instance, tok string
 		// Not the person's chat, not a group they added the bot to: ignored.
 		return nil, nil
 	}
+	// Every later group update closes the previous reply window, including
+	// media with no text. Group membership changes also replace the whole record.
+	if fresh {
+		m.Groups[gi].Reply = eligibleReply(tok, m, msg)
+	}
 	if msg.MigrateTo != 0 {
 		if fresh {
 			m.Groups[gi].ID = msg.MigrateTo
@@ -783,6 +804,9 @@ func (b botConn) message(ctx context.Context, in connectors.Instance, tok string
 	ev := &connectors.Event{Type: EventMessage, ID: id, At: at, Actor: from, Thread: thread(msg.Chat.ID),
 		Ref: "message id=" + id, Mine: mine, Title: m.Groups[gi].Title,
 		Facts: map[string]string{"chat": "group", "group": strconv.FormatInt(msg.Chat.ID, 10)}}
+	if msg.From != nil && msg.From.ID > 0 {
+		ev.Facts["sender_id"] = strconv.FormatInt(msg.From.ID, 10)
+	}
 	if fresh {
 		m.Recent = append(m.Recent, message{ID: id, Chat: msg.Chat.ID, ChatTitle: m.Groups[gi].Title, From: from, Mine: mine, Text: text, At: at})
 	}

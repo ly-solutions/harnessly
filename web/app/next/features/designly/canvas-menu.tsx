@@ -1,6 +1,7 @@
 // The menu of a right click (a two-finger press) on the page of an open design: what can be done with the
 // block under the pointer — change it with the agent, edit its words by hand, ask about it — then the page's settings,
 // the developer tools and the page's downloads.
+import { DownloadRow, type IDownloadItem } from './project-downloads';
 import { Fragment, useEffect, useLayoutEffect, useRef } from 'react';
 import Icon from '@/next/ui/icon';
 import { t } from '@/next/i18n';
@@ -11,6 +12,7 @@ export interface ICanvasMenuItem {
   label: string;
   /** A key or a gesture that does the same. */
   kbd?: string;
+  download?: IDownloadItem;
 }
 
 interface ICanvasMenuProps {
@@ -81,7 +83,7 @@ const CanvasMenu = ({ x, y, state, label, parts, onPick, onClose }: ICanvasMenuP
   return (
     <div
       ref={ref}
-      className="hx-site-menu hx-canvasmenu"
+      className="hx-site-menu hx-action-menu hx-canvasmenu"
       data-state={state}
       role="menu"
       tabIndex={-1}
@@ -95,23 +97,32 @@ const CanvasMenu = ({ x, y, state, label, parts, onPick, onClose }: ICanvasMenuP
         .map((part, i) => (
           <Fragment key={part[0].id}>
             {i > 0 && <div className="hx-more__sep" />}
-            {part.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                role="menuitem"
-                tabIndex={-1}
-                className="hx-option hx-more__item"
-                onClick={() => {
-                  onClose();
-                  onPick(item.id);
-                }}
-              >
-                <Icon name={item.icon} size="sm" />
-                <span className="hx-more__label">{item.label}</span>
-                {item.kbd && <kbd className="hx-more__kbd">{item.kbd}</kbd>}
-              </button>
-            ))}
+            {part.map((item) =>
+              item.download ? (
+                <DownloadRow
+                  key={item.id}
+                  item={{ ...item.download, label: item.label }}
+                  close={onClose}
+                  tabIndex={-1}
+                />
+              ) : (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="menuitem"
+                  tabIndex={-1}
+                  className="hx-option hx-more__item"
+                  onClick={() => {
+                    onClose();
+                    onPick(item.id);
+                  }}
+                >
+                  <Icon name={item.icon} size="sm" />
+                  <span className="hx-more__label">{item.label}</span>
+                  {item.kbd && <kbd className="hx-more__kbd">{item.kbd}</kbd>}
+                </button>
+              ),
+            )}
           </Fragment>
         ))}
     </div>

@@ -127,6 +127,7 @@ func runDotFilter(ctx context.Context, rd filterReader, ask dotsignal.Asker, req
 // filterEvent is what the filter reads of a bus event (dot.BusDeltaContext).
 type filterEvent struct {
 	Type       string            `json:"type"`
+	Thread     string            `json:"thread"`
 	Source     string            `json:"source"`
 	Connection string            `json:"connection"`
 	Actor      string            `json:"actor"`
@@ -166,6 +167,23 @@ func runDotBatch(ctx context.Context, rd filterReader, ask dotsignal.Asker, req 
 	}
 	if len(events) == 0 {
 		return dotsignal.Answer{Error: "an empty batch"}
+	}
+	if batch, err := focusTelegram(ctx, rd, events); err != nil {
+		return dotsignal.Answer{Read: "targeted_chat", Error: err.Error()}
+	} else if batch != nil {
+		var ans dotsignal.Answer
+		if len(batch.messages) > 0 {
+			ans, err = dotsignal.FirstAnswer(ctx, dotsignal.Chain(dotsignal.ModelOr(req.Model), req.Think, true), func(ctx context.Context, c dotsignal.Choice) (dotsignal.Answer, error) {
+				return dotsignal.JudgeBatch(ctx, ask, c.Model, c.Think, req.About, "", batch.previous, batch.messages, req.Cases, req.Live)
+			})
+			if err != nil {
+				ans.Error = err.Error()
+				ans.Read = "targeted_chat"
+				return ans
+			}
+		}
+		batch.restore(&ans)
+		return ans
 	}
 	msgs := make([]dotsignal.BatchMessage, len(events))
 	chat, last := "", 0

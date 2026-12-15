@@ -59,53 +59,17 @@ func worthKeeping(it dotreport.Item) bool {
 	return strings.TrimSpace(it.Text) != "" && strings.TrimSpace(it.Case) != "" && it.C() >= 0.6 && it.N() >= 0.3 && it.R() >= 0.3
 }
 
-// applyLayers writes the State and Knowledge of a report into their cases and gives the cases it touched.
-func (s *Service) applyLayers(ctx context.Context, run WorkerRun, artifacts []map[string]any) map[string]bool {
-	touched := map[string]bool{}
-	l, ok := dotreport.ParseLayers(artifacts)
-	if !ok || run.TriggerKind != TriggerDelta {
-		return touched
-	}
-	now := s.d.Now()
-	written := 0
-	for _, layer := range []struct {
-		name  string
-		items []dotreport.Item
-	}{{"state", l.State}, {"knowledge", l.Knowledge}} {
-		for _, it := range layer.items {
-			if written >= maxLayerWrites || !worthKeeping(it) {
-				continue
-			}
-			id := s.layerCase(ctx, run, it.Case)
-			if id == "" {
-				continue
-			}
-			item, err := s.GetWatchItem(ctx, run.UserID, id)
-			if err != nil {
-				continue
-			}
-			line := layerLine(it, layer.name, now)
-			_, body, _ := strings.Cut(line, ": ")
-			if strings.Contains(item.Notes, body) {
-				touched[id] = true
-				continue
-			}
-			notes := trimNotes(strings.TrimSpace(item.Notes+"\n"+line), caseNotesMax)
-			if _, err := s.UpdateWatchItem(ctx, run.UserID, id, WatchPatch{Notes: &notes}); err != nil {
-				s.d.Log.Warn("dot layers: case not updated", "run", run.ID, "case", id, "error", err)
-				continue
-			}
-			touched[id] = true
-			written++
-		}
-	}
-	return touched
+// layerCase finds the case an item names: its id, or an active case of that title, or a new case of that title.
+func (s *Service) layerCase(ctx context.Context, run WorkerRun, ref string, targets map[string]bool) string {
+	return s.findLayerCase(ctx, run, ref, targets, true)
 }
 
-// layerCase finds the case an item names: its id, or an active case of that title, or a new case of that title.
-func (s *Service) layerCase(ctx context.Context, run WorkerRun, ref string) string {
+func (s *Service) findLayerCase(ctx context.Context, run WorkerRun, ref string, targets map[string]bool, create bool) string {
 	ref = strings.TrimSpace(ref)
 	if strings.HasPrefix(ref, "dw_") {
+		if targets != nil && !targets[ref] {
+			return ""
+		}
 		if it, err := s.GetWatchItem(ctx, run.UserID, ref); err == nil && it.Kind == KindCase {
 			return it.ID
 		}
@@ -115,16 +79,42 @@ func (s *Service) layerCase(ctx context.Context, run WorkerRun, ref string) stri
 	if title == "" {
 		return ""
 	}
+	rows, err := s.d.DB.Query(ctx, `SELECT id FROM dot_watch_items WHERE user_id = ? AND kind = ? AND status IN (?, ?) AND LOWER(title) = LOWER(?)
+		ORDER BY updated_at DESC LIMIT 2`, run.UserID, KindCase, StatusActive, StatusFired, title)
+	if err != nil {
+		return ""
+	}
 	var id string
-	_ = s.d.DB.QueryRow(ctx, `SELECT id FROM dot_watch_items WHERE user_id = ? AND kind = ? AND status IN (?, ?) AND LOWER(title) = LOWER(?)
-		ORDER BY updated_at DESC LIMIT 1`, run.UserID, KindCase, StatusActive, StatusFired, title).Scan(&id)
+	if rows.Next() {
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return ""
+		}
+		if !create && rows.Next() {
+			rows.Close()
+			return ""
+		}
+	}
+	rows.Close()
+	if rows.Err() != nil {
+		return ""
+	}
 	if id != "" {
+		if targets != nil && !targets[id] {
+			return ""
+		}
 		return id
+	}
+	if !create {
+		return ""
 	}
 	it, err := s.CreateWatchItem(ctx, run.UserID, WatchItem{Kind: KindCase, Title: title, SourceKind: run.SourceKind})
 	if err != nil {
 		s.d.Log.Warn("dot layers: case not created", "run", run.ID, "error", err)
 		return ""
+	}
+	if targets != nil {
+		targets[it.ID] = true
 	}
 	return it.ID
 }

@@ -37,6 +37,7 @@ type deckJob struct {
 	artifact string
 	rec      string
 	board    string
+	view     *BoardView
 	publish  bool
 	path     string
 	ext      string
@@ -132,6 +133,10 @@ func (l *Library) StartDeckExport(artifact string, format DeckExportFormat, rec 
 
 // StartBoardExport is StartDeckExport of one board ("" for every board).
 func (l *Library) StartBoardExport(artifact string, format DeckExportFormat, rec, board string, publish bool) (DeckExportJob, error) {
+	return l.startExport(artifact, format, rec, board, nil, publish)
+}
+
+func (l *Library) startExport(artifact string, format DeckExportFormat, rec, board string, view *BoardView, publish bool) (DeckExportJob, error) {
 	exp, ok := DeckExporterOf(format)
 	if !ok {
 		return DeckExportJob{}, fmt.Errorf("%s: %s", locale.Pick("This format is not built yet", "Этот формат ещё не готов"), format)
@@ -140,7 +145,7 @@ func (l *Library) StartBoardExport(artifact string, format DeckExportFormat, rec
 	s.mu.Lock()
 	s.sweepLocked(l)
 	for _, j := range s.jobs {
-		if j.artifact == artifact && j.Format == format && j.rec == rec && j.board == board && (j.State == DeckJobQueued || j.State == DeckJobRunning) {
+		if view == nil && j.view == nil && j.artifact == artifact && j.Format == format && j.rec == rec && j.board == board && (j.State == DeckJobQueued || j.State == DeckJobRunning) {
 			j.publish = j.publish || publish
 			snap := j.snapshot()
 			s.mu.Unlock()
@@ -150,7 +155,7 @@ func (l *Library) StartBoardExport(artifact string, format DeckExportFormat, rec
 	id := randomHex(8)
 	j := &deckJob{
 		DeckExportJob: DeckExportJob{ID: id, Format: format, Board: board, State: DeckJobQueued, At: time.Now().UTC().Format(time.RFC3339)},
-		artifact:      artifact, rec: rec, board: board, publish: publish, ext: exp.Ext, made: time.Now(),
+		artifact:      artifact, rec: rec, board: board, view: view, publish: publish, ext: exp.Ext, made: time.Now(),
 	}
 	for _, need := range exp.Needs {
 		if err := l.deckBinary(need); err != nil {
@@ -206,6 +211,8 @@ func (l *Library) runDeckJob(j *deckJob, exp DeckExporter, turn chan struct{}) {
 	ctx, cancel := context.WithTimeout(context.Background(), deckJobTimeout)
 	defer cancel()
 	tmp := j.path + ".part"
+	// The markup of a view is megabytes: it does not stay with the finished job.
+	defer set(func() { j.view = nil })
 	err := func() (err error) {
 		defer func() {
 			if r := recover(); r != nil {
@@ -213,7 +220,7 @@ func (l *Library) runDeckJob(j *deckJob, exp DeckExporter, turn chan struct{}) {
 			}
 		}()
 		return exp.Run(ctx, DeckExportRun{
-			L: l, Artifact: j.artifact, Rec: j.rec, Board: j.board, Out: tmp,
+			L: l, Artifact: j.artifact, Rec: j.rec, Board: j.board, View: j.view, Out: tmp,
 			Progress: func(p float64) {
 				if p < 0 {
 					p = 0
@@ -350,7 +357,7 @@ func strOrNull(s *string) any {
 // DeckExport is POST {artifact, format, rec?, publish?} (view; publish needs edit): the new DeckExportJob; and GET
 // ?artifact=&job= (view): the job.
 func (a *API) DeckExport(r *http.Request) Answer {
-	body, refused := a.Guard(r, http.MethodGet, http.MethodPost)
+	body, refused := a.guardLimit(r, boardViewBodyMax, http.MethodGet, http.MethodPost)
 	if refused != nil {
 		return *refused
 	}
@@ -414,7 +421,12 @@ func (a *API) DeckExport(r *http.Request) Answer {
 		}
 	}
 	a.L.SweepDeckExports(artifact)
-	j, err := a.L.StartBoardExport(artifact, format, rec, board, publish)
+	var view *BoardView
+	if board != "" && !publish && (format == DeckExportPNG || format == DeckExportPDF) {
+		// The markup is opened in the machine's browser: it is taken only from those who may write the board itself.
+		view = readBoardView(Field(body, "view"), a.gate(r, artifact, RoleEdit) == nil)
+	}
+	j, err := a.L.startExport(artifact, format, rec, board, view, publish)
 	if err != nil {
 		status := http.StatusInternalServerError
 		if _, ok := DeckExporterOf(format); !ok {

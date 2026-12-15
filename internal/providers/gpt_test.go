@@ -379,7 +379,8 @@ func TestAGPTChatGoesToTheProxyWithTheProxysKey(t *testing.T) {
 	base, keyFile, _ := g.Endpoint()
 	if got.Env["ANTHROPIC_BASE_URL"] != base || got.APIKeyHelper != "cat '"+keyFile+"'" ||
 		got.Env["ANTHROPIC_DEFAULT_HAIKU_MODEL"] != "gpt-6-luna" || got.Env["CLAUDE_CODE_MAX_CONTEXT_TOKENS"] != "475000" ||
-		got.Env["ENABLE_TOOL_SEARCH"] != "true" {
+		got.Env["ENABLE_TOOL_SEARCH"] != "true" || got.Env["CLAUDE_STREAM_IDLE_TIMEOUT_MS"] != "600000" ||
+		got.Env["API_TIMEOUT_MS"] != "900000" {
 		t.Fatalf("settings %+v", got)
 	}
 	src := &Source{Store: st}
@@ -523,5 +524,61 @@ func TestAProxiedProfileHasNoCredential(t *testing.T) {
 	}
 	if key, err := store.Credential(context.Background(), "x-ds"); key != "" || !errors.Is(err, ErrNoKey) {
 		t.Fatalf("a credential for the provider's address: %q %v", key, err)
+	}
+}
+
+func TestGPTAccountBridgeIsolatedFromDefault(t *testing.T) {
+	g, _ := newGPT(t)
+	g.OffFile = filepath.Join(g.Dir, "off")
+	st := newStore(t)
+	st.Switches = map[string]Switch{"gpt": g}
+	home := t.TempDir()
+	codexAuth(t, filepath.Join(home, "auth.json"), "chatgpt", "second", time.Now().Add(240*time.Hour), true)
+	plan, _ := Find("gpt")
+	raw := `{"models":[{"slug":"gpt-6.3-astra","visibility":"list","supported_reasoning_levels":[{"effort":"high"},{"effort":"ultra"},{"effort":"persistent"}]}]}`
+	if err := os.WriteFile(filepath.Join(home, "models_cache.json"), []byte(raw), 0600); err != nil {
+		t.Fatal(err)
+	}
+	SetCodexLogins([]Preset{{ID: "cx-work", Label: "Work", Vendor: plan.Vendor, Via: wire.ProviderCodex, Models: plan.Models, Small: plan.Small, Home: home}})
+	t.Cleanup(func() { SetCodexLogins(nil) })
+	const id = "gpt-cx-work"
+	native, _ := Find("cx-work")
+	if len(native.Models) != 1 || len(native.Models[0].Efforts) != 3 || native.Models[0].Efforts[2] != wire.EffortPersistent {
+		t.Fatal("missing account-specific levels")
+	}
+	if !st.Ready(id) || !st.Ready("cx-work") {
+		t.Fatal("both CLI routes should be ready")
+	}
+	proxy := st.SwitchOf(id).(*GPTProxy)
+	if proxy == g || proxy.Dir == g.Dir || proxy.Secret() == g.Secret() || proxy.Login.Path != filepath.Join(home, "auth.json") {
+		t.Fatal("shared proxy identity")
+	}
+	hooks := filepath.Join(t.TempDir(), "hooks.json")
+	if err := os.WriteFile(hooks, []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	bridge, _ := Find(id)
+	if len(bridge.Models) != 1 || len(bridge.Models[0].Efforts) != 1 || bridge.Models[0].Efforts[0] != wire.EffortHigh {
+		t.Fatal("Claude bridge should keep only the supported efforts")
+	}
+	path, err := st.SettingsFile(id, native.Models[0].ID, hooks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(must(os.ReadFile(path)))
+	base, key, ok := proxy.Endpoint()
+	if !ok || !strings.Contains(body, base) || !strings.Contains(body, key) {
+		t.Fatal("wrong endpoint")
+	}
+	req := httptest.NewRequest(http.MethodPost, GPTRelayPath+"/responses", nil)
+	req.Header.Set("Authorization", "Bearer "+proxy.Secret())
+	if !proxy.Relay().Allow(req) || g.Relay().Allow(req) {
+		t.Fatal("wrong relay")
+	}
+	g.ForgetAccount(id)
+	w := httptest.NewRecorder()
+	g.AccountRelay().ServeHTTP(w, req)
+	if w.Code != http.StatusForbidden {
+		t.Fatal("removed account still reachable")
 	}
 }

@@ -299,15 +299,17 @@ const List = () => {
                   }}
                 />
               )}
-              <Btn
-                variant="ghost"
-                size="sm"
-                shape="icon"
-                icon="layers"
-                title={`Окружение «${b.name}»`}
-                aria-label={`Окружение «${b.name}»`}
-                onClick={() => navigate(`${base}/env?team=${encodeURIComponent(id)}`)}
-              />
+              {shell.features?.includes('env') && (
+                <Btn
+                  variant="ghost"
+                  size="sm"
+                  shape="icon"
+                  icon="layers"
+                  title={`Окружение «${b.name}»`}
+                  aria-label={`Окружение «${b.name}»`}
+                  onClick={() => navigate(`${base}/env?team=${encodeURIComponent(id)}`)}
+                />
+              )}
               <Btn
                 variant="ghost"
                 size="sm"
@@ -741,7 +743,10 @@ const List = () => {
             onClose={() => url.close()}
           />
           <NewTeamSheet
-            open={dlg === 'new'}
+            open={
+              dlg === 'new' &&
+              (view.can.createTeam || view.teams.some((t) => t.canManage && t.id === newTeamParent))
+            }
             onClose={() => {
               setNewTeamParent(null);
               url.close();
@@ -751,7 +756,12 @@ const List = () => {
             taken={view.teams.map((t) => t.name)}
             tenants={tenants}
             parentId={newTeamParent}
-            parents={parentOptions}
+            allowRoot={view.can.createTeam}
+            parents={
+              view.can.createTeam
+                ? parentOptions
+                : parentOptions.filter((p) => view.teams.some((t) => t.id === p.id && t.canManage))
+            }
           />
           {scope.kind === 'tenant' && (
             <TenantSheet
@@ -763,7 +773,7 @@ const List = () => {
               onClose={() => url.close()}
             />
           )}
-          {tenants.length > 0 && (
+          {view.can.invite && tenants.length > 0 && (
             <InviteSheet
               open={dlg === 'invite'}
               presetTeam={dlg === 'invite' ? tId : null}

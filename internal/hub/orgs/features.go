@@ -11,6 +11,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/hub/httpx"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
 	"github.com/ly-solutions/harnessly/internal/hub/tenant"
+	"github.com/ly-solutions/harnessly/internal/workspaceui"
 )
 
 // FeatureView is one flag of an organization (docs/hub/api.md, «Feature flags»).
@@ -46,8 +47,9 @@ func (s *Service) mountFeatures(mux *http.ServeMux) {
 
 // CapabilitiesResponse is GET /api/orgs/{org}/capabilities.
 type CapabilitiesResponse struct {
-	Groups       []string            `json:"groups"`
-	Capabilities []capabilities.Item `json:"capabilities"`
+	WorkspaceExtension *workspaceui.Manifest `json:"workspaceExtension,omitempty"`
+	Groups             []string              `json:"groups"`
+	Capabilities       []capabilities.Item   `json:"capabilities"`
 	// CanChange says the person is an administrator of the installation: only they may toggle a flag or a switch.
 	CanChange bool `json:"canChange"`
 }
@@ -65,10 +67,15 @@ func (s *Service) capabilities(w http.ResponseWriter, r *http.Request, tc *tenan
 	if s.features != nil {
 		g.Org = s.features
 	}
+	var ext *workspaceui.Manifest
+	if tc.Person.Admin {
+		ext = s.cfg.WorkspaceExtension
+	}
 	httpx.WriteJSON(w, http.StatusOK, CapabilitiesResponse{
-		Groups:       capabilities.Groups,
-		Capabilities: capabilities.List(ctx, s.cfg, g, o.ID, tc.Person.Admin),
-		CanChange:    tc.Person.Admin,
+		WorkspaceExtension: ext,
+		Groups:             capabilities.Groups,
+		Capabilities:       capabilities.List(ctx, s.cfg, g, o.ID, tc.Person.Admin),
+		CanChange:          tc.Person.Admin,
 	})
 	return nil
 }

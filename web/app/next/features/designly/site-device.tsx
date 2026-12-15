@@ -86,10 +86,57 @@ export const PhoneTop = ({ browser, os, status, host, title, onUnfold }: IBarsPr
   </>
 );
 
+const LETTERS = {
+  ru: ['йцукенгшщзх', 'фывапролджэ', 'ячсмитьбю'],
+  en: ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'],
+};
+const DIGITS = ['123', '456', '789', '.0⌫'];
+
+export interface IKeyboardProps {
+  kind: 'text' | 'num';
+  onHide: () => void;
+}
+
+/** The phone's keyboard under the page while a field is typed in. It is a drawing: the real keys type, its chevron puts
+ *  it away. A press on it leaves the field its focus. */
+const Keyboard = ({ kind, onHide }: IKeyboardProps) => (
+  <div className="hx-kb" data-kind={kind} onMouseDown={(event) => event.preventDefault()}>
+    <div className="hx-kb__head">
+      <button type="button" aria-label={t('next.site.phoneKeyboardHide')} onClick={onHide}>
+        <Icon name="chevron-down" size="sm" />
+      </button>
+    </div>
+    <div className="hx-kb__keys" aria-hidden="true">
+      {(kind === 'num' ? DIGITS : LETTERS[locale() === 'ru' ? 'ru' : 'en']).map((row, at) => (
+        <div key={row} className="hx-kb__row">
+          {kind === 'text' && at === 2 && <i data-wide="true">⇧</i>}
+          {[...row].map((key) => (
+            <i key={key}>{key}</i>
+          ))}
+          {kind === 'text' && at === 2 && <i data-wide="true">⌫</i>}
+        </div>
+      ))}
+      {kind === 'text' && (
+        <div className="hx-kb__row">
+          <i data-wide="true">123</i>
+          <i data-space="true" />
+          <i data-wide="true">↵</i>
+        </div>
+      )}
+    </div>
+  </div>
+);
+
 /** Under the page: the browser's bars at the bottom, the glass buttons over the page and the home indicator. */
-export const PhoneBottom = ({ browser, host, onUnfold }: Omit<IBarsProps, 'os' | 'status' | 'title'>) => (
+export const PhoneBottom = ({
+  browser,
+  host,
+  onUnfold,
+  keyboard,
+}: Omit<IBarsProps, 'os' | 'status' | 'title'> & { keyboard: IKeyboardProps | null }) => (
   <>
-    {browser && (browser.addrBelow || browser.icons) && (
+    {keyboard && <Keyboard {...keyboard} />}
+    {!keyboard && browser && (browser.addrBelow || browser.icons) && (
       <div className="hx-brb" data-slim={!browser.addrBelow} aria-hidden="true" onClick={onUnfold}>
         {browser.addrBelow && <Address browser={browser} host={host} below />}
         {browser.icons && (
@@ -101,7 +148,7 @@ export const PhoneBottom = ({ browser, host, onUnfold }: Omit<IBarsProps, 'os' |
         )}
       </div>
     )}
-    {browser?.float && (
+    {!keyboard && browser?.float && (
       <div className="hx-brf" aria-hidden="true" onClick={onUnfold}>
         <span className="hx-brf__b">
           <Icon name="chevron-left" size="sm" />

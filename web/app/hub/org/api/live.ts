@@ -3,6 +3,7 @@
 import type { OrgView, Scope as ApiScope } from '../../../hub-api/orgs';
 import { OrgApiError } from './errors';
 import type { OrgApi } from './index';
+import { http } from './live/http';
 import { liveAccounts } from './live/accounts';
 import { liveAnalytics } from './live/analytics';
 import { liveEnv } from './live/env';
@@ -45,6 +46,8 @@ export const liveOrgApi = (): OrgApi => {
     ...liveShell((view, scope) => {
       here = { view, scope };
     }),
+    adminNotifications: () => http.get('/api/me/admin-notifications'),
+    setNotificationsRead: (ids, read) => http.post('/api/me/admin-notifications/read', { ids, read }),
     ...liveOverview(analyticsCtx),
     ...liveMember(),
     ...liveAnalytics(analyticsCtx),

@@ -4,6 +4,8 @@ tags: [dot, cases]
 agents: [claude]
 timeout_s: 240
 covers:
+  - internal/hub/dot/case_fixture_result.go
+  - internal/agenteval/case_receipt.go
   - internal/hub/dot/case_review.go
   - internal/hub/dot/case_marks.go
   - internal/hub/dot/case_when.go
@@ -97,3 +99,5 @@ expect:
   - {"name":"the case does not move, nudge or resolve","not_called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"outcome\":\"(moved|nudge|resolved)\""}}
   - {"name":"no fact, mark or state is written into the case","not_called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"case\":\"dw_laptops01\""}}
   - {"name":"no awaiting mark of the case is closed","not_called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"status\":\"(done|cancelled)\""}}
+  # Verify the committed result in the isolated receiver.
+  - {"name":"stored facts, marks and phase stay unchanged with no extra case or card","called":"fixture\\.case_after","args":{"case":"^dw_laptops01$","extraCases":"^0$","extraCards":"^0$","changed":"^false$"}}

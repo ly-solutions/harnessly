@@ -8,7 +8,7 @@ import (
 )
 
 // A read-only Dot run on Antigravity/Gemini (`agy`): when Claude or GPT cannot take the run (or a routine requests
-// Gemini), the hub asks a machine to run the sorting through `agy --sandbox --mode plan --output-format text`.
+// Gemini), the hub asks a machine to run the sorting through `agy` with the tools that read (dotexec.Tools).
 // The CLI prints a single JSON object to stdout, and the agent submits it through the same `dot report` path.
 
 func agyFailureCode(stderr string, timedOut bool) string {

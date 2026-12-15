@@ -230,3 +230,38 @@ func TestChatsOfOrdersByActivity(t *testing.T) {
 		t.Fatalf("ChatsOf = %v, want %v", got, want)
 	}
 }
+
+func TestChatLinksCodexSignInRelativeWrites(t *testing.T) {
+	r := newLinksRig(t)
+	dir := filepath.Join(t.TempDir(), ".codex", "sessions")
+	p := filepath.Join(dir, "chat.jsonl")
+	cfg := r.lib.Config()
+	var homes []string
+	cfg.MoreCodexRoots = func() []string { return homes }
+	lib := New(cfg)
+	file := filepath.Join(r.data, "links.json")
+	links := NewChatLinks(lib, file)
+	writeLines(t, p, `{"type":"session_meta","payload":{"cwd":"`+r.root+`/first"}}`+"\n",
+		codexLine(t, map[string]any{"type": "custom_tool_call", "name": "exec", "input": `text(await tools.exec_command({cmd:"cat project/a.html"}))`}))
+	if links.transcripts(p, lib.transcriptRoots()) != nil {
+		t.Fatal("unregistered home allowed")
+	}
+	homes = []string{dir}
+	if got := links.Designs([]string{p})[p]; len(got) != 0 {
+		t.Fatalf("read-only chat linked: %v", got)
+	}
+	if err := links.Save(); err != nil {
+		t.Fatal(err)
+	}
+	writeLines(t, p, codexLine(t, map[string]any{"type": "custom_tool_call", "name": "exec", "input": "text(await tools.apply_patch(`*** Begin Patch\n*** Update File: project/Главная страница.dc.html\n@@\n-a\n+b\n*** End Patch\n`))"}),
+		`{"type":"turn_context","payload":{"cwd":"`+r.root+`/second"}}`+"\n",
+		codexLine(t, map[string]any{"type": "custom_tool_call", "name": "apply_patch", "input": "*** Begin Patch\n*** Add File: project/a.html\n+x\n*** End Patch\n"}),
+		codexLine(t, map[string]any{"type": "function_call", "name": "exec_command", "arguments": `{"cmd":"touch project/x","workdir":"../third"}`}),
+		codexLine(t, map[string]any{"type": "custom_tool_call", "name": "exec", "input": `await tools.exec_command({cmd:"touch project/y",workdir:"../fourth"})`}),
+		`{"type":"turn_context","payload":{"cwd":"`+r.root+`/quiet"}}`+"\n",
+		codexLine(t, map[string]any{"type": "custom_tool_call", "name": "exec", "input": `const f=()=>123; await tools.exec_command({cmd:"cat project/x"})`}))
+	got := NewChatLinks(lib, file).Designs([]string{p})[p]
+	if !reflect.DeepEqual(got, []string{"first", "second", "third", "fourth"}) {
+		t.Fatalf("links after restart: %v", got)
+	}
+}

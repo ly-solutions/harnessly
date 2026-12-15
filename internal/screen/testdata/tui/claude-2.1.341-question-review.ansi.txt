@@ -1,0 +1,40 @@
+[38;2;215;119;87m ▐[48;2;0;0;0m▛███▛█[39m[49m   [1mClaude[0m [1mCode[0m [38;2;153;153;153mv2.1.341[39m
+[38;2;215;119;87m▝▜[48;2;0;0;0m█████[49m█▀[39m  [38;2;153;153;153mHaiku[39m [38;2;153;153;153m5.5[39m [38;2;153;153;153m·[39m [38;2;153;153;153mClaude[39m [38;2;153;153;153mMax[39m
+[38;2;215;119;87m ▝▝[39m   [38;2;215;119;87m▝▝[39m   [38;2;153;153;153m/tmp/example[39m
+
+  [1mUpdated:[0m [1m23[0m [1mfeatures,[0m [1m113[0m [1mfixes,[0m [1m62[0m [1mother[0m [1mchanges[0m
+  [38;2;153;153;153m]8;id=1rmwg0m;https://code.claude.com/docs/en/changelog\code.claude.com/docs/en/changelog[39m]8;;\ [38;2;153;153;153mfor[39m [38;2;153;153;153mdetails[39m
+
+
+[38;2;153;153;153m[48;2;55;55;55m❯ [38;2;255;255;255mUse the AskUserQuestion tool right now with one question: Pick one? options Alpha and Bravo. Nothing else.[39m
+
+[38;2;153;153;153m[49m●[39m Answered Claude's questions:
+[38;2;153;153;153m  ⎿  · Pick one? → Bravo[39m
+
+[38;2;255;255;255m●[39m You picked [1mBravo[0m.
+
+[38;2;153;153;153m✻[39m [38;2;153;153;153mBrewed for 3s · done 10:37 AM[39m
+
+[38;2;153;153;153m[48;2;55;55;55m❯ [38;2;255;255;255mUse AskUserQuestion once with TWO questions: 'Color?' (Red, Blue) and 'Sizes?' multiSelect true (Small, Large). [39m
+  [38;2;255;255;255mNothing else.[39m
+[49m
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  [1mAsk[0m  Color ✔   Sizes ✔  [1;7m Submit [0m
+
+  [1mColor:[0m  Red
+  [1mSizes:[0m  Small
+
+  [38;2;177;185;249m❯[39m [38;2;153;153;153m1. [38;2;177;185;249mSubmit answers[39m
+    [38;2;153;153;153m2. [39mCancel
+
+  [38;2;153;153;153m↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel[39m
+
+
+
+
+
+
+
+
+
+

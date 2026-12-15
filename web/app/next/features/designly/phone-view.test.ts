@@ -7,6 +7,7 @@ describe('how a phone is drawn', () => {
       frame: false,
       status: false,
       touch: true,
+      keyboard: true,
     });
   });
 

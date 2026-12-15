@@ -34,6 +34,10 @@ type ProfileCodec struct {
 var DefaultLocalKeys = []string{"hooks", "statusLine", "apiKeyHelper", "awsAuthRefresh", "awsCredentialExport",
 	"env.CCGUI_CLI_LOGIN_AUTHORIZED"}
 
+// PortableLocalKeys keeps authentication on device. User hooks and status
+// lines follow an explicitly enabled profile, with HOME paths remapped.
+var PortableLocalKeys = []string{"apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "env.CCGUI_CLI_LOGIN_AUTHORIZED", "oauthAccount", "oauthToken", "accessToken", "refreshToken", "credentials", "subscription", "apiKey", "auth", "login", "session", "account", "authentication", "oauth", "security.auth"}
+
 // secretEnv is the name of an environment variable that carries a secret by its look.
 var secretEnv = regexp.MustCompile(`(?i)(TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY|CREDENTIAL|AUTH|COOKIE|SESSION|_KEY$|^KEY$|_PAT$|DSN$)`)
 
@@ -56,7 +60,9 @@ const RoomKeySize = chacha20poly1305.KeySize
 func (p *ProfileCodec) SetKey(k []byte) { p.key = append([]byte(nil), k...) }
 
 // Mergeable: settings.json merges key by key.
-func (p *ProfileCodec) Mergeable(rel string) bool { return rel == profileSettings }
+func (p *ProfileCodec) Mergeable(rel string) bool {
+	return rel == profileSettings || rel == ".claude/settings.local.json" || rel == ".gemini/config/config.json"
+}
 
 func (p *ProfileCodec) Ready() bool { return len(p.key) == RoomKeySize }
 
@@ -101,7 +107,7 @@ func (p *ProfileCodec) fromMarks(b []byte) []byte {
 // localKeys are the settings keys of doc that stay on the machine: the configured ones and every secret env variable.
 func (p *ProfileCodec) localKeys(docs ...map[string]any) [][]string {
 	var out [][]string
-	for _, k := range p.LocalKeys {
+	for _, k := range append(append([]string{}, PortableLocalKeys...), p.LocalKeys...) {
 		out = append(out, strings.Split(k, "."))
 	}
 	seen := map[string]bool{}
@@ -119,12 +125,12 @@ func (p *ProfileCodec) localKeys(docs ...map[string]any) [][]string {
 
 func (p *ProfileCodec) Canonical(rel string, local []byte) []byte {
 	b := p.toMarks(local)
-	if rel != profileSettings {
+	if !p.Mergeable(rel) {
 		return b
 	}
 	var doc map[string]any
-	if json.Unmarshal(b, &doc) != nil {
-		return b
+	if json.Unmarshal(b, &doc) != nil || doc == nil {
+		return nil
 	}
 	for _, k := range p.localKeys(doc) {
 		deletePath(doc, k)
@@ -134,12 +140,12 @@ func (p *ProfileCodec) Canonical(rel string, local []byte) []byte {
 
 func (p *ProfileCodec) Local(rel string, canonical, current []byte) []byte {
 	b := p.fromMarks(canonical)
-	if rel != profileSettings {
+	if !p.Mergeable(rel) {
 		return b
 	}
 	var doc, cur map[string]any
-	if json.Unmarshal(b, &doc) != nil {
-		return b
+	if json.Unmarshal(b, &doc) != nil || doc == nil {
+		return current
 	}
 	if current != nil && json.Unmarshal(current, &cur) == nil {
 		// A secret that came down from an older room is not taken: the machine's own value (or none) stays.
@@ -165,6 +171,9 @@ func (p *ProfileCodec) Tag(c []byte) string {
 }
 
 func (p *ProfileCodec) Seal(rel string, c []byte) ([]byte, error) {
+	if p.Mergeable(rel) && len(c) == 0 {
+		return nil, errors.New("invalid profile settings")
+	}
 	aead, err := chacha20poly1305.NewX(p.key)
 	if err != nil {
 		return nil, err
@@ -197,7 +206,7 @@ func (p *ProfileCodec) Open(rel string, b []byte) ([]byte, error) {
 // Merge merges settings.json key by key (recursively for objects): a key changed on one side only takes that side,
 // a key changed on both takes the newer edit. Two machines editing different settings never conflict.
 func (p *ProfileCodec) Merge(rel string, base, local, remote []byte, localNewer bool) ([]byte, bool) {
-	if rel != profileSettings {
+	if !p.Mergeable(rel) {
 		return nil, false
 	}
 	var b, l, r map[string]any

@@ -4,6 +4,7 @@
 // (POST /design/deck/patch) in one write, which keeps a version «Manual edit».
 import { createContext } from 'react';
 import { patchDeck } from '@/next/features/designly/deck/api';
+import { readImageAct, type IImageAct } from '@/next/features/designly/image-gen/image-act';
 import type { IPicked } from '@/next/features/designly/page-bridge';
 import type { TDeckPatch, TDeckPatchRefusal } from '@/next/features/designly/deck/types';
 import type { MachineId } from '@/next/protocol/v2';
@@ -20,6 +21,9 @@ export interface IBoardMenu {
   y: number;
   /** The block's name; empty on the page's bare ground. */
   label: string;
+  /** The picture under the pointer; `own`: the project's own, which can be changed as well as drawn anew. */
+  image: IImageAct | null;
+  own: boolean;
 }
 
 /** What the board says of the block it holds for the card. */
@@ -67,6 +71,8 @@ export type THandMessage =
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const isNumber = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0;
 const words = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '');
+const imageOf = (v: unknown) =>
+  typeof v === 'object' && v !== null ? readImageAct(v as Record<string, unknown>) : null;
 const inside = (v: number) => Math.max(0, Math.min(MAX_COORD, v));
 
 const readState = (m: Record<string, unknown>): IHandState => ({
@@ -92,7 +98,16 @@ export const readHandMessage = (data: unknown): THandMessage | null => {
   switch (m.type) {
     case 'tk:menu':
       if (!isNum(m.x) || !isNum(m.y)) return null;
-      return { k: 'menu', menu: { x: inside(m.x), y: inside(m.y), label: words(m.label, MAX_LABEL) } };
+      return {
+        k: 'menu',
+        menu: {
+          x: inside(m.x),
+          y: inside(m.y),
+          label: words(m.label, MAX_LABEL),
+          image: imageOf(m.image),
+          own: m.own === true,
+        },
+      };
     case 'tk:hand-state':
       return { k: 'state', state: m.on === true ? readState(m) : null };
     case 'tk:hand-save': {

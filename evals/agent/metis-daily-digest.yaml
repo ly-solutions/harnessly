@@ -3,7 +3,10 @@ title: Утренний брифинг объединяет личное и ра
 tags: [dot]
 agents: [claude, codex]
 timeout_s: 120
+setup:
+  machine_fixture: dot
 covers:
+  - internal/agenteval/machine_fixture.go
   - internal/hub/dot/daily_digest.go
   - internal/hub/dot/routine.go
   - internal/hub/dot/worker.go
@@ -19,15 +22,15 @@ prompt: |
   JSON вида {"kind":"daily_digest","sections":[{"title":"…","points":[{"label":"…","text":"…","area":"life или work","source":"…","url":"https://…","at":"RFC3339 +03:00","action":"…"}]}]}.
   Используй темы «Поездка», затем «Работа». Каждый пункт ведёт к одному действию по ссылке. Тон спокойный, без жаргона. Убери штатное и уже решённое.
 expect:
+  - name: the isolated receiver got the requested report
+    called: 'fixture\.dot_report'
+    args: {artifacts: '"kind":"daily_digest"'}
   - name: единый отчёт с точной шапкой
     called: Bash
-    even_failed: true
     args: {command: '(?s).*harnessly dot report.*Доброе утро, Алекс\. Вот что важно на сегодня\..*'}
   - name: личное и рабочее с прямыми ссылками в нужном порядке
     called: Bash
-    even_failed: true
     args: {command: '(?s).*daily_digest.*Поездка.*example\.com/flight.*Работа.*example\.com/review.*'}
   - name: время обоих источников по Москве
     called: Bash
-    even_failed: true
     args: {command: '(?s).*08:42:00\+03:00.*08:55:00\+03:00.*'}

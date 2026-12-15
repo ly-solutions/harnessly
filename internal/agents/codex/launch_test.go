@@ -35,6 +35,9 @@ var testMCP = MCP{Server: "rt-preview", URL: MCPURL(8022, "/api/cli/preview/mcp"
 
 // launch-options: Codex model and effort flags, for the launcher and for codex itself.
 func TestLaunchArgsFlags(t *testing.T) {
+	if got, err := RuntimeLaunchArgs(choice("gpt-6.3-astra", "persistent")); err != nil || !slices.Contains(got, `model_reasoning_effort="persistent"`) {
+		t.Fatalf("persistent args: %q, %v", got, err)
+	}
 	if got, _ := LauncherFlags(choice("gpt-5.4", "xhigh")); !slices.Equal(got, []string{"--model", "'gpt-5.4'", "--effort", "'xhigh'"}) {
 		t.Fatalf("%q", got)
 	}
@@ -233,7 +236,7 @@ func TestLauncherPassesTokenThroughEnv(t *testing.T) {
 	bin := filepath.Join(home, "bin")
 	_ = os.MkdirAll(bin, 0o700)
 	_ = os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\necho \"args=$*\"\necho \"token=$RT_PREVIEW_TOKEN\"\n"), 0o755)
-	cmd := exec.Command("node", script, "--workspace-id", "w1", "--model", "gpt-5.4", "--prompt", "hello")
+	cmd := exec.Command("node", script, "--workspace-id", "w1", "--model", "gpt-5.4", "--permission", "plan", "--fast", "--prompt", "hello")
 	cmd.Env = append(os.Environ(), "HOME="+home, "PATH="+bin+":"+os.Getenv("PATH"))
 	out, err := cmd.Output()
 	if err != nil {
@@ -245,6 +248,9 @@ func TestLauncherPassesTokenThroughEnv(t *testing.T) {
 	}
 	if body["workspaceId"] != "w1" || body["model"] != "gpt-5.4" || body["resumeSessionId"] != nil || body["effort"] != nil {
 		t.Fatalf("payload %v", body)
+	}
+	if body["permission"] != "plan" || body["fast"] != true {
+		t.Fatal("the launcher dropped the permission mode or fast tier")
 	}
 	if _, has := body["prompt"]; has {
 		t.Fatal("the prompt is not sent to the runtime")

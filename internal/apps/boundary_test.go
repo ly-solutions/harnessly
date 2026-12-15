@@ -393,7 +393,7 @@ func TestSealShutsTheDataFolder(t *testing.T) {
 	b := wallOrSkip(t)
 	data, home := t.TempDir(), t.TempDir()
 	for rel, body := range map[string]string{
-		"config.json": "authSecret", "agent.json": "machine-token", "secrets/github": "safe-value", "tmux.conf": "run evil",
+		"budget-hook.sh": "#!/bin/sh\n", "budget.json": "private", "config.json": "authSecret", "agent.json": "machine-token", "secrets/github": "safe-value", "tmux.conf": "run evil",
 		"status-hook.sh": "#!/bin/sh\n", "port": "1234\n", "hooks.json": "{}", "workspaces/w/claude-prompt.md": "prompt", "workspaces/w/layout.json": "layout",
 		"design/p/index.html": "site", "v2/uploads/up_shot.png": "png",
 	} {
@@ -406,8 +406,8 @@ func TestSealShutsTheDataFolder(t *testing.T) {
 		}
 	}
 	check := `d="$1"
-for f in config.json agent.json secrets/github tmux.conf workspaces/w/layout.json; do [ -e "$d/$f" ] && echo "SEEN $f"; done
-for f in port status-hook.sh hooks.json workspaces/w/claude-prompt.md v2/uploads/up_shot.png; do [ -r "$d/$f" ] || echo "MISSING $f"; (echo x >> "$d/$f") 2>/dev/null && echo "WROTE $f"; done
+for f in budget.json config.json agent.json secrets/github tmux.conf workspaces/w/layout.json; do [ -e "$d/$f" ] && echo "SEEN $f"; done
+for f in port budget-hook.sh status-hook.sh hooks.json workspaces/w/claude-prompt.md v2/uploads/up_shot.png; do [ -r "$d/$f" ] || echo "MISSING $f"; (echo x >> "$d/$f") 2>/dev/null && echo "WROTE $f"; done
 (echo x >> "$d/design/p/index.html") 2>/dev/null || echo "DESIGN READ-ONLY"
 (echo evil > "$d/tmux.conf") 2>/dev/null
 mv "$d" "$d.moved" 2>/dev/null && echo MOVED
@@ -509,4 +509,43 @@ func TestSealHidesWaitingLaunchLines(t *testing.T) {
 	if slices.Contains(dataReadonly, "launch-lines") || slices.Contains(dataWritable, "launch-lines") {
 		t.Fatal("launch-lines is on the seal's list")
 	}
+}
+
+func TestSealCodexAccount(t *testing.T) {
+	data := t.TempDir()
+	selected := filepath.Join(data, "codex-accounts", "a123456789", ".codex")
+	other := filepath.Join(data, "codex-accounts", "b123456789", ".codex")
+	safe := filepath.Join(data, "secrets")
+	root := filepath.Join(data, "apps")
+	for _, dir := range []string{selected, other, safe, root} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := filepath.Join(data, "codex-accounts", "c123456789")
+	if err := os.Symlink(filepath.Dir(other), link); err != nil {
+		t.Fatal(err)
+	}
+	for _, invalid := range []string{"", safe, filepath.Dir(selected), filepath.Join(link, ".codex")} {
+		args := (&Seal{Data: data, CodexHome: invalid}).dataArgs(nil)
+		if slices.Contains(args, "--bind") {
+			t.Fatalf("unexpected writable bind for %q: %v", invalid, args)
+		}
+	}
+	seal := &Seal{Data: data, CodexHome: selected}
+	if !slices.Contains(seal.dataArgs(nil), selected) {
+		t.Fatal("missing account mount")
+	}
+	t.Run("live", func(t *testing.T) {
+		b := wallOrSkip(t)
+		check := `test -d "$1" && test ! -e "$2" && test ! -e "$3" && touch "$1/session"`
+		line := b.SealedWords([]string{root}, seal) + " /bin/sh -c " + agents.ShellQuote(check) + " sh " +
+			agents.ShellQuote(selected) + " " + agents.ShellQuote(other) + " " + agents.ShellQuote(safe)
+		if out, err := exec.Command("/bin/sh", "-c", line).CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		if _, err := os.Stat(filepath.Join(selected, "session")); err != nil {
+			t.Fatal(err)
+		}
+	})
 }

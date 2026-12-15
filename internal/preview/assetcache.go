@@ -21,7 +21,7 @@ import (
 
 var jsNumber = devtools.JSNumber
 
-// Immutable static files of a stand, kept on disk: a second open, or another slot of the same person, does not fetch
+// Immutable static files of a stand or a single local path slot, kept on disk: a second open, or another slot of the same person, does not fetch
 // them from the stand again. One entry is the upstream's answer as it came (coding included); the rewrite and the
 // bridge happen on the way out, so a hit is delivered exactly like a miss. The key holds the person: two people on one
 // runtime never read each other's files.

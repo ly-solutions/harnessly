@@ -130,7 +130,12 @@ export type CapabilityItem = {
   // canToggle: the viewer may switch it here (an administrator of the installation, nothing forced).
   canToggle: boolean;
 };
-export type CapabilitiesResponse = { groups: string[]; capabilities: CapabilityItem[]; canChange: boolean };
+export type CapabilitiesResponse = {
+  workspaceExtension?: unknown;
+  groups: string[];
+  capabilities: CapabilityItem[];
+  canChange: boolean;
+};
 
 export type OrgListItem = {
   id: string;

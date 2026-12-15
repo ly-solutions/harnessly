@@ -50,8 +50,10 @@ interface IPhonePillProps {
   fold: (IPhoneToggle & { tip: string }) | null;
   browser: IPhoneBrowsers;
   touch: IPhoneToggle;
+  /** The keyboard comes up for a field of the page. */
+  keyboard: IPhoneToggle;
   /** State controls for the active prototype, after a divider. */
-  settings: (IPhoneToggle & { disabled: boolean }) | null;
+  settings: (IPhoneToggle & { disabled: boolean; waitTip?: string }) | null;
   /** What moves the phone on the canvas or changes the pill: another device, a turn. */
   watch: string;
 }
@@ -123,7 +125,11 @@ const followPhone = (area: HTMLElement, again: () => void) => {
     if (frame === 0) frame = requestAnimationFrame(tick);
   };
   const moves = new MutationObserver(kick);
-  if (canvas) moves.observe(canvas, { attributes: true, attributeFilter: ['style', 'data-dev', 'data-rot'] });
+  if (canvas)
+    moves.observe(canvas, {
+      attributes: true,
+      attributeFilter: ['style', 'data-dev', 'data-rot', 'data-beside'],
+    });
   const sizes = new ResizeObserver(kick);
   if (box) sizes.observe(box);
   return () => {
@@ -133,6 +139,9 @@ const followPhone = (area: HTMLElement, again: () => void) => {
   };
 };
 
+/** What stands after the browser: how the page is used. */
+const LAST_ITEMS = new Set(['touch', 'keyboard']);
+
 export const PhonePill = ({
   active,
   rot,
@@ -141,6 +150,7 @@ export const PhonePill = ({
   fold,
   browser,
   touch,
+  keyboard,
   settings,
   watch,
 }: IPhonePillProps) => {
@@ -209,6 +219,13 @@ export const PhonePill = ({
       tip: t('next.site.phoneTouchTip'),
       toggle: touch,
     },
+    {
+      id: 'keyboard',
+      icon: 'keyboard',
+      label: t('next.site.phoneKeyboard'),
+      tip: t('next.site.phoneKeyboardTip'),
+      toggle: keyboard,
+    },
   ].filter((item): item is IItem => item !== null);
   const button = (item: IItem) => (
     <button
@@ -237,7 +254,7 @@ export const PhonePill = ({
       aria-orientation={axis === PILL_AXIS.col ? 'vertical' : 'horizontal'}
       {...pill.bind}
     >
-      {items.filter((item) => item.id !== 'touch').map(button)}
+      {items.filter((item) => !LAST_ITEMS.has(item.id)).map(button)}
       <button
         type="button"
         className="hx-head-btn hx-tipped"
@@ -250,7 +267,7 @@ export const PhonePill = ({
         <Icon name="globe" size="sm" />
         {!browsers && <span className="hx-tip">{t('next.site.browserOf', { name: browserName })}</span>}
       </button>
-      {items.filter((item) => item.id === 'touch').map(button)}
+      {items.filter((item) => LAST_ITEMS.has(item.id)).map(button)}
       {settings && (
         <>
           <span className="hx-phonepill__sep" />
@@ -265,7 +282,8 @@ export const PhonePill = ({
           >
             <Icon name="sliders-horizontal" size="sm" />
             <span className="hx-tip">
-              {settings.disabled ? t('next.site.tweaksNone') : t('next.site.tweaks.title')}
+              {settings.waitTip ??
+                (settings.disabled ? t('next.site.tweaksNone') : t('next.site.tweaks.title'))}
             </span>
           </button>
         </>

@@ -26,7 +26,7 @@ const ORGS: OrgChoice[] = [
 ];
 
 export const VIEWERS: Record<'admin' | 'lead' | 'member', Viewer> = {
-  admin: { id: 'u-andrey', name: 'Андрей', role: 'admin', teamId: null },
+  admin: { adminScope: 'instance', id: 'u-andrey', name: 'Андрей', role: 'admin', teamId: null },
   lead: { id: 'u-anya', name: 'Андрей', role: 'lead', teamId: 'tm-front' },
   member: { id: 'u-andrey-m', name: 'Андрей', role: 'member', teamId: 'tm-front' },
 };
@@ -94,7 +94,7 @@ let mockCapabilities: CapabilitiesResponse = {
       name: 'Окружение машин',
       description: 'Экран «Окружение»: что получают машины организации.',
       source: 'org',
-      enabled: false,
+      enabled: true,
       defaultOn: false,
       why: 'Меняет то, что ставится на машины людей, поэтому включается осознанно.',
       canToggle: true,
@@ -160,7 +160,9 @@ export const shellMock = (ctx: MockCtx): ShellApi => ({
       })),
       teams: ctx.role === 'member' ? TEAMS.filter((t) => t.id === viewer.teamId) : TEAMS,
       orgs: ORGS,
-      features: MOCK_FEATURES,
+      features: MOCK_FEATURES.filter(
+        (id) => !mockCapabilities.capabilities.some((c) => c.source === 'org' && c.id === id && !c.enabled),
+      ),
     });
   },
 });

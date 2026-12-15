@@ -624,3 +624,65 @@ describe('scope of the permission mode and the catalog of the models (GitHub #12
     expect(onPick).toHaveBeenCalledWith('auto');
   });
 });
+
+it('switches ChatGPT login and CLI independently without losing the model', () => {
+  const gpt = { ...opus, id: 'gpt-test', label: 'Test GPT' };
+  const codex: IPickerAgent = { ...agent, provider: 'codex', name: 'Codex', short: 'Codex', models: [gpt] };
+  const work: IPickerAgent = { ...codex, profile: 'cx-work', vendor: 'gpt', name: 'Work', short: 'Work' };
+  const bridge: IPickerAgent = { ...work, profile: 'gpt-cx-work', provider: 'claude' };
+  const main: IPickerAgent = { ...bridge, profile: 'gpt', name: 'GPT' };
+  const onChange = vi.fn();
+  const view = render(
+    <ModelPicker
+      value={choice({ provider: 'codex', model: gpt.id, profile: 'cx-work' })}
+      agents={[codex, work, main, bridge]}
+      locked={false}
+      onChange={onChange}
+    />,
+  );
+  act(() => view.container.querySelector<HTMLButtonElement>('.hx-model')?.click());
+  const logins = view.container.querySelectorAll<HTMLButtonElement>('.hx-pk__logins button');
+  expect(logins).toHaveLength(2);
+  expect(view.getAllByText('Claude Code')).toHaveLength(1);
+  expect(view.getAllByText('Codex CLI')).toHaveLength(1);
+  fireEvent.click(view.getByText('Claude Code'));
+  expect(onChange).toHaveBeenLastCalledWith(
+    expect.objectContaining({ provider: 'claude', profile: 'gpt-cx-work', model: gpt.id }),
+  );
+  fireEvent.click(Array.from(logins).find((b) => !b.textContent?.includes('Work'))!);
+  expect(onChange.mock.lastCall?.[0].provider).toBe('codex');
+  expect(onChange.mock.lastCall?.[0].profile).toBeFalsy();
+});
+
+it('offers long-running Codex modes only when listed and returns to the model default', () => {
+  const model: AgentModel = {
+    ...haiku,
+    id: 'gpt-test',
+    label: 'Test GPT',
+    efforts: ['low', 'high', 'ultra', 'persistent'],
+    defaultEffort: 'high',
+  };
+  const cli: IPickerAgent = { ...agent, provider: 'codex', name: 'Codex', short: 'Codex', models: [model] };
+  const value = choice({ provider: 'codex', model: model.id, effort: 'low' });
+  const { view, onChange } = open(value, vi.fn(), false, null, cli);
+  const help = view.getByRole('button', { name: /^Standard —/ });
+  expect(help.closest('.hx-pk__fld')?.querySelector('.hx-picker__hint')).toBeNull();
+  fireEvent.click(help);
+  expect(onChange).not.toHaveBeenCalled();
+  fireEvent.click(view.getByRole('button', { name: 'Persistent' }));
+  expect(onChange).toHaveBeenLastCalledWith({ ...value, effort: 'persistent' });
+  view.rerender(
+    <ModelPicker value={{ ...value, effort: 'persistent' }} agents={[cli]} locked onChange={onChange} />,
+  );
+  fireEvent.click(view.getByRole('button', { name: 'Standard' }));
+  expect(onChange).toHaveBeenLastCalledWith({ ...value, effort: 'high' });
+  view.rerender(
+    <ModelPicker
+      value={value}
+      agents={[{ ...cli, models: [{ ...model, efforts: ['low', 'high'] }] }]}
+      locked
+      onChange={onChange}
+    />,
+  );
+  expect(view.queryByRole('button', { name: 'Persistent' })).toBeNull();
+});

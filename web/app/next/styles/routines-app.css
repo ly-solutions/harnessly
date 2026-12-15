@@ -14,6 +14,18 @@
   color: var(--hx-fg-1);
   font-size: var(--hx-text-md);
 }
+.hx-rta--automation {
+  width: 100%;
+  text-align: start;
+  cursor: pointer;
+}
+.hx-rta--automation:is(:hover, :focus-visible) {
+  background: var(--hx-bg-hover);
+}
+.hx-rta--automation .hx-rta__name {
+  color: var(--hx-fg-1);
+  min-width: 0;
+}
 .hx-feed__lead .hx-rta {
   margin: var(--hx-space-2) 0 var(--hx-space-4);
 }

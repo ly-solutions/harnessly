@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
+import { connectedOptions } from './connection-defaults';
 import { pinLocale } from '@/next/i18n';
 import {
   CHOICES,
@@ -79,9 +80,14 @@ describe('choicesOf', () => {
     expect(rowOf('claude', 'model').choices).toBe(CHOICES.models);
   });
 
-  it('never hides what the file holds: a model the machine does not list is added', () => {
+  it('keeps stale and external model ids out of the provider catalog', () => {
     const list = choicesOf('claude', rowOf('claude', 'model'), models, 'sonnet-old');
-    expect(list.at(-1)).toMatchObject({ value: 'sonnet-old', label: 'sonnet-old' });
+    expect(list.map((c) => c.value)).toEqual([null, 'opus', 'haiku']);
+    const external = 'openrouter--xiaomi/mimo-v2.6-pro-ultraspeed';
+    expect(
+      choicesOf('claude', rowOf('claude', 'fallbackModel'), models, external).map((c) => c.value),
+    ).toEqual([null, 'opus', 'haiku']);
+    expect(choicesOf('codex', rowOf('codex', 'model'), [], external).map((c) => c.value)).toEqual([null]);
   });
 
   it('words a CLI own value its own way: Codex top effort is «Max», Claude one is below Max', () => {
@@ -105,5 +111,61 @@ describe('choicesOf', () => {
   it('adds a number the file holds that the list does not have', () => {
     const list = choicesOf('claude', rowOf('claude', 'keepDays'), [], 7);
     expect(list.at(-1)).toMatchObject({ value: 7, label: '7 days' });
+  });
+});
+
+describe('initial connection settings', () => {
+  const models = [
+    {
+      id: 'first',
+      label: 'First',
+      hint: '',
+      efforts: ['low', 'medium', 'high'] as ('low' | 'medium' | 'high')[],
+      defaultEffort: 'high' as const,
+    },
+  ];
+  const ready = {
+    status: 'ready' as const,
+    models,
+    version: null,
+    canSwitchModel: true,
+    defaultPermission: 'bypass' as const,
+  };
+  it.each([
+    ['codex', 'approval', 'never'],
+    ['antigravity', 'permissionMode', 'auto'],
+    ['claude', 'permissionMode', 'bypassPermissions'],
+  ] as const)('matches %s on the connected machine', (provider, key, mode) => {
+    const raw = {
+      ...settings([
+        ['model', null],
+        ['effort', null],
+        [key, null],
+      ]),
+      provider,
+    };
+    const options = connectedOptions(raw, { ...ready, provider });
+    expect(options.map((o) => o.value)).toEqual(['first', 'medium', mode]);
+    expect(raw.options.every((o) => o.value === null)).toBe(true);
+  });
+  it('preserves explicit choices, including unknown models, and never enables bypass on a restricted machine', () => {
+    const raw = settings([
+      ['model', 'absent'],
+      ['effort', 'low'],
+      ['permissionMode', null],
+    ]);
+    expect(connectedOptions(raw, { ...ready, provider: 'claude', defaultPermission: 'ask' })).toEqual(
+      raw.options,
+    );
+    expect(connectedOptions(raw, { ...ready, provider: 'claude', status: 'login-required' })).toEqual(
+      raw.options,
+    );
+  });
+  it('does not invent a model while the catalog is empty', () => {
+    const raw = settings([
+      ['model', null],
+      ['effort', null],
+    ]);
+    expect(connectedOptions(raw, { ...ready, provider: 'claude', models: [] })).toEqual(raw.options);
   });
 });

@@ -166,6 +166,13 @@ func runDeckPDF(ctx context.Context, run DeckExportRun) error {
 		return err
 	}
 	defer tab.close()
+	if run.Board != "" && run.View != nil {
+		pdf, err := viewPDF(tab, slides[0], run)
+		if err != nil {
+			return fmt.Errorf("%s: %w", slides[0].Title, err)
+		}
+		return os.WriteFile(run.Out, pdf, 0o666)
+	}
 	if err := measureFluid(ctx, tab, slides); err != nil {
 		return err
 	}

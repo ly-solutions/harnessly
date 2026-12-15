@@ -9,6 +9,7 @@
     "../pane-opening.md",
     "../hub/architecture.md",
     "../hub/api.md",
+    "../hub/management.md",
     "../design-engine.md",
     "../design-pages.md",
     "../comparison.md"

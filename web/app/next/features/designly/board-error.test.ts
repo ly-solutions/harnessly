@@ -8,6 +8,7 @@ import {
   boardErrorWords,
   personIsActing,
   readBoardError,
+  readBoardIssue,
 } from '@/next/features/designly/board-error';
 
 beforeAll(() => pinLocale('en'));
@@ -113,4 +114,21 @@ describe('personIsActing', () => {
     vi.stubGlobal('navigator', {});
     expect(personIsActing()).toBe(true);
   });
+});
+
+it('separates a passive diagnostic from a chat request and strips preview paths', () => {
+  const notice = {
+    type: 'tk:board-issue',
+    blank: true,
+    message: 'Missing price',
+    stack: 'at Product (https://slot.example/__pv/private/shop.js:42:8)',
+  };
+  expect(readBoardError(notice)).toBeNull();
+  expect(readBoardIssue(notice)).toEqual({
+    blank: true,
+    message: 'Missing price',
+    stack: 'at Product (shop.js:42:8)',
+  });
+  expect(readBoardIssue({ ...notice, blank: 'no' })).toBeUndefined();
+  expect(readBoardIssue({ type: 'tk:board-issue', clear: true })).toBeNull();
 });

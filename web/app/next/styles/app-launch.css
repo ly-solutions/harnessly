@@ -1,0 +1,359 @@
+/* Visible from the first paint of the requested page. The artwork has no external assets. */
+.hx-launch {
+  --hx-launch-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  display: grid;
+  grid-template-columns: 100%;
+  isolation: isolate;
+  color: var(--hx-fg-1);
+  container-type: inline-size;
+}
+.hx-automation .surface:has(> .hx-launch) {
+  display: flex;
+  flex-direction: column;
+}
+.hx-launch__center {
+  align-self: center;
+  justify-self: center;
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  text-align: center;
+  padding: 80px 18px 120px;
+  width: 100%;
+}
+.hx-launch__title {
+  font-size: clamp(25px, 3.2cqw, 32px);
+  font-weight: 655;
+  letter-spacing: -0.05em;
+  line-height: 1.24;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.hx-launch[data-app='designly'] .hx-launch__title {
+  font-size: clamp(30px, 3.7cqw, 38px);
+  font-weight: 725;
+  letter-spacing: -0.062em;
+  word-spacing: -0.035em;
+}
+.hx-launch__title span {
+  font-weight: 410;
+  letter-spacing: -0.056em;
+}
+.hx-launch__title span::after {
+  content: '';
+  display: inline-block;
+  width: 0.29em;
+  height: 0.29em;
+  vertical-align: baseline;
+  margin-left: 0.085em;
+  border-radius: 50%;
+  background: #d4ff3a;
+  box-shadow: inset 0 0 0 0.045em #101318;
+}
+.hx-launch__status {
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--hx-fg-2);
+  margin-top: 7px;
+}
+.hx-launch__art {
+  width: min(420px, 100%);
+  aspect-ratio: 420/240;
+  position: relative;
+  isolation: isolate;
+  margin: 0 0 8px;
+  pointer-events: none;
+}
+.hx-launch__art:before {
+  content: '';
+  position: absolute;
+  inset: -12% -3%;
+  z-index: -1;
+  background-image: radial-gradient(circle, currentColor 0.9px, transparent 1.1px);
+  background-size: 14px 14px;
+  opacity: 0.16;
+  mask-image: radial-gradient(ellipse, #000 20%, transparent 72%);
+}
+.hx-launch-paper {
+  width: 100%;
+  height: auto;
+  display: block;
+  overflow: visible;
+  animation: hx-launch-arrive 0.42s var(--hx-launch-ease) backwards;
+}
+.hx-launch-letter,
+.hx-launch-dot,
+.hx-launch-pointer,
+.hx-launch-print,
+.hx-launch-tools,
+.hx-launch-rosette,
+.hx-launch-check,
+.hx-launch-stamp,
+.hx-launch-watch {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.hx-launch-pointer {
+  animation: hx-launch-drag 4.2s infinite var(--hx-launch-ease);
+  transform-origin: top left;
+}
+.hx-launch-dot {
+  animation: hx-launch-snap 4.2s infinite var(--hx-launch-ease);
+}
+.hx-launch-letter {
+  animation: hx-launch-align 4.2s infinite var(--hx-launch-ease);
+}
+.hx-launch-tools {
+  animation: hx-launch-dock 4.2s infinite var(--hx-launch-ease);
+}
+.hx-launch-print {
+  animation: hx-launch-fan 4.2s infinite var(--hx-launch-ease);
+  transform-origin: bottom left;
+}
+.hx-launch-rosette {
+  animation: hx-launch-turn 10s linear infinite;
+}
+.hx-launch-hand {
+  animation: hx-launch-tick 3.6s infinite cubic-bezier(0.5, 0, 0.2, 1);
+}
+.hx-launch-watch {
+  animation: hx-launch-bob 3.6s ease infinite;
+}
+.hx-launch-stamp {
+  animation: hx-launch-stamp 3.6s infinite var(--hx-launch-ease);
+}
+.hx-launch-check {
+  animation: hx-launch-check 3.6s infinite var(--hx-launch-ease);
+}
+.hx-launch-rc1 {
+  animation-name: hx-launch-check-two;
+}
+.hx-launch-rc2 {
+  animation-name: hx-launch-check-three;
+}
+@keyframes hx-launch-check {
+  0%,
+  12%,
+  99%,
+  100% {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+  18% {
+    opacity: 1;
+    transform: scale(1.13);
+  }
+  23%,
+  88% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes hx-launch-check-two {
+  0%,
+  37%,
+  99%,
+  100% {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+  43% {
+    opacity: 1;
+    transform: scale(1.13);
+  }
+  48%,
+  88% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes hx-launch-check-three {
+  0%,
+  62%,
+  99%,
+  100% {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+  68% {
+    opacity: 1;
+    transform: scale(1.13);
+  }
+  73%,
+  88% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes hx-launch-tick {
+  0%,
+  5% {
+    transform: rotate(0);
+  }
+  18%,
+  30% {
+    transform: rotate(90deg);
+  }
+  43%,
+  55% {
+    transform: rotate(180deg);
+  }
+  68%,
+  80% {
+    transform: rotate(270deg);
+  }
+  93%,
+  100% {
+    transform: rotate(360deg);
+  }
+}
+@keyframes hx-launch-bob {
+  50% {
+    transform: translateY(-5px);
+  }
+}
+@keyframes hx-launch-stamp {
+  0%,
+  55%,
+  100% {
+    transform: rotate(0);
+  }
+  67% {
+    transform: translateY(-9px) rotate(15deg);
+  }
+  75% {
+    transform: scale(0.88);
+  }
+  82% {
+    transform: scale(1.08);
+  }
+}
+@keyframes hx-launch-drag {
+  0%,
+  100% {
+    transform: translate(6px, 9px);
+  }
+  17% {
+    transform: translate(-9px, -10px) scale(0.9);
+  }
+  28%,
+  38% {
+    transform: translate(21px, -52px) scale(0.9);
+  }
+  56%,
+  62% {
+    transform: translate(-9px, -10px) scale(0.9);
+  }
+  73% {
+    transform: translate(3px, 5px) scale(1.08);
+  }
+}
+@keyframes hx-launch-snap {
+  0%,
+  17%,
+  100% {
+    transform: none;
+  }
+  28%,
+  38% {
+    transform: translate(34px, -39px);
+  }
+  56% {
+    transform: scale(0.94);
+  }
+  62% {
+    transform: scale(1.25);
+  }
+  70% {
+    transform: none;
+  }
+}
+@keyframes hx-launch-align {
+  0%,
+  22%,
+  100% {
+    transform: none;
+  }
+  34%,
+  41% {
+    transform: translate(7px, -4px) scale(0.89);
+  }
+  58% {
+    transform: scale(1.04);
+  }
+  69% {
+    transform: none;
+  }
+}
+@keyframes hx-launch-dock {
+  33% {
+    transform: translate(-5px, 4px) rotate(-5deg);
+  }
+}
+@keyframes hx-launch-fan {
+  35% {
+    transform: translate(10px, -5px) rotate(5deg);
+  }
+}
+@keyframes hx-launch-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes hx-launch-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+@container (max-width:600px) {
+  .hx-launch__center {
+    padding-bottom: 100px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hx-launch * {
+    animation: none !important;
+  }
+}
+
+.hx-launch--package {
+  container-type: size;
+  width: 100%;
+  align-self: stretch;
+  overflow: hidden;
+}
+.hx-launch--package .hx-launch__center {
+  padding: 4cqh 12px;
+}
+.hx-launch--package img {
+  display: block;
+  width: min(420px, 100%);
+  height: min(240px, 51cqh, 57cqw);
+  object-fit: contain;
+  margin-bottom: min(12px, 2cqh);
+}
+@container (height < 260px) {
+  .hx-launch--package .hx-launch__title {
+    font-size: var(--hx-text-md);
+  }
+  .hx-launch--package .hx-launch__status {
+    font-size: var(--hx-text-xs);
+    margin-top: 0;
+  }
+}
+@container (height < 130px) {
+  .hx-launch--package .hx-launch__title {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hx-launch--package img {
+    display: none;
+  }
+}

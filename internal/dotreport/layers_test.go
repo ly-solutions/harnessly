@@ -17,6 +17,18 @@ func layersArtifact(t *testing.T, raw string) map[string]any {
 
 const attention = `"attention":{"importance":4,"urgency":"today","confidence":0.9,"novelty":0.9,"relevance":0.9}`
 
+func TestLayersLeaveReadReferenceToTheIndividualItemCheck(t *testing.T) {
+	for _, ref := range []string{"-10001:42", "[333:4]", "ev_0123456789abcdef01234567", ""} {
+		source := `{"knowledge":[{"case":"project","kind":"fact","text":"confirmed date","quote":"confirmed date","source":"chat","evidenceRef":"` + ref + `","confidence":0.9,"novelty":0.9,"relevance":0.9}],` + attention + `}`
+		r := Report{Summary: "Schedule", Artifacts: []map[string]any{layersArtifact(t, source)}}
+		p := inspectLayers(Policy{Layers: true}, r)
+		parsed, ok := ParseLayers(r.Artifacts)
+		if len(p) > 0 || !ok || len(parsed.Knowledge) != 1 || parsed.Knowledge[0].EvidenceRef != ref {
+			t.Errorf("reference %q must reach the hub unchanged without dropping the whole report: %v", ref, p)
+		}
+	}
+}
+
 func TestLayersAreRequiredFromACLIThatKnowsThem(t *testing.T) {
 	policy := Policy{Layers: true, Now: "2026-12-05T15:04:00Z", AllowImplicitQuiet: true}
 	caps := map[string]any{"kind": CapsKind}
@@ -114,5 +126,54 @@ func TestLayersNormalizeSignalObjectsAndReadSourceName(t *testing.T) {
 	}
 	if meta.SourceName != "Тимофей · Telegram" {
 		t.Fatalf("SourceName = %q", meta.SourceName)
+	}
+}
+
+func TestClosedTemporalEntriesNeverForceCards(t *testing.T) {
+	policy := Policy{Layers: true, Now: "2026-12-05T15:04:00Z", AllowImplicitQuiet: true}
+	late := `{"text":"Бронь на завтра","due":"2026-12-06T15:04:00Z","confidence":1,"novelty":1,"relevance":1}`
+	for _, status := range []string{"done", " CANCELLED "} {
+		past := `{"case":"dw_prior","key":"reply","kind":"deadline","quote":"Уже ответил","due":"2026-12-06T15:04:00Z","confidence":1,"novelty":1,"relevance":1,"status":"` + status + `"}`
+		art := layersArtifact(t, `{"temporal":[`+past+`],`+attention+`}`)
+		if _, p := Inspect(policy, Report{Summary: "Уже ответил", Outcome: "quiet", Artifacts: []map[string]any{art}}); len(p) != 0 {
+			t.Fatal("closed time forced a card", p)
+		}
+		mix := layersArtifact(t, `{"temporal":[`+past+` , `+late+`],`+attention+`}`)
+		r := Report{Summary: "Проверка", Outcome: "quiet", Artifacts: []map[string]any{mix}}
+		if item := soonDeadline(policy, r); item == nil || item.Text != "Бронь на завтра" {
+			t.Fatal("active deadline was hidden", item)
+		}
+		if _, p := Inspect(policy, r); !strings.Contains(strings.Join(p, " "), "Бронь на завтра") {
+			t.Fatal("actual deadline went quiet", p)
+		}
+	}
+	incomplete := layersArtifact(t, `{"temporal":[{"status":"done","key":"abc","quote":"yes"}],`+attention+`}`)
+	if _, p := Inspect(policy, Report{Summary: "Проверка", Outcome: "quiet", Artifacts: []map[string]any{incomplete}}); !strings.Contains(strings.Join(p, " "), "confidence") {
+		t.Fatal("bypassed scoring", p)
+	}
+}
+
+func TestOneCaseAsAnArrayStillNeedsAValidOutcome(t *testing.T) {
+	policy := Policy{Layers: true, Now: "2026-12-05T15:04:00Z"}
+	for _, tc := range []struct {
+		outcome string
+		ok      bool
+	}{
+		{`"case":[{"id":"dw_1","outcome":"unchanged"}]`, true},
+		{`"case":[{"id":"dw_1","outcome":"resolved"}]`, false},
+		{`"case":[{"id":"dw_1","outcome":"bad"}]`, false},
+		{`"case":[{"id":"dw_1","outcome":"unchanged"},{"id":"dw_2","outcome":"unchanged"}]`, false},
+		{`"case":[{"id":"dw_1","outcome":"unchanged"}],"cases":[]`, false},
+	} {
+		r := Report{Summary: "Проверка", Outcome: "quiet", Artifacts: []map[string]any{layersArtifact(t, `{`+tc.outcome+`,`+attention+`}`)}}
+		if p := inspectLayers(policy, r); (len(p) == 0) != tc.ok {
+			t.Fatal(tc, p)
+		}
+		if tc.ok {
+			l, ok := ParseLayers(r.Artifacts)
+			if !ok || len(l.CaseOutcomes()) != 1 || l.Case.ID != "dw_1" {
+				t.Fatal("lost the single case")
+			}
+		}
 	}
 }

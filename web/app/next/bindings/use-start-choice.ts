@@ -62,18 +62,19 @@ export const useStartChoice = (machine: MachineId | null) => {
   const [picked, setPicked] = useState<IModelChoice | null>(null);
   const [last] = useState(readLastChoice);
   // A new chat starts on the person's pick, else the default of the agent's settings file, else the last pick, and
-  // only else the agent's first model; a pick of an agent the machine no longer runs gives way the same.
+  // only else the connection default; a pick of an agent the machine no longer runs gives way the same.
   const ready = agents.filter((a) => a.available);
   const readsSettings = (provider: IModelChoice['provider']) =>
     machine !== null && ready.some((a) => a.provider === provider && !a.profile);
   const claudeSettings = useAgentSettings(machine ?? '', 'claude', readsSettings('claude'));
   const codexSettings = useAgentSettings(machine ?? '', 'codex', readsSettings('codex'));
+  const antigravitySettings = useAgentSettings(machine ?? '', 'antigravity', readsSettings('antigravity'));
   const choice = startChoice({
     ready,
     picked,
     last,
     settings: {
-      antigravity: null,
+      antigravity: antigravitySettings.state.k === 'ready' ? antigravitySettings.state.value.options : null,
       claude: claudeSettings.state.k === 'ready' ? claudeSettings.state.value.options : null,
       codex: codexSettings.state.k === 'ready' ? codexSettings.state.value.options : null,
     },

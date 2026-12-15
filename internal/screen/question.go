@@ -29,6 +29,9 @@ type QuestionShape struct {
 	MultiSelect bool `json:"multiSelect"`
 	// Preview: the options carry previews.
 	Preview bool `json:"preview"`
+	// SubmitRow: the dialog on the screen ends a lone multi-select with a Submit row of its own, no review screen after
+	// it (Claude Code 2.1.341). Read off the screen by ReadSubmitRow.
+	SubmitRow bool `json:"-"`
 }
 
 // QuestionChoice is what the person chose for one question: option indexes, and the free text of the "Other" row (""
@@ -55,9 +58,11 @@ func previewLayout(s QuestionShape) bool { return s.Preview && !s.MultiSelect }
 // TakesFreeText: the question has an "Other" row — every layout but the single-choice one with previews.
 func TakesFreeText(s QuestionShape) bool { return !previewLayout(s) }
 
-// IsInstantAnswer: one single-choice question answers on the key press itself; every other call ends with the review
-// screen.
-func IsInstantAnswer(shapes []QuestionShape) bool { return len(shapes) == 1 && !shapes[0].MultiSelect }
+// IsInstantAnswer: the question's own keys send the answer — one single-choice question, or one multi-select with a
+// Submit row; every other call ends with the review screen.
+func IsInstantAnswer(shapes []QuestionShape) bool {
+	return len(shapes) == 1 && (!shapes[0].MultiSelect || shapes[0].SubmitRow)
+}
 
 // IsChoiceComplete: a pick, or text once "Other" is open.
 func IsChoiceComplete(c QuestionChoice, otherOn bool) bool {
@@ -88,7 +93,11 @@ func questionSteps(s QuestionShape, c QuestionChoice) []KeyStep {
 		steps = append(steps, digitStep(p))
 	}
 	if other == "" {
-		return append(steps, keyStep("Right"))
+		steps = append(steps, keyStep("Right"))
+		if s.SubmitRow {
+			steps = append(steps, keyStep("Enter")) // Right stands on the Submit row, which has no digit.
+		}
+		return steps
 	}
 	for range s.OptionCount {
 		steps = append(steps, keyStep("Down"))
@@ -97,7 +106,7 @@ func questionSteps(s QuestionShape, c QuestionChoice) []KeyStep {
 }
 
 // BuildAnswerSteps is the keys for every question in turn, one group per question, then "1" for "Submit answers"
-// unless the call is one single-choice question. The request must have passed ValidateAnswerRequest.
+// unless the last question's keys send the answer themselves. The request must have passed ValidateAnswerRequest.
 func BuildAnswerSteps(shapes []QuestionShape, choices []QuestionChoice) [][]KeyStep {
 	groups := make([][]KeyStep, 0, len(shapes)+1)
 	for i, s := range shapes {
@@ -191,7 +200,32 @@ func IsQuestionOnScreen(screen string) bool {
 			return true
 		}
 	}
-	return false
+	return isAskDialog(screen)
+}
+
+var (
+	// askHeaderRE is the dialog's first line since Claude Code 2.1.341: "Ask · Color", or the tabs "Ask  Color ✔   Submit".
+	askHeaderRE = re(`^Ask(?:` + sp + `·` + sp + `|` + sp + `{2,})\S`)
+	// askFooterRE is its last line: "↑/↓ to navigate · enter to select · esc to cancel". The hint of Enter or space
+	// changes with the row the cursor is on; other dialogs end on "esc to cancel" too.
+	askFooterRE = re(`(?:enter to (?:select|confirm|submit)|space to toggle)\b.*esc to cancel$`)
+)
+
+// isAskDialog: the question dialog as Claude Code draws it since 2.1.341, its review screen included. The footer has
+// to be the screen's last line and the header above it.
+func isAskDialog(screen string) bool {
+	lines := trimmedNonEmpty(screen)
+	if len(lines) == 0 || !askFooterRE.MatchString(lines[len(lines)-1]) {
+		return false
+	}
+	return slices.ContainsFunc(lines, askHeaderRE.MatchString)
+}
+
+// ReadSubmitRow sets SubmitRow of the shapes by the dialog on the screen.
+func ReadSubmitRow(shapes []QuestionShape, screen string) {
+	if len(shapes) == 1 && shapes[0].MultiSelect {
+		shapes[0].SubmitRow = isAskDialog(screen)
+	}
 }
 
 // PreviewFromScreen stands in for a question's missing preview flag (a page of an older release sends none): a lone
@@ -262,4 +296,20 @@ func ChatAboutRow(screen string) (present, selected bool) {
 		}
 	}
 	return false, false
+}
+
+// LeaveQuestionKey is the next key that closes the question dialog without an answer, for the person to go on in their
+// own words: Down until the cursor stands on «Chat about this», then Enter; Escape where the dialog has no such row
+// (Claude Code 2.1.341). last: the dialog leaves on this key. "" when no such dialog is on the screen.
+func LeaveQuestionKey(screen string) (key string, last bool) {
+	present, selected := ChatAboutRow(screen)
+	switch {
+	case selected:
+		return "Enter", true
+	case present:
+		return "Down", false
+	case isAskDialog(screen):
+		return "Escape", true
+	}
+	return "", false
 }

@@ -20,7 +20,7 @@ func (s *Screen) readCredentialPrompt() {
 	var rows []string
 	for line := range strings.SplitSeq(s.Plain[question+len(claudeKeyQuestion):], "\n") {
 		line = strings.Join(strings.Fields(line), " ")
-		if line != "" && !strings.HasPrefix(line, "Enter to ") && !strings.HasPrefix(line, "Esc to ") {
+		if hint := strings.ToLower(line); line != "" && !strings.HasPrefix(hint, "enter to ") && !strings.HasPrefix(hint, "esc to ") {
 			rows = append(rows, line)
 		}
 	}

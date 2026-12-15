@@ -75,6 +75,8 @@ type Call struct {
 	// Session is which transcript the call is in: 0 the person's chat, then the other sessions in the order read.
 	Session int    `json:"session,omitempty"`
 	Name    string `json:"name"`
+	// CatalogID is bound by the stand, never extracted from the model's answer.
+	CatalogID string `json:"catalogId,omitempty"`
 	// At is when the call was made, as the transcript stamps it.
 	At     string          `json:"at,omitempty"`
 	Args   json.RawMessage `json:"args,omitempty"`

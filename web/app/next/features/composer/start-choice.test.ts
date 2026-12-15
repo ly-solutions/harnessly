@@ -25,6 +25,50 @@ const codex: IPickerAgent = { ...claude, provider: 'codex', models: [model('gpt-
 const NONE = { claude: null, codex: null };
 
 describe('startChoice', () => {
+  it.each([
+    ['codex', 'gpt-6.3-astra'],
+    ['antigravity', 'gemini-4-neon'],
+    ['antigravity', 'gemini-4-neon-medium'],
+  ] as const)('starts %s on %s if offered', (provider, id) => {
+    const agent = { ...codex, provider, models: [model('first'), model(id)] };
+    expect(startChoice({ ready: [agent], picked: null, last: null, settings: NONE })).toMatchObject({
+      model: id,
+      effort: 'medium',
+    });
+  });
+  it('keeps an explicit depth when the preferred model is unavailable', () => {
+    expect(
+      startChoice({
+        ready: [codex],
+        picked: null,
+        last: null,
+        settings: { codex: [{ key: 'effort', value: 'low' }] },
+      }),
+    ).toMatchObject({ model: 'gpt-6', effort: 'low' });
+  });
+  it('does not interpret a relay alias as a native model', () => {
+    expect(
+      settingsChoice(claude, [{ key: 'model', value: 'openrouter--vendor/claude-sonnet-5' }]),
+    ).toBeNull();
+  });
+  it('keeps another vendor’s own model order and depth', () => {
+    const vendor = { ...claude, profile: 'x-custom' };
+    expect(startChoice({ ready: [vendor], picked: null, last: null, settings: NONE })).toMatchObject({
+      model: 'fable',
+      effort: 'high',
+    });
+  });
+  it('keeps a valid choice after moving to a machine with a different catalog', () => {
+    expect(
+      startChoice({
+        ready: [codex],
+        picked: { provider: 'codex', model: 'gone', effort: 'high', ultracode: false },
+        last: null,
+        settings: NONE,
+      }),
+    ).toMatchObject({ model: 'gpt-6', effort: 'medium' });
+  });
+
   it('starts on the settings default, not on the first model', () => {
     const settings = {
       ...NONE,
@@ -46,8 +90,11 @@ describe('startChoice', () => {
     expect(startChoice({ ready: [claude], picked: null, last, settings: NONE })).toEqual(last);
   });
 
-  it('takes the first model only when nothing else is known', () => {
-    expect(startChoice({ ready: [claude], picked: null, last: null, settings: NONE })?.model).toBe('fable');
+  it('prefers Opus with medium effort when nothing else is known', () => {
+    expect(startChoice({ ready: [claude], picked: null, last: null, settings: NONE })).toMatchObject({
+      model: 'opus',
+      effort: 'medium',
+    });
   });
 
   it('keeps the pick made on the page', () => {

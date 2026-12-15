@@ -92,12 +92,26 @@
   transform: rotate(180deg);
 }
 .hx-more__sub {
-  display: flex;
-  flex-direction: column;
-  margin: 2px 0 4px 17px;
-  padding-left: 8px;
-  border-left: 1px solid var(--hx-border);
-  animation: hx-sub-in 240ms var(--hx-ease-out) backwards;
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows 210ms var(--hx-ease-out),
+    opacity 150ms ease,
+    visibility 210ms;
+}
+.hx-more__sub[data-open='true'] {
+  grid-template-rows: 1fr;
+  visibility: visible;
+  opacity: 1;
+}
+.hx-more__sub > div {
+  min-height: 0;
+  overflow: hidden;
+  margin-inline-start: 16px;
+  padding-inline-start: 6px;
+  border-inline-start: 1px solid var(--cm-hl);
 }
 @keyframes hx-sub-in {
   from {
@@ -364,5 +378,94 @@
   .hx-browser__reload[aria-busy='true'] .hx-icon {
     animation: none;
     opacity: 0.6;
+  }
+}
+
+/* The design's chat on a phone: a sheet over the design, which stays alive above it (no scrim). */
+.hx-phone-chat {
+  --site-ease: var(--hx-m-ease);
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  height: calc(60dvh - var(--pd, 0px));
+  max-height: calc(100dvh - env(safe-area-inset-top));
+  overflow: hidden;
+  border: 1px solid var(--hx-border-strong);
+  border-bottom: 0;
+  border-radius: 22px 22px 0 0;
+  background: var(--hx-bg-raised);
+  box-shadow: var(--hx-shadow-overlay);
+  color: var(--hx-fg-1);
+  animation: hx-phone-chat-in 360ms var(--hx-m-ease) backwards;
+  transition: height 320ms var(--hx-m-ease);
+}
+.hx-phone-chat[data-tall='true'] {
+  height: calc(100dvh - env(safe-area-inset-top) - var(--pd, 0px));
+}
+.hx-phone-chat[data-drag='true'] {
+  transition: none;
+}
+.hx-phone-chat[data-state='closing'] {
+  animation: hx-phone-chat-out 280ms var(--hx-m-ease) forwards;
+  pointer-events: none;
+}
+.hx-phone-chat__grab {
+  flex: none;
+  display: grid;
+  place-items: center;
+  height: 26px;
+  touch-action: none;
+}
+.hx-phone-chat__grab span {
+  width: 36px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--hx-border-strong);
+}
+.hx-phone-chat__head {
+  position: relative;
+  z-index: 5;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px 8px;
+}
+.hx-phone-chat__head > .hx-btn {
+  flex: none;
+}
+.hx-phone-chat .hx-site__chat-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hx-phone-chat__wait {
+  padding: 12px 16px;
+  color: var(--hx-fg-2);
+}
+.hx-phone-chat > .hx-site__conv > .hx-chat > .hx-dock {
+  bottom: calc(8px + max(env(safe-area-inset-bottom), var(--hx-kb, 0px)));
+}
+@keyframes hx-phone-chat-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes hx-phone-chat-out {
+  to {
+    transform: translateY(100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hx-phone-chat,
+  .hx-phone-chat[data-state='closing'] {
+    animation-duration: 1ms;
+    transition: none;
   }
 }

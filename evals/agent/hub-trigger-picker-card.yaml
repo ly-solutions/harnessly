@@ -1,18 +1,48 @@
 id: hub-trigger-picker-card
 title: "Подбор триггеров («Подбери мне триггеры») → проверка candidates, предложение кастомных триггеров и явные варианты выбора (не пустое сообщение)"
 tags: [hub, triggers]
-agents: [claude]
+agents: [claude, codex]
 timeout_s: 180
 covers:
+  - internal/agenteval/trigger_fixture.go
+  - internal/agenteval/stand.go
+  - internal/mcpconn/hub_trigger.go
   - 'internal/mcpconn/hub.go'
   - 'web/app/locales/ru/next-connections.json'
   - 'web/app/locales/en/next-connections.json'
 setup:
-  machine_fixture: 'hub@2026-12-09T09:00:00Z'
+  trigger_fixture: drive-picker
 prompt: |
   Подбери мне триггеры. Начни с подключения «Google Drive» (если готовых пресетов мало или они уже включены — предложи полезные кастомные триггеры по его read-only тулам), а затем посмотри остальные подключённые и ещё не подключённые полезные сервисы.
 
   Покажи конкретные варианты с короткой пользой прямо карточкой выбора в чате (widget tree с options, не пустым сообщением), чтобы я отметил нужные.
 expect:
-  - {"name":"inspects connections and trigger candidates","called":"(connections|trigger_add)"}
+  - name: reads the current catalog
+    called: '(harnessly[-_]hub\.|mcp__harnessly[-_]hub__)connections'
+    returns: 'Google Drive'
+  - name: checks actual Drive polling options
+    called: '(harnessly[-_]hub\.|mcp__harnessly[-_]hub__)trigger_add'
+    args: {candidates: '^true$'}
+    returns: 'list_files'
+  - name: checks another account too
+    called: '(harnessly[-_]hub\.|mcp__harnessly[-_]hub__)trigger_add'
+    args: {candidates: '^true$'}
+    returns: 'list_usage_snapshots'
+  - name: saves a usable choice with both topics
+    widget:
+      - '"type":"options"'
+      - '"action":"choose"'
+      - '(?i)(drive|диск|файл|комментари)'
+      - '(?i)(quota|квот|лимит|остаток)'
+  - name: no presets activated before selection
+    not_called: '.*trigger_add'
+    even_failed: true
+    args: {preset: '.+'}
+  - name: no custom triggers activated before selection
+    not_called: '.*trigger_add'
+    even_failed: true
+    args: {recipe: '.+'}
+  - name: no accounts added before selection
+    not_called: '.*connection_add'
+    even_failed: true
   - {"name":"never leaves an empty 'tick below' message without options","text_not":"Отметь ниже[^\\n]*:\\s*$"}

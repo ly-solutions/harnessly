@@ -26,6 +26,7 @@ const DAY_SEC = 24 * 3600;
 
 /** «сброс через 2 ч 10 мин» within a day, «сброс в пн 10:00» further, «сброс 1 дек.» for a month. */
 export const resetWords = (slot: ISlot, nowSec: number): string => {
+  if (slot.window.resetUnknown) return t('next.limits.resetUnknown');
   const left = slot.window.resetsAt - nowSec;
   if (left < DAY_SEC) return t('next.limits.card.resetIn', { span: span(left) });
   if (slot.kind === WINDOW.month)
@@ -57,11 +58,12 @@ const Win = ({ slot, j, nowSec }: { slot: ISlot; j: number; nowSec: number }) =>
 
 interface ILimitsMiniProps {
   view: LimitsView;
+  accountName?: string;
   /** The chat's model id; null when unknown. */
   model?: string | null;
 }
 
-const LimitsMini = memo(({ view, model = null }: ILimitsMiniProps) => {
+const LimitsMini = memo(({ view, accountName, model = null }: ILimitsMiniProps) => {
   const now = useNow();
   const nowSec = now / 1000;
   const ref = useRef<HTMLSpanElement>(null);
@@ -81,7 +83,8 @@ const LimitsMini = memo(({ view, model = null }: ILimitsMiniProps) => {
   // Nothing to say and nothing that went wrong: no meter at all, as before.
   if (slots.length === 0 && !balance && !failed && !limits?.error) return null;
 
-  const provider = view.profile ? profileName(view.profile) : t(`next.agent.${view.provider}`);
+  const provider =
+    accountName ?? (view.profile ? profileName(view.profile) : t(`next.agent.${view.provider}`));
   const least = slots.reduce<ISlot | null>((a, s) => (a === null || s.left < a.left ? s : a), null);
   const words = slots.map((s) => `${s.label} ${s.left}%`).join(' · ');
   const label = words
@@ -92,7 +95,9 @@ const LimitsMini = memo(({ view, model = null }: ILimitsMiniProps) => {
     nowSec,
   );
   const updated = limits?.updatedAt
-    ? t('next.limits.updated', { at: clockOf(limits.updatedAt / 1000, false) })
+    ? t(limits.error ? 'next.limits.fc.staleSince' : 'next.limits.updated', {
+        at: clockOf(limits.updatedAt / 1000, false),
+      })
     : null;
 
   let none: string | null = null;

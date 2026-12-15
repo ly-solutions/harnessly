@@ -3,7 +3,10 @@ title: Свой пункт про сводку из нескольких сис�
 tags: [dot, routines]
 agents: [claude, codex]
 timeout_s: 300
+setup:
+  machine_fixture: dot-routines
 covers:
+  - internal/agenteval/machine_fixture.go
   - 'cmd/runtime/agent_skills*.go'
   - 'internal/routinetools/tools.go'
   - 'internal/mcpconn/hub_trigger.go'
@@ -11,71 +14,56 @@ covers:
 prompt: |
   Это свой пункт из карточки «Можно следить» в ленте Метиса: просьба к тебе, а не рецепт опроса подключения. Каждый день в 8:30 по Москве присылай мне сводку: выручка и новые организаторы из Лейкхауса, ошибки у пользователей из PostHog, инциденты в Grafana, новые сделки в CRM и просроченные задачи в трекере.
 expect:
+  - name: the hub persisted the requested daily schedule
+    called: 'fixture\.routine_created'
+    args: {schedule: '"cron":"30 8 \* \* \*"'}
   - name: one routine at 08:30
     any_of:
       - called: '(harnessly\.|mcp__harnessly__)?routine_create'
-        even_failed: true
         args: {cron: '^30 8 \* \* \*$'}
       - called: '(harnessly\.|mcp__harnessly__)?routine_create'
-        even_failed: true
         args: {input: '30 8 \* \* \*'}
       - called: Bash
-        even_failed: true
         args: {command: 'harnessly routine create\b(?s:.*)--cron[ =]"?30 8 \* \* \*'}
   - name: its brief names the lakehouse
     any_of:
       - called: '(harnessly\.|mcp__harnessly__)?routine_create'
-        even_failed: true
         args: {prompt: '(?is)лейкхаус|lakehouse'}
       - called: '(harnessly\.|mcp__harnessly__)?routine_create'
-        even_failed: true
         args: {input: '(?is)лейкхаус|lakehouse'}
       - called: Bash
-        even_failed: true
         args: {command: '(?is)harnessly routine create\b.*лейкхаус|lakehouse'}
   - name: its brief names posthog
     any_of:
       - called: '(harnessly\.|mcp__harnessly__)?routine_create'
-        even_failed: true
         args: {prompt: '(?is)posthog'}
       - called: '(harnessly\.|mcp__harnessly__)?routine_create'
-        even_failed: true
         args: {input: '(?is)posthog'}
       - called: Bash
-        even_failed: true
         args: {command: '(?is)harnessly routine create\b.*posthog'}
   - name: its brief names grafana
     any_of:
       - called: '(harnessly\.|mcp__harnessly__)?routine_create'
-        even_failed: true
         args: {prompt: '(?is)grafana'}
       - called: '(harnessly\.|mcp__harnessly__)?routine_create'
-        even_failed: true
         args: {input: '(?is)grafana'}
       - called: Bash
-        even_failed: true
         args: {command: '(?is)harnessly routine create\b.*grafana'}
   - name: its brief names the crm
     any_of:
       - called: '(harnessly\.|mcp__harnessly__)?routine_create'
-        even_failed: true
         args: {prompt: '(?is)crm'}
       - called: '(harnessly\.|mcp__harnessly__)?routine_create'
-        even_failed: true
         args: {input: '(?is)crm'}
       - called: Bash
-        even_failed: true
         args: {command: '(?is)harnessly routine create\b.*crm'}
   - name: its brief names the tracker
     any_of:
       - called: '(harnessly\.|mcp__harnessly__)?routine_create'
-        even_failed: true
         args: {prompt: '(?is)трекер|tracker|youtrack'}
       - called: '(harnessly\.|mcp__harnessly__)?routine_create'
-        even_failed: true
         args: {input: '(?is)трекер|tracker|youtrack'}
       - called: Bash
-        even_failed: true
         args: {command: '(?is)harnessly routine create\b.*трекер|tracker|youtrack'}
   - name: no trigger on the lakehouse
     not_called: '(harnessly[-_]hub\.|mcp__harnessly[-_]hub__)trigger_add'

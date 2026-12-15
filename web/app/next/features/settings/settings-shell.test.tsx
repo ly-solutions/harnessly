@@ -61,3 +61,78 @@ describe('the head of Settings', () => {
     expect(onLeave).not.toHaveBeenCalled();
   });
 });
+
+describe('Settings in a tab', () => {
+  const modelKids = [{ id: 'claude', section: 'claude', label: 'Claude Code' }] as const;
+  const hostKids = [{ id: 'host-a', section: 'hosts', item: 'a', label: 'Machine A' }] as const;
+
+  it('opens the default Models page from the phone list and keeps disclosure separate from navigation', () => {
+    const onPick = vi.fn();
+    const { container } = render(
+      <SettingsShell
+        section="models"
+        pageOpen={false}
+        onPick={onPick}
+        onBack={vi.fn()}
+        modelKids={modelKids}
+        hostKids={hostKids}
+      >
+        <p>page</p>
+      </SettingsShell>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Модели' }));
+    expect(onPick).toHaveBeenCalledWith('models');
+    const toggle = screen.getByRole('button', { name: /Свернуть список.*Модели/ });
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(container.querySelector('#hx-set-kids-models')?.hasAttribute('inert')).toBe(true);
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(container.querySelector('#hx-set-kids-models')?.hasAttribute('inert')).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Claude Code' }));
+    fireEvent.click(screen.getByRole('button', { name: /Развернуть список.*Виртуальные машины/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Machine A' }));
+    expect(onPick.mock.calls).toEqual([['models'], ['claude', undefined], ['hosts', 'a']]);
+  });
+
+  it('only exposes the visible phone screen and backs out of it before opening the chat drawer', () => {
+    vi.stubGlobal('matchMedia', (media: string) => ({
+      matches: true,
+      media,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    try {
+      const onLeave = vi.fn();
+      const onBack = vi.fn();
+      const shell = (pageOpen: boolean) => (
+        <SettingsShell
+          section="models"
+          pageOpen={pageOpen}
+          modelKids={modelKids}
+          onLeave={onLeave}
+          onBack={onBack}
+          onPick={vi.fn()}
+        >
+          <p>page</p>
+        </SettingsShell>
+      );
+      const { container, rerender } = render(shell(false));
+      const nav = container.querySelector('.hx-set__nav');
+      const page = container.querySelector('.hx-set__page');
+      expect(nav?.hasAttribute('inert')).toBe(false);
+      expect(page?.hasAttribute('inert')).toBe(true);
+      rerender(shell(true));
+      expect(nav?.hasAttribute('inert')).toBe(true);
+      expect(page?.hasAttribute('inert')).toBe(false);
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(onBack).toHaveBeenCalledOnce();
+      expect(onLeave).not.toHaveBeenCalled();
+      rerender(shell(false));
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(onLeave).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

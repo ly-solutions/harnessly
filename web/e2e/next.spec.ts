@@ -491,8 +491,8 @@ const steerScenario = async (text: string, name: string) => {
   await startLongTask(`a long task before ${text}`);
   const stop = await watchBubble(text);
   await input.fill(text);
-  // Enter into a working agent goes straight into its turn; the handed row says nothing more.
-  await input.press('Enter');
+  // Explicit steering sends only this message into the working turn.
+  await input.press('Control+Enter');
   await expect(stack.filter({ hasText: text })).toHaveCount(1, { timeout: 8_000 });
   await expect(stack.filter({ hasText: text }).locator('.hx-queue__note')).toHaveCount(0);
   await shot(`${name}-stack`);
@@ -507,20 +507,20 @@ const steerScenario = async (text: string, name: string) => {
   expectSteady(await stop(), 'stack-then-feed');
 };
 
-/** ⌃↵ into the working agent: it stands in the stack till the turn ends, then it is a turn of its own, below. */
+/** Enter into the working agent: it stands in the stack till the turn ends, then it is a turn of its own, below. */
 const queueScenario = async (text: string, name: string) => {
   const { input, stack } = stage();
   await startLongTask(`a long task before ${text}`);
   const stop = await watchBubble(text);
   await input.fill(text);
-  // ⌃↵ is «after the turn»; Enter would hand it into the turn.
-  await input.press('Control+Enter');
+  // Plain Enter waits for the current turn to finish.
+  await input.press('Enter');
   await expect(stack.filter({ hasText: text })).toHaveCount(1, { timeout: 8_000 });
-  // The row is the message, a pencil and a bin: no note, no «Now».
+  // A queued draft can be sent now, edited or removed.
   const row = stack.filter({ hasText: text });
   await expect(row.getByRole('button', { name: 'Edit' })).toBeVisible();
   await expect(row.getByRole('button', { name: 'Remove from the queue' })).toBeVisible();
-  await expect(row.getByRole('button', { name: /Now/ })).toHaveCount(0);
+  await expect(row.getByRole('button', { name: 'Send now' })).toBeVisible();
   await expect(row.locator('.hx-queue__note')).toHaveCount(0);
   await shot(`${name}-stack`);
   await expect(feed().getByText(text, { exact: true })).toHaveCount(1, { timeout: 60_000 });
@@ -545,7 +545,7 @@ test('3c. «right now» while the agent works waits over the field «handed» an
   await steerScenario('steer this', 'steer');
 });
 
-test('3c2. ⌃↵ while the agent works puts the message in the stack; it goes when the turn ends and stands once below the reply, never in between', async () => {
+test('3c2. Enter while the agent works puts the message in the stack; it goes when the turn ends and stands once below the reply, never in between', async () => {
   await queueScenario('then this', 'queue');
 });
 

@@ -42,9 +42,11 @@ const (
 
 // CheckShot is one view of a board.
 type CheckShot struct {
-	View           string   `json:"view"`
-	Status         string   `json:"status"`
-	Screenshot     *string  `json:"screenshot"`
+	View       string  `json:"view"`
+	Status     string  `json:"status"`
+	Screenshot *string `json:"screenshot"`
+	// Tiles are the page below its first screen, from the top down; none for a page of one screen.
+	Tiles          []string `json:"tiles,omitempty"`
 	Errors         []string `json:"errors"`
 	FailedRequests []string `json:"failedRequests"`
 	Ms             int64    `json:"ms"`
@@ -395,6 +397,7 @@ type shotResult struct {
 	Errors, Failed []string
 	Ms             int64
 	Saved, Loaded  bool
+	Tiles          []string
 }
 
 var faviconRe = regexp.MustCompile(`favicon`)
@@ -551,6 +554,10 @@ func shoot(cdp *cdpPipe, session, url string, view shotView, file string, clicks
 			return fail(err)
 		}
 	}
+	var tiles []string
+	if clicks && !blank {
+		tiles = shootTiles(cdp, session, view, file)
+	}
 	if !view.Mobile && !blank && clicks {
 		clickThrough(cdp, session, errs)
 	}
@@ -558,7 +565,39 @@ func shoot(cdp *cdpPipe, session, url string, view shotView, file string, clicks
 	f := append([]string{}, failed...)
 	failMu.Unlock()
 	e := errs.list()
-	return shotResult{Status: shotStatus(e, f, blank), Errors: e, Failed: f, Ms: time.Since(started).Milliseconds(), Saved: data != "", Loaded: didLoad}
+	return shotResult{Status: shotStatus(e, f, blank), Errors: e, Failed: f, Ms: time.Since(started).Milliseconds(), Saved: data != "", Loaded: didLoad, Tiles: tiles}
+}
+
+const (
+	tileHeight = 1600
+	maxTiles   = 4
+)
+
+// shootTiles takes the page below its first screen: a check that saw only the top missed most of a long page. The files
+// are named after the board's picture; a page that cannot be measured has none.
+func shootTiles(cdp *cdpPipe, session string, view shotView, file string) []string {
+	m, err := cdp.send("Page.getLayoutMetrics", nil, session)
+	if err != nil {
+		return nil
+	}
+	size, _ := m["cssContentSize"].(map[string]any)
+	height, _ := size["height"].(float64)
+	var out []string
+	for top := float64(view.Height); top < height-40 && len(out) < maxTiles; top += tileHeight {
+		pic, err := cdp.send("Page.captureScreenshot", map[string]any{"format": "jpeg", "quality": 72, "captureBeyondViewport": true,
+			"clip": map[string]any{"x": 0, "y": top, "width": view.Width, "height": min(tileHeight, height-top), "scale": 1}}, session)
+		if err != nil {
+			return out
+		}
+		data, _ := pic["data"].(string)
+		raw, err := base64.StdEncoding.DecodeString(data)
+		name := fmt.Sprintf("%s-%d.jpg", strings.TrimSuffix(file, ".jpg"), len(out)+2)
+		if err != nil || len(raw) == 0 || os.WriteFile(name, raw, 0o666) != nil {
+			return out
+		}
+		out = append(out, filepath.Base(name))
+	}
+	return out
 }
 
 func jsStringOr(v any) string {
@@ -651,7 +690,20 @@ func (l *Library) runCheck(report *CheckReport, all []Board, targets []checkTarg
 		report.Failure = strp(locale.Pick("The check was cut short: ", "Проверка оборвалась: ") + line(err.Error()))
 		s.mu.Unlock()
 	}
-	base, err := libraryBase(l)
+	var base string
+	var err error
+	if l.cfg.CheckPreview != nil {
+		var port int
+		if port, err = l.EnsureServer(); err == nil {
+			var closeSlot func()
+			base, closeSlot, err = l.cfg.CheckPreview(port)
+			if err == nil {
+				defer closeSlot()
+			}
+		}
+	} else {
+		base, err = libraryBase(l)
+	}
 	if err != nil {
 		fatal(err)
 		finish()
@@ -700,7 +752,7 @@ func (l *Library) runCheck(report *CheckReport, all []Board, targets []checkTarg
 				if shot.Saved {
 					ss = strp(name)
 				}
-				shots = append(shots, CheckShot{View: v.ID, Status: shot.Status, Screenshot: ss, Errors: shot.Errors, FailedRequests: shot.Failed, Ms: shot.Ms})
+				shots = append(shots, CheckShot{View: v.ID, Status: shot.Status, Screenshot: ss, Errors: shot.Errors, FailedRequests: shot.Failed, Ms: shot.Ms, Tiles: shot.Tiles})
 				s.mu.Lock()
 				report.Done++
 				s.mu.Unlock()
@@ -973,6 +1025,11 @@ func (l *Library) ForAgent(r *CheckReport) AgentReport {
 			if sh.Screenshot != nil {
 				sh.Screenshot = strp(filepath.Join(dir, *sh.Screenshot))
 			}
+			tiles := make([]string, len(sh.Tiles))
+			for i, t := range sh.Tiles {
+				tiles[i] = filepath.Join(dir, t)
+			}
+			sh.Tiles = tiles
 			ab.Shots = append(ab.Shots, sh)
 		}
 		out.Boards = append(out.Boards, ab)

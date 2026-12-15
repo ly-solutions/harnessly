@@ -8,9 +8,10 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  /* Разделы и раздел — одним блоком по центру окна, а не прижатыми к левому краю */
-  grid-template-columns: 248px minmax(0, 760px);
-  justify-content: center;
+  min-width: 0;
+  grid-template-columns: 248px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  background: var(--hx-bg-window);
   animation: hx-set-in 360ms var(--hx-ease-out) backwards;
 }
 @keyframes hx-set-in {
@@ -25,24 +26,36 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 28px 12px 24px 20px;
+  min-width: 0;
+  --hx-nav-head-h: 74px;
+  padding: 0 12px 18px;
   overflow-y: auto;
+  scroll-padding-top: var(--hx-nav-head-h);
+  overscroll-behavior: contain;
+  background: var(--hx-set-nav-bg);
 }
 .hx-set__nav-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 4px;
-  height: 40px;
-  margin-bottom: 10px;
-  padding-left: 8px;
+  min-height: var(--hx-nav-head-h);
+  padding: 24px 0 10px 8px;
+  background: inherit;
 }
 /* The way out of Settings, before the list's title: a phone only (a wide window has the sidebar beside it). Two classes:
    header.css comes after this file and its .hx-head-btn would show the button and size it 34px. */
 .hx-head-btn.hx-set__leave {
   display: none;
 }
+.hx-head-btn.hx-set__learn {
+  margin-left: auto;
+  color: var(--hx-fg-2);
+}
 .hx-set__h1 {
-  font-size: var(--hx-text-xl);
+  font-size: 20px;
   font-weight: var(--hx-weight-semibold);
   letter-spacing: -0.01em;
 }
@@ -50,8 +63,8 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 36px;
-  padding: 0 10px;
+  min-height: 36px;
+  padding: 6px 8px;
   border: 0;
   border-radius: 10px;
   background: none;
@@ -72,7 +85,11 @@
 }
 .hx-set__nav-item[aria-current='true'] {
   background: var(--hx-bg-active);
+  font-weight: var(--hx-weight-semibold);
   color: var(--hx-fg-1);
+}
+.hx-set__nav-item[aria-current='true'] .hx-set__nav-ic > .hx-icon {
+  color: var(--hx-accent);
 }
 .hx-set__nav-ic {
   display: grid;
@@ -88,9 +105,8 @@
 .hx-set__nav-label {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
 }
 .hx-set__nav-chev {
   display: none;
@@ -100,31 +116,36 @@
 /* Раздел */
 .hx-set__page {
   min-height: 0;
+  min-width: 0;
+  scroll-padding-bottom: var(--hx-isle-h, 0px);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 .hx-set__page-in {
-  max-width: 760px;
-  padding: 28px 40px 96px;
+  container: settings / inline-size;
+  max-width: 890px;
+  margin: 0 auto;
+  padding: 24px clamp(18px, 3vw, 44px) 96px;
+  overflow-wrap: anywhere;
 }
 .hx-set__head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
+  min-height: 40px;
   gap: 8px;
-  margin-bottom: 8px;
+  margin-bottom: 20px;
 }
 .hx-head-btn.hx-set__back {
   display: none;
 }
 .hx-set__titles {
   min-width: 0;
-  padding-top: 4px;
 }
 .hx-set__title {
   margin: 0;
-  font-size: var(--hx-text-2xl);
+  font-size: 25px;
   font-weight: var(--hx-weight-semibold);
-  letter-spacing: -0.015em;
+  letter-spacing: -0.03em;
   line-height: 1.2;
 }
 .hx-set__lead {
@@ -134,13 +155,14 @@
 }
 
 .hx-set__group {
+  scroll-margin-top: 24px;
   margin-top: 28px;
 }
 .hx-set__group-title {
   padding: 0 4px 8px;
-  color: var(--hx-fg-2);
-  font-size: var(--hx-text-sm);
-  font-weight: var(--hx-weight-medium);
+  color: var(--hx-fg-1);
+  font-size: 15px;
+  font-weight: var(--hx-weight-semibold);
 }
 .hx-set__card {
   border: 1px solid var(--hx-border);
@@ -165,7 +187,7 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
   min-height: 56px;
   padding: 10px 16px;
 }
@@ -180,13 +202,21 @@
   gap: 2px;
 }
 .hx-set__row-label {
-  font-size: var(--hx-text-sm);
+  font-size: var(--hx-text-md);
+  font-weight: var(--hx-weight-medium);
   color: var(--hx-fg-1);
 }
+.hx-set__row-label:has(.hx-set__qtip) {
+  display: flex;
+  align-items: center;
+}
 .hx-set__row-hint {
-  color: var(--hx-fg-3);
+  color: var(--hx-fg-2);
   font-size: var(--hx-text-xs);
   line-height: 1.45;
+}
+.hx-set__row:not([data-busy]) > .hx-set__spin {
+  display: none;
 }
 .hx-set__spin {
   display: grid;
@@ -252,48 +282,40 @@
   color: var(--hx-fg-1);
   box-shadow: var(--hx-shadow-sm);
 }
-/* Строка с сегментами: подпись не переносится, подсказка под ней переносится, но не гонит сегменты на вторую строку,
-   пока в строке есть место для обоих. Узкая строка — сегменты уходят под подпись на всю ширину,
-   варианты делят её поровну и сокращаются многоточием; за карточку ничего не вылезает */
-.hx-set__row[data-type='seg'] {
-  container-type: inline-size;
+/* Wrap controls inside their card when the sidebar and settings navigation narrow the page. */
+.hx-set__row:is([data-type='seg'], [data-type='menu']) {
   flex-wrap: wrap;
   row-gap: 10px;
-  align-content: center;
 }
-.hx-set__row[data-type='seg'] .hx-set__row-text {
-  flex: 1 1 220px;
-  max-width: 100%;
-}
-.hx-set__row[data-type='seg'] .hx-set__row-label {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.hx-set__row:is([data-type='seg'], [data-type='menu']) .hx-set__row-text {
+  flex: 1 1 140px;
 }
 .hx-set__row[data-type='seg'] .hx-set__seg {
   max-width: 100%;
-  min-width: 0;
+  flex-wrap: wrap;
+  border-radius: 17px;
 }
-@container (max-width: 600px) {
-  .hx-set__row[data-type='seg'] .hx-set__row-text {
-    flex-basis: calc(100% - 24px);
-  }
-  /* Спиннер сохранения встаёт в строку подписи справа, а не отдельной строкой */
-  .hx-set__row[data-type='seg'] .hx-set__spin {
-    flex: none;
-    height: 15px;
-  }
-  /* Варианты делят ширину; не влезают в строку — переносятся на вторую целиком, ни один не обрезается и не уходит за
-     край карточки */
+.hx-set__row[data-type='seg'] .hx-set__seg-item {
+  flex: 1 1 auto;
+  min-height: 28px;
+  height: auto;
+  padding: 4px 10px;
+  white-space: normal;
+}
+@container settings (max-width: 560px) {
   .hx-set__row[data-type='seg'] .hx-set__seg {
-    display: flex;
-    flex: 1 1 100%;
-    flex-wrap: wrap;
-    border-radius: 17px;
+    flex-basis: 100%;
   }
-  .hx-set__row[data-type='seg'] .hx-set__seg-item {
-    flex: 1 1 auto;
-    padding: 0 10px;
+}
+@container settings (max-width: 460px) {
+  .hx-set__row[data-type='seg'] .hx-set__seg:has(> :nth-child(5)) .hx-set__seg-item {
+    flex-basis: 30%;
+    padding-inline: 5px;
+  }
+}
+@container settings (max-width: 360px) {
+  .hx-set__row[data-type='menu'] .hx-set__row-text {
+    flex-basis: 110px;
   }
 }
 
@@ -301,21 +323,24 @@
 .hx-set__pick {
   position: relative;
   flex: none;
+  margin-left: auto;
+  max-width: 100%;
   transition: opacity 200ms ease;
 }
 .hx-set__pick-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 34px;
-  padding: 0 10px 0 12px;
+  min-height: 34px;
+  max-width: 100%;
+  padding: 6px 10px 6px 12px;
   border: 1px solid var(--hx-border-strong);
   border-radius: 10px;
   background: none;
   color: var(--hx-fg-1);
   font: inherit;
   font-size: var(--hx-text-sm);
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   cursor: pointer;
   transition: background 200ms var(--hx-ease-out);
 }
@@ -336,14 +361,15 @@
   top: calc(100% + 6px);
   right: 0;
   min-width: 248px;
+  max-width: min(360px, calc(100cqw - 40px));
   max-height: 60vh;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 4px;
-  border: 1px solid var(--hx-border-strong);
+  border: 0;
   border-radius: 14px;
   background: var(--hx-bg-raised);
-  box-shadow: var(--hx-shadow-overlay);
+  box-shadow: 0 8px 26px rgb(0 0 0 / 0.25);
   transform-origin: 100% 0;
   animation: hx-set-menu-in 200ms var(--hx-ease-out) backwards;
 }
@@ -396,6 +422,7 @@
   background: none;
 }
 .hx-set-menu__text {
+  overflow-wrap: anywhere;
   flex: 1;
   min-width: 0;
   display: flex;
@@ -1081,10 +1108,8 @@
   font-weight: var(--hx-weight-regular);
 }
 .hx-mrow__sub {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--hx-fg-3);
+  line-height: 1.45;
+  color: var(--hx-fg-2);
   font-size: var(--hx-text-xs);
 }
 .hx-mrow__main {
@@ -1097,12 +1122,11 @@
   font-weight: var(--hx-weight-medium);
   animation: hx-set-in 240ms var(--hx-ease-out) backwards;
 }
-/* A phone: the name takes the line (one line, an ellipsis), the address and the state stand under it, the badge is at
-   the row's end, the button on its own line under the text; nothing is laid over anything. */
+/* A narrow page: put the host below the name and give the action its own line. */
 .hx-mrow__nm {
   min-width: 0;
 }
-@media (max-width: 600px) {
+@container settings (max-width: 600px) {
   .hx-mrow {
     display: grid;
     grid-template-columns: 36px minmax(0, 1fr) auto;
@@ -1120,9 +1144,6 @@
   .hx-mrow__nm,
   .hx-mrow__host {
     display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .hx-mrow__host {
     margin-top: 1px;
@@ -1131,12 +1152,16 @@
     margin-top: 2px;
     white-space: normal;
   }
+  .hx-mrow[data-main='true'] .hx-pk__chev {
+    display: none;
+  }
   .hx-mrow__main {
     grid-column: 3;
     grid-row: 1;
     margin-top: 1px;
   }
-  .hx-mrow > .hx-set__btn {
+  .hx-mrow > .hx-set__btn,
+  .hx-mrow > span:has(> .hx-set__btn) {
     grid-column: 2 / -1;
     justify-self: start;
   }
@@ -1279,14 +1304,13 @@
      labels' line. */
   .hx-set__nav {
     --hx-set-edge: 16px;
-    padding: calc(8px + env(safe-area-inset-top)) calc(var(--hx-set-edge) - 8px + env(safe-area-inset-right))
+    --hx-nav-head-h: calc(64px + env(safe-area-inset-top));
+    padding: 0 calc(var(--hx-set-edge) - 8px + env(safe-area-inset-right))
       calc(24px + env(safe-area-inset-bottom)) calc(var(--hx-set-edge) - 8px + env(safe-area-inset-left));
   }
   .hx-set__nav-head {
-    padding-left: 0;
-    margin-bottom: 8px;
-    height: 48px;
-    gap: 0;
+    padding: calc(8px + env(safe-area-inset-top)) 0 8px;
+    gap: 4px;
   }
   /* The glyph (the icon's size in a 40px button) stands on the icons' line; the title on the labels' line. */
   .hx-head-btn.hx-set__leave {
@@ -1297,14 +1321,15 @@
     margin-left: -2px;
   }
   .hx-set__nav-item {
-    height: 46px;
-    padding: 0 8px;
+    min-height: 46px;
+    padding: 6px 8px;
     font-size: var(--hx-text-md);
   }
   .hx-set__nav-chev {
     display: block;
   }
   .hx-set__page {
+    scroll-padding-top: calc(58px + env(safe-area-inset-top));
     position: absolute;
     inset: 0;
     z-index: 2;
@@ -1326,6 +1351,16 @@
   .hx-set__page-in {
     padding: calc(8px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right))
       calc(48px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
+  }
+  /* Keep the route back to the section list within reach on long pages. */
+  .hx-set__head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    margin-top: calc(-8px - env(safe-area-inset-top));
+    margin-bottom: 12px;
+    padding-block: calc(8px + env(safe-area-inset-top)) 8px;
+    background: var(--hx-bg-window);
   }
   .hx-head-btn.hx-set__back {
     display: grid;
@@ -1357,6 +1392,7 @@
     right: 8px;
     bottom: calc(8px + env(safe-area-inset-bottom));
     min-width: 0;
+    max-width: none;
     font-family: var(--hx-font-ui);
     color: var(--hx-fg-1);
     transform-origin: 50% 100%;
@@ -1867,14 +1903,6 @@
   }
   .hx-rb__top .hx-set__seg-item {
     flex: 1;
-  }
-}
-
-/* On a phone the list is the screen until a section is opened: no section stands out in it */
-@media (max-width: 900px) {
-  .hx-set[data-page='false'] .hx-set__nav-item[aria-current='true'] {
-    background: none;
-    color: var(--hx-fg-2);
   }
 }
 
@@ -2462,7 +2490,7 @@ html[data-theme='dark'] .hx-nplace__spot[aria-checked='true'] {
 }
 /* The room under the last row is the island's height now (settings-shell measures it), so the field covers nothing. */
 .hx-set__page-in {
-  padding-bottom: calc(var(--hx-isle-h, 176px) + 16px);
+  padding-bottom: calc(var(--hx-isle-h, 88px) + 16px);
 }
 .hx-set__isle {
   grid-column: 2;
@@ -2471,26 +2499,34 @@ html[data-theme='dark'] .hx-nplace__spot[aria-checked='true'] {
   position: relative;
   z-index: 5;
   min-width: 0;
-  max-width: 760px;
-  padding: 0 40px 20px;
+  width: 100%;
+  max-width: 890px;
+  margin-inline: auto;
+  padding: 16px clamp(18px, 3vw, 44px) 20px;
+  background: linear-gradient(transparent, var(--hx-bg-window) 20px);
   pointer-events: none;
 }
 .hx-isle {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-width: 680px;
   pointer-events: auto;
+}
+.hx-isle .hx-fold__pill {
+  width: 100%;
+  border: 0;
+  box-shadow: 0 8px 26px rgb(0 0 0 / 0.25);
 }
 .hx-isle__reply {
   display: flex;
   flex-direction: column;
   gap: 10px;
   padding: 14px 16px;
-  border: 1px solid var(--hx-border-strong);
+  max-height: 45dvh;
+  overflow-y: auto;
   border-radius: 16px;
   background: var(--hx-bg-raised);
-  box-shadow: var(--hx-shadow-overlay);
+  box-shadow: 0 8px 26px rgb(0 0 0 / 0.25);
   animation: hx-in-up 260ms var(--hx-ease-out) backwards;
 }
 .hx-isle__reply[data-state='closing'] {
@@ -2565,9 +2601,6 @@ html[data-theme='dark'] .hx-nplace__spot[aria-checked='true'] {
   .hx-set__page {
     grid-column: 1;
   }
-  .hx-set__page-in {
-    padding-bottom: calc(var(--hx-isle-h, 168px) + 16px);
-  }
   /* An absolute child of a grid is placed in its grid area: the island takes the only column a phone has. */
   .hx-set__isle {
     grid-column: 1;
@@ -2575,7 +2608,8 @@ html[data-theme='dark'] .hx-nplace__spot[aria-checked='true'] {
     inset: auto 0 0;
     z-index: 3;
     max-width: none;
-    padding: 0 12px calc(12px + env(safe-area-inset-bottom));
+    padding: 16px calc(12px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom))
+      calc(12px + env(safe-area-inset-left));
   }
   /* The list of the sections has no field: it comes with the open section */
   .hx-set[data-page='false'] .hx-set__isle {
@@ -2705,4 +2739,37 @@ html[data-theme='dark'] .hx-nplace__spot[aria-checked='true'] {
 .hx-navset__reset:disabled {
   cursor: default;
   opacity: 0.6;
+}
+
+.hx-set__missing-model {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  background: color-mix(in srgb, var(--hx-warning) 7%, transparent);
+  color: var(--hx-fg-1);
+  font-size: var(--hx-text-sm);
+  line-height: 1.45;
+  flex-wrap: wrap;
+}
+.hx-set__missing-model > .hx-icon {
+  color: var(--hx-warning);
+  flex: none;
+}
+.hx-set__missing-model > div {
+  flex: 1 1 190px;
+  min-width: 0;
+}
+.hx-set__missing-model strong {
+  font-weight: 500;
+}
+.hx-set__missing-model code {
+  display: block;
+  color: var(--hx-fg-2);
+  overflow-wrap: anywhere;
+  margin-top: 3px;
+  font-size: var(--hx-text-xs);
+}
+.hx-set__missing-model .hx-set__btn {
+  margin-left: auto;
 }

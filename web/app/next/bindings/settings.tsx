@@ -39,7 +39,6 @@ import SettingsShell, {
   type ISettingsNavChild,
 } from '@/next/features/settings/settings-shell';
 import { t } from '@/next/i18n';
-import { appConfig } from '@/platform/config';
 import type { MachineId } from '@/next/protocol/v2';
 import { goTo, ROUTE, type SettingsSection } from '@/next/routes/routes';
 import { DEFAULT_SETTINGS, useMe } from '@/next/stores/me';
@@ -73,6 +72,7 @@ const SubBack = ({ label, onBack }: { label: string; onBack: () => void }) => (
 );
 
 export interface ISettingsScreenProps {
+  hubUrl: string | null;
   /** The machine whose files and apps the pages are about: the one the person has open. */
   machine: MachineId;
   /** The section in the address; null: the list (a wide window shows the first section beside it). */
@@ -83,19 +83,19 @@ export interface ISettingsScreenProps {
   item?: string;
   /** The name the sidebar shows for the person. */
   name: string;
-  /** A phone: the list's way out of Settings opens the sidebar, the chats. */
-  onOpenDrawer: () => void;
-  /** Exits fullscreen Settings back to the previous screen (falls back to onOpenDrawer). */
-  onLeave?: () => void;
+  onLearn: () => void;
+  /** Escape returns to the previous screen. On a phone the list opens the drawer. */
+  onLeave: () => void;
 }
 
 const SettingsScreen = ({
+  hubUrl,
   machine,
   section,
   connect,
   item,
   name,
-  onOpenDrawer,
+  onLearn,
   onLeave,
 }: ISettingsScreenProps) => {
   const active: SettingsSection = section ?? 'models';
@@ -125,8 +125,6 @@ const SettingsScreen = ({
     view?.machine.agents.find((agent) => agent.provider === provider)?.models ?? [];
 
   const settings = me.k === 'ready' ? me.me.settings : DEFAULT_SETTINGS;
-  const email = me.k === 'ready' ? me.me.email : null;
-  const hubUrl = appConfig().hubUrl;
 
   const lit = Object.keys(changes.marks);
   const changedSections: SettingsSection[] = [];
@@ -276,20 +274,16 @@ const SettingsScreen = ({
         pending={pending}
         agent={view?.machine.agents.find((a) => a.provider === active)}
         antigravity={antigravity}
-        onBack={openModels}
       />
     );
   else if (active === 'smart')
     body = (
-      <>
-        <SubBack label={t('next.settings.section.models')} onBack={openModels} />
-        <SmartPage
-          machine={machine}
-          changes={changes}
-          now={now}
-          agentModels={{ claude: modelsOf('claude'), codex: modelsOf('codex') }}
-        />
-      </>
+      <SmartPage
+        machine={machine}
+        changes={changes}
+        now={now}
+        agentModels={{ claude: modelsOf('claude'), codex: modelsOf('codex') }}
+      />
     );
   else if (active === 'connections')
     body = (
@@ -352,6 +346,7 @@ const SettingsScreen = ({
   else if (active === 'hosts')
     body = (
       <HostsSettingsPage
+        hubUrl={hubUrl}
         machine={machine}
         item={item}
         now={now}
@@ -370,19 +365,15 @@ const SettingsScreen = ({
       item={item}
       pageOpen={section !== null}
       title={pageTitle}
-      hideTitle={active === 'hosts' && Boolean(item) && item !== 'add'}
+      hideTitle={active === 'hosts' && pageTitle !== undefined}
       changed={changedSections}
       modelKids={modelKids}
       hostKids={hostKids}
       hubUrl={hubUrl}
-      account={{
-        name,
-        hint: email,
-        onClick: () => openSection('more'),
-      }}
       onPick={openSection}
       onBack={onBack}
-      onLeave={onLeave ?? onOpenDrawer}
+      onLearn={onLearn}
+      onLeave={onLeave}
       island={<SettingsAgent machine={machine} changes={changes} />}
     >
       {body}

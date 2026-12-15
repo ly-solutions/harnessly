@@ -4,7 +4,7 @@
 // The pane opening always takes it away, even when the person had opened it; the pane shutting gives back what the room
 // says. The header's button shows it or folds it, and a fold stays until the chat is changed. A stop goes to the
 // runtime as bg.stop and waits for it.
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useCodeAsks } from '@/next/bindings/code-asks';
 import { settled } from '@/next/bindings/outcome';
 import { stopBackground } from '@/next/commands';
@@ -145,6 +145,17 @@ export const useChatBackground = (
     setAside(false);
     setAsked(next === (has ? auto : roomy) ? null : { shown: next });
   };
+
+  useEffect(() => {
+    if (!shown || !notesHas || roomy || phone || codes.length > 0) return;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      setAside(true);
+      setAsked(null);
+    };
+    document.addEventListener('keydown', escape);
+    return () => document.removeEventListener('keydown', escape);
+  }, [shown, notesHas, roomy, phone, codes.length, setAsked]);
 
   const onStop = (task: BackgroundTask) => {
     if (!conv || !machine) return;

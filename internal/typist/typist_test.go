@@ -355,6 +355,24 @@ func TestATextWrittenIntoAQuestionIsChattedAbout(t *testing.T) {
 	}
 }
 
+// Claude Code 2.1.341 has no «Chat about this» row: the question is closed by one Esc.
+func TestATextWrittenIntoAQuestionWithoutAChatRowClosesIt(t *testing.T) {
+	idle := tui(t, "claude-2.1.341-idle-placeholder.ansi.txt")
+	p := newPane(tui(t, "claude-2.1.341-question.ansi.txt"))
+	p.onSend = func(call string) {
+		if call == "keys:Escape" {
+			p.set(idle)
+		}
+	}
+	res := Type(Message{Text: "neither, do it this way"}, claude, p, newClock())
+	if !res.ChatAbout || res.Outcome != Sent {
+		t.Fatalf("%+v %v", res, p.sent())
+	}
+	if got := p.sent(); len(got) != 2 || got[0] != "keys:Escape" || got[1] != "line:neither, do it this way" {
+		t.Fatalf("%v", got)
+	}
+}
+
 // chatLabelLine is the «Chat about this» row of a question fixture, without its indent.
 func chatLabelLine(t *testing.T, s string) string {
 	for _, l := range strings.Split(s, "\n") {

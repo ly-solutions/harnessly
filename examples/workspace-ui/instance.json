@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "messages": {
+    "machines.offline": {
+      "description": "Start **your VM** in the [company portal](https://infra.example.org/help). Existing chats are still available.",
+      "actions": [
+        {
+          "label": "Open console",
+          "href": "https://infra.example.org"
+        }
+      ]
+    }
+  },
+  "rules": [
+    {
+      "locale": "ru",
+      "messages": {
+        "machines.offline": {
+          "description": "Запустите **свою VM** в облачной консоли. [Инструкция по запуску](https://infra.example.org/help) поможет подключиться.",
+          "actions": [
+            {
+              "label": "Открыть консоль",
+              "href": "https://infra.example.org"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

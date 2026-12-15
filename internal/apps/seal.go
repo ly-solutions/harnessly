@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/ly-solutions/harnessly/internal/codexaccounts"
 	"github.com/ly-solutions/harnessly/internal/jsonlog"
 )
 
@@ -25,13 +26,15 @@ type Seal struct {
 	// Open are folders of the data folder that stay readable (read-only) in the wall: the launch folders of this
 	// chat's own apps (launch_secrets.go). Every other launch's folder is not there.
 	Open []string
+	// CodexHome comes from the resolved launch profile. Codex writes sessions and refreshes its login here.
+	CodexHome string
 }
 
 // What the agent's launch and CLI read from the data folder. Everything else there reads as nothing: the password and the
 // key sessions are signed with (config.json), the safe (secrets/), the machine's token (agent.json), the runtime's state,
 // and the scripts and settings other chats and the tmux server run, which the agent must not be able to change.
 var (
-	dataReadonly = []string{"port", "bin", "agent-skills", "status-hook.sh", "statusline.sh", "codex-hook.sh", "codex-launcher.js",
+	dataReadonly = []string{"port", "bin", "agent-skills", "status-hook.sh", "statusline.sh", "codex-hook.sh", "budget-hook.sh", "codex-launcher.js",
 		"hooks.json", "launch-prompts", "prompt-handoff", "providers", "uploads", "images", "fs-uploads", "design-library-root",
 		// The files a person attaches to a message (a screenshot) in the current interface: the message names their path
 		// here, so the agent of a chat with apps must read them like any other.
@@ -55,6 +58,18 @@ func (s *Seal) dataArgs(bound []string) []string {
 		p := filepath.Join(data, rel)
 		if _, err := os.Stat(p); err == nil && !slices.ContainsFunc(bound, func(d string) bool { return within(d, p) }) {
 			args = append(args, flag, p, p)
+		}
+	}
+	// The tmpfs hides additional Codex logins too. Restore only the selected home,
+	// rejecting symlinks in any component below the runtime data directory.
+	store := codexaccounts.Store{Dir: s.Data}
+	if store.IsAccountHome(s.CodexHome) {
+		rel, err := filepath.Rel(s.Data, s.CodexHome)
+		if err == nil {
+			p := filepath.Join(data, rel)
+			if real, err := filepath.EvalSymlinks(p); err == nil && real == p {
+				open("--bind", rel)
+			}
 		}
 	}
 	for _, rel := range dataWritable {

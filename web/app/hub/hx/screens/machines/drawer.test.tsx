@@ -19,6 +19,7 @@ vi.mock('../../../org/context', () => ({
 
 vi.mock('../../../lib/hooks', () => ({ useNow: () => Date.now() }));
 
+import { FeedProvider } from '../../notifications';
 import { MachineDrawer } from './drawer';
 
 const open = async (role: Role, debug?: () => Promise<unknown>, online = false) => {
@@ -31,15 +32,17 @@ const open = async (role: Role, debug?: () => Promise<unknown>, online = false) 
     : (list.groups[0]?.machines[0]?.id ?? '');
   const setDlg = vi.fn();
   render(
-    <MachineDrawer
-      id={id}
-      open
-      hint={null}
-      mlUrl={null}
-      url={{ tab: null, dlg: null, close: vi.fn(), setTab: vi.fn(), setDlg }}
-      onChanged={vi.fn()}
-      onRemoved={vi.fn()}
-    />,
+    <FeedProvider api={api} staff={false} include={() => false}>
+      <MachineDrawer
+        id={id}
+        open
+        hint={null}
+        mlUrl={null}
+        url={{ tab: null, dlg: null, close: vi.fn(), setTab: vi.fn(), setDlg }}
+        onChanged={vi.fn()}
+        onRemoved={vi.fn()}
+      />
+    </FeedProvider>,
   );
   return setDlg;
 };

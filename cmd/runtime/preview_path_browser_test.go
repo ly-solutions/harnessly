@@ -49,6 +49,8 @@ func TestPreviewByPathInBrowser(t *testing.T) {
 
 	var mu sync.Mutex
 	asked := map[string]bool{}
+	revision := 0
+	var docHeads, styleHeads, logoGets, docGets int
 	file := func(w http.ResponseWriter, kind, body string) {
 		w.Header().Set("Content-Type", kind)
 		_, _ = io.WriteString(w, body)
@@ -58,6 +60,61 @@ func TestPreviewByPathInBrowser(t *testing.T) {
 		asked[r.URL.Path] = true
 		mu.Unlock()
 		switch p := r.URL.Path; {
+		case p == "/live/" || p == "/live.css":
+			mu.Lock()
+			defer mu.Unlock()
+			if p == "/live/" {
+				if r.Method == http.MethodHead {
+					docHeads++
+				} else {
+					docGets++
+				}
+				n := "1"
+				if docHeads >= 2 {
+					n = "2"
+				}
+				w.Header().Set("ETag", `"doc-`+n+`"`)
+				file(w, "text/html", `<!doctype html><link rel="stylesheet" href="/live.css"><img src="/cached.svg"><pre id="out"></pre>
+<script>setInterval(()=>document.querySelector("pre").textContent=JSON.stringify({rev:`+n+`,color:getComputedStyle(document.body).color}),100)</script>`)
+				return
+			}
+			if r.Method == http.MethodHead {
+				styleHeads++
+			}
+			color := "red"
+			if styleHeads >= 4 {
+				color = "green"
+			}
+			w.Header().Set("ETag", `"`+color+`"`)
+			w.Header().Set("Cache-Control", "max-age=3600")
+			file(w, "text/css", "body {color:"+color+"}")
+		case p == "/cached.svg":
+			mu.Lock()
+			logoGets++
+			mu.Unlock()
+			w.Header().Set("Cache-Control", "max-age=3600, immutable")
+			file(w, "image/svg+xml", `<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>`)
+		case p == "/docs/library/guide/":
+			mu.Lock()
+			revision++
+			n := revision
+			mu.Unlock()
+			w.Header().Set("Cache-Control", "public, max-age=3600")
+			if n == 1 {
+				file(w, "text/html", `<!doctype html><head></head><a href="/docs/library/guide/">reload</a>
+<script>onload = () => document.querySelector("a").click()</script>`)
+				return
+			}
+			file(w, "text/html", `<!doctype html><head><link rel="stylesheet" href="/guide.css">
+<style>body { background-color: rgb(4,5,6) }</style>
+<meta http-equiv="Content-Security-Policy" content="style-src 'none'">
+<style>body { color: red }</style></head><body><img src="/missing-logo.png">
+<pre id="out"></pre><script>onload = () => {
+  const box = getComputedStyle(document.body);
+  document.getElementById("out").textContent = JSON.stringify({rev: `+strconv.Itoa(n)+`, color: box.color, bg: box.backgroundColor});
+}</script></body>`)
+		case p == "/guide.css":
+			file(w, "text/css", "body { color: rgb(1,2,3) }")
 		case p == "/demo/modules/entry.js":
 			file(w, "text/javascript", `export {label} from './value.js'`)
 		case p == "/demo/modules/value.js":
@@ -133,10 +190,11 @@ func TestPreviewByPathInBrowser(t *testing.T) {
 	devPort := portOf(strings.TrimPrefix(dev.URL, "http://"))
 
 	base, session, client := startPathRuntime(t, bridge)
+	previous := ""
 	open := func(at string) (string, string) {
 		t.Helper()
 		req, _ := http.NewRequest("POST", base+"/api/preview/open",
-			strings.NewReader(`{"target":{"kind":"port","port":`+strconv.Itoa(devPort)+`},"slot":1,"path":"`+at+`"}`))
+			strings.NewReader(`{"target":{"kind":"port","port":`+strconv.Itoa(devPort)+`},"slot":1,"previousPathOrigin":"`+previous+`","path":"`+at+`"}`))
 		req.Header.Set("Cookie", session)
 		req.Header.Set("Origin", base)
 		req.Header.Set("Content-Type", "application/json")
@@ -182,6 +240,56 @@ func TestPreviewByPathInBrowser(t *testing.T) {
 		if strings.Contains(prefix, "/demo") || !strings.HasPrefix(prefix, "/agents/__pv/1-") {
 			t.Fatalf("prefix: %s", prefix)
 		}
+	}
+
+	// Revisit the same keyed URL in one browser cache, then reopen in a fresh slot.
+	for _, rev := range []int{2, 3} {
+		address, prefix := open("/docs/library/guide/")
+		var guide struct {
+			Rev       int
+			Color, Bg string
+		}
+		readResult(t, runChrome(t, chrome, address), &guide)
+		if guide.Rev != rev || guide.Color != "rgb(1, 2, 3)" || guide.Bg != "rgb(4, 5, 6)" {
+			t.Fatalf("guide revision %d: %+v", rev, guide)
+		}
+		req, _ := http.NewRequest("GET", base+"/api/platform/preview/devtools?slot="+base+prefix, nil)
+		req.Header.Set("Cookie", session)
+		res, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var snapshot struct{ Console []struct{ Text string } }
+		err = json.NewDecoder(res.Body).Decode(&snapshot)
+		res.Body.Close()
+		var logs string
+		for _, line := range snapshot.Console {
+			logs += line.Text + "\n"
+		}
+		if err != nil || !strings.Contains(logs, "Failed to load img: http://localhost:"+strconv.Itoa(devPort)+"/missing-logo.png") ||
+			!strings.Contains(logs, "Blocked by CSP style-src") || strings.Contains(logs, prefix) {
+			t.Fatalf("guide diagnostics: %d %v %q", res.StatusCode, err, logs)
+		}
+	}
+
+	// The static server edits HTML, then only CSS. The page itself never navigates.
+	live, prefix := open("/live/")
+	previous = base + prefix
+	reopened, _ := open("/live/")
+	previous = ""
+	if reopened != live {
+		t.Fatal("opening the same port lost its path slot")
+	}
+	var result struct {
+		Rev   int
+		Color string
+	}
+	readResult(t, runChrome(t, chrome, live), &result)
+	mu.Lock()
+	heads, styles, logos, pages := docHeads, styleHeads, logoGets, docGets
+	mu.Unlock()
+	if result.Rev != 2 || result.Color != "rgb(0, 128, 0)" || logos != 1 || pages != 2 {
+		t.Fatalf("live edits: %+v, document checks %d, style checks %d, logo GETs %d, HTML GETs %d", result, heads, styles, logos, pages)
 	}
 
 	moduleURL, _ := open("/modules/nested/frame.html")

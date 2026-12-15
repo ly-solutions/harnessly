@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/connectors/telegram/replyspec"
 	"github.com/ly-solutions/harnessly/internal/hub/eventbus"
 	"github.com/ly-solutions/harnessly/internal/hub/httpx"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
@@ -397,6 +398,12 @@ func (s *Service) callHolder(ctx context.Context, by Caller, call hubproto.ConnC
 		return hubproto.ConnCallResult{}, "", httpx.New(http.StatusNotFound, hubproto.ConnNoConnection, "Нет такого подключения")
 	}
 	approved, _ := ctx.Value(approvedNativeKey{}).(bool)
+	if c.Kind == "connector" && c.Config["connector"] == "telegram-bot" && (call.Tool == replyspec.Tool || call.Tool == replyspec.ReadTool) {
+		if approved != (call.Tool == replyspec.Tool) || by.Machine != "" || call.Chat != "" || !call.ViaHolder || call.Version <= 0 || ctx.Value(automationReplyKey{}) != call.CallID {
+			s.journal(ctx, by, call, "", 0, "denied", start)
+			return hubproto.ConnCallResult{}, "", httpx.New(http.StatusForbidden, "action_denied", "Для ответа требуется разрешение автоматизации")
+		}
+	}
 	if approved && (c.Kind != "connector" || c.Scope != ScopeUser || c.Owner != by.User || c.Config[hubproto.ConfigOriginID] == "" || call.Version <= 0) {
 		return hubproto.ConnCallResult{}, "", httpx.New(http.StatusForbidden, "action_denied", "Нет доступа к действию подключения")
 	}

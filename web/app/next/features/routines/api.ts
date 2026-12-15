@@ -22,7 +22,34 @@ export interface ICheck {
   label?: string;
 }
 
+export interface IModelChoice {
+  provider: 'claude' | 'codex' | 'antigravity' | 'qwen';
+  model: string;
+  effort?: string;
+}
+
+export interface IWorkflow {
+  version: 1;
+  description: string;
+  steps: { title: string; detail: string }[];
+  format?: string;
+  example?: string;
+  onFailure?: string;
+  execution?: 'script' | 'agent';
+  sources?: { label: string; url: string }[];
+  grants?: { connection: string; tools: string[]; resources: string[] }[];
+  session?: 'fresh' | 'persistent' | 'partitioned';
+  listen?: { types: string[]; connection: string; threads: string[] };
+}
+
 export interface IRoutineSpec {
+  workflow?: IWorkflow;
+  modelChain?: IModelChoice[];
+  context?: string;
+  machine?: string;
+  gate?: unknown;
+  gateJs?: string;
+  gateConnections?: string[];
   words?: string;
   autonomy?: TAutonomy;
   once?: boolean;
@@ -36,6 +63,7 @@ export interface IRoutineSpec {
 export interface IRunDot {
   id: string;
   at: string;
+  errorCode?: string;
   status: string;
   outcome?: TOutcome;
 }
@@ -52,7 +80,7 @@ export interface IRoutine {
   machineId?: string;
   createdAt: string;
   updatedAt: string;
-  trigger: { schedule?: { cron: string; tz?: string } };
+  trigger: { source?: string; schedule?: { cron: string; tz?: string } };
   routine: IRoutineSpec;
   next: string[];
   last: IRunDot[];
@@ -99,6 +127,12 @@ export interface IRun {
   dispatchedAt?: string;
   finishedAt?: string;
   result?: IRunResult;
+  workerStatus?: string;
+  sessionId?: string;
+  deliveryStatus?: string;
+  fallbackTrail?: { provider: string; model?: string; outcome?: string; reason?: string }[];
+  retryAt?: string;
+  attempts?: number;
   actualProvider?: string;
   actualModel?: string;
   errorCode?: string;
@@ -109,6 +143,12 @@ export interface IRun {
 export interface IRoutinesList {
   routines: IRoutine[];
   defaultModel: string;
+  capabilities?: {
+    workflowVersion: number;
+    features: string[];
+    restrictions: string[];
+    models: IModelChoice[];
+  };
 }
 
 const base = () => platformPath('/routines');
@@ -117,12 +157,28 @@ const json = (body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 });
 
-export const listRoutines = (m: MachineId) => runtimeJson<IRoutinesList>(m, base());
+// Older summaries can omit the spec or trigger. Apply the same defaults to
+// persisted and live lists, without inventing a schedule, access or models.
+const normalizeList = (list: IRoutinesList): IRoutinesList => ({
+  ...list,
+  defaultModel: list.defaultModel ?? '',
+  routines: (list.routines ?? []).map((r) => ({
+    ...r,
+    trigger: r.trigger ?? {},
+    routine: r.routine ?? { delivery: {} },
+    last: r.last ?? [],
+    next: r.next ?? [],
+  })),
+});
 
-export const routineRuns = (m: MachineId, id: string) =>
-  runtimeJson<{ runs: IRun[] }>(m, `${base()}/${encodeURIComponent(id)}/runs?limit=60` as `/${string}`);
+export const listRoutines = (m: MachineId) => runtimeJson<IRoutinesList>(m, base()).then(normalizeList);
+
+export const routineRuns = (m: MachineId, id: string, limit = 60) =>
+  runtimeJson<{ runs: IRun[] }>(m, `${base()}/${encodeURIComponent(id)}/runs?limit=${limit}` as `/${string}`);
 
 export interface IRoutinePatch {
+  modelChain?: IModelChoice[];
+  expectedUpdatedAt?: string;
   enabled?: boolean;
   model?: string;
   state?: string;
@@ -136,7 +192,7 @@ export const patchRoutine = (m: MachineId, id: string, patch: IRoutinePatch) =>
   });
 
 export const runRoutine = (m: MachineId, id: string) =>
-  runtimeJson<{ queued: boolean; runId?: string }>(
+  runtimeJson<{ queued: boolean; runId?: string; reason?: string }>(
     m,
     `${base()}/${encodeURIComponent(id)}/run` as `/${string}`,
     {
@@ -151,50 +207,85 @@ export const deleteRoutine = (m: MachineId, id: string) =>
 
 type TLoad<T> = { k: 'loading' } | { k: 'ready'; v: T } | { k: 'failed'; error: string };
 
-/** The routines, read again every 30 s while the page is open and at once after a change (`reload`). */
+// A cached snapshot may be used for reading, never to authorize a write.
 export const useRoutines = (m: MachineId) => {
-  // the list the last page read draws at once; the live one replaces it.
   const [state, setState] = useState<TLoad<IRoutinesList>>(() => {
     const v = keptRead<IRoutinesList>(`routines:${m}`);
-    return v && Array.isArray(v.routines) ? { k: 'ready', v } : { k: 'loading' };
+    return v && Array.isArray(v.routines) ? { k: 'ready', v: normalizeList(v) } : { k: 'loading' };
   });
+  const [connection, setConnection] = useState<'checking' | 'online' | 'offline'>('checking');
   const [tick, setTick] = useState(0);
   const reload = useCallback(() => setTick((n) => n + 1), []);
   useEffect(() => {
     let live = true;
-    const read = () =>
-      listRoutines(m).then(
-        (v) => {
-          keepRead(`routines:${m}`, v);
-          if (live) setState({ k: 'ready', v });
-        },
-        (e: unknown) =>
-          live &&
-          setState((s) => (s.k === 'ready' ? s : { k: 'failed', error: String((e as Error)?.message ?? e) })),
-      );
+    let pending = false;
+    let timer: number;
+    const disconnect = () => setConnection('offline');
+    const read = async () => {
+      if (pending) return;
+      pending = true;
+      window.clearTimeout(timer);
+      try {
+        const v = await listRoutines(m);
+        if (!live) return;
+        keepRead(`routines:${m}`, v);
+        setState({ k: 'ready', v });
+        setConnection(navigator.onLine === false ? 'offline' : 'online');
+      } catch (e) {
+        if (!live) return;
+        disconnect();
+        setState((s) => (s.k === 'ready' ? s : { k: 'failed', error: String((e as Error)?.message ?? e) }));
+      } finally {
+        pending = false;
+        if (live) timer = window.setTimeout(read, 30000);
+      }
+    };
     void read();
-    const t = window.setInterval(read, 30_000);
+    window.addEventListener('focus', read);
+    window.addEventListener('online', read);
+    window.addEventListener('offline', disconnect);
     return () => {
       live = false;
-      window.clearInterval(t);
+      window.clearTimeout(timer);
+      window.removeEventListener('focus', read);
+      window.removeEventListener('online', read);
+      window.removeEventListener('offline', disconnect);
     };
   }, [m, tick]);
-  return { state, reload };
+  return { state, reload, connection };
 };
 
-/** One routine's runs; read again with the list. Runs of another routine read before are not shown for this one. */
-export const useRuns = (m: MachineId, id: string | null, tick: unknown) => {
-  const [got, setGot] = useState<{ id: string; runs: IRun[] } | null>(null);
+export const useRunHistory = (m: MachineId, id: string | null, tick: unknown) => {
+  const [got, setGot] = useState<{ machine: MachineId; id: string; runs: IRun[]; failed: boolean } | null>(
+    null,
+  );
   useEffect(() => {
     if (!id) return;
     let live = true;
     routineRuns(m, id).then(
-      (v) => live && setGot({ id, runs: v.runs }),
-      () => live && setGot((g) => (g && g.id === id ? g : { id, runs: [] })),
+      (v) =>
+        live &&
+        setGot({
+          machine: m,
+          id,
+          runs: (v.runs ?? []).filter((run) => !run.ruleId || run.ruleId === id),
+          failed: false,
+        }),
+      () =>
+        live &&
+        setGot((g) => ({
+          machine: m,
+          id,
+          runs: g?.id === id && g.machine === m ? g.runs : [],
+          failed: true,
+        })),
     );
     return () => {
       live = false;
     };
   }, [m, id, tick]);
-  return got && got.id === id ? got.runs : null;
+  return got && got.id === id && got.machine === m ? got : null;
 };
+
+export const useRuns = (m: MachineId, id: string | null, tick: unknown) =>
+  useRunHistory(m, id, tick)?.runs ?? null;

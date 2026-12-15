@@ -6,6 +6,7 @@ import (
 
 	"github.com/ly-solutions/harnessly/internal/hub/history"
 	"github.com/ly-solutions/harnessly/internal/hub/httpx"
+	"github.com/ly-solutions/harnessly/internal/hub/store"
 	"github.com/ly-solutions/harnessly/internal/hub/tenant"
 )
 
@@ -43,7 +44,7 @@ func (s *Service) assignOwner(w http.ResponseWriter, r *http.Request, t *tenant.
 	}
 	prev := m.CreatedBy
 	if prev != req.UserID {
-		if err := s.db.S().SetMachineOwner(ctx, m.ID, req.UserID); err != nil {
+		if err := s.db.Tx(ctx, func(st store.Store) error { return st.SetMachineOwner(ctx, m.ID, req.UserID) }); err != nil {
 			return err
 		}
 		if req.History == "move" && prev != "" {

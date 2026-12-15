@@ -15,11 +15,12 @@ type Profile struct{}
 
 // profileFiles are single files that sync across VMs for Claude, Codex, and Antigravity.
 var profileFiles = map[string]bool{
-	".claude/settings.json":      true,
-	".claude/CLAUDE.md":          true,
-	".claude/keybindings.json":   true,
-	".codex/instructions.md":     true,
-	".gemini/config/config.json": true,
+	".claude/settings.local.json": true,
+	".claude/settings.json":       true,
+	".claude/CLAUDE.md":           true,
+	".claude/keybindings.json":    true,
+	".codex/instructions.md":      true,
+	".gemini/config/config.json":  true,
 }
 
 // profileTrees are folders whose files sync across VMs (secrets and machine-generated mirrors are excluded).

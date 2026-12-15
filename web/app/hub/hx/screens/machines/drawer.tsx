@@ -1,6 +1,9 @@
 // The machine card: what is going on with it, its load over a day, its resources, who may start chats, and the actions.
 import { type CSSProperties, useState } from 'react';
 
+import { noticeTime } from '../../notification-model';
+import { useWorkspaceRequests, WorkspaceRequest } from './workspace-request';
+import { TrustMachine } from './trust';
 import { useNow } from '../../../lib/hooks';
 import { navigate } from '../../../lib/router';
 import { useOrg } from '../../../org/context';
@@ -72,7 +75,8 @@ export const MachineDrawer = ({
   const own = useOpenMachine();
   const ws = opener ?? own;
   const [renaming, setRenaming] = useState<string | null>(null);
-  const { api, scope, base } = useOrg();
+  const { api, scope, base, shell } = useOrg();
+  const [trusted, setTrusted] = useState(false);
   const [copied, setCopied] = useState(false);
   const [reapply, setReapply] = useState<'idle' | 'busy' | 'sent' | 'fail'>('idle');
   const [tabState, setTabState] = useState<{ id: string; tab: DrawerTab }>({ id, tab: 'summary' });
@@ -85,6 +89,9 @@ export const MachineDrawer = ({
   const now = useNow(30_000, open);
   const d = card.detail;
   const m = d?.machine ?? hint;
+  const requests = useWorkspaceRequests(!!d?.machine.mine && !d.setup?.canTrust && !trusted && open);
+  const ownRequest =
+    d?.machine.mine && !d.setup?.canTrust && !trusted && requests.pending.find((p) => p.id === id);
   const busy = d?.machine.busy ?? null;
   const disabled = d?.machine.state === 'disabled';
   const st = d && m ? statusOf(m, busy?.kind ?? null, card.done, now) : null;
@@ -115,7 +122,12 @@ export const MachineDrawer = ({
     const off = m.state === 'offline' || m.state === 'disabled';
     // The hub knows only whether the machine answers: before that it is at the first step, after it all are done.
     const setup = d.setup ?? null;
-    const needsTrust = !off && (setup?.runtime ?? m.runtime) === 'needs_trust';
+    const needsTrust =
+      !trusted &&
+      ((setup?.runtime ?? m.runtime) === 'needs_trust' || (ownRequest && ownRequest.state === 'needs_trust'));
+    const blocked =
+      (setup?.runtime ?? m.runtime) === 'blocked' || (ownRequest && ownRequest.state === 'blocked');
+    const request = hint?.trustRequest;
     const preparing = !off && !needsTrust && setup?.env != null && setup.env.applied < setup.env.total;
     const copyCmd = () => {
       void navigator.clipboard?.writeText(START_CMD).then(
@@ -141,13 +153,15 @@ export const MachineDrawer = ({
     const pill =
       st.st === 'busy'
         ? { cls: 'info', label: st.label }
-        : st.st === 'on'
-          ? m.runnerOutdated
-            ? { cls: 'warn', label: 'Нужно обновить' }
-            : needsTrust
-              ? { cls: 'warn', label: 'Ждёт подтверждения' }
-              : { cls: 'ok', label: 'Готова' }
-          : { cls: st.st === 'off' ? 'bad' : '', label: st.label };
+        : blocked
+          ? { cls: 'bad', label: 'Доступ закрыт' }
+          : needsTrust
+            ? { cls: 'warn', label: 'Ждёт подтверждения' }
+            : st.st === 'on'
+              ? m.runnerOutdated
+                ? { cls: 'warn', label: 'Нужно обновить' }
+                : { cls: 'ok', label: setup ? 'Готова' : 'На связи' }
+              : { cls: st.st === 'off' ? 'bad' : '', label: st.label };
     const fix =
       st.st === 'busy' ? (
         <div className="fixbox ok">
@@ -156,7 +170,7 @@ export const MachineDrawer = ({
               <b>{st.label}</b>
               <div className="mut sm">{st.hint}</div>
             </div>
-            {busy?.kind === 'drain' && (
+            {busy?.kind === 'drain' && m.canManage && (
               <button type="button" className="md-link hd-link" onClick={() => void card.cancelRestart()}>
                 Отменить
               </button>
@@ -169,9 +183,11 @@ export const MachineDrawer = ({
           <div className="mut sm" style={{ margin: '6px 0 10px' }}>
             {st.hint}
           </div>
-          <Btn variant="primary" size="sm" icon="play" onClick={() => void card.enable()}>
-            Подключить обратно
-          </Btn>
+          {m.canAdmin && (
+            <Btn variant="primary" size="sm" icon="play" onClick={() => void card.enable()}>
+              Подключить обратно
+            </Btn>
+          )}
         </div>
       ) : m.state === 'offline' ? (
         <div className="fixbox bad">
@@ -191,27 +207,7 @@ export const MachineDrawer = ({
             Проверить снова
           </Btn>
         </div>
-      ) : needsTrust ? (
-        <div className="fixbox">
-          <b>Узел ждёт подтверждения</b>
-          <div className="mut sm" style={{ margin: '6px 0 10px' }}>
-            {m.canAdmin
-              ? 'Подтвердите, что узел ваш — после этого на нём смогут работать агенты.'
-              : 'Подтвердить узел может администратор пространства.'}
-          </div>
-          {m.canAdmin && (
-            <Btn
-              variant="primary"
-              size="sm"
-              icon="shield-check"
-              busy={ws.busyId === m.id}
-              onClick={() => void ws.trust(m.id).then(() => card.reload())}
-            >
-              Подтвердить узел
-            </Btn>
-          )}
-        </div>
-      ) : preparing && setup?.env ? (
+      ) : needsTrust || blocked ? null : preparing && setup?.env ? (
         <div className="fixbox">
           <b>Синхронизация окружения</b>
           <div className="mut sm" style={{ marginTop: 6 }}>
@@ -238,28 +234,9 @@ export const MachineDrawer = ({
       ) : null;
     return (
       <>
-        {ws.error?.id === id && ws.error.untrusted && !card.error && (
-          <div className="hxa__msg hxa__trust" data-tone="warn" role="alert">
-            <Icon i="shield-check" />
-            <div className="hxa__stack">
-              <strong>Машина ждёт доверия</strong>
-              <span>
-                Хаб открывает страницу машины на своём адресе, поэтому пускает только доверенные машины.{' '}
-                {m.canAdmin
-                  ? 'Если вы подключили её сами и это ваша машина, доверьтесь ей: после этого откроются чаты.'
-                  : 'Довериться ей может владелец тенанта: попросите его, и чаты на машине откроются.'}
-              </span>
-              {m.canAdmin && (
-                <div className="hxa__actions">
-                  <Btn variant="primary" size="sm" busy={ws.busyId === id} onClick={() => void ws.trust(id)}>
-                    Доверять машине
-                  </Btn>
-                  <Btn variant="ghost" size="sm" onClick={() => ws.clear()}>
-                    Закрыть
-                  </Btn>
-                </div>
-              )}
-            </div>
+        {ws.error?.id === id && ws.error.untrusted && !needsTrust && !trusted && (
+          <div className="md-err" role="alert">
+            {ws.error.text}
           </div>
         )}
         {ws.error?.id === id && ws.error.ownWork && !card.error && (
@@ -306,6 +283,48 @@ export const MachineDrawer = ({
           ))}
         </nav>
         <AcceptMachine m={m} onAccept={card.accept} />
+        {ownRequest && <WorkspaceRequest machine={ownRequest} requests={requests} />}
+        {requests.error && <ErrorRow text={requests.error} onRetry={requests.refresh} />}
+        {trusted && (
+          <div className="fixbox ok" role="status">
+            Узел подтверждён
+          </div>
+        )}
+        {blocked && !ownRequest && (
+          <div className="fixbox bad">
+            <b>Доступ закрыт правилами хаба</b>
+            <div className="mut sm">
+              Подтверждение узлов отключено. Обратитесь к администратору установки.
+            </div>
+          </div>
+        )}
+        {needsTrust && !ownRequest && (
+          <div className="fixbox">
+            <b>Узел ждёт подтверждения</b>
+            {request?.requester && (
+              <div className="mut sm" style={{ marginTop: 6 }}>
+                {request.reminder ? 'Напоминание' : 'Заявка'} от {request.requester} ·{' '}
+                {noticeTime(request.at, now).exact}
+              </div>
+            )}
+            <div className="mut sm" style={{ margin: '6px 0 10px' }}>
+              {setup?.canTrust
+                ? 'Проверьте имя машины, владельца и пространство.'
+                : 'Подтвердить узел может владелец пространства машины.'}
+            </div>
+            {setup?.canTrust && (
+              <TrustMachine
+                id={id}
+                name={m.name}
+                onTrusted={() => {
+                  ws.clear();
+                  setTrusted(true);
+                  card.reload();
+                }}
+              />
+            )}
+          </div>
+        )}
         {fix}
         {activeTab === 'summary' && (
           <>
@@ -515,17 +534,11 @@ export const MachineDrawer = ({
                       : 'Чатов на машине ещё не было'}
                   </div>
                 </div>
-                <Btn
-                  variant="ghost"
-                  size="sm"
-                  icon="arrow-right"
-                  onClick={() => {
-                    url.close();
-                    navigate(`${base}/env`);
-                  }}
-                >
-                  Окружение
-                </Btn>
+                {shell.features?.includes('env') && (
+                  <Btn variant="ghost" size="sm" icon="arrow-right" onClick={() => navigate(`${base}/env`)}>
+                    Окружение
+                  </Btn>
+                )}
               </div>
             </div>
           </div>
@@ -626,7 +639,7 @@ export const MachineDrawer = ({
   const dialogs =
     d && m ? (
       <MachineDialogs
-        dlg={url.dlg}
+        dlg={!locked && (url.dlg === 'restart' ? canRestart : m.canAdmin) ? url.dlg : null}
         m={m}
         plan={d.plan}
         onClose={() => url.setDlg(null)}

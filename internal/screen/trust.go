@@ -2,6 +2,7 @@ package screen
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/ly-solutions/harnessly/internal/jscompat"
@@ -162,4 +163,18 @@ func TrustAcceptKeys(text string) []string {
 		keys = append(keys, "Up")
 	}
 	return keys
+}
+
+var importsNoRE = re(`^` + sp + `*[❯›>]` + sp + `*(?:\d+\.` + sp + `*)?No, disable external imports`)
+
+// ImportsDeclineKeys answers Claude's "Allow external CLAUDE.md file imports?" with no, once that option is focused.
+// Nil when the text is not such a dialog or another option is focused.
+func ImportsDeclineKeys(text string) []string {
+	if !strings.Contains(text, "Allow external CLAUDE.md file imports?") {
+		return nil
+	}
+	if !slices.ContainsFunc(strings.Split(text, "\n"), importsNoRE.MatchString) {
+		return nil
+	}
+	return []string{"Enter"}
 }

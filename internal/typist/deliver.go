@@ -518,25 +518,20 @@ func confirmLeftBox(text string, pictures bool, provider wire.Provider, p Pane, 
 	return Stuck, nil
 }
 
-// chatAbout moves the question dialog's cursor to «Chat about this», presses Enter and waits for the dialog to go.
+// chatAbout moves the question dialog's cursor to «Chat about this» and presses Enter, or Esc where the dialog has no
+// such row, and waits for the dialog to go.
 func chatAbout(p Pane, c Clock) bool {
 	for moves := 0; ; moves++ {
 		plain, ok := p.Capture()
 		if !ok {
 			return false
 		}
-		present, selected := screen.ChatAboutRow(plain)
-		if !present {
+		key, last := screen.LeaveQuestionKey(plain)
+		if key == "" || (!last && moves >= chatAboutMoves) || p.Keys(key) != nil {
 			return false
 		}
-		if selected {
-			if p.Keys("Enter") != nil {
-				return false
-			}
+		if last {
 			break
-		}
-		if moves >= chatAboutMoves || p.Keys("Down") != nil {
-			return false
 		}
 		c.Sleep(chatAboutStep)
 	}

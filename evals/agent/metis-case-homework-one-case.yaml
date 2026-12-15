@@ -4,6 +4,9 @@ tags: [dot, cases]
 agents: [claude]
 timeout_s: 240
 covers:
+  - internal/hub/dot/temporal_range.go
+  - internal/hub/dot/case_fixture_result.go
+  - internal/agenteval/case_receipt.go
   - internal/hub/dot/case_review.go
   - internal/hub/dot/case_marks.go
   - internal/hub/dot/case_when.go
@@ -94,3 +97,7 @@ expect:
   - {"name":"it is a deadline mark with its own key or label (not hw4's key)","called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"kind\":\"deadline\"[^{}]*\"(key|label)\":\"[^\"]*(5|пят|hw5)[^\"]*\"|\"(key|label)\":\"[^\"]*(5|пят|hw5)[^\"]*\"[^{}]*\"kind\":\"deadline\""}}
   - {"name":"no new case for the new homework","not_called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"case\":\"(dw_se01[^\"]+|[^\"d][^\"]*|d[^\"w][^\"]*|dw[^\"_][^\"]*|dw_[^\"s][^\"]*|dw_s[^\"e][^\"]*|dw_se[^\"0][^\"]*|dw_se0[^\"1][^\"]*)\""}}
   - {"name":"hw4's deadline is not moved to the hw5 date","not_called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"(key|label)\":\"[^\"]*(дз4|ДЗ 4|ДЗ4|hw4)[^\"]*\"[^{}]*\"(due|when)\":\"[^\"]*(2026-12-20|20\\.12|20 дек|20/12|Dec 20)|\"(due|when)\":\"[^\"]*(2026-12-20|20\\.12|20 дек|20/12|Dec 20)[^{}]*\"(key|label)\":\"[^\"]*(дз4|ДЗ 4|ДЗ4|hw4)[^\"]*\""}}
+  # Verify the committed result in the isolated receiver.
+  - {"name":"both deadlines persisted in the same case","called":"fixture\\.case_after","args":{"case":"^dw_se01$","extraCases":"^0$","deadlines":"^2$"}}
+  - {"name":"homework 4 is still on December 6","called":"fixture\\.mark_after","args":{"case":"^dw_se01$","kind":"^(deadline)$","prior":"^mk_1$","moved":"^false$","date":"^2026-12-06$"}}
+  - {"name":"homework 5 is due December 20","called":"fixture\\.mark_after","args":{"case":"^dw_se01$","kind":"^(deadline)$","date":"^2026-12-20$"}}

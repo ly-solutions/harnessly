@@ -34,11 +34,12 @@ const UndoButton = ({ undo }: { undo: NonNullable<ISiteMode['undo']> }) => (
     aria-label={t('next.undo.back')}
     aria-busy={undo.busy || undefined}
     disabled={undo.busy}
-    onClick={undo.back}
+    aria-disabled={undo.disabledTip ? true : undefined}
+    onClick={undo.disabledTip ? undefined : undo.back}
   >
     <Icon name="undo-2" />
     <span className="hx-tip" data-pos="below">
-      {t('next.undo.backTip')}
+      {undo.disabledTip ?? t('next.undo.backTip')}
     </span>
   </button>
 );

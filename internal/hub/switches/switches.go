@@ -47,6 +47,10 @@ const (
 	HubDotAutoSend = "hub-dot-auto-send"
 	// HubDotIncidents: Metis takes up a breakage of the person's production by itself.
 	HubDotIncidents = "hub-dot-incidents"
+	// HubDotPromises: Metis does by itself what the person's team promised in a chat and settled.
+	HubDotPromises = "hub-dot-promises"
+	// HubDotShip: the chats Metis starts for this person merge and roll out their work by themselves.
+	HubDotShip = "hub-dot-ship"
 )
 
 type Gate interface {

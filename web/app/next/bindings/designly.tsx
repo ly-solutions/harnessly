@@ -376,7 +376,7 @@ const DesignlyView = ({ machine, machines = null, initialKind }: IDesignlyViewPr
   const uploads = useUploads(machine, START_DRAFT, draft?.attachments ?? []);
   const voice = useVoice(machine, brief, setBrief);
   useTourFill(brief, setBrief);
-  const limits = useAgentLimits(machine, limitsOwnerOf(choice));
+  const limits = useAgentLimits(machine, limitsOwnerOf(choice), choice?.model);
 
   // The document types installed apps add are only an offer: an older runtime, or none installed, shows no tile.
   const [appKinds, setAppKinds] = useState<IAppKind[] | null>(null);

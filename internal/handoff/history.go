@@ -3,6 +3,7 @@ package handoff
 import (
 	"encoding/json"
 	"io"
+	"strconv"
 	"strings"
 )
 
@@ -47,6 +48,58 @@ type historyCanonicalizer struct {
 
 func (c *historyCanonicalizer) take(raw map[string]any) error {
 	typ := textField(raw, "type")
+	// Native Antigravity steps. System prompts, private reasoning and retry
+	// messages belong to the source process, never to the portable conversation.
+	source, content := textField(raw, "source"), textField(raw, "content")
+	stepID := func(delta int64) string {
+		step, ok := raw["step_index"].(json.Number)
+		if !ok {
+			return ""
+		}
+		n, err := step.Int64()
+		if err != nil {
+			return ""
+		}
+		return "step-" + strconv.FormatInt(n+delta, 10)
+	}
+	switch {
+	case source == "USER_EXPLICIT" && typ == "USER_INPUT":
+		if _, tail, wrapped := strings.Cut(content, "<USER_REQUEST>"); wrapped {
+			var closed bool
+			content, _, closed = strings.Cut(tail, "</USER_REQUEST>")
+			if !closed {
+				return nil
+			}
+		} else {
+			content, _, _ = strings.Cut(content, "<ADDITIONAL_METADATA>")
+			content, _, _ = strings.Cut(content, "<USER_SETTINGS_CHANGE>")
+		}
+		content = strings.TrimSpace(content)
+		if strings.HasPrefix(content, "<harnessly-retry/>") {
+			return nil
+		}
+		return c.textMessage("user", content, "antigravity")
+	case source == "MODEL" && typ == "PLANNER_RESPONSE":
+		if err := c.textMessage("assistant", content, "antigravity"); err != nil {
+			return err
+		}
+		calls, _ := raw["tool_calls"].([]any)
+		for i, v := range calls {
+			call, _ := v.(map[string]any)
+			if name := textField(call, "name"); name != "" {
+				if err := c.tool(name, decodedJSON(call["args"]), stepID(int64(i)+1)); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	case source == "MODEL" && typ == "GENERIC":
+		msg := textField(raw, "error")
+		if content == "" {
+			content = msg
+		}
+		return c.toolResult(content, stepID(0), textField(raw, "status") == "ERROR" || msg != "")
+	}
 	if typ == "user" || typ == "assistant" { // Claude transcript message.
 		message, _ := raw["message"].(map[string]any)
 		role := textField(message, "role")

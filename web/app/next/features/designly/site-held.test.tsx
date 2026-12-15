@@ -22,7 +22,7 @@ describe('the board held while editing opens (HRN-1455)', () => {
 
     tell(frameWin(), 'tk:drawn');
     expect(held().dataset.drawn).toBe('true');
-    expect(screen.getByText(t('next.site.loadEdit'))).toBeTruthy();
+    expect(screen.queryByText(t('next.site.loadEdit'))).toBeNull();
     expect(document.querySelector('.hx-site-load')).toBeNull();
   });
 

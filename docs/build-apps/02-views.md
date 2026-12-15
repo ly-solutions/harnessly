@@ -58,6 +58,25 @@ harnessly.connect({ protocol: 2 }).then(async (hl) => {
 
 `activation.openView` names the view `harnessly open app:<id>` shows. Otherwise it is the first view with the `pane` target.
 
+## A custom loading animation
+
+Put a self-contained SVG in `harnessly/loading.svg` (up to 16 KiB). The installed-app list carries it with the app
+name. Harnessly displays the image while the view starts and removes it when the view is ready. A previously read
+list can supply it even before the full-screen module loads. No manifest field, permission or network fetch is needed.
+
+```svg
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 240">
+  <circle cx="210" cy="120" r="32" fill="#8063ee">
+    <animate attributeName="r" values="24;40;24" dur="1.6s" repeatCount="indefinite"/>
+  </circle>
+</svg>
+```
+
+Use a transparent background and leave the name and status to the host. The SVG runs in image mode. Use CSS
+animation or SVG animation, local references only, no scripts, event handlers or embedded HTML. An invalid image
+raises a package warning and the standard placeholder stays available. Reduced motion hides the custom image.
+Keep the view's usual ready signal and never delay it just to show the animation.
+
 ## How a view talks to the host
 
 ```mermaid

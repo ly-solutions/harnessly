@@ -41,6 +41,7 @@ const (
 
 type regressionBaseline struct {
 	FilterPrompt  string                        `json:"filterPrompt"`
+	FilterInputs  string                        `json:"filterInputs,omitempty"`
 	SegmentPrompt string                        `json:"segmentPrompt"`
 	Models        map[string]string             `json:"models"`
 	K             int                           `json:"k"`
@@ -74,6 +75,11 @@ func TestDotFilterBaselineIsCurrent(t *testing.T) {
 		t.Fatal(err)
 	}
 	var changed []string
+	if b.FilterInputs == "" {
+		t.Log("historical filter scores predate input tracking; rerun before comparing model quality")
+	} else if b.FilterInputs != filterInputsHash(regressionFilterSet(t)) {
+		changed = append(changed, "the rendered filter scenarios or their labels")
+	}
 	if b.FilterPrompt != dotsignal.PromptVersion() {
 		changed = append(changed, "the filter's prompt "+b.FilterPrompt+" → "+dotsignal.PromptVersion())
 	}
@@ -228,7 +234,7 @@ func TestDotFilterRegression(t *testing.T) {
 			right[it.role][sc] = c
 		}
 	}
-	now := regressionBaseline{FilterPrompt: dotsignal.PromptVersion(), SegmentPrompt: dotsignal.SegmentPromptVersion(), Models: regressionRoles(),
+	now := regressionBaseline{FilterPrompt: dotsignal.PromptVersion(), FilterInputs: filterInputsHash(regressionFilterSet(t)), SegmentPrompt: dotsignal.SegmentPromptVersion(), Models: regressionRoles(),
 		K: k, Scores: map[string]map[string]float64{}, CostUSD: math.Round(cost*10000) / 10000, At: time.Now().UTC().Format(time.RFC3339)}
 	for role, sc := range right {
 		now.Scores[role] = map[string]float64{}
@@ -261,6 +267,9 @@ func TestDotFilterRegression(t *testing.T) {
 // compareRegression is the report of a run against the baseline and what got worse.
 func compareRegression(old, now regressionBaseline) (string, []string) {
 	var b strings.Builder
+	if old.FilterInputs == "" || now.FilterInputs != old.FilterInputs {
+		fmt.Fprintln(&b, "Filter inputs changed or were not tracked. Keep the regression limits, but do not attribute score changes to the model alone.")
+	}
 	fmt.Fprintf(&b, "prompts: filter %s (was %s), cutting %s (was %s); k=%d, $%.4f\n", now.FilterPrompt, old.FilterPrompt, now.SegmentPrompt, old.SegmentPrompt, now.K, now.CostUSD)
 	var worse []string
 	roles := make([]string, 0, len(now.Scores))
@@ -297,8 +306,8 @@ func compareRegression(old, now regressionBaseline) (string, []string) {
 	return b.String(), worse
 }
 
-// regressionItems are the whole labelled set judged by every role, k times.
-func regressionItems(t *testing.T, k int) []regItem {
+func regressionFilterSet(t *testing.T) []filterVariant {
+	t.Helper()
 	files, _ := filepath.Glob(filepath.Join("testdata", "dotfilter", "filter_*.json"))
 	var filterSet []filterVariant
 	for _, f := range files {
@@ -312,6 +321,40 @@ func regressionItems(t *testing.T, k int) []regItem {
 		}
 		filterSet = append(filterSet, set...)
 	}
+	if len(filterSet) == 0 {
+		t.Fatal("empty filter regression set")
+	}
+	return filterSet
+}
+
+// PromptVersion describes the production template. It cannot catch dropped
+// evidence or accidental hints introduced by the scenario adapter.
+func filterInputsHash(set []filterVariant) string {
+	h := sha256.New()
+	for _, v := range set {
+		fmt.Fprintf(h, "%q %d %q %q\n", v.Scenario, v.Gold, dotFilterAbout, filterVariantText(v))
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func TestFilterInputsHashTracksEvidence(t *testing.T) {
+	set := []filterVariant{{Event: filterVariantInfo{Facts: map[string]string{"summary": "First"}}}}
+	before := filterInputsHash(set)
+	set[0].Why = "a change to the author's explanation"
+	if filterInputsHash(set) != before {
+		t.Fatal("the model does not see the explanation")
+	}
+	set[0].Event.Facts["summary"] = "Second"
+	after := filterInputsHash(set)
+	set[0].Gold = 1
+	if before == after || after == filterInputsHash(set) {
+		t.Fatal("a change to the headline or the expected decision went unnoticed")
+	}
+}
+
+// regressionItems are the whole labelled set judged by every role, k times.
+func regressionItems(t *testing.T, k int) []regItem {
+	filterSet := regressionFilterSet(t)
 	raw, err := os.ReadFile(filepath.Join("testdata", "dotfilter", "batch_scenarios.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -327,7 +370,7 @@ func regressionItems(t *testing.T, k int) []regItem {
 			for _, v := range filterSet {
 				base = append(base, regItem{role, v.Scenario, func(ask dotsignal.Asker) (bool, error) {
 					a, err := dotsignal.JudgeWith(context.Background(), ask, m, think, dotFilterAbout, filterVariantText(v))
-					return err == nil && (a.P >= dotsignal.DefaultThreshold) == (v.Gold == 1), err
+					return filterVariantCorrect(v.Gold, a.P, err != nil), err
 				}})
 			}
 			continue

@@ -11,6 +11,9 @@ func (s Store) MoveMachine(ctx context.Context, machineID, spaceID, teamID strin
 	if _, err := s.q.Exec(ctx, `UPDATE machines SET space_id = ?, team_id = ? WHERE id = ? AND revoked_at IS NULL`, spaceID, nullStr(teamID), machineID); err != nil {
 		return err
 	}
+	if err := s.clearWorkspaceRequest(ctx, machineID); err != nil {
+		return err
+	}
 	// The projects taken to work on it were the old space's.
 	_, err := s.q.Exec(ctx, `DELETE FROM design_copies WHERE machine_id = ?`, machineID)
 	return err

@@ -30,6 +30,8 @@ type fakeLinks struct {
 	gateP *float64
 	// sendErr refuses conversations.send (a join into a live run) with this error.
 	sendErr error
+	// notified gets the pushes to the person's phones, when a test listens.
+	notified chan map[string]any
 }
 
 func (f *fakeLinks) Get(id string) *link.Link {
@@ -56,7 +58,7 @@ func (f *fakeLinks) Do(_ context.Context, machine string, op string, params any,
 		}
 		if f.agyExec[machine] {
 			resp["agents"] = append(resp["agents"].([]hubproto.AgentStatus), hubproto.AgentStatus{Provider: hubproto.ProviderAntigravity, Installed: true, Login: hubproto.LoggedIn})
-			resp["agyExec"] = true
+			resp["agyTools"] = true
 		}
 		if f.tierFallback[machine] {
 			resp["backgroundGPT"] = true
@@ -76,6 +78,12 @@ func (f *fakeLinks) Do(_ context.Context, machine string, op string, params any,
 		}
 		out, _ := json.Marshal(map[string]any{"p": *f.gateP, "model": "anthropic/claude-haiku-5.5", "via": "openrouter", "ms": 400, "costUsd": 0.0001, "tokensIn": 800, "tokensOut": 5})
 		return json.Marshal(hubproto.GateAnswer{Stdout: string(out)})
+	}
+	if op == hubproto.OpDotNotify {
+		if p, ok := params.(map[string]any); ok && f.notified != nil {
+			f.notified <- p
+		}
+		return json.RawMessage(`{"sent":0}`), nil
 	}
 	if op == hubproto.OpConversationsSend && f.sendErr != nil {
 		f.ops = append(f.ops, op)
@@ -414,6 +422,19 @@ func TestNonUrgentReportRingsBellWithoutTelegram(t *testing.T) {
 	msg, err := s.HandleReport(ctx, rep)
 	if err != nil || msg == nil {
 		t.Fatalf("HandleReport: msg=%+v err=%v", msg, err)
+	}
+	if len(belled) != 0 {
+		t.Fatalf("the sorting rang before the checked answer: %v", belled)
+	}
+	if err := s.DispatchQueued(ctx); err != nil || len(links.calls) != 2 {
+		t.Fatalf("work dispatch: %v calls=%d", err, len(links.calls))
+	}
+	p = links.calls[1]
+	work := WorkerReport{Error: "worker broke"}
+	work.RunID, _ = p["runId"].(string)
+	work.ResultToken, _ = p["resultToken"].(string)
+	if _, err := s.HandleReport(ctx, work); err != nil {
+		t.Fatal(err)
 	}
 	if len(belled) != 1 || !strings.Contains(belled[0], "|Метис|/dot|Клиент ждёт ответ по рассылке.") {
 		t.Fatalf("expected 1 Metis bell notice, got %v", belled)

@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/automationdef"
 	"github.com/ly-solutions/harnessly/internal/hub/auth"
 	"github.com/ly-solutions/harnessly/internal/hub/config"
 	"github.com/ly-solutions/harnessly/internal/hub/dot"
@@ -70,12 +71,14 @@ type Service struct {
 	// operates is Deps.Operates.
 	operates func(ctx context.Context, userID string, m store.Machine) bool
 	// hooks takes the webhooks the hub keeps (UseHooks).
-	hooks Hooks
-	dot   *dot.Service
+	hooks   Hooks
+	dot     *dot.Service
+	replies replyTransport
+	wake    chan struct{}
 }
 
 func New(d Deps) *Service {
-	s := &Service{cfg: d.Config, db: d.DB, auth: d.Auth, links: d.Links, log: d.Log, now: d.Now, client: &http.Client{}, gate: d.Gate, bell: d.Bell, bus: d.Bus, operates: d.Operates}
+	s := &Service{wake: make(chan struct{}, 1), cfg: d.Config, db: d.DB, auth: d.Auth, links: d.Links, log: d.Log, now: d.Now, client: &http.Client{}, gate: d.Gate, bell: d.Bell, bus: d.Bus, operates: d.Operates}
 	if s.now == nil {
 		s.now = time.Now
 	}
@@ -128,6 +131,9 @@ func (s *Service) guard(fn func(w http.ResponseWriter, r *http.Request, p *auth.
 // Mount adds the routes under the platform API prefix.
 func (s *Service) Mount(mux *http.ServeMux) {
 	p := s.prefix
+	mux.Handle("GET "+p+"/rules/{id}/access", s.guard(s.workflowAccess))
+	mux.Handle("GET "+p+"/rules/{id}/reply-consent", s.guard(s.replyConsent))
+	mux.Handle("POST "+p+"/rules/{id}/reply-consent", s.guard(s.replyConsent))
 	mux.Handle("GET "+p+"/rules", s.guard(s.listRules))
 	mux.Handle("POST "+p+"/rules", s.guard(s.createRule))
 	mux.Handle("GET "+p+"/rules/{id}", s.guard(s.getRule))
@@ -151,14 +157,16 @@ func (s *Service) Mount(mux *http.ServeMux) {
 }
 
 type ruleBody struct {
-	Name           *string  `json:"name"`
-	Trigger        *Trigger `json:"trigger"`
-	PromptTemplate *string  `json:"promptTemplate"`
-	Model          *string  `json:"model"`
-	Limits         *Limits  `json:"limits"`
-	MachineID      *string  `json:"machineId"`
-	Enabled        *bool    `json:"enabled"`
-	Routine        *Routine `json:"routine"`
+	ModelChain        *[]automationdef.ModelChoice `json:"modelChain"`
+	ExpectedUpdatedAt *string                      `json:"expectedUpdatedAt"`
+	Name              *string                      `json:"name"`
+	Trigger           *Trigger                     `json:"trigger"`
+	PromptTemplate    *string                      `json:"promptTemplate"`
+	Model             *string                      `json:"model"`
+	Limits            *Limits                      `json:"limits"`
+	MachineID         *string                      `json:"machineId"`
+	Enabled           *bool                        `json:"enabled"`
+	Routine           *Routine                     `json:"routine"`
 	// State replaces a routine's memory; "" clears it.
 	State *string `json:"state"`
 }
@@ -204,8 +212,23 @@ func (s *Service) apply(ctx context.Context, r *Rule, b ruleBody) error {
 	if b.Routine != nil {
 		r.Routine = b.Routine
 	}
+	if b.ExpectedUpdatedAt != nil && (*b.ExpectedUpdatedAt == "" || *b.ExpectedUpdatedAt != r.UpdatedAt) {
+		return errRevision
+	}
+	if b.ModelChain != nil {
+		if r.Routine == nil {
+			return invalid("modelChain доступен для автоматизаций")
+		}
+		r.Routine.ModelChain = *b.ModelChain
+		r.Model = ""
+	} else if b.Model != nil && r.Routine != nil && b.Routine == nil {
+		r.Routine.ModelChain = nil
+	}
 	if b.State != nil {
 		r.State = clip(*b.State, maxState)
+	}
+	if b.Enabled != nil && !*b.Enabled && b.Routine == nil && b.ModelChain == nil && b.Trigger == nil && b.Model == nil && b.MachineID == nil && b.PromptTemplate == nil && b.Name == nil && b.State == nil {
+		return nil // Revoked access must never prevent stopping an existing task.
 	}
 	if err := checkRoutine(r.Routine); err != nil {
 		return err
@@ -216,6 +239,15 @@ func (s *Service) apply(ctx context.Context, r *Rule, b ruleBody) error {
 		}
 		if err := s.dot.CheckRoutineConnections(ctx, r.OwnerID, r.Routine.GateConnections); err != nil {
 			return invalid(err.Error())
+		}
+	}
+	if err := s.validateWorkflow(ctx, *r); err != nil {
+		return err
+	}
+	if rt := r.Routine; rt != nil && len(rt.ModelChain) > 0 && (b.ModelChain != nil || b.Routine != nil) && s.dot != nil {
+		preferred := firstNonEmpty(r.MachineID, rt.Machine)
+		if !s.dot.VerifyAutomationModels(ctx, r.OwnerID, preferred, rt.ModelChain) {
+			return invalid("Модель недоступна исполнителю. Проверьте capabilities.models")
 		}
 	}
 	routineDefaults(r)
@@ -309,7 +341,7 @@ func (s *Service) patchRule(w http.ResponseWriter, r *http.Request, p *auth.Prin
 	if err := s.apply(r.Context(), &rule, b); err != nil {
 		return err
 	}
-	if err := s.saveRule(r.Context(), rule); err != nil {
+	if err := s.saveRevision(r.Context(), rule, b.ExpectedUpdatedAt); err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") || strings.Contains(strings.ToLower(err.Error()), "duplicate") {
 			return errTaken
 		}

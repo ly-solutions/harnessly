@@ -1,0 +1,40 @@
+
+[38;2;153;153;153m✻[39m [38;2;153;153;153mBrewed[39m [38;2;153;153;153mfor[39m [38;2;153;153;153m3s[39m [38;2;153;153;153m·[39m [38;2;153;153;153mdone[39m [38;2;153;153;153m10:37[39m [38;2;153;153;153mAM[39m
+
+[38;2;153;153;153m[48;2;55;55;55m❯ [38;2;255;255;255mUse AskUserQuestion once with TWO questions: 'Color?' (Red, Blue) and 'Sizes?' multiSelect true (Small, Large). [39m
+  [38;2;255;255;255mNothing else.[39m
+
+[38;2;153;153;153m[49m●[39m Declined to answer Claude's questions:
+[38;2;153;153;153m [39m [38;2;153;153;153m⎿[39m [38;2;153;153;153m ·[39m [38;2;153;153;153mColor?[39m [38;2;153;153;153m(Red[39m [38;2;153;153;153m/[39m [38;2;153;153;153mBlue)[39m
+     [38;2;153;153;153m·[39m [38;2;153;153;153mSizes?[39m [38;2;153;153;153m(Small[39m [38;2;153;153;153m/[39m [38;2;153;153;153mLarge)[39m
+
+[38;2;153;153;153m[48;2;55;55;55m❯[39m [38;2;255;255;255m/model[39m [49m
+[38;2;153;153;153m [39m [38;2;153;153;153m⎿[39m [38;2;153;153;153m [39mKept model as [38;2;177;185;249mHaiku[39m [38;2;177;185;249m5.5[39m
+
+[38;2;153;153;153m[48;2;55;55;55m❯[39m [38;2;255;255;255m/effort[39m
+[38;2;153;153;153m[49m [39m [38;2;153;153;153m⎿[39m [38;2;153;153;153m [39mCancelled
+
+[38;2;153;153;153m[48;2;55;55;55m❯ [38;2;255;255;255m/login[39m
+
+[49m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  [1mLogin[0m
+
+  [1mClaude Code can be used with your Claude subscription or billed based on API usage through your Console account.[0m
+
+  Select login method:
+
+  [38;2;177;185;249m❯[39m [38;2;153;153;153m1. [38;2;177;185;249mClaude account with subscription · [38;2;153;153;153mIndividual, Team, or Enterprise[39m
+    [38;2;153;153;153m2. [39mAnthropic Console account · [38;2;153;153;153mAPI usage billing[39m
+    [38;2;153;153;153m3. [39m3rd-party platform · [38;2;153;153;153mBedrock, Microsoft Foundry, Google Vertex AI[39m
+
+  [38;2;153;153;153mesc to cancel[39m
+
+
+
+
+
+
+
+
+
+

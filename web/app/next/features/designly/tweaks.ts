@@ -1,6 +1,6 @@
 // How a board's setting is drawn in the site's «Живые настройки» panel, and what may be sent back to the page for it. The
 // page names an `editor` for each setting; the panel turns that, the options and the bounds into one of six controls.
-import type { ITweak } from '@/next/features/designly/page-bridge';
+import type { ITweak, TTweakValue } from '@/next/features/designly/page-bridge';
 
 export const TWEAK_KIND = {
   /** Few short options side by side. */
@@ -26,6 +26,33 @@ const HEX = /^#[0-9a-f]{3}(?:[0-9a-f]{3})?$/i;
 /** What a board calls the steps of a scenario: its screens one after another. */
 const STEP_EDITORS = new Set(['step', 'steps', 'scenario']);
 
+/** What a board calls a number: the format's own words for it. */
+const NUMBER_EDITORS = new Set(['number', 'range', 'slider', 'int', 'integer', 'float']);
+
+export const isNumeric = (c: ITweak) =>
+  NUMBER_EDITORS.has(c.editor) || typeof c.value === 'number' || typeof c.def === 'number';
+
+/** A slider's step: the board's own, else whole numbers, finer for a short or a fractional range. */
+export const rangeStep = (c: ITweak) => {
+  if (c.step !== null && c.step > 0) return c.step;
+  const min = c.min ?? 0;
+  const max = c.max ?? 0;
+  const whole = [min, max, c.value, c.def].every((v) => typeof v !== 'number' || Number.isInteger(v));
+  return whole && max - min > 1 ? 1 : Number(((max - min) / 100).toPrecision(1));
+};
+
+/** The value as the setting takes it (`"7"` for a number is 7); null when it does not take it. */
+export const fitTweak = (c: ITweak, v: TTweakValue): TTweakValue | null => {
+  if (c.options.length > 0) return c.options.find((o) => String(o.value) === String(v))?.value ?? null;
+  if (c.editor === 'boolean' || typeof (c.value ?? c.def) === 'boolean')
+    return typeof v === 'boolean' ? v : null;
+  if (isNumeric(c)) {
+    const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v;
+    return typeof n === 'number' && Number.isFinite(n) ? n : null;
+  }
+  return typeof v === 'boolean' ? null : String(v);
+};
+
 export const tweakKind = (c: ITweak): TTweakKind => {
   if (c.options.length > 0) {
     if (c.options.every((o) => typeof o.value === 'string' && HEX.test(o.value))) return TWEAK_KIND.colors;
@@ -34,7 +61,7 @@ export const tweakKind = (c: ITweak): TTweakKind => {
     return c.options.length <= SEG_MAX && chars <= SEG_CHARS ? TWEAK_KIND.seg : TWEAK_KIND.select;
   }
   if (c.editor === 'boolean' || typeof c.value === 'boolean') return TWEAK_KIND.toggle;
-  if (c.editor === 'number' || typeof c.value === 'number') {
+  if (isNumeric(c)) {
     return c.min !== null && c.max !== null && c.max > c.min ? TWEAK_KIND.range : TWEAK_KIND.number;
   }
   return TWEAK_KIND.text;

@@ -29,6 +29,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/ly-solutions/harnessly/internal/automationdef"
 	"github.com/ly-solutions/harnessly/internal/heavy"
 	"github.com/ly-solutions/harnessly/skills"
 )
@@ -149,6 +150,15 @@ func Provision(o Options) (Result, error) {
 			continue
 		}
 		for rel, f := range files {
+			// Keep the pinned upstream tree intact. Both agents get the runtime's board-opening order.
+			if s.name == "harnessly" && rel == "SKILL.md" {
+				const heading = "## Mockups and prototypes\n"
+				const opening = "\nOpen the target before the first edit. After the kit choice, design new opens the new project; design page create opens a new page. For an edit, claim the existing board and keep it visible. If needed, use harnessly design panel <project> show --board <file> immediately. Leave the starter or last working version intact until a complete screen is ready. Sinopia handles onboarding and loading. Preserve hand edits and check the page on desktop and phone.\n"
+				f.data = []byte(strings.Replace(string(f.data), heading, heading+opening, 1))
+			}
+			if rel == "SKILL.md" && (s.name == "harnessly" || s.name == "metis") {
+				f.data = withWorkflowPlanning(s.name, f.data)
+			}
 			claude[path.Join("skills", s.name, rel)] = f
 			codex[path.Join(s.name, rel)] = f
 		}
@@ -426,4 +436,22 @@ func writeFile(target string, f file) error {
 		return err
 	}
 	return nil
+}
+
+// Keep upstream byte-for-byte verifiable. Local planning guidance belongs
+// to the same runtime version as the CLI, MCP schema and workspace prompt.
+func withWorkflowPlanning(name string, data []byte) []byte {
+	text := string(data)
+	if name == "harnessly" {
+		const header = "## Routines: what should happen again and again\n"
+		return []byte(strings.Replace(text, header, header+"\n"+strings.TrimSpace(automationdef.Planning)+"\n", 1))
+	}
+	const from = "  counts as «what to look at», and it names every system the answer needs"
+	const until = "\n- **An event to wait for**"
+	prefix, rest, found := strings.Cut(text, from)
+	_, suffix, complete := strings.Cut(rest, until)
+	if !found || !complete {
+		return data
+	}
+	return []byte(prefix + "  counts as «what to look at». Name the verified sources in every brief.\n  " + strings.TrimSpace(automationdef.Planning) + until + suffix)
 }

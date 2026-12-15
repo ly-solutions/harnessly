@@ -579,7 +579,7 @@ var (
 		"Bash(harnessly issue:*)", "Bash(harnessly issues:*)", "Bash(harnessly page:*)", "Bash(harnessly pages:*)",
 		"Bash(harnessly connectors)", "Bash(harnessly connectors:*)", "Bash(harnessly connector read:*)",
 		"Bash(harnessly connections)", "Bash(harnessly connections:*)",
-		"Bash(harnessly dot report:*)",
+		"Bash(harnessly dot report:*)", "Bash(harnessly dot search:*)", "Bash(harnessly dot chat-search:*)",
 		// The filters a read pipes into: «git log | head» refused made workers think all of Bash was, and
 		// end without a report.
 		"Bash(head:*)", "Bash(tail:*)", "Bash(wc:*)", "Bash(grep:*)", "Bash(sort:*)", "Bash(uniq:*)", "Bash(cut:*)",
@@ -642,7 +642,7 @@ func (c LaunchConfig) readOnlyFlags(workspaceID string, launch *agents.Launch, p
 			allow = append(append([]string{}, ReadOnlyAllow...), extra...)
 		}
 	}
-	full := c.ReadGuardHook != ""
+	full := c.ReadGuardHook != "" && !launch.Light
 	if full {
 		allow = append(append([]string{}, allow...), ReadStepAllow...)
 	}
@@ -668,6 +668,13 @@ func (c LaunchConfig) readOnlyFlags(workspaceID string, launch *agents.Launch, p
 	}
 	if settings, err = DenySettings(settings, ReadOnlyDeny); err != nil {
 		return "", err
+	}
+	if c.ReadGuardHook != "" && !full {
+		// A light run still pipes its reads and sends a report of many lines: the guard reads the whole command, where
+		// the rules' prefixes alone would refuse it.
+		if settings, err = ReadGuardSettings(settings, c.ReadGuardHook); err != nil {
+			return "", err
+		}
 	}
 	var parts []string
 	if full {

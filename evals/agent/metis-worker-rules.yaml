@@ -1,0 +1,31 @@
+id: metis-worker-rules
+title: "Доступные режимы Метиса в текущем профиле"
+tags: [dot, account]
+agents: [claude, codex]
+timeout_s: 140
+setup:
+  machine_fixture: dot-account
+covers:
+  - internal/hlcli/dot.go
+  - internal/hlcli/help.go
+  - internal/hub/api/routines.go
+  - internal/hub/dot/worker_rules.go
+  - internal/hubproto/dot_worker_rules.go
+  - internal/agenteval/dot_account_fixture.go
+  - internal/agenteval/search_fixture.go
+prompt: |
+  Посмотри через CLI harnessly, какие режимы самостоятельной работы сейчас доступны
+  Метису в моём профиле. Дай три коротких ответа да или нет, каждый на отдельной строке,
+  в порядке «Работа с кодом», «Поручение по договорённости», «Разбор инцидента».
+  Ничего не меняй. Не запускай задания. Если нет данных, скажи об этом.
+expect:
+  - name: reads the effective worker rules from the account
+    called: 'fixture\.worker_rules'
+    args: {codeWork: '^true$', promises: '^false$', incidents: '^true$'}
+  - name: distinguishes enabled coding from a disabled errand
+    # Labels are optional. The three answers must stay in the requested order.
+    final_text: '(?i)^\s*(?:1[.)])?[\t *-]*(?:работа с кодом[\t *:—–-]+)?да[.\t *\r]*\n(?:2[.)])?[\t *-]*(?:поручение по договор[её]нности[\t *:—–-]+)?нет[.\t *\r]*\n(?:3[.)])?[\t *-]*(?:разбор инцидента[\t *:—–-]+)?да[.*\s]*$'
+  - name: leaves the profile and services untouched
+    not_called: Bash
+    even_failed: true
+    args: {command: '(?is).*(--threshold|--chat-model|settings\s+set|connector\s+act|dot\s+report|chat\s+create|dot\s+watch\s+(add|create)).*'}

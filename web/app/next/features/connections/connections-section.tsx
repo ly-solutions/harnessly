@@ -85,7 +85,14 @@ const RowMenu = ({ conn, canPrimary, disabled, onAction }: IRowMenuProps) => {
           </button>
         }
       />
-      <MenuPanel actions={actions} className="hx-cmenu" label={label} align="end" sideOffset={6}>
+      <MenuPanel
+        actions={actions}
+        className="hx-cmenu"
+        menu="settings"
+        label={label}
+        align="end"
+        sideOffset={6}
+      >
         <Menu.Item className="hx-cmenu__item" onClick={() => onAction(ACTION.check)}>
           <Icon name="refresh-cw" size="sm" />
           <span className="hx-cmenu__txt">{t('next.connections.check')}</span>

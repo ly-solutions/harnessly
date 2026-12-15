@@ -256,7 +256,10 @@ func (s Store) ClaimMachine(ctx context.Context, id, spaceID, userID string) (bo
 func (s Store) SetMachineOwner(ctx context.Context, id, userID string) error {
 	_, err := s.q.Exec(ctx, `UPDATE machines SET keys_by = COALESCE(keys_by, connected_by, created_by, '-'), connected_by = COALESCE(connected_by, created_by), created_by = ?
 		WHERE id = ? AND revoked_at IS NULL`, userID, id)
-	return err
+	if err != nil {
+		return err
+	}
+	return s.clearWorkspaceRequest(ctx, id)
 }
 
 func (s Store) RenameMachine(ctx context.Context, id, name string) error {
@@ -298,7 +301,10 @@ func (s Store) RekeyMachine(ctx context.Context, m Machine) (bool, error) {
 		return false, err
 	}
 	n, _ := res.RowsAffected()
-	return n > 0, nil
+	if n == 0 {
+		return false, nil
+	}
+	return true, s.clearWorkspaceRequest(ctx, m.ID)
 }
 
 func (s Store) UpdateMachineInfo(ctx context.Context, id, info string) error {
@@ -320,6 +326,9 @@ func (s Store) RevokeMachine(ctx context.Context, id string, at time.Time) (bool
 	n, _ := res.RowsAffected()
 	if n == 0 {
 		return false, nil
+	}
+	if err := s.clearWorkspaceRequest(ctx, id); err != nil {
+		return false, err
 	}
 	return true, s.DeleteMachineSessions(ctx, id)
 }
@@ -510,7 +519,10 @@ func IsNotFound(err error) bool { return errors.Is(err, sql.ErrNoRows) }
 func (s Store) TrustMachine(ctx context.Context, machineID, by string, at time.Time) error {
 	_, err := s.q.Exec(ctx, `INSERT INTO machine_trust (machine_id, trusted_by, trusted_at) VALUES (?, ?, ?)
 		ON CONFLICT (machine_id) DO UPDATE SET trusted_by = excluded.trusted_by, trusted_at = excluded.trusted_at`, machineID, by, Ms(at))
-	return err
+	if err != nil {
+		return err
+	}
+	return s.clearWorkspaceRequest(ctx, machineID)
 }
 
 // UntrustMachine takes the trust back; a machine that had none is not an error.

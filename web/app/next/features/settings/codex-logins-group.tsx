@@ -58,7 +58,14 @@ const RowMenu = ({ login, busy, onMain, onRename, onLeave, onRemove }: IRowMenuP
           </button>
         }
       />
-      <MenuPanel actions={actions} className="hx-cmenu" label={label} align="end" sideOffset={6}>
+      <MenuPanel
+        actions={actions}
+        className="hx-cmenu"
+        menu="settings"
+        label={label}
+        align="end"
+        sideOffset={6}
+      >
         {signed && (
           <Menu.Item className="hx-cmenu__item" onClick={onMain}>
             <Icon name={login.main ? 'circle' : 'check'} size="sm" />
@@ -159,7 +166,6 @@ export const CodexLoginCard = ({
               <span className="hx-set__row-hint">
                 {login.main ? `${hint} · ${t('next.codexLogins.mainHint')}` : hint}
               </span>
-              {left}
             </div>
             {!signed && (
               <span className="hx-apage__connect" data-hidden={fold === FOLD.signIn || undefined}>
@@ -184,6 +190,7 @@ export const CodexLoginCard = ({
           </>
         )}
       </div>
+      {signed && !editing && !fold && left}
       {error !== null && <FormError className="hx-apage__err">{error}</FormError>}
       {shown.value !== null && (
         <Fold state={shown.state}>

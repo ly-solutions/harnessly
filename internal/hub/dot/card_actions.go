@@ -17,6 +17,7 @@ import (
 const (
 	CardActionKeep               = "keep"
 	CardActionHide               = "hide"
+	CardActionClosed             = "closed"
 	CardActionReplaceWithOutcome = "replace_with_outcome"
 	CardActionUpdateCTA          = "update_cta"
 	CardActionPreparedExecuting  = "prepared_executing"
@@ -209,6 +210,42 @@ func (s *Service) ApplyCardAction(ctx context.Context, userID, msgID, action, ou
 	default:
 		return httpx.Invalid("cardAction", "Неизвестное действие карточки: "+action)
 	}
+}
+
+// CloseCaseCard marks a case's active feed card as closed (visible with tag "closed" and reason in step_note,
+// actions & draft cleared) instead of silently hiding it, so the user can audit which cards closed and why.
+func (s *Service) CloseCaseCard(ctx context.Context, userID, caseID, reason string) error {
+	if s == nil || s.d.DB == nil || userID == "" || caseID == "" {
+		return nil
+	}
+	var msgID string
+	if err := s.d.DB.QueryRow(ctx, `SELECT COALESCE(card_message_id, '') FROM dot_case_state WHERE case_id = ? AND user_id = ?`,
+		caseID, userID).Scan(&msgID); err != nil || msgID == "" {
+		return nil
+	}
+	note := "Закрыто"
+	if r := strings.TrimSpace(reason); r != "" {
+		note = "Закрыто · " + r
+	}
+	res, err := s.d.DB.Exec(ctx, `UPDATE dot_messages
+		SET card_action = ?, actions_json = '[]', prepared_action_json = '', step_note = ?
+		WHERE id = ? AND user_id = ? AND COALESCE(card_action, '') NOT IN (?, ?)`,
+		CardActionClosed, note, msgID, userID, CardActionPreparedExecuting, CardActionClosed)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		_, _ = s.AddCardTag(ctx, userID, msgID, "closed", strings.TrimSpace(reason), "close:"+msgID)
+	}
+	_, _ = s.d.DB.Exec(ctx, `UPDATE dot_case_state SET card_message_id = '', version = version + 1, updated_at = ? WHERE case_id = ? AND user_id = ?`,
+		s.d.Now().UnixMilli(), caseID, userID)
+	_, _ = s.appendCaseLog(ctx, s.d.DB, userID, caseID, CaseLogEntry{
+		Actor:   "hub",
+		Kind:    "card_closed",
+		Ref:     msgID,
+		Summary: note,
+	}, nil)
+	return nil
 }
 
 // PreparedActionConfirmResult reports the outcome of explicit user confirmation on a Last-Mile prepared_action.

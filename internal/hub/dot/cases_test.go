@@ -349,7 +349,7 @@ func routedEvent(t *testing.T, s *Service, e BusDeltaContext) WorkerRun {
 	return run
 }
 
-// The router binds only on a sure match: a key of the case, or the conversation of exactly one open case; two cases
+// The router binds only on a sure object key. A thread by itself is a suggestion; two cases
 // of one chat and no key → a new sorting; one event with the keys of two cases → both; resolved and merged cases
 // never.
 func TestRouteCaseSureMatchOnly(t *testing.T) {
@@ -388,12 +388,12 @@ func TestRouteCaseSureMatchOnly(t *testing.T) {
 	if cs := s.casesOfRun(ctx, routed); len(cs) != 2 {
 		t.Fatalf("cases of run %d", len(cs))
 	}
-	// A single case of a conversation binds by the conversation.
+	// A single case of a conversation is only a reading suggestion.
 	c := newCase(t, s, "Баскетбол")
 	_, _ = s.AddCaseKeys(ctx, "u1", c.ID, []CaseKey{{KeyThread, "telegram:-1000000000777"}})
 	run = routedEvent(t, s, BusDeltaContext{EventID: "e4", Type: "chat.message", Source: "telegram", Thread: "-1000000000777", Summary: "+"})
-	if got := ids(s.routeCase(ctx, run)); got != c.ID {
-		t.Fatalf("conversation: %s", got)
+	if got := s.routeCase(ctx, run); len(got) != 1 || got[0].caseID != c.ID || !got[0].soft || s.eventOfOpenCase(ctx, run) {
+		t.Fatalf("conversation must not bind: %+v", got)
 	}
 	// Resolved cases do not take events.
 	_ = s.SetCasePhase(ctx, "u1", c.ID, PhaseResolved, "сыграли", "", "agent", 0)
@@ -417,7 +417,7 @@ func TestAnsweredInChatLeavesFocus(t *testing.T) {
 	s, _, now, _ := setupDot(t)
 	ctx := context.Background()
 	c := newCase(t, s, "Глеб переспрашивает про 4-е")
-	_, _ = s.AddCaseKeys(ctx, "u1", c.ID, []CaseKey{{KeyThread, "telegram:-1000000000601"}})
+	_, _ = s.AddCaseKeys(ctx, "u1", c.ID, []CaseKey{{KeyThread, "telegram:-1000000000601"}, {KeyIssue, "ABC-601"}})
 	if err := s.setAttention(ctx, "u1", c.ID, AttnWaitsMe, "Глеб спрашивает: ты 4-го улетаешь?", now.Add(6*time.Hour).UnixMilli(), "agent", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -428,7 +428,7 @@ func TestAnsweredInChatLeavesFocus(t *testing.T) {
 	p := 0.4
 	caseCheapAsk = func(context.Context, *Service, string, string) (float64, error) { return p, nil }
 	defer func() { caseCheapAsk = nil }()
-	own := BusDeltaContext{EventID: "own1", Type: "chat.message", Source: "telegram", Thread: "-1000000000601", Mine: true, Facts: map[string]string{"text": "да, 4-го вечером"}}
+	own := BusDeltaContext{EventID: "own1", Type: "chat.message", Source: "telegram", Thread: "-1000000000601", Summary: "ABC-601", Mine: true, Facts: map[string]string{"text": "да, 4-го вечером"}}
 	run := routedEvent(t, s, own)
 	if r, sorted := s.routeToCase(ctx, run); !sorted || r.WatchItemID != c.ID {
 		t.Fatal("unsure: sorted inside the case")
@@ -688,22 +688,25 @@ func TestCaseRingRules(t *testing.T) {
 	ctx := context.Background()
 	c := newCase(t, s, "Пожар с оплатами")
 	*now = time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC) // 12:00 MSK
-	if !s.caseRingAllowed(ctx, "u1", c.ID, 4) {
-		t.Fatal("first ring")
+	if !s.caseRingAllowed(ctx, "u1", c.ID, 4, false) {
+		t.Fatal("silent bell")
 	}
-	if s.caseRingAllowed(ctx, "u1", c.ID, 4) {
+	if !s.caseRingAllowed(ctx, "u1", c.ID, 4, true) {
+		t.Fatal("first ring: the silent bell does not count")
+	}
+	if s.caseRingAllowed(ctx, "u1", c.ID, 4, true) {
 		t.Fatal("same urgency again")
 	}
 	*now = now.Add(time.Hour)
-	if !s.caseRingAllowed(ctx, "u1", c.ID, 5) {
+	if !s.caseRingAllowed(ctx, "u1", c.ID, 5, true) {
 		t.Fatal("rise to 5 rings")
 	}
 	*now = time.Date(2026, 12, 5, 21, 0, 0, 0, time.UTC) // 00:00 MSK
 	c2 := newCase(t, s, "Ночное")
-	if s.caseRingAllowed(ctx, "u1", c2.ID, 4) {
+	if s.caseRingAllowed(ctx, "u1", c2.ID, 4, true) {
 		t.Fatal("quiet hours")
 	}
-	if !s.caseRingAllowed(ctx, "u1", "", 4) {
+	if !s.caseRingAllowed(ctx, "u1", "", 4, true) {
 		t.Fatal("no case: no rule")
 	}
 }

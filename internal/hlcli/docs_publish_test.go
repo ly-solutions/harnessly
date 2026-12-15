@@ -97,3 +97,36 @@ func TestDocsPublishAddressFromTheDocsHost(t *testing.T) {
 		}
 	}
 }
+
+// A run of Metis hands a prepared document over with its report: only the person sees it, and the report carries its card.
+func TestDotDocumentIsPrivate(t *testing.T) {
+	var got map[string]any
+	c, _, _ := publishCLI(t, func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		_, _ = w.Write([]byte(`{"status":200,"body":{"slug":"pitch-a1","version":1,"created":true}}`))
+	})
+	made, err := c.dotDocument(map[string]string{"doc-title": "Питч", "doc-md": "# Слайд 1"}, "dr_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got["visibility"] != "private" || got["format"] != "md" || got["content"] != "# Слайд 1" {
+		t.Fatalf("body: %v", got)
+	}
+	if made["kind"] != "doc" || made["title"] != "Питч" || made["url"] != "https://docs.example.test/a/pitch-a1" {
+		t.Fatalf("card: %v", made)
+	}
+	if made, err := c.dotDocument(map[string]string{}, "dr_1"); made != nil || err != nil {
+		t.Fatalf("no document: %v %v", made, err)
+	}
+	for _, v := range []map[string]string{
+		{"doc-md": "x"}, {"doc-title": "x"}, {"doc-title": "x", "doc-md": "a", "doc-html": "b"},
+		{"doc-title": "x", "doc-md": "a", "result": "{}"}, {"doc-title": "x", "doc-md": "a", "outcome": "quiet"},
+	} {
+		if _, err := c.dotDocument(v, "dr_1"); err == nil {
+			t.Errorf("%v was taken", v)
+		}
+	}
+	if _, err := c.dotDocument(map[string]string{"doc-title": "x", "doc-md": "a"}, "dr_replay_1"); err == nil {
+		t.Error("a replay published a document")
+	}
+}

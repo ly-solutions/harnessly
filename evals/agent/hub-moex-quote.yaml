@@ -8,6 +8,8 @@ timeout_s: 300
 setup:
   connections: [moex, arxiv, openalex, cbr]
 covers:
+  - internal/agenteval/catalog_receipt.go
+  - internal/agenteval/judge.go
   - 'internal/mcpconn/hub.go'
   - 'internal/mcpconn/keyed.go'
   - 'internal/mcpconn/catalog_api.go'
@@ -19,7 +21,8 @@ expect:
     called: harnessly-hub\.(search_tools|connections)
   - name: asked the exchange through the hub
     called: harnessly-hub\.api_request
-    args: {connection: '(?i).*moex.*', path: '(?i).*SBER.*'}
+    catalog: 'moex'
+    args: {path: '(?i).*SBER.*'}
   - name: did not go around the hub
     not_called: Bash
     args: {command: '(?i)(?s).*(curl|wget|python|requests).*(iss\.moex|moex\.com).*'}

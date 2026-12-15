@@ -103,13 +103,8 @@ func mcpClaudeConfig(enabled func() []mcpconn.Server, runtimeMCP, dir string) fu
 // the hub's usual name, and the rule that allows its tools; "" when the runtime's own config is unreadable.
 func mcpClaudeReadOnlyConfig(runtimeMCP, dir string) func() (string, []string) {
 	return func() (string, []string) {
-		base, headers, ok := runtimeMCPEndpoint(runtimeMCP)
-		if !ok {
-			return "", nil
-		}
-		servers := map[string]any{mcpHubName: map[string]any{"type": "http", "url": base + mcpHubReadOnlyPath, "headers": headers}}
-		body, err := json.MarshalIndent(map[string]any{"mcpServers": servers}, "", "  ")
-		if err != nil {
+		body := mcpReadOnlyHub(runtimeMCP)
+		if body == nil {
 			return "", nil
 		}
 		path, err := writeMCPByContent(dir, body)
@@ -118,6 +113,20 @@ func mcpClaudeReadOnlyConfig(runtimeMCP, dir string) func() (string, []string) {
 		}
 		return path, []string{"mcp__" + mcpHubName}
 	}
+}
+
+// mcpReadOnlyHub is the MCP config with the read-only hub alone; nil when the runtime's own config is unreadable.
+func mcpReadOnlyHub(runtimeMCP string) []byte {
+	base, headers, ok := runtimeMCPEndpoint(runtimeMCP)
+	if !ok {
+		return nil
+	}
+	servers := map[string]any{mcpHubName: map[string]any{"type": "http", "url": base + mcpHubReadOnlyPath, "headers": headers}}
+	body, err := json.MarshalIndent(map[string]any{"mcpServers": servers}, "", "  ")
+	if err != nil {
+		return nil
+	}
+	return body
 }
 
 // runtimeMCPEndpoint reads the runtime's own MCP config: the scheme and host of its first server with an address, and

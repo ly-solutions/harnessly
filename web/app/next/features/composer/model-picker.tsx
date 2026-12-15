@@ -53,6 +53,7 @@ import {
   clockOf,
   leftOf,
   limitsOfOwner,
+  modelLimits,
   limitsOwnerOf,
   resetClock,
   span,
@@ -86,6 +87,8 @@ import {
 import {
   groupOfKey,
   openAIMode,
+  openAIChoices,
+  OPENAI,
   OPENAI_MODE,
   pickerGroups,
   type IPickerGroup,
@@ -365,7 +368,7 @@ const LimitRingChip = ({
   const topLvl = lvl(top.window);
   const out = minLeft <= 0;
   const warn = !out && minLeft <= 10;
-  const reset = formatReset(top.window.resetsAt, nowSec);
+  const reset = top.window.resetUnknown ? '' : formatReset(top.window.resetsAt, nowSec);
   const label = out ? (reset ? `до ${reset}` : '0%') : `${minLeft}%`;
   const tipParts = windows.map((w) => `${windowName(w.kind)}: ${left(w.window)}%`);
   const tipLabel = `${name} · ${tipParts.join(' · ')}`;
@@ -383,8 +386,12 @@ const LimitRingChip = ({
       {windows.map((w) => {
         const rem = left(w.window);
         const wLvl = lvl(w.window);
-        const r = rem <= 0 ? formatReset(w.window.resetsAt, nowSec) : '';
-        const line = rem <= 0 ? '' : resetLine(w.kind, w.window.resetsAt, nowSec);
+        const r = rem <= 0 && !w.window.resetUnknown ? formatReset(w.window.resetsAt, nowSec) : '';
+        const line = w.window.resetUnknown
+          ? t('next.limits.resetUnknown')
+          : rem <= 0
+            ? ''
+            : resetLine(w.kind, w.window.resetsAt, nowSec);
         return (
           <div key={w.kind}>
             <div className="hx-ltip__top">
@@ -433,13 +440,47 @@ const LimitRingChip = ({
   );
 };
 
-const InfoHintIcon = ({ text }: { text: string }) => (
-  <Tooltip label={text}>
-    <span className="hx-pk__qh" role="img" aria-label={text} onClick={(e) => e.stopPropagation()}>
-      <Icon name="circle-question-mark" size="sm" />
-    </span>
-  </Tooltip>
-);
+type HintRow = readonly [string, string];
+
+const InfoHintIcon = ({ text, rows = [] }: { text?: string; rows?: readonly HintRow[] }) => {
+  const label = [...rows.map(([name, description]) => name + ' — ' + description), text]
+    .filter(Boolean)
+    .join('\n');
+  return (
+    <Tooltip
+      tappable
+      label={label}
+      content={
+        <span className="hx-pk-help">
+          {rows.map(([name, description]) => (
+            <span key={name}>
+              <strong>{name}</strong>
+              {description}
+            </span>
+          ))}
+          {text && <span>{text}</span>}
+        </span>
+      }
+    >
+      <span
+        className="hx-pk__qh"
+        role="button"
+        tabIndex={0}
+        aria-label={label}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            e.stopPropagation();
+            e.currentTarget.click();
+          }
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <Icon name="circle-question-mark" size="sm" />
+      </span>
+    </Tooltip>
+  );
+};
 
 const ModelPicker = ({
   value,
@@ -532,7 +573,14 @@ const ModelPicker = ({
 
   const model = modelOf(agent, value.model);
   const effort = value.effort;
-  const stops = stopsOf(model);
+  const levels = stopsOf(model);
+  const advanced: Effort[] = levels.filter(
+    (e) => agent.provider === 'codex' && (e === 'ultra' || e === 'persistent'),
+  );
+  const stops = levels.filter((e) => !advanced.includes(e));
+  const advancedOn = effort !== null && advanced.includes(effort);
+  const standard = stops.find((e) => e === model?.defaultEffort) ?? stops[0];
+  const codexModes = [...(standard ? [null] : []), ...advanced];
   const step = effort ? stops.indexOf(effort) : -1;
   const frozen = !!blocked || !!busy;
 
@@ -618,7 +666,7 @@ const ModelPicker = ({
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') close();
-      if (view === VIEW.main && (event.key === 'ArrowRight' || event.key === 'ArrowLeft')) {
+      if (!advancedOn && view === VIEW.main && (event.key === 'ArrowRight' || event.key === 'ArrowLeft')) {
         setStep(step + (event.key === 'ArrowRight' ? 1 : -1));
       }
     };
@@ -748,7 +796,9 @@ const ModelPicker = ({
   const more = multi ? multi.chosen.length - 1 : 0;
   const startsOn = machine?.choices.find((c) => c.id === machine.current) ?? null;
 
-  const name = modelName(agent, value.model);
+  const name = [modelName(agent, value.model), agent.profile?.match(/^(gpt-)?cx-/) ? agent.name : null]
+    .filter(Boolean)
+    .join(' · ');
   useGlide(pill, [name, effort ?? '', more, agentMark(agent), ultracode, fast].join('|'), 'width');
 
   const nowSec = useNow() / 1000;
@@ -757,7 +807,7 @@ const ModelPicker = ({
   const limitOut = limitWindows.some((w) => leftOf(w.window) <= 0);
   const limitResetStr = (() => {
     const outWin = limitWindows.find((w) => leftOf(w.window) <= 0);
-    return outWin ? formatReset(outWin.window.resetsAt, nowSec) : '';
+    return outWin && !outWin.window.resetUnknown ? formatReset(outWin.window.resetsAt, nowSec) : '';
   })();
   const limitsTip = limitWindows.map((w) => `${windowName(w.kind)} ${leftOf(w.window)}%`).join(' · ');
   const limitWarn = limitWindows.some((w) => leftOf(w.window) <= 10);
@@ -765,7 +815,7 @@ const ModelPicker = ({
   const activeAccountLabel = activeAccount
     ? [activeAccount.name, activeAccount.plan].filter(Boolean).join(' ')
     : undefined;
-  const showAccountRow = !!(accounts && accounts.list.length > 0 && activeAccount);
+  const showAccountRow = !!(accounts && accounts.list.length > (openAIMode(agent) ? 1 : 0) && activeAccount);
   const showVmRow = !showAccountRow && !!(machine && startsOn);
   const canOpenVmPane = showAccountRow || !!machine;
 
@@ -851,14 +901,7 @@ const ModelPicker = ({
     e.preventDefault();
   };
 
-  // OpenAI Format selector on the main pane when the current vendor is OpenAI and multiple formats exist
-  const openAIGroup = !locked && currentGroup && currentGroup.members.length > 1 ? currentGroup : null;
-  const openAIMemberIdx = openAIGroup
-    ? Math.max(
-        0,
-        openAIGroup.members.findIndex((m) => m.key === choiceAgentKey(value)),
-      )
-    : 0;
+  const openAIGroup = currentGroup?.key === OPENAI && currentGroup.members.length > 1 ? currentGroup : null;
   const switchOpenAIFormat = (memberKey: string) => {
     if (memberKey === EXTRA_KEY) {
       if (extra) {
@@ -881,7 +924,7 @@ const ModelPicker = ({
 
   const openProviderGroup = (g: IPickerGroup, memberKey?: string) => {
     setBrowseGroupKey(g.key);
-    setBrowseMemberKey(memberKey ?? g.members[0]?.key ?? '');
+    setBrowseMemberKey(memberKey ?? (g === currentGroup ? choiceAgentKey(value) : g.members[0]?.key) ?? '');
     setShowOlder(false);
     navigate(VIEW.prov);
   };
@@ -912,7 +955,15 @@ const ModelPicker = ({
     (g.starred || g.uses > 0 || g.models.some((m) => m.id === chosenHere));
   const showAllModelsRow = !singleAgentOnly && (groups.length > 1 || addableEntries.length > 0 || !!extra);
 
-  const windowsForTarget = (target: IPickerAgent) => {
+  const windowsForTarget = (target: IPickerAgent, modelId = value.model) => {
+    if (target.provider === 'antigravity' && allLimits) {
+      const pool = modelLimits(allLimits.antigravity, target.provider, modelId);
+      const windows = windowsOf(pool, nowSec);
+      return windows.length
+        ? { windows, updatedAt: toEpochSec(pool?.updatedAt), accountLabel: pool?.plan ?? undefined }
+        : null;
+    }
+    if (target.provider === 'antigravity' && modelId !== value.model) return null;
     if (agentKey(target) === choiceAgentKey(value) && limitWindows.length > 0) {
       return {
         windows: limitWindows,
@@ -938,7 +989,7 @@ const ModelPicker = ({
       const match = limits.others.find((o) =>
         owner.profile === null
           ? o.provider === owner.provider && o.name === null
-          : o.key === owner.profile || o.name === target.short,
+          : o.key === owner.profile || (!owner.profile?.startsWith('cx-') && o.name === target.short),
       );
       if (match) {
         const wins = windowsOf(match.limits, nowSec);
@@ -954,6 +1005,110 @@ const ModelPicker = ({
     return null;
   };
 
+  const loginName = (target: IPickerAgent) =>
+    target.profile && target.profile !== 'gpt' ? target.name : t('next.picker.defaultLogin');
+  const renderOpenAI = (group: IPickerGroup, selected: string, browsing: boolean) => {
+    const { account, modes, logins } = openAIChoices(group, selected);
+    const activeIdx = modes.findIndex((m) => m.key === selected);
+    const choose = (key: string) => {
+      if (key === selected) return;
+      if (browsing) {
+        setBrowseMemberKey(key);
+        setShowOlder(false);
+        return;
+      }
+      const target = listed.find((a) => agentKey(a) === key);
+      if (locked) {
+        const same = target?.models.find((m) => m.id === value.model);
+        if (target?.available && same && handoff?.onQuickHandoff) pick(target, same);
+        else openProviderGroup(group, key);
+        return;
+      }
+      switchOpenAIFormat(key);
+    };
+    return (
+      <>
+        {logins.size > 1 && (
+          <div className="hx-pk__fld">
+            <div className="hx-pk__lbl">{t('next.picker.accountTitle', { agent: 'ChatGPT' })}</div>
+            <div
+              className="hx-pk__logins"
+              role="group"
+              aria-label={t('next.picker.accountTitle', { agent: 'ChatGPT' })}
+            >
+              {Array.from(logins, ([id, m]) => {
+                const target = listed.find((a) => agentKey(a) === m.key);
+                if (!target) return null;
+                const lim = windowsForTarget(target);
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    className="hx-pk__row"
+                    aria-pressed={account === id}
+                    onClick={() => choose(m.key)}
+                  >
+                    <span className="hx-pk__nm" title={loginName(target)}>
+                      {loginName(target)}
+                    </span>
+                    {lim && (
+                      <LimitRingChip
+                        name={loginName(target)}
+                        windows={lim.windows}
+                        nowSec={nowSec}
+                        updatedAt={lim.updatedAt}
+                      />
+                    )}
+                    {account === id && <Icon name="check" size="sm" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+        {modes.length > 1 && (
+          <div className="hx-pk__fld">
+            <div className="hx-pk__lbl">
+              <Icon name="app-window" size="sm" />
+              <span>{t('next.picker.modeTitle')}</span>
+              <InfoHintIcon
+                rows={modes.map(({ mode }) => {
+                  const key = mode ?? OPENAI_MODE.harnessly;
+                  return [t(`next.picker.mode.${key}`), t(`next.picker.modeHelp.${key}`)] as const;
+                })}
+                text={t('next.picker.modeHelp')}
+              />
+            </div>
+            <div className="hx-pk__seg" role="group" aria-label={t('next.picker.modeTitle')}>
+              <div
+                className="hx-pk__seg-th"
+                style={stretchThumbStyle(activeIdx, modes.length, thumbDir.run)}
+              />
+              {modes.map((m, i) => {
+                const mode = m.mode ?? OPENAI_MODE.harnessly;
+                return (
+                  <button
+                    key={m.key}
+                    type="button"
+                    className="hx-pk__seg-btn"
+                    aria-pressed={m.key === selected}
+                    onClick={() => {
+                      if (i !== activeIdx) setThumbDir((d) => ({ ...d, run: i > activeIdx ? 1 : -1 }));
+                      choose(m.key);
+                    }}
+                  >
+                    {modes.length < 3 && <Icon name={MODE_ICON[mode]} size="sm" />}
+                    <span>{t(`next.picker.mode.${mode}`)}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </>
+    );
+  };
+
   const renderModelRow = (
     target: IPickerAgent,
     m: AgentModel,
@@ -966,10 +1121,21 @@ const ModelPicker = ({
     const selected = isChosen(target, m);
     const waitingMedia = !!target.profile && !!mediaMachine && media === null;
     const disabled = (frozen && !across) || waitingMedia;
-    const rowLim = windowsForTarget(target);
+    const rowLim = windowsForTarget(target, m.id);
     const rowOut = Boolean(rowLim && rowLim.windows.some((w) => leftOf(w.window) <= 0));
     const accKey = target.profile ?? target.provider;
-    const rawAccTag = showLogo ? accounts?.labelByKey[accKey] : undefined;
+    const mode = openAIMode(target);
+    const rawAccTag =
+      showLogo &&
+      mode &&
+      groups.some(
+        (g) =>
+          g.key === OPENAI && g.members.some((m) => m.key.startsWith('cx-') || m.key.startsWith('gpt-cx-')),
+      )
+        ? [loginName(target), t(`next.picker.mode.${mode}`)].join(' · ')
+        : showLogo
+          ? accounts?.labelByKey[accKey]
+          : undefined;
     const accTag = rawAccTag === 'auto' ? t('next.picker.accountAutoShort') : rawAccTag;
     return (
       <div key={`${agentKey(target)}:${m.id}`} className="hx-option-row" data-multi={multi ? '' : undefined}>
@@ -1130,120 +1296,142 @@ const ModelPicker = ({
                   <Icon name="chevron-right" size="sm" className="hx-pk__chev" />
                 </button>
 
-                {openAIGroup && (
+                {openAIGroup && renderOpenAI(openAIGroup, choiceAgentKey(value), false)}
+
+                {advanced.length > 0 && (
                   <div className="hx-pk__fld">
                     <div className="hx-pk__lbl">
-                      <Icon name="app-window" size="sm" />
-                      <span>{t('next.picker.modeTitle')}</span>
-                      <InfoHintIcon text={t('next.picker.modeHelp')} />
+                      <span>{t('next.picker.codexMode')}</span>
+                      <InfoHintIcon
+                        rows={codexModes.map((mode) =>
+                          mode
+                            ? ([effortLabel(mode), effortHint(mode)] as const)
+                            : ([t('next.picker.normalMode'), t('next.picker.normalHint')] as const),
+                        )}
+                      />
                     </div>
-                    <div className="hx-pk__seg" role="group" aria-label={t('next.picker.modeTitle')}>
+                    <div className="hx-pk__seg" role="group" aria-label={t('next.picker.codexMode')}>
                       <div
                         className="hx-pk__seg-th"
-                        style={stretchThumbStyle(openAIMemberIdx, openAIGroup.members.length, thumbDir.run)}
+                        style={stretchThumbStyle(
+                          Math.max(0, codexModes.indexOf(advancedOn ? effort : null)),
+                          codexModes.length,
+                          thumbDir.effort,
+                        )}
                       />
-                      {openAIGroup.members.map((m, mIdx) => {
-                        const mode = m.mode ?? OPENAI_MODE.harnessly;
+                      {codexModes.map((mode) => {
+                        const current = mode === null ? !advancedOn : mode === effort;
                         return (
                           <button
-                            key={m.key}
                             type="button"
                             className="hx-pk__seg-btn"
-                            aria-pressed={m.key === choiceAgentKey(value)}
+                            key={mode ?? 'standard'}
+                            aria-pressed={current}
+                            disabled={frozen}
                             onClick={() => {
-                              if (mIdx !== openAIMemberIdx) {
-                                setThumbDir((d) => ({ ...d, run: mIdx > openAIMemberIdx ? 1 : -1 }));
-                              }
-                              switchOpenAIFormat(m.key);
+                              if (!current) onChange({ ...value, ...keep, effort: mode ?? standard ?? null });
                             }}
                           >
-                            <Icon name={MODE_ICON[mode]} size="sm" />
-                            <span>{t(`next.picker.mode.${mode}`)}</span>
+                            {mode ? effortLabel(mode) : t('next.picker.normalMode')}
                           </button>
                         );
                       })}
                     </div>
                   </div>
                 )}
-
                 {/* Effort pill slider (Sinopia board #141) */}
-                <div className="hx-pk__fld">
-                  <div className="hx-pk__lbl">
-                    <Icon name="gauge" size="sm" />
-                    <span>{t('next.picker.effortLabel')}</span>
-                    <InfoHintIcon text={t('next.picker.effortHelp')} />
-                  </div>
-                  {stops.length > 1 &&
-                    (() => {
-                      const n = stops.length;
-                      const idx = Math.max(0, step);
-                      return (
-                        <div
-                          ref={sliderRef}
-                          className={`hx-esl hx-effort${eslDown ? ' is-down' : ''}`}
-                          style={effortThumbStyle(idx, n, thumbDir.effort)}
-                          tabIndex={frozen ? -1 : 0}
-                          data-n={n}
-                          data-p={step < 0 ? undefined : step}
-                          data-frozen={frozen || undefined}
-                          role="slider"
-                          aria-label={t('next.picker.effortLabel')}
-                          aria-valuemin={0}
-                          aria-valuemax={n - 1}
-                          aria-valuenow={step < 0 ? undefined : step}
-                          aria-valuetext={effort ? effortLabel(effort) : t('next.picker.effortUnknown')}
-                          aria-disabled={frozen || undefined}
-                          title={hint()}
-                          onPointerDown={onSliderDown}
-                          onPointerMove={onSliderMove}
-                          onPointerUp={onSliderUp}
-                          onPointerCancel={onSliderUp}
-                        >
-                          <div className="hx-esl__fill" />
-                          {stops.map((stop, i) => (
-                            <button
-                              key={stop}
-                              type="button"
-                              tabIndex={-1}
-                              className={`hx-esl__cell${step >= 0 && i < step ? ' is-in' : ''}`}
-                              data-k={i}
-                              aria-label={effortLabel(stop)}
-                              title={effortLabel(stop)}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setStep(i);
-                              }}
-                            />
-                          ))}
-                          <div className="hx-esl__pill" aria-hidden="true" />
-                          <div className="hx-esl__labels" aria-hidden="true">
+                {!advancedOn && (
+                  <div className="hx-pk__fld">
+                    <div className="hx-pk__lbl">
+                      <Icon name="gauge" size="sm" />
+                      <span>{t('next.picker.effortLabel')}</span>
+                      <InfoHintIcon
+                        rows={[
+                          [t('next.picker.lower'), t('next.picker.lowerHint')],
+                          [t('next.picker.higher'), t('next.picker.higherHint')],
+                        ]}
+                      />
+                    </div>
+                    {stops.length > 1 &&
+                      (() => {
+                        const n = stops.length;
+                        const idx = Math.max(0, step);
+                        return (
+                          <div
+                            ref={sliderRef}
+                            className={`hx-esl hx-effort${eslDown ? ' is-down' : ''}`}
+                            style={effortThumbStyle(idx, n, thumbDir.effort)}
+                            tabIndex={frozen ? -1 : 0}
+                            data-n={n}
+                            data-p={step < 0 ? undefined : step}
+                            data-frozen={frozen || undefined}
+                            role="slider"
+                            aria-label={t('next.picker.effortLabel')}
+                            aria-valuemin={0}
+                            aria-valuemax={n - 1}
+                            aria-valuenow={step < 0 ? undefined : step}
+                            aria-valuetext={effort ? effortLabel(effort) : t('next.picker.effortUnknown')}
+                            aria-disabled={frozen || undefined}
+                            title={hint()}
+                            onPointerDown={onSliderDown}
+                            onPointerMove={onSliderMove}
+                            onPointerUp={onSliderUp}
+                            onPointerCancel={onSliderUp}
+                          >
+                            <div className="hx-esl__fill" />
                             {stops.map((stop, i) => (
-                              <span
+                              <button
                                 key={stop}
-                                className={`hx-effort__label${i === step ? ' is-on' : ''}`}
-                                data-chosen={stop === effort || undefined}
-                              >
-                                {effortLabel(stop)}
-                              </span>
+                                type="button"
+                                tabIndex={-1}
+                                className={`hx-esl__cell${step >= 0 && i < step ? ' is-in' : ''}`}
+                                data-k={i}
+                                aria-label={effortLabel(stop)}
+                                title={effortLabel(stop)}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setStep(i);
+                                }}
+                              />
                             ))}
+                            <div className="hx-esl__pill" aria-hidden="true" />
+                            <div className="hx-esl__labels" aria-hidden="true">
+                              {stops.map((stop, i) => (
+                                <span
+                                  key={stop}
+                                  className={`hx-effort__label${i === step ? ' is-on' : ''}`}
+                                  data-chosen={stop === effort || undefined}
+                                >
+                                  {effortLabel(stop)}
+                                </span>
+                              ))}
+                            </div>
                           </div>
-                        </div>
-                      );
-                    })()}
-                  {(blocked || stops.length < 2 || (!effort && model?.defaultEffort)) && (
-                    <div className="hx-picker__hint">{hint()}</div>
-                  )}
-                  {model?.effortUnknown && agent.profile && !blocked && (
-                    <div className="hx-picker__hint">{t('next.picker.effortConfigure')}</div>
-                  )}
-                </div>
-
+                        );
+                      })()}
+                    {(blocked || stops.length < 2 || (!effort && model?.defaultEffort)) && (
+                      <div className="hx-picker__hint">{hint()}</div>
+                    )}
+                    {model?.effortUnknown && agent.profile && !blocked && (
+                      <div className="hx-picker__hint">{t('next.picker.effortConfigure')}</div>
+                    )}
+                  </div>
+                )}
                 {/* Permission mode */}
                 <div className="hx-pk__fld hx-perm" data-frozen={frozen || undefined}>
                   <div className="hx-pk__lbl">
                     <Icon name="shield-check" size="sm" />
                     <span>{t('next.picker.permissionLabel')}</span>
-                    <InfoHintIcon text={`${permissionScope} ${t('next.picker.permissionHelp')}`} />
+                    <InfoHintIcon
+                      text={permissionScope}
+                      rows={PERMISSION_MODES.map(
+                        (mode) =>
+                          [
+                            t(`next.picker.permission.${mode}`),
+                            t(`next.picker.permissionHint.${mode}`),
+                          ] as const,
+                      )}
+                    />
                   </div>
                   <div className="hx-pk__seg" role="radiogroup" aria-label={t('next.picker.permissionLabel')}>
                     <div
@@ -1262,7 +1450,6 @@ const ModelPicker = ({
                         className="hx-pk__seg-btn hx-perm__item"
                         aria-checked={mode === permissionShown}
                         data-mode={mode}
-                        title={t(`next.picker.permissionHint.${mode}`)}
                         disabled={frozen}
                         onClick={() => {
                           if (mode !== permissionShown) {
@@ -1660,45 +1847,9 @@ const ModelPicker = ({
                   <span>{activeGroup?.agent ? activeGroup.agent.short : t('next.picker.openai')}</span>
                 </div>
 
-                {activeGroup &&
+                {activeGroup?.key === OPENAI &&
                   activeGroup.members.length > 1 &&
-                  (() => {
-                    const activeIdx = Math.max(
-                      0,
-                      activeGroup.members.findIndex((m) => m.key === activeMemberKey),
-                    );
-                    return (
-                      <div className="hx-pk__fld" style={{ paddingTop: 2 }}>
-                        <div className="hx-pk__seg" role="group" aria-label={t('next.picker.modeTitle')}>
-                          <div
-                            className="hx-pk__seg-th"
-                            style={stretchThumbStyle(activeIdx, activeGroup.members.length, thumbDir.run)}
-                          />
-                          {activeGroup.members.map((m, mIdx) => {
-                            const mode = m.mode ?? OPENAI_MODE.harnessly;
-                            return (
-                              <button
-                                key={m.key}
-                                type="button"
-                                className="hx-pk__seg-btn"
-                                aria-pressed={m.key === activeMemberKey}
-                                onClick={() => {
-                                  if (mIdx !== activeIdx) {
-                                    setThumbDir((d) => ({ ...d, run: mIdx > activeIdx ? 1 : -1 }));
-                                  }
-                                  setBrowseMemberKey(m.key);
-                                  setShowOlder(false);
-                                }}
-                              >
-                                <Icon name={MODE_ICON[mode]} size="sm" />
-                                <span>{t(`next.picker.mode.${mode}`)}</span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    );
-                  })()}
+                  renderOpenAI(activeGroup, activeMemberKey, true)}
 
                 {activeMemberKey === EXTRA_KEY && extra ? (
                   <div role="listbox">

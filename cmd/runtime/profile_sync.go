@@ -6,24 +6,77 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
+
+	"github.com/ly-solutions/harnessly/internal/appstore"
+	"github.com/ly-solutions/harnessly/internal/locale"
+	"github.com/ly-solutions/harnessly/internal/settingsctl"
 
 	"github.com/ly-solutions/harnessly/internal/agent"
 	"github.com/ly-solutions/harnessly/internal/profilesync"
 	"github.com/ly-solutions/harnessly/internal/storelink"
 )
 
-// profileSyncOn: the person's Claude profile syncs through the hub (RUNTIME_PROFILE_SYNC=hub, set by the machine's
-// profile when profileSync: hub). Off, design-sync's profile agents keep it, as before.
-func profileSyncOn() bool {
-	return strings.EqualFold(strings.TrimSpace(os.Getenv("RUNTIME_PROFILE_SYNC")), "hub")
+// A deployment can pin the mode (including off). Otherwise each machine
+// opts in separately. The switch itself never travels in the profile.
+func profileMode(dataDir string) bool {
+	if mode, ok := os.LookupEnv("RUNTIME_PROFILE_SYNC"); ok {
+		return strings.EqualFold(strings.TrimSpace(mode), "hub")
+	}
+	b, err := os.ReadFile(filepath.Join(dataDir, "v2", "profile-sync"))
+	return err == nil && string(b) == settingsctl.On
 }
 
-// startProfileSync keeps the person's Claude profile (HOME's .claude) in step with their room in the hub's store
-// (internal/profilesync): only under a hub, with the room key from the hub's safe.
+func profileItem(dir string) settingsctl.Item {
+	return settingsctl.Item{Key: "sync.profile", Section: locale.Pick("Machines", "Машины"), Kind: settingsctl.KindBool,
+		Title: locale.Pick("Sync my agent profile", "Синхронизировать мой профиль агентов"),
+		Description: locale.Pick("Share settings, skills, hooks and rules with your other trusted machines through the hub. Each machine keeps its own Claude login.",
+			"Синхронизировать настройки, навыки, хуки и правила через хаб на своих доверенных машинах. Вход в подписку Claude остаётся отдельным на каждой машине."),
+		Shown: func() bool {
+			_, fixed := os.LookupEnv("RUNTIME_PROFILE_SYNC")
+			l := linked.Load()
+			return !fixed && l != nil && l.Kind() == storelink.KindHub
+		},
+		Get: func() (string, error) { return boolOnOff(profileMode(dir)), nil },
+		Set: func(v string) error {
+			return appstore.WriteFileAtomic(filepath.Join(dir, "v2", "profile-sync"), []byte(v))
+		}}
+}
+
 func startProfileSync(ctx context.Context, l *storelink.Link, dataDir string) func() {
-	if !profileSyncOn() || l == nil || l.Kind() != storelink.KindHub {
+	if l == nil || l.Kind() != storelink.KindHub {
 		return func() {}
 	}
+	run, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		tick := time.NewTicker(5 * time.Second)
+		defer tick.Stop()
+		var stop func()
+		for {
+			if profileMode(dataDir) {
+				if stop == nil {
+					stop = runProfile(run, l, dataDir)
+				}
+			} else if stop != nil {
+				stop()
+				stop = nil
+			}
+			select {
+			case <-run.Done():
+				if stop != nil {
+					stop()
+				}
+				return
+			case <-tick.C:
+			}
+		}
+	}()
+	return func() { cancel(); <-done }
+}
+
+func runProfile(ctx context.Context, l *storelink.Link, dataDir string) func() {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" || home == "/" {
 		slog.Warn("profile: no HOME to sync", "err", err)
@@ -44,7 +97,7 @@ func startProfileSync(ctx context.Context, l *storelink.Link, dataDir string) fu
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		profilesync.Run(run, profilesync.Options{Home: home, Workspace: workspace, State: state,
+		profilesync.Run(run, profilesync.Options{Portable: os.Getenv("RUNTIME_PROFILE_SYNC") == "", Home: home, Workspace: workspace, State: state,
 			LocalKeys: splitList(os.Getenv("RUNTIME_PROFILE_LOCAL_KEYS")), Claude: os.Getenv("RUNTIME_PROFILE_CLAUDE"),
 			Safe:   agent.LocalSafe{DataDir: dataDir, TokenHeader: os.Getenv("RUNTIME_AGENT_TOKEN_HEADER")},
 			Folder: agent.SafeOwnFolder, Link: l, Log: slog.Default()})

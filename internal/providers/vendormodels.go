@@ -33,7 +33,7 @@ var vendorModelsURL = map[string]string{
 }
 
 // VendorModelsEvery is how often the lists are asked again.
-const VendorModelsEvery = 6 * time.Hour
+const VendorModelsEvery = 15 * time.Minute
 
 // VendorModel is a model as the vendor lists it.
 type VendorModel struct {

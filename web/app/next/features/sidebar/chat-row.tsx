@@ -3,9 +3,7 @@ import type { ConvId } from '@/next/protocol/v2';
 import { memo, useState, type KeyboardEvent } from 'react';
 import { openLookEditor } from '@/next/features/looks/store';
 import Icon from '@/next/ui/icon';
-import Tooltip from '@/next/ui/tooltip';
 import { menuPointOf, wantsSystemMenu, type IMenuPoint } from '@/next/ui/context-menu';
-import { SIDE } from '@/next/ui/hover-intent';
 import { t } from '@/next/i18n';
 import { PENDING, type TPending } from '@/next/ui/use-pending-list';
 import ChatMenu, { type IChatMenuProps } from '@/next/features/sidebar/chat-menu';
@@ -109,6 +107,7 @@ export interface IRowHandlers {
   fork: ((id: string) => void) | undefined;
   continueIn?: ((id: string) => void) | undefined;
   moveVm?: ((id: string) => void) | undefined;
+  connect?: ((id: string) => void) | undefined;
   /** Shows or hides the chats a chat delegated. */
   toggleKids?: (id: string) => void;
 }
@@ -180,12 +179,10 @@ const ChatRow = ({
   const [menuMount, setMenuMount] = useState<TMenuMount>(MENU_MOUNT.none);
   /** A right click opened the menu at this point; null when «…» did. */
   const [menuAt, setMenuAt] = useState<IMenuPoint | null>(null);
-  /** The title is cut short in the row: the pointer on it shows it whole, over the row. */
-  const [cut, setCut] = useState(false);
   const look = chat.status === CHAT_STATUS.none ? null : statusLookOf(chat.status, chat);
   const busy = pending !== undefined;
   const label = pending === PENDING.slow ? t('next.chatRow.slow') : (chat.waitsFor ?? look?.label);
-  const { copyLink, openInNewTab, terminal, stopTerminal, fork, continueIn, moveVm } = handlers;
+  const { copyLink, openInNewTab, terminal, stopTerminal, fork, continueIn, moveVm, connect } = handlers;
   const showMenu = !busy && rename === RENAME.off;
   const rowClass = enter ? `${ROW_CLASS[variant]} hx-enter` : ROW_CLASS[variant];
   const voice = useRowVoice(chat.id);
@@ -240,25 +237,19 @@ const ChatRow = ({
         )}
       </span>
       {rename === RENAME.off ? (
-        <Tooltip label={chat.title} side={SIDE.top} disabled={!cut}>
-          <button
-            type="button"
-            className="hx-item__open"
-            data-tip={label ? `${chat.title} · ${label}` : chat.title}
-            onPointerEnter={(event) => {
-              const title = event.currentTarget.firstElementChild;
-              setCut(title !== null && title.scrollWidth > title.clientWidth);
-            }}
-            onClick={() => handlers.open(chat.id)}
-          >
-            {voice && (
-              <span className="hx-item__voice-head">
-                <VoiceHead state={HEAD_OF_LOOK[voice.look]} kind={mascot} />
-              </span>
-            )}
-            <span className="hx-item__title">{chat.launch ? chat.launch.model : chat.title}</span>
-          </button>
-        </Tooltip>
+        <button
+          type="button"
+          className="hx-item__open"
+          data-tip={label ? `${chat.title} · ${label}` : chat.title}
+          onClick={() => handlers.open(chat.id)}
+        >
+          {voice && (
+            <span className="hx-item__voice-head">
+              <VoiceHead state={HEAD_OF_LOOK[voice.look]} kind={mascot} />
+            </span>
+          )}
+          <span className="hx-item__title">{chat.launch ? chat.launch.model : chat.title}</span>
+        </button>
       ) : (
         <RenameField
           title={chat.title}
@@ -330,6 +321,7 @@ const ChatRow = ({
             onFork={fork && chat.canFork ? () => fork(chat.id) : undefined}
             onContinue={continueIn && chat.canContinue ? () => continueIn(chat.id) : undefined}
             onMoveVm={moveVm && chat.canMoveVm ? () => moveVm(chat.id) : undefined}
+            onConnect={connect && chat.canConnect ? () => connect(chat.id) : undefined}
             onOpenChange={(open) => {
               setMenuOpen(open);
               // Opened by a tap, it opened once: coming back after a rename or an action it stays shut.

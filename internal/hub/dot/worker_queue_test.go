@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"testing"
 	"time"
+
+	"github.com/ly-solutions/harnessly/internal/hubproto"
 )
 
 func TestDotWorkerQueuePrioritizesRepliesAndSkipsOldDeltas(t *testing.T) {
@@ -100,5 +102,74 @@ func TestDotWorkerQueuePrioritizesChatsAndTasksOverMcpFlood(t *testing.T) {
 		if runs[i].ID != w {
 			t.Fatalf("pos %d: got %s, want %s (order: %v)", i, runs[i].ID, w, []string{runs[0].ID, runs[1].ID, runs[2].ID, runs[3].ID})
 		}
+	}
+}
+
+type queueDuringProbe struct {
+	*fakeLinks
+	onProbe func() error
+	started chan string
+}
+
+func (l *queueDuringProbe) Do(ctx context.Context, machine, op string, params any, timeout time.Duration) (json.RawMessage, error) {
+	if op == hubproto.OpAgentsStatus && l.onProbe != nil {
+		enqueue := l.onProbe
+		l.onProbe = nil
+		if err := enqueue(); err != nil {
+			return nil, err
+		}
+	}
+	raw, err := l.fakeLinks.Do(ctx, machine, op, params, timeout)
+	if op == hubproto.OpConversationsStartReadOnly || op == opConversationsStart {
+		if m, ok := params.(map[string]any); ok {
+			l.started <- fmt.Sprint(m["runId"])
+		}
+	}
+	return raw, err
+}
+
+func TestDispatchWakesForEnqueueAfterSnapshot(t *testing.T) {
+	s, links, _, _ := setupDot(t)
+	ctx := context.Background()
+	links.online["m1"] = true
+	delayed := &queueDuringProbe{fakeLinks: links, started: make(chan string, 4)}
+	s.d.Links = delayed
+	first, err := s.QueueRun(ctx, "u1", TriggerDelta, SourceExternal, "first", "", "{}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var second WorkerRun
+	delayed.onProbe = func() error {
+		var err error
+		second, err = s.QueueRun(ctx, "u1", TriggerDelta, SourceExternal, "second", "", "{}")
+		if err != nil {
+			return err
+		}
+		for range 3 {
+			if err := s.DispatchQueued(ctx); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := s.DispatchQueued(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{first.ID, second.ID} {
+		select {
+		case got := <-delayed.started:
+			if got != id {
+				t.Fatalf("started %q, want %q", got, id)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("lost enqueue after snapshot: %s", id)
+		}
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for s.dispatching.Load() != 0 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if s.dispatching.Load() != 0 || len(delayed.started) != 0 {
+		t.Fatal("overlapping or duplicate pass")
 	}
 }

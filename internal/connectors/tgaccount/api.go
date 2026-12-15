@@ -40,7 +40,7 @@ func limitOf(args map[string]string, def int) int {
 
 func (accountConn) Read(ctx context.Context, in connectors.Instance, tool string, args map[string]string) (connectors.Result, error) {
 	switch tool {
-	case "chats", "messages", "message", "search", "me":
+	case "chats", "messages", "message", "messages-by-id", "search", "me":
 	default:
 		if !extraReads[tool] {
 			return connectors.Result{}, connectors.ErrUnknownTool
@@ -90,6 +90,8 @@ func readOne(ctx context.Context, in connectors.Instance, api *tg.Client, b *boo
 		*out, err = readChats(ctx, api, b, n, args["unread"] == "true")
 	case "messages":
 		*out, err = readMessages(ctx, api, b, args)
+	case "messages-by-id":
+		*out, err = readMessageSet(ctx, api, b, args)
 	case "message":
 		*out, err = readMessage(ctx, api, b, args)
 	case "search":
@@ -326,7 +328,10 @@ func readMessages(ctx context.Context, api *tg.Client, b *book, args map[string]
 	if err != nil {
 		return connectors.Result{}, err
 	}
-	before, _ := strconv.Atoi(strings.TrimSpace(args["before"]))
+	before, err := searchOffset(args)
+	if err != nil {
+		return connectors.Result{}, err
+	}
 	ms, err := historyOf(ctx, api, b, peer, id, before, limitOf(args, 20))
 	if err != nil {
 		return connectors.Result{}, err
@@ -394,15 +399,48 @@ func readMessage(ctx context.Context, api *tg.Client, b *book, args map[string]s
 	return result, nil
 }
 
+// Do not silently repeat page one when the worker mixes the two Telegram cursors.
+func searchOffset(args map[string]string) (int, error) {
+	chat := strings.TrimSpace(args["chat"]) != ""
+	if chat && strings.TrimSpace(args["next"]) != "" {
+		return 0, connectors.Sayf("next: global search only; for one chat use before=<message id>")
+	}
+	raw := strings.TrimSpace(args["before"])
+	if raw == "" {
+		return 0, nil
+	}
+	if !chat {
+		return 0, connectors.Sayf("before: requires chat; for global search use next from the previous page")
+	}
+	id, err := strconv.ParseInt(raw, 10, 32)
+	if err != nil || id <= 0 {
+		return 0, connectors.Sayf("before: expected a positive message id")
+	}
+	return int(id), nil
+}
+
+// Keep the peer and message IDs separate from untrusted message text.
+func searchRows(ms []tg.NotEmptyMessage) map[string]any {
+	rows := make([]map[string]any, 0, len(ms))
+	for _, nm := range ms {
+		if m, ok := nm.(*tg.Message); ok {
+			rows = append(rows, map[string]any{"chat": strconv.FormatInt(markedPeer(m.PeerID), 10), "id": m.ID, "at": int64(m.Date) * 1000, "text": clip(m.Message, 800), "out": m.Out})
+		}
+	}
+	return map[string]any{"messages": rows}
+}
+
 func readSearch(ctx context.Context, api *tg.Client, b *book, args map[string]string) (connectors.Result, error) {
 	q := strings.TrimSpace(args["q"])
 	if q == "" {
 		return connectors.Result{}, connectors.Sayf("q: required")
 	}
 	limit := limitOf(args, 20)
-	before, _ := strconv.Atoi(strings.TrimSpace(args["before"]))
+	before, err := searchOffset(args)
+	if err != nil {
+		return connectors.Result{}, err
+	}
 	var res tg.MessagesMessagesClass
-	var err error
 	where := "all chats"
 	if strings.TrimSpace(args["chat"]) != "" {
 		var peer tg.InputPeerClass
@@ -412,8 +450,14 @@ func readSearch(ctx context.Context, api *tg.Client, b *book, args map[string]st
 			return connectors.Result{}, err
 		}
 		where = chatName(b, id)
-		res, err = api.MessagesSearch(ctx, &tg.MessagesSearchRequest{Peer: peer, Q: q,
-			Filter: &tg.InputMessagesFilterEmpty{}, OffsetID: before, Limit: limit})
+		req := &tg.MessagesSearchRequest{Peer: peer, Q: q, Filter: &tg.InputMessagesFilterEmpty{}, OffsetID: before, Limit: limit}
+		res, err = api.MessagesSearch(ctx, req)
+		if id != 0 && stalePeer(err) {
+			if again, ok := refresh(ctx, api, b, id); ok {
+				req.Peer = again
+				res, err = api.MessagesSearch(ctx, req)
+			}
+		}
 	} else {
 		req := &tg.MessagesSearchGlobalRequest{Q: q, Filter: &tg.InputMessagesFilterEmpty{}, OffsetPeer: &tg.InputPeerEmpty{}, Limit: limit}
 		if next := strings.TrimSpace(args["next"]); next != "" {
@@ -428,7 +472,7 @@ func readSearch(ctx context.Context, api *tg.Client, b *book, args map[string]st
 	}
 	ms := messagesOf(b, res)
 	if len(ms) == 0 {
-		return connectors.Result{Text: "Nothing found in " + where + "."}, nil
+		return connectors.Result{Text: "Nothing found in " + where + ".", Structured: searchRows(nil)}, nil
 	}
 	b.ensure(ctx, api, ms)
 	text := fmt.Sprintf("%d messages found in %s, the latest first", len(ms), where)
@@ -445,7 +489,7 @@ func readSearch(ctx context.Context, api *tg.Client, b *book, args map[string]st
 		}
 	}
 	return connectors.Result{Text: text, Data: lines(b, selfOf(ctx, api), ms, where == "all chats"),
-		From: "telegram: search in " + where}, nil
+		Structured: searchRows(ms), From: "telegram: search in " + where}, nil
 }
 
 // offsetOf puts the next page of a global search ("rate_chat_message", as the last page said) into the request.

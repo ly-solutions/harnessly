@@ -61,7 +61,7 @@ type Panes interface {
 	PanePID(name string) int
 	CreateSession(name string, cols, rows int, cwd string) error
 	CheckTerminalProcess(name string) (safe bool, process string)
-	SendKeys(name, line string) error
+	SendResumeLine(name, line string) error
 }
 
 // Agent is one agent CLI as resuming a conversation needs it.

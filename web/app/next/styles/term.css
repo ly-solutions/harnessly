@@ -1,10 +1,9 @@
 /* The agent's terminal (the design's .hx-term): its real CLI session, pulled up from under the stage. */
 .hx-term {
-  --term-ease: cubic-bezier(0.45, 0, 0.2, 1);
+  /* Reserve the final height once. Animating it resizes the feed on every frame. */
   flex: none;
   height: 0;
   overflow: hidden;
-  transition: height 460ms var(--term-ease);
 }
 .hx-term[data-open='true'] {
   height: var(--term-h);
@@ -17,7 +16,6 @@
   padding-right: calc(var(--pane-w) + 12px);
 }
 .hx-term[data-drag='true'] {
-  transition: none;
   user-select: none;
 }
 .hx-term__inner {
@@ -34,19 +32,17 @@
   box-shadow:
     0 0 0 1px var(--hx-term-line),
     0 -12px 32px rgba(12, 14, 34, 0.1);
-  opacity: 0;
-  transform: translateY(24px) scale(0.985);
-  transform-origin: bottom center;
-  transition:
-    opacity 300ms ease 80ms,
-    transform 460ms var(--term-ease);
 }
-.hx-term[data-open='true'] .hx-term__inner {
-  opacity: 1;
-  transform: none;
-  transition:
-    opacity 300ms ease 60ms,
-    transform 460ms var(--term-ease);
+@media (prefers-reduced-motion: no-preference) {
+  .hx-term[data-open='true'] .hx-term__inner {
+    animation: hx-term-in 220ms var(--hx-ease-out);
+  }
+}
+@keyframes hx-term-in {
+  from {
+    opacity: 0.25;
+    transform: translate3d(0, 36px, 0);
+  }
 }
 .hx-term__grip {
   flex: none;
@@ -83,6 +79,8 @@
   color: var(--hx-term-dim);
 }
 .hx-term__title {
+  flex: none;
+  white-space: nowrap;
   font-weight: var(--hx-weight-semibold);
 }
 .hx-term__path {
@@ -95,7 +93,8 @@
   color: var(--hx-term-mute);
 }
 .hx-term__session {
-  flex: none;
+  min-width: 0;
+  flex: 0 1 auto;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -106,11 +105,18 @@
   font-size: 11.5px;
   color: var(--hx-term-dim);
 }
+.hx-term__session-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .hx-term__session .hx-agent {
+  flex: none;
   width: 12px;
   height: 12px;
 }
 .hx-term__btn {
+  flex: none;
   width: 28px;
   height: 28px;
   display: grid;
@@ -133,6 +139,7 @@
   color: var(--hx-term-bg);
 }
 .hx-term__body {
+  contain: layout paint;
   flex: 1;
   min-height: 0;
   /* One even margin around the screen (the head above has its own air). It is a margin, not a padding: the fit measures
@@ -198,9 +205,7 @@
 .hx-site[data-mode='float'] .hx-site__chat {
   padding-bottom: var(--term-space, 0px);
   box-sizing: border-box;
-  transition:
-    opacity 300ms ease,
-    padding-bottom 460ms var(--term-ease, cubic-bezier(0.45, 0, 0.2, 1));
+  transition: opacity 300ms ease;
 }
 .hx-site[data-mode='chat'] .hx-island,
 .hx-site[data-mode='float'] .hx-island {

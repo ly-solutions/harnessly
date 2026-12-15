@@ -21,7 +21,7 @@ import {
   type IOwnItem,
 } from '@/next/features/hub-env/api';
 import HubEnvSection from '@/next/features/settings/hub-env-section';
-import { CodexLogins } from '@/next/bindings/settings-codex-logins';
+import { CodexAccountUsage, CodexLogins } from '@/next/bindings/settings-codex-logins';
 import { useAgentCredentials } from '@/next/bindings/settings-credentials';
 import { useProviders } from '@/next/bindings/settings-providers';
 import { useSpeechKeys } from '@/next/bindings/settings-speech';
@@ -47,6 +47,7 @@ import ModelsHubSection, {
 } from '@/next/features/settings/models-hub-section';
 import Icon from '@/next/ui/icon';
 import type { LimitResetSettings } from '@/next/stores/me';
+import { connectedOptions } from '@/next/features/settings/connection-defaults';
 import AgentSection from '@/next/features/settings/agent-section';
 import { AgentAccount, AgentFileNote } from '@/next/features/settings/agent-account';
 import { AntigravityAccount } from '@/next/features/settings/antigravity-account';
@@ -69,7 +70,7 @@ import SkillsSection, {
   type ExtTab,
   type IExtension,
 } from '@/next/features/settings/skills-section';
-import { t } from '@/next/i18n';
+import { plural, t } from '@/next/i18n';
 import type {
   AgentModel,
   AgentOptionKey,
@@ -125,7 +126,6 @@ interface IAgentPageProps {
   pending: Pending;
   agent?: MachineAgent;
   antigravity?: MachineAgent;
-  onBack?: () => void;
 }
 
 export const AgentPage = (props: IAgentPageProps) => {
@@ -144,12 +144,6 @@ export const AgentPage = (props: IAgentPageProps) => {
   const displayName = props.provider === 'claude' ? 'Claude Code' : 'Codex';
   return (
     <>
-      {props.onBack && (
-        <button type="button" className="hx-set__subback" onClick={props.onBack}>
-          <Icon name="chevron-left" size="sm" />
-          <span>{t('next.settings.section.models')}</span>
-        </button>
-      )}
       {isAntigravity && (
         <AntigravityAccount
           agent={props.antigravity}
@@ -207,6 +201,7 @@ const vendorsOf = ({
 };
 
 const AgentLoaded = ({
+  agent,
   machine,
   machineName,
   provider,
@@ -306,6 +301,11 @@ const AgentLoaded = ({
     <>
       {provider !== 'antigravity' && (
         <AgentAccount
+          usage={
+            provider === 'codex' ? (
+              <CodexAccountUsage machine={machine} limits={limits?.codex ?? null} />
+            ) : undefined
+          }
           settings={settings}
           credentials={credentials}
           limits={limits?.[provider] ?? null}
@@ -314,7 +314,7 @@ const AgentLoaded = ({
       )}
       {provider === 'codex' && <CodexLogins machine={machine} />}
       <AgentSection
-        settings={settings}
+        settings={{ ...settings, options: connectedOptions(settings, agent) }}
         models={models}
         busy={busyOf(waiting, provider)}
         onOption={onOption}
@@ -552,7 +552,7 @@ export const ModelsPage = ({
     connected.push({
       id: `ext-${ext.id}`,
       label: ext.name,
-      summary: ext.models.length > 0 ? `${ext.models.length} моделей` : ext.baseUrl,
+      summary: ext.models.length > 0 ? plural(ext.models.length, 'next.extProviders.models') : ext.baseUrl,
       tone: 'ok',
       status: 'API',
       agent: agentMarkOfExtProvider(ext.preset, ext.name),

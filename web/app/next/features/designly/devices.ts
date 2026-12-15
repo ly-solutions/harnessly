@@ -565,3 +565,49 @@ export const trackScroll = (prev: IScrollTrack, y: number): IScrollTrack => {
   else if (acc > SCROLL_STEP) bars = BARS.min;
   return { y, acc, bars };
 };
+
+export interface IInsets {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+const NO_INSETS: IInsets = { top: 0, right: 0, bottom: 0, left: 0 };
+/** What the camera's cut takes of the screen, by case: on top upright, at both sides lying. */
+const CUT: Partial<Record<string, number>> = {
+  notch: 47,
+  island: 59,
+  air: 59,
+  punch: 32,
+  pixel: 32,
+  ultra: 32,
+};
+const NO_INDICATOR = ['se', 'ipadhome', 'duo'];
+
+/**
+ * What of a phone's own interface lies over the page: the page's `env(safe-area-inset-*)`. A bar that stands beside the
+ * page (the status bar, a browser's bar, the room under Safari's glass one, the keyboard) has already made the page
+ * shorter, as on the device, and adds nothing.
+ */
+export const insetsOf = (o: {
+  os: TPhoneOs | undefined;
+  kind: string;
+  framed: boolean;
+  rot: boolean;
+  status: boolean;
+  browser: IBrowser | null;
+  bars: TBars;
+  keyboard: boolean;
+}): IInsets => {
+  if (!o.os || !o.framed) return NO_INSETS;
+  const cut = CUT[o.kind] ?? 0;
+  const barBelow = o.browser?.float || (o.bars === BARS.full && (o.browser?.addrBelow || o.browser?.icons));
+  const home = { ios: o.rot ? 21 : 34, android: 24, ipad: 20, duo: 0 }[o.os];
+  return {
+    top: o.rot || o.status || o.browser?.top ? 0 : cut,
+    right: o.rot ? cut : 0,
+    bottom: o.keyboard || barBelow || NO_INDICATOR.includes(o.kind) ? 0 : home,
+    left: o.rot ? cut : 0,
+  };
+};

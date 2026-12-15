@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -250,7 +251,7 @@ func (p *pathSessions) get(key string) *previewSession {
 // openByPath is POST /api/preview/open when the slot goes by path: no ticket and no cookie, the key in the address is
 // the slot's authority, so the pane frames the page itself.
 func (s *previewSlots) openByPath(d deps, r *http.Request, app *url.URL, slot int, path string, target devtools.Target,
-	neighbours []int, set *previewSet) (int, any, http.Header) {
+	neighbours []int, set *previewSet, previous any) (int, any, http.Header) {
 	refuse := func(status int, msg string) (int, any, http.Header) {
 		return answerJSON(r, status, previewError{msg}, previewNoStore())
 	}
@@ -259,14 +260,15 @@ func (s *previewSlots) openByPath(d deps, r *http.Request, app *url.URL, slot in
 	if target.Kind == "port" && slot > previewPortSlots || target.Kind == "url" && slot <= previewPortSlots {
 		return refuse(400, "invalid slot")
 	}
-	key := newPathKey()
-	origin := app.Scheme + "://" + app.Host + pathPrefix(slot, key)
-	portSlots := map[string]string{}
-	if target.Kind == "port" {
-		portSlots[strconv.Itoa(target.Port)] = origin
-		for _, n := range neighbours {
-			portSlots[strconv.Itoa(n)] = origin + devtools.NeighbourPrefix + strconv.Itoa(n)
+	portsFor := func(origin string) map[string]string {
+		ports := map[string]string{}
+		if target.Kind == "port" {
+			ports[strconv.Itoa(target.Port)] = origin
+			for _, n := range neighbours {
+				ports[strconv.Itoa(n)] = origin + devtools.NeighbourPrefix + strconv.Itoa(n)
+			}
 		}
+		return ports
 	}
 	sub := "user"
 	if c := d.Claims(r); c != nil {
@@ -274,8 +276,27 @@ func (s *previewSlots) openByPath(d deps, r *http.Request, app *url.URL, slot in
 			sub = v
 		}
 	}
-	s.byPath.put(key, &previewSession{sub: sub, origin: origin, app: app.Scheme + "://" + app.Host, slot: slot, target: target,
-		targetJSON: previewTargetJSON(target), portSlots: portSlots, cleared: true})
+	// A browser tab can present its existing capability. Never extend its lifetime
+	// or change what its key grants, including the set of neighbour ports.
+	prior, browser := previous.(string)
+	watch := browser && target.Kind == "port"
+	appOrigin := app.Scheme + "://" + app.Host
+	origin := ""
+	if watch && prior != "" {
+		n, oldKey, _ := splitPreviewPath(prefixOf(prior))
+		if old := s.byPath.get(oldKey); n == slot && old != nil && old.watchStatic &&
+			old.sub == sub && old.target == target && old.origin == prior && old.app == appOrigin {
+			if ports, ok := old.portSlots.(map[string]string); ok && maps.Equal(ports, portsFor(prior)) {
+				origin = prior
+			}
+		}
+	}
+	if origin == "" {
+		key := newPathKey()
+		origin = appOrigin + pathPrefix(slot, key)
+		s.byPath.put(key, &previewSession{watchStatic: watch, sub: sub, origin: origin, app: appOrigin, slot: slot, target: target,
+			targetJSON: previewTargetJSON(target), portSlots: portsFor(origin), cleared: true})
+	}
 	set.store.Touch(origin, target)
 	return answerJSON(r, 200, struct {
 		Slot     int    `json:"slot"`

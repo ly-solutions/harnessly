@@ -89,3 +89,20 @@ func TestGuestIsServedFromTheStoreOnly(t *testing.T) {
 		})
 	}
 }
+
+func TestGuestNestedLibraryEntry(t *testing.T) {
+	r := httptest.NewRequest("GET", "/s/guest/f/lib/demo/index.html", nil)
+	r.Header.Set("Sec-Fetch-Dest", "iframe")
+	r.Header.Set("Sec-Fetch-Site", "cross-site")
+	for _, test := range []struct {
+		file           string
+		whole, allowed bool
+	}{
+		{"lib/demo/index.html", true, true}, {"lib/demo/index.html", false, false}, {"main.dc.html", true, false}, {"lib/demo/page.html", true, false},
+	} {
+		policy := guestFilePolicy("https://share.example.org", test.whole, strings.Split(test.file, "/"), r)
+		if !strings.Contains(policy, "sandbox allow-scripts") || strings.Contains(policy, "allow-same-origin") || strings.Contains(policy, "frame-ancestors") == test.allowed {
+			t.Errorf("%s: %s", test.file, policy)
+		}
+	}
+}

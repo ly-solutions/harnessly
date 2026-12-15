@@ -205,9 +205,11 @@ type conv struct {
 	// switching: a /model or /effort is being typed into the agent's box (off the actor); nothing else types meanwhile.
 	// pendingTries counts the times the box was not ready for the waiting model change, pendingAt is when it is tried
 	// again.
-	switching    bool
-	pendingTries int
-	pendingAt    time.Time
+	switching bool
+	// relaunchWanted: Relaunch asked for the agent to start again once it is at rest (relaunch.go).
+	relaunchWanted bool
+	pendingTries   int
+	pendingAt      time.Time
 	// handable: the agent's running tool is one Claude can hand to the background, as the actor saw it last; the
 	// typist reads it off the actor right before a chord.
 	handable atomic.Bool
@@ -1308,8 +1310,8 @@ func (c *conv) seeing(s seen, now time.Time) {
 	if g := c.openGate(c.rec.State.PermissionID); g != nil && g.p != nil && g.p.Kind == wire.PermDialog && g.p.PlanMD != nil {
 		startup = startup || *g.p.PlanMD == startupTerminalRequest
 	}
-	if startup && c.probe.Foreground && look.CredentialPromptID == "" && !look.Busy &&
-		look.StartupPicker() {
+	if startup && !look.CodexRateLimit && c.probe.Foreground && look.CredentialPromptID == "" && !look.Busy &&
+		look.Menu != typist.MenuQuestion && look.StartupPicker() {
 		// Startup pickers vary across providers. Only recognized credential menus get chat actions.
 		// The contents of another picker may include account details or a tool confirmation.
 		look.Menu, look.Request, look.Options = typist.MenuOther, startupTerminalRequest, nil
@@ -1354,6 +1356,8 @@ func (c *conv) seeing(s seen, now time.Time) {
 	c.bootPlain, c.bootAt, c.bootFirst = "", time.Time{}, time.Time{}
 	c.holdWait(look, now)
 	switch look.Menu {
+	case typist.MenuQuestion:
+		c.questionOnScreen(now)
 	case typist.MenuPermission:
 		c.permissionOnScreen(look, now)
 	case typist.MenuPlan:
@@ -1722,6 +1726,13 @@ func (c *conv) dialogOnScreen(look typist.Screen, now time.Time) {
 		}
 		return
 	}
+	// Codex can ask after the stop hook. This automatic prompt blocks the next
+	// message even at rest, unlike a picker the person opened themselves.
+	if look.CodexRateLimit && screenGateFrom[c.rec.State.K] && !c.typing && !look.Busy {
+		c.dialogPlain, c.dialogSince = "", time.Time{}
+		c.openDialog(look, now)
+		return
+	}
 	// A chat that works with no turn open (the turn ended, its stop never came) and a menu on the screen waits all the
 	// same: nothing else would ever end that work.
 	startup := c.probe.Foreground && (look.CredentialPromptID != "" || look.Request == startupTerminalRequest)
@@ -1746,6 +1757,33 @@ func (c *conv) dialogOnScreen(look typist.Screen, now time.Time) {
 		look.Options = nil
 	}
 	c.openDialog(look, now)
+}
+
+// questionOnScreen: the question dialog is up. A card taken for a startup menu gives way to the question it hid, also
+// after a restart of the runtime.
+func (c *conv) questionOnScreen(now time.Time) {
+	hid := false
+	for _, id := range c.order {
+		g := c.openGate(id)
+		if g == nil || g.p == nil || g.p.Kind != wire.PermDialog || g.p.PlanMD == nil || *g.p.PlanMD != startupTerminalRequest {
+			continue
+		}
+		hid = true
+		if c.rec.State.PermissionID == id {
+			c.input(agentstate.Input{K: agentstate.GateResolved}, now)
+		}
+		c.moveOn(id, now)
+	}
+	if !hid {
+		return
+	}
+	c.startupMenus = false
+	for i := len(c.order) - 1; i >= 0; i-- {
+		if g := c.openGate(c.order[i]); g != nil && g.q != nil && g.state().K == wire.GateStateOpen {
+			c.input(agentstate.Input{K: agentstate.QuestionAsked, GateID: g.id()}, now)
+			return
+		}
+	}
 }
 
 // openDialog opens the card of a wait no tool call named, with what the screen shows of it.
@@ -1952,6 +1990,12 @@ func (c *conv) updateNow(now time.Time) {
 		word = c.look.Word
 	}
 	n := c.fd.Now(word, ms(now))
+	if n != nil && c.rec.Provider == wire.ProviderClaude && c.look != nil && c.look.Readable {
+		if reason, attempt, total := screen.ClaudeRetry(c.look.Plain); attempt > 0 {
+			n.Retry = &wire.RequestRetry{Reason: reason, Attempt: attempt, Total: total}
+			n.Word = nil
+		}
+	}
 	c.nowVal = n
 	if ev := c.throttle.Offer(n, now); ev != nil {
 		c.emit(*ev)
@@ -1969,6 +2013,9 @@ func (c *conv) pump(now time.Time) {
 	c.liftInterrupt(nil, now)
 	// A model change asked while the agent was away or at work goes in before the next message.
 	if c.applyPending(now) {
+		return
+	}
+	if c.relaunchAtRest(now) {
 		return
 	}
 	if c.antigravityStructured() || len(c.box.Queue().Items) == 0 && !c.box.NeedsLook(now) {
@@ -2193,7 +2240,7 @@ func (c *conv) relaunchLost(now time.Time) {
 	// Through the states of a launch that failed: freshLaunch takes only such a chat.
 	c.input(agentstate.Input{K: agentstate.LaunchRequested}, now)
 	c.input(agentstate.Input{K: agentstate.LaunchFailed, Failure: wire.LaunchFailedNoProcess}, now)
-	c.freshLaunch(now)
+	c.retryLaunch(now)
 }
 
 // relaunchEmpty launches the agent of an empty chat relaunchLost left waiting, now that a message is in its line.
@@ -2246,14 +2293,10 @@ func (c *conv) leftAlive() bool {
 	return false
 }
 
-// freshLaunch starts the agent anew for a conversation whose first launch failed: it has no session to resume (the
-// agent never got as far as keeping one), so the queue's pause, which only a running agent lifts, would hold the
-// messages for good. «Continue sending», a retry and a new message all come here: the pause of the failed launch is
-// lifted and the agent is launched again with the first message of the line as its first prompt, the way a new
-// conversation starts. Nothing happens for any other state, a conversation with a session (that one is resumed) or a
-// queue paused by the person.
-func (c *conv) freshLaunch(now time.Time) {
-	if c.d.Launcher == nil || c.rec.State.K != wire.StateLaunchFailed || !c.firstLaunch() {
+// retryLaunch handles explicit retries, queue resumes and new messages after a failed launch.
+// A saved session must resume before pump sees launch-failed and immediately pauses again.
+func (c *conv) retryLaunch(now time.Time) {
+	if c.d.Launcher == nil || c.rec.State.K != wire.StateLaunchFailed {
 		return
 	}
 	if p := c.box.Paused(); p != nil {
@@ -2262,6 +2305,18 @@ func (c *conv) freshLaunch(now time.Time) {
 		}
 		ch, _ := c.box.Resume(now)
 		c.change(ch, now)
+	}
+	if !c.firstLaunch() {
+		c.resume(now)
+		return
+	}
+	c.freshLaunch(now)
+}
+
+// freshLaunch starts a session for a chat whose first launch never reached the agent.
+func (c *conv) freshLaunch(now time.Time) {
+	if c.d.Launcher == nil || !c.firstLaunch() || c.rec.State.K != wire.StateLaunchFailed {
+		return
 	}
 	alive := c.leftAlive()
 	c.input(agentstate.Input{K: agentstate.LaunchRequested}, now)

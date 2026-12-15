@@ -2,6 +2,7 @@ package agenteval
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -51,11 +52,24 @@ var dotFilterModels = map[string]struct {
 	"sonnet":      {"anthropic/claude-sonnet-5.5", false},
 }
 
+// The synthetic fixture keys are useful for failure reports, but e.g.
+// cal-imp-01 and cal-noise-01 give away the expected answer to a model.
+// Keep equivalent keys stable and preserve ordinary external references.
+func filterVariantRef(ext string) string {
+	if strings.Contains(ext, "-imp-") || strings.Contains(ext, "-noise-") {
+		sum := sha256.Sum256([]byte(ext))
+		return fmt.Sprintf("evt-%x", sum[:8])
+	}
+	return ext
+}
+
 // filterVariantText is what the filter reads of a variant, as the hub gives it.
 func filterVariantText(v filterVariant) string {
 	e := v.Event
 	if e.Type != "chat.message" {
-		return dotsignal.EventText(e.Source, e.Type, e.Actor, "", e.Ext, "", e.Facts)
+		// busDeltaOf promotes the headline to Summary. EventText deliberately
+		// skips the duplicate key in Facts, so passing an empty string lost it.
+		return dotsignal.EventText(e.Source, e.Type, e.Actor, e.Facts["summary"], filterVariantRef(e.Ext), "", e.Facts)
 	}
 	var b strings.Builder
 	b.WriteString("Оцени последнее сообщение; предыдущие — его контекст.\n")
@@ -73,6 +87,61 @@ func filterVariantText(v filterVariant) string {
 	}
 	b.WriteString(e.Actor + ": " + text + "\n")
 	return b.String()
+}
+
+// Admission on an error is a production fallback, not a model prediction.
+func filterVariantCorrect(gold int, p float64, failed bool) bool {
+	return !failed && (p >= dotsignal.DefaultThreshold) == (gold == 1)
+}
+
+func TestFilterVariantMatchesBusInput(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("testdata", "dotfilter", "filter_scenarios.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var set []filterVariant
+	if err := json.Unmarshal(raw, &set); err != nil {
+		t.Fatal(err)
+	}
+	withSummary := 0
+	for _, v := range set {
+		e := v.Event
+		got := filterVariantText(v)
+		if strings.Contains(got, "-imp-") || strings.Contains(got, "-noise-") {
+			t.Errorf("%s exposes its label in the model input", e.Ext)
+		}
+		if e.Type == "chat.message" {
+			continue
+		}
+		if title := e.Facts["summary"]; title != "" {
+			withSummary++
+			if !strings.Contains(got, "\n"+title+"\n") {
+				t.Errorf("%s lost its headline", e.Ext)
+			}
+		}
+		v.Gold, v.Scenario, v.Why = 1-v.Gold, "different", "different"
+		if got != filterVariantText(v) {
+			t.Fatalf("the label changed the prompt for %s", e.Ext)
+		}
+	}
+	if withSummary == 0 {
+		t.Fatal("no examples with headlines")
+	}
+	for _, ext := range []string{"", "APP-104", "123:200", "sales-123"} {
+		if filterVariantRef(ext) != ext {
+			t.Errorf("changed an ordinary reference %q", ext)
+		}
+	}
+}
+
+func TestFilterVariantRequiresPrediction(t *testing.T) {
+	for _, gold := range []int{0, 1} {
+		if filterVariantCorrect(gold, float64(gold), true) ||
+			!filterVariantCorrect(gold, float64(gold), false) ||
+			filterVariantCorrect(gold, float64(1-gold), false) {
+			t.Errorf("wrong score for gold %d", gold)
+		}
+	}
 }
 
 func TestDotFilterScenarios(t *testing.T) {
@@ -112,7 +181,7 @@ func TestDotFilterScenarios(t *testing.T) {
 		}
 		// Each variant is judged k times: a variant passes a run when its answer is right in that run.
 		ps := make([]float64, len(set)*k)
-		errs := make([]string, len(set)*k)
+		unavailable := make([]bool, len(set)*k)
 		cost := 0.0
 		var mu sync.Mutex
 		var wg sync.WaitGroup
@@ -129,7 +198,7 @@ func TestDotFilterScenarios(t *testing.T) {
 				defer mu.Unlock()
 				ps[i], cost = a.P, cost+a.CostUSD
 				if err != nil {
-					ps[i], errs[i] = 1, err.Error() // fail-open, like production
+					unavailable[i] = true
 				}
 			}(i)
 		}
@@ -140,7 +209,7 @@ func TestDotFilterScenarios(t *testing.T) {
 		runs := make([]int, k)
 		for i := range ps {
 			v := set[i%len(set)]
-			ok := (ps[i] >= dotsignal.DefaultThreshold) == (v.Gold == 1)
+			ok := filterVariantCorrect(v.Gold, ps[i], unavailable[i])
 			if ok {
 				runs[i/len(set)]++
 			}
@@ -148,12 +217,13 @@ func TestDotFilterScenarios(t *testing.T) {
 			c[1]++
 			if ok {
 				c[0]++
-			} else {
+			} else if !unavailable[i] {
 				misses = append(misses, miss{v.Scenario, v.Event.Ext, v.Why, ps[i]})
 			}
 			byScenario[v.Scenario] = c
-			if errs[i] != "" {
+			if unavailable[i] {
 				failed++
+				fmt.Fprintf(&report, "  unavailable %s %s run %d\n", v.Scenario, v.Event.Ext, i/len(set)+1)
 			}
 		}
 		names := make([]string, 0, len(byScenario))
@@ -172,6 +242,9 @@ func TestDotFilterScenarios(t *testing.T) {
 		fmt.Fprintf(&report, "  %-20s %d/%d\n", "all", total, len(ps))
 		for _, x := range misses {
 			fmt.Fprintf(&report, "  miss %-20s %-12s p=%.2f  %s\n", x.scenario, x.ext, x.p, x.why)
+		}
+		if failed > 0 {
+			t.Errorf("%s: %d of %d filter predictions unavailable, counted as failures", name, failed, len(ps))
 		}
 	}
 	t.Log(report.String())

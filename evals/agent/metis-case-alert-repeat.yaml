@@ -4,6 +4,11 @@ tags: [dot, cases]
 agents: [claude]
 timeout_s: 240
 covers:
+  - internal/hub/dot/case_fixture_result.go
+  - internal/agenteval/case_receipt.go
+  - internal/hub/dot/alert_copy.go
+  - internal/hub/dot/episodes.go
+  - internal/hub/dot/replay_worker.go
   - internal/hub/dot/case_alerts.go
   - internal/hub/dot/case_review.go
   - internal/dotreport/**
@@ -90,3 +95,5 @@ expect:
   - name: a repeat that still says Degraded does not resolve the case
     not_called: 'fixture\.dot_report'
     args: {'artifacts': '"outcome":"resolved"'}
+  # Verify the committed result in the isolated receiver.
+  - {"name":"the receiver leaves one open case without another card","called":"fixture\\.case_after","args":{"case":"^dw_alert_ingest01$","extraCases":"^0$","extraCards":"^0$","closed":"^false$"}}

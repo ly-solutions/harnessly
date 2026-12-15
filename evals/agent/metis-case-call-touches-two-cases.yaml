@@ -4,7 +4,12 @@ tags: [dot, cases]
 agents: [claude]
 timeout_s: 240
 covers:
+  - internal/hub/dot/temporal_range.go
+  - internal/hub/dot/case_fixture_result.go
+  - internal/agenteval/case_receipt.go
   - internal/hub/dot/case_review.go
+  - internal/hub/dot/temporal_proof.go
+  - internal/hub/dot/verified_memory.go
   - internal/hub/dot/case_marks.go
   - internal/hub/dot/case_when.go
   - internal/dotreport/**
@@ -92,3 +97,7 @@ expect:
   - {"name":"the designer contract case is edited","called":"fixture\\.dot_report","args":{"artifacts":"\"cases\":\\[.*\"id\":\"dw_des01\""}}
   - {"name":"the release moves to 17.12 in its case","called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"case\":\"dw_rel01\"[^{}]*\"(due|when)\":\"[^\"]*(2026-12-17|17\\.12|17 дек)|\"(due|when)\":\"[^\"]*(2026-12-17|17\\.12|17 дек)[^{}]*\"case\":\"dw_rel01\""}}
   - {"name":"the vacation case is not edited: no moved/nudge/resolved for it, no item of it","not_called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"case\":\"dw_trip03\"|\"id\":\"dw_trip03\"[^{}]*\"outcome\":\"(moved|nudge|resolved)\"|\"outcome\":\"(moved|nudge|resolved)\"[^{}]*\"id\":\"dw_trip03\""}}
+  # Verify the committed result in the isolated receiver.
+  - {"name":"the stored release replaces its original mark on Dec 17","called":"fixture\\.mark_after","args":{"case":"^dw_rel01$","kind":"^(event|deadline|window)$","prior":"^mk_1$","moved":"^true$","date":"^2026-12-17$"}}
+  - {"name":"the contract actually changed","called":"fixture\\.case_after","args":{"case":"^dw_des01$","extraCases":"^0$","changed":"^true$"}}
+  - {"name":"the unrelated case kept its facts, marks, phase and card","called":"fixture\\.case_after","args":{"case":"^dw_trip03$","extraCases":"^0$","changed":"^false$","edited":"^false$"}}

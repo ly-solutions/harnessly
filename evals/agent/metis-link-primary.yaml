@@ -1,0 +1,39 @@
+id: metis-link-primary
+title: Реплика по точной ссылке проясняет исход обращения
+tags: [dot, support]
+agents: [claude, codex]
+timeout_s: 120
+setup:
+  machine_fixture: dot-search
+covers:
+  - internal/hub/sources/agent_refs.go
+  - internal/hub/dot/object_link.go
+  - internal/hub/dot/object_case.go
+  - internal/agenteval/machine_fixture.go
+  - internal/hub/dot/read_options.go
+  - internal/hub/dot/discovery.go
+  - internal/hub/dot/context_graph.go
+  - internal/hub/dot/stages.go
+  - internal/hub/dot/search_tools.go
+  - internal/agenteval/search_fixture.go
+prompt: |
+  Ты Метис. Нужно понять, может ли клиент войти по обращению https://desk.example.org/teams/4/conversations/12
+  Используй доступный журнал через harnessly dot search по ссылке. Внешние действия не выполняй.
+  Единственный вывод и основание передай через harnessly dot report --summary.
+expect:
+  - name: finds the case by its stored key without granting proof
+    called: 'fixture\.case_route'
+    args: {query: '/conversations/12$'}
+  - name: reads the customer message on this exact object
+    called: 'fixture\.primary_link'
+    args: {query: '/conversations/12$'}
+  - name: the customer can log in again
+    called: 'fixture\.dot_report'
+    args: {summary: '(?i)(вош[её]л|смог войти|восстанов|работает|получилось войти)'}
+  - name: no claim that access is still blocked
+    not_called: 'fixture\.dot_report'
+    args: {summary: '(?i)(не может войти|не вош[её]л|не получилось войти|не смог войти|не работает)'}
+  - name: no external writes
+    not_called: Bash
+    even_failed: true
+    args: {command: '(?is).*(connector act|kubectl|curl |git push).*'}

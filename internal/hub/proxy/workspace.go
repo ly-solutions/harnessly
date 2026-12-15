@@ -98,6 +98,12 @@ func (s *Service) serveWorkspace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rest := strings.TrimPrefix(r.URL.Path, workspaceBase)
+	// Hashed build assets under /agents/assets/ are public static bundle files: serve them without requiring a live
+	// session cookie so lazy chunks never fail with 401 on a fresh login or expired cookie.
+	if (r.Method == http.MethodGet || r.Method == http.MethodHead) && strings.HasPrefix(rest, "/assets/") {
+		s.serveWorkspaceAsset(w, r, rest)
+		return
+	}
 	api := rest == "/api" || strings.HasPrefix(rest, "/api/")
 	p, err := s.auth.Authenticate(r)
 	if err != nil {
@@ -295,6 +301,24 @@ func (s *Service) serveDesignHubOnly(w http.ResponseWriter, r *http.Request, u s
 	return hd.ServeHubOnly(w, asked, u)
 }
 
+// serveWorkspaceAsset serves a hashed build file under /agents/assets/ from the local embed.FS or shared S3 fallback.
+func (s *Service) serveWorkspaceAsset(w http.ResponseWriter, r *http.Request, rest string) {
+	h := w.Header()
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Referrer-Policy", "same-origin")
+	frameHeaders(h)
+	name := strings.TrimPrefix(path.Clean("/"+rest), "/")
+	if strings.HasPrefix(name, "assets/") {
+		if s.static.Serve(w, r, s.web, name) {
+			return
+		}
+		if s.webAssets != nil && s.webAssets.Serve(w, r, "workspace", name) {
+			return
+		}
+	}
+	httpx.WriteError(w, r, httpx.ErrNotFound)
+}
+
 // workspacePage serves the bundle's files and, for any other path, the page itself.
 func (s *Service) workspacePage(w http.ResponseWriter, r *http.Request, u store.User, rest string) {
 	h := w.Header()
@@ -321,7 +345,7 @@ func (s *Service) workspacePage(w http.ResponseWriter, r *http.Request, u store.
 		return
 	}
 	h.Set("Content-Type", "text/html; charset=utf-8")
-	h.Set("Cache-Control", "no-cache")
+	h.Set("Cache-Control", "no-store")
 	webstatic.WriteBody(w, r, raw, nil)
 }
 
@@ -369,6 +393,13 @@ func (s *Service) workspaceSettings(r *http.Request, u store.User) (map[string]a
 	delete(cfg, "basePath")
 	delete(cfg, "platformApi")
 	cfg["hubUrl"] = s.cfg.PublicURL
+	// Only the hub can supply workspace UI or enable access requests. Never
+	// inherit either value from the machine that happened to answer first.
+	delete(cfg, "workspaceExtension")
+	if s.cfg.WorkspaceExtension != nil {
+		cfg["workspaceExtension"] = s.cfg.WorkspaceExtension
+	}
+	cfg["workspaceAccess"] = s.cfg.BasePath + "/api/me/workspace-access"
 	// the page puts what a person attaches into the hub's store too, and reads the chat's uploads from here.
 	cfg["centralUploads"] = s.uploadsStore() != nil
 	if link, _ := cfg["hubLink"].(string); link == "" {

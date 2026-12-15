@@ -20,6 +20,7 @@ import (
 // belong to: the hub writes them into it, so a decision without a deadline («решили уйти с PostgreSQL на ClickHouse»)
 // changes what Metis knows and recommends, without a card in the feed.
 type Layers struct {
+	Review    *Review    `json:"review,omitempty"`
 	Signals   []string   `json:"signals,omitempty"`
 	Context   string     `json:"context,omitempty"` // what was read to judge: «чат 40 сообщений назад до 3.12, поиск HRN-2041»
 	Action    []Item     `json:"action,omitempty"`
@@ -32,6 +33,26 @@ type Layers struct {
 	Case *CaseOutcome `json:"case,omitempty"`
 	// Cases are the outcomes for every case one event touched (a call about two cases): an edit for each, or unchanged.
 	Cases []CaseOutcome `json:"cases,omitempty"`
+}
+
+// Review is an optional proposal. A request to read grants no privilege to
+// notify, execute, modify the case or overwrite an earlier fact.
+type Review struct {
+	Version     int    `json:"v"`
+	Mode        string `json:"mode,omitempty"`
+	Need        string `json:"need,omitempty"`
+	SubjectRef  string `json:"subjectRef,omitempty"`
+	Operation   string `json:"operation,omitempty"`
+	Attempt     string `json:"attempt,omitempty"`
+	Card        string `json:"card,omitempty"`
+	Notify      string `json:"notify,omitempty"`
+	Status      string `json:"status,omitempty"`
+	Value       string `json:"value,omitempty"`
+	NextOwner   string `json:"nextOwner,omitempty"`
+	Due         string `json:"due,omitempty"`
+	Quote       string `json:"quote,omitempty"`
+	EvidenceRef string `json:"evidenceRef,omitempty"`
+	StopReason  string `json:"stopReason,omitempty"`
 }
 
 // CaseOutcomes is Case and Cases together.
@@ -112,10 +133,11 @@ type Scores struct {
 }
 
 type Item struct {
-	Text string `json:"text"`
-	Kind string `json:"kind,omitempty"` // decision, change, risk, blocker; fact, entity, relation, preference; deadline, event, reminder; task, question, commitment
-	Due  string `json:"due,omitempty"`  // Temporal: RFC3339
-	Case string `json:"case,omitempty"` // Knowledge, State and Temporal: the id of a case (dw_…) or its title, a new one when none matches
+	EvidenceRef string `json:"evidenceRef,omitempty"` // optional source read from this run
+	Text        string `json:"text"`
+	Kind        string `json:"kind,omitempty"` // decision, change, risk, blocker; fact, entity, relation, preference; deadline, event, reminder; task, question, commitment
+	Due         string `json:"due,omitempty"`  // Temporal: RFC3339
+	Case        string `json:"case,omitempty"` // Knowledge, State and Temporal: the id of a case (dw_…) or its title, a new one when none matches
 	// A Temporal item is a time mark of its case. Kind deadline|event|reminder keep Due as before; the
 	// other kinds are recurring (Due = first time, RRule), window (Due … End, fuzzy), conditional (Anchor + Offset),
 	// awaiting (From, Thread, Message, Wait) and duration (Duration). Times are RFC3339, a local «2006-01-02T15:04» in
@@ -158,6 +180,8 @@ type Attention struct {
 	Importance int    `json:"importance"`
 	Urgency    string `json:"urgency,omitempty"` // now, today, days, week, later, none
 	Reply      bool   `json:"reply,omitempty"`   // someone waits for the person's answer
+	// NoNews: the check failed or found nothing new, so the report is not for the feed.
+	NoNews bool `json:"noNews,omitempty"`
 	Scores
 }
 
@@ -238,6 +262,14 @@ func parseLayersDetailed(artifacts []map[string]any) (*Layers, bool, error) {
 					ensureCopy()["context"] = strings.Join(parts, "; ")
 				}
 			}
+			// A single case in an array has one unambiguous representation.
+			// Keep the ordinary outcome, revision and target validation. Do not
+			// guess when both fields exist or an array contains several edits.
+			if one, ok := m["case"].([]any); ok && len(one) == 1 && m["cases"] == nil {
+				if value, ok := one[0].(map[string]any); ok {
+					ensureCopy()["case"] = value
+				}
+			}
 			// Models often mirror item objects into signals; accept {text|name|label} objects alongside plain strings.
 			if sigSlice, ok := m["signals"].([]any); ok {
 				var sigs []string
@@ -302,6 +334,13 @@ func knowsLayers(artifacts []map[string]any) bool {
 	return false
 }
 
+// EndedMark reports whether a temporal item is a change to an existing
+// mark. An old due date in such an edit is not a new task for the person.
+func (it Item) EndedMark() bool {
+	st := strings.ToLower(strings.TrimSpace(it.Status))
+	return st == "done" || st == "cancelled"
+}
+
 // SoonDeadlines are the Temporal items due within SoonWindow of now (or overdue by less than a day), that Metis is
 // sure of and that concern the person.
 func (l *Layers) SoonDeadlines(now time.Time) []Item {
@@ -310,6 +349,9 @@ func (l *Layers) SoonDeadlines(now time.Time) []Item {
 	}
 	var out []Item
 	for _, it := range l.Temporal {
+		if it.EndedMark() {
+			continue
+		}
 		due, err := time.Parse(time.RFC3339, strings.TrimSpace(it.Due))
 		if err != nil || it.C() < 0.6 || it.R() < 0.5 {
 			continue
@@ -364,13 +406,14 @@ func inspectLayers(policy Policy, report Report) []string {
 	}{{"action", l.Action}, {"temporal", l.Temporal}, {"knowledge", l.Knowledge}, {"state", l.State}} {
 		for i, it := range layer.items {
 			where := fmt.Sprintf("%s[%d]", layer.name, i)
-			if strings.TrimSpace(it.Text) == "" {
+			ended := layer.name == "temporal" && it.EndedMark()
+			if strings.TrimSpace(it.Text) == "" && !(ended && strings.TrimSpace(it.Quote) != "" && (strings.TrimSpace(it.Key) != "" || strings.TrimSpace(it.Label) != "")) {
 				problems = append(problems, where+": нет text")
 			}
 			problems = append(problems, it.check(where)...)
 			switch layer.name {
 			case "temporal":
-				if st := strings.ToLower(strings.TrimSpace(it.Status)); st == "done" || st == "cancelled" {
+				if ended {
 					// A mark that is over is named by its key or label, it needs no time.
 					if strings.TrimSpace(it.Key) == "" && strings.TrimSpace(it.Label) == "" && strings.TrimSpace(it.Text) == "" {
 						problems = append(problems, where+": key или label отметки, которая закончилась")
@@ -400,7 +443,7 @@ func inspectLayers(policy Policy, report Report) []string {
 		switch c.Outcome {
 		case CaseMoved, CaseResolved, CaseNudge, CaseUnchanged:
 		default:
-			problems = append(problems, "слой case: outcome — moved, resolved, nudge или unchanged")
+			problems = append(problems, "слой case: outcome — moved, resolved (тогда обязательно заполни resolution), nudge или unchanged. Для дела из списка нужен id. Отдельный факт передай в knowledge, сохрани его quote. При отсутствии исхода дела пропусти case")
 		}
 		if c.Outcome == CaseResolved && strings.TrimSpace(c.Resolution) == "" {
 			problems = append(problems, "слой case: resolved без resolution — напиши «было так, решили так»")

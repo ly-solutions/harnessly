@@ -8,7 +8,7 @@ import { useSiteCommentsContext } from '@/next/features/designly/panel/use-site-
 import { useDeck } from '@/next/stores/deck';
 import { NotesTab } from '@/next/features/designly/deck/deck-notes';
 import type { IDeckDictation } from '@/next/features/designly/deck/dictation';
-import { PANEL_DROP, panelDrop, panelFollow } from '@/next/features/designly/deck/panel-sheet';
+import { useSheetGrab } from '@/next/features/designly/deck/use-sheet-grab';
 import { DOCK_W, type IPanelPlacement } from '@/next/features/designly/deck/panel-drag';
 import {
   DECK_PANEL,
@@ -72,47 +72,6 @@ export interface IDeckPanelFullProps extends IDeckPanelProps {
   /** Unified drag/dock/float/island placement shared with SiteView. */
   placement?: IPanelPlacement;
 }
-
-/** The handle of the phone sheet. */
-const useSheetGrab = (panel: HTMLElement | null, onClose: () => void) => {
-  const [tall, setTall] = useState(false);
-  const [dragging, setDragging] = useState(false);
-  const from = useRef<{ y: number; t: number } | null>(null);
-  const reset = () => {
-    from.current = null;
-    setDragging(false);
-    panel?.style.setProperty('--pd', '0px');
-  };
-  const onDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    event.currentTarget.setPointerCapture?.(event.pointerId);
-    from.current = { y: event.clientY, t: performance.now() };
-    setDragging(true);
-    panel?.style.setProperty('--pd', '0px');
-  };
-  const onMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (!from.current) return;
-    const dy = event.clientY - from.current.y;
-    panel?.style.setProperty('--pd', `${Math.round(panelFollow(dy, tall, window.innerHeight))}px`);
-  };
-  const onUp = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const start = from.current;
-    if (!start) return;
-    const drop = panelDrop(event.clientY - start.y, performance.now() - start.t, tall);
-    reset();
-    if (drop === PANEL_DROP.tap) setTall(!tall);
-    else if (drop === PANEL_DROP.tall) setTall(true);
-    else if (drop === PANEL_DROP.normal) setTall(false);
-    else if (drop === PANEL_DROP.close) {
-      setTall(false);
-      onClose();
-    }
-  };
-  return {
-    tall,
-    dragging,
-    grab: { onPointerDown: onDown, onPointerMove: onMove, onPointerUp: onUp, onPointerCancel: onUp },
-  };
-};
 
 export const DeckPanel = ({
   mode,

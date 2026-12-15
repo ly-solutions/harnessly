@@ -143,35 +143,8 @@ func (c *core) timelineResumeLine(provider, sessionID, session string) (string, 
 		return "", errors.New("Error during resume")
 	}
 	wsID, _, _, _ := c.cfg.Tmux.ParseSessionName(session)
-	var launch *agents.Launch
-	for _, t := range c.store.WorkspaceTabs() {
-		if t.Tab.String("sessionName") == session {
-			launch = launchOfTab(c.store.TabLaunch(t.Tab))
-			break
-		}
-	}
-	return c.agents.ResumeLine(provider, sessionID, wsID, launch)
-}
-
-func launchOfTab(o *jsvalue.Object) *agents.Launch {
-	if o == nil {
-		return nil
-	}
-	l := &agents.Launch{}
-	if v, _ := o.Get("model"); v != nil {
-		if s, ok := v.(string); ok {
-			l.Model = &s
-		}
-	}
-	if v, _ := o.Get("effort"); v != nil {
-		if s, ok := v.(string); ok {
-			l.Effort = &s
-		}
-	}
-	if v, _ := o.Get("profile"); v != nil {
-		l.Profile, _ = v.(string)
-	}
-	return l
+	launch := c.tabLaunch(session)
+	return c.agents.ResumeLine(provider, sessionID, wsID, &launch)
 }
 
 // timelineTmux is tmux as the timeline asks it.

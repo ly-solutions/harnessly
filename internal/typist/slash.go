@@ -121,7 +121,7 @@ func occupied(s Screen) error {
 func focusedModelSwitch(plain, model string) bool {
 	// Work backwards from the live dialog footer, not from text in the transcript.
 	lines := strings.Split(strings.TrimSpace(plain), "\n")
-	if !strings.HasPrefix(strings.TrimSpace(lines[len(lines)-1]), "Enter to confirm") {
+	if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(lines[len(lines)-1])), "enter to confirm") {
 		return false
 	}
 	var rows []string

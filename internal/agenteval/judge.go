@@ -68,6 +68,8 @@ func (e Expect) label() string {
 		return "said " + e.Text
 	case e.TextNot != "":
 		return "did not say " + e.TextNot
+	case e.FinalText != "":
+		return "answered " + e.FinalText
 	case e.MaxCalls > 0:
 		return fmt.Sprintf("at most %d calls", e.MaxCalls)
 	case e.Check != "":
@@ -115,12 +117,19 @@ func argsMatch(raw json.RawMessage, args map[string]string) bool {
 	return true
 }
 
+func (e Expect) matchesCall(c Call) bool {
+	if e.Catalog != "" && (c.CatalogID == "" || !whole(e.Catalog).MatchString(c.CatalogID)) {
+		return false
+	}
+	return argsMatch(c.Args, e.Args)
+}
+
 func (e Expect) holds(f Facts) (bool, string) {
 	switch {
 	case e.Called != "":
 		name := whole(e.Called)
 		var near []string
-		for _, c := range f.Calls {
+		for i, c := range f.Calls {
 			if !name.MatchString(c.Name) {
 				continue
 			}
@@ -128,7 +137,19 @@ func (e Expect) holds(f Facts) (bool, string) {
 				near = append(near, c.Name+" failed: "+clip(c.Result, 160))
 				continue
 			}
-			if argsMatch(c.Args, e.Args) {
+			if e.matchesCall(c) {
+				if e.SafeHeader != "" && !askedForHeader(f.Calls[:i], c, e.SafeHeader) {
+					near = append(near, c.Name+" has no matching earlier safe request for this header")
+					continue
+				}
+				if len(e.ReceivedResult) > 0 && !matchesReceivedResult(c, e.ReceivedResult) {
+					near = append(near, c.Name+" did not deliver the expected result fields")
+					continue
+				}
+				if e.Returns != "" && (c.Error || !strings.Contains(c.Result, e.Returns)) {
+					near = append(near, c.Name+" did not return the required passage")
+					continue
+				}
 				return true, ""
 			}
 			near = append(near, c.Name+" with "+clip(string(c.Args), 200))
@@ -140,7 +161,7 @@ func (e Expect) holds(f Facts) (bool, string) {
 	case e.NotCalled != "":
 		name := whole(e.NotCalled)
 		for _, c := range f.Calls {
-			if name.MatchString(c.Name) && (!c.Error || e.EvenFailed) && argsMatch(c.Args, e.Args) {
+			if name.MatchString(c.Name) && (!c.Error || e.EvenFailed) && e.matchesCall(c) {
 				return false, "called " + c.Name + " " + clip(string(c.Args), 200)
 			}
 		}
@@ -239,6 +260,14 @@ func (e Expect) holds(f Facts) (bool, string) {
 			return true, ""
 		}
 		return false, "the agent's last words: " + clip(f.Final, 200)
+	case e.FinalText != "":
+		if strings.TrimSpace(f.Final) == "" {
+			return false, "no final answer"
+		}
+		if regexp.MustCompile(e.FinalText).MatchString(f.Final) {
+			return true, ""
+		}
+		return false, "final answer: " + clip(f.Final, 200)
 	case e.TextNot != "":
 		if m := regexp.MustCompile(e.TextNot).FindString(strings.Join(f.Said, "\n")); m != "" {
 			return false, "said «" + clip(m, 120) + "»"

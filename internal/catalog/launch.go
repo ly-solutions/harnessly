@@ -52,6 +52,7 @@ type LaunchOptions struct {
 
 // LaunchConfig is where launch options come from.
 type LaunchConfig struct {
+	ClaudeLive *ClaudeCatalog
 	// AntigravityOptions supplies options from the cached native CLI probe.
 	AntigravityOptions  func() LaunchOptions
 	ClaudeDir, CodexDir string
@@ -60,7 +61,7 @@ type LaunchConfig struct {
 }
 
 // effortOrder: every reasoning level the CLIs know, weakest first.
-var effortOrder = []string{"none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "ultracode"}
+var effortOrder = []string{"none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent", "ultracode"}
 
 // claudeEfforts: the levels Claude Code's --effort accepts.
 var claudeEfforts = []string{"low", "medium", "high", "xhigh", "max", "ultracode"}
@@ -320,7 +321,15 @@ func (c LaunchConfig) Launch(provider string) LaunchOptions {
 		if s, ok := settings.(map[string]any); ok && state == fileOK {
 			def = Choice{Model: stringOrNil(s["model"]), Effort: knownEffortOrNil(s["effortLevel"])}
 		}
-		out = LaunchOptions{Provider: "claude", Source: "static", Models: withClaudeOffered(claudeModels(), c.ClaudeDir), CliDefault: def}
+		models := claudeModels()
+		source := "static"
+		if c.ClaudeLive != nil {
+			if live := c.ClaudeLive.models.Load(); live != nil {
+				models = append(models, (*live)...)
+				source = "official-cli"
+			}
+		}
+		out = LaunchOptions{Provider: "claude", Source: source, Models: withClaudeOffered(models, c.ClaudeDir), CliDefault: def}
 	} else if provider == "codex" {
 		models, state := readParsed(filepath.Join(c.CodexDir, "models_cache.json"), parseCodexModels)
 		switch {

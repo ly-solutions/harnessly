@@ -31,18 +31,19 @@ const (
 
 // FilterVerdict is what the filter said of a run.
 type FilterVerdict struct {
-	Rule    string  `json:"rule,omitempty"` // addressed: the rules let it straight through
-	Arm     string  `json:"arm,omitempty"`
-	Model   string  `json:"model,omitempty"`
-	Think   bool    `json:"think,omitempty"`
-	P       float64 `json:"p"`
-	Passed  bool    `json:"passed"`
-	Ms      int64   `json:"ms,omitempty"`
-	CostUSD float64 `json:"costUsd,omitempty"`
-	Via     string  `json:"via,omitempty"`
-	Read    string  `json:"read,omitempty"`
-	Error   string  `json:"error,omitempty"`
-	Machine string  `json:"machine,omitempty"`
+	Rule     string  `json:"rule,omitempty"` // addressed: the rules let it straight through
+	Arm      string  `json:"arm,omitempty"`
+	Model    string  `json:"model,omitempty"`
+	Think    bool    `json:"think,omitempty"`
+	P        float64 `json:"p"`
+	Passed   bool    `json:"passed"`
+	Ms       int64   `json:"ms,omitempty"`
+	CostUSD  float64 `json:"costUsd,omitempty"`
+	Via      string  `json:"via,omitempty"`
+	Read     string  `json:"read,omitempty"`
+	Error    string  `json:"error,omitempty"`
+	Fallback string  `json:"fallback,omitempty"`
+	Machine  string  `json:"machine,omitempty"`
 	// Threshold and Prompt are what the verdict was judged by: the source's threshold and the prompt's version.
 	Threshold float64 `json:"threshold,omitempty"`
 	Prompt    string  `json:"prompt,omitempty"`
@@ -51,11 +52,12 @@ type FilterVerdict struct {
 	Retry   int   `json:"retry,omitempty"`
 	RetryAt int64 `json:"retryAt,omitempty"`
 	// A message judged in its chat's batch: the batch (its first run), its size, the segment (1…) and its route.
-	BatchID string `json:"batch,omitempty"`
-	Size    int    `json:"size,omitempty"`
-	Segment int    `json:"segment,omitempty"`
-	Route   string `json:"route,omitempty"`
-	Why     string `json:"why,omitempty"`
+	BatchID     string `json:"batch,omitempty"`
+	ScopedQueue bool   `json:"scopedQueue,omitempty"`
+	Size        int    `json:"size,omitempty"`
+	Segment     int    `json:"segment,omitempty"`
+	Route       string `json:"route,omitempty"`
+	Why         string `json:"why,omitempty"`
 	// TokensIn and TokensOut are the call's tokens.
 	TokensIn  int64 `json:"tokensIn,omitempty"`
 	TokensOut int64 `json:"tokensOut,omitempty"`
@@ -138,7 +140,7 @@ func (s *Service) SetFilterConfig(ctx context.Context, userID string, cfg Filter
 // filterRoute says how a run passes the stage: straight through by the rules (addressed), or by the filter with an arm.
 // need is false for a run the filter does not concern (not an event's sorting).
 func filterRoute(run WorkerRun) (need bool, addressed bool, arm string, e BusDeltaContext) {
-	if run.TriggerKind != TriggerDelta || json.Unmarshal([]byte(run.PromptContext), &e) != nil || e.Stage == "work" || e.EventID == "" {
+	if run.TriggerKind != TriggerDelta || json.Unmarshal([]byte(run.PromptContext), &e) != nil || e.Stage != "" || e.EventID == "" {
 		return false, false, "", e
 	}
 	if e.Type == "chat.message" {
@@ -480,23 +482,32 @@ func (s *Service) filterAbout(ctx context.Context, userID string) string {
 
 // FilterArmReport is one arm of the filter over a period: what came, what went on, what reached the feed.
 type FilterArmReport struct {
-	Arm      string   `json:"arm"`
-	Model    string   `json:"model"`
-	Events   int      `json:"events"`
-	Passed   int      `json:"passed"`
-	Failed   int      `json:"failed"` // the filter did not judge: passed fail-open
-	Cards    int      `json:"cards"`  // of the passed, the ones whose sorting put a card in the feed
-	Dislikes *int     `json:"dislikes"`
-	CostUSD  float64  `json:"costUsd"`
-	MedianMs int64    `json:"medianMs"`
-	Via      []string `json:"via,omitempty"`
+	Arm    string `json:"arm"`
+	Model  string `json:"model"`
+	Events int    `json:"events"`
+	Passed int    `json:"passed"`
+	Failed int    `json:"failed"` // the filter did not judge: passed fail-open
+	// Counts are per event, including every member of a failed batch.
+	// Emit a closed set of codes. Error strings can contain message bodies.
+	FailureKinds  map[string]int  `json:"failureKinds,omitempty"`
+	ModelEvents   map[string]int  `json:"modelEvents,omitempty"`
+	BatchCoverage []BatchCoverage `json:"batchCoverage,omitempty"`
+	BatchResults  []BatchResult   `json:"batchResults,omitempty"`
+	Cards         int             `json:"cards"` // of the passed, the ones whose sorting put a card in the feed
+	Dislikes      *int            `json:"dislikes"`
+	CostUSD       float64         `json:"costUsd"`
+	MedianMs      int64           `json:"medianMs"`
+	Via           []string        `json:"via,omitempty"`
 }
 
 // FilterReport sums the filter's verdicts of the person's runs since a time, by arm (chat, A, B, addressed).
 func (s *Service) FilterReport(ctx context.Context, userID string, since time.Time) ([]FilterArmReport, error) {
-	rows, err := s.d.DB.Query(ctx, `SELECT r.filter_verdict,
+	rows, err := s.d.DB.Query(ctx, `SELECT r.filter_verdict,r.status,COALESCE(r.report_outcome,''),COALESCE(receipt.card_hidden,-1),
+		r.id,r.watch_item_id,COALESCE(r.skip_reason,''),
 		(SELECT COUNT(*) FROM dot_messages m WHERE m.user_id = r.user_id AND r.conversation_id <> '' AND m.worker_chat_id = r.conversation_id)
-		FROM dot_worker_runs r WHERE r.user_id = ? AND r.created_at >= ? AND r.filter_verdict IS NOT NULL`, userID, store.Ms(since))
+		FROM dot_worker_runs r LEFT JOIN dot_messages receipt ON receipt.id=substr(r.report_outcome,6)
+			AND substr(r.report_outcome,1,5)='card:' AND receipt.user_id=r.user_id AND receipt.role=?
+		WHERE r.user_id = ? AND r.created_at >= ? AND r.filter_verdict IS NOT NULL`, RoleDot, userID, store.Ms(since))
 	if err != nil {
 		return nil, err
 	}
@@ -504,10 +515,14 @@ func (s *Service) FilterReport(ctx context.Context, userID string, since time.Ti
 	by := map[string]*FilterArmReport{}
 	ms := map[string][]int64{}
 	vias := map[string]map[string]bool{}
+	batches := map[string]*observedBatch{}
+	receipts := map[string]*BatchResult{}
+	traces := map[string]queueTrace{}
 	for rows.Next() {
-		var raw string
-		var cards int
-		if err := rows.Scan(&raw, &cards); err != nil {
+		var raw, status, outcome string
+		var id, watch, skip string
+		var cards, hidden int
+		if err := rows.Scan(&raw, &status, &outcome, &hidden, &id, &watch, &skip, &cards); err != nil {
 			return nil, err
 		}
 		var v FilterVerdict
@@ -531,8 +546,16 @@ func (s *Service) FilterReport(ctx context.Context, userID string, since time.Ti
 				r.Cards++
 			}
 		}
-		if v.Error != "" && v.Rule == "" {
-			r.Failed++
+		r.countFilterDecision(v)
+		var counts *BatchResult
+		if v.Rule == "batch" {
+			counts = observeBatchResult(receipts, v, status, outcome, hidden)
+			if v.BatchID != "" {
+				observeBatch(batches, v)
+			}
+		}
+		if v.Passed {
+			traces[id] = queueTrace{batch: v.BatchID, watch: watch, segment: v.Segment, status: status, outcome: outcome, skip: skip, hidden: hidden, counts: counts}
 		}
 		r.CostUSD += v.CostUSD
 		if v.Ms > 0 {
@@ -545,8 +568,27 @@ func (s *Service) FilterReport(ctx context.Context, userID string, since time.Ti
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	if batch := by["batch"]; batch != nil {
+		summarizeSharedReceipts(traces)
+		batch.BatchCoverage = summarizeBatches(batches)
+		for _, result := range receipts {
+			batch.BatchResults = append(batch.BatchResults, *result)
+		}
+		slices.SortFunc(batch.BatchResults, func(a, b BatchResult) int {
+			if a.Input != b.Input {
+				return strings.Compare(a.Input, b.Input)
+			}
+			if a.ScopedQueue != b.ScopedQueue {
+				if a.ScopedQueue {
+					return 1
+				}
+				return -1
+			}
+			return strings.Compare(a.Reason, b.Reason)
+		})
+	}
 	out := make([]FilterArmReport, 0, len(by))
-	for _, arm := range []string{dotsignal.ArmChat, dotsignal.ArmA, dotsignal.ArmB, "addressed", "off"} {
+	for _, arm := range []string{dotsignal.ArmChat, dotsignal.ArmA, dotsignal.ArmB, "batch", "addressed", "case", "own", "off"} {
 		r := by[arm]
 		if r == nil {
 			continue
@@ -738,8 +780,9 @@ func (s *Service) previousLines(ctx context.Context, userID string, e BusDeltaCo
 		return nil
 	}
 	rows, err := s.d.DB.Query(ctx, `SELECT id, COALESCE(actor, ''), at, COALESCE(facts, '') FROM bus_events
-		WHERE owner_id = ? AND thread = ? AND type = ? AND at < ? ORDER BY at DESC LIMIT ?`,
-		userID, e.Thread, "chat.message", store.Ms(at), filterPrevious)
+		WHERE owner_id = ? AND thread = ? AND type = ? AND source = ? AND connection = ? AND machine_id = ?
+		AND at < ? ORDER BY at DESC, seq DESC LIMIT ?`,
+		userID, e.Thread, "chat.message", e.Source, e.Connection, e.MachineID, store.Ms(at), filterPrevious)
 	if err != nil {
 		return nil
 	}

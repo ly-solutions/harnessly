@@ -244,7 +244,10 @@ const AccessLinks = (props: IAccessLinksProps) => {
               />
               <VersionPicker value={version} onChange={setVersion} disabled={!idle} />
               {pages.length > 1 && (
-                <PagesPicker pages={pages} value={scope} onChange={setScope} disabled={!idle} />
+                <>
+                  <PagesPicker pages={pages} value={scope} onChange={setScope} disabled={!idle} />
+                  {scope !== null && <p className="hx-acc-scope-note">{t('next.access.pages.embedded')}</p>}
+                </>
               )}
             </>
           ) : (

@@ -38,7 +38,11 @@ const LimitsLine = ({ limits }: ILimitsLineProps) => {
           <span key={w.kind} className="hx-lim__win" data-level={levelOf(left)}>
             <small>{windowShort(w.kind)}</small>
             {left}%
-            <small>{t('next.limits.resetShort', { span: spanShort(w.window.resetsAt - now / 1000) })}</small>
+            <small>
+              {w.window.resetUnknown
+                ? t('next.limits.resetUnknown')
+                : t('next.limits.resetShort', { span: spanShort(w.window.resetsAt - now / 1000) })}
+            </small>
           </span>
         );
       })}

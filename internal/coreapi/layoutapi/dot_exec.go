@@ -16,6 +16,7 @@ func (a *api) dotExec(c *call) {
 		c.fail(404, "this runtime runs no read-only prompts")
 		return
 	}
+	promptOnly, _ := c.field("promptOnly")
 	provider, _ := c.str("provider")
 	model, _ := c.str("model")
 	effort, _ := c.str("effort")
@@ -24,7 +25,7 @@ func (a *api) dotExec(c *call) {
 	if v, ok := c.field("timeoutSec"); ok {
 		timeout, _ = v.(float64)
 	}
-	res, err := a.l.DotExec(c.r.Context(), dotexec.Request{Provider: provider, Model: model, Effort: effort, Prompt: prompt, TimeoutSec: int(timeout)})
+	res, err := a.l.DotExec(c.r.Context(), dotexec.Request{PromptOnly: promptOnly == true, Provider: provider, Model: model, Effort: effort, Prompt: prompt, TimeoutSec: int(timeout)})
 	if err != nil {
 		c.fail(400, err.Error())
 		return

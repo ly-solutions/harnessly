@@ -171,13 +171,21 @@ func maxf(a, b float64) float64 {
 	return b
 }
 
-// allowedTranscript: only a transcript of the agents' own folders is read.
-func (l *Library) allowedTranscript(p string) bool {
+// Snapshot the registered homes once per batch, including sign-ins added since startup.
+func (l *Library) transcriptRoots() []string {
+	roots := []string{l.cfg.ClaudeProjects, l.cfg.CodexSessions}
+	if l.cfg.MoreCodexRoots != nil {
+		roots = append(roots, l.cfg.MoreCodexRoots()...)
+	}
+	return roots
+}
+
+func allowedTranscript(p string, roots []string) bool {
 	abs, err := filepath.Abs(p)
 	if err != nil || !strings.HasSuffix(abs, ".jsonl") || strings.Contains(p, "\x00") {
 		return false
 	}
-	for _, dir := range []string{l.cfg.ClaudeProjects, l.cfg.CodexSessions} {
+	for _, dir := range roots {
 		if dir != "" && strings.HasPrefix(abs, dir+string(filepath.Separator)) {
 			return true
 		}
@@ -187,8 +195,8 @@ func (l *Library) allowedTranscript(p string) bool {
 
 // conversationSources are the work paths (newest first) and the edited files of a transcript; keep is how many
 // transcripts the caller reads in one pass, so the cache never drops one it is about to need again.
-func (l *Library) conversationSources(p string, keep int) (paths []string, edits []boardEditPath, ok bool) {
-	if p == "" || !l.allowedTranscript(p) {
+func (l *Library) conversationSources(p string, keep int, roots []string) (paths []string, edits []boardEditPath, ok bool) {
+	if p == "" || !allowedTranscript(p, roots) {
 		return nil, nil, false
 	}
 	s := &l.sources
@@ -311,6 +319,7 @@ func (l *Library) scanTouched(known map[string]bool, chats []Chat) touched {
 	root := l.Root()
 	t := touched{refs: map[string][]string{}, edits: map[string][]boardEdit{}}
 	// A cache smaller than one pass misses on every transcript when they are read in the same order each time.
+	roots := l.transcriptRoots()
 	keep := 0
 	for _, c := range chats {
 		if agentPanels[c.PanelType] && c.Transcript != "" {
@@ -321,7 +330,7 @@ func (l *Library) scanTouched(known map[string]bool, chats []Chat) touched {
 		if !agentPanels[c.PanelType] || c.Transcript == "" {
 			continue
 		}
-		paths, edits, ok := l.conversationSources(c.Transcript, keep)
+		paths, edits, ok := l.conversationSources(c.Transcript, keep, roots)
 		if !ok {
 			continue
 		}

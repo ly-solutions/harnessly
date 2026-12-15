@@ -151,7 +151,7 @@ func newCoreAgents(c coreAgentsConfig) *coreAgents {
 	}
 	profiles := &providers.Store{Dir: filepath.Join(c.DataDir, "providers"), Logins: profileLogins(c.Home)}
 	loadExtraProfiles(profiles)
-	options := catalog.LaunchConfig{ClaudeDir: c.ClaudeDir, CodexDir: c.CodexDir, RuntimeConfig: c.ConfigFile, DefaultsKey: c.DefaultsKey}
+	options := catalog.LaunchConfig{ClaudeLive: &catalog.ClaudeCatalog{}, ClaudeDir: c.ClaudeDir, CodexDir: c.CodexDir, RuntimeConfig: c.ConfigFile, DefaultsKey: c.DefaultsKey}
 	gpt := gptProxy(c, profiles)
 	if gpt != nil {
 		gpt.FastTier = codexFastTier(options)
@@ -673,12 +673,17 @@ func (a *coreAgents) codexLine(workspaceID, resumeID string, launch *agents.Laun
 // codexLauncherConfig is what a Codex launch line is built from: the launcher script as the pane runs it, and the
 // profiles a launch may name.
 func (a *coreAgents) codexLauncherConfig(launch *agents.Launch) (codex.LaunchConfig, error) {
-	content, err := a.codexLauncherContent()
-	if err != nil {
-		return codex.LaunchConfig{}, err
+	// Older platform launchers only forward model and effort. Keep their file
+	// intact and use the matching runtime script for chats with modes.
+	cfg := codex.LaunchConfig{LauncherScript: a.codexLauncher, Profiles: a.codexArgs.Profiles, InputSocket: a.codexArgs.InputSocket}
+	if launch != nil && (launch.Permission != "" || launch.Fast) && a.launcherScript != nil {
+		cfg.LauncherScript = filepath.Join(filepath.Dir(a.codexLauncher), "codex-launcher-modes.js")
+		cfg.LauncherContent = codex.LauncherScript(*a.launcherScript)
+		return cfg, nil
 	}
-	return codex.LaunchConfig{LauncherScript: a.codexLauncher, LauncherContent: content, Profiles: a.codexArgs.Profiles,
-		InputSocket: a.codexArgs.InputSocket}, nil
+	var err error
+	cfg.LauncherContent, err = a.codexLauncherContent()
+	return cfg, err
 }
 
 // codexLauncherContent is the Codex launcher script as the pane runs it.

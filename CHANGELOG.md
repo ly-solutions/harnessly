@@ -73,6 +73,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- The agent's browser keeps no network rule of its own: its egress proxy is gone, so Chrome reaches private networks
+  and every port of `localhost`, and what it may reach is the deployment's network to decide. A proxy for it goes in
+  `RUNTIME_BROWSER_CHROME_ARGS` (`--proxy-server`, `--proxy-bypass-list`). `RUNTIME_PREVIEW_PRIVATE_HOSTS` is gone
+  too: the pane's proxied tab opens public addresses and the machine's dev servers only.
 - One browser per chat: the agent's Chrome. An outside site typed into the pane's browser tab opens as a tab of the
   chat's agent browser, which the agent sees and drives with `chrome_*`; the machine's dev servers and the team's own
   sites stay in the pane's proxied tab. The pane's `browser_*` tools and their `/api/v2/pane-act`, the machine's

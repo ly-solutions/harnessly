@@ -1,84 +1,35 @@
-// «Регулярные задачи» (/routines): the person's routines — what the hub runs again and again for them —
-// with the history of every run (what it came to, what it made, how it went), the settings and the memory. A routine
-// is made and changed in words: the field at the bottom starts a chat with the agent, which uses `harnessly routine`.
-import { useMemo, useState, type ReactNode } from 'react';
-import { CardReply } from '@/next/bindings/reply-field';
-import { ReplyMachine } from '@/next/features/composer/reply-field';
-import {
-  AUTONOMIES,
-  CHANNELS,
-  MODELS,
-  WHENS,
-  deleteRoutine,
-  patchRoutine,
-  runRoutine,
-  useRoutines,
-  useRuns,
-  type IRoutine,
-  type IRun,
-  type TChannel,
-  type TOutcome,
-} from '@/next/features/routines/api';
-import { t } from '@/next/i18n';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { plural } from '@/next/i18n';
 import type { MachineId } from '@/next/protocol/v2';
 import { goTo, ROUTE } from '@/next/routes/routes';
-import { NEW_CHAT, setDraftText } from '@/next/stores/drafts';
-import { Button } from '@/next/ui/button';
-import Icon, { type TIconName } from '@/next/ui/icon';
-
-type TTab = 'history' | 'settings' | 'memory';
-
-const dateFmt = (iso: string, o: Intl.DateTimeFormatOptions) => {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(undefined, o);
-};
-const when = (iso: string) =>
-  dateFmt(iso, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-const hm = (iso: string) => dateFmt(iso, { hour: '2-digit', minute: '2-digit' });
-const day = (iso: string) => dateFmt(iso, { weekday: 'short', day: 'numeric', month: 'short' });
-
-/** What a run came to, for its dot and its line: the outcome, or the state of a run that has none yet. */
-const runState = (status: string, outcome?: TOutcome): 'ok' | 'quiet' | 'failed' | 'running' | 'queued' => {
-  if (outcome) return outcome;
-  if (status === 'failed') return 'failed';
-  if (status === 'running') return 'running';
-  return 'queued';
-};
-
-const RUN_ICON: Record<ReturnType<typeof runState>, TIconName> = {
-  ok: 'circle-check',
-  quiet: 'circle-dashed',
-  failed: 'circle-x',
-  running: 'loader-circle',
-  queued: 'clock',
-};
-
-const ART_ICON: Record<string, TIconName> = {
-  doc: 'file-text',
-  file: 'file-text',
-  chart: 'chart-column',
-  mr: 'git-pull-request',
-  board: 'layout-dashboard',
-  link: 'link',
-};
-
-/** The routine's status for its dot and pill. */
-const statusOf = (r: IRoutine): 'on' | 'paused' | 'error' | 'once' => {
-  if (!r.enabled) return r.pausedReason ? 'error' : 'paused';
-  if (r.routine.once) return 'once';
-  return 'on';
-};
-
-const artLabel = (kind: string) => {
-  const key = `next.routines.art.${kind}`;
-  const said = t(key);
-  return said === key ? kind : said;
-};
-
-const startChat = (text: string) => {
-  setDraftText(NEW_CHAT, text);
-  goTo({ kind: ROUTE.home });
-};
+import { startAutomationChat } from '@/next/stores/automation-intent';
+import { Button, RoundButton } from '@/next/ui/button';
+import Icon from '@/next/ui/icon';
+import { LaunchPending, LaunchFailed } from '@/next/ui/launch-window';
+import AppLaunch from '@/next/ui/app-launch';
+import { toast } from '@/next/ui/toast';
+import Tooltip from '@/next/ui/tooltip';
+import Modal from '@/next/features/shell/modal';
+import { runRoutine, useRoutines, useRunHistory, type IRoutine, type IRoutinesList } from './api';
+import { History, Report } from './history';
+import ReplyConsent from './reply-consent';
+import ModelPicker from './model-picker';
+import {
+  dateText,
+  glyph,
+  join,
+  marks,
+  modeOf,
+  modelsOf,
+  modelText,
+  runKind,
+  scopeOf,
+  statusOf,
+  summaryOf,
+  tr,
+  triggerOf,
+} from './presentation';
+import { Chats, Execution, Info } from './workflow';
 
 interface IPageProps {
   machine: MachineId;
@@ -87,714 +38,542 @@ interface IPageProps {
   onOpenDrawer: () => void;
 }
 
-const RoutinesPage = ({ machine, id, run, onOpenDrawer }: IPageProps) => {
-  const { state, reload } = useRoutines(machine);
-  const routines = state.k === 'ready' ? state.v.routines : [];
-  const [picked, setPicked] = useState<string | null>(id ?? null);
-  const [detail, setDetail] = useState(Boolean(id));
-  // An address with another routine (a notice's link) opens it: the change of the prop is taken while rendering.
-  const [seenId, setSeenId] = useState(id);
-  if (id !== seenId) {
-    setSeenId(id);
-    if (id) {
-      setPicked(id);
-      setDetail(true);
-    }
-  }
-  const current = routines.find((r) => r.id === picked) ?? routines[0] ?? null;
-  const [ask, setAsk] = useState('');
+const openRoutine = (id?: string, run?: string, replace = false) =>
+  goTo({ kind: ROUTE.routines, id, run }, { replace });
+const openChat = (id: string) => goTo({ kind: ROUTE.chat, id });
+const Glyph = ({ r }: { r: IRoutine }) => (
+  <span className="glyph">
+    <Icon name={glyph(r)} />
+  </span>
+);
 
-  const send = () => {
-    const text = ask.trim();
-    if (!text) return;
-    startChat(
-      current
-        ? t('next.routines.askAbout', { name: current.name, id: current.id, text })
-        : t('next.routines.askNew', { text }),
-    );
-  };
-
+const Row = ({ r, offline }: { r: IRoutine; offline: boolean }) => {
+  const status = statusOf(r);
+  const dots = (r.last ?? []).slice(0, 12);
+  const chat = modeOf(r) !== 'script' && r.routine.chatId;
+  const [tip, setTip] = useState('');
   return (
-    <div className="hx-rt">
-      <div className="hx-rt__bar">
+    <div className="item">
+      <button type="button" className="open" onClick={() => openRoutine(r.id)}>
+        <Glyph r={r} />
+        <span className="txt">
+          <span className="title">{r.name}</span>
+          <span className="line" data-tone={status.tone}>
+            {status.icon && <Icon name={status.icon} />}
+            {status.listening && !offline && <span className="spot" />}
+            <span>{offline && status.listening ? tr('offline') : status.text}</span>
+          </span>
+        </span>
+      </button>
+      <Tooltip label={tip || tr('runs')}>
         <button
           type="button"
-          className="hx-head-btn hx-rt__menu"
-          aria-label={t('next.header.openMenu')}
-          onClick={onOpenDrawer}
+          className="bars"
+          aria-label={join(tr('runs'), r.name)}
+          onPointerLeave={() => setTip('')}
+          onClick={(e) => openRoutine(r.id, (e.target as HTMLElement).dataset.run)}
         >
-          <Icon name="menu" />
-        </button>
-        <span className="hx-rt__bar-title">{t('next.routines.title')}</span>
-      </div>
-      <div className="hx-rt__in">
-        {state.k === 'loading' && <div className="hx-rt__note">{t('next.routines.loading')}</div>}
-        {state.k === 'failed' && (
-          <div className="hx-rt__empty">
-            <Icon name="triangle-alert" />
-            <h2>{t('next.routines.offTitle')}</h2>
-            <p>{t('next.routines.offText')}</p>
-            <p className="hx-rt__err">{state.error}</p>
-            <Button icon="refresh-cw" onClick={reload}>
-              {t('next.routines.retry')}
-            </Button>
-          </div>
-        )}
-        {state.k === 'ready' && routines.length === 0 && <Empty />}
-        {state.k === 'ready' && current && (
-          <div className="hx-rt__lay" data-detail={detail}>
-            <aside className="hx-rt__list">
-              {routines.map((r) => (
-                <RoutineRow
-                  key={r.id}
-                  r={r}
-                  on={r.id === current.id}
-                  onPick={() => {
-                    setPicked(r.id);
-                    setDetail(true);
-                  }}
+          <span className="sticks">
+            {dots
+              .slice()
+              .reverse()
+              .map((d) => (
+                <i
+                  className="stick"
+                  key={d.id}
+                  data-run={d.id}
+                  data-s={marks[runKind(d)][0]}
+                  onPointerEnter={() => setTip(join(dateText(d.at), tr(runKind(d))))}
                 />
               ))}
-              <button
-                type="button"
-                className="hx-rt__new"
-                onClick={() => startChat(t('next.routines.newDraft'))}
-              >
-                <Icon name="sparkles" size="sm" />
-                <span>{t('next.routines.newCard')}</span>
-              </button>
-            </aside>
-            <Detail
-              key={current.id}
-              machine={machine}
-              r={current}
-              openRun={run}
-              tick={state}
-              reload={reload}
-              onBack={() => setDetail(false)}
-            />
-          </div>
-        )}
-      </div>
-      {state.k === 'ready' && (
-        <div className="hx-rt__dock">
-          {/* The product's own field (the chat's composer, with the machine's voice), not a look-alike of it. */}
-          <ReplyMachine.Provider value={machine}>
-            <CardReply
-              value={ask}
-              onChange={setAsk}
-              busy={false}
-              placeholder={current ? t('next.routines.askPlaceholder') : t('next.routines.newPlaceholder')}
-              onSend={send}
-              sendLabel={t('next.routines.send')}
-            />
-          </ReplyMachine.Provider>
-        </div>
-      )}
+          </span>
+          <span className="time">{dateText(dots[0]?.at, true) || '—'}</span>
+        </button>
+      </Tooltip>
+      <RoundButton
+        variant="ghost"
+        label={join(tr(chat ? 'ownerChat' : 'runs'), r.name)}
+        icon={chat ? 'message-square' : 'history'}
+        onClick={() => (chat ? openChat(chat) : openRoutine(r.id))}
+      />
     </div>
   );
 };
 
-const Empty = () => (
-  <div className="hx-rt__empty">
-    <Icon name="clock" />
-    <h2>{t('next.routines.emptyTitle')}</h2>
-    <p>{t('next.routines.emptyText')}</p>
-    <div className="hx-rt__chips">
-      {(['idea1', 'idea2', 'idea3'] as const).map((k) => (
-        <button
-          key={k}
-          type="button"
-          className="hx-rt__chip"
-          onClick={() => startChat(t(`next.routines.${k}`))}
-        >
-          {t(`next.routines.${k}`)}
-        </button>
-      ))}
+const Legend = ({ active }: { active: boolean }) => (
+  <footer className="guide" aria-label={tr('legend')}>
+    <div className="legend">
+      {(['ok', 'skipped', 'review', 'failed', 'running'] as const).map((kind) =>
+        kind === 'running' && !active ? null : (
+          <span key={kind}>
+            <i className="stick" data-s={marks[kind][0]} />
+            {tr('legend.' + kind)}
+          </span>
+        ),
+      )}
+      <span className="right">{tr('newRight')}</span>
     </div>
-  </div>
+  </footer>
 );
 
-const outcomeWords = (s: ReturnType<typeof runState>) => t(`next.routines.run.${s}`);
-
-const RoutineRow = ({ r, on, onPick }: { r: IRoutine; on: boolean; onPick: () => void }) => {
-  const dots = [...r.last].reverse();
-  const next = r.next[0];
-  const line = [
-    r.routine.words || r.trigger.schedule?.cron || '',
-    r.enabled ? (next ? when(next) : '') : t('next.routines.paused'),
-  ]
-    .filter(Boolean)
-    .join(' · ');
-  return (
-    <button type="button" className="hx-rt-row" aria-current={on} onClick={onPick}>
-      <span className="hx-rt-dot" data-s={statusOf(r)} />
-      <b>{r.name}</b>
-      <span className="hx-rt-runs" aria-hidden={dots.length === 0}>
-        {dots.map((d) => {
-          const s = runState(d.status, d.outcome);
-          return <i key={d.id} data-s={s} title={`${when(d.at)} · ${outcomeWords(s)}`} />;
-        })}
-      </span>
-      <small>{line}</small>
-    </button>
-  );
-};
-
-interface IDetailProps {
-  machine: MachineId;
+type TSection = 'execution' | 'order' | 'rights' | 'brief' | 'chats';
+interface IDetail extends IPageProps {
   r: IRoutine;
-  openRun?: string;
-  tick: unknown;
+  list: IRoutinesList;
+  disabled: boolean;
   reload: () => void;
-  onBack: () => void;
+  warning: ReactNode;
 }
-
-const Detail = ({ machine, r, openRun, tick, reload, onBack }: IDetailProps) => {
-  const [tab, setTab] = useState<TTab>('history');
-  const [busy, setBusy] = useState<string | null>(null);
-  const [said, setSaid] = useState<string | null>(null);
-  const [menu, setMenu] = useState(false);
-  const runs = useRuns(machine, r.id, tick);
-  const st = statusOf(r);
-  const act = async (what: string, fn: () => Promise<unknown>, done: string) => {
-    setBusy(what);
-    setSaid(null);
+const Detail = ({ machine, r, list, run, disabled, reload, warning }: IDetail) => {
+  const [section, setSection] = useState<TSection | null>(null);
+  const scroll = useRef(0);
+  const [confirm, setConfirm] = useState(false);
+  const [posting, setPosting] = useState(false);
+  const [problem, setProblem] = useState('');
+  const [pending, setPending] = useState<string>();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const history = useRunHistory(machine, r.id, list);
+  const runs = history?.runs ?? [];
+  // Base UI owns the exit and unmount. Clearing the route should only
+  // close the popup. Keep its selection stable until the next open.
+  const dialog = confirm || run;
+  const [shown, setShown] = useState(dialog);
+  if (dialog && dialog !== shown) setShown(dialog);
+  const showingConfirmation = shown === true;
+  const current = runs.find((x) => x.id === shown);
+  const latest = runs[0];
+  const status = statusOf(r, latest);
+  const mode = modeOf(r);
+  const script = mode === 'script';
+  const waiting = !!pending && !runs.some((x) => x.id === pending);
+  const eventOnly = !!r.routine.workflow?.listen;
+  const blocked =
+    eventOnly ||
+    disabled ||
+    !r.enabled ||
+    status.busy ||
+    status.review ||
+    posting ||
+    waiting ||
+    !history ||
+    history.failed;
+  const action = tr(
+    !r.enabled
+      ? 'paused'
+      : status.review
+        ? 'blocked'
+        : eventOnly
+          ? 'eventOnly'
+          : status.busy || waiting
+            ? 'running'
+            : status.issue
+              ? 'repeat'
+              : mode === 'persistent'
+                ? 'checkNow'
+                : 'runNow',
+  );
+  const edit = () => startAutomationChat({ id: r.id, name: r.name });
+  const back = () => setSection(null);
+  const showConfirmation = () => {
+    setProblem('');
+    setConfirm(true);
+  };
+  const close = () => {
+    setConfirm(false);
+    if (run) openRoutine(r.id, undefined, true);
+  };
+  const execute = async () => {
+    if (blocked) return;
+    setPosting(true);
     try {
-      await fn();
-      setSaid(done);
-      reload();
+      const result = await runRoutine(machine, r.id);
+      if (result.queued) setPending(result.runId);
+      toast(join(tr(result.queued ? 'queued' : 'notQueued'), !result.queued && result.reason));
+      close();
     } catch (e) {
-      setSaid(String((e as Error)?.message ?? e));
+      setProblem(String((e as Error)?.message ?? e));
     } finally {
-      setBusy(null);
+      setPosting(false);
+      reload();
     }
   };
-  const save = (patch: Parameters<typeof patchRoutine>[2]) =>
-    act('save', () => patchRoutine(machine, r.id, patch), t('next.routines.saved'));
-  const running = runs?.some((x) => x.status === 'running' || x.status === 'queued') ?? false;
-
-  return (
-    <section className="hx-rt-det">
+  useLayoutEffect(() => {
+    const el = heading.current;
+    el?.focus({ preventScroll: true });
+    const scroller = el?.closest('.surface');
+    if (scroller) scroller.scrollTop = section ? 0 : scroll.current;
+  }, [section]);
+  const historyView = !history ? (
+    <p className="sub">{tr('loading')}</p>
+  ) : (
+    <>
+      {history.failed && <Button onClick={reload}>{tr('retryHistory')}</Button>}
+      {(!history.failed || !!runs.length) && (
+        <History runs={runs} script={script} inspect={(id) => openRoutine(r.id, id)} />
+      )}
+    </>
+  );
+  const primary = modelsOf(r)[0];
+  const steps = r.routine.workflow?.steps?.length ?? 0;
+  const chatId =
+    mode === 'persistent' &&
+    (runs.find((x) => x.conversationId)?.conversationId ||
+      (r.routine.context === 'continue' && r.routine.chatId));
+  const entry = (page: TSection, label: string, value: string) => (
+    <Tooltip label={tr(page + 'Tip')}>
       <button
         type="button"
-        className="hx-btn hx-rt-det__back"
-        data-variant="ghost"
-        data-size="sm"
-        onClick={onBack}
+        className="kv"
+        disabled={page === 'order' && disabled}
+        onClick={(e) => {
+          scroll.current = e.currentTarget.closest('.surface')?.scrollTop ?? 0;
+          setSection(page);
+        }}
       >
-        <Icon name="arrow-left" size="sm" />
-        {t('next.routines.all')}
+        <span className="key">{tr(label)}</span>
+        {page === 'order' && primary && (
+          <i className="hx-agent" data-agent={primary.provider} aria-hidden="true" />
+        )}
+        <span className="value">{value}</span>
+        <Icon name={page === 'rights' ? 'shield-check' : 'chevron-right'} />
       </button>
-      <div className="hx-rt-det__title">
-        <h1>{r.name}</h1>
-        <span className="hx-rt-pill" data-s={running ? 'running' : st}>
-          {running ? t('next.routines.pill.running') : t(`next.routines.pill.${st}`)}
-        </span>
-      </div>
-      <p className="hx-rt-det__when">
-        <b>{r.routine.words || r.trigger.schedule?.cron}</b>
-        {r.enabled && r.next[0] && <> · {t('next.routines.nextAt', { at: when(r.next[0]) })}</>}
-      </p>
-      {r.pausedReason && (
-        <div className="hx-rt-alert">
-          <Icon name="triangle-alert" size="sm" />
-          <span>{r.pausedReason}</span>
-        </div>
-      )}
-      <div className="hx-rt-det__acts">
-        <Button
-          variant="primary"
-          size="sm"
-          icon="play"
-          busy={busy === 'run'}
-          disabled={!r.enabled}
-          onClick={() => void act('run', () => runRoutine(machine, r.id), t('next.routines.queued'))}
-        >
-          {t('next.routines.runNow')}
-        </Button>
-        <Button
-          size="sm"
-          icon={r.enabled ? 'pause' : 'play'}
-          busy={busy === 'save'}
-          onClick={() => void save({ enabled: !r.enabled })}
-        >
-          {r.enabled ? t('next.routines.pause') : t('next.routines.resume')}
-        </Button>
-        <span className="hx-rt-more">
-          <button
-            type="button"
-            className="hx-btn"
-            data-variant="ghost"
-            data-size="sm"
-            aria-label={t('next.routines.more')}
-            aria-expanded={menu}
-            onClick={() => setMenu(!menu)}
-          >
-            <Icon name="ellipsis" size="sm" />
-          </button>
-          {menu && (
+    </Tooltip>
+  );
+  return (
+    <div className="wrap narrow">
+      <button type="button" className="back" onClick={() => (section ? back() : openRoutine())}>
+        <Icon name="arrow-left" size="sm" />
+        {section ? r.name : tr('title')}
+      </button>
+      {section ? (
+        <div className="section-page">
+          <h1 ref={heading} tabIndex={-1}>
+            {tr(section)}
+          </h1>
+          {warning}
+          {section === 'execution' && (
+            <Execution r={r} defaultModel={list.defaultModel} runs={runs} history={historyView} />
+          )}
+          {section === 'order' && (
+            <ModelPicker
+              machine={machine}
+              r={r}
+              list={list}
+              disabled={disabled}
+              back={back}
+              reload={reload}
+            />
+          )}
+          {(section === 'brief' || section === 'rights') && (
+            <Info
+              brief={section === 'brief'}
+              r={r}
+              defaultModel={list.defaultModel}
+              restrictions={list.capabilities?.restrictions}
+              disabled={disabled}
+              edit={edit}
+              swap={() => setSection(section === 'brief' ? 'rights' : 'brief')}
+            />
+          )}
+          {section === 'chats' && (
             <>
-              <div className="hx-rt-menu-veil" onClick={() => setMenu(false)} />
-              <div className="hx-rt-menu" role="menu">
-                {r.routine.chatId && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => goTo({ kind: ROUTE.chat, id: r.routine.chatId as string })}
-                  >
-                    <Icon name="message-square" size="sm" />
-                    <span>{t('next.routines.openChat')}</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    void navigator.clipboard?.writeText(`${window.location.origin}/routines/${r.id}`);
-                    setMenu(false);
-                    setSaid(t('next.routines.linkCopied'));
-                  }}
-                >
-                  <Icon name="link" size="sm" />
-                  <span>{t('next.routines.copyLink')}</span>
-                </button>
-                <hr />
-                <button
-                  type="button"
-                  role="menuitem"
-                  data-danger="true"
-                  onClick={() => {
-                    setMenu(false);
-                    if (window.confirm(t('next.routines.deleteAsk', { name: r.name }))) {
-                      void act('delete', () => deleteRoutine(machine, r.id), t('next.routines.deleted'));
-                    }
-                  }}
-                >
-                  <Icon name="trash-2" size="sm" />
-                  <span>{t('next.routines.delete')}</span>
-                </button>
-              </div>
+              <p className="page-note">{tr('chatsHint')}</p>
+              {!history || history.failed ? historyView : <Chats r={r} runs={runs} />}
             </>
           )}
-        </span>
-        {said && <span className="hx-rt-said">{said}</span>}
-      </div>
-
-      <div className="hx-rt-stats">
-        <div>
-          <small>{t('next.routines.stat.runs')}</small>
-          <b>{r.stats.runs}</b>
         </div>
-        <div>
-          <small>{t('next.routines.stat.ok')}</small>
-          <b>{r.stats.ok}</b>
-        </div>
-        <div>
-          <small>{t('next.routines.stat.quietFailed')}</small>
-          <b>
-            {r.stats.quiet} / {r.stats.failed}
-          </b>
-        </div>
-        <div>
-          <small>{t('next.routines.stat.model')}</small>
-          <b>{!r.model || r.model === 'default' || r.model === 'auto' ? 'Авто · цепочка' : r.model}</b>
-        </div>
-      </div>
-
-      <div className="hx-rt-tabs" role="tablist">
-        {(['history', 'settings', 'memory'] as const).map((k) => (
-          <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>
-            {t(`next.routines.tab.${k}`)}
-            {k === 'history' && runs && runs.length > 0 && <small>{runs.length}</small>}
-          </button>
-        ))}
-      </div>
-
-      {tab === 'history' && <History runs={runs} openRun={openRun} />}
-      {tab === 'settings' && <Settings r={r} busy={busy === 'save'} save={save} />}
-      {tab === 'memory' && (
-        <div className="hx-rt-mem">
-          {r.state?.trim() ? (
-            <pre>{r.state}</pre>
-          ) : (
-            <p className="hx-rt__note">{t('next.routines.memEmpty')}</p>
+      ) : (
+        <>
+          <div className="hero">
+            <Glyph r={r} />
+            <div>
+              <h1 ref={heading} tabIndex={-1}>
+                {r.name}
+              </h1>
+              <div className="line">{triggerOf(r)}</div>
+            </div>
+          </div>
+          {status.issue && (
+            <div className="alert" data-tone={status.tone}>
+              <Icon name={status.icon} />
+              <div>
+                <b>{status.text}</b>
+                <p>
+                  {status.review
+                    ? tr('reviewHint')
+                    : latest?.errorHint ||
+                      latest?.error ||
+                      latest?.result?.error ||
+                      latest?.result?.summary ||
+                      latest?.summary}
+                </p>
+              </div>
+            </div>
           )}
-          <p className="hx-rt__note">{t('next.routines.memHint')}</p>
-          {r.state?.trim() && (
-            <Button
-              size="sm"
-              variant="ghost"
-              icon="trash-2"
-              busy={busy === 'save'}
-              onClick={() => void save({ state: '' })}
-            >
-              {t('next.routines.memClear')}
+          {warning}
+          <p className="helptext preview">{summaryOf(r)}</p>
+          <div className="actions">
+            <Tooltip label={tr('editTip')}>
+              <Button variant="primary" icon="square-pen" disabled={disabled} onClick={edit}>
+                {tr('edit')}
+              </Button>
+            </Tooltip>
+            <Button icon={status.issue ? 'rotate-cw' : 'play'} disabled={blocked} onClick={showConfirmation}>
+              {action}
             </Button>
-          )}
-        </div>
+          </div>
+          <ReplyConsent machine={machine} r={r} disabled={disabled} />
+          <div className="overview">
+            {entry('execution', 'execution', tr('mode.' + mode))}
+            {!script && entry('order', 'set.model', modelText(r, list.defaultModel))}
+            {entry('rights', 'access', scopeOf(r))}
+            {entry(
+              'brief',
+              'brief',
+              join(
+                steps > 0 && plural(steps, 'next.routines.countSteps'),
+                !!r.routine.workflow?.format && tr('format'),
+                tr('instruction'),
+              ),
+            )}
+          </div>
+          <div className="row between activity">
+            <h2>{tr('activity')}</h2>
+            {!script && (
+              <button
+                type="button"
+                className="link sub"
+                onClick={(e) => {
+                  scroll.current = e.currentTarget.closest('.surface')?.scrollTop ?? 0;
+                  if (chatId) openChat(chatId);
+                  else setSection('chats');
+                }}
+              >
+                {tr(chatId ? 'openChat' : 'allChats')}
+              </button>
+            )}
+          </div>
+          {historyView}
+        </>
       )}
-    </section>
+      <Modal
+        open={!!dialog}
+        onClose={() => {
+          if (!posting) close();
+        }}
+        boxClass="hx-automation modal"
+        title={showingConfirmation ? action + '?' : tr('actions')}
+        lead={r.name}
+      >
+        {showingConfirmation ? (
+          <>
+            <p>{tr('confirm')}</p>
+            {problem && (
+              <div className="alert" role="alert" data-tone="fail">
+                {problem}
+              </div>
+            )}
+            <div className="row foot">
+              <Button disabled={posting} onClick={close}>
+                {tr('cancel')}
+              </Button>
+              <Button variant="primary" busy={posting} disabled={blocked} onClick={() => void execute()}>
+                {action}
+              </Button>
+            </div>
+          </>
+        ) : current ? (
+          <Report
+            key={current.id}
+            run={current}
+            script={script}
+            retry={
+              current.id === latest?.id &&
+              status.issue && (
+                <Button variant="primary" disabled={blocked} onClick={showConfirmation}>
+                  {action}
+                </Button>
+              )
+            }
+          />
+        ) : (
+          <p>{tr(!history ? 'loading' : history.failed ? 'historyFailed' : 'missingRun')}</p>
+        )}
+      </Modal>
+    </div>
   );
 };
 
-const History = ({ runs, openRun }: { runs: IRun[] | null; openRun?: string }) => {
-  const [open, setOpen] = useState<Record<string, boolean>>({});
-  const [deep, setDeep] = useState<Record<string, boolean>>({});
-  const days = useMemo(() => {
-    const out: { day: string; runs: IRun[] }[] = [];
-    for (const r of runs ?? []) {
-      const d = day(r.createdAt);
-      const last = out[out.length - 1];
-      if (last && last.day === d) last.runs.push(r);
-      else out.push({ day: d, runs: [r] });
-    }
-    return out;
-  }, [runs]);
-  if (runs === null) return <p className="hx-rt__note">{t('next.routines.loading')}</p>;
-  if (runs.length === 0) return <p className="hx-rt__note">{t('next.routines.noRuns')}</p>;
-  const first = runs[0]?.id;
+const Page = (props: IPageProps) => {
+  const { machine, id, onOpenDrawer } = props;
+  const { state, connection, reload } = useRoutines(machine);
+  const list = state.k === 'ready' ? state.v : null;
+  const all = list?.routines ?? [];
+  const current = all.find((r) => r.id === id);
+  const [issues, setIssues] = useState(false);
+  const [query, setQuery] = useState<string | null>(null);
+  const search = useRef<HTMLInputElement>(null);
+  const surface = useRef<HTMLDivElement>(null);
+  const indexTop = useRef(0);
+  useLayoutEffect(() => {
+    if (!id && surface.current) surface.current.scrollTop = indexTop.current;
+  }, [id]);
+  const searching = query !== null;
+  useLayoutEffect(() => {
+    if (searching) search.current?.focus();
+  }, [searching]);
+  const attention = all.filter((r) => statusOf(r).issue);
+  const rows = (issues ? attention : all).filter((r) =>
+    r.name.toLowerCase().includes(query?.trim().toLowerCase() || ''),
+  );
+  const offline = connection === 'offline';
+  const disabled = connection !== 'online';
+  const warning = offline && (
+    <div className="alert" data-tone="warn" role="status">
+      <Icon name="wifi-off" />
+      <div>
+        <b>{tr('offline')}</b>
+        <p>{tr('offlineHint')}</p>
+      </div>
+      <Button onClick={reload}>{tr('retry')}</Button>
+    </div>
+  );
   return (
-    <div className="hx-rt-hist">
-      {days.map((d) => (
-        <div key={d.day}>
-          <div className="hx-rt-day">{d.day}</div>
-          {d.runs.map((run) => {
-            const s = runState(run.status, run.outcome);
-            const res = run.result ?? {};
-            const isOpen =
-              open[run.id] ?? (run.id === openRun || (run.id === first && !openRun && s !== 'queued'));
-            const summary =
-              res.summary ||
-              run.summary ||
-              (s === 'failed' ? run.errorHint || res.error || run.error : '') ||
-              outcomeWords(s);
-            const actualModel = run.actualModel || res.model || '';
-            const costLabel =
-              run.costMicros && run.costMicros > 0 ? `$${(run.costMicros / 1_000_000).toFixed(3)}` : '';
-            const fails = (res.checks ?? []).filter((c) => !c.ok);
-            const passed = (res.checks ?? []).filter((c) => c.ok).length;
-            const sum = [
-              res.checks && res.checks.length > 0
-                ? t('next.routines.checksOf', { n: String(passed), of: String(res.checks.length) })
-                : '',
-              res.delivered && res.delivered.length > 0
-                ? t('next.routines.sentTo', { to: res.delivered.join(', ') })
-                : '',
-            ]
-              .filter(Boolean)
-              .join(' · ');
-            const isDeep = deep[run.id] ?? s === 'running';
-            return (
-              <div key={run.id}>
-                <button
-                  type="button"
-                  className="hx-rt-ev"
-                  data-open={isOpen}
-                  onClick={() => setOpen({ ...open, [run.id]: !isOpen })}
+    <div className="hx-automation page">
+      <div
+        className="surface"
+        ref={surface}
+        key={id || ''}
+        onScroll={(e) => {
+          if (!id) indexTop.current = e.currentTarget.scrollTop;
+        }}
+      >
+        <RoundButton
+          className="mobile"
+          variant="ghost"
+          icon="panel-left"
+          label={tr('menu')}
+          onClick={onOpenDrawer}
+        />
+        {state.k === 'loading' ? (
+          <LaunchPending>
+            <AppLaunch app="routines" />
+          </LaunchPending>
+        ) : state.k === 'failed' ? (
+          <div className="blank">
+            <LaunchFailed />
+            <b>{tr('offTitle')}</b>
+            <p>{state.error}</p>
+            <Button onClick={reload}>{tr('retry')}</Button>
+          </div>
+        ) : id ? (
+          current && list ? (
+            <Detail
+              {...props}
+              r={current}
+              list={list}
+              disabled={disabled}
+              reload={reload}
+              warning={warning}
+            />
+          ) : (
+            <div className="blank">
+              <b>{tr('missing')}</b>
+              <Button onClick={() => openRoutine()}>{tr('title')}</Button>
+            </div>
+          )
+        ) : (
+          <div className="wrap index-wrap">
+            <div className="row between">
+              <h1>{tr('title')}</h1>
+              <Tooltip label={tr('createTip')}>
+                <Button
+                  className="new"
+                  variant="primary"
+                  icon="plus"
+                  aria-label={tr('create')}
+                  disabled={disabled}
+                  onClick={() => startAutomationChat()}
                 >
-                  <time>{hm(run.createdAt)}</time>
-                  <span className="hx-rt-ev__ic" data-s={s}>
-                    <Icon name={RUN_ICON[s]} size="sm" />
-                  </span>
-                  <span className="hx-rt-ev__t">
-                    <b>{outcomeWords(s)}.</b> <span>{summary}</span>
-                  </span>
-                  <span className="hx-rt-ev__m">
-                    {[
-                      res.manual ? t('next.routines.manual') : '',
-                      run.errorCode && s === 'failed' ? run.errorCode : '',
-                      actualModel,
-                      costLabel,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                    <Icon name="chevron-right" size="sm" />
-                  </span>
-                </button>
-                {isOpen && (
-                  <div className="hx-rt-x">
-                    {(res.summary || (res.artifacts?.length ?? 0) > 0) && (
-                      <div className="hx-rt-result">
-                        {res.summary && <p>{res.summary}</p>}
-                        {(res.artifacts?.length ?? 0) > 0 && (
-                          <div className="hx-rt-arts">
-                            {res.artifacts?.map((a, i) => (
-                              <a
-                                key={i}
-                                className="hx-file"
-                                href={a.url || undefined}
-                                target="_blank"
-                                rel="noreferrer"
-                              >
-                                <span className="hx-file__ico" data-tone="accent">
-                                  <Icon name={ART_ICON[a.kind] ?? 'file-text'} />
-                                </span>
-                                <span className="hx-file__text">
-                                  <span className="hx-file__name">{a.title}</span>
-                                  <span className="hx-file__meta">
-                                    {[artLabel(a.kind), a.meta].filter(Boolean).join(' · ')}
-                                  </span>
-                                </span>
-                              </a>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    )}
-                    {(fails.length > 0 || (s === 'failed' && (res.error || run.error))) && (
-                      <div className="hx-rt-fails">
-                        {fails.map((c, i) => (
-                          <div key={i} className="hx-rt-check" data-ok="false">
-                            <Icon name="circle-x" size="sm" />
-                            <div>
-                              {c.label}
-                              {c.out && <div className="hx-rt-out">{c.out}</div>}
-                            </div>
-                          </div>
-                        ))}
-                        {fails.length === 0 && (
-                          <div className="hx-rt-check" data-ok="false">
-                            <Icon name="circle-x" size="sm" />
-                            <div>{res.error || run.error}</div>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                    <div className="hx-rt-sumline">
-                      <span>{sum}</span>
-                      <span className="hx-spacer" />
+                  <span className="newlabel">{tr('create')}</span>
+                </Button>
+              </Tooltip>
+            </div>
+            {warning}
+            {!all.length ? (
+              <div className="blank">
+                <b>{tr('emptyTitle')}</b>
+                {tr('emptyText')}
+              </div>
+            ) : (
+              <>
+                <div className="row tools">
+                  {searching ? (
+                    <input
+                      ref={search}
+                      type="search"
+                      className="find"
+                      placeholder={tr('find')}
+                      aria-label={tr('find')}
+                      value={query}
+                      onChange={(e) => setQuery(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') {
+                          e.preventDefault();
+                          setQuery(null);
+                        }
+                      }}
+                    />
+                  ) : (
+                    <>
                       <button
                         type="button"
-                        className="hx-rt-link"
-                        onClick={() => setDeep({ ...deep, [run.id]: !isDeep })}
+                        className="choice"
+                        aria-pressed={!issues}
+                        onClick={() => setIssues(false)}
                       >
-                        {isDeep ? t('next.routines.hideSteps') : t('next.routines.showSteps')}
+                        {tr('all')} <span>{all.length}</span>
                       </button>
-                      {run.conversationId && (
-                        <button
-                          type="button"
-                          className="hx-rt-link"
-                          data-strong="true"
-                          onClick={() => goTo({ kind: ROUTE.chat, id: run.conversationId as string })}
-                        >
-                          <Icon name="message-square" size="sm" />
-                          {t('next.routines.inChat')}
-                        </button>
-                      )}
-                    </div>
-                    {isDeep && <Steps run={run} />}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      ))}
-    </div>
-  );
-};
-
-const Steps = ({ run }: { run: IRun }) => {
-  const res = run.result ?? {};
-  const s = runState(run.status, run.outcome);
-  const manual = run.fingerprint.startsWith('manual:');
-  return (
-    <div className="hx-rt-steps">
-      <Step
-        icon="clock"
-        ok
-        t={manual ? t('next.routines.step.manual') : t('next.routines.step.slot')}
-        m={when(run.createdAt)}
-      />
-      <Step
-        icon="server"
-        ok={Boolean(run.dispatchedAt)}
-        t={
-          run.dispatchedAt
-            ? t('next.routines.step.machine', { m: run.machineId ?? '' })
-            : t('next.routines.step.waiting')
-        }
-        m={run.dispatchedAt ? when(run.dispatchedAt) : ''}
-      />
-      <Step
-        icon={s === 'running' ? 'loader-circle' : 'sparkles'}
-        ok={s === 'running' ? null : Boolean(run.finishedAt)}
-        t={t('next.routines.step.agent', { model: res.model ?? '' })}
-        m={run.finishedAt ? when(run.finishedAt) : ''}
-      />
-      {(res.checks?.length ?? 0) > 0 && (
-        <div className="hx-rt-step">
-          <Icon name="list-checks" size="sm" />
-          <div>
-            <span>{t('next.routines.step.checks')}</span>
-            {res.checks?.map((c, i) => (
-              <div key={i} className="hx-rt-check" data-ok={c.ok}>
-                <Icon name={c.ok ? 'circle-check' : 'circle-x'} size="sm" />
-                <div>
-                  {c.label}
-                  {c.out && <div className="hx-rt-out">{c.out}</div>}
+                      <button
+                        type="button"
+                        className="choice"
+                        aria-pressed={issues}
+                        onClick={() => setIssues(true)}
+                      >
+                        {tr('issues')}{' '}
+                        <span className={attention.length ? 'attention' : 'quiet'}>{attention.length}</span>
+                      </button>
+                    </>
+                  )}
+                  <RoundButton
+                    variant="ghost"
+                    icon={searching ? 'x' : 'search'}
+                    label={tr(searching ? 'closeSearch' : 'find')}
+                    onClick={() => setQuery(searching ? null : '')}
+                  />
                 </div>
-              </div>
-            ))}
+                <div className="list" data-filter={issues}>
+                  {rows.map((r) => (
+                    <Row key={r.id} r={r} offline={offline} />
+                  ))}
+                  {!rows.length && (
+                    <div className="blank">
+                      <b>{tr(issues && !query ? 'fine' : 'notFound')}</b>
+                      {tr(issues && !query ? 'noIssues' : 'findHint')}
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
           </div>
-        </div>
-      )}
-      <Step
-        icon="send"
-        ok={res.delivered ? res.delivered.length > 0 : null}
-        t={t('next.routines.step.delivery')}
-        m={
-          res.delivered && res.delivered.length > 0
-            ? res.delivered.join(', ')
-            : t('next.routines.step.onlyChat')
-        }
-      />
-    </div>
-  );
-};
-
-const Step = ({ icon, ok, t: title, m }: { icon: TIconName; ok: boolean | null; t: string; m: string }) => (
-  <div className="hx-rt-step" data-ok={ok === null ? 'none' : ok}>
-    <Icon name={icon} size="sm" />
-    <div>
-      <span>{title}</span>
-      {m && <small>{m}</small>}
-    </div>
-  </div>
-);
-
-interface ISettingsProps {
-  r: IRoutine;
-  busy: boolean;
-  save: (patch: Parameters<typeof patchRoutine>[2]) => Promise<void>;
-}
-
-const Settings = ({ r, busy, save }: ISettingsProps) => {
-  const spec = r.routine;
-  const chans = new Set(spec.delivery.channels ?? []);
-  const setSpec = (next: Partial<typeof spec>) => void save({ routine: { ...spec, ...next } });
-  const toggle = (c: TChannel) => {
-    const n = new Set(chans);
-    if (n.has(c)) n.delete(c);
-    else n.add(c);
-    setSpec({ delivery: { ...spec.delivery, channels: CHANNELS.filter((x) => n.has(x)) } });
-  };
-  return (
-    <div className="hx-rt-set" aria-busy={busy}>
-      <div className="hx-rt-words">
-        <Icon name="sparkles" size="sm" />
-        <span>{t('next.routines.wordsHint')}</span>
-      </div>
-      <Sec title={t('next.routines.set.what')} hint={t('next.routines.set.whatHint')}>
-        <div className="hx-rt-prompt">{r.promptTemplate}</div>
-      </Sec>
-      <Sec title={t('next.routines.set.when')} hint={r.trigger.schedule?.tz || 'Europe/Moscow'}>
-        <div className="hx-rt-kv">
-          <span>{t('next.routines.set.schedule')}</span>
-          <b>{spec.words || r.trigger.schedule?.cron}</b>
-          <code>{r.trigger.schedule?.cron}</code>
-        </div>
-        <div className="hx-rt-kv">
-          <span>{t('next.routines.set.next')}</span>
-          <span>{r.next.length > 0 ? r.next.map(when).join(', ') : '—'}</span>
-        </div>
-        <div className="hx-rt-kv">
-          <span>{t('next.routines.set.ends')}</span>
-          <span>
-            {spec.once ? t('next.routines.set.once') : spec.until ? spec.until : t('next.routines.set.never')}
-          </span>
-        </div>
-      </Sec>
-      <Sec title={t('next.routines.set.where')} hint={t('next.routines.set.whereHint')}>
-        <span>{r.machineId || t('next.routines.set.auto')}</span>
-      </Sec>
-      <Sec title={t('next.routines.set.model')} hint={t('next.routines.set.modelHint')}>
-        <div className="hx-rt-seg" role="radiogroup">
-          {MODELS.map((m) => (
-            <button
-              key={m || 'default'}
-              type="button"
-              role="radio"
-              aria-checked={(r.model || '') === m}
-              onClick={() => void save({ model: m || 'default' })}
-            >
-              {m || t('next.routines.modelDefault')}
-            </button>
-          ))}
-        </div>
-      </Sec>
-      <Sec title={t('next.routines.set.checks')} hint={t('next.routines.set.checksHint')}>
-        {(spec.checks?.length ?? 0) === 0 ? (
-          <span className="hx-rt__note">{t('next.routines.set.noChecks')}</span>
-        ) : (
-          spec.checks?.map((c, i) => (
-            <div key={i} className="hx-rt-check" data-ok="none">
-              <Icon name="list-checks" size="sm" />
-              <div>{c.label || `${c.kind}${c.value ? `: ${c.value}` : ''}`}</div>
-            </div>
-          ))
         )}
-      </Sec>
-      <Sec title={t('next.routines.set.result')} hint={t('next.routines.set.resultHint')}>
-        <div className="hx-rt-seg" role="radiogroup">
-          {WHENS.map((w) => (
-            <button
-              key={w}
-              type="button"
-              role="radio"
-              aria-checked={(spec.delivery.when ?? 'changed') === w}
-              onClick={() => setSpec({ delivery: { ...spec.delivery, when: w } })}
-            >
-              {t(`next.routines.when.${w}`)}
-            </button>
-          ))}
-        </div>
-        <div className="hx-rt-chans">
-          {CHANNELS.map((c) => (
-            <label key={c} className="hx-rt-chan">
-              <input
-                type="checkbox"
-                checked={chans.has(c)}
-                disabled={c === 'file' && !spec.delivery.file}
-                onChange={() => toggle(c)}
-              />
-              <span>{t(`next.routines.chan.${c}`)}</span>
-              {c === 'file' && spec.delivery.file && <code>{spec.delivery.file}</code>}
-            </label>
-          ))}
-        </div>
-      </Sec>
-      <Sec
-        title={t('next.routines.set.autonomy')}
-        hint={t(`next.routines.autonomy.${spec.autonomy ?? 'read'}.hint`)}
-      >
-        <div className="hx-rt-seg" role="radiogroup">
-          {AUTONOMIES.map((a) => (
-            <button
-              key={a}
-              type="button"
-              role="radio"
-              aria-checked={(spec.autonomy ?? 'read') === a}
-              onClick={() => setSpec({ autonomy: a })}
-            >
-              {t(`next.routines.autonomy.${a}`)}
-            </button>
-          ))}
-        </div>
-      </Sec>
+      </div>
+      {!id && !!rows.length && (
+        <Legend active={rows.some((r) => r.last?.some((d) => marks[runKind(d)][0] === 'b'))} />
+      )}
     </div>
   );
 };
 
-const Sec = ({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) => (
-  <div className="hx-rt-sec">
-    <div className="hx-rt-sec__h">
-      <b>{title}</b>
-      {hint && <small>{hint}</small>}
-    </div>
-    <div className="hx-rt-sec__b">{children}</div>
-  </div>
-);
-
+const RoutinesPage = (props: IPageProps) => <Page key={props.machine} {...props} />;
 export default RoutinesPage;

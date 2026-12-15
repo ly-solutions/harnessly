@@ -56,7 +56,7 @@ export const alertsDue = (
   if (view?.state === 'ready') {
     for (const { kind, window } of windowsOf(view.limits, nowSec)) {
       const steps = ALERT_STEPS[kind];
-      if (!steps) continue;
+      if (!steps || window.resetUnknown) continue;
       const left = leftOf(window);
       const step = stepOf(left, steps);
       if (step === null) continue;

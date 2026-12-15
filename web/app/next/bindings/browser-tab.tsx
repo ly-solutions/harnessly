@@ -101,6 +101,7 @@ const BrowserTab = ({ conv, tab, onChange, onNewTab }: IBrowserTabProps) => {
   }
   const [slot, setSlot] = useState<{
     key: string;
+    portSession?: string;
     src: string | null;
     error: string | null;
     slot: number | null;
@@ -184,17 +185,29 @@ const BrowserTab = ({ conv, tab, onChange, onNewTab }: IBrowserTabProps) => {
           return;
         }
         const neighbours = target.kind === 'port' && list !== null ? neighboursOf(list, target.port) : [];
-        return openPreview(conv.machineId, target, slotNo, at.path, neighbours).then((opened) => {
-          if (alive)
-            setSlot({
-              key: asked,
-              src: opened.enterUrl,
-              error: null,
-              slot: slotNo,
-              nonce: opened.nonce,
-              origin: opened.origin,
-            });
-        });
+        // Only this tab may offer its previous path slot. A restarted server gets a cold cache.
+        const portSession =
+          target.kind === 'port'
+            ? JSON.stringify([conv.machineId, target.port, list?.find((p) => p.port === target.port)?.pid])
+            : undefined;
+        const previous =
+          portSession === undefined
+            ? undefined
+            : ((was?.portSession === portSession && was.slot === slotNo ? was.origin : null) ?? '');
+        return openPreview(conv.machineId, target, slotNo, at.path, neighbours, undefined, previous).then(
+          (opened) => {
+            if (alive)
+              setSlot({
+                key: asked,
+                src: opened.enterUrl,
+                portSession: opened.byPath ? portSession : undefined,
+                error: null,
+                slot: slotNo,
+                nonce: opened.nonce,
+                origin: opened.origin,
+              });
+          },
+        );
       })
       .catch((failure: Error) => {
         if (!alive) return;

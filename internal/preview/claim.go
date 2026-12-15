@@ -35,7 +35,8 @@ type Claim struct {
 	Carried bool
 	// PathPrefix is the slot's path on the page's own origin when the slot goes by path (<appBase>/__pv/<n>, a
 	// standalone runtime's preview without origins of its own); "" for a slot origin of its own. SlotOrigin ends with it.
-	PathPrefix string
+	PathPrefix  string
+	WatchStatic bool
 }
 
 // CookieTag names a target in its cookies on the slot host, so targets taking turns in a slot never share cookies.
@@ -165,6 +166,9 @@ func parseClaim(payload *jsvalue.Object, local bool) (*Claim, bool) {
 		return nil, false
 	}
 	c := &Claim{Sub: sub, Target: target, SlotOrigin: slot, PortSlots: slots, PathPrefix: prefix}
+	if prefix != "" && target.Kind == "port" {
+		c.WatchStatic, _ = field(payload, "watchStatic").(bool)
+	}
 	if raw, present := payload.Get("parentOrigin"); present {
 		parent, ok := raw.(string)
 		if !ok || !originOK(parentOriginRe, parent) {

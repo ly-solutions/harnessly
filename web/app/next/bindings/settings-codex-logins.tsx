@@ -15,12 +15,66 @@ import {
   type ICodexLogins,
 } from '@/next/features/settings/codex-logins-api';
 import CodexLoginsGroup, { CodexLoginCard } from '@/next/features/settings/codex-logins-group';
-import LimitsLine from '@/next/features/limits/limits-line';
+import { CodexUsage } from '@/next/features/settings/codex-usage';
+import { SetButton } from '@/next/features/settings/rows';
+import { useMachine } from '@/next/stores/machines';
+import { goTo, HOME } from '@/next/routes/routes';
+import {
+  newChatChoiceStore,
+  newChatMachineStore,
+  newChatProjectStore,
+  resetHome,
+} from '@/next/stores/new-chat';
+import { firstChoice, pickerAgents, withModel, type IPickerAgent } from '@/next/features/composer/agents';
+import { readLastChoice } from '@/next/features/composer/start-choice';
+import type { ProviderLimits } from '@/next/features/limits/model';
 import { profileLimitsOf, type MachineLimits } from '@/next/features/limits/model';
 import { isRefused, type TAnswerOutcome } from '@/next/features/settings/platform-answer';
 import { t } from '@/next/i18n';
 import type { AgentAccount, MachineId } from '@/next/protocol/v2';
 import { noteCodexMain } from '@/next/stores/codex-main';
+
+export const CodexAccountUsage = ({
+  machine,
+  profile,
+  limits,
+}: {
+  machine: MachineId;
+  profile?: string;
+  limits: ProviderLimits | null;
+}) => {
+  const view = useMachine(machine);
+  const routes = pickerAgents(view?.machine.agents ?? []).filter(
+    (a) =>
+      a.available &&
+      a.models.length &&
+      ((a.provider === 'codex' && (a.profile ?? null) === (profile ?? null)) ||
+        (a.provider === 'claude' && a.profile === (profile ? 'gpt-' + profile : 'gpt'))),
+  );
+  const start = (a: IPickerAgent) => {
+    const last = readLastChoice();
+    const model = a.models.find((m) => m.id === last?.model);
+    const choice = last && model ? withModel(last, a, model) : firstChoice(a);
+    newChatProjectStore.set(null);
+    newChatMachineStore.set(machine);
+    resetHome();
+    newChatChoiceStore.set({ machine, choice });
+    goTo(HOME);
+  };
+  return (
+    <CodexUsage limits={limits}>
+      {routes.length > 0 && (
+        <div className="hx-codex-usage__actions">
+          {routes.map((a) => (
+            <SetButton key={a.provider} tone="ghost" onClick={() => start(a)}>
+              {t('next.limits.startWith', { cli: a.provider === 'codex' ? 'Codex CLI' : 'Claude Code' })}
+            </SetButton>
+          ))}
+        </div>
+      )}
+    </CodexUsage>
+  );
+};
 
 const accountOf = (login: ICodexLogin): AgentAccount =>
   login.account === ''
@@ -54,8 +108,12 @@ const CodexLoginRow = ({ machine, login, limits, reload }: ICodexLoginRowProps) 
       onMain={(main) => change(setCodexLoginMain(machine, login.id, main))}
       onLogout={flow.onLogout}
       left={
-        limits !== null && login.account !== '' ? (
-          <LimitsLine limits={profileLimitsOf(limits, login.profile)} />
+        login.account !== '' ? (
+          <CodexAccountUsage
+            machine={machine}
+            profile={login.profile}
+            limits={limits ? profileLimitsOf(limits, login.profile) : null}
+          />
         ) : undefined
       }
     >

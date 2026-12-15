@@ -5,6 +5,7 @@
  */
 import * as functions from './bridge-core';
 import { installPathMode } from './bridge-path';
+import { watchStaticPage } from './bridge-watch';
 
 const script = document.currentScript;
 const parentOrigin = script?.getAttribute('data-parent') ?? null;
@@ -18,10 +19,12 @@ const core = {
 
 // A slot by path: the page runs sandboxed on an opaque origin under the slot's prefix (bridge-path.ts).
 const prefix = script?.getAttribute('data-prefix') ?? '';
+const version = script?.getAttribute('data-watch');
+if (prefix && version) watchStaticPage(prefix, version);
 if (prefix) installPathMode(window, document, prefix);
 else functions.installCookieShim(document, core, cookieTag);
 try {
-  functions.installDevtools(window, document, core, devtools);
+  functions.installDevtools(window, document, core, devtools, prefix);
 } catch {
   // The page works without its DevTools record.
 }

@@ -16,19 +16,41 @@ import type {
 } from '../../../org/api/machines';
 import { useOrg } from '../../../org/context';
 import { useLoad } from '../../../org/hooks';
+import { useNotifications } from '../../notifications';
+import { isConfirmation } from '../../notification-model';
 import { seatsOn } from '../../flag';
 import { useNow } from '../../../lib/hooks';
 import { applyOverlay, countByServers, machineSignals, sizeText } from './calc';
 
 const POLL_MS = 3_000;
 
+const useConfirmations = (list: MachinesList | null) => {
+  const { items } = useNotifications();
+  return useMemo(() => {
+    if (!list) return null;
+    const pending = new Map(
+      items
+        .filter((n) => isConfirmation(n) && n.orgId && n.canOpenMachine && n.canTrust)
+        .map((n) => [n.machineId, n]),
+    );
+    if (!pending.size) return list;
+    const groups = list.groups.map((group) => ({
+      ...group,
+      machines: group.machines.map((m) => {
+        const n = pending.get(m.id);
+        return n ? { ...m, trustRequest: { requester: n.requester, reminder: n.reminder, at: n.at } } : m;
+      }),
+    }));
+    return { ...list, groups };
+  }, [items, list]);
+};
+
 export const useMachineList = () => {
   const { scope, shell } = useOrg();
   const slug = scope.kind === 'org' ? 'all' : scope.tenant.slug;
   const loaded = useLoad(
     (api) => api.machinesList(shell.org.slug, { scope: slug }),
-    [shell.org.slug, slug],
-    'machines',
+    [shell.org.slug, slug, shell.viewer.id, shell.viewer.role],
   );
   const [over, setOver] = useState<Record<string, OrgMachine>>({});
   // A fresh answer already knows what the card changed: drop the laid-over copies (while rendering, not after).
@@ -44,18 +66,18 @@ export const useMachineList = () => {
     return seats ? countByServers(list) : list;
   }, [loaded.data, over, seats]);
   const patch = useCallback((m: OrgMachine) => setOver((o) => ({ ...o, [m.id]: m })), []);
-  return { data, error: loaded.error, reload: loaded.reload, refresh: loaded.refresh, patch };
+  return {
+    data: useConfirmations(data),
+    error: loaded.error,
+    reload: loaded.reload,
+    refresh: loaded.refresh,
+    patch,
+  };
 };
 
 /** How many machines of the open scope need a person's step: the count beside «Машины» in the menu. */
 export const useMachineAttention = (): number => {
-  const { scope, shell } = useOrg();
-  const slug = scope.kind === 'org' ? 'all' : scope.tenant.slug;
-  const loaded = useLoad(
-    (api) => api.machinesList(shell.org.slug, { scope: slug }),
-    [shell.org.slug, slug],
-    'machines',
-  );
+  const loaded = useMachineList();
   const now = useNow(60_000);
   return useMemo(
     () => (loaded.data ? machineSignals(loaded.data.groups, now).length : 0),

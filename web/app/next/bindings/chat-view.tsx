@@ -34,6 +34,7 @@ import { useChatHandoff } from '@/next/bindings/chat-handoff';
 import DesktopMode from '@/next/features/chat-move/desktop-mode';
 import ChatDesktopPermissions from '@/next/features/chat/desktop-permissions';
 import { useChatMove } from '@/next/bindings/chat-move';
+import { useConnectChat } from '@/next/bindings/connect-chat';
 import { inheritedMrs } from '@/next/bindings/inherited-mrs';
 import { liftedByTurn, useInheritedMade } from '@/next/bindings/inherited-made';
 import MovedNote from '@/next/features/chat-move/moved-note';
@@ -72,6 +73,7 @@ import { convOfRef, parsePeer, PeerActions, type IPeerActions } from '@/next/fea
 import { AskSource, type IAskSource } from '@/next/features/asks/parse';
 import { AppViewHost, type IAppViewHost } from '@/next/features/app-views/host';
 import PostedCards from '@/next/features/app-views/posted';
+import { AutomationWidget } from '@/next/bindings/automation-chat';
 import { RoutineResultCard, RoutineStartCard } from '@/next/features/app-views/routines-app/cards';
 import { useIsRunChat } from '@/next/features/app-views/routines-app/store';
 import { RewindActions, type IRewindActions } from '@/next/features/chat/rewind';
@@ -187,6 +189,7 @@ const ChatView = ({
   useRecoverFinishedTurn(machine, conv, connection?.k === 'live', record?.lastTurn);
   const handoff = useChatHandoff(machine, conv, record);
   const move = useChatMove(machine, conv);
+  const connectSheet = useConnectChat(machine, conv);
   const hasOlderTurns = (feed?.beforeTurnId ?? null) !== null;
   const items = useMemo(
     () => (read ? [...withOrigin(read, handoff.origin, handoff.originTurn, hasOlderTurns)] : pendingItems),
@@ -537,6 +540,7 @@ const ChatView = ({
                                     enterAfter={feed?.subscribedAt ?? openedAt}
                                     machineName={machineView?.machine.name ?? machine}
                                     workingSince={workingSince}
+                                    compacting={agentState?.k === 'working' && agentState.compacting}
                                     terminalStop={terminalStop}
                                     goalReached={goalReached}
                                     limit={
@@ -550,6 +554,7 @@ const ChatView = ({
                                     terminalFailure={
                                       <>
                                         <PostedCards />
+                                        <AutomationWidget machine={machine} chat={conv} />
                                         {runChat && <RoutineResultCard machine={machine} chat={conv} />}
                                         <TerminalFailureCard
                                           failure={record?.terminalFailure ?? null}
@@ -628,13 +633,13 @@ const ChatView = ({
                                         <>
                                           <BeforeTurnGates conv={conv} renderGate={renderGate} />
                                           <ChatDesktopPermissions
-                                            key={`${machine}/${conv}`}
+                                            key={`permissions:${machine}/${conv}`}
                                             machine={machine}
                                             machineName={machineView?.machine.name ?? machine}
                                             conversation={conv}
                                           />
                                           <ChatDesktopRequests
-                                            key={`${machine}/${conv}`}
+                                            key={`requests:${machine}/${conv}`}
                                             machine={machine}
                                             conversation={conv}
                                           />
@@ -664,6 +669,7 @@ const ChatView = ({
       </ChatLinks.Provider>
       {handoff.sheets}
       {move.sheet}
+      {connectSheet}
       {sharing && (
         <FileShare
           machine={machine}

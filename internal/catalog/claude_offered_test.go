@@ -44,3 +44,23 @@ func TestClaudeOfferedWithoutStateFile(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 }
+
+func TestClaudeLiveCatalog(t *testing.T) {
+	live := &ClaudeCatalog{}
+	cfg := LaunchConfig{ClaudeDir: t.TempDir(), ClaudeLive: live}
+	n := len(cfg.Launch("claude").Models)
+	if !live.Update(`{"type":"control_response","response":{"request_id":"catalog","subtype":"success","response":{"models":[{"value":"default"},{"value":"third-party"},{"value":"claude-new","displayName":"New","supportedEffortLevels":["high","unknown"]},{"value":"claude-new"}]}}}`) {
+		t.Fatal("no models")
+	}
+	if live.Update("broken") {
+		t.Fatal("broken response accepted")
+	}
+	got := cfg.Launch("claude")
+	if len(got.Models) != n+1 || got.Models[n].Label != "New" || len(got.Models[n].Efforts) != 1 || got.Models[n].Efforts[0] != "high" {
+		t.Fatalf("models: %v", got.Models)
+	}
+	live.Clear()
+	if len(cfg.Launch("claude").Models) != n {
+		t.Fatal("kept the previous login")
+	}
+}

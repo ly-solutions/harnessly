@@ -260,7 +260,8 @@ func (l *Library) serveLibrary(w http.ResponseWriter, r *http.Request, port int)
 			send(w, 500, "text/plain; charset=utf-8", []byte("Internal error"), false)
 		}
 	}()
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+	// What a page shows is longer than an address may be: it comes in the body.
+	if r.Method != http.MethodGet && r.Method != http.MethodHead && !(r.Method == http.MethodPost && r.URL.Path == statePath) {
 		send(w, 405, "text/plain; charset=utf-8", []byte("Method not allowed"), false, "Allow", "GET, HEAD")
 		return
 	}
@@ -319,7 +320,9 @@ func (l *Library) serveLibrary(w http.ResponseWriter, r *http.Request, port int)
 		l.serveEvents(w, r, id, head)
 		return
 	case statePath, logPath:
-		if r.Header.Get("Sec-Fetch-Site") != "same-origin" {
+		// The preview proxy marks fetches from its keyed opaque sandbox.
+		// A web page cannot set a Sec- header on the loopback server.
+		if r.Header.Get("Sec-Fetch-Site") != "same-origin" && r.Header.Get("Sec-Preview-Sandbox") != "1" {
 			send(w, 403, "text/plain; charset=utf-8", []byte("Forbidden"), head)
 			return
 		}
@@ -328,7 +331,13 @@ func (l *Library) serveLibrary(w http.ResponseWriter, r *http.Request, port int)
 			return
 		}
 		if pathname == statePath {
-			l.RecordState(id, searchPtr(q, "s"))
+			said := searchPtr(q, "s")
+			if r.Method == http.MethodPost {
+				raw, _ := io.ReadAll(io.LimitReader(r.Body, stateMax+1))
+				text := string(raw)
+				said = &text
+			}
+			l.recordPageState(controlKeys(id, q.Get("chat"), q.Get("board")), said)
 		} else {
 			// A batch of timeline events (`e`) rides the same request as a log line.
 			l.RecordLiveLog(id, searchPtr(q, "k"), searchPtr(q, "p"), searchPtr(q, "m"))
@@ -486,9 +495,38 @@ func withClientOf(source, id string, video bool) string {
 	return withClientAt(source, id, video, scriptPath)
 }
 
+// kitSeed wraps the starter comment in the kit provider. The provider can
+// occupy the whole canvas even when the agent has not authored any content.
+// A standalone component (including a TSX page) can be the entire design,
+// so only treat the provider as empty when the starter comment is still there.
+var kitScaffold = regexp.MustCompile(`^<x-import component-from-global-scope="[^"]+">\s*</x-import>$`)
+
+func buildingBoard(source string) bool {
+	if !strings.Contains(source, "<x-dc") {
+		return false
+	}
+	if BlankBoardHTML(source) {
+		return true
+	}
+	const marker = "<!-- The board's markup goes here."
+	if !strings.Contains(source, marker) {
+		return false
+	}
+	main := boardMainRe.FindStringSubmatch(source)
+	return main != nil && strings.Contains(main[1], marker) &&
+		kitScaffold.MatchString(strings.TrimSpace(htmlCommentRe.ReplaceAllString(main[1], "")))
+}
+
 // withClientAt is withClientOf with the board script at src (its address with a version, Library.clientSrc).
 func withClientAt(source, id string, video bool, src string) string {
-	tag := resourcesFor(source) + `<script data-artifact="` + id + `" src="` + src + `"></script>`
+	mark := ""
+	if video {
+		mark = ` data-video="1"`
+	} else if buildingBoard(source) {
+		// The initial scaffold is a valid document, but it isn't the agent's result.
+		mark = ` data-building="1"`
+	}
+	tag := resourcesFor(source) + `<script data-artifact="` + id + `"` + mark + ` src="` + src + `"></script>`
 	if video {
 		tag += `<script src="` + videoRuntimePath + `"></script>`
 	}

@@ -229,3 +229,13 @@ describe('useCanvasZoom', () => {
     }
   });
 });
+
+it('lets the loader topic index scroll without panning the canvas', () => {
+  const { area } = setup();
+  const guide = document.createElement('section');
+  guide.className = 'hx-site-load';
+  area.append(guide);
+  const start = area.style.getPropertyValue('--zy');
+  expect(wheel(guide, { deltaY: 40 }).defaultPrevented).toBe(false);
+  expect(area.style.getPropertyValue('--zy')).toBe(start);
+});
