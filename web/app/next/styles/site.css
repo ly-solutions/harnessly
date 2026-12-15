@@ -2269,6 +2269,10 @@
   inset: 0;
   z-index: 5;
 }
+.hx-site__loading-layer > .hx-launch {
+  height: 100%;
+  background: var(--hx-bg-window);
+}
 .hx-site__loading-layer:empty {
   display: none;
 }

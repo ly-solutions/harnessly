@@ -103,6 +103,8 @@ import {
 import { useDomBridge } from '@/next/features/designly/use-dom-bridge';
 import TourAnchor, { TOUR_ANCHOR } from '@/next/features/tour/tour-anchor';
 import { useTourStep } from '@/next/features/tour/use-tour-step';
+import AppLaunch from '@/next/ui/app-launch';
+import { useFrameLaunch } from '@/next/ui/launch-window';
 import SiteLoader, { SiteHeld, SiteLoadError } from '@/next/features/designly/site-loader';
 import { askPageView, pageViewer, readBoardView, type TBoardView } from '@/next/features/designly/page-view';
 import { ALIVE, readAlive, useFrameAlive } from '@/next/features/designly/frame-alive';
@@ -538,6 +540,13 @@ export interface ICommentsLayerSlot {
    *  set. Absent, the layer asks the page itself. */
   anchors?: { store: IAnchorStore; set: (items: IAnchorItem[]) => void };
 }
+
+// A deliberate reload gets the Studio splash, not the creation guide. Keep the
+// iframe mounted so it can finish loading while the illustration is visible.
+const BoardReload = ({ loading }: { loading: boolean }) => {
+  const hold = useFrameLaunch('board', loading, true);
+  return loading || hold ? <AppLaunch app="designly" /> : null;
+};
 
 const SiteView = ({
   title,
@@ -1606,6 +1615,12 @@ const SiteView = ({
     };
   });
 
+  const [manualReload, setManualReload] = useState<string | null>(null);
+  const reloadBoard = (hard: boolean) => {
+    if (!guest) setManualReload(JSON.stringify([tab, pagePath, reloadKey + 1]));
+    onReload(hard);
+  };
+  const manual = manualReload === JSON.stringify([tab, pagePath, reloadKey]);
   const frameKey = `${src}#${reloadKey}`;
   // Something else than the board in the frame: it opens anew by itself, and the machine's journal says so.
   // A browser refusal also fires load. Only managed boards promise a reply from their runtime.
@@ -1691,8 +1706,8 @@ const SiteView = ({
         if (!latestDom.current.inspect) return false;
         latestDom.current.setInspect(false);
       },
-      'site.reload': () => latestReload.current(false),
-      'site.hardReload': () => latestReload.current(true),
+      'site.reload': () => reloadBoard(false),
+      'site.hardReload': () => reloadBoard(true),
     },
     keys,
   );
@@ -1833,7 +1848,7 @@ const SiteView = ({
   const guide = !blocked && (creatingFirst || (editing && !keepSaved && !stage?.busy));
 
   const canvasLoader =
-    loaderHost && keepSaved && loading && !blocked
+    loaderHost && keepSaved && !manual && loading && !blocked
       ? createPortal(<SiteLoader stage={loadStage} editing />, loaderHost)
       : null;
   // The page the followed link was on, while it is still the step back in the history.
@@ -1903,7 +1918,7 @@ const SiteView = ({
         id: 'reload',
         icon: 'rotate-cw',
         label: t('next.site.reload'),
-        pick: closing(() => onReload(false)),
+        pick: closing(() => reloadBoard(false)),
       },
       // The phone's bar has the chat in the place of the comment's button.
       phoneChat &&
@@ -2002,7 +2017,7 @@ const SiteView = ({
         icon: 'eraser',
         label: t('next.site.hardReload'),
         kbd: hardKey ?? undefined,
-        pick: closing(() => onReload(true)),
+        pick: closing(() => reloadBoard(true)),
       },
       // The zoom pill hidden from its own menu comes back from here.
       pillHidden && !pane && !phone
@@ -2158,6 +2173,9 @@ const SiteView = ({
         data-phone={compact}
         data-run={stage?.run ?? 'idle'}
         data-waiting={unavailable}
+        data-sinopia-loading={
+          loading && !blocked && !creatingFirst && !keepSaved && !pane && !guest ? '' : undefined
+        }
         data-pick={pick}
         data-full={full}
         data-dev={dev}
@@ -2209,7 +2227,7 @@ const SiteView = ({
                     className="hx-head-btn hx-tipped hx-browser__reload"
                     aria-label={t('next.site.reloadBoard')}
                     aria-busy={loading || creatingFirst}
-                    onClick={() => onReload(false)}
+                    onClick={() => reloadBoard(false)}
                   >
                     <Icon name="rotate-cw" />
                     <span className="hx-tip" data-pos="below" data-align="start">
@@ -2567,25 +2585,29 @@ const SiteView = ({
                   />
                 )}
                 <div className="hx-site__loading-layer" ref={setLoaderHost}>
-                  {(creatingFirst || blocked || (loading && !keepSaved)) && (
-                    <SiteLoader
-                      stage={loadStage}
-                      editing={editing && !creatingFirst}
-                      publicView={!!guest}
-                      progressKey={guideStorageKey}
-                      onboarding={guide}
-                      failure={
-                        blocked
-                          ? {
-                              title: codeIssue ? t('next.site.failed') : failure.title,
-                              reason: codeIssue ? t('next.site.loadIssue.code') : failure.reason,
-                              ...reporting,
-                              repair: codeIssue?.blank ? repair : undefined,
-                              onRetry: retry.retry,
-                            }
-                          : null
-                      }
-                    />
+                  {manual && !blocked && !creatingFirst && !clock.slow ? (
+                    <BoardReload key={reloadKey} loading={loading} />
+                  ) : (
+                    (creatingFirst || blocked || (loading && !keepSaved)) && (
+                      <SiteLoader
+                        stage={loadStage}
+                        editing={editing && !creatingFirst}
+                        publicView={!!guest}
+                        progressKey={guideStorageKey}
+                        onboarding={guide}
+                        failure={
+                          blocked
+                            ? {
+                                title: codeIssue ? t('next.site.failed') : failure.title,
+                                reason: codeIssue ? t('next.site.loadIssue.code') : failure.reason,
+                                ...reporting,
+                                repair: codeIssue?.blank ? repair : undefined,
+                                onRetry: retry.retry,
+                              }
+                            : null
+                        }
+                      />
+                    )
                   )}
                 </div>
                 {codeIssue && !blocked && !loading && (

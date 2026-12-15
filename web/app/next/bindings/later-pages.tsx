@@ -94,7 +94,19 @@ export const DesignlyView: Later<typeof DesignlyViewModule> = later(
   loadDesignly,
   <AppLaunch app="designly" />,
 );
-export const DesignlySite: Later<typeof DesignlySiteModule> = later(loadDesignlySite);
+export const DesignlySite: Later<typeof DesignlySiteModule> = (props) => (
+  <LazyView
+    load={loadDesignlySite}
+    props={props}
+    fallback={
+      <div data-sinopia-loading="" style={{ display: 'contents' }}>
+        {FALLBACK}
+      </div>
+    }
+    title={t('next.load.screen')}
+    size="page"
+  />
+);
 export const KitPage: Later<typeof KitPageModule> = later(() => import('@/next/bindings/kit-page'));
 export const InviteAccept: Later<typeof InviteAcceptModule> = later(
   () => import('@/next/features/designly/access/invite-accept'),

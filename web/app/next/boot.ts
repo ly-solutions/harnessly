@@ -28,6 +28,7 @@ import { batch, createStore } from '@/next/core/store';
 import { startOutbox } from '@/next/commands/messages';
 import {
   httpMeSource,
+  initialPrefsPending,
   loadMe,
   meStore,
   personKey,
@@ -306,6 +307,7 @@ export function bootNext(o: BootOptions = {}): Promise<BootState> {
     }
     setMeSource(o.me ?? httpMeSource());
     // The person's choices kept in the browser follow the settings from here (stores/synced-prefs.ts).
+    initialPrefsPending.set(true);
     startPrefsSync();
     if (gone()) return bootStore.get();
     // what the last page read of the person draws now, the live answers replace it when they come.
@@ -314,7 +316,9 @@ export function bootNext(o: BootOptions = {}): Promise<BootState> {
     const shownMachines = hint ? keptMachines() : null;
     // The person's machines are asked alongside me: one after the other cost the first screen a round trip.
     const machinesAsked = loadMachines(gone);
-    const meAsked = loadMe();
+    const meAsked = loadMe().finally(() => {
+      if (!gone()) initialPrefsPending.set(false);
+    });
     if (shownMachines) {
       startMachines(shownMachines, shownMe?.settings.defaultMachine ?? null, o, gone);
       void settleMe(meAsked, mine, openKV);

@@ -83,13 +83,14 @@ export const findModelEntry = (agents: readonly IPickerAgent[], key: string): IQ
   return { key, agent, model };
 };
 
-/** Resolve quick-access entries against the currently available agents, falling back to defaults when none match. */
+/** Never substitute defaults for a personal list. A machine may still be sending its catalog;
+ *  the full list and editor remain available when none of the saved models exist here. */
 export const resolveQuickEntries = (
   agents: readonly IPickerAgent[],
   saved: readonly string[] | null,
   currentKey: string | null,
 ): IQuickEntry[] => {
-  const source = saved && saved.length > 0 ? saved : defaultQuickKeys(agents, currentKey);
+  const source = saved ?? defaultQuickKeys(agents, currentKey);
   const resolved: IQuickEntry[] = [];
   const seen = new Set<string>();
   for (const key of source) {
@@ -100,11 +101,7 @@ export const resolveQuickEntries = (
       resolved.push(entry);
     }
   }
-  if (resolved.length > 0) return resolved;
-  // Saved keys all disappeared (e.g. switched machine): show defaults for this machine.
-  return defaultQuickKeys(agents, currentKey)
-    .map((key) => findModelEntry(agents, key))
-    .filter((entry): entry is IQuickEntry => entry !== null);
+  return resolved;
 };
 
 /** Split a provider's models into primary and older versions when a provider lists many models. */

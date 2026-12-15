@@ -1829,7 +1829,7 @@ button.hx-project__add {
 }
 
 /* Chats started by one prompt on several models: the prompt names the group, each chat below it is a model. */
-.hx-launch {
+.hx-sidebar-launch {
   margin: 6px var(--hx-space-2) 0;
   overflow: hidden;
   color: var(--hx-fg-3);

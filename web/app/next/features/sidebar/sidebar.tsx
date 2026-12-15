@@ -1177,7 +1177,7 @@ const Sidebar = ({
       if (!chat.launch || list[i - 1]?.launch?.id === chat.launch.id) return row;
       return (
         <Fragment key={chat.id}>
-          <div className="hx-launch" title={chat.launch.prompt}>
+          <div className="hx-sidebar-launch" title={chat.launch.prompt}>
             {chat.launch.prompt}
           </div>
           {row}

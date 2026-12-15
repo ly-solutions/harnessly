@@ -224,7 +224,7 @@ html:has(.hx-app) body {
     .hx-item__fold,
     .hx-nav__add,
     .hx-snote,
-    .hx-launch,
+    .hx-sidebar-launch,
     .hx-folder-more,
     .hx-people__text
   ) {

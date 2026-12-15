@@ -15,6 +15,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/imagecard"
 	"github.com/ly-solutions/harnessly/internal/jscompat"
 	"github.com/ly-solutions/harnessly/internal/jsvalue"
+	"github.com/ly-solutions/harnessly/internal/outputs"
 	"github.com/ly-solutions/harnessly/internal/wire"
 )
 
@@ -565,6 +566,12 @@ func (s *codexState) responseItem(p *jsvalue.Object, ts float64) []*jsvalue.Obje
 			// Code mode: the script calls the real tools, so the entry says which ones.
 			d := codemode.Describe(input)
 			name, summary, images, commands = d.Tool, d.Summary, d.Images, d.Commands
+			// A file check and its hand-over often share a script. Keep the delivery
+			// tool visible to both the feed and the sources index. The result still
+			// has to contain the delivery record before either can show the file.
+			if i := slices.IndexFunc(d.MixedTools, outputs.IsDeliverTool); i >= 0 {
+				name = d.MixedTools[i]
+			}
 		}
 		call := codexEntry("tool-call", ts, "toolUseId", callID, "toolName", name,
 			"summary", summary, "status", status)

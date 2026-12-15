@@ -5,7 +5,7 @@ import { LOAD_STAGE } from '@/next/features/designly/site-load';
 import '@/next/styles/site.css';
 
 const SiteWait = () => (
-  <div className="hx-site-wait">
+  <div className="hx-site-wait" data-sinopia-loading="">
     <SiteLoader stage={LOAD_STAGE.opening} />
   </div>
 );

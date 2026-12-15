@@ -561,7 +561,7 @@ func (s *Service) runQwen(ctx context.Context, j *job, pl plan, tg target) error
 			}
 		case "speech":
 			if out.Audio.URL != "" {
-				parsed.URLs = []string{out.Audio.URL}
+				parsed.URLs = []string{qwenSpeechURL(out.Audio.URL)}
 				parsed.Ext = ".mp3"
 			}
 		case "transcribe":
@@ -621,4 +621,14 @@ func (s *Service) waitQwen(ctx context.Context, j *job, tg target, id string) (q
 		}
 		delay = min(delay*3/2, maxDelay)
 	}
+}
+
+// Qwen returns signed HTTP links for its Singapore speech bucket. Upgrade
+// only that origin and keep the signed path and query byte-for-byte intact.
+func qwenSpeechURL(raw string) string {
+	const prefix = "http://dashscope-result-sgp.oss-ap-southeast-1.aliyuncs.com/"
+	if strings.HasPrefix(raw, prefix) {
+		return "https://" + raw[len("http://"):]
+	}
+	return raw
 }

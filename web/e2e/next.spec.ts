@@ -1751,8 +1751,19 @@ test('10. a new design opens with its chat; an edit picked on its page goes to t
       (window as unknown as { kept?: boolean }).kept = true;
     });
   await expect.poll(kept).toBe(true);
+  const boardLaunch = section.locator('.hx-site__loading-layer .hx-launch[data-app="designly"]');
   await page.keyboard.press('Control+r');
+  await expect(boardLaunch).toBeVisible();
+  await expect(boardLaunch).toHaveCSS('opacity', '1');
   await expect.poll(kept, { timeout: 15_000 }).toBe(false);
+  await expect(page.frameLocator('.hx-site__iframe').locator('h1')).toBeVisible();
+  await expect(boardLaunch).toHaveCount(0);
+
+  // A browser reload, unlike the editor shortcut, starts with index.html itself.
+  await page.reload({ waitUntil: 'commit' });
+  await expect(page.locator('#hl-boot[data-sinopia] .hx-launch-paper')).toBeVisible();
+  await expect(page.locator('#hl-boot .b-stage')).toBeHidden();
+  await expect(page.locator('#hl-boot')).toHaveCount(0);
   await expect(page.frameLocator('.hx-site__iframe').locator('h1')).toBeVisible();
   const bounds = await section.boundingBox();
   if (!bounds) throw new Error('no site');

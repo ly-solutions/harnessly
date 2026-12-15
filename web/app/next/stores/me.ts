@@ -220,6 +220,8 @@ export function httpMeSource(fallback: MeSource = localMeSource()): MeSource {
   };
 }
 
+// A kept profile can draw the shell, but its choices may predate edits from another device.
+export const initialPrefsPending = createStore(false);
 export const meStore = createStore<MeState>({ k: 'loading' });
 export const useMe = (): MeState => useStore(meStore);
 

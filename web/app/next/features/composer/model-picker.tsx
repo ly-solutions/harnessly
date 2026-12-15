@@ -11,6 +11,8 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
+import { useStore } from '@/next/core/store';
+import { initialPrefsPending } from '@/next/stores/me';
 import {
   agentKey,
   AGY_ADVANCED_MODES,
@@ -520,8 +522,9 @@ const ModelPicker = ({
     writeVendorPrefs(provider, next);
     setVendorPrefs((all) => ({ ...all, [provider]: next }));
   };
+  const prefsPending = useStore(initialPrefsPending);
   const [savedQuick, setSavedQuick] = useState<string[] | null>(() => loadQuickModels());
-  useEffect(() => {
+  useLayoutEffect(() => {
     const onStorage = (e: StorageEvent) => {
       if (e.key === QUICK_MODELS_STORAGE_KEY) setSavedQuick(loadQuickModels());
     };
@@ -838,8 +841,8 @@ const ModelPicker = ({
         ? agent.models.map((m) => ({ key: quickModelKey(agent, m.id), agent, model: m }))
         : [];
     }
-    return resolveQuickEntries(listed, savedQuick, currentQuickKey);
-  }, [singleAgentOnly, agent, listed, savedQuick, currentQuickKey]);
+    return prefsPending ? [] : resolveQuickEntries(listed, savedQuick, currentQuickKey);
+  }, [singleAgentOnly, agent, listed, savedQuick, currentQuickKey, prefsPending]);
 
   const quickKeySet = useMemo(() => new Set(quickEntries.map((e) => e.key)), [quickEntries]);
   const addableEntries = useMemo(() => {
@@ -1644,7 +1647,7 @@ const ModelPicker = ({
                     <Icon name="chevron-left" size="sm" />
                   </button>
                   <span>{t('next.picker.modelTitle')}</span>
-                  {!singleAgentOnly && (
+                  {!singleAgentOnly && !prefsPending && (
                     <button
                       type="button"
                       className="hx-pk__back hx-pk__hd-end"
@@ -1657,6 +1660,11 @@ const ModelPicker = ({
                   )}
                 </div>
 
+                {!singleAgentOnly && prefsPending && (
+                  <div className="hx-picker__hint" role="status">
+                    {t('next.settings.loading')}
+                  </div>
+                )}
                 <div role="listbox" aria-label={t('next.picker.modelTitle')}>
                   {quickEntries.map((entry, idx) =>
                     renderModelRow(entry.agent, entry.model, idx, !singleAgentOnly),

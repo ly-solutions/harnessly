@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { flush } from '@/next/core/store';
+import { initialPrefsPending } from '@/next/stores/me';
+import { QUICK_MODELS_STORAGE_KEY } from '@/next/features/composer/quick-models';
 import ModelPicker from '@/next/features/composer/model-picker';
 import {
   catalogNote,
@@ -269,6 +272,32 @@ describe('a handoff from the picker', () => {
     defaultEffort: 'high',
   };
   const codex: IPickerAgent = { ...agent, provider: 'codex', name: 'Codex', short: 'Codex', models: [gpt] };
+
+  it('waits for live preferences and the saved model instead of flashing stale or default choices', () => {
+    localStorage.setItem(QUICK_MODELS_STORAGE_KEY, JSON.stringify(['claude:opus']));
+    initialPrefsPending.set(true);
+    const props = { value: choice(), locked: false, onChange: vi.fn() };
+    const view = render(<ModelPicker {...props} agents={[agent]} />);
+    const rows = () => view.container.querySelector('[role=listbox]')?.textContent;
+    try {
+      act(() => view.container.querySelector<HTMLButtonElement>('.hx-model')?.click());
+      act(() => view.container.querySelector<HTMLButtonElement>('.hx-picker__center')?.click());
+      expect(rows()).toBe('');
+      act(() => {
+        localStorage.setItem(QUICK_MODELS_STORAGE_KEY, JSON.stringify(['codex:' + gpt.id]));
+        window.dispatchEvent(new StorageEvent('storage', { key: QUICK_MODELS_STORAGE_KEY }));
+        initialPrefsPending.set(false);
+        flush();
+      });
+      expect(rows()).toBe('');
+      view.rerender(<ModelPicker {...props} agents={[agent, codex]} />);
+      expect(rows()).toContain(gpt.label);
+      expect(rows()).not.toContain('Opus');
+    } finally {
+      initialPrefsPending.set(false);
+      localStorage.removeItem(QUICK_MODELS_STORAGE_KEY);
+    }
+  });
 
   it('offers the other agent’s models as a handoff, and the chat’s own as the switch they were', () => {
     const onChange = vi.fn();

@@ -397,7 +397,13 @@ func (c *Config) codexHook(r *http.Request, body any) (int, any, http.Header) {
 	}
 	payload := fields(body)
 	t := codex.ProcessHook(payload)
-	_, cliState, applied := c.Keeper.ApplyHookMeta(codex.ProviderID, session, hookMeta(t.Meta))
+	meta := hookMeta(t.Meta)
+	// Background Codex threads share the terminal but have no rollout of their own.
+	// An explicit start with its own rollout can switch the foreground conversation.
+	if t.SessionInfo != nil && t.Meta.JSONLPath != nil && t.Meta.SessionID != nil {
+		meta.StartRollout = codex.SessionIDFromPath(*t.Meta.JSONLPath) == *t.Meta.SessionID
+	}
+	_, cliState, applied := c.Keeper.ApplyHookMeta(codex.ProviderID, session, meta)
 	if !applied {
 		return http.StatusNoContent, nil, nil
 	}
