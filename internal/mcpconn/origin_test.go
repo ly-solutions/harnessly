@@ -11,10 +11,10 @@ func TestSetupRedirectOrigin(t *testing.T) {
 	defer other.Close()
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/" {
-			http.Redirect(w, r, "/next", 302)
+			http.Redirect(w, r, "/next", http.StatusFound)
 			return
 		}
-		http.Redirect(w, r, other.URL, 302)
+		http.Redirect(w, r, other.URL, http.StatusFound)
 	}))
 	defer s.Close()
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, s.URL, nil)
@@ -26,7 +26,7 @@ func TestSetupRedirectOrigin(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer res.Body.Close()
-	if res.Request.URL.Path != "/next" || res.StatusCode != 302 {
+	if res.Request.URL.Path != "/next" || res.StatusCode != http.StatusFound {
 		t.Fatal(res.StatusCode)
 	}
 }
