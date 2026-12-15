@@ -8,6 +8,7 @@ import { parseTimePlace } from '@/next/features/pane/file-place';
 import Icon from '@/next/ui/icon';
 import Tooltip from '@/next/ui/tooltip';
 import { t } from '@/next/i18n';
+import Wave from '@/next/features/pane/media/audio-wave';
 import MediaTrack from '@/next/features/pane/media/media-track';
 import { useAudioWave, WAVE_MAX_SECONDS } from '@/next/features/pane/media/use-audio-wave';
 import {
@@ -91,21 +92,6 @@ const Control = ({ icon, label, keys, on, onClick }: IControlProps) => (
       <Icon name={icon} size="sm" />
     </button>
   </Tooltip>
-);
-
-const Wave = ({ peaks, played }: { peaks: number[] | null; played?: boolean }) => (
-  <svg
-    className="hx-media__wave"
-    data-played={played ? 'true' : undefined}
-    viewBox={`0 0 ${peaks?.length ?? 1} 40`}
-    preserveAspectRatio="none"
-    aria-hidden="true"
-  >
-    {peaks?.map((peak, bar) => {
-      const height = Math.max(1.5, peak * 38);
-      return <rect key={bar} x={bar + 0.15} y={20 - height / 2} width={0.7} height={height} rx={0.3} />;
-    })}
-  </svg>
 );
 
 const MediaPlayer = ({

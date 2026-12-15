@@ -261,12 +261,24 @@ describe('what a turn made', () => {
     const turn = item([delivered]);
     turn.turn.pictures = ['/media/clip.mp4', delivered.ref];
     const { container } = render(
-      <OutputsContext value={{ shown: SHOWN_BY_DEFAULT, viewUrl: (p) => '/view' + p }}>
+      <OutputsContext
+        value={{ shown: SHOWN_BY_DEFAULT, viewUrl: (p) => '/view' + p, downloadUrl: (p) => '/save' + p }}
+      >
         <Outputs item={turn} />
       </OutputsContext>,
     );
     expect(container.querySelector('video[controls]')?.getAttribute('src')).toBe('/view/media/clip.mp4');
-    expect(container.querySelectorAll('audio[controls]')).toHaveLength(1);
+    expect(container.querySelectorAll('audio')).toHaveLength(1);
+    expect(screen.getAllByText('Voice reply')).toHaveLength(1);
+    expect(container.querySelector('.hx-audio-result a[download]')?.getAttribute('href')).toBe(
+      '/save/media/reply',
+    );
+    const audio = container.querySelector('audio')!;
+    Object.defineProperty(audio, 'duration', { value: 71.8 });
+    fireEvent.durationChange(audio);
+    fireEvent.change(screen.getByRole('slider'), { target: { value: '38' } });
+    expect(audio.currentTime).toBe(38);
+    expect(screen.getByText('0:38 / 1:12')).toBeTruthy();
     expect(container.querySelector('audio')?.getAttribute('src')).toBe('/view/media/reply');
     expect(container.querySelector('img')).toBeNull();
   });
