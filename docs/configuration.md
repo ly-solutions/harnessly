@@ -435,6 +435,7 @@ Run only trusted cells. The machine agent treats notebook routes as terminal acc
 | `RUNTIME_CONNECTION_ADAPTERS_FILE`, `RUNTIME_DOC_ADAPTERS_FILE`, `RUNTIME_DOCUMENT_READER_PACKAGES`, `RUNTIME_MEMORY_ADAPTERS_FILE` | [connection adapters](connection-adapters.md), [document adapters](doc-adapters.md), [memory adapters](memory-adapters.md) |
 | `RUNTIME_MEMORY_LOCAL_FOLDERS`, `RUNTIME_MEMORY_SYNC_URL`, `AGENT_HUB_MEMORY` | [memory sync](hub/memory-sync.md) |
 | `RUNTIME_DELEGATE_FULL_CONTEXT` | [orchestration](agents/orchestration.md) |
+| `RUNTIME_CONNECT_URL`, `RUNTIME_CONNECT_RELEASES`, `RUNTIME_CONNECT_DOWNLOAD` | [Harnessly Connect](connect.md): the address a computer reaches the runtime at, the GitHub repository of the app's releases (default `ly-solutions/harnessly-connect`), a folder of release files instead |
 | `RUNTIME_IMAGEGEN_BIN`, `AGENT_EVAL_TOOL_DIRS`, `AGENT_EVAL_WORKSPACE`, `AGENT_HUB_EVAL` | [agent evals](agent-evals.md), [hub evals](hub/eval.md) |
 | `RUNTIME_DATA_MOVE`, `RUNTIME_DATA_MOVE_DELAY` | [the data move to the hub](migrations/0001-data-to-hub.md) |
 | `RUNTIME_UPDATE_MODE`, `RUNTIME_UPDATE_INTERVAL`, `RUNTIME_UPDATE_MIN_GAP`, `RUNTIME_DISK_ROOTS`, `RUNTIME_ENV_SETUP`, `AGENT_CLI_LOGINS_FILE`, `AGENT_HUB_SETUP` | [the machine](hub/machine.md) |
