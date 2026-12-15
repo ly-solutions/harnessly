@@ -245,6 +245,30 @@ func (c *chats) remove(id string) error {
 	return nil
 }
 
+func (c *chats) readAttachment(chat, file string) ([]byte, error) {
+	if !idRe.MatchString(chat) || !idRe.MatchString(file) {
+		return nil, os.ErrInvalid
+	}
+	root, err := os.OpenRoot(filepath.Join(c.dir, "files"))
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	info, err := root.Lstat(chat)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, os.ErrInvalid
+	}
+	dir, err := root.OpenRoot(chat)
+	if err != nil {
+		return nil, err
+	}
+	defer dir.Close()
+	return dir.ReadFile(file)
+}
+
 // keepFile writes an attachment's bytes next to its chat.
 func (c *chats) keepFile(chat, file string, data []byte) error {
 	dir := filepath.Join(c.dir, "files", chat)

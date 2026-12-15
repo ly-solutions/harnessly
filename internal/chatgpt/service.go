@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net"
 	"net/http"
-	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -228,7 +227,7 @@ func (s *Service) FileOf(chat, file string) ([]byte, string, string, error) {
 	for _, m := range ch.Messages {
 		for _, f := range m.Files {
 			if f.ID == file {
-				b, err := os.ReadFile(s.chats.filePath(chat, f.ID))
+				b, err := s.chats.readAttachment(chat, f.ID)
 				if err != nil {
 					return nil, "", "", fail(CodeNotFound, http.StatusNotFound, "")
 				}
@@ -627,7 +626,7 @@ func (s *Service) itemOf(chat string, m Message) (inputItem, bool) {
 		parts = append(parts, contentPart{Type: "input_text", Text: m.Text})
 	}
 	for _, f := range m.Files {
-		b, err := os.ReadFile(s.chats.filePath(chat, f.ID))
+		b, err := s.chats.readAttachment(chat, f.ID)
 		if err != nil {
 			continue
 		}
