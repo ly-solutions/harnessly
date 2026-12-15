@@ -1,3 +1,5 @@
+//go:build linux
+
 // connect-chat starts an agent whose chat lives on a Harnessly Connect device. The device's folder is mounted here
 // (FUSE) and shown at its own path (/Users/masha/proj, /c/Users/m/proj) in a bubblewrap view of this machine where
 // everything else stays in place; the agent starts there with its Bash going to the device (connect-bash), and the
