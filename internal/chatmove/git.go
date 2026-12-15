@@ -183,7 +183,10 @@ func Find(ctx context.Context, roots []string, key string) []*Repo {
 }
 
 func hasCommit(ctx context.Context, repo, commit string) bool {
-	_, err := git(ctx, repo, "cat-file", "-e", commit+"^{commit}")
+	if !validCommit(commit) {
+		return false
+	}
+	_, err := git(ctx, repo, "cat-file", "-e", "--", commit+"^{commit}")
 	return err == nil
 }
 
@@ -238,7 +241,7 @@ var errWorktree = errors.New("chatmove: the worktree was not made")
 // AddWorktree makes the worktree of the move off the repository at the commit, on a branch of its own, and returns the
 // folder the conversation starts in. Making it twice for the same name returns the same folder.
 func AddWorktree(ctx context.Context, repo *Repo, name, commit, relDir string) (string, error) {
-	if unsafeRel(relDir) || !validCommit(commit) || strings.ContainsAny(name, "/\\ ") || name == "" {
+	if unsafeRel(relDir) || !validCommit(commit) || strings.ContainsAny(name, "/\\ ") || !filepath.IsLocal(name) || name == "." {
 		return "", errWorktree
 	}
 	dir := filepath.Join(repo.Root, ".worktrees", name)
@@ -248,7 +251,7 @@ func AddWorktree(ctx context.Context, repo *Repo, name, commit, relDir string) (
 	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 		return "", errors.Join(errWorktree, err)
 	}
-	if _, err := git(ctx, repo.Root, "worktree", "add", "-b", "agent/"+name, dir, commit); err != nil {
+	if _, err := git(ctx, repo.Root, "worktree", "add", "-b", "agent/"+name, "--", dir, commit); err != nil {
 		return "", errors.Join(errWorktree, err)
 	}
 	return withRel(dir, relDir), nil

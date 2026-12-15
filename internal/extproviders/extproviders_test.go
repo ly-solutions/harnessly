@@ -449,3 +449,19 @@ func TestPortableAccountsKeepKeysBoundAndOwnedBySource(t *testing.T) {
 		t.Fatal("source lost key")
 	}
 }
+
+func TestProviderCustomClientDoesNotFollowRedirects(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			t.Error("unexpected second request")
+			return
+		}
+		http.Redirect(w, r, "/other", http.StatusFound)
+	}))
+	defer srv.Close()
+	p := Prober{Client: srv.Client()}
+	status, _, err := p.do(context.Background(), "GET", srv.URL, http.Header{}, nil)
+	if err != nil || status != http.StatusFound || p.Client.CheckRedirect != nil {
+		t.Fatalf("status %d err %v", status, err)
+	}
+}

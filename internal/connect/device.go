@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -452,6 +453,59 @@ func mergeEnv(base []string, over map[string]string) []string {
 	return out
 }
 
+var mirrorName = regexp.MustCompile(`^(snapshot-[A-Za-z0-9._-]+\.sh|claude-[0-9a-f]+-cwd)$`)
+
+func (d *Device) mirror(path string) (*os.Root, string, error) {
+	name, ok := strings.CutPrefix(path, TmpToken+"/")
+	if !ok || !mirrorName.MatchString(name) || !filepath.IsLocal(name) {
+		return nil, "", os.ErrInvalid
+	}
+	root, err := os.OpenRoot(d.tmp)
+	return root, name, err
+}
+
+func (d *Device) writeMirror(file File) error {
+	if len(file.Data) > maxFileBytes {
+		return os.ErrInvalid
+	}
+	root, name, err := d.mirror(file.Path)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	// Replace the entry instead of truncating an existing link.
+	if err := root.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	f, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(file.Data)
+	return errors.Join(err, f.Close())
+}
+
+func (d *Device) readMirror(path string) ([]byte, error) {
+	root, name, err := d.mirror(path)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	st, err := root.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !st.Mode().IsRegular() || st.Size() > maxFileBytes {
+		return nil, os.ErrInvalid
+	}
+	f, err := root.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(io.LimitReader(f, maxFileBytes+1))
+}
+
 // local turns a path carrying TmpToken into the device's own.
 func (d *Device) local(p string) string {
 	return strings.ReplaceAll(p, TmpToken, toShellPath(d.tmp))
@@ -477,16 +531,14 @@ func (d *Device) start(l *devLink, id uint64, m Msg) {
 		fail(shellMissing())
 		return
 	}
-	cwd := fromShellPath(m.Cwd)
-	if st, err := os.Stat(cwd); err != nil || !st.IsDir() {
+	cwd, valid := devicePath(m.Cwd)
+	if st, err := os.Stat(cwd); !valid || err != nil || !st.IsDir() {
 		fail(fmt.Sprintf("на устройстве %q нет папки %s", d.Cfg.Name, m.Cwd))
 		return
 	}
 	for _, f := range m.FilesIn {
-		path := fromShellPath(d.local(f.Path))
-		_ = os.MkdirAll(filepath.Dir(path), 0o700)
-		if err := os.WriteFile(path, f.Data, 0o600); err != nil {
-			fail("не записать " + path + ": " + err.Error())
+		if err := d.writeMirror(f); err != nil {
+			fail("не записать " + f.Path + ": " + err.Error())
 			return
 		}
 	}
@@ -534,7 +586,7 @@ func (d *Device) start(l *devLink, id uint64, m Msg) {
 		flush()
 		var files []File
 		for _, path := range m.FilesOut {
-			raw, err := os.ReadFile(fromShellPath(d.local(path)))
+			raw, err := d.readMirror(path)
 			if err == nil && len(raw) <= maxFileBytes {
 				files = append(files, File{Path: path, Data: raw})
 			}

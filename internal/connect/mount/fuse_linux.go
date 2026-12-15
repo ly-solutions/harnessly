@@ -47,7 +47,10 @@ func New(c *Client, root string) *FS {
 
 func (f *FS) p(name string) string { return path.Join(f.Root, name) }
 
-func (f *FS) do(req connect.FSReq) *connect.FSResp { return f.C.Do(&req) }
+func (f *FS) do(req connect.FSReq) *connect.FSResp {
+	req.Root = f.Root
+	return f.C.Do(&req)
+}
 
 func (f *FS) attr(st *connect.Stat) *fuse.Attr {
 	a := &fuse.Attr{Mode: st.Mode, Size: uint64(st.Size), Nlink: 1}

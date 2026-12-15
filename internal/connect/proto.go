@@ -77,7 +77,8 @@ type Msg struct {
 // FSReq is one file operation on the device, by path (its shell's form: /c/… on Windows). There are no handles: a
 // link that drops loses nothing but the operations in flight.
 type FSReq struct {
-	Op    string `json:"op"` // stat lstat readdir read write create mkdir unlink rmdir rename truncate chmod utimens readlink symlink
+	Root  string `json:"root,omitempty"` // Mount directory; older peers send absolute paths only.
+	Op    string `json:"op"`             // stat lstat readdir read write create mkdir unlink rmdir rename truncate chmod utimens readlink symlink
 	Path  string `json:"path"`
 	To    string `json:"to,omitempty"` // rename's new path, symlink's target
 	Off   int64  `json:"off,omitempty"`

@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -51,9 +52,52 @@ func errno(err error) string {
 	return "EIO"
 }
 
+// A device uses absolute shell paths. Reject traversal before converting them
+// to root-relative names. The root is a mount boundary, not a pairing policy.
+func devicePath(raw string) (string, bool) {
+	p := fromShellPath(raw)
+	if !filepath.IsAbs(p) || strings.ContainsRune(p, 0) || strings.HasPrefix(p, `\\`) {
+		return "", false
+	}
+	for _, part := range strings.Split(filepath.ToSlash(p), "/") {
+		if part == ".." {
+			return "", false
+		}
+	}
+	return filepath.Clean(p), true
+}
+
+func mountName(base, raw string) (string, bool) {
+	p, ok := devicePath(raw)
+	if !ok {
+		return "", false
+	}
+	name, err := filepath.Rel(base, p)
+	return name, err == nil && filepath.IsLocal(name)
+}
+
 // fsOp runs one file operation on this device.
 func (d *Device) fsOp(r *FSReq) *FSResp {
-	p := fromShellPath(r.Path)
+	absolute, ok := devicePath(r.Path)
+	if !ok {
+		return &FSResp{Errno: "EINVAL"}
+	}
+	base := filepath.VolumeName(absolute) + string(filepath.Separator)
+	if r.Root != "" {
+		base, ok = devicePath(r.Root)
+		if !ok {
+			return &FSResp{Errno: "EINVAL"}
+		}
+	}
+	p, ok := mountName(base, r.Path)
+	if !ok {
+		return &FSResp{Errno: "EACCES"}
+	}
+	root, openErr := os.OpenRoot(base)
+	if openErr != nil {
+		return &FSResp{Errno: errno(openErr)}
+	}
+	defer root.Close()
 	resp := &FSResp{}
 	switch r.Op {
 	case "write", "create", "mkdir", "unlink", "rmdir", "rename", "truncate", "chmod", "symlink":
@@ -67,16 +111,16 @@ func (d *Device) fsOp(r *FSReq) *FSResp {
 	case "stat", "lstat":
 		var fi fs.FileInfo
 		if r.Op == "stat" {
-			fi, err = os.Stat(p)
+			fi, err = root.Stat(p)
 		} else {
-			fi, err = os.Lstat(p)
+			fi, err = root.Lstat(p)
 		}
 		if err == nil {
 			resp.Stat = toStat(fi)
 		}
 	case "readdir":
 		var ents []fs.DirEntry
-		ents, err = os.ReadDir(p)
+		ents, err = fs.ReadDir(root.FS(), filepath.ToSlash(p))
 		for _, e := range ents {
 			var mode uint32 = SIFREG
 			switch {
@@ -89,8 +133,16 @@ func (d *Device) fsOp(r *FSReq) *FSResp {
 		}
 	case "read":
 		var f *os.File
-		if f, err = os.Open(p); err == nil {
-			buf := make([]byte, min(max(r.Size, 0), maxRead))
+		if f, err = root.Open(p); err == nil {
+			size := r.Size
+			if size < 0 {
+				f.Close()
+				return &FSResp{Errno: "EINVAL"}
+			}
+			if size > maxRead {
+				size = maxRead
+			}
+			buf := make([]byte, size)
 			var n int
 			n, err = f.ReadAt(buf, r.Off)
 			if errors.Is(err, io.EOF) {
@@ -101,7 +153,7 @@ func (d *Device) fsOp(r *FSReq) *FSResp {
 		}
 	case "write":
 		var f *os.File
-		if f, err = os.OpenFile(p, os.O_WRONLY, 0); err == nil {
+		if f, err = root.OpenFile(p, os.O_WRONLY, 0); err == nil {
 			resp.N, err = f.WriteAt(r.Data, r.Off)
 			if cerr := f.Close(); err == nil {
 				err = cerr
@@ -113,31 +165,44 @@ func (d *Device) fsOp(r *FSReq) *FSResp {
 			flags |= os.O_EXCL
 		}
 		var f *os.File
-		if f, err = os.OpenFile(p, flags, fs.FileMode(r.Mode&0o777)); err == nil {
+		if f, err = root.OpenFile(p, flags, fs.FileMode(r.Mode&0o777)); err == nil {
 			f.Close()
 		}
 	case "mkdir":
-		err = os.Mkdir(p, fs.FileMode(r.Mode&0o777))
+		err = root.Mkdir(p, fs.FileMode(r.Mode&0o777))
 	case "unlink":
 		var fi fs.FileInfo
-		if fi, err = os.Lstat(p); err == nil {
+		if fi, err = root.Lstat(p); err == nil {
 			if fi.IsDir() {
 				err = syscall.EISDIR
 			} else {
-				err = os.Remove(p)
+				err = root.Remove(p)
 			}
 		}
 	case "rmdir":
-		err = removeDir(p)
+		err = removeDir(root, p)
 	case "rename":
-		err = os.Rename(p, fromShellPath(r.To))
+		err = func() error {
+			to, ok := mountName(base, r.To)
+			if !ok {
+				return syscall.EACCES
+			}
+			return root.Rename(p, to)
+		}()
 	case "truncate":
-		err = os.Truncate(p, r.Off)
+		err = func() error {
+			f, err := root.OpenFile(p, os.O_WRONLY, 0)
+			if err != nil {
+				return err
+			}
+			defer f.Close()
+			return f.Truncate(r.Off)
+		}()
 	case "chmod":
-		err = os.Chmod(p, fs.FileMode(r.Mode&0o777))
+		err = root.Chmod(p, fs.FileMode(r.Mode&0o777))
 	case "utimens":
 		var fi fs.FileInfo
-		if fi, err = os.Stat(p); err == nil {
+		if fi, err = root.Stat(p); err == nil {
 			mt, at := fi.ModTime(), fi.ModTime()
 			if r.Mtime != 0 {
 				mt = time.Unix(0, r.Mtime)
@@ -145,13 +210,13 @@ func (d *Device) fsOp(r *FSReq) *FSResp {
 			if r.Atime != 0 {
 				at = time.Unix(0, r.Atime)
 			}
-			err = os.Chtimes(p, at, mt)
+			err = root.Chtimes(p, at, mt)
 		}
 	case "readlink":
-		resp.Target, err = os.Readlink(p)
+		resp.Target, err = root.Readlink(p)
 		resp.Target = filepath.ToSlash(resp.Target)
 	case "symlink":
-		err = os.Symlink(r.To, p)
+		err = root.Symlink(r.To, p)
 	default:
 		resp.Errno = "ENOSYS"
 		return resp
@@ -160,15 +225,15 @@ func (d *Device) fsOp(r *FSReq) *FSResp {
 	return resp
 }
 
-func removeDir(p string) error {
-	fi, err := os.Lstat(p)
+func removeDir(root *os.Root, p string) error {
+	fi, err := root.Lstat(p)
 	if err != nil {
 		return err
 	}
 	if !fi.IsDir() {
 		return syscall.ENOTDIR
 	}
-	f, err := os.Open(p)
+	f, err := root.Open(p)
 	if err != nil {
 		return err
 	}
@@ -177,5 +242,5 @@ func removeDir(p string) error {
 	if len(names) > 0 {
 		return syscall.ENOTEMPTY
 	}
-	return os.Remove(p)
+	return root.Remove(p)
 }

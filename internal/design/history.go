@@ -723,7 +723,10 @@ func (l *Library) restoreBoard(project, file, at string, actor restoreActor, now
 			return restoreResult{}, historyErr(locale.Pick("The board had no saved versions before that time", "Раньше этого времени у доски не было сохранённых версий"))
 		}
 	}
-	existed, err := l.git(repo, "cat-file", "-e", revision+":"+target)
+	if !fullSHA.MatchString(revision) {
+		return restoreResult{}, historyErr(locale.Pick("No such version in the history", "Такой версии нет в истории"))
+	}
+	existed, err := l.git(repo, "cat-file", "-e", "--", revision+":"+target)
 	if err != nil {
 		return restoreResult{}, err
 	}
@@ -733,7 +736,7 @@ func (l *Library) restoreBoard(project, file, at string, actor restoreActor, now
 	// A locked board takes back only a version that keeps what is closed; an older one goes with an unbinding.
 	if page, has := l.pageOfFile(project, file); has {
 		if t, rec := page.Template(); rec && t.Locked() {
-			shown, err := l.git(repo, "show", revision+":"+target)
+			shown, err := l.git(repo, "cat-file", "blob", revision+":"+target)
 			if err != nil {
 				return restoreResult{}, err
 			}

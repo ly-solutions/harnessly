@@ -269,3 +269,10 @@ func TestResumeCompactEnvelope(t *testing.T) {
 		t.Fatal("wrong history limit")
 	}
 }
+
+func TestSnapshotOversizeHeader(t *testing.T) {
+	_, err := snapshotBytes(ResumeSnapshot{OpID: string(bytes.Repeat([]byte("a"), 1025))}, 1)
+	if err != errSnapshotTooLarge {
+		t.Fatalf("got %v", err)
+	}
+}

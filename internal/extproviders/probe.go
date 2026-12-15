@@ -67,7 +67,9 @@ func (p *Prober) Via(proxy string) *Prober {
 
 func (p *Prober) client() *http.Client {
 	if p.Client != nil {
-		return p.Client
+		c := *p.Client
+		c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		return &c
 	}
 	return &http.Client{Timeout: CheckTimeout, Transport: ProxyTransport(p.Proxy),
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -140,6 +142,9 @@ func (p *Prober) doHeader(ctx context.Context, method, url string, h http.Header
 	req, err := http.NewRequestWithContext(ctx, method, url, rd)
 	if err != nil {
 		return 0, nil, nil, err
+	}
+	if req.URL.User != nil || req.URL.Hostname() == "" || (req.URL.Scheme != "http" && req.URL.Scheme != "https") {
+		return 0, nil, nil, errors.New("invalid provider address")
 	}
 	req.Header = h.Clone()
 	if body != nil {

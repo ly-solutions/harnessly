@@ -190,6 +190,9 @@ func (u *ResumeUploader) reconcile(ctx context.Context, conv, fence string) stri
 			return CodeBusy
 		}
 		data, err := snapshotBytes(snap, maxSnapshot)
+		if err == errSnapshotTooLarge {
+			return CodeTooBig
+		}
 		if err != nil {
 			return CodeInternal
 		}

@@ -261,9 +261,14 @@ func (k *ResumeKeys) Key(ctx context.Context) ([]byte, error) {
 // followed by raw ciphertext. No chunk can outlive its snapshot.
 const binarySnapshot = "HRS2\n"
 
+var errSnapshotTooLarge = errors.New("resume snapshot too large")
+
 func snapshotBytes(snap ResumeSnapshot, limit int) ([]byte, error) {
-	if len(snap.BundleEnc.CT)+1024 <= limit {
+	if limit >= 1024 && len(snap.BundleEnc.CT) <= limit-1024 {
 		return json.Marshal(snap)
+	}
+	if len(snap.BundleEnc.CT) > base64.StdEncoding.EncodedLen(maxSnapshot) {
+		return nil, errSnapshotTooLarge
 	}
 	ct, err := base64.StdEncoding.DecodeString(snap.BundleEnc.CT)
 	if err != nil {
@@ -274,7 +279,11 @@ func snapshotBytes(snap ResumeSnapshot, limit int) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	data := make([]byte, 0, len(binarySnapshot)+len(header)+1+len(ct))
+	const overhead = len(binarySnapshot) + 1
+	if len(header) > 1024 || len(ct) > maxSnapshot-overhead-len(header) {
+		return nil, errSnapshotTooLarge
+	}
+	data := make([]byte, 0, overhead+len(header)+len(ct))
 	data = append(data, binarySnapshot...)
 	data = append(data, header...)
 	data = append(data, '\n')
