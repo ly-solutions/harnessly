@@ -188,6 +188,26 @@ func open(ctx context.Context, client *http.Client, t Transport, rawURL string, 
 	return &httpSession{client: client, url: rawURL, header: header}, nil
 }
 
+// Requests may carry connector-specific headers. Never forward them to
+// a different origin, even when the underlying client follows redirects.
+func sendSameOrigin(client *http.Client, req *http.Request) (*http.Response, error) {
+	origin := req.URL
+	if origin.User != nil || origin.Hostname() == "" || (origin.Scheme != "http" && origin.Scheme != "https") {
+		return nil, ErrBadRequest
+	}
+	c := *client
+	c.CheckRedirect = func(next *http.Request, via []*http.Request) error {
+		if len(via) >= 10 || next.URL.User != nil || next.URL.Scheme != origin.Scheme || !strings.EqualFold(next.URL.Host, origin.Host) {
+			return http.ErrUseLastResponse
+		}
+		if client.CheckRedirect != nil {
+			return client.CheckRedirect(next, via)
+		}
+		return nil
+	}
+	return c.Do(req)
+}
+
 // sendOperation does not redirect a dispatched operation or offer its body for transport replay.
 func sendOperation(client *http.Client, req *http.Request) (*http.Response, error) {
 	once := *client
@@ -237,7 +257,7 @@ func (s *httpSession) request(ctx context.Context, msg rpcMsg) (*http.Response, 
 	if msg.Method == "tools/call" {
 		res, err = sendOperation(s.client, req)
 	} else {
-		res, err = s.client.Do(req)
+		res, err = sendSameOrigin(s.client, req)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrUnreachable, redactErr(err))
@@ -346,7 +366,7 @@ func openSSE(ctx context.Context, client *http.Client, rawURL string, header htt
 	}
 	req.Header.Set("Accept", "text/event-stream")
 	req.Header.Set("User-Agent", userAgent)
-	res, err := client.Do(req)
+	res, err := sendSameOrigin(client, req)
 	if err != nil {
 		cancel()
 		return nil, fmt.Errorf("%w: %v", ErrUnreachable, redactErr(err))
@@ -393,7 +413,7 @@ func openSSE(ctx context.Context, client *http.Client, rawURL string, header htt
 			continue
 		}
 		ep, err := base.Parse(strings.TrimSpace(ev.data))
-		if err != nil || ep.Scheme != base.Scheme || ep.Host != base.Host {
+		if err != nil || ep.User != nil || ep.Scheme != base.Scheme || ep.Host != base.Host {
 			s.close()
 			return nil, notMCP("endpoint on another origin")
 		}
@@ -437,7 +457,7 @@ func (s *sseSession) post(ctx context.Context, msg rpcMsg) error {
 	if msg.Method == "tools/call" {
 		res, err = sendOperation(s.client, req)
 	} else {
-		res, err = s.client.Do(req)
+		res, err = sendSameOrigin(s.client, req)
 	}
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrUnreachable, redactErr(err))

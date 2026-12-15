@@ -98,7 +98,13 @@ func (p *localProc) stderrSays() error {
 
 // lookCommand finds the program: on PATH, then where installers put it (the runtime may run with a short PATH).
 func lookCommand(name string) (string, error) {
+	if name == "" || strings.ContainsAny(name, "\x00\r\n") {
+		return "", ErrNoRuntime
+	}
 	if strings.ContainsRune(name, filepath.Separator) {
+		if !filepath.IsAbs(name) {
+			return "", ErrNoRuntime
+		}
 		if st, err := os.Stat(name); err == nil && !st.IsDir() {
 			return name, nil
 		}
@@ -583,13 +589,24 @@ func (s *Service) localSpecOf(srv Server, env map[string]string) localSpec {
 // braces out of the line: the argument is dropped.
 func expandArgs(command []string, fields []EnvField, values map[string]string) []string {
 	out := make([]string, 0, len(command))
-	for _, arg := range command {
+	for i, arg := range command {
+		// The executable is fixed by the approved server definition.
+		if i == 0 {
+			if strings.ContainsAny(arg, "{}") {
+				return nil
+			}
+			out = append(out, arg)
+			continue
+		}
 		drop := false
 		for _, f := range fields {
 			tag := "{" + f.Name + "}"
 			if strings.Contains(arg, tag) {
 				if values[f.Name] == "" {
 					drop = true
+				}
+				if strings.HasPrefix(arg, tag) && strings.HasPrefix(values[f.Name], "-") {
+					return nil
 				}
 				arg = strings.ReplaceAll(arg, tag, values[f.Name])
 			}

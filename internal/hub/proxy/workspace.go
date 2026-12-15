@@ -7,6 +7,7 @@ import (
 	"errors"
 	"github.com/ly-solutions/harnessly/internal/viewonly"
 	"html"
+	"html/template"
 	"io/fs"
 	"net/http"
 	"net/url"
@@ -349,6 +350,8 @@ func (s *Service) workspacePage(w http.ResponseWriter, r *http.Request, u store.
 	webstatic.WriteBody(w, r, raw, nil)
 }
 
+var workspaceMeta = template.Must(template.New("workspaceMeta").Parse(`<meta name="hl-config" content="{{.}}" />`))
+
 // workspaceIndex is index.html with the hub's base, the workspace's API prefix and the home machine's settings.
 func (s *Service) workspaceIndex(r *http.Request, u store.User) ([]byte, error) {
 	raw, err := fs.ReadFile(s.web, "index.html")
@@ -366,8 +369,11 @@ func (s *Service) workspaceIndex(r *http.Request, u store.User) ([]byte, error) 
 		[]byte(`<meta name="api-base" content="`+html.EscapeString(base)+`" />`), 1)
 	raw = bytes.Replace(raw, []byte(`<meta name="platform-api" content="/api/platform" />`),
 		[]byte(`<meta name="platform-api" content="`+html.EscapeString(platformAPI)+`" />`), 1)
-	raw = bytes.Replace(raw, []byte(`<meta name="hl-config" content="{}" />`),
-		[]byte(`<meta name="hl-config" content="`+html.EscapeString(string(page))+`" />`), 1)
+	var meta bytes.Buffer
+	if err := workspaceMeta.Execute(&meta, string(page)); err != nil {
+		return nil, err
+	}
+	raw = bytes.Replace(raw, []byte(`<meta name="hl-config" content="{}" />`), meta.Bytes(), 1)
 	if name, _ := cfg["productName"].(string); name != "" {
 		raw = bytes.Replace(raw, []byte(`<title>harnessly</title>`), []byte(`<title>`+html.EscapeString(name)+`</title>`), 1)
 	}
