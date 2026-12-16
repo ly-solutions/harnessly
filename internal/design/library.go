@@ -308,7 +308,7 @@ func (l *Library) ResolveProjectFile(ref string, segments []string) string {
 	if real != realDir && !strings.HasPrefix(real, realDir+string(filepath.Separator)) {
 		return ""
 	}
-	st, err := os.Stat(real)
+	st, err := resolvedInfo(real)
 	if err != nil || !st.Mode().IsRegular() {
 		return ""
 	}

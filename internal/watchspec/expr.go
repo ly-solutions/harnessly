@@ -688,6 +688,10 @@ func index(cur any, key any) any {
 		if !ok {
 			return nil
 		}
+		f = math.Trunc(f)
+		if math.IsNaN(f) || f < -float64(len(c)) || f >= float64(len(c)) {
+			return nil
+		}
 		i := int(f)
 		if i < 0 {
 			i += len(c)

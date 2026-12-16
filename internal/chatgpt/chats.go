@@ -221,11 +221,19 @@ func (c *chats) remove(id string) error {
 	if c.byID[id] == nil {
 		return errNoChat
 	}
-	if err := os.Remove(c.path(id)); err != nil && !os.IsNotExist(err) {
+	if !idRe.MatchString(id) {
+		return errNoChat
+	}
+	root, err := os.OpenRoot(c.dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	if err := root.Remove(filepath.Join("chats", id+".json")); err != nil && !os.IsNotExist(err) {
 		return err
 	}
 	delete(c.byID, id)
-	_ = os.RemoveAll(filepath.Join(c.dir, "files", id))
+	_ = root.RemoveAll(filepath.Join("files", id))
 	return nil
 }
 

@@ -363,6 +363,11 @@ func unpack(src io.Reader, dst string) (files int, total int64, err error) {
 		defer zr.Close()
 		r = zr
 	}
+	root, err := os.OpenRoot(dst)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer root.Close()
 	tr := tar.NewReader(r)
 	for entries := 0; ; entries++ {
 		h, err := tr.Next()
@@ -382,10 +387,13 @@ func unpack(src io.Reader, dst string) (files int, total int64, err error) {
 		if name == "" {
 			continue
 		}
-		out := filepath.Join(dst, filepath.FromSlash(name))
+		out := filepath.FromSlash(name)
+		if !filepath.IsLocal(out) {
+			return 0, 0, errors.New("invalid archive path")
+		}
 		switch h.Typeflag {
 		case tar.TypeDir:
-			if err := os.MkdirAll(out, 0o755); err != nil {
+			if err := root.MkdirAll(out, 0o755); err != nil {
 				return 0, 0, err
 			}
 		case tar.TypeReg:
@@ -393,13 +401,14 @@ func unpack(src io.Reader, dst string) (files int, total int64, err error) {
 			if files > MaxFiles {
 				return 0, 0, fmt.Errorf("the archive has more than %d files", MaxFiles)
 			}
-			if total += h.Size; total > MaxUnpackedBytes {
+			if h.Size < 0 || h.Size > MaxUnpackedBytes-total {
 				return 0, 0, fmt.Errorf("the archive unpacks to more than %d MB", MaxUnpackedBytes>>20)
 			}
-			if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
+			total += h.Size
+			if err := root.MkdirAll(filepath.Dir(out), 0o755); err != nil {
 				return 0, 0, err
 			}
-			f, err := os.OpenFile(out, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+			f, err := root.OpenFile(out, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 			if err != nil {
 				return 0, 0, fmt.Errorf("%s: %w", name, err)
 			}

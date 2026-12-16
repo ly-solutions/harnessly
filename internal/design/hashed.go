@@ -85,11 +85,11 @@ func hashable(ext string, body []byte) bool {
 // sum reads the file once and returns its hash, "" when it is not to be hashed, or unreadable, or changed while it was
 // read (the bytes must be those of the stat'ed version).
 func (x *hashIndex) sum(real string, st os.FileInfo) (string, bool) {
-	body, err := os.ReadFile(real)
+	body, err := readResolvedAsset(real, st)
 	if err != nil {
 		return "", false
 	}
-	after, err := os.Stat(real)
+	after, err := resolvedInfo(real)
 	if err != nil || FileVersion(after) != FileVersion(st) || int64(len(body)) != st.Size() {
 		return "", false
 	}

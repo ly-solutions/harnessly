@@ -1,6 +1,7 @@
 package preview
 
 import (
+	"html"
 	"io"
 	"net/http"
 	"strconv"
@@ -13,18 +14,10 @@ import (
 // Pages the runtime answers inside a slot frame by itself: errors, the cross-origin redirect offer and the stand
 // sign-in.
 
-func escapeHTML(v string) string {
-	var b strings.Builder
-	for _, r := range v {
-		switch r {
-		case '&', '<', '>', '"', '\'':
-			b.WriteString("&#" + strconv.Itoa(int(r)) + ";")
-		default:
-			b.WriteRune(r)
-		}
-	}
-	return b.String()
-}
+// Keep the decimal entity spelling used by the preview pages.
+var decimalEntities = strings.NewReplacer("&amp;", "&#38;", "&lt;", "&#60;", "&gt;", "&#62;")
+
+func escapeHTML(v string) string { return decimalEntities.Replace(html.EscapeString(v)) }
 
 const pageStyle = "body{margin:0;padding:16px;box-sizing:border-box;text-align:center;min-height:100vh;display:grid;place-items:center;font:15px/1.5 system-ui,sans-serif;background:#f7f7f8;color:#1c1c1f}a,button{font:inherit;color:inherit}button{margin-right:12px;padding:6px 14px;border-radius:6px;border:1px solid currentColor;background:none;cursor:pointer}@media (prefers-color-scheme:dark){body{background:#121214;color:#ececef}}"
 

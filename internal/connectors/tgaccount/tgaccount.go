@@ -313,7 +313,12 @@ func signed(in connectors.Instance) bool {
 	}
 	unlock := lock(in.ID)
 	defer unlock()
-	if _, err := os.Stat(sessionFile(in)); err != nil {
+	root, err := os.OpenRoot(in.Dir)
+	if err != nil {
+		return false
+	}
+	defer root.Close()
+	if _, err := root.Stat("session.json"); err != nil {
 		return false
 	}
 	return load(in).Signed
@@ -326,8 +331,11 @@ func signOut(in connectors.Instance) {
 	m := load(in)
 	m.Signed, m.Self, m.Who = false, 0, ""
 	_ = keep(in, m)
-	_ = os.Remove(sessionFile(in))
-	_ = os.Remove(stateFile(in))
+	if root, err := os.OpenRoot(in.Dir); err == nil {
+		defer root.Close()
+		_ = root.Remove("session.json")
+		_ = root.Remove("updates.json")
+	}
 }
 
 func sessionFile(in connectors.Instance) string { return filepath.Join(in.Dir, "session.json") }

@@ -141,7 +141,7 @@ func isRealDir(p string) bool {
 }
 
 func isRealFile(p string) bool {
-	st, err := os.Lstat(p)
+	st, err := resolvedInfo(p)
 	return err == nil && st.Mode().IsRegular()
 }
 
@@ -156,7 +156,7 @@ func (l *Library) HasMeta(id string) bool {
 const maxMetaBytes = 64 * 1024
 
 func readSmallJSON(file string) (*jsvalue.Object, bool) {
-	f, err := os.OpenFile(file, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := openResolvedAsset(file, nil)
 	if err != nil {
 		return nil, false
 	}
@@ -500,7 +500,7 @@ func (m *ProjectModel) Page(id string) (Page, bool) {
 }
 
 func readFileLimited(file string, max int64) ([]byte, error) {
-	f, err := os.OpenFile(file, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := openResolvedAsset(file, nil)
 	if err != nil {
 		return nil, err
 	}

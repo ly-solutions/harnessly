@@ -5,7 +5,6 @@ package ports
 import (
 	"context"
 	"errors"
-	"math"
 	"net/http"
 	"os"
 	"os/exec"
@@ -61,8 +60,8 @@ func splitAddress(local string) (string, int, bool) {
 	if at < 0 {
 		return "", 0, false
 	}
-	n := devtools.JSNumber(local[at+1:])
-	if n != math.Trunc(n) || n < 1 || n > 65535 {
+	n, err := strconv.ParseUint(local[at+1:], 10, 16)
+	if err != nil || n == 0 {
 		return "", 0, false
 	}
 	host := strings.TrimSuffix(strings.TrimPrefix(local[:at], "["), "]")

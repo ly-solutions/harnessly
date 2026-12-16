@@ -269,7 +269,12 @@ func withRel(dir, rel string) string {
 	if rootErr == nil && pathErr == nil {
 		child, err := filepath.Rel(root, resolved)
 		if err == nil && (child == "." || !unsafeRel(filepath.ToSlash(child))) {
-			if st, err := os.Stat(resolved); err == nil && st.IsDir() {
+			folder, err := os.OpenRoot(root)
+			if err != nil {
+				return dir
+			}
+			defer folder.Close()
+			if st, err := folder.Stat(child); err == nil && st.IsDir() {
 				return p
 			}
 		}

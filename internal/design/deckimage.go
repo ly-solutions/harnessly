@@ -266,7 +266,7 @@ func (a *API) DesignImageFile(w http.ResponseWriter, r *http.Request) {
 	} else {
 		path = a.L.ResolveProjectFile(artifact, []string{genAssetsDir, file})
 	}
-	data, err := os.ReadFile(path)
+	data, err := readResolvedAsset(path, nil)
 	if path == "" || err != nil {
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(http.StatusNotFound)

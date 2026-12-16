@@ -10,7 +10,6 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"os"
 	"path"
 	"regexp"
 	"sort"
@@ -141,7 +140,7 @@ func (l *Library) serveKitFile(w http.ResponseWriter, r *http.Request, file stri
 	if file != "" {
 		typ = kitContentType(ext)
 	}
-	st, err := os.Stat(file)
+	st, err := resolvedInfo(file)
 	if typ == "" || file == "" || err != nil {
 		sendHTML(w, 404, l.notFoundPage(), head)
 		return

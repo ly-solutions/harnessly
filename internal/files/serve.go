@@ -1,6 +1,7 @@
 package files
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -14,7 +15,13 @@ import (
 // WriteJSON writes a JSON answer as the old runtime did: its content type, ETag and length, 304 to a caller that
 // already holds it.
 func WriteJSON(w http.ResponseWriter, r *http.Request, status int, v Object) {
-	body := AppendJSON(nil, v)
+	// Preserve field order while escaping HTML delimiters in string values.
+	body, err := json.Marshal(json.RawMessage(AppendJSON(nil, v)))
+	if err != nil {
+		http.Error(w, "invalid JSON response", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	h := w.Header()
 	h.Set("Content-Type", "application/json; charset=utf-8")
 	etag := ETag(body)

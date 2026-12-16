@@ -6,6 +6,7 @@ package designkit
 // <kits>/<id>/.<version>.prep/<theme>/; the version's own folder stays as installed. The near view takes the files.
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -65,7 +66,12 @@ func PreparedFile(dir, id, version, theme, name string) string {
 		return ""
 	}
 	p := filepath.Join(prepDir(dir, id, version, theme), name)
-	if st, err := os.Lstat(p); err != nil || !st.Mode().IsRegular() {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return ""
+	}
+	defer root.Close()
+	if st, err := root.Lstat(filepath.Join(prepDir("", id, version, theme), name)); err != nil || !st.Mode().IsRegular() {
 		return ""
 	}
 	return p
@@ -272,16 +278,16 @@ func decodeFile(p string) (image.Image, error) {
 	if ext != ".png" && ext != ".jpg" && ext != ".jpeg" && ext != ".gif" {
 		return nil, fmt.Errorf("not a raster picture")
 	}
-	if st, err := os.Stat(p); err != nil || st.Size() > maxSourceLen {
-		return nil, fmt.Errorf("too large")
-	}
-	f, err := os.Open(p)
+	f, err := os.OpenInRoot(filepath.Dir(p), filepath.Base(p))
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
+	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() || st.Size() > maxSourceLen {
+		return nil, fmt.Errorf("invalid source or too large")
+	}
 	cfg, _, err := image.DecodeConfig(f)
-	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width*cfg.Height > 40_000_000 {
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > 40_000_000/cfg.Height {
 		return nil, fmt.Errorf("bad picture")
 	}
 	if _, err := f.Seek(0, 0); err != nil {
@@ -391,8 +397,8 @@ func minf(a, b float64) float64 {
 	return b
 }
 
-func writeImage(p string, img image.Image, asJPEG bool) error {
-	f, err := os.Create(p)
+func writeImage(root *os.Root, p string, img image.Image, asJPEG bool) error {
+	f, err := root.OpenFile(p, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0644)
 	if err != nil {
 		return err
 	}
@@ -408,15 +414,33 @@ func writeImage(p string, img image.Image, asJPEG bool) error {
 }
 
 func makePrep(dir string, c *Canvas, out string) (*prepIndex, error) {
-	parent := filepath.Dir(out)
-	if err := os.MkdirAll(parent, 0o755); err != nil {
-		return nil, err
+	if !ValidID(c.Kit) || !validRef(c.Version) || !ValidID(c.Theme) || out != prepDir(dir, c.Kit, c.Version, c.Theme) {
+		return nil, os.ErrInvalid
 	}
-	tmp, err := os.MkdirTemp(parent, ".prep-")
+	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, err
 	}
-	defer os.RemoveAll(tmp)
+	defer root.Close()
+	parent := filepath.Dir(prepDir("", c.Kit, c.Version, c.Theme))
+	if err = root.MkdirAll(parent, 0755); err != nil {
+		return nil, err
+	}
+	cache, err := root.OpenRoot(parent)
+	if err != nil {
+		return nil, err
+	}
+	defer cache.Close()
+	tmp := ".prep-" + rand.Text()
+	if err = cache.Mkdir(tmp, 0700); err != nil {
+		return nil, err
+	}
+	defer func() { _ = cache.RemoveAll(tmp) }()
+	stage, err := cache.OpenRoot(tmp)
+	if err != nil {
+		return nil, err
+	}
+	defer stage.Close()
 	idx := &prepIndex{Schema: prepSchema, At: time.Now().UnixMilli(), Assets: map[string]prepAtlas{}, Templates: map[string]prepAtlas{}}
 	for _, g := range c.Assets {
 		cw, ch, cols := imageCell, imageCell, imageCols
@@ -435,7 +459,7 @@ func makePrep(dir string, c *Canvas, out string) (*prepIndex, error) {
 		if !ValidID(g.ID) {
 			name = fmt.Sprintf("assets-%d.png", len(idx.Assets))
 		}
-		if err := writeImage(filepath.Join(tmp, name), img, false); err != nil {
+		if err := writeImage(stage, name, img, false); err != nil {
 			return nil, err
 		}
 		idx.Assets[g.ID] = prepAtlas{Atlas{File: name, CellW: cw, CellH: ch, Cols: min(cols, len(cells)), Count: len(cells)}, cells}
@@ -454,7 +478,7 @@ func makePrep(dir string, c *Canvas, out string) (*prepIndex, error) {
 			continue
 		}
 		name := fmt.Sprintf("template-%d.jpg", ti)
-		if err := writeImage(filepath.Join(tmp, name), img, true); err != nil {
+		if err := writeImage(stage, name, img, true); err != nil {
 			return nil, err
 		}
 		idx.Templates[t.ID] = prepAtlas{Atlas{File: name, CellW: cw, CellH: ch, Cols: min(layoutCols, len(cells)), Count: len(cells)}, cells}
@@ -475,18 +499,20 @@ func makePrep(dir string, c *Canvas, out string) (*prepIndex, error) {
 			continue
 		}
 		name := fmt.Sprintf("components-%d.png", gi)
-		if err := writeImage(filepath.Join(tmp, name), img, false); err != nil {
+		if err := writeImage(stage, name, img, false); err != nil {
 			return nil, err
 		}
 		idx.Components[g.ID] = prepAtlas{Atlas{File: name, CellW: componentCellW, CellH: componentCellH,
 			Cols: min(componentCols, len(cells)), Count: len(cells)}, cells}
 	}
 	raw, _ := json.Marshal(idx)
-	if err := os.WriteFile(filepath.Join(tmp, "prep.json"), raw, 0o644); err != nil {
+	if err := stage.WriteFile("prep.json", raw, 0o644); err != nil {
 		return nil, err
 	}
-	_ = os.RemoveAll(out)
-	if err := os.Rename(tmp, out); err != nil {
+	if err := cache.RemoveAll(c.Theme); err != nil {
+		return nil, err
+	}
+	if err := cache.Rename(tmp, c.Theme); err != nil {
 		return nil, err
 	}
 	return idx, nil

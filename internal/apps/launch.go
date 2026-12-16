@@ -471,7 +471,12 @@ func instructions(a Installed) (string, error) {
 // own file tools denied in the protected folders: Claude refuses these writes itself, so they do not rest on the hook
 // alone. (Neither holds against a shell the agent bends to its will, as it runs as the person: the wall of boundary.go does.)
 func guardSettings(path, command string, snap Snapshot) ([]byte, error) {
-	raw, err := os.ReadFile(path)
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	raw, err := root.ReadFile(filepath.Base(path))
 	if err != nil {
 		return nil, err
 	}

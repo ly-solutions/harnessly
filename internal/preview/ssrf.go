@@ -52,21 +52,11 @@ func ipFamily(s string) int {
 	return 6
 }
 
-func parsePart(p string) float64 {
-	lower := strings.ToLower(p)
-	if strings.HasPrefix(lower, "0x") {
-		if len(p) == 2 {
-			return 0
-		}
-		n, _ := strconv.ParseUint(p[2:], 16, 64)
-		return float64(n)
+func parsePart(p string) (uint64, error) {
+	if strings.EqualFold(p, "0x") {
+		return 0, nil
 	}
-	if len(p) > 1 && p[0] == '0' {
-		n, _ := strconv.ParseUint(p[1:], 8, 64)
-		return float64(n)
-	}
-	n, _ := strconv.ParseFloat(p, 64)
-	return n
+	return strconv.ParseUint(p, 0, 32)
 }
 
 // NormalizeIPv4 is inet_aton: 2130706433, 0177.0.0.1, 0x7f.1 are all 127.0.0.1, as the URL parser and getaddrinfo read
@@ -79,12 +69,16 @@ func NormalizeIPv4(host string) string {
 	if len(parts) < 1 || len(parts) > 4 {
 		return ""
 	}
-	nums := make([]float64, len(parts))
+	nums := make([]uint64, len(parts))
 	for i, p := range parts {
 		if !ipv4Part.MatchString(p) {
 			return ""
 		}
-		nums[i] = parsePart(p)
+		n, err := parsePart(p)
+		if err != nil {
+			return ""
+		}
+		nums[i] = n
 	}
 	last := nums[len(nums)-1]
 	nums = nums[:len(nums)-1]
@@ -93,7 +87,7 @@ func NormalizeIPv4(host string) string {
 			return ""
 		}
 	}
-	limit := 1.0
+	limit := uint64(1)
 	for i := 0; i < 4-len(nums); i++ {
 		limit *= 256
 	}
@@ -102,14 +96,13 @@ func NormalizeIPv4(host string) string {
 	}
 	v := last
 	for i, n := range nums {
-		m := 1.0
+		m := uint64(1)
 		for j := 0; j < 3-i; j++ {
 			m *= 256
 		}
 		v += n * m
 	}
-	u := uint32(v)
-	return strconv.Itoa(int(u>>24)) + "." + strconv.Itoa(int(u>>16&255)) + "." + strconv.Itoa(int(u>>8&255)) + "." + strconv.Itoa(int(u&255))
+	return strconv.FormatUint(v>>24, 10) + "." + strconv.FormatUint(v>>16&255, 10) + "." + strconv.FormatUint(v>>8&255, 10) + "." + strconv.FormatUint(v&255, 10)
 }
 
 // LiteralAddress is the address a host names by itself (an IPv6 literal, an IPv4 in any spelling); Family 0 for a name.

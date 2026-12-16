@@ -191,6 +191,9 @@ func (s *Store) SetMain(id string) error {
 // Remove forgets an account and takes its home away: its sign-in, its sessions and its copies of the settings. The
 // main home has nothing of it.
 func (s *Store) Remove(id string) error {
+	if !idRe.MatchString(id) {
+		return ErrNotFound
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	list, err := s.read()
@@ -204,7 +207,12 @@ func (s *Store) Remove(id string) error {
 	if err := s.write(slices.Delete(list, i, i+1)); err != nil {
 		return err
 	}
-	return os.RemoveAll(s.folder(id))
+	root, err := os.OpenRoot(s.Dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return root.RemoveAll(filepath.Join("codex-accounts", id))
 }
 
 // Sync copies the settings of the main home into an account's home: each as the main home has it now, and none the

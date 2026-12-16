@@ -238,11 +238,11 @@ func randomHex(n int) string {
 func (c *AssetCache) Tee(key string, status int, h Headers, ttl float64, body io.Reader) io.Reader {
 	declared := int64(-1)
 	if h.Has("content-length") {
-		n := jsNumber(h.Get("content-length"))
-		if math.IsNaN(n) || math.IsInf(n, 0) || n > float64(c.maxFile) {
+		n, err := strconv.ParseInt(strings.TrimSpace(h.Get("content-length")), 10, 64)
+		if err != nil || n < 0 || n > c.maxFile {
 			return body
 		}
-		declared = int64(n)
+		declared = n
 	}
 	c.mu.Lock()
 	c.open()

@@ -245,6 +245,9 @@ func neighbourRedirect(r *http.Request, c *Claim, rt *route) string {
 	if from == nil || from.basePath == "" {
 		return ""
 	}
+	if !strings.HasPrefix(from.basePath, "/") || strings.HasPrefix(from.basePath, "//") || strings.ContainsAny(from.basePath+rt.path, "\\\r\n") {
+		return ""
+	}
 	return from.basePath + rt.path
 }
 
@@ -1284,7 +1287,7 @@ var mimeTypes = []struct {
 	{regexp.MustCompile(`javascript|ecmascript`), "script"},
 	{regexp.MustCompile(`^text/css\b`), "style"},
 	{regexp.MustCompile(`^image/`), "image"},
-	{regexp.MustCompile(`^font/|font-woff|vnd\.ms-fontobject`), "font"},
+	{regexp.MustCompile(`^(?:font/|application/(?:x-)?font-woff|application/vnd\.ms-fontobject)`), "font"},
 	{regexp.MustCompile(`^(audio|video)/`), "media"},
 	{regexp.MustCompile(`manifest\+json`), "manifest"},
 	{regexp.MustCompile(`json|xml|^text/plain\b|event-stream`), "fetch"},
