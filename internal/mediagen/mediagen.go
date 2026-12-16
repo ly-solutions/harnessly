@@ -873,7 +873,7 @@ func (s *Service) run(ctx context.Context, j *job, pl plan, tg target) {
 	// Frames go up to the provider's storage and are named as the provider reads them.
 	addrs := make([]string, len(pl.req.Frames))
 	for i, f := range pl.req.Frames {
-		if addrs[i], err = c.ref(ctx, f); err != nil {
+		if addrs[i], err = c.ref(ctx, f, pl.req.FrameOK); err != nil {
 			s.fail(j, fmt.Errorf("uploading the frame %s: %w", filepath.Base(f), err))
 			return
 		}

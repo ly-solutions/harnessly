@@ -752,7 +752,10 @@ func (s *Service) guestShell(w http.ResponseWriter, r *http.Request, g guestReq)
 		return gLater
 	}
 	page := string(raw)
-	base := "/s/" + g.l.Token + "/"
+	if !shareTokenRe.MatchString(g.l.Token) {
+		return gLater
+	}
+	base := "/s/" + url.PathEscape(g.l.Token) + "/"
 	cfg := map[string]any{"v": 1, "token": g.l.Token, "filesBase": base + "f/", "commentsUrl": base + "comments"}
 	for k, v := range idx {
 		cfg[k] = v
@@ -780,7 +783,7 @@ func (s *Service) guestShell(w http.ResponseWriter, r *http.Request, g guestReq)
 		return err
 	}
 	hashes := inlineHashes(page)
-	baseTag := `<base href="` + base + `app/">`
+	baseTag := `<base href="` + html.EscapeString(base) + `app/">`
 	if loc := headOpenRe.FindStringIndex(page); loc != nil {
 		page = page[:loc[1]] + baseTag + page[loc[1]:]
 	} else {

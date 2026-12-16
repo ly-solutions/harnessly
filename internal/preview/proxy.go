@@ -245,10 +245,10 @@ func neighbourRedirect(r *http.Request, c *Claim, rt *route) string {
 	if from == nil || from.basePath == "" {
 		return ""
 	}
-	if !strings.HasPrefix(from.basePath, "/") || strings.HasPrefix(from.basePath, "//") || strings.ContainsAny(from.basePath+rt.path, "\\\r\n") {
+	if from.port < 1 || from.port > 65535 || strings.ContainsAny(rt.path, "\\\r\n") {
 		return ""
 	}
-	return from.basePath + rt.path
+	return devtools.NeighbourPrefix + strconv.Itoa(from.port) + "/" + strings.TrimLeft(rt.path, "/")
 }
 
 var (

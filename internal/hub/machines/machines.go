@@ -689,7 +689,9 @@ func (s *Service) open(w http.ResponseWriter, r *http.Request, t *tenant.Ctx) er
 		if !validRuntimePath(asked, m.ID) {
 			return httpx.Invalid("path", "Адрес должен быть внутри машины")
 		}
-		path = asked
+		// Keep the machine prefix server-owned even for a requested subpage.
+		prefix := "/m/" + m.ID
+		path = prefix + strings.TrimPrefix(asked, prefix)
 	}
 	target := path
 	if s.cfg.SubdomainMode() {

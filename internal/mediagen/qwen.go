@@ -18,9 +18,8 @@ import (
 	"strings"
 	"time"
 
-	"golang.org/x/sys/unix"
-
 	"github.com/ly-solutions/harnessly/internal/extproviders"
+	"github.com/ly-solutions/harnessly/internal/mediainput"
 	"github.com/ly-solutions/harnessly/internal/preview"
 )
 
@@ -271,42 +270,10 @@ func (s *Service) validateQwenAudio(pl plan) error {
 	return nil
 }
 
-// Open the same authorized regular file that was checked, including after a job waits for a slot.
 func openMediaInput(path string, allowed func(string) bool, limit int64) (*os.File, error) {
-	refused := fmt.Errorf("%w: input must be a readable regular file within the workspace and size limit", ErrBadRequest)
-	if !filepath.IsAbs(path) || allowed == nil {
-		return nil, refused
-	}
-	real, err := filepath.EvalSymlinks(path)
-	if err != nil || !allowed(real) {
-		return nil, refused
-	}
-	// Walk the authorized canonical path from the filesystem root. Each lookup
-	// uses the already-open parent and refuses symlinks, including at the leaf.
-	const flags = unix.O_RDONLY | unix.O_NOFOLLOW | unix.O_CLOEXEC
-	dir, err := unix.Open("/", flags|unix.O_DIRECTORY, 0)
+	f, err := mediainput.Open(path, allowed, limit)
 	if err != nil {
-		return nil, refused
-	}
-	parts := strings.Split(strings.TrimPrefix(real, "/"), "/")
-	for _, component := range parts[:len(parts)-1] {
-		next, openErr := unix.Openat(dir, component, flags|unix.O_DIRECTORY, 0)
-		unix.Close(dir)
-		if openErr != nil {
-			return nil, refused
-		}
-		dir = next
-	}
-	fd, err := unix.Openat(dir, parts[len(parts)-1], flags|unix.O_NONBLOCK, 0)
-	unix.Close(dir)
-	if err != nil {
-		return nil, refused
-	}
-	f := os.NewFile(uintptr(fd), real)
-	st, err := f.Stat()
-	if err != nil || !st.Mode().IsRegular() || st.Size() <= 0 || st.Size() > limit || !allowed(real) {
-		f.Close()
-		return nil, refused
+		return nil, fmt.Errorf("%w: input must be a readable regular file within the workspace and size limit", ErrBadRequest)
 	}
 	return f, nil
 }

@@ -12,7 +12,7 @@ type backend interface {
 	// them (0 otherwise).
 	estimate(ctx context.Context, pl plan) (usd, credits float64, err error)
 	// ref puts a frame (a file or an address) where the provider reads it and gives what the request names it by.
-	ref(ctx context.Context, frame string) (string, error)
+	ref(ctx context.Context, frame string, allowed func(string) bool) (string, error)
 	// submit sends the plan with its frames' refs; idem is the job's id, so a retry after a lost answer is the same request.
 	submit(ctx context.Context, pl plan, refs []string, idem string) (string, error)
 	status(ctx context.Context, rid string) (hfStatus, error)
@@ -30,11 +30,11 @@ func (r rest) estimate(ctx context.Context, pl plan) (float64, float64, error) {
 	return usd, 0, err
 }
 
-func (r rest) ref(ctx context.Context, frame string) (string, error) {
+func (r rest) ref(ctx context.Context, frame string, allowed func(string) bool) (string, error) {
 	if isURL(frame) {
 		return frame, nil
 	}
-	return r.c.upload(ctx, frame)
+	return r.c.upload(ctx, frame, allowed)
 }
 
 func (r rest) submit(ctx context.Context, pl plan, refs []string, idem string) (string, error) {

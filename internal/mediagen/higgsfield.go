@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -225,12 +224,12 @@ func (c *hf) cancel(ctx context.Context, rid string) error {
 }
 
 // upload puts a frame file into Higgsfield's storage and gives its public address: a presigned PUT, without the key.
-func (c *hf) upload(ctx context.Context, path string) (string, error) {
+func (c *hf) upload(ctx context.Context, path string, allowed func(string) bool) (string, error) {
 	ct := frameExt[strings.ToLower(filepath.Ext(path))]
 	if ct == "" {
 		return "", errors.New("a frame is png, jpg, webp or gif")
 	}
-	data, err := os.ReadFile(path)
+	data, err := inputBytes(path, allowed, maxFrameBytes)
 	if err != nil {
 		return "", err
 	}

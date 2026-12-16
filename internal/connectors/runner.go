@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/ly-solutions/harnessly/internal/privatefile"
 )
 
 // What the runner keeps on the machine for each connection, in dir/state/<id>.json, written at once with every batch:
@@ -176,7 +178,26 @@ func (r *runner) save(id string, st connState) error {
 	if err != nil {
 		return err
 	}
-	return writeFile(r.stateFile(id), raw)
+	if !filepath.IsLocal(id) || filepath.Base(id) != id || id == "." {
+		return os.ErrInvalid
+	}
+	if err := os.MkdirAll(r.s.dir, 0700); err != nil {
+		return err
+	}
+	base, err := os.OpenRoot(r.s.dir)
+	if err != nil {
+		return err
+	}
+	defer base.Close()
+	if err = base.MkdirAll("state", 0700); err != nil {
+		return err
+	}
+	state, err := base.OpenRoot("state")
+	if err != nil {
+		return err
+	}
+	defer state.Close()
+	return privatefile.Write(state, id+".json", raw)
 }
 
 // run starts every kept connection's source and the delivery loop; it returns at once.

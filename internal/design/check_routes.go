@@ -1,6 +1,7 @@
 package design
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -170,6 +171,21 @@ func writeAnswer(w http.ResponseWriter, a Answer) {
 		raw = b
 	default:
 		raw = nodejson.Marshal(b)
+	}
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if _, direct := a.Body.(gate.Raw); !direct && raw != nil {
+		encoded, err := json.Marshal(json.RawMessage(raw))
+		if err != nil {
+			http.Error(w, "invalid JSON response", http.StatusInternalServerError)
+			return
+		}
+		if !bytes.Equal(raw, encoded) {
+			if w.Header().Get("ETag") != "" {
+				w.Header().Set("ETag", nodejson.ETag(encoded))
+			}
+			w.Header().Del("Content-Length")
+		}
+		raw = encoded
 	}
 	if raw != nil && w.Header().Get("Content-Type") == "" {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
