@@ -40,7 +40,8 @@ func Open(path string, allowed func(string) bool, limit int64) (*os.File, error)
 	if err != nil {
 		return nil, refused
 	}
-	f := os.NewFile(uintptr(fd), real)
+	// Avoid including a private local path in downstream read errors.
+	f := os.NewFile(uintptr(fd), "media input")
 	st, err := f.Stat()
 	if err != nil || !st.Mode().IsRegular() || st.Size() <= 0 || st.Size() > limit || !allowed(real) {
 		f.Close()

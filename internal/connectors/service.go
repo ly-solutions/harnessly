@@ -321,7 +321,7 @@ func (s *Service) ownInstance(c Conn, values map[string]string) Instance {
 			if err != nil {
 				return err
 			}
-			if err := writeFile(s.memoFile(c.ID), raw); err != nil {
+			if err := s.writeState(c.ID, ".memo.json", raw); err != nil {
 				return err
 			}
 			s.changed()
