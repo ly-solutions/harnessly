@@ -549,6 +549,10 @@ func ParseLog(out string) []HistoryEntry {
 	return entries
 }
 
+// Only one board name can follow the project directory. Keep UTF-8 titles,
+// spaces and punctuation literal, without permitting control bytes.
+var historyBoardName = regexp.MustCompile(`^[^./\\[:cntrl:]][^/\\[:cntrl:]]*\.dc\.html$`)
+
 // ScopePath is the path a scope names in the repository: a project, or one board file of it.
 func ScopePath(project string, file *string) (string, error) {
 	if !IsLibraryID(project) {
@@ -558,7 +562,7 @@ func ScopePath(project string, file *string) (string, error) {
 		return project, nil
 	}
 	f := *file
-	if !IsBoardFile(f) || strings.ContainsAny(f, "\\\x00\n\r") || strings.HasPrefix(f, ".") {
+	if !historyBoardName.MatchString(f) {
 		return "", historyErr(locale.Pick("History exists for board files (*.dc.html)", "История есть у досок-файлов (*.dc.html)"))
 	}
 	return project + "/" + ProjectDirname + "/" + f, nil

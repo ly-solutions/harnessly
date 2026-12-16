@@ -100,7 +100,15 @@ func List(dir string) []Kit {
 }
 
 func listVersions(dir, id string) []Version {
-	entries, err := os.ReadDir(filepath.Join(dir, id))
+	if !ValidID(id) {
+		return nil
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil
+	}
+	defer root.Close()
+	entries, err := fs.ReadDir(root.FS(), id)
 	if err != nil {
 		return nil
 	}
@@ -114,7 +122,7 @@ func listVersions(dir, id string) []Version {
 			continue // still arriving from another machine: not installed until it is whole and sealed
 		}
 		v := Version{Version: e.Name()}
-		if raw, err := os.ReadFile(metaFile(dir, id, e.Name())); err == nil {
+		if raw, err := root.ReadFile(metaFile("", id, e.Name())); err == nil {
 			_ = json.Unmarshal(raw, &v)
 			v.Version = e.Name()
 		}

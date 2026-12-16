@@ -23,6 +23,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/ly-solutions/harnessly/internal/privatefile"
 )
 
 // MaxExtendsDepth is how many bases a chain may have (brand → base → foundation is 2).
@@ -91,7 +93,15 @@ func pinFile(dir, id, version string) string {
 
 func readPins(dir, id, version string) map[string]string {
 	pins := map[string]string{}
-	if raw, err := os.ReadFile(pinFile(dir, id, version)); err == nil {
+	if !ValidID(id) || !ValidVersion(version) {
+		return pins
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return pins
+	}
+	defer root.Close()
+	if raw, err := root.ReadFile(pinFile("", id, version)); err == nil {
 		_ = json.Unmarshal(raw, &pins)
 	}
 	return pins
@@ -107,10 +117,20 @@ func writePin(dir, id, version, spec, resolved string) {
 	}
 	pins[spec] = resolved
 	raw, _ := json.MarshalIndent(pins, "", "  ")
-	tmp := pinFile(dir, id, version) + ".tmp"
-	if os.WriteFile(tmp, append(raw, '\n'), 0o644) == nil {
-		_ = os.Rename(tmp, pinFile(dir, id, version))
+	if !ValidID(id) || !ValidVersion(version) {
+		return
 	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return
+	}
+	defer root.Close()
+	kit, err := root.OpenRoot(id)
+	if err != nil {
+		return
+	}
+	defer kit.Close()
+	_ = privatefile.Write(kit, filepath.Base(pinFile("", id, version)), append(raw, '\n'))
 }
 
 // ResolveBase picks the version of the base kit ex names for the kit childID at childVersion: the one pinned when the

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/agents"
+	"github.com/ly-solutions/harnessly/internal/privatefile"
 	"github.com/ly-solutions/harnessly/internal/wire"
 )
 
@@ -136,25 +137,13 @@ func (s *Store) writeLocked(id, key string) error {
 	if err := os.Chmod(s.Dir, 0o700); err != nil {
 		return err
 	}
-	file := s.KeyFile(id)
-	tmp := file + ".tmp"
-	_ = os.Remove(tmp)
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	root, err := os.OpenRoot(s.Dir)
 	if err != nil {
 		return err
 	}
-	// No newline: the file is read by `cat` into a header.
-	if _, err := f.WriteString(key); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := os.Rename(tmp, file); err != nil {
-		_ = os.Remove(tmp)
+	defer root.Close()
+	// No newline: the file is read by cat into a header.
+	if err := privatefile.Write(root, id+".key", []byte(key)); err != nil {
 		return err
 	}
 	s.rebuildLocked()

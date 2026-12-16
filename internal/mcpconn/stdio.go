@@ -28,6 +28,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/privatefile"
 	"github.com/ly-solutions/harnessly/internal/secrets"
 )
 
@@ -42,14 +43,17 @@ const (
 
 // localSpec is what starts one local server.
 type localSpec struct {
-	command []string
-	env     map[string]string
-	dir     string
+	executable string
+	command    []string
+	env        map[string]string
+	dir        string
 }
 
 // key changes when anything that started the process changes: new keys restart it.
 func (sp localSpec) key() string {
 	h := sha256.New()
+	h.Write([]byte(sp.executable))
+	h.Write([]byte{0})
 	for _, c := range sp.command {
 		h.Write([]byte(c))
 		h.Write([]byte{0})
@@ -212,10 +216,10 @@ type localProc struct {
 
 // startLocal starts the server and makes the handshake.
 func startLocal(ctx context.Context, sp localSpec) (*localProc, error) {
-	if len(sp.command) == 0 {
+	if sp.executable == "" {
 		return nil, fmt.Errorf("%w: no command", ErrBadRequest)
 	}
-	path, err := lookCommand(sp.command[0])
+	path, err := lookCommand(sp.executable)
 	if err != nil {
 		return nil, err
 	}
@@ -226,7 +230,7 @@ func startLocal(ctx context.Context, sp localSpec) (*localProc, error) {
 	if err != nil || !info.Mode().IsRegular() {
 		return nil, ErrNoRuntime
 	}
-	cmd := exec.Command(path, sp.command[1:]...)
+	cmd := exec.Command(path, sp.command...)
 	cmd.Env = localEnv(sp)
 	if sp.dir != "" && os.MkdirAll(sp.dir, 0o700) == nil {
 		cmd.Dir = sp.dir
@@ -578,17 +582,46 @@ func (s *Service) localSpecOf(srv Server, env map[string]string) localSpec {
 	for k, v := range env {
 		all[k] = v
 	}
+	if !filepath.IsLocal(srv.ID) || filepath.Base(srv.ID) != srv.ID || srv.ID == "." || len(srv.Command) == 0 {
+		return localSpec{}
+	}
 	dir := filepath.Join(filepath.Dir(s.file), "mcp-local", srv.ID)
 	for _, f := range srv.Env {
 		if !f.File || all[f.Name] == "" {
 			continue
 		}
-		path := filepath.Join(dir, "keys", strings.ToLower(f.Name))
-		if os.MkdirAll(filepath.Dir(path), 0o700) == nil && os.WriteFile(path, []byte(all[f.Name]), 0o600) == nil {
-			all[f.Name] = path
+		name := strings.ToLower(f.Name)
+		if !filepath.IsLocal(name) || filepath.Base(name) != name || name == "." {
+			return localSpec{}
 		}
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			return localSpec{}
+		}
+		root, err := os.OpenRoot(dir)
+		if err != nil {
+			return localSpec{}
+		}
+		if err := root.MkdirAll("keys", 0700); err != nil {
+			root.Close()
+			return localSpec{}
+		}
+		keys, err := root.OpenRoot("keys")
+		root.Close()
+		if err != nil {
+			return localSpec{}
+		}
+		err = privatefile.Write(keys, name, []byte(all[f.Name]))
+		keys.Close()
+		if err != nil {
+			return localSpec{}
+		}
+		all[f.Name] = filepath.Join(dir, "keys", name)
 	}
-	return localSpec{command: expandArgs(srv.Command, srv.Env, all), env: all, dir: dir}
+	expanded := expandArgs(srv.Command, srv.Env, all)
+	if len(expanded) == 0 || expanded[0] != srv.Command[0] {
+		return localSpec{}
+	}
+	return localSpec{executable: srv.Command[0], command: expanded[1:], env: all, dir: dir}
 }
 
 // expandArgs puts the typed value of a field into the command line where an argument holds "{FIELD}": a server that
