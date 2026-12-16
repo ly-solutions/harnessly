@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { readConnectorConn, readSpec } from '@/next/features/connectors/api';
 import ConnectorsSection, {
   type IConnectorsSectionProps,
@@ -398,6 +398,9 @@ describe('ConnectorsSection', () => {
     });
 
     it('shows who runs it, the epoch and the last good attempt', () => {
+      // Keep the five-minute interval within one local day, even during a midnight CI run.
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(new Date(2026, 0, 15, 12).getTime());
+      onTestFinished(() => clock.mockRestore());
       render(
         <ConnectorsSection
           {...hubProps({ connections: [hubConn({ ...managedHub, lastOk: Date.now() - 5 * 60_000 })] })}

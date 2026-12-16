@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ly-solutions/harnessly/internal/credentialhttp"
 	"github.com/ly-solutions/harnessly/internal/extproviders"
 )
 
@@ -103,9 +104,7 @@ func (c *hf) do(ctx context.Context, method, target string, body any, extra http
 	for k, v := range extra {
 		req.Header[k] = v
 	}
-	client := *c.http
-	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	res, err := client.Do(req)
+	res, err := credentialhttp.Do(c.http, req, base)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -265,9 +264,7 @@ func (c *hf) upload(ctx context.Context, path string) (string, error) {
 		req.Header.Set("Content-Type", ct)
 	}
 	// The provider's key is not sent to the storage.
-	client := *c.http
-	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	res, err := client.Do(req)
+	res, err := credentialhttp.Do(c.http, req, u)
 	if err != nil {
 		return "", err
 	}

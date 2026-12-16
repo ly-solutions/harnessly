@@ -219,6 +219,13 @@ func startLocal(ctx context.Context, sp localSpec) (*localProc, error) {
 	if err != nil {
 		return nil, err
 	}
+	if !filepath.IsAbs(path) {
+		return nil, ErrNoRuntime
+	}
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, ErrNoRuntime
+	}
 	cmd := exec.Command(path, sp.command[1:]...)
 	cmd.Env = localEnv(sp)
 	if sp.dir != "" && os.MkdirAll(sp.dir, 0o700) == nil {

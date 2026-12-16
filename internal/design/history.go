@@ -590,7 +590,7 @@ func (l *Library) readHistory(project string, file *string, limit float64) (scop
 	}
 	format := "--format=" + logRecord + "%H" + logUnit + "%ct" + logUnit + "%s" + logUnit +
 		"%(trailers:key=Editor,valueonly,separator=%x1d)" + logUnit + "%(trailers:key=Runtime,valueonly,separator=%x1d)"
-	log, err := l.git(repo, "log", "-n"+strconv.Itoa(n), format, "--", target)
+	log, err := l.git(repo, "log", "-n"+strconv.Itoa(n), format, "--", ":(literal)"+target)
 	if err != nil {
 		return scopeHistory{}, err
 	}
@@ -598,7 +598,7 @@ func (l *Library) readHistory(project string, file *string, limit float64) (scop
 	if log.code == 0 {
 		entries = ParseLog(log.stdout)
 	}
-	status, err := l.gitOK(repo, "status", "--porcelain=v1", "-z", "--ignore-submodules=all", "--", target)
+	status, err := l.gitOK(repo, "status", "--porcelain=v1", "-z", "--ignore-submodules=all", "--", ":(literal)"+target)
 	if err != nil {
 		return scopeHistory{}, err
 	}
@@ -712,7 +712,7 @@ func (l *Library) restoreBoard(project, file, at string, actor restoreActor, now
 		revision = strings.TrimSpace(res.stdout)
 	} else {
 		before := now.Add(-wanted.Ago).UnixMilli() / 1000
-		res, err := l.git(repo, "rev-list", "-n1", "--before=@"+strconv.FormatInt(before, 10), "HEAD", "--", target)
+		res, err := l.git(repo, "rev-list", "-n1", "--before=@"+strconv.FormatInt(before, 10), "HEAD", "--", ":(literal)"+target)
 		if err != nil {
 			return restoreResult{}, err
 		}

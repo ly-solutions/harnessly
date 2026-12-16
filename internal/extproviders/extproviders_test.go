@@ -460,7 +460,7 @@ func TestProviderCustomClientDoesNotFollowRedirects(t *testing.T) {
 	}))
 	defer srv.Close()
 	p := Prober{Client: srv.Client()}
-	status, _, err := p.do(context.Background(), "GET", srv.URL, http.Header{}, nil)
+	status, _, err := p.do(context.Background(), "GET", srv.URL, srv.URL, http.Header{}, nil)
 	if err != nil || status != http.StatusFound || p.Client.CheckRedirect != nil {
 		t.Fatalf("status %d err %v", status, err)
 	}

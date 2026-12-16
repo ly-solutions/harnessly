@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"regexp"
 	"unicode/utf8"
 
 	"github.com/ly-solutions/harnessly/internal/handoff"
@@ -74,17 +75,9 @@ func (b Bundle) validate(limit int) error {
 	return nil
 }
 
-func validCommit(c string) bool {
-	if len(c) < 7 || len(c) > 64 {
-		return false
-	}
-	for _, r := range c {
-		if !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f') {
-			return false
-		}
-	}
-	return true
-}
+var commitHex = regexp.MustCompile(`^[a-f0-9]{7,64}$`)
+
+func validCommit(c string) bool { return commitHex.MatchString(c) }
 
 // DecodeBundle reads a bundle's JSON and refuses any field outside the closed set.
 func DecodeBundle(raw []byte) (Bundle, error) { return decodeBundle(raw, MaxHistory) }

@@ -9,12 +9,14 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/url"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/credentialhttp"
 	"github.com/ly-solutions/harnessly/internal/locale"
 )
 
@@ -67,9 +69,7 @@ func (p *Prober) Via(proxy string) *Prober {
 
 func (p *Prober) client() *http.Client {
 	if p.Client != nil {
-		c := *p.Client
-		c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-		return &c
+		return p.Client
 	}
 	return &http.Client{Timeout: CheckTimeout, Transport: ProxyTransport(p.Proxy),
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -129,17 +129,21 @@ func passed(models []Model, status int, ms int64) Check {
 	return Check{OK: true, Message: msg, Status: status, Ms: ms, Models: models}
 }
 
-func (p *Prober) do(ctx context.Context, method, url string, h http.Header, body []byte) (int, []byte, error) {
-	status, raw, _, err := p.doHeader(ctx, method, url, h, body)
+func (p *Prober) do(ctx context.Context, method, base, target string, h http.Header, body []byte) (int, []byte, error) {
+	status, raw, _, err := p.doHeader(ctx, method, base, target, h, body)
 	return status, raw, err
 }
 
-func (p *Prober) doHeader(ctx context.Context, method, url string, h http.Header, body []byte) (int, []byte, http.Header, error) {
+func (p *Prober) doHeader(ctx context.Context, method, base, target string, h http.Header, body []byte) (int, []byte, http.Header, error) {
 	var rd io.Reader
 	if body != nil {
 		rd = bytes.NewReader(body)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, url, rd)
+	approved, err := url.Parse(base)
+	if err != nil || approved.User != nil {
+		return 0, nil, nil, errors.New("invalid provider address")
+	}
+	req, err := http.NewRequestWithContext(ctx, method, target, rd)
 	if err != nil {
 		return 0, nil, nil, err
 	}
@@ -150,7 +154,7 @@ func (p *Prober) doHeader(ctx context.Context, method, url string, h http.Header
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	res, err := p.client().Do(req)
+	res, err := credentialhttp.Do(p.client(), req, approved)
 	if err != nil {
 		return 0, nil, nil, err
 	}
@@ -174,7 +178,7 @@ func (p *Prober) check(ctx context.Context, base string, api API, key string, al
 		return p.checkHiggsfield(ctx, base, key, start)
 	}
 	h := Headers(api, key)
-	status, raw, err := p.do(ctx, http.MethodGet, Endpoint(base, api, "models"), h, nil)
+	status, raw, err := p.do(ctx, http.MethodGet, base, Endpoint(base, api, "models"), h, nil)
 	if err != nil {
 		return failure(CheckUnreachable, 0, ms())
 	}
@@ -199,7 +203,7 @@ func (p *Prober) check(ctx context.Context, base string, api API, key string, al
 		return failure(CheckWrongAPI, status, ms())
 	}
 	body, _ := json.Marshal(map[string]any{"model": "harnessly-check", "max_tokens": 1, "messages": []map[string]string{{"role": "user", "content": "ping"}}})
-	status, raw, err = p.do(ctx, http.MethodPost, Endpoint(base, api, "messages"), h, body)
+	status, raw, err = p.do(ctx, http.MethodPost, base, Endpoint(base, api, "messages"), h, body)
 	if err != nil {
 		return failure(CheckUnreachable, 0, ms())
 	}

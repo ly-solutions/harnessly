@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/ly-solutions/harnessly/internal/connectors"
+	"github.com/ly-solutions/harnessly/internal/credentialhttp"
 )
 
 // The WebDAV part of CalDAV the connector needs (RFC 4918, 4791, 6578, 6764): find the principal and the calendar
@@ -122,7 +123,10 @@ func (d *dav) do(ctx context.Context, method, href string, header http.Header, b
 		if d.user != "" || d.password != "" {
 			req.SetBasicAuth(d.user, d.password)
 		}
-		res, err := d.http.Do(req)
+		if !d.accepts(req.URL) {
+			return nil, nil, errors.New("unapproved calendar origin")
+		}
+		res, err := credentialhttp.Do(d.http, req, u)
 		if err != nil {
 			return nil, nil, err
 		}

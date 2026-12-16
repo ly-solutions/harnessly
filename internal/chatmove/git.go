@@ -236,12 +236,14 @@ func Locate(ctx context.Context, roots []string, p Project) Match {
 	return Match{Repo: best, Checks: checks}
 }
 
+var moveBranchName = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
+
 var errWorktree = errors.New("chatmove: the worktree was not made")
 
 // AddWorktree makes the worktree of the move off the repository at the commit, on a branch of its own, and returns the
 // folder the conversation starts in. Making it twice for the same name returns the same folder.
 func AddWorktree(ctx context.Context, repo *Repo, name, commit, relDir string) (string, error) {
-	if unsafeRel(relDir) || !validCommit(commit) || strings.ContainsAny(name, "/\\ ") || !filepath.IsLocal(name) || name == "." {
+	if unsafeRel(relDir) || !validCommit(commit) || !moveBranchName.MatchString(name) {
 		return "", errWorktree
 	}
 	dir := filepath.Join(repo.Root, ".worktrees", name)
