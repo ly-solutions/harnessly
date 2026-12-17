@@ -54,7 +54,7 @@ const DeckHold = ({ hold }: { hold: TDeckHold | null }) => {
 
 /** A loaded board that does not say it is drawn (a failed script) is shown after this long, ms. The board says it
  *  only once its fonts, pictures and videos are in (client.js deckDrawn), which on a slow link takes seconds. */
-const PAINT_WAIT_MS = 8000;
+const PAINT_WAIT_MS = 4000;
 
 /** A slide that turns but is not drawn after this long shows the small spinner over the old one, ms. */
 const PENDING_SHOW_MS = 300;
@@ -197,7 +197,9 @@ const DeckStage = ({
         setFrames((list) =>
           list.map((f) => {
             if (f.src !== address) return f;
-            return f.src === srcNow.current ? { ...f, ready } : { ...f, painted: true, ready };
+            return f.src === srcNow.current
+              ? { ...f, painted: true, shown: f.loaded, ready }
+              : { ...f, painted: true, ready };
           }),
         );
         return;

@@ -148,12 +148,13 @@ describe('DeckStage', () => {
     expect(frames().map((f) => f.getAttribute('src'))).toEqual([B, C]);
   });
 
-  it('loads the other slides after the neighbours, two at a time, each as soon as one before it has loaded', () => {
-    open([B, C, D]);
-    expect(srcs()).toEqual([A, B, C]);
-    fireEvent.load(frameOf(C)!);
+  it('loads the other slides after the neighbours, a few at a time, each as soon as one before it has loaded', () => {
+    const E = '/p/e.dc.html';
+    open([B, C, D, E]);
     expect(srcs()).toEqual([A, B, C, D]);
-    expect(frameOf(D)!.dataset.on).toBe('0');
+    fireEvent.load(frameOf(C)!);
+    expect(srcs()).toEqual([A, B, C, D, E]);
+    expect(frameOf(E)!.dataset.on).toBe('0');
   });
 
   it('keeps a slide once loaded: turned back to, it is on screen at once with what its board said', () => {

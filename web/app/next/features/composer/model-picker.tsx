@@ -206,7 +206,7 @@ const CONNECT_PROVIDERS: readonly {
   id: Exclude<ConnectProviderId, 'other'>;
   label: string;
   mark: string;
-  connected: (groups: readonly IProviderGroup[]) => boolean;
+  connected: (groups: readonly IPickerGroup[]) => boolean;
 }[] = [
   {
     id: 'claude',

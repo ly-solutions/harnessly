@@ -21,7 +21,7 @@ import (
 
 const (
 	ThumbDirname    = ".thumbs"
-	thumbTabs       = 3
+	thumbTabs       = 4
 	thumbIdle       = 45 * time.Second
 	thumbRenderWait = 45 * time.Second
 	thumbMinSide    = 320

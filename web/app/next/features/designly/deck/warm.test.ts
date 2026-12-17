@@ -23,7 +23,7 @@ describe('nextToWarm', () => {
   const frame = (src: string, loaded: boolean) => ({ src, loaded });
 
   it('starts the first ones of the order, a few at a time', () => {
-    expect(nextToWarm(ahead, [frame('a', true)], 'a')).toEqual(['b', 'c'].slice(0, DECK_WARM_PARALLEL));
+    expect(nextToWarm(ahead, [frame('a', true)], 'a')).toEqual(ahead.slice(0, DECK_WARM_PARALLEL));
   });
 
   it('starts the next one as soon as one of those loading has loaded', () => {

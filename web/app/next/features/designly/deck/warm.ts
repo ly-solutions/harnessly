@@ -5,7 +5,7 @@
 // any slide shows a frame that is already drawn. No React here.
 
 /** How many frames load out of sight at once: they share the link and the processor with the slide on screen. */
-export const DECK_WARM_PARALLEL = 2;
+export const DECK_WARM_PARALLEL = 3;
 
 /** The most frames kept loaded besides the slide on screen; the farthest from it go first. Every frame is a document
  *  of its own with the board's engine. */

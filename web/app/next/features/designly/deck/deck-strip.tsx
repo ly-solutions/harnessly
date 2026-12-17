@@ -34,7 +34,7 @@ export interface IDeckStripProps {
 export const DECK_PENDING_THUMBS = 3;
 
 /** Backoff delays (ms) when a fresh thumbnail is still rendering (503) or transiently fails. */
-export const THUMB_RETRY_MS = [2000, 3000, 5000, 8000, 12000] as const;
+export const THUMB_RETRY_MS = [1000, 2000, 3000, 5000, 8000] as const;
 
 /** Appends a retry counter to a thumbnail URL so the browser re-requests it after a 503. */
 export const withThumbTry = (src: string, attempt: number): string =>
@@ -45,22 +45,24 @@ export const withThumbTry = (src: string, attempt: number): string =>
  * so the browser has six connections to it, and a picture not drawn yet holds one for up to 20 s while the machine draws
  * it: a strip of 17 asked all together kept the slide itself, the library and every other call waiting.
  */
-export const STRIP_PICTURES_AT_ONCE = 2;
+export const STRIP_PICTURES_AT_ONCE = 4;
 
 /**
  * Which pictures of the strip are asked for now: every one already loaded (or failed), and the first
- * STRIP_PICTURES_AT_ONCE of the others in the strip's order. A picture the browser keeps answers at once and frees its
- * turn as fast.
+ * STRIP_PICTURES_AT_ONCE of the others in the strip's order. Pictures waiting on a 503 retry timer do not hold a slot
+ * so the rest of the strip keeps loading instead of stalling one-by-one.
  */
 export const stripTurns = (
   srcs: readonly (string | null)[],
   settled: ReadonlySet<string>,
   atOnce = STRIP_PICTURES_AT_ONCE,
+  waiting?: ReadonlySet<string>,
 ): boolean[] => {
   let asking = 0;
   return srcs.map((src) => {
     if (src === null) return false;
     if (settled.has(src)) return true;
+    if (waiting?.has(src)) return true;
     if (asking >= atOnce) return false;
     asking += 1;
     return true;
@@ -86,6 +88,7 @@ const DeckStrip = ({
   const [dragIdx, setDragIdx] = useState<number | null>(null);
   const [dropAt, setDropAt] = useState<{ index: number; pos: 'before' | 'after' } | null>(null);
   const [settled, setSettled] = useState<ReadonlySet<string>>(() => new Set());
+  const [waitingRetry, setWaitingRetry] = useState<ReadonlySet<string>>(() => new Set());
   const [loadedByPath, setLoadedByPath] = useState<Record<string, string>>({});
   const [retries, setRetries] = useState<Record<string, number>>({});
   const retryTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
@@ -96,7 +99,15 @@ const DeckStrip = ({
       timers.clear();
     };
   }, []);
-  const settle = (src: string) => setSettled((was) => (was.has(src) ? was : new Set(was).add(src)));
+  const settle = (src: string) => {
+    setWaitingRetry((was) => {
+      if (!was.has(src)) return was;
+      const next = new Set(was);
+      next.delete(src);
+      return next;
+    });
+    setSettled((was) => (was.has(src) ? was : new Set(was).add(src)));
+  };
   const scheduleRetry = (baseSrc: string) => {
     const attempt = retries[baseSrc] ?? 0;
     if (attempt >= THUMB_RETRY_MS.length) {
@@ -105,8 +116,15 @@ const DeckStrip = ({
     }
     if (!retryTimers.current.has(baseSrc)) {
       const delay = THUMB_RETRY_MS[attempt];
+      setWaitingRetry((was) => (was.has(baseSrc) ? was : new Set(was).add(baseSrc)));
       const timer = setTimeout(() => {
         retryTimers.current.delete(baseSrc);
+        setWaitingRetry((was) => {
+          if (!was.has(baseSrc)) return was;
+          const next = new Set(was);
+          next.delete(baseSrc);
+          return next;
+        });
         setRetries((was) => ({ ...was, [baseSrc]: (was[baseSrc] ?? 0) + 1 }));
       }, delay);
       retryTimers.current.set(baseSrc, timer);
@@ -114,7 +132,7 @@ const DeckStrip = ({
     return true;
   };
   const srcs = boards.map((board) => (making(board.path) ? null : thumb(board.path)));
-  const turns = stripTurns(srcs, settled);
+  const turns = stripTurns(srcs, settled, STRIP_PICTURES_AT_ONCE, waitingRetry);
   const offered = onLayout && layouts && layouts.length > 0 ? layouts : null;
   // The slide on screen stays in view as the arrows turn the slides.
   useEffect(() => {

@@ -718,7 +718,7 @@ it('offers long-running Codex modes only when listed and returns to the model de
 
 it('shows unconnected popular providers under Connect in All models and hides connected ones', () => {
   const onConnectProvider = vi.fn();
-  const openai: IPickerAgent = { ...agent, provider: 'codex', label: 'OpenAI', short: 'OpenAI' };
+  const openai: IPickerAgent = { ...agent, provider: 'codex', name: 'OpenAI', short: 'OpenAI' };
   const view = render(
     <ModelPicker
       value={choice()}
