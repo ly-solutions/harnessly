@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"html"
 	"io"
 	"math"
 	"net/http"
@@ -684,7 +685,7 @@ func guestSceneRuntime(src string) string {
 // withGuestClient puts the board script in guest mode at the head of a board; src is relative to the board, so it
 // resolves under whatever address the board is served at.
 func withGuestClient(source, project, src, vendor string) string {
-	tag := `<script data-artifact="` + project + `" data-guest="1" src="` + src + `"></script>` + resourcesScriptAt(vendor)
+	tag := `<script data-artifact="` + html.EscapeString(project) + `" data-guest="1" src="` + html.EscapeString(src) + `"></script>` + resourcesScriptAt(vendor)
 	if m := headTag.FindString(source); m != "" {
 		return strings.Replace(source, m, m+tag, 1)
 	}

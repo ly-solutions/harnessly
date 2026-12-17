@@ -256,12 +256,12 @@ func playBoard(c *designkit.Canvas, folder, dir string, q url.Values) (string, b
 	// every board on the kit wraps its content.
 	root := c.Root != "" && c.Root != comp && compNameRe.MatchString(c.Root)
 	if root {
-		b.WriteString("<x-import component-from-global-scope=\"" + firstNonEmpty(c.RootNs, c.Namespace) + "." + c.Root + "\">")
+		b.WriteString("<x-import component-from-global-scope=\"" + html.EscapeString(firstNonEmpty(c.RootNs, c.Namespace)+"."+c.Root) + "\">")
 	}
 	// The component sits in a marker of no box of its own: `kit render` measures what is drawn without the root's
 	// wrappers around it (their background spans the page), portals included.
 	b.WriteString("<div class=\"kit-subject\" data-kit-subject=\"\">")
-	b.WriteString("<x-import component-from-global-scope=\"" + c.NamespaceOf(c.Component(comp)) + "." + comp + "\"")
+	b.WriteString("<x-import component-from-global-scope=\"" + html.EscapeString(c.NamespaceOf(c.Component(comp))+"."+comp) + "\"")
 	vals := map[string]any{}
 	declared := declaredProps(c, comp)
 	keys := make([]string, 0, len(props))
