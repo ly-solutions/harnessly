@@ -64,7 +64,7 @@ type Input struct {
 	GateID      string               // question-asked, permission-prompt, plan-proposed
 	TurnFailure wire.TurnFailureCode // stop-failure
 	TurnDetail  string               // stop-failure: what the agent said about it, "" nothing
-	TurnEnded   bool                 // quiet: the transcript ends with the turn's end
+	TurnEnded   bool                 // quiet or gate-resolved: input is ready between turns
 	Resumable   bool                 // shell: the agent has a session to resume
 	GoneReason  wire.GoneReason      // gone
 	PauseQueue  bool                 // interrupted
@@ -200,6 +200,8 @@ var Rules = []Rule{
 	// The spec has plan from working; a probe after a restart finds the plan menu of an unknown agent too.
 	{In: PlanProposed, From: kinds(wire.StateWorking, wire.StateUnknown), To: wire.StateWaitingPermission,
 		Effects: []EffectKind{ProposePlan}},
+	// A choice between turns can return directly to the prompt. No new turn ended.
+	{In: GateResolved, From: kinds(wire.StateWaitingPermission), Guard: turnEnded, To: wire.StateReady, Effects: []EffectKind{GateMovedOn, WakeQueue}},
 	{In: GateResolved, From: waiting, To: wire.StateWorking, Effects: []EffectKind{GateMovedOn}},
 
 	{In: PreCompact, From: kinds(wire.StateWorking), To: wire.StateWorking, Effects: []EffectKind{CompactionStarted}},
