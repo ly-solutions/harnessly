@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/http/httptrace"
@@ -23,6 +24,7 @@ import (
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/hubproto"
+	"github.com/ly-solutions/harnessly/internal/privatefile"
 )
 
 // The machine's half of OAuth through a machine (docs/hub/sources.md «OAuth в хабе», route via_machine):
@@ -274,30 +276,42 @@ func (m *Managed) OAuthAbort(a hubproto.OAuthAbort) {
 	}
 	m.oauth.aborted[key] = now
 	if validCallID(a.Connection) {
-		_ = os.Remove(m.spoolFile(key))
+		m.dropSpool(key)
 	}
 }
 
 // --- the spool: sealed with a key of this machine's own, next to it ---
 
-func (m *Managed) spoolDir() string            { return filepath.Join(m.dir, "oauth") }
-func (m *Managed) spoolFile(key string) string { return filepath.Join(m.spoolDir(), key+".spool") }
+func (m *Managed) spoolDir() string { return filepath.Join(m.dir, "oauth") }
+func (m *Managed) dropSpool(key string) {
+	if !stateName(key) {
+		return
+	}
+	root, err := os.OpenRoot(m.spoolDir())
+	if err != nil {
+		return
+	}
+	defer root.Close()
+	_ = root.Remove(key + ".spool")
+}
 
-func (m *Managed) spoolAEAD() (cipher.AEAD, error) {
-	if err := os.MkdirAll(m.spoolDir(), 0o700); err != nil {
+func spoolAEAD(root *os.Root, create bool) (cipher.AEAD, error) {
+	key, err := root.ReadFile("key")
+	if errors.Is(err, os.ErrNotExist) && create {
+		key = make([]byte, 32)
+		if _, err = rand.Read(key); err != nil {
+			return nil, err
+		}
+		if err = privatefile.Write(root, "key", key); err != nil {
+			return nil, err
+		}
+	} else if err != nil {
 		return nil, err
 	}
-	path := filepath.Join(m.spoolDir(), "key")
-	key, err := os.ReadFile(path)
-	if err != nil || len(key) != 32 {
-		key = make([]byte, 32)
-		if _, err := rand.Read(key); err != nil {
-			return nil, err
-		}
-		if err := os.WriteFile(path, key, 0o600); err != nil {
-			return nil, err
-		}
+	if len(key) != 32 {
+		return nil, errors.New("invalid OAuth spool key length")
 	}
+	defer clear(key)
 	block, err := aes.NewCipher(key)
 	if err != nil {
 		return nil, err
@@ -307,7 +321,18 @@ func (m *Managed) spoolAEAD() (cipher.AEAD, error) {
 
 // spoolWrite keeps an answer, sealed, until the hub took it. Caller holds m.mu.
 func (m *Managed) spoolWrite(rep hubproto.OAuthReply) error {
-	a, err := m.spoolAEAD()
+	if !validCallID(rep.Connection) {
+		return os.ErrInvalid
+	}
+	if err := os.MkdirAll(m.spoolDir(), 0700); err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(m.spoolDir())
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	a, err := spoolAEAD(root, true)
 	if err != nil {
 		return err
 	}
@@ -317,12 +342,17 @@ func (m *Managed) spoolWrite(rep hubproto.OAuthReply) error {
 		return err
 	}
 	key := spoolKey(rep.Connection, rep.Lease)
-	return writeFile(m.spoolFile(key), a.Seal(nonce, nonce, raw, []byte(key)))
+	return privatefile.Write(root, key+".spool", a.Seal(nonce, nonce, raw, []byte(key)))
 }
 
 // spoolLocked are the answers in the spool. Caller holds m.mu.
 func (m *Managed) spoolLocked() []hubproto.OAuthReply {
-	entries, err := os.ReadDir(m.spoolDir())
+	root, err := os.OpenRoot(m.spoolDir())
+	if err != nil {
+		return nil
+	}
+	defer root.Close()
+	entries, err := fs.ReadDir(root.FS(), ".")
 	if err != nil {
 		return nil
 	}
@@ -334,17 +364,17 @@ func (m *Managed) spoolLocked() []hubproto.OAuthReply {
 			continue
 		}
 		if a == nil {
-			if a, err = m.spoolAEAD(); err != nil {
+			if a, err = spoolAEAD(root, false); err != nil {
 				return nil
 			}
 		}
-		sealed, err := os.ReadFile(filepath.Join(m.spoolDir(), e.Name()))
+		sealed, err := root.ReadFile(e.Name())
 		if err != nil || len(sealed) < a.NonceSize() {
 			continue
 		}
 		raw, err := a.Open(nil, sealed[:a.NonceSize()], sealed[a.NonceSize():], []byte(key))
 		if err != nil {
-			_ = os.Remove(filepath.Join(m.spoolDir(), e.Name())) // another key: never readable again
+			_ = root.Remove(e.Name()) // another key: never readable again
 			continue
 		}
 		var rep hubproto.OAuthReply
@@ -378,7 +408,7 @@ func (m *Managed) spoolTakenLocked(results []hubproto.SpoolResult) {
 	for _, r := range results {
 		if r.Result == hubproto.SpoolTaken || r.Result == hubproto.SpoolStale {
 			if validCallID(r.Connection) {
-				_ = os.Remove(m.spoolFile(spoolKey(r.Connection, r.Lease)))
+				m.dropSpool(spoolKey(r.Connection, r.Lease))
 			}
 		}
 	}
