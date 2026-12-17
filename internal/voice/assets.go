@@ -86,17 +86,21 @@ func (a *Assets) Resolve(segments []string) (Asset, bool) {
 }
 
 func writeError(w http.ResponseWriter, r *http.Request, status int, text string) {
-	status, body, h := nodejson.Answer(r, status, map[string]string{"error": text}, nil)
-	for k, vs := range h {
-		w.Header()[k] = vs
+	raw, err := json.Marshal(map[string]string{"error": text})
+	if err != nil {
+		http.Error(w, "invalid error response", http.StatusInternalServerError)
+		return
 	}
-	if body != nil {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	tag := nodejson.ETag(raw)
+	w.Header().Set("ETag", tag)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if nodejson.Fresh(r.Header, tag) {
+		w.WriteHeader(http.StatusNotModified)
+		return
 	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
-	if raw, ok := body.(json.RawMessage); ok {
-		_, _ = w.Write(raw)
-	}
+	_, _ = w.Write(raw)
 }
 
 // Serve answers GET /api/voice/assets/<segments…>; the caller checked the session or token and the method.

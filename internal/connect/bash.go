@@ -1,6 +1,7 @@
 package connect
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -167,7 +168,11 @@ func RunBash(args []string, env BashEnv) int {
 			if b[0] == KindStderr {
 				w = env.Stderr
 			}
-			_, _ = w.Write(b[1:])
+			// Treat a partial terminal write as an error instead of reporting a
+			// successful command with silently truncated output.
+			if _, err := bytes.NewReader(b[1:]).WriteTo(w); err != nil {
+				return fail("output: %v", err)
+			}
 			continue
 		}
 		var m Msg

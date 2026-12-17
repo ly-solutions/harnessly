@@ -147,3 +147,19 @@ func sameTree(a, b [][2]string) bool {
 	}
 	return true
 }
+
+func TestAssetErrorEncoding(t *testing.T) {
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	writeError(w, r, http.StatusBadGateway, "<file>&")
+	var v map[string]string
+	if strings.Contains(w.Body.String(), "<") || json.Unmarshal(w.Body.Bytes(), &v) != nil || v["error"] != "<file>&" || w.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatal("expected safely encoded error")
+	}
+	r.Header.Set("If-None-Match", w.Header().Get("ETag"))
+	again := httptest.NewRecorder()
+	writeError(again, r, http.StatusBadGateway, "<file>&")
+	if again.Code != http.StatusNotModified || again.Body.Len() != 0 {
+		t.Fatal("expected a conditional response")
+	}
+}
