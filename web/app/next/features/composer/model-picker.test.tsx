@@ -715,3 +715,26 @@ it('offers long-running Codex modes only when listed and returns to the model de
   );
   expect(view.queryByRole('button', { name: 'Persistent' })).toBeNull();
 });
+
+it('shows unconnected popular providers under Connect in All models and hides connected ones', () => {
+  const onConnectProvider = vi.fn();
+  const openai: IPickerAgent = { ...agent, provider: 'codex', label: 'OpenAI', short: 'OpenAI' };
+  const view = render(
+    <ModelPicker
+      value={choice()}
+      agents={[agent, openai]}
+      locked={false}
+      onChange={vi.fn()}
+      onConnectProvider={onConnectProvider}
+    />,
+  );
+  fireEvent.click(view.getByRole('button', { name: /Opus/i }));
+  fireEvent.click(view.getAllByRole('button', { name: /Opus/i })[1]!);
+  fireEvent.click(view.getByRole('button', { name: /All models/i }));
+  const connectRows = Array.from(view.container.querySelectorAll('.hx-pk__row--connect')).map((el) =>
+    el.textContent?.trim(),
+  );
+  expect(connectRows).toEqual(['Antigravity', 'Kimi Code', 'Qwen', 'GLM', 'DeepSeek', 'Other provider…']);
+  fireEvent.click(view.getByRole('button', { name: 'GLM' }));
+  expect(onConnectProvider).toHaveBeenCalledWith('glm');
+});

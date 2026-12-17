@@ -199,6 +199,83 @@ export interface IPickerAccounts {
 
 export type TQuickHandoffMode = 'note' | 'history' | 'link';
 
+export type ConnectProviderId =
+  'claude' | 'openai' | 'antigravity' | 'kimi' | 'qwen' | 'glm' | 'deepseek' | 'other';
+
+const CONNECT_PROVIDERS: readonly {
+  id: Exclude<ConnectProviderId, 'other'>;
+  label: string;
+  mark: string;
+  connected: (groups: readonly IProviderGroup[]) => boolean;
+}[] = [
+  {
+    id: 'claude',
+    label: 'Claude',
+    mark: 'claude',
+    connected: (gs) => gs.some((g) => g.agent?.provider === 'claude' && !g.agent.profile),
+  },
+  {
+    id: 'openai',
+    label: 'OpenAI',
+    mark: 'codex',
+    connected: (gs) => gs.some((g) => g.key === OPENAI || g.agent?.provider === 'codex'),
+  },
+  {
+    id: 'antigravity',
+    label: 'Antigravity',
+    mark: 'antigravity',
+    connected: (gs) => gs.some((g) => g.agent?.provider === 'antigravity'),
+  },
+  {
+    id: 'kimi',
+    label: 'Kimi Code',
+    mark: 'kimi',
+    connected: (gs) =>
+      gs.some(
+        (g) =>
+          (g.agent && agentMark(g.agent) === 'kimi') ||
+          g.agent?.profile?.toLowerCase().includes('kimi') ||
+          g.agent?.short.toLowerCase().includes('kimi'),
+      ),
+  },
+  {
+    id: 'qwen',
+    label: 'Qwen',
+    mark: 'qwen',
+    connected: (gs) =>
+      gs.some(
+        (g) =>
+          (g.agent && agentMark(g.agent) === 'qwen') ||
+          g.agent?.profile?.toLowerCase().includes('qwen') ||
+          g.agent?.short.toLowerCase().includes('qwen'),
+      ),
+  },
+  {
+    id: 'glm',
+    label: 'GLM',
+    mark: 'glm',
+    connected: (gs) =>
+      gs.some(
+        (g) =>
+          (g.agent && agentMark(g.agent) === 'glm') ||
+          g.agent?.profile?.toLowerCase().includes('glm') ||
+          g.agent?.short.toLowerCase().includes('glm'),
+      ),
+  },
+  {
+    id: 'deepseek',
+    label: 'DeepSeek',
+    mark: 'deepseek',
+    connected: (gs) =>
+      gs.some(
+        (g) =>
+          (g.agent && agentMark(g.agent) === 'deepseek') ||
+          g.agent?.profile?.toLowerCase().includes('deepseek') ||
+          g.agent?.short.toLowerCase().includes('deepseek'),
+      ),
+  },
+];
+
 export interface IModelPickerProps {
   value: IModelChoice;
   agents: readonly IPickerAgent[];
@@ -229,6 +306,7 @@ export interface IModelPickerProps {
   limits?: LimitsView | null;
   /** Full per-machine limits map so every provider row in the Models list shows its own ring chip. */
   allLimits?: MachineLimits | null;
+  onConnectProvider?: (id: ConnectProviderId) => void;
 }
 
 export interface IPickerExtra {
@@ -505,6 +583,7 @@ const ModelPicker = ({
   extra = null,
   limits = null,
   allLimits = null,
+  onConnectProvider,
 }: IModelPickerProps) => {
   const [open, setOpen] = useState(false);
   const media = useProviderMedia(mediaMachine);
@@ -1824,6 +1903,49 @@ const ModelPicker = ({
                     </button>
                   );
                 })}
+                {onConnectProvider &&
+                  (() => {
+                    const unconnected = CONNECT_PROVIDERS.filter((p) => !p.connected(groups));
+                    return (
+                      <>
+                        <div className="hx-pk__sep" />
+                        <div className="hx-pk__lbl">{t('next.picker.connectSection')}</div>
+                        {unconnected.map((p, idx) => (
+                          <button
+                            key={p.id}
+                            type="button"
+                            className="hx-pk__row hx-pk__row--connect is-st"
+                            style={{ animationDelay: `${(groups.length + idx) * 22}ms` }}
+                            onClick={() => {
+                              close();
+                              onConnectProvider(p.id);
+                            }}
+                          >
+                            <span className="hx-pk__logo">
+                              <i className="hx-agent" data-agent={p.mark} aria-hidden="true" />
+                            </span>
+                            <span className="hx-pk__nm">{p.label}</span>
+                            <Icon name="plus" size="sm" className="hx-pk__chev" />
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          className="hx-pk__row hx-pk__row--connect is-st"
+                          style={{ animationDelay: `${(groups.length + unconnected.length) * 22}ms` }}
+                          onClick={() => {
+                            close();
+                            onConnectProvider('other');
+                          }}
+                        >
+                          <span className="hx-pk__logo">
+                            <Icon name="plus" size="sm" />
+                          </span>
+                          <span className="hx-pk__nm">{t('next.picker.otherProvider')}</span>
+                          <Icon name="chevron-right" size="sm" className="hx-pk__chev" />
+                        </button>
+                      </>
+                    );
+                  })()}
               </div>
             )}
 

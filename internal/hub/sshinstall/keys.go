@@ -5,7 +5,6 @@ import (
 	"crypto/cipher"
 	"crypto/ed25519"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/pem"
 	"errors"
@@ -15,6 +14,8 @@ import (
 	"strings"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/ly-solutions/harnessly/internal/hub/keymaterial"
 )
 
 // SecretKeyFile is the file in the data folder the hub's encryption key is made in when HUB_SECRET_KEY is not set.
@@ -29,8 +30,7 @@ func masterKey(dataDir, configured string) ([]byte, error) { return MasterKey(da
 // MasterKey is the key the hub derives its other secrets from (the sites' cookie key); see masterKey.
 func MasterKey(dataDir, configured string) ([]byte, error) {
 	if configured != "" {
-		sum := sha256.Sum256([]byte("harnessly-hub/secret-key/v1\x00" + configured))
-		return sum[:], nil
+		return keymaterial.Master(configured)
 	}
 	path := filepath.Join(dataDir, SecretKeyFile)
 	raw, err := os.ReadFile(path)

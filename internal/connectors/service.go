@@ -307,7 +307,7 @@ func (s *Service) ownInstance(c Conn, values map[string]string) Instance {
 	in := Instance{
 		ID: c.ID, Connector: c.Connector, Name: c.Name, Config: c.Config, HTTP: s.http, Dir: s.dataDir(c.ID),
 		Load: func(v any) error {
-			raw, err := os.ReadFile(s.memoFile(c.ID))
+			raw, err := s.readMemo(c.ID)
 			if errors.Is(err, os.ErrNotExist) {
 				return nil
 			}
@@ -360,7 +360,34 @@ func (s *Service) ownInstance(c Conn, values map[string]string) Instance {
 }
 
 // memoFile is where a connection's own record is kept (Instance.Load, Instance.Store).
-func (s *Service) memoFile(id string) string { return filepath.Join(s.dir, "state", id+".memo.json") }
+// Connector IDs are single names, including when a restored hub binding supplies one.
+func stateName(id string) bool {
+	return id != "." && filepath.IsLocal(id) && filepath.Base(id) == id && !strings.ContainsAny(id, "/\\")
+}
+
+func (s *Service) readMemo(id string) ([]byte, error) {
+	if !stateName(id) {
+		return nil, os.ErrInvalid
+	}
+	root, err := os.OpenRoot(filepath.Join(s.dir, "state"))
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	return root.ReadFile(id + ".memo.json")
+}
+
+func (s *Service) removeMemo(id string) error {
+	if !stateName(id) {
+		return os.ErrInvalid
+	}
+	root, err := os.OpenRoot(filepath.Join(s.dir, "state"))
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return root.Remove(id + ".memo.json")
+}
 
 // Views are the connections for the page: List, with the step each still waits for from the person.
 func (s *Service) Views(ctx context.Context) ([]Conn, error) {
@@ -843,7 +870,7 @@ func (s *Service) Rename(id, name string) (Conn, error) {
 
 // Remove stops a connection's source and forgets it, its secrets and its cursor. The journal of sends stays.
 func (s *Service) Remove(id string) error {
-	if id == "." || !filepath.IsLocal(id) || filepath.Base(id) != id || strings.ContainsAny(id, "/\\") {
+	if !stateName(id) {
 		return ErrUnknown
 	}
 	if !s.setMoving(id, true) {

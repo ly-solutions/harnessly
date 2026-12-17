@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/hubproto"
+	"github.com/ly-solutions/harnessly/internal/privatefile"
 )
 
 // The managed path (docs/hub/sources.md): a connection the hub keeps and binds to this machine. The hub owns
@@ -451,23 +452,52 @@ func (m *Managed) kickLocked() {
 	}
 }
 
-func (m *Managed) chainFile(source string) string { return filepath.Join(m.dir, source+".json") }
-
 func (m *Managed) loadChain(source string) (chain, bool) {
+	if !stateName(source) {
+		return chain{}, false
+	}
+	root, err := os.OpenRoot(m.dir)
+	if err != nil {
+		return chain{}, false
+	}
+	defer root.Close()
 	var c chain
-	raw, err := os.ReadFile(m.chainFile(source))
-	if err != nil || json.Unmarshal(raw, &c) != nil {
+	raw, err := root.ReadFile(source + ".json")
+	if err != nil || json.Unmarshal(raw, &c) != nil || c.Source != source {
 		return chain{}, false
 	}
 	return c, true
 }
 
 func (m *Managed) saveChain(c chain) error {
+	if !stateName(c.Source) {
+		return os.ErrInvalid
+	}
 	raw, err := json.Marshal(c)
 	if err != nil {
 		return err
 	}
-	return writeFile(m.chainFile(c.Source), raw)
+	if err := os.MkdirAll(m.dir, 0700); err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(m.dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return privatefile.Write(root, c.Source+".json", raw)
+}
+
+func (m *Managed) dropChain(source string) {
+	if !stateName(source) {
+		return
+	}
+	root, err := os.OpenRoot(m.dir)
+	if err != nil {
+		return
+	}
+	defer root.Close()
+	_ = root.Remove(source + ".json")
 }
 
 // startLocked starts a binding's sources: each from the frames kept on disk for the same epoch, else from the hub's state.
@@ -539,10 +569,10 @@ func (m *Managed) stopLocked(id string, drop bool) {
 	}
 	if drop {
 		for sid := range c.srcs {
-			_ = os.Remove(m.chainFile(sid))
+			m.dropChain(sid)
 		}
 		for _, bs := range c.b.Sources {
-			_ = os.Remove(m.chainFile(bs.ID))
+			m.dropChain(bs.ID)
 		}
 	}
 }
@@ -1150,7 +1180,7 @@ func (m *Managed) result(src *msrc, res hubproto.CommitResult) {
 		m.log.Info("managed source no longer held here", "source", src.id, "connection", src.conn, "epoch", src.epoch)
 		src.ch.Frames = nil
 		src.gen++
-		_ = os.Remove(m.chainFile(src.id))
+		m.dropChain(src.id)
 		go func() {
 			m.mu.Lock()
 			if c := m.conns[src.conn]; c != nil && c.srcs[src.id] == src {
