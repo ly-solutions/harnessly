@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -36,10 +37,30 @@ func newRig(t *testing.T) *rig {
 	if runtime.GOOS == "windows" {
 		t.Skip("bash tests")
 	}
-	srv := &Server{Dir: t.TempDir(), Logf: t.Logf}
+	// A command can finish asynchronously after its client disconnects.
+	var logMu sync.Mutex
+	logf := t.Logf
+	t.Cleanup(func() {
+		logMu.Lock()
+		logf = nil
+		logMu.Unlock()
+	})
+	writeLog := func(format string, args ...any) {
+		logMu.Lock()
+		defer logMu.Unlock()
+		if logf != nil {
+			logf(format, args...)
+		}
+	}
+	srv := &Server{Dir: t.TempDir(), Logf: writeLog}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/connect/v1/register", srv.ServeRegister)
-	mux.HandleFunc("/connect/v1/dial", srv.ServeDial)
+	var dials sync.WaitGroup
+	mux.HandleFunc("/connect/v1/dial", func(w http.ResponseWriter, r *http.Request) {
+		dials.Add(1)
+		defer dials.Done()
+		srv.ServeDial(w, r)
+	})
 	mux.HandleFunc("/api/cli/connect/fs", srv.ServeFS)
 	mux.HandleFunc("/api/cli/connect/exec", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("x-cli-token") != "tok" {
@@ -49,7 +70,11 @@ func newRig(t *testing.T) *rig {
 		srv.ServeExec(w, r)
 	})
 	ts := httptest.NewServer(mux)
-	t.Cleanup(ts.Close)
+	t.Cleanup(func() {
+		ts.Close()
+		// httptest no longer tracks connections after a WebSocket upgrade.
+		dials.Wait()
+	})
 
 	code, _ := srv.IssueCode()
 	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
@@ -68,10 +93,15 @@ func newRig(t *testing.T) *rig {
 		t.Fatalf("second use of a code: %s", resp.Status)
 	}
 
-	dev := &Device{Cfg: DeviceConfig{URL: ts.URL, ID: out.ID, Name: "laptop", Key: priv}, Logf: t.Logf}
+	dev := &Device{Cfg: DeviceConfig{URL: ts.URL, ID: out.ID, Name: "laptop", Key: priv}, Logf: writeLog}
 	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
+	stopped := make(chan struct{})
+	t.Cleanup(func() {
+		cancel()
+		<-stopped
+	})
 	go func() {
+		defer close(stopped)
 		if err := dev.Run(ctx); err != nil && ctx.Err() == nil {
 			t.Errorf("run device: %v", err)
 		}
