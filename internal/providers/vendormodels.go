@@ -222,6 +222,34 @@ func saveVendorModelsLocked() {
 	}
 }
 
+// SetVendorModels stores a model list already discovered for a vendor preset (for example by extproviders' API probe)
+// and persists it to vendor-models.json. Returns true when the kept list changed.
+func SetVendorModels(dir, profileID string, list []VendorModel) bool {
+	if profileID == "" || len(list) == 0 {
+		return false
+	}
+	if dir != "" {
+		loadVendorModels(dir)
+	}
+	vendorModels.Lock()
+	defer vendorModels.Unlock()
+	if vendorModels.Lists == nil {
+		vendorModels.Lists = map[string][]VendorModel{}
+	}
+	if vendorModels.At == nil {
+		vendorModels.At = map[string]int64{}
+	}
+	if slices.Equal(list, vendorModels.Lists[profileID]) {
+		return false
+	}
+	vendorModels.Lists[profileID] = slices.Clone(list)
+	vendorModels.At[profileID] = time.Now().Unix()
+	if vendorModels.file != "" {
+		saveVendorModelsLocked()
+	}
+	return true
+}
+
 // RefreshVendorModels asks each preset's vendor with a credential for its list, at most once in VendorModelsEvery
 // (force: now), and keeps the lists in the store's folder. It says whether a list changed. A vendor that does not
 // answer keeps what was kept.

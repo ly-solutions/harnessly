@@ -75,6 +75,7 @@ describe('a guest turns the slides of a deck', () => {
       'one.dc.html',
       'two.dc.html',
       'three.dc.html',
+      'four.dc.html',
     ]);
   });
 

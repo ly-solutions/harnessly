@@ -736,6 +736,8 @@
   "next.picker.modeHelp": "Claude Code и Codex CLI используют выбранный аккаунт ChatGPT.",
   "next.picker.fastNotInChat": "нет в чате",
   "next.picker.allModels": "Все модели",
+  "next.picker.connectSection": "Подключить",
+  "next.picker.otherProvider": "Другой провайдер…",
   "next.picker.providersCount": "{n} провайдеров",
   "next.picker.quickAccess": "Быстрый доступ",
   "next.picker.quickAccessEdit": "Настроить быстрый доступ",

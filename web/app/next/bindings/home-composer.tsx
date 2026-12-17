@@ -64,6 +64,7 @@ import type { IPlusAttach } from '@/next/features/composer/plus-menu';
 import type { IPlusApps } from '@/next/features/composer/apps-pane';
 import type { DockNotice } from '@/next/features/composer/types';
 import { withApp } from '@/next/features/app-main/chat-apps';
+import { openConnectProvider } from '@/next/bindings/connect-provider';
 import { ROUTE, goTo } from '@/next/routes/routes';
 import { REFS_MAX } from '@/next/protocol/v2';
 import { settled } from '@/next/bindings/outcome';
@@ -668,6 +669,7 @@ const HomeComposer = ({
                     machine: machines,
                     accounts,
                     allLimits,
+                    onConnectProvider: openConnectProvider,
                     extra: intent ? null : gptExtra,
                   }
                 : null

@@ -2,7 +2,6 @@ package api
 
 import (
 	"crypto/ed25519"
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -19,6 +18,8 @@ import (
 	"github.com/ly-solutions/harnessly/internal/hub/httpx"
 	"github.com/ly-solutions/harnessly/internal/hub/sshinstall"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
+
+	"github.com/ly-solutions/harnessly/internal/hub/keymaterial"
 )
 
 // The platform's token for apps' backends (docs/build-apps/10-auth.md). Why the hub signs, not the machine: the hub
@@ -217,8 +218,12 @@ func loadAppTokenKey(path string, shared *sharedKey) (ed25519.PrivateKey, error)
 	if shared.secret == "" {
 		return nil, fmt.Errorf("%s is missing: with HUB_REPLICAS=on every replica must sign with the same key; give each the same file (a Secret) or set HUB_SECRET_KEY", path)
 	}
-	seed := sha256.Sum256([]byte("harnessly-hub/app-token/v1\x00" + shared.secret))
-	return ed25519.NewKeyFromSeed(seed[:]), nil
+	seed, err := keymaterial.AppSeed(shared.secret)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(seed)
+	return ed25519.NewKeyFromSeed(seed), nil
 }
 
 // replicaKeyCheck refuses to start a replica that would seal with a key of its own: without HUB_SECRET_KEY the key is

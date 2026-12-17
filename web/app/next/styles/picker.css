@@ -214,6 +214,12 @@
 .hx-pk__row.is-st {
   animation: hx-pk-row-in 220ms ease both;
 }
+.hx-pk__row--connect {
+  opacity: 0.72;
+}
+.hx-pk__row--connect:hover {
+  opacity: 1;
+}
 .hx-pk__row.is-big {
   min-height: 48px;
   font-size: var(--hx-text-md);

@@ -94,7 +94,7 @@ func newRunner(s *Service) *runner {
 // aside as <id>.json.corrupt-<time> for a person to look at, the connection says so, and the source starts afresh.
 func (r *runner) load(id string) connState {
 	var st connState
-	if !filepath.IsLocal(id) || filepath.Base(id) != id || id == "." {
+	if !stateName(id) {
 		return st
 	}
 	path := id + ".json"
@@ -188,7 +188,7 @@ func (r *runner) save(id string, st connState) error {
 }
 
 func (s *Service) writeState(id, suffix string, raw []byte) error {
-	if !filepath.IsLocal(id) || filepath.Base(id) != id || id == "." {
+	if !stateName(id) {
 		return os.ErrInvalid
 	}
 	if err := os.MkdirAll(s.dir, 0700); err != nil {

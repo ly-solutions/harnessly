@@ -119,3 +119,33 @@ func TestRefreshVendorModelsKeepsAndApplies(t *testing.T) {
 	vendorModels.Lists = map[string][]VendorModel{}
 	vendorModels.Unlock()
 }
+
+func TestSetVendorModelsAddsGLM54AndFlash(t *testing.T) {
+	dir := t.TempDir()
+	t.Cleanup(func() {
+		vendorModels.Lock()
+		vendorModels.loaded, vendorModels.file, vendorModels.Lists, vendorModels.At = false, "", nil, nil
+		vendorModels.Unlock()
+	})
+	if !SetVendorModels(dir, "glm", []VendorModel{
+		{ID: "glm-4.5", Name: "GLM-4.5"},
+		{ID: "glm-5.3", Name: "GLM 5.3"},
+		{ID: "glm-5.4", Name: "GLM 5.4"},
+		{ID: "glm-5.4-flash", Name: "GLM 5.4 Flash"},
+	}) {
+		t.Fatal("expected SetVendorModels to report change")
+	}
+	p, ok := Find("glm")
+	if !ok {
+		t.Fatal("missing glm preset")
+	}
+	if _, ok := p.ModelOf("glm-5.4"); !ok {
+		t.Fatalf("expected glm-5.4 in %+v", p.Models)
+	}
+	if _, ok := p.ModelOf("glm-5.4-flash"); !ok {
+		t.Fatalf("expected glm-5.4-flash in %+v", p.Models)
+	}
+	if _, ok := p.ModelOf("glm-4.5"); ok {
+		t.Fatalf("older glm-4.5 should not be added: %+v", p.Models)
+	}
+}

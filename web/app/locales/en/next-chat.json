@@ -722,6 +722,8 @@
   "next.picker.modeHelp": "Claude Code and Codex CLI use the selected ChatGPT account.",
   "next.picker.fastNotInChat": "not in chat",
   "next.picker.allModels": "All models",
+  "next.picker.connectSection": "Connect",
+  "next.picker.otherProvider": "Other provider…",
   "next.picker.providersCount": "{n} providers",
   "next.picker.quickAccess": "Quick access",
   "next.picker.quickAccessEdit": "Configure quick access",

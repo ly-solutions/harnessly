@@ -1,7 +1,9 @@
 package design
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"os"
 	"strconv"
@@ -166,9 +168,24 @@ func writeAnswer(w http.ResponseWriter, a Answer) {
 		return
 	}
 	if direct, ok := a.Body.(gate.Raw); ok {
-		w.Header().Set("Content-Type", direct.ContentType)
+		// The only non-JSON answers are plain errors and PNG screenshots.
+		// Do not let a caller select an active document type.
+		switch direct.ContentType {
+		case "text/plain":
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		case "image/png":
+			if http.DetectContentType(direct.Body) != "image/png" {
+				http.Error(w, "invalid image", http.StatusInternalServerError)
+				return
+			}
+			w.Header().Set("Content-Type", "image/png")
+		default:
+			http.Error(w, "unsupported response type", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
 		w.WriteHeader(a.Status)
-		_, _ = w.Write(direct.Body)
+		_, _ = io.Copy(w, bytes.NewReader(direct.Body))
 		return
 	}
 	raw, err := json.Marshal(a.Body)

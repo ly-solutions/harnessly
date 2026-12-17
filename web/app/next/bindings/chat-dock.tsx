@@ -36,6 +36,7 @@ import {
   setModel,
 } from '@/next/commands';
 import { deviceId } from '@/next/core/device';
+import { openConnectProvider } from '@/next/bindings/connect-provider';
 import { HOME, ROUTE, goTo } from '@/next/routes/routes';
 import { UI_REQUEST, requestContinue, requestUi } from '@/next/stores/ui-requests';
 import { useSlashSource } from '@/next/bindings/slash-source';
@@ -820,6 +821,7 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
                 handoff,
                 accounts,
                 allLimits,
+                onConnectProvider: openConnectProvider,
                 onChange: (choice) => void onModel(choice),
               }
             : null

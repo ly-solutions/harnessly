@@ -167,11 +167,15 @@ func refreshModelLists(ctx context.Context, d deps) {
 	wg.Go(func() { refreshClaudeModels(ctx, d, false) })
 	providerRefresh.run(false, func() {
 		var providersWG sync.WaitGroup
+		var vendorChanged bool
 		providersWG.Go(func() { extProvidersFor(d).RefreshCatalogs(ctx) })
 		providersWG.Go(func() { chatgptService(d).RefreshCatalogs(ctx) })
-		providersWG.Go(func() { providers.RefreshVendorModels(ctx, voiceStore(d.DataDir), nil, false) })
+		providersWG.Go(func() { vendorChanged = providers.RefreshVendorModels(ctx, voiceStore(d.DataDir), nil, false) })
 		providersWG.Go(func() { voiceLiveService(d).RefreshModels(ctx) })
 		providersWG.Wait()
+		if vendorChanged && d.RefreshMachine != nil {
+			d.RefreshMachine()
+		}
 	})
 	wg.Wait()
 }

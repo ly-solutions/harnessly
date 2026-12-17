@@ -190,9 +190,29 @@ func vendorOf(p extproviders.Provider) (providers.Preset, bool) {
 	return v, true
 }
 
+func vendorModelsOf(models []extproviders.Model) []providers.VendorModel {
+	out := make([]providers.VendorModel, 0, len(models))
+	for _, m := range models {
+		id := strings.TrimSpace(m.ID)
+		if id == "" {
+			continue
+		}
+		name := strings.TrimSpace(m.Label)
+		if name == id {
+			name = ""
+		}
+		out = append(out, providers.VendorModel{ID: id, Name: name})
+	}
+	return out
+}
+
 // asVendor gives the profile of an account of a vendor what the vendor's own profile has and a list of models from
-// the address does not: the models with their depths and windows, the small model and the vendor's variables.
-func asVendor(pr providers.Preset, v providers.Preset) providers.Preset {
+// the address does not: the models with their depths and windows, the small model and the vendor's variables, while
+// merging any newer models discovered from the provider's own catalog (e.g. GLM 5.4).
+func asVendor(pr providers.Preset, v providers.Preset, catalog []extproviders.Model) providers.Preset {
+	if len(catalog) > 0 {
+		v = providers.WithVendorModels(v, vendorModelsOf(catalog))
+	}
 	pr.Vendor, pr.Models, pr.Small, pr.Test = v.Vendor, v.Models, v.Small, v.Test
 	for name, value := range v.Env {
 		if _, typed := pr.Env[name]; !typed {
@@ -237,13 +257,16 @@ func syncExtProfiles(svc *extproviders.Service, store *providers.Store) {
 		main := vendor && moved && p.Default && p.KeyRef != ""
 		if main {
 			backing[p.Preset] = providers.Backing{KeyRef: p.KeyRef, Label: p.Name}
+			if len(p.Models) > 0 {
+				providers.SetVendorModels(store.Dir, p.Preset, vendorModelsOf(p.Models))
+			}
 		}
 		pr, ok := extProfile(p)
 		if !ok {
 			continue
 		}
 		if vendor {
-			pr = asVendor(pr, v)
+			pr = asVendor(pr, v, p.Models)
 		}
 		// The default account is picked as the vendor's profile; its own profile stays for the chats started on it
 		// while another account was the default.
