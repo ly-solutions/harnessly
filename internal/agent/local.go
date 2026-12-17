@@ -58,7 +58,12 @@ func tokenMatches(given, expected string) bool {
 }
 
 func reply(w http.ResponseWriter, status int, v any) {
-	raw, _ := marshal(v)
+	raw, err := json.Marshal(v)
+	if err != nil {
+		http.Error(w, "invalid JSON response", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("content-type", "application/json")
 	w.WriteHeader(status)
 	_, _ = w.Write(raw)

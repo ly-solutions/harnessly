@@ -6,6 +6,7 @@ import (
 	"container/list"
 	"errors"
 	"github.com/ly-solutions/harnessly/internal/designkit"
+	"html"
 	"io"
 	"math"
 	"net"
@@ -526,7 +527,7 @@ func withClientAt(source, id string, video bool, src string) string {
 		// The initial scaffold is a valid document, but it isn't the agent's result.
 		mark = ` data-building="1"`
 	}
-	tag := resourcesFor(source) + `<script data-artifact="` + id + `"` + mark + ` src="` + src + `"></script>`
+	tag := resourcesFor(source) + `<script data-artifact="` + html.EscapeString(id) + `"` + mark + ` src="` + html.EscapeString(src) + `"></script>`
 	if video {
 		tag += `<script src="` + videoRuntimePath + `"></script>`
 	}
@@ -797,7 +798,7 @@ func (l *Library) serveFileAs(w http.ResponseWriter, r *http.Request, q url.Valu
 // withReadOnlyClient is withClient with the board script in guest mode: the page shows, follows nothing and edits
 // nothing. src is the board script's address with its version (Library.clientSrc).
 func withReadOnlyClient(source, id, src string) string {
-	tag := resourcesFor(source) + `<script data-artifact="` + id + `" data-guest="1" src="` + src + `"></script>`
+	tag := resourcesFor(source) + `<script data-artifact="` + html.EscapeString(id) + `" data-guest="1" src="` + html.EscapeString(src) + `"></script>`
 	if m := headTag.FindString(source); m != "" {
 		return strings.Replace(source, m, m+tag, 1)
 	}
