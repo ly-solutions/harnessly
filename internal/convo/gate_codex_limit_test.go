@@ -3,6 +3,7 @@ package convo
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ly-solutions/harnessly/internal/wire"
 )
@@ -79,5 +80,58 @@ func TestCodexPickerBetweenTurnsStaysInTerminal(t *testing.T) {
 		if len(r.snap().Permissions) != 0 {
 			t.Fatalf("unexpected card for %q", pane)
 		}
+	}
+}
+
+func TestCodexRateLimitOnQueuedSend(t *testing.T) {
+	r := codexRig(t, nil)
+	idle := r.pane.screen
+	r.pane.screen = "  ⚠ На ВМ снова осталось всего 2,6 ГиБ. Диск продолжает заполняться.\n\n\n" + `  Approaching rate limits
+  Switch to gpt-6-luna for lower credit usage?
+
+› 1. Switch to gpt-6-luna                   Fast and affordable model for easier tasks.
+  2. Keep current model
+  3. Keep current model (never show again)  Hide future rate limit reminders about switching models
+
+  enter select · esc back
+`
+	if res := r.send("queued", "А все фиксы выкачены?", wire.ModeQueue); res.R != wire.ResultQueued {
+		t.Fatalf("send: %+v", res)
+	}
+	// The send's own screen capture must publish the card without a clock tick.
+	p := r.waitsOnOneCard(t)
+	if len(p.Options) != 3 || r.typed("keys:") != 0 || r.typed("А все фиксы") != 0 {
+		t.Fatalf("prompt or unintended input: %+v %v", p.Options, r.pane.calls)
+	}
+	r.pane.onSend = func(call string) {
+		if call == "keys:2" {
+			r.pane.screen = idle
+		}
+	}
+	if res := r.do(wire.DecideCmd{OpID: "keep", ConversationID: r.id, PermissionID: p.ID, OptionID: "2"}); res.R != wire.ResultAccepted {
+		t.Fatalf("choice: %+v", res)
+	}
+	r.tick(time.Second)
+	if r.typed("keys:2") != 1 || r.typed("А все фиксы") != 1 {
+		t.Fatalf("queue did not resume once: %v", r.pane.calls)
+	}
+}
+
+func TestCodexRateLimitWaitsWhileBusyAfterChoice(t *testing.T) {
+	r := codexRig(t, nil)
+	r.pane.screen = codexLimitDialog
+	r.send("later", "do this later", wire.ModeQueue)
+	p := r.waitsOnOneCard(t)
+	r.pane.onSend = func(call string) {
+		if call == "keys:1" {
+			r.pane.screen = "• Working (2s • esc to interrupt)"
+		}
+	}
+	if res := r.do(wire.DecideCmd{OpID: "change", ConversationID: r.id, PermissionID: p.ID, OptionID: "1"}); res.R != wire.ResultAccepted {
+		t.Fatalf("choice: %+v", res)
+	}
+	r.tick(time.Second)
+	if r.state().K != wire.StateWorking || r.typed("do this later") != 0 {
+		t.Fatalf("unexpected delivery: %v %s", r.pane.calls, r.state().K)
 	}
 }

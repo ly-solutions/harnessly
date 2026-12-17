@@ -27,7 +27,10 @@ export const useFlip = (container: RefObject<HTMLElement | null>, active: boolea
     }
     // A row in a swipe or on its way out keeps its own move: a spring from here would pull it back into the list.
     const nodes = [...root.querySelectorAll<HTMLElement>('[data-flip]')].filter(
-      (node) => node.dataset.swiping === undefined && node.dataset.leaving === undefined,
+      (node) =>
+        node.dataset.swiping === undefined &&
+        node.dataset.leaving === undefined &&
+        node.querySelector('[data-swiping], [data-leaving]') === null,
     );
     const now = new Map<string, number>();
     const tops = nodes.map(

@@ -69,14 +69,18 @@ interface IRowProps {
 const Row = ({ group, now, open, onToggle, onOpen, onRead, onRemove, renderWait }: IRowProps) => {
   const rowRef = useRef<HTMLDivElement>(null);
   const removable = REMOVABLE.has(group.kind) && onRemove !== undefined;
+  const removeRef = useRef(onRemove);
+  useEffect(() => {
+    removeRef.current = onRemove;
+  });
   // «Убрать» flies the row off the same way a swipe does, then takes it away.
   const [leaving, setLeaving] = useState(false);
-  useSwipe(rowRef, removable && !leaving, () => onRemove?.());
+  useSwipe(rowRef, removable && !leaving, () => removeRef.current?.());
   useEffect(() => {
     if (!leaving) return;
-    const timer = window.setTimeout(() => onRemove?.(), LEAVE_MS);
+    const timer = window.setTimeout(() => removeRef.current?.(), LEAVE_MS);
     return () => window.clearTimeout(timer);
-  }, [leaving, onRemove]);
+  }, [leaving]);
   const { top } = group;
   const waits = group.kind === NOTIFICATION_KIND.waiting;
   return (

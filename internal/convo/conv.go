@@ -336,6 +336,7 @@ type conv struct {
 
 // gate is an open or recent question or permission.
 type gate struct {
+	rateLimitAtRest    bool // the automatic Codex offer appeared between turns
 	q                  *wire.Question
 	p                  *wire.Permission
 	closedAt           time.Time
@@ -1397,7 +1398,9 @@ func (c *conv) seeing(s seen, now time.Time) {
 		}
 		if c.menuGone >= menuGoneLooks {
 			c.menuGone = 0
-			c.input(agentstate.Input{K: agentstate.GateResolved}, now)
+			g := c.openGate(c.rec.State.PermissionID)
+			ready := g != nil && g.rateLimitAtRest && look.PromptReady() && c.fd.OpenTurn() == ""
+			c.input(agentstate.Input{K: agentstate.GateResolved, TurnEnded: ready}, now)
 		}
 	}
 	if look.Busy {
@@ -1788,6 +1791,7 @@ func (c *conv) questionOnScreen(now time.Time) {
 
 // openDialog opens the card of a wait no tool call named, with what the screen shows of it.
 func (c *conv) openDialog(look typist.Screen, now time.Time) {
+	atRest := look.CodexRateLimit && (c.rec.State.K == wire.StateReady || c.rec.State.K == wire.StateIdle) && c.fd.OpenTurn() == ""
 	request := look.Request
 	p := wire.Permission{ID: c.screenGateID(), ConversationID: c.rec.ID, Kind: wire.PermDialog, AskedAt: ms(now), PlanMD: &request,
 		Options: permissionOptions(look.Options, false), State: wire.GateState{K: wire.GateStateOpen}}
@@ -1802,12 +1806,13 @@ func (c *conv) openDialog(look typist.Screen, now time.Time) {
 		// again, one dialog is one card.
 		c.setGateState(g, wire.GateState{K: wire.GateStateOpen}, now)
 		g.p.Options = p.Options
+		g.rateLimitAtRest = atRest
 		in.GateID = g.id()
 		c.input(in, now)
 		c.gateOnScreen(g, look, now)
 		return
 	}
-	g := &gate{p: &p, credentialPromptID: look.CredentialPromptID}
+	g := &gate{p: &p, credentialPromptID: look.CredentialPromptID, rateLimitAtRest: atRest}
 	if c.addGate(g) {
 		c.input(in, now)
 		c.gateOnScreen(g, look, now)
@@ -2035,12 +2040,22 @@ func (c *conv) pump(now time.Time) {
 		return
 	}
 	c.pumping = true
-	provider := c.rec.Provider
+	provider, session, gen := c.rec.Provider, c.rec.Session, c.stateGen
 	c.spawn(func() any { return typist.Look(pane, provider) }, func(r any) {
 		c.pumping = false
 		now := c.d.Clock.Now()
 		look := r.(typist.Screen)
+		if look.CodexRateLimit && (session != c.rec.Session || gen != c.stateGen) {
+			c.pumpAgain = false
+			c.pump(now)
+			return
+		}
 		c.look = &look
+		// A send may be the first look after the stop hook. Surface this specific
+		// automatic offer immediately instead of waiting for the idle poll.
+		if look.CodexRateLimit && !c.busyGate && !c.switching && c.deletedAt == 0 && screenGateFrom[c.rec.State.K] {
+			c.dialogOnScreen(look, now)
+		}
 		c.pumpWith(pane, &look, now)
 		if c.pumpAgain {
 			c.pumpAgain = false
