@@ -24,8 +24,11 @@ export const ruleAffixes = (tool: RuleToolId): { prefix: string; suffix: string 
 
 /** The rule a tool and a pattern make; '' while an MCP rule has no server. */
 export const buildRule = (tool: RuleToolId, raw: string): string => {
-  const value = raw.trim();
+  let value = raw.trim();
   if (tool === 'mcp') return value ? `mcp__${value.replace(/^mcp__/, '')}` : '';
+  const wrapped = new RegExp(`^${tool}\\((.*)\\)$`);
+  const m = wrapped.exec(value);
+  if (m) value = m[1].trim();
   if (tool === 'WebFetch') {
     const domain = value
       .replace(/^domain:/, '')

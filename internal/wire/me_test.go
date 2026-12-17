@@ -275,3 +275,21 @@ func TestMeProviderAccounts(t *testing.T) {
 		t.Fatalf("patch: %d %v", code, me)
 	}
 }
+
+func TestPermissionDefaultMigration(t *testing.T) {
+	st := wire.DefaultSettings()
+	st.Prefs.Values["hx-next-new-chat-choice"] = `{"provider":"claude","model":"opus","permission":"ask"}`
+	wire.NormalizeSettings(&st)
+	if st.Prefs.Values["hx-perm-bypass-v1"] != "1" {
+		t.Fatal("expected hx-perm-bypass-v1 marker to be set")
+	}
+	if !strings.Contains(st.Prefs.Values["hx-next-new-chat-choice"], `"permission":"bypass"`) {
+		t.Fatalf("expected ask to migrate to bypass, got %s", st.Prefs.Values["hx-next-new-chat-choice"])
+	}
+	// After migration, an explicit choice of "ask" is preserved.
+	st.Prefs.Values["hx-next-new-chat-choice"] = `{"provider":"claude","model":"opus","permission":"ask"}`
+	wire.NormalizeSettings(&st)
+	if !strings.Contains(st.Prefs.Values["hx-next-new-chat-choice"], `"permission":"ask"`) {
+		t.Fatalf("expected explicit ask after migration to stay, got %s", st.Prefs.Values["hx-next-new-chat-choice"])
+	}
+}

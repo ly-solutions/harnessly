@@ -298,6 +298,28 @@ describe("the limits of the vendors' profiles", () => {
     // An account the machine has no limits of shows none, not its neighbour's.
     expect(limitsOfOwner(own, { provider: 'claude', profile: 'x-glm-third' })).toBeNull();
     expect(limitsOfOwner(own, { provider: 'claude', profile: 'x-home' })).toBeNull();
+    // API-registered accounts appear in otherLimitsOf without duplicating the default vendor profile.
+    const withDup = {
+      ...own,
+      profiles: {
+        ...own.profiles,
+        'api:glm/glm': { ...limits.profiles.glm, profile: 'api:glm', account: 'glm' },
+        'api:openrouter/openrouter': {
+          ...limits.profiles.kimi,
+          profile: 'api:openrouter',
+          account: 'openrouter',
+          balance: { amount: 12.5, currency: 'USD' },
+        },
+      },
+    };
+    const others = otherLimitsOf(withDup, { provider: 'claude', profile: null });
+    expect(others.map((o) => o.key)).toContain('api:glm/glm-work');
+    expect(others.map((o) => o.key)).toContain('api:openrouter/openrouter');
+    expect(others.map((o) => o.key)).not.toContain('api:glm/glm');
+    expect(others.find((o) => o.key === 'api:openrouter/openrouter')?.name).toBe('OpenRouter');
+    expect(
+      otherLimitsOf(withDup, { provider: 'claude', profile: 'x-glm-work' }).map((o) => o.key),
+    ).not.toContain('api:glm/glm-work');
   });
 
   it('finds an account by its name, and the balance of a platform paid by the token', () => {

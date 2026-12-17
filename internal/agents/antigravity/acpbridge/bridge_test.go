@@ -202,7 +202,7 @@ func TestBridgeOverItsSocket(t *testing.T) {
 	defer cancel()
 	ended := make(chan error, 1)
 	go func() {
-		ended <- Run(ctx, Config{Agy: exe, Cwd: t.TempDir(), Socket: socket, Model: "gemini-x", Effort: "low",
+		ended <- Run(ctx, Config{Agy: exe, Cwd: t.TempDir(), Socket: socket, Model: "gemini-x", Effort: "low", Mode: ModeAsk,
 			Transcript: func(id string) string { return filepath.Join("/t", id) }})
 	}()
 	deadline := time.Now().Add(10 * time.Second)

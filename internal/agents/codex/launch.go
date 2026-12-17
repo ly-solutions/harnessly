@@ -664,11 +664,14 @@ func (c LaunchConfig) permissionArgs(launch *agents.Launch) []string {
 		mode = launch.Permission
 	}
 	if c.DesktopSandbox != "" {
-		if c.DesktopSandbox == "off" && mode == wire.PermissionBypass {
+		if c.DesktopSandbox == "off" && (mode == wire.PermissionBypass || mode == "") {
 			return []string{"--yolo"}
 		}
-		sandbox, approval := "workspace-write", "untrusted"
-		if mode == wire.PermissionPlan {
+		sandbox, approval := "workspace-write", "never"
+		switch mode {
+		case wire.PermissionAsk:
+			approval = "untrusted"
+		case wire.PermissionPlan:
 			sandbox, approval = "read-only", "on-request"
 		}
 		if c.DesktopSandbox == "off" {

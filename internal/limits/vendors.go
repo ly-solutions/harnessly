@@ -134,6 +134,20 @@ func VendorOf(profile string) (Vendor, bool) {
 	return v, ok
 }
 
+// APIPresetByHost finds the API preset of a known vendor host (case-insensitive), so a custom provider pointing at
+// api.z.ai, open.bigmodel.cn, api.kimi.com, etc. still polls that vendor's quota or balance.
+func APIPresetByHost(host string) (string, bool) {
+	if host == "" {
+		return "", false
+	}
+	for k, v := range vendors {
+		if strings.HasPrefix(k, "api:") && v.Host != "" && strings.EqualFold(v.Host, host) {
+			return strings.TrimPrefix(k, "api:"), true
+		}
+	}
+	return "", false
+}
+
 // numberOf is a JSON number, or a string that holds one (Kimi sends its counts as strings).
 func numberOf(v any) (float64, bool) {
 	switch x := v.(type) {
@@ -184,15 +198,19 @@ var windowSeconds = map[string]float64{"five_hour": secFiveHour, "seven_day": se
 func clampPct(p float64) float64 { return math.Max(0, math.Min(100, p)) }
 
 // window is a stored window. A vendor names no reset for a window nothing was spent of: it starts with the first
-// request, so it ends no sooner than its length from now. A spent window without a reset is not a window.
+// request, so it ends no sooner than its length from now. A spent window without a reset is kept with reset_unknown so
+// its percentage is still shown without a fabricated countdown.
 func window(key string, usedPct, reset float64, hasReset bool, source string, now float64) map[string]any {
+	w := map[string]any{"used_percentage": clampPct(usedPct), "at": now, "source": source}
 	if !hasReset {
+		w["resets_at"] = jsRound(now + windowSeconds[key])
 		if usedPct > 0 {
-			return nil
+			w["reset_unknown"] = true
 		}
-		reset = jsRound(now + windowSeconds[key])
+		return w
 	}
-	return map[string]any{"used_percentage": clampPct(usedPct), "resets_at": reset, "at": now, "source": source}
+	w["resets_at"] = reset
+	return w
 }
 
 func entry(source string, now float64) Data {
@@ -294,6 +312,9 @@ func ParseKimiUsage(body any, now float64) Data {
 // zaiUnits are the lengths of the `unit` codes of a limit, in seconds.
 var zaiUnits = map[float64]float64{1: 86400, 3: 3600, 5: 60, 6: 7 * 86400}
 
+// zaiDefaultNumbers are the default counts when Z.ai omits `number` on a TOKENS_LIMIT entry (unit 3 = 5h, unit 6 = 7d).
+var zaiDefaultNumbers = map[float64]float64{3: 5, 6: 1}
+
 // epochSeconds reads a time a vendor gives in milliseconds (or, on older answers, in seconds).
 func epochSeconds(v float64) float64 {
 	if v > 1e11 {
@@ -326,7 +347,10 @@ func ParseZaiQuota(body any, now float64) Data {
 			continue
 		}
 		unit, _ := numberOf(item["unit"])
-		number, _ := numberOf(item["number"])
+		number, okNum := numberOf(item["number"])
+		if !okNum || number <= 0 {
+			number = zaiDefaultNumbers[unit]
+		}
 		pct, ok := numberOf(item["percentage"])
 		key := windowOfSeconds(zaiUnits[unit] * number)
 		if !ok || key == "" {

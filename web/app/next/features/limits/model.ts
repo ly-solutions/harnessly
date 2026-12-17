@@ -35,13 +35,18 @@ const PROFILE_NAMES: Record<string, string> = {
   glm: 'GLM',
   'glm-cn': 'GLM',
   xai: 'Grok',
+  deepseek: 'DeepSeek',
+  openrouter: 'OpenRouter',
 };
 
 /** The prefix of the profile of a provider added by API (the machine's limits.APIProfile): `api:deepseek`. */
 export const API_PROFILE = 'api:';
 
 /** The name the chip calls a profile by; its id when it is not one of the known. */
-export const profileName = (profile: string): string => PROFILE_NAMES[profile] ?? profile;
+export const profileName = (profile: string): string => {
+  const base = profile.startsWith(API_PROFILE) ? profile.slice(API_PROFILE.length) : profile;
+  return PROFILE_NAMES[base] ?? base;
+};
 
 export const WINDOW = { fiveHour: 'five_hour', sevenDay: 'seven_day', month: 'month' } as const;
 export type WindowKind = (typeof WINDOW)[keyof typeof WINDOW];
@@ -582,8 +587,7 @@ export interface OtherLimits {
 
 const AGENTS = ['claude', 'codex', 'antigravity'] as const satisfies readonly Provider[];
 
-/** Every subscription of the machine that has something to show, but the owner's own. Providers added by API are
- *  left to Settings: a chat does not run on them. */
+/** Every subscription or API-provider quota/balance of the machine that has something to show, except the owner's own. */
 export const otherLimitsOf = (limits: MachineLimits, owner: LimitsOwner): OtherLimits[] => {
   const shown = (l: ProviderLimits | null): l is ProviderLimits =>
     l !== null && (windowsOf(l).length > 0 || l.balance !== null);
@@ -593,9 +597,22 @@ export const otherLimitsOf = (limits: MachineLimits, owner: LimitsOwner): OtherL
     const l = limits[provider] ?? null;
     if (!own && shown(l)) out.push({ key: provider, name: null, provider, limits: l });
   }
+  const seenBase = new Set<string>();
+  if (owner.profile && !owner.profile.startsWith(ACCOUNT_PROFILE)) seenBase.add(owner.profile);
   for (const [key, l] of Object.entries(limits.profiles)) {
-    if (l.profile === owner.profile || l.profile.startsWith(API_PROFILE) || !shown(l)) continue;
+    if (l.profile.startsWith(API_PROFILE) || !shown(l)) continue;
+    seenBase.add(l.profile);
+    if (l.profile === owner.profile) continue;
     out.push({ key, name: profileName(l.profile), provider: null, limits: l });
+  }
+  for (const [key, l] of Object.entries(limits.profiles)) {
+    if (!l.profile.startsWith(API_PROFILE) || !shown(l)) continue;
+    if (owner.profile === `${ACCOUNT_PROFILE}${l.account}`) continue;
+    const base = l.profile.slice(API_PROFILE.length);
+    if (seenBase.has(base) && (!l.account || l.account === base)) continue;
+    const label = profileName(base);
+    const name = l.account && l.account !== base ? `${label} · ${l.account}` : label;
+    out.push({ key, name, provider: null, limits: l });
   }
   return out;
 };

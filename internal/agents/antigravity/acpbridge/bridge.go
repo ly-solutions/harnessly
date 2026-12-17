@@ -263,11 +263,11 @@ func (b *Bridge) start(ctx context.Context) error {
 	if len(sess.ConfigOptions) > 0 {
 		b.options = sess.ConfigOptions
 	}
-	b.mode = ModeAsk
+	b.mode = ModeBypass
 	b.mu.Unlock()
 	mode := b.cfg.Mode
 	if mode == "" {
-		mode = ModeAsk
+		mode = ModeBypass
 	}
 	if err := b.configure(ictx, b.cfg.Model, b.cfg.Effort, mode); err != nil {
 		b.term.log(styleErr("settings not applied: " + err.Error()))

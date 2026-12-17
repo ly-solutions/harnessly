@@ -601,7 +601,7 @@ const ModelPicker = ({
   const fastHint = fastWaits === null ? t('next.picker.fastHint') : t(FAST_WAITS[fastWaits ? 'on' : 'off']);
 
   const sessionPermission = value.permission ?? runsIn;
-  const permission = sessionPermission ?? agent.defaultPermission ?? 'ask';
+  const permission = sessionPermission ?? agent.defaultPermission ?? 'bypass';
   const permissionWaits = permissionAsked !== null && permissionAsked !== permission ? permissionAsked : null;
   const permissionShown = permissionWaits ?? permission;
   const permissionHint = t('next.picker.permissionWaits');

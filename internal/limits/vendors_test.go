@@ -78,14 +78,54 @@ func TestParseZaiQuota(t *testing.T) {
 	}
 }
 
-// A window nothing was spent of has no reset yet; a spent one without a reset is not shown.
+// A window nothing was spent of has no reset yet; a spent one without a reset is kept with reset_unknown.
 func TestParseZaiQuotaWithoutReset(t *testing.T) {
 	d := ParseZaiQuota(sample(t, "zai-fresh.json"), 1000)
 	if used, reset := win(t, d, "five_hour"); used != 0 || reset != 1000+5*3600 {
 		t.Fatalf("five hours: %v %v", used, reset)
 	}
-	if d["seven_day"] != nil {
-		t.Fatalf("a spent window without a reset: %v", d["seven_day"])
+	if used, reset := win(t, d, "seven_day"); used != 41 || reset != 1000+7*86400 {
+		t.Fatalf("week: %v %v", used, reset)
+	}
+	if w, _ := object(d["seven_day"]); w["reset_unknown"] != true {
+		t.Fatalf("week reset_unknown: %v", w)
+	}
+}
+
+func TestParseZaiQuotaWithoutNumberField(t *testing.T) {
+	body := map[string]any{
+		"code": 200, "success": true,
+		"data": map[string]any{
+			"level": "lite",
+			"limits": []any{
+				map[string]any{"type": "TOKENS_LIMIT", "unit": float64(3), "percentage": float64(16), "nextResetTime": float64(1785816000000)},
+				map[string]any{"type": "TOKENS_LIMIT", "unit": float64(6), "percentage": float64(4), "nextResetTime": float64(1786291200000)},
+			},
+		},
+	}
+	d := ParseZaiQuota(body, 1000)
+	if used, reset := win(t, d, "five_hour"); used != 16 || reset != 1785816000 {
+		t.Fatalf("five hours: %v %v", used, reset)
+	}
+	if used, reset := win(t, d, "seven_day"); used != 4 || reset != 1786291200 {
+		t.Fatalf("week: %v %v", used, reset)
+	}
+}
+
+func TestAPIPresetByHost(t *testing.T) {
+	for host, want := range map[string]string{
+		"api.z.ai":         "glm",
+		"API.Z.AI":         "glm",
+		"open.bigmodel.cn": "glm-cn",
+		"api.kimi.com":     "kimi-code",
+		"openrouter.ai":    "openrouter",
+	} {
+		if got, ok := APIPresetByHost(host); !ok || got != want {
+			t.Fatalf("APIPresetByHost(%q) = %q, %v; want %q", host, got, ok, want)
+		}
+	}
+	if _, ok := APIPresetByHost("example.com"); ok {
+		t.Fatal("unknown host matched")
 	}
 }
 

@@ -29,6 +29,7 @@ export const SYNCED_PREFS = [
   'hx-show-test-chats',
   VOICE_LANG,
   'hx-next-new-chat-choice',
+  'hx-perm-bypass-v1',
   'hx.next.quickPrompts',
   'hx-top-tabs',
   'hx-looks',

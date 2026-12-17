@@ -44,4 +44,12 @@ func TestCodexStartsInItsPermissionAndFastModes(t *testing.T) {
 	if line := args(&agents.Launch{Permission: wire.PermissionPlan}); !strings.Contains(line, `-c sandbox_mode="danger-full-access" -c approval_policy="untrusted"`) {
 		t.Fatalf("container: %s", line)
 	}
+	// On macOS Desktop with sandbox on, bypass keeps workspace-write sandbox without asking approvals.
+	c.ContainerSandbox, c.DesktopSandbox = false, "on"
+	if line := args(&agents.Launch{Permission: wire.PermissionBypass}); !strings.Contains(line, `-c sandbox_mode="workspace-write" -c approval_policy="never"`) {
+		t.Fatalf("desktop sandbox bypass: %s", line)
+	}
+	if line := args(&agents.Launch{Permission: wire.PermissionAsk}); !strings.Contains(line, `-c sandbox_mode="workspace-write" -c approval_policy="untrusted"`) {
+		t.Fatalf("desktop sandbox ask: %s", line)
+	}
 }

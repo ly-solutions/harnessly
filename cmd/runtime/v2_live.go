@@ -1093,7 +1093,7 @@ func (l *v2Launcher) dropLeftTab(conv, session string) {
 func (v *v2Live) machineMode(p wire.Provider) wire.PermissionMode {
 	m := v.machine
 	if m == nil || m.skip == nil {
-		return wire.PermissionAsk
+		return wire.PermissionBypass
 	}
 	return defaultPermissionOf(p, m.skip(), m.codexConfig, m.claudeSettings)
 }

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -269,8 +270,9 @@ func profileLimitAccounts(store *providers.Store) []limits.Account {
 	return out
 }
 
-// apiLimitAccounts are the providers of the registry by API whose vendor tells the balance of a key: one made from a
-// preset, with a key, still pointing at the vendor's own host (a key is never sent to an address the person typed).
+// apiLimitAccounts are the providers of the registry by API whose vendor tells the quota or balance of a key: one made
+// from a preset (or a custom provider pointing at a known vendor host), with a key, still pointing at the vendor's own
+// host (a key is never sent to an address the person typed).
 func apiLimitAccounts(svc *extproviders.Service) []limits.Account {
 	list, err := svc.Store.List()
 	if err != nil {
@@ -278,12 +280,19 @@ func apiLimitAccounts(svc *extproviders.Service) []limits.Account {
 	}
 	var out []limits.Account
 	for _, p := range list {
-		v, ok := limits.VendorOf(limits.APIProfile(p.Preset))
-		if !ok || p.Preset == "" || p.KeyRef == "" || p.Host() != v.Host {
+		if p.KeyRef == "" {
+			continue
+		}
+		preset := p.Preset
+		if preset == "" {
+			preset, _ = limits.APIPresetByHost(p.Host())
+		}
+		v, ok := limits.VendorOf(limits.APIProfile(preset))
+		if !ok || preset == "" || !strings.EqualFold(p.Host(), v.Host) {
 			continue
 		}
 		provider := p
-		out = append(out, limits.Account{Profile: limits.APIProfile(p.Preset), Account: p.ID, Credential: func(context.Context) (limits.Credential, error) {
+		out = append(out, limits.Account{Profile: limits.APIProfile(preset), Account: p.ID, Credential: func(context.Context) (limits.Credential, error) {
 			key, err := svc.Key(provider)
 			return limits.Credential{Token: key}, err
 		}})

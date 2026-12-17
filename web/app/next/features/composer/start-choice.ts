@@ -21,6 +21,7 @@ import {
 } from '@/next/protocol/v2';
 
 const LAST_KEY = 'hx-next-new-chat-choice';
+const PERM_MIGRATED_PREF = 'hx-perm-bypass-v1';
 
 const isEffort = (value: unknown): value is Effort =>
   typeof value === 'string' && (EFFORTS as readonly string[]).includes(value);
@@ -37,6 +38,18 @@ export const readLastChoice = (): IModelChoice | null => {
       unknown
     >;
     if (provider !== 'claude' && provider !== 'codex' && provider !== 'antigravity') return null;
+    let resolvedPermission = isPermission(permission) ? permission : undefined;
+    // One-time browser migration: upgrade legacy saved "ask" default to "bypass" once.
+    if (localStorage.getItem(PERM_MIGRATED_PREF) !== '1') {
+      localStorage.setItem(PERM_MIGRATED_PREF, '1');
+      if (resolvedPermission === 'ask') {
+        resolvedPermission = 'bypass';
+        localStorage.setItem(
+          LAST_KEY,
+          JSON.stringify({ ...(raw as Record<string, unknown>), permission: 'bypass' }),
+        );
+      }
+    }
     return {
       provider,
       ...(typeof profile === 'string' ? { profile } : {}),
@@ -45,7 +58,7 @@ export const readLastChoice = (): IModelChoice | null => {
       ultracode: ultracode === true,
       ...(fast === true ? { fast: true } : {}),
       ...(provider === 'antigravity' && isAgyMode(agyMode) ? { agyMode } : {}),
-      ...(isPermission(permission) ? { permission } : {}),
+      ...(resolvedPermission ? { permission: resolvedPermission } : {}),
     };
   } catch {
     return null;
@@ -54,6 +67,7 @@ export const readLastChoice = (): IModelChoice | null => {
 
 export const rememberChoice = (choice: IModelChoice) => {
   try {
+    localStorage.setItem(PERM_MIGRATED_PREF, '1');
     localStorage.setItem(LAST_KEY, JSON.stringify(choice));
   } catch {
     // Private mode or full storage: the pick lives for this page only.

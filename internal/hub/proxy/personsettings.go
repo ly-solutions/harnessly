@@ -137,6 +137,8 @@ func (h *hubMe) load() (wire.Me, error) {
 			}
 		}
 	}
+	wasMigrated := true
+	beforeChoice := ""
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 	case err != nil:
@@ -145,10 +147,19 @@ func (h *hubMe) load() (wire.Me, error) {
 		saved := wire.DefaultSettings()
 		// A record that does not read is as if the person changed nothing.
 		if json.Unmarshal([]byte(ps.Settings), &saved) == nil && ps.Rev > 0 {
+			wasMigrated = saved.Prefs.Values["hx-perm-bypass-v1"] == "1"
+			beforeChoice = saved.Prefs.Values["hx-next-new-chat-choice"]
 			me.Settings, me.Rev = saved, ps.Rev
 		}
 	}
 	wire.NormalizeSettings(&me.Settings)
+	if !wasMigrated && me.Settings.Prefs.Values["hx-next-new-chat-choice"] != beforeChoice {
+		if raw, merr := json.Marshal(me.Settings); merr == nil {
+			if ok, serr := h.s.db.S().SavePersonSettings(ctx, h.user.ID, string(raw), me.Rev, h.s.now()); serr == nil && ok {
+				me.Rev++
+			}
+		}
+	}
 	// The person is the hub's: whatever name the machine has, the account's e-mail and name are shown.
 	email := h.user.Email
 	me.Email = &email

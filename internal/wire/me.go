@@ -121,7 +121,7 @@ type PrefsSettings struct {
 // out of the voice's record, whose microphone stays the device's).
 var PrefKeys = []string{
 	"hl-theme", "hl-palette", "hl:beta", "hl:feed-kinds", "hl:pane-auto-open", "hl:pane-sites", "hl:browser-agent",
-	"hx-show-test-chats", "voice.lang", "hx-next-new-chat-choice", "hx.next.quickPrompts", "hx-top-tabs",
+	"hx-show-test-chats", "voice.lang", "hx-next-new-chat-choice", "hx-perm-bypass-v1", "hx.next.quickPrompts", "hx-top-tabs",
 	"hx-looks",
 	"hx-widgets",
 	"hx-folders",
@@ -389,6 +389,32 @@ func NormalizeSettings(st *PersonSettings) {
 	if st.Nav.Apps == nil {
 		st.Nav.Apps = []string{}
 	}
+	// One-time migration: older accounts kept permission: "ask" in hx-next-new-chat-choice from before
+	// bypass became the default. Upgrade that saved choice to "bypass" once; any later explicit choice is preserved.
+	if st.Prefs.Values["hx-perm-bypass-v1"] != "1" {
+		if raw, ok := st.Prefs.Values["hx-next-new-chat-choice"]; ok && raw != "" {
+			if upgraded, changed := migrateNewChatChoicePermission(raw); changed {
+				st.Prefs.Values["hx-next-new-chat-choice"] = upgraded
+				st.Prefs.Values["hx-perm-bypass-v1"] = "1"
+			}
+		}
+	}
+}
+
+func migrateNewChatChoicePermission(raw string) (string, bool) {
+	var choice map[string]any
+	if json.Unmarshal([]byte(raw), &choice) != nil || choice == nil {
+		return raw, false
+	}
+	if p, _ := choice["permission"].(string); p != string(PermissionAsk) {
+		return raw, false
+	}
+	choice["permission"] = string(PermissionBypass)
+	out, err := json.Marshal(choice)
+	if err != nil {
+		return raw, false
+	}
+	return string(out), true
 }
 
 // ApplySettingsPatch applies a patch ({"<setting>": value, …}) to the settings: ErrMeBadPatch when a key is not a

@@ -278,8 +278,14 @@ export const LimitsCard = ({ view }: ILimitsChipProps) => {
   );
 };
 
-const providerOf = (view: LimitsView): string =>
-  view.profile ? profileName(view.profile) : t(`next.agent.${view.provider}`);
+const providerOf = (view: LimitsView): string => {
+  if (!view.profile) return t(`next.agent.${view.provider}`);
+  if (view.state === 'ready' && view.limits && 'profile' in view.limits) {
+    const p = (view.limits as { profile?: unknown }).profile;
+    if (typeof p === 'string' && p) return profileName(p);
+  }
+  return profileName(view.profile);
+};
 
 /** The chat's limits in one line, for the chip's and the pill's label: «5 ч: осталось 40%, …; неделя: …». */
 export const limitsSummary = (view: LimitsView, nowSec: number): string => {
