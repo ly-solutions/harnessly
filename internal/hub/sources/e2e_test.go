@@ -56,10 +56,22 @@ func TestLostCommitAnswerSendsTheSameFrameAgain(t *testing.T) {
 	a := r.machine("")
 	r.bound(c, a)
 	a.hub.mu.Lock()
-	a.hub.lose = 1
+	a.hub.loseSource = src.ID
 	a.hub.mu.Unlock()
 	f.add(2)
-	r.eventually("the frame acknowledged", func() bool { n, _, _ := a.m.Chain(src.ID); return n == 0 && r.state(src.ID).Seq >= 1 })
+	r.eventually("the event frame retried and acknowledged", func() bool {
+		attempts := 0
+		for _, cm := range a.hub.commits() {
+			if cm.Source == src.ID && len(cm.Events) > 0 {
+				attempts++
+			}
+		}
+		if attempts < 2 {
+			return false
+		}
+		n, _, _ := a.m.Chain(src.ID)
+		return n == 0 && r.state(src.ID).Cursor == "2"
+	})
 	cs := a.hub.commits()
 	var ids []string
 	for _, cm := range cs {

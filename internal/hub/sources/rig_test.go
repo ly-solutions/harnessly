@@ -210,12 +210,12 @@ type signedHub struct {
 	r  *rig
 	ag *hubtest.Agent
 	// base is the replica the requests go to (the stack's own by default).
-	base string
-	mu   sync.Mutex
-	down bool // nothing reaches the hub
-	lose int  // the next n answers are lost after the hub took the request
-	sent []hubproto.SourcesBatch
-	errs []string
+	base       string
+	mu         sync.Mutex
+	down       bool   // nothing reaches the hub
+	loseSource string // drop the next successful reply carrying events from this source
+	sent       []hubproto.SourcesBatch
+	errs       []string
 }
 
 func (h *signedHub) Send(ctx context.Context, b hubproto.SourcesBatch) (hubproto.SourcesAnswer, error) {
@@ -236,9 +236,13 @@ func (h *signedHub) Send(ctx context.Context, b hubproto.SourcesBatch) (hubproto
 		h.errs = append(h.errs, strconv.Itoa(status))
 		return ans, fmt.Errorf("the hub answered %d", status)
 	}
-	if h.lose > 0 {
-		h.lose--
-		return hubproto.SourcesAnswer{}, errors.New("the answer was lost")
+	if h.loseSource != "" {
+		for _, commit := range b.Commits {
+			if commit.Source == h.loseSource && len(commit.Events) > 0 {
+				h.loseSource = ""
+				return hubproto.SourcesAnswer{}, errors.New("the answer was lost")
+			}
+		}
 	}
 	return ans, nil
 }
