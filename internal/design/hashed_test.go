@@ -285,3 +285,14 @@ func TestHashedIndexEvictsOldest(t *testing.T) {
 		t.Fatal("oldest entry survived")
 	}
 }
+
+func TestHashedURLStaysInsideQuotedAttribute(t *testing.T) {
+	l, root := hashedLibrary(t)
+	project := filepath.Join(root, "one", ProjectDirname)
+	writeFile(t, filepath.Join(project, "Main.dc.html"), `<script src='lib/demo%27s.js'></script>`)
+	writeFile(t, filepath.Join(project, "lib", "demo's.js"), heavyBody("ds"))
+	body := hashedBoard(t, l, "one")
+	if !strings.Contains(body, "demo&#39;s.js") || strings.Contains(body, "demo's.js") {
+		t.Fatal("hashed asset URL must remain in its attribute")
+	}
+}

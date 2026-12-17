@@ -658,7 +658,7 @@ func withAssetVersionsOf(source, dir, projectRoot string, served, missing func(s
 			if i := strings.Index(m.url, "#"); i >= 0 {
 				frag = m.url[i:]
 			}
-			b.WriteString(m.prefix + m.quote + u + frag + m.quote)
+			b.WriteString(m.prefix + m.quote + html.EscapeString(u) + frag + m.quote)
 		} else if v == "" {
 			b.WriteString(source[m.start:m.end])
 		} else {

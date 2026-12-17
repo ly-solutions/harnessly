@@ -1,6 +1,7 @@
 package connect
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
@@ -686,7 +687,10 @@ func (p *proc) input(data []byte, eof bool) {
 		return
 	}
 	if len(data) > 0 {
-		_, _ = in.Write(data)
+		if _, err := bytes.NewReader(data).WriteTo(in); err != nil {
+			_ = in.Close()
+			return
+		}
 	}
 	if eof {
 		_ = in.Close()
