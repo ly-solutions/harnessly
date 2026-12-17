@@ -1,15 +1,17 @@
 // The redesigned 7-section Settings frame (Sinopia board #139 «Настройки — новое меню»):
 // 3 groups (Models, Connections, Environment / App: Interface, Notifications / System: Virtual machines, Advanced),
-// smooth collapsible sub-items for Models and Virtual machines, Team Hub + account card at the bottom of the menu,
+// smooth collapsible sub-items for Models and Virtual machines, a Team Hub link at the bottom,
 // and mobile slide-over layout.
 import '@/next/styles/settings.css';
 import '@/next/styles/settings-changes.css';
 import '@/next/styles/settings-redesign.css';
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import SettingsTour from '@/next/features/settings/settings-tour';
 import { t } from '@/next/i18n';
 import type { SettingsSection } from '@/next/routes/routes';
 import Icon from '@/next/ui/icon';
+import { usePhone } from '@/next/ui/use-media';
 
 export interface ISettingsNavChild {
   id: string;
@@ -21,12 +23,6 @@ export interface ISettingsNavChild {
   icon?: string;
   isAdd?: boolean;
   dividerBefore?: boolean;
-}
-
-export interface ISettingsAccountFoot {
-  name: string;
-  hint?: string | null;
-  onClick?: () => void;
 }
 
 interface INavTopItem {
@@ -88,8 +84,7 @@ interface ISettingsShellProps {
   hostKids?: readonly ISettingsNavChild[];
   /** Optional Team Hub link shown at the bottom of the left nav when the user has hub access. */
   hubUrl?: string | null;
-  /** Optional account summary shown under the Team Hub card. */
-  account?: ISettingsAccountFoot | null;
+  onLearn?: () => void;
   onPick: (section: SettingsSection, item?: string) => void;
   onBack: () => void;
   onLeave?: () => void;
@@ -109,7 +104,7 @@ const SettingsShell = ({
   modelKids = [],
   hostKids = [],
   hubUrl = null,
-  account = null,
+  onLearn,
   onPick,
   onBack,
   onLeave,
@@ -120,6 +115,7 @@ const SettingsShell = ({
   const root = useRef<HTMLElement>(null);
   const isle = useRef<HTMLDivElement>(null);
   const activeParent = parentSectionOf(section);
+  const phone = usePhone();
 
   // An expandable group defaults open when active; clicking its chevron toggles it without an effect setState.
   const [expanded, setExpanded] = useState<Record<string, boolean>>({
@@ -134,7 +130,8 @@ const SettingsShell = ({
     }
   }
 
-  useEffect(() => {
+  // Reset before a child scrolls to a deep link (e.g. «Add model») or a tab restores its position.
+  useLayoutEffect(() => {
     page.current?.scrollTo({ top: 0 });
   }, [section, item]);
 
@@ -154,11 +151,12 @@ const SettingsShell = ({
         return;
       }
       if (document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]')) return;
-      onLeave();
+      if (phone && pageOpen) onBack();
+      else onLeave();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onLeave]);
+  }, [onLeave, onBack, phone, pageOpen]);
   useEffect(() => {
     const set = root.current;
     const el = isle.current;
@@ -185,7 +183,7 @@ const SettingsShell = ({
 
   return (
     <section className="hx-set" data-page={pageOpen} ref={root}>
-      <nav className="hx-set__nav" aria-label={t('next.settings.nav')}>
+      <nav className="hx-set__nav" aria-label={t('next.settings.nav')} inert={phone && pageOpen}>
         <div className="hx-set__nav-head">
           {onLeave && (
             <button
@@ -198,6 +196,16 @@ const SettingsShell = ({
             </button>
           )}
           <span className="hx-set__h1">{t('next.settings.title')}</span>
+          {onLearn && !(phone && pageOpen) && (
+            <SettingsTour
+              key={`${section}:${item ?? ''}:${pageOpen}`}
+              root={root}
+              atRoot={!pageOpen}
+              hidden={hidden}
+              hasIsland={hasIsland}
+              onLearn={onLearn}
+            />
+          )}
         </div>
 
         {NAV_GROUPS.map((group) => {
@@ -219,54 +227,60 @@ const SettingsShell = ({
                 const kids = kidsFor(it.expandable);
                 const hasKids = kids.length > 0;
                 const isOpen = hasKids && Boolean(expanded[it.id]);
+                const label = t(`next.settings.section.${it.id}`);
                 const isCurrent = section === it.id && !item;
                 const isParentActive = activeParent === it.id;
                 return (
                   <div key={it.id}>
-                    <button
-                      type="button"
-                      className="hx-set__nav-item"
-                      data-id={it.id}
-                      data-open={isOpen || undefined}
-                      aria-current={isCurrent || (!hasKids && isParentActive) ? true : undefined}
-                      onClick={() => {
-                        if (hasKids && isCurrent) {
-                          toggleGroup(it.id);
-                          return;
+                    <div className="hx-set__nav-row">
+                      <button
+                        type="button"
+                        className="hx-set__nav-item"
+                        data-id={it.id}
+                        aria-current={
+                          (!phone || pageOpen) && (isCurrent || (!hasKids && isParentActive))
+                            ? true
+                            : undefined
                         }
-                        if (hasKids) setExpanded((prev) => ({ ...prev, [it.id]: true }));
-                        onPick(it.id);
-                      }}
-                    >
-                      <span className="hx-set__nav-ic">
-                        <Icon name={it.icon} size="sm" />
-                      </span>
-                      <span className="hx-set__nav-label">{t(`next.settings.section.${it.id}`)}</span>
-                      {hasChangedInGroup(it.id) && !isParentActive && (
-                        <span
-                          className="hx-set__nav-dot"
-                          role="img"
-                          aria-label={t('next.settingsChanges.dot')}
-                        />
-                      )}
-                      {hasKids ? (
-                        <span
+                        onClick={() => {
+                          if (hasKids) setExpanded((prev) => ({ ...prev, [it.id]: true }));
+                          onPick(it.id);
+                        }}
+                      >
+                        <span className="hx-set__nav-ic">
+                          <Icon name={it.icon} size="sm" />
+                        </span>
+                        <span className="hx-set__nav-label">{label}</span>
+                        {hasChangedInGroup(it.id) && !isParentActive && (
+                          <span
+                            className="hx-set__nav-dot"
+                            role="img"
+                            aria-label={t('next.settingsChanges.dot')}
+                          />
+                        )}
+                        {!hasKids && <Icon name="chevron-right" size="sm" className="hx-set__nav-chev" />}
+                      </button>
+                      {hasKids && (
+                        <button
+                          type="button"
                           className="hx-set__nchev-b"
-                          role="presentation"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            toggleGroup(it.id);
-                          }}
+                          aria-label={`${t(isOpen ? 'next.sidebar.foldList' : 'next.sidebar.unfoldList')} · ${label}`}
+                          aria-expanded={isOpen}
+                          aria-controls={`hx-set-kids-${it.id}`}
+                          onClick={() => toggleGroup(it.id)}
                         >
                           <Icon name="chevron-right" size="sm" className="hx-set__nchev" />
-                        </span>
-                      ) : (
-                        <Icon name="chevron-right" size="sm" className="hx-set__nav-chev" />
+                        </button>
                       )}
-                    </button>
+                    </div>
 
                     {hasKids && (
-                      <div className="hx-set__kwrap" data-open={isOpen}>
+                      <div
+                        className="hx-set__kwrap"
+                        id={`hx-set-kids-${it.id}`}
+                        data-open={isOpen}
+                        inert={!isOpen}
+                      >
                         <div>
                           <div className="hx-set__kids">
                             {kids.map((kid) => {
@@ -319,34 +333,18 @@ const SettingsShell = ({
           );
         })}
 
-        {(hubUrl || account) && (
-          <div className="hx-set__navbot">
-            {hubUrl && (
-              <a className="hx-set__hub" href={hubUrl} target="_blank" rel="noreferrer">
-                <span className="hx-set__hub-ic">
-                  <Icon name="layout-dashboard" size="sm" />
-                </span>
-                <span className="hx-set__hub-t">
-                  {t('next.settings.nav.hubTitle')}
-                  <small>{t('next.settings.nav.hubSub')}</small>
-                </span>
-                <Icon name="arrow-up-right" size="sm" />
-              </a>
-            )}
-            {account && (
-              <button type="button" className="hx-set__navfoot" onClick={account.onClick}>
-                <span className="hx-set__navfoot-av">{(account.name.trim()[0] || '?').toUpperCase()}</span>
-                <span className="hx-set__navfoot-info">
-                  <span>{account.name}</span>
-                  {account.hint && <small>{account.hint}</small>}
-                </span>
-              </button>
-            )}
-          </div>
+        {hubUrl && (
+          <a className="hx-set__nav-item hx-set__hub" href={hubUrl} target="_blank" rel="noreferrer">
+            <span className="hx-set__nav-ic">
+              <Icon name="layout-dashboard" size="sm" />
+            </span>
+            <span className="hx-set__nav-label">{t('next.settings.nav.hubTitle')}</span>
+            <Icon name="arrow-up-right" size="sm" />
+          </a>
         )}
       </nav>
 
-      <div className="hx-set__page" ref={page}>
+      <div className="hx-set__page" inert={phone && !pageOpen} ref={page}>
         <div key={`${section}:${item ?? ''}`} className="hx-set__page-in" data-sec={section}>
           {!hideTitle && (
             <div className="hx-set__head">

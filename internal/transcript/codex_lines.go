@@ -15,6 +15,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/imagecard"
 	"github.com/ly-solutions/harnessly/internal/jscompat"
 	"github.com/ly-solutions/harnessly/internal/jsvalue"
+	"github.com/ly-solutions/harnessly/internal/outputs"
 	"github.com/ly-solutions/harnessly/internal/wire"
 )
 
@@ -53,6 +54,7 @@ type codexInFlight struct {
 
 type codexMessage struct {
 	role, text, source, phase string
+	images                    []any
 }
 
 // codexState is what a parse carries from line to line: calls still waiting for their end, the shell calls whose output
@@ -122,6 +124,20 @@ func isCodexUserText(text string) bool {
 		!(strings.HasPrefix(t, "<") && (strings.Contains(t, "environment_context") || strings.Contains(t, "user_instructions")))
 }
 
+// Codex 0.177 embeds clipboard images between two separate input_text parts.
+// Only discard a matched wrapper around an actual image. Never read a path from the transcript.
+var codexImageStart = regexp.MustCompile(`^<image name=\[Image #\d+\](?: path="[^"]*")?>$`)
+var codexInlineImage = regexp.MustCompile(`^data:image/(?:png|jpeg|gif|webp);base64,.`)
+
+func codexImageWrapper(content []any, i int) bool {
+	if prop(content[i], "text") == "</image>" {
+		i -= 2
+	}
+	return i >= 0 && i+2 < len(content) && prop(content[i], "type") == "input_text" &&
+		codexImageStart.MatchString(safeString(prop(content[i], "text"))) &&
+		prop(content[i+1], "type") == "input_image" && prop(content[i+2], "type") == "input_text" && prop(content[i+2], "text") == "</image>"
+}
+
 // readCodexMessage is readCodexMessage of the previous runtime's Codex provider.
 func readCodexMessage(rtype string, payload *jsvalue.Object) *codexMessage {
 	if payload == nil {
@@ -150,7 +166,18 @@ func readCodexMessage(rtype string, payload *jsvalue.Object) *codexMessage {
 			want = "input_text"
 		}
 		var b strings.Builder
-		for _, part := range content {
+		for i, part := range content {
+			if m.role == "user" {
+				if prop(part, "type") == "input_image" {
+					if url, ok := prop(part, "image_url").(string); ok && codexInlineImage.MatchString(url) {
+						m.images = append(m.images, url)
+					}
+					continue
+				}
+				if codexImageWrapper(content, i) {
+					continue
+				}
+			}
 			text, isStr := prop(part, "text").(string)
 			if prop(part, "type") != want || !isStr {
 				continue
@@ -164,7 +191,7 @@ func readCodexMessage(rtype string, payload *jsvalue.Object) *codexMessage {
 	default:
 		return nil
 	}
-	if jscompat.Trim(m.text) == "" {
+	if jscompat.Trim(m.text) == "" && len(m.images) == 0 {
 		return nil
 	}
 	m.source = rtype
@@ -539,6 +566,12 @@ func (s *codexState) responseItem(p *jsvalue.Object, ts float64) []*jsvalue.Obje
 			// Code mode: the script calls the real tools, so the entry says which ones.
 			d := codemode.Describe(input)
 			name, summary, images, commands = d.Tool, d.Summary, d.Images, d.Commands
+			// A file check and its hand-over often share a script. Keep the delivery
+			// tool visible to both the feed and the sources index. The result still
+			// has to contain the delivery record before either can show the file.
+			if i := slices.IndexFunc(d.MixedTools, outputs.IsDeliverTool); i >= 0 {
+				name = d.MixedTools[i]
+			}
 		}
 		call := codexEntry("tool-call", ts, "toolUseId", callID, "toolName", name,
 			"summary", summary, "status", status)
@@ -977,7 +1010,11 @@ func (s *codexState) processItem(it codexItem) []*jsvalue.Object {
 		return []*jsvalue.Object{codexEntry("assistant-message", ts, "markdown", msg.text)}
 	}
 	if it.typ == "response_item" && msg != nil && msg.role == "user" {
-		return []*jsvalue.Object{codexEntry("user-message", ts, "text", msg.text)}
+		e := codexEntry("user-message", ts, "text", msg.text)
+		if len(msg.images) > 0 {
+			e.Set("images", msg.images)
+		}
+		return []*jsvalue.Object{e}
 	}
 	if it.typ == "event_msg" && prop(payload, "type") == "user_message" && msg == nil {
 		return nil

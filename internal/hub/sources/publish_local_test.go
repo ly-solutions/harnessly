@@ -47,6 +47,23 @@ func TestALocalConnectionOfBIsCalledFromA(t *testing.T) {
 	if got := r.binding(id); got.Machine != b.ag.MachineID {
 		t.Fatalf("binding %+v, want pinned to B", got)
 	}
+	// Each machine sees its own server under the same local catalog
+	// alias. A scheduled read must retain the corresponding managed ID.
+	for _, pair := range []struct{ machine, local, remote string }{
+		{a.ag.MachineID, own.Published, id}, {b.ag.MachineID, id, own.Published},
+	} {
+		caller := sources.Caller{User: r.owner.ID, Machine: pair.machine}
+		refs, err := r.svc.ManagedIDs(context.Background(), caller)
+		if err != nil || refs["mcp-srv-1"] != pair.local || refs["hub-"+pair.remote] != pair.remote || refs["hub-"+pair.local] != "" {
+			t.Fatalf("wrong machine binding: %v %v", refs, err)
+		}
+	}
+	for _, by := range []sources.Caller{{User: r.owner.ID}, {User: "unrelated", Machine: b.ag.MachineID}} {
+		ids, err := r.svc.ManagedIDs(context.Background(), by)
+		if err != nil || ids["mcp-srv-1"] != "" {
+			t.Fatalf("out-of-scope alias %v %v", ids, err)
+		}
+	}
 
 	var found hubproto.RemoteConn
 	r.eventually("B's tools are in A's catalog", func() bool {

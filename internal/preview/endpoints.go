@@ -53,8 +53,16 @@ type errorBody struct {
 
 // AnswerDevtools answers a slot's own DevTools paths for its current target.
 func (p *Proxy) AnswerDevtools(w http.ResponseWriter, r *http.Request, path, slot string, target devtools.Target) {
+	p.answerDevtools(w, r, path, slot, target, false)
+}
+
+func (p *Proxy) answerDevtools(w http.ResponseWriter, r *http.Request, path, slot string, target devtools.Target, byPath bool) {
 	// The gateway lets the app's own origin drive a slot too; only the slot's page reports and reads this.
-	if origins := r.Header.Values("Origin"); len(origins) > 0 && joinHeader(origins) != slot {
+	// A verified path slot includes its keyed path in slot. Its sandbox sends
+	// Origin: null. Allow it to submit reports only, never to read settings.
+	origins := r.Header.Values("Origin")
+	sandboxReport := byPath && path == DevtoolsReportPath && len(origins) == 1 && origins[0] == "null"
+	if len(origins) > 0 && !sandboxReport && joinHeader(origins) != slot {
 		answerJSON(w, 403, errorBody{"forbidden"})
 		return
 	}

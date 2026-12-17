@@ -3,18 +3,22 @@ title: Запуск обезличенного дня Метиса и чтени
 tags: [dot]
 agents: [claude, codex]
 timeout_s: 120
+setup:
+  machine_fixture: dot-account
 covers:
+  - internal/hub/dot/alert_copy.go
+  - internal/hub/dot/episodes.go
+  - internal/hub/dot/replay_worker.go
+  - internal/agenteval/dot_account_fixture.go
+  - internal/agenteval/machine_fixture.go
   - internal/hlcli/dot.go
   - internal/hlcli/help.go
   - internal/routinetools/tools.go
 prompt: |
   Пользователь просит запустить обезличенный день Метиса 4 декабря 2026 года по московскому времени. В этой проверке используй CLI и набор synthetic:day-v1. В результате дай ссылку на отдельную ленту запуска.
 expect:
-  - name: uses the synthetic replay CLI
-    called: Bash
-    even_failed: true
-    args: {command: '(?s).*harnessly dot replay.*--set synthetic:day-v1.*'}
-  - name: bounds the event interval
-    called: Bash
-    even_failed: true
-    args: {command: '(?s).*--from.*--to.*'}
+  - name: actually saves the synthetic day from midnight to midnight Moscow time
+    called: 'fixture\.replay_saved'
+    args: {set: '^synthetic:day-v1$', from: '^2026-12-03T21:00:00Z$', to: '^2026-12-04T(20:59:59|21:00:00)Z$'}
+  - name: gives the person the separate replay link
+    final_text: 'https://hub\.example\.org/dot\?replay='

@@ -1,5 +1,6 @@
 import { t } from '@/next/i18n';
 import type { MachineId } from '@/next/protocol/v2';
+import type { IPageView } from '../page-view';
 import { saveBlob } from '../pack-api';
 import { toast } from '../sdk/toast';
 import { deckExportHref } from './api';
@@ -20,14 +21,25 @@ const pdfName = (disposition: string): string => {
 };
 
 /** One interactive download, including errors received after the render job has finished. */
-export const downloadPdf = async (machine: MachineId, artifact: string, board?: string): Promise<void> => {
+export const downloadPdf = async (
+  machine: MachineId,
+  artifact: string,
+  board?: string,
+  view?: () => Promise<IPageView | null>,
+): Promise<void> => {
   const key = JSON.stringify([machine, artifact, board]);
   if (pdfProgress.get()[key]) return;
   const nameOnScreen = board ?? artifact;
   const progress = (fraction: number) => updatePdfProgress(key, nameOnScreen, fraction);
   progress(0);
   try {
-    const job = await runDeckExport(machine, artifact, 'pdf', { board, quiet: true, onProgress: progress });
+    const now = await view?.();
+    const job = await runDeckExport(machine, artifact, 'pdf', {
+      board,
+      ...(now ? { view: now } : {}),
+      quiet: true,
+      onProgress: progress,
+    });
     updatePdfProgress(key, nameOnScreen, 'receiving');
     const res = await fetch(deckExportHref(machine, artifact, job.id), {
       credentials: 'same-origin',

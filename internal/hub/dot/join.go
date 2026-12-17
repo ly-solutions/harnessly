@@ -29,7 +29,7 @@ func (s *Service) liveRunFor(ctx context.Context, r WorkerRun, e BusDeltaContext
 	if r.TriggerKind != TriggerDelta || e.Stage != "" || key == "" || strings.HasPrefix(r.Error, joinFailedPrefix) {
 		return WorkerRun{}, false
 	}
-	rows, err := s.d.DB.Query(ctx, `SELECT id, machine_id, conversation_id, prompt_context, safety_mode, source_kind,COALESCE(background_provider,'')
+	rows, err := s.d.DB.Query(ctx, `SELECT id, machine_id, conversation_id, prompt_context, safety_mode, source_kind,COALESCE(background_provider,''),watch_item_id
 		FROM dot_worker_runs WHERE user_id = ? AND status = ? AND trigger_kind = ? AND conversation_id <> '' AND id <> ?
 		ORDER BY started_at DESC LIMIT 50`, r.UserID, RunRunning, TriggerDelta, r.ID)
 	if err != nil {
@@ -38,22 +38,35 @@ func (s *Service) liveRunFor(ctx context.Context, r WorkerRun, e BusDeltaContext
 	defer rows.Close()
 	for rows.Next() {
 		live := WorkerRun{UserID: r.UserID, TriggerKind: TriggerDelta, Status: RunRunning}
-		if rows.Scan(&live.ID, &live.MachineID, &live.ConversationID, &live.PromptContext, &live.SafetyMode, &live.SourceKind, &live.BackgroundProvider) != nil {
+		if rows.Scan(&live.ID, &live.MachineID, &live.ConversationID, &live.PromptContext, &live.SafetyMode, &live.SourceKind, &live.BackgroundProvider, &live.WatchItemID) != nil {
 			continue
 		}
 		var le BusDeltaContext
 		if json.Unmarshal([]byte(live.PromptContext), &le) != nil || le.Stage != "" || le.Joined != "" || live.SafetyMode != r.SafetyMode || live.MachineID == "" {
 			continue
 		}
-		match := joinKey(le) == key
+		match := joinKey(le) == key || sharedTelegramGroup(le, e)
 		for _, b := range le.Batch {
-			match = match || joinKey(b) == key
+			match = match || joinKey(b) == key || sharedTelegramGroup(b, e)
 		}
-		if match && (want == "" || want == live.ID) && s.liveCanTakeMore(ctx, live) {
+		if match && (want == "" || want == live.ID) && s.sameLiveSubject(ctx, r, e, live, le) && s.liveCanTakeMore(ctx, live) {
 			return live, true
 		}
 	}
 	return WorkerRun{}, false
+}
+
+// Two of a person's accounts in one Telegram group may update the
+// same live sorting. This exception is not valid for private conversations,
+// connector reads, batch credentials, case bindings or evidence.
+func sharedTelegramGroup(a, b BusDeltaContext) bool {
+	if a.Source != "telegram-account" || a.Source != b.Source || a.Type != "chat.message" || a.Type != b.Type ||
+		a.Facts["chat"] != "group" || b.Facts["chat"] != "group" || a.Thread != b.Thread ||
+		a.MachineID == "" || a.MachineID != b.MachineID || a.Connection == "" || b.Connection == "" {
+		return false
+	}
+	chat := telegramSourceChat(Source{Kind: "telegram", Locator: a.Thread})
+	return strings.HasPrefix(chat, "-") && strings.HasPrefix(a.Ext, chat+":") && strings.HasPrefix(b.Ext, chat+":")
 }
 
 // joinLive puts the run's event into the live run's conversation. false when it could not: the run then starts on
@@ -182,21 +195,14 @@ func (s *Service) hasStartingSortForKey(ctx context.Context, userID, key string)
 
 const chatCoalesceMax = 12
 
-// coalesceChatQueued groups queued chat.message delta runs of the same (user, safetyMode, joinKey) into one run and
-// applies ChatDebounce so bursts in private chats or live back-and-forth exchanges become a single sorting run.
+// coalesceChatQueued debounces a burst in one room, preserving the boundaries
+// already established by the filter, case routing and explicit references.
 func (s *Service) coalesceChatQueued(ctx context.Context, queued []WorkerRun) []WorkerRun {
 	if len(queued) == 0 {
 		return queued
 	}
-	type chatEntry struct {
-		idx int
-		run WorkerRun
-		e   BusDeltaContext
-		key string
-	}
-	groups := map[string][]chatEntry{}
-	var groupOrder []string
-	groupedIdx := map[int]string{}
+	var candidates []chatEntry
+	counts := map[burstScope]int{}
 	for i, r := range queued {
 		if r.TriggerKind != TriggerDelta || r.RecoverAt != 0 || strings.HasPrefix(r.Error, joinFailedPrefix) {
 			continue
@@ -210,29 +216,64 @@ func (s *Service) coalesceChatQueued(ctx context.Context, queued []WorkerRun) []
 		if key == "" {
 			continue
 		}
-		gk := r.UserID + "|" + r.SafetyMode + "|" + key
+		gk := burstScope{user: r.UserID, mode: r.SafetyMode, chat: key, segment: e.Segment, route: e.Route, watch: r.WatchItemID}
+		candidates = append(candidates, chatEntry{idx: i, run: r, e: e, scope: gk})
+		counts[gk]++
+	}
+	groups := map[burstScope][]chatEntry{}
+	var groupOrder []burstScope
+	groupedIdx := map[int]burstScope{}
+	parts := map[burstScope]int{}
+	lookup, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	for _, entry := range candidates {
+		gk := entry.scope
+		// Only read the journal for colliding candidates.
+		if counts[gk] > 1 {
+			subject, ok := s.chatSubject(lookup, entry.run, entry.e)
+			if !ok {
+				gk.individual = entry.run.ID
+			} else {
+				gk.subject = subject
+			}
+		}
+		n := parts[gk]
+		parts[gk]++
+		gk.part = n / chatCoalesceMax
 		if _, ok := groups[gk]; !ok {
 			groupOrder = append(groupOrder, gk)
 		}
-		groups[gk] = append(groups[gk], chatEntry{idx: i, run: r, e: e, key: key})
-		groupedIdx[i] = gk
+		groups[gk] = append(groups[gk], entry)
+		groupedIdx[entry.idx] = gk
 	}
 	if len(groups) == 0 {
 		return queued
 	}
 	now := s.d.Now()
 	nowMs := store.Ms(now)
-	leaderByGroup := map[string]*WorkerRun{}
+	leaderByGroup := map[burstScope]*WorkerRun{}
+	startingByChat := map[[2]string]bool{}
+	activeByChat := map[[2]string]bool{}
 	for _, gk := range groupOrder {
 		items := groups[gk]
 		first := items[0]
 		// If a worker for this chat is mid-start (no conversation_id yet), wait for the next tick so we never race a duplicate.
-		if s.hasStartingSortForKey(ctx, first.run.UserID, first.key) {
+		pair := [2]string{first.run.UserID, gk.chat}
+		starting, known := startingByChat[pair]
+		if !known {
+			starting = s.hasStartingSortForKey(ctx, first.run.UserID, gk.chat)
+			startingByChat[pair] = starting
+		}
+		if starting {
 			continue
 		}
 		// Short quiet debounce for fresh private/addressed bursts when no live run is already open for this chat.
 		if s.d.ChatDebounce > 0 && len(items) < chatCoalesceMax {
-			hasLive := s.hasActiveSortForKey(ctx, first.run.UserID, first.key, "")
+			hasLive, known := activeByChat[pair]
+			if !known {
+				hasLive = s.hasActiveSortForKey(ctx, first.run.UserID, gk.chat, "")
+				activeByChat[pair] = hasLive
+			}
 			if !hasLive {
 				oldestAt := items[0].run.CreatedAt
 				newestAt := items[len(items)-1].run.CreatedAt
@@ -251,39 +292,14 @@ func (s *Service) coalesceChatQueued(ctx context.Context, queued []WorkerRun) []
 		}
 		// Keep the newest message as the lead (so authorship reflects whether the person already replied) and attach
 		// all earlier messages in chronological order inside Batch.
-		lead := items[len(items)-1]
-		var batch []BusDeltaContext
-		for _, prev := range items[:len(items)-1] {
-			p := prev.e
-			prevBatch := p.Batch
-			p.Batch = nil
-			batch = append(batch, prevBatch...)
-			batch = append(batch, p)
-		}
-		leadBatch := lead.e.Batch
-		lead.e.Batch = append(batch, leadBatch...)
-		raw, err := json.Marshal(lead.e)
+		r, err := s.mergeBurst(ctx, items)
 		if err != nil {
-			r := lead.run
-			leaderByGroup[gk] = &r
+			// Nothing was hidden. Take a new snapshot on the next tick.
 			continue
 		}
-		if _, err := s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET prompt_context = ? WHERE id = ? AND status = ?`,
-			string(raw), lead.run.ID, RunQueued); err != nil {
-			r := lead.run
-			leaderByGroup[gk] = &r
-			continue
-		}
-		lead.run.PromptContext = string(raw)
-		for _, prev := range items[:len(items)-1] {
-			_, _ = s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET status = ?, skip_reason = 'coalesced', report_outcome = ?, finished_at = ?
-				WHERE id = ? AND status = ?`,
-				RunSkipped, "coalesced:"+lead.run.ID, nowMs, prev.run.ID, RunQueued)
-		}
-		r := lead.run
 		leaderByGroup[gk] = &r
 	}
-	emitted := map[string]bool{}
+	emitted := map[burstScope]bool{}
 	out := make([]WorkerRun, 0, len(queued))
 	for i, r := range queued {
 		gk, ok := groupedIdx[i]

@@ -423,10 +423,10 @@ func (m *Manager) SynthesizeEvent(session, event string) { m.updateFromHook(sess
 type HookMeta struct {
 	SessionID, JSONLPath, LastUserMessage, AgentSummary *Opt[string]
 	PermissionRequest                                   *json.RawMessage
-	ClearMessages                                       bool
+	ClearMessages, StartRollout                         bool
 }
 
-// ApplyHookMeta takes a Codex hook's conversation details; ok false for an unknown session.
+// ApplyHookMeta rejects foreign hooks before changing the tab, timeline, permission or turn.
 func (m *Manager) ApplyHookMeta(providerID, session string, meta HookMeta) (tabID, cliState string, ok bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -436,6 +436,11 @@ func (m *Manager) ApplyHookMeta(providerID, session string, meta HookMeta) (tabI
 	}
 	if expected := providerOfPanel(e.PanelType); expected != "" && expected != providerID {
 		return "", "", false
+	}
+	if providerID == agents.Codex && !meta.ClearMessages && !meta.StartRollout && meta.SessionID != nil {
+		if bound := e.AgentSessionID.Value(); bound != "" && bound != meta.SessionID.Value() {
+			return "", "", false
+		}
 	}
 	changed := false
 	if !optEq(e.AgentProviderID, Some(providerID)) {
@@ -693,13 +698,15 @@ func (m *Manager) recoverEntrySession(tabID string) bool {
 	return true
 }
 
-// AdoptSession gives the tab's entry the agent session its layout tab took from the chat's record; an entry
-// that keeps a session keeps it.
+// AdoptSession mirrors an adoption by the layout, including repair of a mismatched Codex rollout.
 func (m *Manager) AdoptSession(tabID, sessionID string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	e := m.tabs[tabID]
-	if e == nil || sessionID == "" || e.AgentSessionID.Value() != "" {
+	if e == nil || sessionID == "" || e.AgentSessionID.Value() == sessionID {
+		return
+	}
+	if e.AgentSessionID.Value() != "" && providerOfPanel(e.PanelType) != agents.Codex {
 		return
 	}
 	e.AgentSessionID = Some(sessionID)

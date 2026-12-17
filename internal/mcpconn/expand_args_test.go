@@ -19,3 +19,18 @@ func TestExpandArgs(t *testing.T) {
 		t.Fatal("the catalog's own command was changed")
 	}
 }
+
+func TestExpansionKeepsLauncherFixed(t *testing.T) {
+	fields := []EnvField{{Name: "FILE"}}
+	for _, tc := range []struct {
+		command []string
+		value   string
+	}{
+		{[]string{"{FILE}", "tool"}, "other"},
+		{[]string{"uvx", "tool", "{FILE}"}, "--version"},
+	} {
+		if got := expandArgs(tc.command, fields, map[string]string{"FILE": tc.value}); len(got) != 0 {
+			t.Errorf("accepted %q", got)
+		}
+	}
+}

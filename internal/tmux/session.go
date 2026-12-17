@@ -1,6 +1,8 @@
 package tmux
 
 import (
+	"github.com/ly-solutions/harnessly/internal/connect/remote"
+
 	"crypto/rand"
 	"math"
 	"os"
@@ -143,7 +145,8 @@ func ParseNiceness(raw string, set bool) int {
 // server; then the config is re-read on that server. The server this may start is not niced (the pane shell is): it
 // answers every command of the runtime, each with a few seconds to do it.
 func (t *Tmux) CreateSession(name string, cols, rows int, cwd string) error {
-	if cwd == "" {
+	// A Connect device's folder is not here: the pane's shell starts at home, its agent on the device.
+	if cwd == "" || remote.Is(cwd) {
 		cwd = t.cfg.Home
 	}
 	socket := t.cfg.Socket
@@ -319,6 +322,11 @@ func (t *Tmux) KillServer() {
 func (t *Tmux) ResolveExistingDir(preferred string) string {
 	if preferred == "" {
 		return t.cfg.Home
+	}
+	// A folder of a Connect device is the chat's own, though not here: tmux starts the shell at home instead, and
+	// the tab keeps its folder.
+	if remote.Is(preferred) {
+		return preferred
 	}
 	candidate := preferred
 	for {

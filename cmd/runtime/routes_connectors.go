@@ -19,7 +19,7 @@ package main
 //	GET    /api/cli/connectors/trusted                    {trusted} (the agent reads, never changes it)
 //	GET    <platform>/connector-sends                     {sent} (the journal of sends, newest first)
 //	GET    /api/cli/connectors                            {catalog, connections}
-//	POST   /api/cli/connectors/read                       {connection, tool, args} → {text}
+//	POST   /api/cli/connectors/read                       {connection, tool, args} → {text, evidenceRef?}
 //	POST   <platform>/connector-webhook                    {connection, path, header, body}: a request the hub passed on
 //	                                                      from a webhook's address (the machine agent) → {status}
 //	GET    <platform>/connectors/trace[/stream]          the developer mode's trace (routes_connector_trace.go)
@@ -58,6 +58,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/connectors/tgaccount"
 	"github.com/ly-solutions/harnessly/internal/connectors/webhook"
 	"github.com/ly-solutions/harnessly/internal/gate"
+	"github.com/ly-solutions/harnessly/internal/hubproto"
 	"github.com/ly-solutions/harnessly/internal/locale"
 	"github.com/ly-solutions/harnessly/internal/mcpconn"
 	"github.com/ly-solutions/harnessly/internal/notifybots"
@@ -613,6 +614,8 @@ func connectorRoutes(d deps, c *core) []gate.Route {
 			secretJSON(w, http.StatusOK, map[string]any{"trusted": list})
 		case rest == "read" && r.Method == http.MethodPost:
 			var b struct {
+				RunID      string            `json:"runId"`
+				Proof      string            `json:"proof"`
 				Connection string            `json:"connection"`
 				Tool       string            `json:"tool"`
 				Args       map[string]string `json:"args"`
@@ -622,12 +625,38 @@ func connectorRoutes(d deps, c *core) []gate.Route {
 			}
 			ctx, cancel := context.WithTimeout(r.Context(), connectorCallMax)
 			defer cancel()
+			if strings.HasPrefix(b.RunID, "dr_probe_") {
+				req, _ := json.Marshal(hubproto.ConnectorWitness{RunID: b.RunID, Proof: b.Proof, Connection: b.Connection, Tool: b.Tool, ArgumentsDigest: hubproto.ConnectorArgumentsDigest(b.Args)})
+				status, _, err := agent.CallLocal(nil, d.DataDir, os.Getenv("RUNTIME_AGENT_TOKEN_HEADER"), agent.RoutinesRoute, hubproto.RoutinesCall{Op: "dot_read_check", Body: req}, 2*time.Second)
+				if err != nil || status != http.StatusOK {
+					secretJSON(w, http.StatusConflict, map[string]string{"error": "Недоступный или повторный запрос, либо исчерпан лимит. Заверши проверку с указанием пробела."})
+					return
+				}
+			}
 			text, err := svc.ReadRouted(ctx, b.Connection, b.Tool, b.Args)
+			answer := map[string]string{"text": text}
+			if b.RunID != "" && b.Proof != "" {
+				// Only fingerprint a successful answer. Never send message bodies or
+				// connector arguments through the routines endpoint.
+				receipt := hubproto.ConnectorWitness{RunID: b.RunID, Proof: b.Proof, Connection: b.Connection, Tool: b.Tool, ArgumentsDigest: hubproto.ConnectorArgumentsDigest(b.Args), Status: "error"}
+				if err == nil {
+					receipt.Status = "ok"
+					receipt.Result = hubproto.Witness(b.RunID, strings.Split(text, "\n")...)
+				}
+				raw, _ := json.Marshal(receipt)
+				// A disconnected or older hub must not prevent a successful local read.
+				status, ack, callErr := agent.CallLocal(nil, d.DataDir, os.Getenv("RUNTIME_AGENT_TOKEN_HEADER"), agent.RoutinesRoute, hubproto.RoutinesCall{Op: "dot_read_witness", Body: raw}, 2*time.Second)
+				if err == nil && callErr == nil && status == http.StatusOK {
+					if id := hubproto.ReadReceiptID(ack); id != "" {
+						answer["evidenceRef"] = id
+					}
+				}
+			}
 			if err != nil {
 				connectorRefusal(w, err)
 				return
 			}
-			secretJSON(w, http.StatusOK, map[string]string{"text": text})
+			secretJSON(w, http.StatusOK, answer)
 		case rest == "act" && r.Method == http.MethodPost:
 			var b struct {
 				Connection string            `json:"connection"`

@@ -495,6 +495,26 @@ func TestBudgetHookScript(t *testing.T) {
 		}
 	}
 
+	t.Setenv("HARNESSLY_CLI_TOKEN_FILE", "")
+	t.Setenv("HARNESSLY_SESSION", "")
+	t.Setenv("HARNESSLY_TMUX_BIN", filepath.Join(bin, "tmux"))
+	t.Run("isolated chat", func(t *testing.T) {
+		agentFile := filepath.Join(home, "agent-token")
+		if err := os.WriteFile(agentFile, []byte("test-agent"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("HARNESSLY_CLI_TOKEN_FILE", agentFile)
+		t.Setenv("HARNESSLY_SESSION", "sealed")
+		if out := run("codex", "UserPromptSubmit"); out != reply {
+			t.Fatalf("missing budget decision: %q", out)
+		}
+		if q := <-queries; q != "provider=codex&event=UserPromptSubmit&session=sealed" {
+			t.Fatal(q)
+		}
+		if h := <-headers; h.Get("x-acme-token") != "test-agent" {
+			t.Error("wrong hook identity")
+		}
+	})
 	// No list, or a list in mode off: no call at all, and nothing printed.
 	if out := run("claude", "UserPromptSubmit"); out != "" || asked() {
 		t.Fatalf("no list: %q", out)

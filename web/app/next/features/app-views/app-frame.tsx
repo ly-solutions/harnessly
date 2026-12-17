@@ -1,3 +1,5 @@
+import { LaunchFailed, useFrameLaunch } from '@/next/ui/launch-window';
+import PackageLaunch from '@/next/ui/package-launch';
 import { remoteObjectReport } from './space-context';
 // An app's view in a sandboxed frame: shown through a preview slot (so it runs on an origin of its own, never the
 // page's, and the preview's DevTools see it), and talked to only through the bridge (bridge.ts).
@@ -1388,6 +1390,8 @@ const AppFrame = ({
     return () => cancelAnimationFrame(id);
   }, [context]);
 
+  const holdLaunch = useFrameLaunch(key, state.k === 'loading', !!app.loadingImage);
+  const showing = state.k === 'ready' && !holdLaunch;
   let skeletonText = t('next.appfail.loading', { name: app.name });
   if (retrying || (autoTries > 0 && state.k === 'loading'))
     skeletonText = t('next.appfail.retrying', { name: app.name });
@@ -1404,6 +1408,7 @@ const AppFrame = ({
         ref={setFrame}
         className="hx-appview"
         data-state={state.k}
+        inert={holdLaunch}
         title={view.title ?? app.name}
         sandbox={
           readOnly && app.id === WIDGETS_APP
@@ -1421,26 +1426,34 @@ const AppFrame = ({
       {(state.k !== 'failed' || retrying) && (
         <div
           className="hx-appview__skeleton"
-          data-state={retrying ? 'loading' : state.k}
-          aria-hidden={state.k === 'ready'}
-          aria-busy={state.k !== 'ready'}
+          data-state={retrying || holdLaunch ? 'loading' : state.k}
+          aria-hidden={showing}
+          aria-busy={!showing}
         >
-          {skeleton ??
-            (target === 'side' ? (
-              <>
-                <span className="hx-appview__skeleton-bar" />
-                <span className="hx-appview__skeleton-bar" />
-              </>
-            ) : (
-              <>
-                <Icon name={app.icon || 'layout-grid'} />
-                <span className="hx-appview__skeleton-name">{skeletonText}</span>
-                <span className="hx-appview__skeleton-bar" />
-                <span className="hx-appview__skeleton-bar" />
-              </>
-            ))}
+          <PackageLaunch
+            image={showing ? undefined : app.loadingImage}
+            name={app.name}
+            status={skeletonText}
+            fallback={
+              skeleton ??
+              (target === 'side' ? (
+                <>
+                  <span className="hx-appview__skeleton-bar" />
+                  <span className="hx-appview__skeleton-bar" />
+                </>
+              ) : (
+                <>
+                  <Icon name={app.icon || 'layout-grid'} />
+                  <span className="hx-appview__skeleton-name">{skeletonText}</span>
+                  <span className="hx-appview__skeleton-bar" />
+                  <span className="hx-appview__skeleton-bar" />
+                </>
+              ))
+            }
+          />
         </div>
       )}
+      {state.k === 'failed' && !retrying && <LaunchFailed />}
       {state.k === 'failed' && !retrying && (
         <AppFail
           machine={machine}

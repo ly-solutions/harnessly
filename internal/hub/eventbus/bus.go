@@ -307,6 +307,8 @@ func (b *Bus) Get(ctx context.Context, owner string, seq int64) (Event, error) {
 
 // Query selects a page of the journal.
 type Query struct {
+	// ExactThreads narrows an already authorized page before its limit.
+	ExactThreads []string
 	// Owner is whose events; All reads every owner's (the hub's own subscriptions, an admin).
 	Owner string
 	All   bool
@@ -356,6 +358,12 @@ func (b *Bus) List(ctx context.Context, q Query) ([]Event, error) {
 	if len(q.Sources) == 1 {
 		sqlq += ` AND source = ?`
 		args = append(args, q.Sources[0])
+	}
+	if len(q.ExactThreads) > 0 {
+		sqlq += " AND thread IN (" + strings.TrimSuffix(strings.Repeat("?,", len(q.ExactThreads)), ",") + ")"
+		for _, t := range q.ExactThreads {
+			args = append(args, t)
+		}
 	}
 	// The rest of the filter is applied here: a page may then hold fewer than Limit events, and the caller pages on.
 	order := ` ORDER BY seq LIMIT ?`

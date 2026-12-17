@@ -711,7 +711,10 @@ func TestPagesRoute(t *testing.T) {
 	}
 	// From a chat the new board opens in its pane on itself, not on the project's first page.
 	var shown []string
-	a.OpenPane = func(session, ref, board string) bool { shown = append(shown, session+" "+ref+" "+board); return true }
+	a.OpenPane = func(session, ref, board string, focus bool) string {
+		shown = append(shown, session+" "+ref+" "+board)
+		return "tab-a"
+	}
 	if code, body := call("POST", "/api/cli/design/pages", `{"action":"create","project":"files","title":"Made","session":"tk-ws-1-tab-a"}`); code != 200 {
 		t.Fatalf("create from a chat: %d %s", code, body)
 	}
@@ -887,5 +890,29 @@ func TestIdentityOfWithoutAnOSUser(t *testing.T) {
 	}
 	if who.PersonID != "ann@example.com" || who.Person != "ann" || who.Runtime == "" {
 		t.Fatalf("%+v", who)
+	}
+}
+
+func TestSinopiaCreationMarker(t *testing.T) {
+	seed := string(defaultBoardTemplate())
+	kit := kitBoardMainRe.ReplaceAllString(seed, `${1}
+ <x-import component-from-global-scope="Example.Root">
+ ${2}</x-import>
+ ${3}`)
+	for _, tc := range []struct {
+		source string
+		want   bool
+	}{
+		{seed, true},
+		{kit, true},
+		{strings.Replace(kit, "</x-import>", "<h1>Ready</h1></x-import>", 1), false},
+		{strings.Replace(kit, "</x-import>", `<x-import component-from-global-scope="Example.Button"></x-import></x-import>`, 1), false},
+		{htmlCommentRe.ReplaceAllString(kit, ""), false},
+		{strings.Replace(seed, "</main>", "<h1>Ready</h1></main>", 1), false},
+		{"<html><body></body></html>", false},
+	} {
+		if got := strings.Contains(withClient(tc.source, "demo"), `data-building="1"`); got != tc.want {
+			t.Errorf("building=%v, want %v", got, tc.want)
+		}
 	}
 }

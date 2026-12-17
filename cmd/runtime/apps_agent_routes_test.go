@@ -20,6 +20,9 @@ func TestAgentTokenIsConfinedToItsList(t *testing.T) {
 		passes       bool
 	}{
 		{"POST", "/api/status/hook", true},
+		{"POST", "/api/budget/hook", true},
+		{"GET", "/api/budget/hook", false},
+		{"POST", "/api/budget/set", false},
 		{"POST", "/agents/api/status/hook", true},
 		{"POST", "/api/cli/preview/mcp", true},
 		{"POST", "/api/cli/asks", true},

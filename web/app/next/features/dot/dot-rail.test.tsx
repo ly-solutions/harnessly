@@ -198,4 +198,20 @@ describe('DotRail (HRN-2065)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Предыдущий день' }));
     expect(onChangeDate).toHaveBeenCalledWith('2026-12-07');
   });
+
+  it('says a failed read of the routines, not «no routines» (HRN-2133)', () => {
+    const props = {
+      rail: baseRail,
+      routines: [],
+      runs: [],
+      onOpenMessage: vi.fn(),
+      onDismissAlert: vi.fn(),
+      onSnoozeAlert: vi.fn(),
+    };
+    const { rerender } = render(<DotRail {...props} routinesFailed />);
+    expect(screen.getByText('Не удалось загрузить регулярные задачи')).toBeTruthy();
+    expect(screen.queryByText('Регулярных задач пока нет')).toBeNull();
+    rerender(<DotRail {...props} />);
+    expect(screen.getByText('Регулярных задач пока нет')).toBeTruthy();
+  });
 });

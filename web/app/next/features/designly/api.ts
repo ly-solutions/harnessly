@@ -393,8 +393,18 @@ export const boardHref = (id: string, board: string): string => {
  * A board in an open preview slot. The slot's origin may carry a path (a slot by path on the hub:
  * `https://hub/m/<machine>/__pv/<n>-<key>`), so the board's root-absolute address is appended, not resolved against it.
  */
-export const slotBoardHref = (slotOrigin: string, id: string, board: string): string =>
-  `${slotOrigin.replace(/\/+$/, '')}${boardHref(id, board)}`;
+export const slotBoardHref = (
+  slotOrigin: string,
+  id: string,
+  board: string,
+  chat?: string | null,
+): string => {
+  const href = `${slotOrigin.replace(/\/+$/, '')}${boardHref(id, board)}`;
+  if (!chat) return href;
+  const url = new URL(href);
+  url.searchParams.set('__tkChat', chat);
+  return url.href;
+};
 
 /** An address another device can open: not the machine's own loopback (`localhost`, `127.*`, `::1`). */
 export const isPublicAddress = (href: string): boolean => {

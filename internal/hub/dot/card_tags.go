@@ -27,12 +27,13 @@ const (
 // CardTagCatalog maps each supported multi-reaction tag to its semantic layer.
 var CardTagCatalog = map[string]string{
 	// Layer 1: navigation / sorting tags (like Telegram Saved Messages)
-	"work":  TagLayerTag,
-	"life":  TagLayerTag,
-	"study": TagLayerTag,
-	"trip":  TagLayerTag,
-	"later": TagLayerTag,
-	"idea":  TagLayerTag,
+	"work":   TagLayerTag,
+	"life":   TagLayerTag,
+	"study":  TagLayerTag,
+	"trip":   TagLayerTag,
+	"later":  TagLayerTag,
+	"idea":   TagLayerTag,
+	"closed": TagLayerTag,
 	// Layer 2: quality feedback signals (Sleep-Time Compute, 60s debounce)
 	"like":            TagLayerSignal,
 	"important":       TagLayerSignal,

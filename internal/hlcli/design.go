@@ -27,11 +27,13 @@ const (
 
 func (c *cli) design(args []string) error {
 	if len(args) == 0 {
-		return usageErr("design needs a subcommand: new, check, code, page, notes, export, migrate, kit, pack, layouts, engine, timeline, moment, video, comments, props, list, state, logs, panel, claim, release, who, history, restore, delete")
+		return usageErr("design needs a subcommand: new, guide, check, code, page, notes, export, migrate, kit, pack, layouts, engine, timeline, moment, video, comments, props, list, state, logs, panel, claim, release, who, history, restore, delete")
 	}
 	switch args[0] {
 	case "check":
 		return c.designCheck(args[1:])
+	case "guide":
+		return c.designGuide(args[1:])
 	case "code":
 		return c.designCode(args[1:])
 	case "new":
@@ -529,6 +531,9 @@ func (c *cli) hook(args []string) error {
 		// The read step of a Metis run: allows what reads, refuses what writes.
 		return c.readGuard()
 	}
+	if len(args) == 3 && args[0] == "read-guard" && args[1] == "--agent" && args[2] == "antigravity" {
+		return c.readGuardAntigravity()
+	}
 	if len(args) == 1 && args[0] == "voice-guard" {
 		return c.voiceGuard(false)
 	}
@@ -539,8 +544,16 @@ func (c *cli) hook(args []string) error {
 		c.hookStatus(args[1])
 		return nil
 	}
+	if len(args) == 1 && args[0] == "design-work" {
+		c.designWorkHook()
+		return nil
+	}
+	if len(args) == 1 && args[0] == "design-verify" {
+		c.designVerifyHook()
+		return nil
+	}
 	if len(args) != 1 || (args[0] != "design-guard" && args[0] != "design-release") {
-		return usageErr("hook status <event>|design-guard|design-release|voice-guard [--agent codex]|read-guard|app-guard --policy <file> [--agent codex]|app-context --policy <file>|app-context --live|app-validate --policy <file> --event PostToolUse|Stop")
+		return usageErr("hook status <event>|design-guard|design-release|design-work|design-verify|voice-guard [--agent codex]|read-guard [--agent antigravity]|app-guard --policy <file> [--agent codex]|app-context --policy <file>|app-context --live|app-validate --policy <file> --event PostToolUse|Stop")
 	}
 	if args[0] == "design-release" {
 		c.releaseLeases()
@@ -963,6 +976,7 @@ func (c *cli) designCheck(args []string) error {
 		return err
 	}
 	c.printRaw(raw)
+	c.boardsChecked(project, boards)
 	if strictFailed > 0 {
 		return fmt.Errorf("strict check: %d finding(s)", strictFailed)
 	}

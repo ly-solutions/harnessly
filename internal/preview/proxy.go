@@ -3,6 +3,7 @@ package preview
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
@@ -43,9 +44,7 @@ type Config struct {
 	Stands    Stands
 	// SelfIPs are the machine's public addresses no interface carries (behind NAT), comma-separated.
 	SelfIPs string
-	// PrivateHosts may resolve into a private network (GitLab behind an overlay network): the deployment names them.
-	PrivateHosts []string
-	Store        *devtools.Store
+	Store   *devtools.Store
 	// Cache keeps stand assets; nil keeps none.
 	Cache *AssetCache
 	// Bridge is the page bridge's script; with none the request goes to Fallback (the previous runtime, which has it).
@@ -77,8 +76,6 @@ type Proxy struct {
 	cfg       Config
 	resolver  *resolveCache
 	transport *http.Transport
-	// private are the hosts that may resolve into a private network (Config.PrivateHosts).
-	private map[string]bool
 }
 
 type dialKey struct{}
@@ -97,14 +94,10 @@ func New(cfg Config) *Proxy {
 			return (&net.Dialer{Timeout: cfg.Timeouts.Connect}).DialContext(ctx, "tcp", address)
 		}
 	}
-	p := &Proxy{cfg: cfg, private: PrivateHosts(cfg.PrivateHosts)}
+	p := &Proxy{cfg: cfg}
 	resolve := cfg.Resolve
 	if resolve == nil {
-		private := p.private
 		resolve = func(host string) Resolved {
-			if private[strings.TrimSuffix(strings.ToLower(host), ".")] {
-				return ResolveListed(host, nil, SelfAddresses(cfg.SelfIPs))
-			}
 			return ResolvePublic(host, nil, SelfAddresses(cfg.SelfIPs))
 		}
 	}
@@ -252,12 +245,16 @@ func neighbourRedirect(r *http.Request, c *Claim, rt *route) string {
 	if from == nil || from.basePath == "" {
 		return ""
 	}
-	return from.basePath + rt.path
+	if from.port < 1 || from.port > 65535 || strings.ContainsAny(rt.path, "\\\r\n") {
+		return ""
+	}
+	return devtools.NeighbourPrefix + strconv.Itoa(from.port) + "/" + strings.TrimLeft(rt.path, "/")
 }
 
 var (
 	dropped = map[string]bool{"connection": true, "keep-alive": true, "proxy-connection": true, "transfer-encoding": true, "te": true,
-		"trailer": true, "upgrade": true, "host": true, "cookie": true, "origin": true, "referer": true, "accept-encoding": true, "forwarded": true}
+		"trailer": true, "upgrade": true, "host": true, "cookie": true, "origin": true, "referer": true, "accept-encoding": true, "forwarded": true,
+		"sec-preview-sandbox": true}
 	conditional = map[string]bool{"if-none-match": true, "if-modified-since": true, "if-match": true, "if-unmodified-since": true, "if-range": true}
 )
 
@@ -283,7 +280,7 @@ func (p *Proxy) upstreamHeaders(r *http.Request, c *Claim, rt *route, upgrade, n
 	out := Headers{}
 	private := strings.ToLower(p.cfg.PrivateHeaderPrefix)
 	for name, v := range in {
-		if dropped[name] || private != "" && strings.HasPrefix(name, private) || strings.HasPrefix(name, "x-forwarded-") || noCache && conditional[name] {
+		if dropped[name] || name == "x-hl-watch" || private != "" && strings.HasPrefix(name, private) || strings.HasPrefix(name, "x-forwarded-") || noCache && conditional[name] {
 			continue
 		}
 		out[name] = v
@@ -309,6 +306,13 @@ func (p *Proxy) upstreamHeaders(r *http.Request, c *Claim, rt *route, upgrade, n
 	}
 	if cookie != "" {
 		out.Set("cookie", cookie)
+	}
+	// Only a verified path slot may attest to a sandboxed fetch. Origin is
+	// rewritten below, so the local server cannot tell this case on its own.
+	// Never pass a caller's marker through or mark a neighbour port.
+	if c.PathPrefix != "" && rt.kind == "port" && rt.port == c.Target.Port && rt.basePath == "" &&
+		in.Get("origin") == "null" && in.Get("sec-fetch-mode") == "cors" && in.Get("sec-fetch-site") == "cross-site" {
+		out.Set("sec-preview-sandbox", "1")
 	}
 	if in.Get("origin") != "" {
 		out.Set("origin", origin)
@@ -428,10 +432,6 @@ func (p *Proxy) admit(r *http.Request) admission {
 	path := p.upstreamPath(r)
 	if c.Target.Kind == "url" {
 		u, _ := weburl.Parse(c.Target.Origin)
-		// A listed private host opens on its scheme's own port only: no other service of that machine.
-		if u.Port != "" && p.private[strings.TrimSuffix(strings.ToLower(u.Hostname), ".")] {
-			return admission{status: 403, text: locale.Pick("The address is in an internal network and cannot be opened", "Адрес во внутренней сети — открыть нельзя")}
-		}
 		res := p.resolver.get(u.Hostname)
 		switch res.Error {
 		case "forbidden":
@@ -518,16 +518,16 @@ func (p *Proxy) serveRequest(w *trackedWriter, r *http.Request) {
 	store.Touch(slot, c.Target)
 	ownPath, _, _ := strings.Cut(p.upstreamPath(r), "?")
 	if ownPath == BridgePath {
-		p.serveBridge(w, r)
+		p.serveBridge(w, r, c.WatchStatic && !store.Settings(slot).DisableCache)
 		return
 	}
 	if isDevtoolsPath(ownPath) {
-		p.AnswerDevtools(w, r, ownPath, slot, c.Target)
+		p.answerDevtools(w, r, ownPath, slot, c.Target, c.PathPrefix != "")
 		return
 	}
 	settings := store.Settings(slot)
 	target := targetURLOf(rt, false)
-	log := p.logRequest(slot, r, target, devtools.IsThrottled(settings.Throttle))
+	log := p.logRequest(slot, r, target, devtools.IsThrottled(settings.Throttle), c.WatchStatic && isWatchProbe(r))
 	defer func() {
 		if v := recover(); v != nil {
 			log.close(w, false)
@@ -563,14 +563,18 @@ func (p *Proxy) serveRequest(w *trackedWriter, r *http.Request) {
 		}
 	}
 	noStore := settings.DisableCache
-	var cache *AssetCache
-	if !noStore && rt.kind == "url" && p.cfg.Cache != nil && p.cfg.Stands.IsHost(rt.url.Hostname) {
-		cache = p.cfg.Cache
-	}
+	cache := p.cfg.Cache
 	in := HeadersOf(r.Header)
 	key := ""
-	if cache != nil && requestAllowsCache(r.Method, in) {
-		key = assetCacheKey(c.Sub, upstreamAcceptEncoding(in.Get("accept-encoding")), rt.url.Origin()+rt.path)
+	if !noStore && cache != nil && requestAllowsCache(r.Method, in) {
+		switch {
+		case rt.kind == "url" && p.cfg.Stands.IsHost(rt.url.Hostname):
+			key = assetCacheKey(c.Sub, upstreamAcceptEncoding(in.Get("accept-encoding")), rt.url.Origin()+rt.path)
+		case c.WatchStatic && rt.kind == "port" && rt.basePath == "" && !in.Has("authorization") && !in.Has("cookie"):
+			// Sandboxed documents can get a fresh browser cache partition per load.
+			// Scope even immutable local assets to this person's keyed slot.
+			key = assetCacheKey(c.Sub, "identity", c.SlotOrigin+rt.path)
+		}
 	}
 	if key != "" {
 		if status, h, body, ok := cache.Lookup(key); ok {
@@ -605,7 +609,7 @@ func (p *Proxy) serveRequest(w *trackedWriter, r *http.Request) {
 		return
 	}
 	d := delivery{noStore: noStore, log: log}
-	if key != "" {
+	if key != "" && (rt.kind == "url" || freshnessOf(ans.headers.Get("cache-control")).immutable) {
 		if ttl, ok := storeVerdict(r.Method, ans.status, ans.headers); ok {
 			ans.body = cache.Tee(key, ans.status, ans.headers, ttl, ans.body)
 			d.cache = "store"
@@ -615,7 +619,7 @@ func (p *Proxy) serveRequest(w *trackedWriter, r *http.Request) {
 }
 
 // serveBridge answers the page bridge's script.
-func (p *Proxy) serveBridge(w *trackedWriter, r *http.Request) {
+func (p *Proxy) serveBridge(w *trackedWriter, r *http.Request, cacheable bool) {
 	script, ok := []byte(nil), false
 	if p.cfg.Bridge != nil {
 		script, ok = p.cfg.Bridge()
@@ -631,6 +635,10 @@ func (p *Proxy) serveBridge(w *trackedWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("Content-Type", "text/javascript; charset=utf-8")
 	h.Set("Cache-Control", "no-cache")
+	if cacheable {
+		// The runtime serves a fixed build and invalidates path keys at restart.
+		h.Set("Cache-Control", "private, max-age=300")
+	}
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("X-Robots-Tag", "noindex, nofollow")
 	h.Set("Content-Length", strconv.Itoa(len(script)))
@@ -738,6 +746,18 @@ func (p *Proxy) bridgeDevtools(c *Claim) (string, bool) {
 	return string(nodejson.Marshal(bridgeConfigOf(s, &t))), true
 }
 
+// Keep the upstream validators separate from those of the rewritten document.
+// HEAD and GET may differ in encoding and length.
+func staticVersion(h Headers) string {
+	tag := strings.TrimPrefix(h.Get("etag"), "W/")
+	modified := h.Get("last-modified")
+	if tag == "" && modified == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(tag + "\n" + modified))
+	return base64.RawURLEncoding.EncodeToString(sum[:12])
+}
+
 func (p *Proxy) deliver(w *trackedWriter, r *http.Request, c *Claim, rt *route, a answer, d delivery) {
 	ctx := rewriteCtxOf(c)
 	tag := p.cookieTag(c)
@@ -747,10 +767,16 @@ func (p *Proxy) deliver(w *trackedWriter, r *http.Request, c *Claim, rt *route, 
 	// A slot by path keeps its prefix on every root-relative address, a site's as well as a dev server's.
 	basePath := c.PathPrefix + rt.basePath
 	h := ctx.rewriteResponseHeaders(a.headers, p.cfg.Stands, headerOptions{bodyRewritten: plan.rewrite, basePath: basePath, cookieTag: tag, stand: p.isStandRoute(rt), cookiePath: c.PathPrefix})
+	watch := c.WatchStatic && rt.basePath == ""
+	if watch && isWatchProbe(r) {
+		h.Set("x-hl-version", staticVersion(a.headers))
+	}
 	if d.noStore {
 		h.Set("cache-control", "no-store")
 	} else {
-		h.Set("cache-control", slotCacheControl(a.headers, html))
+		// Mutable styles must revalidate after an edit, but keep validators for a cheap 304.
+		style := watch && cssType.MatchString(a.headers.Get("content-type")) && !freshnessOf(a.headers.Get("cache-control")).immutable
+		h.Set("cache-control", slotCacheControl(a.headers, html || style))
 	}
 	if bridge || d.noStore {
 		markDocument(h)
@@ -786,7 +812,11 @@ func (p *Proxy) deliver(w *trackedWriter, r *http.Request, c *Claim, rt *route, 
 	}
 	if bridge {
 		devJSON, has := p.bridgeDevtools(c)
-		j := &bridgeInjector{w: out, tag: []byte(bridgeTagAt(basePath, c.ParentOrigin, tag, devJSON, has))}
+		version := ""
+		if watch && r.Method == http.MethodGet && a.status == 200 {
+			version = staticVersion(a.headers)
+		}
+		j := &bridgeInjector{w: out, tag: []byte(bridgeTagAt(basePath, c.ParentOrigin, tag, devJSON, has, version))}
 		if c.PathPrefix == "" {
 			j.tag = []byte(bridgeTag(c.ParentOrigin, tag, devJSON, has))
 		}
@@ -1050,6 +1080,28 @@ func (b idleBody) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// A restored design tab can race the library listener on a runtime restart.
+// Retry connection refusal only for a bodyless local board read. Never replay a
+// write, a received response, or a request to an external site.
+func roundTripReady(transport http.RoundTripper, req *http.Request, local bool) (*http.Response, error) {
+	res, err := transport.RoundTrip(req)
+	if !local || req.Method != http.MethodGet || (req.Body != nil && req.Body != http.NoBody) || !strings.HasPrefix(req.URL.Opaque, "/a/") || !strings.Contains(req.URL.Opaque, "/p/") {
+		return res, err
+	}
+	for _, pause := range []time.Duration{80 * time.Millisecond, 200 * time.Millisecond, 500 * time.Millisecond} {
+		if res != nil || !errors.Is(err, syscall.ECONNREFUSED) {
+			break
+		}
+		select {
+		case <-req.Context().Done():
+			return nil, req.Context().Err()
+		case <-time.After(pause):
+		}
+		res, err = transport.RoundTrip(req.Clone(req.Context()))
+	}
+	return res, err
+}
+
 func (p *Proxy) roundTrip(r *http.Request, c *Claim, rt *route, noStore bool, log *requestLog) (*http.Response, context.CancelFunc, error) {
 	h := p.upstreamHeaders(r, c, rt, false, noStore)
 	ctx, cancel := context.WithCancel(r.Context())
@@ -1117,7 +1169,7 @@ func (p *Proxy) roundTrip(r *http.Request, c *Claim, rt *route, noStore bool, lo
 	if !h.Has("user-agent") {
 		req.Header["User-Agent"] = []string{""}
 	}
-	res, err := p.transport.RoundTrip(req)
+	res, err := roundTripReady(p.transport, req, rt.kind == "port")
 	if err != nil {
 		if dog.timedOut() {
 			err = errTimedOut
@@ -1235,7 +1287,7 @@ var mimeTypes = []struct {
 	{regexp.MustCompile(`javascript|ecmascript`), "script"},
 	{regexp.MustCompile(`^text/css\b`), "style"},
 	{regexp.MustCompile(`^image/`), "image"},
-	{regexp.MustCompile(`^font/|font-woff|vnd\.ms-fontobject`), "font"},
+	{regexp.MustCompile(`^(?:font/|application/(?:x-)?font-woff|application/vnd\.ms-fontobject)`), "font"},
 	{regexp.MustCompile(`^(audio|video)/`), "media"},
 	{regexp.MustCompile(`manifest\+json`), "manifest"},
 	{regexp.MustCompile(`json|xml|^text/plain\b|event-stream`), "fetch"},
@@ -1274,9 +1326,17 @@ func hostOf(u string) string {
 	return ""
 }
 
-func (p *Proxy) logRequest(slot string, r *http.Request, target string, throttled bool) *requestLog {
+func isWatchProbe(r *http.Request) bool {
+	return r.Method == http.MethodHead && r.Header.Get("X-Hl-Watch") == "1"
+}
+
+func (p *Proxy) logRequest(slot string, r *http.Request, target string, throttled, probe bool) *requestLog {
 	dest, hasDest := header(r, "Sec-Fetch-Dest")
 	l := &requestLog{store: p.cfg.Store, slot: slot, at: p.cfg.Store.Now(), destination: dest, hasDest: hasDest}
+	// Internal metadata checks must not evict real requests from the bounded log.
+	if probe {
+		return l
+	}
 	method := r.Method
 	l.id = l.store.RecordRequest(slot, devtools.NetworkEntry{At: l.at.UnixMilli(), Source: "proxy", Method: method, URL: target, Host: hostOf(target),
 		Type: resourceTypeOf(dest, hasDest, nil), Throttled: throttled})
@@ -1298,6 +1358,9 @@ func (l *requestLog) fail(err string, blocked bool) { l.failure, l.blocked = &er
 
 // close fills the entry in; finished says the response went out whole.
 func (l *requestLog) close(w *trackedWriter, finished bool) {
+	if l.id == 0 {
+		return
+	}
 	var mime *string
 	if l.failure == nil && l.hasType {
 		mime = mimeOf(l.contentType)

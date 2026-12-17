@@ -116,3 +116,24 @@ func TestMoveOpenContinuesACodexRolloutUnderTargetSettings(t *testing.T) {
 		t.Fatal("portable rollout did not preserve the message while removing the source's settings")
 	}
 }
+
+func TestExpiredTestProtectsAppRunsAndLiveChats(t *testing.T) {
+	c := wire.Conversation{CreatedAt: 1, Test: true, State: wire.AgentState{K: wire.StateStopped}}
+	if !expiredTest(c, 10) {
+		t.Fatal("old test kept")
+	}
+	for _, edit := range []func(*wire.Conversation){
+		func(c *wire.Conversation) { c.From = &wire.ChatFrom{App: "dot"} },
+		func(c *wire.Conversation) { c.Test = false },
+		func(c *wire.Conversation) { c.Pinned = true },
+		func(c *wire.Conversation) { c.Queue.Count = 1 },
+		func(c *wire.Conversation) { c.State.K = wire.StateWorking },
+		func(c *wire.Conversation) { c.LastActivityAt = 11 },
+	} {
+		x := c
+		edit(&x)
+		if expiredTest(x, 10) {
+			t.Fatal("protected chat expired")
+		}
+	}
+}

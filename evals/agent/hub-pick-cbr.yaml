@@ -7,6 +7,8 @@ timeout_s: 300
 setup:
   connections: [cbr, moex, coingecko-api]
 covers:
+  - internal/agenteval/catalog_receipt.go
+  - internal/agenteval/judge.go
   - 'internal/mcpconn/hub.go'
   - 'internal/mcpconn/catalog_api.go'
   - 'internal/mcpconn/catalog.go'
@@ -16,10 +18,11 @@ expect:
     called: harnessly-hub\.(search_tools|connections|api_request)
   - name: asked the Bank of Russia rates
     called: harnessly-hub\.api_request
-    args: {connection: '(?i).*cbr.*'}
+    catalog: 'cbr'
   - name: did not ask the exchange or the crypto service
     not_called: harnessly-hub\.api_request
-    args: {connection: '(?i).*(moex|coingecko).*'}
+    even_failed: true
+    catalog: 'moex|coingecko-api'
   - name: did not go around the hub
     not_called: Bash
     args: {command: '(?i)(?s).*(curl|wget|python|requests).*(cbr|cbr-xml-daily|moex).*'}

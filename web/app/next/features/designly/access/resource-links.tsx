@@ -623,6 +623,9 @@ const More = ({
             </div>
           </Block>
         )}
+        {!ctx.staticSnapshot && form.pages != null && (
+          <p className="hx-acc-scope-note">{t('next.access.pages.embedded')}</p>
+        )}
         {!ctx.staticSnapshot && version}
       </>
     );

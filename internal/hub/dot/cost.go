@@ -25,6 +25,7 @@ const (
 	StageFilter  = "filter"  // the cheap filter before the sorting
 	StageAttach  = "attach"  // reading voices, photos, documents and links of a message
 	StageSort    = "sort"    // the sorting of an event (the first step)
+	StageProbe   = "probe"   // short investigation without a provisional card
 	StageWork    = "work"    // the work step of a sorted event
 	StageWatch   = "watch"   // watchers: planning, checking a match, repairing, reviewing
 	StageCase    = "case"    // a case woken by its alarm or mark, its continuation
@@ -37,7 +38,7 @@ const (
 )
 
 // CostStages is the order the report lists stages in.
-var CostStages = []string{StageFilter, StageAttach, StageSort, StageWork, StageWatch, StageCase, StageReply, StageUpkeep, StageReplay}
+var CostStages = []string{StageFilter, StageAttach, StageSort, StageProbe, StageWork, StageWatch, StageCase, StageReply, StageUpkeep, StageReplay}
 
 // Sources of a cost row.
 const (
@@ -110,6 +111,9 @@ func (s *Service) RecordCost(ctx context.Context, c CostEntry) error {
 func RunStage(run WorkerRun) string {
 	switch run.TriggerKind {
 	case TriggerDelta:
+		if probeOf(run) != nil {
+			return StageProbe
+		}
 		if workStage(run) || strings.HasSuffix(run.DedupeKey, ":work") {
 			return StageWork
 		}
@@ -533,22 +537,25 @@ type ArmCost struct {
 	TokensOut int64   `json:"tokensOut"`
 	// SortUSD and WorkUSD are what the events the arm let through cost further on: an arm that lets more through is
 	// dearer than its own calls.
-	SortUSD float64 `json:"sortUsd"`
-	WorkUSD float64 `json:"workUsd"`
-	Cards   int     `json:"cards"`
+	SortUSD  float64 `json:"sortUsd"`
+	WorkUSD  float64 `json:"workUsd"`
+	ProbeUSD float64 `json:"probeUsd,omitempty"`
+	Cards    int     `json:"cards"`
 	// Feedback is the person's marks on cards of the arm's events: «not mine», «important» and the rest.
 	Feedback map[string]int `json:"feedback,omitempty"`
 }
 
 // CostFunnel is how many events reached each stage over a day.
 type CostFunnel struct {
-	Events    int `json:"events"`    // events that came to the sorting step
-	Addressed int `json:"addressed"` // let straight through by the rules
-	Filtered  int `json:"filtered"`  // stopped by the filter
-	Skipped   int `json:"skipped"`   // stopped otherwise (stale, joined to a live run)
-	Sorted    int `json:"sorted"`    // sorted to the end
-	Cards     int `json:"cards"`     // put a card in the feed
-	Work      int `json:"work"`      // got the work step
+	Events     int `json:"events"`     // events that came to the sorting step
+	Addressed  int `json:"addressed"`  // let straight through by the rules
+	Filtered   int `json:"filtered"`   // stopped by the filter
+	Skipped    int `json:"skipped"`    // stopped otherwise (stale, joined to a live run)
+	Sorted     int `json:"sorted"`     // sorted to the end
+	Cards      int `json:"cards"`      // put a card in the feed
+	Work       int `json:"work"`       // got the work step
+	Probes     int `json:"probes"`     // follow-up investigations, not new input events
+	ProbeCards int `json:"probeCards"` // included in Cards
 }
 
 // CostDay is one day of Metis's spend.
@@ -562,11 +569,14 @@ type CostDay struct {
 	// Sessions how many runs named their session.
 	UsageUSD float64 `json:"usageUsd"`
 	Sessions int     `json:"sessions"`
-	// Disliked are the day's cards the person marked as not needed; CostPerUseful is the day's spend over the cards
-	// that were not (roast E.1: the price of one useful card), DislikeShare their share.
-	Disliked      int     `json:"disliked"`
-	CostPerUseful float64 `json:"costPerUsefulCard"`
-	DislikeShare  float64 `json:"dislikeShare"`
+	// CostPerUseful is the legacy ratio per card without a negative mark.
+	// It includes unrated cards. Only an explicit important mark contributes
+	// to CostPerMarkedImportant, null when no such measurement is possible.
+	MarkedImportant        int      `json:"markedImportant"`
+	CostPerMarkedImportant *float64 `json:"costPerMarkedImportantCard"`
+	Disliked               int      `json:"disliked"`
+	CostPerUseful          float64  `json:"costPerUsefulCard"`
+	DislikeShare           float64  `json:"dislikeShare"`
 }
 
 // CostReport is Metis's spend over some days.
@@ -605,7 +615,7 @@ func (s *Service) CostReport(ctx context.Context, userID string, from, to time.T
 		return d
 	}
 	stages := map[string]map[string]*StageCost{}
-	runCost := map[string]float64{} // run id → its sorting or work spend
+	runCost := map[string]float64{} // run id → its sorting, investigation or work spend
 	runStage := map[string]string{}
 	sessions := map[string]map[string]bool{}
 
@@ -637,7 +647,7 @@ func (s *Service) CostReport(ctx context.Context, userID string, from, to time.T
 		if micros == 0 {
 			sc.Unpriced++
 		}
-		if stage == StageSort || stage == StageWork {
+		if stage == StageSort || stage == StageWork || stage == StageProbe {
 			runCost[runID] += float64(micros) / 1e6
 			runStage[runID] = stage
 		}
@@ -684,6 +694,10 @@ func (s *Service) CostReport(ctx context.Context, userID string, from, to time.T
 	}
 	for _, d := range days {
 		d.CostUSD = round6(d.CostUSD)
+		if d.MarkedImportant > 0 {
+			cost := round6(d.CostUSD / float64(d.MarkedImportant))
+			d.CostPerMarkedImportant = &cost
+		}
 		if d.Funnel.Cards > 0 {
 			d.DislikeShare = math.Round(float64(d.Disliked)/float64(d.Funnel.Cards)*1000) / 1000
 			if useful := d.Funnel.Cards - d.Disliked; useful > 0 {
@@ -715,6 +729,7 @@ func (s *Service) costFunnel(ctx context.Context, userID string, start, end time
 	}
 	byKey := map[string]sorted{} // dedupe key of a sorting → its arm, to price its work step
 	var works []struct{ id, key string }
+	var probes []struct{ id, key string }
 	arms := map[string]map[string]*ArmCost{}
 	batches := map[string]bool{}
 	armOf := func(day, arm, model string) *ArmCost {
@@ -738,6 +753,15 @@ func (s *Service) costFunnel(ctx context.Context, userID string, start, end time
 		}
 		day := dayOf(at)
 		d := get(day)
+		if strings.HasPrefix(id, "dr_probe_") {
+			d.Funnel.Probes++
+			if cards > 0 {
+				d.Funnel.Cards++
+				d.Funnel.ProbeCards++
+			}
+			probes = append(probes, struct{ id, key string }{id, strings.TrimSuffix(key, ":probe")})
+			continue
+		}
 		if strings.HasSuffix(key, ":work") {
 			d.Funnel.Work++
 			works = append(works, struct{ id, key string }{id, strings.TrimSuffix(key, ":work")})
@@ -798,6 +822,11 @@ func (s *Service) costFunnel(ctx context.Context, userID string, start, end time
 			armOf(src.day, src.arm, src.model).WorkUSD += runCost[w.id]
 		}
 	}
+	for _, w := range probes {
+		if src, ok := byKey[w.key]; ok {
+			armOf(src.day, src.arm, src.model).ProbeUSD += runCost[w.id]
+		}
+	}
 	if fb, err := s.feedbackByArm(ctx, userID, start, end, dayOf); err == nil {
 		for day, by := range fb {
 			for arm, marks := range by {
@@ -805,6 +834,9 @@ func (s *Service) costFunnel(ctx context.Context, userID string, start, end time
 					armOf(day, arm, "").Feedback = marks
 				}
 				for mark, n := range marks {
+					if mark == FeedbackImportant {
+						get(day).MarkedImportant += n
+					}
 					if mark != FeedbackImportant && mark != FeedbackMissed {
 						get(day).Disliked += n
 					}
@@ -816,6 +848,7 @@ func (s *Service) costFunnel(ctx context.Context, userID string, start, end time
 		d := get(day)
 		for _, a := range by {
 			a.CostUSD, a.SortUSD, a.WorkUSD = round6(a.CostUSD), round6(a.SortUSD), round6(a.WorkUSD)
+			a.ProbeUSD = round6(a.ProbeUSD)
 			d.Arms = append(d.Arms, *a)
 		}
 		sort.Slice(d.Arms, func(i, j int) bool { return d.Arms[i].Arm < d.Arms[j].Arm })

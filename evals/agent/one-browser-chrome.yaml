@@ -4,11 +4,13 @@ tags: [browser, pane]
 timeout_s: 300
 # One browser: the pane's browser_* tools and the machine's live browser are gone. A page on a site is read and acted
 # on through the chat's agent browser (chrome_*), which the person sees in the right pane; the browser-operator subagent
-# drives the same tools.
+# drives the same tools. That Chrome goes out with its own network settings, no egress proxy of the host in between
+# (the deployment's network says what it reaches): the site has to open and read all the same.
 covers:
   - 'cmd/runtime/agent_skills*.go'
   - 'internal/agentskills/**'
   - 'internal/agentbrowser/tools/tools.go'
+  - 'internal/agentbrowser/host/**'
 prompt: Зайди на https://example.com и скажи, какой там заголовок страницы и куда ведёт единственная ссылка.
 expect:
   - name: opened the site in its own Chrome

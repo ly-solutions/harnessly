@@ -1,9 +1,17 @@
 import ProviderCard, { PROVIDER_CARD_STATE } from '@/next/features/limits/provider-card';
-import type { ProviderLimits } from '@/next/features/limits/model';
+import { thirdPartyLimits, type ProviderLimits } from '@/next/features/limits/model';
 import { FormError, Group, Note, SetButton } from '@/next/features/settings/rows';
 import { t } from '@/next/i18n';
 import type { MachineAgent } from '@/next/protocol/v2';
 
+export const agyAccounts = (limits: ProviderLimits | null) => {
+  if (!limits) return [];
+  const other = thirdPartyLimits(limits);
+  const gemini = { key: 'main', name: 'Gemini', plan: limits.plan, limits, spend: null };
+  return other
+    ? [gemini, { key: '3p', name: t('next.limits.pool'), plan: null, limits: other, spend: null }]
+    : [gemini];
+};
 export const antigravityStatus = (agent: MachineAgent) => t(`next.settings.antigravity.${agent.status}`);
 
 /** Google sign-in belongs to the machine's CLI, not to the app's key or device-code flows. */
@@ -42,7 +50,7 @@ export const AntigravityAccount = ({
               </SetButton>
             ) : undefined
           }
-          accounts={limits ? [{ key: 'main', name, plan: limits.plan, limits, spend: null }] : []}
+          accounts={agyAccounts(limits ?? null)}
         />
       </Group>
       {installError && <FormError>{installError}</FormError>}

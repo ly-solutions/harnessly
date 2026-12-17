@@ -257,8 +257,9 @@ export const planOpen = (
   const key = placeKeyOf(path);
   const same = state.tabs.find((tab) => placeKeyOf(tab.path) === key);
   if (same) {
-    // The same place in another state (a board, a section) shows what was asked.
-    const shown = patchTab(state, same.id, { path });
+    // The profile menu reopens Settings where the person left it. Explicit section links still go there.
+    const shown =
+      path === '/settings' && same.id !== state.active ? state : patchTab(state, same.id, { path });
     if (options.background || same.id === state.active) return { state: shown, did: OPEN.keep };
     return { state: activateTab(shown, same.id), did: OPEN.focus };
   }
@@ -313,6 +314,7 @@ export const navigateTab = (
   state: ITabsState,
   path: string,
   keep: IKeepScreens | null = null,
+  keepCurrent = false,
 ): ITabsState => {
   const current = activeTab(state);
   if (current.path === path) return state;
@@ -328,6 +330,7 @@ export const navigateTab = (
     });
   if (other && keep) return lastOn(patchTab(state, other.id, { path }), other.id);
   if (other) return activateTab(patchTab(state, other.id, { path }), other.id);
+  if (keepCurrent) return openTab(state, path);
   if (keep?.keeps(current.path)) return trimTabs(openTab(state, path, { at: 'end' }), keep.max);
   return patchTab(state, current.id, { path, title: null, scroll: null });
 };
@@ -503,7 +506,8 @@ const keepNow = (): IKeepScreens | null =>
 
 export const tabs = {
   open: (path: string, options?: IOpenOptions) => commit(openTab(tabsSnapshot(), path, options)),
-  navigate: (path: string) => commit(navigateTab(tabsSnapshot(), path, keepNow())),
+  navigate: (path: string, keepCurrent = false) =>
+    commit(navigateTab(tabsSnapshot(), path, keepNow(), keepCurrent)),
   activate: (id: string) => commit(activateTab(tabsSnapshot(), id)),
   close: (id: string) => commit(closeTab(tabsSnapshot(), id)),
   closeOthers: (id: string) => commit(closeOtherTabs(tabsSnapshot(), id)),

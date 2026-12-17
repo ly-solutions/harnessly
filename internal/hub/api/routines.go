@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/hub/dot"
+	"github.com/ly-solutions/harnessly/internal/hub/history"
 	"github.com/ly-solutions/harnessly/internal/hub/httpx"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
 )
@@ -68,7 +69,7 @@ func (h *Hub) agentRoutines(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		result.URL = strings.TrimRight(h.cfg.PublicURL, "/") + result.URL
-		out := map[string]any{"replay": result.ReplayInfo, "stats": result.Stats(), "costUsd": result.Spend()}
+		out := map[string]any{"replay": result.ReplayInfo, "stats": result.Stats(), "outcomes": result.Outcomes(), "costUsd": result.Spend()}
 		if input.Against != "" {
 			diff, err := h.Dot.CompareReplay(r.Context(), u.ID, input.ID, input.Against)
 			if err != nil {
@@ -77,6 +78,29 @@ func (h *Hub) agentRoutines(w http.ResponseWriter, r *http.Request) error {
 			out["compare"] = diff
 		}
 		httpx.WriteJSON(w, http.StatusOK, out)
+		return nil
+	}
+	if call.Op == "dot_memory" {
+		var in struct {
+			Mode  string `json:"mode"`
+			Batch string `json:"batch"`
+		}
+		if json.Unmarshal(call.Body, &in) != nil {
+			return httpx.Invalid("body", "Некорректный запрос")
+		}
+		if in.Mode == "stats" {
+			stats, err := h.Dot.DecisionStats(r.Context(), u.ID)
+			if err != nil {
+				return err
+			}
+			httpx.WriteJSON(w, http.StatusOK, stats)
+			return nil
+		}
+		res, err := h.Dot.ReviewMemory(r.Context(), u.ID, in.Mode, in.Batch)
+		if err != nil {
+			return err
+		}
+		httpx.WriteJSON(w, http.StatusOK, res)
 		return nil
 	}
 	if call.Op == "dot_case" {
@@ -144,6 +168,8 @@ func (h *Hub) agentRoutines(w http.ResponseWriter, r *http.Request) error {
 			About       string   `json:"about"`
 			Scope       string   `json:"scope"`
 			Need        []string `json:"need"`
+			RunID       string   `json:"runId"`
+			Proof       string   `json:"proof"`
 			EvidenceRef string   `json:"evidenceRef"`
 			Text        string   `json:"text"`
 			StartAt     int64    `json:"startAt"`
@@ -175,9 +201,17 @@ func (h *Hub) agentRoutines(w http.ResponseWriter, r *http.Request) error {
 			httpx.WriteJSON(w, http.StatusOK, res)
 			return nil
 		case "search":
-			res, err := h.Dot.FederatedSearch(r.Context(), u.ID, dot.SearchRequest{
-				Query: in.Query, About: in.About, Scope: in.Scope, Need: in.Need,
-			})
+			req := dot.SearchRequest{MachineID: m.ID, Query: in.Query, About: in.About, Scope: in.Scope, Need: in.Need}
+			if in.RunID != "" || in.Proof != "" {
+				if !h.Dot.VerifySearchRun(r.Context(), u.ID, m.ID, in.RunID, in.Proof, req) {
+					return httpx.Invalid("runId", "Не удалось подтвердить запуск поиска")
+				}
+				if err := h.Dot.TakeInvestigationRead(r.Context(), u.ID, in.RunID, in.Proof); err != nil {
+					return err
+				}
+				req.RunID = in.RunID
+			}
+			res, err := h.Dot.FederatedSearch(r.Context(), u.ID, req)
 			if err != nil {
 				return err
 			}
@@ -215,6 +249,73 @@ func (h *Hub) agentRoutines(w http.ResponseWriter, r *http.Request) error {
 			return httpx.Invalid("action", "Ожидалось recall, context, search, note или link")
 		}
 	}
+	if call.Op == "dot_read_witness" || call.Op == "dot_read_check" {
+		var in hubproto.ConnectorWitness
+		if json.Unmarshal(call.Body, &in) != nil || in.Connection == "" || in.Tool == "" || !h.Dot.VerifySearchRun(r.Context(), u.ID, m.ID, in.RunID, in.Proof, dot.SearchRequest{Query: in.Connection, About: in.Tool, Scope: "connector", Need: []string{in.ArgumentsDigest}}) {
+			return httpx.Invalid("runId", "Не удалось подтвердить чтение")
+		}
+		if call.Op == "dot_read_check" {
+			if err := h.Dot.TakeInvestigationRead(r.Context(), u.ID, in.RunID, in.Proof); err != nil {
+				return err
+			}
+			httpx.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
+			return nil
+		}
+		if in.Status != "ok" {
+			in.Status = "error"
+			in.Result = hubproto.ReadWitness{}
+		}
+		payload, _ := json.Marshal(in.Result)
+		ev, err := h.Dot.RecordRunEvidence(r.Context(), dot.RunEvidence{UserID: u.ID, RunID: in.RunID, ToolName: "connector." + in.Tool, SourceKind: "connector", SourceURL: in.Connection, Status: in.Status, PayloadJSON: string(payload)})
+		if err != nil {
+			return err
+		}
+		httpx.WriteJSON(w, http.StatusOK, map[string]string{"evidence": ev.ID})
+		return nil
+	}
+	if call.Op == "chat_search" {
+		if h.History == nil {
+			return httpx.ErrNotFound
+		}
+		var in hubproto.HistorySearch
+		if err := json.Unmarshal(call.Body, &in); err != nil || strings.TrimSpace(in.Query) == "" {
+			return httpx.Invalid("query", "Поисковый запрос обязателен")
+		}
+		if (in.RunID != "" || in.Proof != "") && !h.Dot.VerifySearchRun(r.Context(), u.ID, m.ID, in.RunID, in.Proof, dot.SearchRequest{Query: in.Query, About: "history", Scope: in.Scope, Need: []string{"chat_search"}}) {
+			return httpx.Invalid("runId", "Не удалось подтвердить чтение истории")
+		}
+		if in.RunID != "" {
+			if err := h.Dot.TakeInvestigationRead(r.Context(), u.ID, in.RunID, in.Proof); err != nil {
+				return err
+			}
+		}
+		ownMachines, err := h.historyMachines(r, u.ID)
+		if err != nil {
+			return err
+		}
+		teamMachines, err := h.historyTeamMachines(r, u.ID)
+		if err != nil {
+			return err
+		}
+		res, err := history.SearchScoped(r.Context(), h.db, u.ID, ownMachines, teamMachines, in.Query, in.Scope, in.Limit)
+		if err != nil {
+			return err
+		}
+		if in.RunID != "" {
+			for i, hit := range res.Hits {
+				if hit.EntryID == "" {
+					continue
+				}
+				payload, _ := json.Marshal(hubproto.Witness(in.RunID, hit.Snippet))
+				ev, err := h.Dot.RecordRunEvidence(r.Context(), dot.RunEvidence{UserID: u.ID, RunID: in.RunID, ToolName: "chat_search", SourceKind: "history", SourceURL: hit.MachineID + "/" + hit.ConvID + "/" + hit.EntryID, Status: "ok", PayloadJSON: string(payload)})
+				if err == nil {
+					res.Hits[i].Evidence = ev.ID
+				}
+			}
+		}
+		httpx.WriteJSON(w, http.StatusOK, res)
+		return nil
+	}
 	if call.Op == "dot_filter_report" {
 		var in struct {
 			Days      int     `json:"days"`
@@ -237,11 +338,22 @@ func (h *Hub) agentRoutines(w http.ResponseWriter, r *http.Request) error {
 		if in.Days <= 0 || in.Days > 90 {
 			in.Days = 7
 		}
-		report, err := h.Dot.FilterReport(r.Context(), u.ID, time.Now().Add(-time.Duration(in.Days)*24*time.Hour))
+		since := time.Now().Add(-time.Duration(in.Days) * 24 * time.Hour)
+		report, err := h.Dot.FilterReport(r.Context(), u.ID, since)
 		if err != nil {
 			return err
 		}
-		httpx.WriteJSON(w, http.StatusOK, map[string]any{"config": cfg, "days": in.Days, "arms": report})
+		out := map[string]any{
+			"config": cfg, "days": in.Days, "arms": report,
+			"workerRules": h.Dot.CurrentWorkerRules(r.Context(), u.ID),
+		}
+		// Optional diagnostics must not turn a successful settings change
+		// into a failure. A missing field differs from an empty window.
+		if reads, paths, readErr := h.Dot.ReadCoverage(r.Context(), u.ID, since); readErr == nil {
+			out["readCoverage"] = reads
+			out["readPaths"] = paths
+		}
+		httpx.WriteJSON(w, http.StatusOK, out)
 		return nil
 	}
 	if call.Op == "dot_questions" {

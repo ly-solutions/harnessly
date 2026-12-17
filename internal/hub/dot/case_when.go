@@ -27,6 +27,8 @@ var (
 	reISO      = regexp.MustCompile(`(\d{4})-(\d{2})-(\d{2})`)
 	reDotDate  = regexp.MustCompile(`\b(\d{1,2})\.(\d{1,2})(?:\.(\d{2,4}))?\b`)
 	reDayMonth = regexp.MustCompile(`\b(\d{1,2})\s+([a-zа-яё]+)`)
+	// A single named month applies to both ends of this interval.
+	reMonthRange = regexp.MustCompile(`^(?:с )?([0-9]{1,2})(?: по | *[-–—] *)([0-9]{1,2}) (января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря)(?: ([1-9][0-9]{3}))?$`)
 )
 
 var weekdayWords = map[string]time.Weekday{
@@ -72,6 +74,20 @@ func ResolveWhen(raw string, anchor time.Time, tz string) (When, error) {
 	s = strings.Join(strings.Fields(s), " ")
 	if s == "" {
 		return When{}, fmt.Errorf("пустое время")
+	}
+	if w, matched, err := pairedWindow(s, a); matched {
+		return w, err
+	}
+	if m := reMonthRange.FindStringSubmatch(s); m != nil {
+		first, _ := strconv.Atoi(m[1])
+		last, _ := strconv.Atoi(m[2])
+		month, _ := monthOf(m[3])
+		end := dateAhead(a, last, month, m[4], loc)
+		if first < 1 || last < first || end.Month() != month || end.Day() != last {
+			return When{}, fmt.Errorf("неверный диапазон дат %q", raw)
+		}
+		start := time.Date(end.Year(), month, first, 0, 0, 0, 0, loc)
+		return When{At: start.UnixMilli(), End: end.AddDate(0, 0, 1).Add(-time.Minute).UnixMilli(), Precision: PrecDay, Fuzzy: true}, nil
 	}
 	day := func(t time.Time) time.Time {
 		y, m, d := t.Date()

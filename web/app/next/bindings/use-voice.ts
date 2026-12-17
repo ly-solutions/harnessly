@@ -163,6 +163,8 @@ export const useVoice = (
   setText: (value: string) => void,
   current?: () => string,
   scope: string | null = null,
+  /** A recording is over, with its words in the field or without them; also after the field is gone. */
+  onEnd?: (failed: boolean) => void,
 ) => {
   const view = useMachine(machine);
   const [recording, setRecording] = useState<Recording | null>(null);
@@ -172,9 +174,11 @@ export const useVoice = (
   const live = useRef<ISession | null>(null);
   const opening = useRef(false);
   const gone = useRef(false);
-  const latest = useRef({ text, setText, current, scope });
+  const latest = useRef({ text, setText, current, scope, onEnd });
+  /** Asked to run once the words are in the field (a field that went before its recording was recognized). */
+  const then = useRef<(() => void) | null>(null);
   useLayoutEffect(() => {
-    latest.current = { text, setText, current, scope };
+    latest.current = { text, setText, current, scope, onEnd };
   });
 
   const fieldNow = () => (latest.current.current ? latest.current.current() : latest.current.text);
@@ -199,7 +203,7 @@ export const useVoice = (
     setCaret(join(session.before, said).length);
   };
 
-  const close = (session: ISession) => {
+  const close = (session: ISession, how: 'said' | 'nothing' | 'failed' = 'nothing') => {
     if (session.closed) return;
     session.closed = true;
     if (session.finalTimer) clearTimeout(session.finalTimer);
@@ -215,6 +219,10 @@ export const useVoice = (
       live.current = null;
       setRecording(null);
     }
+    const next = then.current;
+    then.current = null;
+    latest.current.onEnd?.(how === 'failed');
+    if (how === 'said') next?.();
   };
 
   const show = (session: ISession, spoken: string) => {
@@ -235,14 +243,14 @@ export const useVoice = (
       finishTake(session.take, whole);
       setRecognized((n) => n + 1);
     }
-    close(session);
+    close(session, whole ? 'said' : 'nothing');
   };
 
   const fail = (session: ISession, message: string) => {
     if (session.closed) return;
     recordTake(session.take, session.chunks);
     failTake(session.take);
-    close(session);
+    close(session, 'failed');
     // What was heard stays in the field, the recording stays over it to be recognized again; the words of the machine
     // say what went wrong.
     toast(t('next.voice.kept'), { tone: 'error', description: message || undefined });
@@ -253,7 +261,7 @@ export const useVoice = (
     if (session.closed) return;
     recordTake(session.take, session.chunks);
     failTake(session.take);
-    close(session);
+    close(session, 'failed');
     toast(t('next.voice.keptOffline'));
   };
 
@@ -550,6 +558,12 @@ export const useVoice = (
         : undefined,
     onCancelRecording: cancel,
     onFinishRecording: finish,
+    /** A recording is on or is being recognized, also after the field is gone. */
+    isOn: () => live.current !== null,
+    /** Runs `next` once the words are in the field; for a field that goes before they are. */
+    onceSaid: (next: () => void) => {
+      if (live.current) then.current = next;
+    },
     /** Puts a text after what is in the field (a take's text from «Записи»). */
     insert: (said: string) => latest.current.setText(join(fieldNow(), said)),
   };

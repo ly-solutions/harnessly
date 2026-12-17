@@ -166,7 +166,7 @@ func wantsCompiled(q url.Values, ext string) bool {
 // serveCompiled answers a component file translated; false when it is left to the plain answer (the file does not
 // compile here, or is too large), which the engine then translates itself.
 func (l *Library) serveCompiled(w http.ResponseWriter, r *http.Request, file string, st os.FileInfo, cacheControl string, head bool) bool {
-	return l.serveCompiledFrom(w, r, file, file, st, cacheControl, head, func() ([]byte, error) { return os.ReadFile(file) })
+	return l.serveCompiledFrom(w, r, file, file, st, cacheControl, head, func() ([]byte, error) { return readResolvedAsset(file, st) })
 }
 
 // serveCompiledFrom is serveCompiled with the source read by load and kept under key: the public path reads only from

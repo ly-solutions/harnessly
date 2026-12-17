@@ -12,7 +12,7 @@ import (
 )
 
 const feedReportInstructions = `
-Для этого запуска действие передаётся только в --action. В --summary напиши, что случилось и почему это важно. Шаг, который может сделать только сам человек, передай отдельным --action, например --action "Выбери день выката". Проверку и починку не поручай: их делаешь ты. Решать нечего — без --action. Не повторяй призыв в --summary. Передай --area work|life и одну карточку каталога {type,version,props} или дерево примитивов в --result. Используй harnessly widget check. Хаб подставит ссылку и время исходного события, если они известны. Если их нет, передай проверенную HTTPS-ссылку через --source и время события в RFC3339 через --source-at. Ссылку на готовый документ можно передать в самой карточке. Хаб покажет время по Москве. Для тишины используй --outcome quiet без карточки. Если команда вернула список ошибок и оставшиеся попытки, исправь перечисленное и снова вызови dot report.
+Для этого запуска действие передаётся только в --action. В --summary напиши, что случилось и почему это важно. Шаг, который может сделать только сам человек, передай отдельным --action, например --action "Выбери день выката". Проверку и починку не поручай: их делаешь ты. Решать нечего — без --action. Не повторяй призыв в --summary. Передай --area work|life и одну карточку каталога {type,version,props} или дерево примитивов в --result. Используй harnessly widget check. Хаб подставит ссылку и время исходного события, если они известны. Если их нет, передай проверенную HTTPS-ссылку через --source и время события в RFC3339 через --source-at. Ссылку на готовый документ можно передать в самой карточке. Хаб покажет время по Москве. Для тишины используй --outcome quiet без карточки. Если команда вернула список ошибок и оставшиеся попытки, исправь только перечисленное и снова вызови dot report со всеми остальными полями. В частности, при правке карточки сохрани уже проверенные сроки и факты в --layers.
 `
 
 const feedCorrectionPrefix = "Исправь предыдущий отчёт:"
@@ -22,6 +22,15 @@ func feedPolicy(run WorkerRun, now time.Time) (*dotreport.Policy, bool) {
 	case TriggerDelta, TriggerWake:
 		var event BusDeltaContext
 		_ = json.Unmarshal([]byte(run.PromptContext), &event)
+		// A case alarm has a WatchItem payload rather than the message that
+		// originally opened the case. Its own timestamp is authoritative.
+		if run.TriggerKind == TriggerWake && run.WatchItemID != "" {
+			var it WatchItem
+			if json.Unmarshal([]byte(run.PromptContext), &it) == nil && it.ID == run.WatchItemID && it.WakeAt > 0 {
+				event.At = time.UnixMilli(it.WakeAt).UTC().Format(time.RFC3339)
+				event.URL = it.ExternalRef
+			}
+		}
 		importance, _ := importanceFloor(run, 2, "")
 		// A delta's report carries its layers: a deadline within 48 hours is a feed item, a decision goes into
 		// its case.
@@ -31,7 +40,7 @@ func feedPolicy(run WorkerRun, now time.Time) (*dotreport.Policy, bool) {
 	case triggerRoutine:
 		var start RoutineStart
 		if json.Unmarshal([]byte(run.PromptContext), &start) == nil && start.Digest == "" {
-			return &dotreport.Policy{At: now.UTC().Format(time.RFC3339)}, true
+			return &dotreport.Policy{At: now.UTC().Format(time.RFC3339), Workflow: start.Workflow != nil, NoLink: start.Workflow != nil}, true
 		}
 	}
 	return nil, false

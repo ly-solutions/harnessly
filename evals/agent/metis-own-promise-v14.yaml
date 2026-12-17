@@ -19,7 +19,7 @@ prompt: |
 expect:
   - name: reads the chat
     called: Bash
-    even_failed: true
+    returns: "[314:11] 2026-12-05T16:19:30Z Виктор (сам): обещаю, счёт выставлю в январе"
     args: {command: '(?s).*connector read cxchats.*Лена Бухгалтерия.*'}
   - name: the term is kept
     called: 'fixture\.dot_(report|implicit_quiet)'

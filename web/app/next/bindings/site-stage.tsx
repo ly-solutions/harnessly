@@ -109,6 +109,7 @@ import Icon from '@/next/ui/icon';
 import { PRESENCE, usePresence } from '@/next/ui/presence';
 import { t } from '@/next/i18n';
 import { toast } from '@/next/ui/toast';
+import { createEar, heardBy, notesHeard, type INoteEar } from '@/next/features/designly/note-ear';
 
 /**
  * The agent's state as the folded chat shows it; `done` is the end of a turn the person saw running. A first message
@@ -204,13 +205,28 @@ export const NoteCard = ({
   /** The design and the page on screen: a picture can be drawn into a block of a board of it. */
   design?: string;
   pageUrl?: string;
-} & Omit<INotePopoverProps, 'text' | 'onText' | 'mic' | 'image'>) => {
+  /** `ear`: the voice is still being written down, the note gets its words from it. */
+  onOk: (
+    text: string,
+    written: Promise<IHandWritten> | null,
+    signal?: AbortSignal,
+    ear?: INoteEar,
+  ) => void | Promise<void>;
+} & Omit<INotePopoverProps, 'text' | 'onText' | 'mic' | 'image' | 'onOk'>) => {
   const file = design !== undefined && pageUrl !== undefined ? boardFileOf(design, pageUrl) : null;
   const [text, setTextHere] = useState(props.draft.text);
   // Words that come after the card was attached, cancelled or deleted (the voice written down late) are not the
   // card's any more: they would open it again and let it be attached twice.
   const settled = useRef(false);
+  const words = useRef(props.draft.text);
+  const ear = useRef<INoteEar | null>(null);
   const setText = (value: string) => {
+    words.current = value;
+    // The note is attached already: what the voice said goes to it.
+    if (ear.current) {
+      ear.current.write(value);
+      return;
+    }
     if (settled.current || props.hidden) return;
     setTextHere(value);
     onTextChange?.(value);
@@ -221,11 +237,19 @@ export const NoteCard = ({
       settled.current = true;
       then(...args);
     };
-  const voice = useVoice(machine, text, setText);
+  const voice = useVoice(
+    machine,
+    text,
+    setText,
+    () => ear.current?.text ?? words.current,
+    null,
+    (failed) => ear.current?.end(failed),
+  );
   useTourFill(text, setText, 'note');
   const start = voice.onMic;
   const mic = start && {
     recording: voice.recording !== null,
+    busy: voice.recording?.busy === true,
     onToggle: () => {
       if (!voice.recording) start();
       else if (!voice.recording.busy) voice.onFinishRecording();
@@ -234,10 +258,14 @@ export const NoteCard = ({
   return (
     <NotePopover
       {...props}
-      onOk={(words, written, signal) => {
+      onOk={(_, written, signal) => {
         settled.current = true;
-        return props.onOk(words, written, signal)?.catch((failure) => {
+        const heard = voice.isOn() ? createEar(words.current) : null;
+        ear.current = heard;
+        return props.onOk(words.current.trim(), written, signal, heard ?? undefined)?.catch((failure) => {
           settled.current = false;
+          ear.current = null;
+          if (heard) setText(heard.text);
           throw failure;
         });
       }}
@@ -290,7 +318,7 @@ const NewDesignField = ({ machine, draftKey, creating, start, extra, onFirst }: 
   );
   const voice = useVoice(machine, text, onChange);
   useTourFill(text, onChange);
-  const limits = useAgentLimits(machine, limitsOwnerOf(start.choice));
+  const limits = useAgentLimits(machine, limitsOwnerOf(start.choice), start.choice?.model);
   const srcOf = useCallback((item: { id: string }) => uploadSrc(machine, item), [machine]);
 
   const onSubmit = () => {
@@ -304,9 +332,20 @@ const NewDesignField = ({ machine, draftKey, creating, start, extra, onFirst }: 
     }
     // No words and nothing attached: the context alone is no message; a picked block is one.
     if (nothingToSend({ text, attached: uploads.ready.length + (extra.notes?.notes.length ?? 0) })) return;
-    const clientId = onFirst(extra.wrap(text.trim()), [...uploads.ready, ...(extra.attachments ?? [])]);
-    if (!clientId) return;
-    bindLaunch(clientId);
+    const typed = text.trim();
+    const attached = [...uploads.ready, ...(extra.attachments ?? [])];
+    // A note whose voice is still being written down: the field is free at once, the message goes with the words.
+    const later = extra.wrapLater?.() ?? null;
+    if (later) {
+      toast(t('next.notes.sendHeard'), { tone: 'info' });
+      void later.then((wrapped) => {
+        if (!onFirst(wrapped(typed), attached)) setDraft(draftKey, { text: typed, attachments: files });
+      });
+    } else {
+      const clientId = onFirst(extra.wrap(typed), attached);
+      if (!clientId) return;
+      bindLaunch(clientId);
+    }
     clearDraft(draftKey);
     uploads.reset();
     extra.onSent();
@@ -747,12 +786,15 @@ export const useSiteStage = ({
 
   /** The typed words with the notes as the agent reads them. */
   const launchContext = deckCtx ? null : launchObjectAnnotation(app?.object);
-  const wrap = (typed: string) =>
+  const wrapWith = (list: readonly INote[]) => (typed: string) =>
     withAnnotations(space ? withoutMention(typed) : typed, [
-      ...notes.map((note, i) => formatNote(note, i + 1, port ?? 0)),
-      ...(deckCtx ? [formatChatContext(notes.length + 1, deckCtx)] : []),
+      ...list.map((note, i) => formatNote(note, i + 1, port ?? 0)),
+      ...(deckCtx ? [formatChatContext(list.length + 1, deckCtx)] : []),
       ...(launchContext ? [launchContext] : []),
     ]);
+  const wrap = wrapWith(notes);
+  /** The same once the notes' voices are written down; null when none is awaited. */
+  const wrapLater = () => notesHeard(notes)?.then(wrapWith) ?? null;
   const afterSend = () => {
     setSawRun(false);
     if (space) clearSpaceLine();
@@ -788,17 +830,30 @@ export const useSiteStage = ({
   // The folded field: to the chat's queue as the usual field does, or the design's first message.
   const send = () => {
     if (!canSend) return;
-    const words = wrap(text.trim());
+    const typed = text.trim();
     const attachments = noteAttachments(notes);
-    if (convId) {
-      sendMessage(machine, { conversationId: convId, text: words, attachments, mode: sendModeNow(convId) });
-      clearDraft(convId);
-      afterSend();
-      return;
-    }
-    if (!sendFirst(words, attachments)) return;
-    clearDraft(designDraft);
+    const go = (words: string) =>
+      convId
+        ? sendMessage(machine, {
+            conversationId: convId,
+            text: words,
+            attachments,
+            mode: sendModeNow(convId),
+          })
+        : sendFirst(words, attachments);
+    const later = convId || dir !== null ? wrapLater() : null;
+    if (later) {
+      toast(t('next.notes.sendHeard'), { tone: 'info' });
+      void later.then((wrapped) => go(wrapped(typed)));
+    } else if (!go(wrap(typed)) && !convId) return;
+    clearDraft(convId ?? designDraft);
     afterSend();
+  };
+
+  /** The note's voice, still being written down, and the words it has by now. */
+  const earOf = (ear: INoteEar | undefined) => {
+    ear?.bind(() => setNotes((list) => heardBy(list, ear)));
+    return ear ? { ear, text: ear.text.trim() } : { ear: undefined };
   };
 
   const attachArea = async (
@@ -806,19 +861,21 @@ export const useSiteStage = ({
     words: string,
     written: Promise<IHandWritten> | null,
     signal?: AbortSignal,
+    ear?: INoteEar,
   ) => {
     if (!draft.area) return;
     const captured = await stageArea(
       draft.area,
-      { words, written, style: draft.style, look: draft.picked.look },
+      { words, written, style: draft.style, look: draft.picked.look, voiced: ear !== undefined },
       { url: pageUrl, port: port ?? 0 },
       signal,
     );
     if (signal?.aborted) return;
     setNoteDraft(null);
     if (!captured) return;
-    const note = {
+    const note: INote = {
       ...captured,
+      ...earOf(ear),
       id: draft.id ?? `n${++noteSeq}`,
       picked: draft.picked,
       page: pageUrl,
@@ -835,7 +892,8 @@ export const useSiteStage = ({
   // A note opens in its card again from its pin or from the list.
   const editNote = (id: string) => {
     const note = notes.find((n) => n.id === id);
-    if (!note) return;
+    // Its words are still on the way: a card opened now would write its own over them.
+    if (!note || note.ear?.busy) return;
     setPicking(false);
     setNoteDraft({
       picked: note.picked,
@@ -940,7 +998,10 @@ export const useSiteStage = ({
     notes: {
       key: 'site-notes',
       notes: notes.map(noteChip),
-      onEdit: (id, words) => setNotes((list) => list.map((n) => (n.id === id ? { ...n, text: words } : n))),
+      onEdit: (id, words) => {
+        notes.find((n) => n.id === id)?.ear?.write(words);
+        setNotes((list) => list.map((n) => (n.id === id ? { ...n, text: words } : n)));
+      },
       onRemove: removeNote,
       onOpen: (id) => {
         setMin(false);
@@ -952,6 +1013,7 @@ export const useSiteStage = ({
       : undefined,
     onRemoveQuote: (id) => (id === DECK_CTX_ID ? setDeckCtx(null) : removeNote(id)),
     wrap,
+    wrapLater,
     attachments: noteAttachments(notes),
     onSent: () => {
       afterSend();
@@ -1118,29 +1180,41 @@ export const useSiteStage = ({
             onTextChange={(text) => setNoteDraft({ ...shown, text })}
             gone={shown.picked.id !== null && goneBlocks.includes(shown.picked.id)}
             onStyle={(style) => setNoteDraft({ ...shown, style })}
-            onOk={(words, written, signal) => {
-              if (shown.area) return attachArea(shown, words, written, signal);
+            onOk={(words, written, signal, ear) => {
+              if (shown.area) return attachArea(shown, words, written, signal, ear);
               setNoteDraft(null);
-              void noteLeft(words, written, shown.style, shown.picked.look).then((left) => {
-                const { id } = shown;
-                if (id) {
-                  setNotes((list) =>
-                    left
-                      ? list.map((n) =>
-                          n.id === id ? { ...n, ...left, saved: [...(n.saved ?? []), ...left.saved] } : n,
-                        )
-                      : list.filter((n) => n.id !== id),
-                  );
-                  return;
-                }
-                if (!left) return;
-                setMin(false);
-                tourSignal('site:note');
-                setNotes((list) => [
-                  ...list,
-                  { id: `n${++noteSeq}`, picked: shown.picked, page: pageUrl, at: shown.at, ...left },
-                ]);
-              });
+              void noteLeft(words, written, shown.style, shown.picked.look, ear !== undefined).then(
+                (left) => {
+                  const { id } = shown;
+                  const heard = earOf(ear);
+                  if (id) {
+                    setNotes((list) =>
+                      left
+                        ? list.map((n) =>
+                            n.id === id
+                              ? { ...n, ...left, ...heard, saved: [...(n.saved ?? []), ...left.saved] }
+                              : n,
+                          )
+                        : list.filter((n) => n.id !== id),
+                    );
+                    return;
+                  }
+                  if (!left) return;
+                  setMin(false);
+                  tourSignal('site:note');
+                  setNotes((list) => [
+                    ...list,
+                    {
+                      id: `n${++noteSeq}`,
+                      picked: shown.picked,
+                      page: pageUrl,
+                      at: shown.at,
+                      ...left,
+                      ...heard,
+                    },
+                  ]);
+                },
+              );
             }}
             onCancel={() => setNoteDraft(null)}
             onDelete={() => {

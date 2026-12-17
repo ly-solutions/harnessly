@@ -37,7 +37,7 @@ import {
 } from '@/next/stores/tabs';
 
 /** The scrollers of the screens whose place a tab keeps: the feed, Settings, Designly's library, Apps. */
-const SCROLLERS = ['.hx-feed', '.hx-set__page', '.hx-dl', '.hx-apps'] as const;
+const SCROLLERS = ['.hx-feed', '.hx-set__page', '.hx-set__nav', '.hx-dl', '.hx-apps'] as const;
 /** A screen that comes back is waited for this long to have its scroller (a chat leaves first, then comes in). */
 const RESTORE_MS = 1500;
 const WAITING = new Set<string>([CHAT_STATUS.question, CHAT_STATUS.perm, CHAT_STATUS.plan]);
@@ -59,7 +59,7 @@ const FIXED: Record<
   [ROUTE.videoNew]: { icon: 'clapperboard', title: () => t('next.video.create.title') },
   [ROUTE.invite]: { icon: 'palette', title: () => t('next.tabs.designly') },
   [ROUTE.tasks]: { icon: 'list-checks', title: () => t('next.sidebar.tasks') },
-  [ROUTE.routines]: { icon: 'clock', title: () => t('next.routines.title') },
+  [ROUTE.routines]: { icon: 'workflow', title: () => t('next.automation.title') },
   [ROUTE.apps]: { icon: 'layout-grid', title: () => t('next.sidebar.apps') },
   [ROUTE.review]: { icon: 'git-pull-request', title: () => t('next.reviewApp.title') },
   [ROUTE.help]: { icon: 'book-open', title: () => t('next.sidebar.help') },
@@ -236,8 +236,10 @@ export const useShellTabs = (byId: ReadonlyMap<string, ITabChat>, enabled: boole
   // The address moved (the sidebar, a link, Back): the active tab goes with it. A switch has moved the active tab
   // first, so its own address arriving changes nothing. The address is read as it is now: the start may have moved it.
   useEffect(() => {
-    tabsStore.navigate(routePath(parseRoute(Router.asPath)));
-  }, [path]);
+    const next = parseRoute(Router.asPath);
+    // Links from a chat can go directly to a Settings subsection, outside the shell's menu handlers.
+    tabsStore.navigate(routePath(next), enabled && next.kind === ROUTE.settings);
+  }, [path, enabled]);
 
   // The scroll comes back when a tab is switched to.
   const restoring = useRef<(() => void) | null>(null);
@@ -390,9 +392,11 @@ export const useShellTabs = (byId: ReadonlyMap<string, ITabChat>, enabled: boole
     tabsStore.patch(active.id, { leftAt: null });
     const left = tabsSnapshot().tabs.find((tab) => tab.id === prev);
     if (!left) return;
-    if (isUntouched(tidyTabOf(left, chatsRef.current))) tabsStore.close(prev);
-    else tabsStore.patch(prev, { leftAt: Date.now() });
-  }, [active.id, enabled]);
+    // A trip to Settings keeps the starting tab, even before the first message is sent.
+    if (parseRoute(active.path).kind !== ROUTE.settings && isUntouched(tidyTabOf(left, chatsRef.current))) {
+      tabsStore.close(prev);
+    } else tabsStore.patch(prev, { leftAt: Date.now() });
+  }, [active.id, active.path, enabled]);
 
   // Tabs left alone for long, with nothing in them for the person, go.
   useEffect(() => {

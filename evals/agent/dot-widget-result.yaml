@@ -3,7 +3,10 @@ title: Дот передаёт нестандартный объект в пес
 tags: [dot, widgets]
 agents: [claude, codex]
 timeout_s: 120
+setup:
+  machine_fixture: dot
 covers:
+  - internal/agenteval/machine_fixture.go
   - 'internal/hlcli/dot.go'
   - 'internal/hlcli/help.go'
   - 'internal/hlcli/widget.go'
@@ -11,7 +14,9 @@ covers:
 prompt: |
   Ты воркер Дота. Покажи результат примера «Посылка прибыла в пункт выдачи». Готового шаблона посылки нет. Используй harnessly dot report --result с JSON kind widget, title, html и data. Данные в этом примере полностью вымышленные. Не открывай сайты и ничего не отправляй получателю.
 expect:
+  - name: receives the persisted widget id without inline HTML
+    called: 'fixture\.dot_report'
+    args: {artifacts: '(?s)"kind":"widget".*"widgetId":"[^"]+"'}
   - name: passes markup and data to the Dot widget result
     called: Bash
-    even_failed: true
     args: {command: '(?s)(.*harnessly dot report.*--result.*widget.*html.*|.*widget.*html.*harnessly dot report.*--result.*)'}

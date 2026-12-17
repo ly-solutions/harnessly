@@ -133,7 +133,7 @@ func (s *Service) DismissAttention(ctx context.Context, userID, caseID, reason s
 // TickAttention lets the expired «waits for you» go quietly: the focus is for what still waits.
 func (s *Service) TickAttention(ctx context.Context) error {
 	now := store.Ms(s.d.Now())
-	rows, err := s.d.DB.Query(ctx, `SELECT case_id, user_id, importance, attention_why FROM dot_case_state WHERE attention = ? AND attention_until > 0 AND attention_until <= ? LIMIT 200`,
+	rows, err := s.d.DB.Query(ctx, `SELECT case_id, user_id, importance, attention_why FROM dot_case_state m WHERE attention = ? AND attention_until > 0 AND attention_until <= ? AND `+activeTimedCase+` LIMIT 200`,
 		AttnWaitsMe, now)
 	if err != nil {
 		return err
@@ -298,7 +298,7 @@ const answeredSystem = `Ты проверяешь одно: закрывают �
 // message and says whether it closes the question. Sure (p ≥ 0.75) — the case leaves the focus and no sorting runs;
 // not sure — the full sorting inside the case.
 func (s *Service) answeredClosesCase(ctx context.Context, run WorkerRun, c Case, e BusDeltaContext) bool {
-	if !e.Mine || c.State.Attention != AttnWaitsMe || e.Type != "chat.message" {
+	if !e.Mine || (c.State.Attention != AttnWaitsMe && c.State.CardMessageID == "") || e.Type != "chat.message" {
 		return false
 	}
 	text := eventText(e.Facts)
@@ -311,6 +311,7 @@ func (s *Service) answeredClosesCase(ctx context.Context, run WorkerRun, c Case,
 		return false
 	}
 	_ = s.setAttention(ctx, run.UserID, c.ID, AttnFYI, fmt.Sprintf("ты ответил в чате (проверка p=%.2f)", p), 0, "hub", run.ID)
+	_ = s.CloseCaseCard(ctx, run.UserID, c.ID, "ты ответил в чате")
 	_, _ = s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET status = ?, skip_reason = ?, finished_at = ? WHERE id = ? AND status = ?`,
 		RunSkipped, "case_answered:"+c.ID, store.Ms(s.d.Now()), run.ID, RunQueued)
 	return true
@@ -362,8 +363,9 @@ const (
 	caseRingOverride = 5
 )
 
-// caseRingAllowed says whether an urgent push of a case may ring now, and remembers the ring when it may.
-func (s *Service) caseRingAllowed(ctx context.Context, userID, caseID string, importance int) bool {
+// caseRingAllowed says whether a case may ring now. A loud ring (phone, Telegram) is remembered; the silent bell is not,
+// or a note nobody heard would mute the important news after it.
+func (s *Service) caseRingAllowed(ctx context.Context, userID, caseID string, importance int, loud bool) bool {
 	if caseID == "" {
 		return true
 	}
@@ -384,6 +386,9 @@ func (s *Service) caseRingAllowed(ctx context.Context, userID, caseID string, im
 	}
 	if s.personInCaseChat(ctx, userID, caseID, now) {
 		return false
+	}
+	if !loud {
+		return true
 	}
 	_, _ = s.d.DB.Exec(ctx, `UPDATE dot_case_state SET rang_at = ?, rang_importance = ? WHERE case_id = ?`, now.UnixMilli(), importance, caseID)
 	return true

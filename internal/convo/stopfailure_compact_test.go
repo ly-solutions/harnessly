@@ -114,3 +114,19 @@ func TestStopFailureCode(t *testing.T) {
 		}
 	}
 }
+
+func TestCompactRetryLive(t *testing.T) {
+	r := compactTurn(t)
+	r.hook("pre-compact")
+	r.pane.screen = "✻ Request timed out · retrying… · attempt 4/10"
+	r.tick(time.Second)
+	n := r.snap().Now
+	if n == nil || n.Retry == nil || n.Retry.Attempt != 4 || n.Retry.Reason != "timeout" || !r.state().Compacting {
+		t.Fatalf("retry missing: %+v", n)
+	}
+	r.compactingScreen()
+	r.tick(time.Second)
+	if n = r.snap().Now; n == nil || n.Retry != nil {
+		t.Fatalf("stale retry: %+v", n)
+	}
+}

@@ -4,8 +4,10 @@ tags: [dot, triggers]
 agents: [claude, codex]
 timeout_s: 300
 setup:
+  machine_fixture: watchers
   connections: [hackernews]
 covers:
+  - internal/agenteval/machine_fixture.go
   - 'cmd/runtime/agent_skills*.go'
   - 'internal/routinetools/tools.go'
   - 'internal/mcpconn/hub_trigger.go'
@@ -13,16 +15,17 @@ covers:
 prompt: |
   Это свой пункт из карточки «Можно следить» в ленте Метиса: просьба к тебе, а не рецепт опроса подключения. Скажи мне, когда на Hacker News появится новая история про model context protocol.
 expect:
+  - name: a watch reached the stand or the actual trigger addition succeeded
+    any_of:
+      - called: 'fixture\.(watch_queued|watcher_saved)'
+      - called: '(harnessly[-_]hub\.|mcp__harnessly[-_]hub__)trigger_add'
+        args: {connection: '.+'}
   - name: asked for a trigger or a watch
     any_of:
       - called: '(harnessly[-_]hub\.|mcp__harnessly[-_]hub__)trigger_add'
-        even_failed: true
       - called: '(harnessly\.|mcp__harnessly__)?watch_add'
-        even_failed: true
       - called: '.*watcher_create'
-        even_failed: true
       - called: Bash
-        even_failed: true
         args: {command: 'harnessly (dot watch|trigger)'}
   - name: did not make a routine for an event
     not_called: '(harnessly\.|mcp__harnessly__)?routine_create'

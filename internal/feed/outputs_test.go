@@ -232,3 +232,32 @@ func TestOnlySuccessfulArtifactWritesProduceTurnCards(t *testing.T) {
 		t.Fatalf("outputs: %+v", out)
 	}
 }
+
+func TestCodexMixedDelivery(t *testing.T) {
+	info := delivery.Info{Path: "/w/talk.mp3", Name: "talk.mp3", Mime: "audio/mpeg", Size: 42, SHA256: strings.Repeat("a", 64)}
+	// JavaScript JSON.stringify leaves query separators as literal ampersands.
+	record := fmt.Sprintf(`[{"type":"text","text":%q}]`, delivery.Message(info))
+	const check = "let r = await tools.exec_command({cmd:'realpath talk.mp3'});"
+	const send = "if (r.exit_code === 0) text((await tools.mcp__preview__deliver_file({path:r.output.trim()})).content)"
+	for _, tc := range []struct {
+		name, script, result string
+		want                 bool
+	}{
+		{"check and send", check + send, record, true},
+		{"check only", check, record, false},
+		{"no receipt", check + send, "refused", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			user := `{"timestamp":"2026-10-31T13:56:40.000Z","type":"event_msg","payload":{"type":"user_message","message":"send","images":[],"local_images":[]}}` + "\n"
+			call := fmt.Sprintf(`{"timestamp":"2026-10-31T13:56:50.000Z","type":"response_item","payload":{"type":"custom_tool_call","status":"completed","call_id":"c","name":"exec","input":%q}}`, tc.script)
+			result := fmt.Sprintf(`{"timestamp":"2026-10-31T13:56:51.000Z","type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"c","output":[{"type":"input_text","text":%q}]}}`, "Script completed\nOutput:\n/w/talk.mp3\n"+tc.result)
+			f := New("c1", wire.ProviderCodex, &CodexSource{Path: write(t, user+call+"\n"+result+"\n")})
+			f.Load()
+			validate(t, f)
+			sum, ok := f.Delivered(info.Path)
+			if ok != tc.want || (ok && sum != info.SHA256) {
+				t.Fatalf("delivery = %q, %t, want present = %t", sum, ok, tc.want)
+			}
+		})
+	}
+}

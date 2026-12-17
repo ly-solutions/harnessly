@@ -233,7 +233,7 @@ func (l *Launcher) ClaudeFor(conversation string, ids []string, settingsPath str
 			out.PluginDirs[i] = pluginDir
 		}
 	}
-	wrap, err := l.wall(ids, snap.Protected, token != "", own)
+	wrap, err := l.wall(ids, snap.Protected, token != "", own, "")
 	if err != nil {
 		return out, err
 	}
@@ -306,7 +306,7 @@ func withToken(srv map[string]any, token string) {
 // wall is the wall's words for the launch line, "" when the machine cannot make it: the chat then starts without it,
 // and the log says so at every such launch (see boundary.go for why it is not refused), unless the deployment requires
 // the wall (RequireWall): then the launch fails with the reason and the fix.
-func (l *Launcher) wall(ids []string, protected []string, hideCredentials bool, own []string) (string, error) {
+func (l *Launcher) wall(ids []string, protected []string, hideCredentials bool, own []string, codexHome string) (string, error) {
 	// With the apps' permissions off no wall is required: a launch without it starts, as on any machine.
 	required := l.RequireWall && PermissionsOn()
 	if l.Boundary == nil {
@@ -332,7 +332,7 @@ func (l *Launcher) wall(ids []string, protected []string, hideCredentials bool, 
 		hidden = append(hidden, l.MCPConfigPath)
 	}
 	home, _ := os.UserHomeDir()
-	return l.Boundary.SealedWords(protected, &Seal{Data: data, Home: home, Open: own}, hidden...), nil
+	return l.Boundary.SealedWords(protected, &Seal{Data: data, Home: home, Open: own, CodexHome: codexHome}, hidden...), nil
 }
 
 // ErrWallRequired: the deployment requires the wall around the apps (RUNTIME_APPS_REQUIRE_WALL) and this machine cannot
@@ -471,7 +471,12 @@ func instructions(a Installed) (string, error) {
 // own file tools denied in the protected folders: Claude refuses these writes itself, so they do not rest on the hook
 // alone. (Neither holds against a shell the agent bends to its will, as it runs as the person: the wall of boundary.go does.)
 func guardSettings(path, command string, snap Snapshot) ([]byte, error) {
-	raw, err := os.ReadFile(path)
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	raw, err := root.ReadFile(filepath.Base(path))
 	if err != nil {
 		return nil, err
 	}

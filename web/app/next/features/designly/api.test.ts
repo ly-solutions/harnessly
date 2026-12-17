@@ -23,6 +23,13 @@ describe('slotBoardHref', () => {
     );
   });
 
+  it('routes controls to the chat without dropping a board query or fragment', () => {
+    const url = new URL(slotBoardHref('https://hub.example.org/pv', 'demo', 'A.dc.html?id=x#part', 'tab-a'));
+    expect(url.searchParams.get('__tkChat')).toBe('tab-a');
+    expect(url.searchParams.get('id')).toBe('x');
+    expect(url.hash).toBe('#part');
+  });
+
   it('keeps the prefix of a slot by path on the hub', () => {
     const slot = 'https://hub.example.org/m/abc/__pv/1-dfdda5399adc61a06ab6b5ceb2a09ab1';
     expect(slotBoardHref(slot, 'relay-video', '04 b.dc.html?x=1')).toBe(

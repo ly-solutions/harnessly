@@ -60,7 +60,14 @@ const AccountMenu = ({ label, onChange, onLeave }: IAccountMenuProps) => {
           </button>
         }
       />
-      <MenuPanel actions={actions} className="hx-cmenu" label={label} align="end" sideOffset={6}>
+      <MenuPanel
+        actions={actions}
+        className="hx-cmenu"
+        menu="settings"
+        label={label}
+        align="end"
+        sideOffset={6}
+      >
         <Menu.Item className="hx-cmenu__item" onClick={onChange}>
           <Icon name="refresh-cw" size="sm" />
           <span className="hx-cmenu__txt">{t('next.settings.agentPage.change')}</span>
@@ -172,10 +179,11 @@ export interface IAgentAccountProps {
   /** What is left of the plan; null while the machine has not said. */
   limits: ProviderLimits | null;
   spend: AccountSpend | null;
+  usage?: ReactNode;
 }
 
 /** «Аккаунт»: the CLI's own sign-in on the machine as a provider card. */
-export const AgentAccount = ({ settings, credentials, limits, spend }: IAgentAccountProps) => {
+export const AgentAccount = ({ settings, credentials, limits, spend, usage }: IAgentAccountProps) => {
   const { account, provider } = settings;
   const [fold, setFold] = useState<TFold | null>(null);
   const shown = usePresence(fold, FOLD_EXIT_MS);
@@ -223,6 +231,7 @@ export const AgentAccount = ({ settings, credentials, limits, spend }: IAgentAcc
             )
           }
         >
+          {account.signedIn && !open && usage}
           {open !== null && (
             <Fold state={shown.state}>
               {open === FOLD.signIn ? (

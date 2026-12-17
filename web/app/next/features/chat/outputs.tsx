@@ -6,6 +6,7 @@ import { createContext, useContext, useMemo } from 'react';
 import type { FileOp, OutputKind, TurnItem, TurnOutput } from '@/next/features/chat/types';
 import Icon from '@/next/ui/icon';
 import { t } from '@/next/i18n';
+import AudioResult from '@/next/features/chat/audio-result';
 import DeliveryCard from '@/next/features/chat/delivery-card';
 import MediaTranscript from '@/next/features/chat/media-transcript';
 import { isTranscript } from '@/next/features/chat/image-jobs';
@@ -411,7 +412,7 @@ const OutputCards = ({
   // viewer keeps the way to save it. Without a way to show the file (a gallery) it stays a line.
   const view = context.viewUrl;
   const pictures = view ? deliveries.filter(isPictureFile) : [];
-  const lines = deliveries.filter((output) => !pictures.includes(output));
+  const audioPaths = new Set<string>();
   // What the turn drew and what it handed over, each once: a drawn picture it also delivered is one card.
   const filesByPath = new Map(deliveries.map((output) => [output.ref, output]));
   const playable = (path: string) => {
@@ -431,21 +432,30 @@ const OutputCards = ({
     const src = view(path, file);
     if (!src) return null;
     const label = file?.title || path.split('/').at(-1);
+    if (kind === 'audio') {
+      audioPaths.add(path);
+      return (
+        <AudioResult
+          key={src}
+          src={src}
+          file={file}
+          title={label || path}
+          download={context.downloadUrl?.(path, file)}
+          onOpen={file && context.onOpen ? () => context.onOpen?.(file) : undefined}
+        />
+      );
+    }
     const download = !file && context.downloadUrl?.(path);
     return (
       <div key={path} className="hx-media-result">
-        {kind === 'video' ? (
-          <video
-            className="hx-result-video"
-            src={src}
-            controls
-            playsInline
-            preload="metadata"
-            aria-label={label}
-          />
-        ) : (
-          <audio className="hx-result-audio" src={src} controls preload="metadata" aria-label={label} />
-        )}
+        <video
+          className="hx-result-video"
+          src={src}
+          controls
+          playsInline
+          preload="metadata"
+          aria-label={label}
+        />
         {download && (
           <a href={download} download>
             {label || t('next.delivered.save')}
@@ -476,6 +486,7 @@ const OutputCards = ({
     />
   );
 
+  const lines = deliveries.filter((output) => !pictures.includes(output) && !audioPaths.has(output.ref));
   const deliveryCards = lines.map((output, index) => (
     <DeliveryCard
       key={output.ref}

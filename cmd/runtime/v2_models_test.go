@@ -123,8 +123,8 @@ func TestCodexModelsWithoutCacheAndUltra(t *testing.T) {
 			t.Errorf("%s: %v", m.ID, err)
 		}
 	}
-	cache := `{"models":[{"slug":"gpt-7-sol","visibility":"list","default_reasoning_level":"low","supported_reasoning_levels":[{"effort":"high"},{"effort":"ultra"}]}]}`
-	if got := byID(machineModels(t, `{}`, cache).v2Models(wire.ProviderCodex), "gpt-7-sol"); len(got.Efforts) != 2 || got.Efforts[1] != wire.EffortUltra {
+	cache := `{"models":[{"slug":"gpt-7-sol","visibility":"list","default_reasoning_level":"low","supported_reasoning_levels":[{"effort":"high"},{"effort":"ultra"},{"effort":"persistent"}]}]}`
+	if got := byID(machineModels(t, `{}`, cache).v2Models(wire.ProviderCodex), "gpt-7-sol"); len(got.Efforts) != 3 || got.Efforts[1] != wire.EffortUltra || got.Efforts[2] != wire.EffortPersistent {
 		t.Errorf("from the cache: %+v", got)
 	}
 }

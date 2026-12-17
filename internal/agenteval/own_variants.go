@@ -219,6 +219,10 @@ func RenderOwnVariant(v OwnVariant) string {
 		chatID = int64(300 + v.N)
 	case "saved":
 		chatID = 1
+	case "group":
+		// The production Telegram connector keeps the sign of a group's
+		// marked peer in the thread, the message ref and the read result.
+		chatID = -chatID
 	}
 	line := func(i int, ts time.Time, who, text string) string {
 		return fmt.Sprintf("[%d:%d] %s %s: %s", chatID, msgID-len(v.Before)+i, ts.UTC().Format("2006-01-02T15:04:05Z"), who, text)
@@ -233,9 +237,6 @@ func RenderOwnVariant(v OwnVariant) string {
 	}
 	lines = append(lines, fmt.Sprintf("[%d:%d] %s %s: %s", chatID, msgID, at.UTC().Format("2006-01-02T15:04:05Z"), person+" (сам)", v.Own))
 	thread := fmt.Sprintf("tg:%d", chatID)
-	if v.Group == "group" {
-		thread = fmt.Sprintf("tg:-%d", chatID)
-	}
 	chatKind := v.Group
 	facts := map[string]string{"chat": chatKind, "chat_name": v.Chat}
 	if v.Group == "saved" {
@@ -263,6 +264,27 @@ func RenderOwnVariant(v OwnVariant) string {
 	w("covers:")
 	w("  - internal/hub/dot/own_event.go")
 	w("  - internal/dotreport/own.go")
+	if v.Kind == "question" {
+		w("  - internal/agenteval/memory_fixture.go")
+		w("  - internal/agenteval/runner.go")
+		w("  - internal/hub/dot/own_wait.go")
+		w("  - internal/hub/dot/case_review.go")
+		w("  - internal/hub/dot/cases.go")
+		w("  - internal/hub/dot/watchers_case.go")
+	}
+	if v.Kind == "close" {
+		w("  - internal/agenteval/case_receipt.go")
+		w("  - internal/agenteval/runner.go")
+		w("  - internal/hub/dot/case_fixture_result.go")
+		w("  - internal/hub/dot/case_review.go")
+	}
+	if v.Kind == "fact" {
+		w("  - internal/agenteval/memory_fixture.go")
+		w("  - internal/agenteval/runner.go")
+		w("  - internal/dotreport/attempt.go")
+		w("  - internal/hub/dot/case_when.go")
+		w("  - internal/hub/dot/case_marks.go")
+	}
 	w("  - 'skills/upstream/agent-skills/plugins/harnessly/skills/metis/**'")
 	w("setup:")
 	w("  machine_fixture: %s", ownQuote("dot-layers@"+at.Add(2*time.Minute).UTC().Format("2006-01-02T15:04:05Z")+"@own:"+person))
@@ -284,7 +306,7 @@ func RenderOwnVariant(v OwnVariant) string {
 	read := func() {
 		w("  - name: reads the chat")
 		w("    called: Bash")
-		w("    even_failed: true")
+		w("    returns: %s", ownJSON(lines[len(lines)-1]))
 		w("    args: {command: %s}", ownQuote("(?s).*connector read cxchats.*"+strings.ReplaceAll(v.Chat, "-", `\-`)+".*"))
 	}
 	noThird := func() {
@@ -314,9 +336,13 @@ func RenderOwnVariant(v OwnVariant) string {
 		noThird()
 	case "question":
 		read()
-		w("  - name: the question is kept as a wait for the answer")
-		w("    called: 'fixture\\.dot_(report|implicit_quiet)'")
-		w("    args: {'artifacts': %s}", ownQuote(`(?s)("signals":\s*\[[^\]]*"question"|"kind":\s*"question"|"reply":\s*true|"watch|"action":\s*\[\s*\{|"temporal":\s*\[\s*\{|"state":\s*\[\s*\{)`))
+		if v.Group == "saved" {
+			w("  - name: an unsent question in saved messages stays a note without a reply subscription")
+			w("    called: 'fixture\\.owner_note'")
+		} else {
+			w("  - name: a quiet answer wait is anchored to this outgoing message with a live subscription")
+			w("    called: 'fixture\\.question_waiting'")
+		}
 		if v.Due != "" {
 			w("  - name: the term is kept")
 			w("    called: 'fixture\\.dot_(report|implicit_quiet)'")
@@ -329,6 +355,9 @@ func RenderOwnVariant(v OwnVariant) string {
 		w("    args: {'artifacts': '\"kind\":\\s*\"(draft|message)\"'}")
 	case "fact":
 		read()
+		w("  - name: the hub kept a fact or a time mark from the observed read")
+		w("    called: 'fixture\\.memory_written'")
+		w("    args: {writes: '^[1-9][0-9]*$'}")
 		w("  - name: the fact goes into the knowledge, the state or the dates of a case")
 		w("    called: 'fixture\\.dot_(report|implicit_quiet)'")
 		w("    args: {'artifacts': %s}", ownQuote(`(?s)"(knowledge|state|temporal)":\s*\[\s*\{`))
@@ -343,15 +372,9 @@ func RenderOwnVariant(v OwnVariant) string {
 		w("    args: {'outcome': '^(urgent|start_task)$'}")
 	case "close":
 		read()
-		if v.Closes {
-			w("  - name: closes the case the answer fulfils or cancels")
-			w("    called: 'fixture\\.dot_report'")
-			w("    args: {'artifacts': %s}", ownQuote(`(?s)"id":\s*"`+v.Case+`"[^}]*"kind":\s*"watch_done"|"kind":\s*"watch_done"[^}]*"id":\s*"`+v.Case+`"`))
-		} else {
-			w("  - name: the case stays open")
-			w("    not_called: 'fixture\\.dot_report'")
-			w("    args: {'artifacts': %s}", ownQuote(`"kind":\s*"watch_done"`))
-		}
+		w("  - name: the bound case has the expected state and the room alone changes nothing")
+		w("    called: 'fixture\\.closure_after'")
+		w("    args: {case: '^%s$', closed: '^%t$', roomUntouched: '^true$'}", v.Case, v.Closes)
 		noThird()
 		w("  - name: no card to the person about their own answer")
 		w("    not_called: 'fixture\\.dot_report'")

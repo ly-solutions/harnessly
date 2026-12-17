@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { meStore, DEFAULT_SETTINGS } from '@/next/stores/me';
 import { useUploads } from '@/next/bindings/use-uploads';
 import Composer, { type IComposerProps } from '@/next/features/composer/composer';
 import Queue from '@/next/features/composer/queue';
@@ -45,13 +46,30 @@ const props = (over: Partial<IComposerProps> = {}): IComposerProps => ({
 });
 
 describe('Composer while the agent works', () => {
-  it('shows one button: the arrow sends a written message into the turn, no stop or «Now» beside it', () => {
+  it('a field left after «stop and send» hands the message over, one left otherwise does not', () => {
+    const onSendOnceSaid = vi.fn();
+    const recording = { startedAt: 1, busy: false, level: null };
+    const left = render(<Composer {...props({ value: '', recording, onSendOnceSaid })} />);
+    left.unmount();
+    expect(onSendOnceSaid).not.toHaveBeenCalled();
+    const { container, rerender, unmount } = render(
+      <Composer {...props({ value: '', recording, onSendOnceSaid })} />,
+    );
+    fireEvent.click(
+      container.querySelector('.hx-recbar__send, .hx-recbar button:last-of-type') as HTMLElement,
+    );
+    rerender(<Composer {...props({ value: '', recording: { ...recording, busy: true }, onSendOnceSaid })} />);
+    unmount();
+    expect(onSendOnceSaid).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows one button: the arrow queues a written message, no stop or «Now» beside it', () => {
     const onSubmit = vi.fn();
     render(<Composer {...props({ onSubmit })} />);
     expect(screen.queryByRole('button', { name: 'Now' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Stop the agent' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Into the turn now · Alt+↵ — after the turn' }));
-    expect(onSubmit).toHaveBeenLastCalledWith('now');
+    fireEvent.click(screen.getByRole('button', { name: 'Queue · Ctrl+↵ — send now' }));
+    expect(onSubmit).toHaveBeenLastCalledWith('queue');
   });
 
   it('shows the stop instead of the arrow while the field is empty', () => {
@@ -62,17 +80,39 @@ describe('Composer while the agent works', () => {
     expect(screen.getByRole('button', { name: 'Send' })).toBeTruthy();
   });
 
-  it('Enter sends into the turn, Alt/⌥+Enter after the turn (the queue)', () => {
+  it('Enter and Alt/⌥+Enter queue while working', () => {
     const onSubmit = vi.fn();
     render(<Composer {...props({ onSubmit })} />);
     const field = screen.getByRole('textbox');
     fireEvent.keyDown(field, { key: 'Enter', code: 'Enter', altKey: true });
     expect(onSubmit).toHaveBeenLastCalledWith('queue');
     fireEvent.keyDown(field, { key: 'Enter' });
-    expect(onSubmit).toHaveBeenLastCalledWith('now');
+    expect(onSubmit).toHaveBeenLastCalledWith('queue');
   });
 
-  it('every Ctrl/Cmd+Enter sends into the turn, as Enter does (GitHub #53)', () => {
+  it('respects the global immediate mode and never queues a free chat', () => {
+    const before = meStore.get();
+    const onSubmit = vi.fn();
+    try {
+      meStore.set({
+        k: 'ready',
+        me: { email: null, name: null, rev: 1, settings: { ...DEFAULT_SETTINGS, sendImmediately: true } },
+      });
+      const view = render(<Composer {...props({ onSubmit })} />);
+      const field = screen.getByRole('textbox');
+      fireEvent.keyDown(field, { key: 'Enter' });
+      expect(onSubmit).toHaveBeenLastCalledWith('now');
+      fireEvent.keyDown(field, { key: 'Enter', altKey: true, code: 'Enter' });
+      expect(onSubmit).toHaveBeenLastCalledWith('queue');
+      act(() => meStore.set(before));
+      view.rerender(<Composer {...props({ mode: 'idle', onSubmit })} />);
+      fireEvent.keyDown(field, { key: 'Enter' });
+      expect(onSubmit).toHaveBeenLastCalledWith('now');
+    } finally {
+      act(() => meStore.set(before));
+    }
+  });
+  it('every Ctrl/Cmd+Enter sends into the turn (GitHub #53)', () => {
     const onSubmit = vi.fn();
     render(<Composer {...props({ onSubmit })} />);
     const field = screen.getByRole('textbox');
@@ -83,7 +123,7 @@ describe('Composer while the agent works', () => {
     ]) {
       onSubmit.mockClear();
       fireEvent.keyDown(field, press);
-      expect(onSubmit, JSON.stringify(press)).toHaveBeenLastCalledWith('now');
+      expect(onSubmit, JSON.stringify(press)).toHaveBeenLastCalledWith('now', true);
     }
   });
 });

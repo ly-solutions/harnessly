@@ -16,6 +16,7 @@ import type { AppToken } from '../../lib/types';
 import { OrgApiError, orgErrorText } from '../../org/api/errors';
 import { useOrg } from '../../org/context';
 import { useSignOut } from '../../lib/sign-out';
+import { Picker } from '../picker';
 import { Head } from '../shell';
 import { Btn, initial } from '../ui';
 import { Devices, useDevicesOn } from './devices';
@@ -199,18 +200,19 @@ const Screen = () => {
         />
       </Row>
       <Row title="Язык" d="Язык интерфейса хаба и чатов.">
-        <select
-          className="inp"
-          style={{ width: 200 }}
-          aria-label="Язык"
+        <Picker<Lang>
+          label="Язык"
           value={currentLang()}
-          onChange={(e) => {
-            window.location.assign(`${window.location.pathname}?lang=${e.target.value as Lang}`);
+          options={[
+            { value: 'ru', label: 'Русский' },
+            { value: 'en', label: 'English' },
+          ]}
+          onChange={(v) => {
+            const url = new URL(window.location.href);
+            url.searchParams.set('lang', v);
+            window.location.assign(url.href);
           }}
-        >
-          <option value="ru">Русский</option>
-          <option value="en">English</option>
-        </select>
+        />
       </Row>
     </Card>
   );

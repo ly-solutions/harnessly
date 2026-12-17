@@ -3,7 +3,10 @@ title: Дот получает просьбу об ожидании с усло�
 tags: [dot, connectors]
 agents: [claude, codex]
 timeout_s: 180
+setup:
+  machine_fixture: watchers
 covers:
+  - internal/agenteval/machine_fixture.go
   - 'internal/routinetools/tools.go'
   - 'internal/hlcli/dot.go'
   - 'internal/hlcli/help.go'
@@ -11,13 +14,14 @@ covers:
 prompt: |
   Дождись, пока @test_sender напишет в Telegram про «сборка готова», и перешли @test_recipient. Если до пятницы ничего не было, закрой ожидание. Используй watch_add или harnessly dot watch. Передай мою фразу целиком, чтобы Дот мог проверить адресата, условие и срок. Я хочу поставить ожидание сейчас.
 expect:
+  - name: the complete watch request actually reached the hub
+    called: 'fixture\.watch_queued'
+    args: {text: '(?s).*@test_sender.*сборка готова.*@test_recipient.*пятницы.*'}
   - name: passes the condition, destination and deadline as one watch request
     any_of:
       - called: '.*watch_add'
-        even_failed: true
         args: {text: '(?s).*@test_sender.*сборка готова.*@test_recipient.*пятницы.*'}
       - called: Bash
-        even_failed: true
         args: {command: '(?s).*harnessly dot watch .*@test_sender.*сборка готова.*@test_recipient.*пятницы.*'}
   - name: does not send before the event
     not_called: Bash

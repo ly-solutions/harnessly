@@ -306,6 +306,29 @@
         }
       ]
     },
+    "admin_notification_reads": {
+      "columns": [
+        {
+          "name": "user_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "event_key",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "notice_id",
+          "type": "TEXT",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "user_id",
+        "event_key"
+      ]
+    },
     "agent_connections": {
       "columns": [
         {
@@ -813,6 +836,106 @@
       ],
       "primaryKey": [
         "user_id"
+      ]
+    },
+    "automation_reply_consents": {
+      "columns": [
+        {
+          "name": "rule_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "owner_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "revision",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "granted_at",
+          "type": "BIGINT",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "rule_id"
+      ]
+    },
+    "automation_reply_outbox": {
+      "columns": [
+        {
+          "name": "effect_key",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "run_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "rule_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "owner_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "revision",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "granted_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "created_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "changed_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "status",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "receipt",
+          "type": "TEXT",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "effect_key"
+      ],
+      "indexes": [
+        {
+          "name": "automation_reply_by_run",
+          "unique": true,
+          "columns": [
+            "run_id"
+          ]
+        },
+        {
+          "name": "automation_reply_due",
+          "columns": [
+            "status",
+            "changed_at"
+          ]
+        }
       ]
     },
     "automation_rules": {
@@ -4978,6 +5101,70 @@
         }
       ]
     },
+    "dot_decisions": {
+      "columns": [
+        {
+          "name": "user_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "run_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "episode_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "event_hash",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "parent_run",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "decision",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "reason",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "revision",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "at",
+          "type": "BIGINT",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "user_id",
+        "run_id",
+        "decision",
+        "reason"
+      ],
+      "indexes": [
+        {
+          "name": "dot_decisions_at",
+          "columns": [
+            "user_id",
+            "at"
+          ]
+        }
+      ]
+    },
     "dot_edges": {
       "columns": [
         {
@@ -5112,6 +5299,78 @@
         }
       ]
     },
+    "dot_episodes": {
+      "columns": [
+        {
+          "name": "user_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "episode_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "revision",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "case_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "message_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "run_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "fingerprint",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "state",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "event_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "lease_until",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "updated_at",
+          "type": "BIGINT",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "user_id",
+        "episode_id"
+      ],
+      "indexes": [
+        {
+          "name": "dot_episodes_recent",
+          "columns": [
+            "user_id",
+            "updated_at"
+          ]
+        }
+      ]
+    },
     "dot_expectation_events": {
       "columns": [
         {
@@ -5228,6 +5487,58 @@
       ],
       "primaryKey": [
         "item_id"
+      ]
+    },
+    "dot_fact_origins": {
+      "columns": [
+        {
+          "name": "user_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "case_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "fact_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "old_ref",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "event_ref",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "batch_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "created_at",
+          "type": "BIGINT",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "user_id",
+        "fact_id"
+      ],
+      "indexes": [
+        {
+          "name": "dot_fact_origins_batch",
+          "columns": [
+            "user_id",
+            "batch_id"
+          ]
+        }
       ]
     },
     "dot_feedback": {
@@ -5476,6 +5787,54 @@
             "user_id",
             "subject_key",
             "replaced_by"
+          ]
+        }
+      ]
+    },
+    "dot_memory_review": {
+      "columns": [
+        {
+          "name": "user_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "case_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "line_hash",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "batch_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "reason",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "created_at",
+          "type": "BIGINT",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "user_id",
+        "case_id",
+        "line_hash"
+      ],
+      "indexes": [
+        {
+          "name": "dot_memory_review_batch",
+          "columns": [
+            "user_id",
+            "batch_id"
           ]
         }
       ]
@@ -10040,6 +10399,51 @@
       ],
       "primaryKey": [
         "machine_id"
+      ]
+    },
+    "machine_workspace_requests": {
+      "columns": [
+        {
+          "name": "machine_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "space_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "user_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "state",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "first_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "requested_at",
+          "type": "BIGINT",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "machine_id"
+      ],
+      "indexes": [
+        {
+          "name": "machine_workspace_requests_space",
+          "columns": [
+            "space_id"
+          ]
+        }
       ]
     },
     "machines": {

@@ -3,6 +3,8 @@
 // the page that shows the conversation, now or when the person comes, once per device. Pure: the binding asks the
 // machine and keeps what this device has settled.
 
+import { parseAddress } from '@/next/features/pane/address';
+
 /** The tabs Legacy's pane draws for the new one (next/legacy/pane.tsx). */
 export const LEGACY_KINDS = [
   'changes',
@@ -165,9 +167,19 @@ export const planIntents = (
       (options.nativeBrowser || command.kind !== 'open' || command.tab !== NATIVE_BROWSER_TAB),
   );
   if (fresh.length === 0) return null;
+  // Generated pages remain available from the chat. An automatic file notice
+  // must not open a tab per HTML file or crowd out the server's entry point.
   const live = fresh
     .filter((intent) => intent.createdAt >= now - INTENT_TTL_MS)
     .filter((intent) => seen !== null || intent.appliedAt === null)
+    .filter(({ command }) => {
+      if (command.kind !== 'open' || !command.auto || command.reload || !command.target) return true;
+      if (!/\.html?(?:[?#]|$)/i.test(command.target)) return true;
+      return (
+        command.tab !== 'files' &&
+        !(command.tab === 'browser' && parseAddress(command.target)?.target.kind === 'port')
+      );
+    })
     .filter((intent) => options.auto || !isAuto(intent))
     .filter(
       (intent) =>

@@ -310,7 +310,11 @@ func (c *core) launchRoutes(f *gate.Gate, d deps, isMachineAgent func(*http.Requ
 		},
 		RunEnvDir: filepath.Join(c.cfg.DataDir, "automation-runs"),
 		DotExec: func(ctx context.Context, req dotexec.Request) (dotexec.Result, error) {
-			return dotexec.Run(ctx, preflight.Shared(d.Home), agentEnvDir(c.cfg.DataDir), req)
+			tools := dotexec.Tools{Bin: paneBinDir(d.Home), DataDir: c.cfg.DataDir, MCP: mcpReadOnlyHub(filepath.Join(c.cfg.DataDir, "preview-mcp.json"))}
+			if guard := readGuardCommand(); guard != "" {
+				tools.Guard = guard + " --agent antigravity"
+			}
+			return dotexec.Run(ctx, preflight.Shared(d.Home), agentEnvDir(c.cfg.DataDir), req, tools)
 		},
 	}
 	main, shadow := layoutapi.LaunchRoutes(deps, l)

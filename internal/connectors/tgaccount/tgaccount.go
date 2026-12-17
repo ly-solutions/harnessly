@@ -128,6 +128,10 @@ func (accountConn) Spec() connectors.Spec {
 					{Name: "before", Summary: "a message id: only messages older than it"}}},
 			{Name: "message", Summary: "one message by its chat and id (an event's ref)",
 				Args: []connectors.Arg{chat, {Name: "id", Required: true, Summary: "the message id"}}},
+			{Name: "messages-by-id", Summary: "exact messages in one chat by their numbers, even with gaps. Lists unavailable numbers separately. Leaves messages unread",
+				Args: []connectors.Arg{chat, {Name: "ids", Required: true, Summary: "one to 40 distinct positive message numbers, separated by commas"},
+					{Name: "topic", Summary: "restrict to this forum topic number"},
+					{Name: "context", Summary: "up to 6 earlier messages for context, default 0"}}},
 			{Name: "search", Summary: "messages with these words, in one chat or in all of them",
 				Args: []connectors.Arg{{Name: "q", Required: true, Summary: "the words"},
 					{Name: "chat", Summary: "a chat as in messages; all chats when empty"},
@@ -309,7 +313,12 @@ func signed(in connectors.Instance) bool {
 	}
 	unlock := lock(in.ID)
 	defer unlock()
-	if _, err := os.Stat(sessionFile(in)); err != nil {
+	root, err := os.OpenRoot(in.Dir)
+	if err != nil {
+		return false
+	}
+	defer root.Close()
+	if _, err := root.Stat("session.json"); err != nil {
 		return false
 	}
 	return load(in).Signed
@@ -322,8 +331,11 @@ func signOut(in connectors.Instance) {
 	m := load(in)
 	m.Signed, m.Self, m.Who = false, 0, ""
 	_ = keep(in, m)
-	_ = os.Remove(sessionFile(in))
-	_ = os.Remove(stateFile(in))
+	if root, err := os.OpenRoot(in.Dir); err == nil {
+		defer root.Close()
+		_ = root.Remove("session.json")
+		_ = root.Remove("updates.json")
+	}
 }
 
 func sessionFile(in connectors.Instance) string { return filepath.Join(in.Dir, "session.json") }
@@ -829,9 +841,19 @@ func eventOf(b *book, mode string, self int64, m *tg.Message) (connectors.Event,
 	if p.Archived {
 		facts["archived"] = "true"
 	}
+	if m.ID > 0 {
+		facts["msg"] = strconv.Itoa(m.ID)
+	}
 	topic, reply := replyOf(m)
 	if reply != 0 {
 		facts["reply"] = "true"
+		// A message number is only meaningful in its own chat. A quote
+		// from another chat is not an edge to the same local number.
+		if h, ok := m.ReplyTo.(*tg.MessageReplyHeader); ok && reply > 0 && reply < m.ID {
+			if peer, explicit := h.GetReplyToPeerID(); !explicit || markedPeer(peer) == chat {
+				facts["reply_to"] = strconv.Itoa(reply)
+			}
+		}
 	}
 	if topic != 0 {
 		facts["topic"] = strconv.Itoa(topic)

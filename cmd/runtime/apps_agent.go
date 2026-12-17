@@ -81,6 +81,9 @@ func agentRouteAllowed(r *http.Request) bool {
 	if strings.Contains(path, "..") || strings.Contains(path, "//") || strings.Contains(path, "%") || (r.URL.RawPath != "" && r.URL.RawPath != r.URL.Path) {
 		return false
 	}
+	if path == budgetHookPath {
+		return r.Method == http.MethodPost
+	}
 	if slices.Contains(agentRoutes[:], path) {
 		return true
 	}

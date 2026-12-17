@@ -200,7 +200,7 @@ func JudgeQuestion(ctx context.Context, ask Asker, model string, think bool, abo
 	return a, nil
 }
 
-var pRe = regexp.MustCompile(`"p"\s*:\s*([0-9]*\.?[0-9]+)`)
+var pRe = regexp.MustCompile(`"p"\s*:\s*((?:[0-9]*\.)?[0-9]+(?:[eE][+-]?[0-9]+)?)\s*(?:[,}]|$)`)
 
 // ParseP reads p from a model's answer.
 func ParseP(text string) (float64, bool) {

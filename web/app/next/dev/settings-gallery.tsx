@@ -637,11 +637,6 @@ const Gallery = () => {
         modelKids={modelKids}
         hostKids={hostKids}
         hubUrl="https://hub.example.com"
-        account={{
-          name: 'Alexey Petrov',
-          hint: 'alexey@example.com',
-          onClick: () => setSection('more'),
-        }}
         onPick={(s, it) => {
           setSection(s);
           setItem(it);

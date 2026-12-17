@@ -28,19 +28,20 @@ export interface IChatWidget {
 /** While a chat with widgets is on screen, its widgets are asked this often. */
 export const WIDGETS_POLL_MS = 2000;
 
-const WIDGET_SHOWN = /^widget ([a-z0-9][a-z0-9_-]{0,39}) shown\b/m;
+const WIDGET_SHOWN = /^widget ([a-z0-9][a-z0-9_-]{0,39}) shown\b/gm;
 const CLI_WIDGET = /(?:^|[\s;&|(])harnessly\s+widgets?\s+(?:show|render|tree)\b/;
 
-/**
- * The widget a step shows: the host's widget_show / widget_render tool, or `harnessly widget show|render` in a shell
- * step; null for any other step or before the step has its answer.
- */
-export const parseWidgetRef = (tool: string, summary: string, output: string | null): string | null => {
-  if (output === null) return null;
-  const host = /^mcp__harnessly-app__widget_(show|render|tree)$/.test(tool);
-  const shell = /^(bash|shell|exec)/i.test(tool) && CLI_WIDGET.test(summary.split('\n')[0] ?? '');
-  if (!host && !shell) return null;
-  return WIDGET_SHOWN.exec(output)?.[1] ?? null;
+/** A script can prepare its data before showing several cards. Updates stay with the original card. */
+export const parseWidgetRefs = (tool: string, command: string, output: string | null): string[] => {
+  if (!output) return [];
+  const host = /^mcp__harnessly[-_]app__widget_(show|render|tree)$/.test(tool);
+  const shell = /^(bash|shell|exec)/i.test(tool) && CLI_WIDGET.test(command);
+  if (!host && !shell) return [];
+  const ids = new Set<string>();
+  for (const match of output.matchAll(WIDGET_SHOWN)) {
+    if (match[1]) ids.add(match[1]);
+  }
+  return [...ids];
 };
 
 type TState = { list: IChatWidget[] | null; error: boolean };

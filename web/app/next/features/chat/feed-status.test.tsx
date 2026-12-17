@@ -117,3 +117,10 @@ describe('what the feed says about how much of the conversation it holds', () =>
     expect(view.container.querySelector('.hx-feed__progress')).toBeNull();
   });
 });
+
+it('shows compaction even before the turn reaches the feed', () => {
+  const view = render(<Feed {...props({ workingSince: 1, compacting: true })} />);
+  expect(view.getByText(t('next.compaction.live'))).toBeTruthy();
+  view.rerender(<Feed {...props({ workingSince: 1 })} />);
+  expect(view.getByText(t('next.now.starting'))).toBeTruthy();
+});

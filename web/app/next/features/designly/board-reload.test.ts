@@ -16,7 +16,9 @@ const cut = (file: string) => {
 };
 
 interface IPage {
+  /** window.origin: «null» in a sandbox, whose location.origin still names the address. */
   origin: string;
+  hosted?: boolean;
   framed: boolean;
 }
 
@@ -24,18 +26,23 @@ const run = (part: string, page: IPage) => {
   const reload = vi.fn();
   const posted: [unknown, string][] = [];
   const parent = { postMessage: (data: unknown, target: string) => void posted.push([data, target]) };
-  const self = { scrollY: 120 } as { scrollY: number; parent?: unknown };
+  const self: { scrollY: number; origin: string; parent?: unknown } = { scrollY: 120, origin: page.origin };
   self.parent = page.framed ? parent : self;
   const make = new Function(
     'location',
     'window',
     'scrollKey',
     'sessionStorage',
+    'hosted',
     `${part}\nreturn hardReload;`,
   );
-  const hardReload = make({ origin: page.origin, reload }, self, () => 'k', {
-    setItem: () => undefined,
-  }) as () => void;
+  const hardReload = make(
+    { origin: 'https://hub.example', reload },
+    self,
+    () => 'k',
+    { setItem: () => undefined },
+    page.hosted === true,
+  ) as () => void;
   return { hardReload, reload, posted };
 };
 
@@ -72,6 +79,13 @@ describe.each(['client.js', 'client.ru.js'])('the board’s reload (%s)', (file)
     page.hardReload();
     expect(page.posted).toEqual([]);
     expect(page.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('in a host that draws its settings asks it on any origin, so the reload is under the loader', () => {
+    const page = run(part, { origin: 'http://localhost:4800', framed: true, hosted: true });
+    page.hardReload();
+    expect(page.posted).toHaveLength(1);
+    expect(page.reload).not.toHaveBeenCalled();
   });
 
   it('opened on its own (not framed) reloads at once', () => {

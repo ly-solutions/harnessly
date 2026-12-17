@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/ly-solutions/harnessly/internal/jscompat"
 )
@@ -78,7 +79,20 @@ func latestCodexLimits(lines []string, now float64) Data {
 		if payload["type"] != "token_count" || !truthy(payload["rate_limits"]) {
 			continue
 		}
-		return normalizeCodex(payload["rate_limits"], now)
+		rl, _ := object(payload["rate_limits"])
+		if id, _ := rl["limit_id"].(string); id != "" && id != "codex" {
+			continue
+		}
+		if stamp, _ := entry["timestamp"].(string); stamp != "" {
+			if at, err := time.Parse(time.RFC3339Nano, stamp); err == nil {
+				now = min(now, float64(at.UnixMilli())/1000)
+			}
+		}
+		data := normalizeCodex(rl, now)
+		if data != nil {
+			setCodexPlan(data, rl, now)
+		}
+		return data
 	}
 	return nil
 }

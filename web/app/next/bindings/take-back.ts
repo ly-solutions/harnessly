@@ -4,6 +4,8 @@
 import { settled } from '@/next/bindings/outcome';
 import { cancelMessage } from '@/next/commands';
 import { attachedOf, refKey } from '@/next/features/chat/attached';
+import { readAutomation } from '@/next/features/composer/automation-context';
+import { automationIntents } from '@/next/stores/automation-intent';
 import { readAnnotated } from '@/next/features/designly/annotation';
 import { REFS_MAX, type ConvId } from '@/next/protocol/v2';
 import { carryNotes } from '@/next/stores/carried-notes';
@@ -23,7 +25,9 @@ export async function takeBackMessage(conv: ConvId, clientId: string): Promise<v
   // The words come back into the text, the design's notes and the attached places as chips: nobody edits the
   // `<annotation>` or `<attached>` markup by hand.
   const places = attachedOf(text, refs);
-  const back = readAnnotated(places.text);
+  const automation = readAutomation(places.text);
+  if (automation.intent) automationIntents.set(conv, automation.intent);
+  const back = readAnnotated(automation.text);
   carryNotes(conv, back.notes);
   const kept = have?.refs ?? [];
   const keys = new Set(kept.map(refKey));

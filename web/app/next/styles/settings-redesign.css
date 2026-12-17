@@ -1,59 +1,37 @@
 /* Redesigned Settings screen from Sinopia board #139 («Настройки — новое меню»):
-   7 sections in 3 groups, smooth collapsible sub-menus, Team Hub & account footer, borderless raised surfaces,
+   7 sections in 3 groups, smooth collapsible sub-menus, Team Hub link, raised surfaces,
    staggered page transitions, compact model & tool tiles, theme miniatures, accent circles, live background cards,
    text size preview, nested row connectors, machine health ring, and 390px mobile adaptation. */
 
 /* Theme-aware Settings surface tokens: crisp soft gray cards on white in light theme, raised cards in dark theme */
 .hx-set {
+  --hx-set-nav-bg: color-mix(in srgb, var(--hx-fg-1) 7%, var(--hx-bg-window));
   --hx-set-surface: var(--hx-bg-rail);
   --hx-set-surface-inner: var(--hx-bg-app);
   --hx-set-border: var(--hx-border-strong);
 }
 html[data-theme='dark'] .hx-set,
 .hx-look[data-mode='dark'] .hx-set {
+  --hx-set-nav-bg: color-mix(in srgb, var(--hx-fg-1) 4%, var(--hx-bg-window));
   --hx-set-surface: var(--hx-bg-raised);
   --hx-set-surface-inner: var(--hx-bg-app);
   --hx-set-border: var(--hx-border);
 }
 
 @media (min-width: 901px) {
-  .hx-set {
-    grid-template-columns: 278px minmax(0, 1fr);
-    justify-content: stretch;
-  }
   .hx-set__nav {
-    background: var(--hx-shell);
+    border-right: 1px solid var(--hx-border);
   }
-  .hx-set__page-in {
-    max-width: 820px;
-    margin: 0 auto;
-    padding: 32px 44px 140px;
-  }
-  .hx-set__isle {
-    max-width: 820px;
-    width: 100%;
-    margin: 0 auto;
-    padding: 0 44px 20px;
-    box-sizing: border-box;
-  }
-  .hx-isle {
-    max-width: 100%;
+  .hx-set__nav-item {
+    font-size: 13px;
   }
 }
-
-.hx-head-btn.hx-set__leave {
-  display: grid;
-  width: 30px;
-  height: 30px;
-  margin-left: -6px;
-  border-radius: 8px;
-  color: var(--hx-fg-2);
+/* The account actions menu is portaled outside .hx-set. Keep a shadow without the extra outline. */
+.hx-cmenu[data-menu='settings'] {
+  box-shadow:
+    0 18px 48px rgb(0 0 0 / 0.32),
+    0 2px 6px rgb(0 0 0 / 0.2);
 }
-.hx-head-btn.hx-set__leave:hover {
-  color: var(--hx-fg-1);
-  background: var(--hx-bg-hover);
-}
-
 .hx-set__lead {
   display: none;
 }
@@ -61,38 +39,20 @@ html[data-theme='dark'] .hx-set,
   background: var(--hx-set-surface);
   border: 1px solid var(--hx-set-border);
 }
-.hx-set__page-in {
-  padding-bottom: 140px;
-}
-.hx-set__nav {
-  display: flex;
-  flex-direction: column;
-  padding: 28px 14px 24px 18px;
-  border-right: 1px solid var(--hx-border);
-}
-.hx-set__nav-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
+.hx-set__nav-head,
 .hx-set__nav-group {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.hx-set__nav-group + .hx-set__nav-group {
-  margin-top: 18px;
+  flex: none;
 }
 .hx-set__nav-caption {
-  padding: 0 10px 6px;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--hx-fg-3);
+  color: var(--hx-fg-2);
+}
+.hx-set__nav-row {
+  display: flex;
+  align-items: center;
 }
 .hx-set__nav-item {
   width: 100%;
+  min-width: 0;
   box-sizing: border-box;
 }
 .hx-set__kg {
@@ -132,13 +92,16 @@ html[data-theme='dark'] .hx-set,
 
 /* Collapsible sub-items in left nav */
 .hx-set__nchev-b {
-  margin-left: auto;
+  flex: none;
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
-  color: var(--hx-fg-3);
+  width: 30px;
+  height: 32px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--hx-fg-2);
+  cursor: pointer;
   transition:
     background 150ms ease,
     color 150ms ease;
@@ -152,7 +115,7 @@ html[data-theme='dark'] .hx-set,
   height: 14px;
   transition: transform 180ms ease;
 }
-.hx-set__nav-item[data-open='true'] .hx-set__nchev {
+.hx-set__nchev-b[aria-expanded='true'] .hx-set__nchev {
   transform: rotate(90deg);
 }
 .hx-set__kwrap {
@@ -175,9 +138,7 @@ html[data-theme='dark'] .hx-set,
   display: flex;
   flex-direction: column;
   gap: 1px;
-  margin: 2px 0 4px 14px;
-  padding-left: 10px;
-  border-left: 1px solid var(--hx-border);
+  margin: 2px 0 4px 18px;
   transform: translateY(-4px);
   transition: transform 220ms cubic-bezier(0.2, 0.7, 0.2, 1);
 }
@@ -185,18 +146,11 @@ html[data-theme='dark'] .hx-set,
   transform: none;
 }
 .hx-set__kids .hx-set__nav-item {
-  height: 32px;
-  font-size: var(--hx-text-sm);
+  min-height: 34px;
 }
 .hx-set__kids .hx-set__nav-item .hx-agent {
   width: 14px;
   height: 14px;
-}
-.hx-set__kids .hx-set__nav-item[data-add='true'] {
-  color: var(--hx-fg-3);
-}
-.hx-set__kids .hx-set__nav-item[data-add='true']:hover {
-  color: var(--hx-fg-1);
 }
 .hx-set__kdiv {
   margin: 5px 8px;
@@ -204,107 +158,13 @@ html[data-theme='dark'] .hx-set,
   background: var(--hx-border);
 }
 
-/* Bottom of left nav: Team Hub card + Account card */
-.hx-set__navbot {
-  margin-top: auto;
-  padding-top: 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
 .hx-set__hub {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--hx-border);
-  border-radius: 14px;
-  background:
-    linear-gradient(135deg, color-mix(in srgb, var(--hx-accent) 16%, transparent), transparent 65%),
-    var(--hx-bg-raised);
-  color: var(--hx-fg-1);
-  text-align: left;
+  flex: none;
+  margin-top: auto;
   text-decoration: none;
-  cursor: pointer;
-  transition:
-    border-color 150ms ease,
-    transform 150ms ease;
 }
-.hx-set__hub:hover {
-  border-color: var(--hx-border-strong);
-  transform: translateY(-1px);
-}
-.hx-set__hub-ic {
-  width: 30px;
-  height: 30px;
-  border-radius: 9px;
-  display: grid;
-  place-items: center;
-  background: color-mix(in srgb, var(--hx-accent) 22%, transparent);
-  color: var(--hx-accent);
-  flex: none;
-}
-.hx-set__hub-t {
-  flex: 1;
-  min-width: 0;
-  font-size: var(--hx-text-sm);
-  font-weight: 600;
-}
-.hx-set__hub-t small {
-  display: block;
-  font-size: 11px;
-  font-weight: 400;
-  color: var(--hx-fg-3);
-}
-.hx-set__navfoot {
-  width: 100%;
-  padding: 10px 10px 4px;
-  border: 0;
-  border-top: 1px solid var(--hx-border);
-  background: none;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font: inherit;
-  font-size: var(--hx-text-sm);
-  color: var(--hx-fg-2);
-  text-align: left;
-  cursor: pointer;
-  border-radius: 0 0 10px 10px;
-  transition: color 150ms ease;
-}
-.hx-set__navfoot:hover {
-  color: var(--hx-fg-1);
-}
-.hx-set__navfoot-av {
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: var(--hx-bg-active);
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--hx-fg-1);
-  flex: none;
-}
-.hx-set__navfoot-info {
-  min-width: 0;
-  flex: 1;
-}
-.hx-set__navfoot-info span {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.hx-set__navfoot-info small {
-  display: block;
-  font-size: 11px;
-  color: var(--hx-fg-3);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.hx-set__nav-group:has(+ .hx-set__hub) {
+  margin-bottom: 20px;
 }
 
 /* Sub-page back link («‹ Интерфейс», «‹ Все модели», «‹ Все машины») */
@@ -387,7 +247,7 @@ html[data-theme='dark'] .hx-set,
 }
 .hx-set__pgrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
   gap: 8px;
 }
 .hx-set__pm2 {
@@ -431,9 +291,7 @@ html[data-theme='dark'] .hx-set,
   min-width: 0;
   font-size: 13.5px;
   font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.3;
 }
 .hx-set__pm2-on {
   flex: none;
@@ -531,18 +389,16 @@ html[data-theme='dark'] .hx-set,
 
 /* Limit reset controls (1-to-1 with Sinopia board #139 .rsr / .stp / .rs__wd / .rs__t) */
 .hx-set__rsr .hx-set__row-text {
-  min-width: 0;
-}
-.hx-set__rsr .hx-set__row-hint {
-  white-space: nowrap;
+  flex: 1 1 136px;
 }
 .hx-set__rs-ctl {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  flex: none;
-  flex-wrap: nowrap;
-  max-width: none;
+  max-width: 100%;
+  flex-wrap: wrap;
+  margin-left: auto;
+  justify-content: flex-end;
 }
 .hx-set__rs-at {
   font-size: 12.5px;
@@ -550,15 +406,15 @@ html[data-theme='dark'] .hx-set,
   white-space: nowrap;
 }
 .hx-set__rs-wd .hx-set__seg-item {
-  min-width: 34px;
-  padding: 0 8px;
+  flex: 1;
+  padding: 0 clamp(4px, 1.4cqw, 8px);
 }
-/* Keep primary agent seg rows (e.g. effort / approval) on one crisp line when an icon box is present */
-.hx-set__row[data-type='seg'] .hx-set__row-text {
-  flex: 1 1 140px;
+.hx-set__rsr {
+  flex-wrap: wrap;
 }
-.hx-set__row[data-type='seg'] .hx-set__seg-item {
-  padding: 0 10px;
+.hx-set__rs-wd {
+  max-width: 100%;
+  min-width: 0;
 }
 .hx-set__rs-time {
   width: 70px;
@@ -1060,12 +916,12 @@ html[data-theme='dark'] .hx-set,
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
-@media (max-width: 720px) {
+@container settings (max-width: 720px) {
   .hx-set__envg {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
-@media (max-width: 520px) {
+@container settings (max-width: 520px) {
   .hx-set__envg {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1225,60 +1081,26 @@ button.hx-set__envt:hover {
 
 /* Compact «?» info tooltip on primary agent rows (board #139) */
 .hx-set__qtip {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  margin-left: 6px;
-  vertical-align: middle;
-  outline: none;
-}
-.hx-set__qtip-ic {
-  width: 15px;
-  height: 15px;
-  border-radius: 50%;
-  border: 1px solid var(--hx-border-strong);
-  display: grid;
+  flex: none;
+  display: inline-grid;
   place-items: center;
-  font-size: 10px;
-  font-weight: 600;
+  margin-left: 6px;
+  padding: 0;
+  vertical-align: middle;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--hx-border-strong);
+  border-radius: 50%;
+  background: none;
+  color: var(--hx-fg-2);
+  font-size: 11px;
   line-height: 1;
-  color: var(--hx-fg-3);
   cursor: help;
-  transition:
-    color 140ms ease,
-    border-color 140ms ease;
 }
-.hx-set__qtip:hover .hx-set__qtip-ic,
-.hx-set__qtip:focus-visible .hx-set__qtip-ic {
+.hx-set__qtip:hover,
+.hx-set__qtip:focus-visible {
   color: var(--hx-fg-1);
   border-color: var(--hx-fg-3);
-}
-.hx-set__qtip-pop {
-  position: absolute;
-  left: 50%;
-  bottom: calc(100% + 8px);
-  transform: translateX(-50%) translateY(4px);
-  width: max-content;
-  max-width: 260px;
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: #18181b;
-  color: #f4f4f5;
-  font-size: 12px;
-  font-weight: 400;
-  line-height: 1.4;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
-  pointer-events: none;
-  opacity: 0;
-  z-index: 40;
-  transition:
-    opacity 150ms ease,
-    transform 150ms ease;
-}
-.hx-set__qtip:hover .hx-set__qtip-pop,
-.hx-set__qtip:focus-visible .hx-set__qtip-pop {
-  opacity: 1;
-  transform: translateX(-50%) translateY(0);
 }
 
 /* Subtle vendor gradient hero card for agent account pages (board #139) */
@@ -1878,13 +1700,23 @@ button.hx-set__envt:hover {
 }
 
 @media (max-width: 900px) {
-  .hx-set__nav {
-    border-right: 0;
+  .hx-set__nchev-b {
+    width: 44px;
+    height: 44px;
   }
-  .hx-set__pgrid,
-  .hx-set__envg,
-  .hx-lk__grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .hx-set__kids .hx-set__nav-item {
+    min-height: 44px;
+  }
+  /* Only a direct child duplicates the heading. Nested account views need their own way back. */
+  .hx-set__page-in:has(> .hx-set__head) > .hx-set__subback {
+    display: none;
+  }
+}
+
+@container settings (max-width: 640px) {
+  .hx-set__row {
+    flex-wrap: wrap;
+    row-gap: 10px;
   }
   .hx-set__vmload {
     grid-template-columns: 1fr;
@@ -1894,20 +1726,48 @@ button.hx-set__envt:hover {
   .hx-set__szs {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .hx-set__vh {
+  .hx-set__vh,
+  .hx-env-head {
     flex-wrap: wrap;
   }
-  .hx-set__advt em {
+  .hx-set__add-pnl .hx-set__seg {
+    flex-wrap: wrap;
+    border-radius: 17px;
+  }
+  .hx-set__add-pnl .hx-set__seg-item {
+    flex: auto;
+  }
+  .hx-set__advt em,
+  .hx-set__pm2-go,
+  .hx-set__pm2-sp {
     display: none;
   }
-  .hx-set__pm2-go {
-    display: none;
+  .hx-set__pm2 {
+    padding: 10px;
+    gap: 8px;
+  }
+  .hx-set__pgrid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 162px), 1fr));
   }
 }
 
-@media (max-width: 560px) {
+@container settings (max-width: 560px) {
   .hx-lk__grid {
     grid-template-columns: 1fr;
+  }
+  .hx-set__row {
+    padding-inline: 12px;
+    column-gap: 10px;
+  }
+  .hx-set__rowgo .hx-set__row-text {
+    flex: 1 1 112px;
+  }
+  .hx-set__rowgo-meta {
+    max-width: 100%;
+  }
+  .hx-set__bg-val {
+    white-space: normal;
+    text-align: right;
   }
 }
 

@@ -275,6 +275,16 @@ export default defineConfig({
     reactCompiler(),
     tailwindcss(),
     dictionaries(),
+    {
+      name: 'harnessly-sinopia-first-paint',
+      transformIndexHtml(html) {
+        if (!html.includes('<!--sinopia-art-->')) return html;
+        const read = (file: string) => readFileSync(new URL('./app/next/' + file, import.meta.url), 'utf8');
+        return html
+          .replace('<!--sinopia-art-->', () => read('ui/design-art.svg'))
+          .replace('<!--sinopia-motion-->', () => '<style>' + read('styles/app-launch.css') + '</style>');
+      },
+    },
     preloadDictionary(),
     preloadShell(),
     collectShell(),

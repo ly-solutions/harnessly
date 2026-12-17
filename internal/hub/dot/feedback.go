@@ -101,7 +101,18 @@ func (s *Service) feedbackContext(ctx context.Context, userID string, m Message)
 	if err != nil {
 		return fb
 	}
-	if base, ok := strings.CutSuffix(key, ":work"); ok {
+	if strings.HasPrefix(runID, "dr_probe_") {
+		// A probe has its own conversation but no filter decision. Only the
+		// original, scoped event is allowed to supply a calibration sample.
+		var child, parent BusDeltaContext
+		var parentContext string
+		var parentVerdict sql.NullString
+		if json.Unmarshal([]byte(promptCtx), &child) == nil && child.Stage == probeStage && child.Probe != nil && child.EventID != "" &&
+			s.d.DB.QueryRow(ctx, `SELECT prompt_context,filter_verdict FROM dot_worker_runs WHERE user_id=? AND id=? AND trigger_kind=?`, userID, child.Probe.Parent, TriggerDelta).Scan(&parentContext, &parentVerdict) == nil &&
+			json.Unmarshal([]byte(parentContext), &parent) == nil && parent.Stage == "" && parent.EventID == child.EventID {
+			runID, promptCtx, verdict = child.Probe.Parent, parentContext, parentVerdict
+		}
+	} else if base, ok := strings.CutSuffix(key, ":work"); ok {
 		var bid, bctx string
 		var bv sql.NullString
 		if s.d.DB.QueryRow(ctx, `SELECT id, prompt_context, filter_verdict FROM dot_worker_runs WHERE user_id = ? AND dedupe_key = ?
@@ -124,7 +135,7 @@ func (s *Service) feedbackContext(ctx context.Context, userID string, m Message)
 		if v.Rule != "" && v.Arm == "" {
 			fb.Arm = v.Rule
 		}
-		if v.Rule == "" || v.Rule == "batch" {
+		if (v.Rule == "" || v.Rule == "batch") && v.Arm != "" && v.Error == "" && v.unjudgedReason() == "" {
 			p := v.P
 			fb.P = &p
 		}

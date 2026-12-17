@@ -12,8 +12,6 @@ import usePaneMotion, {
 
 export interface IPaneDrawerProps {
   open: boolean;
-  layoutOpen?: boolean;
-  onLayout?: (open: boolean) => void;
   onClose: () => void;
   /** Wide: the pane takes the whole stage on desktop. */
   wide?: boolean;
@@ -33,8 +31,6 @@ export interface IPaneDrawerProps {
  */
 const PaneDrawer = ({
   open,
-  layoutOpen = open,
-  onLayout,
   onClose,
   wide = false,
   width = null,
@@ -71,31 +67,17 @@ const PaneDrawer = ({
   const [contentReady, setContentReady] = useState(open);
   const pendingContent = useRef<(() => void) | null>(null);
   useLayoutEffect(() => () => pendingContent.current?.(), [open]);
-  const onSettled = useCallback(
-    (visible: boolean) => {
-      pendingContent.current?.();
-      if (!visible && !onLayout) return;
-      // Give the final animation frame to the compositor before mounting the
-      // tools, including any CEF view. A reversed transition cancels the mount.
-      const frame = requestAnimationFrame(() => {
-        const mount = () => {
-          pendingContent.current = null;
-          onLayout?.(visible);
-          if (visible) setContentReady(true);
-        };
-        if (typeof requestIdleCallback === 'function') {
-          const idle = requestIdleCallback(mount, { timeout: 500 });
-          pendingContent.current = () => cancelIdleCallback(idle);
-        } else {
-          const timer = setTimeout(mount, 0);
-          pendingContent.current = () => clearTimeout(timer);
-        }
-      });
-      pendingContent.current = () => cancelAnimationFrame(frame);
-    },
-    [onLayout],
-  );
-  usePaneMotion(paneRef, open, geometry, layoutOpen, Boolean(onLayout), onSettled);
+  const onSettled = useCallback((visible: boolean) => {
+    pendingContent.current?.();
+    if (!visible) return;
+    // Mount heavy tools after the slide, without a second change to the chat width.
+    const frame = requestAnimationFrame(() => {
+      pendingContent.current = null;
+      setContentReady(true);
+    });
+    pendingContent.current = () => cancelAnimationFrame(frame);
+  }, []);
+  usePaneMotion(paneRef, open, geometry, onSettled);
   usePaneMax(paneRef, wide, presence.value !== null, geometry);
   usePaneSwipe(paneRef, scrimRef, open, onClose, full);
   if (presence.value === null) {

@@ -18,6 +18,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/ly-solutions/harnessly/internal/privatefile"
 )
 
 // Secrets is the machine's safe, by name (the same as internal/connections uses).
@@ -229,11 +231,12 @@ func writeFile(path string, raw []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	defer root.Close()
+	return privatefile.Write(root, filepath.Base(path), raw)
 }
 
 // List is every connection.
@@ -318,7 +321,7 @@ func (s *Service) ownInstance(c Conn, values map[string]string) Instance {
 			if err != nil {
 				return err
 			}
-			if err := writeFile(s.memoFile(c.ID), raw); err != nil {
+			if err := s.writeState(c.ID, ".memo.json", raw); err != nil {
 				return err
 			}
 			s.changed()
@@ -840,6 +843,9 @@ func (s *Service) Rename(id, name string) (Conn, error) {
 
 // Remove stops a connection's source and forgets it, its secrets and its cursor. The journal of sends stays.
 func (s *Service) Remove(id string) error {
+	if id == "." || !filepath.IsLocal(id) || filepath.Base(id) != id || strings.ContainsAny(id, "/\\") {
+		return ErrUnknown
+	}
 	if !s.setMoving(id, true) {
 		return errors.New("connection is changing; retry disconnect")
 	}
@@ -920,9 +926,12 @@ func (s *Service) Remove(id string) error {
 	if s.secrets != nil {
 		_ = s.secrets.Remove(SecretName(id))
 	}
-	_ = os.Remove(s.runner.stateFile(id))
-	_ = os.Remove(s.memoFile(id))
-	_ = os.RemoveAll(s.dataDir(id))
+	if root, err := os.OpenRoot(s.dir); err == nil {
+		defer root.Close()
+		_ = root.Remove(filepath.Join("state", id+".json"))
+		_ = root.Remove(filepath.Join("state", id+".memo.json"))
+		_ = root.RemoveAll(filepath.Join("data", id))
+	}
 	s.changed()
 	return nil
 }
@@ -941,6 +950,10 @@ func (s *Service) open(id string) (Conn, Connector, error) {
 
 // Read runs a read tool. What came from outside is marked as data, not instructions, before it reaches the agent.
 func (s *Service) Read(ctx context.Context, id, tool string, args map[string]string) (string, error) {
+	return s.readWithFields(ctx, id, tool, args, nil)
+}
+
+func (s *Service) readWithFields(ctx context.Context, id, tool string, args map[string]string, fields *map[string]any) (string, error) {
 	conn, c, err := s.open(id)
 	if err != nil {
 		return "", err
@@ -952,6 +965,9 @@ func (s *Service) Read(ctx context.Context, id, tool string, args map[string]str
 	res, err := r.Read(ctx, s.instance(conn, nil), tool, args)
 	if err != nil {
 		return "", err
+	}
+	if fields != nil {
+		*fields = res.Structured
 	}
 	return res.agentText(conn), nil
 }

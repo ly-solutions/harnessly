@@ -41,11 +41,11 @@ func (s *Service) EveningLines(ctx context.Context, userID string, now time.Time
 	var out []EveningLine
 	rows, err := s.d.DB.Query(ctx, `SELECT m.case_id, m.kind, m.label, m.at, m.await_dir, m.status, w.title FROM dot_case_marks m
 		JOIN dot_watch_items w ON w.id = m.case_id
-		WHERE m.user_id = ? AND w.status IN (?, ?) AND m.source_ref <> 'wake_at' AND (
+		WHERE m.user_id = ? AND `+activeTimedCase+` AND m.source_ref <> 'wake_at' AND (
 			(m.kind = ? AND m.status = ? AND m.at > ? AND m.at <= ?) OR
 			(m.kind = ? AND m.await_dir = 'out' AND m.status IN (?, ?) AND m.at > 0 AND m.at + m.wait_ms <= ?))
 		ORDER BY m.at`,
-		userID, StatusActive, StatusFired, MarkDeadline, MarkFuture, cur, store.Ms(now.Add(eveningHorizon)),
+		userID, MarkDeadline, MarkFuture, cur, store.Ms(now.Add(eveningHorizon)),
 		MarkAwaiting, MarkFuture, MarkReached, store.Ms(now.Add(24*time.Hour)))
 	if err != nil {
 		return nil, err
@@ -255,7 +255,7 @@ func (s *Service) sendEvenings(ctx context.Context) {
 	if l.Hour()*60+l.Minute() < EveningHour*60+EveningMinute {
 		return
 	}
-	rows, err := s.d.DB.Query(ctx, `SELECT DISTINCT user_id FROM dot_case_marks WHERE status IN (?, ?)
+	rows, err := s.d.DB.Query(ctx, `SELECT DISTINCT user_id FROM dot_case_marks m WHERE status IN (?, ?) AND `+activeTimedCase+`
 		UNION SELECT DISTINCT user_id FROM dot_questions WHERE status = ?`, MarkFuture, MarkReached, QuestionAsked)
 	if err != nil {
 		return

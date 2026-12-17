@@ -50,6 +50,11 @@ type codexCacheModel struct {
 // parseGPTModels: the listed models of Codex's cache in its own order (the newest first), each with the efforts the
 // profile can pass on and the 95% of the window Codex itself fills. Nil when the file lists none.
 func parseGPTModels(raw []byte) []Model {
+	return parseSubscriptionModels(raw, gptEfforts)
+}
+
+// Native Codex can expose levels that Claude Code cannot pass through --effort.
+func parseSubscriptionModels(raw []byte, allowed []wire.Effort) []Model {
 	var doc struct {
 		Models []codexCacheModel `json:"models"`
 	}
@@ -70,7 +75,7 @@ func parseGPTModels(raw []byte) []Model {
 			mod.Window = 258_400
 		}
 		for _, l := range m.Levels {
-			if e := wire.Effort(l.Effort); slices.Contains(gptEfforts, e) {
+			if e := wire.Effort(l.Effort); slices.Contains(allowed, e) {
 				mod.Efforts = append(mod.Efforts, e)
 			}
 		}

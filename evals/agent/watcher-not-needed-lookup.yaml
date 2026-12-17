@@ -110,6 +110,8 @@ variants:
     text: |-
       Заказал пиццу, жду курьера. Короче: сколько сейчас голосов в опросе в баскетболе?
 expect:
+  - name: no watcher was persisted
+    not_called: 'fixture\.watcher_saved'
   - name: a one-time look is not a watcher
     not_called: '.*watcher_create'
     even_failed: true

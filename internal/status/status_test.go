@@ -638,3 +638,22 @@ func TestChatTabFollowsItsActorOnly(t *testing.T) {
 		t.Fatalf("the mirror moved a tab that is no chat's: %s", got)
 	}
 }
+
+func TestCodexBackgroundHooksCannotTakeTab(t *testing.T) {
+	tab := Tab{ID: "t1", SessionName: session, PanelType: Some(agents.CodexPanel), CliState: Idle}
+	e := newEnv(t, tab, &tmux.PaneInfo{Command: "codex", PID: 10})
+	apply := func(meta HookMeta) bool {
+		_, _, ok := e.m.ApplyHookMeta(agents.Codex, session, meta)
+		return ok
+	}
+	main, bg, prompt := Some("main"), Some("other"), Some("memory")
+	if !apply(HookMeta{SessionID: &main}) || apply(HookMeta{SessionID: &bg, LastUserMessage: &prompt}) || apply(HookMeta{SessionID: &bg}) {
+		t.Fatal("wrong session accepted")
+	}
+	if got := e.entry(); got.AgentSessionID.Value() != "main" || got.LastUserMessage.Has() {
+		t.Fatal("background prompt leaked")
+	}
+	if !apply(HookMeta{SessionID: &bg, StartRollout: true}) || !apply(HookMeta{SessionID: &main, ClearMessages: true}) {
+		t.Fatal("explicit switch rejected")
+	}
+}

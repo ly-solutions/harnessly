@@ -39,7 +39,7 @@ func (r *Runtime) MoveInfo(id string) (MoveInfo, bool) {
 	return MoveInfo{Title: rec.Title, Cwd: rec.Cwd, Busy: busy(rec.State.K), HasHistory: rec.TranscriptPath != ""}, true
 }
 
-// MoveFence is a token that changes when the conversation's transcript does: the size it has now.
+// MoveFence is a token that changes when the conversation's transcript does: include the write time to catch a rewrite of the same size.
 func (r *Runtime) MoveFence(id string) (string, bool) {
 	rec, ok := r.Record(id)
 	if !ok || rec.TranscriptPath == "" {
@@ -49,7 +49,7 @@ func (r *Runtime) MoveFence(id string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	return strconv.FormatInt(st.Size(), 10), true
+	return strconv.FormatInt(st.Size(), 10) + ":" + strconv.FormatInt(st.ModTime().UnixNano(), 10), true
 }
 
 // MoveSnapshot is the conversation's whole history as provider-neutral JSONL, read once and left nowhere on this
@@ -160,11 +160,20 @@ func (r *Runtime) MoveDelete(id string) {
 
 // MoveIDs are the conversations of the runtime, read without waking any (the resume snapshots look at them).
 func (r *Runtime) MoveIDs() []string {
-	var out []string
+	var out, background []string
 	for _, v := range r.views() {
-		if !v.deleted {
-			out = append(out, v.rec.ID)
+		// Explicit test chats stay local to the snapshot queue. Hidden application runs
+		// also carry Test but can be opened by link and must remain recoverable.
+		if v.deleted {
+			continue
 		}
+		if v.rec.Test {
+			if v.rec.From != nil {
+				background = append(background, v.rec.ID)
+			}
+			continue
+		}
+		out = append(out, v.rec.ID)
 	}
-	return out
+	return append(out, background...)
 }

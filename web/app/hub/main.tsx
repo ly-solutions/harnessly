@@ -1,32 +1,43 @@
-import { StartupBoundary } from '../startup';
 import '@fontsource-variable/inter';
 import '@kit';
 import './hub.css';
 
-import { StrictMode } from 'react';
+import { StrictMode, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import { startTheme } from '@kit';
+
+import { RootErrorBoundary } from '@/lib/root-error-boundary';
+import { reloadOnStaleChunks } from '@/lib/stale-chunks';
 
 import { App } from './app';
 import { installBase } from './lib/base';
 import { browserEnv, EnvProvider, type HubEnv } from './lib/env';
 import { initLang } from './lib/i18n';
 
+reloadOnStaleChunks();
 installBase();
 startTheme({ storageKey: 'hl-theme', fallback: 'system' });
 initLang();
+
+const BootReady = () => {
+  useEffect(() => {
+    window.__hlBootDone?.();
+  }, []);
+  return null;
+};
 
 const mount = (env: HubEnv) => {
   const root = document.getElementById('root');
   if (!root) return;
   createRoot(root).render(
     <StrictMode>
-      <StartupBoundary>
+      <RootErrorBoundary>
         <EnvProvider env={env}>
           <App />
+          <BootReady />
         </EnvProvider>
-      </StartupBoundary>
+      </RootErrorBoundary>
     </StrictMode>,
   );
 };
@@ -37,8 +48,10 @@ const dev = new URLSearchParams(location.search).get('dev');
 if (dev !== null) {
   void import('./dev').then((m) => {
     const root = document.getElementById('root');
-    if (dev === '' && root) m.renderIndex(root);
-    else mount(m.devEnv(dev));
+    if (dev === '' && root) {
+      m.renderIndex(root);
+      window.__hlBootDone?.();
+    } else mount(m.devEnv(dev));
   });
 } else {
   mount(browserEnv());

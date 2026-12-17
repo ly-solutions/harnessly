@@ -101,7 +101,7 @@ describe('the card of a picked block (HRN-1770)', () => {
     const hand = handOf();
     const { view } = card(hand);
     expect(hand.hold).toHaveBeenCalledWith(picked);
-    expect(ok().getAttribute('aria-disabled')).toBe('true');
+    expect(ok().getAttribute('aria-disabled')).toBeNull();
     view.unmount();
     expect(hand.drop).toHaveBeenCalled();
   });
@@ -155,6 +155,25 @@ describe('the card of a picked block (HRN-1770)', () => {
     fireEvent.pointerDown(document.body);
     expect(hand.commit).not.toHaveBeenCalled();
     expect(props.onCancel).toHaveBeenCalled();
+  });
+
+  it('attaches the block alone, with nothing said', () => {
+    const { props } = card(handOf());
+    fireEvent.click(ok());
+    later();
+    expect(props.onOk).toHaveBeenCalledWith('', null);
+    expect(props.onCancel).not.toHaveBeenCalled();
+  });
+
+  it('attaches at once while the voice is on: the microphone stops, nothing is waited for', () => {
+    const onToggle = vi.fn();
+    const { props } = card(handOf(), { mic: { recording: true, busy: false, onToggle } });
+    const mic = document.querySelector('.hx-ann__mic') as HTMLElement;
+    expect(mic.getAttribute('aria-label')).toBe(t('next.composer.finishRecording'));
+    fireEvent.click(ok());
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    later();
+    expect(props.onOk).toHaveBeenCalledTimes(1);
   });
 
   it('gives everything back on Esc', () => {
@@ -229,6 +248,10 @@ describe('what a closed card leaves', () => {
 
   it('is nothing for the agent where the source has the changes and there are no words', async () => {
     await expect(noteLeft('', Promise.resolve({ ok: true, words: null }), style, look)).resolves.toBeNull();
+  });
+
+  it('is the block alone where nothing was said or changed', async () => {
+    await expect(noteLeft('', null, NO_EDIT, look)).resolves.toEqual({ text: '', style: NO_EDIT, saved: [] });
   });
 
   it('tells the agent what the source already has', async () => {

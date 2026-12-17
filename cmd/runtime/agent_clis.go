@@ -10,18 +10,17 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/agents"
 	"github.com/ly-solutions/harnessly/internal/agents/cliupdate"
+	"github.com/ly-solutions/harnessly/internal/codexaccounts"
 	"github.com/ly-solutions/harnessly/internal/gate"
 	"github.com/ly-solutions/harnessly/internal/preflight"
 	"github.com/ly-solutions/harnessly/internal/providers"
 )
 
-// The agent CLIs keep themselves up to date and the model lists follow the vendors: a run every
-// cliupdate.Every and on a page open (POST <platform>/agents/refresh, at most once in cliupdate.PokeAfter) checks
-// Claude Code and Codex, installs a new version beside the running one and switches the link (internal/agents/cliupdate),
-// and then refreshes the lists: `codex debug models` writes ~/.codex/models_cache.json (the Codex picker, the GPT
-// profile), the presets ask their vendors' /models. RUNTIME_CLI_AUTOUPDATE=off leaves the CLIs alone (the lists are
-// still refreshed).
+// CLI installs and model discovery have independent clocks. Disabling automatic installs
+// leaves discovery on, and an install cannot hold up an account's list.
+const modelsEvery = providers.VendorModelsEvery
 
 var (
 	cliUpdatersMu sync.Mutex
@@ -58,61 +57,140 @@ func agentCLIs(d deps) *cliupdate.Updater {
 	return u
 }
 
-var modelsRefresh struct {
-	sync.Mutex
-	codexAt time.Time
+// Page opens and the timer share the same in-flight run and cooldown per source.
+type modelRefresh struct {
+	mu      sync.Mutex
+	started time.Time
 	busy    bool
+	again   bool
 }
 
-// refreshCodexModels runs `codex debug models`, which fetches the list for this Codex's version into
-// ~/.codex/models_cache.json (Codex keeps its own few-minute TTL); at most once in cliupdate.PokeAfter unless forced.
-func refreshCodexModels(ctx context.Context, d deps, force bool) {
-	modelsRefresh.Lock()
-	if modelsRefresh.busy || (!force && time.Since(modelsRefresh.codexAt) < cliupdate.PokeAfter) {
-		modelsRefresh.Unlock()
+func (r *modelRefresh) run(force bool, refresh func()) {
+	r.mu.Lock()
+	if r.busy {
+		r.again = r.again || force
+		r.mu.Unlock()
 		return
 	}
-	modelsRefresh.busy = true
-	modelsRefresh.Unlock()
-	defer func() {
-		modelsRefresh.Lock()
-		modelsRefresh.busy, modelsRefresh.codexAt = false, time.Now()
-		modelsRefresh.Unlock()
-	}()
-	tools := d.Tools
-	if tools == nil {
-		tools = preflight.Shared(d.Home)
+	if !force && time.Since(r.started) < modelsEvery {
+		r.mu.Unlock()
+		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
-	defer cancel()
-	_, _ = tools.RunLogin(ctx, "command -v codex >/dev/null 2>&1 || exit 0\ncodex debug models >/dev/null 2>&1 </dev/null; exit 0")
-	if d.GPTModelsChanged != nil {
-		d.GPTModelsChanged()
+	for {
+		r.busy, r.started = true, time.Now()
+		r.mu.Unlock()
+		refresh()
+		r.mu.Lock()
+		if !r.again {
+			break
+		}
+		r.again = false
+	}
+	r.busy = false
+	r.mu.Unlock()
+}
+
+var codexRefresh, claudeRefresh, providerRefresh modelRefresh
+
+// Initialize is an SDK control request, with no user turn and no saved session.
+// Unsupported CLI versions fall back to aliases and the account's own cache.
+func refreshClaudeModels(ctx context.Context, d deps, force bool) {
+	if d.ClaudeLive == nil {
+		return
+	}
+	claudeRefresh.run(force, func() {
+		tools := d.Tools
+		if tools == nil {
+			tools = preflight.Shared(d.Home)
+		}
+		if !tools.Runtime().Claude.LoggedIn {
+			d.ClaudeLive.Clear()
+			return
+		}
+		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		const script = `printf '%s\n' '{"type":"control_request","request_id":"catalog","request":{"subtype":"initialize"}}' | claude --safe-mode --strict-mcp-config --no-session-persistence --print --verbose --input-format stream-json --output-format stream-json 2>/dev/null`
+		res, err := tools.RunLogin(ctx, agents.EnvSourcePrefix(agentEnvDir(d.DataDir), "claude")+script)
+		if err == nil && res.Exit == 0 && d.ClaudeLive.Update(res.Stdout) && d.RefreshMachine != nil {
+			d.RefreshMachine()
+		}
+	})
+}
+
+// Codex owns each account's auth and model cache. Pin the home inside the login shell
+// so a shell profile cannot accidentally direct every probe to the default account.
+func loadCodexCatalogs(ctx context.Context, shell agents.LoginRunner, main, envDir string, st *codexaccounts.Store) {
+	homes := []string{main}
+	if st != nil {
+		list, err := st.List()
+		if err == nil {
+			for _, a := range list {
+				if st.SignedIn(a.ID) {
+					homes = append(homes, st.Home(a.ID))
+				}
+			}
+		}
+	}
+	for _, home := range homes {
+		if ctx.Err() != nil {
+			return
+		}
+		probe, cancel := context.WithTimeout(ctx, 30*time.Second)
+		script := agents.EnvSourcePrefix(envDir, "codex") + "command -v codex >/dev/null 2>&1 || exit 0\nCODEX_HOME=" + agents.ShellQuote(home) + " codex debug models >/dev/null 2>&1 </dev/null"
+		result, err := shell.RunLogin(probe, script)
+		cancel()
+		if ctx.Err() == nil && (err != nil || result.Exit != 0) {
+			log.Print("codex: model list refresh failed; keeping cached models")
+		}
 	}
 }
 
-// refreshModelLists refreshes every list that follows a vendor, in the background of the caller.
-func refreshModelLists(ctx context.Context, d deps, force bool) {
-	refreshCodexModels(ctx, d, force)
-	providers.RefreshVendorModels(ctx, voiceStore(d.DataDir), nil, force)
-	voiceLiveService(d).RefreshModels(ctx)
+func refreshCodexModels(ctx context.Context, d deps, force bool) {
+	codexRefresh.run(force, func() {
+		tools := d.Tools
+		if tools == nil {
+			tools = preflight.Shared(d.Home)
+		}
+		loadCodexCatalogs(ctx, tools, providers.CodexHome(d.Home), agentEnvDir(d.DataDir), codexLoginStore.Load())
+		if d.GPTModelsChanged != nil {
+			d.GPTModelsChanged()
+		}
+		if d.RefreshMachine != nil {
+			d.RefreshMachine()
+		}
+	})
 }
 
-// runAgentCLIs is the background loop of main: the CLIs, then the lists, every cliupdate.Every.
+func refreshModelLists(ctx context.Context, d deps) {
+	var wg sync.WaitGroup
+	wg.Go(func() { refreshCodexModels(ctx, d, false) })
+	wg.Go(func() { refreshClaudeModels(ctx, d, false) })
+	providerRefresh.run(false, func() {
+		var providersWG sync.WaitGroup
+		providersWG.Go(func() { extProvidersFor(d).RefreshCatalogs(ctx) })
+		providersWG.Go(func() { chatgptService(d).RefreshCatalogs(ctx) })
+		providersWG.Go(func() { providers.RefreshVendorModels(ctx, voiceStore(d.DataDir), nil, false) })
+		providersWG.Go(func() { voiceLiveService(d).RefreshModels(ctx) })
+		providersWG.Wait()
+	})
+	wg.Wait()
+}
+
 func runAgentCLIs(ctx context.Context, d deps) {
-	t := time.NewTimer(cliupdate.FirstAfter)
+	if cliAutoUpdate() {
+		go agentCLIs(d).Loop(ctx)
+	}
+	t := time.NewTimer(10 * time.Second)
 	defer t.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+			// A login or a page open may have shifted the two cooldowns independently.
+			t.Reset(time.Minute)
+			refreshModelLists(ctx, d)
 		}
-		if cliAutoUpdate() {
-			agentCLIs(d).Run(ctx)
-		}
-		refreshModelLists(ctx, d, false)
-		t.Reset(cliupdate.Every)
 	}
 }
 
@@ -121,7 +199,7 @@ func pokeAgentCLIs(d deps) {
 	if cliAutoUpdate() {
 		agentCLIs(d).Poke(context.Background())
 	}
-	go refreshModelLists(context.Background(), d, false)
+	go refreshModelLists(context.Background(), d)
 }
 
 func agentCLIRoutes(d deps) []gate.Route {

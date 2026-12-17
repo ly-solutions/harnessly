@@ -113,6 +113,8 @@ type Stand struct {
 	proc  *exec.Cmd
 	cfg   StandConfig
 	clock timescale.Clock
+
+	catalog []fixtureAccount
 }
 
 // standClock is a stand's clock: compressed from now when the setup asks for a time scale.

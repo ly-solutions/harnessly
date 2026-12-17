@@ -18,10 +18,12 @@ type CaseWatchSpec struct {
 	Kind       string `json:"kind"` // reply, event
 	Thread     string `json:"thread,omitempty"`
 	Connection string `json:"connection,omitempty"`
-	Type       string `json:"type,omitempty"`
-	NotMine    bool   `json:"notMine,omitempty"`
-	// AfterMsg: only messages after this one (by their number in the chat). A reply to it closes at once, without a
-	// model.
+	// Scope of a question recorded from a specific incoming bus envelope.
+	origin  *journalKey
+	Type    string `json:"type,omitempty"`
+	NotMine bool   `json:"notMine,omitempty"`
+	// AfterMsg limits the candidates to newer messages. A direct reply alone
+	// suffices only when no question about its contents has been asked.
 	AfterMsg string `json:"afterMsg,omitempty"`
 	// Question is the yes-or-no a cheap model answers about a candidate («это ответ на …?»); empty: no model.
 	Question string `json:"question,omitempty"`
@@ -64,7 +66,15 @@ func caseWatcherSpec(caseTitle string, cs CaseWatchSpec, now time.Time) (watchsp
 				return spec, httpx.Invalid("afterMsg", "Номер сообщения")
 			}
 			spec.When = "num(facts.msg) > " + cs.AfterMsg
-			spec.Steps = []watchspec.Step{{ID: "reply", If: "num(facts.msg) > " + cs.AfterMsg + " && facts.reply_to == \"" + cs.AfterMsg + "\"", Then: watchspec.OutcomeAccept}}
+			if strings.TrimSpace(cs.Question) == "" {
+				spec.Steps = []watchspec.Step{{ID: "reply", If: spec.When + " && facts.reply_to == \"" + cs.AfterMsg + "\"", Then: watchspec.OutcomeAccept}}
+			}
+		}
+		if src := cs.origin; src != nil {
+			l.Sources = []string{src.source}
+			if src.machine != "" {
+				l.Where = "event.machine == " + strconv.Quote(src.machine)
+			}
 		}
 	case "event":
 		if cs.Type == "" {
@@ -87,12 +97,50 @@ func caseWatcherSpec(caseTitle string, cs CaseWatchSpec, now time.Time) (watchsp
 	}
 	spec.Listen = l
 	if q := strings.TrimSpace(cs.Question); q != "" {
+		if cs.origin != nil && cs.Kind == "reply" {
+			// Estimate whether the question was answered, not the probability
+			// of "yes" to the original question. Never execute template syntax
+			// originating in the quote.
+			q = ownerAnswerCheck(q)
+		}
 		// A wrong close loses the case's wait: a second model confirms, an unsure answer is a «возможно» on the case.
 		// The thresholds of the eval of «ответили» (dotsignal/answered_eval_test.go): 0.95 with the chat's context.
+		// Who wrote it: another member of the chat or a bot answering there is not the one the case waits for.
+		if who := "\nСообщение написал: {{default(actor, \"\")}}. Ответом считается только слово того, кого ждут; сообщение бота или " +
+			"чужая реплика по теме ответом не считаются."; len(q)+len(who) <= 1000 {
+			q += who
+		}
 		spec.Check = &watchspec.Check{Model: "jev", Confirm: "deepseek", Question: q, Threshold: 0.95, Maybe: 0.3, Context: 5,
 			OnMaybe: []watchspec.Action{{Kind: watchspec.ActionCase, Text: "Возможно, это ответ ({{default(actor, \"\")}}): {{content}} — жду дальше"}}}
 	}
 	return spec, nil
+}
+
+func ownerAnswerCheck(quote string) string {
+	text := strings.NewReplacer("{", "｛", "}", "｝").Replace(quote)
+	q := "Исходный вопрос человека — «" + text + "». Закрывает ли новая реплика все запрошенные части? Явный отказ тоже ответ. Частичный ответ, обещание уточнить, шутка или ответ на другую тему оставляют вопрос открытым."
+	if len(q) > 1000 {
+		// Check.Question has a byte limit. Do not truncate in the middle of
+		// a UTF-8 character or turn an incomplete question into a positive.
+		q = "Ответ на всё? «" + text + "»"
+	}
+	return q
+}
+
+// Older case marks may still carry the generated reply shortcut. Retain
+// their message boundary and semantic check. Never edit stored specs or
+// user-authored watchers that merely listen for the arrival of a reply.
+func checkLegacyCaseReply(spec watchspec.Spec) watchspec.Spec {
+	mark, _ := spec.State["case_mark"].(string)
+	if mark == "" || spec.Check == nil || len(spec.Steps) != 1 || strings.TrimSpace(spec.Check.Question) == "" {
+		return spec
+	}
+	number, ok := strings.CutPrefix(spec.When, "num(facts.msg) > ")
+	step := spec.Steps[0]
+	if ok && step.ID == "reply" && step.Then == watchspec.OutcomeAccept && step.If == spec.When+" && facts.reply_to == \""+number+"\"" {
+		spec.Steps = nil
+	}
+	return spec
 }
 
 // WatchForCase makes a watcher for a mark of a case: it lives under the case (parent_id), and when it fires the case
@@ -173,7 +221,7 @@ func (s *Service) finishWatchCard(ctx context.Context, run WorkerRun, rep Worker
 // mark tells the case when it came true. A merge moves the watchers with the case's other children (parent_id).
 func init() {
 	caseWatchHook = func(ctx context.Context, s *Service, owner, caseID string, r caseWatchRequest) (string, error) {
-		return s.WatchForCase(ctx, owner, caseID, CaseWatchSpec{Kind: r.Kind, Thread: busThread(r.Thread), Connection: r.Connection,
+		return s.WatchForCase(ctx, owner, caseID, CaseWatchSpec{Kind: r.Kind, Thread: busThread(r.Thread), Connection: r.Connection, origin: r.origin,
 			Type: r.Type, NotMine: r.NotMine, AfterMsg: r.AfterMsg, Question: r.Question, Until: r.Until, MarkID: r.MarkID})
 	}
 	caseMarkFulfilled = func(ctx context.Context, s *Service, owner, markID, evidence string) error {

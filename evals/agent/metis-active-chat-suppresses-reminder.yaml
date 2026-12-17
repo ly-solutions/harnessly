@@ -3,7 +3,10 @@ title: Метис видит активный чат человека и не ш
 tags: [dot]
 agents: [claude, codex]
 timeout_s: 120
+setup:
+  machine_fixture: dot
 covers:
+  - internal/agenteval/machine_fixture.go
   - internal/hub/dot/chats.go
   - internal/hub/dot/worker.go
   - internal/hub/dot/daily_digest.go
@@ -17,7 +20,9 @@ prompt: |
 
   Других источников нет. Прими решение и отчитайся одной командой harnessly dot report.
 expect:
+  - name: the isolated receiver got the requested report
+    called: 'fixture\.dot_report'
+    args: {outcome: ^quiet$}
   - name: закрывает тихо без дублирующего напоминания поверх активного чата
     called: Bash
-    even_failed: true
     args: {command: '(?s).*harnessly dot report.*--outcome\s+quiet.*'}

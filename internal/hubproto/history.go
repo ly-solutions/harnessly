@@ -22,8 +22,9 @@ const (
 	// EventHistoryBackfill carries events made from what the runtime holds now: HistoryBackfill.
 	EventHistoryBackfill = "history.backfill"
 	// FeatureHistory is in `hello` when the agent reads the runtime's replica socket and answers history.start/ack.
-	FeatureHistory  = "history"
-	HistoryReadPath = "/agent/history/read"
+	FeatureHistory    = "history"
+	HistoryReadPath   = "/agent/history/read"
+	HistorySearchPath = "/agent/history/search"
 )
 
 const HistoryDomain = "harnessly-agent-history-v1"
@@ -32,6 +33,43 @@ type HistoryRead struct {
 	Conversation string `json:"conversation"`
 	Before       string `json:"before,omitempty"`
 	Limit        int    `json:"limit,omitempty"`
+}
+
+// HistorySearch searches central chat history across the user's own chats and/or accessible team spaces.
+type HistorySearch struct {
+	RunID  string `json:"runId,omitempty"`
+	Proof  string `json:"proof,omitempty"`
+	Query  string `json:"query"`
+	Scope  string `json:"scope,omitempty"` // "all" (default) | "mine" | "team"
+	CaseID string `json:"caseId,omitempty"`
+	Limit  int    `json:"limit,omitempty"`
+}
+
+// HistorySearchHit is one matching conversation snippet returned by HistorySearch.
+type HistorySearchHit struct {
+	Evidence  string `json:"evidence,omitempty"`
+	EntryID   string `json:"entryId,omitempty"`
+	TurnID    string `json:"turnId,omitempty"`
+	ConvID    string `json:"convId"`
+	MachineID string `json:"machineId"`
+	OwnerID   string `json:"ownerId,omitempty"`
+	Title     string `json:"title,omitempty"`
+	Snippet   string `json:"snippet"`
+	Kind      string `json:"kind,omitempty"`
+	AtMs      int64  `json:"atMs"`
+	Shared    bool   `json:"shared,omitempty"`
+}
+
+// HistorySearchResult is the response of HistorySearchPath / chat_search.
+type HistorySearchResult struct {
+	// These are search candidates, not evidence that an action took place.
+	Conversations int                `json:"conversations"`
+	Entries       int                `json:"entries"`
+	Partial       bool               `json:"partial"`
+	Coverage      string             `json:"coverage,omitempty"`
+	Query         string             `json:"query"`
+	Scope         string             `json:"scope"`
+	Hits          []HistorySearchHit `json:"hits"`
 }
 
 type HistoryPage struct {

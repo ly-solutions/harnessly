@@ -161,6 +161,22 @@ func (h *hub) opAutomationStart(op string, req map[string]json.RawMessage, pol h
 	return started, nil, nil
 }
 
+// opDotNotify hands Metis's news to the runtime, which pushes it to the person's devices; served where the link may serve
+// automations.
+func (h *hub) opDotNotify(req map[string]json.RawMessage, pol hubproto.Policy) (any, func(), error) {
+	if !h.automationsServed(pol) {
+		return nil, nil, h.allow(hubproto.OpDotNotify, false, "notifications of Metis through the hub")
+	}
+	if h.a.cfg.RuntimePort == 0 {
+		return nil, nil, hubproto.Errf(hubproto.CodeUnsupported, "no runtime to send notifications on this machine")
+	}
+	res, err := h.a.callRuntime(h.a.cfg.RuntimeAPI+"/dot/notify", body(req))
+	if err != nil {
+		return nil, nil, hubproto.Errf(hubproto.CodeFailed, "%s", err.Error())
+	}
+	return res, nil, nil
+}
+
 // opAutomationSend is conversations.send on a hub link: a routine's run into an existing chat, under the same rule as
 // opAutomationStart — a run of the hub's automation only, and only while the link may serve automations.
 func (h *hub) opAutomationSend(req map[string]json.RawMessage, pol hubproto.Policy) (any, func(), error) {
@@ -313,9 +329,17 @@ func (h *hub) handle(l *link, req map[string]json.RawMessage) (any, func(), erro
 		defer cancel()
 		agents := h.statuses(ctx, providers)
 		resp := map[string]any{"agents": agents}
+		if catalog, _ := field[bool](req, "automationCatalog"); catalog {
+			var choices json.RawMessage
+			if h.a.runtimeGetJSON(ctx, h.a.cfg.RuntimePlatformAPI+"/automations/catalog-v1", &choices) {
+				resp["automationModels"] = choices
+				resp["promptOnlyV1"] = true
+			}
+		}
 		if h.a.cfg.DotReport != nil {
 			resp["codexExec"] = true // this agent runs a read-only Dot run on Codex (codex_exec.go)
 			resp["agyExec"] = true   // this agent runs a read-only Dot run on Antigravity/Gemini (agy_exec.go)
+			resp["agyTools"] = true  // and gives it the tools that read (HRN-2118)
 		}
 		for _, ag := range agents {
 			if ag.Provider == hubproto.ProviderClaude && ag.Installed {
@@ -401,6 +425,8 @@ func (h *hub) handle(l *link, req map[string]json.RawMessage) (any, func(), erro
 		return h.opRepl(l, op, req)
 	case opConversationsStart, hubproto.OpConversationsStartReadOnly:
 		return h.opAutomationStart(op, req, pol)
+	case hubproto.OpDotNotify:
+		return h.opDotNotify(req, pol)
 	case hubproto.OpRoutineGate:
 		return h.opRoutineGate(req, pol)
 	case opConversationsSend:

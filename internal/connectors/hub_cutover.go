@@ -371,7 +371,7 @@ func (s *Service) FromHub(ctx context.Context, id string) (Conn, error) {
 		return c, err
 	}
 	if len(rel.State.Memo) > 0 {
-		if err := writeFile(s.memoFile(id), rel.State.Memo); err != nil {
+		if err := s.writeState(id, ".memo.json", rel.State.Memo); err != nil {
 			return c, err
 		}
 	} else {

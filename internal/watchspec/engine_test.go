@@ -515,10 +515,14 @@ func TestSummary(t *testing.T) {
 	r, _ := RecipeByID("basketball-poll")
 	c := compile(t, r.Spec)
 	s := c.Summary()
-	for _, want := range []string{"chat.poll", "опрос раз в 15m", "когда vars.going >= 4"} {
+	for _, want := range []string{"chat.poll", "когда vars.going >= 4"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("summary %q lacks %q", s, want)
 		}
+	}
+	tracker, _ := RecipeByID("tracker-status")
+	if s := compile(t, tracker.Spec).Summary(); !strings.Contains(s, "опрос раз в 30m") {
+		t.Errorf("missing poll interval in %q", s)
 	}
 }
 

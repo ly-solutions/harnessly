@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  insetsOf,
   BARS,
   browserOf,
   BROWSERS,
@@ -213,5 +214,32 @@ describe('overviewBox', () => {
     expect(box.w).toBeCloseTo(48 + screens + 28 * 5 + 64 * 2);
     expect(overviewBox(cards, true).h - box.h).toBe(76);
     expect(overviewBox([], true)).toEqual({ w: 0, h: 0 });
+  });
+});
+
+describe('the room a phone leaves its page', () => {
+  const at = (browser: string, over: Partial<Parameters<typeof insetsOf>[0]> = {}) =>
+    insetsOf({
+      os: 'ios',
+      kind: 'island',
+      framed: true,
+      rot: false,
+      status: true,
+      browser: BROWSERS.find((b) => b.id === browser) ?? null,
+      bars: BARS.full,
+      keyboard: false,
+      ...over,
+    });
+
+  it('follows the browser, its bars, the turn and the keyboard', () => {
+    // No browser: the home indicator lies over the page; Safari's bar has its room under the page.
+    expect(at('home')).toEqual({ top: 0, right: 0, bottom: 34, left: 0 });
+    expect(at('safari26').bottom).toBe(0);
+    expect(at('safari18').bottom).toBe(0);
+    expect(at('safari18', { bars: BARS.min }).bottom).toBe(34);
+    expect(at('home', { status: false }).top).toBe(59);
+    expect(at('home', { rot: true })).toEqual({ top: 0, right: 59, bottom: 21, left: 59 });
+    expect(at('home', { keyboard: true }).bottom).toBe(0);
+    expect(at('home', { os: undefined })).toEqual({ top: 0, right: 0, bottom: 0, left: 0 });
   });
 });

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setFetch } from '@/next/core/net/http';
 import { sendMessage } from '@/next/commands';
 import { memoryKV, startPersistence, type KV } from '@/next/core/persist';
 import { hub } from '@/next/core/realtime/hub';
@@ -22,6 +23,19 @@ afterEach(() => {
 });
 
 describe('bootNext', () => {
+  it('does not silently invent a local machine for a JSON gateway error', async () => {
+    const rt = new FakeRuntime();
+    await bootFake({ rt, start: false });
+    setFetch(async (url, options) =>
+      url.endsWith('/machines')
+        ? Response.json({ error: 'gateway' }, { status: 502 })
+        : rt.fetch(url, options),
+    );
+    const booting = bootNext({ kv: () => memoryKV(), lastPerson: null });
+    await settle();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(await booting).toEqual({ k: 'failed', code: 'http' });
+  });
   it('a runtime still starting (503) is asked for its machines again, not left failed (HRN-901)', async () => {
     const rt = new FakeRuntime();
     rt.machinesStarting = 2;

@@ -7,7 +7,6 @@ import (
 
 	"github.com/ly-solutions/harnessly/internal/agents"
 	"github.com/ly-solutions/harnessly/internal/convo"
-	"github.com/ly-solutions/harnessly/internal/limits"
 	"github.com/ly-solutions/harnessly/internal/machine"
 	"github.com/ly-solutions/harnessly/internal/push"
 	"github.com/ly-solutions/harnessly/internal/status"
@@ -76,11 +75,7 @@ func newChatNotices(c *core, rt *atomic.Pointer[convo.Runtime]) *chatNotices {
 			}
 			return machine.SessionDir(c.cfg.Tmux, s)
 		},
-		codex: func(t string) {
-			if d := limits.CodexTranscriptLimits(t, float64(time.Now().UnixMicro())/1e6); d != nil && c.limits != nil {
-				_, _ = c.limits.Write("codex", d)
-			}
-		},
+		codex: c.recordCodexLimits,
 		after: func(d time.Duration, f func()) { time.AfterFunc(d, f) },
 		mirror: func(s string, st status.ChatState) {
 			if m := c.manager(); m != nil {

@@ -31,7 +31,7 @@ import ChatWidget from '@/next/features/app-views/chat-widget';
 import CardOutput, { cardOutputPending } from '@/next/features/app-views/card-output';
 import { setHookOff, useInstalledApps } from '@/next/features/app-views/api';
 import { type IGuardDenial, parseGuardDenial } from '@/next/features/app-views/guard-denial';
-import { parseWidgetRef } from '@/next/features/app-views/widgets';
+import { parseWidgetRefs } from '@/next/features/app-views/widgets';
 import { loadOutput } from '@/next/commands/pages';
 import CopyButton from '@/next/features/chat/copy-button';
 import { groupLabel, type IStepLine, stepLine, stepMeta, stepPreview } from '@/next/features/chat/step-line';
@@ -455,7 +455,8 @@ const appCardOf = (entry: ToolEntry) => parseAppCard(entry.tool, entry.output?.t
 const hubCardOf = (entry: ToolEntry) => parseHubCard(entry.tool, entry.output?.text ?? null);
 
 /** The widget a step showed (widget_show, widget_render or `harnessly widget`): drawn under its step, never folded away. */
-const widgetOf = (entry: ToolEntry) => parseWidgetRef(entry.tool, entry.summary, entry.output?.text ?? null);
+const widgetsOf = (entry: ToolEntry) =>
+  parseWidgetRefs(entry.tool, entry.call?.command || entry.summary, entry.output?.text ?? null);
 
 /** A question of the agent to a person (`harnessly ask`): its card, not a line among the tools. */
 const askCallOf = (entry: ToolEntry) => parseAskCall(entry.tool, entry.summary, entry.output?.text ?? null);
@@ -521,7 +522,7 @@ export const groupSteps = (rawSteps: Entry[], live: boolean): TStepNode[] => {
       !imageEntryOf(entry) &&
       !appCardOf(entry) &&
       !hubCardOf(entry) &&
-      !widgetOf(entry) &&
+      widgetsOf(entry).length === 0 &&
       !cardOutputPending(entry)
     ) {
       run.push(entry);
@@ -573,12 +574,14 @@ const Step = ({ entry, renderGate }: { entry: Entry; renderGate?: (permissionId:
       if (out) return <PeerOutStep out={out} />;
       const ask = askCallOf(entry);
       if (ask) return <AskStep call={ask} ran={entry.ok !== false} />;
-      const widget = widgetOf(entry);
-      if (widget)
+      const widgets = widgetsOf(entry);
+      if (widgets.length > 0)
         return (
           <>
             <ToolOrImages entry={entry} />
-            <ChatWidget id={widget} />
+            {widgets.map((id) => (
+              <ChatWidget key={id} id={id} />
+            ))}
           </>
         );
       if (cardOutputPending(entry))

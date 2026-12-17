@@ -1,4 +1,10 @@
 {
+  "next.limits.resetUnknown": "Срок сброса пока неизвестен",
+  "next.limits.pool": "Claude и GPT",
+  "next.limits.startWith": "Новый чат через {cli}",
+  "next.limits.usageDetail": "{window} · осталось {left}% · использовано {used}%",
+  "next.limits.noReading": "Нет данных о лимитах",
+  "next.limits.resetDue": "Срок сброса прошёл, ждём обновления",
   "next.limits.aria": "Лимиты {provider}: {summary}",
   "next.limits.title": "Лимиты {provider}",
   "next.limits.fiveHour": "5 часов",

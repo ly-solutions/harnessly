@@ -64,7 +64,7 @@ func (s *Service) SetPaused(ctx context.Context, userID string, paused bool) err
 	}
 	if paused {
 		_, err := s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET status = ?, error = ?, finished_at = ?
-			WHERE user_id = ? AND status = ? AND COALESCE(accepted_as,'')=''`, RunSkipped, "paused_by_user", now, userID, RunQueued)
+			WHERE user_id = ? AND status = ? AND COALESCE(accepted_as,'')='' AND NOT (`+explicitSQL("")+`)`, RunSkipped, "paused_by_user", now, userID, RunQueued)
 		return err
 	}
 	return nil
@@ -248,6 +248,13 @@ func (s *Service) ListWatchItems(ctx context.Context, userID string) ([]WatchIte
 	}
 	if len(items) == 0 {
 		return items, nil
+	}
+	masks, err := memoryMasks(ctx, s.d.DB, userID, "")
+	if err != nil {
+		return nil, err
+	}
+	for i := range items {
+		items[i].Notes = masks.project(items[i].ID, items[i].Notes)
 	}
 	lrows, err := s.d.DB.Query(ctx, `SELECT id, item_id, user_id, ref_kind, ref_id, title, summary_3lines, created_at, updated_at
 		FROM dot_item_links WHERE user_id = ? ORDER BY updated_at DESC`, userID)
@@ -657,6 +664,10 @@ func (s *Service) startTaskRunner(ctx context.Context, userID string, msg Messag
 		return "", TaskChat{}, httpx.New(http.StatusBadGateway, "no_machine_online", "Нет рабочей машины на связи, чтобы взять задачу в работу")
 	}
 	codeWork := s.codeWorkEnabledFor(ctx, userID)
+	if p.Kind == payloadDeed {
+		p.Brief = strings.TrimSpace(p.Brief)
+		return s.startRunner(ctx, machineID, "", deedPrompt(p, msg.Body), codeWork)
+	}
 	target := p.Key
 	if target == "" {
 		target = firstNonEmpty(p.URL, "«"+p.Title+"»")
@@ -679,7 +690,8 @@ func (s *Service) startTaskRunner(ctx context.Context, userID string, msg Messag
 		prompt.WriteString("1. Сначала проверь реальность по ссылке и в `git log`. Если задача уже сделана, закрыта, заблокирована или требует физического действия человека — не трогай код, коротко напиши причину и остановись.\n")
 	}
 	if codeWork {
-		prompt.WriteString("2. Режим «Метис пишет код» включён: если задача актуальна и готова — реализуй её целиком сам по правилам проекта (ветка/изменения, тесты, линтеры, валидация, MR или коммит по правилам репозитория). Не выкатывай в прод и не делай необратимых внешних действий без подтверждения человека. В финале дай человеку только короткое саммари: что сделано, где ветка/MR, что проверено и нужно ли что-то от него.")
+		prompt.WriteString("2. Режим «Метис пишет код» включён: если задача актуальна и готова — реализуй её целиком сам по правилам проекта (ветка/изменения, тесты, линтеры, валидация, MR или коммит по правилам репозитория). ")
+		prompt.WriteString(shipRule(s.shipEnabledFor(ctx, userID)))
 	} else {
 		prompt.WriteString("2. Режим «Метис пишет код» выключен: код не пиши — не правь файлы, не создавай ветки, коммиты и MR, не запускай сборки и тесты. Разбери задачу по трекеру и коду и ответь коротко: что не так и почему, какие файлы и что именно поменял бы (3–6 пунктов), как проверить, чего не хватает от человека. Закончи строкой «Могу написать код — написал бы сам, если включить режим „Метис пишет код“».")
 	}
@@ -687,12 +699,19 @@ func (s *Service) startTaskRunner(ctx context.Context, userID string, msg Messag
 		prompt.WriteString("\n\nКонтекст от Дота: ")
 		prompt.WriteString(body)
 	}
+	return s.startRunner(ctx, machineID, p.Key, prompt.String(), codeWork)
+}
+
+var errTaskStartUnconfirmed = httpx.New(http.StatusBadGateway, "task_start_unconfirmed", "Машина не подтвердила запуск чата. Проверьте список чатов перед повтором.")
+
+// startRunner starts the visible chat of a task or a deed on the machine with the prompt.
+func (s *Service) startRunner(ctx context.Context, machineID, key, prompt string, codeWork bool) (string, TaskChat, error) {
 	runID := newID("dt")
 	rawTok, _ := newToken()
 	params := map[string]any{
 		"workspaceId":   nil,
 		"cwd":           nil,
-		"prompt":        prompt.String(),
+		"prompt":        prompt,
 		"runId":         runID,
 		"resultToken":   rawTok,
 		"limitContinue": true,
@@ -712,12 +731,14 @@ func (s *Service) startTaskRunner(ctx context.Context, userID string, msg Messag
 	var started struct {
 		ConversationID string `json:"conversationId"`
 	}
-	_ = json.Unmarshal(raw, &started)
-	label := "В работе"
-	if p.Key != "" {
-		label = "В работе · " + p.Key
+	if err := json.Unmarshal(raw, &started); err != nil || strings.TrimSpace(started.ConversationID) == "" {
+		return "", TaskChat{}, errTaskStartUnconfirmed
 	}
-	return label, TaskChat{Machine: machineID, Conv: started.ConversationID, StartedAt: store.Ms(s.d.Now()), Key: p.Key}, nil
+	label := "В работе"
+	if key != "" {
+		label = "В работе · " + key
+	}
+	return label, TaskChat{Machine: machineID, Conv: started.ConversationID, StartedAt: store.Ms(s.d.Now()), Key: key}, nil
 }
 
 // hasRecentTaskStart prevents auto-starting the same issue key twice within 24 hours.
@@ -788,6 +809,10 @@ func (s *Service) HasRecentOrActiveDedupe(ctx context.Context, userID, dedupeKey
 
 // UpsertWatchItem creates a new watch item or updates an existing active one with the same external_ref or title.
 func (s *Service) UpsertWatchItem(ctx context.Context, userID string, in WatchItem) (WatchItem, error) {
+	return s.upsertForTargets(ctx, userID, in, nil)
+}
+
+func (s *Service) upsertForTargets(ctx context.Context, userID string, in WatchItem, targets map[string]bool) (WatchItem, error) {
 	in.Title = strings.TrimSpace(in.Title)
 	in.ExternalRef = strings.TrimSpace(in.ExternalRef)
 	in.Notes = strings.TrimSpace(in.Notes)
@@ -806,6 +831,19 @@ func (s *Service) UpsertWatchItem(ctx context.Context, userID string, in WatchIt
 			userID, StatusActive, StatusFired, in.Title).Scan(&existingID)
 	}
 	if existingID != "" {
+		if targets != nil {
+			existing, err := s.GetWatchItem(ctx, userID, existingID)
+			if err != nil {
+				return WatchItem{}, err
+			}
+			if existing.Kind == KindCase {
+				if !targets[existingID] {
+					return WatchItem{}, ErrCaseChanged
+				}
+				// An event's free-form watch description must not overwrite manual notes.
+				in.Notes = ""
+			}
+		}
 		patch := WatchPatch{Title: &in.Title}
 		if in.Notes != "" {
 			patch.Notes = &in.Notes

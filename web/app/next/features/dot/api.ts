@@ -1,5 +1,7 @@
 import type { TWidgetNode } from '@/next/features/widgetkit/widget-tree';
 import { appConfig, platformApi } from '@/platform/config';
+import type { MachineId } from '@/next/protocol/v2';
+import { listRoutines, routineRuns } from '@/next/features/routines/api';
 
 export interface IDotAttachmentRow {
   label: string;
@@ -497,11 +499,28 @@ export interface IDotRoutine {
   routine?: { words?: string };
 }
 
-export const fetchDotRoutines = (): Promise<{ routines: IDotRoutine[] }> =>
-  request<{ routines: IDotRoutine[] }>(`${platformApi()}/automations/routines`, { method: 'GET' });
+const RAIL_RUNS_PER_ROUTINE = 8;
 
-export const fetchDotRoutineRuns = (): Promise<{ runs: IDotRoutineRun[] }> =>
-  request<{ runs: IDotRoutineRun[] }>(`${platformApi()}/automations/runs`, { method: 'GET' });
+/**
+ * The routines of the Focus rail and their latest runs: the same source as the «Регулярные задачи» page —
+ * the machine's runtime asks the hub (`<platform>/routines`). The list carries each routine's last runs; their texts
+ * are read only for routines that have run. A failed list is an error, never «no routines».
+ */
+export const fetchDotRoutines = async (
+  m: MachineId,
+): Promise<{ routines: IDotRoutine[]; runs: IDotRoutineRun[] }> => {
+  const { routines } = await listRoutines(m);
+  const ran = routines.filter((r) => r.last?.length);
+  const lists = await Promise.all(
+    ran.map((r) =>
+      routineRuns(m, r.id, RAIL_RUNS_PER_ROUTINE).then(
+        (v) => v.runs ?? [],
+        () => [],
+      ),
+    ),
+  );
+  return { routines, runs: lists.flat() };
+};
 
 export const markDotRead = (messageId: string, createdAt: number): Promise<void> =>
   request('/api/dot/read', {

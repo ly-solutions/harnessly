@@ -221,8 +221,11 @@ func toolOutcome(err error) error {
 // Hub is the hub's MCP endpoint (streamable HTTP, plain JSON answers). The route checks who calls; results is the
 // folder where answers too big for a context are saved.
 type Hub struct {
-	S       *Service
-	Results string
+	S *Service
+	// NativeReads lists only registered reads of this machine. A CLI read
+	// still uses the connector's grant, signed budget and evidence path.
+	NativeReads func() []NativeRead
+	Results     string
 	// Inline is the most characters of an answer given in place (default 12000).
 	Inline int
 	// Confirm asks the person to agree on a card in the agent's chat; nil leaves connection_add out.
@@ -400,7 +403,7 @@ func (h *Hub) tool(ctx context.Context, name string, raw json.RawMessage) map[st
 			out = strings.TrimPrefix(out, "Nothing is connected yet.\n")
 			out += "\nManaged accounts, through their holder:\n" + more
 		}
-		return textResult(out, false)
+		return textResult(h.withNativeReads(out, a.Query, 0), false)
 	case "search_tools":
 		var l struct {
 			Limit int `json:"limit"`
@@ -414,7 +417,7 @@ func (h *Hub) tool(ctx context.Context, name string, raw json.RawMessage) map[st
 			}
 			out += h.remoteHits(ctx, ws, limit)
 		}
-		return textResult(out, false)
+		return textResult(h.withNativeReads(out, a.Query, l.Limit), false)
 	case "connection_add":
 		return h.connectionAdd(ctx, raw)
 	case "trigger_add":
@@ -428,6 +431,9 @@ func (h *Hub) tool(ctx context.Context, name string, raw json.RawMessage) map[st
 	case "tool_schema":
 		srv, rc, err := h.resolveToolAccount(ctx, a.Connection)
 		if err != nil {
+			if route := h.nativeRoute(a.Connection, a.Tool, true); route != nil {
+				return route
+			}
 			return textResult(err.Error(), true)
 		}
 		if rc.ID != "" {
@@ -451,6 +457,9 @@ func (h *Hub) tool(ctx context.Context, name string, raw json.RawMessage) map[st
 	case "call":
 		srv, rc, err := h.resolveToolAccount(ctx, a.Connection)
 		if err != nil {
+			if route := h.nativeRoute(a.Connection, a.Tool, false); route != nil {
+				return route
+			}
 			return textResult(err.Error(), true)
 		}
 		if rc.ID != "" {

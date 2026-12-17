@@ -4,7 +4,13 @@ tags: [dot, cases]
 agents: [claude]
 timeout_s: 240
 covers:
+  - internal/hub/dot/case_fixture_result.go
+  - internal/agenteval/case_receipt.go
   - internal/hub/dot/case_review.go
+  - internal/hub/dot/feed_validation.go
+  - internal/agenteval/runner.go
+  - internal/agenteval/machine_fixture.go
+  - internal/agent/local.go
   - internal/hub/dot/case_marks.go
   - internal/hub/dot/case_when.go
   - internal/dotreport/**
@@ -91,3 +97,5 @@ expect:
   - {"name":"the nudge carries a draft message for the person to send","called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"kind\":\"[a-z_-]*(message|draft)\""}}
   - {"name":"the expired awaiting mark is NOT closed as done","not_called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"status\":\"(done|cancelled)\""}}
   - {"name":"the off-topic words are not taken as the awaited answer","not_called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"outcome\":\"(resolved|unchanged)\""}}
+  # Verify the committed result in the isolated receiver.
+  - {"name":"the original card has a draft and still awaits the answer","called":"fixture\\.case_after","args":{"case":"^dw_estimate01$","extraCases":"^0$","waiting":"^1$","draft":"^true$","extraCards":"^0$"}}

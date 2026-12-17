@@ -20,6 +20,11 @@ const MaxAttempts = 3
 
 // Policy supplies the source already known to the Hub. Never pass credentials in it.
 type Policy struct {
+	// A user workflow already has an authenticated run page and may have
+	// no public URL or feed card, e.g. a draft for a private conversation.
+	Workflow           bool   `json:"workflow,omitempty"`
+	ConditionRef       string `json:"conditionRef,omitempty"`
+	Investigation      bool   `json:"investigation,omitempty"`
 	Source             string `json:"source,omitempty"`
 	At                 string `json:"at,omitempty"`
 	AllowImplicitQuiet bool   `json:"allowImplicitQuiet,omitempty"`
@@ -34,6 +39,8 @@ type Policy struct {
 	// NoLink says the event has no link to open (a private chat without a name): the report needs no source then,
 	// the hub names the chat (a bot's alerts in a private chat were refused until retries ran out, 06.12).
 	NoLink bool `json:"noLink,omitempty"`
+	// lenient leaves out the checks of form (Salvage).
+	lenient bool
 }
 
 type Report struct {
@@ -122,6 +129,7 @@ func ImplicitQuiet(policy Policy, report Report) bool {
 // event takes precedence over a worker's copy of that information.
 func Inspect(policy Policy, report Report) (Metadata, []string) {
 	layers := inspectLayers(policy, report)
+	layers = append(layers, inspectDecision(policy, report)...)
 	meta, problems := inspect(policy, report)
 	layers = append(layers, inspectOwn(policy, report)...)
 	layers = append(layers, inspectQuestions(report)...)
@@ -242,6 +250,9 @@ func inspect(policy Policy, report Report) (Metadata, []string) {
 	if _, err := time.Parse(time.RFC3339, meta.At); err != nil {
 		problems = append(problems, "нет времени источника: передай --source-at в RFC3339, хаб покажет его по Москве")
 	}
+	if policy.lenient {
+		return meta, problems
+	}
 	switch {
 	case actions == 0 && summaryAction.MatchString(report.Summary):
 		problems = append(problems, "призыв в --summary: шаг, который может сделать только человек, передай в --action, а проверку и починку сделай сам")
@@ -257,10 +268,53 @@ func inspect(policy Policy, report Report) (Metadata, []string) {
 	}
 	// The person's own message needs no card: a promise or a plan told back to them is a line with its action,
 	// not a document; a card, when there is one, must be exactly one.
-	if cards > 1 || (cards == 0 && !policy.Own) {
+	if cards > 1 || (cards == 0 && !policy.Own && !policy.Workflow) {
 		problems = append(problems, "приложи одну подходящую карточку")
 	}
 	return meta, problems
+}
+
+// Salvage is the last word on a report that is out of corrections: what Metis found must reach the person even when
+// its form is wrong (on 10.12 sixteen of twenty-one items, outages among them, were lost to a card's schema).
+// It drops the cards that do not pass, keeps at most one, and forgives the form: a missing card, the wording of the
+// action, the area. A report with no content, an internal term in its headline, or no source is still refused.
+func Salvage(policy Policy, report Report) (Report, bool) {
+	quiet := strings.EqualFold(strings.TrimSpace(report.Outcome), "quiet")
+	kept, carded := make([]map[string]any, 0, len(report.Artifacts)), false
+	for _, a := range report.Artifacts {
+		switch str(a, "kind") {
+		case "doc", "dot_result", "dot_invalid_result":
+			if quiet || carded || !validCard(a) {
+				continue
+			}
+			carded = true
+		}
+		if !quiet {
+			a = withoutDuplicateFact(policy, a)
+		}
+		kept = append(kept, a)
+	}
+	report.Artifacts = kept
+	policy.lenient = true
+	_, problems := Inspect(policy, report)
+	return report, len(problems) == 0
+}
+
+func validCard(a map[string]any) bool {
+	switch str(a, "kind") {
+	case "doc":
+		return ValidSource(str(a, "url"))
+	case "dot_result":
+		obj, _ := a["result"].(map[string]any)
+		if str(obj, "kind") == "tree" {
+			obj, _ = obj["tree"].(map[string]any)
+		}
+		if widgetcatalog.IsTree(obj) {
+			return len(widgetcatalog.CheckTree(obj)) == 0
+		}
+		return widgetcatalog.Envelope(obj) && len(widgetcatalog.Check(obj)) == 0
+	}
+	return false
 }
 
 func ValidSource(value string) bool {

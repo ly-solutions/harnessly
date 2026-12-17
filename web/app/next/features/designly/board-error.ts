@@ -28,14 +28,33 @@ export const personIsActing = (): boolean =>
 
 const text = (v: unknown) => (typeof v === 'string' ? v : '');
 
+function diagnostic(m: Record<string, unknown>): IBoardError | null {
+  const message = text(m.message).trim().slice(0, MAX_MESSAGE);
+  return message ? { message, stack: text(m.stack).slice(0, MAX_STACK) } : null;
+}
 export const readBoardError = (data: unknown): IBoardError | null => {
   if (!data || typeof data !== 'object') return null;
   const m = data as Record<string, unknown>;
-  if (m.type !== 'tk:board-error') return null;
-  const message = text(m.message).trim().slice(0, MAX_MESSAGE);
-  if (message === '') return null;
-  return { message, stack: text(m.stack).slice(0, MAX_STACK) };
+  return m.type === 'tk:board-error' ? diagnostic(m) : null;
 };
+
+// Separate messages for observing a problem and explicitly reporting one.
+export function readBoardIssue(data: unknown) {
+  if (!data || typeof data !== 'object') return undefined;
+  const m = data as Record<string, unknown>;
+  if (m.type !== 'tk:board-issue') return undefined;
+  if (m.clear === true) return null;
+  const error = diagnostic(m);
+  if (!error || typeof m.blank !== 'boolean') return undefined;
+  // Preview URLs can carry private paths. Keep only the file and location.
+  const clean = (s: string) =>
+    s.replace(/(?:https?:\/\/|\/)(?:[^\s()/]+\/)+([^\s()?#]+)(?:[?#][^\s()]*)?/g, '$1');
+  return {
+    blank: m.blank,
+    message: clean(error.message),
+    stack: clean(error.stack).split('\n').slice(0, STACK_LINES).join('\n'),
+  };
+}
 
 /** What lands in the chat's field: which board, the error, and the top of its stack as code. */
 export const boardErrorWords = (error: IBoardError, board: string): string => {

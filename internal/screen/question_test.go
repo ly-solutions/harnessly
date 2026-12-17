@@ -137,8 +137,28 @@ func TestIsQuestionOnScreen(t *testing.T) {
 		"claude-idle-placeholder.ansi.txt":   false,
 		"claude-trust-folder.txt":            false,
 		"claude-model-picker.txt":            false,
+
+		"claude-2.1.341-question.ansi.txt":              true,
+		"claude-2.1.341-question-narrow.ansi.txt":       true,
+		"claude-2.1.341-question-low.ansi.txt":          true,
+		"claude-2.1.341-question-tabs.ansi.txt":         true,
+		"claude-2.1.341-question-review.ansi.txt":       true,
+		"claude-2.1.341-question-multi.ansi.txt":        true,
+		"claude-2.1.341-question-multi-submit.ansi.txt": true,
+		"claude-2.1.341-question-other.ansi.txt":        true,
+		"claude-2.1.341-question-plan-mode.ansi.txt":    true,
+		"claude-2.1.341-idle-placeholder.ansi.txt":      false,
+		"claude-2.1.341-turn-done.ansi.txt":             false,
+		"claude-2.1.341-trust.ansi.txt":                 false,
+		"claude-2.1.341-imports.ansi.txt":               false,
+		"claude-2.1.341-permission.ansi.txt":            false,
+		"claude-2.1.341-plan.ansi.txt":                  false,
+		"claude-2.1.341-model-picker.ansi.txt":          false,
+		"claude-2.1.341-effort-dialog.ansi.txt":         false,
+		"claude-2.1.341-login-method.ansi.txt":          false,
+		"claude-2.1.341-switch-model-confirm.ansi.txt":  false,
 	} {
-		if got := IsQuestionOnScreen(fixture(t, name)); got != want {
+		if got := IsQuestionOnScreen(StripANSI(fixture(t, name))); got != want {
 			t.Errorf("%s: got %v", name, got)
 		}
 	}
@@ -146,6 +166,58 @@ func TestIsQuestionOnScreen(t *testing.T) {
 	idle := strings.Replace(fixture(t, "claude-ask-answered-idle.txt"), "● done", "● Enter to select · ↑/↓ to navigate · Esc to cancel", 1)
 	if IsQuestionOnScreen(idle) {
 		t.Error("a quoted footer reads as the dialog")
+	}
+}
+
+// A lone multi-select of Claude Code 2.1.341 ends on its Submit row: no digit of a review screen after it, which would
+// take the first option's tick off again.
+func TestALoneMultiSelectIsSentByItsSubmitRow(t *testing.T) {
+	steps := func(file string, shapes []QuestionShape, choices ...QuestionChoice) [][]string {
+		ReadSubmitRow(shapes, StripANSI(fixture(t, file)))
+		return flat(shapes, choices)
+	}
+	const now = "claude-2.1.341-question-multi.ansi.txt"
+	if got, want := steps(now, []QuestionShape{multi(3)}, pick(0, 2)), [][]string{{"1", "3", "Right", "Enter"}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("picked: %v, want %v", got, want)
+	}
+	got, want := steps(now, []QuestionShape{multi(3)}, choice([]int{0}, "own")), [][]string{{"1", "Down", "Down", "Down", `"own"`, "Down", "Enter"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("with a text: %v, want %v", got, want)
+	}
+	// The dialog of before, and a call of several questions, end with the review screen.
+	old := flat([]QuestionShape{multi(3)}, []QuestionChoice{pick(0, 2)})
+	if got := steps("claude-ask-preview-question.txt", []QuestionShape{multi(3)}, pick(0, 2)); !reflect.DeepEqual(got, old) {
+		t.Errorf("the old dialog: %v, want %v", got, old)
+	}
+	two := flat([]QuestionShape{single(2), multi(3)}, []QuestionChoice{pick(0), pick(1)})
+	if got := steps("claude-2.1.341-question-tabs.ansi.txt", []QuestionShape{single(2), multi(3)}, pick(0), pick(1)); !reflect.DeepEqual(got, two) {
+		t.Errorf("two questions: %v, want %v", got, two)
+	}
+}
+
+func TestLeaveQuestionKey(t *testing.T) {
+	for file, want := range map[string]string{
+		"claude-2.1.341-question.ansi.txt":         "Escape",
+		"claude-2.1.341-question-review.ansi.txt":  "Escape",
+		"claude-ask-preview-question.txt":          "Down",
+		"claude-2.1.341-trust.ansi.txt":            "",
+		"claude-2.1.341-permission.ansi.txt":       "",
+		"claude-2.1.341-idle-placeholder.ansi.txt": "",
+	} {
+		key, last := LeaveQuestionKey(StripANSI(fixture(t, file)))
+		if key != want || last != (want == "Escape") {
+			t.Errorf("%s: %q, last %v; want %q", file, key, last, want)
+		}
+	}
+}
+
+func TestImportsDeclineKeys(t *testing.T) {
+	plain := StripANSI(fixture(t, "claude-2.1.341-imports.ansi.txt"))
+	if got := ImportsDeclineKeys(plain); !reflect.DeepEqual(got, []string{"Enter"}) {
+		t.Errorf("%v", got)
+	}
+	if got := ImportsDeclineKeys(StripANSI(fixture(t, "claude-2.1.341-trust.ansi.txt"))); got != nil {
+		t.Errorf("the trust dialog: %v", got)
 	}
 }
 
@@ -179,6 +251,11 @@ func TestWaitForQuestionGone(t *testing.T) {
 func TestIsInstantAnswer(t *testing.T) {
 	if !IsInstantAnswer([]QuestionShape{single(3)}) || IsInstantAnswer([]QuestionShape{multi(3)}) || IsInstantAnswer([]QuestionShape{single(3), single(3)}) {
 		t.Error("only one single-choice question answers at once")
+	}
+	withSubmit := multi(3)
+	withSubmit.SubmitRow = true
+	if !IsInstantAnswer([]QuestionShape{withSubmit}) {
+		t.Error("a multi-select with a Submit row answers at once")
 	}
 }
 

@@ -303,6 +303,60 @@ func (s *service) designNotify(r *http.Request, body any) (int, any, http.Header
 	return s.agentNotify(r, body, s.cfg.DesignReaderPath, "design")
 }
 
+// dotNotify: the hub's Metis tells the person something (a reminder, an important message). It goes to every device but
+// the one the person looks at the app on now, where the page rings itself: a computer left open must not keep a reminder
+// from the phone.
+func (s *service) dotNotify(r *http.Request, body any) (int, any, http.Header) {
+	if !s.cfg.MachineAgent(r) {
+		return answer(r, http.StatusForbidden, errorBody("Forbidden"), nil)
+	}
+	if r.Method != http.MethodPost {
+		return http.StatusMethodNotAllowed, nil, http.Header{"Allow": {"POST"}}
+	}
+	text := func(k string, max int) string {
+		v, _ := getOr(body, k).(string)
+		return push.Clip(v, max)
+	}
+	title, detail, tag := text("title", 120), text("body", 240), text("tag", 120)
+	if title == "" {
+		title = "Метис"
+	}
+	if detail == "" || tag == "" {
+		return answer(r, 400, errorBody("The body and the tag are required"), nil)
+	}
+	msg := push.Message{Kind: "dot", Title: title, Body: detail, ConversationTitle: title, Detail: detail, Provider: "claude",
+		Tag: s.cfg.TagPrefix + tag, At: s.now().UnixMilli(), URL: s.cfg.DotPath}
+	visible := s.cfg.Push.Store.Visible()
+	var away []push.Subscription
+	for _, sub := range s.cfg.Push.Store.Subscriptions() {
+		if sub.DeviceID == "" || !visible[sub.DeviceID] {
+			away = append(away, sub)
+		}
+	}
+	return answer(r, 200, jsvalue.NewObject("sent", float64(s.sendAll(away, msg))), nil)
+}
+
+// sendAll pushes msg to subs, drops the subscriptions that are gone and returns how many took it.
+func (s *service) sendAll(subs []push.Subscription, msg push.Message) int {
+	sent := 0
+	for _, sub := range subs {
+		status, err := s.cfg.Push.Send(sub, msg)
+		if err != nil {
+			s.log("warn", "web push failed", "err", err.Error())
+		}
+		if status == http.StatusNotFound || status == http.StatusGone {
+			if err := s.cfg.Push.Store.Remove(sub.Endpoint); err != nil {
+				s.log("warn", "push subscription not removed", "err", err.Error())
+			}
+			continue
+		}
+		if err == nil {
+			sent++
+		}
+	}
+	return sent
+}
+
 // hasDotDotSegment: some path segment is exactly "..". A file named a..b is not a traversal.
 func hasDotDotSegment(v string) bool {
 	for _, seg := range strings.FieldsFunc(v, func(r rune) bool { return r == '/' || r == '\\' }) {

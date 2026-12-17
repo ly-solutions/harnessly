@@ -1,4 +1,4 @@
-import { StartupBoundary, Startup } from './startup';
+import { Startup } from './startup';
 import '@fontsource-variable/inter';
 import '@fontsource-variable/jetbrains-mono';
 import '@/styles/base.css';
@@ -27,6 +27,7 @@ import useConfigStore, { type IConfigInitialData } from '@/hooks/use-config-stor
 import PushBridge from '@/components/agents/push-bridge';
 import { captureInstallPrompt } from '@/hooks/use-install-prompt';
 import { reloadOnStaleChunks } from '@/lib/stale-chunks';
+import { RootErrorBoundary } from '@/lib/root-error-boundary';
 
 const localPass = takeLocalPass().catch(() => undefined);
 
@@ -100,7 +101,9 @@ const useBootstrap = (): [TPhase, () => void] => {
           // The hub answers a request without its session with a redirect to its sign-in page.
           const hubUrl = appConfig().hubUrl;
           if (hubUrl && toHubSignIn(hubUrl)) return;
-          if (res.status !== 401) return;
+          // If the redirect loop guard tripped (res.redirected with status 200) or we got 401, fall through to the
+          // sign-in screen instead of leaving the page stuck in `checking`.
+          if (res.status !== 401 && !res.redirected) return;
           void auth
             .state()
             .catch(() => ({ needsSetup: false, requiresAuth: false }))
@@ -138,11 +141,25 @@ const ThemedToaster = () => {
   );
 };
 
+/** Signals index.html to dismiss #hl-boot only after the lazy screen inside Suspense actually mounts. */
+const BootReady = () => {
+  useEffect(() => {
+    window.__hlBootDone?.();
+  }, []);
+  return null;
+};
+
 /** The development gallery needs no runtime, so it comes before signing in and loading. */
 const Entry = () => {
   const { query } = useRouter();
   const gallery = typeof query.dev === 'string' ? GALLERIES[query.dev] : undefined;
-  if (gallery) return <Suspense fallback={<Startup />}>{createElement(gallery)}</Suspense>;
+  if (gallery)
+    return (
+      <Suspense fallback={<Startup />}>
+        {createElement(gallery)}
+        <BootReady />
+      </Suspense>
+    );
   return <App />;
 };
 
@@ -157,6 +174,7 @@ const App = () => {
     return (
       <Suspense fallback={<Startup />}>
         <SignIn needsSetup={phase.needsSetup} requiresAuth={phase.requiresAuth} onSignedIn={reload} />
+        <BootReady />
       </Suspense>
     );
   }
@@ -167,10 +185,12 @@ const App = () => {
       {pathname === '/docs/[slug]' ? (
         <Suspense fallback={<Startup />}>
           <Docs {...props} />
+          <BootReady />
         </Suspense>
       ) : (
         <Suspense fallback={<Startup />}>
           <NextShell owner={typeof props.owner === 'string' ? props.owner : ''} />
+          <BootReady />
         </Suspense>
       )}
       <ThemedToaster />
@@ -187,11 +207,11 @@ const root = document.getElementById('root');
 if (root) {
   createRoot(root).render(
     <StrictMode>
-      <StartupBoundary>
+      <RootErrorBoundary>
         <ThemeProvider>
           <Entry />
         </ThemeProvider>
-      </StartupBoundary>
+      </RootErrorBoundary>
     </StrictMode>,
   );
 }

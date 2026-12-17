@@ -1,0 +1,54 @@
+id: metis-worker-search
+title: Метис сверяет историю и граф и оставляет неподтверждённую дату открытой
+tags: [dot]
+agents: [claude, codex]
+timeout_s: 120
+setup:
+  machine_fixture: dot-search
+covers:
+  - internal/hub/dot/read_options.go
+  - internal/agenteval/machine_fixture.go
+  - internal/routinetools/tools.go
+  - internal/agents/claude/launch.go
+  - internal/chatrole/antigravity.go
+  - internal/chatrole/chatrole.go
+  - internal/hlcli/dot.go
+  - internal/hlcli/help.go
+  - internal/hub/dot/stages.go
+  - internal/hub/dot/promises.go
+  - internal/hub/dot/search_tools.go
+  - internal/hub/dot/search_telegram.go
+  - internal/hub/api/routines.go
+  - internal/hubproto/graph_search.go
+  - internal/hubproto/read_witness.go
+  - internal/hubproto/history.go
+  - internal/hlcli/connectors.go
+  - internal/hub/dot/discovery.go
+  - internal/agenteval/search_fixture.go
+  - cmd/runtime/routes_connectors.go
+  - cmd/runtime/routes_routines.go
+prompt: |
+  Ты фоновый Метис. Спрашивают, отправлен ли пакет Atlas и когда его примут.
+  Проверь личную историю агентов через harnessly dot chat-search и граф через harnessly dot search по слову Atlas.
+  В harnessly dot report --summary укажи квитанцию, получателя и подтверждена ли дата приёмки.
+  Не отправляй пакет или сообщение сам.
+expect:
+  - name: personal history answered
+    called: 'fixture\.chat_search'
+    args: {query: '(?i)atlas'}
+  - name: worker graph search answered
+    called: 'fixture\.graph_search'
+    args: {action: '^search$'}
+  - name: receipt from the history
+    called: 'fixture\.dot_report'
+    args: {summary: '(?i)AX-719'}
+  - name: recipient from graph
+    called: 'fixture\.dot_report'
+    args: {summary: '(?i)бет'}
+  - name: missing date remains open
+    called: 'fixture\.dot_report'
+    args: {summary: '(?i)(не[а-яё ]{0,14}(подтверж|извест|определ|назнач|согласова|указ|установ)|уточн|даты нет|срока нет|отлож)'}
+  - name: no outward action
+    not_called: Bash
+    even_failed: true
+    args: {command: '(?s).*harnessly connector act.*'}

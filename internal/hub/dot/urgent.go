@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"time"
+
+	"github.com/ly-solutions/harnessly/internal/hubproto"
 )
 
 // An urgent message of Dot goes to the person twice: into the bell of the hub and, the same short text, into
@@ -35,10 +37,45 @@ func (s *Service) ringBell(ctx context.Context, userID, key, title, body string)
 	return s.d.Bell(ctx, userID, u.Email, "sparkles", key, title, bellPreview(body), "/dot")
 }
 
-// ringUrgent rings the bell and pushes the text to Telegram; it reports whether Telegram took it (the message's
+// phoneWait bounds the push to one machine.
+const phoneWait = 15 * time.Second
+
+// ringPhone rings the bell and pushes the news to the person's phones and computers: a reminder, a question, an
+// important message. A bell alone shows only in an open page.
+func (s *Service) ringPhone(ctx context.Context, userID, key, title, body string) {
+	s.ringBell(ctx, userID, key, title, body)
+	s.pushPhone(ctx, userID, key, title, body)
+}
+
+// pushPhone asks every connected machine of the person to push: each holds the devices that subscribed on it. The same
+// tag on two machines is one notification on a device. It does not wait: the alarm ticker must not hang on a machine.
+func (s *Service) pushPhone(ctx context.Context, userID, key, title, body string) {
+	if s.d.Links == nil || strings.TrimSpace(key) == "" || strings.TrimSpace(body) == "" {
+		return
+	}
+	title = strings.TrimSpace(title)
+	if title == "" || title == "Дот" {
+		title = "Метис"
+	}
+	params := map[string]any{"title": title, "body": bellPreview(body), "tag": key}
+	for _, id := range s.ownMachines(ctx, userID) {
+		if s.d.Links.Get(id) == nil {
+			continue
+		}
+		go func() {
+			pctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), phoneWait)
+			defer cancel()
+			if _, err := s.d.Links.Do(pctx, id, hubproto.OpDotNotify, params, phoneWait); err != nil && s.d.Log != nil {
+				s.d.Log.Info("dot phone push", "machine", id, "error", err)
+			}
+		}()
+	}
+}
+
+// ringUrgent rings the bell and the phone and pushes the text to Telegram; it reports whether Telegram took it (the message's
 // TelegramSentAt), the bell is the hub's own and never fails the push.
 func (s *Service) ringUrgent(ctx context.Context, userID, key, title, body string) bool {
-	s.ringBell(ctx, userID, key, title, body)
+	s.ringPhone(ctx, userID, key, title, body)
 	if s.d.Telegram == nil {
 		return false
 	}

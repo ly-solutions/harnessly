@@ -9,9 +9,9 @@ const PANE_FADE_MS = 180;
 const SHEET_EXIT_MS = 300;
 
 /** The scroll box of the chat and the field centre in the stage: they go half the way, as the window does in the sidebar's slide. */
-const CENTRED = '.hx-feed, .hx-dock, .hx-hello';
+const CENTRED = '.hx-feed, .hx-dock, .hx-hello, .hx-chat-terminal .hx-term__inner';
 /** The column at the stage's top right keeps its distance from the pane's edge: it goes the whole way. */
-const BESIDE = '.hx-side';
+const BESIDE = '.hx-col, .hx-side';
 /** The header's buttons that stay (the bell, a new chat) stand at the pane's edge as it moves. */
 const HEADER_END = '.hx-header__end';
 
@@ -46,17 +46,14 @@ interface Slide {
   finished: boolean;
 }
 
-/** Animate the previous layout, then let the chat occupy its new width once. */
+/** Commit the new width once. Invert the shift before paint, then move only composited layers. */
 const usePaneMotion = (
   pane: RefObject<HTMLElement | null>,
   open: boolean,
   geometry: RefObject<PaneGeometry>,
-  layoutOpen: boolean,
-  delayedLayout: boolean,
   onSettled: (open: boolean) => void,
 ): void => {
   const previous = useRef(open);
-  const frame = useRef(0);
   const running = useRef<Slide | null>(null);
 
   useLayoutEffect(() => {
@@ -64,7 +61,6 @@ const usePaneMotion = (
     previous.current = open;
     const paneEl = pane.current;
     const stage = paneEl?.closest<HTMLElement>('.hx-main__body');
-    cancelAnimationFrame(frame.current);
     const cancel = (slide: Slide | null) => {
       slide?.pane.animation.cancel();
       slide?.chat.forEach(({ animation }) => animation.cancel());
@@ -79,78 +75,67 @@ const usePaneMotion = (
     }
 
     const away = paneEl.dataset.max === 'true' && wideSpan > 0 ? wideSpan : span;
-    const moving = running.current !== null && !running.current.finished;
-    paneEl.setAttribute('data-panim', open && !moving ? 'pending' : 'true');
-    frame.current = requestAnimationFrame(() => {
-      paneEl.setAttribute('data-panim', 'true');
-      const current = running.current;
-      const sliding = current !== null && !current.finished;
-      const paneFrom = sliding ? position(current.pane) : open ? away : 0;
-      const parts = Array.from(
-        stage.querySelectorAll<HTMLElement>(`${CENTRED}, ${BESIDE}, ${HEADER_END}`),
-        (el) => {
-          const motion = sliding ? current.chat.get(el) : undefined;
-          const now = motion ? position(motion) : 0;
-          const shift = (el.matches(CENTRED) ? 0.5 : 1) * span;
-          const from = delayedLayout ? now : now + (open ? shift : -shift);
-          const to = delayedLayout && layoutOpen !== open ? (open ? -shift : shift) : 0;
-          return { el, from, to };
+    paneEl.setAttribute('data-panim', 'true');
+    const current = running.current;
+    const sliding = current !== null && !current.finished;
+    const paneFrom = sliding ? position(current.pane) : open ? away : 0;
+    const parts = Array.from(stage.querySelectorAll<HTMLElement>(`${CENTRED}, ${BESIDE}, ${HEADER_END}`))
+      .filter(
+        (el) => !el.closest('.hx-pane, .hx-site__chat') && !(el.matches('.hx-side') && el.closest('.hx-col')),
+      )
+      .map((el) => {
+        const motion = sliding ? current.chat.get(el) : undefined;
+        const now = motion ? position(motion) : 0;
+        const shift = (el.matches(CENTRED) ? 0.5 : 1) * span;
+        const from = now + (open ? shift : -shift);
+        const to = 0;
+        return { el, from, to };
+      });
+    cancel(current);
+    const timing: KeyframeAnimationOptions = {
+      duration: SIDE_MOTION_MS,
+      easing: SIDE_MOTION_EASING,
+      fill: 'both',
+    };
+    const chat = new Map(
+      parts.map(({ el, from, to }) => [
+        el,
+        {
+          from,
+          to,
+          animation: el.animate([{ translate: `${from}px 0` }, { translate: `${to}px 0` }], timing),
         },
-      );
-      cancel(current);
-      const timing: KeyframeAnimationOptions = {
-        duration: SIDE_MOTION_MS,
-        easing: SIDE_MOTION_EASING,
-        fill: 'both',
-      };
-      const chat = new Map(
-        parts.map(({ el, from, to }) => [
-          el,
-          {
-            from,
-            to,
-            animation: el.animate([{ translate: `${from}px 0` }, { translate: `${to}px 0` }], timing),
-          },
-        ]),
-      );
-      const paneTo = open ? 0 : away;
-      const slide: Slide = {
-        pane: {
-          from: paneFrom,
-          to: paneTo,
-          animation: paneEl.animate(
-            [{ transform: `translateX(${paneFrom}px)` }, { transform: `translateX(${paneTo}px)` }],
-            timing,
-          ),
-        },
-        chat,
-        finished: false,
-      };
-      running.current = slide;
-      void slide.pane.animation.finished.then(
-        () => {
-          if (running.current !== slide) return;
-          slide.finished = true;
-          paneEl.removeAttribute('data-panim');
-          if (open) slide.pane.animation.cancel();
-          if (!delayedLayout || layoutOpen === open) {
-            chat.forEach(({ animation }) => animation.cancel());
-          }
-          onSettled(open);
-        },
-        () => undefined,
-      );
-    });
-  }, [open, pane, geometry, layoutOpen, delayedLayout, onSettled]);
-
-  useLayoutEffect(() => {
-    const slide = running.current;
-    if (slide?.finished) slide.chat.forEach(({ animation }) => animation.cancel());
-  }, [layoutOpen]);
+      ]),
+    );
+    const paneTo = open ? 0 : away;
+    const slide: Slide = {
+      pane: {
+        from: paneFrom,
+        to: paneTo,
+        animation: paneEl.animate(
+          [{ transform: `translateX(${paneFrom}px)` }, { transform: `translateX(${paneTo}px)` }],
+          timing,
+        ),
+      },
+      chat,
+      finished: false,
+    };
+    running.current = slide;
+    void slide.pane.animation.finished.then(
+      () => {
+        if (running.current !== slide) return;
+        slide.finished = true;
+        paneEl.removeAttribute('data-panim');
+        if (open) slide.pane.animation.cancel();
+        chat.forEach(({ animation }) => animation.cancel());
+        onSettled(open);
+      },
+      () => undefined,
+    );
+  }, [open, pane, geometry, onSettled]);
 
   useLayoutEffect(
     () => () => {
-      cancelAnimationFrame(frame.current);
       const slide = running.current;
       slide?.pane.animation.cancel();
       slide?.chat.forEach(({ animation }) => animation.cancel());

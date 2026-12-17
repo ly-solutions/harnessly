@@ -84,6 +84,8 @@ export interface IDotRailProps {
   rail: IDotRail | null;
   routines: IDotRoutine[];
   runs: IDotRoutineRun[];
+  /** The routines could not be read: said so, never «no routines». */
+  routinesFailed?: boolean;
   selectedDate?: string | null;
   onChangeDate?: (date: string | null) => void;
   onOpenMessage: (messageId: string) => void;
@@ -251,6 +253,7 @@ export function DotRail({
   rail,
   routines,
   runs,
+  routinesFailed = false,
   selectedDate,
   onChangeDate,
   onOpenMessage,
@@ -886,7 +889,9 @@ export function DotRail({
           </button>
           <div className="hx-dot-rw__b" inert={folded.cron || undefined}>
             {cronCards.length === 0 && cronGroups.length === 0 ? (
-              <p className="hx-dot-rw__q">Регулярных задач пока нет</p>
+              <p className="hx-dot-rw__q">
+                {routinesFailed ? 'Не удалось загрузить регулярные задачи' : 'Регулярных задач пока нет'}
+              </p>
             ) : (
               <div className="hx-dot-crv" ref={crvRef} data-hist={crHist || undefined}>
                 <div className="hx-dot-crv__track">

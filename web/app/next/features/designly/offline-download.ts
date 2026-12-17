@@ -59,10 +59,11 @@ export function offlineDownload(machine: MachineId, artifact: string, title: str
   return [
     {
       id: 'offline-copy',
+      jobKey: JSON.stringify([machine, artifact, 'offline-copy']),
       icon: 'download',
       label: t('next.offline.save'),
       pick: () =>
-        void save(machine, artifact, title).catch((e) => toast(String(e.message ?? e), { tone: 'error' })),
+        save(machine, artifact, title).catch((e) => toast(String(e.message ?? e), { tone: 'error' })),
     },
   ];
 }

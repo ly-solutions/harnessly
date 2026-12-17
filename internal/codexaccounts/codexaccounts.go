@@ -65,6 +65,12 @@ func (s *Store) folder(id string) string { return filepath.Join(s.Dir, "codex-ac
 // wherever a path is told apart by that name.
 func (s *Store) Home(id string) string { return filepath.Join(s.folder(id), ".codex") }
 
+// IsAccountHome recognizes only a single managed sign-in under this store.
+func (s *Store) IsAccountHome(home string) bool {
+	id := filepath.Base(filepath.Dir(home))
+	return idRe.MatchString(id) && home == s.Home(id)
+}
+
 // AuthFile is the auth.json of an account.
 func (s *Store) AuthFile(id string) string { return filepath.Join(s.Home(id), "auth.json") }
 
@@ -185,6 +191,9 @@ func (s *Store) SetMain(id string) error {
 // Remove forgets an account and takes its home away: its sign-in, its sessions and its copies of the settings. The
 // main home has nothing of it.
 func (s *Store) Remove(id string) error {
+	if !idRe.MatchString(id) {
+		return ErrNotFound
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	list, err := s.read()
@@ -198,7 +207,12 @@ func (s *Store) Remove(id string) error {
 	if err := s.write(slices.Delete(list, i, i+1)); err != nil {
 		return err
 	}
-	return os.RemoveAll(s.folder(id))
+	root, err := os.OpenRoot(s.Dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return root.RemoveAll(filepath.Join("codex-accounts", id))
 }
 
 // Sync copies the settings of the main home into an account's home: each as the main home has it now, and none the

@@ -95,6 +95,15 @@
     <meta name="color-scheme" content="light dark" />
     <title>harnessly</title>
     <script>
+      // Decide before the browser can paint the generic mark on a streamed navigation.
+      (function () {
+        // A direct design URL starts here, before React or the editor bundle can draw.
+        var initialPath = location.pathname;
+        var base = new URL(document.baseURI).pathname.replace(/\/$/, '');
+        var route = initialPath.indexOf(base + '/') === 0 ? initialPath.slice(base.length) : initialPath;
+        var sinopia = /^\/(?:designly|design(?:ly)?\/[a-z0-9][a-z0-9-]{0,62})\/?$/.test(route);
+        if (sinopia) document.documentElement.setAttribute('data-sinopia-boot', '');
+      })();
       // The stored theme and palette before the first paint, so a dark page does not flash light.
       try {
         var m = localStorage.getItem('hl-theme');
@@ -134,6 +143,10 @@
       html:has(#hl-boot:not(.out)) body {
         background: var(--b-bg, inherit);
       }
+      html[data-sinopia-boot] #hl-boot:not(.failed) .b-stage,
+      #hl-boot[data-sinopia]:not(.failed) .b-stage {
+        display: none;
+      }
       #hl-boot .b-stage {
         position: relative;
         display: grid;
@@ -152,7 +165,7 @@
         animation: hl-b-breathe 3.6s ease-in-out infinite;
         pointer-events: none;
       }
-      #hl-boot svg {
+      #hl-boot .b-stage > svg {
         position: relative;
         width: 92px;
         height: auto;
@@ -192,9 +205,43 @@
         visibility: hidden;
         pointer-events: none;
       }
-      #hl-boot.out svg {
+      #hl-boot.out .b-stage > svg {
         transform: scale(1.06);
         transition: transform 0.32s ease;
+      }
+      #hl-boot .b-fail {
+        display: none;
+        flex-direction: column;
+        align-items: center;
+        gap: 10px;
+        max-width: 300px;
+        text-align: center;
+        color: var(--b-ink);
+        font:
+          14px/1.45 system-ui,
+          -apple-system,
+          BlinkMacSystemFont,
+          'Segoe UI',
+          sans-serif;
+      }
+      #hl-boot.failed .b-bar {
+        display: none;
+      }
+      #hl-boot.failed .b-fail {
+        display: flex;
+      }
+      #hl-boot .b-retry {
+        margin-top: 4px;
+        padding: 8px 16px;
+        border: 0;
+        border-radius: 10px;
+        background: var(--b-ink);
+        color: var(--b-bg);
+        font:
+          600 14px/1 system-ui,
+          -apple-system,
+          sans-serif;
+        cursor: pointer;
       }
       @keyframes hl-b-in {
         from {
@@ -246,6 +293,40 @@
     </style>
   </head>
   <body>
+    <template id="sinopia-start">
+      <!--sinopia-motion-->
+      <style>
+        #hl-boot[data-sinopia]:not(.failed) {
+          background: var(--hx-bg-window, #fff);
+        }
+        .dark #hl-boot[data-sinopia]:not(.failed) {
+          background: var(--hx-bg-window, #161619);
+        }
+        #hl-boot.failed .hx-launch {
+          display: none;
+        }
+        #hl-boot .hx-launch {
+          --hx-fg-1: var(--b-ink);
+          --hx-fg-2: #696974;
+          position: absolute;
+          inset: 0;
+          font-family: 'Inter Variable', Inter, system-ui, sans-serif;
+        }
+        .dark #hl-boot .hx-launch {
+          --hx-fg-2: #b6b6c1;
+        }
+        #hl-boot .hx-launch__center {
+          box-sizing: border-box;
+        }
+      </style>
+      <div class="hx-launch" data-app="designly">
+        <div class="hx-launch__center">
+          <div class="hx-launch__art" aria-hidden="true"><!--sinopia-art--></div>
+          <div class="hx-launch__title">Sinopia <span>Studio</span></div>
+          <div class="hx-launch__status">Opening app…</div>
+        </div>
+      </div>
+    </template>
     <div id="hl-boot" aria-hidden="true">
       <div class="b-stage">
         <div class="b-glow"></div>
@@ -258,28 +339,104 @@
           <circle class="b-dot" cx="715.6" cy="668" r="44.2" />
         </svg>
         <div class="b-bar"></div>
+        <div class="b-fail" role="alert">
+          <div class="b-msg">Не удалось загрузить приложение</div>
+          <button type="button" class="b-retry" id="hl-boot-retry">Обновить</button>
+        </div>
       </div>
     </div>
     <div id="root"></div>
     <script>
-      // The boot screen leaves when the app has drawn its first element into #root (the sign-in, the shell, the docs).
+      // The boot screen leaves when the app explicitly signals it has mounted a screen (__hlBootDone).
+      // If a script fails to load or the app does not mount in time, show a reload action instead of a blank screen (HRN-2199).
       (function () {
         var boot = document.getElementById('hl-boot');
-        var root = document.getElementById('root');
-        if (!boot || !root) return;
-        var done = function () {
-          if (!root.firstElementChild) return false;
-          obs.disconnect();
+        if (!boot) return;
+        var initialPath = location.pathname;
+        var sinopia = document.documentElement.hasAttribute('data-sinopia-boot');
+        var started = performance.now();
+        if (sinopia) {
+          var template = document.getElementById('sinopia-start');
+          boot.appendChild(template.content.cloneNode(true));
+          boot.dataset.sinopia = '';
+          var config = {};
+          var language;
+          try {
+            config = JSON.parse(document.querySelector('meta[name="hl-config"]').content || '{}');
+            language = localStorage.getItem('hl:language');
+          } catch (e) {}
+          if (config.designName && config.designName !== 'Sinopia Studio')
+            boot.querySelector('.hx-launch__title').textContent = config.designName;
+          if (/^ru/i.test(language || config.locale || navigator.language))
+            boot.querySelector('.hx-launch__status').textContent = 'Открываем приложение…';
           requestAnimationFrame(function () {
+            started = performance.now();
+          });
+        }
+        document.documentElement.removeAttribute('data-sinopia-boot');
+        var finished = false;
+        var showFail = function () {
+          if (finished) return;
+          var ru =
+            (document.documentElement.lang || navigator.language || '').toLowerCase().indexOf('ru') === 0;
+          var msg = boot.querySelector('.b-msg');
+          var btn = document.getElementById('hl-boot-retry');
+          if (msg) msg.textContent = ru ? 'Не удалось загрузить приложение' : 'Failed to load the app';
+          if (btn) btn.textContent = ru ? 'Обновить' : 'Reload';
+          boot.classList.add('failed');
+        };
+        var timer = setTimeout(showFail, 12000);
+        var onErr = function (ev) {
+          var t = ev && ev.target;
+          if (t && t.tagName === 'SCRIPT') showFail();
+        };
+        window.addEventListener('error', onErr, true);
+        var retry = document.getElementById('hl-boot-retry');
+        if (retry) {
+          retry.addEventListener('click', function () {
+            var reload = function () {
+              location.reload();
+            };
+            if (typeof caches !== 'undefined') {
+              caches
+                .keys()
+                .then(function (ks) {
+                  return Promise.all(
+                    ks.map(function (k) {
+                      return caches.delete(k);
+                    }),
+                  );
+                })
+                .then(reload, reload);
+            } else {
+              reload();
+            }
+          });
+        }
+        window.__hlBootDone = function () {
+          if (finished) return;
+          finished = true;
+          clearTimeout(timer);
+          window.removeEventListener('error', onErr, true);
+          // A reload can pass through several waits (machine, bundle, board).
+          // Keep the original SVG mounted throughout, without hiding failures or slow-load help.
+          requestAnimationFrame(function dismissWhenReady() {
+            if (sinopia && initialPath === location.pathname && !boot.classList.contains('failed')) {
+              var elapsed = performance.now() - started;
+              var pending = document.querySelector(
+                '#root [data-sinopia-loading], #root .hx-launch[data-app="designly"]',
+              );
+              if (elapsed < 800 || (elapsed < 8000 && pending)) {
+                setTimeout(dismissWhenReady, 40);
+                return;
+              }
+            }
             boot.classList.add('out');
             setTimeout(function () {
               boot.remove();
             }, 400);
           });
-          return true;
         };
-        var obs = new MutationObserver(done);
-        obs.observe(root, { childList: true });
       })();
     </script>
     <script type="module" src="./app/main.tsx"></script>

@@ -511,7 +511,7 @@ func TestReadOnlyRunFailsOverFromCodexExecToAntigravity(t *testing.T) {
 	}
 	if len(l.calls) != 1 || l.calls[0]["provider"] != hubproto.ProviderAntigravity ||
 		l.calls[0]["model"] != "gemini-4-hydrogen-medium" ||
-		!strings.HasPrefix(l.calls[0]["prompt"].(string), codexRunPrompt) {
+		!strings.HasPrefix(l.calls[0]["prompt"].(string), sandboxReportPrompt) {
 		t.Fatalf("first dispatch = %+v, want antigravity gemini-4-hydrogen-medium", l.calls)
 	}
 	// Antigravity fails with agy_failed -> hub holds antigravity on m1 and defers retry.
@@ -539,7 +539,31 @@ func TestWorkerRoutesGeminiRoutinePrefersAntigravity(t *testing.T) {
 		t.Fatalf("gemini carbon tier = %q, want fast", tier)
 	}
 	tier, _ = workerTierAndModel(WorkerRun{TriggerKind: triggerRoutine, PromptContext: `{"model":"gemini-4-neon-high"}`})
-	if tier != "smart" {
-		t.Fatalf("gemini neon high tier = %q, want smart", tier)
+	if tier != "strong" {
+		t.Fatalf("gemini neon high tier = %q, want strong", tier)
+	}
+}
+
+func TestWorkerRoutesSortAnywhereAndWorkOnClaude(t *testing.T) {
+	for _, typ := range []string{"chat.message", "feed.item"} {
+		r := WorkerRun{TriggerKind: TriggerDelta, PromptContext: `{"eventId":"e1","type":"` + typ + `"}`}
+		if got := workerRoutes(r); got[0] != "antigravity" {
+			t.Fatalf("%s sort routes = %v", typ, got)
+		}
+		r.PromptContext = `{"eventId":"e1","stage":"work","type":"` + typ + `"}`
+		if got := workerRoutes(r); got[0] != "claude" {
+			t.Fatalf("%s work routes = %v", typ, got)
+		}
+	}
+}
+
+func TestDigitsOfIdentifierAreNotNumbers(t *testing.T) {
+	ok := dotreport.Item{Text: "Заказ ace47e02, пишет Astro", Quote: "верните деньги"}
+	if why := uncheckedItem(ok, "верните деньги"); why != "" {
+		t.Fatal(why)
+	}
+	bad := dotreport.Item{Text: "Требует 1500 рублей", Quote: "верните деньги"}
+	if uncheckedItem(bad, "верните деньги") == "" {
+		t.Fatal("an unsourced number passed")
 	}
 }

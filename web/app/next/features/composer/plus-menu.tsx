@@ -80,6 +80,7 @@ export interface IPlusMenuHandle {
 
 interface IPlusMenuProps {
   ref?: Ref<IPlusMenuHandle>;
+  automation?: { active: boolean; toggle: () => void };
   contexts: ComposerContext[];
   /** The files the person picked; the pickers are in this component, so they stay in the page while the menu closes. */
   onFiles: (files: File[]) => void;
@@ -99,6 +100,7 @@ interface IPlusMenuProps {
 
 const PlusMenu = ({
   ref,
+  automation,
   contexts,
   onFiles,
   onContext,
@@ -197,6 +199,16 @@ const PlusMenu = ({
     >
       <Icon name="plus" className="hx-plus-btn__ic" />
     </button>
+  );
+  const automationItem = automation && (
+    <>
+      <div className="hx-plus__label">{t('next.automation.other')}</div>
+      <button type="button" className="hx-plus__item" role="menuitem" onClick={pick(automation.toggle)}>
+        <Icon name="workflow" size="sm" />
+        <span className="hx-plus__name">{t('next.automation.label')}</span>
+        {automation.active && <Icon name="check" size="sm" />}
+      </button>
+    </>
   );
   const contextItems = contexts.map((item) => (
     <button
@@ -401,6 +413,7 @@ const PlusMenu = ({
         </div>
         {placeItems}
         {appsItem}
+        {automationItem}
         <button type="button" className="hx-plus__item" role="menuitem" onClick={pick(onPrompts)}>
           <Icon name="history" size="sm" />
           <span className="hx-plus__name">{t('next.plus.prompts')}</span>
@@ -454,6 +467,7 @@ const PlusMenu = ({
       {placeItems}
       {appsItem}
       <div className="hx-plus__sep" />
+      {automationItem}
       <button type="button" className="hx-plus__item" role="menuitem" onClick={pick(onPrompts)}>
         <Icon name="history" size="sm" />
         <span className="hx-plus__name">{t('next.plus.prompts')}</span>

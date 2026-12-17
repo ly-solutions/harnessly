@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"unicode/utf8"
+
+	"github.com/ly-solutions/harnessly/internal/privatefile"
 )
 
 // Chat is one conversation with ChatGPT, kept whole in its own file on the machine.
@@ -121,10 +123,6 @@ func (c *chats) dropEmpty() {
 
 func (c *chats) path(id string) string { return filepath.Join(c.dir, "chats", id+".json") }
 
-func (c *chats) filePath(chat, file string) string {
-	return filepath.Join(c.dir, "files", chat, file)
-}
-
 // write keeps a chat's file atomically, readable by the runtime's user only. Called with mu held.
 func (c *chats) write(ch *Chat) error {
 	if err := os.MkdirAll(filepath.Join(c.dir, "chats"), 0o700); err != nil {
@@ -138,26 +136,12 @@ func (c *chats) write(ch *Chat) error {
 }
 
 func writeFileAtomic(path string, raw []byte) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
+	root, err := os.OpenRoot(filepath.Dir(path))
 	if err != nil {
 		return err
 	}
-	name := tmp.Name()
-	if err := tmp.Chmod(0o600); err != nil {
-		tmp.Close()
-		os.Remove(name)
-		return err
-	}
-	if _, err := tmp.Write(raw); err != nil {
-		tmp.Close()
-		os.Remove(name)
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		os.Remove(name)
-		return err
-	}
-	return os.Rename(name, path)
+	defer root.Close()
+	return privatefile.Write(root, filepath.Base(path), raw)
 }
 
 func (c *chats) list() []ChatSummary {
@@ -237,21 +221,76 @@ func (c *chats) remove(id string) error {
 	if c.byID[id] == nil {
 		return errNoChat
 	}
-	if err := os.Remove(c.path(id)); err != nil && !os.IsNotExist(err) {
+	if !idRe.MatchString(id) {
+		return errNoChat
+	}
+	root, err := os.OpenRoot(c.dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	if err := root.Remove(filepath.Join("chats", id+".json")); err != nil && !os.IsNotExist(err) {
 		return err
 	}
 	delete(c.byID, id)
-	_ = os.RemoveAll(filepath.Join(c.dir, "files", id))
+	_ = root.RemoveAll(filepath.Join("files", id))
 	return nil
+}
+
+func (c *chats) readAttachment(chat, file string) ([]byte, error) {
+	if !idRe.MatchString(chat) || !idRe.MatchString(file) {
+		return nil, os.ErrInvalid
+	}
+	root, err := os.OpenRoot(filepath.Join(c.dir, "files"))
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	info, err := root.Lstat(chat)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, os.ErrInvalid
+	}
+	dir, err := root.OpenRoot(chat)
+	if err != nil {
+		return nil, err
+	}
+	defer dir.Close()
+	return dir.ReadFile(file)
 }
 
 // keepFile writes an attachment's bytes next to its chat.
 func (c *chats) keepFile(chat, file string, data []byte) error {
-	dir := filepath.Join(c.dir, "files", chat)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if !idRe.MatchString(chat) || !idRe.MatchString(file) {
+		return os.ErrInvalid
+	}
+	if err := os.MkdirAll(c.dir, 0700); err != nil {
 		return err
 	}
-	return writeFileAtomic(filepath.Join(dir, file), data)
+	base, err := os.OpenRoot(c.dir)
+	if err != nil {
+		return err
+	}
+	defer base.Close()
+	path := filepath.Join("files", chat)
+	if err = base.MkdirAll(path, 0700); err != nil {
+		return err
+	}
+	info, err := base.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return os.ErrInvalid
+	}
+	root, err := base.OpenRoot(path)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return privatefile.Write(root, file, data)
 }
 
 func (c *chats) count() int {
@@ -261,7 +300,17 @@ func (c *chats) count() int {
 }
 
 // dropFile removes an attachment that did not make it into its message.
-func (c *chats) dropFile(chat, file string) { _ = os.Remove(c.filePath(chat, file)) }
+func (c *chats) dropFile(chat, file string) {
+	if !idRe.MatchString(chat) || !idRe.MatchString(file) {
+		return
+	}
+	root, err := os.OpenRoot(c.dir)
+	if err != nil {
+		return
+	}
+	defer root.Close()
+	_ = root.Remove(filepath.Join("files", chat, file))
+}
 
 // titleOf is a chat's first title: the start of the first message on one line.
 func titleOf(text string) string {

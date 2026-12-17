@@ -15,6 +15,20 @@ func setupTriggerFixture(data, kind string) (func(), error) {
 	if kind == "" {
 		return func() {}, nil
 	}
+	if kind == "drive-picker" {
+		// Two isolated local MCP accounts. Selecting options has no
+		// reason to start a scheduler or contact a person's own services.
+		drive, err := setupTriggerFixture(data, "drive")
+		if err != nil {
+			return nil, err
+		}
+		quota, err := setupTriggerFixture(data, "snapshots")
+		if err != nil {
+			drive()
+			return nil, err
+		}
+		return func() { quota(); drive() }, nil
+	}
 	var name, tool, input, items string
 	// down: the source answers the handshake and lists its tools but refuses every call, as one that went away after the
 	// worker started.
@@ -57,6 +71,10 @@ func setupTriggerFixture(data, kind string) (func(), error) {
 		name, tool = "YouTrack", "get_issue"
 		input = `{"type":"object","properties":{"issueId":{"type":"string"}},"required":["issueId"]}`
 		items = `{"idReadable":"HRN-2050","summary":"Выкат наблюдателей","State":"In Progress"}`
+	case "drive":
+		name, tool = "Google Drive", "list_files"
+		input = `{"type":"object","properties":{"folderId":{"type":"string"},"pageSize":{"type":"integer"}}}`
+		items = `{"files":[{"id":"demo-file","name":"Agenda","modifiedTime":"2026-12-09T08:30:00Z"}]}`
 	case "snapshots":
 		name, tool = "Quota monitor", "list_usage_snapshots"
 		input = `{"type":"object","properties":{}}`
@@ -71,6 +89,10 @@ func setupTriggerFixture(data, kind string) (func(), error) {
 		delete(spec, "annotations")
 	}
 	tools := []map[string]any{spec}
+	if kind == "drive" {
+		spec["description"] = "List files by folder with id, name and modifiedTime, most recent edits first"
+		tools = append(tools, map[string]any{"name": "list_comments", "description": "List new file comments with id and createdTime", "inputSchema": json.RawMessage(`{"type":"object","properties":{"fileId":{"type":"string"}}}`), "annotations": map[string]bool{"readOnlyHint": true}})
+	}
 	if kind == "crm" {
 		tools = []map[string]any{
 			{"name": "list_tools", "description": "List CRM tools", "inputSchema": json.RawMessage(`{"type":"object"}`)},
@@ -119,6 +141,8 @@ func setupTriggerFixture(data, kind string) (func(), error) {
 				default:
 					response["error"] = map[string]any{"code": -32602, "message": "fixture refuses this command"}
 				}
+			case kind == "drive" && req.Params.Name == "list_comments":
+				body = json.RawMessage(`{"comments":[{"id":"demo-comment","createdTime":"2026-12-09T08:45:00Z","content":"Please review the agenda"}]}`)
 			case kind == "crm" && req.Params.Name == "list_tools":
 				body = map[string]any{"tools": []any{spec, map[string]any{"name": "upsert_many_opportunities", "description": "Write CRM records", "inputSchema": json.RawMessage(input)}}}
 			case kind == "crm" && req.Params.Name == "execute_tool" && req.Params.Arguments.ToolName == tool,

@@ -169,6 +169,25 @@ func TestChatAboutThisFromTheCard(t *testing.T) {
 	}
 }
 
+// The question of Claude Code 2.1.341, which has no «Chat about this» row: one Esc.
+func TestChatAboutAQuestionWithoutAChatRow(t *testing.T) {
+	r := newRig(t, tui(t, "claude-2.1.341-question.ansi.txt"), Tab{CliState: StateNeedsInput})
+	idle := tui(t, "claude-2.1.341-idle-placeholder.ansi.txt")
+	r.panes.mu.Lock()
+	r.panes.onSend = func(call string) {
+		if call == "keys:Escape" {
+			r.panes.setScreen(idle)
+		}
+	}
+	r.panes.mu.Unlock()
+	if res := r.svc.AnswerQuestion([]byte(`{"session":"` + testSession + `","chat":true}`)); res.Status != 200 {
+		t.Fatalf("answer: %+v", res)
+	}
+	if got := r.panes.sent(); !reflect.DeepEqual(got, []string{"keys:Escape"}) {
+		t.Fatalf("sent %v", got)
+	}
+}
+
 // pictureDriver is an idle Claude pane for a message of pictures alone: once they are pasted, the input line holds their
 // [Image #1] reference until the agent has taken `lost` Enters more than it should.
 type pictureDriver struct {

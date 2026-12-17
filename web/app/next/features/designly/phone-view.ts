@@ -10,9 +10,11 @@ export interface IPhoneView {
   status: boolean;
   /** The page is touched: its hover styles are off and the pointer is a fingertip. */
   touch: boolean;
+  /** A field of the page pressed brings the phone's keyboard up. */
+  keyboard: boolean;
 }
 
-export const PHONE_VIEW_DEFAULT: IPhoneView = { frame: true, status: true, touch: false };
+export const PHONE_VIEW_DEFAULT: IPhoneView = { frame: true, status: true, touch: false, keyboard: true };
 
 const KEY = 'hx-next-phone-view';
 
@@ -25,6 +27,7 @@ export const parsePhoneView = (raw: unknown): IPhoneView => {
     frame: flag(rec.frame, PHONE_VIEW_DEFAULT.frame),
     status: flag(rec.status, PHONE_VIEW_DEFAULT.status),
     touch: flag(rec.touch, PHONE_VIEW_DEFAULT.touch),
+    keyboard: flag(rec.keyboard, PHONE_VIEW_DEFAULT.keyboard),
   };
 };
 

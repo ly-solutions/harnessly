@@ -491,8 +491,8 @@ const steerScenario = async (text: string, name: string) => {
   await startLongTask(`a long task before ${text}`);
   const stop = await watchBubble(text);
   await input.fill(text);
-  // Enter into a working agent goes straight into its turn; the handed row says nothing more.
-  await input.press('Enter');
+  // Explicit steering sends only this message into the working turn.
+  await input.press('Control+Enter');
   await expect(stack.filter({ hasText: text })).toHaveCount(1, { timeout: 8_000 });
   await expect(stack.filter({ hasText: text }).locator('.hx-queue__note')).toHaveCount(0);
   await shot(`${name}-stack`);
@@ -507,20 +507,20 @@ const steerScenario = async (text: string, name: string) => {
   expectSteady(await stop(), 'stack-then-feed');
 };
 
-/** ⌃↵ into the working agent: it stands in the stack till the turn ends, then it is a turn of its own, below. */
+/** Enter into the working agent: it stands in the stack till the turn ends, then it is a turn of its own, below. */
 const queueScenario = async (text: string, name: string) => {
   const { input, stack } = stage();
   await startLongTask(`a long task before ${text}`);
   const stop = await watchBubble(text);
   await input.fill(text);
-  // ⌃↵ is «after the turn»; Enter would hand it into the turn.
-  await input.press('Control+Enter');
+  // Plain Enter waits for the current turn to finish.
+  await input.press('Enter');
   await expect(stack.filter({ hasText: text })).toHaveCount(1, { timeout: 8_000 });
-  // The row is the message, a pencil and a bin: no note, no «Now».
+  // A queued draft can be sent now, edited or removed.
   const row = stack.filter({ hasText: text });
   await expect(row.getByRole('button', { name: 'Edit' })).toBeVisible();
   await expect(row.getByRole('button', { name: 'Remove from the queue' })).toBeVisible();
-  await expect(row.getByRole('button', { name: /Now/ })).toHaveCount(0);
+  await expect(row.getByRole('button', { name: 'Send now' })).toBeVisible();
   await expect(row.locator('.hx-queue__note')).toHaveCount(0);
   await shot(`${name}-stack`);
   await expect(feed().getByText(text, { exact: true })).toHaveCount(1, { timeout: 60_000 });
@@ -545,7 +545,7 @@ test('3c. «right now» while the agent works waits over the field «handed» an
   await steerScenario('steer this', 'steer');
 });
 
-test('3c2. ⌃↵ while the agent works puts the message in the stack; it goes when the turn ends and stands once below the reply, never in between', async () => {
+test('3c2. Enter while the agent works puts the message in the stack; it goes when the turn ends and stands once below the reply, never in between', async () => {
   await queueScenario('then this', 'queue');
 });
 
@@ -1751,8 +1751,19 @@ test('10. a new design opens with its chat; an edit picked on its page goes to t
       (window as unknown as { kept?: boolean }).kept = true;
     });
   await expect.poll(kept).toBe(true);
+  const boardLaunch = section.locator('.hx-site__loading-layer .hx-launch[data-app="designly"]');
   await page.keyboard.press('Control+r');
+  await expect(boardLaunch).toBeVisible();
+  await expect(boardLaunch).toHaveCSS('opacity', '1');
   await expect.poll(kept, { timeout: 15_000 }).toBe(false);
+  await expect(page.frameLocator('.hx-site__iframe').locator('h1')).toBeVisible();
+  await expect(boardLaunch).toHaveCount(0);
+
+  // A browser reload, unlike the editor shortcut, starts with index.html itself.
+  await page.reload({ waitUntil: 'commit' });
+  await expect(page.locator('#hl-boot[data-sinopia] .hx-launch-paper')).toBeVisible();
+  await expect(page.locator('#hl-boot .b-stage')).toBeHidden();
+  await expect(page.locator('#hl-boot')).toHaveCount(0);
   await expect(page.frameLocator('.hx-site__iframe').locator('h1')).toBeVisible();
   const bounds = await section.boundingBox();
   if (!bounds) throw new Error('no site');

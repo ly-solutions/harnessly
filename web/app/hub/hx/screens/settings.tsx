@@ -9,6 +9,7 @@ import { navigate, useLocation } from '../../lib/router';
 import { orgErrorText, refusedAccess } from '../../org/api/errors';
 import { useOrg } from '../../org/context';
 import { kept } from '../../org/hooks';
+import { Picker } from '../picker';
 import { Titles } from '../shell';
 import { LinksSection } from './links-section';
 
@@ -22,7 +23,8 @@ type Loaded = { value: AppsConsent } | { error: string };
 // an administrator's trust; off, only those who manage a tenant connect machines.
 const MemberMachines = () => {
   const { api, shell, refreshShell } = useOrg();
-  const [on, setOn] = useState(shell.org.memberMachines !== false);
+  const [saved, setSaved] = useState<boolean | null>(null);
+  const on = saved ?? shell.org.memberMachines !== false;
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const toggle = () => {
@@ -31,7 +33,7 @@ const MemberMachines = () => {
     setFailed(null);
     api.setMemberMachines(shell.org.slug, !on).then(
       (next) => {
-        setOn(next);
+        setSaved(next);
         setBusy(false);
         refreshShell();
       },
@@ -126,20 +128,17 @@ const DesignProjects = () => {
             </div>
           </div>
           <div>
-            <select
-              className="inp"
-              style={{ width: 220 }}
-              aria-labelledby="design-placement-label"
-              disabled={policy === null || busy}
+            <Picker<NonNullable<DesignPolicy['placement']> | ''>
+              label="Новый проект"
               value={placement}
-              onChange={(e) =>
-                change({ ...policy, placement: (e.target.value || undefined) as DesignPolicy['placement'] })
-              }
-            >
-              <option value="">Как на установке</option>
-              <option value="machine">На машине автора</option>
-              <option value="hub">В хабе</option>
-            </select>
+              disabled={!policy || busy}
+              onChange={(v) => change({ ...policy, placement: v || undefined })}
+              options={[
+                { value: '', label: 'Как на установке' },
+                { value: 'machine', label: 'На машине автора' },
+                { value: 'hub', label: 'В хабе' },
+              ]}
+            />
           </div>
         </div>
         <div className="set" data-busy={busy ? 'true' : undefined}>
@@ -154,20 +153,17 @@ const DesignProjects = () => {
             </div>
           </div>
           <div>
-            <select
-              className="inp"
-              style={{ width: 220 }}
-              aria-labelledby="design-copies-label"
-              disabled={policy === null || busy}
+            <Picker<NonNullable<DesignPolicy['copies']> | ''>
+              label="Копии на машины"
               value={copies}
-              onChange={(e) =>
-                change({ ...policy, copies: (e.target.value || undefined) as DesignPolicy['copies'] })
-              }
-            >
-              <option value="">Как на установке</option>
-              <option value="demand">По запросу</option>
-              <option value="auto">Все доступные</option>
-            </select>
+              disabled={!policy || busy}
+              onChange={(v) => change({ ...policy, copies: v || undefined })}
+              options={[
+                { value: '', label: 'Как на установке' },
+                { value: 'demand', label: 'По запросу' },
+                { value: 'auto', label: 'Все доступные' },
+              ]}
+            />
           </div>
         </div>
       </div>
@@ -300,7 +296,7 @@ const Screen = () => {
                 )}
               </div>
             </div>
-            <MemberMachines />
+            <MemberMachines key={String(shell.org.memberMachines)} />
           </div>
           {loaded && 'error' in loaded && (
             <p className="mut sm" style={{ marginTop: 8 }}>

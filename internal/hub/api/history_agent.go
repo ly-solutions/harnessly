@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"io"
@@ -35,13 +36,17 @@ func (h *Hub) historyOwner(r *http.Request) (store.Machine, string, error) {
 }
 
 func (h *Hub) historyMachines(r *http.Request, person string) ([]string, error) {
-	spaces, err := h.db.S().SpacesByUser(r.Context(), person)
+	return h.historyOwnerMachines(r.Context(), person)
+}
+
+func (h *Hub) historyOwnerMachines(ctx context.Context, person string) ([]string, error) {
+	spaces, err := h.db.S().SpacesByUser(ctx, person)
 	if err != nil {
 		return nil, err
 	}
 	ids := make([]string, 0)
 	for _, space := range spaces {
-		machines, err := h.db.S().MachinesByUser(r.Context(), space.ID, person)
+		machines, err := h.db.S().MachinesByUser(ctx, space.ID, person)
 		if err != nil {
 			return nil, err
 		}
@@ -50,6 +55,18 @@ func (h *Hub) historyMachines(r *http.Request, person string) ([]string, error) 
 		}
 	}
 	return ids, nil
+}
+
+// Use exactly the scope of "dot chat-search --scope mine". No team fallback.
+func (h *Hub) recentOwnerWork(ctx context.Context, owner, query string, from, through time.Time) ([]hubproto.HistorySearchHit, error) {
+	if h.History == nil || owner == "" || query == "" {
+		return nil, nil
+	}
+	machines, err := h.historyOwnerMachines(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+	return history.RecentOwnerReplies(ctx, h.db, owner, machines, query, from, through)
 }
 
 // agentHistoryRead is a browserless, machine-signed page read for the registered person's own central history.
@@ -88,5 +105,56 @@ func (h *Hub) agentHistoryRead(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	httpx.WriteJSON(w, http.StatusOK, hubproto.HistoryPage{MachineID: page.MachineID, Conversation: page.Conversation, Turns: page.Turns, Entries: page.Entries, BeforeTurnID: page.BeforeTurnID, Complete: page.Complete})
+	return nil
+}
+
+func (h *Hub) historyTeamMachines(r *http.Request, person string) ([]string, error) {
+	spaces, err := h.db.S().SpacesByUser(r.Context(), person)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	ids := make([]string, 0)
+	for _, space := range spaces {
+		machines, err := h.db.S().MachinesBySpace(r.Context(), space.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range machines {
+			if m.ID != "" && !seen[m.ID] {
+				seen[m.ID] = true
+				ids = append(ids, m.ID)
+			}
+		}
+	}
+	return ids, nil
+}
+
+// agentHistorySearch searches chat history across the user's own chats and accessible team spaces.
+func (h *Hub) agentHistorySearch(w http.ResponseWriter, r *http.Request) error {
+	if h.History == nil {
+		return httpx.ErrNotFound
+	}
+	_, person, err := h.historyOwner(r)
+	if err != nil {
+		return err
+	}
+	var in hubproto.HistorySearch
+	if err := json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&in); err != nil || in.Query == "" {
+		return httpx.Invalid("query", "Поисковый запрос обязателен")
+	}
+	ownMachines, err := h.historyMachines(r, person)
+	if err != nil {
+		return err
+	}
+	teamMachines, err := h.historyTeamMachines(r, person)
+	if err != nil {
+		return err
+	}
+	res, err := history.SearchScoped(r.Context(), h.db, person, ownMachines, teamMachines, in.Query, in.Scope, in.Limit)
+	if err != nil {
+		return err
+	}
+	httpx.WriteJSON(w, http.StatusOK, res)
 	return nil
 }

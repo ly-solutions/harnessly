@@ -33,7 +33,7 @@ func (s *Service) MachineCall(ctx context.Context, owner, email, machine string,
 	}
 	body := func() (ruleBody, error) {
 		var b ruleBody
-		if len(call.Body) == 0 {
+		if len(call.Body) == 0 || !json.Valid(call.Body) {
 			return b, invalid("Нужно тело задачи")
 		}
 		dec := json.NewDecoder(strings.NewReader(string(call.Body)))
@@ -49,7 +49,7 @@ func (s *Service) MachineCall(ctx context.Context, owner, email, machine string,
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"routines": views, "defaultModel": s.routineModel(Rule{})}, nil
+		return map[string]any{"routines": views, "defaultModel": s.routineModel(Rule{}), "capabilities": s.capabilities(ctx, owner, machine)}, nil
 	case "get":
 		r, err := find()
 		if err != nil {
@@ -104,7 +104,7 @@ func (s *Service) MachineCall(ctx context.Context, owner, email, machine string,
 		if err := s.apply(ctx, &rule, b); err != nil {
 			return nil, err
 		}
-		if err := s.saveRule(ctx, rule); err != nil {
+		if err := s.saveRevision(ctx, rule, b.ExpectedUpdatedAt); err != nil {
 			if strings.Contains(strings.ToLower(err.Error()), "unique") || strings.Contains(strings.ToLower(err.Error()), "duplicate") {
 				return nil, errTaken
 			}
@@ -148,7 +148,7 @@ func (s *Service) MachineCall(ctx context.Context, owner, email, machine string,
 		if limit <= 0 || limit > 100 {
 			limit = 20
 		}
-		runs, err := s.runs(ctx, owner, rule.ID, limit)
+		runs, err := s.routineHistory(ctx, owner, rule.ID, limit)
 		if err != nil {
 			return nil, err
 		}

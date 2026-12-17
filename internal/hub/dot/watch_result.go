@@ -53,10 +53,20 @@ func (s *Service) acceptWatchOffer(ctx context.Context, owner, raw string) error
 	return nil
 }
 
-var proposalLine = regexp.MustCompile(`(?i)(^|[^\pL])(?:предлагаю|предложение)(?:[^\pL]|$)`)
+var (
+	// A price or a report of somebody else's previous offer is context.
+	// Keep the action requirement for a new proposal by the assistant.
+	proposalLine = regexp.MustCompile(`(?i)(?:^|[^\pL])предлагаю(?:[^\pL]|$)|(?:^|[.!?\n])\s*[-–—>*#_ ]*(?:(?:мо[её]|есть)\s+)?предложение(?:[*_ ]*[:–—-]|\s+\pL+(?:ть|ться)(?:[^\pL]|$))`)
+	noProposal   = regexp.MustCompile(`(?i)(?:^|[^\pL])не\s+предлагаю(?:[^\pL]|$)`)
+)
 
+// invalidReportProposal says a report only proposes something and gives no way to agree. Important news is not refused
+// for that: its card may have been dropped for its form.
 func invalidReportProposal(rep WorkerReport) bool {
-	if !proposalLine.MatchString(rep.Body) {
+	if rep.Quiet && !rep.AutoStartTask {
+		return false
+	}
+	if rep.Urgent || rep.Importance >= WorkStepFloor || !proposalLine.MatchString(noProposal.ReplaceAllString(rep.Body, " ")) {
 		return false
 	}
 	for _, action := range rep.Actions {

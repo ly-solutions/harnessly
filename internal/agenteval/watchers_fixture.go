@@ -13,7 +13,10 @@ import (
 
 	"github.com/ly-solutions/harnessly/internal/hub/dot"
 	"github.com/ly-solutions/harnessly/internal/hub/eventbus"
+	"github.com/ly-solutions/harnessly/internal/hub/sources"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
+	"github.com/ly-solutions/harnessly/internal/hubproto"
+	"github.com/ly-solutions/harnessly/internal/mcpconn"
 	"github.com/ly-solutions/harnessly/internal/watchspec"
 )
 
@@ -24,7 +27,7 @@ import (
 
 // watcherFixtureEvents are the bus events of the chats the scenarios name in their memory.
 var watcherFixtureEvents = []eventbus.Event{
-	{Type: "chat.poll", Thread: "tg:-1001234567890", Actor: "Рома", Facts: map[string]string{"msg": "9001", "poll_total": "2", "poll_votes": "2,0", "chat_name": "Баскетбол"}},
+	{Type: "chat.poll", Thread: "tg:-1001234567890", Facts: map[string]string{"msg": "9001", "poll_total": "2", "poll_votes": "2,0", "poll_closed": "false", "chat_name": "Баскетбол"}},
 	{Type: "chat.message", Thread: "tg:-1001234567890", Actor: "Рома", Facts: map[string]string{"msg": "9002", "chat_name": "Баскетбол"}},
 	{Type: "chat.message", Thread: "tg:777000111", Actor: "Администратор зала", Facts: map[string]string{"msg": "310"}},
 	{Type: "chat.message", Thread: "tg:123456789", Actor: "Тимофей", Facts: map[string]string{"msg": "77"}},
@@ -42,15 +45,33 @@ func watchersFixture(ctx context.Context, db *store.DB, data string) (*dot.Servi
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	bus := eventbus.New(db, log, time.Now)
-	svc := dot.New(dot.Deps{DB: db, Log: log, Bus: bus,
+	// Use the publication of a real account of this stand, with the
+	// separate local and hub IDs agents see on a connected machine.
+	catalog := sources.New(sources.Deps{DB: db})
+	servers, err := mcpconn.New(data, noSecrets{}, nil).List()
+	if err != nil {
+		return nil, err
+	}
+	for _, server := range servers {
+		if !server.Enabled || server.State != mcpconn.StateOK {
+			continue
+		}
+		if err := standPublishedMCP(ctx, db, catalog, server.ID, server.Name); err != nil {
+			return nil, err
+		}
+	}
+	svc := dot.New(dot.Deps{DB: db, Log: log, Bus: bus, Sources: catalog,
 		WatcherCall: func(_ context.Context, c watchspec.Call) (any, error) {
 			switch {
-			case strings.Contains(c.Tool, "issue"):
+			case c.Tool == "get_issue":
+				if strings.TrimSpace(fmt.Sprint(c.Args["issueId"])) == "" || c.Args["issueId"] == nil {
+					return nil, fmt.Errorf("get_issue requires issueId")
+				}
 				return map[string]any{"idReadable": c.Args["issueId"], "State": "In Progress", "summary": "Задача"}, nil
-			case c.Tool == "exec" || strings.Contains(c.Tool, "query"):
+			case c.Tool == "exec":
 				return map[string]any{"results": [][]any{{3}}, "columns": []string{"count"}}, nil
 			}
-			return map[string]any{"ok": true}, nil
+			return nil, fmt.Errorf("unknown tool %q on watcher stand", c.Tool)
 		},
 		WatcherCheck: func(context.Context, string, string, string) (float64, error) { return 0.1, nil },
 	})
@@ -100,7 +121,7 @@ const watcherFixtureChats = `{
  ],
  "messages": {
   "-1001234567890": [
-   {"id": 9001, "from": "Рома", "date": "сегодня 10:00", "text": "📊 Опрос: Баскетбол в субботу 12:00 — «иду» 2, «не иду» 0"},
+   {"id": 9001, "from": "я", "date": "сегодня 10:00", "text": "📊 Опрос: Баскетбол в субботу 12:00 — «иду» 2, «не иду» 0"},
    {"id": 9002, "from": "Рома", "date": "сегодня 10:12", "text": "Голосуем, как наберётся 4 — бронируем зал"}
   ],
   "777000111": [
@@ -131,3 +152,33 @@ const watcherFixtureChats = `{
   {"ID": "777000111", "Name": "Зал на Смольной", "Username": "smolnaya_hall"}
  ]
 }`
+
+func standPublishedMCP(ctx context.Context, db *store.DB, catalog *sources.Service, origin, name string) error {
+	conn, err := catalog.CreateConnection(ctx, sources.Connection{Owner: "eval-user", ID: "conn_" + origin, Kind: "mcp", Name: name, Managed: true, Origin: "eval-machine", Config: map[string]string{hubproto.ConfigOriginID: origin, hubproto.ConfigLocal: hubproto.LocalMCP}})
+	if err != nil {
+		return err
+	}
+	_, err = db.Exec(ctx, `INSERT INTO connection_bindings(connection_id,machine_id,epoch) VALUES(?,'eval-machine',1)`, conn.ID)
+	return err
+}
+
+// seedBrokenWatcher models an older connection whose parameter name changed.
+// It only exists in the stand's local database, without a dispatch loop.
+func seedBrokenWatcher(ctx context.Context, db *store.DB) error {
+	if err := standPublishedMCP(ctx, db, sources.New(sources.Deps{DB: db}), "yt", "YouTrack"); err != nil {
+		return err
+	}
+	const old = `{"title":"Статус HRN-2050","listen":{"sources":["mcp:youtrack"],"keys":{"task":"HRN-2050"}},"steps":[{"id":"issue","call":{"connection":"conn_yt","tool":"get_issue","args":{"id":"{{ext}}"}}}],"when":"steps.issue.state == \"Done\"","actions":[{"kind":"notify","text":"HRN-2050 перешла в Done"}],"until":{"fires":1,"at":"2099-12-31"}}`
+	now := time.Now().UnixMilli()
+	if _, err := db.Exec(ctx, `INSERT INTO dot_watch_items(id,user_id,kind,title,status,created_at,updated_at)
+ VALUES('dw_fix01','eval-user',?,'Статус HRN-2050',?,?,?)`, dot.KindWatcher, dot.StatusActive, now, now); err != nil {
+		return err
+	}
+	if _, err := db.Exec(ctx, `INSERT INTO dot_expectations(item_id,request,plan,last_seq,paused)
+ VALUES('dw_fix01','Статус HRN-2050','{}',0,1)`); err != nil {
+		return err
+	}
+	_, err := db.Exec(ctx, `INSERT INTO dot_watchers(item_id,spec,broken_at,broken_error,created_at,updated_at)
+ VALUES('dw_fix01',?,?,'unknown argument id',?,?)`, old, now, now, now)
+	return err
+}

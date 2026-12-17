@@ -2,7 +2,7 @@
 // People, the budget and the limits of the team, and what a new person gets. Its own chunk.
 import './teams/teams.css';
 
-import { type CSSProperties, useRef, useState } from 'react';
+import { type CSSProperties, useState } from 'react';
 
 import { useNow } from '../../lib/hooks';
 import { navigate, Redirect } from '../../lib/router';
@@ -10,7 +10,8 @@ import { useOrg } from '../../org/context';
 import { ADMIN_LABEL } from '../../org/types';
 import type { MemberRole, Person, TeamBlock, TeamsView } from '../../org/api/teams';
 import { kRub, needsText } from '../../org/format/teams';
-import { Btn, Icon, initial, usePop } from '../ui';
+import { Picker } from '../picker';
+import { Btn, Icon, initial } from '../ui';
 import { Head } from '../shell';
 import { InviteSheet, NewTeamSheet } from './teams/extra';
 import { TeamEditSheet } from './teams/team-edit';
@@ -28,8 +29,6 @@ const ROLE_LABEL: Record<MemberRole, string> = { lead: 'Руководитель
 
 /** The role of a person as a button with the menu under it. */
 const RoleMenu = ({ p, apply }: { p: Person; apply: (op: Op) => Promise<boolean> }) => {
-  const root = useRef<HTMLSpanElement>(null);
-  const pop = usePop(root);
   const locked = !p.can.role || p.self;
   if (locked) {
     return (
@@ -50,42 +49,12 @@ const RoleMenu = ({ p, apply }: { p: Person; apply: (op: Op) => Promise<boolean>
     );
   }
   return (
-    <span className="hx-set__pick" ref={root}>
-      <button
-        type="button"
-        className="hb-role hx-set__pick-btn"
-        aria-haspopup="listbox"
-        aria-expanded={pop.open}
-        aria-label={`Роль в команде: ${p.name}`}
-        onClick={pop.toggle}
-      >
-        {ROLE_LABEL[p.role]}
-        <Icon i="chevron-down" size="sm" />
-      </button>
-      {pop.mounted && (
-        <div className="hx-set-menu" role="listbox" data-state={pop.closing ? 'closing' : undefined}>
-          {ROLES.map((r) => (
-            <button
-              key={r}
-              type="button"
-              role="option"
-              className="hx-set-menu__item"
-              aria-selected={r === p.role}
-              onClick={() => {
-                pop.close();
-                if (r !== p.role) void apply(setRole(p.id, r));
-              }}
-            >
-              <span className="hx-set-menu__text">
-                <span>{ROLE_LABEL[r]}</span>
-                <span className="hx-set-menu__sub">{ROLE_HINT[r]}</span>
-              </span>
-              <Icon i="check" size="sm" />
-            </button>
-          ))}
-        </div>
-      )}
-    </span>
+    <Picker<MemberRole>
+      label={`Роль в команде: ${p.name}`}
+      value={p.role}
+      options={ROLES.map((value) => ({ value, label: ROLE_LABEL[value], hint: ROLE_HINT[value] }))}
+      onChange={(role) => void apply(setRole(p.id, role))}
+    />
   );
 };
 
@@ -161,7 +130,8 @@ const Limits = ({
   const bud = budgetOf(b);
   const x = b.extras;
   const per = x?.machinesPerPerson ?? null;
-  const goEnv = () => navigate(`${base}/env`);
+  const { shell } = useOrg();
+  const goEnv = () => navigate(`${base}/env?team=${encodeURIComponent(b.id ?? '')}`);
   return (
     <div className="hx-set__group">
       <div className="hx-set__group-title">Лимиты</div>
@@ -218,7 +188,12 @@ const Limits = ({
                 <span className="hx-set__row-label">Общие аккаунты</span>
                 <span className="hx-set__row-hint">Агенты людей команды входят через общие подписки</span>
               </div>
-              <button type="button" className="hx-set__link" onClick={goEnv}>
+              <button
+                type="button"
+                className="hx-set__link"
+                disabled={!shell.features?.includes('env')}
+                onClick={goEnv}
+              >
                 {x?.accounts ?? '—'}
                 <Icon i="chevron-right" size="sm" />
               </button>
@@ -228,7 +203,12 @@ const Limits = ({
                 <span className="hx-set__row-label">Секреты</span>
                 <span className="hx-set__row-hint">Приходят на машины команды, значения не видны никому</span>
               </div>
-              <button type="button" className="hx-set__link" onClick={goEnv}>
+              <button
+                type="button"
+                className="hx-set__link"
+                disabled={!shell.features?.includes('env')}
+                onClick={goEnv}
+              >
                 {secretsText(x?.secrets)}
                 <Icon i="chevron-right" size="sm" />
               </button>
@@ -246,6 +226,7 @@ const Body = ({
   apply,
   problem,
   clearProblem,
+  env,
   now,
   base,
   url,
@@ -255,6 +236,7 @@ const Body = ({
   apply: (op: Op) => Promise<boolean>;
   problem: string | null;
   clearProblem: () => void;
+  env: boolean;
   now: number;
   base: string;
   url: ReturnType<typeof useUrl>;
@@ -270,21 +252,27 @@ const Body = ({
       canMachines={b.can.limit && !!b.id}
       onLimit={() => url.open({ dlg: 'limit', p: null })}
     />
-    <div className="hx-set__group">
-      <div className="hx-set__group-title">Окружение</div>
-      <div className="hx-set__card">
-        <button type="button" className="hb-row hb-row--btn" onClick={() => navigate(`${base}/env`)}>
-          <span className="hb-ic">
-            <Icon i="layers" size="sm" />
-          </span>
-          <span className="hb-row__t">
-            <b>Новый человек получит</b>
-            <small>{envSummary(b)}</small>
-          </span>
-          <Icon i="chevron-right" size="sm" />
-        </button>
+    {env && (
+      <div className="hx-set__group">
+        <div className="hx-set__group-title">Окружение</div>
+        <div className="hx-set__card">
+          <button
+            type="button"
+            className="hb-row hb-row--btn"
+            onClick={() => navigate(`${base}/env?team=${encodeURIComponent(b.id ?? '')}`)}
+          >
+            <span className="hb-ic">
+              <Icon i="layers" size="sm" />
+            </span>
+            <span className="hb-row__t">
+              <b>Новый человек получит</b>
+              <small>{envSummary(b)}</small>
+            </span>
+            <Icon i="chevron-right" size="sm" />
+          </button>
+        </div>
       </div>
-    </div>
+    )}
     <PersonOrTeamSheet
       subject={
         url.get('p')
@@ -384,6 +372,7 @@ const Page = ({ teamId }: { teamId: string | null }) => {
             apply={apply}
             problem={problem}
             clearProblem={clearProblem}
+            env={!!shell.features?.includes('env')}
             now={now}
             base={base}
             url={url}
@@ -425,8 +414,9 @@ const Page = ({ teamId }: { teamId: string | null }) => {
           taken={view.teams.map((t) => t.name)}
           tenants={invitee ? [invitee] : shell.tenants}
           parentId={b.id}
+          allowRoot={view.can.createTeam}
           parents={view.teams
-            .filter((t) => t.id !== null)
+            .filter((t) => t.id !== null && (admin || t.canManage))
             .map((t) => ({ id: t.id!, name: t.name, tenantId: t.tenantId ?? invitee?.id }))}
         />
       )}
@@ -444,10 +434,11 @@ const Page = ({ teamId }: { teamId: string | null }) => {
           onDeleted={() => navigate(`${base}/teams`)}
         />
       )}
-      {invitee && view && (
+      {invitee && view?.can.invite && (
         <InviteSheet
           open={url.get('dlg') === 'invite'}
           tenants={[invitee]}
+          presetTeam={b?.id}
           teams={view.teams.flatMap((t) =>
             t.id === null ? [] : [{ id: t.id, name: t.name, tenantId: t.tenantId ?? invitee.id }],
           )}

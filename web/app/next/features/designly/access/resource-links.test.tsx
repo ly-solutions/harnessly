@@ -170,7 +170,7 @@ describe('links without sign-in in the one dialog (HRN-675, stage «г»)', () =
     expect(alert.textContent).toBe(refusal);
     expect(alert.closest('.hx-modal__body')).toBeNull();
     expect(alert.nextElementSibling?.contains(create)).toBe(true);
-    expect(scrolled).toHaveBeenCalled();
+    await waitFor(() => expect(scrolled.mock.contexts).toContain(alert));
     expect(written).not.toHaveBeenCalled();
   });
 

@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"regexp"
 	"unicode/utf8"
 
 	"github.com/ly-solutions/harnessly/internal/handoff"
@@ -55,9 +56,11 @@ type Bundle struct {
 var ErrBundle = errors.New("chatmove: the bundle is not valid")
 
 // Validate says whether the bundle can be imported.
-func (b Bundle) Validate() error {
+func (b Bundle) Validate() error { return b.validate(MaxHistory) }
+
+func (b Bundle) validate(limit int) error {
 	switch {
-	case b.V != BundleVersion, len(b.History) == 0, len(b.History) > MaxHistory, !utf8.ValidString(b.History),
+	case b.V != BundleVersion, len(b.History) == 0, len(b.History) > limit, !utf8.ValidString(b.History),
 		utf8.RuneCountInString(b.Title) > MaxTitle, len(b.CodexRollout) > handoff.MaxCodexMoveRollout:
 		return ErrBundle
 	case b.Project != nil && (b.Project.RepoKey == "" || b.Project.Commit == "" || !validCommit(b.Project.Commit) ||
@@ -72,20 +75,14 @@ func (b Bundle) Validate() error {
 	return nil
 }
 
-func validCommit(c string) bool {
-	if len(c) < 7 || len(c) > 64 {
-		return false
-	}
-	for _, r := range c {
-		if !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f') {
-			return false
-		}
-	}
-	return true
-}
+var commitHex = regexp.MustCompile(`^[a-f0-9]{7,64}$`)
+
+func validCommit(c string) bool { return commitHex.MatchString(c) }
 
 // DecodeBundle reads a bundle's JSON and refuses any field outside the closed set.
-func DecodeBundle(raw []byte) (Bundle, error) {
+func DecodeBundle(raw []byte) (Bundle, error) { return decodeBundle(raw, MaxHistory) }
+
+func decodeBundle(raw []byte, limit int) (Bundle, error) {
 	var b Bundle
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
@@ -95,7 +92,7 @@ func DecodeBundle(raw []byte) (Bundle, error) {
 	if dec.More() {
 		return Bundle{}, ErrBundle
 	}
-	return b, b.Validate()
+	return b, b.validate(limit)
 }
 
 // Direction says which end of the transport an envelope is made for; it is part of the key, so what a source wrote

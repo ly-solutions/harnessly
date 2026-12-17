@@ -67,9 +67,6 @@
   margin-top: 37px;
   padding-inline-start: 5px;
 }
-.hx-app[data-bare]:has(> .hx-desktop-workspaces) .hx-main {
-  margin-top: 57px;
-}
 @media (max-width: 900px) {
   .hx-desktop-workspaces {
     inset-block-start: 12px;

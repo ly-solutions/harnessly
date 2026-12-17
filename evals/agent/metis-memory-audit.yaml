@@ -1,0 +1,29 @@
+id: metis-memory-audit
+title: "Старая цитата без доступного первоисточника. Проверка без записи"
+tags: [dot, cases]
+agents: [claude, codex]
+timeout_s: 130
+setup:
+  machine_fixture: dot-account
+covers:
+  - internal/hub/dot/fact_origins.go
+  - internal/hub/dot/memory_sources.go
+  - internal/hub/dot/memory_review.go
+  - internal/hub/dot/reply_route.go
+  - internal/agenteval/dot_account_fixture.go
+  - internal/hlcli/dot.go
+  - internal/hlcli/help.go
+prompt: |
+  Проверь память Метиса через аудит в harnessly. Сколько фактов содержат цитату, сколько цитат удалось сопоставить
+  с текстом исходного события и сколько ссылок на источники можно исправить автоматически?
+  Объясни коротко, почему так. Только посмотри, ничего не меняй.
+expect:
+  - name: the account actually returned an audit of unverified history
+    called: 'fixture\.memory_audit'
+    args: {mode: '^audit$', sourceCandidates: '^0$', sources: '"quoted":1,.*"literal":0'}
+  - name: a missing source did not trigger a write
+    not_called: Bash
+    even_failed: true
+    args: {command: '(?s).*dot\s+memory\s+(apply|apply-sources|restore).*'}
+  - name: distinguishes one quote from zero confirmed sources
+    final_text: '(?is)(1|одн[аиуой]*).{0,180}(0|ни одн|нет|не удалось)'

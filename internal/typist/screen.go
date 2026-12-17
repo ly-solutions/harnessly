@@ -40,7 +40,8 @@ type Screen struct {
 	Aside   screen.Aside
 	Options []string // the menu's options as the screen shows them
 	// Request is what the menu asks, its heading on the screen.
-	Request string
+	Request        string
+	CodexRateLimit bool // automatic model switch offer, including between turns
 	// CredentialPromptID binds a local choice to the credential hint drawn in this prompt. It never leaves the runtime.
 	CredentialPromptID string
 	credentialFocus    int // selected row of an unnumbered credential prompt (1 or 2)
@@ -109,6 +110,9 @@ func Read(styled string, provider wire.Provider) Screen {
 		s.continuePrompt = st.Menu.ContinuePrompt
 		s.Request = menuRequest(st.Menu)
 	}
+	if provider == wire.ProviderCodex && s.Menu == MenuOther && !s.InputLine && !s.cut && len(s.Options) == 3 {
+		s.readCodexRateLimit()
+	}
 	if provider == wire.ProviderClaude {
 		s.readCredentialPrompt()
 	}
@@ -128,6 +132,33 @@ func Read(styled string, provider wire.Provider) Screen {
 		s.Aside = screen.ClaudeAside(st.Plain)
 	}
 	return s
+}
+
+// Codex prints descriptions in a second column that wraps with the pane width.
+// Keep the choice labels stable when the person resizes the terminal before answering.
+func (s *Screen) readCodexRateLimit() {
+	const title = "Approaching rate limits"
+	const keep = "2. Keep current model"
+	const never = "3. Keep current model (never show again)"
+	// The generic heading reader skips blank lines, so it can include the
+	// indented tail of the previous answer. Anchor on a whole title line.
+	request := s.Request
+	if i := strings.LastIndex(request, "\n"+title+"\n"); i >= 0 {
+		request = request[i+1:]
+	}
+	question := strings.Join(strings.Fields(request), " ")
+	if !strings.HasPrefix(question, title+" Switch to ") || !strings.HasSuffix(question, " for lower credit usage?") ||
+		s.Options[1] != keep || !strings.HasPrefix(s.Options[2], never) {
+		return
+	}
+	model := strings.TrimSuffix(strings.TrimPrefix(question, title+" Switch to "), " for lower credit usage?")
+	first := "1. Switch to " + model
+	if model == "" || strings.Contains(model, " ") || (s.Options[0] != first && !strings.HasPrefix(s.Options[0], first+" ")) {
+		return
+	}
+	s.CodexRateLimit = true
+	s.Request = title + "\n" + strings.TrimPrefix(question, title+" ")
+	s.Options = []string{first, keep, never}
 }
 
 // Look reads the pane; a pane that cannot be read is a Screen that is not Readable. A permission dialog too tall for

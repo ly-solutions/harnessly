@@ -155,11 +155,12 @@ it('keeps state changes personal to the viewer and the page, never written for e
   expect(Object.keys(window.localStorage).filter((k) => k.startsWith('hx-design-state:'))).toHaveLength(0);
 });
 
-const renderPageWithOpeningDevice = () => {
+const renderPageWithOpeningDevice = (mode?: ISiteViewProps['mode']) => {
   const sidebar = { tab: 'versions' as const, open: vi.fn() };
   const ui = render(
     <SiteView
       title="Board"
+      mode={mode}
       pages={[{ name: 'Page', path: 'page', defaultDevice: 'fill' }]}
       tabs={[{ id: 'tab', hist: ['page'], hi: 0 }]}
       tab="tab"
@@ -178,6 +179,43 @@ const renderPageWithOpeningDevice = () => {
   );
   return { ...ui, sidebar };
 };
+
+it('hides zoom and guards history until the new board draws', () => {
+  const back = vi.fn();
+  const { container } = renderPageWithOpeningDevice({
+    editing: true,
+    state: 'Edit',
+    action: null,
+    undo: { back, busy: false },
+  });
+  const frame = container.querySelector<HTMLIFrameElement>('.hx-site__iframe')!;
+  const tell = (type: string) =>
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          source: frame.contentWindow,
+          origin: location.origin,
+          data: { type },
+        }),
+      );
+    });
+  fireEvent.load(frame);
+  tell('tk:board-building');
+  const undo = screen.getByRole('button', { name: t('next.undo.back') });
+  for (const name of [t('next.undo.back'), t('next.site.device'), t('next.site.tweaks.title')]) {
+    const button = screen.getByRole('button', { name });
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(button.querySelector('.hx-tip')?.textContent).toContain(t('next.site.loadUnavailable'));
+    fireEvent.click(button);
+  }
+  expect(back).not.toHaveBeenCalled();
+  expect(container.querySelector('.hx-vpzoom')).toBeNull();
+  tell('tk:drawn');
+  expect(container.querySelector('.hx-vpzoom')).not.toBeNull();
+  expect(undo.textContent).toContain(t('next.undo.backTip'));
+  fireEvent.click(undo);
+  expect(back).toHaveBeenCalledOnce();
+});
 
 it('keeps the saved opening device when the frame reports a different viewport', () => {
   const { container } = renderPageWithOpeningDevice();
@@ -200,10 +238,180 @@ it('keeps the saved opening device when the frame reports a different viewport',
 });
 
 it('keeps state controls unavailable on a board without states even when it has an opening device', () => {
+  vi.useFakeTimers();
   const { sidebar } = renderPageWithOpeningDevice();
   const states = screen.getByRole('button', { name: t('next.site.tweaks.title') });
+  expect(states.getAttribute('aria-disabled')).toBe('true');
+  expect(states.textContent).toContain(t('next.site.loadUnavailable'));
+  fireEvent.click(states);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  act(() => document.querySelectorAll('iframe').forEach((frame) => fireEvent.load(frame)));
+  act(() => vi.advanceTimersByTime(60_000));
+  vi.useRealTimers();
   expect(states.getAttribute('aria-disabled')).toBe('true');
   fireEvent.click(states);
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(sidebar.open).not.toHaveBeenCalled();
+});
+
+it('slows the animations of every board from the state settings, also on a board without states', () => {
+  vi.useFakeTimers();
+  window.localStorage.clear();
+  const { container } = renderPageWithOpeningDevice();
+  const frame = container.querySelector<HTMLIFrameElement>('.hx-site__iframe')!;
+  const post = vi.spyOn(frame.contentWindow!, 'postMessage');
+  fireEvent.load(frame);
+  act(() => {
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        source: frame.contentWindow,
+        origin: location.origin,
+        data: { type: 'tk:lib-ready' },
+      }),
+    );
+  });
+  expect(post).toHaveBeenCalledWith({ type: 'tk:anim-speed', rate: 1 }, location.origin);
+  act(() => {
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        source: frame.contentWindow,
+        origin: location.origin,
+        data: { type: 'tk:tweaks', controls: [] },
+      }),
+    );
+  });
+  act(() => {
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        source: frame.contentWindow,
+        origin: location.origin,
+        data: { type: 'tk:drawn' },
+      }),
+    );
+  });
+  act(() => vi.advanceTimersByTime(60_000));
+  vi.useRealTimers();
+  fireEvent.click(screen.getByRole('button', { name: t('next.site.tweaks.title') }));
+  const group = within(screen.getByRole('dialog')).getByRole('group', {
+    name: t('next.ds.settings.animSpeed'),
+  });
+  fireEvent.click(within(group).getAllByRole('button')[3]);
+  expect(post).toHaveBeenLastCalledWith({ type: 'tk:anim-speed', rate: 0.1 }, location.origin);
+  expect(window.localStorage.getItem('hx-design-anim-speed')).toBe('0.1');
+});
+
+it('holds a silent board after load, accepts a cached reply and reports a failure only on click', () => {
+  vi.useFakeTimers();
+  try {
+    const report = vi.fn();
+    const retry = vi.fn();
+    const board = (key: number) => (
+      <SiteView
+        title="Board"
+        pages={[{ name: 'Page', path: 'a.dc.html' }]}
+        tabs={[{ id: 'tab', hist: ['a.dc.html'], hi: 0 }]}
+        tab="tab"
+        src="/__pv/private/a.dc.html"
+        error={null}
+        reloadKey={key}
+        onNavigate={noop}
+        onHistory={noop}
+        onReload={noop}
+        onCopyLink={noop}
+        onRetry={retry}
+        onOpenDrawer={noop}
+        onBoardError={report}
+      />
+    );
+    const { container, rerender } = render(board(0));
+    const load = () => {
+      const frame = container.querySelector<HTMLIFrameElement>('.hx-site__iframe')!;
+      fireEvent.load(frame);
+      expect(container.querySelector('.hx-site__held')?.getAttribute('data-held')).toBe('true');
+      return frame;
+    };
+    const frame = load();
+    act(() => vi.advanceTimersByTime(600));
+    expect(
+      container.querySelector('.hx-vparea > .hx-site__loading-layer .hx-site-load__summary'),
+    ).toBeTruthy();
+    expect(container.querySelector('.hx-vpbox .hx-site-load')).toBeNull();
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          source: frame.contentWindow,
+          origin: 'null',
+          data: { type: 'tk:alive', blank: false },
+        }),
+      );
+    });
+    expect(container.querySelector('.hx-site__held')?.getAttribute('data-held')).toBe('false');
+    for (let i = 1; i <= 3; i++) {
+      rerender(board(i));
+      load();
+      act(() => vi.advanceTimersByTime(15000));
+    }
+    expect(retry).toHaveBeenCalledTimes(2);
+    expect(report).not.toHaveBeenCalled();
+    const card = within(screen.getByRole('alert'));
+    fireEvent.click(card.getByText(t('next.site.dev.sendToChat')));
+    expect(report).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('a.dc.html'));
+    expect(report.mock.calls[0][0]).not.toContain('private');
+    expect(card.queryByText(t('next.site.dev.sendToChat'))).toBeNull();
+    fireEvent.click(card.getByText(t('next.load.retry')));
+    expect(retry).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('keeps a drawn prototype interactive and shares a code issue only on explicit request', () => {
+  const report = vi.fn();
+  const { container } = render(
+    <SiteView
+      title="Demo"
+      pages={[{ name: 'Store', path: 'store' }]}
+      tabs={[{ id: 'tab', hist: ['store'], hi: 0 }]}
+      tab="tab"
+      src="/store"
+      error={null}
+      reloadKey={1}
+      onNavigate={noop}
+      onHistory={noop}
+      onReload={noop}
+      onCopyLink={noop}
+      onRetry={noop}
+      onOpenDrawer={noop}
+      onBoardError={report}
+    />,
+  );
+  const frame = container.querySelector<HTMLIFrameElement>('.hx-site__iframe')!;
+  fireEvent.load(frame);
+  const post = (data: unknown) =>
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent('message', { source: frame.contentWindow, origin: location.origin, data }),
+      );
+    });
+  const issue = {
+    type: 'tk:board-issue',
+    blank: true,
+    message: 'Missing price',
+    stack: 'at Cart (https://slot.example/private/cart.js:37:2)',
+  };
+  post(issue);
+  expect(container.querySelector('.hx-site-load__failure')).toBeTruthy();
+  expect(report).not.toHaveBeenCalled();
+  post({ ...issue, blank: false });
+  expect(container.querySelector('.hx-site__iframe')).toBe(frame);
+  expect(container.querySelector('.hx-site-issue')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: t('next.site.loadIssue.more') }));
+  expect(container.querySelector('pre')?.textContent).toContain('cart.js:37:2');
+  expect(report).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: t('next.site.dev.sendToChat') }));
+  expect(report).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Missing price'));
+  expect(report.mock.calls[0][0]).toContain('cart.js:37:2');
+  expect(report.mock.calls[0][0]).not.toContain('private');
+  post({ type: 'tk:board-issue', clear: true });
+  expect(container.querySelector('.hx-site-issue')).toBeNull();
 });

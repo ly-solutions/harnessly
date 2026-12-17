@@ -1567,14 +1567,14 @@ button.hx-nav__add {
 }
 
 /* The drawer's own close button: on the phone only, where the rail toggle has no place. */
-.hx-brand__drawer {
+.hx-brand .hx-brand__drawer {
   display: none;
 }
 @media (max-width: 900px) {
-  .hx-brand__drawer {
+  .hx-brand .hx-brand__drawer {
     display: inline-flex;
   }
-  .hx-brand__close {
+  .hx-brand .hx-brand__close {
     display: none;
   }
 }
@@ -1829,7 +1829,7 @@ button.hx-project__add {
 }
 
 /* Chats started by one prompt on several models: the prompt names the group, each chat below it is a model. */
-.hx-launch {
+.hx-sidebar-launch {
   margin: 6px var(--hx-space-2) 0;
   overflow: hidden;
   color: var(--hx-fg-3);

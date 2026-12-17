@@ -31,6 +31,8 @@ export interface INoteChip {
   /** The chip's words: the element's name, the words annotated. */
   name: string;
   comment: string;
+  /** Its comment is on the way (the voice is being written down): what to say of it. */
+  busy?: string;
   facts: readonly INoteChipFact[];
 }
 
@@ -135,6 +137,7 @@ const NoteChip = ({ note, n, step, leaving, onEdit, onRemove, onOpen }: INoteChi
       data-flip={note.id}
       data-leaving={leaving || undefined}
       data-open={open || undefined}
+      aria-busy={note.busy !== undefined || undefined}
       onBlur={onBlur}
     >
       <span
@@ -166,7 +169,9 @@ const NoteChip = ({ note, n, step, leaving, onEdit, onRemove, onOpen }: INoteChi
             });
           }}
         >
-          <span className="hx-attach__thumb hx-pagenote__num">{n}</span>
+          <span className="hx-attach__thumb hx-pagenote__num" data-busy={note.busy !== undefined}>
+            {note.busy === undefined ? n : <span className="hx-spin" aria-hidden="true" />}
+          </span>
           <span className="hx-attach__name">{name}</span>
         </button>
         <button
@@ -206,7 +211,7 @@ const NoteChip = ({ note, n, step, leaving, onEdit, onRemove, onOpen }: INoteChi
           className="hx-pagenote__comment"
           value={draft}
           rows={2}
-          placeholder={t('next.pane.annot.placeholder')}
+          placeholder={note.busy ?? t('next.pane.annot.placeholder')}
           aria-label={t('next.pane.annot.row')}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={onKey}

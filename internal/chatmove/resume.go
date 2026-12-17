@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strings"
 	"sync"
 
 	"github.com/ly-solutions/harnessly/internal/filestore"
@@ -32,8 +31,8 @@ const (
 	ResumeKeySecret = "chat-resume-key"
 	// maxSnapshot bounds a snapshot file read back from the store.
 	maxSnapshot = filestore.MaxFileSize
-	// maxPlain bounds a gunzipped bundle: the history, escaped in JSON, and the rest.
-	maxPlain = 2*MaxHistory + 1<<16
+	// Offline snapshots travel compressed, independently of the move API.
+	maxResumeHistory = 80 << 20
 )
 
 // ResumeSnapshot is the file a machine keeps per chat in the resume room, at ResumePath. Only the bundle says anything
@@ -75,7 +74,7 @@ type Resume struct {
 }
 
 // SealResume builds the snapshot of a chat of this machine at rest and the fence it was read at. A chat that is working, has no
-// history, moved away or holds more than MaxHistory is refused, as export refuses it. The project is named whether the
+// history, moved away or holds more than maxResumeHistory is refused, as export refuses it. The project is named whether the
 // tree is clean or not: the chat goes on at the last commit, the uncommitted changes stay on the machine.
 func (s *Service) SealResume(ctx context.Context, machine, conv string, key []byte, at int64) (ResumeSnapshot, string, *Refusal) {
 	if !validResumePath(machine, conv) {
@@ -97,7 +96,7 @@ func (s *Service) SealResume(ctx context.Context, machine, conv string, key []by
 		p := r.Project
 		project = &p
 	}
-	history, fence, err := s.Conv.Snapshot(conv, MaxHistory)
+	history, fence, err := s.Conv.Snapshot(conv, maxResumeHistory)
 	switch {
 	case errors.Is(err, ErrNoHistory):
 		return ResumeSnapshot{}, "", refuse(http.StatusUnprocessableEntity, CodeNoHistory, "В чате пока нет истории")
@@ -106,7 +105,14 @@ func (s *Service) SealResume(ctx context.Context, machine, conv string, key []by
 	case err != nil:
 		return ResumeSnapshot{}, "", refuse(http.StatusInternalServerError, CodeInternal, "Не удалось прочитать историю")
 	}
-	raw, err := json.Marshal(Bundle{V: BundleVersion, Title: info.Title, History: string(history), Project: project})
+	bundle := Bundle{V: BundleVersion, Title: info.Title, History: string(history), Project: project}
+	if bundle.validate(maxResumeHistory) != nil {
+		return ResumeSnapshot{}, "", refuse(http.StatusBadRequest, CodeBadBundle, "Снимок не прошёл проверку")
+	}
+	raw, err := json.Marshal(bundle)
+	if len(raw) > 2*maxResumeHistory+1<<16 {
+		return ResumeSnapshot{}, "", refuse(http.StatusRequestEntityTooLarge, CodeTooBig, "История слишком большая для снимка")
+	}
 	if err != nil {
 		return ResumeSnapshot{}, "", refuse(http.StatusInternalServerError, CodeInternal, "Не удалось собрать снимок")
 	}
@@ -155,20 +161,21 @@ func (s *Service) ResumeFrom(ctx context.Context, req ResumeRequest) (ImportResp
 	if err := s.Resume.Store.GetBlob(ctx, e.Sha, &limitWriter{w: &buf, left: maxSnapshot}); err != nil {
 		return ImportResponse{}, refuse(http.StatusBadGateway, CodeNoSnapshot, "Хаб не отдал снимок чата")
 	}
-	var snap ResumeSnapshot
-	if json.Unmarshal(buf.Bytes(), &snap) != nil || snap.V != ResumeVersion {
+	snap, err := readSnapshot(buf.Bytes())
+	if err != nil {
 		return ImportResponse{}, refuse(http.StatusBadRequest, CodeBadBundle, "Снимок не прочитать")
 	}
 	key, err := s.Resume.Key(ctx)
 	if err != nil {
 		return ImportResponse{}, refuse(http.StatusBadGateway, CodeNoSnapshot, "Нет ключа снимков в сейфе хаба")
 	}
-	return s.Import(ctx, ImportRequest{OpID: snap.OpID, BundleEnc: snap.BundleEnc, Provider: req.Provider,
-		Profile: req.Profile, Model: req.Model, WithoutFiles: req.WithoutFiles, Key: base64.StdEncoding.EncodeToString(key)})
+	return s.importWithLimit(ctx, ImportRequest{OpID: snap.OpID, BundleEnc: snap.BundleEnc, Provider: req.Provider,
+		Profile: req.Profile, Model: req.Model, WithoutFiles: req.WithoutFiles, Key: base64.StdEncoding.EncodeToString(key)}, maxResumeHistory)
 }
 
 // gunzipBundle opens a gzipped bundle (a resume snapshot's) and passes any other through.
-func gunzipBundle(raw []byte) ([]byte, error) {
+func gunzipBundle(raw []byte, limit int) ([]byte, error) {
+	maxPlain := 2*limit + 1<<16
 	if len(raw) < 2 || raw[0] != 0x1f || raw[1] != 0x8b {
 		return raw, nil
 	}
@@ -176,7 +183,7 @@ func gunzipBundle(raw []byte) ([]byte, error) {
 	if err != nil {
 		return nil, ErrBundle
 	}
-	plain, err := io.ReadAll(io.LimitReader(zr, maxPlain+1))
+	plain, err := io.ReadAll(io.LimitReader(zr, int64(maxPlain)+1))
 	if err != nil || len(plain) > maxPlain {
 		return nil, ErrBundle
 	}
@@ -249,10 +256,61 @@ func (k *ResumeKeys) Key(ctx context.Context) ([]byte, error) {
 	return key, nil
 }
 
-// errorText is a refusal or an error in a log line.
-func errorText(r *Refusal) string {
-	if r == nil {
-		return ""
+// A normal snapshot is JSON. For ciphertext too large for base64 in one
+// store file, keep the same authenticated envelope with a small JSON header
+// followed by raw ciphertext. No chunk can outlive its snapshot.
+const binarySnapshot = "HRS2\n"
+
+var errSnapshotTooLarge = errors.New("resume snapshot too large")
+
+func snapshotBytes(snap ResumeSnapshot, limit int) ([]byte, error) {
+	if limit >= 1024 && len(snap.BundleEnc.CT) <= limit-1024 {
+		return json.Marshal(snap)
 	}
-	return strings.TrimSpace(r.Code + " " + r.Message)
+	if len(snap.BundleEnc.CT) > base64.StdEncoding.EncodedLen(maxSnapshot) {
+		return nil, errSnapshotTooLarge
+	}
+	ct, err := base64.StdEncoding.DecodeString(snap.BundleEnc.CT)
+	if err != nil {
+		return nil, err
+	}
+	snap.BundleEnc.CT = ""
+	header, err := json.Marshal(snap)
+	if err != nil {
+		return nil, err
+	}
+	const overhead = len(binarySnapshot) + 1
+	if len(header) > 1024 || len(ct) > maxSnapshot-overhead-len(header) {
+		return nil, errSnapshotTooLarge
+	}
+	data := make([]byte, 0, overhead+len(header)+len(ct))
+	data = append(data, binarySnapshot...)
+	data = append(data, header...)
+	data = append(data, '\n')
+	return append(data, ct...), nil
+}
+
+func readSnapshot(data []byte) (ResumeSnapshot, error) {
+	var snap ResumeSnapshot
+	if len(data) > maxSnapshot {
+		return snap, ErrBundle
+	}
+	header, ct := data, []byte(nil)
+	if body, raw := bytes.CutPrefix(data, []byte(binarySnapshot)); raw {
+		var ok bool
+		header, ct, ok = bytes.Cut(body, []byte{'\n'})
+		if !ok || len(header) > 1024 || len(ct) == 0 {
+			return snap, ErrBundle
+		}
+	}
+	if json.Unmarshal(header, &snap) != nil || snap.V != ResumeVersion || !validOp(snap.OpID) {
+		return ResumeSnapshot{}, ErrBundle
+	}
+	if ct != nil {
+		if snap.BundleEnc.CT != "" {
+			return ResumeSnapshot{}, ErrBundle
+		}
+		snap.BundleEnc.CT = base64.StdEncoding.EncodeToString(ct)
+	}
+	return snap, nil
 }

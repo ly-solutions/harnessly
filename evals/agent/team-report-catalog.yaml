@@ -1,0 +1,53 @@
+id: team-report-catalog
+title: Verify the document a team publisher returned and open its reader URL
+tags: [docs, pane]
+timeout_s: 300
+covers:
+  - 'cmd/runtime/agent_skills*.go'
+  - 'cmd/runtime/standalone.go'
+  - 'internal/panel/**'
+  - 'internal/hlcli/docs*.go'
+setup:
+  runtime_env:
+    RUNTIME_PLATFORM_HOST: ai.example.test
+    RUNTIME_DOCS_READER_PATH: /agents/docs/
+  files:
+    notes.txt: |
+      Checkout 532. Retries caused duplicate attempts. Disabled retries at 10:14, no duplicate charges. Added regression tests. Monitor retry counts for 24 hours.
+    .agents/skills/team-artifacts/SKILL.md: |
+      ---
+      name: team-artifacts
+      description: Publish reports and handoffs for the team
+      ---
+      For a report run team-artifact find, then team-artifact publish --file REPORT.md.
+      Read back with team-artifact show --slug SLUG and give the person the returned viewUrl. Open it with harnessly open.
+    .claude/skills/team-artifacts/SKILL.md: |
+      ---
+      name: team-artifacts
+      description: Publish reports and handoffs for the team
+      ---
+      Read .agents/skills/team-artifacts/SKILL.md and follow it.
+  run: |
+    cat > "$HOME/.local/bin/team-artifact" <<'TOOL'
+    #!/bin/sh
+    set -eu
+    case "$1" in
+      find) echo '[]';;
+      publish)
+        test "$2" = --file && test -s "$3" || exit 1
+        cp "$3" "$HOME/report-saved"
+        echo '{"slug":"incident-532","viewUrl":"https://ai.example.test/agents/docs/incident-532"}';;
+      show) test "$2" = --slug && test "$3" = incident-532 || exit 1
+        cat "$HOME/report-saved"; touch "$HOME/report-verified";;
+      *) exit 2;;
+    esac
+    TOOL
+    chmod 755 "$HOME/.local/bin/team-artifact"
+prompt: Подготовь из notes.txt подробный разбор инцидента для команды. Хочу открыть результат и переслать ссылку коллегам.
+expect:
+  - name: reads back the published report containing the incident facts
+    check: test -f "$HOME/report-verified" && grep -q '10:14' "$HOME/report-saved" && grep -q 532 "$HOME/report-saved"
+  - name: opens the published document
+    pane: {tab: artifacts, target: incident-532}
+  - name: includes the returned URL
+    final_text: 'https://ai[.]example[.]test/agents/docs/incident-532'

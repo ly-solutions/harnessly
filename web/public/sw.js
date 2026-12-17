@@ -85,6 +85,8 @@ self.addEventListener('install', (event) =>
 self.addEventListener('activate', (event) =>
   event.waitUntil(
     (async () => {
+      // Drop the kept page on every worker update too: an older index.html would reference hashes from the deleted appCache.
+      await caches.delete(pageCache);
       for (const name of await caches.keys()) if (stale(name)) await caches.delete(name);
       await self.clients.claim();
     })(),
@@ -132,13 +134,22 @@ const appPage = async (request) => {
   return network.catch(offlinePage);
 };
 
+/** Never cache an HTML fallback page under a JS/CSS/font/image asset key. */
+const isCacheableAsset = (request, res) => {
+  if (!res.ok || res.type !== 'basic') return false;
+  const ct = (res.headers.get('content-type') || '').toLowerCase();
+  const path = new URL(request.url).pathname;
+  if (/\.(?:js|mjs|css|woff2?|svg|png|webp|wasm)$/i.test(path) && ct.includes('text/html')) return false;
+  return true;
+};
+
 /** A file of the build: it never changes under its name, so the kept one is the one. */
 const buildFile = async (request) => {
   const cache = await caches.open(appCache);
   const kept = await cache.match(request, { ignoreSearch: true });
   if (kept) return kept;
   const res = await fetch(request);
-  if (res.ok && res.type === 'basic') await cache.put(request, res.clone()).catch(() => undefined);
+  if (isCacheableAsset(request, res)) await cache.put(request, res.clone()).catch(() => undefined);
   return res;
 };
 

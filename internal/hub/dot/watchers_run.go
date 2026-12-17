@@ -157,17 +157,15 @@ func (s *Service) runWatcherAction(ctx context.Context, r watcherRow, a watchspe
 		_, err := s.AppendMessage(ctx, Message{UserID: r.owner, Role: RoleDot, SourceKind: SourceOwn, Body: text,
 			WatchItemID: r.id, Importance: 3, ImportanceWhy: "сработал наблюдатель «" + clip(r.title, 80) + "»"})
 		if err == nil {
-			s.ringBell(ctx, r.owner, "watch:"+r.id+":"+res.Dedupe, clip(r.title, 120), clip(text, 300))
+			s.ringPhone(ctx, r.owner, "watch:"+r.id+":"+res.Dedupe, clip(r.title, 120), clip(text, 300))
 		}
 		return err
 	case watchspec.ActionRemind:
 		if a.In == "" {
 			_, err := s.AppendMessage(ctx, Message{UserID: r.owner, Role: RoleDot, SourceKind: SourceOwn, Body: "⏰ " + text,
 				WatchItemID: r.id, Importance: 4, ImportanceWhy: "напоминание наблюдателя"})
-			if err == nil && s.d.Bell != nil {
-				if u, uerr := s.d.DB.S().UserByID(ctx, r.owner); uerr == nil {
-					s.d.Bell(ctx, r.owner, u.Email, "bell", "watch:"+r.id+":"+res.Dedupe, clip(r.title, 120), clip(text, 300), "/dot")
-				}
+			if err == nil {
+				s.ringPhone(ctx, r.owner, "watch:"+r.id+":"+res.Dedupe, clip(r.title, 120), clip(text, 300))
 			}
 			return err
 		}
@@ -195,13 +193,19 @@ func (s *Service) runWatcherAction(ctx context.Context, r watcherRow, a watchspe
 			clip(line, 4000), store.Ms(now), target, r.owner); err != nil {
 			return err
 		}
+		// The wait of a case is the agent's own errand: what it heard is raw outside text, for the case and the agent it
+		// wakes, which tells the person if there is something to tell. An unsure answer leaves the wait open.
+		if mark, _ := r.state["case_mark"].(string); r.parent != "" && mark != "" {
+			if caseMarkFulfilled == nil || res.Outcome == watchspec.OutcomeMaybe {
+				return nil
+			}
+			if err := caseMarkFulfilled(ctx, s, r.owner, mark, clip(text, 1000)); err != nil {
+				s.d.Log.Warn("dot case mark not fulfilled", "watcher", r.id, "error", err)
+			}
+			return nil
+		}
 		_, err := s.AppendMessage(ctx, Message{UserID: r.owner, Role: RoleDot, SourceKind: SourceOwn, Body: text, WatchItemID: target,
 			Importance: 2, ImportanceWhy: "дело обновлено наблюдателем"})
-		if err == nil && r.parent != "" && caseMarkFulfilled != nil {
-			if mark, _ := r.state["case_mark"].(string); mark != "" {
-				_ = caseMarkFulfilled(ctx, s, r.owner, mark, clip(text, 1000))
-			}
-		}
 		return err
 	case watchspec.ActionTask:
 		title := a.Title
@@ -235,7 +239,7 @@ func (s *Service) runWatcherAction(ctx context.Context, r watcherRow, a watchspe
 		}
 		payload := map[string]any{"watcher": r.id, "title": r.title, "task": text, "reason": res.Reason}
 		if e != nil {
-			payload["event"] = map[string]any{"type": e.Type, "source": e.Source, "thread": e.Thread, "actor": e.Actor,
+			payload["event"] = map[string]any{"eventId": e.ID, "connection": e.Connection, "machineId": e.Machine, "at": e.At.UTC().Format(time.RFC3339Nano), "ext": e.Ext, "type": e.Type, "source": e.Source, "thread": e.Thread, "actor": e.Actor,
 				"url": e.URL, "facts": e.Facts, "content": clip(content, 2000)}
 		}
 		chat := to == "chat" && r.origin.Chat != "" && r.origin.Machine != ""
@@ -403,7 +407,7 @@ func (s *Service) threadRecent(ctx context.Context, owner, id string, e eventbus
 		if len(out) >= n {
 			break
 		}
-		if x.Thread != e.Thread || selfCaused(x, nil) {
+		if x.Thread != e.Thread || x.Connection != e.Connection || x.Machine != e.Machine || selfCaused(x, nil) {
 			continue
 		}
 		text := strings.TrimSpace(s.watcherContent(ctx, owner, id, x))

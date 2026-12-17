@@ -129,7 +129,7 @@ func (c *Config) Resume(found FoundTab) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", ErrResumeLine, err)
 	}
-	if err := typist.Write(context.Background(), c.Panes, t.SessionName, func(context.Context) error { return c.Panes.SendKeys(t.SessionName, line) }); err != nil {
+	if err := typist.Write(context.Background(), c.Panes, t.SessionName, func(context.Context) error { return c.Panes.SendResumeLine(t.SessionName, line) }); err != nil {
 		return "", err
 	}
 	c.Keeper.MarkAgentLaunch(t.ID, false)

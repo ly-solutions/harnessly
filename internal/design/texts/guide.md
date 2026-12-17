@@ -1,4 +1,4 @@
-<!-- {{tag}}-library-guide v15 -->
+<!-- {{tag}}-library-guide v17 -->
 # Sinopia Studio projects: how to edit them
 
 This folder is the shared library of the whole team's designs (on {{host}} it is `{{shared}}`): the agents of several
@@ -14,6 +14,11 @@ it are the blocks it covers — an arrow's are the blocks at its tip, a label's 
 `area:` and `blocks inside:` are the area pulled. The attached pictures show the board's visible part with the marks over
 it and the marks alone: look at them to see what was drawn. Change the blocks named, as the shapes and `comment:` say
 (a crossed-out word, an arrow to move something, a frame round what to redo); there may be no `comment:` at all.
+
+Open the target before the first edit. For a new project resolve the kit choice, then run `{{cli}} design new` immediately. For a new page use `{{cli}} design page create <project> --title ...`. Both commands open the new page. For an edit, find the existing page, claim it with `{{cli}} design claim <project> <board>` and show it in the pane. If the pane did not open, run `{{cli}} design panel <project> show --board <file>` now. Keep the starter file or the last working version intact until the next complete screen is ready. Sinopia supplies the loading experience. Keep editable copy as literal text in the template and preserve hand edits. Check desktop and phone with `{{cli}} design check <project> --board <file>` and inspect the screenshots.
+
+The hub runs boards in an opaque sandbox. Use in-memory state. Do not rely on localStorage, cookies or service workers.
+A whole-project guest link can show an embedded app at lib/demo/index.html. For example, Chat, Settings, Studio and Hub can be four boards opening four views of that app. The whole project includes demo data. A selected-page link blocks unlisted HTML. A snapshot shares only the picture and has no interaction. The iframe is a single design block.
 
 ## The shared folder: claim a board before you edit it
 

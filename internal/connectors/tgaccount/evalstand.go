@@ -39,6 +39,7 @@ type evalMessage struct {
 	Text    string `json:"text"`
 	ReplyTo int    `json:"replyTo,omitempty"`
 	Read    bool   `json:"read,omitempty"`
+	Topic   int    `json:"topic,omitempty"`
 }
 
 // evalStand reports whether this read is the stand's, and answers it.
@@ -97,6 +98,43 @@ func evalStand(in connectors.Instance, tool string, args map[string]string) (con
 		for _, m := range msgs {
 			b.WriteString(line("", m) + "\n")
 		}
+	case "messages-by-id":
+		set, err := parseMessageSet(args)
+		if err != nil {
+			return connectors.Result{}, true, err
+		}
+		id := chatOf(args["chat"])
+		wanted := map[int]bool{}
+		for _, n := range set.ids {
+			wanted[n] = true
+		}
+		var targets, prior []evalMessage
+		for _, m := range f.Messages[id] {
+			if set.topic != 0 && m.Topic != set.topic {
+				continue
+			}
+			if wanted[m.ID] {
+				targets = append(targets, m)
+				delete(wanted, m.ID)
+			} else if m.ID < set.ids[0] && set.prior > 0 {
+				prior = append(prior, m)
+			}
+		}
+		if len(prior) > set.prior {
+			prior = prior[len(prior)-set.prior:]
+		}
+		rows := []map[string]any{}
+		for i, m := range append(prior, targets...) {
+			b.WriteString(line(id, m) + "\n")
+			rows = append(rows, map[string]any{"chat": id, "id": m.ID, "at": m.Date, "context": i < len(prior), "topic": m.Topic, "text": m.From + ": " + m.Text})
+		}
+		var missing []int
+		for _, n := range set.ids {
+			if wanted[n] {
+				missing = append(missing, n)
+			}
+		}
+		return connectors.Result{Text: fmt.Sprintf("%d of %d requested messages. Unavailable IDs: %v", len(targets), len(set.ids), missing), Data: b.String(), From: "telegram (eval stand)", Structured: map[string]any{"messages": rows, "missing": missing}}, true, nil
 	case "message":
 		id := chatOf(args["chat"])
 		want, _ := strconv.Atoi(strings.TrimSpace(args["id"]))

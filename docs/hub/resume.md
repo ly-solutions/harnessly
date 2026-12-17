@@ -16,16 +16,31 @@ One file per chat, `<machine id>/<chat id>.json` in the person's room `resume-<u
 { "v": 1, "opId": "r…", "at": 1762780000000, "bundleEnc": { "enc": "aes-256-gcm", "nonce": "…", "ct": "…" } }
 ```
 
-`bundleEnc` is the bundle a chat move carries (`internal/chatmove`: title, history up to 32 MiB, the repository's
+`bundleEnc` is the bundle a chat move carries (`internal/chatmove`: title, portable history up to 80 MiB, the repository's
 remote and commit), gzipped and sealed with AES-256-GCM under the person's resume key, bound to `opId` and the import
 step. `opId` is derived from the machine, the chat and its fence, so continuing from one snapshot twice opens the chat
-once. A chat that is working, has no history, was moved away or holds more than 32 MiB of history gets no snapshot;
+once. A chat that is working, has no history, was moved away or holds more than 80 MiB of history gets no snapshot;
 nothing is cut.
 
-The machine sends a snapshot in the background: a chat whose history grew and stayed still for a whole tick (15 s,
-the turn is over) is sealed and put once; an unchanged chat is not sent again, across restarts too
-(`<data dir>/v2/chat-resume.json` remembers what the store has). The chats that existed when the switch was turned on
-get a snapshot after their next turn. A turn never waits on it.
+Every 15 seconds the uploader looks for stable transcripts, including chats
+that predate the switch. It processes up to four per pass, foreground first.
+The revision includes file size and modification time. After a write the source
+reads back the current blob, checks its SHA-256, decrypts, decompresses and
+validates the portable bundle. It rechecks verified snapshots daily. Missing
+revisions are rebuilt. A failed store read or write is retried after a minute.
+Oversized and empty histories are checked daily or after the next edit.
+
+In `<data dir>/v2/chat-resume.json`, `checks` holds status, next check and last
+successful verification timestamps in Unix seconds. Only verified revisions
+enter `sent`. Legacy markers are rechecked. Portable history excludes native
+account state, hidden reasoning and system records. The latest encrypted
+snapshot is a recovery copy. Keep original CLI transcripts for native resume.
+
+Explicit test chats skip the snapshot queue. Hidden application runs remain
+eligible because other apps link to them. With `RUNTIME_EXPIRE_TEST_CHATS=on`,
+the runtime uses ordinary chat deletion for up to 20 inactive tests per hour
+after 30 days. It skips pinned, queued and active chats and app runs.
+It never unlinks native transcripts. This setting defaults to off.
 
 ## The key
 
@@ -98,3 +113,11 @@ The hub still never reads or hands out a snapshot: the web gets no content of it
 - A chat that has no snapshot (the machine never ran it with `RUNTIME_CHAT_RESUME=hub`) is offered all the same; the
   target answers `no_snapshot` and the dialog shows it.
 - Uncommitted changes of the source stay on it; the chat goes on at the last commit the snapshot names.
+
+## Large snapshots
+
+Offline recovery accepts up to 80 MiB of portable history and a single 50 MiB
+store object. When base64 would overflow that object, the file starts with
+`HRS2` and a newline, then a JSON header with empty ciphertext, a newline,
+and raw authenticated ciphertext. Older machines must upgrade to open large
+snapshots. Interactive moves retain their 32 MiB budget.

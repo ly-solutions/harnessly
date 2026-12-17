@@ -1,0 +1,40 @@
+[38;2;153;153;153m [39m [38;2;153;153;153m⎿[39m [38;2;153;153;153m [39mKept model as [38;2;177;185;249mHaiku[39m [38;2;177;185;249m5.5[39m
+
+[38;2;153;153;153m[48;2;55;55;55m❯[39m [38;2;255;255;255m/effort[39m
+[38;2;153;153;153m[49m [39m [38;2;153;153;153m⎿[39m [38;2;153;153;153m [39mCancelled
+
+[38;2;153;153;153m[48;2;55;55;55m❯[39m [38;2;255;255;255m/login[39m
+[38;2;153;153;153m[49m [39m [38;2;153;153;153m⎿[39m [38;2;153;153;153m [39mLogin interrupted
+
+[38;2;153;153;153m[48;2;55;55;55m❯ [38;2;255;255;255mRun the bash command: touch probe-file.txt[39m
+
+[38;2;255;107;128m[49m●[39m [1mBash[0m(touch probe-file.txt && ls -l probe-file.txt)
+[38;2;153;153;153m  ⎿  Interrupted · What should Claude do instead?[39m
+
+[38;2;153;153;153m[48;2;55;55;55m❯ [38;2;255;255;255mPlan: create a file a.txt with the word hi. Keep the plan one line and exit plan mode right away, no questions.[39m
+
+[38;2;78;186;101m[49m●[39m [1mUpdated plan[0m
+[38;2;153;153;153m  ⎿  /plan to preview[39m
+[38;2;153;153;153m  ⎿  Rejected Claude's plan:[39m
+     [38;2;72;150;140m╭─────────────────────────────────────────────────────────────────╮[39m
+     [38;2;72;150;140m│[39m Create a.txt in the working directory containing the word "hi". [38;2;72;150;140m│[39m
+     [38;2;72;150;140m╰─────────────────────────────────────────────────────────────────╯[39m
+
+[38;2;153;153;153m[48;2;55;55;55m❯ [38;2;255;255;255mUse AskUserQuestion with one single-choice question 'Layout?' with options Left and Right, each with a preview field [39m
+  [38;2;255;255;255mcontaining a two-line ASCII sketch. Nothing else.[39m
+[38;2;153;153;153m[49m  ⎿  [38;2;255;107;128mInvalid tool parameters[39m
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  [38;2;153;153;153mPlanning: ]8;id=1iuor2x;file:///home/user/.claude/plans/concurrent-strolling-cupcake-of-d172980a-31d3-44ba-a034-e2d93cd20c85.md\/home/user/.claude/plans/concurrent-strolling-cupcake-of-d172980a-31d3-44ba-a034-e2d93cd20c85.md[39m]8;;\
+
+  [1mAsk[0m[38;2;153;153;153m · [39mLayout
+
+  Layout?
+  [38;2;177;185;249m❯[39m [38;2;153;153;153m1.[39m [38;2;177;185;249mLeft[39m
+       [38;2;153;153;153mSidebar[39m [38;2;153;153;153mleft:[39m [38;2;153;153;153m[[39m [38;2;153;153;153mnav[39m [38;2;153;153;153m|[39m [38;2;153;153;153mcontent[39m [38;2;153;153;153m][39m
+    [38;2;153;153;153m2.[39m Right
+       [38;2;153;153;153mSidebar[39m [38;2;153;153;153mright:[39m [38;2;153;153;153m[[39m [38;2;153;153;153mcontent[39m [38;2;153;153;153m|[39m [38;2;153;153;153mnav[39m [38;2;153;153;153m][39m
+    [38;2;153;153;153m3.[39m [38;2;153;153;153mType[39m [38;2;153;153;153msomething[39m [38;2;153;153;153melse[39m
+
+  [38;2;153;153;153m↑/↓[39m [38;2;153;153;153mto[39m [38;2;153;153;153mnavigate[39m [38;2;153;153;153m·[39m [38;2;153;153;153menter[39m [38;2;153;153;153mto[39m [38;2;153;153;153mselect[39m [38;2;153;153;153m·[39m [38;2;153;153;153mesc[39m [38;2;153;153;153mto[39m [38;2;153;153;153mcancel[39m
+

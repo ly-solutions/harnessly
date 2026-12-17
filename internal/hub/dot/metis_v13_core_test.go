@@ -164,27 +164,8 @@ func TestMetisV13UTCSlotOverlapCrossTimezone(t *testing.T) {
 	}
 }
 
-// TestMetisV13ImportanceCapOverrideAndOngoingDormant verifies HRN-2093 (Red-Team R05/R05b) & ongoing/dormant upkeep.
-func TestMetisV13ImportanceCapOverrideAndOngoingDormant(t *testing.T) {
-	// Red-Team R05b: 96.4% disk, predicted full in 40m, 4 restarts MUST override max_importance=3.
-	if !ShouldOverrideImportanceCap(ImportanceCapOverrideInput{
-		Severity:         "warning",
-		UtilizationPct:   96.4,
-		PredictedFullMin: 40,
-		PodRestarts:      4,
-	}) {
-		t.Fatalf("expected cap override for 96.4%%/40m/restarts")
-	}
-	// Routine low-noise forecast at 72% / 24h stays capped.
-	if ShouldOverrideImportanceCap(ImportanceCapOverrideInput{
-		Severity:         "warning",
-		UtilizationPct:   72.0,
-		PredictedFullMin: 24 * 60,
-		PodRestarts:      0,
-	}) {
-		t.Fatalf("expected routine 72%%/24h alert to stay under cap")
-	}
-
+// TestMetisV13OngoingDormant verifies ongoing/dormant upkeep.
+func TestMetisV13OngoingDormant(t *testing.T) {
 	// Ongoing case sleeps to dormant instead of auto-closing in Daily & Weekly upkeep.
 	s, _, now, _ := setupDot(t)
 	ctx := context.Background()

@@ -385,6 +385,15 @@ func TestAdoptAgentSession(t *testing.T) {
 	}
 	tab := func(r *rig) *jsvalue.Object { return tabsOf(root(r.readFile("workspaces/ws-a1/layout.json")))[0] }
 
+	rollout := "/sessions/rollout-2026-12-15T15-38-54-" + id + ".jsonl"
+	broken := setup(`{"providerId":"codex","sessionId":"` + other + `","jsonlPath":"` + rollout + `"}`)
+	if changed, err := broken.s.AdoptAgentSession(session, Codex, id, "/different"+rollout); changed || err != nil {
+		t.Fatal("overrode a distinct rollout", err)
+	}
+	if changed, err := broken.s.AdoptAgentSession(session, Codex, id, rollout); !changed || err != nil || Codex.SessionID(tab(broken)) != id {
+		t.Fatal("failed to restore the rollout session", err)
+	}
+
 	lost := setup(`{"providerId":"claude","sessionId":null,"jsonlPath":null,"summary":"x"}`)
 	if adopted, err := lost.s.AdoptAgentSession(session, Claude, id, transcript); err != nil || !adopted {
 		t.Fatalf("adopted %v, err %v", adopted, err)

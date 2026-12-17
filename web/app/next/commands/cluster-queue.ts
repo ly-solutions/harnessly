@@ -18,6 +18,7 @@ const TIMEOUT_MS = 10_000;
 
 /** The send command as runCommand sends it (with its opId): the gateway keeps it to the byte the machine reads. */
 export interface ParkedSend {
+  keepQueue?: boolean;
   opId: string;
   clientId: ClientId;
   conversationId: ConvId;
@@ -43,6 +44,7 @@ export const sendOf = (m: MessageView & { conversationId: ConvId }): ParkedSend 
   text: m.text,
   attachmentIds: [],
   mode: m.mode,
+  ...(m.keepQueue ? { keepQueue: true } : {}),
   kind: m.kind,
   ...(m.refs && m.refs.length > 0 ? { refs: m.refs } : {}),
 });
@@ -65,6 +67,7 @@ const readSend = (v: unknown): ParkedSend | null => {
     text: s.text,
     attachmentIds: [],
     mode: s.mode as MessageMode,
+    ...(s.keepQueue === true ? { keepQueue: true } : {}),
     kind: s.kind as MessageKind,
     ...(Array.isArray(s.refs) && s.refs.length > 0 ? { refs: s.refs as MessageRef[] } : {}),
   };

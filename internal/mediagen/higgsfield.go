@@ -9,11 +9,11 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 
+	"github.com/ly-solutions/harnessly/internal/credentialhttp"
 	"github.com/ly-solutions/harnessly/internal/extproviders"
 )
 
@@ -89,6 +89,10 @@ func (c *hf) do(ctx context.Context, method, target string, body any, extra http
 	if err != nil {
 		return 0, nil, err
 	}
+	base, err := url.Parse(c.base)
+	if err != nil || req.URL.User != nil || req.URL.Hostname() == "" || req.URL.Scheme != base.Scheme || !strings.EqualFold(req.URL.Host, base.Host) || (req.URL.Scheme != "https" && !(c.allowHTTP && req.URL.Scheme == "http")) {
+		return 0, nil, errors.New("invalid Higgsfield API origin")
+	}
 	req.Header.Set("Accept", "application/json")
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -99,7 +103,7 @@ func (c *hf) do(ctx context.Context, method, target string, body any, extra http
 	for k, v := range extra {
 		req.Header[k] = v
 	}
-	res, err := c.http.Do(req)
+	res, err := credentialhttp.Do(c.http, req, base)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -220,12 +224,12 @@ func (c *hf) cancel(ctx context.Context, rid string) error {
 }
 
 // upload puts a frame file into Higgsfield's storage and gives its public address: a presigned PUT, without the key.
-func (c *hf) upload(ctx context.Context, path string) (string, error) {
+func (c *hf) upload(ctx context.Context, path string, allowed func(string) bool) (string, error) {
 	ct := frameExt[strings.ToLower(filepath.Ext(path))]
 	if ct == "" {
 		return "", errors.New("a frame is png, jpg, webp or gif")
 	}
-	data, err := os.ReadFile(path)
+	data, err := inputBytes(path, allowed, maxFrameBytes)
 	if err != nil {
 		return "", err
 	}
@@ -245,7 +249,7 @@ func (c *hf) upload(ctx context.Context, path string) (string, error) {
 		return "", errors.New("Higgsfield's upload answer is not readable")
 	}
 	u, err := url.Parse(up.UploadURL)
-	if err != nil || (u.Scheme != "https" && !c.allowHTTP) {
+	if err != nil || u.Hostname() == "" || u.User != nil || (u.Scheme != "https" && !(c.allowHTTP && u.Scheme == "http")) {
 		return "", errors.New("Higgsfield's upload address is not https")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, up.UploadURL, bytes.NewReader(data))
@@ -259,7 +263,7 @@ func (c *hf) upload(ctx context.Context, path string) (string, error) {
 		req.Header.Set("Content-Type", ct)
 	}
 	// The provider's key is not sent to the storage.
-	res, err := c.http.Do(req)
+	res, err := credentialhttp.Do(c.http, req, u)
 	if err != nil {
 		return "", err
 	}

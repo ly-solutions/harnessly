@@ -21,7 +21,7 @@ import (
 
 var jsNumber = devtools.JSNumber
 
-// Immutable static files of a stand, kept on disk: a second open, or another slot of the same person, does not fetch
+// Immutable static files of a stand or a single local path slot, kept on disk: a second open, or another slot of the same person, does not fetch
 // them from the stand again. One entry is the upstream's answer as it came (coding included); the rewrite and the
 // bridge happen on the way out, so a hit is delivered exactly like a miss. The key holds the person: two people on one
 // runtime never read each other's files.
@@ -238,11 +238,11 @@ func randomHex(n int) string {
 func (c *AssetCache) Tee(key string, status int, h Headers, ttl float64, body io.Reader) io.Reader {
 	declared := int64(-1)
 	if h.Has("content-length") {
-		n := jsNumber(h.Get("content-length"))
-		if math.IsNaN(n) || math.IsInf(n, 0) || n > float64(c.maxFile) {
+		n, err := strconv.ParseInt(strings.TrimSpace(h.Get("content-length")), 10, 64)
+		if err != nil || n < 0 || n > c.maxFile {
 			return body
 		}
-		declared = int64(n)
+		declared = n
 	}
 	c.mu.Lock()
 	c.open()

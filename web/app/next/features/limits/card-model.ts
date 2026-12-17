@@ -101,14 +101,14 @@ export interface CardWindow {
 export const cardWindowsOf = (limits: ProviderLimits | null, nowSec: number): CardWindow[] =>
   windowsOf(limits, nowSec).map(({ kind, window }) => {
     const left = leftOf(window);
-    const runOut = runOutOf(kind, window, nowSec);
+    const runOut: RunOut = window.resetUnknown ? { k: 'unknown' } : runOutOf(kind, window, nowSec);
     return {
       kind,
       label: t(WINDOW_LABEL[kind]),
       left,
       level: cardLevelOf(left, runOut.k === 'at'),
-      reset: resetText(kind, window.resetsAt, nowSec),
-      pace: kind === WINDOW.sevenDay ? paceMarkOf(kind, window, nowSec) : null,
+      reset: window.resetUnknown ? t('next.limits.resetUnknown') : resetText(kind, window.resetsAt, nowSec),
+      pace: !window.resetUnknown && kind === WINDOW.sevenDay ? paceMarkOf(kind, window, nowSec) : null,
       runOut,
     };
   });

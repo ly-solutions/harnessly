@@ -14,6 +14,7 @@ import type { AttachmentRef, Message, MessageFailure } from '@/next/features/cha
 import Icon from '@/next/ui/icon';
 import usePending, { isBusy, PENDING } from '@/next/ui/use-pending';
 import { t } from '@/next/i18n';
+import { readAutomation } from '@/next/features/composer/automation-context';
 import { readAnnotated, type ISentNote } from '@/next/features/designly/annotation';
 import { NoteChip } from '@/next/features/designly/note-chip';
 import { bubbleParts, Pasted, splitPasted } from '@/next/features/chat/pasted';
@@ -229,6 +230,7 @@ interface IUserMessageProps {
   own?: boolean;
   /** Steered into the running turn and read by the agent: the bubble says so above itself. */
   steered?: boolean;
+  steeredClient?: string | null;
   offline: boolean;
   onRetry: (clientId: string) => Promise<unknown>;
   /** Sends a refused message again as a new one (only for a refusal whose cause may have passed). */
@@ -254,6 +256,7 @@ const UserMessage = ({
   outgoing,
   own = false,
   steered = false,
+  steeredClient,
   offline,
   onRetry,
   onResend,
@@ -273,7 +276,8 @@ const UserMessage = ({
   const placed = attachedOf(withImagePaths(text), outgoing?.refs);
   const files = filesOf(text, attachments);
   // A picture's path in the words (a paste of the old view) is the picture itself, without the path.
-  const pictures = useNamedPictures(placed.text);
+  const automation = readAutomation(placed.text);
+  const pictures = useNamedPictures(automation.text);
   if (!fade.mounted) return null;
   // A task an app set in the person's name is the app's card, not the person's words.
   const task = parseAppTask(text);
@@ -313,11 +317,17 @@ const UserMessage = ({
   let tag: string | undefined;
   if (steered) tag = STEER_TAG.sent;
   else if (outgoing?.mode === 'steer') tag = STEER_TAG[phase];
-  const words = pictures.named.length > 0 ? withoutPaths(placed.text, pictures.named) : placed.text;
+  const words = pictures.named.length > 0 ? withoutPaths(automation.text, pictures.named) : automation.text;
   const { text: shown, notes } = readAnnotated(words.replace(IMAGE_TOKEN, '').trim());
   return (
-    <div className="hx-msg" data-kind="user">
+    <div className="hx-msg" data-kind="user" data-client={steeredClient ?? undefined}>
       <div className="hx-msg-user" data-send={fade.state === PRESENCE.closing ? 'leaving' : SEND_LOOK[phase]}>
+        {automation.intent && (
+          <div className="hx-msg-user__tag">
+            <Icon name="workflow" size="sm" />
+            {[t('next.automation.label'), automation.intent.task?.name].filter(Boolean).join(' · ')}
+          </div>
+        )}
         {tag && (
           <div className="hx-msg-user__tag">
             <Icon name="corner-down-right" size="sm" />

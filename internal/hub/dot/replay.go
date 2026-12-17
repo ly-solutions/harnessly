@@ -56,6 +56,9 @@ type ReplayInfo struct {
 }
 
 type ReplayEvent struct {
+	AlertGroup    string   `json:"alertGroup,omitempty"`
+	AlertPriority string   `json:"alertPriority,omitempty"`
+	AlertUpdate   string   `json:"alertUpdate,omitempty"`
 	Importance    int      `json:"importance,omitempty"`
 	ImportanceWhy string   `json:"importanceWhy,omitempty"`
 	CostUSD       *float64 `json:"costUsd,omitempty"`
@@ -209,7 +212,6 @@ func (s *Service) StartReplay(ctx context.Context, owner string, in ReplayInput)
 	id := newID("replay")
 	result := Replay{ReplayInfo: ReplayInfo{ID: id, From: store.Ms(from), To: store.Ms(to), CreatedAt: store.Ms(s.d.Now()), Version: buildinfo.Version, BudgetUSD: replayBudget(in.Model), Dataset: in.Set, Model: in.Model, Status: RunDone, URL: "/dot?replay=" + id}, Events: []ReplayEvent{}}
 	last := map[string]time.Time{}
-	passed := 0
 	for _, event := range events {
 		if len(in.Sources) > 0 && !slices.Contains(in.Sources, event.Source) {
 			continue
@@ -225,17 +227,11 @@ func (s *Service) StartReplay(ctx context.Context, owner string, in ReplayInput)
 			} else {
 				last[key] = event.At
 				record.Filter = "passed"
-				passed++
-				if passed <= replayWorkers(in.Model) {
-					record.Status = RunQueued
-					result.Status = RunQueued
-				} else {
-					record.Note = "Лимит запусков модели для прогона"
-				}
 			}
 		}
 		result.Events = append(result.Events, record)
 	}
+	result.planWorkers()
 	data, err := json.Marshal(result)
 	if err != nil {
 		return ReplayInfo{}, err
@@ -551,22 +547,66 @@ func (r Replay) Stats() map[string]int {
 	stats := map[string]int{"events": len(r.Events), "messages": len(replayBodies(r)), "cases": len(r.Cases), "workerLimit": replayWorkers(r.Model)}
 	for _, entry := range r.Events {
 		stats[entry.Status]++
+		if entry.AlertUpdate == "escalated" {
+			stats["alertEscalations"]++
+		}
+		if entry.AlertUpdate == "repeat" {
+			stats["alertRepeats"]++
+		}
+		if entry.Filter == "passed" && entry.Status == RunDone && entry.CostUSD == nil {
+			stats["unpriced"]++
+		}
+		if entry.Filter == "passed" {
+			stats["admitted"]++
+			switch entry.Status {
+			case RunDone, RunRunning, RunFailed:
+				stats["attempted"]++
+			case RunSkipped:
+				stats["notStarted"]++
+			}
+			if entry.Status == RunDone {
+				stats["completed"]++
+			}
+		}
 		expected := entry.Expected
 		if expected == nil {
+			if entry.Filter == "passed" && entry.Status != RunDone {
+				stats["unverified"]++
+			}
 			continue
 		}
+		stats["labelled"]++
 		if entry.Filter != expected.Filter {
 			stats["filterMismatches"]++
 		}
 		if expected.Filter != "passed" {
 			continue
 		}
+		if expected.Show {
+			stats["expectedVisible"]++
+		} else {
+			stats["expectedQuiet"]++
+		}
 		if entry.Status != RunDone {
 			stats["unverified"]++
+			if expected.Show {
+				stats["unverifiedVisible"]++
+			} else {
+				stats["unverifiedQuiet"]++
+			}
 			continue
 		}
 		if (entry.Message != nil) != expected.Show {
 			stats["visibilityMismatches"]++
+			if expected.Show {
+				stats["missedVisible"]++
+			} else {
+				stats["extraVisible"]++
+			}
+		} else if expected.Show {
+			stats["correctVisible"]++
+		} else {
+			stats["correctQuiet"]++
 		}
 		if entry.Importance < expected.MinImportance {
 			stats["importanceMismatches"]++
@@ -587,7 +627,40 @@ func (r Replay) Stats() map[string]int {
 	for _, field := range []string{"filterMismatches", "visibilityMismatches", "importanceMismatches", "widgetMismatches", "textMismatches", "caseMismatches", "parentMismatches"} {
 		stats["regressions"] += stats[field]
 	}
+	if stats["completed"] == 0 {
+		stats["noData"] = 1
+	}
+	if stats["labelled"] > 0 && stats["completed"] > 0 && stats["unverified"] == 0 && stats["regressions"] == 0 {
+		stats["verified"] = 1
+	}
 	return stats
+}
+
+// ReplayOutcome is how one event of a replay ended: what the person would have seen, or why nothing.
+type ReplayOutcome struct {
+	At         int64    `json:"at"`
+	Source     string   `json:"source"`
+	Status     string   `json:"status"`
+	Importance int      `json:"importance,omitempty"`
+	CostUSD    *float64 `json:"costUsd,omitempty"`
+	Note       string   `json:"note,omitempty"`
+	Message    string   `json:"message,omitempty"`
+}
+
+// Outcomes lists the events a worker took: without it a finished replay is only counters.
+func (r Replay) Outcomes() []ReplayOutcome {
+	out := []ReplayOutcome{}
+	for _, e := range r.Events {
+		if e.Status != RunDone && e.Status != RunFailed {
+			continue
+		}
+		o := ReplayOutcome{At: store.Ms(e.Event.At), Source: e.Event.Source, Status: e.Status, Importance: e.Importance, CostUSD: e.CostUSD, Note: e.Note}
+		if e.Message != nil {
+			o.Message = clip(e.Message.Body, 600)
+		}
+		out = append(out, o)
+	}
+	return out
 }
 
 func replayBodies(r Replay) []string {
@@ -603,8 +676,8 @@ func replayBodies(r Replay) []string {
 func (s *Service) replayPrompt(run WorkerRun, event ReplayEvent, items []WatchItem, synthetic bool) (string, string) {
 	ev, _ := caseEventOf(run)
 	contextBlock := formatCaseHits(matchCases(ev, items), items, event.Event.At, ev.mine)
-	prompt := s.RenderWorkerPrompt(run, event.Event.At.UTC(), contextBlock)
-	mode := "Если источник не поддерживает чтение на дату события, чтение происходит сегодня. Отметь это в --body."
+	prompt := s.SortingPrompt(run, event.Event.At.UTC(), contextBlock)
+	mode := "Используй только событие и уже полученные к этому времени данные прогона. Не обращайся к живым инструментам или сегодняшнему состоянию источников. Недостающее оставь неизвестным."
 	if synthetic {
 		mode = "Это синтетический набор. Используй данные события как материалы источника. Реальные подключения для синтетических событий не вызывай."
 	}

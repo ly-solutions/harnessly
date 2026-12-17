@@ -5,6 +5,8 @@
 package launch
 
 import (
+	"github.com/ly-solutions/harnessly/internal/connect/remote"
+
 	"errors"
 	"path/filepath"
 	"strings"
@@ -188,6 +190,10 @@ func ResolveCwd(requested, workspaceRoot string, extraRoots []string) (string, e
 	if !filepath.IsAbs(requested) {
 		return "", errors.New(msgCwdNotAbsolute.String())
 	}
+	// A folder of a Connect device is not on this machine: the launcher (connect-chat) checks it on the device.
+	if remote.Is(requested) {
+		return filepath.Clean(requested), nil
+	}
 	var roots []string
 	for _, r := range append([]string{workspaceRoot}, extraRoots...) {
 		if r == "" {
@@ -329,9 +335,11 @@ func (s *Starter) Start(o Options) (Result, error) {
 	if len(panes) == 0 {
 		return fail(500, msgNoPane.String()), nil
 	}
+	// A choice of the CLI's default model may still carry permission, tier or input settings.
 	launch := o.Launch
-	if launch != nil && launch.Model == nil && launch.Effort == nil && len(launch.Apps) == 0 && !launch.Lean && !launch.ReadOnly &&
-		(o.Provider != agents.Antigravity || launch.Permission == "") {
+	if launch != nil && launch.Model == nil && launch.Effort == nil && len(launch.Apps) == 0 &&
+		!launch.Lean && !launch.ReadOnly && !launch.SubscriptionOnly && !launch.Fast && !launch.Ultracode &&
+		launch.Permission == "" && launch.Input == "" && launch.Profile == "" {
 		launch = nil
 	}
 	// A launch with apps names its chat (the tab's id) in the apps' grant, so the tab's id is chosen before the line.
@@ -482,6 +490,9 @@ func setLaunchModes(o *jsvalue.Object, l *agents.Launch) {
 	}
 	if l.ReadOnly {
 		o.Set("readOnly", true)
+		if l.Light {
+			o.Set("light", true)
+		}
 	}
 }
 
@@ -493,6 +504,15 @@ func ReadOnlyOf(o *jsvalue.Object) bool {
 	v, _ := o.Get("readOnly")
 	ro, _ := v.(bool)
 	return ro
+}
+
+// LightOf reads whether a tab's read-only launch is a light one (agents.Launch.Light).
+func LightOf(o *jsvalue.Object) bool {
+	if !ReadOnlyOf(o) {
+		return false
+	}
+	v, _ := o.Get("light")
+	return v == true
 }
 
 // ModesOf reads the fast and permission modes a tab's launch keeps; an unknown permission reads as none.

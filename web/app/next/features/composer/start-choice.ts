@@ -1,5 +1,6 @@
 // The model a new chat starts on: what the person picked on this page, else the default of the agent's settings file
-// (Settings → the CLI's page), else the last pick (kept in the browser), and only else the agent's first model.
+// (Settings → the CLI's page), else the last pick (kept in the browser), then the connection default in the agent's own catalog.
+import { connectionEffort } from '@/next/features/settings/connection-defaults';
 import { notePrefWrite } from '@/next/core/pref-write';
 import {
   agentKey,
@@ -79,6 +80,8 @@ const modelOf = (agent: IPickerAgent, value: string) => {
   const name = value.trim().toLowerCase();
   const exact = agent.models.find((m) => m.id.toLowerCase() === name);
   if (exact) return exact;
+  // Relay aliases may contain a native model name, but describe a different provider.
+  if (name.includes('--') || name.includes('/')) return null;
   const bare = name.replace(/\[.*\]$/, '');
   return (
     agent.models.find((m) => m.id.toLowerCase() === bare) ??
@@ -98,7 +101,12 @@ export const settingsChoice = (agent: IPickerAgent, options: readonly AgentOptio
     provider: agent.provider,
     ...(agent.profile ? { profile: agent.profile } : {}),
     model: model.id,
-    effort: isEffort(effort) && model.efforts.includes(effort) ? effort : model.defaultEffort,
+    effort:
+      isEffort(effort) && model.efforts.includes(effort)
+        ? effort
+        : effort == null
+          ? connectionEffort(model)
+          : model.defaultEffort,
     ultracode: ultracode === true && model.ultracode === true,
   };
 };
@@ -133,8 +141,11 @@ interface IStartInput {
 
 export const startChoice = ({ ready, picked, settings, last }: IStartInput): IModelChoice | null => {
   const pickedAgent = picked && ready.find((a) => agentKey(a) === choiceAgentKey(picked));
-  if (pickedAgent) return choiceFor(pickedAgent, picked);
-  const own = (last && ready.find((a) => agentKey(a) === choiceAgentKey(last))) || ready[0];
+  if (pickedAgent) {
+    const chosen = choiceFor(pickedAgent, picked);
+    if (chosen) return chosen;
+  }
+  const own = pickedAgent || (last && ready.find((a) => agentKey(a) === choiceAgentKey(last))) || ready[0];
   if (!own) return null;
   // The CLI's main sign-in stands in for the CLI itself until the person picks otherwise on this page.
   const agent = own.profile
@@ -142,11 +153,13 @@ export const startChoice = ({ ready, picked, settings, last }: IStartInput): IMo
     : (ready.find((a) => a.provider === own.provider && a.preferred && a.available) ?? own);
   // The settings file is the CLI's own: a profile group runs on the vendor's models, not on what it names.
   const options = agent.profile ? null : settings[agent.provider];
-  return withLastModes(
-    (options && settingsChoice(agent, options)) ?? choiceFor(agent, last) ?? firstChoice(agent),
-    agent,
-    last,
-  );
+  const selected = (options && settingsChoice(agent, options)) ?? choiceFor(agent, last);
+  if (selected) return withLastModes(selected, agent, last);
+  const initial = firstChoice(agent);
+  const effort = options?.find((o) => o.key === 'effort')?.value;
+  if (isEffort(effort) && agent.models.find((m) => m.id === initial.model)?.efforts.includes(effort))
+    initial.effort = effort;
+  return withLastModes(initial, agent, last);
 };
 
 /** The fast and permission modes of the last pick carry to the next chat whatever its model came from: they are the

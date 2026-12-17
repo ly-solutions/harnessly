@@ -136,8 +136,8 @@ func TestWorkStepReportSendsCriticalMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := newCase(t, s, "Сайт не открывается")
-	_, _ = s.AddCaseKeys(ctx, "u1", c.ID, []CaseKey{{KeyThread, "telegram:-100777"}})
-	run, token := sortInCase(t, s, links, now, BusDeltaContext{EventID: "down-1", Type: "chat.message", Source: "telegram", Thread: "-100777",
+	_, _ = s.AddCaseKeys(ctx, "u1", c.ID, []CaseKey{{KeyThread, "telegram:-100777"}, {KeyIssue, "ABC-777"}})
+	run, token := sortInCase(t, s, links, now, BusDeltaContext{EventID: "down-1", Type: "chat.message", Source: "telegram", Thread: "-100777", Summary: "ABC-777",
 		Actor: "Дежурный", At: "2026-12-03T17:50:00Z", Facts: map[string]string{"chat": "private", "text": "Сайт лежит, везде 502"}})
 	l := dotreport.Layers{Attention: &dotreport.Attention{Importance: 5, Scores: conf(0.9)}, Case: &dotreport.CaseOutcome{Outcome: dotreport.CaseMoved, Why: "прод лежит",
 		PreparedAction: &dotreport.PreparedAction{Kind: "message", Channel: "telegram", Recipient: "Дежурный", AutoSend: true, RiskLevel: "low",

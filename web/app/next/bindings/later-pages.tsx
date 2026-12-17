@@ -2,7 +2,11 @@
 // first frame: Sinopia Studio, the review with CodeMirror, the settings and the apps' pages were 2.2 of the 3.7 MB of
 // the shell's chunk an iPhone parses before it draws the chat. Now a page comes the first time it is opened, with a
 // skeleton while it does, and a chunk that does not come says so with a retry (LazyView).
-import type { ComponentType, JSX } from 'react';
+import { LaunchPending } from '@/next/ui/launch-window';
+import PackageLaunch from '@/next/ui/package-launch';
+import { keptInstalledApps } from '@/next/features/app-views/api';
+import AppLaunch from '@/next/ui/app-launch';
+import type { ComponentType, JSX, ReactNode } from 'react';
 import LazyView, { preloadView } from '@/next/ui/lazy-view';
 import { Delayed, Skeleton } from '@/next/ui/skeleton';
 import { t } from '@/next/i18n';
@@ -36,12 +40,41 @@ const loadDesignly = () => import('@/next/bindings/designly');
 const loadDesignlySite = () => import('@/next/bindings/designly-site');
 // The load is made once per page, outside the component: LazyView keeps its lazy component per this function.
 const later =
-  <P extends object>(load: () => Promise<{ default: ComponentType<P> }>) =>
+  <P extends object>(load: () => Promise<{ default: ComponentType<P> }>, splash?: ReactNode) =>
   (props: P) => (
-    <LazyView load={load} props={props} fallback={FALLBACK} title={t('next.load.screen')} size="page" />
+    <LazyView
+      load={load}
+      props={props}
+      launch={!!splash}
+      fallback={splash ? <LaunchPending>{splash}</LaunchPending> : FALLBACK}
+      title={t('next.load.screen')}
+      size="page"
+    />
   );
 
-export const AppMainPage: Later<typeof AppMainPageModule> = later(() => import('@/next/bindings/app-main'));
+const loadAppMain = () => import('@/next/bindings/app-main');
+
+// Read cached art only if Suspense actually needs its fallback.
+const AppMainWait = ({ machine, id }: Pick<AppMainPageModule.IAppMainPageProps, 'machine' | 'id'>) => {
+  const app = keptInstalledApps(machine)?.apps.find((item) => item.id === id);
+  return app?.loadingImage ? (
+    <LaunchPending>
+      <PackageLaunch name={app.name} image={app.loadingImage} fallback={FALLBACK} />
+    </LaunchPending>
+  ) : (
+    FALLBACK
+  );
+};
+export const AppMainPage: Later<typeof AppMainPageModule> = (props) => (
+  <LazyView
+    load={loadAppMain}
+    launch
+    props={props}
+    fallback={<AppMainWait machine={props.machine} id={props.id} />}
+    title={t('next.load.screen')}
+    size="page"
+  />
+);
 export const ReviewAppPage: Later<typeof ReviewAppPageModule> = later(
   () => import('@/next/bindings/review-app'),
 );
@@ -52,12 +85,28 @@ export const AppsListPage: Later<typeof AppsListPageModule> = later(
 );
 export const RoutinesPage: Later<typeof RoutinesPageModule> = later(
   () => import('@/next/features/routines/routines-page'),
+  <AppLaunch app="routines" />,
 );
 export const HelpPage: Later<typeof HelpPageModule> = later(() => import('@/next/bindings/help'));
 export const AppsScreen: Later<typeof AppsScreenModule> = later(() => import('@/next/bindings/apps'));
 export const SettingsScreen: Later<typeof SettingsScreenModule> = later(loadSettings);
-export const DesignlyView: Later<typeof DesignlyViewModule> = later(loadDesignly);
-export const DesignlySite: Later<typeof DesignlySiteModule> = later(loadDesignlySite);
+export const DesignlyView: Later<typeof DesignlyViewModule> = later(
+  loadDesignly,
+  <AppLaunch app="designly" />,
+);
+export const DesignlySite: Later<typeof DesignlySiteModule> = (props) => (
+  <LazyView
+    load={loadDesignlySite}
+    props={props}
+    fallback={
+      <div data-sinopia-loading="" style={{ display: 'contents' }}>
+        {FALLBACK}
+      </div>
+    }
+    title={t('next.load.screen')}
+    size="page"
+  />
+);
 export const KitPage: Later<typeof KitPageModule> = later(() => import('@/next/bindings/kit-page'));
 export const InviteAccept: Later<typeof InviteAcceptModule> = later(
   () => import('@/next/features/designly/access/invite-accept'),

@@ -21,7 +21,7 @@ const ORDER: readonly TOpenAIMode[] = [OPENAI_MODE.harnessly, OPENAI_MODE.codex,
 
 /** OpenAI's way of working an agent is, or null for another vendor. */
 export const openAIMode = (a: IPickerAgent): TOpenAIMode | null => {
-  if (a.vendor === 'gpt') return OPENAI_MODE.harnessly;
+  if (a.vendor === 'gpt') return a.provider === 'codex' ? OPENAI_MODE.codex : OPENAI_MODE.harnessly;
   if (!a.profile && a.provider === 'codex') return OPENAI_MODE.codex;
   return null;
 };
@@ -67,4 +67,25 @@ export const modelHint = (id: string, hint: string | undefined | null): string =
   if (/sonnet/.test(m)) return 'Сильная и быстрая';
   if (/^gpt-\d/.test(m)) return 'Общая модель';
   return '';
+};
+
+// Both CLIs spend the same subscription. Keep the unprofiled CLI login distinct
+// from the user's preferred login for new conversations.
+export const loginKey = (key: string) => (key.startsWith('gpt-cx-') ? key.slice(4) : key);
+
+export const openAIChoices = (g: IPickerGroup, selected: string) => {
+  const accountOf = (key: string) =>
+    key === 'gpt' || key === 'codex' || g.members.some((m) => m.key === key && m.mode === OPENAI_MODE.chat)
+      ? 'codex'
+      : loginKey(key);
+  const account = accountOf(selected);
+  const current = g.members.find((m) => m.key === selected);
+  const modes = g.members.filter((m) => accountOf(m.key) === account);
+  const logins = new Map<string, IPickerGroup['members'][number]>();
+  for (const m of g.members) {
+    if (m.mode === OPENAI_MODE.chat) continue;
+    const id = accountOf(m.key);
+    if (!logins.has(id) || m.mode === current?.mode) logins.set(id, m);
+  }
+  return { account, modes, logins };
 };

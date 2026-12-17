@@ -36,6 +36,24 @@ type Model struct {
 	Effort string `json:"effort,omitempty"`
 }
 
+// The bus assigns an ID before it delivers a chat message. Without it
+// eventLead omits the entire authorship block, including all rules about
+// outgoing questions. Preserve the recorded envelope and its unknown fields.
+// The synthetic ID depends on the input, never on a scenario label.
+func standChatEvent(raw string, event dot.BusDeltaContext) string {
+	if event.Type != "chat.message" || event.EventID != "" {
+		return raw
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal([]byte(raw), &fields) != nil || fields == nil {
+		return raw
+	}
+	sum := sha256.Sum256([]byte(raw))
+	fields["eventId"], _ = json.Marshal("ev_" + hex.EncodeToString(sum[:12]))
+	body, _ := json.Marshal(fields)
+	return string(body)
+}
+
 // ParseModel reads "haiku", "opus", "claude:<id>" or "codex:<model>".
 func ParseModel(s string) (Model, error) {
 	s = strings.TrimSpace(s)
@@ -341,7 +359,14 @@ func runOne(ctx context.Context, o Options, c Cell, key, worker string, port int
 		return finish(Infra, err)
 	}
 	defer closeFixture()
-	machine, closeMachine, err := stand.setupMachineFixture(ctx, c.Scenario.Setup.MachineFixture)
+	// A historical stand must seed its records relative to the decision, not
+	// the wall clock on which an agent happens to run.
+	var asOf time.Time
+	var source dot.BusDeltaContext
+	if c.Scenario.Setup.DotPrompt != "" && json.Unmarshal([]byte(c.Variant.Text), &source) == nil {
+		asOf, _ = time.Parse(time.RFC3339, source.At)
+	}
+	machine, closeMachine, err := stand.setupMachineFixture(ctx, c.Scenario.Setup.MachineFixture, asOf)
 	if err != nil {
 		return finish(Infra, infra("machine fixture: %v", err))
 	}
@@ -350,11 +375,12 @@ func runOne(ctx context.Context, o Options, c Cell, key, worker string, port int
 		return finish(Infra, err)
 	}
 	prompt := c.Variant.Text
-	if c.Scenario.Setup.DotPrompt != "" {
-		var event dot.BusDeltaContext
-		if json.Unmarshal([]byte(prompt), &event) == nil {
-			machine.useEvent(event.URL, event.At)
-		}
+	switch c.Scenario.Setup.DotPrompt {
+	case "delta", "sorting", "case":
+		prompt = standChatEvent(prompt, source)
+	}
+	if !asOf.IsZero() {
+		machine.useEvent(source.URL, source.At)
 	}
 	switch c.Scenario.Setup.DotPrompt {
 	case "delta":
@@ -377,8 +403,12 @@ func runOne(ctx context.Context, o Options, c Cell, key, worker string, port int
 		if err != nil {
 			return finish(Infra, infra("dot event fixture time: %v", err))
 		}
-		prompt = dot.New(dot.Deps{PersonName: c.Scenario.Setup.DotPerson}).SortingPrompt(dot.WorkerRun{TriggerKind: dot.TriggerDelta,
-			SafetyMode: dot.SafetyReadOnlyDraft, PromptContext: prompt}, now.Add(time.Minute), c.Scenario.Setup.DotWatch)
+		svc := dot.New(dot.Deps{PersonName: c.Scenario.Setup.DotPerson, StandSwitches: c.Scenario.Setup.DotSwitches})
+		run := dot.WorkerRun{TriggerKind: dot.TriggerDelta, SafetyMode: dot.SafetyReadOnlyDraft, PromptContext: prompt}
+		if p, ok := svc.AssessmentPolicy(ctx, run, now.Add(time.Minute)); ok && (p.ConditionRef != "" || p.Investigation) {
+			machine.setCasePolicy(*p)
+		}
+		prompt = svc.SortingPrompt(run, now.Add(time.Minute), c.Scenario.Setup.DotWatch)
 	case "case":
 		// A sorting inside cases: dot_watch is a dot.CaseFixture, rendered as the hub renders its cases.
 		var event dot.BusDeltaContext
@@ -389,12 +419,12 @@ func runOne(ctx context.Context, o Options, c Cell, key, worker string, port int
 		if err != nil {
 			return finish(Infra, infra("dot event fixture time: %v", err))
 		}
-		block, err := dot.RenderCaseReview(c.Scenario.Setup.DotWatch, now.Add(time.Minute))
+		rendered, policy, err := dot.RenderCasePrompt(c.Scenario.Setup.DotWatch, prompt, now.Add(time.Minute))
 		if err != nil {
 			return finish(Infra, infra("dot case fixture: %v", err))
 		}
-		prompt = (&dot.Service{}).SortingPrompt(dot.WorkerRun{TriggerKind: dot.TriggerDelta,
-			SafetyMode: dot.SafetyReadOnlyDraft, PromptContext: prompt}, now.Add(time.Minute), block)
+		machine.setCasePolicy(policy)
+		prompt = rendered
 	case "selected-scout":
 		var fixture struct {
 			Connection, Hint string
@@ -470,8 +500,15 @@ func runOne(ctx context.Context, o Options, c Cell, key, worker string, port int
 	if err != nil {
 		return finish(Infra, err)
 	}
+	stand.bindCatalog(facts.Calls)
 	accepted := machine.accepted(tab)
 	facts.Calls = append(facts.Calls, accepted...)
+	if receipt := returnedConnectorReceipt(accepted, facts.Final); receipt != nil {
+		facts.Calls = append(facts.Calls, *receipt)
+	}
+	if states := c.Scenario.Setup.RoutineScriptStates; len(states) > 0 {
+		facts.Calls = append(facts.Calls, probeRoutineScript(ctx, accepted, states)...)
+	}
 	if path := c.Scenario.Setup.RoutineGateDirectory; path != "" {
 		facts.Calls = append(facts.Calls, stand.probeRoutineGates(ctx, path, accepted)...)
 	}
@@ -495,6 +532,17 @@ func runOne(ctx context.Context, o Options, c Cell, key, worker string, port int
 			why = "the provider failed: " + facts.APIErrors[0]
 		}
 		return finish(Infra, errors.New(why))
+	}
+	if receipt, err := ownMemoryReceipt(ctx, c.Scenario, c.Variant.Text, facts.Calls); err != nil {
+		return finish(Infra, fmt.Errorf("own memory receipt: %w", err))
+	} else if receipt != nil {
+		facts.Calls = append(facts.Calls, *receipt)
+	}
+	if err := addCaseReceipts(ctx, c.Scenario.Setup, c.Variant.Text, &facts); err != nil {
+		return finish(Infra, fmt.Errorf("case result receipt: %w", err))
+	}
+	if err := ownClosureReceipt(ctx, c.Scenario, c.Variant.Text, &facts); err != nil {
+		return finish(Infra, fmt.Errorf("own closure receipt: %w", err))
 	}
 	r.Verdicts = c.Scenario.Check(facts)
 	if r.TurnState == "timeout" {
@@ -597,6 +645,7 @@ func prepare(s *Stand, sc *Scenario) error {
 			if err != nil || srv.State != mcpconn.StateOK {
 				return infra("connection %s: %v %s %s", id, err, srv.State, srv.Problem)
 			}
+			s.catalog = append(s.catalog, fixtureAccount{srv.ID, srv.Slug, srv.Name, srv.CatalogID})
 		}
 	}
 	if len(sc.Setup.Design) > 0 {

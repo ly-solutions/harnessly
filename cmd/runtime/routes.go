@@ -6,6 +6,7 @@ import (
 	"time"
 
 	browsertools "github.com/ly-solutions/harnessly/internal/agentbrowser/tools"
+	"github.com/ly-solutions/harnessly/internal/catalog"
 	"github.com/ly-solutions/harnessly/internal/gate"
 	"github.com/ly-solutions/harnessly/internal/machine"
 	"github.com/ly-solutions/harnessly/internal/preflight"
@@ -68,6 +69,7 @@ type deps struct {
 	ReadChat func(ctx context.Context, chat string) (string, error)
 	// GPTModelsChanged rewrites the running GPT proxy after Codex refreshes its model manifest.
 	GPTModelsChanged func()
+	ClaudeLive       *catalog.ClaudeCatalog
 	// RefreshMachine pushes fresh agent/tool availability to the hub after a runtime install.
 	RefreshMachine func()
 }

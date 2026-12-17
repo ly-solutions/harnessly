@@ -27,7 +27,7 @@ func (f *fakeCodexApps) ClaudeFor(string, []string, string) (agents.ClaudeApps, 
 	return agents.ClaudeApps{}, nil
 }
 
-func (f *fakeCodexApps) Codex(conversation string, ids []string) (agents.CodexApps, error) {
+func (f *fakeCodexApps) Codex(conversation string, ids []string, codexHome string) (agents.CodexApps, error) {
 	f.conversation = conversation
 	f.ids = ids
 	return f.apps, nil

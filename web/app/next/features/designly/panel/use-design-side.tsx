@@ -300,7 +300,7 @@ export const useDesignSide = (o: IDesignSideOptions) => {
           />
         );
       case 'tweaks':
-        return <SettingsTab controls={controls} onChange={props.change} onReset={props.reset} />;
+        return <SettingsTab controls={controls} onChange={props.change} onReset={props.reset} speed />;
       case 'comments':
         return (
           <CommentsTab

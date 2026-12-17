@@ -7,6 +7,7 @@ import { useLinkRestored } from '@/next/stores/connection';
 import { useDayStartHour } from '@/next/stores/me';
 import { loadMachineLimits } from '@/next/features/limits/api';
 import {
+  modelLimits,
   otherLimitsOf,
   limitsOfOwner,
   readLimitsOf,
@@ -85,7 +86,11 @@ export const useMachineLimits = (machine: MachineId | null): MachineLimits | nul
 };
 
 /** Null while the first answer has not come: the chip is not drawn before it knows what to say. */
-export const useAgentLimits = (machine: MachineId | null, owner: LimitsOwner | null): LimitsView | null => {
+export const useAgentLimits = (
+  machine: MachineId | null,
+  owner: LimitsOwner | null,
+  model?: string | null,
+): LimitsView | null => {
   const entry = useKey(entries, machine);
   const dayStartHour = useDayStartHour();
   useLimitsAsked(machine);
@@ -109,7 +114,7 @@ export const useAgentLimits = (machine: MachineId | null, owner: LimitsOwner | n
   const claudeSpend = provider === 'claude' ? (entry.limits?.claudeSpend ?? null) : null;
   const spend = claudeSpend ? { spend: claudeSpend, dayStartHour } : null;
   if (entry.limits) {
-    const limits = limitsOfOwner(entry.limits, owner);
+    const limits = modelLimits(limitsOfOwner(entry.limits, owner), provider, model);
     return { state: 'ready', provider, limits, spend, ...othersOf(entry.limits, owner) };
   }
   if (entry.failed) return { state: 'failed', provider, onRetry: () => ask(machine) };

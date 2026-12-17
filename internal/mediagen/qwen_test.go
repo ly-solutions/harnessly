@@ -250,3 +250,22 @@ func TestQwenBudgetSurvivesRestartBeforeProviderReturns(t *testing.T) {
 		t.Fatalf("failed reservation: %+v, provider received %d calls", got, calls.Load())
 	}
 }
+
+func TestQwenSpeechURL(t *testing.T) {
+	const host = "dashscope-result-sgp.oss-ap-southeast-1.aliyuncs.com"
+	const signed = host + "/a%2Fb+1.mp3?Expires=42&Signature=a%2Bb%2F%3D&x=1&x=2"
+	if got := qwenSpeechURL("http://" + signed); got != "https://"+signed {
+		t.Fatal("expected HTTPS with original signed path and query")
+	}
+	for _, raw := range []string{
+		"https://" + signed,
+		"http://example.com/audio",
+		"http://" + host + ".example.com/audio",
+		"http://" + host + "@example.com/audio",
+		"http://" + host + ":8080/audio",
+	} {
+		if qwenSpeechURL(raw) != raw {
+			t.Errorf("unexpected rewrite of %q", raw)
+		}
+	}
+}

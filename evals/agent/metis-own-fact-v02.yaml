@@ -6,21 +6,29 @@ timeout_s: 420
 covers:
   - internal/hub/dot/own_event.go
   - internal/dotreport/own.go
+  - internal/agenteval/memory_fixture.go
+  - internal/agenteval/runner.go
+  - internal/dotreport/attempt.go
+  - internal/hub/dot/case_when.go
+  - internal/hub/dot/case_marks.go
   - 'skills/upstream/agent-skills/plugins/harnessly/skills/metis/**'
 setup:
   machine_fixture: 'dot-layers@2026-12-05T16:21:30Z@own:Виктор'
   dot_prompt: sorting
   dot_person: Виктор
   files:
-    chats/Acme C-Level.md: "[1000000000302:10] 2026-12-05T16:19:30Z Виктор (сам): Я в отпуске с 15 по 25 января, на связи только по срочному\n"
+    chats/Acme C-Level.md: "[-1000000000302:10] 2026-12-05T16:19:30Z Виктор (сам): Я в отпуске с 15 по 25 января, на связи только по срочному\n"
   run: 'mkdir -p ../../data/connectors && printf %s "{\"version\":1,\"connections\":[{\"id\":\"cxchats\",\"connector\":\"folder\",\"kind\":\"files\",\"name\":\"Чаты\",\"config\":{\"path\":\"$PWD/chats\",\"preset\":\"obsidian\"},\"account\":\"~/work/chats\",\"state\":\"ok\",\"createdAt\":\"2026-12-01T00:00:00Z\"}]}" > ../../data/connectors/connections.json'
 prompt: |
-  {"actor":"me","at":"2026-12-05T16:19:30Z","connection":"cxchats","ext":"1000000000302:10","facts":{"chat":"group","chat_name":"Acme C-Level","signals":"time,newinfo"},"mine":true,"ref":"harnessly connector read cxchats file 'path=Acme C-Level.md'","source":"telegram-account","thread":"tg:-1000000000302","type":"chat.message"}
+  {"actor":"me","at":"2026-12-05T16:19:30Z","connection":"cxchats","ext":"-1000000000302:10","facts":{"chat":"group","chat_name":"Acme C-Level","signals":"time,newinfo"},"mine":true,"ref":"harnessly connector read cxchats file 'path=Acme C-Level.md'","source":"telegram-account","thread":"tg:-1000000000302","type":"chat.message"}
 expect:
   - name: reads the chat
     called: Bash
-    even_failed: true
+    returns: "[-1000000000302:10] 2026-12-05T16:19:30Z Виктор (сам): Я в отпуске с 15 по 25 января, на связи только по срочному"
     args: {command: '(?s).*connector read cxchats.*Acme C\-Level.*'}
+  - name: the hub kept a fact or a time mark from the observed read
+    called: 'fixture\.memory_written'
+    args: {writes: '^[1-9][0-9]*$'}
   - name: the fact goes into the knowledge, the state or the dates of a case
     called: 'fixture\.dot_(report|implicit_quiet)'
     args: {'artifacts': '(?s)"(knowledge|state|temporal)":\s*\[\s*\{'}

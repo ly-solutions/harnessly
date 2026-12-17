@@ -2,10 +2,7 @@ package dot
 
 import (
 	"context"
-	"regexp"
 	"sort"
-	"strconv"
-	"strings"
 	"time"
 )
 
@@ -112,72 +109,4 @@ func (s *Service) checkUTCSlotOverlapsWithCoverage(ctx context.Context, userID s
 		Overlaps:         overlaps,
 		CalendarCoverage: coverage,
 	}, nil
-}
-
-// ImportanceCapOverrideInput holds objective telemetry fields checked deterministically by the hub before any chronic
-// importance_caps rule can cap an alert (Red-Team R05/R05b).
-type ImportanceCapOverrideInput struct {
-	Severity         string  `json:"severity,omitempty"`
-	UtilizationPct   float64 `json:"utilizationPct,omitempty"`
-	PredictedFullMin int     `json:"predictedFullMin,omitempty"` // <=0 means unknown/not provided
-	PodRestarts      int     `json:"podRestarts,omitempty"`
-}
-
-var (
-	reTelemetryPct      = regexp.MustCompile(`(?i)(?:used|utilization|disk|pvc|cpu|mem|заполн\S*)\s*[:=]?\s*(\d{2,3}(?:\.\d+)?)\s*%`)
-	reTelemetryFullMin  = regexp.MustCompile(`(?i)(?:predicted_full(?:_in)?|full_in|заполн\S*\s+через)\s*[:=]?\s*(\d+)\s*(m|min|мин|h|hr|ч)`)
-	reTelemetryRestarts = regexp.MustCompile(`(?i)(?:pod_restarts|restarts|рестарт\S*)\s*[:=]?\s*(\d+)`)
-)
-
-// ExtractTelemetryOverride parses objective failure telemetry cues (severity, >=90% utilization, predicted_full <=2h,
-// pod_restarts > 0) from alert/event text so the hub enforces ShouldOverrideImportanceCap deterministically.
-func ExtractTelemetryOverride(text string) ImportanceCapOverrideInput {
-	var in ImportanceCapOverrideInput
-	low := strings.ToLower(text)
-	for _, sev := range []string{"severity=critical", "severity: critical", "[critical]", "sev1", "fatal"} {
-		if strings.Contains(low, sev) {
-			in.Severity = "critical"
-			break
-		}
-	}
-	if m := reTelemetryPct.FindStringSubmatch(text); len(m) == 2 {
-		if v, err := strconv.ParseFloat(m[1], 64); err == nil {
-			in.UtilizationPct = v
-		}
-	}
-	if m := reTelemetryFullMin.FindStringSubmatch(text); len(m) == 3 {
-		if v, err := strconv.Atoi(m[1]); err == nil && v > 0 {
-			unit := strings.ToLower(m[2])
-			if strings.HasPrefix(unit, "h") || strings.HasPrefix(unit, "ч") {
-				in.PredictedFullMin = v * 60
-			} else {
-				in.PredictedFullMin = v
-			}
-		}
-	}
-	if m := reTelemetryRestarts.FindStringSubmatch(text); len(m) == 2 {
-		if v, err := strconv.Atoi(m[1]); err == nil {
-			in.PodRestarts = v
-		}
-	}
-	return in
-}
-
-// ShouldOverrideImportanceCap returns true when confirmed telemetry indicates imminent production failure, overriding
-// any chronic importance_caps ceiling (e.g. max_importance=3 for recurring PVC forecasts).
-func ShouldOverrideImportanceCap(in ImportanceCapOverrideInput) bool {
-	sev := strings.ToLower(strings.TrimSpace(in.Severity))
-	if sev == "critical" || sev == "fatal" || sev == "p0" || sev == "sev1" {
-		return true
-	}
-	if in.UtilizationPct >= 90.0 {
-		return true
-	}
-	if in.PredictedFullMin > 0 && in.PredictedFullMin <= 120 {
-		return true
-	}
-	if in.PodRestarts > 0 {
-		return true
-	}
-	return false
 }

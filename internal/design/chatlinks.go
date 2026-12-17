@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/ly-solutions/harnessly/internal/codemode"
 )
 
 // Which chats worked on which design, for chats of any folder: the designs whose files a conversation's agent wrote
@@ -30,7 +32,8 @@ const (
 	// 4: a path the shell expands (`$S/x.css`, `~/x`) has no place; it was read under the folder the chat stood in, so a
 	// chat that wrote into its scratchpad from a design's folder counted as that design's. The kept index of
 	// an older version is read anew.
-	chatLinksVersion = 4
+	// 5: resolve relative Codex writes against the working directory recorded in the transcript.
+	chatLinksVersion = 5
 	// chatLinksSyncBytes is the most a lookup reads itself; the rest is Run's.
 	chatLinksSyncBytes = 512 << 10
 	// chatLinksLineMax is the longest line read whole; a longer one (a huge tool result) is skipped.
@@ -78,6 +81,7 @@ type chatLinkFile struct {
 	Ino     uint64   `json:"ino"`
 	Offset  int64    `json:"offset"`
 	Designs []string `json:"designs"`
+	CWD     string   `json:"cwd,omitempty"`
 }
 
 type chatLinksFile struct {
@@ -171,8 +175,8 @@ func (c *ChatLinks) Save() error {
 }
 
 // transcripts are a conversation's transcript and the transcripts of its subagents (Claude keeps them beside it).
-func (c *ChatLinks) transcripts(p string) []string {
-	if p == "" || !c.lib.allowedTranscript(p) {
+func (c *ChatLinks) transcripts(p string, roots []string) []string {
+	if p == "" || !allowedTranscript(p, roots) {
 		return nil
 	}
 	out := []string{p}
@@ -196,10 +200,11 @@ func (c *ChatLinks) transcripts(p string) []string {
 // order it first touched them. What a transcript wrote since the last look is read now when it is short; a long
 // growth is left to Run, and the answer is what the index knew so far.
 func (c *ChatLinks) Designs(paths []string) map[string][]string {
+	roots := c.lib.transcriptRoots()
 	out := map[string][]string{}
 	for _, p := range paths {
 		var designs []string
-		for _, f := range c.transcripts(p) {
+		for _, f := range c.transcripts(p, roots) {
 			designs = appendNew(designs, c.designsOf(f, chatLinksSyncBytes)...)
 		}
 		if len(designs) > 0 {
@@ -211,9 +216,10 @@ func (c *ChatLinks) Designs(paths []string) map[string][]string {
 
 // Backfill puts the transcripts on Run's list, to be read behind.
 func (c *ChatLinks) Backfill(paths []string) {
+	roots := c.lib.transcriptRoots()
 	c.mu.Lock()
 	for _, p := range paths {
-		for _, f := range c.transcripts(p) {
+		for _, f := range c.transcripts(p, roots) {
 			if !c.queued[f] {
 				c.queued[f] = true
 				c.queue = append(c.queue, f)
@@ -313,24 +319,26 @@ func (c *ChatLinks) read(ctx context.Context, p string, budget int64) bool {
 		return true
 	}
 	slow := budget < 0
-	used, found := c.scan(ctx, f, slow)
+	cwd := e.CWD
+	used, found := c.scan(ctx, f, slow, &cwd)
 	designs = appendNew(designs, found...)
 	c.mu.Lock()
-	c.st.Files[p] = &chatLinkFile{Ino: ino, Offset: from + used, Designs: designs}
+	c.st.Files[p] = &chatLinkFile{Ino: ino, Offset: from + used, Designs: designs, CWD: cwd}
 	c.dirty = true
 	c.mu.Unlock()
 	return true
 }
 
 // scan reads whole lines and answers how many bytes they took and the designs their tool calls touched.
-func (c *ChatLinks) scan(ctx context.Context, r io.Reader, slow bool) (int64, []string) {
+func (c *ChatLinks) scan(ctx context.Context, r io.Reader, slow bool, cwd *string) (int64, []string) {
 	br := bufio.NewReaderSize(r, 1<<20)
 	roots := c.roots()
 	marks := make([][]byte, 0, len(roots)+1)
 	for _, root := range roots {
 		marks = append(marks, []byte(root+string(filepath.Separator)))
 	}
-	marks = append(marks, []byte("design"))
+	// Relative calls and changes of working directory need not name the library.
+	marks = append(marks, []byte("design"), []byte(`"session_meta"`), []byte(`"turn_context"`), []byte(`_call"`))
 	// used: the bytes of the whole lines read; pending: those of the line being read, kept up to chatLinksLineMax.
 	var used, pending, sincePause int64
 	var found []string
@@ -355,7 +363,7 @@ func (c *ChatLinks) scan(ctx context.Context, r io.Reader, slow bool) (int64, []
 			whole = line
 		}
 		if n <= chatLinksLineMax && hasAny(whole, marks) {
-			found = appendNew(found, c.lineDesigns(whole, roots)...)
+			found = appendNew(found, c.lineDesigns(whole, roots, cwd)...)
 		}
 		line, pending = line[:0], 0
 		used += n
@@ -387,6 +395,7 @@ type linkLine struct {
 		Content json.RawMessage `json:"content"`
 	} `json:"message"`
 	Payload *struct {
+		CWD       string          `json:"cwd"`
 		Type      string          `json:"type"`
 		Name      string          `json:"name"`
 		Arguments json.RawMessage `json:"arguments"`
@@ -405,9 +414,9 @@ type linkToolUse struct {
 }
 
 // lineDesigns are the designs one transcript line's tool calls touched.
-func (c *ChatLinks) lineDesigns(line []byte, roots []string) []string {
+func (c *ChatLinks) lineDesigns(line []byte, roots []string, cwd *string) []string {
 	var l linkLine
-	if !bytes.Contains(line, []byte(`"tool_use"`)) && !bytes.Contains(line, []byte(`_call"`)) {
+	if !bytes.Contains(line, []byte(`"tool_use"`)) && !bytes.Contains(line, []byte(`_call"`)) && !bytes.Contains(line, []byte(`"cwd"`)) {
 		return nil
 	}
 	if json.Unmarshal(line, &l) != nil {
@@ -415,6 +424,8 @@ func (c *ChatLinks) lineDesigns(line []byte, roots []string) []string {
 	}
 	var out []string
 	switch {
+	case (l.Type == "session_meta" || l.Type == "turn_context") && l.Payload != nil:
+		*cwd = resolveIn("", l.Payload.CWD)
 	case l.Type == "assistant" && l.Message != nil:
 		var blocks []linkToolUse
 		if json.Unmarshal(l.Message.Content, &blocks) != nil {
@@ -428,42 +439,68 @@ func (c *ChatLinks) lineDesigns(line []byte, roots []string) []string {
 			case editTools[b.Name]:
 				out = appendNew(out, designUnder(roots, b.Input.FilePath), designUnder(roots, b.Input.NotebookPath))
 			case b.Name == sourcesBashTool:
-				out = appendNew(out, c.shellDesigns(b.Input.Command, roots)...)
+				out = appendNew(out, c.shellDesigns(b.Input.Command, roots, "")...)
 			}
 		}
 	case l.Type == "response_item" && l.Payload != nil:
 		p := l.Payload
 		switch p.Type {
 		case "function_call":
-			out = appendNew(out, c.shellDesigns(codexCommand(p.Arguments), roots)...)
+			cmd, workdir := codexCommand(p.Arguments)
+			out = appendNew(out, c.shellDesigns(cmd, roots, commandBase(*cwd, workdir))...)
 		case "custom_tool_call":
 			var input string
 			if json.Unmarshal(p.Input, &input) != nil {
 				return nil
 			}
-			if p.Name == "apply_patch" {
-				out = appendNew(out, patchDesigns(input, roots)...)
+			if p.Name == "exec" {
+				// Inspect literal tool arguments, never interpret JavaScript (e.g. =>) as shell redirection.
+				for _, call := range codemode.Calls(input) {
+					switch call.Name {
+					case "apply_patch":
+						patch, _ := call.Arg.(string)
+						out = appendNew(out, patchDesigns(patch, roots, *cwd)...)
+					case "exec_command", "shell", "bash":
+						args := call.Arguments()
+						cmd, _ := args["cmd"].(string)
+						if cmd == "" {
+							cmd, _ = args["command"].(string)
+						}
+						dir, _ := args["workdir"].(string)
+						out = appendNew(out, c.shellDesigns(cmd, roots, commandBase(*cwd, dir))...)
+					}
+				}
 			} else {
-				out = appendNew(out, c.shellDesigns(input, roots)...)
-				out = appendNew(out, patchDesigns(input, roots)...)
+				if p.Name != "apply_patch" {
+					out = appendNew(out, c.shellDesigns(input, roots, "")...)
+				}
+				out = appendNew(out, patchDesigns(input, roots, *cwd)...)
 			}
 		}
 	}
 	return out
 }
 
+func commandBase(cwd, workdir string) string {
+	if workdir == "" {
+		return cwd
+	}
+	return resolveIn(cwd, workdir)
+}
+
 // codexCommand is the shell command of a Codex call (`cmd` or `command`, a string or argv), "" for another call.
-func codexCommand(args json.RawMessage) string {
+func codexCommand(args json.RawMessage) (string, string) {
 	var s string
 	if json.Unmarshal(args, &s) == nil {
 		args = json.RawMessage(s)
 	}
 	var a struct {
+		Workdir string          `json:"workdir"`
 		Cmd     json.RawMessage `json:"cmd"`
 		Command json.RawMessage `json:"command"`
 	}
 	if json.Unmarshal(args, &a) != nil {
-		return ""
+		return "", ""
 	}
 	for _, raw := range []json.RawMessage{a.Cmd, a.Command} {
 		if len(raw) == 0 {
@@ -471,26 +508,26 @@ func codexCommand(args json.RawMessage) string {
 		}
 		var one string
 		if json.Unmarshal(raw, &one) == nil {
-			return one
+			return one, a.Workdir
 		}
 		var argv []string
 		if json.Unmarshal(raw, &argv) == nil {
-			return strings.Join(argv, " ")
+			return strings.Join(argv, " "), a.Workdir
 		}
 	}
-	return ""
+	return "", ""
 }
 
-func patchDesigns(input string, roots []string) []string {
+func patchDesigns(input string, roots []string, cwd string) []string {
 	var out []string
 	for _, m := range patchFileRe.FindAllStringSubmatch(input, -1) {
-		out = appendNew(out, designUnder(roots, strings.TrimSpace(m[1])))
+		out = appendNew(out, designUnder(roots, resolveIn(cwd, strings.TrimSpace(m[1]))))
 	}
 	return out
 }
 
 // shellDesigns are the designs a command named to the design CLI, and the ones under whose folders it may write.
-func (c *ChatLinks) shellDesigns(cmd string, roots []string) []string {
+func (c *ChatLinks) shellDesigns(cmd string, roots []string, base string) []string {
 	if cmd == "" {
 		return nil
 	}
@@ -514,7 +551,6 @@ func (c *ChatLinks) shellDesigns(cmd string, roots []string) []string {
 		}
 	}
 	// A `cd <abs path>` sets the base the relative targets of the commands after it resolve against.
-	base := ""
 	for _, seg := range shellSegments.Split(cmd, -1) {
 		if dir, ok := cdTarget(seg, base); ok {
 			base = dir

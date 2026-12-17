@@ -623,3 +623,15 @@ func TestNewChatIsOneDraft(t *testing.T) {
 		t.Fatalf("after cleanup %d chats", got)
 	}
 }
+
+func TestBackgroundCatalogsNoChat(t *testing.T) {
+	f := newFake(t)
+	s, _ := newTestService(t, f)
+	a := signIn(t, s, f)
+	s.RefreshCatalogs(t.Context())
+	s.models.mu.Lock()
+	defer s.models.mu.Unlock()
+	if len(s.models.byAc[a.Key].models) != 2 || len(s.Chats()) != 0 {
+		t.Fatal("expected a warm catalog without starting a chat")
+	}
+}

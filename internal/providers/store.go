@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/agents"
+	"github.com/ly-solutions/harnessly/internal/privatefile"
 	"github.com/ly-solutions/harnessly/internal/wire"
 )
 
@@ -95,7 +96,14 @@ type ExtProxy interface {
 
 // SwitchOf is the switch of a switched profile; nil for another profile, or when the runtime keeps none.
 func (s *Store) SwitchOf(id string) Switch {
-	if p, ok := Find(id); !ok || !p.Switched {
+	p, ok := Find(id)
+	if !ok || !p.Switched {
+		return nil
+	}
+	if p.Home != "" {
+		if g, ok := s.Switches["gpt"].(*GPTProxy); ok {
+			return g.accountProxy(p)
+		}
 		return nil
 	}
 	return s.Switches[id]
@@ -129,29 +137,41 @@ func (s *Store) writeLocked(id, key string) error {
 	if err := os.Chmod(s.Dir, 0o700); err != nil {
 		return err
 	}
-	file := s.KeyFile(id)
-	tmp := file + ".tmp"
-	_ = os.Remove(tmp)
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	root, err := os.OpenRoot(s.Dir)
 	if err != nil {
 		return err
 	}
-	// No newline: the file is read by `cat` into a header.
-	if _, err := f.WriteString(key); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := os.Rename(tmp, file); err != nil {
-		_ = os.Remove(tmp)
+	defer root.Close()
+	// No newline: the file is read by cat into a header.
+	if err := privatefile.Write(root, id+".key", []byte(key)); err != nil {
 		return err
 	}
 	s.rebuildLocked()
 	return nil
+}
+
+func (s *Store) removeKeyFile(id string) error {
+	if !filepath.IsLocal(id) || filepath.Base(id) != id || id == "." {
+		return os.ErrInvalid
+	}
+	root, err := os.OpenRoot(s.Dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return root.Remove(id + ".key")
+}
+
+func (s *Store) readKeyFile(id string) ([]byte, error) {
+	if !filepath.IsLocal(id) || filepath.Base(id) != id || id == "." {
+		return nil, os.ErrInvalid
+	}
+	root, err := os.OpenRoot(s.Dir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	return root.ReadFile(id + ".key")
 }
 
 // refSettle is how long a key taken from the safe is trusted before the safe is asked again.
@@ -168,7 +188,7 @@ func (s *Store) refresh(id string) {
 	}
 	if ok && (p.Custom || p.Backed) && p.KeyRef == "" {
 		// The person took the provider's key away: no file of it is left for a launch to read.
-		_ = os.Remove(s.KeyFile(id))
+		_ = s.removeKeyFile(id)
 		return
 	}
 	if !ok || p.KeyRef == "" || read == nil {
@@ -186,14 +206,14 @@ func (s *Store) refresh(id string) {
 	}
 	if (p.Custom || p.Backed) && agents.ClaudeSubscriptionToken(val) {
 		// The secret the provider names is the sign-in of a subscription, not a key: the provider has no key to run on.
-		_ = os.Remove(s.KeyFile(id))
+		_ = s.removeKeyFile(id)
 		return
 	}
 	if s.refreshed == nil {
 		s.refreshed = map[string]time.Time{}
 	}
 	s.refreshed[id] = time.Now()
-	if raw, err := os.ReadFile(s.KeyFile(id)); err == nil && strings.TrimSpace(string(raw)) == val {
+	if raw, err := s.readKeyFile(id); err == nil && strings.TrimSpace(string(raw)) == val {
 		return
 	}
 	_ = s.writeLocked(id, val)
@@ -214,7 +234,7 @@ func (s *Store) Remove(id string) (wire.ProfileKey, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := os.Remove(s.KeyFile(id)); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := s.removeKeyFile(id); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return wire.ProfileKey{}, err
 	}
 	s.rebuildLocked()
@@ -228,7 +248,7 @@ func (s *Store) Key(id string) (string, error) {
 		return "", wire.ErrProfileUnknown
 	}
 	s.refresh(id)
-	raw, err := os.ReadFile(s.KeyFile(id))
+	raw, err := s.readKeyFile(id)
 	if errors.Is(err, os.ErrNotExist) {
 		return "", ErrNoKey
 	}
@@ -389,7 +409,7 @@ func (s *Store) rebuildLocked() {
 		ids = append(ids[:len(ids):len(ids)], p.ID)
 	}
 	for _, id := range ids {
-		raw, err := os.ReadFile(s.KeyFile(id))
+		raw, err := s.readKeyFile(id)
 		key := strings.TrimSpace(string(raw))
 		// A key shorter than the least a page may save cannot be one of ours, and would mask words.
 		if err != nil || len(key) < wire.ProfileKeyMin {

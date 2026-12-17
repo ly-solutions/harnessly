@@ -22,6 +22,7 @@ import { ADMIN_LABEL, ROLE_LABEL, type Viewer } from '../org/types';
 import { fleetWorkspace, liveOn } from './flag';
 import { LiveCtx } from './live';
 import { useHostUI } from './ext/host';
+import { useNotifications } from './notifications';
 import { navOf } from './nav';
 import { Btn, Icon, initial, LayerCtx, usePop } from './ui';
 import { withBase } from '../lib/base';
@@ -264,6 +265,7 @@ const Nav = ({ onPick }: { onPick: () => void }) => {
   const ui = useHostUI();
   const hasViews = (ui?.views.length ?? 0) > 0;
   const attention = useMachineAttention();
+  const notifications = useNotifications();
   // An item the person folded or unfolded by hand; otherwise the item of the open screen is unfolded.
   const [folded, setFolded] = useState<Record<string, boolean>>({});
   const groups = useMemo(
@@ -300,6 +302,7 @@ const Nav = ({ onPick }: { onPick: () => void }) => {
           {g.label && <div className="hx-group__label hb-static hb-hubnav__h">{g.label}</div>}
           <div className="hx-nav__group">
             {g.items.map((it, k) => {
+              if (it.section === 'notifications' && !notifications.enabled) return null;
               const on =
                 it.section === section ||
                 (it.section === 'teams' && section === 'team') ||
@@ -324,6 +327,11 @@ const Nav = ({ onPick }: { onPick: () => void }) => {
                     <Icon i={it.icon} />
                   </span>
                   <span className="hx-nav__label">{it.label}</span>
+                  {it.section === 'notifications' && notifications.unread > 0 && (
+                    <span className="hd-cnt" title="Непрочитанные уведомления">
+                      {notifications.unread}
+                    </span>
+                  )}
                   {it.section === 'machines' && attention > 0 && (
                     <span className="hd-cnt" title="Машинам нужен шаг">
                       {attention}

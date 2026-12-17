@@ -131,7 +131,7 @@ func cleanKeyFor(api API, s string) (string, error) {
 func (p *Prober) checkHiggsfield(ctx context.Context, base, key string, start time.Time) Check {
 	ms := func() int64 { return time.Since(start).Milliseconds() }
 	body, _ := json.Marshal(map[string]any{"prompt": "check", "duration": 6})
-	status, raw, hdr, err := p.doHeader(ctx, http.MethodPost, strings.TrimRight(base, "/")+"/estimate/"+checkModel, Headers(APIHiggsfield, key), body)
+	status, raw, hdr, err := p.doHeader(ctx, http.MethodPost, base, strings.TrimRight(base, "/")+"/estimate/"+checkModel, Headers(APIHiggsfield, key), body)
 	if err != nil {
 		return failure(CheckUnreachable, 0, ms())
 	}

@@ -37,7 +37,7 @@ func TestMeOfARuntimeOnItsOwn(t *testing.T) {
 		t.Fatalf("me: %d %v", code, me)
 	}
 
-	code, res := meCall(t, srv, "PATCH", "/api/v2/me/settings", `{"rev":1,"patch":{"density":"compact","enterSends":false,"defaultMachine":"local","keys":{"deck.next":["Alt+KeyN"],"global.help":[]}}}`)
+	code, res := meCall(t, srv, "PATCH", "/api/v2/me/settings", `{"rev":1,"patch":{"density":"compact","enterSends":false,"sendImmediately":true,"defaultMachine":"local","keys":{"deck.next":["Alt+KeyN"],"global.help":[]}}}`)
 	got, _ := res["me"].(map[string]any)
 	if code != 200 || res["r"] != "accepted" || got["rev"] != float64(2) {
 		t.Fatalf("patch: %d %v", code, res)
@@ -45,7 +45,7 @@ func TestMeOfARuntimeOnItsOwn(t *testing.T) {
 	_, me = meCall(t, srv, "GET", "/api/v2/me", "")
 	settings, _ = me["settings"].(map[string]any)
 	keys, _ := settings["keys"].(map[string]any)
-	if settings["density"] != "compact" || settings["enterSends"] != false || settings["defaultMachine"] != "local" || settings["locale"] != "ru" ||
+	if settings["density"] != "compact" || settings["sendImmediately"] != true || settings["enterSends"] != false || settings["defaultMachine"] != "local" || settings["locale"] != "ru" ||
 		len(keys) != 2 || len(keys["global.help"].([]any)) != 0 {
 		t.Fatalf("after the patch: %v", me)
 	}

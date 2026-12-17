@@ -359,7 +359,7 @@
 }
 
 /* Calm dark tooltip card (limits breakdown & new-chat hint per Sinopia board #141) */
-.hx-tip--rich {
+.hx-tip.hx-tip--rich {
   display: block;
   padding: 10px 12px;
   border-radius: 12px;
@@ -376,7 +376,7 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  min-width: 224px;
+  min-width: min(224px, calc(100vw - 48px));
 }
 .hx-ltip--compact {
   min-width: 0;
@@ -397,6 +397,8 @@
   opacity: 0.65;
 }
 .hx-ltip__big {
+  flex: none;
+  margin-left: auto;
   font-size: 22px;
   font-weight: 600;
   letter-spacing: -0.01em;
@@ -775,6 +777,29 @@
     opacity 150ms ease,
     color 150ms ease;
 }
+.hx-tip:has(.hx-pk-help) {
+  max-width: min(292px, calc(100vw - 24px));
+  background: var(--hx-primary);
+  color: var(--hx-primary-fg);
+  box-shadow: 0 8px 24px rgba(12, 14, 34, 0.22);
+}
+.hx-pk-help {
+  display: grid;
+  gap: 8px;
+  line-height: 1.4;
+  white-space: pre-line;
+}
+.hx-pk-help strong {
+  display: block;
+  font-weight: 650;
+  margin-bottom: 1px;
+}
+.hx-pk-help > span + span:not(:has(strong)) {
+  border-top: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+  padding-top: 7px;
+  opacity: 0.8;
+}
+.hx-pk__qh:focus-visible,
 .hx-pk__qh:hover {
   opacity: 1;
   color: var(--hx-fg-1);
@@ -1333,4 +1358,13 @@
 }
 .hx-pk__price {
   font-variant-numeric: tabular-nums;
+}
+
+.hx-pk__logins {
+  max-height: 144px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.hx-pk__logins .hx-pk__row[aria-pressed='true'] {
+  background: color-mix(in srgb, currentColor 7%, transparent);
 }

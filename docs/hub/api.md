@@ -1,5 +1,7 @@
 # Hub contract
 
+For agent access through the CLI and Go SDK see [Manage the hub from a chat](management.md).
+
 Everything the hub, the machine agent and the hub UI agree on. When code and this file disagree one of them is wrong:
 change both in the same commit. Background: [architecture.md](architecture.md); the machine side in
 [machine.md](machine.md); running a hub in [deploy.md](deploy.md).
@@ -430,6 +432,30 @@ first: with the source off and the flag on for its organization (machine made by
 busy: false, offline: true, fromSnapshot: true}` with only the person's own machines that are up; without the flag or
 for someone else's machine `targets` answers 409 `machine_offline` / 404 as before.
 
+### Workspace access and administrative notifications
+
+These signed-in routes live on the hub at `/api/me/…`. They work without a running machine.
+Send JSON on the same origin. Responses use `Cache-Control: no-store`.
+
+| Request | Result |
+| --- | --- |
+| `GET /api/me/workspace-access` | `{state, machines: [{id, name, state, requestedAt?, retryAt?}], workspaceExtension?}`. Only the person's own active machines waiting for review in a fleet-enabled space appear here. The optional public UI manifest is the same one as in the workspace page. |
+| `POST /api/me/workspace-access` with `{machineId}` | Request review or remind the same recipients. Returns the updated status. A reminder replaces the request after 15 minutes. Earlier repeats return 429 with `Retry-After`. A machine outside the person's scope returns 404, a trusted one 409. |
+| `GET /api/me/admin-notifications` | `{enabled, unread, items: [{id, type, at, read, …}]}`. The newest item comes first. Scope, requester, machine and action fields are included only where applicable. `canOpenMachine` allows a link to the administrative card. `canTrust` allows offering the guarded trust action. |
+| `POST /api/me/admin-notifications/read` with `{ids, read}` | Returns the updated feed. Accepts 1–500 currently visible item IDs. An unknown, stale or inaccessible ID returns 404 for the whole batch. Read markers belong to one person. Reading leaves the underlying request or signal open. |
+
+`ready` means at least one of the person's machines may answer on the workspace origin. `no_machine`
+means there is no eligible machine of their own. `needs_trust` requests go to everyone who may manage
+the tenant under the machine trust guard. `blocked` requests go only to installation administrators,
+including when a runtime subdomain can open a machine but the workspace origin cannot. An administrator
+outside that tenant receives the requester's contact without a machine identifier or name.
+The only approval action remains `POST /api/machines/{machineId}/trust`.
+
+The feed recomputes permissions on reads and changes. It includes pending reviews, machine diagnostics,
+recent failed operations and access changes, open environment proposals and active administrative
+signals in the viewer's scopes. Personal alerts and chat notices stay out. A new reminder gets a fresh
+item ID and becomes unread. Trust, reassignment, re-registration, a move or revocation clears a request.
+
 ### Machines
 
 | Method, path | Who | Request | Response |
@@ -439,7 +465,7 @@ for someone else's machine `targets` answers 409 `machine_offline` / 404 as befo
 | `POST /api/spaces/{spaceId}/machines/local` | owner who is instance admin | `{}` | 200 `{ machine: Machine }`; 404 when no unclaimed local machine; 403 not admin |
 | `GET /api/spaces/{spaceId}/machines/ssh` | owner | | 200 `{ publicKey }` — `ssh-ed25519 AAAA… harnessly`, **this space's own** key (made on first use, one per space, the private half sealed in the database); only the space's owners see it; 422 `provider_off` when `HUB_SSH=off` |
 | `POST /api/spaces/{spaceId}/machines/ssh` | owner | `{ host, port?: 22, user, profile: Profile, confirmFull?: boolean, hostKeyFingerprint?: 'SHA256:<43 base64 chars>' }` | 202 `{ jobId }`; progress as `job` events, kind `ssh-install`. Without `hostKeyFingerprint` the job only shakes hands and fails with `host_key_unconfirmed` carrying the server's fingerprint; send the request again with it (400 `invalid_request`, `details.field` = `hostKeyFingerprint`, when malformed). Non-public addresses fail with `ssh_blocked` |
-| `GET /api/machines/{machineId}` | member | | `{ machine: Machine }` |
+| `GET /api/machines/{machineId}` | member with inventory access | | `{ machine: Machine, setup, canTrust }` |
 | `PATCH /api/machines/{machineId}` | owner | `{ name }` | `{ machine: Machine }` |
 | `DELETE /api/machines/{machineId}` | owner | | 204 (revoked, link closed with 4010) |
 | `GET /api/machines/{machineId}/open` | member | `?redirect=1` answers 302 instead | `{ url }` — path mode: `/m/<id>/` (403 `machine_untrusted` unless an instance administrator connected the machine or, with `HUB_MACHINE_TRUST=on`, the owner of its space trusted it); subdomain mode: `https://<id>.<HUB_RUNTIME_DOMAIN>/m/<id>/?hl_ticket=<t>` (60 s, single use) |

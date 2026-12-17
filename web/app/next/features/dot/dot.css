@@ -88,7 +88,6 @@
 .hx-dot__time::after {
   content: '';
   flex: 1;
-  border-top: 1px dashed var(--hx-border-strong);
 }
 .hx-dot__row {
   position: relative;
@@ -143,6 +142,11 @@
 }
 .hx-dot__bubble p {
   margin: 0;
+}
+/* A widget takes the feed's whole width, however short its text. */
+.hx-dot__bubble > .hx-w,
+.hx-dot__plain > .hx-w {
+  width: 100%;
 }
 .hx-dot__row--own .hx-dot__bubble {
   max-width: 70%;
@@ -727,16 +731,55 @@
   field-sizing: content;
   resize: none;
   padding: 10px 12px;
-  border: 1px solid transparent;
+  border: 0;
   border-radius: 12px;
   outline: 0;
   background: var(--hx-bg-app);
   color: var(--hx-fg-1);
   font: inherit;
+  font-size: var(--hx-text-sm);
   line-height: 1.55;
 }
-.hx-dot__draft-input:is(:hover, :focus) {
-  border-color: var(--hx-border-strong);
+/* A draft, its state and its «Отправить» are one surface. */
+.hx-dot__plain {
+  display: contents;
+}
+.hx-dot__draft-card {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--hx-card-radius);
+  background: color-mix(in oklab, var(--hx-fg-1) 5%, transparent);
+}
+.hx-dot__draft-card .hx-dot__draft {
+  padding: 0;
+  background: none;
+}
+.hx-dot__draft-card .hx-dot__draft-input {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+.hx-dot__draft p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.hx-dot__draft-recipient {
+  align-items: center;
+}
+@media (width < 900px) {
+  .hx-dot__draft-input {
+    font-size: 16px;
+  }
+  .hx-dot__draft-card .hx-dot__draft-actions .hx-dot__action {
+    flex: 1;
+    justify-content: center;
+    min-height: 44px;
+  }
 }
 .hx-dot__choices {
   flex-wrap: wrap;
@@ -869,7 +912,6 @@
   font-weight: 500;
 }
 .hx-dot__digest section + section {
-  border-top: 1px solid var(--hx-border);
   padding-top: 14px;
 }
 
@@ -1552,7 +1594,6 @@
 .hx-dot__metric-impact {
   overflow: hidden;
   padding-top: 8px;
-  border-top: 1px solid color-mix(in oklab, var(--hx-fg-1) 7%, transparent);
   color: var(--hx-fg-2);
   font-size: var(--hx-text-xs);
   text-overflow: ellipsis;
@@ -1822,71 +1863,7 @@
   text-align: start;
 }
 
-/* «Сейчас важно» and the digest */
-.hx-dot__now {
-  margin: var(--hx-space-2) 0 var(--hx-space-3);
-  padding: var(--hx-space-3);
-  border-radius: var(--hx-card-radius);
-  background: var(--hx-bg-hover);
-}
-.hx-dot__now-title {
-  margin: 0 0 var(--hx-space-2);
-  font-size: var(--hx-text-sm);
-  font-weight: 600;
-  color: var(--hx-fg-2);
-}
-.hx-dot__now-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: grid;
-  gap: var(--hx-space-1);
-}
-.hx-dot__now-item {
-  all: unset;
-  box-sizing: border-box;
-  display: grid;
-  gap: 2px;
-  width: 100%;
-  padding: var(--hx-space-1) var(--hx-space-2);
-  border-radius: var(--hx-radius-lg);
-  cursor: pointer;
-}
-.hx-dot__now-item:hover,
-.hx-dot__now-item:focus-visible {
-  background: var(--hx-bg-app);
-}
-.hx-dot__now-head {
-  color: var(--hx-fg-1);
-  overflow-wrap: anywhere;
-}
-.hx-dot__now-why,
-.hx-dot__now-area {
-  color: var(--hx-fg-2);
-  font-size: var(--hx-text-xs, 12px);
-}
-.hx-dot__now li[data-importance='5'] .hx-dot__now-head {
-  font-weight: 600;
-}
-.hx-dot__now li[data-overdue] .hx-dot__now-why {
-  color: var(--hx-fg-danger, var(--hx-fg-1));
-}
-.hx-dot__now-actions {
-  display: flex;
-  gap: var(--hx-space-2);
-  padding: 0 var(--hx-space-2);
-}
-.hx-dot__now-dismiss {
-  all: unset;
-  cursor: pointer;
-  color: var(--hx-fg-2);
-  font-size: var(--hx-text-xs, 12px);
-}
-.hx-dot__now-dismiss:hover,
-.hx-dot__now-dismiss:focus-visible {
-  color: var(--hx-fg-1);
-  text-decoration: underline;
-}
+/* The digest */
 .hx-dot__digest {
   margin: 0 0 var(--hx-space-3);
   color: var(--hx-fg-2);
@@ -1906,20 +1883,12 @@
 .hx-dot__priority:empty {
   display: none;
 }
-/* On desktop, «Сейчас важно» lives in the right Focus rail (.hx-dot__rail), matching the Sinopia design. */
-@media (min-width: 1181px) {
-  .hx-dot__priority .hx-dot__now {
-    display: none;
-  }
-}
-
 .hx-dot__daily-digest {
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
 .hx-dot__digest-section {
-  border-top: 1px solid var(--hx-border);
   margin-top: 14px;
   padding-top: 13px;
 }
@@ -1958,7 +1927,7 @@
   align-items: center;
   min-height: 34px;
   padding: 0 12px;
-  border: 1px solid var(--hx-border);
+  border: 0;
   border-radius: var(--hx-radius-md);
   margin-top: 6px;
   color: inherit;
@@ -1999,10 +1968,17 @@
   gap: 4px;
   min-height: 32px;
   padding-inline: 8px;
-  border: 1px solid var(--hx-border);
+  border: 0;
   border-radius: var(--hx-card-radius);
-  background: var(--hx-bg-app);
+  background: var(--hx-bg-active);
 }
 .hx-dot button.hx-dot__down:hover {
   background: var(--hx-bg-hover);
+}
+
+/* The page of Metis draws by surfaces, not outlines: the field too. */
+.hx-dot .hx-dock .hx-composer,
+.hx-dot .hx-dock .hx-composer:focus-within {
+  border-color: transparent;
+  box-shadow: none;
 }

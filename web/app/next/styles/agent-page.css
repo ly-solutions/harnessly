@@ -233,3 +233,31 @@
     flex: 1;
   }
 }
+
+.hx-codex-usage {
+  display: grid;
+  gap: 8px;
+  padding: 10px 0;
+  color: var(--hx-fg-3);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.hx-pcard > .hx-codex-usage {
+  padding-inline: 14px;
+}
+.hx-codex-usage__window {
+  display: grid;
+  gap: 2px;
+}
+.hx-codex-usage strong,
+.hx-codex-usage__window > :first-child {
+  color: var(--hx-fg-1);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.hx-codex-usage__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}

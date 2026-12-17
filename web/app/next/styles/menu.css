@@ -18,7 +18,8 @@
 /* The one menu of the app (ui/menu-panel.tsx), after the smart notice's: black in both themes, a large radius, line
    icons on the left, large words, the item under the pointer or the keys on a soft grey plate, groups apart by air
    and not by a line. It grows from where it was called and shrinks back there. */
-.hx-cmenu {
+.hx-cmenu,
+.hx-site-menu.hx-action-menu {
   --cm-fg: #fff;
   --cm-fg2: rgb(255 255 255 / 0.62);
   --cm-fg3: rgb(255 255 255 / 0.42);
@@ -38,11 +39,6 @@
     0.999 85%,
     1
   );
-  position: fixed;
-  top: var(--my);
-  left: var(--mx);
-  z-index: 120;
-  width: 220px;
   padding: 4px;
   border: 0;
   border-radius: 12px;
@@ -53,6 +49,13 @@
     0 2px 6px rgb(0 0 0 / 0.2),
     0 0 0 1px rgb(255 255 255 / 0.07);
   color-scheme: dark;
+}
+.hx-cmenu {
+  position: fixed;
+  top: var(--my);
+  left: var(--mx);
+  z-index: 120;
+  width: 220px;
   transform-origin: 16px 0;
   animation: hx-cmenu-in 300ms var(--cm-spring) backwards;
 }
@@ -260,4 +263,86 @@
 .hx-cmenu__item--unavailable[data-disabled] {
   color: var(--cm-fg2);
   opacity: 1;
+}
+
+/* Sinopia anchors these menus to the canvas or toolbar instead of a Base UI positioner. */
+.hx-site-menu.hx-action-menu {
+  --hx-fg-1: var(--cm-fg);
+  --hx-fg-2: var(--cm-fg2);
+  --hx-fg-3: var(--cm-fg2);
+  --hx-bg-hover: var(--cm-hl);
+  --hx-bg-active: var(--cm-hl);
+  --hx-border: var(--cm-hl);
+  animation: hx-cmenu-in 300ms var(--cm-spring) backwards;
+}
+.hx-site-menu.hx-action-menu[data-state='closing'] {
+  animation: hx-cmenu-out 160ms ease-in both;
+}
+.hx-action-menu .hx-more__sep {
+  height: 5px;
+  margin: 0;
+  background: none;
+}
+.hx-site-menu.hx-action-menu .hx-more__item,
+.hx-download-row.hx-cmenu__item {
+  min-height: 34px;
+  padding: 6px 10px;
+  gap: 9px;
+  border-radius: 8px;
+  line-height: 1.35;
+  transition: background-color 120ms ease;
+}
+.hx-action-menu .hx-more__item > .hx-icon:first-child,
+.hx-download-row > .hx-spin {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.hx-action-menu .hx-more__chev,
+.hx-action-menu .hx-more__kbd {
+  margin-inline-start: auto;
+  flex: none;
+}
+.hx-action-menu .hx-more__item[aria-expanded='true'],
+.hx-download-row:focus-visible,
+.hx-download-row[data-busy] {
+  background: var(--cm-hl);
+}
+.hx-download-row .hx-cmenu__txt {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+.hx-download-row[aria-disabled='true'] {
+  cursor: default;
+}
+.hx-download-row[data-busy] {
+  cursor: progress;
+}
+.hx-download-row[data-busy] > .hx-spin {
+  display: inline-block;
+}
+@media (max-width: 900px) {
+  .hx-site-menu.hx-action-menu.hx-sheet-phone {
+    padding: 0 10px 10px;
+    border-radius: 26px;
+  }
+  .hx-action-menu.hx-sheet-phone .hx-sheet__grip {
+    background: var(--cm-fg3);
+  }
+  .hx-site-menu.hx-action-menu.hx-sheet-phone :is(.hx-more__item, .hx-download-row) {
+    min-height: 50px;
+    font-size: var(--hx-text-md);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hx-site-menu.hx-action-menu,
+  .hx-site-menu.hx-action-menu[data-state='closing'],
+  .hx-cmenu.hx-dlmenu {
+    animation: none !important;
+  }
+  .hx-action-menu :is(.hx-more__sub, .hx-more__chev, .hx-more__item),
+  .hx-download-row.hx-cmenu__item {
+    transition: none;
+  }
 }

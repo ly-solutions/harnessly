@@ -34,15 +34,16 @@ import (
 
 // appView is an installed app as the page and the CLI see it.
 type appView struct {
-	ID          string         `json:"id"`
-	Name        string         `json:"name"`
-	Description string         `json:"description"`
-	Icon        string         `json:"icon,omitempty"`
-	Version     string         `json:"version"`
-	Trust       string         `json:"trust"`
-	Targets     []string       `json:"targets"`
-	Permissions []string       `json:"permissions"`
-	Views       []appViewEntry `json:"views"`
+	LoadingImage string         `json:"loadingImage,omitempty"`
+	ID           string         `json:"id"`
+	Name         string         `json:"name"`
+	Description  string         `json:"description"`
+	Icon         string         `json:"icon,omitempty"`
+	Version      string         `json:"version"`
+	Trust        string         `json:"trust"`
+	Targets      []string       `json:"targets"`
+	Permissions  []string       `json:"permissions"`
+	Views        []appViewEntry `json:"views"`
 	// Branding is what the app sets for the `branding` slot; the page shows it only with HARNESSLY_UI_SLOTS on.
 	Branding *apps.Branding `json:"branding,omitempty"`
 	// MCPServers are the names of the servers in the package's .mcp.json: a card's tool is the app's own only when it
@@ -181,6 +182,7 @@ func viewOfApp(a apps.Installed, withDir bool) appView {
 	v.MCPServers = []string{}
 	v.PluginParts = []string{}
 	if pkg, _ := apps.CachedPackage(a.Dir); pkg != nil {
+		v.LoadingImage = pkg.LoadingImage
 		if pkg.Icon != "" {
 			v.Icon = pkg.Icon
 		}

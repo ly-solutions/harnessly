@@ -29,6 +29,8 @@ import { fleetWorkspace } from './hx/flag';
 const ROUTES = [
   '/',
   '/hub',
+  '/hub/machines',
+  '/hub/notifications',
   '/signin',
   '/signup',
   '/invite/:token',
@@ -182,7 +184,15 @@ const OrgLanding = ({
   }, [me, off, section, search, tries, preferWorkspace, config.proxied, config.workspace, config.features]);
   if (off) {
     return (
-      <PlainPage>
+      <PlainPage
+        side={
+          (me?.user.isAdmin || me?.spaces.some((s) => s.role === 'owner')) && (
+            <Link to="/hub/notifications" className="hub-link">
+              Уведомления
+            </Link>
+          )
+        }
+      >
         <EmptyState title={t('landing.orgsOffTitle')}>{t('landing.orgsOff')}</EmptyState>
       </PlainPage>
     );
@@ -274,6 +284,7 @@ const AppRedirect = ({ app, search }: { app: string; search: string }) => {
   );
 };
 
+const StandaloneNotifications = lazy(() => import('./hx/standalone-notifications'));
 const HxAuth = lazy(() => import('./hx/auth').then((m) => ({ default: m.HxAuth })));
 const HxInvite = lazy(() => import('./hx/auth').then((m) => ({ default: m.HxInvite })));
 const HxOrgNew = lazy(() => import('./hx/auth').then((m) => ({ default: m.HxOrgNew })));
@@ -288,6 +299,7 @@ const Routes = () => {
   if (!match) return <NotFound />;
   const { route, params } = match;
   if (route === '/') return <OrgLanding preferWorkspace />;
+  if (route === '/hub/machines') return <OrgLanding section="machines" search={search} />;
   if (route === '/hub') {
     if (!me) return <Redirect to={`/signin?next=${encodeURIComponent(path + search)}`} />;
     return <OrgLanding preferWorkspace={false} />;
@@ -297,6 +309,7 @@ const Routes = () => {
   }
   if (route === '/invite/:token') return lazyPage(<HxInvite token={params.token ?? ''} />);
   if (!me) return <Redirect to={`/signin?next=${encodeURIComponent(path + search)}`} />;
+  if (route === '/hub/notifications') return lazyPage(<StandaloneNotifications />);
   if (route === '/org/new') return lazyPage(<HxOrgNew />);
   // The first space is made with the first organization.
   if (route === '/new') return <Redirect to="/" />;

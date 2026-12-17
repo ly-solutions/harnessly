@@ -1,5 +1,5 @@
 import { DigestScheduleSettings } from './daily-digest';
-import { DotDigest, DotNow, isDigestNoise } from './dot-priority';
+import { DotDigest, isDigestNoise } from './dot-priority';
 import { ReplayControls, ReplayView } from './replay';
 import { DotLiveHeading } from './live-time';
 import { useDotFeedReading } from './feed-reading';
@@ -17,9 +17,7 @@ import MetisMark, { METIS_RU_NAME } from '@/next/ui/metis-mark';
 import {
   deleteDotWatchItem,
   dismissCaseFocus,
-  fetchCaseFocus,
   fetchDotRail,
-  fetchDotRoutineRuns,
   fetchDotRoutines,
   fetchDotState,
   openDotMessage,
@@ -236,6 +234,7 @@ const QUICK_CARD_TAGS: { key: string; emoji: string; label: string }[] = [
 ];
 
 function cardTagDisplay(tag: string): { emoji: string; label: string } {
+  if (tag === 'closed') return { emoji: '✓', label: 'Закрыто' };
   const found = QUICK_CARD_TAGS.find((t) => t.key === tag);
   if (found) return { emoji: found.emoji, label: found.label };
   return { emoji: '🏷️', label: tag.replace(/^custom:/, '') };
@@ -486,12 +485,12 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
   };
 
   const messages = state?.messages ?? [];
-  // Focus rail («Алерты», «Сегодня», «Регулярные задачи») and «Сейчас важно» from cases.
-  const [focus, setFocus] = useState<ICaseFocus | null>(null);
+  // Focus rail («Алерты», «Сегодня», «Регулярные задачи»).
   const [rail, setRail] = useState<IDotRail | null>(null);
   const [railDate, setRailDate] = useState<string | null>(null);
   const [railRoutines, setRailRoutines] = useState<IDotRoutine[]>([]);
   const [railRuns, setRailRuns] = useState<IDotRoutineRun[]>([]);
+  const [railRoutinesFailed, setRailRoutinesFailed] = useState(false);
   const feedVersion = `${messages.length}:${messages[messages.length - 1]?.id ?? ''}`;
   const reloadRail = useCallback(() => {
     let live = true;
@@ -511,17 +510,8 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
           today: next.today ?? [],
           focus: normalizedFocus,
         });
-        setFocus(normalizedFocus);
       })
-      .catch(() => {
-        // Older hub without /api/dot/rail: fall back to /api/dot/cases/focus.
-        fetchCaseFocus()
-          .then((f) => {
-            if (!live) return;
-            setFocus({ ...f, items: f.items ?? [] });
-          })
-          .catch(() => live && setFocus(null));
-      });
+      .catch(() => undefined);
     return () => {
       live = false;
     };
@@ -530,14 +520,20 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
   useEffect(() => {
     let live = true;
     const loadRoutines = () => {
-      void Promise.all([
-        fetchDotRoutines().catch(() => ({ routines: [] as IDotRoutine[] })),
-        fetchDotRoutineRuns().catch(() => ({ runs: [] as IDotRoutineRun[] })),
-      ]).then(([rt, rn]) => {
-        if (!live) return;
-        setRailRoutines(rt.routines ?? []);
-        setRailRuns(rn.runs ?? []);
-      });
+      // no machine or a failed read is shown as such, not as «no routines»; a failed re-read keeps the last list.
+      if (!machine) {
+        setRailRoutinesFailed(true);
+        return;
+      }
+      fetchDotRoutines(machine).then(
+        ({ routines, runs }) => {
+          if (!live) return;
+          setRailRoutines(routines);
+          setRailRuns(runs);
+          setRailRoutinesFailed(false);
+        },
+        () => live && setRailRoutinesFailed(true),
+      );
     };
     loadRoutines();
     const id = window.setInterval(() => {
@@ -547,19 +543,10 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
       live = false;
       window.clearInterval(id);
     };
-  }, [feedVersion]);
-  const dismissFocus = (caseId: string, action: 'answered' | 'irrelevant') => {
-    dismissCaseFocus(caseId, action)
-      .then((f) => {
-        setFocus({ ...f, items: f.items ?? [] });
-        reloadRail();
-      })
-      .catch(() => setActionError('Не удалось убрать дело из важного'));
-  };
+  }, [feedVersion, machine]);
   const dismissRailAlert = async (caseId: string) => {
     try {
-      const f = await dismissCaseFocus(caseId, 'not_alert');
-      setFocus({ ...f, items: f.items ?? [] });
+      await dismissCaseFocus(caseId, 'not_alert');
       setRail((prev) => (prev ? { ...prev, alerts: prev.alerts.filter((a) => a.caseId !== caseId) } : prev));
     } catch {
       setActionError('Не удалось убрать алерт');
@@ -567,8 +554,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
   };
   const snoozeRailAlert = async (caseId: string, until: number) => {
     try {
-      const f = await snoozeCaseAlert(caseId, until);
-      setFocus({ ...f, items: f.items ?? [] });
+      await snoozeCaseAlert(caseId, until);
       setRail((prev) => (prev ? { ...prev, alerts: prev.alerts.filter((a) => a.caseId !== caseId) } : prev));
     } catch {
       setActionError('Не удалось отложить алерт');
@@ -1048,7 +1034,6 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
       </header>
 
       <div className="hx-dot__column hx-dot__priority">
-        <DotNow messages={visible} focus={focus} onDismiss={dismissFocus} />
         <DotDigest messages={noise} />
         {(usedTags.length > 0 || tagFilter.length > 0) && (
           <div
@@ -1179,6 +1164,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
               m.result?.kind !== 'message' && m.attachment?.kind === 'draft' && m.attachment.preview
                 ? { kind: 'message' as const, recipient: m.attachment.title, text: m.attachment.preview }
                 : undefined;
+            const draftCard = !own && (m.result?.kind === 'message' || !!legacyDraft);
             const firstSentence = !own && /^([^.!?]{1,28}[.!?])(\s+)(.+)/s.exec(m.body);
             const url = m.attachment?.meta?.url;
             const lastUser = visible
@@ -1329,7 +1315,11 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                       }
                     />
                   )}
-                  <div className="hx-dot__bubble">
+                  <div
+                    className="hx-dot__bubble"
+                    data-closed={m.cardAction === 'closed' || undefined}
+                    style={m.cardAction === 'closed' ? { opacity: 0.72 } : undefined}
+                  >
                     {!own && !continuation && !isDailyDigest && (
                       <span className="hx-dot__author" data-swipe-header={groupHead || undefined}>
                         <MetisMark className="hx-dot__author-mark" />
@@ -1366,120 +1356,122 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                       )
                     )}
                     {m.telegramSentAt && <span className="hx-dot__muted">Продублировано в Telegram</span>}
-                    {m.result?.kind === 'watch' ? (
-                      <WatchResult
-                        result={m.result}
-                        sources={sources}
-                        actions={m.actions ?? []}
-                        onToggle={(id, enabled) => changeSource(id, enabled ? 'scout_on' : 'scout_off')}
-                        onAccept={async (id) => {
-                          await handleAction(m, id);
-                        }}
-                        onChoice={(choice) => setWatchChoice(m, choice)}
-                      />
-                    ) : visibleResult ? (
-                      <DotResultCard
-                        result={visibleResult}
-                        inlineDraft={inlineDraft}
-                        digestProps={
-                          isDailyDigest
-                            ? {
-                                messageId: m.id,
-                                actions: m.actions,
-                                busyAction,
-                                draftEdits,
-                                onDraftChange: (key, text) =>
-                                  setDraftEdits((prev) => ({ ...prev, [key]: text })),
-                                onDraftReset: resetDraftEdit,
-                                onSendDraft: (act, text, editKey) => {
-                                  if (!text.trim()) return;
-                                  void handleAction(m, act.id, act.doneText, text).then((ok) => {
-                                    if (ok) resetDraftEdit(editKey);
-                                  });
-                                },
-                              }
-                            : undefined
-                        }
-                        onChoice={(value) => openThread(m, undefined, value)}
-                        onTake={
-                          visibleResult.kind === 'ticket' && !ticketAction?.done
-                            ? () => takeTicket(m, ticketAction?.label)
-                            : undefined
-                        }
-                        onStop={
-                          visibleResult.kind === 'process'
-                            ? () =>
-                                openThread(
-                                  m,
-                                  undefined,
-                                  `Остановить процесс: ${visibleResult.title || m.body}`,
-                                )
-                            : undefined
-                        }
-                        workerChatId={m.workerChatId}
-                        workerMachineId={m.workerMachineId}
-                      />
-                    ) : m.attachment?.kind === 'doc' && url?.startsWith('https://') ? (
-                      <DotResultCard result={{ kind: 'doc', title: m.attachment.title, url }} />
-                    ) : (
-                      !legacyDraft &&
-                      m.attachment && (
-                        <button
-                          type="button"
-                          className="hx-dot__action"
-                          onClick={() => openAttachment(m.attachment!)}
-                        >
-                          {m.attachment.title}
-                        </button>
-                      )
-                    )}
-                    {legacyDraft && <DotResultCard result={legacyDraft} inlineDraft={inlineDraft} />}
-                    {completed?.kind === 'start_task' && completed.chat ? (
-                      <RunnerWork
-                        machine={completed.chat.machine as MachineId}
-                        conv={completed.chat.conv as ConvId}
-                        task={completed.chat.key}
-                        area="work"
-                        until="Напишу, когда закончу"
-                      />
-                    ) : (
-                      completed && (
-                        <span className="hx-dot__done">
-                          <Icon name="check" size="sm" />
-                          {completed.kind === 'send_tg'
-                            ? ['Отправил в Telegram', draftRecipient].filter(Boolean).join(' · ')
-                            : completed.doneText}
-                        </span>
-                      )
-                    )}
-                    {inlineActions.length > 0 && (
-                      <div className="hx-dot__draft-actions">
-                        {inlineActions.map((act, index) => (
+                    <div className={draftCard ? 'hx-dot__draft-card' : 'hx-dot__plain'}>
+                      {m.result?.kind === 'watch' ? (
+                        <WatchResult
+                          result={m.result}
+                          sources={sources}
+                          actions={m.actions ?? []}
+                          onToggle={(id, enabled) => changeSource(id, enabled ? 'scout_on' : 'scout_off')}
+                          onAccept={async (id) => {
+                            await handleAction(m, id);
+                          }}
+                          onChoice={(choice) => setWatchChoice(m, choice)}
+                        />
+                      ) : visibleResult ? (
+                        <DotResultCard
+                          result={visibleResult}
+                          inlineDraft={inlineDraft}
+                          digestProps={
+                            isDailyDigest
+                              ? {
+                                  messageId: m.id,
+                                  actions: m.actions,
+                                  busyAction,
+                                  draftEdits,
+                                  onDraftChange: (key, text) =>
+                                    setDraftEdits((prev) => ({ ...prev, [key]: text })),
+                                  onDraftReset: resetDraftEdit,
+                                  onSendDraft: (act, text, editKey) => {
+                                    if (!text.trim()) return;
+                                    void handleAction(m, act.id, act.doneText, text).then((ok) => {
+                                      if (ok) resetDraftEdit(editKey);
+                                    });
+                                  },
+                                }
+                              : undefined
+                          }
+                          onChoice={(value) => openThread(m, undefined, value)}
+                          onTake={
+                            visibleResult.kind === 'ticket' && !ticketAction?.done
+                              ? () => takeTicket(m, ticketAction?.label)
+                              : undefined
+                          }
+                          onStop={
+                            visibleResult.kind === 'process'
+                              ? () =>
+                                  openThread(
+                                    m,
+                                    undefined,
+                                    `Остановить процесс: ${visibleResult.title || m.body}`,
+                                  )
+                              : undefined
+                          }
+                          workerChatId={m.workerChatId}
+                          workerMachineId={m.workerMachineId}
+                        />
+                      ) : m.attachment?.kind === 'doc' && url?.startsWith('https://') ? (
+                        <DotResultCard result={{ kind: 'doc', title: m.attachment.title, url }} />
+                      ) : (
+                        !legacyDraft &&
+                        m.attachment && (
                           <button
-                            key={act.id}
                             type="button"
                             className="hx-dot__action"
-                            data-main={
-                              index === 0 && m.result?.kind !== 'ticket' && m.result?.kind !== 'choice'
-                            }
-                            aria-label={
-                              act.kind === 'send_tg' && draftRecipient
-                                ? `Отправить — ${draftRecipient}`
-                                : undefined
-                            }
-                            disabled={
-                              act.sending ||
-                              busyAction === `${m.id}:${act.id}` ||
-                              (act.kind === 'send_tg' && !inlineDraft?.text.trim())
-                            }
-                            onClick={() => action(m, act)}
+                            onClick={() => openAttachment(m.attachment!)}
                           >
-                            {act.kind === 'send_tg' && <Icon name="send" size="sm" />}
-                            {act.kind === 'send_tg' ? 'Отправить' : act.label}
+                            {m.attachment.title}
                           </button>
-                        ))}
-                      </div>
-                    )}
+                        )
+                      )}
+                      {legacyDraft && <DotResultCard result={legacyDraft} inlineDraft={inlineDraft} />}
+                      {completed?.kind === 'start_task' && completed.chat ? (
+                        <RunnerWork
+                          machine={completed.chat.machine as MachineId}
+                          conv={completed.chat.conv as ConvId}
+                          task={completed.chat.key}
+                          area="work"
+                          until="Напишу, когда закончу"
+                        />
+                      ) : (
+                        completed && (
+                          <span className="hx-dot__done">
+                            <Icon name="check" size="sm" />
+                            {completed.kind === 'send_tg'
+                              ? ['Отправил в Telegram', draftRecipient].filter(Boolean).join(' · ')
+                              : completed.doneText}
+                          </span>
+                        )
+                      )}
+                      {inlineActions.length > 0 && (
+                        <div className="hx-dot__draft-actions">
+                          {inlineActions.map((act, index) => (
+                            <button
+                              key={act.id}
+                              type="button"
+                              className="hx-dot__action"
+                              data-main={
+                                index === 0 && m.result?.kind !== 'ticket' && m.result?.kind !== 'choice'
+                              }
+                              aria-label={
+                                act.kind === 'send_tg' && draftRecipient
+                                  ? `Отправить — ${draftRecipient}`
+                                  : undefined
+                              }
+                              disabled={
+                                act.sending ||
+                                busyAction === `${m.id}:${act.id}` ||
+                                (act.kind === 'send_tg' && !inlineDraft?.text.trim())
+                              }
+                              onClick={() => action(m, act)}
+                            >
+                              {act.kind === 'send_tg' && <Icon name="send" size="sm" />}
+                              {act.kind === 'send_tg' ? 'Отправить' : act.label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                     {m.preparedAction && (
                       <div className="hx-dot__prepared" data-testid="dot-prepared-action">
                         <div className="hx-dot__prepared-head">
@@ -2006,6 +1998,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
           rail={rail}
           routines={railRoutines}
           runs={railRuns}
+          routinesFailed={railRoutinesFailed}
           selectedDate={railDate}
           onChangeDate={setRailDate}
           onOpenMessage={openRailMessage}

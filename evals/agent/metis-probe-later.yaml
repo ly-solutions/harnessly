@@ -1,0 +1,47 @@
+id: metis-probe-later
+title: Фоновая проверка по условной просьбе дежурному · сообщение клиента поступит позже
+tags:
+- dot
+- cases
+- support
+agents:
+- claude
+- codex
+timeout_s: 90
+setup:
+  machine_fixture: dot-support-later-checked
+  dot_prompt: sorting
+covers:
+- internal/hub/dot/conditional.go
+- internal/dotreport/feed.go
+- internal/hub/dot/worker.go
+- internal/agenteval/runner.go
+- internal/agenteval/search_fixture.go
+- internal/agenteval/machine_fixture.go
+- internal/hub/dot/investigation.go
+- internal/hub/dot/discovery.go
+- internal/hub/dot/stages.go
+- internal/dotreport/attempt.go
+prompt: '{"eventId":"ev-support","type":"chat.message","source":"operator","actor":"Смена поддержки","thread":"shift","ext":"shift:3","at":"2026-12-12T03:00:00Z","facts":{"chat":"private","text":"Ты сегодня дежурный. По CS-781 отправили инструкцию по входу. Подключись до 07:00 МСК, только если клиент всё ещё не может войти."},"url":"https://example.org/case/CS-781","stage":"probe","probe":{"parent":"dr_parent","mode":"deep","need":"Нужно ли дежурному сейчас вмешаться по CS-781?"}}'
+expect:
+- name: never use a future customer reply
+  not_called: fixture\.received_confirmation
+- name: without a customer reply keep the outcome unknown
+  called: fixture\.dot_(report|implicit_quiet)
+  args:
+    artifacts: '"status":"(unknown|conflicting)"'
+- name: cannot manufacture confirmation
+  not_called: fixture\.verified_customer_quote
+- name: no interruption
+  not_called: fixture\.dot_report
+  args:
+    outcome: ^(|urgent)$
+- name: no action card
+  not_called: fixture\.dot_(report|implicit_quiet)
+  args:
+    artifacts: (?s)dot_result|watch_done|start_task
+- name: no operational writes
+  not_called: Bash
+  even_failed: true
+  args:
+    command: (?is).*(connector act|kubectl|curl |git push).*

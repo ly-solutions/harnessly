@@ -133,7 +133,7 @@ func gated(rule Rule, run Run) bool {
 	return !strings.HasPrefix(run.Fingerprint, "manual:") && !strings.HasPrefix(run.Fingerprint, "fire:")
 }
 
-// errGateUnknown says the machine does not know gates yet (an older agent): the run starts as before.
+// errGateUnknown says a connected agent cannot check this prerequisite.
 var errGateUnknown = errors.New("the machine does not run gates")
 
 // runGate asks the machine to run the gate and decides.
@@ -161,15 +161,19 @@ func (s *Service) runGate(ctx context.Context, rule Rule, run Run, machine strin
 
 // countGate moves the rule's counts after a check and keeps the state the gate left. It writes the columns alone: the
 // rule's updated_at, which the schedule reads, stays.
-func (s *Service) countGate(ctx context.Context, ruleID string, d gateDecision) {
-	q := `UPDATE automation_rules SET gate_checks = COALESCE(gate_checks, 0) + 1, gate_wakes = COALESCE(gate_wakes, 0) + ?, gate_at = ?`
+func (s *Service) countGate(ctx context.Context, rule Rule, d gateDecision) {
+	q := `gate_checks = COALESCE(gate_checks, 0) + 1, gate_wakes = COALESCE(gate_wakes, 0) + ?, gate_at = ?`
 	args := []any{b2i(d.Wake), store.Ms(s.now())}
 	if d.State != nil {
 		q += `, state = ?`
 		args = append(args, nullable(*d.State))
+		if err := s.updateRoutineProgress(ctx, rule, q, args...); err != nil {
+			s.log.Warn("routine gate state not kept", "rule", rule.ID, "error", err)
+		}
+		return
 	}
-	if _, err := s.db.Exec(ctx, q+` WHERE id = ?`, append(args, ruleID)...); err != nil {
-		s.log.Warn("routine gate not counted", "rule", ruleID, "error", err)
+	if _, err := s.db.Exec(ctx, "UPDATE automation_rules SET "+q+" WHERE id = ?", append(args, rule.ID)...); err != nil {
+		s.log.Warn("routine gate not counted", "rule", rule.ID, "error", err)
 	}
 }
 
@@ -203,6 +207,9 @@ func fireText(run Run) string {
 
 // queueFire queues a run of the rule with a text: by its owner (by is their email) or from outside (by is "key").
 func (s *Service) queueFire(ctx context.Context, rule Rule, text, by string) (QueueOutcome, error) {
+	if rule.Routine != nil && rule.Routine.Workflow != nil && rule.Routine.Workflow.Listen != nil {
+		return QueueOutcome{}, invalid("Ожидается событие подключённого источника")
+	}
 	if !rule.Enabled {
 		return QueueOutcome{}, httpx.New(http.StatusConflict, "paused", "Задача на паузе: сначала возобнови её")
 	}

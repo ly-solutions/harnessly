@@ -25,11 +25,12 @@ type PersonSettings struct {
 	NoticeColor string `json:"noticeColor"`
 	// VoiceMascot is the voice agent's head in the field while the voice is on: h — the «h» (the default), face —
 	// «Головка».
-	VoiceMascot    string         `json:"voiceMascot"`
-	EnterSends     bool           `json:"enterSends"`
-	DefaultMachine *string        `json:"defaultMachine"`
-	Notify         NotifySettings `json:"notify"`
-	QuickPrompts   []string       `json:"quickPrompts"`
+	VoiceMascot     string         `json:"voiceMascot"`
+	SendImmediately bool           `json:"sendImmediately"`
+	EnterSends      bool           `json:"enterSends"`
+	DefaultMachine  *string        `json:"defaultMachine"`
+	Notify          NotifySettings `json:"notify"`
+	QuickPrompts    []string       `json:"quickPrompts"`
 	// Keys are the shortcuts the person changed: an action's id to its shortcuts («Mod+Shift+KeyO»); an empty list
 	// turns the action off.
 	Keys  map[string][]string `json:"keys"`
@@ -437,6 +438,8 @@ func applySettingsPatch(cur PersonSettings, patch json.RawMessage) (PersonSettin
 			ok = oneOf(raw, &next.NoticeColor, NoticeColorContrast, NoticeColorTheme)
 		case "voiceMascot":
 			ok = oneOf(raw, &next.VoiceMascot, VoiceMascotH, VoiceMascotFace)
+		case "sendImmediately":
+			ok = one(raw, &next.SendImmediately)
 		case "enterSends":
 			ok = one(raw, &next.EnterSends)
 		case "defaultMachine":

@@ -1,8 +1,7 @@
 // The live tail of a turn (block «Now»): what the agent last thought, what it does this moment with its command, and
 // «✻ Working · 2 min 14 s» that ticks by itself once a second. While the machine does not answer the turn waits for it
 // instead of failing, and says so.
-import { useEffect, useRef, useState } from 'react';
-import { slideFrom } from '@/next/ui/flight';
+import { createContext, useContext, useEffect, useState } from 'react';
 import type { Entry, Ms, Now, TurnWait } from '@/next/features/chat/types';
 import { tailThought } from '@/next/features/chat/now-thought';
 import Icon from '@/next/ui/icon';
@@ -20,35 +19,12 @@ const useTick = (on: boolean): Ms => {
   return now;
 };
 
-/**
- * The block glides to its new place when what stands over it in the turn grows (a step came, the work opened), instead
- * of jumping down: its place in the turn's message is watched, and a move down slides from where it was. A move of the
- * whole feed (it keeps its bottom) is the feed's to animate and does not change this place.
- */
-const useGlide = () => {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const element = ref.current;
-    const parent = element?.parentElement;
-    if (!element || !parent || typeof ResizeObserver === 'undefined') return;
-    const place = () => element.getBoundingClientRect().top - parent.getBoundingClientRect().top;
-    let last = place();
-    const observer = new ResizeObserver(() => {
-      const next = place();
-      const moved = next - last;
-      last = next;
-      if (moved >= 2) slideFrom(element, -moved);
-    });
-    observer.observe(parent);
-    return () => observer.disconnect();
-  }, []);
-  return ref;
-};
-
 /** The live lines on screen and when one last left: the line under the feed and the turn's own are one line to the eye. */
 let linesShown = 0;
 let lineGoneAt = 0;
 const SAME_LINE_MS = 900;
+
+export const Compacting = createContext(false);
 
 interface INowBlockProps {
   now: Now | null;
@@ -62,7 +38,6 @@ interface INowBlockProps {
 const NowBlock = ({ now, startedAt, wait, machineName, steps = null }: INowBlockProps) => {
   const clockNow = useTick(wait === null);
   // It comes in softly; but when it only changes owner (the line under the feed becomes the turn's) it is already there.
-  const glide = useGlide();
   const [continued] = useState(() => linesShown > 0 || Date.now() - lineGoneAt < SAME_LINE_MS);
   useEffect(() => {
     linesShown += 1;
@@ -72,16 +47,30 @@ const NowBlock = ({ now, startedAt, wait, machineName, steps = null }: INowBlock
     };
   }, []);
   const machineWait = wait === 'machine';
+  const compacting = useContext(Compacting);
+  const retry = now?.retry;
+  const paused = machineWait || compacting || !!retry;
   // The reply the agent writes this moment stands under the step, a few lines of it, not in the one status line.
-  const reply = machineWait || now?.action ? null : (now?.word ?? null);
+  const reply = paused || now?.action ? null : (now?.word ?? null);
   let label = now?.action?.summary ?? t(reply ? 'next.now.writing' : 'next.now.starting');
+  if (compacting) label = t('next.compaction.live');
+  if (retry) {
+    const cause =
+      retry.reason === 'refused'
+        ? t('next.now.refused')
+        : retry.reason === 'timeout'
+          ? t('next.now.timeout')
+          : t('next.now.retrying');
+    label = t('next.now.attempt', { cause, attempt: retry.attempt, total: retry.total });
+  }
   if (machineWait) label = t('next.now.waitMachineLabel');
-  const word = t(machineWait ? 'next.now.waitMachine' : 'next.now.working');
-  const command = machineWait ? null : (now?.action?.command ?? null);
-  const thought = tailThought(now?.thought, steps);
+  const word = t(
+    machineWait ? 'next.now.waitMachine' : compacting && retry ? 'next.compaction.live' : 'next.now.working',
+  );
+  const command = paused ? null : (now?.action?.command ?? null);
+  const thought = paused ? null : tailThought(now?.thought, steps);
   return (
     <div
-      ref={glide}
       className="hx-now"
       data-wait={machineWait ? 'machine' : undefined}
       data-continued={continued || undefined}

@@ -62,10 +62,10 @@ describe('the board switcher (HRN-1764)', () => {
     expect(openOnly).toBe('a');
     expect(rest.map((p) => p.path)).toEqual(['d']);
   });
-  it('has no section of the chat when the chat wrote nothing, whatever is open', () => {
+  it('includes the current page before the first edit without an edit dot', () => {
     const { chat, rest, openOnly } = boardGroups(pages, new Set(), 'a');
-    expect(chat).toEqual([]);
-    expect(openOnly).toBeNull();
-    expect(rest).toHaveLength(4);
+    expect(chat.map((p) => p.path)).toEqual(['a']);
+    expect(openOnly).toBe('a');
+    expect(rest).toHaveLength(3);
   });
 });

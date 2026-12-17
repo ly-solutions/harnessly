@@ -342,12 +342,7 @@
   gap: var(--hx-space-3);
   min-width: 0;
 }
-/* The answer of a turn watched while it worked comes in softly where the live line was. Opacity only: the feed holds
-   the reader's place by the answer's text (feed-anchor.ts), and a moving answer would move the feed with it. */
-.hx-answer[data-arrive='true'] {
-  animation: hx-fade-in 420ms var(--hx-ease-out) backwards;
-}
-/* A step that comes while the turn works rises into place; the live line under it glides down (now.tsx). */
+/* Animate only the new step. The status line stays still at the bottom. */
 .hx-work[data-live='true'] .hx-tool {
   animation: hx-msg-in 320ms var(--hx-ease-out) backwards;
 }
@@ -716,6 +711,11 @@
 }
 .hx-work[aria-expanded='true'] .hx-work__body {
   grid-template-rows: 1fr;
+}
+/* The automatic live-to-final fold must settle in one layout. 'none' does
+   not interpolate to 0fr. Manual expansion still transitions from 0fr to 1fr. */
+.hx-work[data-live='true'] .hx-work__body {
+  grid-template-rows: none;
 }
 .hx-work__body > div {
   min-height: 0;
@@ -1216,6 +1216,10 @@
 .hx-feed .hx-md[data-long='true'] > :is(p, blockquote, pre) {
   content-visibility: auto;
   contain-intrinsic-block-size: auto 1lh;
+}
+/* Measure the newest result at its real height before choosing the reading position. */
+.hx-thread > .hx-turnwrap:last-of-type .hx-answer .hx-md[data-long='true'] > :is(p, blockquote, pre) {
+  content-visibility: visible;
 }
 .hx-md :is(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, pre) {
   margin: 0;
@@ -2316,7 +2320,6 @@ html[data-theme='dark'] .hx-ref[data-type='link'] {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .hx-answer[data-arrive='true'],
   .hx-work[data-live='true'] .hx-tool,
   .hx-msg-user .hx-bubble,
   .hx-turnwrap[data-enter='true'],

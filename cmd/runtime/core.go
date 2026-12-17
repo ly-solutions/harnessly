@@ -310,12 +310,8 @@ func (c *core) start() {
 		Mismatch:         c.reportMismatch,
 		BackgroundTasks:  c.bg.Read,
 		ForgetTranscript: c.bg.Forget,
-		CodexRateLimits: func(t string) {
-			if d := limits.CodexTranscriptLimits(t, float64(time.Now().UnixMicro())/1e6); d != nil {
-				_, _ = c.limits.Write("codex", d)
-			}
-		},
-		Log: coreLog,
+		CodexRateLimits:  c.recordCodexLimits,
+		Log:              coreLog,
 	}, c.statusHub)
 	wiring.m = m
 	c.mu.Lock()

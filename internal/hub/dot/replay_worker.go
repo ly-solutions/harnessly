@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/hub/eventbus"
+	"github.com/ly-solutions/harnessly/internal/hub/httpx"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
 	"github.com/ly-solutions/harnessly/internal/safego"
@@ -102,7 +103,7 @@ func (s *Service) tickReplay(ctx context.Context) error {
 	}
 	record.Context, record.Status = caseContext, RunRunning
 	if r.Dataset == "" {
-		record.Reads = "current"
+		record.Reads = "event_only_requested"
 	} else {
 		record.Reads = "synthetic"
 	}
@@ -125,6 +126,9 @@ func (s *Service) tickReplay(ctx context.Context) error {
 		"env":  s.workerEnv(run, token),
 		"from": map[string]any{"app": "dot", "label": "Прогон Метиса", "hidden": true},
 	}
+	if lightStep(run) {
+		params["light"] = true
+	}
 	state := s.workerProviderState(ctx, machine)
 	switch r.Model {
 	case "haiku":
@@ -132,22 +136,40 @@ func (s *Service) tickReplay(ctx context.Context) error {
 	case "sonnet":
 		params["tier"], params["model"] = "balanced", "sonnet"
 	case "hydrogen":
-		params["provider"], params["model"], params["prompt"] = hubproto.ProviderAntigravity, "gemini-4-hydrogen-medium", codexRunPrompt+prompt
+		setExecModel(params, hubproto.ProviderAntigravity, run, prompt)
 	case "neon":
-		params["provider"], params["model"], params["prompt"] = hubproto.ProviderAntigravity, "gemini-4-neon-medium", codexRunPrompt+prompt
+		setExecModel(params, hubproto.ProviderAntigravity, run, prompt)
+		params["model"] = "gemini-4-neon-medium"
 	case "terra":
-		params["provider"], params["model"], params["effort"], params["prompt"] = hubproto.ProviderCodex, "gpt-6.1-terra", "high", codexRunPrompt+prompt
+		setExecModel(params, hubproto.ProviderCodex, run, prompt)
 	default:
-		if state.agyReadOnlyReady {
-			params["provider"], params["model"], params["prompt"] = hubproto.ProviderAntigravity, "gemini-4-hydrogen-medium", codexRunPrompt+prompt
-		} else if state.codexReadOnlyReady {
-			params["provider"], params["model"], params["effort"], params["prompt"] = hubproto.ProviderCodex, "gpt-6.1-terra", "high", codexRunPrompt+prompt
-		} else {
-			params["tier"], params["model"] = tier, model
+		params["tier"], params["model"] = tier, model
+	routes:
+		for _, route := range workerRoutes(run) {
+			switch {
+			case route == "claude" && state.ready:
+				break routes
+			case route == "antigravity" && state.agyReadOnlyReady:
+				delete(params, "tier")
+				setExecModel(params, hubproto.ProviderAntigravity, run, prompt)
+				break routes
+			case route == "codex-exec" && state.codexReadOnlyReady:
+				delete(params, "tier")
+				setExecModel(params, hubproto.ProviderCodex, run, prompt)
+				break routes
+			}
 		}
 	}
 	startedRaw, err := s.d.Links.Do(ctx, machine, hubproto.OpConversationsStartReadOnly, params, startTimeout)
 	if err != nil {
+		// During a handover the start may reach the machine while the
+		// acknowledgement is lost. Preserve the existing lease for its
+		// signed report. Do not send a second start or bill another worker.
+		var remote *httpx.Error
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
+			(errors.As(err, &remote) && (remote.Code == "machine_timeout" || remote.Code == "machine_offline")) {
+			return nil
+		}
 		return s.finishReplay(context.WithoutCancel(ctx), r, WorkerReport{Error: "Машина не запустила воркер прогона"})
 	}
 	var started struct {
@@ -295,6 +317,7 @@ func (s *Service) finishReplay(ctx context.Context, r replayRow, rep WorkerRepor
 			record.Note = "Воркер решил не показывать событие"
 		}
 	}
+	s.mergeReplayCopy(ctx, &r, index, &rep)
 	if r.Spend() >= replayBudget(r.Model) {
 		for i := range r.Events {
 			if r.Events[i].Status == RunQueued {

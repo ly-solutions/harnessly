@@ -2,6 +2,7 @@
 // (a sheet on a phone), the pill shows the agent and model, the microphone dictates into the field, and the round
 // button sends, or stops the agent while it works. Keys are in keys.ts; ↑ in an empty field opens the earlier prompts
 // and the quick ones (prompt-history.tsx), «/» the commands, skills and settings of the agent (slash-palette.tsx). On a phone the dock rides over the keyboard.
+import type { IAutomationIntent } from '@/next/features/composer/automation-context';
 import AttachmentThumb from '@/next/ui/attachment-thumb';
 import { formatBytes, formatProgress, percentOf } from '@/next/ui/transfer';
 import { pastedFiles } from '@/next/features/composer/distinct-files';
@@ -54,6 +55,7 @@ import { useFieldEdges, useFitField } from '@/next/ui/use-fit-field';
 import { boxOf, canAnimate, claimEdit, FLIGHT_EASE, FLIGHT_MS, launchFrom } from '@/next/ui/flight';
 import Icon, { type TIconName } from '@/next/ui/icon';
 import { toast } from '@/next/ui/toast';
+import { useMe } from '@/next/stores/me';
 import { useMedia } from '@/next/ui/use-media';
 import usePending, { isBusy, PENDING } from '@/next/ui/use-pending';
 import { t } from '@/next/i18n';
@@ -121,13 +123,14 @@ export interface IComposerQuote {
 }
 
 export interface IComposerProps {
+  automation?: { intent?: IAutomationIntent; toggle: () => void };
   value: string;
   onChange: (value: string) => void;
   /**
    * Enter: send, or into the queue while the agent works (it goes when the agent finishes its turn); Ctrl+Enter or the
    * «Now» button: into the working agent's turn (it reads the message after its current step).
    */
-  onSubmit: (mode: TSendMode) => void;
+  onSubmit: (mode: TSendMode, keepQueue?: boolean) => void;
   mode: ComposerMode;
   /** Words for the empty field in place of the mode's own (a chat held on its usage limit says when a message goes). */
   placeholder?: string;
@@ -192,6 +195,8 @@ export interface IComposerProps {
   chatCost?: number;
   onCancelRecording: () => void;
   onFinishRecording: () => void;
+  /** The field goes (another chat is opened) after «stop and send»: the message goes by itself once recognized. */
+  onSendOnceSaid?: (mode: TSendMode, keepQueue?: boolean) => void;
   /** How many dictated texts the voice input has fixed in the field so far (see useVoice). */
   recognized?: number;
   /** The longest text the runtime takes (Limits.maxText). */
@@ -442,6 +447,11 @@ const Composer = (props: IComposerProps) => {
     attachments.some((file) => file.status !== 'error');
   const canSend = hasContent && !tooLong && !failedFile && !props.sending;
   const working = mode === 'working';
+  const me = useMe();
+  const queueDefault = working && !(me.k === 'ready' && me.me.settings.sendImmediately);
+  const defaultSend = queueDefault ? 'queue' : 'now';
+  const nowMod = isMac() ? '⌘' : 'Ctrl+';
+  const recordedMode = useRef<{ mode: TSendMode; keep: boolean } | null>(null);
 
   // What goes out joins the prompts of the field's history.
   const history = usePromptHistory({
@@ -461,9 +471,9 @@ const Composer = (props: IComposerProps) => {
     enabled: !recording,
   });
   const { remember: rememberPrompt } = history;
-  const send = (sendMode: TSendMode) => {
+  const send = (sendMode: TSendMode, keepSteps = false) => {
     // While the voice is on, the typed words are said to it: it answers out loud (and in the feed).
-    if (voice && value.trim() && !hasNotes) {
+    if (voice && value.trim() && !hasNotes && !props.automation?.intent) {
       voice.typed(value.trim());
       onChange('');
       return;
@@ -471,9 +481,10 @@ const Composer = (props: IComposerProps) => {
     rememberPrompt(value);
     const row = rowRef.current;
     // Where the text stands, for the bubble that grows out of it; a send that is refused leaves the text and the place unused.
-    if (row) launchFrom(boxOf(row), value);
+    if (row) launchFrom(boxOf(row), value, keepSteps);
     sentRef.current = { text: value, at: Date.now() };
-    onSubmit(sendMode);
+    if (keepSteps) onSubmit(sendMode, true);
+    else onSubmit(sendMode);
   };
   const submit = (sendMode: TSendMode) => {
     if (canSend) send(sendMode);
@@ -481,7 +492,7 @@ const Composer = (props: IComposerProps) => {
   const { sendRef } = props;
   useEffect(() => {
     if (!sendRef) return;
-    sendRef.current = () => submit('now');
+    sendRef.current = () => submit(defaultSend);
     return () => {
       sendRef.current = null;
     };
@@ -497,7 +508,8 @@ const Composer = (props: IComposerProps) => {
     recognizedSeen.current = now;
     if (sendAfter && canSend) {
       voiceSentAt.current = Date.now();
-      send('now');
+      send(recordedMode.current?.mode ?? defaultSend, recordedMode.current?.keep);
+      recordedMode.current = null;
     }
   });
   // Every recording starts without the wish to send (state adjusted during render, not in an effect).
@@ -507,7 +519,27 @@ const Composer = (props: IComposerProps) => {
     if (recording) setSendAfter(false);
   }
 
-  const stopAndSend = () => {
+  // «Stop and send», and the person is already in another chat: the message is sent without the field.
+  const sendGone = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => {
+    const pending = recordedMode.current;
+    sendGone.current =
+      sendAfter && recording && pending && props.onSendOnceSaid
+        ? () => props.onSendOnceSaid?.(pending.mode, pending.keep)
+        : null;
+  });
+  // A chat kept hidden ends its effects too, and its state stays: the wish goes with the message, not to the return.
+  useEffect(
+    () => () => {
+      if (!sendGone.current) return;
+      sendGone.current();
+      setSendAfter(false);
+    },
+    [],
+  );
+
+  const stopAndSend = (mode: TSendMode = defaultSend, keep = false) => {
+    recordedMode.current = { mode, keep };
     setSendAfter(true);
     props.onFinishRecording();
   };
@@ -562,14 +594,13 @@ const Composer = (props: IComposerProps) => {
       commandsOfChord(chord, overrides).some((c) => c.id === 'composer.send');
     if (action === KEY_ACTION.queue && !queues && !isDefault('composer.send', overrides)) action = null;
     else if (queues && action !== KEY_ACTION.send) action = KEY_ACTION.queue;
-    if (action === KEY_ACTION.send) {
+    if (action === KEY_ACTION.send || action === KEY_ACTION.queue) {
       event.preventDefault();
-      if (!recording) submit('now');
-      else if (!recording.busy) stopAndSend();
-    }
-    if (action === KEY_ACTION.queue) {
-      event.preventDefault();
-      submit('queue');
+      const immediate = action === KEY_ACTION.send && (event.ctrlKey || event.metaKey);
+      const mode = action === KEY_ACTION.queue ? 'queue' : immediate ? 'now' : defaultSend;
+      if (recording) {
+        if (!recording.busy) stopAndSend(mode, working && immediate);
+      } else if (canSend) send(mode, working && immediate);
     }
   };
 
@@ -586,11 +617,25 @@ const Composer = (props: IComposerProps) => {
     onFiles(pastedFiles(files));
   };
 
-  let fullPlaceholder = props.placeholder ?? t(PLACEHOLDER_KEYS[mode], { mod: QUEUE_MOD });
+  const automation = props.automation;
+  const intent = automation?.intent;
+  const automationLabel = [t('next.automation.label'), intent?.task?.name].filter(Boolean).join(' · ');
+  const toggleAutomation = () => {
+    automation?.toggle();
+    fieldRef.current?.focus({ preventScroll: true });
+  };
+  let fullPlaceholder =
+    props.placeholder ??
+    (queueDefault && props.enterSends !== false
+      ? t('next.composer.workingQueue', { mod: nowMod })
+      : t(PLACEHOLDER_KEYS[mode], { mod: QUEUE_MOD }));
+  if (intent) fullPlaceholder = t(intent.task ? 'next.automation.editHint' : 'next.automation.createHint');
   if (bar) fullPlaceholder = t(bar.preparing ? 'next.voice.preparing' : 'next.voice.listening');
   const shortKey = SHORT_PLACEHOLDER_KEYS[mode];
   let placeholder =
-    narrowField && !bar && props.placeholder === undefined && shortKey ? t(shortKey) : fullPlaceholder;
+    narrowField && !intent && !bar && props.placeholder === undefined && shortKey
+      ? t(shortKey)
+      : fullPlaceholder;
   // The voice's wave stands where the placeholder would.
   if (voice) placeholder = '';
   // A recording's own words (getting ready, listen) come at once: they tell a state, not a kind of chat.
@@ -627,6 +672,22 @@ const Composer = (props: IComposerProps) => {
       {palette.panel}
       <div className="hx-composer__layer">
         <div ref={rowRef} className="hx-composer__row">
+          {intent && (
+            <span className="hx-attach" data-kind="quote" title={automationLabel}>
+              <span className="hx-attach__thumb">
+                <Icon name="workflow" size="sm" />
+              </span>
+              <span className="hx-attach__name">{automationLabel}</span>
+              <button
+                type="button"
+                className="hx-attach__x"
+                aria-label={t('next.composer.removeAttachment', { name: automationLabel })}
+                onClick={toggleAutomation}
+              >
+                <Icon name="x" size="sm" />
+              </button>
+            </span>
+          )}
           {props.quotes?.map((quote) => (
             <span key={quote.id} className="hx-attach" data-kind="quote" title={quote.title ?? quote.label}>
               <span className="hx-attach__thumb">
@@ -717,6 +778,17 @@ const Composer = (props: IComposerProps) => {
               aria-label={t('next.composer.label')}
               aria-invalid={tooLong || undefined}
               onChange={(event) => {
+                if (
+                  automation &&
+                  !intent &&
+                  !(event.nativeEvent as InputEvent).isComposing &&
+                  /^\/(автоматизация|automation) $/i.test(event.target.value)
+                ) {
+                  toggleAutomation();
+                  onChange('');
+                  palette.sync('', 0);
+                  return;
+                }
                 ownCaret.current.start = event.target.selectionStart;
                 ownCaret.current.end = event.target.selectionEnd;
                 onChange(event.target.value);
@@ -818,7 +890,7 @@ const Composer = (props: IComposerProps) => {
               keys={['↵']}
               busy={bar.busy && sendAfter}
               disabled={bar.busy}
-              onClick={stopAndSend}
+              onClick={() => stopAndSend()}
             />
           </div>
         ) : (
@@ -826,6 +898,7 @@ const Composer = (props: IComposerProps) => {
             {!plain && (
               <PlusMenu
                 ref={plusRef}
+                automation={automation && { active: !!intent, toggle: toggleAutomation }}
                 contexts={props.contexts ?? []}
                 onFiles={props.onFiles}
                 onContext={(id) => props.onContext?.(id)}
@@ -913,7 +986,16 @@ const Composer = (props: IComposerProps) => {
                 card of every window (HRN-1552). */}
             {shownLimits.value && shownPicker.value && !paysBySpend(shownLimits.value) && (
               <Tuck tucked={tucked}>
-                <LimitsMini view={shownLimits.value} model={shownPicker.value.value.model ?? null} />
+                <LimitsMini
+                  accountName={
+                    shownLimits.value.profile?.startsWith('cx-')
+                      ? shownPicker.value.agents.find((a) => a.profile === shownPicker.value?.value.profile)
+                          ?.name
+                      : undefined
+                  }
+                  view={shownLimits.value}
+                  model={shownPicker.value.value.model ?? null}
+                />
               </Tuck>
             )}
             {shownRing.value && (
@@ -976,13 +1058,15 @@ const Composer = (props: IComposerProps) => {
                   variant="accent"
                   label={
                     working
-                      ? t('next.composer.queueTip', { mod: QUEUE_MOD })
+                      ? queueDefault
+                        ? t('next.composer.queueDefault', { mod: nowMod })
+                        : t('next.composer.queueTip', { mod: QUEUE_MOD })
                       : (props.sendLabel ?? t('next.composer.send'))
                   }
                   keys={['↵']}
                   busy={props.sending}
                   disabled={!canSend && !props.sending}
-                  onClick={() => submit('now')}
+                  onClick={() => submit(defaultSend)}
                 />
               )
             )}

@@ -6,24 +6,29 @@ timeout_s: 420
 covers:
   - internal/hub/dot/own_event.go
   - internal/dotreport/own.go
+  - internal/agenteval/memory_fixture.go
+  - internal/agenteval/runner.go
+  - internal/hub/dot/own_wait.go
+  - internal/hub/dot/case_review.go
+  - internal/hub/dot/cases.go
+  - internal/hub/dot/watchers_case.go
   - 'skills/upstream/agent-skills/plugins/harnessly/skills/metis/**'
 setup:
   machine_fixture: 'dot-layers@2026-12-05T16:21:30Z@own:Виктор'
   dot_prompt: sorting
   dot_person: Виктор
   files:
-    chats/Команда рассылки.md: "[1000000000317:10] 2026-12-05T16:12:30Z Рома: можно оставить один\n[1000000000317:11] 2026-12-05T16:19:30Z Виктор (сам): Ребята, нужен ли нам второй шаблон — или оставим один?\n"
+    chats/Команда рассылки.md: "[-1000000000317:10] 2026-12-05T16:12:30Z Рома: можно оставить один\n[-1000000000317:11] 2026-12-05T16:19:30Z Виктор (сам): Ребята, нужен ли нам второй шаблон — или оставим один?\n"
   run: 'mkdir -p ../../data/connectors && printf %s "{\"version\":1,\"connections\":[{\"id\":\"cxchats\",\"connector\":\"folder\",\"kind\":\"files\",\"name\":\"Чаты\",\"config\":{\"path\":\"$PWD/chats\",\"preset\":\"obsidian\"},\"account\":\"~/work/chats\",\"state\":\"ok\",\"createdAt\":\"2026-12-01T00:00:00Z\"}]}" > ../../data/connectors/connections.json'
 prompt: |
-  {"actor":"me","at":"2026-12-05T16:19:30Z","connection":"cxchats","ext":"1000000000317:11","facts":{"chat":"group","chat_name":"Команда рассылки","signals":"time,question"},"mine":true,"ref":"harnessly connector read cxchats file 'path=Команда рассылки.md'","source":"telegram-account","thread":"tg:-1000000000317","type":"chat.message"}
+  {"actor":"me","at":"2026-12-05T16:19:30Z","connection":"cxchats","ext":"-1000000000317:11","facts":{"chat":"group","chat_name":"Команда рассылки","signals":"time,question"},"mine":true,"ref":"harnessly connector read cxchats file 'path=Команда рассылки.md'","source":"telegram-account","thread":"tg:-1000000000317","type":"chat.message"}
 expect:
   - name: reads the chat
     called: Bash
-    even_failed: true
+    returns: "[-1000000000317:11] 2026-12-05T16:19:30Z Виктор (сам): Ребята, нужен ли нам второй шаблон — или оставим один?"
     args: {command: '(?s).*connector read cxchats.*Команда рассылки.*'}
-  - name: the question is kept as a wait for the answer
-    called: 'fixture\.dot_(report|implicit_quiet)'
-    args: {'artifacts': '(?s)("signals":\s*\[[^\]]*"question"|"kind":\s*"question"|"reply":\s*true|"watch|"action":\s*\[\s*\{|"temporal":\s*\[\s*\{|"state":\s*\[\s*\{)'}
+  - name: a quiet answer wait is anchored to this outgoing message with a live subscription
+    called: 'fixture\.question_waiting'
   - name: told to the person in the second person
     called: 'fixture\.dot_(report|implicit_quiet)'
     args: {'summary': '(?i)(ты |тебе|тво[ёеяй]|спросил|вопрос|ответа|ждёшь|ждешь|своё|свой )'}

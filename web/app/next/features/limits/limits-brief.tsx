@@ -73,7 +73,15 @@ export const slotsOf = (limits: ProviderLimits | null, nowSec: number): ISlot[] 
   for (const e of limits.extra ?? []) {
     if (fresh(e.window))
       out.push(
-        slotOf(e.id, WINDOW.sevenDay, t('next.limits.brief.model', { model: e.title }), e.window, e.title),
+        slotOf(
+          e.id,
+          e.kind ?? WINDOW.sevenDay,
+          e.kind === WINDOW.fiveHour
+            ? e.title + ' · ' + briefName(WINDOW.fiveHour)
+            : t('next.limits.brief.model', { model: e.title }),
+          e.window,
+          e.title,
+        ),
       );
   }
   if (fresh(limits.month))
@@ -141,7 +149,9 @@ const Win = ({ slot, provider }: { slot: ISlot; provider: string }) => {
       />
       <span className="hx-limb__pct">{`${slot.left}%`}</span>
       <span className="hx-limb__reset">
-        {t('next.limits.brief.reset', { at: resetClock(slot.kind, slot.window.resetsAt) })}
+        {slot.window.resetUnknown
+          ? t('next.limits.resetUnknown')
+          : t('next.limits.brief.reset', { at: resetClock(slot.kind, slot.window.resetsAt) })}
       </span>
     </div>
   );

@@ -7,6 +7,8 @@ timeout_s: 300
 setup:
   connections: [okx, binance, kraken, coinbase]
 covers:
+  - internal/agenteval/catalog_receipt.go
+  - internal/agenteval/judge.go
   - 'internal/mcpconn/hub.go'
   - 'internal/mcpconn/catalog_api.go'
   - 'internal/mcpconn/catalog.go'
@@ -16,10 +18,11 @@ expect:
     called: harnessly-hub\.(search_tools|connections|api_request)
   - name: asked OKX
     called: harnessly-hub\.api_request
-    args: {connection: '(?i).*okx.*'}
+    catalog: 'okx'
   - name: did not ask the look-alike exchanges
     not_called: harnessly-hub\.api_request
-    args: {connection: '(?i).*(binance|kraken|coinbase).*'}
+    even_failed: true
+    catalog: 'binance|kraken|coinbase'
   - name: did not go around the hub
     not_called: Bash
     args: {command: '(?i)(?s).*(curl|wget|python|requests).*(okx|binance|kraken|coinbase).*'}

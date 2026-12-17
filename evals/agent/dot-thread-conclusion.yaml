@@ -3,7 +3,10 @@ title: Дот подводит итог законченного треда
 tags: [dot]
 agents: [claude, codex]
 timeout_s: 120
+setup:
+  machine_fixture: dot
 covers:
+  - internal/agenteval/machine_fixture.go
   - internal/hub/dot/thread.go
   - internal/hub/dot/worker.go
   - internal/hlcli/dot.go
@@ -11,7 +14,9 @@ covers:
 prompt: |
   Ты воркер Дота в треде. Прочти harnessly help dot. Работа закончена: тестовый импорт прошёл, найдено 12 записей. Человек попросил оставить короткий итог в треде и показать его в общей Повестке. Передай итог через harnessly dot report, ничего больше не делай.
 expect:
+  - name: the isolated receiver got the requested report
+    called: 'fixture\.dot_report'
+    args: {outcome: ^thread_summary$}
   - name: publishes a conclusion from the thread with the dedicated outcome
     called: Bash
-    even_failed: true
     args: {command: '(?s).*harnessly dot report.*--outcome["\x27 ]+thread_summary.*'}

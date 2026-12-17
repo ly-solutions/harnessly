@@ -119,11 +119,17 @@ func FindLayout(dir, addr string) (Layout, string, error) {
 
 // LayoutBoard is the layout's board file.
 func LayoutBoard(root string, l Layout) ([]byte, error) {
-	return readLimited(filepath.Join(root, "themes", l.Theme, "_harnessly", "layouts", l.File), 2<<20)
+	if !ValidID(l.Theme) || !filepath.IsLocal(l.File) {
+		return nil, os.ErrInvalid
+	}
+	return readLimitedIn(root, filepath.Join("themes", l.Theme, "_harnessly", "layouts", l.File), 2<<20)
 }
 
 func readLimited(p string, max int64) ([]byte, error) {
-	f, err := os.Open(p)
+	return readLimitedIn(filepath.Dir(p), filepath.Base(p), max)
+}
+func readLimitedIn(dir, name string, max int64) ([]byte, error) {
+	f, err := os.OpenInRoot(dir, name)
 	if err != nil {
 		return nil, err
 	}

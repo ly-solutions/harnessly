@@ -752,7 +752,10 @@ func (s *Service) guestShell(w http.ResponseWriter, r *http.Request, g guestReq)
 		return gLater
 	}
 	page := string(raw)
-	base := "/s/" + g.l.Token + "/"
+	if !shareTokenRe.MatchString(g.l.Token) {
+		return gLater
+	}
+	base := "/s/" + url.PathEscape(g.l.Token) + "/"
 	cfg := map[string]any{"v": 1, "token": g.l.Token, "filesBase": base + "f/", "commentsUrl": base + "comments"}
 	for k, v := range idx {
 		cfg[k] = v
@@ -780,7 +783,7 @@ func (s *Service) guestShell(w http.ResponseWriter, r *http.Request, g guestReq)
 		return err
 	}
 	hashes := inlineHashes(page)
-	baseTag := `<base href="` + base + `app/">`
+	baseTag := `<base href="` + html.EscapeString(base) + `app/">`
 	if loc := headOpenRe.FindStringIndex(page); loc != nil {
 		page = page[:loc[1]] + baseTag + page[loc[1]:]
 	} else {
@@ -848,8 +851,19 @@ func copyBody(w http.ResponseWriter, res *http.Response, max int64, head bool) e
 func passEncoding(h http.Header, res *http.Response) {
 	if enc := res.Header.Get("Content-Encoding"); enc == "gzip" || enc == "br" {
 		h.Set("Content-Encoding", enc)
-		h.Set("Vary", "Accept-Encoding")
+		h.Add("Vary", "Accept-Encoding")
 	}
+}
+
+// Only an embedded library entry point in a whole-project share can be
+// framed by the board's opaque origin. No frame-ancestors expression matches
+// that origin. The share token, file checks and script sandbox still apply.
+func guestFilePolicy(shareURL string, whole bool, segs []string, r *http.Request) string {
+	const policy = "sandbox allow-scripts allow-popups allow-forms allow-modals; default-src 'self' https: data: blob: 'unsafe-inline' 'unsafe-eval'"
+	if whole && len(segs) >= 3 && segs[0] == "lib" && segs[len(segs)-1] == "index.html" && r.Header.Get("Sec-Fetch-Dest") == "iframe" && r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+		return policy
+	}
+	return policy + "; frame-ancestors " + shareURL
 }
 
 func (s *Service) guestFile(w http.ResponseWriter, r *http.Request, g guestReq) error {
@@ -909,7 +923,8 @@ func (s *Service) guestFile(w http.ResponseWriter, r *http.Request, g guestReq) 
 		h.Set("ETag", tag)
 	}
 	h.Set("Content-Type", safeType(res.Header.Get("Content-Type")))
-	h.Set("Content-Security-Policy", "sandbox allow-scripts allow-popups allow-forms allow-modals; default-src 'self' https: data: blob: 'unsafe-inline' 'unsafe-eval'; frame-ancestors "+s.shareURL)
+	h.Add("Vary", "Sec-Fetch-Dest, Sec-Fetch-Site")
+	h.Set("Content-Security-Policy", guestFilePolicy(s.shareURL, g.l.Pages == nil, segs, r))
 	h.Set("Access-Control-Allow-Origin", "*")
 	h.Set("Cache-Control", guestFileCache(g, res))
 	passEncoding(h, res)

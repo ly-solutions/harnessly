@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/hub/metrics"
@@ -80,12 +81,17 @@ const (
 	// StatusDone is a routine's run that reported: its outcome says how it went.
 	StatusDone = "done"
 	// StatusSkipped is a run the routine's gate let sleep: no conversation was started. It stays a few days so that the
-	// schedule does not take its slot again, out of the lists and the daily cap.
+	// schedule does not take its slot again. The activity strip includes them; the daily cap excludes them.
 	StatusSkipped = "skipped"
 )
 
 // Run is one event a rule took and what came of it.
 type Run struct {
+	SessionID      string          `json:"sessionId,omitempty"`
+	DeliveryStatus string          `json:"deliveryStatus,omitempty"`
+	WorkerStatus   string          `json:"workerStatus,omitempty"`
+	RetryAt        string          `json:"retryAt,omitempty"`
+	Attempts       int             `json:"attempts,omitempty"`
 	ID             string          `json:"id"`
 	RuleID         string          `json:"ruleId"`
 	Fingerprint    string          `json:"fingerprint"`
@@ -127,7 +133,20 @@ const ruleCols = `id, owner_id, name, trigger, prompt_template, model, limits, m
 // ruleReadCols are ruleCols and what the hub alone writes: the gate's counts and the fire key (gate.go).
 const ruleReadCols = ruleCols + `, gate_checks, gate_wakes, gate_at, fire_key_hash`
 
+// An invalid historical definition must never run with zero-value settings.
+// Keep single-rule operations strict. A list can still show the owner which
+// record needs attention without taking every other owner's scheduler down.
+var errStoredRule = errors.New("invalid stored automation definition")
+
 func scanRule(sc rowScanner) (Rule, error) {
+	r, err := readStoredRule(sc)
+	if err != nil {
+		return Rule{}, err
+	}
+	return r, nil
+}
+
+func readStoredRule(sc rowScanner) (Rule, error) {
 	var r Rule
 	var trig, lim string
 	var machine *string
@@ -148,13 +167,6 @@ func scanRule(sc rowScanner) (Rule, error) {
 		}
 	}
 	r.FireKey = fireKey != nil && *fireKey != ""
-	if routine != nil && *routine != "" {
-		var rt Routine
-		if err := json.Unmarshal([]byte(*routine), &rt); err != nil {
-			return Rule{}, err
-		}
-		r.Routine = &rt
-	}
 	if state != nil {
 		r.State = *state
 	}
@@ -164,16 +176,35 @@ func scanRule(sc rowScanner) (Rule, error) {
 	if paused != nil {
 		r.PausedReason = *paused
 	}
-	if err := json.Unmarshal([]byte(trig), &r.Trigger); err != nil {
-		return Rule{}, err
-	}
-	if err := json.Unmarshal([]byte(lim), &r.Limits); err != nil {
-		return Rule{}, err
-	}
 	if machine != nil {
 		r.MachineID = *machine
 	}
-	r.Enabled, r.CreatedAt, r.UpdatedAt = enabled == 1, iso(created), iso(updated)
+	r.Enabled, r.CreatedAt, r.UpdatedAt = enabled == 1, iso(created), revisionTime(updated)
+	invalid := func(field string) (Rule, error) {
+		r.Enabled = false
+		r.Trigger = Trigger{}
+		r.PausedReason = "Не удалось прочитать настройки задачи (" + field + "). Запуск заблокирован."
+		if routine != nil {
+			r.Routine = &Routine{}
+		}
+		return r, errStoredRule
+	}
+	if routine != nil {
+		var rt *Routine
+		if json.Unmarshal([]byte(*routine), &rt) != nil || rt == nil {
+			return invalid("routine")
+		}
+		if rt.Workflow != nil && rt.Workflow.Version != 1 {
+			return invalid("workflow.version")
+		}
+		r.Routine = rt
+	}
+	if json.Unmarshal([]byte(trig), &r.Trigger) != nil {
+		return invalid("trigger")
+	}
+	if json.Unmarshal([]byte(lim), &r.Limits) != nil {
+		return invalid("limits")
+	}
 	return r, nil
 }
 
@@ -236,16 +267,22 @@ func b2i(b bool) int {
 	return 0
 }
 
+// A personal rule has a catalog entry even when a legacy gate or chat
+// continuation still needs its machine. This does not select its executor.
+func (s *Service) mirrorRoutine(ctx context.Context, r Rule) bool {
+	return r.Routine != nil && s.dot != nil && (!strings.HasPrefix(r.ID, digestRulePrefix) || s.dot.RoutinesEnabled(ctx, r.OwnerID))
+}
+
 // AddRule keeps a new rule; false when the owner has a rule of that name.
 func (s *Service) addRule(ctx context.Context, r Rule) (Rule, bool, error) {
 	now := s.now()
 	if r.ID == "" {
 		r.ID = store.NewID()
 	}
-	r.CreatedAt, r.UpdatedAt = now.UTC().Format(time.RFC3339), now.UTC().Format(time.RFC3339)
+	r.CreatedAt, r.UpdatedAt = iso(store.Ms(now)), revisionTime(store.Ms(now))
 	trig, _ := json.Marshal(r.Trigger)
 	lim, _ := json.Marshal(r.Limits)
-	syncDot := s.dotRoutine(ctx, r)
+	syncDot := s.mirrorRoutine(ctx, r)
 	var ok bool
 	err := s.db.Tx(ctx, func(tx store.Store) error {
 		q := tx.Q()
@@ -303,7 +340,13 @@ func (s *Service) rules(ctx context.Context, owner string, enabledOnly bool) ([]
 	defer rows.Close()
 	out := []Rule{}
 	for rows.Next() {
-		r, err := scanRule(rows)
+		r, err := readStoredRule(rows)
+		if errors.Is(err, errStoredRule) {
+			if !enabledOnly {
+				out = append(out, r)
+			}
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -313,16 +356,46 @@ func (s *Service) rules(ctx context.Context, owner string, enabledOnly bool) ([]
 }
 
 func (s *Service) saveRule(ctx context.Context, r Rule) error {
+	return s.saveRevision(ctx, r, nil)
+}
+
+func (s *Service) saveRevision(ctx context.Context, r Rule, expected *string) error {
 	trig, _ := json.Marshal(r.Trigger)
 	lim, _ := json.Marshal(r.Limits)
-	syncDot := s.dotRoutine(ctx, r)
+	syncDot := s.mirrorRoutine(ctx, r)
 	return s.db.Tx(ctx, func(tx store.Store) error {
 		q := tx.Q()
-		_, err := q.Exec(ctx, `UPDATE automation_rules SET name = ?, trigger = ?, prompt_template = ?, model = ?, limits = ?, machine_id = ?, enabled = ?, updated_at = ?,
+		stamp := store.Ms(s.now())
+		if last, err := time.Parse(time.RFC3339Nano, r.UpdatedAt); err == nil {
+			stamp = max(stamp, store.Ms(last)+1)
+		}
+		var suffix string
+		var args []any
+		if expected != nil {
+			when, err := time.Parse(time.RFC3339Nano, *expected)
+			if err != nil {
+				return errRevision
+			}
+			suffix = " AND updated_at = ?"
+			args = append(args, store.Ms(when))
+			stamp = max(stamp, store.Ms(when)+1)
+		}
+		query := `UPDATE automation_rules SET name = ?, trigger = ?, prompt_template = ?, model = ?, limits = ?, machine_id = ?, enabled = ?, updated_at = ?,
 		routine = ?, state = ?, fail_streak = ?, paused_reason = ?
-		WHERE id = ? AND owner_id = ?`,
-			r.Name, string(trig), r.PromptTemplate, r.Model, string(lim), nullable(r.MachineID), b2i(r.Enabled), store.Ms(s.now()),
-			routineJSON(r.Routine), nullable(r.State), r.FailStreak, nullable(r.PausedReason), r.ID, r.OwnerID)
+		WHERE id = ? AND owner_id = ?` + suffix
+		values := []any{r.Name, string(trig), r.PromptTemplate, r.Model, string(lim), nullable(r.MachineID), b2i(r.Enabled), stamp,
+			routineJSON(r.Routine), nullable(r.State), r.FailStreak, nullable(r.PausedReason), r.ID, r.OwnerID}
+		result, err := q.Exec(ctx, query, append(values, args...)...)
+		if err == nil && expected != nil {
+			if n, e := result.RowsAffected(); e != nil {
+				return e
+			} else if n != 1 {
+				return errRevision
+			}
+		}
+		if err == nil {
+			_, err = q.Exec(ctx, `DELETE FROM automation_reply_consents WHERE rule_id=? AND owner_id=?`, r.ID, r.OwnerID)
+		}
 		if err == nil && syncDot {
 			return s.dot.SyncRoutine(ctx, q, dotRoutineSpec(r))
 		}
@@ -386,6 +459,9 @@ func (s *Service) queueRun(ctx context.Context, rule Rule, fingerprint string, e
 		out = QueueOutcome{Queued: true, RunID: id}
 		return nil
 	})
+	if err == nil && out.Queued {
+		s.wakeDispatcher()
+	}
 	return out, err
 }
 
@@ -472,7 +548,9 @@ func tokenHash(token string) string {
 // update only matches while queued.
 func (s *Service) claim(ctx context.Context, pick func(context.Context, Rule) (string, error)) (Run, Rule, string, string, error) {
 	rows, err := s.db.Query(ctx, `SELECT `+prefixCols("r.", runCols)+` FROM automation_runs r JOIN automation_rules ar ON ar.id = r.rule_id
-		WHERE r.status = 'queued' AND ar.enabled = 1 ORDER BY r.created_at, r.id LIMIT 200`)
+		WHERE r.status = 'queued' AND ar.enabled = 1 AND (ar.routine IS NULL OR NOT EXISTS (
+   SELECT 1 FROM automation_runs prev WHERE prev.rule_id=r.rule_id AND prev.status='running'
+  )) ORDER BY r.created_at, r.id LIMIT 200`)
 	if err != nil {
 		return Run{}, Rule{}, "", "", err
 	}
@@ -514,7 +592,8 @@ func (s *Service) claim(ctx context.Context, pick func(context.Context, Rule) (s
 		token := newToken()
 		now := s.now()
 		res, err := s.db.Exec(ctx, `UPDATE automation_runs SET status = 'running', dispatched_at = ?, result_token_hash = ?, lease_until = ?, attempts = COALESCE(attempts, 0) + 1
-			WHERE id = ? AND status = 'queued'`, store.Ms(now), tokenHash(token), store.Ms(now.Add(startLease)), run.ID)
+			WHERE id = ? AND status = 'queued' AND EXISTS (SELECT 1 FROM automation_rules ar WHERE ar.id=? AND ar.enabled=1)
+    AND (?=0 OR NOT EXISTS (SELECT 1 FROM automation_runs x WHERE x.rule_id=? AND x.status='running'))`, store.Ms(now), tokenHash(token), store.Ms(now.Add(startLease)), run.ID, rule.ID, b2i(rule.Routine != nil), rule.ID)
 		if err != nil {
 			return Run{}, Rule{}, "", "", err
 		}
@@ -622,5 +701,36 @@ func (s *Service) recordResult(ctx context.Context, runID, token, summary, bug, 
 	}
 	_, err := s.db.Exec(ctx, `UPDATE automation_runs SET status = 'awaiting_approval', summary = ?, bug_issue_id = ?, mr_url = ?, finished_at = ?
 		WHERE id = ? AND status = 'running'`, summary, nullable(bug), nullable(mr), store.Ms(s.now()), runID)
+	return err
+}
+
+// Keep the catalog in step with machine-run and script tasks as well as model
+// workers. The original rule is authoritative; never write progress into a
+// newer revision. Progress does not move the scheduler's updated_at boundary.
+func (s *Service) updateRoutineProgress(ctx context.Context, r Rule, set string, args ...any) error {
+	rev, err := time.Parse(time.RFC3339Nano, r.UpdatedAt)
+	if err != nil {
+		return err
+	}
+	return s.db.TxRetry(ctx, func(tx store.Store) error {
+		q := tx.Q()
+		res, err := q.Exec(ctx, "UPDATE automation_rules SET "+set+" WHERE id=? AND owner_id=? AND updated_at=?", append(args, r.ID, r.OwnerID, store.Ms(rev))...)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			return err
+		} else if n == 0 {
+			return errRevision
+		}
+		return syncProgress(ctx, q, r)
+	})
+}
+
+func syncProgress(ctx context.Context, q store.Q, r Rule) error {
+	_, err := q.Exec(ctx, `UPDATE dot_watch_items SET
+   routine_state=COALESCE((SELECT state FROM automation_rules WHERE id=? AND owner_id=?),''),
+   status=CASE WHEN EXISTS (SELECT 1 FROM automation_rules WHERE id=? AND owner_id=? AND enabled=1) THEN 'active' ELSE 'done' END
+   WHERE user_id=? AND kind='routine' AND id=(SELECT item_id FROM dot_routines WHERE rule_id=?)`, r.ID, r.OwnerID, r.ID, r.OwnerID, r.OwnerID, r.ID)
 	return err
 }

@@ -77,7 +77,7 @@ func machineSliceRoutes(d deps, listen, upstream string, sender *push.Sender, ho
 	// The vendors' limits (Kimi Code, GLM, Grok…) are asked while a page reads the snapshot, each account at most once
 	// in limits.ProfileMinInterval.
 	profileLimits := &limits.Profiles{
-		Cache: &limits.ProfileCache{File: filepath.Join(d.DataDir, "provider-limits.json")},
+		Cache: profileCacheFor(d.DataDir),
 		Accounts: func() []limits.Account {
 			return append(profileLimitAccounts(voiceStore(d.DataDir)), apiLimitAccounts(extProvidersFor(d))...)
 		},
@@ -182,6 +182,7 @@ func machineSliceRoutes(d deps, listen, upstream string, sender *push.Sender, ho
 		ManifestFile:     releaseStatic("RUNTIME_MANIFEST_FILE", "manifest.json"),
 		MachineAgent:     d.MachineAgent,
 		DocsReaderPath:   env("RUNTIME_DOCS_READER_PATH", "/agents/docs/"),
+		DotPath:          appBase() + "/dot",
 		DesignReaderPath: env("RUNTIME_DESIGN_READER_PATH", "/agents/design/"),
 		Log:              machinesLog,
 	}), stopRoute(d, stopper))
@@ -242,7 +243,13 @@ func profileLimitAccounts(store *providers.Store) []limits.Account {
 		id := p.ID
 		if home := p.Home; home != "" {
 			// One more sign-in of Codex: the token its own home holds now, read and never renewed here.
-			out = append(out, limits.Account{Profile: id, Credential: func(context.Context) (limits.Credential, error) {
+			out = append(out, limits.Account{Profile: id, LoginUpdated: func() float64 {
+				st, err := os.Stat(filepath.Join(home, "auth.json"))
+				if err != nil {
+					return 0
+				}
+				return float64(st.ModTime().UnixMicro()) / 1e6
+			}, Credential: func(context.Context) (limits.Credential, error) {
 				login := limits.ReadCodexLogin(home)
 				if login == nil {
 					return limits.Credential{}, errors.New("the sign-in has no token")

@@ -58,6 +58,9 @@ var _ wire.ProfileSwitcher = (*Source)(nil)
 
 // SwitchProfile turns a switched profile on or off and answers it as Profiles lists it.
 func (s *Source) SwitchProfile(ctx context.Context, id string, on bool) (wire.ProfileInfo, error) {
+	if p, ok := Find(id); ok && p.Home != "" {
+		return wire.ProfileInfo{}, wire.ErrProfileUnknown
+	}
 	sw := s.Store.SwitchOf(id)
 	if sw == nil {
 		return wire.ProfileInfo{}, wire.ErrProfileUnknown

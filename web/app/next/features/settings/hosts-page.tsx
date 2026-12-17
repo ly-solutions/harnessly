@@ -11,7 +11,7 @@ import {
 } from '@/next/features/settings/machine-checks';
 import type { IMachineRow } from '@/next/features/settings/machines';
 import { Group, SegRow, SetButton, SwitchRow } from '@/next/features/settings/rows';
-import { t } from '@/next/i18n';
+import { plural, t } from '@/next/i18n';
 import {
   DELEGATION_DELIVERY,
   DELEGATION_MAX_CHILDREN,
@@ -128,7 +128,7 @@ export const HostsListPage = ({
               </div>
               {row.main && <span className="hx-mrow__main">{t('next.settings.machines.main')}</span>}
               {row.canMain && (
-                <span onClick={(e) => e.stopPropagation()}>
+                <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
                   <SetButton tone="ghost" busy={busy.has(row.id)} onClick={() => onMakeMain(row.id)}>
                     {t('next.settings.machines.makeMain')}
                   </SetButton>
@@ -441,7 +441,7 @@ export const HostDetailPage = ({
     const ver = a?.version ? ` · ${a.version}` : '';
     const sub =
       st === 'ok'
-        ? `${a?.models.length ?? 0} моделей${ver}`
+        ? `${plural(a?.models.length ?? 0, 'next.extProviders.models')}${ver}`
         : st === 'auth'
           ? t('next.settings.hosts.needAuth')
           : 'Не установлен';

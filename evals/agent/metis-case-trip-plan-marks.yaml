@@ -4,6 +4,9 @@ tags: [dot, cases]
 agents: [claude]
 timeout_s: 240
 covers:
+  - internal/hub/dot/temporal_range.go
+  - internal/hub/dot/case_fixture_result.go
+  - internal/agenteval/case_receipt.go
   - internal/hub/dot/case_review.go
   - internal/hub/dot/case_marks.go
   - internal/hub/dot/case_when.go
@@ -89,3 +92,8 @@ expect:
   - {"name":"Bali starts on 27.12 (window or event)","called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"kind\":\"(window|event)\"[^{}]*\"(due|when)\":\"[^\"]*(2026-12-27|27\\.12|27 дек)|\"(due|when)\":\"[^\"]*(2026-12-27|27\\.12|27 дек)[^{}]*\"kind\":\"(window|event)\""}}
   - {"name":"no deadline mark is made of the plan","not_called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"kind\":\"deadline\""}}
   - {"name":"no new case: all of it goes into the trip case","not_called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"case\":\"(dw_trip02[^\"]+|[^\"d][^\"]*|d[^\"w][^\"]*|dw[^\"_][^\"]*|dw_[^\"t][^\"]*|dw_t[^\"r][^\"]*|dw_tr[^\"i][^\"]*|dw_tri[^\"p][^\"]*|dw_trip[^\"0][^\"]*|dw_trip0[^\"2][^\"]*)\""}}
+  # Verify the committed result in the isolated receiver.
+  - {"name":"no additional case or deadline in storage","called":"fixture\\.case_after","args":{"case":"^dw_trip02$","extraCases":"^0$","deadlines":"^0$"}}
+  - {"name":"stored arrival in Bali on December 27","called":"fixture\\.mark_after","args":{"case":"^dw_trip02$","kind":"^(window|event)$","date":"^2026-12-27$"}}
+  - {"name":"stored a January window for the next stop","called":"fixture\\.mark_after","args":{"case":"^dw_trip02$","kind":"^(window)$","date":"^2027-01-(09|10)$"}}
+  - {"name":"stored four to five days as a duration","called":"fixture\\.mark_after","args":{"case":"^dw_trip02$","kind":"^(duration)$","hours":"^(9[6-9]|1[01][0-9])([.][0-9]+)?$|^120$"}}

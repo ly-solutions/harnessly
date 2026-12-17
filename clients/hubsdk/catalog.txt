@@ -1,0 +1,105 @@
+GET /api/me
+GET /api/me/machines
+GET POST /api/orgs
+GET PATCH /api/orgs/{org}
+GET /api/orgs/{org}/capabilities
+GET /api/orgs/{org}/features
+PUT /api/orgs/{org}/features/{name}
+POST /api/orgs/{org}/tenants
+POST /api/orgs/{org}/tenants/move
+DELETE /api/orgs/{org}/tenants/{space}
+GET POST /api/orgs/{org}/teams
+PATCH DELETE /api/orgs/{org}/teams/{team}
+GET /api/orgs/{org}/scopes/{kind}/{id}/members
+PUT DELETE /api/orgs/{org}/teams/{team}/members/{user}
+PUT /api/orgs/{org}/grants
+GET /api/orgs/{org}/audit
+GET PUT /api/orgs/{org}/limits
+DELETE /api/orgs/{org}/limits/{rule}
+GET /api/orgs/{org}/people
+GET /api/orgs/{org}/machines
+GET /api/orgs/{org}/overview
+GET /api/orgs/{org}/spend
+GET /api/orgs/{org}/spend/daily
+GET /api/orgs/{org}/tools
+GET /api/orgs/{org}/kpis
+GET /api/orgs/{org}/kpis/{kpi}/series
+GET /api/orgs/{org}/waste
+GET /api/orgs/{org}/subscriptions
+GET /api/orgs/{org}/limit-windows
+GET /api/orgs/{org}/signals
+POST DELETE /api/orgs/{org}/signals/{id}/snooze
+GET POST /api/orgs/{org}/changes
+GET /api/orgs/{org}/changes/effects
+GET /api/orgs/{org}/changes/{id}/effect
+GET /api/orgs/{org}/env
+GET /api/orgs/{org}/env/items/{entry}
+POST /api/orgs/{org}/env/entries
+PATCH DELETE /api/orgs/{org}/env/entries/{entry}
+GET POST /api/orgs/{org}/catalog
+PATCH DELETE /api/orgs/{org}/catalog/{item}
+PUT /api/orgs/{org}/env/order
+GET /api/orgs/{org}/env/runs
+GET /api/orgs/{org}/env/runs/{id}
+POST /api/orgs/{org}/env/try
+POST /api/orgs/{org}/env/presets
+PATCH DELETE /api/orgs/{org}/env/presets/{id}
+POST /api/orgs/{org}/env/apply
+GET /api/orgs/{org}/env/proposals
+POST /api/orgs/{org}/env/proposals/{id}/apply
+POST /api/orgs/{org}/env/proposals/{id}/decline
+POST /api/orgs/{org}/env/groups
+PATCH DELETE /api/orgs/{org}/env/groups/{id}
+POST /api/spaces
+GET PATCH /api/spaces/{space}
+GET /api/spaces/{space}/members
+PATCH DELETE /api/spaces/{space}/members/{user}
+GET POST /api/spaces/{space}/invites
+POST /api/spaces/{space}/invites/link
+DELETE /api/spaces/{space}/invites/{invite}
+GET /api/spaces/{space}/machines
+GET PATCH /api/machines/{machine}
+GET POST /api/machines/{machine}/debug
+GET /api/machines/{machine}/metrics
+GET /api/machines/{machine}/resources
+GET /api/machines/{machine}/ops
+POST /api/machines/{machine}/restart
+POST /api/machines/{machine}/enable
+POST /api/machines/{machine}/disable
+POST /api/machines/{machine}/move
+POST /api/machines/{machine}/preflight
+POST /api/machines/{machine}/resources/quote
+POST /api/machines/{machine}/resize
+PUT /api/machines/{machine}/managed
+GET /api/v2/machines
+GET PUT DELETE /api/admin/switches
+PUT /api/admin/users/{user}/disabled
+GET PUT /api/admin/network
+GET /api/admin/preview-slot-hosts
+GET POST /api/orgs/{org}/accounts
+PATCH /api/orgs/{org}/accounts/{id}
+GET /api/orgs/{org}/efficiency/overview
+GET /api/orgs/{org}/efficiency/channels
+GET /api/orgs/{org}/efficiency/summary
+GET /api/orgs/{org}/efficiency/regressions
+GET /api/orgs/{org}/efficiency/pulse
+GET POST /api/orgs/{org}/trigger-templates
+GET PUT DELETE /api/orgs/{org}/trigger-templates/{id}
+GET /api/spaces/{space}/apps
+GET /api/spaces/{space}/builders
+GET /api/spaces/{space}/jobs
+GET /api/spaces/{space}/jobs/{job}
+POST /api/spaces/{space}/jobs/{job}/cancel
+POST /api/spaces/{space}/machines/provision
+GET /api/spaces/{space}/machines/provision/{id}
+GET /api/machines/{machine}/provider
+GET /api/machines/{machine}/provider/ops/{op}
+POST /api/machines/{machine}/provider/power
+POST /api/machines/{machine}/provider/attach
+POST /api/machines/{machine}/ops/{op}/cancel
+GET /api/machines/{machine}/agents
+POST /api/machines/{machine}/agents/{provider}/check
+POST /api/machines/{machine}/agents/{provider}/install
+GET /api/machines/{machine}/migration
+POST /api/machines/{machine}/migration/retry
+POST /api/machines/{machine}/owner

@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { pinLocale } from '@/next/i18n';
+import AgentSection from '@/next/features/settings/agent-section';
 import { MenuRow, SegRow, SwitchRow } from '@/next/features/settings/rows';
 
 beforeAll(() => {
@@ -92,4 +93,34 @@ describe('SwitchRow', () => {
     expect(onChange).toHaveBeenCalledWith(true);
     expect(container.querySelector('[data-busy]')).not.toBeNull();
   });
+});
+
+it('separates a saved external model from the native picker and only resets it on request', () => {
+  const onOption = vi.fn();
+  const external = 'openrouter--vendor/model';
+  render(
+    <AgentSection
+      settings={{
+        provider: 'claude',
+        path: '',
+        rev: '1',
+        account: { signedIn: true, method: null, plan: null, who: null },
+        options: [{ key: 'model', value: external }],
+        rules: null,
+        env: [],
+        mcp: [],
+      }}
+      models={[{ id: 'opus', label: 'Opus', efforts: [], defaultEffort: null, hint: '' }]}
+      busy={new Set<string>()}
+      onOption={onOption}
+    />,
+  );
+  expect(screen.getByRole('status').textContent).toContain(external);
+  fireEvent.click(screen.getByRole('button', { name: 'Choose model' }));
+  expect(screen.getByRole('listbox').textContent).not.toContain(external);
+  expect(screen.getByRole('option', { name: 'Opus' })).toBeTruthy();
+  fireEvent.keyDown(document, { key: 'Escape' });
+  expect(onOption).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+  expect(onOption).toHaveBeenCalledExactlyOnceWith('model', null);
 });

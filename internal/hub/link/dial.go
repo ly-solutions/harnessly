@@ -390,6 +390,15 @@ func (d *Dialer) AdmitJobs(r *http.Request) (store.Machine, error) {
 // AdmitMemory checks the signed request of a machine about its person's memory (POST /agent/memory/*) and returns the
 // machine. Its nonces are kept apart from the dial's and the messages'.
 
+// AdmitManagement verifies the signed batch or result request and checks the machine owner.
+func (d *Dialer) AdmitManagement(r *http.Request, body []byte) (store.Machine, error) {
+	verify := func(pub ed25519.PublicKey, a hubproto.DialAuth, host string, now time.Time) error {
+		return hubproto.VerifyManagement(pub, a, host, now, body)
+	}
+	m, err := d.admit(r, verify, false, "management:")
+	return d.admitted(r, m, err)
+}
+
 // AdmitRoutines checks the signed routines call of a machine (POST /agent/routines) and returns the machine.
 func (d *Dialer) AdmitRoutines(r *http.Request) (store.Machine, error) {
 	m, err := d.admit(r, hubproto.VerifyRoutines, false, "routines:")
@@ -426,29 +435,29 @@ func (d *Dialer) admit(r *http.Request, verify func(ed25519.PublicKey, hubproto.
 	if ok, _ := d.Limiter.Peek("dialfail:"+ip, failedDials, failWindow); !ok {
 		return store.Machine{}, errDialFlooded
 	}
-	bad := func(reason string, machineID string) (store.Machine, error) {
+	bad := func(reason string) (store.Machine, error) {
 		d.Limiter.Allow("dialfail:"+ip, failedDials, failWindow)
-		d.log().Info("agent dial refused", "reason", reason, "machine", machineID, "ip", d.ClientIP(r))
+		d.log().Info("agent dial refused", "reason", reason, "ip", d.ClientIP(r))
 		return store.Machine{}, errBadDial
 	}
 	a, err := hubproto.ParseDialHeader(r.Header.Get("Authorization"))
 	if err != nil {
-		return bad("header", "")
+		return bad("header")
 	}
 	m, err := d.DB.S().MachineByID(r.Context(), a.MachineID)
 	if errors.Is(err, store.ErrNotFound) {
-		return bad("unknown machine", a.MachineID)
+		return bad("unknown machine")
 	}
 	if err != nil {
 		return store.Machine{}, err
 	}
 	pub, err := base64.StdEncoding.DecodeString(m.KeyPub)
 	if err != nil || len(pub) != ed25519.PublicKeySize {
-		return bad("stored key", m.ID)
+		return bad("stored key")
 	}
 	now := d.now()
 	if err := verify(ed25519.PublicKey(pub), a, d.Host, now); err != nil {
-		return bad(err.Error(), m.ID)
+		return bad(err.Error())
 	}
 	// The signature is good: from here on it is the machine's owner talking, and what is said may be honest.
 	if m.RevokedAt != nil {
@@ -463,7 +472,7 @@ func (d *Dialer) admit(r *http.Request, verify func(ed25519.PublicKey, hubproto.
 	}
 	switch d.rememberUpTo(nonceSpace+m.ID, a.Nonce, now, limit) {
 	case nonceReplayed:
-		return bad("replayed nonce", m.ID)
+		return bad("replayed nonce")
 	case nonceFull:
 		d.log().Info("agent dial paused", "reason", "too many signed requests", "space", strings.TrimSuffix(nonceSpace, ":"), "machine", m.ID)
 		return store.Machine{}, errMachineBusy
@@ -526,36 +535,36 @@ func (d *Dialer) AdmitDevice(r *http.Request) (store.Device, error) {
 	if ok, _ := d.Limiter.Peek("dialfail:"+ip, failedDials, failWindow); !ok {
 		return store.Device{}, errDialFlooded
 	}
-	bad := func(reason, id string) (store.Device, error) {
+	bad := func(reason string) (store.Device, error) {
 		d.Limiter.Allow("dialfail:"+ip, failedDials, failWindow)
-		d.log().Info("device dial refused", "reason", reason, "device", id, "ip", d.ClientIP(r))
+		d.log().Info("device dial refused", "reason", reason, "ip", d.ClientIP(r))
 		return store.Device{}, errBadDial
 	}
 	a, err := hubproto.ParseDialHeader(r.Header.Get("Authorization"))
 	if err != nil || !strings.HasPrefix(a.MachineID, hubproto.DeviceIDPrefix) {
-		return bad("header", "")
+		return bad("header")
 	}
 	dev, err := d.DB.S().DeviceByID(r.Context(), a.MachineID)
 	if errors.Is(err, store.ErrNotFound) {
-		return bad("unknown device", a.MachineID)
+		return bad("unknown device")
 	}
 	if err != nil {
 		return store.Device{}, err
 	}
 	pub, err := base64.StdEncoding.DecodeString(dev.PublicKey)
 	if err != nil || len(pub) != ed25519.PublicKeySize {
-		return bad("stored key", dev.ID)
+		return bad("stored key")
 	}
 	now := d.now()
 	if err := hubproto.VerifyDeviceDial(ed25519.PublicKey(pub), a, d.Host, now); err != nil {
-		return bad(err.Error(), dev.ID)
+		return bad(err.Error())
 	}
 	if dev.RevokedAt != nil {
 		return store.Device{}, errRevoked
 	}
 	switch d.rememberUpTo("device:"+dev.ID, a.Nonce, now, maxNonces) {
 	case nonceReplayed:
-		return bad("replayed nonce", dev.ID)
+		return bad("replayed nonce")
 	case nonceFull:
 		return store.Device{}, errMachineBusy
 	}

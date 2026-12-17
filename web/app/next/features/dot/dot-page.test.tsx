@@ -24,8 +24,7 @@ vi.mock('@/next/features/dot/api', () => ({
   // A hub without cases: the focus stays the old one, from the feed.
   fetchCaseFocus: vi.fn().mockRejectedValue(new Error('dot 404')),
   fetchDotRail: vi.fn().mockRejectedValue(new Error('dot 404')),
-  fetchDotRoutines: vi.fn().mockResolvedValue({ routines: [] }),
-  fetchDotRoutineRuns: vi.fn().mockResolvedValue({ runs: [] }),
+  fetchDotRoutines: vi.fn().mockResolvedValue({ routines: [], runs: [] }),
   dismissCaseFocus: vi.fn(),
   snoozeCaseAlert: vi.fn(),
   markDotMessage: vi.fn(),

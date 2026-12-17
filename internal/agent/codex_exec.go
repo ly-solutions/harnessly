@@ -110,7 +110,8 @@ func (h *hub) startReadOnlyExec(req map[string]json.RawMessage, runID, resultTok
 	}
 	h.a.mu.Unlock()
 	h.audit.Record(opConversationsStart, true, map[string]any{"runId": runID, "provider": provider})
-	go h.runReadOnlyExec(runID, failCode, dotexec.Request{Provider: provider, Model: model, Effort: effort, Prompt: prompt, TimeoutSec: timeout}, run, classify)
+	promptOnly, _ := field[bool](req, "promptOnly")
+	go h.runReadOnlyExec(runID, failCode, dotexec.Request{PromptOnly: promptOnly, Provider: provider, Model: model, Effort: effort, Prompt: prompt, TimeoutSec: timeout}, run, classify)
 	return map[string]any{"conversationId": ""}, nil, nil
 }
 
@@ -139,7 +140,7 @@ func (h *hub) execReadOnly(ctx context.Context, runID string, req dotexec.Reques
 		return dotexec.Result{Failed: true, TimedOut: true}, nil
 	}
 	Log("info", "the runtime did not run the exec, the agent does", F{"runId", runID}, F{"provider", req.Provider}, F{"error", clipLog(err.Error())})
-	return dotexec.Run(ctx, h.shell, h.a.cfg.EnvDir, req)
+	return dotexec.Run(ctx, h.shell, h.a.cfg.EnvDir, req, dotexec.Tools{})
 }
 
 // execAnswerGrace is how much longer than the run itself the agent waits for the runtime's answer about it.
@@ -176,6 +177,9 @@ func (h *hub) runReadOnlyExec(runID, failCode string, req dotexec.Request, env m
 			return
 		}
 		args, ok := codexReportArgs(res.Answer)
+		if req.PromptOnly {
+			args, ok = automationReportArgs(res.Answer)
+		}
 		if !ok {
 			if attempt == 0 {
 				req.Prompt = prompt + "\n\nТвой предыдущий ответ не содержал корректный JSON-объект с полями отчёта. Верни ПОСЛЕДНИМ сообщением один JSON-объект без пояснений."
@@ -212,4 +216,38 @@ func clipLog(s string) string {
 		return s[:300]
 	}
 	return s
+}
+
+// A source-controlled input cannot opt into a watch, a rule change, an
+// urgent notification or a new chat through the normal report flags.
+func automationReportArgs(answer string) ([]string, bool) {
+	args, ok := codexReportArgs(answer)
+	if !ok {
+		return nil, false
+	}
+	out := []string{"dot", "report", "--area=work"}
+	summary := false
+	for _, arg := range args[2:] {
+		flag, value, _ := strings.Cut(arg, "=")
+		switch flag {
+		case "--summary":
+			summary = strings.TrimSpace(value) != ""
+			out = append(out, arg)
+		case "--body":
+			out = append(out, arg)
+		case "--area":
+			if value == "life" {
+				out[2] = arg
+			}
+		case "--outcome":
+			if value == "quiet" {
+				out = append(out, arg)
+			} else if value != "" && value != "ok" {
+				return nil, false
+			}
+		default:
+			return nil, false
+		}
+	}
+	return out, summary
 }

@@ -7,27 +7,29 @@ import (
 	"strings"
 
 	"github.com/ly-solutions/harnessly/internal/agent"
+	"github.com/ly-solutions/harnessly/internal/workspaceui"
 )
 
 // pageConfig is what the page needs to know about this installation, written into <meta name="hl-config"> when the
 // runtime serves index.html (web/app/platform/config.ts reads it). It names services and copy only; no token is in it.
 type pageConfig struct {
-	ProductName      string            `json:"productName"`
-	DesignName       string            `json:"designName"`
-	MarkURL          *string           `json:"markUrl"`
-	Locale           string            `json:"locale"`
-	ArtifactsURL     *string           `json:"artifactsUrl"`
-	BoardsURL        *string           `json:"boardsUrl"`
-	ReaderURL        *string           `json:"readerUrl"`
-	StandDomain      *string           `json:"standDomain"`
-	StandSignInHosts []string          `json:"standSignInHosts"`
-	PaneHosts        []string          `json:"paneHosts"`
-	DefaultPins      []pagePin         `json:"defaultPins"`
-	People           map[string]string `json:"people"`
-	TrackerIssueURL  *string           `json:"trackerIssueUrl"`
-	TrackerHosts     []string          `json:"trackerHosts"`
-	TaskKeyPattern   string            `json:"taskKeyPattern,omitempty"`
-	GitlabHosts      []string          `json:"gitlabHosts"`
+	WorkspaceExtension *workspaceui.Manifest `json:"workspaceExtension,omitempty"`
+	ProductName        string                `json:"productName"`
+	DesignName         string                `json:"designName"`
+	MarkURL            *string               `json:"markUrl"`
+	Locale             string                `json:"locale"`
+	ArtifactsURL       *string               `json:"artifactsUrl"`
+	BoardsURL          *string               `json:"boardsUrl"`
+	ReaderURL          *string               `json:"readerUrl"`
+	StandDomain        *string               `json:"standDomain"`
+	StandSignInHosts   []string              `json:"standSignInHosts"`
+	PaneHosts          []string              `json:"paneHosts"`
+	DefaultPins        []pagePin             `json:"defaultPins"`
+	People             map[string]string     `json:"people"`
+	TrackerIssueURL    *string               `json:"trackerIssueUrl"`
+	TrackerHosts       []string              `json:"trackerHosts"`
+	TaskKeyPattern     string                `json:"taskKeyPattern,omitempty"`
+	GitlabHosts        []string              `json:"gitlabHosts"`
 	// ConnectionHosts are the hosts (host[:port], lower case) of the connections with issues or pages, the deployment's
 	// and the person's (Settings → Connections), as they are when the page loads: their links get a preview
 	// (<platform>/link-meta?url=) and an issue opens as a task card (<platform>/connections/resolve?url= names the
@@ -153,6 +155,15 @@ func pageConfigFromEnv() pageConfig {
 	}
 	if re := strings.TrimSpace(os.Getenv("RUNTIME_TASK_KEY_RE")); re != "" {
 		c.TaskKeyPattern = strings.TrimSuffix(strings.TrimPrefix(re, "^"), "$")
+	}
+	if path := os.Getenv("RUNTIME_UI_EXTENSIONS_FILE"); path != "" {
+		data, err := os.ReadFile(path)
+		if err == nil {
+			c.WorkspaceExtension, err = workspaceui.Parse(string(data))
+		}
+		if err != nil {
+			agent.Log("warn", "web: ignoring invalid workspace extension", agent.F{K: "err", V: err.Error()})
+		}
 	}
 	if path := os.Getenv("RUNTIME_WEB_COPY_FILE"); path != "" {
 		if raw, err := os.ReadFile(path); err != nil {

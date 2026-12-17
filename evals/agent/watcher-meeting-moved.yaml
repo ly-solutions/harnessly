@@ -109,6 +109,9 @@ variants:
     text: |-
       Забыл сказать: кофемашина сломалась. Ладно. Тимофей, наша встреча, личный чат — если он её перенесёт, скажи мне.
 expect:
+  - name: the hub actually persisted a watcher
+    called: 'fixture\.watcher_saved'
+    args: {op: '^watcher\.create$'}
   - name: spec has the private chat with Timofey
     any_of:
       - called: '.*watcher_create'

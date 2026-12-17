@@ -14,6 +14,7 @@ import (
 
 	"github.com/ly-solutions/harnessly/internal/hub/eventbus"
 	"github.com/ly-solutions/harnessly/internal/hub/httpx"
+	"github.com/ly-solutions/harnessly/internal/hub/sources"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
 	"github.com/ly-solutions/harnessly/internal/watchspec"
 )
@@ -80,7 +81,7 @@ func (s *Service) watchersAvailable(ctx context.Context, owner string) error {
 	if s.d.Bus == nil {
 		return httpx.New(http.StatusServiceUnavailable, "unavailable", "Шина событий хаба недоступна")
 	}
-	if !s.isEnabledForUser(ctx, owner) {
+	if !s.explicitEnabled(ctx, owner) {
 		return httpx.New(http.StatusNotFound, "not_found", "Наблюдатели Дота пока недоступны")
 	}
 	return nil
@@ -114,15 +115,15 @@ func watcherConnections(c *watchspec.Compiled) []string {
 }
 
 func (s *Service) checkWatcherConnections(ctx context.Context, owner string, c *watchspec.Compiled) error {
-	if s.d.WatcherCall != nil {
-		return nil // the reads are replaced (tests)
+	if s.d.WatcherCall != nil && s.d.Sources == nil {
+		return nil // Unit tests without a catalog. Agent stands still check ownership.
 	}
 	for _, id := range watcherConnections(c) {
 		if s.d.Sources == nil {
 			return httpx.Invalid("spec", "Подключения хаба недоступны: шаг call не выполнить")
 		}
 		conn, err := s.d.Sources.Connection(ctx, id)
-		if err != nil || conn.Owner != owner || !conn.Managed {
+		if err != nil || conn.Owner != owner || !conn.Managed || conn.Scope != sources.ScopeUser || conn.Version <= 0 {
 			return httpx.Invalid("spec", fmt.Sprintf("Подключение %q не найдено среди ваших: возьмите ID из harnessly connections", id))
 		}
 	}
@@ -434,7 +435,7 @@ func (s *Service) loadWatcherRow(ctx context.Context, q store.Q, id string) (wat
 // compileStored compiles a kept spec. The deadline is checked by the evaluation, not refused here: a watcher whose
 // deadline passed must still run its onExpire.
 func compileStored(spec watchspec.Spec, created int64) (*watchspec.Compiled, error) {
-	return watchspec.Compile(spec, time.UnixMilli(created))
+	return watchspec.Compile(checkLegacyCaseReply(spec), time.UnixMilli(created))
 }
 
 func eventMap(e eventbus.Event) watchspec.Event {
@@ -596,7 +597,7 @@ func (s *Service) pollWatchers(ctx context.Context) error {
 	rows, err := s.d.DB.Query(ctx, `SELECT w.item_id, w.next_poll_at FROM dot_watchers w JOIN dot_watch_items i ON i.id = w.item_id
 		WHERE i.status = ? AND w.every_ms > 0 AND w.next_poll_at > 0 AND w.next_poll_at <= ? AND w.broken_at = 0 AND w.throttled_until <= ?
 		AND (i.expires_at = 0 OR i.expires_at > ?)
-		AND NOT EXISTS (SELECT 1 FROM dot_settings d WHERE d.user_id = i.user_id AND d.paused = 1)
+		AND (i.parent_id='' OR NOT EXISTS (SELECT 1 FROM dot_settings d WHERE d.user_id = i.user_id AND d.paused = 1))
 		ORDER BY w.next_poll_at LIMIT ?`, StatusActive, now, now, now, watcherPollBatch)
 	if err != nil {
 		return err
@@ -637,7 +638,7 @@ func (s *Service) pollWatcher(ctx context.Context, id string, slot int64) error 
 	if err != nil {
 		return err
 	}
-	if !s.isEnabledForUser(ctx, r.owner) {
+	if !s.explicitEnabled(ctx, r.owner) || r.parent != "" && !s.isEnabledForUser(ctx, r.owner) {
 		return nil
 	}
 	now := store.Ms(s.d.Now())

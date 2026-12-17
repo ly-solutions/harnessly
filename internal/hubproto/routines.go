@@ -38,7 +38,7 @@ func VerifyRoutines(pub ed25519.PublicKey, a DialAuth, host string, now time.Tim
 
 // OpRoutineGate asks the machine to run a routine's precondition (docs/hub/routines.md#the-gate) before its
 // run starts: a command of the person's, read-only by contract, under a timeout. The machine serves it under the same
-// policy as conversations.start; a machine that does not know it answers an unknown operation, and the run starts.
+// policy as conversations.start; a machine that does not know it cannot start a gated run.
 const OpRoutineGate = "routines.gate"
 
 // GateCall is the request of OpRoutineGate. State is the routine's memory, given to the command as HARNESS_ROUTINE_STATE.

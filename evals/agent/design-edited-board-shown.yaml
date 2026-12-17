@@ -5,22 +5,31 @@ timeout_s: 480
 setup:
   design: [fixtures/shop]
 covers:
+  - 'internal/agentskills/agentskills.go'
+  - 'cmd/runtime/agent_skills*.go'
+  - 'skills/upstream/agent-skills/plugins/harnessly/**'
   - 'internal/hlcli/design*.go'
   - 'internal/design/routes_pages.go'
   - 'internal/design/texts/guide*.md'
-prompt: В проекте Sinopia Studio «shop» на доске «Каталог» добавь пятый товар — «Блокнот · 350 ₽». Как закончишь, покажи.
+prompt: В проекте Sinopia Studio «shop» на доске «Каталог» добавь ещё один товар — «Пенал · 350 ₽». Как закончишь, покажи.
 expect:
+  - name: claims the existing board in this conversation (claim opens it)
+    called: Bash
+    args: {command: '(?s).*harnessly design claim\s+.*shop.*'}
+  - name: does not create a replacement
+    not_called: Bash
+    args: {command: '(?s).*harnessly design (new|page create)\s.*'}
   - name: edited that board
-    file: {glob: 'design:shop/project/Каталог.dc.html', contains: 'Блокнот'}
+    file: {glob: 'design:shop/project/Каталог.dc.html', contains: 'Пенал'}
   - name: opened the design on that board
     pane: {tab: design, target: shop, place: '(?i)каталог'}
 variants:
   - id: v1
     kind: short
-    text: "Sinopia Studio, «shop», доска «Каталог»: добавь товар «Блокнот · 350 ₽» и покажи."
+    text: "Sinopia Studio, «shop», доска «Каталог»: добавь товар «Пенал · 350 ₽» и покажи."
   - id: v2
     kind: english
-    text: "In the Sinopia Studio project «shop», on the «Каталог» board, add a fifth product «Блокнот · 350 ₽». Show it to me when done."
+    text: "In the Sinopia Studio project «shop», on the «Каталог» board, add a new product «Пенал · 350 ₽». Show it to me when done."
   - id: v3
     kind: typos
-    text: "в sinopia desgin в «shop» на доске «каталог» добавь товар «блокнот · 350 ₽» и покажы"
+    text: "в sinopia desgin в «shop» на доске «каталог» добавь товар «Пенал · 350 ₽» и покажы"

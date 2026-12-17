@@ -5,19 +5,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MachineId } from '@/next/protocol/v2';
 import type { ITweak, TTweakValue } from '@/next/features/designly/page-bridge';
 import { fetchSiteProps, type TSiteProps } from '@/next/features/designly/panel/api';
-import { tweakChanged } from '@/next/features/designly/tweaks';
+import { fitTweak, tweakChanged } from '@/next/features/designly/tweaks';
 import { personKey, useMe } from '@/next/stores/me';
 
 const POLL_MS = 5000;
 const NONE: Record<string, TTweakValue> = {};
-
-/** A value the board's setting takes: one of its options, else of its kind. */
-const fits = (c: ITweak, v: TTweakValue) => {
-  if (c.options.length > 0) return c.options.some((o) => o.value === v);
-  if (c.editor === 'boolean') return typeof v === 'boolean';
-  if (c.editor === 'number') return typeof v === 'number';
-  return typeof v === typeof (c.value ?? c.def ?? v);
-};
 
 /** What a board's settings are away from the board's own: the values kept for everybody. */
 export const keptValues = (controls: readonly ITweak[]): Record<string, TTweakValue> => {
@@ -26,13 +18,28 @@ export const keptValues = (controls: readonly ITweak[]): Record<string, TTweakVa
   return out;
 };
 
-/** The changes to send the page so it stands as kept: the kept values it does not stand at yet. */
-export const toApply = (controls: readonly ITweak[], kept: Record<string, TTweakValue> | undefined) => {
+/**
+ * The changes to send the page so it stands as kept. Each kept value goes once per load of the page (`applied` remembers
+ * it): what the agent, a link or the page itself sets afterwards stays, and a setting nobody kept is not touched.
+ * A value kept no longer goes back to the board's own.
+ */
+export const toApply = (
+  controls: readonly ITweak[],
+  kept: Record<string, TTweakValue>,
+  applied: Map<string, string> = new Map(),
+) => {
   const out: { name: string; value: TTweakValue }[] = [];
   for (const c of controls) {
-    const want = kept && Object.hasOwn(kept, c.name) ? kept[c.name] : c.def;
-    if (want === null || want === undefined || want === c.value || !fits(c, want)) continue;
-    out.push({ name: c.name, value: want });
+    const has = Object.hasOwn(kept, c.name);
+    if (!has && !applied.has(c.name)) continue;
+    const want = has ? kept[c.name] : c.def;
+    if (has) {
+      const mark = JSON.stringify(want);
+      if (applied.get(c.name) === mark) continue;
+      applied.set(c.name, mark);
+    } else applied.delete(c.name);
+    const value = want === null ? null : fitTweak(c, want);
+    if (value !== null && value !== c.value) out.push({ name: c.name, value });
   }
   return out;
 };
@@ -103,32 +110,31 @@ export const useSiteProps = (
     };
   }, [machine, project]);
 
-  // What the page should stand at goes on it once per what the page said (a page that refuses a value is not pressed).
-  const sent = useRef(new Set<string>());
+  // What was put on this load of the page (toApply).
+  const applied = useRef(new Map<string, string>());
+  // The latest choices: two changes before the next render both stay.
+  const latestMine = useRef(mine);
+  useEffect(() => {
+    latestMine.current = mine;
+  }, [mine]);
   const latestSend = useRef(send);
   useEffect(() => {
     latestSend.current = send;
   });
   const offered = controls !== null;
   useEffect(() => {
-    sent.current.clear();
+    applied.current.clear();
   }, [machine, project, board, offered, person]);
   useEffect(() => {
     if (controls === null || board === null) return;
-    const shared = props?.[board];
-    // Nothing kept for a board nobody touched: the page stays as it is drawn (and as an agent's command left it).
-    if (shared === undefined && Object.keys(mine).length === 0) return;
-    for (const { name, value } of toApply(controls, { ...(shared ?? {}), ...mine })) {
-      const k = `${board}|${name}|${JSON.stringify(value)}`;
-      if (sent.current.has(k)) continue;
-      sent.current.add(k);
+    for (const { name, value } of toApply(controls, { ...(props?.[board] ?? {}), ...mine }, applied.current))
       latestSend.current(name, value);
-    }
   }, [props, controls, board, mine]);
 
   const keep = useCallback(
     (values: Record<string, TTweakValue>) => {
       if (key === null) return;
+      latestMine.current = values;
       writePersonal(key, values);
       setPersonal({ key, values });
     },
@@ -139,8 +145,8 @@ export const useSiteProps = (
     change: (name, value) => {
       send(name, value);
       if (board === null) return;
-      sent.current.add(`${board}|${name}|${JSON.stringify(value)}`);
-      keep({ ...mine, [name]: value });
+      applied.current.set(name, JSON.stringify(value));
+      keep({ ...latestMine.current, [name]: value });
     },
     reset: () => {
       keep({});

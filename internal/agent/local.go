@@ -337,17 +337,20 @@ func (a *Agent) automationReport(w http.ResponseWriter, r *http.Request) {
 	}
 	var problems []string
 	if checked {
-		_, problems = dotreport.Inspect(attempt.policy, dotreport.Report{
-			Summary: ev.Summary, Outcome: ev.Outcome, Error: ev.Error, Artifacts: ev.Artifacts,
-		})
-		if len(problems) != 0 {
+		wire := dotreport.Report{Summary: ev.Summary, Outcome: ev.Outcome, Error: ev.Error, Artifacts: ev.Artifacts}
+		result := dotreport.CheckAttempt(attempt.policy, wire, attempt.rejected)
+		problems = result.Problems
+		switch {
+		case result.Salvaged:
+			Log("info", "automation report taken without its form", F{"runId", runID}, F{"problems", clipLog(strings.Join(problems, "; "))})
+			ev.Artifacts, problems = result.Report.Artifacts, nil
+		case result.Remaining > 0:
 			attempt.rejected++
-			if attempt.rejected < dotreport.MaxAttempts {
-				a.dotFeedReports[runID] = attempt
-				a.mu.Unlock()
-				reply(w, http.StatusUnprocessableEntity, map[string]any{"problems": problems, "remaining": dotreport.MaxAttempts - attempt.rejected})
-				return
-			}
+			a.dotFeedReports[runID] = attempt
+			a.mu.Unlock()
+			reply(w, http.StatusUnprocessableEntity, map[string]any{"problems": problems, "remaining": result.Remaining})
+			return
+		case len(problems) != 0:
 			ev.Summary, ev.Body, ev.Outcome, ev.Error = "", "", "quiet", dotreport.Exhausted
 			ev.Artifacts, ev.State = nil, nil
 		}

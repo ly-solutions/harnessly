@@ -6,7 +6,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/ly-solutions/harnessly/internal/jscompat"
 	"github.com/ly-solutions/harnessly/internal/jsvalue"
@@ -436,29 +435,48 @@ func (a *API) CLIDesign(r *http.Request) Answer {
 		}
 		// The command opens the design in the chat's pane first (and in the panes of the chats above it): a page
 		// that is not there yet gets the command once it opens.
-		opened := false
-		if session, ok := strField(body, "session"); ok && sessionRe.MatchString(session) && a.OpenPane != nil {
-			opened = a.OpenPane(session, artifact, c.Board)
+		key := artifact
+		if session, ok := strField(body, "session"); ok && session != "" {
+			chat := ""
+			if sessionRe.MatchString(session) && a.OpenPane != nil {
+				chat = a.OpenPane(session, artifact, c.Board, c.Panel == "show" || (c.Board != "" && c.Panel == ""))
+			}
+			if chat == "" {
+				return JSON(r, 409, errorBody(locale.Pick("Cannot identify the design chat", "Не удалось определить чат макета")), h)
+			}
+			board := c.Board
+			if board != "" {
+				if file := a.L.BoardFileOf(artifact, board); file != "" {
+					board = file
+				}
+			}
+			key = controlKey(artifact, chat, board)
+			// Navigation belongs to the pane intent. A stream may only update
+			// the requested board, never navigate a different frame out of its slot.
+			c.Board = ""
 		}
-		pages := a.L.SendControl(artifact, *c)
-		if pages == 0 && opened {
-			a.L.QueueControl(artifact, *c)
+		since := nowMs()
+		pages := a.L.SendControl(key, *c)
+		if pages == 0 && key != artifact {
+			a.L.QueueControl(key, *c)
 			return JSON(r, 200, struct {
 				Pages   int    `json:"pages"`
 				Queued  bool   `json:"queued"`
 				Message string `json:"message"`
-			}{0, true, locale.Pick("The Sinopia Studio tab is asked to open in the chat's pane (behind, with a dot); the command reaches the board as soon as it opens",
-				"Вкладка Sinopia Studio открывается в правой панели чата (позади, с точкой); команда дойдёт до доски, как только она откроется")}, h)
+			}{0, true, locale.Pick("Request queued. Board visibility has not been confirmed. Check design state before reporting success.",
+				"Запрос принят, показ доски не подтверждён. Проверьте состояние доски командой design state.")}, h)
 		}
 		if pages == 0 {
 			return JSON(r, 409, errorBody(locale.Pick("The design is not open in a preview now, and this command runs outside a chat: open it with "+a.L.cfg.Texts.CLI+" open design "+artifact,
 				"Макет сейчас не открыт в превью, а команда запущена не из чата: откройте его командой "+a.L.cfg.Texts.CLI+" open design "+artifact)), h)
 		}
-		time.Sleep(900 * time.Millisecond)
+		answered, notSet := a.L.ConfirmControl(key, *c, since)
 		return JSON(r, 200, struct {
-			Pages int          `json:"pages"`
-			Shown *DesignState `json:"shown"`
-		}{pages, a.L.State(artifact)}, h)
+			Pages    int          `json:"pages"`
+			Answered bool         `json:"answered"`
+			NotSet   []string     `json:"notSet"`
+			Shown    *DesignState `json:"shown"`
+		}{pages, answered, notSet, a.L.State(key)}, h)
 	}
 	return a.CLICheck(r, body, artifact)
 }
@@ -540,7 +558,7 @@ func (a *API) CLIClaims(r *http.Request) Answer {
 		// A board taken for editing opens in the chat's pane and in the panes above it: the person sees
 		// the board change live in the chat they sit in, whoever edits it.
 		if out.Holder == nil && !out.Lost && out.Notice == nil && !out.Offline && !out.Refreshed && a.OpenPane != nil {
-			a.OpenPane(session, out.Claim.Project, a.L.BoardFileOf(out.Claim.Project, board))
+			a.OpenPane(session, out.Claim.Project, a.L.BoardFileOf(out.Claim.Project, board), true)
 		}
 		if out.Holder != nil {
 			o := out.Holder.Owner

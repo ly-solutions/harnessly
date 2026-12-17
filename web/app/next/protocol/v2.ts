@@ -49,7 +49,7 @@ export const HEALTH_METRICS = ['disk', 'mem', 'cpu', 'io'] as const;
 export type HealthMetric = (typeof HEALTH_METRICS)[number];
 export const AGENT_INSTALL_STATUSES = ['ready', 'missing', 'login-required'] as const;
 export type AgentInstallStatus = (typeof AGENT_INSTALL_STATUSES)[number];
-export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const;
+export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'] as const;
 export type Effort = (typeof EFFORTS)[number];
 /**
  * How the agent asks before it acts: `plan` plans and changes nothing until the plan is accepted, `ask` asks before
@@ -1966,6 +1966,7 @@ export interface PaneItem {
   peer?: { to: string; text: string };
 }
 export interface Now {
+  retry?: { reason: string; attempt: number; total: number };
   turnId: TurnId;
   thought: string | null;
   action: { tool: string; summary: string; command: string | null } | null;
@@ -2155,6 +2156,7 @@ export interface CommandBodies {
     text: string;
     attachmentIds: string[];
     mode: MessageMode;
+    keepQueue?: boolean;
     kind: MessageKind;
     /** The places it points at; the runtime appends their block to the text. */
     refs?: MessageRef[];
@@ -3479,7 +3481,8 @@ const nowShape = {
   word: nullable(str),
   at: ms,
 };
-const now: Decoder<Now> = object(nowShape);
+const nowExtras = { retry: object({ reason: str, attempt: int, total: int }) };
+const now: Decoder<Now> = object(nowShape, nowExtras);
 const limits: Decoder<Limits> = object({
   maxQueue: int,
   maxText: int,
@@ -3572,6 +3575,7 @@ const machineEvent: Decoder<MachineEvent> = variants('type', machineEventKinds, 
 });
 const convsEvent: Decoder<ConvsEvent> = variants('type', convsEventKinds);
 const convEvent: Decoder<ConvEvent> = variants('type', convEventKinds, undefined, {
+  now: nowExtras,
   queue_changed: { agent: agentStamp, pane },
 });
 
@@ -3656,7 +3660,7 @@ const commandBodies: { [K in Op]: Decoder<CommandBodies[K]> } = {
         mode: oneOf(MESSAGE_MODES),
         kind: oneOf(MESSAGE_KINDS),
       },
-      { refs: messageRefs },
+      { refs: messageRefs, keepQueue: bool },
     )(v, p);
     return body.opId === body.clientId ? body : fail(`${p}.opId`, 'not the clientId');
   },

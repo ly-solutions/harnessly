@@ -4,7 +4,7 @@
 // and «Кто делает фоновую работу» (inline quick summary of active background features + link to all).
 import { useState } from 'react';
 import { Group, SetButton } from '@/next/features/settings/rows';
-import { t } from '@/next/i18n';
+import { plural, t } from '@/next/i18n';
 import type { MachineAgent, Provider } from '@/next/protocol/v2';
 import { DEFAULT_LIMIT_RESET, type LimitResetSettings } from '@/next/stores/me';
 import Icon from '@/next/ui/icon';
@@ -139,7 +139,7 @@ export const agentSummary = (agent: MachineAgent | undefined, provider: Provider
     const count = agent.models.length;
     return {
       label: name,
-      summary: count > 0 ? `${count} моделей` : 'Подключено',
+      summary: count > 0 ? plural(count, 'next.extProviders.models') : 'Подключено',
       tone: 'ok' as const,
       status: 'В сети',
     };

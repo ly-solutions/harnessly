@@ -1,5 +1,6 @@
 // What each agent can be asked to run, as the machine reports it (machine.agents[].models): the picker over the field
 // shows these models and, per model, the depths of thinking it takes. A model's id is what the CLI takes in --model.
+import { connectionModel, connectionEffort } from '@/next/features/settings/connection-defaults';
 import {
   PROVIDERS,
   type AgentInstallStatus,
@@ -275,14 +276,18 @@ export const modelName = (agent: IPickerAgent, model: string | null): string => 
   return spokenId(model) || model;
 };
 
-/** A new chat starts on the agent's first model at its default depth. */
-export const firstChoice = (agent: IPickerAgent): IModelChoice => ({
-  provider: agent.provider,
-  ...profileOf(agent),
-  model: agent.models[0].id,
-  effort: agent.models[0].defaultEffort,
-  ultracode: false,
-});
+// A vendor profile behind a CLI has its own model order and effort defaults.
+export const firstChoice = (agent: IPickerAgent): IModelChoice => {
+  const native = !agent.profile || (agent.provider === 'codex' && agent.profile.startsWith('cx-'));
+  const model = native ? connectionModel(agent.provider, agent.models) : agent.models[0];
+  return {
+    provider: agent.provider,
+    ...profileOf(agent),
+    model: model.id,
+    effort: native ? connectionEffort(model) : model.defaultEffort,
+    ultracode: false,
+  };
+};
 
 /** A model change keeps the depth when the new model takes it, else takes the new model's default; ultracode stays
  *  on only on a model that runs it. */

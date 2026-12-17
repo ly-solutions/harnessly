@@ -160,24 +160,29 @@ func writeAnswer(w http.ResponseWriter, a Answer) {
 			w.Header().Add(k, v)
 		}
 	}
-	var raw []byte
-	switch b := a.Body.(type) {
-	case nil:
-	case gate.Raw:
-		w.Header().Set("Content-Type", b.ContentType)
-		raw = b.Body
-	case json.RawMessage:
-		raw = b
-	default:
-		raw = nodejson.Marshal(b)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if a.Body == nil {
+		w.WriteHeader(a.Status)
+		return
 	}
-	if raw != nil && w.Header().Get("Content-Type") == "" {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	if direct, ok := a.Body.(gate.Raw); ok {
+		w.Header().Set("Content-Type", direct.ContentType)
+		w.WriteHeader(a.Status)
+		_, _ = w.Write(direct.Body)
+		return
 	}
+	raw, err := json.Marshal(a.Body)
+	if err != nil {
+		http.Error(w, "invalid JSON response", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	if w.Header().Get("ETag") != "" {
+		w.Header().Set("ETag", nodejson.ETag(raw))
+	}
+	w.Header().Set("Content-Length", strconv.Itoa(len(raw)))
 	w.WriteHeader(a.Status)
-	if raw != nil {
-		_, _ = w.Write(raw)
-	}
+	_, _ = w.Write(raw)
 }
 
 // Shot is GET ?artifact=&file= — a screenshot of a design's check: the cover of a card and the report's thumbnails.

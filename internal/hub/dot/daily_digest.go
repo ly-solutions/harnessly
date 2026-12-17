@@ -62,6 +62,9 @@ func digestEmpty(kind string) string {
 	return "На сегодня важного пока нет."
 }
 
+// These findings reach both the owner and the next attempt. Include only
+// hub-authored text and positions, never model-provided titles, widget
+// fields or quoted messages.
 func digestProblems(start RoutineStart, report WorkerReport) []string {
 	var problems []string
 	check := func(ok bool, text string) {
@@ -82,16 +85,16 @@ func digestProblems(start RoutineStart, report WorkerReport) []string {
 		check(report.Body == digestEmpty(start.Digest), "для пустого дня нужна строка: "+digestEmpty(start.Digest))
 		return problems
 	}
-	check(report.Body == digestHeading(start.Digest, start.DigestName), "шапка должна быть: "+digestHeading(start.Digest, start.DigestName))
+	check(report.Body == digestHeading(start.Digest, start.DigestName), "шапка должна точно совпадать с образцом в инструкции")
 	check(len(result.Sections) <= 5, "не больше пяти разделов")
 	index := 0
 	sectionTitles := map[string]bool{}
-	for _, section := range result.Sections {
+	for sectionIndex, section := range result.Sections {
 		check(plain(section.Title, 48), "разделу нужен короткий заголовок без жаргона")
 		title := strings.ToLower(section.Title)
-		check(!sectionTitles[title], fmt.Sprintf("раздел %q повторяется", section.Title))
+		check(!sectionTitles[title], fmt.Sprintf("раздел %d повторяется", sectionIndex+1))
 		sectionTitles[title] = true
-		check(len(section.Points) > 0, fmt.Sprintf("раздел %q пуст", section.Title))
+		check(len(section.Points) > 0, fmt.Sprintf("раздел %d пуст", sectionIndex+1))
 		for _, point := range section.Points {
 			index++
 			prefix := fmt.Sprintf("пункт %d: ", index)
@@ -115,7 +118,7 @@ func digestProblems(start RoutineStart, report WorkerReport) []string {
 			}
 			if len(point.Tree) > 0 {
 				_, findings := widgetcatalog.CheckTreeRaw(point.Tree)
-				check(len(findings) == 0, prefix+"виджет: "+widgetcatalog.Format(findings))
+				check(len(findings) == 0, prefix+"виджет не прошёл проверку схемы. Исправь его или убери необязательный виджет")
 			}
 		}
 	}

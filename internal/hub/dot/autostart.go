@@ -152,7 +152,7 @@ func claimOnlyStarted(body string, actions []ActionButton) string {
 		}
 	}
 	trimmed := strings.TrimSpace(body)
-	for _, claim := range []string{"Взял в работу ", "Взяла в работу ", "Беру в работу "} {
+	for _, claim := range []string{"Взял в работу ", "Взяла в работу ", "Беру в работу ", "Взялся: ", "Взялась: "} {
 		if rest, ok := strings.CutPrefix(trimmed, claim); ok {
 			return "Можно взять в работу " + rest
 		}

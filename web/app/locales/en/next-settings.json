@@ -1,4 +1,8 @@
 {
+  "next.settings.model.choose": "Choose model",
+  "next.settings.model.missing": "Saved model is not in this provider’s catalog",
+  "next.settings.model.noCatalog": "Catalog unavailable. Saved model",
+  "next.settings.model.reset": "Reset",
   "next.settings.design.engine": "Board engine",
   "next.settings.design.own": "Built-in",
   "next.settings.design.ownHint": "Works for any account, nothing to set up.",
@@ -87,6 +91,8 @@
   "next.settings.general.work": "Work",
   "next.settings.general.editor": "Open files in",
   "next.settings.general.editor.hint": "Not available yet: a browser cannot open a file on the machine",
+  "next.settings.general.sendImmediately": "Send immediately while the agent works",
+  "next.settings.general.sendImmediately.hint": "When off, Enter and the send button queue messages. ⌘/Ctrl+Enter sends now. Alt+Enter queues.",
   "next.settings.general.enter": "Enter sends",
   "next.settings.general.enter.hint": "A new line is Shift+Enter",
   "next.settings.general.dayStart": "Day starts at",

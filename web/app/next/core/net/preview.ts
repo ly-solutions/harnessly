@@ -53,6 +53,7 @@ export const openPreview = (
    * whose loads the browser files under another cookie partition than the enter navigation, so a cookie never comes along.
    */
   carry?: 'path',
+  previousPathOrigin?: string,
 ) =>
   runtimeJson<IPreviewSlot>(
     m,
@@ -62,6 +63,7 @@ export const openPreview = (
       slot,
       path,
       ...(target.kind === 'port' && neighbours.length > 0 ? { neighbours: [...neighbours] } : {}),
+      ...(previousPathOrigin !== undefined ? { previousPathOrigin } : {}),
       ...(carry ? { carry } : {}),
     }),
   ).then(

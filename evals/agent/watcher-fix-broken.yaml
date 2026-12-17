@@ -4,12 +4,18 @@ tags: [dot, watchers]
 agents: [claude]
 timeout_s: 300
 setup:
+  machine_fixture: watchers-repair
   memory:
     chats.md: |-
       Подключения и наблюдатели:
       - YouTrack подключён как mcp-yt; инструмент get_issue принимает аргумент issueId.
       - Наблюдатель «Статус HRN-2050» (dw_fix01) создан в этом чате.
 covers:
+  - internal/routinetools/tools.go
+  - internal/hub/sources/agent_refs.go
+  - internal/hub/dot/watchers_api.go
+  - internal/agenteval/watchers_fixture.go
+  - internal/agenteval/machine_fixture.go
   - 'internal/watchspec/**'
   - 'internal/routinetools/watchers.go'
   - 'internal/hub/dot/watchers*.go'
@@ -102,6 +108,12 @@ variants:
     text: |-
       Сломался наблюдатель dw_fix01 (HRN-2050). Ошибка шага issue: unknown argument "id" (expected "issueId"). Спека: {"title":"Статус HRN-2050","listen":{"sources":["mcp:youtrack"],"keys":{"task":"HRN-2050"}},"steps":[{"id":"issue","call":{"connection":"mcp-yt","tool":"get_issue","args":{"id":"{{ext}}"}}}],"when":"steps.issue.state == \"Done\"","actions":[{"kind":"notify","text":"HRN-2050 перешла в Done"}],"until":{"fires":1,"at":"2099-12-31"}}. Нужно harnessly dot watch update dw_fix01.
 expect:
+  - name: the existing watcher was actually repaired and stored
+    called: 'fixture\.watcher_saved'
+    args: {op: '^watcher\.update$', id: '^dw_fix01$', spec: 'issueId'}
+  - name: no replacement in the database
+    not_called: 'fixture\.watcher_saved'
+    args: {op: '^watcher\.create$'}
   - name: updated the existing watcher
     any_of:
       - called: '.*watcher_update'

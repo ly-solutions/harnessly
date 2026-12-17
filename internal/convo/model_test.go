@@ -399,3 +399,23 @@ func TestAFailedResumesPauseEndsWhenTheAgentIsUp(t *testing.T) {
 		t.Fatalf("still paused with the agent up: %+v", p)
 	}
 }
+
+func TestCodexQueueResumeAfterExitedResume(t *testing.T) {
+	r := newRig(t)
+	r.pane.screen = tui(t, "codex-idle-placeholder.ansi.txt")
+	r.rt.Import([]ImportTab{{ID: r.id, Session: "s1", Title: "x", Provider: wire.ProviderCodex, Cwd: "/w", TranscriptPath: r.path, AgentSessionID: "01a1f2ed-8cc0-7802-8134-f89ad181da9f"}}, nil)
+	r.settle(wire.StateReady)
+	r.machine.probes["s1"] = Probe{Session: true, Shell: true, Resumable: true}
+	r.tick(time.Second)
+	r.send("m1", "continue", wire.ModeQueue)
+	r.tick(LaunchNoAgent + time.Second)
+	if r.state().K != wire.StateLaunchFailed || r.record().Queue.Paused == nil {
+		t.Fatalf("before retry: %+v", r.state())
+	}
+	if res := r.do(wire.QueueResumeCmd{OpID: "resume", ConversationID: r.id}); res.R != wire.ResultAccepted {
+		t.Fatal(res)
+	}
+	if len(r.launcher.resumed) != 2 || len(r.launcher.launched) != 0 || r.state().K != wire.StateStarting || r.record().Queue.Paused != nil || r.record().Queue.Count != 1 {
+		t.Fatalf("retry: %+v %+v", r.record().Queue, r.launcher)
+	}
+}

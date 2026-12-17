@@ -27,3 +27,6 @@ web/e2e/parity/viz
 
 # Patches only the public tree takes (tools/oss-export.sh applies them); the public line gets their result, not them.
 tools/oss-public
+
+# This internal evaluation embeds a private conversation and account identifiers.
+evals/agent/metis-promise-deed-promo.yaml

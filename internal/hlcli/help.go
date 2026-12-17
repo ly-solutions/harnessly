@@ -78,7 +78,8 @@ YOUR MEMORY ON ALL YOUR MACHINES (opt-in, docs/hub/memory-sync.md)
   harnessly memory sync [--cwd DIR | --all]  sync the project in DIR (the current folder) or every project synced before;
                                     a conflict keeps both versions (<name>.conflict-<version>.md beside the note)
 
-YOUR ROUTINES: RECURRING AGENT TASKS (docs/hub/routines.md)
+YOUR ROUTINES: AUTOMATIONS / АВТОМАТИЗАЦИИ (docs/hub/routines.md)
+  harnessly routine schema          JSON schemas for workflow and modelChain. First read routine list --json for capabilities.
   harnessly routine [list]          your routines: on|paused, schedule, next start, last runs (+ ok, . quiet, x failed)
   harnessly routine create --name N --cron "0 9 * * 1-5" --words "по будням в 9:00" --prompt TEXT|- [flags]
                                     a task the hub runs on one of your machines on that schedule; the run's agent
@@ -201,6 +202,7 @@ SECRETS (the safe of this machine: tokens and keys the person put in, outside th
                                     a path. There is no command that prints a value.
 
 SETTINGS (harnessly's own settings, changed when the person asks you to)
+  harnessly hub help                manage the hub: teams, invites, environment, analytics, machine debug and admin settings
   harnessly settings list           every setting you may change: key, what it does, the values it takes, its value now
   harnessly settings get KEY        one setting
   harnessly settings set KEY VALUE --why "what the person asked for" [--wait 600]
@@ -222,6 +224,11 @@ HEAVY CHECKS (the machine is shared with other agents and people's chats)
                                     leave it to CI, not run it again
   harnessly heavy stats [--since 24h] [--json]
                                     how many heavy checks ran, waited for a slot, were refused
+
+METIS (Метис, the assistant in Agenda)
+  harnessly help metis              discovery, memory, filters and replays. The commands accept dot or metis.
+  harnessly dot cost --days 7       daily spend by stage and funnel of events
+  harnessly dot feedback --days 7   explicit ratings, dislikes by reason and missed events
 
 CONNECTORS (the person's mail, calendars, folders, chat bots, feeds, webhooks, connected in Settings → Connections)
   harnessly connectors              connections with their reads, actions and events
@@ -275,6 +282,7 @@ THIS MACHINE'S DATA IN THE HUB
 DESIGN PROJECTS
   harnessly design list|state|logs|panel|check|claim|release|who|history|restore   the shared library ("help design")
   harnessly doctor render [--json]            draw a real picture and a 2 s video here and read them back ("help doctor")
+  harnessly design guide [brief|format|mobile|settings|check]   how to work on a board and accept it before you answer
   harnessly design check <project> [--strict] [--board FILE]   check a design: --strict reads it against its kit (only the kit's
                                     components, props and tokens; the fix with each finding), else draws its boards in Chrome
   harnessly design code <project> --to <repo> [--dry-run]   turn the page modules into the application's code by its
@@ -514,6 +522,7 @@ only checks and changes nothing. The script comes from --script, $HARNESSLY_INST
   --check            look only
 Running it again updates in place and doubles nothing. Other options go to the script (install.sh --help).
 `,
+	"hub": hubHelp,
 	"settings": `harnessly settings list|get|set
 
 harnessly's own settings, for when the person asks you to change one. Every change goes into the journal the Settings
@@ -638,6 +647,9 @@ or when this chat's own lease was gone meanwhile (read the file again). Prints n
 design-release is the Stop hook: the turn ended, the chat lets go of its leases. When the chat wrote boards of a
 strict project this turn, it also runs "design check --strict" once and, with findings, blocks the stop once with them
 (a second stop goes through). See docs/design-pages.md for the settings.json entries.
+design-work and design-verify are in every Claude Code chat the runtime starts: the first tells a chat that edits a
+board how to work on it ("design guide"), the second sends it back once to check the boards it changed and left
+unchecked.
 voice-guard is the voice mode's PreToolUse hook: while the person talks to this chat by voice, a tool call that reaches
 outside (a push, a merge, a message to people, a task made, a publication, a deletion, a payment) is asked about
 first; with --agent codex it is refused with words telling the agent to ask «Делаем?». Prints nothing otherwise.
@@ -673,7 +685,13 @@ as <peer-message person=… machine=… chat=… ref=…>…</peer-message>: bui
 "harnessly peers send <ref> …"; the envelope carries no command to copy. The
 other side decides who may write to it (Settings → Machines → «Связь между агентами»); a refusal says why.
 `,
-	"dot": `harnessly dot watch PHRASE
+	"dot": `Metis (Метис) · The same commands are available under dot and metis.
+  harnessly dot cost --days 7       spend by stage, input events, investigations and cards
+  harnessly dot feedback --days 7   explicit marks including important, duplicate, missed and other reasons
+  harnessly dot memory stats        decisions on investigation and delivery
+  Use --json for exact counts. An unrated card has no confirmed usefulness.
+
+harnessly dot watch PHRASE
   Ask Dot to wait for an event and act. Dot checks the source and shows the expectation in Agenda.
 
   Watchers on the bus (HRN-2043): a deterministic spec the hub keeps and evaluates on every event its keys pass, or
@@ -682,7 +700,7 @@ other side decides who may write to it (Settings → Machines → «Связь �
   harnessly dot watch recipes [ID]
     Ready watchers (basketball-poll, question-answered, meeting-moved, tracker-status, posthog-error-spike,
     deploy-green, read-and-silent) with their spec and why each is made so.
-  harnessly dot watch check --spec FILE
+  harnessly dot watch check --spec FILE [--local]
     Check a spec (JSON; - reads stdin) without keeping it; a refusal names the field.
   harnessly dot watch test --spec FILE [--event-file FILE | --seq N | --recent N | --poll] [--no-model]
     Dry-run on an event, a journal event, the recent events its keys pass, or as a poll: reads connections for
@@ -708,6 +726,10 @@ other side decides who may write to it (Settings → Machines → «Связь �
     content. The hub checks the expansion on the latest event.
   harnessly dot card reference
     The reference of the bus's events, made of the cards.
+  harnessly dot rule list
+  harnessly dot rule set --instruction TEXT [--title TEXT] [--scope all|triage|investigate|drafts]
+  harnessly dot rule delete ID
+    The person's standing rules for Metis, kept on the person's word only.
   harnessly dot bus events [--type T] [--source S] [--connection C] [--thread T] [--limit N]
   harnessly dot bus event SEQ
   harnessly dot bus triggers
@@ -724,6 +746,8 @@ other side decides who may write to it (Settings → Machines → «Связь �
   harnessly dot filter-report [--days 7] [--threshold 0.3] [--chat-model M]
     The A/B of the filter by arm (chat; A Haiku with reasoning, B Luna for other connections; addressed): events,
     passed on, cards in the feed, dislikes, failures, cost. --threshold and --chat-model change the setting.
+    workerRules shows which work rules apply to this profile now (codeWork, promises, incidents).
+    These rules do not show whether a particular task started or completed.
   harnessly dot cost [--days 1] [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--zone Europe/Moscow]
     What Metis spent by day and stage (filter, attach, sort, work, watch, case, reply, upkeep), how many events reached
     each stage, and the filter's arms in money: their own calls and what the events they let through cost further.
@@ -749,6 +773,12 @@ other side decides who may write to it (Settings → Machines → «Связь �
     The person's marks on Metis's cards (important, not_interesting, duplicate, known, misread, late, missed):
     by reason, the filter's calibration by arm with a suggested threshold, the misses (the eval set) and the rules
     that demote a source after three «not mine». With --message it puts a mark (--reason "" withdraws it).
+  harnessly dot memory audit | apply | apply-sources | restore BATCH | stats
+    Audit rejected generated lines or exclude them from agent context. Apply leaves the original notes intact.
+    Apply-sources corrects only a unique quoted source in the original run, preserving the underlying facts.
+    Restore removes just the given batch of exclusions or source corrections. Stats covers the last seven days.
+  harnessly dot chat-search QUERY [--scope mine|team|all]  search agent chats (default mine)
+  harnessly dot search QUERY [--about case:ID|source:ID] [--scope auto|known|wide] [--need TEXT]
   harnessly dot report --summary TEXT [--outcome quiet|urgent] [--body TEXT] [--result JSON] [--area work|life]
                         [--action TEXT] [--source HTTPS_URL] [--source-at RFC3339]
   --area says what the message is about: work, or life (friends, family, trips, sport, purchases, health).
@@ -811,8 +841,13 @@ other side decides who may write to it (Settings → Machines → «Связь �
   ordinary line in the chat. In a Dot thread use --outcome thread_summary only for a final conclusion
   that also belongs in the feed. The run's id, token and the agent's port come from the run's environment.
 `,
-	"routine": `harnessly routine [list] | show ID | create FLAGS | set ID FLAGS | pause ID | resume ID | run ID | fire ID --text T|- | fire-key ID | runs ID | forget ID | delete ID
+	"routine": `harnessly routine [list] | schema | show ID | create FLAGS | set ID FLAGS | pause ID | resume ID | run ID | fire ID --text T|- | fire-key ID | runs ID | forget ID | delete ID
 
+  First run harnessly routine list --json. Read capabilities.workflowVersion, features, restrictions and models.
+  Сначала проверьте возможности тарифа, источники и доступ. Если не хватает данных, задайте один вопрос в чате.
+  harnessly routine schema prints the JSON property schemas for workflow and modelChain offline.
+  harnessly routine list --schema returns the list, capabilities when available and both schemas.
+  Skip unsupported operations. A saved task is not a delivery receipt. Use runs ID --json for results and retry details.
   A Dot routine can use --long and a read-only JS precheck (--gate-js SCRIPT --gate-connections ID,ID).
   The JS function receives {event,state} and returns {decision:"match"|"skip"|"unknown",reason:"…"}.
 
@@ -827,7 +862,7 @@ other side decides who may write to it (Settings → Machines → «Связь �
   harnessly routine create --name "Разбор алерта" --signal --prompt "Разбери алерт: причина и что сделать"
   harnessly routine fire ID --text "CPU 98% на api-3"          run it now with a text (an alert's body)
   harnessly routine fire-key ID                               a key to fire it from outside: POST the text to its address
-  harnessly routine runs ID                                   its runs: ok, quiet (nothing new) or failed, with the summary
+  harnessly routine runs ID                                   its runs: ok, quiet, skipped or failed, with the summary
 
 A routine is run by the hub on one of your machines (the main one, or the best free one), in a new chat, with no one
 watching: its agent works alone and ends with a report — outcome ok, quiet (nothing new since the memory) or failed, a
@@ -844,6 +879,13 @@ Flags:
                       without JSON, exit 0 wakes and 1 sleeps. $HARNESS_ROUTINE_STATE is the memory; --gate-timeout SEC
                       (30, at most 120). A connector's question is a command too: harnessly connector read …
   --words TEXT        the schedule as the person said it, shown instead of the cron
+  --workflow JSON|-   v1 object with description (safe Markdown), steps [{title,detail}], optional format, example,
+                      onFailure, sources, grants, session, execution and listen. No HTML. Grants confer no new access.
+                      listen without cron sets trigger.source=signal. Do not create another watcher.
+                      execution=script requires --gate-js, reports reason and uses no model.
+  --model-chain JSON|-  ordered [{provider,model,effort?}] from capabilities.models, one strict, [] automatic
+  --expected-updated-at TIME  set only, updatedAt from the reviewed rule. Model edits default to the current GET.
+  --json-body JSON|-  wire body with promptTemplate, trigger and routine. Also accepts workflow and modelChain at root.
   --model M           sonnet (the default for routines), haiku, opus; "default" follows the hub's setting
   --when POLICY       when the person hears: changed (default: ok or failed, not quiet), always, failure, never
   --to CHANNELS       besides the run's chat: notice (the bell), telegram, messenger, mail, file, doc
@@ -852,7 +894,7 @@ Flags:
   --autonomy LEVEL    read (default: read only), draft (drafts, MRs, nothing sent), act (changes, never merges or deploys)
   --once, --until YYYY-MM-DD   run one time, or stop after that day
   --budget USD        the run's spending cap the agent is told to keep
-  --chat ID           the chat the routine was made in (shown as «Открыть чат задачи»)
+  --chat ID           defaults to the current chat when available (shown as «Открыть чат задачи»)
   --context continue  each run goes into this chat (or the chat selected by --chat), waking it after its turn
   --off / --on        make it paused / running
 `,

@@ -2,25 +2,26 @@
 // words, with where it is decided. What the hub's own settings decide is shown and not changed here; a flag of the
 // organization and a switch of the installation are toggled, by an administrator of the installation only (the hub
 // says no to anyone else, so the toggle is not drawn for them). Its own chunk: it loads when the section is opened.
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
-import type { CapabilitiesResponse, CapabilityItem } from '../../../hub-api/orgs';
-import { hubCache } from '../../lib/cache';
-import { orgErrorText, refusedAccess } from '../../org/api/errors';
+import type { CapabilityItem } from '../../../hub-api/orgs';
+import { orgErrorText } from '../../org/api/errors';
 import { useOrg } from '../../org/context';
-import { kept } from '../../org/hooks';
+import { useLoad } from '../../org/hooks';
+import { useNotifications } from '../notifications';
+import WorkspaceExtension from './workspace-extension';
 import { Titles } from '../shell';
 import { stateOf, whereOf } from './capabilities-text';
-
-type Loaded = { value: CapabilitiesResponse } | { error: string };
 
 const Row = ({
   item,
   busy,
+  canChange,
   onToggle,
 }: {
   item: CapabilityItem;
   busy: boolean;
+  canChange: boolean;
   onToggle: (item: CapabilityItem) => void;
 }) => {
   const labelId = `cap-${item.id}`;
@@ -36,7 +37,7 @@ const Row = ({
         {!item.enabled && item.why && <div className="hd-d">Почему выключено: {item.why}</div>}
       </div>
       <div>
-        {item.canToggle ? (
+        {canChange && item.canToggle && !item.forced && item.source !== 'env' ? (
           <button
             type="button"
             className="hx-switch"
@@ -59,59 +60,34 @@ const Row = ({
 };
 
 export const CapabilitiesPanel = ({ embedded = false }: { embedded?: boolean }) => {
-  const { api, shell } = useOrg();
+  const { api, shell, refreshShell } = useOrg();
   const org = shell.org.slug;
-  // null while it loads: a state drawn before the answer would be a guess.
-  const keptKey = `capabilities/${org}`;
-  // Drawn from the copy of the last visit, when there is one; the live answer replaces it.
-  const [loaded, setLoaded] = useState<Loaded | null>(() => {
-    const value = kept<CapabilitiesResponse>(keptKey);
-    return value ? { value } : null;
-  });
-  const [busy, setBusy] = useState<string | null>(null);
+  const notifications = useNotifications();
+  // Includes instance-only configuration. Never seed this response from browser storage.
+  const {
+    data: value,
+    error,
+    reload,
+  } = useLoad((api) => api.capabilities(org), [org, shell.viewer.id, shell.viewer.adminScope]);
+  const canChange = shell.viewer.adminScope === 'instance' && value?.canChange === true;
+  const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
-
-  useEffect(() => {
-    let live = true;
-    api.capabilities(org).then(
-      (value) => {
-        if (!live) return;
-        hubCache.set(keptKey, value);
-        setLoaded({ value });
-      },
-      (e: unknown) => {
-        if (!live) return;
-        if (refusedAccess(e)) hubCache.remove(keptKey);
-        // A copy on the screen outlives a refresh that failed for any reason but a refusal.
-        setLoaded((l) => (l && 'value' in l && !refusedAccess(e) ? l : { error: orgErrorText(e) }));
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, [api, org, keptKey]);
-
-  const toggle = (item: CapabilityItem) => {
-    if (busy !== null || item.source === 'env') return;
-    setBusy(item.id);
+  const toggle = async (item: CapabilityItem) => {
+    if (busy || !canChange || !item.canToggle || item.forced || item.source === 'env') return;
+    setBusy(true);
     setFailed(null);
-    api
-      .setCapability(org, item.source, item.id, !item.enabled)
-      .then(() => api.capabilities(org))
-      .then(
-        (value) => {
-          hubCache.set(keptKey, value);
-          setLoaded({ value });
-          setBusy(null);
-        },
-        (e: unknown) => {
-          setFailed(orgErrorText(e));
-          setBusy(null);
-        },
-      );
+    try {
+      await api.setCapability(org, item.source, item.id, !item.enabled);
+      refreshShell();
+      notifications.refresh();
+      reload();
+    } catch (e) {
+      setFailed(orgErrorText(e));
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const value = loaded && 'value' in loaded ? loaded.value : null;
   return (
     <>
       {!embedded && (
@@ -120,15 +96,22 @@ export const CapabilitiesPanel = ({ embedded = false }: { embedded?: boolean }) 
         </div>
       )}
       <div style={{ maxWidth: 1100 }}>
-        {loaded === null && (
+        {!value && !error && (
           <span className="hx-sk" style={{ display: 'block', width: '100%', height: 120 }} />
         )}
-        {loaded && 'error' in loaded && <p className="mut sm">{loaded.error}</p>}
+        {error != null && (
+          <p className="mut sm" role="alert">
+            {orgErrorText(error)}{' '}
+            <button type="button" className="hd-link" onClick={reload}>
+              Повторить
+            </button>
+          </p>
+        )}
         {value && (
           <>
             <p className="mut sm" style={{ marginTop: 0 }}>
-              {value.canChange
-                ? 'Переключатели меняют возможность для всей установки. То, что задано в настройках хаба, здесь только показано: его меняет тот, кто запускает хаб.'
+              {canChange
+                ? 'Проверьте область действия перед изменением. Одни настройки действуют в этой организации, другие — во всей установке.'
                 : 'То, что задано в настройках хаба, меняет тот, кто его запускает. Переключатели доступны администратору установки: если нужна другая возможность, обратитесь к нему.'}
             </p>
             {failed && <p className="mut sm">{failed}</p>}
@@ -140,12 +123,13 @@ export const CapabilitiesPanel = ({ embedded = false }: { embedded?: boolean }) 
                   <h2 className={i === 0 ? 'hd-sech is-first' : 'hd-sech'}>{group}</h2>
                   <div className="t-card viz-card dash-tile hd-card flat">
                     {items.map((item) => (
-                      <Row key={item.id} item={item} busy={busy === item.id} onToggle={toggle} />
+                      <Row key={item.id} item={item} busy={busy} canChange={canChange} onToggle={toggle} />
                     ))}
                   </div>
                 </section>
               );
             })}
+            {canChange && <WorkspaceExtension config={value.workspaceExtension} />}
           </>
         )}
       </div>

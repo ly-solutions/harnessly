@@ -6,6 +6,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncEx
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react';
 import {
   clampPill,
+  PILL_EDGE,
   PILL_DEFAULT,
   PILL_DRAG_SLOP,
   readPill,
@@ -105,7 +106,11 @@ export const useFloatingPill = (
     if (!el || !area) return;
     const place = () => {
       if (dragging.current) return;
-      const want = pos ?? autoOf(area, el);
+      const own = pos ?? autoOf(area, el);
+      // Where the settings stand over the canvas, a pill put by hand stands aside for them.
+      const taken = area.querySelector<HTMLElement>('.hx-vparea[data-beside="true"]');
+      const side = taken ? Number.parseFloat(getComputedStyle(taken).marginRight) || 0 : 0;
+      const want = own && side > 0 ? { ...own, right: Math.max(own.right, side + PILL_EDGE) } : own;
       if (!want) {
         el.style.removeProperty('--pill-r');
         el.style.removeProperty('--pill-b');
@@ -120,7 +125,7 @@ export const useFloatingPill = (
     const observer = new ResizeObserver(place);
     observer.observe(area);
     observer.observe(el);
-    const stop = pos === null ? follow(area, place) : undefined;
+    const stop = follow(area, place);
     return () => {
       observer.disconnect();
       stop?.();

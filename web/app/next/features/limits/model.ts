@@ -24,6 +24,7 @@ export const limitsOwnerOf = (
   chat: { provider: Provider; profile?: string | null } | null | undefined,
 ): LimitsOwner | null => {
   if (!chat || chat.profile === PROFILE_AUTO) return null;
+  if (chat.profile?.startsWith('gpt-cx-')) return { provider: 'codex', profile: chat.profile.slice(4) };
   if (chat.profile === PROFILE_GPT) return { provider: 'codex', profile: null };
   return { provider: chat.provider, profile: chat.profile ?? null };
 };
@@ -79,6 +80,7 @@ export interface LimitForecast {
 }
 
 export interface LimitWindow {
+  resetUnknown?: boolean;
   usedPct: number;
   /** Epoch seconds. */
   resetsAt: number;
@@ -115,6 +117,7 @@ export interface ProviderLimits {
 
 /** One model's own window: its id, the name it goes by, the window. */
 export interface ExtraWindow {
+  kind?: WindowKind;
   id: string;
   title: string;
   window: LimitWindow;
@@ -193,7 +196,12 @@ const readWindow = (v: unknown): LimitWindow | null => {
   const usedPct = finite(w.usedPct);
   const resetsAt = finite(w.resetsAt);
   if (usedPct === null || resetsAt === null) return null;
-  return { usedPct, resetsAt, forecast: readForecast(w.forecast) };
+  return {
+    usedPct,
+    resetsAt,
+    ...(w.resetUnknown === true ? { resetUnknown: true } : {}),
+    forecast: w.resetUnknown === true ? null : readForecast(w.forecast),
+  };
 };
 
 const readProvider = (v: unknown): ProviderLimits | null => {
@@ -222,7 +230,9 @@ const readExtra = (v: unknown): ExtraWindow[] =>
         const id = text(e?.id);
         const title = text(e?.title);
         const window = readWindow(e);
-        return id && title && window ? [{ id, title, window }] : [];
+        return id && title && window
+          ? [{ id, title, window, ...(e?.kind === WINDOW.fiveHour ? { kind: WINDOW.fiveHour } : {}) }]
+          : [];
       })
     : [];
 
@@ -330,6 +340,31 @@ export const readLimitsOf = (doc: unknown): MachineLimits | null => {
 };
 
 // ---- what to draw
+
+/** Antigravity bills Claude and GPT against a shared pool independent of Gemini. */
+export const thirdPartyLimits = (limits: ProviderLimits | null): ProviderLimits | null => {
+  if (!limits) return null;
+  const pool = limits.extra?.filter((e) => e.id.startsWith('3p-') || /claude|anthropic/i.test(e.title));
+  if (!pool?.length) return null;
+  return {
+    ...limits,
+    extra: [],
+    fiveHour: pool.find((e) => e.kind === WINDOW.fiveHour)?.window ?? null,
+    sevenDay: pool.find((e) => e.kind !== WINDOW.fiveHour)?.window ?? null,
+    month: null,
+    balance: null,
+  };
+};
+
+export const modelLimits = (
+  limits: ProviderLimits | null | undefined,
+  provider: Provider,
+  model?: string | null,
+): ProviderLimits | null => {
+  if (provider !== 'antigravity' || !limits) return limits ?? null;
+  if (model && /claude|opus|sonnet|haiku|gpt/i.test(model)) return thirdPartyLimits(limits);
+  return { ...limits, extra: [] };
+};
 
 /**
  * The windows to draw. Given the time (seconds), a window whose reset has passed is left out: it is an old copy (a

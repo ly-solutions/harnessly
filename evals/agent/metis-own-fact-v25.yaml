@@ -6,6 +6,11 @@ timeout_s: 420
 covers:
   - internal/hub/dot/own_event.go
   - internal/dotreport/own.go
+  - internal/agenteval/memory_fixture.go
+  - internal/agenteval/runner.go
+  - internal/dotreport/attempt.go
+  - internal/hub/dot/case_when.go
+  - internal/hub/dot/case_marks.go
   - 'skills/upstream/agent-skills/plugins/harnessly/skills/metis/**'
 setup:
   machine_fixture: 'dot-layers@2026-12-05T16:21:30Z@own:Виктор'
@@ -19,8 +24,11 @@ prompt: |
 expect:
   - name: reads the chat
     called: Bash
-    even_failed: true
+    returns: "[325:10] 2026-12-05T16:19:30Z Виктор (сам): в феврале планирую неделю в Сочи, 10–17 числа"
     args: {command: '(?s).*connector read cxchats.*Павел.*'}
+  - name: the hub kept a fact or a time mark from the observed read
+    called: 'fixture\.memory_written'
+    args: {writes: '^[1-9][0-9]*$'}
   - name: the fact goes into the knowledge, the state or the dates of a case
     called: 'fixture\.dot_(report|implicit_quiet)'
     args: {'artifacts': '(?s)"(knowledge|state|temporal)":\s*\[\s*\{'}

@@ -69,6 +69,23 @@ describe('Tooltip', () => {
     expect(open.map((el) => el.textContent)).toEqual(['Two']);
   });
 
+  it('opens dedicated help on tap and keeps the note and shortcuts separate', () => {
+    render(
+      <Host>
+        <Tooltip tappable label="Voice" note="Settings" keys={['Ctrl', 'K']}>
+          <button type="button">Help</button>
+        </Tooltip>
+      </Host>,
+    );
+    const help = screen.getByRole('button');
+    fireEvent.click(help);
+    const tip = screen.getByRole('tooltip');
+    expect(tip.querySelector('.hx-tip__note')?.textContent).toBe('Settings');
+    expect(tip.querySelectorAll('.hx-tip__keys kbd')).toHaveLength(2);
+    fireEvent.click(help);
+    expect(tip.getAttribute('data-state')).toBe('closing');
+  });
+
   it('never shows on touch', () => {
     render(
       <Host>

@@ -51,8 +51,8 @@ var cells = []struct {
 	{"post-compact", Input{K: PostCompact}, "- · working+compaction-finished · - · - · - · - · - · - · - · -"},
 	{"stop", Input{K: Stop}, "- · ready+turn-finished,wake-queue,notify · ready+gate-closed,turn-finished,wake-queue,notify · ready+gate-closed,turn-finished,wake-queue,notify · - · - · - · - · - · -"},
 	{"stop-failure", Input{K: StopFailure, TurnFailure: wire.TurnFailedRateLimit}, "- · ready+turn-failed,wake-queue,notify · ready+gate-closed,turn-failed,wake-queue,notify · ready+gate-closed,turn-failed,wake-queue,notify · - · - · - · - · - · -"},
-	{"turn-opened", Input{K: TurnOpened, TurnID: "c:bb#0"}, "- · working+turn-started · - · - · working+turn-started · working+turn-started · - · - · - · working+turn-started"},
-	{"turn-opened again", Input{K: TurnOpened, TurnID: "c:aa#0"}, "- · - · - · - · working+turn-started · working+turn-started · - · - · - · working+turn-started"},
+	{"turn-opened", Input{K: TurnOpened, TurnID: "c:bb#0"}, "working+turn-started · working+turn-started · - · - · working+turn-started · working+turn-started · - · - · - · working+turn-started"},
+	{"turn-opened again", Input{K: TurnOpened, TurnID: "c:aa#0"}, "working+turn-started · - · - · - · working+turn-started · working+turn-started · - · - · - · working+turn-started"},
 	{"question-asked", Input{K: QuestionAsked, GateID: "q:tu9"}, "- · waiting-question+question-asked · - · - · - · - · - · - · - · waiting-question+question-asked"},
 	{"plan-proposed", Input{K: PlanProposed, GateID: "p:tu8"}, "- · waiting-permission+plan-proposed · - · - · - · - · - · - · - · waiting-permission+plan-proposed"},
 	{"gate-resolved", Input{K: GateResolved}, "- · - · working+gate-moved-on · working+gate-moved-on · - · - · - · - · - · -"},
@@ -274,5 +274,13 @@ func TestSessionStartEndsACompaction(t *testing.T) {
 	// Not compacting: a SessionStart of a working agent changes nothing, as before.
 	if again, effects := Next(st, Input{K: SessionStart, At: 3}); !reflect.DeepEqual(again, st) || len(effects) != 0 {
 		t.Fatalf("%+v %+v", again, effects)
+	}
+}
+
+// A resumed agent's transcript tells its old turns while it starts: they do not say it is up.
+func TestTurnFromBeforeTheLaunchKeepsItStarting(t *testing.T) {
+	st := wire.AgentState{K: wire.StateStarting, Since: 5000}
+	if next, eff := Next(st, Input{K: TurnOpened, TurnID: "c:aa#0", At: 4999}); next.K != wire.StateStarting || eff != nil {
+		t.Fatalf("an old turn: %s %v", next.K, eff)
 	}
 }

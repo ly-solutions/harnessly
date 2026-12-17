@@ -1,4 +1,10 @@
 {
+  "next.limits.resetUnknown": "Reset time not yet available",
+  "next.limits.pool": "Claude and GPT",
+  "next.limits.startWith": "New chat with {cli}",
+  "next.limits.usageDetail": "{window} · {left}% left · {used}% used",
+  "next.limits.noReading": "No usage data yet",
+  "next.limits.resetDue": "Reset passed, waiting for an update",
   "next.limits.aria": "{provider} limits: {summary}",
   "next.limits.title": "{provider} limits",
   "next.limits.fiveHour": "5 hours",

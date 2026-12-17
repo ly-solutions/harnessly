@@ -1,0 +1,40 @@
+     [38;2;72;150;140m╭─────────────────────────────────────────────────────────────────╮[39m
+     [38;2;72;150;140m│[39m Create a.txt in the working directory containing the word "hi". [38;2;72;150;140m│[39m
+     [38;2;72;150;140m╰─────────────────────────────────────────────────────────────────╯[39m
+
+[38;2;153;153;153m[48;2;55;55;55m❯ [38;2;255;255;255mUse AskUserQuestion with one single-choice question 'Layout?' with options Left and Right, each with a preview field [39m
+  [38;2;255;255;255mcontaining a two-line ASCII sketch. Nothing else.[39m
+[38;2;153;153;153m[49m  ⎿  [38;2;255;107;128mInvalid tool parameters[39m
+
+[38;2;153;153;153m●[39m Declined to answer Claude's questions:
+[38;2;153;153;153m  ⎿  · Layout? (Left / Right)[39m
+
+[38;2;153;153;153m[48;2;55;55;55m❯ [38;2;255;255;255mUse AskUserQuestion with one question 'Fruit?' multiSelect true, options Apple, Pear. Nothing else.[39m
+
+[38;2;153;153;153m[49m●[39m Answered Claude's questions:
+[38;2;153;153;153m  ⎿  · Fruit? → kiwi[39m
+
+[38;2;255;255;255m●[39m You answered "kiwi" under Other, so neither Apple nor Pear was picked.
+
+[38;2;153;153;153m✻[39m [38;2;153;153;153mCrunched for 2s · done 10:38 AM[39m
+
+[38;2;153;153;153m[48;2;55;55;55m❯ [38;2;255;255;255mUse AskUserQuestion with one question 'Fruit?' multiSelect true, options Apple, Pear. Nothing else.[39m
+
+[38;2;153;153;153m[49m●[39m Declined to answer Claude's questions:
+[38;2;153;153;153m  ⎿  · Fruit? (Apple / Pear)[39m
+
+[38;2;153;153;153m[48;2;55;55;55m❯ [38;2;255;255;255mUse AskUserQuestion with one single-choice question 'Layout?', options Left and Right; give each option the preview [39m
+  [38;2;255;255;255mproperty (a string, two-line ASCII sketch). Nothing else.[39m
+[49m
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  [1mAsk[0m[38;2;153;153;153m · [39mLayout
+
+  Layout?
+    [38;2;153;153;153m1.[39m Left
+       [38;2;153;153;153m[ nav | content ][39m
+    [38;2;153;153;153m2.[39m Right
+       [38;2;153;153;153m[[39m [38;2;153;153;153mcontent[39m [38;2;153;153;153m|[39m [38;2;153;153;153mnav[39m [38;2;153;153;153m][39m
+  [38;2;177;185;249m❯[39m [38;2;153;153;153m3.[39m x y
+
+  [38;2;153;153;153m↑/↓[39m [38;2;153;153;153mto[39m [38;2;153;153;153mnavigate[39m [38;2;153;153;153m·[39m [38;2;153;153;153menter[39m [38;2;153;153;153mto[39m [38;2;153;153;153msubmit[39m [38;2;153;153;153m·[39m [38;2;153;153;153mctrl+g[39m [38;2;153;153;153mto edit in prompt-editor · esc to cancel[39m
+

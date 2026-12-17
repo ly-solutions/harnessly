@@ -83,6 +83,30 @@
   font-size: var(--hx-text-sm);
 }
 
+/* The settings of a page that still loads. */
+.hx-ds-wait {
+  animation: hx-ds-wait-in 200ms 120ms var(--hx-ease-out) both;
+}
+@keyframes hx-ds-wait-in {
+  from {
+    opacity: 0;
+  }
+}
+.hx-ds-wait__label {
+  width: 92px;
+  height: 12px;
+}
+.hx-ds-wait .hx-ds-row:nth-child(even) .hx-ds-wait__label {
+  width: 128px;
+}
+.hx-ds-wait__control {
+  width: 108px;
+  height: 22px;
+}
+.hx-ds-wait .hx-ds-row:nth-child(3n) .hx-ds-wait__control {
+  width: 36px;
+}
+
 /* Rows «подпись — контрол». */
 .hx-ds-row {
   position: relative;
@@ -252,6 +276,10 @@
   font-size: var(--hx-text-sm);
   text-align: left;
   cursor: pointer;
+}
+.hx-ds-pop--float > .hx-ds-pop__i {
+  /* A list taller than the window scrolls; its rows keep their height. */
+  flex: none;
 }
 .hx-ds-pop__i:hover {
   background: var(--hx-bg-hover);

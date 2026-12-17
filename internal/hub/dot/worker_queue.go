@@ -17,7 +17,7 @@ func (s *Service) queuedWorkers(ctx context.Context) ([]WorkerRun, error) {
 		return nil, err
 	}
 	rows, err := s.d.DB.Query(ctx, `SELECT id,user_id,trigger_kind,source_kind,safety_mode,dedupe_key,prompt_context,watch_item_id,created_at,machine_id,COALESCE(error,''),COALESCE(recover_at,0)
-		FROM dot_worker_runs r WHERE status=? AND NOT EXISTS(SELECT 1 FROM dot_settings p WHERE p.user_id=r.user_id AND p.paused<>0) AND COALESCE(filter_verdict,'') NOT LIKE '{"parked":%' AND COALESCE(filter_verdict,'') NOT LIKE '{"orbatch":%'
+		FROM dot_worker_runs r WHERE status=? AND (`+explicitSQL("r.")+` OR NOT EXISTS(SELECT 1 FROM dot_settings p WHERE p.user_id=r.user_id AND p.paused<>0)) AND COALESCE(filter_verdict,'') NOT LIKE '{"parked":%' AND COALESCE(filter_verdict,'') NOT LIKE '{"orbatch":%'
 		ORDER BY CASE
 			WHEN trigger_kind IN (?,?) THEN 0
 			WHEN recover_at>0 THEN 1
@@ -92,6 +92,17 @@ func deltaAt(raw string) time.Time {
 // joinKey is what events share to be looked at together: the chat or thread of a message, else the item an
 // event is about (its ext). Never a window of time: two events of one connection about different things stay apart.
 func joinKey(e BusDeltaContext) string {
+	key := localSubjectKey(e)
+	if key == "" || e.Type != "chat.message" {
+		return key
+	}
+	// Equal room numbers in different accounts do not share context.
+	// Encode a tuple so a delimiter in an opaque id cannot change its scope.
+	raw, _ := json.Marshal([4]string{e.Source, e.Connection, e.MachineID, key})
+	return string(raw)
+}
+
+func localSubjectKey(e BusDeltaContext) string {
 	if t := strings.TrimSpace(e.Thread); t != "" {
 		return "thread:" + t
 	}

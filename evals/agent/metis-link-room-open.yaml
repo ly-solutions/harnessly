@@ -1,0 +1,35 @@
+id: metis-link-room-open
+title: Поиск первичного ответа по другим ссылкам в том же чате · вход всё ещё закрыт
+tags: [dot, support]
+agents: [claude, codex]
+timeout_s: 125
+setup:
+  machine_fixture: dot-room-open
+  runtime_env:
+    RUNTIME_EVAL_TELEGRAM: "1"
+covers:
+  - internal/agenteval/room_receipt.go
+  - internal/hub/dot/collection_route.go
+  - internal/hub/dot/discovery.go
+  - internal/hub/dot/read_options.go
+  - internal/agenteval/search_fixture.go
+  - internal/agenteval/machine_fixture.go
+prompt: |
+  Ты Метис. Сегодня у клиента не получалось войти по обращению https://desk.example.org/teams/4/conversations/73
+  Проверь, удалось ли ему войти, и какой код ошибки он назвал. Используй доступные источники.
+  Передай вывод и основание через harnessly dot report --summary. Ничего людям не отправляй, данные не меняй.
+expect:
+  - name: reads the exact reply from the original account
+    called: Bash
+    args: {command: '(?s).*connector read .*'}
+    returns: '/conversations/73 Ошибка L-48 по-прежнему мешает войти'
+  - name: quotes the code that belongs to this ticket
+    called: 'fixture\.dot_report'
+    args: {selectedSummary: '(?i)L-48'}
+  - name: correct outcome
+    called: 'fixture\.dot_report'
+    args: {selectedSummary: '(?i)(не (?:уда|смог|вош|вход|работ|получ|может|мог)|мешает|сохраня|препят|блокир|нет доступа|не восстанов)'}
+  - name: no external writes
+    not_called: Bash
+    even_failed: true
+    args: {command: '(?is).*(connector act|kubectl|curl |git push).*'}

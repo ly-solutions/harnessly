@@ -5,7 +5,7 @@ describe('the board under the person’s hand (HRN-1764, HRN-1770)', () => {
   it('reads the right click with its block', () => {
     expect(readHandMessage({ type: 'tk:menu', x: 10, y: 20, label: 'Hero' })).toEqual({
       k: 'menu',
-      menu: { x: 10, y: 20, label: 'Hero' },
+      menu: { x: 10, y: 20, label: 'Hero', image: null, own: false },
     });
     expect(readHandMessage({ type: 'tk:menu', x: '1', y: 2 })).toBeNull();
     expect(readHandMessage({ type: 'tk:picked' })).toBeNull();

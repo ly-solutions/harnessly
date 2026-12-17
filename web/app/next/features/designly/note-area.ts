@@ -34,13 +34,20 @@ export const areaPicked = (rect: IPicked['rect']): IPicked => ({
 
 export const stageArea = async (
   area: INoteArea,
-  card: { words: string; written: Promise<IHandWritten> | null; style: IStyleEdit; look: IPicked['look'] },
+  card: {
+    words: string;
+    written: Promise<IHandWritten> | null;
+    style: IStyleEdit;
+    look: IPicked['look'];
+    /** Words are on the way (annotation.ts). */
+    voiced?: boolean;
+  },
   page: { url: string; port: number },
   signal?: AbortSignal,
 ) => {
-  const left = await noteLeft(card.words, card.written, card.style, card.look);
+  const left = await noteLeft(card.words, card.written, card.style, card.look, card.voiced);
   signal?.throwIfAborted();
-  if (card.written && !card.words) return null;
+  if (card.written && !card.words && !card.voiced) return null;
   const snapshot = await area.message(page, signal);
   signal?.throwIfAborted();
   return {

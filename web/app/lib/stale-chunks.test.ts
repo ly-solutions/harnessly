@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { reloadOnce, STALE_RELOAD_GAP_MS } from '@/lib/stale-chunks';
+import { isChunkLoadError, reloadOnce, STALE_RELOAD_GAP_MS } from '@/lib/stale-chunks';
 
 const memory = () => {
   const m = new Map<string, string>();
@@ -22,5 +22,18 @@ describe('reloadOnce (HRN-1471)', () => {
       setItem: () => undefined,
     };
     expect(reloadOnce(broken, 1000)).toBe(false);
+  });
+});
+
+describe('isChunkLoadError (HRN-2199)', () => {
+  it('detects dynamic import and preload failures across browsers', () => {
+    expect(isChunkLoadError(new TypeError('Failed to fetch dynamically imported module: /assets/a.js'))).toBe(
+      true,
+    );
+    expect(isChunkLoadError(new TypeError('Importing a module script failed.'))).toBe(true);
+    expect(isChunkLoadError(new Error('error loading dynamically imported module'))).toBe(true);
+    expect(isChunkLoadError(new Error('Unable to preload CSS for /assets/a.css'))).toBe(true);
+    expect(isChunkLoadError(new Error('Regular runtime error'))).toBe(false);
+    expect(isChunkLoadError(null)).toBe(false);
   });
 });

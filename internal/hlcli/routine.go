@@ -3,11 +3,12 @@ package hlcli
 import (
 	"encoding/json"
 	"io"
-	"maps"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/ly-solutions/harnessly/internal/automationdef"
 )
 
 // The person's routines: recurring agent tasks the hub runs on a schedule (docs/hub/routines.md).
@@ -22,11 +23,13 @@ type routineView struct {
 	State          string         `json:"state"`
 	Trigger        map[string]any `json:"trigger"`
 	Routine        struct {
-		Words    string `json:"words"`
-		Autonomy string `json:"autonomy"`
-		Once     bool   `json:"once"`
-		Until    string `json:"until"`
-		Delivery struct {
+		Workflow   *automationdef.Workflow     `json:"workflow"`
+		ModelChain []automationdef.ModelChoice `json:"modelChain"`
+		Words      string                      `json:"words"`
+		Autonomy   string                      `json:"autonomy"`
+		Once       bool                        `json:"once"`
+		Until      string                      `json:"until"`
+		Delivery   struct {
 			When     string   `json:"when"`
 			Channels []string `json:"channels"`
 			File     string   `json:"file"`
@@ -80,21 +83,48 @@ func (c *cli) routine(args []string) error {
 		return path + "/" + url.PathEscape(id), nil
 	}
 	switch sub {
-	case "list", "ls":
-		raw, err := c.request("GET", path, nil, nil)
+	case "schema":
+		raw, err := json.Marshal(automationdef.Schema())
 		if err != nil {
 			return err
+		}
+		c.printRaw(raw)
+		return nil
+	case "list", "ls":
+		raw, err := c.routineRequest("GET", path, nil, nil)
+		if err != nil {
+			return err
+		}
+		if len(args) == 1 && args[0] == "--schema" {
+			var out map[string]any
+			if err := json.Unmarshal(raw, &out); err != nil {
+				return err
+			}
+			if out == nil {
+				return fail("invalid routine list")
+			}
+			out["schema"] = automationdef.Schema()
+			raw, err = json.Marshal(out)
+			if err != nil {
+				return err
+			}
+			c.printRaw(raw)
+			return nil
 		}
 		if c.json {
 			c.printRaw(raw)
 			return nil
 		}
 		var out struct {
-			Routines     []routineView `json:"routines"`
-			DefaultModel string        `json:"defaultModel"`
+			Routines     []routineView   `json:"routines"`
+			Capabilities json.RawMessage `json:"capabilities"`
+			DefaultModel string          `json:"defaultModel"`
 		}
 		if err := json.Unmarshal(raw, &out); err != nil {
 			return err
+		}
+		if len(out.Capabilities) > 0 {
+			c.out("capabilities: %s\n", out.Capabilities)
 		}
 		if len(out.Routines) == 0 {
 			c.out("no routines yet. Make one: harnessly routine create --name … --cron … --prompt …\n")
@@ -109,7 +139,7 @@ func (c *cli) routine(args []string) error {
 		if err != nil {
 			return err
 		}
-		raw, err := c.request("GET", p, nil, nil)
+		raw, err := c.routineRequest("GET", p, nil, nil)
 		if err != nil {
 			return err
 		}
@@ -130,26 +160,10 @@ func (c *cli) routine(args []string) error {
 		if err != nil {
 			return err
 		}
-		if settings, ok := body["routine"].(map[string]any); ok && settings["context"] == "continue" && settings["chatId"] == nil {
-			session := c.session()
-			if session == "" {
-				return usageErr("--context continue needs a harnessly chat or --chat TAB_ID")
-			}
-			tabs, err := c.listTabs(c.workspace)
-			if err != nil {
-				return err
-			}
-			for _, tab := range tabs {
-				if tab.SessionName == session && tab.TabID != "" {
-					settings["chatId"] = tab.TabID
-					break
-				}
-			}
-			if settings["chatId"] == nil {
-				return usageErr("could not find this chat for --context continue; pass --chat TAB_ID")
-			}
+		if err := c.bindRoutineChat(body["routine"].(map[string]any)); err != nil {
+			return err
 		}
-		raw, err := c.request("POST", path, nil, body)
+		raw, err := c.routineRequest("POST", path, nil, body)
 		if err != nil {
 			return err
 		}
@@ -159,25 +173,34 @@ func (c *cli) routine(args []string) error {
 		if err != nil {
 			return err
 		}
+		var updatedAt string
 		body, err := routineBody(args, c.env.Stdin, false, func() (map[string]any, error) {
-			raw, err := c.request("GET", p, nil, nil)
+			raw, err := c.routineRequest("GET", p, nil, nil)
 			if err != nil {
 				return nil, err
 			}
 			var current struct {
 				Routine struct {
-					Settings map[string]any `json:"routine"`
+					UpdatedAt string         `json:"updatedAt"`
+					Settings  map[string]any `json:"routine"`
 				} `json:"routine"`
 			}
 			if err := json.Unmarshal(raw, &current); err != nil {
 				return nil, err
 			}
+			updatedAt = current.Routine.UpdatedAt
 			return current.Routine.Settings, nil
 		})
 		if err != nil {
 			return err
 		}
-		raw, err := c.request("PATCH", p, nil, body)
+		if updatedAt != "" && body["expectedUpdatedAt"] == nil {
+			body["expectedUpdatedAt"] = updatedAt
+		}
+		if body["modelChain"] != nil && body["expectedUpdatedAt"] == nil {
+			return usageErr("modelChain needs updatedAt from routine list --json")
+		}
+		raw, err := c.routineRequest("PATCH", p, nil, body)
 		if err != nil {
 			return err
 		}
@@ -191,7 +214,7 @@ func (c *cli) routine(args []string) error {
 		if sub == "forget" {
 			body = map[string]any{"state": ""}
 		}
-		raw, err := c.request("PATCH", p, nil, body)
+		raw, err := c.routineRequest("PATCH", p, nil, body)
 		if err != nil {
 			return err
 		}
@@ -201,7 +224,7 @@ func (c *cli) routine(args []string) error {
 		if err != nil {
 			return err
 		}
-		raw, err := c.request("POST", p+"/run", nil, nil)
+		raw, err := c.routineRequest("POST", p+"/run", nil, nil)
 		if err != nil {
 			return err
 		}
@@ -209,7 +232,7 @@ func (c *cli) routine(args []string) error {
 			c.printRaw(raw)
 			return nil
 		}
-		c.out("queued: the hub starts it on one of your machines within a minute\n")
+		c.out("queued\n")
 		return nil
 	case "fire":
 		p, err := one()
@@ -236,7 +259,7 @@ func (c *cli) routine(args []string) error {
 			}
 			text = string(raw)
 		}
-		raw, err := c.request("POST", p+"/fire", nil, map[string]any{"text": text})
+		raw, err := c.routineRequest("POST", p+"/fire", nil, map[string]any{"text": text})
 		if err != nil {
 			return err
 		}
@@ -244,14 +267,14 @@ func (c *cli) routine(args []string) error {
 			c.printRaw(raw)
 			return nil
 		}
-		c.out("fired: the hub starts it with the text on one of your machines within a minute\n")
+		c.out("signal accepted\n")
 		return nil
 	case "fire-key":
 		p, err := one()
 		if err != nil {
 			return err
 		}
-		raw, err := c.request("POST", p+"/fire-key", nil, nil)
+		raw, err := c.routineRequest("POST", p+"/fire-key", nil, nil)
 		if err != nil {
 			return err
 		}
@@ -273,7 +296,7 @@ func (c *cli) routine(args []string) error {
 		if err != nil {
 			return err
 		}
-		raw, err := c.request("GET", p+"/runs", url.Values{"limit": {"20"}}, nil)
+		raw, err := c.routineRequest("GET", p+"/runs", url.Values{"limit": {"20"}}, nil)
 		if err != nil {
 			return err
 		}
@@ -283,12 +306,19 @@ func (c *cli) routine(args []string) error {
 		}
 		var out struct {
 			Runs []struct {
-				CreatedAt string          `json:"createdAt"`
-				Status    string          `json:"status"`
-				Outcome   string          `json:"outcome"`
-				Summary   string          `json:"summary"`
-				Error     string          `json:"error"`
-				Result    json.RawMessage `json:"result"`
+				CreatedAt      string          `json:"createdAt"`
+				Status         string          `json:"status"`
+				Outcome        string          `json:"outcome"`
+				Summary        string          `json:"summary"`
+				Error          string          `json:"error"`
+				WorkerStatus   string          `json:"workerStatus"`
+				RetryAt        string          `json:"retryAt"`
+				Attempts       int             `json:"attempts"`
+				ErrorCode      string          `json:"errorCode"`
+				ErrorHint      string          `json:"errorHint"`
+				ActualProvider string          `json:"actualProvider"`
+				ActualModel    string          `json:"actualModel"`
+				Result         json.RawMessage `json:"result"`
 			} `json:"runs"`
 		}
 		if err := json.Unmarshal(raw, &out); err != nil {
@@ -299,8 +329,35 @@ func (c *cli) routine(args []string) error {
 		}
 		for _, r := range out.Runs {
 			what := firstText(r.Outcome, r.Status)
-			text := firstText(r.Summary, r.Error)
+			var result struct {
+				Summary, Body string
+				Artifacts     []json.RawMessage
+			}
+			_ = json.Unmarshal(r.Result, &result)
+			text := firstText(r.ErrorHint, result.Summary, r.Summary, r.Error, result.Body)
 			c.out("%s  %-7s %s\n", shortTime(r.CreatedAt), what, oneLine(text, 120))
+			var details []string
+			if r.WorkerStatus != "" {
+				details = append(details, r.WorkerStatus)
+			}
+			if r.Attempts > 0 {
+				details = append(details, "attempts "+strconv.Itoa(r.Attempts))
+			}
+			if r.ActualModel != "" {
+				details = append(details, strings.TrimPrefix(r.ActualProvider+"/"+r.ActualModel, "/"))
+			}
+			if r.RetryAt != "" {
+				details = append(details, "retry "+r.RetryAt)
+			}
+			if r.ErrorCode != "" {
+				details = append(details, r.ErrorCode)
+			}
+			if len(result.Artifacts) > 0 {
+				details = append(details, "artifacts "+strconv.Itoa(len(result.Artifacts)))
+			}
+			if len(details) > 0 {
+				c.out("  %s\n", strings.Join(details, "  "))
+			}
 		}
 		return nil
 	case "delete", "rm":
@@ -308,13 +365,13 @@ func (c *cli) routine(args []string) error {
 		if err != nil {
 			return err
 		}
-		if _, err := c.request("DELETE", p, nil, nil); err != nil {
+		if _, err := c.routineRequest("DELETE", p, nil, nil); err != nil {
 			return err
 		}
 		c.out("deleted\n")
 		return nil
 	}
-	return usageErr("harnessly routine list|show|create|set|pause|resume|run|runs|forget|delete (harnessly help routine)")
+	return usageErr("harnessly routine list|schema|show|create|set|pause|resume|run|runs|forget|delete (harnessly help routine)")
 }
 
 // routineBody reads the flags of create and set into the body the hub takes.
@@ -427,9 +484,33 @@ func routineBody(args []string, stdin io.Reader, create bool, previous func() (m
 			rt["chatId"] = v
 		case "--context":
 			rt["context"] = v
-		case "--json-body":
-			if err := json.Unmarshal([]byte(v), &body); err != nil {
-				return nil, usageErr("--json-body is the routine as JSON: %v", err)
+		case "--expected-updated-at":
+			body["expectedUpdatedAt"] = v
+		case "--workflow", "--model-chain", "--json-body":
+			raw, err := routineInput(v, stdin)
+			if err != nil {
+				return nil, err
+			}
+			if flag == "--json-body" {
+				var input map[string]any
+				if err := json.Unmarshal(raw, &input); err != nil || input == nil {
+					return nil, usageErr("--json-body requires a JSON object")
+				}
+				if err := routineKeys(input, "name promptTemplate model machineId enabled state limits trigger routine workflow modelChain expectedUpdatedAt"); err != nil {
+					return nil, err
+				}
+				for k, v := range input {
+					body[k] = v
+				}
+			} else {
+				key := "workflow"
+				if flag == "--model-chain" {
+					key = "modelChain"
+				}
+				if rt[key] != nil {
+					return nil, usageErr("duplicate %s", flag)
+				}
+				rt[key] = json.RawMessage(raw)
 			}
 		default:
 			return nil, usageErr("unknown flag %s (harnessly help routine)", flag)
@@ -453,33 +534,13 @@ func routineBody(args []string, stdin io.Reader, create bool, previous func() (m
 		}
 		rt["gate"] = gate
 	}
-	if len(rt) > 0 || create {
-		if _, ok := body["routine"]; !ok {
-			if previous != nil {
-				settings, err := previous()
-				if err != nil {
-					return nil, err
-				}
-				if settings != nil {
-					if oldDelivery, ok := settings["delivery"].(map[string]any); ok && len(delivery) != 0 {
-						maps.Copy(oldDelivery, delivery)
-						rt["delivery"] = oldDelivery
-					}
-					if oldGate, ok := settings["gate"].(map[string]any); ok && len(gate) != 0 {
-						maps.Copy(oldGate, gate)
-						rt["gate"] = oldGate
-					}
-					maps.Copy(settings, rt)
-					rt = settings
-				}
-			}
-			body["routine"] = rt
-		}
+	if err := finishRoutine(body, rt, create, previous); err != nil {
+		return nil, err
 	}
 	if create {
 		for _, k := range []string{"name", "promptTemplate", "trigger"} {
-			if _, ok := body[k]; !ok {
-				return nil, usageErr("create needs --name, --prompt and --cron (or --on-event SOURCE, or --signal)")
+			if body[k] == nil {
+				return nil, usageErr("create needs --name, --prompt and --cron (or --on-event SOURCE, --signal or workflow.listen)")
 			}
 		}
 	}
@@ -499,6 +560,9 @@ func (c *cli) printSaved(raw []byte, what string) error {
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return err
 	}
+	if out.Routine.ID == "" {
+		return fail("hub did not confirm a saved routine ID")
+	}
 	c.out("%s: %s (%s)\n", what, out.Routine.Name, out.Routine.ID)
 	if len(out.Next) > 0 {
 		c.out("next: %s\n", shortTime(out.Next[0]))
@@ -516,7 +580,9 @@ func (c *cli) printRoutineLine(r routineView) {
 	}
 	dots := ""
 	for i := len(r.Last) - 1; i >= 0; i-- {
-		switch r.Last[i].Outcome {
+		switch firstText(r.Last[i].Outcome, r.Last[i].Status) {
+		case "skipped":
+			dots += "-"
 		case "ok":
 			dots += "+"
 		case "quiet":
@@ -541,8 +607,24 @@ func (c *cli) printRoutine(r routineView) {
 		c.out("paused: %s\n", r.PausedReason)
 	}
 	c.out("schedule: %s  %s\n", r.cron(), r.Routine.Words)
-	c.out("model: %s  autonomy: %s  result: %s → %s\n", firstText(r.Model, "default"), r.Routine.Autonomy, r.Routine.Delivery.When,
+	model := firstText(r.Model, "default")
+	if len(r.Routine.ModelChain) > 0 {
+		raw, _ := json.Marshal(r.Routine.ModelChain)
+		model = string(raw)
+	} else if w := r.Routine.Workflow; w != nil && w.Execution == "script" {
+		model = "script"
+	}
+	c.out("model: %s  autonomy: %s  result: %s → %s\n", model, r.Routine.Autonomy, r.Routine.Delivery.When,
 		strings.Join(append([]string{"chat"}, r.Routine.Delivery.Channels...), ", "))
+	if w := r.Routine.Workflow; w != nil {
+		c.out("%s\n", w.Description)
+		for i, step := range w.Steps {
+			c.out("%d. %s — %s\n", i+1, step.Title, step.Detail)
+		}
+		if w.Listen != nil {
+			c.out("listen: %s %s %s\n", w.Listen.Connection, strings.Join(w.Listen.Types, ", "), strings.Join(w.Listen.Threads, ", "))
+		}
+	}
 	for _, ch := range r.Routine.Checks {
 		c.out("check: %s %s\n", ch.Kind, firstText(ch.Label, ch.Value))
 	}

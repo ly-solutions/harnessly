@@ -54,6 +54,7 @@ import type {
 } from '@/next/protocol/v2';
 
 export interface Outgoing {
+  keepQueue?: boolean;
   conversationId: ConvId;
   text: string;
   attachments?: AttachmentRef[];
@@ -154,6 +155,7 @@ export function newView(
     attachments: out.attachments ?? [],
     refs: out.refs ?? [],
     mode: out.mode ?? 'queue',
+    ...(out.keepQueue ? { keepQueue: true } : {}),
     kind: out.kind ?? 'prompt',
     // Written to a busy agent: it stands in the stack over the field from the first moment, not in the feed.
     held: agent !== undefined && HOLDS.has(agent),
@@ -177,6 +179,7 @@ export async function adoptParkedMessages(machine: MachineId, conv: ConvId): Pro
     newView(machine, send.clientId, conv, {
       text: send.text,
       mode: send.mode,
+      ...(send.keepQueue ? { keepQueue: true } : {}),
       kind: send.kind,
       ...(send.refs ? { refs: send.refs } : {}),
     }),
@@ -222,6 +225,7 @@ async function dispatch(clientId: ClientId): Promise<void> {
       text: m.text,
       attachmentIds: m.attachments.map(attachmentWireId),
       mode: m.mode,
+      ...(m.keepQueue ? { keepQueue: true } : {}),
       kind: m.kind,
       ...(m.refs && m.refs.length > 0 ? { refs: m.refs } : {}),
     },
@@ -301,6 +305,7 @@ export function retryMessage(clientId: ClientId): OpHandle | null {
         attachments: m.attachments,
         refs: m.refs,
         mode: m.mode,
+        ...(m.keepQueue ? { keepQueue: true } : {}),
         kind: m.kind,
       });
       messagesStore.patch(next, (v) => v && { ...v, held: true });
@@ -341,6 +346,7 @@ export function resendRefused(clientId: ClientId): ClientId | null {
     attachments: m.attachments,
     refs: m.refs,
     mode: m.mode,
+    ...(m.keepQueue ? { keepQueue: true } : {}),
     kind: m.kind,
   });
   forgetResend(clientId);

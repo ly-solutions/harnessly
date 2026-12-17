@@ -56,7 +56,12 @@ func (s *Service) trust(w http.ResponseWriter, r *http.Request, t *tenant.Ctx) e
 		}
 		s.auth.Audit(ctx, p.User.ID, "machine_untrusted", r, m.ID)
 	} else {
-		if err := s.db.S().TrustMachine(ctx, m.ID, p.User.ID, s.now()); err != nil {
+		if err := s.db.Tx(ctx, func(st store.Store) error {
+			if err := st.TrustMachine(ctx, m.ID, p.User.ID, s.now()); err != nil {
+				return err
+			}
+			return s.journal(ctx, st, p, m, "machine.trust", nil, nil)
+		}); err != nil {
 			return err
 		}
 		s.auth.Audit(ctx, p.User.ID, "machine_trusted", r, m.ID)

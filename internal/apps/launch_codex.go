@@ -27,7 +27,7 @@ import (
 var codexServerName = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
 // Codex is what a Codex chat with the apps adds to its launch.
-func (l *Launcher) Codex(conversation string, ids []string) (agents.CodexApps, error) {
+func (l *Launcher) Codex(conversation string, ids []string, codexHome string) (agents.CodexApps, error) {
 	var out agents.CodexApps
 	protected, err := l.Registry.ProtectedDirs()
 	if err != nil {
@@ -113,7 +113,7 @@ func (l *Launcher) Codex(conversation string, ids []string) (agents.CodexApps, e
 	if token != "" {
 		own = []string{sealDir}
 	}
-	wrap, err := l.wall(ids, snap.Protected, token != "", own)
+	wrap, err := l.wall(ids, snap.Protected, token != "", own, codexHome)
 	if err != nil {
 		return out, err
 	}

@@ -1,7 +1,7 @@
 // The boards of a design the agent wrote in a chat: every finished turn says which pages of the design it wrote
 // (TurnOutput.pages). The board switcher lists them as «В этом чате» and marks them with a dot; «Макет» →
 // «Страницы» marks them the same way. Only the turns the page has loaded are looked at.
-import { useCallback, useRef, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { feedStore, key, turnStore } from '@/next/stores/conversation';
 import type { ConvId } from '@/next/protocol/v2';
 
@@ -24,6 +24,9 @@ export const boardsOfChat = (conv: ConvId, design: string): string[] => {
 };
 
 export const useChatBoards = (conv: ConvId | null, design: string): ReadonlySet<string> => {
+  // The feed loads only the latest turns on return. Remember confirmed edits
+  // separately per chat and project, never a mere selection or a claim.
+  const historyKey = JSON.stringify(['hx-board-edits', conv, design]);
   const memo = useRef<{ sign: string; set: ReadonlySet<string> }>({ sign: '', set: NONE });
   const subscribe = useCallback(
     (changed: () => void) => {
@@ -40,11 +43,35 @@ export const useChatBoards = (conv: ConvId | null, design: string): ReadonlySet<
     },
     [conv],
   );
+  const previous = useRef<{ key: string; pages: string[] } | null>(null);
   const get = () => {
+    if (previous.current?.key !== historyKey) {
+      let pages: string[] = [];
+      try {
+        const raw: unknown = JSON.parse(localStorage.getItem(historyKey) ?? '[]');
+        if (Array.isArray(raw)) pages = raw.filter((v): v is string => typeof v === 'string').slice(-256);
+      } catch {
+        /* Storage disabled. */
+      }
+      previous.current = { key: historyKey, pages };
+    }
     const pages = conv === null ? [] : boardsOfChat(conv, design);
+    const recent = new Set(pages);
+    pages.unshift(...previous.current.pages.filter((p) => !recent.has(p)));
     const sign = pages.join('\n');
     if (memo.current.sign !== sign) memo.current = { sign, set: pages.length > 0 ? new Set(pages) : NONE };
     return memo.current.set;
   };
-  return useSyncExternalStore(subscribe, get, get);
+  const result = useSyncExternalStore(subscribe, get, () => NONE);
+  useEffect(() => {
+    if (!conv || result.size === 0) return;
+    const pages = [...result].slice(-256);
+    previous.current = { key: historyKey, pages };
+    try {
+      localStorage.setItem(historyKey, JSON.stringify(pages));
+    } catch {
+      /* Optional cache. */
+    }
+  }, [historyKey, conv, result]);
+  return result;
 };

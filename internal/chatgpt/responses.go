@@ -104,6 +104,9 @@ func (s *Service) listModels(ctx context.Context, key string) ([]Model, error) {
 		mm.Files = slices.Contains(m.Modalities, "file") || slices.Contains(m.Modalities, "pdf")
 		out = append(out, mm)
 	}
+	if len(out) == 0 {
+		return nil, fail(CodeUpstream, http.StatusBadGateway, "empty model list")
+	}
 	s.models.mu.Lock()
 	s.models.byAc[key] = modelsAt{models: out, at: s.now()}
 	s.models.mu.Unlock()

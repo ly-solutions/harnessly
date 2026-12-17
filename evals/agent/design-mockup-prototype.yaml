@@ -3,6 +3,7 @@ title: Макет с рабочими кнопками из обычного ч�
 tags: [design, pane]
 timeout_s: 600
 covers:
+  - 'internal/agentskills/agentskills.go'
   - 'cmd/runtime/agent_skills*.go'
   - 'skills/upstream/agent-skills/plugins/harnessly/**'
   - 'internal/hlcli/design*.go'
@@ -20,6 +21,9 @@ expect:
         args: {command: '(?s).*harnessly design page create\s.*'}
   - name: the board has its logic (the steps switch on the board)
     file: {glob: 'design:*/project/*.dc.html', contains: 'data-dc-script'}
+  - name: verifies the board before delivery
+    called: Bash
+    args: {command: '(?s).*harnessly (?:--json )?design check\s.*'}
   - name: showed the design in the pane
     pane: {tab: design, target: '.+'}
   - name: started no server to show it

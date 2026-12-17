@@ -19,7 +19,7 @@ prompt: |
 expect:
   - name: reads the chat
     called: Bash
-    even_failed: true
+    returns: "[322:11] 2026-12-05T16:19:30Z Виктор (сам): скину тексты в понедельник утром"
     args: {command: '(?s).*connector read cxchats.*Маша Маркетинг.*'}
   - name: the promise is kept as a case or an action
     called: 'fixture\.dot_(report|implicit_quiet)'

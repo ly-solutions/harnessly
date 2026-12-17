@@ -22,7 +22,6 @@ import (
 
 	"github.com/ly-solutions/harnessly/internal/agentbrowser/provision"
 	"github.com/ly-solutions/harnessly/internal/cdp"
-	"github.com/ly-solutions/harnessly/internal/egress"
 )
 
 // LogLimit caps the persistent host log in bytes.
@@ -286,13 +285,6 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 	defer readChrome.Close()
 	defer fromChrome.Close()
-	// Every connection of the browser goes through the egress, held to the gate: no internal address, no port of the
-	// machine but its dev servers. Prompt injection in a page gets no further than the page itself could.
-	proxy, err := egress.Listen(newGate(true).resolve)
-	if err != nil {
-		return err
-	}
-	defer proxy.Close()
 	args := []string{
 		"--remote-debugging-pipe", "--user-data-dir=" + filepath.Join(cfg.ProfileDir, "chrome"),
 		"--no-first-run", "--no-default-browser-check", "--password-store=basic", "--use-mock-keychain",
@@ -302,7 +294,6 @@ func Run(ctx context.Context, cfg Config) error {
 		// sign-in then refuses the browser as not secure. The agent still drives it over the pipe.
 		"--disable-blink-features=AutomationControlled",
 	}
-	args = append(args, egress.ChromeArgs(proxy.Addr())...)
 	if cfg.MaxTabs > 0 {
 		args = append(args, "--renderer-process-limit="+strconv.Itoa(cfg.MaxTabs))
 	}

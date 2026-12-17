@@ -57,6 +57,7 @@ import { deviceSiteOf } from '@/next/features/pane/device-site';
 import { DeviceSiteView } from '@/next/features/pane/device-site-view';
 import { opensOutside, openOutside } from '@/next/features/chat/pane-sites';
 import { useSubagents } from '@/next/bindings/subagents';
+import { AutomationPane, syncAutomationIntents } from '@/next/bindings/automation-chat';
 import { setPaneOpen } from '@/next/bindings/pane-open';
 import { usePaneOpenBeside } from '@/next/bindings/pane-beside';
 import LazyFileEditor from '@/next/features/pane/editor/lazy';
@@ -241,6 +242,8 @@ const tabInfo = (
   chat: string,
   appName: (id: string) => string | null,
 ): IPaneTab & { sub: string } => {
+  if (tab.kind === 'automation')
+    return { id: tab.id, icon: 'workflow', name: t('next.automation.label'), sub: '' };
   if (tab.kind === 'task')
     return {
       id: tab.id,
@@ -1220,6 +1223,7 @@ const PaneBody = (props: IPaneBodyProps) => {
       strip={props.strip}
     >
       {legacyTab && legacy.render(legacyTab.id)}
+      {tab?.kind === 'automation' && <AutomationPane key={tab.id} machine={conv.machineId} chat={conv.id} />}
       {tab?.kind === 'task' && <ChatTaskTab key={tab.id} target={tab.target} onOpen={props.onOpenTask} />}
       {onPinned && <PinnedAppTab machine={conv.machineId} conversation={conv.id} pinned={pinned} />}
       {launcher && launcherNode}
@@ -1395,10 +1399,6 @@ export const useRightPane = (
     besideDesign,
     paneKey,
   );
-  const [layout, setLayout] = useState({ paneKey, open });
-  if (layout.paneKey !== paneKey) setLayout({ paneKey, open });
-  const layoutOpen = !besideDesign && layout.paneKey === paneKey ? layout.open : open;
-  const changeLayout = useCallback((visible: boolean) => setLayout({ paneKey, open: visible }), [paneKey]);
   // The chat on screen now, for what answers after the person went to another one.
   const shownConv = useRef(convId);
   useEffect(() => {
@@ -1686,6 +1686,7 @@ export const useRightPane = (
     requests: readonly IPaneRequest[],
     asked = false,
     quiet: ReadonlySet<IPaneRequest> = NO_REQUESTS,
+    fromAgent = false,
   ) => {
     if (!conv) return;
     const busy = !asked && open && state.active !== '' && state.active !== TOOLS_TAB;
@@ -1695,6 +1696,9 @@ export const useRightPane = (
     let nativeUrl: string | undefined;
     for (const request of requests) {
       const still = quiet.has(request);
+      const focusBoard = request.k === 'design' && !still && request.target !== null;
+      if (focusBoard) front = null;
+      if (still && request.k === 'design' && tabs.tabs.some((tab) => tab.kind === 'designly')) continue;
       if (request.k === 'agent-browser' && request.nativeUrl) nativeUrl = request.nativeUrl;
       // Published app objects and built-in object URLs use the same mapping as an explicit click.
       const object =
@@ -1709,7 +1713,12 @@ export const useRightPane = (
             cwd: conv.cwd,
             nextId,
           })
-        : placeRequest(tabs, request, { busy: busy || still, cwd: conv.cwd, nextId });
+        : placeRequest(tabs, request, {
+            busy: (busy && !focusBoard) || still,
+            cwd: conv.cwd,
+            nextId,
+            fromAgent,
+          });
       tabs = placed.next;
       show = show || (placed.show && !still);
       const effect = placed.effect;
@@ -1762,16 +1771,19 @@ export const useRightPane = (
     for (const { command } of intents)
       if (command.kind === 'open' && command.target && command.place) {
         // A board of a design opens the design on that board; any other place is a file's (a range, a time, a page).
-        if (command.tab === 'design') askBoard({ design: command.target, board: command.place });
-        else requestFilePlace(command.target, command.place);
+        if (command.tab === 'design') {
+          if (!command.auto && !command.from)
+            askBoard({ design: command.target, board: command.place, chat: convId });
+        } else requestFilePlace(command.target, command.place);
       }
     markIntents(intents);
     const { asked, quiet } = requestsOf(intents, besideDesign && !open);
-    applyRequests([...quiet, ...asked], false, new Set(quiet));
+    applyRequests([...quiet, ...asked], false, new Set(quiet), true);
   };
   // The designs the chat's agent works on: with the person's words asking to edit one, it opens full screen.
   const [works, setWorks] = useState<{ conv: string | null; works: readonly IDesignWork[] }>(NO_WORKS);
   const listIntents = (intents: IPaneIntent[]) => {
+    if (conv && !besideDesign) syncAutomationIntents(conv.machineId, conv.id, intents);
     markIntents(intents);
     const next = designWorksOf(intents);
     setWorks((was) =>
@@ -1849,7 +1861,7 @@ export const useRightPane = (
       void loadOpenTarget(conv.machineId, conv.id, path).then((res) => {
         if (shownConv.current !== forConv) return;
         if ('ok' in res && res.value.tab === 'design') {
-          if (res.value.board) askBoard({ design: res.value.target, board: res.value.board });
+          if (res.value.board) askBoard({ design: res.value.target, board: res.value.board, chat: forConv });
           openDesign(res.value.target);
           return;
         }
@@ -1906,7 +1918,7 @@ export const useRightPane = (
         return placed.next.active;
       },
       design: (design, board) => {
-        if (board !== null) askBoard({ design, board });
+        if (board !== null) askBoard({ design, board, chat: convId });
         openDesign(design);
       },
       reveal: (id) => {
@@ -2045,8 +2057,6 @@ export const useRightPane = (
     <PaneDrawer
       key={paneKey}
       open={open}
-      layoutOpen={layoutOpen}
-      onLayout={besideDesign ? undefined : changeLayout}
       onClose={closePane}
       wide={maxed}
       width={state.width}
@@ -2158,6 +2168,7 @@ export const useRightPane = (
     />
   );
   return {
+    legacyTabId: legacy.tabId,
     header,
     drawer: drawer && (
       <>
@@ -2166,7 +2177,7 @@ export const useRightPane = (
       </>
     ),
     open,
-    layoutOpen,
+    layoutOpen: open,
     maxed,
     sideFloat,
     openFile,

@@ -4,7 +4,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -164,7 +163,7 @@ func (a *API) sceneBodyGuard(w http.ResponseWriter, r *http.Request) (string, bo
 }
 
 func (a *API) sceneBodyFile(w http.ResponseWriter, r *http.Request, file, ctype, cache string) {
-	f, err := os.Open(file)
+	f, err := openResolvedAsset(file, nil)
 	if err != nil {
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(http.StatusNotFound)

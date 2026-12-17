@@ -99,6 +99,9 @@ type CaseKey struct {
 
 // CaseFact is one piece of knowledge of a case.
 type CaseFact struct {
+	// Input only, for comparing dates in external reports at event time.
+	checkDatesAt time.Time
+
 	ID            string  `json:"id"`
 	Kind          string  `json:"kind"`              // fact, decision, change, risk, blocker, preference
 	Subject       string  `json:"subject,omitempty"` // what it is about: a newer fact of the same subject replaces it
@@ -236,6 +239,11 @@ func (s *Service) GetCase(ctx context.Context, userID, caseID string) (Case, err
 	if err := s.ensureCaseState(ctx, db, it); err != nil {
 		return Case{}, err
 	}
+	masks, err := memoryMasks(ctx, db, userID, caseID)
+	if err != nil {
+		return Case{}, err
+	}
+	it.Notes = masks.project(caseID, it.Notes)
 	c := Case{WatchItem: it}
 	if c.State, err = s.caseState(ctx, db, caseID); err != nil {
 		return Case{}, err
@@ -255,10 +263,31 @@ func (s *Service) GetCase(ctx context.Context, userID, caseID string) (Case, err
 	if c.Log, err = s.CaseLog(ctx, userID, caseID, 30); err != nil {
 		return Case{}, err
 	}
-	resolved := c.State.Phase == PhaseResolved || c.State.Phase == PhaseCancelled
-	c.Time = DeriveTimeState(c.Marks, c.State.Importance, resolved, s.d.Now())
+	closed := !c.activeForTime()
+	if closed {
+		// Project even older rows consistently. The historical wake and
+		// marks remain available for undo and an explicit reopen.
+		c.WakeAt = 0
+		c.State.WaitingOn, c.State.Attention = "", AttnClosed
+		c.State.AttentionWhy, c.State.AttentionUntil = "", 0
+	}
+	c.Time = DeriveTimeState(c.Marks, c.State.Importance, closed, s.d.Now())
 	return c, nil
 }
+
+func (c Case) activeForTime() bool {
+	return (c.Status == StatusActive || c.Status == StatusFired) && c.State.MergedInto == "" &&
+		c.State.Phase != PhaseResolved && c.State.Phase != PhaseCancelled
+}
+
+// The SQL equivalent of activeForTime for a row m with case_id and
+// user_id. Check the owner and both lifecycle fields, including records
+// from before case phases existed. This predicate runs before LIMIT.
+const activeTimedCase = `EXISTS (SELECT 1 FROM dot_watch_items head
+ LEFT JOIN dot_case_state life ON life.case_id=head.id
+ WHERE head.id=m.case_id AND head.user_id=m.user_id AND head.kind='` + KindCase + `'
+ AND head.status IN ('` + StatusActive + `','` + StatusFired + `')
+ AND COALESCE(life.merged_into,'')='' AND COALESCE(life.phase,'') NOT IN ('` + PhaseResolved + `','` + PhaseCancelled + `'))`
 
 // ListCases gives the person's cases with their state, open ones first; all=false leaves out resolved, cancelled and
 // merged ones.
@@ -330,12 +359,13 @@ func (s *Service) caseKeys(ctx context.Context, q store.Q, caseID string) ([]Cas
 }
 
 func (s *Service) caseFacts(ctx context.Context, q store.Q, caseID string, withReplaced bool) ([]CaseFact, error) {
-	query := `SELECT id, kind, subject, text, source_kind, source_ref, confidence, created_by, established_at, replaced_by, replaced_at, disputed_with, quote
-		FROM dot_case_facts WHERE case_id = ?`
+	query := `SELECT f.id, f.kind, f.subject, f.text, f.source_kind, COALESCE(o.event_ref,f.source_ref), f.confidence, f.created_by,
+		f.established_at, f.replaced_by, f.replaced_at, f.disputed_with, f.quote
+		FROM dot_case_facts f ` + factOriginJoin + ` WHERE f.case_id = ?`
 	if !withReplaced {
-		query += ` AND replaced_by = ''`
+		query += ` AND f.replaced_by = ''`
 	}
-	rows, err := q.Query(ctx, query+` ORDER BY established_at, created_at`, caseID)
+	rows, err := q.Query(ctx, query+` ORDER BY f.established_at, f.created_at`, caseID)
 	if err != nil {
 		return nil, err
 	}
@@ -694,7 +724,7 @@ func (s *Service) addCaseFact(ctx context.Context, q store.Q, userID, caseID str
 	// Two sources that say otherwise about the same thing (the chat one thing, the call another) are a conflict and a
 	// question to the person, not a silent choice — unless the newer one says the thing changed (supersede, with why)
 	// or comes from the person (the roast of 06.12, D.3).
-	disputed := older != nil && !person && f.Status != FactSupersede
+	disputed := older != nil && !person && (f.Status != FactSupersede || conflictingFactDates(*older, f))
 	replaces := older != nil && !disputed
 	disputedWith := ""
 	if disputed {
@@ -880,10 +910,15 @@ func (s *Service) setCasePhase(ctx context.Context, q store.Q, userID, caseID, p
 	p := casePatch{Phase: &phase}
 	closing := phase == PhaseResolved || phase == PhaseCancelled
 	if closing {
+		empty, attention, zero := "", AttnClosed, int64(0)
+		p.WaitingOn, p.Attention, p.AttentionWhy, p.AttentionTill = &empty, &attention, &empty, &zero
 		r := clip(strings.TrimSpace(resolution), 600)
 		p.Resolution = &r
 		reason := clip(why, 300)
 		p.CloseReason = &reason
+	} else if it.Status == StatusDone || it.Status == StatusArchived {
+		attention := AttnFYI
+		p.Attention = &attention
 	}
 	stUndo, err := s.patchCaseState(ctx, q, caseID, expect, p)
 	if err != nil {
@@ -897,7 +932,7 @@ func (s *Service) setCasePhase(ctx context.Context, q store.Q, userID, caseID, p
 			status = StatusArchived
 		}
 	}
-	if status != it.Status {
+	if status != it.Status || closing && it.WakeAt != 0 {
 		now := store.Ms(s.d.Now())
 		wake := it.WakeAt
 		if closing {
@@ -1002,12 +1037,18 @@ func (s *Service) upsertMark(ctx context.Context, q store.Q, userID, caseID stri
 			prev = &marks[i]
 			break
 		}
+		if m.replyOrigin != nil || strings.HasPrefix(marks[i].Key, questionKeyPrefix) {
+			continue
+		}
 		// Rolling-upgrade dedup: match legacy keys (e.g. "deadline:дз-8" vs "deadline:дз8") for non-series marks.
 		if m.SeriesID == "" && m.EpisodeID == "" && marks[i].SeriesID == "" && marks[i].EpisodeID == "" &&
 			marks[i].Kind == m.Kind && canonNew != "" && canonicalMarkLabel(marks[i].Label) == canonNew {
 			prev = &marks[i]
 			break
 		}
+	}
+	if prev != nil && conflictsWithDeadline(*prev, m) {
+		return CaseMark{}, false, errConflictingDate
 	}
 	if prev != nil && sameTime(*prev, m) {
 		needUpdate := m.Confidence > prev.Confidence ||
@@ -1025,6 +1066,7 @@ func (s *Service) upsertMark(ctx context.Context, q store.Q, userID, caseID stri
 			}
 			prev.Confidence, prev.SourceRef, prev.Stakes, prev.Effort = conf, src, stakes, effort
 		}
+		prev.replyOrigin = m.replyOrigin
 		return *prev, false, nil
 	}
 	m.ID = newID("mk")
@@ -1118,6 +1160,9 @@ func (s *Service) MoveMark(ctx context.Context, userID, oldMarkID string, replac
 		m, err := normalizeMark(replacement)
 		if err != nil {
 			return httpx.New(http.StatusBadRequest, "bad_mark", err.Error())
+		}
+		if conflictsWithDeadline(prev, m) {
+			return errConflictingDate
 		}
 		m.ID = newID("mk")
 		m.CaseID, m.UserID = prev.CaseID, userID
@@ -1298,7 +1343,7 @@ func (s *Service) resolveWatchAnchors(ctx context.Context, owner, watchID string
 // comes first — the cases of HRN-1916 keep working.
 func (s *Service) refreshCaseAlarm(ctx context.Context, userID, caseID string) {
 	c, err := s.GetCase(ctx, userID, caseID)
-	if err != nil || c.Status == StatusDone || c.Status == StatusArchived || c.State.MergedInto != "" {
+	if err != nil || c.ID != caseID || !c.activeForTime() {
 		return
 	}
 	var lastAlarm int64
@@ -1327,7 +1372,9 @@ func (s *Service) refreshCaseAlarm(ctx context.Context, userID, caseID string) {
 	if wake == c.WakeAt && status == c.Status {
 		return
 	}
-	_, _ = s.d.DB.Exec(ctx, `UPDATE dot_watch_items SET wake_at = ?, status = ?, updated_at = ? WHERE id = ?`, wake, status, now, caseID)
+	// A concurrent close, dismissal or snooze owns the newer state.
+	_, _ = s.d.DB.Exec(ctx, `UPDATE dot_watch_items SET wake_at = ?, status = ?, updated_at = ?
+		WHERE id = ? AND user_id = ? AND status = ? AND wake_at = ?`, wake, status, now, caseID, userID, c.Status, c.WakeAt)
 }
 
 // TickCaseMarks moves marks whose time passed to «reached» (an overdue deadline, an expired wait, a past event) and
@@ -1335,7 +1382,7 @@ func (s *Service) refreshCaseAlarm(ctx context.Context, userID, caseID string) {
 func (s *Service) TickCaseMarks(ctx context.Context) error {
 	now := s.d.Now()
 	cur := store.Ms(now)
-	rows, err := s.d.DB.Query(ctx, `SELECT `+markSelectColumns+` FROM dot_case_marks WHERE status = ? AND kind IN (?, ?, ?, ?, ?) AND at > 0 AND at <= ? LIMIT 200`,
+	rows, err := s.d.DB.Query(ctx, `SELECT `+markSelectColumns+` FROM dot_case_marks m WHERE status = ? AND kind IN (?, ?, ?, ?, ?) AND at > 0 AND at <= ? AND `+activeTimedCase+` LIMIT 200`,
 		MarkFuture, MarkDeadline, MarkEvent, MarkWindow, MarkAwaiting, MarkConditional, cur)
 	if err != nil {
 		return err
@@ -1353,7 +1400,7 @@ func (s *Service) TickCaseMarks(ctx context.Context) error {
 	}
 	rows.Close()
 	for _, m := range due {
-		res, err := s.d.DB.Exec(ctx, `UPDATE dot_case_marks SET status = ?, reached_at = ?, updated_at = ? WHERE id = ? AND status = ?`,
+		res, err := s.d.DB.Exec(ctx, `UPDATE dot_case_marks AS m SET status = ?, reached_at = ?, updated_at = ? WHERE id = ? AND status = ? AND `+activeTimedCase,
 			MarkReached, cur, cur, m.ID, MarkFuture)
 		if err != nil {
 			return err
@@ -1410,6 +1457,11 @@ func (s *Service) afterMarkWritten(ctx context.Context, userID string, m CaseMar
 		}
 		spec = caseWatchRequest{Kind: "reply", Thread: m.AwaitThread, NotMine: true, AfterMsg: m.AwaitMessage,
 			Question: m.Label, Until: m.At + m.WaitMs, MarkID: m.ID}
+		if m.replyOrigin != nil {
+			spec.origin, spec.Connection = m.replyOrigin, m.replyOrigin.connection
+		} else if strings.HasPrefix(m.Key, questionKeyPrefix) {
+			return // never turn a scoped subscription into a thread-wide one
+		}
 	default:
 		return
 	}
@@ -1425,6 +1477,7 @@ func (s *Service) afterMarkWritten(ctx context.Context, userID string, m CaseMar
 
 // caseWatchRequest is what a mark asks of a watcher; HRN-2043 maps it onto its CaseWatchSpec.
 type caseWatchRequest struct {
+	origin                         *journalKey
 	Kind, Thread, Connection, Type string
 	NotMine                        bool
 	AfterMsg, Question             string

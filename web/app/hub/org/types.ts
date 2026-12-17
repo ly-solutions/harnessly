@@ -4,6 +4,7 @@
 export type Role = 'admin' | 'lead' | 'member';
 export type Section =
   | 'overview'
+  | 'notifications'
   | 'analytics'
   | 'machines'
   | 'teams'

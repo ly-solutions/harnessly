@@ -305,3 +305,48 @@ name changed and writes it only when its bytes did; it draws nothing for the sto
 answers that route from the store: the picture only to a person who may open the project, `Cache-Control: private, no-cache`
 with an `ETag`, 404 with `no-store` when there is none. The picture may be of an earlier version of the board; pictures of
 deleted boards stay in the collection.
+
+### Pair another trusted machine
+
+Both machines must belong to the same person on the same hub. Check the source
+first. Enable the profile there, wait for the initial upload, then enable it on
+the destination. Each command may ask the owner to approve the change.
+
+```sh
+harnessly settings set sync.profile on --why "Sync my personal agent profile on this trusted machine"
+harnessly memory status
+```
+
+The runtime checks this local choice every five seconds. A deployment that sets
+`RUNTIME_PROFILE_SYNC` controls the mode and hides the switch. With the personal
+switch, user hooks and the status line follow the profile. A deployment can pin
+machine-specific keys with `RUNTIME_PROFILE_LOCAL_KEYS`. Enable only on machines
+you trust to run your hooks. Keep credentials in the safe, including any keys
+used by scripts. Secret environment variables and login helpers stay local.
+
+The profile covers the Claude files above, user settings.local.json, project
+memory notes, user Codex instructions and skills, and Gemini config, rules and
+skills. Native Claude subscription data, browser cookies, CLI login files,
+private keys, local transcripts and uncommitted changes stay on their machine.
+Sign in to each subscription on the new machine. See [chat recovery](resume.md).
+
+### API accounts
+
+For machines with the hub safe and `connections-shared`, publish the list from
+the source, then add missing accounts on the destination.
+
+```sh
+# Source
+harnessly settings set sync.providers publish --why "Publish my API provider list for my new machine"
+# Destination
+harnessly settings set sync.providers import --why "Add my API providers on this machine"
+```
+
+The list replaces the owner's previous transfer list. It holds HTTPS provider
+descriptors and safe references. Accounts with proxies or launch variables,
+team-managed entries, subscription sessions and local servers are excluded.
+Large catalogs (over 64 models) need a refresh on the destination. If the safe
+asks to authorize a server, check its origin, approve it and repeat import.
+Import preserves existing accounts. Removing a copy leaves the source key alone.
+Publish and import again for new accounts. To manage team-wide providers,
+repositories and access rules use the [environment](environment.md).

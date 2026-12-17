@@ -34,7 +34,13 @@ const plan: MovePlan = {
 
 afterEach(() => cleanup());
 
-const pickBeta = () => fireEvent.change(screen.getByLabelText('Куда перенести'), { target: { value: 'b' } });
+const pickBeta = async () => {
+  fireEvent.keyDown(screen.getByRole('combobox', { name: 'Куда перенести' }), { key: 'ArrowDown' });
+  const beta = await screen.findByRole('option', { name: 'Beta' });
+  expect(screen.queryByRole('option', { name: 'Alpha' })).toBeNull();
+  fireEvent.pointerDown(beta, { pointerType: 'mouse' });
+  fireEvent.click(beta);
+};
 
 describe('Move dialog of the new machine card', () => {
   it('asks for the dry-run plan, shows its consequences, and moves only after that', async () => {
@@ -47,7 +53,7 @@ describe('Move dialog of the new machine card', () => {
     render(<Move m={machine} onClose={vi.fn()} onMoved={onMoved} />);
     expect((screen.getByRole('button', { name: 'Перенести' }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText(/сохранит id и ключ/)).toBeTruthy();
-    pickBeta();
+    await pickBeta();
     await screen.findByText(/Привязка к команде «Sales» снимется/);
     expect(screen.getByText(/Доступ потеряют: Ann/)).toBeTruthy();
     expect(state.api.moveMachine).not.toHaveBeenCalled();
@@ -64,8 +70,7 @@ describe('Move dialog of the new machine card', () => {
       moveMachine: vi.fn(),
     };
     render(<Move m={machine} onClose={vi.fn()} onMoved={vi.fn()} />);
-    expect(screen.queryByRole('option', { name: 'Alpha' })).toBeNull();
-    pickBeta();
+    await pickBeta();
     await screen.findByText('Машина уже в этом тенанте.');
     expect((screen.getByRole('button', { name: 'Перенести' }) as HTMLButtonElement).disabled).toBe(true);
   });
@@ -79,7 +84,7 @@ describe('Move dialog of the new machine card', () => {
     };
     const onMoved = vi.fn();
     render(<Move m={machine} onClose={vi.fn()} onMoved={onMoved} />);
-    pickBeta();
+    await pickBeta();
     await screen.findByText(/Привязка к команде/);
     fireEvent.click(screen.getByRole('button', { name: 'Перенести' }));
     await screen.findByRole('alert');
@@ -94,7 +99,7 @@ describe('Move dialog of the new machine card', () => {
       moveMachine: vi.fn(),
     };
     render(<Move m={machine} onClose={vi.fn()} onMoved={vi.fn()} />);
-    pickBeta();
+    await pickBeta();
     await screen.findByRole('alert');
     expect((screen.getByRole('button', { name: 'Перенести' }) as HTMLButtonElement).disabled).toBe(true);
     expect(state.api.moveMachine).not.toHaveBeenCalled();

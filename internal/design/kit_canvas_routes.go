@@ -8,7 +8,6 @@ package design
 import (
 	"errors"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -189,7 +188,7 @@ func (a *API) KitFile(w http.ResponseWriter, r *http.Request) {
 	if file != "" && (imageExt[ext] || fontExt[ext]) {
 		typ = kitContentType(ext)
 	}
-	st, err := os.Stat(file)
+	st, err := resolvedInfo(file)
 	if file == "" || typ == "" || err != nil {
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(http.StatusNotFound)

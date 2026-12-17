@@ -1,7 +1,10 @@
 package chatmove
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -28,16 +31,25 @@ type ResumeUploader struct {
 	Log   *slog.Logger
 	Now   func() time.Time
 
-	sent    map[string]string // conversation -> fence the store has
-	pending map[string]string // conversation -> fence seen at the last tick, not yet sent
-	loaded  bool
+	sent   map[string]string // only a snapshot read back and opened successfully
+	checks map[string]resumeCheck
+	loaded bool
 }
 
 // DefaultResumeEvery is how often the uploader looks at the chats.
 const DefaultResumeEvery = 15 * time.Second
 
+type resumeCheck struct {
+	Fence    string `json:"fence"`
+	Status   string `json:"status"`
+	Next     int64  `json:"next,omitempty"`
+	Verified int64  `json:"verified,omitempty"`
+}
+
 type resumeState struct {
-	Sent map[string]string `json:"sent"`
+	Machine string                 `json:"machine"`
+	Checks  map[string]resumeCheck `json:"checks"`
+	Sent    map[string]string      `json:"sent"`
 }
 
 // Run ticks until ctx ends.
@@ -58,55 +70,73 @@ func (u *ResumeUploader) Run(ctx context.Context) {
 	}
 }
 
-// Tick is one look at the chats. The first one on a machine with no state only takes note of where every chat is: the
-// chats that were here before the switch was turned on get a snapshot after their next turn, not all at once.
+// Tick waits for a stable transcript, including on first use. Never trust the
+// legacy sent map: it also contained baselines and rejected uploads.
 func (u *ResumeUploader) Tick(ctx context.Context) {
 	if !u.loaded {
 		u.load()
 	}
-	baseline := u.sent == nil
-	if baseline {
-		u.sent = map[string]string{}
-	}
-	if u.pending == nil {
-		u.pending = map[string]string{}
-	}
 	live := map[string]bool{}
-	changed := baseline
+	now := u.now().Unix()
+	changed := false
+	budget := 4
 	for _, conv := range u.List() {
 		if ctx.Err() != nil {
 			return
 		}
 		live[conv] = true
 		fence, ok := u.Service.Conv.Fence(conv)
+		old := u.checks[conv]
 		if !ok || fence == "" {
+			if old.Status != "" {
+				delete(u.checks, conv)
+				delete(u.sent, conv)
+				changed = true
+			}
 			continue
 		}
-		if baseline {
-			u.sent[conv] = fence
-			continue
-		}
-		if u.sent[conv] == fence {
-			delete(u.pending, conv)
-			continue
-		}
-		if u.pending[conv] != fence {
-			u.pending[conv] = fence
-			continue
-		}
-		if u.put(ctx, conv) {
+		if old.Fence != fence {
+			delete(u.sent, conv)
+			u.checks[conv] = resumeCheck{Fence: fence, Status: "pending"}
 			changed = true
+			continue
 		}
+		if old.Next > now || budget == 0 {
+			continue
+		}
+		if info, ok := u.Service.Conv.Info(conv); ok && info.Busy {
+			continue
+		}
+		budget--
+		op, cancel := context.WithTimeout(ctx, 60*time.Second)
+		result := u.reconcile(op, conv, fence)
+		cancel()
+		if ctx.Err() != nil {
+			return
+		}
+		next := resumeCheck{Fence: fence, Status: result, Next: now + 60}
+		delete(u.sent, conv)
+		switch result {
+		case "verified":
+			next.Verified = now
+			next.Next = now + 86400
+			u.sent[conv] = fence
+		case CodeTooBig, CodeAlreadyMoved, CodeNoHistory:
+			next.Next = now + 86400
+		case CodeBusy:
+			next.Next = 0
+		}
+		if result != "verified" && old.Status != result {
+			u.log().Info("chat resume: snapshot pending", "conversation", conv, "reason", result)
+		}
+		u.checks[conv] = next
+		changed = true
 	}
-	for conv := range u.sent {
+	for conv := range u.checks {
 		if !live[conv] {
+			delete(u.checks, conv)
 			delete(u.sent, conv)
 			changed = true
-		}
-	}
-	for conv := range u.pending {
-		if !live[conv] {
-			delete(u.pending, conv)
 		}
 	}
 	if changed {
@@ -114,45 +144,81 @@ func (u *ResumeUploader) Tick(ctx context.Context) {
 	}
 }
 
-// put seals one chat and puts it; true once the store has it. A chat that cannot have a snapshot now (working again,
-// too big) is looked at again after its next change.
-func (u *ResumeUploader) put(ctx context.Context, conv string) bool {
+// Reopen the current revision with the same checks as a destination machine.
+// A matching size on disk or even a successful PUT alone cannot prove recovery.
+func (u *ResumeUploader) reconcile(ctx context.Context, conv, fence string) string {
 	r := u.Service.Resume
 	key, err := r.Key(ctx)
 	if err != nil {
-		u.log().Warn("chat resume: no key in the hub's safe", "err", err)
-		return false
+		return "key_unavailable"
 	}
-	snap, fence, ref := u.Service.SealResume(ctx, u.Machine, conv, key, u.now().UnixMilli())
-	if ref != nil {
-		delete(u.pending, conv)
-		if ref.Code != CodeBusy {
-			u.sent[conv], _ = u.Service.Conv.Fence(conv)
-			u.log().Info("chat resume: no snapshot of the chat", "conversation", conv, "why", errorText(ref))
-			return true
+	path := ResumePath(u.Machine, conv)
+	op := resumeOp(u.Machine, conv, fence)
+	valid := func() (bool, error) {
+		e, err := r.Store.Current(ctx, path)
+		if err != nil || e == nil || e.Deleted || e.Sha == "" {
+			return false, err
 		}
-		return false
+		var buf bytes.Buffer
+		if err := r.Store.GetBlob(ctx, e.Sha, &limitWriter{w: &buf, left: maxSnapshot}); err != nil {
+			return false, err
+		}
+		sum := sha256.Sum256(buf.Bytes())
+		snap, err := readSnapshot(buf.Bytes())
+		if hex.EncodeToString(sum[:]) != e.Sha || err != nil || snap.OpID != op {
+			return false, nil
+		}
+		raw, err := Decrypt(key, op, Import, snap.BundleEnc)
+		if err != nil {
+			return false, err
+		}
+		plain, err := gunzipBundle(raw, maxResumeHistory)
+		if err != nil {
+			return false, err
+		}
+		_, err = decodeBundle(plain, maxResumeHistory)
+		return err == nil, err
 	}
-	data, err := json.Marshal(snap)
-	if err != nil {
-		return false
+	if ok, err := valid(); err != nil {
+		return "read_failed"
+	} else if !ok {
+		snap, got, ref := u.Service.SealResume(ctx, u.Machine, conv, key, u.now().UnixMilli())
+		if ref != nil {
+			return ref.Code
+		}
+		if got != fence {
+			return CodeBusy
+		}
+		data, err := snapshotBytes(snap, maxSnapshot)
+		if err == errSnapshotTooLarge {
+			return CodeTooBig
+		}
+		if err != nil {
+			return CodeInternal
+		}
+		if len(data) > filestore.MaxFileSize {
+			return CodeTooBig
+		}
+		if current, _ := u.Service.Conv.Fence(conv); current != fence {
+			return CodeBusy
+		}
+		if _, err := r.Store.Put(ctx, path, data, u.Machine); err != nil {
+			return "write_failed"
+		}
+		if ok, err := valid(); err != nil || !ok {
+			return "verify_failed"
+		}
 	}
-	if len(data) > filestore.MaxFileSize {
-		u.sent[conv] = fence
-		u.log().Info("chat resume: the snapshot is bigger than the store takes", "conversation", conv, "bytes", len(data))
-		return true
+	if current, _ := u.Service.Conv.Fence(conv); current != fence {
+		return CodeBusy
 	}
-	if _, err := r.Store.Put(ctx, ResumePath(u.Machine, conv), data, u.Machine); err != nil {
-		u.log().Warn("chat resume: the store did not take the snapshot", "conversation", conv, "err", err)
-		return false
-	}
-	delete(u.pending, conv)
-	u.sent[conv] = fence
-	return true
+	return "verified"
 }
 
 func (u *ResumeUploader) load() {
 	u.loaded = true
+	u.sent = map[string]string{}
+	u.checks = map[string]resumeCheck{}
 	if u.State == "" {
 		return
 	}
@@ -161,8 +227,13 @@ func (u *ResumeUploader) load() {
 		return
 	}
 	var st resumeState
-	if json.Unmarshal(b, &st) == nil && st.Sent != nil {
-		u.sent = st.Sent
+	if json.Unmarshal(b, &st) == nil && st.Machine == u.Machine && st.Checks != nil {
+		u.checks = st.Checks
+		for id, v := range u.checks {
+			if v.Status == "verified" && v.Verified > 0 {
+				u.sent[id] = v.Fence
+			}
+		}
 	}
 }
 
@@ -170,7 +241,7 @@ func (u *ResumeUploader) save() {
 	if u.State == "" {
 		return
 	}
-	b, err := json.Marshal(resumeState{Sent: u.sent})
+	b, err := json.Marshal(resumeState{Machine: u.Machine, Sent: u.sent, Checks: u.checks})
 	if err != nil {
 		return
 	}

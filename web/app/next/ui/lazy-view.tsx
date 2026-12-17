@@ -11,6 +11,7 @@ import {
   type LazyExoticComponent,
   type ReactNode,
 } from 'react';
+import { LaunchWindow } from './launch-window';
 import LoadFailed, { type TLoadFailedSize } from '@/next/ui/load-failed';
 
 interface IBoundaryProps {
@@ -56,6 +57,7 @@ class Boundary extends Component<IBoundaryProps, { failure: Error | null }> {
 type TLoad<P> = () => Promise<{ default: ComponentType<P> }>;
 
 export interface ILazyViewProps<P> {
+  launch?: boolean;
   /** The import of the module whose default export is the view. */
   load: TLoad<P>;
   props: P;
@@ -102,6 +104,7 @@ export const preloadView = async <P,>(load: TLoad<P>): Promise<void> => {
 };
 
 const LazyView = <P extends object>({
+  launch = false,
   load,
   props,
   fallback,
@@ -114,6 +117,7 @@ const LazyView = <P extends object>({
   // Taken once, when the view is first drawn: switching from the lazy one to the loaded one later would mount it anew.
   const [loaded] = useState(() => (ready.get(load) as ComponentType<P> | undefined) ?? null);
   const View = loaded ?? viewOf(load);
+  const page = <Suspense fallback={fallback}>{createElement(View, props)}</Suspense>;
   return (
     <Boundary
       key={round}
@@ -126,7 +130,7 @@ const LazyView = <P extends object>({
         setRound((n) => n + 1);
       }}
     >
-      <Suspense fallback={fallback}>{createElement(View, props)}</Suspense>
+      {launch ? <LaunchWindow>{page}</LaunchWindow> : page}
     </Boundary>
   );
 };

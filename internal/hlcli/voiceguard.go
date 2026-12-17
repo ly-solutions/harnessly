@@ -1,6 +1,7 @@
 package hlcli
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -61,6 +62,13 @@ func (c *cli) roleGuard() error {
 	if out := chatrole.Answer(c.hookInput(), role); out != nil {
 		_, _ = c.env.Stdout.Write(out)
 	}
+	return nil
+}
+
+// readGuardAntigravity is the hook of a read-only run on Antigravity (`harnessly hook read-guard --agent antigravity`).
+func (c *cli) readGuardAntigravity() error {
+	home, _ := os.UserHomeDir()
+	_, _ = c.env.Stdout.Write(chatrole.AnswerAntigravity(c.hookInput(), home))
 	return nil
 }
 

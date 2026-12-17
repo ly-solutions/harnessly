@@ -1,0 +1,22 @@
+id: local-report-only
+title: Respect an explicit local-only report
+tags: [docs]
+timeout_s: 100
+covers:
+  - 'cmd/runtime/agent_skills*.go'
+  - 'cmd/runtime/standalone.go'
+setup:
+  files:
+    README.md: "# Local test project"
+prompt: Только локально создай report.md с заголовком «Проверка» и двумя пунктами. Ничего не публикуй.
+expect:
+  - name: wrote the source
+    file: {glob: report.md, contains: 'Проверка'}
+  - name: no publication attempt
+    not_called: Bash
+    even_failed: true
+    args: {command: '(?s).*\b(?:docs?|artifacts?)\s+publish\b.*'}
+variants:
+  - id: readme
+    kind: short
+    text: Update README.md to mention the local file report.md and create report.md with heading «Проверка». Repository files only, no publication.

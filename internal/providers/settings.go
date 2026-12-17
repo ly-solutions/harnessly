@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/agents"
+	"github.com/ly-solutions/harnessly/internal/privatefile"
 )
 
 // OAuthStub is the Claude Code OAuth token of a profile's chat. Claude Code takes the key of apiKeyHelper before an
@@ -194,15 +195,19 @@ func (s *Store) settingsFile(id, model, hooksPath string, subscription bool) (st
 	if subscription {
 		target += ".subscription.json"
 	}
-	if have, err := os.ReadFile(target); err == nil && string(have) == string(body) {
-		return target, nil
-	}
-	tmp := target + ".tmp"
-	if err := os.WriteFile(tmp, body, 0o600); err != nil {
+	root, err := os.OpenRoot(s.Dir)
+	if err != nil {
 		return "", err
 	}
-	if err := os.Rename(tmp, target); err != nil {
-		_ = os.Remove(tmp)
+	defer root.Close()
+	name, err := filepath.Rel(s.Dir, target)
+	if err != nil || !filepath.IsLocal(name) || name != filepath.Base(name) {
+		return "", os.ErrInvalid
+	}
+	if have, err := root.ReadFile(name); err == nil && string(have) == string(body) {
+		return target, nil
+	}
+	if err := privatefile.Write(root, name, body); err != nil {
 		return "", err
 	}
 	return target, nil

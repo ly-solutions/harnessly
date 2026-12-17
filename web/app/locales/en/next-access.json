@@ -128,6 +128,7 @@
   "next.access.version.pinned": "This version",
   "next.access.version.latest": "Always the latest",
   "next.access.pages": "Pages",
+  "next.access.pages.embedded": "An embedded app cannot run in a selected-page link. Interactive access requires sharing the whole project including its demo data. For restricted content, send a snapshot.",
   "next.access.pages.all": "All pages",
   "next.access.pages.some": "{n} pages",
   "next.access.guest.refresh": "Update to current",

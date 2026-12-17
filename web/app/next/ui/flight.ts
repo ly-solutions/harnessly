@@ -37,12 +37,11 @@ export const motionOn = (): boolean =>
 export const canAnimate = (element: Element): boolean => typeof element.animate === 'function' && motionOn();
 
 interface IPlace {
+  keepSteps?: boolean;
   box: IBox;
   at: number;
   /** The words that were there. */
   text: string;
-  /** The person sent it just now from the field (not a queued message the runtime handed over by itself). */
-  hand?: boolean;
 }
 
 const places = new Map<string, IPlace>();
@@ -58,13 +57,22 @@ const prune = () => {
 };
 
 /** The field has handed its text over: where it stood. The dock binds it to the message it made (or nothing does). */
-export const launchFrom = (box: IBox, text: string) => {
-  launch = { box, at: Date.now(), text };
+// Retain the expanded work for explicit in-turn keyboard sends during this session.
+const expandedClients = new Set<string>();
+export const keepsWork = (id: string) => expandedClients.has(id);
+export const launchFrom = (box: IBox, text: string, keepSteps = false) => {
+  launch = { box, at: Date.now(), text, keepSteps };
 };
 
 /** The message the last launch made: its bubble will fly from where the text was. */
 export const bindLaunch = (clientId: string) => {
-  if (launch && fresh(launch, ORIGIN_TTL_MS)) places.set(clientId, { ...launch, hand: true });
+  if (launch && fresh(launch, ORIGIN_TTL_MS)) {
+    places.set(clientId, launch);
+    if (launch.keepSteps) {
+      if (expandedClients.size >= 512) expandedClients.delete(expandedClients.values().next().value!);
+      expandedClients.add(clientId);
+    }
+  }
   launch = null;
   prune();
 };
@@ -87,14 +95,6 @@ export const hasOrigin = (clientId: string): boolean => {
   return standing.has(clientId) || (!!place && fresh(place, ORIGIN_TTL_MS));
 };
 
-/**
- * The person just sent this message from the field. The feed can pin it when the person is following the chat.
- * A queued message handed over by the runtime has no such marker.
- */
-export const sentByHand = (clientId: string): boolean => {
-  const place = places.get(clientId);
-  return !!place?.hand && fresh(place, ORIGIN_TTL_MS);
-};
 /** The place the message's bubble flies from; used up. */
 export const claimOrigin = (clientId: string): IBox | null => {
   const place = places.get(clientId);
@@ -211,17 +211,4 @@ export const flyCopy = (source: HTMLElement, from: IBox, place: () => IBox): boo
   };
   flight.finished.then(land, land);
   return true;
-};
-
-/**
- * The content of a scroller moved up by `delta` at once (a bubble came to the bottom, the live line appeared); it slides
- * down from there to its place instead. Several of these add up.
- */
-export const slideFrom = (element: HTMLElement, delta: number) => {
-  if (!canAnimate(element)) return;
-  element.animate([{ transform: `translateY(${delta}px)` }, { transform: 'translateY(0)' }], {
-    duration: FLIGHT_MS,
-    easing: FLIGHT_EASE,
-    composite: 'add',
-  });
 };

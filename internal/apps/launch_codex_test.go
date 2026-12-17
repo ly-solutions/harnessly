@@ -32,7 +32,7 @@ func TestLauncherCodex(t *testing.T) {
 	l := &Launcher{Registry: reg, GuardCommand: "/bin/harnessly hook app-guard",
 		GuardProbe: func(c string) error { probed = c; return nil },
 		AgentToken: func(session string, _ time.Duration) (string, error) { return "agent." + session + ".1.mac", nil }}
-	got, err := l.Codex("tab-c1", []string{"acme.review"})
+	got, err := l.Codex("tab-c1", []string{"acme.review"}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,11 +60,11 @@ func TestLauncherCodex(t *testing.T) {
 	if !strings.Contains(string(grant), "acme.review") {
 		t.Fatalf("grant: %s", grant)
 	}
-	if _, err := l.Codex("tab-c1", []string{"acme.nope"}); err == nil {
+	if _, err := l.Codex("tab-c1", []string{"acme.nope"}, ""); err == nil {
 		t.Fatal("an app not installed launched")
 	}
 	failing := &Launcher{Registry: reg, GuardProbe: func(string) error { return os.ErrDeadlineExceeded }}
-	if _, err := failing.Codex("", []string{"acme.review"}); err == nil {
+	if _, err := failing.Codex("", []string{"acme.review"}, ""); err == nil {
 		t.Fatal("a guard that does not answer must stop the chat")
 	}
 }

@@ -223,7 +223,7 @@ event (`prompt_state`, `message_upsert`); the page never decides that a message 
 
 33. **Model choice.** `machine.agents[].models` lists what the CLI takes (`{id, label, hint, efforts, defaultEffort}`;
     `hint` is one short line on what the model is for, `""` when the CLI says nothing honest; the efforts are
-    `low | medium | high | xhigh | max | ultra` (`ultra` is Codex's, gpt-5.6-sol and terra), those the model takes, the rest of the CLI's levels left out; `defaultEffort` is
+    `low | medium | high | xhigh | max | ultra | persistent` (the last two are model-specific Codex levels), those the model takes, the rest of the CLI's levels left out; `defaultEffort` is
     what the model runs on when none is asked for: Codex's cache; for Claude CLAUDE_CODE_EFFORT_LEVEL, then the
     `effortLevel` saved in its user settings, then the model's own default from Claude Code's bundled model catalog
     (a project's settings can still override it for one conversation); Haiku has no depth to choose, `[]` and `null`; the first model is the one a new conversation offers; `[]` when the machine does not

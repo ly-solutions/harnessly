@@ -8,10 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/ly-solutions/harnessly/internal/filestore"
 	"github.com/ly-solutions/harnessly/internal/secrets"
@@ -191,5 +193,86 @@ func TestResumeSnapshotRefusesAChatAtWork(t *testing.T) {
 	b, _ := json.Marshal(snap)
 	if bytes.Contains(b, []byte("plain-history-marker")) {
 		t.Fatal("the snapshot is not sealed")
+	}
+}
+
+func TestResumeLegacySentIsNotProof(t *testing.T) {
+	ctx := context.Background()
+	room := &memRoom{}
+	src := newFake("")
+	svc := service(t, src, secretA)
+	svc.Resume = &Resume{Store: room, Key: func(context.Context) ([]byte, error) { return secretA, nil }}
+	now := time.Now()
+	u := &ResumeUploader{Service: svc, Machine: "vm-a", List: func() []string { return []string{"tab-src"} }, State: filepath.Join(t.TempDir(), "state"), Now: func() time.Time { return now }}
+	if err := os.WriteFile(u.State, []byte(`{"sent":{"tab-src":"100"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	u.Tick(ctx)
+	if len(u.sent) != 0 {
+		t.Fatal("unverified legacy record")
+	}
+	u.Tick(ctx)
+	if u.sent["tab-src"] != "100" || room.puts != 1 {
+		t.Fatal("no backfill")
+	}
+	delete(room.files, ResumePath("vm-a", "tab-src"))
+	now = now.Add(25 * time.Hour)
+	u.Tick(ctx)
+	if room.puts != 2 {
+		t.Fatal("missing snapshot was not repaired")
+	}
+	src.fence = "101"
+	src.info["tab-src"] = Info{}
+	u.Tick(ctx)
+	u.Tick(ctx)
+	if len(u.sent) != 0 || u.checks["tab-src"].Status != CodeNoHistory {
+		t.Fatal("refusal recorded as a success")
+	}
+	src.info["tab-src"] = Info{HasHistory: true}
+	now = now.Add(25 * time.Hour)
+	u.Tick(ctx)
+	if u.sent["tab-src"] != "101" {
+		t.Fatal("did not retry unchanged transcript")
+	}
+}
+
+func TestResumeCompactEnvelope(t *testing.T) {
+	ctx := context.Background()
+	room := &memRoom{}
+	src := service(t, newFake(""), secretA)
+	snap, _, ref := src.SealResume(ctx, "vm-a", "tab-src", secretA, 42)
+	if ref != nil {
+		t.Fatal(ref)
+	}
+	data, err := snapshotBytes(snap, 1)
+	if err != nil || !bytes.HasPrefix(data, []byte(binarySnapshot)) {
+		t.Fatal("not compact")
+	}
+	path := ResumePath("vm-a", "tab-src")
+	_, _ = room.Put(ctx, path, data, "vm-a")
+	dst := service(t, newFake(""), secretB, t.TempDir())
+	dst.Resume = &Resume{Store: room, Key: func(context.Context) ([]byte, error) { return secretA, nil }}
+	req := ResumeRequest{SourceMachine: "vm-a", ConversationID: "tab-src", Provider: "claude", Model: ModelRef{ID: "opus"}, WithoutFiles: true}
+	room.files[path][len(data)-1] ^= 1
+	if _, bad := dst.ResumeFrom(ctx, req); bad == nil || bad.Code != CodeBadBundle {
+		t.Fatal("accepted corrupt snapshot")
+	}
+	_, _ = room.Put(ctx, path, data, "vm-a")
+	if _, bad := dst.ResumeFrom(ctx, req); bad != nil {
+		t.Fatal(bad)
+	}
+	if _, err := readSnapshot([]byte(binarySnapshot + "{}")); err == nil {
+		t.Fatal("accepted short header")
+	}
+	b := Bundle{V: BundleVersion, History: "12345"}
+	if b.validate(4) == nil || b.validate(5) != nil {
+		t.Fatal("wrong history limit")
+	}
+}
+
+func TestSnapshotOversizeHeader(t *testing.T) {
+	_, err := snapshotBytes(ResumeSnapshot{OpID: string(bytes.Repeat([]byte("a"), 1025))}, 1)
+	if err != errSnapshotTooLarge {
+		t.Fatalf("got %v", err)
 	}
 }

@@ -327,7 +327,7 @@ func build(cfg gate.Config) (*runtimeGate, error) {
 	if ref.c.agents != nil && ref.c.agents.gpt != nil {
 		// The relay the GPT proxy talks to: only that proxy, which holds this runtime's secret of it.
 		ref.c.agents.gpt.FastPane = ref.c.gptFastPane(&paneSessions{})
-		gptRelay := ref.c.agents.gpt.Relay()
+		gptRelay := ref.c.agents.gpt.AccountRelay()
 		routes = append(routes, gate.Route{
 			Match:   func(r *http.Request) bool { return strings.HasPrefix(r.URL.Path, providers.GPTRelayPath+"/") },
 			Handler: gptRelay,
@@ -445,6 +445,9 @@ func build(cfg gate.Config) (*runtimeGate, error) {
 			return nil
 		},
 		GPTModelsChanged: func() {
+			if st := codexLoginStore.Load(); st != nil {
+				syncCodexLoginProfiles(st)
+			}
 			if ref.c.agents != nil && ref.c.agents.gpt != nil {
 				ref.c.agents.gpt.RefreshModels()
 			}
@@ -502,6 +505,9 @@ func build(cfg gate.Config) (*runtimeGate, error) {
 	configureBrowserSecrets(d, ref.c)
 	f.Add(agentBrowserLoginRoutes(d, browserAccess)...)
 	f.Add(retiredAgentBrowserDesktopRoute())
+	if ref.c.agents != nil {
+		d.ClaudeLive = ref.c.agents.options.ClaudeLive
+	}
 	ref.c.v2d = &d
 	d.RefreshMachine = func() {
 		if v := ref.c.v2.Load(); v != nil && v.machine != nil {
@@ -580,6 +586,34 @@ func build(cfg gate.Config) (*runtimeGate, error) {
 	f.Add(updateRoutes(d, checker, checkOn, self)...)
 	f.Add(machineCheckRoutes(d, self)...)
 	f.Add(agentCLIRoutes(d)...)
+	f.Add(connectRoutes(d, func(session string) string {
+		for _, t := range ref.c.store.WorkspaceTabs() {
+			if t.Tab.String("sessionName") == session {
+				return t.Tab.String("cwd")
+			}
+		}
+		return ""
+	}, connectChats{
+		record: func(conv string) (wire.Conversation, bool) {
+			if v := ref.c.v2.Load(); v != nil {
+				return v.rt.Record(conv)
+			}
+			return wire.Conversation{}, false
+		},
+		convOf: func(session string) string {
+			if v := ref.c.v2.Load(); v != nil {
+				return v.rt.ConvOfSession(session)
+			}
+			return ""
+		},
+		relaunch: func(ctx context.Context, conv string) error {
+			v := ref.c.v2.Load()
+			if v == nil {
+				return errors.New("чаты ещё не готовы")
+			}
+			return v.rt.Relaunch(ctx, conv)
+		},
+	})...)
 	if launchEnvUndeclared(os.Getenv, os.LookupEnv) {
 		agent.Log("warn", "the reserved launch variables of this deployment are not set: a provider's launch is checked against harnessly's own only",
 			agent.F{K: "variable", V: extproviders.ReservedPrefixesEnv})
@@ -766,6 +800,7 @@ func run(ctx context.Context, cfg gate.Config) error {
 	// A GPT switch left on brings its proxy up again.
 	if a := f.core.c.agents; a != nil && a.gpt != nil {
 		a.gpt.Resume()
+		a.gpt.ResumeAccounts()
 		defer a.gpt.Close()
 	}
 	terms := f.terms

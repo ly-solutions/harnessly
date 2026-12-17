@@ -1,5 +1,9 @@
 # Routines: recurring agent tasks
 
+See [Automation definitions v1 / Автоматизации](routine-workflow.md) for capability discovery,
+workflow and model selection, event filters, script execution and revision-safe changes. The legacy
+routine fields below remain supported.
+
 A routine is a task of a person that the hub runs again and again: «каждый понедельник присылай аналитику», «каждое
 утро дайджест в файл новой версией», «следи за выкатом и пиши, если упал». The person asks in words; the agent in the
 chat makes the routine (`harnessly routine create` or the `routine_create` tool); the hub keeps it, starts each run on
@@ -141,11 +145,12 @@ link, served where `conversations.start` is) and reads the decision from what it
 - anything else, or the timeout, is the gate's failure: the run fails as a run that did not start, and three in a row
   pause the routine.
 
-A run the gate let sleep starts no chat and ends `skipped`: it is not in the lists, the feed or the daily cap, and is
-dropped after three days (the schedule keeps it that long so as not to take the slot again). Only the counts move:
-`gateCounts: {checks, wakes, lastAt}` on the rule. `state`, when given, replaces the memory either way; `message` goes
-into the run's prompt under «Что нашло предусловие». A run by hand or by a signal is not gated. A machine whose agent
-does not know gates yet runs the routine as before.
+A closed gate produces a `skipped` history entry without creating a chat, consuming daily quota or posting
+to the feed. The hub retains these entries for three days and shows the latest twelve marks on each task.
+The rule keeps `gateCounts` with `checks`, `wakes` and `lastAt`. A returned `state` replaces its memory.
+On wake the runner receives `message`. A manual run or an explicit fire signal bypasses the legacy
+shell gate. For an automatic run the hub stops before launching the agent if its machine cannot
+evaluate the gate. Upgrade that machine before retrying.
 
 ```sh
 harnessly routine create --name "Новые заказы" --cron "*/10 * * * *" --words "каждые 10 минут" \

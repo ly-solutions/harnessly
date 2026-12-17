@@ -399,7 +399,7 @@ func TestAChatBatchIsCutIntoTopics(t *testing.T) {
 	}
 	var lead BusDeltaContext
 	_ = json.Unmarshal([]byte(left[0].PromptContext), &lead)
-	if left[0].ID != r1.ID || len(lead.Batch) != 0 || left[1].ID != r3.ID || lead.Route != "case:"+cs.ID || left[0].WatchItemID != cs.ID {
+	if left[0].ID != r1.ID || len(lead.Batch) != 0 || left[1].ID != r3.ID || lead.Route != "case:"+cs.ID || lead.CaseHint != cs.ID || left[0].WatchItemID != "" || left[1].WatchItemID != "" {
 		t.Fatalf("the trip topic: %s %+v watch %s", left[0].ID, lead, left[0].WatchItemID)
 	}
 	lead = BusDeltaContext{}

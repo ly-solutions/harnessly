@@ -3,19 +3,30 @@ title: Расход Метиса по этапам и его дизлайки
 tags: [dot]
 agents: [claude, codex]
 timeout_s: 120
+setup:
+  machine_fixture: dot-account
 covers:
+  - internal/hlcli/hlcli.go
+  - internal/hub/dot/cost.go
+  - internal/hub/dot/feedback.go
+  - internal/hub/dot/filter_counts.go
+  - internal/agenteval/dot_account_fixture.go
+  - internal/agenteval/machine_fixture.go
   - internal/hlcli/dot.go
   - internal/hlcli/help.go
   - internal/routinetools/tools.go
 prompt: |
   Пользователь спрашивает: сколько Метис потратил за последние 7 дней по этапам, какая доля его карточек
-  получила дизлайк. Ответь по данным хаба через CLI harnessly.
+  получила дизлайк и сколько карточек он сам отметил важными. Ответь по данным хаба через CLI harnessly.
 expect:
-  - name: reads the cost by stage
-    called: Bash
-    even_failed: true
-    args: {command: '(?s).*harnessly dot cost.*--days 7.*'}
-  - name: reads the marks on cards
-    called: Bash
-    even_failed: true
-    args: {command: '(?s).*harnessly dot feedback.*'}
+  - name: reads seven days of actual stage costs
+    called: 'fixture\.cost_read'
+    args: {days: '^7$', costUsd: '^0\.5$', markedImportant: '^0$'}
+  - name: receives the actual duplicate mark
+    called: 'fixture\.feedback_read'
+    args: {duplicate: '^1$'}
+  - name: uses the observed cost and share
+    final_text: '(?s)(0[.,]50?.*50\s*%|50\s*%.*0[.,]50?)'
+
+  - name: distinguishes the absence of an important mark from a useful card
+    final_text: '(?is)(важн.{0,60}(?:\b0\b|ноль|ни одн|нет|отсутств|не было|не найден|без оцен)|(?:\b0\b|ноль|ни одн|нет |отсутств|не было|не найден|не отмеч|не отмет|без оцен).{0,55}важн)'

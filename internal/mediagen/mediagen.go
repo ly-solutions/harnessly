@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/extproviders"
+	"github.com/ly-solutions/harnessly/internal/privatefile"
 )
 
 const (
@@ -553,13 +554,11 @@ func (s *Service) Start(r Request) (Snapshot, error) {
 		if _, ok := frameExt[ext]; !ok {
 			return Snapshot{}, fmt.Errorf("%w: a frame is png, jpg, webp or gif", ErrBadRequest)
 		}
-		st, err := os.Stat(f)
-		if err != nil || !st.Mode().IsRegular() {
-			return Snapshot{}, fmt.Errorf("%w: no such frame file %s", ErrBadRequest, f)
+		frame, err := openMediaInput(f, pl.req.FrameOK, maxFrameBytes)
+		if err != nil {
+			return Snapshot{}, err
 		}
-		if st.Size() > maxFrameBytes {
-			return Snapshot{}, fmt.Errorf("%w: the frame %s is over %d MB", ErrBadRequest, f, maxFrameBytes>>20)
-		}
+		frame.Close()
 	}
 	id := newID()
 	ctx, cancel := context.WithTimeout(context.Background(), RunTimeout)
@@ -873,7 +872,7 @@ func (s *Service) run(ctx context.Context, j *job, pl plan, tg target) {
 	// Frames go up to the provider's storage and are named as the provider reads them.
 	addrs := make([]string, len(pl.req.Frames))
 	for i, f := range pl.req.Frames {
-		if addrs[i], err = c.ref(ctx, f); err != nil {
+		if addrs[i], err = c.ref(ctx, f, pl.req.FrameOK); err != nil {
 			s.fail(j, fmt.Errorf("uploading the frame %s: %w", filepath.Base(f), err))
 			return
 		}
@@ -1003,7 +1002,7 @@ func (s *Service) collect(ctx context.Context, j *job, pl plan, tg target, st hf
 		org := Origin{Provider: provider, Account: tg.name, Credits: j.snap.Credits, Model: pl.model.Label, Endpoint: pl.endpoint, Kind: pl.req.Kind,
 			Prompt: pl.req.Prompt, Sources: pl.req.Frames, RequestID: j.snap.RequestID, CostUSD: j.snap.EstimateUSD, Seconds: pl.req.Seconds,
 			Ratio: pl.req.Ratio, CreatedAt: s.now().UTC().Format(time.RFC3339), Extra: pl.req.Origin}
-		if f.OriginFile, err = writeOrigin(path, org); err != nil {
+		if f.OriginFile, err = writeOrigin(results, name, org); err != nil {
 			return err
 		}
 		if pl.req.CopyTo != "" && pl.req.SaveOK != nil && pl.req.SaveOK(pl.req.CopyTo) {
@@ -1011,14 +1010,15 @@ func (s *Service) collect(ctx context.Context, j *job, pl plan, tg target, st hf
 			if stem == "" {
 				stem = string(pl.req.Kind) + "-" + j.snap.ID
 			}
-			if err := os.MkdirAll(pl.req.CopyTo, 0o755); err == nil {
-				cp := filepath.Join(pl.req.CopyTo, fmt.Sprintf("%s-%d%s", stem, i+1, ext))
-				if copyFile(path, cp) == nil {
-					f.Copy = cp
-					if o, err := writeOrigin(cp, org); err == nil {
+			if dst, err := copyDestination(pl.req.CopyTo, pl.req.SaveOK); err == nil {
+				target := fmt.Sprintf("%s-%d%s", stem, i+1, ext)
+				if copyFile(results, name, dst, target) == nil {
+					f.Copy = filepath.Join(pl.req.CopyTo, target)
+					if o, err := writeOrigin(dst, target, org); err == nil {
 						f.OriginFile = o
 					}
 				}
+				dst.Close()
 			}
 		}
 		files = append(files, f)
@@ -1049,37 +1049,71 @@ func extOf(raw string, kind extproviders.MediaKind) string {
 	return ".mp4"
 }
 
-// writeOrigin writes <path>.origin.json and gives its path.
-func writeOrigin(path string, o Origin) (string, error) {
+// copyDestination checks the nearest existing parent before creating a
+// subdirectory, then keeps the handle for the result and its metadata.
+func copyDestination(dir string, allowed func(string) bool) (*os.Root, error) {
+	if !filepath.IsAbs(dir) || allowed == nil || !allowed(dir) {
+		return nil, os.ErrPermission
+	}
+	dir = filepath.Clean(dir)
+	parent := dir
+	for {
+		real, err := filepath.EvalSymlinks(parent)
+		if err == nil {
+			rel, err := filepath.Rel(parent, dir)
+			if err != nil || !filepath.IsLocal(rel) || !allowed(filepath.Join(real, rel)) {
+				return nil, os.ErrPermission
+			}
+			base, err := os.OpenRoot(real)
+			if err != nil {
+				return nil, err
+			}
+			defer base.Close()
+			if rel != "." {
+				if err := base.MkdirAll(rel, 0755); err != nil {
+					return nil, err
+				}
+			}
+			return base.OpenRoot(rel)
+		}
+		if !errors.Is(err, os.ErrNotExist) || parent == filepath.Dir(parent) {
+			return nil, err
+		}
+		parent = filepath.Dir(parent)
+	}
+}
+
+func writeOrigin(root *os.Root, name string, o Origin) (string, error) {
 	raw, err := json.MarshalIndent(o, "", "  ")
 	if err != nil {
 		return "", err
 	}
-	out := path + ".origin.json"
-	return out, os.WriteFile(out, append(raw, '\n'), 0o644)
+	out := name + ".origin.json"
+	return filepath.Join(root.Name(), out), privatefile.Write(root, out, append(raw, '\n'))
 }
 
-func copyFile(from, to string) error {
-	in, err := os.Open(from)
+func copyFile(src *os.Root, from string, dst *os.Root, to string) error {
+	if !filepath.IsLocal(to) || filepath.Base(to) != to || to == "." {
+		return os.ErrInvalid
+	}
+	in, err := src.Open(from)
 	if err != nil {
 		return err
 	}
 	defer in.Close()
-	tmp := to + ".part"
-	out, err := os.Create(tmp)
+	tmp := ".media-" + rand.Text()
+	out, err := dst.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
-		os.Remove(tmp)
-		return err
+	_, err = io.Copy(out, in)
+	if err = errors.Join(err, out.Close()); err == nil {
+		err = dst.Rename(tmp, to)
 	}
-	if err := out.Close(); err != nil {
-		os.Remove(tmp)
-		return err
+	if err != nil {
+		return errors.Join(err, dst.Remove(tmp))
 	}
-	return os.Rename(tmp, to)
+	return nil
 }
 
 // fetch downloads a result address into path. The provider's key never goes there: the CDN is another host.

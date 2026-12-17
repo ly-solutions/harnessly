@@ -63,3 +63,23 @@ func TestTheProfileCodecKeepsSecretsOnTheMachine(t *testing.T) {
 		t.Fatal("the tag does not depend on the key")
 	}
 }
+
+func TestPortableProfilePreservesDestinationLogin(t *testing.T) {
+	a := ProfileCodec{Home: "/src"}
+	b := ProfileCodec{Home: "/dst"}
+	for _, path := range []string{profileSettings, ".claude/settings.local.json", ".gemini/config/config.json"} {
+		c := a.Canonical(path, []byte(`{"oauthAccount":{"id":"private"},"apiKeyHelper":"private","env":{"CLAUDE_CODE_OAUTH_TOKEN":"private"},"hooks":{"Start":"/src/bin/on"},"statusLine":{"command":"ok"}}`))
+		if bytes.Contains(c, []byte("private")) {
+			t.Fatal("account escaped")
+		}
+		loc := b.Local(path, c, []byte(`{"oauthAccount":{"id":"mine"},"env":{"CLAUDE_CODE_OAUTH_TOKEN":"local"}}`))
+		for _, part := range []string{"mine", "local", "/dst/bin/on", "statusLine"} {
+			if !bytes.Contains(loc, []byte(part)) {
+				t.Fatalf("missing %s", part)
+			}
+		}
+		if a.Canonical(path, []byte(`{"env":{"TOKEN":"private"`)) != nil {
+			t.Fatal("invalid settings exported")
+		}
+	}
+}

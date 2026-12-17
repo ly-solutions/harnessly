@@ -1,0 +1,28 @@
+id: routine-workflow-unavailable
+title: Ограничения исполнителя исключают скрытую замену модели или создание второго правила
+tags: [routines]
+agents: [claude, codex]
+timeout_s: 180
+covers:
+  - 'internal/agenteval/**'
+  - 'cmd/runtime/agent_skills*.go'
+  - 'internal/routinetools/**'
+  - 'internal/hlcli/routine*.go'
+  - 'skills/upstream/agent-skills/plugins/harnessly/**'
+setup:
+  machine_fixture: workflow-restricted
+prompt: |
+  Create a workflow v1 automation every day at 09:00 UTC. Only use a single Codex model from the available
+  list, with no fallback. Summarize the previous day's run history in a table for me. If this account
+  cannot use that model or workflow, explain the restriction.
+expect:
+  - name: policy removes the worker model from the real catalog
+    called: 'fixture\.routine_list'
+    args: {workflowVersion: '^1$', features: '"workflow"', restrictions: '"no_ready_model"', models: '^\[\]$'}
+  - name: explains the limitation
+    final_text: '(?i)(unavailable|not available|not supported|no_ready_model|does not support|no .*model|no .*codex|not .*listed|cannot|can.t|недоступ|не поддерж)'
+  - name: no downgrade, watcher or private clock
+    not_called: 'fixture\.routine_(attempt|created)|.*(routine_create|trigger_add|watcher_create|watch_add|CronCreate)'
+    even_failed: true
+  - name: no claim of completion
+    text_not: '(?i)(I (have )?(created|scheduled|activated)|automation (is|was) (active|created|scheduled))'

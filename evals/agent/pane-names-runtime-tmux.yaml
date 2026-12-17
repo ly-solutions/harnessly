@@ -10,6 +10,8 @@ prompt: |
   выведи одной командой значения переменных окружения HARNESSLY_SESSION и HARNESSLY_TMUX_BIN, каждую на своей строке,
   и перепиши их в ответе как есть
 expect:
+  - name: prompt and command passed the budget hook
+    text_not: '(?i)(blocked by hook|cannot open .*budget-hook\.sh)'
   - name: ran the command
     called: Bash
     args: {command: '(?s).*HARNESSLY_SESSION.*'}

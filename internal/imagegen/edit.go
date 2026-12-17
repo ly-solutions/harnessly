@@ -14,7 +14,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
+
+	"github.com/ly-solutions/harnessly/internal/mediainput"
 )
 
 // Editing a picture: a job can start from a picture instead of a blank page. Codex's image tool takes no mask, so what
@@ -189,49 +190,18 @@ func stageSource(r Request, work string) (string, []byte, error) {
 	return dst, raw, nil
 }
 
-// openChecked opens a picture and only then checks it, by where the opened file really is: nothing swapped in along the
-// path after the check can change what is read. O_NONBLOCK: a FIFO in its place must not hang the job. A system with no
-// /proc (a Mac, for a developer) resolves the path and holds the opened file to the one found there.
+// openChecked rechecks the resolved picture on the descriptor used for decoding.
 func openChecked(path string, ok func(string) bool) (*os.File, os.FileInfo, error) {
-	if ok == nil {
-		return nil, nil, errors.New("refused")
-	}
-	in, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	in, err := mediainput.Open(path, func(real string) bool { return ok != nil && isPicture(real) && ok(real) }, maxSource)
 	if err != nil {
 		return nil, nil, err
 	}
 	st, err := in.Stat()
-	if err == nil && !st.Mode().IsRegular() {
-		err = errors.New("not a file")
-	}
-	var real string
-	if err == nil {
-		real, err = openedPath(in, st, path)
-	}
-	if err == nil && (!isPicture(real) || !ok(real)) {
-		err = errors.New("refused")
-	}
 	if err != nil {
 		in.Close()
 		return nil, nil, err
 	}
 	return in, st, nil
-}
-
-func openedPath(in *os.File, st os.FileInfo, path string) (string, error) {
-	real, err := os.Readlink(fmt.Sprintf("/proc/self/fd/%d", in.Fd()))
-	if err == nil {
-		return real, nil
-	}
-	real, err = filepath.EvalSymlinks(path)
-	if err != nil {
-		return "", err
-	}
-	at, err := os.Stat(real)
-	if err != nil || !os.SameFile(st, at) {
-		return "", errors.New("not the file that was found")
-	}
-	return real, nil
 }
 
 func decodeBounded(raw []byte, what string) (image.Image, error) {

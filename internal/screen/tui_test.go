@@ -77,6 +77,11 @@ func TestIsBusy(t *testing.T) {
 		{"effort applied", fixture(t, "claude-effort-applied.txt"), false},
 		{"model confirmation", fixture(t, "claude-switch-model-confirm.txt"), false},
 		{"codex working", "• Working (3s • esc to interrupt)", true},
+		{"codex narrow", "• Planning initial UI prototype (2m 01s • …\n› Ask Codex to do anything", true},
+		{"codex narrow terminal wait", "• Waiting for background terminal (5m 11s …", true},
+		{"codex partial hint", "• Working (8s • esc to int…", true},
+		{"codex finished", "• Ran tests (2m 01s)\n› Ask Codex to do anything", false},
+		{"codex output", "• Ran tests (8s • failed…", false},
 		// Claude 2.1.310 compacting (real captures). At 40 columns the footer has no "esc to interrupt": the
 		// spinner of two words is all that says busy.
 		{"compacting", StripANSI(fixture(t, "claude-2.1.310-compacting.ansi.txt")), true},
@@ -180,5 +185,25 @@ func TestReadForCommandRunner(t *testing.T) {
 	}
 	if CountEffortSet("Ultracode on (this session only): dynamic workflows on every task.") != 1 {
 		t.Error("ultracode is an applied effort")
+	}
+}
+
+func TestClaudeRetry(t *testing.T) {
+	for _, tc := range []struct {
+		plain, reason string
+		attempt       int
+	}{
+		{"✻ Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED) · retrying… · attempt 3/10", "refused", 3},
+		{"✻ Request timed out · retrying… · attempt 4/10", "timeout", 4},
+		{"✽ 503 Service Unavailable · Retrying in 2s · attempt 5/10", "request", 5},
+		{"✽ Connection refused\n(ECONNREFUSED) · retrying…\n· attempt 3/10", "refused", 3},
+		{"❯ retrying… · attempt 1/10", "", 0},
+		{"✻ retrying… · attempt 11/10", "", 0},
+		{"✻ retrying… · attempt 1/10\n✻ Thinking… (2s)", "", 0},
+	} {
+		reason, attempt, total := ClaudeRetry(tc.plain)
+		if reason != tc.reason || attempt != tc.attempt || attempt != 0 && (total != 10 || !IsBusy(tc.plain)) {
+			t.Errorf("%q: %s %d/%d", tc.plain, reason, attempt, total)
+		}
 	}
 }

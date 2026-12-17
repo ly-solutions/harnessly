@@ -1,8 +1,7 @@
-// The policy side of egress is the one rule for what leaves a machine over HTTP on behalf of apps and Connections inside a
-// company network (item 10): the company's root certificates, the proxy with its exceptions, a client
-// certificate for mutual TLS, and the internal host names that may be private. One policy, one transport builder, and
-// one way to say why a call was refused.
-
+// Package egress is the one rule for what leaves a machine over HTTP on behalf of apps and Connections inside a company
+// network (item 10): the company's root certificates, the proxy with its exceptions, a client certificate for
+// mutual TLS, and the internal host names that may be private. One policy, one transport builder, and one way to say
+// why a call was refused.
 package egress
 
 import (

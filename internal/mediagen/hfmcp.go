@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -285,7 +284,7 @@ func (m *hfMCP) roles(ctx context.Context, model string) []string {
 	return out
 }
 
-func (m *hfMCP) ref(ctx context.Context, frame string) (string, error) {
+func (m *hfMCP) ref(ctx context.Context, frame string, allowed func(string) bool) (string, error) {
 	if isURL(frame) {
 		data, text, err := m.do(ctx, "media_import_url", map[string]any{"url": frame, "type": "image"}, "importing the frame")
 		if err != nil {
@@ -300,7 +299,7 @@ func (m *hfMCP) ref(ctx context.Context, frame string) (string, error) {
 	if ct == "" {
 		return "", errors.New("a frame is png, jpg, webp or gif")
 	}
-	body, err := os.ReadFile(frame)
+	body, err := inputBytes(frame, allowed, maxFrameBytes)
 	if err != nil {
 		return "", err
 	}

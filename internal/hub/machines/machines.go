@@ -84,6 +84,8 @@ type Deps struct {
 	// Features says whether an organization has a feature on. nil: every feature is off, which keeps the resources,
 	// load and operations of a machine dark (docs/hub/machines-resources.md).
 	Features FeatureGate
+	// The exact gates used by the workspace and the environment API.
+	FleetFeatures, EnvFeatures FeatureGate
 }
 
 // EnvSink keeps a machine's environment list current (internal/hub/env).
@@ -185,13 +187,14 @@ type Service struct {
 	tbotJoin  TbotJoinSink
 	apns      APNsSink
 	// automations takes the report of a conversation an automation run started (nil: automations are off).
-	automations AutomationsSink
-	history     HistorySink
-	sources     SourcesSink
-	prov        provider.Provider
-	pub         Publisher
-	gate        FeatureGate
-	acc         *machaccess.Checker
+	automations                AutomationsSink
+	history                    HistorySink
+	sources                    SourcesSink
+	prov                       provider.Provider
+	pub                        Publisher
+	gate                       FeatureGate
+	fleetFeatures, envFeatures FeatureGate
+	acc                        *machaccess.Checker
 
 	// res is the state of the resources and operations side (resources.go).
 	res resState
@@ -211,6 +214,7 @@ type Service struct {
 // New makes the service.
 func New(d Deps) *Service {
 	s := &Service{cfg: d.Config, db: d.DB, auth: d.Auth, spaces: d.Spaces, reg: d.Reg, events: d.Spaces.Events(), tickets: d.Tickets, lim: d.Limiter, log: d.Log, now: d.Now, revoked: d.OnRevoked, usage: d.Usage, budget: d.Budget, env: d.Env, design: d.Design, projects: d.Projects, slot: d.NoticeSlot, docs: d.Docs, proposals: d.Proposals, tbotJoin: d.TbotJoin, apns: d.APNs, automations: d.Automations, history: d.History, sources: d.Sources, prov: d.Provider, pub: d.Publisher, gate: d.Features, notice: d.Notice}
+	s.fleetFeatures, s.envFeatures = d.FleetFeatures, d.EnvFeatures
 	s.res.init()
 	if s.now == nil {
 		s.now = time.Now
@@ -266,6 +270,11 @@ func (s *Service) Mount(mux *http.ServeMux) {
 	mux.Handle("POST /api/machines/{machineId}/preflight", g.Machine(tenant.Owner, s.rerunPreflight))
 	mux.Handle("POST /api/machines/{machineId}/owner", g.Machine(tenant.Owner, s.assignOwner))
 	mux.Handle("POST /api/machines/{machineId}/accept", g.Machine(tenant.Member, s.accept))
+
+	mux.Handle("GET /api/me/workspace-access", s.auth.Require(s.workspaceAccess))
+	mux.Handle("POST /api/me/workspace-access", s.auth.Require(s.workspaceAccess))
+	mux.Handle("GET /api/me/admin-notifications", s.auth.Require(s.adminNotifications))
+	mux.Handle("POST /api/me/admin-notifications/read", s.auth.Require(s.adminNotifications))
 
 	s.mountOrg(mux)
 	s.mountProvision(mux)
@@ -550,7 +559,8 @@ func (s *Service) get(w http.ResponseWriter, r *http.Request, t *tenant.Ctx) err
 	if err != nil {
 		return err
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"machine": v, "setup": setup})
+	canTrust := v.Runtime == RuntimeNeedsTrust && s.spaces.Owner(r.Context(), t.Person.User.ID, m.SpaceID) == nil
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"machine": v, "setup": setup, "canTrust": canTrust})
 	return nil
 }
 
@@ -679,7 +689,9 @@ func (s *Service) open(w http.ResponseWriter, r *http.Request, t *tenant.Ctx) er
 		if !validRuntimePath(asked, m.ID) {
 			return httpx.Invalid("path", "Адрес должен быть внутри машины")
 		}
-		path = asked
+		// Keep the machine prefix server-owned even for a requested subpage.
+		prefix := "/m/" + m.ID
+		path = prefix + strings.TrimPrefix(asked, prefix)
 	}
 	target := path
 	if s.cfg.SubdomainMode() {

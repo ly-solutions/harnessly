@@ -317,6 +317,10 @@
 }
 
 /* ── The page on a screen: the status bar, the browser, the page between them ── */
+/* Clipped, not scrolled: a field focused in the page would otherwise scroll the phone's screen with it. */
+.hx-vparea:not([data-dev='fill']) :is(.hx-screen, .hx-vp, .hx-vp > .hx-site__frame:has(.hx-site__iframe)) {
+  overflow: clip;
+}
 .hx-vp:not([data-os='none']) {
   background: #fff;
 }
@@ -745,6 +749,95 @@
   height: 16px;
   border-radius: 4px;
   background: linear-gradient(135deg, #8b7cff, #5b4bdc);
+}
+/* The page ends above the glass: what stands at its foot is seen and pressed. The room under it wears the colour of the
+   page's foot, as Safari's does. */
+.hx-vp:has(> .hx-brf) {
+  padding-bottom: 82px;
+  background: var(--page-foot, #fff);
+}
+.hx-vp[data-bars='min']:has(> .hx-brf) {
+  padding-bottom: 54px;
+}
+/* The keyboard: the page above it is shorter by it. */
+.hx-kb {
+  z-index: 8;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  padding: 0 4px 30px;
+  background: #d1d4da;
+  color: #111;
+  user-select: none;
+  animation: hx-kb-in 260ms cubic-bezier(0.2, 0.9, 0.2, 1) backwards;
+}
+@keyframes hx-kb-in {
+  from {
+    transform: translateY(40%);
+    opacity: 0;
+  }
+}
+.hx-kb__head {
+  display: flex;
+  justify-content: flex-end;
+}
+.hx-kb__head button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 36px;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.hx-kb__keys {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  width: 100%;
+  max-width: 900px;
+  margin: 0 auto;
+}
+.hx-kb__row {
+  display: flex;
+  gap: 5px;
+}
+.hx-kb__row i {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  min-width: 0;
+  height: 43px;
+  border-radius: 6px;
+  background: #fff;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.28);
+  font-size: 20px;
+  font-style: normal;
+}
+.hx-kb__row i[data-wide='true'] {
+  flex: 1.5;
+  background: #b4b9c2;
+  font-size: 15px;
+}
+.hx-kb__row i[data-space='true'] {
+  flex: 5;
+}
+.hx-vparea[data-rot='true'] .hx-kb {
+  padding-bottom: 22px;
+}
+.hx-vparea[data-rot='true'] .hx-kb__head button {
+  height: 24px;
+}
+.hx-vparea[data-rot='true'] .hx-kb__keys {
+  gap: 6px;
+}
+.hx-vparea[data-rot='true'] .hx-vp:not([data-os='ipad']) .hx-kb__row i {
+  height: 30px;
+  font-size: 16px;
+}
+.hx-vp[data-os='ipad'] .hx-kb__row i {
+  height: 56px;
 }
 /* The home indicator, over everything; the old cases and the Duo have none. */
 .hx-navb {
@@ -1471,6 +1564,7 @@
   .hx-brt,
   .hx-brb,
   .hx-brf,
+  .hx-kb,
   .hx-vpscale > *,
   .hx-vp > * {
     animation: none !important;

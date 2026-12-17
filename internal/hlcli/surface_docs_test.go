@@ -65,6 +65,19 @@ func TestAgentSurfaceDocumentation(t *testing.T) {
 					if v := goString(n); cliFlagLiteral.MatchString(v) {
 						accepted[strings.TrimSuffix(v, "=")] = true
 					}
+				case *ast.AssignStmt:
+					// dotSearch adds flags to its parseFlags map only for graph searches.
+					for _, lhs := range n.Lhs {
+						index, ok := lhs.(*ast.IndexExpr)
+						if !ok {
+							continue
+						}
+						if id, ok := index.X.(*ast.Ident); ok && id.Name == "flags" {
+							if key := goString(index.Index); key != "" {
+								accepted["--"+key] = true
+							}
+						}
+					}
 				case *ast.SwitchStmt:
 					if file == "widget.go" {
 						if key, ok := n.Tag.(*ast.Ident); ok && key.Name == "key" {

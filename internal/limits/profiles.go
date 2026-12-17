@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -48,6 +49,8 @@ type Account struct {
 	Account string
 	// Credential is read when the request is made and never kept.
 	Credential func(ctx context.Context) (Credential, error)
+	// A renewed sign-in need not wait for the backoff of its old token.
+	LoginUpdated func() float64
 }
 
 // Key is the key of the account's entry.
@@ -106,6 +109,10 @@ func (c *ProfileCache) update(now float64, change func(entries map[string]Data))
 // Put stores an answer as the account's entry, whole: the vendor listed every window it has.
 func (c *ProfileCache) Put(a Account, data Data, now float64) error {
 	return c.update(now, func(entries map[string]Data) {
+		// A transcript can arrive while a poll is in flight, or be replayed after a restart.
+		if strings.HasPrefix(a.Profile, CodexLoginPrefix) && orZero(entries[a.Key()]["ts"]) > orZero(data["ts"]) {
+			return
+		}
 		next := copyObject(data)
 		next["profile"], next["account"] = a.Profile, a.Account
 		entries[a.Key()] = next
@@ -115,6 +122,9 @@ func (c *ProfileCache) Put(a Account, data Data, now float64) error {
 // Fail notes a failed request on the account's entry and keeps what it last answered; with forget, nothing of it.
 func (c *ProfileCache) Fail(a Account, message string, forget bool, now float64) error {
 	return c.update(now, func(entries map[string]Data) {
+		if strings.HasPrefix(a.Profile, CodexLoginPrefix) && orZero(entries[a.Key()]["ts"]) > now {
+			return
+		}
 		next := Data{"profile": a.Profile, "account": a.Account}
 		if prev := entries[a.Key()]; prev != nil && !forget {
 			next = copyObject(prev)
@@ -224,8 +234,14 @@ func (p *Profiles) Refresh(ctx context.Context) {
 		if prev := stored[a.Key()]; prev != nil {
 			at, failed := askedAt(prev)
 			wait := ProfileMinInterval
+			if v.Source == SourceCodexUsage {
+				wait = CodexUsageInterval
+			}
 			if failed {
 				wait = ProfileFailedInterval
+				if v.Source == SourceCodexUsage && a.LoginUpdated != nil && a.LoginUpdated() > at {
+					wait = 0
+				}
 			}
 			if now-at < wait.Seconds() {
 				continue

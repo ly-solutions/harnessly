@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ly-solutions/harnessly/internal/agent"
 	"github.com/ly-solutions/harnessly/internal/gate"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
+	"github.com/ly-solutions/harnessly/internal/panel"
 )
 
 // The person's routines — recurring agent tasks the hub schedules and runs (docs/hub/routines.md). The
@@ -60,8 +60,14 @@ func routinesCall(r *http.Request) (hubproto.RoutinesCall, bool) {
 	if p == "/api/cli/dot/sources" && r.Method == http.MethodPost {
 		return hubproto.RoutinesCall{Op: "dot_sources"}, true
 	}
+	if p == "/api/cli/dot/memory" && r.Method == http.MethodPost {
+		return hubproto.RoutinesCall{Op: "dot_memory"}, true
+	}
 	if p == "/api/cli/dot/graph" && r.Method == http.MethodPost {
 		return hubproto.RoutinesCall{Op: "dot_graph"}, true
+	}
+	if p == "/api/cli/chat/search" && r.Method == http.MethodPost {
+		return hubproto.RoutinesCall{Op: "chat_search"}, true
 	}
 	if p == "/api/cli/dot/watch" && r.Method == http.MethodPost {
 		return hubproto.RoutinesCall{Op: "watch_add"}, true
@@ -107,6 +113,84 @@ func routinesCall(r *http.Request) (hubproto.RoutinesCall, bool) {
 	return c, true
 }
 
+// The CLI finds its layout tab by tmux session. In v2 that tab can be replaced
+// on resume. Resolve it to the durable conversation ID before the hub saves it.
+func (v *v2Live) routineChat(tab string) string {
+	if v == nil || v.rt == nil || v.c == nil || v.c.cfg.Tmux == nil || v.rt.Has(tab) {
+		return tab
+	}
+	id, _ := v.rt.FindSession(func(session string) bool {
+		_, _, t, ok := v.c.cfg.Tmux.ParseSessionName(session)
+		return ok && t == tab
+	})
+	return id
+}
+
+func routineChatBody(raw json.RawMessage, resolve func(string) string) json.RawMessage {
+	var body, spec map[string]json.RawMessage
+	var tab string
+	if json.Unmarshal(raw, &body) != nil || json.Unmarshal(body["routine"], &spec) != nil ||
+		json.Unmarshal(spec["chatId"], &tab) != nil || tab == "" {
+		return raw
+	}
+	id := resolve(tab)
+	if id == "" || id == tab {
+		return raw
+	}
+	spec["chatId"], _ = json.Marshal(id)
+	next, err := json.Marshal(spec)
+	if err != nil {
+		return raw
+	}
+	body["routine"] = next
+	result, err := json.Marshal(body)
+	if err != nil {
+		return raw
+	}
+	return result
+}
+
+// A successful save, not a tool name in the transcript, invalidates the creating chat's
+// routines view. The persisted pane reload carries no rule ID, title or contents.
+// The page reads its own list, including on first visit when no intent is left.
+func routineCreated(d deps, call hubproto.RoutinesCall, caller string, status int, raw []byte) {
+	if call.Op != "create" || status < 200 || status >= 300 || d.ChatWork == nil {
+		return
+	}
+	var saved struct {
+		Routine struct {
+			ID      string
+			Routine struct{ ChatID string }
+		}
+	}
+	if json.Unmarshal(raw, &saved) != nil || saved.Routine.ID == "" {
+		return
+	}
+	chat := saved.Routine.Routine.ChatID
+	if chat == "" || (caller != "" && caller != chat) {
+		return
+	}
+	if caller == "" {
+		// The CLI attaches its current chat in the request; never route an unrelated response.
+		var request struct{ Routine struct{ ChatID string } }
+		if json.Unmarshal(call.Body, &request) != nil || request.Routine.ChatID != chat {
+			return
+		}
+	}
+	if live, ok := d.ChatWork().(interface{ routineChanged(string) }); ok {
+		live.routineChanged(chat)
+	}
+}
+
+func (v *v2Live) routineChanged(chat string) {
+	if v == nil || v.c == nil || v.c.intents == nil {
+		return
+	}
+	if tab := v.c.chatTab(chat); tab != "" {
+		v.c.intents.Add(tab, panel.Command{Kind: "open", Tab: "app", Target: "harnessly.routines", Auto: true, Reload: true}.JSON())
+	}
+}
+
 func routinesRoutes(d deps) []gate.Route {
 	return []gate.Route{{
 		Match: func(r *http.Request) bool { _, ok := routinesCall(r); return ok },
@@ -116,7 +200,7 @@ func routinesRoutes(d deps) []gate.Route {
 				return
 			}
 			call, _ := routinesCall(r)
-			if call.Op == "create" || call.Op == "update" || call.Op == "fire" || call.Op == "watch_add" || call.Op == "watchers" || call.Op == "dot_replay" || call.Op == "dot_replay_result" || call.Op == "dot_filter_report" || call.Op == "dot_cost" || call.Op == "dot_case" || call.Op == "dot_sources" || call.Op == "dot_graph" || call.Op == "dot_feedback" || call.Op == "dot_questions" {
+			if call.Op == "create" || call.Op == "update" || call.Op == "fire" || call.Op == "watch_add" || call.Op == "watchers" || call.Op == "dot_replay" || call.Op == "dot_replay_result" || call.Op == "dot_filter_report" || call.Op == "dot_cost" || call.Op == "dot_case" || call.Op == "dot_sources" || call.Op == "dot_graph" || call.Op == "dot_memory" || call.Op == "chat_search" || call.Op == "dot_feedback" || call.Op == "dot_questions" {
 				raw, err := io.ReadAll(io.LimitReader(r.Body, 200<<10))
 				if err != nil || !json.Valid(raw) {
 					peerJSON(w, http.StatusBadRequest, map[string]string{"error": "Тело задачи — JSON"})
@@ -124,11 +208,17 @@ func routinesRoutes(d deps) []gate.Route {
 				}
 				call.Body = raw
 			}
-			status, raw, err := agent.CallLocal(nil, d.DataDir, os.Getenv("RUNTIME_AGENT_TOKEN_HEADER"), agent.RoutinesRoute, call, routinesTimeout)
+			if call.Op == "create" && d.ChatWork != nil && strings.TrimPrefix(r.URL.Path, "/agents") == "/api/cli/routines" {
+				if live, ok := d.ChatWork().(*v2Live); ok {
+					call.Body = routineChatBody(call.Body, live.routineChat)
+				}
+			}
+			status, raw, err := relayRoutine(r.Context(), d.DataDir, os.Getenv("RUNTIME_AGENT_TOKEN_HEADER"), call)
 			if err != nil {
 				peerJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Регулярные задачи живут в хабе, а эта машина не подключена к нему: " + err.Error()})
 				return
 			}
+			routineCreated(d, call, "", status, raw)
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("Cache-Control", "no-store")
 			w.WriteHeader(status)

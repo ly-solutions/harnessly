@@ -66,6 +66,16 @@ describe('placeRequest: a request becomes the pane’s state', () => {
     expect(other.next.active).toBe('t1');
   });
 
+  it('keeps the active hub on agent opens of the same port, but allows clicks and other ports', () => {
+    const hub = place(empty, { kind: 'open', tab: 'browser', target: 'localhost:3000/docs/' }).next;
+    const ctx = { cwd: '/', busy: false, nextId: () => 'extra', fromAgent: true };
+    const request = { k: 'browser', target: '127.0.0.1:3000/other.html', reload: false } as const;
+    expect(placeRequest(hub, request, ctx).next).toBe(hub);
+    expect(placeRequest(hub, { ...request, target: '3000' }, ctx).next).toBe(hub);
+    expect(placeRequest(hub, request, { ...ctx, fromAgent: false }).next.tabs).toHaveLength(2);
+    expect(placeRequest(hub, { ...request, target: '3001' }, ctx).next.tabs).toHaveLength(2);
+  });
+
   it('the agent’s Chrome is one tab: asked again, it comes forward; a reload asks nothing', () => {
     const placed = place(empty, { kind: 'open', tab: 'agent-browser', auto: true });
     expect(placed.next).toEqual({ tabs: [{ id: 't1', kind: 'agent-browser' }], active: 't1', unread: [] });

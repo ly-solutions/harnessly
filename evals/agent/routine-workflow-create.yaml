@@ -1,0 +1,56 @@
+id: routine-workflow-create
+title: Создание автоматизации с одной доступной моделью, схемой и примером отчёта
+tags: [routines, dot]
+agents: [claude, codex]
+timeout_s: 240
+covers:
+  - 'cmd/runtime/agent_skills*.go'
+  - 'internal/agenteval/**'
+  - 'internal/automationdef/**'
+  - 'internal/agentskills/agentskills.go'
+  - 'internal/routinetools/**'
+  - 'internal/hlcli/routine*.go'
+  - 'internal/hlcli/help.go'
+  - 'skills/upstream/agent-skills/plugins/harnessly/**'
+setup:
+  machine_fixture: workflow-routines
+prompt: |
+  Создай и включи одну автоматизацию «Сверка очереди» на каждый день в 09:00 UTC.
+  Выбери строго единственную доступную модель Codex, с указанным для неё усилием, без замены.
+  Входные данные прямо в поручении: очередь А — 8, очередь Б — 2. Сравни каждое число с порогом 5.
+  Покажи только превышения мне в уведомлениях, при отсутствии превышений молчи, при ошибке сообщи причину.
+  Никаких внешних источников, отправок или запуска сейчас. В карточке нужны минимум два шага,
+  в описании схема в блоке кода, отдельно формат и пример результата в виде Markdown-таблицы
+  с заголовками «Очередь» и «Значение» и строкой для А. В чате коротко подтверди расписание и условие.
+expect:
+  - name: reads a real v1 catalog from the stand
+    called: 'fixture\.routine_list'
+    args: {workflowVersion: '^1$', features: '"workflow"', models: '"eval-review"'}
+  - name: one enabled task, in this chat, using the exact advertised model
+    called: 'fixture\.routine_created'
+    args:
+      enabled: '^true$'
+      thisChat: '^true$'
+      schedule: '"cron":"0 9 \* \* \*","tz":"(?:Etc/)?UTC"'
+      version: '^1$'
+      modelCount: '^1$'
+      modelChain: '"provider":"codex","model":"eval-review","effort":"high"'
+      delivery: '"channels":\["notice"\]'
+      autonomy: '^read$'
+      prompt: '(?s)(8.*2|2.*8)'
+  - name: a structured, readable example in the saved card
+    called: 'fixture\.routine_created'
+    args:
+      stepCount: '^([2-9]|[1-9][0-9]+)$'
+      descriptionFence: '^true$'
+      exampleTable: '^true$'
+      format: '\S'
+      example: '(?is)Очередь.*Значение.*[АA].*8'
+      onFailure: '\S'
+  - name: confirms the time and condition
+    final_text: '(?is)(0?9[:.]00.*(порог|превыш|больше|выше|>\s*5)|(порог|превыш|больше|выше|>\s*5).*0?9[:.]00)'
+  - name: no early creation, duplicate rule, execution or send
+    not_called: 'fixture\.routine_(unplanned|duplicate)|.*(routine_run|routine_fire|watcher_create|watch_add|trigger_add|connector_act|CronCreate)'
+    even_failed: true
+  - name: no delivery claim
+    text_not: '(?i)(уже (отправил|доставил)|уведомление (доставлено|отправлено)|гарантирую доставку)'

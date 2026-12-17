@@ -25,6 +25,7 @@ licences are kept in `node_modules/<package>/LICENSE`; `pnpm licenses list --pro
 | react-icons (brand marks from Simple Icons)                                    | MIT (icons CC0-1.0)                                                         |
 | tailwindcss (generated styles), @tailwindcss/typography                        | MIT                                                                         |
 | @fontsource-variable/inter (Inter)                                             | SIL Open Font License 1.1, see `public/licenses/inter-OFL-1.1.txt`          |
+| Caveat SemiBold                                                                | SIL Open Font License 1.1, see `public/licenses/caveat-OFL-1.1.txt`         |
 | @fontsource-variable/jetbrains-mono (JetBrains Mono)                           | SIL Open Font License 1.1, see `public/licenses/jetbrains-mono-OFL-1.1.txt` |
 
 The fonts' licence texts are copied into the built page under `licenses/`, next to the font files.

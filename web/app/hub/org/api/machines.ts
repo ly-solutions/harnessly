@@ -2,6 +2,8 @@
 // the live calls are `GET …/machines`, `PATCH /api/machines/{id}` (team, access), `POST …/restart`, `POST …/disable`,
 // `POST …/enable` (hub-architecture §2.11). Money is USD per week for usage and RUB per month for a server.
 
+import type { PendingMachine } from '../../../next/workspace-ui/access';
+
 export type MachineState = 'online' | 'idle' | 'offline' | 'disabled';
 
 /** What a machine is doing right now because someone asked it to (an action in flight, on the hub's side). */
@@ -48,6 +50,8 @@ export interface MachineManaged {
 }
 
 export interface OrgMachine {
+  /** A pending confirmation in the viewer's administrative feed. Never persisted with the machine list. */
+  trustRequest?: { requester?: string; reminder?: boolean; at: string };
   id: string;
   name: string;
   /** Whose it is; null for a shared one. */
@@ -132,6 +136,8 @@ export interface MachineAgent {
 
 /** What the machine's card shows beyond the list row (`GET /api/machines/{id}`: `machine` and `setup`). */
 export interface MachineSetup {
+  /** Explicitly allowed by the hub on this particular machine, independent of the organization role. */
+  canTrust?: boolean;
   /** Whether the hub opens the machine's page: `needs_trust` waits for someone to say the machine is theirs. */
   runtime: 'ready' | 'needs_trust' | 'blocked';
   agents: MachineAgent[];
@@ -254,6 +260,8 @@ export interface MovePlan {
 export type OwnerHistory = 'move' | 'keep';
 
 export interface MachinesApi {
+  /** Pending machines of their owner, even if another machine is ready. An id requests access. */
+  workspaceAccess(signal: AbortSignal, id?: string): Promise<PendingMachine[]>;
   /** A dry run: the plan of moving the machine to the tenant, nothing changes. */
   planMoveMachine(id: string, tenantId: string, teamId?: string): Promise<MovePlan>;
   /** Moves the machine to another tenant (the hub needs manage rights on both). */

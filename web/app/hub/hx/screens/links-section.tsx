@@ -104,7 +104,7 @@ export const LinksSection = () => {
         <>
           <div className="t-card viz-card dash-tile hd-card flat">
             {FIELDS.map((f) => (
-              <label key={f.key} className="set" data-busy={busy ? 'true' : undefined}>
+              <label key={f.key} className="set hd-link-field" data-busy={busy ? 'true' : undefined}>
                 <div>
                   <div className="hd-t">{f.label}</div>
                   <div className="hd-d">{f.hint}</div>
@@ -112,7 +112,8 @@ export const LinksSection = () => {
                 <div>
                   <input
                     className="inp"
-                    style={{ width: 280 }}
+                    style={{ width: 'min(280px, 100%)' }}
+                    disabled={busy}
                     value={form[f.key]}
                     maxLength={300}
                     placeholder={f.placeholder}

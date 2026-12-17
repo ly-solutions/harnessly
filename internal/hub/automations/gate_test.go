@@ -22,6 +22,7 @@ type gateLinks struct {
 	answer  func(call hubproto.GateCall) (hubproto.GateAnswer, error)
 	gates   []hubproto.GateCall
 	prompts []string
+	active  Report
 }
 
 func (g *gateLinks) Get(id string) *link.Link { return &link.Link{MachineID: id} }
@@ -37,7 +38,9 @@ func (g *gateLinks) Do(_ context.Context, _, op string, params any, _ time.Durat
 		}
 		return json.Marshal(ans)
 	case startOp:
-		g.prompts = append(g.prompts, params.(map[string]any)["prompt"].(string))
+		values := params.(map[string]any)
+		g.active = Report{RunID: values["runId"].(string), ResultToken: values["resultToken"].(string), Outcome: OutcomeOK, Summary: "checked"}
+		g.prompts = append(g.prompts, values["prompt"].(string))
 		return json.RawMessage(`{"conversationId":"c-1"}`), nil
 	}
 	return nil, errors.New("unexpected op " + op)
@@ -105,8 +108,14 @@ func TestGateKeepsTheAgentAsleepADayAndWakesItOnANewOrder(t *testing.T) {
 	if runs, _ := s.runs(ctx, "u1", rule.ID, 50); len(runs) != 0 {
 		t.Fatalf("skipped checks are listed as runs: %d", len(runs))
 	}
-	if views, _ := s.routineViews(ctx, "u1"); len(views) != 1 || len(views[0].Last) != 0 {
-		t.Fatalf("routine view shows skipped runs: %+v", views)
+	views, err := s.routineViews(ctx, "u1")
+	if err != nil || len(views) != 1 || len(views[0].Last) != 12 || views[0].Stats.Runs != 0 {
+		t.Fatalf("show last checks without counting model launches: %+v %v", views, err)
+	}
+	for _, entry := range views[0].Last {
+		if entry.Status != StatusSkipped || entry.Outcome != "" {
+			t.Fatalf("invalid check: %+v", entry)
+		}
 	}
 
 	orders = 1
@@ -180,8 +189,9 @@ func TestGateFailureAndAnOlderMachine(t *testing.T) {
 	c.at = c.at.Add(time.Minute)
 	out, _ = s.queueRun(ctx, rule, "mail:2", json.RawMessage(`{}`))
 	s.Dispatch(ctx)
-	if len(links.prompts) != 1 || statusOf(t, s, out.RunID).ConversationID == "" {
-		t.Fatalf("an older machine did not run the routine: %d", len(links.prompts))
+	run := statusOf(t, s, out.RunID)
+	if len(links.prompts) != 0 || run.ConversationID != "" || run.Status != StatusFailed || !strings.Contains(run.Error, "Предусловие не проверено") {
+		t.Fatalf("an older machine bypassed the prerequisite: %d starts, status %s", len(links.prompts), run.Status)
 	}
 }
 
@@ -215,6 +225,10 @@ func TestFireWithTextAndKey(t *testing.T) {
 		mux.ServeHTTP(rec, req)
 		return rec.Code
 	}
+	finish := func() {
+		t.Helper()
+		report(t, s, Run{ID: links.active.RunID}, links.active.ResultToken, links.active)
+	}
 	if code := fire("hfk_whatever", "x"); code != http.StatusForbidden {
 		t.Fatalf("no key set: %d", code)
 	}
@@ -228,6 +242,10 @@ func TestFireWithTextAndKey(t *testing.T) {
 	if code := fire(key.Key, `{"alerts":[{"labels":{"alertname":"DiskFull"}}]}`); code != http.StatusAccepted {
 		t.Fatalf("right key: %d", code)
 	}
+	if s.Dispatch(ctx) || len(links.prompts) != 1 {
+		t.Fatal("the queued alert overlapped the first run")
+	}
+	finish()
 	s.Dispatch(ctx)
 	if len(links.prompts) != 2 || !strings.Contains(links.prompts[1], "DiskFull") {
 		t.Fatalf("the alert's body did not reach the run: %v", links.prompts)
@@ -239,7 +257,11 @@ func TestFireWithTextAndKey(t *testing.T) {
 	if code := fire(key.Key, `{"text":"второй"}`); code != http.StatusAccepted {
 		t.Fatalf("text body: %d", code)
 	}
+	finish()
 	s.Dispatch(ctx)
+	if len(links.prompts) != 3 {
+		t.Fatalf("got %d starts", len(links.prompts))
+	}
 	if !strings.Contains(links.prompts[2], "второй") || strings.Contains(links.prompts[2], `"text"`) {
 		t.Fatalf("a JSON body with text gives the text: %s", links.prompts[2])
 	}

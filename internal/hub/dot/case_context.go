@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -19,7 +20,7 @@ import (
 // linked to it and where to read more (the «always» shelf of the three-shelves rule; the «on request» shelf is the
 // tools the card names, raw transcripts and someone else's private chats are never put there). After the report the
 // hub writes the evidence back: the event, its conversation, its sender and its keys become links of the bound case
-// and of every case the worker created or updated, so the next message of the same conversation lands in the same case.
+// and of every case the worker created or updated. A conversation is a retrieval hint only.
 // Cases are the person's watch items of kind case (one parent level, dot_watch_items.parent_id) and their links
 // (dot_item_links): no table of their own.
 
@@ -77,6 +78,15 @@ func caseEventOf(run WorkerRun) (caseEvent, bool) {
 				add(caseKey{RefPerson, src + ":" + strings.TrimSpace(b.Actor)})
 			}
 			text := b.Summary + " " + b.Facts["title"] + " " + b.Facts["text"] + " " + b.Facts["message"] + " " + b.Facts["subject"]
+			// Only an explicit object identifier may cross a service boundary. A
+			// customer, sender, chat or mailbox can contain many unrelated requests.
+			for _, f := range []struct{ field, kind string }{
+				{"order_id", KeyOrder}, {"orderId", KeyOrder}, {"entity_id", KeyEntity}, {"entityId", KeyEntity},
+			} {
+				if value := strings.TrimSpace(b.Facts[f.field]); value != "" {
+					add(caseKey{f.kind, value})
+				}
+			}
 			for _, r := range ExtractRefs(b.Ext + " " + b.Thread + " " + b.URL + " " + text) {
 				add(caseKey{RefIssue, r})
 			}
@@ -118,7 +128,7 @@ type caseHit struct {
 	score  int
 }
 
-// matchCases binds an event to the person's active cases by code: a strong hit shares a conversation, a tracker key
+// matchCases proposes context. A strong hit must share an object, e.g. a tracker key
 // or a link with the case (or its external ref is a key the event names); a weak one only shares rare words of the
 // headline. Strong hits come first; at most caseWeakHits weak ones follow.
 func matchCases(ev caseEvent, items []WatchItem) []caseHit {
@@ -160,6 +170,7 @@ func matchCases(ev caseEvent, items []WatchItem) []caseHit {
 			}
 		}
 		if ref := strings.TrimSpace(it.ExternalRef); ref != "" && (keyed[caseKey{RefIssue, strings.ToUpper(ref)}] || keyed[caseKey{RefURL, ref}]) {
+			h.strong = true
 			because("ссылка дела "+ref, 5)
 		}
 		for _, ln := range it.Links {
@@ -174,18 +185,19 @@ func matchCases(ev caseEvent, items []WatchItem) []caseHit {
 			if keyed[caseKey{kind, id}] {
 				switch kind {
 				case RefThread:
-					because("тот же разговор", 6)
+					because("тот же разговор", 1)
 				case RefPerson:
 					because("тот же человек", 1)
 				case RefIssue:
+					h.strong = true
 					because("та же задача "+id, 4)
-				default:
+				case RefURL, KeyOrder, KeyEntity:
+					h.strong = true
 					because("та же ссылка", 4)
 				}
 			}
 		}
-		if h.score >= 4 {
-			h.strong = true
+		if h.strong {
 			strong = append(strong, h)
 			continue
 		}
@@ -198,7 +210,7 @@ func matchCases(ev caseEvent, items []WatchItem) []caseHit {
 		if shared := sharedWords(words, rare); shared >= 2 {
 			because("похоже по словам", shared)
 			weak = append(weak, h)
-		} else if h.score > 0 { // only the same person
+		} else if h.score > 0 { // sender or conversation, not proof
 			weak = append(weak, h)
 		}
 	}
@@ -343,7 +355,10 @@ func formatCaseHits(hits []caseHit, items []WatchItem, now time.Time, mine bool)
 			sb.WriteString(caseCard(h, items, now))
 			continue
 		}
-		fmt.Fprintf(&sb, "Возможно связано (%s, проверь): [%s] %s — %s\n", strings.Join(h.why, ", "), h.item.ID, h.item.Title, caseActivity(h.item, now))
+		fmt.Fprintf(&sb, "Возможно связано (%s, проверь предмет до записи): [%s] %s — %s\n", strings.Join(h.why, ", "), h.item.ID, h.item.Title, caseActivity(h.item, now))
+		if slices.Contains(h.why, "тот же разговор") && h.item.Notes != "" {
+			fmt.Fprintf(&sb, "Подсказка из заметок, перепроверь: %s\n", clip(caseNotesShown(h.item.Notes), 180))
+		}
 	}
 	if mine {
 		sb.WriteString("Событие — собственное сообщение человека: это он сам написал, не чужое. Обещание в нём — его обещание, вопрос — его ожидание ответа, «мы решили» — решение. Пиши ему на «ты».\n")
@@ -503,11 +518,22 @@ func (s *Service) recordCaseEvidence(ctx context.Context, run WorkerRun, touched
 	for id := range touched {
 		targets[id] = true
 	}
-	if items, err := s.ListWatchItems(ctx, run.UserID); err == nil {
-		for _, h := range matchCases(ev, items) {
-			if h.strong {
-				targets[h.item.ID] = true
-			}
+	if run.WatchItemID != "" {
+		targets[run.WatchItemID] = true
+	}
+	bare := run
+	bare.WatchItemID = ""
+	for _, r := range s.routeCase(ctx, bare) {
+		if !r.soft {
+			targets[r.caseID] = true
+		}
+	}
+	// Multi-object summaries must not promote all their keys into every
+	// case. That creates transitive, unrelated "strong" matches next time.
+	objectCount := 0
+	for _, k := range ev.keys {
+		if k.kind == RefIssue || k.kind == RefURL || k.kind == KeyEntity || k.kind == KeyOrder {
+			objectCount++
 		}
 	}
 	if len(targets) == 0 {
@@ -522,6 +548,9 @@ func (s *Service) recordCaseEvidence(ctx context.Context, run WorkerRun, touched
 			}
 		}
 		for _, k := range ev.keys {
+			if (len(targets) > 1 || objectCount > 1) && k.kind != RefPerson && k.kind != RefThread && !have[k] {
+				continue
+			}
 			title := ""
 			if k.kind == RefThread {
 				title = ev.title

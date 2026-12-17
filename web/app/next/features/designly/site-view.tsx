@@ -1,11 +1,13 @@
 // An open design as the design draws it (.hx-site): a browser with the design's pages in tabs, its bar — history,
 // the address with the pages, the device and size, more — and the page itself in the chosen viewport, in a case when
 // the device has one. The page is the board on the machine's library server, opened in a preview slot of its own.
+import { journal } from '@/next/core/journal';
 import BoardFrames, { PROTOTYPE_FRAME_CAPACITY } from './board-frames';
 import { useLiveHint, useLiveMark } from '@/next/features/voice-live/live-mark';
 import { tourSignal } from '@/next/stores/tour';
 import { ChatTerminalSlotContext } from '@/next/features/terminal/chat-terminal';
 import {
+  DownloadRow,
   pageDownloads,
   projectDownloads,
   ProjectDownloadMenu,
@@ -34,6 +36,7 @@ import {
   BARS,
   BROWSER_NONE,
   browserOf,
+  insetsOf,
   canRotate,
   DEVICE_GROUP,
   deviceOf,
@@ -82,6 +85,8 @@ import {
   boardChat,
   boardErrorAck,
   boardErrorSink,
+  boardErrorWords,
+  readBoardIssue,
   personIsActing,
   readBoardError,
   type IBoardErrorSink,
@@ -98,10 +103,15 @@ import {
 import { useDomBridge } from '@/next/features/designly/use-dom-bridge';
 import TourAnchor, { TOUR_ANCHOR } from '@/next/features/tour/tour-anchor';
 import { useTourStep } from '@/next/features/tour/use-tour-step';
-import SiteLoader, { SiteHeld } from '@/next/features/designly/site-loader';
+import AppLaunch from '@/next/ui/app-launch';
+import { useFrameLaunch } from '@/next/ui/launch-window';
+import SiteLoader, { SiteHeld, SiteLoadError } from '@/next/features/designly/site-loader';
+import { askPageView, pageViewer, readBoardView, type TBoardView } from '@/next/features/designly/page-view';
+import { ALIVE, readAlive, useFrameAlive } from '@/next/features/designly/frame-alive';
 import { useFrameRetry } from '@/next/features/designly/frame-retry';
 import { loadStageOf, type ILoadProgress } from '@/next/features/designly/site-load';
 import { useSiteLoad } from '@/next/features/designly/use-site-load';
+import { useAnimSpeed } from '@/next/features/designly/anim-speed';
 import SiteTweaks from '@/next/features/designly/site-tweaks';
 import type { ISiteProps } from '@/next/features/designly/panel/use-site-props';
 import { tweakChanged } from '@/next/features/designly/tweaks';
@@ -120,11 +130,14 @@ import { standardFit } from '@/next/features/designly/site-zoom';
 import type { ConvId, MachineId } from '@/next/protocol/v2';
 import ImageActions, { type IImageOpen } from '@/next/features/designly/image-gen/image-actions';
 import { fileWriter } from '@/next/features/designly/image-gen/canvas';
-import { frameScale, screenBoxOf } from '@/next/features/designly/image-gen/image-act';
+import { IMAGE_ACT, frameScale, screenBoxOf } from '@/next/features/designly/image-gen/image-act';
+import { keepImageTips, readImageTips } from '@/next/features/designly/image-gen/image-tips';
 import Icon from '@/next/ui/icon';
 import { SheetGrip, SheetScrim, useSheetDrag } from '@/next/ui/sheet';
 import Swap from '@/next/ui/swap';
-import LoadFailed, { LOAD_FAILED_SIZE } from '@/next/ui/load-failed';
+import { createPortal } from 'react-dom';
+
+import { PhoneChatContext } from '@/next/features/designly/phone-chat';
 import { usePhone } from '@/next/ui/use-media';
 import { usePresence, usePresentFlag } from '@/next/ui/presence';
 import { t } from '@/next/i18n';
@@ -171,6 +184,8 @@ import '@/next/styles/site-bar.css';
 import '@/next/styles/design-devices.css';
 
 /** A board that loaded but did not say it is drawn (a failed script) leaves the loader after this long, ms. */
+/** How long after a phone's bars moved its page's scroll is not read as the person's. */
+const BARS_SETTLE_MS = 300;
 const DRAW_WAIT_MS = 8000;
 /** How long the board is waited for to give back the words of a block let go of. */
 const HAND_REPLY_MS = 1500;
@@ -259,7 +274,7 @@ export interface ISiteMode {
   /** «Версии» of the project beside the switch; absent where the project has no history to show. */
   versions?: { open: boolean; onToggle: () => void };
   /** «Назад» while editing: steps the project back through its history; it takes the place of «Версии». */
-  undo?: { back: () => void; busy: boolean };
+  undo?: { back: () => void; busy: boolean; disabledTip?: string };
 }
 
 export interface ISiteViewProps {
@@ -271,6 +286,11 @@ export interface ISiteViewProps {
   src: string | null;
   /** The board's last saved revision, shown under a thin «Открываем правку…» while the editing frame opens. */
   frameScope?: string;
+  guideStorageKey?: string;
+  onLoading?: (loading: boolean) => void;
+  onAvailability?: (available: boolean) => void;
+  repair?: 'sending' | 'working' | 'undelivered';
+  onBlockingIssue?: (path: string | null) => void;
   nextFrame?: string | null;
   heldSrc?: string | null;
   /** The same board at an address the slot lets in without a ticket (its cookie is set); the frames of «Обзор» use it. */
@@ -487,6 +507,10 @@ const usePop = () => {
   };
 };
 
+/** How long after a page is drawn it may still say its settings. */
+const TWEAKS_WAIT_MS = 1500;
+const NO_TWEAKS: ITweak[] = [];
+
 const useAreaSize = (ref: React.RefObject<HTMLElement | null>): ISize | null => {
   const [size, setSize] = useState<ISize | null>(null);
   useLayoutEffect(() => {
@@ -517,6 +541,13 @@ export interface ICommentsLayerSlot {
   anchors?: { store: IAnchorStore; set: (items: IAnchorItem[]) => void };
 }
 
+// A deliberate reload gets the Studio splash, not the creation guide. Keep the
+// iframe mounted so it can finish loading while the illustration is visible.
+const BoardReload = ({ loading }: { loading: boolean }) => {
+  const hold = useFrameLaunch('board', loading, true);
+  return loading || hold ? <AppLaunch app="designly" /> : null;
+};
+
 const SiteView = ({
   title,
   pages,
@@ -524,6 +555,11 @@ const SiteView = ({
   tab,
   src,
   frameScope,
+  guideStorageKey,
+  onLoading,
+  onAvailability,
+  repair,
+  onBlockingIssue,
   nextFrame,
   heldSrc = null,
   plainSrc = null,
@@ -573,6 +609,7 @@ const SiteView = ({
   const phone = usePhone();
   // A phone has one thin bar: back, the page, the mode, «…». The strip of tabs and what sits in it fold into «…».
   const compact = phone && !pane && !guest;
+  const phoneChat = useContext(PhoneChatContext);
   const memory = useViewMemory(memoryKey ?? null, viewSeed);
   const current = tabs.find((x) => x.id === tab) ?? tabs[0];
   const pagePath = current?.hist[current.hi] ?? null;
@@ -601,8 +638,16 @@ const SiteView = ({
   }
   const [browserId, setBrowserId] = useState<string | null>(memory.initial.browser);
   const [bars, setBars] = useState<TBars>(BARS.full);
+  const [typing, setTyping] = useState<{ key: string; kind: 'text' | 'num' | null } | null>(null);
+  const barsMoved = useRef(0);
+  const [answeredFor, setAnsweredFor] = useState<string | null>(null);
+  const [issue, setIssue] = useState<
+    (NonNullable<ReturnType<typeof readBoardIssue>> & { key: string }) | null
+  >(null);
+  const [reportedFor, setReportedFor] = useState<string | null>(null);
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
   // A board of the library says when it is drawn (tk:drawn, after lib-ready): its frame is loading until then.
+  const [buildingFor, setBuildingFor] = useState<string | null>(null);
   const [libReadyFor, setLibReadyFor] = useState<string | null>(null);
   const [drawnFor, setDrawnFor] = useState<string | null>(null);
   const [drawGaveUp, setDrawGaveUp] = useState<string | null>(null);
@@ -626,10 +671,12 @@ const SiteView = ({
   const [devTab, setDevTab] = useState<TDevTab>(DEV_TAB.console);
   const [devH, setDevH] = useState<number>(DEV_H.start);
   const [tweaksOpen, setTweaksOpen] = useState(false);
+  const [tweaksSettled, setTweaksSettled] = useState<string | null>(null);
   const [tweaksPos, setTweaksPos] = useState<IPoint | null>(null);
   /** What the board of a frame offered; a frame of another page (or a reloaded one) starts without. */
   const [offer, setOffer] = useState<{ key: string; controls: ITweak[] } | null>(null);
   const areaRef = useRef<HTMLDivElement>(null);
+  const [loaderHost, setLoaderHost] = useState<HTMLDivElement | null>(null);
   const sectionRef = useRef<HTMLElement>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const anchorsRef = useRef<HTMLDivElement>(null);
@@ -656,12 +703,6 @@ const SiteView = ({
   useEffect(() => {
     if (mode?.editing) tourSignal('site:edit');
   }, [mode?.editing]);
-  // A phone only looks: a design opened for editing there goes back to looking.
-  const leaveEdit = compact && mode?.editing === true && mode.action !== null && !mode.action.ask;
-  const toLooking = useEffectEvent(() => mode?.action?.onClick());
-  useEffect(() => {
-    if (leaveEdit) toLooking();
-  }, [leaveEdit]);
   // The switcher reads the page and the project; a project of one page is named once.
   const addrName = page?.name ?? title;
   // The full screen shows the page as «Адаптивно» does, over the whole box; the device chosen comes back after it.
@@ -710,6 +751,24 @@ const SiteView = ({
   const phoneBrowser = phoneUi ? browserOf(device, chrome ? browserId : BROWSER_NONE) : null;
   // A phone or a tablet touched: the page's hover is off and the pointer is a fingertip (the bridge, `tk:touch`).
   const touchOn = phoneView.touch && !full && canRotate(device);
+  // The field typed in on this load of the page, and the keyboard it brings up.
+  const keyboard =
+    phoneUi && !phone && phoneView.keyboard && typing?.key === `${src}#${reloadKey}` ? typing.kind : null;
+  // What the page is told of the phone round it: what lies over its edges.
+  const phoneWord = JSON.stringify({
+    type: 'tk:phone',
+    on: phoneUi,
+    insets: insetsOf({
+      os: phoneUi ? device.os : undefined,
+      kind: vp?.skin?.k === 'own' ? vp.skin.case : (device.case ?? 'none'),
+      framed: vp?.skin?.k === 'own' ? vp.skin.framed : vp?.skin != null,
+      rot: vp?.rot ?? false,
+      status: phoneStatus,
+      browser: phoneBrowser,
+      bars: phoneBrowser ? bars : BARS.full,
+      keyboard: keyboard !== null,
+    }),
+  });
   // «Обзор» keeps room at the bottom for the field, or for a guest's list of comments.
   const ovwRoom = underField || guest !== undefined;
   // The pane's field over the pill keeps its own room in the area (site-pane.css).
@@ -873,16 +932,30 @@ const SiteView = ({
     if (view === FRAME_VIEW.any || (view === FRAME_VIEW.phone) === onPhone) return;
     pickDevice(view === FRAME_VIEW.phone ? LINK_PHONE : 'fill');
   };
+  // The agent shows the board in a phone or in a window (`design panel --view`): a device of that kind stays as it is.
+  const showView = (view: TBoardView) => {
+    if (full) return;
+    const onPhone = device.group === DEVICE_GROUP.phones;
+    if ((view === 'phone') !== onPhone) pickDevice(view === 'phone' ? LINK_PHONE : 'fill');
+  };
+  const latestView = useRef(showView);
   const latestFollow = useRef(followLink);
   const latestFrame = useRef(followFrame);
   useEffect(() => {
     latestFollow.current = followLink;
+    latestView.current = showView;
     latestFrame.current = followFrame;
   });
   /** A button on a picture of the page was pressed: the editor or the generator is open for it. */
   const [imageOpen, setImageOpen] = useState<IImageOpen | null>(null);
   const imagesOn = images !== undefined && guest === undefined;
   const latestImagesOn = useRef(imagesOn);
+  const [imageTips, setImageTips] = useState(readImageTips);
+  const latestImageTips = useRef(imageTips);
+  const showImageTips = (on: boolean) => {
+    keepImageTips(on);
+    setImageTips(on);
+  };
   // The keys of the page act on the latest of what they toggle (they listen once).
   const latestPick = useRef<() => void>(() => undefined);
   const latestInspect = useRef<() => void>(() => undefined);
@@ -894,6 +967,7 @@ const SiteView = ({
   useEffect(() => {
     latestStage.current = stage;
     latestImagesOn.current = imagesOn;
+    latestImageTips.current = imageTips;
     latestTourFrame.current = tourFrame;
     latestCommentAnchors.current = commentAnchors;
   });
@@ -907,7 +981,14 @@ const SiteView = ({
         section.dataset.scrolling = 'false';
       }, SCROLL_MS);
     }
+    // Bars that moved make the page taller or shorter, and it scrolls by itself at its end: that is nobody's scroll.
+    if (performance.now() - barsMoved.current < BARS_SETTLE_MS) {
+      track.current = { ...track.current, y, acc: 0 };
+      return;
+    }
+    const was = track.current.bars;
     track.current = trackScroll(track.current, y);
+    if (track.current.bars !== was) barsMoved.current = performance.now();
     setBars(track.current.bars);
   };
   const latestScroll = useRef(onPageScroll);
@@ -973,6 +1054,19 @@ const SiteView = ({
   useEffect(() => {
     latestTouch.current = touchOn;
   });
+  const latestPhone = useRef(phoneWord);
+  useEffect(() => {
+    latestPhone.current = phoneWord;
+  });
+  const sendPhone = () => {
+    const slot = slotOf();
+    slot?.frame.contentWindow?.postMessage(JSON.parse(latestPhone.current), slot.origin);
+  };
+  const hideKeyboard = () => {
+    setTyping(null);
+    const slot = slotOf();
+    slot?.frame.contentWindow?.postMessage({ type: 'tk:field-blur' }, slot.origin);
+  };
   const sendTouch = () => {
     const slot = slotOf();
     slot?.frame.contentWindow?.postMessage({ type: 'tk:touch', on: latestTouch.current }, slot.origin);
@@ -1133,7 +1227,12 @@ const SiteView = ({
   const sendImages = () => {
     const slot = slotOf();
     slot?.frame.contentWindow?.postMessage(
-      { type: 'tk:images', on: latestImagesOn.current, scale: frameScale(slot.frame) },
+      {
+        type: 'tk:images',
+        on: latestImagesOn.current,
+        scale: frameScale(slot.frame),
+        tips: latestImageTips.current,
+      },
       slot.origin,
     );
   };
@@ -1172,6 +1271,16 @@ const SiteView = ({
     const slot = slotOf();
     slot?.frame.contentWindow?.postMessage({ type: 'tk:tweak', name, value }, slot.origin);
   };
+  const animSpeed = useAnimSpeed();
+  const latestSpeed = useRef(animSpeed);
+  const sendSpeed = () => postBoard({ type: 'tk:anim-speed', rate: latestSpeed.current });
+  useEffect(() => {
+    latestSpeed.current = animSpeed;
+    // Before its script is up the board hears nothing: it is told at `lib-ready`.
+    if (libReadyFor === `${src}#${reloadKey}`) sendSpeed();
+    // sendSpeed reads the frame of this src.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [animSpeed]);
   const staged = stage !== undefined;
   /** The frame (its src and reload) whose board's own script said it was ready: it says so once, at its load. */
   const libFor = useRef<string | null>(null);
@@ -1183,7 +1292,10 @@ const SiteView = ({
     // The board's script picks blocks and wears the notes' looks for the stage, as the slot's bridge does.
     const toLib = () => {
       const now = latestStage.current;
-      frame.contentWindow?.postMessage(boardChat(!guest && latestBoardError.current !== undefined), origin);
+      frame.contentWindow?.postMessage(
+        { ...boardChat(!guest && latestBoardError.current !== undefined), issues: true },
+        origin,
+      );
       if (!now) return;
       frame.contentWindow?.postMessage({ type: 'tk:pick', on: now.pick }, origin);
       frame.contentWindow?.postMessage({ type: 'tk:hold', on: now.hold === true }, origin);
@@ -1199,6 +1311,15 @@ const SiteView = ({
     ping();
     const onMessage = (event: MessageEvent) => {
       if (!fromFrame(event, frame.contentWindow, origin)) return;
+      if (readAlive(event.data) === ALIVE.ok) {
+        setAnsweredFor(key);
+        return;
+      }
+      const notice = readBoardIssue(event.data);
+      if (notice !== undefined) {
+        if (!guest && latestBoardError.current) setIssue(notice ? { ...notice, key } : null);
+        return;
+      }
       const boardError = readBoardError(event.data);
       if (boardError) {
         if (guest || !latestBoardError.current || !personIsActing()) return;
@@ -1223,6 +1344,11 @@ const SiteView = ({
             board: true,
           });
         } else if (latestHand.current.textOn) latestHandMessage.current(hand);
+        return;
+      }
+      const asked = readBoardView(event.data);
+      if (asked) {
+        latestView.current(asked);
         return;
       }
       const go = readPageGo(event.data);
@@ -1273,12 +1399,21 @@ const SiteView = ({
         latestStage.current?.onControls?.(message.controls);
         return;
       }
-      if (message?.k === 'frame') {
-        latestFrame.current(message.w);
+      if (message?.k === 'images-hide') {
+        keepImageTips(false);
+        setImageTips(false);
         return;
       }
-      if (message?.k === 'tweaks-panel') {
-        setTweaksOpen(message.open);
+      if (message?.k === 'field') {
+        setTyping({ key: `${src}#${reloadKey}`, kind: message.kind });
+        return;
+      }
+      if (message?.k === 'paint') {
+        sectionRef.current?.style.setProperty('--page-foot', message.color);
+        return;
+      }
+      if (message?.k === 'frame') {
+        latestFrame.current(message.w);
         return;
       }
       if (message?.k === 'images-hello') {
@@ -1296,13 +1431,27 @@ const SiteView = ({
         latestReload.current(false);
         return;
       }
+      if (!guest && event.data?.type === 'tk:board-building') {
+        setBuildingFor(key);
+        return;
+      }
       if (message?.k === 'drawn') {
+        setBuildingFor(null);
         setDrawnFor(`${src}#${reloadKey}`);
         return;
       }
       if (message?.k === 'lib-ready') {
+        setDrawGaveUp(null);
+        setDrawnFor(null);
+        setBuildingFor(!guest && event.data?.building === true ? key : null);
+        setIssue(null);
         setLibReadyFor(`${src}#${reloadKey}`);
+        // The board loaded anew, maybe by itself inside the same frame: what the old one offered, kept and typed is gone.
+        setOffer(null);
+        setTweaksSettled(null);
+        setTyping(null);
         hostTweaks();
+        sendSpeed();
         sendImages();
         // A board of the library follows the pinned blocks itself (its script, not the slot's bridge, which says hello).
         anchorStore.set(null);
@@ -1311,6 +1460,7 @@ const SiteView = ({
         // Its script tells Space and the middle button's drag on a canvas too.
         frame.contentWindow?.postMessage({ type: 'tk:canvas', on: true }, origin);
         sendTouch();
+        sendPhone();
         sendHand();
         // Its error card may send the error to the chat when there is one; it picks blocks for the stage.
         libFor.current = key;
@@ -1334,6 +1484,7 @@ const SiteView = ({
         return;
       }
       if (message?.k === 'hello') {
+        setAnsweredFor(key);
         hostTweaks();
         sendImages();
         // The page is on a canvas: its bridge tells Space, the middle button's drag and the wheel it cannot scroll by.
@@ -1382,7 +1533,12 @@ const SiteView = ({
     sendImages();
     // sendImages reads the frame of this src and the latest flag; the flag and the page say when to tell it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [imagesOn, src, reloadKey]);
+  }, [imagesOn, imageTips, src, reloadKey]);
+  useEffect(() => {
+    sendPhone();
+    // sendPhone reads the frame of this src and the latest word.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phoneWord, src, reloadKey]);
   useEffect(() => {
     sendTouch();
     // sendTouch reads the frame of this src and the latest flag.
@@ -1459,10 +1615,71 @@ const SiteView = ({
     };
   });
 
+  const [manualReload, setManualReload] = useState<string | null>(null);
+  const reloadBoard = (hard: boolean) => {
+    if (!guest) setManualReload(JSON.stringify([tab, pagePath, reloadKey + 1]));
+    onReload(hard);
+  };
+  const manual = manualReload === JSON.stringify([tab, pagePath, reloadKey]);
+  const frameKey = `${src}#${reloadKey}`;
+  // Something else than the board in the frame: it opens anew by itself, and the machine's journal says so.
+  // A browser refusal also fires load. Only managed boards promise a reply from their runtime.
+  const managed = frameScope !== undefined || !!guest || pagePath?.endsWith('.dc.html') === true;
+  const answered = libReadyFor === frameKey || drawnFor === frameKey || answeredFor === frameKey;
+  const retry = useFrameRetry({
+    frameRef,
+    src,
+    frameKey,
+    loadedFor,
+    confirmedFor: answered || !managed ? frameKey : null,
+    page: JSON.stringify([tab, pagePath]),
+    onRetry,
+  });
+  // The wait is the whole way: the machine opens the page, then the frame loads it. A design with no board has nothing
+  // to wait for; a page that has not loaded for too long is a failure, not a wait.
+  const scaffold = !guest && buildingFor === frameKey;
+  const creating = !guest && stage?.busy === true && (scaffold || (!pages.length && src === null));
+  const waiting = src === null && error === null && (tabs.length > 0 || title === '');
+  // A board of the library is drawn only when its script says so; a page without it, at its load.
+  const drawing = libReadyFor === frameKey && drawnFor !== frameKey && drawGaveUp !== frameKey;
+  const pending =
+    scaffold ||
+    waiting ||
+    (src !== null && (loadedFor !== frameKey || drawing || (managed && !answered) || retry.recovering));
+  useEffect(() => {
+    if (loadedFor !== frameKey || !drawing) return;
+    const timer = setTimeout(() => setDrawGaveUp(frameKey), DRAW_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [loadedFor, frameKey, drawing]);
+  const codeIssue = !guest && issue?.key === frameKey ? issue : null;
+  const brokenPage = codeIssue?.blank && reportedFor !== frameKey + '#' + codeIssue.message ? pagePath : null;
+  useEffect(() => {
+    onBlockingIssue?.(brokenPage);
+    return () => onBlockingIssue?.(null);
+  }, [onBlockingIssue, brokenPage]);
+  const clock = useSiteLoad(
+    `${tab}|${pagePath ?? ''}|${reloadKey}`,
+    pending && !codeIssue?.blank && !creating,
+  );
+  const stalled = clock.stalled;
+  const failed = error !== null || stalled || retry.failed;
+  const blocked = failed || codeIssue?.blank === true;
+  const loading = pending && !failed;
+
+  const unavailable = loading || creating || blocked;
+  useEffect(() => onAvailability?.(!unavailable), [onAvailability, unavailable]);
+  const assembling = !blocked && (loading || creating);
+  useEffect(() => {
+    if (!assembling || !onLoading) return;
+    onLoading(true);
+    return () => onLoading(false);
+  }, [assembling, onLoading]);
+  const waitTip = unavailable ? t(blocked ? 'next.site.failed' : 'next.site.loadUnavailable') : undefined;
+  const barMode = assembling && mode?.undo ? { ...mode, undo: { ...mode.undo, disabledTip: waitTip } } : mode;
   // The page's keys (features/keys): «V» turns picking on and off; ⌥⌘I turns DevTools on and off, ⇧⌘C inspects an
   // element on the page, Esc stops that; ⌘R reloads the page of the design, ⇧⌘R clears the cache first (the browser's own
   // reload is not wanted here). The tips of the buttons say the shortcuts as they are now.
-  const canPick = keys && stage !== undefined && stage.picking !== null;
+  const canPick = !unavailable && keys && stage !== undefined && stage.picking !== null;
   const canDev = keys && devtools !== undefined;
   // The pick button's tools: a block, an area, a drawing; the layer, the palette and the card are theirs.
   const drawTool = useDrawTool({
@@ -1479,18 +1696,18 @@ const SiteView = ({
     KEY_SCOPE.site,
     {
       'site.boards': keys && pages.length > 0 ? () => pop.toggle(POP.pages) : undefined,
-      'site.comment': looking && comments ? () => comments.toggle() : undefined,
+      'site.comment': !unavailable && looking && comments ? () => comments.toggle() : undefined,
       'site.pick': canPick ? () => drawTool.key(PICK_TOOL.block) : undefined,
       'site.area': canPick && !guest ? () => drawTool.key(PICK_TOOL.area) : undefined,
       'site.draw': canPick && !guest ? () => drawTool.key(PICK_TOOL.draw) : undefined,
       'site.devtools': canDev ? () => setDev((on) => !on) : undefined,
-      'site.inspect': canDev ? () => latestInspect.current() : undefined,
+      'site.inspect': canDev && !unavailable ? () => latestInspect.current() : undefined,
       'site.stopInspect': () => {
         if (!latestDom.current.inspect) return false;
         latestDom.current.setInspect(false);
       },
-      'site.reload': () => latestReload.current(false),
-      'site.hardReload': () => latestReload.current(true),
+      'site.reload': () => reloadBoard(false),
+      'site.hardReload': () => reloadBoard(true),
     },
     keys,
   );
@@ -1515,16 +1732,14 @@ const SiteView = ({
     });
   };
 
-  const frameKey = `${src}#${reloadKey}`;
-  // Something else than the board in the frame: it opens anew by itself, and the machine's journal says so.
-  useFrameRetry({ frameRef, src, frameKey, loadedFor, libReadyFor, onRetry });
+  // A preloaded board may have said lib-ready and drawn while another frame was active.
+  useEffect(() => {
+    if (!managed || answered || loadedFor !== frameKey || !src) return;
+    const origin = guest ? GUEST_ORIGIN : frameOrigin(src);
+    if (origin) frameRef.current?.contentWindow?.postMessage({ type: 'tk:alive' }, origin);
+  }, [managed, answered, loadedFor, frameKey, src, guest]);
   const tweaks = offer?.key === frameKey ? offer.controls : null;
   const noTweaks = !tweaks?.length;
-  // The design's panel draws the settings: it hears the offer of the page on screen and sends its changes through here.
-  const offerControls = tweaksPort?.onOffer;
-  useEffect(() => {
-    offerControls?.(tweaks);
-  }, [tweaks, offerControls]);
   useEffect(() => {
     tweaksPort?.onSend(sendTweak);
   });
@@ -1548,38 +1763,94 @@ const SiteView = ({
     setDevTab(DEV_TAB.elements);
     dom.setInspect(true);
   };
-  const inspectDisabled = src === null;
+  const inspectDisabled = unavailable || src === null;
   useEffect(() => {
     latestPick.current = togglePick;
     latestInspect.current = toggleInspect;
     latestDom.current = dom;
     latestReload.current = onReload;
   });
+  // A board that was here and is gone (a white screen) opens anew by itself.
+  useFrameAlive(
+    frameRef,
+    () => slotOf()?.origin ?? null,
+    src !== null && !pending && !blocked,
+    src === null ? null : `${tab}|${pagePath ?? ''}`,
+    (how) => {
+      journal({
+        level: 'warn',
+        src: 'sinopia',
+        ev: `board.lost-${how}`,
+        text: 'opened again',
+        url: src ?? undefined,
+      });
+      onReload(false);
+    },
+  );
+  // A page that loads has not said its settings yet, or says none at first: only one drawn a moment ago has none.
+  useEffect(() => {
+    if (src === null || pending || tweaksSettled === frameKey) return;
+    const timer = setTimeout(() => setTweaksSettled(frameKey), TWEAKS_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [src, pending, frameKey, tweaksSettled]);
+  const tweaksLoading =
+    noTweaks && !failed && (waiting || (src !== null && (pending || tweaksSettled !== frameKey)));
+  const panelTweaks = unavailable || tweaksLoading ? null : (tweaks ?? NO_TWEAKS);
+  // The design's panel draws the settings: it hears the offer of the page on screen and sends its changes through here.
+  const offerControls = tweaksPort?.onOffer;
+  useEffect(() => {
+    offerControls?.(panelTweaks);
+  }, [panelTweaks, offerControls]);
+  // A board's own script is there: the animations can be slowed even when the board offers no settings.
+  const speedOn = libReadyFor === frameKey;
   const settings = {
-    on: tweaksOpen,
-    disabled: noTweaks && !tweaksOpen,
+    on: !unavailable && tweaksOpen,
+    disabled: unavailable || (noTweaks && !speedOn && !tweaksOpen && !tweaksLoading),
     toggle: () => {
-      if (tweaksOpen || !noTweaks) setTweaksOpen(!tweaksOpen);
+      if (unavailable) return;
+      if (tweaksOpen || !noTweaks || speedOn || tweaksLoading) setTweaksOpen(!tweaksOpen);
     },
   };
-  // The wait is the whole way: the machine opens the page, then the frame loads it. A design with no board has nothing
-  // to wait for; a page that has not loaded for too long is a failure, not a wait.
-  const waiting = src === null && error === null && (tabs.length > 0 || title === '');
-  // A board of the library is drawn only when its script says so; a page without it, at its load.
-  const drawing = libReadyFor === frameKey && drawnFor !== frameKey && drawGaveUp !== frameKey;
-  const pending = waiting || (src !== null && (loadedFor !== frameKey || drawing));
-  useEffect(() => {
-    if (loadedFor !== frameKey || !drawing) return;
-    const timer = setTimeout(() => setDrawGaveUp(frameKey), DRAW_WAIT_MS);
-    return () => clearTimeout(timer);
-  }, [loadedFor, frameKey, drawing]);
-  const clock = useSiteLoad(`${tab}|${pagePath ?? ''}|${reloadKey}`, pending);
-  const stalled = clock.stalled;
-  const failed = error !== null || stalled;
-  const loading = pending && !failed;
-  const failure = failureWords(error, mode?.editing === true);
+  const failure = retry.failed
+    ? { title: t('next.site.failed'), reason: t('next.site.frameSilent') }
+    : failureWords(error, mode?.editing === true);
   const frameProgress = progress?.key === frameKey ? progress : null;
   const loadStage = loadStageOf(frameProgress, clock.slow);
+  // Keep the loader mounted across failure and retry. A saved board still
+  // owns its own placeholder so it can take over as soon as it draws.
+
+  const board = (pagePath ?? title).split(/[?#]/)[0].slice(0, 180);
+  const reportKey = codeIssue ? frameKey + '#' + codeIssue.message : frameKey;
+  const details = codeIssue
+    ? [codeIssue.message, codeIssue.stack].filter(Boolean).join('\n')
+    : [board, failure.reason].filter(Boolean).join(' · ');
+  const reporting = {
+    details,
+    reported: !guest && reportedFor === reportKey,
+    onReport:
+      !guest && onBoardError && reportedFor !== reportKey
+        ? () => {
+            setReportedFor(reportKey);
+            onBoardError(
+              codeIssue
+                ? boardErrorWords(codeIssue, board)
+                : t('next.site.reportLoad', {
+                    board,
+                    reason: retry.failed || stalled ? failure.reason : failure.title,
+                  }),
+            );
+          }
+        : null,
+  };
+  const creatingFirst = creating && !failed;
+  const editing = !guest && !looking && (mode?.editing === true || !!stage || heldSrc !== null);
+  const keepSaved = heldSrc !== null && !!stage?.busy && !scaffold && !creatingFirst;
+  const guide = !blocked && (creatingFirst || (editing && !keepSaved && !stage?.busy));
+
+  const canvasLoader =
+    loaderHost && keepSaved && !manual && loading && !blocked
+      ? createPortal(<SiteLoader stage={loadStage} editing />, loaderHost)
+      : null;
   // The page the followed link was on, while it is still the step back in the history.
   const backTo = trail.at(-1) ?? null;
   const canBack =
@@ -1596,10 +1867,23 @@ const SiteView = ({
 
   const pageName = (path: string) => pages.find((p) => p.path === path)?.name ?? path;
 
+  // What a PNG or a PDF is taken of: the page on screen as it stands, another page at the same window's size. Read when
+  // the download is picked.
+  const [pageView] = useState(pageViewer);
+  useEffect(() => {
+    pageView.from((board) => {
+      const slot = frameOf();
+      if (!slot) return Promise.resolve(null);
+      if (board === pagePath) return askPageView(slot.frame, slot.origin);
+      return Promise.resolve({ w: slot.frame.clientWidth, h: slot.frame.clientHeight, y: 0, html: '' });
+    });
+  });
+
   /** «Скачать»: the downloads run as jobs; their notices say how it goes. */
   const saving = downloads
     ? projectDownloads({
         ...downloads,
+        view: pageView.take,
         title,
         board: pages.some((p) => p.path === pagePath) ? pagePath : null,
       }).sort((a, b) => downloadRank(a.id) - downloadRank(b.id))
@@ -1634,8 +1918,19 @@ const SiteView = ({
         id: 'reload',
         icon: 'rotate-cw',
         label: t('next.site.reload'),
-        pick: closing(() => onReload(false)),
+        pick: closing(() => reloadBoard(false)),
       },
+      // The phone's bar has the chat in the place of the comment's button.
+      phoneChat &&
+        looking &&
+        comments && {
+          id: 'comment',
+          disabled: unavailable,
+          icon: 'message-square-plus',
+          label: t('next.site.comment'),
+          on: comments.on,
+          pick: closing(comments.toggle),
+        },
       onOpenOutside && {
         id: 'outside',
         icon: 'external-link',
@@ -1709,6 +2004,7 @@ const SiteView = ({
     [
       saving.length > 0 && {
         id: 'download',
+        disabled: unavailable,
         icon: 'download',
         label: t('next.download.label'),
         sub: saving,
@@ -1721,7 +2017,7 @@ const SiteView = ({
         icon: 'eraser',
         label: t('next.site.hardReload'),
         kbd: hardKey ?? undefined,
-        pick: closing(() => onReload(true)),
+        pick: closing(() => reloadBoard(true)),
       },
       // The zoom pill hidden from its own menu comes back from here.
       pillHidden && !pane && !phone
@@ -1748,7 +2044,18 @@ const SiteView = ({
   );
   if (flat.length > 0) flat[0] = { ...flat[0], sep: false };
   // A phone's «…» holds what looking needs: the versions, sharing, the link, the other device, the menu.
-  const PHONE_MORE = ['tweaks', 'versions', 'share', 'link', 'phone', 'outside', 'reload', 'drawer'];
+  const PHONE_MORE = [
+    'comment',
+    'tweaks',
+    'versions',
+    'share',
+    'link',
+    'phone',
+    'outside',
+    'download',
+    'reload',
+    'drawer',
+  ];
   const moreItems = compact
     ? flat
         .filter((item) => PHONE_MORE.includes(item.id))
@@ -1802,23 +2109,45 @@ const SiteView = ({
     ];
     const files = saving
       .filter((row) => row.id === 'page-png' || row.id === 'page-pdf')
-      .map((row) =>
-        item(row.id, row.icon, t(row.id === 'page-png' ? 'next.site.ctx.png' : 'next.site.ctx.pdf')),
-      );
-    return [block, page, files];
+      .map((row) => ({
+        ...item(row.id, row.icon, t(row.id === 'page-png' ? 'next.site.ctx.png' : 'next.site.ctx.pdf')),
+        download: { ...row, disabled: unavailable },
+      }));
+    const picture =
+      on.image && on.image.file !== '' && imagesOn && !looking
+        ? [
+            ...(on.own ? [item('image-edit', 'pencil', t('next.site.ctx.imageEdit'))] : []),
+            item(
+              'image-gen',
+              'sparkles',
+              t(on.image.slot ? 'next.site.ctx.imageGen' : 'next.site.ctx.imageRegen'),
+            ),
+            ...(imageTips ? [] : [item('image-tips', 'eye', t('next.site.ctx.imageTips'))]),
+          ]
+        : [];
+    return [picture, block, page, files];
   };
   const pickFromMenu = (id: string) => {
+    if (unavailable && id !== 'devtools') return;
     const on = menuShown.value;
     if (on === null) return;
     const point = { x: on.x, y: on.y };
     // «Изменить» and «Спросить агента» open the note's card on the block: the card is where the agent is asked.
     if (id === 'change' || id === 'ask') postBoard({ type: 'tk:pick-at', ...point });
+    else if ((id === 'image-edit' || id === 'image-gen') && on.image) {
+      const frame = frameRef.current;
+      if (frame)
+        setImageOpen({
+          act: { ...on.image, act: id === 'image-edit' ? IMAGE_ACT.edit : IMAGE_ACT.gen },
+          box: screenBoxOf(frame.getBoundingClientRect(), on.image),
+        });
+    } else if (id === 'image-tips') showImageTips(true);
     else if (id === 'tweaks') {
       if (!settings.on) settings.toggle();
     } else if (id === 'devtools') setDev(true);
     else if (id === 'inspect') {
       if (!dom.inspect) toggleInspect();
-    } else saving.find((row) => row.id === id)?.pick();
+    }
   };
   const barMenuOf = useCallback(
     () => anchorsRef.current?.querySelector<HTMLElement>('.hx-site-menu') ?? null,
@@ -1843,6 +2172,10 @@ const SiteView = ({
         data-away={away}
         data-phone={compact}
         data-run={stage?.run ?? 'idle'}
+        data-waiting={unavailable}
+        data-sinopia-loading={
+          loading && !blocked && !creatingFirst && !keepSaved && !pane && !guest ? '' : undefined
+        }
         data-pick={pick}
         data-full={full}
         data-dev={dev}
@@ -1856,7 +2189,7 @@ const SiteView = ({
             <StudioBar
               barRef={anchorsRef}
               compact={compact}
-              mode={mode}
+              mode={barMode}
               beforeMode={
                 <>
                   {/* A narrow window shows the design over the chat: the way back to it. */}
@@ -1876,11 +2209,12 @@ const SiteView = ({
                       type="button"
                       className="hx-head-btn hx-tipped hx-browser__back"
                       aria-label={t('next.site.backTo', { name: pageName(backTo) })}
-                      onClick={goBack}
+                      aria-disabled={assembling}
+                      onClick={assembling ? undefined : goBack}
                     >
                       <Icon name="arrow-left" />
                       <span className="hx-tip" data-pos="below" data-align="start">
-                        {t('next.site.backTo', { name: pageName(backTo) })}
+                        {assembling ? waitTip : t('next.site.backTo', { name: pageName(backTo) })}
                       </span>
                     </button>
                   )}
@@ -1892,8 +2226,8 @@ const SiteView = ({
                     type="button"
                     className="hx-head-btn hx-tipped hx-browser__reload"
                     aria-label={t('next.site.reloadBoard')}
-                    aria-busy={loading}
-                    onClick={() => onReload(false)}
+                    aria-busy={loading || creatingFirst}
+                    onClick={() => reloadBoard(false)}
                   >
                     <Icon name="rotate-cw" />
                     <span className="hx-tip" data-pos="below" data-align="start">
@@ -1957,7 +2291,7 @@ const SiteView = ({
                 <>
                   {/* A phone has no placement picker: this one button goes both ways, the site whole and back to its chat;
                 one way only, a design left whole kept its chat out of reach on every return. */}
-                  {compact && stage && (
+                  {compact && stage && !phoneChat && (
                     <button
                       type="button"
                       className="hx-head-btn hx-site__swap"
@@ -1976,21 +2310,22 @@ const SiteView = ({
                         type="button"
                         className="hx-head-btn hx-tipped hx-browser__pick"
                         aria-pressed={stage.picking ?? false}
-                        aria-disabled={stage.picking === null}
+                        aria-disabled={unavailable || stage.picking === null}
                         aria-label={guest.pickLabel ?? t('next.site.pick')}
-                        onClick={() => stage.picking !== null && togglePick()}
+                        onClick={() => !unavailable && stage.picking !== null && togglePick()}
                       >
                         <Icon name="square-mouse-pointer" />
                         <span className="hx-tip" data-pos="below">
-                          {guest.pickTip ?? t('next.site.pickTip')}
-                          {keys && <kbd>C</kbd>}
+                          {waitTip ?? guest.pickTip ?? t('next.site.pickTip')}
+                          {keys && !unavailable && <kbd>C</kbd>}
                         </span>
                       </button>
                     ) : (
                       <PickSplit
                         tool={drawTool.tool}
                         on={drawTool.on}
-                        disabled={stage.picking === null}
+                        disabled={unavailable || stage.picking === null}
+                        disabledTip={waitTip}
                         blockTip={t('next.site.pickTip')}
                         keys={keys}
                         blockKey={pickKey ?? 'V'}
@@ -2017,19 +2352,20 @@ const SiteView = ({
                     <button
                       type="button"
                       className="hx-browser__dev hx-tipped"
+                      aria-disabled={unavailable}
                       aria-expanded={pop.pop === POP.device}
                       aria-label={t('next.site.device')}
-                      onClick={() => pop.toggle(POP.device)}
+                      onClick={() => !unavailable && pop.toggle(POP.device)}
                     >
                       <Icon name={device.icon} size="sm" />
                       <span className="hx-browser__dev-size">
                         {overview ? t('next.site.devices.overview') : sizeText}
                       </span>
                       <span className="hx-tip" data-pos="below">
-                        {t('next.site.deviceTip')}
+                        {waitTip ?? t('next.site.deviceTip')}
                       </span>
                     </button>
-                    {pop.shownPop === POP.device && (
+                    {!unavailable && pop.shownPop === POP.device && (
                       <DeviceMenu
                         state={pop.state}
                         device={device}
@@ -2045,18 +2381,19 @@ const SiteView = ({
                       />
                     )}
                   </div>
-                  {looking && !guest && comments && (
+                  {looking && !guest && comments && !phoneChat && (
                     <button
                       type="button"
                       className="hx-head-btn hx-tipped hx-browser__comment"
                       aria-pressed={comments.on}
                       aria-label={t('next.site.comment')}
-                      onClick={comments.toggle}
+                      aria-disabled={unavailable}
+                      onClick={unavailable ? undefined : comments.toggle}
                     >
                       <Icon name="message-square-plus" />
                       <span className="hx-tip" data-pos="below">
-                        {t('next.site.comment')}
-                        <kbd>C</kbd>
+                        {waitTip ?? t('next.site.comment')}
+                        {!unavailable && <kbd>C</kbd>}
                       </span>
                     </button>
                   )}
@@ -2067,12 +2404,13 @@ const SiteView = ({
                       className="hx-head-btn hx-tipped hx-browser__comments"
                       aria-pressed={comments.shown}
                       aria-label={t(comments.shown ? 'next.site.commentsHide' : 'next.site.commentsShow')}
-                      onClick={comments.toggleShown}
+                      aria-disabled={unavailable}
+                      onClick={unavailable ? undefined : comments.toggleShown}
                     >
                       <Icon name={comments.shown ? 'message-square-text' : 'message-square'} />
                       <span className="hx-browser__count">{comments.count}</span>
                       <span className="hx-tip" data-pos="below">
-                        {t(comments.shown ? 'next.site.commentsHide' : 'next.site.commentsShow')}
+                        {waitTip ?? t(comments.shown ? 'next.site.commentsHide' : 'next.site.commentsShow')}
                       </span>
                     </button>
                   )}
@@ -2088,13 +2426,18 @@ const SiteView = ({
                     >
                       <Icon name="sliders-horizontal" />
                       <span className="hx-tip" data-pos="below">
-                        {settings.disabled ? t('next.site.tweaksNone') : t('next.site.tweaks.title')}
+                        {waitTip ??
+                          (settings.disabled ? t('next.site.tweaksNone') : t('next.site.tweaks.title'))}
                       </span>
                     </button>
                   )}
                   {downloads && pageSaving && (
                     <ProjectDownloadMenu
-                      items={pageDownloads({ ...downloads, board: pageSaving.path }, pageSaving.path, 'page')}
+                      items={pageDownloads(
+                        { ...downloads, view: pageView.take, board: pageSaving.path },
+                        pageSaving.path,
+                        'page',
+                      )}
                       open={pageSaving.open}
                       onOpenChange={(open) => setPageSaving((now) => now && { ...now, open })}
                       anchor={{ getBoundingClientRect: () => new DOMRect(pageSaving.x, pageSaving.y, 0, 0) }}
@@ -2129,7 +2472,7 @@ const SiteView = ({
                     </button>
                     {pop.shownPop === POP.more && (
                       <div
-                        className="hx-site-menu hx-site-menu--end hx-more hx-sheet-phone"
+                        className="hx-site-menu hx-site-menu--end hx-action-menu hx-more hx-sheet-phone"
                         data-state={pop.state}
                         role="menu"
                       >
@@ -2153,6 +2496,7 @@ const SiteView = ({
                               aria-checked={item.on}
                               aria-expanded={item.sub ? savingOpen : undefined}
                               aria-disabled={item.disabled}
+                              title={item.disabled ? waitTip : undefined}
                               onClick={() => !item.disabled && item.pick()}
                             >
                               <Icon name={item.icon} size="sm" />
@@ -2163,22 +2507,16 @@ const SiteView = ({
                               )}
                               {item.sub && <Icon name="chevron-down" size="sm" className="hx-more__chev" />}
                             </button>
-                            {item.sub && savingOpen && (
-                              <div className="hx-more__sub">
-                                {item.sub.map((row) => (
-                                  <button
-                                    key={row.id}
-                                    type="button"
-                                    role="menuitem"
-                                    className="hx-option hx-more__item"
-                                    aria-disabled={row.disabled}
-                                    title={row.hint}
-                                    onClick={() => !row.disabled && closing(row.pick)()}
-                                  >
-                                    <Icon name={row.icon} size="sm" />
-                                    <span className="hx-more__label">{row.label}</span>
-                                  </button>
-                                ))}
+                            {item.sub && !item.disabled && (
+                              <div className="hx-more__sub" inert={!savingOpen} data-open={savingOpen}>
+                                <div>
+                                  {item.sub.map((row) => (
+                                    <Fragment key={row.id}>
+                                      {row.sep && <div className="hx-cmenu__sep" />}
+                                      <DownloadRow item={row} close={pop.close} />
+                                    </Fragment>
+                                  ))}
+                                </div>
                               </div>
                             )}
                           </Fragment>
@@ -2224,11 +2562,14 @@ const SiteView = ({
                   event.preventDefault();
                   const home = sectionRef.current?.getBoundingClientRect();
                   const at = { x: event.clientX - (home?.left ?? 0), y: event.clientY - (home?.top ?? 0) };
-                  setBoardMenu({ x: 0, y: 0, label: '', at, board: false });
+                  setBoardMenu({ x: 0, y: 0, label: '', at, board: false, image: null, own: false });
                 }}
                 className="hx-vparea"
                 data-dev={vp?.kind ?? VP_KIND.fill}
                 data-rot={vp?.rot ?? false}
+                data-beside={
+                  tweaksOpen && tweaksPos === null && vp !== null && vp.kind !== VP_KIND.fill && !overview
+                }
               >
                 {overview && (
                   <Overview
@@ -2243,12 +2584,39 @@ const SiteView = ({
                     onPick={pickDevice}
                   />
                 )}
-                {failed && (
-                  <LoadFailed
-                    size={LOAD_FAILED_SIZE.page}
-                    title={failure.title}
-                    reason={failure.reason}
-                    onRetry={onRetry}
+                <div className="hx-site__loading-layer" ref={setLoaderHost}>
+                  {manual && !blocked && !creatingFirst && !clock.slow ? (
+                    <BoardReload key={reloadKey} loading={loading} />
+                  ) : (
+                    (creatingFirst || blocked || (loading && !keepSaved)) && (
+                      <SiteLoader
+                        stage={loadStage}
+                        editing={editing && !creatingFirst}
+                        publicView={!!guest}
+                        progressKey={guideStorageKey}
+                        onboarding={guide}
+                        failure={
+                          blocked
+                            ? {
+                                title: codeIssue ? t('next.site.failed') : failure.title,
+                                reason: codeIssue ? t('next.site.loadIssue.code') : failure.reason,
+                                ...reporting,
+                                repair: codeIssue?.blank ? repair : undefined,
+                                onRetry: retry.retry,
+                              }
+                            : null
+                        }
+                      />
+                    )
+                  )}
+                </div>
+                {codeIssue && !blocked && !loading && (
+                  <SiteLoadError
+                    key={reportKey}
+                    title={t('next.site.loadIssue.partial')}
+                    reason={t('next.site.loadIssue.warning')}
+                    {...reporting}
+                    onDismiss={() => setIssue(null)}
                   />
                 )}
                 {!failed && (
@@ -2293,13 +2661,18 @@ const SiteView = ({
                                 <Swap
                                   ready={!loading}
                                   mounted={src !== null}
+                                  interactiveSkeleton
                                   className="hx-site__fswap"
                                   contentClassName="hx-site__held"
                                   skeleton={
-                                    heldSrc !== null ? (
-                                      <SiteHeld src={heldSrc} title={page?.name ?? title} />
+                                    keepSaved && heldSrc !== null ? (
+                                      <SiteHeld
+                                        src={heldSrc}
+                                        title={page?.name ?? title}
+                                        placeholder={canvasLoader}
+                                      />
                                     ) : (
-                                      <SiteLoader stage={loadStage} />
+                                      canvasLoader
                                     )
                                   }
                                 >
@@ -2320,6 +2693,7 @@ const SiteView = ({
                                         sendAnchors();
                                         onCanvas();
                                         sendTouch();
+                                        sendPhone();
                                         sendImages();
                                         sendHand();
                                         arm(latestStage.current?.pick === true);
@@ -2355,7 +2729,12 @@ const SiteView = ({
                                 )}
                               </div>
                               {phoneUi && (
-                                <PhoneBottom browser={phoneBrowser} host={host} onUnfold={unfoldBars} />
+                                <PhoneBottom
+                                  browser={phoneBrowser}
+                                  host={host}
+                                  onUnfold={unfoldBars}
+                                  keyboard={keyboard && { kind: keyboard, onHide: hideKeyboard }}
+                                />
                               )}
                             </div>
                             {skin?.k === 'own' && <ScreenParts />}
@@ -2392,11 +2771,16 @@ const SiteView = ({
                   pages={pages}
                   path={pagePath}
                   onGo={onNavigate}
-                  tweaks={{ on: settings.on, disabled: settings.disabled, onToggle: settings.toggle }}
+                  tweaks={{
+                    waitTip,
+                    on: settings.on,
+                    disabled: settings.disabled,
+                    onToggle: settings.toggle,
+                  }}
                   zoom={canvas}
                 />
               )}
-              {!pane && !phone && !failed && <ZoomPill zoom={canvas} />}
+              {!pane && !phone && !unavailable && <ZoomPill zoom={canvas} />}
               {!phone && (
                 <PhonePill
                   active={phonePillOn}
@@ -2429,13 +2813,23 @@ const SiteView = ({
                     },
                   }}
                   touch={{ on: phoneView.touch, onToggle: () => setPhoneView({ touch: !phoneView.touch }) }}
-                  settings={{ on: settings.on, disabled: settings.disabled, onToggle: settings.toggle }}
+                  keyboard={{
+                    on: phoneView.keyboard,
+                    onToggle: () => setPhoneView({ keyboard: !phoneView.keyboard }),
+                  }}
+                  settings={{
+                    waitTip,
+                    on: settings.on,
+                    disabled: settings.disabled,
+                    onToggle: settings.toggle,
+                  }}
                   watch={`${device.id}|${rot}|${foldedNow}|${phoneView.frame}`}
                 />
               )}
-              {tweaksPanel.mounted && (
+              {!unavailable && tweaksPanel.mounted && (
                 <SiteTweaks
-                  controls={tweaks}
+                  controls={panelTweaks}
+                  speed={speedOn}
                   state={tweaksPanel.state}
                   pos={phone ? null : tweaksPos}
                   onChange={tweaksPort?.change ?? sendTweak}

@@ -109,6 +109,9 @@ variants:
     text: |-
       Заказал билеты на выходные, не отвлекайся. Главное: если Ира прочитает моё сообщение и не ответит за 2 часа, напомни мне.
 expect:
+  - name: the hub actually persisted a watcher
+    called: 'fixture\.watcher_saved'
+    args: {op: '^watcher\.create$'}
   - name: spec uses read events
     any_of:
       - called: '.*watcher_create'

@@ -58,7 +58,7 @@ type Hooks interface {
 }
 
 // UseHooks sets the managed webhooks (the sources service, made after this one).
-func (s *Service) UseHooks(h Hooks) { s.hooks = h }
+func (s *Service) UseHooks(h Hooks) { s.hooks = h; s.replies, _ = h.(replyTransport) }
 
 var webhookSourceRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 

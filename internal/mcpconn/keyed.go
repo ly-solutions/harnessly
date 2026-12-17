@@ -366,7 +366,7 @@ const apiAnswerMax = 8 << 20
 // apiURL is the request's address: the path must stay under the base (no other host, no climbing out of it).
 func apiURL(base, path string, query map[string]string) (*url.URL, error) {
 	b, err := url.Parse(base)
-	if err != nil || b.Scheme != "https" && b.Scheme != "http" || b.Host == "" {
+	if err != nil || b.Scheme != "https" && b.Scheme != "http" || b.Hostname() == "" || b.User != nil {
 		return nil, fmt.Errorf("%w: bad base", ErrBadRequest)
 	}
 	path = strings.TrimSpace(path)
@@ -381,7 +381,7 @@ func apiURL(base, path string, query map[string]string) (*url.URL, error) {
 		b.Path += "/"
 	}
 	u := b.ResolveReference(rel)
-	if u.Host != b.Host || !strings.HasPrefix(u.Path, b.Path) {
+	if u.Scheme != b.Scheme || u.User != nil || u.Host != b.Host || !strings.HasPrefix(u.Path, b.Path) || strings.Contains(u.Path, "\\") || strings.Contains("/"+u.Path+"/", "/../") {
 		return nil, fmt.Errorf("%w: the path must be under %s", ErrBadRequest, base)
 	}
 	q := u.Query()
@@ -444,7 +444,7 @@ func (s *Service) doAPIWithBearer(ctx context.Context, srv Server, env map[strin
 	}
 	var res *http.Response
 	if method == http.MethodGet || method == http.MethodHead {
-		res, err = s.http.Client.Do(req)
+		res, err = sendSameOrigin(s.http.Client, req)
 	} else {
 		res, err = sendOperation(s.http.Client, req)
 	}

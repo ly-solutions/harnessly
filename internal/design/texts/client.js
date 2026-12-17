@@ -4,7 +4,119 @@
   var id = script && script.getAttribute('data-artifact');
   // A guest link's board (data-guest): the owner's tools — the live log, the live reload, the board bar, the state the agent reads — stay off; the bridge to the framing page stays.
   var guest = !!script && script.getAttribute('data-guest') === '1';
+  // A headless check has no editor. Never publish its state as the board a person is seeing.
+  if (window === window.top && location.pathname.indexOf('/m/check/__pv/') === 0) guest = true;
+  var building = !!id && !guest && script.getAttribute('data-building') === '1';
   if (!id || (window.parent !== window.top && window.parent !== window)) return;
+
+  // The speed of the page's animations, which the host sets for every board (`tk:anim-speed {rate}`): its CSS,
+  // Web and SVG animations, and those a script draws by requestAnimationFrame and timers. This script stands ahead of the
+  // page's own, so a library that keeps `performance.now` at its load keeps the slowed one. At full speed the frames and
+  // the clock are the browser's. A video scene has a clock of its own (video-runtime.js), which is left alone.
+  var setTimeout = window.setTimeout.bind(window), clearTimeout = window.clearTimeout.bind(window);
+  var setInterval = window.setInterval.bind(window), clearInterval = window.clearInterval.bind(window);
+  var setAnimSpeed = (function () {
+    if (script.getAttribute('data-video') === '1' || window.tkVideo) return function () {};
+    var rate = 1, slowed = false, sweeping = false;
+    var realPerf = performance.now.bind(performance), realDate = Date.now.bind(Date), realRaf = window.requestAnimationFrame.bind(window);
+    var perfAt = 0, perfPage = 0;
+    function pageTime(t) { return slowed ? perfPage + (t - perfAt) * rate : t; }
+    performance.now = function () { return pageTime(realPerf()); };
+    Date.now = function () { return slowed ? (function (t) { return Math.round(realDate() - (t - pageTime(t))); })(realPerf()) : realDate(); };
+    window.requestAnimationFrame = function (callback) {
+      return realRaf(slowed && typeof callback === 'function' ? function (t) { callback.call(window, pageTime(t)); } : callback);
+    };
+    // A page's timer keeps the id it was given; a change of the speed starts it again for what is left of it.
+    var timers = new Map();
+    function start(timer) {
+      timer.at = realPerf();
+      timer.rate = rate;
+      timer.now = setTimeout(function () { fire(timer); }, timer.left / rate);
+      if (timer.id === 0) timer.id = timer.now;
+    }
+    function fire(timer) {
+      if (timer.every) { timer.left = timer.wait; start(timer); } else timers.delete(timer.id);
+      timer.callback.apply(window, timer.args);
+    }
+    function add(every) {
+      var real = every ? setInterval : setTimeout;
+      return function (callback, delay) {
+        var wait = Number(delay);
+        if (typeof callback !== 'function' || !(wait > 0)) return real.apply(null, arguments);
+        var timer = { id: 0, now: 0, callback: callback, args: Array.prototype.slice.call(arguments, 2), wait: wait, left: wait, every: every, at: 0, rate: 1 };
+        start(timer);
+        timers.set(timer.id, timer);
+        return timer.id;
+      };
+    }
+    function drop(id) {
+      var timer = timers.get(Number(id));
+      if (!timer) { clearTimeout(id); return; }
+      timers.delete(timer.id);
+      clearTimeout(timer.now);
+    }
+    window.setTimeout = add(false);
+    window.setInterval = add(true);
+    window.clearTimeout = drop;
+    window.clearInterval = drop;
+    // What the browser itself runs: each animation goes at its own speed times ours.
+    var known = new WeakMap(), svgs = new Set(), frameAt = 0;
+    function pace(doc) {
+      (doc.getAnimations ? doc.getAnimations() : []).forEach(function (animation) {
+        // One that follows the scroll has no speed.
+        if (animation.timeline && animation.timeline !== doc.timeline) return;
+        var mine = known.get(animation);
+        if (!mine || animation.playbackRate !== mine.set) mine = { own: animation.playbackRate, set: 0 };
+        mine.set = mine.own * rate;
+        if (animation.playbackRate !== mine.set) animation.playbackRate = mine.set;
+        mine.set = animation.playbackRate;
+        known.set(animation, mine);
+      });
+    }
+    function paceSvg(doc, passed) {
+      doc.querySelectorAll('animate,animateTransform,animateMotion,set').forEach(function (el) {
+        var svg = el.ownerSVGElement;
+        while (svg && svg.ownerSVGElement) svg = svg.ownerSVGElement;
+        if (svg && !svgs.has(svg) && !svg.animationsPaused()) { svg.pauseAnimations(); svgs.add(svg); }
+      });
+      svgs.forEach(function (svg) {
+        if (svg.ownerDocument !== doc) return;
+        if (!svg.isConnected) svgs.delete(svg); else svg.setCurrentTime(svg.getCurrentTime() + passed * rate / 1000);
+      });
+    }
+    // The page and the frames of its own origin in it (a wrapper board's screen).
+    function eachDoc(visit) {
+      visit(document);
+      document.querySelectorAll('iframe').forEach(function (frame) {
+        try { if (frame.contentDocument) visit(frame.contentDocument); } catch (e) {}
+      });
+    }
+    function sweep(t) {
+      if (rate === 1) { sweeping = false; return; }
+      var passed = frameAt ? Math.min(100, Math.max(0, t - frameAt)) : 0;
+      frameAt = t;
+      eachDoc(function (doc) { try { pace(doc); paceSvg(doc, passed); } catch (e) {} });
+      realRaf(sweep);
+    }
+    return function (next) {
+      if (typeof next !== 'number' || !(next >= 0.05 && next <= 1) || next === rate) return;
+      var t = realPerf();
+      perfPage = pageTime(t);
+      perfAt = t;
+      slowed = true;
+      timers.forEach(function (timer) {
+        clearTimeout(timer.now);
+        timer.left = Math.max(0, timer.left - (t - timer.at) * timer.rate);
+      });
+      rate = next;
+      timers.forEach(start);
+      eachDoc(function (doc) { try { pace(doc); } catch (e) {} });
+      if (rate === 1) {
+        svgs.forEach(function (svg) { svg.unpauseAnimations(); });
+        svgs.clear();
+      } else if (!sweeping) { sweeping = true; frameAt = 0; realRaf(sweep); }
+    };
+  })();
 
   var errors = [];
   var onError = null;
@@ -371,7 +483,7 @@
     if (!isDesignBoard()) return Promise.resolve(false);
     return fetchBoard().then(function (next) {
       var prev = lastBoard;
-      if (!next || !prev || prev.outside !== next.outside) return false;
+      if (building || !next || !prev || prev.outside !== next.outside) return false;
       var name = window.__dcRootName();
       if (prev.props !== next.props && next.props !== null) window.__dcUpdate(name, 'props', next.props, false);
       if (prev.js !== next.js) window.__dcUpdate(name, 'js', next.js, false);
@@ -423,7 +535,9 @@
     try { sessionStorage.setItem(scrollKey(), String(window.scrollY)); } catch (e) {}
     if (reloading) return;
     reloading = true;
-    if (location.origin === 'null' && window.parent !== window) {
+    // location.origin names the address even in a sandbox; window.origin is the one that says «null» there. A host that
+    // draws the settings reloads its frame under its own loader, so no white page is seen.
+    if (window.parent !== window && (window.origin === 'null' || hosted)) {
       try { window.parent.postMessage({ type: 'tk:reload' }, '*'); } catch (e) {}
       setTimeout(function () { location.reload(); }, HOST_RELOAD_WAIT);
       return;
@@ -480,6 +594,7 @@
   // and a browser opens six connections to a host over HTTP/1.1: a stream per slide would take them all and stall every
   // other load. On screen again the board catches up and listens.
   var quiet = false;
+  var onQuiet = function () {};
   var stream = null;
   var streamDead = false;
   function poll() {
@@ -491,6 +606,7 @@
   function setQuiet(on) {
     if (guest || on === quiet) return;
     quiet = on;
+    onQuiet();
     if (on) {
       if (stream) { stream.close(); stream = null; }
       streaming = false;
@@ -499,9 +615,13 @@
     catchUp().then(function () {}, function () {});
     listen();
   }
+  function controlAddress() {
+    var chat = new URLSearchParams(location.search).get('__tkChat');
+    return chat ? '&chat=' + encodeURIComponent(chat) + '&board=' + encodeURIComponent(projectPath(location.href) || '') : '';
+  }
   function listen() {
     if (!window.EventSource || stream || streamDead || quiet) return;
-    var source = new EventSource('/__lib/events?a=' + encodeURIComponent(id));
+    var source = new EventSource('/__lib/events?a=' + encodeURIComponent(id) + controlAddress());
     stream = source;
     var failures = 0;
     source.onopen = function () { streaming = true; failures = 0; };
@@ -621,6 +741,21 @@
   // when the host answers (`tk:board-error-ack`). Only a host with a chat offers it (`tk:board-chat {on}`); elsewhere the
   // card offers to copy the error.
   var chatHost = false;
+  // A capable editor draws the diagnostic outside the device. This is a
+  // passive notice, never the existing send-to-chat command.
+  var issueHost = false;
+  var lastIssue = null;
+  var issueBlank = false;
+  function tellIssue() {
+    var first = errors[0] || null;
+    var blank = !!first && pageBlank();
+    if (first === lastIssue && issueBlank === blank) return;
+    lastIssue = first;
+    issueBlank = blank;
+    parentWin.postMessage(first ? {
+      type: 'tk:board-issue', blank: blank, message: first.message.slice(0, 600), stack: first.stack.slice(0, 1500)
+    } : { type: 'tk:board-issue', clear: true }, hostOrigin);
+  }
   var sentErrors = {};
   var pendingTimer = 0;
   var ERROR_TEXT_MAX = 600;
@@ -643,7 +778,11 @@
   window.addEventListener('message', function (event) {
     var data = event.data;
     if (!parentWin || event.source !== parentWin || event.origin !== hostOrigin || !data || typeof data !== 'object') return;
-    if (data.type === 'tk:board-chat' && typeof data.on === 'boolean' && data.on !== chatHost) { chatHost = data.on; redrawError(); }
+    if (data.type === 'tk:board-chat' && typeof data.on === 'boolean') {
+      chatHost = data.on;
+      issueHost = chatHost && !guest && data.issues === true;
+      redrawError();
+    }
     if (data.type === 'tk:board-error-ack' && typeof data.message === 'string' && errors.length) {
       var first = errors[0];
       if (String(first.message).trim().slice(0, ERROR_TEXT_MAX) !== data.message) return;
@@ -675,6 +814,11 @@
     closing = setTimeout(function () { card.hidden = true; card.removeAttribute('data-closing'); }, 160);
   }
   function showError() {
+    if (issueHost) {
+      card.hidden = true;
+      tellIssue();
+      return;
+    }
     if (!errors.length || dismissed[errorKey(errors[0])]) {
       if (!card.hasAttribute('data-closing')) card.hidden = true;
       return;
@@ -844,8 +988,8 @@
     } else if (item.options && item.options.length) {
       row.appendChild(chips(item.options, function (option) { return option.value === item.value; }, function (option) { setControl(item, option.value); }));
     } else {
-      var field = make('input', { type: item.editor === 'number' ? 'number' : 'text', value: item.value === undefined || item.value === null ? '' : String(item.value), 'aria-label': item.label });
-      var commit = function () { setControl(item, item.editor === 'number' ? Number(field.value) : field.value); };
+      var field = make('input', { type: isNumeric(item) ? 'number' : 'text', step: 'any', value: item.value === undefined || item.value === null ? '' : String(item.value), 'aria-label': item.label });
+      var commit = function () { putControl(item, field.value); };
       field.addEventListener('change', commit);
       row.appendChild(field);
     }
@@ -956,16 +1100,33 @@
     told = signature;
     try { parentWin.postMessage({ type: 'tk:tweaks', controls: items }, hostOrigin); } catch (e) {}
   }
-  function acceptable(item, value) {
-    if (item.options && item.options.length) return item.options.some(function (option) { return option.value === value; });
-    if (item.editor === 'boolean') return typeof value === 'boolean';
-    if (item.editor === 'number') return typeof value === 'number' && isFinite(value);
-    return typeof value === 'string' && value.length <= HOST_TEXT_MAX;
+  var NUMBER_EDITORS = ['number', 'range', 'slider', 'int', 'integer', 'float'];
+  function isNumeric(item) { return NUMBER_EDITORS.indexOf(item.editor) >= 0 || typeof item.value === 'number' || typeof item.def === 'number'; }
+  // The value as the setting takes it: a command's and a link's words come as text or as a number ("7" of a list of texts
+  // comes as 7). undefined: the setting does not take it.
+  function fitValue(item, value) {
+    if (item.options && item.options.length) {
+      for (var i = 0; i < item.options.length; i += 1) if (String(item.options[i].value) === String(value)) return item.options[i].value;
+      return undefined;
+    }
+    if (item.editor === 'boolean' || typeof item.def === 'boolean') return typeof value === 'boolean' ? value : value === 'true' || value === 1 ? true : value === 'false' || value === 0 ? false : undefined;
+    if (isNumeric(item)) {
+      var n = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
+      return typeof n === 'number' && isFinite(n) ? n : undefined;
+    }
+    if (typeof value !== 'string' && typeof value !== 'number') return undefined;
+    value = String(value);
+    return value.length <= HOST_TEXT_MAX ? value : undefined;
+  }
+  function putControl(item, value) {
+    value = fitValue(item, value);
+    if (value !== undefined) setControl(item, value);
   }
   window.addEventListener('message', function (event) {
     var data = event.data;
     if (!parentWin || event.source !== parentWin || event.origin !== hostOrigin || !data || typeof data !== 'object') return;
     if (data.type === 'tk:tweaks-host') {
+      if (building) tellHostDom({type:'tk:board-building'});
       hosted = data.on !== false;
       tweaksOpen = hosted && data.open === true;
       // The host draws its own boards bar over the frame: ours would be a second one.
@@ -974,17 +1135,142 @@
       reportState();
       tellHost(true);
     }
+    if (data.type === 'tk:anim-speed') setAnimSpeed(data.rate);
     if (data.type === 'tk:tweak' && hosted && typeof data.name === 'string') {
-      readControls().forEach(function (item) { if (item.name === data.name && acceptable(item, data.value)) setControl(item, data.value); });
+      readControls().forEach(function (item) { if (item.name === data.name) putControl(item, data.value); });
     }
   });
   // What the board has to offer grows after its first paint (the runtime draws it, the list of boards arrives): look again.
   setInterval(function () { tellHost(false); }, 1000);
-  if (parentWin) { try { parentWin.postMessage({ type: 'tk:lib-ready' }, hostOrigin); } catch (e) {} }
+  if (parentWin) { try { parentWin.postMessage({ type: 'tk:lib-ready', building: building }, hostOrigin); } catch (e) {} }
+  // The phone the host draws round the page (`tk:phone`): what lies over its edges goes into the page's own
+  // env(safe-area-inset-*), which a frame of a computer leaves at 0; the field typed in (`tk:field`) brings the host's
+  // keyboard up, and the colour at the page's foot (`tk:paint`) goes under the glass bar of the browser.
+  if (parentWin) (function () {
+    var SIDES = ['top', 'right', 'bottom', 'left'];
+    var ENV = /env\(\s*safe-area-inset-(top|right|bottom|left)\s*(?:,(?:[^()]|\([^()]*\))*)?\)/gi;
+    var on = false, rewriting = false, timer = 0, paintTimer = 0, toldField = '', toldPaint = '';
+    var seen = new WeakSet();
+    function tell(message) { try { parentWin.postMessage(message, hostOrigin); } catch (e) {} }
+    function rewrite(style) {
+      var text = style && style.cssText;
+      if (!text || text.indexOf('safe-area-inset-') < 0) return;
+      var next = text.replace(ENV, function (all, side) { return 'var(--tk-safe-' + side.toLowerCase() + ', 0px)'; });
+      if (next !== text) style.cssText = next;
+    }
+    function visit(rules) {
+      for (var i = 0; i < rules.length; i += 1) {
+        var rule = rules[i];
+        if (!seen.has(rule)) { seen.add(rule); try { rewrite(rule.style); } catch (e) {} }
+        if (rule.cssRules) visit(rule.cssRules);
+      }
+    }
+    function sweep() {
+      timer = 0;
+      var sheets = Array.prototype.slice.call(document.styleSheets).concat(document.adoptedStyleSheets || []);
+      // A sheet of another origin keeps its rules to itself.
+      sheets.forEach(function (sheet) { try { visit(sheet.cssRules); } catch (e) {} });
+    }
+    function sweepSoon() { if (!timer) timer = setTimeout(sweep, 60); }
+    function inline(root) {
+      if (root.style) rewrite(root.style);
+      if (root.querySelectorAll) Array.prototype.forEach.call(root.querySelectorAll('[style*="safe-area-inset-"]'), function (el) { rewrite(el.style); });
+    }
+    function startRewriting() {
+      if (rewriting) return;
+      rewriting = true;
+      sweep();
+      inline(document.documentElement);
+      new MutationObserver(function (records) {
+        records.forEach(function (record) {
+          if (record.type === 'attributes') { rewrite(record.target.style); return; }
+          var owner = record.target.nodeName === 'STYLE' || record.target.parentNode && record.target.parentNode.nodeName === 'STYLE';
+          if (owner) sweepSoon();
+          Array.prototype.forEach.call(record.addedNodes || [], function (node) {
+            if (node.nodeType !== 1) return;
+            if (node.nodeName === 'STYLE' || node.nodeName === 'LINK' || node.querySelector('style')) sweepSoon();
+            inline(node);
+          });
+        });
+      }).observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['style'] });
+      document.addEventListener('load', sweepSoon, true);
+    }
+    var NO_KEYS = ['button', 'submit', 'reset', 'checkbox', 'radio', 'range', 'color', 'file', 'image', 'hidden', 'date', 'time', 'month', 'week', 'datetime-local'];
+    function fieldKind() {
+      var el = document.activeElement;
+      if (!on || !el || el === host || el.disabled || el.readOnly) return '';
+      // A field focused by the page itself, before any press, brings no keyboard up on a phone.
+      if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return '';
+      var type = String(el.type || '').toLowerCase();
+      var input = el.nodeName === 'INPUT' && NO_KEYS.indexOf(type) < 0;
+      if (!input && el.nodeName !== 'TEXTAREA' && !el.isContentEditable) return '';
+      var mode = String(el.inputMode || '').toLowerCase();
+      if (mode === 'none') return '';
+      return mode === 'numeric' || mode === 'decimal' || mode === 'tel' || !mode && (type === 'number' || type === 'tel') ? 'num' : 'text';
+    }
+    function tellField(force) {
+      var kind = fieldKind();
+      if (!force && kind === toldField) return;
+      toldField = kind;
+      tell({ type: 'tk:field', kind: kind });
+    }
+    // The page got shorter by the keyboard: the field typed in stays in sight.
+    function showField() {
+      if (!fieldKind()) return;
+      var el = document.activeElement;
+      var box = el.getBoundingClientRect();
+      if (box.top < 0 || box.bottom > window.innerHeight - 8) el.scrollIntoView({ block: 'center', inline: 'nearest' });
+    }
+    function paint() {
+      paintTimer = 0;
+      if (!on) return;
+      var el = document.elementFromPoint(3, window.innerHeight - 2);
+      var color = '';
+      for (; el && !color; el = el.parentElement) {
+        var back = getComputedStyle(el).backgroundColor;
+        if (/^rgb\(/.test(back)) color = back;
+      }
+      color = color || 'rgb(255, 255, 255)';
+      if (color === toldPaint) return;
+      toldPaint = color;
+      tell({ type: 'tk:paint', color: color });
+    }
+    function paintSoon() { if (!paintTimer) paintTimer = setTimeout(paint, 160); }
+    window.addEventListener('message', function (event) {
+      var data = event.data;
+      if (event.source !== parentWin || event.origin !== hostOrigin || !data || typeof data !== 'object') return;
+      if (data.type === 'tk:field-blur') { if (fieldKind()) document.activeElement.blur(); return; }
+      if (data.type !== 'tk:phone') return;
+      on = data.on === true;
+      var insets = data.insets && typeof data.insets === 'object' ? data.insets : {};
+      var any = false;
+      SIDES.forEach(function (side) {
+        var n = on ? Number(insets[side]) || 0 : 0;
+        n = Math.max(0, Math.min(200, n));
+        if (n) any = true;
+        document.documentElement.style.setProperty('--tk-safe-' + side, n + 'px');
+      });
+      if (any) startRewriting();
+      toldPaint = '';
+      tellField(true);
+      paintSoon();
+    });
+    document.addEventListener('focusin', function () { if (on) { tellField(false); setTimeout(showField, 60); } });
+    document.addEventListener('focusout', function () { if (on) setTimeout(function () { tellField(false); }, 0); });
+    document.addEventListener('scroll', function () { if (on) paintSoon(); }, { capture: true, passive: true });
+    window.addEventListener('resize', function () { if (on) { paintSoon(); setTimeout(showField, 30); } });
+    addEventListener('load', function () { if (on) paintSoon(); });
+    // The board draws itself after its load.
+    setInterval(function () { if (on && !document.hidden) paintSoon(); }, 2000);
+  })();
+
   // The page is drawn: its runtime has put something in its root and the fonts, pictures and videos of it are
   // in. Told once per load (tk:drawn): the host keeps its loader over the page until then, not over a blank page.
   function pageRoot() { return document.getElementById('dc-root') || document.getElementById('root') || document.body; }
   function tellDrawn() {
+    // When the scaffold is filled the injected tag changes. refreshBoard
+    // reloads the document on this change, so the real page signals readiness.
+    if (building) return;
     var tries = 0;
     (function look() {
       var root = pageRoot();
@@ -995,10 +1281,140 @@
       // draws is not told drawn either: the host's own wait gives up on it.
       if (!has) { if (tries++ < 100) setTimeout(look, 100); return; }
       boardDrawn(root || document.body).then(function () {
+        if (issueHost) tellIssue();
         if (parentWin) { try { parentWin.postMessage({ type: 'tk:drawn' }, hostOrigin); } catch (e) {} }
       });
     })();
   }
+  // The host asks whether the board is still there (tk:alive): one that answers nothing, or has nothing on it, is opened anew.
+  function pageBlank() {
+    var root = pageRoot();
+    if (!root) return true;
+    if (document.hidden || innerWidth === 0) return false;
+    return !Array.prototype.some.call(root.querySelectorAll('*'), function (el) {
+      if (/^(SCRIPT|STYLE|X-DC|TEMPLATE)$/.test(el.tagName) || domOurs(el) || el.closest('x-dc')) return false;
+      var box = el.getBoundingClientRect();
+      return box.width > 0 && box.height > 0;
+    });
+  }
+  if (parentWin) window.addEventListener('message', function (event) {
+    if (event.source !== parentWin || event.origin !== hostOrigin || !event.data || event.data.type !== 'tk:alive') return;
+    try { parentWin.postMessage({ type: 'tk:alive', blank: pageBlank() }, hostOrigin); } catch (e) {}
+  });
+  // The page as it stands, for a PNG or a PDF of what the person sees (tk:snapshot): its DOM without scripts and without
+  // our own marks, with the state a markup does not carry (fields, shadow roots, canvases, scrolled lists, frames).
+  function snapshotOf(doc, top) {
+    var here = doc.location || location;
+    var dir = String(here.pathname || '').replace(/[^/]*$/, '');
+    var origin = location.protocol + '//' + location.host;
+    var inert = document.implementation.createHTMLDocument('');
+    var OURS = '[data-tk-library-bar],[data-tk-library-mark],[data-tk-img-grp],[data-tk-img-btn],[data-artifact]';
+    var ENV = /env\(\s*safe-area-inset-(top|right|bottom|left)\s*(?:,(?:[^()]|\([^()]*\))*)?\)/gi;
+    function rulesOf(sheet) {
+      try { return Array.prototype.map.call(sheet.cssRules, function (rule) { return rule.cssText; }); } catch (e) { return []; }
+    }
+    function styleOf(text) {
+      var el = inert.createElement('style');
+      el.textContent = text;
+      return el;
+    }
+    function adopted(root) {
+      return Array.prototype.map.call(root.adoptedStyleSheets || [], function (sheet) { return rulesOf(sheet).join('\n'); }).filter(Boolean);
+    }
+    function picture(el, w, h) {
+      try {
+        var paper = document.createElement('canvas');
+        paper.width = w; paper.height = h;
+        paper.getContext('2d').drawImage(el, 0, 0, w, h);
+        return paper.toDataURL('image/png');
+      } catch (e) { return ''; }
+    }
+    function visit(el, copy) {
+      var kids = Array.prototype.slice.call(el.childNodes), copies = Array.prototype.slice.call(copy.childNodes);
+      for (var i = 0; i < kids.length; i += 1) if (kids[i].nodeType === 1 && copies[i]) visit(kids[i], copies[i]);
+      var name = String(el.localName).toLowerCase();
+      var link = name === 'link' ? String(el.rel || '').toLowerCase() : '';
+      if (domOurs(el) || el.matches(OURS) || /^(script|noscript|x-dc)$/.test(name) || /preload|prefetch/.test(link)
+        || name === 'meta' && el.hasAttribute('http-equiv')) { copy.remove(); return; }
+      Array.prototype.slice.call(copy.attributes).forEach(function (at) { if (/^on/i.test(at.name)) copy.removeAttribute(at.name); });
+      copy.removeAttribute('loading');
+      if (name === 'style') {
+        if (String(el.textContent).trim()) copy.textContent = el.textContent.replace(ENV, function (all, side) { return 'var(--tk-safe-' + side.toLowerCase() + ', 0px)'; });
+        else if (el.sheet) copy.textContent = rulesOf(el.sheet).join('\n');
+      }
+      if (link === 'stylesheet' && el.sheet) {
+        var safe = rulesOf(el.sheet).filter(function (text) { return text.indexOf('--tk-safe-') >= 0; });
+        if (safe.length) copy.after(styleOf(safe.join('\n')));
+      }
+      if (name === 'input') {
+        if (el.type === 'checkbox' || el.type === 'radio') { if (el.checked) copy.setAttribute('checked', ''); else copy.removeAttribute('checked'); }
+        else if (el.type !== 'file' && el.type !== 'password') copy.setAttribute('value', el.value);
+      }
+      if (name === 'option') { if (el.selected) copy.setAttribute('selected', ''); else copy.removeAttribute('selected'); }
+      if (name === 'textarea') copy.textContent = el.value;
+      if (name === 'img' && /^blob:/.test(el.currentSrc || el.src) && el.naturalWidth) {
+        var data = picture(el, el.naturalWidth, el.naturalHeight);
+        if (data) { copy.setAttribute('src', data); copy.removeAttribute('srcset'); }
+      }
+      if (name === 'canvas') {
+        var drawn = '';
+        try { drawn = el.toDataURL('image/png'); } catch (e) {}
+        if (drawn) {
+          var img = inert.createElement('img'), look = getComputedStyle(el);
+          Array.prototype.forEach.call(copy.attributes, function (at) { img.setAttribute(at.name, at.value); });
+          img.setAttribute('src', drawn);
+          ['position', 'inset', 'display', 'width', 'height', 'z-index', 'object-fit'].forEach(function (prop) { img.style.setProperty(prop, look.getPropertyValue(prop)); });
+          copy.replaceWith(img);
+          copy = img;
+        }
+      }
+      if (name === 'video' && el.videoWidth) {
+        var frame = picture(el, el.videoWidth, el.videoHeight);
+        if (frame) { copy.setAttribute('poster', frame); copy.removeAttribute('src'); copy.removeAttribute('autoplay'); copy.textContent = ''; }
+      }
+      if (name === 'iframe') {
+        var inner = null;
+        try { inner = el.contentDocument; } catch (e) {}
+        if (inner && inner.documentElement && inner.body && inner.body.childNodes.length) {
+          copy.setAttribute('srcdoc', snapshotOf(inner, dir));
+          copy.removeAttribute('src');
+        }
+      }
+      if (el.scrollTop || el.scrollLeft) copy.setAttribute('data-tk-scroll', Math.round(el.scrollLeft) + ',' + Math.round(el.scrollTop));
+      if (el.shadowRoot) {
+        var root = inert.createElement('template');
+        root.setAttribute('shadowrootmode', 'open');
+        Array.prototype.forEach.call(el.shadowRoot.childNodes, function (kid) {
+          var twin = inert.importNode(kid, true);
+          root.content.appendChild(twin);
+          if (kid.nodeType === 1) visit(kid, twin);
+        });
+        adopted(el.shadowRoot).forEach(function (text) { root.content.appendChild(styleOf(text)); });
+        copy.insertBefore(root, copy.firstChild);
+      }
+    }
+    var page = inert.importNode(doc.documentElement, true);
+    visit(doc.documentElement, page);
+    page.removeAttribute('data-tk-scroll');
+    var head = page.querySelector('head');
+    if (head) adopted(doc).forEach(function (text) { head.appendChild(styleOf(text)); });
+    if (head && top !== undefined && !head.querySelector('base')) {
+      var base = inert.createElement('base');
+      base.setAttribute('href', dir.indexOf(top) === 0 ? './' + dir.slice(top.length) : dir);
+      head.insertBefore(base, head.firstChild);
+    }
+    var html = (doc.doctype ? '<!doctype html>' : '') + page.outerHTML;
+    // The machine opens the page at an address of its own: what lies beside the board is named from the board.
+    if (dir) html = html.split(origin + dir).join('./');
+    return html.split(origin + '/').join('/');
+  }
+  if (parentWin) window.addEventListener('message', function (event) {
+    var data = event.data;
+    if (event.source !== parentWin || event.origin !== hostOrigin || !data || data.type !== 'tk:snapshot') return;
+    var html = '';
+    try { html = snapshotOf(document); } catch (e) {}
+    try { parentWin.postMessage({ type: 'tk:snapshot', req: data.req, w: innerWidth, h: innerHeight, y: Math.round(scrollY), html: html }, hostOrigin); } catch (e) {}
+  });
   if (document.readyState === 'complete') tellDrawn(); else addEventListener('load', tellDrawn, { once: true });
 
   // The canvas's zoom lives in the host: a pinch (a wheel with ctrl on a trackpad), ⌘/Ctrl + wheel and Safari's gesture
@@ -2763,7 +3179,8 @@
       event.stopPropagation();
       if (hand) tellHostDom({ type: 'tk:hand-away' });
       var el = handElement(target);
-      tellHostDom({ type: 'tk:menu', x: Math.round(event.clientX), y: Math.round(event.clientY), label: el ? handLabel(el) : '' });
+      var picture = imgOn ? imgAt(event.clientX, event.clientY, true) : null;
+      tellHostDom({ type: 'tk:menu', x: Math.round(event.clientX), y: Math.round(event.clientY), label: el ? handLabel(el) : '', image: picture ? imgWord('gen', picture) : null, own: !!picture && picture.kind === 'own' });
     }, true);
     window.addEventListener('dblclick', function (event) {
       if (!handArmed || picking || deckOn) return;
@@ -3087,12 +3504,13 @@
   // Pictures on the page, where the host says the person may change them (`tk:images {on}`; a guest's or a shared link's
   // page is never told). A picture under the pointer (an <img>, or a block with a background image the board's source
   // names) shows a small button inside it, «Edit»; a touch on one shows it too (there is no hover). An empty place for a
-  // picture (a block with data-image-slot, or an <img> with no real src) shows «Generate» inside it, always. A press
+  // picture (a block with data-image-slot, or an <img> with no real src) shows «Generate» the same way. A press
   // tells the host (`tk:image-act`) which block, what it holds and where it is; the host opens the editor or the generator.
   // A picture whose source is filled in by {{ }} says nothing: a write into it would be refused. A remote picture
   // (another site's) offers only «Generate», which replaces it. The button keeps inside the block and off its text.
-  var IMG_TEXT = { edit: 'Edit', gen: 'Generate' };
+  var IMG_TEXT = { edit: 'Edit', gen: 'Generate', hide: 'Do not show these buttons again' };
   var IMG_PATHS = {
+    hide: 'M6 6l12 12M18 6L6 18',
     edit: 'M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3zM13.5 8.5l3 3',
     gen: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM18.5 15l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z'
   };
@@ -3107,7 +3525,9 @@
   var imgScale = 1;
   var imgCss = null;
   var imgHover = null;
-  var imgSlots = {};
+  // The host's word on the buttons (`tips`): true, they have a cross that puts them away for good; false, the person has
+  // pressed it and the right click's menu does their work; null, a host without that menu (a deck): no cross.
+  var imgTips = null;
   var imgFrame = 0;
   var imgPointer = null;
   var imgTap = null;
@@ -3205,6 +3625,8 @@
     if (el.localName === 'img') {
       var raw = source.getAttribute('src');
       if (raw !== null && String(raw).indexOf('{{') >= 0) return null;
+      // A drawn icon is no picture to be generated.
+      if (/^data:image\/svg|\.svg(?:[?#]|$)/i.test(String(raw))) return null;
       if (source.hasAttribute('srcset') && String(source.getAttribute('srcset')).indexOf('{{') >= 0) return null;
       var parsed = imgSrcPath(raw);
       if (parsed.empty || /placeholder/i.test(String(raw))) kind = 'slot';
@@ -3216,11 +3638,12 @@
       var url = /background(?:-image)?\s*:[^;]*url\(\s*(["']?)([^"')]+)\1\s*\)/i.exec(style);
       var computed = getComputedStyle(el).backgroundImage;
       var painted = !!computed && computed.indexOf('url(') >= 0;
-      if (url && painted) {
+      if (url && painted && !/^data:|\.svg(?:[?#]|$)/i.test(url[2])) {
         var own = imgSrcPath(url[2]);
         if (own.path || own.hashed) { kind = 'own'; src = own.path; } else kind = 'remote';
-      } else if (painted) kind = 'remote';
-      else if (slotMark) kind = 'slot';
+      // A background of the page's styles (an icon, an arrow, a texture) is not the block's picture; a place that holds a
+      // picture or controls is filled.
+      } else if (slotMark && !painted && !el.querySelector('img[src]:not([src=""]), picture, video, canvas, a, button, input')) kind = 'slot';
       else return null;
     }
     if (slotMark && kind !== 'slot') slotMark = false;
@@ -3285,31 +3708,33 @@
     btn.style.top = Math.round(top) + 'px';
     return true;
   }
-  function imgTell(act, info) {
+  function imgTell(act, info) { tellDeck(imgWord(act, info)); }
+  function imgWord(act, info) {
     var r = info.el.getBoundingClientRect();
-    tellDeck({
+    return {
       type: 'tk:image-act', act: act, tpl: info.tpl, was: info.was, ratio: info.ratio, gen: info.gen, from: info.from, src: info.src, slot: info.slot,
       brief: info.brief, label: deckName(info.el), file: projectPath(location.href) || '', rect: [deckRound(r.left), deckRound(r.top), deckRound(r.width), deckRound(r.height)], vw: innerWidth, vh: innerHeight
-    });
+    };
   }
   function imgActsOf(info) {
     // A remote picture and an empty place can only be drawn; a picture of the project is changed.
-    if (info.kind !== 'own') return ['gen'];
-    return info.gen ? ['edit', 'gen'] : ['edit'];
+    var acts = info.kind !== 'own' ? ['gen'] : info.gen ? ['edit', 'gen'] : ['edit'];
+    return imgTips === true ? acts.concat('hide') : acts;
   }
   function imgShowHover(info) {
     if (imgHover && imgHover.info.el === info.el && imgHover.info.tpl === info.tpl) {
       imgHover.info = info;
-      imgPlaceButton(imgHover.btn, info.el, false);
+      imgPlaceButton(imgHover.btn, info.el, info.slot);
       return;
     }
     imgHideHover();
     var btn = imgButton(imgActsOf(info), function (act) {
+      if (act === 'hide') { imgTips = false; imgHideHover(); tellDeck({ type: 'tk:images-hide' }); return; }
       var now = imgHover && imgHover.btn === btn ? imgHover.info : info;
       imgTell(act, imgInfo(now.el) || now);
     });
     imgHover = { btn: btn, info: info };
-    if (imgPlaceButton(btn, info.el, false)) requestAnimationFrame(function () { btn.setAttribute('data-on', ''); });
+    if (imgPlaceButton(btn, info.el, info.slot)) requestAnimationFrame(function () { btn.setAttribute('data-on', ''); });
   }
   function imgHideHover() {
     if (!imgHover) return;
@@ -3318,68 +3743,52 @@
     imgPinned = false;
   }
   // The topmost picture at a point of the page, with what is known of it; the button itself counts as "stay".
-  function imgAt(x, y) {
+  // `loose` (the right click's menu): words over the picture do not hide it.
+  function imgAt(x, y, loose) {
     var stack = document.elementsFromPoint(x, y);
+    var over = [];
     for (var i = 0; i < stack.length; i += 1) {
       var el = stack[i];
-      if (el.hasAttribute && (el.hasAttribute('data-tk-img-btn') || el.hasAttribute('data-tk-img-grp'))) return 'keep';
+      if (el.hasAttribute && (el.hasAttribute('data-tk-img-btn') || el.hasAttribute('data-tk-img-grp'))) { if (loose) continue; return 'keep'; }
       if (domOurs(el)) continue;
       if (el === document.documentElement || el === document.body) continue;
-      if (!imgIsPicture(el)) continue;
-      var info = imgInfo(el);
-      if (info && !info.slot && imgVisible(el)) return info;
-      if (info && info.slot) return null;
+      var info = imgIsPicture(el) ? imgInfo(el) : null;
+      if (info) {
+        if (genVeils[info.tpl] || !imgVisible(el)) return null;
+        for (var j = 0; j < over.length && !loose; j += 1) {
+          // What lies over it is the pointer's: a block of its own colour, a control, words (but an empty place's own caption).
+          var own = el.contains(over[j]);
+          if (imgPressed(over[j]) || !own && imgOpaque(over[j]) || !(own && info.slot) && imgWords(over[j])) return null;
+        }
+        return info;
+      }
+      over.push(el);
     }
     return null;
+  }
+  function imgPressed(el) { return /^(A|BUTTON|INPUT|TEXTAREA|SELECT|LABEL)$/.test(el.tagName); }
+  function imgOpaque(el) { var color = getComputedStyle(el).backgroundColor; return /^rgb\(/.test(color) || /^(IMG|VIDEO|CANVAS)$/.test(el.tagName); }
+  function imgWords(el) {
+    for (var c = el.firstChild; c; c = c.nextSibling) if (c.nodeType === 3 && String(c.nodeValue).trim()) return true;
+    return false;
   }
   function imgBusy() {
     return picking || deckDrag || deckEditing || document.documentElement.hasAttribute('data-tk-deck-drag') || (deckOn && deckMode !== 'edit');
   }
   function imgMove() {
     imgFrame = 0;
-    if (!imgOn || !imgPointer || imgBusy()) { if (imgHover && !imgPinned) imgHideHover(); return; }
+    if (!imgOn || imgTips === false || !imgPointer || imgBusy()) { if (imgHover && !imgPinned) imgHideHover(); return; }
     if (imgPointer.touch) return;
     var found = imgAt(imgPointer.x, imgPointer.y);
     if (found === 'keep') return;
     if (found) imgShowHover(found); else if (!imgPinned) imgHideHover();
   }
-  function imgSlotInfos() {
-    var found = [];
-    Array.prototype.forEach.call(document.querySelectorAll('[data-image-slot], img'), function (el) {
-      var info = imgInfo(el);
-      if (info && info.slot) found.push(info);
-    });
-    return found;
-  }
-  function imgSyncSlots() {
-    var want = {};
-    if (imgOn && !imgBusy()) imgSlotInfos().forEach(function (info) { if (!genVeils[info.tpl]) want[info.tpl] = info; });
-    Object.keys(imgSlots).forEach(function (key) {
-      if (!want[key]) { imgDrop(imgSlots[key].btn); delete imgSlots[key]; }
-    });
-    Object.keys(want).forEach(function (key) {
-      var info = want[key];
-      var held = imgSlots[key];
-      if (!held || held.info.el !== info.el) {
-        if (held) imgDrop(held.btn);
-        var btn = imgButton(['gen'], function (act) {
-          var cur = imgSlots[key];
-          imgTell(act, cur ? imgInfo(cur.info.el) || cur.info : info);
-        });
-        held = imgSlots[key] = { btn: btn, info: info };
-      }
-      held.info = info;
-      if (imgPlaceButton(held.btn, info.el, true)) {
-        if (!held.btn.hasAttribute('data-on')) requestAnimationFrame(function () { held.btn.setAttribute('data-on', ''); });
-      }
-    });
-  }
   function imgPlaceAll() {
     imgFrame = 0;
     if (!imgOn) return;
-    imgSyncSlots();
+    if (imgHover && genVeils[imgHover.info.tpl]) imgHideHover();
     if (imgHover) {
-      if (!document.contains(imgHover.info.el) || !imgPlaceButton(imgHover.btn, imgHover.info.el, false)) imgHideHover();
+      if (!document.contains(imgHover.info.el) || !imgPlaceButton(imgHover.btn, imgHover.info.el, imgHover.info.slot)) imgHideHover();
     }
   }
   function imgSchedule() { if (!imgFrame) imgFrame = requestAnimationFrame(imgPlaceAll); }
@@ -3388,8 +3797,6 @@
     imgOn = on;
     if (!on) {
       imgHideHover();
-      Object.keys(imgSlots).forEach(function (key) { imgDrop(imgSlots[key].btn); });
-      imgSlots = {};
       if (imgObserver) { imgObserver.disconnect(); imgObserver = null; }
       return;
     }
@@ -3419,7 +3826,7 @@
     var tap = imgTap;
     imgTap = null;
     if (!imgOn || event.pointerType !== 'touch' || !tap || tap.id !== event.pointerId) return;
-    if (Math.abs(event.clientX - tap.x) + Math.abs(event.clientY - tap.y) > 10 || Date.now() - tap.at > 500 || imgBusy()) return;
+    if (Math.abs(event.clientX - tap.x) + Math.abs(event.clientY - tap.y) > 10 || Date.now() - tap.at > 500 || imgTips === false || imgBusy()) return;
     var found = imgAt(event.clientX, event.clientY);
     if (found === 'keep') return;
     imgPointer = { x: event.clientX, y: event.clientY, touch: true };
@@ -3434,6 +3841,8 @@
       var next = isFinite(k) && k >= 0.05 && k <= 8 ? k : 1;
       var moved = next !== imgScale;
       imgScale = next;
+      var tips = typeof data.tips === 'boolean' ? data.tips : null;
+      if (tips !== imgTips) { imgTips = tips; imgHideHover(); }
       imgSet(data.on);
       if (moved && imgOn) imgSchedule();
     }
@@ -3442,7 +3851,8 @@
   });
   if (parentWin) { try { parentWin.postMessage({ type: 'tk:images-hello' }, hostOrigin); } catch (e) {} }
   function showTweaks(open) {
-    if (hosted) { try { parentWin.postMessage({ type: 'tk:tweaks-panel', open: open }, hostOrigin); } catch (e) {} return; }
+    // The host's settings are opened by the person's own button there: an agent's command and a key do not open them.
+    if (hosted) return;
     tweaksOpen = open;
     store(PANEL_OPEN, open ? '1' : '');
     renderTweaks();
@@ -3451,18 +3861,31 @@
   }
   var stateTimer = 0;
   function reportState() {
-    if (guest) return;
+    // The browser of an agent's own check is not what the person has open.
+    if (guest || navigator.webdriver && !parentWin) return;
     clearTimeout(stateTimer);
     stateTimer = setTimeout(function () {
       var board = currentBoard();
       var state = {
         board: board ? { title: board.title, path: projectPath(location.href) } : null,
-        panel: tweaksOpen ? (tweaksFolded ? 'folded' : 'open') : 'closed',
+        // Whether the person sees the board now, and in what window.
+        open: !document.hidden && !quiet && innerWidth > 0, w: innerWidth, h: innerHeight,
         controls: readControls().map(function (item) { return { name: item.name, value: item.value, options: (item.options || []).map(function (option) { return option.value; }), editor: item.editor }; })
       };
-      try { fetch('/__lib/state?a=' + encodeURIComponent(id) + '&s=' + encodeURIComponent(JSON.stringify(state).slice(0, 4000)), { cache: 'no-store' }).catch(function () {}); } catch (e) {}
+      if (!hosted) state.panel = tweaksOpen ? (tweaksFolded ? 'folded' : 'open') : 'closed';
+      // In the body: a board with many settings makes an address the proxies on the way refuse.
+      var to = '/__lib/state?a=' + encodeURIComponent(id) + controlAddress();
+      function brief() {
+        var all = readControls();
+        state.controls = all.filter(function (item) { return item.value !== item.def; }).map(function (item) { return { name: item.name, value: item.value }; });
+        state.rest = 'default';
+        try { fetch(to + '&s=' + encodeURIComponent(JSON.stringify(state)), { cache: 'no-store' }).catch(function () {}); } catch (e) {}
+      }
+      try { fetch(to, { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(state) }).then(function (res) { if (!res.ok) brief(); }, brief); } catch (e) {}
     }, 250);
   }
+  document.addEventListener('visibilitychange', reportState);
+  window.addEventListener('resize', reportState);
   function findBoard(name) {
     for (var i = 0; i < boards.length; i += 1) {
       var item = boards[i];
@@ -3474,8 +3897,16 @@
   function control(command) {
     if (!command || typeof command !== 'object') return;
     var board = currentBoard();
-    if (command.board) { var target = findBoard(String(command.board)); if (target && target !== board) { go(target.href); board = target; } }
-    if (command.view === 'phone' || command.view === 'desktop') {
+    if (command.board) {
+      var target = findBoard(String(command.board));
+      // The pane handles board navigation. A legacy broadcast must never
+      // navigate its sandbox past the slot or edit a different board.
+      if ((hosted || here().searchParams.has('__tkChat')) && (!target || target !== board)) return;
+      if (target && target !== board) { go(target.href); board = target; }
+    }
+    if (hosted && parentWin && (command.view === 'phone' || command.view === 'desktop')) {
+      try { parentWin.postMessage({ type: 'tk:view', view: command.view }, hostOrigin); } catch (e) {}
+    } else if (command.view === 'phone' || command.view === 'desktop') {
       var other = siblingOf(board, command.view === 'phone');
       if (other && other !== board) go(other.href);
     }
@@ -3485,12 +3916,13 @@
     if (command.props && typeof command.props === 'object') {
       setTimeout(function () {
         readControls().forEach(function (item) {
-          if (Object.prototype.hasOwnProperty.call(command.props, item.name)) setControl(item, command.props[item.name]);
+          if (Object.prototype.hasOwnProperty.call(command.props, item.name)) putControl(item, command.props[item.name]);
         });
       }, 150);
     }
   }
-  onControl = control;
+  onControl = function (command) { control(command); setTimeout(reportState, 400); };
+  onQuiet = reportState;
 
   /** Boards grouped like the admin's menu: a section, its screens, and a desktop and a phone version of each. */
   function boardGroups(needle) {
@@ -3729,7 +4161,7 @@
       if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName || ''))) return;
       if (event.key === '[') { event.preventDefault(); step(-1); }
       if (event.key === ']') { event.preventDefault(); step(1); }
-      if (event.key === 's' || event.key === '\u044b') { event.preventDefault(); showTweaks(!tweaksOpen); }
+      if (!hosted && (event.key === 's' || event.key === '\u044b')) { event.preventDefault(); showTweaks(!tweaksOpen); }
     });
 
     root.appendChild(bar);
@@ -3783,7 +4215,7 @@
       for (var i = 0; i < item.options.length; i += 1) if (String(item.options[i].value) === text) return item.options[i].value;
       return undefined;
     }
-    if (item.editor === 'number' || item.editor === 'range' || typeof item.value === 'number') { var n = Number(text); return text !== '' && isFinite(n) ? n : undefined; }
+    if (isNumeric(item)) { var n = Number(text); return text !== '' && isFinite(n) ? n : undefined; }
     return text;
   }
   function boardNamed(ref) {
@@ -3852,7 +4284,8 @@
       readControls().forEach(function (item) {
         if (!item.live || !Object.prototype.hasOwnProperty.call(values, item.name)) return;
         var value = typeof values[item.name] === 'string' ? linkValue(item, values[item.name]) : values[item.name];
-        if (value === undefined || !acceptable(item, value)) return;
+        if (value !== undefined) value = fitValue(item, value);
+        if (value === undefined) return;
         next[item.name] = value;
         changed = true;
       });

@@ -8,6 +8,7 @@ import {
   type TDeckExport,
 } from '@/next/features/designly/deck/types';
 import { RuntimeError } from '@/next/core/net/runtime-json';
+import type { IPageView } from '@/next/features/designly/page-view';
 import { t } from '@/next/i18n';
 import type { MachineId } from '@/next/protocol/v2';
 import { toast } from '@/next/features/designly/sdk/toast';
@@ -34,6 +35,8 @@ export interface IDeckExportOptions {
   publish?: boolean;
   /** A PDF or an HTML of one board (its id or path). */
   board?: string;
+  /** A PNG or a PDF of the board as it stands on the person's screen. */
+  view?: IPageView;
   /** Called with 0..1 as the job moves. */
   onProgress?: (progress: number) => void;
   /** A guest-facing or background export says nothing and downloads nothing. */
@@ -109,7 +112,15 @@ export const runDeckExport = async (
   opts: IDeckExportOptions = {},
 ): Promise<IDeckExportJob> => {
   try {
-    const first = await startDeckExport(m, artifact, format, opts.rec, opts.publish, opts.board);
+    const first = await startDeckExport(
+      m,
+      artifact,
+      format,
+      opts.rec,
+      opts.publish,
+      opts.board,
+      ...(opts.view ? [opts.view] : []),
+    );
     if (!opts.quiet) toast(t(STARTED_TEXT[format]));
     const done = await followDeckExport(m, artifact, first, opts);
     if (opts.download !== false && format !== DECK_EXPORT.mp4 && !opts.quiet) {

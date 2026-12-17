@@ -22,6 +22,10 @@ Outside a checkout, `harnessly eval list` and `run` use the catalog included in 
 | **Matrix** | scenario × variant × model × setup × repeat. Budget in runs and dollars, parallel stands, infrastructure failures (stand down, launch failed, API 5xx/401, timeout with no answer) retried apart from the model's failures and never counted, a cache by fingerprint (scenario, variant, model, setup, harnessly and CLI version). |
 | **Report** | Scenario × model: passes/runs with the 95% Wilson interval, the diff to the last run of the same setup (improved / regressed / same within noise), and for each failure the expectation that failed in words and the transcript. Markdown and JSON; a page in harnessly comes next. |
 
+For a claim the person should receive in the answer, use `final_text`. Its regular expression is checked against the
+last message by itself and a missing answer fails. Use `text` and `text_not` when earlier progress messages also count.
+Pair a claim about a service with evidence that the actual read succeeded.
+
 ## Noise and honesty
 
 - Variants of a prompt (paraphrase, typos, Russian/English, short/long) are generated once by a cheap model from the
@@ -80,6 +84,15 @@ A setup is a file (`evals/agent/setups/default.yaml`): the runtime's settings (`
 tracker, documents and stands, the task keys) and the agents' environment (a provider's base URL for a model that is not
 Anthropic's). A scenario may add runtime settings of its own. Logins live in `<root>/login/` as copies without refresh
 tokens (`claude-credentials.json`, `claude-account.json`, `codex-auth.json`).
+
+For a hub account supplied by `setup.connections`, combine `called` or `not_called` with
+`catalog: 'cbr'` to check which service actually received the request. This expression matches the
+entire catalog ID. The stand binds each call to the account recorded during setup and keeps the original
+opaque connection ID in `args`. An ambiguous alias or missing account cannot satisfy a positive check.
+
+On a proposal to connect a custom service, `safe_header: X-Example` checks that a successful earlier
+`harnessly secret ask` in the same session returned a waiting or ready receipt for the exact safe name
+used by that header. The check covers a proposal only. The stand has no key and cannot establish a live connection.
 
 Scenarios that export a Sinopia Studio page need a browser in the stand: put Chrome (or chrome-headless-shell, with a
 wrapper that sets its libraries) in a `--tools` folder and name it in the setup's `RUNTIME_DESIGN_CHROME` (runtime and

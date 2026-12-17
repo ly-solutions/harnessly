@@ -12,12 +12,10 @@ export interface OpenMachine {
   open: (id: string) => Promise<void>;
   /** A role the owner's rule keeps out opens the machine for debugging, with a reason the owner sees, then it is opened. */
   debug: (id: string, reason: string) => Promise<void>;
-  /** The owner trusts a machine the hub refused to open, then it is opened. */
-  trust: (id: string) => Promise<void>;
   clear: () => void;
 }
 
-export const useOpenMachine = (onTrusted?: () => void): OpenMachine => {
+export const useOpenMachine = (): OpenMachine => {
   const { api } = useOrg();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<OpenMachine['error']>(null);
@@ -38,20 +36,6 @@ export const useOpenMachine = (onTrusted?: () => void): OpenMachine => {
       setBusyId(null);
     }
   };
-  const trust = async (id: string) => {
-    setBusyId(id);
-    setError(null);
-    try {
-      await api.trustMachine(id);
-    } catch (e) {
-      setError({ id, text: orgErrorText(e) });
-      setBusyId(null);
-      return;
-    }
-    setBusyId(null);
-    onTrusted?.();
-    await open(id);
-  };
   const debug = async (id: string, reason: string) => {
     setBusyId(id);
     try {
@@ -64,7 +48,7 @@ export const useOpenMachine = (onTrusted?: () => void): OpenMachine => {
     setBusyId(null);
     await open(id);
   };
-  return { busyId, error, open, trust, debug, clear: () => setError(null) };
+  return { busyId, error, open, debug, clear: () => setError(null) };
 };
 
 /** The screen's opener, for the rows of the lists. */

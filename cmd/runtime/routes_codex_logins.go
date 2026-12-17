@@ -210,7 +210,7 @@ func codexLoginRoutes(d deps) []gate.Route {
 			changed("")
 			secretJSON(w, http.StatusOK, map[string]bool{"ok": true})
 		case http.MethodDelete:
-			if h := codexLoginHub.Load(); h != nil && h.inUse != nil && h.inUse(codexLoginProfileID(id)) {
+			if h := codexLoginHub.Load(); h != nil && h.inUse != nil && (h.inUse(codexLoginProfileID(id)) || h.inUse("gpt-"+codexLoginProfileID(id))) {
 				codexLoginRefusal(w, errCodexLoginInUse)
 				return
 			}

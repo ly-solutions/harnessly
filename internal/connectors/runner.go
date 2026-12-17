@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/ly-solutions/harnessly/internal/privatefile"
 )
 
 // What the runner keeps on the machine for each connection, in dir/state/<id>.json, written at once with every batch:
@@ -88,14 +90,20 @@ func newRunner(s *Service) *runner {
 	return r
 }
 
-func (r *runner) stateFile(id string) string { return filepath.Join(r.s.dir, "state", id+".json") }
-
 // load reads a connection's state. A file that does not parse is never read as empty in silence: it is set
 // aside as <id>.json.corrupt-<time> for a person to look at, the connection says so, and the source starts afresh.
 func (r *runner) load(id string) connState {
 	var st connState
-	path := r.stateFile(id)
-	raw, err := os.ReadFile(path)
+	if !filepath.IsLocal(id) || filepath.Base(id) != id || id == "." {
+		return st
+	}
+	path := id + ".json"
+	root, err := os.OpenRoot(filepath.Join(r.s.dir, "state"))
+	var raw []byte
+	if err == nil {
+		defer root.Close()
+		raw, err = root.ReadFile(path)
+	}
 	if err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
 			r.log.Warn("connector state not read", "connection", id, "error", err)
@@ -105,11 +113,11 @@ func (r *runner) load(id string) connState {
 	}
 	if err := json.Unmarshal(raw, &st); err != nil {
 		var since time.Time
-		if fi, serr := os.Stat(path); serr == nil {
+		if fi, serr := root.Stat(path); serr == nil {
 			since = fi.ModTime().UTC()
 		}
 		aside := fmt.Sprintf("%s.corrupt-%d", path, r.s.now().Unix())
-		if rerr := os.Rename(path, aside); rerr != nil {
+		if rerr := root.Rename(path, aside); rerr != nil {
 			aside = "(not moved: " + rerr.Error() + ")"
 		}
 		r.log.Error("connector state damaged, set aside", "connection", id, "file", aside, "error", err)
@@ -176,7 +184,30 @@ func (r *runner) save(id string, st connState) error {
 	if err != nil {
 		return err
 	}
-	return writeFile(r.stateFile(id), raw)
+	return r.s.writeState(id, ".json", raw)
+}
+
+func (s *Service) writeState(id, suffix string, raw []byte) error {
+	if !filepath.IsLocal(id) || filepath.Base(id) != id || id == "." {
+		return os.ErrInvalid
+	}
+	if err := os.MkdirAll(s.dir, 0700); err != nil {
+		return err
+	}
+	base, err := os.OpenRoot(s.dir)
+	if err != nil {
+		return err
+	}
+	defer base.Close()
+	if err = base.MkdirAll("state", 0700); err != nil {
+		return err
+	}
+	state, err := base.OpenRoot("state")
+	if err != nil {
+		return err
+	}
+	defer state.Close()
+	return privatefile.Write(state, id+suffix, raw)
 }
 
 // run starts every kept connection's source and the delivery loop; it returns at once.

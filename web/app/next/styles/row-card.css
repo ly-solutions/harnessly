@@ -33,7 +33,7 @@
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 4;
   color: var(--hx-fg-1);
   font-size: var(--hx-text-sm);
   font-weight: var(--hx-weight-medium);

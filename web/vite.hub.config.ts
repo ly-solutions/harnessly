@@ -55,6 +55,7 @@ export default defineConfig({
   plugins: [react(), reactCompiler(), indexHtml(), spaFallback()],
   resolve: {
     alias: {
+      '@': fileURLToPath(new URL('./app', import.meta.url)),
       '@kit': fileURLToPath(new URL('./kit', import.meta.url)),
       '@viz': fileURLToPath(new URL('./viz', import.meta.url)),
     },

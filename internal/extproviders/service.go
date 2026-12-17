@@ -394,8 +394,29 @@ func (s *Service) CheckDraft(ctx context.Context, d Draft) (Check, error) {
 	return s.prober().Via(proxy).Check(ctx, base, d.API, key), nil
 }
 
+// RefreshCatalogs asks saved chat providers for their models, including local servers
+// without a key. A failed or empty answer leaves the previous choices in place.
+func (s *Service) RefreshCatalogs(ctx context.Context) {
+	list, err := s.Store.List()
+	if err != nil {
+		return
+	}
+	for _, p := range list {
+		if ctx.Err() != nil {
+			return
+		}
+		if !p.Media() {
+			_, _ = s.check(ctx, p.ID, false)
+		}
+	}
+}
+
 // Check asks a saved provider for its models and, when it answers, keeps them.
 func (s *Service) Check(ctx context.Context, id string) (Check, error) {
+	return s.check(ctx, id, true)
+}
+
+func (s *Service) check(ctx context.Context, id string, interactive bool) (Check, error) {
 	p, err := s.Store.Get(id)
 	if err != nil {
 		return Check{}, err
@@ -404,7 +425,10 @@ func (s *Service) Check(ctx context.Context, id string) (Check, error) {
 	if err != nil {
 		return Check{}, &Refusal{Reason: ReasonFailed, Err: err}
 	}
-	got := s.prober().Via(p.Proxy).Check(ctx, p.BaseURL, p.API, key)
+	if !interactive && (p.Media() || p.KeyRef != "" && key == "") {
+		return Check{}, nil
+	}
+	got := s.prober().Via(p.Proxy).check(ctx, p.BaseURL, p.API, key, interactive)
 	if !got.OK || len(got.Models) == 0 {
 		return got, nil
 	}
@@ -415,7 +439,7 @@ func (s *Service) Check(ctx context.Context, id string) (Check, error) {
 			return refuse(ReasonNotFound)
 		}
 		before = body.Providers[i]
-		if p.Origin != before.Origin || (p.Origin != "" && !sameManagedConnection(p, before)) {
+		if !sameManagedConnection(p, before) || p.Proxy != before.Proxy || p.UpdatedAt != before.UpdatedAt || p.ModelsAt != before.ModelsAt {
 			after = before // The probe finished after the connection changed.
 			return nil
 		}

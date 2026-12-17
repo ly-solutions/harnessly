@@ -318,20 +318,28 @@ const pane: ITourTrack = {
   ],
 };
 
+// A phone shows a section over the Settings list. Point back to the list before the next section.
+const viaSettingsList = (env: ITourEnv): ITourStage | null =>
+  window.matchMedia?.(PHONE_QUERY).matches && env.find('.hx-set[data-page="true"]')
+    ? { id: 'settingsList', target: ['.hx-set__back', '.hx-set__subback'] }
+    : null;
+
 const safe: ITourTrack = {
   id: 'safe',
   steps: [
     { id: 'settings', target: ['.hx-user__open'], done: inSettings() },
     {
       id: 'safe',
-      target: [SETTINGS_ITEM('safe')],
-      done: inSettings('safe'),
+      target: [SETTINGS_ITEM('env')],
+      stage: viaSettingsList,
+      done: inSettings('env'),
       where: /\/settings(?:[/?#]|$)/,
       back: '/settings',
     },
     {
       id: 'conn',
       target: [SETTINGS_ITEM('connections')],
+      stage: viaSettingsList,
       done: inSettings('connections'),
       where: /\/settings(?:[/?#]|$)/,
       back: '/settings',
@@ -370,7 +378,11 @@ const PHONE_QUERY = '(max-width: 900px)';
 
 /** On a phone the sidebar is a drawer that lies shut: a step about its items first shows the button that opens it. */
 const viaDrawer = (step: ITourStep): ITourStep => {
-  if (step.stage || step.target.length === 0 || !step.target.every((s) => s.startsWith('.hx-nav')))
+  if (
+    step.stage ||
+    step.target.length === 0 ||
+    !step.target.every((s) => s.startsWith('.hx-nav') || s === '.hx-user__open')
+  )
     return step;
   return {
     ...step,

@@ -63,52 +63,12 @@ func (c *cli) docsPublish(a docsArgs) error {
 	if a.note != "" {
 		body["note"] = a.note
 	}
-	status, resp, err := agent.CallLocal(c.env.Client, c.dataDir(), c.env.Getenv("RUNTIME_AGENT_TOKEN_HEADER"), "/docs/publish", body, 70*time.Second)
-	if errors.Is(err, agent.ErrNoAgent) {
-		return fail("%s", docsNoHub)
-	}
+	out, raw, err := c.sendDoc(body)
 	if err != nil {
-		return fail("the document did not go to the hub: %v", err)
-	}
-	if status == http.StatusUnprocessableEntity {
-		var s struct {
-			Kind string `json:"kind"`
-			Line int    `json:"line"`
-		}
-		_ = json.Unmarshal(resp, &s)
-		return fail("the document holds a secret (%s) on line %d; remove it and publish again", s.Kind, s.Line)
-	}
-	if status == http.StatusServiceUnavailable {
-		return fail("the hub does not take documents now (503): %s. If it stays so, %s", errText(resp), docsNoHub)
-	}
-	if status != http.StatusOK {
-		return apiError(status, resp)
-	}
-	// The agent answers {status, body}: the hub's own status and body.
-	var ans struct {
-		Status int             `json:"status"`
-		Body   json.RawMessage `json:"body"`
-	}
-	if json.Unmarshal(resp, &ans) != nil || ans.Status == 0 {
-		return fail("the hub answered unexpectedly")
-	}
-	if ans.Status == http.StatusServiceUnavailable {
-		return fail("the hub does not keep documents (503): %s. %s", errText(ans.Body), docsNoHub)
-	}
-	if ans.Status != http.StatusOK {
-		return apiError(ans.Status, ans.Body)
-	}
-	var out struct {
-		Slug      string `json:"slug"`
-		Version   int    `json:"version"`
-		Created   bool   `json:"created"`
-		PublicURL string `json:"publicUrl"`
-	}
-	if json.Unmarshal(ans.Body, &out) != nil || out.Slug == "" {
-		return fail("the hub answered without a document")
+		return err
 	}
 	if c.json {
-		c.printRaw(ans.Body)
+		c.printRaw(raw)
 		return nil
 	}
 	if base := c.docsBase(); base != "" {
@@ -123,6 +83,57 @@ func (c *cli) docsPublish(a docsArgs) error {
 	}
 	c.out("%s %s, version %d (in the Documents app)\n", verb, out.Slug, out.Version)
 	return nil
+}
+
+// sentDoc is the hub's record of a published document.
+type sentDoc struct {
+	Slug      string `json:"slug"`
+	Version   int    `json:"version"`
+	Created   bool   `json:"created"`
+	PublicURL string `json:"publicUrl"`
+}
+
+// sendDoc passes a document to the hub through the machine agent and returns its record, parsed and as it came.
+func (c *cli) sendDoc(body map[string]any) (out sentDoc, raw json.RawMessage, err error) {
+	status, resp, err := agent.CallLocal(c.env.Client, c.dataDir(), c.env.Getenv("RUNTIME_AGENT_TOKEN_HEADER"), "/docs/publish", body, 70*time.Second)
+	if errors.Is(err, agent.ErrNoAgent) {
+		return out, nil, fail("%s", docsNoHub)
+	}
+	if err != nil {
+		return out, nil, fail("the document did not go to the hub: %v", err)
+	}
+	if status == http.StatusUnprocessableEntity {
+		var s struct {
+			Kind string `json:"kind"`
+			Line int    `json:"line"`
+		}
+		_ = json.Unmarshal(resp, &s)
+		return out, nil, fail("the document holds a secret (%s) on line %d; remove it and publish again", s.Kind, s.Line)
+	}
+	if status == http.StatusServiceUnavailable {
+		return out, nil, fail("the hub does not take documents now (503): %s. If it stays so, %s", errText(resp), docsNoHub)
+	}
+	if status != http.StatusOK {
+		return out, nil, apiError(status, resp)
+	}
+	// The agent answers {status, body}: the hub's own status and body.
+	var ans struct {
+		Status int             `json:"status"`
+		Body   json.RawMessage `json:"body"`
+	}
+	if json.Unmarshal(resp, &ans) != nil || ans.Status == 0 {
+		return out, nil, fail("the hub answered unexpectedly")
+	}
+	if ans.Status == http.StatusServiceUnavailable {
+		return out, nil, fail("the hub does not keep documents (503): %s. %s", errText(ans.Body), docsNoHub)
+	}
+	if ans.Status != http.StatusOK {
+		return out, nil, apiError(ans.Status, ans.Body)
+	}
+	if json.Unmarshal(ans.Body, &out) != nil || out.Slug == "" {
+		return out, nil, fail("the hub answered without a document")
+	}
+	return out, ans.Body, nil
 }
 
 func errText(raw []byte) string {

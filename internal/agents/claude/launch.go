@@ -124,7 +124,7 @@ func EditorEnv(humanEditorVar, script string) string {
 // its content changes) and gives its path. Claude Code takes ultracode for the session from this key and never saves
 // it: a session started on it is the only way to start in the mode.
 func UltracodeSettings(hooksPath string) (string, error) {
-	raw, err := os.ReadFile(hooksPath)
+	raw, err := readSettingsFile(hooksPath)
 	if err != nil {
 		return "", err
 	}
@@ -138,24 +138,13 @@ func UltracodeSettings(hooksPath string) (string, error) {
 		return "", err
 	}
 	target := strings.TrimSuffix(hooksPath, ".json") + ".ultracode.json"
-	if have, err := os.ReadFile(target); err == nil && string(have) == string(body) {
-		return target, nil
-	}
-	tmp := target + ".tmp"
-	if err := os.WriteFile(tmp, body, 0o600); err != nil {
-		return "", err
-	}
-	if err := os.Rename(tmp, target); err != nil {
-		_ = os.Remove(tmp)
-		return "", err
-	}
-	return target, nil
+	return publishSettings(target, body)
 }
 
 // FastSettings writes, next to a settings file, a copy of it with `"fastMode"` set to on (rewritten only when its
 // content changes) and gives its path: Claude Code reads one --settings.
 func FastSettings(settingsPath string, on bool) (string, error) {
-	raw, err := os.ReadFile(settingsPath)
+	raw, err := readSettingsFile(settingsPath)
 	if err != nil {
 		return "", err
 	}
@@ -173,18 +162,7 @@ func FastSettings(settingsPath string, on bool) (string, error) {
 		suffix = ".fast-on.json"
 	}
 	target := strings.TrimSuffix(settingsPath, ".json") + suffix
-	if have, err := os.ReadFile(target); err == nil && string(have) == string(body) {
-		return target, nil
-	}
-	tmp := target + ".tmp"
-	if err := os.WriteFile(tmp, body, 0o600); err != nil {
-		return "", err
-	}
-	if err := os.Rename(tmp, target); err != nil {
-		_ = os.Remove(tmp)
-		return "", err
-	}
-	return target, nil
+	return publishSettings(target, body)
 }
 
 // ClaudePermissionModes are Claude Code's names of the picker's permission modes (`--permission-mode`); `default` is
@@ -226,7 +204,7 @@ func DenySettings(settingsPath string, rules []string) (string, error) {
 }
 
 func ruleSettings(settingsPath, list string, rules []string) (string, error) {
-	raw, err := os.ReadFile(settingsPath)
+	raw, err := readSettingsFile(settingsPath)
 	if err != nil {
 		return "", err
 	}
@@ -257,18 +235,7 @@ func writeSettingsVariant(settingsPath, kind string, settings map[string]any) (s
 	}
 	sum := sha256.Sum256(body)
 	target := strings.TrimSuffix(settingsPath, ".json") + "." + kind + "-" + hex.EncodeToString(sum[:8]) + ".json"
-	if have, err := os.ReadFile(target); err == nil && string(have) == string(body) {
-		return target, nil
-	}
-	tmp := target + ".tmp"
-	if err := os.WriteFile(tmp, body, 0o600); err != nil {
-		return "", err
-	}
-	if err := os.Rename(tmp, target); err != nil {
-		_ = os.Remove(tmp)
-		return "", err
-	}
-	return target, nil
+	return publishSettings(target, body)
 }
 
 // joinPromptFiles writes the files' trimmed texts, a blank line apart, into one file named by their hash: the bare
@@ -579,7 +546,7 @@ var (
 		"Bash(harnessly issue:*)", "Bash(harnessly issues:*)", "Bash(harnessly page:*)", "Bash(harnessly pages:*)",
 		"Bash(harnessly connectors)", "Bash(harnessly connectors:*)", "Bash(harnessly connector read:*)",
 		"Bash(harnessly connections)", "Bash(harnessly connections:*)",
-		"Bash(harnessly dot report:*)",
+		"Bash(harnessly dot report:*)", "Bash(harnessly dot search:*)", "Bash(harnessly dot chat-search:*)",
 		// The filters a read pipes into: «git log | head» refused made workers think all of Bash was, and
 		// end without a report.
 		"Bash(head:*)", "Bash(tail:*)", "Bash(wc:*)", "Bash(grep:*)", "Bash(sort:*)", "Bash(uniq:*)", "Bash(cut:*)",
@@ -606,7 +573,7 @@ const readGuardDeny = `{"hookSpecificOutput":{"hookEventName":"PreToolUse","perm
 // ReadGuardSettings adds the read-guard hook to the PreToolUse hooks of settingsPath, failing closed: a hook that
 // fails refuses the call.
 func ReadGuardSettings(settingsPath, hook string) (string, error) {
-	raw, err := os.ReadFile(settingsPath)
+	raw, err := readSettingsFile(settingsPath)
 	if err != nil {
 		return "", err
 	}
@@ -642,7 +609,7 @@ func (c LaunchConfig) readOnlyFlags(workspaceID string, launch *agents.Launch, p
 			allow = append(append([]string{}, ReadOnlyAllow...), extra...)
 		}
 	}
-	full := c.ReadGuardHook != ""
+	full := c.ReadGuardHook != "" && !launch.Light
 	if full {
 		allow = append(append([]string{}, allow...), ReadStepAllow...)
 	}
@@ -668,6 +635,13 @@ func (c LaunchConfig) readOnlyFlags(workspaceID string, launch *agents.Launch, p
 	}
 	if settings, err = DenySettings(settings, ReadOnlyDeny); err != nil {
 		return "", err
+	}
+	if c.ReadGuardHook != "" && !full {
+		// A light run still pipes its reads and sends a report of many lines: the guard reads the whole command, where
+		// the rules' prefixes alone would refuse it.
+		if settings, err = ReadGuardSettings(settings, c.ReadGuardHook); err != nil {
+			return "", err
+		}
 	}
 	var parts []string
 	if full {

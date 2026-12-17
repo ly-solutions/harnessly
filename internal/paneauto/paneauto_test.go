@@ -209,3 +209,24 @@ func TestDeclaredAppObjectOpensOnlyAfterPublish(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestDesignForegroundAfterAutomaticAndBetweenBoards(t *testing.T) {
+	r := newRig(t)
+	a := panel.Command{Kind: "open", Tab: "design", Target: "shop", Place: "A.dc.html"}
+	auto := a
+	auto.Auto = true
+	r.store.Add("tab-1", auto.JSON())
+	if Repeated(r.store, "tab-1", a, r.now) != "" {
+		t.Fatal("background blocked first show")
+	}
+	r.store.Add("tab-1", a.JSON())
+	if Repeated(r.store, "tab-1", a, r.now) == "" {
+		t.Fatal("duplicate show")
+	}
+	b := a
+	b.Place = "B.dc.html"
+	r.store.Add("tab-1", b.JSON())
+	if Repeated(r.store, "tab-1", a, r.now) != "" {
+		t.Fatal("A after B blocked")
+	}
+}

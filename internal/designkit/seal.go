@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/filestore"
+	"github.com/ly-solutions/harnessly/internal/privatefile"
 )
 
 // SealFile is the seal's name inside a version; SealRequired the mark in the kits folder that versions must be sealed.
@@ -102,7 +103,12 @@ func sigSum(sig string) string {
 
 func readSealCheck(root string) (sealCheck, bool) {
 	var c sealCheck
-	raw, err := os.ReadFile(sealCheckPath(root))
+	parent, err := os.OpenRoot(filepath.Dir(root))
+	if err != nil {
+		return c, false
+	}
+	defer parent.Close()
+	raw, err := parent.ReadFile(filepath.Base(sealCheckPath(root)))
 	if err != nil || json.Unmarshal(raw, &c) != nil {
 		return sealCheck{}, false
 	}
@@ -112,11 +118,12 @@ func readSealCheck(root string) (sealCheck, bool) {
 // writeSealCheck is best effort: a version that cannot keep it is hashed again at the next start, as before.
 func writeSealCheck(root string, info *sealInfo) {
 	raw, _ := json.Marshal(sealCheck{Seal: info.sealStat, Sig: sigSum(info.sig), Bytes: info.bytes})
-	dst := sealCheckPath(root)
-	tmp := dst + ".tmp"
-	if os.WriteFile(tmp, raw, 0o600) == nil && os.Rename(tmp, dst) != nil {
-		_ = os.Remove(tmp)
+	parent, err := os.OpenRoot(filepath.Dir(root))
+	if err != nil {
+		return
 	}
+	defer parent.Close()
+	_ = privatefile.Write(parent, filepath.Base(sealCheckPath(root)), raw)
 }
 
 func sealRequired(dir string) bool {
@@ -131,8 +138,13 @@ func sealable(id, version, rel string) bool {
 
 // BuildSeal lists a version's folder: every file that syncs, hashed.
 func BuildSeal(id, version, root string) (filestore.KitSeal, error) {
+	folder, err := os.OpenRoot(root)
+	if err != nil {
+		return filestore.KitSeal{}, err
+	}
+	defer folder.Close()
 	var files []filestore.KitSealedFile
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -144,7 +156,7 @@ func BuildSeal(id, version, root string) (filestore.KitSeal, error) {
 		if rel == SealFile || !sealable(id, version, rel) {
 			return nil
 		}
-		sum, size, err := sealHash(p)
+		sum, size, err := sealHash(folder, filepath.FromSlash(rel))
 		if err != nil {
 			return err
 		}
@@ -160,8 +172,8 @@ func BuildSeal(id, version, root string) (filestore.KitSeal, error) {
 	return filestore.NewKitSeal(files), nil
 }
 
-func sealHash(p string) (string, int64, error) {
-	f, err := os.Open(p)
+func sealHash(folder *os.Root, p string) (string, int64, error) {
+	f, err := folder.Open(p)
 	if err != nil {
 		return "", 0, err
 	}
@@ -226,7 +238,12 @@ func SealLegacy(dir string) (int, error) {
 // sealOf is the state of a version's seal: read and checked (cached for sealTTL and while nothing in the folder
 // changes), its files looked at by size and time and, when those moved, hashed again.
 func sealOf(id, version, root string) *sealInfo {
-	st, err := os.Stat(filepath.Join(root, SealFile))
+	folder, err := os.OpenRoot(root)
+	if err != nil {
+		return &sealInfo{state: sealNone}
+	}
+	defer folder.Close()
+	st, err := folder.Stat(SealFile)
 	if err != nil {
 		return &sealInfo{state: sealNone}
 	}
@@ -242,7 +259,7 @@ func sealOf(id, version, root string) *sealInfo {
 	if prev != nil && prev.state == sealOK && prev.sealStat == stat {
 		list = prev.list
 	} else {
-		raw, err := os.ReadFile(filepath.Join(root, SealFile))
+		raw, err := folder.ReadFile(SealFile)
 		seal, perr := filestore.ParseKitSeal(raw)
 		if err != nil || perr != nil {
 			return &sealInfo{state: sealBad}
@@ -251,7 +268,7 @@ func sealOf(id, version, root string) *sealInfo {
 	}
 	var sig strings.Builder
 	for _, f := range list {
-		fi, err := os.Lstat(filepath.Join(root, filepath.FromSlash(f.Path)))
+		fi, err := folder.Lstat(filepath.FromSlash(f.Path))
 		if err != nil || !fi.Mode().IsRegular() || fi.Size() != f.Size {
 			return cacheSeal(root, &sealInfo{state: sealBad, sealStat: stat})
 		}
@@ -270,7 +287,7 @@ func sealOf(id, version, root string) *sealInfo {
 		return cacheSeal(root, info)
 	}
 	for _, f := range list {
-		sum, _, err := sealHash(filepath.Join(root, filepath.FromSlash(f.Path)))
+		sum, _, err := sealHash(folder, filepath.FromSlash(f.Path))
 		if err != nil || sum != f.SHA256 {
 			return cacheSeal(root, &sealInfo{state: sealBad, sealStat: stat})
 		}

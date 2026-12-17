@@ -9,12 +9,14 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/url"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/credentialhttp"
 	"github.com/ly-solutions/harnessly/internal/locale"
 )
 
@@ -127,25 +129,32 @@ func passed(models []Model, status int, ms int64) Check {
 	return Check{OK: true, Message: msg, Status: status, Ms: ms, Models: models}
 }
 
-func (p *Prober) do(ctx context.Context, method, url string, h http.Header, body []byte) (int, []byte, error) {
-	status, raw, _, err := p.doHeader(ctx, method, url, h, body)
+func (p *Prober) do(ctx context.Context, method, base, target string, h http.Header, body []byte) (int, []byte, error) {
+	status, raw, _, err := p.doHeader(ctx, method, base, target, h, body)
 	return status, raw, err
 }
 
-func (p *Prober) doHeader(ctx context.Context, method, url string, h http.Header, body []byte) (int, []byte, http.Header, error) {
+func (p *Prober) doHeader(ctx context.Context, method, base, target string, h http.Header, body []byte) (int, []byte, http.Header, error) {
 	var rd io.Reader
 	if body != nil {
 		rd = bytes.NewReader(body)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, url, rd)
+	approved, err := url.Parse(base)
+	if err != nil || approved.User != nil {
+		return 0, nil, nil, errors.New("invalid provider address")
+	}
+	req, err := http.NewRequestWithContext(ctx, method, target, rd)
 	if err != nil {
 		return 0, nil, nil, err
+	}
+	if req.URL.User != nil || req.URL.Hostname() == "" || (req.URL.Scheme != "http" && req.URL.Scheme != "https") {
+		return 0, nil, nil, errors.New("invalid provider address")
 	}
 	req.Header = h.Clone()
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	res, err := p.client().Do(req)
+	res, err := credentialhttp.Do(p.client(), req, approved)
 	if err != nil {
 		return 0, nil, nil, err
 	}
@@ -156,6 +165,11 @@ func (p *Prober) doHeader(ctx context.Context, method, url string, h http.Header
 
 // Check asks the provider at base for its models with key, and says how it went.
 func (p *Prober) Check(ctx context.Context, base string, api API, key string) Check {
+	return p.check(ctx, base, api, key, true)
+}
+
+// A background listing must never fall back to sending a test message.
+func (p *Prober) check(ctx context.Context, base string, api API, key string, allowMessage bool) Check {
 	ctx, cancel := context.WithTimeout(ctx, CheckTimeout)
 	defer cancel()
 	start := time.Now()
@@ -164,7 +178,7 @@ func (p *Prober) Check(ctx context.Context, base string, api API, key string) Ch
 		return p.checkHiggsfield(ctx, base, key, start)
 	}
 	h := Headers(api, key)
-	status, raw, err := p.do(ctx, http.MethodGet, Endpoint(base, api, "models"), h, nil)
+	status, raw, err := p.do(ctx, http.MethodGet, base, Endpoint(base, api, "models"), h, nil)
 	if err != nil {
 		return failure(CheckUnreachable, 0, ms())
 	}
@@ -185,11 +199,11 @@ func (p *Prober) Check(ctx context.Context, base string, api API, key string) Ch
 	// No list of models at this address (404 and the like). An Anthropic-compatible vendor may have none and still
 	// take messages: a message to a model that does not exist is answered with the API's own error by one that speaks
 	// it, and with a 401 by one that does not take the key.
-	if api != APIAnthropic {
+	if !allowMessage || api != APIAnthropic {
 		return failure(CheckWrongAPI, status, ms())
 	}
 	body, _ := json.Marshal(map[string]any{"model": "harnessly-check", "max_tokens": 1, "messages": []map[string]string{{"role": "user", "content": "ping"}}})
-	status, raw, err = p.do(ctx, http.MethodPost, Endpoint(base, api, "messages"), h, body)
+	status, raw, err = p.do(ctx, http.MethodPost, base, Endpoint(base, api, "messages"), h, body)
 	if err != nil {
 		return failure(CheckUnreachable, 0, ms())
 	}

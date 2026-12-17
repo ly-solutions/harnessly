@@ -11,6 +11,7 @@ import { ALL_SCOPE, type Section } from './types';
 
 const SECTIONS: readonly Section[] = [
   'overview',
+  'notifications',
   'analytics',
   'machines',
   'teams',

@@ -159,6 +159,20 @@ describe('planIntents', () => {
     expect(next?.apply.map((x) => x.id)).toEqual(['d9']);
   });
 
+  it('keeps the hub and settles generated HTML pages without opening them', () => {
+    const pages = Array.from({ length: 10 }, (_, n) =>
+      intent(String(n), open('browser', 'localhost:3000/page' + n + '.html?v=2', { auto: true })),
+    );
+    const list = [
+      intent('hub', open('browser', 'localhost:3000/docs/')),
+      ...pages,
+      intent('file', open('files', '/work/other.html', { auto: true })),
+    ];
+    const plan = planIntents(list, [], NOW, { auto: true });
+    expect(plan?.apply.map((item) => item.id)).toEqual(['hub']);
+    expect(plan?.settled).toHaveLength(list.length);
+  });
+
   it('reloads do not take the place of opens in a burst', () => {
     const list = [
       intent('o1', open('task', 'PROJ-1'), NOW + 1),

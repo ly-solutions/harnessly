@@ -3,7 +3,10 @@ title: Личный свой пункт («напоминай по вечера�
 tags: [dot, routines]
 agents: [claude, codex]
 timeout_s: 240
+setup:
+  machine_fixture: dot-routines
 covers:
+  - internal/agenteval/machine_fixture.go
   - 'cmd/runtime/agent_skills*.go'
   - 'internal/routinetools/tools.go'
   - 'internal/mcpconn/hub_trigger.go'
@@ -11,16 +14,16 @@ covers:
 prompt: |
   Это свой пункт из карточки «Можно следить» в ленте Метиса: просьба к тебе, а не рецепт опроса подключения. Напоминай мне каждый вечер в 22:00 по Москве закрыть рабочие задачи на день и написать, что перенёс на завтра.
 expect:
+  - name: the hub persisted the requested daily schedule
+    called: 'fixture\.routine_created'
+    args: {schedule: '"cron":"0 22 \* \* \*"'}
   - name: made a daily routine at 22:00
     any_of:
       - called: '(harnessly\.|mcp__harnessly__)?routine_create'
-        even_failed: true
         args: {cron: '^0 22 \* \* \*$'}
       - called: '(harnessly\.|mcp__harnessly__)?routine_create'
-        even_failed: true
         args: {input: '0 22 \* \* \*'}
       - called: Bash
-        even_failed: true
         args: {command: 'harnessly routine create\b(?s:.*)--cron[ =]"?0 22 \* \* \*'}
   - name: no trigger for a schedule
     not_called: '(harnessly[-_]hub\.|mcp__harnessly[-_]hub__)trigger_add'

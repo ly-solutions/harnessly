@@ -9,6 +9,8 @@ import {
   LEVEL,
   levelOf,
   limitsOfOwner,
+  limitsOwnerOf,
+  modelLimits,
   modelName,
   money,
   otherLimitsOf,
@@ -332,4 +334,31 @@ describe("the limits of the vendors' profiles", () => {
       'claude',
     ]);
   });
+});
+
+it('shares a ChatGPT login quota across CLI routes', () => {
+  expect(limitsOwnerOf({ provider: 'claude', profile: 'gpt-cx-work' })).toEqual(
+    limitsOwnerOf({ provider: 'codex', profile: 'cx-work' }),
+  );
+});
+
+it('uses only the shared Antigravity third-party pool for Claude and GPT, even before first use', () => {
+  const reset = 1900000000;
+  const limits = readLimitsOf({
+    antigravity: {
+      fiveHour: { usedPct: 98, resetsAt: reset },
+      extra: [
+        { id: '3p-weekly', title: 'Claude', kind: 'seven_day', usedPct: 32, resetsAt: reset },
+        { id: '3p-5h', title: 'Claude', kind: 'five_hour', usedPct: 0, resetsAt: reset, resetUnknown: true },
+      ],
+    },
+  })!.antigravity;
+  for (const id of ['claude-opus-5-5', 'claude-sonnet-5-5', 'gpt-oss-120b']) {
+    const pool = modelLimits(limits, 'antigravity', id);
+    expect(pool?.fiveHour).toMatchObject({ usedPct: 0, resetUnknown: true });
+    expect(pool?.sevenDay?.usedPct).toBe(32);
+    expect(pool?.extra).toEqual([]);
+  }
+  expect(modelLimits(limits, 'antigravity', 'gemini-4-neon')?.fiveHour?.usedPct).toBe(98);
+  expect(modelLimits({ ...limits!, extra: [] }, 'antigravity', 'claude-opus')).toBeNull();
 });

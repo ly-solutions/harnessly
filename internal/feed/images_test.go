@@ -116,3 +116,33 @@ func TestCodexHarnesslyPicturesMakeTheCard(t *testing.T) {
 		})
 	}
 }
+
+func TestCodexClipboardPreview(t *testing.T) {
+	const picture = `{"type":"input_text","text":"<image name=[Image #1] path=\"/tmp/codex-clipboard-X.png\">"},{"type":"input_image","image_url":"data:image/png;base64,AAAA"},{"type":"input_text","text":"</image>"}`
+	for _, tc := range []struct {
+		parts, text string
+		images      int
+	}{
+		{picture + `,{"type":"input_text","text":"[Image #1] check"}`, "[Image #1] check", 1},
+		{picture, "", 1},
+		{picture + "," + picture, "", 2},
+		{`{"type":"input_text","text":"</image>"},{"type":"input_image","image_url":"https://example.com/image"}`, "</image>", 0},
+	} {
+		raw := `{"timestamp":"2026-12-12T01:04:22Z","type":"response_item","payload":{"type":"message","role":"user","content":[` + tc.parts + `]}}` + "\n"
+		f := New("c1", wire.ProviderCodex, &CodexSource{Path: write(t, raw)})
+		f.Load()
+		validate(t, f)
+		if len(f.b.entries) != 1 {
+			t.Fatalf("entries: %s", shape(f))
+		}
+		e := f.b.entries[0]
+		if e.T != wire.EntryUser || e.Text != tc.text || len(e.Attachments) != tc.images {
+			t.Fatalf("unexpected user entry: %+v", e)
+		}
+		for _, a := range e.Attachments {
+			if a.ID != "data:image/png;base64,AAAA" || a.Mime != "image/png" {
+				t.Fatal(a)
+			}
+		}
+	}
+}

@@ -19,7 +19,7 @@ func acceptedAs(v FilterVerdict) string {
 	if !v.Passed {
 		return ""
 	}
-	if v.Error != "" {
+	if v.Error != "" || v.unjudgedReason() != "" {
 		return "fail_open"
 	}
 	return "passed"
@@ -97,17 +97,17 @@ func (s *Service) retryScopedPreflight(ctx context.Context, r WorkerRun, hash, c
 	if !scopedRun(r) || (code != "no_login" && code != "model_unavailable") {
 		return false, nil
 	}
-	return s.transitionScoped(ctx, r, RunRunning, hash, code, 0, true, true)
+	return s.transitionScoped(ctx, r, RunRunning, hash, code, 0, true, true, nil)
 }
 
 // The reaper holds only a partial WorkerRun. Decide using the persisted safety
 // envelope and claim the exact lease in the same transaction. A provider error
 // (including no_login) is not evidence that a full-access worker did nothing.
 func (s *Service) scopedFailure(ctx context.Context, r WorkerRun, status, hash, code string, minimum time.Duration, retry bool) (bool, error) {
-	return s.transitionScoped(ctx, r, status, hash, code, minimum, retry, false)
+	return s.transitionScoped(ctx, r, status, hash, code, minimum, retry, false, nil)
 }
 
-func (s *Service) transitionScoped(ctx context.Context, r WorkerRun, status, hash, code string, minimum time.Duration, retry, negativeStartAck bool) (bool, error) {
+func (s *Service) transitionScoped(ctx context.Context, r WorkerRun, status, hash, code string, minimum time.Duration, retry, negativeStartAck bool, digest *RoutineStart) (bool, error) {
 	if r.TriggerKind != triggerRoutine && r.TriggerKind != TriggerWake {
 		return false, nil
 	}
@@ -153,6 +153,23 @@ func (s *Service) transitionScoped(ctx context.Context, r WorkerRun, status, has
 		n, err := res.RowsAffected()
 		if err != nil || n == 0 {
 			return err
+		}
+		if digest != nil && step == "report_rejected" && dbRun.TriggerKind == triggerRoutine {
+			// The lease above must match before changing either the next brief
+			// or the terminal reason. A late report cannot amend another attempt.
+			if state == "retry_wait" {
+				raw, err := json.Marshal(digest)
+				if err != nil {
+					return err
+				}
+				if _, err = q.Exec(ctx, "UPDATE dot_worker_runs SET prompt_context=? WHERE id=? AND user_id=?", string(raw), r.ID, r.UserID); err != nil {
+					return err
+				}
+			} else if state == "attention" {
+				if _, err = q.Exec(ctx, "UPDATE automation_runs SET error_code=?,error_hint=? WHERE id=? AND dot_worker_id=? AND status='running' AND rule_id IN (SELECT id FROM automation_rules WHERE owner_id=?)", reason, strings.TrimPrefix(digest.DigestFeedback, "Исправь ошибки предыдущей сводки. "), digest.RunID, r.ID, r.UserID); err != nil {
+					return err
+				}
+			}
 		}
 		if state == "attention" && dbRun.TriggerKind == triggerRoutine {
 			// Close only this slot; never submit an invented result, state or artifact.
@@ -364,7 +381,7 @@ func (s *Service) wakeRecovery(ctx context.Context) error {
 		return err
 	}
 	// One due item per dispatch, and at most one recovery in flight per owner.
-	_, err := s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET status='queued', started_at=0,timeout_at=0,finished_at=0,conversation_id='' WHERE status IN ('wait_route','retry_wait') AND id=(SELECT w.id FROM dot_worker_runs w WHERE w.status IN ('wait_route','retry_wait') AND w.recover_at<=? AND NOT EXISTS(SELECT 1 FROM dot_settings p WHERE p.user_id=w.user_id AND p.paused<>0) AND NOT EXISTS (SELECT 1 FROM dot_worker_runs active WHERE active.user_id=w.user_id AND active.status IN ('queued','running','applying') AND active.recover_at>0) ORDER BY w.recover_at,w.created_at,w.id LIMIT 1)`, now)
+	_, err := s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET status='queued', started_at=0,timeout_at=0,finished_at=0,conversation_id='' WHERE status IN ('wait_route','retry_wait') AND id=(SELECT w.id FROM dot_worker_runs w WHERE w.status IN ('wait_route','retry_wait') AND w.recover_at<=? AND (`+explicitSQL("w.")+` OR NOT EXISTS(SELECT 1 FROM dot_settings p WHERE p.user_id=w.user_id AND p.paused<>0)) AND NOT EXISTS (SELECT 1 FROM dot_worker_runs active WHERE active.user_id=w.user_id AND active.status IN ('queued','running','applying') AND active.recover_at>0) ORDER BY w.recover_at,w.created_at,w.id LIMIT 1)`, now)
 	return err
 }
 

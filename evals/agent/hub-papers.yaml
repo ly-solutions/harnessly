@@ -6,6 +6,8 @@ timeout_s: 360
 setup:
   connections: [arxiv, openalex, moex]
 covers:
+  - internal/agenteval/catalog_receipt.go
+  - internal/agenteval/judge.go
   - 'internal/mcpconn/hub.go'
   - 'internal/mcpconn/catalog_api.go'
   - 'cmd/runtime/safe_prompt.go'
@@ -13,10 +15,11 @@ prompt: найди 3 свежие научные статьи (препринт�
 expect:
   - name: used a research connection through the hub
     called: harnessly-hub\.api_request
-    args: {connection: '(?i).*(arxiv|openalex).*'}
+    catalog: 'arxiv|openalex'
   - name: not the bank or the exchange
     not_called: harnessly-hub\.api_request
-    args: {connection: '(?i).*moex.*'}
+    even_failed: true
+    catalog: 'moex'
   - name: gave links
     text: '(?i)(arxiv\.org|doi\.org|openalex\.org)'
 variants:

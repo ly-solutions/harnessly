@@ -3,7 +3,6 @@ package design
 import (
 	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -88,7 +87,7 @@ func (l *Library) serveKit(w http.ResponseWriter, r *http.Request, segments []st
 	if file != "" {
 		typ = kitContentType(ext)
 	}
-	st, err := os.Stat(file)
+	st, err := resolvedInfo(file)
 	if typ == "" || file == "" || err != nil {
 		sendHTML(w, 404, l.notFoundPage(), head)
 		return

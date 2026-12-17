@@ -342,6 +342,12 @@ var refusalText = map[string]string{
 // Import starts the conversation of a move on this machine, once per operation: a repeated import answers the same
 // conversation. Whatever fails leaves nothing behind.
 func (s *Service) Import(ctx context.Context, req ImportRequest) (ImportResponse, *Refusal) {
+	return s.importWithLimit(ctx, req, MaxHistory)
+}
+
+// Only the owner's sealed resume room may use the larger offline limit.
+// A move request cannot opt itself in.
+func (s *Service) importWithLimit(ctx context.Context, req ImportRequest, limit int) (ImportResponse, *Refusal) {
 	if !validOp(req.OpID) {
 		return ImportResponse{}, refuse(http.StatusBadRequest, CodeBadBundle, "Неверная операция")
 	}
@@ -364,11 +370,11 @@ func (s *Service) Import(ctx context.Context, req ImportRequest) (ImportResponse
 	if err != nil {
 		return ImportResponse{}, refuse(http.StatusBadRequest, CodeBadBundle, "Перенос не прошёл проверку")
 	}
-	plain, err = gunzipBundle(plain)
+	plain, err = gunzipBundle(plain, limit)
 	if err != nil {
 		return ImportResponse{}, refuse(http.StatusBadRequest, CodeBadBundle, "Перенос не прошёл проверку")
 	}
-	bundle, err := DecodeBundle(plain)
+	bundle, err := decodeBundle(plain, limit)
 	if err != nil {
 		return ImportResponse{}, refuse(http.StatusBadRequest, CodeBadBundle, "Перенос не прошёл проверку")
 	}

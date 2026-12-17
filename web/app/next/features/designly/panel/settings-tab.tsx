@@ -1,11 +1,13 @@
 // Board states offered by data-props and wrapper boards. Editors share their choices through meta/props.json.
 // A viewer can try a state locally. The sidebar and preview overlay render the same controls.
-import { Fragment, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { usePortalContainer } from '@/next/ui/portal';
 import type { ITweak, TTweakValue } from '@/next/features/designly/page-bridge';
 import {
+  fitTweak,
   rangeShare,
+  rangeStep,
   stepOption,
   tweakChanged,
   tweakGroups,
@@ -13,6 +15,8 @@ import {
   tweakValueText,
   TWEAK_KIND,
 } from '@/next/features/designly/tweaks';
+import { ANIM_SPEEDS, setAnimSpeed, useAnimSpeed } from '@/next/features/designly/anim-speed';
+import { Skeleton } from '@/next/ui/skeleton';
 import Icon from '@/next/ui/icon';
 import { t } from '@/next/i18n';
 import '@/next/styles/design-side.css';
@@ -134,7 +138,8 @@ export const Dropdown = ({ tweak, onChange }: IControlProps) => {
       const b = at.getBoundingClientRect();
       const p = listPlace(
         b,
-        { w: el.offsetWidth, h: el.scrollHeight },
+        // With its border: a limit of the content alone would cut the list by the border again every frame.
+        { w: el.offsetWidth, h: el.scrollHeight + el.offsetHeight - el.clientHeight },
         { w: window.innerWidth, h: window.innerHeight },
       );
       el.style.setProperty('--x', `${p.left}px`);
@@ -229,12 +234,18 @@ const Step = ({ tweak, onChange }: IControlProps) => (
   </div>
 );
 
+/** How long a moved slider stands where the person left it, at most: the board tells its settings every second. */
+const HELD_MS = 1200;
+
 const Range = ({ tweak, onChange }: IControlProps) => {
   const ref = useRef<HTMLInputElement>(null);
   const [held, setHeld] = useState<number | null>(null);
+  // Let go, the slider keeps the person's value until the board has said its own.
+  const timer = useRef(0);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
   const min = tweak.min ?? 0;
   const max = tweak.max ?? 0;
-  const value = held ?? (typeof tweak.value === 'number' ? tweak.value : min);
+  const value = held ?? Number(fitTweak(tweak, tweak.value ?? min) ?? min);
   useLayoutEffect(() => {
     ref.current?.style.setProperty('--p', rangeShare(value, min, max));
   }, [value, min, max]);
@@ -245,16 +256,16 @@ const Range = ({ tweak, onChange }: IControlProps) => {
         type="range"
         min={min}
         max={max}
-        step={tweak.step ?? 1}
+        step={rangeStep(tweak)}
         value={value}
         aria-label={tweak.label}
         onChange={(event) => {
           const next = Number(event.currentTarget.value);
           setHeld(next);
           onChange(next);
+          window.clearTimeout(timer.current);
+          timer.current = window.setTimeout(() => setHeld(null), HELD_MS);
         }}
-        onPointerUp={() => setHeld(null)}
-        onBlur={() => setHeld(null)}
       />
       <span>{value}</span>
     </div>
@@ -267,7 +278,10 @@ const Field = ({ tweak, onChange, numeric }: IControlProps & { numeric: boolean 
   const commit = () => {
     if (typed === null) return;
     if (!numeric) onChange(typed);
-    else if (typed.trim() !== '' && Number.isFinite(Number(typed))) onChange(Number(typed));
+    else if (typed.trim() !== '' && Number.isFinite(Number(typed))) {
+      const n = Math.min(tweak.max ?? Infinity, Math.max(tweak.min ?? -Infinity, Number(typed)));
+      if (n !== tweak.value) onChange(n);
+    }
     setTyped(null);
   };
   return (
@@ -277,7 +291,17 @@ const Field = ({ tweak, onChange, numeric }: IControlProps & { numeric: boolean 
       value={shown}
       aria-label={tweak.label}
       autoComplete="off"
-      onChange={(event) => setTyped(event.currentTarget.value)}
+      min={numeric ? (tweak.min ?? undefined) : undefined}
+      max={numeric ? (tweak.max ?? undefined) : undefined}
+      step={numeric ? (tweak.step ?? 'any') : undefined}
+      onChange={(event) => {
+        const text = event.currentTarget.value;
+        setTyped(text);
+        // A number goes on the board as it is typed or stepped by its arrows; one out of its bounds waits for the end.
+        const n = Number(text);
+        if (numeric && text.trim() !== '' && n >= (tweak.min ?? -Infinity) && n <= (tweak.max ?? Infinity))
+          onChange(n);
+      }}
       onKeyDown={(event) => {
         if (event.key === 'Enter') commit();
       }}
@@ -315,14 +339,66 @@ export interface ISettingsTabProps {
   onChange: (name: string, value: TTweakValue) => void;
   /** Puts every setting back as the board is drawn. */
   onReset: () => void;
+  /** The page's animations can be slowed: the choice for every board stands first. */
+  speed?: boolean;
 }
 
-const SettingsTab = ({ controls, onChange, onReset }: ISettingsTabProps) => {
-  if (!controls?.length) return <div className="hx-ds__empty">{t('next.ds.settings.none')}</div>;
+/** The settings of a page that still loads: their rows, shimmering. */
+const Loading = () => (
+  <div
+    className="hx-ds__pane hx-ds__settings hx-ds-wait"
+    role="status"
+    aria-label={t('next.ds.settings.loading')}
+  >
+    {[0, 1, 2, 3, 4, 5].map((row) => (
+      <div key={row} className="hx-ds-row" aria-hidden="true">
+        <Skeleton className="hx-ds-wait__label" />
+        <Skeleton className="hx-ds-wait__control" />
+      </div>
+    ))}
+  </div>
+);
+
+/** The speed of the animations of every board: the person's own, not a setting of this one. */
+const AnimSpeed = () => {
+  const value = useAnimSpeed();
+  const tweak: ITweak = {
+    name: 'anim-speed',
+    label: t('next.ds.settings.animSpeed'),
+    section: '',
+    editor: 'enum',
+    value,
+    def: 1,
+    options: ANIM_SPEEDS.map((speed) => ({
+      value: speed,
+      text: t('next.ds.settings.animSpeedTimes', {
+        speed: speed.toLocaleString(document.documentElement.lang || undefined),
+      }),
+    })),
+    min: null,
+    max: null,
+    step: null,
+  };
+  return (
+    <div className="hx-ds-row" data-kind={tweakKind(tweak)}>
+      <span className="hx-ds-row__label">
+        {tweak.label}
+        {tweakChanged(tweak) && <b className="hx-ds-changed" aria-label={t('next.ds.settings.changed')} />}
+      </span>
+      <Control tweak={tweak} onChange={(next) => setAnimSpeed(Number(next))} />
+    </div>
+  );
+};
+
+const SettingsTab = ({ controls, onChange, onReset, speed = false }: ISettingsTabProps) => {
+  if (controls === null) return <Loading />;
+  if (controls.length === 0 && !speed)
+    return <div className="hx-ds__empty">{t('next.ds.settings.none')}</div>;
   const groups = tweakGroups(controls);
   const changed = controls.some(tweakChanged);
   return (
     <div className="hx-ds__pane hx-ds__settings">
+      {speed && <AnimSpeed />}
       {groups.map((group) => (
         <Fragment key={group.section}>
           {groups.length > 1 && group.section !== '' && <div className="hx-ds-group">{group.section}</div>}

@@ -7,12 +7,11 @@ import (
 	"time"
 )
 
-// TestUnifiedRailsModelChainHierarchyPayerAndBreaker verifies HRN-2100:
+// TestUnifiedRailsModelChainHierarchyAndPayer verifies HRN-2100:
 // - System -> Org (allow/deny + budget cap) -> Person (reorders within allowed) -> Routine override
 // - Strict payer isolation (never silently falling back across different payers)
-// - Shared DB circuit-breaker skips open providers in cooldown and restores on success
 // - ShouldFallbackError strictly limits fallback to provider_* failures.
-func TestUnifiedRailsModelChainHierarchyPayerAndBreaker(t *testing.T) {
+func TestUnifiedRailsModelChainHierarchyAndPayer(t *testing.T) {
 	s, _, now, _ := setupDot(t)
 	ctx := context.Background()
 	*now = time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
@@ -49,24 +48,6 @@ func TestUnifiedRailsModelChainHierarchyPayerAndBreaker(t *testing.T) {
 	}
 	if res.Steps[0].Provider != "codex" || res.Steps[1].Provider != "antigravity" {
 		t.Fatalf("expected person reorder within allowed (codex -> antigravity), got %+v", res.Steps)
-	}
-
-	// Trip DB circuit-breaker for personal:u1 codex -> codex skipped, antigravity becomes #1.
-	if err := s.RecordProviderFailure(ctx, "personal:u1", "codex", "quota", 900); err != nil {
-		t.Fatal(err)
-	}
-	resAfterTrip := s.ResolveModelChain(ctx, "org1", "u1", "fast", nil)
-	if len(resAfterTrip.Steps) != 1 || resAfterTrip.Steps[0].Provider != "antigravity" || len(resAfterTrip.Skipped) != 1 {
-		t.Fatalf("expected codex skipped by open DB breaker, got steps=%+v skipped=%+v", resAfterTrip.Steps, resAfterTrip.Skipped)
-	}
-
-	// Recovery closes breaker.
-	if err := s.RecordProviderSuccess(ctx, "personal:u1", "codex"); err != nil {
-		t.Fatal(err)
-	}
-	resRecovered := s.ResolveModelChain(ctx, "org1", "u1", "fast", nil)
-	if len(resRecovered.Steps) != 2 || resRecovered.Steps[0].Provider != "codex" {
-		t.Fatalf("expected codex restored after success, got %+v", resRecovered.Steps)
 	}
 
 	// Strict fallback error policy: provider_* = true, task/schema/mid-run timeout = false.

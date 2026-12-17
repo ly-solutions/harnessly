@@ -100,3 +100,23 @@ func TestABashModeLineIsAcceptedByItsCommandEntry(t *testing.T) {
 		t.Fatalf("%s %+v", id, r.state("b1"))
 	}
 }
+
+func TestSteerAlonePreservesEarlierMessages(t *testing.T) {
+	r := newRig(t, tui(t, "claude-busy-spinner.ansi.txt"), wire.StateWorking)
+	r.leaves()
+	r.send("m1", "one", wire.ModeQueue)
+	r.send("m2", "two", wire.ModeQueue)
+	ch, code := r.box.Send(Draft{ClientID: "m3", Text: "third", Mode: wire.ModeSteer, Kind: wire.KindPrompt, KeepQueue: true}, r.agent.State, r.clock.Now())
+	r.record(ch)
+	if code != "" {
+		t.Fatal(code)
+	}
+	got, _ := r.box.Message("m3")
+	if got.Text != "third" || !reflect.DeepEqual(r.box.Queue().Items, []string{"m3", "m1", "m2"}) {
+		t.Fatalf("text=%q queue=%v", got.Text, r.box.Queue().Items)
+	}
+	r.pump()
+	if r.state("m3").K != wire.MsgInInput || r.state("m1").K != wire.MsgQueued || r.state("m2").K != wire.MsgQueued {
+		t.Fatal("steer consumed queued drafts")
+	}
+}

@@ -806,3 +806,26 @@ func TestTruncatedSyncCollectionBoundWarns(t *testing.T) {
 		t.Fatalf("the warning stays after everything was read: %q", w.now())
 	}
 }
+
+func TestCalendarCredentialOrigins(t *testing.T) {
+	for _, tc := range []struct {
+		base, href string
+		ok         bool
+	}{
+		{"https://calendar.example.co.uk", "/home", true},
+		{"https://calendar.example.co.uk", "https://other.example.co.uk/home", false},
+		{"https://calendar.example.org", "http://calendar.example.org", false},
+		{"https://calendar.example.org", "https://calendar.example.org:8443", false},
+		{"https://[::1]", "https://[::2]", false},
+		{"https://caldav.icloud.com", "https://p42-caldav.icloud.com/home", true},
+		{"https://caldav.icloud.com", "https://other.icloud.com/home", false},
+	} {
+		d, err := newDAV(tc.base, "", "", http.DefaultClient)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = d.resolve(tc.href); (err == nil) != tc.ok {
+			t.Errorf("%s to %s: %v", tc.base, tc.href, err)
+		}
+	}
+}

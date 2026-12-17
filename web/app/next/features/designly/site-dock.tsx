@@ -162,7 +162,7 @@ interface IPaneDockProps {
   path: string | null;
   onGo: (path: string) => void;
   /** The panel of the page's live settings: its switch. */
-  tweaks: { on: boolean; disabled: boolean; onToggle: () => void };
+  tweaks: { on: boolean; disabled: boolean; waitTip?: string; onToggle: () => void };
   /** The canvas's zoom; null where the page is not a canvas («Обзор»). */
   zoom: IZoomControls | null;
 }
@@ -259,18 +259,19 @@ export const PaneDock = ({ pages, path, onGo, tweaks, zoom }: IPaneDockProps) =>
             <ZoomControls zoom={zoom} />
           </span>
         )}
-        {!tweaks.disabled && (
+        {(!tweaks.disabled || tweaks.waitTip) && (
           <span className="hx-pdock__group">
             <button
               type="button"
               className="hx-head-btn hx-tipped"
               aria-pressed={tweaks.on}
-              aria-label={t('next.pane.designStates')}
+              aria-disabled={tweaks.disabled}
+              aria-label={tweaks.waitTip ?? t('next.pane.designStates')}
               onClick={tweaks.onToggle}
             >
               <Icon name="sliders-horizontal" size="sm" />
               <span className="hx-tip" data-align="end">
-                {t('next.pane.designStates')}
+                {tweaks.waitTip ?? t('next.pane.designStates')}
               </span>
             </button>
           </span>

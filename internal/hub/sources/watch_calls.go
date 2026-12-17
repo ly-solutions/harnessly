@@ -108,6 +108,9 @@ func watchTool(kind string, tools []hubproto.ConnTool, req scriptbox.FilterReque
 	return "", nil, errWatchRead
 }
 
+// AutomationReadTool is the catalog predicate used at both planning and dispatch.
+func AutomationReadTool(t hubproto.ConnTool) bool { return watchReadTool(t) }
+
 func watchReadTool(t hubproto.ConnTool) bool {
 	spec := mcpconn.ToolSpec{Name: t.Name, Description: t.Description, InputSchema: t.InputSchema}
 	if json.Unmarshal(t.Annotations, &spec.Annotations) != nil {

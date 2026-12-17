@@ -1,0 +1,21 @@
+{
+  "next.settingsTour.start": "How settings work",
+  "next.settingsTour.show": "Show me",
+  "next.settingsTour.later": "Not now",
+  "next.settingsTour.done": "Done",
+  "next.settingsTour.count": "{n} of {total}",
+  "next.settingsTour.intro.title": "Settings just got simpler",
+  "next.settingsTour.intro.body": "See where to choose a model, connect services and manage your agent’s access.",
+  "next.settingsTour.models.title": "Models — who does the thinking",
+  "next.settingsTour.models.body": "Sign in to Claude Code, Codex or ChatGPT, connect a model with an API key and check your subscription limits.",
+  "next.settingsTour.connections.title": "Connections — what your agent can access",
+  "next.settingsTour.connections.body": "Connect GitLab, your issue tracker, email or a database. Open a connection to see what the agent is allowed to do.",
+  "next.settingsTour.env.title": "Environment — what's on your machines",
+  "next.settingsTour.env.body": "Find skills, the agent's browser and the safe here. Store keys and passwords in the safe to keep them out of your chats.",
+  "next.settingsTour.hosts.title": "Machines — where agents run",
+  "next.settingsTour.hosts.body": "Add a server or your own computer. Select a machine to check its load and see which tools are installed.",
+  "next.settingsTour.assistant.title": "Can't find it? Ask",
+  "next.settingsTour.assistant.body": "Tell the agent what you want to change and it will find the right setting. Select the question mark next to a setting to learn what it does.",
+  "next.settingsTour.outro.title": "Explore more lessons?",
+  "next.settingsTour.outro.body": "Learn how to work with agents, use the safe and create designs. Watch short videos or follow along in the app."
+}

@@ -211,16 +211,6 @@ html:has(.hx-app) body {
 .hx-app[data-side='closed'] {
   grid-template-columns: var(--hx-rail-w) minmax(0, 1fr);
 }
-/* Fullscreen screens with their own navigation (Settings): hide chat sidebar column and rounded frame margins. */
-.hx-app[data-bare],
-.hx-app[data-bare][data-side='closed'] {
-  grid-template-columns: minmax(0, 1fr);
-}
-.hx-app[data-bare] .hx-main {
-  margin: 0;
-  border-radius: 0;
-  box-shadow: none;
-}
 .hx-app[data-side='closed']
   :is(
     .hx-nav__label,
@@ -234,7 +224,7 @@ html:has(.hx-app) body {
     .hx-item__fold,
     .hx-nav__add,
     .hx-snote,
-    .hx-launch,
+    .hx-sidebar-launch,
     .hx-folder-more,
     .hx-people__text
   ) {
@@ -430,9 +420,6 @@ html:has(.hx-app) body {
   position: absolute;
   inline-size: calc(100cqw - var(--pane-gap));
   block-size: 0;
-}
-.hx-pane[data-panim='pending'] {
-  transform: translateX(calc(100% + var(--pane-gap)));
 }
 .hx-pane[data-panim] {
   will-change: transform;
@@ -1685,7 +1672,7 @@ html:has(.hx-app) body {
   display: none;
 }
 @media (hover: none) {
-  .hx-tip {
+  .hx-tip:not([data-tappable] > .hx-tip) {
     display: none !important;
   }
 }

@@ -165,7 +165,13 @@ var presets = []Preset{
 		// Claude Code turns MCP tool search off behind a non-Anthropic ANTHROPIC_BASE_URL; without it a big MCP catalog
 		// (~1,300 tools) is sent whole on every request, refills the window right after a compaction and ends in
 		// "Autocompact is thrashing". The proxy carries deferred tools through (GitHub #72).
-		Env: map[string]string{"ENABLE_TOOL_SEARCH": "true"},
+		Env: map[string]string{
+			"ENABLE_TOOL_SEARCH": "true",
+			// Large GPT compactions can take six minutes without visible output.
+			// Keep a finite idle deadline and allow the request time to finish.
+			"CLAUDE_STREAM_IDLE_TIMEOUT_MS": "600000",
+			"API_TIMEOUT_MS":                "900000",
+		},
 	},
 	{
 		// The router over the person's GLM and Kimi Code keys (Router): each turn goes to the heavy or the light model

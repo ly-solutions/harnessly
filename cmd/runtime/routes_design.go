@@ -46,6 +46,7 @@ func designEngineDir(d deps) string {
 func designConfig(d deps) design.Config {
 	port, _ := strconv.Atoi(os.Getenv("RUNTIME_DESIGN_LIBRARY_PORT"))
 	return design.Config{
+		CheckPreview:     designCheckPreview,
 		DataDir:          d.DataDir,
 		AgentTokenHeader: os.Getenv("RUNTIME_AGENT_TOKEN_HEADER"),
 		ConfigFile:       d.ConfigFile,
@@ -72,6 +73,7 @@ func designConfig(d deps) design.Config {
 		// The transcripts the listing reads to see who works on what: the agents' own folders under the home.
 		ClaudeProjects: filepath.Join(agentcfg.ClaudeDirIn(os.Getenv, d.Home), "projects"),
 		CodexSessions:  filepath.Join(agentcfg.CodexDirIn(os.Getenv, d.Home), "sessions"),
+		MoreCodexRoots: codexLoginSessionRoots,
 		Texts: design.Texts{
 			CLI:          env("RUNTIME_CLI_NAME", "harnessly"),
 			Host:         env("RUNTIME_PLATFORM_HOST", "localhost"),

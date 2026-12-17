@@ -1,4 +1,5 @@
 {
+  "next.load.openingApp": "Opening app…",
   "next.load.failed": "Could not load",
   "next.load.retry": "Retry",
   "next.load.retrying": "Retrying",

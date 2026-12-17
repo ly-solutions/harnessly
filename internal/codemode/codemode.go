@@ -35,6 +35,8 @@ type Description struct {
 	// Commands are the shell commands the script runs, whole, in order: what a delivery or a page it opened is read
 	// from, past the summary's first line.
 	Commands []string
+	// MixedTools keeps the tool names when the script has no single tool name.
+	MixedTools []string
 }
 
 // commands are the whole shell commands among calls.
@@ -108,7 +110,7 @@ func Describe(js string) Description {
 		return Description{Tool: tools[0], Summary: texts[0], Images: images, Commands: cmds}
 	}
 	if !same {
-		return Description{Tool: "exec", Summary: join(texts, false), Images: images, Commands: cmds}
+		return Description{Tool: "exec", MixedTools: tools, Summary: join(texts, false), Images: images, Commands: cmds}
 	}
 	return Description{Tool: tools[0], Summary: join(texts, tools[0] == "exec_command"), Images: images, Commands: cmds}
 }

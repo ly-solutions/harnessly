@@ -103,3 +103,20 @@ describe('«+» → «Приложение»', () => {
     expect(onPick).toHaveBeenCalledWith('b.two', true);
   });
 });
+
+it('offers automation under Other and toggles the mode without opening an attachment picker', () => {
+  const toggle = vi.fn();
+  render(
+    <PlusMenu
+      contexts={[]}
+      onFiles={vi.fn()}
+      onContext={vi.fn()}
+      onPrompts={vi.fn()}
+      automation={{ active: false, toggle }}
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+  expect(screen.getByText('Other')).toBeTruthy();
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Automation' }));
+  expect(toggle).toHaveBeenCalledOnce();
+});

@@ -1,0 +1,21 @@
+{
+  "next.settingsTour.start": "Как тут всё устроено",
+  "next.settingsTour.show": "Показать",
+  "next.settingsTour.later": "Не сейчас",
+  "next.settingsTour.done": "Готово",
+  "next.settingsTour.count": "{n} из {total}",
+  "next.settingsTour.intro.title": "Настройки стали проще",
+  "next.settingsTour.intro.body": "Покажем, где выбрать модель, подключить сервисы и настроить доступ агента.",
+  "next.settingsTour.models.title": "Модели — кто думает",
+  "next.settingsTour.models.body": "Здесь можно войти в Claude Code, Codex или ChatGPT, подключить модель по ключу API и проверить лимиты подписки.",
+  "next.settingsTour.connections.title": "Подключения — к чему у агента есть доступ",
+  "next.settingsTour.connections.body": "Подключите GitLab, трекер, почту или базу данных. Откройте подключение, чтобы проверить, какие действия разрешены агенту.",
+  "next.settingsTour.env.title": "Окружение — что стоит на машинах",
+  "next.settingsTour.env.body": "Здесь вы найдёте скиллы, браузер агента и сейф. В сейф можно добавить ключи и пароли, чтобы не передавать их в чате.",
+  "next.settingsTour.hosts.title": "Машины — где работают агенты",
+  "next.settingsTour.hosts.body": "Добавьте сервер или свой компьютер. Выберите машину, чтобы посмотреть её загрузку и проверить установленные программы.",
+  "next.settingsTour.assistant.title": "Не нашли — спросите",
+  "next.settingsTour.assistant.body": "Напишите, что хотите поменять. Агент найдёт нужную настройку. Нажмите «?» рядом с настройкой, чтобы узнать, что она делает.",
+  "next.settingsTour.outro.title": "Посмотреть другие уроки?",
+  "next.settingsTour.outro.body": "В разделе «Обучение» можно узнать, как работать с агентами, пользоваться сейфом и создавать макеты. Выберите короткое видео или пройдите урок прямо в приложении."
+}

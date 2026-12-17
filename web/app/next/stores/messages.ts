@@ -26,6 +26,7 @@ import {
 } from '@/next/protocol/v2';
 
 export interface MessageView {
+  keepQueue?: boolean;
   clientId: ClientId;
   machineId: MachineId;
   /** null while conversation.create with this first message has not answered. */

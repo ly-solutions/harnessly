@@ -597,3 +597,17 @@ func TestReplicaDoesNotAnswerARepeatedRefusalAtOnce(t *testing.T) {
 		t.Fatal("an acknowledged event is kept")
 	}
 }
+
+func TestReplicaForegroundBeforeHiddenRuns(t *testing.T) {
+	g := newReplicaRig(t)
+	g.r.hello("ep-1")
+	for _, id := range []string{"tab-foreground", "tab-hidden"} {
+		g.pages[id] = []string{`{"turns":[],"entries":[]}`}
+	}
+	g.r.start(true, nil, nil, nil)
+	g.r.convs([]json.RawMessage{raw(`{"id":"tab-hidden","rev":1,"test":true}`), raw(`{"id":"tab-foreground","rev":1}`)})
+	g.until(func() bool { return len(g.backfills()) >= 3 })
+	if b := g.backfills(); b[1].Ch != "conv:tab-foreground" || b[2].Ch != "conv:tab-hidden" {
+		t.Fatal("wrong backfill order")
+	}
+}

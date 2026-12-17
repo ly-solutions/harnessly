@@ -31,7 +31,7 @@ import { opsStore } from '@/next/stores/ops';
 import { defaultCwdStore, projectsStore } from '@/next/stores/projects';
 import { resetProfileSidebar } from '@/next/stores/profile-sidebar';
 import { resetCentral } from '@/next/stores/central';
-import { newChatMachineStore } from '@/next/stores/new-chat';
+import { automationIntents, newChatMachineStore } from '@/next/stores/new-chat';
 import { forgetReads } from '@/next/stores/kept-reads';
 
 const clear = <K, V>(s: KeyedStore<K, V>) => {
@@ -61,6 +61,7 @@ export function clearPersonData(): void {
       convMessagesStore,
       opsStore,
       draftsStore,
+      automationIntents,
       draftBaseStore,
     ] as KeyedStore<unknown, unknown>[]) {
       clear(s);

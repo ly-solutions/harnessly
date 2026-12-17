@@ -14,7 +14,7 @@ import (
 
 // Antigravity subscription usage from the official CLI (`agy usage --json`), polled on its own cadence.
 // Primary 5-hour and weekly windows come from the Gemini Models group; third-party model pools (e.g. Claude and GPT
-// models) are attached as extra windows once they carry a reset time or non-zero usage.
+// models) are attached as extra windows even before the first request.
 
 const (
 	SourceAntigravityUsage   = "antigravity-usage"
@@ -75,7 +75,7 @@ type agyUsageResponse struct {
 	} `json:"command"`
 }
 
-func agyWindowFromBucket(b agyUsageBucket, period, now float64, allowUntouched bool) (map[string]any, bool) {
+func agyWindowFromBucket(b agyUsageBucket, period, now float64) (map[string]any, bool) {
 	if b.RemainingFraction == nil {
 		return nil, false
 	}
@@ -86,16 +86,15 @@ func agyWindowFromBucket(b agyUsageBucket, period, now float64, allowUntouched b
 	rem = min(1, max(0, rem))
 	used := jsRound((1 - rem) * 100)
 	reset, ok := isoSeconds(b.ResetTime)
-	if !ok || reset <= 0 {
-		if !allowUntouched && used == 0 {
-			return nil, false
-		}
-		// An untouched 100%-remaining bucket reports 1970-01-01T00:00:00Z; keep it valid for one full period.
+	unknown := !ok || reset <= 0
+	if unknown {
+		// Use a finite freshness horizon internally, never present it as a reset.
 		reset = math.Floor(now + period)
 	}
 	return map[string]any{
 		"used_percentage": used,
 		"resets_at":       reset,
+		"reset_unknown":   unknown,
 		"at":              now,
 		"source":          SourceAntigravityUsage,
 	}, true
@@ -166,11 +165,11 @@ func ParseAntigravityUsage(stdout []byte, now float64) (Data, error) {
 	for _, b := range groups[primaryIdx].Buckets {
 		switch strings.ToLower(b.Window) {
 		case "5h", "five_hour":
-			if w, ok := agyWindowFromBucket(b, antigravityFiveHourSec, now, true); ok {
+			if w, ok := agyWindowFromBucket(b, antigravityFiveHourSec, now); ok {
 				data["five_hour"] = w
 			}
 		case "weekly", "7d", "seven_day":
-			if w, ok := agyWindowFromBucket(b, antigravityWeeklySec, now, true); ok {
+			if w, ok := agyWindowFromBucket(b, antigravityWeeklySec, now); ok {
 				data["seven_day"] = w
 			}
 		}
@@ -189,15 +188,20 @@ func ParseAntigravityUsage(stdout []byte, now float64) (Data, error) {
 			continue
 		}
 		for _, b := range g.Buckets {
-			if strings.ToLower(b.Window) != "weekly" && strings.ToLower(b.Window) != "7d" {
+			kind, period := "seven_day", float64(antigravityWeeklySec)
+			switch strings.ToLower(b.Window) {
+			case "5h", "five_hour":
+				kind, period = "five_hour", antigravityFiveHourSec
+			case "weekly", "7d", "seven_day":
+			default:
 				continue
 			}
-			if w, ok := agyWindowFromBucket(b, antigravityWeeklySec, now, false); ok {
+			if w, ok := agyWindowFromBucket(b, period, now); ok {
 				id := b.ID
 				if id == "" {
-					id = "agy_extra_" + strings.ToLower(title)
+					id = "agy_extra_" + strings.ToLower(title) + "_" + kind
 				}
-				extra = append(extra, map[string]any{"id": id, "title": title, "window": w})
+				extra = append(extra, map[string]any{"id": id, "title": title, "kind": kind, "window": w})
 			}
 		}
 	}

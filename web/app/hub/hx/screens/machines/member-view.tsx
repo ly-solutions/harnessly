@@ -6,6 +6,7 @@ import { Btn, Icon } from '../../ui';
 import { AcceptMachine } from './accept';
 import { hwLine, needsApproval } from './calc';
 import { useOpenMachine } from './open';
+import { useWorkspaceRequests, WorkspaceRequest } from './workspace-request';
 import { ErrorRow } from './parts';
 
 /** «Ubuntu 24.04 · 16 ядер · 64 ГБ · 3 чата идут» (the board's wording). */
@@ -39,8 +40,9 @@ export const MemberView = ({
 }) => {
   const { busyId, error, open } = useOpenMachine();
   const all = list.groups.flatMap((g) => g.machines);
-  const mine = all.filter((m) => m.mine !== false);
-  const shared = all.filter((m) => m.mine === false);
+  const mine = all.filter((m) => m.mine === true);
+  const requests = useWorkspaceRequests(mine.length > 0);
+  const shared = all.filter((m) => !m.mine);
 
   const group = (title: string, rows: readonly OrgMachine[]) =>
     rows.length === 0 ? null : (
@@ -48,6 +50,7 @@ export const MemberView = ({
         <div className="hx-set__group-title">{title}</div>
         <div className="hx-set__card">
           {rows.map((m) => {
+            const pending = m.mine && requests.pending.find((p) => p.id === m.id);
             const on = m.state === 'online' || m.state === 'idle';
             return (
               <div className="hb-mrow" key={m.id}>
@@ -67,15 +70,21 @@ export const MemberView = ({
                 <span className="hb-live" data-live={on ? '1' : '0'}>
                   {on ? 'на связи' : 'не на связи'}
                 </span>
-                {m.opensRuntime !== false && !needsApproval(m) && m.runtime !== 'blocked' && (
-                  <Btn
-                    variant={on ? 'primary' : 'outline'}
-                    size="sm"
-                    busy={busyId === m.id}
-                    onClick={() => void open(m.id)}
-                  >
-                    Открыть
-                  </Btn>
+                {pending ? (
+                  <WorkspaceRequest machine={pending} requests={requests} />
+                ) : (
+                  m.opensRuntime !== false &&
+                  !needsApproval(m) &&
+                  m.runtime !== 'blocked' && (
+                    <Btn
+                      variant={on ? 'primary' : 'outline'}
+                      size="sm"
+                      busy={busyId === m.id}
+                      onClick={() => void open(m.id)}
+                    >
+                      Открыть
+                    </Btn>
+                  )
                 )}
               </div>
             );
@@ -86,6 +95,7 @@ export const MemberView = ({
 
   return (
     <>
+      {requests.error && <ErrorRow text={requests.error} onRetry={requests.refresh} />}
       {error && <ErrorRow text={error.text} onRetry={() => void open(error.id)} />}
       {mine.map((m) => (
         <AcceptMachine key={m.id} m={m} onAccept={() => onAccept(m.id)} />

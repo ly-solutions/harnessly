@@ -50,7 +50,7 @@ func (c *conv) do(device string, cmd wire.Command, now time.Time) wire.CmdResult
 		ch, code := c.box.Retry(m.ClientID, c.fd.FindUser, now)
 		r := c.result(ch, code, wire.ResultQueued, now)
 		if code == "" {
-			c.freshLaunch(now)
+			c.retryLaunch(now)
 		}
 		c.pump(now)
 		return r
@@ -78,7 +78,7 @@ func (c *conv) do(device string, cmd wire.Command, now time.Time) wire.CmdResult
 			return wire.Refused(wire.RefuseNotFound)
 		}
 		r := c.result(ch, "", wire.ResultAccepted, now)
-		c.freshLaunch(now)
+		c.retryLaunch(now)
 		c.pump(now)
 		return r
 	case wire.AnswerCmd:
@@ -110,6 +110,9 @@ func (c *conv) do(device string, cmd wire.Command, now time.Time) wire.CmdResult
 		c.rec.From = nil // moved anywhere, even to the recent chats, the chat an app started is the person's (HRN-1393)
 		return c.recResult(now)
 	case wire.ConversationDeleteCmd:
+		if m.ExpireTestBefore > 0 && !expiredTest(c.rec, m.ExpireTestBefore) {
+			return wire.Refused(wire.RefuseConflict)
+		}
 		if c.rec.State.K == wire.StateWorking && (m.Force == nil || !*m.Force) {
 			return wire.Refused(wire.RefuseAgentWorking)
 		}
@@ -279,7 +282,7 @@ func (c *conv) send(m wire.SendCmd, now time.Time) wire.CmdResult {
 		// A bash-mode line is a shell command to the agent, run without asking: the terminal's work, not the chat's.
 		return wire.Refused(wire.RefuseForbidden)
 	}
-	d := outbox.Draft{ClientID: m.ClientID, Text: m.Text, Mode: m.Mode, Kind: m.Kind, Attachments: []wire.AttachmentRef{}}
+	d := outbox.Draft{KeepQueue: m.KeepQueue, ClientID: m.ClientID, Text: m.Text, Mode: m.Mode, Kind: m.Kind, Attachments: []wire.AttachmentRef{}}
 	// Another agent's message is known by its client id: it never answers the person's question, and it is read at the
 	// agent's next step. Only this machine's own delegation marks one to be read at once (DeliverPeerAtOnce): nothing
 	// in the message, whose id its sender chose, can say so. A routine's run (DeliverRoutine) is no answer either.
@@ -348,7 +351,7 @@ func (c *conv) send(m wire.SendCmd, now time.Time) wire.CmdResult {
 			}
 		}
 		if !c.relaunchEmpty(now) {
-			c.freshLaunch(now)
+			c.retryLaunch(now)
 		}
 		c.pump(now)
 	}

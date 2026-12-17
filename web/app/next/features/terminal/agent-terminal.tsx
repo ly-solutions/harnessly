@@ -94,7 +94,7 @@ const AgentTerminal = ({ open, url, cwd, title, provider, model = '', onClose }:
               data-agent={model.startsWith('gpt-') ? 'gpt' : provider}
               aria-hidden="true"
             />
-            {title}
+            <span className="hx-term__session-name">{title}</span>
           </span>
           <button
             type="button"

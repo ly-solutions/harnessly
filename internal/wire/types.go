@@ -1291,13 +1291,20 @@ type Picture struct {
 	Text string `json:"text"`
 }
 
+type RequestRetry struct {
+	Reason  string `json:"reason"`
+	Attempt int    `json:"attempt"`
+	Total   int    `json:"total"`
+}
+
 // Now is what a working agent is doing this moment; the page ticks the timer itself.
 type Now struct {
-	TurnID  string     `json:"turnId"`
-	Thought *string    `json:"thought"`
-	Action  *NowAction `json:"action"`
-	Word    *string    `json:"word"` // the live reply off the screen
-	At      Ms         `json:"at"`
+	Retry   *RequestRetry `json:"retry,omitempty"`
+	TurnID  string        `json:"turnId"`
+	Thought *string       `json:"thought"`
+	Action  *NowAction    `json:"action"`
+	Word    *string       `json:"word"` // the live reply off the screen
+	At      Ms            `json:"at"`
 }
 
 // NowAction is the tool call in progress.
@@ -1865,6 +1872,8 @@ type Command interface {
 
 // SendCmd puts a message in the conversation's queue; its opId is its clientId.
 type SendCmd struct {
+	// KeepQueue sends this steering message alone, preserving earlier drafts.
+	KeepQueue      bool        `json:"keepQueue,omitempty"`
 	OpID           string      `json:"opId"`
 	ClientID       string      `json:"clientId"`
 	ConversationID string      `json:"conversationId"`
@@ -2099,9 +2108,11 @@ type ConversationMoveCmd struct {
 
 // ConversationDeleteCmd hides a conversation for 7 days; Force deletes a working one too.
 type ConversationDeleteCmd struct {
-	OpID  string `json:"opId"`
-	ID    string `json:"id"`
-	Force *bool  `json:"force,omitempty"`
+	// ExpireTestBefore is internal. The actor rechecks eligibility after queueing.
+	ExpireTestBefore Ms     `json:"-"`
+	OpID             string `json:"opId"`
+	ID               string `json:"id"`
+	Force            *bool  `json:"force,omitempty"`
 }
 
 // ConversationForkCmd branches a conversation off another one after a finished turn (AtTurn; the last finished one
@@ -2523,13 +2534,15 @@ const (
 	EffortMax    Effort = "max"
 	// EffortUltra is above max: the deepest level of the Codex models that have it (gpt-5.6-sol, gpt-5.6-terra).
 	EffortUltra Effort = "ultra"
+	// EffortPersistent lets Codex keep working on long-running tasks on models that advertise it.
+	EffortPersistent Effort = "persistent"
 	// EffortUltracode is no effort of the wire any more: records and asks from before ultracode became a mode of its
 	// own (Model.Ultracode) said it as one. They are read as xhigh with ultracode on: what `--effort ultracode` runs.
 	EffortUltracode Effort = "ultracode"
 )
 
 // Efforts is every Effort, in the schema's order.
-var Efforts = []Effort{EffortLow, EffortMedium, EffortHigh, EffortXHigh, EffortMax, EffortUltra}
+var Efforts = []Effort{EffortLow, EffortMedium, EffortHigh, EffortXHigh, EffortMax, EffortUltra, EffortPersistent}
 
 // TitleSource is who named a conversation.
 type TitleSource string

@@ -2,6 +2,8 @@
 // «Ещё», a page's row in the list of pages and its tab — in the right pane, the full view and the editing one; on a
 // phone it is a bottom sheet (MenuPanel). Each download is a job of the machine (deck/exports.ts) that ends in the
 // browser's download. The whole project as a ZIP is for those who may change it.
+import { createKeyedStore, useKey } from '@/next/core/store';
+import Spinner from '@/next/ui/spinner';
 import { offlineDownload } from './offline-download';
 import { Menu } from '@base-ui/react/menu';
 import { Fragment, type ReactElement } from 'react';
@@ -11,6 +13,7 @@ import MenuPanel, { MenuRoot, useMenuActions } from '@/next/ui/menu-panel';
 import type { MachineId } from '@/next/protocol/v2';
 import { downloadPdf } from '@/next/features/designly/deck/download-pdf';
 import { runDeckExport } from '@/next/features/designly/deck/exports';
+import type { IPageView } from '@/next/features/designly/page-view';
 import { DECK_EXPORT, type TDeckExport } from '@/next/features/designly/deck/types';
 
 export interface IProjectDownloadsOf {
@@ -19,6 +22,8 @@ export interface IProjectDownloadsOf {
   title?: string;
   /** The page on screen (its board's path or id); null where there is none. */
   board: string | null;
+  /** A page as it stands on the person's screen; absent where no page is on screen. */
+  view?: (board: string) => Promise<IPageView | null>;
   /** The whole project as a ZIP: set where the person may change it. */
   archives: boolean;
   /** «Перенести на другой инстанс»: opens the pack export of this project; absent where it is not offered. */
@@ -34,7 +39,9 @@ export interface IDownloadItem {
   disabled?: boolean;
   /** A separator above it. */
   sep?: boolean;
-  pick: () => void;
+  /** Absent for commands that just open another dialog. */
+  jobKey?: string;
+  pick: () => void | Promise<unknown>;
 }
 
 /** What a design's page or a video's scene is called in the menu. */
@@ -58,8 +65,18 @@ const LABELS = {
 
 const run = (of: IProjectDownloadsOf, format: TDeckExport, board?: string) =>
   format === DECK_EXPORT.pdf
-    ? void downloadPdf(of.machine, of.artifact, board)
-    : void runDeckExport(of.machine, of.artifact, format, { board }).catch(() => undefined);
+    ? downloadPdf(of.machine, of.artifact, board)
+    : runDeckExport(of.machine, of.artifact, format, { board }).catch(() => undefined);
+
+/** A picture or a PDF of a page as the person has it open: their device, their settings, this moment. */
+const runView = (of: IProjectDownloadsOf, format: 'pdf' | 'png', board: string) => {
+  const { view } = of;
+  if (!view) return run(of, format, board);
+  if (format === DECK_EXPORT.pdf) return downloadPdf(of.machine, of.artifact, board, () => view(board));
+  return view(board)
+    .then((now) => runDeckExport(of.machine, of.artifact, format, { board, view: now ?? undefined }))
+    .catch(() => undefined);
+};
 
 /** The downloads of one page (or scene): PDF, one HTML file, a picture. */
 export const pageDownloads = (
@@ -69,22 +86,31 @@ export const pageDownloads = (
 ): IDownloadItem[] => [
   {
     id: 'page-pdf',
+    jobKey: JSON.stringify([of.machine, of.artifact, 'page-pdf', board]),
     icon: 'file-text',
     label: t(LABELS[unit].pdf),
-    pick: () => run(of, DECK_EXPORT.pdf, board),
+    pick: () => runView(of, DECK_EXPORT.pdf, board),
   },
   {
     id: 'page-html',
+    jobKey: JSON.stringify([of.machine, of.artifact, 'page-html', board]),
     icon: 'file-code',
     label: t(LABELS[unit].html),
     pick: () => run(of, DECK_EXPORT.html, board),
   },
-  { id: 'page-png', icon: 'image', label: t(LABELS[unit].png), pick: () => run(of, DECK_EXPORT.png, board) },
+  {
+    id: 'page-png',
+    jobKey: JSON.stringify([of.machine, of.artifact, 'page-png', board]),
+    icon: 'image',
+    label: t(LABELS[unit].png),
+    pick: () => runView(of, DECK_EXPORT.png, board),
+  },
 ];
 
 /** The whole project as a ZIP: the pages, notes and comments with the boards. */
 export const bundleDownload = (of: IProjectDownloadsOf): IDownloadItem => ({
   id: 'bundle',
+  jobKey: JSON.stringify([of.machine, of.artifact, 'bundle']),
   icon: 'files',
   label: t('next.download.bundle'),
   sep: true,
@@ -107,6 +133,7 @@ export const projectDownloads = (
   const items: IDownloadItem[] = of.board === null ? [] : pageDownloads(of, of.board, unit);
   items.push({
     id: 'all-pdf',
+    jobKey: JSON.stringify([of.machine, of.artifact, 'all-pdf']),
     icon: 'files',
     label: t(LABELS[unit].all),
     sep: items.length > 0,
@@ -116,6 +143,56 @@ export const projectDownloads = (
   if (of.archives) items.push(bundleDownload(of));
   if (of.archives && of.transfer) items.push(transferDownload(of.transfer));
   return items;
+};
+
+// A page can be downloaded from multiple menus. Keep the lock across dismissals and remounts.
+const pending = createKeyedStore<string, true>();
+
+const pickDownload = async ({ disabled, jobKey, pick }: IDownloadItem) => {
+  if (disabled || (jobKey && pending.has(jobKey))) return;
+  if (jobKey) pending.set(jobKey, true);
+  try {
+    await pick();
+  } finally {
+    if (jobKey) pending.delete(jobKey);
+  }
+};
+
+export const DownloadRow = ({
+  item,
+  close,
+  tabIndex,
+}: {
+  item: IDownloadItem;
+  close?: () => void;
+  tabIndex?: number;
+}) => {
+  const busy = useKey(pending, item.jobKey ?? null);
+  const props = {
+    className: 'hx-cmenu__item hx-download-row',
+    'aria-busy': busy,
+    'data-busy': busy,
+    'aria-disabled': item.disabled || busy,
+    onClick: () => {
+      if (item.disabled || busy) return;
+      if (!item.jobKey) close?.();
+      void pickDownload(item);
+    },
+    children: (
+      <>
+        {busy ? <Spinner /> : <Icon name={item.icon} size="sm" />}
+        <span className="hx-cmenu__txt">
+          {item.label}
+          {item.hint && <span className="hx-cmenu__hint hx-cmenu__hint--wrap">{item.hint}</span>}
+        </span>
+      </>
+    ),
+  };
+  return close ? (
+    <button type="button" role="menuitem" tabIndex={tabIndex} {...props} />
+  ) : (
+    <Menu.Item {...props} disabled={item.disabled} closeOnClick={!item.jobKey} />
+  );
 };
 
 export interface IProjectDownloadMenuProps {
@@ -155,17 +232,7 @@ export const ProjectDownloadMenu = ({
         {items.map((item) => (
           <Fragment key={item.id}>
             {item.sep && <Menu.Separator className="hx-cmenu__sep" />}
-            <Menu.Item
-              className={item.hint ? 'hx-cmenu__item hx-cmenu__item--two' : 'hx-cmenu__item'}
-              disabled={item.disabled}
-              onClick={item.pick}
-            >
-              <Icon name={item.icon} size="sm" />
-              <span className="hx-cmenu__txt">
-                {item.label}
-                {item.hint && <span className="hx-cmenu__hint">{item.hint}</span>}
-              </span>
-            </Menu.Item>
+            <DownloadRow item={item} />
           </Fragment>
         ))}
       </MenuPanel>

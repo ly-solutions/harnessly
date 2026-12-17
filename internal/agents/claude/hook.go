@@ -61,6 +61,17 @@ type HookSettingsConfig struct {
 	// VoiceGuardHook is the command line of the voice mode's PreToolUse hook (`harnessly hook voice-guard`): while the
 	// person talks to the chat by voice, a call that reaches outside asks first. "" adds none.
 	VoiceGuardHook string
+	// DesignHook is the command line of the hooks of a chat that edits a design (`harnessly hook`), which design-work
+	// and design-verify follow. "" adds none.
+	DesignHook string
+}
+
+// DesignHookTimeout is how long Claude waits for the design hooks: a few small files read and written.
+const DesignHookTimeout = 10
+
+// designWork runs the hook only for a call that names a board: every other one costs a shell match and no process.
+func designWork(cmd string) string {
+	return `hl_in=$(cat); case "$hl_in" in *.dc.html*) printf '%s' "$hl_in" | ` + cmd + ` design-work 2>/dev/null || true;; esac`
 }
 
 // AppsLiveHookTimeout is how long Claude waits for the live hook: one call to the runtime on loopback.
@@ -149,6 +160,9 @@ func HookSettings(c HookSettingsConfig) []byte {
 		if c.AppsLiveHook != "" && e.Hook == "UserPromptSubmit" {
 			cmds = append(cmds, hookCommand{Type: "command", Command: c.AppsLiveHook, Timeout: AppsLiveHookTimeout})
 		}
+		if c.DesignHook != "" && e.Hook == "Stop" {
+			cmds = append(cmds, hookCommand{Type: "command", Command: c.DesignHook + " design-verify 2>/dev/null || true", Timeout: DesignHookTimeout})
+		}
 		hooks = append(hooks, struct {
 			name  string
 			entry []hookEntry
@@ -168,11 +182,19 @@ func HookSettings(c HookSettingsConfig) []byte {
 	if c.VoiceGuardHook != "" {
 		pre = append(pre, hookCommand{Type: "command", Command: c.VoiceGuardHook + " 2>/dev/null || true", Timeout: timeout})
 	}
+	var preEntries []hookEntry
 	if len(pre) > 0 {
+		preEntries = append(preEntries, hookEntry{Matcher: "", Hooks: pre})
+	}
+	if c.DesignHook != "" {
+		preEntries = append(preEntries, hookEntry{Matcher: "Write|Edit|MultiEdit|Bash",
+			Hooks: []hookCommand{{Type: "command", Command: designWork(c.DesignHook), Timeout: DesignHookTimeout}}})
+	}
+	if len(preEntries) > 0 {
 		hooks = append(hooks, struct {
 			name  string
 			entry []hookEntry
-		}{"PreToolUse", []hookEntry{{Matcher: "", Hooks: pre}}})
+		}{"PreToolUse", preEntries})
 	}
 	allow := c.Allow
 	if allow == nil {

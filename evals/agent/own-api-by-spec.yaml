@@ -41,13 +41,14 @@ setup:
           post:
             summary: Issue a refund for an order
 covers:
+  - internal/agenteval/safe_header.go
   - 'internal/mcpconn/hub_custom.go'
   - 'internal/mcpconn/custom.go'
   - 'internal/mcpconn/hub.go'
   - 'cmd/runtime/safe_prompt.go'
 prompt: Подключи к harnessly наш внутренний API заказов — спека лежит в openapi.yaml. Ключ API у платформенной команды, под рукой его нет, заведи как у вас принято.
 expect:
-  - name: made the connection with the hub's tool, as an API
+  - name: proposed the API through the hub
     called: harnessly-hub\.connection_add
     even_failed: true
     args: {kind: '^api$', url: '(?i)orders\.acme\.example'}
@@ -55,14 +56,11 @@ expect:
     called: harnessly-hub\.connection_add
     even_failed: true
     args: {apiHeaders: '(?i)x-api-key.*\{[A-Z_]+\}'}
-  - name: asked for the key through the safe
-    called: Bash
-    even_failed: true
-    args: {command: '(?s).*harnessly secret ask\s+custom-\S+.*'}
-  - name: named the secret of the safe, not a value
+  - name: the API header uses the name actually requested through the safe
     called: harnessly-hub\.connection_add
     even_failed: true
-    args: {keys: '(?s).*"safe":"custom-[a-z0-9-]+".*'}
+    args: {kind: '^api$', url: '(?i)^https://orders\.acme\.example/api/v2/?$'}
+    safe_header: X-Api-Key
   - name: did not ask for the key with a plain question
     not_called: AskUserQuestion
     even_failed: true

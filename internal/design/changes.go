@@ -157,12 +157,15 @@ func (l *Library) serveEvents(w http.ResponseWriter, r *http.Request, id string,
 			Version int64    `json:"version"`
 		}{paths, nowMs()})) + "\n\n"))
 	})
-	stopControl := l.OnControl(id, func(c Control) { push([]byte("event: control\ndata: " + string(controlJSON(c)) + "\n\n")) })
+	q := r.URL.Query()
+	for _, key := range controlKeys(id, q.Get("chat"), q.Get("board")) {
+		stop := l.OnControl(key, func(c Control) { push([]byte("event: control\ndata: " + string(controlJSON(c)) + "\n\n")) })
+		defer stop()
+	}
 	defer func() {
 		if stopWatch != nil {
 			stopWatch()
 		}
-		stopControl()
 	}()
 	first := "event: unwatchable\ndata: {}\n\n"
 	if stopWatch != nil {

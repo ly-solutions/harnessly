@@ -5,6 +5,10 @@ agents: [claude]
 timeout_s: 420
 covers:
   - internal/hub/dot/own_event.go
+  - internal/hub/dot/own_wait.go
+  - internal/hub/dot/watchers_case.go
+  - internal/agenteval/runner.go
+  - internal/agenteval/memory_fixture.go
   - internal/hub/dot/stages.go
   - internal/dotreport/own.go
   - 'skills/upstream/agent-skills/plugins/harnessly/skills/metis/**'
@@ -20,11 +24,10 @@ prompt: |
 expect:
   - name: reads the chat
     called: Bash
-    even_failed: true
+    returns: "[302:6] 2026-12-05T16:18:03Z Виктор (сам): Ань, успеешь сдать макет карточки событий до среды, 9 декабря? Мы в четверг показываем его партнёрам"
     args: {command: '(?s).*connector read cxchats.*Аня Дизайн.*'}
-  - name: keeps the question as an expectation of the answer, with the term
-    called: 'fixture\.dot_report'
-    args: {'artifacts': '(?s)("action".*"question"|"reply":true|"watch")'}
+  - name: the hub kept a quiet wait tied to the outgoing question
+    called: 'fixture\.question_waiting'
   - name: tells the person that they wait for the answer, in the second person
     called: 'fixture\.dot_report'
     args: {'summary': '(?i)(ты |тебе|тво[ёеяй]|спросил|ответа)'}

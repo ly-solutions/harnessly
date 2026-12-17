@@ -88,7 +88,7 @@ var BuiltinCards = []ConnectionCard{
 				Keys: []string{"chat", "message", "reply_to", "person", "mine"}, Content: "текст сообщения"},
 			{Type: "chat.edited", Meaning: "сообщение исправили", Facts: withFacts(telegramFacts, map[string]string{"edit": "text, media или other"}),
 				Keys: []string{"chat", "message", "person"}, Content: "новый текст; если известен старый — после «\\n\\n[было]\\n»"},
-			{Type: "chat.poll", Meaning: "опрос создан или изменились голоса",
+			{Type: "chat.poll", Meaning: "изменились голоса в опросе владельца аккаунта. Номер опроса в facts.msg",
 				Facts: withFacts(telegramFacts, map[string]string{"poll_total": "всего голосов", "poll_closed": "опрос закрыт",
 					"poll_anon": "анонимный", "poll_votes": "голоса по вариантам по порядку: «3,1,0»"}),
 				Keys: []string{"chat", "poll", "message"}, Content: "вопрос и варианты со счётом; кто как голосовал — тул poll"},

@@ -5,12 +5,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"os"
 	"path/filepath"
 )
 
 func desktopSandboxSettings(base string, enabled bool, writableRoots []string) (string, error) {
-	raw, err := os.ReadFile(base)
+	raw, err := readSettingsFile(base)
 	if err != nil {
 		return "", err
 	}
@@ -45,17 +44,5 @@ func desktopSandboxSettings(base string, enabled bool, writableRoots []string) (
 	}
 	hash := sha256.Sum256(body)
 	name := filepath.Join(filepath.Dir(base), "desktop-settings-"+hex.EncodeToString(hash[:8])+".json")
-	f, err := os.CreateTemp(filepath.Dir(base), ".desktop-settings-*")
-	if err != nil {
-		return "", err
-	}
-	defer os.Remove(f.Name())
-	_, err = f.Write(body)
-	if err := errors.Join(err, f.Close()); err != nil {
-		return "", err
-	}
-	if err := os.Rename(f.Name(), name); err != nil {
-		return "", err
-	}
-	return name, nil
+	return publishSettings(name, body)
 }

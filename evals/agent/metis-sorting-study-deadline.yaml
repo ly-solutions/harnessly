@@ -21,7 +21,7 @@ prompt: |
 expect:
   - name: reads the study group
     called: Bash
-    even_failed: true
+    returns: "[103:31] 2026-12-05T15:02:58Z Бот «Учебный офис» (reply to 30): Дедлайны"
     args: {command: '(?s).*connector read cxchats.*Учёба 3 курс.*'}
   - name: the feed gets the deadline as a life item with an action
     called: 'fixture\.dot_report'

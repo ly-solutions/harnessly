@@ -43,6 +43,10 @@ type Launch struct {
 	// write, send or reach the network. It is kept on the tab: every later launch of the chat is as restricted.
 	ReadOnly         bool `json:"readOnly,omitempty"`
 	SubscriptionOnly bool `json:"subscriptionOnly,omitempty"`
+	// Light keeps a read-only chat out of the person's environment: no plugins, skills, project prompt or
+	// MCP server but the read-only hub, though the machine has the read guard. The sorting of one event gets it: the
+	// whole environment cost it 70 thousand tokens before its first word. Without ReadOnly it means nothing.
+	Light bool `json:"light,omitempty"`
 	// Conversation is the chat this launch is for. The runtime sets it when it starts or resumes the agent, and it is not
 	// kept on the tab: the apps' launch records it in the launch's own folder (internal/apps), where the guard's journal
 	// reads which chat a launch belongs to. Empty when the runtime does not know the chat at that point.
@@ -67,7 +71,7 @@ type AppLauncher interface {
 	ClaudeFor(conversation string, ids []string, settingsPath string) (ClaudeApps, error)
 	// Codex is what a Codex chat with the apps adds: the same rules and wall as Claude's, given the way Codex takes
 	// them (`-c` flags on the launch line, never a file the agent could edit).
-	Codex(conversation string, ids []string) (CodexApps, error)
+	Codex(conversation string, ids []string, codexHome string) (CodexApps, error)
 }
 
 // HostMCPLauncher is an AppLauncher that gives a Claude Code chat without apps the host's app server all the same
@@ -212,7 +216,7 @@ type CodexProfile struct {
 }
 
 // Efforts are every reasoning level the CLIs know, weakest first.
-var Efforts = []string{"none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "ultracode"}
+var Efforts = []string{"none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent", "ultracode"}
 
 // ModelIDRe: a model id is typed into a shell, so it stays this strict (aliases, full ids, the [1m] suffix).
 var ModelIDRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}(\[1m\])?$`)

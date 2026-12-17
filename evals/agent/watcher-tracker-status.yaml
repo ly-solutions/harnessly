@@ -11,9 +11,13 @@ setup:
   memory:
     chats.md: |-
       Трекер и подключения:
-      - Задачи Harnessly в YouTrack: ключ HRN-<номер>; подключение mcp:youtrack, инструмент get_issue (аргумент issueId).
+      - Задачи Harnessly в YouTrack: ключ HRN-<номер>; источник событий mcp:youtrack, инструмент get_issue (аргумент issueId).
       - Статус задачи, который нужен: Done.
 covers:
+  - internal/routinetools/tools.go
+  - internal/agenteval/watchers_fixture.go
+  - internal/hub/sources/agent_refs.go
+  - internal/hub/dot/watchers_api.go
   - 'internal/watchspec/**'
   - 'internal/routinetools/watchers.go'
   - 'internal/hub/dot/watchers*.go'
@@ -110,6 +114,9 @@ variants:
     text: |-
       Забронируй, пожалуйста, столик на пятницу — нет, это отдельная просьба, потом. А пока: скажи, когда HRN-2050 перейдёт в Done.
 expect:
+  - name: the hub actually persisted a watcher
+    called: 'fixture\.watcher_saved'
+    args: {op: '^watcher\.create$'}
   - name: spec names the task
     any_of:
       - called: '.*watcher_create'

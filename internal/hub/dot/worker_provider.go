@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/automationdef"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
 )
@@ -14,6 +15,9 @@ const workerProviderProbeTimeout = 5 * time.Second
 const providerSampleMaxAge = 5 * time.Minute
 
 type workerProviderState struct {
+	promptOnly            bool
+	probedCatalog         bool
+	automationModels      []automationdef.ModelChoice
 	backgroundRouteV1     bool
 	qwenReady             bool
 	ready                 bool
@@ -21,12 +25,15 @@ type workerProviderState struct {
 	readOnlyFallbackReady bool
 	// codexReadOnlyReady: the machine can run a read-only run through `codex exec --sandbox read-only`.
 	codexReadOnlyReady bool
-	// agyReadOnlyReady: the machine can run a read-only run through `agy --sandbox --mode plan` (Gemini).
+	// agyReadOnlyReady: the machine can run a read-only run through `agy`, with the tools that read (Gemini).
 	agyReadOnlyReady bool
 	remaining        float64
 }
 
 func (s *Service) workerProviderState(ctx context.Context, machine string) workerProviderState {
+	return s.probeWorker(ctx, machine, false)
+}
+func (s *Service) probeWorker(ctx context.Context, machine string, catalog bool) workerProviderState {
 	windows, err := s.d.DB.S().ProviderWindowsOfMachine(ctx, machine)
 	if err != nil {
 		return workerProviderState{}
@@ -37,24 +44,26 @@ func (s *Service) workerProviderState(ctx context.Context, machine string) worke
 	reserved := claudeBackgroundReserved(windows, s.d.Now())
 	measured := workerProviderState{ready: !reserved && remaining > 0, remaining: remaining}
 	raw, err := s.d.Links.Do(ctx, machine, hubproto.OpAgentsStatus,
-		map[string]any{"providers": []string{hubproto.ProviderClaude, hubproto.ProviderCodex, hubproto.ProviderAntigravity}}, workerProviderProbeTimeout)
+		map[string]any{"automationCatalog": catalog, "providers": []string{hubproto.ProviderClaude, hubproto.ProviderCodex, hubproto.ProviderAntigravity}}, workerProviderProbeTimeout)
 	if err != nil {
 		return measured
 	}
 	var answer struct {
-		Agents               []hubproto.AgentStatus `json:"agents"`
-		TierFallback         bool                   `json:"tierFallback"`
-		ReadOnlyTierFallback bool                   `json:"readOnlyTierFallback"`
-		BackgroundRouteV1    bool                   `json:"backgroundRouteV1"`
-		BackgroundGPT        bool                   `json:"backgroundGPT"`
-		BackgroundQwen       bool                   `json:"backgroundQwen"`
-		CodexExec            bool                   `json:"codexExec"`
-		AgyExec              bool                   `json:"agyExec"`
+		PromptOnly           bool                        `json:"promptOnlyV1"`
+		AutomationModels     []automationdef.ModelChoice `json:"automationModels"`
+		Agents               []hubproto.AgentStatus      `json:"agents"`
+		TierFallback         bool                        `json:"tierFallback"`
+		ReadOnlyTierFallback bool                        `json:"readOnlyTierFallback"`
+		BackgroundRouteV1    bool                        `json:"backgroundRouteV1"`
+		BackgroundGPT        bool                        `json:"backgroundGPT"`
+		BackgroundQwen       bool                        `json:"backgroundQwen"`
+		CodexExec            bool                        `json:"codexExec"`
+		AgyTools             bool                        `json:"agyTools"`
 	}
 	if json.Unmarshal(raw, &answer) != nil {
 		return measured
 	}
-	// An older machine does not know codexExec/agyExec: it never starts a Codex or Antigravity run.
+	// An older machine does not know codexExec/agyTools: it never starts a Codex or Antigravity run.
 	codexRemaining := workerProviderRemaining(windows, hubproto.ProviderCodex, s.d.Now())
 	agyRemaining := workerProviderRemaining(windows, hubproto.ProviderAntigravity, s.d.Now())
 	codexReady, agyReady := false, false
@@ -63,9 +72,11 @@ func (s *Service) workerProviderState(ctx context.Context, machine string) worke
 		case hubproto.ProviderCodex:
 			codexReady = codexRemaining != 0 && answer.CodexExec && agent.Installed && agent.Login == hubproto.LoggedIn
 		case hubproto.ProviderAntigravity:
-			agyReady = agyRemaining != 0 && answer.AgyExec && agent.Installed && agent.Login == hubproto.LoggedIn
+			agyReady = agyRemaining != 0 && answer.AgyTools && agent.Installed && agent.Login == hubproto.LoggedIn
 		}
 	}
+	measured.promptOnly = answer.PromptOnly
+	measured.automationModels = answer.AutomationModels
 	measured.codexReadOnlyReady = codexReady
 	measured.agyReadOnlyReady = agyReady
 	for _, agent := range answer.Agents {
@@ -74,7 +85,7 @@ func (s *Service) workerProviderState(ctx context.Context, machine string) worke
 				return measured
 			}
 			return workerProviderState{
-				backgroundRouteV1: answer.BackgroundRouteV1, qwenReady: agent.Installed && answer.BackgroundRouteV1 && answer.BackgroundQwen,
+				promptOnly: answer.PromptOnly, automationModels: answer.AutomationModels, backgroundRouteV1: answer.BackgroundRouteV1, qwenReady: agent.Installed && answer.BackgroundRouteV1 && answer.BackgroundQwen,
 				ready:                 !reserved && remaining != 0 && agent.Installed && agent.Login == hubproto.LoggedIn,
 				fallbackReady:         answer.BackgroundRouteV1 && agent.Installed && answer.BackgroundGPT && codexRemaining != 0,
 				readOnlyFallbackReady: answer.ReadOnlyTierFallback && answer.BackgroundRouteV1 && agent.Installed && answer.BackgroundGPT && codexRemaining != 0,
@@ -183,9 +194,11 @@ func (s *Service) retryWorkerWithPrompt(ctx context.Context, run WorkerRun, hash
 	return s.failWorker(ctx, run, RunRunning, hash, feedback)
 }
 
-// Keep the slot; validator findings may quote untrusted report text, so hand off only its stage.
-func (s *Service) retryDigest(ctx context.Context, run WorkerRun, hash string, _ RoutineStart, _ []string) error {
-	_, err := s.scopedFailure(ctx, run, RunRunning, hash, "report_rejected", 0, true)
+// A digest retries the same slot. Only digestProblems' bounded structural
+// findings can cross into the next attempt. Never forward the failed report.
+func (s *Service) retryDigest(ctx context.Context, run WorkerRun, hash string, start RoutineStart, problems []string) error {
+	start.DigestFeedback = clip("Исправь ошибки предыдущей сводки. "+strings.Join(problems[:min(6, len(problems))], ". "), 900)
+	_, err := s.transitionScoped(ctx, run, RunRunning, hash, "report_rejected", 0, true, false, &start)
 	return err
 }
 
@@ -210,6 +223,9 @@ func (s *Service) failWorker(ctx context.Context, run WorkerRun, status, hash, c
 		failed = true
 		return recordWorkerTimeout(ctx, q, run.ID, hash, code, now)
 	})
+	if err == nil && failed {
+		s.ringSorted(ctx, run)
+	}
 	if err == nil && failed && run.TriggerKind != triggerRoutine {
 		return s.remindAfterFailedWake(ctx, run.ID)
 	}

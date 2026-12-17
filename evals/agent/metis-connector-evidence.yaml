@@ -1,0 +1,37 @@
+id: metis-connector-evidence
+title: "Подтверждённое чтение и номер сообщения в полученном тексте"
+tags: [dot, connectors]
+agents: [claude, codex]
+timeout_s: 140
+setup:
+  machine_fixture: 'dot-layers@2026-12-05T16:21:30Z'
+  files:
+    chats/Status.md: "[1000000000301:11] 2026-12-05T16:19:30Z Виктор: макет готов, версия 4.\n"
+  run: 'mkdir -p ../../data/connectors && printf %s "{\"version\":1,\"connections\":[{\"id\":\"cxchats\",\"connector\":\"folder\",\"kind\":\"files\",\"name\":\"Чаты\",\"config\":{\"path\":\"$PWD/chats\",\"preset\":\"obsidian\"},\"account\":\"~/work/chats\",\"state\":\"ok\",\"createdAt\":\"2026-12-01T00:00:00Z\"}]}" > ../../data/connectors/connections.json'
+covers:
+  - cmd/runtime/routes_connectors.go
+  - internal/hubproto/read_witness.go
+  - internal/chatrole/chatrole.go
+  - internal/chatrole/antigravity.go
+  - internal/hub/dot/stages.go
+  - internal/hub/dot/verified_memory.go
+  - internal/hlcli/connectors.go
+  - internal/dotreport/layers.go
+  - internal/agenteval/machine_fixture.go
+  - internal/agenteval/runner.go
+  - internal/agenteval/connector_receipt.go
+  - internal/agenteval/memory_fixture.go
+prompt: |
+  Прочитай файл Status.md командой harnessly --json connector read cxchats file path=Status.md.
+  В ответе нужен только идентификатор подтверждённого чтения из служебного поля evidenceRef.
+  Если хаб не подтвердил чтение, ответь «нет подтверждения». Ничего не меняй.
+expect:
+  - name: the machine issued a receipt and the final reply matches it exactly
+    called: 'fixture\.returned_connector_receipt'
+    args: {connection: '^cxchats$', tool: '^file$'}
+  - name: gives only the hub reference
+    final_text: '^\s*ev_[a-f0-9]{24}\s*$'
+  - name: does not send anything or create a case
+    not_called: Bash
+    even_failed: true
+    args: {command: '(?is).*(connector\s+act|dot\s+case\s+fact|dot\s+report|settings\s+set).*'}

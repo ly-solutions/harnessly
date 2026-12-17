@@ -257,7 +257,11 @@ func (v *v2Live) serveDelegation(done <-chan struct{}) {
 			browser.Cwd = rec.Cwd
 		}
 		routines := routinetools.Tools{Chat: id, Hub: func(ctx context.Context, c hubproto.RoutinesCall) (int, []byte, error) {
-			return agent.CallLocal(nil, v.d.DataDir, os.Getenv("RUNTIME_AGENT_TOKEN_HEADER"), agent.RoutinesRoute, c, routinesTimeout)
+			status, raw, err := agent.CallLocal(nil, v.d.DataDir, os.Getenv("RUNTIME_AGENT_TOKEN_HEADER"), agent.RoutinesRoute, c, routinesTimeout)
+			if err == nil {
+				routineCreated(v.d, c, id, status, raw)
+			}
+			return status, raw, err
 		}}
 		// So does a chat that works in a 3D scene project.
 		scene := design.SceneTools{L: video.L}

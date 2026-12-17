@@ -52,6 +52,12 @@ func LauncherFlags(l *agents.Launch) ([]string, error) {
 	if l.Effort != nil && *l.Effort != "" {
 		flags = append(flags, "--effort", agents.ShellQuote(*l.Effort))
 	}
+	if l.Permission != "" {
+		flags = append(flags, "--permission", agents.ShellQuote(string(l.Permission)))
+	}
+	if l.Fast {
+		flags = append(flags, "--fast")
+	}
 	if len(l.Apps) > 0 {
 		// Checked by CheckLaunch: ids are [a-z0-9.-].
 		flags = append(flags, "--apps", agents.ShellQuote(strings.Join(l.Apps, ",")))
@@ -245,7 +251,7 @@ func (c LaunchConfig) runtimeArgs(workspaceID, verb, session string, launch *age
 		launch = agents.WithLaunchableApps(launch, c.Apps)
 	}
 	if launch != nil && len(launch.Apps) > 0 {
-		if apps, err = c.Apps.Codex(launch.Conversation, launch.Apps); err != nil {
+		if apps, err = c.Apps.Codex(launch.Conversation, launch.Apps, prof.Home); err != nil {
 			// As for Claude: the chat starts without its apps rather than not at all.
 			launch, apps = agents.WithoutApps(launch, c.Apps, err), agents.CodexApps{}
 		}
@@ -543,6 +549,11 @@ const parseArgs = (argv) => {
     } else if (item === '--effort' && next) {
       result.effort = next;
       i += 1;
+    } else if (item === '--permission' && next) {
+      result.permission = next;
+      i += 1;
+    } else if (item === '--fast') {
+      result.fast = true;
     } else if (item === '--apps' && next) {
       result.apps = next.split(',').filter(Boolean);
       i += 1;

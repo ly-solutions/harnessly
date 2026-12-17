@@ -12,6 +12,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/agents"
 	"github.com/ly-solutions/harnessly/internal/jscompat"
 	"github.com/ly-solutions/harnessly/internal/jsvalue"
+	"github.com/ly-solutions/harnessly/internal/launch"
 	"github.com/ly-solutions/harnessly/internal/state"
 	"github.com/ly-solutions/harnessly/internal/typist"
 )
@@ -75,6 +76,7 @@ func launchOf(o *jsvalue.Object) *agents.Launch {
 	if v, _ := o.Get("profile"); v != nil {
 		l.Profile, _ = v.(string)
 	}
+	l.Fast, l.Permission = launch.ModesOf(o)
 	return l
 }
 
@@ -92,6 +94,12 @@ func launchJSON(l *agents.Launch) *jsvalue.Object {
 	// Only a chat on a backend profile remembers one: the launch of every other is stored as it always was.
 	if l.Profile != "" {
 		o.Set("profile", l.Profile)
+	}
+	if l.Fast {
+		o.Set("fast", true)
+	}
+	if l.Permission != "" {
+		o.Set("permission", string(l.Permission))
 	}
 	return o
 }

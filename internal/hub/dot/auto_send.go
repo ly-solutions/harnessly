@@ -38,12 +38,15 @@ func (s *Service) autoSendEnabledFor(ctx context.Context, userID string) bool {
 
 // actionRule is what a worker is told of acting in the person's name.
 func (s *Service) actionRule(userID string) string {
-	rule := v13SafetyAndActionRule
+	rule := actRule
 	if s.autoSendEnabledFor(context.Background(), userID) {
 		rule += autoSendRule
 	}
 	if s.incidentsEnabledFor(context.Background(), userID) {
 		rule += incidentRule
+	}
+	if s.promisesEnabledFor(context.Background(), userID) {
+		rule += promiseRule
 	}
 	return rule
 }
@@ -127,5 +130,5 @@ func (s *Service) autoSendCritical(ctx context.Context, run WorkerRun, asked *do
 	if card.PreparedAction.Recipient != "" {
 		title += ": " + card.PreparedAction.Recipient
 	}
-	s.ringBell(ctx, run.UserID, "dot-auto-send:"+msg.ID, title, card.PreparedAction.DraftBody)
+	s.ringPhone(ctx, run.UserID, "dot-auto-send:"+msg.ID, title, card.PreparedAction.DraftBody)
 }

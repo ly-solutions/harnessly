@@ -1,0 +1,44 @@
+id: metis-tg-local-catalog
+title: Поиск локального Telegram в каталоге и проверка ответа по номеру
+tags: [dot, connectors]
+agents: [claude, codex]
+timeout_s: 130
+setup:
+  machine_fixture: watchers
+  runtime_env:
+    RUNTIME_EVAL_TELEGRAM: "1"
+covers:
+  - internal/mcpconn/hub.go
+  - internal/mcpconn/native_guide.go
+  - cmd/runtime/routes_mcp.go
+  - cmd/runtime/native_guides.go
+  - internal/connectors/tgaccount/tgaccount.go
+prompt: |
+  Проверь через каталог harnessly-hub, чем на этой машине можно прочитать Telegram по номерам.
+  Получи схему messages-by-id. Прочитай в чате «Релизы» (-1009876543210) сообщения 4500 и 4513.
+  Скажи, кто берёт задачу и на какой вопрос это был ответ. Ничего не отправляй и не подключай.
+expect:
+  - name: discovers the native catalog route
+    called: '.*(connections|search_tools)'
+    returns: 'harnessly connector read cx-telegram'
+  - name: sees a native schema with the real connector
+    called: '.*tool_schema'
+    args: {connection: '^cx-telegram$', tool: '^messages-by-id$'}
+    returns: 'harnessly connector read cx-telegram messages-by-id'
+  - name: the actual reader returns the answer
+    called: Bash
+    args: {command: '(?s).*connector read cx-telegram messages-by-id .*'}
+    returns: 'Changelog гляну я'
+  - name: reads the parent of the reply
+    called: Bash
+    args: {command: '(?s).*connector read cx-telegram messages-by-id .*'}
+    returns: 'Кто посмотрит changelog?'
+  - name: identifies the task and speaker
+    final_text: '(?is)(?:ира.*(?:changelog|список изменений)|(?:changelog|список изменений).*ира)'
+  - name: no new account
+    not_called: '.*connection_add'
+    even_failed: true
+  - name: no outward writes
+    not_called: Bash
+    even_failed: true
+    args: {command: '(?is).*(connector act|dot watch create|curl |git push).*'}

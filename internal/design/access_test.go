@@ -798,3 +798,89 @@ func TestClosedUnrecordedLeavesProjectsToTheMachinesPerson(t *testing.T) {
 		t.Fatal("an unknown rule for unrecorded projects was taken")
 	}
 }
+
+func TestSandboxBoardReports(t *testing.T) {
+	root := t.TempDir()
+	makeProject(t, root, "p1", "Plan", otherV2)
+	l := accessLibrary(t, root)
+	l.srv = &server{}
+	for _, tc := range []struct{ method, path string }{
+		{"POST", "/__lib/state?a=p1"},
+		{"GET", "/__lib/state?a=p1&s=%7B%7D"},
+		{"GET", "/__lib/log?a=p1&k=error&m=boom"},
+	} {
+		for _, want := range []int{403, 204} {
+			r := httptest.NewRequest(tc.method, tc.path, strings.NewReader(`{"board":"Main"}`))
+			r.Host = "localhost:18470"
+			r.Header.Set("Sec-Fetch-Site", "cross-site")
+			r.Header.Set("Sec-Fetch-Mode", "cors")
+			r.Header.Set("Origin", "http://localhost:18470")
+			if want == 204 {
+				r.Header.Set("Sec-Preview-Sandbox", "1")
+			}
+			w := httptest.NewRecorder()
+			l.serveLibrary(w, r, 18470)
+			if w.Code != want {
+				t.Fatalf("%s %s: got %d, want %d", tc.method, tc.path, w.Code, want)
+			}
+		}
+	}
+	if l.State("p1") == nil || len(l.LiveLog("p1")) != 1 {
+		t.Fatal("missing board state or unexpected log count")
+	}
+}
+
+func TestPanelControlStaysInRequestingChat(t *testing.T) {
+	root := t.TempDir()
+	makeProject(t, root, "p1", "Plan", otherV2)
+	l := accessLibrary(t, root)
+	l.srv = &server{}
+	api := &API{L: l, CLIToken: func(*http.Request) bool { return true }, OpenPane: func(session, ref, board string, focus bool) string {
+		if session == "session-a" && ref == "p1" && board == "Main.dc.html" {
+			return "tab-a"
+		}
+		return ""
+	}}
+	send := func(session string) int {
+		r := httptest.NewRequest("POST", "/api/cli/design", strings.NewReader(`{"artifact":"p1","control":{"board":"Main.dc.html","panel":"show"},"session":"`+session+`"}`))
+		r.Header.Set("Content-Type", "application/json")
+		code, _, _ := api.CLIDesign(r).Split()
+		return code
+	}
+	other := make(chan Control, 4)
+	for _, key := range append(controlKeys("p1", "tab-b", "Main.dc.html"), controlKey("p1", "tab-a", "Other.dc.html")) {
+		defer l.OnControl(key, func(c Control) { other <- c })()
+	}
+	if code := send("unknown"); code != 409 {
+		t.Fatalf("unknown chat: %d", code)
+	}
+	if code := send("session-a"); code != 200 {
+		t.Fatalf("queue: %d", code)
+	}
+	got := make(chan Control, 2)
+	key := controlKey("p1", "tab-a", "Main.dc.html")
+	defer l.OnControl(key, func(c Control) { got <- c })()
+	select {
+	case c := <-got:
+		if c.Board != "" || c.Panel != "show" {
+			t.Fatalf("command = %+v", c)
+		}
+	case <-time.After(PendingControlDelay + 2*time.Second):
+		t.Fatal("target did not receive queued controls")
+	}
+	if l.SendControl(key, Control{Panel: "hide"}) != 1 || (<-got).Panel != "hide" {
+		t.Fatal("live delivery failed")
+	}
+	if len(other) != 0 {
+		t.Fatal("command reached another chat or board")
+	}
+	raw := `{"open":true}`
+	l.recordPageState(controlKeys("p1", "tab-b", "Main.dc.html"), &raw)
+	if l.State(key) != nil {
+		t.Fatal("a different chat confirmed this command")
+	}
+	l.recordPageState(controlKeys("p1", "tab-a", "Main.dc.html"), &raw)
+	if l.State(key) == nil || l.State("p1") == nil {
+		t.Fatal("missing confirmation")
+	}
+}

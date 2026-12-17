@@ -209,6 +209,9 @@ func (c *cli) designPanel(args []string) error {
 			Pages   int    `json:"pages"`
 			Queued  bool   `json:"queued"`
 			Message string `json:"message"`
+			// Absent from an older runtime.
+			Answered *bool    `json:"answered"`
+			NotSet   []string `json:"notSet"`
 		}
 		_ = json.Unmarshal(raw, &b)
 		if b.Queued {
@@ -216,6 +219,13 @@ func (c *cli) designPanel(args []string) error {
 			return nil
 		}
 		c.out("The command reached the open previews: %d\n", b.Pages)
+		if b.Answered != nil && !*b.Answered {
+			c.out("No page has confirmed it: what follows is old. Do not tell the person that they see it\n")
+			return nil
+		}
+		if len(b.NotSet) > 0 {
+			c.out("NOT set: %s. Check the names and the values in the board's data-props\n", safeText(strings.Join(b.NotSet, ", ")))
+		}
 	}
 	return c.printShown(raw)
 }

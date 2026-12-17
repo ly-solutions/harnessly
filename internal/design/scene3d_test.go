@@ -652,6 +652,35 @@ func (r *scene3dRig) clipDone(t *testing.T, sp Scene3DClipSpec) Scene3DClip {
 	}
 }
 
+func TestScene3DClipPublicationOverlap(t *testing.T) {
+	r := newScene3DRig(t)
+	key := scene3dClipKey("model", Scene3DClipSpec{}, "draft")
+	dir := r.l.scene3dClipDir("villa", "model", key)
+	s3Reg.Lock()
+	s3Clips[dir] = &s3Clip{clip: Scene3DClip{Key: key, Status: Scene3DBuilding}}
+	s3Reg.Unlock()
+	t.Cleanup(func() {
+		s3Reg.Lock()
+		delete(s3Clips, dir)
+		s3Reg.Unlock()
+	})
+	tmp := dir + ".tmp-test"
+	writeFile(t, filepath.Join(tmp, "clip.mp4"), "video")
+	writeFile(t, filepath.Join(tmp, "clip.json"), string(deckJSON(Scene3DClip{Key: key, Status: Scene3DReady})))
+	check := func(status string) {
+		t.Helper()
+		clips := r.l.scene3dClips("villa", "model")
+		if len(clips) != 1 || clips[0].Key != key || clips[0].Status != status {
+			t.Fatalf("want one %s clip, got %+v", status, clips)
+		}
+	}
+	check(Scene3DBuilding)
+	if err := os.Rename(tmp, dir); err != nil {
+		t.Fatal(err)
+	}
+	check(Scene3DReady)
+}
+
 func TestScene3DDraftClipIsCachedAndGoesIntoAVideo(t *testing.T) {
 	needFFmpeg(t)
 	r := newScene3DRig(t)

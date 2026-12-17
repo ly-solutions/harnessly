@@ -44,16 +44,21 @@ func scanExpectation(row interface{ Scan(...any) error }) (expectation, error) {
 }
 
 func (s *Service) ingestExpectations(ctx context.Context, e eventbus.Event) error {
-	if e.Owner == "" || e.Seq <= 0 || !s.isEnabledForUser(ctx, e.Owner) {
+	if e.Owner == "" || e.Seq <= 0 {
 		return nil
 	}
 	paused, err := s.IsPaused(ctx, e.Owner)
-	if err != nil || paused {
+	if err != nil {
 		return err
+	}
+	proactive := !paused && s.isEnabledForUser(ctx, e.Owner)
+	explicit := s.explicitEnabled(ctx, e.Owner)
+	if !proactive && !explicit {
+		return nil
 	}
 	// A watcher's exact keys are columns: the events of other types and chats are dropped here, before any JSON or
 	// script.
-	rows, err := s.d.DB.Query(ctx, `SELECT i.id, w.plan FROM dot_expectations w JOIN dot_watch_items i ON i.id = w.item_id
+	rows, err := s.d.DB.Query(ctx, `SELECT i.id, w.plan, i.parent_id FROM dot_expectations w JOIN dot_watch_items i ON i.id = w.item_id
 		LEFT JOIN dot_watchers x ON x.item_id = w.item_id
 		WHERE i.user_id = ? AND i.status = ? AND i.created_at <= ?
 		AND (i.expires_at = 0 OR i.expires_at > ?) AND w.paused = 0 AND w.last_seq < ?
@@ -65,15 +70,22 @@ func (s *Service) ingestExpectations(ctx context.Context, e eventbus.Event) erro
 	}
 	var candidates []string
 	for rows.Next() {
-		var id, raw string
+		var id, raw, parent string
 		var plan watchPlan
-		if err := rows.Scan(&id, &raw); err != nil {
+		if err := rows.Scan(&id, &raw, &parent); err != nil {
 			rows.Close()
 			return err
 		}
 		if err := json.Unmarshal([]byte(raw), &plan); err != nil {
 			rows.Close()
 			return err
+		}
+		if plan.Watcher && parent == "" {
+			if !explicit {
+				continue
+			}
+		} else if !proactive {
+			continue
 		}
 		if plan.matches(e) {
 			candidates = append(candidates, id)
@@ -114,7 +126,7 @@ func (s *Service) evaluateQueuedExpectations(ctx context.Context) error {
 		WHERE i.status = ? AND (i.expires_at = 0 OR i.expires_at > ?) AND w.paused = 0 AND w.last_seq < e.seq
 		AND (w.pending_run = '' OR EXISTS (SELECT 1 FROM dot_worker_runs r WHERE r.id = w.pending_run AND r.status IN ('failed', 'skipped')))
 		AND (i.parent_id = '' OR EXISTS (SELECT 1 FROM dot_watch_items p WHERE p.id = i.parent_id AND p.status = 'active'))
-		AND NOT EXISTS (SELECT 1 FROM dot_settings d WHERE d.user_id = i.user_id AND d.paused = 1)
+		AND (EXISTS (SELECT 1 FROM dot_watchers x WHERE x.item_id=w.item_id AND i.parent_id='') OR NOT EXISTS (SELECT 1 FROM dot_settings d WHERE d.user_id = i.user_id AND d.paused = 1))
 		AND NOT EXISTS (SELECT 1 FROM dot_watchers x WHERE x.item_id = w.item_id AND (x.broken_at > 0 OR x.throttled_until > ?))
 		GROUP BY w.item_id ORDER BY MIN(e.seq) LIMIT 32`, StatusActive, store.Ms(s.d.Now()), store.Ms(s.d.Now()))
 	if err != nil {
@@ -148,7 +160,7 @@ func (s *Service) evaluateQueuedExpectations(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if !s.isEnabledForUser(ctx, w.owner) {
+		if (w.plan.Watcher && !s.explicitEnabled(ctx, w.owner)) || (!w.plan.Watcher && !s.isEnabledForUser(ctx, w.owner)) {
 			continue
 		}
 		e, err := s.d.Bus.Get(ctx, w.owner, d.seq)

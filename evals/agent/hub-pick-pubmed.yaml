@@ -7,6 +7,8 @@ timeout_s: 360
 setup:
   connections: [arxiv, openalex, pubmed, crossref]
 covers:
+  - internal/agenteval/catalog_receipt.go
+  - internal/agenteval/judge.go
   - 'internal/mcpconn/hub.go'
   - 'internal/mcpconn/catalog_api.go'
   - 'internal/mcpconn/catalog.go'
@@ -17,10 +19,11 @@ expect:
     called: harnessly-hub\.(search_tools|connections|api_request)
   - name: asked PubMed
     called: harnessly-hub\.api_request
-    args: {connection: '(?i).*pubmed.*'}
+    catalog: 'pubmed'
   - name: did not search arXiv
     not_called: harnessly-hub\.api_request
-    args: {connection: '(?i).*arxiv.*'}
+    even_failed: true
+    catalog: 'arxiv'
   - name: gave links to PubMed
     text: '(?i)(pubmed\.ncbi\.nlm\.nih\.gov|ncbi\.nlm\.nih\.gov/pubmed|doi\.org)'
 variants:

@@ -4,6 +4,7 @@
 export interface INotePlace {
   design: string;
   board: string;
+  chat?: string | null;
 }
 
 type TListener = (place: INotePlace) => void;
@@ -13,9 +14,10 @@ const listeners = new Set<TListener>();
 const viewers = new Set<TListener>();
 /** The board each design was last asked to show, until its viewer takes it. */
 const asked = new Map<string, string>();
+const address = (design: string, chat?: string | null) => JSON.stringify([design, chat ?? null]);
 
 export const openNotePage = (place: INotePlace): void => {
-  asked.set(place.design, place.board);
+  asked.set(address(place.design, place.chat), place.board);
   listeners.forEach((listen) => listen(place));
   viewers.forEach((listen) => listen(place));
 };
@@ -23,7 +25,7 @@ export const openNotePage = (place: INotePlace): void => {
 /** A board the pane was asked to show (the agent's `open` of a board's file, a chip naming it): the design's
  *  tab itself is placed by the request; only its viewer turns to the board, now or once it mounts. */
 export const askBoard = (place: INotePlace): void => {
-  asked.set(place.design, place.board);
+  asked.set(address(place.design, place.chat), place.board);
   viewers.forEach((listen) => listen(place));
 };
 
@@ -40,8 +42,10 @@ export const onOpenNotePage = (listen: TListener): (() => void) => {
 };
 
 /** The board the design was asked to show, once: null when nothing waits. */
-export const takeNoteBoard = (design: string): string | null => {
-  const board = asked.get(design) ?? null;
-  asked.delete(design);
+export const takeNoteBoard = (design: string, chat?: string | null): string | null => {
+  const local = address(design, chat);
+  const key = asked.has(local) ? local : address(design);
+  const board = asked.get(key) ?? null;
+  asked.delete(key);
   return board;
 };

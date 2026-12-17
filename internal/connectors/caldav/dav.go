@@ -9,9 +9,11 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 
 	"github.com/ly-solutions/harnessly/internal/connectors"
+	"github.com/ly-solutions/harnessly/internal/credentialhttp"
 )
 
 // The WebDAV part of CalDAV the connector needs (RFC 4918, 4791, 6578, 6764): find the principal and the calendar
@@ -37,7 +39,7 @@ type dav struct {
 
 func newDAV(raw, user, password string, client *http.Client) (*dav, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil {
 		return nil, connectors.Sayf("The server address is not valid")
 	}
 	if u.Path == "" {
@@ -49,15 +51,31 @@ func newDAV(raw, user, password string, client *http.Client) (*dav, error) {
 	return &dav{base: u, user: user, password: password, http: &c}, nil
 }
 
-// site is the last two labels of a host: a password goes only to the hosts of the site the person named (iCloud
-// answers the calendars of caldav.icloud.com from p42-caldav.icloud.com).
-func site(host string) string {
-	host = strings.ToLower(strings.TrimSuffix(strings.Split(host, ":")[0], "."))
-	parts := strings.Split(host, ".")
-	if len(parts) <= 2 {
-		return host
+// Calendar credentials stay on the configured origin. iCloud also publishes
+// calendar collections on numbered CalDAV shards.
+var appleDAV = regexp.MustCompile(`^(p[0-9]+-)?caldav\.icloud\.com$`)
+
+func (d *dav) accepts(u *url.URL) bool {
+	if u.User != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") {
+		return false
 	}
-	return strings.Join(parts[len(parts)-2:], ".")
+	if d.base.Scheme != u.Scheme && !(d.base.Scheme == "http" && u.Scheme == "https") {
+		return false
+	}
+	host, base := strings.ToLower(u.Hostname()), strings.ToLower(d.base.Hostname())
+	port := func(v *url.URL) string {
+		if v.Port() != "" {
+			return v.Port()
+		}
+		if v.Scheme == "https" {
+			return "443"
+		}
+		return "80"
+	}
+	if host == base {
+		return port(u) == port(d.base) || (d.base.Scheme == "http" && port(d.base) == "80" && u.Scheme == "https" && port(u) == "443")
+	}
+	return d.base.Scheme == "https" && port(d.base) == "443" && port(u) == "443" && appleDAV.MatchString(base) && appleDAV.MatchString(host)
 }
 
 func (d *dav) resolve(href string) (*url.URL, error) {
@@ -66,11 +84,8 @@ func (d *dav) resolve(href string) (*url.URL, error) {
 		return nil, err
 	}
 	u := d.base.ResolveReference(ref)
-	if site(u.Host) != site(d.base.Host) || (u.Scheme != "https" && u.Scheme != "http") {
+	if !d.accepts(u) {
 		return nil, fmt.Errorf("the server sent us to another site (%s)", u.Host)
-	}
-	if d.base.Scheme == "https" && u.Scheme != "https" {
-		return nil, errors.New("the server sent us from https to http")
 	}
 	return u, nil
 }
@@ -108,7 +123,10 @@ func (d *dav) do(ctx context.Context, method, href string, header http.Header, b
 		if d.user != "" || d.password != "" {
 			req.SetBasicAuth(d.user, d.password)
 		}
-		res, err := d.http.Do(req)
+		if !d.accepts(req.URL) {
+			return nil, nil, errors.New("unapproved calendar origin")
+		}
+		res, err := credentialhttp.Do(d.http, req, u)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -121,7 +139,7 @@ func (d *dav) do(ctx context.Context, method, href string, header http.Header, b
 				return nil, nil, &davError{status: res.StatusCode, method: method}
 			}
 			nu := u.ResolveReference(next)
-			if site(nu.Host) != site(d.base.Host) {
+			if !d.accepts(nu) || (u.Scheme == "https" && nu.Scheme != "https") {
 				return nil, nil, fmt.Errorf("the server sent us to another site (%s)", nu.Host)
 			}
 			u = nu

@@ -614,6 +614,7 @@ func New(o Options) (*Hub, error) {
 	}
 	var apnsSink machines.APNsSink = apnsSvc
 	h.Machines = machines.New(machines.Deps{
+		FleetFeatures: h.Features, EnvFeatures: envFeatures,
 		Config: cfg, DB: db, Auth: h.Auth, Spaces: h.Spaces, Reg: h.Registry, Tickets: h.Tickets, Limiter: o.Limiter, Log: log, Now: o.Now,
 		OnRevoked: func(machineID string) { px.Forget(machineID) }, Usage: usageSink, Budget: budgetSink, Env: envSink,
 		Provider: prov, Features: machineFeatures, Publisher: o.Publisher, Design: h.Design, Projects: &projreg.Service{DB: db, Log: log, Now: o.Now}, NoticeSlot: hubNoticeSlot{h}, Docs: h.Docs, Proposals: h.Env, TbotJoin: h.TbotJoin, APNs: apnsSink, Automations: hubAutomationsSink{h},
@@ -648,7 +649,8 @@ func New(o Options) (*Hub, error) {
 		send := h.relay.Notices(func(person string, data json.RawMessage) { deliver(person, data) })
 		deliver = h.Notices.Relay(send)
 	}
-	px = proxy.New(proxy.Deps{Config: cfg, DB: db, Auth: h.Auth, Spaces: h.Spaces, Reg: h.Registry, Tickets: h.Tickets, Log: log, Now: o.Now, Design: noticehub.Chain{h.Notices, h.Design}, Features: h.Features, Workspace: o.Workspace, History: cfg.History, VoiceTakes: cfg.VoiceTakes, Fleet: h.Fleet, Switches: h.Switches, SlotKey: slotKey, Rollout: h.Rollout.ServeState})
+	webAssets := newWebAssetsFallback(cfg, log)
+	px = proxy.New(proxy.Deps{Config: cfg, DB: db, Auth: h.Auth, Spaces: h.Spaces, Reg: h.Registry, Tickets: h.Tickets, Log: log, Now: o.Now, Design: noticehub.Chain{h.Notices, h.Design}, Features: h.Features, Workspace: o.Workspace, WebAssets: webAssets, History: cfg.History, VoiceTakes: cfg.VoiceTakes, Fleet: h.Fleet, Switches: h.Switches, SlotKey: slotKey, Rollout: h.Rollout.ServeState})
 	// a comment to the agent kept while the machine was off goes on as its author once the machine is back.
 	h.Design.UseForward(px.ForwardAs)
 	// A person whose sessions were all ended at once holds nothing open: neither the live streams of their spaces nor
@@ -705,11 +707,13 @@ func New(o Options) (*Hub, error) {
 		ChatFeed: desktopFeed, SleepMove: px.MoveBeforeSleep, SwitchChanged: h.Switches.Invalidate,
 		Require: h.Auth.Require, Log: log, Now: o.Now, Gate: h.Switches})
 	h.Dot = dot.New(dot.Deps{
-		DB: db, Sources: h.Sources, Bus: h.Bus, Jobs: h.Jobs, Gate: h.Switches, Links: h.Registry, Limiter: o.Limiter,
+		ExplicitAutomations: h.Automations.ExplicitEnabled,
+		DB:                  db, Sources: h.Sources, Bus: h.Bus, Jobs: h.Jobs, Gate: h.Switches, Links: h.Registry, Limiter: o.Limiter,
 		Require: h.Auth.Require, Log: log, Now: o.Now, ChatDebounce: 25 * time.Second,
 		// The worker reports through the machine agent's /automations/report, like a routine.
 		PortEnv: cfg.AutomationsPortEnv, EnvPrefix: dot.EnvPrefixOf(cfg.AutomationsTokenEnv),
 		RoutineResult: h.Automations.FinishDotRoutine,
+		RecentWork:    h.recentOwnerWork,
 		FilterKey:     cfg.DotFilterKey,
 		EventContent:  h.Bus.ContentByID,
 		Bell: func(ctx context.Context, userID, email, icon, key, title, text, link string) bool {
@@ -835,11 +839,18 @@ func New(o Options) (*Hub, error) {
 		})
 	}
 
-	if u, ok := page.(*ui); ok && h.extUIOn() {
-		u.frames = h.Ext.FrameOrigins()
+	if u, ok := page.(*ui); ok {
+		u.fallback = webAssets
+		if h.extUIOn() {
+			u.frames = h.Ext.FrameOrigins()
+		}
+	}
+	if webAssets != nil && cfg.WebDir == "" {
+		publishWebAssets(webAssets, o.UI, o.Workspace, log)
 	}
 
 	mux := http.NewServeMux()
+	h.mountManagement(mux, o.Now)
 	mux.HandleFunc("GET /healthz", h.healthz)
 	mux.HandleFunc("GET /readyz", h.readyz)
 	mux.Handle("GET /api/config", httpx.Handler(h.config))
@@ -938,6 +949,7 @@ func New(o Options) (*Hub, error) {
 	}
 	if h.History != nil {
 		mux.Handle("POST "+hubproto.HistoryReadPath, httpx.Handler(h.agentHistoryRead))
+		mux.Handle("POST "+hubproto.HistorySearchPath, httpx.Handler(h.agentHistorySearch))
 	}
 	if h.Automations != nil && h.Automations.Enabled() {
 		mux.Handle("POST "+hubproto.RoutinesPath, httpx.Handler(h.agentRoutines))
@@ -1195,6 +1207,9 @@ func (h *Hub) Run(ctx context.Context) {
 	}
 	if h.Bus != nil {
 		h.wireTriggerModes()
+		if err := h.Automations.SubscribeWorkflows(ctx); err != nil {
+			h.log.Warn("automation subscription unavailable", "error", err)
+		}
 		if _, err := h.Bus.Subscribe(ctx, eventbus.Subscription{Owner: "", Consumer: "modes", Name: "catalog"}, eventbus.FromEnd); err != nil {
 			h.log.Warn("event bus: the subscription of trigger modes not made", "error", err)
 		}

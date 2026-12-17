@@ -518,3 +518,19 @@
 .hx-note__dot[data-static]:hover {
   transform: none;
 }
+
+/* The words of the mark are being written down from the voice: a ring turns round it. */
+.hx-note__dot[data-busy]::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  border: 2px solid oklch(0.55 0.19 262 / 0.25);
+  border-top-color: oklch(0.55 0.19 262);
+  border-radius: 50%;
+  animation: hx-note-busy 900ms linear infinite;
+}
+@keyframes hx-note-busy {
+  to {
+    transform: rotate(360deg);
+  }
+}

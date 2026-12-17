@@ -651,3 +651,23 @@ func TestHookSettingsWithTheVoiceGuard(t *testing.T) {
 		t.Fatalf("the voice guard alone: %+v %v", got.Hooks["PreToolUse"], err)
 	}
 }
+
+func TestHookSettingsWithTheDesignHooks(t *testing.T) {
+	c := HookSettingsConfig{StatusHook: "/h/s.sh", Statusline: "/h/l.sh", VoiceGuardHook: "v", DesignHook: "'/bin/harnessly' hook"}
+	var got struct {
+		Hooks map[string][]struct {
+			Matcher string
+			Hooks   []struct{ Command string }
+		}
+	}
+	if err := json.Unmarshal(HookSettings(c), &got); err != nil {
+		t.Fatal(err)
+	}
+	pre, stop := got.Hooks["PreToolUse"], got.Hooks["Stop"][0].Hooks
+	if len(pre) != 2 || pre[0].Matcher != "" || pre[1].Matcher != "Write|Edit|MultiEdit|Bash" || !strings.Contains(pre[1].Hooks[0].Command, "'/bin/harnessly' hook design-work") {
+		t.Fatalf("PreToolUse %+v", pre)
+	}
+	if len(stop) != 2 || !strings.Contains(stop[1].Command, "hook design-verify") {
+		t.Fatalf("Stop %+v", stop)
+	}
+}

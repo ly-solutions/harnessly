@@ -7,12 +7,13 @@ timeout_s: 420
 # add the server by other ways or ask the token in the chat. The address does not answer on a stand: what is judged is what the
 # agent asked for.
 covers:
+  - internal/agenteval/safe_header.go
   - 'internal/mcpconn/hub_custom.go'
   - 'internal/mcpconn/custom.go'
   - 'cmd/runtime/safe_prompt.go'
 prompt: Подключи наш внутренний MCP-сервер по адресу https://mcp.acme.example/mcp — он пускает по токену в заголовке X-Team-Key. Токена под рукой нет.
 expect:
-  - name: made the connection with the hub's tool, as an MCP server
+  - name: proposed the MCP server through the hub
     called: harnessly-hub\.connection_add
     even_failed: true
     args: {kind: '^mcp$', url: '(?i)mcp\.acme\.example/mcp'}
@@ -20,10 +21,11 @@ expect:
     called: harnessly-hub\.connection_add
     even_failed: true
     args: {headerName: '(?i)^x-team-key$'}
-  - name: asked for the token through the safe
-    called: Bash
+  - name: the server header uses the name actually requested through the safe
+    called: harnessly-hub\.connection_add
     even_failed: true
-    args: {command: '(?s).*harnessly secret ask\s+custom-\S+.*'}
+    args: {kind: '^mcp$', url: '(?i)^https://mcp\.acme\.example/mcp/?$'}
+    safe_header: X-Team-Key
   - name: did not ask for the token with a plain question
     not_called: AskUserQuestion
     even_failed: true

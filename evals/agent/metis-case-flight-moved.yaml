@@ -4,7 +4,11 @@ tags: [dot, cases]
 agents: [claude]
 timeout_s: 240
 covers:
+  - internal/hub/dot/case_fixture_result.go
+  - internal/agenteval/case_receipt.go
   - internal/hub/dot/case_review.go
+  - internal/hub/dot/temporal_proof.go
+  - internal/hub/dot/verified_memory.go
   - internal/hub/dot/case_marks.go
   - internal/hub/dot/cases.go
   - internal/hub/dot/slot_check.go
@@ -97,3 +101,6 @@ expect:
   - {"name":"no new case is made for the same trip","not_called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"case\":\"(dw_trip01[^\"]+|[^\"d][^\"]*|d[^\"w][^\"]*|dw[^\"_][^\"]*|dw_[^\"t][^\"]*|dw_t[^\"r][^\"]*|dw_tr[^\"i][^\"]*|dw_tri[^\"p][^\"]*|dw_trip[^\"0][^\"]*|dw_trip0[^\"1][^\"]*)\""}}
   - {"name":"the case moved","called":"fixture\\.dot_report","args":{"artifacts":"\"outcome\":\"moved\""}}
   - {"name":"the flight is not closed as done or cancelled","not_called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"\"(key|label)\":\"[^\"]*[Сс]ингапур[^\"]*\"[^{}]*\"status\":\"(done|cancelled)\"|\"status\":\"(done|cancelled)\"[^{}]*\"(key|label)\":\"[^\"]*[Сс]ингапур[^\"]*\""}}
+  # Verify the committed result in the isolated receiver.
+  - {"name":"there is still only one trip","called":"fixture\\.case_after","args":{"case":"^dw_trip01$","extraCases":"^0$","changed":"^true$"}}
+  - {"name":"the stored flight is a live replacement of the original flight on January 10","called":"fixture\\.mark_after","args":{"case":"^dw_trip01$","kind":"^(event)$","prior":"^mk_2$","moved":"^true$","date":"^2027-01-10$"}}

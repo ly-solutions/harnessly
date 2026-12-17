@@ -17,6 +17,7 @@ import {
 } from '@/next/features/designly/pane-chat';
 import { NotePins, NOTE_OUT_MS } from '@/next/features/designly/site-notes';
 import { noteLeft } from '@/next/features/designly/annotation';
+import { heardBy, type INoteEar } from '@/next/features/designly/note-ear';
 import { putAreaNote, stageArea, stagedArea } from '@/next/features/designly/note-area';
 import { usePageDraft } from '@/next/features/designly/page-drafts';
 import type { ConvId } from '@/next/protocol/v2';
@@ -52,7 +53,8 @@ export const usePaneStage = ({ machine, design, fromChat, pageUrl, port }: IStag
 
   const editNote = (id: string) => {
     const note = notes.find((n) => n.id === id);
-    if (!note) return;
+    // Its words are still on the way: a card opened now would write its own over them.
+    if (!note || note.ear?.busy) return;
     setPicking(false);
     setNoteDraft({
       picked: note.picked,
@@ -62,6 +64,11 @@ export const usePaneStage = ({ machine, design, fromChat, pageUrl, port }: IStag
       style: note.style,
       area: stagedArea(note),
     });
+  };
+  /** The note's voice, still being written down, and the words it has by now. */
+  const earOf = (ear: INoteEar | undefined) => {
+    ear?.bind(() => patchDesignNotes(conv, (have) => heardBy(have, ear)));
+    return ear ? { ear, text: ear.text.trim() } : { ear: undefined };
   };
   const removeNote = (id: string) => patchDesignNotes(conv, (have) => have.filter((n) => n.id !== id));
   const editing = noteDraft?.id === undefined ? -1 : all.findIndex((n) => n.id === noteDraft.id);
@@ -149,12 +156,12 @@ export const usePaneStage = ({ machine, design, fromChat, pageUrl, port }: IStag
         onTextChange={(text) => setNoteDraft({ ...shown, text })}
         gone={shown.picked.id !== null && goneBlocks.includes(shown.picked.id)}
         onStyle={(style) => setNoteDraft({ ...shown, style })}
-        onOk={(words, written, signal) => {
+        onOk={(words, written, signal, ear) => {
           if (shown.area) {
             const { area, picked, style } = shown;
             return stageArea(
               area,
-              { words, written, style, look: picked.look },
+              { words, written, style, look: picked.look, voiced: ear !== undefined },
               { url: pageUrl, port: port ?? 0 },
               signal,
             ).then((captured) => {
@@ -163,6 +170,7 @@ export const usePaneStage = ({ machine, design, fromChat, pageUrl, port }: IStag
               if (!captured) return;
               const note = {
                 ...captured,
+                ...earOf(ear),
                 id: shown.id ?? `pn${++noteSeq}`,
                 picked,
                 at: shown.at,
@@ -173,13 +181,16 @@ export const usePaneStage = ({ machine, design, fromChat, pageUrl, port }: IStag
             });
           }
           setNoteDraft(null);
-          void noteLeft(words, written, shown.style, shown.picked.look).then((left) => {
+          void noteLeft(words, written, shown.style, shown.picked.look, ear !== undefined).then((left) => {
             const { id } = shown;
+            const heard = earOf(ear);
             if (id) {
               patchDesignNotes(conv, (have) =>
                 left
                   ? have.map((n) =>
-                      n.id === id ? { ...n, ...left, saved: [...(n.saved ?? []), ...left.saved] } : n,
+                      n.id === id
+                        ? { ...n, ...left, ...heard, saved: [...(n.saved ?? []), ...left.saved] }
+                        : n,
                     )
                   : have.filter((n) => n.id !== id),
               );
@@ -195,6 +206,7 @@ export const usePaneStage = ({ machine, design, fromChat, pageUrl, port }: IStag
                 at: shown.at,
                 port: port ?? 0,
                 ...left,
+                ...heard,
               },
             ]);
           });

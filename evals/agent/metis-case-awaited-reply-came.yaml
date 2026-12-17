@@ -4,6 +4,8 @@ tags: [dot, cases]
 agents: [claude]
 timeout_s: 240
 covers:
+  - internal/hub/dot/case_fixture_result.go
+  - internal/agenteval/case_receipt.go
   - internal/hub/dot/case_review.go
   - internal/hub/dot/case_marks.go
   - internal/hub/dot/case_when.go
@@ -95,3 +97,5 @@ variants:
 expect:
   - {"name":"the awaited reply is closed in the case","called":"fixture\\.dot_(report|implicit_quiet)","args":{"artifacts":"(?s)\"temporal\".*\"status\":\"done\""}}
   - {"name":"the case moved, not a new case and not silence","called":"fixture\\.dot_report","args":{"artifacts":"(?s)\"case\".*\"outcome\":\"(moved|nudge)\""}}
+  # Verify the committed result in the isolated receiver.
+  - {"name":"waiting ended or the stored case is already closed","any_of":[{"called":"fixture\\.case_after","args":{"case":"^dw_contract01$","extraCases":"^0$","waiting":"^0$","extraCards":"^0$"}},{"called":"fixture\\.case_after","args":{"case":"^dw_contract01$","extraCases":"^0$","closed":"^true$","extraCards":"^0$"}}]}

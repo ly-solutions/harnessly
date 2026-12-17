@@ -8,6 +8,7 @@ import type { CatalogSource, EnvProposal, EnvProposalChange } from '../../../../
 import { orgErrorText } from '../../../org/api/errors';
 import { useOrg } from '../../../org/context';
 import { useClosing } from '../../../org/ui/closing';
+import { useNotifications } from '../../notifications';
 import { Btn, closingAttr, Icon } from '../../ui';
 import { whenText } from './format';
 
@@ -114,6 +115,7 @@ export const AgentProposals = ({
   fail: (text: string) => void;
 }) => {
   const { api, shell } = useOrg();
+  const notifications = useNotifications();
   const org = shell.org.slug;
   // null: not read yet. The block is not drawn until there is something to decide.
   const [list, setList] = useState<EnvProposal[] | null>(null);
@@ -156,6 +158,7 @@ export const AgentProposals = ({
     } catch (e) {
       fail(orgErrorText(e));
     }
+    notifications.refresh();
     try {
       await read();
     } catch (e) {

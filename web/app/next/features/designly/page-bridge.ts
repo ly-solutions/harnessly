@@ -5,7 +5,7 @@
 // throttles it), and while the site pins notes to blocks (`tk:anchors`) the page tells where they show (`tk:anchored`).
 // The library's script in a board speaks for its settings: `tk:lib-ready` when it is there, `tk:tweaks {controls}` with
 // what the board offers; the site answers `tk:tweaks-host {on, open}` (it draws the panel) and sends `tk:tweak {name,
-// value}` for a change, and the page's own `tk:tweaks-panel {open}` asks the site to show or hide its panel.
+// value}` for a change. The panel itself is opened by the person alone.
 // The same script also answers the DevTools' elements tab (`tk:dom-*`, read in dom-bridge.ts), again only to the host that
 // framed the board and only from it.
 // Only what the slot's own window sends from the slot's origin is read, and only the fields the design uses: they are
@@ -130,7 +130,12 @@ export type TBridgeMessage =
   /** The board's script saw the page drawn: its root filled, its fonts, pictures and videos in. */
   | { k: 'drawn' }
   | { k: 'tweaks'; controls: ITweak[] }
-  | { k: 'tweaks-panel'; open: boolean }
+  /** The field of a phone's page being typed in, by its keyboard; null: none. */
+  | { k: 'field'; kind: 'text' | 'num' | null }
+  /** The colour at the foot of a phone's page: the room under Safari's glass bar wears it. */
+  | { k: 'paint'; color: string }
+  /** The cross of a picture's buttons: they are not shown any more. */
+  | { k: 'images-hide' }
   /** The frame the board asks for (its `$preview`), told after a link opened it (page-link.ts); 0 × 0: it fills the window. */
   | { k: 'frame'; w: number; h: number }
   | { k: 'picked'; picked: IPicked }
@@ -298,8 +303,13 @@ export const readBridgeMessage = (data: unknown): TBridgeMessage | null => {
     return isNum(m.w) && isNum(m.h)
       ? { k: 'frame', w: Math.max(0, Math.min(MAX_COORD, m.w)), h: Math.max(0, Math.min(MAX_COORD, m.h)) }
       : null;
-  if (m.type === 'tk:tweaks-panel')
-    return typeof m.open === 'boolean' ? { k: 'tweaks-panel', open: m.open } : null;
+  if (m.type === 'tk:images-hide') return { k: 'images-hide' };
+  if (m.type === 'tk:field')
+    return { k: 'field', kind: m.kind === 'text' || m.kind === 'num' ? m.kind : null };
+  if (m.type === 'tk:paint')
+    return typeof m.color === 'string' && /^rgb\(\d{1,3}, \d{1,3}, \d{1,3}\)$/.test(m.color)
+      ? { k: 'paint', color: m.color }
+      : null;
   if (m.type === 'tk:tweaks') {
     if (!Array.isArray(m.controls)) return null;
     const controls = m.controls.slice(0, MAX_TWEAKS).map(readTweak);

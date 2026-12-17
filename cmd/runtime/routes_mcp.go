@@ -573,6 +573,13 @@ func mcpRoutesOf(d deps, ms *mcpconn.Service, transport http.RoundTripper, confi
 	px := &mcpProxy{d: d, ms: ms, client: mcpProxyClient(transport)}
 	hub := &mcpconn.Hub{
 		S: ms, Results: filepath.Join(os.TempDir(), "harnessly-mcp-results"), Confirm: confirm,
+		NativeReads: func() []mcpconn.NativeRead {
+			list, err := connectorsFor(d).List()
+			if err != nil {
+				return nil
+			}
+			return localReadGuides(list)
+		},
 		Triggers: triggerPlanner(d), TriggerDraft: triggerDrafter(d), Webhooks: webhookPlanner(d), Remote: newHubConnections(d, callers...),
 		StrictAccounts: pageFeatures(os.Getenv("RUNTIME_WEB_FEATURES"))["unified-connections"],
 		Cards:          mcpUICards(d),

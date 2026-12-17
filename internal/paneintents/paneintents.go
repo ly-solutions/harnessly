@@ -433,6 +433,9 @@ func describeCommand(cmd *jsvalue.Object) string {
 	if t := cmd.String("target"); t != "" {
 		s += " (" + t + ")"
 	}
+	if cmd.String("tab") == "design" && cmd.String("place") != "" {
+		s += " / " + cmd.String("place")
+	}
 	return s
 }
 
@@ -447,7 +450,11 @@ func Describe(intents []*jsvalue.Object) []string {
 			out = append(out, when+" "+what+locale.Pick(" — waiting, it will open when the person comes to the conversation", " — ждёт, откроется, когда человек придёт в разговор"))
 			continue
 		}
-		line := when + " " + what + locale.Pick(" — opened ", " — открыто ") + clock(at)
+		status := locale.Pick(" — opened ", " — открыто ")
+		if it.Object("command").String("tab") == "design" {
+			status = locale.Pick(" — request delivered, check design state for visibility ", " — запрос доставлен, видимость проверьте через design state ")
+		}
+		line := when + " " + what + status + clock(at)
 		if on, _ := it.Get("appliedOn"); on == "phone" {
 			line += locale.Pick(" on the phone", " на телефоне")
 		}

@@ -10,7 +10,7 @@ import type { MachineId } from '@/next/protocol/v2';
 import { ProcessCard } from '@/next/features/dot/process-card';
 import { MetricCard } from '@/next/features/dot/metric-card';
 import type { IDotResult } from '@/next/features/dot/api';
-import { WidgetTree, type IWidgetAction } from '@/next/features/widgetkit/widget-tree';
+import { GrowText, WidgetTree, type IWidgetAction } from '@/next/features/widgetkit/widget-tree';
 
 function Sparkline({ points }: { points: number[] }) {
   if (points.length < 2) return null;
@@ -63,7 +63,9 @@ export function DotResultCard({
       <DailyDigestSections sections={result.sections} {...digestProps} onChoice={onChoice} />
     ) : null;
   if (result.kind === 'text') return null;
-  if (result.tree) {
+  // A message is the feed's own draft: what the person edits here is what «Отправить» sends. The hub's tree of it
+  // would keep the edits to itself.
+  if (result.tree && result.kind !== 'message') {
     // A widget of primitives: reply and choose go to the thread as the person's answer, open opens the link.
     const act = (action: IWidgetAction) => {
       if (action.action === 'open' && action.url) window.open(action.url, '_blank', 'noopener');
@@ -283,7 +285,7 @@ export function DotResultCard({
           </div>
         </div>
         {inlineDraft ? (
-          <textarea
+          <GrowText
             className="hx-dot__draft-input"
             aria-label="Текст черновика"
             value={inlineDraft.text}

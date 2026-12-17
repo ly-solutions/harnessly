@@ -549,6 +549,10 @@ func ParseLog(out string) []HistoryEntry {
 	return entries
 }
 
+// Only one board name can follow the project directory. Keep UTF-8 titles,
+// spaces and punctuation literal, without permitting control bytes.
+var historyBoardName = regexp.MustCompile(`^[^./\\[:cntrl:]][^/\\[:cntrl:]]*\.dc\.html$`)
+
 // ScopePath is the path a scope names in the repository: a project, or one board file of it.
 func ScopePath(project string, file *string) (string, error) {
 	if !IsLibraryID(project) {
@@ -558,7 +562,7 @@ func ScopePath(project string, file *string) (string, error) {
 		return project, nil
 	}
 	f := *file
-	if !IsBoardFile(f) || strings.ContainsAny(f, "\\\x00\n\r") || strings.HasPrefix(f, ".") {
+	if !historyBoardName.MatchString(f) {
 		return "", historyErr(locale.Pick("History exists for board files (*.dc.html)", "История есть у досок-файлов (*.dc.html)"))
 	}
 	return project + "/" + ProjectDirname + "/" + f, nil
@@ -590,7 +594,7 @@ func (l *Library) readHistory(project string, file *string, limit float64) (scop
 	}
 	format := "--format=" + logRecord + "%H" + logUnit + "%ct" + logUnit + "%s" + logUnit +
 		"%(trailers:key=Editor,valueonly,separator=%x1d)" + logUnit + "%(trailers:key=Runtime,valueonly,separator=%x1d)"
-	log, err := l.git(repo, "log", "-n"+strconv.Itoa(n), format, "--", target)
+	log, err := l.git(repo, "log", "-n"+strconv.Itoa(n), format, "--", ":(literal)"+target)
 	if err != nil {
 		return scopeHistory{}, err
 	}
@@ -598,7 +602,7 @@ func (l *Library) readHistory(project string, file *string, limit float64) (scop
 	if log.code == 0 {
 		entries = ParseLog(log.stdout)
 	}
-	status, err := l.gitOK(repo, "status", "--porcelain=v1", "-z", "--ignore-submodules=all", "--", target)
+	status, err := l.gitOK(repo, "status", "--porcelain=v1", "-z", "--ignore-submodules=all", "--", ":(literal)"+target)
 	if err != nil {
 		return scopeHistory{}, err
 	}
@@ -712,7 +716,7 @@ func (l *Library) restoreBoard(project, file, at string, actor restoreActor, now
 		revision = strings.TrimSpace(res.stdout)
 	} else {
 		before := now.Add(-wanted.Ago).UnixMilli() / 1000
-		res, err := l.git(repo, "rev-list", "-n1", "--before=@"+strconv.FormatInt(before, 10), "HEAD", "--", target)
+		res, err := l.git(repo, "rev-list", "-n1", "--before=@"+strconv.FormatInt(before, 10), "HEAD", "--", ":(literal)"+target)
 		if err != nil {
 			return restoreResult{}, err
 		}
@@ -723,7 +727,10 @@ func (l *Library) restoreBoard(project, file, at string, actor restoreActor, now
 			return restoreResult{}, historyErr(locale.Pick("The board had no saved versions before that time", "Раньше этого времени у доски не было сохранённых версий"))
 		}
 	}
-	existed, err := l.git(repo, "cat-file", "-e", revision+":"+target)
+	if !fullSHA.MatchString(revision) {
+		return restoreResult{}, historyErr(locale.Pick("No such version in the history", "Такой версии нет в истории"))
+	}
+	existed, err := l.git(repo, "cat-file", "-e", "--", revision+":"+target)
 	if err != nil {
 		return restoreResult{}, err
 	}
@@ -733,7 +740,7 @@ func (l *Library) restoreBoard(project, file, at string, actor restoreActor, now
 	// A locked board takes back only a version that keeps what is closed; an older one goes with an unbinding.
 	if page, has := l.pageOfFile(project, file); has {
 		if t, rec := page.Template(); rec && t.Locked() {
-			shown, err := l.git(repo, "show", revision+":"+target)
+			shown, err := l.git(repo, "cat-file", "blob", revision+":"+target)
 			if err != nil {
 				return restoreResult{}, err
 			}

@@ -12,6 +12,7 @@ import type {
   RestartWhat,
   RestartWhen,
 } from '../../../org/api/machines';
+import { Picker } from '../../picker';
 import { useOrg } from '../../../org/context';
 import { movePlanLines } from '../../../org/format/machines';
 import { Btn, Dialog, Icon } from '../../ui';
@@ -208,20 +209,16 @@ export const Move = ({
       <p className="md-dlg__lead">
         Машина сохранит id и ключ: ничего переустанавливать не нужно. Переносить может админ обоих тенантов.
       </p>
-      <select
-        className="hx-set__input"
-        aria-label="Куда перенести"
+      <Picker
+        label="Куда перенести"
         value={tenantId}
         disabled={busy}
-        onChange={(e) => pick(e.target.value)}
-      >
-        <option value="">Выберите тенант</option>
-        {targets.map((t) => (
-          <option key={t.id} value={t.id}>
-            {t.name}
-          </option>
-        ))}
-      </select>
+        onChange={pick}
+        options={[
+          { value: '', label: 'Выберите тенант' },
+          ...targets.map((t) => ({ value: t.id, label: t.name })),
+        ]}
+      />
       {loading && <p className="md-note">Считаем, что изменится…</p>}
       {plan && (
         <ul className="md-dlg__list">
@@ -311,20 +308,16 @@ export const Owner = ({
         получит, когда он нажмёт «Принять машину» (или переподключит её своим кодом: команда установки с
         --re-register). Передать можно участнику пространства машины.
       </p>
-      <select
-        className="hx-set__input"
-        aria-label="Кому передать"
+      <Picker
+        label="Кому передать"
         value={userId}
         disabled={busy}
-        onChange={(e) => setUserId(e.target.value)}
-      >
-        <option value="">Выберите человека</option>
-        {targets.map((p) => (
-          <option key={p.id} value={p.id}>
-            {p.name}
-          </option>
-        ))}
-      </select>
+        onChange={setUserId}
+        options={[
+          { value: '', label: 'Выберите человека' },
+          ...targets.map((t) => ({ value: t.id, label: t.name })),
+        ]}
+      />
       <div className="hx-set__seg md-dlg__seg" role="radiogroup" aria-label="Что сделать с прежними чатами">
         {HISTORY.map((o) => (
           <button

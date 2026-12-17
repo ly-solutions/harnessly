@@ -169,7 +169,7 @@ func TestMatchCasesRanksAndCaps(t *testing.T) {
 	}
 	ev, _ := caseEventOf(WorkerRun{TriggerKind: TriggerDelta, PromptContext: `{"eventId":"e","type":"chat.message","source":"telegram-account","thread":"tg:9","summary":"и ABC-58 тоже"}`})
 	hits := matchCases(ev, items)
-	if len(hits) != 2 || hits[0].item.ID != "a" || hits[1].item.ID != "b" {
+	if len(hits) != 2 || hits[0].item.ID != "b" || !hits[0].strong || hits[1].item.ID != "a" || hits[1].strong {
 		t.Fatalf("hits: %+v", hits)
 	}
 	if got := caseActivity(items[1], now); !strings.Contains(got, "давно не трогали") {

@@ -41,9 +41,10 @@ const (
 const appIconPath = "harnessly/icon.png"
 
 type Package struct {
-	Icon     string // A small package PNG as a data URL for the app list.
-	Dir      string
-	Manifest *Manifest
+	LoadingImage string // Optional, bounded SVG image for the host while a view starts.
+	Icon         string // A small package PNG as a data URL for the app list.
+	Dir          string
+	Manifest     *Manifest
 	// MCP is the package's .mcp.json servers by name, as written.
 	MCP map[string]MCPServer
 	// PluginParts are the parts of a Claude Code plugin the package carries beyond what an app is made of: hooks that
@@ -191,9 +192,14 @@ var packageCache sync.Map // abs dir -> cachedPackage
 // packageStamp is what a package read depends on without walking its files: the manifest, .mcp.json, the plugin's
 // manifest and the package's top folder (a part of a plugin appearing in it). Size and modification time of each.
 func packageStamp(dir string) string {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return ""
+	}
+	defer root.Close()
 	var b strings.Builder
-	for _, rel := range []string{".", ManifestPath, appIconPath, ".mcp.json", ".claude-plugin/plugin.json"} {
-		info, err := os.Stat(filepath.Join(dir, rel))
+	for _, rel := range []string{".", ManifestPath, appIconPath, loadingPath, ".mcp.json", ".claude-plugin/plugin.json"} {
+		info, err := root.Stat(rel)
 		if err != nil {
 			b.WriteString("-;")
 			continue
@@ -230,7 +236,7 @@ func LoadPackage(dir string) (*Package, Problems) {
 	if err != nil {
 		return nil, Problems{{Message: err.Error()}}
 	}
-	raw, err := os.ReadFile(filepath.Join(abs, ManifestPath))
+	raw, err := (&Package{Dir: abs}).read(ManifestPath)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, Problems{{Path: ManifestPath, Message: "no manifest: an app package has harnessly/app.json (harnessly app new makes one)"}}
 	}
@@ -251,6 +257,11 @@ func LoadPackage(dir string) (*Package, Problems) {
 		ps = append(ps, Problem{Path: appIconPath, Message: iconErr.Error()})
 	}
 	p.Icon = icon
+	loading, loadingErr := p.readLoading()
+	if loadingErr != nil {
+		ps = append(ps, Problem{Path: loadingPath, Message: loadingErr.Error(), Warning: true})
+	}
+	p.LoadingImage = loading
 	return p, ps
 }
 
@@ -535,18 +546,26 @@ func (p *Package) inside(rel string) (string, error) {
 }
 
 func (p *Package) read(rel string) ([]byte, error) {
-	full, err := p.inside(rel)
+	if !filepath.IsLocal(rel) {
+		return nil, fmt.Errorf("%q leads out of the package", rel)
+	}
+	root, err := os.OpenRoot(p.Dir)
 	if err != nil {
 		return nil, err
 	}
-	return os.ReadFile(full)
+	defer root.Close()
+	return root.ReadFile(filepath.FromSlash(rel))
 }
 
 func (p *Package) stat(field, rel string, ps *Problems) (fs.FileInfo, error) {
-	full, err := p.inside(rel)
+	_, err := p.inside(rel)
 	if err == nil {
 		var info fs.FileInfo
-		info, err = os.Stat(full)
+		var root *os.Root
+		if root, err = os.OpenRoot(p.Dir); err == nil {
+			info, err = root.Stat(filepath.FromSlash(rel))
+			root.Close()
+		}
 		if err == nil && info.IsDir() {
 			err = fmt.Errorf("%s is a folder", rel)
 		}
@@ -589,12 +608,17 @@ var pluginManifestKeys = []string{"hooks", "agents", "outputStyles", "lspServers
 // name, a key of .claude-plugin/plugin.json as ".claude-plugin/plugin.json: <key>".
 func (p *Package) pluginParts() []string {
 	var out []string
-	if entries, err := os.ReadDir(p.Dir); err == nil {
+	root, err := os.OpenRoot(p.Dir)
+	if err != nil {
+		return nil
+	}
+	defer root.Close()
+	if entries, err := fs.ReadDir(root.FS(), "."); err == nil {
 		for _, e := range entries {
 			name := strings.ToLower(e.Name())
 			isDir := e.IsDir()
 			if e.Type()&fs.ModeSymlink != 0 {
-				if info, err := os.Stat(filepath.Join(p.Dir, e.Name())); err == nil {
+				if info, err := root.Stat(e.Name()); err == nil {
 					isDir = info.IsDir()
 				}
 			}
@@ -634,11 +658,7 @@ func (p *Package) checkInlineScripts(field, rel string, ps *Problems) {
 	if !strings.HasSuffix(strings.ToLower(rel), ".html") {
 		return
 	}
-	full, err := p.inside(rel)
-	if err != nil {
-		return
-	}
-	page, err := os.ReadFile(full)
+	page, err := p.read(rel)
 	if err != nil {
 		return
 	}

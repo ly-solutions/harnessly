@@ -16,7 +16,7 @@ import (
 // auto memory off and the person's plugins that have no hooks and no language servers: a plugin with hooks may guard
 // what the agent does (a push, a release), so it stays, as do the plugins of the platform itself (--plugin-dir).
 func LeanSettings(settingsPath, claudeDir string, deny ...string) (string, error) {
-	raw, err := os.ReadFile(settingsPath)
+	raw, err := readSettingsFile(settingsPath)
 	if err != nil {
 		return "", err
 	}
@@ -54,18 +54,7 @@ func LeanSettings(settingsPath, claudeDir string, deny ...string) (string, error
 		return "", err
 	}
 	target := strings.TrimSuffix(settingsPath, ".json") + ".lean.json"
-	if have, err := os.ReadFile(target); err == nil && string(have) == string(body) {
-		return target, nil
-	}
-	tmp := target + ".tmp"
-	if err := os.WriteFile(tmp, body, 0o600); err != nil {
-		return "", err
-	}
-	if err := os.Rename(tmp, target); err != nil {
-		_ = os.Remove(tmp)
-		return "", err
-	}
-	return target, nil
+	return publishSettings(target, body)
 }
 
 // quietPlugins are the plugins the person turned on in their settings that bring neither hooks nor language servers:

@@ -9,5 +9,9 @@ const (
 	SafetyReadOnlyDraft          = "read_only_draft"
 )
 
+// OpDotNotify: Metis's news for the person ({title, body, url, tag}), which the machine pushes to their phones and
+// computers. A machine that does not know the operation refuses it as unknown.
+const OpDotNotify = "dot.notify"
+
 // DotReplayRunPrefix identifies isolated replays on the report path.
 const DotReplayRunPrefix = "dr_replay_"

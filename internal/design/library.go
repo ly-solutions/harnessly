@@ -43,6 +43,8 @@ type Texts struct {
 
 // Config is what the deployment names.
 type Config struct {
+	// CheckPreview serves a browser check through a temporary sandboxed preview slot.
+	CheckPreview func(port int) (base string, closeSlot func(), err error)
 	// Offline starts the browser with no network but this machine: for a page of code nobody here wrote (a kit from a
 	// package an HTTP request named). Everything but loopback goes to a proxy that is not there.
 	Offline bool
@@ -80,6 +82,8 @@ type Config struct {
 	PlatformAPI string
 	// ClaudeProjects and CodexSessions are the folders whose transcripts may be read.
 	ClaudeProjects, CodexSessions string
+	// MoreCodexRoots lists session folders of additional sign-ins.
+	MoreCodexRoots func() []string
 	// OwnerEmail is the owner when the runtime's config names none.
 	OwnerEmail string
 	// CanvasKey is the key of project/canvas.json under which the runtime keeps its own data (DefaultCanvasKey when empty).
@@ -304,7 +308,7 @@ func (l *Library) ResolveProjectFile(ref string, segments []string) string {
 	if real != realDir && !strings.HasPrefix(real, realDir+string(filepath.Separator)) {
 		return ""
 	}
-	st, err := os.Stat(real)
+	st, err := resolvedInfo(real)
 	if err != nil || !st.Mode().IsRegular() {
 		return ""
 	}

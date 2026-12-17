@@ -95,7 +95,8 @@ if [ -n "${OSS_FORBIDDEN_FILE:-}" ]; then
 fi
 keys=$(tr ',' '\n' <<<"$keys" | grep -E '^[A-Z][A-Z0-9]{1,9}$' | paste -sd'|' - || true)
 if [ -n "$keys" ]; then
-  find "$work/tree" -type f \( -name '*.md' -o -name '*.go' -o -name '*.ts' -o -name '*.tsx' -o -name '*.js' \
+  # Public upstream skills must match skills/MANIFEST.sha256 byte for byte. The leak check still scans them.
+  find "$work/tree" -path "$work/tree/skills/upstream" -prune -o -type f \( -name '*.md' -o -name '*.go' -o -name '*.ts' -o -name '*.tsx' -o -name '*.js' \
     -o -name '*.mjs' -o -name '*.css' -o -name '*.sh' -o -name '*.yml' -o -name '*.yaml' \) ! -name '*.min.js' \
     -print0 >"$work/stripped"
   # A comment line that is only the tag, ending the sentence of the line above (`// … revoked too` + `// (KEY-12).`),

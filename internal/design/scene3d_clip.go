@@ -265,22 +265,34 @@ func readScene3DClip(dir string) (Scene3DClip, bool) {
 // scene3dClips lists the clips of the current model: the ready ones and those still going or failed.
 func (l *Library) scene3dClips(id, hash string) []Scene3DClip {
 	root := filepath.Join(l.scene3dCache(id, hash), scene3dClipsDir)
-	out := []Scene3DClip{}
-	names, _ := readNames(root)
-	for _, n := range names {
-		if c, ok := readScene3DClip(filepath.Join(root, n)); ok {
-			out = append(out, c)
-		}
-	}
+	// Snapshot jobs before reading disk. A worker publishes its directory before
+	// dropping its job, so the ready result wins even during that overlap.
+	byKey := make(map[string]Scene3DClip)
 	s3Reg.Lock()
 	for dir, j := range s3Clips {
 		if filepath.Dir(dir) == root {
-			out = append(out, j.clip)
+			byKey[j.clip.Key] = j.clip
 		}
 	}
 	s3Reg.Unlock()
-	sort.SliceStable(out, func(i, j int) bool {
-		return out[i].Origin.CreatedAt > out[j].Origin.CreatedAt || out[i].Key < out[j].Key
+	names, _ := readNames(root)
+	for _, n := range names {
+		if !frameKeyRe.MatchString(n) {
+			continue // The worker's temporary directory is not published yet.
+		}
+		if c, ok := readScene3DClip(filepath.Join(root, n)); ok && c.Key == n {
+			byKey[n] = c
+		}
+	}
+	out := make([]Scene3DClip, 0, len(byKey))
+	for _, c := range byKey {
+		out = append(out, c)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Origin.CreatedAt != out[j].Origin.CreatedAt {
+			return out[i].Origin.CreatedAt > out[j].Origin.CreatedAt
+		}
+		return out[i].Key < out[j].Key
 	})
 	return out
 }

@@ -33,6 +33,7 @@ import { useCardPlace, type IPlaceAt } from '@/next/features/designly/note-place
 import { formatAnnotation } from '@/next/features/designly/annotation';
 import { formatDrawing } from '@/next/features/designly/draw/format';
 import type { IDrawSnapshot } from '@/next/features/designly/draw/send';
+import type { INoteEar } from '@/next/features/designly/note-ear';
 import type { INoteArea } from '@/next/features/designly/note-area';
 import { DRAFT_ANCHOR, useNoteAnchor } from '@/next/features/designly/note-anchor';
 import { dragNote, keepNotePos, readNotePos } from '@/next/features/designly/note-drag';
@@ -66,6 +67,8 @@ export interface INote {
   style: IStyleEdit;
   /** What the person changed by hand and the source already has, for the agent to keep. */
   saved?: readonly string[];
+  /** Its words are still being written down from the voice (while the ear is busy). */
+  ear?: INoteEar;
   drawing?: IDrawSnapshot & Pick<INoteArea, 'rect' | 'blocks'>;
 }
 
@@ -92,6 +95,7 @@ export const noteChip = (note: INote): INoteChip => {
     id: note.id,
     name: pickedLabel(note.picked),
     comment: note.text,
+    busy: note.ear?.busy ? t('next.voice.recognizing') : undefined,
     facts: [
       { label: t('next.composer.note.page'), value: note.page },
       { label: t('next.composer.note.element'), value: `<${note.picked.tag}>`, title: note.picked.selector },
@@ -116,6 +120,8 @@ export interface INoteDraft {
 /** The microphone of the card: dictation puts the words into the card's field. */
 export interface INoteMic {
   recording: boolean;
+  /** Stopped, the words are being recognized. */
+  busy: boolean;
   onToggle: () => void;
 }
 
@@ -127,6 +133,11 @@ export interface INoteGuest {
   /** True when the comment was taken. */
   submit: (text: string) => Promise<boolean>;
 }
+
+const micLabel = (mic: INoteMic) => {
+  if (mic.busy) return t('next.voice.recognizing');
+  return t(mic.recording ? 'next.composer.finishRecording' : 'next.notes.dictate');
+};
 
 export interface INotePopoverProps {
   n: number;
@@ -194,9 +205,11 @@ export const NotePopover = ({
   const words = text.trim();
   // An area or a drawing goes to the agent without words too.
   const area = draft.area;
-  const wants = guest ? !words : !area && !words && !direct;
+  /** Nothing was said or changed: a press away drops the card, its button attaches the block alone. */
+  const bare = !area && !words && !direct && !mic?.recording;
+  const wants = guest !== undefined && !words && !mic?.recording;
   /** Only the hand's own changes: the button saves them, no agent is asked. */
-  const saves = writes && direct && !words;
+  const saves = writes && direct && !words && !mic?.recording;
 
   useCardPlace(ref, draft.at);
 
@@ -240,15 +253,18 @@ export const NotePopover = ({
     hand?.drop();
     leave(onCancel);
   };
-  // «Приложить» while the voice is still being written down: it finishes, and the card goes once the words are in.
+  // A guest's «Отправить» while the voice is still being written down: the card goes once the words are in.
   const [okAfterVoice, setOkAfterVoice] = useState(false);
   const ok = () => {
     // The card is on its way out: a second press would attach the note twice.
     if (closing || wants || sending || preparation.current) return;
     if (mic?.recording) {
-      setOkAfterVoice(true);
-      mic.onToggle();
-      return;
+      // The microphone goes off at once; a note takes its words when they are written down, a guest's card waits.
+      if (!mic.busy) mic.onToggle();
+      if (guest) {
+        setOkAfterVoice(true);
+        return;
+      }
     }
     if (area && !guest) {
       const request = new AbortController();
@@ -308,7 +324,7 @@ export const NotePopover = ({
     }
     // A drawing is not lost to a stray press: the card of an area waits for its button.
     if (area) return;
-    if (wants) {
+    if (bare) {
       hand?.drop();
       onCancel();
       return;
@@ -485,14 +501,16 @@ export const NotePopover = ({
             <button
               type="button"
               className="hx-ann__icon hx-ann__mic hx-tipped"
-              data-rec={mic.recording}
+              data-rec={mic.recording && !mic.busy}
+              data-busy={mic.busy || undefined}
               disabled={Boolean(area && sending)}
-              aria-label={t('next.notes.dictate')}
+              aria-label={micLabel(mic)}
               onClick={mic.onToggle}
             >
-              <Icon name="mic" />
+              {mic.busy && <span className="hx-spin" aria-hidden="true" />}
+              {!mic.busy && <Icon name={mic.recording ? 'square' : 'mic'} />}
               <span className="hx-tip" data-pos="below" data-align="end">
-                {t('next.notes.dictate')}
+                {micLabel(mic)}
               </span>
             </button>
           )}
@@ -570,12 +588,15 @@ const NotePin = ({
         <NoteDot
           n={n}
           label={t('next.notes.pin', { n, label: pickedLabel(note.picked) })}
-          empty={!note.text}
+          empty={!note.text && !note.ear?.busy}
+          busy={note.ear?.busy}
           active={open}
           inert={leaving}
           onOpen={onOpen}
         />
-        {note.text && <span className="hx-npin__tip">{note.text}</span>}
+        {(note.text || note.ear?.busy) && (
+          <span className="hx-npin__tip">{note.text || t('next.voice.recognizing')}</span>
+        )}
       </span>
     </div>
   );
@@ -667,7 +688,9 @@ const AnnRow = ({
           <code className="hx-anns__tag">{note.picked.tag}</code>
           <span className="hx-anns__target">{pickedLabel(note.picked)}</span>
         </div>
-        {note.text && <div className="hx-anns__text">{note.text}</div>}
+        {(note.text || note.ear?.busy) && (
+          <div className="hx-anns__text">{note.text || t('next.voice.recognizing')}</div>
+        )}
         <StyleChips edit={note.style} />
       </div>
       {!readOnly && (
