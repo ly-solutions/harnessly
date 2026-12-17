@@ -65,6 +65,10 @@ func toGo(list []*mail.Address) []*gomail.Address {
 	return out
 }
 
+// Normalize both LF and CRLF in one streaming pass. Mail is plain text:
+// preserve markup literally, including when a draft is reopened for editing.
+var mailLineEndings = strings.NewReplacer("\r\n", "\r\n", "\n", "\r\n")
+
 // compose writes a letter in UTF-8: From the mailbox, the recipients, the subject and the text as given; an answer
 // gets In-Reply-To and References from the letter it answers.
 func compose(c *client.Client, cfg config, args map[string]string, isDraft bool) (composed, error) {
@@ -120,8 +124,8 @@ func compose(c *client.Client, cfg config, args map[string]string, isDraft bool)
 	if err != nil {
 		return composed{}, err
 	}
-	body := strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\n", "\r\n")
-	if _, err := w.Write([]byte(body)); err != nil {
+	if _, err := mailLineEndings.WriteString(w, text); err != nil {
+		_ = w.Close()
 		return composed{}, err
 	}
 	if err := w.Close(); err != nil {
