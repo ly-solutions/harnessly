@@ -2,6 +2,11 @@
 // the machine and goes on when the sheet is closed: the host keeps looking after it and says when it is done.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLoginFlow } from '@/next/bindings/settings-credentials';
+import {
+  knowVoiceLogin,
+  useVoiceLoginWatch,
+  WATCH_SHEET_MS,
+} from '@/next/features/accounts/voice-login-watch';
 import VoiceLogin, { type IVoiceAccount } from '@/next/features/accounts/voice-login';
 import { loadState } from '@/next/features/chatgpt/api';
 import { loadSpeechKeys } from '@/next/features/providers/speech-keys';
@@ -47,13 +52,19 @@ const Host = ({ ask, open }: { ask: IVoiceLoginAsk; open: boolean }) => {
     // The sheet was closed before the sign-in was through: the person is told where they are now.
     if (!isOpen.current) toast(t('next.voice.login.later'), { tone: 'success' });
     void loadSpeechKeys(machine).then((res) => {
-      if (!('ok' in res) || !res.value.chatgptAccount) return;
+      if (!('ok' in res)) return;
+      knowVoiceLogin(machine, res.value);
+      if (!res.value.chatgptAccount) return;
       const account = res.value.chatgptAccount;
       setDone(account);
       if (account.email) void noteAgentAccount(machine, 'codex', account.email);
     });
   }, [machine]);
   const flow = useLoginFlow(machine, 'codex', undefined, onDone);
+  // Signed in on another device, before the sheet was opened or while it is: there is nothing left to do here. A
+  // sign-in that is on in this sheet is followed by the flow itself.
+  const resting = flow.login.k === 'idle' || flow.login.k === 'failed';
+  useVoiceLoginWatch(machine, open && !done && resting ? why : null, WATCH_SHEET_MS, onDone);
   return (
     <VoiceLogin
       open={open}

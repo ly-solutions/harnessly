@@ -20,7 +20,7 @@ import (
 // The keys of the cloud recognition models, beside the keys of the agents' vendors (Settings → «Модели и ключи»):
 //
 //	GET    <platform>/voice/keys           {keys: {openai, yandex, yandex-folder: {configured, tail}}, chatgpt: bool,
-//	                             chatgptAccount: {email, plan} or null}
+//	                             chatgptAccount: {email, plan, at} or null}
 //	PUT    <platform>/voice/keys/<id>      {key}   the same list after it, or 400 {error}
 //	DELETE <platform>/voice/keys/<id>              the same list after it
 //
@@ -94,10 +94,11 @@ func voiceCodexLogin(dataDir string) *providers.CodexLogin {
 }
 
 // voiceAccount is whose ChatGPT plan recognizes: the address and the plan ("free", "plus", …) as the sign-in names them,
-// each "" when it does not.
+// each "" when it does not. At is when the sign-in was written: by it a page sees one made on another device.
 type voiceAccount struct {
-	Email string `json:"email"`
-	Plan  string `json:"plan"`
+	Email string  `json:"email"`
+	Plan  string  `json:"plan"`
+	At    wire.Ms `json:"at"`
 }
 
 // voiceChatGPTAccount is the machine's Codex sign-in by a plan, so the dictation can be offered it; nil for none.
@@ -110,7 +111,7 @@ func voiceChatGPTAccount(dataDir string) *voiceAccount {
 	if !ok {
 		return nil
 	}
-	return &voiceAccount{Email: email, Plan: login.Plan()}
+	return &voiceAccount{Email: email, Plan: login.Plan(), At: wire.Ms(login.Changed().UnixMilli())}
 }
 
 func voiceKeysRoutes(d deps, _ *voice.Server) []gate.Route {

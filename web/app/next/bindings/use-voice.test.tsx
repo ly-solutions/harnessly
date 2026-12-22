@@ -30,6 +30,18 @@ const whole = vi.fn<(signal: AbortSignal) => Promise<{ text: string; here?: Voic
 vi.mock('@/next/features/composer/voice-api', () => ({
   transcribe: (_m: unknown, _b: unknown, _l: unknown, signal: AbortSignal) => whole(signal),
 }));
+/** When the sign-in the machine holds was written; null for none. */
+const held = vi.hoisted(() => ({ at: null as number | null }));
+vi.mock('@/next/features/providers/speech-keys', () => ({
+  loadSpeechKeys: () =>
+    Promise.resolve({
+      ok: true,
+      value: {
+        chatgpt: held.at !== null,
+        chatgptAccount: held.at === null ? null : { email: '', plan: '', at: held.at },
+      },
+    }),
+}));
 const toasts: string[] = [];
 const actions: ({ label: string; onClick: () => void } | undefined)[] = [];
 vi.mock('@/next/ui/toast', async (original) => ({
@@ -65,6 +77,7 @@ beforeEach(() => {
   toasts.length = 0;
   actions.length = 0;
   closeVoiceLogin();
+  held.at = null;
   whole.mockReset();
   for (const id of [...takesStore.keys()]) takesStore.delete(id);
 });
@@ -246,6 +259,32 @@ it('goes on recording without a sign-in, keeps the take and recognizes it once t
 
   whole.mockResolvedValue({ text: 'look at the logs' });
   await act(async () => noteVoiceLogin(M));
+  await settle();
+  await settle();
+  expect(whole).toHaveBeenCalledOnce();
+  expect(text()).toBe('look at the logs');
+  expect(hook.result.current.notice).toBeNull();
+});
+
+it.each([
+  ['missing', 'no-login', null],
+  ['refused', 'login', 1],
+] as const)('recognizes what waited once a %s sign-in was made on another device', async (_, reason, at) => {
+  held.at = at;
+  const { hook, text } = await field('', undefined, 'chat-1');
+  await act(async () => hook.result.current.onFinishRecording());
+  await act(async () => events.onFailure({ message: 'words', unavailable: false, reason }));
+  await settle();
+  const back = () => act(async () => void document.dispatchEvent(new Event('visibilitychange')));
+  await back();
+  await settle();
+  // The same sign-in as before is no reason to try again.
+  expect(whole).not.toHaveBeenCalled();
+  expect(hook.result.current.notice).toMatchObject({ failure: t(`next.voice.why.${reason}`) });
+
+  held.at = 2;
+  whole.mockResolvedValue({ text: 'look at the logs' });
+  await back();
   await settle();
   await settle();
   expect(whole).toHaveBeenCalledOnce();

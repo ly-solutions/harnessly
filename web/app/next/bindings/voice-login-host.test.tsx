@@ -6,10 +6,11 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import VoiceLoginHost from '@/next/bindings/voice-login-host';
 import { flush } from '@/next/core/store';
+import { noteVoiceRefusal } from '@/next/features/accounts/voice-login-watch';
 import { pinLocale } from '@/next/i18n';
 import type { LoginFlow } from '@/next/protocol/v2';
 import { PortalContext } from '@/next/ui/portal';
-import { closeVoiceLogin, openVoiceLogin, voiceLogins } from '@/next/stores/voice-login';
+import { closeVoiceLogin, openVoiceLogin, voiceLogins, type VoiceLoginWhy } from '@/next/stores/voice-login';
 
 const api = vi.hoisted(() => ({
   startLogin: vi.fn(),
@@ -24,10 +25,12 @@ const plain = vi.hoisted(() => ({ accounts: null as unknown }));
 vi.mock('@/next/features/chatgpt/api', () => ({
   loadState: () => Promise.resolve({ accounts: plain.accounts, pending: false }),
 }));
-const account = vi.hoisted(() => ({ value: { email: 'person@example.org', plan: 'plus' } }));
+const PLUS = vi.hoisted(() => ({ email: 'person@example.org', plan: 'plus', at: 100 }));
+/** The sign-in the machine holds; null for none. */
+const account = vi.hoisted(() => ({ value: null as { email: string; plan: string; at: number } | null }));
 vi.mock('@/next/features/providers/speech-keys', () => ({
   loadSpeechKeys: () =>
-    Promise.resolve({ ok: true, value: { chatgpt: true, chatgptAccount: account.value } }),
+    Promise.resolve({ ok: true, value: { chatgpt: account.value !== null, chatgptAccount: account.value } }),
 }));
 vi.mock('@/next/stores/agent-accounts', async (original) => ({
   ...(await original<object>()),
@@ -67,7 +70,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   toasts.length = 0;
   plain.accounts = null;
-  account.value = { email: 'person@example.org', plan: 'plus' };
+  account.value = null;
   api.loadLogin.mockResolvedValue({ ok: true, value: { flow: null } });
   api.startLogin.mockResolvedValue(flow());
 });
@@ -91,9 +94,14 @@ const Page = () => {
     </PortalContext>
   );
 };
-const open = async (machine: string) => {
+const open = async (machine: string, why?: VoiceLoginWhy) => {
   render(<Page />);
-  await ask(() => openVoiceLogin(machine));
+  await ask(() => openVoiceLogin(machine, why));
+};
+/** The machine got its sign-in, by the flow that is on. */
+const signedIn = (by = PLUS) => {
+  account.value = by;
+  api.loadLogin.mockResolvedValue(flow({ state: 'done' }));
 };
 const start = () =>
   act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Sign in with a subscription' })));
@@ -104,7 +112,7 @@ it('signs the machine in where it was asked for', async () => {
   await start();
   expect(api.startLogin).toHaveBeenCalledWith('m1', 'codex', 'subscription', undefined);
   expect(screen.getByText('AB12-CD345')).toBeTruthy();
-  api.loadLogin.mockResolvedValue(flow({ state: 'done' }));
+  signedIn();
   await back();
   expect(screen.getByText('Signed in as person@example.org')).toBeTruthy();
   expect(voiceLogins('m1')).toBe(1);
@@ -124,7 +132,7 @@ it('goes on after it was closed, and tells when it is done', async () => {
   await open('m3');
   await start();
   await ask(closeVoiceLogin);
-  api.loadLogin.mockResolvedValue(flow({ state: 'done' }));
+  signedIn();
   await back();
   expect(toasts).toEqual(['Signed in to ChatGPT: voice works']);
   expect(voiceLogins('m3')).toBe(1);
@@ -136,12 +144,46 @@ it('goes on after it was closed, and tells when it is done', async () => {
 });
 
 it('warns of an account without a plan and lets another one in', async () => {
-  account.value = { email: 'person@example.org', plan: 'free' };
   await open('m4');
   await start();
-  api.loadLogin.mockResolvedValue(flow({ state: 'done' }));
+  signedIn({ ...PLUS, plan: 'free' });
   await back();
   expect(screen.getByText(/^This account has no ChatGPT plan/)).toBeTruthy();
   await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Another account' })));
   expect(screen.getByRole('button', { name: 'Sign in with a subscription' })).toBeTruthy();
+});
+
+it('sees at once a sign-in that was made on another device', async () => {
+  signedIn();
+  await open('m5');
+  expect(screen.getByText('Signed in as person@example.org')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Sign in with a subscription' })).toBeNull();
+  expect(voiceLogins('m5')).toBe(1);
+});
+
+it('sees one made elsewhere while it is open, when the person comes back to it', async () => {
+  await open('m6');
+  expect(screen.getByRole('button', { name: 'Sign in with a subscription' })).toBeTruthy();
+  signedIn();
+  await back();
+  expect(screen.getByText('Signed in as person@example.org')).toBeTruthy();
+  expect(voiceLogins('m6')).toBe(1);
+});
+
+it('does not take the refused sign-in for a new one, and takes the one made after it', async () => {
+  account.value = PLUS;
+  await noteVoiceRefusal('m7');
+  await open('m7', 'refused');
+  expect(screen.getByRole('button', { name: 'Sign in with a subscription' })).toBeTruthy();
+  account.value = { ...PLUS, at: 200 };
+  await back();
+  expect(screen.getByText('Signed in as person@example.org')).toBeTruthy();
+});
+
+it('leaves the account there is alone while another is chosen', async () => {
+  account.value = PLUS;
+  await open('m8', 'change');
+  await back();
+  expect(screen.getByRole('button', { name: 'Sign in with a subscription' })).toBeTruthy();
+  expect(voiceLogins('m8')).toBe(0);
 });

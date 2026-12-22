@@ -14,6 +14,8 @@ export interface ChatGPTAccount {
   readonly email: string;
   /** The plan as OpenAI names it: free, plus, pro… */
   readonly plan: string;
+  /** When the sign-in was written on the machine; an older runtime does not say. */
+  readonly at?: number;
 }
 /** chatgpt: the machine's Codex is signed in by a ChatGPT plan; an older runtime does not say, or not by whom. */
 export type SpeechKeys = Readonly<Record<SpeechKeyId, ProfileKey>> & {
@@ -34,8 +36,12 @@ const readKey = (v: unknown): ProfileKey | null => {
 
 const readAccount = (v: unknown): ChatGPTAccount | null => {
   if (typeof v !== 'object' || v === null) return null;
-  const { email, plan } = v as Record<string, unknown>;
-  return { email: typeof email === 'string' ? email : '', plan: typeof plan === 'string' ? plan : '' };
+  const { email, plan, at } = v as Record<string, unknown>;
+  return {
+    email: typeof email === 'string' ? email : '',
+    plan: typeof plan === 'string' ? plan : '',
+    ...(typeof at === 'number' ? { at } : {}),
+  };
 };
 
 export const readSpeechKeys = (v: unknown): SpeechKeys => {

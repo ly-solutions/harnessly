@@ -99,8 +99,8 @@ payment. The runtime sends the audio to `https://chatgpt.com/backend-api/transcr
   a refused one is read once more, for the case that the CLI has renewed it meanwhile.
 - **Signing in** needs no terminal: _Sign in_ stands under the picked model, in the notice of a dictation that could not be
   recognized and at the voice conversation. It opens OpenAI's page and shows a one-time code to enter there; the page here
-  sees the sign-in by itself, also after a reload or from a second tab, and dictation works at once. If Codex is not on the
-  machine it is installed first. `codex login --device-auth` in the machine's terminal gives the same sign-in.
+  sees the sign-in by itself, also after a reload, from a second tab or when it was made on another device, and dictation
+  works at once: a recording that waits is recognized without a press. If Codex is not on the machine it is installed first. `codex login --device-auth` in the machine's terminal gives the same sign-in.
 - The **sign-in of the plain ChatGPT chat** (Settings → Models) is another one and does not serve dictation: it is given for
   the public Responses API, which takes no speech for a plan, and harnessly does not carry it to other addresses.
 - **When the plan cannot recognize** (no sign-in, a refused one, the plan's limit, a closed address, no network) and the

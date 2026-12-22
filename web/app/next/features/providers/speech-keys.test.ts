@@ -23,6 +23,10 @@ describe('the speech keys the runtime lists', () => {
     const keys = { openai: none, yandex: none, 'yandex-folder': none };
     const chatgptAccount = { email: 'person@example.org', plan: 'plus' };
     expect(readSpeechKeys({ keys, chatgpt: true, chatgptAccount }).chatgptAccount).toEqual(chatgptAccount);
+    const at = 1_700_000_000_123;
+    expect(
+      readSpeechKeys({ keys, chatgpt: true, chatgptAccount: { ...chatgptAccount, at } }).chatgptAccount?.at,
+    ).toBe(at);
     expect(readSpeechKeys({ keys, chatgpt: false, chatgptAccount: null }).chatgptAccount).toBeNull();
     expect(readSpeechKeys({ keys, chatgpt: true }).chatgptAccount).toBeNull();
   });

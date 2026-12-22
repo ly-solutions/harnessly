@@ -42,6 +42,11 @@ import { NEW_CHAT } from '@/next/stores/drafts';
 import type { DockNotice, Recording } from '@/next/features/composer/types';
 import { connectionStore, useConnection, useLinkRestored } from '@/next/stores/connection';
 import { WordedError } from '@/next/core/net/worded';
+import {
+  noteVoiceRefusal,
+  useVoiceLoginWatch,
+  WATCH_TAKE_MS,
+} from '@/next/features/accounts/voice-login-watch';
 import { hasFeature, useMachine } from '@/next/stores/machines';
 import type { MachineId, VoiceReason } from '@/next/protocol/v2';
 import { t } from '@/next/i18n';
@@ -136,9 +141,16 @@ const signInAction = (m: MachineId, reason: VoiceReason | null | undefined, firs
       };
 };
 
+/** The plan refused just now: the sign-in the machine holds is remembered, so that one made elsewhere is told from it. */
+const noteReason = (m: MachineId, reason: VoiceReason | null | undefined) => {
+  if (loginFor(reason) !== null) void noteVoiceRefusal(m);
+};
+
 /** One quiet line: the text is the machine's own model's, and why. */
-const sayHere = (m: MachineId, reason: VoiceReason | null) =>
+const sayHere = (m: MachineId, reason: VoiceReason | null) => {
+  noteReason(m, reason);
   toast(t(reason ? `next.voice.here.${reason}` : 'next.voice.here'), { action: signInAction(m, reason) });
+};
 
 const isLive = (m: MachineId) => connectionStore.get(m)?.k === 'live';
 
@@ -319,8 +331,10 @@ export const useVoice = (
       if (said.here) sayHere(m, said.here);
       commit(session, said.text);
     } catch (failure) {
-      if (!session.closed)
-        fail(session, failureText(failure), failure instanceof WordedError ? failure.reason : null);
+      if (session.closed) return;
+      const reason = failure instanceof WordedError ? failure.reason : null;
+      noteReason(session.machine, reason);
+      fail(session, failureText(failure), reason);
     } finally {
       watch();
     }
@@ -473,6 +487,7 @@ export const useVoice = (
           onFailure: (failure) => {
             if (session.closed) return;
             const reason = failure.reason ?? null;
+            noteReason(m, reason);
             if (!failure.unavailable && (!reason || session.stopped)) {
               fail(session, failure.message, reason);
               return;
@@ -589,7 +604,10 @@ export const useVoice = (
         return said.text;
       },
       (said) => latest.current.setText(placeAgain(fieldNow(), said, take.heard)),
-      failureText,
+      (failure) => {
+        if (failure instanceof WordedError) noteReason(take.machine, failure.reason);
+        return failureText(failure);
+      },
     );
     if (!quiet && outcome.k === OUTCOME.silence) toast(t('next.voice.silence'));
   };
@@ -610,6 +628,8 @@ export const useVoice = (
   const first = failed[0];
   const status = useKey(retryStore, first?.id ?? null);
   const signIn = status?.k === RETRY.failed ? loginFor(status.why) : null;
+  // It may be signed in on another device meanwhile: what waits here goes on by itself then.
+  useVoiceLoginWatch(first?.machine ?? null, signIn, WATCH_TAKE_MS);
   const notice: DockNotice | null = first
     ? {
         kind: 'voice',

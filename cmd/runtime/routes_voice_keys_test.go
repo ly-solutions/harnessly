@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ly-solutions/harnessly/internal/providers"
 )
@@ -117,10 +118,15 @@ func TestVoiceChatGPTLogin(t *testing.T) {
 	if err := os.WriteFile(auth, []byte(`{"auth_mode":"chatgpt","tokens":{"id_token":"h.`+claims+`.s","access_token":"tok","refresh_token":"r","account_id":"acc"}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// When it was written tells a page that the sign-in is another one than the refused.
+	written := time.UnixMilli(1700000000123)
+	if err := os.Chtimes(auth, written, written); err != nil {
+		t.Fatal(err)
+	}
 	routes := voiceKeysRoutes(deps{DataDir: data, SessionOK: func(*http.Request) bool { return true }}, nil)
 	w := httptest.NewRecorder()
 	routes[0].Handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, platformAPI+"/voice/keys", nil))
-	if body := w.Body.String(); !strings.Contains(body, `"chatgpt":true`) || !strings.Contains(body, `"chatgptAccount":{"email":"person@example.org","plan":"free"}`) ||
+	if body := w.Body.String(); !strings.Contains(body, `"chatgpt":true`) || !strings.Contains(body, `"chatgptAccount":{"email":"person@example.org","plan":"free","at":1700000000123}`) ||
 		strings.Contains(body, claims) || strings.Contains(body, "tok\"") {
 		t.Fatalf("%s", body)
 	}

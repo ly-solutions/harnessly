@@ -197,6 +197,7 @@ All notable changes to this project are documented here. The format follows
   otherwise it is kept and recognized after the sign-in.
 - Signing in to Codex where it is not installed installs it first. The installer finds npm that only the runtime knows, which
   ended with "npm is not installed on this machine". A sign-in outlives a reload and a closed page, and a second page joins it.
+  One finished on another device is seen by the open page too: a recording that waited is recognized by itself.
 - The voice conversation asks for the sign-in it needs, that of Codex, and not for the one of the plain ChatGPT chat.
 - Russian names in a zip made by Windows are readable whatever the language of the runtime: the old Cyrillic encoding is
   told from the Western one by the bytes of the archive's names, also when they happen to be valid UTF-8 («резюме.doc»).

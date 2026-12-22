@@ -160,6 +160,16 @@ func (c *CodexLogin) Plan() string {
 	return e.plan
 }
 
+// Changed is when the CLI last wrote the sign-in: it tells a new one (or a renewed one) from the one that was refused.
+// The zero time for no file.
+func (c *CodexLogin) Changed() time.Time {
+	st, err := os.Stat(c.Path)
+	if err != nil {
+		return time.Time{}
+	}
+	return st.ModTime()
+}
+
 // AccountID is the ChatGPT account the sign-in is of: the backend wants it beside the token.
 func (c *CodexLogin) AccountID() string {
 	e, _ := c.entry()
