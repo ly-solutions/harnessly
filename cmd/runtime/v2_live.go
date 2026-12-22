@@ -277,11 +277,7 @@ func newV2Live(d deps, c *core) *v2Live {
 		},
 		Profiles: providers.Launcher{Store: v.profiles},
 		LimitReset: func(p wire.Provider, profile string, now time.Time) wire.Ms {
-			entry := c.limits.Read()[string(p)]
-			if profile != "" {
-				entry = profileCacheFor(d.DataDir).Read()[limits.ProfileKey(profile, "")]
-			}
-			return wire.Ms(limits.ExhaustedReset(entry, float64(now.Unix())) * 1000)
+			return wire.Ms(limits.ExhaustedReset(c.planLimits(p, profile), float64(now.Unix())) * 1000)
 		}})
 	noticesRT.Store(v.rt)
 	feed := newProjectsFeed(v.rt.ProjectList, d.DataDir, os.Getenv("RUNTIME_AGENT_TOKEN_HEADER"))
