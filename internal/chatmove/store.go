@@ -168,6 +168,11 @@ func (s *Store) seal(conv, opID string, to Pointer) error {
 	if r.To != nil && r.OpID != opID {
 		return errSealed
 	}
+	if r.To != nil && *r.To == to {
+		// The hub asks again when the answer was lost. Nothing is written: a write that failed now would refuse a seal
+		// that stands, and the other side would delete the only chat that goes on.
+		return nil
+	}
 	was, had := r, r.OpID != ""
 	r.OpID, r.HeldAt, r.To, r.At = opID, 0, &to, s.now().UnixMilli()
 	s.st.Seals[conv] = r
