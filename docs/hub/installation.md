@@ -265,12 +265,19 @@ env -i HOME="$HOME" USER="$USER" PATH="$PATH" LANG=C.UTF-8 /bin/bash -c "$(cat c
 ```
 
 **The built-in checks.** With a built-in id only `title`, `description`, `button`, `order` and `hidden` can be written; what is
-checked and what the button does stay. The ids: `tmux`, `git`, `agent_cli`, `agent_cli_version_claude`,
-`agent_cli_version_codex`, `git_identity`, `local_bin_path`, `cli`, `linger`, `ffmpeg`, `voice_engine`, `voice_download`,
-`agent_browser`, `disk`, `preview_dns`, `pane_shell`, `pane_program`, `pane_keys`, `screen_reading`, `cli_version`; and the ones
-that cannot be hidden, `apps_boundary`, `apps_boundary_kernel`, `launch_env_reserved`, `installation_peers_off`,
-`installation_setup_off`, `installation_deviation`. A text written in one of the two languages is used for that language, and
-the other keeps the built-in words.
+checked and what the button does stay. The ids:
+
+```text
+tmux  git  agent_cli  agent_cli_version_claude  agent_cli_version_codex  git_identity  local_bin_path  cli  linger
+ffmpeg  voice_engine  voice_download  agent_browser  disk  preview_dns  pane_shell  pane_program  pane_keys
+screen_reading  cli_version
+
+cannot be hidden:
+apps_boundary  apps_boundary_kernel  launch_env_reserved
+installation_peers_off  installation_setup_off  installation_deviation
+```
+
+A text written in one of the two languages is used for that language, and the other keeps the built-in words.
 
 **A machine that does not allow setup** gets no script and none of these words. If its policy file does not mention `setup`
 at all, its page has a check with the line to add; `setup = false` is an answer, and nothing is said.

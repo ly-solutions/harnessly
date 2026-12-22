@@ -2,6 +2,8 @@ package installation
 
 import (
 	"fmt"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -162,5 +164,28 @@ func TestExplainACheck(t *testing.T) {
 	}
 	if got := texts(d.Check(Hub{})); !strings.Contains(got, "checks[0]: its secret on the safe's server cannot be read") {
 		t.Errorf("a vault reference without the safe's server: %s", got)
+	}
+}
+
+// The section of the guide: its example is a good one, and every built-in id is named, the lasting ones apart.
+func TestTheGuideOfTheChecks(t *testing.T) {
+	for _, file := range []string{"../../../docs/hub/installation.md", "../../../docs/ru/hub/installation.md"} {
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, example, _ := strings.Cut(string(raw), "```yaml\nchecks:\n")
+		example, _, _ = strings.Cut(example, "```")
+		if d, ps := Parse([]byte("schemaVersion: 1\nchecks:\n"+example), "f"); d == nil || len(d.Checks) != 2 || len(ps) > 0 {
+			t.Errorf("%s: %s", file, texts(ps))
+		}
+		_, ids, _ := strings.Cut(string(raw), "```text\ntmux")
+		ids, _, _ = strings.Cut("tmux"+ids, "```")
+		free, lasting, _ := strings.Cut(ids, ":\n")
+		for _, id := range hubproto.BuiltinChecks {
+			if slices.Contains(strings.Fields(free), id) == hubproto.LastingCheck(id) || slices.Contains(strings.Fields(lasting), id) != hubproto.LastingCheck(id) {
+				t.Errorf("%s: %s is not where it belongs", file, id)
+			}
+		}
 	}
 }

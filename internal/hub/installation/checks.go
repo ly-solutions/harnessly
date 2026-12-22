@@ -194,7 +194,12 @@ func explainChecks(d *Document, _ Hub) []Entry {
 		if c.Check == "" {
 			e.Layers = append(e.Layers, Layer{From: "built-in", Value: "shown"})
 		}
-		say := func(name, text string) { e.Notes = append(e.Notes, name+": "+text) }
+		say := func(name, text string) {
+			if !strings.HasPrefix(text, "\n") {
+				text = " " + text
+			}
+			e.Notes = append(e.Notes, name+":"+text)
+		}
 		if !c.Title.Empty() {
 			say("title", bothTexts(c.Title))
 		}

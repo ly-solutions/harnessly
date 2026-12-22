@@ -267,12 +267,19 @@ env -i HOME="$HOME" USER="$USER" PATH="$PATH" LANG=C.UTF-8 /bin/bash -c "$(cat c
 ```
 
 **Встроенные проверки.** Со встроенным id можно написать только `title`, `description`, `button`, `order` и `hidden`; что
-проверяется и что делает кнопка, остаётся прежним. Id: `tmux`, `git`, `agent_cli`, `agent_cli_version_claude`,
-`agent_cli_version_codex`, `git_identity`, `local_bin_path`, `cli`, `linger`, `ffmpeg`, `voice_engine`, `voice_download`,
-`agent_browser`, `disk`, `preview_dns`, `pane_shell`, `pane_program`, `pane_keys`, `screen_reading`, `cli_version`; и те, что
-скрыть нельзя: `apps_boundary`, `apps_boundary_kernel`, `launch_env_reserved`, `installation_peers_off`,
-`installation_setup_off`, `installation_deviation`. Текст, написанный на одном языке, действует для него, а на другом остаются
-встроенные слова.
+проверяется и что делает кнопка, остаётся прежним. Id:
+
+```text
+tmux  git  agent_cli  agent_cli_version_claude  agent_cli_version_codex  git_identity  local_bin_path  cli  linger
+ffmpeg  voice_engine  voice_download  agent_browser  disk  preview_dns  pane_shell  pane_program  pane_keys
+screen_reading  cli_version
+
+нельзя скрыть:
+apps_boundary  apps_boundary_kernel  launch_env_reserved
+installation_peers_off  installation_setup_off  installation_deviation
+```
+
+Текст, написанный на одном языке, действует для него, а на другом остаются встроенные слова.
 
 **Машина, которая не разрешает настройку**, не получает ни скриптов, ни этих слов. Если в её файле политики `setup` не
 упомянут вовсе, на её странице есть проверка со строкой, которую нужно добавить; `setup = false` — это ответ, и ничего не
