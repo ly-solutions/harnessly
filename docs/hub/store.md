@@ -117,7 +117,11 @@ the owner's machine is on (`internal/design/revisions.go`).
 - `history?prefix=<project>/` lists a project's newest revisions; `snapshot?prefix=&at=` is the project as it was at a
   revision, which a pinned guest link is unpacked from.
 - Returning to a version writes its contents over the board; the sync sends them as a new revision, so the history only
-  grows.
+  grows. The same goes for a whole project (undo in the editor, the versions panel): what lies on the machine is pushed
+  first, only the files that differ are written, and a file whose last edit the store does not have yet refuses the
+  restore. The people's comments (`meta/comments/`) and the owner file belong to no version and stay as they are.
+- A project's versions on the machine are runs of revisions by one person within 15 seconds of each other; a version
+  saved under a name is always a line of its own.
 - In the store's library an owner file without a person makes no one its owner by the Unix user (every machine may run
   as the same one): the hub's record of the project decides.
 - An embedded store or no store keeps the git history as before.
