@@ -355,7 +355,7 @@ func Run(ctx context.Context, cfg Config) error {
 	readDone := make(chan error, 1)
 	// The reader outlives ctx: the cookies are read from the browser after the signal to stop.
 	go func() { readDone <- r.read(context.Background()) }()
-	setupCtx, setupCancel := context.WithTimeout(ctx, 10*time.Second)
+	setupCtx, setupCancel := context.WithTimeout(ctx, 30*time.Second)
 	err = loads.setup(setupCtx)
 	if err == nil {
 		err = keeper.restore(setupCtx)

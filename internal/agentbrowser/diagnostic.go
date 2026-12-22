@@ -49,8 +49,23 @@ func startupReason(log, fallback string) string {
 			return "Chrome startup: " + sanitizeDiagnostic(lines[n])
 		}
 	}
+	noise := []string{
+		"Automatic fallback to software WebGL has been deprecated",
+		"Failed to connect to the bus:",
+		"org.freedesktop.DBus",
+		"Created TensorFlow Lite XNNPACK delegate",
+		"Fontconfig error:",
+	}
+	isNoise := func(line string) bool {
+		for _, n := range noise {
+			if strings.Contains(line, n) {
+				return true
+			}
+		}
+		return false
+	}
 	for n := len(lines) - 1; n >= 0; n-- {
-		if line := strings.TrimSpace(lines[n]); line != "" {
+		if line := strings.TrimSpace(lines[n]); line != "" && !isNoise(line) {
 			return "Chrome startup: " + sanitizeDiagnostic(line)
 		}
 	}

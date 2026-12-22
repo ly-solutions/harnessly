@@ -108,3 +108,16 @@ func TestDiagnosticRedactsUnknownFailure(t *testing.T) {
 	}
 	t.Log(reason)
 }
+
+func TestDiagnosticSkipsHarmlessWebGLAndDbusWarnings(t *testing.T) {
+	log := strings.Join([]string{
+		"[1:2:1222/152605:ERROR:dbus/bus.cc:406] Failed to connect to the bus: Could not parse server address",
+		"Fontconfig error: Cannot load default config file: File not found",
+		"Created TensorFlow Lite XNNPACK delegate for CPU.",
+		"[3:3:1222/152610:ERROR:gpu/command_buffer/service/gles2_cmd_decoder_passthrough.cc:1323] []Automatic fallback to software WebGL has been deprecated.",
+	}, "\n")
+	reason := startupReason(log, "browser host startup: context deadline exceeded")
+	if !strings.Contains(reason, "context deadline exceeded") {
+		t.Fatalf("expected timeout fallback, got %q", reason)
+	}
+}

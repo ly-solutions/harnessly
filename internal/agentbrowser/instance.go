@@ -223,10 +223,11 @@ func (i *Instance) run() {
 		<-workers
 		i.setState("down", nil)
 	}()
+	const startupTimeout = 30 * time.Second
 	delay := time.Second
 	for ctx.Err() == nil {
 		i.setState("starting", nil)
-		attempt, cancel := context.WithTimeout(ctx, cdp.DefaultTimeout)
+		attempt, cancel := context.WithTimeout(ctx, startupTimeout)
 		c, err := i.connect(attempt)
 		cancel()
 		started := time.Now()
@@ -243,13 +244,15 @@ func (i *Instance) run() {
 			i.mu.Unlock()
 			readerDone := make(chan struct{})
 			go func() { defer close(readerDone); _ = c.Run(ctx) }()
-			err = i.restoreTabs(ctx, c)
+			initCtx, initCancel := context.WithTimeout(ctx, startupTimeout)
+			err = i.restoreTabs(initCtx, c)
 			if err == nil {
-				err = i.reconcile(ctx, c, true)
+				err = i.reconcile(initCtx, c, true)
 			}
 			if err == nil {
-				_, err = c.Call(ctx, "Target.setDiscoverTargets", map[string]any{"discover": true}, "")
+				_, err = c.Call(initCtx, "Target.setDiscoverTargets", map[string]any{"discover": true}, "")
 			}
+			initCancel()
 			if err == nil {
 				i.setState("up", nil)
 				up = true
