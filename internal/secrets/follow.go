@@ -37,7 +37,14 @@ func (r *Remote) Who() (Owner, error) {
 }
 
 // Names are the names the server keeps now, asked for anew. Unlike Has, a server that is away is an error and not «no».
-func (r *Remote) Names() (map[string]bool, error) { return r.listNames(true) }
+func (r *Remote) Names() (map[string]bool, error) {
+	names, err := r.listNames(true)
+	if err != nil && ReasonOf(err) == ReasonNotFound {
+		// A folder nobody put anything into yet: the server answered, and there is nothing.
+		return map[string]bool{}, nil
+	}
+	return names, err
+}
 
 // Peek reads a secret with its limits and records no use: for a check of the runtime's own, never for a command.
 func (r *Remote) Peek(name string) (string, View, error) {

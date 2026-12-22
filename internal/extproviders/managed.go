@@ -318,7 +318,7 @@ func (s *Service) ApplyManaged(origin, name string, src ManagedSource) (bool, []
 				}
 			}
 			before = &have
-			want.CreatedAt, want.UpdatedAt, want.Default = have.CreatedAt, now, have.Default
+			want.CreatedAt, want.UpdatedAt, want.Default = have.CreatedAt, later(now, have.UpdatedAt), have.Default
 			body.Providers[i] = want
 		}
 		settleDefaults(body.Providers)

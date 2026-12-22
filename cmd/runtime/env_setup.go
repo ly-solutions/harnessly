@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"slices"
 	"sync"
 	"time"
 
@@ -86,26 +85,6 @@ func providerSecretAsk(sf *safe) func(name, origin, why string) {
 		if err != nil {
 			setupLog("warn", "envsetup: ask not opened", "name", name, "error", err.Error())
 		}
-	}
-}
-
-// safeBound says whether the person allowed a secret of the safe for a site.
-func safeBound(store *secrets.Safe) func(name, origin string) bool {
-	return func(name, origin string) bool {
-		site := secrets.Origin(origin)
-		if site == "" {
-			return false
-		}
-		views, err := store.List()
-		if err != nil {
-			return false
-		}
-		for _, v := range views {
-			if v.Name == name {
-				return slices.Contains(v.Origins, site)
-			}
-		}
-		return false
 	}
 }
 

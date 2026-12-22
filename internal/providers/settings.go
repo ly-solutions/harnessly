@@ -159,7 +159,7 @@ func (s *Store) settingsFile(id, model, hooksPath string, subscription bool) (st
 		if !p.Custom || s.Safe == nil {
 			return "", ErrNoSecret
 		}
-		val, err := s.Safe(ref)
+		val, err := s.Safe(ref, p.BaseURL)
 		if val = strings.TrimSpace(val); err != nil || val == "" {
 			return "", fmt.Errorf("%w: %s", ErrNoSecret, name)
 		}

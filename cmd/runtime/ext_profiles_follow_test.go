@@ -19,7 +19,7 @@ func followSetup(t *testing.T) (*extproviders.Service, *liveMachine, *[]wire.Mac
 	sec := mapSecrets{}
 	svc := &extproviders.Service{Store: &extproviders.Store{Dir: filepath.Join(data, "v2", "ext-providers")}, Secrets: sec,
 		OnChange: tellExtProviderHearers(data)}
-	store := &providers.Store{Dir: filepath.Join(data, "providers"), Safe: sec.Reveal}
+	store := &providers.Store{Dir: filepath.Join(data, "providers"), Safe: revealAny(sec)}
 	t.Cleanup(func() {
 		providers.SetCustom(nil)
 		providers.SetBacked(nil)

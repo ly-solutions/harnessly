@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"github.com/ly-solutions/harnessly/internal/agentcfg"
@@ -15,13 +16,16 @@ import (
 	"github.com/ly-solutions/harnessly/internal/gate"
 	"github.com/ly-solutions/harnessly/internal/locale"
 	"github.com/ly-solutions/harnessly/internal/sameorigin"
-	"github.com/ly-solutions/harnessly/internal/secrets"
+	"github.com/ly-solutions/harnessly/internal/settingsctl"
 )
 
 // The external providers of the Settings screen (internal/extproviders). All of it is the person's page: a page
 // session, same origin. No answer holds a key.
 //
-//	GET    <platform>/ext-providers                {providers: [View], presets: [Preset], accounts: true, launch: true}
+//	GET    <platform>/ext-providers                {providers: [View], presets: [Preset], accounts: true, launch: true,
+//	                                               sync?: accountSyncView} (sync: only where the safe is the hub's)
+//	PUT    <platform>/ext-providers/sync           {on} -> {sync} (the accounts follow the person, or not)
+//	POST   <platform>/ext-providers/sync           {sync} (one round now)
 //	POST   <platform>/ext-providers                {name, baseUrl, api, preset?, key?, models?} -> 201 {provider: View}
 //	POST   <platform>/ext-providers/adopt-claude-proxy -> 201 {provider: View} (Claude Code's own proxy becomes a connection)
 //	POST   <platform>/ext-providers/check          {baseUrl, api, key?, id?} -> Check (a form that is not saved yet)
@@ -35,25 +39,6 @@ import (
 // A refusal is {error: <reason>, message: <words for the person>}.
 
 const extProviderBodyMax = 64 << 10
-
-// extSecrets keeps the providers' keys in the machine's safe.
-type extSecrets struct{ store secrets.Provider }
-
-func (s extSecrets) Put(name, value string) error {
-	_, _, err := s.store.Put(name, value)
-	return err
-}
-
-func (s extSecrets) Reveal(name string) (string, error) {
-	values, err := s.store.Reveal([]string{name}, secrets.Use{Title: locale.Pick("model provider", "провайдер моделей")})
-	if err != nil {
-		return "", err
-	}
-	return values[name], nil
-}
-
-func (s extSecrets) Remove(name string) error { return s.store.Remove(name) }
-func (s extSecrets) Has(name string) bool     { return s.store.Has(name) }
 
 var (
 	extProvidersMu  sync.Mutex
@@ -70,9 +55,14 @@ func extProvidersFor(d deps) *extproviders.Service {
 	dataDir := d.DataDir
 	s := &extproviders.Service{
 		Store:    &extproviders.Store{Dir: filepath.Join(dataDir, "v2", "ext-providers")},
-		Secrets:  extSecrets{store: safeFor(d).store},
-		Bound:    safeBound(safeFor(d).store),
+		Secrets:  extproviders.SafeSecrets{Store: safeFor(d).store},
+		Bound:    extproviders.SafeAllows(safeFor(d).store),
 		OnChange: tellExtProviderHearers(dataDir),
+		Unique:   func() bool { return safeFor(d).store.Primary != nil },
+		// The person's list in the hub (profile_providers.go).
+		Following: func() bool { return accountSyncFor(d).shared.Following() },
+		Named:     func(ref string) bool { return accountSyncFor(d).shared.Named(ref) },
+		OnEdit:    func() { accountSyncFor(d).shared.Soon() },
 	}
 	extProvidersAll[dataDir] = s
 	return s
@@ -130,6 +120,9 @@ func extProviderMessage(reason string) string {
 	case extproviders.ReasonSecretUnbound:
 		return locale.Pick("This secret is not allowed for this server. Ask the person to allow it: harnessly secret ask NAME --origin https://<host> --why …",
 			"Этот секрет не разрешён для этого сервера. Попросите человека разрешить: harnessly secret ask ИМЯ --origin https://<хост> --why …")
+	case extproviders.ReasonNoSecret:
+		return locale.Pick("The safe has no secret of this name yet. Ask the person to put it there: harnessly secret ask NAME --origin https://<host> --why …",
+			"В сейфе ещё нет секрета с таким именем. Попросите человека положить его: harnessly secret ask ИМЯ --origin https://<хост> --why …")
 	case extproviders.ReasonBadSecretRef:
 		return locale.Pick("A secret is named by its name in the safe or by a vault: reference.", "Секрет называют именем в сейфе или ссылкой vault:.")
 	case extproviders.ReasonSecretInSource:
@@ -202,7 +195,13 @@ func extProviderRoutes(d deps) []gate.Route {
 				return
 			}
 			// accounts: this runtime keeps several accounts of one provider, tells them apart by name and marks the default.
-			secretJSON(w, http.StatusOK, map[string]any{"providers": views, "presets": extproviders.Presets(), "accounts": true, "launch": true})
+			out := map[string]any{"providers": views, "presets": extproviders.Presets(), "accounts": true, "launch": true}
+			if a := accountSyncFor(d); a.hub() {
+				// Somebody looks at the accounts: what the other machines changed comes with the next look.
+				a.shared.Look()
+				out["sync"] = a.view()
+			}
+			secretJSON(w, http.StatusOK, out)
 		case http.MethodPost:
 			var in extproviders.Input
 			if !read(w, r, &in) {
@@ -227,6 +226,41 @@ func extProviderRoutes(d deps) []gate.Route {
 		rest, _ := under(r)
 		parts := strings.Split(rest, "/")
 		switch {
+		case len(parts) == 1 && parts[0] == "sync" && (r.Method == http.MethodPut || r.Method == http.MethodPost):
+			a := accountSyncFor(d)
+			if !a.hub() {
+				secretJSON(w, http.StatusConflict, map[string]string{"error": "no-hub", "message": locale.Pick("This machine keeps its secrets itself: there is no list of yours in a hub.", "Эта машина хранит секреты сама: вашего списка в хабе нет.")})
+				return
+			}
+			if r.Method == http.MethodPost {
+				// What came of it is in the answer: a hub that is away is a state, not a failure of the button.
+				ctx, cancel := context.WithTimeout(r.Context(), accountSyncTimeout)
+				defer cancel()
+				_ = a.shared.Sync(ctx)
+				secretJSON(w, http.StatusOK, map[string]any{"sync": a.view()})
+				return
+			}
+			var in struct {
+				On *bool `json:"on"`
+			}
+			if !read(w, r, &in) {
+				return
+			}
+			if in.On == nil {
+				secretJSON(w, http.StatusBadRequest, map[string]string{"error": "bad-request", "message": extProviderMessage("")})
+				return
+			}
+			if err := a.turn(r.Context(), *in.On); err != nil {
+				message := extProviderMessage("")
+				var said *settingsctl.Said
+				if errors.As(err, &said) {
+					message = said.Message
+				}
+				secretJSON(w, http.StatusConflict, map[string]string{"error": "pinned", "message": message})
+				return
+			}
+			agent.Log("info", "ext-providers: the sync was switched", agent.F{K: "on", V: *in.On})
+			secretJSON(w, http.StatusOK, map[string]any{"sync": a.view()})
 		case len(parts) == 1 && parts[0] == "local" && r.Method == http.MethodGet:
 			got, err := svc.Discover(r.Context(), r.URL.Query().Get("address"))
 			if err != nil {

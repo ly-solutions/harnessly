@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/apps"
+	"github.com/ly-solutions/harnessly/internal/extproviders"
 	"github.com/ly-solutions/harnessly/internal/files"
 	"github.com/ly-solutions/harnessly/internal/gate"
 	"github.com/ly-solutions/harnessly/internal/mcpconn"
@@ -44,7 +45,7 @@ func mediaJobs(d deps) *mediagen.Service {
 			Realtime: realtime.QwenAudioTurn,
 			Dir:      mediaDir(d),
 			Registry: extProvidersFor(d),
-			Secrets:  extSecrets{store: safeFor(d).store},
+			Secrets:  extproviders.SafeSecrets{Store: safeFor(d).store},
 			MCP:      higgsfieldConn{ms: mcpFor(d)},
 		}
 	})

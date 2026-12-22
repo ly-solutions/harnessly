@@ -189,9 +189,10 @@ func newV2Live(d deps, c *core) *v2Live {
 	// The providers the person added by API start Claude Code chats too: their keys and secret variables come from the
 	// machine's safe, and the profiles follow the registry.
 	extSvc := extProvidersFor(d)
-	v.profiles.Safe = extSvc.Secrets.Reveal
+	v.profiles.Safe = profileSecrets(extSvc)
 	moveVendorKeys(extSvc, v.profiles)
 	syncExtProfiles(extSvc, v.profiles)
+	sweepKeyCopies(extSvc, v.profiles)
 	// The other sign-ins of the Codex CLI start Codex chats in their own homes.
 	codexLogins := &codexaccounts.Store{Dir: d.DataDir, Main: providers.CodexHome(d.Home)}
 	codexLoginStore.Store(codexLogins)

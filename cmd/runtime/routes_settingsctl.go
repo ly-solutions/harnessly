@@ -231,7 +231,7 @@ func settingsItems(d deps) []settingsctl.Item {
 		wire.IdleStop6h:  locale.Pick("after 6 hours", "через 6 часов"),
 	}
 	items := []settingsctl.Item{
-		profileItem(d.DataDir), providerTransferItem(d, providers),
+		profileItem(d.DataDir), providerTransferItem(d),
 		{Key: "runtime.idleStop", Section: chats, Kind: settingsctl.KindEnum,
 			Title:       locale.Pick("Stop an idle chat", "Останавливать чат без работы"),
 			Description: locale.Pick("After how long without work a chat's agent is stopped to free the machine. The chat stays and starts again with the next message.", "Через сколько без работы агент чата останавливается, чтобы освободить машину. Чат остаётся и запускается снова со следующим сообщением."),
@@ -820,10 +820,14 @@ func providersItem(svc *extproviders.Service) settingsctl.Item {
 					names = append(names, d.Name)
 				}
 			}
+			said := strings.Join(names, ", ")
 			if whole && len(names) == 0 {
-				return locale.Pick("none", "нет")
+				said = locale.Pick("none", "нет")
 			}
-			return strings.Join(names, ", ")
+			if gone := svc.LeavesOthers(list, whole); len(gone) > 0 {
+				said += locale.Pick("; leaves your other machines too: ", "; исчезнет и с других ваших машин: ") + strings.Join(gone, ", ")
+			}
+			return said
 		},
 		Set: func(v string) error {
 			list, whole, err := extproviders.ParseDeclared(v)

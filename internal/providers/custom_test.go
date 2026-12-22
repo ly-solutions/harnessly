@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -17,7 +18,7 @@ const customToken = "corp-" + "token-0000-abcdef"
 func customStore(t *testing.T, safe map[string]string) (*Store, string) {
 	t.Helper()
 	s := newStore(t)
-	s.Safe = func(name string) (string, error) {
+	s.Safe = func(name, _ string) (string, error) {
 		v, ok := safe[name]
 		if !ok {
 			return "", errors.New("no secret")
@@ -239,5 +240,44 @@ func TestClaudeSwitchLabelMustIdentifyOneProfileModel(t *testing.T) {
 		if got := (Launcher{}).ClaudeModelSwitchLabel("x-switch", id); got != want {
 			t.Errorf("%q: got %q, want %q", id, got, want)
 		}
+	}
+}
+
+// A key that is for another server is not kept for this one, and a copy that is there already goes.
+func TestTheKeyCopyOfAnotherServerGoes(t *testing.T) {
+	s, _ := customStore(t, nil)
+	SetCustom([]Preset{{ID: "x-corp", Label: "Corp", BaseURL: "https://llm.example.com", KeyRef: "provider-corp-key", Via: wire.ProviderClaude, Models: []Model{{ID: "corp-large"}}}})
+	var asked []string
+	s.Safe = func(name, base string) (string, error) {
+		asked = append(asked, name+" "+base)
+		return customToken, nil
+	}
+	if k, err := s.Key("x-corp"); err != nil || k != customToken || !slices.Equal(asked, []string{"provider-corp-key https://llm.example.com"}) {
+		t.Fatalf("%q %v, asked %v", k, err, asked)
+	}
+	s.Safe = func(string, string) (string, error) { return "", ErrUnbound }
+	s.Stale("x-corp")
+	if k, err := s.Key("x-corp"); !errors.Is(err, ErrNoKey) || k != "" {
+		t.Fatalf("the copy stayed: %v", err)
+	}
+	// A safe that only does not answer leaves the copy, and an account that is gone takes it along.
+	s.Safe = func(string, string) (string, error) { return customToken, nil }
+	if _, err := s.Key("x-corp"); err != nil {
+		t.Fatal(err)
+	}
+	s.Safe = func(string, string) (string, error) { return "", errors.New("away") }
+	s.Stale("x-corp")
+	if k, _ := s.Key("x-corp"); k != customToken {
+		t.Fatal("a safe that is away took the key")
+	}
+	SetCustom(nil)
+	if err := s.Forget("x-corp"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(s.KeyFile("x-corp")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the copy stayed: %v", err)
+	}
+	if err := s.Forget("x-corp"); err != nil {
+		t.Fatalf("forgotten twice: %v", err)
 	}
 }

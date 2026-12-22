@@ -128,6 +128,9 @@ func pathIs(r *http.Request, p string) bool {
 type runtimeGate struct {
 	// agentCLIs runs the background loop of the agent CLIs and the model lists (agent_clis.go).
 	agentCLIs func(ctx context.Context)
+	// accounts keeps the API accounts in step with the person's other machines (profile_providers.go); nil where the
+	// safe is not the hub's.
+	accounts func(ctx context.Context)
 	*gate.Gate
 	terms        *terminal.Server
 	agentBrowser *agentbrowser.Manager
@@ -684,6 +687,9 @@ func build(cfg gate.Config) (*runtimeGate, error) {
 			return g != nil && g(ctx, project) != nil
 		}}
 	rg.agentCLIs = func(ctx context.Context) { runAgentCLIs(ctx, d) }
+	if a := accountSyncFor(d); a.hub() {
+		rg.accounts = a.shared.Run
+	}
 	if checkOn {
 		rg.update = checker
 	}
@@ -799,6 +805,9 @@ func run(ctx context.Context, cfg gate.Config) error {
 	// The agent CLIs and the model lists keep themselves up to date.
 	if f.agentCLIs != nil {
 		go f.agentCLIs(ctx)
+	}
+	if f.accounts != nil {
+		go f.accounts(ctx)
 	}
 	// The proxy of a GPT switch left on, and of the providers whose chats still run, comes up again.
 	if a := f.core.c.agents; a != nil && a.gpt != nil {

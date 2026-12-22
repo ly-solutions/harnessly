@@ -16,6 +16,11 @@ import (
 // mapSecrets is a safe of a test: names of the person's safe and vault: references alike.
 type mapSecrets map[string]string
 
+// revealAny is a safe that keeps no servers beside its secrets, as the profiles read it.
+func revealAny(m extproviders.Secrets) func(name, base string) (string, error) {
+	return func(name, _ string) (string, error) { return m.Reveal(name) }
+}
+
 func (m mapSecrets) Put(name, value string) error { m[name] = value; return nil }
 func (m mapSecrets) Reveal(name string) (string, error) {
 	v, ok := m[name]
@@ -37,7 +42,7 @@ func TestAProviderOfTheEnvironmentLaunchesAChatOnAFreshMachine(t *testing.T) {
 	data := t.TempDir()
 	sec := mapSecrets{"vault:shared/llm/gateway#token": gatewayToken}
 	svc := &extproviders.Service{Store: &extproviders.Store{Dir: filepath.Join(data, "v2", "ext-providers")}, Secrets: sec}
-	store := &providers.Store{Dir: filepath.Join(data, "providers"), Safe: sec.Reveal}
+	store := &providers.Store{Dir: filepath.Join(data, "providers"), Safe: revealAny(sec)}
 	t.Cleanup(func() { providers.SetCustom(nil) })
 
 	source := json.RawMessage(`{"api":"anthropic","baseUrl":"https://llm.corp.example/anthropic","models":["corp-large","corp-small"],
