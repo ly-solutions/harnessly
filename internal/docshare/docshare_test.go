@@ -233,6 +233,26 @@ func TestASecretInASavedFileIsNotRetriedUntilTheFileChanges(t *testing.T) {
 	}
 }
 
+func TestGoingBackToThePublishedTextClearsTheRefusal(t *testing.T) {
+	s, f, c, path := setup(t)
+	write(t, path, "# Plan\n")
+	if _, fail := s.Publish(Request{Path: path}); fail != nil {
+		t.Fatal(fail)
+	}
+	write(t, path, "# Plan\n\nleak\n")
+	f.status, f.reply = 422, `{"error":"secret","kind":"aws","line":3}`
+	c.t = c.t.Add(time.Minute)
+	s.Tick()
+	if st := s.State(path); st.RefusedLine != 3 {
+		t.Fatalf("refused: %+v", st)
+	}
+	write(t, path, "# Plan\n")
+	s.Tick()
+	if st := s.State(path); st.RefusedLine != 0 || st.Pending || st.Version != 1 || len(f.calls) != 2 {
+		t.Errorf("after going back: %+v, calls %d", st, len(f.calls))
+	}
+}
+
 // A document in the trash opens for nobody: the file's saves stop, the file is not shared, and sharing it makes a new
 // document; a document taken out of the trash is continued.
 func TestADocumentInTheTrash(t *testing.T) {

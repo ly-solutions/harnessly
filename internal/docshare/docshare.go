@@ -524,6 +524,15 @@ func (s *Service) republish(src Source) {
 			s.same[src.Path] = at
 			s.mu.Unlock()
 		}
+		if h == src.Hash && src.RefusedHash != "" {
+			// The secret was taken out by going back to the published text.
+			s.mu.Lock()
+			if cur := s.sources[src.Path]; cur != nil && cur.RefusedHash == src.RefusedHash {
+				cur.RefusedHash, cur.RefusedLine = "", 0
+				s.save()
+			}
+			s.mu.Unlock()
+		}
 		return
 	}
 	s.mu.Lock()
