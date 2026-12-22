@@ -92,6 +92,8 @@ All notable changes to this project are documented here. The format follows
 - The sign-in of a Claude subscription stays on its machine also under a name the hub keeps another secret under: the hub's
   is not changed, this machine uses its own, and Settings → Machines lists the name (docs/safe.md «A Claude sign-in never
   leaves its machine»).
+- On a machine that has the hub's safe from the installation and was handed over, an app's secret of the former owner stays
+  there with every new value; it no longer goes to the new owner's folder when the app renews its token.
 - `POST /agent/memory/projects`: the projects a machine's person has notes of, with their count and last change.
 - The hub's rollout switch `providers-shared`, and with it `connections-shared`, is on when no row speaks. A row with
   `enabled = false` keeps its machines apart, as before.

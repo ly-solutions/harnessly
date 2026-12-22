@@ -116,7 +116,8 @@ instead of putting them into its own file quietly.
 
 - **`safe: hub`** needs no account of a secret server on the machine. When the value comes from this document and the hub is
   away, secrets already on the machine stay readable and new ones are refused until the hub is back. The secrets a machine
-  kept before are not copied to the hub.
+  kept before are not copied to the hub, and on a machine that was handed over an app's secret of the former owner does not go
+  there with a new value either ([safe.md](../safe.md#apps-secrets-on-a-machine-the-installation-gave-the-hubs-safe)).
 - **`messages`** lets the machine write to agents on other machines and take their messages. Other people's messages wait
   for the owner; `approve: none` takes that away for machines whose owner has not chosen in the settings. `off` written
   here also makes such a machine refuse incoming messages.

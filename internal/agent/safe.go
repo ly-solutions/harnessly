@@ -305,12 +305,12 @@ func (l LocalSafe) Write(ctx context.Context, path string, data map[string]strin
 	return err
 }
 
-func (l LocalSafe) Delete(_ context.Context, path string) error {
+func (l LocalSafe) Delete(ctx context.Context, path string) error {
 	name, ok := own(path)
 	if !ok {
 		return notOwn()
 	}
-	_, err := l.call(hubproto.SecretsRequest{Op: hubproto.SecretsDelete, Name: name})
+	_, err := l.call(hubproto.SecretsRequest{Op: hubproto.SecretsDelete, Name: name, Person: secrets.PersonOf(ctx)})
 	return err
 }
 

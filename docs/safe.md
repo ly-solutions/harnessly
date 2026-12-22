@@ -337,6 +337,22 @@ machine, by the move, the installation or a line. The value goes into the machin
 
 With a server of the machine's own (`vault`, `exec`) nothing is held back: every value goes where its operator said.
 
+### Apps' secrets on a machine the installation gave the hub's safe
+
+The installation's default copies nothing: what the apps kept on the machine before stays there, and a new value of such a
+secret goes to the hub as any new one does. First the machine asks the hub whose it is.
+
+- **The owner is the same**: the new value goes, also one an app puts by itself.
+- **The machine was handed over**: what was there before it became this person's is a former owner's. An app's secret of
+  that time stays here with every new value and is listed, as after [the move](#moving-a-machine-to-the-hubs-safe). To send
+  one that is yours, remove it in the app's settings and put it again.
+- **The hub has not said yet whose the machine is** (it is away, or too old for the question): the new value is used here
+  and goes up once the answer is there.
+
+Every request for an app's secret carries the tag of the person it is made for, so the hub refuses one made for a former
+owner also in the minutes before the machine notices the handover. `RUNTIME_SECRETS_MODE=hub` on a machine that was never
+moved is its operator's word for all its apps' secrets: they are shared without this question.
+
 The choice lies in `v2/safe-place` of the data folder, the names that stay and why in `secrets/hub-move.json` (names and
 times, no value). `RUNTIME_SECRETS_MODE` on the machine is over the choice, and so is a locked `machines.safe` that reaches
 the machine; the page then says which line decides. There is no button when the hub keeps no safe for the machine

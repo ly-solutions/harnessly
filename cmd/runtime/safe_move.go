@@ -430,7 +430,7 @@ func (m *safeMover) place() (v safePlaceView, ok bool) {
 func (m *safeMover) view(ctx context.Context) *safePlaceView {
 	v := m.known()
 	if v != nil && v.Place == safeModeHub {
-		m.lookAtOwner(ctx)
+		_ = m.lookAtOwner(ctx)
 		return m.known()
 	}
 	if v == nil || v.State != safeOffer && v.State != safeUnfinished {
@@ -1149,15 +1149,15 @@ func (m *safeMover) decideHub(sf *safe, hub *secrets.Remote, owner secrets.Owner
 	return err
 }
 
-// ownerEvery is how often a moved machine asks whose it is.
+// ownerEvery is how often a machine with the hub's safe asks whose it is.
 const ownerEvery = 5 * time.Minute
 
-// watchOwner looks at the owner of a moved machine until ctx ends, whether or not somebody opens its page.
+// watchOwner looks at the owner of a machine with the hub's safe until ctx ends, whether or not somebody opens its page.
 func (m *safeMover) watchOwner(ctx context.Context) {
 	t := time.NewTicker(ownerEvery)
 	defer t.Stop()
 	for {
-		m.lookAtOwner(ctx)
+		_ = m.lookAtOwner(ctx)
 		select {
 		case <-ctx.Done():
 			return
@@ -1166,32 +1166,53 @@ func (m *safeMover) watchOwner(ctx context.Context) {
 	}
 }
 
-// lookAtOwner asks the hub whose the machine is now, when its safe was moved for somebody, and hands the names that stay
-// over to another person. A hub that does not answer changes nothing.
-func (m *safeMover) lookAtOwner(ctx context.Context) {
+// lookAtOwner asks the hub whose the machine is now, when its safe is the hub's, and hands the names that stay over to
+// another person. A hub that does not answer changes nothing. Where a line of the machine chose the hub's safe for
+// everything, only a machine that was moved is looked at.
+func (m *safeMover) lookAtOwner(ctx context.Context) error {
 	sf := safeFor(m.d)
 	person := loadSafeMove(sf.dir).Person
-	if person == "" || sf.at().Mode != safeModeHub {
-		return
+	if sf.at().Mode != safeModeHub || person == "" && sf.build == nil {
+		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, safeAskHub)
 	defer cancel()
 	owner, err := agent.LocalSafe{DataDir: m.d.DataDir, TokenHeader: os.Getenv("RUNTIME_AGENT_TOKEN_HEADER")}.Who(ctx)
 	if err != nil || owner.Person == person {
-		return
+		return err
 	}
 	end, err := m.begin()
 	if err != nil {
-		return // the move that is going on asks by itself
+		return err // the move that is going on asks by itself
 	}
 	defer end()
-	if _, err := m.meet(sf, m.remote(sf), owner); err != nil {
+	if _, err = m.meet(sf, m.remote(sf), owner); err != nil {
 		agent.Log("warn", "safe: the names of the former owner were not sorted", agent.F{K: "error", V: err.Error()})
 	}
+	return err
 }
 
-// meet sorts the names that stay for the owner the hub names. Where the hub's safe came with no move, the first choice is
-// what tells whose the machine is.
+// owner is whose hub safe the apps' secrets of this machine go into (secrets.Store.AskOwner), asked of the hub until it
+// was told once. From then on the hub refuses what is sent for a person who is not the owner any more, and lookAtOwner
+// finds the new one.
+func (m *safeMover) owner() (string, error) {
+	sf := safeFor(m.d)
+	person := loadSafeMove(sf.dir).Person
+	if person != "" || sf.build == nil {
+		return person, nil
+	}
+	if err := m.lookAtOwner(context.Background()); err != nil {
+		return "", err
+	}
+	if person = loadSafeMove(sf.dir).Person; person == "" {
+		return "", &secrets.Refusal{Reason: secrets.ReasonUnavailable, Err: errors.New("the hub's safe is not in use yet")}
+	}
+	return person, nil
+}
+
+// meet sorts the names that stay for the owner the hub names. A machine that got the hub's safe with no move, from the
+// installation, is met for the first time: with a former owner it is a handed over one, else there is only the owner to
+// write down.
 func (m *safeMover) meet(sf *safe, hub *secrets.Remote, owner secrets.Owner) (*safeMove, error) {
 	j := loadSafeMove(sf.dir)
 	switch {

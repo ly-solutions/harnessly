@@ -138,6 +138,8 @@ type Store struct {
 	// staysHere says of a value that it never leaves the machine, kept hears of a name whose new value stayed (KeepHere).
 	staysHere func(value string) bool
 	kept      func(name string, onServer bool) bool
+	// owner says whose the shared safe is (AskOwner).
+	owner func() (string, error)
 }
 
 // Open is the safe in dir (created on the first write) with its key in keyFile.

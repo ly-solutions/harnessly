@@ -157,7 +157,8 @@ func (s *Store) Restore(name, value string, v View) error {
 	return s.write(f)
 }
 
-// PartApps keeps the app's secrets apart from the shared safe (KeepApart), all in one write.
+// PartApps keeps the app's secrets apart from the shared safe (KeepApart), all in one write. None of them waits to go
+// there any more (wait).
 func (s *Store) PartApps(names ...string) error {
 	if len(names) == 0 {
 		return nil
@@ -169,6 +170,7 @@ func (s *Store) PartApps(names ...string) error {
 	}
 	for _, n := range names {
 		s.setMark(n, false)
+		s.setListed(s.waitFile(), n, false)
 	}
 	return nil
 }
@@ -200,6 +202,7 @@ func (s *Store) join(full string) error {
 		return err
 	}
 	s.setMark(full, true)
+	s.setListed(s.waitFile(), full, false)
 	return nil
 }
 
@@ -323,7 +326,7 @@ func (s *Store) Alone() error {
 	defer s.mu.Unlock()
 	s.apart = nil
 	var failed error
-	for _, file := range []string{s.sharedMarks(), s.apartFile()} {
+	for _, file := range []string{s.sharedMarks(), s.apartFile(), s.waitFile()} {
 		if err := os.Remove(file); err != nil && !errors.Is(err, os.ErrNotExist) {
 			failed = err
 		}

@@ -584,6 +584,107 @@ func TestAnAppsSignInUnderAFreeName(t *testing.T) {
 	}
 }
 
+// An app's secret that was here before the installation gave the machine the hub's safe goes with its next value while the
+// machine is its owner's, and stays with every value once it is somebody else's.
+func TestAnAppsSecretOfBeforeTheInstallationsSafe(t *testing.T) {
+	for name, c := range map[string]struct {
+		handed bool
+		// first is the state of the hub when the app puts the first new value.
+		first func(h *moveHub, on bool)
+	}{
+		"the same owner":                    {false, nil},
+		"the same owner, the hub is away":   {false, func(h *moveHub, on bool) { h.away = on }},
+		"the same owner, an older hub":      {false, func(h *moveHub, on bool) { h.older = on }},
+		"another owner":                     {true, nil},
+		"another owner, the hub is away":    {true, func(h *moveHub, on bool) { h.away = on }},
+		"another owner, an older hub first": {true, func(h *moveHub, on bool) { h.older = on }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newMoveHub()
+			d := oldMachine(t, h)
+			putApp(t, d, "v1")
+			time.Sleep(5 * time.Millisecond)
+			if c.handed {
+				h.owner = agent.SafeAnswer{Person: "tag-bob", Handed: true, Since: time.Now().UnixMilli()}
+			}
+			set := func(on bool) {
+				if c.first != nil {
+					h.set(func() { c.first(h, on) })
+				}
+			}
+			set(true)
+			byInstallation(t, d)
+			putApp(t, d, "v2")
+			appUses(t, d, "v2")
+			if c.first != nil && h.has(appToken) != "" {
+				t.Fatal("it went before it was known whose the hub's safe is")
+			}
+			restarted(t, d)
+			set(false)
+			safeFor(d).store.Local.ShareApps()
+			appUses(t, d, "v2")
+			_, _, v := placeCall(t, d, "GET", "")
+			if !c.handed {
+				if h.has(appToken) != "v2" || len(v.Left) != 0 {
+					t.Fatalf("the new value does not reach the person's machines, left %v", leftOf(v))
+				}
+				return
+			}
+			if h.has(appToken) != "" || leftOf(v)[appToken] != "private " {
+				t.Fatalf("the former owner's token went to the new owner's hub, left %v", leftOf(v))
+			}
+			restarted(t, d)
+			putApp(t, d, "v3")
+			appUses(t, d, "v3")
+			if h.has(appToken) != "" {
+				t.Fatal("the next one went")
+			}
+			// The new owner's own goes.
+			if err := safeFor(d).store.Local.RemoveApp("tracker", "token"); err != nil {
+				t.Fatal(err)
+			}
+			putApp(t, d, "bob-app")
+			if h.has(appToken) != "bob-app" {
+				t.Fatal("the new owner's own token stays here")
+			}
+		})
+	}
+}
+
+// A machine with the installation's safe changes hands: what its apps shared with the former owner's hub does not go to the
+// new owner's, not even before the runtime noticed.
+func TestASharedAppSecretWhenTheMachineChangesHands(t *testing.T) {
+	h := newMoveHub()
+	d := oldMachine(t, h)
+	byInstallation(t, d)
+	putApp(t, d, "ann-1")
+	if h.has(appToken) != "ann-1" {
+		t.Fatal("the owner's own token stays here")
+	}
+	time.Sleep(5 * time.Millisecond)
+	h.set(func() {
+		h.owner = agent.SafeAnswer{Person: "tag-bob", Handed: true, Since: time.Now().UnixMilli()}
+		clear(h.kv.Data)
+	})
+	stays := func(value string) {
+		t.Helper()
+		putApp(t, d, value)
+		safeFor(d).store.Local.ShareApps()
+		appUses(t, d, value)
+		if h.has(appToken) != "" {
+			t.Fatal("the former owner's token went to the new owner's hub")
+		}
+	}
+	stays("ann-2")
+	placeCall(t, d, "GET", "") // the runtime notices
+	stays("ann-3")
+	restarted(t, d)
+	stays("ann-4")
+	if _, _, v := placeCall(t, d, "GET", ""); leftOf(v)[appToken] != "private " {
+		t.Fatalf("left %v", leftOf(v))
+	}
+}
+
 // The accounts' own sync takes no key that has a sign-in of a Claude subscription in it, however it is wrapped.
 func TestAnAccountsKeyWithASignInStays(t *testing.T) {
 	h := newMoveHub()

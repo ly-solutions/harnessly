@@ -107,6 +107,7 @@ func newSafe(d deps) *safe {
 	if build != nil || strings.EqualFold(strings.TrimSpace(mode), safeModeHub) {
 		m := safeMoverFor(d)
 		local.KeepHere(func(value string) bool { return refuseSignIn(value) != nil }, m.stayed)
+		local.AskOwner(m.owner)
 		if build == nil {
 			local.KeepHeld()
 		}
