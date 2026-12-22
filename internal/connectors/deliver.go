@@ -76,7 +76,8 @@ func (h hubDest) Deliver(ctx context.Context, batch []Envelope) ([]string, error
 }
 
 // InboxFeed says where the person's inbox takes signals (POST {origin}/api/ingest) and with which bearer token, read
-// at the moment of delivery; ok false while no inbox is installed.
+// at the moment of delivery; ok false while no inbox is installed, an empty token while the installed one cannot be
+// written to yet (events then wait for it).
 type InboxFeed func() (ingestURL, token string, ok bool)
 
 // Inbox is the destination of the person's inbox (harnessly-inbox POST /api/ingest): the envelopes of connectors
@@ -95,6 +96,11 @@ type inboxDest struct {
 
 func (inboxDest) Name() string { return "inbox" }
 
+func (d inboxDest) Absent() bool {
+	_, _, ok := d.feed()
+	return !ok
+}
+
 func (inboxDest) Wants(e Envelope) bool {
 	c, ok := Lookup(e.Connector)
 	return ok && c.Spec().Inbox != ""
@@ -112,6 +118,9 @@ func (d inboxDest) Deliver(ctx context.Context, batch []Envelope) ([]string, err
 	u, token, ok := d.feed()
 	if !ok {
 		return nil, fmt.Errorf("no inbox installed")
+	}
+	if token == "" {
+		return nil, fmt.Errorf("the inbox is not ready")
 	}
 	// One request per source of the inbox: a connection's kind and account.
 	type key struct{ kind, label string }

@@ -139,14 +139,16 @@ func webhookBase(dataDir string) string {
 
 // inboxIngest is where the person's inbox takes signals: the installed app whose start-page view is a day feed signed
 // in by the machine (feedSecret, docs/apps/day-feed.md) takes them at /api/ingest of the feed's origin, with the same
-// token. ok is false while no such app is installed or its secret has no value.
-func inboxIngest(d deps) (string, string, bool) {
-	list, err := apps.Open(d.DataDir).List()
+// token. ok is false while no such app is installed or it is turned off: events do not wait for it then. An empty token
+// is an inbox that cannot take them yet (it waits for the person's agreement, its secret has no value, the apps cannot
+// be read just now): they wait.
+func inboxIngest(d deps) (ingest, token string, ok bool) {
+	list, err := apps.Open(d.DataDir).ListAll()
 	if err != nil {
-		return "", "", false
+		return "", "", true
 	}
 	for _, a := range list {
-		if a.Off || a.Muted || a.NeedsConsent() {
+		if a.Off || a.Muted {
 			continue
 		}
 		m := a.LiveManifest()
@@ -154,12 +156,16 @@ func inboxIngest(d deps) (string, string, bool) {
 			if v.Feed == "" || v.FeedSecret == "" {
 				continue
 			}
-			feed, ok := m.FeedURL(v.Feed)
-			if !ok {
+			feed, found := m.FeedURL(v.Feed)
+			if !found {
 				continue
 			}
 			u, err := url.Parse(feed)
 			if err != nil {
+				continue
+			}
+			ok = true
+			if a.NeedsConsent() {
 				continue
 			}
 			token := revealApp(safeFor(d).store.Local, a.ID, []string{v.FeedSecret})[v.FeedSecret]
@@ -169,7 +175,7 @@ func inboxIngest(d deps) (string, string, bool) {
 			return u.Scheme + "://" + u.Host + "/api/ingest", token, true
 		}
 	}
-	return "", "", false
+	return "", "", ok
 }
 
 // connectorRefusal answers an error of the service: words for the person and the agent, never a stack.
