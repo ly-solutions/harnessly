@@ -71,7 +71,9 @@ func fakeAgent() {
 			}})
 		case "session/new", "session/resume":
 			if dump := os.Getenv("FAKE_AGY_SESSION_DUMP"); dump != "" {
-				_ = os.WriteFile(dump, m.Params, 0o600)
+				// Whole at once: the test reads the file as soon as it is there.
+				_ = os.WriteFile(dump+".part", m.Params, 0o600)
+				_ = os.Rename(dump+".part", dump)
 			}
 			reply(map[string]any{"sessionId": "11111111-2222-4333-8444-555555555555", "configOptions": options(model, effort, mode)})
 		case "session/set_config_option":

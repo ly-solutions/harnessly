@@ -694,8 +694,8 @@ const (
 // by another transaction in between is in the second statement's snapshot, so it is never lost.
 func (s Store) staleKeys(ctx context.Context, key, cols, calc, kept string, args ...any) ([][]any, error) {
 	rows, err := s.q.Query(ctx, `WITH calc (`+cols+`) AS (`+calc+`), kept (`+cols+`) AS (SELECT `+cols+` FROM `+kept+`)
-		SELECT `+key+` FROM (SELECT * FROM calc EXCEPT SELECT * FROM kept) a
-		UNION SELECT `+key+` FROM (SELECT * FROM kept EXCEPT SELECT * FROM calc) b ORDER BY `+key, args...)
+		SELECT `+key+` FROM (SELECT `+cols+` FROM calc EXCEPT SELECT `+cols+` FROM kept) a
+		UNION SELECT `+key+` FROM (SELECT `+cols+` FROM kept EXCEPT SELECT `+cols+` FROM calc) b ORDER BY `+key, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -751,7 +751,7 @@ func (s Store) Rollup(ctx context.Context, orgKey string, hours []int64) error {
 				return err
 			}
 			_, err := s.q.Exec(ctx, `WITH calc (`+rollupCols+`) AS (`+rollupSelect+`) INSERT INTO usage_rollup_hour (`+rollupCols+`)
-				SELECT * FROM calc WHERE (`+rollupCut+`) IN (`+in+`)`, append(slices.Clone(calls), keys...)...)
+				SELECT `+rollupCols+` FROM calc WHERE (`+rollupCut+`) IN (`+in+`)`, append(slices.Clone(calls), keys...)...)
 			return err
 		}); err != nil {
 			return err

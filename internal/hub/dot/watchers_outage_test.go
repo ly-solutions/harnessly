@@ -23,13 +23,13 @@ func (r *watcherRig) fixRuns() int {
 	return r.count(`SELECT COUNT(*) FROM dot_worker_runs WHERE trigger_kind = ?`, triggerWatcherFix)
 }
 
-// offlineErr is what the connections' broker answers while the holder's machine is away.
-var offlineErr = fmt.Errorf("c-yt.get_issue: watch filter: %w", watchspec.ErrOffline)
+// errOffline is what the connections' broker answers while the holder's machine is away.
+var errOffline = fmt.Errorf("c-yt.get_issue: watch filter: %w", watchspec.ErrOffline)
 
 func TestWatcherShortOutageIsRetriedAndNotBroken(t *testing.T) {
 	r := newWatcherRig(t)
 	w := r.create(callSpec, WatcherOrigin{Chat: "tab-1", Machine: "m1"}, "")
-	r.callErr = offlineErr
+	r.callErr = errOffline
 	r.event(eventbus.Event{Type: "issue.updated", Source: "mcp:youtrack", Ext: "A-1"})
 	var gaps []time.Duration
 	last := r.s.d.Now()
@@ -67,7 +67,7 @@ func TestWatcherShortOutageIsRetriedAndNotBroken(t *testing.T) {
 func TestWatcherLastingOutageShowsBrokenAndHealsByItself(t *testing.T) {
 	r := newWatcherRig(t)
 	w := r.create(strings.Replace(callSpec, `"fires": 1`, `"forever": true`, 1), WatcherOrigin{}, "")
-	r.callErr = offlineErr
+	r.callErr = errOffline
 	r.event(eventbus.Event{Type: "issue.updated", Source: "mcp:youtrack", Ext: "A-1"})
 	for range 13 * 60 / 5 { // a night with the machine off
 		r.evaluate()
@@ -100,7 +100,7 @@ func TestWatcherLastingOutageShowsBrokenAndHealsByItself(t *testing.T) {
 func TestWatcherScriptErrorAfterOutageIsHandedOver(t *testing.T) {
 	r := newWatcherRig(t)
 	w := r.create(callSpec, WatcherOrigin{}, "")
-	r.callErr = offlineErr
+	r.callErr = errOffline
 	r.event(eventbus.Event{Type: "issue.updated", Source: "mcp:youtrack", Ext: "A-1"})
 	for range 20 {
 		r.evaluate()
@@ -146,7 +146,7 @@ func TestWatcherPollKeepsItsSlotThroughAnOutage(t *testing.T) {
 	r := newWatcherRig(t)
 	w := r.create(strings.Replace(pollSpec, `"every": "10m"`, `"every": "1d"`, 1), WatcherOrigin{}, "")
 	first := r.now.UnixMilli()
-	r.callErr = offlineErr
+	r.callErr = errOffline
 	r.poll()
 	r.poll()
 	if len(r.calls) != 1 {
