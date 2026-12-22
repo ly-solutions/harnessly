@@ -234,6 +234,12 @@ describe('readDeckExportJob', () => {
     });
   });
 
+  it('keeps the note of a finished job', () => {
+    expect(readDeckExportJob({ id: 'j1', format: 'pdf', state: 'done', note: 'no a.png' })?.note).toBe(
+      'no a.png',
+    );
+  });
+
   it('refuses an unknown format', () => {
     expect(readDeckExportJob({ id: 'j1', format: 'docx' })).toBeNull();
   });

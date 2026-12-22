@@ -56,6 +56,14 @@ describe('runDeckExport', () => {
     expect(clicked).toEqual(['/dl?artifact=demo&job=j1']);
   });
 
+  it('says what a finished file goes without', async () => {
+    api.startDeckExport.mockResolvedValue(job({ state: 'done', progress: 1, note: 'no a.png' }));
+    await runDeckExport('m1', 'demo', 'pptx');
+    expect(toast).toHaveBeenLastCalledWith('next.deck.menu.exportNote', { description: 'no a.png' });
+    await runDeckExport('m1', 'demo', 'pptx', { quiet: true });
+    expect(toast).toHaveBeenCalledTimes(2);
+  });
+
   it('asks for the guests copy of a PDF and for a recording of a video', async () => {
     api.startDeckExport.mockResolvedValue(job({ state: 'done', progress: 1 }));
     await runDeckExport('m1', 'demo', 'pdf', { publish: true });

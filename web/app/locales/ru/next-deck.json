@@ -125,6 +125,7 @@
   "next.deck.menu.asGuest": "Как видит гость",
   "next.deck.menu.chatNotes": "Чат и заметки",
   "next.deck.menu.download": "Скачать",
+  "next.deck.menu.exportNote": "Файл готов, но не всё в нём как на доске",
   "next.deck.menu.failed": "Не получилось собрать файл",
   "next.deck.menu.html": "HTML одним файлом",
   "next.deck.menu.htmlHint": "Работает без интернета, открывается в Figma",

@@ -256,6 +256,8 @@ export interface IDeckExportJob {
   file: string | null;
   /** Worded for the person. */
   error: string | null;
+  /** What a finished file goes without (a picture that did not load), worded for the person. */
+  note?: string;
   at: string;
 }
 

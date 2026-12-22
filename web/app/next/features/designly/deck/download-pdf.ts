@@ -64,6 +64,7 @@ export const downloadPdf = async (
     const name = pdfName(disposition);
     saveBlob(file, name);
     toast(t('next.deck.menu.pdfDownload'), { tone: 'success', description: name });
+    if (job.note) toast(t('next.deck.menu.exportNote'), { description: job.note });
   } catch (error) {
     toast(t('next.deck.menu.pdfFailed'), {
       tone: 'error',

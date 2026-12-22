@@ -126,6 +126,7 @@ export const runDeckExport = async (
     if (opts.download !== false && format !== DECK_EXPORT.mp4 && !opts.quiet) {
       downloadDeckFile(deckExportHref(m, artifact, done.id));
     }
+    if (done.note && !opts.quiet) toast(t('next.deck.menu.exportNote'), { description: done.note });
     return done;
   } catch (error) {
     if (!opts.signal?.aborted && !opts.quiet) {

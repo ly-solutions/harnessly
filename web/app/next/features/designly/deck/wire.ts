@@ -231,6 +231,7 @@ export const readDeckExportJob = (v: unknown): IDeckExportJob | null => {
   const id = text(v.id, 64);
   const format = typeof v.format === 'string' ? v.format : '';
   if (id === '' || !(Object.values(DECK_EXPORT) as string[]).includes(format)) return null;
+  const note = textOrNull(v.note, 1000);
   return {
     id,
     format: format as IDeckExportJob['format'],
@@ -238,6 +239,7 @@ export const readDeckExportJob = (v: unknown): IDeckExportJob | null => {
     progress: Math.min(1, Math.max(0, num(v.progress))),
     file: textOrNull(v.file, 200),
     error: textOrNull(v.error, 400),
+    ...(note ? { note } : {}),
     at: text(v.at, 40),
   };
 };

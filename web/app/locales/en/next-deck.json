@@ -119,6 +119,7 @@
   "next.deck.menu.asGuest": "How a guest sees it",
   "next.deck.menu.chatNotes": "Chat and notes",
   "next.deck.menu.download": "Download",
+  "next.deck.menu.exportNote": "The file is ready, but not all of it is as on the board",
   "next.deck.menu.failed": "Could not build the file",
   "next.deck.menu.html": "HTML in one file",
   "next.deck.menu.htmlHint": "Works offline, opens in Figma",

@@ -51,6 +51,8 @@ export type TPptxRun =
       italic: boolean;
       underline: boolean;
       strike: boolean;
+      /** Letter spacing, px. */
+      spacing: number;
       color: string;
       font: string | null;
       href: string | null;
@@ -103,6 +105,7 @@ export type TPptxShape =
       box: IPptxBox;
       path: string;
       crop: { l: number; t: number; r: number; b: number };
+      radius: number;
     }
   | { kind: 'line'; name: string; box: IPptxBox; line: IPptxLine }
   | {
@@ -584,6 +587,7 @@ const readParagraphs = (body: Element, scope: ITextScope): IPptxParagraph[] => {
           italic: flag('i'),
           underline: Boolean(underlined && underlined !== 'none'),
           strike: Boolean(struck && struck !== 'noStrike'),
+          spacing: ((runProp(rPr, (e) => num(e, 'spc')) ?? 0) / 100) * PT_PX * scope.scale,
           color,
           font: fontName(
             runProp(rPr, (e) => inA(e, 'latin')?.getAttribute('typeface')),
@@ -648,6 +652,12 @@ const readParagraphs = (body: Element, scope: ITextScope): IPptxParagraph[] => {
         runs,
       };
     });
+};
+
+/** The corner of a rounded shape, of 100000 of its shorter side. */
+const cornerOf = (preset: Element | null): number => {
+  const adjust = inA(inA(preset, 'avLst'), 'gd')?.getAttribute('fmla');
+  return adjust?.startsWith('val ') ? Number(adjust.slice(4)) : 16667;
 };
 
 const readBodyProps = (shape: Element, chain: readonly (Element | null)[]) => {
@@ -778,8 +788,7 @@ const readShapes = (
     const body = inP(shape, 'txBody');
     const props = readBodyProps(shape, chain);
     const custom = inA(spPr, 'custGeom');
-    const adjust = inA(inA(preset, 'avLst'), 'gd')?.getAttribute('fmla');
-    const adjusted = adjust?.startsWith('val ') ? Number(adjust.slice(4)) : 16667;
+    const adjusted = cornerOf(preset);
     const text: IPptxText | null = body
       ? {
           anchor: props.anchor,
@@ -810,13 +819,17 @@ const readShapes = (
     const box = xfrm ? boxOfXfrm(xfrm) : null;
     if (!path || !box) return;
     const rect = inA(fill, 'srcRect');
+    const placed = map(box);
+    const preset = inA(inP(picture, 'spPr'), 'prstGeom');
+    const corner = preset?.getAttribute('prst') === 'roundRect' ? cornerOf(preset) : 0;
     const side = (name: string) => (num(rect, name) ?? 0) / 100000;
     out.push({
       kind: 'picture',
       name: nameOf(picture),
-      box: map(box),
+      box: placed,
       path,
       crop: { l: side('l'), t: side('t'), r: side('r'), b: side('b') },
+      radius: (Math.min(placed.w, placed.h) * corner) / 100000,
     });
   };
 
