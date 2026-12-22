@@ -16,10 +16,13 @@ SHOW THINGS TO THE PERSON
   harnessly status                  what you asked the pane for, what the person has seen, what the pane shows
 
   <target> is one of:
-    https://<docs host>/a/<slug>    a published document        (a link you got from the artifacts CLI)
+    https://<hub>/agents/docs/<slug>, https://<docs host>/a/<slug>
+                                    a published document        (the address harnessly docs publish printed)
+    <slug>                          a document published from this machine, by its name in that address
     https://<boards host>/b/<slug>?k=<key>   a board            (a link you got from the boards helper)
     4400, localhost:4400/path       a dev server on this machine, in the pane's browser
-    /home/me/work/report.md         a file (relative paths are taken from the current folder)
+    /home/me/work/screenshot.png    a file that is there (relative paths are taken from the current folder). Where the
+                                    hub keeps documents, publish a text for the person and open its address
     https://<host>/<group>/<project>/-/merge_requests/12   a merge request or commit with its diff (GitLab)
     https://github.com/<owner>/<repo>/pull/12   a pull request, commit or issue (GitHub), same tab
     PROJ-123                        a tracker task, when the deployment has a tracker
@@ -30,8 +33,7 @@ SHOW THINGS TO THE PERSON
   harnessly deliver <path> [--title T]  hand a file to the person (zip, docx, pdf, md ...): a card in the chat that
                                     opens it on the right and downloads it. Only files the person asked to receive.
 
-  Documents and boards you publish usually open by themselves once your answer names their address; use open
-  for everything else, or when the person asks to see something again.
+  A document or a board you publish waits in the pane behind a dot by itself; open brings it to the front.
 
 TABS OF THIS WORKSPACE
   harnessly workspaces              list workspaces (id, name, folders)
@@ -140,6 +142,9 @@ DOCUMENTATION (harnessly's own and this team's: how it works, how to use it, how
   harnessly docs read SECTION/PAGE  print a page
   harnessly docs add SECTION/PAGE [FILE|-] [--title T] [--picture FILE]...
                                     write a page into this machine's own docs; it shows on the /help page at once
+  harnessly docs publish FILE.md|FILE.html [--title T] [--slug SLUG]
+                                    make a report, a plan, an analysis for the person a document of the Documents app;
+                                    prints its address: open it and give it in the answer. The file is only the source
   harnessly docs help               every option
 
 APPS (an app is a Claude Code plugin plus harnessly/app.json: instructions, skills, MCP, views; turned on per chat)
@@ -411,15 +416,20 @@ Open something in the right pane of your conversation. The request is kept with 
 person's page is closed, and the pane opens it when they come back, on any device. A tab the person closed stays
 closed: each request opens once.
 
-  harnessly open https://docs.example.com/a/release-plan          a document
+  harnessly open https://hub.example.com/agents/docs/release-plan a document, by the address its publication printed
   harnessly open 'https://boards.example.com/b/arch?k=abc123'      a board
   harnessly open 4400                                              a dev server of this machine (localhost:4400)
-  harnessly open ./report.md                                       a file (a page and markdown open rendered)
+  harnessly open ./screenshot.png                                  a file
+  harnessly open files ./notes.md                                  exactly this local file (a page and markdown open
+                                                                   rendered)
   harnessly open <library>/<id>/project/Main.dc.html               a board: the design's tab, on that board
   harnessly open changes /home/me/work/repo                        the changes tab for a folder
   harnessly open design landing                                    a design of this machine's library (its id,
                                                                    its folder or a file in it, or its title)
   harnessly open files                                             a tab by kind, no target
+
+Where the hub keeps documents, a report, a plan or an analysis for the person is one: harnessly docs publish FILE, then
+open the address it prints. A target that is neither an address, a file nor a published document is refused.
 
 HTTP(S) sites can open in the native pane when the person views this conversation in Harnessly for Mac.
 The web pane opens workspace documents and boards, machine ports and feature stands.

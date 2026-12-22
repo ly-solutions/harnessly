@@ -27,8 +27,9 @@ const docsUsage = `harnessly docs - the documentation of harnessly and of this m
   harnessly docs publish FILE.md|FILE.html [--title T] [--slug SLUG] [--note N] [--public]
                                            publish a document for the person into the Documents app through the hub:
                                            it gets an owner, a space and a place in the list. --slug writes a new
-                                           version of the same document. Prints the document's address. Without a hub
-                                           it says so; then (and only then) use "artifacts publish".
+                                           version of the same document. Prints the document's address first (--json:
+                                           "url"); open it with "harnessly open" and give it in the answer. Without a
+                                           hub it says so and names the other way, when this machine has one.
   harnessly docs path                      the folders of this machine's own docs (HARNESSLY_DOCS_DIR, else <data>/docs);
                                            add writes into the first
 

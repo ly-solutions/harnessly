@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/agent"
+	"github.com/ly-solutions/harnessly/internal/docsreader"
 )
 
 // `harnessly docs publish`: a document for the person goes through the machine agent's loopback /docs/publish to the
@@ -19,8 +20,13 @@ import (
 
 var docTitleRe = regexp.MustCompile(`(?m)^#\s+(.+?)\s*$`)
 
-const docsNoHub = "there is no hub on this machine, so the document cannot go into the Documents app. " +
-	"Fallback (the document will not be listed there): artifacts publish --file FILE --title \"…\""
+// docsElsewhere is the way past the hub, named only on a machine that has it: the documents service's own command.
+func (c *cli) docsElsewhere() string {
+	if strings.TrimSpace(c.env.Getenv("ARTIFACTS_URL")) == "" {
+		return "Keep the file and give its text in the answer: there is no address to share"
+	}
+	return "Fallback (the document will not be listed there): artifacts publish --file FILE --title \"…\""
+}
 
 func (c *cli) docsPublish(a docsArgs) error {
 	if len(a.pos) != 1 {
@@ -67,12 +73,13 @@ func (c *cli) docsPublish(a docsArgs) error {
 	if err != nil {
 		return err
 	}
+	address := c.docAddress(out)
 	if c.json {
-		c.printRaw(raw)
+		c.printRaw(withURL(raw, address))
 		return nil
 	}
-	if base := c.docsBase(); base != "" {
-		c.out("%s/a/%s\n", base, out.Slug)
+	if address != "" {
+		c.out("%s\n", address)
 	}
 	if out.PublicURL != "" {
 		c.out("%s\n", out.PublicURL)
@@ -82,14 +89,62 @@ func (c *cli) docsPublish(a docsArgs) error {
 		verb = "published"
 	}
 	c.out("%s %s, version %d (in the Documents app)\n", verb, out.Slug, out.Version)
+	if address == "" {
+		c.out("this machine does not know its hub's address, so there is no link: the document is in the hub's Documents app\n")
+		return nil
+	}
+	c.out("show it in the pane: harnessly open %s\n", address)
 	return nil
+}
+
+// docAddress is where a published document is read, as the pane and the chat's card know it. The hub's own word comes
+// first; an older hub says none, and then it is the documents host this machine was given, or the reader on the address
+// the machine reaches its hub at. "" when the machine knows neither.
+func (c *cli) docAddress(d sentDoc) string {
+	if d.URL != "" {
+		return d.URL
+	}
+	return c.slugAddress(d.Slug)
+}
+
+func (c *cli) slugAddress(slug string) string {
+	if r := docsreader.FromEnv(c.env.Getenv); r.Told() {
+		return r.URL(slug)
+	}
+	if base := c.docsBase(); base != "" {
+		return base + "/a/" + slug
+	}
+	// An observe link keeps its state in a folder of its own (cmd/runtime/hub_links.go).
+	for _, dir := range []string{c.dataDir(), filepath.Join(c.dataDir(), "hub")} {
+		if s, err := agent.ReadLinkState(agent.LinkStatePath(dir)); err == nil {
+			if at := docsreader.Of(docsreader.Address(s.HubURL)).URL(slug); at != "" {
+				return at
+			}
+		}
+	}
+	return ""
+}
+
+// withURL puts the address into the hub's record when the hub, an older one, did not.
+func withURL(raw json.RawMessage, address string) json.RawMessage {
+	var rec map[string]any
+	if address == "" || json.Unmarshal(raw, &rec) != nil || rec["url"] == address {
+		return raw
+	}
+	rec["url"] = address
+	if out, err := json.Marshal(rec); err == nil {
+		return out
+	}
+	return raw
 }
 
 // sentDoc is the hub's record of a published document.
 type sentDoc struct {
-	Slug      string `json:"slug"`
-	Version   int    `json:"version"`
-	Created   bool   `json:"created"`
+	Slug    string `json:"slug"`
+	Version int    `json:"version"`
+	Created bool   `json:"created"`
+	// URL is where the hub shows it; "" from an older hub.
+	URL       string `json:"url"`
 	PublicURL string `json:"publicUrl"`
 }
 
@@ -97,7 +152,7 @@ type sentDoc struct {
 func (c *cli) sendDoc(body map[string]any) (out sentDoc, raw json.RawMessage, err error) {
 	status, resp, err := agent.CallLocal(c.env.Client, c.dataDir(), c.env.Getenv("RUNTIME_AGENT_TOKEN_HEADER"), "/docs/publish", body, 70*time.Second)
 	if errors.Is(err, agent.ErrNoAgent) {
-		return out, nil, fail("%s", docsNoHub)
+		return out, nil, fail("there is no hub on this machine, so the document cannot go into the Documents app. %s", c.docsElsewhere())
 	}
 	if err != nil {
 		return out, nil, fail("the document did not go to the hub: %v", err)
@@ -111,7 +166,7 @@ func (c *cli) sendDoc(body map[string]any) (out sentDoc, raw json.RawMessage, er
 		return out, nil, fail("the document holds a secret (%s) on line %d; remove it and publish again", s.Kind, s.Line)
 	}
 	if status == http.StatusServiceUnavailable {
-		return out, nil, fail("the hub does not take documents now (503): %s. If it stays so, %s", errText(resp), docsNoHub)
+		return out, nil, fail("the hub does not take documents now (503): %s. Try again in a minute. If it stays so: %s", errText(resp), c.docsElsewhere())
 	}
 	if status != http.StatusOK {
 		return out, nil, apiError(status, resp)
@@ -125,7 +180,7 @@ func (c *cli) sendDoc(body map[string]any) (out sentDoc, raw json.RawMessage, er
 		return out, nil, fail("the hub answered unexpectedly")
 	}
 	if ans.Status == http.StatusServiceUnavailable {
-		return out, nil, fail("the hub does not keep documents (503): %s. %s", errText(ans.Body), docsNoHub)
+		return out, nil, fail("the hub did not take the document (503): %s. %s", errText(ans.Body), c.docsElsewhere())
 	}
 	if ans.Status != http.StatusOK {
 		return out, nil, apiError(ans.Status, ans.Body)

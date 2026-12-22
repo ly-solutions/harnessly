@@ -276,15 +276,15 @@ func readDotDocument(v map[string]string, runID string) (doc dotReportDoc, probl
 // a read-only run may make: the text comes in the report's own arguments, so the run needs no right to write files or
 // run anything else.
 func (c *cli) publishDotDocument(doc dotReportDoc) (map[string]any, error) {
-	base := c.docsBase()
-	if base == "" {
-		return nil, fail("this machine has no documents: send the report without --doc-*")
-	}
 	out, _, err := c.sendDoc(map[string]any{"title": doc.title, "format": doc.format, "content": doc.content, "visibility": "private"})
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"kind": "doc", "title": doc.title, "url": base + "/a/" + out.Slug}, nil
+	address := c.docAddress(out)
+	if address == "" {
+		return nil, fail("the document %s is published, but this machine does not know its address: send the report without --doc-*", out.Slug)
+	}
+	return map[string]any{"kind": "doc", "title": doc.title, "url": address}, nil
 }
 
 func (c *cli) dotReport(args []string) error {

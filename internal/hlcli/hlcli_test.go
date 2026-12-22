@@ -175,6 +175,10 @@ func runWith(t *testing.T, home string, env map[string]string, session string, a
 
 func TestOpenSendsTheDetectedTabFromTheOwnSession(t *testing.T) {
 	f := newFake(t)
+	report := filepath.Join(t.TempDir(), "report.md")
+	if err := os.WriteFile(report, []byte("# Report\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	cases := []struct {
 		arg, tab, target string
 	}{
@@ -190,8 +194,7 @@ func TestOpenSendsTheDetectedTabFromTheOwnSession(t *testing.T) {
 		{"PROJ-123", "task", "PROJ-123"},
 		{"app:acme.cashback", "app", "acme.cashback"},
 		{"app:acme.cashback/main", "app", "acme.cashback/main"},
-		{"/home/a/work/report.md", "files", "/home/a/work/report.md"},
-		{"notes/todo.md", "files", "/home/a/work/notes/todo.md"},
+		{report, "files", report},
 	}
 	for _, c := range cases {
 		r := f.run(t, "hs-me", "open", c.arg)
@@ -209,6 +212,64 @@ func TestOpenSendsTheDetectedTabFromTheOwnSession(t *testing.T) {
 		if !strings.Contains(r.out, "opened for the person") {
 			t.Errorf("%s: output %q", c.arg, r.out)
 		}
+	}
+}
+
+// A word that is no address is a file, or a document published from this machine; what is neither is refused, not kept as
+// a tab of a file that is not there.
+func TestOpenOfAWord(t *testing.T) {
+	f := newFake(t)
+	home := t.TempDir()
+	env := map[string]string{"HARNESSLY_URL": f.srv.URL, "HARNESSLY_CLI_TOKEN": f.token}
+	data := filepath.Join(home, ".harnessly")
+	if err := os.MkdirAll(data, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name, text string) {
+		if err := os.WriteFile(filepath.Join(data, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("published-docs.json", `[{"slug":"plan-x1","url":"https://hub.example.com/agents/docs/plan-x1","at":1},{"slug":"old-x2","at":1}]`)
+	write("agent-link.json", `{"hubUrl":"https://hub.example.com"}`)
+	for _, args := range [][]string{{"plan-x1"}, {"artifacts", "plan-x1"}, {"old-x2"}} {
+		slug := args[len(args)-1]
+		r := runWith(t, home, env, "hs-me", append([]string{"open"}, args...)...)
+		cmd, _ := f.last().Body["command"].(map[string]any)
+		if r.code != 0 || cmd["tab"] != "artifacts" || cmd["target"] != "https://hub.example.com/agents/docs/"+slug {
+			t.Errorf("%v: %d %s sent %v", args, r.code, r.errs, cmd)
+		}
+	}
+	calls := len(f.calls)
+	for _, args := range [][]string{{"no-such-doc"}, {"notes/none.md"}, {"files", "notes/none.md"}} {
+		r := runWith(t, home, env, "hs-me", append([]string{"open"}, args...)...)
+		if r.code == 0 || !strings.Contains(r.errs, "there is no file /home/a/work/") {
+			t.Errorf("%v: %d %q", args, r.code, r.errs)
+		}
+	}
+	if len(f.calls) != calls {
+		t.Errorf("a target that is nothing reached the runtime: %+v", f.last())
+	}
+}
+
+// Only a file named by its path alone asks for the word on publishing: `open files PATH` is about the file.
+func TestOpenAsksForTheHintOfABareFile(t *testing.T) {
+	f := newFake(t)
+	report := filepath.Join(t.TempDir(), "report.md")
+	if err := os.WriteFile(report, []byte("# Report\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if r := f.run(t, "hs-me", "open", report); r.code != 0 || f.last().Body["hint"] != true {
+		t.Errorf("bare: %+v %s", f.last(), r.errs)
+	}
+	if r := f.run(t, "hs-me", "open", "files", report); r.code != 0 || f.last().Body["hint"] != nil {
+		t.Errorf("open files: %+v %s", f.last(), r.errs)
+	}
+	var out bytes.Buffer
+	c := &cli{env: Env{Stdout: &out}}
+	c.printPane([]byte(`{"ok":true,"message":"opened","hint":"publish it"}`))
+	if out.String() != "opened\npublish it\n" {
+		t.Errorf("printed %q", out.String())
 	}
 }
 

@@ -98,6 +98,65 @@ func TestDocsPublishAddressFromTheDocsHost(t *testing.T) {
 	}
 }
 
+// With no documents host on the machine the address is the hub's own answer; an older hub gives none, and then it is the
+// reader on the address this machine reaches its hub at. The one who reads --json gets it too.
+func TestDocsPublishAlwaysHasTheHubsAddress(t *testing.T) {
+	const address = "https://hub.example.com/agents/docs/plan-k3x9"
+	for name, tc := range map[string]struct{ answer, link, artifacts, reader, want string }{
+		"the hub's word":            {`"url":"` + address + `",`, "", "", "", address},
+		"over the machine's host":   {`"url":"` + address + `",`, "", "https://docs.example.test", "", address},
+		"an older hub":              {"", "agent-link.json", "", "", address},
+		"an older hub, observed":    {"", "hub/agent-link.json", "", "", address},
+		"an older hub and its host": {"", "agent-link.json", "https://docs.example.test", "", "https://docs.example.test/a/plan-k3x9"},
+		"set by hand":               {"", "agent-link.json", "https://docs.example.test", "https://pub.example.com/agents/docs/", "https://pub.example.com/agents/docs/plan-k3x9"},
+		"nothing known":             {"", "", "", "", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, out, dir := publishCLI(t, func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte(`{"status":200,"body":{"slug":"plan-k3x9",` + tc.answer + `"version":1,"created":true}}`))
+			})
+			env := map[string]string{"HARNESSLY_DATA_DIR": dir, "ARTIFACTS_URL": tc.artifacts, "RUNTIME_HUB_DOCS_URL": tc.reader}
+			c.env.Getenv = func(k string) string { return env[k] }
+			_ = os.WriteFile(filepath.Join(dir, "plan.md"), []byte("# Plan\n"), 0o600)
+			if tc.link != "" {
+				_ = os.MkdirAll(filepath.Join(dir, "hub"), 0o700)
+				_ = os.WriteFile(filepath.Join(dir, tc.link), []byte(`{"hubUrl":"https://hub.example.com/"}`), 0o600)
+			}
+			if err := c.run([]string{"docs", "publish", "plan.md"}); err != nil {
+				t.Fatal(err)
+			}
+			if tc.want == "" {
+				if strings.Contains(out.String(), "://") || !strings.Contains(out.String(), "does not know its hub's address") {
+					t.Fatalf("out: %q", out)
+				}
+			} else if !strings.HasPrefix(out.String(), tc.want+"\n") || !strings.HasSuffix(out.String(), "harnessly open "+tc.want+"\n") {
+				t.Fatalf("out: %q", out)
+			}
+			out.Reset()
+			if err := c.run([]string{"docs", "publish", "plan.md", "--json"}); err != nil {
+				t.Fatal(err)
+			}
+			var got map[string]any
+			if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+				t.Fatal(err, out)
+			}
+			if u, _ := got["url"].(string); u != tc.want || got["slug"] != "plan-k3x9" {
+				t.Fatalf("--json: %v", got)
+			}
+		})
+	}
+}
+
+// Without the documents service there is no `artifacts` command to send the agent to.
+func TestDocsPublishNamesNoCommandTheMachineLacks(t *testing.T) {
+	c, _, dir := publishCLI(t, nil)
+	c.env.Getenv = func(k string) string { return map[string]string{"HARNESSLY_DATA_DIR": dir}[k] }
+	_ = os.WriteFile(filepath.Join(dir, "a.md"), []byte("# A\n"), 0o600)
+	if err := c.run([]string{"docs", "publish", "a.md"}); err == nil || strings.Contains(err.Error(), "artifacts") || !strings.Contains(err.Error(), "no hub") {
+		t.Fatalf("%v", err)
+	}
+}
+
 // A run of Metis hands a prepared document over with its report: only the person sees it, and the report carries its card.
 func TestDotDocumentIsPrivate(t *testing.T) {
 	var got map[string]any
