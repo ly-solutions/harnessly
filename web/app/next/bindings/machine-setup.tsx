@@ -1,7 +1,7 @@
 // The start page's «Настройка машины»: how the team's environment list is set up on the machine a new chat
 // starts on, read every few seconds while the page is visible, with «Повторить» and «Открыть сейф». A card that was
-// hidden stays hidden until the list changes (a tool that got installed only makes it shorter); a card goes away, fading,
-// once everything is done.
+// hidden stays hidden on that machine until its list changes (a tool that got installed only makes it shorter); a card
+// goes away, fading, once everything is done.
 import { useEffect, useEffectEvent, useMemo, useState } from 'react';
 import { pageClock } from '@/next/core/clock';
 import {
@@ -31,16 +31,24 @@ export const DONE_SHOWN_MS = 4000;
 const EXIT_MS = 240;
 const HIDDEN_KEY = 'hx.setup.hidden';
 
-const readHidden = (): string => {
+/** The hash each machine's card was hidden at, by the machine's id. */
+type THidden = Readonly<Record<string, string>>;
+
+const readHidden = (): THidden => {
   try {
-    return localStorage.getItem(HIDDEN_KEY) ?? '';
+    const kept: unknown = JSON.parse(localStorage.getItem(HIDDEN_KEY) ?? '{}');
+    if (typeof kept !== 'object' || kept === null) return {};
+    return Object.fromEntries(
+      Object.entries(kept).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
+    );
   } catch {
-    return '';
+    // Nothing readable: an older page kept one bare hash, of no machine in particular.
+    return {};
   }
 };
-const writeHidden = (hash: string) => {
+const writeHidden = (machine: MachineId, hash: string) => {
   try {
-    localStorage.setItem(HIDDEN_KEY, hash);
+    localStorage.setItem(HIDDEN_KEY, JSON.stringify({ ...readHidden(), [machine]: hash }));
   } catch {
     // A private window: the card is hidden for this page only.
   }
@@ -61,7 +69,13 @@ export const MachineSetup = ({
   onOpenSafe: () => void;
 }) => {
   const [seen, setSeen] = useState<ISeen | null>(null);
-  const [hidden, setHidden] = useState(readHidden);
+  const [hiddenAll, setHiddenAll] = useState(readHidden);
+  const hiddenOn = (m: MachineId | null) => (m ? hiddenAll[m] : undefined) ?? '';
+  const hidden = hiddenOn(machine);
+  const hideAt = (m: MachineId, hash: string) => {
+    writeHidden(m, hash);
+    setHiddenAll((all) => ({ ...all, [m]: hash }));
+  };
   const [picked, setPicked] = useState<number | null>(null);
   // The failed step the person pressed: the line shows its error.
   const [focus, setFocus] = useState<string | null>(null);
@@ -71,6 +85,12 @@ export const MachineSetup = ({
   // A change the person made: look again now, not at the next tick.
   const [nudge, setNudge] = useState(0);
 
+  // A tool that got installed leaves what the person hid: when it breaks later, that is news.
+  const forgetInstalled = useEffectEvent((m: MachineId, hash: string) => {
+    const at = hiddenOn(m);
+    if (at !== hash && staysHidden(at, hash)) hideAt(m, hash);
+  });
+
   const look = useEffectEvent(async (m: MachineId) => {
     // The base package is read beside the hub's list: a runtime without it (older) answers 404 and is left out.
     const [res, baseRes] = await Promise.all([loadSetup(m), loadBase(m)]);
@@ -79,6 +99,7 @@ export const MachineSetup = ({
     if (base) setProxy(base.proxy);
     const view = withBase(setup, base);
     if (!view) return;
+    forgetInstalled(m, view.hash);
     setSeen((now) => {
       const same = now?.machine === m && now.view.hash === view.hash;
       const wasOpen = same ? now.wasOpen || !view.done : !view.done;
@@ -214,9 +235,7 @@ export const MachineSetup = ({
       onProxy={sendProxy}
       proxy={proxy}
       onHide={() => {
-        if (!view) return;
-        writeHidden(view.hash);
-        setHidden(view.hash);
+        if (view && machine) hideAt(machine, view.hash);
       }}
     />
   );
