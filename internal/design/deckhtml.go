@@ -363,16 +363,8 @@ func runDeckHTML(ctx context.Context, run DeckExportRun) error {
 	if err != nil {
 		return err
 	}
-	sh, done, err := run.L.exportShooter(ctx, run.Artifact)
-	if err != nil {
-		return err
-	}
-	defer done()
-	tab, err := sh.tab()
-	if err != nil {
-		return err
-	}
-	defer tab.close()
+	st := run.stage(ctx)
+	defer st.close()
 	title := ""
 	if a := run.L.ReadArtifact(run.Artifact); a != nil {
 		title = a.Title
@@ -393,13 +385,19 @@ func runDeckHTML(ctx context.Context, run DeckExportRun) error {
 		return err
 	}
 	script := deckSnapshot()
+	take := func(i int) (page string, err error) {
+		sl := &slides[i]
+		err = run.slide(st, i, len(slides), sl.Title, func(tab *deckTab) (err error) {
+			if err = run.show(ctx, tab, sl, 1); err == nil {
+				page, err = takeSnapshot(tab, *sl, script, run)
+			}
+			return err
+		})
+		return page, err
+	}
 	// One board is its page itself, as a browser would save it: no viewer around it.
 	if run.Board != "" {
-		sl := slides[0]
-		if err := run.show(ctx, tab, &sl, 1); err != nil {
-			return err
-		}
-		page, err := takeSnapshot(tab, sl, script, run)
+		page, err := take(0)
 		if err != nil {
 			return err
 		}
@@ -414,19 +412,16 @@ func runDeckHTML(ctx context.Context, run DeckExportRun) error {
 	if err := write(deckViewerOpen(title)); err != nil {
 		return err
 	}
-	for i, sl := range slides {
+	for i := range slides {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := run.show(ctx, tab, &sl, 1); err != nil {
-			return err
-		}
-		page, err := takeSnapshot(tab, sl, script, run)
+		page, err := take(i)
 		if err != nil {
 			return err
 		}
 		// The size counted is the escaped one, which is what lands in the file.
-		if err := write(deckFrame(sl, page)); err != nil {
+		if err := write(deckFrame(slides[i], page)); err != nil {
 			return err
 		}
 		run.Progress(0.95 * float64(i+1) / float64(len(slides)))

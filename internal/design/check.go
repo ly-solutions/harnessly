@@ -251,6 +251,14 @@ func (l *Library) launchBrowser(bin string) (*browser, error) {
 	return b, nil
 }
 
+// kill ends the browser at once, with every call that waits for it; close is still due.
+func (b *browser) kill(why error) {
+	b.cdp.close(why)
+	if b.cmd != nil && b.cmd.Process != nil {
+		_ = b.cmd.Process.Kill()
+	}
+}
+
 func (b *browser) close() {
 	done := make(chan struct{})
 	go func() {
@@ -261,7 +269,7 @@ func (b *browser) close() {
 	case <-done:
 	case <-time.After(3 * time.Second):
 	}
-	b.cdp.close(fmt.Errorf("CDP closed"))
+	b.cdp.close(errCDPClosed)
 	select {
 	case <-b.exited:
 	case <-time.After(3 * time.Second):

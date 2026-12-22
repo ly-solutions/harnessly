@@ -720,21 +720,250 @@ func pointInAnyVideo(x, y float64, vids []pptxVideo, scale float64) bool {
 	return false
 }
 
+// pptxDrawn is what a slide gives the file.
+type pptxDrawn struct {
+	slide  pptxSlide
+	faces  []deckFontFaceDOM
+	runs   []pptxRun // the words of the slide: which fonts it shows
+	losses pptxLosses
+}
+
+// pptxSlide draws the i-th slide for a file whose slides are deckW by deckH.
+func (run DeckExportRun) pptxSlide(ctx context.Context, tab *deckTab, slides []deckSlideSrc, i int, deckW, deckH float64) (out pptxDrawn, err error) {
+	sl := slides[i]
+	if err := run.show(ctx, tab, &sl, deckScale(sl.W)); err != nil {
+		return out, err
+	}
+	// A slide of another size than the first is shown whole in the first's: its boxes are scaled and moved to it.
+	k := min(deckW/float64(sl.W), deckH/float64(sl.H))
+	dx, dy := (deckW-float64(sl.W)*k)/2, (deckH-float64(sl.H)*k)/2
+	banded := dx > 1 || dy > 1
+	ps := pptxSlide{Title: sl.Title, Notes: sl.Notes}
+
+	// 1. Read slide transition.
+	if trVal, err := tab.eval(deckSlideTransition); err == nil {
+		if tr, ok := trVal.(string); ok {
+			if ps.Transition = validSlideTransition(tr); ps.Transition == "" {
+				ps.Transition = "quick"
+			}
+		}
+	}
+
+	// 2. Collect @font-face declarations for font embedding.
+	if fv, err := tab.eval(fmt.Sprintf(deckMeasureFonts, jsJSON(deckOpenFonts))); err == nil {
+		var faces []deckFontFaceDOM
+		if fRaw, _ := fv.(string); json.Unmarshal([]byte(fRaw), &faces) == nil {
+			out.faces = append(out.faces, faces...)
+		}
+	}
+
+	// 3. Read how the board moves, and record what goes on without an end. That sets the slide going from its
+	//    beginning: it is opened again, at rest, with everything its clicks bring.
+	motion, err := tab.readMotion(ctx, sl, k)
+	if err != nil && ctx.Err() == nil {
+		// A board that was opened anew under the exporter's hands is played once more.
+		if err := run.show(ctx, tab, &sl, deckScale(sl.W)); err != nil {
+			return out, err
+		}
+		motion, err = tab.readMotion(ctx, sl, k)
+	}
+	if err != nil {
+		return out, fmt.Errorf("%s: %w", sl.Title, err)
+	}
+	if motion.left {
+		out.losses.videos = append(out.losses.videos, sl.Title)
+	}
+	if len(motion.tracks) > deckTracksMax {
+		motion.tracks, motion.slow = motion.tracks[:deckTracksMax], true
+	}
+	if err := run.show(ctx, tab, &sl, deckScale(sl.W)); err != nil {
+		return out, err
+	}
+	steps, err := tab.step(math.MaxInt32, true)
+	if err != nil {
+		return out, fmt.Errorf("%s: %w", sl.Title, err)
+	}
+	if len(steps) > pptxStagesMax || motion.slow {
+		out.losses.steps = append(out.losses.steps, "«"+sl.Title+"»")
+	}
+	paths := make([][]int, 0, len(motion.tracks))
+	for _, tr := range motion.tracks {
+		paths = append(paths, tr.Path)
+	}
+	there, inside := []bool{}, []int{}
+	if err := tab.evalJSON(fmt.Sprintf(deckMark, jsJSON(paths)), &there); err != nil {
+		return out, fmt.Errorf("%s: %w", sl.Title, err)
+	}
+	if err := tab.evalJSON(fmt.Sprintf(deckActorAt, jsJSON(append([][]int{}, motion.paths...))), &inside); err != nil {
+		return out, fmt.Errorf("%s: %w", sl.Title, err)
+	}
+	// come is when a shape comes in and how: with the thing it is in, or on the click it is first seen at.
+	boardW, boardH := deckW/k, deckH/k
+	come := func(actor, step int, box [4]float64) (int, *pptxEffect) {
+		if actor >= 0 && actor < len(motion.tracks) && motion.tracks[actor].Moment >= step {
+			return motion.tracks[actor].Moment, motion.tracks[actor].effect(box, boardW, boardH)
+		}
+		return step, nil
+	}
+	// ofStep is the click that a data-step of the board is.
+	ofStep := func(v int) int { return slices.Index(steps, v) + 1 }
+	animClips := motion.clips
+	for i, c := range animClips {
+		if i < len(inside) {
+			animClips[i].Step, animClips[i].Enter = come(inside[i], 0, [4]float64{c.X / k, c.Y / k, c.W / k, c.H / k})
+		}
+	}
+	ps.Videos = append(ps.Videos, animClips...)
+
+	// 4. Extract <video> elements.
+	var videos []deckVideoDOM
+	if vv, vErr := tab.eval(deckMeasureVideos); vErr == nil {
+		var vids []deckVideoDOM
+		if vRaw, _ := vv.(string); json.Unmarshal([]byte(vRaw), &vids) == nil && len(vids) > 0 {
+			for _, vd := range vids {
+				pv, reason := resolveDeckVideo(ctx, run.L, run.Artifact, sl.Path, vd, k)
+				if reason != "" {
+					if run.L.cfg.Log != nil {
+						run.L.cfg.Log("warn", "deck pptx video skipped", fmt.Errorf("%s: %s: %s", sl.Title, vd.Src, reason))
+					}
+					out.losses.videos = append(out.losses.videos, fmt.Sprintf("«%s» (%s)", sl.Title, deckFileOf(vd.Src)))
+					continue
+				}
+				pv.Step, pv.Enter = come(vd.Actor, ofStep(vd.Step), [4]float64{vd.X, vd.Y, vd.W, vd.H})
+				ps.Videos = append(ps.Videos, pv)
+				videos = append(videos, vd)
+			}
+			var away []int
+			for _, vd := range videos {
+				away = append(away, vd.Index)
+			}
+			if len(away) > 0 {
+				_, _ = tab.eval(fmt.Sprintf(deckVideosAway, jsJSON(away)))
+			}
+		}
+	}
+
+	// 5. Extract animated GIF / animated WebP images and hide them before the background screenshot.
+	if iv, iErr := tab.eval(deckMeasureAnimImages); iErr == nil {
+		var imgs []deckAnimImageDOM
+		if iRaw, _ := iv.(string); json.Unmarshal([]byte(iRaw), &imgs) == nil && len(imgs) > 0 {
+			var hideIdx []int
+			for idx, im := range imgs {
+				if pi, ok := resolveDeckAnimImage(ctx, run.L, run.Artifact, sl.Path, im, k); ok {
+					pi.Step, pi.Enter = come(im.Actor, ofStep(im.Step), [4]float64{im.X, im.Y, im.W, im.H})
+					ps.Images = append(ps.Images, pi)
+					hideIdx = append(hideIdx, idx)
+				}
+			}
+			if len(hideIdx) > 0 {
+				idsJSON, _ := json.Marshal(hideIdx)
+				_, _ = tab.eval(fmt.Sprintf(`(() => { for (const i of %s) { const el = document.querySelector('[data-tk-anim-idx="'+i+'"]'); if (el) el.style.setProperty('visibility','hidden','important'); } return true; })()`, string(idsJSON)))
+			}
+		}
+	}
+
+	// 6. Measure editable text blocks (and hide only their glyphs for the background screenshot).
+	v, err := tab.eval(deckMeasure)
+	if err != nil {
+		return out, fmt.Errorf("%s: %w", sl.Title, err)
+	}
+	raw, _ := v.(string)
+	var measured struct {
+		Blocks []deckBlock `json:"blocks"`
+		Links  []struct {
+			X, Y, W, H float64
+			Href       string
+		} `json:"links"`
+	}
+	if err := json.Unmarshal([]byte(raw), &measured); err != nil {
+		return out, fmt.Errorf("%s: %w", sl.Title, err)
+	}
+	hrefOf := func(href string) string {
+		if href == "" || safePPTXHref(href) {
+			return href
+		}
+		if to := deckPageLink(slides, sl.Path, href); to > 0 {
+			return "#" + strconv.Itoa(to)
+		}
+		return ""
+	}
+	for _, l := range measured.Links {
+		if href := hrefOf(l.Href); href != "" {
+			ps.Links = append(ps.Links, pptxLink{X: l.X * k, Y: l.Y * k, W: l.W * k, H: l.H * k, Href: href})
+		}
+	}
+
+	// 7. The picture under the slide, with what comes in and changes cut out of it.
+	taken, err := tab.takeApart(motion, there, min(len(steps), pptxStagesMax), sl, k, boardW, boardH)
+	if err != nil {
+		return out, fmt.Errorf("%s: %w", sl.Title, err)
+	}
+	ps.Picture, ps.Images = taken.base, append(taken.layers, ps.Images...)
+	// 8. What lies over a video is laid over it in the file.
+	for _, vd := range videos {
+		over, ok, err := takeOver(tab, vd.Index, vd, k)
+		if err != nil {
+			return out, fmt.Errorf("%s: %w", sl.Title, err)
+		}
+		if ok {
+			over.Step, over.Enter = come(vd.Actor, ofStep(vd.Step), [4]float64{vd.X, vd.Y, vd.W, vd.H})
+			ps.Images = append(ps.Images, over)
+		}
+	}
+	if banded {
+		out.losses.shapes = true
+		ps.At, ps.Back = [4]float64{dx, dy, float64(sl.W) * k, float64(sl.H) * k}, edgeColor(taken.base)
+	}
+
+	for _, b := range measured.Blocks {
+		// Skip text that sits inside a captured looping CSS-animation video clip so it doesn't duplicate over the video.
+		if len(animClips) > 0 && pointInAnyVideo(b.X+b.W/2, b.Y+b.H/2, animClips, k) {
+			continue
+		}
+		for _, t := range b.texts(taken.words, motion, come) {
+			if k != 1 {
+				t.X, t.Y, t.W, t.H, t.LineH, t.Indent = t.X*k, t.Y*k, t.W*k, t.H*k, t.LineH*k, t.Indent*k
+				for j := range t.Runs {
+					t.Runs[j].Size *= k
+					t.Runs[j].Spacing *= k
+					if sh := t.Runs[j].Shadow; sh != nil {
+						sh.X, sh.Y, sh.Blur = sh.X*k, sh.Y*k, sh.Blur*k
+					}
+				}
+			}
+			for j, r := range t.Runs {
+				t.Runs[j].Href = hrefOf(r.Href)
+				out.runs = append(out.runs, r)
+			}
+			ps.Texts = append(ps.Texts, t)
+		}
+	}
+	if banded {
+		for j := range ps.Texts {
+			ps.Texts[j].X, ps.Texts[j].Y = ps.Texts[j].X+dx, ps.Texts[j].Y+dy
+		}
+		for j := range ps.Images {
+			ps.Images[j].X, ps.Images[j].Y = ps.Images[j].X+dx, ps.Images[j].Y+dy
+		}
+		for j := range ps.Videos {
+			ps.Videos[j].X, ps.Videos[j].Y = ps.Videos[j].X+dx, ps.Videos[j].Y+dy
+		}
+		for j := range ps.Links {
+			ps.Links[j].X, ps.Links[j].Y = ps.Links[j].X+dx, ps.Links[j].Y+dy
+		}
+	}
+	out.slide = ps
+	return out, nil
+}
+
 func runDeckPPTX(ctx context.Context, run DeckExportRun) error {
 	slides, err := run.L.deckSlides(run.Artifact)
 	if err != nil {
 		return err
 	}
-	sh, done, err := run.L.exportShooter(ctx, run.Artifact)
-	if err != nil {
-		return err
-	}
-	defer done()
-	tab, err := sh.tab()
-	if err != nil {
-		return err
-	}
-	defer tab.close()
+	st := run.stage(ctx)
+	defer st.close()
+	st.prepare = func(tab *deckTab) error { return tab.player(ctx, slides[0]) }
 	title := ""
 	if a := run.L.ReadArtifact(run.Artifact); a != nil {
 		title = a.Title
@@ -747,244 +976,39 @@ func runDeckPPTX(ctx context.Context, run DeckExportRun) error {
 		Theme: pptxThemeFromDeck(run.L, run.Artifact),
 	}
 
-	if err := tab.player(ctx, slides[0]); err != nil {
-		return err
-	}
 	var allFontFaces []deckFontFaceDOM
 	usedFonts := pptxFontUse{}
 	var losses pptxLosses
 
-	for i, sl := range slides {
+	for i := range slides {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := run.show(ctx, tab, &sl, deckScale(sl.W)); err != nil {
+		var got pptxDrawn
+		err := run.slide(st, i, len(slides), slides[i].Title, func(tab *deckTab) (err error) {
+			got, err = run.pptxSlide(ctx, tab, slides, i, float64(deck.W), float64(deck.H))
+			return err
+		})
+		if err != nil {
 			return err
 		}
-		// A slide of another size than the first is shown whole in the first's: its boxes are scaled and moved to it.
-		k := min(float64(deck.W)/float64(sl.W), float64(deck.H)/float64(sl.H))
-		dx, dy := (float64(deck.W)-float64(sl.W)*k)/2, (float64(deck.H)-float64(sl.H)*k)/2
-		banded := dx > 1 || dy > 1
-		ps := pptxSlide{Title: sl.Title, Notes: sl.Notes}
-
-		// 1. Read slide transition.
-		if trVal, err := tab.eval(deckSlideTransition); err == nil {
-			if tr, ok := trVal.(string); ok {
-				if ps.Transition = validSlideTransition(tr); ps.Transition == "" {
-					ps.Transition = "quick"
-				}
-			}
+		allFontFaces = append(allFontFaces, got.faces...)
+		for _, r := range got.runs {
+			usedFonts.add(r)
 		}
-
-		// 2. Collect @font-face declarations for font embedding.
-		if fv, err := tab.eval(fmt.Sprintf(deckMeasureFonts, jsJSON(deckOpenFonts))); err == nil {
-			var faces []deckFontFaceDOM
-			if fRaw, _ := fv.(string); json.Unmarshal([]byte(fRaw), &faces) == nil {
-				allFontFaces = append(allFontFaces, faces...)
-			}
-		}
-
-		// 3. Read how the board moves, and record what goes on without an end. That sets the slide going from its
-		//    beginning: it is opened again, at rest, with everything its clicks bring.
-		motion, err := tab.readMotion(ctx, sl, k)
-		if err != nil && ctx.Err() == nil {
-			// A board that was opened anew under the exporter's hands is played once more.
-			if err := run.show(ctx, tab, &sl, deckScale(sl.W)); err != nil {
-				return err
-			}
-			motion, err = tab.readMotion(ctx, sl, k)
-		}
-		if err != nil {
-			return fmt.Errorf("%s: %w", sl.Title, err)
-		}
-		if motion.left {
-			losses.videos = append(losses.videos, sl.Title)
-		}
-		if len(motion.tracks) > deckTracksMax {
-			motion.tracks = motion.tracks[:deckTracksMax]
-			losses.steps = append(losses.steps, "«"+sl.Title+"»")
-		}
-		if err := run.show(ctx, tab, &sl, deckScale(sl.W)); err != nil {
-			return err
-		}
-		steps, err := tab.step(math.MaxInt32, true)
-		if err != nil {
-			return fmt.Errorf("%s: %w", sl.Title, err)
-		}
-		if len(steps) > pptxStagesMax {
-			losses.steps = append(losses.steps, "«"+sl.Title+"»")
-		}
-		paths := make([][]int, 0, len(motion.tracks))
-		for _, tr := range motion.tracks {
-			paths = append(paths, tr.Path)
-		}
-		there, inside := []bool{}, []int{}
-		if err := tab.evalJSON(fmt.Sprintf(deckMark, jsJSON(paths)), &there); err != nil {
-			return fmt.Errorf("%s: %w", sl.Title, err)
-		}
-		if err := tab.evalJSON(fmt.Sprintf(deckActorAt, jsJSON(append([][]int{}, motion.paths...))), &inside); err != nil {
-			return fmt.Errorf("%s: %w", sl.Title, err)
-		}
-		// come is when a shape comes in and how: with the thing it is in, or on the click it is first seen at.
-		boardW, boardH := float64(deck.W)/k, float64(deck.H)/k
-		come := func(actor, step int, box [4]float64) (int, *pptxEffect) {
-			if actor >= 0 && actor < len(motion.tracks) && motion.tracks[actor].Moment >= step {
-				return motion.tracks[actor].Moment, motion.tracks[actor].effect(box, boardW, boardH)
-			}
-			return step, nil
-		}
-		// ofStep is the click that a data-step of the board is.
-		ofStep := func(v int) int { return slices.Index(steps, v) + 1 }
-		animClips := motion.clips
-		for i, c := range animClips {
-			if i < len(inside) {
-				animClips[i].Step, animClips[i].Enter = come(inside[i], 0, [4]float64{c.X / k, c.Y / k, c.W / k, c.H / k})
-			}
-		}
-		ps.Videos = append(ps.Videos, animClips...)
-
-		// 4. Extract <video> elements.
-		var videos []deckVideoDOM
-		if vv, vErr := tab.eval(deckMeasureVideos); vErr == nil {
-			var vids []deckVideoDOM
-			if vRaw, _ := vv.(string); json.Unmarshal([]byte(vRaw), &vids) == nil && len(vids) > 0 {
-				for _, vd := range vids {
-					pv, reason := resolveDeckVideo(ctx, run.L, run.Artifact, sl.Path, vd, k)
-					if reason != "" {
-						if run.L.cfg.Log != nil {
-							run.L.cfg.Log("warn", "deck pptx video skipped", fmt.Errorf("%s: %s: %s", sl.Title, vd.Src, reason))
-						}
-						losses.videos = append(losses.videos, fmt.Sprintf("«%s» (%s)", sl.Title, deckFileOf(vd.Src)))
-						continue
-					}
-					pv.Step, pv.Enter = come(vd.Actor, ofStep(vd.Step), [4]float64{vd.X, vd.Y, vd.W, vd.H})
-					ps.Videos = append(ps.Videos, pv)
-					videos = append(videos, vd)
-				}
-				var away []int
-				for _, vd := range videos {
-					away = append(away, vd.Index)
-				}
-				if len(away) > 0 {
-					_, _ = tab.eval(fmt.Sprintf(deckVideosAway, jsJSON(away)))
-				}
-			}
-		}
-
-		// 5. Extract animated GIF / animated WebP images and hide them before the background screenshot.
-		if iv, iErr := tab.eval(deckMeasureAnimImages); iErr == nil {
-			var imgs []deckAnimImageDOM
-			if iRaw, _ := iv.(string); json.Unmarshal([]byte(iRaw), &imgs) == nil && len(imgs) > 0 {
-				var hideIdx []int
-				for idx, im := range imgs {
-					if pi, ok := resolveDeckAnimImage(ctx, run.L, run.Artifact, sl.Path, im, k); ok {
-						pi.Step, pi.Enter = come(im.Actor, ofStep(im.Step), [4]float64{im.X, im.Y, im.W, im.H})
-						ps.Images = append(ps.Images, pi)
-						hideIdx = append(hideIdx, idx)
-					}
-				}
-				if len(hideIdx) > 0 {
-					idsJSON, _ := json.Marshal(hideIdx)
-					_, _ = tab.eval(fmt.Sprintf(`(() => { for (const i of %s) { const el = document.querySelector('[data-tk-anim-idx="'+i+'"]'); if (el) el.style.setProperty('visibility','hidden','important'); } return true; })()`, string(idsJSON)))
-				}
-			}
-		}
-
-		// 6. Measure editable text blocks (and hide only their glyphs for the background screenshot).
-		v, err := tab.eval(deckMeasure)
-		if err != nil {
-			return fmt.Errorf("%s: %w", sl.Title, err)
-		}
-		raw, _ := v.(string)
-		var measured struct {
-			Blocks []deckBlock `json:"blocks"`
-			Links  []struct {
-				X, Y, W, H float64
-				Href       string
-			} `json:"links"`
-		}
-		if err := json.Unmarshal([]byte(raw), &measured); err != nil {
-			return fmt.Errorf("%s: %w", sl.Title, err)
-		}
-		hrefOf := func(href string) string {
-			if href == "" || safePPTXHref(href) {
-				return href
-			}
-			if to := deckPageLink(slides, sl.Path, href); to > 0 {
-				return "#" + strconv.Itoa(to)
-			}
-			return ""
-		}
-		for _, l := range measured.Links {
-			if href := hrefOf(l.Href); href != "" {
-				ps.Links = append(ps.Links, pptxLink{X: l.X * k, Y: l.Y * k, W: l.W * k, H: l.H * k, Href: href})
-			}
-		}
-
-		// 7. The picture under the slide, with what comes in and changes cut out of it.
-		taken, err := tab.takeApart(motion, there, min(len(steps), pptxStagesMax), sl, k, boardW, boardH)
-		if err != nil {
-			return fmt.Errorf("%s: %w", sl.Title, err)
-		}
-		ps.Picture, ps.Images = taken.base, append(taken.layers, ps.Images...)
-		// 8. What lies over a video is laid over it in the file.
-		for _, vd := range videos {
-			over, ok, err := takeOver(tab, vd.Index, vd, k)
-			if err != nil {
-				return fmt.Errorf("%s: %w", sl.Title, err)
-			}
-			if ok {
-				over.Step, over.Enter = come(vd.Actor, ofStep(vd.Step), [4]float64{vd.X, vd.Y, vd.W, vd.H})
-				ps.Images = append(ps.Images, over)
-			}
-		}
-		if banded {
-			losses.shapes = true
-			ps.At, ps.Back = [4]float64{dx, dy, float64(sl.W) * k, float64(sl.H) * k}, edgeColor(taken.base)
-		}
-
-		for _, b := range measured.Blocks {
-			// Skip text that sits inside a captured looping CSS-animation video clip so it doesn't duplicate over the video.
-			if len(animClips) > 0 && pointInAnyVideo(b.X+b.W/2, b.Y+b.H/2, animClips, k) {
-				continue
-			}
-			for _, t := range b.texts(taken.words, motion, come) {
-				if k != 1 {
-					t.X, t.Y, t.W, t.H, t.LineH, t.Indent = t.X*k, t.Y*k, t.W*k, t.H*k, t.LineH*k, t.Indent*k
-					for j := range t.Runs {
-						t.Runs[j].Size *= k
-						t.Runs[j].Spacing *= k
-						if sh := t.Runs[j].Shadow; sh != nil {
-							sh.X, sh.Y, sh.Blur = sh.X*k, sh.Y*k, sh.Blur*k
-						}
-					}
-				}
-				for j, r := range t.Runs {
-					t.Runs[j].Href = hrefOf(r.Href)
-					usedFonts.add(r)
-				}
-				ps.Texts = append(ps.Texts, t)
-			}
-		}
-		if banded {
-			for j := range ps.Texts {
-				ps.Texts[j].X, ps.Texts[j].Y = ps.Texts[j].X+dx, ps.Texts[j].Y+dy
-			}
-			for j := range ps.Images {
-				ps.Images[j].X, ps.Images[j].Y = ps.Images[j].X+dx, ps.Images[j].Y+dy
-			}
-			for j := range ps.Videos {
-				ps.Videos[j].X, ps.Videos[j].Y = ps.Videos[j].X+dx, ps.Videos[j].Y+dy
-			}
-			for j := range ps.Links {
-				ps.Links[j].X, ps.Links[j].Y = ps.Links[j].X+dx, ps.Links[j].Y+dy
-			}
-		}
-		deck.Slides = append(deck.Slides, ps)
+		losses.videos = append(losses.videos, got.losses.videos...)
+		losses.steps = append(losses.steps, got.losses.steps...)
+		losses.shapes = losses.shapes || got.losses.shapes
+		deck.Slides = append(deck.Slides, got.slide)
 		run.Progress(0.85 * float64(i+1) / float64(len(slides)))
 	}
 
 	// Embed all local/kit web fonts used across the slides.
+	run.at(0, 0)
+	tab, err := st.open()
+	if err != nil {
+		return err
+	}
 	tab.bringFonts(allFontFaces, usedFonts)
 	deck.Fonts, losses.fonts = buildPPTXFonts(run.L, run.Artifact, allFontFaces, usedFonts)
 	losses.tell(run, usedFonts, deck.Fonts)

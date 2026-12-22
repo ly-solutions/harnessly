@@ -27,13 +27,25 @@ type cdpReply struct {
 	err    error
 }
 
-// errCDPTimeout: the browser gave no answer in the call's time.
-var errCDPTimeout = errors.New("CDP timeout")
+var (
+	// errCDPTimeout: the browser gave no answer in the call's time.
+	errCDPTimeout = errors.New("CDP timeout")
+	// errCDPTargetGone: the page the call was for has crashed, or its tab is gone. The browser never answers such a call.
+	errCDPTargetGone = errors.New("the page crashed in the browser")
+	// errCDPClosed: the browser itself is gone.
+	errCDPClosed = errors.New("CDP closed")
+)
 
 type cdpPipe struct {
 	in io.WriteCloser
 
-	mu        sync.Mutex
+	mu sync.Mutex
+	// out is what is still to be written, in order. A browser that does not read its pipe holds up the writing alone:
+	// were the lock held over it, no call would time out, no answer would be read and the pipe could not be closed.
+	out     [][]byte
+	writing bool
+	// crashed are the sessions whose page has crashed.
+	crashed   map[string]bool
 	nextID    int
 	pending   map[int]pendingCall
 	listeners map[int]func(cdpEvent)
@@ -43,8 +55,9 @@ type cdpPipe struct {
 }
 
 type pendingCall struct {
-	method string
-	ch     chan cdpReply
+	method  string
+	ch      chan cdpReply
+	session string
 }
 
 func newCDPPipe(in io.WriteCloser, out io.Reader) *cdpPipe {
@@ -64,7 +77,7 @@ func (p *cdpPipe) read(out io.Reader) {
 			p.onMessage(raw)
 		}
 		if err != nil {
-			p.close(errors.New("CDP pipe closed"))
+			p.close(fmt.Errorf("%w: the browser went away", errCDPClosed))
 			return
 		}
 	}
@@ -79,8 +92,15 @@ func (p *cdpPipe) onMessage(raw []byte) {
 		Error     *struct{ Message string }
 		SessionID string `json:"sessionId"`
 	}
-	if json.Unmarshal(raw, &m) != nil {
-		return
+	if err := json.Unmarshal(raw, &m); err != nil {
+		// An answer that cannot be read is an error of its call, not a silence.
+		var id struct {
+			ID *float64 `json:"id"`
+		}
+		if json.Unmarshal(raw, &id) != nil || id.ID == nil {
+			return
+		}
+		m.ID, m.Error = id.ID, &struct{ Message string }{"unreadable answer: " + err.Error()}
 	}
 	if m.ID != nil {
 		p.mu.Lock()
@@ -107,6 +127,18 @@ func (p *cdpPipe) onMessage(raw []byte) {
 		m.Params = map[string]any{}
 	}
 	ev := cdpEvent{Method: m.Method, Params: m.Params, SessionID: m.SessionID}
+	switch m.Method {
+	case "Page.javascriptDialogOpening":
+		// alert(), confirm(), prompt() and beforeunload stop the page until they are answered, and nobody is there to do
+		// it: every later call to the page would wait. A question is answered no, the rest is let go.
+		kind, _ := m.Params["type"].(string)
+		p.post("Page.handleJavaScriptDialog", map[string]any{"accept": kind != "confirm" && kind != "prompt"}, m.SessionID)
+	case "Inspector.targetCrashed":
+		p.lose(m.SessionID, true)
+	case "Target.detachedFromTarget":
+		session, _ := m.Params["sessionId"].(string)
+		p.lose(session, false)
+	}
 	p.mu.Lock()
 	fns := make([]func(cdpEvent), 0, len(p.listeners))
 	for _, fn := range p.listeners {
@@ -132,30 +164,107 @@ func (p *cdpPipe) on(fn func(cdpEvent)) func() {
 	}
 }
 
-func (p *cdpPipe) send(method string, params map[string]any, session string) (map[string]any, error) {
-	p.mu.Lock()
-	if p.closed {
-		p.mu.Unlock()
-		return nil, errors.New("CDP closed: " + method)
+// lose ends the calls of a session whose page is no more: the browser drops them without an answer. It drops the later
+// calls to a crashed page too (those to a closed tab it refuses in words).
+func (p *cdpPipe) lose(session string, crashed bool) {
+	if session == "" {
+		return
 	}
-	id := p.nextID
-	p.nextID++
+	p.mu.Lock()
+	if crashed {
+		if p.crashed == nil {
+			p.crashed = map[string]bool{}
+		}
+		p.crashed[session] = true
+	} else {
+		delete(p.crashed, session)
+	}
+	var lost []pendingCall
+	for id, c := range p.pending {
+		if c.session == session {
+			lost = append(lost, c)
+			delete(p.pending, id)
+		}
+	}
+	p.mu.Unlock()
+	for _, c := range lost {
+		c.ch <- cdpReply{err: fmt.Errorf("%w: %s", errCDPTargetGone, c.method)}
+	}
+}
+
+// abandon closes a tab without waiting for it: the calls that wait for its page end now.
+func (p *cdpPipe) abandon(target, session string) {
+	p.post("Target.closeTarget", map[string]any{"targetId": target}, "")
+	p.lose(session, true)
+}
+
+// post sends a call and gives the channel of its answer; it never waits for the browser.
+func (p *cdpPipe) post(method string, params map[string]any, session string) <-chan cdpReply {
+	_, ch := p.start(method, params, session)
+	return ch
+}
+
+func (p *cdpPipe) start(method string, params map[string]any, session string) (int, <-chan cdpReply) {
 	ch := make(chan cdpReply, 1)
-	p.pending[id] = pendingCall{method: method, ch: ch}
 	if params == nil {
 		params = map[string]any{}
 	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.closed {
+		ch <- cdpReply{err: fmt.Errorf("%w: %s", errCDPClosed, method)}
+		return 0, ch
+	}
+	if p.crashed[session] {
+		if method != "Page.navigate" {
+			ch <- cdpReply{err: fmt.Errorf("%w: %s", errCDPTargetGone, method)}
+			return 0, ch
+		}
+		// A crashed tab lives again with the next page it opens.
+		delete(p.crashed, session)
+	}
+	id := p.nextID
+	p.nextID++
+	p.pending[id] = pendingCall{method: method, ch: ch, session: session}
 	msg := map[string]any{"id": id, "method": method, "params": params}
 	if session != "" {
 		msg["sessionId"] = session
 	}
 	b, _ := json.Marshal(msg)
-	_, err := p.in.Write(append(b, 0))
-	p.mu.Unlock()
-	if err != nil {
-		p.close(err)
+	p.out = append(p.out, append(b, 0))
+	if !p.writing {
+		p.writing = true
+		go p.write()
 	}
-	t := time.NewTimer(cdpCommandTimeout)
+	return id, ch
+}
+
+// write hands the browser what is to be written, in order, and ends when there is no more.
+func (p *cdpPipe) write() {
+	for {
+		p.mu.Lock()
+		if p.closed || len(p.out) == 0 {
+			p.out, p.writing = nil, false
+			p.mu.Unlock()
+			return
+		}
+		next := p.out[0]
+		p.out = p.out[1:]
+		p.mu.Unlock()
+		if _, err := p.in.Write(next); err != nil {
+			p.close(fmt.Errorf("%w: %w", errCDPClosed, err))
+		}
+	}
+}
+
+func (p *cdpPipe) send(method string, params map[string]any, session string) (map[string]any, error) {
+	return p.sendLong(method, params, session, cdpCommandTimeout)
+}
+
+// sendLong is send with a wait of its own: printing a deck takes longer than the 15 s of an ordinary call.
+func (p *cdpPipe) sendLong(method string, params map[string]any, session string, wait time.Duration) (map[string]any, error) {
+	id, ch := p.start(method, params, session)
+	t := time.NewTimer(wait)
 	defer t.Stop()
 	select {
 	case r := <-ch:

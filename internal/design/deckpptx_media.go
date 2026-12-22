@@ -590,6 +590,11 @@ func captureDeckAnimClips(ctx context.Context, tab *deckTab, scale float64) (vid
 				ok = false
 				break
 			}
+			if time.Since(began) > 2*pptxAnimClipMaxTime {
+				// The first frames promised a quicker clip.
+				ok, skipped = false, true
+				break
+			}
 			pic, err := shoot(reg, float64(f)/float64(frames)*durMs)
 			if err != nil {
 				ok = false

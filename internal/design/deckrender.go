@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/locale"
@@ -98,43 +99,6 @@ const deckFluidMax = 19000
 
 const deckPageHeight = `Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0)`
 
-// sendLong is send with a wait of its own: printing a deck takes longer than the 15 s of an ordinary call.
-func (p *cdpPipe) sendLong(method string, params map[string]any, session string, wait time.Duration) (map[string]any, error) {
-	p.mu.Lock()
-	if p.closed {
-		p.mu.Unlock()
-		return nil, errors.New("CDP closed: " + method)
-	}
-	id := p.nextID
-	p.nextID++
-	ch := make(chan cdpReply, 1)
-	p.pending[id] = pendingCall{method: method, ch: ch}
-	if params == nil {
-		params = map[string]any{}
-	}
-	msg := map[string]any{"id": id, "method": method, "params": params}
-	if session != "" {
-		msg["sessionId"] = session
-	}
-	b, _ := json.Marshal(msg)
-	_, err := p.in.Write(append(b, 0))
-	p.mu.Unlock()
-	if err != nil {
-		p.close(err)
-	}
-	t := time.NewTimer(wait)
-	defer t.Stop()
-	select {
-	case r := <-ch:
-		return r.result, r.err
-	case <-t.C:
-		p.mu.Lock()
-		delete(p.pending, id)
-		p.mu.Unlock()
-		return nil, fmt.Errorf("%w: %s", errCDPTimeout, method)
-	}
-}
-
 // deckShooter is the browser of one export.
 type deckShooter struct {
 	l        *Library
@@ -155,7 +119,7 @@ func (l *Library) exportShooter(ctx context.Context, artifact string) (sh *deckS
 	if sh, err = l.newDeckShooter(artifact); err != nil {
 		return nil, nil, err
 	}
-	stop := context.AfterFunc(ctx, func() { sh.br.cdp.close(context.Cause(ctx)) })
+	stop := context.AfterFunc(ctx, func() { sh.br.kill(context.Cause(ctx)) })
 	return sh, func() { stop(); sh.close() }, nil
 }
 
@@ -191,6 +155,10 @@ type deckTab struct {
 	framed bool
 	// net follows what the tab loads, once it is watched (decksettle.go).
 	net *deckNet
+	// wait is how long the page may leave a call unanswered (0: deckLongCall). A tab with a wait that was silent once
+	// stays so: whoever asks it again gets the same error at once (stuck), not another wait.
+	wait  time.Duration
+	stuck atomic.Pointer[error]
 }
 
 func (s *deckShooter) tab() (*deckTab, error) {
@@ -215,22 +183,50 @@ func (s *deckShooter) tab() (*deckTab, error) {
 }
 
 func (t *deckTab) close() {
+	if t.stuck.Load() != nil {
+		// A silent page may keep its tab from closing: it is told to and not waited for.
+		t.s.br.cdp.abandon(t.target, t.session)
+		return
+	}
 	_, _ = t.s.br.cdp.send("Target.closeTarget", map[string]any{"targetId": t.target}, "")
 }
 
 func (t *deckTab) call(method string, params map[string]any) (map[string]any, error) {
-	return t.s.br.cdp.send(method, params, t.session)
+	return t.within(method, params, cdpCommandTimeout)
 }
 
 func (t *deckTab) callLong(method string, params map[string]any) (map[string]any, error) {
-	return t.s.br.cdp.sendLong(method, params, t.session, deckLongCall)
+	if t.wait > 0 {
+		return t.within(method, params, t.wait)
+	}
+	return t.within(method, params, deckLongCall)
+}
+
+func (t *deckTab) within(method string, params map[string]any, wait time.Duration) (map[string]any, error) {
+	if err := t.stuck.Load(); err != nil {
+		return nil, *err
+	}
+	r, err := t.s.br.cdp.sendLong(method, params, t.session, wait)
+	return r, t.heard(err)
+}
+
+// heard remembers a silence of a tab that has a wait.
+func (t *deckTab) heard(err error) error {
+	if t.wait > 0 && err != nil && deckStalled(err) {
+		t.stuck.Store(&err)
+	}
+	return err
 }
 
 // eval runs a script of ours in the page through the browser's DevTools protocol (Runtime.evaluate, not JavaScript's
 // eval; the scripts are constants of this package or built from numbers). A promise is awaited and gives back its value; a thrown error is an error.
 func (t *deckTab) eval(expr string) (any, error) {
 	if t.framed {
-		expr = fmt.Sprintf(deckInFrame, jsString(expr), deckFrameWait.Milliseconds())
+		v, err := t.evalPage(fmt.Sprintf(deckInFrame, jsString(expr), jsString(errBoardSilent.Error()), deckFrameWait.Milliseconds()))
+		if err != nil && strings.Contains(err.Error(), errBoardSilent.Error()) {
+			err = t.heard(errBoardSilent)
+		}
+		return v, err
 	}
 	return t.evalPage(expr)
 }
@@ -245,14 +241,13 @@ const deckInFrame = `(() => {
   if (!(v instanceof w.Promise)) return v;
   return Promise.race([v, new Promise((_, no) => {
     w.addEventListener('pagehide', () => no(new Error('the board was opened anew')), { once: true });
-    setTimeout(() => no(new Error('the board does not answer')), %d);
+    setTimeout(() => no(new Error(%s)), %d);
   })]);
 })()`
 
 // evalPage runs a script in the tab's own page, also when a board is in a frame of it.
 func (t *deckTab) evalPage(expr string) (any, error) {
-	r, err := t.s.br.cdp.sendLong("Runtime.evaluate", map[string]any{"expression": expr, "awaitPromise": true, "returnByValue": true},
-		t.session, deckLongCall)
+	r, err := t.callLong("Runtime.evaluate", map[string]any{"expression": expr, "awaitPromise": true, "returnByValue": true})
 	if err != nil {
 		return nil, err
 	}

@@ -505,6 +505,8 @@ type DeckExportRun struct {
 	View     *BoardView
 	Out      string
 	Progress func(float64)
+	// At tells which slide the export is at, of how many (0, 0: at none); may be nil.
+	At func(slide, of int)
 	// Note tells the person what the finished file goes without; may be nil.
 	Note func(string)
 	// Lacks says that a slide went without something: what it was, by the slide's title.

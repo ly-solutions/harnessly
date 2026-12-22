@@ -75,6 +75,10 @@ ffmpeg. Both are optional: designs work without them.
 - Their versions are pinned, and `harnessly doctor render` draws a real picture and a 2-second video to prove they work:
   see [the render kit](render-kit.md).
 
+An export of a deck draws one slide after another in a browser of its own. A slide whose page does not answer for half a
+minute (a script that never ends, a crash of the page) is tried once more in a fresh browser; when it is silent again the
+export ends and names the slide.
+
 ## For a team
 
 A team that wants every machine on the same releases can keep one mirror of releases (a folder with `releases.json`

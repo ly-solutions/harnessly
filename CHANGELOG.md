@@ -125,6 +125,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- An export of a Sinopia deck no longer stands on a slide for good. A board that shows a dialog (`alert`, `confirm`) or
+  crashes its page left the export waiting for an answer that never came: a dialog is answered now, a crash is known at
+  once. A slide that gives no answer is tried once more in a fresh browser, and in about a minute the export ends and
+  names it: «slide 4 of 35 … does not answer».
 - Exports of a Sinopia deck keep what the slides show. A PDF of a deck of seven slides and more no longer loses pages under
   the word "done"; a PowerPoint embeds whole fonts of the slides' weights (digits, % and quotes were missing) and shows a
   slide at rest; an HTML keeps web fonts, videos, inner frames and links; an export says what the file goes without.

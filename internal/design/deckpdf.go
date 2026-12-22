@@ -137,7 +137,7 @@ func printOptions(w, h int) map[string]any {
 }
 
 func printToPDF(tab *deckTab, w, h int) ([]byte, error) {
-	r, err := tab.callLong("Page.printToPDF", printOptions(w, h))
+	r, err := tab.within("Page.printToPDF", printOptions(w, h), deckLongCall)
 	if err != nil {
 		return nil, err
 	}
@@ -220,8 +220,15 @@ func slideRange(slides []deckSlideSrc) string {
 	return slides[0].Title + " – " + slides[len(slides)-1].Title
 }
 
-// pdfByFrames prints the boards where they stand; nil, nil when the result is not a page per slide.
-func pdfByFrames(ctx context.Context, sh *deckShooter, tab *deckTab, slides []deckSlideSrc, run DeckExportRun) ([]byte, error) {
+// deckGroup are the slides from..to of a deck.
+type deckGroup struct{ from, to int }
+
+// pdfByFrames prints the boards where they stand; nil, nil when the result is not a page per slide. at follows which
+// boards are being loaded (past the last one: printed). The ones it stands at from an earlier try that hung are loaded
+// one at a time, so that a second silence is of one slide.
+func pdfByFrames(ctx context.Context, tab *deckTab, slides []deckSlideSrc, run DeckExportRun, at *deckGroup) ([]byte, error) {
+	sh, hung := tab.s, *at
+	*at = deckGroup{0, 1}
 	if err := tab.view(slides[0].W, slides[0].H, 1); err != nil {
 		return nil, err
 	}
@@ -240,12 +247,20 @@ func pdfByFrames(ctx context.Context, sh *deckShooter, tab *deckTab, slides []de
 		return nil, err
 	}
 	tab.net.reset()
-	for from := 0; from < len(slides); from += deckFramesAtOnce {
-		if err := frameSlides(ctx, sh, tab, slides, from, min(from+deckFramesAtOnce, len(slides)), run); err != nil {
+	for from, to := 0, 0; from < len(slides); from = to {
+		to = min(from+deckFramesAtOnce, len(slides))
+		if from >= hung.from && from < hung.to {
+			to = from + 1
+		}
+		*at = deckGroup{from, to}
+		run.at(from+1, len(slides))
+		if err := frameSlides(ctx, sh, tab, slides, from, to, run); err != nil {
 			return nil, err
 		}
-		run.Progress(0.8 * float64(min(from+deckFramesAtOnce, len(slides))) / float64(len(slides)))
+		run.Progress(0.8 * float64(to) / float64(len(slides)))
 	}
+	*at = deckGroup{len(slides), len(slides)}
+	run.at(0, 0)
 	if _, err := tab.eval(deckPageSizes(slides)); err != nil {
 		return nil, err
 	}
@@ -263,24 +278,29 @@ func pdfByFrames(ctx context.Context, sh *deckShooter, tab *deckTab, slides []de
 }
 
 // pdfByPictures prints the slides as pictures, a page each, when the boards would not print as they show.
-func pdfByPictures(ctx context.Context, tab *deckTab, slides []deckSlideSrc, run DeckExportRun) ([]byte, error) {
+func pdfByPictures(ctx context.Context, st *deckStage, slides []deckSlideSrc, run DeckExportRun) ([]byte, error) {
 	var css, body strings.Builder
 	css.WriteString("html,body{margin:0;padding:0}img{display:block;break-after:page;page-break-after:always}img:last-child{break-after:auto;page-break-after:auto}")
-	for i, sl := range slides {
+	for i := range slides {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if err := run.show(ctx, tab, &sl, deckScale(sl.W)); err != nil {
+		pic, err := run.slidePNG(ctx, st, i, slides)
+		if err != nil {
 			return nil, err
 		}
-		pic, err := tab.png()
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", sl.Title, err)
-		}
+		sl := slides[i]
 		fmt.Fprintf(&css, "@page s%d{size:%dpx %dpx;margin:0}.s%d{page:s%d;width:%dpx;height:%dpx}", i, sl.W, sl.H, i, i, sl.W, sl.H)
 		fmt.Fprintf(&body, `<img class="s%d" src="data:image/png;base64,%s">`, i, base64.StdEncoding.EncodeToString(pic))
 		run.Progress(0.1 + 0.6*float64(i+1)/float64(len(slides)))
 	}
+	run.at(0, 0)
+	tab, err := st.open()
+	if err != nil {
+		return nil, err
+	}
+	// What follows is of the whole deck and takes as long as the deck is big.
+	tab.wait = deckLongCall
 	if err := tab.view(slides[0].W, slides[0].H, 1); err != nil {
 		return nil, err
 	}
@@ -304,29 +324,39 @@ func runDeckPDF(ctx context.Context, run DeckExportRun) error {
 	if err != nil {
 		return err
 	}
-	sh, done, err := run.L.exportShooter(ctx, run.Artifact)
-	if err != nil {
-		return err
-	}
-	defer done()
-	tab, err := sh.tab()
-	if err != nil {
-		return err
-	}
-	defer tab.close()
+	st := run.stage(ctx)
+	defer st.close()
+	var pdf []byte
 	if run.Board != "" && run.View != nil {
-		pdf, err := viewPDF(ctx, tab, slides[0], run)
+		err := run.slide(st, 0, 1, slides[0].Title, func(tab *deckTab) (err error) {
+			if pdf, err = viewPDF(ctx, tab, slides[0], run); err != nil {
+				err = fmt.Errorf("%s: %w", slides[0].Title, err)
+			}
+			return err
+		})
 		if err != nil {
-			return fmt.Errorf("%s: %w", slides[0].Title, err)
+			return err
 		}
 		return os.WriteFile(run.Out, pdf, 0o666)
 	}
-	pdf, err := pdfByFrames(ctx, sh, tab, slides, run)
+	var at deckGroup
+	err = st.twice("pdf", func(tab *deckTab) (err error) {
+		pdf, err = pdfByFrames(ctx, tab, slides, run, &at)
+		if at.from == len(slides) && deckStalled(err) && ctx.Err() == nil {
+			// Every board was there and the print of them all is what hung: they are printed as pictures, one by one.
+			pdf, err = nil, nil
+			defer st.drop()
+		}
+		return err
+	})
+	if deckStalled(err) {
+		return deckStallError(at.from, len(slides), slideRange(slides[at.from:at.to]), err)
+	}
 	if err != nil {
 		return err
 	}
 	if pdf == nil {
-		if pdf, err = pdfByPictures(ctx, tab, slides, run); err != nil {
+		if pdf, err = pdfByPictures(ctx, st, slides, run); err != nil {
 			return err
 		}
 	}
