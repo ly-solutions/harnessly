@@ -25,6 +25,7 @@ type memoryReport struct {
 	Deleted   []string         `json:"deleted"`
 	Conflicts []memoryConflict `json:"conflicts"`
 	Errors    []string         `json:"errors"`
+	Held      []string         `json:"held"`
 }
 
 func (c *cli) memory(args []string) error {
@@ -45,6 +46,7 @@ func (c *cli) memory(args []string) error {
 		var st struct {
 			Enabled bool          `json:"enabled"`
 			Last    *memoryReport `json:"last"`
+			State   *cliSync      `json:"state"`
 		}
 		if err := json.Unmarshal(raw, &st); err != nil {
 			return err
@@ -53,11 +55,21 @@ func (c *cli) memory(args []string) error {
 			c.out("memory sync is off on this machine (RUNTIME_MEMORY_SYNC_URL is not set)\n")
 			return nil
 		}
-		if st.Last == nil {
-			c.out("memory sync is on; nothing synced yet\n")
+		if st.State == nil {
+			// A runtime of before the background sync.
+			if st.Last == nil {
+				c.out("memory sync is on; nothing synced yet\n")
+				return nil
+			}
+			c.printMemoryReport(*st.Last)
 			return nil
 		}
-		c.printMemoryReport(*st.Last)
+		c.printSync("memory", st.State)
+		if st.Last != nil {
+			// The conflicts that still wait are among the state's lines.
+			st.Last.Conflicts = nil
+			c.printMemoryReport(*st.Last)
+		}
 		return nil
 	case "sync":
 		cwd := ""
@@ -122,6 +134,9 @@ func (c *cli) printMemoryReport(r memoryReport) {
 	}
 	for _, k := range r.Conflicts {
 		c.out("  ! conflict %s %s: the other version (%s) is in %s; merge them and delete the copy\n", k.Project, k.Name, orDash(k.Machine), k.Copy)
+	}
+	for _, p := range r.Held {
+		c.out("  ! %s: its notes are of the machine's previous owner; run harnessly memory sync in its folder to take them into your memory\n", p)
 	}
 	for _, e := range r.Errors {
 		c.out("  ! %s\n", e)

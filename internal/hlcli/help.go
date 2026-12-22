@@ -77,7 +77,7 @@ MEDIA MODELS
   harnessly media models | image | video | speech | transcribe | realtime | status | wait (harnessly help media)
 
 YOUR MEMORY ON ALL YOUR MACHINES (opt-in, docs/hub/memory-sync.md)
-  harnessly memory [status]         the last sync of your Claude Code memory through the hub, conflicts and errors
+  harnessly memory [status]         your Claude Code memory on your machines: its state, what waits, conflicts, errors
   harnessly memory sync [--cwd DIR | --all]  sync the project in DIR (the current folder) or every project synced before;
                                     a conflict keeps both versions (<name>.conflict-<version>.md beside the note)
 
@@ -934,9 +934,12 @@ Flags:
   harnessly memory sync --cwd ~/src/app
 
 Only Claude Code's memory notes sync (<projects>/<entry>/memory/*.md), under the project's git remote, through the hub of
-this machine, to the other machines of the same person. A Claude conversation syncs its project before it starts. A
-note changed on two machines keeps both: the other version lands beside it as <name>.conflict-<version>.md; merge them
-and delete the copy. A failure leaves the local notes as they were; run sync again.
+this machine, to the other machines of the same person. They sync by themselves: when harnessly starts, every ten
+minutes, before a Claude conversation starts and after its turn ends. The first command says what is true now, which
+projects wait in the hub because their folder is not here, and the conflicts nobody merged. A note changed on two
+machines keeps both: the other version lands beside it as <name>.conflict-<version>.md, and the note is neither sent nor
+replaced until you merge them and delete the copy. A failure leaves the local notes as they were; run sync again.
+harnessly settings set sync.memory off stops it; memory sync by hand works all the same.
 `,
 	"notify": `harnessly notify [list] | harnessly notify send [--bot NAME] [--silent] TEXT...
 
